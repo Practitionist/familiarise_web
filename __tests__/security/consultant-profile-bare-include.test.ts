@@ -20,13 +20,13 @@ const SCAN_ROOTS = [
   "utils",
 ];
 
-// Every relation field typed ConsultantProfile, read from the schema so a
+// Every relation field typed ExpertProfile, read from the schema so a
 // renamed or new relation (`invitedBy`) cannot slip past the scan.
 const RELATIONS = [
   ...new Set(
     [
       ...readFileSync(path.join(ROOT, "prisma/schema.prisma"), "utf8").matchAll(
-        /^[ \t]+(\w+)[ \t]+ConsultantProfile(?:\?|\[\])?\s/gm,
+        /^[ \t]+(\w+)[ \t]+ExpertProfile(?:\?|\[\])?\s/gm,
       ),
     ].map((m) => m[1]),
   ),

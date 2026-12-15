@@ -9,6 +9,7 @@
  * 2. ScheduleValidationService - Validates business rules (conflicts, availability, etc.)
  */
 
+import { readJsonBody } from "@/lib/api/parse";
 import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
 import { NextRequest, NextResponse } from "next/server";
@@ -31,7 +32,7 @@ import { applyRateLimit, eventMutationLimiter } from "@/lib/rate-limit";
 const webinarInclude = {
   webinarPlan: {
     include: {
-      consultantProfile: {
+      expertProfile: {
         select: {
           user: { select: { id: true, timezone: true } },
           scheduleType: true,
@@ -77,7 +78,9 @@ export async function POST(
       eventIdSchema.parse(webinarId);
 
       // Validate request body and get typed data
-      const body = validationRequestSchema.parse(await request.json());
+      const read = await readJsonBody(request);
+      if (read.error) return read.error;
+      const body = validationRequestSchema.parse(read.body);
 
       // Fetch webinar with necessary relations
       const webinar = await prisma.webinar.findUnique({
@@ -93,9 +96,9 @@ export async function POST(
       }
 
       const { webinarPlan } = webinar;
-      const { consultantProfile } = webinarPlan;
+      const { expertProfile } = webinarPlan;
 
-      if (!consultantProfile) {
+      if (!expertProfile) {
         return NextResponse.json(
           { error: "Consultant profile not found" },
           { status: 400 },
@@ -118,13 +121,11 @@ export async function POST(
         webinarId,
         slotDates,
         {
-          userId: consultantProfile.user.id,
-          scheduleType: consultantProfile.scheduleType,
-          availabilityWindowsWeekly:
-            consultantProfile.availabilityWindowsWeekly,
-          availabilityWindowsCustom:
-            consultantProfile.availabilityWindowsCustom,
-          timezone: consultantProfile.user.timezone || undefined,
+          userId: expertProfile.user.id,
+          scheduleType: expertProfile.scheduleType,
+          availabilityWindowsWeekly: expertProfile.availabilityWindowsWeekly,
+          availabilityWindowsCustom: expertProfile.availabilityWindowsCustom,
+          timezone: expertProfile.user.timezone || undefined,
         },
         {
           durationInHours: webinarPlan.durationInHours || 1,
@@ -132,13 +133,12 @@ export async function POST(
         [],
         {
           excludeOccurrenceIds,
-          consultantProfileId: webinarPlan.consultantProfileId ?? undefined,
+          expertProfileId: webinarPlan.expertProfileId ?? undefined,
         },
       );
       const viewer = {
         userId: authResult.session.user.id,
-        isEventConsultant:
-          authResult.session.user.id === consultantProfile.user.id,
+        isEventConsultant: authResult.session.user.id === expertProfile.user.id,
       };
       const conflictDetails = conflictDetailsBySlot(validationResult.conflicts);
 
@@ -179,7 +179,7 @@ export async function POST(
       if (validationError instanceof ZodError) {
         console.error(
           "Validation request refused:",
-          JSON.stringify(validationError.errors),
+          JSON.stringify(validationError.issues),
         );
         return NextResponse.json(
           {

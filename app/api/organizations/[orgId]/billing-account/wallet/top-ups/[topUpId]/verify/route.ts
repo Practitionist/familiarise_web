@@ -6,7 +6,8 @@
  * payment is captured, and only then runs the same `routeCapturedPayment` the
  * `payment.captured` webhook runs. `confirmTopUp` claims PENDING → CONFIRMED by
  * CAS, so whichever of this route and the webhook arrives first credits the
- * wallet and the other is a no-op.
+ * wallet and the other is a no-op. Ownership is the top-up row's minted order
+ * id plus the signature; the router builds the credit's inputs from that row.
  */
 
 import * as Sentry from "@sentry/nextjs";
@@ -14,7 +15,6 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
-import { parseMintedOrderId } from "@/lib/api/organizations/wallet";
 import {
   getRazorpayClient,
   withRazorpaySdkTimeout,
@@ -61,19 +61,23 @@ export async function POST(
   } = parsed.data;
 
   const topUp = await prisma.walletTopUp.findFirst({
-    where: { providerOrderId: topUpId, billingAccount: { ownerOrgId: orgId } },
-    select: { status: true, notes: true },
+    where: {
+      clientIdempotencyKey: topUpId,
+      billingAccount: { ownerOrgId: orgId },
+    },
+    select: { status: true, gatewayOrderId: true },
   });
   if (!topUp) {
     return NextResponse.json({ error: "Top-up not found" }, { status: 404 });
   }
-  if (parseMintedOrderId(topUp.notes) !== orderId) {
+  if (topUp.gatewayOrderId !== orderId) {
     return NextResponse.json(
       { error: "This payment does not belong to this top-up" },
       { status: 400 },
     );
   }
-  if (topUp.status !== "PENDING") {
+  // An abandoned (FAILED) top-up's order can still capture, so only CONFIRMED is final.
+  if (topUp.status === "CONFIRMED") {
     return NextResponse.json({ status: toTopUpStatus(topUp.status) });
   }
 
@@ -91,11 +95,13 @@ export async function POST(
     );
   }
 
-  // The signature proves the id pair; capture state, amount and notes come
-  // from the gateway, and only a positive integer INR paise amount is credited.
+  // The signature proves the id pair; capture state and amount come from the
+  // gateway, and only a positive integer INR paise amount is credited. The
+  // payment's notes ride along as the router's cross-check, never as a gate.
   // Any doubt answers "pending" and leaves the webhook to it.
   let notes: Record<string, string>;
   let capturedAmountPaise: number;
+  let capturedCurrency: string;
   try {
     const client = getRazorpayClient();
     if (!client) throw new Error("RAZORPAY_NOT_INITIALIZED");
@@ -113,6 +119,7 @@ export async function POST(
     }
     notes = gatewayPayment.notes;
     capturedAmountPaise = gatewayPayment.amount;
+    capturedCurrency = gatewayPayment.currency;
   } catch (fetchError) {
     Sentry.captureException(fetchError, {
       tags: { subsystem: "enterprise" },
@@ -121,21 +128,12 @@ export async function POST(
     return NextResponse.json({ status: "pending" satisfies TopUpStatus });
   }
 
-  if (
-    notes.type !== "credit_purchase" ||
-    notes.walletEntryOrderId !== topUpId
-  ) {
-    return NextResponse.json(
-      { error: "This payment does not belong to this top-up" },
-      { status: 400 },
-    );
-  }
-
   try {
     await routeCapturedPayment({
       orderId,
       notes,
       amountPaise: capturedAmountPaise,
+      currency: capturedCurrency,
       gatewayPaymentId: paymentId,
     });
   } catch (err) {
@@ -148,7 +146,10 @@ export async function POST(
   }
 
   const settled = await prisma.walletTopUp.findFirst({
-    where: { providerOrderId: topUpId, billingAccount: { ownerOrgId: orgId } },
+    where: {
+      clientIdempotencyKey: topUpId,
+      billingAccount: { ownerOrgId: orgId },
+    },
     select: { status: true },
   });
   return NextResponse.json({

@@ -86,7 +86,7 @@ export async function readReviewReportContext(
         take: 1,
         select: { completionStatus: true },
       },
-      consultantReviews: {
+      expertReviews: {
         orderBy: { createdAt: "desc" },
         take: 1,
         select: { createdAt: true },
@@ -95,7 +95,7 @@ export async function readReviewReportContext(
         where: { deletedAt: null, status: { notIn: ["RESOLVED", "CLOSED"] } },
         select: { id: true },
       },
-      payment: {
+      payments: {
         select: {
           refunds: {
             where: { deletedAt: null },
@@ -112,18 +112,18 @@ export async function readReviewReportContext(
 
   if (!appointment) return null;
 
-  const refunds = appointment.payment
+  const refunds = appointment.payments
     .flatMap((p) => p.refunds)
     .toSorted((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
 
   const refundCount = refunds.length;
   const latestRefund = refunds[0] ?? null;
   const latestRefundStatus = latestRefund?.status ?? null;
-  const hasDispute = appointment.payment.some((p) => p.disputes.length > 0);
+  const hasDispute = appointment.payments.some((p) => p.disputes.length > 0);
   const openSupportCount = appointment.supportCases.length;
   const signals: string[] = [];
 
-  const latestReview = appointment.consultantReviews[0];
+  const latestReview = appointment.expertReviews[0];
   if (latestReview && latestRefund) {
     const elapsedDays = Math.max(
       0,
@@ -160,14 +160,14 @@ export async function readReviewReportContext(
 export async function readExclusionDropsBelowGate(
   reviewId: string,
 ): Promise<boolean> {
-  const review = await prisma.consultantReview.findUnique({
+  const review = await prisma.expertReview.findUnique({
     where: { id: reviewId },
-    select: { consultantProfileId: true },
+    select: { expertProfileId: true },
   });
   if (!review) return false;
-  const counted = await prisma.consultantReview.findMany({
+  const counted = await prisma.expertReview.findMany({
     where: {
-      consultantProfileId: review.consultantProfileId,
+      expertProfileId: review.expertProfileId,
       deletedAt: null,
       excludedFromAggregateAt: null,
     },

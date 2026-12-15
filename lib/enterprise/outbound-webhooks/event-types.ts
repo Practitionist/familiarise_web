@@ -27,7 +27,7 @@
  */
 
 export const OUTBOUND_WEBHOOK_EVENTS = [
-  /// Membership lifecycle: invite acceptance, OIDC JIT auto-join, admin suspension/reactivation, removal, and DPDP erasure.
+  /// OrgMembership lifecycle: invite acceptance, OIDC JIT auto-join, admin suspension/reactivation, removal, and DPDP erasure.
   "member.added",
   "member.removed",
 

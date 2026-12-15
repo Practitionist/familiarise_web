@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 
 /**
- * Root of every skeleton (#1527): announced as loading, and no outer padding
+ * Root of every skeleton: announced as loading, and no outer padding
  * of its own because the shell owns the gutter — the loaded page then lands
  * without a layout shift.
  */
@@ -43,16 +43,11 @@ export function PageSkeleton() {
 /**
  * Chat loading state.
  *
- * Sized to the same box the real chat surface occupies. It previously had NO
- * height — just `flex-1 flex m-4` — which only fills the viewport if the parent
- * is a flex container with a height. `loading.tsx` renders it as the whole
- * route, outside the `.h-dashboard-fill` wrapper the live `MessagesTab`
- * applies, so it collapsed to content height and covered a fraction of the
- * screen. The height calc here mirrors that wrapper: full viewport minus the
- * context bar, and minus the mobile tab bar below `md`.
- *
- * Colours are theme tokens rather than the hardcoded indigo it used to carry,
- * so it stops being the one light-only surface in a dark dashboard.
+ * Sized to the same box the real chat surface occupies. `loading.tsx` renders
+ * it as the whole route, outside the `.h-dashboard-fill` wrapper the live
+ * `MessagesTab` applies, so it sets its own height: full viewport minus the
+ * context bar, and minus the mobile tab bar below `md`. Colours are theme
+ * tokens, so it follows the dark theme.
  */
 export function ChatSkeleton() {
   return (
@@ -229,9 +224,8 @@ export function RequestsSkeleton() {
 /**
  * `withHeader={false}` when the caller already rendered the real header. Note
  * that a skeleton is made of `Skeleton` boxes with no text, image or SVG, so it
- * cannot trigger First Contentful Paint — measured on #1102, where the shell
- * HTML arrived at 458ms but FCP still waited ~6s for real text. If a surface
- * needs an early FCP, it has to render actual text, not a placeholder for it.
+ * cannot trigger First Contentful Paint. If a surface needs an early FCP, it
+ * has to render actual text, not a placeholder for it.
  */
 export function HomeSkeleton({
   withHeader = true,
@@ -301,6 +295,7 @@ export function HomeSkeleton({
 }
 
 // Settings skeleton
+/** A settings page with no header drawn yet: a title placeholder above the form cards. */
 export function SettingsSkeleton() {
   return (
     <LoadingRegion>
@@ -309,28 +304,46 @@ export function SettingsSkeleton() {
           <Skeleton className="h-8 w-32" />
           <Skeleton className="h-4 w-64" />
         </div>
-
-        {[1, 2, 3].map((section) => (
-          <div
-            key={section}
-            className="space-y-4 rounded-xl border border-border bg-card p-6"
-          >
-            <Skeleton className="h-6 w-40" />
-            <div className="space-y-4">
-              {[1, 2, 3].map((i) => (
-                <div key={i} className="flex items-center justify-between">
-                  <div className="space-y-1">
-                    <Skeleton className="h-4 w-32" />
-                    <Skeleton className="h-3 w-48" />
-                  </div>
-                  <Skeleton className="h-10 w-24" />
-                </div>
-              ))}
-            </div>
-          </div>
-        ))}
+        <SettingsCardsSkeleton />
       </div>
     </LoadingRegion>
+  );
+}
+
+/** The form cards only, for a settings page whose real header is already on screen. */
+export function SettingsBodySkeleton() {
+  return (
+    <LoadingRegion>
+      <div className="space-y-6 max-w-3xl">
+        <SettingsCardsSkeleton />
+      </div>
+    </LoadingRegion>
+  );
+}
+
+function SettingsCardsSkeleton() {
+  return (
+    <>
+      {[1, 2, 3].map((section) => (
+        <div
+          key={section}
+          className="space-y-4 rounded-xl border border-border bg-card p-6"
+        >
+          <Skeleton className="h-6 w-40" />
+          <div className="space-y-4">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="flex items-center justify-between">
+                <div className="space-y-1">
+                  <Skeleton className="h-4 w-32" />
+                  <Skeleton className="h-3 w-48" />
+                </div>
+                <Skeleton className="h-10 w-24" />
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+    </>
   );
 }
 
@@ -450,58 +463,72 @@ export function PlannerSkeleton() {
   );
 }
 
-/** Appointment detail: banner + content columns. */
+/** Appointment detail: back link, header with actions, main column + side rail. */
 export function AppointmentDetailSkeleton() {
   return (
-    <LoadingRegion className="space-y-6">
-      <div className="space-y-3 rounded-xl border border-border bg-card p-6">
-        <Skeleton className="h-6 w-32 rounded-full" />
-        <Skeleton className="h-8 w-64" />
-        <Skeleton className="h-4 w-48" />
-        <div className="flex flex-wrap gap-2 pt-2">
-          <Skeleton className="h-10 w-28" />
-          <Skeleton className="h-10 w-28" />
-          <Skeleton className="h-10 w-28" />
+    <LoadingRegion className="block w-full space-y-4">
+      <Skeleton className="h-8 w-36" />
+      <div className="rounded-2xl border border-border bg-card p-4 sm:p-6">
+        <div className="flex items-start gap-3 sm:gap-4">
+          <Skeleton className="h-12 w-12 shrink-0 rounded-full sm:h-14 sm:w-14" />
+          <div className="flex-1 space-y-2">
+            <div className="flex items-center gap-2">
+              <Skeleton className="h-6 w-56" />
+              <Skeleton className="h-5 w-20 rounded-full" />
+            </div>
+            <Skeleton className="h-4 w-64" />
+            <Skeleton className="mt-3 h-4 w-48" />
+          </div>
+        </div>
+        <div className="mt-5 flex flex-wrap items-center gap-2">
+          <Skeleton className="h-9 w-28" />
+          <Skeleton className="h-9 w-28" />
+          <Skeleton className="ml-auto h-9 w-20" />
         </div>
       </div>
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="space-y-4 lg:col-span-2">
-          {[1, 2, 3].map((i) => (
-            <Skeleton key={i} className="h-28 rounded-xl" />
-          ))}
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,340px)] lg:items-start">
+        <div className="space-y-4">
+          <Skeleton className="h-64 rounded-2xl" />
+          <Skeleton className="h-28 rounded-2xl" />
         </div>
         <div className="space-y-4">
-          <Skeleton className="h-40 rounded-xl" />
-          <Skeleton className="h-32 rounded-xl" />
+          <Skeleton className="h-32 rounded-2xl" />
+          <Skeleton className="h-40 rounded-2xl" />
         </div>
       </div>
     </LoadingRegion>
   );
 }
 
-/** Admin analytics: 4 stat cards + chart panels. */
-export function AnalyticsSkeleton() {
+/** A record page with tabs: back link, title with its facts and actions, the tab strip, then the first tab's cards. */
+export function TabbedDetailSkeleton() {
   return (
-    <LoadingRegion className="space-y-6">
-      <div className="space-y-2">
-        <Skeleton className="h-8 w-40" />
-        <Skeleton className="h-4 w-64" />
-      </div>
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
-        {[1, 2, 3, 4].map((i) => (
-          <div
-            key={i}
-            className="space-y-3 rounded-xl border border-border bg-card p-5"
-          >
-            <Skeleton className="h-4 w-24" />
-            <Skeleton className="h-8 w-20" />
-            <Skeleton className="h-3 w-16" />
+    <LoadingRegion className="block w-full space-y-6">
+      <div className="space-y-3" data-skeleton="header">
+        <Skeleton className="h-4 w-28" />
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-2">
+            <Skeleton className="h-7 w-64" />
+            <div className="flex flex-wrap gap-3">
+              <Skeleton className="h-4 w-24" />
+              <Skeleton className="h-4 w-20 rounded-full" />
+              <Skeleton className="h-4 w-40" />
+            </div>
           </div>
+          <div className="flex gap-2">
+            <Skeleton className="h-8 w-24" />
+            <Skeleton className="h-8 w-8" />
+          </div>
+        </div>
+      </div>
+      <div className="flex gap-2" data-skeleton="tabs">
+        {[1, 2, 3, 4, 5, 6, 7].map((i) => (
+          <Skeleton key={i} className="h-9 w-24" />
         ))}
       </div>
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Skeleton className="h-72 rounded-xl" />
-        <Skeleton className="h-72 rounded-xl" />
+      <div className="space-y-4">
+        <Skeleton className="h-40 rounded-xl" />
+        <Skeleton className="h-28 rounded-xl" />
       </div>
     </LoadingRegion>
   );

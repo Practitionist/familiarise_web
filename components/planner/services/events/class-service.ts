@@ -3,6 +3,7 @@
  */
 
 import { toast } from "@/hooks/use-toast";
+import { requireJsonResponse } from "@/lib/fetch-helpers";
 import { ClassEvent } from "@/types/planner-events";
 import {
   eventStatusPayload,
@@ -24,7 +25,7 @@ export class ClassService {
     try {
       const params = new URLSearchParams({
         title,
-        consultantProfileId: consultantId,
+        expertProfileId: consultantId,
       });
       if (excludeId) {
         params.append("excludeId", excludeId);
@@ -34,9 +35,9 @@ export class ClassService {
         `/api/bookings/classes/check-duplicate-title?${params}`,
       );
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(
-          errorData.error || "Failed to check for duplicate class titles",
+        await requireJsonResponse(
+          response,
+          "Failed to check for duplicate class titles",
         );
       }
 
@@ -59,7 +60,7 @@ export class ClassService {
   ): Promise<ClassEvent[]> {
     try {
       const params = new URLSearchParams({
-        consultantProfileId: consultantId,
+        expertProfileId: consultantId,
       });
 
       if (startDate && endDate) {
@@ -69,7 +70,7 @@ export class ClassService {
 
       const response = await fetch(`/api/bookings/classes?${params}`);
       if (!response.ok) {
-        throw new Error("Failed to fetch classes");
+        await requireJsonResponse(response, "Failed to fetch classes");
       }
 
       const { data } = await response.json();
@@ -134,10 +135,9 @@ export class ClassService {
       });
 
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(
-          errorData.error ||
-            `Failed to ${isUpdate ? "update" : "create"} class`,
+        await requireJsonResponse(
+          response,
+          `Failed to ${isUpdate ? "update" : "create"} class`,
         );
       }
 
@@ -160,8 +160,7 @@ export class ClassService {
       });
 
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || "Failed to delete class");
+        await requireJsonResponse(response, "Failed to delete class");
       }
 
       return true;
@@ -211,14 +210,15 @@ export class ClassService {
     const basePayload = {
       title: plan?.title ?? "",
       description: plan?.description ?? "",
-      // The form edits rupees; the DB stores paise (#780 money model).
-      price: priceToPaise(plan?.price),
-      priceCurrency: plan?.priceCurrency,
+      // The form edits rupees; the API takes paise.
+      pricePaise: priceToPaise(plan?.price),
       durationInMonths: plan?.durationInMonths ?? 1,
       sessionsPerWeek: plan?.sessionsPerWeek ?? 1,
       sessionDurationInHours: plan?.sessionDurationInHours,
-      maxParticipants: plan?.maxParticipants ?? 1,
       certificateProvided: plan?.certificateProvided,
+      waitlistEnabled: plan?.waitlistEnabled,
+      // A cleared size reaches here undefined, which JSON drops; null resets it.
+      waitlistMax: plan?.waitlistMax ?? null,
       ...recordingFields,
       emailSupport: plan?.emailSupport,
       language: plan?.language ?? undefined,
@@ -237,7 +237,7 @@ export class ClassService {
         order: content.order,
         hoursAllotted: content.hoursAllotted,
       })),
-      consultantProfileId: consultantId,
+      expertProfileId: consultantId,
       startDate: startDate,
       lateJoinUntilSession: plan?.lateJoinUntilSession ?? null,
       lateJoinersGetPastRecordings: plan?.lateJoinersGetPastRecordings ?? false,
@@ -248,12 +248,16 @@ export class ClassService {
     if (isUpdate) {
       return {
         ...basePayload,
+        // Absent unless the host edited it, so a stale form never moves capacity.
+        ...(plan?.maxParticipants !== undefined
+          ? { maxParticipants: plan.maxParticipants }
+          : {}),
         id: planId,
         classId: classId || undefined,
       };
     }
 
-    return basePayload;
+    return { ...basePayload, maxParticipants: plan?.maxParticipants ?? 1 };
   }
 
   /**

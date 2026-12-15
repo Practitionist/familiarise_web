@@ -2,7 +2,7 @@
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 jest.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: jest.fn(async () => ({
-    session: { user: { id: "viewer", role: "CONSULTEE" } },
+    session: { user: { id: "viewer", role: "LEARNER" } },
   })),
 }));
 jest.mock("../../lib/prisma", () => ({

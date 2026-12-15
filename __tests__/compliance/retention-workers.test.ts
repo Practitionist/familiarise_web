@@ -98,6 +98,19 @@ it("caps event history and rechecks the existing400day cutoff in the mutation", 
   expect(findEvents.mock.calls[0][0].values.at(-1)).toBe(11);
 });
 
+it("never selects a row-failure report Sentry has not accepted", async () => {
+  findEvents.mockResolvedValue([]);
+
+  await pruneSystemEvents({ limit: 10 });
+
+  const selection = findEvents.mock.calls[0][0] as {
+    sql: string;
+    values: unknown[];
+  };
+  expect(selection.values).toContain("STANDING_FINDING_PENDING");
+  expect(selection.sql).toMatch(/"category" <> \?/);
+});
+
 it("does not start either retention selection after the caller deadline", async () => {
   const startedAt = Date.now() - 16_000;
   const consent = await runConsentRetentionSweeper({ startedAt });

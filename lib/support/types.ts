@@ -13,9 +13,9 @@
 import type {
   AppointmentsType,
   SupportChannel,
-  SupportThreadCategory,
   SupportMessageSender,
 } from "@prisma/client";
+import type { SupportThreadCategory } from "@/schemas/enums";
 
 /** Where the session sits in its lifecycle — the support analogue of an
  *  order state. Gates which intents are offered (Swiggy pattern: you can't
@@ -34,6 +34,8 @@ export interface SupportContext {
   isOrgContext: boolean;
   /** True when the caller is the delivering side (expert/consultant). */
   isProvider: boolean;
+  /** True when the caller hosted the ended session a no-show report would be about; the no-show flows read this side. */
+  reportsAsHost: boolean;
   /**
    * True when the caller holds an ACTIVE membership with `operations.read` on
    * the appointment's organization — the org-operator party. Gates the
@@ -47,6 +49,10 @@ export interface SupportContext {
   startsAt: Date | null;
   /** That slot's end (drives the recording-ready 48h window). */
   endsAt: Date | null;
+  /** The ended sessions a report can be about, newest first: the named one if it has ended, else every ended one. */
+  reportSessions: { id: string; startsAt: Date; endsAt: Date }[];
+  /** The session a report is about: the only one in `reportSessions`, else null until the person picks. */
+  reportOccurrenceId: string | null;
   /** Policy refund % were the user to cancel now (reuse computeRefundPct). */
   refundPctIfCancelledNow: number | null;
   paymentId: string | null;

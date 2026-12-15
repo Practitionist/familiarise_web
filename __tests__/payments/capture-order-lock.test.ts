@@ -1,0 +1,177 @@
+/**
+ * @jest-environment node
+ */
+
+/**
+ * Doors confirming one capture take turns on the order: the capture
+ * transaction takes the order's advisory lock under a 4 s lock timeout, then
+ * puts the prior timeout back. Only a timeout on that lock is the door's
+ * "another door is confirming" error, and it is handed back, not retried.
+ */
+
+jest.mock("@sentry/nextjs", () => ({
+  __esModule: true,
+  captureException: jest.fn(),
+  captureMessage: jest.fn(),
+}));
+jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
+
+const txExecuteRaw = jest.fn(async (..._a: unknown[]) => 1);
+const txQueryRaw = jest.fn();
+const txPaymentFindUnique = jest.fn();
+const transaction = jest.fn(async (fn: (tx: unknown) => unknown) =>
+  fn({
+    $executeRaw: txExecuteRaw,
+    $queryRaw: txQueryRaw,
+    payment: { findUnique: txPaymentFindUnique },
+  }),
+);
+const pendingRow = {
+  id: "pay_lock",
+  paymentIntent: "order_lock",
+  amountPaise: 10_000,
+  paymentStatus: "PENDING",
+  gatewayPaymentId: null,
+  userId: "u1",
+  appointmentId: null,
+  appointment: null,
+  user: { email: "buyer@example.com", name: "Buyer", learnerProfile: {} },
+};
+jest.mock("../../lib/prisma", () => ({
+  __esModule: true,
+  default: {
+    $transaction: (fn: (tx: unknown) => unknown) => transaction(fn),
+    payment: { findUnique: async () => pendingRow },
+  },
+}));
+
+jest.mock("../../lib/payments/payouts", () => ({
+  createEarningsFromPayment: jest.fn(),
+}));
+jest.mock("../../lib/payments/operations/refund", () => ({
+  refundPayment: jest.fn(),
+}));
+jest.mock("../../lib/payments/operations/booking-refund", () => ({
+  refundBookingPayment: jest.fn(),
+}));
+jest.mock("../../lib/email", () => ({}));
+jest.mock("../../lib/novu", () => ({}));
+jest.mock("../../lib/referrals/service", () => ({
+  reverseCreditsForPayment: jest.fn(),
+}));
+jest.mock("../../actions/stream/chat/event-channel.action", () => ({
+  addUserToEventChannel: jest.fn(),
+}));
+jest.mock("../../actions/stream/chat/channel.action", () => ({
+  createDirectMessageChannel: jest.fn(),
+}));
+jest.mock("../../lib/stream-logger", () => ({
+  streamLogger: { info: jest.fn(), error: jest.fn() },
+}));
+jest.mock("../../lib/enterprise/system-events", () => ({
+  recordSystemError: jest.fn(),
+  recordSystemErrorSafe: jest.fn(),
+}));
+jest.mock("../../schemas/webhooks/metadata", () => ({
+  normalizeLegacySlotKeys: (m: unknown) => m,
+  validateWebhookMetadata: jest.fn(),
+}));
+
+import * as Sentry from "@sentry/nextjs";
+import { handlePaymentSuccess } from "../../lib/payments/webhooks/handlers";
+import { CaptureLockBusyError } from "../../lib/payments/webhooks/capture-lock";
+import { isLockTimeout } from "../../lib/db/pg-errors";
+import {
+  expectCaptureLockFirst,
+  priorLockTimeout,
+  rawCall,
+} from "../fixtures/capture-order-lock";
+
+const pgError = (code: string, message: string) =>
+  Object.assign(new Error(message), {
+    name: "DriverAdapterError",
+    cause: { kind: "postgres", code, originalCode: code, message },
+  });
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  txExecuteRaw.mockResolvedValue(1);
+  txQueryRaw.mockImplementation(priorLockTimeout);
+  txPaymentFindUnique.mockResolvedValue(pendingRow);
+});
+
+it("takes the order's lock under the timeout and puts the prior timeout back before reading the payment", async () => {
+  // No gateway amount: Phase 1 reads the payment and stays PENDING.
+  await expect(handlePaymentSuccess("order_lock", {})).resolves.toBeNull();
+
+  expect(rawCall(txQueryRaw.mock.calls[0]).sql).toContain(
+    "current_setting('lock_timeout')",
+  );
+  expect(txQueryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+    txExecuteRaw.mock.invocationCallOrder[0],
+  );
+  expectCaptureLockFirst(txExecuteRaw, "order_lock");
+  expect(txExecuteRaw.mock.invocationCallOrder[2]).toBeLessThan(
+    txPaymentFindUnique.mock.invocationCallOrder[0],
+  );
+});
+
+it("hands a timeout on the order's lock back to the door as CaptureLockBusyError, without a serializable retry", async () => {
+  const timeout = pgError("55P03", "canceling statement due to lock timeout");
+  txExecuteRaw.mockResolvedValueOnce(1).mockRejectedValueOnce(timeout);
+
+  const failure = await handlePaymentSuccess("order_lock", {}, 10_000).catch(
+    (err: unknown) => err,
+  );
+
+  expect(failure).toBeInstanceOf(CaptureLockBusyError);
+  expect((failure as CaptureLockBusyError).cause).toBe(timeout);
+  expect(transaction).toHaveBeenCalledTimes(1);
+  expect(txPaymentFindUnique).not.toHaveBeenCalled();
+});
+
+it("leaves a lock timeout from a later statement as the database error, not CaptureLockBusyError", async () => {
+  const timeout = pgError("55P03", "canceling statement due to lock timeout");
+  txPaymentFindUnique.mockRejectedValueOnce(timeout);
+
+  const failure = await handlePaymentSuccess("order_lock", {}, 10_000).catch(
+    (err: unknown) => err,
+  );
+
+  expect(failure).toBe(timeout);
+  expect(failure).not.toBeInstanceOf(CaptureLockBusyError);
+  expect(isLockTimeout(failure)).toBe(true);
+});
+
+it("re-takes the order's lock under the same rule when a write conflict replays the transaction", async () => {
+  txExecuteRaw
+    .mockResolvedValueOnce(1)
+    .mockRejectedValueOnce(pgError("40001", "could not serialize access"));
+
+  await handlePaymentSuccess("order_lock", {});
+
+  expect(transaction).toHaveBeenCalledTimes(2);
+  expect(txQueryRaw).toHaveBeenCalledTimes(2);
+  // The failed attempt stopped at its lock; the replay sets the timeout, locks and restores.
+  const statements = txExecuteRaw.mock.calls.map(rawCall);
+  expect(statements).toHaveLength(5);
+  expectCaptureLockFirst(
+    { mock: { calls: txExecuteRaw.mock.calls.slice(2) } } as jest.Mock,
+    "order_lock",
+  );
+  expect(statements.slice(0, 2)).toEqual(statements.slice(2, 4));
+});
+
+it("throws an unkeyed capture on an order no row names to its door, with no Sentry event of its own", async () => {
+  txPaymentFindUnique.mockResolvedValue(null);
+
+  await expect(
+    handlePaymentSuccess("order_lock", {}, 10_000, undefined, {
+      currency: "INR",
+    }),
+  ).rejects.toThrow("Payment record not found for intent: order_lock");
+
+  // The door pages it, once per event and failure kind.
+  expect(Sentry.captureException).not.toHaveBeenCalled();
+  expect(Sentry.captureMessage).not.toHaveBeenCalled();
+});

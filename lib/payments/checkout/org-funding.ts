@@ -1,5 +1,6 @@
 // The org-funded gate ahead of the lock (org status, membership, consent, rail,
-// credit ceiling, programme assignment) and the invoice credit-limit check.
+// credit ceiling, programme assignment), the invoice credit-limit check, and
+// the coverage and GST refusals the checkout payer picker reads before Pay.
 
 import {
   checkAssignee,
@@ -15,6 +16,13 @@ import { checkConsent } from "@/lib/compliance/dpdp";
 import { PURPOSE_CODES } from "@/lib/compliance/purpose-codes";
 import { ENABLE_DUNNING_SUSPEND } from "@/lib/feature-flags";
 import { sumPaise } from "@/lib/payments/utils/money";
+import {
+  assertOrgBillingAvailable,
+  currentGstRegime,
+} from "@/lib/payments/tax/gst-regime";
+import { isRefusal, type RefusalShape } from "@/lib/errors/refusal";
+import type { CoveredPlanType } from "@prisma/client";
+import { COVERED_PLAN_TYPE_LABEL } from "@/lib/labels/org-labels";
 
 /**
  * #1744 row 4 — the one credit-limit predicate both gates share: the booking
@@ -91,6 +99,83 @@ export async function readInvoiceExposurePaise(
   return accrued + sumPaise(outstandingAgg._sum.totalPaise);
 }
 
+export const PROGRAM_ASSIGNMENT_INACTIVE = "PROGRAM_ASSIGNMENT_INACTIVE";
+
+/** The refusal sentence when no active programme assignment covers `planType`. */
+export function noCoveringAssignmentMessage(planType: CoveredPlanType): string {
+  const bookings = `${COVERED_PLAN_TYPE_LABEL[planType].toLowerCase()} bookings`;
+  return `No active program assignment covers this booking. Ask your organisation admin to assign you to a Program that covers ${bookings}.`;
+}
+
+/**
+ * The member's active assignment at this organisation, today, whose Program
+ * and contract are ACTIVE and whose `coveredPlanTypes` include `planType`
+ * (empty covers everything).
+ */
+export function findCoveringAssignment(
+  orgMembershipId: string,
+  organizationId: string,
+  planType: CoveredPlanType,
+): Promise<{ id: string; programId: string } | null> {
+  const now = new Date();
+  return prisma.programAssignment.findFirst({
+    where: {
+      orgMembershipId,
+      status: "ACTIVE",
+      periodStart: { lte: now },
+      periodEnd: { gte: now },
+      program: {
+        status: "ACTIVE",
+        OR: [
+          { coveredPlanTypes: { isEmpty: true } },
+          { coveredPlanTypes: { has: planType } },
+        ],
+        contract: {
+          organizationId,
+          status: "ACTIVE",
+          effectiveFrom: { lte: now },
+          OR: [{ effectiveTo: null }, { effectiveTo: { gte: now } }],
+        },
+      },
+    },
+    orderBy: { periodEnd: "desc" },
+    select: { id: true, programId: true },
+  });
+}
+
+/**
+ * The refusal checkout would give this member for billing `planType` to the
+ * organisation now on programme coverage or GST registration; null when neither refuses.
+ */
+export async function orgFundingRefusal(
+  organizationId: string,
+  orgMembershipId: string,
+  planType: CoveredPlanType,
+): Promise<RefusalShape | null> {
+  const account = await prisma.billingAccount.findUnique({
+    where: { ownerOrgId: organizationId },
+    select: { fundingSource: true },
+  });
+  // The PERSONAL rail is the learner's own card; neither gate applies to it.
+  if ((account?.fundingSource ?? "PERSONAL") === "PERSONAL") return null;
+
+  if (
+    !(await findCoveringAssignment(orgMembershipId, organizationId, planType))
+  ) {
+    return {
+      code: PROGRAM_ASSIGNMENT_INACTIVE,
+      message: noCoveringAssignmentMessage(planType),
+    };
+  }
+  try {
+    assertOrgBillingAvailable(currentGstRegime());
+  } catch (error) {
+    if (isRefusal(error)) return error.toShape();
+    throw error;
+  }
+  return null;
+}
+
 /**
  * What the pre-lock org gate resolved. `validatedData` comes back with its
  * referral credits stripped when an org funds the booking.
@@ -115,7 +200,7 @@ export async function resolveOrgFunding(
   // Enterprise (Arch 4-Modified): resolve org + Program context up-front.
   //
   //   fundingSource=PERSONAL → org is tagged for reporting only; learner pays.
-  //   fundingSource=WALLET   → debit BillingAccount.walletBalance atomically.
+  //   fundingSource=WALLET   → debit BillingAccount.walletBalancePaise atomically.
   //   fundingSource=INVOICE  → accrue to the org's monthly invoice.
   //   fundingSource=LICENSE  → absorbed by a LICENSED_SEAT program, amount=0.
   //
@@ -150,8 +235,8 @@ export async function resolveOrgFunding(
           select: {
             id: true,
             fundingSource: true,
-            creditLimit: true,
-            walletBalance: true,
+            creditLimitPaise: true,
+            walletBalancePaise: true,
           },
         },
       },
@@ -211,10 +296,10 @@ export async function resolveOrgFunding(
       }
     }
 
-    // SECURITY: Verify the caller is an active Membership of this org.
-    const callerMembership = await prisma.membership.findUnique({
+    // SECURITY: Verify the caller is an active OrgMembership of this org.
+    const callerMembership = await prisma.orgMembership.findUnique({
       where: { userId_organizationId: { userId, organizationId: org.id } },
-      select: { role: true, status: true, id: true },
+      select: { persona: true, status: true, id: true },
     });
     if (!callerMembership || callerMembership.status !== "ACTIVE") {
       // qa-1753 — the pre-tx twin of the in-tx check carries the same code.
@@ -235,7 +320,7 @@ export async function resolveOrgFunding(
     ) {
       throw Object.assign(
         new Error(
-          "Consent required before your organization can book sessions for you. Give session-booking consent in Settings › Account › Data consent.",
+          "Your organisation needs your permission to book sessions for you. You can give it in Settings › Account › Data consent.",
         ),
         {
           httpStatus: 403,
@@ -266,9 +351,9 @@ export async function resolveOrgFunding(
       referralCreditsDropped = true;
     }
 
-    // INVOICE fundingSource: enforce creditLimit. PR-1d (#687):
+    // INVOICE fundingSource: enforce creditLimitPaise:
     // unverified orgs (PENDING_VERIFICATION) get an automatic
-    // governance credit-limit even when the BillingAccount.creditLimit
+    // governance credit-limit even when the BillingAccount.creditLimitPaise
     // column is null — the default ₹50k starter blocks the
     // book-everything-then-ghost abuse pattern. The cap auto-lifts
     // once the org is verified OR pays its first invoice.
@@ -279,7 +364,7 @@ export async function resolveOrgFunding(
       // gate governance.ts documents for INVOICE funding but had no caller.
       await assertVerifiedDomainOrThrow(prisma, org.id, "INVOICE_FUNDING");
 
-      const explicitLimit = org.billingAccount?.creditLimit ?? null;
+      const explicitLimit = org.billingAccount?.creditLimitPaise ?? null;
       const isVerified = org.status === "ACTIVE";
       const governanceLimit = isVerified ? null : getInvoiceCreditLimitPaise();
       const effectiveLimit =
@@ -306,39 +391,16 @@ export async function resolveOrgFunding(
       fundingSource !== "PERSONAL" ||
       Boolean(prisma.programAssignment?.findFirst)
     ) {
-      const now = new Date();
-      const assignment = await prisma.programAssignment.findFirst({
-        where: {
-          membershipId: callerMembership.id,
-          status: "ACTIVE",
-          periodStart: { lte: now },
-          periodEnd: { gte: now },
-          program: {
-            status: "ACTIVE",
-            OR: [
-              { coveredPlanTypes: { isEmpty: true } },
-              { coveredPlanTypes: { has: appointmentType } },
-            ],
-            contract: {
-              organizationId: org.id,
-              status: "ACTIVE",
-              effectiveFrom: { lte: now },
-              OR: [{ effectiveTo: null }, { effectiveTo: { gte: now } }],
-            },
-          },
-        },
-        orderBy: { periodEnd: "desc" },
-        select: { id: true, programId: true },
-      });
+      const assignment = await findCoveringAssignment(
+        callerMembership.id,
+        org.id,
+        appointmentType,
+      );
 
       if (!assignment && fundingSource !== "PERSONAL") {
         throw Object.assign(
-          new Error(
-            "No active program assignment covers this booking. Ask your organization admin to assign you to a Program that covers " +
-              appointmentType +
-              ".",
-          ),
-          { httpStatus: 409, code: "PROGRAM_ASSIGNMENT_INACTIVE" },
+          new Error(noCoveringAssignmentMessage(appointmentType)),
+          { httpStatus: 409, code: PROGRAM_ASSIGNMENT_INACTIVE },
         );
       }
       if (assignment) {

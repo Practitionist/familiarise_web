@@ -36,11 +36,11 @@ it("offers Delete only where the server's own no-history guard would pass", () =
   expect(UNTOUCHED_PLAN.webinar).toEqual({ webinars: { none: TOUCHED_EVENT } });
   expect(UNTOUCHED_PLAN.class).toEqual({ classes: { none: TOUCHED_EVENT } });
   expect(TOUCHED_EVENT.appointment.is.OR).toEqual([
-    { payment: { some: {} } },
-    { participants: { some: { role: "CONSULTEE" } } },
+    { payments: { some: {} } },
+    { participants: { some: { role: "LEARNER" } } },
   ]);
   expect(UNTOUCHED_PLAN.subscription).toEqual({
-    subscriptions: { none: {} },
+    mentorships: { none: {} },
     trials: { none: {} },
   });
 });
@@ -50,7 +50,7 @@ it("reads the session's own reviews and ignores any id in the URL", async () => 
     error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
   });
   const denied = await getReviews(
-    new NextRequest("http://x/api/consultant/reviews?consultantProfileId=cp-2"),
+    new NextRequest("http://x/api/consultant/reviews?expertProfileId=cp-2"),
   );
   expect(denied.status).toBe(401);
   expect(readOwnReviews).not.toHaveBeenCalled();
@@ -59,14 +59,14 @@ it("reads the session's own reviews and ignores any id in the URL", async () => 
   readOwnReviews.mockResolvedValueOnce({ rows: [], nextCursor: null });
   const own = await getReviews(
     new NextRequest(
-      "http://x/api/consultant/reviews?consultantProfileId=cp-2&rating=9&needsReply=1",
+      "http://x/api/consultant/reviews?expertProfileId=cp-2&rating=9&needsReply=1",
     ),
   );
   expect(own.status).toBe(200);
   expect(own.headers.get("Cache-Control")).toBe("private, no-store");
   expect(readOwnReviews).toHaveBeenCalledWith(
     expect.objectContaining({
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       rating: null,
       needsReply: true,
     }),

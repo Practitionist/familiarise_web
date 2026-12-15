@@ -6,10 +6,8 @@
 // RazorpayX objects, nulls the masked bank fields and keeps the rzp ids.
 // Session-document erasure has its own suite; this one pins the vendors.
 // Digital product erasure has its own suite; this scrub owns no products.
-jest.mock("../../lib/digital-products/erasure", () => ({
-  scrubDigitalProductsTx: jest.fn(async () => []),
-  purgeErasedCreatorFiles: jest.fn(async () => []),
-}));
+// The scrub's recording-upload abort has its own tests (erasure-recording-uploads).
+// Profile files have their own suite (erasure-profile-files.test.ts); stubbed so no storage call is made.
 jest.mock("../../lib/documents/document-erasure", () => ({
   eraseUserSessionDocuments: jest.fn(async () => []),
 }));
@@ -51,6 +49,11 @@ jest.mock("../../lib/novu/client", () => ({
   validateNovuConfig: () => {},
 }));
 
+import "../fixtures/erasure-side-legs-free";
+jest.mock("../../lib/digital-products/erasure", () => ({
+  scrubDigitalProductsTx: jest.fn(async () => []),
+  purgeErasedCreatorFiles: jest.fn(async () => []),
+}));
 import { scrubUser } from "@/lib/compliance/erasure/scrub-user";
 import { supportScrubModels } from "../fixtures/support-erasure-models";
 
@@ -68,8 +71,8 @@ const userUpdate = jest.fn(async () => ({}));
 const tx = models({
   ...supportScrubModels(),
   payoutAccount: { updateMany: payoutAccountUpdate },
-  collaborator: { updateManyAndReturn: jest.fn(async () => []) },
-  erasureRequest: { findFirst: jest.fn(async () => null) },
+  collaborator: { findMany: jest.fn(async () => []) },
+  erasureRequest: { updateManyAndReturn: jest.fn(async () => []) },
 });
 const db = models({
   user: {
@@ -81,7 +84,7 @@ const db = models({
     })),
     update: userUpdate,
   },
-  membership: { findMany: jest.fn(async () => []) },
+  orgMembership: { findMany: jest.fn(async () => []) },
   payoutAccount: {
     findMany: jest.fn(async () => [
       { id: "pa1", razorpayContactId: "cont_1", razorpayFundAccId: "fa_1" },
@@ -113,9 +116,11 @@ it("off-boards the payment vendors and keeps only references", async () => {
   expect(data).toEqual({
     accountHolderName: null,
     bankName: null,
+    bankRegisteredName: null,
     accountNumberLast4: null,
     ifscCode: null,
     upiId: null,
+    pendingValidationId: null,
   });
   expect(data).not.toHaveProperty("razorpayFundAccId");
   expect(result.vendorFailures).toEqual([]);

@@ -16,7 +16,7 @@ export function useReferralPricing(
     enabled: !!consultantProfileId,
     queryFn: async () => {
       const res = await fetch(
-        `/api/checkout/referral-pricing?consultantProfileId=${encodeURIComponent(consultantProfileId ?? "")}`,
+        `/api/checkout/referral-pricing?expertProfileId=${encodeURIComponent(consultantProfileId ?? "")}`,
         { cache: "no-store" },
       );
       if (!res.ok) throw new Error("Failed to load referral pricing");

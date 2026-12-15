@@ -38,7 +38,7 @@ describe("new booking models", () => {
 
 describe("hygiene", () => {
   it.each([
-    "Subscription",
+    "Mentorship",
     "Webinar",
     "Class",
     "BookingUtilization",
@@ -94,7 +94,7 @@ describe("hygiene", () => {
 
   it("the redundant prefix indexes are gone and the org/deletedAt index exists", () => {
     const a = model("Appointment");
-    expect(a).not.toMatch(/@@index\(\[subscriptionId\]\)/);
+    expect(a).not.toMatch(/@@index\(\[mentorshipId\]\)/);
     expect(a).not.toMatch(/@@index\(\[classId\]\)/);
     expect(a).not.toMatch(/@@index\(\[appointmentType\]\)/);
     expect(a).toContain("@@index([organizationId, deletedAt, createdAt])");
@@ -102,31 +102,38 @@ describe("hygiene", () => {
       /@@index\(\[consultationPlanId\]\)/,
     );
     expect(model("Consultation")).not.toMatch(/@@index\(\[requestedById\]\)/);
-    expect(model("Subscription")).not.toMatch(
-      /@@index\(\[subscriptionPlanId\]\)/,
-    );
-    expect(model("Subscription")).not.toMatch(/@@index\(\[requestedById\]\)/);
+    expect(model("Mentorship")).not.toMatch(/@@index\(\[mentorshipPlanId\]\)/);
+    expect(model("Mentorship")).not.toMatch(/@@index\(\[requestedById\]\)/);
   });
 
   it("cancelledBy is a foreign key on both request models", () => {
     expect(model("Consultation")).toContain(
       '@relation("ConsultationCancelledBy"',
     );
-    expect(model("Subscription")).toContain(
-      '@relation("SubscriptionCancelledBy"',
-    );
+    expect(model("Mentorship")).toContain('@relation("MentorshipCancelledBy"');
   });
 });
 
-describe("push chain", () => {
-  it("db:push is push → sidecars → assert, with the sidecars applied once", () => {
+describe("schema scripts", () => {
+  it("no script pushes the schema or replays SQL; local migrations go through the loopback guard", () => {
     const pkg = JSON.parse(
       fs.readFileSync(path.join(process.cwd(), "package.json"), "utf8"),
     );
-    expect(pkg.scripts["db:push"]).toBe(
-      "npm run db:push:schema && npx tsx -r dotenv/config scripts/ci/check-db-sidecars.ts",
+    const scripts: Record<string, string> = pkg.scripts;
+    expect(
+      Object.keys(scripts).filter((k) =>
+        /^db:(push|sidecars|preflight|triggers|leg-triggers|constraints)/.test(
+          k,
+        ),
+      ),
+    ).toEqual([]);
+    expect(Object.values(scripts).join("\n")).not.toMatch(
+      /db push|apply-sidecars|preflight-push/,
     );
-    expect(pkg.scripts["db:push:schema"]).toContain("db:sidecars");
+    expect(scripts["db:migrate:dev"]).toBe(
+      "npx tsx scripts/dev/migrate-dev.ts",
+    );
+    expect(scripts["db:check"]).toBe("npx tsx scripts/ci/check-db-sidecars.ts");
   });
 
   it("the reset applied the once-staged block, so nothing is left commented", () => {

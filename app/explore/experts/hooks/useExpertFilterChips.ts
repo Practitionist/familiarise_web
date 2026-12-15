@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo } from "react";
 import type { ActiveFilter } from "@/app/explore/components/FilterChips";
+import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
 import type { IExpertFilters, IExpertsMetaData } from "../utils";
 
 /**
@@ -20,7 +21,7 @@ type ChipKey =
   | { kind: "language" }
   | { kind: "search" }
   | { kind: "sort" }
-  | { kind: "orgKind" }
+  | { kind: "affiliation" }
   | { kind: "orgSlug" };
 
 /**
@@ -68,7 +69,7 @@ function decodeChipKey(encoded: string): ChipKey | null {
     case "language":
     case "search":
     case "sort":
-    case "orgKind":
+    case "affiliation":
     case "orgSlug":
       return { kind: encoded };
     default:
@@ -77,12 +78,18 @@ function decodeChipKey(encoded: string): ChipKey | null {
 }
 
 const SORT_LABELS: Record<string, string> = {
+  nameAsc: "Name (A-Z)",
   nameDesc: "Name (Z-A)",
   reviewCount: "Most Reviews",
   rating: "Highest Rating",
-  trending: "Trending",
+  trending: "Recently reviewed",
   newest: "Newest",
 };
+
+const AFFILIATION_LABELS = {
+  independent: "Independent",
+  agency: "Agency / Org",
+} as const;
 
 interface UseExpertFilterChipsResult {
   chips: ActiveFilter[];
@@ -95,9 +102,6 @@ export function useExpertFilterChips(
   metadata: IExpertsMetaData | null,
   updateFilters: (partial: Partial<IExpertFilters>) => void,
   clearFilters: () => void,
-  /** `useCurrency().formatPrice` takes paise (smallest currency unit) —
-   *  it divides by 100 internally for display. */
-  formatPrice: (amountInPaise: number) => string,
 ): UseExpertFilterChipsResult {
   const chips = useMemo<ActiveFilter[]>(() => {
     const out: ActiveFilter[] = [];
@@ -147,8 +151,8 @@ export function useExpertFilterChips(
         min === 0 && max === 0
           ? "Free"
           : max === undefined
-            ? `${formatPrice(min)}+`
-            : `${formatPrice(min)} - ${formatPrice(max)}`;
+            ? `${formatCurrencyAmountDroppingZeroFraction(min, "INR")}+`
+            : `${formatCurrencyAmountDroppingZeroFraction(min, "INR")} - ${formatCurrencyAmountDroppingZeroFraction(max, "INR")}`;
       out.push({
         key: encodeChipKey({ kind: "price" }),
         label: "Price",
@@ -188,7 +192,7 @@ export function useExpertFilterChips(
       });
     }
 
-    if (filters.sort !== "nameAsc") {
+    if (filters.sort !== "recommended") {
       out.push({
         key: encodeChipKey({ kind: "sort" }),
         label: "Sort",
@@ -196,16 +200,11 @@ export function useExpertFilterChips(
       });
     }
 
-    if (filters.orgKind) {
-      const labels: Record<string, string> = {
-        AGENCY: "Agency",
-        ENTERPRISE: "Enterprise",
-        SOLO_PRACTICE: "Solo practice",
-      };
+    if (filters.affiliationType) {
       out.push({
-        key: encodeChipKey({ kind: "orgKind" }),
-        label: "Org type",
-        value: labels[filters.orgKind] ?? filters.orgKind,
+        key: encodeChipKey({ kind: "affiliation" }),
+        label: "Type",
+        value: AFFILIATION_LABELS[filters.affiliationType],
       });
     }
 
@@ -218,7 +217,7 @@ export function useExpertFilterChips(
     }
 
     return out;
-  }, [filters, metadata, formatPrice]);
+  }, [filters, metadata]);
 
   const removeChip = useCallback(
     (encodedKey: string) => {
@@ -258,10 +257,10 @@ export function useExpertFilterChips(
           updateFilters({ search: "" });
           return;
         case "sort":
-          updateFilters({ sort: "nameAsc" });
+          updateFilters({ sort: "recommended" });
           return;
-        case "orgKind":
-          updateFilters({ orgKind: null });
+        case "affiliation":
+          updateFilters({ affiliationType: null });
           return;
         case "orgSlug":
           updateFilters({ orgSlug: null });

@@ -1,0 +1,187 @@
+name: DB Migrate
+
+# Applies merged migrations with `prisma migrate deploy`, then fires the Netlify build hook
+# so the build's own migrate-status check passes. A push to `dev` or `prod` that changes
+# prisma/migrations starts it; a hand-started run reruns it or names `_contract` folders.
+# The migrate job runs in database-production (prod) or database-dev (dev), each holding its
+# own DIRECT_URL and build hook, and waits for the owner's approval. One run applies every
+# folder pending at its commit. The preflight job holds no database secret: it refuses a
+# checkout with no migration history, and ends a push run before any approval is asked when a
+# `_contract` folder was added since the last migrated commit, because an empty input applies
+# expand migrations only and pending `_contract` folders apply only when the input names every
+# one of them. Never retried automatically: a half-applied migration is recovered by a person
+# (runbook-cutover.md).
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [dev, prod]
+    paths: ["prisma/migrations/**"]
+  workflow_dispatch:
+    inputs:
+      migration:
+        description: "Every pending _contract folder, exact names, comma-separated; leave empty to apply expand migrations only"
+        required: false
+        default: ""
+
+# One run per database at a time; a run waiting for approval holds the group, and of the runs
+# queued behind it only the newest is kept, which covers everything the cancelled ones would.
+concurrency:
+  group: db-migrate-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  preflight:
+    name: Pick the environment
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      environment: ${{ steps.pick.outputs.environment }}
+      base: ${{ steps.base.outputs.base }}
+      contracts: ${{ steps.contracts.outputs.contracts }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          # The range since the last migrated commit may span several pushes.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Pick the environment by ref
+        id: pick
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          test -f prisma/migrations/migration_lock.toml || {
+            echo "::error title=DB migrate::this checkout has no migration history (prisma/migrations/migration_lock.toml is missing)"
+            exit 1
+          }
+          case "$REF" in
+            refs/heads/prod) environment=database-production ;;
+            refs/heads/dev) environment=database-dev ;;
+            *)
+              echo "::error title=DB migrate::db-migrate runs only from prod or dev, not $REF"
+              exit 1
+              ;;
+          esac
+          echo "environment=$environment" >> "$GITHUB_OUTPUT"
+
+      - name: Find the commit this branch last migrated from
+        # The base for the applied-history check: the newest successful run whose migrate job
+        # succeeded, since a run ended for a pending contract also succeeds. None: the previous commit.
+        id: base
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          base=""
+          for run in $(gh run list --workflow db-migrate.yml --branch "$REF_NAME" --status success --limit 30 --json databaseId,headSha --jq '.[] | "\(.databaseId),\(.headSha)"'); do
+            migrated=$(gh run view "${run%%,*}" --json jobs --jq '[.jobs[] | select(.name == "migrate" and .conclusion == "success")] | length')
+            if [ "$migrated" = 1 ]; then base="${run#*,}"; break; fi
+          done
+          echo "base=${base:-HEAD^1}" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node.js
+        if: github.event_name == 'push'
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        if: github.event_name == 'push'
+        run: npm ci --ignore-scripts
+
+      - name: Stop for a pending _contract folder
+        # A contract added since the last migrated commit would be refused by the gate after
+        # approval; this job holds no database secret, and the notice names the run to start.
+        if: github.event_name == 'push'
+        id: contracts
+        env:
+          BASE: ${{ steps.base.outputs.base }}
+          SHA: ${{ github.sha }}
+          BRANCH: ${{ github.ref_name }}
+        run: node_modules/.bin/tsx scripts/ci/pending-contracts.ts "$BASE" "$SHA" "$BRANCH"
+
+  migrate:
+    needs: preflight
+    # Skipped, with no approval requested, while a _contract folder is pending.
+    if: needs.preflight.outputs.contracts == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Required reviewers and a deployment-branch rule live on the environment.
+    environment: ${{ needs.preflight.outputs.environment }}
+
+    # The Supabase session pooler (port 5432): runners are IPv4-only and DDL needs session mode.
+    env:
+      DIRECT_URL: ${{ secrets.DIRECT_URL }}
+      DATABASE_URL: ${{ secrets.DIRECT_URL }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          # The applied-history check compares against an older commit.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        # No dependency install script runs with the database secret in the environment.
+        run: npm ci --ignore-scripts
+
+      - name: The database URL belongs to this environment
+        # An environment secret falls back to the repository secret of the same name, so a
+        # missing environment DIRECT_URL would silently reach the repository's database.
+        env:
+          DATABASE_PROJECT_REF: ${{ vars.DATABASE_PROJECT_REF }}
+        run: node_modules/.bin/tsx scripts/ci/database-target.ts
+
+      - name: Generate Prisma client
+        run: node_modules/.bin/prisma generate
+
+      - name: Applied migrations unchanged
+        # `migrate deploy` ignores an applied file that was edited or deleted; this refuses it.
+        env:
+          BASE: ${{ needs.preflight.outputs.base }}
+        run: node_modules/.bin/tsx scripts/ci/check-migrations.ts "$BASE" --files-only
+
+      - name: Migration gate
+        # Only a pending-only history proceeds, and pending _contract folders only when all are named.
+        env:
+          DISPATCH_MIGRATION: ${{ inputs.migration }}
+        run: node_modules/.bin/tsx scripts/ci/migrate-gate.ts
+
+      - name: Apply migrations
+        run: node_modules/.bin/prisma migrate deploy
+
+      - name: Nothing pending or failed afterwards
+        run: node_modules/.bin/prisma migrate status
+
+      - name: Declared database objects present
+        run: node_modules/.bin/tsx scripts/ci/check-db-sidecars.ts
+
+      - name: Rebuild the site against the migrated database
+        # A build that started before this run was refused by its migrate-status check.
+        env:
+          NETLIFY_BUILD_HOOK_URL: ${{ secrets.NETLIFY_BUILD_HOOK_URL }}
+        run: |
+          test -n "$NETLIFY_BUILD_HOOK_URL" || { echo "::error title=DB migrate::NETLIFY_BUILD_HOOK_URL is not set on this environment"; exit 1; }
+          curl -fsS -X POST -d '{}' "$NETLIFY_BUILD_HOOK_URL"
+
+      - name: Notify on failure
+        if: failure()
+        env:
+          SLACK_OPS_WEBHOOK_URL: ${{ secrets.SLACK_OPS_WEBHOOK_URL }}
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          EXPECTED_SENTRY_PROJECT_ID: ${{ vars.EXPECTED_SENTRY_PROJECT_ID }}
+        run: bash scripts/ci/notify-ops-failure.sh "db-migrate"

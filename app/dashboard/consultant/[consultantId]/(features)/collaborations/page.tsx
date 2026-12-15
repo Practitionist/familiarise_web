@@ -1,20 +1,20 @@
-"use client";
-
-import { useParams } from "next/navigation";
-
 import { InvitationsPanel } from "@/components/collaborators/InvitationsPanel";
-import { SellPageShell } from "@/components/offerings/list/SellPageShell";
+import {
+  DashboardContent,
+  DashboardHeader,
+} from "@/components/dashboard/PageScaffold";
 
-/** Sell › Collaborations: invitations and the plans you co-host. */
+/** Inbox › Collaborations: invitations to answer, plans you help deliver, and your own plans' teams. */
 export default function CollaborationsPage() {
-  const { consultantId } = useParams<{ consultantId: string }>();
   return (
-    <SellPageShell
-      consultantId={consultantId}
-      title="Collaborations"
-      description="Invitations to co-host, and the webinars and classes you deliver with others"
-    >
-      <InvitationsPanel />
-    </SellPageShell>
+    <>
+      <DashboardHeader
+        title="Collaborations"
+        description="Invitations to answer, the webinars and classes you help deliver, and the teams on your own"
+      />
+      <DashboardContent>
+        <InvitationsPanel />
+      </DashboardContent>
+    </>
   );
 }

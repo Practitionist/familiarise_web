@@ -36,7 +36,10 @@ import {
   recordStreamEventReceipt,
   streamBaseEventSchema,
 } from "@/lib/stream/webhook-dispatch";
-import { isIgnoredEventType } from "@/lib/stream/webhook-events";
+import {
+  canonicalStreamEventType,
+  isIgnoredEventType,
+} from "@/lib/stream/webhook-events";
 import {
   MAX_WEBHOOK_COMPRESSED_BYTES,
   MAX_WEBHOOK_DECOMPRESSED_BYTES,
@@ -224,7 +227,7 @@ export async function POST(req: NextRequest) {
 
     const event = JSON.parse(body);
     const baseEvent = streamBaseEventSchema.parse(event);
-    const eventType = baseEvent.type;
+    const eventType = canonicalStreamEventType(baseEvent.type);
 
     if (isIgnoredEventType(eventType)) {
       return NextResponse.json({ status: "ok", handled: false, ignored: true });
@@ -284,12 +287,8 @@ export async function POST(req: NextRequest) {
         event,
         eventType,
         eventId,
-        signature,
         baseEvent,
-        {
-          claimAlreadyHeld: true,
-          claim: receipt.claim,
-        },
+        receipt.claim,
       );
     });
 
@@ -317,7 +316,7 @@ function formatWebhookErrorResponse(error: unknown): NextResponse {
   if (error instanceof z.ZodError) {
     streamLogger.error("Stream webhook validation error", error);
     return NextResponse.json(
-      { error: "Invalid event format", details: error.errors },
+      { error: "Invalid event format", details: error.issues },
       { status: 400 },
     );
   }

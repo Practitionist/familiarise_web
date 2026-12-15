@@ -1,11 +1,14 @@
 /**
- * A full discount with no credits: the order never reaches the gateway, the
- * booking is confirmed at birth on the no-gateway rail and keeps its discount
- * use, and cancelling it settles cleanly with no money to move.
+ * A platform code never makes a paid order free: the profitability floor caps
+ * a 100% code and the rest goes through the gateway. Only a ₹0 plan takes the
+ * no-gateway rail, and cancelling that booking settles with no money to move.
  */
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
+import { readActiveFeeSchedule } from "../../../lib/payments/pricing/platform-fee";
+import { platformFundedCapPaise } from "../../../lib/payments/pricing/platform-funded-cap";
+import { currentGstRegime } from "../../../lib/payments/tax/gst-regime";
 import { futureAt, seedHost } from "./harness";
 import {
   consultationCheckout,
@@ -26,32 +29,33 @@ jest.mock("../../../lib/compliance/dpdp", () => ({
   __esModule: true,
   checkConsent: jest.fn(async () => true),
 }));
-jest.mock("../../../lib/novu", () => {
-  const noop = jest.fn(async () => []);
-  return new Proxy(
-    {},
-    { get: (_target, prop) => (prop === "__esModule" ? true : noop) },
-  );
-});
+jest.mock("../../../lib/novu", () =>
+  jest.requireActual("../../fixtures/noop-module").noopModule(),
+);
 const sessionUser = { current: null as null | Record<string, unknown> };
 jest.mock("../../../lib/auth-helpers", () => ({
   ...jest.requireActual("../../../lib/auth-helpers"),
   requireApiAuth: async () => ({ session: { user: sessionUser.current } }),
   isPrivileged: () => false,
 }));
-jest.mock("../../../lib/rate-limit", () => ({
-  ...jest.requireActual("../../../lib/rate-limit"),
-  applyRateLimit: async () => null,
-}));
-jest.mock("../../../lib/stream/access-revocation", () => ({
-  revokeEndedBookingChatAccess: jest.fn(async () => undefined),
-  revokeEndedEventChatAccess: jest.fn(async () => undefined),
-}));
+jest.mock("../../../lib/rate-limit", () =>
+  jest.requireActual("./harness-edges").rateLimitMock(),
+);
+jest.mock("../../../lib/stream/access-revocation", () =>
+  jest.requireActual("./harness-edges").chatRevocationMock(),
+);
 
 import { handleCheckout } from "../../../lib/payments/checkout";
 import { POST as cancel } from "../../../app/api/appointments/[appointmentId]/cancel/route";
 
-it("a 100% discount books on the no-gateway rail and cancels cleanly", async () => {
+const gateway = () =>
+  jest.requireMock("../../../lib/payments/index") as {
+    createPaymentIntent: jest.Mock;
+  };
+
+beforeEach(() => jest.clearAllMocks());
+
+it("a 100% platform code is capped by the floor and the rest is charged through the gateway", async () => {
   const host = await seedHost();
   await publishEveryHour(host);
   const plan = await seedConsultationPlan(host, "Comp consultation");
@@ -61,7 +65,7 @@ it("a 100% discount books on the no-gateway rail and cancels cleanly", async () 
       code: `COMP-${randomUUID().slice(0, 8).toUpperCase()}`,
       description: "comp",
       discountType: "PERCENTAGE",
-      discountValue: 100,
+      percentBps: 10000,
       maxUses: 10,
     },
   });
@@ -74,26 +78,63 @@ it("a 100% discount books on the no-gateway rail and cancels cleanly", async () 
     buyer.userId,
   );
 
-  const gateway = jest.requireMock("../../../lib/payments/index") as {
-    createPaymentIntent: jest.Mock;
-  };
-  expect(gateway.createPaymentIntent).not.toHaveBeenCalled();
   const payment = await prisma.payment.findFirstOrThrow({
     where: { userId: buyer.userId },
   });
-  expect(payment.paymentStatus).toBe("SUCCEEDED");
-  expect(Number(payment.amount)).toBe(0);
-  expect(payment.paymentIntent.startsWith("free_")).toBe(true);
+  const cap = platformFundedCapPaise({
+    listPaise: 100_000,
+    platformFeeBps: (await readActiveFeeSchedule(prisma)).marketplaceBps,
+    gstRegistered: currentGstRegime() === "REGISTERED",
+  });
+  const charged = Number(payment.amountPaise);
+  expect(cap).toBeGreaterThan(0);
+  expect(
+    Number(payment.originalAmountPaise) -
+      (charged - Number(payment.taxAmountPaise)),
+  ).toBe(cap);
+  expect(charged).toBeGreaterThan(0);
+  expect(payment.paymentStatus).toBe("PENDING");
+  expect(gateway().createPaymentIntent).toHaveBeenCalledWith(
+    expect.objectContaining({ amount: charged }),
+    expect.any(Number),
+  );
   expect(
     (await prisma.discountCode.findUniqueOrThrow({ where: { id: code.id } }))
       .currentUses,
   ).toBe(1);
+});
+
+it("a ₹0 plan books on the no-gateway rail and cancels cleanly", async () => {
+  const host = await seedHost();
+  await publishEveryHour(host);
+  const plan = await prisma.consultationPlan.create({
+    data: {
+      title: "Free consultation",
+      pricePaise: BigInt(0),
+      expertProfileId: host.expertProfileId,
+      durationInHours: 1,
+    },
+  });
+  const buyer = await seedBuyer();
+
+  await handleCheckout(
+    consultationCheckout(plan.id, futureAt(6, 10), `free-${randomUUID()}`),
+    buyer.userId,
+  );
+
+  expect(gateway().createPaymentIntent).not.toHaveBeenCalled();
+  const payment = await prisma.payment.findFirstOrThrow({
+    where: { userId: buyer.userId },
+  });
+  expect(payment.paymentStatus).toBe("SUCCEEDED");
+  expect(Number(payment.amountPaise)).toBe(0);
+  expect(payment.paymentIntent.startsWith("free_")).toBe(true);
 
   sessionUser.current = {
     id: buyer.userId,
-    role: "CONSULTEE",
-    consulteeProfileId: buyer.consulteeProfileId,
-    consultantProfileId: null,
+    role: "LEARNER",
+    learnerProfileId: buyer.learnerProfileId,
+    expertProfileId: null,
     name: "Buyer",
   };
   const res = await cancel(
@@ -108,9 +149,4 @@ it("a 100% discount books on the no-gateway rail and cancels cleanly", async () 
     { params: Promise.resolve({ appointmentId: payment.appointmentId! }) },
   );
   expect(res.status).toBe(200);
-  // A paid booking keeps its use, refunded or not.
-  expect(
-    (await prisma.discountCode.findUniqueOrThrow({ where: { id: code.id } }))
-      .currentUses,
-  ).toBe(1);
 });

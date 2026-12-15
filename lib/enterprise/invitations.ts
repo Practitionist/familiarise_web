@@ -1,7 +1,7 @@
-import crypto from "node:crypto";
-import type { MemberRole } from "@prisma/client";
+import type { OrgRole, Persona } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
+import { memberRoleLabel } from "@/lib/labels/org-labels";
 import {
   DomainVerificationRequiredError,
   UNVERIFIED_ORG_SEAT_CAP,
@@ -31,19 +31,21 @@ export interface IssueInvitationInput {
   orgName: string;
   /** Already trimmed and lowercased. */
   email: string;
-  role: MemberRole;
+  role: OrgRole;
+  /** Required with MEMBER; the capability gate has already run. */
+  persona: Persona | null;
   expiresAt: Date;
   inviter: {
     userId: string;
     name: string;
-    membershipId: string;
-    role: MemberRole;
+    orgMembershipId: string;
+    role: OrgRole;
   };
   /** Absolute origin for the accept link, e.g. https://familiarisenow.com. */
   origin: string;
 }
 
-const GOVERNANCE_INVITE_ROLES: ReadonlySet<MemberRole> = new Set([
+const GOVERNANCE_INVITE_ROLES: ReadonlySet<OrgRole> = new Set([
   "OWNER",
   "MAINTAINER",
   "BILLING_ADMIN",
@@ -59,8 +61,8 @@ export class InvitationRoleEscalationError extends MembershipGuardError {
 }
 
 export function canCallerAssignRole(
-  callerRole: MemberRole,
-  targetRole: MemberRole,
+  callerRole: OrgRole,
+  targetRole: OrgRole,
 ): boolean {
   if (callerRole === "OWNER") return true;
   return !GOVERNANCE_INVITE_ROLES.has(targetRole);
@@ -74,10 +76,10 @@ export function canCallerAssignRole(
  * cannot be invited again.
  */
 export async function issueInvitation(tx: Tx, input: IssueInvitationInput) {
-  const { orgId, email, role, expiresAt, inviter } = input;
+  const { orgId, email, role, persona, expiresAt, inviter } = input;
   const actor = {
     kind: "member" as const,
-    membershipId: inviter.membershipId,
+    orgMembershipId: inviter.orgMembershipId,
     role: inviter.role,
   };
   // #1851 decision 6 — only an OWNER invites an OWNER, MAINTAINER or
@@ -87,7 +89,7 @@ export async function issueInvitation(tx: Tx, input: IssueInvitationInput) {
   }
   assertActorMayManage(actor, role, role);
 
-  const member = await tx.membership.findFirst({
+  const member = await tx.orgMembership.findFirst({
     where: { organizationId: orgId, user: { email } },
     select: { status: true },
   });
@@ -122,7 +124,7 @@ export async function issueInvitation(tx: Tx, input: IssueInvitationInput) {
   // capped until a domain is verified. A re-invite is already counted.
   if (!existing && !(await hasVerifiedDomain(tx, orgId))) {
     const [activeMembers, pendingInvites] = await Promise.all([
-      tx.membership.count({
+      tx.orgMembership.count({
         where: { organizationId: orgId, status: "ACTIVE" },
       }),
       tx.invitation.count({
@@ -137,14 +139,14 @@ export async function issueInvitation(tx: Tx, input: IssueInvitationInput) {
   const record = existing
     ? await tx.invitation.update({
         where: { id: existing.id },
-        data: { role, expiresAt },
+        data: { role, persona, expiresAt },
       })
     : await tx.invitation.create({
         data: {
-          id: crypto.randomUUID(),
           organizationId: orgId,
           email,
           role,
+          persona,
           status: "PENDING",
           expiresAt,
           inviterId: inviter.userId,
@@ -154,24 +156,24 @@ export async function issueInvitation(tx: Tx, input: IssueInvitationInput) {
   await tx.orgAuditLog.create({
     data: {
       organizationId: orgId,
-      actorMembershipId: inviter.membershipId,
+      actorOrgMembershipId: inviter.orgMembershipId,
       category: "MEMBER",
       action: existing
         ? AUDIT_ACTIONS.MEMBER.INVITE_RESENT
         : AUDIT_ACTIONS.MEMBER.INVITE_SENT,
-      description: `${existing ? "Re-sent" : "Sent"} invite to ${email} as ${role}`,
-      details: { email, role, expiresAt: expiresAt.toISOString() },
+      description: `${existing ? "Re-sent" : "Sent"} invite to ${email} as ${memberRoleLabel(role, persona)}`,
+      details: { email, role, persona, expiresAt: expiresAt.toISOString() },
     },
   });
 
   // The bell reaches an invitee who already has an account; the email
-  // reaches one who does not (#1653). The link carries the invitation id,
-  // which is the token the accept route redeems.
+  // reaches one who does not. The link carries the invitation's token, which
+  // the accept route redeems.
   const invite = {
     inviterName: inviter.name,
     orgName: input.orgName,
-    role,
-    inviteUrl: `${input.origin}/organizations/invite/${record.id}`,
+    role: memberRoleLabel(role, persona),
+    inviteUrl: `${input.origin}/organizations/invite/${record.token}`,
     expiresAt: expiresAt.toISOString(),
   };
   const stagedBells = await notifyOrgInviteSent(email, invite, { tx });

@@ -42,7 +42,7 @@ The recording system enables consultants to record webinars and classes for late
 - **Automatic webhook processing** - Recording lifecycle managed via webhooks
 - **Idempotent operations** - Safe to receive duplicate webhook events
 - **Automatic copy** - The `recording_ready` webhook only records the READY row; the `transfer-recordings` job copies every READY recording into R2 while Stream's fourteen-day copy is live.
-- **Capability-based access** - Consultants, consultees, collaborators and replay buyers each reach a recording through a distinct ownership or entitlement path, and platform operators reach it through the back-office permission matrix: staff see metadata, admin alone plays the session, and either one is audited.
+- **Capability-based access** - Consultants, consultees and collaborators each reach a recording through a distinct ownership or entitlement path, and platform operators reach it through the back-office permission matrix: staff see metadata, admin alone plays the session, and either one is audited.
 
 ---
 
@@ -336,30 +336,25 @@ sequenceDiagram
 | `call.session_ended`              | A participant's session ended        | `handleSessionEnded()`             |
 | `call.ended`                      | The entire call has ended            | `handleCallEnded()`                |
 | `call.session_participant_joined` | A participant joined the call        | `handleSessionParticipantJoined()` |
-| `call.session_participant_left`   | A participant left the call          | `handleSessionParticipantLeft()`   |
+| `call.stats_report_ready`         | A session's stats report is ready    | `handleStatsReportReady()`         |
 | `user.unread_message_reminder`    | A user has unread chat messages      | `handleUnreadMessageReminder()`    |
 
 `DESIRED_EVENT_TYPES` (`lib/stream/webhook-events.ts`) contains exactly the nine handled events above. The eight `call.*` events ride the `video` hook and `user.unread_message_reminder` rides a separate `chat` hook, because Stream scopes each V2 event hook to one product; both hooks deliver to the same route, which verifies every delivery with the same `X-Signature` HMAC. The reminder builds the chat unread digest described in [04. Chat Implementation](./04-chat-implementation.md#unread-message-digest). `call.session_started` is excluded from webhook subscriptions (`scripts/stream/ensure-webhook-subscription.ts` prunes extra events, empty-array wildcards `[]`, `"*"` wildcards on V2 hooks, and active legacy V1 `webhook_url` wildcards as drift) and acknowledged with `ignored: true` without writing a database receipt if delivered.
 
 ### End Events, Asymmetric Webhook Lookup & `endedAt` Convergence
 
-Synchronous route execution (`POST /api/meetings/[meetingId]/end`) and asynchronous Stream webhooks (`handleCallEnded`, `handleSessionEnded`, `handleSessionParticipantJoined`, `handleSessionParticipantLeft`, `handleRecordingReady`, `handleRecordingFailed`) coordinate across rotated call segments (`occurrence-<uuid>` -> `occurrence-<uuid>-r<base36>`) under five invariants ([ADR-02](./18-architecture-decision-records.md#adr-02-call-id-rotation-occurrence-id-rbase36--asymmetric-webhook-lookup-for-reopened-rooms), [ADR-03](./18-architecture-decision-records.md#adr-03-synchronous-cas-termination-stamp-recordmeetingendedsynchronously--monotonic-webhook-convergence-supersedesrecordedend)):
+Synchronous route execution (`POST /api/meetings/[meetingId]/end`) and asynchronous Stream webhooks (`handleCallEnded`, `handleSessionEnded`, `handleSessionParticipantJoined`, `handleRecordingReady`, `handleRecordingFailed`) coordinate across rotated call segments (`occurrence-<uuid>` -> `occurrence-<uuid>-r<base36>`) under five invariants ([ADR-02](./18-architecture-decision-records.md#adr-02-call-id-rotation-occurrence-id-rbase36--asymmetric-webhook-lookup-for-reopened-rooms), [ADR-03](./18-architecture-decision-records.md#adr-03-synchronous-cas-termination-stamp-recordmeetingendedsynchronously--monotonic-webhook-convergence-supersedesrecordedend)):
 
-1. **Asymmetric Lookup Between Artifacts/Presence and Termination Webhooks**:
-   - **`handleRecordingStarted`, `handleRecordingReady`, `handleRecordingFailed`, `handleSessionParticipantJoined`, `handleSessionParticipantLeft`**: First look up `where: { streamCallId }` and **fall back to `where: { appointmentOccurrenceId }`** extracted via `parseSlotIdFromCallId(call_cid)`. If a host ends and reopens a room while segment 1's composite MP4 is still transcoding or final participant-left durations are in flight, those artifacts and attendance records still bind cleanly to the occurrence's `Meeting` row. A participant event found only through the fallback belongs to a prior segment: its `MeetingPresence` row keeps the event's own call id in `streamCallId`, and it never reopens the current room, takes the current room's end as its `leftAt`, or clears the current attendance's `lastLeftAt`.
-   - **`handleCallEnded` and `handleSessionEnded`**: Query **strictly `where: { streamCallId }`** without falling back to `appointmentOccurrenceId`. Delayed termination or 5-minute SFU inactivity webhooks emitted for closed segment 1 never match rotated segment 2 (`occurrence-<uuid>-r<base36>`), protecting live reopened rooms from premature shutdown.
-2. **Monotonic Latest Timestamp Wins, Deliberate Ends Never Overwritten**: Termination writes proceed only when `incoming > existing.endedAt` (`supersedesRecordedEnd`) **and** the recorded end does not hold against the incoming reason (`recordedEndHolds` in `lib/meetings/end-reasons.ts`: a deliberate end always holds, and a sealed end such as `stream_ended` holds unless the incoming reason is deliberate). `handleCallEnded`, `handleSessionEnded` and `recordMeetingEndedSynchronously` all apply both tests, so a replayed or late `call.ended` can neither rewind `endedAt` nor turn a `maintenance` or `org_deactivated` close into `call_ended`. `handleCallEnded` maps the webhook with `mapStreamCallEndedReason`: before the booked start gives `ended_early`; a user end, no Stream reason, `call_ended` or `end_call` gives `call_ended`; any other Stream reason gives `stream_ended`. The raw Stream reason is only logged. `handleSessionEnded` writes `session_timeout`.
-3. **Pre-Start Device Check vs Live Termination (`ended_early` vs `call_ended`)**: Ending before `startsAt` classifies the action as `"ended_early"` and rotates `streamCallId = "occurrence-<uuid>-r<base36>"` while leaving `completionStatus = "SCHEDULED"`; ending at or after `startsAt` stamps `endedReason = "call_ended"`, closes the segment's open `MeetingPresence` rows (as assumed, `closedByEnd = true`) and open `MeetingAttendance` rows in the same transaction as the CAS (the `ended_early` rotation closes the rotated-away segment the same way), and penalizes under-delivered sessions as `CUT_SHORT` only when ended deliberately by a host (`endedByUserId` null or in `hostUserIds`).
-4. **Webinar & Class End Backfill (`reconcileWebinarAttendance`)**: Both `handleSessionEnded` and `handleCallEnded` run best-effort `reconcileWebinarAttendance` on group sessions (`webinar` or `class`) so missed participant attendance rows are backfilled from Stream sessions even if individual participant events were dropped.
-5. **Participant Rejoin & Lock Ordering (`Meeting -> MeetingPresence -> MeetingAttendance`)**: `handleSessionParticipantJoined` and `handleSessionParticipantLeft` execute in strict `Meeting -> MeetingPresence -> MeetingAttendance` lock order (`createMany({ skipDuplicates: true })`). Out-of-order `left`-before-`joined` events clamp `firstJoinedAt` monotonically (`firstJoinedAt: { gt: joinedAt }`), late joins on the current segment arriving after a deliberate end immediately close (`leftAt = effectiveEndedAt`, `closedByEnd = true`), and non-deliberate ends clear `endedAt` via CAS on rejoin.
+1. **Asymmetric Lookup Between Artifact and Room-State Webhooks**:
+   - **`handleRecordingStarted`, `handleRecordingReady`, `handleRecordingFailed`**: First look up `where: { streamCallId }` and **fall back to `where: { appointmentOccurrenceId }`** extracted via `parseSlotIdFromCallId(call_cid)`, so a segment 1 MP4 still transcoding after a reopen binds to the occurrence's `Meeting` row.
+   - **`handleCallEnded`, `handleSessionEnded` and `handleSessionParticipantJoined`**: Match **strictly `where: { streamCallId }`**. A delayed end from closed segment 1 never stamps rotated segment 2, and a join to an earlier call never reopens the current room.
+2. **Deliberate Ends First, Then the Latest End Wins**: `endSupersedes` decides every end. A recorded deliberate end (`CALL_ENDED`, `MAINTENANCE`, an org end) is never replaced. A deliberate end replaces a recorded non-deliberate one even when its timestamp is earlier, so a delayed host end at 10:15 replaces a timeout recorded at 10:20 and the room's `endedAt` becomes 10:15. Between two non-deliberate ends the later timestamp wins, and a sealed end such as `STREAM_ENDED` holds unless the incoming end is deliberate (`recordedEndHolds` in `lib/meetings/end-reasons.ts`). `handleCallEnded`, `handleSessionEnded` and `recordMeetingEndedSynchronously` all apply it, so a replayed or late end can never turn a `MAINTENANCE` or `ORG_DEACTIVATED` close into another reason. `handleCallEnded` maps the webhook with `mapStreamCallEndedReason`: before the booked start gives `ENDED_EARLY`; a user end, no Stream reason, or Stream's own `call_ended` or `end_call` gives `CALL_ENDED`; any other Stream reason gives `STREAM_ENDED`. The raw Stream reason is only logged. `handleSessionEnded` writes `SESSION_TIMEOUT`.
+3. **Pre-Start Device Check vs Live Termination (`ENDED_EARLY` vs `CALL_ENDED`)**: Ending before `startsAt` classifies the action as `"ENDED_EARLY"` and rotates `streamCallId = "occurrence-<uuid>-r<base36>"` while leaving `completionStatus = "SCHEDULED"`; ending at or after `startsAt` stamps `endedReason = "CALL_ENDED"`, and the classifier attributes under-delivery as `CUT_SHORT` to the host only when a host ended it deliberately (`endedByUserId` null or in `hostUserIds`). Every end writer stamps by compare-and-set on `where: { id, streamCallId, endedAt, endedReason }` as read and re-decides once against the row on a miss.
+4. **A join reopens a resumed room**: `handleSessionParticipantJoined` is one compare-and-set that clears a non-deliberate, rejoinable end older than the join on the current call id (Stream resumes a timed-out room on the same call). It writes no attendance.
 
-### Per-Attendee Attendance Capture
+### Attendance Is Not a Webhook
 
-The two `call.session_participant_*` handlers maintain device-session `MeetingPresence` intervals (`@@unique([meetingId, userSessionId])`) alongside an aggregated `MeetingAttendance` row keyed on `(meetingId, userId)` in strict `Meeting -> MeetingPresence -> MeetingAttendance` lock order. On first arrival, `MeetingAttendance.firstJoinedAt` is recorded and genuinely new device sessions (`skipDuplicates: true`) increment `joinCount`; out-of-order `left`-before-`joined` delivery clamps `firstJoinedAt` via conditional `updateMany` (`firstJoinedAt: { gt: joinedAt }`) while advancing `lastLeftAt` monotonically.
-
-Every `MeetingPresence` row records the call it belongs to (`streamCallId`), and `closedByEnd` says whether its `leftAt` is a leave Stream reported or an end stamp's assumption. Every end stamp closes rows through `closeSegmentPresences` (`lib/meetings/segment-presence.ts`), which touches only open rows of that segment's call id (plus legacy rows with a null call id) and sets `closedByEnd = true`. A reported leave always replaces an assumed close and clears the flag, even when it arrives after the end stamp with an earlier time; between two reported leaves the later one wins. A leave reported after the current room ended moves `MeetingAttendance.lastLeftAt` only up to `Meeting.endedAt`, unless the device joined after that end (a rejoin whose join webhook has not reopened the room yet).
-
-The outcome sweep, not these handlers, decides what the intervals mean. Before classifying, it reads Stream's participant sessions (`getCallParticipantSessionsFromStream` in `lib/stream/call-presence.ts`) for each segment with an assumed or open interval, and for the current segment whenever our rows may be missing someone (no rows, no participant count in the call report, or a larger count than ours), then corrects the rows from what Stream reports. An interval Stream cannot confirm stays open, which makes the verdict `INCONCLUSIVE` rather than a guess (ADR-06 in [18-architecture-decision-records.md](./18-architecture-decision-records.md#adr-06-stream-participant-sessions-are-the-attendance-witness)).
+No webhook writes `MeetingPresence`. The outcome sweep, the consultant no-show detector and the rating gate call `settleOccurrenceAttendance` (`lib/meetings/settle-attendance.ts`), which reads Stream's settled participant record for every call id and session of the occurrence once the room can no longer be rejoined, and stores it with `Meeting.attendanceSettledAt` and `Meeting.attendanceCorroboratedSessionIds` in one compare-and-set transaction. See [ADR-06](./18-architecture-decision-records.md#adr-06-stream-participant-sessions-are-the-attendance-witness).
 
 ### Event Payload Structures
 
@@ -481,10 +476,10 @@ flowchart TD
 
 Stream retries a webhook, the stuck-event sweeper re-drives one for up to 168 hours, and the orphan reconciler re-lists calls daily, so every handler must be safe to run twice.
 
-1. **Event receipts.** `recordStreamEventReceipt` (`lib/stream/webhook-receipt.ts`) writes the receipt with one `create` before any handler runs; the unique `WebhookEvent.eventId` index is the duplicate check, and only a duplicate tries to re-claim a stale in-progress lease.
+1. **Event receipts.** `recordStreamEventReceipt` (`lib/stream/webhook-receipt.ts`) writes the receipt with one `create` before any handler runs; the unique `WebhookEvent.eventId` index is the duplicate check, and only a duplicate tries to re-claim an abandoned receipt (`reclaimAbandonedWebhookReceipt`: unprocessed, no error, claim older than 5 minutes, fewer than 5 reclaims). `processStreamEvent` (`lib/stream/webhook-dispatch.ts`) takes the claim the caller holds, from the route or from the sweeper's fenced `reclaimStaleProcessingWebhookEvent`, and fences its completion write on it; it no longer claims for itself.
 2. **One row per segment.** `handleRecordingReady` adopts an existing row for the same `(meetingId, streamRecordingId)` and promotes a placeholder only with a CAS on the pre-ready statuses; a concurrent create that loses the unique index adopts the winner.
 3. **Notices only for a live row.** `stageAndSendRecordingReadyNotifications` re-reads the row and announces nothing unless it is `READY`, `TRANSFERRING` or `AVAILABLE` with no `removedAt`, so a late ready for an `EXPIRED` or removed recording stays silent.
-4. **At-most-once notices.** The bell dedupes on the outbox `transactionId` (`recording.ready:<recordingId>`, and `recording.failed:<recordingId>` per recipient). The email dedupes on an `IdempotencyRecord` claim per recipient: scope `stream.recording-ready` with key `recording-ready:<recordingId>:<userId>`, and scope `stream.recording-failed` with key `recording-failed:<failedRowId>:<userId>`. `stageSpecOncePerRecipient` (`lib/email/senders/shared.ts`) renders outside the transaction, then inserts the claims with `skipDuplicates` and stages a `FailedEmail` row only for the claims it won, in the same transaction. A repeat delivery, or a concurrent one, therefore stages no second email. Claims live 30 days, past the sweeper's horizon. A staging failure leaves no claim, and the ready handler rethrows it so the retried event stages the notice.
+4. **At-most-once notices.** The bell dedupes on the outbox `transactionId` (`recording.ready:<recordingId>`, and `recording.failed:<recordingId>` per recipient). The email dedupes on an `IdempotencyRecord` claim per recipient: scope `stream.recording-ready` with key `recording-ready:<recordingId>:<userId>`, and scope `stream.recording-failed` with key `recording-failed:<failedRowId>:<userId>`. `stageSpecOncePerRecipient` (`lib/email/senders/shared.ts`) renders outside the transaction, then inserts the claims with `skipDuplicates` and stages a `EmailOutbox` row only for the claims it won, in the same transaction. A repeat delivery, or a concurrent one, therefore stages no second email. Claims live 30 days, past the sweeper's horizon. A staging failure leaves no claim, and the ready handler rethrows it so the retried event stages the notice.
 5. **A ready for an unknown meeting dead-letters.** The handler throws `permanent: recording_ready for unknown meeting (<callId>)`, which the sweeper treats as terminal (`TERMINAL_ERROR_PREFIXES` in `lib/webhooks/event-log.ts`). If the meeting appears later, the orphan reconciler re-lists the call and creates the row.
 
 ---
@@ -534,8 +529,8 @@ sequenceDiagram
 - **Out-of-order webhook CAS (`endedAt: null`):** `handleRecordingStarted` sets `isRecording = true` strictly via `updateMany({ where: { id, endedAt: null } })`. If `call.ended` arrived earlier (`count === 0`), only `{ recordingStartedAt, recordingStartedBy }` metadata is updated without re-arming `isRecording`.
 - **Transfer resilience & exponential backoff (`[15m, 1h, 6h, 24h]`):** Failed copies return to `READY` and retry up to `MAX_TRANSFER_ATTEMPTS = 12` spaced by `15 min`, `1 hour`, `6 hours`, and `24 hours`. While `READY` or `TRANSFERRING`, playback serves Stream's URL seamlessly.
 - **Attempt-isolated R2 object keys (`recordings/{recordingId}/attempt-{attempt}.mp4`):** Each upload writes to its own `attempt-{attempt}.mp4` key so a timed-out worker's failure cleanup (`deleteR2Object`) can only delete its own object and can never remove a newer winning worker's published MP4. Once `status = AVAILABLE` commits, prior `attempt-1..{attempt-1}.mp4` keys are deleted asynchronously best-effort.
-- **Database CHECK invariant (`Recording_storage_and_publish_check`):** Enforced in `prisma/sql/check-constraints.sql` (`NOT VALID` + `VALIDATE CONSTRAINT`): active `PLATFORM` rows require `storagePath IS NOT NULL` (an `EXPIRED` platform row may have a null `storagePath`); `AVAILABLE` rows require `PLATFORM` storage; `PUBLISHED` rows require `PLATFORM`, `storagePath`, `listPricePaise > 0`, and consent attestation.
-- **Playback continuity (`>= 4h` TTL & `savedTimeRef` resume):** Presigned R2 GET URLs expire after `max(4 hours, min(24 hours, 1 hour + 2 × duration))` (`playbackUrlTtlSeconds`). If a viewer's session outlives a presigned URL or the parent refreshes `recording.playbackUrl`, `RecordingPlayerModal` preserves `savedTimeRef.current` (`[open, recordingId]` reset boundary), fetches a fresh presigned URL in the background without unmounting `<video>`, and restores `video.currentTime` automatically on `loadedmetadata`.
+- **Database CHECK invariant (`Recording_storage_check`):** Enforced in `prisma/sql/check-constraints.sql` (`NOT VALID` + `VALIDATE CONSTRAINT`): active `PLATFORM` rows require `storagePath IS NOT NULL` (an `EXPIRED` platform row may have a null `storagePath`); `AVAILABLE` rows require `PLATFORM` storage.
+- **Playback continuity (`>= 4h` TTL & `savedTimeRef` resume):** Presigned R2 GET URLs expire after `max(4 hours, min(24 hours, 1 hour + 2 × duration))` (`playbackUrlTtlSeconds`). A link passing its expiry starts no request by itself: the shared `MediaPlayer` inside `RecordingPlayerModal` (mounted once per opening of one recording) fetches a fresh presigned URL only when the `<video>` reports an error or a source never reaches its metadata, does so without unmounting `<video>`, and restores the last position the viewer reached (`savedTimeRef.current`) on `loadedmetadata`. A `recording.playbackUrl` the parent supplies is the source until the player has fetched its own; after that the fetched link stays for that opening.
 
 ### Storage Path Format
 
@@ -551,6 +546,10 @@ recording from Stream (`call.deleteRecording({ session, filename })`) and
 CAS-expire any row instead of creating a playable one
 (`lib/stream/recording-decline.ts`). Retries are no-ops.
 
+The same discard applies to a 1:1 meeting whose learner or expert has been
+erased (`recordingDiscardReason`), however late Stream announces the file. A
+discard that Stream refuses throws, so the webhook is retried.
+
 ### Retention & Pre-Expiry Stream URL Refresh
 
 `lib/stream/recording-retention.ts` holds the retention schedule and daily `expire-recordings` sweep:
@@ -558,7 +557,7 @@ CAS-expire any row instead of creating a playable one
 - **Pre-expiry Stream refresh (`expireLapsedCopies`):** `READY` `STREAM_S3` rows whose `streamUrlExpiresAt` has passed and that were recorded within 15 days are re-listed, 200 a run and 10 at a time. `getCallRecordingsFromStream` answers `listed`, `call-not-found` (a 404 or code 16) or `unavailable` (any other failure, including a 429 and an open breaker). A listing that holds the row's filename refreshes `recordingUrl` and `streamUrlExpiresAt`; `call-not-found` or a listing without the filename expires the row as `COPY_LAPSED`; `unavailable` leaves it `READY` and counts as a failure. Rows recorded more than 15 days ago, and rows with no call id, expire without a lookup.
 - **Stream-copy deletion (`deleteTransferredStreamCopies`):** an `AVAILABLE` row whose size-verified R2 copy is at least a day old has Stream's copy deleted through `deleteStreamRecordingCopy`, which treats an unknown call as already gone. Success clears `recordingUrl`, which marks the row done. See [19](./19-recordings-lifecycle-and-access.md#deleting-streams-copy-after-the-r2-copy).
 - **One Sentry report per run.** Lookups and vendor deletes return their failures instead of reporting them; the run sends one `expire-recordings` warning listing up to 100 failed rows.
-- **Retention schedule:** 1:1 consultations retain for 90 days after session end, subscriptions/trials for 90 days after subscription end, webinars for 365 days, and classes for 365 days after the final occurrence. Published replays and recordings with `PENDING` or `SUCCEEDED` purchases are exempt. Organization caps (`streamRecordingRetentionDays`) shorten org-scoped retention only. Expiry deletes R2 + preview objects and records a `STREAM_RECORDING_DELETED` audit event.
+- **Retention schedule:** 1:1 consultations retain for 90 days after session end, subscriptions/trials for 90 days after subscription end, webinars for 365 days, and classes for 365 days after the final occurrence. No recording is exempt. Organization caps (`streamRecordingRetentionDays`) shorten org-scoped retention only. Expiry deletes R2 + preview objects and records a `STREAM_RECORDING_DELETED` audit event.
 
 ---
 
@@ -598,7 +597,7 @@ Start recording for a video call.
 - `404` - Meeting session not found
 - `502` - Stream did not start the recording
 
-The route claims the meeting with a CAS on `isRecording: false` and writes `recordingStartedAt` and `recordingStartedBy`. If Stream then refuses, the revert is a CAS on exactly those values, so a `call.recording_started` that already advanced `recordingStartedAt` (Stream started after all) keeps the flag on.
+The route claims the meeting with a CAS on `isRecording: false` and writes `recordingStartedAt` and `recordingStartedBy`. The same claim requires the room to be recordable (`RECORDABLE_ROOM_WHERE` in `app/api/stream/recordings/start/route.ts`): the meeting has not ended and its session is still `SCHEDULED` with no outcome and not deleted. An earlier read answers 403 `APPOINTMENT_TERMINAL` in that case, and a session that is classified between the read and the write matches zero rows. If Stream then refuses, the revert is a CAS on exactly those values, so a `call.recording_started` that already advanced `recordingStartedAt` (Stream started after all) keeps the flag on.
 
 ---
 
@@ -636,7 +635,7 @@ The stop claim is a CAS on `isRecording: true` plus the `streamCallId` and `reco
 
 Get a single recording by ID.
 
-**Authorization:** the consultant who delivered the session, an accepted collaborator on its plan, a consultee holding a net-positive payment for the plan, or a standalone replay buyer. Platform operators reach it through the back-office matrix instead: `recordings.read` admits ADMIN and STAFF, while `recordings.play` is ADMIN-only. See the [Operator access](#operator-access-admin--staff) section below.
+**Authorization:** the consultant who delivered the session, an accepted collaborator on its plan, or a consultee holding a net-positive payment for the plan. Platform operators reach it through the back-office matrix instead: `recordings.read` admits ADMIN and STAFF, while `recordings.play` is ADMIN-only. See the [Operator access](#operator-access-admin--staff) section below.
 
 A successful response always carries an `access` object so a client can tell "you may not play this" apart from "there is nothing to play yet" — both of which present as a null `playbackUrl`. Error responses do not carry it, including the `410` returned when a Stream URL has lapsed for a caller entitled to play it.
 
@@ -649,7 +648,6 @@ A successful response always carries an `access` object so a client can tell "yo
     "title": "Webinar: Introduction to React - Jan 15, 2025",
     "playbackUrl": "https://...",
     "thumbnailUrl": "https://...",
-    "previewClipUrl": "https://...",
     "durationInMinutes": 45,
     "recordedAt": "2025-01-15T10:00:00Z",
     "status": "AVAILABLE",
@@ -668,7 +666,6 @@ A successful response always carries an `access` object so a client can tell "yo
     "title": "Webinar: Introduction to React - Jan 15, 2025",
     "playbackUrl": null,
     "thumbnailUrl": null,
-    "previewClipUrl": null,
     "durationInMinutes": 45,
     "recordedAt": "2025-01-15T10:00:00Z",
     "status": "AVAILABLE",
@@ -682,7 +679,7 @@ A successful response always carries an `access` object so a client can tell "yo
 }
 ```
 
-Every media URL is withheld from the metadata-only response, not only `playbackUrl`. A thumbnail is a frame of the session and the preview clip is a cut of it, so returning either would hand over exactly the content the cap exists to protect. The expiry branch behaves differently too: a full-access caller receives a `410` when a `STREAM_S3` recording's link has lapsed, whereas a metadata-only caller receives the record with `streamUrlExpiresAt` populated, because diagnosing that expiry is the reason a support agent is looking at all.
+Every media URL is withheld from the metadata-only response, not only `playbackUrl`. A thumbnail is a frame of the session, so returning it would hand over exactly the content the cap exists to protect. The expiry branch behaves differently too: a full-access caller receives a `410` when a `STREAM_S3` recording's link has lapsed, whereas a metadata-only caller receives the record with `streamUrlExpiresAt` populated, because diagnosing that expiry is the reason a support agent is looking at all.
 
 ---
 
@@ -857,28 +854,25 @@ Receives webhook events from Stream. The route verifies, writes the receipt, ack
 Three rules govern operator access in `lib/stream/recording-operator-access.ts` so no route can restate them differently:
 
 1. **Permission-Scoped Matrix (`BACKOFFICE_PERMISSIONS`)**: `recordings.read` covers metadata and admits both `ADMIN` and `STAFF`; `recordings.play` covers any media playback URL and admits `ADMIN` alone.
-2. **Metadata-Only Staff Tier**: `STAFF` receive status, storage type, duration, `recordedAt`, and `streamUrlExpiresAt` — never media playback, preview clip, or thumbnail URLs.
-3. **Evaluated After Ownership & Entitlement**: A staff member who personally delivered or purchased a session passes normal entitlement checks first; the operator branch applies only to unassociated support reads.
+2. **Metadata-Only Staff Tier**: `STAFF` receive status, storage type, duration, `recordedAt`, and `streamUrlExpiresAt` — never media playback or thumbnail URLs.
+3. **Evaluated After Ownership & Entitlement**: A staff member who personally delivered or attended a session passes normal entitlement checks first; the operator branch applies only to unassociated support reads.
 
 ### Auditing a privileged read
 
 Every read granted through the operator branch writes an audit record before any playback URL is minted:
 
-- `OrgAuditLog`: Writes `STREAM_RECORDING_ACCESSED` (`actorMembershipId = null`, actor role/user ID and `played` flag in `details`) for tenant-owned recordings. Fails closed if auditing fails.
+- `OrgAuditLog`: Writes `STREAM_RECORDING_ACCESSED` (`actorOrgMembershipId = null`, actor role/user ID and `played` flag in `details`) for tenant-owned recordings. Fails closed if auditing fails.
 - `SystemEvent`: Writes `STREAM_RECORDING_ACCESS` at `WARN` severity across both tenant and B2C sessions.
 
 ### Playback URLs never leave the handler raw
 
-`Recording.recordingUrl` holds Stream's 14-day pre-signed S3 URL. Compliance exports (`GET /api/organizations/[orgId]/stream/calls?withRecordings=1` and `lib/api/scope/list-recordings.ts`) use an explicit field allowlist that strips `recordingUrl`, `storagePath`, `thumbnailUrl`, and `previewClipUrl`, returning only retention status metadata ([ADR 20](../enterprise/70-design-decisions/20-org-visibility-into-member-sessions.md)).
+`Recording.recordingUrl` holds Stream's 14-day pre-signed S3 URL. Compliance exports (`GET /api/organizations/[orgId]/stream/calls?withRecordings=1` and `lib/api/scope/list-recordings.ts`) use an explicit field allowlist that strips `recordingUrl`, `storagePath` and `thumbnailUrl`, returning only retention status metadata ([ADR 20](../enterprise/70-design-decisions/20-org-visibility-into-member-sessions.md)).
 
 ### Access Verification Logic
 
 ```typescript
 // Consultant access check
-const isOwner = getMeetingOwnershipInfo(
-  meeting,
-  user.consultantProfileId,
-).isOwner;
+const isOwner = getMeetingOwnershipInfo(meeting, user.expertProfileId).isOwner;
 
 // Consultee access check: net succeeded payments against refunds via isPaymentEntitled()
 const payment = await prisma.payment.findFirst({
@@ -907,7 +901,7 @@ Recordings are private by default. The playback route evaluates these rules ([AD
 | Webinar                               | Attendees (paid or seated) of that run. `WebinarPlan.shareRecordingsWithAllAttendees` extends this to attendees of every run. |
 | Class                                 | Enrolled members. `ClassPlan.lateJoinersGetPastRecordings` shares earlier sessions with late joiners.                         |
 
-The owner and accepted co-presenters always have access, a platform `ADMIN` has full access, `STAFF` and organization roles see metadata only, and buyers of a published replay may play it.
+The owner and accepted co-presenters always have access, a platform `ADMIN` has full access, and `STAFF` and organization roles see metadata only.
 
 ---
 
@@ -963,7 +957,7 @@ R2_BUCKET=your_bucket
 R2_ACCESS_KEY_ID=your_access_key_id
 R2_SECRET_ACCESS_KEY=your_secret_access_key
 
-# Supabase (public recordings-previews bucket for preview clips and thumbnails)
+# Supabase
 NEXT_PUBLIC_SUPABASE_URL=https://xxx.supabase.co
 SUPABASE_SERVICE_ROLE_KEY=your_service_role_key
 ```

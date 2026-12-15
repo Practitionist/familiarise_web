@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { Search } from "lucide-react";
 import type { IConsultantCardData } from "@/types/consultant";
-import { useCurrency } from "@/hooks/useCurrency";
 import { pushUrl } from "@/lib/navigation/history";
 import SectionHeader from "@/app/explore/components/SectionHeader";
 import {
@@ -13,11 +12,12 @@ import {
   useInfiniteScroll,
   useExpertFilterChips,
 } from "./hooks";
-import type { IExpertsMetaData } from "./utils";
+import { resolveTaxonomyFilters, type IExpertsMetaData } from "./utils";
 import StickyFilterBar from "./components/StickyFilterBar";
 import StaticTopRows from "./components/StaticTopRows";
 import ExpertResults from "./components/ExpertResults";
 import ExpertDetailsSheet from "./components/ExpertDetailsSheet";
+import { FieldGuideBanner } from "./components/FieldGuideBanner";
 import type { SortOption } from "./components/SearchBar";
 
 interface ExpertsInteractiveContentProps {
@@ -32,8 +32,13 @@ export default function ExpertsInteractiveContent({
   newestExperts,
 }: Readonly<ExpertsInteractiveContentProps>) {
   const { filters, updateFilters, clearFilters } = useExpertsFilters();
-  const browseSectionRef = useRef<HTMLDivElement>(null);
-  const { formatPrice } = useCurrency();
+  const resultsRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!metadata) return;
+    const patch = resolveTaxonomyFilters(filters, metadata);
+    if (patch) updateFilters(patch);
+  }, [filters, metadata, updateFilters]);
 
   // Main listing — keepPreviousData inside the hook keeps stale results
   // visible during refetch.
@@ -61,7 +66,6 @@ export default function ExpertsInteractiveContent({
     metadata,
     updateFilters,
     clearFilters,
-    formatPrice,
   );
 
   // Details drawer: selected expert id synced to ?expert=<id> (shareable,
@@ -98,49 +102,54 @@ export default function ExpertsInteractiveContent({
     pushUrl(`${url.pathname}${url.search}${url.hash}`);
   }, []);
 
-  // Scroll to the browse section, optionally setting a sort first.
+  // Scroll to the filter bar and results, optionally setting a sort first.
   const scrollToBrowse = useCallback(
     (sort?: SortOption) => {
       if (sort) updateFilters({ sort });
-      browseSectionRef.current?.scrollIntoView({ behavior: "smooth" });
+      resultsRef.current?.scrollIntoView({ behavior: "smooth" });
     },
     [updateFilters],
   );
 
-  // Domain grid click → set domain filter + scroll to browse section.
+  // Domain grid click → set domain filter + scroll to the results.
   const handleDomainSelect = useCallback(
     (domainId: string) => {
       updateFilters({ domain: domainId, subdomain: null, tags: [] });
-      browseSectionRef.current?.scrollIntoView({ behavior: "smooth" });
+      resultsRef.current?.scrollIntoView({ behavior: "smooth" });
     },
     [updateFilters],
+  );
+
+  // A link that arrives already filtered (a category page's topic or "Filter all" button) lands on the results.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const arrivesFiltered = ["domain", "subdomain", "tags", "search"].some(
+      (key) => params.get(key),
+    );
+    if (!arrivesFiltered) return;
+    const frame = requestAnimationFrame(() =>
+      resultsRef.current?.scrollIntoView({ behavior: "auto" }),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  const selectedFieldName = useMemo(
+    () =>
+      metadata?.domains.find((domain) => domain.id === filters.domain)?.name ??
+      null,
+    [metadata, filters.domain],
   );
 
   const resultSummary = useMemo(() => {
     const total = metadata?.consultantMetadata.totalConsultants;
-    // The global total is only honest when NO filter is active — affiliation
-    // tabs (and orgKind/orgSlug) don't emit chips, so they must be checked
-    // explicitly or an Independent-filtered list would claim the full count.
-    const isUnfiltered =
-      chips.length === 0 &&
-      !filters.search &&
-      !filters.affiliationType &&
-      !filters.orgKind &&
-      !filters.orgSlug;
+    // The global total is only honest when NO filter is active. Every filter,
+    // expert type included, emits a chip, so none of them can be missed here.
+    const isUnfiltered = chips.length === 0;
     if (typeof total === "number" && isUnfiltered) {
       return `${total} experts`;
     }
     return `${consultants.length}${hasMore ? "+" : ""} shown`;
-  }, [
-    metadata,
-    chips.length,
-    filters.search,
-    filters.affiliationType,
-    filters.orgKind,
-    filters.orgSlug,
-    consultants.length,
-    hasMore,
-  ]);
+  }, [metadata, chips.length, consultants.length, hasMore]);
 
   return (
     <section className="py-10 md:py-16">
@@ -157,13 +166,12 @@ export default function ExpertsInteractiveContent({
         {/* The nav's "Top rated" deep-links here with ?sort=rating, so the
             anchor needs the same fixed-navbar offset as #domains. */}
         <div
-          ref={browseSectionRef}
           id="all-experts"
           // Deep-links must land below the fixed header AND the sticky filter
-          // bar (~3 rows); same banner-aware formula as the bar itself.
+          // bar (~2 rows); same banner-aware formula as the bar itself.
           style={{
             scrollMarginTop:
-              "calc(var(--maintenance-banner-height, 0px) + var(--header-height, 5rem) + 13rem)",
+              "calc(var(--maintenance-banner-height, 0px) + var(--header-height, 5rem) + 10rem)",
           }}
         >
           <SectionHeader
@@ -196,9 +204,17 @@ export default function ExpertsInteractiveContent({
             </div>
           </motion.div>
 
-          {/* Sticky settings navbar: search + sort + affiliation tabs +
-              org-kind sub-filter + chips. Advanced facets live in the
-              Filters sheet (no sidebar grid). */}
+          {/* Sticky settings navbar: search + sort + Filters button, with the
+              count and chips beneath. Every facet, expert type included, lives
+              in the Filters sheet (no sidebar grid). */}
+          <div
+            ref={resultsRef}
+            aria-hidden="true"
+            style={{
+              scrollMarginTop:
+                "calc(var(--maintenance-banner-height, 0px) + var(--header-height, 5rem))",
+            }}
+          />
           <StickyFilterBar
             metadata={metadata}
             filters={filters}
@@ -208,6 +224,10 @@ export default function ExpertsInteractiveContent({
             onClearAll={clearAll}
             resultSummary={resultSummary}
           />
+
+          {selectedFieldName && (
+            <FieldGuideBanner fieldName={selectedFieldName} />
+          )}
 
           {/* Single-column results: ConsultantCard is a two-column card
               (profile + plan tabs) that collapses badly inside a narrow

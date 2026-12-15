@@ -53,7 +53,7 @@ export async function GET(
   // #1851 decision 11 — member-event payloads are member data; without
   // webhooks.subscribe.memberEvents (BILLING_ADMIN) those rows never show.
   const where = hasOrgPermission(
-    access.member.role,
+    access.member,
     "webhooks.subscribe.memberEvents",
   )
     ? { webhookEndpointId: endpointId }
@@ -63,8 +63,8 @@ export async function GET(
       };
 
   const [total, deliveries] = await prisma.$transaction([
-    prisma.outboundWebhookDelivery.count({ where }),
-    prisma.outboundWebhookDelivery.findMany({
+    prisma.webhookOutbox.count({ where }),
+    prisma.webhookOutbox.findMany({
       where,
       orderBy: { createdAt: "desc" },
       skip: (page - 1) * perPage,

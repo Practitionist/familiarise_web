@@ -33,17 +33,12 @@ interface RateCard {
   ownerContractId: string | null;
   platformBps: number;
   orgBps: number;
-  consultantBps: number;
+  expertBps: number;
   effectiveFrom: string;
   effectiveTo: string | null;
 }
 
-const PLAN_TYPES = [
-  "CONSULTATION",
-  "SUBSCRIPTION",
-  "WEBINAR",
-  "CLASS",
-] as const;
+const PLAN_TYPES = ["CONSULTATION", "MENTORSHIP", "WEBINAR", "CLASS"] as const;
 const ALL_PLANS = "ALL";
 
 const pct = (bps: number) => `${(bps / 100).toFixed(bps % 100 === 0 ? 0 : 2)}%`;
@@ -90,7 +85,7 @@ function NewSplitForm({ orgId }: Readonly<{ orgId: string }>) {
       sendJson(`/api/organizations/${orgId}/rate-cards`, "POST", {
         platformBps: bps(platform),
         orgBps: bps(org),
-        consultantBps: bps(expert),
+        expertBps: bps(expert),
         planType: planType === ALL_PLANS ? null : planType,
         reason: reason.trim() || undefined,
       }),
@@ -249,7 +244,7 @@ export function RateCardsPanel({
       header: "Platform · Org · Expert",
       className: "tabular-nums",
       cell: (c) =>
-        `${pct(c.platformBps)} · ${pct(c.orgBps)} · ${pct(c.consultantBps)}`,
+        `${pct(c.platformBps)} · ${pct(c.orgBps)} · ${pct(c.expertBps)}`,
     },
     {
       key: "from",

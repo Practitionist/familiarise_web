@@ -42,12 +42,12 @@ const runReconcileLedgers = jest.fn(
     _args: RunArgs,
   ): Promise<{
     id: string;
-    ok: boolean;
+    isBalanced: boolean;
     summary: { status: "RUNNING" | "FAILED" | "COMPLETED" };
     findings: Finding[];
   }> => ({
     id: "rep_1",
-    ok: true,
+    isBalanced: true,
     summary: { status: "COMPLETED" },
     findings: [],
   }),
@@ -94,7 +94,7 @@ describe("POST /api/admin/reconcile-ledgers", () => {
     expect(res.status).toBe(200);
     expect(body.data).toEqual({
       id: "rep_1",
-      ok: true,
+      isBalanced: true,
       summary: { status: "COMPLETED" },
       findings: [],
       frozenWallets: [],
@@ -182,7 +182,7 @@ it("does not re-freeze a historical wallet finding when resuming after its page"
   };
   runReconcileLedgers.mockResolvedValueOnce({
     id: "rep-old",
-    ok: false,
+    isBalanced: false,
     summary: { status: "RUNNING" },
     findings: [drift],
   });
@@ -195,7 +195,7 @@ it("does not re-freeze a historical wallet finding when resuming after its page"
 it("returns attention only for a completed discrepant report", async () => {
   runReconcileLedgers.mockResolvedValueOnce({
     id: "rep-dirty",
-    ok: false,
+    isBalanced: false,
     summary: { status: "COMPLETED" },
     findings: [],
   });

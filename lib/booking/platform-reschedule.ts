@@ -28,7 +28,7 @@ export async function platformRescheduleBefore(appointmentId: string) {
     select: {
       appointmentType: true,
       consultation: { select: { status: true } },
-      subscription: { select: { status: true } },
+      mentorship: { select: { status: true } },
       webinar: { select: { status: true } },
       class: { select: { status: true } },
       occurrences: {
@@ -47,7 +47,7 @@ export async function platformRescheduleBefore(appointmentId: string) {
     throw new OpsRefusal("NOT_FOUND", "Appointment not found.", 404);
   const parent =
     appointment.consultation ??
-    appointment.subscription ??
+    appointment.mentorship ??
     appointment.webinar ??
     appointment.class;
   return {

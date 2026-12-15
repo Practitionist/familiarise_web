@@ -63,7 +63,7 @@ const mockNotificationOutbox = {
 const mockTransaction = jest.fn();
 
 const mockGetSession = jest.fn();
-const mockRequirePrivilegedAuth = jest.fn();
+const mockRequireBackofficeSurface = jest.fn();
 const mockAuthorizeAppointment = jest.fn();
 const mockAttemptTrigger = jest.fn().mockResolvedValue({ success: true });
 const mockStageTrigger = jest.fn().mockResolvedValue({
@@ -84,7 +84,7 @@ jest.mock("../../lib/prisma", () => ({
     get moderationReport() {
       return mockModerationReport;
     },
-    get consultantReview() {
+    get expertReview() {
       return mockConsultantReview;
     },
     get user() {
@@ -120,6 +120,7 @@ jest.mock("../../lib/prisma", () => ({
     get notificationOutbox() {
       return mockNotificationOutbox;
     },
+    opsActionLog: { create: async () => ({ id: "ops-1" }) },
     $transaction: (...args: unknown[]) => mockTransaction(...args),
   },
 }));
@@ -129,8 +130,8 @@ jest.mock("../../lib/auth-server", () => ({
 }));
 
 jest.mock("../../lib/auth-helpers", () => ({
-  requirePrivilegedAuth: (...args: unknown[]) =>
-    mockRequirePrivilegedAuth(...args),
+  requireBackofficeSurface: (...args: unknown[]) =>
+    mockRequireBackofficeSurface(...args),
   requireApiAuth: async () => {
     const session = await mockGetSession();
     if (!session?.user) {
@@ -150,7 +151,7 @@ jest.mock("../../lib/api/appointment-access", () => ({
 }));
 
 jest.mock("../../lib/data/appointment-detail", () => ({
-  appointmentRaterRole: jest.fn().mockReturnValue("CONSULTEE"),
+  appointmentRaterRole: jest.fn().mockReturnValue("LEARNER"),
   heldOccurrence: jest.fn().mockReturnValue({}),
 }));
 
@@ -177,6 +178,7 @@ jest.mock("../../lib/novu", () => ({
 jest.mock("../../lib/reviews", () => ({
   recomputeConsultantRating: jest.fn().mockResolvedValue(undefined),
   heldOccurrence: jest.fn().mockReturnValue({}),
+  settleRecentAttendance: jest.fn().mockResolvedValue(undefined),
 }));
 
 import prisma from "@/lib/prisma";
@@ -225,8 +227,8 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
       mockConsultantReview.findFirst.mockResolvedValue({
         id: reviewId,
         reviewDescription: "Unfair review",
-        consulteeProfile: { userId: authorUserId },
-        consultantProfile: { userId: consultantUserId },
+        learnerProfile: { userId: authorUserId },
+        expertProfile: { userId: consultantUserId },
         appointment: { organizationId: null },
       });
 
@@ -252,8 +254,8 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
       mockConsultantReview.findFirst.mockResolvedValue({
         id: reviewId,
         reviewDescription: "Unfair review",
-        consulteeProfile: { userId: authorUserId },
-        consultantProfile: { userId: consultantUserId },
+        learnerProfile: { userId: authorUserId },
+        expertProfile: { userId: consultantUserId },
         appointment: { organizationId: null },
       });
       mockModerationReport.findFirst.mockResolvedValue(null);
@@ -379,9 +381,9 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
       mockAppointment.findUnique.mockResolvedValue({
         id: "apt-1",
         occurrences: [{ completionStatus: "COMPLETED" }],
-        consultantReviews: [{ createdAt: new Date("2026-10-07T10:00:00Z") }],
+        expertReviews: [{ createdAt: new Date("2026-10-07T10:00:00Z") }],
         supportCases: [{ id: "case-open-1" }],
-        payment: [
+        payments: [
           {
             refunds: [
               {
@@ -413,20 +415,22 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
 
   describe("PATCH /api/staff/moderation/reports/[reportId] terminal state guard", () => {
     it("rejects DISMISSED and ACTION_TAKEN on PATCH so resolutions must use POST .../action", async () => {
-      mockRequirePrivilegedAuth.mockResolvedValue({
+      mockRequireBackofficeSurface.mockResolvedValue({
         session: { user: { id: "staff-1", role: "STAFF" } },
       });
 
       for (const terminalStatus of ["DISMISSED", "ACTION_TAKEN"]) {
         const req = new NextRequest(
-          "http://localhost/api/staff/moderation/reports/rep-1",
+          "http://localhost/api/staff/moderation/reports/0193a8b2-0000-7000-8000-0000000000f2",
           {
             method: "PATCH",
             body: JSON.stringify({ status: terminalStatus }),
           },
         );
         const res = await patchModerationReport(req, {
-          params: Promise.resolve({ reportId: "rep-1" }),
+          params: Promise.resolve({
+            reportId: "0193a8b2-0000-7000-8000-0000000000f2",
+          }),
         });
         expect(res.status).toBe(400);
       }
@@ -436,15 +440,22 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
   describe("PATCH /api/staff/moderation/reports/[reportId] resolved and stale guards", () => {
     const patch = (body: object) =>
       patchModerationReport(
-        new NextRequest("http://localhost/api/staff/moderation/reports/rep-1", {
-          method: "PATCH",
-          body: JSON.stringify(body),
-        }),
-        { params: Promise.resolve({ reportId: "rep-1" }) },
+        new NextRequest(
+          "http://localhost/api/staff/moderation/reports/0193a8b2-0000-7000-8000-0000000000f2",
+          {
+            method: "PATCH",
+            body: JSON.stringify(body),
+          },
+        ),
+        {
+          params: Promise.resolve({
+            reportId: "0193a8b2-0000-7000-8000-0000000000f2",
+          }),
+        },
       );
 
     beforeEach(() => {
-      mockRequirePrivilegedAuth.mockResolvedValue({
+      mockRequireBackofficeSurface.mockResolvedValue({
         session: { user: { id: "staff-1", role: "STAFF" } },
       });
       mockModerationReport.updateMany.mockReset();
@@ -452,7 +463,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
 
     it("refuses to reopen a resolved report and leaves it untouched", async () => {
       mockModerationReport.findUnique.mockResolvedValueOnce({
-        id: "rep-1",
+        id: "0193a8b2-0000-7000-8000-0000000000f2",
         status: "ACTION_TAKEN",
         assignedToId: null,
       });
@@ -460,6 +471,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
         status: "PENDING",
         expectedStatus: "ACTION_TAKEN",
         expectedAssignedToId: null,
+        reason: "Reopen for a second look",
       });
       expect(res.status).toBe(409);
       expect(mockModerationReport.updateMany).not.toHaveBeenCalled();
@@ -467,7 +479,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
 
     it("answers 409 on a stale expectedStatus and 400 without expectations", async () => {
       mockModerationReport.findUnique.mockResolvedValueOnce({
-        id: "rep-1",
+        id: "0193a8b2-0000-7000-8000-0000000000f2",
         status: "UNDER_REVIEW",
         assignedToId: null,
       });
@@ -476,16 +488,19 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
         status: "ESCALATED",
         expectedStatus: "PENDING",
         expectedAssignedToId: null,
+        reason: "Escalating to the admin on call",
       });
       expect(stale.status).toBe(409);
-      expect((await patch({ status: "ESCALATED" })).status).toBe(400);
+      expect(
+        (await patch({ status: "ESCALATED", reason: "Escalate this" })).status,
+      ).toBe(400);
     });
   });
 
   describe("Moderation side-effects reporter disposition & target notice copy", () => {
     it("stages reporter disposition bell inside tx and sends non-threatening content removal copy with per-action dedupeKey", async () => {
       mockConsultantReview.findUnique.mockResolvedValue({
-        consultantProfileId: "prof-1",
+        expertProfileId: "prof-1",
         deletedAt: null,
         removedBy: null,
       });
@@ -555,8 +570,8 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
       mockStageTrigger.mockClear();
       mockNotifyModerationWarning.mockClear();
       mockConsultantReview.findUnique.mockResolvedValue({
-        consultantProfileId: "prof-1",
-        consultantProfile: { userId: "expert-1" },
+        expertProfileId: "prof-1",
+        expertProfile: { userId: "expert-1" },
       });
     });
 
@@ -634,12 +649,12 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
 
   describe("PATCH /api/staff/feedbacks/[feedbackId] CAS & outbox notification", () => {
     it("returns 409 on concurrent status mutation and stages PLATFORM_FEEDBACK_UPDATE bell on transition", async () => {
-      mockRequirePrivilegedAuth.mockResolvedValue({
+      mockRequireBackofficeSurface.mockResolvedValue({
         session: { user: { id: "staff-1", role: "STAFF" } },
       });
 
       mockPlatformFeedback.findUnique.mockResolvedValueOnce({
-        id: "fb-1",
+        id: "0193a8b2-0000-7000-8000-0000000000f3",
         status: "PENDING",
         userId: "author-1",
       });
@@ -648,19 +663,21 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
       });
 
       const raceReq = new NextRequest(
-        "http://localhost/api/staff/feedbacks/fb-1",
+        "http://localhost/api/staff/feedbacks/0193a8b2-0000-7000-8000-0000000000f3",
         {
           method: "PATCH",
           body: JSON.stringify({ status: "IN_PROGRESS" }),
         },
       );
       const raceRes = await patchStaffFeedback(raceReq, {
-        params: Promise.resolve({ feedbackId: "fb-1" }),
+        params: Promise.resolve({
+          feedbackId: "0193a8b2-0000-7000-8000-0000000000f3",
+        }),
       });
       expect(raceRes.status).toBe(409);
 
       mockPlatformFeedback.findUnique.mockResolvedValueOnce({
-        id: "fb-1",
+        id: "0193a8b2-0000-7000-8000-0000000000f3",
         status: "PENDING",
         userId: "author-1",
       });
@@ -668,7 +685,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
         count: 1,
       });
       mockPlatformFeedback.findUniqueOrThrow.mockResolvedValueOnce({
-        id: "fb-1",
+        id: "0193a8b2-0000-7000-8000-0000000000f3",
         status: "RESOLVED",
         user: {
           id: "author-1",
@@ -679,14 +696,16 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
       });
 
       const okReq = new NextRequest(
-        "http://localhost/api/staff/feedbacks/fb-1",
+        "http://localhost/api/staff/feedbacks/0193a8b2-0000-7000-8000-0000000000f3",
         {
           method: "PATCH",
           body: JSON.stringify({ status: "RESOLVED" }),
         },
       );
       const okRes = await patchStaffFeedback(okReq, {
-        params: Promise.resolve({ feedbackId: "fb-1" }),
+        params: Promise.resolve({
+          feedbackId: "0193a8b2-0000-7000-8000-0000000000f3",
+        }),
       });
       expect(okRes.status).toBe(200);
       expect(mockStageTrigger).toHaveBeenCalledWith(
@@ -694,7 +713,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
           workflowId: NOVU_WORKFLOWS.PLATFORM_FEEDBACK_UPDATE,
           recipients: ["author-1"],
           dedupeKey: expect.stringMatching(
-            /^platform-feedback:fb-1:PENDING->RESOLVED:\d+$/,
+            /^platform-feedback:0193a8b2-0000-7000-8000-0000000000f3:PENDING->RESOLVED:\d+$/,
           ),
         }),
       );

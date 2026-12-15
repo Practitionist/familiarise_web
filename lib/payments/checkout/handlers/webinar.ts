@@ -1,13 +1,25 @@
 // Seats a registrant on the webinar's shared appointment.
 
 import { seatHoldingParticipant } from "@/utils/scheduling-engine/occupancyPolicy";
+import { liveOccurrenceWhere } from "@/lib/appointments/occurrences";
 import { recordParticipants } from "@/lib/booking/participants";
 import type { Tx } from "@/lib/prisma";
 import type { CheckoutInput } from "@/schemas/checkout";
 import { AppointmentsType } from "@prisma/client";
 import { isUserRegisteredForWebinar } from "@/lib/payments/utils/participants";
 import { getWebinarCapacity } from "@/lib/events/capacity";
-import { alreadyHeldSeatError } from "@/lib/payments/checkout/seats";
+import { BookingRuleError } from "@/lib/booking/booking-rule-error";
+import {
+  WEBINAR_STARTED_MESSAGE,
+  webinarSaleClosed,
+} from "@/lib/booking/webinar-sale";
+import {
+  alreadyHeldSeatError,
+  findPriorSeatPayment,
+  seatRegistrationFor,
+  stampRecordedSeat,
+  type PriorSeatPayment,
+} from "@/lib/payments/checkout/seats";
 
 export async function handleWebinarCheckout(
   tx: Tx,
@@ -19,15 +31,21 @@ export async function handleWebinarCheckout(
 ) {
   const webinar = await tx.webinar.findUnique({
     where: { id: data.eventId },
+    // One joined statement inside the Serializable commit, not one per relation.
+    relationLoadStrategy: "join",
     include: {
       webinarPlan: {
         include: {
-          consultantProfile: true,
+          expertProfile: true,
         },
       },
       appointment: {
         include: {
-          occurrences: true,
+          // Live sessions only, earliest first: a moved time leaves a RESCHEDULED row behind.
+          occurrences: {
+            where: liveOccurrenceWhere,
+            orderBy: { startsAt: "asc" },
+          },
           participants: {
             where: seatHoldingParticipant(new Date()),
             select: { userId: true },
@@ -42,7 +60,7 @@ export async function handleWebinarCheckout(
   }
 
   const plan = webinar.webinarPlan;
-  const consultantUserId = plan.consultantProfile?.userId;
+  const consultantUserId = plan.expertProfile?.userId;
   const capacity = getWebinarCapacity({
     webinar,
     plan,
@@ -57,14 +75,6 @@ export async function handleWebinarCheckout(
     });
   }
 
-  // FIX Issue #5: Validate webinar is scheduled before allowing booking
-  // Prevents slot timing from defaulting to new Date()
-  if (!webinar.appointment?.occurrences?.[0]) {
-    throw new Error(
-      "This webinar has not been scheduled yet. Please wait for the consultant to set a date and time.",
-    );
-  }
-
   // Block booking for COMPLETED or CANCELLED webinars
   const blockedStatuses = ["COMPLETED", "CANCELLED"] as const;
   if (
@@ -77,13 +87,10 @@ export async function handleWebinarCheckout(
     throw new Error(message);
   }
 
-  // BUG-A FIX: Block booking if the webinar's scheduled end time has already passed.
-  // This catches stale SCHEDULED webinars where the consultant never updated the status.
-  // Late joiners to IN_PROGRESS webinars are still allowed as long as the end time hasn't passed.
-  const masterSlot = webinar.appointment.occurrences[0];
-  if (masterSlot.endsAt < new Date()) {
+  // A webinar with no live session is not on sale: its slot timing would default to now.
+  if (!webinar.appointment?.occurrences?.[0]) {
     throw new Error(
-      "This webinar has already ended. It can no longer accept registrations.",
+      "This webinar has not been scheduled yet. Please wait for the consultant to set a date and time.",
     );
   }
 
@@ -95,6 +102,11 @@ export async function handleWebinarCheckout(
 
   // Create or reuse appointment
   let appointment = webinar.appointment;
+  // Read before the revive below, which would make a left seat look held again.
+  let priorSeat: PriorSeatPayment | null = null;
+  /** The instant the sale was decided on, and the hold it opened starts at. */
+  let heldAt: Date | null = null;
+  let sessionStartsAt: Date | null = null;
   if (!appointment) {
     // Webinar appointments are SHARED across registrants — multiple
     // attendees from different orgs can join the same webinar. So we
@@ -130,21 +142,57 @@ export async function handleWebinarCheckout(
     // #1852 — the seat carries its OWN payer org, not the host's: one
     // webinar can seat B2C attendees and members of several orgs, and each
     // org sees, pays for and reports on only its own seats.
+    priorSeat = await findPriorSeatPayment(tx, userId, appointment.id);
+    // Sales close when the session starts. The cutoff and the hold share one instant, taken at the
+    // seat write; a seat held before the start and paid inside its hold is honoured at capture.
+    sessionStartsAt = await webinarSessionStartsAt(tx, appointment.id);
+    heldAt = new Date();
+    if (!sessionStartsAt || webinarSaleClosed(sessionStartsAt, heldAt)) {
+      throw new BookingRuleError("WEBINAR_STARTED", WEBINAR_STARTED_MESSAGE);
+    }
     await recordParticipants(
       tx,
       appointment.id,
-      [{ userId, role: "CONSULTEE" }],
+      [{ userId, role: "LEARNER" }],
       {
+        holdStartedAt: heldAt,
         status: _skipPayment ? "CONFIRMED" : "HELD",
         organizationId: payerOrganizationId,
+        seatRegistration: seatRegistrationFor(priorSeat, userId, "WEBINAR"),
       },
     );
     // #1780 row 2 — the seat keeps the refund window it was sold under.
-    await tx.appointmentParticipant.updateMany({
-      where: { appointmentId: appointment.id, userId },
+    await stampRecordedSeat(tx, {
+      appointmentId: appointment.id,
+      userId,
+      status: _skipPayment ? "CONFIRMED" : "HELD",
+      kind: "WEBINAR",
       data: { refundWindowHours: plan.refundWindowHours },
     });
   }
 
-  return { appointment, plan, amount: plan.price };
+  return {
+    appointment,
+    plan,
+    amount: plan.pricePaise,
+    priorSeat,
+    heldAt,
+    sessionStartsAt,
+  };
+}
+
+/**
+ * The start of the webinar's first live session, from a direct occurrence read inside the caller's
+ * transaction: a `join`-nested read can return it shifted on a session whose time zone is not UTC.
+ */
+export async function webinarSessionStartsAt(
+  tx: Tx,
+  appointmentId: string,
+): Promise<Date | null> {
+  const first = await tx.appointmentOccurrence.findFirst({
+    where: { appointmentId, ...liveOccurrenceWhere },
+    orderBy: { startsAt: "asc" },
+    select: { startsAt: true },
+  });
+  return first?.startsAt ?? null;
 }

@@ -22,6 +22,12 @@ jest.mock("../../../lib/payments/operations/cancellation-policy-store", () => ({
   resolveCheckoutCancellationPolicyId: jest.fn(async () => "policy-1"),
 }));
 
+const mockSeatNotice = jest.fn(async (_tx: unknown, _args: unknown) => ({}));
+jest.mock("../../../lib/payments/checkout/booked-notice", () => ({
+  ...jest.requireActual("../../../lib/payments/checkout/booked-notice"),
+  stageSeatNoticeTx: (tx: unknown, args: unknown) => mockSeatNotice(tx, args),
+}));
+
 import { handleCheckout } from "../../../lib/payments/checkout";
 import { calls, overrides, resetDouble } from "./checkout-harness/setup";
 
@@ -152,7 +158,7 @@ describe("re-buying a webinar seat after an EXPIRED payment on the same appointm
         {
           appointmentId: APPT,
           userId: BUYER,
-          role: "CONSULTEE",
+          role: "LEARNER",
           status: "HELD",
         },
       ],
@@ -174,7 +180,7 @@ describe("the other prior-row shapes on the same seat", () => {
   it("refuses a fully refunded seat with a typed 409 before any gateway order", async () => {
     Object.assign(payments[0], {
       paymentStatus: "SUCCEEDED",
-      amount: 100_000,
+      amountPaise: 100_000,
       refunds: [{ amountPaise: 100_000 }],
     });
     const { error } = await run();
@@ -241,6 +247,211 @@ describe("the other prior-row shapes on the same seat", () => {
     expect(error).toMatchObject({
       httpStatus: 409,
       code: "PAYMENT_ALREADY_EXISTS",
+    });
+  });
+});
+
+describe("rejoining a free webinar seat its holder left", () => {
+  it("answers with the earlier payment and its own stored intent, writing no new payment", async () => {
+    const freeWebinar = {
+      ...webinar,
+      webinarPlan: { ...webinar.webinarPlan, pricePaise: 0 },
+    };
+    overrides["webinar.findUnique"] = () => freeWebinar;
+    payments = [
+      {
+        id: "pay-free",
+        userId: BUYER,
+        appointmentId: APPT,
+        paymentIntent: "free_first_registration",
+        paymentStatus: "SUCCEEDED",
+        amountPaise: 0,
+        originalAmountPaise: 0,
+        refunds: [],
+        appointmentParticipants: [
+          { id: "part-1", status: "CANCELLED", removedByUserId: null },
+        ],
+      },
+    ];
+    // Its holder's own leave is the seat's latest SEAT row.
+    overrides["bookingStatusHistory.findMany"] = () => [
+      { entityId: "part-1", reason: "self_leave" },
+    ];
+
+    const { value, error } = await run();
+
+    expect(error).toBeNull();
+    expect(value).toMatchObject({
+      paymentId: "pay-free",
+      paymentIntent: { id: "free_first_registration", client_secret: null },
+      isZeroAmountPayment: true,
+    });
+    expect(payments).toHaveLength(1);
+    expect(createPaymentIntent).not.toHaveBeenCalled();
+  });
+
+  it("hands the booked notice the join this commit wrote, read in the commit", async () => {
+    overrides["webinar.findUnique"] = () => ({
+      ...webinar,
+      webinarPlan: { ...webinar.webinarPlan, pricePaise: 0 },
+    });
+    payments = [
+      {
+        id: "pay-free",
+        userId: BUYER,
+        appointmentId: APPT,
+        paymentIntent: "free_first_registration",
+        paymentStatus: "SUCCEEDED",
+        amountPaise: 0,
+        originalAmountPaise: 0,
+        refunds: [],
+        appointmentParticipants: [
+          { id: "part-1", status: "CANCELLED", removedByUserId: null },
+        ],
+      },
+    ];
+    overrides["bookingStatusHistory.findMany"] = () => [
+      { entityId: "part-1", reason: "self_leave" },
+    ];
+    overrides["bookingStatusHistory.findFirst"] = () => ({
+      id: "hist-rejoin",
+      entityId: "part-1",
+    });
+
+    const { error } = await run();
+
+    expect(error).toBeNull();
+    expect(
+      calls.find((c) => c.path === "bookingStatusHistory.findFirst")?.args,
+    ).toMatchObject({
+      where: {
+        entity: "SEAT",
+        appointmentId: APPT,
+        actorUserId: BUYER,
+        reason: { in: ["registered", "rejoined"] },
+      },
+    });
+    // The rejoin's own SEAT row keys the notice, which the commit stages on its transaction.
+    expect(mockSeatNotice).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        appointmentId: APPT,
+        join: { participantId: "part-1", joinId: "hist-rejoin" },
+      }),
+    );
+  });
+});
+
+describe("a removal outlasts the removed seat's lapsed checkout", () => {
+  // An organiser removed the buyer while their card seat was HELD: the seat is
+  // CANCELLED with the mark, and order reuse has since expired the order.
+  const removedSeat = {
+    id: "part-1",
+    status: "CANCELLED",
+    removedByUserId: "host-1",
+  };
+
+  it.each(["EXPIRED", "PENDING"])(
+    "refuses a %s order on a removed seat before any gateway order, and re-mints nothing",
+    async (status) => {
+      Object.assign(payments[0], {
+        paymentStatus: status,
+        amountPaise: 100_000,
+        refunds: [],
+        appointmentParticipants: [removedSeat],
+      });
+      const { error } = await run();
+      expect(error).toMatchObject({
+        httpStatus: 409,
+        code: "SEAT_REBUY_UNSUPPORTED",
+        message: expect.stringMatching(/organiser removed you/),
+      });
+      expect(createPaymentIntent).not.toHaveBeenCalled();
+      expect(payments[0]).toMatchObject({
+        paymentIntent: OLD_INTENT,
+        paymentStatus: status,
+      });
+    },
+  );
+
+  it("refuses an EXPIRED order on an unmarked seat whose conduct removal still stands", async () => {
+    Object.assign(payments[0], {
+      amountPaise: 100_000,
+      refunds: [],
+      appointmentParticipants: [{ ...removedSeat, removedByUserId: null }],
+    });
+    overrides["supportCase.findFirst"] = () => ({
+      id: "case-1",
+      createdAt: new Date("2026-11-10T00:00:00Z"),
+    });
+    overrides["appointmentParticipant.findUnique"] = () => ({ id: "part-1" });
+    const { error } = await run();
+    expect(error).toMatchObject({ code: "SEAT_REBUY_UNSUPPORTED" });
+    expect(payments[0]).toMatchObject({
+      paymentIntent: OLD_INTENT,
+      paymentStatus: "EXPIRED",
+    });
+  });
+
+  it("refuses the commit when the revive moved no seat (a mark landed after the prior read)", async () => {
+    // The prior read saw an unmarked lapsed seat; the row is marked by the time the commit writes.
+    Object.assign(payments[0], {
+      appointmentParticipants: [{ ...removedSeat, removedByUserId: null }],
+    });
+    overrides["appointmentParticipant.createMany"] = () => ({ count: 0 });
+    overrides["appointmentParticipant.updateMany"] = (args) =>
+      JSON.stringify((args as { where: unknown }).where).includes(
+        '"removedByUserId":null',
+      )
+        ? { count: 0 }
+        : { count: 1 };
+    overrides["appointmentParticipant.findFirst"] = () => ({
+      status: "CANCELLED",
+      removedByUserId: "host-1",
+    });
+    const { error } = await run();
+    expect(error).toMatchObject({
+      httpStatus: 409,
+      code: "SEAT_REBUY_UNSUPPORTED",
+      message: expect.stringMatching(/organiser removed you/),
+    });
+  });
+});
+
+describe("a rejoin reads the event's price under the checkout lock", () => {
+  it("refuses with the left refusal when the host priced the event after the quote", async () => {
+    // The quote reads the free plan; the host's edit commits before the commit's read.
+    let reads = 0;
+    overrides["webinar.findUnique"] = () => ({
+      ...webinar,
+      webinarPlan: {
+        ...webinar.webinarPlan,
+        pricePaise: reads++ === 0 ? 0 : 50_000,
+      },
+    });
+    payments = [
+      {
+        id: "pay-free",
+        userId: BUYER,
+        appointmentId: APPT,
+        paymentIntent: "free_first_registration",
+        paymentStatus: "SUCCEEDED",
+        amountPaise: 0,
+        originalAmountPaise: 0,
+        refunds: [],
+        appointmentParticipants: [
+          { id: "part-1", status: "CANCELLED", removedByUserId: null },
+        ],
+      },
+    ];
+    overrides["bookingStatusHistory.findMany"] = () => [
+      { entityId: "part-1", reason: "self_leave" },
+    ];
+    const { error } = await run();
+    expect(error).toMatchObject({
+      httpStatus: 409,
+      code: "SEAT_REBUY_UNSUPPORTED",
+      message: expect.stringMatching(/left this event/),
     });
   });
 });

@@ -6,6 +6,9 @@ export type RefundReversalBasis = {
   discountBackPaise: number;
   /** GST_PAYABLE the payment's earlier refund journals already debited. */
   gstReversedPaise: number;
+  /** DISCOUNT the booking side debited, and what of it no refund has credited back yet. */
+  discountBookedPaise: number;
+  discountRemainingPaise: number;
 };
 
 /** One read of a payment's DISCOUNT and GST_PAYABLE lines, booking-side (incl. carves) vs refunds. */
@@ -46,5 +49,10 @@ export async function refundReversalBasis(
       ? remaining
       : Math.min(share(Math.max(booked, 0)), remaining);
   }
-  return { discountBackPaise, gstReversedPaise };
+  return {
+    discountBackPaise,
+    gstReversedPaise,
+    discountBookedPaise: booked,
+    discountRemainingPaise: remaining,
+  };
 }

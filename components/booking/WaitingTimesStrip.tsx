@@ -9,7 +9,7 @@ import { formatForViewer } from "@/lib/time/viewer-zone";
 type WaitingRow = {
   id: string;
   windowStart: string;
-  consultantProfile: { user: { name: string | null } };
+  expertProfile: { user: { name: string | null } };
 };
 
 const KEY = ["backup-interest"];
@@ -58,7 +58,7 @@ export function WaitingTimesStrip() {
                 viewer,
                 "EEE d MMM, h:mm a",
               )}{" "}
-              with {row.consultantProfile.user.name ?? "your expert"}
+              with {row.expertProfile.user.name ?? "your expert"}
             </span>
             <Button
               size="sm"

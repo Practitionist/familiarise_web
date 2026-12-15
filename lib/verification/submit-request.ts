@@ -28,7 +28,7 @@ import { stageNewApplicationBells } from "./notify-admins";
 
 export interface SubmitVerificationInput {
   userId: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   notes?: string | null;
   linkedinUrl?: string | null;
   /** Ids of the caller's own unlinked uploads to attach. */
@@ -74,20 +74,20 @@ class SubmitRefused extends Error {
 
 /** Rounds since the last APPROVED / REJECTED decision — a NEEDS_INFO that was answered is a SUPERSEDED row with a reviewedAt. */
 export async function countAnsweredRounds(
-  db: Pick<Tx, "consultantProfileVerification">,
+  db: Pick<Tx, "expertProfileVerification">,
   consultantProfileId: string,
 ): Promise<number> {
-  const lastDecision = await db.consultantProfileVerification.findFirst({
+  const lastDecision = await db.expertProfileVerification.findFirst({
     where: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       status: { in: ["APPROVED", "REJECTED"] },
     },
     orderBy: { reviewedAt: "desc" },
     select: { reviewedAt: true },
   });
-  return db.consultantProfileVerification.count({
+  return db.expertProfileVerification.count({
     where: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       status: { in: ["NEEDS_INFO", "SUPERSEDED"] },
       reviewedAt: { not: null },
       ...(lastDecision?.reviewedAt
@@ -105,8 +105,8 @@ export async function submitVerificationRequest(
     return await withSerializableRetry(() =>
       prisma.$transaction(
         async (tx) => {
-          const profile = await tx.consultantProfile.findUnique({
-            where: { id: input.consultantProfileId },
+          const profile = await tx.expertProfile.findUnique({
+            where: { id: input.expertProfileId },
             select: { userId: true, verificationStatus: true },
           });
           if (profile?.userId !== input.userId) {
@@ -118,9 +118,9 @@ export async function submitVerificationRequest(
 
           // 1. CAS the profile status. UNDER_REVIEW means a submission is
           // already in the queue; VERIFIED has nothing to submit.
-          const claimed = await tx.consultantProfile.updateMany({
+          const claimed = await tx.expertProfile.updateMany({
             where: {
-              id: input.consultantProfileId,
+              id: input.expertProfileId,
               verificationStatus: { in: ["PENDING_VERIFICATION", "REJECTED"] },
             },
             data: { verificationStatus: "UNDER_REVIEW", isVerified: false },
@@ -135,9 +135,9 @@ export async function submitVerificationRequest(
           }
 
           // 2. Supersede the open request (there is at most one).
-          const previous = await tx.consultantProfileVerification.findFirst({
+          const previous = await tx.expertProfileVerification.findFirst({
             where: {
-              consultantProfileId: input.consultantProfileId,
+              expertProfileId: input.expertProfileId,
               status: { in: ["PENDING", "NEEDS_INFO"] },
             },
             orderBy: { createdAt: "desc" },
@@ -147,9 +147,9 @@ export async function submitVerificationRequest(
           const carrySource =
             previous ??
             (input.carryOver
-              ? await tx.consultantProfileVerification.findFirst({
+              ? await tx.expertProfileVerification.findFirst({
                   where: {
-                    consultantProfileId: input.consultantProfileId,
+                    expertProfileId: input.expertProfileId,
                     status: "REJECTED",
                   },
                   orderBy: { reviewedAt: "desc" },
@@ -157,7 +157,7 @@ export async function submitVerificationRequest(
                 })
               : null);
           if (previous) {
-            await tx.consultantProfileVerification.updateMany({
+            await tx.expertProfileVerification.updateMany({
               where: {
                 id: previous.id,
                 status: { in: ["PENDING", "NEEDS_INFO"] },
@@ -167,11 +167,11 @@ export async function submitVerificationRequest(
           }
 
           const round =
-            (await countAnsweredRounds(tx, input.consultantProfileId)) + 1;
+            (await countAnsweredRounds(tx, input.expertProfileId)) + 1;
 
-          const created = await tx.consultantProfileVerification.create({
+          const created = await tx.expertProfileVerification.create({
             data: {
-              consultantProfileId: input.consultantProfileId,
+              expertProfileId: input.expertProfileId,
               status: "PENDING",
               notes: input.notes ?? null,
             },

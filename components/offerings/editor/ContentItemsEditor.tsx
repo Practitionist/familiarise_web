@@ -26,7 +26,7 @@ import { GripVertical, Plus, Trash2 } from "lucide-react";
 
 interface ContentItemsEditorProps<T extends FieldValues = FieldValues> {
   control: Control<T>;
-  /** `classContents` or `subscriptionContents`. */
+  /** `classContents` or `mentorshipContents`. */
   name: string;
   /** Shown in the empty state and the add button. */
   itemNoun: string;

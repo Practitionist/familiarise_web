@@ -1,25 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
 
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { previewOverageForBooking } from "@/lib/payments/billing/overage-preview";
+import { orgFundingRefusal } from "@/lib/payments/checkout/org-funding";
+import {
+  CheckoutPreviewQuerySchema,
+  type CheckoutPreviewResponse,
+} from "@/schemas/organizations";
 import type { CoveredPlanType } from "@prisma/client";
-
-/**
- * #777 §C — advisory pre-checkout overage preview. Any ACTIVE member can ask
- * "will booking this plan via this org breach my cap, and what does it cost?".
- *
- * The price is read SERVER-SIDE from the plan (no client-supplied amount, no
- * paise/rupee ambiguity); it's the plan's list price, so the preview is a safe
- * (slight over-) estimate vs the post-discount charge. The authoritative charge
- * is still computed at checkout by `recordOverageAtCheckout`.
- */
-const QuerySchema = z.object({
-  planType: z.enum(["CONSULTATION", "CLASS", "WEBINAR", "SUBSCRIPTION"]),
-  planId: z.string().min(1),
-  sessions: z.coerce.number().int().min(1).max(1000).default(1),
-});
+import { isId, NO_ROW_ID } from "@/schemas/common/id";
 
 /** List price of a plan this org's members can book: live, and public or this org's own. */
 async function planListPricePaise(
@@ -35,7 +25,7 @@ async function planListPricePaise(
       { organizationId: orgId },
     ],
   };
-  const select = { price: true } as const;
+  const select = { pricePaise: true } as const;
   switch (planType) {
     case "CONSULTATION":
       return (
@@ -44,30 +34,41 @@ async function planListPricePaise(
             where: { ...bookable, status: "PUBLISHED" },
             select,
           })
-        )?.price ?? null
+        )?.pricePaise ?? null
       );
-    case "SUBSCRIPTION":
+    case "MENTORSHIP":
       return (
         (
-          await prisma.subscriptionPlan.findFirst({
+          await prisma.mentorshipPlan.findFirst({
             where: { ...bookable, status: "PUBLISHED" },
             select,
           })
-        )?.price ?? null
+        )?.pricePaise ?? null
       );
     case "WEBINAR":
       return (
         (await prisma.webinarPlan.findFirst({ where: bookable, select }))
-          ?.price ?? null
+          ?.pricePaise ?? null
       );
     case "CLASS":
       return (
         (await prisma.classPlan.findFirst({ where: bookable, select }))
-          ?.price ?? null
+          ?.pricePaise ?? null
       );
   }
 }
 
+/**
+ * Advisory pre-checkout overage preview. Any ACTIVE member can ask
+ * "will booking this plan via this org breach my cap, and what does it cost?".
+ *
+ * The price is read SERVER-SIDE from the plan (no client-supplied amount, no
+ * paise/rupee ambiguity); it's the plan's list price, so the preview is a safe
+ * (slight over-) estimate vs the post-discount charge. The authoritative charge
+ * is still computed at checkout by `recordOverageAtCheckout`.
+ * `fundingRefusal` is the coverage or GST refusal checkout would answer for
+ * this payer, so the picker can disable the organisation before Pay.
+ */
 export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ orgId: string }> },
@@ -77,7 +78,7 @@ export async function GET(
   if (access.error) return access.error;
 
   const url = new URL(req.url);
-  const parsed = QuerySchema.safeParse({
+  const parsed = CheckoutPreviewQuerySchema.safeParse({
     planType: url.searchParams.get("planType"),
     planId: url.searchParams.get("planId"),
     sessions: url.searchParams.get("sessions") ?? undefined,
@@ -98,13 +99,23 @@ export async function GET(
     return NextResponse.json({ error: "Plan not found" }, { status: 404 });
   }
 
+  // A platform admin reads through a stub membership whose id names no row.
+  const orgMembershipId = isId(access.member.id) ? access.member.id : NO_ROW_ID;
   const result = await previewOverageForBooking({
     organizationId: orgId,
-    membershipId: access.member.id,
+    orgMembershipId,
     coveredPlanType: parsed.data.planType,
     bookingPricePaise: pricePaise,
     engagementsConsumed: parsed.data.sessions,
   });
+  const fundingRefusal = await orgFundingRefusal(
+    orgId,
+    orgMembershipId,
+    parsed.data.planType,
+  );
 
-  return NextResponse.json(result);
+  return NextResponse.json({
+    ...result,
+    fundingRefusal,
+  } satisfies CheckoutPreviewResponse);
 }

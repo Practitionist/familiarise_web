@@ -1,15 +1,18 @@
+import type { Metadata } from "next";
 import {
   getCuratedPrograms,
   getTopicsWithCount,
+  getProgramCounts,
 } from "@/lib/data/explore-programs";
 import {
   emptyOnTransientDbError,
   fallbackOnTransientDbError,
 } from "@/lib/data/fail-open";
+import { eventPlanDiscoverableWhere } from "@/lib/api/plans/visibility";
 import { sortPlanLevels } from "@/lib/labels/plan-labels";
 import { unstable_cache } from "next/cache";
 import prisma from "@/lib/prisma";
-import { getSession } from "@/lib/auth-server";
+import { getOptionalSession } from "@/lib/auth-server";
 import ProgramsInteractiveContent from "../ProgramsInteractiveContent";
 
 // #664 — the viewer's ACTIVE org memberships, as { orgId: orgName }. Viewer-
@@ -23,10 +26,10 @@ import ProgramsInteractiveContent from "../ProgramsInteractiveContent";
 // every error class and would have silently dropped every org badge on a mapper
 // or schema regression, indefinitely and with no signal. (#1125)
 async function getViewerOrgs(): Promise<Record<string, string>> {
-  const session = await getSession();
+  const session = await getOptionalSession();
   const userId = session?.user?.id;
   if (!userId) return {};
-  const memberships = await prisma.membership.findMany({
+  const memberships = await prisma.orgMembership.findMany({
     where: { userId, status: "ACTIVE" },
     select: { organization: { select: { id: true, name: true } } },
   });
@@ -37,6 +40,13 @@ async function getViewerOrgs(): Promise<Record<string, string>> {
 
 // Stream behind the static layout's instant skeleton; don't prerender at build (#932).
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "Live classes and webinars | Familiarise",
+  description:
+    "Join multi-session classes and one-off webinars led by experts on Familiarise. Filter by topic, level, language and price.",
+  alternates: { canonical: "/explore/programs" },
+};
 
 /**
  * Server-fetch the trending / newest curated rows, the topic list, and the
@@ -58,6 +68,7 @@ export default async function ExplorePrograms() {
     stats,
     viewerOrgs,
     levels,
+    languages,
   ] = await Promise.all([
     getCuratedPrograms("all", "trending", 8).catch(
       emptyOnTransientDbError("trending programs", { perRequest: true }),
@@ -71,7 +82,7 @@ export default async function ExplorePrograms() {
     // #1490 — `null` now means "show no numbers", not "show the marketing
     // numbers": there are no placeholder figures left to fall back to. Routed
     // through the helper rather than a local catch so a real defect surfaces.
-    getCachedProgramCounts().catch(
+    getProgramCounts().catch(
       fallbackOnTransientDbError("program stats", null, { perRequest: true }),
     ),
     getViewerOrgs().catch(
@@ -86,6 +97,9 @@ export default async function ExplorePrograms() {
     getCachedProgramLevels().catch(
       emptyOnTransientDbError("program levels", { perRequest: true }),
     ),
+    getCachedProgramLanguages().catch(
+      emptyOnTransientDbError("program languages", { perRequest: true }),
+    ),
   ]);
 
   return (
@@ -96,6 +110,7 @@ export default async function ExplorePrograms() {
       initialStats={stats}
       viewerOrgs={viewerOrgs}
       availableLevels={levels}
+      availableLanguages={languages}
     />
   );
 }
@@ -110,34 +125,6 @@ export default async function ExplorePrograms() {
 // counts distinct LEARNERS holding a seat that was actually paid for and not
 // given back (CONFIRMED or ATTENDED), so one person across four webinars counts
 // once, and a held-but-unpaid seat does not count at all.
-const getCachedProgramCounts = unstable_cache(
-  async () => {
-    const [publishedClassCount, publishedWebinarCount, learners] =
-      await Promise.all([
-        prisma.classPlan.count({ where: { visibility: "PUBLIC" } }),
-        prisma.webinarPlan.count({ where: { visibility: "PUBLIC" } }),
-        prisma.appointmentParticipant.findMany({
-          where: {
-            role: "CONSULTEE",
-            status: { in: ["CONFIRMED", "ATTENDED"] },
-            appointment: {
-              appointmentType: { in: ["WEBINAR", "CLASS"] },
-              deletedAt: null,
-            },
-          },
-          select: { userId: true },
-          distinct: ["userId"],
-        }),
-      ]);
-    return {
-      publishedClassCount,
-      publishedWebinarCount,
-      enrolledLearnerCount: learners.length,
-    };
-  },
-  ["program-stats"],
-  { revalidate: 3600, tags: ["programs"] },
-);
 
 /** Every level that exists across both plan families.
  *
@@ -166,5 +153,34 @@ const getCachedProgramLevels = unstable_cache(
     ]);
   },
   ["program-levels"],
+  { revalidate: 3600, tags: ["programs"] },
+);
+
+/** Every language a listed plan is taught in, so the dropdown never offers one
+ *  that returns nothing. Same discovery gates as the listing itself. */
+const getCachedProgramLanguages = unstable_cache(
+  async () => {
+    const where = eventPlanDiscoverableWhere();
+    const [classLanguages, webinarLanguages] = await Promise.all([
+      prisma.classPlan.findMany({
+        where,
+        select: { language: true },
+        distinct: ["language"],
+      }),
+      prisma.webinarPlan.findMany({
+        where,
+        select: { language: true },
+        distinct: ["language"],
+      }),
+    ]);
+    return [
+      ...new Set(
+        [...classLanguages, ...webinarLanguages]
+          .map((row) => row.language)
+          .filter(Boolean),
+      ),
+    ].sort((a, b) => a.localeCompare(b));
+  },
+  ["program-languages"],
   { revalidate: 3600, tags: ["programs"] },
 );

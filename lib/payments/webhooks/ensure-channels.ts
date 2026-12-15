@@ -1,10 +1,16 @@
 import prisma from "@/lib/prisma";
-import { addUserToEventChannel } from "@/lib/stream/event-channel-service";
+import { paidParticipant } from "@/lib/booking/participants";
+import {
+  type EventChannelGrants,
+  grantEventChannelMember,
+} from "@/lib/stream/event-channel-service";
 import { createDirectMessageChannel } from "@/actions/stream/chat/channel.action";
+import { DmNotPermittedError } from "@/lib/stream/dm-eligibility";
 import { streamLogger } from "@/lib/stream-logger";
 import { bookingOrgId } from "@/lib/stream-utils";
 import { addSeatHoldersToOpenCalls } from "@/lib/meetings/seat-call-members";
 import { reportSentryError } from "@/lib/observability/report";
+import { fenceSeatGrants } from "@/lib/stream/access-revocation";
 
 export interface EnsureChannelsResult {
   /** True when every buyer's channel exists and the appointment is stamped. */
@@ -33,7 +39,7 @@ async function ensureChannelsForBuyers(args: {
   dmOrgId: string | null;
   buyerIds: string[];
   consultationId?: string;
-  subscriptionId?: string;
+  mentorshipId?: string;
   webinarId?: string;
   classId?: string;
 }): Promise<"unmatched" | "incomplete" | "ensured"> {
@@ -44,13 +50,13 @@ async function ensureChannelsForBuyers(args: {
     dmOrgId,
     buyerIds,
     consultationId,
-    subscriptionId,
+    mentorshipId: subscriptionId,
     webinarId,
     classId,
   } = args;
   const isOneToOne =
     (eventType === "CONSULTATION" && Boolean(consultationId)) ||
-    (eventType === "SUBSCRIPTION" && Boolean(subscriptionId));
+    (eventType === "MENTORSHIP" && Boolean(subscriptionId));
   const eventChannelSpec =
     eventType === "WEBINAR" && webinarId
       ? { kind: "webinar" as const, id: webinarId }
@@ -63,34 +69,61 @@ async function ensureChannelsForBuyers(args: {
   }
 
   const syncedBuyerIds: string[] = [];
+  const granted: EventChannelGrants = { appointmentId, userIds: [] };
   let incomplete = false;
-  for (const userId of buyerIds) {
+  try {
+    for (const userId of buyerIds) {
+      if (eventChannelSpec) {
+        const joined = await grantEventChannelMember(
+          eventChannelSpec.kind,
+          eventChannelSpec.id,
+          userId,
+          granted,
+        );
+        if (joined.success) syncedBuyerIds.push(userId);
+        // A refused account is a deliberate skip; a missing member is retried by the sweep.
+        if (joined.reason === "member_not_added") incomplete = true;
+      }
+      if (consultantUserId !== userId) {
+        try {
+          await createDirectMessageChannel(consultantUserId, userId, dmOrgId);
+        } catch (error) {
+          // One attendee's refused DM settles only that pair; the other attendees are still owed theirs.
+          if (!eventChannelSpec || !(error instanceof DmNotPermittedError)) {
+            throw error;
+          }
+        }
+      }
+    }
+    if (eventChannelSpec && syncedBuyerIds.length > 0) {
+      try {
+        await addSeatHoldersToOpenCalls(appointmentId, syncedBuyerIds);
+      } catch (error) {
+        reportSentryError(error, {
+          subsystem: "stream",
+          op: "ensureChannels.seatCallMembers",
+          extra: { appointmentId },
+        });
+      }
+    }
+  } finally {
     if (eventChannelSpec) {
-      const joined = await addUserToEventChannel(
-        eventChannelSpec.kind,
-        eventChannelSpec.id,
-        userId,
+      // Runs even when a grant throws: a seat that ended after the roster read is taken back from chat, DMs and rooms.
+      await fenceSeatGrants(
+        appointmentId,
+        Array.from(new Set([...buyerIds, ...granted.userIds])),
       );
-      if (joined.success) syncedBuyerIds.push(userId);
-      // A refused account is a deliberate skip; a missing member is retried by the sweep.
-      if (joined.reason === "member_not_added") incomplete = true;
-    }
-    if (consultantUserId !== userId) {
-      await createDirectMessageChannel(consultantUserId, userId, dmOrgId);
-    }
-  }
-  if (eventChannelSpec && syncedBuyerIds.length > 0) {
-    try {
-      await addSeatHoldersToOpenCalls(appointmentId, syncedBuyerIds);
-    } catch (error) {
-      reportSentryError(error, {
-        subsystem: "stream",
-        op: "ensureChannels.seatCallMembers",
-        extra: { appointmentId },
-      });
     }
   }
   return incomplete ? "incomplete" : "ensured";
+}
+
+// A stamp means ensured or intentionally skipped, so the sweep never revisits the row.
+async function stampChannelsEnsured(appointmentId: string): Promise<void> {
+  await prisma.appointment.updateMany({
+    where: { id: appointmentId, chatChannelEnsuredAt: null },
+    data: { chatChannelEnsuredAt: new Date() },
+  });
 }
 
 /**
@@ -104,12 +137,19 @@ export async function ensureChannelsForAppointment(
 ): Promise<EnsureChannelsResult> {
   const appointment = await prisma.appointment.findUnique({
     where: { id: appointmentId },
+    relationLoadStrategy: "join",
     select: {
       id: true,
       appointmentType: true,
       organizationId: true,
-      payment: {
+      payments: {
         where: { paymentStatus: "SUCCEEDED", deletedAt: null },
+        select: { userId: true },
+        orderBy: { createdAt: "asc" },
+      },
+      // A payment outlives the seat it bought, so event members come from seats holding access.
+      participants: {
+        where: { role: "LEARNER", ...paidParticipant() },
         select: { userId: true },
         orderBy: { createdAt: "asc" },
       },
@@ -119,18 +159,18 @@ export async function ensureChannelsForAppointment(
           consultationPlan: {
             select: {
               organizationId: true,
-              consultantProfile: { select: { userId: true } },
+              expertProfile: { select: { userId: true } },
             },
           },
         },
       },
-      subscription: {
+      mentorship: {
         select: {
           id: true,
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: {
               organizationId: true,
-              consultantProfile: { select: { userId: true } },
+              expertProfile: { select: { userId: true } },
             },
           },
           appointment: { select: { organizationId: true } },
@@ -142,7 +182,7 @@ export async function ensureChannelsForAppointment(
           webinarPlan: {
             select: {
               organizationId: true,
-              consultantProfile: { select: { userId: true } },
+              expertProfile: { select: { userId: true } },
             },
           },
         },
@@ -153,14 +193,14 @@ export async function ensureChannelsForAppointment(
           classPlan: {
             select: {
               organizationId: true,
-              consultantProfile: { select: { userId: true } },
+              expertProfile: { select: { userId: true } },
             },
           },
         },
       },
       trial: {
         select: {
-          consultantProfile: { select: { userId: true } },
+          expertProfile: { select: { userId: true } },
         },
       },
     },
@@ -170,37 +210,44 @@ export async function ensureChannelsForAppointment(
     return { ensured: false, reason: "appointment_not_found" };
   }
 
-  const consultantProfile =
-    appointment.consultation?.consultationPlan?.consultantProfile ||
-    appointment.subscription?.subscriptionPlan?.consultantProfile ||
-    appointment.webinar?.webinarPlan?.consultantProfile ||
-    appointment.class?.classPlan?.consultantProfile ||
-    appointment.trial?.consultantProfile;
+  const expertProfile =
+    appointment.consultation?.consultationPlan?.expertProfile ||
+    appointment.mentorship?.mentorshipPlan?.expertProfile ||
+    appointment.webinar?.webinarPlan?.expertProfile ||
+    appointment.class?.classPlan?.expertProfile ||
+    appointment.trial?.expertProfile;
 
   const eventType = appointment.appointmentType;
   if (eventType === "TRIAL" || appointment.trial) {
-    // A stamp means ensured or intentionally skipped, so the sweep never revisits the row.
-    await prisma.appointment.updateMany({
-      where: { id: appointmentId, chatChannelEnsuredAt: null },
-      data: { chatChannelEnsuredAt: new Date() },
-    });
+    await stampChannelsEnsured(appointmentId);
     return { ensured: true, skipped: "trial_chat_blocked" };
   }
 
-  const consultantUserId = consultantProfile?.userId;
+  const consultantUserId = expertProfile?.userId;
   if (!consultantUserId) {
     return { ensured: false, reason: "consultant_not_resolved" };
   }
 
-  const paidBuyerIds = appointment.payment?.map((p) => p.userId) ?? [];
+  const isGroupEvent = eventType === "WEBINAR" || eventType === "CLASS";
+  const paidBuyerIds = isGroupEvent
+    ? appointment.participants.map((p) => p.userId)
+    : (appointment.payments?.map((p) => p.userId) ?? []);
+  if (isGroupEvent && paidBuyerIds.length === 0) {
+    // No seat holds access, so nothing is owed; the next registration runs its own sync.
+    await stampChannelsEnsured(appointmentId);
+    return { ensured: true, skipped: "no_seat_holding_access" };
+  }
   const buyerIds = resolveBuyerIds(paidBuyerIds, buyerUserIds);
   if (buyerIds.length === 0) {
-    return { ensured: false, reason: "no_succeeded_payment" };
+    return {
+      ensured: false,
+      reason: isGroupEvent ? "no_seat_holding_access" : "no_succeeded_payment",
+    };
   }
 
   const dmOrgId = bookingOrgId({
     consultationPlan: appointment.consultation?.consultationPlan,
-    subscriptionPlan: appointment.subscription?.subscriptionPlan,
+    mentorshipPlan: appointment.mentorship?.mentorshipPlan,
     webinarPlan: appointment.webinar?.webinarPlan,
     classPlan: appointment.class?.classPlan,
     appointment,
@@ -213,7 +260,7 @@ export async function ensureChannelsForAppointment(
     dmOrgId,
     buyerIds,
     consultationId: appointment.consultation?.id,
-    subscriptionId: appointment.subscription?.id,
+    mentorshipId: appointment.mentorship?.id,
     webinarId: appointment.webinar?.id,
     classId: appointment.class?.id,
   });
@@ -224,11 +271,7 @@ export async function ensureChannelsForAppointment(
     return { ensured: false, reason: "event_channel_member_not_added" };
   }
 
-  // A stamp means ensured or intentionally skipped, so the sweep never revisits the row.
-  await prisma.appointment.updateMany({
-    where: { id: appointmentId, chatChannelEnsuredAt: null },
-    data: { chatChannelEnsuredAt: new Date() },
-  });
+  await stampChannelsEnsured(appointmentId);
 
   streamLogger.info("Stream channels ensured for appointment", {
     appointmentType: eventType,

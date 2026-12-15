@@ -21,7 +21,7 @@ export async function requireOwnConsultantProfile(): Promise<
       error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
     };
   }
-  const profile = await prisma.consultantProfile.findUnique({
+  const profile = await prisma.expertProfile.findUnique({
     where: { userId: session.user.id },
     select: { id: true },
   });

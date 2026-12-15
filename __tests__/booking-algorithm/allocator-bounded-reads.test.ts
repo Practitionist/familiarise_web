@@ -13,7 +13,7 @@ it("reads only custom rows still ending in the future, and selects rather than i
   const findUnique = jest.fn().mockResolvedValue({
     consultationPlan: {
       durationInHours: 1,
-      consultantProfile: {
+      expertProfile: {
         user: { id: "consultant-1", timezone: null },
         scheduleType: "CUSTOM",
         availabilityWindowsWeekly: [],
@@ -30,7 +30,7 @@ it("reads only custom rows still ending in the future, and selects rather than i
 
   const args = findUnique.mock.calls[0][0];
   expect(args).not.toHaveProperty("include");
-  const profile = args.select.consultationPlan.select.consultantProfile.select;
+  const profile = args.select.consultationPlan.select.expertProfile.select;
   expect(profile.availabilityWindowsCustom).toEqual({
     where: { endsAt: { gt: expect.any(Date) } },
     select: { id: true, startsAt: true, endsAt: true },

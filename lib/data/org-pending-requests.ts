@@ -20,15 +20,25 @@ import { AppointmentStatus } from "@prisma/client";
 import { orgOwnedAppointmentWhere } from "@/lib/api/scope/list-appointments";
 import { ORG_FUNDING_PAYMENT_STATUSES } from "@/lib/booking/org-actor";
 import { orgFundedPaymentWhere } from "@/lib/data/org-sponsored-seats";
-import { liveOccurrenceWhere } from "@/lib/appointments/occurrences";
+import {
+  bookedSessionMinutes,
+  liveOccurrenceWhere,
+} from "@/lib/appointments/occurrences";
+import { soldSessionMinutes } from "@/lib/booking/entitlement";
 
 export interface OrgPendingRequest {
   id: string;
   appointmentId?: string | null;
-  kind: "CONSULTATION" | "SUBSCRIPTION";
+  kind: "CONSULTATION" | "MENTORSHIP";
   planTitle: string;
   learnerName: string | null;
+  /** The learner's user id, so the picker can read their own busy times. */
+  learnerUserId: string;
   expertName: string | null;
+  /** The delivering expert, whose calendar the allocate picker reads. */
+  expertProfileId: string;
+  /** One session's length, the window each allocated start must fit. */
+  sessionMinutes: number;
   /** ISO — this crosses into a Client Component. */
   requestedAt: string;
   /** Only an APPROVED booking can be allocated by the org; anything else waits on the expert. */
@@ -51,7 +61,7 @@ export async function readOrgPendingRequests(
         appointment: {
           ...orgPin,
           occurrences: { none: { ...liveOccurrenceWhere, isTentative: false } },
-          payment: {
+          payments: {
             some: {
               ...orgFundedPaymentWhere(orgId),
               paymentStatus: { in: ORG_FUNDING_PAYMENT_STATUSES },
@@ -63,13 +73,12 @@ export async function readOrgPendingRequests(
     ],
   };
   const planSelect = {
-    select: {
-      title: true,
-      consultantProfile: { select: { user: { select: { name: true } } } },
-    },
+    title: true,
+    expertProfileId: true,
+    expertProfile: { select: { user: { select: { name: true } } } },
   } as const;
   const learnerSelect = {
-    select: { user: { select: { name: true } } },
+    select: { user: { select: { id: true, name: true } } },
   } as const;
 
   const [consultations, subscriptions] = await Promise.all([
@@ -79,21 +88,38 @@ export async function readOrgPendingRequests(
         id: true,
         status: true,
         requestedAt: true,
-        appointment: { select: { id: true } },
-        consultationPlan: planSelect,
+        appointment: {
+          select: {
+            id: true,
+            occurrences: {
+              select: {
+                startsAt: true,
+                endsAt: true,
+                deletedAt: true,
+                completionStatus: true,
+              },
+            },
+          },
+        },
+        consultationPlan: {
+          select: { ...planSelect, durationInHours: true },
+        },
         requestedBy: learnerSelect,
       },
       orderBy: [{ requestedAt: "desc" }, { id: "desc" }],
       take: PENDING_TAKE,
     }),
-    prisma.subscription.findMany({
+    prisma.mentorship.findMany({
       where: waitingWhere,
       select: {
         id: true,
         status: true,
         requestedAt: true,
         appointment: { select: { id: true } },
-        subscriptionPlan: planSelect,
+        sessionMinutes: true,
+        mentorshipPlan: {
+          select: { ...planSelect, sessionDurationInHours: true },
+        },
         requestedBy: learnerSelect,
       },
       orderBy: [{ requestedAt: "desc" }, { id: "desc" }],
@@ -108,17 +134,26 @@ export async function readOrgPendingRequests(
       kind: "CONSULTATION" as const,
       planTitle: c.consultationPlan.title,
       learnerName: c.requestedBy.user.name,
-      expertName: c.consultationPlan.consultantProfile.user.name,
+      learnerUserId: c.requestedBy.user.id,
+      expertName: c.consultationPlan.expertProfile.user.name,
+      expertProfileId: c.consultationPlan.expertProfileId,
+      // The booked session's length, as the allocator reads it; the plan's only with no session row.
+      sessionMinutes:
+        bookedSessionMinutes(c.appointment?.occurrences ?? []) ??
+        Math.round(c.consultationPlan.durationInHours * 60),
       requestedAt: c.requestedAt.toISOString(),
       awaitingExpertApproval: c.status !== AppointmentStatus.APPROVED,
     })),
     ...subscriptions.map((s) => ({
       id: s.id,
       appointmentId: s.appointment?.id ?? null,
-      kind: "SUBSCRIPTION" as const,
-      planTitle: s.subscriptionPlan.title,
+      kind: "MENTORSHIP" as const,
+      planTitle: s.mentorshipPlan.title,
       learnerName: s.requestedBy.user.name,
-      expertName: s.subscriptionPlan.consultantProfile.user.name,
+      learnerUserId: s.requestedBy.user.id,
+      expertName: s.mentorshipPlan.expertProfile.user.name,
+      expertProfileId: s.mentorshipPlan.expertProfileId,
+      sessionMinutes: soldSessionMinutes(s),
       requestedAt: s.requestedAt.toISOString(),
       awaitingExpertApproval: s.status !== AppointmentStatus.APPROVED,
     })),

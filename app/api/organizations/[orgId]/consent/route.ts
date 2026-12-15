@@ -39,9 +39,14 @@ import {
   withdrawConsent,
 } from "@/lib/compliance/dpdp";
 import {
+  OFFERED_PURPOSE_CODES,
+  PURPOSE_CODE_META,
+  SIGNUP_PURPOSES,
+  TERMS_VERSION,
   normalizePurposeCode,
   type PurposeCode,
 } from "@/lib/compliance/purpose-codes";
+import { isId } from "@/schemas/common/id";
 
 const RequestDetailsSchema = z.object({
   purposeCode: z.string(),
@@ -55,13 +60,13 @@ const RequestDetailsSchema = z.object({
  */
 async function openWithdrawalRequests(
   orgId: string,
-  membershipId: string,
+  orgMembershipId: string,
   userId: string,
 ) {
   const rows = await prisma.orgAuditLog.findMany({
     where: {
       organizationId: orgId,
-      targetMembershipId: membershipId,
+      targetOrgMembershipId: orgMembershipId,
       action: AUDIT_ACTIONS.CONSENT.CONSENT_WITHDRAWAL_REQUESTED,
     },
     orderBy: { createdAt: "desc" },
@@ -131,7 +136,6 @@ const CreateBodySchema = z.object({
   purposeCodes: z.array(z.string().min(1).max(64)).min(1).max(20),
   language: LanguageSchema,
   consentManager: z.string().min(1).max(120).nullable().optional(),
-  version: z.coerce.number().int().min(1),
 });
 
 const QuerySchema = z.object({
@@ -149,7 +153,7 @@ export async function GET(
   const access = await requireOrgAccess(orgId, { readOnly: true });
   if (access.error) return access.error;
   const selfId = access.session.user.id;
-  const readsOthers = hasOrgPermission(access.member.role, "consent.read");
+  const readsOthers = hasOrgPermission(access.member, "consent.read");
 
   const url = new URL(req.url);
   const parsedQuery = QuerySchema.safeParse(
@@ -180,7 +184,7 @@ export async function GET(
       ...(userId && { userId }),
       dataFiduciary: { in: [orgDataFiduciary(orgId), PLATFORM_DATA_FIDUCIARY] },
       user: {
-        memberships: {
+        orgMemberships: {
           some: {
             organizationId: orgId,
             status: { in: ["ACTIVE", "SUSPENDED"] },
@@ -206,15 +210,40 @@ export async function GET(
     take: q.limit,
   });
 
-  // Only the member themselves sees the requests addressed to them.
+  // Only the member themselves sees the requests addressed to them; a platform
+  // admin's stub id is no member's.
   const withdrawalRequests =
-    userId === selfId
+    userId === selfId && isId(access.member.id)
       ? await openWithdrawalRequests(orgId, access.member.id, selfId)
       : undefined;
 
   return NextResponse.json({
-    data: consents,
+    data: visibleToReader(consents, selfId),
     ...(withdrawalRequests && { withdrawalRequests }),
+  });
+}
+
+const ORG_RELIED_PURPOSES = new Set<string>(SIGNUP_PURPOSES);
+
+/**
+ * Another member's platform consent is shown only for the purposes the org
+ * relies on; their marketing choices are between them and Familiarise.
+ */
+function visibleToReader<
+  T extends {
+    userId: string | null;
+    dataFiduciary: string;
+    purposeCodes: string[];
+  },
+>(consents: T[], selfId: string): T[] {
+  return consents.flatMap((c) => {
+    if (c.userId === selfId || c.dataFiduciary !== PLATFORM_DATA_FIDUCIARY) {
+      return [c];
+    }
+    const purposeCodes = c.purposeCodes.filter((code) =>
+      ORG_RELIED_PURPOSES.has(normalizePurposeCode(code) ?? code),
+    );
+    return purposeCodes.length > 0 ? [{ ...c, purposeCodes }] : [];
   });
 }
 
@@ -271,10 +300,23 @@ export async function POST(
   const purposeCodes = Array.from(
     new Set(normalized.map((n) => n.code as PurposeCode)),
   );
+  const notOffered = purposeCodes.filter(
+    (code) => !OFFERED_PURPOSE_CODES.includes(code),
+  );
+  if (notOffered.length > 0) {
+    return NextResponse.json(
+      {
+        error: "Purpose not offered",
+        code: "PURPOSE_NOT_OFFERED",
+        detail: { notOffered },
+      },
+      { status: 400 },
+    );
+  }
 
   // Cross-org check: caller must be recording consent for an actual
   // member of this org.
-  const member = await prisma.membership.findUnique({
+  const member = await prisma.orgMembership.findUnique({
     where: {
       userId_organizationId: { userId: body.userId, organizationId: orgId },
     },
@@ -293,7 +335,7 @@ export async function POST(
     purposeCodes,
     language: body.language,
     consentManager: body.consentManager ?? null,
-    version: body.version,
+    version: TERMS_VERSION,
   });
 
   const [consent] = await prisma.$transaction([
@@ -301,23 +343,23 @@ export async function POST(
     prisma.orgAuditLog.create({
       data: {
         organizationId: orgId,
-        actorMembershipId: access.member.id,
-        targetMembershipId: member.id,
+        actorOrgMembershipId: access.member.id,
+        targetOrgMembershipId: member.id,
         category: "CONSENT",
         action: AUDIT_ACTIONS.CONSENT.CONSENT_GRANTED,
         // PII hygiene (DPDP §8, §11): do NOT spell out the data
         // principal's userId in the description — audit-log descriptions
         // are surfaced in the admin UI and exported via CSV/SIEM, which
-        // widens the blast radius for a PII leak. The targetMembershipId
+        // widens the blast radius for a PII leak. The targetOrgMembershipId
         // column already connects this log back to the exact member, and
         // `details` is a structured JSON blob that auditors can pivot on
         // without splashing the id in free text.
-        description: `Consent granted for member ${member.id}`,
+        description: "Consent granted",
         details: {
-          membershipId: member.id,
+          orgMembershipId: member.id,
           purposeCodes,
           language: body.language,
-          version: body.version,
+          version: TERMS_VERSION,
           hash: draft.hash,
         },
       },
@@ -396,7 +438,7 @@ export async function DELETE(
 
   // Cross-org guard: same logic as POST — only members of this org can
   // withdraw through this endpoint.
-  const member = await prisma.membership.findUnique({
+  const member = await prisma.orgMembership.findUnique({
     where: {
       userId_organizationId: { userId, organizationId: orgId },
     },
@@ -416,15 +458,15 @@ export async function DELETE(
         await tx.orgAuditLog.create({
           data: {
             organizationId: orgId,
-            actorMembershipId: access.member.id,
-            targetMembershipId: member.id,
+            actorOrgMembershipId: access.member.id,
+            targetOrgMembershipId: member.id,
             category: "CONSENT",
             action: AUDIT_ACTIONS.CONSENT.CONSENT_WITHDRAWN,
             // Same PII-hygiene rule as CONSENT_GRANTED: no raw userId
             // in the description; the membership FK is the pivot.
-            description: `Consent withdrawn (purpose=${purposeCode}) for member ${member.id}`,
+            description: `Consent withdrawn (${PURPOSE_CODE_META[purposeCode].label})`,
             details: {
-              membershipId: member.id,
+              orgMembershipId: member.id,
               purposeCode,
               withdrawnCount: result.withdrawnCount,
             },

@@ -21,10 +21,6 @@ import {
   ConsultantScheduleConflictError,
 } from "@/lib/collaborators/availability";
 import {
-  CollaboratorIneligibleError,
-  respondToInvitation,
-} from "@/lib/collaborators/service";
-import {
   scheduleClassMakeUp,
   type HostedClass,
 } from "@/lib/booking/class-sessions";
@@ -171,8 +167,8 @@ describe("Issue #2010 Part 2 — Single-Active-Session Consultant Concurrency", 
       collaborator: {
         findMany: jest.fn().mockResolvedValue([
           {
-            consultantProfileId: "cp-collab-1",
-            consultantProfile: {
+            expertProfileId: "cp-collab-1",
+            expertProfile: {
               user: { id: "u-collab-1", name: "Co-Host Alice" },
             },
           },
@@ -192,11 +188,11 @@ describe("Issue #2010 Part 2 — Single-Active-Session Consultant Concurrency", 
     const commitmentOr = findFirst.mock.calls[0][0].where.appointment.AND[0].OR;
     expect(commitmentOr).toEqual(
       expect.arrayContaining([
-        { trial: { is: { consultantProfileId: "cp-collab-1" } } },
+        { trial: { is: { expertProfileId: "cp-collab-1" } } },
         {
           occurrences: {
             some: {
-              consultantProfileId: "cp-collab-1",
+              expertProfileId: "cp-collab-1",
               ...OCCUPYING_OCCURRENCE_WHERE,
             },
           },
@@ -224,7 +220,7 @@ describe("Issue #2010 Part 2 — Single-Active-Session Consultant Concurrency", 
 
     await expect(
       assertConsultantAvailableForWindows(db as never, {
-        consultantProfileId: "cp-host-1",
+        expertProfileId: "cp-host-1",
         consultantUserId: "user-host-1",
         windows: [
           {
@@ -237,81 +233,14 @@ describe("Issue #2010 Part 2 — Single-Active-Session Consultant Concurrency", 
     ).rejects.toBeInstanceOf(ConsultantScheduleConflictError);
   });
 
-  it("respondToInvitation rejects acceptance with 409 CollaboratorIneligibleError when plan sessions overlap invitee calendar", async () => {
-    const spyCollabFindUnique = jest
-      .spyOn(prisma.collaborator, "findUnique")
-      .mockResolvedValue({
-        id: "collab-1",
-        consultantProfileId: "cp-invitee",
-        webinarPlanId: "wp-1",
-        classPlanId: null,
-        status: "PENDING",
-      } as never);
-    const spyWebinarPlanFindUnique = jest
-      .spyOn(prisma.webinarPlan, "findUnique")
-      .mockResolvedValue({ archivedAt: null } as never);
-    const spyProfileFindUnique = jest
-      .spyOn(prisma.consultantProfile, "findUnique")
-      .mockResolvedValue({
-        deletedAt: null,
-        verificationStatus: "VERIFIED",
-        user: {
-          id: "user-invitee",
-          banned: false,
-          banExpires: null,
-          erasedAt: null,
-        },
-      } as never);
-    const spyParticipantFindFirst = jest
-      .spyOn(prisma.appointmentParticipant, "findFirst")
-      .mockResolvedValue(null);
-    const spyOccurrenceFindMany = jest
-      .spyOn(prisma.appointmentOccurrence, "findMany")
-      .mockResolvedValue([
-        {
-          appointmentId: "appt-webinar-1",
-          startsAt: new Date("2026-10-06T14:00:00.000Z"),
-          endsAt: new Date("2026-10-06T15:00:00.000Z"),
-        },
-      ] as never);
-    const spyOccurrenceFindFirst = jest
-      .spyOn(prisma.appointmentOccurrence, "findFirst")
-      .mockResolvedValue({ id: "occ-existing-consultation" } as never);
-    const txSpy = jest
-      .spyOn(prisma, "$transaction")
-      .mockImplementation(async (fn: unknown) =>
-        (fn as (tx: unknown) => Promise<unknown>)(prisma),
-      );
-
-    try {
-      await expect(
-        respondToInvitation("webinar", "collab-1", "cp-invitee", "ACCEPTED"),
-      ).rejects.toMatchObject({
-        name: "CollaboratorIneligibleError",
-        httpStatus: 409,
-      });
-      expect(txSpy).toHaveBeenCalledWith(
-        expect.any(Function),
-        expect.objectContaining({
-          isolationLevel: "Serializable",
-        }),
-      );
-    } finally {
-      txSpy.mockRestore();
-      spyCollabFindUnique.mockRestore();
-      spyWebinarPlanFindUnique.mockRestore();
-      spyProfileFindUnique.mockRestore();
-      spyParticipantFindFirst.mockRestore();
-      spyOccurrenceFindMany.mockRestore();
-      spyOccurrenceFindFirst.mockRestore();
-    }
-  });
-
   it("scheduleClassMakeUp falls back to classPlan.consultantProfileId and maps 23P01 overlap to 409 BookingRuleError", async () => {
     const now = new Date();
     const missedStart = new Date(now.getTime() - 3_600_000);
     const missedEnd = new Date(missedStart.getTime() + 3_600_000);
-    const makeUpStart = new Date(now.getTime() + 86_400_000);
+    // Host-set times sit on the half-hour grid.
+    const makeUpStart = new Date(
+      Math.ceil((now.getTime() + 86_400_000) / 1_800_000) * 1_800_000,
+    );
 
     const createSpy = jest
       .fn()
@@ -331,13 +260,17 @@ describe("Issue #2010 Part 2 — Single-Active-Session Consultant Concurrency", 
           hostCancelledAt: now,
           voidedAt: null,
           seatsSettledAt: null,
-          consultantProfileId: null, // legacy NULL row
+          expertProfileId: null, // legacy NULL row
         }),
         create: createSpy,
       },
       collaborator: {
         findMany: jest.fn().mockResolvedValue([]),
       },
+      // The host-time try-locks: no atom is held.
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      // The plan row, written before the team is read.
+      $executeRaw: jest.fn().mockResolvedValue(1),
     };
 
     const txSpy = jest
@@ -368,8 +301,8 @@ describe("Issue #2010 Part 2 — Single-Active-Session Consultant Concurrency", 
         classPlan: {
           title: "System Design Cohort",
           id: "plan-class-1",
-          consultantProfileId: "cp-host-fallback",
-          consultantProfile: { user: { id: "u-host", name: "Host" } },
+          expertProfileId: "cp-host-fallback",
+          expertProfile: { user: { id: "u-host", name: "Host" } },
         },
       } as never,
     };
@@ -388,7 +321,7 @@ describe("Issue #2010 Part 2 — Single-Active-Session Consultant Concurrency", 
       expect(createSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
-            consultantProfileId: "cp-host-fallback",
+            expertProfileId: "cp-host-fallback",
             isTentative: false,
           }),
         }),

@@ -89,7 +89,7 @@ beforeEach(() => {
 
 describe("step-up two-factor lockout", () => {
   it("checks the caller's expected user", async () => {
-    signedIn("CONSULTEE");
+    signedIn("LEARNER");
     await call({ password: "pw" });
     expect(mockRequireApiAuth).toHaveBeenCalledWith({ expectUser: true });
   });
@@ -149,7 +149,7 @@ describe("step-up two-factor lockout", () => {
 
 describe("POST /api/user/reauthenticate", () => {
   it("stamps the current session after a correct password", async () => {
-    signedIn("CONSULTEE");
+    signedIn("LEARNER");
     const res = await call({ password: "pw" });
     expect(res.status).toBe(200);
     expect(mockDb.session.updateMany).toHaveBeenCalledWith({
@@ -160,7 +160,7 @@ describe("POST /api/user/reauthenticate", () => {
   });
 
   it("refuses a wrong password without stamping", async () => {
-    signedIn("CONSULTEE");
+    signedIn("LEARNER");
     mockVerifyPassword.mockRejectedValue(new APIError("BAD_REQUEST"));
     const res = await call({ password: "nope" });
     expect(res.status).toBe(400);
@@ -171,7 +171,7 @@ describe("POST /api/user/reauthenticate", () => {
   });
 
   it("tells a social-only user to sign in again", async () => {
-    signedIn("CONSULTEE");
+    signedIn("LEARNER");
     mockDb.account.findFirst.mockResolvedValue(null);
     const res = await call({ password: "pw" });
     expect(res.status).toBe(409);
@@ -200,7 +200,7 @@ describe("POST /api/user/reauthenticate", () => {
   });
 
   it("answers 401 when the session row is gone", async () => {
-    signedIn("CONSULTEE");
+    signedIn("LEARNER");
     mockDb.session.updateMany.mockResolvedValue({ count: 0 });
     const res = await call({ password: "pw" });
     expect(res.status).toBe(401);

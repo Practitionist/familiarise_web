@@ -219,7 +219,7 @@ export const SEARCH_RPM = int("SEARCH_RPM", 50);
 export const EVENT_EXCLUDE_USER_IDS = list("EVENT_EXCLUDE_USER_IDS");
 
 /**
- * consulteeProfile ids paired positionally with the buyer credentials. Only
+ * learnerProfile ids paired positionally with the buyer credentials. Only
  * needed for cleanup's optional third pass, which cancels PENDING gateway
  * payments through `DELETE /api/checkout/pending/[paymentId]`. That pass is
  * relevant only to a run against a production build, where `isMockPayment` is

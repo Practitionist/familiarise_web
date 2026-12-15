@@ -5,6 +5,8 @@ import { recordSystemEvent } from "@/lib/enterprise/system-events";
 
 export const STANDING_FINDING_WINDOW_MS = 24 * 60 * 60 * 1000;
 const STANDING_FINDING_CATEGORY = "STANDING_FINDING";
+/** A row-failure report Sentry has not accepted yet; retention never prunes it. */
+export const PENDING_ROW_FAILURE_CATEGORY = "STANDING_FINDING_PENDING";
 const MAX_PRIOR_ROWS = 50;
 
 const storedContext = z.object({ ids: z.array(z.string()) });

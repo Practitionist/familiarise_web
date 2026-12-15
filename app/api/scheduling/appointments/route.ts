@@ -1,15 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
-import { AppointmentsType } from "@prisma/client";
+import { AppointmentStatus, AppointmentsType } from "@prisma/client";
 import { requireApiAuth, isPrivileged } from "@/lib/auth-helpers";
-import { resolveOrgScope } from "@/lib/api/scope/parse";
-import { readConsultantAppointmentsPage } from "@/lib/data/consultant-appointments";
+import { resolveCallerScope } from "@/lib/api/scope/caller-scope";
+import {
+  readConsultantAppointmentsPage,
+  withPublicRequesterForStaff,
+} from "@/lib/data/consultant-appointments";
 import { z } from "zod";
 import {
   CONSULTANT_APPOINTMENTS_WINDOWS,
   decodeAppointmentsCursor,
 } from "@/lib/appointments/window";
 import { canReadEventSlots } from "@/lib/booking/event-slots-access";
+import { reportSentryError } from "@/lib/observability/report";
 
 export async function GET(request: NextRequest) {
   const authResult = await requireApiAuth();
@@ -19,15 +22,15 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
 
   const type = searchParams.get("type")?.toUpperCase();
-  const consultantProfileId = searchParams.get("consultantProfileId");
-  const consulteeProfileId = searchParams.get("consulteeProfileId");
+  const consultantProfileId = searchParams.get("expertProfileId");
+  const learnerProfileId = searchParams.get("learnerProfileId");
   const userId = searchParams.get("userId");
 
   // Get specific event IDs for filtering
   const webinarId = searchParams.get("webinarId");
   const classId = searchParams.get("classId");
   const consultationId = searchParams.get("consultationId");
-  const subscriptionId = searchParams.get("subscriptionId");
+  const subscriptionId = searchParams.get("mentorshipId");
 
   // Get status for each appointment type
   const consultationStatus = searchParams
@@ -45,16 +48,21 @@ export async function GET(request: NextRequest) {
   if (!isPrivileged(session.user.role)) {
     const hasOwnFilter =
       (consultantProfileId &&
-        consultantProfileId === session.user.consultantProfileId) ||
-      (consulteeProfileId &&
-        consulteeProfileId === session.user.consulteeProfileId) ||
+        consultantProfileId === session.user.expertProfileId) ||
+      (learnerProfileId &&
+        learnerProfileId === session.user.learnerProfileId) ||
       (userId && userId === session.user.id);
     const allowed =
       hasOwnFilter ||
       (await canReadEventSlots({
         userId: session.user.id,
-        filter: { consultantProfileId, consulteeProfileId },
-        eventIds: { webinarId, classId, consultationId, subscriptionId },
+        filter: { expertProfileId: consultantProfileId, learnerProfileId },
+        eventIds: {
+          webinarId,
+          classId,
+          consultationId,
+          mentorshipId: subscriptionId,
+        },
       }));
     if (!allowed) {
       return NextResponse.json(
@@ -77,22 +85,8 @@ export async function GET(request: NextRequest) {
 
   // Validate statuses — consultation/subscription use AppointmentStatus enum,
   // webinar/class use their own event lifecycle statuses
-  const validRequestStatuses = [
-    "PENDING",
-    "APPROVED",
-    "APPROVED_PENDING_PAYMENT",
-    "SCHEDULED",
-    "COMPLETED",
-    "REJECTED",
-    "CANCELLED",
-    "EXPIRED",
-  ];
-  const validEventStatuses = [
-    "SCHEDULED",
-    "IN_PROGRESS",
-    "COMPLETED",
-    "CANCELLED",
-  ];
+  const validRequestStatuses: string[] = Object.values(AppointmentStatus);
+  const validEventStatuses = ["SCHEDULED", "COMPLETED", "CANCELLED"];
   if (
     consultationStatus &&
     !validRequestStatuses.includes(consultationStatus)
@@ -129,31 +123,11 @@ export async function GET(request: NextRequest) {
   // a single "Appointments" tab regardless of which org context the
   // dashboard had selected. Filter via the denormalized
   // Appointment.organizationId column populated by the #674 backfill.
-  const callerMembershipsForScope = await prisma.membership.findMany({
-    where: { userId: session.user.id, status: "ACTIVE" },
-    select: {
-      organizationId: true,
-      status: true,
-      role: true,
-      organization: { select: { status: true } },
-    },
+  const scopeResolution = await resolveCallerScope({
+    rawOrgScope: searchParams.get("orgScope"),
+    user: session.user,
   });
-  const scopeResolution = resolveOrgScope({
-    raw: searchParams.get("orgScope"),
-    memberships: callerMembershipsForScope,
-    userRole: session.user.role,
-    userId: session.user.id,
-    // Self-scoped: non-admin callers are already locked to their own
-    // profileId via `hasOwnFilter` above, so `?orgScope=all` here just
-    // means "all of MY data" — safe for any role.
-    allowAllForOwner: true,
-  });
-  if (!scopeResolution.ok) {
-    return NextResponse.json(
-      { error: scopeResolution.message, code: scopeResolution.code },
-      { status: scopeResolution.status },
-    );
-  }
+  if (!scopeResolution.ok) return scopeResolution.response;
   try {
     const startDate = searchParams.get("startDate");
     const endDate = searchParams.get("endDate");
@@ -177,8 +151,8 @@ export async function GET(request: NextRequest) {
 
     const { rows, nextCursor } = await readConsultantAppointmentsPage({
       type: type as AppointmentsType | undefined,
-      consultantProfileId,
-      consulteeProfileId,
+      expertProfileId: consultantProfileId,
+      learnerProfileId,
       userId,
       statuses: {
         consultation: consultationStatus || undefined,
@@ -192,7 +166,7 @@ export async function GET(request: NextRequest) {
         webinarId,
         classId,
         consultationId,
-        subscriptionId,
+        mentorshipId: subscriptionId,
       },
       // #674 defect 13 / B2B gap 9 — the Scope goes down whole. The
       // hand-rolled projection this replaces tested only `kind === "org"`, so
@@ -205,9 +179,16 @@ export async function GET(request: NextRequest) {
     });
 
     // `meta.nextCursor` is where the next "Load older" page starts.
-    return NextResponse.json({ data: rows, meta: { nextCursor } });
+    return NextResponse.json({
+      data: rows.map((row) => withPublicRequesterForStaff(row, session.user)),
+      meta: { nextCursor },
+    });
   } catch (error) {
-    console.error("Error fetching appointments:", error);
+    reportSentryError(error, {
+      subsystem: "bookings",
+      op: "scheduling.appointments.list",
+      expected: false,
+    });
     return NextResponse.json(
       { error: "An error occurred while fetching appointments" },
       { status: 500 },

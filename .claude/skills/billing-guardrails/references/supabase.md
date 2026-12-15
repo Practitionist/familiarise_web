@@ -16,11 +16,12 @@ VERIFIED 2026-10-17 from [Supabase pricing](https://supabase.com/pricing) and [b
 
 ## 3. Exposure in this repo
 
-- `lib/prisma.ts` builds a `PrismaPg` pool on `DATABASE_URL` (the transaction pooler). Pool size comes from `PG_POOL_MAX`, which must be set on Netlify (`1` there); connection and query timeouts come from `PG_CONNECT_TIMEOUT_MS` and `PG_QUERY_TIMEOUT_MS`, and `statement_timeout` is set one second below the query timeout. The earlier rule naming `connection_limit=5` and `pool_timeout=10` URL parameters is superseded by this code.
+- `lib/prisma.ts` builds a `PrismaPg` pool on `DATABASE_URL` (the transaction pooler). Pool size comes from `lib/db/pool-size.ts`: exactly 1 on Netlify with no variable needed, 5 by default on Vercel and containers (`PG_POOL_MAX` 2–10), and required on any other production host; connection and query timeouts come from `PG_CONNECT_TIMEOUT_MS` and `PG_QUERY_TIMEOUT_MS`, and `statement_timeout` is set one second below the query timeout. The earlier rule naming `connection_limit=5` and `pool_timeout=10` URL parameters is superseded by this code.
 - Build concurrency under Netlify in `next.config.mjs` (`staticGenerationMaxConcurrency: 2`, `cpus: 1`, `enablePrerenderSourceMaps: false`) bounds pooler load during prerender; the build prerenders against the live database.
 - Background jobs (`app/api/cleanup/[job]/route.ts`, `scripts/reconcile/reconcile-ledgers.ts`) must use set-based SQL and bounded `LIMIT` batches under `withCronLock`; no N+1 loops. Prisma round trips cost about 95 ms each, so statement count is latency and compute.
 - Dev, preview and production share the database, so a preview load test spends production compute.
 - Uploads over 4 MB use `createSignedUploadUrl` so bytes bypass functions and egress through them.
+- Storage holds the private `documents` bucket (10 MB objects), the private `upload-staging` bucket (an image or intro video waits there, up to 50 MB, until its commit copies it; `reconcile-document-storage` makes a staged object eligible for deletion once it is older than 24 hours and deletes at most 500 per run, so do not budget on a one-day bound: a paused job fleet, a refused run or a backlog over 500 keeps uploads longer), the public image buckets, and the public `profile-media` bucket: an intro video is an MP4 of up to 50 MB per consultant, served to anyone on a cached public page, so it counts as egress. Replacing a file deletes the staged and previous objects after the won write; the daily `reconcile-document-storage` job deletes unreferenced objects after 7 days. Whether the project's own upload limit allows a 50 MB object is an owner step that cannot be read from code.
 
 ## 4. Guardrails to set
 

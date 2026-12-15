@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import type { UserRole } from "@prisma/client";
+import type { PlatformRole } from "@prisma/client";
 import { z } from "zod";
 
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
@@ -30,7 +30,7 @@ export async function GET(
     );
   }
   // The money state is a payments read; omit it if the matrix ever splits them.
-  const role = auth.session.user.role as UserRole;
+  const role = auth.session.user.role as PlatformRole;
   const body = hasBackofficePermission(role, "payments.read")
     ? view
     : { ...view, payments: [] };

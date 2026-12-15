@@ -18,9 +18,13 @@ jest.mock("../../../lib/novu", () => {
     { get: (_target, prop) => (prop === "__esModule" ? true : noop) },
   );
 });
+/** The seat intent is written for real; only the Stream drive is stubbed. */
 jest.mock("../../../lib/stream/access-revocation", () => ({
-  revokeEndedBookingChatAccess: jest.fn(async () => undefined),
-  revokeEndedEventChatAccess: jest.fn(async () => undefined),
+  revokeEndedSeatAccess: jest.fn(async () => undefined),
+  persistSeatRevocation: jest.fn(async () => undefined),
+  persistSeatRevocationInTx: jest.requireActual(
+    "../../../lib/stream/access-revocation",
+  ).persistSeatRevocationInTx,
 }));
 /** The seat refund door; a test makes it die after the release committed. */
 jest.mock("../../../lib/payments/operations/event-refunds", () => ({
@@ -32,7 +36,7 @@ jest.mock("../../../lib/payments/operations/event-refunds", () => ({
   })),
 }));
 
-import { leaveEventSeat } from "../../../lib/booking/seat-leave";
+import { leaveAsShown } from "./harness-seat-leave";
 
 const seatDoor = jest.requireMock(
   "../../../lib/payments/operations/event-refunds",
@@ -48,18 +52,22 @@ async function seatedBuyer() {
 }
 
 const leave = (webinarId: string, userId: string) =>
-  leaveEventSeat({
-    kind: "webinar",
-    eventId: webinarId,
-    userId,
-    actorUserId: userId,
-    isSelfLeave: true,
+  leaveAsShown({ kind: "webinar", eventId: webinarId, userId });
+
+const openSeatIntents = (appointmentId: string, userId: string) =>
+  prisma.streamRevocationOutbox.count({
+    where: {
+      kind: "SEAT_ACCESS_REVOKE",
+      planId: appointmentId,
+      userId,
+      status: { not: "SENT" },
+    },
   });
 
 const seatStatus = async (appointmentId: string, userId: string) =>
   (
     await prisma.appointmentParticipant.findFirstOrThrow({
-      where: { appointmentId, userId, role: "CONSULTEE" },
+      where: { appointmentId, userId, role: "LEARNER" },
       select: { status: true },
     })
   ).status;
@@ -96,6 +104,10 @@ describe("seat leave and a refund another door owes", () => {
           .refundOwedKey,
       ).toBe(`incident:inc-1:occ-1:${buyer.userId}`);
       expect(seatDoor.refundRemovedAttendeeSeat).not.toHaveBeenCalled();
+      // The seat intent was written before the refusal and rolled back with it.
+      expect(await openSeatIntents(webinar.appointmentId, buyer.userId)).toBe(
+        0,
+      );
     },
   );
 
@@ -116,5 +128,6 @@ describe("seat leave and a refund another door owes", () => {
       where: { id: payment.id },
     });
     expect(row.refundOwedKey).toMatch(/^seat-leave:.*:pay:/);
+    expect(await openSeatIntents(webinar.appointmentId, buyer.userId)).toBe(1);
   });
 });

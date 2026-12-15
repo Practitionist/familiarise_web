@@ -64,7 +64,7 @@ export const DigitalProductPurchaseEmail = ({
     </Section>
     {amountText ? (
       <Text style={paragraph}>
-        You can ask for a refund until you first download a file.
+        You can ask for a refund until you first play or download a file.
       </Text>
     ) : null}
   </EmailLayout>

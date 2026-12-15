@@ -5,7 +5,7 @@
  * so the grouped and the flat view page the same way.
  */
 
-import type { MemberRole, MemberStatus } from "@prisma/client";
+import type { OrgRole, MemberStatus } from "@prisma/client";
 
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import {
@@ -19,7 +19,7 @@ export type LibraryScope = "mine" | "everyone";
 
 export const LIBRARY_KINDS = [
   "CONSULTATION",
-  "SUBSCRIPTION",
+  "MENTORSHIP",
   "TRIAL",
   "WEBINAR",
   "CLASS",
@@ -28,7 +28,7 @@ export type LibraryKind = (typeof LIBRARY_KINDS)[number];
 
 export const LIBRARY_KIND_LABEL: Record<LibraryKind, string> = {
   CONSULTATION: "Consultation",
-  SUBSCRIPTION: "Subscription",
+  MENTORSHIP: "Subscription",
   TRIAL: "Trial",
   WEBINAR: "Webinar",
   CLASS: "Class",
@@ -138,13 +138,23 @@ export function parseLibraryQuery(
  */
 export function libraryScopeFor(
   requested: string | null,
-  member: { role: MemberRole; status: MemberStatus },
+  member: { role: OrgRole; status: MemberStatus },
 ): LibraryScope | null {
   if (requested !== "everyone") return "mine";
   return member.status === "ACTIVE" &&
-    hasOrgPermission(member.role, "operations.read")
+    hasOrgPermission(member, "operations.read")
     ? "everyone"
     : null;
+}
+
+/**
+ * The Everyone view is counts only, so no free text, person or source may
+ * narrow it: a match on a file name, a recording title or a participant would
+ * confirm content the view never shows. Kind, dates and status stay: the rows
+ * and counts display them.
+ */
+export function everyoneLibraryQuery(query: LibraryQuery): LibraryQuery {
+  return { ...query, q: "", person: null, source: null };
 }
 
 /** The Everyone view is counts only, so it offers no source filter. */
@@ -180,7 +190,7 @@ export interface LibraryThreadVersion {
   id: string;
   versionNo: number;
   originalName: string;
-  uploadedByRole: "CONSULTEE" | "CONSULTANT";
+  uploadedByRole: "LEARNER" | "EXPERT";
   /** "You" or the uploader's first name. */
   uploadedBy: string;
   isExpertReply: boolean;
@@ -239,6 +249,7 @@ export interface LibraryRecordingPart {
 /** What a session row says; `recorded` carries no badge. */
 export type RecordingRowState =
   | "recorded"
+  | "shared"
   | "catch_up"
   | "removed"
   | "declined"
@@ -259,17 +270,19 @@ export interface LibraryRemovedPart {
 
 /** One session of the viewer's own booking, in order, whatever its state. */
 export interface LibraryRecording {
-  /** `<appointmentId>:slot-<ordinal>`, or the recording id for a purchased replay. */
+  /** `<appointmentId>:slot-<ordinal>`. */
   id: string;
   title: string;
-  /** The session number on the viewer's booking; null for a purchased replay. */
+  /** The session number on the viewer's booking. */
   slotOrdinal: number | null;
-  /** The viewer's own session (a replay's recording date). */
+  /** The viewer's own session. */
   sessionAt: string;
   state: RecordingRowState;
   durationInMinutes: number;
   /** A catch-up's source: another batch (class) or run (webinar), and when it was recorded. */
   catchUp: { from: "batch" | "run"; recordedAt: string } | null;
+  /** The run the host pinned as this row's source ("the batch that started 3 Oct"), and whether a host is reading. */
+  shared: { from: string; unit: "batch" | "run"; host: boolean } | null;
   /** When it was first removed, and every distinct remover by name. */
   removed: { at: string | null; by: string[] } | null;
   /** A 1:1 session someone declined to record: their name, when known. */
@@ -319,8 +332,6 @@ export interface LibraryPage<F> {
   page: number;
   pageSize: number;
   facets?: { people: { id: string; name: string }[] };
-  /** Recordings only: replays the viewer bought, outside their own bookings. */
-  purchased?: F[];
 }
 
 /** The flat view: every file of the page's sessions, tagged with its session. */

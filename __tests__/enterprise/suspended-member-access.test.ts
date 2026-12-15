@@ -25,7 +25,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     organization: { findUnique: (...a: unknown[]) => mockOrgFindUnique(...a) },
-    membership: {
+    orgMembership: {
       findUnique: (...a: unknown[]) => mockMembershipFindUnique(...a),
     },
   },
@@ -77,7 +77,7 @@ describe("requireOrgAccess with a SUSPENDED membership", () => {
   it("still refuses REMOVED even with allowSuspended", async () => {
     mockMembershipFindUnique.mockResolvedValue({
       id: "m",
-      role: "LEARNER",
+      persona: "LEARNER",
       status: "REMOVED",
     });
     const res = await requireOrgAccess("o", { allowSuspended: true });
@@ -102,10 +102,10 @@ describe("where allowSuspended is used", () => {
   it("offers a suspended member only Mine — never Everyone or Unscheduled", () => {
     const src = read(`${DASH}/appointments/page.tsx`);
     expect(src).toContain(
-      'if (active && hasOrgPermission(role, "operations.read"))',
+      'if (active && hasOrgPermission({ role }, "operations.read"))',
     );
     expect(src).toContain(
-      'if (active && hasOrgPermission(role, "appointments.unscheduled.read"))',
+      'if (active && hasOrgPermission({ role }, "appointments.unscheduled.read"))',
     );
   });
 
@@ -153,7 +153,8 @@ it("the suspended nav is Overview, Appointments and the Library", () => {
     role: "OWNER",
     canSponsor: true,
     canHost: true,
-    consultantProfileId: null,
+    persona: null,
+    expertProfileId: null,
     suspended: true,
   });
   expect(flattenNav(nav).map((i) => i.path)).toEqual([
@@ -167,7 +168,8 @@ it("operators get an action item linking to those sessions", () => {
   const items = deriveActionCenter(
     {
       status: "ACTIVE",
-      walletLowBalancePaise: null,
+      walletBalancePaise: null,
+      walletMinBalancePaise: null,
       creditPoolMaxUtilizationPct: null,
       suspendedMemberUpcomingCount: 2,
     } as never,

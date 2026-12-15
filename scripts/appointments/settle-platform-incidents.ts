@@ -13,7 +13,7 @@ import type { IncidentRemedyKind, Prisma } from "@prisma/client";
 import prisma from "../../lib/prisma";
 import type { PrismaLike } from "@/lib/prisma";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
-import { startDeadline } from "@/lib/cron/run-deadline";
+import { startDeadline, untilAborted } from "@/lib/cron/run-deadline";
 import { withAppointmentLock } from "@/utils/appointmentlock";
 import { createRunFailureReporter } from "@/lib/observability/run-failures";
 import {
@@ -24,8 +24,12 @@ import {
   enumerateIncident,
   extendPlanForIncident,
   freeTrialPair,
+  hasUnreportedClaims,
+  incidentsWithUnreportedClaims,
+  reportClaimedNoShows,
   type IncidentRow,
 } from "@/lib/booking/platform-incidents";
+import { reportStandingFinding } from "@/lib/observability/standing-finding";
 import { refundIncidentSeat } from "@/lib/payments/operations/incident-refunds";
 import {
   sendIncidentDigests,
@@ -78,7 +82,7 @@ const REMEDY_SELECT = {
       appointmentId: true,
       completionStatus: true,
       appointment: {
-        select: { subscriptionId: true, trial: { select: { id: true } } },
+        select: { mentorshipId: true, trial: { select: { id: true } } },
       },
     },
   },
@@ -123,7 +127,37 @@ export async function hasPlatformIncidentWork(
     where: dueRemedyWhere(now),
     select: { id: true },
   });
-  return remedy !== null;
+  if (remedy) return true;
+  return hasUnreportedClaims(db, now, outOfTime);
+}
+
+/**
+ * Every incident ended inside the review period, settled or not: a no-show
+ * claim that committed inside one is never voided by its walk, so ops review it.
+ */
+async function reportRecentClaims(
+  now: Date,
+  pastDeadline: () => boolean,
+  incidentId: string | null,
+): Promise<void> {
+  // Only incidents still holding an unreported claim, so older ones are reached run by run.
+  const incidents = await incidentsWithUnreportedClaims(
+    prisma,
+    now,
+    INCIDENTS_PER_RUN,
+    incidentId,
+  );
+  for (const incident of incidents) {
+    if (pastDeadline()) return;
+    const claimed = await reportClaimedNoShows(incident);
+    if (claimed.length > 0) {
+      await reportStandingFinding({
+        key: `settle-platform-incidents:no-show-claimed:${incident.id}`,
+        ids: claimed,
+        message: `${claimed.length} consultant no-show(s) were claimed inside incident ${incident.id}; check their refunds and strikes`,
+      });
+    }
+  }
 }
 
 const emptyResult = (now: Date): SettlePlatformIncidentsResult => ({
@@ -145,8 +179,15 @@ export async function settlePlatformIncidents(
   opts: { limit?: number; startedAt?: number } = {},
 ): Promise<SettlePlatformIncidentsResult> {
   const pastDeadline = startDeadline(opts.startedAt);
-  return withCronLock("settle-platform-incidents", { failMode: "closed" }, () =>
-    settleUnlocked(opts.limit ?? DEFAULT_LIMIT, pastDeadline, null),
+  return withCronLock(
+    "settle-platform-incidents",
+    { failMode: "closed" },
+    ({ signal }) =>
+      settleUnlocked(
+        opts.limit ?? DEFAULT_LIMIT,
+        untilAborted(pastDeadline, signal),
+        null,
+      ),
   );
 }
 
@@ -155,8 +196,15 @@ export async function settlePlatformIncidentForOne(
   incidentId: string,
 ): Promise<SettlePlatformIncidentsResult> {
   const pastDeadline = startDeadline();
-  return withCronLock("settle-platform-incidents", { failMode: "closed" }, () =>
-    settleUnlocked(DEFAULT_LIMIT, pastDeadline, incidentId),
+  return withCronLock(
+    "settle-platform-incidents",
+    { failMode: "closed" },
+    ({ signal }) =>
+      settleUnlocked(
+        DEFAULT_LIMIT,
+        untilAborted(pastDeadline, signal),
+        incidentId,
+      ),
   );
 }
 
@@ -189,6 +237,7 @@ async function settleUnlocked(
       );
     }
     await applyDueRemedies(limit, pastDeadline, now, incidentId, result);
+    await reportRecentClaims(now, pastDeadline, incidentId);
     for (const incident of incidents) {
       if (!incident.enumeratedAt || pastDeadline()) continue;
       await noticeAndSettle(incident, limit, pastDeadline, result);
@@ -312,7 +361,7 @@ async function stepFor(remedy: DueRemedy): Promise<Step> {
     case "CLASS_EXISTING":
       return { kind: "done" };
     case "TRIAL_REOFFER":
-    case "SUBSCRIPTION_EXTEND":
+    case "MENTORSHIP_EXTEND":
       return { kind: "applied", count: await applyInTx(remedy) };
     case "REFUND_AT_DUE":
     case "REFUND_NOW":
@@ -333,8 +382,8 @@ function applyInTx(remedy: DueRemedy): Promise<number> {
     if (remedy.kind === "TRIAL_REOFFER" && appt.trial) {
       await freeTrialPair(tx, appt.trial.id, remedy.incidentId);
     }
-    if (remedy.kind === "SUBSCRIPTION_EXTEND" && appt.subscriptionId) {
-      await extendPlanForIncident(tx, appt.subscriptionId, now);
+    if (remedy.kind === "MENTORSHIP_EXTEND" && appt.mentorshipId) {
+      await extendPlanForIncident(tx, appt.mentorshipId, now);
     }
     return count;
   });
@@ -476,8 +525,4 @@ async function noticeAndSettle(
       incidentId: incident.id,
     });
   }
-}
-
-export async function disconnectDatabase(): Promise<void> {
-  await prisma.$disconnect();
 }

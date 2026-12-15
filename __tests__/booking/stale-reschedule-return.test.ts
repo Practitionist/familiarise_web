@@ -14,7 +14,7 @@ const STALE: Array<{
   id: string;
   appointmentId: string;
   startsAt: Date;
-  consultantProfileId?: string;
+  expertProfileId?: string;
 }> = [
   {
     id: "occ-r1",
@@ -33,7 +33,7 @@ jest.mock("../../lib/prisma", () => {
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       count: jest.fn().mockResolvedValue(0),
     },
-    subscription: {
+    mentorship: {
       findMany: jest.fn().mockResolvedValue([]),
       findUnique: jest.fn().mockResolvedValue(null),
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
@@ -55,12 +55,12 @@ jest.mock("../../lib/prisma", () => {
       findUnique: jest.fn().mockResolvedValue({
         id: "apt-1",
         organizationId: null,
-        subscription: {
+        mentorship: {
           id: "sub-1",
           requestedBy: { user: { id: "u-learner", name: "Asha" } },
-          subscriptionPlan: {
+          mentorshipPlan: {
             title: "Mentoring",
-            consultantProfile: { user: { id: "u-expert", name: "Ravi" } },
+            expertProfile: { user: { id: "u-expert", name: "Ravi" } },
           },
         },
       }),
@@ -73,6 +73,7 @@ jest.mock("../../lib/prisma", () => {
     payment: { findMany: jest.fn().mockResolvedValue([]) },
     windowBackupInterest: {
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      findMany: jest.fn().mockResolvedValue([]),
     },
     $disconnect: jest.fn(),
   };
@@ -126,9 +127,9 @@ jest.mock("../../lib/novu/outbox", () => ({
 }));
 jest.mock("../../lib/email", () => ({
   EMAIL_BUDGET_MS: { JOB: 1 },
-  sendUnscheduledSubscriptionNudgeEmail: jest
+  stageUnscheduledSubscriptionNudgeEmail: jest
     .fn()
-    .mockResolvedValue({ success: true }),
+    .mockResolvedValue({ staged: [], renderFailures: 0 }),
 }));
 const stageNoticesForFreedWindows = jest.fn(
   async (_tx: unknown, _host: string, _rows: Array<{ id: string }>) => {},
@@ -142,7 +143,7 @@ jest.mock("../../lib/booking/backup-interest", () => ({
   ) => stageNoticesForFreedWindows(tx, host, rows),
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (_key: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 
 import { expireStaleRequests } from "@/scripts/appointments/expire-stale-requests";
@@ -175,7 +176,7 @@ it("returns a stale released session to the plan and tells both parties", async 
     expect.objectContaining({
       category: "BOOKING",
       context: expect.objectContaining({
-        subscriptionId: "sub-1",
+        mentorshipId: "sub-1",
         released: 1,
       }),
     }),
@@ -191,19 +192,19 @@ it("tells waiters only about windows the release freed, under each row's host", 
       id: "occ-a",
       appointmentId: "apt-1",
       startsAt: new Date("2026-08-01T04:30:00Z"),
-      consultantProfileId: "cp-a",
+      expertProfileId: "cp-a",
     },
     {
       id: "occ-b",
       appointmentId: "apt-1",
       startsAt: new Date("2026-08-02T04:30:00Z"),
-      consultantProfileId: "cp-b",
+      expertProfileId: "cp-b",
     },
     {
       id: "occ-c",
       appointmentId: "apt-1",
       startsAt: new Date("2026-08-03T04:30:00Z"),
-      consultantProfileId: "cp-b",
+      expertProfileId: "cp-b",
     },
   );
   FREED.splice(0, FREED.length, { id: "occ-a" }, { id: "occ-c" });

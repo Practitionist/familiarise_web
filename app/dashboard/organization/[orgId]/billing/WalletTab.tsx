@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Coins, Plus } from "lucide-react";
 import { z } from "zod";
@@ -40,13 +40,16 @@ import {
   ResponsiveModalTitle,
 } from "@/components/ui/responsive-modal";
 import { formatCurrencyAmount } from "@/utils/formatting";
-import { humanizeEnum } from "@/lib/ui/tone";
+import { FUNDING_SOURCE_LABEL } from "@/lib/labels/org-labels";
+import { walletReasonLabel } from "@/lib/labels/money-labels";
+
+import { ZonedDay } from "./ZonedDay";
 
 const walletResponseSchema = z.object({
   billingAccount: z.object({
     id: z.string(),
     currency: z.string(),
-    walletBalance: z.number(),
+    walletBalancePaise: z.number(),
     // #777 §C — balance-alert config.
     minBalancePaise: z.number().nullable(),
   }),
@@ -56,7 +59,6 @@ const walletResponseSchema = z.object({
       deltaPaise: z.number(),
       reason: z.string(),
       balanceAfter: z.number(),
-      notes: z.string().nullable(),
       createdAt: z.string(),
     }),
   ),
@@ -78,7 +80,10 @@ type WalletResponse = z.infer<typeof walletResponseSchema>;
 
 const walletErrorResponseSchema = z.object({
   error: z.string(),
-  currentFundingSource: z.string().optional(),
+  currentFundingSource: z
+    .enum(["PERSONAL", "WALLET", "INVOICE", "LICENSE"])
+    .optional()
+    .catch(undefined),
 });
 
 const walletFetchResultSchema = z.union([
@@ -101,7 +106,7 @@ type TopUpInitiateResponse = z.infer<typeof topUpInitiateResponseSchema>;
 const topUpStatusResponseSchema = z.object({
   topUp: z.object({
     topUpId: z.string(),
-    providerPaymentId: z.string().nullable(),
+    gatewayPaymentId: z.string().nullable(),
     status: topUpStatusSchema,
     amountPaise: z.number(),
     // `balanceAfter` used to be required here and the route does not return it.
@@ -114,7 +119,40 @@ type TopUpSnapshot = z.infer<typeof topUpStatusResponseSchema>["topUp"];
 const apiErrorSchema = z.object({
   error: z.string().optional(),
   errorType: z.string().optional(),
+  code: z.string().optional(),
 });
+
+/** The route's answer when the attempt's top-up was paid or has closed; the next press starts a new one. */
+class TopUpNotPendingError extends Error {
+  constructor() {
+    super(
+      "This top-up has already been paid or has closed. Check the wallet balance before you top up again.",
+    );
+    this.name = "TopUpNotPendingError";
+  }
+}
+
+/**
+ * One idempotency key per top-up attempt, so the route replays its order instead of minting a second.
+ * The key is kept while the amount stays the same and renewed when it changes or after `forget`.
+ */
+function useTopUpAttemptKey() {
+  const last = useRef<{ amountPaise: number; key: string } | null>(null);
+  return useMemo(() => {
+    const keyFor = (amountPaise: number) => {
+      if (last.current?.amountPaise !== amountPaise) {
+        // Random v4, not newId(): an idempotency key.
+        last.current = { amountPaise, key: globalThis.crypto.randomUUID() };
+      }
+      return last.current.key;
+    };
+    return Object.assign(keyFor, {
+      forget: () => {
+        last.current = null;
+      },
+    });
+  }, []);
+}
 
 const TOPUP_POLL_INTERVAL_MS = 1000;
 const TOPUP_POLL_MAX_ATTEMPTS = 20;
@@ -155,18 +193,22 @@ async function fetchWallet(orgId: string): Promise<WalletFetchResult> {
 async function initiateTopUp(
   orgId: string,
   amountPaise: number,
+  clientIdempotencyKey: string,
 ): Promise<TopUpInitiateResponse> {
   const res = await fetch(
     `/api/organizations/${orgId}/billing-account/wallet/top-ups`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ amountPaise }),
+      body: JSON.stringify({ amountPaise, clientIdempotencyKey }),
     },
   );
   const raw = await res.json();
   if (!res.ok) {
     const parsedError = apiErrorSchema.safeParse(raw);
+    if (parsedError.success && parsedError.data.code === "TOPUP_NOT_PENDING") {
+      throw new TopUpNotPendingError();
+    }
     throw new Error(
       parsedError.success
         ? (parsedError.data.error ?? "Failed to start top-up")
@@ -202,15 +244,29 @@ async function patchBalanceAlerts(
   }
 }
 
+function isAbortError(error: unknown): boolean {
+  return error instanceof Error && error.name === "AbortError";
+}
+
+/**
+ * The top-up's state, or null while nothing readable says it settled. No read failure is a verdict
+ * (no answer, a 5xx, a cut or unreadable body): the caller keeps waiting. An abort still stops it.
+ */
 async function fetchTopUpStatus(
   orgId: string,
   topUpId: string,
 ): Promise<TopUpSnapshot | null> {
-  const res = await fetch(
-    `/api/organizations/${orgId}/billing-account/wallet/top-ups/${topUpId}`,
-  );
-  if (!res.ok) return null;
-  return topUpStatusResponseSchema.parse(await res.json()).topUp;
+  try {
+    const res = await fetch(
+      `/api/organizations/${orgId}/billing-account/wallet/top-ups/${topUpId}`,
+    );
+    if (!res.ok) return null;
+    const parsed = topUpStatusResponseSchema.safeParse(await res.json());
+    return parsed.success ? parsed.data.topUp : null;
+  } catch (readFailure) {
+    if (isAbortError(readFailure)) throw readFailure;
+    return null;
+  }
 }
 
 /** Drives the server-side confirmation from the Checkout response; the webhook stays the backstop. */
@@ -314,6 +370,12 @@ export function WalletTab({
     toast,
   ]);
 
+  const topUpAttemptKey = useTopUpAttemptKey();
+  // A closed dialog ends the attempt; reopening it is a new top-up with a new key.
+  useEffect(() => {
+    if (!showBuy) topUpAttemptKey.forget();
+  }, [showBuy, topUpAttemptKey]);
+
   const topUpMutation = useMutation({
     mutationFn: async (): Promise<TopUpMutationResult> => {
       const amountPaise = Math.round(parseFloat(amountMajor || "0") * 100);
@@ -325,7 +387,11 @@ export function WalletTab({
         );
       }
 
-      const result = await initiateTopUp(orgId, amountPaise);
+      const result = await initiateTopUp(
+        orgId,
+        amountPaise,
+        topUpAttemptKey(amountPaise),
+      );
 
       const loaded = await loadScript(
         "https://checkout.razorpay.com/v1/checkout.js",
@@ -379,6 +445,11 @@ export function WalletTab({
         return { result, outcome: "settled", settled };
       }
       return { result, outcome: "pending", settled: null };
+    },
+    // An abort is the page's own doing: nothing is shown and nothing is left to pay with.
+    onError: (error) => {
+      if (isAbortError(error)) setShowBuy(false);
+      if (error instanceof TopUpNotPendingError) topUpAttemptKey.forget();
     },
     onSuccess: (data) => {
       setShowBuy(false);
@@ -456,26 +527,17 @@ export function WalletTab({
       header: "When",
       primary: true,
       className: "text-xs text-muted-foreground",
-      cell: (row) => new Date(row.createdAt).toLocaleString(),
+      cell: (row) => <ZonedDay at={row.createdAt} withTime />,
     },
     {
       key: "reason",
       header: "Reason",
       className: "text-sm",
-      cell: (row) => (
-        <>
-          {humanizeEnum(row.reason)}
-          {row.notes && (
-            <span className="text-xs text-muted-foreground block">
-              {row.notes}
-            </span>
-          )}
-        </>
-      ),
+      cell: (row) => walletReasonLabel(row.reason),
     },
     {
       key: "delta",
-      header: "Δ",
+      header: "Change",
       headClassName: "text-right",
       cell: (row) => (
         <span
@@ -510,8 +572,8 @@ export function WalletTab({
                 <>
                   {" "}
                   This organization is funded by{" "}
-                  {humanizeEnum(walletError.currentFundingSource)}; a wallet
-                  applies only to prepaid-wallet organizations.
+                  {FUNDING_SOURCE_LABEL[walletError.currentFundingSource]}; a
+                  wallet applies only to prepaid-wallet organizations.
                 </>
               )}
             </CardDescription>
@@ -566,14 +628,14 @@ export function WalletTab({
             <StatCard
               title="Current balance"
               value={formatCurrencyAmount(
-                walletResponse.billingAccount.walletBalance,
+                walletResponse.billingAccount.walletBalancePaise,
                 walletResponse.billingAccount.currency,
               )}
               icon={Coins}
               variant="success"
             />
             <StatCard
-              title="Ledger entries"
+              title="Transactions"
               value={walletResponse.meta.total.toLocaleString()}
               icon={Coins}
             />
@@ -679,7 +741,7 @@ export function WalletTab({
                 wallet credit is added once payment is captured.
               </p>
             </div>
-            {topUpMutation.isError && (
+            {topUpMutation.isError && !isAbortError(topUpMutation.error) && (
               <p className="text-sm text-red-600">
                 {topUpMutation.error instanceof Error
                   ? topUpMutation.error.message

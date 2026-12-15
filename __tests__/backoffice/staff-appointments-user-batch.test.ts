@@ -3,7 +3,7 @@
  */
 
 /**
- * Sentry FAMILIARISE_WEB-6X (#1527) — the operator Appointments read loads the
+ * The operator Appointments read loads the
  * page's people in ONE batched user query, not one per relation path.
  */
 
@@ -30,18 +30,20 @@ jest.mock("../../lib/prisma", () => ({
             consultationPlan: {
               title: "Plan",
               durationInHours: 1,
-              consultantProfile: { userId: "u-expert" },
+              expertProfile: { userId: "u-expert" },
             },
             requestedBy: { userId: "u-client" },
           },
-          subscription: null,
+          mentorship: null,
           webinar: null,
           class: null,
-          payment: [],
+          payments: [],
         },
       ]),
       count: jest.fn(async () => 1),
     },
+    // No session to order by: the list is read as the undated bookings.
+    appointmentOccurrence: { groupBy: jest.fn(async () => []) },
     user: { findMany: () => mockUserFindMany() },
   },
 }));

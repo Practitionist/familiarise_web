@@ -117,7 +117,7 @@ interface SlotWhereTerm {
 
 /** The self-hold lookup's `where`, as far as this suite reads it. */
 interface SelfHoldWhere {
-  payment?: {
+  payments?: {
     some?: {
       userId?: string;
       paymentGateway?: string;
@@ -153,11 +153,11 @@ const tx = {
   appointment: {
     findMany: async ({ where }: { where: SelfHoldWhere }) => {
       const wantedStart = where.occurrences?.some?.startsAt;
-      if (where.payment?.some?.userId !== HOLD_OWNER) return [];
+      if (where.payments?.some?.userId !== HOLD_OWNER) return [];
       // #1465-triage — the resume gate's own scope, and therefore this
       // exclusion's: a hold on another gateway or another org is not adoptable.
-      if (where.payment?.some?.paymentGateway !== HOLD_GATEWAY) return [];
-      if ((where.payment?.some?.organizationId ?? null) !== null) return [];
+      if (where.payments?.some?.paymentGateway !== HOLD_GATEWAY) return [];
+      if ((where.payments?.some?.organizationId ?? null) !== null) return [];
       if (where.consultation?.consultationPlanId !== PLAN) return [];
       if (
         !wantedStart ||

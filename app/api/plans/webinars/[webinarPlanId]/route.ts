@@ -1,5 +1,4 @@
 import { PROFILE_OWNER_SELECT } from "@/lib/booking/list-selects";
-import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import { fetchWebinarPlanDetail } from "@/lib/data/plan-details";
 import { planDetailResponse } from "@/lib/api/plans/detail-response";
@@ -13,6 +12,7 @@ import {
   PLAN_ORG_GOVERNED_RESPONSE,
   PLAN_ARCHIVE_RESPONSE_NOTE,
 } from "@/lib/api/plans/archive";
+import { purgePlanSurfaces } from "@/lib/data/public-cache";
 
 export async function GET(
   request: NextRequest,
@@ -22,14 +22,11 @@ export async function GET(
     const { webinarPlanId } = await params;
     return await planDetailResponse(
       await fetchWebinarPlanDetail(webinarPlanId),
+      { planType: "webinar", planId: webinarPlanId },
       "Webinar plan not found",
     );
   } catch (error) {
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "plans" } },
-    );
-    return apiError({ tag: "[WebinarPlan.GET]", error });
+    return apiError({ tag: "[WebinarPlan.GET]", error, subsystem: "plans" });
   }
 }
 
@@ -84,7 +81,7 @@ export async function PATCH(
 
     const existingPlan = await prisma.webinarPlan.findUnique({
       where: { id: webinarPlanId },
-      include: { consultantProfile: PROFILE_OWNER_SELECT },
+      include: { expertProfile: PROFILE_OWNER_SELECT },
     });
 
     if (!existingPlan) {
@@ -95,8 +92,8 @@ export async function PATCH(
     }
 
     if (
-      !existingPlan.consultantProfile ||
-      existingPlan.consultantProfile.userId !== session.user.id
+      !existingPlan.expertProfile ||
+      existingPlan.expertProfile.userId !== session.user.id
     ) {
       return NextResponse.json(
         { error: "You do not have permission to update this webinar plan" },
@@ -117,6 +114,7 @@ export async function PATCH(
       },
     });
 
+    await purgePlanSurfaces(existingPlan);
     return NextResponse.json(
       {
         data: { id: webinarPlan.id, archivedAt: webinarPlan.archivedAt },
@@ -134,11 +132,7 @@ export async function PATCH(
         { status: 404 },
       );
     }
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "plans" } },
-    );
-    return apiError({ tag: "[WebinarPlan.PATCH]", error });
+    return apiError({ tag: "[WebinarPlan.PATCH]", error, subsystem: "plans" });
   }
 }
 

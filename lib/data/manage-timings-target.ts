@@ -29,7 +29,7 @@ const UNSCHEDULED_WEBINAR_PREFIX = "unscheduled-webinar-";
 
 const collaboratorsInclude = {
   where: { status: "ACCEPTED" as const },
-  select: { consultantProfileId: true },
+  select: { expertProfileId: true },
 } as const;
 
 export interface ManageTimingsTarget {
@@ -43,20 +43,17 @@ export interface ManageTimingsTarget {
 /** A plan's schedulable sessions: sold less refunded for a 1:1 plan, the class plan's count. */
 function groupTotalSessionsOf(appointment: {
   appointmentType: string;
-  subscription: {
+  mentorship: {
     sessionsTotal: number | null;
     sessionsRefunded: number;
-    subscriptionPlan: { totalSessions: number };
+    mentorshipPlan: { totalSessions: number };
   } | null;
   class: { classPlan: { totalSessions: number } | null } | null;
 }): number | undefined {
-  if (
-    appointment.appointmentType === "SUBSCRIPTION" &&
-    appointment.subscription
-  )
+  if (appointment.appointmentType === "MENTORSHIP" && appointment.mentorship)
     return (
-      sessionsTotalOf(appointment.subscription) -
-      appointment.subscription.sessionsRefunded
+      sessionsTotalOf(appointment.mentorship) -
+      appointment.mentorship.sessionsRefunded
     );
   if (appointment.appointmentType === "CLASS")
     return appointment.class?.classPlan?.totalSessions ?? undefined;
@@ -90,7 +87,7 @@ export async function readManageTimingsTarget(
           classPlan: classRow.classPlan,
         },
       },
-      planOwnerIds: ownerIds(classRow.classPlan.consultantProfileId),
+      planOwnerIds: ownerIds(classRow.classPlan.expertProfileId),
     });
   }
 
@@ -109,7 +106,7 @@ export async function readManageTimingsTarget(
         appointmentType: "WEBINAR",
         webinar: { id: webinarRow.id, webinarPlan: webinarRow.webinarPlan },
       },
-      planOwnerIds: ownerIds(webinarRow.webinarPlan.consultantProfileId),
+      planOwnerIds: ownerIds(webinarRow.webinarPlan.expertProfileId),
     });
   }
 
@@ -120,7 +117,7 @@ export async function readManageTimingsTarget(
 
   if (
     appointment.appointmentType !== "CONSULTATION" &&
-    appointment.appointmentType !== "SUBSCRIPTION" &&
+    appointment.appointmentType !== "MENTORSHIP" &&
     appointment.appointmentType !== "WEBINAR" &&
     appointment.appointmentType !== "CLASS"
   ) {
@@ -133,7 +130,7 @@ export async function readManageTimingsTarget(
   // its sessions; progress is counted over those rows, same as the consultant
   // appointments list's group card (map-consultant.ts's mapGroup).
   const program =
-    appointment.appointmentType === "SUBSCRIPTION" ||
+    appointment.appointmentType === "MENTORSHIP" ||
     appointment.appointmentType === "CLASS"
       ? liveOccurrences(occurrencesOfAppointment(appointment))
       : null;
@@ -151,7 +148,7 @@ export async function readManageTimingsTarget(
     // never reads.
     appointment: {
       appointmentType: appointment.appointmentType as
-        "CONSULTATION" | "SUBSCRIPTION" | "WEBINAR" | "CLASS",
+        "CONSULTATION" | "MENTORSHIP" | "WEBINAR" | "CLASS",
       // Program-wide, past sessions included: the picker opens on the earliest
       // session still awaiting a time, and falls back to the last one that
       // ran when everything is over (#1073).
@@ -161,7 +158,7 @@ export async function readManageTimingsTarget(
       // which this route has no business shipping to the client.
       slots: appointment.occurrences.map(toOccurrenceLike),
       consultation: appointment.consultation,
-      subscription: appointment.subscription,
+      mentorship: appointment.mentorship,
       webinar: appointment.webinar,
       class: appointment.class,
     },

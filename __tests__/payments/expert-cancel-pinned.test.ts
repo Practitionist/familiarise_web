@@ -54,7 +54,7 @@ describe("expert-side cancel refund is pinned to 100%", () => {
       id: "pol-1",
       organizationId: "org-1",
       version: 3,
-      consultantInitiatedBps: 0,
+      expertInitiatedBps: 0,
       tiers: [
         { hoursBefore: 24, refundBps: 10_000 },
         { hoursBefore: 0, refundBps: 0 },

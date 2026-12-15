@@ -10,12 +10,16 @@
 import { NextResponse, type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
+import { visibleInvoiceWhere } from "@/lib/enterprise/invoice-visibility";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { keysetCsvStream, keysetWhere } from "@/lib/csv/keyset-export";
+import { formatInvoiceDate } from "@/lib/time/invoice-date";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const INVOICE_EXPORT_COLUMNS = 14;
+// Issue and due dates are India calendar dates; paid_at is the payment's UTC instant.
 const INVOICE_EXPORT_HEADER =
-  "invoice_number,status,currency,subtotal_paise,igst_paise,cgst_paise,sgst_paise,total_paise,issued_at,due_date,paid_at,purchase_order_id,contract_id,id\n";
+  "invoice_number,status,currency,subtotal_paise,igst_paise,cgst_paise,sgst_paise,total_paise,issue_date_ist,due_date_ist,paid_at,purchase_order_id,contract_id,id\n";
 
 export async function GET(
   req: NextRequest,
@@ -31,7 +35,7 @@ export async function GET(
   await prisma.orgAuditLog.create({
     data: {
       organizationId: orgId,
-      actorMembershipId: access.member.id,
+      actorOrgMembershipId: access.member.id,
       category: "INVOICE",
       action: AUDIT_ACTIONS.INVOICE.INVOICE_EXPORTED,
       description: "Invoice register exported to CSV",
@@ -42,7 +46,6 @@ export async function GET(
     id: string;
     invoiceNumber: string;
     status: string;
-    displayCurrency: string;
     subtotalPaise: number;
     igstPaise: number;
     cgstPaise: number;
@@ -66,14 +69,16 @@ export async function GET(
       }),
     fetchPage: async (cursor, take) => {
       const rows = await prisma.organizationInvoice.findMany({
-        where: keysetWhere({ organizationId: orgId }, cursor),
+        where: keysetWhere(
+          { organizationId: orgId, ...visibleInvoiceWhere(access.member.role) },
+          cursor,
+        ),
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take,
         select: {
           id: true,
           invoiceNumber: true,
           status: true,
-          displayCurrency: true,
           subtotalPaise: true,
           igstPaise: true,
           cgstPaise: true,
@@ -101,14 +106,14 @@ export async function GET(
     rowToCells: (r) => [
       r.invoiceNumber,
       r.status,
-      r.displayCurrency,
+      SETTLEMENT_CURRENCY,
       r.subtotalPaise.toString(),
       r.igstPaise.toString(),
       r.cgstPaise.toString(),
       r.sgstPaise.toString(),
       r.totalPaise.toString(),
-      r.issuedAt?.toISOString() ?? "",
-      r.dueDate?.toISOString() ?? "",
+      r.issuedAt ? formatInvoiceDate(r.issuedAt) : "",
+      r.dueDate ? formatInvoiceDate(r.dueDate) : "",
       r.paidAt?.toISOString() ?? "",
       r.purchaseOrderId ?? "",
       r.contractId ?? "",

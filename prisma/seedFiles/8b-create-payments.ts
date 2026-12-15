@@ -1,10 +1,10 @@
 import { faker } from "@faker-js/faker";
 import {
-  Currency,
   OccurrenceCompletionStatus,
   OccurrenceOutcome,
   PaymentGateway,
   PaymentLegSource,
+  PaymentMethod,
   PaymentStatus,
   Prisma,
   DiscountType,
@@ -41,6 +41,23 @@ export function buildSeedPaymentLegs(
   return [{ source: PaymentLegSource.CARD, amountPaise, sourceRef }];
 }
 
+/** A plan is paid at purchase by its requester, so an approved subscription's row is their SUCCEEDED payment. */
+export function seedPaymentOutcome(
+  appointment: { mentorship: { requestedBy: { userId: string } } | null },
+  drawnUserId: string,
+): { userId: string; paymentStatus: PaymentStatus } {
+  if (appointment.mentorship) {
+    return {
+      userId: appointment.mentorship.requestedBy.userId,
+      paymentStatus: PaymentStatus.SUCCEEDED,
+    };
+  }
+  return {
+    userId: drawnUserId,
+    paymentStatus: weightedRandom(SEED_PAYMENT_STATUS_WEIGHTS),
+  };
+}
+
 // Payment volume - configurable via SEED_MODE environment variable
 const NUM_PAYMENTS = config.volumes.payments;
 
@@ -49,12 +66,12 @@ export async function createPayments(users: UserWithProfiles[]) {
   const discountCodes = await prisma.discountCode.findMany();
   const appointments = await prisma.appointment.findMany({
     where: {
-      payment: {
+      payments: {
         none: {},
       },
       OR: [
         { consultation: { status: "APPROVED" } },
-        { subscription: { status: "APPROVED" } },
+        { mentorship: { status: "APPROVED" } },
         { webinar: { status: "SCHEDULED" } },
         { class: { status: "SCHEDULED" } },
       ],
@@ -65,9 +82,10 @@ export async function createPayments(users: UserWithProfiles[]) {
           consultationPlan: true,
         },
       },
-      subscription: {
+      mentorship: {
         include: {
-          subscriptionPlan: true,
+          mentorshipPlan: true,
+          requestedBy: { select: { userId: true } },
         },
       },
       webinar: {
@@ -86,8 +104,11 @@ export async function createPayments(users: UserWithProfiles[]) {
 
   const paidAppointmentIds: string[] = [];
   for (let i = 0; i < appointments.length; i++) {
-    const user = faker.helpers.arrayElement(users);
     const appointment = appointments[i];
+    const { userId, paymentStatus } = seedPaymentOutcome(
+      appointment,
+      faker.helpers.arrayElement(users).id,
+    );
 
     try {
       // Determine the amount based on the appointment type and plan
@@ -95,16 +116,16 @@ export async function createPayments(users: UserWithProfiles[]) {
       let description = "";
 
       if (appointment.consultation?.consultationPlan) {
-        amount = appointment.consultation.consultationPlan.price;
+        amount = appointment.consultation.consultationPlan.pricePaise;
         description = `Payment for Consultation: ${appointment.consultation.consultationPlan.title}`;
-      } else if (appointment.subscription?.subscriptionPlan) {
-        amount = appointment.subscription.subscriptionPlan.price;
-        description = `Payment for Subscription: ${appointment.subscription.subscriptionPlan.title}`;
+      } else if (appointment.mentorship?.mentorshipPlan) {
+        amount = appointment.mentorship.mentorshipPlan.pricePaise;
+        description = `Payment for Subscription: ${appointment.mentorship.mentorshipPlan.title}`;
       } else if (appointment.webinar?.webinarPlan) {
-        amount = appointment.webinar.webinarPlan.price;
+        amount = appointment.webinar.webinarPlan.pricePaise;
         description = `Payment for Webinar: ${appointment.webinar.webinarPlan.title}`;
       } else if (appointment.class?.classPlan) {
-        amount = appointment.class.classPlan.price;
+        amount = appointment.class.classPlan.pricePaise;
         description = `Payment for Class: ${appointment.class.classPlan.title}`;
       }
 
@@ -119,37 +140,42 @@ export async function createPayments(users: UserWithProfiles[]) {
         switch (discountCode.discountType) {
           case DiscountType.PERCENTAGE:
             finalAmount = Math.round(
-              amount * (1 - discountCode.discountValue / 100),
+              amount * (1 - (discountCode.percentBps ?? 0) / 10_000),
             );
             break;
           case DiscountType.FIXED_AMOUNT:
-            finalAmount = Math.max(0, amount - discountCode.discountValue);
+            finalAmount = Math.max(
+              0,
+              amount - Number(discountCode.amountPaise ?? 0),
+            );
             break;
         }
       }
 
-      const paymentStatus = weightedRandom(SEED_PAYMENT_STATUS_WEIGHTS);
       const paymentIntent = faker.string.uuid();
       const legs = buildSeedPaymentLegs(finalAmount, paymentIntent);
       const paymentData: Prisma.PaymentCreateInput = {
-        user: { connect: { id: user.id } },
-        amount: finalAmount,
-        originalAmount: amount,
+        user: { connect: { id: userId } },
+        amountPaise: finalAmount,
+        originalAmountPaise: amount,
         // INR, like every real payment. This used to pick a random foreign
         // currency, which is why 386 of 397 seeded payments were non-INR while
         // no plan has ever been priced in anything but INR. Dashboards then
         // summed EUR + GBP + USD + INR minor units into one figure and labelled
         // it with a single symbol — the operator home page read ₹26,47,683.47
         // for a number that was four currencies added together.
-        currency: Currency.INR,
         description,
         receiptUrl: faker.internet.url(),
-        paymentMethod: faker.helpers.arrayElement([
-          "credit_card",
-          "debit_card",
-          "bank_transfer",
-          "wallet",
-        ]),
+        // A gateway charge's instrument; a zero-amount row had none.
+        paymentMethod:
+          finalAmount > 0
+            ? faker.helpers.arrayElement<PaymentMethod>([
+                PaymentMethod.CARD,
+                PaymentMethod.UPI,
+                PaymentMethod.NETBANKING,
+                PaymentMethod.GATEWAY_WALLET,
+              ])
+            : PaymentMethod.NONE,
         paymentIntent,
         paymentGateway: faker.helpers.arrayElement<PaymentGateway>(
           Object.values(PaymentGateway),
@@ -172,14 +198,14 @@ export async function createPayments(users: UserWithProfiles[]) {
       await prisma.appointmentParticipant.updateMany({
         where: {
           appointmentId: appointment.id,
-          userId: user.id,
+          userId,
           paymentId: null,
         },
         data: { paymentId: created.id },
       });
     } catch (error) {
       console.error(
-        `Failed to create payment for user ${user.id}:`,
+        `Failed to create payment for user ${userId}:`,
         error instanceof Error ? error.message : String(error),
       );
     }
@@ -200,7 +226,7 @@ export async function createPayments(users: UserWithProfiles[]) {
       outcome: null,
       deletedAt: null,
       appointment: {
-        payment: {
+        payments: {
           some: { paymentStatus: PaymentStatus.SUCCEEDED, deletedAt: null },
         },
       },

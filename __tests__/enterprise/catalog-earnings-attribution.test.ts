@@ -5,7 +5,7 @@
 /**
  * The org that SOLD the plan is the org that gets paid.
  *
- * Host-side earnings resolve the settling org from the expert's `Membership`,
+ * Host-side earnings resolve the settling org from the expert's `OrgMembership`,
  * and the rule was "oldest ACTIVE EXPERT membership at a canHost org wins".
  * That was fine while nothing could set `Plan.organizationId` — every plan was
  * personal, so the expert's own host org was the only sensible answer.
@@ -36,7 +36,7 @@ interface CapturedCreate {
 
 const capturedOrgEarnings: CapturedCreate[] = [];
 
-jest.mock("../../lib/collaborators/service", () => ({
+jest.mock("../../lib/collaborators/revenue-split", () => ({
   calculateRevenueSplit: jest.fn().mockResolvedValue([]),
 }));
 jest.mock("../../lib/api/organizations/rate-card", () => ({
@@ -65,8 +65,7 @@ jest.mock("../../lib/prisma", () => {
     },
     supportCase: { findMany: jest.fn(async () => []) },
     ledgerTransaction: { findUnique: jest.fn().mockResolvedValue(null) },
-    paymentLeg: { findMany: jest.fn().mockResolvedValue([]) },
-    consultantEarnings: {
+    expertEarnings: {
       findFirst: jest.fn().mockResolvedValue(null),
       create: jest
         .fn()
@@ -75,7 +74,8 @@ jest.mock("../../lib/prisma", () => {
           ...data,
         })),
     },
-    consultantProfile: { update: jest.fn().mockResolvedValue({}) },
+    ...jest.requireActual("../fixtures/no-member-overage").noMemberOverage(),
+    expertProfile: { update: jest.fn().mockResolvedValue({}) },
     organization: {
       findUnique: jest.fn().mockResolvedValue({ status: "ACTIVE" }),
     },
@@ -88,7 +88,7 @@ jest.mock("../../lib/prisma", () => {
           return { id: "org-earn-1", ...data };
         }),
     },
-    membership: { findFirst: jest.fn() },
+    orgMembership: { findFirst: jest.fn() },
     webinarPlan: { findUnique: jest.fn() },
     classPlan: {
       findUnique: jest.fn().mockResolvedValue({ organizationId: null }),
@@ -114,7 +114,7 @@ import { createEarningsFromPayment } from "@/lib/payments/payouts/earnings-servi
 const tx = (
   prisma as unknown as {
     __mockTx: {
-      membership: { findFirst: jest.Mock };
+      orgMembership: { findFirst: jest.Mock };
       webinarPlan: { findUnique: jest.Mock };
     };
   }
@@ -127,11 +127,11 @@ const mockedRateCard = resolveEffectiveRateCard as jest.MockedFunction<
 function payment() {
   return {
     id: PAYMENT_ID,
-    amount: 100_000,
-    originalAmount: 100_000,
+    amountPaise: 100_000,
+    originalAmountPaise: 100_000,
     createdAt: new Date("2026-07-30T00:00:00Z"),
     appointment: {
-      consultantProfile: { id: EXPERT },
+      expertProfile: { id: EXPERT },
       webinar: { webinarPlanId: PLAN_ID },
       class: null,
     },
@@ -147,7 +147,7 @@ beforeEach(() => {
     rateCardId: `rc-${params.orgId}`,
     platformBps: 1000,
     orgBps: 500,
-    consultantBps: 8500,
+    expertBps: 8500,
     ownerOrgId: params.orgId,
     ownerContractId: null,
   })) as unknown as typeof resolveEffectiveRateCard);
@@ -159,7 +159,7 @@ describe("org-owned plans settle to the selling org", () => {
       organizationId: ORG_SELLER,
     });
     // The scoped lookup finds the expert at the seller org.
-    tx.membership.findFirst.mockImplementation(
+    tx.orgMembership.findFirst.mockImplementation(
       async (args: { where: { organizationId?: string } }) =>
         args.where.organizationId === ORG_SELLER
           ? {
@@ -189,7 +189,7 @@ describe("org-owned plans settle to the selling org", () => {
 
   it("falls back to the oldest membership for a personal plan", async () => {
     tx.webinarPlan.findUnique.mockResolvedValue({ organizationId: null });
-    tx.membership.findFirst.mockResolvedValue({
+    tx.orgMembership.findFirst.mockResolvedValue({
       id: "mem-oldest",
       rateCardOverrideId: null,
       payoutRecipient: "SELF",
@@ -212,7 +212,7 @@ describe("org-owned plans settle to the selling org", () => {
     tx.webinarPlan.findUnique.mockResolvedValue({
       organizationId: ORG_SELLER,
     });
-    tx.membership.findFirst.mockImplementation(
+    tx.orgMembership.findFirst.mockImplementation(
       async (args: { where: { organizationId?: string } }) =>
         args.where.organizationId === ORG_SELLER
           ? null

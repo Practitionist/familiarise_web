@@ -1,8 +1,13 @@
+import { withPlanCurrency } from "@/lib/payments/settlement-currency";
 import { PROFILE_OWNER_SELECT } from "@/lib/booking/list-selects";
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse } from "next/server";
+import { managedAsNamedExpertWhere } from "@/lib/enterprise/membership-guards";
 import prisma from "@/lib/prisma";
-import { liveParticipant } from "@/lib/booking/participants";
+import {
+  liveParticipant,
+  NOT_COLLABORATOR_ROW,
+} from "@/lib/booking/participants";
 import { Prisma } from "@prisma/client";
 import { transformNestedPlanTopics } from "@/lib/topics";
 import {
@@ -11,6 +16,7 @@ import {
   forbiddenResponse,
 } from "@/lib/auth-helpers";
 import { resolveOrgScope, scopeToPlanHostWhere } from "@/lib/api/scope/parse";
+import { OPEN_INTEREST } from "@/lib/booking/interest/lifecycle";
 
 // =============================================================================
 // Prisma Query Types - Derived from actual query shape for type safety
@@ -19,16 +25,15 @@ import { resolveOrgScope, scopeToPlanHostWhere } from "@/lib/api/scope/parse";
 const webinarInclude = {
   webinarPlan: {
     include: {
-      consultantProfile: PROFILE_OWNER_SELECT,
+      expertProfile: PROFILE_OWNER_SELECT,
       topics: true,
     },
   },
   appointment: {
     include: {
-      // #1554 — the seat count is the live roster; ids only, so the planner
-      // payload never carries a User row per attendee.
+      // Read for the seat count only: the ids are dropped before the answer.
       participants: {
-        where: liveParticipant(),
+        where: { ...liveParticipant(), ...NOT_COLLABORATOR_ROW },
         select: { userId: true },
       },
       occurrences: {
@@ -69,7 +74,7 @@ const classInclude = (now: Date) =>
   ({
     classPlan: {
       include: {
-        consultantProfile: PROFILE_OWNER_SELECT,
+        expertProfile: PROFILE_OWNER_SELECT,
         topics: true,
         classContents: {
           orderBy: {
@@ -131,6 +136,8 @@ type WebinarEvent = PlannerWebinar & {
   type: "webinar";
   collaboratorRole: string;
   isCollaborated: boolean;
+  /** Open appointment-waitlist rows on this event; a count, never names. */
+  waitingCount: number;
 };
 type ClassEvent = PlannerClass & {
   type: "class";
@@ -140,6 +147,8 @@ type ClassEvent = PlannerClass & {
   // affordance, so a class whose sessions fall outside that day arrives with
   // zero slots here; the card's date comes from this field instead.
   firstSessionAt: string | null;
+  /** Open appointment-waitlist rows on this batch; a count, never names. */
+  waitingCount: number;
 };
 
 interface PlannerData {
@@ -179,6 +188,22 @@ function countWebinarParticipants(
   return counts;
 }
 
+/** Open appointment-waitlist rows per appointment, in one grouped read. */
+async function getWaitingCounts(
+  appointmentIds: string[],
+): Promise<Map<string, number>> {
+  if (appointmentIds.length === 0) return new Map();
+  const rows = await prisma.appointmentWaitlist.groupBy({
+    by: ["appointmentId"],
+    where: {
+      appointmentId: { in: appointmentIds },
+      status: { in: OPEN_INTEREST },
+    },
+    _count: { _all: true },
+  });
+  return new Map(rows.map((r) => [r.appointmentId, r._count._all]));
+}
+
 /**
  * Class participant counts still need their one batched query — classInclude
  * now carries slot rows (#1080) but not the attendees on them, and it is
@@ -199,7 +224,7 @@ async function getClassParticipantCounts(
         appointment: {
           select: {
             participants: {
-              where: liveParticipant(),
+              where: { ...liveParticipant(), ...NOT_COLLABORATOR_ROW },
               select: { userId: true },
             },
           },
@@ -242,7 +267,7 @@ export async function GET(
 
     if (
       !isPrivileged(session.user.role) &&
-      session.user.consultantProfileId !== consultantId
+      session.user.expertProfileId !== consultantId
     ) {
       return forbiddenResponse("You can only access your own planner");
     }
@@ -260,12 +285,12 @@ export async function GET(
     // owned + collaborated plans regardless of whether anyone has
     // booked them).
     const url = new URL(request.url);
-    const consultantUser = await prisma.consultantProfile.findUnique({
+    const consultantUser = await prisma.expertProfile.findUnique({
       where: { id: consultantId },
       select: { userId: true },
     });
     const callerMemberships = consultantUser
-      ? await prisma.membership.findMany({
+      ? await prisma.orgMembership.findMany({
           where: { userId: consultantUser.userId, status: "ACTIVE" },
           select: {
             organizationId: true,
@@ -297,6 +322,8 @@ export async function GET(
     // rows to the same instant and a session cannot straddle the two.
     const classSlotsAround = classInclude(new Date());
 
+    const managedPlans = managedAsNamedExpertWhere(consultantId);
+
     // Fetch owned plans, collaborated plans, and collaborator roles in parallel
     const [
       ownedWebinarsRaw,
@@ -305,17 +332,14 @@ export async function GET(
       collabClassesRaw,
       collabRoles,
     ] = await Promise.all([
-      // Owned plans
+      // The plans this expert manages: an organisation's plan only while its
+      // active expert.
       prisma.webinar.findMany({
-        where: {
-          webinarPlan: { consultantProfileId: consultantId, ...planHost },
-        },
+        where: { webinarPlan: { ...managedPlans, ...planHost } },
         include: webinarInclude,
       }),
       prisma.class.findMany({
-        where: {
-          classPlan: { consultantProfileId: consultantId, ...planHost },
-        },
+        where: { classPlan: { ...managedPlans, ...planHost } },
         include: classSlotsAround,
       }),
       // Collaborated plans (only ACCEPTED)
@@ -324,7 +348,7 @@ export async function GET(
           webinarPlan: {
             ...planHost,
             collaborators: {
-              some: { consultantProfileId: consultantId, status: "ACCEPTED" },
+              some: { expertProfileId: consultantId, status: "ACCEPTED" },
             },
           },
         },
@@ -335,7 +359,7 @@ export async function GET(
           classPlan: {
             ...planHost,
             collaborators: {
-              some: { consultantProfileId: consultantId, status: "ACCEPTED" },
+              some: { expertProfileId: consultantId, status: "ACCEPTED" },
             },
           },
         },
@@ -343,7 +367,7 @@ export async function GET(
       }),
       // Collaborator role lookups (#784 — one merged model for both plan types)
       prisma.collaborator.findMany({
-        where: { consultantProfileId: consultantId, status: "ACCEPTED" },
+        where: { expertProfileId: consultantId, status: "ACCEPTED" },
         select: { webinarPlanId: true, classPlanId: true, role: true },
       }),
     ]);
@@ -371,33 +395,37 @@ export async function GET(
     // Transform topics and annotate with roles
     const webinars: WebinarEvent[] = [
       ...ownedWebinarsRaw.map((w) => ({
-        ...transformNestedPlanTopics(w, "webinarPlan"),
+        ...withPlanCurrency(transformNestedPlanTopics(w, "webinarPlan")),
         type: "webinar" as const,
         collaboratorRole: "HOST",
         isCollaborated: false,
+        waitingCount: 0,
       })),
       ...uniqueCollabWebinars.map((w) => ({
-        ...transformNestedPlanTopics(w, "webinarPlan"),
+        ...withPlanCurrency(transformNestedPlanTopics(w, "webinarPlan")),
         type: "webinar" as const,
         collaboratorRole: webinarRoleMap[w.webinarPlanId] || "COLLABORATOR",
         isCollaborated: true,
+        waitingCount: 0,
       })),
     ];
 
     const classes: ClassEvent[] = [
       ...ownedClassesRaw.map((c) => ({
-        ...transformNestedPlanTopics(c, "classPlan"),
+        ...withPlanCurrency(transformNestedPlanTopics(c, "classPlan")),
         type: "class" as const,
         collaboratorRole: "HOST",
         isCollaborated: false,
         firstSessionAt: null,
+        waitingCount: 0,
       })),
       ...uniqueCollabClasses.map((c) => ({
-        ...transformNestedPlanTopics(c, "classPlan"),
+        ...withPlanCurrency(transformNestedPlanTopics(c, "classPlan")),
         type: "class" as const,
         collaboratorRole: classRoleMap[c.classPlanId] || "COLLABORATOR",
         isCollaborated: true,
         firstSessionAt: null,
+        waitingCount: 0,
       })),
     ];
 
@@ -445,6 +473,22 @@ export async function GET(
       ...countWebinarParticipants(webinars, consultantUser?.userId),
       ...(await getClassParticipantCounts(classIds, consultantUser?.userId)),
     };
+
+    const waitingCounts = await getWaitingCounts(
+      [...webinars, ...classes].flatMap((e) =>
+        e.appointment ? [e.appointment.id] : [],
+      ),
+    );
+    for (const event of [...webinars, ...classes]) {
+      if (event.appointment) {
+        event.waitingCount = waitingCounts.get(event.appointment.id) ?? 0;
+      }
+    }
+
+    // Counted above; who holds the seats is not the planner's to send.
+    for (const webinar of webinars) {
+      if (webinar.appointment) webinar.appointment.participants = [];
+    }
 
     const plannerData: PlannerData = {
       webinars,

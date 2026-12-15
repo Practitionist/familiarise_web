@@ -6,7 +6,10 @@
 
 import { orgOwnedAppointmentWhere } from "./list-appointments";
 import prisma from "@/lib/prisma";
-import { liveParticipant } from "@/lib/booking/participants";
+import {
+  liveParticipant,
+  NOT_COLLABORATOR_ROW,
+} from "@/lib/booking/participants";
 import type { DocumentReviewStatus, Prisma } from "@prisma/client";
 import type { Scope } from "./parse";
 import { assertNeverScope, ORG_SCOPE_READABLE_STATUSES } from "./parse";
@@ -92,7 +95,7 @@ export function buildUserAppointmentAccessOr(
   const activeCollabFilter = {
     some: {
       status: "ACCEPTED" as const,
-      consultantProfile: {
+      expertProfile: {
         userId,
         deletedAt: null,
       },
@@ -100,21 +103,25 @@ export function buildUserAppointmentAccessOr(
   };
   return [
     { consultation: { requestedBy: { userId } } },
-    { subscription: { requestedBy: { userId } } },
-    { trial: { consulteeProfile: { userId } } },
-    { trial: { consultantProfile: { userId } } },
-    { participants: { some: liveParticipant(userId) } },
+    { mentorship: { requestedBy: { userId } } },
+    { trial: { learnerProfile: { userId } } },
+    { trial: { expertProfile: { userId } } },
+    {
+      participants: {
+        some: { ...liveParticipant(userId), ...NOT_COLLABORATOR_ROW },
+      },
+    },
     {
       consultation: {
         consultationPlan: {
-          consultantProfile: { userId },
+          expertProfile: { userId },
         },
       },
     },
     {
-      subscription: {
-        subscriptionPlan: {
-          consultantProfile: { userId },
+      mentorship: {
+        mentorshipPlan: {
+          expertProfile: { userId },
         },
       },
     },
@@ -122,7 +129,7 @@ export function buildUserAppointmentAccessOr(
       webinar: {
         webinarPlan: {
           OR: [
-            { consultantProfile: { userId } },
+            { expertProfile: { userId } },
             { collaborators: activeCollabFilter },
           ],
         },
@@ -132,7 +139,7 @@ export function buildUserAppointmentAccessOr(
       class: {
         classPlan: {
           OR: [
-            { consultantProfile: { userId } },
+            { expertProfile: { userId } },
             { collaborators: activeCollabFilter },
           ],
         },

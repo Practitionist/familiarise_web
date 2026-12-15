@@ -178,7 +178,7 @@ export function createBarrier(
 
 export interface IntervalAttempt {
   userId: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   interval: TestInterval;
   ttlMs?: number;
   holdMs?: number;
@@ -195,7 +195,7 @@ export async function attemptIntervalLock(
 ): Promise<BookingResult> {
   const {
     userId,
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     interval,
     ttlMs = 15000,
     holdMs = 0,
@@ -262,7 +262,7 @@ export async function attemptIntervalBooking(
 ): Promise<BookingResult> {
   const {
     userId,
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     interval,
     ttlMs = 15000,
     writeMs = 100,

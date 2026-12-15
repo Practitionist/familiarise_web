@@ -22,6 +22,8 @@ export const NO_CHROME_PREFIXES = [
   "/meetings/",
   // Middleware can rewrite any URL here; it has its own standalone shell.
   "/maintenance",
+  // Unsubscribe lands bare: the logo only, no site navigation or newsletter sign-up.
+  "/email/unsubscribe",
 ] as const;
 
 /**
@@ -43,6 +45,9 @@ export const TRANSPARENT_HERO_ROUTES = [
   "/enterprise",
   "/enterprise/team-training",
   "/enterprise/corporate-mentorship",
+  "/enterprise/funding",
+  "/enterprise/institutions",
+  "/enterprise/security",
 ] as const;
 
 /**
@@ -55,7 +60,12 @@ function matchesPrefix(pathname: string, prefix: string): boolean {
   return pathname === normalised || pathname.startsWith(`${normalised}/`);
 }
 
+/** Checkout pages that are one centred card, so they keep the site header. */
+const CHROME_SHOWN_PREFIXES = ["/checkout/plans/trial/"] as const;
+
 export function isChromeHidden(pathname: string): boolean {
+  if (CHROME_SHOWN_PREFIXES.some((prefix) => matchesPrefix(pathname, prefix)))
+    return false;
   return NO_CHROME_PREFIXES.some((prefix) => matchesPrefix(pathname, prefix));
 }
 

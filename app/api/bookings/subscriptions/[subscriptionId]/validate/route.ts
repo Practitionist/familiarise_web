@@ -10,6 +10,7 @@
  * 3. SubscriptionValidationService - Validates subscription-specific rules (cycle window and cap, plan total)
  */
 
+import { readJsonBody } from "@/lib/api/parse";
 import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
 import { NextRequest, NextResponse } from "next/server";
@@ -41,9 +42,9 @@ interface ValidationResult extends SlotConflictResult {
 }
 
 const subscriptionInclude = {
-  subscriptionPlan: {
+  mentorshipPlan: {
     include: {
-      consultantProfile: {
+      expertProfile: {
         select: {
           user: { select: { id: true, timezone: true } },
           scheduleType: true,
@@ -95,10 +96,12 @@ export async function POST(
       eventIdSchema.parse(subscriptionId);
 
       // Validate request body and get typed data
-      const body = validationRequestSchema.parse(await request.json());
+      const read = await readJsonBody(request);
+      if (read.error) return read.error;
+      const body = validationRequestSchema.parse(read.body);
 
       // Fetch subscription with necessary relations
-      const subscription = await prisma.subscription.findUnique({
+      const subscription = await prisma.mentorship.findUnique({
         where: { id: subscriptionId },
         include: subscriptionInclude,
       });
@@ -110,10 +113,10 @@ export async function POST(
         );
       }
 
-      const { subscriptionPlan } = subscription;
-      const { consultantProfile } = subscriptionPlan;
+      const { mentorshipPlan: subscriptionPlan } = subscription;
+      const { expertProfile } = subscriptionPlan;
 
-      if (!consultantProfile) {
+      if (!expertProfile) {
         return NextResponse.json(
           { error: "Consultant profile not found" },
           { status: 400 },
@@ -128,7 +131,7 @@ export async function POST(
       // conflicts or double-counted against weekly/total limits.
       const excludeOccurrenceIds = await findTentativeOccurrenceIdsForEvent(
         prisma,
-        { subscriptionId },
+        { mentorshipId: subscriptionId },
       );
       const consulteeUserId = subscription.requestedBy?.user?.id;
 
@@ -152,13 +155,11 @@ export async function POST(
         subscriptionId,
         slotDates,
         {
-          userId: consultantProfile.user.id,
-          scheduleType: consultantProfile.scheduleType,
-          availabilityWindowsWeekly:
-            consultantProfile.availabilityWindowsWeekly,
-          availabilityWindowsCustom:
-            consultantProfile.availabilityWindowsCustom,
-          timezone: consultantProfile.user.timezone || undefined,
+          userId: expertProfile.user.id,
+          scheduleType: expertProfile.scheduleType,
+          availabilityWindowsWeekly: expertProfile.availabilityWindowsWeekly,
+          availabilityWindowsCustom: expertProfile.availabilityWindowsCustom,
+          timezone: expertProfile.user.timezone || undefined,
         },
         {
           durationInMonths: subscriptionPlan.durationInMonths,
@@ -174,13 +175,12 @@ export async function POST(
         {
           consulteeUserId,
           excludeOccurrenceIds,
-          consultantProfileId: subscriptionPlan.consultantProfileId,
+          expertProfileId: subscriptionPlan.expertProfileId,
         },
       );
       const viewer = {
         userId: authResult.session.user.id,
-        isEventConsultant:
-          authResult.session.user.id === consultantProfile.user.id,
+        isEventConsultant: authResult.session.user.id === expertProfile.user.id,
       };
       const conflictDetails = conflictDetailsBySlot(validationResult.conflicts);
 
@@ -219,7 +219,7 @@ export async function POST(
       if (validationError instanceof ZodError) {
         console.error(
           "Validation request refused:",
-          JSON.stringify(validationError.errors),
+          JSON.stringify(validationError.issues),
         );
         return NextResponse.json(
           {

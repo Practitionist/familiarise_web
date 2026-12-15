@@ -13,7 +13,11 @@ import {
   Lock,
   RefreshCw,
 } from "lucide-react";
-import type { ContractStatus, FundingSource } from "@prisma/client";
+import type {
+  ContractStatus,
+  FundingSource,
+  ProgramType,
+} from "@prisma/client";
 
 import { useOrgRole, useRequireOrgAccess } from "../useOrgRole";
 import {
@@ -25,9 +29,16 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
-import { FUNDING_SOURCE_LABEL } from "@/lib/labels/org-labels";
+import { ErrorState } from "@/components/dashboard/ErrorState";
+import {
+  FUNDING_SOURCE_LABEL,
+  PROGRAM_TYPE_LABEL,
+  contractAutoRenewLabel,
+  contractIsEditable,
+} from "@/lib/labels/org-labels";
 import { humanizeEnum, type Tone } from "@/lib/ui/tone";
 import { formatCurrencyAmount } from "@/utils/formatting";
+import { istDateKey, istDayStartOfKey } from "@/lib/compliance/ist-period";
 import {
   Card,
   CardContent,
@@ -77,7 +88,6 @@ interface ContractItem {
   billingAccount: {
     id: string;
     fundingSource: string;
-    currency: string;
   } | null;
   purchaseOrder: {
     id: string;
@@ -99,7 +109,6 @@ interface ContractItem {
 interface BillingAccount {
   id: string;
   fundingSource: string;
-  currency: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -270,13 +279,18 @@ async function editContract(
 // Helpers
 // ---------------------------------------------------------------------------
 
+/** A contract term's day: its boundaries are 00:00 IST, so it is read in IST. */
 function fmtDate(iso: string) {
   return new Date(iso).toLocaleDateString("en-IN", {
     day: "2-digit",
     month: "short",
     year: "numeric",
+    timeZone: "Asia/Kolkata",
   });
 }
+
+/** The IST day (`YYYY-MM-DD`) a stored term boundary falls on, for a date input. */
+const termDay = (iso: string) => istDateKey(new Date(iso));
 
 // #1762-4 — labels + tones instead of the raw enum.
 const CONTRACT_STATUS: Record<ContractStatus, { label: string; tone: Tone }> = {
@@ -323,10 +337,15 @@ function fmtSubscription(sub: {
 // Create dialog
 // ---------------------------------------------------------------------------
 
+// LICENSE pays upfront and WALLET pre-funds, so only invoiced contracts carry NET terms.
+const paymentTermsApply = (fundingSource?: string | null) =>
+  fundingSource !== "LICENSE" && fundingSource !== "WALLET";
+
 type ContractFinancialDraft = {
   effectiveFrom: string;
   effectiveTo: string;
   isLicense: boolean;
+  termsApply: boolean;
   paymentTermsDays: string;
   autoRenew: boolean;
   licenseModel: "FLAT_FEE" | "PER_SEAT";
@@ -349,12 +368,13 @@ type ContractFinancialPayload = {
 function parseContractTermWindow(
   draft: Pick<ContractFinancialDraft, "effectiveFrom" | "effectiveTo">,
 ): { fromDate: Date; toDate: Date | null } | { error: string } {
-  const fromDate = new Date(draft.effectiveFrom);
-  if (!draft.effectiveFrom || Number.isNaN(fromDate.getTime())) {
+  // A term day starts at 00:00 IST, so a term set today is already in force.
+  const fromDate = istDayStartOfKey(draft.effectiveFrom);
+  if (!fromDate) {
     return { error: "Start date is required." };
   }
-  const toDate = draft.effectiveTo ? new Date(draft.effectiveTo) : null;
-  if (toDate && Number.isNaN(toDate.getTime())) {
+  const toDate = draft.effectiveTo ? istDayStartOfKey(draft.effectiveTo) : null;
+  if (draft.effectiveTo && !toDate) {
     return { error: "End date is invalid." };
   }
   if (toDate && toDate <= fromDate) {
@@ -393,10 +413,7 @@ function parseLicensePricingOverride(
     }
     return { licenseFeePaise };
   }
-  if (
-    draft.licenseModel === "PER_SEAT" &&
-    draft.ratePerSeatINR.trim() !== ""
-  ) {
+  if (draft.licenseModel === "PER_SEAT" && draft.ratePerSeatINR.trim() !== "") {
     const licenseRatePerSeatPaise = parsePositiveInrToPaise(
       draft.ratePerSeatINR,
     );
@@ -418,7 +435,7 @@ function buildContractFinancialPayload(
   const { fromDate, toDate } = windowResult;
 
   let terms: number | undefined;
-  if (!draft.isLicense) {
+  if (draft.termsApply) {
     const parsed = Number.parseInt(draft.paymentTermsDays, 10);
     if (!Number.isFinite(parsed) || parsed < 1 || parsed > 120) {
       return { error: "Payment terms must be between 1 and 120 days." };
@@ -463,6 +480,7 @@ function ContractFinancialTermsFields({
   effectiveTo,
   onEffectiveToChange,
   isLicense,
+  termsApply,
   paymentTermsDays,
   onPaymentTermsDaysChange,
   licenseModel,
@@ -483,6 +501,7 @@ function ContractFinancialTermsFields({
   effectiveTo: string;
   onEffectiveToChange: (v: string) => void;
   isLicense: boolean;
+  termsApply: boolean;
   paymentTermsDays: string;
   onPaymentTermsDaysChange: (v: string) => void;
   licenseModel: "FLAT_FEE" | "PER_SEAT";
@@ -524,7 +543,7 @@ function ContractFinancialTermsFields({
         </div>
       </div>
 
-      {!isLicense && (
+      {termsApply && (
         <div className="space-y-1.5">
           <Label htmlFor={`${idPrefix}-payment-terms`}>
             Payment terms (days) *
@@ -637,7 +656,9 @@ function ContractFinancialTermsFields({
           checked={autoRenew}
           onCheckedChange={(v) => onAutoRenewChange(v === true)}
         />
-        <span className="text-sm">Auto-renew when effective-to date passes</span>
+        <span className="text-sm">
+          Auto-renew when effective-to date passes
+        </span>
       </label>
     </>
   );
@@ -658,7 +679,7 @@ function CreateContractDialog({
 }>) {
   const queryClient = useQueryClient();
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = istDateKey();
   const [effectiveFrom, setEffectiveFrom] = useState(today);
   const [effectiveTo, setEffectiveTo] = useState("");
   const [paymentTermsDays, setPaymentTermsDays] = useState("60");
@@ -708,6 +729,7 @@ function CreateContractDialog({
       effectiveFrom,
       effectiveTo,
       isLicense: fundingSource === "LICENSE",
+      termsApply: paymentTermsApply(fundingSource),
       paymentTermsDays,
       autoRenew,
       licenseModel,
@@ -747,6 +769,7 @@ function CreateContractDialog({
             effectiveTo={effectiveTo}
             onEffectiveToChange={setEffectiveTo}
             isLicense={fundingSource === "LICENSE"}
+            termsApply={paymentTermsApply(fundingSource)}
             paymentTermsDays={paymentTermsDays}
             onPaymentTermsDaysChange={setPaymentTermsDays}
             licenseModel={licenseModel}
@@ -774,12 +797,12 @@ function CreateContractDialog({
                         : "border-border hover:border-foreground/40"
                     }`}
                   >
-                    {s}
+                    {CONTRACT_STATUS[s].label}
                   </button>
                 ))}
               </div>
               <p className="text-xs text-muted-foreground">
-                ACTIVE contracts can immediately attach Programs. DRAFT
+                Active contracts can immediately attach programs. Draft
                 contracts need to be activated first.
               </p>
             </div>
@@ -830,12 +853,13 @@ function SupersedeContractDialog({
 }>) {
   const queryClient = useQueryClient();
   const isLicense = contract.billingAccount?.fundingSource === "LICENSE";
-  const today = new Date().toISOString().slice(0, 10);
+  const termsApply = paymentTermsApply(contract.billingAccount?.fundingSource);
+  const today = istDateKey();
 
   const [reason, setReason] = useState<"AMENDMENT" | "RENEWAL">("AMENDMENT");
   const [effectiveFrom, setEffectiveFrom] = useState(today);
   const [effectiveTo, setEffectiveTo] = useState(
-    contract.effectiveTo ? contract.effectiveTo.slice(0, 10) : "",
+    contract.effectiveTo ? termDay(contract.effectiveTo) : "",
   );
   const [paymentTermsDays, setPaymentTermsDays] = useState(
     String(contract.paymentTermsDays),
@@ -870,10 +894,8 @@ function SupersedeContractDialog({
     if (!open) return;
     const current = contractRef.current;
     setReason("AMENDMENT");
-    setEffectiveFrom(new Date().toISOString().slice(0, 10));
-    setEffectiveTo(
-      current.effectiveTo ? current.effectiveTo.slice(0, 10) : "",
-    );
+    setEffectiveFrom(istDateKey());
+    setEffectiveTo(current.effectiveTo ? termDay(current.effectiveTo) : "");
     setPaymentTermsDays(String(current.paymentTermsDays));
     setAutoRenew(current.autoRenew);
     setLicenseModel(current.subscription?.model ?? "FLAT_FEE");
@@ -931,6 +953,7 @@ function SupersedeContractDialog({
       effectiveFrom,
       effectiveTo,
       isLicense,
+      termsApply,
       paymentTermsDays,
       autoRenew,
       licenseModel,
@@ -943,9 +966,17 @@ function SupersedeContractDialog({
       return;
     }
 
+    // An amendment that keeps the old end sends none, so the route keeps the
+    // stored instant instead of moving a UTC-midnight end to 00:00 IST.
+    const { effectiveTo: sentTo, ...terms } = built.payload;
+    const keepsOldEnd =
+      reason === "AMENDMENT" &&
+      effectiveTo ===
+        (contract.effectiveTo ? termDay(contract.effectiveTo) : "");
     supersedeMutation.mutate({
       reason,
-      ...built.payload,
+      ...terms,
+      ...(keepsOldEnd ? {} : { effectiveTo: sentTo }),
     });
   };
 
@@ -958,7 +989,7 @@ function SupersedeContractDialog({
 
         <div className="space-y-4">
           <p className="rounded-md border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-600">
-            Creates a new ACTIVE contract with updated terms, transfers all
+            Creates a new active contract with updated terms, transfers all
             attached programs and license subscriptions, and retires the current
             contract with a supersession audit trail.
           </p>
@@ -978,8 +1009,7 @@ function SupersedeContractDialog({
                   onClick={() => {
                     setReason(r.value);
                     if (r.value === "RENEWAL" && contract.effectiveTo) {
-                      const nextStartIso = contract.effectiveTo.slice(0, 10);
-                      setEffectiveFrom(nextStartIso);
+                      setEffectiveFrom(termDay(contract.effectiveTo));
                       const oldFromMs = new Date(
                         contract.effectiveFrom,
                       ).getTime();
@@ -990,15 +1020,13 @@ function SupersedeContractDialog({
                           ? oldToMs - oldFromMs
                           : 365 * 86_400_000,
                       );
-                      const nextEnd = new Date(
-                        new Date(nextStartIso).getTime() + durationMs,
-                      );
-                      setEffectiveTo(nextEnd.toISOString().slice(0, 10));
+                      const nextEnd = new Date(oldToMs + durationMs);
+                      setEffectiveTo(termDay(nextEnd.toISOString()));
                     } else {
                       setEffectiveFrom(today);
                       setEffectiveTo(
                         contract.effectiveTo
-                          ? contract.effectiveTo.slice(0, 10)
+                          ? termDay(contract.effectiveTo)
                           : "",
                       );
                     }
@@ -1022,6 +1050,7 @@ function SupersedeContractDialog({
             effectiveTo={effectiveTo}
             onEffectiveToChange={setEffectiveTo}
             isLicense={isLicense}
+            termsApply={termsApply}
             paymentTermsDays={paymentTermsDays}
             onPaymentTermsDaysChange={setPaymentTermsDays}
             licenseModel={licenseModel}
@@ -1043,10 +1072,7 @@ function SupersedeContractDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button
-            onClick={handleSubmit}
-            disabled={supersedeMutation.isPending}
-          >
+          <Button onClick={handleSubmit} disabled={supersedeMutation.isPending}>
             {supersedeMutation.isPending ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin mr-1" /> Superseding…
@@ -1067,16 +1093,18 @@ function SupersedeContractDialog({
 // programs / subscription riding on it.
 // ---------------------------------------------------------------------------
 
-// LICENSE contracts pay the flat fee upfront, so net-X payment terms don't
-// apply — render "Prepaid" rather than a misleading NET-0 or em-dash.
+// LICENSE contracts pay the flat fee upfront and WALLET orgs pre-fund, so net-X
+// terms don't apply — render "Prepaid" rather than a misleading NET-0 or em-dash.
 function fmtPaymentTerms(
   c: Pick<ContractItem, "paymentTermsDays" | "billingAccount">,
 ): string {
-  if (c.billingAccount?.fundingSource === "LICENSE") return "Prepaid";
-  return `NET-${c.paymentTermsDays}`;
+  return paymentTermsApply(c.billingAccount?.fundingSource)
+    ? `NET-${c.paymentTermsDays}`
+    : "Prepaid";
 }
 
 function formatContractTermsCell(c: ContractItem): string {
+  if (c.billingAccount?.fundingSource === "WALLET") return "Prepaid";
   if (c.billingAccount?.fundingSource !== "LICENSE") {
     return `NET-${c.paymentTermsDays}`;
   }
@@ -1151,7 +1179,7 @@ function ContractDetailDialog({
               </DetailRow>
               <DetailRow label="Payment terms">{fmtPaymentTerms(c)}</DetailRow>
               <DetailRow label="Auto-renew">
-                {c.autoRenew ? "Yes" : "No"}
+                {contractAutoRenewLabel(c)}
               </DetailRow>
               {c.subscription && (
                 <DetailRow label="Subscription">
@@ -1189,7 +1217,7 @@ function ContractDetailDialog({
                     >
                       <span>{p.name}</span>
                       <Badge variant="secondary" className="text-xs">
-                        {humanizeEnum(p.type)}
+                        {PROGRAM_TYPE_LABEL[p.type as ProgramType]}
                       </Badge>
                     </li>
                   ))}
@@ -1210,9 +1238,9 @@ function ContractDetailDialog({
 }
 
 // ---------------------------------------------------------------------------
-// Edit dialog (#777 §B) — autoRenew editable always; effective dates and
-// payment terms only while the contract isn't locked (still DRAFT, unsigned,
-// no invoices / live assignments). The lock is server-derived.
+// Edit dialog, offered until the contract expires or is terminated: autoRenew
+// always; effective dates and payment terms only while the server-derived lock
+// is off (still DRAFT, unsigned, no invoices / live assignments).
 // ---------------------------------------------------------------------------
 
 function ContractLockedHint() {
@@ -1242,7 +1270,7 @@ function EditContractDialog({
   });
   const c = detail.data?.contract;
   const locked = c?.locked ?? true; // fail-safe: lock until we know
-  const isLicense = c?.billingAccount?.fundingSource === "LICENSE";
+  const termsApply = paymentTermsApply(c?.billingAccount?.fundingSource);
 
   const [autoRenew, setAutoRenew] = useState(false);
   const [effectiveFrom, setEffectiveFrom] = useState("");
@@ -1253,8 +1281,8 @@ function EditContractDialog({
   useEffect(() => {
     if (!c) return;
     setAutoRenew(c.autoRenew);
-    setEffectiveFrom(c.effectiveFrom.slice(0, 10));
-    setEffectiveTo(c.effectiveTo ? c.effectiveTo.slice(0, 10) : "");
+    setEffectiveFrom(termDay(c.effectiveFrom));
+    setEffectiveTo(c.effectiveTo ? termDay(c.effectiveTo) : "");
     setPaymentTermsDays(String(c.paymentTermsDays));
     setError(null);
   }, [c]);
@@ -1282,26 +1310,34 @@ function EditContractDialog({
     // when unlocked — the server is the final authority either way.
     const body: Parameters<typeof editContract>[2] = { autoRenew };
     if (!locked) {
-      // A cleared/garbled date input is an empty string — new Date("") is an
-      // Invalid Date and .toISOString() on it throws. Validate before use.
-      const fromDate = new Date(effectiveFrom);
-      if (!effectiveFrom || Number.isNaN(fromDate.getTime())) {
+      // Only a day the operator changed is sent, as 00:00 IST; an untouched
+      // boundary keeps its stored instant, even a UTC-midnight one.
+      const fromChanged = effectiveFrom !== termDay(c.effectiveFrom);
+      const toChanged =
+        effectiveTo !== (c.effectiveTo ? termDay(c.effectiveTo) : "");
+      const fromDate = fromChanged
+        ? istDayStartOfKey(effectiveFrom)
+        : new Date(c.effectiveFrom);
+      if (!fromDate) {
         setError("Start date is required.");
         return;
       }
-      const toDate = effectiveTo ? new Date(effectiveTo) : null;
-      if (toDate && Number.isNaN(toDate.getTime())) {
-        setError("End date is invalid.");
-        return;
+      let toDate: Date | null = c.effectiveTo ? new Date(c.effectiveTo) : null;
+      if (toChanged) {
+        toDate = effectiveTo ? istDayStartOfKey(effectiveTo) : null;
+        if (effectiveTo && !toDate) {
+          setError("End date is invalid.");
+          return;
+        }
       }
       if (toDate && toDate <= fromDate) {
         setError("End date must be after the start date.");
         return;
       }
-      body.effectiveFrom = fromDate.toISOString();
-      body.effectiveTo = toDate ? toDate.toISOString() : null;
-      // LICENSE terms are prepaid — don't send paymentTermsDays for them.
-      if (!isLicense) {
+      if (fromChanged) body.effectiveFrom = fromDate.toISOString();
+      if (toChanged) body.effectiveTo = toDate ? toDate.toISOString() : null;
+      // Prepaid funding carries no NET terms, so none are sent.
+      if (termsApply) {
         const parsed = Number.parseInt(paymentTermsDays, 10);
         if (!Number.isFinite(parsed) || parsed < 1 || parsed > 120) {
           setError("Payment terms must be between 1 and 120 days.");
@@ -1364,7 +1400,7 @@ function EditContractDialog({
               </div>
             </div>
 
-            {!isLicense && (
+            {termsApply && (
               <div className="space-y-1.5">
                 <Label htmlFor="edit-payment-terms">
                   Payment terms (days)
@@ -1536,7 +1572,7 @@ export default function OrgContractsPage({
       cell: (c) => (
         <>
           {formatContractTermsCell(c)}
-          {c.autoRenew && (
+          {c.autoRenew && contractIsEditable(c.status) && (
             <span className="ml-1 text-xs text-muted-foreground/70">
               (auto-renew)
             </span>
@@ -1567,16 +1603,18 @@ export default function OrgContractsPage({
       >
         <Eye className="h-3.5 w-3.5 mr-1" /> View
       </Button>
-      <Button
-        size="sm"
-        variant="outline"
-        onClick={() => {
-          setActionError(null);
-          setEditTarget(c);
-        }}
-      >
-        <Pencil className="h-3.5 w-3.5 mr-1" /> Edit
-      </Button>
+      {contractIsEditable(c.status) && (
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            setActionError(null);
+            setEditTarget(c);
+          }}
+        >
+          <Pencil className="h-3.5 w-3.5 mr-1" /> Edit
+        </Button>
+      )}
       {c.status === "DRAFT" && (
         <>
           <Button
@@ -1652,19 +1690,43 @@ export default function OrgContractsPage({
             <CardTitle className="text-base">
               {contracts.isLoading
                 ? "Loading…"
-                : `${contractList.length} contract${contractList.length === 1 ? "" : "s"}`}
+                : contracts.isError && !contracts.data
+                  ? "Contracts unavailable"
+                  : `${contractList.length} contract${contractList.length === 1 ? "" : "s"}`}
             </CardTitle>
             <CardDescription>
-              ACTIVE contracts accept new Programs. DRAFT contracts need to be
-              activated first. Only DRAFT contracts with no attached Programs
-              can be deleted — use TERMINATED to close an active one.
+              Active contracts accept new programs. Draft contracts need to be
+              activated first. Only draft contracts with no attached programs
+              can be deleted; terminate an active contract to close it.
             </CardDescription>
           </CardHeader>
           <CardContent>
+            {contracts.isError && contracts.data && (
+              <p
+                role="alert"
+                className="mb-3 flex flex-wrap items-center gap-2 text-sm text-amber-700"
+              >
+                Couldn&apos;t refresh contracts; showing the last loaded list.
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={contracts.isFetching}
+                  onClick={() => void contracts.refetch()}
+                >
+                  Retry
+                </Button>
+              </p>
+            )}
             {contracts.isLoading ? (
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin" /> Loading…
               </div>
+            ) : contracts.isError && !contracts.data ? (
+              <ErrorState
+                title="We couldn't load contracts"
+                description="Your contracts are safe. Check your connection and try again."
+                onRetry={() => void contracts.refetch()}
+              />
             ) : contractList.length === 0 ? (
               <div className="text-center py-12 text-muted-foreground">
                 <FileText className="h-10 w-10 mx-auto mb-3 text-muted-foreground/40" />
@@ -1747,7 +1809,7 @@ export default function OrgContractsPage({
           <AlertDialogHeader>
             <AlertDialogTitle>Activate contract?</AlertDialogTitle>
             <AlertDialogDescription>
-              This will move the contract from DRAFT to ACTIVE. Programs can be
+              This will move the contract from Draft to Active. Programs can be
               attached immediately. This action writes an audit log entry.
             </AlertDialogDescription>
           </AlertDialogHeader>

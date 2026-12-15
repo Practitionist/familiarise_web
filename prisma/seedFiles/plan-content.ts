@@ -3,7 +3,7 @@
  *
  * Webinar and class plans used `faker.lorem.paragraph()` for their descriptions
  * and `faker.lorem.words(3)` for every curriculum module, and subscription
- * plans created no `subscriptionContents` at all — so the week-by-week roadmap
+ * plans created no `mentorshipContents` at all — so the week-by-week roadmap
  * the profile page already rendered was permanently empty locally. Discovery
  * and detail surfaces therefore looked far thinner than the schema actually
  * supported, which is easy to mistake for a product gap rather than a seed gap.
@@ -223,4 +223,3 @@ export const WEBINAR_DESCRIPTIONS = [
 export function pick<T>(pool: T[], index: number): T {
   return pool[index % pool.length];
 }
-

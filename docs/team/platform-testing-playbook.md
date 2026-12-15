@@ -77,23 +77,23 @@ graph TB
 ```mermaid
 graph TB
     subgraph "Role Hierarchy"
-        ADMIN["ADMIN<br/>Full platform control<br/>Analytics, configuration,<br/>tax management"]
+        ADMIN["ADMIN<br/>Full platform control<br/>Configuration, maintenance,<br/>tax management"]
         STAFF["STAFF<br/>Day-to-day operations<br/>Payments, moderation,<br/>support, payouts"]
         CONSULTANT["CONSULTANT<br/>Service provider<br/>Creates services, manages<br/>appointments, earns money"]
-        CONSULTEE["CONSULTEE<br/>Service consumer<br/>Books sessions, attends<br/>calls, leaves reviews"]
+        LEARNER["LEARNER<br/>Service consumer<br/>Books sessions, attends<br/>calls, leaves reviews"]
     end
 
     ADMIN --> STAFF
     STAFF --> CONSULTANT
-    STAFF --> CONSULTEE
+    STAFF --> LEARNER
 ```
 
-| Role           | Who They Are                       | What They Can Do                                                                     |
-| -------------- | ---------------------------------- | ------------------------------------------------------------------------------------ |
-| **Consultee**  | A client/learner seeking expertise | Browse experts, book sessions, join video calls, leave reviews, manage referrals     |
-| **Consultant** | A professional offering expertise  | Create services, set availability, conduct sessions, earn money, manage payouts      |
-| **Staff**      | Operations team member             | Manage payments, refunds, disputes, moderation, support tickets, system jobs         |
-| **Admin**      | Platform owner/super admin         | Everything staff can do + analytics, configuration, maintenance mode, tax management |
+| Role           | Who They Are                       | What They Can Do                                                                 |
+| -------------- | ---------------------------------- | -------------------------------------------------------------------------------- |
+| **Consultee**  | A client/learner seeking expertise | Browse experts, book sessions, join video calls, leave reviews, manage referrals |
+| **Consultant** | A professional offering expertise  | Create services, set availability, conduct sessions, earn money, manage payouts  |
+| **Staff**      | Operations team member             | Manage payments, refunds, disputes, moderation, support tickets                  |
+| **Admin**      | Platform owner/super admin         | Everything staff can do + configuration, maintenance mode, tax, system jobs      |
 
 ## The 4 Service Types
 
@@ -117,7 +117,6 @@ graph LR
 | **Collaborators**    | No                         | No                    | Yes (co-hosts, moderators) | Yes (co-instructors, TAs) |
 | **Recording**        | Optional                   | Optional              | Optional                   | Optional                  |
 | **Materials**        | Yes                        | Yes + curriculum      | Yes                        | Yes + curriculum          |
-| **Waitlist**         | No                         | No                    | Yes                        | Yes                       |
 | **Request Approval** | Yes                        | Yes                   | No (direct checkout)       | No (direct checkout)      |
 
 ---
@@ -523,18 +522,18 @@ graph TD
     C -->|Accept| D[Collaborator Active]
     C -->|Decline| E[Invitation Declined]
     D --> F[Revenue Split Configured<br/>e.g., 70% Owner / 30% Co-Host]
-    F --> G[After session, earnings<br/>split automatically]
+    F --> G[Each seat paid for while they are<br/>on the team is split at capture]
 ```
 
 **How to test:**
 
 1. Create a webinar or class
-2. Go to the plan → Add Collaborator
+2. Open the saved plan in the offering editor → Collaborators tab → Invite
 3. Search for another consultant, assign a role (Co-Host, Moderator, Guest Speaker, etc.)
-4. Set revenue share percentage
+4. Set the revenue share (a whole percent from 1 to 90) and review the invitation
 5. Switch to the other consultant's account — they should see the invitation
-6. Accept the invitation
-7. After a paid session, check that earnings split correctly
+6. Accept the invitation (the accept confirms the role and share shown)
+7. After a seat is paid for, check that its earnings are split between the owner and the collaborator; a seat paid for after the collaborator is removed must not include them
 
 **Collaborator roles:**
 
@@ -560,7 +559,7 @@ graph TD
 
 ### Trial Sessions
 
-**What:** Trial sessions for subscription plans (free or paid via trialPriceInPaise). Limited to one trial per consultant-consultee pair.
+**What:** Trial sessions for subscription plans (free or paid via trialPricePaise). A consultant-consultee pair holds at most one live or delivered trial; after a cancelled one the learner may request again, and both trials stay listed.
 
 **Where:** `/dashboard/consultant/[id]/trials`
 
@@ -691,34 +690,6 @@ graph TD
 3. Write a review comment
 4. Submit
 5. Check that the review appears on the consultant's public profile
-
-### Waitlist
-
-**What:** When a webinar or class is full, consultees can join a waitlist. They get notified when a spot opens up with a 48-hour window to book.
-
-**Where:** `/dashboard/consultee/[id]/waitlists`
-
-**Who:** Consultee
-
-```mermaid
-graph TD
-    A[Webinar/Class is Full] --> B[Consultee Joins Waitlist]
-    B --> C[Position in Queue Assigned]
-    C --> D{Spot Opens Up?}
-    D -->|Yes| E[Consultee Notified<br/>48-hour window]
-    E --> F{Response?}
-    F -->|Books| G[Slot Confirmed!]
-    F -->|No response in 48h| H[Moved to EXPIRED<br/>Next in queue notified]
-    F -->|Skips| I[Moved to SKIPPED<br/>Goes to back of queue]
-    D -->|No| J[Remains WAITING]
-```
-
-**How to test:**
-
-1. Find a full webinar or class
-2. Click "Join Waitlist"
-3. Check your waitlist dashboard — you should see your position
-4. If a spot opens, you should get a notification with 48 hours to respond
 
 ### Payment History & Invoices
 
@@ -1045,10 +1016,29 @@ graph TD
 
 **Sub-features:**
 
-- **Profile Verification:** Review consultant profiles for legitimacy. Approve/reject with notes.
-- **Report Management:** Handle user reports (review, profile, message, document issues).
-- **Review Moderation:** Check reviews for spam/abuse. Remove if needed.
-- **Stats:** See moderation trends and action history.
+- **Profile Verification** (its own page, `users.verify`): review consultant profiles and approve, reject or ask for more, with a reason for the audit log that the applicant does not see.
+- **Report Management:** the Reports tab lists pending reports, oldest first; a row opens the report's own page. A decision is one choice and one reason, required for everything except Dismiss, and each writes an audit row. Suspend, Ban, Lift ban and removing a public review are ADMIN only; the suspension length is asked only after Suspend is picked. "Decide and next" opens the next open report.
+- **Review Moderation:** a reported review is a report of type Review. Its page shows the review, whether it was removed and by whom, and earlier actions on it; an admin removes it with a reason. An anonymous review shows its author to staff, labelled "Anonymous to the public".
+- **Tab counts:** Reports and Products each show their open count, and the two add up to the sidebar badge.
+- Reports page 20 at a time with "1–20 of N".
+
+### Products
+
+**Where:** `/dashboard/<tree>/moderation?tab=products` (`moderation.manage`)
+
+- The tab opens on products with an open report, the oldest report first; "All products", "Taken down" and "Has reported reviews" are values of the same filter, beside status, category and search, and all stay in the URL
+- Each row shows the owner, open reports and the oldest one's age, status, price, current files and size (video length for a video product) and purchases
+- Open a product to read its file versions, reviews and reports. **Dismiss report** closes one report and leaves the product up; **Take down** and **Restore** (ADMIN) each ask for a reason in a confirm; an unknown id shows "Page not found"
+
+### Recordings
+
+**Where:** `/dashboard/<tree>/recordings` (`recordings.read`)
+
+- Filter by status, storage, origin and "Needs attention" (failed, Stream copy expiring within 3 days, or copy attempts near the cap)
+- Check that no row shows a link or an object key, and that nothing plays from this page
+- Upload sessions show as two lists: live uploads, oldest first, and uploads settled in the last 7 days, newest first; each pages on its own, and the "For" filter narrows both
+- Open the page while a row belongs to an organisation, then check that organisation's audit log shows one "Platform operator read recording metadata" entry for the view
+- Do the same with only a product file of an organisation's product in view (the "For" filter set to product file): that organisation's log shows the entry; a consultant's own product file adds none
 
 ### Support Tickets
 
@@ -1061,11 +1051,11 @@ graph TD
 - Track ticket priority (LOW, MEDIUM, HIGH, URGENT)
 - Resolve/close tickets
 
-### System Jobs (Cron/Maintenance)
+### System health (scheduled jobs)
 
-**Where:** `/dashboard/staff/[id]/system-jobs`
+**Where:** `/dashboard/admin/system-jobs` (`systemJobs.manage`, ADMIN only)
 
-The platform runs 25+ automated jobs. Staff can monitor them and trigger manual runs.
+The platform runs 25+ automated jobs. An admin monitors them on System health, which has four tabs: Problems, Backlog (stuck work), Incidents and All jobs. "Run now" on the All jobs tab triggers a manual run.
 
 | Category         | Jobs                                                                               | What They Do                                               |
 | ---------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------- |
@@ -1077,39 +1067,49 @@ The platform runs 25+ automated jobs. Staff can monitor them and trigger manual 
 | **Disputes**     | alert deadlines, handle lost, reconcile                                            | Track dispute windows and outcomes                         |
 | **Other**        | auth token cleanup, webhook archival, discount expiration, document reconciliation | General platform hygiene                                   |
 
+### Metrics
+
+**Where:** `/dashboard/staff/metrics` and `/dashboard/admin/metrics` (the same page in both trees)
+
+- One question, whether support is keeping up, for the last 7, 30 or 90 India days ending today; the period is in the URL (`?days=`) and every figure follows it
+- First reply within target and Resolved within target, each as a share with what it counted ("92% (184 of 200)")
+- Median first reply and median time to resolve in words ("1 h 40 min"), cases opened and resolved, and the share of resolutions reopened within 7 days
+- For an admin only: the self-serve figures for the same period and a table by assignee (cases resolved, median first reply). Staff see the team figures alone
+- A period with no cases reads "No cases in this period."; no tile prints "0%" or "NaN%"
+- IST with the UTC instant in a tooltip is the pass condition on every back-office screen, the support inbox and case workspace included. The same support components on a customer's own Support pages print that customer's profile zone instead
+
+The page holds no revenue, user or session totals: money for a day is on Home's Today line and on Payments with a day range.
+
 ### Announcements & Newsletters
 
-**Where:** `/dashboard/staff/[id]/announcements`
+**Where:** `/dashboard/admin/announcements` and `/dashboard/<tree>/newsletter`
 
-- Create platform-wide announcements
-- Send newsletters to users
-- Schedule announcements
-- Track engagement
+- Create platform-wide announcements (ADMIN); the list pages 20 at a time
+- Triage the newsletter list (ADMIN or STAFF); every send, the test send included, asks for a reason and writes an audit row (ADMIN)
 
 ### User Management
 
-**Where:** `/dashboard/staff/[id]/users`
+**Where:** `/dashboard/<tree>/users`
 
-- View all users by role
+- View all users by role, 20 a page, newest first
 - Search by name/email
-- View user details
-- Suspend or ban users
+- Open User 360: each section loads on its own, so one that fails shows its own error with a retry
+- Suspend or ban users from User 360 (ADMIN, with a reason)
+
+### Pricing & referrals
+
+**Where:** `/dashboard/<tree>/referral-credits` (tabs in the URL, `?tab=`)
+
+- Fee schedule: the fees as percentages, one ₹1,000 session priced at them, who proposed and who approved each schedule, and propose and approve (`payments.read`, writes ADMIN); the effective-from time is typed in IST
+- Trial pricing (ADMIN): the minimum trial price; Save stays disabled until the amount changes
+- Discount codes (ADMIN): create, edit, pause and resume; a used code keeps its code, type and value
+- Programme economics, Fee waivers and Credits (`referrals.read`, writes ADMIN); Held referrals is ADMIN only (`referrals.manage`)
 
 ---
 
 ## 3.8 Admin Dashboard
 
 Admins have everything staff has, plus:
-
-### Platform Analytics
-
-**Where:** `/dashboard/admin/analytics`
-
-- Revenue trends
-- User growth
-- Booking conversion rates
-- Cancellation analytics
-- Service type distribution
 
 ### Approval Payments
 
@@ -1129,7 +1129,7 @@ Admins have everything staff has, plus:
 
 ### Tax & TDS Management
 
-**Where:** `/dashboard/admin` → Tax section
+**Where:** `/dashboard/admin/invoices?tab=tds`, the TDS tab of Invoices & tax (shown while `ENABLE_TDS_ADMIN_VIEW` is on)
 
 - View TDS records
 - Manage tax configurations
@@ -1253,7 +1253,7 @@ Use these checklists to systematically test every feature. Check off each item a
 - [ ] Request a trial session
 - [ ] Register for a webinar
 - [ ] Enroll in a class
-- [ ] Join a waitlist for a full event
+- [ ] Open a full webinar or class and confirm it shows "Sold out" and cannot be bought
 - [ ] View payment history
 - [ ] Download an invoice
 - [ ] View referral credits balance
@@ -1315,30 +1315,54 @@ Use these checklists to systematically test every feature. Check off each item a
 - [ ] Handle a support ticket
 - [ ] Add internal notes to a ticket
 - [ ] Respond to a support ticket
-- [ ] Run a system job manually
-- [ ] View system job execution history
 - [ ] Create an announcement
 - [ ] View all users
-- [ ] View subscription status
+- [ ] View a mentorship's status on the Mentorships tab of Payments
+- [ ] Open Metrics and see the platform totals and the support-queue figures
+- [ ] Check that a time on a back-office page shows IST and its tooltip shows UTC
+- [ ] On Appointments, page through "Sessions that need a decision", sort it by Lost and by Waiting since, and check that each row names the booking, the expert and the learner (or the attendee count) and opens that booking when clicked
+- [ ] Open a booking's drawer and check that "Scheduled At" and every session print the same IST time, with UTC on hover
+- [ ] Filter Appointments by Trial, and find a cancelled trial under Issues and a scheduled one under Scheduled
+- [ ] Check that a booking's timeline lists an answered reschedule once as "Proposed" and once as its answer, with no "approved → approved" row
+- [ ] On Money, check that Payments, Refunds, Disputes and the Earnings tab of Payouts name the buyer and the booking on every row, and that the names match the payment in the database
+- [ ] Page each money list to its last page and check that the "1–20 of N" total matches a count in the database
+- [ ] As STAFF, open the payments and refunds API responses in the network panel and check that no `payerVpaHash`, `payerPhoneHash`, `metadata` or `failureReason` appears, and that the disputes list carries no buyer email
+- [ ] Check that the Audit log names the person and the booking a row points at, and falls back to the kind and id for anything else
+- [ ] On Payouts, page "Awaiting approval", export the list as CSV with a filter applied and check the file is named with today's IST date and its row count matches the list's total
+- [ ] On Trace, open a booking trace and check that the form shows "Booking id" and the id, the summary lists Booking once and names the customer, and the timeline fits its card
+- [ ] On Moderation, page the reports and the reviews past their first page, and check "1–N of total" matches a count in the database
+- [ ] Dismiss a report with a reason and find its `OpsActionLog` row (`moderation.action.NO_ACTION`) with your name, the reason and the status before and after
+- [ ] As STAFF, check that Suspend, Ban and Lift ban are not offered, and that an anonymous review names its author under "Anonymous to the public"
+- [ ] On Verification, page the expert queue, decide a request with a reason, and check the network panel shows no document `fileUrl` in the list
+- [ ] On Feedback and Announcements, page past the first page; on the Leads tab of Organizations, check that a failed load says so instead of "No leads in this view"
+- [ ] Open a support case and check that every message time reads IST with UTC on hover; sign in as a seed learner whose profile zone is not IST and check the same case reads in their zone with no IST label
+- [ ] Filter the support inbox by one day and check the cases created between 00:00 and 23:59 IST that day are the ones listed
 
 ## Admin Testing Checklist
 
 - [ ] All staff checklist items
-- [ ] View platform analytics
-- [ ] View revenue trends
-- [ ] View cancellation analytics
+- [ ] Open Metrics in the admin tree and check the all-time totals match the staff tree
+- [ ] Check "this month (IST)" revenue against a SQL read cut at 00:00 IST
+- [ ] Change the trial-price floor (ADMIN passes; a STAFF account gets 403) and restore the value
 - [ ] Process approval payments
 - [ ] Enable maintenance mode
 - [ ] Disable maintenance mode
 - [ ] Verify bypass secret works during maintenance
+- [ ] Run a system job manually (System health, All jobs tab)
+- [ ] View system job execution history (a job's row on the All jobs tab)
 - [ ] View TDS records
+- [ ] On the TDS tab of Invoices & tax, check that the financial year selected on load is the one open in India, record a filing dated today and check that it is stored as that calendar day at 00:00 UTC
+- [ ] Check that the Approvals tab of Payouts pages, badges each proposal's status and names the person and the booking it points at
+- [ ] On Organizations, check that dates read as IST dates (not `9/14/2026`) and that the SSO approvals and the verification queue page past their first page
+- [ ] On the Fee schedule tab of Pricing & referrals, propose a schedule as a percentage with an IST effective-from time and approve it with a second admin; check the worked example against a real ₹1,000 booking
+- [ ] Send a newsletter test with a reason and find its audit row (`newsletter.broadcast`)
 - [ ] Manage platform configuration
 
 ## Cross-Role Scenarios
 
 - [ ] Consultee books → Consultant receives → Session happens → Review left → Earnings appear → Payout processed
 - [ ] Consultee applies discount code → Price reduces correctly → Payment processes correctly
-- [ ] Consultant creates webinar → Consultee registers → Webinar fills up → Another consultee joins waitlist → Spot opens → Waitlist user notified
+- [ ] Consultant creates webinar → Consultee registers → Webinar fills up → Another consultee sees it as sold out
 - [ ] Consultant invites collaborator → Collaborator accepts → Session conducted → Revenue splits correctly
 - [ ] Consultee requests trial → Consultant approves → Trial happens → Consultee converts to paid subscription
 - [ ] Consultee uploads document → Consultant reviews → Marks as "Needs Revision" → Consultee resubmits → Consultant approves
@@ -1387,8 +1411,8 @@ erDiagram
     CONSULTANT_PROFILE ||--o{ CONSULTANT_EARNINGS : earns
     CONSULTANT_EARNINGS ||--o| PAYOUT : "paid via"
 
-    WEBINAR_PLAN ||--o{ WEBINAR_COLLABORATOR : "has collaborators"
-    CLASS_PLAN ||--o{ CLASS_COLLABORATOR : "has collaborators"
+    WEBINAR_PLAN ||--o{ COLLABORATOR : "has collaborators"
+    CLASS_PLAN ||--o{ COLLABORATOR : "has collaborators"
 
     USER ||--o| REFERRAL_CODE : "has referral code"
     REFERRAL_CODE ||--o{ REFERRAL : "tracks referrals"
@@ -1397,22 +1421,22 @@ erDiagram
 
 ## Key Status Enums Reference
 
-| Entity                   | Statuses                                                                     | Meaning                      |
-| ------------------------ | ---------------------------------------------------------------------------- | ---------------------------- |
-| **Payment**              | PENDING → SUCCEEDED / FAILED / EXPIRED                                       | Payment processing lifecycle |
-| **Refund**               | PENDING → SUCCEEDED / FAILED / CANCELLED                                     | Refund processing            |
-| **Dispute**              | NEEDS_RESPONSE → UNDER_REVIEW → WON / LOST / CHARGE_REFUNDED                 | Chargeback lifecycle         |
-| **Earnings**             | PENDING → HELD → READY → PAID / REFUNDED                                     | Consultant money lifecycle   |
-| **Payout**               | PENDING → APPROVED → PROCESSING → COMPLETED / FAILED                         | Money transfer to bank       |
-| **Request**              | PENDING → APPROVED → SCHEDULED → COMPLETED / REJECTED / CANCELLED / EXPIRED  | Booking request lifecycle    |
-| **Trial**                | PENDING → SCHEDULED → COMPLETED → CONVERTED / CANCELLED / REJECTED           | Trial lifecycle              |
-| **Waitlist**             | WAITING → NOTIFIED → BOOKED / EXPIRED / CANCELLED / SKIPPED                  | Queue management             |
-| **Document Review**      | PENDING → IN_REVIEW → APPROVED / REJECTED / NEEDS_REVISION                   | Document review workflow     |
-| **Recording**            | RECORDING → PROCESSING → READY → TRANSFERRING → AVAILABLE / FAILED / EXPIRED | Recording storage lifecycle  |
-| **Profile Verification** | PENDING → APPROVED / REJECTED / NEEDS_INFO                                   | Consultant verification      |
-| **Moderation Report**    | PENDING → UNDER_REVIEW → DISMISSED / ACTION_TAKEN / ESCALATED                | Content moderation           |
-| **Support Ticket**       | OPEN → IN_PROGRESS → RESOLVED / CLOSED                                       | Support workflow             |
-| **Collaborator**         | PENDING → ACCEPTED / DECLINED / REMOVED                                      | Collaboration invitation     |
+| Entity                   | Statuses                                                                          | Meaning                                   |
+| ------------------------ | --------------------------------------------------------------------------------- | ----------------------------------------- |
+| **Payment**              | PENDING → SUCCEEDED / FAILED / EXPIRED                                            | Payment processing lifecycle              |
+| **Refund**               | PENDING → SUCCEEDED / FAILED / CANCELLED                                          | Refund processing                         |
+| **Dispute**              | NEEDS_RESPONSE → UNDER_REVIEW → WON / LOST / CHARGE_REFUNDED                      | Chargeback lifecycle                      |
+| **Earnings**             | PENDING → HELD → READY → PAID / REFUNDED                                          | Consultant money lifecycle                |
+| **Payout**               | PENDING → APPROVED → PROCESSING → COMPLETED / FAILED                              | Money transfer to bank                    |
+| **Request**              | PENDING → APPROVED → SCHEDULED → COMPLETED / REJECTED / CANCELLED / EXPIRED       | Booking request lifecycle                 |
+| **Trial**                | PENDING → SCHEDULED → COMPLETED → CONVERTED / CANCELLED / REJECTED                | Trial lifecycle                           |
+| **Window interest**      | WAITING → NOTIFIED → BOOKED / EXPIRED                                             | "Notify me if this time opens" (1:1 only) |
+| **Document Review**      | PENDING → IN_REVIEW → APPROVED / REJECTED / NEEDS_REVISION                        | Document review workflow                  |
+| **Recording**            | RECORDING → PROCESSING → READY → TRANSFERRING → AVAILABLE / FAILED / EXPIRED      | Recording storage lifecycle               |
+| **Profile Verification** | PENDING → APPROVED / REJECTED / NEEDS_INFO                                        | Consultant verification                   |
+| **Moderation Report**    | PENDING → UNDER_REVIEW → DISMISSED / ACTION_TAKEN / ESCALATED                     | Content moderation                        |
+| **Support Ticket**       | OPEN → IN_PROGRESS → RESOLVED / CLOSED                                            | Support workflow                          |
+| **Collaborator**         | PENDING → ACCEPTED / DECLINED / EXPIRED / REMOVED; ACCEPTED → REMOVED / WITHDRAWN | Collaboration invitation                  |
 
 ---
 

@@ -1,92 +1,71 @@
 "use client";
 
-import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import {
+  TRACE_KIND_LABEL,
+  TraceEmpty,
+  TraceTimeline,
+} from "@/components/dashboard/backoffice/trace/TraceTimeline";
+import {
   DashboardContent,
   PageHeader,
 } from "@/components/dashboard/PageScaffold";
-import { KeyValueList, Section } from "@/components/dashboard/Section";
-import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { Section } from "@/components/dashboard/Section";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   ResponsiveTable,
   type ResponsiveColumn,
 } from "@/components/ui/responsive-table";
-import { bookingHref } from "@/lib/backoffice/booking-href";
 import {
   traceHref,
   type EntityTrace,
   type TraceCandidates,
   type TraceKind,
-  type TraceRow,
-  type TraceSource,
-  type TraceSourceReport,
 } from "@/lib/backoffice/entity-trace-types";
+import type { LookupResult } from "@/lib/backoffice/lookup-query";
+import { OperatorTime } from "@/lib/time/operator-time";
 import { humanizeEnum } from "@/lib/ui/tone";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
+/** A found record with the trace it opens. */
+export type TraceMatch = LookupResult & {
+  trace: NonNullable<LookupResult["trace"]>;
+};
+
 export type EntityTraceViewProps =
-  | { mode: "lookup"; invalid: boolean }
+  | { mode: "lookup"; invalid: boolean; query?: string }
   | { mode: "missing"; kind: TraceKind; id: string }
-  | { mode: "user"; candidates: TraceCandidates }
-  | { mode: "trace"; trace: EntityTrace; seesSystemEvents: boolean };
+  | { mode: "nothing"; query: string }
+  | { mode: "matches"; query: string; matches: TraceMatch[] }
+  | { mode: "user"; candidates: TraceCandidates; query?: string }
+  | { mode: "trace"; trace: EntityTrace; query?: string };
 
-const SOURCE_LABEL: Record<TraceSource, string> = {
-  payment: "Payment",
-  leg: "Payment leg",
-  ledger: "Ledger",
-  earnings: "Earnings",
-  hold: "Earnings hold",
-  payout: "Payout",
-  invoice: "Invoice",
-  refund: "Refund",
-  creditNote: "Credit note",
-  dispute: "Dispute",
-  booking: "Booking",
-  support: "Support",
-  opsAction: "Console action",
-  systemEvent: "System event",
-};
-
-const KIND_LABEL: Record<TraceKind, string> = {
-  payment: "Payment",
-  appointment: "Booking",
-  user: "User",
-};
-
-/** Pinned to IST so the server render and hydration print the same text. */
-const when = (iso: string) =>
-  new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
-
-function Empty({ children }: Readonly<{ children: ReactNode }>) {
-  return <p className="py-6 text-sm text-muted-foreground">{children}</p>;
-}
-
-function ExternalLink({
-  href,
-  children,
-}: Readonly<{ href: string; children: ReactNode }>) {
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="underline-offset-4 hover:underline"
-    >
-      {children}
-    </a>
-  );
+/** What the lookup box shows: the text typed, or the id the page is tracing now. */
+export function lookupText(props: EntityTraceViewProps): string {
+  switch (props.mode) {
+    case "trace":
+      return props.query ?? props.trace.id;
+    case "user":
+      return props.query ?? props.candidates.userId;
+    case "missing":
+      return props.id;
+    case "nothing":
+    case "matches":
+      return props.query;
+    case "lookup":
+      return props.query ?? "";
+  }
 }
 
 /** A GET form, so a trace is a shareable URL and needs no client state. */
 function LookupForm({
   basePath,
   invalid,
-}: Readonly<{ basePath: string; invalid: boolean }>) {
+  text,
+}: Readonly<{ basePath: string; invalid: boolean; text: string }>) {
   return (
     <Section title="Look up" variant="card">
       <form
@@ -94,39 +73,26 @@ function LookupForm({
         method="get"
         className="flex flex-wrap items-end gap-2"
       >
-        <div className="flex flex-col gap-1">
-          <label htmlFor="trace-kind" className="text-xs text-muted-foreground">
-            Kind
-          </label>
-          <select
-            id="trace-kind"
-            name="kind"
-            defaultValue="payment"
-            className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-          >
-            <option value="payment">Payment id</option>
-            <option value="appointment">Booking id</option>
-            <option value="user">User id</option>
-          </select>
-        </div>
         <div className="flex min-w-72 flex-1 flex-col gap-1">
-          <label htmlFor="trace-id" className="text-xs text-muted-foreground">
-            Id
+          <label htmlFor="trace-q" className="text-xs text-muted-foreground">
+            Record to trace
           </label>
           <Input
-            id="trace-id"
-            name="id"
+            id="trace-q"
+            name="q"
+            defaultValue={text}
             required
+            maxLength={200}
             autoComplete="off"
             aria-invalid={invalid}
-            aria-describedby={invalid ? "trace-id-hint" : undefined}
-            placeholder="Paste a payment, booking or user id"
+            aria-describedby={invalid ? "trace-q-hint" : undefined}
+            placeholder="Email, phone, pay_, order_ or rfnd_ ID, case reference or internal ID"
           />
         </div>
         <Button type="submit">Trace</Button>
       </form>
       {invalid && (
-        <p id="trace-id-hint" className="mt-2 text-sm text-destructive">
+        <p id="trace-q-hint" className="mt-2 text-sm text-destructive">
           That is not a valid id. Ids are letters, digits, dashes and
           underscores.
         </p>
@@ -135,32 +101,43 @@ function LookupForm({
   );
 }
 
+type CandidatePayment = TraceCandidates["payments"][number];
+type CandidateBooking = TraceCandidates["appointments"][number];
+
+const CANDIDATE_PAYMENT_COLUMNS: ResponsiveColumn<CandidatePayment>[] = [
+  {
+    key: "amount",
+    header: "Amount",
+    primary: true,
+    cell: (p) => formatCurrencyAmount(p.amountPaise, p.currency),
+  },
+  { key: "status", header: "Status", cell: (p) => humanizeEnum(p.status) },
+  {
+    key: "when",
+    header: "Created",
+    cell: (p) => <OperatorTime value={p.createdAt} />,
+  },
+];
+
+const CANDIDATE_BOOKING_COLUMNS: ResponsiveColumn<CandidateBooking>[] = [
+  {
+    key: "type",
+    header: "Booking",
+    primary: true,
+    cell: (a) => humanizeEnum(a.type),
+  },
+  { key: "role", header: "As", cell: (a) => humanizeEnum(a.role) },
+  {
+    key: "when",
+    header: "Created",
+    cell: (a) => <OperatorTime value={a.createdAt} />,
+  },
+];
+
 function UserPicker({
   basePath,
   candidates,
 }: Readonly<{ basePath: string; candidates: TraceCandidates }>) {
-  type Pay = TraceCandidates["payments"][number];
-  type Appt = TraceCandidates["appointments"][number];
-  const paymentColumns: ResponsiveColumn<Pay>[] = [
-    {
-      key: "amount",
-      header: "Amount",
-      primary: true,
-      cell: (p) => formatCurrencyAmount(p.amountPaise, p.currency),
-    },
-    { key: "status", header: "Status", cell: (p) => humanizeEnum(p.status) },
-    { key: "when", header: "Created", cell: (p) => when(p.createdAt) },
-  ];
-  const bookingColumns: ResponsiveColumn<Appt>[] = [
-    {
-      key: "type",
-      header: "Booking",
-      primary: true,
-      cell: (a) => humanizeEnum(a.type),
-    },
-    { key: "role", header: "As", cell: (a) => humanizeEnum(a.role) },
-    { key: "when", header: "Created", cell: (a) => when(a.createdAt) },
-  ];
   return (
     <>
       <Section
@@ -168,11 +145,11 @@ function UserPicker({
         description="The most recent payments. Pick one to trace."
       >
         <ResponsiveTable
-          columns={paymentColumns}
+          columns={CANDIDATE_PAYMENT_COLUMNS}
           rows={candidates.payments}
           getRowId={(p) => p.id}
           getRowHref={(p) => traceHref(basePath, "payment", p.id)}
-          empty={<Empty>No payments.</Empty>}
+          empty={<TraceEmpty>No payments.</TraceEmpty>}
         />
       </Section>
       <Section
@@ -180,234 +157,81 @@ function UserPicker({
         description="The most recent seats. Pick one to trace."
       >
         <ResponsiveTable
-          columns={bookingColumns}
+          columns={CANDIDATE_BOOKING_COLUMNS}
           rows={candidates.appointments}
           getRowId={(a) => a.id}
           getRowHref={(a) => traceHref(basePath, "appointment", a.id)}
-          empty={<Empty>No bookings.</Empty>}
+          empty={<TraceEmpty>No bookings.</TraceEmpty>}
         />
       </Section>
     </>
   );
 }
 
-function SourcesTable({
-  sources,
-  seesSystemEvents,
-}: Readonly<{ sources: TraceSourceReport[]; seesSystemEvents: boolean }>) {
-  const columns: ResponsiveColumn<TraceSourceReport>[] = [
-    {
-      key: "source",
-      header: "Source",
-      primary: true,
-      cell: (s) => SOURCE_LABEL[s.source],
-    },
-    { key: "rows", header: "Rows", cell: (s) => String(s.rows) },
-    {
-      key: "state",
-      header: "State",
-      cell: (s) => {
-        if (s.failed)
-          return <StatusBadge label="Read failed" tone="critical" />;
-        if (s.truncated)
-          return (
-            <StatusBadge label="Capped; older rows hidden" tone="caution" />
-          );
-        if (s.source === "systemEvent" && !seesSystemEvents)
-          return <StatusBadge label="Admin only" tone="neutral" />;
-        return <StatusBadge label="Complete" tone="success" />;
-      },
-    },
-  ];
+const MATCH_COLUMNS: ResponsiveColumn<TraceMatch>[] = [
+  { key: "record", header: "Record", primary: true, cell: (m) => m.title },
+  { key: "detail", header: "Detail", cell: (m) => m.detail },
+  { key: "kind", header: "Kind", cell: (m) => humanizeEnum(m.kind) },
+];
+
+/** Several records answer the text: each opens its own trace. */
+function MatchPicker({
+  basePath,
+  matches,
+}: Readonly<{ basePath: string; matches: TraceMatch[] }>) {
   return (
-    <Section
-      title="Sources"
-      description="Each source is one bounded read. Gateway webhooks are not traced: their rows are keyed by the gateway's event id and hold the payment only inside an unindexed payload. Job runs are not linked: no traced row records which job wrote it, and up to ten jobs share a tick."
-    >
+    <Section title="Several records match" description="Pick the one to trace.">
       <ResponsiveTable
-        columns={columns}
-        rows={sources}
-        getRowId={(s) => s.source}
+        columns={MATCH_COLUMNS}
+        rows={matches}
+        getRowId={(m) => `${m.kind}:${m.id}`}
+        getRowHref={(m) => traceHref(basePath, m.trace.kind, m.trace.id)}
       />
     </Section>
   );
 }
 
-function TraceTimeline({
-  basePath,
-  trace,
-  seesSystemEvents,
-}: Readonly<{
-  basePath: string;
-  trace: EntityTrace;
-  seesSystemEvents: boolean;
-}>) {
-  const columns: ResponsiveColumn<TraceRow>[] = [
-    {
-      key: "when",
-      header: "When",
-      primary: true,
-      cell: (r) => <span className="whitespace-nowrap">{when(r.at)}</span>,
-    },
-    { key: "source", header: "Source", cell: (r) => SOURCE_LABEL[r.source] },
-    { key: "status", header: "What happened", cell: (r) => r.status },
-    {
-      key: "amount",
-      header: "Amount",
-      cell: (r) =>
-        r.amountPaise === null
-          ? "—"
-          : formatCurrencyAmount(r.amountPaise, r.currency ?? "INR"),
-    },
-    { key: "actor", header: "Actor", cell: (r) => r.actor ?? "System" },
-    {
-      key: "detail",
-      header: "Detail",
-      cell: (r) => (
-        <span className="break-words text-xs text-muted-foreground">
-          {r.detail ?? ""}
-        </span>
-      ),
-    },
-    {
-      key: "links",
-      header: "Links",
-      cell: (r) => (
-        <span className="flex flex-wrap gap-2 text-xs">
-          {r.sentryHref && (
-            <ExternalLink href={r.sentryHref}>Sentry</ExternalLink>
-          )}
-          {r.source === "opsAction" && (
-            <Link
-              href={`${basePath}/money/audit?targetId=${encodeURIComponent(r.entityId)}`}
-              className="underline-offset-4 hover:underline"
-            >
-              Audit
-            </Link>
-          )}
-        </span>
-      ),
-    },
-  ];
-  return (
-    <>
-      <Section title="Summary" variant="card">
-        <KeyValueList
-          items={[
-            {
-              label: KIND_LABEL[trace.kind],
-              value: <span className="font-mono text-xs">{trace.id}</span>,
-            },
-            {
-              label: "Payments",
-              value:
-                trace.paymentIds.length === 0 ? (
-                  "None"
-                ) : (
-                  <span className="flex flex-col gap-1">
-                    {trace.paymentIds.map((id) => (
-                      <Link
-                        key={id}
-                        href={`${basePath}/payments/${id}`}
-                        className="font-mono text-xs underline-offset-4 hover:underline"
-                      >
-                        {id}
-                      </Link>
-                    ))}
-                  </span>
-                ),
-            },
-            {
-              label: "Booking",
-              value: trace.appointmentId ? (
-                <Link
-                  href={bookingHref(basePath, trace.appointmentId)}
-                  className="font-mono text-xs underline-offset-4 hover:underline"
-                >
-                  {trace.appointmentId}
-                </Link>
-              ) : (
-                "None"
-              ),
-            },
-            {
-              label: "Customer",
-              value: trace.userId ? (
-                <Link
-                  href={`${basePath}/users/${trace.userId}`}
-                  className="underline-offset-4 hover:underline"
-                >
-                  Open User 360
-                </Link>
-              ) : (
-                "Unknown"
-              ),
-            },
-            {
-              label: "Errors",
-              value: trace.sentryHref ? (
-                <ExternalLink href={trace.sentryHref}>
-                  Search Sentry for this id
-                </ExternalLink>
-              ) : (
-                "—"
-              ),
-            },
-          ]}
-        />
-      </Section>
-      <Section
-        title="Timeline"
-        description="Every recorded event, oldest first. A row without an actor was written by a webhook, a sweep or a job."
-      >
-        <ResponsiveTable
-          columns={columns}
-          rows={trace.rows}
-          getRowId={(r) => r.key}
-          empty={<Empty>Nothing is recorded for this id.</Empty>}
-        />
-      </Section>
-      <SourcesTable
-        sources={trace.sources}
-        seesSystemEvents={seesSystemEvents}
-      />
-    </>
-  );
+function traceBody(props: EntityTraceViewProps, basePath: string): ReactNode {
+  switch (props.mode) {
+    case "missing":
+      return (
+        <TraceEmpty>
+          No {TRACE_KIND_LABEL[props.kind].toLowerCase()} has the id {props.id}.
+        </TraceEmpty>
+      );
+    case "nothing":
+      return (
+        <TraceEmpty>
+          Nothing to trace matches &ldquo;{props.query}&rdquo;.
+        </TraceEmpty>
+      );
+    case "matches":
+      return <MatchPicker basePath={basePath} matches={props.matches} />;
+    case "user":
+      return <UserPicker basePath={basePath} candidates={props.candidates} />;
+    case "trace":
+      return <TraceTimeline trace={props.trace} />;
+    case "lookup":
+      return null;
+  }
 }
 
 /** The read-only entity trace: one payment's or booking's life as a timeline. */
 export function EntityTraceView(props: Readonly<EntityTraceViewProps>) {
   const { basePath } = useBackofficeCapability();
-  let body: ReactNode = null;
-  if (props.mode === "missing") {
-    body = (
-      <Empty>
-        No {KIND_LABEL[props.kind].toLowerCase()} has the id {props.id}.
-      </Empty>
-    );
-  } else if (props.mode === "user") {
-    body = <UserPicker basePath={basePath} candidates={props.candidates} />;
-  } else if (props.mode === "trace") {
-    body = (
-      <TraceTimeline
-        basePath={basePath}
-        trace={props.trace}
-        seesSystemEvents={props.seesSystemEvents}
-      />
-    );
-  }
+  const text = lookupText(props);
   return (
     <>
-      <PageHeader
-        title="Trace"
-        description="What happened to one payment or booking, from every table that recorded it."
-      />
+      <PageHeader title="Trace" />
       <DashboardContent>
         <LookupForm
+          // A new trace remounts the form, so its text follows the URL.
+          key={text}
           basePath={basePath}
           invalid={props.mode === "lookup" && props.invalid}
+          text={text}
         />
-        {body}
+        {traceBody(props, basePath)}
       </DashboardContent>
     </>
   );

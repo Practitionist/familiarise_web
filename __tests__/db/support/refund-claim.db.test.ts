@@ -16,6 +16,9 @@ import {
   seedUser,
   settledValues,
 } from "../seed";
+import { failOnQueuedPgQueries } from "../pg-queue-guard";
+
+failOnQueuedPgQueries();
 
 const PAYMENT_PAISE = 100_000;
 
@@ -25,9 +28,9 @@ async function pendingRecommendation() {
   const proposer = await seedUser("STAFF");
   const payment = await prisma.payment.create({
     data: {
-      amount: BigInt(PAYMENT_PAISE),
-      originalAmount: BigInt(PAYMENT_PAISE),
-      paymentMethod: "card",
+      amountPaise: BigInt(PAYMENT_PAISE),
+      originalAmountPaise: BigInt(PAYMENT_PAISE),
+      paymentMethod: "CARD",
       paymentIntent: `order_db_${randomUUID()}`,
       clientIdempotencyKey: randomUUID(),
       paymentGateway: "RAZORPAY",
@@ -50,7 +53,7 @@ async function pendingRecommendation() {
     paymentId: payment.id,
     amountPaise: 40_000,
     reason: "The session dropped halfway",
-    releaseSeat: false,
+    releasesSeat: false,
   });
   return { caseId: supportCase.id, recommendationId: rowId(recommendation) };
 }
@@ -105,7 +108,7 @@ describe("concurrent refund reviews", () => {
       await prisma.supportFinancialRecommendation.findUniqueOrThrow({
         where: { id: recommendationId },
       });
-    expect(stored.approved).toBe(true);
+    expect(stored.isApproved).toBe(true);
     expect([first.userId, second.userId]).toContain(stored.decidedById);
     expect(
       (await decidedEvents(caseId, recommendationId)).map(
@@ -137,7 +140,7 @@ describe("concurrent refund reviews", () => {
         where: { id: recommendationId },
       });
     const approvedWon = stored.decidedById === approver.userId;
-    expect(stored.approved).toBe(approvedWon);
+    expect(stored.isApproved).toBe(approvedWon);
     expect(
       (await decidedEvents(caseId, recommendationId)).map(
         (event) => event.note,

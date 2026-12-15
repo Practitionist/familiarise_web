@@ -46,7 +46,7 @@ Unified validation for all 4 event types. Takes a `PrismaClient` or transaction 
 | `validateConsultation` | Same day + consecutive + exact slot count                          |
 | `validateSubscription` | Delegates to `SubscriptionValidationService`                       |
 | `validateWebinar`      | Consecutive + exact slot count                                     |
-| `validateClass`        | Complete sessions per day + consecutive within day + weekly limits |
+| `validateClass`        | Complete sessions per day + consecutive within day + two-a-day cap |
 
 ```mermaid
 sequenceDiagram
@@ -144,7 +144,7 @@ Central React hook (exported as `useEventSlotAllocation`) managing slot selectio
 
 **Key behaviors**:
 
-- `toggleSlot()` -- event-specific interactive blocking: weekly limits (subscription), daily session limits (class), consecutive enforcement, delegated to the pure rules in `lib/scheduling/intervalSelectionValidation.ts`
+- `toggleSlot()` -- event-specific interactive blocking: weekly limits (subscription only), daily session limits (class), consecutive enforcement, delegated to the pure rules in `lib/scheduling/intervalSelectionValidation.ts`. A pick that runs past local midnight is one session, keyed to the day it starts (`sessionDayKeys`), so the per-day limits, the consecutive check and deselect all treat it as a single session
 - Auto-expansion -- when selecting a slot, auto-select consecutive adjacent slots to fill `slotsPerSession`
 - Progress tracking -- scheduled/required/remaining calls
 - Submission for manual and requested modes goes through `lib/scheduling/allocationAlgorithms.ts` (`AllocationAlgorithms.manualAllocate` / `allocateRequestedSlots`); auto mode just posts `isAuto: true` and lets the server pick
@@ -252,7 +252,7 @@ sequenceDiagram
     SA->>SV: validate() again inside transaction
     SA->>DB: Delete old appointments
     SA->>DB: Create Appointment + AppointmentOccurrence records
-    SA->>DB: Update event status to APPROVED/SCHEDULED
+    SA->>DB: Update event status to APPROVED
     SA-->>AL: {success: true, appointments: [...]}
     AL-->>UI: Allocation result
 ```
@@ -289,8 +289,9 @@ Tentative appointments handle two scenarios: pending payment and rescheduling.
 ```mermaid
 stateDiagram-v2
     [*] --> Tentative: Checkout creates appointment
-    Tentative --> Confirmed: Payment succeeds
-    Tentative --> CleanedUp: Abandoned (24h)
+    Tentative --> Confirmed: Payment succeeds inside the hold
+    Tentative --> Confirmed: Capture after the deadline but before release, if no one took the slot
+    Tentative --> Released: Hold lapses, or the buyer releases it
 
     [*] --> Tentative2: Reschedule marks slots tentative
     Tentative2 --> Confirmed: Consultant approves new slots
@@ -299,15 +300,17 @@ stateDiagram-v2
     state Tentative {
         direction LR
         Created --> PendingPayment
-        PendingPayment --> Expired: No payment in 24h
+        PendingPayment --> Expired: Payment deadline passes
     }
 ```
+
+The hold is the payment's own deadline, not a fixed 24 hours: 30 minutes for a 1:1 or plan checkout (`DIRECT_CHECKOUT_HOLD_MS`), 15 minutes for a webinar or class seat, and up to 24 hours for an approved request's pay link. A released hold is not deleted. The occurrence becomes `CANCELLED` with `deletedAt` set, because a `Payment` row points at the appointment. The sequence is in [the tentative hold and its expiry sweep](./13-cron-jobs-and-background-tasks.md#the-tentative-hold-and-its-expiry-sweep).
 
 **Retry protection**:
 
 - User deduplication: 5-minute window blocks same-user duplicate attempts
-- Rate limiting: max 3 pending attempts per slot per 30 minutes
-- Cleanup job: runs every 2 hours, releases tentative slots older than 24 hours with no successful payment (`TENTATIVE_EXPIRATION_HOURS = 24`, cut from 7 days by #833); users can also self-release via `DELETE /api/checkout/pending/[paymentId]` (#849) (see [13-cron-jobs-and-background-tasks.md](./13-cron-jobs-and-background-tasks.md))
+- No per-slot attempt cap: on an exclusive slot (a consultation, a plan session or a trial) a live hold blocks every other attempt for that time, so the hold itself is the cap (`validateSlotAvailability` in `lib/payments/checkout/occupancy-validate.ts`). A webinar or class `HELD` seat takes one place, so other buyers can still try for the remaining places.
+- Cleanup: the `abandoned-payments` sweep releases a lapsed hold, and the backstop `tentative-occurrences` sweep releases a slot still unpaid 24 hours after its last write (`TENTATIVE_EXPIRATION_HOURS = 24`) unless one of its exclusions applies, such as a request under review, a live trial or an open reschedule ([its criteria](./13-cron-jobs-and-background-tasks.md#b-cleanup-tentative-slots)); both run every 15 minutes on the ticker. Users can also self-release via `DELETE /api/checkout/pending/[paymentId]` (see [13-cron-jobs-and-background-tasks.md](./13-cron-jobs-and-background-tasks.md))
 - Expired payment detection: `APPROVED_PENDING_PAYMENT` consultations with expired payments are treated as available slots
 
 ---

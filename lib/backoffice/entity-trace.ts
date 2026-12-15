@@ -1,7 +1,20 @@
+import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
-import { getBookingTimeline } from "@/lib/data/booking-history";
+import {
+  getBookingTimeline,
+  type BookingTimelineEntry,
+} from "@/lib/data/booking-history";
+import { gatewayLabel, ledgerAccountLabel } from "@/lib/labels/money-labels";
+import {
+  cancellationReasonLabel,
+  refundReasonLabel,
+} from "@/lib/novu/humanize";
 import { sentrySearchHref } from "@/lib/observability/sentry-issues";
 import { formatCurrencyAmount } from "@/utils/formatting";
+import { formatOperatorInstant } from "@/lib/time/operator-zone";
+import { humanizeEnum } from "@/lib/ui/tone";
+import { unappliedCaptureKey } from "@/lib/payments/webhooks/unapplied-capture";
+import { readableCaseEvent } from "@/lib/support/case-event-copy";
 import {
   TRACE_SOURCES,
   type EntityTrace,
@@ -10,6 +23,8 @@ import {
   type TraceSource,
   type TraceSourceReport,
 } from "./entity-trace-types";
+import { isId } from "@/schemas/common/id";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export type {
   EntityTrace,
@@ -83,8 +98,86 @@ function makeRow(
   ];
 }
 
+/** An enum value as words inside a sentence: "PENDING_REVIEW" → "pending review"; acronyms stay. */
+export function enumWords(value: string | null | undefined): string {
+  return humanizeEnum(value)
+    .split(" ")
+    .map((word) =>
+      word.length > 1 && word === word.toUpperCase()
+        ? word
+        : word.toLowerCase(),
+    )
+    .join(" ");
+}
+
+/** "Reschedule request: pending review → declined". */
+export function bookingStepLabel(
+  entity: string,
+  from: string | null | undefined,
+  to: string,
+): string {
+  const move = from ? `${enumWords(from)} → ${enumWords(to)}` : enumWords(to);
+  const name = enumWords(entity);
+  return `${name.charAt(0).toUpperCase()}${name.slice(1)}: ${move}`;
+}
+
 const join = (parts: (string | null | undefined | false)[]) =>
   parts.filter(Boolean).join(" · ") || null;
+
+const REASON_CODE = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$/;
+/** History reasons the booking writers store as codes (`HOST_CANCELLED_SESSION_REASON` among them). */
+const HISTORY_REASON_LABEL: Record<string, string> = {
+  HOST_CANCELLED_SESSION: "Host cancelled the session",
+};
+const capitalise = (text: string) =>
+  text.charAt(0).toUpperCase() + text.slice(1);
+
+/** Whose share an earnings row is, in words. */
+const EARNING_ROLE_LABEL: Record<string, string> = {
+  OWNER: "Expert",
+  COLLABORATOR: "Collaborator",
+};
+const shareOf = (role: string) =>
+  EARNING_ROLE_LABEL[role] ?? capitalise(enumWords(role));
+
+/** A stored reason in words: a code becomes its label, free text passes through. */
+export function traceReason(reason: string | null | undefined): string | null {
+  const raw = reason?.trim();
+  if (!raw) return null;
+  if (Object.hasOwn(HISTORY_REASON_LABEL, raw))
+    return HISTORY_REASON_LABEL[raw];
+  if (!REASON_CODE.test(raw)) return raw;
+  const label = cancellationReasonLabel(raw);
+  return label === raw ? capitalise(enumWords(raw)) : capitalise(label);
+}
+
+/** A refund's reason in words, as the refund notices word it. */
+function refundReasonText(reason: string | null): string | null {
+  if (!reason) return null;
+  return REASON_CODE.test(reason.trim())
+    ? traceReason(reason)
+    : (refundReasonLabel(reason) ?? null);
+}
+
+/** One timeline entry as a trace step; a proposal says it was proposed and where it stands now. */
+export function bookingTraceStep(entry: BookingTimelineEntry): {
+  status: string;
+  detail: string | null;
+} {
+  if (entry.kind === "reschedule") {
+    return {
+      status: "Reschedule proposed",
+      detail: join([
+        traceReason(entry.reason),
+        entry.outcome && `now ${enumWords(entry.outcome)}`,
+      ]),
+    };
+  }
+  return {
+    status: bookingStepLabel(entry.entity, entry.from, entry.to),
+    detail: traceReason(entry.reason),
+  };
+}
 
 class TraceCollector {
   readonly rows: TraceRow[] = [];
@@ -159,8 +252,7 @@ class TraceCollector {
 
 const PAYMENT_SELECT = {
   id: true,
-  amount: true,
-  currency: true,
+  amountPaise: true,
   paymentStatus: true,
   paymentGateway: true,
   paymentIntent: true,
@@ -179,36 +271,86 @@ const PAYMENT_SELECT = {
   deletedAt: true,
   createdAt: true,
   updatedAt: true,
-  user: { select: { name: true } },
+  user: { select: { id: true, name: true, email: true } },
 } as const;
 
-async function readRootPayments(kind: EntityTrace["kind"], id: string) {
-  if (kind === "payment") {
-    const payment = await prisma.payment.findUnique({
-      where: { id },
-      select: {
-        ...PAYMENT_SELECT,
-        childPayments: {
-          select: PAYMENT_SELECT,
-          orderBy: { createdAt: "desc" },
-          take: TRACE_PAYMENT_CAP + 1,
-        },
+/** A payment with the side charges hanging off it, as a trace opened by a payment reads them. */
+function findPaymentRoot(id: string) {
+  return prisma.payment.findUnique({
+    where: { id },
+    select: {
+      ...PAYMENT_SELECT,
+      childPayments: {
+        select: PAYMENT_SELECT,
+        orderBy: { createdAt: "desc" },
+        take: TRACE_PAYMENT_CAP + 1,
       },
-      relationLoadStrategy: "join",
-    });
-    if (!payment) return null;
-    const { childPayments, ...root } = payment;
-    return {
-      appointmentId: root.appointmentId,
-      payments: [root, ...childPayments],
-      cap: TRACE_PAYMENT_CAP + 1,
-    };
+    },
+    relationLoadStrategy: "join",
+  });
+}
+
+type RootPayment = Omit<
+  NonNullable<Awaited<ReturnType<typeof findPaymentRoot>>>,
+  "childPayments"
+>;
+
+interface RootPayments {
+  appointmentId: string | null;
+  payments: RootPayment[];
+  cap: number;
+  /** The parked capture the trace was opened by; null for a trace opened by a payment or a booking. */
+  parkedGatewayPaymentId: string | null;
+}
+
+async function readPaymentRoot(id: string): Promise<RootPayments | null> {
+  if (!isId(id)) return null;
+  const payment = await findPaymentRoot(id);
+  if (!payment) return null;
+  const { childPayments, ...root } = payment;
+  return {
+    appointmentId: root.appointmentId,
+    payments: [root, ...childPayments],
+    cap: TRACE_PAYMENT_CAP + 1,
+    parkedGatewayPaymentId: null,
+  };
+}
+
+/** A parked capture opened by its gateway payment id: its order's payment when it named one, else the capture alone. */
+async function readParkedCaptureRoot(
+  gatewayPaymentId: string,
+): Promise<RootPayments | null> {
+  if (!gatewayPaymentId.startsWith("pay_")) return null;
+  const parked = await prisma.parkedCapture.findUnique({
+    where: { gatewayPaymentId },
+    select: { paymentId: true },
+  });
+  if (!parked) return null;
+  const order = parked.paymentId
+    ? await readPaymentRoot(parked.paymentId)
+    : null;
+  return {
+    appointmentId: order?.appointmentId ?? null,
+    payments: order?.payments ?? [],
+    cap: order?.cap ?? TRACE_PAYMENT_CAP + 1,
+    parkedGatewayPaymentId: gatewayPaymentId,
+  };
+}
+
+/** The payments a trace starts from; a payment id that names no Payment may be a parked capture's gateway payment id. */
+async function readRootPayments(
+  kind: EntityTrace["kind"],
+  id: string,
+): Promise<RootPayments | null> {
+  if (kind === "payment") {
+    return (await readPaymentRoot(id)) ?? readParkedCaptureRoot(id);
   }
+  if (!isId(id)) return null;
   const appointment = await prisma.appointment.findUnique({
     where: { id },
     select: {
       id: true,
-      payment: {
+      payments: {
         select: PAYMENT_SELECT,
         orderBy: { createdAt: "desc" },
         take: TRACE_PAYMENT_CAP + 1,
@@ -219,24 +361,21 @@ async function readRootPayments(kind: EntityTrace["kind"], id: string) {
   if (!appointment) return null;
   return {
     appointmentId: appointment.id,
-    payments: appointment.payment,
+    payments: appointment.payments,
     cap: TRACE_PAYMENT_CAP,
+    parkedGatewayPaymentId: null,
   };
 }
 
-type RootPayment = NonNullable<
-  Awaited<ReturnType<typeof readRootPayments>>
->["payments"][number];
-
 function paymentRows(p: RootPayment): TraceRow[] {
-  const money = { amountPaise: p.amount, currency: p.currency };
+  const money = { amountPaise: p.amountPaise, currency: SETTLEMENT_CURRENCY };
   return [
     ...makeRow("payment", p.id, "created", p.createdAt, {
       status: "Created",
       ...money,
       actor: p.user.name,
       detail: join([
-        p.paymentGateway,
+        gatewayLabel(p.paymentGateway),
         `order ${p.paymentIntent}`,
         p.parentPaymentId && `side charge of ${p.parentPaymentId}`,
       ]),
@@ -249,7 +388,7 @@ function paymentRows(p: RootPayment): TraceRow[] {
     ...makeRow("payment", p.id, "refund-owed", p.refundOwedAt, {
       status: "Refund owed",
       amountPaise: p.refundOwedPaise,
-      currency: p.currency,
+      currency: SETTLEMENT_CURRENCY,
       detail: p.refundOwedReason,
     }),
     ...makeRow("payment", p.id, "reconciled", p.lastReconciledAt, {
@@ -257,7 +396,7 @@ function paymentRows(p: RootPayment): TraceRow[] {
     }),
     ...makeRow("payment", p.id, "deleted", p.deletedAt, { status: "Deleted" }),
     ...makeRow("payment", p.id, "status", p.updatedAt, {
-      status: `Now ${p.paymentStatus}`,
+      status: `Now ${enumWords(p.paymentStatus)}`,
       detail: "Last write to the payment row",
     }),
   ];
@@ -305,7 +444,7 @@ export async function readEntityTrace(args: {
         }),
       (l) =>
         makeRow("leg", l.id, "created", l.createdAt, {
-          status: `Funding leg ${l.source}`,
+          status: `Funding leg: ${enumWords(l.source)}`,
           amountPaise: l.amountPaise,
           currency: "INR",
           detail: l.sourceRef,
@@ -325,7 +464,6 @@ export async function readEntityTrace(args: {
             select: {
               id: true,
               amountPaise: true,
-              currency: true,
               status: true,
               reason: true,
               refundId: true,
@@ -338,12 +476,18 @@ export async function readEntityTrace(args: {
             },
           }),
         (r) => {
-          const money = { amountPaise: r.amountPaise, currency: r.currency };
+          const money = {
+            amountPaise: r.amountPaise,
+            currency: SETTLEMENT_CURRENCY,
+          };
           return [
             ...makeRow("refund", r.id, "created", r.createdAt, {
               status: "Refund created",
               ...money,
-              detail: join([`gateway ${r.refundId}`, r.reason]),
+              detail: join([
+                `gateway ${r.refundId}`,
+                refundReasonText(r.reason),
+              ]),
             }),
             ...makeRow("refund", r.id, "failed", r.failedAt, {
               status: "Refund failed",
@@ -358,13 +502,86 @@ export async function readEntityTrace(args: {
               status: "Refund deleted",
             }),
             ...makeRow("refund", r.id, "status", r.updatedAt, {
-              status: `Refund now ${r.status}`,
+              status: `Refund now ${enumWords(r.status)}`,
               ...money,
             }),
           ];
         },
       )
     : [];
+
+  // A capture parked on one of these orders, or the one the trace was opened by, with its refunds to source.
+  const parkedWhere: Prisma.ParkedCaptureWhereInput[] = [
+    ...(hasPayments ? [{ paymentId: { in: P } }] : []),
+    ...(root.parkedGatewayPaymentId
+      ? [{ gatewayPaymentId: root.parkedGatewayPaymentId }]
+      : []),
+  ];
+  const parkedCaptures =
+    parkedWhere.length > 0
+      ? await t.read(
+          "refund",
+          TRACE_ROW_CAP,
+          () =>
+            prisma.parkedCapture.findMany({
+              where: { OR: parkedWhere },
+              orderBy: { createdAt: "desc" },
+              take,
+              select: {
+                id: true,
+                gatewayPaymentId: true,
+                currency: true,
+                amountMinor: true,
+                status: true,
+                closedAt: true,
+                createdAt: true,
+                refunds: {
+                  orderBy: { createdAt: "asc" },
+                  take: TRACE_ROW_CAP + 1,
+                  select: {
+                    id: true,
+                    gatewayRefundId: true,
+                    amountMinor: true,
+                    status: true,
+                    opsActionId: true,
+                    createdAt: true,
+                    updatedAt: true,
+                  },
+                },
+              },
+            }),
+          (c) => [
+            ...makeRow("refund", c.id, "parked", c.createdAt, {
+              status: "Capture parked: no booking can take it",
+              amountPaise: c.amountMinor,
+              // The one stored currency: a parked capture keeps the code the gateway sent.
+              currency: c.currency,
+              detail: `gateway ${c.gatewayPaymentId}`,
+            }),
+            ...c.refunds.slice(0, TRACE_ROW_CAP).flatMap((r) =>
+              makeRow("refund", r.id, "status", r.updatedAt, {
+                status: `Refund to source ${enumWords(r.status)}`,
+                amountPaise: r.amountMinor,
+                currency: c.currency,
+                detail: join([
+                  `gateway ${r.gatewayRefundId}`,
+                  r.opsActionId
+                    ? `console action ${r.opsActionId}`
+                    : "made at the gateway",
+                ]),
+              }),
+            ),
+            ...makeRow("refund", c.id, "closed", c.closedAt, {
+              status: "Parked capture refunded in full",
+            }),
+          ],
+        )
+      : [];
+  // A capture with more refunds than the trace keeps reports the cut, as every capped source does.
+  if (parkedCaptures.some((c) => c.refunds.length > TRACE_ROW_CAP)) {
+    t.add("refund", [], true);
+  }
+  const parkedPaymentIds = parkedCaptures.map((c) => c.gatewayPaymentId);
 
   const disputes = hasPayments
     ? await t.read(
@@ -378,18 +595,20 @@ export async function readEntityTrace(args: {
             select: {
               id: true,
               amountPaise: true,
-              currency: true,
               status: true,
               reason: true,
               disputeId: true,
-              dueBy: true,
+              dueAt: true,
               evidenceSubmittedAt: true,
               createdAt: true,
               updatedAt: true,
             },
           }),
         (d) => {
-          const money = { amountPaise: d.amountPaise, currency: d.currency };
+          const money = {
+            amountPaise: d.amountPaise,
+            currency: SETTLEMENT_CURRENCY,
+          };
           return [
             ...makeRow("dispute", d.id, "opened", d.createdAt, {
               status: "Dispute opened",
@@ -397,14 +616,15 @@ export async function readEntityTrace(args: {
               detail: join([
                 d.reason,
                 `gateway ${d.disputeId}`,
-                d.dueBy && `respond by ${d.dueBy.toISOString().slice(0, 10)}`,
+                d.dueAt &&
+                  `respond by ${formatOperatorInstant(d.dueAt, "date")}`,
               ]),
             }),
             ...makeRow("dispute", d.id, "evidence", d.evidenceSubmittedAt, {
               status: "Evidence submitted",
             }),
             ...makeRow("dispute", d.id, "status", d.updatedAt, {
-              status: `Dispute now ${d.status}`,
+              status: `Dispute now ${enumWords(d.status)}`,
               ...money,
             }),
           ];
@@ -440,15 +660,17 @@ export async function readEntityTrace(args: {
         const debits = txn.entries.filter((e) => e.direction === "DEBIT");
         const credits = txn.entries.filter((e) => e.direction === "CREDIT");
         const kinds = (list: typeof txn.entries) =>
-          [...new Set(list.map((e) => e.account.kind))].join(", ");
+          [
+            ...new Set(list.map((e) => ledgerAccountLabel(e.account.kind))),
+          ].join(", ");
         return makeRow("ledger", txn.id, "posted", txn.postedAt, {
-          status: `Ledger ${txn.kind}`,
+          status: `Ledger: ${enumWords(txn.kind)}`,
           amountPaise: debits.reduce((s, e) => s + Number(e.amountPaise), 0),
           currency: "INR",
           detail: join([
             `${txn.entries.length} entries`,
-            debits.length > 0 && `DR ${kinds(debits)}`,
-            credits.length > 0 && `CR ${kinds(credits)}`,
+            debits.length > 0 && `Debit ${kinds(debits)}`,
+            credits.length > 0 && `Credit ${kinds(credits)}`,
             txn.description,
           ]),
         });
@@ -468,7 +690,7 @@ export async function readEntityTrace(args: {
   ) =>
     holds.flatMap((h) => [
       ...makeRow("hold", h.id, "placed", h.placedAt, {
-        status: `Hold placed (${h.reason})`,
+        status: `Hold placed (${enumWords(h.reason)})`,
         detail: join([h.sourceRef, h.note]),
       }),
       ...makeRow("hold", h.id, "released", h.releasedAt, {
@@ -493,7 +715,7 @@ export async function readEntityTrace(args: {
         "earnings",
         TRACE_ROW_CAP,
         () =>
-          prisma.consultantEarnings.findMany({
+          prisma.expertEarnings.findMany({
             where: { paymentId: { in: P } },
             orderBy: { createdAt: "desc" },
             take,
@@ -503,15 +725,14 @@ export async function readEntityTrace(args: {
               releasedFromPayoutId: true,
               role: true,
               status: true,
-              consultantSharePaise: true,
+              expertSharePaise: true,
               platformFeePaise: true,
-              refundedShareAmount: true,
-              currency: true,
-              holdUntil: true,
+              refundedSharePaise: true,
+              holdUntilAt: true,
               paidAt: true,
               createdAt: true,
               updatedAt: true,
-              consultantProfile: {
+              expertProfile: {
                 select: { user: { select: { name: true } } },
               },
               holds: HOLD_SELECT,
@@ -520,8 +741,8 @@ export async function readEntityTrace(args: {
           }),
         (e) => {
           const money = {
-            amountPaise: e.consultantSharePaise,
-            currency: e.currency,
+            amountPaise: e.expertSharePaise,
+            currency: SETTLEMENT_CURRENCY,
           };
           t.addCapped("hold", e.holds, TRACE_ROW_CAP, holdRows);
           return [
@@ -529,8 +750,8 @@ export async function readEntityTrace(args: {
               status: "Earnings recorded",
               ...money,
               detail: join([
-                `${e.role} share for ${e.consultantProfile.user.name}`,
-                `platform fee ${formatCurrencyAmount(Number(e.platformFeePaise), e.currency)}`,
+                `${shareOf(e.role)} share for ${e.expertProfile.user.name}`,
+                `platform fee ${formatCurrencyAmount(Number(e.platformFeePaise), SETTLEMENT_CURRENCY)}`,
               ]),
             }),
             ...makeRow("earnings", e.id, "paid", e.paidAt, {
@@ -539,13 +760,13 @@ export async function readEntityTrace(args: {
               detail: e.payoutId && `payout ${e.payoutId}`,
             }),
             ...makeRow("earnings", e.id, "status", e.updatedAt, {
-              status: `Earnings now ${e.status}`,
+              status: `Earnings now ${enumWords(e.status)}`,
               ...money,
               detail: join([
-                e.holdUntil &&
-                  `held until ${e.holdUntil.toISOString().slice(0, 10)}`,
-                Number(e.refundedShareAmount) > 0 &&
-                  `refunded share ${formatCurrencyAmount(Number(e.refundedShareAmount), e.currency)}`,
+                e.holdUntilAt &&
+                  `held until ${formatOperatorInstant(e.holdUntilAt, "date")}`,
+                Number(e.refundedSharePaise) > 0 &&
+                  `refunded share ${formatCurrencyAmount(Number(e.refundedSharePaise), SETTLEMENT_CURRENCY)}`,
               ]),
             }),
           ];
@@ -571,7 +792,6 @@ export async function readEntityTrace(args: {
               role: true,
               status: true,
               orgSharePaise: true,
-              currency: true,
               createdAt: true,
               updatedAt: true,
               organization: { select: { name: true } },
@@ -580,16 +800,19 @@ export async function readEntityTrace(args: {
             relationLoadStrategy: "join",
           }),
         (e) => {
-          const money = { amountPaise: e.orgSharePaise, currency: e.currency };
+          const money = {
+            amountPaise: e.orgSharePaise,
+            currency: SETTLEMENT_CURRENCY,
+          };
           t.addCapped("hold", e.holds, TRACE_ROW_CAP, holdRows);
           return [
             ...makeRow("earnings", e.id, "created", e.createdAt, {
               status: "Organisation earnings recorded",
               ...money,
-              detail: `${e.role} share for ${e.organization.name}`,
+              detail: `${shareOf(e.role)} share for ${e.organization.name}`,
             }),
             ...makeRow("earnings", e.id, "status", e.updatedAt, {
-              status: `Organisation earnings now ${e.status}`,
+              status: `Organisation earnings now ${enumWords(e.status)}`,
               ...money,
             }),
           ];
@@ -611,17 +834,16 @@ export async function readEntityTrace(args: {
       "payout",
       TRACE_ROW_CAP,
       () =>
-        prisma.consultantPayout.findMany({
+        prisma.expertPayout.findMany({
           where: { id: { in: payoutIds } },
           orderBy: { createdAt: "desc" },
           take,
           select: {
             id: true,
-            amount: true,
-            netAmount: true,
-            currency: true,
+            amountPaise: true,
+            netAmountPaise: true,
             status: true,
-            kind: true,
+            isInstant: true,
             failureReason: true,
             gatewayUtr: true,
             clawbackAmountPaise: true,
@@ -634,15 +856,15 @@ export async function readEntityTrace(args: {
         }),
       (p) => {
         const money = {
-          amountPaise: p.netAmount ?? p.amount,
-          currency: p.currency,
+          amountPaise: p.netAmountPaise ?? p.amountPaise,
+          currency: SETTLEMENT_CURRENCY,
         };
         return [
           ...makeRow("payout", p.id, "created", p.createdAt, {
             status: "Payout created",
             ...money,
             detail: join([
-              p.kind === "INSTANT" ? "instant payout" : "weekly batch",
+              p.isInstant ? "instant payout" : "weekly batch",
               "covers this booking's earnings among others",
             ]),
           }),
@@ -657,10 +879,10 @@ export async function readEntityTrace(args: {
           ...makeRow("payout", p.id, "clawback", p.clawbackInitiatedAt, {
             status: "Payout clawback",
             amountPaise: p.clawbackAmountPaise,
-            currency: p.currency,
+            currency: SETTLEMENT_CURRENCY,
           }),
           ...makeRow("payout", p.id, "status", p.updatedAt, {
-            status: `Payout now ${p.status}`,
+            status: `Payout now ${enumWords(p.status)}`,
             ...money,
             detail: p.failureReason,
           }),
@@ -688,7 +910,6 @@ export async function readEntityTrace(args: {
           select: {
             id: true,
             netPayoutPaise: true,
-            currency: true,
             status: true,
             failureReason: true,
             gatewayUtr: true,
@@ -700,7 +921,10 @@ export async function readEntityTrace(args: {
           },
         }),
       (p) => {
-        const money = { amountPaise: p.netPayoutPaise, currency: p.currency };
+        const money = {
+          amountPaise: p.netPayoutPaise,
+          currency: SETTLEMENT_CURRENCY,
+        };
         return [
           ...makeRow("payout", p.id, "created", p.createdAt, {
             status: "Organisation payout created",
@@ -719,7 +943,7 @@ export async function readEntityTrace(args: {
             detail: p.failureReason,
           }),
           ...makeRow("payout", p.id, "status", p.updatedAt, {
-            status: `Organisation payout now ${p.status}`,
+            status: `Organisation payout now ${enumWords(p.status)}`,
             ...money,
           }),
         ];
@@ -740,7 +964,6 @@ export async function readEntityTrace(args: {
             id: true,
             invoiceNumber: true,
             totalPaise: true,
-            currency: true,
             issuedAt: true,
             creditNotes: {
               select: {
@@ -763,7 +986,7 @@ export async function readEntityTrace(args: {
             makeRow("creditNote", cn.id, "issued", cn.issuedAt, {
               status: `Credit note ${cn.creditNoteNumber}`,
               amountPaise: cn.totalPaise,
-              currency: inv.currency,
+              currency: SETTLEMENT_CURRENCY,
               detail: join([cn.reason, cn.refundId && `refund ${cn.refundId}`]),
             }),
           ),
@@ -771,7 +994,7 @@ export async function readEntityTrace(args: {
         return makeRow("invoice", inv.id, "issued", inv.issuedAt, {
           status: `Invoice ${inv.invoiceNumber}`,
           amountPaise: inv.totalPaise,
-          currency: inv.currency,
+          currency: SETTLEMENT_CURRENCY,
         });
       },
     );
@@ -798,7 +1021,6 @@ export async function readEntityTrace(args: {
             invoiceNumber: true,
             status: true,
             totalPaise: true,
-            displayCurrency: true,
             issuedAt: true,
             paidAt: true,
             createdAt: true,
@@ -807,7 +1029,7 @@ export async function readEntityTrace(args: {
       (inv) => {
         const money = {
           amountPaise: inv.totalPaise,
-          currency: inv.displayCurrency,
+          currency: SETTLEMENT_CURRENCY,
         };
         return [
           ...makeRow(
@@ -816,7 +1038,7 @@ export async function readEntityTrace(args: {
             "issued",
             inv.issuedAt ?? inv.createdAt,
             {
-              status: `Organisation invoice ${inv.invoiceNumber} (now ${inv.status})`,
+              status: `Organisation invoice ${inv.invoiceNumber} (now ${enumWords(inv.status)})`,
               ...money,
               detail: "The payment was billed on this invoice",
             },
@@ -858,7 +1080,7 @@ export async function readEntityTrace(args: {
         }),
       (cn) =>
         makeRow("creditNote", cn.id, "issued", cn.issuedAt ?? cn.createdAt, {
-          status: `Organisation credit note ${cn.creditNoteNumber} (now ${cn.status})`,
+          status: `Organisation credit note ${cn.creditNoteNumber} (now ${enumWords(cn.status)})`,
           amountPaise: cn.totalPaise,
           currency: "INR",
           detail: cn.reason,
@@ -872,9 +1094,8 @@ export async function readEntityTrace(args: {
       const timeline = await getBookingTimeline(A, { kind: "all" });
       const entries = timeline?.entries ?? [];
       const kept = entries.slice(0, TRACE_ROW_CAP);
-      for (const entry of entries) {
-        if (entry.entity === "OCCURRENCE") occurrenceIds.push(entry.entityId);
-      }
+      // From the booking's sessions, not the entries: a hidden row must not hide a session's audit.
+      occurrenceIds.push(...(timeline?.occurrenceIds ?? []));
       t.add(
         "booking",
         kept.flatMap((entry) =>
@@ -884,9 +1105,8 @@ export async function readEntityTrace(args: {
             `${entry.kind}:${entry.id}`,
             new Date(entry.createdAt),
             {
-              status: `${entry.entity} ${entry.from ? `${entry.from} → ` : ""}${entry.to}`,
+              ...bookingTraceStep(entry),
               actor: entry.actor?.name ?? null,
-              detail: entry.reason,
             },
           ),
         ),
@@ -952,7 +1172,7 @@ export async function readEntityTrace(args: {
                   select: {
                     id: true,
                     amountPaise: true,
-                    approved: true,
+                    isApproved: true,
                     createdAt: true,
                     decidedAt: true,
                     voidedAt: true,
@@ -966,16 +1186,24 @@ export async function readEntityTrace(args: {
             }),
           (c) => {
             t.addCapped("support", c.events, CASE_EVENT_CAP, (events) =>
-              events.flatMap((ev) =>
-                makeRow("support", c.id, `event:${ev.id}`, ev.createdAt, {
-                  status: `Case ${c.referenceNumber}: ${ev.kind}`,
-                  actor: ev.actor?.name ?? null,
-                  detail:
-                    ev.fromValue || ev.toValue
-                      ? `${ev.fromValue ?? "—"} → ${ev.toValue ?? "—"}`
-                      : null,
-                }),
-              ),
+              events.flatMap((ev) => {
+                const shown = readableCaseEvent(ev);
+                return makeRow(
+                  "support",
+                  c.id,
+                  `event:${ev.id}`,
+                  ev.createdAt,
+                  {
+                    status: `Case ${c.referenceNumber}: ${enumWords(ev.kind)}`,
+                    actor: ev.actor?.name ?? null,
+                    detail:
+                      shown.summary ??
+                      (shown.fromValue || shown.toValue
+                        ? `${shown.fromValue ?? "—"} → ${shown.toValue ?? "—"}`
+                        : null),
+                  },
+                );
+              }),
             );
             t.addCapped("support", c.recommendations, TRACE_ROW_CAP, (recs) =>
               recs.flatMap((rec) => [
@@ -987,7 +1215,7 @@ export async function readEntityTrace(args: {
                   detail: `case ${c.referenceNumber}`,
                 }),
                 ...makeRow("support", rec.id, "decided", rec.decidedAt, {
-                  status: rec.approved
+                  status: rec.isApproved
                     ? "Recommendation approved"
                     : "Recommendation declined",
                   actor: rec.decidedBy?.name ?? null,
@@ -1019,6 +1247,7 @@ export async function readEntityTrace(args: {
     { targetKind: "OrganizationPayout", ids: orgPayoutIds },
     { targetKind: "SupportCase", ids: caseIds },
     { targetKind: "SupportFinancialRecommendation", ids: recommendationIds },
+    { targetKind: "ParkedCapture", ids: parkedPaymentIds },
   ];
   const opsArms = targets
     .map(({ targetKind, ids }) => ({
@@ -1072,6 +1301,7 @@ export async function readEntityTrace(args: {
           ]
         : []),
       ...caseIds.map((id) => `support-case:${id}`),
+      ...parkedPaymentIds.map(unappliedCaptureKey),
     ];
     if (correlationIds.length > 0) {
       await t.read(
@@ -1098,7 +1328,7 @@ export async function readEntityTrace(args: {
             `event:${ev.id}`,
             ev.createdAt,
             {
-              status: `${ev.category} ${ev.severity}`,
+              status: `${capitalise(enumWords(ev.category))} event (${enumWords(ev.severity)})`,
               detail: ev.message.slice(0, 200),
             },
           ),
@@ -1113,6 +1343,7 @@ export async function readEntityTrace(args: {
     paymentIds: P,
     appointmentId: A,
     userId,
+    customer: payments[0]?.user ?? null,
     sentryHref: sentrySearchHref(args.id),
     rows: mergeTimeline(t.rows),
     sources: t.sourceReports(),
@@ -1123,18 +1354,18 @@ export async function readEntityTrace(args: {
 export async function readTraceCandidates(
   userId: string,
 ): Promise<TraceCandidates | null> {
+  if (!isId(userId)) return null;
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: {
       id: true,
       name: true,
-      Payment: {
+      payments: {
         orderBy: { createdAt: "desc" },
         take: TRACE_PAYMENT_CAP,
         select: {
           id: true,
-          amount: true,
-          currency: true,
+          amountPaise: true,
           paymentStatus: true,
           createdAt: true,
         },
@@ -1156,10 +1387,10 @@ export async function readTraceCandidates(
   return {
     userId: user.id,
     name: user.name,
-    payments: user.Payment.map((p) => ({
+    payments: user.payments.map((p) => ({
       id: p.id,
-      amountPaise: Number(p.amount),
-      currency: p.currency,
+      amountPaise: Number(p.amountPaise),
+      currency: SETTLEMENT_CURRENCY,
       status: p.paymentStatus,
       createdAt: p.createdAt.toISOString(),
     })),

@@ -7,7 +7,7 @@ import {
   isReconcileJob,
   type ReconcileJob,
 } from "@/lib/backoffice/reconcile-jobs";
-import { getMaintenanceState } from "@/lib/maintenance";
+import { assertMoneyEffectMayRun } from "@/lib/backoffice/maintenance-gate";
 import { jobsMayRunHere } from "@/lib/cron/dispatch-refusal";
 import { reconcilePendingRefunds } from "@/scripts/refunds/reconcile-pending-refunds";
 import { reconcilePaymentStatus } from "@/scripts/payments/reconcile-payment-status";
@@ -33,26 +33,19 @@ export const POST = withOpsAction(
           "Reconcile jobs run only on the production deploy; this deploy shares its database.",
         );
       }
-      const { phase } = await getMaintenanceState();
-      if (phase === "DEGRADED" || phase === "OFFLINE") {
-        throw new OpsRefusal(
-          "MAINTENANCE",
-          "Money jobs are paused during maintenance.",
-          503,
-        );
-      }
+      await assertMoneyEffectMayRun("reconcile-console");
       const result = await RUNNERS[job](actor.userId);
       const batch = batchOutcome(job, result);
       const ledger =
         job === "ledgers"
           ? z
-              .object({ summary: ledgerSummarySchema, ok: z.boolean() })
+              .object({ summary: ledgerSummarySchema, isBalanced: z.boolean() })
               .parse(result)
           : null;
       return {
         target: { kind: "ReconcileJob", id: job },
         after: ledger
-          ? { job, reportStatus: ledger.summary.status, ok: ledger.ok }
+          ? { job, reportStatus: ledger.summary.status, ok: ledger.isBalanced }
           : batch
             ? { job, ...batch }
             : { job },
@@ -60,7 +53,7 @@ export const POST = withOpsAction(
         status: ledger
           ? statusFor(
               { success: ledger.summary.status !== "FAILED" },
-              ledger.summary.status === "COMPLETED" && !ledger.ok,
+              ledger.summary.status === "COMPLETED" && !ledger.isBalanced,
             )
           : 200,
       };

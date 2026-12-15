@@ -15,7 +15,6 @@
  * Supported Events:
  *   - payment.captured: Triggers earnings creation
  *   - order.paid: Same as payment.captured
- *   - refund.created: Marks earnings as refunded
  *   - payout.processed: Marks payout as completed
  *   - payout.rejected: Marks payout as failed
  */
@@ -23,7 +22,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { handlePaymentSuccess } from "@/lib/payments/webhooks/handlers";
-import { refundEarnings } from "@/lib/payments/payouts/earnings-service";
 import { handlePayoutWebhook } from "@/lib/payments/payouts/payout-service";
 import { PaymentGateway, EarningStatus } from "@prisma/client";
 
@@ -53,10 +51,9 @@ interface MockWebhookResponse {
 // ============================================
 
 /**
- * This route reaches `handlePaymentSuccess`, `refundEarnings` and
- * `handlePayoutWebhook` with NO signature and NO authentication. The gate is
- * therefore the only thing standing between the open internet and the money
- * pipeline.
+ * This route reaches `handlePaymentSuccess` and `handlePayoutWebhook` with NO
+ * signature and NO authentication. The gate is therefore the only thing
+ * standing between the open internet and the money pipeline.
  *
  * It used to also admit `ALLOW_MOCK_WEBHOOKS === "true"`, which meant a single
  * environment variable — one dashboard toggle, one copied .env line — turned a
@@ -90,19 +87,19 @@ async function handleMockPaymentCaptured(
       include: {
         consultation: {
           include: {
-            consultationPlan: { select: { consultantProfileId: true } },
+            consultationPlan: { select: { expertProfileId: true } },
           },
         },
-        subscription: {
+        mentorship: {
           include: {
-            subscriptionPlan: { select: { consultantProfileId: true } },
+            mentorshipPlan: { select: { expertProfileId: true } },
           },
         },
         webinar: {
-          include: { webinarPlan: { select: { consultantProfileId: true } } },
+          include: { webinarPlan: { select: { expertProfileId: true } } },
         },
         class: {
-          include: { classPlan: { select: { consultantProfileId: true } } },
+          include: { classPlan: { select: { expertProfileId: true } } },
         },
       },
     },
@@ -150,10 +147,10 @@ async function handleMockPaymentCaptured(
     const apt = payment.appointment;
     if (!apt) return "";
     return (
-      apt.consultation?.consultationPlan?.consultantProfileId ||
-      apt.subscription?.subscriptionPlan?.consultantProfileId ||
-      apt.webinar?.webinarPlan?.consultantProfileId ||
-      apt.class?.classPlan?.consultantProfileId ||
+      apt.consultation?.consultationPlan?.expertProfileId ||
+      apt.mentorship?.mentorshipPlan?.expertProfileId ||
+      apt.webinar?.webinarPlan?.expertProfileId ||
+      apt.class?.classPlan?.expertProfileId ||
       ""
     );
   };
@@ -175,28 +172,28 @@ async function handleMockPaymentCaptured(
     await handlePaymentSuccess(
       payment.paymentIntent,
       metadata,
-      payment.amount,
+      payment.amountPaise,
     );
 
     // If release flag is set, immediately mark earnings as READY
     if (release) {
-      const earningsList = await prisma.consultantEarnings.findMany({
+      const earningsList = await prisma.expertEarnings.findMany({
         where: { paymentId: payment.id },
       });
 
       for (const earning of earningsList) {
-        await prisma.consultantEarnings.update({
+        await prisma.expertEarnings.update({
           where: { id: earning.id },
           data: {
             status: EarningStatus.READY,
-            holdUntil: new Date(),
+            holdUntilAt: new Date(),
           },
         });
       }
     }
 
     // Check if earnings were created
-    const earnings = await prisma.consultantEarnings.findFirst({
+    const earnings = await prisma.expertEarnings.findFirst({
       where: { paymentId: payment.id },
     });
 
@@ -224,57 +221,26 @@ async function handleMockPaymentCaptured(
   }
 }
 
-async function handleMockRefund(
-  request: MockWebhookRequest,
+/** Finds the payout the mock names, stamps a provider id on it when it has none, and settles it through the real payout webhook handler. */
+async function settleMockPayout(
+  event: "payout.processed" | "payout.rejected",
+  payoutId: string | undefined,
+  outcome: { status: "COMPLETED" | "FAILED"; reason?: string },
+  message: string,
 ): Promise<MockWebhookResponse> {
-  const { paymentId } = request;
-
-  if (!paymentId) {
-    return {
-      success: false,
-      event: "refund.created",
-      message: "paymentId is required",
-    };
-  }
-
-  const result = await refundEarnings(paymentId);
-
-  return {
-    success: result,
-    event: "refund.created",
-    message: result
-      ? "Earnings marked as refunded"
-      : "Failed to refund earnings (may not exist or already paid)",
-    data: { paymentId },
-  };
-}
-
-async function handleMockPayoutProcessed(
-  request: MockWebhookRequest,
-): Promise<MockWebhookResponse> {
-  const { payoutId } = request;
-
   if (!payoutId) {
-    return {
-      success: false,
-      event: "payout.processed",
-      message: "payoutId is required",
-    };
+    return { success: false, event, message: "payoutId is required" };
   }
 
   // Find payout by ID or providerPayoutId
-  const payout = await prisma.consultantPayout.findFirst({
+  const payout = await prisma.expertPayout.findFirst({
     where: {
       OR: [{ id: payoutId }, { providerPayoutId: payoutId }],
     },
   });
 
   if (!payout) {
-    return {
-      success: false,
-      event: "payout.processed",
-      message: "Payout not found",
-    };
+    return { success: false, event, message: "Payout not found" };
   }
 
   // Use a mock provider payout ID if not set
@@ -282,7 +248,7 @@ async function handleMockPayoutProcessed(
 
   // Update the payout with the mock provider ID if not set
   if (!payout.providerPayoutId) {
-    await prisma.consultantPayout.update({
+    await prisma.expertPayout.update({
       where: { id: payout.id },
       data: { providerPayoutId },
     });
@@ -291,68 +257,33 @@ async function handleMockPayoutProcessed(
   await handlePayoutWebhook(
     PaymentGateway.RAZORPAY,
     providerPayoutId,
-    "COMPLETED",
-    undefined,
+    outcome.status,
+    outcome.reason,
   );
 
-  return {
-    success: true,
-    event: "payout.processed",
-    message: "Payout marked as completed and earnings marked as paid",
-    data: { payoutId: payout.id },
-  };
+  return { success: true, event, message, data: { payoutId: payout.id } };
+}
+
+async function handleMockPayoutProcessed(
+  request: MockWebhookRequest,
+): Promise<MockWebhookResponse> {
+  return settleMockPayout(
+    "payout.processed",
+    request.payoutId,
+    { status: "COMPLETED" },
+    "Payout marked as completed and earnings marked as paid",
+  );
 }
 
 async function handleMockPayoutRejected(
   request: MockWebhookRequest,
 ): Promise<MockWebhookResponse> {
-  const { payoutId } = request;
-
-  if (!payoutId) {
-    return {
-      success: false,
-      event: "payout.rejected",
-      message: "payoutId is required",
-    };
-  }
-
-  const payout = await prisma.consultantPayout.findFirst({
-    where: {
-      OR: [{ id: payoutId }, { providerPayoutId: payoutId }],
-    },
-  });
-
-  if (!payout) {
-    return {
-      success: false,
-      event: "payout.rejected",
-      message: "Payout not found",
-    };
-  }
-
-  const providerPayoutId = payout.providerPayoutId || `mock_pout_${Date.now()}`;
-
-  // Update the payout with the mock provider ID if not set
-  if (!payout.providerPayoutId) {
-    await prisma.consultantPayout.update({
-      where: { id: payout.id },
-      data: { providerPayoutId },
-    });
-  }
-
-  await handlePayoutWebhook(
-    PaymentGateway.RAZORPAY,
-    providerPayoutId,
-    "FAILED",
-    "Mock rejection for testing",
+  return settleMockPayout(
+    "payout.rejected",
+    request.payoutId,
+    { status: "FAILED", reason: "Mock rejection for testing" },
+    "Payout marked as failed",
   );
-
-  return {
-    success: true,
-    event: "payout.rejected",
-    message: "Payout marked as failed",
-    data: { payoutId: payout.id },
-  };
 }
 
 // ============================================
@@ -390,11 +321,6 @@ export async function POST(request: NextRequest) {
         response = await handleMockPaymentCaptured(body);
         break;
 
-      case "refund.created":
-      case "refund.processed":
-        response = await handleMockRefund(body);
-        break;
-
       case "payout.processed":
         response = await handleMockPayoutProcessed(body);
         break;
@@ -407,7 +333,7 @@ export async function POST(request: NextRequest) {
         response = {
           success: false,
           event,
-          message: `Unsupported event: ${event}. Supported: payment.captured, order.paid, refund.created, payout.processed, payout.rejected`,
+          message: `Unsupported event: ${event}. Supported: payment.captured, order.paid, payout.processed, payout.rejected`,
         };
     }
 
@@ -446,11 +372,6 @@ export async function GET() {
           event: "order.paid",
           params: "Same as payment.captured",
           description: "Alias for payment.captured",
-        },
-        {
-          event: "refund.created",
-          params: "paymentId",
-          description: "Marks earnings as refunded",
         },
         {
           event: "payout.processed",

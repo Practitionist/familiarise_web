@@ -2,6 +2,7 @@
  * Video Call Draining & Chat Freeze/Unfreeze for Maintenance Transitions.
  */
 
+import { MeetingEndReason } from "@prisma/client";
 import * as Sentry from "@sentry/nextjs";
 import { transitionOccurrenceCompletion } from "@/lib/booking/transitions";
 import { StreamClient } from "@stream-io/node-sdk";
@@ -20,14 +21,12 @@ import {
   STREAM_CONCURRENCY_LIMIT,
 } from "@/lib/stream/batch";
 import prisma from "@/lib/prisma";
-import { notifyMaintenanceStarted } from "@/lib/novu/service";
-import type { MeetingEndReason } from "@/lib/meetings/end-reasons";
 
 const LIVE_SESSION_WINDOW_MS = 6 * 60 * 60 * 1000;
 const MAX_DRAIN_BATCH = 200;
 const VENDOR_TIMEOUT_MS = 3_000;
 const WORK_BUDGET_MS = 12_000;
-const DRAIN_END_REASON: MeetingEndReason = "maintenance";
+const DRAIN_END_REASON = MeetingEndReason.MAINTENANCE;
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -174,24 +173,6 @@ export async function drainActiveSessions(): Promise<DrainResult> {
     result.errors.push(
       "Offline setup has a remaining backlog; retry activation.",
     );
-
-  if (result.drained > 0) {
-    try {
-      await notifyMaintenanceStarted(
-        {
-          phase: "OFFLINE",
-          reason:
-            "Platform maintenance starting. Active calls may be interrupted.",
-        },
-        {
-          deferAttempt: true,
-          dedupeKey: `maintenance-started:${window.id}`,
-        },
-      );
-    } catch (err) {
-      result.errors.push(`Notification: ${messageOf(err)}`);
-    }
-  }
 
   if (result.errors.length)
     Sentry.captureException(new Error(result.errors[0]), {

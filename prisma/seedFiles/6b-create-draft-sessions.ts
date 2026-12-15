@@ -2,7 +2,7 @@ import prisma from "../../lib/prisma";
 import { config } from "./config";
 
 /**
- * Authored-but-not-live group sessions — WebinarStatus/ClassStatus DRAFT.
+ * Authored-but-not-live group sessions — ScheduledEventStatus DRAFT.
  *
  * A draft is defined by the absence of a session, not by a flag: the authoring
  * route creates the instance without an appointment when no scheduled time was
@@ -23,14 +23,14 @@ export async function createDraftSessions(): Promise<void> {
   );
 
   const webinarPlans = await prisma.webinarPlan.findMany({
-    where: { archivedAt: null, consultantProfileId: { not: null } },
+    where: { archivedAt: null, expertProfileId: { not: null } },
     select: { id: true, maxParticipants: true },
     orderBy: { createdAt: "asc" },
     take: NUM_DRAFT_WEBINARS,
   });
 
   const classPlans = await prisma.classPlan.findMany({
-    where: { archivedAt: null, consultantProfileId: { not: null } },
+    where: { archivedAt: null, expertProfileId: { not: null } },
     select: { id: true },
     orderBy: { createdAt: "asc" },
     take: NUM_DRAFT_CLASSES,

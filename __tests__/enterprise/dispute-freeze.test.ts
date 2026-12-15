@@ -32,16 +32,22 @@ beforeEach(() => {
 });
 
 describe("hasActiveDisputeForAppointment (#1008)", () => {
-  it("queries with the inactive-for-gating set excluded and the appointment relation", async () => {
+  it("queries live disputes, and decided ones still waiting for their figure, on the appointment relation", async () => {
     mockDisputeFindFirst.mockResolvedValue({ id: "d1" });
     const active = await hasActiveDisputeForAppointment("appt1");
     expect(active).toBe(true);
     const where = mockDisputeFindFirst.mock.calls[0][0].where;
     // #1554 — the appointment IS the booking, so its payments are the scope.
     expect(where.payment).toEqual({ appointmentId: "appt1" });
-    // #1019 — terminal verdicts AND a resolved WARNING_CLOSED must not freeze.
-    expect(where.status.notIn).toEqual(DISPUTE_INACTIVE_FOR_GATING);
-    expect(where.status.notIn).toContain("WARNING_CLOSED");
+    // A won or warning-closed dispute does not freeze; a loss or closure does only while its figure is missing.
+    expect(where.OR).toEqual([
+      { status: { notIn: DISPUTE_INACTIVE_FOR_GATING } },
+      {
+        status: { in: ["LOST", "CHARGE_REFUNDED", "CLOSED"] },
+        deductedAmountPaise: null,
+      },
+    ]);
+    expect(DISPUTE_INACTIVE_FOR_GATING).toContain("WARNING_CLOSED");
   });
 
   it("returns false when no live dispute is found", async () => {
@@ -52,8 +58,11 @@ describe("hasActiveDisputeForAppointment (#1008)", () => {
   it("terminal statuses are exactly WON/LOST/CHARGE_REFUNDED/CLOSED", () => {
     // Guards the freeze semantics: a resolved dispute must NOT freeze the
     // appointment or block refunds.
-    expect([...TERMINAL_DISPUTE_STATUSES].sort()).toEqual(
-      ["CHARGE_REFUNDED", "CLOSED", "LOST", "WON"],
-    );
+    expect([...TERMINAL_DISPUTE_STATUSES].sort()).toEqual([
+      "CHARGE_REFUNDED",
+      "CLOSED",
+      "LOST",
+      "WON",
+    ]);
   });
 });

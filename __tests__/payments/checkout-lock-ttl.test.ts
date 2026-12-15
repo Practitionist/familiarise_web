@@ -16,7 +16,7 @@ import { CHECKOUT_LOCK_TTL_MS } from "../../utils/appointmentlock";
 
 describe("CHECKOUT_LOCK_TTL_MS", () => {
   it("sizes every event key to one attempt, never minutes", () => {
-    for (const type of ["SUBSCRIPTION", "WEBINAR", "CLASS"]) {
+    for (const type of ["MENTORSHIP", "WEBINAR", "CLASS"]) {
       expect(CHECKOUT_LOCK_TTL_MS[type]).toBeLessThanOrEqual(60_000);
       // One 25 s attempt plus the 10 s slack checkout renews to.
       expect(CHECKOUT_LOCK_TTL_MS[type]).toBeGreaterThanOrEqual(35_000);

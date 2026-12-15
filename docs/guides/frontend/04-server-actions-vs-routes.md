@@ -22,10 +22,11 @@ It is **"what does the caller need?"**
 
 The second list is the real discriminator, and it is _not_ "called by React vs
 not" — because React can call a route perfectly well.
-`ConsultantVerificationForm` does exactly that, posting `FormData` to
-`/api/verification/documents`. That is the right call: a file upload wants the
-durable, CSRF-guarded, size-limited route boundary, and wants a path that is not
-tied to a generated action id.
+`ConsultantVerificationForm` does exactly that: it asks
+`/api/verification/documents/upload-url` for a signed URL, PUTs the file straight
+to storage, then posts the path to `/api/verification/documents/commit`. That is
+the right call: an upload wants a durable, size-limited route boundary that is
+not tied to a generated action id, and its bytes never pass through a function.
 
 The onboarding steps use server actions, correctly, because they are plain
 mutations from the wizard and the type safety is the point.

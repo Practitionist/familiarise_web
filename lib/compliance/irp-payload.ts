@@ -17,6 +17,7 @@
  * the GSTIN where available, with an alpha→numeric lookup as the fallback.
  */
 
+import { invoiceDateIso } from "@/lib/time/invoice-date";
 import { numericStateCode } from "./state-codes";
 
 interface IrpPayloadLineItem {
@@ -42,10 +43,15 @@ interface IrpPayloadInvoice {
   placeOfSupply: string | null; // buyer state (alpha or numeric)
 }
 
+/** The buyer as the invoice recorded it on the day of issue. */
 interface IrpPayloadBuyer {
-  name: string;
+  name: string | null;
   gstin: string | null;
-  stateCode: string | null; // OrganizationTaxInfo.gstStateCode
+  stateCode: string | null;
+  address1: string | null;
+  address2: string | null;
+  location: string | null;
+  pincode: string | null;
   hsnDefault: string; // OrganizationTaxInfo.hsnDefault
 }
 
@@ -87,12 +93,9 @@ function toRupees(paise: number): number {
   return Math.round(paise) / 100;
 }
 
-// DD/MM/YYYY in UTC — the IRP doc-date format. UTC keeps it deterministic
-// regardless of the cron host TZ.
+// DD/MM/YYYY, the IRP doc-date format, on the India date the PDF prints.
 function formatDocDate(d: Date): string {
-  const dd = String(d.getUTCDate()).padStart(2, "0");
-  const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
-  const yyyy = d.getUTCFullYear();
+  const [yyyy, mm, dd] = invoiceDateIso(d).split("-");
   return `${dd}/${mm}/${yyyy}`;
 }
 
@@ -119,6 +122,12 @@ export function buildIrpPayload(
     return {
       ok: false,
       reason: "buyer GSTIN missing (B2B e-invoice requires it)",
+    };
+  }
+  if (!buyer.name || !buyer.address1 || !buyer.location || !buyer.pincode) {
+    return {
+      ok: false,
+      reason: "buyer legal name or address missing (BuyerDtls requires them)",
     };
   }
   if (!invoice.invoiceNumber) {
@@ -262,6 +271,10 @@ export function buildIrpPayload(
       Gstin: buyer.gstin,
       LglNm: buyer.name,
       Pos: buyerStcd,
+      Addr1: buyer.address1,
+      ...(buyer.address2 ? { Addr2: buyer.address2 } : {}),
+      Loc: buyer.location,
+      Pin: Number(buyer.pincode),
       Stcd: buyerStcd,
     },
     ItemList: itemList,

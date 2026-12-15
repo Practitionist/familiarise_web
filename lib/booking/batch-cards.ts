@@ -5,11 +5,7 @@
 
 import { formatInTimeZone } from "date-fns-tz";
 
-import {
-  effectiveMaxParticipants,
-  getClassCapacity,
-} from "@/lib/events/capacity";
-import { eventRefundWindowHours } from "@/lib/payments/operations/cancellation-policy";
+import { eventCapacityFromCount } from "@/lib/events/capacity";
 import {
   classEnrolmentFrom,
   type ClassEnrolment,
@@ -19,13 +15,11 @@ import {
 export type BatchPhase = "upcoming" | "running" | "completed" | "unscheduled";
 
 export interface BatchCardPlan {
-  price: number;
+  pricePaise: number;
   totalSessions: number;
   sessionsPerWeek: number;
   maxParticipants: number;
   lateJoinUntilSession?: number | null;
-  /** The listing's free-cancellation window; null means the 24-hour default. */
-  refundWindowHours?: number | null;
 }
 
 export interface BatchCardClass {
@@ -35,8 +29,7 @@ export interface BatchCardClass {
   deletedAt?: Date | string | null;
   appointment?: {
     occurrences: (EnrolmentSession & { endsAt: Date | string })[];
-    /** Either the live seats or their count; the seat list excludes the host. */
-    participants?: { userId: string }[];
+    /** Seats taken, host excluded; the public payload never lists who holds them. */
     _count?: { participants: number };
   } | null;
 }
@@ -52,15 +45,13 @@ export interface BatchCard {
   seatsLeft: number;
   isFull: boolean;
   enrolment: ClassEnrolment;
-  /** A seat bought now cancels free until this instant (next session − window); null once past. */
-  freeCancellationUntil: Date | null;
   /** Open for enrolment, not full, and not a draft or cancelled batch. */
   canEnrol: boolean;
   /** For a card that cannot be joined: when the next joinable batch starts. */
   nextBatchStartsAt: Date | null;
 }
 
-const SELLABLE = new Set(["SCHEDULED", "IN_PROGRESS"]);
+const SELLABLE = new Set(["SCHEDULED"]);
 const GONE = new Set(["CANCELLED", "RESCHEDULED"]);
 
 /** "Mondays", "Mondays and Thursdays", or "Varies" when the days drift. */
@@ -81,18 +72,13 @@ function weekdayPattern(starts: Date[], perWeek: number, tz: string) {
     : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
-function seatsFor(cls: BatchCardClass, plan: BatchCardPlan, hostId?: string) {
-  if (cls.appointment?.participants) {
-    const cap = getClassCapacity({
-      classInstance: cls,
-      plan,
-      excludeUserIds: hostId ? [hostId] : [],
-    });
-    return { seatsLeft: cap.remaining, isFull: cap.isFull };
-  }
-  const max = effectiveMaxParticipants(cls, plan);
-  const taken = cls.appointment?._count?.participants ?? 0;
-  return { seatsLeft: Math.max(0, max - taken), isFull: taken >= max };
+function seatsFor(cls: BatchCardClass, plan: BatchCardPlan) {
+  const cap = eventCapacityFromCount({
+    instance: cls,
+    plan,
+    taken: cls.appointment?._count?.participants ?? 0,
+  });
+  return { seatsLeft: cap.remaining, isFull: cap.isFull };
 }
 
 function phaseOf(
@@ -125,7 +111,7 @@ export function deriveBatchCards(
   plan: BatchCardPlan,
   classes: BatchCardClass[],
   now: Date,
-  opts: { timeZone?: string; hostUserId?: string | null } = {},
+  opts: { timeZone?: string } = {},
 ): BatchCard[] {
   const tz = opts.timeZone ?? "UTC";
   const cards = classes
@@ -144,20 +130,13 @@ export function deriveBatchCards(
       const endsAt = ends.at(-1) ?? null;
       const phase = phaseOf(cls, startsAt, endsAt, now);
       const enrolment = classEnrolmentFrom({
-        pricePaise: plan.price,
+        pricePaise: plan.pricePaise,
         N: plan.totalSessions,
         lateJoinUntilSession: plan.lateJoinUntilSession,
         sessions: cls.appointment?.occurrences ?? [],
         now,
       });
-      const seats = seatsFor(cls, plan, opts.hostUserId ?? undefined);
-      const nextAhead = starts.find((d) => d > now);
-      const until = nextAhead
-        ? new Date(
-            nextAhead.getTime() -
-              eventRefundWindowHours(null, plan.refundWindowHours) * 3_600_000,
-          )
-        : null;
+      const seats = seatsFor(cls, plan);
       return {
         classId: cls.id,
         phase,
@@ -170,7 +149,6 @@ export function deriveBatchCards(
           tz,
         ),
         ...seats,
-        freeCancellationUntil: until && until > now ? until : null,
         enrolment,
         canEnrol:
           enrolment.state === "open" &&

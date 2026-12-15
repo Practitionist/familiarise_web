@@ -3,12 +3,50 @@ import { NextRequest, NextResponse } from "next/server";
 import { revalidateTag } from "next/cache";
 import prisma from "@/lib/prisma";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
-import type { UserRole } from "@prisma/client";
+import type { PlatformRole } from "@prisma/client";
 
+import { malformedIdResponse } from "@/lib/api/parse";
 import { getSession } from "@/lib/auth-server";
 import { ANNOUNCEMENTS_TAG } from "@/lib/cache-tags";
+import { assertBodySize } from "@/lib/validation/limits";
+import {
+  END_BEFORE_START_MESSAGE,
+  UpdateAnnouncementSchema,
+} from "@/schemas/announcements";
+import { endsAfterStart } from "@/lib/announcements/announcement-state";
+
 interface RouteParams {
   params: Promise<{ id: string }>;
+}
+
+interface WindowEdit {
+  startDate?: string | null;
+  endDate?: string | null;
+}
+
+/** announcement_date_order holds on the stored dates merged with the edit: a date the edit leaves out is the stored one. */
+function editedWindowEndsAfterStart(
+  edit: WindowEdit,
+  stored: { startDate: Date | null; endDate: Date | null },
+): boolean {
+  const { startDate, endDate } = edit;
+  if (startDate === undefined && endDate === undefined) return true;
+  return endsAfterStart(
+    startDate === undefined ? stored.startDate : startDate,
+    endDate === undefined ? stored.endDate : endDate,
+  );
+}
+
+/** The date columns an edit writes: only the ends it names, `null` clearing one. */
+function windowColumns({ startDate, endDate }: WindowEdit) {
+  return {
+    ...(startDate !== undefined && {
+      startDate: startDate ? new Date(startDate) : null,
+    }),
+    ...(endDate !== undefined && {
+      endDate: endDate ? new Date(endDate) : null,
+    }),
+  };
 }
 
 /**
@@ -26,12 +64,12 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       );
     }
 
-    // Announcements fan out to every user (`notifyGeneralAnnouncement`), so
-    // BACKOFFICE_PERMISSIONS makes them ADMIN-only. The nav already hid the
-    // surface from staff; the route accepted the call regardless.
+    // An announcement can ring every user's bell, so BACKOFFICE_PERMISSIONS
+    // makes them ADMIN-only. The nav already hid the surface from staff; the
+    // route accepted the call regardless.
     if (
       !hasBackofficePermission(
-        session.user.role as UserRole,
+        session.user.role as PlatformRole,
         "announcements.manage",
       )
     ) {
@@ -42,7 +80,23 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     }
 
     const { id } = await params;
-    const body = await request.json();
+    const malformed = malformedIdResponse(id);
+    if (malformed) return malformed;
+    const tooLarge = assertBodySize(request);
+    if (tooLarge) return tooLarge;
+    const parsed = UpdateAnnouncementSchema.safeParse(
+      await request.json().catch(() => null),
+    );
+    if (!parsed.success) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Validation failed",
+          details: parsed.error.issues,
+        },
+        { status: 400 },
+      );
+    }
 
     const existingAnnouncement = await prisma.announcement.findUnique({
       where: { id },
@@ -55,41 +109,22 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       );
     }
 
-    const {
-      title,
-      content,
-      isActive,
-      startDate,
-      endDate,
-      backgroundColor,
-      textColor,
-      linkUrl,
-      linkText,
-    } = body;
-
+    const { startDate, endDate, ...fields } = parsed.data;
+    if (
+      !editedWindowEndsAfterStart({ startDate, endDate }, existingAnnouncement)
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: END_BEFORE_START_MESSAGE,
+          details: [{ path: ["endDate"], message: END_BEFORE_START_MESSAGE }],
+        },
+        { status: 400 },
+      );
+    }
     const announcement = await prisma.announcement.update({
       where: { id },
-      data: {
-        ...(title !== undefined && { title }),
-        ...(content !== undefined && { content }),
-        ...(isActive !== undefined && { isActive }),
-        ...(startDate !== undefined && {
-          startDate:
-            startDate && !isNaN(new Date(startDate).getTime())
-              ? new Date(startDate)
-              : null,
-        }),
-        ...(endDate !== undefined && {
-          endDate:
-            endDate && !isNaN(new Date(endDate).getTime())
-              ? new Date(endDate)
-              : null,
-        }),
-        ...(backgroundColor !== undefined && { backgroundColor }),
-        ...(textColor !== undefined && { textColor }),
-        ...(linkUrl !== undefined && { linkUrl }),
-        ...(linkText !== undefined && { linkText }),
-      },
+      data: { ...fields, ...windowColumns({ startDate, endDate }) },
     });
 
     // Invalidate the cached banner read so the edit shows immediately.
@@ -127,12 +162,12 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
       );
     }
 
-    // Announcements fan out to every user (`notifyGeneralAnnouncement`), so
-    // BACKOFFICE_PERMISSIONS makes them ADMIN-only. The nav already hid the
-    // surface from staff; the route accepted the call regardless.
+    // An announcement can ring every user's bell, so BACKOFFICE_PERMISSIONS
+    // makes them ADMIN-only. The nav already hid the surface from staff; the
+    // route accepted the call regardless.
     if (
       !hasBackofficePermission(
-        session.user.role as UserRole,
+        session.user.role as PlatformRole,
         "announcements.manage",
       )
     ) {
@@ -143,6 +178,8 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     }
 
     const { id } = await params;
+    const malformed = malformedIdResponse(id);
+    if (malformed) return malformed;
 
     const existingAnnouncement = await prisma.announcement.findUnique({
       where: { id },

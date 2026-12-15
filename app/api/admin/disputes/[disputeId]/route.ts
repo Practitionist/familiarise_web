@@ -1,13 +1,17 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
-import { UserRole } from "@prisma/client";
+import { PlatformRole } from "@prisma/client";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
 
-import { requirePrivilegedAuth } from "@/lib/auth-helpers";
+import { malformedIdResponse } from "@/lib/api/parse";
+import { requireBackofficeSurface } from "@/lib/auth-helpers";
+import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
+import { isId } from "@/schemas/common/id";
 
 interface RouteParams {
   params: Promise<{
@@ -15,30 +19,48 @@ interface RouteParams {
   }>;
 }
 
+/** Attendance evidence in words; a session whose call record is not stored yet is pending, never absence. */
+function attendanceSummary(present: number, pending: number): string {
+  const pendingNote =
+    pending > 0
+      ? ` Attendance for ${pending} session(s) is still being read from the call record, so absence cannot be inferred for them yet.`
+      : "";
+  if (present > 0) {
+    return `${present} attendance record(s) across the booking's sessions.${pendingNote}`;
+  }
+  return pending > 0
+    ? pendingNote.trim()
+    : "No attendance was recorded for this booking.";
+}
+
 export async function GET(req: NextRequest, { params }: RouteParams) {
   try {
-    const auth = await requirePrivilegedAuth();
+    const auth = await requireBackofficeSurface("disputes.read");
     if (auth.error) return auth.error;
 
-    const parsedRole = z.nativeEnum(UserRole).safeParse(auth.session.user.role);
+    const parsedRole = z
+      .nativeEnum(PlatformRole)
+      .safeParse(auth.session.user.role);
     const canManageDisputes =
       parsedRole.success &&
       hasBackofficePermission(parsedRole.data, "disputes.manage");
 
     const resolvedParams = await params;
+    const malformed = malformedIdResponse(resolvedParams.disputeId);
+    if (malformed) return malformed;
 
     const dispute = await prisma.dispute.findUnique({
+      relationLoadStrategy: "join",
       where: { id: resolvedParams.disputeId },
       select: {
         id: true,
         disputeId: true,
         amountPaise: true,
-        currency: true,
         status: true,
         reason: true,
         paymentGateway: true,
         paymentId: true,
-        dueBy: true,
+        dueAt: true,
         isChargeRefundable: true,
         ...(canManageDisputes ? { evidence: true } : {}),
         evidenceSubmittedAt: true,
@@ -51,8 +73,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
             id: true,
             paymentIntent: true,
             paymentStatus: true,
-            amount: true,
-            currency: true,
+            amountPaise: true,
             paymentMethod: true,
             createdAt: true,
             // Billing contact details follow the evidence gate.
@@ -65,8 +86,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
             },
             appointment: {
               select: {
-                id: true,
-                appointmentType: true,
+                ...BOOKING_TITLE_SELECT,
                 createdAt: true,
                 occurrences: {
                   where: { deletedAt: null },
@@ -77,12 +97,13 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
                     endsAt: true,
                     completionStatus: true,
                     outcome: true,
-                    attendances: {
-                      select: {
-                        userId: true,
-                        firstJoinedAt: true,
-                        lastLeftAt: true,
+                    meeting: { select: { attendanceSettledAt: true } },
+                    // Stream's settled record: one row per device stay.
+                    presences: {
+                      where: {
+                        meeting: { attendanceSettledAt: { not: null } },
                       },
+                      select: { userId: true },
                     },
                   },
                 },
@@ -110,7 +131,14 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
 
     const appt = dispute.payment?.appointment ?? null;
     const occurrences = appt?.occurrences ?? [];
-    const allAttendances = occurrences.flatMap((o) => o.attendances);
+    // A call whose Stream record is not stored yet says nothing about who attended.
+    const pendingSessions = occurrences.filter(
+      (o) => o.meeting && !o.meeting.attendanceSettledAt,
+    ).length;
+    // One per person per session, however many devices they joined from.
+    const allAttendances = occurrences.flatMap((o) => [
+      ...new Set(o.presences.map((p) => p.userId)),
+    ]);
     const supportCases = appt?.supportCases ?? [];
 
     const mergedSupportThreads = [
@@ -152,10 +180,8 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       attendance: {
         presentCount: allAttendances.length,
         recordsFound: allAttendances.length > 0,
-        summary:
-          allAttendances.length > 0
-            ? `${allAttendances.length} participant attendance telemetry record(s) logged across session occurrences.`
-            : "No meeting attendance telemetry records were recorded for this booking.",
+        pendingSessions,
+        summary: attendanceSummary(allAttendances.length, pendingSessions),
       },
       supportHistory: {
         ticketCount: mergedSupportThreads.length,
@@ -182,11 +208,12 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       : null;
 
     return NextResponse.json({
-      ...dispute,
+      ...withSettlementCurrency(dispute),
       payment: dispute.payment
         ? {
-            ...dispute.payment,
+            ...withSettlementCurrency(dispute.payment),
             appointment: sanitizedAppointment,
+            booking: bookingRefOf(appt),
           }
         : null,
       evidencePack: canManageDisputes ? evidencePack : null,
@@ -215,10 +242,12 @@ export const PATCH = withOpsAction(
   {
     mode: "tx",
     run: async (tx, { body, params }) => {
-      const before = await tx.dispute.findUnique({
-        where: { id: params.disputeId },
-        select: { id: true, assignedToUserId: true, updatedAt: true },
-      });
+      const before = isId(params.disputeId ?? "")
+        ? await tx.dispute.findUnique({
+            where: { id: params.disputeId },
+            select: { id: true, assignedToUserId: true, updatedAt: true },
+          })
+        : null;
       if (!before) throw new OpsRefusal("NOT_FOUND", "Dispute not found", 404);
       if (body.assignedToUserId) {
         const assignee = await tx.user.findFirst({

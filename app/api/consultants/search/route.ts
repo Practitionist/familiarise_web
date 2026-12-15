@@ -22,9 +22,9 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    let canSearch = Boolean(session.user.consultantProfileId);
+    let canSearch = Boolean(session.user.expertProfileId);
     if (!canSearch) {
-      const memberships = await prisma.membership.findMany({
+      const memberships = await prisma.orgMembership.findMany({
         where: {
           userId: session.user.id,
           status: "ACTIVE",
@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
         select: { role: true },
       });
       canSearch = memberships.some((m) =>
-        hasOrgPermission(m.role, "catalog.manage"),
+        hasOrgPermission(m, "catalog.manage"),
       );
     }
 
@@ -49,17 +49,14 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ data: [] });
     }
 
-    const consultants = await prisma.consultantProfile.findMany({
+    const consultants = await prisma.expertProfile.findMany({
       where: {
         deletedAt: null,
         verificationStatus: "VERIFIED",
         ...(excludeId && { id: { not: excludeId } }),
-        user: {
-          OR: [
-            { name: { contains: query, mode: "insensitive" } },
-            { email: { contains: query, mode: "insensitive" } },
-          ],
-        },
+        // By name only: the answer shows a masked address, so a match on the
+        // address itself would confirm what the mask hides.
+        user: { name: { contains: query, mode: "insensitive" } },
       },
       select: {
         id: true,

@@ -26,15 +26,19 @@ import {
   cancelPreviewUrl,
   cancelRefusalFrom,
   readRefundQuoteChanged,
+  refundChangedToast,
   shownQuoteBody,
   type ShownCancelQuote,
 } from "@/lib/appointments/cancel-requote";
+import { FREE_BOOKING_REFUND_LINE } from "@/lib/appointments/payment-display";
+import { codedRefusalToast } from "@/lib/errors/mapping/payment-error-toast-map";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
 import {
   rescheduleTimesTaken,
   takenStartsFrom,
 } from "@/lib/scheduling/allocationMessages";
 import { takenSlotStartsOf } from "@/lib/scheduling/allocationService";
+import type { RescheduleProposeCode } from "@/lib/booking/reschedule-proposals";
 
 interface UseEventActionsOptions {
   appointmentId?: string;
@@ -71,30 +75,28 @@ function reportActionFailure(error: unknown, op: string): void {
 }
 
 /**
- * Which of the three reschedule outcomes happened.
- *
- * They must not read alike: the time is already yours, the consultant has been
- * asked, or nothing was proposed and they will pick. Lifted out of the handler
- * so the branching lives next to the copy it produces rather than inflating a
- * function that also does auth, fetch and error handling.
+ * The reschedule toast. The server's outcome code picks the title and its
+ * sentence is the reason, so a move waiting for acceptance reads as sent.
  */
 function rescheduleOutcomeToast(outcome: {
-  autoConfirmed: boolean;
-  proposedTimes: boolean;
+  code: RescheduleProposeCode | undefined;
+  message: string | undefined;
   sessionsAffected: number;
 }): { title: string; description: string } {
-  if (outcome.autoConfirmed) {
+  if (outcome.code === "AUTO_CONFIRMED") {
     return {
       title: "New time confirmed",
       description: "Your session has been moved. Nothing further is needed.",
     };
   }
-  if (outcome.proposedTimes) {
-    return {
-      title: "Request sent",
-      description:
-        "That time isn't free, so we've asked your consultant to confirm it.",
-    };
+  if (outcome.code === "AWAITING_ANSWER" && outcome.message) {
+    return { title: "Request sent", description: outcome.message };
+  }
+  if (
+    (outcome.code === "NOT_PLACEABLE" || outcome.code === "PROPOSAL_CLOSED") &&
+    outcome.message
+  ) {
+    return { title: "Time not confirmed", description: outcome.message };
   }
   return {
     title: "Ready to reschedule",
@@ -120,9 +122,10 @@ type CancelRefund = {
   rail?: "GATEWAY" | "INTERNAL" | "CREDITS";
 } | null;
 
-function describeRefund(refund: CancelRefund): string {
+function describeRefund(refund: CancelRefund, freeBooking = false): string {
   // A free booking has no money to speak about.
   if (!refund) return "";
+  if (freeBooking) return FREE_BOOKING_REFUND_LINE;
 
   // Branch on what the route SAYS happened, never on the amount: zero is
   // equally "the policy owes nothing", "the balance was already exhausted" and
@@ -235,10 +238,12 @@ export function useEventActions({
     preference?: SlotPreference,
     /** The zone the picker showed, for naming taken times back. */
     displayZone?: string,
+    /** Replays the first answer when the same submission is sent again. */
+    idempotencyKey?: string,
   ): Promise<boolean> => {
     if (!appointmentId) {
       toast({
-        title: "Error",
+        title: "Couldn't open this booking",
         description: "Appointment ID is missing",
         variant: "destructive",
       });
@@ -251,7 +256,7 @@ export function useEventActions({
     try {
       const url =
         type === "Subscription"
-          ? `/api/appointments/${appointmentId}/reschedule?type=SUBSCRIPTION`
+          ? `/api/appointments/${appointmentId}/reschedule?type=MENTORSHIP`
           : `/api/appointments/${appointmentId}/reschedule`;
 
       const payload: Record<string, unknown> = {};
@@ -264,7 +269,10 @@ export function useEventActions({
 
       const response = await fetchWithIdentity(url, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
+        },
         body: Object.keys(payload).length ? JSON.stringify(payload) : undefined,
       });
 
@@ -274,7 +282,8 @@ export function useEventActions({
       )) as {
         sessionsAffected?: number;
         slotsAffected?: number;
-        autoConfirmed?: boolean;
+        outcome?: RescheduleProposeCode;
+        message?: string;
       };
 
       // #448 — show the SESSION count, not the slot count: a 1-hour session is
@@ -285,8 +294,8 @@ export function useEventActions({
 
       toast(
         rescheduleOutcomeToast({
-          autoConfirmed: !!data.autoConfirmed,
-          proposedTimes: !!proposedSlots?.length,
+          code: data.outcome,
+          message: data.message,
           sessionsAffected,
         }),
       );
@@ -314,15 +323,18 @@ export function useEventActions({
       // answer. Toasting a bare "already open" left the user with no way to
       // reach it from the reschedule page they were standing on.
       const alreadyOpen = code === "RESCHEDULE_ALREADY_OPEN";
+      const refused = codedRefusalToast(
+        code,
+        error instanceof Error ? error.message : "Failed to request reschedule",
+        "Couldn't request a reschedule",
+      );
       toast({
         title: alreadyOpen
           ? "You already have a reschedule open"
-          : "Couldn't request reschedule",
+          : refused.title,
         description: alreadyOpen
           ? "Your first request went through — open it to withdraw it or see the new times."
-          : error instanceof Error
-            ? error.message
-            : "Failed to request reschedule",
+          : refused.description,
         // NOT destructive when one is already open: nothing failed. Their first
         // click is sitting there waiting for an answer, and a red toast saying
         // "couldn't" is the wrong story about their own booking.
@@ -356,7 +368,7 @@ export function useEventActions({
   const handleCancelClick = () => {
     if (!appointmentId) {
       toast({
-        title: "Error",
+        title: "Couldn't open this booking",
         description: "Appointment ID is missing",
         variant: "destructive",
       });
@@ -390,7 +402,7 @@ export function useEventActions({
         title: "Appointment cancelled",
         description: [
           `Your ${type.toLowerCase()} "${title}" has been cancelled.`,
-          describeRefund(data.refund ?? null),
+          describeRefund(data.refund ?? null, quote?.freeBooking),
         ]
           .filter(Boolean)
           .join(" "),
@@ -417,15 +429,12 @@ export function useEventActions({
         return true;
       }
       if (requote && appointmentId) {
-        applyRefundRequote(
+        const currency = applyRefundRequote(
           queryClient,
           cancelPreviewUrl(appointmentId),
           requote,
         );
-        toast({
-          title: "The refund has changed",
-          description: "Check the new amount in the dialog and confirm again.",
-        });
+        toast(refundChangedToast(requote, currency));
         return false;
       }
       // A refusal (the session froze, another refund must finish first) is

@@ -171,6 +171,9 @@ describe("deriveConsultantActionItems", () => {
       basePath: CONSULTANT_BASE,
     });
     expect(item.title).toBe("3 requests to answer");
+    expect(item.body).toBe(
+      "Answer new requests and place the sessions learners have paid for.",
+    );
     expect(item.ctaHref).toBe(`${CONSULTANT_BASE}/requests`);
   });
 
@@ -196,6 +199,63 @@ describe("deriveConsultantActionItems", () => {
       "documents-review",
     ]);
   });
+
+  it("adds a collaboration-invite row that links to Collaborations", () => {
+    const [item] = deriveConsultantActionItems({
+      pendingApprovals: 0,
+      collabInvites: 2,
+      upcomingSessions: [],
+      basePath: CONSULTANT_BASE,
+    });
+    expect(item).toMatchObject({
+      key: "collab-invites",
+      severity: "info",
+      title: "2 collaboration invites to answer",
+      ctaHref: `${CONSULTANT_BASE}/collaborations`,
+    });
+  });
+
+  it("adds a review-reply row that opens the Needs reply tab", () => {
+    const [item] = deriveConsultantActionItems({
+      pendingApprovals: 0,
+      reviewsToReply: 1,
+      upcomingSessions: [],
+      basePath: CONSULTANT_BASE,
+    });
+    expect(item).toMatchObject({
+      key: "reviews-reply",
+      severity: "info",
+      title: "1 review awaits your reply",
+      ctaHref: `${CONSULTANT_BASE}/reviews?tab=needs-reply`,
+    });
+  });
+
+  it("keeps both new rows info-level, after the warning rows", () => {
+    const items = deriveConsultantActionItems({
+      pendingApprovals: 1,
+      collabInvites: 1,
+      reviewsToReply: 3,
+      upcomingSessions: [],
+      basePath: CONSULTANT_BASE,
+    });
+    expect(items.map((i) => [i.key, i.severity])).toEqual([
+      ["pending-requests", "warning"],
+      ["collab-invites", "info"],
+      ["reviews-reply", "info"],
+    ]);
+  });
+
+  it("omits both rows at zero", () => {
+    expect(
+      deriveConsultantActionItems({
+        pendingApprovals: 0,
+        collabInvites: 0,
+        reviewsToReply: 0,
+        upcomingSessions: [],
+        basePath: CONSULTANT_BASE,
+      }),
+    ).toEqual([]);
+  });
 });
 
 describe("deriveConsulteeActionItems", () => {
@@ -209,6 +269,16 @@ describe("deriveConsulteeActionItems", () => {
     expect(item.severity).toBe("critical");
     expect(item.title).toContain("₹1,240");
     expect(item.ctaHref).toBe(`${CONSULTEE_BASE}/payments?tab=needs-you`);
+  });
+
+  it("writes the outstanding total in paise like the rows under it", () => {
+    const [item] = deriveConsulteeActionItems({
+      pendingPaymentCount: 2,
+      pendingPaymentTotalPaise: 578_090,
+      upcomingSessions: [],
+      basePath: CONSULTEE_BASE,
+    });
+    expect(item.title).toBe("2 payments are outstanding (₹5,780.90)");
   });
 
   it("omits the amount when it isn't known", () => {

@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
+import { memberRoleLabel } from "@/lib/labels/org-labels";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
 import { transitionMembership } from "@/lib/enterprise/transitions";
 import { revokeOrgManagedUserSessions } from "@/lib/sso/session-sweeps";
@@ -21,40 +22,35 @@ import {
 } from "@/lib/enterprise/membership-guards";
 import { releaseSeatsForTerminatedAssignments } from "@/lib/api/organizations/seat-count";
 import { recomputeConsultantIsIndependent } from "@/lib/api/organizations/membership-transitions";
-import {
-  notifyCollaboratorWithdrawn,
-  notifyOrgExpertRemoved,
-} from "@/lib/novu/service";
+import { notifyOrgExpertRemoved } from "@/lib/novu/service";
 import { notifyOrgMemberRemoved } from "@/lib/novu/org-workflows";
 import { attemptTrigger, type StagedTrigger } from "@/lib/novu";
 import type { OrgExpertRemovedPayload } from "@/lib/novu/workflows";
 import { goHref } from "@/lib/dashboard/go";
 import {
   attemptOnboardingEmail,
-  EMAIL_BUDGET_MS,
   stageOrgMembershipChangedEmail,
   type StagedOnboardingEmail,
 } from "@/lib/email";
-import { sendCollaboratorWithdrawnEmail } from "@/lib/email/senders/collaborators";
 import { scheduleAfter } from "@/lib/api/after-safe";
-
 import {
-  enqueueCollaboratorRevocationRetry,
-  enqueueOrgMemberRevocationRetry,
-} from "@/lib/stream/access-revocation";
-import { transitionParticipant } from "@/lib/booking/participants";
+  afterCollaborationEnded,
+  endCollaboration,
+  type EndedCollaboration,
+} from "@/lib/collaborators/ending";
+import { enqueueOrgMemberRevocationRetry } from "@/lib/stream/access-revocation";
 import { getAppUrl } from "@/lib/url";
-import {
-  revokeCollaboratorAccess,
-  type PlanType,
-} from "@/lib/collaborators/service";
 
 export interface RemoveMemberInput {
   orgId: string;
   memberId: string;
   actor:
-    | { membershipId: string; role: GuardedMembership["role"] }
-    | { kind: "self"; membershipId: string; role: GuardedMembership["role"] };
+    | { orgMembershipId: string; role: GuardedMembership["role"] }
+    | {
+        kind: "self";
+        orgMembershipId: string;
+        role: GuardedMembership["role"];
+      };
   actorUserId: string;
   force: boolean;
   releaseActiveSeats?: boolean;
@@ -62,23 +58,13 @@ export interface RemoveMemberInput {
 
 export type RemoveMemberResult = { removed: boolean };
 
-interface RevokedOrgCollaboration {
-  collaboratorId: string;
-  planType: PlanType;
-  planId: string;
-  planTitle: string;
-  collaboratorName: string;
-  role: string;
-  revenueShareBps: number;
-  hostUserId: string | null;
-}
-
 interface PostCommit {
   removedUserId: string | null;
   expertNotice: { userId: string; payload: OrgExpertRemovedPayload } | null;
   memberBells: StagedTrigger[];
   email: StagedOnboardingEmail | null;
-  revokedCollaborations: RevokedOrgCollaboration[];
+  /** The member's collaborations on this organisation's plans, ended with the removal. */
+  endedCollaborations: EndedCollaboration[];
   endedSessions: EndedSessions[];
 }
 
@@ -89,7 +75,7 @@ async function validateSelfLeaveObligations(
   now: Date,
 ): Promise<RemovalObligations> {
   if (
-    input.actor.membershipId !== input.memberId ||
+    input.actor.orgMembershipId !== input.memberId ||
     current.userId !== input.actorUserId
   ) {
     throw Object.assign(new Error("Cannot leave on behalf of another member"), {
@@ -115,99 +101,37 @@ async function validateSelfLeaveObligations(
   return obligations;
 }
 
-async function collectAndCancelOrgCollaborations(
+/** Ends the member's invitations and team places on this organisation's plans. */
+async function endOrgCollaborations(
   tx: Tx,
   orgId: string,
   userId: string,
-  now: Date,
-): Promise<RevokedOrgCollaboration[]> {
-  if (!tx.collaborator?.findMany) return [];
-  const orgCollabs = await tx.collaborator.findMany({
+  endedByUserId: string,
+): Promise<EndedCollaboration[]> {
+  const rows = await tx.collaborator.findMany({
     where: {
       status: { in: ["PENDING", "ACCEPTED"] },
-      consultantProfile: { userId },
+      expertProfile: { userId },
       OR: [
         { webinarPlan: { organizationId: orgId } },
         { classPlan: { organizationId: orgId } },
       ],
     },
-    include: {
-      consultantProfile: {
-        select: { user: { select: { name: true, email: true } } },
-      },
-      webinarPlan: {
-        select: {
-          id: true,
-          title: true,
-          consultantProfile: {
-            select: {
-              user: { select: { id: true, name: true, email: true } },
-            },
-          },
-        },
-      },
-      classPlan: {
-        select: {
-          id: true,
-          title: true,
-          consultantProfile: {
-            select: {
-              user: { select: { id: true, name: true, email: true } },
-            },
-          },
-        },
-      },
-    },
+    select: { id: true },
+    orderBy: { id: "asc" },
   });
-  if (orgCollabs.length === 0) return [];
-
-  await tx.collaborator.updateMany({
-    where: {
-      id: { in: orgCollabs.map((c) => c.id) },
-      status: { in: ["PENDING", "ACCEPTED"] },
-    },
-    data: { status: "REMOVED" },
-  });
-  // Through the participant map, so a REFUNDED seat stays terminal.
-  await transitionParticipant(
-    tx,
-    {
-      userId,
-      role: "COLLABORATOR",
-      appointment: {
-        deletedAt: null,
-        occurrences: {
-          some: { startsAt: { gt: now }, deletedAt: null },
-        },
-        OR: [
-          { webinar: { webinarPlan: { organizationId: orgId } } },
-          { class: { classPlan: { organizationId: orgId } } },
-        ],
-      },
-    },
-    "CANCELLED",
-  );
-
-  const revoked: RevokedOrgCollaboration[] = [];
-  for (const c of orgCollabs) {
-    const plan = c.webinarPlan ?? c.classPlan;
-    if (!plan) continue;
-    const planType: PlanType = c.webinarPlan ? "webinar" : "class";
-    revoked.push({
-      collaboratorId: c.id,
-      planType,
-      planId: plan.id,
-      planTitle: plan.title,
-      collaboratorName:
-        c.consultantProfile.user.name ??
-        c.consultantProfile.user.email ??
-        "Collaborator",
-      role: String(c.role),
-      revenueShareBps: c.revenueShareBps,
-      hostUserId: plan.consultantProfile?.user.id ?? null,
+  const ended: EndedCollaboration[] = [];
+  for (const { id } of rows) {
+    // The member hears of the removal itself; only the host hears of each plan.
+    const one = await endCollaboration(tx, {
+      collaboratorId: id,
+      to: "REMOVED",
+      endedByUserId,
+      notice: { event: "WITHDRAWN" },
     });
+    if (one) ended.push(one);
   }
-  return revoked;
+  return ended;
 }
 
 async function removeInTx(
@@ -215,7 +139,7 @@ async function removeInTx(
   input: RemoveMemberInput,
 ): Promise<PostCommit & RemoveMemberResult> {
   const { orgId, memberId, actor, actorUserId, force } = input;
-  const current = await tx.membership.findFirst({
+  const current = await tx.orgMembership.findFirst({
     where: { id: memberId, organizationId: orgId },
   });
   if (!current) {
@@ -228,7 +152,7 @@ async function removeInTx(
       expertNotice: null,
       memberBells: [],
       email: null,
-      revokedCollaborations: [],
+      endedCollaborations: [],
       endedSessions: [],
     };
   }
@@ -245,7 +169,7 @@ async function removeInTx(
       membership: current,
       actor: {
         kind: "member",
-        membershipId: actor.membershipId,
+        orgMembershipId: actor.orgMembershipId,
         role: actor.role,
       },
       force,
@@ -262,20 +186,20 @@ async function removeInTx(
   const endedSessions = isSelfLeave
     ? []
     : (await revokeOrgManagedUserSessions(tx, orgId, current.userId)).ended;
-  if (current.role === "EXPERT" && current.consultantProfileId) {
-    await recomputeConsultantIsIndependent(tx, current.consultantProfileId);
+  if (current.persona === "EXPERT" && current.expertProfileId) {
+    await recomputeConsultantIsIndependent(tx, current.expertProfileId);
   }
 
-  const revokedCollaborations = await collectAndCancelOrgCollaborations(
+  const endedCollaborations = await endOrgCollaborations(
     tx,
     orgId,
     current.userId,
-    now,
+    actorUserId,
   );
 
   const terminated = await tx.programAssignment.updateMany({
     where: {
-      membershipId: memberId,
+      orgMembershipId: memberId,
       periodEnd: { gte: now },
       status: { in: ["ACTIVE", "PAUSED"] },
     },
@@ -286,15 +210,16 @@ async function removeInTx(
   await tx.orgAuditLog.create({
     data: {
       organizationId: orgId,
-      actorMembershipId: actor.membershipId,
-      targetMembershipId: memberId,
+      actorOrgMembershipId: actor.orgMembershipId,
+      targetOrgMembershipId: memberId,
       category: "MEMBER",
       action: AUDIT_ACTIONS.MEMBER.MEMBER_REMOVED,
       description: isSelfLeave
         ? "Member left the organization"
-        : `Removed member ${memberId}`,
+        : `Removed a ${memberRoleLabel(current.role, current.persona)} from the organization`,
       details: {
         role: current.role,
+        persona: current.persona,
         previousStatus: current.status,
         assignmentsTerminated: terminated.count,
         ...(isSelfLeave && { selfLeave: true }),
@@ -308,9 +233,10 @@ async function removeInTx(
     organizationId: orgId,
     eventType: "member.removed",
     payload: {
-      membershipId: memberId,
+      orgMembershipId: memberId,
       userId: current.userId,
       role: current.role,
+      persona: current.persona,
       previousStatus: current.status,
     },
   });
@@ -330,35 +256,35 @@ async function removeInTx(
       expertNotice: null,
       memberBells: [],
       email: null,
-      revokedCollaborations,
+      endedCollaborations,
       endedSessions,
     };
   }
   const actorName = actorUser?.name ?? actorUser?.email ?? "An operator";
   const dashboardUrl =
-    current.role === "EXPERT"
+    current.persona === "EXPERT"
       ? `${getAppUrl()}${goHref("expert")}`
       : "/dashboard";
   const email = await stageOrgMembershipChangedEmail(
     {
       userId: current.userId,
-      membershipId: memberId,
+      orgMembershipId: memberId,
       kind: "REMOVED",
       orgName: org.name,
-      roleBefore: current.role,
+      roleBefore: memberRoleLabel(current.role, current.persona),
       actorName,
       dashboardUrl,
     },
     tx,
   );
 
-  if (current.role === "EXPERT") {
+  if (current.persona === "EXPERT") {
     return {
       removed: true,
       removedUserId: current.userId,
       email,
       memberBells: [],
-      revokedCollaborations,
+      endedCollaborations,
       endedSessions,
       expertNotice: {
         userId: current.userId,
@@ -390,42 +316,9 @@ async function removeInTx(
     expertNotice: null,
     memberBells,
     email,
-    revokedCollaborations,
+    endedCollaborations,
     endedSessions,
   };
-}
-
-async function dispatchRevokedCollaborationNotices(
-  revokedCollaborations: Awaited<
-    ReturnType<typeof removeInTx>
-  >["revokedCollaborations"],
-): Promise<void> {
-  for (const c of revokedCollaborations) {
-    if (!c.hostUserId) continue;
-    const hostUserId = c.hostUserId;
-    const dashboardUrl = `${getAppUrl()}${goHref("expert", "collaborations")}`;
-    await scheduleAfter(async () => {
-      await notifyCollaboratorWithdrawn(hostUserId, {
-        collaboratorName: c.collaboratorName,
-        planTitle: c.planTitle,
-        planType: c.planType,
-        dashboardUrl,
-      }).catch((e) => Sentry.captureException(e));
-      await sendCollaboratorWithdrawnEmail(
-        {
-          recipientUserId: hostUserId,
-          actorName: c.collaboratorName,
-          collaboratorName: c.collaboratorName,
-          planTitle: c.planTitle,
-          planType: c.planType,
-          role: c.role,
-          revenueShareBps: c.revenueShareBps,
-          collaboratorId: c.collaboratorId,
-        },
-        EMAIL_BUDGET_MS.REQUEST,
-      ).catch((e) => Sentry.captureException(e));
-    }, "org.member-removal.collaborator-withdrawn");
-  }
 }
 
 async function revokeRemovedMemberStream(
@@ -495,24 +388,12 @@ export async function removeMember(
       if (staged) await attemptOnboardingEmail(staged);
     }, "org.member-removal.onboarding-email");
   }
+  await afterCollaborationEnded(
+    result.endedCollaborations,
+    "org.member-removal.collaborator-withdrawn",
+  );
   if (result.removedUserId) {
-    const removedUserId = result.removedUserId;
-    for (const c of result.revokedCollaborations) {
-      const { success } = await revokeCollaboratorAccess(
-        c.planType,
-        c.planId,
-        removedUserId,
-      );
-      if (!success) {
-        await enqueueCollaboratorRevocationRetry(
-          c.planType,
-          c.planId,
-          removedUserId,
-        );
-      }
-    }
-    await dispatchRevokedCollaborationNotices(result.revokedCollaborations);
-    await revokeRemovedMemberStream(input.orgId, removedUserId);
+    await revokeRemovedMemberStream(input.orgId, result.removedUserId);
   }
   return { removed: result.removed };
 }

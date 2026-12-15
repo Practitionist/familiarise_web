@@ -79,8 +79,8 @@ const THREAD_METADATA_SELECT = {
       consultation: {
         select: { consultationPlan: { select: { title: true } } },
       },
-      subscription: {
-        select: { subscriptionPlan: { select: { title: true } } },
+      mentorship: {
+        select: { mentorshipPlan: { select: { title: true } } },
       },
       webinar: { select: { webinarPlan: { select: { title: true } } } },
       class: { select: { classPlan: { select: { title: true } } } },
@@ -158,15 +158,14 @@ export async function GET(
           lastMessageAt: t.lastMessageAt ?? t.createdAt,
           resolvedAt: t.resolvedAt,
           canCorrespond:
-            permission !== null &&
-            hasOrgPermission(access.member.role, permission),
+            permission !== null && hasOrgPermission(access.member, permission),
           member: t.requester,
           appointment: {
             appointmentType: t.appointment?.appointmentType,
             startsAt: t.appointment?.occurrences[0]?.startsAt ?? null,
             planTitle:
               t.appointment?.consultation?.consultationPlan?.title ??
-              t.appointment?.subscription?.subscriptionPlan?.title ??
+              t.appointment?.mentorship?.mentorshipPlan?.title ??
               t.appointment?.webinar?.webinarPlan?.title ??
               t.appointment?.class?.classPlan?.title ??
               null,

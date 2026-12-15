@@ -65,7 +65,7 @@ jest.mock("../../lib/prisma", () => ({
         )
         .slice(0, typeof limit === "number" ? limit : 0);
     },
-    failedEmail: {
+    emailOutbox: {
       findFirst: (q: Parameters<typeof firstEmail>[0]) => firstEmail(q),
       updateMany: (q: {
         where: { entityRef: string };

@@ -13,9 +13,9 @@ import { RequestsInbox } from "@/components/dashboard/shared/requests/RequestsIn
  */
 export function RequestsClient({
   orgId,
-  consultantProfileId,
-}: Readonly<{ orgId: string; consultantProfileId: string }>) {
+  expertProfileId: consultantProfileId,
+}: Readonly<{ orgId: string; expertProfileId: string }>) {
   return (
-    <RequestsInbox consultantProfileId={consultantProfileId} orgScope={orgId} />
+    <RequestsInbox expertProfileId={consultantProfileId} orgScope={orgId} />
   );
 }

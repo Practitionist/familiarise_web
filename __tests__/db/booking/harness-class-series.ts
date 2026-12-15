@@ -11,6 +11,12 @@ const DAY_MS = 24 * HOUR_MS;
 
 export type ClassShape = { price: number; sessions: number; delivered: number };
 
+/** A class seat's stored sale: `count` sessions, the last `count` of the class's `total`. */
+export const soldSessions = (count: number, total = count) => ({
+  sessionsPurchased: count,
+  sessionsSold: Array.from({ length: count }, (_, i) => total - count + i + 1),
+});
+
 /** Ten sessions at ₹100, three already delivered: the exit right needs 3 misses. */
 export const CLASS_UNDER_WAY: ClassShape = {
   price: 10_000,
@@ -24,9 +30,9 @@ export async function seedClassUnderWay(host: SeededHost, shape: ClassShape) {
   const plan = await prisma.classPlan.create({
     data: {
       title: `Database tier class ${randomUUID().slice(0, 8)}`,
-      price: BigInt(shape.price),
+      pricePaise: BigInt(shape.price),
       totalSessions: shape.sessions,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     },
   });
   const cls = await prisma.class.create({
@@ -46,7 +52,7 @@ export async function seedClassUnderWay(host: SeededHost, shape: ClassShape) {
         startsAt,
         endsAt: new Date(startsAt.getTime() + HOUR_MS),
         isTentative: false,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         completionStatus: i < shape.delivered ? "COMPLETED" : "SCHEDULED",
       },
     });
@@ -56,7 +62,7 @@ export async function seedClassUnderWay(host: SeededHost, shape: ClassShape) {
     data: {
       appointmentId: appointment.id,
       userId: host.userId,
-      role: "CONSULTANT",
+      role: "EXPERT",
       status: "CONFIRMED",
     },
   });
@@ -72,9 +78,9 @@ export async function seatClassBuyer(
   const boughtAt = new Date(Date.now() - 20 * DAY_MS);
   const payment = await prisma.payment.create({
     data: {
-      amount: BigInt(shape.price),
-      originalAmount: BigInt(shape.price),
-      paymentMethod: "card",
+      amountPaise: BigInt(shape.price),
+      originalAmountPaise: BigInt(shape.price),
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",
@@ -89,10 +95,10 @@ export async function seatClassBuyer(
     data: {
       appointmentId: cls.appointmentId,
       userId: buyer.userId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: "CONFIRMED",
       paymentId: payment.id,
-      sessionsPurchased: shape.sessions,
+      ...soldSessions(shape.sessions),
       createdAt: boughtAt,
     },
   });
@@ -104,8 +110,8 @@ export async function hostCancels(host: SeededHost, appointmentId: string) {
   sessionUser.current = {
     id: host.userId,
     role: "CONSULTANT",
-    consultantProfileId: host.consultantProfileId,
-    consulteeProfileId: null,
+    expertProfileId: host.expertProfileId,
+    learnerProfileId: null,
     name: "Host",
   };
   const res = await cancel(
@@ -120,4 +126,41 @@ export async function hostCancels(host: SeededHost, appointmentId: string) {
     { params: Promise.resolve({ appointmentId }) },
   );
   return { status: res.status, body: (await res.json()) as unknown };
+}
+
+/** A verified host's two-session class at `price`, both sessions ahead, that admits a late joiner until session 2. */
+export async function seedLateJoinClass(host: SeededHost, price: number) {
+  await prisma.expertProfile.update({
+    where: { id: host.expertProfileId },
+    data: { verificationStatus: "VERIFIED" },
+  });
+  const cls = await seedClassUnderWay(host, {
+    price,
+    sessions: 2,
+    delivered: 0,
+  });
+  const { classPlanId } = await prisma.class.findUniqueOrThrow({
+    where: { id: cls.classId },
+    select: { classPlanId: true },
+  });
+  await prisma.classPlan.update({
+    where: { id: classPlanId },
+    data: { lateJoinUntilSession: 2 },
+  });
+  return { ...cls, classPlanId };
+}
+
+/** The checkout body that buys a seat on `cls`. */
+export function classCheckoutInput(
+  cls: { classPlanId: string; classId: string },
+  key: string,
+) {
+  return {
+    appointmentType: "CLASS" as const,
+    planId: cls.classPlanId,
+    eventId: cls.classId,
+    paymentGateway: "RAZORPAY" as const,
+    clientIdempotencyKey: key,
+    consumerStateCode: "29",
+  };
 }

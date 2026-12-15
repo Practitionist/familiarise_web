@@ -140,7 +140,7 @@ export function buildWeeklyOverlapWhere(
   excludeId?: string,
 ): Prisma.AvailabilityWindowWeeklyWhereInput {
   const baseWhere: Prisma.AvailabilityWindowWeeklyWhereInput = {
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     ...(excludeId ? { id: { not: excludeId } } : {}),
   };
 

@@ -13,7 +13,7 @@ const halfHour = (d: Date, n = 1) => new Date(d.getTime() + n * 30 * 60_000);
 
 function txWithCustomRows(rows: { startsAt: Date; endsAt: Date }[]): Tx {
   return {
-    consultantProfile: {
+    expertProfile: {
       findUnique: async () => ({ scheduleType: "CUSTOM", deletedAt: null }),
     },
     availabilityWindowWeekly: { findMany: async () => [] },

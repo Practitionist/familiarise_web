@@ -14,19 +14,15 @@ import {
 import type { Tx } from "@/lib/prisma";
 import { buildOccurrenceForWindow } from "@/lib/appointments/occurrences";
 import { firstCycleWindow, purchaseTermsOf } from "@/lib/booking/entitlement";
-import {
-  liveParticipant,
-  recordParticipants,
-} from "@/lib/booking/participants";
+import { recordParticipants } from "@/lib/booking/participants";
 import { appendCreationHistory } from "@/lib/booking/transitions";
-import {
-  isOrgFundedPaymentMethod,
-  seatPayerOrganizationId,
-} from "@/lib/data/org-sponsored-seats";
+import { seatPayerOrganizationId } from "@/lib/data/org-sponsored-seats";
+import { isOrgFundedLegs } from "@/lib/payments/org-funded";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
 import { getClassCapacity, getWebinarCapacity } from "@/lib/events/capacity";
 import { reportSentryError } from "@/lib/observability/report";
 import { resolveSchedulingTimezone } from "@/lib/scheduling/schedulingTimezone";
+import { seatHoldingParticipant } from "@/utils/scheduling-engine/occupancyPolicy";
 import type { PaymentWithUser } from "./staged-emails";
 
 export interface ConsultationData {
@@ -34,8 +30,10 @@ export interface ConsultationData {
   startsAt: string;
   endsAt: string;
   notes?: string;
-  consulteeProfileId: string;
+  learnerProfileId: string;
   userId: string;
+  /** The plan price the order was placed at, from the captured payment. */
+  agreedPricePaise: number;
 }
 
 export interface SubscriptionData {
@@ -45,7 +43,7 @@ export interface SubscriptionData {
   schedulingPeriodStartsAt?: string;
   schedulingPeriodEndsAt?: string;
   notes?: string;
-  consulteeProfileId: string;
+  learnerProfileId: string;
   userId: string;
 }
 
@@ -68,6 +66,18 @@ export class RecoveryAlreadyDoneError extends Error {
   }
 }
 
+/** Thrown when a recovery finds the capture refunded, marked for refund or disputed. */
+export class RecoveryRefusedError extends Error {
+  readonly code = "PAYMENT_RETURNED" as const;
+  readonly httpStatus = 409 as const;
+  constructor(paymentId: string) {
+    super(
+      `Payment ${paymentId} has a refund, an owed-refund marker or an open or lost dispute, so it cannot be booked.`,
+    );
+    this.name = "RecoveryRefusedError";
+  }
+}
+
 export async function createAppointmentFromWebhook(
   tx: Tx,
   metadata: Record<string, string>,
@@ -84,18 +94,25 @@ export async function createAppointmentFromWebhook(
     notes,
   } = metadata;
 
-  if (!payment.user.consulteeProfile) {
+  if (!payment.user.learnerProfile) {
     throw new Error("User profile not found for payment");
   }
 
-  const consulteeProfileId = payment.user.consulteeProfile.id;
+  const learnerProfileId = payment.user.learnerProfile.id;
   const userId = payment.user.id;
 
   let appointment;
-  const seatOrg = seatPayerOrganizationId(
-    payment.organizationId,
-    isOrgFundedPaymentMethod(payment.paymentMethod),
-  );
+  /** An event seat carries the org only when the org's money paid for it. */
+  const seatOrg = async () =>
+    seatPayerOrganizationId(
+      payment.organizationId,
+      isOrgFundedLegs(
+        await tx.paymentLeg.findMany({
+          where: { paymentId: payment.id },
+          select: { source: true },
+        }),
+      ),
+    );
 
   switch (appointmentType) {
     case AppointmentsType.CONSULTATION:
@@ -104,11 +121,12 @@ export async function createAppointmentFromWebhook(
         startsAt,
         endsAt,
         notes,
-        consulteeProfileId,
+        learnerProfileId,
         userId,
+        agreedPricePaise: payment.originalAmountPaise,
       });
       break;
-    case AppointmentsType.SUBSCRIPTION:
+    case AppointmentsType.MENTORSHIP:
       console.warn(
         JSON.stringify({
           event: "legacy_subscription_creation",
@@ -126,7 +144,7 @@ export async function createAppointmentFromWebhook(
         schedulingPeriodStartsAt,
         schedulingPeriodEndsAt,
         notes,
-        consulteeProfileId,
+        learnerProfileId,
         userId,
       });
       break;
@@ -134,14 +152,14 @@ export async function createAppointmentFromWebhook(
       appointment = await createWebinar(tx, {
         eventId,
         userId,
-        organizationId: seatOrg,
+        organizationId: await seatOrg(),
       });
       break;
     case AppointmentsType.CLASS:
       appointment = await createClass(tx, {
         eventId,
         userId,
-        organizationId: seatOrg,
+        organizationId: await seatOrg(),
       });
       break;
     default:
@@ -170,22 +188,22 @@ async function createConsultation(tx: Tx, data: ConsultationData) {
     data: {
       consultationPlanId: data.planId,
       status: AppointmentStatus.PENDING,
-      requestedById: data.consulteeProfileId,
+      requestedById: data.learnerProfileId,
       requestNotes: data.notes,
       bookingSource: "DIRECT_CHECKOUT",
+      agreedPricePaise: data.agreedPricePaise,
     },
     include: {
       consultationPlan: {
         select: {
-          consultantProfileId: true,
-          consultantProfile: { select: { userId: true } },
+          expertProfileId: true,
+          expertProfile: { select: { userId: true } },
         },
       },
     },
   });
 
-  const consultantUserId =
-    consultation.consultationPlan.consultantProfile?.userId;
+  const consultantUserId = consultation.consultationPlan.expertProfile?.userId;
   if (!consultantUserId) {
     throw new Error(
       "Consultation plan has no consultant user; cannot create booking",
@@ -195,7 +213,7 @@ async function createConsultation(tx: Tx, data: ConsultationData) {
   const occurrence = buildOccurrenceForWindow({
     startsAt: new Date(data.startsAt),
     endsAt: new Date(data.endsAt),
-    consultantProfileId: consultation.consultationPlan.consultantProfileId,
+    expertProfileId: consultation.consultationPlan.expertProfileId,
     isTentative: false,
   });
 
@@ -206,8 +224,8 @@ async function createConsultation(tx: Tx, data: ConsultationData) {
       occurrences: { create: occurrence },
       participants: {
         create: [
-          { userId: consultantUserId, role: "CONSULTANT", status: "CONFIRMED" },
-          { userId: data.userId, role: "CONSULTEE", status: "CONFIRMED" },
+          { userId: consultantUserId, role: "EXPERT", status: "CONFIRMED" },
+          { userId: data.userId, role: "LEARNER", status: "CONFIRMED" },
         ],
       },
     },
@@ -230,16 +248,16 @@ async function createConsultation(tx: Tx, data: ConsultationData) {
 }
 
 async function createSubscription(tx: Tx, data: SubscriptionData) {
-  const plan = await tx.subscriptionPlan.findUnique({
+  const plan = await tx.mentorshipPlan.findUnique({
     where: { id: data.planId },
     include: {
-      consultantProfile: { select: { user: { select: { timezone: true } } } },
+      expertProfile: { select: { user: { select: { timezone: true } } } },
     },
   });
   if (!plan) throw new Error("Subscription plan not found");
 
   const schedulingTimezone = resolveSchedulingTimezone(
-    plan.consultantProfile?.user?.timezone,
+    plan.expertProfile?.user?.timezone,
   );
   const { start: startDate, end: endDate } = firstCycleWindow(
     plan,
@@ -249,11 +267,11 @@ async function createSubscription(tx: Tx, data: SubscriptionData) {
     schedulingTimezone,
   );
 
-  const subscription = await tx.subscription.create({
+  const subscription = await tx.mentorship.create({
     data: {
-      subscriptionPlanId: data.planId,
+      mentorshipPlanId: data.planId,
       status: AppointmentStatus.PENDING,
-      requestedById: data.consulteeProfileId,
+      requestedById: data.learnerProfileId,
       requestNotes: data.notes,
       bookingSource: "DIRECT_CHECKOUT",
       schedulingPeriodStartsAt: startDate,
@@ -265,8 +283,8 @@ async function createSubscription(tx: Tx, data: SubscriptionData) {
 
   const wrapper = await tx.appointment.create({
     data: {
-      appointmentType: AppointmentsType.SUBSCRIPTION,
-      subscriptionId: subscription.id,
+      appointmentType: AppointmentsType.MENTORSHIP,
+      mentorshipId: subscription.id,
     },
     include: {
       occurrences: true,
@@ -275,7 +293,7 @@ async function createSubscription(tx: Tx, data: SubscriptionData) {
 
   await appendCreationHistory(
     tx,
-    "SUBSCRIPTION",
+    "MENTORSHIP",
     subscription.id,
     subscription.status,
     {
@@ -369,13 +387,16 @@ async function createWebinar(tx: Tx, data: EventData) {
       webinarPlan: {
         select: {
           maxParticipants: true,
-          consultantProfile: { select: { userId: true } },
+          expertProfile: { select: { userId: true } },
         },
       },
       appointment: {
         include: {
           occurrences: true,
-          participants: { where: liveParticipant(), select: { userId: true } },
+          participants: {
+            where: seatHoldingParticipant(new Date()),
+            select: { userId: true },
+          },
         },
       },
     },
@@ -393,7 +414,7 @@ async function createWebinar(tx: Tx, data: EventData) {
     webinar,
     plan: webinar.webinarPlan,
     excludeUserIds: [
-      webinar.webinarPlan.consultantProfile?.userId,
+      webinar.webinarPlan.expertProfile?.userId,
       data.userId,
     ].filter((id): id is string => !!id),
   });
@@ -412,7 +433,7 @@ async function createWebinar(tx: Tx, data: EventData) {
   await recordParticipants(
     tx,
     webinar.appointment.id,
-    [{ userId: data.userId, role: "CONSULTEE" }],
+    [{ userId: data.userId, role: "LEARNER" }],
     { status: "HELD", organizationId: data.organizationId },
   );
 
@@ -435,13 +456,16 @@ async function createClass(tx: Tx, data: EventData) {
       classPlan: {
         select: {
           maxParticipants: true,
-          consultantProfile: { select: { userId: true } },
+          expertProfile: { select: { userId: true } },
         },
       },
       appointment: {
         include: {
           occurrences: { select: { id: true } },
-          participants: { where: liveParticipant(), select: { userId: true } },
+          participants: {
+            where: seatHoldingParticipant(new Date()),
+            select: { userId: true },
+          },
         },
       },
     },
@@ -460,7 +484,7 @@ async function createClass(tx: Tx, data: EventData) {
     classInstance,
     plan: classInstance.classPlan,
     excludeUserIds: [
-      classInstance.classPlan.consultantProfile?.userId,
+      classInstance.classPlan.expertProfile?.userId,
       data.userId,
     ].filter((id): id is string => !!id),
   });
@@ -479,7 +503,7 @@ async function createClass(tx: Tx, data: EventData) {
   await recordParticipants(
     tx,
     wrapper.id,
-    [{ userId: data.userId, role: "CONSULTEE" }],
+    [{ userId: data.userId, role: "LEARNER" }],
     { status: "HELD", organizationId: data.organizationId },
   );
 

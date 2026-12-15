@@ -21,8 +21,16 @@ const earning = {
 type Range = { gte?: Date; lt: Date };
 const inRange = (at: Date, r: Range) => (!r.gte || at >= r.gte) && at < r.lt;
 
+jest.mock("../../lib/payments/payouts/payout-controls", () =>
+  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
+);
 jest.mock("../../lib/prisma", () => {
   const client = {
+    platformPayoutConfig: {
+      findUnique: async () =>
+        jest.requireActual("../fixtures/payout-controls-open")
+          .OPEN_CONTROLS_ROW,
+    },
     organizationEarnings: {
       groupBy: jest.fn(async ({ where }: { where: { createdAt: Range } }) =>
         inRange(earning.createdAt, where.createdAt)
@@ -81,6 +89,15 @@ jest.mock("../../lib/payments/payouts/clawback-recovery", () => ({
 }));
 
 import { createOrgPayoutBatches } from "@/lib/payments/payouts/org-payout-service";
+
+it("starts no organisation once the run is out of time and reports it as remaining", async () => {
+  const r = await createOrgPayoutBatches({
+    periodEnd: WINDOW,
+    limit: 10,
+    pastDeadline: () => true,
+  });
+  expect(r).toMatchObject({ payoutsCreated: 0, failed: 0, remaining: 1 });
+});
 
 it("batches an org READY earning created 20 days before the window", async () => {
   const r = await createOrgPayoutBatches({ periodEnd: WINDOW, limit: 10 });

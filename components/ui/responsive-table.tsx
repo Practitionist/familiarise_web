@@ -45,12 +45,20 @@ export interface ResponsiveTableProps<T> {
   rows: T[];
   getRowId: (row: T) => string;
   selectable?: boolean;
+  /** With `selectable`: the rows that get a checkbox; every row when absent. */
+  isRowSelectable?: (row: T) => boolean;
   selectedIds?: Set<string>;
   onToggle?: (id: string) => void;
   onToggleAll?: () => void;
   allSelected?: boolean;
   /** Shown sticky under the list while at least one row is selected. */
   bulkBar?: React.ReactNode;
+  /**
+   * For a list walked with j and k: the row the keyboard cursor is on, null
+   * while it is on none. That row is highlighted, marked `aria-current` and
+   * announced when the cursor moves to it.
+   */
+  currentRowId?: string | null;
   rowActions?: (row: T) => React.ReactNode;
   /**
    * Makes each row a real link: the primary (else first) cell renders a
@@ -84,13 +92,19 @@ const SWITCH: Record<string, { table: string; cards: string }> = {
 };
 
 const INTERACTIVE =
-  "a,button,input,textarea,select,label,[role=checkbox],[role=menuitem]";
+  "a,button,input,textarea,select,label,[role=checkbox],[role=menuitem],[data-copyable]";
+
+/** A click on the row body activates the row, unless it hit a control or selection. */
+function shouldIgnoreRowClick(e: React.MouseEvent<HTMLElement>) {
+  const target = e.target as HTMLElement | null;
+  if (target?.closest(INTERACTIVE)) return true;
+  if (window.getSelection()?.toString()) return true;
+  return false;
+}
 
 /** A click on the row body follows the row's link, unless it hit a control. */
 function followRowLink(e: React.MouseEvent<HTMLElement>) {
-  const target = e.target as HTMLElement;
-  if (target.closest(INTERACTIVE)) return;
-  if (window.getSelection()?.toString()) return;
+  if (shouldIgnoreRowClick(e)) return;
   e.currentTarget.querySelector<HTMLAnchorElement>("a[data-row-link]")?.click();
 }
 
@@ -101,6 +115,44 @@ function onRowKey(e: React.KeyboardEvent<HTMLElement>, run: () => void) {
     e.preventDefault();
     run();
   }
+}
+
+/** The text a screen reader would read in `node`, its parts separated by spaces. */
+function spokenText(node: Element): string {
+  const parts: string[] = [];
+  const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+  for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+    if (text.parentElement?.closest('[aria-hidden="true"]')) continue;
+    const part = text.textContent?.trim();
+    if (part) parts.push(part);
+  }
+  return parts.join(" ");
+}
+
+/**
+ * What to announce for the row the keyboard cursor is on: its place in the
+ * list and the text of its main cell. Empty while no row is current.
+ */
+function useCursorAnnouncement(
+  list: React.RefObject<HTMLElement | null>,
+  cursorId: string | undefined,
+  position: number,
+  rowCount: number,
+): string {
+  const [announcement, setAnnouncement] = React.useState("");
+  React.useEffect(() => {
+    if (cursorId === undefined) {
+      setAnnouncement("");
+      return;
+    }
+    const cell = list.current?.querySelector(
+      '[aria-current="true"] [data-row-label]',
+    );
+    const label = cell ? spokenText(cell) : "";
+    const place = `Row ${position} of ${rowCount}`;
+    setAnnouncement(label ? `${place}: ${label}` : place);
+  }, [list, cursorId, position, rowCount]);
+  return announcement;
 }
 
 function nextSort(current: TableSort | null | undefined, key: string) {
@@ -184,7 +236,7 @@ function LoadingBody({
 }
 
 /**
- * The dashboard list primitive (#1527 §15, "DataTable"): a real table at the
+ * The dashboard list primitive ("DataTable"): a real table at the
  * breakpoint and stacked cards below it, with loading, error and empty states,
  * keyboard-operable rows, optional sorting and a bulk bar.
  */
@@ -193,11 +245,13 @@ export function ResponsiveTable<T>({
   rows,
   getRowId,
   selectable,
+  isRowSelectable,
   selectedIds,
   onToggle,
   onToggleAll,
   allSelected,
   bulkBar,
+  currentRowId,
   rowActions,
   getRowHref,
   onRowClick,
@@ -214,6 +268,21 @@ export function ResponsiveTable<T>({
 }: ResponsiveTableProps<T>) {
   const sw = SWITCH[breakpoint];
   const isSelected = (id: string) => selectedIds?.has(id) ?? false;
+  const canSelect = (row: T) => isRowSelectable?.(row) ?? true;
+
+  const cursorAt =
+    typeof currentRowId === "string"
+      ? rows.findIndex((row) => getRowId(row) === currentRowId)
+      : -1;
+  const cursorId = cursorAt >= 0 ? getRowId(rows[cursorAt]) : undefined;
+  const isCurrent = (id: string) => id === cursorId;
+  const list = React.useRef<HTMLDivElement>(null);
+  const announcement = useCursorAnnouncement(
+    list,
+    cursorId,
+    cursorAt + 1,
+    rows.length,
+  );
 
   const primary = columns.find((c) => c.primary);
   const linkColumnKey = (primary ?? columns[0])?.key;
@@ -240,7 +309,11 @@ export function ResponsiveTable<T>({
     }
     if (onRowClick) {
       return {
-        onClick: () => onRowClick(row),
+        onClick: (e: React.MouseEvent<HTMLElement>) => {
+          // Selecting text to copy or clicking a control must not also activate the row.
+          if (shouldIgnoreRowClick(e)) return;
+          onRowClick(row);
+        },
         onKeyDown: (e: React.KeyboardEvent<HTMLElement>) =>
           onRowKey(e, () => onRowClick(row)),
         tabIndex: 0,
@@ -317,20 +390,31 @@ export function ResponsiveTable<T>({
                 return (
                   <TableRow
                     key={id}
-                    data-state={isSelected(id) ? "selected" : undefined}
+                    data-state={
+                      isSelected(id) || isCurrent(id) ? "selected" : undefined
+                    }
+                    aria-current={isCurrent(id) ? "true" : undefined}
                     {...interaction}
                   >
                     {selectable && (
                       <TableCell onClick={(e) => e.stopPropagation()}>
-                        <Checkbox
-                          checked={isSelected(id)}
-                          onCheckedChange={() => onToggle?.(id)}
-                          aria-label="Select row"
-                        />
+                        {canSelect(row) && (
+                          <Checkbox
+                            checked={isSelected(id)}
+                            onCheckedChange={() => onToggle?.(id)}
+                            aria-label="Select row"
+                          />
+                        )}
                       </TableCell>
                     )}
                     {columns.map((col) => (
-                      <TableCell key={col.key} className={col.className}>
+                      <TableCell
+                        key={col.key}
+                        className={col.className}
+                        data-row-label={
+                          col.key === linkColumnKey ? "" : undefined
+                        }
+                      >
                         {renderCell(col, row)}
                       </TableCell>
                     ))}
@@ -357,20 +441,22 @@ export function ResponsiveTable<T>({
               rowInteraction(row);
             const buttonLike = !getRowHref?.(row) && onRowClick;
             return (
-              <li key={id}>
+              // min-w-0 here and on the value track: a long id wraps instead of widening the card past the screen.
+              <li key={id} className="min-w-0">
                 <Card
                   {...interaction}
                   role={buttonLike ? "button" : undefined}
+                  aria-current={isCurrent(id) ? "true" : undefined}
                   className={cn(
                     "p-4 shadow-elevation-1",
-                    isSelected(id) && "ring-2 ring-ring",
+                    (isSelected(id) || isCurrent(id)) && "ring-2 ring-ring",
                     interactionClass,
                     interactionClass && "active:scale-[0.99]",
                   )}
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex min-w-0 items-start gap-3">
-                      {selectable && (
+                      {selectable && canSelect(row) && (
                         <span
                           className="pt-0.5"
                           onClick={(e) => e.stopPropagation()}
@@ -399,13 +485,13 @@ export function ResponsiveTable<T>({
                   </div>
 
                   {cardColumns.length > 0 && (
-                    <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+                    <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
                       {cardColumns.map((col) => (
                         <React.Fragment key={col.key}>
-                          <dt className="text-muted-foreground">
+                          <dt className="max-w-[9rem] text-muted-foreground">
                             {col.cardLabel ?? col.header}
                           </dt>
-                          <dd className="min-w-0 text-right text-foreground">
+                          <dd className="min-w-0 text-right text-foreground [overflow-wrap:anywhere]">
                             {renderCell(col, row)}
                           </dd>
                         </React.Fragment>
@@ -424,15 +510,21 @@ export function ResponsiveTable<T>({
   const showBulk = selectable && bulkBar && (selectedIds?.size ?? 0) > 0;
 
   return (
-    <div className={cn(toolbar && "space-y-4", className)}>
+    <div ref={list} className={cn(toolbar && "space-y-4", className)}>
       {toolbar}
       {body}
       {showBulk && bulkBar}
+      {/* Text only: the row the keyboard cursor moved to. */}
+      {currentRowId !== undefined && (
+        <span aria-live="polite" className="sr-only">
+          {announcement}
+        </span>
+      )}
     </div>
   );
 }
 
-/** The #1527 name for the same primitive. */
+/** Another name for the same primitive. */
 export const DataTable = ResponsiveTable;
 export type DataTableProps<T> = ResponsiveTableProps<T>;
 export type DataTableColumn<T> = ResponsiveColumn<T>;

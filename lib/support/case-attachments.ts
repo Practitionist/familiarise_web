@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { UserRole } from "@prisma/client";
+import type { PlatformRole } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import {
   adminStorage,
@@ -120,7 +120,7 @@ export const AttachmentUploadSchema = z
 
 export async function attachmentCaseAccess(
   caseId: string,
-  actor: { userId: string; role: UserRole | null },
+  actor: { userId: string; role: PlatformRole | null },
   evidenceRequestId?: string,
 ) {
   const supportCase = await prisma.supportCase.findFirst({
@@ -150,7 +150,7 @@ export async function attachmentCaseAccess(
 
 export async function attachmentDownload(
   attachmentId: string,
-  actor: { userId: string; role: UserRole | null },
+  actor: { userId: string; role: PlatformRole | null },
 ) {
   const attachment = await prisma.supportCaseAttachment.findFirst({
     where: { id: attachmentId, completedAt: { not: null }, deletedAt: null },

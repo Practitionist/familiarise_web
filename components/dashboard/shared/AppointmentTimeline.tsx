@@ -1,8 +1,7 @@
 "use client";
 
 /**
- * The booking audit trail for one appointment, rendered inside the operator
- * appointment detail modal (#1319 PR 8, #448).
+ * The booking audit trail for one appointment, on the operator's booking page.
  *
  * Metadata only, by construction: the endpoint returns status edges,
  * attribution and proposal counts and nothing else, so there is no note, no
@@ -12,12 +11,16 @@
  * reaches either.
  */
 
+import type { BookingHistoryEntity } from "@prisma/client";
 import { useQuery } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
 import { AlertTriangle, History, Loader2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
+import { isKeyOf } from "@/lib/labels/backoffice-labels";
+import { formatOperatorInstant } from "@/lib/time/operator-zone";
+import { humanizeEnum } from "@/lib/ui/tone";
 import type {
   BookingTimeline,
   BookingTimelineEntry,
@@ -25,28 +28,33 @@ import type {
 
 /**
  * `BookingHistoryEntity` values read as SQL enums; these are the operator's
- * words for the same seven lifecycles. Unknown keys fall through to the raw
- * value rather than rendering blank, so a new enum member is legible on the
- * day it ships rather than the day someone edits this map.
+ * words for the same lifecycles, and for one attendee's seat. An unknown key reads "Booking" rather
+ * than printing the raw enum.
  */
-const ENTITY_LABEL: Record<string, string> = {
+const ENTITY_LABEL: Record<BookingHistoryEntity, string> = {
   CONSULTATION: "Consultation",
-  SUBSCRIPTION: "Subscription",
+  MENTORSHIP: "Subscription",
   WEBINAR: "Webinar",
   CLASS: "Class",
   TRIAL: "Trial",
   RESCHEDULE_REQUEST: "Reschedule",
   OCCURRENCE: "Session",
+  SEAT: "Seat",
 };
 
 function entityLabel(entity: string): string {
-  return ENTITY_LABEL[entity] ?? entity.replace(/_/g, " ").toLowerCase();
+  return isKeyOf(ENTITY_LABEL, entity) ? ENTITY_LABEL[entity] : "Booking";
 }
 
-function relativeTime(iso: string): string {
+/** "3 hours ago", with the India-time instant one hover away. */
+function RelativeTime({ iso }: Readonly<{ iso: string }>) {
   const at = new Date(iso);
-  if (Number.isNaN(at.getTime())) return "unknown time";
-  return formatDistanceToNow(at, { addSuffix: true });
+  if (Number.isNaN(at.getTime())) return <>unknown time</>;
+  return (
+    <time dateTime={at.toISOString()} title={formatOperatorInstant(at)}>
+      {formatDistanceToNow(at, { addSuffix: true })}
+    </time>
+  );
 }
 
 /**
@@ -57,8 +65,19 @@ function actorLabel(entry: BookingTimelineEntry): string {
   return entry.actor?.name?.trim() || "system";
 }
 
-function transitionLabel(entry: BookingTimelineEntry): string {
-  return entry.from ? `${entry.from} → ${entry.to}` : entry.to;
+/** A seat row that keeps its status (a lift) is its reason, not an edge. */
+function seatReasonOnly(entry: BookingTimelineEntry): boolean {
+  return (
+    entry.entity === "SEAT" && entry.from === entry.to && Boolean(entry.reason)
+  );
+}
+
+/** A status edge in words ("Scheduled → Unverified"); a reschedule row is the proposal, its answer is an edge. */
+export function timelineStepLabel(entry: BookingTimelineEntry): string {
+  if (entry.kind === "reschedule") return "Proposed";
+  if (seatReasonOnly(entry) && entry.reason) return entry.reason;
+  const to = humanizeEnum(entry.to);
+  return entry.from ? `${humanizeEnum(entry.from)} → ${to}` : to;
 }
 
 function TimelineRow({ entry }: { entry: BookingTimelineEntry }) {
@@ -68,23 +87,26 @@ function TimelineRow({ entry }: { entry: BookingTimelineEntry }) {
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant="secondary" className="bg-muted text-muted-foreground">
           {entityLabel(entry.entity)}
+          {entry.seatHolder?.name ? ` · ${entry.seatHolder.name}` : ""}
         </Badge>
-        <span className="font-mono text-xs text-foreground">
-          {transitionLabel(entry)}
+        <span className="text-xs text-foreground">
+          {timelineStepLabel(entry)}
         </span>
       </div>
       <p className="mt-1 text-xs text-muted-foreground">
-        {actorLabel(entry)} • {relativeTime(entry.createdAt)}
+        {actorLabel(entry)} • <RelativeTime iso={entry.createdAt} />
         {entry.kind === "reschedule" && (
           <>
             {" • "}
             {entry.proposedSlotCount === 1
               ? "1 proposed time"
               : `${entry.proposedSlotCount ?? 0} proposed times`}
+            {entry.outcome &&
+              ` • now ${humanizeEnum(entry.outcome).toLowerCase()}`}
           </>
         )}
       </p>
-      {entry.reason && (
+      {entry.reason && !seatReasonOnly(entry) && (
         <p className="mt-1 text-xs text-muted-foreground/80">{entry.reason}</p>
       )}
     </li>

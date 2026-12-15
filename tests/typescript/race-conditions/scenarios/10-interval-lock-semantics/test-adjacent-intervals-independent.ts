@@ -26,7 +26,10 @@ import {
   sharedAtoms,
   utcInterval,
 } from "../../utilities/interval-helpers.js";
-import { generateConsultantId, generateUserId } from "../../utilities/fixtures.js";
+import {
+  generateConsultantId,
+  generateUserId,
+} from "../../utilities/fixtures.js";
 import type { BookingResult, TestConfig } from "../../utilities/types.js";
 
 // A contended acquisition burns the full retry backoff (~7s), so a run this
@@ -65,13 +68,13 @@ async function runTest() {
   const results: BookingResult[] = await Promise.all([
     attemptIntervalLock({
       userId: generateUserId(1),
-      consultantProfileId: consultantId,
+      expertProfileId: consultantId,
       interval: earlier,
       barrier,
     }),
     attemptIntervalLock({
       userId: generateUserId(2),
-      consultantProfileId: consultantId,
+      expertProfileId: consultantId,
       interval: later,
       barrier,
     }),

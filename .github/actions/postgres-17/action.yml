@@ -1,0 +1,45 @@
+name: Throwaway Postgres 17
+description: >-
+  A disposable Postgres 17 container named `pg` at localhost:5432, database `ci`,
+  user and password `postgres`. Run it with phase `start` before the install so it
+  initialises meanwhile, then with phase `wait` before the first connection.
+inputs:
+  phase:
+    description: "`start` pulls and starts the container; `wait` returns once it accepts TCP connections."
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Start Postgres 17
+      # Supabase runs 17; the history needs 15+ (NULLS NOT DISTINCT) and btree_gist.
+      # Not a `services:` container: those pull from one registry, and ECR Public's
+      # anonymous per-IP quota fails the job ("toomanyrequests"). Same official image,
+      # tried from ECR, then Google's Docker Hub mirror, then Docker Hub.
+      if: inputs.phase == 'start'
+      shell: bash
+      run: |
+        for img in public.ecr.aws/docker/library/postgres:17 \
+                   mirror.gcr.io/library/postgres:17 \
+                   docker.io/library/postgres:17; do
+          if docker pull -q "$img"; then IMG="$img"; break; fi
+          echo "::warning::postgres pull failed from $img, trying next mirror"
+        done
+        if [ -z "${IMG:-}" ]; then
+          echo "::error::postgres:17 unavailable from every mirror"
+          exit 1
+        fi
+        docker run -d --name pg -p 5432:5432 \
+          -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=ci "$IMG"
+
+    - name: Wait for Postgres
+      # Over TCP on purpose: during first-boot init the entrypoint runs a
+      # socket-only temporary server, so a socket check can pass too early.
+      if: inputs.phase == 'wait'
+      shell: bash
+      run: |
+        for _ in $(seq 1 30); do
+          docker exec pg pg_isready -h 127.0.0.1 -U postgres -d ci && exit 0
+          sleep 2
+        done
+        docker logs pg
+        exit 1

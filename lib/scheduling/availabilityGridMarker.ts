@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import type { Db } from "@/lib/prisma";
 import { MINIMUM_BOOKING_LEAD_TIME_MS } from "@/lib/payments/constants";
+import { MAX_BOOKING_HORIZON_MS } from "@/lib/booking/lead-time";
 import { byCodeUnit } from "@/lib/scheduling/code-unit-order";
+import { NO_ROW_ID } from "@/schemas/common/id";
 
 /**
  * #1319 PR 9 — the change marker behind the availability grid's conditional GET.
@@ -26,7 +28,7 @@ import { byCodeUnit } from "@/lib/scheduling/code-unit-order";
  * Bump when the response SHAPE changes (new field, different bucketing). Every
  * previously issued ETag then misses and the next poll repaints.
  */
-const MARKER_VERSION = "av4";
+const MARKER_VERSION = "av5";
 
 export interface AvailabilityGridMarker {
   /** Null when no such consultant — the caller must fall through to its 404. */
@@ -62,6 +64,11 @@ export interface AvailabilityGridMarker {
    * could 304 across the very change that added busy times to it.
    */
   collaboratorsUpdatedAt: Date | null;
+  /**
+   * Seat rows of this consultant (and the consultee, if given) on the window's
+   * appointments. A free seat given up or taken back writes no other row.
+   */
+  participantsUpdatedAt?: Date | null;
   /** Parent request rows — status flips that start or stop occupying. */
   requestsUpdatedAt: Date | null;
   /**
@@ -104,8 +111,8 @@ export interface AvailabilityGridWindow {
  * they all re-demanded full grids at once, serialised on a pool of one. Now
  * a booking six months out leaves this week's tag alone.
  *
- * `consulteeUserId` is the empty string when absent: an index probe that
- * matches nothing, which keeps this one SQL string rather than two.
+ * An absent id is `NO_ROW_ID`: an index probe that matches nothing, which
+ * keeps this one SQL string rather than two.
  */
 export interface AvailabilityGridMarkerOptions {
   webinarId?: string | null;
@@ -119,18 +126,18 @@ export async function readAvailabilityGridMarker(
   window: AvailabilityGridWindow,
   options?: AvailabilityGridMarkerOptions,
 ): Promise<AvailabilityGridMarker | null> {
-  const consulteeKey = consulteeUserId ?? "";
-  const webinarKey = options?.webinarId ?? "";
-  const classKey = options?.classId ?? "";
+  const consulteeKey = consulteeUserId ?? NO_ROW_ID;
+  const webinarKey = options?.webinarId ?? NO_ROW_ID;
+  const classKey = options?.classId ?? NO_ROW_ID;
   const rows = await db.$queryRaw<AvailabilityGridMarker[]>`
     WITH event_cohosts AS (
-      SELECT cb."consultantProfileId" AS id
+      SELECT cb."expertProfileId" AS id
         FROM "Collaborator" cb
         JOIN "Webinar" w ON w."webinarPlanId" = cb."webinarPlanId"
        WHERE w.id = ${webinarKey}
          AND cb.status::text = 'ACCEPTED'
       UNION
-      SELECT cb."consultantProfileId" AS id
+      SELECT cb."expertProfileId" AS id
         FROM "Collaborator" cb
         JOIN "Class" cl ON cl."classPlanId" = cb."classPlanId"
        WHERE cl.id = ${classKey}
@@ -138,17 +145,17 @@ export async function readAvailabilityGridMarker(
     ),
     consultant AS (
       SELECT id, "userId", "updatedAt"
-        FROM "ConsultantProfile"
+        FROM "ExpertProfile"
        WHERE id = ${consultantId}
       UNION
       SELECT cp.id, cp."userId", cp."updatedAt"
-        FROM "ConsultantProfile" cp
+        FROM "ExpertProfile" cp
         JOIN event_cohosts ec ON ec.id = cp.id
     ),
     candidates AS (
       SELECT s."appointmentId" AS id
         FROM "AppointmentOccurrence" s
-        JOIN consultant c ON c.id = s."consultantProfileId"
+        JOIN consultant c ON c.id = s."expertProfileId"
        WHERE s."startsAt" < ${window.endsAt}
          AND s."endsAt" > ${window.startsAt}
       UNION
@@ -164,29 +171,29 @@ export async function readAvailabilityGridMarker(
         FROM "Appointment" a
         JOIN "Consultation" c ON c.id = a."consultationId"
         JOIN "ConsultationPlan" cp ON cp.id = c."consultationPlanId"
-        JOIN consultant co ON co.id = cp."consultantProfileId"
+        JOIN consultant co ON co.id = cp."expertProfileId"
       UNION
       SELECT a.id
         FROM "Appointment" a
-        JOIN "Subscription" sb ON sb.id = a."subscriptionId"
-        JOIN "SubscriptionPlan" sp ON sp.id = sb."subscriptionPlanId"
-        JOIN consultant co ON co.id = sp."consultantProfileId"
+        JOIN "Mentorship" sb ON sb.id = a."mentorshipId"
+        JOIN "MentorshipPlan" sp ON sp.id = sb."mentorshipPlanId"
+        JOIN consultant co ON co.id = sp."expertProfileId"
       UNION
       SELECT a.id
         FROM "Appointment" a
         JOIN "Webinar" w ON w.id = a."webinarId"
         JOIN "WebinarPlan" wp ON wp.id = w."webinarPlanId"
-        JOIN consultant co ON co.id = wp."consultantProfileId"
+        JOIN consultant co ON co.id = wp."expertProfileId"
       UNION
       SELECT a.id
         FROM "Appointment" a
         JOIN "Class" cl ON cl.id = a."classId"
         JOIN "ClassPlan" clp ON clp.id = cl."classPlanId"
-        JOIN consultant co ON co.id = clp."consultantProfileId"
+        JOIN consultant co ON co.id = clp."expertProfileId"
       UNION
       SELECT ts."appointmentId"
         FROM "Trial" ts
-        JOIN consultant co ON co.id = ts."consultantProfileId"
+        JOIN consultant co ON co.id = ts."expertProfileId"
        WHERE ts."appointmentId" IS NOT NULL
       UNION
       -- Co-host commitments: webinar/class appointments on plans where this
@@ -197,14 +204,14 @@ export async function readAvailabilityGridMarker(
         FROM "Appointment" a
         JOIN "Webinar" w ON w.id = a."webinarId"
         JOIN "Collaborator" cb ON cb."webinarPlanId" = w."webinarPlanId"
-        JOIN consultant co ON co.id = cb."consultantProfileId"
+        JOIN consultant co ON co.id = cb."expertProfileId"
        WHERE cb.status::text = 'ACCEPTED'
       UNION
       SELECT a.id
         FROM "Appointment" a
         JOIN "Class" c ON c.id = a."classId"
         JOIN "Collaborator" cb ON cb."classPlanId" = c."classPlanId"
-        JOIN consultant co ON co.id = cb."consultantProfileId"
+        JOIN consultant co ON co.id = cb."expertProfileId"
        WHERE cb.status::text = 'ACCEPTED'
     ),
     reach AS (
@@ -231,22 +238,22 @@ export async function readAvailabilityGridMarker(
         THEN (SELECT max(c."updatedAt") FROM consultant c)
         ELSE NULL
       END AS "profileUpdatedAt",
-      (SELECT cp."deletedAt" FROM "ConsultantProfile" cp WHERE cp.id = ${consultantId}) AS "consultantDeletedAt",
-      (SELECT cp."scheduleType"::text FROM "ConsultantProfile" cp WHERE cp.id = ${consultantId}) AS "scheduleType",
-      (SELECT cp."userId" FROM "ConsultantProfile" cp WHERE cp.id = ${consultantId}) AS "consultantUserId",
+      (SELECT cp."deletedAt" FROM "ExpertProfile" cp WHERE cp.id = ${consultantId}) AS "consultantDeletedAt",
+      (SELECT cp."scheduleType"::text FROM "ExpertProfile" cp WHERE cp.id = ${consultantId}) AS "scheduleType",
+      (SELECT cp."userId" FROM "ExpertProfile" cp WHERE cp.id = ${consultantId}) AS "consultantUserId",
       (SELECT max(t) FROM (
           SELECT max(w."updatedAt") AS t
             FROM "AvailabilityWindowWeekly" w
-            JOIN consultant co ON co.id = w."consultantProfileId"
+            JOIN consultant co ON co.id = w."expertProfileId"
           UNION ALL
           SELECT max(cu."updatedAt")
             FROM "AvailabilityWindowCustom" cu
-            JOIN consultant co ON co.id = cu."consultantProfileId"
+            JOIN consultant co ON co.id = cu."expertProfileId"
        ) a) AS "availabilityUpdatedAt",
       (SELECT (SELECT count(*) FROM "AvailabilityWindowWeekly" w
-                 JOIN consultant co ON co.id = w."consultantProfileId")
+                 JOIN consultant co ON co.id = w."expertProfileId")
             + (SELECT count(*) FROM "AvailabilityWindowCustom" cu
-                 JOIN consultant co ON co.id = cu."consultantProfileId"))::int
+                 JOIN consultant co ON co.id = cu."expertProfileId"))::int
         AS "availabilityRowCount",
       (SELECT max(p."updatedAt")
          FROM "Payment" p
@@ -255,7 +262,12 @@ export async function readAvailabilityGridMarker(
       (SELECT count(*) FROM window_slots ws)::int AS "slotRowCount",
       (SELECT max(cb."updatedAt")
          FROM "Collaborator" cb
-         JOIN consultant co ON co.id = cb."consultantProfileId") AS "collaboratorsUpdatedAt",
+         JOIN consultant co ON co.id = cb."expertProfileId") AS "collaboratorsUpdatedAt",
+      (SELECT max(p."updatedAt")
+         FROM "AppointmentParticipant" p
+         JOIN reach r ON r.id = p."appointmentId"
+        WHERE p."userId" = ${consulteeKey}
+           OR p."userId" IN (SELECT c."userId" FROM consultant c)) AS "participantsUpdatedAt",
       (SELECT max(t) FROM (
           SELECT max(c."updatedAt") AS t
             FROM "Consultation" c
@@ -263,8 +275,8 @@ export async function readAvailabilityGridMarker(
             JOIN reach r ON r.id = a.id
           UNION ALL
           SELECT max(sb."updatedAt")
-            FROM "Subscription" sb
-            JOIN "Appointment" a ON a."subscriptionId" = sb.id
+            FROM "Mentorship" sb
+            JOIN "Appointment" a ON a."mentorshipId" = sb.id
             JOIN reach r ON r.id = a.id
           UNION ALL
           SELECT max(w."updatedAt")
@@ -312,6 +324,10 @@ export interface AvailabilityGridEtagKey {
   leadMs: number;
   /** {@link subscriptionQuotaFold} when the quota overlay was asked for. */
   quotaFold?: string | null;
+  /** The moving event's own appointment, left out of the busy time. */
+  excludedAppointmentId?: string | null;
+  /** {@link horizonBucket} when the window reaches past the booking horizon. */
+  horizonBucket?: number | null;
 }
 
 const THIRTY_MIN_MS = 30 * 60 * 1000;
@@ -328,13 +344,21 @@ export function leadTimeBucket(
 }
 
 /**
+ * The 30-minute bucket `now + the booking horizon` falls in. A cell stops
+ * being "too far ahead" when that instant reaches its start.
+ */
+export function horizonBucket(nowMs: number): number {
+  return Math.floor((nowMs + MAX_BOOKING_HORIZON_MS) / THIRTY_MIN_MS);
+}
+
+/**
  * The quota overlay depends on every occurrence of the subscription, not only
  * the window's, on the scheduling-zone day its cycle window ends on, and on
  * the sessions a reschedule is releasing. Those inputs, folded into one tag
  * component from an aggregate so a 304 never loads the occurrence list.
  */
 export function subscriptionQuotaFold(input: {
-  subscriptionId: string;
+  mentorshipId: string;
   subscriptionUpdatedAt: Date;
   occurrenceCount: number;
   occurrencesUpdatedAt: Date | null;
@@ -342,7 +366,7 @@ export function subscriptionQuotaFold(input: {
   releasingIds?: readonly string[];
 }): string {
   return [
-    input.subscriptionId,
+    input.mentorshipId,
     input.subscriptionUpdatedAt.toISOString(),
     String(input.occurrenceCount),
     String(input.occurrencesUpdatedAt?.getTime() ?? 0),
@@ -385,6 +409,12 @@ export function availabilityGridEtag(
     iso(marker.paymentsUpdatedAt ?? null),
     iso(marker.requestsUpdatedAt),
     iso(marker.nextHoldExpiry),
+    iso(marker.participantsUpdatedAt ?? null),
+    // Appended only when set, so every other request keeps its tag.
+    ...(key.excludedAppointmentId ? [`x:${key.excludedAppointmentId}`] : []),
+    ...(typeof key.horizonBucket === "number"
+      ? [`h:${key.horizonBucket}`]
+      : []),
   ].join(" ");
   return `"${createHash("sha256").update(material).digest("base64url")}"`;
 }

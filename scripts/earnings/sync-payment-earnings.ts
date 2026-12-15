@@ -18,6 +18,7 @@
  * Schedule: Hourly
  */
 
+import { RETURNED_DISPUTE_WHERE } from "@/lib/payments/refundable-balance";
 import prisma, { type PrismaLike } from "../../lib/prisma";
 import { PaymentStatus, AppointmentsType, type Prisma } from "@prisma/client";
 import { AppointmentType } from "../../lib/payments/payouts/constants";
@@ -55,16 +56,24 @@ const MAX_PAYMENTS_PER_RUN = 500;
 
 /** Refund rows that have taken money out, or are about to (refund.ts:237). */
 const RETURNED_REFUND_STATUSES = ["PENDING", "SUCCEEDED"] as const;
-/** Dispute verdicts where the bank has already pulled the funds (refund.ts:248). */
-const RETURNED_DISPUTE_STATUSES = ["LOST", "CHARGE_REFUNDED"] as const;
 
 /** #1583 C-P0-05 — the money that left, so the cohort must never re-accrue it. */
 const REFUNDED_OR_DISPUTED: Prisma.PaymentWhereInput = {
   OR: [
     { refunds: { some: { status: { in: [...RETURNED_REFUND_STATUSES] } } } },
-    { disputes: { some: { status: { in: [...RETURNED_DISPUTE_STATUSES] } } } },
+    { disputes: { some: RETURNED_DISPUTE_WHERE } },
   ],
 };
+
+/**
+ * No earnings of either kind. A seat on a plan an organisation owns settles
+ * into organisation earnings alone, and every row of a payment is written in
+ * one transaction, so either kind means the payment is settled.
+ */
+const NO_EARNINGS = {
+  earnings: { none: {} },
+  organizationEarnings: { none: {} },
+} satisfies Prisma.PaymentWhereInput;
 
 /** The cohort the sweep accrues; shared with the ticker's idle probe. */
 const UNEARNED_PAYMENT_WHERE: Prisma.PaymentWhereInput = {
@@ -73,18 +82,22 @@ const UNEARNED_PAYMENT_WHERE: Prisma.PaymentWhereInput = {
   isMockPayment: false,
   // An appointment-less row is never healed here, so it must not hold a cohort slot.
   appointmentId: { not: null },
-  earnings: { none: {} }, // No linked earnings
+  ...NO_EARNINGS,
   refunds: { none: { status: { in: [...RETURNED_REFUND_STATUSES] } } },
-  disputes: { none: { status: { in: [...RETURNED_DISPUTE_STATUSES] } } },
+  disputes: { none: RETURNED_DISPUTE_WHERE },
   // A parked capture's cash sits in UNAPPLIED_RECEIPTS; booking it would count CASH twice.
   AND: [notSettledElsewhereWhere],
 };
 
-/** Unearned payments whose money already left; the run reports them every time while any exist. */
+/**
+ * Unearned payments some or all of whose money already left; the run reports
+ * them every time while any exist. Accruing one in full would pay a share of
+ * money the bank or a refund took, and nothing here reverses that part.
+ */
 const REFUNDED_UNEARNED_PAYMENT_WHERE: Prisma.PaymentWhereInput = {
   paymentStatus: PaymentStatus.SUCCEEDED,
   appointmentId: { not: null },
-  earnings: { none: {} },
+  ...NO_EARNINGS,
   ...REFUNDED_OR_DISPUTED,
 };
 
@@ -167,6 +180,7 @@ function unaccruedAlertKey(paymentId: string, now: Date): string {
 async function pageUnaccruablePayments(
   candidates: UnaccruablePayment[],
   now: Date,
+  signal: AbortSignal,
 ): Promise<{ paged: number; known: UnaccruablePayment[] }> {
   if (candidates.length === 0) return { paged: 0, known: [] };
 
@@ -192,6 +206,8 @@ async function pageUnaccruablePayments(
   const newlyPagedIds: string[] = [];
   const known: UnaccruablePayment[] = [];
   for (const payment of candidates) {
+    // Its dedupe read predates a takeover, so a lost lease pages nothing more.
+    if (signal.aborted) break;
     const key = unaccruedAlertKey(payment.id, now);
     if (seen.has(key)) {
       known.push(payment);
@@ -258,15 +274,17 @@ async function pageUnaccruablePayments(
 async function retireUnaccruablePayments(
   payments: UnaccruablePayment[],
   errors: string[],
+  signal: AbortSignal,
 ): Promise<number> {
   let retired = 0;
   for (const payment of payments) {
+    if (signal.aborted) break;
     try {
       const { count } = await prisma.payment.updateMany({
         where: {
           id: payment.id,
           paymentStatus: PaymentStatus.SUCCEEDED,
-          earnings: { none: {} },
+          ...NO_EARNINGS,
           AND: [notSettledElsewhereWhere],
         },
         data: {
@@ -303,8 +321,8 @@ function mapAppointmentType(type: AppointmentsType): AppointmentType {
       return "WEBINAR";
     case AppointmentsType.CLASS:
       return "CLASS";
-    case AppointmentsType.SUBSCRIPTION:
-      return "SUBSCRIPTION";
+    case AppointmentsType.MENTORSHIP:
+      return "MENTORSHIP";
     default:
       return "CONSULTATION"; // Default to consultation hold period
   }
@@ -322,12 +340,13 @@ export async function syncPaymentEarnings(
   return withCronLock(
     "sync-payment-earnings",
     { failMode: "closed", ttlMs: LONG_JOB_TTL_MS },
-    () => syncPaymentEarningsUnlocked(opts),
+    ({ signal }) => syncPaymentEarningsUnlocked(opts, signal),
   );
 }
 
 async function syncPaymentEarningsUnlocked(
-  opts: SyncPaymentEarningsOptions = {},
+  opts: SyncPaymentEarningsOptions,
+  signal: AbortSignal,
 ): Promise<PaymentEarningSyncResult> {
   const errors: string[] = [];
   let totalProcessed = 0;
@@ -350,7 +369,7 @@ async function syncPaymentEarningsUnlocked(
   let cursor: string | undefined;
   let hasMore = true;
 
-  while (hasMore && totalProcessed < maxPayments) {
+  while (hasMore && totalProcessed < maxPayments && !signal.aborted) {
     const take = Math.min(BATCH_SIZE, maxPayments - totalProcessed);
     // Fetch batch with cursor-based pagination
     const payments = await prisma.payment.findMany({
@@ -365,14 +384,14 @@ async function syncPaymentEarningsUnlocked(
             consultation: {
               include: {
                 consultationPlan: {
-                  select: { consultantProfileId: true },
+                  select: { expertProfileId: true },
                 },
               },
             },
-            subscription: {
+            mentorship: {
               include: {
-                subscriptionPlan: {
-                  select: { consultantProfileId: true },
+                mentorshipPlan: {
+                  select: { expertProfileId: true },
                 },
               },
             },
@@ -381,7 +400,8 @@ async function syncPaymentEarningsUnlocked(
                 webinarPlan: {
                   select: {
                     id: true,
-                    consultantProfileId: true,
+                    expertProfileId: true,
+                    organizationId: true,
                   },
                 },
               },
@@ -391,7 +411,8 @@ async function syncPaymentEarningsUnlocked(
                 classPlan: {
                   select: {
                     id: true,
-                    consultantProfileId: true,
+                    expertProfileId: true,
+                    organizationId: true,
                   },
                 },
               },
@@ -423,7 +444,7 @@ async function syncPaymentEarningsUnlocked(
 
     // Batch check existing earnings (instead of N individual queries)
     const paymentIds = payments.map((p) => p.id);
-    const existingEarnings = await prisma.consultantEarnings.findMany({
+    const existingEarnings = await prisma.expertEarnings.findMany({
       where: { paymentId: { in: paymentIds } },
       select: { paymentId: true },
     });
@@ -439,6 +460,7 @@ async function syncPaymentEarningsUnlocked(
     // EARNINGS_WITHOUT_BOOKING_TXN drift. Old payments get a fresh hold
     // window (the release cron flips them READY on schedule).
     for (const payment of payments) {
+      if (signal.aborted) break;
       if (existingPaymentIds.has(payment.id)) {
         skippedCount++;
         continue;
@@ -446,22 +468,31 @@ async function syncPaymentEarningsUnlocked(
 
       const appointment = payment.appointment;
       const consultantProfileId =
-        appointment?.consultation?.consultationPlan?.consultantProfileId ||
-        appointment?.subscription?.subscriptionPlan?.consultantProfileId ||
-        appointment?.webinar?.webinarPlan?.consultantProfileId ||
-        appointment?.class?.classPlan?.consultantProfileId;
+        appointment?.consultation?.consultationPlan?.expertProfileId ||
+        appointment?.mentorship?.mentorshipPlan?.expertProfileId ||
+        appointment?.webinar?.webinarPlan?.expertProfileId ||
+        appointment?.class?.classPlan?.expertProfileId;
 
-      if (!appointment || !consultantProfileId) {
-        // #1319 — a booking that resolves no consultant will not heal on the
-        // next run either, so it is escalated rather than skipped in silence.
-        // Fresh payments are left alone: settlement runs post-commit and may
-        // still be in flight.
+      // A webinar or class plan may be owned by an organisation with no
+      // consultant; its seat settles to that organisation, as at capture.
+      const groupPlan =
+        appointment?.webinar?.webinarPlan ?? appointment?.class?.classPlan;
+      const ownerOrganizationId =
+        consultantProfileId || !groupPlan
+          ? null
+          : (groupPlan.organizationId ?? appointment?.organizationId ?? null);
+
+      if (!appointment || (!consultantProfileId && !ownerOrganizationId)) {
+        // A booking that resolves no consultant and no owning organisation
+        // will not heal on the next run either, so it is escalated rather
+        // than skipped in silence. Fresh payments are left alone: settlement
+        // runs post-commit and may still be in flight.
         if (appointment && payment.createdAt < alertCutoff) {
           unaccruable.push({
             id: payment.id,
             appointmentId: payment.appointmentId,
             organizationId: payment.organizationId,
-            amountPaise: payment.amount.toString(),
+            amountPaise: payment.amountPaise.toString(),
             createdAt: payment.createdAt,
             description: payment.description,
           });
@@ -491,7 +522,10 @@ async function syncPaymentEarningsUnlocked(
           payment: {
             ...payment,
             appointment: {
-              consultantProfile: { id: consultantProfileId },
+              ...(consultantProfileId
+                ? { expertProfile: { id: consultantProfileId } }
+                : {}),
+              organizationId: ownerOrganizationId,
               webinar: appointment.webinar
                 ? { webinarPlanId: appointment.webinar.webinarPlanId }
                 : null,
@@ -501,8 +535,11 @@ async function syncPaymentEarningsUnlocked(
             },
           },
           appointmentType: mapAppointmentType(appointment.appointmentType),
+          // The team as of the capture this retries, never as of this run.
+          teamAt: payment.capturedAt ?? payment.createdAt,
         });
-        if (earningsId) {
+        // An organisation-owned plan has no owner earning to name; it settled unless it threw.
+        if (earningsId || ownerOrganizationId) {
           createdCount++;
         } else {
           skippedCount++;
@@ -532,13 +569,15 @@ async function syncPaymentEarningsUnlocked(
     );
   }
 
+  // A run that loses its lease leaves the rest of paging and retiring to the run that took over.
   const { paged: pagedCount, known } = await pageUnaccruablePayments(
     unaccruable,
     now,
+    signal,
   );
   // Only a payment an operator has been told about leaves the cohort.
   const errorsBeforeRetire = errors.length;
-  const retiredCount = await retireUnaccruablePayments(known, errors);
+  const retiredCount = await retireUnaccruablePayments(known, errors, signal);
   errorCount += errors.length - errorsBeforeRetire;
 
   // One message per run, not per row: the excluded volume is what an operator
@@ -548,7 +587,7 @@ async function syncPaymentEarningsUnlocked(
   });
   if (skippedRefunded > 0) {
     reportSentryMessage(
-      `EARNINGS_SKIPPED_REFUNDED: ${skippedRefunded} SUCCEEDED payment(s) without earnings were left unaccrued because a refund or lost dispute already returned the money`,
+      `EARNINGS_SKIPPED_REFUNDED: ${skippedRefunded} SUCCEEDED payment(s) without earnings were left unaccrued because a refund or a dispute already returned some or all of the money; this job accrues nothing for the part a partly returned payment kept`,
       {
         subsystem: "payments",
         op: "sync-payment-earnings",
@@ -573,11 +612,4 @@ async function syncPaymentEarningsUnlocked(
     errors,
     timestamp: new Date().toISOString(),
   };
-}
-
-/**
- * Disconnect from database - call this when done
- */
-export async function disconnectDatabase(): Promise<void> {
-  await prisma.$disconnect();
 }

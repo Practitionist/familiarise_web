@@ -3,6 +3,10 @@
  */
 
 import { createEarningsHoldStore } from "../fixtures/earnings-hold-store";
+import {
+  expectCaptureLockFirst,
+  priorLockTimeout,
+} from "../fixtures/capture-order-lock";
 import { PaymentGateway, Prisma } from "@prisma/client";
 import {
   disputeUpdateEntitySchema,
@@ -78,14 +82,14 @@ import prismaMockDefault from "../../lib/prisma";
 interface MockDbShape {
   $transaction: jest.Mock;
   __tx: Record<string, unknown>;
-  payoutAccount: { updateMany: jest.Mock };
+  payoutAccount: { updateMany: jest.Mock; findFirst?: jest.Mock };
   organizationPayoutAccount: { updateMany: jest.Mock };
   payment: Record<string, jest.Mock>;
   organizationInvoice: Record<string, jest.Mock>;
   orgAuditLog: Record<string, jest.Mock>;
   organization: Record<string, jest.Mock>;
   organizationPayout: Record<string, jest.Mock>;
-  consultantPayout: Record<string, jest.Mock>;
+  expertPayout: Record<string, jest.Mock>;
 }
 
 function getMockDb(): MockDbShape {
@@ -177,9 +181,10 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
   });
 
   describe("2. Reverse Penny Drop Webhook Handler", () => {
-    it("marks consultant and organization payout accounts verified on completed validation", async () => {
+    it("verifies an organisation's account, and looks only for an expert's account waiting on this validation", async () => {
       const db = getMockDb();
-      db.payoutAccount = { updateMany: jest.fn(async () => ({ count: 1 })) };
+      const findFirst = jest.fn(async () => null);
+      db.payoutAccount = { updateMany: jest.fn(), findFirst };
       db.organizationPayoutAccount = {
         updateMany: jest.fn(async () => ({ count: 1 })),
       };
@@ -194,18 +199,18 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
         },
       );
 
-      expect(db.payoutAccount.updateMany).toHaveBeenCalledWith(
+      // The expert's side is scored against the PAN name on the database tier.
+      expect(findFirst).toHaveBeenCalledWith(
         expect.objectContaining({
           where: {
-            isVerified: false,
+            pendingValidationId: "fav_123",
+            nameCheck: null,
             razorpayFundAccId: "fa_456",
+            expertProfile: { user: { erasedAt: null } },
           },
-          data: expect.objectContaining({
-            isVerified: true,
-            accountHolderName: "Asha Rao",
-          }),
         }),
       );
+      expect(db.payoutAccount.updateMany).not.toHaveBeenCalled();
       expect(db.organizationPayoutAccount.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: {
@@ -217,9 +222,13 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
       );
     });
 
-    it("marks organization payout account FAILED_VERIFICATION when validation fails with fund_account.id", async () => {
+    it("marks organization payout account FAILED_VERIFICATION when validation fails with fund_account.id, and looks for an expert's account waiting on it", async () => {
       const db = getMockDb();
-      db.payoutAccount = { updateMany: jest.fn(async () => ({ count: 0 })) };
+      const findFirst = jest.fn(async () => null);
+      db.payoutAccount = {
+        updateMany: jest.fn(async () => ({ count: 0 })),
+        findFirst,
+      };
       db.organizationPayoutAccount = {
         updateMany: jest.fn(async () => ({ count: 1 })),
       };
@@ -233,6 +242,16 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
         },
       );
 
+      expect(findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            pendingValidationId: "fav_fail",
+            nameCheck: null,
+            razorpayFundAccId: "fa_fail",
+            expertProfile: { user: { erasedAt: null } },
+          },
+        }),
+      );
       expect(db.organizationPayoutAccount.updateMany).toHaveBeenCalledWith({
         where: {
           status: "PENDING_VERIFICATION",
@@ -255,7 +274,7 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
         "fund_account.validation.failed",
         {
           id: "fav_null_fa",
-          reference_id: "org_payout_acct_99",
+          reference_id: "0190a000-0000-7000-8000-000000000002",
           fund_account: undefined,
           status: "failed",
         },
@@ -263,7 +282,7 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
 
       expect(db.organizationPayoutAccount.updateMany).toHaveBeenCalledWith({
         where: {
-          id: "org_payout_acct_99",
+          id: "0190a000-0000-7000-8000-000000000002",
           status: "PENDING_VERIFICATION",
         },
         data: {
@@ -298,15 +317,40 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
         "pay_attempt_1",
       );
 
+      // The hold stays PENDING and the failed attempt's id is not stored on it.
+      expect(paymentMock.updateMany).not.toHaveBeenCalled();
+    });
+
+    it("fails a lapsed hold only by compare-and-set on the order and deadline it read", async () => {
+      const db = getMockDb();
+      const lapsed = new Date(Date.now() - 60_000);
+      const paymentMock = {
+        findUnique: jest.fn(async () => ({
+          id: "pay_row_2",
+          paymentIntent: "order_lapsed_hold",
+          paymentStatus: "PENDING",
+          expiresAt: lapsed,
+          appointmentId: null,
+        })),
+        // A checkout re-minted on the row since the read matches nothing.
+        updateMany: jest.fn(async () => ({ count: 0 })),
+      };
+      db.payment = paymentMock;
+      db.__tx.payment = paymentMock;
+
+      const { handlePaymentFailure } =
+        await import("../../lib/payments/webhooks/handlers");
+      await handlePaymentFailure("order_lapsed_hold", "Insufficient funds");
+
+      expect(paymentMock.updateMany).toHaveBeenCalledTimes(1);
       expect(paymentMock.updateMany).toHaveBeenCalledWith({
         where: {
-          id: "pay_row_1",
+          id: "pay_row_2",
           paymentStatus: "PENDING",
-          gatewayPaymentId: null,
+          paymentIntent: "order_lapsed_hold",
+          expiresAt: lapsed,
         },
-        data: {
-          gatewayPaymentId: "pay_attempt_1",
-        },
+        data: { paymentStatus: "FAILED" },
       });
     });
 
@@ -317,7 +361,7 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
           id: "pay_done_1",
           paymentIntent: "order_done_1",
           paymentStatus: "SUCCEEDED",
-          amount: 50000,
+          amountPaise: 50000,
           gatewayPaymentId: null,
         })),
         updateMany: jest.fn(async () => ({ count: 1 })),
@@ -346,13 +390,16 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
         id: "pay_done_2",
         paymentIntent: "order_done_2",
         paymentStatus: "SUCCEEDED",
-        amount: 50000,
+        amountPaise: 50000,
         gatewayPaymentId: "pay_first_1",
       };
       db.payment = {
         findUnique: jest.fn(async () => succeededRow),
         updateMany: jest.fn(async () => ({ count: 0 })),
       };
+      const txExecuteRaw = jest.fn(async (..._a: unknown[]) => 1);
+      db.__tx.$executeRaw = txExecuteRaw;
+      db.__tx.$queryRaw = priorLockTimeout;
       db.__tx.payment = {
         findUnique: jest.fn(async () => succeededRow),
       };
@@ -363,6 +410,7 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
       await handlePaymentSuccess("order_done_2", {}, undefined, "pay_second_2");
 
       expect(db.$transaction).toHaveBeenCalled();
+      expectCaptureLockFirst(txExecuteRaw, "order_done_2");
     });
   });
 
@@ -417,12 +465,12 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
         paymentId: "pay_shared",
         status: "HELD",
         preHoldStatus: "READY",
-        holdUntil: null,
+        holdUntilAt: null,
       });
       for (const sourceRef of ["disp_row_1", "disp_row_2"]) {
         holds.holds.push({
           id: `h_${sourceRef}`,
-          consultantEarningsId: "ce_shared",
+          expertEarningsId: "ce_shared",
           organizationEarningsId: null,
           reason: "DISPUTE",
           sourceRef,
@@ -442,7 +490,7 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
           amountPaise: 50000,
           currency: "INR",
           reason: "duplicate",
-          payment: { id: "pay_shared", amount: 50000 },
+          payment: { id: "pay_shared", amountPaise: 50000 },
         })),
         updateMany: jest.fn(async () => ({ count: 1 })),
       };
@@ -510,7 +558,6 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
           invoiceNumber: "INV-2026-001",
           totalPaise: 125000,
           status: "ISSUED",
-          displayCurrency: "INR",
           organizationId: "org_1",
           organization: { name: "Acme Corp" },
         })),
@@ -520,7 +567,6 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
         invoiceNumber: "INV-2026-001",
         totalPaise: 125000,
         status: "ISSUED",
-        displayCurrency: "INR",
         organizationId: "org_1",
         providerPaymentId: null,
         organization: { name: "Acme Corp" },
@@ -540,14 +586,14 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
       };
       db.__tx.creditNote = { groupBy: jest.fn(async () => []) };
       db.__tx.ledgerTransaction = { findUnique: jest.fn(async () => null) };
-      db.__tx.membership = { findMany: jest.fn(async () => []) };
+      db.__tx.orgMembership = { findMany: jest.fn(async () => []) };
       db.__tx.overageEvent = {
         updateMany: jest.fn(async () => ({ count: 0 })),
       };
       db.__tx.organizationEarnings = {
         updateMany: jest.fn(async () => ({ count: 0 })),
       };
-      db.__tx.consultantEarnings = {
+      db.__tx.expertEarnings = {
         updateMany: jest.fn(async () => ({ count: 0 })),
       };
 
@@ -573,6 +619,7 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
             invoiceNumber: "INV-2026-001",
             paidPaise: 125000,
             paymentId: "pay_inv_1",
+            currency: "INR",
           }),
         }),
       );
@@ -584,7 +631,7 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
       db.organizationPayout = {
         findUnique: jest.fn(async () => null),
         findFirst: jest.fn(async () => ({
-          id: "org_payout_1",
+          id: "0190a000-0000-7000-8000-000000000001",
           status: "PROCESSING",
           organizationId: "org_1",
         })),
@@ -596,16 +643,19 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
       await handleRazorpayPayoutWebhook("payout.cancelled", {
         id: "pout_rzpx_1",
         status: "cancelled",
-        reference_id: "org_payout_1",
+        reference_id: "0190a000-0000-7000-8000-000000000001",
         failure_reason: "Cancelled on dashboard",
       });
 
       expect(db.organizationPayout.updateMany).toHaveBeenCalledWith({
-        where: { id: "org_payout_1", gatewayPayoutId: null },
+        where: {
+          id: "0190a000-0000-7000-8000-000000000001",
+          gatewayPayoutId: null,
+        },
         data: { gatewayPayoutId: "pout_rzpx_1" },
       });
       expect(payoutsMod.markOrgPayoutFailed).toHaveBeenCalledWith(
-        "org_payout_1",
+        "0190a000-0000-7000-8000-000000000001",
         "Cancelled on dashboard",
       );
     });
@@ -613,25 +663,25 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
     it("preserves PROCESSING status on consultant payout when non-terminal queued status arrives", async () => {
       const db = getMockDb();
       const updateManyMock = jest.fn(async () => ({ count: 1 }));
-      db.consultantPayout = {
+      db.expertPayout = {
         findFirst: jest.fn(async () => ({
           id: "cp_processing_1",
-          consultantProfileId: "prof_1",
+          expertProfileId: "prof_1",
           providerPayoutId: "pout_queued_1",
-          amount: 75000,
-          tdsDeducted: 7500,
-          netAmount: 67500,
+          amountPaise: 75000,
+          tdsAmountPaise: 7500,
+          netAmountPaise: 67500,
           tdsRateAppliedBps: 1000,
           tdsFinancialYear: "2026-27",
           method: "UPI",
           currency: "INR",
           status: "PROCESSING",
-          consultantProfile: {
+          expertProfile: {
             user: { id: "u_1", email: "c@example.com", name: "C" },
           },
         })),
       };
-      db.__tx.consultantPayout = {
+      db.__tx.expertPayout = {
         updateMany: updateManyMock,
         findFirst: jest.fn(async () => ({ status: "PROCESSING" })),
       };

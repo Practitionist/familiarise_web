@@ -35,7 +35,7 @@ import { parsePagination } from "@/lib/enterprise/validators";
 
 const QuerySchema = z.object({
   appointmentType: z
-    .enum(["CONSULTATION", "SUBSCRIPTION", "WEBINAR", "CLASS", "TRIAL"])
+    .enum(["CONSULTATION", "MENTORSHIP", "WEBINAR", "CLASS", "TRIAL"])
     .optional(),
 });
 
@@ -45,7 +45,7 @@ export async function GET(req: NextRequest) {
   const session = auth.session;
 
   // Resolve scope against the caller's active memberships.
-  const memberships = await prisma.membership.findMany({
+  const memberships = await prisma.orgMembership.findMany({
     where: { userId: session.user.id, status: "ACTIVE" },
     select: {
       organizationId: true,

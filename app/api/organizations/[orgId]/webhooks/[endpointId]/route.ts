@@ -12,7 +12,7 @@
 
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
-import type { MemberRole } from "@prisma/client";
+import type { OrgRole } from "@prisma/client";
 import { z } from "zod";
 import { HttpsUrlSchema } from "@/schemas/url";
 import prisma from "@/lib/prisma";
@@ -88,13 +88,13 @@ export async function GET(
  * repointing its URL would route member data to whoever edits it.
  */
 function assertMayEditMemberEndpoint(
-  role: MemberRole,
+  role: OrgRole,
   current: readonly string[],
   next: readonly string[] | undefined,
 ): void {
   if (
     (carriesMemberData(current) || carriesMemberData(next ?? [])) &&
-    !hasOrgPermission(role, "webhooks.subscribe.memberEvents")
+    !hasOrgPermission({ role }, "webhooks.subscribe.memberEvents")
   ) {
     throw Object.assign(
       new Error(
@@ -194,7 +194,7 @@ export async function PATCH(
       await tx.orgAuditLog.create({
         data: {
           organizationId: orgId,
-          actorMembershipId: access.member.id,
+          actorOrgMembershipId: access.member.id,
           category: "WEBHOOK",
           action:
             parsed.data.status === "PAUSED"
@@ -267,7 +267,7 @@ export async function DELETE(
       await tx.orgAuditLog.create({
         data: {
           organizationId: orgId,
-          actorMembershipId: access.member.id,
+          actorOrgMembershipId: access.member.id,
           category: "WEBHOOK",
           action: AUDIT_ACTIONS.WEBHOOK.WEBHOOK_ENDPOINT_DELETED,
           description: `Deleted webhook endpoint ${current.url}`,

@@ -21,6 +21,7 @@ jest.mock("../../lib/prisma", () => {
     },
     supportCaseMessage: {
       findUnique: jest.fn(),
+      findFirst: jest.fn(async () => null),
       findMany: jest.fn(),
       create: jest.fn(),
     },
@@ -29,9 +30,9 @@ jest.mock("../../lib/prisma", () => {
       findMany: jest.fn(async () => [{ id: "staff" }]),
       findUnique: jest.fn(),
     },
-    membership: { findUnique: jest.fn(), findMany: jest.fn(async () => []) },
+    orgMembership: { findUnique: jest.fn(), findMany: jest.fn(async () => []) },
     appointment: { findMany: jest.fn(async () => []) },
-    consultantProfile: { findMany: jest.fn(async () => []) },
+    expertProfile: { findMany: jest.fn(async () => []) },
     supportCaseCounter: { upsert: jest.fn(async () => ({ nextSeq: 2 })) },
     $transaction: jest.fn(),
   };
@@ -78,7 +79,7 @@ const record = (overrides: Record<string, unknown> = {}) => ({
   assignedToId: null,
   createdAt: now,
   updatedAt: now,
-  awaitingUserSince: null,
+  awaitingUserSinceAt: null,
   pausedSeconds: 0,
   lastMessageAt: now,
   messageSeq: 1,
@@ -96,22 +97,22 @@ const presenterBooking = () => ({
   id: "appt-1",
   participants: [],
   consultation: null,
-  subscription: null,
+  mentorship: null,
   webinar: {
     webinarPlan: {
-      consultantProfileId: null,
-      collaborators: [{ consultantProfileId: "presenter-profile" }],
+      expertProfileId: null,
+      collaborators: [{ expertProfileId: "presenter-profile" }],
     },
   },
   class: null,
-  payment: [],
+  payments: [],
 });
 
 const mockPresenter = () => {
   (prisma.appointment.findMany as jest.Mock).mockResolvedValueOnce([
     presenterBooking(),
   ]);
-  (prisma.consultantProfile.findMany as jest.Mock).mockResolvedValueOnce([
+  (prisma.expertProfile.findMany as jest.Mock).mockResolvedValueOnce([
     { id: "presenter-profile", user: { id: "presenter" } },
   ]);
 };
@@ -126,9 +127,9 @@ beforeEach(() => {
     id: "message",
     seq: 2,
   });
-  (prisma.membership.findMany as jest.Mock).mockResolvedValue([]);
+  (prisma.orgMembership.findMany as jest.Mock).mockResolvedValue([]);
   (prisma.appointment.findMany as jest.Mock).mockReset().mockResolvedValue([]);
-  (prisma.consultantProfile.findMany as jest.Mock)
+  (prisma.expertProfile.findMany as jest.Mock)
     .mockReset()
     .mockResolvedValue([]);
   (prisma.user.findMany as jest.Mock)
@@ -266,7 +267,7 @@ it("stores a presenter reply as a provider message without reopening or claiming
   const update = (cases.updateMany as jest.Mock).mock.calls[0][0];
   expect(update.data).not.toHaveProperty("firstAgentReplyAt");
   expect(update.data).not.toHaveProperty("assignedToId");
-  expect(update.data).not.toHaveProperty("awaitingUserSince");
+  expect(update.data).not.toHaveProperty("awaitingUserSinceAt");
   expect(update.data).not.toHaveProperty("status");
   expect(prisma.supportCaseEvent.create).not.toHaveBeenCalled();
   expect(prisma.supportCaseMessage.create).toHaveBeenCalledWith(
@@ -285,7 +286,7 @@ it.each([
   ],
   ["a safety concern", { category: "SAFETY_CONCERN" }],
   ["a quality complaint", { category: "QUALITY_COMPLAINT" }],
-  ["a sensitive issue type", { issueType: "WRONG_CONSULTANT" }],
+  ["a sensitive issue type", { issueType: "WRONG_EXPERT" }],
 ])("refuses a presenter reply on %s", async (_label, overrides) => {
   (cases.findUnique as jest.Mock).mockResolvedValueOnce(
     record({ appointmentId: "appt-1", ...overrides }),
@@ -488,7 +489,7 @@ it("never exposes internal notes or assignment details to the customer", async (
   );
   const result = await readSupportCaseForViewer("case", {
     userId: "customer",
-    role: "CONSULTEE",
+    role: "USER",
     isStaff: false,
   });
   expect(result?.messages).toEqual([{ id: "public", isInternal: false }]);
@@ -503,14 +504,14 @@ it("hides organization-owned correspondence after membership removal", async () 
       submitterUserId: "customer",
     }),
   );
-  (prisma.membership.findUnique as jest.Mock).mockResolvedValueOnce({
+  (prisma.orgMembership.findUnique as jest.Mock).mockResolvedValueOnce({
     role: "OWNER",
     status: "REMOVED",
   });
   expect(
     await readSupportCaseForViewer("case", {
       userId: "customer",
-      role: "ORG_WORKSPACE",
+      role: "ORG_OPERATOR",
       isStaff: false,
     }),
   ).toBeNull();
@@ -522,7 +523,7 @@ it("does not reveal external complainants through a personal case read", async (
   expect(
     await readSupportCaseForViewer("case", {
       userId: "customer",
-      role: "CONSULTEE",
+      role: "USER",
       isStaff: false,
     }),
   ).toBeNull();
@@ -572,7 +573,7 @@ it("gives a presenter the ordinary thread with the presenter marker and redactio
   );
   const view = await readSupportCaseForViewer("case", {
     userId: "presenter",
-    role: "CONSULTEE",
+    role: "USER",
     isStaff: false,
   });
   expect(view).toMatchObject({
@@ -596,7 +597,7 @@ it("hides a sensitive presenter case from a direct read", async () => {
   expect(
     await readSupportCaseForViewer("case", {
       userId: "presenter",
-      role: "CONSULTEE",
+      role: "USER",
       isStaff: false,
     }),
   ).toBeNull();
@@ -627,8 +628,9 @@ it("customer waiting time cannot postpone an urgent content deadline", () => {
         resolutionDueAt: new Date(now.getTime() + 7 * 86_400_000),
         statutoryDueAt: deadline.statutoryDueAt,
         resolvedAt: null,
-        awaitingUserSince: now,
+        awaitingUserSinceAt: now,
         pausedSeconds: 0,
+        reopenedAt: null,
       },
       new Date(now.getTime() + 3 * 3_600_000),
     ),
@@ -714,4 +716,33 @@ it("uses the canonical absolute case link in intake emails", async () => {
   );
   const [email] = (stageEmail as jest.Mock).mock.calls[0];
   expect(email.text.split("\n").at(-1)).toBe(supportRequestHref("c_case"));
+});
+
+it("keeps an organization case's intake email to the reference only", async () => {
+  (prisma.user.findMany as jest.Mock).mockResolvedValue([
+    { id: "member", email: "member@example.com" },
+  ]);
+  await prisma.$transaction((tx) =>
+    stageSupportCaseIntakeTx(
+      tx,
+      {
+        id: "case",
+        referenceNumber: "FAM-2026-000002",
+        title: "Billing",
+        description: "Our invoice total is wrong",
+        activeChannel: "HUMAN",
+        submitterUserId: "member",
+        organizationId: "org-1",
+        ownershipScope: "ORG_BILLING",
+        externalRequesterEmail: null,
+        appointmentId: null,
+        category: "GENERAL",
+        issueType: null,
+      },
+      "USER",
+    ),
+  );
+  const [email] = (stageEmail as jest.Mock).mock.calls[0];
+  expect(email.text).not.toContain("Our invoice total is wrong");
+  expect(email.text).toContain("An organization support case was received.");
 });

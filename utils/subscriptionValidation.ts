@@ -6,7 +6,6 @@ import {
   subscriptionEntitlement,
 } from "@/lib/booking/entitlement";
 import { ScheduleCalculationService } from "@/utils/scheduling-engine/ScheduleCalculationService";
-import { OCCUPIED_REQUEST_STATUSES } from "@/utils/scheduling-engine/occupancyPolicy";
 import { SCHEDULING_INTERVAL_MS } from "@/lib/appointments/occurrences";
 import { isReleasedForReschedule } from "@/utils/scheduling-engine/types";
 
@@ -42,10 +41,10 @@ export class SubscriptionValidationService {
     excludeAppointmentIds: string[] = [],
     excludeOccurrenceIds: string[] = [],
   ): Promise<SubscriptionValidationResult> {
-    const subscription = await this.prisma.subscription.findUnique({
+    const subscription = await this.prisma.mentorship.findUnique({
       where: { id: subscriptionId },
       include: {
-        subscriptionPlan: true,
+        mentorshipPlan: true,
         appointment: {
           select: {
             id: true,
@@ -93,11 +92,6 @@ export class SubscriptionValidationService {
     });
     const { windowStart, windowEnd, nextBatch } = entitlement.cycle;
 
-    const existingCalls = await this.countExistingCalls(
-      subscriptionId,
-      excludeAppointmentIds,
-      excludeOccurrenceIds,
-    );
     const cycleCalls = countWholeCalls(
       proposedSlotDates,
       soldSessionMinutes(subscription) / 60,
@@ -109,7 +103,8 @@ export class SubscriptionValidationService {
       warnings: [],
       cycleCalls,
       cycleCap: nextBatch,
-      totalCallsScheduled: existingCalls + cycleCalls,
+      // The entitlement's own count, so a session it asks to replace fits.
+      totalCallsScheduled: entitlement.held + cycleCalls,
       maxTotalCalls: entitlement.total,
       subscriptionPeriod: { start: windowStart, end: windowEnd },
     };
@@ -119,7 +114,7 @@ export class SubscriptionValidationService {
       if (slot < windowStart || slotEnd > windowEnd) {
         result.isValid = false;
         result.errors.push(
-          `Slot ${slot.toLocaleDateString()} is outside this cycle (${windowStart.toLocaleDateString()} - ${lastInstantBefore(windowEnd).toLocaleDateString()})`,
+          `[OUTSIDE_PLAN_WEEK] Slot ${slot.toISOString()} is outside the open plan week (${windowStart.toISOString()} - ${lastInstantBefore(windowEnd).toISOString()})`,
         );
       }
     }
@@ -127,40 +122,18 @@ export class SubscriptionValidationService {
     if (cycleCalls > nextBatch) {
       result.isValid = false;
       result.errors.push(
-        `This cycle has room for ${nextBatch} more session${nextBatch === 1 ? "" : "s"}, but ${cycleCalls} were picked.`,
+        `[PLAN_WEEK_FULL] This plan week has room for ${nextBatch} more session${nextBatch === 1 ? "" : "s"}, but ${cycleCalls} were picked.`,
       );
     }
 
     if (result.totalCallsScheduled > result.maxTotalCalls) {
       result.isValid = false;
       result.errors.push(
-        `Total calls (${result.totalCallsScheduled}) exceed subscription limit (${result.maxTotalCalls})`,
+        `[PLAN_TOTAL_REACHED] Total calls (${result.totalCallsScheduled}) exceed subscription limit (${result.maxTotalCalls})`,
       );
     }
 
     return result;
-  }
-
-  /** Live occurrence rows on the wrapper, minus the rows being replaced. */
-  private async countExistingCalls(
-    subscriptionId: string,
-    excludeAppointmentIds: string[],
-    excludeOccurrenceIds: string[],
-  ): Promise<number> {
-    const rows = await this.prisma.appointmentOccurrence.findMany({
-      where: {
-        id: { notIn: excludeOccurrenceIds },
-        deletedAt: null,
-        completionStatus: { notIn: ["CANCELLED", "RESCHEDULED"] },
-        appointment: {
-          subscriptionId,
-          id: { notIn: excludeAppointmentIds },
-          subscription: { status: { in: OCCUPIED_REQUEST_STATUSES } },
-        },
-      },
-      select: { id: true },
-    });
-    return rows.length;
   }
 }
 

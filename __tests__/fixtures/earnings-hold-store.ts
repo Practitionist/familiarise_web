@@ -14,12 +14,12 @@ export interface FakeEarning {
   paymentId: string;
   status: EarningStatus;
   preHoldStatus?: EarningStatus | null;
-  holdUntil?: Date | null;
+  holdUntilAt?: Date | null;
 }
 
 export interface FakeHold {
   id: string;
-  consultantEarningsId: string | null;
+  expertEarningsId: string | null;
   organizationEarningsId: string | null;
   reason: EarningsHoldReason;
   sourceRef: string;
@@ -83,7 +83,7 @@ export function createEarningsHoldStore<
   function matches(
     target: object,
     where: Where | undefined,
-    fk?: "consultantEarningsId" | "organizationEarningsId",
+    fk?: "expertEarningsId" | "organizationEarningsId",
   ): boolean {
     if (!where) return true;
     const row = target as Record<string, unknown>;
@@ -128,7 +128,7 @@ export function createEarningsHoldStore<
 
   function earningsTable(
     rows: FakeEarning[],
-    fk: "consultantEarningsId" | "organizationEarningsId",
+    fk: "expertEarningsId" | "organizationEarningsId",
   ) {
     return {
       findMany: jest.fn(async (args: { where?: Where; select?: Where } = {}) =>
@@ -164,7 +164,7 @@ export function createEarningsHoldStore<
       for (const d of args.data) {
         holds.push({
           id: `hold_${++seq}`,
-          consultantEarningsId: d.consultantEarningsId ?? null,
+          expertEarningsId: d.expertEarningsId ?? null,
           organizationEarningsId: d.organizationEarningsId ?? null,
           reason: d.reason as EarningsHoldReason,
           sourceRef: d.sourceRef as string,
@@ -194,16 +194,17 @@ export function createEarningsHoldStore<
     org,
     holds,
     db: {
-      consultantEarnings: earningsTable(consultant, "consultantEarningsId"),
+      expertEarnings: earningsTable(consultant, "expertEarningsId"),
       organizationEarnings: earningsTable(org, "organizationEarningsId"),
       earningsHold,
+      // The reversal writer's row for each consultant earning it reverses.
+      expertEarningsReversal: { create: jest.fn(async () => ({})) },
     },
     activeReasons(id: string): EarningsHoldReason[] {
       return holds
         .filter(
           (h) =>
-            (h.consultantEarningsId === id ||
-              h.organizationEarningsId === id) &&
+            (h.expertEarningsId === id || h.organizationEarningsId === id) &&
             h.releasedAt === null,
         )
         .map((h) => h.reason);

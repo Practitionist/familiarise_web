@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { Download } from "lucide-react";
+import { z } from "zod";
 import {
   useMutation,
   useQueries,
@@ -16,17 +17,23 @@ import { useToast } from "@/hooks/use-toast";
 import { useSession } from "@/lib/auth-client";
 import { DATA_CONSENT_ANCHOR } from "@/lib/dashboard/account-href";
 import {
-  ALL_PURPOSE_CODES,
+  OFFERED_PURPOSE_CODES,
   PURPOSE_CODE_META,
   SIGNUP_PURPOSES,
   normalizePurposeCode,
   type PurposeCode,
 } from "@/lib/compliance/purpose-codes";
 
-interface OrgMembership {
-  organizationId: string;
-  orgName: string;
-}
+const OrgMembershipsSchema = z.object({
+  data: z.array(
+    z.object({
+      organizationId: z.string(),
+      orgName: z.string(),
+      orgStatus: z.string(),
+    }),
+  ),
+});
+type OrgMembership = z.infer<typeof OrgMembershipsSchema>["data"][number];
 
 interface Artifact {
   purposeCodes: string[];
@@ -36,16 +43,10 @@ interface Artifact {
 
 interface PersonalConsentResponse {
   data: Artifact[];
-  preferences?: {
-    marketingEmails: boolean;
-    cookieAnalytics: boolean;
-    cookieMarketing: boolean;
-  };
 }
 
 const OPTIONAL_PERSONAL_PURPOSES: readonly PurposeCode[] = [
   "MARKETING_COMMS",
-  "ANALYTICS",
 ] as const;
 
 /** An operator's record that you asked this org to stop (#1527 decision 5). */
@@ -107,7 +108,6 @@ export function ConsentSection() {
             body: JSON.stringify({
               purposeCodes: [vars.purposeCode],
               language: "en-IN",
-              version: 1,
             }),
           })
         : await fetch(
@@ -139,11 +139,17 @@ export function ConsentSection() {
     queryFn: async () => {
       const res = await fetch("/api/user/org-memberships");
       if (!res.ok) throw new Error("Couldn't load your organisations");
-      return ((await res.json()) as { data: OrgMembership[] }).data;
+      return OrgMembershipsSchema.parse(await res.json()).data;
     },
     enabled: !!userId,
   });
-  const orgs = memberships.data ?? [];
+  // The consent route refuses a deactivated organisation; only an active one can be given consent.
+  const orgs = (memberships.data ?? []).filter(
+    (m) => m.orgStatus !== "DEACTIVATED",
+  );
+  const deactivatedOrgNames = (memberships.data ?? [])
+    .filter((m) => m.orgStatus === "DEACTIVATED")
+    .map((m) => m.orgName);
 
   const consents = useQueries({
     queries: orgs.map((org) => ({
@@ -182,7 +188,6 @@ export function ConsentSection() {
             body: JSON.stringify({
               purposeCodes: [vars.purposeCode],
               language: "en-IN",
-              version: 1,
             }),
           })
         : await fetch(
@@ -209,20 +214,20 @@ export function ConsentSection() {
     <Section
       id={DATA_CONSENT_ANCHOR}
       title="Data consent & privacy rights"
-      description="Manage your DPDP Act 2023 data consents, download a machine-readable summary of your personal data and sub-processor sharing (§11), or withdraw core consent to close your account (§6(4) & §12)."
+      description="Choose what we may use your information for, download a copy of your data and see who we share it with, or withdraw your consent and close your account."
       variant="card"
     >
       <div className="space-y-6">
-        {/* DPDP §11 Data Export + Core Withdrawal Action Bar */}
+        {/* Data export and account-closing action bar */}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 p-3.5">
           <div className="space-y-0.5">
             <p className="text-sm font-medium text-foreground">
-              Your personal data &amp; processor sharing summary (DPDP §11)
+              Your personal data and who we share it with
             </p>
             <p className="text-xs text-muted-foreground">
-              Download your profile, bookings, payments, consent history, and
-              the list of Data Processors (Razorpay, GetStream, Novu, Resend,
-              Sentry pseudonymous token) as JSON.
+              Download your profile, bookings, payments and consent history,
+              plus the companies that handle your data for us (Razorpay,
+              GetStream, Novu, Resend and Sentry), as a JSON file.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -247,7 +252,7 @@ export function ConsentSection() {
                   ?.scrollIntoView({ behavior: "smooth" })
               }
             >
-              Withdraw core consent &amp; close account
+              Withdraw consent &amp; close account
             </Button>
           </div>
         </div>
@@ -258,10 +263,10 @@ export function ConsentSection() {
             Familiarise platform consent
           </h3>
           <p className="text-xs text-muted-foreground">
-            Core platform purposes (including pseudonymous security &amp; error
-            telemetry via <code className="text-[11px]">ust_&lt;hash&gt;</code>{" "}
-            under DPDP §8(5) &amp; Rule 6) are required while your account is
-            open. Optional purposes can be toggled anytime in 1 click without
+            The required purposes below are needed while your account is open.
+            They include keeping the platform secure. Error reports are sent
+            without your account details, and email addresses in them are
+            removed. You can turn optional purposes on or off anytime without
             affecting your bookings.
           </p>
           <ul className="divide-y divide-border">
@@ -281,7 +286,7 @@ export function ConsentSection() {
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-3">
-                    <StatusBadge label="Required (Active)" tone="success" />
+                    <StatusBadge label="Required" tone="success" />
                   </div>
                 </li>
               );
@@ -336,8 +341,16 @@ export function ConsentSection() {
             We couldn&apos;t load your organisations. Refresh to try again.
           </p>
         )}
+        {deactivatedOrgNames.length > 0 && (
+          <p className="text-xs text-muted-foreground">
+            {deactivatedOrgNames.join(", ")}{" "}
+            {deactivatedOrgNames.length === 1 ? "has" : "have"} been
+            deactivated, so there is no consent to give or withdraw there.
+          </p>
+        )}
         {orgs.map((org, i) => {
           const query = consents[i];
+          const canGive = org.orgStatus === "ACTIVE";
           const granted = grantedPurposes(query?.data?.data ?? []);
           const requests = new Map(
             (query?.data?.withdrawalRequests ?? []).map((r) => [
@@ -350,13 +363,19 @@ export function ConsentSection() {
               <h3 className="text-sm font-medium text-foreground">
                 {org.orgName}
               </h3>
+              {!canGive && (
+                <p className="text-xs text-muted-foreground">
+                  {org.orgName} is not active, so you can withdraw a consent
+                  here but not give one.
+                </p>
+              )}
               {query?.isError ? (
                 <p className="text-sm text-muted-foreground">
                   We couldn&apos;t load your consent for this organisation.
                 </p>
               ) : (
                 <ul className="divide-y divide-border">
-                  {ALL_PURPOSE_CODES.map((code) => {
+                  {OFFERED_PURPOSE_CODES.map((code) => {
                     const meta = PURPOSE_CODE_META[code];
                     const isGranted = granted.has(code);
                     const request = isGranted ? requests.get(code) : undefined;
@@ -414,31 +433,33 @@ export function ConsentSection() {
                               }
                             />
                           ) : (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={query?.isLoading || busy}
-                              onClick={() =>
-                                change.mutate(
-                                  {
-                                    orgId: org.organizationId,
-                                    purposeCode: code,
-                                    grant: true,
-                                  },
-                                  {
-                                    // Withdraw errors show in its dialog.
-                                    onError: (error) =>
-                                      toast({
-                                        title: "Couldn't give your consent",
-                                        description: error.message,
-                                        variant: "destructive",
-                                      }),
-                                  },
-                                )
-                              }
-                            >
-                              Give consent
-                            </Button>
+                            canGive && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={query?.isLoading || busy}
+                                onClick={() =>
+                                  change.mutate(
+                                    {
+                                      orgId: org.organizationId,
+                                      purposeCode: code,
+                                      grant: true,
+                                    },
+                                    {
+                                      // Withdraw errors show in its dialog.
+                                      onError: (error) =>
+                                        toast({
+                                          title: "Couldn't give your consent",
+                                          description: error.message,
+                                          variant: "destructive",
+                                        }),
+                                    },
+                                  )
+                                }
+                              >
+                                Give consent
+                              </Button>
+                            )
                           )}
                         </div>
                       </li>

@@ -15,7 +15,9 @@ jest.mock("../../lib/prisma", () => ({
     consultation: {
       findUnique: (...a: unknown[]) => consultationFindUnique(...a),
     },
-    membership: { findUnique: (...a: unknown[]) => membershipFindUnique(...a) },
+    orgMembership: {
+      findUnique: (...a: unknown[]) => membershipFindUnique(...a),
+    },
     appointment: { findFirst: (...a: unknown[]) => appointmentFindFirst(...a) },
     orgAuditLog: { create: jest.fn().mockResolvedValue({}) },
   },
@@ -49,6 +51,15 @@ const allocate = jest.fn();
 jest.mock("../../lib/booking/allocation", () => ({
   allocate: (...a: unknown[]) => allocate(...a),
 }));
+const stageFreed = jest.fn(async (..._args: unknown[]) => ({
+  bells: [{ id: "bell_1" }],
+  emails: [],
+}));
+const flushFreed = jest.fn(async (..._args: unknown[]) => undefined);
+jest.mock("../../lib/booking/backup-interest", () => ({
+  stageNoticesForFreedWindows: (...a: unknown[]) => stageFreed(...a),
+  flushBackupInterestNotices: (...a: unknown[]) => flushFreed(...a),
+}));
 
 import { NextRequest } from "next/server";
 import { resolveEventHostActor } from "@/lib/auth-helpers";
@@ -59,8 +70,8 @@ type HostSession = Parameters<typeof resolveEventHostActor>[0];
 const sessionOf = (user: Partial<HostSession["user"]> = {}): HostSession => ({
   user: {
     id: "u-x",
-    role: "CONSULTEE",
-    consultantProfileId: undefined,
+    role: "LEARNER",
+    expertProfileId: undefined,
     ...user,
   } satisfies HostSession["user"],
 });
@@ -69,7 +80,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   consultationFindUnique.mockResolvedValue({
     consultationPlan: {
-      consultantProfileId: "cp-host",
+      expertProfileId: "cp-host",
       organizationId: "org-host",
     },
   });
@@ -94,13 +105,13 @@ describe("resolveEventHostActor", () => {
 
   it("admits the plan's own consultant", async () => {
     expect(
-      await actor({ role: "CONSULTANT", consultantProfileId: "cp-host" }),
+      await actor({ role: "CONSULTANT", expertProfileId: "cp-host" }),
     ).toBe("consultant");
   });
 
   it("refuses a consultant who is this booking's consultee", async () => {
     expect(
-      await actor({ role: "CONSULTANT", consultantProfileId: "cp-other" }),
+      await actor({ role: "CONSULTANT", expertProfileId: "cp-other" }),
     ).toBeNull();
   });
 
@@ -124,7 +135,7 @@ describe("allocate rule-waiving flags", () => {
         }),
       }),
       "consultation",
-      "clzzzzzzz000consultation1",
+      "0193b2c4-fe9e-747c-8bf2-c90a177ef274",
     );
   const flags = () => {
     const [request] = allocate.mock.calls[0];
@@ -136,7 +147,7 @@ describe("allocate rule-waiving flags", () => {
   };
 
   it("ignores them for a host-org operator", async () => {
-    apiUser = { id: "u-op", role: "CONSULTEE" };
+    apiUser = { id: "u-op", role: "LEARNER" };
     hostOrgOperator();
     expect((await patch()).status).toBe(200);
     expect(flags()).toEqual({
@@ -146,26 +157,36 @@ describe("allocate rule-waiving flags", () => {
     });
   });
 
-  it("marks only the plan's own consultant as the consultant", async () => {
-    apiUser = { id: "u-op", role: "CONSULTEE" };
-    hostOrgOperator();
+  it("records the actor, and an org audit row for a host-org operator", async () => {
+    apiUser = { id: "u-op", role: "LEARNER" };
+    membershipFindUnique.mockResolvedValue({
+      id: "mem-op",
+      status: "ACTIVE",
+      role: "OWNER",
+      organization: { status: "ACTIVE" },
+    });
     await patch();
-    expect(allocate.mock.calls[0][0].byConsultant).toBe(false);
-    allocate.mockClear();
-    apiUser = {
-      id: "u-cp",
-      role: "CONSULTANT",
-      consultantProfileId: "cp-host",
-    };
-    await patch();
-    expect(allocate.mock.calls[0][0].byConsultant).toBe(true);
+    const [request] = allocate.mock.calls[0];
+    expect(request.actorUserId).toBe("u-op");
+    const orgAuditLog = { create: jest.fn() };
+    await request.inTx(
+      { orgAuditLog },
+      { expertProfileId: "cp-host", freedWindows: [], placed: [] },
+    );
+    expect(orgAuditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        organizationId: "org-host",
+        actorOrgMembershipId: "mem-op",
+        action: "APPOINTMENT_ALLOCATED_FOR_ORG",
+      }),
+    });
   });
 
   it("honours them for the plan's own consultant", async () => {
     apiUser = {
       id: "u-cp",
       role: "CONSULTANT",
-      consultantProfileId: "cp-host",
+      expertProfileId: "cp-host",
     };
     expect((await patch()).status).toBe(200);
     expect(flags()).toEqual({
@@ -182,9 +203,9 @@ describe("sponsor-org allocate", () => {
       id: "appt-1",
       organizationId: "org-payer",
       consultationId: "c1",
-      subscriptionId: null,
+      mentorshipId: null,
       consultation: { status },
-      subscription: null,
+      mentorship: null,
     });
     return orgAllocate(
       new NextRequest("http://localhost/x", {
@@ -209,9 +230,28 @@ describe("sponsor-org allocate", () => {
     expect(allocate).not.toHaveBeenCalled();
   });
 
-  it("is never the consultant's own choice, so it records no Auto consent", async () => {
-    await post("APPROVED");
-    expect(allocate.mock.calls[0][0].byConsultant).toBeUndefined();
+  it("refuses a picked time off the half-hour grid, as every other allocate door does", async () => {
+    const res = await orgAllocate(
+      new NextRequest("http://localhost/x", {
+        method: "POST",
+        body: JSON.stringify({
+          isAuto: false,
+          slots: ["2026-12-01T10:15:00.000Z"],
+          overrideReason: "ops request",
+        }),
+      }),
+      {
+        params: Promise.resolve({
+          orgId: "org-payer",
+          appointmentId: "appt-1",
+        }),
+      },
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({
+      error: "Times start on the hour or half hour",
+    });
+    expect(allocate).not.toHaveBeenCalled();
   });
 
   it("allocates an APPROVED booking with the CAS narrowed to APPROVED", async () => {
@@ -221,7 +261,130 @@ describe("sponsor-org allocate", () => {
       expect.objectContaining({
         approvableFrom: ["APPROVED"],
         initialAllocation: true,
+        actorUserId: "u-payer-owner",
       }),
     );
+  });
+});
+
+describe("a booking re-placed through the allocate route", () => {
+  const FREED = {
+    startsAt: new Date("2026-12-01T10:00:00.000Z"),
+    endsAt: new Date("2026-12-01T11:00:00.000Z"),
+  };
+  const PLACED = {
+    startsAt: new Date("2026-12-03T10:00:00.000Z"),
+    endsAt: new Date("2026-12-03T11:00:00.000Z"),
+  };
+
+  it("tells the learners waiting on the time it freed, in the allocation's transaction, and sends after the commit", async () => {
+    apiUser = {
+      id: "u-cp",
+      role: "CONSULTANT",
+      expertProfileId: "cp-host",
+    };
+    const tx = { marker: "allocation-tx" };
+    allocate.mockImplementation(
+      async (req: {
+        inTx?: (tx: unknown, moved: unknown) => Promise<void>;
+      }) => {
+        await req.inTx?.(tx, {
+          expertProfileId: "cp-host",
+          freedWindows: [FREED],
+          placed: [PLACED],
+        });
+        return { success: true, appointments: [] };
+      },
+    );
+
+    const res = await handleAllocate(
+      new NextRequest("http://localhost/x", {
+        method: "PATCH",
+        body: JSON.stringify({ isAuto: false, slots: [PLACED.startsAt] }),
+      }),
+      "consultation",
+      "0193b2c4-fe9e-747c-8bf2-c90a177ef274",
+    );
+
+    expect(res.status).toBe(200);
+    expect(stageFreed).toHaveBeenCalledWith(tx, "cp-host", [FREED], [PLACED]);
+    expect(flushFreed).toHaveBeenCalledWith({
+      bells: [{ id: "bell_1" }],
+      emails: [],
+    });
+  });
+});
+
+describe("an allocation refusal carries what the client acts on", () => {
+  const TAKEN = "2026-12-01T10:00:00.000Z";
+  const viaExpert = () => {
+    apiUser = {
+      id: "u-cp",
+      role: "CONSULTANT",
+      expertProfileId: "cp-host",
+    };
+    return handleAllocate(
+      new NextRequest("http://localhost/x", {
+        method: "PATCH",
+        body: JSON.stringify({ isAuto: false, slots: [TAKEN] }),
+      }),
+      "consultation",
+      "0193b2c4-fe9e-747c-8bf2-c90a177ef274",
+    );
+  };
+  const viaSponsorOrg = () => {
+    appointmentFindFirst.mockResolvedValue({
+      id: "appt-1",
+      organizationId: "org-payer",
+      consultationId: "c1",
+      mentorshipId: null,
+      consultation: { status: "APPROVED" },
+      mentorship: null,
+    });
+    return orgAllocate(
+      new NextRequest("http://localhost/x", {
+        method: "POST",
+        body: JSON.stringify({ isAuto: true, overrideReason: "ops request" }),
+      }),
+      {
+        params: Promise.resolve({
+          orgId: "org-payer",
+          appointmentId: "appt-1",
+        }),
+      },
+    );
+  };
+
+  it.each([
+    ["the expert's route", viaExpert],
+    ["the sponsor organisation's route", viaSponsorOrg],
+  ])("%s names the taken times", async (_, call) => {
+    allocate.mockResolvedValue({
+      success: false,
+      error: "One of these times was just taken.",
+      errorCode: "TIMES_TAKEN",
+      httpStatus: 409,
+      takenSlotStarts: [TAKEN],
+    });
+    const res = await call();
+    expect(res.status).toBe(409);
+    expect((await res.json()).takenSlotStarts).toEqual([TAKEN]);
+    expect(res.headers.get("Retry-After")).toBeNull();
+  });
+
+  it.each([
+    ["the expert's route", viaExpert],
+    ["the sponsor organisation's route", viaSponsorOrg],
+  ])("%s says when to retry a lost race", async (_, call) => {
+    allocate.mockResolvedValue({
+      success: false,
+      error: "Someone else is booking right now.",
+      errorCode: "ALLOCATION_RACE",
+      httpStatus: 409,
+      retryAfterSeconds: 5,
+    });
+    const res = await call();
+    expect((await res.json()).retryAfterSeconds).toBe(5);
+    expect(res.headers.get("Retry-After")).toBe("5");
   });
 });

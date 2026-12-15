@@ -21,7 +21,7 @@ describe("Plan Builder recording settings & session duration forwarding", () => 
         webinarPlan: {
           title: "Deep Dive Webinar",
           description: "Architectural walkthrough",
-          price: 1500,
+          pricePaise: 1500,
           priceCurrency: "INR",
           durationInHours: 1.5,
           maxParticipants: 50,
@@ -45,7 +45,7 @@ describe("Plan Builder recording settings & session duration forwarding", () => 
         webinarPlan: {
           id: "plan-1",
           title: "Rescheduled Webinar",
-          price: 500,
+          pricePaise: 500,
           durationInHours: 1,
           maxParticipants: 100,
         } as unknown as WebinarEvent["webinarPlan"],
@@ -68,7 +68,7 @@ describe("Plan Builder recording settings & session duration forwarding", () => 
         classPlan: {
           title: "Full-Stack Cohort",
           description: "8-week cohort",
-          price: 12000,
+          pricePaise: 12000,
           priceCurrency: "INR",
           durationInMonths: 2,
           maxParticipants: 25,
@@ -95,7 +95,7 @@ describe("Plan Builder recording settings & session duration forwarding", () => 
           id: "cplan-1",
           title: "Updated Cohort",
           description: "8-week cohort",
-          price: 12000,
+          pricePaise: 12000,
           durationInMonths: 2,
           maxParticipants: 25,
           sessionsPerWeek: 2,
@@ -111,4 +111,49 @@ describe("Plan Builder recording settings & session duration forwarding", () => 
 
     expect(partialClassUpdate.recordingEnabled).toBeUndefined();
   });
+});
+
+it("sends a cleared waitlist size as null so the PATCH resets it", () => {
+  const webinarBody = WebinarService.buildRequestBody(
+    {
+      webinarPlan: {
+        title: "Deep Dive Webinar",
+        pricePaise: 500,
+        durationInHours: 1,
+        maxParticipants: 50,
+        waitlistEnabled: true,
+        waitlistMax: undefined,
+      } as unknown as WebinarEvent["webinarPlan"],
+    },
+    "cp-1",
+    ["Q&A"],
+    null,
+    true,
+    "plan-1",
+    "web-1",
+  );
+  const classBody = ClassService.buildRequestBody(
+    {
+      classPlan: {
+        title: "Cohort",
+        pricePaise: 500,
+        maxParticipants: 25,
+        sessionsPerWeek: 1,
+        classContents: [],
+        waitlistMax: undefined,
+      } as unknown as ClassEvent["classPlan"],
+    },
+    "cp-1",
+    ["Full-Stack"],
+    true,
+    "cplan-1",
+    "cls-1",
+    null,
+  );
+  for (const body of [webinarBody, classBody]) {
+    expect(JSON.parse(JSON.stringify(body))).toHaveProperty(
+      "waitlistMax",
+      null,
+    );
+  }
 });

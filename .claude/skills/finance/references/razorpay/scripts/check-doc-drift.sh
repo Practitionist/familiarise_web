@@ -89,6 +89,16 @@ check '(payload|entity|response|Razorpay)[^.]{0,20}\.current_period_end' \
 check 'Webhook-only \(no API management\)|Razorpay does \*\*not\*\* provide a direct API for managing disputes' \
   "Razorpay provides a full REST Disputes & Documents API (/v1/disputes, /v1/documents, PATCH /v1/disputes/:id/contest)"
 
+check '"razorpayFundAccountId" = NULL[^;]*isVerified' \
+  "OrganizationPayoutAccount has status and verifiedAt, not isVerified; its reset sets status = 'PENDING_VERIFICATION'"
+
+# Case-sensitive on purpose: SUM(DEBIT) = SUM(CREDIT) is a valid balance statement.
+check 'SUM\(debit' \
+  "LedgerEntry has direction and amountPaise, no debit/credit columns; sum amountPaise signed by direction"
+
+check '₹1(\.00)? ([Ll]ive )?([Cc]onsultant )?[Pp]ayout' \
+  "the consultant rail mints no payout below MINIMUM_PAYOUT_AMOUNT (₹250); the payout proof is the ₹250 canary"
+
 if [[ "$FAILED" -eq 0 ]]; then
   echo "OK: no known-stale Razorpay claims found."
 fi

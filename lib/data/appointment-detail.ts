@@ -11,18 +11,41 @@
  * on the profile selects exist for the API route's ownership check.
  */
 
+import { moveHasLapsed } from "@/lib/appointments/lapsed-move";
+import type { Session } from "@/lib/auth";
 import prisma from "@/lib/prisma";
-import { liveParticipant } from "@/lib/booking/participants";
+import {
+  liveParticipant,
+  NOT_COLLABORATOR_ROW,
+} from "@/lib/booking/participants";
+import { liveReminderPayment } from "@/lib/booking/payment-reminder-eligibility";
+import {
+  isPublicExpertProfile,
+  publicProfileFacts,
+} from "@/lib/profiles/public-profile";
 import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
 import type { AppointmentFeedbackRole, RefundStatus } from "@prisma/client";
+import { LIFECYCLE_HISTORY_ENTITIES } from "@/lib/appointments/booking-status";
 import { toPlain } from "@/lib/data/serialize";
+import {
+  markParked,
+  PARKED_SESSIONS_COUNT,
+  parkedSessionIds,
+} from "@/lib/booking/awaiting-decision";
+import { isPreMintIntent } from "@/lib/payments/pre-mint-intent";
 import {
   bookingAnomalies,
   scheduleAnomalyReport,
 } from "@/lib/appointments/report-anomalies";
+import {
+  withPlanCurrency,
+  withSettlementCurrency,
+} from "@/lib/payments/settlement-currency";
 
+// `timezone` lets the detail page show the other party's wall clock for the
+// next session; it names a zone, never a location.
 const userSelect = {
-  select: { id: true, name: true, image: true },
+  select: { id: true, name: true, image: true, timezone: true },
 } as const;
 
 const slotsInclude = {
@@ -42,8 +65,29 @@ const consultantProfileSelect = {
   select: { id: true, userId: true, user: userSelect },
 } as const;
 
+// The plan's expert, plus the facts that say whether their public profile is served.
+const hostProfileSelect = {
+  select: { ...consultantProfileSelect.select, ...publicProfileFacts },
+} as const;
+
+/** The detail ships the boolean, never the verification status it was read from. */
+function withoutProfileFacts<
+  T extends { verificationStatus: unknown; deletedAt: unknown },
+>({ verificationStatus: _status, deletedAt: _deletedAt, ...profile }: T) {
+  return profile;
+}
+
 const consulteeProfileSelect = {
   select: { id: true, userId: true, user: userSelect },
+} as const;
+
+// The 1:1 payer's email feeds the Remind gate only; it is dropped before the payload is built.
+const consultationPayerSelect = {
+  select: {
+    id: true,
+    userId: true,
+    user: { select: { ...userSelect.select, email: true } },
+  },
 } as const;
 
 // A mutable array: Prisma's `in` rejects the readonly tuple `as const` makes.
@@ -58,10 +102,9 @@ const LIVE_REFUND_STATUSES: RefundStatus[] = ["PENDING", "SUCCEEDED", "FAILED"];
  */
 const paymentDisplaySelect = {
   id: true,
-  amount: true,
+  amountPaise: true,
   // #1675 — the pay-link copy names the base and the GST on top of it.
-  taxAmount: true,
-  currency: true,
+  taxAmountPaise: true,
   paymentStatus: true,
   paymentMethod: true,
   paymentGateway: true,
@@ -101,26 +144,62 @@ const collaboratorsInclude = {
   select: {
     role: true,
     tier: true,
-    consultantProfile: consultantProfileSelect,
+    expertProfile: consultantProfileSelect,
   },
 } as const;
 
+/** Which side wrote a history edge; a staff or system actor's id never leaves the server. */
+export type HistoryActorSide = "CONSULTANT" | "REQUESTER" | "OTHER" | null;
+
+function historyActorSide(
+  actorUserId: string | null,
+  sides: { requester: string | null; hosts: (string | undefined)[] },
+): HistoryActorSide {
+  if (!actorUserId) return null;
+  if (actorUserId === sides.requester) return "REQUESTER";
+  if (sides.hosts.includes(actorUserId)) return "CONSULTANT";
+  return "OTHER";
+}
+
+function withoutEmail<U extends { email: string | null }>({
+  email: _email,
+  ...user
+}: U): Omit<U, "email"> {
+  return user;
+}
+
+/**
+ * Every booking page, its API and the authz helper read through here: a move
+ * past its deadline is ended first, so the original session is what they see.
+ */
 export async function readAppointmentDetail(appointmentId: string) {
+  const detail = await loadAppointmentDetail(appointmentId);
+  const open = detail?.appointment.rescheduleRequests?.[0];
+  if (!open || !moveHasLapsed(open.expiresAt)) return detail;
+  // Loaded on use: settling takes the booking locks, which plain reads never need.
+  const { settleLapsedProposal } =
+    await import("@/lib/booking/reschedule-lapse");
+  return (await settleLapsedProposal(appointmentId))
+    ? loadAppointmentDetail(appointmentId)
+    : detail;
+}
+
+async function loadAppointmentDetail(appointmentId: string) {
   const appointment = await prisma.appointment.findUnique({
     where: { id: appointmentId },
     include: {
       consultation: {
         include: {
           consultationPlan: {
-            include: { consultantProfile: consultantProfileSelect },
+            include: { expertProfile: hostProfileSelect },
           },
-          requestedBy: consulteeProfileSelect,
+          requestedBy: consultationPayerSelect,
         },
       },
-      subscription: {
+      mentorship: {
         include: {
-          subscriptionPlan: {
-            include: { consultantProfile: consultantProfileSelect },
+          mentorshipPlan: {
+            include: { expertProfile: hostProfileSelect },
           },
           requestedBy: consulteeProfileSelect,
         },
@@ -129,7 +208,7 @@ export async function readAppointmentDetail(appointmentId: string) {
         include: {
           webinarPlan: {
             include: {
-              consultantProfile: consultantProfileSelect,
+              expertProfile: hostProfileSelect,
               collaborators: collaboratorsInclude,
             },
           },
@@ -139,7 +218,7 @@ export async function readAppointmentDetail(appointmentId: string) {
         include: {
           classPlan: {
             include: {
-              consultantProfile: consultantProfileSelect,
+              expertProfile: hostProfileSelect,
               collaborators: collaboratorsInclude,
             },
           },
@@ -147,15 +226,17 @@ export async function readAppointmentDetail(appointmentId: string) {
       },
       trial: {
         include: {
-          consulteeProfile: consulteeProfileSelect,
-          subscriptionPlan: {
-            include: { consultantProfile: consultantProfileSelect },
+          learnerProfile: consulteeProfileSelect,
+          // The trial's delivering expert, who answers its reschedules.
+          expertProfile: consultantProfileSelect,
+          mentorshipPlan: {
+            include: { expertProfile: hostProfileSelect },
           },
         },
       },
       // Display-fields allowlist (#946 pattern) — the counterpart to the
       // booking must not receive gateway ids / tax internals.
-      payment: {
+      payments: {
         select: {
           ...paymentDisplaySelect,
           // #1428 — the tentative-hold deadline shown on the detail page;
@@ -163,16 +244,22 @@ export async function readAppointmentDetail(appointmentId: string) {
           expiresAt: true,
           // #1775 C-5 — the 48 h allocate-or-refund clock.
           capturedAt: true,
+          // Read only to say whether a gateway order ever existed; never shipped.
+          paymentIntent: true,
+          deletedAt: true,
           // Which rail funded the row (lib/appointments/payment-display.ts):
           // an org-funded booking shows its sponsor and no amount.
           organizationId: true,
-          legs: { select: { source: true } },
+          legs: { select: { source: true, amountPaise: true } },
           // #775 — a CHARGE_MEMBER overage side-charge is the one co-pay a
           // sponsored member pays themselves; it hangs off the booking
           // payment with no appointmentId of its own.
           childPayments: {
             where: { deletedAt: null },
-            select: paymentDisplaySelect,
+            select: {
+              ...paymentDisplaySelect,
+              legs: { select: { source: true } },
+            },
           },
         },
       },
@@ -197,22 +284,26 @@ export async function readAppointmentDetail(appointmentId: string) {
         },
       },
       occurrences: slotsInclude,
-      // EXPIRED edge: lapsed pay link vs unanswered request. CANCELLED +
-      // WITHDRAWN_BY_CONSULTANT: the withdraw copy (lib/dashboard/money-state.ts).
+      // The booking's own lifecycle edges: who approved, declined, withdrew or
+      // cancelled it, and when. The actor id is folded into a side below.
       statusHistory: {
-        where: {
-          OR: [
-            { toStatus: "EXPIRED" },
-            { toStatus: "CANCELLED", reason: "WITHDRAWN_BY_CONSULTANT" },
-          ],
+        where: { entity: { in: LIFECYCLE_HISTORY_ENTITIES } },
+        orderBy: { createdAt: "asc" },
+        select: {
+          fromStatus: true,
+          toStatus: true,
+          reason: true,
+          actorUserId: true,
+          createdAt: true,
         },
-        select: { fromStatus: true, toStatus: true, reason: true },
       },
       // #1554 — the roster: every live seat holder, with display fields.
       participants: {
-        where: liveParticipant(),
-        select: { userId: true, role: true, user: userSelect },
+        where: { ...liveParticipant(), ...NOT_COLLABORATOR_ROW },
+        select: { userId: true, role: true, status: true, user: userSelect },
       },
+      // A session parked for ops: the booking reads "Waiting on a decision".
+      _count: { select: PARKED_SESSIONS_COUNT },
     },
     // ~28 relation nodes: one joined statement instead of one per node.
     relationLoadStrategy: "join",
@@ -222,7 +313,118 @@ export async function readAppointmentDetail(appointmentId: string) {
 
   // #1554 — the whole programme is this one wrapper's occurrences; there are
   // no sibling appointments to fetch.
-  const detail = toPlain({ appointment });
+  const sides = {
+    requester:
+      appointment.consultation?.requestedBy.userId ??
+      appointment.mentorship?.requestedBy.userId ??
+      appointment.trial?.learnerProfile.userId ??
+      null,
+    hosts: [
+      appointment.consultation?.consultationPlan.expertProfile.userId,
+      appointment.mentorship?.mentorshipPlan.expertProfile.userId,
+      appointment.trial?.mentorshipPlan.expertProfile.userId,
+      appointment.webinar?.webinarPlan.expertProfile?.userId,
+      appointment.class?.classPlan.expertProfile?.userId,
+    ],
+  };
+  const { consultation } = appointment;
+  // The inbox's Remind rule on live rows: the open order's expiry ships, the email never does.
+  const reminder =
+    consultation && !appointment.deletedAt
+      ? liveReminderPayment(
+          {
+            ...consultation,
+            appointment: {
+              payments: appointment.payments.filter((p) => !p.deletedAt),
+            },
+          },
+          new Date(),
+        )
+      : null;
+  const { mentorship: subscription, webinar, trial } = appointment;
+  const cls = appointment.class;
+  // The expert the booking page names and links to, as `mapAppointmentDetail` picks them.
+  const host =
+    trial?.mentorshipPlan.expertProfile ??
+    consultation?.consultationPlan.expertProfile ??
+    subscription?.mentorshipPlan.expertProfile ??
+    webinar?.webinarPlan.expertProfile ??
+    cls?.classPlan.expertProfile ??
+    null;
+  const { _count: parked, ...row } = appointment;
+  // A second read only when a session is parked, so each one can say so.
+  const parkedIds =
+    parked.occurrences > 0
+      ? await parkedSessionIds(prisma, [row.id])
+      : new Set<string>();
+  const detail = toPlain({
+    reminderExpiresAt: reminder?.expiresAt.toISOString() ?? null,
+    expertProfileIsPublic: host ? isPublicExpertProfile(host) : false,
+    appointment: withPlanCurrency({
+      ...row,
+      parkedSessions: parked.occurrences,
+      occurrences: row.occurrences.map((o) => markParked(o, parkedIds)),
+      payments: appointment.payments.map(({ paymentIntent, ...p }) => ({
+        ...withSettlementCurrency(p),
+        gatewayOrderMinted: !isPreMintIntent(paymentIntent),
+      })),
+      consultation: consultation && {
+        ...consultation,
+        consultationPlan: {
+          ...consultation.consultationPlan,
+          expertProfile: withoutProfileFacts(
+            consultation.consultationPlan.expertProfile,
+          ),
+        },
+        requestedBy: {
+          ...consultation.requestedBy,
+          user: withoutEmail(consultation.requestedBy.user),
+        },
+      },
+      mentorship: subscription && {
+        ...subscription,
+        mentorshipPlan: {
+          ...subscription.mentorshipPlan,
+          expertProfile: withoutProfileFacts(
+            subscription.mentorshipPlan.expertProfile,
+          ),
+        },
+      },
+      trial: trial && {
+        ...trial,
+        mentorshipPlan: {
+          ...trial.mentorshipPlan,
+          expertProfile: withoutProfileFacts(
+            trial.mentorshipPlan.expertProfile,
+          ),
+        },
+      },
+      webinar: webinar && {
+        ...webinar,
+        webinarPlan: {
+          ...webinar.webinarPlan,
+          expertProfile:
+            webinar.webinarPlan.expertProfile &&
+            withoutProfileFacts(webinar.webinarPlan.expertProfile),
+        },
+      },
+      class: cls && {
+        ...cls,
+        classPlan: {
+          ...cls.classPlan,
+          expertProfile:
+            cls.classPlan.expertProfile &&
+            withoutProfileFacts(cls.classPlan.expertProfile),
+        },
+      },
+      statusHistory: appointment.statusHistory.map(
+        ({ actorUserId, ...edge }) => ({
+          ...edge,
+          by: historyActorSide(actorUserId, sides),
+        }),
+      ),
+    }),
+  });
   // The read carries the live proposal, so a lost session can be judged here.
   scheduleAnomalyReport(
     bookingAnomalies([detail.appointment], {
@@ -243,7 +445,7 @@ export type TAppointmentDetail = NonNullable<
 
 /** Every party to the appointment: the requesting consultee (or trial consultee,
  *  or a slot participant), the plan's consultant, and ACCEPTED collaborators.
- *  Capability-based — participation, not UserRole (#org-appts). Platform
+ *  Capability-based — participation, not PlatformRole (#org-appts). Platform
  *  ADMIN/STAFF are handled by the caller via isPrivileged. */
 /**
  * #705 — which side of the session this user is on, or null if neither.
@@ -258,7 +460,7 @@ export function appointmentRaterRole(
 ): AppointmentFeedbackRole | null {
   const { consulteeUserIds, consultantUserIds } = participantUserIds(detail);
   if (consultantUserIds.includes(userId)) return "PROVIDER";
-  if (consulteeUserIds.includes(userId)) return "CONSULTEE";
+  if (consulteeUserIds.includes(userId)) return "LEARNER";
   return null;
 }
 
@@ -282,71 +484,121 @@ export function canAccessAppointment(
   return [...consulteeUserIds, ...consultantUserIds].includes(userId);
 }
 
-/**
- * What a given viewer may see of the money. A webinar's ten attendees each
- * have a Payment on the same appointment, and the read above returns all of
- * them; an attendee must get only their own. The host (plan consultant or
- * accepted collaborator) and platform staff see every seat.
- *
- * Only group kinds are scoped. A 1:1 booking has one payment that belongs to
- * the booking whoever made it — a sponsoring organisation's admin, say — and
- * the attending consultee must still see it (the 2026-09-12 QA pass found a
- * sponsored consultation rendering no payment at all). An org-paid seat on a
- * group event stays attributed to its payer until the AppointmentParticipant
- * reader flip (#1319 A9), which carries the seat→payment edge.
- */
-function canSeeFullGroupRoster(
-  userId: string,
-  detail: TAppointmentDetail,
-): boolean {
+/** An accepted presenter on the webinar or class plan. */
+function isPresenter(userId: string, detail: TAppointmentDetail): boolean {
   const { appointment } = detail;
-  const primaryOwnerUserIds = [
-    appointment.consultation?.consultationPlan?.consultantProfile?.userId,
-    appointment.subscription?.subscriptionPlan?.consultantProfile?.userId,
-    appointment.webinar?.webinarPlan?.consultantProfile?.userId,
-    appointment.class?.classPlan?.consultantProfile?.userId,
-    appointment.trial?.subscriptionPlan?.consultantProfile?.userId,
-  ];
-  if (primaryOwnerUserIds.includes(userId)) return true;
-
-  const presenterCollaboratorUserIds = [
+  return [
     ...(appointment.webinar?.webinarPlan?.collaborators ?? []),
     ...(appointment.class?.classPlan?.collaborators ?? []),
-  ]
-    .filter((c) => c.tier === "PRESENTER")
-    .map((c) => c.consultantProfile?.userId);
-
-  return presenterCollaboratorUserIds.includes(userId);
+  ].some((c) => c.tier === "PRESENTER" && c.expertProfile?.userId === userId);
 }
 
+/**
+ * Whether the withdraw route would accept this viewer for the booking's open
+ * reschedule, asked of the route's own authority so the page never offers a
+ * Withdraw the route refuses.
+ */
+export async function viewerMayWithdrawReschedule(
+  detail: TAppointmentDetail,
+  session: Session | null,
+): Promise<boolean> {
+  const open = detail.appointment.rescheduleRequests[0];
+  if (!open || !session) return false;
+  // Loaded on use: the withdraw module carries the booking locks and the
+  // notifier, which a plain read never needs.
+  const { rescheduleWithdrawAuthority } =
+    await import("@/lib/booking/reschedule-withdraw");
+  const authority = await rescheduleWithdrawAuthority(
+    {
+      initiatedById: open.initiatedById,
+      initiatorRole: open.initiatorRole,
+      appointment: detail.appointment,
+    },
+    session,
+  );
+  return authority.allowed;
+}
+
+/** Who is reading a booking's detail. */
+export type DetailViewer = {
+  userId: string;
+  /** Platform staff: every row, receipts included. */
+  privileged?: boolean;
+  /** {@link viewerMayWithdrawReschedule} for this viewer; absent reads as no. */
+  mayWithdrawReschedule?: boolean;
+  /**
+   * The viewer manages the webinar or class plan as its named expert
+   * (`managesGroupPlanAsNamedExpert`): on an organisation's plan, only while
+   * an active expert of that organisation.
+   */
+  managesGroupPlan: boolean;
+};
+
+/** Which of a booking's lists the scoped detail carries whole, and what this viewer may do. */
+export type DetailVisibility = {
+  /** Every attendee's seat is in `participants`. */
+  rosterVisible: boolean;
+  /** Every attendee's payment is in `payments`. */
+  paymentsVisible: boolean;
+  appointment: {
+    /** The withdraw route accepts this viewer for the open reschedule. */
+    rescheduleRequests: { viewerMayWithdraw: boolean }[];
+  };
+};
+
+/** A booking's detail as one viewer receives it. */
+export type TScopedAppointmentDetail = TAppointmentDetail & DetailVisibility;
+
+/**
+ * What a given viewer may see of a booking's seats and money. A webinar's ten
+ * attendees each have a Payment on the same appointment, and the read above
+ * returns all of them. The expert who manages the plan and platform staff see
+ * every seat and every payment; a presenter sees every seat and no attendee's
+ * payment; everyone else sees only their own rows.
+ *
+ * Only group kinds are scoped. A 1:1 booking has one payment that belongs to
+ * the booking whoever made it (a sponsoring organisation's admin, say), and
+ * the attending consultee must still see it.
+ *
+ * The answer names what it carries, so a screen tells a list it was not sent
+ * from a list that is empty.
+ */
 export function scopeAppointmentDetail<T extends TAppointmentDetail>(
   detail: T,
-  viewerUserId: string,
-  privileged = false,
-): T {
-  const { webinarId, classId, payment, participants } = detail.appointment;
+  viewer: DetailViewer,
+): T & DetailVisibility {
+  const { webinarId, classId, payments, participants } = detail.appointment;
+  const privileged = viewer.privileged === true;
   const isGroup = !!webinarId || !!classId;
-  const everySeat =
-    !isGroup || privileged || canSeeFullGroupRoster(viewerUserId, detail);
-  const rows = everySeat
-    ? payment
-    : payment.filter((p) => p.userId === viewerUserId);
+  const everyPayment = !isGroup || privileged || viewer.managesGroupPlan;
+  const everySeat = everyPayment || isPresenter(viewer.userId, detail);
+  const rows = everyPayment
+    ? payments
+    : payments.filter((p) => p.userId === viewer.userId);
   const scopedParticipants = everySeat
     ? participants
-    : participants.filter((p) => p.userId === viewerUserId);
+    : participants.filter((p) => p.userId === viewer.userId);
   return {
     ...detail,
+    rosterVisible: everySeat,
+    paymentsVisible: everyPayment,
     appointment: {
       ...detail.appointment,
+      rescheduleRequests: detail.appointment.rescheduleRequests.map(
+        (request) => ({
+          ...request,
+          viewerMayWithdraw: viewer.mayWithdrawReschedule === true,
+        }),
+      ),
       participants: scopedParticipants,
-      payment: rows.map((p) =>
-        privileged || p.userId === viewerUserId ? p : withoutReceipt(p),
+      payments: rows.map((p) =>
+        privileged || p.userId === viewer.userId ? p : withoutReceipt(p),
       ),
     },
   };
 }
 
-type PaymentDisplayRow = TAppointmentDetail["appointment"]["payment"][number];
+type PaymentDisplayRow = TAppointmentDetail["appointment"]["payments"][number];
 
 function withoutReceipt(p: PaymentDisplayRow): PaymentDisplayRow {
   return {
@@ -365,21 +617,21 @@ function participantUserIds(detail: TAppointmentDetail) {
   const { appointment } = detail;
   const consulteeUserIds = [
     appointment.consultation?.requestedBy?.userId,
-    appointment.subscription?.requestedBy?.userId,
-    appointment.trial?.consulteeProfile?.userId,
+    appointment.mentorship?.requestedBy?.userId,
+    appointment.trial?.learnerProfile?.userId,
     ...appointment.participants.map((seat) => seat.userId),
   ];
   const consultantUserIds = [
-    appointment.consultation?.consultationPlan?.consultantProfile?.userId,
-    appointment.subscription?.subscriptionPlan?.consultantProfile?.userId,
-    appointment.webinar?.webinarPlan?.consultantProfile?.userId,
-    appointment.class?.classPlan?.consultantProfile?.userId,
-    appointment.trial?.subscriptionPlan?.consultantProfile?.userId,
+    appointment.consultation?.consultationPlan?.expertProfile?.userId,
+    appointment.mentorship?.mentorshipPlan?.expertProfile?.userId,
+    appointment.webinar?.webinarPlan?.expertProfile?.userId,
+    appointment.class?.classPlan?.expertProfile?.userId,
+    appointment.trial?.mentorshipPlan?.expertProfile?.userId,
     ...(appointment.webinar?.webinarPlan?.collaborators ?? []).map(
-      (c) => c.consultantProfile?.userId,
+      (c) => c.expertProfile?.userId,
     ),
     ...(appointment.class?.classPlan?.collaborators ?? []).map(
-      (c) => c.consultantProfile?.userId,
+      (c) => c.expertProfile?.userId,
     ),
   ];
   return { consulteeUserIds, consultantUserIds };

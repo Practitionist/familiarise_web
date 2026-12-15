@@ -3,13 +3,14 @@
  * plugin's `provisionUser` on every login before the cookie is set. Any
  * existing row (REMOVED and SUSPENDED included) is left alone, so the IdP never
  * undoes an admin's removal. A pending invitation for the email supplies the
- * role and is marked accepted in the same transaction.
+ * role and persona and is marked accepted in the same transaction; otherwise
+ * the member joins as MEMBER with the org's default persona.
  */
 
-import { Prisma, type MemberRole } from "@prisma/client";
+import { Prisma, type OrgRole, type Persona } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import {
-  applyMembershipRoleEffects,
+  applyMembershipPersonaEffects,
   recomputeConsultantIsIndependent,
 } from "@/lib/api/organizations/membership-transitions";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
@@ -17,6 +18,7 @@ import { UNVERIFIED_ORG_SEAT_CAP } from "@/lib/enterprise/governance";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
+import { memberRoleLabel } from "@/lib/labels/org-labels";
 
 export type SsoJitInput = {
   userId: string;
@@ -37,11 +39,11 @@ export type SsoJitSkipReason =
 class JitRoleNotSupported extends Error {}
 
 export type SsoJitOutcome =
-  | { kind: "joined"; organizationId: string; role: MemberRole }
+  | { kind: "joined"; organizationId: string; role: OrgRole }
   | { kind: "already_member"; organizationId: string }
   | { kind: "skipped"; reason: SsoJitSkipReason };
 
-const DEFAULT_JIT_ROLE: MemberRole = "LEARNER";
+const DEFAULT_JIT_PERSONA: Persona = "LEARNER";
 
 export async function provisionSsoMembership(
   input: SsoJitInput,
@@ -58,7 +60,7 @@ export async function provisionSsoMembership(
     return { kind: "skipped", reason: "PROVIDER_WITHOUT_ORGANIZATION" };
   }
 
-  const existing = await prisma.membership.findUnique({
+  const existing = await prisma.orgMembership.findUnique({
     where: { userId_organizationId: { userId, organizationId } },
     select: { id: true, status: true },
   });
@@ -75,7 +77,7 @@ export async function provisionSsoMembership(
       status: true,
       canSponsor: true,
       canHost: true,
-      ssoSettings: { select: { defaultRoleForAutoJoin: true } },
+      ssoSettings: { select: { defaultPersonaForAutoJoin: true } },
     },
   });
   if (!org) {
@@ -100,16 +102,16 @@ export async function provisionSsoMembership(
     return { kind: "skipped", reason: "ORGANIZATION_INACTIVE" };
   }
 
-  const defaultRole =
-    org.ssoSettings?.defaultRoleForAutoJoin ?? DEFAULT_JIT_ROLE;
+  const defaultPersona =
+    org.ssoSettings?.defaultPersonaForAutoJoin ?? DEFAULT_JIT_PERSONA;
   const email = input.email.toLowerCase();
 
   try {
     const role = await withSerializableRetry(() =>
       prisma.$transaction(
-        async (tx): Promise<MemberRole | "SEAT_CAP_REACHED"> => {
+        async (tx): Promise<OrgRole | "SEAT_CAP_REACHED"> => {
           if (orgStatus === "PENDING_VERIFICATION") {
-            const activeMembers = await tx.membership.count({
+            const activeMembers = await tx.orgMembership.count({
               where: { organizationId, status: "ACTIVE" },
             });
             if (activeMembers >= UNVERIFIED_ORG_SEAT_CAP) {
@@ -125,7 +127,7 @@ export async function provisionSsoMembership(
               expiresAt: { gt: new Date() },
             },
             orderBy: { createdAt: "desc" },
-            select: { id: true, role: true },
+            select: { id: true, role: true, persona: true },
           });
           const claimed = invitation
             ? await tx.invitation.updateMany({
@@ -133,54 +135,57 @@ export async function provisionSsoMembership(
                 data: { status: "ACCEPTED", userId },
               })
             : { count: 0 };
-          const joinRole =
-            invitation && claimed.count === 1 ? invitation.role : defaultRole;
+          const fromInvitation = invitation && claimed.count === 1;
+          const joinRole: OrgRole = fromInvitation ? invitation.role : "MEMBER";
+          const joinPersona: Persona | null = fromInvitation
+            ? invitation.persona
+            : defaultPersona;
           const invitationId = claimed.count === 1 ? invitation?.id : undefined;
           // Same capability rule as invitation accept.
           if (
-            (joinRole === "EXPERT" && org.canHost === false) ||
-            (joinRole === "LEARNER" && org.canSponsor === false)
+            (joinPersona === "EXPERT" && org.canHost === false) ||
+            (joinPersona === "LEARNER" && org.canSponsor === false) ||
+            (joinRole === "MEMBER" && joinPersona === null)
           ) {
             throw new JitRoleNotSupported();
           }
 
-          // Creates the profile the role needs in this same transaction.
-          const roleEffects = await applyMembershipRoleEffects(tx, {
+          // Creates the profile the persona needs in this same transaction.
+          const personaEffects = await applyMembershipPersonaEffects(tx, {
             userId,
-            role: joinRole,
+            persona: joinPersona,
           });
-          const created = await tx.membership.create({
+          const created = await tx.orgMembership.create({
             data: {
               userId,
               organizationId,
               role: joinRole,
               status: "ACTIVE",
-              consulteeProfileId: roleEffects.consulteeProfileId,
-              consultantProfileId: roleEffects.consultantProfileId,
-              payoutRecipient: roleEffects.payoutRecipient,
+              ...personaEffects,
             },
           });
-          if (joinRole === "EXPERT" && roleEffects.consultantProfileId) {
+          if (joinPersona === "EXPERT" && personaEffects.expertProfileId) {
             await recomputeConsultantIsIndependent(
               tx,
-              roleEffects.consultantProfileId,
+              personaEffects.expertProfileId,
             );
           }
           await tx.orgAuditLog.create({
             data: {
               organizationId,
-              targetMembershipId: created.id,
+              targetOrgMembershipId: created.id,
               category: "MEMBER",
               action: invitationId
                 ? AUDIT_ACTIONS.MEMBER.INVITE_ACCEPTED
                 : AUDIT_ACTIONS.MEMBER.MEMBER_ADDED,
               description: invitationId
-                ? `Invitation accepted via SSO sign-in (${joinRole})`
-                : `Member joined via SSO auto-join (${joinRole})`,
+                ? `Invitation accepted via SSO sign-in (${memberRoleLabel(joinRole, joinPersona)})`
+                : `Member joined via SSO auto-join (${memberRoleLabel(joinRole, joinPersona)})`,
               details: {
                 userId,
                 providerId,
                 role: joinRole,
+                persona: joinPersona,
                 source: "SSO_JIT",
                 ...(invitationId && { invitationId }),
               },
@@ -191,9 +196,10 @@ export async function provisionSsoMembership(
             organizationId,
             eventType: "member.added",
             payload: {
-              membershipId: created.id,
+              orgMembershipId: created.id,
               userId,
               role: joinRole,
+              persona: joinPersona,
               source: "SSO_JIT",
             },
           });

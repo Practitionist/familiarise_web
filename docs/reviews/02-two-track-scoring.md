@@ -39,18 +39,18 @@ In plain terms: add up the stars a track has earned, divide by the number of dat
 
 With no observations the column stays `NULL`, which is why a consultant with nothing is never `0.0`: a zero is a claim, and an absent score is the truth.
 
-The recompute is not a Prisma `groupBy`, because the group track averages event means rather than rows. `recomputeConsultantRating` reads the consultant's live, non-excluded rows and computes both tracks in application code; the `(consultantProfileId, deletedAt, ratingUnitId)` index's leading two columns serve that seek.
+The recompute is not a Prisma `groupBy`, because the group track averages event means rather than rows. `recomputeConsultantRating` reads the consultant's live, non-excluded rows and computes both tracks in application code; the `(expertProfileId, deletedAt, ratingUnitId)` index's leading two columns serve that seek.
 
 ## The constants
 
 The constants live in `lib/reviews.ts`. The table below lists each one with its value and the reason for it.
 
-| Constant                           | Value | Reason                                                                                                                                                 |
-| ---------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `MIN_RATED_CLIENTS_ONE_TO_ONE`     | 5     | Five different people, which is the honest reading of a published score; under a per-purchase model it could have meant five bookings from two people. |
-| `MIN_RATED_EVENTS_GROUP`           | 5     | Five webinars is the same evidentiary bar as five clients.                                                                                             |
-| `MIN_GROUP_RESPONSES_PER_EVENT`    | 5     | An event becomes a data point only once enough attendees answered; a response floor is the cheaper version of Peloton's lesson.                        |
-| `MIN_RATED_UNITS_FOR_PUBLIC_SCORE` | 5     | The gate the legacy blended `publishedRating` used before the pre-MVP reset dropped the column (#1554); the constant is dead code now that nothing writes or reads that column.         |
+| Constant                           | Value | Reason                                                                                                                                                                          |
+| ---------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MIN_RATED_CLIENTS_ONE_TO_ONE`     | 5     | Five different people, which is the honest reading of a published score; under a per-purchase model it could have meant five bookings from two people.                          |
+| `MIN_RATED_EVENTS_GROUP`           | 5     | Five webinars is the same evidentiary bar as five clients.                                                                                                                      |
+| `MIN_GROUP_RESPONSES_PER_EVENT`    | 5     | An event becomes a data point only once enough attendees answered; a response floor is the cheaper version of Peloton's lesson.                                                 |
+| `MIN_RATED_UNITS_FOR_PUBLIC_SCORE` | 5     | The gate the legacy blended `publishedRating` used before the pre-MVP reset dropped the column (#1554); the constant is dead code now that nothing writes or reads that column. |
 
 They are code constants, not columns and not environment variables. A per-consultant column would invite tuning, which is exactly the gaming vector the thresholds exist to close, and an environment variable lets a preview deployment and production disagree about a number users can see. The same argument is made for the organisation's cohort floor in `lib/enterprise/quality-thresholds.ts`. A change to any of them is a code commit plus `npm run db:recompute-ratings`, and the change should be dated in this page's history, Steam-style.
 
@@ -60,13 +60,13 @@ They are code constants, not columns and not environment variables. A per-consul
 
 ## What the recompute writes
 
-`recomputeConsultantRating(tx, consultantProfileId, now?)` writes five columns on `ConsultantProfile` in one update. The table below groups them.
+`recomputeConsultantRating(tx, expertProfileId, now?)` writes five columns on `ConsultantProfile` in one update. The table below groups them.
 
-| Columns                                                       | Meaning                                                                                                                                                                                                                                                                                    |
-| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `publishedRatingOneToOne`, `publishedRatingGroup`             | The two published scores. `NULL` = suppressed, exactly as the legacy `publishedRating` means it. `NULL` is the conservative default, which is why the columns are correct on day one with no backfill, only conservative.                                                                  |
-| `ratedClientsOneToOne`, `ratedEventsGroup`                    | The denominators the suppression gate tests, and the "based on N" display that every score is shown with.                                                                                                                                                                                  |
-| `ratingAggregatedAt`                                          | When this profile was last recomputed: a drift audit, since a score only moves on a review mutation.                                                                                                                                                                                       |
+| Columns                                           | Meaning                                                                                                                                                                                                                   |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `publishedRatingOneToOne`, `publishedRatingGroup` | The two published scores. `NULL` = suppressed, exactly as the legacy `publishedRating` means it. `NULL` is the conservative default, which is why the columns are correct on day one with no backfill, only conservative. |
+| `ratedClientsOneToOne`, `ratedEventsGroup`        | The denominators the suppression gate tests, and the "based on N" display that every score is shown with.                                                                                                                 |
+| `ratingAggregatedAt`                              | When this profile was last recomputed: a drift audit, since a score only moves on a review mutation.                                                                                                                      |
 
 Every create, update and delete of a review calls this inside a Serializable transaction with retry. It is a read-then-write over rows two concurrent reviewers both touch, so at `READ COMMITTED` the second write would overwrite an average computed without the first review.
 

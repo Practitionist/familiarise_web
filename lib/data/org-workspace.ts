@@ -17,21 +17,28 @@
 import { reportSentryError } from "@/lib/observability/report";
 import type {
   FundingSource,
-  MemberRole,
+  OrgRole,
   OrgAuditCategory,
   OrgStatus,
   Prisma,
 } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { sumPaise } from "@/lib/payments/utils/money";
+import { describeAuditRows } from "@/lib/enterprise/audit-describe";
+import { isId } from "@/schemas/common/id";
+import {
+  SETTLEMENT_CURRENCY,
+  withSettlementCurrency,
+  type SettlementCurrency,
+} from "@/lib/payments/settlement-currency";
 
 /* ------------------------------------------------------------------ *
  * GET /api/organizations                                              *
  * ------------------------------------------------------------------ */
 
 export interface OperatorOrgRow {
-  membershipId: string;
-  role: MemberRole;
+  orgMembershipId: string;
+  role: OrgRole;
   status: string;
   organization: {
     id: string;
@@ -43,9 +50,9 @@ export interface OperatorOrgRow {
     logo: string | null;
     billingAccount: {
       fundingSource: FundingSource;
-      walletBalance: number | null;
+      walletBalancePaise: number | null;
       minBalancePaise: number | null;
-      currency: string;
+      currency: SettlementCurrency;
     } | null;
   };
 }
@@ -57,7 +64,7 @@ export interface OperatorOrgRow {
 export async function getOperatorOrganizations(
   userId: string,
 ): Promise<{ data: OperatorOrgRow[] }> {
-  const memberships = await prisma.membership.findMany({
+  const memberships = await prisma.orgMembership.findMany({
     where: { userId, status: "ACTIVE" },
     include: {
       organization: {
@@ -72,9 +79,8 @@ export async function getOperatorOrganizations(
           billingAccount: {
             select: {
               fundingSource: true,
-              walletBalance: true,
+              walletBalancePaise: true,
               minBalancePaise: true,
-              currency: true,
             },
           },
         },
@@ -85,7 +91,7 @@ export async function getOperatorOrganizations(
 
   return {
     data: memberships.map((m) => ({
-      membershipId: m.id,
+      orgMembershipId: m.id,
       role: m.role,
       status: m.status,
       organization: {
@@ -97,7 +103,9 @@ export async function getOperatorOrganizations(
         canHost: m.organization.canHost,
         // Flatten brandingProfile.logo so the UI sees the same shape as before.
         logo: m.organization.brandingProfile?.logo ?? null,
-        billingAccount: m.organization.billingAccount,
+        billingAccount:
+          m.organization.billingAccount &&
+          withSettlementCurrency(m.organization.billingAccount),
       },
     })),
   };
@@ -112,8 +120,11 @@ export interface CurrencyTotal {
   paise: number;
 }
 
+/** Headline totals over the ACTIVE organisations the caller owns. */
 export interface WorkspaceBillingSummary {
-  orgsOwned: number;
+  activeOrgs: number;
+  /** Owned organisations in any other status; listed per org, never totalled. */
+  inactiveOrgs: number;
   totalActiveMembers: number;
   /** One entry per currency (#1527) — never summed across currencies. */
   outstandingByCurrency: CurrencyTotal[];
@@ -146,7 +157,7 @@ export interface WorkspaceBillingRollup {
 export async function getWorkspaceBillingRollup(
   userId: string,
 ): Promise<WorkspaceBillingRollup> {
-  const ownedMemberships = await prisma.membership.findMany({
+  const ownedMemberships = await prisma.orgMembership.findMany({
     where: { userId, role: "OWNER", status: "ACTIVE" },
     select: {
       organizationId: true,
@@ -159,8 +170,7 @@ export async function getWorkspaceBillingRollup(
           billingAccount: {
             select: {
               id: true,
-              walletBalance: true,
-              currency: true,
+              walletBalancePaise: true,
               fundingSource: true,
             },
           },
@@ -174,7 +184,8 @@ export async function getWorkspaceBillingRollup(
   if (orgIds.length === 0) {
     return {
       summary: {
-        orgsOwned: 0,
+        activeOrgs: 0,
+        inactiveOrgs: 0,
         totalActiveMembers: 0,
         outstandingByCurrency: [],
         walletByCurrency: [],
@@ -193,7 +204,7 @@ export async function getWorkspaceBillingRollup(
       _sum: { totalPaise: true },
       _count: { _all: true },
     }),
-    prisma.membership.groupBy({
+    prisma.orgMembership.groupBy({
       by: ["organizationId"],
       where: { organizationId: { in: orgIds }, status: "ACTIVE" },
       _count: { _all: true },
@@ -213,7 +224,7 @@ export async function getWorkspaceBillingRollup(
     memberAgg.map((row) => [row.organizationId, row._count._all]),
   );
 
-  const perOrg = ownedMemberships.map((m) => {
+  const rows = ownedMemberships.map((m) => {
     const ba = m.organization.billingAccount;
     const inv = ba ? invoiceByBA.get(ba.id) : undefined;
     return {
@@ -222,26 +233,33 @@ export async function getWorkspaceBillingRollup(
       organizationSlug: m.organization.slug,
       organizationStatus: m.organization.status,
       fundingSource: ba?.fundingSource ?? null,
-      currency: ba?.currency ?? "INR",
-      walletBalancePaise: ba?.walletBalance ?? 0,
+      currency: SETTLEMENT_CURRENCY,
+      walletBalancePaise: ba?.walletBalancePaise ?? 0,
       outstandingCount: inv?.outstandingCount ?? 0,
       outstandingPaise: inv?.outstandingPaise ?? 0,
       activeMembers: membersByOrg.get(m.organization.id) ?? 0,
     };
   });
 
+  // The headline totals count ACTIVE orgs only; the rest follow them in the per-org list.
+  const active = rows.filter((o) => o.organizationStatus === "ACTIVE");
+  const perOrg = [
+    ...active,
+    ...rows.filter((o) => o.organizationStatus !== "ACTIVE"),
+  ];
   // #1527 — one total per currency: a USD org's paise are not rupees.
   const summary = {
-    orgsOwned: ownedMemberships.length,
-    totalActiveMembers: perOrg.reduce((sum, o) => sum + o.activeMembers, 0),
-    outstandingByCurrency: totalsByCurrency(perOrg, (o) => o.outstandingPaise),
-    walletByCurrency: totalsByCurrency(perOrg, (o) => o.walletBalancePaise),
+    activeOrgs: active.length,
+    inactiveOrgs: rows.length - active.length,
+    totalActiveMembers: active.reduce((sum, o) => sum + o.activeMembers, 0),
+    outstandingByCurrency: totalsByCurrency(active, (o) => o.outstandingPaise),
+    walletByCurrency: totalsByCurrency(active, (o) => o.walletBalancePaise),
   };
 
   return { summary, perOrg };
 }
 
-/** Sum per currency, largest first; zero totals are dropped. */
+/** Sum per currency, largest first; zero totals are dropped unless every one is zero. */
 function totalsByCurrency<T extends { currency: string }>(
   rows: T[],
   pick: (row: T) => number,
@@ -253,10 +271,15 @@ function totalsByCurrency<T extends { currency: string }>(
       (byCurrency.get(row.currency) ?? 0) + pick(row),
     );
   }
-  return [...byCurrency.entries()]
-    .filter(([, paise]) => paise !== 0)
-    .map(([currency, paise]) => ({ currency, paise }))
-    .sort((a, b) => b.paise - a.paise);
+  const totals = [...byCurrency.entries()].map(([currency, paise]) => ({
+    currency,
+    paise,
+  }));
+  const nonZero = totals.filter((t) => t.paise !== 0);
+  // All zero: one zero per billing currency, so the headline still names it.
+  return (nonZero.length > 0 ? nonZero : totals).sort(
+    (a, b) => b.paise - a.paise,
+  );
 }
 
 /* ------------------------------------------------------------------ *
@@ -301,16 +324,18 @@ export interface WorkspaceActivityPage {
  * One page of the cross-org audit feed (latest-first, cursor on id).
  * Mirrors GET /api/org-workspace/[id]/activity. `createdAt` is
  * pre-stringified to ISO so the hydrated cache matches the client's
- * `ActivityResponse` (which types it as a string).
+ * `ActivityResponse` (which types it as a string). Descriptions are in
+ * words, with dates in `zone`.
  */
 export async function getWorkspaceActivity(
   userId: string,
+  zone: string,
   cursor: string | null,
   limit: number = WORKSPACE_ACTIVITY_DEFAULT_LIMIT,
   filters?: WorkspaceActivityFilters,
 ): Promise<WorkspaceActivityPage> {
   // A DEACTIVATED org's own routes refuse its OWNER, so its feed does too.
-  const ownedOrgs = await prisma.membership.findMany({
+  const ownedOrgs = await prisma.orgMembership.findMany({
     where: {
       userId,
       role: "OWNER",
@@ -363,10 +388,12 @@ export async function getWorkspaceActivity(
     select: {
       id: true,
       organizationId: true,
-      actorMembershipId: true,
+      actorOrgMembershipId: true,
+      targetOrgMembershipId: true,
       category: true,
       action: true,
       description: true,
+      details: true,
       createdAt: true,
     },
   });
@@ -377,11 +404,14 @@ export async function getWorkspaceActivity(
 
   const actorIds = Array.from(
     new Set(
-      slice.map((r) => r.actorMembershipId).filter((v): v is string => !!v),
+      slice
+        .map((r) => r.actorOrgMembershipId)
+        // A platform admin's stub id is a label, not a membership.
+        .filter((v): v is string => !!v && isId(v)),
     ),
   );
   const actors = actorIds.length
-    ? await prisma.membership.findMany({
+    ? await prisma.orgMembership.findMany({
         where: { id: { in: actorIds } },
         select: {
           id: true,
@@ -390,11 +420,12 @@ export async function getWorkspaceActivity(
       })
     : [];
   const actorById = new Map(actors.map((a) => [a.id, a]));
+  const descriptions = await describeAuditRows(slice, zone);
 
-  const data = slice.map((r) => {
+  const data = slice.map((r, i) => {
     const org = orgById.get(r.organizationId);
-    const actor = r.actorMembershipId
-      ? actorById.get(r.actorMembershipId)
+    const actor = r.actorOrgMembershipId
+      ? actorById.get(r.actorOrgMembershipId)
       : undefined;
     return {
       id: r.id,
@@ -403,7 +434,7 @@ export async function getWorkspaceActivity(
       organizationSlug: org?.slug ?? null,
       category: r.category,
       action: r.action,
-      description: r.description,
+      description: descriptions[i] ?? r.description,
       createdAt: r.createdAt.toISOString(),
       actorName: actor?.user?.name ?? actor?.user?.email ?? null,
     };
@@ -423,9 +454,7 @@ export async function getWorkspaceActivity(
 export interface WorkspaceSettingsProfile {
   id: string;
   defaultLandingOrganizationId: string | null;
-  notificationRoutingMode: string;
   locale: string | null;
-  currencyDisplayCode: string | null;
   updatedAt: string;
 }
 
@@ -460,9 +489,7 @@ export async function getWorkspaceSettings(
     select: {
       id: true,
       defaultLandingOrganizationId: true,
-      notificationRoutingMode: true,
       locale: true,
-      currencyDisplayCode: true,
       updatedAt: true,
     },
   });
@@ -479,7 +506,7 @@ export async function getWorkspaceSettings(
     throw notFoundErr;
   }
 
-  const ownedOrgs = await prisma.membership.findMany({
+  const ownedOrgs = await prisma.orgMembership.findMany({
     where: { userId, role: "OWNER", status: "ACTIVE" },
     select: {
       organization: { select: { id: true, name: true, status: true } },
@@ -495,9 +522,7 @@ export async function getWorkspaceSettings(
     profile: {
       id: profile.id,
       defaultLandingOrganizationId: profile.defaultLandingOrganizationId,
-      notificationRoutingMode: profile.notificationRoutingMode,
       locale: profile.locale,
-      currencyDisplayCode: profile.currencyDisplayCode,
       updatedAt: profile.updatedAt.toISOString(),
     },
     candidateOrgs,

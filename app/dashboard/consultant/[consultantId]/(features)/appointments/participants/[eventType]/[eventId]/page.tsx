@@ -3,23 +3,9 @@
 /**
  * Participant roster for a group session — one route for webinars and classes.
  *
- * There were four of these: `webinars/[webinarId]`, `classes/[classId]`,
- * `consultations/[consultationId]` and `subscriptions/[subscriptionId]`.
- *
- * The last two were unreachable — `supportsParticipantManagement()` only
- * returns true for webinar/class, so nothing ever linked to them — and that
- * gate is right: consultations and subscriptions are 1-on-1, so their
- * "roster" was a list of two people (the consultation page literally rendered
- * `participants.length/2 (1-on-1 consultation)`). They're deleted rather than
- * wired up, along with the `getParticipantManagementUrl` branches that
- * emitted hrefs to them.
- *
- * The remaining two were ~270 lines each and collapse to this one route. Most
- * of the difference was the entity noun (`webinarEvent`/`webinarPlan` vs
- * `classEvent`/`classPlan`) and the API path segment, but not all of it: a
- * class carries `appointments: Appointment[]` while a webinar carries a single
- * `appointment | null`, so the two are narrowed rather than cast and the
- * appointment list is normalised before the participant flattening.
+ * A class carries `appointments: Appointment[]` while a webinar carries a
+ * single `appointment | null`, so the two are narrowed rather than cast and
+ * the appointment list is normalised before the participant flattening.
  */
 
 import * as Sentry from "@sentry/nextjs";
@@ -34,31 +20,39 @@ import { TableSkeleton } from "@/components/dashboard/DashboardSkeletons";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import {
   ResponsiveTable,
   type ResponsiveColumn,
 } from "@/components/ui/responsive-table";
 import { ToastAction } from "@/components/ui/toast";
 import { useToast } from "@/hooks/use-toast";
 import { DashboardHeader } from "@/components/dashboard/PageScaffold";
+import {
+  RemoveParticipantDialog,
+  type RemovalChoice,
+} from "@/components/events/RemoveParticipantDialog";
 import { effectiveMaxParticipants } from "@/lib/events/capacity";
 import { formatCurrencyAmount } from "@/utils/formatting";
-import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import {
-  participantStatusBadge,
-  paymentStatusBadge,
-} from "@/lib/labels/session-labels";
+  SeatReleaseAnswerSchema,
+  seatReleaseSentence,
+  type SeatReleaseAnswer,
+} from "@/lib/events/removal-result";
+import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { participantStatusBadge } from "@/lib/labels/session-labels";
+import {
+  removingFreeSeat,
+  seatPaymentBadge,
+} from "@/lib/appointments/seat-payments";
 
 import type { ClassEvent, WebinarEvent } from "@/types/planner-events";
+import type { SeatTrailStep } from "@/lib/booking/seat-history";
+import {
+  seatTrailText,
+  type SeatTrailText,
+} from "@/lib/booking/seat-trail-copy";
+import { allowBackRequest } from "@/lib/events/seat-lift-request";
+import { useViewerZone } from "@/lib/time/use-viewer-zone";
+import { SeatLiftResponseSchema } from "@/schemas/seat-removal-lift";
 
 /** URL segment → API path segment and the noun used in the count line. */
 const EVENT_KINDS = {
@@ -77,8 +71,9 @@ type EventKind = keyof typeof EVENT_KINDS;
 type SeatPayment = {
   userId: string;
   paymentStatus: string;
-  amount: string;
+  amountPaise: string;
   currency: string;
+  priceFree: boolean;
 };
 
 // Registered-participant rows are the route's roster (#1554): every live seat
@@ -93,26 +88,28 @@ type RegisteredParticipant = {
   email?: string;
   participantStatus?: string | null;
   participantRole?: string | null;
+  /** The seat's history, oldest first; only steps after the first registration are shown. */
+  seatTrail?: SeatTrailStep[];
+};
+
+/** An attendee removed from this event who may not register again until the block is lifted. */
+type RemovedAttendee = {
+  id: string;
+  name?: string;
+  email?: string;
+  removal: "ORGANISER" | "CONDUCT";
+  seatTrail?: SeatTrailStep[];
 };
 
 type ParticipantsResponse = (
   | { webinarEvent: WebinarEvent; classEvent?: never }
   | { classEvent: ClassEvent; webinarEvent?: never }
-) & { participants?: RegisteredParticipant[]; seatPayments?: SeatPayment[] };
-
-/**
- * What the DELETE handler answers (#1003). `refund` is null when the seat was
- * never paid for, and `{ amountRefundedPaise: 0 }` when the policy tier
- * returned nothing — two different facts the toast has to keep apart.
- */
-type RemoveParticipantResult = {
-  removed: boolean;
-  refund: {
-    amountRefundedPaise: number;
-    refundPct: number;
-    /** Null when nothing moved. See the toast: only GATEWAY reaches them. */
-    rail?: "GATEWAY" | "INTERNAL" | "CREDITS" | null;
-  } | null;
+) & {
+  participants?: RegisteredParticipant[];
+  removedAttendees?: RemovedAttendee[];
+  seatPayments?: SeatPayment[];
+  /** Open notify-me rows; a count, never names. */
+  waitingCount?: number;
 };
 
 const fetchParticipants = async (
@@ -142,7 +139,7 @@ const removeParticipant = async ({
   apiSegment: string;
   eventId: string;
   userId: string;
-}): Promise<RemoveParticipantResult> => {
+}): Promise<SeatReleaseAnswer> => {
   const response = await fetch(
     `/api/participants/${apiSegment}/${eventId}?userId=${userId}`,
     { method: "DELETE" },
@@ -153,12 +150,88 @@ const removeParticipant = async ({
     if (body.success) throw new RemovalRefusedError(body.data.error);
   }
   if (!response.ok) throw new Error("Failed to remove participant");
-  // Only the class and webinar handlers are reachable (EVENT_KINDS admits no
-  // others) and both answer JSON — a refund summary since #1003. Both also
-  // answer 200 for an already-removed participant, so a repeat click still
-  // invalidates the roster rather than surfacing a failure.
-  return response.json();
+  // Both handlers answer 200 for an already-removed participant, so a repeat
+  // click still invalidates the roster rather than surfacing a failure.
+  return SeatReleaseAnswerSchema.parse(await response.json());
 };
+
+/** What the conduct removal answers: the support case it opened for the attendee. */
+const conductRemovalResult = z.object({
+  removed: z.boolean(),
+  caseReference: z.string().optional(),
+  earningsHeld: z.boolean().optional(),
+});
+
+const removeForConduct = async ({
+  apiSegment,
+  eventId,
+  userId,
+  choice,
+}: {
+  apiSegment: string;
+  eventId: string;
+  userId: string;
+  choice: Extract<RemovalChoice, { mode: "CONDUCT" }>;
+}) => {
+  const response = await fetch(
+    `/api/participants/${apiSegment}/${eventId}/remove`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        targetUserId: userId,
+        reason: choice.reason,
+        note: choice.note,
+      }),
+    },
+  );
+  if (!response.ok) {
+    const body = refusalBody.safeParse(await response.json().catch(() => null));
+    throw new Error(
+      body.success ? body.data.error : "We couldn't remove them. Try again.",
+    );
+  }
+  return conductRemovalResult.parse(await response.json());
+};
+
+const allowBack = async ({
+  apiSegment,
+  eventId,
+  userId,
+}: {
+  apiSegment: "webinar" | "class";
+  eventId: string;
+  userId: string;
+}) => {
+  const { url, init } = allowBackRequest(apiSegment, eventId, userId);
+  const response = await fetch(url, init);
+  if (!response.ok) {
+    const body = refusalBody.safeParse(await response.json().catch(() => null));
+    throw new RemovalRefusedError(
+      body.success
+        ? body.data.error
+        : "We couldn't allow them back. Try again.",
+    );
+  }
+  return SeatLiftResponseSchema.parse(await response.json());
+};
+
+/** An attendee's name with their seat's trail ("Left 12 Nov · rejoined 13 Nov (IST)") under it. */
+function NameWithTrail({
+  name,
+  trail,
+}: Readonly<{ name?: string; trail: SeatTrailText }>) {
+  return (
+    <span className="flex flex-col">
+      <span>{name}</span>
+      {trail.line && (
+        <span className="text-xs text-muted-foreground" title={trail.full}>
+          {trail.line}
+        </span>
+      )}
+    </span>
+  );
+}
 
 export default function EventParticipantsPage() {
   const params = useParams();
@@ -167,6 +240,11 @@ export default function EventParticipantsPage() {
   // The person the confirm dialog is about; null closes it.
   const [pendingRemoval, setPendingRemoval] =
     useState<RegisteredParticipant | null>(null);
+
+  const viewerZone = useViewerZone();
+  // The same words and the same compaction as the learner's own trail, in the reader's zone.
+  const trailOf = (steps: SeatTrailStep[] | undefined) =>
+    seatTrailText(steps ?? [], viewerZone.zone);
 
   const eventType = params.eventType as string;
   const eventId = params.eventId as string;
@@ -190,34 +268,7 @@ export default function EventParticipantsPage() {
       queryClient.invalidateQueries({
         queryKey: ["event-participants", eventType, eventId],
       });
-      let description: string;
-      if (!result.removed) {
-        description = "They were already off the roster — nothing changed.";
-      } else if (!result.refund) {
-        description =
-          "No payment was found for this seat, so nothing was refunded.";
-      } else if (result.refund.amountRefundedPaise > 0) {
-        // INR: settlement is INR-only by design, and the refund summary
-        // carries no currency of its own.
-        const amount = formatCurrencyAmount(
-          result.refund.amountRefundedPaise,
-          "INR",
-        );
-        const pct = `${result.refund.refundPct}% of the seat`;
-        // Only the gateway rail reaches the attendee. An org-funded seat
-        // returns to the sponsor's wallet/accrual/licence and a credit-funded
-        // one to the buyer's referral balance — telling the organiser it lands
-        // on a card in 5–7 working days was false on both.
-        if (result.refund.rail === "INTERNAL") {
-          description = `${amount} (${pct}) went back to the sponsoring organisation's balance; nothing was charged to them.`;
-        } else if (result.refund.rail === "CREDITS") {
-          description = `${amount} (${pct}) was restored to their referral credit balance.`;
-        } else {
-          description = `${amount} refunded (${pct}). It reaches them in 5–7 working days.`;
-        }
-      } else {
-        description = `No refund was due under the cancellation policy (${result.refund.refundPct}%).`;
-      }
+      const description = seatReleaseSentence(result, "organiser");
       toast({ title: "Participant removed", description });
     },
     onError: (err, variables) => {
@@ -261,18 +312,76 @@ export default function EventParticipantsPage() {
     },
   });
 
+  // Errors stay inside the dialog, so this mutation toasts only on success.
+  const conductRemovalMutation = useMutation({
+    mutationFn: removeForConduct,
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({
+        queryKey: ["event-participants", eventType, eventId],
+      });
+      toast({
+        title: result.removed ? "Participant removed" : "Already removed",
+        description: result.removed
+          ? `They were told why. Support case ${result.caseReference ?? ""} reviews the removal and decides within 72 hours${
+              result.earningsHeld
+                ? ", and your earnings from this seat are held until it decides"
+                : ""
+            }.`
+          : "They were already off the roster, so nothing changed.",
+      });
+    },
+  });
+
+  const allowBackMutation = useMutation({
+    mutationFn: allowBack,
+    onSuccess: (result) => {
+      queryClient.invalidateQueries({
+        queryKey: ["event-participants", eventType, eventId],
+      });
+      toast({
+        title: "They can come back",
+        description:
+          result.rejoinPath === "REGISTER"
+            ? "We told them they can register again while seats are left."
+            : "We told them support will help them rejoin.",
+      });
+    },
+    onError: (err) => {
+      if (!(err instanceof RemovalRefusedError)) {
+        Sentry.captureException(err, { tags: { subsystem: "client" } });
+      }
+      toast({
+        title: "Couldn't allow them back",
+        description:
+          err instanceof RemovalRefusedError
+            ? err.message
+            : "We couldn't confirm the change. Refresh the roster and try again.",
+        variant: "destructive",
+      });
+    },
+  });
+
   // Only webinars and classes have a roster worth managing. Anything else in
   // the URL is a hand-edit or a stale link.
   if (!kind) notFound();
 
-  const handleConfirmRemoval = () => {
+  const handleRemoval = async (choice: RemovalChoice) => {
     if (!pendingRemoval) return;
-    removeParticipantMutation.mutate({
+    if (choice.mode === "NO_FAULT") {
+      // Fire and close: the mutation's own toast reports the refund or a failure.
+      removeParticipantMutation.mutate({
+        apiSegment: kind.apiSegment,
+        eventId,
+        userId: pendingRemoval.id,
+      });
+      return;
+    }
+    await conductRemovalMutation.mutateAsync({
       apiSegment: kind.apiSegment,
       eventId,
       userId: pendingRemoval.id,
+      choice,
     });
-    setPendingRemoval(null);
   };
 
   if (isLoading) return <TableSkeleton />;
@@ -314,7 +423,12 @@ export default function EventParticipantsPage() {
   );
 
   const registeredColumns: ResponsiveColumn<RegisteredParticipant>[] = [
-    { key: "name", header: "Name", primary: true, cell: (p) => p.name },
+    {
+      key: "name",
+      header: "Name",
+      primary: true,
+      cell: (p) => <NameWithTrail name={p.name} trail={trailOf(p.seatTrail)} />,
+    },
     { key: "email", header: "Email", cell: (p) => p.email },
     {
       key: "seat",
@@ -350,29 +464,71 @@ export default function EventParticipantsPage() {
         }
         return (
           <span className="inline-flex items-center gap-2">
-            <StatusBadge
-              {...paymentStatusBadge(seat.paymentStatus)}
-              size="sm"
-            />
-            <span className="text-xs tabular-nums text-muted-foreground">
-              {formatCurrencyAmount(Number(seat.amount), seat.currency)}
-            </span>
+            <StatusBadge {...seatPaymentBadge(seat)} size="sm" />
+            {/* A free seat says "Free" alone, never an amount of nothing. */}
+            {Number(seat.amountPaise) > 0 && (
+              <span className="text-xs tabular-nums text-muted-foreground">
+                {formatCurrencyAmount(Number(seat.amountPaise), seat.currency)}
+              </span>
+            )}
           </span>
         );
       },
     },
   ];
 
+  // The seat's own payment decides "free"; the dialog says so before the click.
+  const pendingSeat = pendingRemoval
+    ? seatPayments.get(pendingRemoval.id)
+    : undefined;
+  const removingFree = removingFreeSeat(pendingSeat, Number(plan.pricePaise));
+
   const renderRegisteredActions = (participant: RegisteredParticipant) => (
     <Button
       variant="outline"
       size="sm"
       onClick={() => setPendingRemoval(participant)}
-      disabled={removeParticipantMutation.isPending}
+      disabled={
+        removeParticipantMutation.isPending || conductRemovalMutation.isPending
+      }
     >
-      {removeParticipantMutation.isPending ? "Removing..." : "Remove"}
+      {removeParticipantMutation.isPending || conductRemovalMutation.isPending
+        ? "Removing..."
+        : "Remove"}
     </Button>
   );
+
+  const removedAttendees: RemovedAttendee[] = data?.removedAttendees ?? [];
+  const removedColumns: ResponsiveColumn<RemovedAttendee>[] = [
+    {
+      key: "name",
+      header: "Name",
+      primary: true,
+      cell: (p) => <NameWithTrail name={p.name} trail={trailOf(p.seatTrail)} />,
+    },
+    { key: "email", header: "Email", cell: (p) => p.email },
+  ];
+  const renderRemovedActions = (attendee: RemovedAttendee) =>
+    attendee.removal === "CONDUCT" ? (
+      <span className="text-xs text-muted-foreground">
+        Support reviews this removal
+      </span>
+    ) : (
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={allowBackMutation.isPending}
+        onClick={() =>
+          allowBackMutation.mutate({
+            apiSegment: kind.apiSegment,
+            eventId,
+            userId: attendee.id,
+          })
+        }
+      >
+        {allowBackMutation.isPending ? "Allowing back..." : "Allow back"}
+      </Button>
+    );
 
   return (
     <>
@@ -380,7 +536,7 @@ export default function EventParticipantsPage() {
         title={`${plan.title} — Participants`}
         subtitle={`${participants.length}/${effectiveCapacity} ${kind.countNoun}${
           participants.length >= effectiveCapacity ? " · sold out" : ""
-        }`}
+        }${data?.waitingCount ? ` · ${data.waitingCount} waiting` : ""}`}
         actions={
           <Link
             href={`/dashboard/consultant/${params.consultantId}/appointments`}
@@ -408,47 +564,34 @@ export default function EventParticipantsPage() {
         </CardContent>
       </Card>
 
-      {/* Removing someone spends money: the seat is refunded under the
-          organiser tier, which is a full refund at any notice. One click with
-          no confirmation and no mention of the refund is not a decision the
-          organiser got to make. */}
-      <AlertDialog
+      {removedAttendees.length > 0 && (
+        <Card className="mt-6">
+          <CardContent className="pt-6 space-y-3">
+            <h2 className="text-sm font-medium">Removed attendees</h2>
+            <p className="text-xs text-muted-foreground">
+              They can&apos;t register again until they&apos;re allowed back.
+            </p>
+            <ResponsiveTable<RemovedAttendee>
+              columns={removedColumns}
+              rows={removedAttendees}
+              getRowId={(p) => p.id}
+              rowActions={renderRemovedActions}
+            />
+          </CardContent>
+        </Card>
+      )}
+
+      <RemoveParticipantDialog
         open={pendingRemoval !== null}
         onOpenChange={(open) => {
           if (!open) setPendingRemoval(null);
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              Remove {pendingRemoval?.name ?? "this participant"}?
-            </AlertDialogTitle>
-            <AlertDialogDescription asChild>
-              <div className="space-y-2">
-                <p>
-                  They lose access to {plan.title} and their seat is released
-                  back to the event.
-                </p>
-                <p>
-                  Because you are removing them, their seat is refunded in full
-                  under the organiser tier of the cancellation policy — at any
-                  notice, including after the session has started. A seat that
-                  was never paid for refunds nothing.
-                </p>
-              </div>
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Keep them enrolled</AlertDialogCancel>
-            <AlertDialogAction
-              className="bg-red-600 text-white hover:bg-red-700"
-              onClick={handleConfirmRemoval}
-            >
-              Remove and refund
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        attendeeName={pendingRemoval?.name ?? null}
+        eventTitle={plan.title}
+        allowNoFault
+        freeSeat={removingFree}
+        onSubmit={handleRemoval}
+      />
     </>
   );
 }

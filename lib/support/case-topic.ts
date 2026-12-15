@@ -1,11 +1,8 @@
-import type {
-  Prisma,
-  SupportIssueType,
-  SupportThreadCategory,
-} from "@prisma/client";
+import type { Prisma, SupportIssueType } from "@prisma/client";
+import type { SupportThreadCategory } from "@/schemas/enums";
 
 /**
- * #1527 — one topic vocabulary across tickets and conversations. A ticket
+ * One topic vocabulary across tickets and conversations. A ticket
  * carries a free `category` (escalations copy the thread's category into it)
  * and an `issueType`; a conversation carries a SupportThreadCategory. The
  * inbox filter, the category chip, the suggested articles and the saved
@@ -17,11 +14,13 @@ export const CASE_TOPICS = [
   "cancellation",
   "scheduling",
   "session",
+  "removal",
   "technical",
   "recordings",
   "documents",
   "account",
   "organisation",
+  "general",
   "other",
 ] as const;
 export type CaseTopic = (typeof CASE_TOPICS)[number];
@@ -31,13 +30,18 @@ export const CASE_TOPIC_LABEL: Record<CaseTopic, string> = {
   cancellation: "Cancellation",
   scheduling: "Scheduling",
   session: "Session",
+  removal: "Conduct removal",
   technical: "Technical",
   recordings: "Recordings",
   documents: "Documents",
   account: "Account",
   organisation: "Organisation",
+  general: "General inquiry",
   other: "Other",
 };
+
+/** The case category a host's conduct removal opens for the removed attendee. */
+export const CONDUCT_REMOVAL_CATEGORY = "CONDUCT_REMOVAL";
 
 export function isCaseTopic(value: unknown): value is CaseTopic {
   return (CASE_TOPICS as readonly unknown[]).includes(value);
@@ -59,13 +63,13 @@ const THREAD_TOPIC: Record<SupportThreadCategory, CaseTopic> = {
 };
 
 const ISSUE_TOPIC: Record<SupportIssueType, CaseTopic> = {
-  CONSULTANT_NO_SHOW: "session",
-  CONSULTANT_LATE: "session",
+  EXPERT_NO_SHOW: "session",
+  EXPERT_LATE: "session",
   SESSION_ENDED_EARLY: "session",
   SESSION_QUALITY_POOR: "session",
   COMMUNICATION_ISSUE: "technical",
   TECHNICAL_ISSUES: "technical",
-  WRONG_CONSULTANT: "session",
+  WRONG_EXPERT: "session",
   ACCESS_ISSUE: "technical",
   TIMEZONE_CONFUSION: "scheduling",
   RESCHEDULING_HELP: "scheduling",
@@ -80,9 +84,45 @@ const ISSUE_TOPIC: Record<SupportIssueType, CaseTopic> = {
   WANT_TO_CANCEL: "cancellation",
   CANCELLATION_ISSUE: "cancellation",
   ACCOUNT_ISSUE: "account",
-  GENERAL_INQUIRY: "other",
+  GENERAL_INQUIRY: "general",
   OTHER: "other",
 };
+
+/**
+ * The issue types staff may open an outbound request under. An allowlist, not
+ * every issue type: the rest describe something that happened in a session and
+ * are raised from the booking.
+ */
+export const OUTBOUND_ISSUE_TYPES = [
+  "GENERAL_INQUIRY",
+  "ACCOUNT_ISSUE",
+  "BILLING_QUESTION",
+  "REFUND_REQUEST",
+  "TAX_GST",
+  "TDS_CERTIFICATE",
+  "PAN_CARD_MISMATCH",
+  "DOCUMENT_ISSUE",
+  "TECHNICAL_ISSUES",
+  "OTHER",
+] as const satisfies readonly SupportIssueType[];
+export type OutboundIssueType = (typeof OUTBOUND_ISSUE_TYPES)[number];
+
+export function isOutboundIssueType(value: string): value is OutboundIssueType {
+  return (OUTBOUND_ISSUE_TYPES as readonly string[]).includes(value);
+}
+
+/** The outbound issue types under the inbox topic each one files as, in the topics' order. */
+export function outboundIssueTypesByTopic(): {
+  topic: CaseTopic;
+  issueTypes: OutboundIssueType[];
+}[] {
+  return CASE_TOPICS.map((topic) => ({
+    topic,
+    issueTypes: OUTBOUND_ISSUE_TYPES.filter(
+      (issueType) => ISSUE_TOPIC[issueType] === topic,
+    ),
+  })).filter((group) => group.issueTypes.length > 0);
+}
 
 const THREAD_CATEGORIES = Object.keys(THREAD_TOPIC) as SupportThreadCategory[];
 
@@ -100,6 +140,7 @@ export function ticketTopic(ticket: {
   category: string | null;
   issueType: string | null;
 }): CaseTopic {
+  if (ticket.category === CONDUCT_REMOVAL_CATEGORY) return "removal";
   if (ticket.category && isThreadCategory(ticket.category)) {
     return THREAD_TOPIC[ticket.category];
   }
@@ -121,6 +162,7 @@ const issueTypesOf = (topic: CaseTopic) =>
 export function supportCaseTopicWhere(
   topic: CaseTopic,
 ): Prisma.SupportCaseWhereInput {
+  if (topic === "removal") return { category: CONDUCT_REMOVAL_CATEGORY };
   const byIssue: Prisma.SupportCaseWhereInput[] = [
     { issueType: { in: issueTypesOf(topic) } },
   ];
@@ -133,7 +175,11 @@ export function supportCaseTopicWhere(
           {
             OR: [
               { category: null },
-              { category: { notIn: THREAD_CATEGORIES } },
+              {
+                category: {
+                  notIn: [...THREAD_CATEGORIES, CONDUCT_REMOVAL_CATEGORY],
+                },
+              },
             ],
           },
           { OR: byIssue },
@@ -141,4 +187,18 @@ export function supportCaseTopicWhere(
       },
     ],
   };
+}
+
+/**
+ * Where a case's booking card leads, and whether the page may read the booking's thread: a removed
+ * learner holds no seat, so the booking page refuses them and their Cancelled list is where it lives now.
+ */
+export function caseBookingLink(
+  topic: CaseTopic,
+  appointmentsBase: string,
+  appointmentId: string,
+): { href: string; readsBooking: boolean } {
+  return topic === "removal"
+    ? { href: `${appointmentsBase}?tab=cancelled`, readsBooking: false }
+    : { href: `${appointmentsBase}/${appointmentId}`, readsBooking: true };
 }

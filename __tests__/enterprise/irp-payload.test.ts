@@ -27,7 +27,16 @@ interface Payload {
   TranDtls: { SupTyp: string; TaxSch: string; RegRev: string };
   DocDtls: { No: string; Dt: string };
   SellerDtls: Record<string, unknown>;
-  BuyerDtls: { Gstin: string; Pos: string; Stcd: string };
+  BuyerDtls: {
+    Gstin: string;
+    LglNm: string;
+    Pos: string;
+    Addr1: string;
+    Addr2?: string;
+    Loc: string;
+    Pin: number;
+    Stcd: string;
+  };
   ItemList: PayloadItem[];
   ValDtls: Record<string, number>;
 }
@@ -71,6 +80,10 @@ const intraInput = (): BuildIrpPayloadInput => ({
     name: "Acme Corp",
     gstin: "06ABCDE1234F1Z5", // Haryana buyer
     stateCode: "HR",
+    address1: "Plot 12, Udyog Vihar",
+    address2: null,
+    location: "Gurugram",
+    pincode: "122016",
     hsnDefault: "999293",
   },
   seller,
@@ -98,9 +111,15 @@ describe("buildIrpPayload — happy path", () => {
       Pin: 122018,
       Stcd: "06",
     });
-    expect(p.BuyerDtls.Stcd).toBe("06");
-    expect(p.BuyerDtls.Pos).toBe("06");
-    expect(p.BuyerDtls.Gstin).toBe("06ABCDE1234F1Z5");
+    expect(p.BuyerDtls).toEqual({
+      Gstin: "06ABCDE1234F1Z5",
+      LglNm: "Acme Corp",
+      Pos: "06",
+      Addr1: "Plot 12, Udyog Vihar",
+      Loc: "Gurugram",
+      Pin: 122016,
+      Stcd: "06",
+    });
 
     // Line HSN falls back to invoice HSN when line is null.
     expect(p.ItemList[0].HsnCd).toBe("998314");
@@ -260,6 +279,15 @@ describe("buildIrpPayload — paise→rupee residual on last line", () => {
 });
 
 describe("buildIrpPayload — rejections", () => {
+  it("rejects a buyer with no address", () => {
+    const input = intraInput();
+    input.buyer.address1 = null;
+    const r = buildIrpPayload(input);
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.reason).toMatch(/address/i);
+  });
+
   it("rejects missing buyer GSTIN", () => {
     const input = intraInput();
     input.buyer.gstin = null;

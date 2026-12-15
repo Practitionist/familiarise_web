@@ -20,6 +20,7 @@ import {
 import { streamLogger } from "@/lib/stream-logger";
 import { isUniqueViolation } from "@/lib/db/pg-errors";
 import { formatReportReference } from "@/lib/moderation/report-reference";
+import { readJsonBody } from "@/lib/api/parse";
 
 // Normalize content identity before deduplication and storage.
 function contentScopeFor(
@@ -106,7 +107,9 @@ export async function POST(req: NextRequest) {
     const tooLarge = assertBodySize(req);
     if (tooLarge) return tooLarge;
 
-    const body = await req.json();
+    const read = await readJsonBody(req);
+    if (read.error) return read.error;
+    const body = read.body;
     const parsed = CreateReportSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
@@ -164,12 +167,12 @@ export async function POST(req: NextRequest) {
           { status: 400 },
         );
       }
-      const reported = await prisma.consultantReview.findFirst({
+      const reported = await prisma.expertReview.findFirst({
         where: { id: reviewId, deletedAt: null },
         select: {
           reviewDescription: true,
-          consultantProfile: { select: { userId: true } },
-          consulteeProfile: { select: { userId: true } },
+          expertProfile: { select: { userId: true } },
+          learnerProfile: { select: { userId: true } },
           appointment: { select: { organizationId: true } },
         },
       });
@@ -179,12 +182,12 @@ export async function POST(req: NextRequest) {
           { status: 404 },
         );
       }
-      const consultantUserId = reported.consultantProfile?.userId;
+      const consultantUserId = reported.expertProfile?.userId;
       const hostOrgId = reported.appointment?.organizationId ?? null;
       if (consultantUserId !== session.user.id) {
         const isHostOrgAdmin = hostOrgId
           ? Boolean(
-              await prisma.membership.findFirst({
+              await prisma.orgMembership.findFirst({
                 where: {
                   organizationId: hostOrgId,
                   userId: session.user.id,
@@ -205,7 +208,7 @@ export async function POST(req: NextRequest) {
           );
         }
       }
-      target = reported.consulteeProfile.userId;
+      target = reported.learnerProfile.userId;
       reportedReviewId = reviewId;
       resolvedOrganizationId = hostOrgId;
       reviewSnapshotText = reported.reviewDescription ?? null;

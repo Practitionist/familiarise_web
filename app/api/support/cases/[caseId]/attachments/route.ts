@@ -21,6 +21,7 @@ import {
 import { parseRouteParams, supportError } from "@/lib/api/support-http";
 import { sessionRole } from "@/lib/auth/session-role";
 import { CaseAttachmentQuery, CaseIdParams } from "@/schemas/support";
+import { newId } from "@/lib/ids/new-id";
 
 const ROUTE = "support.case.attachments";
 
@@ -154,7 +155,7 @@ export async function POST(req: NextRequest, context: Context) {
           },
         });
         if (count >= 20) return null;
-        const fileId = crypto.randomUUID();
+        const fileId = newId();
         return tx.supportCaseAttachment.create({
           data: {
             id: fileId,

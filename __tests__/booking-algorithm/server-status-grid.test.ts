@@ -53,10 +53,10 @@ describe("extractOverlapTitleAndParticipant", () => {
   it("extracts subscription title + requester name", () => {
     const result = extractOverlapTitleAndParticipant({
       id: "a2",
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       occurrences: [],
-      subscription: {
-        subscriptionPlan: { title: "Monthly Mentorship" },
+      mentorship: {
+        mentorshipPlan: { title: "Monthly Mentorship" },
         requestedBy: { user: { name: "John Smith" } },
       },
     });
@@ -71,6 +71,16 @@ describe("extractOverlapTitleAndParticipant", () => {
       webinar: { webinarPlan: { title: null } },
     });
     expect(result).toEqual({ title: "Webinar" });
+  });
+
+  it('labels a trial "Trial session" with the learner\'s name', () => {
+    const result = extractOverlapTitleAndParticipant({
+      id: "appt-trial",
+      appointmentType: "TRIAL",
+      occurrences: [],
+      trial: { learnerProfile: { user: { name: "Charlotte Reid" } } },
+    });
+    expect(result).toEqual({ title: "Trial session", with: "Charlotte Reid" });
   });
 
   it("never returns a participant name for webinar/class (no requestedBy on those types)", () => {

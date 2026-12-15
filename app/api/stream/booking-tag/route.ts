@@ -19,18 +19,18 @@ import { readDmChannel } from "@/lib/stream/dm-channel-read";
 const collaboratorSelect = {
   where: {
     status: "ACCEPTED" as const,
-    consultantProfile: { deletedAt: null },
+    expertProfile: { deletedAt: null },
   },
   select: {
     status: true,
     tier: true,
-    consultantProfile: { select: { userId: true } },
+    expertProfile: { select: { userId: true } },
   },
 };
 
 const planSelect = {
   title: true,
-  consultantProfile: { select: { userId: true } },
+  expertProfile: { select: { userId: true } },
 };
 
 const tagAppointmentSelect = {
@@ -51,11 +51,11 @@ const tagAppointmentSelect = {
       consultationPlan: { select: planSelect },
     },
   },
-  subscription: {
+  mentorship: {
     select: {
       status: true,
       requestedBy: { select: { userId: true } },
-      subscriptionPlan: { select: planSelect },
+      mentorshipPlan: { select: planSelect },
     },
   },
   webinar: {

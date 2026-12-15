@@ -7,13 +7,18 @@
 
 import * as Sentry from "@sentry/nextjs";
 import type { ReactElement } from "react";
-import type { Tx } from "@/lib/prisma";
+import prisma, { type Tx } from "@/lib/prisma";
 import {
   attempt,
   deliver,
+  screenForStaging,
   stage,
+  stageRenderFailure,
+  stageScreened,
   type RenderedEmail,
+  type ScreenedEmail,
   type StagedEmail,
+  type UnrenderedEmail,
 } from "./deliver";
 import type { EmailRecipient } from "./preferences";
 import { renderEmail } from "./render";
@@ -29,6 +34,8 @@ export interface SendToRecipientsArgs {
   budgetMs: number;
   replyTo?: string;
   deferAttempt?: boolean;
+  /** A required notice: a render failure writes a `review:render_failed` row, not a Sentry event. */
+  traceFailures?: boolean;
 }
 
 export interface SendToRecipientsResult {
@@ -51,6 +58,8 @@ export interface PreparedRecipientEmails {
   messages: RenderedEmail[];
   skipped: number;
   failed: number;
+  /** Recipients whose render failed, kept only when the caller traces failures. */
+  unrendered?: UnrenderedEmail[];
 }
 
 type Outcome =
@@ -79,6 +88,10 @@ async function prepare(
         html,
         text,
         replyTo: args.replyTo,
+        deliveryPolicy: {
+          userId: recipient.userId,
+          category: recipient.category,
+        },
         headers: recipient.unsubscribeUrl
           ? listUnsubscribeHeaders(recipient.unsubscribeUrl)
           : undefined,
@@ -98,15 +111,23 @@ async function prepare(
   }
 }
 
+export interface PrepareOptions {
+  /** False for a sweep, which reports its failures once per run. */
+  reportToSentry?: boolean;
+  /** Keep each failed recipient so staging leaves a `review:render_failed` row. */
+  traceFailures?: boolean;
+}
+
 /**
  * Pre-renders HTML, plain text, and unsubscribe headers in memory outside any DB transaction.
  * A caller that reports `failed` once per run passes `reportToSentry: false`.
  */
 export async function prepareRecipientEmails(
   args: PrepareArgs,
-  { reportToSentry = true }: { reportToSentry?: boolean } = {},
+  { reportToSentry = true, traceFailures = false }: PrepareOptions = {},
 ): Promise<PreparedRecipientEmails> {
   const messages: RenderedEmail[] = [];
+  const unrendered: UnrenderedEmail[] = [];
   let skipped = 0;
   let failed = 0;
   for (const recipient of args.recipients) {
@@ -115,6 +136,16 @@ export async function prepareRecipientEmails(
       skipped += 1;
     } else if (outcome.kind === "failed") {
       failed += 1;
+      if (traceFailures) {
+        unrendered.push({
+          from: args.from,
+          to: recipient.email,
+          deliveryPolicy: {
+            userId: recipient.userId,
+            category: recipient.category,
+          },
+        });
+      }
     } else {
       messages.push(outcome.message);
     }
@@ -130,12 +161,13 @@ export async function prepareRecipientEmails(
     messages,
     skipped,
     failed,
+    ...(traceFailures ? { unrendered } : {}),
   };
 }
 
-/** Persists pre-rendered messages to `FailedEmail` inside `tx`. */
+/** Persists pre-rendered messages, and a trace row per traced render failure, to `EmailOutbox` inside `tx`. */
 export async function stagePreparedEmails(
-  tx: Pick<Tx, "failedEmail" | "emailSuppression">,
+  tx: Pick<Tx, "emailOutbox" | "emailSuppression">,
   prepared: PreparedRecipientEmails,
 ): Promise<StagedRecipientEmail[]> {
   const list: StagedRecipientEmail[] = [];
@@ -146,7 +178,72 @@ export async function stagePreparedEmails(
     });
     list.push({ staged, message });
   }
+  for (const unrendered of prepared.unrendered ?? []) {
+    await stageRenderFailure(
+      tx,
+      unrendered,
+      prepared.emailType,
+      prepared.entityRef,
+    );
+  }
   return list;
+}
+
+/** Prepared messages with their hold and suppression verdicts, read before a transaction. */
+export interface ScreenedRecipientEmails {
+  prepared: PreparedRecipientEmails;
+  screened: ScreenedEmail[];
+}
+
+/** The reads {@link stagePreparedEmails} makes inside its transaction, made before it in one query. */
+export async function screenPreparedEmails(
+  prepared: PreparedRecipientEmails,
+): Promise<ScreenedRecipientEmails> {
+  return {
+    prepared,
+    screened: await screenForStaging(prepared.messages, prepared.emailType),
+  };
+}
+
+/** Stages screened messages in one insert, and a trace row per traced render failure, inside `tx`. */
+export async function stageScreenedEmails(
+  tx: Pick<Tx, "emailOutbox">,
+  { prepared, screened }: ScreenedRecipientEmails,
+  entityRef: string,
+): Promise<StagedRecipientEmail[]> {
+  const staged = await stageScreened(
+    tx,
+    screened,
+    prepared.emailType,
+    entityRef,
+  );
+  for (const unrendered of prepared.unrendered ?? []) {
+    await stageRenderFailure(tx, unrendered, prepared.emailType, entityRef);
+  }
+  return screened.map(({ message }, i) => ({ staged: staged[i], message }));
+}
+
+async function traceSendRenderFailure(
+  recipient: EmailRecipient,
+  args: SendToRecipientsArgs,
+): Promise<void> {
+  try {
+    await stageRenderFailure(
+      prisma,
+      {
+        from: args.from,
+        to: recipient.email,
+        deliveryPolicy: {
+          userId: recipient.userId,
+          category: recipient.category,
+        },
+      },
+      args.emailType,
+      args.entityRef,
+    );
+  } catch (error) {
+    console.error(`[email] ${args.emailType} render trace failed:`, error);
+  }
 }
 
 export async function sendToRecipients(
@@ -155,7 +252,10 @@ export async function sendToRecipients(
   const result: SendToRecipientsResult = { sent: 0, skipped: 0, failed: 0 };
   const stagedEmails: StagedRecipientEmail[] = [];
   for (const recipient of args.recipients) {
-    const outcome = await prepare(recipient, args, true);
+    const outcome = await prepare(recipient, args, !args.traceFailures);
+    if (outcome.kind === "failed" && args.traceFailures) {
+      await traceSendRenderFailure(recipient, args);
+    }
     if (outcome.kind !== "message") {
       result[outcome.kind] += 1;
       continue;
@@ -180,17 +280,6 @@ export async function sendToRecipients(
     );
   }
   return args.deferAttempt ? { ...result, stagedEmails } : result;
-}
-
-/**
- * Stages every allowed recipient's rendered message inside `tx` so callers can
- * invoke `attemptStaged()` post-commit.
- */
-export async function stageToRecipients(
-  args: PrepareArgs & { tx: Pick<Tx, "failedEmail" | "emailSuppression"> },
-): Promise<StagedRecipientEmail[]> {
-  const prepared = await prepareRecipientEmails(args);
-  return stagePreparedEmails(args.tx, prepared);
 }
 
 export async function attemptStaged(

@@ -4,8 +4,8 @@
 
 /**
  * processOnboardingData: the CAS claim is the first write, a lost claim never
- * rewrites profile rows, and recovery reports success only when the stored
- * role matches and the account is fully onboarded.
+ * rewrites profile rows, and recovery reports success only when the account
+ * already holds the submitted path's profile.
  */
 
 jest.mock("server-only", () => ({}));
@@ -24,8 +24,15 @@ jest.mock("../../lib/compliance/dpdp", () => ({
 }));
 
 const tx = {
-  user: { updateMany: jest.fn(), update: jest.fn() },
-  consulteeProfile: { upsert: jest.fn() },
+  user: {
+    updateMany: jest.fn(),
+    update: jest.fn(),
+    // The back-office refusal reads the role before the profile write.
+    findUnique: jest.fn(async () => ({ role: "USER" })),
+    findUniqueOrThrow: jest.fn(),
+  },
+  newsletterMailingListMember: { upsert: jest.fn() },
+  learnerProfile: { upsert: jest.fn() },
 };
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -41,16 +48,17 @@ import { ensureConsentPurposes } from "../../lib/compliance/dpdp";
 import { processOnboardingData } from "../../utils/onboarding-server";
 
 const USER_ID = "user-1";
+const PROVENANCE = { ip: "203.0.113.9", userAgent: "Jest" };
 const mockTransaction = prisma.$transaction as unknown as jest.Mock;
 const mockFindUnique = prisma.user.findUnique as unknown as jest.Mock;
 const mockEnsureConsent = ensureConsentPurposes as unknown as jest.Mock;
 
 const consulteeBody = (overrides: Record<string, unknown> = {}) => ({
-  role: "CONSULTEE",
+  path: "LEARNER",
   name: "Ada Lovelace",
   email: "ada@example.com",
   dateOfBirth: "1990-06-15",
-  consulteeProfile: { create: {} },
+  learnerProfile: { create: {} },
   termsAccepted: true,
   privacyAccepted: true,
   ...overrides,
@@ -59,11 +67,10 @@ const consulteeBody = (overrides: Record<string, unknown> = {}) => ({
 function storedUser(overrides: Record<string, unknown> = {}) {
   return {
     id: USER_ID,
-    role: "CONSULTEE",
+    role: "USER",
     onboardingCompleted: true,
-    consultantProfileId: null,
-    consulteeProfileId: "cee_1",
-    staffProfileId: null,
+    expertProfile: null,
+    learnerProfile: { id: "cee_1" },
     ...overrides,
   };
 }
@@ -77,8 +84,11 @@ beforeEach(() => {
     args.select ? { id: USER_ID } : storedUser(),
   );
   tx.user.updateMany.mockResolvedValue({ count: 1 });
-  tx.consulteeProfile.upsert.mockResolvedValue({ id: "cee_1" });
-  tx.user.update.mockResolvedValue(storedUser());
+  tx.learnerProfile.upsert.mockResolvedValue({ id: "cee_1" });
+  tx.user.findUniqueOrThrow.mockImplementation(
+    async (args: { include?: unknown }) =>
+      args.include ? storedUser() : { email: "user@example.com" },
+  );
 });
 
 describe("processOnboardingData claim-first CAS", () => {
@@ -88,7 +98,7 @@ describe("processOnboardingData claim-first CAS", () => {
       order.push("claim");
       return { count: 1 };
     });
-    tx.consulteeProfile.upsert.mockImplementation(async () => {
+    tx.learnerProfile.upsert.mockImplementation(async () => {
       order.push("profile");
       return { id: "cee_1" };
     });
@@ -96,6 +106,7 @@ describe("processOnboardingData claim-first CAS", () => {
     const result = await processOnboardingData(
       USER_ID,
       consulteeBody({ marketingConsent: true }),
+      PROVENANCE,
     );
 
     expect(result.success).toBe(true);
@@ -106,9 +117,11 @@ describe("processOnboardingData claim-first CAS", () => {
       onboardingCompleted: { not: true },
     });
     expect(claim.data.onboardingCompleted).toBe(true);
-    expect(claim.data.role).toBe("CONSULTEE");
+    // Onboarding writes a profile, never a role.
+    expect(claim.data).not.toHaveProperty("role");
     expect(claim.data.termsAcceptedAt).toBeInstanceOf(Date);
     expect(claim.data.privacyAcceptedAt).toBeInstanceOf(Date);
+    expect(claim.data.adultConfirmedAt).toBeInstanceOf(Date);
     expect(mockEnsureConsent).toHaveBeenCalledWith(
       tx,
       USER_ID,
@@ -120,11 +133,28 @@ describe("processOnboardingData claim-first CAS", () => {
     const result = await processOnboardingData(
       USER_ID,
       consulteeBody({ termsAccepted: undefined }),
+      PROVENANCE,
     );
     expect(result).toMatchObject({
       success: false,
       code: "VALIDATION",
       field: "termsAccepted",
+    });
+    expect(mockTransaction).not.toHaveBeenCalled();
+  });
+
+  it("refuses an under-18 date of birth before opening a transaction", async () => {
+    const minor = new Date();
+    minor.setUTCFullYear(minor.getUTCFullYear() - 16);
+    const result = await processOnboardingData(
+      USER_ID,
+      consulteeBody({ dateOfBirth: minor.toISOString().slice(0, 10) }),
+      PROVENANCE,
+    );
+    expect(result).toMatchObject({
+      success: false,
+      code: "VALIDATION",
+      field: "dateOfBirth",
     });
     expect(mockTransaction).not.toHaveBeenCalled();
   });
@@ -135,52 +165,59 @@ describe("processOnboardingData claim-first CAS", () => {
       .mockResolvedValueOnce({ count: 0 });
 
     const [first, second] = await Promise.all([
-      processOnboardingData(USER_ID, consulteeBody()),
-      processOnboardingData(USER_ID, consulteeBody()),
+      processOnboardingData(USER_ID, consulteeBody(), PROVENANCE),
+      processOnboardingData(USER_ID, consulteeBody(), PROVENANCE),
     ]);
 
     expect(first.success).toBe(true);
     expect(second.success).toBe(true);
-    expect(tx.consulteeProfile.upsert).toHaveBeenCalledTimes(1);
+    expect(tx.learnerProfile.upsert).toHaveBeenCalledTimes(1);
   });
 
-  it("a lost claim for a different role is ALREADY_ONBOARDED, not silent success", async () => {
+  it("a lost claim for a different path is ALREADY_ONBOARDED, not silent success", async () => {
     tx.user.updateMany.mockResolvedValue({ count: 0 });
     mockFindUnique.mockImplementation(async (args: { select?: unknown }) =>
       args.select
         ? { id: USER_ID }
-        : storedUser({ role: "CONSULTANT", consultantProfileId: "cp_1" }),
+        : storedUser({ expertProfile: { id: "cp_1" }, learnerProfile: null }),
     );
 
-    const result = await processOnboardingData(USER_ID, consulteeBody());
+    const result = await processOnboardingData(
+      USER_ID,
+      consulteeBody(),
+      PROVENANCE,
+    );
 
     expect(result).toMatchObject({ success: false, code: "ALREADY_ONBOARDED" });
-    expect(tx.consulteeProfile.upsert).not.toHaveBeenCalled();
+    expect(tx.learnerProfile.upsert).not.toHaveBeenCalled();
   });
 
-  it("a lost claim whose role profile is missing is not reported as success", async () => {
+  it("a lost claim whose path profile is missing is not reported as success", async () => {
     tx.user.updateMany.mockResolvedValue({ count: 0 });
     mockFindUnique.mockImplementation(async (args: { select?: unknown }) =>
-      args.select
-        ? { id: USER_ID }
-        : storedUser({ role: "CONSULTANT", consultantProfileId: null }),
+      args.select ? { id: USER_ID } : storedUser({ learnerProfile: null }),
     );
     const result = await processOnboardingData(
       USER_ID,
-      consulteeBody({ role: "CONSULTEE" }),
+      consulteeBody({ path: "LEARNER" }),
+      PROVENANCE,
     );
     expect(result).toMatchObject({ success: false, code: "ALREADY_ONBOARDED" });
   });
 
   it("recovers a concurrent P2002 once the other request completed onboarding", async () => {
-    tx.consulteeProfile.upsert.mockRejectedValue(
+    tx.learnerProfile.upsert.mockRejectedValue(
       new Prisma.PrismaClientKnownRequestError("unique", {
         code: "P2002",
         clientVersion: "test",
         meta: { target: ["userId"] },
       }),
     );
-    const result = await processOnboardingData(USER_ID, consulteeBody());
+    const result = await processOnboardingData(
+      USER_ID,
+      consulteeBody(),
+      PROVENANCE,
+    );
     expect(result.success).toBe(true);
   });
 
@@ -194,7 +231,8 @@ describe("processOnboardingData claim-first CAS", () => {
     );
     const result = await processOnboardingData(
       USER_ID,
-      consulteeBody({ phone: "+910000000000" }),
+      consulteeBody({ phone: "+919876543210" }),
+      PROVENANCE,
     );
     expect(result).toMatchObject({
       success: false,
@@ -207,6 +245,7 @@ describe("processOnboardingData claim-first CAS", () => {
     const result = await processOnboardingData(
       USER_ID,
       consulteeBody({ workExperiences: [{ company: "" }] }),
+      PROVENANCE,
     );
     expect(result).toMatchObject({
       success: false,
@@ -218,26 +257,34 @@ describe("processOnboardingData claim-first CAS", () => {
 // The result goes straight to the browser; only the ids the wizard routes on may leave.
 describe("processOnboardingData result handed to the browser", () => {
   it("carries only the user id and the two profile ids", async () => {
-    tx.user.update.mockResolvedValue(
-      storedUser({
-        email: "ada@example.com",
-        phone: "+910000000000",
-        consultantProfileId: "cp_1",
-      }),
+    tx.user.findUniqueOrThrow.mockImplementation(
+      async (args: { include?: unknown }) =>
+        args.include
+          ? storedUser({
+              email: "ada@example.com",
+              phone: "+910000000000",
+              expertProfile: { id: "cp_1" },
+            })
+          : { email: "ada@example.com" },
     );
-    const result = await processOnboardingData(USER_ID, consulteeBody());
+    const result = await processOnboardingData(
+      USER_ID,
+      consulteeBody(),
+      PROVENANCE,
+    );
     expect(result.success).toBe(true);
     expect(result.user).toEqual({
       id: USER_ID,
-      consultantProfileId: "cp_1",
-      consulteeProfileId: "cee_1",
+      expertProfileId: "cp_1",
+      learnerProfileId: "cee_1",
     });
   });
 
   it("reads the consultant profile through an id-only select", async () => {
-    await processOnboardingData(USER_ID, consulteeBody());
-    expect(tx.user.update.mock.calls[0][0].include.consultantProfile).toEqual({
-      select: { id: true },
-    });
+    await processOnboardingData(USER_ID, consulteeBody(), PROVENANCE);
+    const read = tx.user.findUniqueOrThrow.mock.calls.find(
+      ([args]: [{ include?: { expertProfile?: unknown } }]) => args.include,
+    );
+    expect(read?.[0].include.expertProfile).toEqual({ select: { id: true } });
   });
 });

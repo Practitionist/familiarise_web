@@ -3,75 +3,6 @@
  * Used by both the API route and the frontend page.
  */
 
-interface VerificationWorkExperience {
-  id: string;
-  company: string;
-  title: string;
-  startDate: string;
-  endDate: string | null;
-  current: boolean;
-}
-
-interface VerificationEducation {
-  id: string;
-  institution: string;
-  degree: string;
-  field: string;
-  startYear: number;
-  endYear: number | null;
-}
-
-interface VerificationCertification {
-  id: string;
-  name: string;
-  issuer: string;
-  issueDate: string;
-}
-
-interface VerificationConsultant {
-  profileId: string;
-  userId: string;
-  name: string | null;
-  email: string;
-  image: string | null;
-  linkedinUrl: string | null;
-  bio: string | null;
-  domain: string;
-  subDomains: { id: string; name: string }[];
-  experience: number | null;
-  headline: string | null;
-  description: string | null;
-  isVerified: boolean;
-  verificationStatus: string;
-  workExperiences: VerificationWorkExperience[];
-  education: VerificationEducation[];
-  certifications: VerificationCertification[];
-}
-
-interface VerificationDocument {
-  id: string;
-  fileName: string;
-  originalName: string;
-  fileSize: number;
-  mimeType: string;
-  fileUrl: string;
-  description: string | null;
-}
-
-export interface ProfileVerification {
-  id: string;
-  status: string;
-  submittedAt: string;
-  notes: string | null;
-  rejectionReason?: string | null;
-  feedbackDetails?: string | null;
-  consultant: VerificationConsultant;
-  documents: VerificationDocument[];
-  reviewedAt: string | null;
-  reviewedById: string | null;
-  reviewNotes: string | null;
-}
-
 /** How far each best-effort step of a moderation action actually got. */
 export type ModerationStepStatus = "ok" | "failed" | "skipped" | "gave_up";
 
@@ -116,7 +47,7 @@ export interface ModerationReportReviewSubject {
   id: string;
   rating: number;
   reviewDescription: string | null;
-  consultantProfile: { user: { name: string | null } };
+  expertProfile: { user: { name: string | null } };
 }
 
 /** One row of `ModerationReport.actions`, as the detail route returns it. */
@@ -222,7 +153,6 @@ export interface ModerationReview {
   reviewer: {
     profileId: string;
     name: string | null;
-    email: string;
     image: string | null;
   };
   createdAt: string;

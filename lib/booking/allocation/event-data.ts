@@ -13,7 +13,11 @@ import {
   ConsultantAllocationData,
   EventConfig,
 } from "@/utils/scheduling-engine/types";
-import { intervalStartsOf } from "@/lib/appointments/occurrences";
+import {
+  bookedSessionMinutes,
+  intervalStartsOf,
+  liveOccurrenceWhere,
+} from "@/lib/appointments/occurrences";
 import { isVoidRequestRow } from "@/lib/booking/allocation/counts";
 import { isLiveCheckoutHold } from "@/lib/booking/request-cohort";
 import { assertUnpaidApprovalFits } from "@/lib/booking/lead-time";
@@ -26,6 +30,7 @@ import {
   subscriptionEntitlement,
 } from "@/lib/booking/entitlement";
 import { formatDateLabel } from "@/lib/time/display";
+import { agreedConsultationPricePaise } from "@/lib/booking/sold-terms";
 import {
   ALLOCATION_APPROVABLE_FROM,
   transitionClassEvent,
@@ -34,7 +39,8 @@ import {
   transitionWebinarEvent,
 } from "@/lib/booking/transitions";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
-import { BookingRuleError } from "@/lib/booking/booking-rule-error";
+import { subscriptionUnpaidError } from "@/lib/booking/booking-rule-error";
+import { assertUnpaidApprovalVerified } from "@/lib/booking/approval-verification";
 import {
   SETTLED_CONSULTATION,
   SETTLED_SUBSCRIPTION,
@@ -88,6 +94,7 @@ export async function approveByMoney<
     fromIn: AppointmentStatus[];
     data?: D;
     reason?: string;
+    actorUserId?: string | null;
   }) => Promise<void>,
   settled: Omit<W, "id">,
   unpaid: Omit<W, "id"> | (() => Promise<void>),
@@ -95,9 +102,10 @@ export async function approveByMoney<
   approvableFrom: AppointmentStatus[] = ALLOCATION_APPROVABLE_FROM,
   /** Runs before the awaiting-payment write; a throw refuses the approval. */
   beforeUnpaid?: () => void,
-  /** Recorded on the history row: how the times were placed. */
-  reason?: string,
+  /** Recorded on the history row: how the times were placed, and by whom. */
+  history: { reason?: string; actorUserId?: string | null } = {},
 ): Promise<ApprovalOutcome> {
+  const { reason, actorUserId } = history;
   try {
     await transition({
       where: { id: eventId, ...settled } as W,
@@ -105,6 +113,7 @@ export async function approveByMoney<
       fromIn: approvableFrom,
       data,
       reason,
+      actorUserId,
     });
     return "approved";
   } catch (error) {
@@ -126,8 +135,48 @@ export async function approveByMoney<
     ].filter((status) => approvableFrom.includes(status)),
     data,
     reason,
+    actorUserId,
   });
   return "awaiting_payment";
+}
+
+/**
+ * A class's stored scheduling period starts at its first live session and
+ * reaches at least its last, so every reader of the period agrees with the sessions.
+ */
+export async function followClassSessions(
+  tx: Pick<Tx, "appointmentOccurrence" | "class">,
+  classId: string,
+): Promise<void> {
+  const live = {
+    ...liveOccurrenceWhere,
+    appointment: { classId, deletedAt: null },
+  };
+  const first = await tx.appointmentOccurrence.findFirst({
+    where: live,
+    orderBy: { startsAt: "asc" },
+    select: { startsAt: true },
+  });
+  const last = await tx.appointmentOccurrence.findFirst({
+    where: live,
+    orderBy: { endsAt: "desc" },
+    select: { endsAt: true },
+  });
+  if (!first || !last) return;
+  await tx.class.updateMany({
+    where: { id: classId },
+    data: { schedulingPeriodStartsAt: first.startsAt },
+  });
+  await tx.class.updateMany({
+    where: {
+      id: classId,
+      OR: [
+        { schedulingPeriodEndsAt: null },
+        { schedulingPeriodEndsAt: { lt: last.endsAt } },
+      ],
+    },
+    data: { schedulingPeriodEndsAt: last.endsAt },
+  });
 }
 
 /**
@@ -142,6 +191,8 @@ export async function updateEventStatus(
   approvableFrom?: AppointmentStatus[],
   /** How the times were placed (`scheduleReason`), for the history row. */
   reason?: string,
+  /** Who placed them; null for a sweep. */
+  actorUserId?: string | null,
 ): Promise<ApprovalOutcome | undefined> {
   switch (eventType) {
     // #836 — allocation racing a cancel/expiry must not resurrect the
@@ -155,6 +206,7 @@ export async function updateEventStatus(
     // ride the CAS WHERE; an unpaid row that already awaits payment keeps
     // its live link (self-edge), it is never re-stamped APPROVED.
     case "consultation":
+      await assertUnpaidApprovalVerified(tx, "consultation", eventId);
       return approveByMoney(
         eventId,
         (args) => transitionConsultationRequest(tx, args),
@@ -164,18 +216,19 @@ export async function updateEventStatus(
         approvableFrom,
         // The client pays before the session: refuse a too-close first one.
         () => assertUnpaidApprovalFits(firstSlot),
-        reason,
+        { reason, actorUserId },
       );
 
     // #1775 C-1 — a plan is paid at purchase: an unpaid one is refused,
     // never parked in APPROVED_PENDING_PAYMENT.
     case "subscription":
+      await assertUnpaidApprovalVerified(tx, "subscription", eventId);
       return approveByMoney(
         eventId,
         (args) => transitionSubscriptionRequest(tx, args),
         SETTLED_SUBSCRIPTION,
         async () => {
-          const unpaid = await tx.subscription.count({
+          const unpaid = await tx.mentorship.count({
             where: {
               id: eventId,
               status: { in: approvableFrom ?? ALLOCATION_APPROVABLE_FROM },
@@ -183,16 +236,13 @@ export async function updateEventStatus(
             },
           });
           if (unpaid > 0) {
-            throw new BookingRuleError(
-              "SUBSCRIPTION_UNPAID",
-              "This plan is paid at purchase — the request has no successful payment.",
-            );
+            throw subscriptionUnpaidError();
           }
         },
         undefined,
         approvableFrom,
         undefined,
-        reason,
+        { reason, actorUserId },
       );
 
     case "webinar": {
@@ -202,6 +252,7 @@ export async function updateEventStatus(
         await transitionWebinarEvent(tx, {
           where: { id: eventId },
           to: "SCHEDULED",
+          actorUserId,
         });
       } catch (error) {
         if (
@@ -216,7 +267,7 @@ export async function updateEventStatus(
 
     case "class": {
       // Class model HAS schedulingPeriod fields
-      // FIX: Only set schedulingPeriod if not already configured — same guard as SUBSCRIPTION.
+      // FIX: Only set schedulingPeriod if not already configured — same guard as MENTORSHIP.
       // Overwriting an explicitly-set period on re-allocation shifts the window, allowing
       // slots outside the original range to pass the scheduling-period validation check.
       const periodData =
@@ -236,6 +287,7 @@ export async function updateEventStatus(
           where: { id: eventId },
           to: "SCHEDULED",
           data: periodData,
+          actorUserId,
         });
       } catch (error) {
         if (
@@ -253,6 +305,7 @@ export async function updateEventStatus(
           });
         }
       }
+      await followClassSessions(tx, eventId);
       break;
     }
   }
@@ -305,7 +358,7 @@ export async function fetchEventData(
     select: { user: { select: { id: true } } },
   } as const;
 
-  let consultantProfile:
+  let expertProfile:
     | {
         user: { id: string; timezone?: string | null };
         scheduleType: "WEEKLY" | "CUSTOM";
@@ -330,11 +383,12 @@ export async function fetchEventData(
       const event = await db.consultation.findUnique({
         where: { id: eventId },
         select: {
+          agreedPricePaise: true,
           consultationPlan: {
             select: {
               durationInHours: true,
-              price: true,
-              consultantProfile: consultantProfileSelect,
+              pricePaise: true,
+              expertProfile: consultantProfileSelect,
             },
           },
           requestedBy: requestedBySelect,
@@ -349,7 +403,7 @@ export async function fetchEventData(
                   completionStatus: true,
                 },
               },
-              payment: {
+              payments: {
                 where: {
                   deletedAt: null,
                   paymentStatus: {
@@ -364,19 +418,26 @@ export async function fetchEventData(
         },
       });
       if (!event) return null;
-      consultantProfile = event.consultationPlan?.consultantProfile;
-      const payments = event.appointment?.payment ?? [];
+      expertProfile = event.consultationPlan?.expertProfile;
+      const payments = event.appointment?.payments ?? [];
       // The same money predicate the approval CAS rides (SETTLED_CONSULTATION).
       settled =
         payments.some((p) => p.paymentStatus === PaymentStatus.SUCCEEDED) ||
-        Number(event.consultationPlan?.price ?? -1) === 0;
+        agreedConsultationPricePaise(event) === 0;
       checkoutInProgress = isLiveCheckoutHold(
         event.bookingSource,
         payments,
         new Date(),
       );
+      // The booked session's length; the plan's only for a booking with no session row.
+      const bookedMinutes = bookedSessionMinutes(
+        event.appointment?.occurrences ?? [],
+      );
       config = {
-        durationInHours: event.consultationPlan?.durationInHours,
+        durationInHours:
+          bookedMinutes === null
+            ? event.consultationPlan?.durationInHours
+            : bookedMinutes / 60,
       };
       consulteeUserId = event.requestedBy?.user?.id;
       // #1319 — atom STARTS, not one entry per row. The approval gate counts
@@ -392,7 +453,7 @@ export async function fetchEventData(
     }
 
     case "subscription": {
-      const event = await db.subscription.findUnique({
+      const event = await db.mentorship.findUnique({
         where: { id: eventId },
         select: {
           sessionsTotal: true,
@@ -402,13 +463,13 @@ export async function fetchEventData(
           schedulingPeriodStartsAt: true,
           schedulingTimezone: true,
           planEndsAt: true,
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: {
               totalSessions: true,
               sessionsPerWeek: true,
               durationInMonths: true,
               sessionDurationInHours: true,
-              consultantProfile: consultantProfileSelect,
+              expertProfile: consultantProfileSelect,
             },
           },
           requestedBy: requestedBySelect,
@@ -424,7 +485,7 @@ export async function fetchEventData(
                   deletedAt: true,
                 },
               },
-              payment: {
+              payments: {
                 select: {
                   organizationId: true,
                   paymentStatus: true,
@@ -438,10 +499,10 @@ export async function fetchEventData(
         },
       });
       if (!event) return null;
-      consultantProfile = event.subscriptionPlan?.consultantProfile;
+      expertProfile = event.mentorshipPlan?.expertProfile;
       checkoutInProgress = isLiveCheckoutHold(
         event.bookingSource,
-        (event.appointment?.payment ?? []).filter((p) => !p.deletedAt),
+        (event.appointment?.payments ?? []).filter((p) => !p.deletedAt),
         new Date(),
       );
       // #1766 — one counter: the frozen entitlement and the current cycle
@@ -463,7 +524,7 @@ export async function fetchEventData(
         );
       }
       config = {
-        durationInMonths: event.subscriptionPlan.durationInMonths,
+        durationInMonths: event.mentorshipPlan.durationInMonths,
         // The terms frozen at purchase, not today's plan row.
         sessionsPerWeek: soldSessionsPerWeek(event),
         sessionDurationInHours: soldSessionMinutes(event) / 60,
@@ -482,7 +543,7 @@ export async function fetchEventData(
       // New lazy-allocated occurrences inherit it.
       organizationId =
         event.appointment?.organizationId ??
-        event.appointment?.payment.find((p) => p?.organizationId)
+        event.appointment?.payments.find((p) => p?.organizationId)
           ?.organizationId ??
         null;
       break;
@@ -497,13 +558,13 @@ export async function fetchEventData(
             select: {
               durationInHours: true,
               organizationId: true,
-              consultantProfile: consultantProfileSelect,
+              expertProfile: consultantProfileSelect,
             },
           },
         },
       });
       if (!event) return null;
-      consultantProfile = event.webinarPlan?.consultantProfile;
+      expertProfile = event.webinarPlan?.expertProfile;
       config = {
         durationInHours: event.webinarPlan?.durationInHours,
       };
@@ -529,13 +590,13 @@ export async function fetchEventData(
               sessionsPerWeek: true,
               totalSessions: true,
               organizationId: true,
-              consultantProfile: consultantProfileSelect,
+              expertProfile: consultantProfileSelect,
             },
           },
         },
       });
       if (!event) return null;
-      consultantProfile = event.classPlan?.consultantProfile;
+      expertProfile = event.classPlan?.expertProfile;
       // The plan's sessionDurationInHours is the ONE source of truth for a
       // class session's slot count: crud-with-plan writes tentative slots at
       // this duration, /validate validates against it, and the client picks
@@ -564,7 +625,7 @@ export async function fetchEventData(
     }
   }
 
-  if (!consultantProfile) {
+  if (!expertProfile) {
     throw new AllocationNotFoundError("Consultant profile not found");
   }
 
@@ -586,14 +647,14 @@ export async function fetchEventData(
 
   return {
     consultant: {
-      userId: consultantProfile.user.id,
-      scheduleType: consultantProfile.scheduleType,
-      availabilityWindowsWeekly: consultantProfile.availabilityWindowsWeekly,
-      availabilityWindowsCustom: consultantProfile.availabilityWindowsCustom,
-      hasCustomRows: consultantProfile._count
-        ? consultantProfile._count.availabilityWindowsCustom > 0
+      userId: expertProfile.user.id,
+      scheduleType: expertProfile.scheduleType,
+      availabilityWindowsWeekly: expertProfile.availabilityWindowsWeekly,
+      availabilityWindowsCustom: expertProfile.availabilityWindowsCustom,
+      hasCustomRows: expertProfile._count
+        ? expertProfile._count.availabilityWindowsCustom > 0
         : undefined,
-      timezone: consultantProfile.user.timezone ?? undefined,
+      timezone: expertProfile.user.timezone ?? undefined,
     },
     config,
     consulteeUserId,

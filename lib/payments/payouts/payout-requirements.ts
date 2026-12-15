@@ -13,12 +13,22 @@
  * the labels without dragging the database client into the bundle.
  */
 
+import { NAME_MATCH_AUTO_VERIFY_MIN } from "./holder-name-match";
+
 export type RequirementCode =
   | "PAN"
+  | "PAN_NAME"
+  | "PAN_CONFIRMATION"
   | "TAX_ENTITY_TYPE"
   | "PAYOUT_ACCOUNT"
   | "ACCOUNT_VERIFICATION"
+  | "ACCOUNT_NAME_REVIEW"
+  | "ACCOUNT_NAME_MISMATCH"
   | "GSTIN";
+
+/** The payout account's name check against the PAN name; null until the bank validated it. */
+type AccountNameCheck =
+  "AWAITING_PAN_NAME" | "MATCHED" | "NEEDS_REVIEW" | "REFUSED" | "APPROVED";
 
 export interface Requirement {
   code: RequirementCode;
@@ -32,18 +42,23 @@ export type PayoutEligibilityReason =
   | "NON_INDIA"
   | "NO_ACCOUNT"
   | "UNVERIFIED"
+  | "PAN_NOT_CONFIRMED"
+  | "NAME_UNDER_REVIEW"
+  | "NAME_MISMATCH"
   | PayoutAccountHoldReason
-  | "CLAWBACK_RECOVERY_PAUSE"
   | "BELOW_MINIMUM";
 
 export type PayoutAccountHoldReason =
   "PAYOUT_ACCOUNT_FROZEN" | "PAYOUT_ACCOUNT_COOLING_OFF";
 
-/** A changed payout destination waits this long before a payout may reach it. */
+/** Submitted payout details wait this long before a payout may reach them. */
 export const PAYOUT_ACCOUNT_COOLING_OFF_MS = 48 * 60 * 60 * 1000;
 
+/** Shown beside every form that submits payout details, before they are sent. */
+export const PAYOUT_ACCOUNT_WAIT_COPY = `Payouts to the details you submit wait ${PAYOUT_ACCOUNT_COOLING_OFF_MS / 3_600_000} hours, even if they are the details you already use. Only a first account, added before any money is owed to you, skips the wait.`;
+
 export interface PayoutAccountHoldInput {
-  payoutsAllowedAfter?: Date | string | null;
+  payoutsAllowedFromAt?: Date | string | null;
   payoutsFrozenAt?: Date | string | null;
 }
 
@@ -51,8 +66,8 @@ export interface PayoutAccountHoldInput {
 export function payoutAccountChangedAt(
   account: PayoutAccountHoldInput,
 ): number | null {
-  return account.payoutsAllowedAfter
-    ? new Date(account.payoutsAllowedAfter).getTime() -
+  return account.payoutsAllowedFromAt
+    ? new Date(account.payoutsAllowedFromAt).getTime() -
         PAYOUT_ACCOUNT_COOLING_OFF_MS
     : null;
 }
@@ -83,22 +98,146 @@ export function payoutAccountHold(
 ): PayoutAccountHoldReason | null {
   if (account.payoutsFrozenAt) return "PAYOUT_ACCOUNT_FROZEN";
   if (
-    account.payoutsAllowedAfter &&
-    new Date(account.payoutsAllowedAfter).getTime() > now.getTime()
+    account.payoutsAllowedFromAt &&
+    new Date(account.payoutsAllowedFromAt).getTime() > now.getTime()
   ) {
     return "PAYOUT_ACCOUNT_COOLING_OFF";
   }
   return null;
 }
 
+type HeldNameCheck = "AWAITING_PAN_NAME" | "NEEDS_REVIEW" | "REFUSED";
+
+/** What the expert reads under an account its name check holds back; a passing check needs no line. */
+export const NAME_CHECK_LINE: Record<HeldNameCheck, string> = {
+  AWAITING_PAN_NAME:
+    "We'll check this account's name once your PAN is confirmed.",
+  NEEDS_REVIEW:
+    "The name on this account is close to the name on your PAN but not the same. Our team is checking it.",
+  REFUSED:
+    "We couldn't confirm that this account is in the name on your PAN. Add an account in your own name, or send a cancelled cheque or bank statement for this account to support so our team can review it.",
+};
+
+/** Under an account held for review because the bank's answer carried no holder name to compare. */
+export const NO_BANK_NAME_LINE =
+  "Your bank didn't share the name on this account, so our team will check it before payouts start.";
+
+/** The same, when neither the ₹1 nor a document has reached us yet. */
+export const NO_BANK_NAME_PROOF_OR_DOCUMENT_LINE =
+  "Your bank didn't share the name on this account. Send ₹1 from this account with your UPI app, or send us a cancelled cheque or bank statement, and our team will check it.";
+
+/** The same, on an account the ₹1 proved: only a document is missing. */
+export const NO_BANK_NAME_DOCUMENT_LINE =
+  "Your bank didn't share the name on this account. Send us a cancelled cheque or bank statement and our team will check it.";
+
+/** Under a typed account whose name matches the PAN: only the ₹1 from it proves the expert holds it. */
+export const PROOF_OF_CONTROL_LINE =
+  "The name on this account matches your PAN. Send ₹1 from this account with your UPI app to start payouts now, or our team will check it.";
+
+/**
+ * Under a held account nobody has proven: a close name, or none from the bank, still needs the ₹1
+ * from it or a document before the team can approve it.
+ */
+export const PROOF_OR_DOCUMENT_LINE =
+  "We couldn't confirm the name on this account against your PAN. Send ₹1 from this account with your UPI app, or send us a cancelled cheque or bank statement, and our team will check it.";
+
+/**
+ * Why an account held for review waits and what the expert can still send, as the expert may read
+ * it: never the bank's name or the score.
+ * - `PROOF_OF_CONTROL`: the name matches, and only the ₹1 from the account is missing.
+ * - `PROOF_OR_DOCUMENT`: a close name, and neither the ₹1 nor a document yet.
+ * - `NO_BANK_NAME_PROOF_OR_DOCUMENT`: no name from the bank, and neither the ₹1 nor a document yet.
+ * - `NO_BANK_NAME_DOCUMENT`: no name from the bank on an account the ₹1 proved; a document is missing.
+ * - `NO_BANK_NAME`: no name from the bank, and the expert's document is on its case.
+ */
+export type NameReviewNote =
+  | "PROOF_OF_CONTROL"
+  | "PROOF_OR_DOCUMENT"
+  | "NO_BANK_NAME_PROOF_OR_DOCUMENT"
+  | "NO_BANK_NAME_DOCUMENT"
+  | "NO_BANK_NAME";
+
+/** The note for an account in review, from what only the server reads. */
+export function nameReviewNote(row: {
+  nameCheck: string | null;
+  bankRegisteredName: string | null;
+  nameMatchScore: number | null;
+  fundAccountValidationId: string | null;
+  documentSent: boolean;
+}): NameReviewNote | null {
+  if (row.nameCheck !== "NEEDS_REVIEW") return null;
+  const proven = row.fundAccountValidationId !== null;
+  if (!/[\p{L}\p{N}]/u.test(row.bankRegisteredName ?? "")) {
+    if (row.documentSent) return "NO_BANK_NAME";
+    return proven ? "NO_BANK_NAME_DOCUMENT" : "NO_BANK_NAME_PROOF_OR_DOCUMENT";
+  }
+  if (proven) return null;
+  if ((row.nameMatchScore ?? 0) >= NAME_MATCH_AUTO_VERIFY_MIN)
+    return "PROOF_OF_CONTROL";
+  return row.documentSent ? null : "PROOF_OR_DOCUMENT";
+}
+
+const LINE_FOR_NOTE: Record<NameReviewNote, string> = {
+  PROOF_OF_CONTROL: PROOF_OF_CONTROL_LINE,
+  PROOF_OR_DOCUMENT: PROOF_OR_DOCUMENT_LINE,
+  NO_BANK_NAME_PROOF_OR_DOCUMENT: NO_BANK_NAME_PROOF_OR_DOCUMENT_LINE,
+  NO_BANK_NAME_DOCUMENT: NO_BANK_NAME_DOCUMENT_LINE,
+  NO_BANK_NAME: NO_BANK_NAME_LINE,
+};
+
+/** True when the page offers the ₹1 from the account under it. */
+export function noteOffersRupee(note: NameReviewNote | null): boolean {
+  return (
+    note === "PROOF_OF_CONTROL" ||
+    note === "PROOF_OR_DOCUMENT" ||
+    note === "NO_BANK_NAME_PROOF_OR_DOCUMENT"
+  );
+}
+
+/** True when the page offers the cancelled cheque or bank statement under it. */
+export function noteOffersDocument(note: NameReviewNote | null): boolean {
+  return (
+    note === "PROOF_OR_DOCUMENT" ||
+    note === "NO_BANK_NAME_PROOF_OR_DOCUMENT" ||
+    note === "NO_BANK_NAME_DOCUMENT"
+  );
+}
+
+/** The line under an account its name check holds back, or null when none does. */
+export function nameCheckLine(account: {
+  nameCheck: string | null;
+  nameReview: NameReviewNote | null;
+}): string | null {
+  const held = heldNameCheck(account.nameCheck);
+  if (!held) return null;
+  if (held === "NEEDS_REVIEW" && account.nameReview)
+    return LINE_FOR_NOTE[account.nameReview];
+  return NAME_CHECK_LINE[held];
+}
+
+function isHeldNameCheck(nameCheck: string): nameCheck is HeldNameCheck {
+  return Object.hasOwn(NAME_CHECK_LINE, nameCheck);
+}
+
+/** The name check that holds a validated account back, or null when none does. */
+export function heldNameCheck(nameCheck: string | null): HeldNameCheck | null {
+  return nameCheck !== null && isHeldNameCheck(nameCheck) ? nameCheck : null;
+}
+
+export interface DefaultAccountState {
+  isVerified: boolean;
+  nameCheck: AccountNameCheck | null;
+}
+
 export interface PayoutRequirementsInput {
-  consultantProfileId: string;
+  expertProfileId: string;
   taxInfo: {
     panLast4: string | null;
+    panHolderName: string | null;
     gstin: string | null;
     taxEntityType: string | null;
   } | null;
-  defaultAccount: { isVerified: boolean } | null;
+  defaultAccount: DefaultAccountState | null;
   /** ConsultantEarnings rows of any status — the signal that money exists. */
   earningsCount: number;
   isIndianResident: boolean;
@@ -120,7 +259,12 @@ export function payoutSettingsHref(consultantProfileId: string): string {
 const REQUIREMENT_LABEL: Record<RequirementCode, string> = {
   PAYOUT_ACCOUNT: "Add a bank account or UPI ID",
   ACCOUNT_VERIFICATION: "Verify your bank account",
+  ACCOUNT_NAME_REVIEW: "The name on your bank account is being checked",
+  ACCOUNT_NAME_MISMATCH:
+    "We couldn't confirm that your bank account is in the name on your PAN",
   PAN: "Add your PAN",
+  PAN_NAME: "Add your name exactly as it is on your PAN",
+  PAN_CONFIRMATION: "Your PAN is not confirmed yet",
   TAX_ENTITY_TYPE: "Tell us if you work as an individual or a business",
   GSTIN: "Add your GSTIN if you are registered",
 };
@@ -129,10 +273,32 @@ const REQUIREMENT_LABEL: Record<RequirementCode, string> = {
 const REQUIREMENT_ANCHOR: Record<RequirementCode, string> = {
   PAYOUT_ACCOUNT: "account",
   ACCOUNT_VERIFICATION: "account",
+  ACCOUNT_NAME_REVIEW: "account",
+  ACCOUNT_NAME_MISMATCH: "account",
   PAN: "pan",
+  PAN_NAME: "pan",
+  PAN_CONFIRMATION: "pan",
   TAX_ENTITY_TYPE: "pan",
   GSTIN: "gstin",
 };
+
+/** What stands between an unverified default account and a payout. */
+function accountRequirement(
+  account: DefaultAccountState,
+  panComplete: boolean,
+): RequirementCode | null {
+  switch (account.nameCheck) {
+    case "AWAITING_PAN_NAME":
+      // A missing PAN or PAN name is its own step; only a complete one waits on us.
+      return panComplete ? "PAN_CONFIRMATION" : null;
+    case "NEEDS_REVIEW":
+      return "ACCOUNT_NAME_REVIEW";
+    case "REFUSED":
+      return "ACCOUNT_NAME_MISMATCH";
+    default:
+      return "ACCOUNT_VERIFICATION";
+  }
+}
 
 function requirement(
   code: RequirementCode,
@@ -145,6 +311,34 @@ function requirement(
   };
 }
 
+/** The steps still missing, the account's first: due now or later is decided by the caller. */
+function missingRequirements(
+  taxInfo: PayoutRequirementsInput["taxInfo"],
+  defaultAccount: PayoutRequirementsInput["defaultAccount"],
+  isIndianResident: boolean,
+): RequirementCode[] {
+  const missing: RequirementCode[] = [];
+  const panComplete = Boolean(taxInfo?.panLast4 && taxInfo.panHolderName);
+
+  if (!defaultAccount) missing.push("PAYOUT_ACCOUNT");
+  else if (!defaultAccount.isVerified) {
+    const blocker = accountRequirement(defaultAccount, panComplete);
+    if (blocker) missing.push(blocker);
+  }
+  // Section 194-O reaches residents only; a non-resident's withholding is the
+  // Section 195 path, which the payout job refuses to automate anyway.
+  if (isIndianResident && !taxInfo?.panLast4) missing.push("PAN");
+  // The name on the PAN is what every payout account is checked against.
+  else if (isIndianResident && !taxInfo?.panHolderName)
+    missing.push("PAN_NAME");
+  // A null entity type forfeits the ₹5L 194-O exemption, so it is asked for
+  // wherever PAN is.
+  if (isIndianResident && !taxInfo?.taxEntityType) {
+    missing.push("TAX_ENTITY_TYPE");
+  }
+  return missing;
+}
+
 /**
  * The account comes first because it is the only thing that stops a transfer
  * outright; a missing PAN only over-withholds (Section 194-O's no-PAN rate),
@@ -154,25 +348,18 @@ export function payoutRequirements(
   input: PayoutRequirementsInput,
 ): PayoutRequirements {
   const {
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     taxInfo,
     defaultAccount,
     earningsCount,
     isIndianResident,
   } = input;
   const hasEarnings = earningsCount >= 1;
-  const missing: RequirementCode[] = [];
-
-  if (!defaultAccount) missing.push("PAYOUT_ACCOUNT");
-  else if (!defaultAccount.isVerified) missing.push("ACCOUNT_VERIFICATION");
-  // Section 194-O reaches residents only; a non-resident's withholding is the
-  // Section 195 path, which the payout job refuses to automate anyway.
-  if (isIndianResident && !taxInfo?.panLast4) missing.push("PAN");
-  // A null entity type forfeits the ₹5L 194-O exemption, so it is asked for
-  // wherever PAN is.
-  if (isIndianResident && !taxInfo?.taxEntityType) {
-    missing.push("TAX_ENTITY_TYPE");
-  }
+  const missing = missingRequirements(
+    taxInfo,
+    defaultAccount,
+    isIndianResident,
+  );
 
   const currentlyDue: Requirement[] = [];
   const eventuallyDue: Requirement[] = [];
@@ -188,23 +375,31 @@ export function payoutRequirements(
   return {
     currentlyDue,
     eventuallyDue,
-    blocked: missing.some(
-      (code) => code === "PAYOUT_ACCOUNT" || code === "ACCOUNT_VERIFICATION",
-    ),
+    blocked: !defaultAccount?.isVerified,
   };
 }
 
 export interface PayoutEligibilityGateInput {
   livePayoutsEnabled: boolean;
   isIndianResident: boolean;
-  defaultAccount: ({ isVerified: boolean } & PayoutAccountHoldInput) | null;
+  defaultAccount: (DefaultAccountState & PayoutAccountHoldInput) | null;
   readyAmount: number;
   minimumAmount: number;
   now?: Date;
-  /** Unrecovered clawback receivable; above the pause line no payout is minted. */
-  outstandingClawbackPaise: number;
-  clawbackPausePaise: number;
 }
+
+/** Why an unverified account cannot be paid, by its name check. */
+const UNVERIFIED_REASON: Record<
+  AccountNameCheck | "UNCHECKED",
+  PayoutEligibilityReason
+> = {
+  UNCHECKED: "UNVERIFIED",
+  AWAITING_PAN_NAME: "PAN_NOT_CONFIRMED",
+  NEEDS_REVIEW: "NAME_UNDER_REVIEW",
+  REFUSED: "NAME_MISMATCH",
+  MATCHED: "UNVERIFIED",
+  APPROVED: "UNVERIFIED",
+};
 
 /**
  * The first failing gate, or null when a payout can go out. The order is the
@@ -217,12 +412,11 @@ export function payoutEligibilityReason(
   if (!input.livePayoutsEnabled) return "LIVE_PAYOUTS_OFF";
   if (!input.isIndianResident) return "NON_INDIA";
   if (!input.defaultAccount) return "NO_ACCOUNT";
-  if (!input.defaultAccount.isVerified) return "UNVERIFIED";
+  if (!input.defaultAccount.isVerified) {
+    return UNVERIFIED_REASON[input.defaultAccount.nameCheck ?? "UNCHECKED"];
+  }
   const hold = payoutAccountHold(input.defaultAccount, input.now);
   if (hold) return hold;
-  if (input.outstandingClawbackPaise > input.clawbackPausePaise) {
-    return "CLAWBACK_RECOVERY_PAUSE";
-  }
   if (input.readyAmount < input.minimumAmount) return "BELOW_MINIMUM";
   return null;
 }

@@ -1,24 +1,23 @@
 /**
  * #1653 — the email preference gate every lifecycle sender reads at send time.
  *
- * The gate reads `NotificationPreference` directly rather than Novu's copy of
- * the flags: Novu is in-app only here, and the copy it holds is a mirror
- * written after the fact, so the database row is the only truth a send can
- * rely on. A user with no row has never changed anything and gets the defaults.
+ * The gate reads `NotificationPreference` directly: Postgres is the only copy
+ * of the flags, shared with the bell gate in `lib/novu/policy.ts`. A user with
+ * no row has never changed anything and gets the defaults.
  */
 
 import prisma, { type PrismaLike } from "@/lib/prisma";
 import { DEFAULT_NOTIFICATION_TIMEZONE } from "@/lib/novu/humanize";
 import type { PreferenceCategory } from "@/lib/novu/templates/types";
 import { resolveViewerZone } from "@/lib/time/viewer-zone";
-import { canSignLinks } from "@/lib/waitlist/tokens";
+import { canSignLinks } from "@/lib/auth/link-signing";
 import { buildEmailUnsubscribeUrl } from "./unsubscribe";
 
 /** The nine per-category switches on `NotificationPreference`. */
 export type EmailCategoryColumn =
   | "appointmentReminders"
   | "paymentNotifications"
-  | "subscriptionAlerts"
+  | "mentorshipAlerts"
   | "trialNotifications"
   | "supportUpdates"
   | "feedbackAlerts"
@@ -26,27 +25,26 @@ export type EmailCategoryColumn =
   | "orgMembershipAlerts"
   | "orgProgramAlerts";
 
-/**
- * Defined once: the email gate and the Novu subscriber mirror
- * (`lib/novu/subscriber.ts`) both read this map.
- */
+/** Defined once: the email gate and the bell gate (`lib/novu/policy.ts`) both read this map. */
 export const EMAIL_CATEGORY_COLUMN: Record<
   PreferenceCategory,
   EmailCategoryColumn
 > = {
-  appointments: "appointmentReminders",
-  payments: "paymentNotifications",
-  subscriptions: "subscriptionAlerts",
-  trials: "trialNotifications",
-  support: "supportUpdates",
-  feedback: "feedbackAlerts",
-  orgBilling: "orgBillingAlerts",
-  orgMembership: "orgMembershipAlerts",
-  orgProgram: "orgProgramAlerts",
+  APPOINTMENTS: "appointmentReminders",
+  PAYMENTS: "paymentNotifications",
+  MENTORSHIPS: "mentorshipAlerts",
+  TRIALS: "trialNotifications",
+  SUPPORT: "supportUpdates",
+  FEEDBACK: "feedbackAlerts",
+  ORG_BILLING: "orgBillingAlerts",
+  ORG_MEMBERSHIP: "orgMembershipAlerts",
+  ORG_PROGRAM: "orgProgramAlerts",
 };
 
 export type EmailRecipient = {
   userId: string;
+  /** The preference the message is gated on; null for a required notice. */
+  category: PreferenceCategory | null;
   email: string;
   name: string | null;
   /** IANA zone every time in the message is rendered in. */
@@ -67,17 +65,18 @@ type UserRow = {
   email: string | null;
   name: string | null;
   timezone: string | null;
+  erasedAt: Date | null;
   notificationPreferences: PreferenceRow | null;
 };
 
 type UserReader = Pick<PrismaLike, "user">;
 
-const PREFERENCE_SELECT = {
+export const EMAIL_PREFERENCE_SELECT = {
   allNotifications: true,
   emailEnabled: true,
   appointmentReminders: true,
   paymentNotifications: true,
-  subscriptionAlerts: true,
+  mentorshipAlerts: true,
   trialNotifications: true,
   supportUpdates: true,
   feedbackAlerts: true,
@@ -88,11 +87,12 @@ const PREFERENCE_SELECT = {
 
 // A required notice (null category) ignores the switches; otherwise a missing
 // row means defaults, and every default is on.
-function isAllowed(
-  pref: PreferenceRow | null,
+export function isEmailAllowedForUser(
+  user: Pick<UserRow, "notificationPreferences">,
   category: PreferenceCategory | null,
 ): boolean {
   if (category === null) return true;
+  const pref = user.notificationPreferences;
   if (!pref) return true;
   return (
     pref.allNotifications &&
@@ -110,40 +110,49 @@ async function fetchUsers(ids: string[], db: UserReader): Promise<UserRow[]> {
       email: true,
       name: true,
       timezone: true,
-      notificationPreferences: { select: PREFERENCE_SELECT },
+      erasedAt: true,
+      notificationPreferences: { select: EMAIL_PREFERENCE_SELECT },
     },
   });
 }
 
 /**
- * One query for every recipient of a message. Ids are deduped, input order is
- * preserved, and a user without an address is dropped because nothing can be
- * sent to them. `allowed` is decided here so callers never read the flags.
+ * One query for every recipient; an erased or address-less user is dropped,
+ * and a recipient in `requiredFor` is allowed whatever their switches say.
  */
 export async function loadEmailRecipients(
   userIds: string[],
   category: PreferenceCategory | null,
   db: UserReader = prisma,
+  requiredFor: readonly string[] = [],
 ): Promise<EmailRecipient[]> {
   const ids = [...new Set(userIds)];
   const rows = await fetchUsers(ids, db);
   const byId = new Map(rows.map((row) => [row.id, row]));
-  const signable = category !== null && canSignLinks();
+  const required = new Set(requiredFor);
+  const signing = canSignLinks();
 
   return ids.flatMap((id) => {
     const user = byId.get(id);
-    if (!user?.email) return [];
+    // An erased user receives nothing, a required notice included.
+    if (!user?.email || user.erasedAt) return [];
+    // A required send for this recipient is staged as a null-category notice.
+    const effective = required.has(id) ? null : category;
     return [
       {
         userId: user.id,
+        category: effective,
         email: user.email,
         name: user.name,
         zone: resolveViewerZone({
           userTimezone: user.timezone,
           fallbackZone: DEFAULT_NOTIFICATION_TIMEZONE,
         }),
-        allowed: isAllowed(user.notificationPreferences, category),
-        unsubscribeUrl: signable ? buildEmailUnsubscribeUrl(user.id) : null,
+        allowed: isEmailAllowedForUser(user, effective),
+        unsubscribeUrl:
+          effective !== null && signing
+            ? buildEmailUnsubscribeUrl(user.id)
+            : null,
       },
     ];
   });
@@ -156,6 +165,6 @@ export async function isEmailAllowed(
   db: UserReader = prisma,
 ): Promise<boolean> {
   const [user] = await fetchUsers([userId], db);
-  if (!user) return false;
-  return isAllowed(user.notificationPreferences, category);
+  if (!user || user.erasedAt) return false;
+  return isEmailAllowedForUser(user, category);
 }

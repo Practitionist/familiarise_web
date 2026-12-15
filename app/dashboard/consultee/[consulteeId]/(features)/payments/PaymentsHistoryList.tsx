@@ -1,5 +1,6 @@
 "use client";
 
+import { planTypeTitle } from "@/lib/labels/plan-labels";
 import { useMemo } from "react";
 import Link from "next/link";
 import { ChevronRight, CreditCard } from "lucide-react";
@@ -7,13 +8,17 @@ import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/dashboard/EmptyState";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { formatCurrencyAmount } from "@/utils/formatting";
-import { receiptHref } from "@/lib/appointments/payment-display";
+import {
+  formatFundingBreakdown,
+  receiptHref,
+} from "@/lib/appointments/payment-display";
 import {
   derivePaymentPresentation,
   toneBadge,
   type MoneyState,
 } from "@/lib/dashboard/money-state";
 import type { ConsulteePaymentRow } from "@/lib/data/consultee-payments";
+import { useZoneClock } from "@/lib/time/use-zone-clock";
 import { FailedRefundNote } from "./FailedRefundNote";
 
 /**
@@ -28,29 +33,31 @@ import { FailedRefundNote } from "./FailedRefundNote";
 const isFailedRow = (p: ConsulteePaymentRow) =>
   p.status === "FAILED" || p.status === "EXPIRED";
 
-const MONTH = new Intl.DateTimeFormat("en-IN", {
-  month: "long",
-  year: "numeric",
-  timeZone: "Asia/Kolkata",
-});
-const DAY = new Intl.DateTimeFormat("en-IN", {
-  day: "numeric",
-  month: "short",
-  timeZone: "Asia/Kolkata",
-});
+const monthFormat = (timeZone: string) =>
+  new Intl.DateTimeFormat("en-IN", {
+    month: "long",
+    year: "numeric",
+    timeZone,
+  });
+const dayFormat = (timeZone: string) =>
+  new Intl.DateTimeFormat("en-IN", {
+    day: "numeric",
+    month: "short",
+    timeZone,
+  });
 
-const typeLabel = (type: string | null) =>
-  type ? type.charAt(0) + type.slice(1).toLowerCase() : null;
+const typeLabel = (type: string | null) => (type ? planTypeTitle(type) : null);
 
 interface Row {
   payment: ConsulteePaymentRow;
   moneyState: MoneyState;
 }
 
-function toRow(payment: ConsulteePaymentRow): Row {
+function toRow(payment: ConsulteePaymentRow, viewerZone: string): Row {
   const { moneyState } = derivePaymentPresentation(
     payment.presentation,
-    "CONSULTEE",
+    "LEARNER",
+    { viewerZone },
   );
   return { payment, moneyState };
 }
@@ -76,20 +83,26 @@ export function PaymentsHistoryList({
   /** Filters in force change what "empty" means. */
   emptyTitle?: string;
 }>) {
-  const rows = useMemo(() => payments.map(toRow), [payments]);
+  const { zone: viewerZone } = useZoneClock();
+  const rows = useMemo(
+    () => payments.map((payment) => toRow(payment, viewerZone)),
+    [payments, viewerZone],
+  );
 
   // Newest first, as the read orders them; the month header changes when the
   // month does.
+  const day = useMemo(() => dayFormat(viewerZone), [viewerZone]);
   const groups = useMemo(() => {
+    const monthFmt = monthFormat(viewerZone);
     const out: { month: string; rows: Row[] }[] = [];
     for (const row of rows) {
-      const month = MONTH.format(new Date(row.payment.createdAt));
+      const month = monthFmt.format(new Date(row.payment.createdAt));
       const last = out.at(-1);
       if (last?.month === month) last.rows.push(row);
       else out.push({ month, rows: [row] });
     }
     return out;
-  }, [rows]);
+  }, [rows, viewerZone]);
 
   if (payments.length === 0) {
     return (
@@ -116,6 +129,7 @@ export function PaymentsHistoryList({
                 key={row.payment.id}
                 row={row}
                 consulteeId={consulteeId}
+                day={day}
               />
             ))}
           </ul>
@@ -128,7 +142,8 @@ export function PaymentsHistoryList({
 function HistoryRow({
   row,
   consulteeId,
-}: Readonly<{ row: Row; consulteeId: string }>) {
+  day,
+}: Readonly<{ row: Row; consulteeId: string; day: Intl.DateTimeFormat }>) {
   const { payment, moneyState } = row;
   // #1527 — the row opens the charge itself; the booking is one link further.
   const detailHref = `/dashboard/consultee/${consulteeId}/payments/${payment.id}`;
@@ -158,6 +173,17 @@ function HistoryRow({
           with {payment.consultantName}
         </p>
         <p className="mt-1 text-sm text-foreground">{moneyState.line}</p>
+        {payment.status === "SUCCEEDED" &&
+          payment.fundingBreakdown.length > 1 &&
+          moneyState.state !== "SPONSORED" && (
+            <p className="text-xs text-muted-foreground">
+              Paid with{" "}
+              {formatFundingBreakdown(
+                payment.fundingBreakdown,
+                payment.currency,
+              )}
+            </p>
+          )}
         {moneyState.detail && (
           <p className="text-xs text-muted-foreground">{moneyState.detail}</p>
         )}
@@ -176,7 +202,7 @@ function HistoryRow({
       <div className="flex shrink-0 flex-col items-end gap-1.5">
         <StatusBadge {...rowBadge(row)} size="sm" />
         <span className="text-xs text-muted-foreground">
-          {DAY.format(new Date(payment.createdAt))}
+          {day.format(new Date(payment.createdAt))}
         </span>
         {receipt && (
           <a

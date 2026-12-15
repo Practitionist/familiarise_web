@@ -1,70 +1,108 @@
 /**
  * GET /api/admin/leads
  *
- * Enterprise sales-pipeline list (#1230 wave-4c). Status filter + newest-
- * first cursor pagination, mirroring the admin route conventions
- * (requirePrivilegedAuth; nav surface `leads.manage` gates visibility).
+ * One page of the enterprise sales pipeline, newest first, gated on
+ * `leads.manage`: an optional status and a search over organisation, contact
+ * name and email, with how many leads each status holds under that search.
  */
 
 import { NextResponse, type NextRequest } from "next/server";
-import { LeadStatus } from "@prisma/client";
+import { LeadStatus, type Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
-import { requirePrivilegedAuth } from "@/lib/auth-helpers";
+import { z } from "zod";
+import { requireBackofficeSurface } from "@/lib/auth-helpers";
+import { readPageParams } from "@/lib/backoffice/list-paging";
+import { reportSentryError } from "@/lib/observability/report";
 
-const PAGE_SIZE = 50;
+const statusFilter = z.nativeEnum(LeadStatus).nullable();
+
+const contains = (value: string) => ({
+  contains: value,
+  mode: "insensitive" as const,
+});
+
+const noLeads = (): Record<LeadStatus, number> => ({
+  NEW: 0,
+  CONTACTED: 0,
+  QUALIFIED: 0,
+  CLOSED_WON: 0,
+  CLOSED_LOST: 0,
+});
 
 export async function GET(request: NextRequest): Promise<Response> {
   try {
-    const auth = await requirePrivilegedAuth();
+    const auth = await requireBackofficeSurface("leads.manage");
     if (auth.error) return auth.error;
 
     const { searchParams } = new URL(request.url);
-    const status = searchParams.get("status");
-    const cursor = searchParams.get("cursor");
-
-    // `in` accepts constructor/toString — validate against actual values.
-    if (
-      status &&
-      !Object.values(LeadStatus).includes(status as LeadStatus)
-    ) {
+    const rawStatus = searchParams.get("status");
+    const parsedStatus = statusFilter.safeParse(rawStatus || null);
+    if (!parsedStatus.success) {
       return NextResponse.json(
-        { error: `Unknown lead status "${status}"` },
+        { error: `Unknown lead status "${rawStatus}"` },
         { status: 400 },
       );
     }
+    const status = parsedStatus.data;
+    const search = searchParams.get("search")?.trim() ?? "";
+    const { page, limit, skip } = readPageParams(searchParams, 25);
 
-    const leads = await prisma.lead.findMany({
-      where: {
-        ...(status ? { status: status as LeadStatus } : {}),
-      },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      take: PAGE_SIZE,
-      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-      select: {
-        id: true,
-        sourceCategory: true,
-        companyName: true,
-        contactName: true,
-        contactEmail: true,
-        phone: true,
-        subject: true,
-        message: true,
-        status: true,
-        createdAt: true,
-      },
-    });
+    // Everything but the status: the tab counts read this.
+    const shared: Prisma.LeadWhereInput = search
+      ? {
+          OR: [
+            { companyName: contains(search) },
+            { contactName: contains(search) },
+            { contactEmail: contains(search) },
+          ],
+        }
+      : {};
 
-    const nextCursor =
-      leads.length === PAGE_SIZE ? leads[leads.length - 1].id : null;
-
-    return NextResponse.json({ leads, nextCursor });
-  } catch (error) {
-    console.error(
-      JSON.stringify({
-        event: "admin_leads_list_failed",
-        message: error instanceof Error ? error.message : String(error),
+    const [leads, groups] = await Promise.all([
+      prisma.lead.findMany({
+        where: status ? { ...shared, status } : shared,
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        skip,
+        take: limit,
+        select: {
+          id: true,
+          sourceCategory: true,
+          companyName: true,
+          contactName: true,
+          contactEmail: true,
+          phone: true,
+          subject: true,
+          message: true,
+          status: true,
+          createdAt: true,
+        },
       }),
-    );
+      prisma.lead.groupBy({
+        by: ["status"],
+        where: shared,
+        _count: { _all: true },
+      }),
+    ]);
+
+    const counts = noLeads();
+    let all = 0;
+    for (const group of groups) {
+      counts[group.status] = group._count._all;
+      all += group._count._all;
+    }
+    const total = status ? counts[status] : all;
+
+    return NextResponse.json({
+      leads,
+      counts,
+      pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+    });
+  } catch (error) {
+    reportSentryError(error, {
+      subsystem: "admin",
+      op: "admin.leads.list",
+      expected: false,
+    });
     return NextResponse.json(
       { error: "Failed to load leads" },
       { status: 500 },

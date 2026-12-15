@@ -24,7 +24,8 @@ function slot(
   state: SlotState,
   extra: Partial<RecordingSlot> = {},
 ): RecordingSlot {
-  const recorded = state === "recorded" || state === "catch_up";
+  const recorded =
+    state === "recorded" || state === "catch_up" || state === "shared";
   return {
     ordinal,
     title: `Session ${ordinal}`,
@@ -47,7 +48,7 @@ function slot(
             durationInMinutes: 30,
             makeUp: false,
             keptUntil: { kind: "DATE", until: "2027-10-09T00:00:00.000Z" },
-            listing: null,
+            manageable: false,
           },
         ]
       : [],
@@ -65,6 +66,7 @@ function view(kind: string, slots: RecordingSlot[]): RecordingBookingView {
     viewerRole: "learner",
     audience: kind === "CLASS" ? "batch" : "one_to_one",
     sharedAcrossRuns: null,
+    instanceId: null,
     expertName: "Ananya Anderson",
     learnerName: null,
     organizationName: "LearnPro",
@@ -132,7 +134,7 @@ describe("recordings timeline", () => {
 
   it("lists every past session, the next upcoming one, and counts the rest", () => {
     const rows = timelineRows(
-      view("SUBSCRIPTION", [
+      view("MENTORSHIP", [
         slot(3, "upcoming"),
         slot(1, "recorded"),
         slot(2, "not_recorded"),
@@ -155,7 +157,7 @@ describe("recordings timeline", () => {
       until: "2027-10-09T00:00:00.000Z",
     });
     expect(
-      header("SUBSCRIPTION", [slot(1, "recorded"), slot(2, "upcoming")]),
+      header("MENTORSHIP", [slot(1, "recorded"), slot(2, "upcoming")]),
     ).toEqual({ kind: "SUBSCRIPTION_ACTIVE" });
     expect(
       retentionText(
@@ -188,7 +190,34 @@ describe("recordings timeline", () => {
     expect(facts("CLASS", two)).toBe(
       "Your batch 2026-10-01 – 2026-10-04 · 2 sessions",
     );
-    expect(facts("SUBSCRIPTION", two)).toBe("Started 2026-10-01 · 2 sessions");
+    expect(facts("MENTORSHIP", two)).toBe("Started 2026-10-01 · 2 sessions");
     expect(facts("TRIAL", [slot(1, "recorded")])).toBe("2026-10-01");
+  });
+
+  it("labels a shared slot by its source batch, with a marker for the host", () => {
+    const shared = slot(2, "shared", {
+      source: {
+        kind: "shared",
+        batchLabel: "the batch that started 3 Oct",
+        recordedAt: "2026-10-03T10:05:00.000Z",
+      },
+    });
+    const [learnerRow] = timelineRows(view("CLASS", [shared]));
+    expect(learnerRow).toMatchObject({ state: "shared", catchUp: null });
+    expect(badge(learnerRow!)).toBe("From the batch that started 3 Oct");
+    const [hostRow] = timelineRows({
+      ...view("CLASS", [shared]),
+      viewerRole: "host",
+    });
+    expect(badge(hostRow!)).toBe(
+      "Shared with this batch · from the batch that started 3 Oct",
+    );
+    const [runRow] = timelineRows({
+      ...view("WEBINAR", [shared]),
+      viewerRole: "host",
+    });
+    expect(badge(runRow!)).toMatch(/^Shared with this run · /);
+    // A shared row is never cut as upcoming, even before the viewer's own session.
+    expect(truncateUpcoming([learnerRow!]).rows).toHaveLength(1);
   });
 });

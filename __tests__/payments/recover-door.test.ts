@@ -32,10 +32,14 @@ jest.mock("../../lib/auth-helpers", () => ({
 
 const opsLogCreate = jest.fn(async (_a: unknown) => ({ id: "row" }));
 const paymentFindUnique = jest.fn();
+const paymentCount = jest.fn();
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    payment: { findUnique: (a: unknown) => paymentFindUnique(a) },
+    payment: {
+      findUnique: (a: unknown) => paymentFindUnique(a),
+      count: (a: unknown) => paymentCount(a),
+    },
     opsActionLog: { create: (a: unknown) => opsLogCreate(a) },
   },
 }));
@@ -48,16 +52,19 @@ const handlePaymentSuccess = jest.fn(async (..._a: unknown[]) => "confirmed");
 jest.mock("../../lib/payments/webhooks/handlers", () => ({
   handlePaymentSuccess: (...a: unknown[]) => handlePaymentSuccess(...a),
   RecoveryAlreadyDoneError: class extends Error {},
+  RecoveryRefusedError: class extends Error {},
 }));
 
 import { POST } from "@/app/api/payments/[paymentId]/recover/route";
+import { CaptureLockBusyError } from "@/lib/payments/webhooks/capture-lock";
+import { CaptureTimeUnknownError } from "@/lib/payments/webhooks/capture-time";
 
-const PLAN = "cjld2cyuq0000t3rmniod1foy";
-const OTHER_PLAN = "cjld2cyuq0000t3rmniod1zzz";
+const PLAN = "0193b2c4-33c2-755a-8353-9e9c37389503";
+const OTHER_PLAN = "0193b2c4-e35f-7eb1-8293-7b1d0703350f";
 const CHECKOUT_NOTES = {
   appointmentId: "pending",
   appointmentType: "CONSULTATION",
-  userId: "Xk9aQ2mPz7LrT4bN8vWc3HdY6sFj1GeU",
+  userId: "0193b2c4-58c6-7457-869c-c710fcd2eed6",
   planId: PLAN,
   startsAt: "2026-06-12T10:00:00.000Z",
   endsAt: "2026-06-12T10:30:00.000Z",
@@ -77,6 +84,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockRole = "ADMIN";
   mockSessionCreatedAt = new Date();
+  paymentCount.mockResolvedValue(1);
   paymentFindUnique.mockResolvedValue({
     id: "pay_1",
     paymentIntent: "order_abc",
@@ -114,6 +122,14 @@ it("refuses a plan the buyer did not pay for, before any earnings are written", 
   expect(handlePaymentSuccess).not.toHaveBeenCalled();
 });
 
+it("refuses a capture that was refunded, marked for refund or disputed", async () => {
+  paymentCount.mockResolvedValue(0);
+  const res = await recover(CHECKOUT_NOTES);
+  expect(res.status).toBe(409);
+  expect((await res.json()).code).toBe("PAYMENT_RETURNED");
+  expect(handlePaymentSuccess).not.toHaveBeenCalled();
+});
+
 it("recovers the paid-for booking and writes an OpsActionLog row", async () => {
   paymentFindUnique
     .mockResolvedValueOnce({
@@ -136,7 +152,10 @@ it("recovers the paid-for booking and writes an OpsActionLog row", async () => {
     CHECKOUT_NOTES,
     undefined,
     undefined,
-    { recover: true },
+    {
+      recover: true,
+      captureTime: { kind: "payment_started", decidesLate: true },
+    },
   );
   expect(opsLogCreate).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -149,4 +168,31 @@ it("recovers the paid-for booking and writes an OpsActionLog row", async () => {
       }),
     }),
   );
+});
+
+it.each([
+  [
+    "another door holds the order's capture lock",
+    new CaptureLockBusyError("order_abc"),
+  ],
+  [
+    "the capture time that decides the seat is unproven",
+    new CaptureTimeUnknownError("order_abc"),
+  ],
+])("answers 409 CAPTURE_IN_PROGRESS while %s", async (_label, error) => {
+  handlePaymentSuccess.mockRejectedValueOnce(error);
+  const res = await recover(CHECKOUT_NOTES);
+  expect(res.status).toBe(409);
+  expect((await res.json()).code).toBe("CAPTURE_IN_PROGRESS");
+});
+
+it("does not answer CAPTURE_IN_PROGRESS for a lock timeout from a later statement", async () => {
+  handlePaymentSuccess.mockRejectedValueOnce(
+    Object.assign(new Error("canceling statement due to lock timeout"), {
+      name: "DriverAdapterError",
+      cause: { kind: "postgres", code: "55P03", originalCode: "55P03" },
+    }),
+  );
+  const res = await recover(CHECKOUT_NOTES);
+  expect(res.status).toBe(500);
 });

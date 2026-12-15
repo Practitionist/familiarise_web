@@ -58,7 +58,7 @@ export function BatchApproveBar({
           id: row.id,
           type:
             row.kind === "subscription"
-              ? AppointmentsType.SUBSCRIPTION
+              ? AppointmentsType.MENTORSHIP
               : AppointmentsType.CONSULTATION,
           tentativeSlotCount: row.tentativeSlotCount,
         },

@@ -10,6 +10,9 @@ import {
   type CaseTopic,
 } from "./case-topic";
 import { slaStateOf, type SlaClock } from "./sla";
+import { fromOperatorWallTime } from "@/lib/time/operator-zone";
+import { searchId } from "@/schemas/common/id";
+import { e164PhoneSchema } from "@/schemas/phone";
 
 /**
  * Back-office Support inbox filters over the canonical SupportCase table.
@@ -30,15 +33,35 @@ export type InboxView = (typeof INBOX_VIEWS)[number];
 
 export const INBOX_VIEW_LABEL: Record<InboxView, string> = {
   "needs-reply": "Needs reply",
-  "sla-at-risk": "SLA at risk",
+  "sla-at-risk": "Deadline near or past",
   "evidence-overdue": "Evidence overdue",
-  "financial-pending": "Financial recommendation pending",
+  "financial-pending": "Refund recommendation waiting",
   appeals: "Appeals",
   mine: "Mine",
   unassigned: "Unassigned",
   "self-serve": "Self-serve only",
   all: "All",
 };
+
+/** The views shown as tabs; every other view is a chip, shown while it holds a case. */
+export const INBOX_TABS = [
+  "needs-reply",
+  "mine",
+  "unassigned",
+  "all",
+] as const satisfies readonly InboxView[];
+
+export const INBOX_CHIPS = [
+  "sla-at-risk",
+  "evidence-overdue",
+  "appeals",
+  "financial-pending",
+] as const satisfies readonly InboxView[];
+
+/** The views the inbox shows a count for, each counted as its `?view=` link opens it. */
+export const INBOX_COUNTED_VIEWS = [...INBOX_TABS, ...INBOX_CHIPS] as const;
+export type InboxCountedView = (typeof INBOX_COUNTED_VIEWS)[number];
+export type InboxCounts = Record<InboxCountedView, number>;
 
 export const INBOX_SORTS = ["activity", "sla"] as const;
 export type InboxSort = (typeof INBOX_SORTS)[number];
@@ -98,10 +121,12 @@ const oneOf = <T extends string>(list: readonly T[], v: string | null) =>
   v && (list as readonly string[]).includes(v) ? (v as T) : null;
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+/** A `YYYY-MM-DD` filter day cut at 00:00 IST, the day the operator picked; `endOfDay` is the next IST midnight. */
 function day(v: string | null, endOfDay: boolean): Date | null {
   if (!v || !DAY_RE.test(v)) return null;
-  const d = new Date(`${v}T00:00:00.000Z`);
-  if (Number.isNaN(d.getTime())) return null;
+  const d = fromOperatorWallTime(`${v}T00:00`);
+  if (!d) return null;
+  // India keeps +05:30 all year, so its days are exactly 24 hours long.
   return endOfDay ? new Date(d.getTime() + 86_400_000) : d;
 }
 
@@ -151,12 +176,13 @@ export const SLA_RESOLUTION_AT_RISK_MS = 12 * 3_600_000;
 function inboxViewWhere(
   f: InboxFilters,
   now: Date,
+  statutoryBinds: Prisma.SupportCaseWhereInput,
 ): Prisma.SupportCaseWhereInput[] {
   switch (f.view) {
     case "needs-reply":
       return [
         CASE_OPEN_WHERE,
-        { activeChannel: "HUMAN", awaitingUserSince: null },
+        { activeChannel: "HUMAN", awaitingUserSinceAt: null },
       ];
     case "evidence-overdue":
       return [
@@ -187,6 +213,7 @@ function inboxViewWhere(
               statutoryDueAt: {
                 lte: new Date(now.getTime() + SLA_RESOLUTION_AT_RISK_MS),
               },
+              ...statutoryBinds,
             },
             {
               acknowledgedAt: null,
@@ -211,13 +238,32 @@ function inboxViewWhere(
   }
 }
 
+/** How a search term names a payment: a gateway payment id, an order id, or the row id itself. */
+export type InboxPaymentKey =
+  { gatewayPaymentId: string } | { paymentIntent: string } | { id: string };
+
+export function inboxPaymentKey(q: string | null): InboxPaymentKey | null {
+  if (!q) return null;
+  if (q.startsWith("pay_")) return { gatewayPaymentId: q };
+  if (q.startsWith("order_")) return { paymentIntent: q };
+  const id = searchId(q);
+  return id ? { id } : null;
+}
+
+/**
+ * `statutoryBinds` narrows the statutory arm to cases the date still binds; the
+ * server reader passes the column comparison, which needs the Prisma client.
+ * `searchPaymentId` is the payment the search term names, resolved by the reader.
+ */
 export function inboxCaseWhere(
   f: InboxFilters,
   now: Date = new Date(),
+  statutoryBinds: Prisma.SupportCaseWhereInput = {},
+  searchPaymentId: string | null = null,
 ): Prisma.SupportCaseWhereInput {
   const and: Prisma.SupportCaseWhereInput[] = [
     { deletedAt: null },
-    ...inboxViewWhere(f, now),
+    ...inboxViewWhere(f, now, statutoryBinds),
   ];
   if (["mine", "unassigned", "self-serve"].includes(f.view) && !f.status)
     and.push(CASE_OPEN_WHERE);
@@ -230,13 +276,34 @@ export function inboxCaseWhere(
   if (window) and.push(window);
   if (f.q) {
     const contains = { contains: f.q, mode: "insensitive" as const };
+    // A row id, a phone or a payment id is matched whole, in its stored form.
+    const id = searchId(f.q);
+    const phone = e164PhoneSchema.safeParse(f.q);
     and.push({
       OR: [
         { title: contains },
         { description: contains },
         { referenceNumber: contains },
-        { id: contains },
+        ...(id ? [{ id }] : []),
         { requester: { OR: [{ name: contains }, { email: contains }] } },
+        ...(phone.success
+          ? [
+              { requester: { phone: phone.data } },
+              { callbackPhone: phone.data },
+            ]
+          : []),
+        ...(searchPaymentId
+          ? [
+              {
+                subjects: {
+                  some: {
+                    subjectType: "PAYMENT" as const,
+                    subjectId: searchPaymentId,
+                  },
+                },
+              },
+            ]
+          : []),
       ],
     });
   }
@@ -246,6 +313,14 @@ export function inboxCaseWhere(
 /** The nav badge: the default view, with no filters. */
 export function inboxBadgeFilters(viewerId: string): InboxFilters {
   return parseInboxFilters(() => null, viewerId);
+}
+
+/** One view with no other filter, exactly as its `?view=` link opens it. */
+export function inboxViewFilters(
+  viewerId: string,
+  view: InboxView,
+): InboxFilters {
+  return parseInboxFilters((key) => (key === "view" ? view : null), viewerId);
 }
 
 // ── Inbox ordering ────────────────────────────────────────────
@@ -258,6 +333,7 @@ export interface SortKey {
   ackDueAt?: Date | null;
   resolutionDueAt?: Date | null;
   statutoryDueAt?: Date | null;
+  reopenedAt?: Date | null;
 }
 
 /** Deterministic activity order shared by inbox pages. */
@@ -275,10 +351,18 @@ export function compareCasesBySla(a: SortKey, b: SortKey): number {
     const diff = aAck.getTime() - bAck.getTime();
     if (diff !== 0) return diff;
   }
-  const earliest = (row: SortKey) =>
-    [row.resolutionDueAt, row.statutoryDueAt]
-      .filter((date): date is Date => Boolean(date))
-      .sort((left, right) => left.getTime() - right.getTime())[0] ?? null;
+  // A case reopened after its statutory date ranks by its new target, as its badge reads.
+  const earliest = (row: SortKey) => {
+    const reopenedPastStatutory =
+      row.reopenedAt && row.statutoryDueAt && row.resolutionDueAt
+        ? row.reopenedAt.getTime() > row.statutoryDueAt.getTime()
+        : false;
+    return (
+      [row.resolutionDueAt, reopenedPastStatutory ? null : row.statutoryDueAt]
+        .filter((date): date is Date => Boolean(date))
+        .sort((left, right) => left.getTime() - right.getTime())[0] ?? null
+    );
+  };
   const aRes = earliest(a);
   const bRes = earliest(b);
   if (Boolean(aRes) !== Boolean(bRes)) return aRes ? -1 : 1;

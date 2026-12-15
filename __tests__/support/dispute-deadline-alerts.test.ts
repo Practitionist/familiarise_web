@@ -7,6 +7,10 @@ const mockReportStandingFinding = jest.fn(
     return true;
   },
 );
+jest.mock("../../lib/support/conduct-removal-case", () => ({
+  hasConductRemovalLapse: jest.fn(async () => false),
+  sweepConductRemovalDeadlines: jest.fn(async () => ({ lapsed: 0 })),
+}));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: jest.fn(
     async (_job: string, _opts: unknown, fn: () => Promise<unknown>) => fn(),
@@ -56,7 +60,7 @@ jest.mock("../../lib/prisma", () => {
       findFirst: jest.fn(async () => null),
       findUnique: jest.fn(async () => null),
     },
-    failedEmail: {
+    emailOutbox: {
       findMany: jest.fn(async () => []),
       findFirst: jest.fn(async () => null),
     },
@@ -79,7 +83,7 @@ interface MockPrismaClient {
   supportCase: { findMany: jest.Mock };
   dispute: { findMany: jest.Mock };
   user: { findMany: jest.Mock };
-  failedEmail: { findMany: jest.Mock; findFirst: jest.Mock };
+  emailOutbox: { findMany: jest.Mock; findFirst: jest.Mock };
   notificationOutbox: {
     findMany: jest.Mock;
     findFirst: jest.Mock;
@@ -104,7 +108,7 @@ describe("dispute deadline alerts", () => {
     amountPaise: number;
     currency: string;
     reason: string;
-    dueBy: Date;
+    dueAt: Date;
   };
   const dispute = (id: string, hoursFromNow: number): DisputeRow => ({
     id,
@@ -112,20 +116,20 @@ describe("dispute deadline alerts", () => {
     amountPaise: 10_000,
     currency: "INR",
     reason: "fraudulent",
-    dueBy: new Date(now.getTime() + hoursFromNow * HOUR),
+    dueAt: new Date(now.getTime() + hoursFromNow * HOUR),
   });
 
-  // Applies the query's dueBy range, order and take, so a missing bound shows up as starvation.
+  // Applies the query's dueAt range, order and take, so a missing bound shows up as starvation.
   function seedDisputes(rows: DisputeRow[]) {
     mockPrisma.dispute.findMany.mockImplementation(
       async (args: {
-        where: { dueBy: { gte?: Date; lte?: Date } };
+        where: { dueAt: { gte?: Date; lte?: Date } };
         take: number;
       }) => {
-        const { gte, lte } = args.where.dueBy;
+        const { gte, lte } = args.where.dueAt;
         return rows
-          .filter((r) => (!gte || r.dueBy >= gte) && (!lte || r.dueBy <= lte))
-          .sort((a, b) => a.dueBy.getTime() - b.dueBy.getTime())
+          .filter((r) => (!gte || r.dueAt >= gte) && (!lte || r.dueAt <= lte))
+          .sort((a, b) => a.dueAt.getTime() - b.dueAt.getTime())
           .slice(0, args.take);
       },
     );
@@ -266,11 +270,11 @@ describe("alert emails with every bell off", () => {
             ? s.entityRef === w.entityRef
             : w.entityRef?.in.includes(s.entityRef ?? "")),
       );
-    mockPrisma.failedEmail.findFirst.mockImplementation(
+    mockPrisma.emailOutbox.findFirst.mockImplementation(
       async (a: { where: Parameters<typeof staged>[0] }) =>
         staged(a.where)[0] ? { id: "fe" } : null,
     );
-    mockPrisma.failedEmail.findMany.mockImplementation(
+    mockPrisma.emailOutbox.findMany.mockImplementation(
       async (a: { where: Parameters<typeof staged>[0] }) =>
         staged(a.where).map((s) => ({ entityRef: s.entityRef })),
     );
@@ -289,7 +293,7 @@ describe("alert emails with every bell off", () => {
         amountPaise: 10_000,
         currency: "INR",
         reason: "fraudulent",
-        dueBy: new Date(now.getTime() + 10 * 3_600_000),
+        dueAt: new Date(now.getTime() + 10 * 3_600_000),
       },
     ]);
 
@@ -314,7 +318,7 @@ describe("alert emails with every bell off", () => {
         resolutionDueAt: null,
         statutoryDueAt: null,
         resolvedAt: null,
-        awaitingUserSince: null,
+        awaitingUserSinceAt: null,
         pausedSeconds: 0,
         ownershipScope: "ORGANIZATION",
         organization: { name: "O", escalationContactEmail: "esc@org.test" },
@@ -327,6 +331,38 @@ describe("alert emails with every bell off", () => {
     expect(sent.map((s) => s.emailType).sort()).toEqual([
       "support-sla-alert",
       "support-sla-alert-org",
+    ]);
+  });
+
+  it("notices a restarted first-reply deadline again, and an unchanged one once", async () => {
+    const ackCase = (ackDueAt: Date) => ({
+      id: "c2",
+      referenceNumber: "SUP-2",
+      title: "t",
+      status: "OPEN",
+      assignedToId: null,
+      ackDueAt,
+      acknowledgedAt: null,
+      resolutionDueAt: null,
+      statutoryDueAt: null,
+      resolvedAt: null,
+      reopenedAt: null,
+      awaitingUserSinceAt: null,
+      pausedSeconds: 0,
+      ownershipScope: "PERSONAL",
+      organization: null,
+    });
+    const first = new Date(now.getTime() - 3_600_000);
+    const restarted = new Date(now.getTime() + 3_600_000);
+    mockPrisma.supportCase.findMany.mockResolvedValue([ackCase(first)]);
+    await runSupportSlaSweep({ now, limit: 20 });
+    await runSupportSlaSweep({ now, limit: 20 });
+    mockPrisma.supportCase.findMany.mockResolvedValue([ackCase(restarted)]);
+    await runSupportSlaSweep({ now, limit: 20 });
+
+    expect(sent.map((s) => s.entityRef)).toEqual([
+      `sla:c2:ack:breach:${first.getTime()}`,
+      `sla:c2:ack:warn:${restarted.getTime()}`,
     ]);
   });
 });

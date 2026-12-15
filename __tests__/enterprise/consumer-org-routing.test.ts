@@ -19,7 +19,7 @@
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    membership: { findUnique: jest.fn() },
+    orgMembership: { findUnique: jest.fn() },
   },
 }));
 
@@ -37,7 +37,7 @@ import { resolvePersonalDashboardHref } from "@/lib/labels/personal-dashboard";
 import OrgRoot from "@/app/dashboard/organization/[orgId]/page";
 
 const mockedPrisma = prisma as unknown as {
-  membership: { findUnique: jest.Mock };
+  orgMembership: { findUnique: jest.Mock };
 };
 const mockedGetSession = getSession as jest.Mock;
 const mockedResolveHref = resolvePersonalDashboardHref as jest.Mock;
@@ -84,15 +84,16 @@ describe("/dashboard/organization/[orgId] entry-point routing", () => {
 
     const path = await expectRedirect(() => OrgRoot(makeParams("org-1")));
     expect(path).toBe("/dashboard/organization/org-1/home");
-    expect(mockedPrisma.membership.findUnique).not.toHaveBeenCalled();
+    expect(mockedPrisma.orgMembership.findUnique).not.toHaveBeenCalled();
   });
 
   it("redirects LEARNER to /my-program", async () => {
     mockedGetSession.mockResolvedValueOnce({
       user: { id: "u-learner", role: "USER" },
     });
-    mockedPrisma.membership.findUnique.mockResolvedValueOnce({
-      role: "LEARNER",
+    mockedPrisma.orgMembership.findUnique.mockResolvedValueOnce({
+      role: "MEMBER",
+      persona: "LEARNER",
       status: "ACTIVE",
       organization: { canSponsor: true, canHost: false },
     });
@@ -111,8 +112,9 @@ describe("/dashboard/organization/[orgId] entry-point routing", () => {
       mockedGetSession.mockResolvedValueOnce({
         user: { id: "u-member", role: "USER" },
       });
-      mockedPrisma.membership.findUnique.mockResolvedValueOnce({
-        role,
+      mockedPrisma.orgMembership.findUnique.mockResolvedValueOnce({
+        role: "MEMBER",
+        persona: role,
         status: "ACTIVE",
         organization,
       });
@@ -126,8 +128,9 @@ describe("/dashboard/organization/[orgId] entry-point routing", () => {
     mockedGetSession.mockResolvedValueOnce({
       user: { id: "u-expert", role: "USER" },
     });
-    mockedPrisma.membership.findUnique.mockResolvedValueOnce({
-      role: "EXPERT",
+    mockedPrisma.orgMembership.findUnique.mockResolvedValueOnce({
+      role: "MEMBER",
+      persona: "EXPERT",
       status: "ACTIVE",
       organization: { canSponsor: false, canHost: true },
     });
@@ -142,7 +145,7 @@ describe("/dashboard/organization/[orgId] entry-point routing", () => {
       mockedGetSession.mockResolvedValueOnce({
         user: { id: "u-op", role: "USER" },
       });
-      mockedPrisma.membership.findUnique.mockResolvedValueOnce({
+      mockedPrisma.orgMembership.findUnique.mockResolvedValueOnce({
         role,
         status: "ACTIVE",
       });
@@ -156,7 +159,7 @@ describe("/dashboard/organization/[orgId] entry-point routing", () => {
     mockedGetSession.mockResolvedValueOnce({
       user: { id: "u-stranger", role: "USER" },
     });
-    mockedPrisma.membership.findUnique.mockResolvedValueOnce(null);
+    mockedPrisma.orgMembership.findUnique.mockResolvedValueOnce(null);
 
     const path = await expectRedirect(() => OrgRoot(makeParams("org-1")));
     expect(path).toBe("/dashboard/consultee/c-1/home");
@@ -167,7 +170,7 @@ describe("/dashboard/organization/[orgId] entry-point routing", () => {
     mockedGetSession.mockResolvedValueOnce({
       user: { id: "u-stranger", role: "USER" },
     });
-    mockedPrisma.membership.findUnique.mockResolvedValueOnce(null);
+    mockedPrisma.orgMembership.findUnique.mockResolvedValueOnce(null);
     mockedResolveHref.mockReturnValueOnce(null);
 
     const path = await expectRedirect(() => OrgRoot(makeParams("org-1")));
@@ -180,8 +183,9 @@ describe("/dashboard/organization/[orgId] entry-point routing", () => {
     });
     // A SUSPENDED or REMOVED membership shouldn't grant any org dashboard
     // routing; OrgRoot bounces the user out to their personal dashboard.
-    mockedPrisma.membership.findUnique.mockResolvedValueOnce({
-      role: "LEARNER",
+    mockedPrisma.orgMembership.findUnique.mockResolvedValueOnce({
+      role: "MEMBER",
+      persona: "LEARNER",
       status: "REMOVED",
     });
 

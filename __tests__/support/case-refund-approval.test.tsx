@@ -27,9 +27,9 @@ const recommendation: CaseResolution["recommendations"][number] = {
   paymentId: "pay_1",
   amountPaise: 300_000,
   reason: "Session not delivered",
-  approved: null,
+  isApproved: null,
   decidedAt: null,
-  releaseSeat: false,
+  releasesSeat: false,
   sessionsRemoved: null,
   voidedAt: null,
   voidedById: null,
@@ -61,7 +61,9 @@ let preview = {
   amountPaise: 300_000,
   rail: "GATEWAY",
   blockedReason: null as string | null,
+  note: null as string | null,
   committedPaise: 0,
+  roomLeftPaise: null as number | null,
 };
 const originalFetch = global.fetch;
 const originalUuid = Object.getOwnPropertyDescriptor(
@@ -75,7 +77,9 @@ beforeEach(() => {
     amountPaise: 300_000,
     rail: "GATEWAY",
     blockedReason: null,
+    note: null,
     committedPaise: 0,
+    roomLeftPaise: null,
   };
   Object.defineProperty(global.crypto, "randomUUID", {
     configurable: true,
@@ -118,7 +122,6 @@ function renderPanel(resolution: CaseResolution, paymentId?: string) {
       />
     </QueryClientProvider>,
   );
-  fireEvent.click(screen.getByText("Financial review"));
   return client;
 }
 
@@ -140,7 +143,7 @@ it("reads the second-admin wait from the resolution, not local state", async () 
   expect(pending).toHaveTextContent("Waiting for another admin’s approval");
   expect(
     screen.getByRole("link", { name: "View money approvals" }),
-  ).toHaveAttribute("href", "/dashboard/admin/money/approvals");
+  ).toHaveAttribute("href", "/dashboard/admin/money/payouts?tab=approvals");
   expect(
     screen.queryByRole("button", { name: "Review refund" }),
   ).not.toBeInTheDocument();
@@ -188,6 +191,30 @@ it("shows a chargeback block from the preview and refuses to confirm", async () 
   client.clear();
 });
 
+it("explains a 100% discount booking's ₹0 ending and lets it be confirmed", async () => {
+  preview = {
+    ...preview,
+    refundablePaise: 0,
+    amountPaise: 0,
+    rail: "CREDITS",
+    note: "This booking was free with a discount code; ending it returns no money but reverses the expert's earnings.",
+  };
+  const client = renderPanel(base);
+  fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
+  const dialog = await screen.findByRole("alertdialog", {
+    name: "Review refund",
+  });
+  expect(dialog).toHaveTextContent(/free with a discount code/);
+  expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Refund review reason"), {
+    target: { value: "Session not delivered" },
+  });
+  expect(
+    screen.getByRole("button", { name: "Confirm refund review" }),
+  ).toBeEnabled();
+  client.clear();
+});
+
 it("tells staff their per-payment limit and blocks a review past it", async () => {
   preview.committedPaise = 300_000;
   const client = renderPanel({ ...base, refundLimitPaise: 500_000 }, "pay_1");
@@ -209,13 +236,57 @@ it("tells staff their per-payment limit and blocks a review past it", async () =
   client.clear();
 });
 
+it("tells a staff reviewer how much they can still refund today, from the preview", async () => {
+  preview.roomLeftPaise = 320_000;
+  const client = renderPanel({ ...base, refundLimitPaise: 500_000 }, "pay_1");
+  fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
+  const dialog = await screen.findByRole("alertdialog", {
+    name: "Review refund",
+  });
+  expect(dialog).toHaveTextContent(
+    /You can refund up to ₹3,200(\.00)? more\. Your limit counts the last 24 hours\./,
+  );
+  client.clear();
+});
+
+it("shows an admin reviewer no room-left line, since no limit binds them", async () => {
+  preview.roomLeftPaise = null;
+  const client = renderPanel(base, "pay_1");
+  fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
+  const dialog = await screen.findByRole("alertdialog", {
+    name: "Review refund",
+  });
+  expect(dialog).not.toHaveTextContent(/You can refund up to/);
+  client.clear();
+});
+
+it("takes a preview without the room-left figure as unavailable, not as no limit", async () => {
+  const { roomLeftPaise: _omitted, ...withoutRoom } = preview;
+  (global.fetch as jest.Mock).mockImplementation(async (input: string) => ({
+    ok: true,
+    status: 200,
+    json: async () => ({
+      data: input.includes("/preview") ? withoutRoom : base,
+    }),
+  }));
+  const client = renderPanel(base, "pay_1");
+  fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
+  await waitFor(() =>
+    expect(mockToast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Refund preview unavailable" }),
+    ),
+  );
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  client.clear();
+});
+
 it("retries a FAILED refund through a fresh preview", async () => {
   const client = renderPanel({
     ...base,
     recommendations: [
       {
         ...recommendation,
-        approved: true,
+        isApproved: true,
         decidedAt: LONG_AGO,
         refund: { id: "ref_1", status: "FAILED" },
       },
@@ -249,14 +320,14 @@ it("offers Void only on approved refunds that are not live, behind a reasoned co
       {
         ...recommendation,
         id: "rec_cancelled",
-        approved: true,
+        isApproved: true,
         decidedAt: LONG_AGO,
         refund: { id: "ref_2", status: "CANCELLED" },
       },
       {
         ...recommendation,
         id: "rec_sent",
-        approved: true,
+        isApproved: true,
         decidedAt: LONG_AGO,
         refund: { id: "ref_3", status: "SUCCEEDED" },
       },
@@ -293,7 +364,7 @@ it("hides Void from staff without the admin permission", () => {
     recommendations: [
       {
         ...recommendation,
-        approved: true,
+        isApproved: true,
         decidedAt: LONG_AGO,
         refund: { id: "ref_1", status: "FAILED" },
       },
@@ -327,7 +398,7 @@ it("keeps the seat unless staff explicitly release it, and says the booking is n
     action: "RECOMMEND_REFUND",
     paymentId: "pay_1",
     amountPaise: 150_000,
-    releaseSeat: true,
+    releasesSeat: true,
   });
   client.clear();
 });

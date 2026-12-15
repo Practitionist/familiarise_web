@@ -1,8 +1,8 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -10,37 +10,36 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
 import { useQuery } from "@tanstack/react-query";
 import { Loader2, AlertTriangle } from "lucide-react";
 import { formatCurrencyAmount } from "@/utils/formatting";
+import { EXPERT_CANCEL_RELIABILITY_LINE } from "@/lib/booking/expert-reliability-rules";
+import { REFUND_ENDS_RECORDING_ACCESS } from "@/lib/stream/recording-copy";
 import {
   payerSentence,
+  FREE_BOOKING_REFUND_LINE,
   refundRailLine,
+  supportDecidedSeatsLine,
 } from "@/lib/appointments/payment-display";
 import {
   CancelRefundPreviewSchema,
   type CancelRefundPreview,
 } from "@/schemas/appointments";
+import type { SeatLeavePreview } from "@/schemas/seat-leave";
 import {
   cancelPreviewQueryKey,
   cancelPreviewUrl,
   cancelRefusalFrom,
   CancelRefusedError,
+  refundNowSentence,
   type ShownCancelQuote,
   UNPAID_CANCEL_QUOTE,
 } from "@/lib/appointments/cancel-requote";
-
-/** #1780 — `GET …/cancel/preview?scope=seat`: leaving the viewer's own seat. */
-type SeatLeavePreview =
-  | { seated: false }
-  | {
-      seated: true;
-      refused: boolean;
-      message: string | null;
-      estimatedRefundPaise: number;
-      remainingSessions: number | null;
-      currency: string;
-    };
+import { shownSeatQuote } from "@/lib/appointments/seat-leave-requote";
+import { SUPPORT_DECIDES_SENTENCE } from "@/lib/events/removal-result";
+import { CLASS_LEAVE_RULE } from "@/lib/payments/operations/cancellation-policy";
+import { useSeatLeavePreview } from "./useSeatLeavePreview";
 
 interface CancelConfirmationDialogProps {
   isOpen: boolean;
@@ -51,7 +50,8 @@ interface CancelConfirmationDialogProps {
   onConfirm: (quote?: ShownCancelQuote) => void;
   onCancel: () => void;
   title: string;
-  consultant: string;
+  /** The other side, by name; null for a host's webinar or class audience. */
+  consultant: string | null;
   appointmentType: string;
   isLoading?: boolean;
   /**
@@ -139,28 +139,45 @@ export function CancelConfirmationDialog({
     retry: false,
   });
 
-  // #1780 D-6 — leaving a seat quotes the seat under the same rule the
-  // DELETE runs: refused inside the window, else what comes back.
+  // Leaving a seat quotes it under the rule the DELETE runs: a webinar is
+  // refused inside its window, a class is priced on the ladder.
   const seatPreviewEnabled = isOpen && !!appointmentId && isLeave;
-  const { data: seatPreview, isLoading: isSeatPreviewLoading } =
-    useQuery<SeatLeavePreview>({
-      queryKey: ["seat-leave-preview", appointmentId],
-      queryFn: async () => {
-        const response = await fetch(
-          `/api/appointments/${appointmentId}/cancel/preview?scope=seat`,
-          { signal: AbortSignal.timeout(8_000) },
-        );
-        if (!response.ok) throw new Error("Could not estimate the refund");
-        return response.json();
-      },
-      enabled: seatPreviewEnabled,
-      staleTime: 0,
-      gcTime: 0,
-      retry: false,
-    });
+  const {
+    data: seatPreview,
+    isLoading: isSeatPreviewLoading,
+    isError: isSeatPreviewError,
+    refetch: refetchSeatPreview,
+  } = useSeatLeavePreview(appointmentId, { enabled: seatPreviewEnabled });
+  // A leave confirms the quote it shows, so with none loaded there is nothing to confirm.
+  const seatQuoteMissing = isLeave && isSeatPreviewError;
+  // The first figure shown this opening, so a server re-quote is named in the dialog.
+  const [firstQuotedPaise, setFirstQuotedPaise] = useState<number | null>(null);
+  const seatQuote = shownSeatQuote(seatPreview);
+  const cancelQuotedPaise =
+    preview && preview.paid !== false ? preview.estimatedRefundPaise : null;
+  const quotedPaise = isLeave
+    ? (seatQuote?.estimatedRefundPaise ?? null)
+    : cancelQuotedPaise;
+  useEffect(() => {
+    if (!isOpen) setFirstQuotedPaise(null);
+    else if (quotedPaise !== null)
+      setFirstQuotedPaise((first) => first ?? quotedPaise);
+  }, [isOpen, quotedPaise]);
+  const requoted =
+    quotedPaise !== null &&
+    firstQuotedPaise !== null &&
+    quotedPaise !== firstQuotedPaise;
+
   const seatRefused = !!seatPreview?.seated && seatPreview.refused;
   const cancelRefusal =
     previewError instanceof CancelRefusedError ? previewError.message : null;
+
+  // Every booking type can have recordings; a learner's full refund ends their access to them.
+  const recordingAccessLine = (
+    <p className="text-muted-foreground text-sm">
+      {REFUND_ENDS_RECORDING_ACCESS}
+    </p>
+  );
 
   const renderLeaveLine = () => {
     if (seatPreview?.seated && seatPreview.refused) {
@@ -170,25 +187,59 @@ export function CancelConfirmationDialog({
         </p>
       );
     }
-    if (seatPreview?.seated) {
-      const amount = formatCurrencyAmount(
-        seatPreview.estimatedRefundPaise,
-        seatPreview.currency,
-      );
-      const sessions = seatPreview.remainingSessions;
+    if (seatPreview?.seated && (seatPreview.freeBooking || !seatPreview.paid)) {
       return (
         <p className="text-muted-foreground text-sm">
-          Leaving now refunds{" "}
-          <strong className="text-foreground">{amount}</strong>
-          {sessions ? ` for the ${sessions} remaining sessions.` : "."}
+          {FREE_BOOKING_REFUND_LINE}
         </p>
       );
     }
+    if (seatPreview?.seated) {
+      return (
+        <>
+          {requoted && !seatPreview.supportDecides && (
+            <p className="text-sm font-medium text-amber-700" role="status">
+              The refund changed while this was open.{" "}
+              {refundNowSentence(
+                {
+                  refundPaise: seatPreview.estimatedRefundPaise,
+                  creditRestoresInFull: seatPreview.creditRestoresInFull,
+                },
+                seatPreview.currency,
+              )}
+            </p>
+          )}
+          <SeatRefundLine preview={seatPreview} />
+          {recordingAccessLine}
+        </>
+      );
+    }
+    if (seatQuoteMissing) {
+      return (
+        <div className="space-y-1">
+          <p className="text-muted-foreground text-sm">
+            We couldn&apos;t load what leaving refunds just now. You can leave
+            once it has loaded.
+          </p>
+          <Button
+            type="button"
+            variant="link"
+            className="h-auto p-0 text-sm"
+            onClick={() => void refetchSeatPreview()}
+          >
+            Load it again
+          </Button>
+        </div>
+      );
+    }
     return (
-      <p className="text-muted-foreground text-sm">
-        You will be removed from this event. If you paid for a seat, a refund is
-        issued under the event&apos;s cancellation policy.
-      </p>
+      <>
+        <p className="text-muted-foreground text-sm">
+          You will be removed from this event. If you paid for a seat, a refund
+          is issued under the event&apos;s cancellation policy.
+        </p>
+        {recordingAccessLine}
+      </>
     );
   };
 
@@ -197,14 +248,17 @@ export function CancelConfirmationDialog({
   let dialogTitle: string;
   if (isLeave) {
     dialogTitle = `Leave ${appointmentType}?`;
+  } else if (appointmentType === "Trial") {
+    // A trial awaiting payment is a held booking, never a request.
+    dialogTitle = "Cancel this trial?";
   } else if (isPendingPayment) {
     dialogTitle = `Cancel ${appointmentType} request?`;
   } else {
     dialogTitle = `Cancel ${appointmentType}?`;
   }
 
-  // The consultant's line names the client's full refund and the reliability
-  // cost; the cost stands even when the quote could not be loaded.
+  // The consultant's line names the client's full refund; the reliability line
+  // below it stands even when the quote could not be loaded.
   const consultantRefundLine = (quoted?: {
     paise: number;
     currency: string;
@@ -212,15 +266,19 @@ export function CancelConfirmationDialog({
     <p className="text-muted-foreground text-sm">
       {quoted ? (
         <>
-          {consultant} gets a full refund of{" "}
+          {consultant ?? "Whoever paid"} gets a full refund of{" "}
           <strong className="text-foreground">
             {formatCurrencyAmount(quoted.paise, quoted.currency)}
           </strong>
         </>
       ) : (
-        <>If they paid, {consultant} gets a full refund</>
+        <>
+          {consultant
+            ? `If they paid, ${consultant} gets a full refund`
+            : "Everyone who paid is refunded what they're owed. Anyone who already had sessions is settled by our team"}
+        </>
       )}
-      . Cancelling a paid booking counts against your reliability.
+      .
     </p>
   );
 
@@ -251,17 +309,20 @@ export function CancelConfirmationDialog({
       // says "we can't tell you right now", the other "there is nothing to
       // tell". Both end at the same rule, which is what still governs the click.
       return (
-        <p className="text-muted-foreground text-sm">
-          {isPreviewError
-            ? "We couldn't load the refund estimate just now — the booking's cancellation policy still applies."
-            : "If a payment was captured, any refund follows the booking's cancellation policy."}
-        </p>
+        <>
+          <p className="text-muted-foreground text-sm">
+            {isPreviewError
+              ? "We couldn't load the refund estimate just now — the booking's cancellation policy still applies."
+              : "If a payment was captured, any refund follows the booking's cancellation policy."}
+          </p>
+          {recordingAccessLine}
+        </>
       );
     }
     if (preview.paid === false) {
       return (
         <p className="text-muted-foreground text-sm">
-          Nothing was paid for this, so there is nothing to refund.
+          {FREE_BOOKING_REFUND_LINE}
         </p>
       );
     }
@@ -272,12 +333,17 @@ export function CancelConfirmationDialog({
     // entire roster's money.
     if (preview.wholeEvent) {
       const attendees = preview.attendeeCount ?? 0;
-      if (attendees === 0) {
+      const bySupport = preview.supportSeatCount ?? 0;
+      const supportLine = supportDecidedSeatsLine(bySupport, attendees);
+      if (attendees === 0 && bySupport === 0) {
         return (
           <p className="text-muted-foreground text-sm">
             Nobody has paid for a seat yet, so cancelling refunds nothing.
           </p>
         );
+      }
+      if (attendees === 0) {
+        return <p className="text-muted-foreground text-sm">{supportLine}</p>;
       }
       return (
         <p className="text-muted-foreground text-sm">
@@ -293,11 +359,26 @@ export function CancelConfirmationDialog({
               preview.currency,
             )}
           </strong>{" "}
-          in total.
+          in total.{supportLine ? ` ${supportLine}` : ""}
+        </p>
+      );
+    }
+    // No captured payment funds the booking (an unpaid hold or request): nothing to refund.
+    if (preview.expectedPaid === false) {
+      return (
+        <p className="text-muted-foreground text-sm">
+          {FREE_BOOKING_REFUND_LINE}
         </p>
       );
     }
     if (asConsultant) {
+      if (preview.freeBooking) {
+        return (
+          <p className="text-muted-foreground text-sm">
+            {FREE_BOOKING_REFUND_LINE}
+          </p>
+        );
+      }
       return consultantRefundLine({
         paise: preview.estimatedRefundPaise,
         currency: preview.currency,
@@ -317,7 +398,7 @@ export function CancelConfirmationDialog({
             % of it.
           </p>
         )}
-        {preview.fundingRail && (
+        {preview.fundingRail && !preview.freeBooking && (
           <p className="text-muted-foreground text-sm">
             {payerSentence(
               preview.fundingRail === "INTERNAL" ? "ORG" : "SELF",
@@ -331,18 +412,33 @@ export function CancelConfirmationDialog({
             ? "Your refund will be reviewed by our team, who will return the credit for the sessions not yet held."
             : refundRailLine(preview.fundingRail, preview)}
         </p>
+        {!preview.freeBooking && recordingAccessLine}
       </>
     );
   };
 
+  // An expert's button promises a refund only when there is one to give.
+  const wholeEvent =
+    !!preview && "wholeEvent" in preview && !!preview.wholeEvent;
+  const nothingToRefund =
+    !!preview &&
+    (preview.paid === false ||
+      !!preview.freeBooking ||
+      ("expectedPaid" in preview && preview.expectedPaid === false) ||
+      (wholeEvent &&
+        (preview.attendeeCount ?? 0) === 0 &&
+        (preview.supportSeatCount ?? 0) === 0));
+
   /** What the click binds to: the quote shown, or the unpaid screen of an approval awaiting payment. */
   const shownQuote = (): ShownCancelQuote | undefined => {
+    if (isLeave) return seatQuote;
     if (isPendingPayment) return UNPAID_CANCEL_QUOTE;
     if (!preview || preview.paid === false) return undefined;
     return {
       estimatedRefundPaise: preview.estimatedRefundPaise,
       creditRestoresInFull: preview.creditRestoresInFull,
       expectedPaid: preview.expectedPaid,
+      freeBooking: preview.freeBooking,
     };
   };
 
@@ -358,27 +454,54 @@ export function CancelConfirmationDialog({
             <div className="space-y-2">
               <p>
                 Are you sure you want to {isLeave ? "leave" : "cancel"}{" "}
-                <strong>&quot;{title}&quot;</strong> with{" "}
-                <strong>{consultant}</strong>?
+                <strong>&quot;{title}&quot;</strong>
+                {consultant && (
+                  <>
+                    {" "}
+                    with <strong>{consultant}</strong>
+                  </>
+                )}
+                ?
               </p>
               {isLeave ? (
                 renderLeaveLine()
               ) : isPendingPayment ? (
                 <p className="text-muted-foreground">
-                  You haven&apos;t been charged — this releases the approved
-                  request without any payment.
+                  {appointmentType === "Trial"
+                    ? "You haven't been charged — this cancels the held trial and frees its time."
+                    : "You haven't been charged — this releases the approved request without any payment."}
                 </p>
               ) : (
                 <>
                   <p className="text-red-600 font-medium">
                     This action cannot be undone.
                   </p>
+                  {requoted && preview && preview.paid !== false && (
+                    <p
+                      className="text-sm font-medium text-amber-700"
+                      role="status"
+                    >
+                      The refund changed while this was open.{" "}
+                      {refundNowSentence(
+                        {
+                          refundPaise: preview.estimatedRefundPaise,
+                          creditRestoresInFull: !!preview.creditRestoresInFull,
+                        },
+                        preview.currency,
+                      )}
+                    </p>
+                  )}
                   {previewEnabled ||
                   appointmentType === "Consultation" ||
                   appointmentType === "Subscription" ||
                   appointmentType === "Trial"
                     ? renderRefundLine()
                     : null}
+                  {asConsultant && (
+                    <p className="text-muted-foreground text-sm">
+                      {EXPERT_CANCEL_RELIABILITY_LINE}
+                    </p>
+                  )}
                 </>
               )}
             </div>
@@ -388,12 +511,15 @@ export function CancelConfirmationDialog({
           <AlertDialogCancel onClick={onCancel} disabled={isLoading}>
             {isLeave ? "Stay enrolled" : "Keep booking"}
           </AlertDialogCancel>
-          <AlertDialogAction
+          {/* A plain button: the dialog stays open until the caller's answer, so a re-quote shows here. */}
+          <Button
+            type="button"
             onClick={() => onConfirm(shownQuote())}
             disabled={
               isLoading ||
               isPreviewLoading ||
               isSeatPreviewLoading ||
+              seatQuoteMissing ||
               seatRefused ||
               !!cancelRefusal
             }
@@ -406,14 +532,50 @@ export function CancelConfirmationDialog({
               </>
             ) : isLeave ? (
               "Yes, Leave"
-            ) : asConsultant ? (
+            ) : asConsultant && !nothingToRefund ? (
               "Cancel and refund"
             ) : (
-              "Cancel booking"
+              `Cancel ${wholeEvent ? "event" : appointmentType === "Trial" ? "trial" : "booking"}`
             )}
-          </AlertDialogAction>
+          </Button>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
+  );
+}
+
+/** What leaving a paid seat returns now: credits whole, or an amount for the sessions left. */
+export function SeatRefundLine({
+  preview,
+}: Readonly<{ preview: Extract<SeatLeavePreview, { seated: true }> }>) {
+  if (preview.supportDecides) {
+    return (
+      <p className="text-muted-foreground text-sm">
+        {SUPPORT_DECIDES_SENTENCE}
+      </p>
+    );
+  }
+  if (preview.creditRestoresInFull) {
+    return (
+      <p className="text-muted-foreground text-sm">
+        Leaving now returns your credits in full.
+      </p>
+    );
+  }
+  const sessions = preview.remainingSessions;
+  return (
+    <>
+      <p className="text-muted-foreground text-sm">
+        Leaving now refunds{" "}
+        <strong className="text-foreground">
+          {formatCurrencyAmount(preview.estimatedRefundPaise, preview.currency)}
+        </strong>
+        {sessions ? ` for the ${sessions} remaining sessions.` : "."}
+      </p>
+      {/* A class seat's quote is the ladder; a webinar's has no remaining-session count. */}
+      {preview.remainingSessions !== null && (
+        <p className="text-muted-foreground text-sm">{CLASS_LEAVE_RULE}</p>
+      )}
+    </>
   );
 }

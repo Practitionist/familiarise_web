@@ -9,41 +9,41 @@ export const ASSIGNEE_SELECT = {
   id: true,
   status: true,
   userId: true,
-  role: true,
+  persona: true,
 } as const;
 
 export type AssigneeRefusal =
-  | { ok: false; code: "FOREIGN"; membershipId: string }
-  | { ok: false; code: "INACTIVE"; status: string; membershipId: string }
-  | { ok: false; code: "SELF"; membershipId: string }
-  | { ok: false; code: "ROLE"; membershipId: string };
+  | { ok: false; code: "FOREIGN"; orgMembershipId: string }
+  | { ok: false; code: "INACTIVE"; status: string; orgMembershipId: string }
+  | { ok: false; code: "SELF"; orgMembershipId: string }
+  | { ok: false; code: "ROLE"; orgMembershipId: string };
 
 /**
- * A sponsored seat (and org money) goes only to an ACTIVE LEARNER of the org,
- * never to the operator assigning it. Assignment, auto-enroll and checkout's
- * org funding all decide through here; `actorMembershipId` is null at checkout.
+ * A sponsored seat (and org money) goes only to an ACTIVE member of the org
+ * with the LEARNER persona, never to the operator assigning it. Assignment and checkout's org funding
+ * both decide through here; `actorOrgMembershipId` is null at checkout.
  */
 export function checkAssignee<
-  M extends { id: string; status: string; role: string },
+  M extends { id: string; status: string; persona: string | null },
 >(
   membership: M | null,
-  membershipId: string,
-  actorMembershipId: string | null,
+  orgMembershipId: string,
+  actorOrgMembershipId: string | null,
 ): AssigneeRefusal | { ok: true; membership: M } {
-  if (!membership) return { ok: false, code: "FOREIGN", membershipId };
-  if (membership.id === actorMembershipId) {
-    return { ok: false, code: "SELF", membershipId };
+  if (!membership) return { ok: false, code: "FOREIGN", orgMembershipId };
+  if (membership.id === actorOrgMembershipId) {
+    return { ok: false, code: "SELF", orgMembershipId };
   }
   if (membership.status !== "ACTIVE") {
     return {
       ok: false,
       code: "INACTIVE",
       status: membership.status,
-      membershipId,
+      orgMembershipId,
     };
   }
-  if (membership.role !== "LEARNER") {
-    return { ok: false, code: "ROLE", membershipId };
+  if (membership.persona !== "LEARNER") {
+    return { ok: false, code: "ROLE", orgMembershipId };
   }
   return { ok: true, membership };
 }

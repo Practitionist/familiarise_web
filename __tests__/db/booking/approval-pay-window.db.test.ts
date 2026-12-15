@@ -66,14 +66,12 @@ jest.mock("../../../lib/payments/operations/refund", () => {
     },
   );
 });
-jest.mock("../../../lib/stream/access-revocation", () => ({
-  revokeEndedBookingChatAccess: jest.fn(async () => undefined),
-  revokeEndedEventChatAccess: jest.fn(async () => undefined),
-}));
-jest.mock("../../../lib/rate-limit", () => ({
-  ...jest.requireActual("../../../lib/rate-limit"),
-  applyRateLimit: async () => null,
-}));
+jest.mock("../../../lib/stream/access-revocation", () =>
+  jest.requireActual("./harness-edges").chatRevocationMock(),
+);
+jest.mock("../../../lib/rate-limit", () =>
+  jest.requireActual("./harness-edges").rateLimitMock(),
+);
 
 import { PATCH as patchConsultation } from "../../../app/api/bookings/consultations/[consultationId]/route";
 import { mintApprovalPaymentAfterCommit } from "../../../lib/booking/approve-request";
@@ -105,7 +103,7 @@ describe("unpaid approval pay window", () => {
     );
     sessionUser.current = {
       id: host.userId,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     };
 
     const response = await patchConsultation(
@@ -255,7 +253,7 @@ describe("unpaid approval pay window", () => {
     await handlePaymentSuccess(
       request.payment!.paymentIntent,
       request.captureMetadata,
-      Number(request.payment!.amount),
+      Number(request.payment!.amountPaise),
     );
 
     const row = await prisma.consultation.findUniqueOrThrow({
@@ -310,7 +308,7 @@ describe("unpaid approval pay window", () => {
     await handlePaymentSuccess(
       request.payment!.paymentIntent,
       request.captureMetadata,
-      Number(request.payment!.amount),
+      Number(request.payment!.amountPaise),
     );
 
     expect(mockRefundPayment).toHaveBeenCalledTimes(1);

@@ -10,7 +10,7 @@ export function liveReminderPayment<P extends ReminderPayment>(
     status: string;
     pendingPaymentUrl: string | null;
     requestedBy: { user: { email: string | null } } | null;
-    appointment: { payment: readonly P[] } | null;
+    appointment: { payments: readonly P[] } | null;
   },
   now: Date,
 ): (P & { expiresAt: Date }) | null {
@@ -22,7 +22,7 @@ export function liveReminderPayment<P extends ReminderPayment>(
   ) {
     return null;
   }
-  const payment = request.appointment.payment.reduce<P | null>(
+  const payment = request.appointment.payments.reduce<P | null>(
     (latest, candidate) =>
       candidate.paymentStatus === "PENDING" &&
       (!latest || candidate.createdAt > latest.createdAt)

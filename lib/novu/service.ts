@@ -6,26 +6,30 @@
 import * as Sentry from "@sentry/nextjs";
 import type { Tx } from "@/lib/prisma";
 import { getAppUrl } from "@/lib/url";
-import { getNovuClient, isNovuConfigured } from "./client";
+import { isNovuConfigured } from "./client";
 import {
   attemptTrigger,
-  deriveTransactionId,
-  reportTriggerFailure,
   stageTrigger,
+  stageTriggerBatch,
   type NovuPayload,
+  type StagedTrigger,
   type StageTriggerArgs,
   type TriggerResult,
 } from "./outbox";
-import { resolveRecipientBellPolicy } from "./policy";
-import { toWire } from "./templates";
+import { bellRecipientZones, resolveRecipientBellPolicy } from "./policy";
 import type { NovuWorkflowId } from "./templates/types";
+import { shownMoves } from "@/lib/booking/session-moves";
+import {
+  REQUIRED_NOTICE_FIELD,
+  type RequiredNoticeKind,
+  type RequiredOverride,
+} from "@/lib/notifications/required-notices";
 import {
   NOVU_WORKFLOWS,
   type AccountBannedPayload,
   type AccountSecurityNoticePayload,
   type AccountSuspendedInput,
   type AccountSuspendedPayload,
-  type AnnouncementPayload,
   type AppointmentCancelledInput,
   type AppointmentCancelledPayload,
   type AppointmentPartiallyScheduledInput,
@@ -36,12 +40,6 @@ import {
   type AppointmentRescheduledPayload,
   type BookingRequestInput,
   type BookingRequestPayload,
-  type CollaboratorAcceptedPayload,
-  type CollaboratorDeclinedPayload,
-  type CollaboratorInviteExpiredPayload,
-  type CollaboratorInvitedPayload,
-  type CollaboratorRemovedPayload,
-  type CollaboratorWithdrawnPayload,
   type ComplianceAlertPayload,
   type ConsultantApplicationPayload,
   type DisputeInput,
@@ -49,8 +47,6 @@ import {
   type DocumentReviewedPayload,
   type DocumentUploadedPayload,
   type FeedbackPayload,
-  type MaintenanceInput,
-  type MaintenancePayload,
   type ModerationWarningPayload,
   type OrgExpertRemovedPayload,
   type PaymentFailedInput,
@@ -61,8 +57,10 @@ import {
   type PaymentSuccessPayload,
   type PayoutInput,
   type PayoutPayload,
+  type EarningsAvailablePayload,
   type RecordingFailedPayload,
   type RecordingRemovedPayload,
+  type RecordingExpiringPayload,
   type RecordingPayload,
   type RefereeWelcomeBonusInput,
   type RefereeWelcomeBonusPayload,
@@ -101,13 +99,13 @@ import {
 // ============================================================================
 
 export interface TriggerOptions {
-  tx?: Pick<Tx, "notificationOutbox" | "membership" | "user">;
+  tx?: Pick<Tx, "notificationOutbox" | "orgMembership" | "user">;
   entityRef?: string;
   dedupeKey?: string;
-  /** Urgent workflows (payment/payout failure) bypass quiet-hours deferral. */
-  deferrable?: boolean;
   /** Stage the outbox row and return without attempting inline delivery. */
   deferAttempt?: boolean;
+  /** These recipients get this send whatever their switches say; the rest stay gated. */
+  required?: RequiredOverride;
 }
 
 export { resolveRecipientBellPolicy } from "./policy";
@@ -125,83 +123,45 @@ function reportNotConfigured(workflowId: string): void {
 async function stageAndAttempt(
   args: Omit<StageTriggerArgs, "tx" | "entityRef">,
   opts: TriggerOptions | undefined,
+  requiredKind: RequiredNoticeKind | null = null,
 ): Promise<TriggerResult> {
-  const policy =
-    args.kind === "BROADCAST"
-      ? { allowedRecipients: args.recipients, notBefore: undefined }
-      : await resolveRecipientBellPolicy(
-          args.workflowId,
-          args.recipients,
-          opts,
-        );
-  if (args.kind !== "BROADCAST" && policy.allowedRecipients.length === 0) {
-    return { success: true };
-  }
-  const effectiveArgs = { ...args, recipients: policy.allowedRecipients };
-  const notBefore = effectiveArgs.notBefore ?? policy.notBefore;
-  const staged = await stageTrigger({
-    ...effectiveArgs,
-    ...(notBefore && { notBefore }),
-    ...opts,
-  });
+  const policy = await resolveRecipientBellPolicy(
+    args.workflowId,
+    args.recipients,
+    { tx: opts?.tx, required: requiredKind !== null },
+  );
+  if (policy.allowedRecipients.length === 0) return { success: true };
+  const effectiveArgs = {
+    ...args,
+    recipients: policy.allowedRecipients,
+    payload: requiredKind
+      ? { ...args.payload, [REQUIRED_NOTICE_FIELD]: requiredKind }
+      : args.payload,
+  };
+  const { required: _required, ...stageOpts } = opts ?? {};
+  const staged = await stageTrigger({ ...effectiveArgs, ...stageOpts });
   if (!isNovuConfigured()) {
     reportNotConfigured(effectiveArgs.workflowId);
     return { success: false, error: "Novu not configured" };
   }
-  if (!staged) {
-    if (notBefore && notBefore.getTime() > Date.now()) {
-      return {
-        success: false,
-        error: "Stage failed; quiet-hours notice not sent",
-      };
-    }
-    return sendUnstaged(effectiveArgs);
-  }
+  // stageTrigger already reported the failure; with no row nothing is sent.
+  if (!staged)
+    return { success: false, error: "Stage failed; notice not sent" };
   if (opts?.tx || opts?.deferAttempt) return { success: true, staged };
   return attemptTrigger(staged);
 }
 
-async function sendUnstaged(
-  args: Omit<StageTriggerArgs, "tx" | "entityRef">,
-): Promise<TriggerResult> {
-  const transactionId = deriveTransactionId(
-    args.workflowId,
-    args.kind === "BROADCAST" ? [] : args.recipients,
-    args.payload,
-    args.dedupeKey,
-  );
-  try {
-    const novu = getNovuClient();
-    const wire = toWire(args.workflowId, args.payload);
-    if (args.kind === "BROADCAST") {
-      await novu.triggerBroadcast(
-        { name: wire.workflowId, payload: wire.payload, transactionId },
-        transactionId,
-      );
-    } else {
-      await novu.trigger(
-        {
-          workflowId: wire.workflowId,
-          to: args.kind === "SINGLE" ? args.recipients[0] : args.recipients,
-          payload: wire.payload,
-          transactionId,
-        },
-        transactionId,
-      );
-    }
-    return { success: true };
-  } catch (error) {
-    if (
-      reportTriggerFailure(error, args.workflowId, args.recipients.length)
-        .accepted
-    ) {
-      return { success: true };
-    }
-    return {
-      success: false,
-      error: error instanceof Error ? error : String(error),
-    };
-  }
+/** The recipients split into the required group (with its kind) and the gated rest. */
+function splitRequired(
+  userIds: string[],
+  required: RequiredOverride | undefined,
+): Array<{ ids: string[]; kind: RequiredNoticeKind | null }> {
+  if (!required) return [{ ids: userIds, kind: null }];
+  const listed = new Set(required.recipients);
+  return [
+    { ids: userIds.filter((id) => listed.has(id)), kind: required.kind },
+    { ids: userIds.filter((id) => !listed.has(id)), kind: null },
+  ].filter((group) => group.ids.length > 0);
 }
 
 export async function triggerWorkflow<T extends NovuPayload>(
@@ -211,6 +171,7 @@ export async function triggerWorkflow<T extends NovuPayload>(
   dedupeKey?: string,
   opts?: TriggerOptions,
 ): Promise<TriggerResult> {
+  const [group] = splitRequired([subscriberId], opts?.required);
   return stageAndAttempt(
     {
       workflowId,
@@ -220,6 +181,7 @@ export async function triggerWorkflow<T extends NovuPayload>(
       dedupeKey,
     },
     opts,
+    group?.kind ?? null,
   );
 }
 
@@ -231,33 +193,26 @@ export async function triggerForMultiple<T extends NovuPayload>(
   opts?: TriggerOptions,
 ): Promise<TriggerResult[]> {
   if (userIds.length === 0) return [];
-  if (userIds.length === 1)
-    return [
-      await triggerWorkflow(workflowId, userIds[0], payload, dedupeKey, opts),
-    ];
-
   const BATCH_SIZE = 100;
   const results: TriggerResult[] = [];
-  for (let i = 0; i < userIds.length; i += BATCH_SIZE) {
-    const batch = userIds.slice(i, i + BATCH_SIZE);
-    const result = await stageAndAttempt(
-      { workflowId, kind: "MULTI", recipients: batch, payload, dedupeKey },
-      opts,
-    );
-    results.push(...batch.map(() => result));
+  for (const { ids, kind } of splitRequired(userIds, opts?.required)) {
+    for (let i = 0; i < ids.length; i += BATCH_SIZE) {
+      const batch = ids.slice(i, i + BATCH_SIZE);
+      const result = await stageAndAttempt(
+        {
+          workflowId,
+          kind: batch.length === 1 ? "SINGLE" : "MULTI",
+          recipients: batch,
+          payload,
+          dedupeKey,
+        },
+        opts,
+        kind,
+      );
+      results.push(...batch.map(() => result));
+    }
   }
   return results;
-}
-
-async function triggerBroadcastWorkflow<T extends NovuPayload>(
-  workflowId: NovuWorkflowId,
-  payload: T,
-  opts?: TriggerOptions,
-): Promise<TriggerResult> {
-  return stageAndAttempt(
-    { workflowId, kind: "BROADCAST", recipients: [], payload },
-    opts,
-  );
 }
 
 export async function triggerForMultipleZoned(
@@ -312,23 +267,17 @@ export async function triggerWorkflowZoned(
 function resolveTriggerArgs(
   dedupeKeyOrOpts?: string | TriggerOptions,
   opts?: TriggerOptions,
-  defaultOpts?: TriggerOptions,
 ): { dedupeKey: string | undefined; opts: TriggerOptions | undefined } {
-  const dedupeKey =
-    typeof dedupeKeyOrOpts === "string" ? dedupeKeyOrOpts : undefined;
-  const callerOpts =
-    typeof dedupeKeyOrOpts === "string" ? opts : dedupeKeyOrOpts;
-  const mergedOpts =
-    defaultOpts && callerOpts
-      ? { ...defaultOpts, ...callerOpts }
-      : (callerOpts ?? defaultOpts);
-  return { dedupeKey, opts: mergedOpts };
+  if (typeof dedupeKeyOrOpts === "string") {
+    return { dedupeKey: dedupeKeyOrOpts, opts };
+  }
+  // An omitted key keeps the fourth argument, so `(…, undefined, { tx })` stays on tx.
+  return { dedupeKey: undefined, opts: dedupeKeyOrOpts ?? opts };
 }
 
 function defineSingleNotifier<TInput>(
   workflowId: NovuWorkflowId,
   mapPayload: (input: TInput) => NovuPayload = (p) => p as NovuPayload,
-  defaultOpts?: TriggerOptions,
 ) {
   return (
     subscriberId: string,
@@ -336,7 +285,7 @@ function defineSingleNotifier<TInput>(
     dedupeKeyOrOpts?: string | TriggerOptions,
     opts?: TriggerOptions,
   ): Promise<TriggerResult> => {
-    const r = resolveTriggerArgs(dedupeKeyOrOpts, opts, defaultOpts);
+    const r = resolveTriggerArgs(dedupeKeyOrOpts, opts);
     return triggerWorkflow(
       workflowId,
       subscriberId,
@@ -350,7 +299,6 @@ function defineSingleNotifier<TInput>(
 function defineMultiNotifier<TInput>(
   workflowId: NovuWorkflowId,
   mapPayload: (input: TInput) => NovuPayload = (p) => p as NovuPayload,
-  defaultOpts?: TriggerOptions,
 ) {
   return (
     userIds: string[],
@@ -358,7 +306,7 @@ function defineMultiNotifier<TInput>(
     dedupeKeyOrOpts?: string | TriggerOptions,
     opts?: TriggerOptions,
   ): Promise<TriggerResult[]> => {
-    const r = resolveTriggerArgs(dedupeKeyOrOpts, opts, defaultOpts);
+    const r = resolveTriggerArgs(dedupeKeyOrOpts, opts);
     return triggerForMultiple(
       workflowId,
       userIds,
@@ -372,7 +320,6 @@ function defineMultiNotifier<TInput>(
 function defineZonedSingleNotifier<TInput>(
   workflowId: NovuWorkflowId,
   mapPayload: (input: TInput, timezone: string) => NovuPayload,
-  defaultOpts?: TriggerOptions,
 ) {
   return (
     subscriberId: string,
@@ -380,7 +327,7 @@ function defineZonedSingleNotifier<TInput>(
     dedupeKeyOrOpts?: string | TriggerOptions,
     opts?: TriggerOptions,
   ): Promise<TriggerResult> => {
-    const r = resolveTriggerArgs(dedupeKeyOrOpts, opts, defaultOpts);
+    const r = resolveTriggerArgs(dedupeKeyOrOpts, opts);
     return triggerWorkflowZoned(
       workflowId,
       subscriberId,
@@ -394,7 +341,6 @@ function defineZonedSingleNotifier<TInput>(
 function defineZonedMultiNotifier<TInput>(
   workflowId: NovuWorkflowId,
   mapPayload: (input: TInput, timezone: string) => NovuPayload,
-  defaultOpts?: TriggerOptions,
 ) {
   return (
     userIds: string[],
@@ -402,7 +348,7 @@ function defineZonedMultiNotifier<TInput>(
     dedupeKeyOrOpts?: string | TriggerOptions,
     opts?: TriggerOptions,
   ): Promise<TriggerResult[]> => {
-    const r = resolveTriggerArgs(dedupeKeyOrOpts, opts, defaultOpts);
+    const r = resolveTriggerArgs(dedupeKeyOrOpts, opts);
     return triggerForMultipleZoned(
       workflowId,
       userIds,
@@ -411,14 +357,6 @@ function defineZonedMultiNotifier<TInput>(
       r.opts,
     );
   };
-}
-
-function defineBroadcastNotifier<TInput>(
-  workflowId: NovuWorkflowId,
-  mapPayload: (input: TInput) => NovuPayload = (p) => p as NovuPayload,
-) {
-  return (payload: TInput, opts?: TriggerOptions): Promise<TriggerResult> =>
-    triggerBroadcastWorkflow(workflowId, mapPayload(payload), opts);
 }
 
 function appointmentWire(
@@ -479,6 +417,8 @@ function rescheduledWire(
     oldDateTime: rawOld,
     newDateTime: rawNew,
     leaveBy: rawLeaveBy,
+    respondBy: rawRespondBy,
+    moves,
     clash,
     ...base
   } = input;
@@ -488,6 +428,14 @@ function rescheduledWire(
   const newDateTimeIso = hasDestination ? rawNew : undefined;
   const newDateTime = formatNotificationDateTime(newDateTimeIso, timezone);
   const leaveBy = formatNotificationDateTime(rawLeaveBy, timezone);
+  const respondBy =
+    input.outcome === "PROPOSED"
+      ? formatNotificationDateTime(rawRespondBy, timezone)
+      : undefined;
+  const movesText =
+    input.outcome === "MOVED" && moves && moves.length > 1
+      ? sessionMovesText(moves, timezone)
+      : undefined;
   return {
     ...appointmentWire(base, timezone),
     outcome: input.outcome,
@@ -495,8 +443,23 @@ function rescheduledWire(
     newDateTime: newDateTime ?? RESCHEDULE_AWAITING_TIME[input.outcome],
     ...(newDateTime ? { newDateTimeIso } : {}),
     ...(leaveBy ? { leaveBy, leaveByIso: rawLeaveBy } : {}),
+    ...(respondBy ? { respondBy, respondByIso: rawRespondBy } : {}),
+    ...(movesText ? { movesText, movedCount: moves?.length } : {}),
     ...(clash ? { clash } : {}),
   };
+}
+
+/** "old → new" per moved session in `timezone`, at most ten, then "and N more". */
+export function sessionMovesText(
+  moves: ReadonlyArray<{ from: string; to: string }>,
+  timezone: string,
+): string {
+  const { shown, more } = shownMoves(moves);
+  const rows = shown.map(
+    ({ from, to }) =>
+      `${formatNotificationDateTime(from, timezone) ?? from} → ${formatNotificationDateTime(to, timezone) ?? to}`,
+  );
+  return more > 0 ? `${rows.join("; ")}; and ${more} more` : rows.join("; ");
 }
 
 function trialWire(input: TrialInput, timezone: string): TrialPayload {
@@ -514,8 +477,15 @@ function bookingRequestWire(
   input: BookingRequestInput,
   timezone: string,
 ): BookingRequestPayload {
-  const { requestedDateTime: rawRequested, ...rest } = input;
+  const {
+    requestedDateTime: rawRequested,
+    refundAt: rawRefundAt,
+    expiresAt: rawExpiresAt,
+    ...rest
+  } = input;
   const requestedDateTime = formatNotificationDateTime(rawRequested, timezone);
+  const refundAt = formatNotificationDateTime(rawRefundAt, timezone);
+  const expiresAt = formatNotificationDateTime(rawExpiresAt, timezone);
   return {
     ...rest,
     appointmentType: appointmentTypeLabel(input.appointmentType),
@@ -523,6 +493,8 @@ function bookingRequestWire(
     ...(requestedDateTime
       ? { requestedDateTime, requestedDateTimeIso: rawRequested }
       : {}),
+    ...(refundAt ? { refundAt, refundAtIso: rawRefundAt } : {}),
+    ...(expiresAt ? { expiresAt, expiresAtIso: rawExpiresAt } : {}),
   };
 }
 
@@ -640,19 +612,6 @@ function referralCreditsAppliedWire(
   };
 }
 
-function maintenanceWire(payload: MaintenanceInput): MaintenancePayload {
-  const { estimatedEnd: raw, ...rest } = payload;
-  const estimatedEnd = formatNotificationDateTime(
-    raw,
-    DEFAULT_NOTIFICATION_TIMEZONE,
-  );
-  return {
-    ...rest,
-    ...(estimatedEnd ? { estimatedEnd, estimatedEndIso: raw } : {}),
-    statusUrl: payload.statusUrl ?? `${getAppUrl()}/maintenance`,
-  };
-}
-
 // ============================================================================
 // Notification Senders
 // ============================================================================
@@ -730,14 +689,118 @@ export const notifyNewReview = defineSingleNotifier<ReviewPayload>(
 );
 
 // Trials
-export const notifyTrialRequested = defineZonedSingleNotifier(
-  W.TRIAL_SESSION_REQUESTED,
-  trialWire,
-);
-export const notifyTrialScheduled = defineZonedSingleNotifier(
-  W.TRIAL_SESSION_SCHEDULED,
-  trialWire,
-);
+/** A bell resolved before its transaction: recipient, zone and payload fixed, not yet staged. */
+export type PreparedBell = Omit<StageTriggerArgs, "tx">;
+
+/**
+ * The trial-scheduled bells resolved before the caller's transaction: one
+ * recipient read for the bell policy and zones, and no write.
+ */
+export async function prepareTrialScheduledBells(
+  bells: ReadonlyArray<{ subscriberId: string; input: TrialInput }>,
+): Promise<PreparedBell[]> {
+  const workflowId = W.TRIAL_SESSION_SCHEDULED;
+  const zones = await bellRecipientZones(
+    workflowId,
+    bells.map((bell) => bell.subscriberId),
+  );
+  return bells.flatMap(({ subscriberId, input }) => {
+    const timezone = zones.get(subscriberId);
+    if (timezone === undefined) return [];
+    return [
+      {
+        workflowId,
+        kind: "SINGLE" as const,
+        recipients: [subscriberId],
+        payload: trialWire(input, timezone),
+      },
+    ];
+  });
+}
+
+/**
+ * The new-request bell resolved before the request's transaction: one
+ * recipient read for the bell policy and zone, and no write.
+ */
+export async function prepareNewBookingRequestBell(
+  subscriberId: string,
+  input: BookingRequestInput,
+): Promise<PreparedBell[]> {
+  const workflowId = W.NEW_BOOKING_REQUEST;
+  const zones = await bellRecipientZones(workflowId, [subscriberId]);
+  const timezone = zones.get(subscriberId);
+  if (timezone === undefined) return [];
+  return [
+    {
+      workflowId,
+      kind: "SINGLE" as const,
+      recipients: [subscriberId],
+      payload: bookingRequestWire(input, timezone),
+    },
+  ];
+}
+
+/**
+ * Stages prepared bells inside `tx` in one insert. With Novu unconfigured the
+ * rows stay for the relay and none is returned to flush.
+ */
+export async function stagePreparedBells(
+  tx: Pick<Tx, "notificationOutbox">,
+  bells: PreparedBell[],
+): Promise<StagedTrigger[]> {
+  const staged = await stageTriggerBatch(tx, bells);
+  if (bells.length > 0 && !isNovuConfigured()) {
+    for (const workflowId of new Set(bells.map((bell) => bell.workflowId))) {
+      reportNotConfigured(workflowId);
+    }
+    return [];
+  }
+  return staged;
+}
+
+/**
+ * The day's "earnings available" bell for each expert a release run made money
+ * available to, staged inside the releasing transaction in one policy read and
+ * one insert; a bell already staged for that expert and IST day inserts nothing.
+ */
+export async function stageEarningsAvailableBells(
+  tx: Pick<Tx, "notificationOutbox" | "user">,
+  released: ReadonlyArray<{
+    userId: string;
+    expertProfileId: string;
+    amountPaise: number;
+  }>,
+  opts: { dayKey: string; dashboardUrl: string },
+): Promise<StagedTrigger[]> {
+  const workflowId = W.EARNINGS_AVAILABLE;
+  const { allowedRecipients } = await resolveRecipientBellPolicy(
+    workflowId,
+    released.map((r) => r.userId),
+    { tx },
+  );
+  const allowed = new Set(allowedRecipients);
+  return stagePreparedBells(
+    tx,
+    released
+      .filter((r) => allowed.has(r.userId))
+      .map((r) => {
+        const payload: EarningsAvailablePayload = {
+          amount: formatNotificationMoney(r.amountPaise, "INR"),
+          amountPaise: r.amountPaise,
+          currency: "INR",
+          dashboardUrl: opts.dashboardUrl,
+        };
+        return {
+          workflowId,
+          kind: "SINGLE" as const,
+          recipients: [r.userId],
+          payload,
+          dedupeKey: `earnings-available:${r.expertProfileId}:${opts.dayKey}`,
+        };
+      }),
+  );
+}
+
 export const notifyTrialCompleted = defineZonedMultiNotifier(
   W.TRIAL_SESSION_COMPLETED,
   trialWire,
@@ -754,12 +817,11 @@ export const notifySubscriptionRenewed =
   defineSingleNotifier<SubscriptionPayload>(W.SUBSCRIPTION_RENEWED);
 
 // Consultant-Specific
-export const notifyNewBookingRequest = defineZonedSingleNotifier(
-  W.NEW_BOOKING_REQUEST,
-  bookingRequestWire,
-);
 export const notifyUnscheduledSubscriptionNudge = defineZonedSingleNotifier<
   BookingRequestInput & { nudgeHours: number }
+>(W.NEW_BOOKING_REQUEST, bookingRequestWire);
+export const notifyRequestExpiringSoon = defineZonedSingleNotifier<
+  BookingRequestInput & { expiresAt: string }
 >(W.NEW_BOOKING_REQUEST, bookingRequestWire);
 export const notifyUnplacedWeekNudge = defineZonedSingleNotifier<
   BookingRequestInput & { weekSummary: string }
@@ -788,8 +850,7 @@ export const notifyPayoutProcessed = defineSingleNotifier(
 );
 export const notifyPayoutFailed = defineSingleNotifier(
   W.PAYOUT_FAILED,
-  ({ payoutId: _id, ...rest }: PayoutInput) => payoutWire(rest),
-  { deferrable: false },
+  payoutWire,
 );
 export const notifyOrgExpertRemoved =
   defineSingleNotifier<OrgExpertRemovedPayload>(W.ORG_EXPERT_REMOVED, (p) => ({
@@ -799,8 +860,6 @@ export const notifyOrgExpertRemoved =
   }));
 
 // Admin / System
-export const notifyGeneralAnnouncement =
-  defineBroadcastNotifier<AnnouncementPayload>(W.GENERAL_ANNOUNCEMENT);
 export const notifyNewConsultantApplication =
   defineMultiNotifier<ConsultantApplicationPayload>(
     W.NEW_CONSULTANT_APPLICATION,
@@ -828,6 +887,8 @@ export const notifyRecordingFailed =
   defineSingleNotifier<RecordingFailedPayload>(W.RECORDING_FAILED);
 export const notifyRecordingRemoved =
   defineMultiNotifier<RecordingRemovedPayload>(W.RECORDING_REMOVED);
+export const notifyRecordingExpiring =
+  defineMultiNotifier<RecordingExpiringPayload>(W.RECORDING_EXPIRING);
 
 // Document Review
 export const notifyDocumentUploaded =
@@ -888,48 +949,7 @@ export function notifyAccountSecurityNotice(
   );
 }
 
-// Collaborators
-export const notifyCollaboratorInvited =
-  defineSingleNotifier<CollaboratorInvitedPayload>(W.COLLABORATOR_INVITED);
-export const notifyCollaboratorAccepted =
-  defineSingleNotifier<CollaboratorAcceptedPayload>(W.COLLABORATOR_ACCEPTED);
-export const notifyCollaboratorDeclined =
-  defineSingleNotifier<CollaboratorDeclinedPayload>(W.COLLABORATOR_DECLINED);
-export const notifyCollaboratorRemoved =
-  defineSingleNotifier<CollaboratorRemovedPayload>(W.COLLABORATOR_REMOVED);
-export const notifyCollaboratorWithdrawn =
-  defineSingleNotifier<CollaboratorWithdrawnPayload>(W.COLLABORATOR_WITHDRAWN);
-
-export function notifyCollaboratorInviteExpired(
-  userIds: string | string[],
-  payload: CollaboratorInviteExpiredPayload,
-  dedupeKeyOrOpts?: string | TriggerOptions,
-  opts?: TriggerOptions,
-): Promise<TriggerResult[]> {
-  const r = resolveTriggerArgs(dedupeKeyOrOpts, opts);
-  const ids = Array.isArray(userIds) ? userIds : [userIds];
-  return triggerForMultiple(
-    W.COLLABORATOR_INVITE_EXPIRED,
-    ids,
-    payload,
-    r.dedupeKey,
-    r.opts,
-  );
-}
-
-// Maintenance & Compliance
-export const notifyMaintenanceScheduled = defineBroadcastNotifier(
-  W.MAINTENANCE_SCHEDULED,
-  maintenanceWire,
-);
-export const notifyMaintenanceStarted = defineBroadcastNotifier(
-  W.MAINTENANCE_STARTED,
-  maintenanceWire,
-);
-export const notifyMaintenanceEnded = defineBroadcastNotifier(
-  W.MAINTENANCE_ENDED,
-  maintenanceWire,
-);
+// Compliance
 
 export function notifyComplianceAlert(
   userIds: string | string[],

@@ -1,25 +1,56 @@
+import {
+  applyDisputeVerdictToBooking,
+  flushFreezeNotices,
+  freezePlanForDispute,
+  type StagedFreezeNotices,
+} from "@/lib/booking/dispute-freeze";
 import type { Tx } from "@/lib/prisma";
+import {
+  refundNoticeKind,
+  refundNoticeOverride,
+} from "@/lib/payments/operations/refund-cause";
 import prisma from "../../../lib/prisma";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
 import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
 import { bookTopUpRefund } from "@/lib/payments/operations/wallet-refund";
-import { sumPaise } from "@/lib/payments/utils/money";
+import { prorate } from "@/lib/payments/utils/money";
 import {
   isLegalDisputeTransition,
+  isTerminalDisputeChange,
   mapDisputeStatus,
+  recordedDeductionPaise,
+  decidedStamp,
+  disputeKeepsBookingFrozen,
+  DISPUTE_FIGURE_MISMATCH_PREFIX,
 } from "@/lib/payments/dispute-status";
+import {
+  latestLoss,
+  lateRefundMessage,
+  raiseLateRefund,
+  raiseOverDeduction,
+  raiseTakenTwice,
+  splitOnSale,
+  takenOffPaise,
+} from "@/lib/payments/dispute-taken-twice";
 import {
   DisputeStatus,
   EarningStatus,
   EarningsHoldReason,
   PaymentGateway,
   Prisma,
+  PaymentStatus,
+  RefundStatus,
 } from "@prisma/client";
 import {
   getRazorpayClient,
   withRazorpaySdkTimeout,
 } from "@/lib/payments/core/razorpay";
 import { handlePayoutWebhook } from "@/lib/payments/payouts";
+import type { GatewayFailure } from "@/lib/payments/payouts/payout-failure-class";
+import {
+  recordGatewayPayoutStatus,
+  type GatewayStatusTarget,
+} from "@/lib/payments/payouts/gateway-payout-status";
 import { reportUnknownPayoutStatus } from "@/lib/payments/payouts/payout-service";
 import {
   applyCappedEarningReversal,
@@ -44,7 +75,12 @@ import {
   stageDisputeNoticeEmail,
 } from "@/lib/email/senders/money";
 import { reverseCreditsForPayment } from "@/lib/referrals/service";
-import { toCurrencyEnum } from "@/lib/payments/validation/currency-guards";
+import { voidVestedReferralRewards } from "@/lib/referrals/credit-reversal";
+import {
+  gatewayCurrencyCode,
+  requireGatewayCurrency,
+  toSettlementCurrency,
+} from "@/lib/payments/validation/currency-guards";
 import { getAppUrl } from "@/lib/url";
 import { goHref } from "@/lib/dashboard/go";
 import {
@@ -59,6 +95,7 @@ import {
   mintRefundCreditNote,
   remainingOrgInvoiceCreditPaise,
 } from "@/lib/payments/operations/refund";
+import { settleRefundSeatTx } from "@/lib/payments/operations/refund-seat";
 import { mintConsumerCreditNote } from "@/lib/payments/billing/consumer-invoice";
 import { invoiceRefundDebits } from "@/lib/payments/billing/org-invoice-journal";
 import {
@@ -67,6 +104,7 @@ import {
 } from "@/lib/payments/billing/org-invoice-settlement";
 import { isPastGstCreditNoteCutoff } from "@/lib/compliance/gst-credit-note-cutoff";
 import { cancelOpenPayoutsForPayment } from "@/lib/payments/payouts/cancel-open-payouts";
+import { allocateCycleClawback } from "@/lib/payments/payouts/earnings-reversal";
 import { revokeStandaloneSaleEntitlement } from "@/lib/payments/digital-product-entitlement";
 import {
   applyReversal,
@@ -74,14 +112,29 @@ import {
 } from "@/lib/payments/operations/reversal-engine";
 import { recordTdsReversal } from "@/lib/payments/tax/tds-service";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
-import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
+import { formatCurrencyAmount } from "@/utils/formatting";
+import {
+  recordSystemErrorSafe,
+  recordSystemEvent,
+  recordSystemEventSafe,
+} from "@/lib/enterprise/system-events";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { mapGatewayRefundStatus } from "@/lib/payments/refund-status";
 import {
-  restoreOwedOnFailedRefund,
+  applyParkedCaptureRefund,
+  consoleNotesOf,
+  findParkedCapture,
+} from "@/lib/payments/operations/parked-capture-refund";
+import {
   resettleOwedOnLateSuccess,
-  countOwedDriveFailure,
+  makeOwedRefundDue,
 } from "@/lib/payments/operations/refund-owed";
+import { holdReleaseForRevivedRefundTx } from "@/lib/payments/operations/revived-refund-hold";
+import {
+  restoreOwedOnFailedRefund,
+  countOwedDriveFailure,
+  reportFailedSessionRefund,
+} from "@/lib/payments/operations/owed-refund-failure";
 import {
   EMAIL_BUDGET_MS,
   MONEY_EMAIL_TYPES,
@@ -91,6 +144,8 @@ import {
   attemptStaged as attemptStagedEmails,
   type StagedRecipientEmail,
 } from "@/lib/email/send-to-recipients";
+import { isId } from "@/schemas/common/id";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 // Re-export payment handlers from lib (architectural fix)
 export {
@@ -103,7 +158,7 @@ export {
  * returns this (rather than throwing) when an event is processable but the row
  * it needs hasn't been written yet. The Razorpay dispatcher SKIPS
  * markWebhookEventProcessed on a defer, leaving the WebhookEvent
- * processed=false/error=null so the stuck-event sweeper re-drives it; a real
+ * isProcessed=false/error=null so the stuck-event sweeper re-drives it; a real
  * throw still records the error. See handleRefundCreated.
  */
 export class DeferSignal {
@@ -142,8 +197,8 @@ export async function handleOrgPaymentSuccess(
    */
   gatewayAmountPaise?: number,
 ): Promise<void> {
-  // credit_purchase routes to WalletEntry via `confirmTopUp` from
-  // lib/api/organizations/wallet.ts (idempotent on providerOrderId).
+  // credit_purchase settles the WalletTopUp via `confirmTopUp` from
+  // lib/api/organizations/wallet.ts (idempotent on clientIdempotencyKey).
   // invoice_payment transitions OrganizationInvoice.status ISSUED → PAID.
   if (notes.type === "credit_purchase") {
     const { walletEntryOrderId, organizationId, amountPaise } = notes;
@@ -182,10 +237,10 @@ export async function handleOrgPaymentSuccess(
           .create({
             data: {
               organizationId,
-              actorMembershipId: null,
+              actorOrgMembershipId: null,
               category: "WALLET",
               action: AUDIT_ACTIONS.WALLET.WALLET_TOPUP,
-              description: `Top-up amount mismatch for order ${walletEntryOrderId}: notes=${paise}p gateway=${gatewayAmountPaise}p`,
+              description: `Top-up amount mismatch: ${formatCurrencyAmount(paise, "INR")} expected, ${formatCurrencyAmount(gatewayAmountPaise, "INR")} charged`,
               details: {
                 walletEntryOrderId,
                 providerPaymentId: razorpayPaymentId,
@@ -205,8 +260,8 @@ export async function handleOrgPaymentSuccess(
     }
     try {
       const result = await confirmTopUp(prisma, {
-        providerOrderId: walletEntryOrderId,
-        providerPaymentId: razorpayPaymentId,
+        clientIdempotencyKey: walletEntryOrderId,
+        gatewayPaymentId: razorpayPaymentId,
         amountPaise: paise,
       });
       console.log(
@@ -217,20 +272,30 @@ export async function handleOrgPaymentSuccess(
         settledPaise > 0
           ? `, ₹${(settledPaise / 100).toLocaleString("en-IN")} of it settled the org's open receivable`
           : "";
+      const lateRefund = result.lateCaptureRefund;
+      // The audit note is read by people: the reason is written in plain words, never as its code.
+      const lateRefundWhy =
+        lateRefund?.reason === "WALLET_FROZEN"
+          ? "the wallet is frozen"
+          : "the organisation is closed";
+      const lateRefundNote = lateRefund
+        ? `; late capture refunded to the card because ${lateRefundWhy}`
+        : "";
       if (organizationId && result.confirmed) {
         await prisma.orgAuditLog
           .create({
             data: {
               organizationId,
-              actorMembershipId: null,
+              actorOrgMembershipId: null,
               category: "WALLET",
               action: AUDIT_ACTIONS.WALLET.WALLET_TOPUP_CONFIRMED,
-              description: `Top-up confirmed: ₹${(paise / 100).toLocaleString("en-IN")}${settledNote}`,
+              description: `Top-up confirmed: ₹${(paise / 100).toLocaleString("en-IN")}${settledNote}${lateRefundNote}`,
               details: {
                 walletEntryOrderId,
                 providerPaymentId: razorpayPaymentId,
                 amountPaise: paise,
                 receivableSettledPaise: settledPaise,
+                lateCaptureRefund: lateRefund ?? null,
               },
             },
           })
@@ -240,7 +305,33 @@ export async function handleOrgPaymentSuccess(
               err,
             ),
           );
-
+      }
+      if (organizationId && !result.confirmed && lateRefund) {
+        await prisma.orgAuditLog
+          .create({
+            data: {
+              organizationId,
+              actorOrgMembershipId: null,
+              category: "WALLET",
+              action: AUDIT_ACTIONS.WALLET.WALLET_TOPUP,
+              description: `Late top-up of ${formatCurrencyAmount(paise, "INR")} not credited: ${lateRefund.refundIssued ? "a card refund is on its way" : "it owes a card refund"} because ${lateRefundWhy}`,
+              details: {
+                walletEntryOrderId,
+                providerPaymentId: razorpayPaymentId,
+                amountPaise: paise,
+                lateCaptureRefund: lateRefund,
+              },
+            },
+          })
+          .catch((err) =>
+            console.error(
+              "[Webhook] Failed to write the late top-up refund audit log:",
+              err,
+            ),
+          );
+      }
+      // A late capture sent back to the card is no top-up the owners should be told about.
+      if (organizationId && result.confirmed && !lateRefund) {
         // Novu bell notification to OWNERs. Look up org context inline
         // — the webhook is outside the HTTP session scope, so we can't
         // lean on `requireOrgAccess` to hand us `access.org`.
@@ -248,15 +339,18 @@ export async function handleOrgPaymentSuccess(
           where: { id: organizationId },
           select: {
             name: true,
-            billingAccount: { select: { walletBalance: true, currency: true } },
+            billingAccount: {
+              select: { walletBalancePaise: true },
+            },
           },
         });
         if (orgRow) {
           const dashboardUrl = `${getAppUrl()}/dashboard/organization/${organizationId}/billing`;
-          const currency = orgRow.billingAccount?.currency ?? "INR";
-          const newBalancePaise = orgRow.billingAccount?.walletBalance ?? 0;
+          const currency = SETTLEMENT_CURRENCY;
+          const newBalancePaise =
+            orgRow.billingAccount?.walletBalancePaise ?? 0;
           const owners =
-            (await prisma.membership?.findMany({
+            (await prisma.orgMembership?.findMany({
               where: { organizationId, status: "ACTIVE", role: "OWNER" },
               select: { userId: true },
             })) ?? [];
@@ -270,7 +364,7 @@ export async function handleOrgPaymentSuccess(
             }),
             ...(owners.length > 0 &&
             typeof prisma.user?.findMany === "function" &&
-            typeof prisma.failedEmail?.create === "function"
+            typeof prisma.emailOutbox?.create === "function"
               ? [
                   sendOrgBillingEmail(
                     {
@@ -331,7 +425,7 @@ export async function handleOrgPaymentSuccess(
       .create({
         data: {
           organizationId: settled.organizationId,
-          actorMembershipId: null,
+          actorOrgMembershipId: null,
           category: "INVOICE",
           action: AUDIT_ACTIONS.INVOICE.INVOICE_PAID,
           description: `Invoice ${settled.invoiceNumber} paid via webhook`,
@@ -356,11 +450,9 @@ export async function handleOrgPaymentSuccess(
  * placeholder stuck in the DB forever (the cleanup cron would GC it
  * eventually, but we want to flip state immediately for a snappy UX).
  *
- * For top-ups: the placeholder WalletEntry (deltaPaise=0, status
- * expressed via notes + absence of providerPaymentId) is deleted so the
- * caller sees an immediate "payment failed — please retry" state on
- * next refresh. `confirmTopUp` is the only path that converts a
- * placeholder to a live wallet credit, so deleting here is safe.
+ * For top-ups: a PENDING row with no gatewayPaymentId is kept, so a retry of
+ * the same order can still capture; `confirmTopUp` is the only path that
+ * credits the wallet.
  *
  * For invoices: we clear `providerPaymentOrderId` so the next "Pay"
  * click at the UI creates a fresh Razorpay order (the idempotency
@@ -381,9 +473,9 @@ export async function handleOrgPaymentFailure(
     }
     const pendingTopUp = await prisma.walletTopUp.findFirst({
       where: {
-        providerOrderId: walletEntryOrderId,
+        clientIdempotencyKey: walletEntryOrderId,
         status: "PENDING",
-        providerPaymentId: null,
+        gatewayPaymentId: null,
       },
       select: { id: true },
     });
@@ -395,10 +487,10 @@ export async function handleOrgPaymentFailure(
         .create({
           data: {
             organizationId,
-            actorMembershipId: null,
+            actorOrgMembershipId: null,
             category: "WALLET",
             action: AUDIT_ACTIONS.WALLET.WALLET_TOPUP,
-            description: `Top-up failed at gateway: order ${walletEntryOrderId}`,
+            description: "Top-up failed at gateway",
             details: {
               walletEntryOrderId,
               providerPaymentId: providerPaymentId ?? null,
@@ -428,10 +520,10 @@ export async function handleOrgPaymentFailure(
         .create({
           data: {
             organizationId,
-            actorMembershipId: null,
+            actorOrgMembershipId: null,
             category: "INVOICE",
             action: AUDIT_ACTIONS.INVOICE.INVOICE_PAYMENT_INITIATED,
-            description: `Invoice ${invoiceId} payment failed at gateway`,
+            description: "Invoice payment failed at gateway",
             details: {
               invoiceId,
               providerPaymentId: providerPaymentId ?? null,
@@ -462,6 +554,117 @@ export {
 // Refund Webhook Handlers
 // ============================================================================
 
+/** A gateway refund event that was not booked, recorded once per gateway refund. */
+interface UnmatchedRefundEvent {
+  gatewayRefundId: string;
+  orderId: string;
+  /** Null when no Payment row holds the refunded payment. */
+  paymentId: string | null;
+  paymentStatus: PaymentStatus | null;
+  gatewayPaymentId: string | null;
+  capturedGatewayPaymentId: string | null;
+  amountPaise: number;
+  severity: "WARN" | "ERROR";
+  reason: string;
+}
+
+const unmatchedRefundCorrelationId = (gatewayRefundId: string) =>
+  `refund-unmatched:${gatewayRefundId}`;
+
+type RefundEventDecision =
+  | { kind: "book" }
+  | { kind: "defer" }
+  | { kind: "refuse"; severity: "WARN" | "ERROR"; reason: string };
+
+/**
+ * A refund event is booked only on a payment that reached SUCCEEDED, and only
+ * when it refunds that row's captured gateway payment. Ids are compared on a
+ * SUCCEEDED row alone: a row that never captured can hold a failed attempt's id.
+ */
+function decideRefundEvent(
+  payment: { paymentStatus: PaymentStatus; gatewayPaymentId: string | null },
+  incoming: RefundStatus,
+  eventPaymentId: string | undefined,
+  eventPaymentCaptured: boolean | undefined,
+): RefundEventDecision {
+  const awaitingCapture = payment.paymentStatus === PaymentStatus.PENDING;
+  // A failed refund moved no money; it only settles a row already held.
+  if (incoming === RefundStatus.FAILED) {
+    return awaitingCapture ? { kind: "defer" } : { kind: "book" };
+  }
+  if (eventPaymentCaptured === false) {
+    return {
+      kind: "refuse",
+      severity: "WARN",
+      reason: "the refunded gateway payment was never captured",
+    };
+  }
+  // The capture may still be on its way: the re-drive decides once it lands.
+  if (awaitingCapture) return { kind: "defer" };
+  if (payment.paymentStatus !== PaymentStatus.SUCCEEDED) {
+    return {
+      kind: "refuse",
+      severity: "WARN",
+      reason: `the order's payment is ${payment.paymentStatus} and was never captured`,
+    };
+  }
+  if (
+    eventPaymentId &&
+    payment.gatewayPaymentId &&
+    eventPaymentId !== payment.gatewayPaymentId
+  ) {
+    return {
+      kind: "refuse",
+      severity: "ERROR",
+      reason: `it refunds ${eventPaymentId}, not the captured payment ${payment.gatewayPaymentId}`,
+    };
+  }
+  return { kind: "book" };
+}
+
+/** True when the row settled the gateway payment a refund names, or either side names none to compare. */
+function refundsSettledCapture(
+  payment: { paymentStatus: PaymentStatus; gatewayPaymentId: string | null },
+  refundedPaymentId: string | undefined,
+): boolean {
+  return (
+    payment.paymentStatus === PaymentStatus.SUCCEEDED &&
+    (!refundedPaymentId ||
+      !payment.gatewayPaymentId ||
+      payment.gatewayPaymentId === refundedPaymentId)
+  );
+}
+
+/** The event to record for a refused refund, or null when this gateway refund already has one. */
+async function unrecordedUnmatchedRefund(
+  tx: Tx,
+  event: UnmatchedRefundEvent,
+): Promise<UnmatchedRefundEvent | null> {
+  const recorded = await tx.systemEvent.findFirst({
+    where: {
+      category: "PAYMENT",
+      correlationId: unmatchedRefundCorrelationId(event.gatewayRefundId),
+    },
+    select: { id: true },
+  });
+  return recorded ? null : event;
+}
+
+/** Written after the transaction commits; strict, so a failed insert fails the delivery. */
+async function recordUnmatchedRefundEvent(
+  event: UnmatchedRefundEvent,
+): Promise<void> {
+  const { severity, reason, ...context } = event;
+  await recordSystemEvent({
+    strict: true,
+    category: "PAYMENT",
+    severity,
+    message: `Gateway refund ${event.gatewayRefundId} on order ${event.orderId} was not booked: ${reason}`,
+    context: { ...context, reason },
+    correlationId: unmatchedRefundCorrelationId(event.gatewayRefundId),
+  });
+}
+
 /**
  * Handle refund created/processed event.
  *
@@ -484,11 +687,15 @@ export async function handleRefundCreated(
   refundId: string,
   paymentIntentId: string,
   amount: number,
-  currency: string,
+  currency: string | undefined,
   status: string,
   providerPaymentId?: string,
   notes?: Record<string, string>,
+  /** The event's embedded payment `captured` flag, when the event carries one. */
+  eventPaymentCaptured?: boolean,
 ) {
+  // A code that names no currency is refused before a deferral is chosen.
+  gatewayCurrencyCode(currency);
   // Serializable + retry — the contract `applyRefundCascade` documents for
   // every driver ("Caller must pass a transaction client; the cascade itself
   // has no prisma.$transaction wrapper because it is meant to compose with
@@ -505,12 +712,29 @@ export async function handleRefundCreated(
   // #1653 — the refund receipt email rides the same outbox: staged through
   // `tx`, attempted after commit. A retry re-runs the callback, so reset.
   let stagedEmails: StagedRecipientEmail[] = [];
+  let unmatched: UnmatchedRefundEvent | null = null;
   const result = await withSerializableRetry(() =>
     prisma.$transaction(
       async (tx) => {
         stagedEmails = [];
         // A retried attempt must not inherit a bell staged by the aborted one.
         stagedNotification = null;
+        unmatched = null;
+        // A refund of a parked capture is that capture's own, whatever row its order names.
+        const parked = providerPaymentId
+          ? await findParkedCapture(tx, providerPaymentId)
+          : null;
+        if (parked) {
+          // A parked capture is refunded only in its own currency; any other code dead-letters the event.
+          requireGatewayCurrency(currency, parked.currency);
+          await applyParkedCaptureRefund(tx, parked, {
+            gatewayRefundId: refundId,
+            amountMinor: amount,
+            status: mapGatewayRefundStatus(status),
+            ...consoleNotesOf(notes),
+          });
+          return;
+        }
         // Find the payment (B2C appointment path).
         //
         // #1353 — match on EITHER id. A refund webhook carries only the gateway's
@@ -537,11 +761,65 @@ export async function handleRefundCreated(
           },
         });
 
-        if (payment?.paymentStatus === "PENDING") {
-          return new DeferSignal(`refund_before_capture:${refundId}`);
+        if (payment) {
+          const decision = decideRefundEvent(
+            payment,
+            mapGatewayRefundStatus(status),
+            providerPaymentId,
+            eventPaymentCaptured,
+          );
+          if (decision.kind === "defer") {
+            return new DeferSignal(`refund_before_capture:${refundId}`);
+          }
+          // A foreign refund of a gateway payment this row did not settle may be of a capture yet to be parked.
+          if (
+            gatewayCurrencyCode(currency) !== SETTLEMENT_CURRENCY &&
+            eventPaymentCaptured !== false &&
+            !refundsSettledCapture(payment, providerPaymentId)
+          ) {
+            return new DeferSignal(`foreign_refund_before_capture:${refundId}`);
+          }
+          // Any currency but INR throws before an INR row is written, so the event dead-letters.
+          toSettlementCurrency(currency);
+          if (decision.kind === "refuse") {
+            // Books nothing; one event per gateway refund, whatever redelivers it.
+            unmatched = await unrecordedUnmatchedRefund(tx, {
+              gatewayRefundId: refundId,
+              orderId: payment.paymentIntent,
+              paymentId: payment.id,
+              paymentStatus: payment.paymentStatus,
+              gatewayPaymentId: providerPaymentId ?? null,
+              capturedGatewayPaymentId: payment.gatewayPaymentId,
+              amountPaise: amount,
+              severity: decision.severity,
+              reason: decision.reason,
+            });
+            return;
+          }
         }
 
         if (!payment) {
+          // The event's own word that the payment was never captured is
+          // decisive for a top-up, an invoice receipt and an unknown payment too.
+          if (
+            eventPaymentCaptured === false &&
+            mapGatewayRefundStatus(status) !== RefundStatus.FAILED
+          ) {
+            toSettlementCurrency(currency);
+            unmatched = await unrecordedUnmatchedRefund(tx, {
+              gatewayRefundId: refundId,
+              orderId: paymentIntentId,
+              paymentId: null,
+              paymentStatus: null,
+              gatewayPaymentId: providerPaymentId ?? null,
+              capturedGatewayPaymentId: null,
+              amountPaise: amount,
+              severity: "WARN",
+              reason: "the refunded gateway payment was never captured",
+            });
+            return;
+          }
+
           // Fall through to enterprise branches. We need the original
           // provider payment id (`pay_<…>`) to look up org-level rows.
           if (!providerPaymentId) {
@@ -553,16 +831,28 @@ export async function handleRefundCreated(
 
           // --- Enterprise wallet top-up refund ---
           const topUp = await tx.walletTopUp.findFirst({
-            where: { providerPaymentId, status: "CONFIRMED" },
+            where: {
+              gatewayPaymentId: providerPaymentId,
+              status: { in: ["CONFIRMED", "FAILED"] },
+            },
             select: {
               id: true,
+              status: true,
               billingAccountId: true,
               amountPaise: true,
-              providerOrderId: true,
+              clientIdempotencyKey: true,
             },
           });
           if (topUp) {
+            toSettlementCurrency(currency);
             const mapped = mapGatewayRefundStatus(status);
+            // A late capture's credit and refunds are booked together, by its confirm.
+            if (topUp.status === "FAILED") {
+              console.log(
+                `Refund ${refundId} is for late top-up ${topUp.clientIdempotencyKey}; the orphaned-captures sweep books it`,
+              );
+              return;
+            }
             if (mapped === "SUCCEEDED") {
               // The refund-remaining door books the same key first when it issued this refund.
               const booked = await bookTopUpRefund(tx, {
@@ -588,7 +878,7 @@ export async function handleRefundCreated(
           }
 
           // --- Enterprise invoice refund ---
-          const invoice = await tx.organizationInvoice.findFirst({
+          const invoice = await tx.organizationInvoice.findUnique({
             where: { providerPaymentId },
             select: {
               id: true,
@@ -600,6 +890,7 @@ export async function handleRefundCreated(
             },
           });
           if (invoice) {
+            toSettlementCurrency(currency);
             const mapped = mapGatewayRefundStatus(status);
             if (mapped === "SUCCEEDED") {
               // Per-refund idempotency — keyed on the LEDGER JOURNAL, not the
@@ -626,10 +917,10 @@ export async function handleRefundCreated(
               }
 
               // #776 / PR#785 review — mint the GST credit note (Sec 34) for the
-              // refunded invoice. One per gateway refund, idempotent on refundId.
+              // refunded invoice. One per gateway refund, idempotent on gatewayRefundId.
               const { creditNoteId } = await mintInvoiceRefundCreditNote(tx, {
                 invoiceId: invoice.id,
-                refundId,
+                gatewayRefundId: refundId,
                 amountPaise: amount,
                 reason: `Invoice ${invoice.invoiceNumber} refund`,
               });
@@ -660,15 +951,15 @@ export async function handleRefundCreated(
                 .create({
                   data: {
                     organizationId: invoice.organizationId,
-                    actorMembershipId: null,
+                    actorOrgMembershipId: null,
                     category: "INVOICE",
                     action: AUDIT_ACTIONS.INVOICE.INVOICE_REFUNDED,
-                    description: `Invoice ${invoice.invoiceNumber} refunded (${refundId}, ${amount} ${currency})`,
+                    description: `Invoice ${invoice.invoiceNumber} refunded (${formatCurrencyAmount(amount, SETTLEMENT_CURRENCY)})`,
                     details: {
                       invoiceId: invoice.id,
                       refundId,
                       amount,
-                      currency,
+                      currency: SETTLEMENT_CURRENCY,
                       providerPaymentId,
                     },
                   },
@@ -744,7 +1035,7 @@ export async function handleRefundCreated(
           // #813/#812 — the refund references a payment we can't find on ANY path.
           // The common cause is ordering: `refund.created` arrived before the
           // `payment.captured` that creates the Payment row. A plain return ACKs the
-          // event (processed=true/error=null) so it never re-runs; a throw stamps
+          // event (isProcessed=true/error=null) so it never re-runs; a throw stamps
           // error=true which the sweeper skips (it only re-drives error=null) — both
           // are permanent death on Razorpay (no redelivery after a 200). Instead
           // DEFER: the dispatcher skips the mark and the sweeper re-drives
@@ -774,10 +1065,7 @@ export async function handleRefundCreated(
           // #776 — route gateway refunds through the canonical cascade so card/app/cron
           // refunds share ONE engine: earnings + funding-leg + wallet + ledger +
           // booking-utilization + GST credit-note reversal, idempotent on
-          // `Refund.cascadedAt`. This replaces the old earnings-only `refundEarnings`
-          // path, which left the refund ledger posting + leg/wallet reversal undone on
-          // gateway refunds (a divergence from the app/cron paths). The cascade allows
-          // PAID→REFUNDED, so the legacy `forceRefund` override is no longer needed.
+          // `Refund.cascadedAt`. The cascade allows PAID→REFUNDED.
           try {
             await applyRefundCascade(tx, {
               paymentId,
@@ -810,7 +1098,7 @@ export async function handleRefundCreated(
           // transaction. A failure silently left a buyer's credits consumed against
           // a booking they were refunded for, with no actor to retry it. Rethrow
           // for the same reason the cascade above does: reverseCreditsForPayment is
-          // re-entrant (the partial path nets against `restoredAmount`, the full
+          // re-entrant (the partial path nets against `restoredAmountPaise`, the full
           // path deletes the usage row), so rolling back and re-driving is safe and
           // is strictly better than committing a partial refund.
           const restored = await reverseCreditsForPayment(
@@ -825,6 +1113,8 @@ export async function handleRefundCreated(
               `🔄 Reversed ${restored} referral credits for refunded payment ${paymentId}`,
             );
           }
+          // The booking seat is decided once, here, as the refund settles; the revocation sweep drives Stream.
+          await settleRefundSeatTx(tx, refundRowId);
         };
 
         if (existingRefund) {
@@ -859,36 +1149,46 @@ export async function handleRefundCreated(
             if (newStatus === "FAILED") {
               await restoreOwedOnFailedRefund(tx, existingRefund.id);
               await countOwedDriveFailure(tx, existingRefund.id);
-            }
-            if (lateSuccess) {
-              await resettleOwedOnLateSuccess(tx, existingRefund.id);
+              await reportFailedSessionRefund(tx, existingRefund.id);
             }
 
             // Run side effects when transitioning TO SUCCEEDED
             if (newStatus === "SUCCEEDED") {
+              // A row that was once failed gave its owed refund back; no-op otherwise.
+              await resettleOwedOnLateSuccess(tx, existingRefund.id);
+              if (lateSuccess)
+                await holdReleaseForRevivedRefundTx(tx, existingRefund.id);
               await runRefundSideEffects(
                 payment.id,
                 status,
                 existingRefund.id,
                 amount,
-                payment.amount,
+                payment.amountPaise,
               );
               const notification = await notifyRefundProcessed(
                 payment.userId,
                 {
                   ...notificationScope(payment.organizationId),
                   amount,
-                  currency,
+                  currency: SETTLEMENT_CURRENCY,
                   dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
                 },
-                { tx, entityRef: `payment:${payment.id}` },
+                {
+                  tx,
+                  entityRef: `payment:${payment.id}`,
+                  required: refundNoticeOverride(
+                    existingRefund.reason,
+                    payment.userId,
+                  ),
+                },
               );
               stagedNotification = notification?.staged ?? null;
               stagedEmails = await stageRefundProcessedEmail(tx, {
                 userId: payment.userId,
                 paymentId: payment.id,
                 amountPaise: amount,
-                currency,
+                currency: SETTLEMENT_CURRENCY,
+                required: refundNoticeKind(existingRefund.reason) !== null,
               });
             }
           }
@@ -902,7 +1202,7 @@ export async function handleRefundCreated(
         const mappedNewStatus = mapGatewayRefundStatus(status);
         if (
           typeof notes?.reservationId === "string" &&
-          notes.reservationId.length > 0 &&
+          isId(notes.reservationId) &&
           tx.refund.findFirst
         ) {
           const reservation = await tx.refund.findFirst({
@@ -912,13 +1212,20 @@ export async function handleRefundCreated(
               amountPaise: amount,
               refundId: { startsWith: "pending_" },
             },
-            select: { id: true, refundId: true },
+            select: { id: true, refundId: true, reason: true, status: true },
           });
           if (reservation) {
+            // A placeholder already marked FAILED whose refund the gateway now
+            // reports in flight or processed stays the one row for it: a pending
+            // event returns it to PENDING, a success settles it.
+            const revivesFailed =
+              reservation.status === "FAILED" &&
+              (mappedNewStatus === "PENDING" ||
+                mappedNewStatus === "SUCCEEDED");
             const claimed = await tx.refund.updateMany({
               where: {
                 id: reservation.id,
-                status: "PENDING",
+                status: revivesFailed ? "FAILED" : "PENDING",
                 refundId: reservation.refundId,
               },
               data: {
@@ -931,31 +1238,45 @@ export async function handleRefundCreated(
               if (mappedNewStatus === "FAILED") {
                 await restoreOwedOnFailedRefund(tx, reservation.id);
                 await countOwedDriveFailure(tx, reservation.id);
+                await reportFailedSessionRefund(tx, reservation.id);
               }
+              // A late success takes its given-back owed refund off first; the hold then reads what is left.
+              if (mappedNewStatus === "SUCCEEDED")
+                await resettleOwedOnLateSuccess(tx, reservation.id);
+              if (revivesFailed)
+                await holdReleaseForRevivedRefundTx(tx, reservation.id);
               if (mappedNewStatus === "SUCCEEDED") {
                 await runRefundSideEffects(
                   payment.id,
                   status,
                   reservation.id,
                   amount,
-                  payment.amount,
+                  payment.amountPaise,
                 );
                 const notification = await notifyRefundProcessed(
                   payment.userId,
                   {
                     ...notificationScope(payment.organizationId),
                     amount,
-                    currency,
+                    currency: SETTLEMENT_CURRENCY,
                     dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
                   },
-                  { tx, entityRef: `payment:${payment.id}` },
+                  {
+                    tx,
+                    entityRef: `payment:${payment.id}`,
+                    required: refundNoticeOverride(
+                      reservation.reason,
+                      payment.userId,
+                    ),
+                  },
                 );
                 stagedNotification = notification?.staged ?? null;
                 stagedEmails = await stageRefundProcessedEmail(tx, {
                   userId: payment.userId,
                   paymentId: payment.id,
                   amountPaise: amount,
-                  currency,
+                  currency: SETTLEMENT_CURRENCY,
+                  required: refundNoticeKind(reservation.reason) !== null,
                 });
               }
               return;
@@ -976,17 +1297,96 @@ export async function handleRefundCreated(
           return;
         }
 
-        // Create new refund record
+        // A refund made at the gateway after a loss took the rest: the sale bears what it has left, the rest is taken twice.
+        const live = await tx.payment.findUniqueOrThrow({
+          where: { id: payment.id },
+          select: {
+            amountPaise: true,
+            refunds: {
+              select: {
+                id: true,
+                status: true,
+                amountPaise: true,
+                cascadedAt: true,
+                deletedAt: true,
+                metadata: true,
+              },
+            },
+            disputes: {
+              select: {
+                id: true,
+                disputeId: true,
+                status: true,
+                amountPaise: true,
+                deductedAmountPaise: true,
+                decidedAt: true,
+              },
+            },
+          },
+        });
+        const { appliedPaise, takenTwicePaise } = splitOnSale(
+          live.amountPaise,
+          takenOffPaise(live),
+          amount,
+        );
+        const loss = takenTwicePaise > 0 ? latestLoss(live.disputes) : null;
+        if (loss) {
+          // A refund still pending has moved no money: its success or failure decides.
+          if (mappedNewStatus !== "SUCCEEDED") {
+            console.log(
+              `⏳ Refund ${refundId} is pending at the gateway after a loss took the sale; its outcome decides`,
+            );
+            return;
+          }
+          if (appliedPaise === 0) {
+            await raiseLateRefund(tx, {
+              disputeRowId: loss.id,
+              disputeId: loss.disputeId,
+              paymentId: payment.id,
+              refundId,
+              takenTwicePaise,
+              message: `Gateway refund ${refundId} on order ${payment.paymentIntent} was not booked: the bank already took this payment back on a lost dispute, so the refund returned money twice. Ask Razorpay to reverse the refund or return the chargeback.`,
+            });
+            unmatched = await unrecordedUnmatchedRefund(tx, {
+              gatewayRefundId: refundId,
+              orderId: payment.paymentIntent,
+              paymentId: payment.id,
+              paymentStatus: payment.paymentStatus,
+              gatewayPaymentId: providerPaymentId ?? null,
+              capturedGatewayPaymentId: payment.gatewayPaymentId,
+              amountPaise: amount,
+              severity: "WARN",
+              reason:
+                "the bank already took this payment back on a lost dispute, so the refund returned money twice. Ask Razorpay to reverse the refund or return the chargeback",
+            });
+            return;
+          }
+          await raiseLateRefund(tx, {
+            disputeRowId: loss.id,
+            disputeId: loss.disputeId,
+            paymentId: payment.id,
+            refundId,
+            takenTwicePaise,
+            message: lateRefundMessage(
+              loss.disputeId,
+              refundId,
+              takenTwicePaise,
+            ),
+          });
+        }
+        // Only the part the sale can still bear is booked; the row keeps what the gateway paid.
+        const bookedPaise = loss ? appliedPaise : amount;
+
         const createdRefund = await tx.refund.create({
           data: {
-            amountPaise: amount,
-            // #781 §A — gateway hands back a free-form ISO code; an unsupported
-            // one throws here and dead-letters the event rather than booking it.
-            currency: toCurrencyEnum(currency),
+            amountPaise: bookedPaise,
             status: mappedNewStatus,
             refundId,
             paymentGateway: PaymentGateway.RAZORPAY,
             paymentId: payment.id,
+            ...(bookedPaise < amount && {
+              metadata: { gatewayAmountPaise: amount },
+            }),
           },
           select: { id: true },
         });
@@ -998,8 +1398,8 @@ export async function handleRefundCreated(
           payment.id,
           status,
           createdRefund.id,
-          amount,
-          payment.amount,
+          bookedPaise,
+          payment.amountPaise,
         );
 
         if (mappedNewStatus === "SUCCEEDED") {
@@ -1013,7 +1413,7 @@ export async function handleRefundCreated(
               // page is not readable by a LEARNER whose booking was org-sponsored.
               ...notificationScope(payment.organizationId),
               amount,
-              currency,
+              currency: SETTLEMENT_CURRENCY,
               // #1527 — was a bare `/dashboard` router bounce; the recipient is
               // always the payer.
               dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
@@ -1028,7 +1428,7 @@ export async function handleRefundCreated(
             userId: payment.userId,
             paymentId: payment.id,
             amountPaise: amount,
-            currency,
+            currency: SETTLEMENT_CURRENCY,
           });
         }
       },
@@ -1039,6 +1439,7 @@ export async function handleRefundCreated(
       },
     ),
   );
+  if (unmatched) await recordUnmatchedRefundEvent(unmatched);
   await attemptStaged(stagedNotification);
   await attemptStagedEmails(
     stagedEmails,
@@ -1076,7 +1477,7 @@ async function placeDisputeHolds(
 
   const hold = { reason: EarningsHoldReason.DISPUTE, sourceRef: disputeRowId };
   const consultantIds = (
-    await tx.consultantEarnings.findMany({
+    await tx.expertEarnings.findMany({
       where: { paymentId, status: { in: DISPUTE_HOLDABLE } },
       select: { id: true },
     })
@@ -1097,6 +1498,55 @@ async function placeDisputeHolds(
   return { consultant: consultant.length, org: org.length };
 }
 
+/** A dispute event the handlers did not adopt; their transaction returns it and changes nothing. */
+interface UnadoptedDisputeEvent {
+  severity: "ERROR" | "WARN";
+  dispute: {
+    id: string;
+    disputeId: string;
+    paymentId: string;
+    status: DisputeStatus;
+  };
+  incomingStatus: string;
+  phase: string | null;
+}
+
+/**
+ * Records an unadopted dispute event after its transaction commits, once per
+ * webhook delivery: a stuck-event re-drive of the same delivery adds nothing.
+ * Strict, so a failed insert fails the delivery and the re-drive records it.
+ */
+async function recordUnadoptedDisputeEvent(
+  event: UnadoptedDisputeEvent,
+  webhookEventId: string | null,
+): Promise<void> {
+  const { dispute, incomingStatus, phase } = event;
+  const correlationId = webhookEventId ?? `dispute:${dispute.disputeId}`;
+  if (webhookEventId) {
+    const recorded = await prisma.systemEvent.findFirst({
+      where: { category: "razorpay_webhook", correlationId },
+      select: { id: true },
+    });
+    if (recorded) return;
+  }
+  const inPhase = phase ? ` in phase ${phase}` : "";
+  await recordSystemEvent({
+    strict: true,
+    category: "razorpay_webhook",
+    severity: event.severity,
+    message: `Dispute ${dispute.disputeId} is ${dispute.status} but the gateway sent "${incomingStatus}"${inPhase}; its status and money were left unchanged`,
+    context: {
+      disputeId: dispute.disputeId,
+      paymentId: dispute.paymentId,
+      disputeRowId: dispute.id,
+      storedStatus: dispute.status,
+      incomingStatus,
+      phase,
+    },
+    correlationId,
+  });
+}
+
 /**
  * Handle dispute created event
  */
@@ -1104,13 +1554,21 @@ export async function handleDisputeCreated(
   disputeId: string,
   chargeId: string,
   amount: number,
-  currency: string,
+  currency: string | undefined,
   reason: string,
   status: string,
-  dueBy: number | null,
+  dueAt: number | null,
   isChargeRefundable: boolean,
-  options?: { isRedrive?: boolean },
+  options?: {
+    isRedrive?: boolean;
+    phase?: string | null;
+    webhookEventId?: string | null;
+    /** Razorpay's `amount_deducted`, read when the dispute is first seen already decided. */
+    amountDeductedPaise?: number | null;
+  },
 ) {
+  // Any currency but INR dead-letters before a deferral is chosen or an INR row is written.
+  toSettlementCurrency(currency);
   const gateway = PaymentGateway.RAZORPAY;
   const razorpayClient = getRazorpayClient();
   let resolvedPaymentIntent: string | undefined;
@@ -1149,9 +1607,15 @@ export async function handleDisputeCreated(
 
   let stagedNotification: StagedTrigger | null = null;
   let stagedDisputeEmails: StagedRecipientEmail[] = [];
+  let stagedFreeze: StagedFreezeNotices | null = null;
+  let unadopted: UnadoptedDisputeEvent | null = null;
+  let firstSeenSettlement: DisputeVerdictSettlement | null = null;
   const result = await withSerializableRetry(() => {
     stagedNotification = null;
     stagedDisputeEmails = [];
+    stagedFreeze = null;
+    unadopted = null;
+    firstSeenSettlement = null;
     return prisma.$transaction(
       async (tx) => {
         const payment = await tx.payment.findFirst({
@@ -1178,7 +1642,44 @@ export async function handleDisputeCreated(
         });
 
         if (existingDispute) {
-          console.log(`Dispute ${disputeId} already exists`);
+          const phase = options?.phase ?? null;
+          if (
+            isTerminalDisputeChange(
+              existingDispute.status,
+              mapDisputeStatus(status),
+              phase,
+            )
+          ) {
+            unadopted = {
+              severity: "ERROR",
+              dispute: existingDispute,
+              incomingStatus: status,
+              phase,
+            };
+          } else {
+            console.log(`Dispute ${disputeId} already exists`);
+            const filled = await fillUnrecordedDeduction(
+              tx,
+              {
+                ...existingDispute,
+                payment: { amountPaise: payment.amountPaise },
+              },
+              mapDisputeStatus(status),
+              options?.amountDeductedPaise ?? null,
+            );
+            if (filled?.kind === "settled") {
+              firstSeenSettlement = filled.settlement;
+            }
+          }
+          // A dispute that still keeps its booking frozen has the freeze applied
+          // when met again; a plan already paused finds its mark and is told nothing.
+          if (disputeKeepsBookingFrozen(existingDispute)) {
+            stagedFreeze = await freezePlanForDispute(tx, {
+              paymentId: payment.id,
+              disputeRowId: existingDispute.id,
+              now: new Date(),
+            });
+          }
           return;
         }
 
@@ -1191,15 +1692,32 @@ export async function handleDisputeCreated(
             `Unknown dispute status "${status}" for ${disputeId} — defaulting to NEEDS_RESPONSE`,
           );
         }
+        // A loss is recorded only with its ledger reversal: with no journal to reverse, nothing is written and the event waits.
+        const deducted = options?.amountDeductedPaise ?? null;
+        if (
+          createdStatus !== null &&
+          mayTakeMoneyBack(createdStatus, deducted) &&
+          (await lacksJournalToReverse(tx, payment))
+        ) {
+          return new DeferSignal(
+            `${DISPUTE_BEFORE_JOURNAL}:${disputeId}:${payment.id}`,
+          );
+        }
         const created = await tx.dispute.create({
           data: {
             amountPaise: amount,
-            currency: toCurrencyEnum(currency),
+            // What the bank took rides the write that records a dispute already decided.
+            deductedAmountPaise: recordedDeductionPaise(
+              createdStatus ?? "NEEDS_RESPONSE",
+              amount,
+              deducted,
+            ),
             reason,
             status: createdStatus ?? "NEEDS_RESPONSE",
+            ...decidedStamp(createdStatus ?? "NEEDS_RESPONSE"),
             disputeId,
             paymentGateway: gateway,
-            dueBy: dueBy ? new Date(dueBy * 1000) : null,
+            dueAt: dueAt ? new Date(dueAt * 1000) : null,
             isChargeRefundable,
             paymentId: payment.id,
           },
@@ -1208,6 +1726,45 @@ export async function handleDisputeCreated(
         console.log(
           `✅ Dispute ${disputeId} created for payment ${payment.id}`,
         );
+
+        if (TERMINAL_DISPUTE_STATUSES.has(created.status)) {
+          // First seen already decided: recorded, settled and announced as decided in this one transaction.
+          if (mayTakeMoneyBack(created.status, deducted)) {
+            // The loss reverses held shares, so the holds and the payout cancellation come first.
+            await placeDisputeHolds(tx, payment.id, created.id, disputeId);
+            firstSeenSettlement = await settleDisputeVerdict(
+              tx,
+              {
+                id: created.id,
+                disputeId,
+                amountPaise: amount,
+                paymentId: payment.id,
+                payment: { amountPaise: payment.amountPaise },
+              },
+              created.status,
+              deducted,
+            );
+          }
+          // With no figure yet the booking is frozen as it would have been while open.
+          if (disputeKeepsBookingFrozen(created)) {
+            stagedFreeze = await freezePlanForDispute(tx, {
+              paymentId: payment.id,
+              disputeRowId: created.id,
+              now: new Date(),
+            });
+          }
+          const outcomeNotice = await stageDisputeUpdatedNotification(
+            tx,
+            { paymentId: payment.id, amountPaise: amount, reason },
+            created.status,
+            created.status,
+            disputeId,
+            dueAt,
+          );
+          stagedNotification = outcomeNotice.notification;
+          stagedDisputeEmails = outcomeNotice.emails;
+          return;
+        }
 
         const held = await placeDisputeHolds(
           tx,
@@ -1221,13 +1778,20 @@ export async function handleDisputeCreated(
           );
         }
 
+        // Recorded live: the plan the payment bought is frozen in this transaction.
+        stagedFreeze = await freezePlanForDispute(tx, {
+          paymentId: payment.id,
+          disputeRowId: created.id,
+          now: new Date(),
+        });
+
         const dashboardUrl = `${getAppUrl()}${goHref("client", "payments")}`;
         const notifications = await notifyDisputeCreated(
           [payment.userId],
           {
             disputeId,
             amount,
-            currency,
+            currency: SETTLEMENT_CURRENCY,
             reason,
             status: createdStatus ?? "NEEDS_RESPONSE",
             dashboardUrl,
@@ -1237,7 +1801,7 @@ export async function handleDisputeCreated(
         stagedNotification = notifications?.[0]?.staged ?? null;
         if (
           typeof tx.user?.findMany === "function" &&
-          typeof tx.failedEmail?.create === "function"
+          typeof tx.emailOutbox?.create === "function"
         ) {
           stagedDisputeEmails = await stageDisputeNoticeEmail(tx, {
             userId: payment.userId,
@@ -1245,9 +1809,9 @@ export async function handleDisputeCreated(
             paymentId: payment.id,
             kind: "OPENED",
             amountPaise: amount,
-            currency,
+            currency: SETTLEMENT_CURRENCY,
             reason,
-            respondBy: dueBy ? new Date(dueBy * 1000) : null,
+            respondBy: dueAt ? new Date(dueAt * 1000) : null,
             dashboardUrl,
           });
         }
@@ -1259,11 +1823,25 @@ export async function handleDisputeCreated(
       },
     );
   });
+  if (unadopted) {
+    await recordUnadoptedDisputeEvent(
+      unadopted,
+      options?.webhookEventId ?? null,
+    );
+  }
   if (result instanceof DeferSignal && !options?.isRedrive) {
+    const [reason, , paymentId] = result.reason.split(":");
+    const noJournal = reason === DISPUTE_BEFORE_JOURNAL;
     await recordSystemErrorSafe({
       category: "razorpay_webhook",
-      summary: `CRITICAL_DISPUTE_UNLINKED: no Payment matched dispute ${disputeId} (${chargeId})`,
-      err: new Error("Payment not found for dispute"),
+      summary: noJournal
+        ? `CRITICAL_DISPUTE_UNSETTLED: dispute ${disputeId} (${chargeId}) was first seen already lost and payment ${paymentId} has no booking journal to reverse; nothing was recorded and the event is retried`
+        : `CRITICAL_DISPUTE_UNLINKED: no Payment matched dispute ${disputeId} (${chargeId})`,
+      err: new Error(
+        noJournal
+          ? "Booking journal not found for dispute"
+          : "Payment not found for dispute",
+      ),
       context: { disputeId, chargeId, amount },
     });
   }
@@ -1275,7 +1853,290 @@ export async function handleDisputeCreated(
       EMAIL_BUDGET_MS.WEBHOOK,
     ),
   ]);
+  if (stagedFreeze) await flushFreezeNotices(stagedFreeze);
+  await reportFirstSeenSettlement(firstSeenSettlement);
   return result;
+}
+
+/**
+ * A replay of the status a decided dispute already holds fills the deduction
+ * it never recorded, by compare-and-set on the missing figure; a figure once
+ * stored is never replaced. The fill that wins a verdict against the platform
+ * runs its settlement on that figure in the same transaction, once, and makes
+ * the refund owed on the payment due. A dispute an earlier runtime already
+ * settled (no decision stamp, or its chargeback journal posted) is only given
+ * its figure: nothing is settled again, and a figure other than the amount it
+ * booked raises one needs-human finding. Null when nothing was filled.
+ */
+async function fillUnrecordedDeduction(
+  tx: Tx,
+  dispute: DisputeSettlementInput & {
+    status: DisputeStatus;
+    deductedAmountPaise: number | null;
+    decidedAt: Date | null;
+    updatedAt: Date;
+  },
+  replayedStatus: DisputeStatus | null,
+  reportedPaise: number | null,
+): Promise<
+  | { kind: "settled"; settlement: DisputeVerdictSettlement }
+  | { kind: "recorded" }
+  | null
+> {
+  if (
+    replayedStatus !== dispute.status ||
+    !TERMINAL_DISPUTE_STATUSES.has(dispute.status) ||
+    dispute.deductedAmountPaise !== null
+  ) {
+    return null;
+  }
+  const figure = recordedDeductionPaise(
+    dispute.status,
+    dispute.amountPaise,
+    reportedPaise,
+  );
+  if (figure === null) return null;
+  const settledEarlier = await earlierSettlementOf(tx, dispute);
+  const filled = await tx.dispute.updateMany({
+    where: {
+      id: dispute.id,
+      status: dispute.status,
+      deductedAmountPaise: null,
+    },
+    data: {
+      deductedAmountPaise: figure,
+      ...(dispute.decidedAt ? {} : { decidedAt: dispute.updatedAt }),
+    },
+  });
+  if (filled.count !== 1) return null;
+  // A verdict in the platform's favour was settled when it was recorded.
+  if (dispute.status === "WON" || dispute.status === "WARNING_CLOSED") {
+    return { kind: "recorded" };
+  }
+  if (settledEarlier) {
+    if (settledEarlier.bookedPaise !== figure) {
+      await recordSystemEvent({
+        db: tx,
+        strict: true,
+        category: "PAYMENT",
+        severity: "WARN",
+        message: `Dispute ${dispute.disputeId} was settled earlier ${earlierBookingCopy(settledEarlier.bookedPaise)}, and the bank reports it took ${formatCurrencyAmount(figure, "INR")}. Nothing was settled again: check the payment's refunds before posting any difference through the money doors.`,
+        context: {
+          disputeRowId: dispute.id,
+          disputeId: dispute.disputeId,
+          paymentId: dispute.paymentId,
+          bookedPaise: settledEarlier.bookedPaise,
+          figurePaise: figure,
+        },
+        correlationId: `${DISPUTE_FIGURE_MISMATCH_PREFIX}${dispute.id}`,
+      });
+    }
+    if (reportedPaise !== null) {
+      await raiseOverDeduction(tx, {
+        disputeRowId: dispute.id,
+        disputeId: dispute.disputeId,
+        paymentId: dispute.paymentId,
+        deductedPaise: reportedPaise,
+        disputedPaise: dispute.amountPaise,
+      });
+    }
+    await makeOwedRefundDue(tx, dispute.paymentId);
+    return { kind: "recorded" };
+  }
+  const settlement = await settleDisputeOnFigure(
+    tx,
+    dispute,
+    dispute.status,
+    figure,
+    reportedPaise,
+  );
+  await makeOwedRefundDue(tx, dispute.paymentId);
+  return { kind: "settled", settlement };
+}
+
+/**
+ * The settlement an earlier runtime already wrote for a decided dispute, read
+ * from what it left: a verdict written before the decision stamp existed was
+ * always settled with it, and a chargeback journal is only ever posted by a
+ * settlement. A deferred verdict carries the stamp and posts no journal. The
+ * booked amount is the journal's, or 0 for a closure settled as won.
+ */
+async function earlierSettlementOf(
+  tx: Tx,
+  dispute: { disputeId: string; status: DisputeStatus; decidedAt: Date | null },
+): Promise<{ bookedPaise: number | null } | null> {
+  const journal = await tx.ledgerTransaction.findUnique({
+    where: { idempotencyKey: `chargeback:${dispute.disputeId}` },
+    select: { entries: { select: { direction: true, amountPaise: true } } },
+  });
+  if (journal) {
+    return {
+      bookedPaise: journal.entries
+        .filter((e) => e.direction === "CREDIT")
+        .reduce((sum, e) => sum + Number(e.amountPaise), 0),
+    };
+  }
+  if (dispute.decidedAt !== null) return null;
+  return { bookedPaise: dispute.status === "CLOSED" ? 0 : null };
+}
+
+/** How an earlier settlement booked a dispute, for its mismatch finding. */
+function earlierBookingCopy(bookedPaise: number | null): string {
+  if (bookedPaise === null) return "with no chargeback journal";
+  if (bookedPaise === 0) return "as won, with nothing taken";
+  return `with a chargeback journal of ${formatCurrencyAmount(bookedPaise, "INR")}, net of any refund already made on the payment`;
+}
+
+/** Why an operator's figure for a dispute was not recorded. */
+export class DisputeDeductionRefusal extends Error {
+  constructor(
+    readonly code:
+      | "NOT_FOUND"
+      | "NOT_AWAITING_FIGURE"
+      | "FIGURE_ALREADY_RECORDED"
+      | "INVALID_FIGURE",
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = "DisputeDeductionRefusal";
+  }
+}
+
+/**
+ * An operator records what the bank took on a dispute decided against the
+ * platform with no figure, read from the gateway's dashboard: the same fill
+ * and settlement as a replay, through the same compare-and-set, so a webhook
+ * that records it first wins and this one is refused.
+ */
+export async function recordDisputeDeductionTx(
+  tx: Tx,
+  disputeRowId: string,
+  figurePaise: number,
+): Promise<{
+  deductedAmountPaise: number;
+  settlement: DisputeVerdictSettlement;
+}> {
+  const dispute = await tx.dispute.findUnique({
+    where: { id: disputeRowId },
+    include: { payment: { select: { id: true, amountPaise: true } } },
+  });
+  if (!dispute) {
+    throw new DisputeDeductionRefusal("NOT_FOUND", "Dispute not found", 404);
+  }
+  // Settled against the platform with no figure, whichever runtime decided it.
+  const awaitsFigure =
+    (dispute.status === "LOST" ||
+      dispute.status === "CHARGE_REFUNDED" ||
+      dispute.status === "CLOSED") &&
+    dispute.deductedAmountPaise === null;
+  if (!awaitsFigure) {
+    throw new DisputeDeductionRefusal(
+      dispute.deductedAmountPaise === null
+        ? "NOT_AWAITING_FIGURE"
+        : "FIGURE_ALREADY_RECORDED",
+      dispute.deductedAmountPaise === null
+        ? "This dispute is not decided against us with a missing amount."
+        : "The amount the bank took is already recorded for this dispute.",
+      409,
+    );
+  }
+  if (
+    !Number.isSafeInteger(figurePaise) ||
+    figurePaise < 0 ||
+    figurePaise > dispute.amountPaise ||
+    (figurePaise === 0 && dispute.status !== "CLOSED")
+  ) {
+    throw new DisputeDeductionRefusal(
+      "INVALID_FIGURE",
+      dispute.status === "CLOSED"
+        ? "Enter what the bank took, from 0 up to the disputed amount."
+        : "A lost dispute took money: enter what the bank took, above 0 and up to the disputed amount.",
+      400,
+    );
+  }
+  const filled = await fillUnrecordedDeduction(
+    tx,
+    dispute,
+    dispute.status,
+    figurePaise,
+  );
+  if (!filled) {
+    throw new DisputeDeductionRefusal(
+      "FIGURE_ALREADY_RECORDED",
+      "The amount the bank took was recorded meanwhile; nothing more was settled.",
+      409,
+    );
+  }
+  return {
+    deductedAmountPaise: figurePaise,
+    settlement:
+      filled.kind === "settled"
+        ? filled.settlement
+        : noMismatch(NO_CLAWBACK_PAGE),
+  };
+}
+
+/** The deferral of a dispute first seen lost whose payment has no booking journal yet. */
+const DISPUTE_BEFORE_JOURNAL = "dispute_before_booking_journal";
+
+/** True when a loss on this payment reverses its booking journal and none is posted. */
+async function lacksJournalToReverse(
+  tx: Tx,
+  payment: { id: string; organizationId: string | null },
+): Promise<boolean> {
+  // An org-rail payment's loss is charged to its funder, not reversed from the journal.
+  const orgRailLegs = payment.organizationId
+    ? await tx.paymentLeg.count({
+        where: {
+          paymentId: payment.id,
+          source: { in: [...ORG_RAIL_LEG_SOURCES] },
+        },
+      })
+    : 0;
+  if (orgRailLegs > 0) return false;
+  const booking = await tx.ledgerTransaction.findUnique({
+    where: { idempotencyKey: `booking:${payment.id}` },
+    select: { entries: { select: { id: true }, take: 1 } },
+  });
+  return !booking || booking.entries.length === 0;
+}
+
+/** A verdict that takes, or may yet take, the disputed money back: a loss, or a closure with a deduction or none reported. */
+function mayTakeMoneyBack(
+  verdict: DisputeStatus,
+  amountDeductedPaise: number | null,
+): boolean {
+  if (verdict === "LOST" || verdict === "CHARGE_REFUNDED") return true;
+  return (
+    verdict === "CLOSED" &&
+    (amountDeductedPaise === null || amountDeductedPaise > 0)
+  );
+}
+
+/** After the transaction that settled a first-seen verdict commits; a parameter so TS's narrowing cannot see the closure. */
+async function reportFirstSeenSettlement(
+  settlement: DisputeVerdictSettlement | null,
+): Promise<void> {
+  if (settlement?.deductionMismatch) {
+    await recordDeductionMismatch(settlement.deductionMismatch);
+  }
+  if (settlement?.consultantClawbackPage) {
+    reportConsultantClawbackPage(settlement.consultantClawbackPage);
+  }
+}
+
+/** Pages operations about paid shares a lost dispute booked as receivables; after the settlement commits. */
+export function reportConsultantClawbackPage(
+  page: NonNullable<LostDisputeSettlement["consultantClawbackPage"]>,
+): void {
+  void recordSystemErrorSafe({
+    organizationId: null,
+    category: "PAYOUT",
+    summary: `Chargeback clawback needed: ${page.earnings} PAID consultant earning(s) on dispute ${page.disputeId} — ${page.amountPaise} paise auto-booked as receivable(s) ${page.clawbackKeys.join(", ") || "none — collect by hand"}. The gross share reversed is ${page.grossReversedPaise} paise; the receivable is NET of TDS because the transfer was net, so collect the NET figure and do not pursue the withheld tax (it is reversed separately by recordTdsReversal).`,
+    err: new Error("CONSULTANT_PAID_EARNING_CLAWBACK"),
+    context: { ...page },
+  });
 }
 
 /** The dispute a settlement acts on: the row id keys its holds and receivables. */
@@ -1284,7 +2145,7 @@ export interface DisputeSettlementInput {
   disputeId: string;
   amountPaise: number;
   paymentId: string;
-  payment: { amount: number };
+  payment: { amountPaise: number };
 }
 
 export interface LostDisputeSettlement {
@@ -1328,7 +2189,7 @@ async function releaseDisputeHolds(
     sourceRef: dispute.id,
   };
   const consultantIds = (
-    await tx.consultantEarnings.findMany({
+    await tx.expertEarnings.findMany({
       where: { paymentId: dispute.paymentId },
       select: { id: true },
     })
@@ -1362,10 +2223,50 @@ export async function settleWonDispute(
   return NO_CLAWBACK_PAGE;
 }
 
+/** What the payment's other settled facts have taken off the sale before this loss (`takenOffPaise`). */
+async function takenBeforeLossPaise(
+  tx: Tx,
+  dispute: DisputeSettlementInput,
+): Promise<number> {
+  const refunds = await tx.refund.findMany({
+    where: {
+      paymentId: dispute.paymentId,
+      status: "SUCCEEDED",
+      cascadedAt: { not: null },
+      deletedAt: null,
+    },
+    select: {
+      id: true,
+      status: true,
+      amountPaise: true,
+      cascadedAt: true,
+      deletedAt: true,
+      metadata: true,
+    },
+  });
+  const disputes = await tx.dispute.findMany({
+    where: { paymentId: dispute.paymentId, id: { not: dispute.id } },
+    select: {
+      id: true,
+      status: true,
+      amountPaise: true,
+      deductedAmountPaise: true,
+      decidedAt: true,
+    },
+  });
+  return takenOffPaise({ refunds, disputes });
+}
+
 /**
- * LOST / CHARGE_REFUNDED: reverse `lostAmountPaise / payment.amount` of every
- * share, then release this dispute's hold, so a partial loss leaves the rest
- * payable. A share goes REFUNDED only once its whole amount is reversed.
+ * LOST / CHARGE_REFUNDED: a loss counts in full up to what is left of the sale
+ * (`takenOffPaise`, from settled facts only), never above the disputed amount; that one figure reverses
+ * its fraction of `payment.amountPaise` from every share on integers, sizes the
+ * chargeback journal and the credit notes, then this dispute's hold is
+ * released, so a partial loss leaves the rest payable. What the bank took
+ * beyond it never falls on the sale: it is raised once for a person to recover
+ * from the gateway. A plan's tranches bear the fraction of their sold total in
+ * the refund order (`allocateCycleClawback`): undelivered first, paid last. A
+ * share goes REFUNDED only once its whole amount is reversed.
  * Callers run it once, on the CAS that moves the dispute to its verdict.
  */
 export async function settleLostDispute(
@@ -1374,10 +2275,29 @@ export async function settleLostDispute(
   lostAmountPaise: number,
 ): Promise<LostDisputeSettlement> {
   const { disputeId } = dispute;
-  const lostPaise = Math.max(0, lostAmountPaise);
-  if (lostPaise === 0) {
+  const lostPaise = Math.min(Math.max(0, lostAmountPaise), dispute.amountPaise);
+  if (lostPaise <= 0) {
     await releaseDisputeHolds(tx, dispute);
     return NO_CLAWBACK_PAGE;
+  }
+  const takenBeforePaise = await takenBeforeLossPaise(tx, dispute);
+  const { appliedPaise: salePaise } = splitOnSale(
+    dispute.payment.amountPaise,
+    takenBeforePaise,
+    lostPaise,
+  );
+  const reversedBeforePaise = Math.min(
+    dispute.payment.amountPaise,
+    takenBeforePaise,
+  );
+  if (lostPaise > salePaise) {
+    await raiseTakenTwice(tx, {
+      disputeRowId: dispute.id,
+      disputeId: dispute.disputeId,
+      paymentId: dispute.paymentId,
+      lostPaise,
+      salePaise,
+    });
   }
   let consultantClawbackPage: LostDisputeSettlement["consultantClawbackPage"] =
     null;
@@ -1390,35 +2310,42 @@ export async function settleLostDispute(
       },
     })) > 0;
 
-  // Floored per share and capped at what is left to reverse.
-  const prorationFactor =
-    dispute.payment.amount > 0
-      ? Math.min(lostPaise / dispute.payment.amount, 1)
-      : 1;
+  // A share's rounded part of the sale reversed once this loss lands, less what it already gave back, so split losses and refunds round as one.
+  const shareTarget = (sharePaise: number, alreadyPaise: number): number =>
+    Math.max(
+      0,
+      (dispute.payment.amountPaise > 0
+        ? prorate(
+            sharePaise,
+            reversedBeforePaise + salePaise,
+            dispute.payment.amountPaise,
+          )
+        : sharePaise) - alreadyPaise,
+    );
 
-  const lostConsultantEarnings = await tx.consultantEarnings.findMany({
+  // Every share of the payment: a plan's tranche shares as sold size its loss, reversed ones included.
+  const consultantEarnings = await tx.expertEarnings.findMany({
+    // Nothing left of the sale reverses no share.
     where: {
       paymentId: dispute.paymentId,
-      status: { in: LOST_REVERSIBLE },
+      ...(salePaise > 0 ? {} : { id: { in: [] } }),
     },
     select: {
       id: true,
-      consultantSharePaise: true,
-      refundedShareAmount: true,
-      consultantProfileId: true,
+      expertSharePaise: true,
+      refundedSharePaise: true,
+      expertProfileId: true,
       payoutId: true,
       status: true,
-      // Only a COMPLETED payout has cash to claw back; gross `amount` and
-      // `tdsDeducted` scale the recovery to NET.
-      payout: {
-        select: {
-          status: true,
-          amount: true,
-          tdsDeducted: true,
-        },
-      },
+      cycleOrdinal: true,
+      holdUntilAt: true,
+      // Only a COMPLETED payout has cash to claw back.
+      payout: { select: { status: true } },
     },
   });
+  const lostConsultantEarnings = consultantEarnings.filter((e) =>
+    LOST_REVERSIBLE.includes(e.status),
+  );
   let consultantManualRecoveryPaise = 0; // NET auto-booked (what we can actually collect)
   let consultantGrossReversedPaise = 0; // GROSS share reversed (earnings, not cash)
   let consultantManualRecoveryCount = 0;
@@ -1426,38 +2353,51 @@ export async function settleLostDispute(
   // sharing a batch payout share one `clawback:<dispute>:<payout>` key.
   const consultantClawbacks = new Map<
     string,
-    { consultantProfileId: string; amountPaise: number }
+    { expertProfileId: string; amountPaise: number }
   >();
   const consultantClawbackKeys: string[] = [];
+  // A plan's tranches bear their sold total's target less what they already bear, unpaid first, so the order of losses never changes the sum.
+  const trancheRows = consultantEarnings.filter(
+    (e) => typeof e.cycleOrdinal === "number",
+  );
+  const trancheAbsorb = new Map(
+    allocateCycleClawback(
+      lostConsultantEarnings.filter((e) => typeof e.cycleOrdinal === "number"),
+      shareTarget(
+        trancheRows.reduce((total, e) => total + e.expertSharePaise, 0),
+        trancheRows.reduce((total, e) => total + e.refundedSharePaise, 0),
+      ),
+    ).map((a) => [a.id, a.absorbPaise] as const),
+  );
   for (const earning of lostConsultantEarnings) {
     const { reversedPaise: reversalNow } = await applyCappedEarningReversal(
       tx,
       earning,
-      Math.floor(earning.consultantSharePaise * prorationFactor),
+      typeof earning.cycleOrdinal === "number"
+        ? (trancheAbsorb.get(earning.id) ?? 0)
+        : shareTarget(earning.expertSharePaise, earning.refundedSharePaise),
+      { cause: "CHARGEBACK", disputeId: dispute.id },
       LOST_REVERSIBLE,
     );
     const consultantReversalApplied = reversalNow > 0;
 
     // Withholding deposited against a charged-back sale nets out of the next
     // return; the helper's dedup cap stops a double reversal after a refund.
-    if (earning.payoutId && consultantReversalApplied) {
-      await recordTdsReversal(tx, {
-        payoutId: earning.payoutId,
-        consultantProfileId: earning.consultantProfileId,
-        earningsId: earning.id,
-        refundAmountPaise: lostPaise,
-        paymentAmountPaise: dispute.payment.amount,
-      });
-    }
+    const tdsBack =
+      earning.payoutId && consultantReversalApplied
+        ? await recordTdsReversal(tx, {
+            payoutId: earning.payoutId,
+            expertProfileId: earning.expertProfileId,
+            earning: { id: earning.id, reversedSharePaise: reversalNow },
+          })
+        : null;
 
-    // A PAID share already left in a COMPLETED payout: book the NET
-    // (amount - tdsDeducted) as a receivable; the withheld tax is
-    // reversed separately by recordTdsReversal.
-    const payoutGross = Number(earning.payout?.amount ?? 0);
-    const payoutTds = Number(earning.payout?.tdsDeducted ?? 0);
-    const netFraction =
-      payoutGross > 0 ? Math.max(0, 1 - payoutTds / payoutGross) : 1;
-    const netClawbackPaise = Math.floor(reversalNow * netFraction);
+    // A PAID share already left in a COMPLETED payout: the receivable is the
+    // share reversed less the tax given back on it.
+    const netClawbackPaise = Math.max(
+      0,
+      reversalNow - (tdsBack?.reversedPaise ?? 0),
+    );
 
     if (earning.status === "PAID" && consultantReversalApplied) {
       consultantManualRecoveryPaise += netClawbackPaise;
@@ -1476,7 +2416,7 @@ export async function settleLostDispute(
           prior.amountPaise += netClawbackPaise;
         } else {
           consultantClawbacks.set(earning.payoutId, {
-            consultantProfileId: earning.consultantProfileId,
+            expertProfileId: earning.expertProfileId,
             amountPaise: netClawbackPaise,
           });
         }
@@ -1494,7 +2434,7 @@ export async function settleLostDispute(
       source: {
         kind: "CONSULTANT_CLAWBACK",
         consultantPayoutId,
-        consultantProfileId: claw.consultantProfileId,
+        expertProfileId: claw.expertProfileId,
       },
       amountPaise: claw.amountPaise,
       reason: `chargeback lost (dispute ${disputeId})`,
@@ -1526,6 +2466,7 @@ export async function settleLostDispute(
     where: {
       paymentId: dispute.paymentId,
       status: { in: LOST_REVERSIBLE },
+      ...(salePaise > 0 ? {} : { id: { in: [] } }),
     },
     select: {
       id: true,
@@ -1544,7 +2485,7 @@ export async function settleLostDispute(
       await applyCappedOrgEarningReversal(
         tx,
         oe,
-        Math.floor(oe.orgSharePaise * prorationFactor),
+        shareTarget(oe.orgSharePaise, oe.refundedAmountPaise),
       )
     ).reversedPaise;
 
@@ -1578,7 +2519,7 @@ export async function settleLostDispute(
       id: true,
       organizationId: true,
       billingAccountId: true,
-      amount: true,
+      amountPaise: true,
       paymentIntent: true,
       appointmentId: true,
     },
@@ -1588,83 +2529,189 @@ export async function settleLostDispute(
       paymentId: disputedPayment.id,
       organizationId: disputedPayment.organizationId,
       billingAccountId: disputedPayment.billingAccountId,
-      amountPaise: lostPaise,
+      amountPaise: salePaise,
       disputeId,
     });
   } else if (disputedPayment) {
     await applyB2cChargebackReversal(tx, {
       paymentId: disputedPayment.id,
       disputeId,
-      amountPaise: lostPaise,
-      paymentAmountPaise: disputedPayment.amount,
+      amountPaise: salePaise,
+      reversedBeforePaise,
+      paymentAmountPaise: disputedPayment.amountPaise,
     });
   }
 
   // A lost chargeback reverses the sale: a s.34 credit note, idempotent on
   // CreditNote.disputeId; a no-op for a payment with no org invoice.
-  await mintRefundCreditNote(tx, {
-    paymentId: dispute.paymentId,
-    disputeId: dispute.id,
-    amountPaise: lostPaise,
-    reason: `chargeback lost (dispute ${disputeId})`,
-  });
+  if (salePaise > 0) {
+    await mintRefundCreditNote(tx, {
+      paymentId: dispute.paymentId,
+      disputeId: dispute.id,
+      amountPaise: salePaise,
+      reason: `chargeback lost (dispute ${disputeId})`,
+    });
+  }
 
   // A lost chargeback on a standalone sale revokes the entitlement it granted.
   if (disputedPayment?.appointmentId === null) {
     await revokeStandaloneSaleEntitlement(tx, disputedPayment);
   }
 
+  // A referral this payment vested loses the reward it has not spent yet.
+  await voidVestedReferralRewards(tx, {
+    paymentId: dispute.paymentId,
+    disputeId,
+    now: new Date(),
+  });
+
   // The consumer invoice's own s.34 credit note; idempotent on
   // ConsumerCreditNote.disputeId, a no-op when none was issued.
-  await mintConsumerCreditNote(tx, {
-    paymentId: dispute.paymentId,
-    disputeId: dispute.id,
-    amountPaise: lostPaise,
-    reason: `chargeback lost (dispute ${disputeId})`,
-  });
+  if (salePaise > 0) {
+    await mintConsumerCreditNote(tx, {
+      paymentId: dispute.paymentId,
+      disputeId: dispute.id,
+      amountPaise: salePaise,
+      reason: `chargeback lost (dispute ${disputeId})`,
+    });
+  }
 
   return { consultantClawbackPage };
 }
 
-/** Razorpay `closed`: a loss for whatever it deducted, else a release. */
-export async function settleClosedDispute(
-  tx: Tx,
-  dispute: DisputeSettlementInput,
-  amountDeductedPaise: number | null,
-): Promise<LostDisputeSettlement> {
-  return amountDeductedPaise && amountDeductedPaise > 0
-    ? settleLostDispute(tx, dispute, amountDeductedPaise)
-    : settleWonDispute(tx, dispute);
+/** A reported deduction other than the disputed amount, recorded once the settlement commits. */
+export interface DeductionMismatch {
+  disputeId: string;
+  paymentId: string;
+  disputeRowId: string;
+  verdict: DisputeStatus;
+  reportedDeductedPaise: number;
+  disputedPaise: number;
+  settledPaise: number;
 }
+
+export interface DisputeVerdictSettlement extends LostDisputeSettlement {
+  deductionMismatch: DeductionMismatch | null;
+}
+
+/** A loss reported as other than the disputed amount, for the record written after the settlement commits. */
+function deductionMismatchOf(
+  dispute: DisputeSettlementInput,
+  verdict: DisputeStatus,
+  reportedPaise: number | null,
+  settledPaise: number,
+): DeductionMismatch | null {
+  if (verdict !== "LOST" && verdict !== "CHARGE_REFUNDED") return null;
+  if (reportedPaise === null || reportedPaise === dispute.amountPaise) {
+    return null;
+  }
+  return {
+    disputeId: dispute.disputeId,
+    paymentId: dispute.paymentId,
+    disputeRowId: dispute.id,
+    verdict,
+    reportedDeductedPaise: reportedPaise,
+    disputedPaise: dispute.amountPaise,
+    settledPaise,
+  };
+}
+
+/** Callers run it after the settlement's transaction commits, so it is written once per settlement. */
+export async function recordDeductionMismatch(
+  mismatch: DeductionMismatch,
+): Promise<void> {
+  await recordSystemEventSafe({
+    category: "razorpay_webhook",
+    severity: "INFO",
+    message: `Dispute ${mismatch.disputeId} ${mismatch.verdict}: the gateway reported ${mismatch.reportedDeductedPaise} paise deducted against ${mismatch.disputedPaise} paise disputed; settled on ${mismatch.settledPaise} paise`,
+    context: { ...mismatch },
+    correlationId: `dispute:${mismatch.disputeId}`,
+  });
+}
+
+const noMismatch = (
+  settlement: LostDisputeSettlement,
+): DisputeVerdictSettlement => ({ ...settlement, deductionMismatch: null });
 
 /**
  * The money half of a dispute verdict, shared by the webhook and the
  * reconcile-disputes poll so both write the same rows. `amountDeductedPaise`
- * is Razorpay's `amount_deducted`; a LOST without it falls back to the
- * disputed amount.
+ * is Razorpay's `amount_deducted`, or null when the gateway sent none.
  */
 export async function settleDisputeVerdict(
   tx: Tx,
   dispute: DisputeSettlementInput,
   verdict: DisputeStatus,
   amountDeductedPaise: number | null,
-): Promise<LostDisputeSettlement> {
-  switch (verdict) {
-    case "WON":
-    case "WARNING_CLOSED":
-      return settleWonDispute(tx, dispute);
-    case "LOST":
-    case "CHARGE_REFUNDED":
-      return settleLostDispute(
-        tx,
-        dispute,
-        amountDeductedPaise ?? dispute.amountPaise,
-      );
-    case "CLOSED":
-      return settleClosedDispute(tx, dispute, amountDeductedPaise);
-    default:
-      return NO_CLAWBACK_PAGE;
+): Promise<DisputeVerdictSettlement> {
+  if (verdict === "WON" || verdict === "WARNING_CLOSED") {
+    return settleDisputeOnFigure(tx, dispute, verdict, 0, amountDeductedPaise);
   }
+  if (
+    verdict !== "LOST" &&
+    verdict !== "CHARGE_REFUNDED" &&
+    verdict !== "CLOSED"
+  ) {
+    return noMismatch(NO_CLAWBACK_PAGE);
+  }
+  const figure = recordedDeductionPaise(
+    verdict,
+    dispute.amountPaise,
+    amountDeductedPaise,
+  );
+  // Nothing final on a guess: the holds stay and the booking stays frozen until the figure arrives.
+  if (figure === null) return noMismatch(NO_CLAWBACK_PAGE);
+  return settleDisputeOnFigure(
+    tx,
+    dispute,
+    verdict,
+    figure,
+    amountDeductedPaise,
+  );
+}
+
+/**
+ * The settlement on what the bank took, run once per dispute: by the verdict
+ * that carries the figure, or by the fill that records it later. Above 0 the
+ * loss is booked on that figure and the booking takes the adverse verdict;
+ * 0 releases the holds and settles the booking in the platform's favour.
+ */
+async function settleDisputeOnFigure(
+  tx: Tx,
+  dispute: DisputeSettlementInput,
+  verdict: DisputeStatus,
+  figurePaise: number,
+  reportedPaise: number | null,
+): Promise<DisputeVerdictSettlement> {
+  const settledAs = figurePaise > 0 ? "lost" : "won";
+  const settlement =
+    settledAs === "lost"
+      ? await settleLostDispute(tx, dispute, figurePaise)
+      : await settleWonDispute(tx, dispute);
+  // The loss books at most the disputed amount; the rest the bank took goes to a person.
+  if (settledAs === "lost" && reportedPaise !== null) {
+    await raiseOverDeduction(tx, {
+      disputeRowId: dispute.id,
+      disputeId: dispute.disputeId,
+      paymentId: dispute.paymentId,
+      deductedPaise: reportedPaise,
+      disputedPaise: dispute.amountPaise,
+    });
+  }
+  // The plan the payment bought follows the money, in this same transaction.
+  await applyDisputeVerdictToBooking(tx, {
+    paymentId: dispute.paymentId,
+    disputeRowId: dispute.id,
+    settledAs,
+    now: new Date(),
+  });
+  return {
+    ...settlement,
+    deductionMismatch:
+      settledAs === "lost"
+        ? deductionMismatchOf(dispute, verdict, reportedPaise, figurePaise)
+        : null,
+  };
 }
 
 /**
@@ -1683,7 +2730,6 @@ async function stageDisputeUpdatedNotification(
   dispute: {
     paymentId: string;
     amountPaise: number;
-    currency: string;
     reason: string | null;
   },
   priorStatus: DisputeStatus,
@@ -1696,7 +2742,7 @@ async function stageDisputeUpdatedNotification(
 }> {
   const canStageEmail =
     typeof tx.user?.findMany === "function" &&
-    typeof tx.failedEmail?.create === "function";
+    typeof tx.emailOutbox?.create === "function";
   const dashboardUrl = `${getAppUrl()}${goHref("client", "payments")}`;
 
   if (priorStatus === "UNDER_REVIEW" && mappedStatus === "NEEDS_RESPONSE") {
@@ -1709,7 +2755,7 @@ async function stageDisputeUpdatedNotification(
       {
         disputeId,
         amount: dispute.amountPaise,
-        currency: dispute.currency,
+        currency: SETTLEMENT_CURRENCY,
         reason: dispute.reason || "",
         status: mappedStatus,
         dashboardUrl,
@@ -1723,7 +2769,7 @@ async function stageDisputeUpdatedNotification(
           paymentId: dispute.paymentId,
           kind: "OPENED",
           amountPaise: dispute.amountPaise,
-          currency: dispute.currency,
+          currency: SETTLEMENT_CURRENCY,
           reason: dispute.reason,
           respondBy: respondBy ? new Date(respondBy * 1000) : null,
           dashboardUrl,
@@ -1742,7 +2788,7 @@ async function stageDisputeUpdatedNotification(
       {
         disputeId,
         amount: dispute.amountPaise,
-        currency: dispute.currency,
+        currency: SETTLEMENT_CURRENCY,
         reason: dispute.reason || undefined,
         status: mappedStatus,
         dashboardUrl,
@@ -1756,7 +2802,7 @@ async function stageDisputeUpdatedNotification(
           paymentId: dispute.paymentId,
           kind: "RESOLVED",
           amountPaise: dispute.amountPaise,
-          currency: dispute.currency,
+          currency: SETTLEMENT_CURRENCY,
           reason: dispute.reason,
           outcome: mappedStatus,
           dashboardUrl,
@@ -1774,13 +2820,19 @@ export async function handleDisputeUpdated(
   evidence: Prisma.InputJsonValue | null,
   respondBy?: number | null,
   amountDeductedPaise: number | null = null,
+  phase: string | null = null,
+  webhookEventId: string | null = null,
+  /** The event's currency code; absent reads as INR. */
+  currency: string | undefined = undefined,
 ) {
+  // Any currency but INR dead-letters before an INR row is read for writing or a deferral is chosen.
+  toSettlementCurrency(currency);
   const txOutcome = await withSerializableRetry(() =>
     prisma.$transaction(
       async (tx) => {
         const dispute = await tx.dispute.findUnique({
           where: { disputeId },
-          include: { payment: { select: { id: true, amount: true } } },
+          include: { payment: { select: { id: true, amountPaise: true } } },
         });
 
         if (!dispute) {
@@ -1794,32 +2846,86 @@ export async function handleDisputeUpdated(
         }
 
         const mappedStatus = mapDisputeStatus(status);
+        const priorStatus = dispute.status;
+        const terminalChange = isTerminalDisputeChange(
+          priorStatus,
+          mappedStatus,
+          phase,
+        );
         if (mappedStatus === null) {
-          console.warn(
-            `Unknown dispute status "${status}" for ${disputeId} — skipping update`,
-          );
           return {
             notification: null,
             emails: [] as StagedRecipientEmail[],
             clawbackPage: null,
+            unadopted: {
+              severity: terminalChange ? "ERROR" : "WARN",
+              dispute,
+              incomingStatus: status,
+              phase,
+            } satisfies UnadoptedDisputeEvent,
           };
         }
 
-        const priorStatus = dispute.status;
+        // A dispute that keeps its booking frozen has the freeze applied whenever it is met.
+        const freezeIfHeld = (
+          status: DisputeStatus,
+          deducted: number | null,
+        ) =>
+          disputeKeepsBookingFrozen({ status, deductedAmountPaise: deducted })
+            ? freezePlanForDispute(tx, {
+                paymentId: dispute.paymentId,
+                disputeRowId: dispute.id,
+                now: new Date(),
+              })
+            : null;
+
         if (
           priorStatus === mappedStatus ||
           !isLegalDisputeTransition(priorStatus, mappedStatus)
         ) {
+          const filled = terminalChange
+            ? null
+            : await fillUnrecordedDeduction(
+                tx,
+                dispute,
+                mappedStatus,
+                amountDeductedPaise,
+              );
           return {
             notification: null,
             emails: [] as StagedRecipientEmail[],
-            clawbackPage: null,
+            clawbackPage:
+              filled?.kind === "settled"
+                ? filled.settlement.consultantClawbackPage
+                : null,
+            deductionMismatch:
+              filled?.kind === "settled"
+                ? filled.settlement.deductionMismatch
+                : null,
+            freeze: filled
+              ? null
+              : await freezeIfHeld(priorStatus, dispute.deductedAmountPaise),
+            unadopted: terminalChange
+              ? ({
+                  severity: "ERROR",
+                  dispute,
+                  incomingStatus: status,
+                  phase,
+                } satisfies UnadoptedDisputeEvent)
+              : null,
           };
         }
 
         const updateData = {
           status: mappedStatus,
-          ...(respondBy ? { dueBy: new Date(respondBy * 1000) } : {}),
+          ...decidedStamp(mappedStatus),
+          // What the bank took rides the write that moves the status: a figure, 0, or null for not known.
+          deductedAmountPaise: recordedDeductionPaise(
+            mappedStatus,
+            dispute.amountPaise,
+            amountDeductedPaise,
+          ),
+          ...(respondBy ? { dueAt: new Date(respondBy * 1000) } : {}),
           ...(evidence ? { evidence } : {}),
           updatedAt: new Date(),
         };
@@ -1842,7 +2948,7 @@ export async function handleDisputeUpdated(
           });
         }
 
-        const { consultantClawbackPage: clawbackPage } =
+        const { consultantClawbackPage: clawbackPage, deductionMismatch } =
           await settleDisputeVerdict(
             tx,
             dispute,
@@ -1863,6 +2969,11 @@ export async function handleDisputeUpdated(
           notification: stagedNotice.notification,
           emails: stagedNotice.emails,
           clawbackPage,
+          deductionMismatch,
+          freeze: await freezeIfHeld(
+            mappedStatus,
+            updateData.deductedAmountPaise,
+          ),
         };
       },
       {
@@ -1882,15 +2993,18 @@ export async function handleDisputeUpdated(
     ),
   ]);
 
+  if (txOutcome.freeze) await flushFreezeNotices(txOutcome.freeze);
+
+  if (txOutcome.deductionMismatch) {
+    await recordDeductionMismatch(txOutcome.deductionMismatch);
+  }
+
   if (txOutcome.clawbackPage) {
-    const page = txOutcome.clawbackPage;
-    void recordSystemErrorSafe({
-      organizationId: null,
-      category: "PAYOUT",
-      summary: `Chargeback clawback needed: ${page.earnings} PAID consultant earning(s) on dispute ${page.disputeId} — ${page.amountPaise} paise auto-booked as receivable(s) ${page.clawbackKeys.join(", ") || "none — collect by hand"}. The gross share reversed is ${page.grossReversedPaise} paise; the receivable is NET of TDS because the transfer was net, so collect the NET figure and do not pursue the withheld tax (it is reversed separately by recordTdsReversal).`,
-      err: new Error("CONSULTANT_PAID_EARNING_CLAWBACK"),
-      context: { ...page },
-    });
+    reportConsultantClawbackPage(txOutcome.clawbackPage);
+  }
+
+  if (txOutcome.unadopted) {
+    await recordUnadoptedDisputeEvent(txOutcome.unadopted, webhookEventId);
   }
 
   return txOutcome.deferred;
@@ -1926,30 +3040,12 @@ async function applyOrgChargeback(
   });
   if (alreadyPosted) return;
 
-  const priorRefundAgg = await tx.refund.aggregate({
-    where: {
-      paymentId: params.paymentId,
-      status: { in: ["SUCCEEDED"] },
-    },
-    _sum: { amountPaise: true },
-  });
-  const settlePaise = Math.max(
-    0,
-    amountPaise - sumPaise(priorRefundAgg._sum.amountPaise),
-  );
-  if (settlePaise <= 0) {
-    console.log(
-      `[Webhook] Chargeback ${disputeId} fully covered by prior refund(s) — no additional org debit`,
-    );
-    return;
-  }
-
   let recoveredFromWallet = false;
   if (billingAccountId) {
     try {
       await walletDebit(tx, {
         billingAccountId,
-        amountPaise: settlePaise,
+        amountPaise,
         reason: "ADJUSTMENT",
         paymentId: params.paymentId,
         notes: `Chargeback recovery: dispute ${disputeId}`,
@@ -1972,12 +3068,12 @@ async function applyOrgChargeback(
           ? { kind: "WALLET", organizationId }
           : { kind: "ORG_RECEIVABLE", organizationId },
         direction: "DEBIT",
-        amountPaise: settlePaise,
+        amountPaise,
       },
       {
         account: gatewayCashAccount(),
         direction: "CREDIT",
-        amountPaise: settlePaise,
+        amountPaise,
       },
     ],
   });
@@ -1985,10 +3081,10 @@ async function applyOrgChargeback(
   await tx.orgAuditLog.create({
     data: {
       organizationId,
-      actorMembershipId: null,
+      actorOrgMembershipId: null,
       category: "INVOICE",
       action: AUDIT_ACTIONS.INVOICE.INVOICE_REFUNDED,
-      description: `Chargeback ${disputeId} settled: ${amountPaise} paise ${
+      description: `Chargeback settled: ${formatCurrencyAmount(amountPaise, "INR")} ${
         recoveredFromWallet ? "debited from wallet" : "booked as receivable"
       }`,
       details: {
@@ -2007,10 +3103,18 @@ export async function applyB2cChargebackReversal(
     paymentId: string;
     disputeId: string;
     amountPaise: number;
+    /** The sale already reversed by refunds and earlier losses before this one. */
+    reversedBeforePaise: number;
     paymentAmountPaise: number;
   },
 ): Promise<void> {
-  const { paymentId, disputeId, amountPaise, paymentAmountPaise } = params;
+  const {
+    paymentId,
+    disputeId,
+    amountPaise,
+    reversedBeforePaise,
+    paymentAmountPaise,
+  } = params;
   if (amountPaise <= 0 || paymentAmountPaise <= 0) return;
 
   // Idempotent: a webhook redelivery re-derives the same key and no-ops.
@@ -2019,21 +3123,6 @@ export async function applyB2cChargebackReversal(
     select: { id: true },
   });
   if (alreadyPosted) return;
-
-  const priorRefundAgg = await tx.refund.aggregate({
-    where: { paymentId, status: { in: ["SUCCEEDED"] } },
-    _sum: { amountPaise: true },
-  });
-  const settlePaise = Math.max(
-    0,
-    amountPaise - sumPaise(priorRefundAgg._sum.amountPaise),
-  );
-  if (settlePaise <= 0) {
-    console.log(
-      `[Webhook] B2C chargeback ${disputeId} fully covered by prior refund(s) — no ledger reversal`,
-    );
-    return;
-  }
 
   // Mirror the original booking journal. Reading the posted entries (rather than
   // recomputing the split) keeps the reversal correct for every funding mix.
@@ -2060,24 +3149,24 @@ export async function applyB2cChargebackReversal(
   });
   const gstStays = !!supply && isPastGstCreditNoteCutoff(supply.createdAt);
 
-  // Proportional inverse: flip each leg's direction and floor-scale by the
-  // settled fraction (== the whole booking for a full chargeback, no prior refund).
+  // Proportional inverse: flip each leg and take its floored share of the sale
+  // reversed after this loss less its share before it, so split losses round as one.
+  const scaledTo = (linePaise: number, reversedPaise: number) =>
+    (BigInt(linePaise) * BigInt(reversedPaise)) / BigInt(paymentAmountPaise);
   const postings: Posting[] = booking.entries
     .filter((e) => !(gstStays && e.account.kind === "GST_PAYABLE"))
     .map((e): Posting => ({
       account: {
         kind: e.account.kind,
         organizationId: e.account.organizationId,
-        consultantProfileId: e.account.consultantProfileId,
+        expertProfileId: e.account.expertProfileId,
       },
       direction:
         e.direction === "DEBIT" ? ("CREDIT" as const) : ("DEBIT" as const),
-      // BigInt arithmetic (not Number*) so the proportional scale can't lose
-      // precision on large paise values; BigInt division truncates toward zero
-      // == Math.floor for these non-negative operands.
+      // BigInt division truncates toward zero == Math.floor for these non-negative operands.
       amountPaise: Number(
-        (BigInt(e.amountPaise) * BigInt(settlePaise)) /
-          BigInt(paymentAmountPaise),
+        scaledTo(e.amountPaise, reversedBeforePaise + amountPaise) -
+          scaledTo(e.amountPaise, reversedBeforePaise),
       ),
     }))
     .filter((p) => p.amountPaise > 0);
@@ -2117,6 +3206,18 @@ export async function applyB2cChargebackReversal(
 // Payout Webhook Handlers
 // ============================================================================
 
+/** RazorpayX's status in a payout webhook; a failed write never fails the delivery. */
+async function recordWebhookStatus(
+  target: GatewayStatusTarget,
+  status: string,
+): Promise<void> {
+  const { default: prismaClient } = await import("@/lib/prisma");
+  await recordGatewayPayoutStatus(prismaClient, target, status).catch(
+    (err: unknown) =>
+      console.warn(`RazorpayX payout status ${status} not recorded`, err),
+  );
+}
+
 /**
  * Handle RazorpayX payout webhook events.
  *
@@ -2141,6 +3242,8 @@ export async function handleRazorpayPayoutWebhook(
     failure_reason?: string;
     utr?: string;
     reference_id?: string;
+    /** RazorpayX's reason code and source; the expert rail classifies its failures by it. */
+    failure?: GatewayFailure;
   },
 ): Promise<void> {
   // First: is this an OrganizationPayout? Look up by gatewayPayoutId.
@@ -2152,7 +3255,7 @@ export async function handleRazorpayPayoutWebhook(
     select: { id: true, status: true, organizationId: true },
   });
 
-  if (!orgPayout && payoutData.reference_id) {
+  if (!orgPayout && payoutData.reference_id && isId(payoutData.reference_id)) {
     const candidate = prismaClient.organizationPayout.findFirst
       ? await prismaClient.organizationPayout.findFirst({
           where: { id: payoutData.reference_id, gatewayPayoutId: null },
@@ -2187,6 +3290,10 @@ export async function handleRazorpayPayoutWebhook(
   }
 
   if (orgPayout) {
+    await recordWebhookStatus(
+      { rail: "org", id: orgPayout.id },
+      payoutData.status,
+    );
     const {
       markOrgPayoutCompleted,
       markOrgPayoutFailed,
@@ -2287,12 +3394,19 @@ export async function handleRazorpayPayoutWebhook(
   if (eventType === "payout.reversed" || payoutData.status === "reversed") {
     const { markConsultantPayoutReversed } =
       await import("@/lib/payments/payouts");
-    const { wasNoOp } = await markConsultantPayoutReversed(
+    const { wasNoOp, payoutId } = await markConsultantPayoutReversed(
       payoutData.id,
       payoutData.failure_reason ?? "RazorpayX reversal",
       payoutData.reference_id,
+      payoutData.failure,
     );
     if (!wasNoOp) {
+      if (payoutId) {
+        await recordWebhookStatus(
+          { rail: "expert", id: payoutId },
+          payoutData.status,
+        );
+      }
       console.log(
         `✅ RazorpayX consultant payout ${payoutData.id} reversed after completion`,
       );
@@ -2302,6 +3416,11 @@ export async function handleRazorpayPayoutWebhook(
 
   // R-5 — an unknown status keeps the payout as it is instead of downgrading it to PENDING.
   if (!status) {
+    // A status the local machine does not map (such as scheduled) is stored on a row already bound to this id.
+    await recordWebhookStatus(
+      { rail: "expert", providerPayoutId: payoutData.id },
+      payoutData.status,
+    );
     await reportUnknownPayoutStatus({
       provider: PaymentGateway.RAZORPAY,
       providerPayoutId: payoutData.id,
@@ -2311,7 +3430,8 @@ export async function handleRazorpayPayoutWebhook(
     return;
   }
 
-  await handlePayoutWebhook(
+  // The row the handler matched and bound to this RazorpayX id, or null when the payout is not ours.
+  const boundPayoutId = await handlePayoutWebhook(
     PaymentGateway.RAZORPAY,
     payoutData.id,
     status,
@@ -2320,7 +3440,14 @@ export async function handleRazorpayPayoutWebhook(
     // persists it, mirroring the org branch above.
     payoutData.utr,
     payoutData.reference_id,
+    payoutData.failure,
   );
+  if (boundPayoutId) {
+    await recordWebhookStatus(
+      { rail: "expert", id: boundPayoutId },
+      payoutData.status,
+    );
+  }
 
   console.log(
     `✅ RazorpayX consultant payout ${payoutData.id} webhook processed: ${status}`,

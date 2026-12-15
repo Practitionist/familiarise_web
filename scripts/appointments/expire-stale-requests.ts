@@ -1,5 +1,6 @@
 /** Stale-request expiry core, shared by the cleanup registry and admin recovery door. */
 
+import { scrubStringValue } from "@/lib/observability/sentry-scrubber";
 import { nudgeUnplacedPlanWeeks } from "@/lib/booking/week-nudge";
 import prisma from "../../lib/prisma";
 import type { PrismaLike } from "../../lib/prisma";
@@ -10,17 +11,21 @@ import {
   Prisma,
 } from "@prisma/client";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
-import { startDeadline } from "@/lib/cron/run-deadline";
+import { startDeadline, untilAborted } from "@/lib/cron/run-deadline";
+import {
+  createRunFailureReporter,
+  type RunFailureReporter,
+} from "@/lib/observability/run-failures";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { refundableBalancePaiseSql } from "@/lib/payments/refundable-balance-sql";
 import {
   driveRefundOwed,
   markerFromRow,
-  MAX_REFUND_OWED_ATTEMPTS,
   REFUND_OWED_SELECT,
   stampRefundsOwed,
   type RefundOwedMarker,
 } from "@/lib/payments/operations/refund-owed";
+import { MAX_REFUND_OWED_ATTEMPTS } from "@/lib/payments/operations/owed-refund-failure";
 import { refundBookingPayment } from "@/lib/payments/operations/booking-refund";
 import {
   RESCHEDULE_OPEN_STATUSES,
@@ -37,7 +42,15 @@ import {
   stageNoticesForAppointmentHolds,
   stageNoticesForFreedWindows,
 } from "@/lib/booking/backup-interest";
+import {
+  expireEventWaitlist,
+  hasLapsedEventWaitlist,
+} from "@/lib/booking/event-waitlist";
 import { lapseApprovedRequest } from "@/lib/booking/lapse-approved-request";
+import {
+  cancelAgedParkedConsultations,
+  hasAgedParkedConsultation,
+} from "@/lib/booking/parked-consultation-sweep";
 import {
   notifyConsulteeRequestExpired,
   PAY_LINK_LAPSED_REASON,
@@ -45,7 +58,10 @@ import {
   UNSCHEDULED_SUBSCRIPTION_REASON,
   type RequestExpiredNotice,
 } from "@/lib/booking/expiry-notices";
-import { notifyUnscheduledSubscriptionNudge } from "@/lib/novu/service";
+import {
+  notifyRequestExpiringSoon,
+  notifyUnscheduledSubscriptionNudge,
+} from "@/lib/novu/service";
 import { NOVU_WORKFLOWS, notificationScope } from "@/lib/novu/workflows";
 import { deriveTransactionId } from "@/lib/novu/outbox";
 import { stageBell } from "@/lib/novu/stage-bell";
@@ -54,9 +70,11 @@ import { stageAppointmentCancelledEmail } from "@/lib/email/senders/booking";
 import { notificationHref } from "@/lib/novu/resolve-href";
 import type { Tx } from "@/lib/prisma";
 import {
-  EMAIL_BUDGET_MS,
+  REQUEST_EXPIRING_EMAIL_TYPE,
+  requestExpiringEntityRef,
   SUBSCRIPTION_UNSCHEDULED_NUDGE_EMAIL_TYPE,
-  sendUnscheduledSubscriptionNudgeEmail,
+  stageRequestExpiringEmail,
+  stageUnscheduledSubscriptionNudgeEmail,
   unscheduledNudgeEntityRef,
 } from "@/lib/email";
 import { getAppUrl } from "@/lib/url";
@@ -139,7 +157,7 @@ function noLiveProposal() {
         },
       },
     ],
-  } satisfies Prisma.SubscriptionWhereInput;
+  } satisfies Prisma.MentorshipWhereInput;
 }
 
 // Zero live confirmed sessions on the booking; re-stated in every CAS WHERE so
@@ -150,7 +168,7 @@ const NO_LIVE_SESSION = {
       occurrences: { some: { isTentative: false, deletedAt: null } },
     },
   },
-} satisfies Prisma.SubscriptionWhereInput;
+} satisfies Prisma.MentorshipWhereInput;
 
 // P0-3 — no released occurrence still waiting for its replacement. A reschedule
 // releases a slot IN PLACE (isTentative: true + RESCHEDULED), and a DECLINE
@@ -177,13 +195,13 @@ const NO_UNPLACED_SLOT = {
       },
     },
   },
-} satisfies Prisma.SubscriptionWhereInput;
+} satisfies Prisma.MentorshipWhereInput;
 
 /** A SUCCEEDED payment on the wrapper, captured before `cutoff` (#1775 C-3). */
-function paidCapturedBefore(cutoff: Date): Prisma.SubscriptionWhereInput {
+function paidCapturedBefore(cutoff: Date): Prisma.MentorshipWhereInput {
   return {
     appointment: {
-      payment: {
+      payments: {
         some: {
           paymentStatus: PaymentStatus.SUCCEEDED,
           deletedAt: null,
@@ -199,11 +217,11 @@ function paidCapturedBefore(cutoff: Date): Prisma.SubscriptionWhereInput {
 
 const HAS_SUCCEEDED_PAYMENT = {
   appointment: {
-    payment: {
+    payments: {
       some: { paymentStatus: PaymentStatus.SUCCEEDED, deletedAt: null },
     },
   },
-} satisfies Prisma.SubscriptionWhereInput;
+} satisfies Prisma.MentorshipWhereInput;
 
 // Cohort predicates shared by each arm's read and the ticker's idle probe.
 const HOUR_MS = 60 * 60 * 1000;
@@ -224,7 +242,7 @@ function stalePendingConsultationWhere(
       rescheduleRequests: {
         none: { status: { in: [...RESCHEDULE_OPEN_STATUSES] } },
       },
-      ...(payment ? { payment } : {}),
+      ...(payment ? { payments: payment } : {}),
     },
   } satisfies Prisma.ConsultationWhereInput;
 }
@@ -236,15 +254,31 @@ function stalePendingSubscriptionWhere(expirationDate: Date) {
     ...noLiveProposal(),
     // A paid PENDING plan belongs to the 48 h arm.
     NOT: HAS_SUCCEEDED_PAYMENT,
-  } satisfies Prisma.SubscriptionWhereInput;
+  } satisfies Prisma.MentorshipWhereInput;
 }
 
+// No session was ever confirmed: no confirmed row in any status, tombstones
+// included, and no release, because every party release opens a
+// RescheduleRequest over a confirmed session (a returned or stale-released row
+// stays tentative). A plan that ever had one waits for plan-end settlement.
+const NEVER_CONFIRMED = {
+  NOT: {
+    appointment: {
+      OR: [
+        { occurrences: { some: { isTentative: false } } },
+        { rescheduleRequests: { some: {} } },
+      ],
+    },
+  },
+} satisfies Prisma.MentorshipWhereInput;
+
+/** The 30-day arm's cohort, repeated in its CAS: a plan that never started, with nothing open. */
 function approvedUnallocatedWhere(cutoff: Date) {
   return {
     status: AppointmentStatus.APPROVED,
     updatedAt: { lt: cutoff },
-    ...NO_LIVE_SESSION,
-  } satisfies Prisma.SubscriptionWhereInput;
+    AND: [NEVER_CONFIRMED, noLiveProposal()],
+  } satisfies Prisma.MentorshipWhereInput;
 }
 
 function pendingUnallocatedWhere(
@@ -253,7 +287,7 @@ function pendingUnallocatedWhere(
   return {
     status: AppointmentStatus.PENDING,
     ...cohort,
-  } satisfies Prisma.SubscriptionWhereInput;
+  } satisfies Prisma.MentorshipWhereInput;
 }
 
 /** The 48 h arm's cohort: a paid plan still waiting for cycle 1. */
@@ -266,7 +300,7 @@ function unscheduledPaidPlanWhere(firstStageCutoff: Date) {
       noLiveProposal(),
       paidCapturedBefore(firstStageCutoff),
     ],
-  } satisfies Prisma.SubscriptionWhereInput;
+  } satisfies Prisma.MentorshipWhereInput;
 }
 
 /** The release CAS re-states this; the read adds the RESCHEDULED status. */
@@ -276,8 +310,8 @@ function staleRescheduledHoldWhere(cutoff: Date) {
     deletedAt: null,
     updatedAt: { lt: cutoff },
     appointment: {
-      subscriptionId: { not: null },
-      subscription: { status: AppointmentStatus.APPROVED },
+      mentorshipId: { not: null },
+      mentorship: { status: AppointmentStatus.APPROVED },
     },
   };
 }
@@ -296,7 +330,7 @@ function unpaidLapsedConsultationWhere(expirationDate: Date) {
     status: AppointmentStatus.APPROVED_PENDING_PAYMENT,
     updatedAt: { lt: expirationDate },
     appointment: {
-      payment: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
+      payments: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
     },
   } satisfies Prisma.ConsultationWhereInput;
 }
@@ -310,11 +344,11 @@ function unpaidLapsedSubscriptionWhere(expirationDate: Date) {
       { appointment: null },
       {
         appointment: {
-          payment: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
+          payments: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
         },
       },
     ],
-  } satisfies Prisma.SubscriptionWhereInput;
+  } satisfies Prisma.MentorshipWhereInput;
 }
 
 /** Every arm, the partial-marker holds and the retained-obligation report included. */
@@ -334,13 +368,16 @@ export async function hasStaleRequestWork(
         unpaidLapsedConsultationWhere(
           new Date(at - PAYMENT_PENDING_EXPIRATION_DAYS * DAY_MS),
         ),
+        expiringPendingConsultationWhere(now),
       ],
     },
     select: { id: true },
   });
   if (consultation) return true;
   if (outOfTime()) return true;
-  const subscription = await db.subscription.findFirst({
+  if (await hasAgedParkedConsultation(db, now)) return true;
+  if (outOfTime()) return true;
+  const subscription = await db.mentorship.findFirst({
     where: {
       OR: [
         stalePendingSubscriptionWhere(
@@ -372,15 +409,21 @@ export async function hasStaleRequestWork(
   if (outOfTime()) return true;
   if (await hasLapsedBackupInterest(db, now)) return true;
   if (outOfTime()) return true;
+  if (await hasLapsedEventWaitlist(db, now)) return true;
+  if (outOfTime()) return true;
   return unallocatedObligationsRemain(undefined, db);
 }
 
 export interface ExpireStaleRequestsResult {
   success: boolean;
   consultationsExpired: number;
+  /** Paid consultations parked after a failed restore, cancelled with a full refund. */
+  parkedConsultationsCancelled: number;
   subscriptionsExpired: number;
   /** #1703 — consultant nudges sent for paid, still-unscheduled subscriptions. */
   subscriptionNudgesSent: number;
+  /** Experts alerted about a request lapsing within six hours. */
+  requestExpiryAlertsSent: number;
   paymentPendingExpired: number;
   /** Tentative slots freed by the consultation expiry (B1). */
   consultationSlotsReleased: number;
@@ -464,12 +507,12 @@ async function refundPaymentsForExpired(
   if (expiredIds.length === 0)
     return { issued: 0, failures: 0, failureMsgs: [] };
   const kind = ARM_WRAPPER[arm];
-  const rel = kind === "consultation" ? "consultationId" : "subscriptionId";
+  const rel = kind === "consultation" ? "consultationId" : "mentorshipId";
   const appointments = await prisma.appointment.findMany({
     where: { [rel]: { in: expiredIds } },
     select: {
       id: true,
-      payment: { select: { id: true, paymentStatus: true } },
+      payments: { select: { id: true, paymentStatus: true } },
     },
   });
 
@@ -477,7 +520,7 @@ async function refundPaymentsForExpired(
   let failures = 0;
   const failureMsgs: string[] = [];
   for (const appt of appointments) {
-    for (const pay of appt.payment ?? []) {
+    for (const pay of appt.payments ?? []) {
       if (pay.paymentStatus !== "SUCCEEDED") continue;
       try {
         await refundBookingPayment({
@@ -518,8 +561,7 @@ async function stageExpiredRefunds(
   entityId: string,
 ): Promise<RefundOwedMarker[]> {
   const kind = ARM_WRAPPER[arm];
-  const relation =
-    kind === "consultation" ? "consultationId" : "subscriptionId";
+  const relation = kind === "consultation" ? "consultationId" : "mentorshipId";
   const payments = await tx.$queryRaw<
     {
       id: string;
@@ -550,9 +592,14 @@ async function stageExpiredRefunds(
   return markers;
 }
 
-async function driveExpiredRefunds(markers: readonly RefundOwedMarker[]) {
+async function driveExpiredRefunds(
+  markers: readonly RefundOwedMarker[],
+  pastDeadline: () => boolean,
+) {
   const out = { issued: 0, failures: 0, failureMsgs: [] as string[] };
   for (const marker of markers) {
+    // A marker not driven here is committed; the refund retry job drives it.
+    if (pastDeadline()) break;
     const outcome = await driveRefundOwed(marker);
     if (outcome.kind === "refunded") out.issued += 1;
     else if (outcome.kind === "failed") {
@@ -573,8 +620,17 @@ async function driveExpiredRefunds(markers: readonly RefundOwedMarker[]) {
  * before B1 a slot pinned by a stale request waited for the status flip and
  * then another sweeper cycle — 30+ days in the worst case.
  */
+/** What the arms of one run share: its start deadline and its failure collector. */
+interface SweepRun {
+  /** True once the run must stop starting rows; a row in flight still finishes. */
+  pastDeadline: () => boolean;
+  /** Per-row failures, reported once per failing op when the run ends. */
+  failures: RunFailureReporter;
+}
+
 async function expirePendingConsultations(
   limits: StaleRequestRunLimits,
+  run: SweepRun,
 ): Promise<{
   expired: number;
   slotsReleased: number;
@@ -613,7 +669,7 @@ async function expirePendingConsultations(
         consultationPlan: {
           select: {
             title: true,
-            consultantProfile: { select: { user: { select: { name: true } } } },
+            expertProfile: { select: { user: { select: { name: true } } } },
           },
         },
       },
@@ -651,7 +707,9 @@ async function expirePendingConsultations(
     const markers: RefundOwedMarker[] = [];
     let slotsReleased = 0;
     let skipped = 0;
+    let failed = 0;
     for (const stale of staleConsultations) {
+      if (run.pastDeadline()) break;
       try {
         const stagedForOne = await withSerializableRetry(() =>
           prisma.$transaction(
@@ -700,7 +758,6 @@ async function expirePendingConsultations(
         );
         expiredIds.push(stale.id);
         slotsReleased += stagedForOne.released;
-        markers.push(...stagedForOne.markers);
         // #1703 D2 — after the commit: the consultee learns nobody answered.
         if (stale.appointment && stale.requestedBy?.user) {
           await notifyConsulteeRequestExpired({
@@ -709,21 +766,28 @@ async function expirePendingConsultations(
             consulteeUserId: stale.requestedBy.user.id,
             consulteeName: stale.requestedBy.user.name ?? "Consultee",
             consultantName:
-              stale.consultationPlan?.consultantProfile?.user?.name ??
-              "Consultant",
+              stale.consultationPlan?.expertProfile?.user?.name ?? "Consultant",
             planTitle: stale.consultationPlan?.title ?? "Consultation",
             appointmentType: "CONSULTATION",
             startsAt: stale.appointment.occurrences?.[0]?.startsAt ?? null,
             reason: UNANSWERED_REQUEST_REASON,
           });
         }
+        // Driven in this run whether or not the notice was delivered: the notifier
+        // never throws. The committed marker is the refund retry sweep's either way.
+        markers.push(...stagedForOne.markers);
       } catch (error) {
         if (
           !(error instanceof IllegalTransitionError) &&
           !(error instanceof ExpiredRefundMarkerRaceError) &&
           !(error instanceof ExpiredRefundPartialMarkerError)
         ) {
-          throw error;
+          // One row's failure is its own: the rows after it still run.
+          run.failures.add("expire-pending-consultation", error, {
+            consultationId: stale.id,
+          });
+          failed++;
+          continue;
         }
         if (error instanceof ExpiredRefundPartialMarkerError) {
           if (!partialMarkerHoldSeen) {
@@ -736,11 +800,16 @@ async function expirePendingConsultations(
         skipped++;
       }
     }
+    if (failed > 0) {
+      errors.push(
+        `Pending consultation expiry hit an error on ${failed} request(s)`,
+      );
+    }
     console.log(
       `✅ Expired ${expiredIds.length} PENDING consultations (${skipped} skipped)`,
     );
     console.log(`✅ Released ${slotsReleased} tentative slots from them`);
-    const refunds = await driveExpiredRefunds(markers);
+    const refunds = await driveExpiredRefunds(markers, run.pastDeadline);
     errors.push(...refunds.failureMsgs);
 
     return { expired: expiredIds.length, slotsReleased, ...refunds, errors };
@@ -757,6 +826,7 @@ async function expirePendingConsultations(
  */
 async function expirePendingSubscriptions(
   limits: StaleRequestRunLimits,
+  run: SweepRun,
 ): Promise<{
   expired: number;
   issued: number;
@@ -770,15 +840,15 @@ async function expirePendingSubscriptions(
 
   try {
     // Find stale PENDING subscriptions
-    const staleSubscriptions = await prisma.subscription.findMany({
+    const staleSubscriptions = await prisma.mentorship.findMany({
       where: stalePendingSubscriptionWhere(expirationDate),
       include: {
         requestedBy: {
           include: { user: { select: { email: true, name: true } } },
         },
-        subscriptionPlan: {
+        mentorshipPlan: {
           include: {
-            consultantProfile: {
+            expertProfile: {
               include: { user: { select: { email: true, name: true } } },
             },
           },
@@ -802,7 +872,7 @@ async function expirePendingSubscriptions(
         `   Requested by: ${subscription.requestedBy.user.name || "Unknown"}`,
       );
       console.log(
-        `   Consultant: ${subscription.subscriptionPlan.consultantProfile.user.name || "Unknown"}`,
+        `   Consultant: ${subscription.mentorshipPlan.expertProfile.user.name || "Unknown"}`,
       );
       console.log(`   Requested at: ${subscription.requestedAt.toISOString()}`);
     }
@@ -818,7 +888,9 @@ async function expirePendingSubscriptions(
     // and only the ids the helper actually transitioned are refunded.
     const expiredIds: string[] = [];
     let skipped = 0;
+    let failed = 0;
     for (const subscription of staleSubscriptions) {
+      if (run.pastDeadline()) break;
       try {
         await prisma.$transaction((tx) =>
           transitionSubscriptionRequest(tx, {
@@ -840,9 +912,21 @@ async function expirePendingSubscriptions(
         );
         expiredIds.push(subscription.id);
       } catch (error) {
-        if (!(error instanceof IllegalTransitionError)) throw error;
+        if (!(error instanceof IllegalTransitionError)) {
+          // One row's failure is its own: the rows after it still run.
+          run.failures.add("expire-pending-subscription", error, {
+            mentorshipId: subscription.id,
+          });
+          failed++;
+          continue;
+        }
         skipped++;
       }
+    }
+    if (failed > 0) {
+      errors.push(
+        `Pending subscription expiry hit an error on ${failed} request(s)`,
+      );
     }
 
     console.log(
@@ -882,14 +966,14 @@ const STALE_RESCHEDULE_RETURN_REASON = "STALE_RESCHEDULE_RETURNED";
 const STALE_RELEASE_PARTIES_SELECT = {
   id: true,
   organizationId: true,
-  subscription: {
+  mentorship: {
     select: {
       id: true,
       requestedBy: { select: { user: { select: { id: true, name: true } } } },
-      subscriptionPlan: {
+      mentorshipPlan: {
         select: {
           title: true,
-          consultantProfile: {
+          expertProfile: {
             select: { user: { select: { id: true, name: true } } },
           },
         },
@@ -900,6 +984,7 @@ const STALE_RELEASE_PARTIES_SELECT = {
 
 async function releaseStaleRescheduledSlots(
   limits: StaleRequestRunLimits,
+  run: SweepRun,
 ): Promise<{
   released: number;
   errors: string[];
@@ -920,7 +1005,7 @@ async function releaseStaleRescheduledSlots(
         appointmentId: true,
         startsAt: true,
         endsAt: true,
-        consultantProfileId: true,
+        expertProfileId: true,
       },
       orderBy: { updatedAt: "asc" },
       take: limits.maxSlotReleases,
@@ -933,6 +1018,8 @@ async function releaseStaleRescheduledSlots(
       ]);
     }
     for (const [appointmentId, rows] of byAppointment) {
+      // A booking not reached keeps its RESCHEDULED rows for the next run.
+      if (run.pastDeadline()) break;
       try {
         const committed = await prisma.$transaction(async (tx) => {
           const moved = await transitionOccurrenceCompletion(tx, {
@@ -955,9 +1042,9 @@ async function releaseStaleRescheduledSlots(
           const freedIds = new Set(freed.map((r) => r.id));
           const byHost = new Map<string, typeof rows>();
           for (const row of rows) {
-            if (!row.consultantProfileId || !freedIds.has(row.id)) continue;
-            byHost.set(row.consultantProfileId, [
-              ...(byHost.get(row.consultantProfileId) ?? []),
+            if (!row.expertProfileId || !freedIds.has(row.id)) continue;
+            byHost.set(row.expertProfileId, [
+              ...(byHost.get(row.expertProfileId) ?? []),
               row,
             ]);
           }
@@ -968,9 +1055,9 @@ async function releaseStaleRescheduledSlots(
             where: { id: appointmentId },
             select: STALE_RELEASE_PARTIES_SELECT,
           });
-          const sub = wrapper?.subscription;
+          const sub = wrapper?.mentorship;
           if (!sub) return { moved, bells: [], emails: [] };
-          const expert = sub.subscriptionPlan.consultantProfile.user;
+          const expert = sub.mentorshipPlan.expertProfile.user;
           const consultee = sub.requestedBy.user;
           const reason =
             "it was not rebooked within 30 days, so it went back to the plan to be booked again";
@@ -991,7 +1078,7 @@ async function releaseStaleRescheduledSlots(
                 recipients: [userId],
                 payload: {
                   appointmentType: "subscription session",
-                  planTitle: sub.subscriptionPlan.title,
+                  planTitle: sub.mentorshipPlan.title,
                   consultantName: expert.name ?? "Consultant",
                   consulteeName: consultee.name ?? "Client",
                   cancelledBy: "Familiarise",
@@ -1020,7 +1107,7 @@ async function releaseStaleRescheduledSlots(
             severity: "INFO",
             organizationId: wrapper.organizationId,
             message: `Released ${moved} stale rescheduled session(s) back to subscription ${sub.id}`,
-            context: { subscriptionId: sub.id, appointmentId, released: moved },
+            context: { mentorshipId: sub.id, appointmentId, released: moved },
             correlationId: `stale-resched:${appointmentId}:${rows[0].id}`,
           });
           return { moved, bells, emails };
@@ -1073,7 +1160,7 @@ const EXPIRY_NOTICE_SELECT = {
 const EXPIRY_NOTICE_PLAN_SELECT = {
   select: {
     title: true,
-    consultantProfile: { select: { user: { select: { name: true } } } },
+    expertProfile: { select: { user: { select: { name: true } } } },
   },
 } as const;
 
@@ -1087,7 +1174,7 @@ type ExpiryNoticeRow = {
 };
 type ExpiryNoticePlan = {
   title: string;
-  consultantProfile: { user: { name: string | null } } | null;
+  expertProfile: { user: { name: string | null } } | null;
 } | null;
 
 function expiryNoticeFor(
@@ -1103,11 +1190,11 @@ function expiryNoticeFor(
     organizationId: row.appointment.organizationId,
     consulteeUserId: consultee.id,
     consulteeName: consultee.name ?? "Consultee",
-    consultantName: plan?.consultantProfile?.user?.name ?? "Consultant",
+    consultantName: plan?.expertProfile?.user?.name ?? "Consultant",
     planTitle:
       plan?.title ??
       (kind === "consultation" ? "Consultation" : "Subscription"),
-    appointmentType: kind === "consultation" ? "CONSULTATION" : "SUBSCRIPTION",
+    appointmentType: kind === "consultation" ? "CONSULTATION" : "MENTORSHIP",
     startsAt: row.appointment.occurrences[0]?.startsAt ?? null,
     reason,
   };
@@ -1115,6 +1202,7 @@ function expiryNoticeFor(
 
 async function expireApprovedUnallocatedSubscriptions(
   limits: StaleRequestRunLimits,
+  run: SweepRun,
 ): Promise<{
   expired: number;
   issued: number;
@@ -1129,14 +1217,14 @@ async function expireApprovedUnallocatedSubscriptions(
   try {
     const cohortWhere = approvedUnallocatedWhere(cutoff);
 
-    const stale = await prisma.subscription.findMany({
+    const stale = await prisma.mentorship.findMany({
       where: {
         AND: [
           cohortWhere,
           {
             NOT: {
               appointment: {
-                payment: { some: PARTIAL_REFUND_MARKER_PAYMENT },
+                payments: { some: PARTIAL_REFUND_MARKER_PAYMENT },
               },
             },
           },
@@ -1144,18 +1232,18 @@ async function expireApprovedUnallocatedSubscriptions(
       },
       select: {
         ...EXPIRY_NOTICE_SELECT,
-        subscriptionPlan: EXPIRY_NOTICE_PLAN_SELECT,
+        mentorshipPlan: EXPIRY_NOTICE_PLAN_SELECT,
       },
       // Same per-run cap and oldest-first drain as the cohorts above, now that
       // this arm expires one subscription per transaction (#1423).
       orderBy: { updatedAt: "asc" },
       take: limits.maxRequests,
     });
-    const heldPartialMarker = await prisma.subscription.findMany({
+    const heldPartialMarker = await prisma.mentorship.findMany({
       where: {
         ...cohortWhere,
         appointment: {
-          payment: { some: PARTIAL_REFUND_MARKER_PAYMENT },
+          payments: { some: PARTIAL_REFUND_MARKER_PAYMENT },
         },
       },
       select: { id: true },
@@ -1174,7 +1262,7 @@ async function expireApprovedUnallocatedSubscriptions(
     }
 
     console.log(
-      `Found ${stale.length} APPROVED subscriptions with zero allocated sessions for >${PENDING_EXPIRATION_DAYS} days`,
+      `Found ${stale.length} APPROVED subscriptions never scheduled for >${PENDING_EXPIRATION_DAYS} days`,
     );
 
     // #1423 — the bulk write bypassed transitionSubscriptionRequest, so a
@@ -1186,23 +1274,21 @@ async function expireApprovedUnallocatedSubscriptions(
     const expiredIds: string[] = [];
     const markers: RefundOwedMarker[] = [];
     let skipped = 0;
+    let failed = 0;
     for (const subscription of stale) {
+      if (run.pastDeadline()) break;
       try {
         const stagedForOne = await withSerializableRetry(() =>
           prisma.$transaction(
             async (tx) => {
               await transitionSubscriptionRequest(tx, {
-                where: {
-                  id: subscription.id,
-                  updatedAt: { lt: cutoff },
-                  ...NO_LIVE_SESSION,
-                },
+                where: { id: subscription.id, ...cohortWhere },
                 to: AppointmentStatus.EXPIRED,
                 // Deliberate subset of REQUEST_ALLOWED_FROM.EXPIRED: this cohort
                 // is the abandoned-APPROVED shape only.
                 fromIn: [AppointmentStatus.APPROVED],
                 actorUserId: null,
-                reason: `Auto-expired: APPROVED with zero allocated sessions for more than ${PENDING_EXPIRATION_DAYS} days`,
+                reason: `Auto-expired: APPROVED and never scheduled for more than ${PENDING_EXPIRATION_DAYS} days`,
               });
               return stageExpiredRefunds(
                 tx,
@@ -1214,23 +1300,30 @@ async function expireApprovedUnallocatedSubscriptions(
           ),
         );
         expiredIds.push(subscription.id);
-        markers.push(...stagedForOne);
         // #1589 N-P0-03 — after the commit: the consultee learns why, and
         // that the refund below follows.
         const notice = expiryNoticeFor(
           "subscription",
           subscription,
-          subscription.subscriptionPlan,
+          subscription.mentorshipPlan,
           UNSCHEDULED_SUBSCRIPTION_REASON,
         );
         if (notice) await notifyConsulteeRequestExpired(notice);
+        // Driven in this run whether or not the notice was delivered: the notifier
+        // never throws. The committed marker is the refund retry sweep's either way.
+        markers.push(...stagedForOne);
       } catch (error) {
         if (
           !(error instanceof IllegalTransitionError) &&
           !(error instanceof ExpiredRefundMarkerRaceError) &&
           !(error instanceof ExpiredRefundPartialMarkerError)
         ) {
-          throw error;
+          // One row's failure is its own: the rows after it still run.
+          run.failures.add("expire-approved-unallocated", error, {
+            mentorshipId: subscription.id,
+          });
+          failed++;
+          continue;
         }
         if (error instanceof ExpiredRefundPartialMarkerError) {
           if (!partialMarkerHoldSeen) {
@@ -1243,13 +1336,18 @@ async function expireApprovedUnallocatedSubscriptions(
         skipped++;
       }
     }
+    if (failed > 0) {
+      errors.push(
+        `Approved-unallocated expiry hit an error on ${failed} subscription(s)`,
+      );
+    }
 
     console.log(
       `✅ Expired ${expiredIds.length} APPROVED-unallocated subscriptions` +
         (skipped > 0 ? ` (${skipped} skipped)` : ""),
     );
 
-    const refunds = await driveExpiredRefunds(markers);
+    const refunds = await driveExpiredRefunds(markers, run.pastDeadline);
     errors.push(...refunds.failureMsgs);
 
     return {
@@ -1272,9 +1370,9 @@ async function stageUnallocatedRefundBell(
   row: {
     id: string;
     requestedBy: { user: { id: string; name: string | null } } | null;
-    subscriptionPlan: {
+    mentorshipPlan: {
       title: true extends boolean ? string : string;
-      consultantProfile: { user: { id: string } };
+      expertProfile: { user: { id: string } };
     };
     appointment: { organizationId: string | null } | null;
   },
@@ -1287,9 +1385,9 @@ async function stageUnallocatedRefundBell(
   );
   const bell = await stageBell(tx, {
     workflowId: NOVU_WORKFLOWS.SUBSCRIPTION_UNALLOCATED_REFUNDED,
-    recipients: [consulteeId, row.subscriptionPlan.consultantProfile.user.id],
+    recipients: [consulteeId, row.mentorshipPlan.expertProfile.user.id],
     payload: {
-      planTitle: row.subscriptionPlan.title,
+      planTitle: row.mentorshipPlan.title,
       consulteeName: row.requestedBy?.user.name ?? "The buyer",
       dashboardUrl,
     },
@@ -1299,7 +1397,7 @@ async function stageUnallocatedRefundBell(
     bell,
     emailArgs: {
       appointmentId: row.id,
-      userIds: [consulteeId, row.subscriptionPlan.consultantProfile.user.id],
+      userIds: [consulteeId, row.mentorshipPlan.expertProfile.user.id],
       cancelledBy: "Familiarise",
       reason:
         "Subscription was not scheduled within 48 hours of payment and is being refunded in full.",
@@ -1340,7 +1438,7 @@ function unstampedUnallocatedRefundPredicate(): Prisma.Sql {
           AND returned.status IN ('SUCCEEDED', 'PENDING')
       ))
       OR (left(p."paymentIntent", 5) <> 'free_'
-        AND ${refundableBalancePaiseSql(Prisma.sql`p.id`, Prisma.sql`p.amount`)} > 0)
+        AND ${refundableBalancePaiseSql(Prisma.sql`p.id`, Prisma.sql`p."amountPaise"`)} > 0)
     )`;
 }
 
@@ -1366,7 +1464,7 @@ async function unallocatedObligationsRemain(
   const rows = await db.$queryRaw<{ id: string }[]>(Prisma.sql`
     SELECT p.id FROM "Payment" p
     JOIN "Appointment" a ON a.id = p."appointmentId"
-    JOIN "Subscription" s ON s.id = a."subscriptionId"
+    JOIN "Mentorship" s ON s.id = a."mentorshipId"
     WHERE ${retainedUnallocatedObligationWhere(subscriptionId)}
     LIMIT ${1}
   `);
@@ -1375,12 +1473,12 @@ async function unallocatedObligationsRemain(
 
 // Shared by the backlog check and the ticker's idle probe.
 function retainedUnallocatedObligationWhere(subscriptionId?: string) {
-  return Prisma.sql`s."requestStatus" = 'EXPIRED' AND p."paymentStatus" = 'SUCCEEDED'
+  return Prisma.sql`s."status" = 'EXPIRED' AND p."paymentStatus" = 'SUCCEEDED'
       ${subscriptionId ? Prisma.sql`AND s.id = ${subscriptionId}` : Prisma.empty}
       AND p."deletedAt" IS NULL AND p."refundOwedKey" IS NOT NULL
       AND EXISTS (
         SELECT 1 FROM "BookingStatusHistory" h
-        WHERE h."entityId" = s.id AND h.entity = 'SUBSCRIPTION'
+        WHERE h."entityId" = s.id AND h.entity = 'MENTORSHIP'
           AND h.reason = 'UNALLOCATED_48H' AND h."toStatus" = 'EXPIRED'
       )`;
 }
@@ -1435,20 +1533,20 @@ function unallocatedCohortWhere(nowMs = Date.now()) {
       paidCapturedBefore(cutoff),
       NO_UNPLACED_SLOT,
     ],
-  } satisfies Prisma.SubscriptionWhereInput;
+  } satisfies Prisma.MentorshipWhereInput;
 }
 
 const UNALLOCATED_SELECT = {
   ...EXPIRY_NOTICE_SELECT,
-  subscriptionPlan: {
+  mentorshipPlan: {
     select: {
       title: true,
-      consultantProfile: {
+      expertProfile: {
         select: { id: true, user: { select: { id: true, name: true } } },
       },
     },
   },
-} satisfies Prisma.SubscriptionSelect;
+} satisfies Prisma.MentorshipSelect;
 
 class UnallocatedPaymentCapacityError extends Error {
   constructor(
@@ -1466,7 +1564,7 @@ class UnallocatedPaymentCapacityError extends Error {
 
 /** The CAS, refund markers and bell commit together; null when the cohort CAS loses. */
 async function expireOneUnallocated(
-  subscription: Prisma.SubscriptionGetPayload<{
+  subscription: Prisma.MentorshipGetPayload<{
     select: typeof UNALLOCATED_SELECT;
   }>,
   cohort: ReturnType<typeof unallocatedCohortWhere>,
@@ -1489,7 +1587,7 @@ async function expireOneUnallocated(
           const due = await tx.$queryRaw<{ id: string }[]>(Prisma.sql`
         SELECT p.id FROM "Payment" p
         JOIN "Appointment" a ON a.id = p."appointmentId"
-        WHERE a."subscriptionId" = ${subscription.id}
+        WHERE a."mentorshipId" = ${subscription.id}
           AND ${unstampedUnallocatedRefundPredicate()}
         ORDER BY p."createdAt" ASC, p.id ASC
         LIMIT ${paymentLimit + 1}
@@ -1566,10 +1664,10 @@ export async function expireUnallocatedPaidSubscriptionForOne(
   return withCronLock(
     "expire-stale-requests",
     { failMode: "closed" },
-    async () => {
-      const pastDeadline = startDeadline();
+    async ({ signal }) => {
+      const pastDeadline = untilAborted(startDeadline(), signal);
       const cohort = unallocatedCohortWhere();
-      const row = await prisma.subscription.findFirst({
+      const row = await prisma.mentorship.findFirst({
         where: {
           id: subscriptionId,
           status: AppointmentStatus.PENDING,
@@ -1590,11 +1688,11 @@ export async function expireUnallocatedPaidSubscriptionForOne(
         : await prisma.payment.findMany({
             where: {
               appointment: {
-                subscriptionId,
-                subscription: { status: AppointmentStatus.EXPIRED },
+                mentorshipId: subscriptionId,
+                mentorship: { status: AppointmentStatus.EXPIRED },
                 statusHistory: {
                   some: {
-                    entity: "SUBSCRIPTION",
+                    entity: "MENTORSHIP",
                     entityId: subscriptionId,
                     reason: "UNALLOCATED_48H",
                     toStatus: AppointmentStatus.EXPIRED,
@@ -1643,7 +1741,7 @@ async function stageFreshUnallocatedRefunds(
   cohort: ReturnType<typeof unallocatedCohortWhere>,
   pastDeadline: () => boolean,
 ) {
-  const stale = await prisma.subscription.findMany({
+  const stale = await prisma.mentorship.findMany({
     where: pendingUnallocatedWhere(cohort),
     select: UNALLOCATED_SELECT,
     orderBy: [{ requestedAt: "asc" }, { id: "asc" }],
@@ -1694,6 +1792,7 @@ async function stageFreshUnallocatedRefunds(
 /** Current expiry staging shares admission with sequential refund delivery. */
 async function expireUnallocatedPaidSubscriptions(
   limits: StaleRequestRunLimits,
+  pastDeadline: () => boolean,
 ) {
   const out = {
     expired: 0,
@@ -1703,9 +1802,8 @@ async function expireUnallocatedPaidSubscriptions(
     hasMore: false,
     deferred: 0,
   };
-  // Shared by current expiries and inline drives; this is an
-  // admission deadline for this family, not cancellation of work in flight.
-  const pastDeadline = startDeadline();
+  // The run's deadline, shared by current expiries and inline drives: an
+  // admission deadline, not cancellation of work in flight.
   const cohort = unallocatedCohortWhere();
   const markers: RefundOwedMarker[] = [];
   try {
@@ -1783,6 +1881,7 @@ export function subscriptionNudgeDedupeKey(
  */
 async function nudgeUnscheduledSubscriptions(
   limits: StaleRequestRunLimits,
+  signal: AbortSignal,
 ): Promise<{
   nudged: number;
   errors: string[];
@@ -1793,15 +1892,15 @@ async function nudgeUnscheduledSubscriptions(
   );
 
   try {
-    const waiting = await prisma.subscription.findMany({
+    const waiting = await prisma.mentorship.findMany({
       where: unscheduledPaidPlanWhere(firstStageCutoff),
       select: {
         id: true,
         requestedBy: { select: { user: { select: { name: true } } } },
-        subscriptionPlan: {
+        mentorshipPlan: {
           select: {
             title: true,
-            consultantProfile: {
+            expertProfile: {
               select: { id: true, user: { select: { id: true } } },
             },
           },
@@ -1810,7 +1909,7 @@ async function nudgeUnscheduledSubscriptions(
           select: {
             id: true,
             organizationId: true,
-            payment: {
+            payments: {
               where: {
                 paymentStatus: PaymentStatus.SUCCEEDED,
                 deletedAt: null,
@@ -1827,17 +1926,21 @@ async function nudgeUnscheduledSubscriptions(
     });
 
     const candidates = waiting.flatMap((sub) => {
-      const paid = sub.appointment?.payment[0];
+      const paid = sub.appointment?.payments[0];
       if (!paid) return [];
       const capturedAt = paid.capturedAt ?? paid.createdAt;
       const stage = nudgeStageFor(Date.now() - capturedAt.getTime());
       if (!stage || !sub.appointment) return [];
-      const consultantUserId = sub.subscriptionPlan.consultantProfile.user.id;
+      const consultantUserId = sub.mentorshipPlan.expertProfile.user.id;
       const dedupeKey = subscriptionNudgeDedupeKey(sub.id, stage);
+      const refundAt = new Date(
+        capturedAt.getTime() + PAID_UNALLOCATED_HOURS * HOUR_MS,
+      );
       return [
         {
           sub,
           stage,
+          refundAt,
           consultantUserId,
           dedupeKey,
           transactionId: deriveTransactionId(
@@ -1852,7 +1955,7 @@ async function nudgeUnscheduledSubscriptions(
     if (candidates.length === 0) return { nudged: 0, errors };
 
     // Two outboxes, two guards: the bell's NotificationOutbox row and the
-    // email's FailedEmail row, so one arm's lapse never silences the other.
+    // email's EmailOutbox row, so one arm's lapse never silences the other.
     const [bellStaged, emailStaged] = await Promise.all([
       prisma.notificationOutbox
         .findMany({
@@ -1862,7 +1965,7 @@ async function nudgeUnscheduledSubscriptions(
           select: { transactionId: true },
         })
         .then((rows) => new Set(rows.map((row) => row.transactionId))),
-      prisma.failedEmail
+      prisma.emailOutbox
         .findMany({
           where: {
             emailType: SUBSCRIPTION_UNSCHEDULED_NUDGE_EMAIL_TYPE,
@@ -1878,13 +1981,18 @@ async function nudgeUnscheduledSubscriptions(
     ]);
 
     let nudged = 0;
+    let renderFailures = 0;
+    let bellFailures = 0;
     for (const {
       sub,
       stage,
+      refundAt,
       consultantUserId,
       dedupeKey,
       transactionId,
     } of candidates) {
+      // A lost lease starts no further candidate; the one in hand finishes.
+      if (signal.aborted) break;
       const bellDone = bellStaged.has(transactionId);
       const emailDone = emailStaged.has(
         unscheduledNudgeEntityRef(sub.id, stage),
@@ -1894,39 +2002,40 @@ async function nudgeUnscheduledSubscriptions(
       if (!appointment) continue;
       try {
         const consulteeName = sub.requestedBy.user.name ?? "A consultee";
-        const planTitle = sub.subscriptionPlan.title;
-        const timingsUrl = `${getAppUrl()}/dashboard/consultant/${sub.subscriptionPlan.consultantProfile.id}/appointments/${appointment.id}/timings`;
+        const planTitle = sub.mentorshipPlan.title;
+        const timingsUrl = `${getAppUrl()}/dashboard/consultant/${sub.mentorshipPlan.expertProfile.id}/appointments/${appointment.id}/timings`;
         if (!bellDone) {
-          await notifyUnscheduledSubscriptionNudge(
-            consultantUserId,
-            {
-              ...notificationScope(appointment.organizationId),
-              consulteeName,
-              planTitle,
-              appointmentType: "SUBSCRIPTION",
-              dashboardUrl: timingsUrl,
-              nudgeHours: stage,
-            },
-            dedupeKey,
+          // On a transaction, so a write failure throws here instead of reporting per plan.
+          const bell = await stageBellQuietly((tx) =>
+            notifyUnscheduledSubscriptionNudge(
+              consultantUserId,
+              {
+                ...notificationScope(appointment.organizationId),
+                consulteeName,
+                planTitle,
+                appointmentType: "MENTORSHIP",
+                dashboardUrl: timingsUrl,
+                nudgeHours: stage,
+                refundAt: refundAt.toISOString(),
+              },
+              dedupeKey,
+              { tx, deferAttempt: true },
+            ),
           );
+          if (!bell) bellFailures += 1;
         }
         if (!emailDone) {
-          const mailed = await sendUnscheduledSubscriptionNudgeEmail(
-            {
-              subscriptionId: sub.id,
-              consultantUserId,
-              consulteeName,
-              planTitle,
-              nudgeHours: stage,
-              timingsUrl,
-            },
-            EMAIL_BUDGET_MS.JOB,
-          );
-          // Neither sent nor staged: no row guards it, so say so and let
-          // the next run retry the email arm alone.
-          if (mailed.failed > 0 && mailed.sent === 0) {
-            throw new Error("nudge email neither sent nor staged");
-          }
+          // Staged under its claim; the email relay sends it.
+          const mailed = await stageUnscheduledSubscriptionNudgeEmail({
+            subscriptionId: sub.id,
+            consultantUserId,
+            consulteeName,
+            planTitle,
+            nudgeHours: stage,
+            refundAt,
+            timingsUrl,
+          });
+          renderFailures += mailed.renderFailures;
         }
         nudged += 1;
       } catch (error) {
@@ -1935,6 +2044,17 @@ async function nudgeUnscheduledSubscriptions(
         errors.push(msg);
       }
     }
+    // Reported once per run, never per plan.
+    if (bellFailures > 0) {
+      errors.push(
+        `${bellFailures} unscheduled-plan nudge bell(s) failed to stage; retried next run`,
+      );
+    }
+    if (renderFailures > 0) {
+      errors.push(
+        `${renderFailures} unscheduled-plan nudge email(s) failed to render; retried next run`,
+      );
+    }
     console.log(`✅ Sent ${nudged} unscheduled-subscription nudges`);
     return { nudged, errors };
   } catch (error) {
@@ -1942,6 +2062,188 @@ async function nudgeUnscheduledSubscriptions(
     console.error(`❌ ${msg}`);
     errors.push(msg);
     return { nudged: 0, errors };
+  }
+}
+
+/** Stages a deadline bell on its own transaction; false when the write failed, which the arm counts. */
+async function stageBellQuietly(
+  stage: (tx: Tx) => Promise<unknown>,
+): Promise<boolean> {
+  try {
+    await prisma.$transaction((tx) => stage(tx));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The expert hears about an unanswered request this many hours before it lapses. */
+export const REQUEST_EXPIRY_ALERT_HOURS = 6;
+
+/** The expiry arm's cohort as it will stand within the alert window: lapsing, not yet lapsed. */
+function expiringPendingConsultationWhere(now: Date) {
+  const lapsesBefore = new Date(
+    now.getTime() - PENDING_CONSULTATION_EXPIRATION_HOURS * HOUR_MS,
+  );
+  const alertBefore = new Date(
+    lapsesBefore.getTime() + REQUEST_EXPIRY_ALERT_HOURS * HOUR_MS,
+  );
+  return {
+    ...stalePendingConsultationWhere(alertBefore),
+    requestedAt: { gte: lapsesBefore, lt: alertBefore },
+  } satisfies Prisma.ConsultationWhereInput;
+}
+
+/** The outbox key of one request's lapse alert; the guard and the trigger share it. */
+export function requestExpiringDedupeKey(consultationId: string): string {
+  return `request-expiring:${consultationId}`;
+}
+
+/** Alerts the expert once, by the outbox claims, about a request lapsing within the window; follows their switches. */
+async function alertExpiringRequests(
+  limits: StaleRequestRunLimits,
+  signal: AbortSignal,
+  now: Date = new Date(),
+): Promise<{ alerted: number; errors: string[] }> {
+  const errors: string[] = [];
+  try {
+    const expiring = await prisma.consultation.findMany({
+      where: expiringPendingConsultationWhere(now),
+      select: {
+        id: true,
+        requestedAt: true,
+        requestedBy: { select: { user: { select: { name: true } } } },
+        consultationPlan: {
+          select: {
+            title: true,
+            expertProfile: {
+              select: { id: true, user: { select: { id: true } } },
+            },
+          },
+        },
+        appointment: { select: { organizationId: true } },
+      },
+      orderBy: { requestedAt: "asc" },
+      take: limits.maxRequests,
+    });
+    const candidates = expiring.flatMap((c) => {
+      const expiresAt = new Date(
+        c.requestedAt.getTime() +
+          PENDING_CONSULTATION_EXPIRATION_HOURS * HOUR_MS,
+      );
+      const consultantUserId = c.consultationPlan.expertProfile.user.id;
+      const dedupeKey = requestExpiringDedupeKey(c.id);
+      return [
+        {
+          c,
+          expiresAt,
+          consultantUserId,
+          dedupeKey,
+          transactionId: deriveTransactionId(
+            NOVU_WORKFLOWS.NEW_BOOKING_REQUEST,
+            [consultantUserId],
+            {},
+            dedupeKey,
+          ),
+        },
+      ];
+    });
+    if (candidates.length === 0) return { alerted: 0, errors };
+
+    const [bellStaged, emailStaged] = await Promise.all([
+      prisma.notificationOutbox
+        .findMany({
+          where: {
+            transactionId: { in: candidates.map((x) => x.transactionId) },
+          },
+          select: { transactionId: true },
+        })
+        .then((rows) => new Set(rows.map((row) => row.transactionId))),
+      prisma.emailOutbox
+        .findMany({
+          where: {
+            emailType: REQUEST_EXPIRING_EMAIL_TYPE,
+            entityRef: {
+              in: candidates.map((x) => requestExpiringEntityRef(x.c.id)),
+            },
+          },
+          select: { entityRef: true },
+        })
+        .then((rows) => new Set(rows.map((row) => row.entityRef))),
+    ]);
+
+    let alerted = 0;
+    let renderFailures = 0;
+    let bellFailures = 0;
+    for (const x of candidates) {
+      // A lost lease starts no further candidate; the one in hand finishes.
+      if (signal.aborted) break;
+      const bellDone = bellStaged.has(x.transactionId);
+      const emailDone = emailStaged.has(requestExpiringEntityRef(x.c.id));
+      if (bellDone && emailDone) continue;
+      try {
+        const consulteeName = x.c.requestedBy.user.name ?? "A consultee";
+        const planTitle = x.c.consultationPlan.title;
+        const reviewUrl = notificationHref(
+          x.c.appointment?.organizationId,
+          "requests",
+        );
+        if (!bellDone) {
+          // On a transaction, so a write failure throws here instead of reporting per request.
+          const bell = await stageBellQuietly((tx) =>
+            notifyRequestExpiringSoon(
+              x.consultantUserId,
+              {
+                ...notificationScope(x.c.appointment?.organizationId),
+                consulteeName,
+                planTitle,
+                appointmentType: "CONSULTATION",
+                dashboardUrl: reviewUrl,
+                expiresAt: x.expiresAt.toISOString(),
+              },
+              x.dedupeKey,
+              { tx, deferAttempt: true },
+            ),
+          );
+          if (!bell) bellFailures += 1;
+        }
+        if (!emailDone) {
+          // Staged under its claim; the email relay sends it.
+          const mailed = await stageRequestExpiringEmail({
+            consultationId: x.c.id,
+            consultantUserId: x.consultantUserId,
+            consulteeName,
+            planTitle,
+            expiresAt: x.expiresAt,
+            reviewUrl,
+          });
+          renderFailures += mailed.renderFailures;
+        }
+        alerted += 1;
+      } catch (error) {
+        const msg = `Expiry alert failed for consultation ${x.c.id}: ${scrubStringValue(String(error))}`;
+        console.error(`❌ ${msg}`);
+        errors.push(msg);
+      }
+    }
+    // Reported once per run, never per request.
+    if (bellFailures > 0) {
+      errors.push(
+        `${bellFailures} request-expiring bell(s) failed to stage; retried next run`,
+      );
+    }
+    if (renderFailures > 0) {
+      errors.push(
+        `${renderFailures} request-expiring email(s) failed to render; retried next run`,
+      );
+    }
+    console.log(`✅ Sent ${alerted} request-expiring alerts`);
+    return { alerted, errors };
+  } catch (error) {
+    const msg = `Failed to alert expiring requests: ${scrubStringValue(String(error))}`;
+    console.error(`❌ ${msg}`);
+    errors.push(msg);
+    return { alerted: 0, errors };
   }
 }
 
@@ -1975,6 +2277,7 @@ function warnIfCapped(
  */
 async function expirePaymentPendingRequests(
   limits: StaleRequestRunLimits,
+  run: SweepRun,
 ): Promise<{
   consultationsExpired: number;
   subscriptionsExpired: number;
@@ -1999,36 +2302,46 @@ async function expirePaymentPendingRequests(
 
     let consultationsExpired = 0;
     let consultationsSkipped = 0;
+    let failed = 0;
     for (const consultation of staleConsultations) {
-      // #1775 — the per-row lapse is the shared core the consultant's
-      // Withdraw also calls; a lost CAS is `moved: 0`, never a throw.
-      const { moved, holdNotices } = await prisma.$transaction(
-        (tx) =>
-          lapseApprovedRequest(tx, {
-            kind: "consultation",
-            id: consultation.id,
-            reason: "PAYMENT_LAPSED",
-            actorUserId: null,
-            // Repeat the cohort read's age predicate inside the CAS WHERE: an
-            // updatedAt touch between read and write must match zero rows.
-            olderThan: expirationDate,
-          }),
-        SLOT_TRANSITION_TX_OPTIONS,
-      );
-      if (moved === 0) {
-        consultationsSkipped += 1;
-        continue;
+      if (run.pastDeadline()) break;
+      try {
+        // The per-row lapse is the shared core the consultant's
+        // Withdraw also calls; a lost CAS is `moved: 0`, never a throw.
+        const { moved, holdNotices } = await prisma.$transaction(
+          (tx) =>
+            lapseApprovedRequest(tx, {
+              kind: "consultation",
+              id: consultation.id,
+              reason: "PAYMENT_LAPSED",
+              actorUserId: null,
+              // Repeat the cohort read's age predicate inside the CAS WHERE: an
+              // updatedAt touch between read and write must match zero rows.
+              olderThan: expirationDate,
+            }),
+          SLOT_TRANSITION_TX_OPTIONS,
+        );
+        if (moved === 0) {
+          consultationsSkipped += 1;
+          continue;
+        }
+        consultationsExpired += 1;
+        await flushBackupInterestNotices(holdNotices);
+        // The fallback lapse notifies like the 24 h sweep.
+        const notice = expiryNoticeFor(
+          "consultation",
+          consultation,
+          consultation.consultationPlan,
+          PAY_LINK_LAPSED_REASON,
+        );
+        if (notice) await notifyConsulteeRequestExpired(notice);
+      } catch (error) {
+        // One row's failure is its own: the rows after it still run.
+        run.failures.add("expire-payment-pending-consultation", error, {
+          consultationId: consultation.id,
+        });
+        failed++;
       }
-      consultationsExpired += 1;
-      await flushBackupInterestNotices(holdNotices);
-      // #1589 N-P0-03 — the fallback lapse notifies like the 24 h sweep.
-      const notice = expiryNoticeFor(
-        "consultation",
-        consultation,
-        consultation.consultationPlan,
-        PAY_LINK_LAPSED_REASON,
-      );
-      if (notice) await notifyConsulteeRequestExpired(notice);
     }
 
     console.log(
@@ -2038,13 +2351,13 @@ async function expirePaymentPendingRequests(
           : ""),
     );
 
-    const staleSubscriptions = await prisma.subscription.findMany({
+    const staleSubscriptions = await prisma.mentorship.findMany({
       take: limits.maxRequests,
       orderBy: { updatedAt: "asc" },
       where: unpaidLapsedSubscriptionWhere(expirationDate),
       select: {
         ...EXPIRY_NOTICE_SELECT,
-        subscriptionPlan: EXPIRY_NOTICE_PLAN_SELECT,
+        mentorshipPlan: EXPIRY_NOTICE_PLAN_SELECT,
       },
     });
     warnIfCapped("subscription", staleSubscriptions.length, limits);
@@ -2052,32 +2365,46 @@ async function expirePaymentPendingRequests(
     let subscriptionsExpired = 0;
     let subscriptionsSkipped = 0;
     for (const subscription of staleSubscriptions) {
-      const { moved, holdNotices } = await prisma.$transaction(
-        (tx) =>
-          lapseApprovedRequest(tx, {
-            kind: "subscription",
-            id: subscription.id,
-            reason: "PAYMENT_LAPSED",
-            actorUserId: null,
-            // Repeat the cohort read's age predicate inside the CAS WHERE: an
-            // updatedAt touch between read and write must match zero rows.
-            olderThan: expirationDate,
-          }),
-        SLOT_TRANSITION_TX_OPTIONS,
-      );
-      if (moved === 0) {
-        subscriptionsSkipped += 1;
-        continue;
+      if (run.pastDeadline()) break;
+      try {
+        const { moved, holdNotices } = await prisma.$transaction(
+          (tx) =>
+            lapseApprovedRequest(tx, {
+              kind: "subscription",
+              id: subscription.id,
+              reason: "PAYMENT_LAPSED",
+              actorUserId: null,
+              // Repeat the cohort read's age predicate inside the CAS WHERE: an
+              // updatedAt touch between read and write must match zero rows.
+              olderThan: expirationDate,
+            }),
+          SLOT_TRANSITION_TX_OPTIONS,
+        );
+        if (moved === 0) {
+          subscriptionsSkipped += 1;
+          continue;
+        }
+        subscriptionsExpired += 1;
+        await flushBackupInterestNotices(holdNotices);
+        const notice = expiryNoticeFor(
+          "subscription",
+          subscription,
+          subscription.mentorshipPlan,
+          PAY_LINK_LAPSED_REASON,
+        );
+        if (notice) await notifyConsulteeRequestExpired(notice);
+      } catch (error) {
+        // One row's failure is its own: the rows after it still run.
+        run.failures.add("expire-payment-pending-subscription", error, {
+          mentorshipId: subscription.id,
+        });
+        failed++;
       }
-      subscriptionsExpired += 1;
-      await flushBackupInterestNotices(holdNotices);
-      const notice = expiryNoticeFor(
-        "subscription",
-        subscription,
-        subscription.subscriptionPlan,
-        PAY_LINK_LAPSED_REASON,
+    }
+    if (failed > 0) {
+      errors.push(
+        `Payment-pending expiry hit an error on ${failed} request(s)`,
       );
-      if (notice) await notifyConsulteeRequestExpired(notice);
     }
 
     console.log(
@@ -2109,6 +2436,8 @@ async function expirePaymentPendingRequests(
 // double refund; a missed run pages instead.
 export async function expireStaleRequests(opts?: {
   limits?: Partial<StaleRequestRunLimits>;
+  /** When the request began (ms epoch); defaults to this call. */
+  startedAt?: number;
 }): Promise<ExpireStaleRequestsResult> {
   const limits: StaleRequestRunLimits = {
     maxRequests: Math.min(
@@ -2121,15 +2450,33 @@ export async function expireStaleRequests(opts?: {
     maxSlotReleases:
       opts?.limits?.maxSlotReleases ?? DEFAULT_RUN_LIMITS.maxSlotReleases,
   };
-  return withCronLock("expire-stale-requests", { failMode: "closed" }, () =>
-    expireStaleRequestsUnlocked(limits),
+  const pastDeadline = startDeadline(opts?.startedAt);
+  return withCronLock(
+    "expire-stale-requests",
+    { failMode: "closed" },
+    ({ signal }) =>
+      expireStaleRequestsUnlocked(
+        limits,
+        untilAborted(pastDeadline, signal),
+        signal,
+      ),
   );
 }
 
 async function expireStaleRequestsUnlocked(
   limits: StaleRequestRunLimits,
+  pastDeadline: () => boolean,
+  signal: AbortSignal,
 ): Promise<ExpireStaleRequestsResult> {
   const allErrors: string[] = [];
+  const run: SweepRun = {
+    pastDeadline,
+    failures: createRunFailureReporter("bookings"),
+  };
+  // An arm that has not started when the run's deadline passes waits for the next run.
+  const startArm = <T>(arm: () => Promise<T>, notStarted: T): Promise<T> =>
+    pastDeadline() ? Promise.resolve(notStarted) : arm();
+  const NONE_EXPIRED = { expired: 0, issued: 0, failures: 0, errors: [] };
 
   console.log("🕐 Starting stale request expiration...");
   console.log(
@@ -2144,47 +2491,110 @@ async function expireStaleRequestsUnlocked(
   );
 
   // Expire PENDING consultations
-  const consultationResult = await expirePendingConsultations(limits);
+  const consultationResult = await startArm(
+    () => expirePendingConsultations(limits, run),
+    { ...NONE_EXPIRED, slotsReleased: 0 },
+  );
   allErrors.push(...consultationResult.errors);
 
+  // Tell the expert once about a request lapsing within six hours.
+  const expiryAlerts = await startArm(
+    () => alertExpiringRequests(limits, signal),
+    {
+      alerted: 0,
+      errors: [],
+    },
+  );
+  allErrors.push(...expiryAlerts.errors);
+
+  // Paid consultations parked after a failed restore and never re-placed.
+  const parkedResult = await startArm(
+    () =>
+      cancelAgedParkedConsultations({
+        maxRows: limits.maxRequests,
+        pastDeadline,
+      }),
+    { cancelled: 0, issued: 0, failures: 0, errors: [] },
+  );
+  allErrors.push(...parkedResult.errors);
+
   // Expire PENDING subscriptions
-  const subscriptionResult = await expirePendingSubscriptions(limits);
+  const subscriptionResult = await startArm(
+    () => expirePendingSubscriptions(limits, run),
+    NONE_EXPIRED,
+  );
   allErrors.push(...subscriptionResult.errors);
 
   // Expire APPROVED-unallocated paid subscriptions (PR 2c money fix)
-  const approvedUnallocated =
-    await expireApprovedUnallocatedSubscriptions(limits);
+  const approvedUnallocated = await startArm(
+    () => expireApprovedUnallocatedSubscriptions(limits, run),
+    NONE_EXPIRED,
+  );
   allErrors.push(...approvedUnallocated.errors);
 
   // #1775 C-3 — paid plans the consultant never allocated within 48 h.
-  const paidUnallocated = await expireUnallocatedPaidSubscriptions(limits);
+  // Admits its own rows against the same deadline and reports what it deferred.
+  const paidUnallocated = await expireUnallocatedPaidSubscriptions(
+    limits,
+    pastDeadline,
+  );
   allErrors.push(...paidUnallocated.errors);
 
   // #1703 — nudge the consultant before that 30-day refund ever fires.
-  const nudges = await nudgeUnscheduledSubscriptions(limits);
+  const nudges = await startArm(
+    () => nudgeUnscheduledSubscriptions(limits, signal),
+    {
+      nudged: 0,
+      errors: [],
+    },
+  );
   allErrors.push(...nudges.errors);
 
   // Every later plan week with sessions still to place: bell + email at +0/24/72 h.
-  const weekNudges = await nudgeUnplacedPlanWeeks(limits);
+  const weekNudges = await startArm(() => nudgeUnplacedPlanWeeks(limits), {
+    nudged: 0,
+    errors: [],
+  });
   allErrors.push(...weekNudges.errors);
 
   // Stale tentative-RESCHEDULED holds on APPROVED subscriptions go back to
   // the plan; the parent stays APPROVED and both parties are told.
-  const staleRescheduledReleased = await releaseStaleRescheduledSlots(limits);
+  const staleRescheduledReleased = await startArm(
+    () => releaseStaleRescheduledSlots(limits, run),
+    { released: 0, errors: [] },
+  );
   allErrors.push(...staleRescheduledReleased.errors);
 
   // Expire APPROVED_PENDING_PAYMENT requests
-  const paymentPendingResult = await expirePaymentPendingRequests(limits);
+  const paymentPendingResult = await startArm(
+    () => expirePaymentPendingRequests(limits, run),
+    { consultationsExpired: 0, subscriptionsExpired: 0, errors: [] },
+  );
   allErrors.push(...paymentPendingResult.errors);
 
-  // #1778 — backup interest in a window that has passed can never be booked.
-  const backupInterestExpired = await expireBackupInterest()
-    .then((r) => r.count)
-    .catch((error: unknown) => {
-      allErrors.push(`Failed to expire backup interest: ${error}`);
-      return 0;
-    });
-  console.log(`   Backup interest expired: ${backupInterestExpired}`);
+  // Interest rows that can no longer be booked expire; settled rows past retention go.
+  const interestAt = new Date();
+  const backupInterest = await startArm(
+    () => expireBackupInterest(interestAt, limits.maxRequests),
+    { expired: 0, purged: 0 },
+  ).catch((error: unknown) => {
+    allErrors.push(`Failed to expire backup interest: ${error}`);
+    return { expired: 0, purged: 0 };
+  });
+  console.log(
+    `   Backup interest expired/purged: ${backupInterest.expired}/${backupInterest.purged}`,
+  );
+
+  const eventWaitlist = await startArm(
+    () => expireEventWaitlist(interestAt, limits.maxRequests),
+    { expired: 0, purged: 0 },
+  ).catch((error: unknown) => {
+    allErrors.push(`Failed to expire the event waitlist: ${error}`);
+    return { expired: 0, purged: 0 };
+  });
+  console.log(
+    `   Event waitlist expired/purged: ${eventWaitlist.expired}/${eventWaitlist.purged}`,
+  );
 
   const totalPaymentPending =
     paymentPendingResult.consultationsExpired +
@@ -2198,6 +2608,7 @@ async function expireStaleRequestsUnlocked(
   console.log(
     `   Tentative slots released with them: ${consultationResult.slotsReleased}`,
   );
+  console.log(`   Parked consultations cancelled: ${parkedResult.cancelled}`);
   console.log(
     `   Subscriptions expired (PENDING): ${subscriptionResult.expired}`,
   );
@@ -2208,8 +2619,9 @@ async function expireStaleRequestsUnlocked(
     `   Paid plans unallocated >${PAID_UNALLOCATED_HOURS}h expired: ${paidUnallocated.expired}`,
   );
   console.log(`   Unscheduled-subscription nudges sent: ${nudges.nudged}`);
+  console.log(`   Request-expiring alerts sent: ${expiryAlerts.alerted}`);
   console.log(
-    `   Refunds issued/failed: ${consultationResult.issued + subscriptionResult.issued + approvedUnallocated.issued + paidUnallocated.issued}/${consultationResult.failures + subscriptionResult.failures + approvedUnallocated.failures + paidUnallocated.failures}`,
+    `   Refunds issued/failed: ${consultationResult.issued + parkedResult.issued + subscriptionResult.issued + approvedUnallocated.issued + paidUnallocated.issued}/${consultationResult.failures + parkedResult.failures + subscriptionResult.failures + approvedUnallocated.failures + paidUnallocated.failures}`,
   );
   console.log(`   Payment pending expired: ${totalPaymentPending}`);
 
@@ -2217,10 +2629,18 @@ async function expireStaleRequestsUnlocked(
     console.log("\n⚠️ Errors encountered:");
     allErrors.forEach((e) => console.log(`   - ${e}`));
   }
+  if (pastDeadline()) {
+    console.log(
+      "   Start deadline reached: rows not started wait for the next run",
+    );
+  }
+  // One event per failing op for the whole run.
+  run.failures.flush();
 
   return {
     success: allErrors.length === 0,
     consultationsExpired: consultationResult.expired,
+    parkedConsultationsCancelled: parkedResult.cancelled,
     // #1423 — both subscription arms count here. The APPROVED-unallocated arm
     // used to be invisible in this field: the PENDING arm's bulk statement ran
     // unconditionally and its `count` was reported as the whole total, so the
@@ -2230,15 +2650,18 @@ async function expireStaleRequestsUnlocked(
       approvedUnallocated.expired +
       paidUnallocated.expired,
     subscriptionNudgesSent: nudges.nudged,
+    requestExpiryAlertsSent: expiryAlerts.alerted,
     paymentPendingExpired: totalPaymentPending,
     consultationSlotsReleased: consultationResult.slotsReleased,
     refundsIssued:
       consultationResult.issued +
+      parkedResult.issued +
       subscriptionResult.issued +
       approvedUnallocated.issued +
       paidUnallocated.issued,
     refundFailures:
       consultationResult.failures +
+      parkedResult.failures +
       subscriptionResult.failures +
       approvedUnallocated.failures +
       paidUnallocated.failures,
@@ -2247,11 +2670,4 @@ async function expireStaleRequestsUnlocked(
     unallocatedRefundsDeferred: paidUnallocated.deferred,
     timestamp: new Date().toISOString(),
   };
-}
-
-/**
- * Disconnect from database - call this when done
- */
-export async function disconnectDatabase(): Promise<void> {
-  await prisma.$disconnect();
 }

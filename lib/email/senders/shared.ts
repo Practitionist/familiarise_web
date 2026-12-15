@@ -12,7 +12,6 @@ import {
   prepareRecipientEmails,
   sendToRecipients,
   stagePreparedEmails,
-  stageToRecipients,
   type PreparedRecipientEmails,
   type SendToRecipientsResult,
   type StagedRecipientEmail,
@@ -26,7 +25,7 @@ export {
 };
 
 export type Paise = number | bigint;
-export type StagingTx = Pick<Tx, "failedEmail" | "emailSuppression" | "user">;
+export type StagingTx = Pick<Tx, "emailOutbox" | "emailSuppression" | "user">;
 
 export interface RecipientEmailSpec {
   emailType: string;
@@ -35,6 +34,21 @@ export interface RecipientEmailSpec {
   entityRef: string;
   subject: (r: EmailRecipient) => string;
   render: (r: EmailRecipient) => ReactElement;
+  /** A required notice: a render failure stages a `review:render_failed` row in its place, not a Sentry event. */
+  traceRenderFailure?: boolean;
+  /** Recipients this send is required for (`lib/notifications/required-notices.ts`). */
+  requiredFor?: readonly string[];
+}
+
+export type SpecBuild<TArgs> = (args: TArgs) => {
+  userIds: string[];
+  spec: RecipientEmailSpec;
+};
+
+/** Messages rendered before a transaction, bound to the exact inputs that produced them. */
+export interface PreparedSpecEmails {
+  key: string;
+  prepared: PreparedRecipientEmails;
 }
 
 export interface StagedOnboardingEmail {
@@ -70,16 +84,67 @@ export function money(amountPaise: Paise, currency: string): string {
 export async function prepareSpecEmails(
   spec: RecipientEmailSpec,
   userIds: string[],
+  db?: StagingTx,
+  /** The caller reports the render failures once itself, so none goes to Sentry per recipient. */
+  opts: { quiet?: boolean } = {},
 ): Promise<PreparedRecipientEmails> {
-  const recipients = await loadEmailRecipients(userIds, spec.category);
-  return prepareRecipientEmails({
-    recipients,
-    emailType: spec.emailType,
-    from: spec.from ?? SENDERS.notifications,
-    subject: spec.subject,
-    render: spec.render,
-    entityRef: spec.entityRef,
-  });
+  const traced = spec.traceRenderFailure === true;
+  const recipients = await loadEmailRecipients(
+    userIds,
+    spec.category,
+    db,
+    spec.requiredFor,
+  );
+  return prepareRecipientEmails(
+    {
+      recipients,
+      emailType: spec.emailType,
+      from: spec.from ?? SENDERS.notifications,
+      subject: spec.subject,
+      render: spec.render,
+      entityRef: spec.entityRef,
+    },
+    { reportToSentry: !traced && !opts.quiet, traceFailures: traced },
+  );
+}
+
+function inputKey(args: unknown): string {
+  return JSON.stringify(args, (_key, value: unknown) =>
+    typeof value === "bigint" ? value.toString() : value,
+  );
+}
+
+/** Renders `build(args)` outside any transaction, for `stageBuiltSpec` to stage inside one. */
+export async function prepareBuiltSpec<TArgs>(
+  build: SpecBuild<TArgs>,
+  args: TArgs,
+): Promise<PreparedSpecEmails> {
+  const { userIds, spec } = build(args);
+  return {
+    key: inputKey(args),
+    prepared: await prepareSpecEmails(spec, userIds),
+  };
+}
+
+/**
+ * Stages `pre` inside `tx` when it was rendered from these exact `args`;
+ * otherwise renders here, where a render failure stages nothing and never throws.
+ */
+export async function stageBuiltSpec<TArgs>(
+  tx: StagingTx,
+  build: SpecBuild<TArgs>,
+  args: TArgs,
+  pre?: PreparedSpecEmails | null,
+): Promise<StagedRecipientEmail[]> {
+  const { userIds, spec } = build(args);
+  if (
+    pre &&
+    pre.prepared.emailType === spec.emailType &&
+    pre.key === inputKey(args)
+  ) {
+    return stagePreparedEmails(tx, pre.prepared);
+  }
+  return stageSpecGuarded(spec, userIds, tx);
 }
 
 export async function sendSpecGuarded(
@@ -90,7 +155,12 @@ export async function sendSpecGuarded(
   deferAttempt?: boolean,
 ): Promise<SendToRecipientsResult> {
   try {
-    const recipients = await loadEmailRecipients(userIds, spec.category);
+    const recipients = await loadEmailRecipients(
+      userIds,
+      spec.category,
+      undefined,
+      spec.requiredFor,
+    );
     return await sendToRecipients({
       recipients,
       emailType: spec.emailType,
@@ -100,6 +170,7 @@ export async function sendSpecGuarded(
       entityRef: spec.entityRef,
       budgetMs,
       ...(deferAttempt ? { deferAttempt: true } : {}),
+      ...(spec.traceRenderFailure ? { traceFailures: true } : {}),
     });
   } catch (error) {
     Sentry.captureException(
@@ -111,51 +182,28 @@ export async function sendSpecGuarded(
   }
 }
 
+/** Renders and stages `spec` in `tx`; a render failure stages nothing (or its trace row) and never throws. */
 export async function stageSpecGuarded(
   spec: RecipientEmailSpec,
   userIds: string[],
   tx?: StagingTx,
 ): Promise<StagedRecipientEmail[]> {
   const db = tx ?? prisma;
-  const recipients = await loadEmailRecipients(userIds, spec.category, db);
-  return stageToRecipients({
-    tx: db,
-    recipients,
-    emailType: spec.emailType,
-    from: spec.from ?? SENDERS.notifications,
-    subject: spec.subject,
-    render: spec.render,
-    entityRef: spec.entityRef,
-  });
+  const prepared = await prepareSpecEmails(spec, userIds, db);
+  return stagePreparedEmails(db, prepared);
 }
 
-/**
- * Stages `spec` in `tx`; a render failure throws so the caller's claim rolls back.
- * No per-recipient Sentry: the caller retries every run and reports its failure count once.
- */
-export async function stageSpecRequired(
-  tx: StagingTx,
+/** {@link stageSpecGuarded} that leaves the reporting to the caller: the render failures come back with the staged rows. */
+export async function stageSpecQuietly(
   spec: RecipientEmailSpec,
   userIds: string[],
-): Promise<StagedRecipientEmail[]> {
-  const recipients = await loadEmailRecipients(userIds, spec.category, tx);
-  const prepared = await prepareRecipientEmails(
-    {
-      recipients,
-      emailType: spec.emailType,
-      from: spec.from ?? SENDERS.notifications,
-      subject: spec.subject,
-      render: spec.render,
-      entityRef: spec.entityRef,
-    },
-    { reportToSentry: false },
-  );
-  if (prepared.failed > 0) {
-    throw new Error(
-      `${spec.emailType} render failed for ${prepared.failed} recipient(s)`,
-    );
-  }
-  return stagePreparedEmails(tx, prepared);
+  tx: StagingTx,
+): Promise<{ staged: StagedRecipientEmail[]; renderFailures: number }> {
+  const prepared = await prepareSpecEmails(spec, userIds, tx, { quiet: true });
+  return {
+    staged: await stagePreparedEmails(tx, prepared),
+    renderFailures: prepared.failed,
+  };
 }
 
 /** One `IdempotencyRecord` per (scope, key, recipient) makes a staged email at-most-once. */
@@ -175,8 +223,34 @@ export async function stageSpecOncePerRecipient(
   userIds: string[],
   claim: RecipientClaim,
 ): Promise<StagedRecipientEmail[]> {
-  const recipients = await loadEmailRecipients(userIds, spec.category);
-  if (recipients.length === 0) return [];
+  return (await stageOncePerRecipient(spec, userIds, claim, true)).staged;
+}
+
+/**
+ * {@link stageSpecOncePerRecipient} for a sweep: it never reports a render
+ * failure per row, and returns the count for the caller to report once per run.
+ */
+export async function stageSpecOncePerRecipientQuietly(
+  spec: RecipientEmailSpec,
+  userIds: string[],
+  claim: RecipientClaim,
+): Promise<{ staged: StagedRecipientEmail[]; renderFailures: number }> {
+  return stageOncePerRecipient(spec, userIds, claim, false);
+}
+
+async function stageOncePerRecipient(
+  spec: RecipientEmailSpec,
+  userIds: string[],
+  claim: RecipientClaim,
+  reportToSentry: boolean,
+): Promise<{ staged: StagedRecipientEmail[]; renderFailures: number }> {
+  const recipients = await loadEmailRecipients(
+    userIds,
+    spec.category,
+    undefined,
+    spec.requiredFor,
+  );
+  if (recipients.length === 0) return { staged: [], renderFailures: 0 };
   const taken = await prisma.idempotencyRecord.findMany({
     where: {
       scope: claim.scope,
@@ -186,23 +260,31 @@ export async function stageSpecOncePerRecipient(
   });
   const takenIds = new Set(taken.map((t) => t.userId));
   const pending: { userId: string; prepared: PreparedRecipientEmails }[] = [];
+  let renderFailures = 0;
   for (const recipient of recipients) {
     if (takenIds.has(recipient.userId)) continue;
-    const prepared = await prepareRecipientEmails({
-      recipients: [recipient],
-      emailType: spec.emailType,
-      from: spec.from ?? SENDERS.notifications,
-      subject: spec.subject,
-      render: spec.render,
-      entityRef: spec.entityRef,
-    });
+    const prepared = await prepareRecipientEmails(
+      {
+        recipients: [recipient],
+        emailType: spec.emailType,
+        from: spec.from ?? SENDERS.notifications,
+        subject: spec.subject,
+        render: spec.render,
+        entityRef: spec.entityRef,
+      },
+      { reportToSentry },
+    );
+    renderFailures += prepared.failed;
     if (prepared.messages.length > 0) {
       pending.push({ userId: recipient.userId, prepared });
     }
   }
-  if (pending.length === 0) return [];
+  if (pending.length === 0) return { staged: [], renderFailures };
 
-  return prisma.$transaction((tx) => claimAndStagePrepared(tx, claim, pending));
+  const staged = await prisma.$transaction((tx) =>
+    claimAndStagePrepared(tx, claim, pending),
+  );
+  return { staged, renderFailures };
 }
 
 /**
@@ -210,7 +292,7 @@ export async function stageSpecOncePerRecipient(
  * their pre-rendered email only where the claim is new, so a re-run stages nothing.
  */
 export async function claimAndStagePrepared(
-  tx: Pick<Tx, "idempotencyRecord" | "failedEmail" | "emailSuppression">,
+  tx: Pick<Tx, "idempotencyRecord" | "emailOutbox" | "emailSuppression">,
   claim: RecipientClaim,
   prepared: { userId: string; prepared: PreparedRecipientEmails }[],
 ): Promise<StagedRecipientEmail[]> {
@@ -273,16 +355,17 @@ function isPrismaLike(val: unknown): val is StagingTx {
   return (
     typeof val === "object" &&
     val !== null &&
-    ("$transaction" in val || "failedEmail" in val || "user" in val)
+    ("$transaction" in val || "emailOutbox" in val || "user" in val)
   );
 }
 
 export function defineLifecycleStager<TArgs extends object>(
-  build: (args: TArgs) => { userIds: string[]; spec: RecipientEmailSpec },
+  build: SpecBuild<TArgs>,
 ) {
   function stageEmail(
     tx: StagingTx,
     args: TArgs,
+    pre?: PreparedSpecEmails | null,
   ): Promise<StagedRecipientEmail[]>;
   function stageEmail(
     args: TArgs,
@@ -291,24 +374,31 @@ export function defineLifecycleStager<TArgs extends object>(
   async function stageEmail(
     first: StagingTx | TArgs,
     second?: TArgs | StagingTx,
+    pre?: PreparedSpecEmails | null,
   ): Promise<StagedRecipientEmail[]> {
     const isTxFirst =
       second !== undefined ? !isPrismaLike(second) : isPrismaLike(first);
-    const tx = isTxFirst
-      ? (first as StagingTx)
-      : isPrismaLike(second)
-        ? second
-        : undefined;
-    const args = (isTxFirst ? second : first) as TArgs;
-    const { userIds, spec } = build(args);
+    if (isTxFirst) {
+      return stageBuiltSpec(first as StagingTx, build, second as TArgs, pre);
+    }
+    const tx = isPrismaLike(second) ? second : undefined;
+    const { userIds, spec } = build(first as TArgs);
     return stageSpecGuarded(spec, userIds, tx);
   }
   return stageEmail;
 }
 
+/** The before-the-transaction half of a `defineLifecycleStager` stager. */
+export function defineLifecyclePreparer<TArgs extends object>(
+  build: SpecBuild<TArgs>,
+) {
+  return (args: TArgs): Promise<PreparedSpecEmails> =>
+    prepareBuiltSpec(build, args);
+}
+
 export function defineStagedEmailSender<TArgs extends object>(
   budgetMs: number,
-  build: (args: TArgs) => { userIds: string[]; spec: RecipientEmailSpec },
+  build: SpecBuild<TArgs>,
 ) {
   function stageEmail(
     args: TArgs,
@@ -317,10 +407,12 @@ export function defineStagedEmailSender<TArgs extends object>(
   function stageEmail(
     tx: StagingTx,
     args: TArgs,
+    pre?: PreparedSpecEmails | null,
   ): Promise<StagedOnboardingEmail>;
   async function stageEmail(
     first: TArgs | StagingTx,
     second?: StagingTx | TArgs,
+    pre?: PreparedSpecEmails | null,
   ): Promise<StagedOnboardingEmail> {
     const isTxFirst =
       second !== undefined ? !isPrismaLike(second) : isPrismaLike(first);
@@ -334,7 +426,9 @@ export function defineStagedEmailSender<TArgs extends object>(
     const run = async (): Promise<StagedOnboardingEmail> => ({
       emailType: spec.emailType,
       budgetMs,
-      list: await stageSpecGuarded(spec, userIds, tx),
+      list: tx
+        ? await stageBuiltSpec(tx, build, args, pre)
+        : await stageSpecGuarded(spec, userIds),
     });
     if (tx) return run();
     try {

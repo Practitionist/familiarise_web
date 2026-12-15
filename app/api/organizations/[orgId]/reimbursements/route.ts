@@ -20,6 +20,7 @@ import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { parsePagination } from "@/lib/enterprise/validators";
 import { sumPaise } from "@/lib/payments/utils/money";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
 const QuerySchema = z.object({
   from: z.string().datetime().optional(),
@@ -108,10 +109,10 @@ export async function GET(
 
   /** Gross, refunded and net for one payment, all in paise. */
   function netOf(payment: {
-    amount: bigint | number;
+    amountPaise: bigint | number;
     refunds: { amountPaise: bigint | number }[];
   }) {
-    const grossPaise = sumPaise(payment.amount);
+    const grossPaise = sumPaise(payment.amountPaise);
     const refundedPaise = payment.refunds.reduce(
       (acc, r) => acc + sumPaise(r.amountPaise),
       0,
@@ -129,8 +130,7 @@ export async function GET(
       where,
       select: {
         id: true,
-        amount: true,
-        currency: true,
+        amountPaise: true,
         description: true,
         createdAt: true,
         user: { select: { id: true, name: true, email: true } },
@@ -141,14 +141,14 @@ export async function GET(
       skip: (pagination.page - 1) * pagination.pageSize,
     }),
     // The roll-up replaces the old aggregate + groupBy pair. Those summed
-    // `Payment.amount`, which is now the wrong number — the payable figure is
+    // `Payment.amountPaise`, which is now the wrong number — the payable figure is
     // net of refunds, and no Prisma aggregate spans the two tables. It reads
     // three scalars per row over the same filtered set the groupBy already
     // scanned.
     prisma.payment.findMany({
       where,
       select: {
-        amount: true,
+        amountPaise: true,
         refunds: succeededRefunds,
         user: { select: { id: true, name: true, email: true } },
       },
@@ -156,8 +156,8 @@ export async function GET(
   ]);
 
   const items = pageRows.map(({ refunds, ...p }) => ({
-    ...p,
-    ...netOf({ amount: p.amount, refunds }),
+    ...withSettlementCurrency(p),
+    ...netOf({ amountPaise: p.amountPaise, refunds }),
   }));
 
   let totalPaise = 0;

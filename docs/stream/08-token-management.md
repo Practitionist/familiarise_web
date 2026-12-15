@@ -652,7 +652,7 @@ if (requestedUserId !== session.user.id) {
 }
 ```
 
-This is implemented in the `tokenProvider` and `chatTokenProvider` server actions (`actions/stream/chat/stream.action.ts`): both require a session, refuse to mint a token for a different user whatever the caller's role, and refuse banned users outright. The banned-user check matters because Stream token revocation is timestamp-based — a moderated user could otherwise immediately re-mint a fresh token dated after the revocation and reconnect.
+This is implemented in the `tokenProvider` and `chatTokenProvider` server actions (`actions/stream/chat/stream.action.ts`): both require a session, refuse to mint a token for a different user whatever the caller's role, refuse when the user row is missing or erased (`Forbidden: account erased`), and refuse banned users outright. The banned-user check matters because Stream token revocation is timestamp-based — a moderated user could otherwise immediately re-mint a fresh token dated after the revocation and reconnect.
 
 ### Moderation: Revocation and Deactivation
 
@@ -781,4 +781,4 @@ async function logout(userId: string) {
 
 - **Tokens Minted Without `iat` Claims**: Superseded by explicit `iat = now - 60s` + `exp` claims (`lib/stream-client.ts`) so `revoke_tokens_issued_before` immediately invalidates prior tokens.
 - **Client-Only Token Fetching on Initial Page Load**: Superseded by server-rendered token seeding (`mintInitialStreamTokens`) eliminating cold-start server-action fetch stalls.
-- **Unbacked Moderation Token Revocations**: Superseded by persisted side-effect tracking (`ModerationAction.sideEffects` + `StreamRevocationRetry`).
+- **Unbacked Moderation Token Revocations**: Superseded by persisted side-effect tracking (`ModerationAction.sideEffects` + `StreamRevocationOutbox`).

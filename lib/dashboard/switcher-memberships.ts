@@ -6,7 +6,7 @@ import prisma from "@/lib/prisma";
  * deactivated, because the session deliberately omits them.
  */
 export function findSwitcherMemberships(userId: string, all: boolean) {
-  return prisma.membership.findMany({
+  return prisma.orgMembership.findMany({
     where: all
       ? {
           userId,

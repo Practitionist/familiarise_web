@@ -16,6 +16,9 @@ import {
   seedUser,
   settledValues,
 } from "../seed";
+import { failOnQueuedPgQueries } from "../pg-queue-guard";
+
+failOnQueuedPgQueries();
 
 async function decidableCase() {
   const customer = await seedUser();

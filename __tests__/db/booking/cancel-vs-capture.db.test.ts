@@ -8,6 +8,8 @@
  *  - a click made on an unpaid screen never cancels a booking that has since
  *    been paid, and a retired payment never reads as a capture.
  */
+import "./harness-cancel-route";
+import { sessionUser } from "./harness-session";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
@@ -76,29 +78,6 @@ jest.mock("../../../lib/booking/pending-payment-expiry", () => {
   };
 });
 
-const sessionUser = { current: null as null | Record<string, unknown> };
-jest.mock("../../../lib/auth-helpers", () => ({
-  ...jest.requireActual("../../../lib/auth-helpers"),
-  requireApiAuth: async () => ({ session: { user: sessionUser.current } }),
-  isPrivileged: () => false,
-}));
-jest.mock("../../../lib/rate-limit", () => ({
-  ...jest.requireActual("../../../lib/rate-limit"),
-  applyRateLimit: async () => null,
-}));
-// Every bell is a no-op: notifications are outside the race under test.
-jest.mock("../../../lib/novu", () => {
-  const noop = jest.fn(async () => []);
-  return new Proxy(
-    {},
-    { get: (_target, prop) => (prop === "__esModule" ? true : noop) },
-  );
-});
-jest.mock("../../../lib/stream/access-revocation", () => ({
-  revokeEndedBookingChatAccess: jest.fn(async () => undefined),
-  revokeEndedEventChatAccess: jest.fn(async () => undefined),
-}));
-
 import { POST as cancel } from "../../../app/api/appointments/[appointmentId]/cancel/route";
 import { handlePaymentSuccess } from "../../../lib/payments/webhooks/handlers";
 
@@ -122,9 +101,9 @@ async function seedUnpaidApproval(
   );
   sessionUser.current = {
     id: buyer.userId,
-    role: "CONSULTEE",
-    consulteeProfileId: buyer.consulteeProfileId,
-    consultantProfileId: null,
+    role: "LEARNER",
+    learnerProfileId: buyer.learnerProfileId,
+    expertProfileId: null,
     name: "Buyer",
   };
   return { host, buyer, booking, payment: booking.payment! };
@@ -137,9 +116,9 @@ function paymentData(
   status: "SUCCEEDED" | "PENDING",
 ) {
   return {
-    amount: BigInt(100_000),
-    originalAmount: BigInt(100_000),
-    paymentMethod: "card",
+    amountPaise: BigInt(100_000),
+    originalAmountPaise: BigInt(100_000),
+    paymentMethod: "CARD" as const,
     paymentIntent: `order_dbtier_${randomUUID()}`,
     paymentGateway: "RAZORPAY" as const,
     paymentStatus: status,
@@ -169,10 +148,14 @@ const cancelRequest = (
   );
 
 const capture = (
-  payment: { paymentIntent: string; amount: number | bigint },
+  payment: { paymentIntent: string; amountPaise: number | bigint },
   metadata: Record<string, string>,
 ) =>
-  handlePaymentSuccess(payment.paymentIntent, metadata, Number(payment.amount));
+  handlePaymentSuccess(
+    payment.paymentIntent,
+    metadata,
+    Number(payment.amountPaise),
+  );
 
 async function finalState(consultationId: string, paymentId: string) {
   const [consultation, payment, refunds] = await Promise.all([
@@ -317,7 +300,7 @@ describe("cancel × capture", () => {
 
   it("a retired SUCCEEDED payment on the booking does not read as a capture", async () => {
     const { booking, payment } = await seedUnpaidApproval();
-    const other = await seedUser("CONSULTEE");
+    const other = await seedUser("USER", "learner");
     await prisma.payment.create({
       data: {
         ...paymentData(booking.appointmentId, other.userId, "SUCCEEDED"),

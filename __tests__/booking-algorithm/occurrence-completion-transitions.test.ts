@@ -153,13 +153,11 @@ describe("transitionOccurrenceCompletion", () => {
 describe("TRIAL_ALLOWED_FROM", () => {
   it("pins every edge (mirror of the route's validTransitions, keyed by target)", () => {
     expect(TRIAL_ALLOWED_FROM).toEqual({
-      PENDING: [],
-      AWAITING_PAYMENT: ["PENDING"],
-      SCHEDULED: ["PENDING", "AWAITING_PAYMENT"],
+      AWAITING_PAYMENT: [],
+      SCHEDULED: ["AWAITING_PAYMENT"],
       COMPLETED: ["SCHEDULED"],
       CONVERTED: ["COMPLETED"],
-      CANCELLED: ["PENDING", "AWAITING_PAYMENT", "SCHEDULED"],
-      REJECTED: ["PENDING"],
+      CANCELLED: ["AWAITING_PAYMENT", "SCHEDULED"],
     });
   });
 
@@ -181,11 +179,11 @@ describe("transitionTrial", () => {
     await transitionTrial(tx, {
       where: { id: "trial_1" },
       to: "CONVERTED",
-      data: { convertedToSubscriptionId: "sub_1" },
+      data: { convertedToMentorshipId: "sub_1" },
     });
     expect(updateMany).toHaveBeenCalledWith({
       where: { id: "trial_1", status: { in: ["COMPLETED"] } },
-      data: { status: "CONVERTED", convertedToSubscriptionId: "sub_1" },
+      data: { status: "CONVERTED", convertedToMentorshipId: "sub_1" },
     });
   });
 });

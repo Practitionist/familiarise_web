@@ -35,12 +35,12 @@ async function previewConsultantRating(
   // Typed as ScoringTx so a delegate the scorer starts using is a compile error
   // here; only the one swallowed write is cast.
   const capturingTx: ScoringTx = {
-    consultantReview: prisma.consultantReview,
-    consultantProfile: {
+    expertReview: prisma.expertReview,
+    expertProfile: {
       update: (async ({ data }: { data: StoredScore }) => {
         captured = data;
         return {};
-      }) as unknown as ScoringTx["consultantProfile"]["update"],
+      }) as unknown as ScoringTx["expertProfile"]["update"],
     },
   };
   await recomputeConsultantRating(capturingTx, consultantProfileId, now);
@@ -70,7 +70,7 @@ export async function recomputeAllConsultantRatings(
   const dryRun = options.dryRun ?? false;
   const now = options.now ?? new Date();
 
-  const profiles = await prisma.consultantProfile.findMany({
+  const profiles = await prisma.expertProfile.findMany({
     select: { id: true, ...SCORE_COLUMNS },
     orderBy: { id: "asc" },
   });

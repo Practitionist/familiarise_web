@@ -12,8 +12,13 @@
  * and broke the leg-sum invariant). Only the surcharge is genuinely-additional.
  */
 
+import { runAsRegisteredPlatform } from "../fixtures/gst-registered";
+
 import { recordOverageAtCheckout } from "@/lib/payments/billing/overage-settlement";
-import { restoreOverageBaseCarve } from "@/lib/payments/billing/overage-base-carve";
+import {
+  holdNewEarningsForUnpaidMemberOverage,
+  restoreOverageBaseCarve,
+} from "@/lib/payments/billing/overage-base-carve";
 import { txDouble } from "../fixtures/tx-double";
 import { createEarningsHoldStore } from "../fixtures/earnings-hold-store";
 
@@ -67,7 +72,7 @@ function makeTx(opts: {
         opts.baseSource === "LICENSE" ? 0 : (opts.baseLegPaise ?? opts.price),
     },
   ];
-  const payment = { amount: opts.price, taxAmount: 0 };
+  const payment = { amountPaise: opts.price, taxAmountPaise: 0 };
   const children: { amount: number }[] = [];
   /** Σ legs each child Payment is created with: what the deferred leg-sum trigger sees. */
   const childLegSums: number[] = [];
@@ -82,6 +87,7 @@ function makeTx(opts: {
   const holds = createEarningsHoldStore();
   return {
     state: { legs, payment, children, childLegSums },
+    holds,
     tx: {
       ...holds.db,
       organization: {
@@ -104,6 +110,8 @@ function makeTx(opts: {
           .fn()
           .mockResolvedValue({ _sum: { basePaise: 0, surchargePaise: 0 } }),
         create: jest.fn().mockResolvedValue({ id: "ev1" }),
+        // The side payment the recorder minted is still unpaid.
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       bookingUtilization: {
         findUnique: jest.fn().mockResolvedValue({ id: "bu1" }),
@@ -141,7 +149,7 @@ function makeTx(opts: {
             data,
           }: {
             data: {
-              amount: number;
+              amountPaise: number;
               paymentIntent?: string;
               legs?: { create: Leg };
             };
@@ -152,27 +160,31 @@ function makeTx(opts: {
               });
             }
             if (data.paymentIntent) intents.add(data.paymentIntent);
-            children.push({ amount: data.amount });
+            children.push({ amount: data.amountPaise });
             childLegSums.push(data.legs?.create.amountPaise ?? 0);
             return { id: `child${++childSeq}` };
           },
         ),
         update: jest.fn(
-          async ({ data }: { data: { amount?: Step; taxAmount?: Step } }) => {
-            payment.taxAmount += data.taxAmount?.increment ?? 0;
-            payment.amount += data.amount?.increment ?? 0;
-            payment.amount -= data.amount?.decrement ?? 0;
+          async ({
+            data,
+          }: {
+            data: { amountPaise?: Step; taxAmountPaise?: Step };
+          }) => {
+            payment.taxAmountPaise += data.taxAmountPaise?.increment ?? 0;
+            payment.amountPaise += data.amountPaise?.increment ?? 0;
+            payment.amountPaise -= data.amountPaise?.decrement ?? 0;
           },
         ),
         findUnique: jest.fn<
           Promise<{
-            amount: number;
+            amountPaise: number;
             billingAccountId?: string | null;
             billableToOrgInvoiceId?: string | null;
           } | null>,
           [unknown?]
         >(async () => ({
-          amount: payment.amount,
+          amountPaise: payment.amountPaise,
           billingAccountId: "ba1",
         })),
       },
@@ -210,8 +222,8 @@ describe("recordOverageAtCheckout — CHARGE_ORG leg-sum invariant (#785)", () =
       { source: "INVOICE_ACCRUAL", amountPaise: 0 },
       { source: "OVERAGE_INVOICE_ACCRUAL", amountPaise: 500_000 },
     ]);
-    expect(state.payment.amount).toBe(500_000); // surcharge=0 → no bump
-    expect(sum(state.legs)).toBe(state.payment.amount); // Σlegs == amount
+    expect(state.payment.amountPaise).toBe(500_000); // surcharge=0 → no bump
+    expect(sum(state.legs)).toBe(state.payment.amountPaise); // Σlegs == amount
     // the rollup sums BOTH sources → must equal price, NOT 2×price
     expect(sum(state.legs)).toBe(500_000);
   });
@@ -230,9 +242,9 @@ describe("recordOverageAtCheckout — CHARGE_ORG leg-sum invariant (#785)", () =
       { source: "INVOICE_ACCRUAL", amountPaise: 0 },
       { source: "OVERAGE_INVOICE_ACCRUAL", amountPaise: 129_500 },
     ]);
-    expect(state.payment.amount).toBe(129_500);
-    expect(state.payment.taxAmount).toBe(4_500); // the rollup bills it once, from taxAmount
-    expect(sum(state.legs)).toBe(state.payment.amount);
+    expect(state.payment.amountPaise).toBe(129_500);
+    expect(state.payment.taxAmountPaise).toBe(4_500); // the rollup bills it once, from taxAmountPaise
+    expect(sum(state.legs)).toBe(state.payment.amountPaise);
   });
 
   it("partial over-cap (priceCap < price): base leg keeps the covered remainder", async () => {
@@ -249,8 +261,8 @@ describe("recordOverageAtCheckout — CHARGE_ORG leg-sum invariant (#785)", () =
       { source: "INVOICE_ACCRUAL", amountPaise: 60_000 }, // 100k − 40k carved
       { source: "OVERAGE_INVOICE_ACCRUAL", amountPaise: 40_000 },
     ]);
-    expect(state.payment.amount).toBe(100_000); // no surcharge → unchanged
-    expect(sum(state.legs)).toBe(state.payment.amount); // covered + overage == price
+    expect(state.payment.amountPaise).toBe(100_000); // no surcharge → unchanged
+    expect(sum(state.legs)).toBe(state.payment.amountPaise); // covered + overage == price
   });
 
   it("#1744 row 1: a short base leg is carved to zero, never billed twice", async () => {
@@ -292,8 +304,8 @@ describe("recordOverageAtCheckout — CHARGE_ORG on the WALLET and LICENSE rails
     expect(state.legs).toEqual([
       { source: "WALLET", amountPaise: walletDebit },
     ]);
-    expect(state.payment.amount).toBe(walletDebit);
-    expect(sum(state.legs)).toBe(state.payment.amount);
+    expect(state.payment.amountPaise).toBe(walletDebit);
+    expect(sum(state.legs)).toBe(state.payment.amountPaise);
     expect(tx.paymentLeg.create).not.toHaveBeenCalled();
     expect(tx.payment.update).not.toHaveBeenCalled();
 
@@ -309,7 +321,7 @@ describe("recordOverageAtCheckout — CHARGE_ORG on the WALLET and LICENSE rails
     );
   });
 
-  it("WALLET + CHARGE_ORG with surcharge (#2005): debits surcharge + 18% GST from wallet, increments WALLET leg, amount, and taxAmount", async () => {
+  it("WALLET + CHARGE_ORG with surcharge: debits surcharge + 18% GST from wallet, increments WALLET leg, amount, and taxAmountPaise", async () => {
     const { walletDebit } = jest.requireMock(
       "../../lib/api/organizations/wallet",
     );
@@ -337,9 +349,9 @@ describe("recordOverageAtCheckout — CHARGE_ORG on the WALLET and LICENSE rails
       }),
     );
     expect(state.legs).toEqual([{ source: "WALLET", amountPaise: 129_500 }]);
-    expect(state.payment.amount).toBe(129_500);
-    expect(state.payment.taxAmount).toBe(4_500);
-    expect(sum(state.legs)).toBe(state.payment.amount);
+    expect(state.payment.amountPaise).toBe(129_500);
+    expect(state.payment.taxAmountPaise).toBe(4_500);
+    expect(sum(state.legs)).toBe(state.payment.amountPaise);
     expect(tx.overageEvent.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
@@ -373,8 +385,8 @@ describe("recordOverageAtCheckout — CHARGE_ORG on the WALLET and LICENSE rails
     });
 
     expect(state.legs).toEqual([{ source: "WALLET", amountPaise: 129_500 }]);
-    expect(state.payment.amount).toBe(129_500);
-    expect(state.payment.taxAmount).toBe(4_500);
+    expect(state.payment.amountPaise).toBe(129_500);
+    expect(state.payment.taxAmountPaise).toBe(4_500);
     expect(postLedgerTxn).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
@@ -488,20 +500,42 @@ describe("recordOverageAtCheckout — CHARGE_MEMBER parent carve (#785)", () => 
 
     // org parent: base leg + amount shed basePaise (100_000) → org pays coveredPaise (0)
     expect(state.legs).toEqual([{ source: "INVOICE_ACCRUAL", amountPaise: 0 }]);
-    expect(state.payment.amount).toBe(0);
-    expect(sum(state.legs)).toBe(state.payment.amount); // parent stays consistent
+    expect(state.payment.amountPaise).toBe(0);
+    expect(sum(state.legs)).toBe(state.payment.amountPaise); // parent stays consistent
     // member side-charge holds base + surcharge + 18% GST on the surcharge
     expect(state.children).toEqual([{ amount: 129_500 }]);
     // and is born with a CARD leg for all of it, so the leg-sum trigger passes at COMMIT
     expect(state.childLegSums).toEqual([129_500]);
     expect(tx.payment.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ taxAmount: 4_500 }),
+        data: expect.objectContaining({ taxAmountPaise: 4_500 }),
       }),
     );
     // basePaise is collected once (from the member), never twice.
     const totalCollected = sum(state.legs) + state.children[0].amount;
     expect(totalCollected).toBe(129_500);
+  });
+
+  it("at checkout finds no earnings yet; the earnings written after it start held", async () => {
+    const { holds, tx } = makeTx({
+      price: 100_000,
+      cap: 5,
+      used: 5,
+      overageBehavior: "CHARGE_MEMBER",
+      baseSource: "LICENSE",
+    });
+    await recordOverageAtCheckout({ tx: txDouble(tx), ...callArgs(100_000) });
+    expect(holds.holds).toEqual([]);
+
+    // The checkout's earnings writer runs after the recorder.
+    holds.consultant.push({ id: "ce1", paymentId: "pay1", status: "PENDING" });
+    holds.org.push({ id: "oe1", paymentId: "pay1", status: "PENDING" });
+    await holdNewEarningsForUnpaidMemberOverage(txDouble(tx), "pay1");
+
+    for (const row of [...holds.consultant, ...holds.org]) {
+      expect(row).toMatchObject({ status: "HELD", preHoldStatus: "PENDING" });
+      expect(holds.activeReasons(row.id)).toEqual(["OVERAGE"]);
+    }
   });
 
   it("partial over-cap: org parent keeps the covered remainder, member pays the capped marginal", async () => {
@@ -517,38 +551,10 @@ describe("recordOverageAtCheckout — CHARGE_MEMBER parent carve (#785)", () => 
     expect(state.legs).toEqual([
       { source: "INVOICE_ACCRUAL", amountPaise: 60_000 }, // covered remainder
     ]);
-    expect(state.payment.amount).toBe(60_000);
+    expect(state.payment.amountPaise).toBe(60_000);
     expect(state.children).toEqual([{ amount: 40_000 }]); // member pays the overage
     // org(60_000) + member(40_000) == price(100_000), no double-collect.
     expect(sum(state.legs) + state.children[0].amount).toBe(100_000);
-  });
-
-  it("OverageEvent + side-Payment mirror the booking currency (no hardcoded INR)", async () => {
-    const { tx } = makeTx({
-      price: 100_000,
-      cap: 5,
-      used: 5,
-      overageBehavior: "CHARGE_MEMBER",
-    });
-    await recordOverageAtCheckout({
-      tx: txDouble(tx),
-      ...callArgs(100_000),
-      currency: "USD" as const,
-    });
-
-    expect(tx.payment.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({ currency: "USD" }),
-      }),
-    );
-    expect(tx.overageEvent.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          currency: "USD",
-          overageBehavior: "CHARGE_MEMBER",
-        }),
-      }),
-    );
   });
 
   it("lazy allocation (#1895): leaves an already-invoiced parent untouched under CHARGE_MEMBER and creates the side payment", async () => {
@@ -560,7 +566,7 @@ describe("recordOverageAtCheckout — CHARGE_MEMBER parent carve (#785)", () => 
       overageBehavior: "CHARGE_MEMBER",
     });
     tx.payment.findUnique.mockResolvedValue({
-      amount: 100_000,
+      amountPaise: 100_000,
       billableToOrgInvoiceId: "inv_issued_1",
     });
 
@@ -574,7 +580,7 @@ describe("recordOverageAtCheckout — CHARGE_MEMBER parent carve (#785)", () => 
     expect(state.legs).toEqual([
       { source: "INVOICE_ACCRUAL", amountPaise: 100_000 },
     ]);
-    expect(state.payment.amount).toBe(100_000);
+    expect(state.payment.amountPaise).toBe(100_000);
     // Side-charge Payment and OverageEvent ARE created for the surcharge (+ GST) only
     expect(state.children).toEqual([{ amount: 29_500 }]);
     expect(tx.overageEvent.create).toHaveBeenCalledTimes(1);
@@ -589,7 +595,7 @@ describe("recordOverageAtCheckout — CHARGE_MEMBER parent carve (#785)", () => 
       overageBehavior: "CHARGE_ORG",
     });
     tx.payment.findUnique.mockResolvedValue({
-      amount: 100_000,
+      amountPaise: 100_000,
       billableToOrgInvoiceId: "inv_issued_1",
     });
 
@@ -600,11 +606,17 @@ describe("recordOverageAtCheckout — CHARGE_MEMBER parent carve (#785)", () => 
     });
 
     // Parent is untouched; a standalone child accrual Payment carries the surcharge + GST
-    expect(state.payment.amount).toBe(100_000);
+    expect(state.payment.amountPaise).toBe(100_000);
     expect(state.legs).toEqual([
       { source: "INVOICE_ACCRUAL", amountPaise: 100_000 },
     ]);
     expect(state.children).toEqual([{ amount: 29_500 }]);
+    // Invoiced to the org: no instrument; the OVERAGE_INVOICE_ACCRUAL leg is the rail.
+    expect(tx.payment.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ paymentMethod: "NONE" }),
+      }),
+    );
     expect(tx.overageEvent.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
@@ -628,7 +640,7 @@ describe("recordOverageAtCheckout — CHARGE_MEMBER parent carve (#785)", () => 
       overageBehavior: "CHARGE_ORG",
     });
     tx.payment.findUnique.mockResolvedValue({
-      amount: 100_000,
+      amountPaise: 100_000,
       billableToOrgInvoiceId: "inv_issued_1",
     });
 
@@ -638,7 +650,7 @@ describe("recordOverageAtCheckout — CHARGE_MEMBER parent carve (#785)", () => 
       isLazyAllocation: true,
     });
 
-    expect(state.payment.amount).toBe(100_000);
+    expect(state.payment.amountPaise).toBe(100_000);
     expect(state.children).toEqual([]);
     expect(tx.overageEvent.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -746,24 +758,13 @@ describe("restoreOverageBaseCarve — WALLET and LICENSE parent rails", () => {
     );
     walletDebit.mockClear();
 
+    // Checkout wrote the parent's earning after recording the overage.
     const holds = createEarningsHoldStore();
     holds.consultant.push({
       id: "ce_wallet_1",
       paymentId: "parent_wallet_1",
-      status: "HELD",
-      preHoldStatus: "PENDING",
-      holdUntil: null,
-    });
-    holds.holds.push({
-      id: "h1",
-      consultantEarningsId: "ce_wallet_1",
-      organizationEarningsId: null,
-      reason: "OVERAGE",
-      sourceRef: "parent_wallet_1",
-      placedAt: new Date(0),
-      releasedAt: null,
-      releasedById: null,
-      note: null,
+      status: "PENDING",
+      holdUntilAt: null,
     });
     const paymentUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
     const legUpdate = jest.fn().mockResolvedValue({});
@@ -775,6 +776,8 @@ describe("restoreOverageBaseCarve — WALLET and LICENSE parent rails", () => {
           overageBehavior: "CHARGE_MEMBER",
           payment: { id: "side_wallet_1", parentPaymentId: "parent_wallet_1" },
         }),
+        // Unpaid when the earning is written; none left once this one fails.
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         count: jest.fn().mockResolvedValue(0),
       },
       payment: {
@@ -809,6 +812,11 @@ describe("restoreOverageBaseCarve — WALLET and LICENSE parent rails", () => {
       "../../lib/payments/ledger/post",
     );
     postLedgerTxn.mockClear();
+    await holdNewEarningsForUnpaidMemberOverage(
+      mockTx as never,
+      "parent_wallet_1",
+    );
+    expect(holds.activeReasons("ce_wallet_1")).toEqual(["OVERAGE"]);
 
     const outcome = await restoreOverageBaseCarve(mockTx as never, {
       sidePaymentId: "side_wallet_1",
@@ -826,7 +834,7 @@ describe("restoreOverageBaseCarve — WALLET and LICENSE parent rails", () => {
     );
     expect(paymentUpdateMany).toHaveBeenCalledWith({
       where: { id: "parent_wallet_1" },
-      data: { amount: { increment: 40_000 } },
+      data: { amountPaise: { increment: 40_000 } },
     });
     expect(legUpdate).toHaveBeenCalledWith({
       where: {
@@ -867,11 +875,17 @@ describe("restoreOverageBaseCarve — WALLET and LICENSE parent rails", () => {
   });
 
   it("LICENSE parent: leaves ₹0 LICENSE leg untouched and keeps parent earnings HELD when member side-charge fails", async () => {
-    const consultantUpdateMany = jest.fn();
+    const holds = createEarningsHoldStore();
+    holds.consultant.push({
+      id: "ce_license_1",
+      paymentId: "parent_license_1",
+      status: "PENDING",
+    });
     const paymentUpdateMany = jest.fn();
     const legUpdate = jest.fn();
 
     const mockTx = {
+      ...holds.db,
       overageEvent: {
         findFirst: jest.fn().mockResolvedValue({
           id: "oe_license_1",
@@ -882,6 +896,7 @@ describe("restoreOverageBaseCarve — WALLET and LICENSE parent rails", () => {
             parentPaymentId: "parent_license_1",
           },
         }),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       payment: {
         findUnique: jest.fn().mockResolvedValue({
@@ -906,8 +921,12 @@ describe("restoreOverageBaseCarve — WALLET and LICENSE parent rails", () => {
           ),
         update: legUpdate,
       },
-      consultantEarnings: { updateMany: consultantUpdateMany },
     };
+    // The earning written at checkout starts held for the unpaid overage.
+    await holdNewEarningsForUnpaidMemberOverage(
+      mockTx as never,
+      "parent_license_1",
+    );
 
     const outcome = await restoreOverageBaseCarve(mockTx as never, {
       sidePaymentId: "side_license_1",
@@ -916,6 +935,13 @@ describe("restoreOverageBaseCarve — WALLET and LICENSE parent rails", () => {
     expect(outcome).toBe("none");
     expect(paymentUpdateMany).not.toHaveBeenCalled();
     expect(legUpdate).not.toHaveBeenCalled();
-    expect(consultantUpdateMany).not.toHaveBeenCalled();
+    expect(holds.consultant[0]).toMatchObject({
+      status: "HELD",
+      preHoldStatus: "PENDING",
+    });
+    expect(holds.activeReasons("ce_license_1")).toEqual(["OVERAGE"]);
   });
 });
+
+// Priced and invoiced as a GST-registered platform.
+runAsRegisteredPlatform();

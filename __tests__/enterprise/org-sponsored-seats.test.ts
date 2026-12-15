@@ -11,7 +11,7 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointmentParticipant: { count: jest.fn(), findMany: jest.fn() },
-    meetingAttendance: { findMany: jest.fn() },
+    meetingPresence: { findMany: jest.fn() },
     $transaction: jest.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
   },
 }));
@@ -19,23 +19,23 @@ jest.mock("../../lib/prisma", () => ({
 import prisma from "../../lib/prisma";
 import {
   getOrgSponsoredGroupSeats,
-  isOrgFundedPaymentMethod,
   seatPayerOrganizationId,
   sponsoredSeatsWhere,
 } from "../../lib/data/org-sponsored-seats";
+import { isOrgFundedLegs } from "../../lib/payments/org-funded";
 
 const m = prisma as unknown as {
   appointmentParticipant: { count: jest.Mock; findMany: jest.Mock };
-  meetingAttendance: { findMany: jest.Mock };
+  meetingPresence: { findMany: jest.Mock };
 };
 
 it("lists only the sponsor's own funded seats, with member, title, date and attended, and no other attendee", async () => {
   const where = sponsoredSeatsWhere("sponsor-org");
   expect(where).toMatchObject({
     organizationId: "sponsor-org",
-    role: "CONSULTEE",
+    role: "LEARNER",
     payment: { organizationId: "sponsor-org" },
-    user: { memberships: { some: { organizationId: "sponsor-org" } } },
+    user: { orgMemberships: { some: { organizationId: "sponsor-org" } } },
   });
 
   m.appointmentParticipant.count.mockResolvedValue(1);
@@ -53,11 +53,19 @@ it("lists only the sponsor's own funded seats, with member, title, date and atte
       },
     },
   ]);
-  m.meetingAttendance.findMany.mockResolvedValue([
+  m.meetingPresence.findMany.mockResolvedValue([
     { userId: "u-1", occurrence: { appointmentId: "appt-1" } },
   ]);
 
   const { items } = await getOrgSponsoredGroupSeats("sponsor-org");
+  // "Attended" is read only from Stream's settled record of the call.
+  expect(m.meetingPresence.findMany).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: expect.objectContaining({
+        meeting: { attendanceSettledAt: { not: null } },
+      }),
+    }),
+  );
   expect(m.appointmentParticipant.findMany).toHaveBeenCalledWith(
     expect.objectContaining({ where }),
   );
@@ -77,10 +85,10 @@ it("lists only the sponsor's own funded seats, with member, title, date and atte
 // #1854 (ADR 19) — a member's personal purchase carries no org; the org's
 // own money tags the seat.
 it("tags a seat with the org only when the org's money paid for it", () => {
-  const seat = (method: string) =>
-    seatPayerOrganizationId("org-1", isOrgFundedPaymentMethod(method));
+  const seat = (source: string) =>
+    seatPayerOrganizationId("org-1", isOrgFundedLegs([{ source }]));
   expect(seat("CARD")).toBeNull();
-  expect(seat("UPI")).toBeNull();
+  expect(seat("REFERRAL_CREDIT")).toBeNull();
   expect(seat("WALLET")).toBe("org-1");
   expect(seat("LICENSE")).toBe("org-1");
 });

@@ -136,7 +136,7 @@ function retryEligibleWhere(now: Date) {
 
 interface ClaimedTransfer {
   id: string;
-  recordingUrl: string;
+  recordingUrl: string | null;
   transferAttempts: number;
   updatedAt: Date;
 }

@@ -1,6 +1,6 @@
 /**
- * #1775 PR-A — the Requests inbox fixture: one PENDING consultation, one
- * APPROVED_PENDING_PAYMENT subscription, one next-cycle subscription and one
+ * The Requests inbox fixture: one PENDING consultation, one
+ * APPROVED_PENDING_PAYMENT consultation, one next-cycle subscription and one
  * AWAITING_PAYMENT trial, plus a where-aware prisma mock that serves them.
  * Shared by the read pin (.test.ts) and the render pin (.test.tsx).
  */
@@ -26,7 +26,7 @@ function wrapper(
       isTentative: boolean;
       completionStatus: string;
     }[];
-    payment?: { status: string; amount: number; expiresAt: Date | null }[];
+    payments?: { status: string; amount: number; expiresAt: Date | null }[];
   } = {},
 ) {
   return {
@@ -41,13 +41,13 @@ function wrapper(
       completionStatus: o.completionStatus,
       deletedAt: null,
     })),
-    payment: (opts.payment ?? []).map((p, i) => ({
+    payments: (opts.payments ?? []).map((p, i) => ({
       id: `${id}-p${i}`,
-      amount: p.amount,
-      originalAmount: p.amount,
-      taxAmount: 0,
-      currency: "INR",
+      amountPaise: p.amount,
+      originalAmountPaise: p.amount,
+      taxAmountPaise: 0,
       paymentStatus: p.status,
+      paymentIntent: `order_${id}${i}`,
       paymentMethod: "CARD",
       paymentGateway: "RAZORPAY",
       receiptUrl: null,
@@ -74,9 +74,8 @@ export const pendingConsultation = {
     id: "plan-c",
     title: "Career chat",
     durationInHours: 1,
-    price: 150000,
-    priceCurrency: "INR",
-    consultantProfile: consultant,
+    pricePaise: 150000,
+    expertProfile: consultant,
   },
   requestedBy: profile("ce-1", "Priya Nair"),
   appointment: wrapper("a-c", {
@@ -102,9 +101,8 @@ const subscriptionPlan = {
   durationInMonths: 3,
   sessionDurationInHours: 1,
   totalSessions: 24,
-  price: 2400000,
-  priceCurrency: "INR",
-  consultantProfile: consultant,
+  pricePaise: 2400000,
+  expertProfile: consultant,
 };
 
 const subscriptionBase = {
@@ -115,17 +113,23 @@ const subscriptionBase = {
   schedulingTimezone: "Asia/Kolkata",
   sessionsTotal: 24,
   sessionsRefunded: 0,
-  subscriptionPlan,
+  mentorshipPlan: subscriptionPlan,
   requestedBy: profile("ce-2", "Rahul Sen"),
 };
 
-export const awaitingSubscription = {
-  ...subscriptionBase,
-  id: "s-awaiting",
+export const awaitingConsultation = {
+  id: "c-awaiting",
   status: "APPROVED_PENDING_PAYMENT",
-  pendingPaymentUrl: "https://pay.example.test/subscription",
+  pendingPaymentUrl: "https://pay.example.test/consultation",
   requestedAt: hoursAgo(5),
-  appointment: wrapper("a-s1", {
+  bookingSource: "REQUEST_SUBMITTED",
+  requestNotes: null,
+  consultationPlan: {
+    ...pendingConsultation.consultationPlan,
+    pricePaise: 2400000,
+  },
+  requestedBy: profile("ce-2", "Rahul Sen"),
+  appointment: wrapper("a-c2", {
     occurrences: [
       {
         startsAt: hoursAhead(72),
@@ -133,7 +137,9 @@ export const awaitingSubscription = {
         completionStatus: "SCHEDULED",
       },
     ],
-    payment: [{ status: "PENDING", amount: 2400000, expiresAt: hoursAhead(6) }],
+    payments: [
+      { status: "PENDING", amount: 2400000, expiresAt: hoursAhead(6) },
+    ],
   }),
 };
 
@@ -165,7 +171,7 @@ const nextCycleSubscription = {
         completionStatus: "COMPLETED",
       },
     ],
-    payment: [{ status: "SUCCEEDED", amount: 2400000, expiresAt: null }],
+    payments: [{ status: "SUCCEEDED", amount: 2400000, expiresAt: null }],
   }),
 };
 
@@ -176,24 +182,23 @@ export const paidUnallocatedSubscription = {
   status: "PENDING",
   requestedAt: hoursAgo(2),
   appointment: wrapper("a-s3", {
-    payment: [{ status: "SUCCEEDED", amount: 2400000, expiresAt: null }],
+    payments: [{ status: "SUCCEEDED", amount: 2400000, expiresAt: null }],
   }),
 };
 
-const awaitingTrial = {
+export const awaitingTrial = {
   id: "t-awaiting",
   status: "AWAITING_PAYMENT",
   notes: null,
   requestedAt: hoursAgo(10),
   paymentDueAt: hoursAhead(20),
-  consulteeProfile: profile("ce-3", "Meera Iyer"),
-  subscriptionPlan: {
+  learnerProfile: profile("ce-3", "Meera Iyer"),
+  mentorshipPlan: {
     id: "plan-s",
     title: "Weekly coaching",
     trialDurationMinutes: 30,
-    trialPriceInPaise: 50000,
-    priceCurrency: "INR",
-    consultantProfile: consultant,
+    trialPricePaise: 50000,
+    expertProfile: consultant,
   },
   appointment: wrapper("a-t", {
     occurrences: [
@@ -210,7 +215,7 @@ type Where = {
   status?: string | { in?: string[] };
   bookingSource?: unknown;
   appointment?: {
-    payment?: {
+    payments?: {
       some?: { paymentStatus?: string };
       none?: { paymentStatus?: string };
     };
@@ -221,13 +226,13 @@ type Where = {
 type Row = {
   status: string;
   bookingSource?: string | null;
-  appointment?: { payment?: { paymentStatus: string }[] } | null;
+  appointment?: { payments?: { paymentStatus: string }[] } | null;
 };
 const statusMatches = (row: Row, where: Where): boolean => {
-  const none = where.appointment?.payment?.none?.paymentStatus;
+  const none = where.appointment?.payments?.none?.paymentStatus;
   if (
     none &&
-    (row.appointment?.payment ?? []).some((p) => p.paymentStatus === none)
+    (row.appointment?.payments ?? []).some((p) => p.paymentStatus === none)
   ) {
     return false;
   }
@@ -254,9 +259,9 @@ const orArmMatches = (row: Row, arm: Where): boolean => {
   if (source && typeof source === "object" && "not" in source) {
     return row.bookingSource !== source.not;
   }
-  const some = arm.appointment?.payment?.some?.paymentStatus;
+  const some = arm.appointment?.payments?.some?.paymentStatus;
   if (some) {
-    return (row.appointment?.payment ?? []).some(
+    return (row.appointment?.payments ?? []).some(
       (p) => p.paymentStatus === some,
     );
   }
@@ -281,20 +286,20 @@ type MockModel = { findMany: jest.Mock; count: jest.Mock };
 /** Point a mocked prisma at the fixture; call it in `beforeEach`. */
 export function serveInboxFixture(prisma: {
   consultation: MockModel;
-  subscription: MockModel;
+  mentorship: MockModel;
   trial: MockModel;
-  membership: { findMany: jest.Mock };
+  orgMembership: { findMany: jest.Mock };
 }) {
-  const c = serve([pendingConsultation]);
-  const s = serve([awaitingSubscription, nextCycleSubscription]);
+  const c = serve([pendingConsultation, awaitingConsultation]);
+  const s = serve([nextCycleSubscription]);
   const t = serve([awaitingTrial]);
   prisma.consultation.findMany.mockImplementation(c.findMany);
   prisma.consultation.count.mockImplementation(c.count);
-  prisma.subscription.findMany.mockImplementation(s.findMany);
-  prisma.subscription.count.mockImplementation(s.count);
+  prisma.mentorship.findMany.mockImplementation(s.findMany);
+  prisma.mentorship.count.mockImplementation(s.count);
   prisma.trial.findMany.mockImplementation(t.findMany);
   prisma.trial.count.mockImplementation(t.count);
-  prisma.membership.findMany.mockResolvedValue([]);
+  prisma.orgMembership.findMany.mockResolvedValue([]);
 }
 
 /**
@@ -302,7 +307,7 @@ export function serveInboxFixture(prisma: {
  * the proposal open (who asked, and whether they named times, vary by case).
  */
 export function movingConsultation(
-  initiatorRole: "CONSULTEE" | "CONSULTANT",
+  initiatorRole: "LEARNER" | "EXPERT",
   withTimes: boolean,
 ) {
   const appointment = wrapper("a-m", {
@@ -313,7 +318,7 @@ export function movingConsultation(
         completionStatus: "RESCHEDULED",
       },
     ],
-    payment: [{ status: "SUCCEEDED", amount: 150000, expiresAt: null }],
+    payments: [{ status: "SUCCEEDED", amount: 150000, expiresAt: null }],
   });
   return {
     ...pendingConsultation,

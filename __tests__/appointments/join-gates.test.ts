@@ -72,6 +72,7 @@ function session(extra: Partial<OccurrenceVM> = {}): OccurrenceVM {
     completionStatus: "SCHEDULED",
     meetingEndedAt: null,
     meetingEndedReason: null,
+    parked: false,
     ...extra,
   };
 }
@@ -81,9 +82,8 @@ describe("#1270 — a consultant needs a CONFIRMED booking, not just an open win
   // the status is the only thing deciding the answer.
   const live = at("10:20");
 
-  it("lets a scheduled or in-progress booking through", () => {
+  it("lets a scheduled booking through", () => {
     expect(consultantMayJoin("SCHEDULED", live)).toBe(true);
-    expect(consultantMayJoin("IN_PROGRESS", live)).toBe(true);
     // Approved is confirmed for join purposes: the money is in and the
     // consultee holds the time.
     expect(consultantMayJoin("APPROVED", live)).toBe(true);
@@ -162,15 +162,15 @@ describe("#1270 — a OccurrenceVM row knows when its session has ended", () => 
     // hid Join while the gate above still admitted everyone.
     const timedOut = session({
       meetingEndedAt: at("10:10"),
-      meetingEndedReason: "session_timeout",
+      meetingEndedReason: "SESSION_TIMEOUT",
     });
     const endedEarly = session({
       meetingEndedAt: at("09:50"),
-      meetingEndedReason: "ended_early",
+      meetingEndedReason: "ENDED_EARLY",
     });
     const closed = session({
       meetingEndedAt: at("10:10"),
-      meetingEndedReason: "call_ended",
+      meetingEndedReason: "CALL_ENDED",
     });
 
     expect(isOccurrenceOver(timedOut, at("10:20"))).toBe(false);

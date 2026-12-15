@@ -7,16 +7,20 @@
  * session times: the stage is the latest of hour 12 / 24 / 36 since the
  * capture the row has reached, the
  * bell is keyed per stage through the notification outbox and the email
- * through its own FailedEmail row, so a re-run repeats neither.
+ * through its own EmailOutbox row, so a re-run repeats neither.
  */
 
+jest.mock("@sentry/nextjs", () => ({
+  captureException: jest.fn(),
+  captureMessage: jest.fn(),
+}));
 jest.mock("../../lib/prisma", () => {
   const db: Record<string, unknown> = {
     consultation: {
       findMany: jest.fn().mockResolvedValue([]),
       updateMany: jest.fn(),
     },
-    subscription: {
+    mentorship: {
       findMany: jest.fn().mockResolvedValue([]),
       updateMany: jest.fn(),
     },
@@ -24,7 +28,7 @@ jest.mock("../../lib/prisma", () => {
     appointment: { findMany: jest.fn().mockResolvedValue([]) },
     $queryRaw: jest.fn(async () => []),
     notificationOutbox: { findMany: jest.fn().mockResolvedValue([]) },
-    failedEmail: { findMany: jest.fn().mockResolvedValue([]) },
+    emailOutbox: { findMany: jest.fn().mockResolvedValue([]) },
     $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn(db)),
   };
   return { __esModule: true, default: db };
@@ -33,7 +37,7 @@ jest.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: jest.fn(),
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (_k: string, _o: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 jest.mock("../../lib/booking/expiry-notices", () => ({
   UNANSWERED_REQUEST_REASON: "unanswered",
@@ -44,18 +48,17 @@ jest.mock("../../lib/novu/service", () => ({
   notifyUnscheduledSubscriptionNudge: (...a: unknown[]) =>
     mockNudgeBell(...(a as [])),
 }));
-const mockNudgeEmail = jest.fn(async () => ({
-  sent: 1,
-  skipped: 0,
-  failed: 0,
+const mockNudgeEmail = jest.fn(async (..._a: unknown[]) => ({
+  staged: [{}],
+  renderFailures: 0,
 }));
 jest.mock("../../lib/email", () => ({
   EMAIL_BUDGET_MS: { JOB: 1 },
   SUBSCRIPTION_UNSCHEDULED_NUDGE_EMAIL_TYPE: "SUBSCRIPTION_UNSCHEDULED_NUDGE",
   unscheduledNudgeEntityRef: (id: string, hour: number) =>
     `subscription:${id}:h${hour}`,
-  sendUnscheduledSubscriptionNudgeEmail: (...a: unknown[]) =>
-    mockNudgeEmail(...(a as [])),
+  stageUnscheduledSubscriptionNudgeEmail: (...a: unknown[]) =>
+    mockNudgeEmail(...a),
 }));
 
 import prisma from "../../lib/prisma";
@@ -68,9 +71,9 @@ import {
 
 const HOUR = 60 * 60 * 1000;
 const db = prisma as unknown as {
-  subscription: { findMany: jest.Mock };
+  mentorship: { findMany: jest.Mock };
   notificationOutbox: { findMany: jest.Mock };
-  failedEmail: { findMany: jest.Mock };
+  emailOutbox: { findMany: jest.Mock };
 };
 
 function waitingSubscription(ageHours: number) {
@@ -78,14 +81,14 @@ function waitingSubscription(ageHours: number) {
   return {
     id: "sub_1",
     requestedBy: { user: { name: "Olivia" } },
-    subscriptionPlan: {
+    mentorshipPlan: {
       title: "Mentorship",
-      consultantProfile: { id: "cp_1", user: { id: "u_consultant" } },
+      expertProfile: { id: "cp_1", user: { id: "u_consultant" } },
     },
     appointment: {
       id: "apt_1",
       organizationId: null,
-      payment: [{ capturedAt, createdAt: capturedAt }],
+      payments: [{ capturedAt, createdAt: capturedAt }],
     },
   };
 }
@@ -94,7 +97,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   jest.spyOn(console, "log").mockImplementation(() => {});
   db.notificationOutbox.findMany.mockResolvedValue([]);
-  db.failedEmail.findMany.mockResolvedValue([]);
+  db.emailOutbox.findMany.mockResolvedValue([]);
 });
 afterEach(() => jest.restoreAllMocks());
 
@@ -111,7 +114,7 @@ describe("nudge stage", () => {
 describe("nudgeUnscheduledSubscriptions", () => {
   it("sends the stage once — bell keyed through the outbox, then the email", async () => {
     // The nudge read is the one subscription cohort that pins deletedAt.
-    db.subscription.findMany.mockImplementation(
+    db.mentorship.findMany.mockImplementation(
       async (args: { where: { deletedAt?: null } }) =>
         args.where.deletedAt === null ? [waitingSubscription(30)] : [],
     );
@@ -129,10 +132,10 @@ describe("nudgeUnscheduledSubscriptions", () => {
         ),
       }),
       dedupeKey,
+      { tx: expect.anything(), deferAttempt: true },
     );
     expect(mockNudgeEmail).toHaveBeenCalledWith(
       expect.objectContaining({ subscriptionId: "sub_1", nudgeHours: 24 }),
-      1,
     );
 
     // Each arm's staged row is its own claim: with the bell's row but no
@@ -152,12 +155,37 @@ describe("nudgeUnscheduledSubscriptions", () => {
     expect(mockNudgeBell).toHaveBeenCalledTimes(1);
     expect(mockNudgeEmail).toHaveBeenCalledTimes(2);
 
-    db.failedEmail.findMany.mockResolvedValue([
+    db.emailOutbox.findMany.mockResolvedValue([
       { entityRef: "subscription:sub_1:h24" },
     ]);
     const again = await expireStaleRequests();
     expect(again.subscriptionNudgesSent).toBe(0);
     expect(mockNudgeBell).toHaveBeenCalledTimes(1);
     expect(mockNudgeEmail).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("render failures across the cohort", () => {
+  it("are reported once per run, never per plan", async () => {
+    const capture = jest.requireMock("@sentry/nextjs") as {
+      captureException: jest.Mock;
+    };
+    db.mentorship.findMany.mockImplementation(
+      async (args: { where: { deletedAt?: null } }) =>
+        args.where.deletedAt === null
+          ? [
+              waitingSubscription(30),
+              { ...waitingSubscription(30), id: "sub_2" },
+            ]
+          : [],
+    );
+    mockNudgeEmail.mockResolvedValue({ staged: [], renderFailures: 1 });
+
+    const result = await expireStaleRequests();
+
+    expect(result.errors.filter((e) => e.includes("failed to render"))).toEqual(
+      ["2 unscheduled-plan nudge email(s) failed to render; retried next run"],
+    );
+    expect(capture.captureException).not.toHaveBeenCalled();
   });
 });

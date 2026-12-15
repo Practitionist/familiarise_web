@@ -21,11 +21,13 @@
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantPayout: {
+    expertPayout: {
       findUnique: jest.fn(),
       updateMany: jest.fn(),
     },
-    consultantEarnings: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    expertEarnings: { updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
+    user: { count: jest.fn() },
+    systemEvent: { create: jest.fn() },
     $transaction: jest.fn(),
   },
 }));
@@ -43,34 +45,54 @@ import {
   PayoutMakerCheckerError,
   rejectPayout,
 } from "../../lib/payments/payouts/payout-service";
+import { PayoutExpertPausedError } from "../../lib/payments/payouts/payout-controls";
 
 /** The Prisma surface approve/reject touch in these tests. */
 interface ApprovalPrismaMock {
-  consultantPayout: {
+  expertPayout: {
     findUnique: jest.Mock;
-    findFirst?: jest.Mock;
     updateMany: jest.Mock;
   };
-  consultantEarnings: { updateMany: jest.Mock };
-  user?: { count: jest.Mock };
-  systemEvent?: { create: jest.Mock };
+  expertEarnings: { updateMany: jest.Mock };
+  user: { count: jest.Mock };
+  systemEvent: { create: jest.Mock };
   $transaction: jest.Mock;
 }
 
 // Single seam over the generated client (repo-wide mock idiom).
 const cp = prisma as unknown as ApprovalPrismaMock;
 
+/** The payout as approvePayout reads it before its claim. */
+const payoutRead = (createdBy: string | null, paused = false) => ({
+  createdBy,
+  expertProfileId: "cprof_1",
+  expertProfile: { payoutsPausedAt: paused ? new Date() : null },
+});
+
+/** The expert row approval reads again under its lock, in the claim's transaction. */
+const lockedExpert = { payoutsPausedAt: null as Date | null };
+
 beforeEach(() => {
   jest.clearAllMocks();
+  delete process.env.PAYOUT_MAKER_CHECKER_REQUIRED;
+  cp.systemEvent.create.mockResolvedValue({ id: "se_1" });
+  lockedExpert.payoutsPausedAt = null;
+  cp.$transaction.mockImplementation((fn: (tx: unknown) => Promise<unknown>) =>
+    fn({
+      $queryRaw: async () => [{ ...lockedExpert }],
+      expertPayout: cp.expertPayout,
+    }),
+  );
 });
 
 describe("approvePayout CAS", () => {
   test("claims PENDING atomically and stamps the approver", async () => {
-    cp.consultantPayout.updateMany.mockResolvedValueOnce({ count: 1 });
+    cp.expertPayout.findUnique.mockResolvedValueOnce(payoutRead("SYSTEM_CRON"));
+    cp.expertPayout.updateMany.mockResolvedValueOnce({ count: 1 });
 
     await approvePayout("payout_1", "admin_1");
 
-    expect(cp.consultantPayout.updateMany).toHaveBeenCalledWith({
+    expect(cp.expertPayout.updateMany).toHaveBeenCalledWith({
       where: { id: "payout_1", status: "PENDING" },
       data: expect.objectContaining({
         status: "APPROVED",
@@ -80,9 +102,10 @@ describe("approvePayout CAS", () => {
   });
 
   test("a lost claim throws with the CURRENT state and writes nothing else", async () => {
+    cp.expertPayout.findUnique.mockResolvedValueOnce(payoutRead("SYSTEM_CRON"));
     // A concurrent reject won: the row is already CANCELLED.
-    cp.consultantPayout.updateMany.mockResolvedValueOnce({ count: 0 });
-    cp.consultantPayout.findUnique.mockResolvedValueOnce({
+    cp.expertPayout.updateMany.mockResolvedValueOnce({ count: 0 });
+    cp.expertPayout.findUnique.mockResolvedValueOnce({
       status: "CANCELLED",
     });
 
@@ -91,56 +114,51 @@ describe("approvePayout CAS", () => {
     );
     // Exactly one write was attempted (the losing claim) — no follow-up
     // unconditional update may exist.
-    expect(cp.consultantPayout.updateMany).toHaveBeenCalledTimes(1);
-    expect(cp.consultantPayout.findUnique).toHaveBeenCalledTimes(1);
+    expect(cp.expertPayout.updateMany).toHaveBeenCalledTimes(1);
+  });
+
+  test("a paused expert's payout is refused before any write", async () => {
+    cp.expertPayout.findUnique.mockResolvedValueOnce(
+      payoutRead("SYSTEM_CRON", true),
+    );
+
+    await expect(approvePayout("payout_1", "admin_1")).rejects.toBeInstanceOf(
+      PayoutExpertPausedError,
+    );
+    expect(cp.expertPayout.updateMany).not.toHaveBeenCalled();
   });
 });
 
 describe("approvePayout maker-checker (#1902)", () => {
-  beforeEach(() => {
-    cp.consultantPayout.findFirst = jest.fn();
-    cp.user = { count: jest.fn() };
-    cp.systemEvent = { create: jest.fn().mockResolvedValue({ id: "se_1" }) };
-    delete process.env.PAYOUT_MAKER_CHECKER_REQUIRED;
-  });
-
-  afterEach(() => {
-    delete cp.consultantPayout.findFirst;
-    delete cp.user;
-    delete cp.systemEvent;
-  });
-
-  test("rejects self-approval with PayoutMakerCheckerError (403) when multiple admins exist", async () => {
-    cp.consultantPayout.findFirst!.mockResolvedValueOnce({
-      status: "PENDING",
-      createdBy: "admin_1",
-    });
-    cp.user!.count.mockResolvedValueOnce(2);
+  test("rejects self-approval with PayoutMakerCheckerError (403) when two ADMINs are active", async () => {
+    cp.expertPayout.findUnique.mockResolvedValueOnce(payoutRead("admin_1"));
+    cp.user.count.mockResolvedValueOnce(2);
 
     await expect(approvePayout("payout_1", "admin_1")).rejects.toThrow(
       PayoutMakerCheckerError,
     );
-    expect(cp.consultantPayout.updateMany).not.toHaveBeenCalled();
+    expect(cp.expertPayout.updateMany).not.toHaveBeenCalled();
   });
 
-  test("allows solo-admin bootstrap self-approval when activeAdminCount === 1 and emits WARN SystemEvent", async () => {
-    cp.consultantPayout.findFirst!.mockResolvedValueOnce({
-      status: "PENDING",
-      createdBy: "admin_solo",
-    });
-    cp.user!.count.mockResolvedValueOnce(1);
-    cp.consultantPayout.updateMany.mockResolvedValueOnce({ count: 1 });
+  test("allows solo-admin bootstrap self-approval when one ADMIN is active and emits WARN SystemEvent", async () => {
+    cp.expertPayout.findUnique.mockResolvedValueOnce(payoutRead("admin_solo"));
+    cp.user.count.mockResolvedValueOnce(1);
+    cp.expertPayout.updateMany.mockResolvedValueOnce({ count: 1 });
 
     await approvePayout("payout_1", "admin_solo");
 
-    expect(cp.consultantPayout.updateMany).toHaveBeenCalledWith({
+    // A banned ADMIN is not an active one.
+    expect(cp.user.count).toHaveBeenCalledWith({
+      where: { role: "ADMIN", banned: false },
+    });
+    expect(cp.expertPayout.updateMany).toHaveBeenCalledWith({
       where: { id: "payout_1", status: "PENDING" },
       data: expect.objectContaining({
         status: "APPROVED",
         approvedBy: "admin_solo",
       }),
     });
-    expect(cp.systemEvent!.create).toHaveBeenCalledWith(
+    expect(cp.systemEvent.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           category: "PAYOUT",
@@ -155,11 +173,11 @@ describe("approvePayout maker-checker (#1902)", () => {
 describe("rejectPayout CAS", () => {
   test("claims the payout inside the same tx as the earnings release", async () => {
     const tx = {
-      consultantPayout: {
+      expertPayout: {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }).mockName("claim"),
         findUnique: jest.fn(),
       },
-      consultantEarnings: {
+      expertEarnings: {
         updateMany: jest.fn().mockResolvedValue({ count: 2 }),
       },
       ledgerTransaction: { findMany: jest.fn().mockResolvedValue([]) },
@@ -171,15 +189,15 @@ describe("rejectPayout CAS", () => {
     await rejectPayout("payout_1", "duplicate batch");
 
     // Claim FIRST (PENDING → CANCELLED), release SECOND, one tx.
-    const order = tx.consultantPayout.updateMany.mock.invocationCallOrder[0];
+    const order = tx.expertPayout.updateMany.mock.invocationCallOrder[0];
     const releaseOrder =
-      tx.consultantEarnings.updateMany.mock.invocationCallOrder[0];
+      tx.expertEarnings.updateMany.mock.invocationCallOrder[0];
     expect(order).toBeLessThan(releaseOrder);
-    expect(tx.consultantPayout.updateMany).toHaveBeenCalledWith({
+    expect(tx.expertPayout.updateMany).toHaveBeenCalledWith({
       where: { id: "payout_1", status: "PENDING" },
       data: { status: "CANCELLED", failureReason: "duplicate batch" },
     });
-    expect(tx.consultantEarnings.updateMany).toHaveBeenCalledWith({
+    expect(tx.expertEarnings.updateMany).toHaveBeenCalledWith({
       where: { payoutId: "payout_1", status: "BATCHED" },
       data: { payoutId: null, status: "READY" },
     });
@@ -187,11 +205,11 @@ describe("rejectPayout CAS", () => {
 
   test("a lost claim aborts WITHOUT releasing any earnings", async () => {
     const tx = {
-      consultantPayout: {
+      expertPayout: {
         updateMany: jest.fn().mockResolvedValue({ count: 0 }),
         findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),
       },
-      consultantEarnings: { updateMany: jest.fn() },
+      expertEarnings: { updateMany: jest.fn() },
     };
     cp.$transaction.mockImplementationOnce(
       async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx),
@@ -200,7 +218,6 @@ describe("rejectPayout CAS", () => {
     await expect(rejectPayout("payout_1", "late")).rejects.toThrow(
       /cannot be rejected/,
     );
-    expect(tx.consultantEarnings.updateMany).not.toHaveBeenCalled();
+    expect(tx.expertEarnings.updateMany).not.toHaveBeenCalled();
   });
 });
-

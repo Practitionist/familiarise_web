@@ -12,6 +12,7 @@ import { z } from "zod";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { orgInvoiceTotalPaise } from "@/lib/backoffice/ops-proposal-amounts";
 import { voidOrgInvoice } from "@/lib/payments/billing/org-invoice-void";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
 export const POST = withOpsAction(
   "invoices.manage",
@@ -26,7 +27,7 @@ export const POST = withOpsAction(
         mode: body.mode,
         reason: body.reason,
         // The org's audit page renders this prefix as "Platform admin".
-        actorMembershipId: `__admin_stub_${actor.userId}`,
+        actorOrgMembershipId: `__admin_stub_${actor.userId}`,
       });
       return {
         target: { kind: "OrganizationInvoice", id: voided.invoiceId },
@@ -38,7 +39,7 @@ export const POST = withOpsAction(
           receivableWrittenOffPaise: voided.receivableWrittenOffPaise,
           irnCorrectedByCreditNote: voided.irnCorrectedByCreditNote,
         },
-        response: { voided },
+        response: { voided: withSettlementCurrency(voided) },
       };
     },
   },

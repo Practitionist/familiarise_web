@@ -24,8 +24,8 @@ describe("members list query (#1527)", () => {
       page: 1,
       perPage: 25,
     });
-    expect(fromUrl("role=LEARNER&sort=-joined&page=3")).toMatchObject({
-      role: ["LEARNER"],
+    expect(fromUrl("persona=LEARNER&sort=-joined&page=3")).toMatchObject({
+      persona: ["LEARNER"],
       sort: "joined",
       dir: "desc",
       page: 3,
@@ -46,12 +46,17 @@ describe("members list query (#1527)", () => {
     );
     const { where, countsWhere, orderBy } = buildOrgMembersQuery(
       "org",
-      MembersListQuerySchema.parse({ role: "EXPERT,LEARNER", sort: "role" }),
+      MembersListQuerySchema.parse({
+        role: "OWNER,MEMBER",
+        persona: "EXPERT,LEARNER",
+        sort: "role",
+      }),
     );
     const listed = ["ACTIVE", "PENDING", "SUSPENDED", "REMOVED"];
     expect(where).toMatchObject({
       status: { in: listed },
-      role: { in: ["EXPERT", "LEARNER"] },
+      role: { in: ["OWNER", "MEMBER"] },
+      persona: { in: ["EXPERT", "LEARNER"] },
     });
     expect(countsWhere).toEqual({
       organizationId: "org",

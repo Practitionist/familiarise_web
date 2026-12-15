@@ -64,6 +64,7 @@ const mockStore = {
   payment: {} as Row,
   keyedRefund: null as Row | null,
   refunds: [] as Row[],
+  creditUsedPaise: 0,
 };
 
 jest.mock("../../lib/prisma", () => {
@@ -128,6 +129,11 @@ jest.mock("../../lib/prisma", () => {
     },
     opsActionLog: { findMany: jest.fn(async () => mockStore.opsRows) },
     user: { count: jest.fn(async () => mockStore.admins) },
+    referralCreditUsage: {
+      aggregate: jest.fn(async () => ({
+        _sum: { amountPaise: mockStore.creditUsedPaise },
+      })),
+    },
     $transaction: jest.fn(),
   };
   db.$transaction.mockImplementation((callback: (tx: typeof db) => unknown) =>
@@ -151,6 +157,7 @@ import {
   CaseActionRequestSchema,
   performCaseAction,
   priceCaseRefundReview,
+  quoteCaseRefund,
 } from "../../lib/support/case-actions";
 
 const db = jest.mocked(prisma, { shallow: false });
@@ -183,13 +190,13 @@ function recommendation(over: Row = {}): Row {
     reason: "Internal narrative that must not reach the gateway",
     decidedAt: null,
     decidedById: null,
-    approved: null,
-    releaseSeat: false,
+    isApproved: null,
+    releasesSeat: false,
     voidedAt: null,
     refundId: null,
     refund: null,
     payment: { paymentIntent: "pi_1" },
-    supportCase: { referenceNumber: "FAM-2026-000001" },
+    case: { referenceNumber: "FAM-2026-000001" },
     ...over,
   };
 }
@@ -213,13 +220,16 @@ beforeEach(() => {
   mockStore.admins = 1;
   mockStore.keyedRefund = null;
   mockStore.refunds = [];
+  mockStore.creditUsedPaise = 0;
   mockStore.payment = {
     id: "pay-1",
-    amount: 1_000_000,
+    amountPaise: 1_000_000,
+    originalAmountPaise: 1_000_000,
     paymentIntent: "pi_1",
     paymentStatus: "SUCCEEDED",
     refunds: [],
     disputes: [],
+    creditUsages: [],
   };
   db.supportCase.findFirst.mockResolvedValue(supportCase as never);
   db.supportCase.findUniqueOrThrow.mockResolvedValue(supportCase as never);
@@ -257,7 +267,7 @@ describe("bounded staff refunds", () => {
       recommendation({
         id: "rec-0",
         decidedAt: new Date(),
-        approved: true,
+        isApproved: true,
         refund: { id: "refund-0", status: "SUCCEEDED" },
         refundId: "refund-0",
       }),
@@ -310,6 +320,28 @@ describe("bounded staff refunds", () => {
     expect(refundBookingPayment).not.toHaveBeenCalled();
   });
 
+  it("counts a credit restoration at the referral credit it returns", async () => {
+    mockStore.payment = {
+      ...mockStore.payment,
+      amountPaise: 0,
+      originalAmountPaise: 600_000,
+      paymentIntent: "free_1",
+      creditUsages: [{ amountPaise: 600_000 }],
+    };
+    mockStore.recommendations = [
+      recommendation({ amountPaise: 0, payment: { paymentIntent: "free_1" } }),
+    ];
+    mockStore.creditUsedPaise = 600_000;
+    await expect(
+      performCaseAction(
+        "case-1",
+        staff,
+        review(true, { expectedRefundablePaise: 0 }),
+      ),
+    ).rejects.toMatchObject({ code: "ADMIN_REQUIRED" });
+    expect(refundBookingPayment).not.toHaveBeenCalled();
+  });
+
   it("lets an admin execute above the staff limits", async () => {
     mockStore.recommendations = [recommendation({ amountPaise: 900_000 })];
     mockStore.opsRows = [{ after: { movedPaise: 4_900_000 } }];
@@ -330,18 +362,18 @@ describe("maker and checker", () => {
     mockStore.admins = 1;
     await expect(
       performCaseAction("case-1", admin, review(true)),
-    ).resolves.toMatchObject({ approved: true });
+    ).resolves.toMatchObject({ isApproved: true });
   });
 
   it("prices a split remedy cumulatively, so the second-admin threshold still applies", async () => {
-    mockStore.payment.amount = 10_000_000;
+    mockStore.payment.amountPaise = 10_000_000;
     mockStore.recommendations = [
       recommendation({ amountPaise: 1_000_000 }),
       recommendation({
         id: "rec-0",
         amountPaise: 2_000_000,
         decidedAt: new Date(),
-        approved: true,
+        isApproved: true,
       }),
     ];
     const price = await priceCaseRefundReview(db as never, "case-1", admin, {
@@ -377,7 +409,7 @@ describe("refund execution correctness", () => {
     expect(refundBookingPayment).toHaveBeenLastCalledWith(
       expect.objectContaining({ keepSeat: true }),
     );
-    mockStore.recommendations = [recommendation({ releaseSeat: true })];
+    mockStore.recommendations = [recommendation({ releasesSeat: true })];
     await performCaseAction("case-1", admin, review(true));
     expect(refundBookingPayment).toHaveBeenLastCalledWith(
       expect.objectContaining({ keepSeat: false }),
@@ -389,7 +421,7 @@ describe("refund execution correctness", () => {
       recommendation({
         decidedAt: new Date(),
         decidedById: "admin-1",
-        approved: true,
+        isApproved: true,
         refundId: "refund-0",
         refund: { id: "refund-0", status: "FAILED" },
       }),
@@ -408,7 +440,7 @@ describe("refund execution correctness", () => {
         admin,
         review(true, { expectedUpdatedAt: "2026-10-19T08:00:00.000Z" }),
       ),
-    ).resolves.toMatchObject({ approved: true });
+    ).resolves.toMatchObject({ isApproved: true });
     expect(db.supportCase.updateMany).not.toHaveBeenCalled();
     expect(db.supportFinancialRecommendation.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -437,7 +469,7 @@ describe("refund execution correctness", () => {
       recommendation({
         decidedAt: new Date(),
         decidedById: admin.userId,
-        approved: true,
+        isApproved: true,
         refundId: "refund-0",
         refund: { id: "refund-0", status: "FAILED" },
       }),
@@ -446,7 +478,7 @@ describe("refund execution correctness", () => {
     expect(retried).toMatchObject({ movedPaise: 300_000 });
     expect(db.supportFinancialRecommendation.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: "rec-1", approved: true, voidedAt: null },
+        where: { id: "rec-1", isApproved: true, voidedAt: null },
       }),
     );
     expect(mockStore.events).toContainEqual(
@@ -478,7 +510,7 @@ describe("refund execution correctness", () => {
     mockStore.recommendations = [
       recommendation({
         decidedAt: new Date(),
-        approved: true,
+        isApproved: true,
         refundId: "refund-0",
         refund: { id: "refund-0", status: "FAILED" },
       }),
@@ -495,7 +527,7 @@ describe("refund execution correctness", () => {
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
     await performCaseAction("case-1", admin, voidAction);
     expect(mockStore.recommendations[0]).toMatchObject({
-      approved: false,
+      isApproved: false,
       voidedById: "admin-2",
       voidedAt: expect.any(Date),
     });
@@ -511,7 +543,7 @@ describe("refund execution correctness", () => {
     mockStore.recommendations = [
       recommendation({
         decidedAt: new Date(),
-        approved: true,
+        isApproved: true,
         refundId: "refund-0",
         refund: { id: "refund-0", status: "SUCCEEDED" },
       }),
@@ -536,7 +568,7 @@ describe("refund execution correctness", () => {
       reason: "Refund never arrived",
     };
     mockStore.recommendations = [
-      recommendation({ decidedAt: new Date(), approved: true }),
+      recommendation({ decidedAt: new Date(), isApproved: true }),
     ];
     await expect(
       performCaseAction("case-1", admin, voidAction),
@@ -545,7 +577,7 @@ describe("refund execution correctness", () => {
     const stale = () =>
       recommendation({
         decidedAt: new Date(Date.now() - 3_600_000),
-        approved: true,
+        isApproved: true,
       });
     mockStore.recommendations = [stale()];
     mockStore.keyedRefund = { id: "refund-reserved" };
@@ -563,14 +595,14 @@ describe("refund execution correctness", () => {
     mockStore.recommendations = [stale()];
     mockStore.keyedRefund = null;
     await performCaseAction("case-1", admin, voidAction);
-    expect(mockStore.recommendations[0]).toMatchObject({ approved: false });
+    expect(mockStore.recommendations[0]).toMatchObject({ isApproved: false });
   });
 
   /** An approved remedy whose refund failed an hour ago. */
   const failedRemedy = (over: Row = {}) =>
     recommendation({
       decidedAt: new Date(Date.now() - 3_600_000),
-      approved: true,
+      isApproved: true,
       sessionsRemoved: 9,
       refundId: "refund-0",
       refund: { id: "refund-0", status: "FAILED" },
@@ -588,7 +620,7 @@ describe("refund execution correctness", () => {
   it("gives a session-count remedy's sessions back when its failed refund is voided", async () => {
     mockStore.recommendations = [failedRemedy()];
     await voidRemedy();
-    expect(mockStore.recommendations[0]).toMatchObject({ approved: false });
+    expect(mockStore.recommendations[0]).toMatchObject({ isApproved: false });
     expect(restorePlanSessions).toHaveBeenCalledTimes(1);
     expect(restorePlanSessions).toHaveBeenCalledWith(
       expect.anything(),
@@ -656,7 +688,7 @@ describe("refund execution correctness", () => {
       recommendation({
         decidedAt: new Date(Date.now() - 3_600_000),
         decidedById: admin.userId,
-        approved: true,
+        isApproved: true,
         refundId: "refund-0",
         refund: { id: "refund-0", status: "FAILED" },
       });
@@ -694,7 +726,7 @@ describe("refund execution correctness", () => {
       paymentId: "pay-1",
       amountPaise: 100_000,
       reason: "Late start",
-      releaseSeat: false,
+      releasesSeat: false,
     };
     await expect(
       performCaseAction("case-1", staff, recommend),
@@ -702,11 +734,213 @@ describe("refund execution correctness", () => {
     mockStore.recommendations = [];
     await performCaseAction("case-1", staff, recommend);
     expect(db.supportFinancialRecommendation.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ releaseSeat: false }),
+      data: expect.objectContaining({ releasesSeat: false }),
     });
     expect(mockStore.events).toContainEqual(
       expect.objectContaining({ kind: "RECOMMENDATION_PROPOSED" }),
     );
+  });
+
+  it("ends a 100% discount booking at ₹0: recommend, preview and approval accept it", async () => {
+    mockStore.payment = {
+      ...mockStore.payment,
+      amountPaise: 0,
+      originalAmountPaise: 500_000,
+      paymentIntent: "free_discount",
+      creditUsages: [],
+    };
+    mockStore.recommendations = [];
+    await performCaseAction("case-1", staff, {
+      action: "RECOMMEND_REFUND" as const,
+      clientActionId: "rec-discount",
+      expectedUpdatedAt: caseUpdatedAt.toISOString(),
+      paymentId: "pay-1",
+      amountPaise: 0,
+      reason: "Session not delivered",
+      releasesSeat: true,
+    });
+    expect(db.supportFinancialRecommendation.create).toHaveBeenCalled();
+
+    mockStore.recommendations = [
+      recommendation({
+        amountPaise: 0,
+        releasesSeat: true,
+        payment: { paymentIntent: "free_discount" },
+      }),
+    ];
+    expect(
+      await quoteCaseRefund(db as never, "case-1", {
+        id: "rec-1",
+        paymentId: "pay-1",
+      }),
+    ).toMatchObject({
+      refundablePaise: 0,
+      rail: "CREDITS",
+      blocked: null,
+      note: expect.stringContaining("free with a discount code"),
+    });
+    await performCaseAction(
+      "case-1",
+      admin,
+      review(true, { expectedRefundablePaise: 0 }),
+    );
+    expect(refundBookingPayment).toHaveBeenCalledWith(
+      expect.not.objectContaining({ amountPaise: expect.anything() }),
+    );
+    expect(refundBookingPayment).toHaveBeenCalledWith(
+      expect.objectContaining({ keepSeat: false }),
+    );
+  });
+
+  it("executes a credit recommendation approved without releasesSeat as a seat-ending refund", async () => {
+    // Approved before recommendations had to release the seat on the credits rail.
+    mockStore.payment = {
+      ...mockStore.payment,
+      amountPaise: 0,
+      originalAmountPaise: 500_000,
+      paymentIntent: "free_discount",
+      creditUsages: [],
+    };
+    mockStore.recommendations = [
+      recommendation({
+        amountPaise: 0,
+        releasesSeat: false,
+        payment: { paymentIntent: "free_discount" },
+      }),
+    ];
+
+    await performCaseAction(
+      "case-1",
+      admin,
+      review(true, { expectedRefundablePaise: 0 }),
+    );
+
+    expect(refundBookingPayment).toHaveBeenCalledWith(
+      expect.objectContaining({ keepSeat: false }),
+    );
+  });
+
+  it("refuses a credit-funded recommendation that would keep the seat, since the credits rail ends it", async () => {
+    mockStore.payment = {
+      ...mockStore.payment,
+      amountPaise: 0,
+      originalAmountPaise: 500_000,
+      paymentIntent: "free_discount",
+      creditUsages: [],
+    };
+    mockStore.recommendations = [];
+
+    await expect(
+      performCaseAction("case-1", staff, {
+        action: "RECOMMEND_REFUND" as const,
+        clientActionId: "rec-keep",
+        expectedUpdatedAt: caseUpdatedAt.toISOString(),
+        paymentId: "pay-1",
+        amountPaise: 0,
+        reason: "Session not delivered",
+        releasesSeat: false,
+      }),
+    ).rejects.toMatchObject({ code: "SEAT_RELEASE_REQUIRED", status: 400 });
+    expect(db.supportFinancialRecommendation.create).not.toHaveBeenCalled();
+  });
+
+  it("refuses to recommend an org-funded refund while a chargeback is live, as the preview blocks it", async () => {
+    // The refund door gates disputes on the gateway rail only; Support waits them out on every rail.
+    mockStore.payment = {
+      ...mockStore.payment,
+      paymentIntent: "org_wallet_1_a",
+      disputes: [{ amountPaise: 1_000_000, status: "OPEN" }],
+    };
+    mockStore.recommendations = [];
+
+    await expect(
+      performCaseAction("case-1", staff, {
+        action: "RECOMMEND_REFUND" as const,
+        clientActionId: "rec-disputed",
+        expectedUpdatedAt: caseUpdatedAt.toISOString(),
+        paymentId: "pay-1",
+        amountPaise: 100_000,
+        reason: "Late start",
+        releasesSeat: false,
+      }),
+    ).rejects.toMatchObject({ code: "REFUND_BLOCKED_BY_DISPUTE" });
+    expect(db.supportFinancialRecommendation.create).not.toHaveBeenCalled();
+  });
+
+  it("refuses to recommend ending a 100% discount booking Ops already ended at ₹0", async () => {
+    mockStore.payment = {
+      ...mockStore.payment,
+      amountPaise: 0,
+      originalAmountPaise: 500_000,
+      paymentIntent: "free_discount",
+      creditUsages: [],
+      refunds: [{ amountPaise: 0, status: "SUCCEEDED" }],
+    };
+    mockStore.recommendations = [];
+
+    await expect(
+      performCaseAction("case-1", staff, {
+        action: "RECOMMEND_REFUND" as const,
+        clientActionId: "rec-ended",
+        expectedUpdatedAt: caseUpdatedAt.toISOString(),
+        paymentId: "pay-1",
+        amountPaise: 0,
+        reason: "Session not delivered",
+        releasesSeat: true,
+      }),
+    ).rejects.toMatchObject({ code: "ALREADY_FULLY_REFUNDED" });
+    expect(db.supportFinancialRecommendation.create).not.toHaveBeenCalled();
+  });
+
+  it("gives a price-free seat no remedy: recommend, preview, pricing and approval all refuse", async () => {
+    mockStore.payment = {
+      ...mockStore.payment,
+      amountPaise: 0,
+      originalAmountPaise: 0,
+      paymentIntent: "free_seat",
+      creditUsages: [],
+    };
+    mockStore.recommendations = [];
+    await expect(
+      performCaseAction("case-1", staff, {
+        action: "RECOMMEND_REFUND" as const,
+        clientActionId: "rec-free",
+        expectedUpdatedAt: caseUpdatedAt.toISOString(),
+        paymentId: "pay-1",
+        amountPaise: 0,
+        reason: "Wants the seat refunded",
+        releasesSeat: true,
+      }),
+    ).rejects.toMatchObject({ code: "PRICE_FREE_PAYMENT" });
+
+    mockStore.recommendations = [
+      recommendation({
+        amountPaise: 0,
+        payment: { paymentIntent: "free_seat" },
+      }),
+    ];
+    expect(
+      (
+        await quoteCaseRefund(db as never, "case-1", {
+          id: "rec-1",
+          paymentId: "pay-1",
+        })
+      ).blocked,
+    ).toMatchObject({ code: "PRICE_FREE_PAYMENT" });
+    await expect(
+      priceCaseRefundReview(db as never, "case-1", admin, {
+        recommendationId: "rec-1",
+        approve: true,
+      }),
+    ).rejects.toMatchObject({ code: "PRICE_FREE_PAYMENT" });
+    await expect(
+      performCaseAction(
+        "case-1",
+        admin,
+        review(true, { expectedRefundablePaise: 0 }),
+      ),
+    ).rejects.toMatchObject({ code: "PRICE_FREE_PAYMENT" });
+    expect(refundBookingPayment).not.toHaveBeenCalled();
   });
 });
 
@@ -728,7 +962,7 @@ describe("refund decisions follow the money", () => {
 
   it("refuses REFUND_DECLINED while an approval stands", async () => {
     mockStore.recommendations = [
-      recommendation({ decidedAt: new Date(), approved: true }),
+      recommendation({ decidedAt: new Date(), isApproved: true }),
     ];
     await expect(
       performCaseAction("case-1", staff, decide("REFUND_DECLINED")),
@@ -755,7 +989,7 @@ describe("refund decisions follow the money", () => {
     expect(refundBookingPayment).not.toHaveBeenCalled();
     await expect(
       performCaseAction("case-1", admin, review(false)),
-    ).resolves.toMatchObject({ approved: false });
+    ).resolves.toMatchObject({ isApproved: false });
   });
 });
 

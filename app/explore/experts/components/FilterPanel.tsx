@@ -18,16 +18,28 @@ import {
   Star,
   Building2,
   Globe,
+  Users,
 } from "lucide-react";
-import { useCurrency } from "@/hooks/useCurrency";
-import type { IExpertFilters, IExpertsMetaData } from "../utils";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
+import type {
+  AffiliationType,
+  IExpertFilters,
+  IExpertsMetaData,
+} from "../utils";
 
-// Slider operates in paise (smallest currency unit) end-to-end so it
-// matches both the API filter contract and `useCurrency().formatPrice`,
-// which divides by 100 internally. Previous value `10_000` actually meant
-// ₹100, which made the slider unable to filter to any realistic plan
-// price (real plans are ₹2k–₹30k+). 5,000,000 paise = ₹50,000 covers the
-// seed plan range with headroom; step is ₹500 so dragging feels snappy.
+const EXPERT_TYPES: {
+  value: AffiliationType;
+  label: string;
+  countKey: "all" | "independent" | "agency";
+}[] = [
+  { value: null, label: "All experts", countKey: "all" },
+  { value: "independent", label: "Independent", countKey: "independent" },
+  { value: "agency", label: "Agency / Org", countKey: "agency" },
+];
+
+// The slider works in INR paise, the API filter's unit. ₹50,000 covers the plan
+// range with headroom; a ₹500 step keeps dragging snappy.
 const MAX_PRICE_PAISE = 5_000_000;
 const PRICE_STEP_PAISE = 50_000;
 
@@ -58,7 +70,9 @@ function FilterPanelImpl({
     minRating,
     companies: selectedCompanies,
     language,
+    affiliationType,
   } = filters;
+  const affiliationCounts = metadata?.consultantMetadata.affiliationCounts;
 
   // Tag autocomplete state
   const [searchTerm, setSearchTerm] = useState("");
@@ -89,8 +103,6 @@ function FilterPanelImpl({
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
-
-  const { formatPrice, currency } = useCurrency();
 
   // Local slider state for smooth dragging without triggering API calls on every tick
   const [localRange, setLocalRange] = useState<[number, number]>([
@@ -205,6 +217,48 @@ function FilterPanelImpl({
   return (
     <div>
       <div className="grid gap-6 grid-cols-1">
+        {/* Expert type: independent vs hosted by an agency or organisation */}
+        <div className="pb-6 border-b border-border last:border-b-0">
+          <div className="flex items-center gap-2 mb-4">
+            <Users className="w-4 h-4 text-muted-foreground" />
+            <span className="text-sm font-medium text-muted-foreground">
+              Expert type
+            </span>
+          </div>
+          <RadioGroup
+            aria-label="Expert type"
+            value={affiliationType ?? "all"}
+            onValueChange={(next) =>
+              updateFilters({
+                affiliationType:
+                  EXPERT_TYPES.find((t) => (t.value ?? "all") === next)
+                    ?.value ?? null,
+              })
+            }
+            className="gap-1"
+          >
+            {EXPERT_TYPES.map(({ value, label, countKey }) => {
+              const id = `expert-type-${value ?? "all"}`;
+              const count = affiliationCounts?.[countKey];
+              return (
+                <label
+                  key={id}
+                  htmlFor={id}
+                  className="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-2 text-sm text-foreground hover:bg-muted"
+                >
+                  <RadioGroupItem id={id} value={value ?? "all"} />
+                  <span className="flex-1">{label}</span>
+                  {typeof count === "number" && (
+                    <span className="text-xs tabular-nums text-muted-foreground">
+                      {count}
+                    </span>
+                  )}
+                </label>
+              );
+            })}
+          </RadioGroup>
+        </div>
+
         {/* Domain & Subdomain */}
         <div className="pb-6 border-b border-border last:border-b-0">
           <div className="flex items-center gap-2 mb-4">
@@ -416,11 +470,16 @@ function FilterPanelImpl({
           </div>
           <div>
             <div className="flex justify-between mb-3 text-sm font-medium text-muted-foreground">
-              <span>{formatPrice(localRange[0])}</span>
+              <span>
+                {formatCurrencyAmountDroppingZeroFraction(localRange[0], "INR")}
+              </span>
               <span>
                 {localRange[1] === MAX_PRICE_PAISE
-                  ? `${formatPrice(MAX_PRICE_PAISE)}+`
-                  : formatPrice(localRange[1])}
+                  ? `${formatCurrencyAmountDroppingZeroFraction(MAX_PRICE_PAISE, "INR")}+`
+                  : formatCurrencyAmountDroppingZeroFraction(
+                      localRange[1],
+                      "INR",
+                    )}
               </span>
             </div>
             <Slider
@@ -433,12 +492,17 @@ function FilterPanelImpl({
               className="my-2"
             />
             <div className="flex justify-between mt-2 text-xs text-muted-foreground/70">
-              <span>{formatPrice(0)}</span>
-              <span>{formatPrice(MAX_PRICE_PAISE)}+</span>
+              <span>{formatCurrencyAmountDroppingZeroFraction(0, "INR")}</span>
+              <span>
+                {formatCurrencyAmountDroppingZeroFraction(
+                  MAX_PRICE_PAISE,
+                  "INR",
+                )}
+                +
+              </span>
             </div>
             <p className="mt-3 text-[11px] text-muted-foreground/70 leading-tight">
-              Prices shown in {currency}. Final price may vary based on your
-              region and payment method.
+              Prices are in INR.
             </p>
           </div>
         </div>

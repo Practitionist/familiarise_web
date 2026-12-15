@@ -13,13 +13,6 @@
  *                       checkout, invite acceptance, and data export (#701);
  *                       the remaining call-site cascade (Stream /
  *                       analytics) is tracked in #701.
- *   - form15.ts       — schema-only; cross-border remittance refs not
- *                       yet captured. See docs/finance/60-tax/03-tds-rules-and-returns.md.
- *
- * Callers MUST treat any function still flagged as a stub ("form15.*") as
- * "sensible default, safe but not compliant" and NOT rely on it for:
- *   - Audit-ready filings
- *   - Cross-border remittance approvals
  *
  * See each module's header docblock for live-implementation status.
  */
@@ -30,4 +23,3 @@ export * from "./gst";
 export * from "./irp";
 export * from "./dpdp";
 export * from "./purpose-codes";
-export * from "./form15";

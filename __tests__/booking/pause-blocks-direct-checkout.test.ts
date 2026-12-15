@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 
-// Invariant: a paused expert (acceptingRequests false) takes no new direct 1:1
+// Invariant: a paused expert (isAcceptingRequests false) takes no new direct 1:1
 // booking; webinar and class seats keep selling.
 
 import "../booking-algorithm/setup";
@@ -22,20 +22,20 @@ const pausedProfile = {
   userId: "cons-user",
   deletedAt: null,
   verificationStatus: "VERIFIED",
-  acceptingRequests: false,
+  isAcceptingRequests: false,
   user: { id: "cons-user", timezone: "Asia/Kolkata" },
 };
 const plan = {
   id: "plan-1",
-  price: 100_000,
+  pricePaise: 100_000,
   priceCurrency: "INR",
   durationInHours: 1,
   archivedAt: null,
   visibility: "PUBLIC",
   status: "PUBLISHED",
   organizationId: null,
-  consultantProfileId: "cons-profile",
-  consultantProfile: pausedProfile,
+  expertProfileId: "cons-profile",
+  expertProfile: pausedProfile,
 };
 const event = { id: "event-1", status: "SCHEDULED", appointment: null };
 const START = new Date(Date.now() + 72 * 3600_000);
@@ -51,7 +51,7 @@ const oneToOne: Array<
       endsAt: new Date(START.getTime() + 3600_000).toISOString(),
     },
   ],
-  ["SUBSCRIPTION", {}],
+  ["MENTORSHIP", {}],
 ];
 const groupEvents: Array<
   [CheckoutInput["appointmentType"], Partial<CheckoutInput>]
@@ -65,7 +65,7 @@ beforeEach(() => {
   resetDouble({
     "user.findUnique": () => buyerRow(),
     "consultationPlan.findUnique": () => plan,
-    "subscriptionPlan.findUnique": () => plan,
+    "mentorshipPlan.findUnique": () => plan,
     "webinar.findUnique": () => ({ ...event, webinarPlan: plan }),
     "class.findUnique": () => ({ ...event, classPlan: plan }),
   });

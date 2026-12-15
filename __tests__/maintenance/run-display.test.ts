@@ -9,7 +9,8 @@ import {
 
 describe("run display", () => {
   it("labels a recorded outcome and rejects anything else", () => {
-    expect(outcomeLabel("attention")).toBe("Needs attention");
+    expect(outcomeLabel("ATTENTION")).toBe("Needs attention");
+    expect(outcomeLabel("attention")).toBeNull();
     expect(outcomeLabel("nonsense")).toBeNull();
     expect(outcomeLabel(null)).toBeNull();
   });

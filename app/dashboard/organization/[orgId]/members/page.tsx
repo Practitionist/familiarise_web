@@ -48,7 +48,7 @@ export default async function OrgMembersPage({
 
   if (
     tab === "invitations" ||
-    !hasOrgPermission(access.member.role, "members.read")
+    !hasOrgPermission(access.member, "members.read")
   ) {
     return <MembersTabs orgId={orgId} />;
   }
@@ -62,7 +62,7 @@ export default async function OrgMembersPage({
       queryKey: membersListKey(orgId, query),
       queryFn: () =>
         getOrgMembers(orgId, query, {
-          canSeePayout: hasOrgPermission(access.member.role, "payouts.read"),
+          canSeePayout: hasOrgPermission(access.member, "payouts.read"),
         }),
     }),
   ]);

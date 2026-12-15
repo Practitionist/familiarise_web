@@ -307,30 +307,6 @@ main > div:has(> .content-flush-bottom) {
   padding-bottom: 0;
 }
 
-/*
- * Cookie bar reserve (#1527 3c). The consent bar is fixed over the bottom of
- * the viewport until the visitor chooses, and it hid the end of every page
- * (the newsletter Send button). It publishes its live height as
- * --cookie-bar-height on <html> (unset once dismissed), and each scrollport
- * reserves that much at its end:
- *   - dashboards: the shell's <main>, the only scrollport. Padding the
- *     document there would re-open the dead over-scroll this file forbids;
- *     sticky save bars lift by the same amount so they stay above the bar.
- *   - every other page: the document itself, via body.
- * UNLAYERED so it outranks the layered spacing utilities.
- */
-.h-screen-maintenance main.overflow-y-auto {
-  padding-bottom: var(--cookie-bar-height, 0px);
-}
-
-.h-screen-maintenance main .sticky.bottom-0 {
-  bottom: var(--cookie-bar-height, 0px);
-}
-
-body:not(:has(.h-screen-maintenance)) {
-  padding-bottom: var(--cookie-bar-height, 0px);
-}
-
 @layer utilities {
   /* Maintenance banner offset for fixed/sticky elements */
   .top-maintenance {
@@ -342,12 +318,14 @@ body:not(:has(.h-screen-maintenance)) {
   }
 
   /* Content-column fill under the context bar (3.5rem) and, below md, above
-     the mobile tab bar (4rem); subtracts both banners a shell can show. Every
-     full-height dashboard surface (messages, calendars, skeletons) uses this
-     rather than its own calc, so none can outgrow <main> when a banner is up. */
+     the mobile tab bar (4rem); subtracts every banner a shell can sit under
+     or show. Every full-height dashboard surface (messages, calendars,
+     skeletons) uses this rather than its own calc, so none can outgrow <main>
+     when a banner is up. */
   .h-dashboard-fill {
     height: calc(
       100dvh - 3.5rem - 4rem - var(--maintenance-banner-height, 0px) -
+        var(--announcement-bar-height, 0px) -
         var(--dashboard-banner-height, 0px)
     );
   }
@@ -355,6 +333,7 @@ body:not(:has(.h-screen-maintenance)) {
     .h-dashboard-fill {
       height: calc(
         100dvh - 3.5rem - var(--maintenance-banner-height, 0px) -
+          var(--announcement-bar-height, 0px) -
           var(--dashboard-banner-height, 0px)
       );
     }

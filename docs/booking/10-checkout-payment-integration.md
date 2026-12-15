@@ -111,7 +111,7 @@ The `checkoutSchema` enforces per-type requirements via `superRefine`:
 | Appointment Type | Required Fields                                                                          | Notes                                                |
 | ---------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------- |
 | CONSULTATION     | `startsAt`, `endsAt`, one of `slotOfAvailabilityWeeklyId` / `slotOfAvailabilityCustomId` | Slot timing validated against minimum lead time      |
-| SUBSCRIPTION     | Either slot data OR `schedulingPeriodStartsAt` + `schedulingPeriodEndsAt`                | If slots provided, availability ID also required     |
+| MENTORSHIP       | Either slot data OR `schedulingPeriodStartsAt` + `schedulingPeriodEndsAt`                | If slots provided, availability ID also required     |
 | WEBINAR          | `eventId`                                                                                | No slot times needed (uses master slot from webinar) |
 | CLASS            | `eventId`                                                                                | No slot times needed (uses session slots from class) |
 | TRIAL            | (handled separately)                                                                     | Included in `appointmentTypeSchema`                  |
@@ -127,12 +127,32 @@ Cross-field validations:
 
 Each type has a dedicated handler in `lib/payments/checkout/handlers/` (`consultation.ts`, `subscription.ts`, `webinar.ts`, `class.ts`), called from `commitCheckout()` inside the Serializable transaction:
 
-| Type         | Handler                        | What It Creates                                                                                                                                                                          |
-| ------------ | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CONSULTATION | `handleConsultationCheckout()` | Consultation (PENDING) + Appointment + AppointmentOccurrence (`isTentative: !skipPayment`)                                                                                               |
-| SUBSCRIPTION | `handleSubscriptionCheckout()` | Subscription (PENDING) + placeholder Appointment (no slots). Slots allocated later by consultant via Requests tab. Links completed trial sessions for conversion tracking.               |
-| WEBINAR      | `handleWebinarCheckout()`      | Seats the buyer with a `HELD` `AppointmentParticipant` on the existing shared appointment (no new occurrences). Validates: not full, not ended, user not already registered.             |
-| CLASS        | `handleClassCheckout()`        | Seats the buyer with a `HELD` `AppointmentParticipant` on the class wrapper, which covers every session (no new occurrences). Validates: not full, not ended, user not already enrolled. |
+| Type         | Handler                        | What It Creates                                                                                                                                                                                                                                                                                                                                            |
+| ------------ | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CONSULTATION | `handleConsultationCheckout()` | Consultation (PENDING) + Appointment + AppointmentOccurrence (`isTentative: !skipPayment`)                                                                                                                                                                                                                                                                 |
+| MENTORSHIP   | `handleSubscriptionCheckout()` | Subscription (PENDING) + placeholder Appointment (no slots). Slots allocated later by consultant via Requests tab. Links completed trial sessions for conversion tracking.                                                                                                                                                                                 |
+| WEBINAR      | `handleWebinarCheckout()`      | Seats the buyer with a `HELD` `AppointmentParticipant` on the existing shared appointment (no new occurrences). Validates: not full, not started (sales close at the session start: 409 `WEBINAR_STARTED`, "This webinar has started."), user not already registered. A seat held before the start and paid inside its hold is still confirmed at capture. |
+| CLASS        | `handleClassCheckout()`        | Seats the buyer with a `HELD` `AppointmentParticipant` on the class wrapper, which covers every session (no new occurrences). Validates: not full, not ended, user not already enrolled.                                                                                                                                                                   |
+
+### Seat re-buy and rejoin
+
+A buyer has one `Payment` per shared webinar or class appointment, so a second purchase finds the first one and `priorSeatStanding` (`lib/payments/checkout/seats.ts`) decides what happens. Pricing, the payment write and the waitlist share it. The webinar and class handlers read the prior payment before `recordParticipants` revives the seat row, so the answer is made on what the buyer left, and `writeCheckoutPayment` acts on that same reading:
+
+| Prior payment and its seat                                                                                                    | Answer                                  |
+| ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| `EXPIRED` or `FAILED`                                                                                                         | Re-minted in place                      |
+| `PENDING`                                                                                                                     | 409 `PAYMENT_ALREADY_EXISTS`            |
+| Every seat released, and one carries a removal mark (`removedByUserId`)                                                       | 409 `SEAT_REBUY_UNSUPPORTED` (removed)  |
+| A priced seat refunded in full                                                                                                | 409 `SEAT_REBUY_UNSUPPORTED` (refunded) |
+| A price-free seat (`isPriceFreePayment`), `SUCCEEDED`, every seat `CANCELLED`, latest SEAT row `self_leave` or `block_lifted` | Rejoined on the same payment            |
+| Every seat `CANCELLED` or `REFUNDED`, otherwise (a credit-funded ₹0 or a paid seat)                                           | 409 `SEAT_REBUY_UNSUPPORTED` (left)     |
+| Anything else (a live `HELD`, `CONFIRMED` or `ATTENDED` seat)                                                                 | 409 `ALREADY_REGISTERED`                |
+
+A rejoin revives only the `CANCELLED` seat row it classified, back to `CONFIRMED`, and keeps the earlier `SUCCEEDED` ₹0 payment: it inserts no payment, re-mints nothing and skips the legs, the utilisation meter and the synchronous earnings, which the first registration already wrote. The capacity recount inside the Serializable commit is the authority, so a full event still answers `EVENT_FULL`. A removed seat is refused until staff or the organiser lifts the block (`lib/booking/seat-removal-lift.ts`), whatever its checkout's status: a card seat removed while its order was open is refused in pricing, before order reuse, and its lapsed order is never re-minted. The rejoin's price check reads the event's price inside the commit, under the checkout lock.
+
+For example, Priya Anderson (seed learner) takes a free seat on a webinar and later leaves it. Her `Payment` stays `SUCCEEDED` at 0 paise with no refund row, and her participant row ends `CANCELLED`. When she registers again the same row goes back to `CONFIRMED` on the same payment and she gets the booked notice again. Had she paid ₹500, she would be told she left and to contact support ([Free seat rejoin](../decisions/2026-11-18-free-seat-rejoin.md)).
+
+A booking that checkout confirms itself (an organisation's wallet, invoice or licence, a ₹0 order, or the development mock) has no capture, so its checkout commit stages, on its own transaction, the booked bell and email that the capture path sends for a card booking, for the buyer, the host and any presenters, with no receipt (`lib/payments/checkout/booked-notice.ts`). A webinar or class seat's notice (`stageSeatNoticeTx`) is keyed on the seat and the SEAT history row its registration or rejoin wrote (`readSeatJoin`), and its email is rendered before the commit opens (`prepareSeatNotice`), so the commit only inserts the rows; a rejoin gets its own notice. A consultation's notice (`stageConsultationNoticeTx`) is keyed `checkout-booked:<paymentId>` and rendered inside the commit, because its calendar link names an appointment that exists only after the commit's write; the buyer's name comes from pricing, so the commit reads only the booking, in one joined statement. A subscription gets nothing at checkout on any rail: it has no session until its sessions are placed. The notice commits or rolls back with the booking, so a confirmed booking always has it owed to the relays, and the checkout flushes the rows after the response.
 
 ### Gateway order cleanup
 
@@ -148,6 +168,18 @@ When `isMockPayment = true`:
 - The payment record is immediately set to `PaymentStatus.SUCCEEDED`
 - No webhook confirmation needed
 
+### The checkout page
+
+**Files**: `app/checkout/plans/components/PlanCheckoutShell.tsx`, the four adapters under `app/checkout/plans/adapters/`, `app/checkout/components/RazorpayCheckout.tsx`
+
+The four plan checkouts share one shell; each adapter supplies the plan's details and its price. The details print the plan level through `planLevelLabel` and every date and time in the buyer's profile zone (`useViewerZone`), with short times and a short zone name ("10:00 AM - 10:30 AM (IST)").
+
+- **A free order.** The server reports a zero-amount order only when it answers the click (`isZeroAmountOrder`, returned as `isZeroAmountPayment`), so the page derives "free" from the total it already shows: zero, with no referral credit applied. A free order shows one "Confirm booking" button and no payer selector, billing state, credit switch, payment card or refund-timing copy, and its request carries no organisation and no credits. The server stays the authority: it confirms the booking with a `free_` payment, or, if it priced the order otherwise, returns a gateway order. Then nothing opens: the summary says "The price changed to ₹X.", the page reads the plan again, the payer, billing-state and payment blocks appear, and the buyer presses the paid button to pay that same order (decision 15 of [the trial and public booking surfaces record](../decisions/2026-11-13-trial-and-public-booking-surfaces.md)). The billing state is required only for an order that will get a consumer invoice, one where an amount is charged or credit is spent, so a genuinely free order is confirmed without one (decision 17 of the same record).
+- **"Includes".** Only what the expert entered (`whatsIncluded`) and facts from the plan's own fields; the row is hidden when empty (`planIncludes`).
+- **The pay button.** It is busy from the click, guards against a second run, and runs the page's pre-check (`onBeforeCheckout`: the billing state on a paid order, a webinar's fresh seat count) behind that busy state; a missing billing state takes focus so its error is seen.
+
+Example: Charlotte Brown opens Hannah Anderson's free 30-minute consultation for Monday 10:00 IST. The total reads ₹0 and the only button is "Confirm booking"; the click confirms the booking with no gateway, and Charlotte lands on her dashboard.
+
 ---
 
 ## Locking During Checkout
@@ -158,7 +190,7 @@ When `isMockPayment = true`:
 | -------------------------------- | ------------------- | -------------------------------------------- | ----------- |
 | Consultation                     | `lockSlotBooking`   | `slot-booking:{consultantUserId}:{startsAt}` | 60s         |
 | Subscription (with slots)        | `lockSlotBooking`   | `slot-booking:{consultantUserId}:{startsAt}` | 60s         |
-| Subscription (scheduling period) | `lockEventCheckout` | `event-checkout:SUBSCRIPTION:{planId}`       | 60s         |
+| Subscription (scheduling period) | `lockEventCheckout` | `event-checkout:MENTORSHIP:{planId}`         | 60s         |
 | Webinar                          | `lockEventCheckout` | `event-checkout:WEBINAR:{eventId}`           | 60s         |
 | Class                            | `lockEventCheckout` | `event-checkout:CLASS:{eventId}`             | 60s         |
 
@@ -302,3 +334,8 @@ For subscriptions specifically, the legacy flow logs a warning since all new sub
 | Approval payments (pay-later) flow                 | `docs/finance/10-money-in/05-approval-payments.md`             |
 | Cancellation and refund flows                      | `docs/finance/30-refunds-disputes/01-refunds.md`               |
 | Cron jobs (expired payment cleanup, earnings sync) | `docs/booking/13-cron-jobs-and-background-tasks.md`            |
+
+## Deprecated & Superseded Approaches
+
+- **A ₹0 checkout that offered "Pay with Razorpay", the payer choice and a 5–7 day refund note, and invented "Includes" lines.** Replaced by the free-order rules above.
+- **Checkout times in the device zone with seconds, and raw plan levels.** Replaced by the profile zone and `planLevelLabel`.

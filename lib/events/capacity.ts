@@ -56,6 +56,14 @@ export function effectiveMaxParticipants(
   return plan?.maxParticipants ?? 0;
 }
 
+/** The instance override a capacity edit stores: null when the value equals the plan's default. */
+export function capacityOverrideFor(
+  submitted: number,
+  plan: CapacityPlan,
+): number | null {
+  return submitted === plan.maxParticipants ? null : submitted;
+}
+
 function toCapacity(max: number, registered: number): EventCapacity {
   return {
     max,
@@ -111,6 +119,21 @@ export function getClassCapacity(params: {
 }
 
 /**
+ * Capacity from a seat count the server already took (the host excluded, a
+ * lapsed hold not counted), for public payloads that must not carry the
+ * attendee list. The server gates keep using `getWebinarCapacity` and
+ * `getClassCapacity`, which read the live roster inside the lock.
+ */
+export function eventCapacityFromCount(params: {
+  instance: CapacityInstance | null | undefined;
+  plan: CapacityPlan | null | undefined;
+  taken: number;
+}): EventCapacity {
+  const { instance, plan, taken } = params;
+  return toCapacity(effectiveMaxParticipants(instance, plan), taken);
+}
+
+/**
  * A capacity call whose appointment was loaded WITHOUT `participants` counts
  * zero registrants and reports a sold-out event as open — the exact way the
  * old in-lock recheck died. Loud failure beats a silently-wrong count on a
@@ -122,7 +145,7 @@ function assertParticipantsIncluded(
 ): void {
   if (appointment && !("participants" in appointment)) {
     throw new Error(
-      `${caller}: appointment.participants was not included in the query — the participant count would silently read 0. Include { participants: { where: liveParticipant(), select: { userId: true } } }.`,
+      `${caller}: appointment.participants was not included in the query — the participant count would silently read 0. Include { participants: { where: seatHoldingParticipant(now), select: { userId: true } } }.`,
     );
   }
 }

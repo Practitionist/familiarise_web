@@ -27,6 +27,7 @@
 import prisma from "@/lib/prisma";
 import type { PrismaLike } from "@/lib/prisma";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
+import { formatAuditDate } from "@/lib/labels/org-labels";
 import { Prisma } from "@prisma/client";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { createRunFailureReporter } from "@/lib/observability/run-failures";
@@ -71,8 +72,8 @@ async function stageAutoRenewedNotifications(
 }> {
   const { organizationId, orgName, successorId, oldTo } = args;
   const dashboardUrl = `${getAppUrl()}/dashboard/organization/${organizationId}/billing`;
-  const operatorRows = tx.membership?.findMany
-    ? await tx.membership.findMany({
+  const operatorRows = tx.orgMembership?.findMany
+    ? await tx.orgMembership.findMany({
         where: {
           organizationId,
           status: "ACTIVE",
@@ -154,8 +155,10 @@ export async function runAutoRenewContracts(opts: {
   limit?: number;
   windowStart?: Date;
 }): Promise<RenewStats> {
-  return withCronLock("auto-renew-contracts", { failMode: "closed" }, () =>
-    autoRenewContracts(opts),
+  return withCronLock(
+    "auto-renew-contracts",
+    { failMode: "closed" },
+    ({ signal }) => autoRenewContracts({ ...opts, signal }),
   );
 }
 
@@ -163,6 +166,7 @@ export async function runAutoRenewContracts(opts: {
 async function autoRenewContracts(opts: {
   limit?: number;
   windowStart?: Date;
+  signal: AbortSignal;
 }): Promise<RenewStats> {
   const failures = createRunFailureReporter("jobs");
   const stats: RenewStats = { scanned: 0, renewed: 0, skipped: 0, failed: 0 };
@@ -189,6 +193,7 @@ async function autoRenewContracts(opts: {
   stats.scanned = due.length;
 
   for (const c of due) {
+    if (opts.signal.aborted) break;
     // effectiveTo is guaranteed non-null by the query filter.
     const oldFrom = c.effectiveFrom;
     const oldTo = c.effectiveTo as Date;
@@ -250,7 +255,7 @@ async function autoRenewContracts(opts: {
                   contractId: successor.id,
                   currentCycleStart: oldTo,
                   currentCycleEnd: subCycleEnd,
-                  nextInvoiceDate: subCycleEnd,
+                  nextInvoiceAt: subCycleEnd,
                   startsAt: oldTo,
                   endsAt: newTo,
                   renewalReminderSentAt: null,
@@ -273,11 +278,11 @@ async function autoRenewContracts(opts: {
             await tx.orgAuditLog.create({
               data: {
                 organizationId: c.organizationId,
-                actorMembershipId: null,
-                targetMembershipId: null,
+                actorOrgMembershipId: null,
+                targetOrgMembershipId: null,
                 category: "CONTRACT",
                 action: AUDIT_ACTIONS.CONTRACT.CONTRACT_AUTO_RENEWED,
-                description: `Contract ${c.id} auto-renewed to ${successor.id} (${oldTo.toISOString()} → ${newTo.toISOString()})`,
+                description: `Contract auto-renewed (${formatAuditDate(oldTo)} → ${formatAuditDate(newTo)})`,
                 details: {
                   contractId: c.id,
                   successorContractId: successor.id,

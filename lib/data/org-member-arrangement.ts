@@ -10,13 +10,16 @@
 import prisma from "@/lib/prisma";
 import { toPlain } from "@/lib/data/serialize";
 import { resolveEffectiveRateCard } from "@/lib/api/organizations/rate-card";
-import type { PayoutRecipient } from "@prisma/client";
+import type { CoveredPlanType, PayoutRecipient } from "@prisma/client";
 
 // #1270 — the shared HOST window (15 min), not the learner's 10. This surface
 // is the expert's own per-org view and used to hold a local 10-minute copy, so
 // the consultant saw Join appear five minutes later here than on the dashboard
 // the page links them to.
-import { CONSULTANT_JOIN_WINDOW_MS } from "@/lib/appointments/occurrences";
+import {
+  CONSULTANT_JOIN_WINDOW_MS,
+  liveOccurrenceWhere,
+} from "@/lib/appointments/occurrences";
 
 /** Where the expert's split comes from, for the Compensation copy. */
 function rateCardSource(
@@ -27,14 +30,65 @@ function rateCardSource(
   return appliedId === overrideId ? "yours" : "orgDefault";
 }
 
+const SCOPED_CARD_TAKE = 20;
+
+/** Titles of the plans a plan-scoped card names, read within this org only. */
+async function scopedPlanTitles(
+  orgId: string,
+  cards: { planType: CoveredPlanType | null; planId: string | null }[],
+): Promise<Map<string, string>> {
+  const idsOf = (type: CoveredPlanType) =>
+    cards.flatMap((c) => (c.planType === type && c.planId ? [c.planId] : []));
+  const where = (ids: string[]) => ({
+    id: { in: ids },
+    organizationId: orgId,
+  });
+  const select = { id: true, title: true } as const;
+  const titles = new Map<string, string>();
+  const add = (rows: { id: string; title: string }[]) =>
+    rows.forEach((r) => titles.set(r.id, r.title));
+
+  const consultation = idsOf("CONSULTATION");
+  if (consultation.length > 0) {
+    add(
+      await prisma.consultationPlan.findMany({
+        where: where(consultation),
+        select,
+      }),
+    );
+  }
+  const subscription = idsOf("MENTORSHIP");
+  if (subscription.length > 0) {
+    add(
+      await prisma.mentorshipPlan.findMany({
+        where: where(subscription),
+        select,
+      }),
+    );
+  }
+  const webinar = idsOf("WEBINAR");
+  if (webinar.length > 0) {
+    add(await prisma.webinarPlan.findMany({ where: where(webinar), select }));
+  }
+  const klass = idsOf("CLASS");
+  if (klass.length > 0) {
+    add(await prisma.classPlan.findMany({ where: where(klass), select }));
+  }
+  return titles;
+}
+
 export async function getMyArrangementData(params: {
   orgId: string;
   payoutRecipient: PayoutRecipient;
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   rateCardOverrideId: string | null;
 }) {
-  const { orgId, payoutRecipient, consultantProfileId, rateCardOverrideId } =
-    params;
+  const {
+    orgId,
+    payoutRecipient,
+    expertProfileId: consultantProfileId,
+    rateCardOverrideId,
+  } = params;
   const now = new Date();
   const nowMs = now.getTime();
 
@@ -57,10 +111,84 @@ export async function getMyArrangementData(params: {
   const rateCard = {
     platformBps: resolved.platformBps,
     orgBps: resolved.orgBps,
-    consultantBps: resolved.consultantBps,
+    expertBps: resolved.expertBps,
     effectiveFrom: appliedCard?.effectiveFrom ?? null,
     source: rateCardSource(resolved.rateCardId, rateCardOverrideId),
   };
+
+  // Read-only list of the narrower cards that can apply to this expert's
+  // bookings. A membership override outranks every scoped card in
+  // settlement, so none of them can apply while it does.
+  const overrideWins = rateCard.source === "yours";
+  const scopedCards = overrideWins
+    ? []
+    : await prisma.rateCard.findMany({
+        where: {
+          id: {
+            notIn: [resolved.rateCardId, rateCardOverrideId].filter(
+              (id): id is string => id !== null,
+            ),
+          },
+          effectiveFrom: { lte: now },
+          AND: [
+            { OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }] },
+            {
+              OR: [
+                {
+                  ownerOrgId: orgId,
+                  OR: [{ planType: { not: null } }, { planId: { not: null } }],
+                },
+                { ownerContract: { organizationId: orgId, status: "ACTIVE" } },
+              ],
+            },
+          ],
+        },
+        orderBy: { effectiveFrom: "desc" },
+        take: SCOPED_CARD_TAKE,
+        select: {
+          id: true,
+          planType: true,
+          planId: true,
+          platformBps: true,
+          orgBps: true,
+          expertBps: true,
+          effectiveFrom: true,
+          ownerContract: { select: { effectiveFrom: true } },
+        },
+      });
+  const planTitles = await scopedPlanTitles(orgId, scopedCards);
+  const scopedRateCards = scopedCards.map((card) => {
+    const base = {
+      id: card.id,
+      platformBps: card.platformBps,
+      orgBps: card.orgBps,
+      expertBps: card.expertBps,
+    };
+    if (card.ownerContract) {
+      return {
+        ...base,
+        scope: "contract" as const,
+        contractEffectiveFrom: card.ownerContract.effectiveFrom,
+        planType: card.planType,
+        planTitle: card.planId ? (planTitles.get(card.planId) ?? null) : null,
+        planSpecific: card.planId !== null,
+      };
+    }
+    if (card.planId) {
+      return {
+        ...base,
+        scope: "plan" as const,
+        planType: card.planType,
+        planTitle: planTitles.get(card.planId) ?? null,
+      };
+    }
+    return {
+      ...base,
+      scope: "planType" as const,
+      planType: card.planType,
+      planTitle: null,
+    };
+  });
 
   const payoutAccount =
     payoutRecipient === "ORGANIZATION"
@@ -81,7 +209,7 @@ export async function getMyArrangementData(params: {
             organizationId: orgId,
             payment: {
               earnings: {
-                some: { consultantProfileId },
+                some: { expertProfileId: consultantProfileId },
               },
             },
           },
@@ -94,9 +222,9 @@ export async function getMyArrangementData(params: {
 
   const earnings =
     orgEarningPaymentIds.length > 0
-      ? await prisma.consultantEarnings.findMany({
+      ? await prisma.expertEarnings.findMany({
           where: {
-            consultantProfileId: consultantProfileId!,
+            expertProfileId: consultantProfileId!,
             paymentId: { in: orgEarningPaymentIds },
           },
           orderBy: { id: "desc" },
@@ -106,7 +234,6 @@ export async function getMyArrangementData(params: {
               select: {
                 id: true,
                 createdAt: true,
-                currency: true,
                 appointment: {
                   select: {
                     id: true,
@@ -136,28 +263,35 @@ export async function getMyArrangementData(params: {
     ? await prisma.appointment.findMany({
         where: {
           organizationId: orgId,
-          occurrences: { some: { endsAt: { gte: now } } },
+          // A cancelled or rescheduled-away session is not upcoming.
+          occurrences: {
+            some: { endsAt: { gte: now }, ...liveOccurrenceWhere },
+          },
           OR: [
             {
               consultation: {
-                consultationPlan: { consultantProfileId },
+                consultationPlan: { expertProfileId: consultantProfileId },
               },
             },
             {
-              subscription: {
-                subscriptionPlan: { consultantProfileId },
+              mentorship: {
+                mentorshipPlan: { expertProfileId: consultantProfileId },
               },
             },
-            { webinar: { webinarPlan: { consultantProfileId } } },
-            { class: { classPlan: { consultantProfileId } } },
-            { trial: { consultantProfileId } },
+            {
+              webinar: {
+                webinarPlan: { expertProfileId: consultantProfileId },
+              },
+            },
+            { class: { classPlan: { expertProfileId: consultantProfileId } } },
+            { trial: { expertProfileId: consultantProfileId } },
           ],
         },
         select: {
           id: true,
           appointmentType: true,
           occurrences: {
-            where: { endsAt: { gte: now } },
+            where: { endsAt: { gte: now }, ...liveOccurrenceWhere },
             orderBy: { startsAt: "asc" },
             take: 1,
             select: {
@@ -173,14 +307,14 @@ export async function getMyArrangementData(params: {
               requestedBy: { select: { user: { select: { name: true } } } },
             },
           },
-          subscription: {
+          mentorship: {
             select: {
               requestedBy: { select: { user: { select: { name: true } } } },
             },
           },
           trial: {
             select: {
-              consulteeProfile: {
+              learnerProfile: {
                 select: { user: { select: { name: true } } },
               },
             },
@@ -192,20 +326,20 @@ export async function getMyArrangementData(params: {
     : [];
 
   const upcomingSessions = hostedSessions
-    .filter(
-      (a) => a.occurrences.length > 0 && !a.consultation?.cancelledAt,
-    )
+    .filter((a) => a.occurrences.length > 0 && !a.consultation?.cancelledAt)
     .map((a) => {
       const slot = a.occurrences[0];
       const learner =
         a.consultation?.requestedBy?.user?.name ??
-        a.subscription?.requestedBy?.user?.name ??
-        a.trial?.consulteeProfile?.user?.name ??
+        a.mentorship?.requestedBy?.user?.name ??
+        a.trial?.learnerProfile?.user?.name ??
         "—";
       const startMs = new Date(slot.startsAt).getTime();
       const endMs = new Date(slot.endsAt).getTime();
       const joinable =
-        !slot.isTentative && nowMs >= startMs - CONSULTANT_JOIN_WINDOW_MS && nowMs <= endMs;
+        !slot.isTentative &&
+        nowMs >= startMs - CONSULTANT_JOIN_WINDOW_MS &&
+        nowMs <= endMs;
       return {
         id: a.id,
         type: a.appointmentType,
@@ -221,5 +355,11 @@ export async function getMyArrangementData(params: {
     );
 
   // toPlain — rateCard/earnings rows carry an inspect symbol (see serialize.ts)
-  return toPlain({ rateCard, payoutAccount, earnings, upcomingSessions });
+  return toPlain({
+    rateCard,
+    scopedRateCards,
+    payoutAccount,
+    earnings,
+    upcomingSessions,
+  });
 }

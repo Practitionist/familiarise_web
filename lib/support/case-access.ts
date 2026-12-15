@@ -3,7 +3,7 @@ import type {
   SupportCaseOwnership,
   SupportCaseStatus,
   SupportIssueType,
-  UserRole,
+  PlatformRole,
 } from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
@@ -21,21 +21,22 @@ export const ORG_SENSITIVE_PERSONAL_CATEGORIES = [
   "ORG_ADMIN_DISPUTE",
   "QUALITY_COMPLAINT",
   "SAFETY_CONCERN",
+  "CONDUCT_REMOVAL",
   "GRIEVANCE",
-  "CONSULTANT_NO_SHOW",
-  "CONSULTANT_LATE",
+  "EXPERT_NO_SHOW",
+  "EXPERT_LATE",
   "SESSION_ENDED_EARLY",
   "SESSION_QUALITY_POOR",
-  "WRONG_CONSULTANT",
+  "WRONG_EXPERT",
 ] as const;
 
 /** The SupportIssueType half of the same sensitive set. */
 export const ORG_SENSITIVE_PERSONAL_ISSUE_TYPES = [
-  "CONSULTANT_NO_SHOW",
-  "CONSULTANT_LATE",
+  "EXPERT_NO_SHOW",
+  "EXPERT_LATE",
   "SESSION_ENDED_EARLY",
   "SESSION_QUALITY_POOR",
-  "WRONG_CONSULTANT",
+  "WRONG_EXPERT",
 ] as const satisfies readonly SupportIssueType[];
 
 const SENSITIVE_CATEGORIES = new Set<string>(ORG_SENSITIVE_PERSONAL_CATEGORIES);
@@ -117,15 +118,15 @@ export async function canCorrespondOnCase(
     submitterUserId: string;
     requesterUserId: string;
   },
-  viewer: { userId: string; role: UserRole | null },
-  db: Pick<Tx, "membership"> = prisma,
+  viewer: { userId: string; role: PlatformRole | null },
+  db: Pick<Tx, "orgMembership"> = prisma,
 ): Promise<boolean> {
   if (hasBackofficePermission(viewer.role, "tickets.manage")) return true;
   if (supportCase.externalRequesterEmail) return false;
   const permission = caseOwnershipPermission(supportCase.ownershipScope);
   if (!permission) return viewer.userId === supportCase.submitterUserId;
   if (!supportCase.organizationId) return false;
-  const member = await db.membership.findUnique({
+  const member = await db.orgMembership.findUnique({
     where: {
       userId_organizationId: {
         userId: viewer.userId,
@@ -134,9 +135,7 @@ export async function canCorrespondOnCase(
     },
     select: { role: true, status: true },
   });
-  return (
-    member?.status === "ACTIVE" && hasOrgPermission(member.role, permission)
-  );
+  return member?.status === "ACTIVE" && hasOrgPermission(member, permission);
 }
 
 export async function caseCorrespondentIds(
@@ -146,25 +145,25 @@ export async function caseCorrespondentIds(
     submitterUserId: string;
     externalRequesterEmail?: string | null;
   },
-  db: Pick<Tx, "membership"> = prisma,
+  db: Pick<Tx, "orgMembership"> = prisma,
 ): Promise<string[]> {
   if (supportCase.externalRequesterEmail) return [];
   const permission = caseOwnershipPermission(supportCase.ownershipScope);
   if (!permission) return [supportCase.submitterUserId];
   if (!supportCase.organizationId) return [];
-  const members = await db.membership.findMany({
+  const members = await db.orgMembership.findMany({
     where: { organizationId: supportCase.organizationId, status: "ACTIVE" },
     select: { userId: true, role: true },
   });
   return members
-    .filter((member) => hasOrgPermission(member.role, permission))
+    .filter((member) => hasOrgPermission(member, permission))
     .map((member) => member.userId);
 }
 
 /** Accepted PRESENTER collaborators on the case's appointment; crew never. */
 export async function casePresenterIds(
   supportCase: PresenterCaseFields,
-  db: Pick<Tx, "appointment" | "consultantProfile"> = prisma,
+  db: Pick<Tx, "appointment" | "expertProfile"> = prisma,
 ): Promise<string[]> {
   if (!supportCase.appointmentId || !presenterSeesCaseThread(supportCase))
     return [];
@@ -177,7 +176,7 @@ export async function casePresenterIds(
 export async function isPresenterOnCase(
   supportCase: PresenterCaseFields,
   userId: string,
-  db: Pick<Tx, "appointment" | "consultantProfile"> = prisma,
+  db: Pick<Tx, "appointment" | "expertProfile"> = prisma,
 ): Promise<boolean> {
   return (await casePresenterIds(supportCase, db)).includes(userId);
 }
@@ -192,7 +191,7 @@ export async function caseThreadPartyIds(
     organizationId: string | null;
     submitterUserId: string;
   } & PresenterCaseFields,
-  db: Pick<Tx, "appointment" | "consultantProfile" | "membership"> = prisma,
+  db: Pick<Tx, "appointment" | "expertProfile" | "orgMembership"> = prisma,
 ): Promise<string[]> {
   if (supportCase.externalRequesterEmail) return [];
   const correspondents = await caseCorrespondentIds(supportCase, db);
@@ -206,7 +205,7 @@ export async function caseThreadPartyIds(
  */
 export async function visibleCaseAccess(viewer: {
   userId: string;
-  role: UserRole | null;
+  role: PlatformRole | null;
 }) {
   if (hasBackofficePermission(viewer.role, "tickets.manage"))
     return {
@@ -214,7 +213,7 @@ export async function visibleCaseAccess(viewer: {
       canCorrespond: (_row: CorrespondenceRow) => true,
       isPresenter: (_row: CorrespondenceRow) => false,
     };
-  const memberships = await prisma.membership.findMany({
+  const memberships = await prisma.orgMembership.findMany({
     where: { userId: viewer.userId, status: "ACTIVE" },
     select: { organizationId: true, role: true },
   });
@@ -222,8 +221,7 @@ export async function visibleCaseAccess(viewer: {
     organizationId !== null &&
     memberships.some(
       (m) =>
-        m.organizationId === organizationId &&
-        hasOrgPermission(m.role, surface),
+        m.organizationId === organizationId && hasOrgPermission(m, surface),
     );
   const isPresenter = (
     row: CorrespondenceRow,
@@ -250,7 +248,7 @@ export async function visibleCaseAccess(viewer: {
         },
         presenterVisibleCaseWhere(viewer.userId),
         ...memberships.flatMap((m) => [
-          ...(hasOrgPermission(m.role, "supportCases.operations.manage")
+          ...(hasOrgPermission(m, "supportCases.operations.manage")
             ? [
                 {
                   ownershipScope: "ORG_OPERATIONS" as const,
@@ -258,7 +256,7 @@ export async function visibleCaseAccess(viewer: {
                 },
               ]
             : []),
-          ...(hasOrgPermission(m.role, "supportCases.billing.manage")
+          ...(hasOrgPermission(m, "supportCases.billing.manage")
             ? [
                 {
                   ownershipScope: "ORG_BILLING" as const,
@@ -295,7 +293,7 @@ interface CorrespondenceRow {
 
 export async function visibleCaseWhere(viewer: {
   userId: string;
-  role: UserRole | null;
+  role: PlatformRole | null;
 }) {
   return (await visibleCaseAccess(viewer)).where;
 }

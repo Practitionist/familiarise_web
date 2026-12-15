@@ -89,7 +89,7 @@ function seat(
 ) {
   return {
     id: "pay-seat",
-    amount: 50_000,
+    amountPaise: 50_000,
     currency: "INR",
     organizationId: null,
     paymentIntent,
@@ -208,6 +208,8 @@ describe("refundRemovedAttendeeSeat", () => {
     expect(mockNotifyRefundProcessed).toHaveBeenCalledWith(
       ATTENDEE,
       expect.objectContaining({ amount: 50_000 }),
+      // The organiser removed the seat: the notice skips the attendee's switches.
+      { required: { kind: "SEAT_RELEASED", recipients: [ATTENDEE] } },
     );
   });
 

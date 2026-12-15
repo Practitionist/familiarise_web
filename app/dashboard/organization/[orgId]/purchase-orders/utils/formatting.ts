@@ -7,11 +7,13 @@
  */
 
 import type { Tone } from "@/lib/ui/tone";
+import { formatCalendarDay } from "@/utils/calendar-day";
 
 import type { PoCurrency, PoStatus } from "./types";
 
+/** A PO's calendar day (`poDate`, `validUntil`), read in UTC where it is stored. */
 export function fmtDate(iso: string): string {
-  return new Date(iso).toLocaleDateString("en-IN", {
+  return formatCalendarDay(iso, "en-IN", {
     day: "2-digit",
     month: "short",
     year: "numeric",

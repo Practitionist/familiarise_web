@@ -11,20 +11,20 @@ import { Prisma } from "@prisma/client";
  * Consultant allocates specific slots later via Requests tab
  */
 export type SubscriptionCheckoutResult = {
-  // #780 — extended-client reads return price/trialPriceInPaise as number;
+  // Extended-client reads return pricePaise/trialPricePaise as number;
   // GetPayload says bigint.
   plan: Omit<
-    Prisma.SubscriptionPlanGetPayload<{
+    Prisma.MentorshipPlanGetPayload<{
       include: {
-        consultantProfile: {
+        expertProfile: {
           include: { user: true };
         };
       };
     }>,
-    "price" | "trialPriceInPaise"
-  > & { price: number; trialPriceInPaise: number };
+    "pricePaise" | "trialPricePaise"
+  > & { pricePaise: number; trialPricePaise: number };
   amount: number;
-  subscription: Prisma.SubscriptionGetPayload<Record<string, never>>;
+  mentorship: Prisma.MentorshipGetPayload<Record<string, never>>;
   appointment: Prisma.AppointmentGetPayload<Record<string, never>>;
   isSchedulingPeriodRequest: boolean;
 };

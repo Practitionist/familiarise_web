@@ -7,6 +7,8 @@
  * payment never comes back, and the select names only rendered columns.
  */
 
+import { runAsRegisteredPlatform } from "../fixtures/gst-registered";
+
 type Where = { id: string; userId: string };
 const getUserCreditsMock = jest.fn(async () => ({ totalAvailable: 0 }));
 jest.mock("../../lib/referrals/service", () => ({
@@ -18,18 +20,19 @@ const makeRow = (overrides: Record<string, unknown>) => ({
   id: "pay-owner",
   userId: "user-owner",
   paymentStatus: "PENDING",
-  amount: 11800,
-  originalAmount: 10000,
-  taxAmount: 1800,
+  amountPaise: 11800,
+  originalAmountPaise: 10000,
+  taxAmountPaise: 1800,
   currency: "INR",
-  buyerCountry: "IN",
+  platformFeeBps: 2000,
+  hostOrganizationId: null,
   welcomeDiscountPaise: null,
   expiresAt: null,
   appointmentId: "apt-1",
   discountCode: null,
   creditUsages: [],
   legs: [],
-  user: { id: "user-owner", consulteeProfile: { id: "ce-owner" } },
+  user: { id: "user-owner", learnerProfile: { id: "ce-owner" } },
   appointment: null,
   ...overrides,
 });
@@ -38,14 +41,15 @@ const ROWS: Array<Record<string, unknown>> = [
   makeRow({}),
   makeRow({
     id: "pay-single-use-coupon",
-    amount: 9440,
-    taxAmount: 1440,
+    amountPaise: 10620,
+    taxAmountPaise: 1620,
     appointmentId: "apt-2",
     discountCode: {
       code: "SOLO20",
       discountType: "PERCENTAGE",
-      discountValue: 20,
-      maxDiscount: null,
+      percentBps: 1000,
+      amountPaise: null,
+      maxDiscountPaise: null,
       isActive: true,
       expiresAt: null,
       maxUses: 1,
@@ -54,14 +58,15 @@ const ROWS: Array<Record<string, unknown>> = [
   }),
   makeRow({
     id: "pay-exhausted-coupon",
-    amount: 9440,
-    taxAmount: 1440,
+    amountPaise: 10620,
+    taxAmountPaise: 1620,
     appointmentId: "apt-3",
     discountCode: {
       code: "OVERBOOKED",
       discountType: "PERCENTAGE",
-      discountValue: 20,
-      maxDiscount: null,
+      percentBps: 1000,
+      amountPaise: null,
+      maxDiscountPaise: null,
       isActive: true,
       expiresAt: null,
       maxUses: 1,
@@ -70,20 +75,20 @@ const ROWS: Array<Record<string, unknown>> = [
   }),
   makeRow({
     id: "pay-held-credits",
-    amount: 6800,
+    amountPaise: 6800,
     appointmentId: "apt-4",
     creditUsages: [
-      { amount: 5000, credit: { state: "VESTED", expiresAt: null } },
+      { amountPaise: 5000, credit: { state: "VESTED", expiresAt: null } },
     ],
     legs: [{ amountPaise: 5000 }],
   }),
   makeRow({
     id: "pay-expired-credits",
-    amount: 6800,
+    amountPaise: 6800,
     appointmentId: "apt-5",
     creditUsages: [
       {
-        amount: 5000,
+        amountPaise: 5000,
         credit: {
           state: "VESTED",
           expiresAt: new Date("2020-01-01T00:00:00Z"),
@@ -121,7 +126,7 @@ it("returns the viewer's own charge with a derived breakdown", async () => {
     creditsPaise: 0,
     currentTotalPaise: 11800,
     quoteStaleReason: null,
-    consulteeProfileId: "ce-owner",
+    learnerProfileId: "ce-owner",
   });
 });
 
@@ -133,8 +138,8 @@ it("does not self-exhaust a single-use coupon reserved on the current PENDING pa
   expect(out).toMatchObject({
     paymentId: "pay-single-use-coupon",
     discountCode: "SOLO20",
-    totalPaise: 9440,
-    currentTotalPaise: 9440,
+    totalPaise: 10620,
+    currentTotalPaise: 10620,
     quoteStaleReason: null,
   });
 });
@@ -192,3 +197,6 @@ it("never returns another user's payment", async () => {
   expect(call.select).not.toHaveProperty("paymentIntent");
   expect(call.select).not.toHaveProperty("gatewayPaymentId");
 });
+
+// Priced and invoiced as a GST-registered platform.
+runAsRegisteredPlatform();

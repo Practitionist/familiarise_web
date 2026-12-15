@@ -26,7 +26,11 @@ describe("PUT /api/user/[id] cannot escalate privilege", () => {
         src.indexOf("export async function PATCH("),
       )
       .replace(/^\s*\/\/.*$/gm, "");
-    const data = put.slice(put.indexOf("data: {"), put.indexOf("select: {"));
+    const data = put.slice(
+      put.indexOf("const data = {"),
+      put.indexOf("const select = {"),
+    );
+    expect(data).toMatch(/\bname\b/);
     expect(data).not.toMatch(/\brole\b/);
     expect(data).not.toMatch(/\bemail\b/);
     expect(put).not.toMatch(/body\.(role|email)/);
@@ -42,8 +46,8 @@ describe("POST /api/user is gone", () => {
 });
 
 describe("consultant statutory PII is never returned by a bare include", () => {
-  // ConsultantProfile carries panNumber, ibanOrAccount, swiftBic, udyamNumber
-  // and tdsLowerRateCert. A Prisma `include:` returns all of them; only a
+  // ExpertProfile carries udyamNumber, MSME status and residency. A Prisma
+  // `include:` returns all of them; only a
   // `select:` allowlist keeps them out. This is the #946 bug class.
   const ROUTES = [
     "app/api/user/reviews/route.ts",
@@ -61,8 +65,8 @@ describe("consultant statutory PII is never returned by a bare include", () => {
     // Either the scalar allowlist itself or `publicReviewSelect`, which is
     // built on it (asserted below) and is the whole-review allowlist.
     expect(src).toMatch(/consultantPublicScalars|publicReviewSelect/);
-    expect(src).not.toMatch(/consultantProfile: true/);
-    expect(src).not.toMatch(/consultantProfile: \{\s*\n\s*include:/);
+    expect(src).not.toMatch(/expertProfile: true/);
+    expect(src).not.toMatch(/expertProfile: \{\s*\n\s*include:/);
   });
 
   it("publicReviewSelect is built on the scalar allowlist", () => {
@@ -73,8 +77,7 @@ describe("consultant statutory PII is never returned by a bare include", () => {
 
   // The plan reads. Two of these are PUBLIC (middleware.ts lists
   // /api/plans/classes and /api/plans/webinars), the rest answer any signed-in
-  // user; all six served the whole ConsultantProfile row until 2026-09-11. The
-  // write handlers in the same files still include the caller's OWN profile, so
+  // user. Write handlers in the same files include the caller's OWN profile, so
   // only the GET slice is asserted.
   const PLAN_READS = [
     "app/api/plans/classes/route.ts",
@@ -94,8 +97,8 @@ describe("consultant statutory PII is never returned by a bare include", () => {
     const next = src.indexOf("export async function", start + 1);
     const get = src.slice(start, next === -1 ? undefined : next);
     expect(get).toContain("planConsultantSelect");
-    expect(get).not.toMatch(/consultantProfile: true/);
-    expect(get).not.toMatch(/consultantProfile\s*:\s*\{\s*include\s*:/);
+    expect(get).not.toMatch(/expertProfile: true/);
+    expect(get).not.toMatch(/expertProfile\s*:\s*\{\s*include\s*:/);
   });
 
   it("the plan projection is built on the public allowlist", () => {
@@ -154,17 +157,56 @@ describe("the plan detail reads do not serve the host's email", () => {
   });
 });
 
-describe("participant rosters do not return full User rows", () => {
-  const ROUTES = [
-    "app/api/participants/consultations/[consultationId]/route.ts",
-    "app/api/participants/subscriptions/[subscriptionId]/route.ts",
-  ];
+describe("public plan payloads do not say who holds a seat", () => {
+  // Both [id] routes and both list routes are public and CDN-cached, so an
+  // attendee `userId` in them is readable by anyone. A seat is a count here;
+  // "am I enrolled" is read for the signed-in viewer on its own request.
+  const strip = (rel: string) =>
+    read(rel)
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/^\s*\/\/.*$/gm, "");
 
-  it.each(ROUTES)("%s narrows the user select", (rel) => {
-    // `user: true` shipped phone, address, dateOfBirth, city and country on
-    // every roster poll. The class/ and webinar/ siblings were hardened in the
-    // #946 sweep; these two were missed.
-    const src = read(rel)
+  it("lib/data/plan-details.ts counts seats and never selects who holds them", () => {
+    const src = strip("lib/data/plan-details.ts");
+    expect(src).not.toMatch(/participants\s*:\s*\{\s*select\s*:\s*\{\s*userId/);
+    expect(src).not.toMatch(/userId\s*:\s*true/);
+    expect(src).toContain("seatHoldingParticipant");
+  });
+
+  it.each([
+    "app/api/plans/webinars/route.ts",
+    "app/api/plans/classes/route.ts",
+  ])("%s has no includeRegistration door for attendee ids", (rel) => {
+    const src = strip(rel);
+    expect(src).not.toContain("includeRegistration");
+    expect(src).not.toMatch(/participants/);
+  });
+
+  it("the shared list cache key no longer varies on includeRegistration", () => {
+    expect(strip("app/api/plans/shared/plan-filters.ts")).not.toContain(
+      "includeRegistration",
+    );
+  });
+
+  it("the viewer's own seats come from an authenticated no-store route", () => {
+    const src = read("app/api/participants/event-seats/route.ts");
+    expect(src).toContain("requireApiAuth");
+    expect(src).toContain("private, no-store");
+    expect(src).toContain("auth.session.user.id");
+  });
+
+  it("chat membership is seeded from paid seats only", () => {
+    const src = strip("lib/stream/event-channel-service.ts");
+    expect(src).not.toContain("liveParticipant");
+    expect(src.match(/paidParticipant\(\)/g)?.length).toBe(2);
+  });
+});
+
+describe("participant rosters do not return full User rows", () => {
+  it("the webinar and class roster reader narrows the user select", () => {
+    // `user: true` ships phone, address, dateOfBirth, city and country on
+    // every roster poll.
+    const src = read("lib/api/participants/group-participants-route.ts")
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/^\s*\/\/.*$/gm, "");
     expect(src).not.toMatch(/user: true/);

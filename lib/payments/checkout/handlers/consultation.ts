@@ -3,6 +3,7 @@
 
 import { recordParticipants } from "@/lib/booking/participants";
 import { appendCreationHistory } from "@/lib/booking/transitions";
+import { assertExpertTakesDirectCheckout } from "@/lib/booking/booking-rule-error";
 import type { Tx } from "@/lib/prisma";
 import type { CheckoutInput } from "@/schemas/checkout";
 import { AppointmentsType, AppointmentStatus } from "@prisma/client";
@@ -12,7 +13,7 @@ import { validateSlotAvailability } from "@/lib/payments/checkout/occupancy-vali
 export async function handleConsultationCheckout(
   tx: Tx,
   data: CheckoutInput,
-  consulteeProfileId: string,
+  learnerProfileId: string,
   userId: string,
   skipPayment: boolean,
   /**
@@ -37,7 +38,7 @@ export async function handleConsultationCheckout(
   const plan = await tx.consultationPlan.findUnique({
     where: { id: data.planId },
     include: {
-      consultantProfile: {
+      expertProfile: {
         include: { user: true },
       },
     },
@@ -46,9 +47,11 @@ export async function handleConsultationCheckout(
   if (!plan) {
     throw new Error("Consultation plan not found");
   }
+  // A switch flipped while the order was minted refuses here; the abort tombstones that order.
+  assertExpertTakesDirectCheckout("CONSULTATION", plan.expertProfile);
 
   // userId is the consultee's user ID (passed by caller — no extra DB lookup needed)
-  const consultantUserId = plan.consultantProfile.user.id;
+  const consultantUserId = plan.expertProfile.user.id;
   const consulteeUserId = userId;
 
   // Validate slot availability
@@ -60,7 +63,7 @@ export async function handleConsultationCheckout(
     consulteeUserId,
     consultantUserId,
     paymentOrganizationId,
-    plan.consultantProfile.id,
+    plan.expertProfile.id,
   );
 
   // Create consultation
@@ -71,9 +74,10 @@ export async function handleConsultationCheckout(
     data: {
       consultationPlanId: plan.id,
       status: initialStatus,
-      requestedById: consulteeProfileId,
+      requestedById: learnerProfileId,
       requestNotes: data.notes,
       bookingSource: "DIRECT_CHECKOUT",
+      agreedPricePaise: plan.pricePaise,
     },
   });
 
@@ -85,7 +89,7 @@ export async function handleConsultationCheckout(
     startsAt: new Date(data.startsAt!),
     endsAt: new Date(data.endsAt!),
     // #440 — denormalized for the DB-level overlap guard.
-    consultantProfileId: plan.consultantProfileId,
+    expertProfileId: plan.expertProfileId,
     isTentative: !skipPayment,
   });
 
@@ -105,8 +109,8 @@ export async function handleConsultationCheckout(
     tx,
     appointment.id,
     [
-      { userId: consultantUserId, role: "CONSULTANT" },
-      { userId: consulteeUserId, role: "CONSULTEE" },
+      { userId: consultantUserId, role: "EXPERT" },
+      { userId: consulteeUserId, role: "LEARNER" },
     ],
     { organizationId, status: skipPayment ? "CONFIRMED" : "HELD" },
   );
@@ -121,5 +125,5 @@ export async function handleConsultationCheckout(
     { appointmentId: appointment.id, actorUserId: userId, organizationId },
   );
 
-  return { appointment, plan, amount: plan.price };
+  return { appointment, plan, amount: plan.pricePaise };
 }

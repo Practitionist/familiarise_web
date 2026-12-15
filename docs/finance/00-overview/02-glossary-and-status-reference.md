@@ -81,7 +81,10 @@ stateDiagram-v2
   PENDING --> FAILED: gateway declined
   PENDING --> CANCELLED: gateway cancelled
   FAILED --> SUCCEEDED: late success event
+  FAILED --> PENDING: gateway reports the reserved refund pending
 ```
+
+`FAILED` to `PENDING` applies only to a reservation that still has its `pending_` placeholder id, when a refund event carrying that reservation id reports the refund in flight; the compare-and-set is in the refund-event handler in `app/api/webhooks/utils.ts`. The detail is in [refunds](../30-refunds-disputes/01-refunds.md).
 
 ### 2.3 DisputeStatus
 
@@ -181,12 +184,10 @@ Every combination of funding source, programme type and overage behaviour is acc
 enum PaymentGateway {
   STRIPE
   RAZORPAY
-  DODO_PAYMENTS
-  CARD
 }
 ```
 
-Only Razorpay has an implementation. `STRIPE` and `DODO_PAYMENTS` are labels without code, and `UNIMPLEMENTED_GATEWAYS` (`lib/payments/constants.ts`) together with `assertGatewayUsable` (`lib/payments/validation/gateway-guards.ts`) refuse them on every money path. See [gateway and currency](../10-money-in/04-razorpay-gateway-and-currency.md).
+Only Razorpay has an implementation. `STRIPE` is a historical label without code, and `UNIMPLEMENTED_GATEWAYS` (`lib/payments/constants.ts`) together with `assertGatewayUsable` (`lib/payments/validation/gateway-guards.ts`) refuse it on every money path. See [gateway and currency](../10-money-in/04-razorpay-gateway-and-currency.md).
 
 ### 2.9 Ledger enums
 

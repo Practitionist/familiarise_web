@@ -1,7 +1,7 @@
 // Frees the rows a re-plan replaces. A Payment-bearing appointment is never
 // deleted: the payment guard rides in each delete's own WHERE.
 
-import { liveParticipant } from "@/lib/booking/participants";
+import { liveLearnerSeat } from "@/lib/booking/participants";
 import type { Tx } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import {
@@ -26,7 +26,8 @@ import { AllocationConflictError } from "@/utils/scheduling-engine/errors";
  *                            preserving past confirmed slots and their Meeting records.
  *                            Used for in-progress reallocation of classes/subscriptions.
  * @returns preservedSlotCount - Number of past slots that were preserved.
- * @returns enrolledUserIds - User IDs connected to deleted future slots (for reconnection).
+ * @returns enrolledUserIds - The learners seated on the freed rows (for
+ *   reconnection); never the host or a collaborator.
  * @returns deletedAppointmentIds - AE-4: appointment ids whose tentative slots
  *   were freed (partial reschedule path), so callers can refresh those slots.
  * @returns freedOrdinals - #1554: the ordinals of the occurrence rows this
@@ -62,26 +63,21 @@ export async function deleteExistingAppointments(
     const appointments = await tx.appointment.findMany({
       where: whereClause,
       include: {
-        // #1554 — live seat holders, so enrolled learners on a group event
-        // can be re-seated on the replacement appointments.
-        participants: { where: liveParticipant(), select: { userId: true } },
+        // Live learner seats only, to re-seat on the replacement
+        // appointments. The host's row and staff rows are never carried.
+        participants: { where: liveLearnerSeat(), select: { userId: true } },
         occurrences: true,
-        // B8 — Payment has onDelete: Cascade on Appointment; deleting an
-        // appointment with payment rows destroys the payment/refund audit
-        // trail. The refusal now rides in the delete's own WHERE clause
-        // (B-P1-05) rather than this read, which can go stale mid-txn.
+        // Payment.appointment is onDelete: Restrict; the payment guard rides
+        // in the delete's own WHERE (`payments: { none: {} }`), not this read.
       },
     });
 
     // AE-4 — record which appointments had tentative slots freed here (ids
     // captured from the pre-fetched rows, before the deleteMany runs).
     const deletedAppointmentIds: string[] = [];
-    // Capture the seat holders of the appointments being emptied. For a
-    // group event (class) the enrolled learners live ONLY on
-    // AppointmentParticipant — createAppointments seats just the
-    // consultant, so without this they'd be orphaned when the class is
-    // scheduled (tentative crud-with-plan slots → onlyTentative path).
-    // reconnectEnrolledUsers re-seats them; it filters the consultant itself.
+    // The learners seated on the appointments being emptied. A group event's
+    // enrolment lives only on AppointmentParticipant and createAppointments
+    // seats just the consultant, so reconnectEnrolledUsers re-seats these.
     const enrolledUserIdSet = new Set<string>();
     const freed: { ordinal: number; startsAt: Date; endsAt: Date }[] = [];
     for (const appointment of appointments) {
@@ -96,8 +92,8 @@ export async function deleteExistingAppointments(
         for (const slot of released) {
           freed.push(slot);
         }
-        // Collect the seat holders before the appointment may be deleted
-        // (their participant rows cascade with it).
+        // Collect the learners before the appointment may be deleted (their
+        // participant rows cascade with it).
         for (const seat of appointment.participants) {
           enrolledUserIdSet.add(seat.userId);
         }
@@ -119,21 +115,14 @@ export async function deleteExistingAppointments(
         // the orphan sweep reports it. A surviving fresh hold or confirmed
         // slot keeps the wrapper: deleting it would cascade-destroy rows
         // this reschedule did not release.
-        //
-        // B-P1-05 (#1189 audit) — the payment guard rides IN the delete's
-        // WHERE clause rather than trusting `_count.payment` above. That
-        // count was read earlier in this transaction; a checkout's Payment
-        // insert can COMMIT between the read and the delete, and
-        // Payment.appointment is onDelete: Cascade, so an unconditional
-        // delete would cascade-destroy a payment that did not exist when we
-        // looked. Zero rows deleted means a payment appeared: keep the
-        // appointment exactly like the payment-bearing path.
+        // `payments: { none: {} }` in the WHERE (backed by the Restrict FK) keeps
+        // a wrapper whose Payment committed mid-transaction; zero rows means keep it.
         const hasRemaining = appointment.occurrences.some(
           (slot) => !isReleasedForReschedule(slot),
         );
         const deletedAppointment = !hasRemaining
           ? await tx.appointment.deleteMany({
-              where: { id: appointment.id, payment: { none: {} } },
+              where: { id: appointment.id, payments: { none: {} } },
             })
           : null;
         if (
@@ -161,12 +150,14 @@ export async function deleteExistingAppointments(
     const appointments = await tx.appointment.findMany({
       where: whereClause,
       include: {
-        // #1554 — live seat holders, so enrolled learners on a group event
-        // can be re-seated on the replacement appointments.
-        participants: { where: liveParticipant(), select: { userId: true } },
+        // Live learner seats only, to re-seat on the replacement
+        // appointments. The host's row and staff rows are never carried.
+        participants: { where: liveLearnerSeat(), select: { userId: true } },
         occurrences: {
           include: {
             meeting: { select: { id: true, endedAt: true } },
+            // An incident remedy restricts its session's delete.
+            _count: { select: { incidentRemedies: true } },
           },
         },
         // The payment guard on the empty-appointment delete below rides in
@@ -191,17 +182,19 @@ export async function deleteExistingAppointments(
       const protectedFutureSlots = futureSlots.filter(
         (slot) =>
           new Date(slot.startsAt) < imminentCutoff ||
-          (slot.meeting && !slot.meeting.endedAt),
+          (slot.meeting && !slot.meeting.endedAt) ||
+          slot._count.incidentRemedies > 0,
       );
       const deletableFutureSlots = futureSlots.filter(
         (slot) =>
           new Date(slot.startsAt) >= imminentCutoff &&
-          (!slot.meeting || slot.meeting.endedAt !== null),
+          (!slot.meeting || slot.meeting.endedAt !== null) &&
+          slot._count.incidentRemedies === 0,
       );
 
       preservedSlotCount += pastSlots.length + protectedFutureSlots.length;
 
-      // Capture the seat holders before the appointment may be deleted
+      // Capture the learners before the appointment may be deleted
       if (deletableFutureSlots.length > 0) {
         for (const seat of appointment.participants) {
           enrolledUserIdSet.add(seat.userId);
@@ -218,16 +211,11 @@ export async function deleteExistingAppointments(
         });
       }
 
-      // Only delete the appointment if no slots remain at all — and never
-      // when it carries payments (#898 defense-in-depth: the Payment cascade
-      // is Restrict-blocked by ConsultantEarnings and rolls back the tx).
-      // Latent today (the subscription placeholder can't reach this branch),
-      // but mirrors the onlyTentative / full-delete guards. The payment
-      // guard rides in the delete's WHERE (B-P1-05) — same race as the
-      // onlyTentative branch.
+      // Delete only a slot-less appointment no Payment points at; the guard
+      // rides in the WHERE, backed by the Restrict FK on Payment.appointment.
       if (pastSlots.length === 0 && protectedFutureSlots.length === 0) {
         await tx.appointment.deleteMany({
-          where: { id: appointment.id, payment: { none: {} } },
+          where: { id: appointment.id, payments: { none: {} } },
         });
       }
     }
@@ -244,22 +232,14 @@ export async function deleteExistingAppointments(
       reusableAppointmentId,
     };
   } else {
-    // Full delete: remove all appointments for this event.
-    // B8 — an appointment that carries Payment rows must NOT be deleted: the
-    // delete cascades to Payment (onDelete: Cascade), which is Restrict-
-    // referenced by ConsultantEarnings, so the cascade trips the
-    // ConsultantEarnings_paymentId_fkey constraint and the whole allocation
-    // rolls back. This is exactly the SUBSCRIPTION case — checkout leaves a
-    // zero-slot placeholder Appointment carrying the signup Payment+earnings,
-    // and initial allocation reaches this branch. Mirror the onlyTentative
-    // guard: preserve payment-bearing appointments, just free their slots so
-    // they no longer block availability; delete the rest as before.
+    // Full delete: a payment-bearing appointment (Restrict FK) is kept with its
+    // seats and only its replaceable slots are freed; the rest are deleted.
     const existingAppointments = await tx.appointment.findMany({
       where: whereClause,
       include: {
-        // #1554 — live seat holders, so enrolled learners on a group event
-        // can be re-seated on the replacement appointments.
-        participants: { where: liveParticipant(), select: { userId: true } },
+        // Live learner seats only, to re-seat on the replacement
+        // appointments. The host's row and staff rows are never carried.
+        participants: { where: liveLearnerSeat(), select: { userId: true } },
         // meeting rides along so held-session slots can be preserved
         // (#1169 PR 1 — deleting them cascades Meeting → Recording).
         occurrences: {
@@ -270,13 +250,13 @@ export async function deleteExistingAppointments(
             _count: { select: { incidentRemedies: true } },
           },
         },
-        _count: { select: { payment: true } },
+        _count: { select: { payments: true } },
       },
     });
 
-    // Capture every seat holder before the appointment is deleted or
-    // stripped; reconnectEnrolledUsers (called by the allocator on a non-empty
-    // result) re-seats them on the new appointments and filters the consultant.
+    // Capture every learner before the appointment is deleted or stripped;
+    // reconnectEnrolledUsers (called by the allocator on a non-empty result)
+    // re-seats them on the new appointments.
     const enrolledUserIdSet = new Set<string>();
     for (const appointment of existingAppointments) {
       for (const seat of appointment.participants) {
@@ -344,7 +324,7 @@ export async function deleteExistingAppointments(
                 completionStatus: { not: "CANCELLED" },
               };
         if (
-          (appointment._count?.payment ?? 0) > 0 ||
+          (appointment._count?.payments ?? 0) > 0 ||
           hasHeldSession ||
           hasProtectedSessionless ||
           hasVoidHistory
@@ -362,14 +342,10 @@ export async function deleteExistingAppointments(
             where: occurrenceDeleteWhere,
           });
         }
-        // B-P1-05 (#1189 audit) — atomic payment guard, same as the
-        // onlyTentative branch: a checkout's Payment can commit between the
-        // `_count` read above and this delete; the WHERE clause re-checks at
-        // write time so the cascade can never consume it. Zero rows deleted
-        // means a payment appeared — keep the appointment and strip only its
-        // sessionless slots, exactly like the payment-bearing path above.
+        // The WHERE re-checks for a Payment committed since the `_count` read;
+        // zero rows deleted means keep the appointment and strip its slots.
         const deletedAppointment = await tx.appointment.deleteMany({
-          where: { id: appointment.id, payment: { none: {} } },
+          where: { id: appointment.id, payments: { none: {} } },
         });
         if (deletedAppointment.count === 0) {
           if (eventType === "consultation" || eventType === "webinar") {

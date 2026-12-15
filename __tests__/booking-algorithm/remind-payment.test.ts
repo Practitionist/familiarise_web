@@ -16,8 +16,8 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     consultation: { findUnique: (...a: unknown[]) => findUnique(...a) },
-    subscription: { findUnique: (...a: unknown[]) => findUnique(...a) },
-    failedEmail: { findFirst: (...a: unknown[]) => lastManualReminder(...a) },
+    mentorship: { findUnique: (...a: unknown[]) => findUnique(...a) },
+    emailOutbox: { findFirst: (...a: unknown[]) => lastManualReminder(...a) },
   },
 }));
 
@@ -50,8 +50,8 @@ const session = {
   user: {
     id: "u-consultant",
     role: "CONSULTANT",
-    consultantProfileId: "cp-1",
-    consulteeProfileId: null,
+    expertProfileId: "cp-1",
+    learnerProfileId: null,
   },
 };
 jest.mock("../../lib/auth-helpers", () => ({
@@ -61,11 +61,10 @@ jest.mock("../../lib/auth-helpers", () => ({
 
 import { NextRequest } from "next/server";
 import { POST as remindConsultation } from "../../app/api/bookings/consultations/[consultationId]/remind/route";
-import { POST as remindSubscription } from "../../app/api/bookings/subscriptions/[subscriptionId]/remind/route";
 import { PAYMENT_LINK_MANUAL_REMINDER_EMAIL_TYPE } from "../../lib/booking/remind-payment";
 import { PAYMENT_LINK_REMINDER_EMAIL_TYPE } from "../../lib/email";
 
-const C_ID = "clzzzzzzz000consultation1";
+const C_ID = "0193b2c4-fe9e-747c-8bf2-c90a177ef274";
 const IN_20H = new Date(Date.now() + 20 * 3_600_000);
 
 const awaiting = (over: Record<string, unknown> = {}) => ({
@@ -76,15 +75,15 @@ const awaiting = (over: Record<string, unknown> = {}) => ({
     user: { id: "u-buyer", name: "Buyer", email: "buyer@test" },
   },
   consultationPlan: {
-    consultantProfileId: "cp-1",
-    consultantProfile: { user: { name: "Ethan" } },
+    expertProfileId: "cp-1",
+    expertProfile: { user: { name: "Ethan" } },
   },
   appointment: {
     id: "a-1",
-    payment: [
+    payments: [
       {
         id: "pay-1",
-        amount: 708_000,
+        amountPaise: 708_000,
         currency: "INR",
         expiresAt: IN_20H,
         createdAt: new Date(),
@@ -157,7 +156,7 @@ describe("POST …/remind (B-3)", () => {
 
   it("no open PENDING payment → 409 NOT_AWAITING_PAYMENT before the limiter", async () => {
     findUnique.mockResolvedValue(
-      awaiting({ appointment: { id: "a-1", payment: [] } }),
+      awaiting({ appointment: { id: "a-1", payments: [] } }),
     );
     const res = await post();
     expect(res.status).toBe(409);
@@ -165,59 +164,62 @@ describe("POST …/remind (B-3)", () => {
     expect(limit).not.toHaveBeenCalled();
     expect(deliver).not.toHaveBeenCalled();
   });
+
+  it("reads only a live PENDING order and the booking's tombstone", async () => {
+    findUnique.mockResolvedValue(awaiting());
+    await post();
+    const { appointment } = findUnique.mock.calls[0][0].select;
+    expect(appointment.select.payments.where).toEqual({
+      paymentStatus: "PENDING",
+      deletedAt: null,
+    });
+    expect(appointment.select.deletedAt).toBe(true);
+  });
 });
 
-describe.each(["consultation", "subscription"] as const)(
-  "%s reminder preconditions",
-  (kind) => {
-    const row = awaiting();
-    const payment = row.appointment.payment[0];
-    it.each([
-      ["missing appointment", { appointment: null }],
-      ["missing link", { pendingPaymentUrl: null }],
-      ["wrong status", { status: "PENDING" }],
-      ["missing email", { requestedBy: { user: { email: null } } }],
-      [
-        "missing expiry",
-        {
-          appointment: {
-            ...row.appointment,
-            payment: [{ ...payment, expiresAt: null }],
-          },
+describe("consultation reminder preconditions", () => {
+  const row = awaiting();
+  const payment = row.appointment.payments[0];
+  it.each([
+    ["missing appointment", { appointment: null }],
+    ["missing link", { pendingPaymentUrl: null }],
+    ["wrong status", { status: "PENDING" }],
+    ["missing email", { requestedBy: { user: { email: null } } }],
+    [
+      "missing expiry",
+      {
+        appointment: {
+          ...row.appointment,
+          payments: [{ ...payment, expiresAt: null }],
         },
-      ],
-      [
-        "expired order",
-        {
-          appointment: {
-            ...row.appointment,
-            payment: [{ ...payment, expiresAt: new Date(0) }],
-          },
+      },
+    ],
+    [
+      "expired order",
+      {
+        appointment: {
+          ...row.appointment,
+          payments: [{ ...payment, expiresAt: new Date(0) }],
         },
-      ],
-    ])("refuses %s before attempting delivery", async (_label, override) => {
-      findUnique.mockResolvedValue({
-        ...row,
-        subscriptionPlan: row.consultationPlan,
-        ...override,
-      });
-      const request = new NextRequest("http://localhost/x", { method: "POST" });
-      const response =
-        kind === "consultation"
-          ? await remindConsultation(request, {
-              params: Promise.resolve({ consultationId: C_ID }),
-            })
-          : await remindSubscription(request, {
-              params: Promise.resolve({ subscriptionId: C_ID }),
-            });
-      expect(response.status).toBe(409);
-      expect(await response.json()).toMatchObject({
-        code: "NOT_AWAITING_PAYMENT",
-        error:
-          "There is no open payment link to remind about. It may have expired or already been paid.",
-      });
-      expect(limit).not.toHaveBeenCalled();
-      expect(deliver).not.toHaveBeenCalled();
+      },
+    ],
+    [
+      "soft-deleted booking",
+      { appointment: { ...row.appointment, deletedAt: new Date() } },
+    ],
+  ])("refuses %s before attempting delivery", async (_label, override) => {
+    findUnique.mockResolvedValue({ ...row, ...override });
+    const request = new NextRequest("http://localhost/x", { method: "POST" });
+    const response = await remindConsultation(request, {
+      params: Promise.resolve({ consultationId: C_ID }),
     });
-  },
-);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      code: "NOT_AWAITING_PAYMENT",
+      error:
+        "There is no open payment link to remind about. It may have expired or already been paid.",
+    });
+    expect(limit).not.toHaveBeenCalled();
+    expect(deliver).not.toHaveBeenCalled();
+  });
+});

@@ -1,13 +1,12 @@
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { TPublicConsultantReview } from "@/types/review";
-import Image from "next/image";
 
 import { StarIcon } from "lucide-react";
 import React from "react";
 
 const Review: React.FC<Readonly<TPublicConsultantReview>> = ({
-  consulteeProfile,
-  consultantProfile,
+  learnerProfile,
+  expertProfile,
   createdAt,
   rating,
   reviewDescription,
@@ -20,14 +19,14 @@ const Review: React.FC<Readonly<TPublicConsultantReview>> = ({
   // review being welded to a paid, attended session, and that is worth saying
   // out loud when the name is withheld. The server has already removed the
   // name — this is the label for that, not the mechanism.
-  const reviewerName = consulteeProfile?.user?.name || "Verified client";
-  const reviewerImage = consulteeProfile?.user?.image || null;
-  const consultantName = consultantProfile?.user?.name || null;
+  const reviewerName = learnerProfile?.user?.name || "Verified client";
+  const reviewerImage = learnerProfile?.user?.image || null;
+  const consultantName = expertProfile?.user?.name || null;
 
   // Same radius, border and padding as the composer above it: a flat list of
   // siblings, with nothing that reads as nested under anything else.
   return (
-    <div className="flex items-start gap-4 rounded-xl border border-border bg-card p-4">
+    <div className="flex items-start gap-4 py-4">
       <Avatar className="w-10 h-10">
         {reviewerImage && (
           <AvatarImage src={reviewerImage} alt={reviewerName} />
@@ -86,17 +85,6 @@ const Review: React.FC<Readonly<TPublicConsultantReview>> = ({
             </p>
           </div>
         )}
-        <div className="flex items-center gap-1.5 mt-3 pt-3 border-t border-border">
-          <Image
-            src="/avif/static/assets/logos/images/logos/Familiarise-logos_transparent.avif"
-            alt="Familiarise"
-            width={14}
-            height={14}
-          />
-          <span className="text-[10px] text-muted-foreground/70">
-            Reviewed on Familiarise
-          </span>
-        </div>
       </div>
     </div>
   );

@@ -8,16 +8,12 @@
  * enforces, so staff reading the roster see no buttons that would 403.
  */
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { PageHeader } from "@/components/dashboard/PageScaffold";
-import { StatusBadge } from "@/components/dashboard/StatusBadge";
-import {
-  ResponsiveTable,
-  type ResponsiveColumn,
-} from "@/components/ui/responsive-table";
+import { ResponsiveTable } from "@/components/ui/responsive-table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -39,13 +35,15 @@ import {
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 
+import { teamColumns } from "./team-columns";
 import {
   ROW_ACTIONS,
-  actionsFor,
+  teamRosterSchema,
   type MemberRow,
   type RowAction,
 } from "./team-row-actions";
 import { fetchWithReauth } from "@/lib/auth/reauth-client";
+import { readListBody } from "@/lib/backoffice/money-list-schemas";
 
 type Role = MemberRow["role"];
 
@@ -64,7 +62,7 @@ async function call(url: string, init: RequestInit): Promise<unknown> {
 }
 
 export function TeamPageClient() {
-  const { can, viewerId } = useBackofficeCapability();
+  const { can, viewerId, basePath } = useBackofficeCapability();
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const mayManage = can("users.moderate");
@@ -84,13 +82,15 @@ export function TeamPageClient() {
 
   const { data, isPending, error, refetch } = useQuery({
     queryKey: ["team"],
-    queryFn: async (): Promise<{ members: MemberRow[] }> => {
-      const response = await fetch("/api/admin/team/members");
-      if (!response.ok) throw new Error("Failed to load the team roster");
-      return response.json();
-    },
+    queryFn: async () =>
+      readListBody(
+        await fetch("/api/admin/team/members"),
+        teamRosterSchema,
+        "Failed to load the team roster",
+      ),
   });
   const members = data?.members ?? [];
+  const actionsSince = data?.actionsSince ?? "";
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["team"] });
   const fail = (title: string) => (cause: Error) =>
     toast({ title, description: cause.message, variant: "destructive" });
@@ -136,76 +136,24 @@ export function TeamPageClient() {
   });
   const daysValid = /^\d+$/.test(days) && +days >= 1 && +days <= 365;
 
-  const columns: ResponsiveColumn<MemberRow>[] = [
-    {
-      key: "person",
-      header: "Name",
-      primary: true,
-      cell: (row) => (
-        <div className="min-w-0">
-          <p className="font-medium text-foreground">
-            {row.name || "Unnamed"}
-            {row.id === viewerId ? (
-              <span className="ml-2 text-xs text-muted-foreground">(you)</span>
-            ) : null}
-          </p>
-          {row.banned ? (
-            <StatusBadge label="Suspended" tone="critical" variant="dot" />
-          ) : null}
-          <p className="text-sm text-muted-foreground">{row.email}</p>
-        </div>
-      ),
-    },
-    { key: "role", header: "Role", cell: (row) => row.role },
-    {
-      key: "twofa",
-      header: "2FA",
-      cell: (row) =>
-        row.twoFactorEnabled ? (
-          <StatusBadge label="Yes" tone="success" variant="dot" />
-        ) : (
-          <StatusBadge label="No" tone="caution" variant="dot" />
-        ),
-    },
-    {
-      key: "lastActive",
-      header: "Last active",
-      className: "text-sm text-muted-foreground",
-      cell: (row) =>
-        row.lastActiveAt
-          ? new Date(row.lastActiveAt).toLocaleDateString()
-          : "Never",
-    },
-    ...(mayManage
-      ? [
-          {
-            key: "actions",
-            header: "",
-            cell: (row: MemberRow) => (
-              <div className="flex flex-wrap justify-end gap-2">
-                {actionsFor(row, viewerId).map((action) => (
-                  <Button
-                    key={action}
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setPending({ action, row })}
-                  >
-                    {ROW_ACTIONS[action].label}
-                  </Button>
-                ))}
-              </div>
-            ),
-          },
-        ]
-      : []),
-  ];
+  const columns = useMemo(
+    () =>
+      teamColumns({
+        basePath,
+        viewerId,
+        actionsSince,
+        onAction: mayManage
+          ? (action, row) => setPending({ action, row })
+          : undefined,
+      }),
+    [basePath, viewerId, actionsSince, mayManage],
+  );
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Team"
-        description="Everyone who can reach this console. Staff sign in with a password and an authenticator app."
+        description="Everyone who can reach this console."
       />
 
       <section className="space-y-3">

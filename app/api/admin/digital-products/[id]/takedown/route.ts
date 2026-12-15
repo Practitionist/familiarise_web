@@ -1,6 +1,7 @@
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal";
 import { purgeDigitalProductSurfaces } from "@/lib/data/public-cache";
+import { ERASED_SUPPORT_TEXT } from "@/lib/support/erasure";
 
 /**
  * Take a digital product down: off sale and downloads blocked for buyers.
@@ -38,9 +39,21 @@ export const POST = withOpsAction(
         where: { productId: params.id, resolvedAt: null },
         data: { resolvedAt: now },
       });
+      // An erased reporter's words were kept only for this decision.
+      await tx.digitalProductReport.updateMany({
+        where: {
+          productId: params.id,
+          reporter: { erasedAt: { not: null } },
+        },
+        data: { reason: ERASED_SUPPORT_TEXT },
+      });
       const shown = await tx.digitalProduct.findUniqueOrThrow({
         where: { id: params.id },
-        select: { consultantProfileId: true, slug: true },
+        select: {
+          expertProfileId: true,
+          slug: true,
+          organization: { select: { slug: true } },
+        },
       });
       return {
         afterCommit: () => purgeDigitalProductSurfaces(shown),

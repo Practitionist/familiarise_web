@@ -8,10 +8,9 @@
  * - validateMatchesSchedule (weekly + custom, overlap detection)
  * - validateSchedulingPeriod (boundary checks)
  * - validateConsecutiveSlots (tolerance)
- * - validateSameDaySlots
- * - validateConsultation (duration, same-day, consecutive)
+ * - validateConsultation (duration, consecutive)
  * - validateWebinar (duration, consecutive)
- * - validateClass (weekly limits, session grouping)
+ * - validateClass (per-day cap, session grouping)
  * - slotDurationMinutes fix verification
  */
 
@@ -27,7 +26,11 @@ import {
   ScheduleValidationService,
   isOccupiedByLiveAppointment,
 } from "@/utils/scheduling-engine/ScheduleValidationService";
-import { OCCUPYING_OCCURRENCE_WHERE } from "@/utils/scheduling-engine/occupancyPolicy";
+import {
+  BEING_MOVED_COUNTS,
+  buildConsultantOccupancyWhere,
+  OCCUPYING_OCCURRENCE_WHERE,
+} from "@/utils/scheduling-engine/occupancyPolicy";
 import {
   ScheduleType,
   DayOfWeek,
@@ -51,20 +54,26 @@ const mockPrisma = {
   appointmentOccurrence: {
     findMany: jest.fn().mockResolvedValue([]),
   },
-  subscription: {
+  mentorship: {
     findUnique: jest.fn().mockResolvedValue(null),
   },
-} as any;
+  // Whether the consultee is an expert too.
+  expertProfile: {
+    findUnique: jest.fn().mockResolvedValue(null),
+  },
+};
 
 let service: ScheduleValidationService;
 
 beforeEach(() => {
   jest.useFakeTimers();
-  jest.setSystemTime(new Date("2025-01-01T00:00:00Z"));
-  service = new ScheduleValidationService(mockPrisma);
+  // A month before the June 2025 fixtures: inside the 90-day booking horizon.
+  jest.setSystemTime(new Date("2025-05-01T00:00:00Z"));
+  service = new ScheduleValidationService(mockPrisma as never);
   mockPrisma.appointment.findFirst.mockResolvedValue(null);
   mockPrisma.appointment.findMany.mockResolvedValue([]);
   mockPrisma.appointmentOccurrence.findMany.mockResolvedValue([]);
+  mockPrisma.expertProfile.findUnique.mockReset().mockResolvedValue(null);
 });
 
 afterEach(() => {
@@ -94,7 +103,7 @@ const weeklyConsultant = makeConsultantData({
     makeWeeklyAvailabilitySlot(DayOfWeek.TUESDAY, 9, 17),
     makeWeeklyAvailabilitySlot(DayOfWeek.WEDNESDAY, 9, 17),
   ],
-}) as any;
+}) as never;
 
 const customConsultant = makeConsultantData({
   scheduleType: ScheduleType.CUSTOM,
@@ -108,7 +117,7 @@ const customConsultant = makeConsultantData({
       "2025-06-03T16:00:00.000Z",
     ),
   ],
-}) as any;
+}) as never;
 
 // ─── checkSlotAvailability ──────────────────────────────────────────────────
 
@@ -223,11 +232,11 @@ describe("checkSlotAvailability", () => {
           {
             startsAt: slots[0],
             endsAt: new Date(slots[0].getTime() + 30 * 60 * 1000),
-            consultantProfileId: "cp-other",
+            expertProfileId: "cp-other",
           },
         ],
         consultation: null,
-        subscription: null,
+        mentorship: null,
         webinar: null,
         class: { status: "SCHEDULED" },
         participants: [],
@@ -261,10 +270,13 @@ describe("checkSlotAvailability", () => {
   it("uses the fixed 30-minute slot window for the conflict envelope", async () => {
     await service.checkSlotAvailability(futureSlots(1), "user-1");
     const where = mockPrisma.appointment.findMany.mock.calls[0][0].where;
-    const slotFilter = where.AND.find((clause: any) => clause.occurrences)
-      .occurrences.some.AND;
-    const ltClause = slotFilter.find((c: any) => c.startsAt).startsAt.lt;
-    const gtClause = slotFilter.find((c: any) => c.endsAt).endsAt.gt;
+    const slotFilter = where.AND.find(
+      (clause: { occurrences?: unknown }) => clause.occurrences,
+    ).occurrences.some.AND;
+    const ltClause = slotFilter.find((c: { startsAt?: unknown }) => c.startsAt)
+      .startsAt.lt;
+    const gtClause = slotFilter.find((c: { endsAt?: unknown }) => c.endsAt)
+      .endsAt.gt;
     // A single 10:00 slot must produce a [10:00, 10:30) envelope.
     expect(ltClause.toISOString()).toBe("2025-06-01T10:30:00.000Z");
     expect(gtClause.toISOString()).toBe("2025-06-01T10:00:00.000Z");
@@ -276,8 +288,9 @@ describe("checkSlotAvailability", () => {
   it("drops tombstoned and host-cancelled rows from the conflict scan, keeps RESCHEDULED holds", async () => {
     await service.checkSlotAvailability(futureSlots(1), "user-1");
     const where = mockPrisma.appointment.findMany.mock.calls[0][0].where;
-    const slotFilter = where.AND.find((clause: any) => clause.occurrences)
-      .occurrences.some.AND;
+    const slotFilter = where.AND.find(
+      (clause: { occurrences?: unknown }) => clause.occurrences,
+    ).occurrences.some.AND;
     expect(slotFilter).toContainEqual(OCCUPYING_OCCURRENCE_WHERE);
     expect(JSON.stringify(slotFilter)).not.toContain("RESCHEDULED");
   });
@@ -325,6 +338,7 @@ describe("checkSlotAvailability", () => {
         some: {
           userId: { in: ["user-1"] },
           status: { in: ["HELD", "CONFIRMED", "ATTENDED"] },
+          role: { not: "COLLABORATOR" },
           NOT: expect.objectContaining({ status: "HELD" }),
         },
       },
@@ -347,7 +361,7 @@ describe("checkSlotAvailability", () => {
             webinarPlan: {
               collaborators: {
                 some: {
-                  consultantProfileId: "consultant-profile-1",
+                  expertProfileId: "consultant-profile-1",
                   status: "ACCEPTED",
                 },
               },
@@ -359,7 +373,7 @@ describe("checkSlotAvailability", () => {
             classPlan: {
               collaborators: {
                 some: {
-                  consultantProfileId: "consultant-profile-1",
+                  expertProfileId: "consultant-profile-1",
                   status: "ACCEPTED",
                 },
               },
@@ -392,7 +406,7 @@ describe("checkSlotAvailability", () => {
         consultation: {
           status: "APPROVED_PENDING_PAYMENT",
         },
-        payment: [
+        payments: [
           {
             paymentStatus: "PENDING",
             expiresAt: new Date("2024-01-01"), // expired
@@ -416,10 +430,10 @@ describe("checkSlotAvailability", () => {
             endsAt: new Date(slots[0].getTime() + 30 * 60 * 1000),
           },
         ],
-        subscription: {
+        mentorship: {
           status: "APPROVED_PENDING_PAYMENT",
         },
-        payment: [
+        payments: [
           {
             paymentStatus: "PENDING",
             expiresAt: new Date("2024-01-01"), // expired
@@ -443,9 +457,9 @@ describe("checkSlotAvailability", () => {
             endsAt: new Date(slots[0].getTime() + 30 * 60 * 1000),
           },
         ],
-        subscription: { status: "APPROVED_PENDING_PAYMENT" },
+        mentorship: { status: "APPROVED_PENDING_PAYMENT" },
         participants: [],
-        payment: [
+        payments: [
           {
             paymentStatus: "PENDING",
             expiresAt: new Date("2026-12-31"), // not expired
@@ -457,6 +471,78 @@ describe("checkSlotAvailability", () => {
     const result = await service.checkSlotAvailability(slots, "user-1");
     expect(result.isValid).toBe(false);
     expect(result.errors[0]).toContain("already booked");
+  });
+
+  it("a dead hold never hides a live booking on the same time", async () => {
+    const slots = futureSlots(1);
+    const occurrences = [
+      {
+        startsAt: slots[0],
+        endsAt: new Date(slots[0].getTime() + 30 * 60 * 1000),
+      },
+    ];
+    mockPrisma.appointment.findMany.mockResolvedValue([
+      {
+        id: "dead-hold",
+        occurrences,
+        consultation: { status: "APPROVED_PENDING_PAYMENT" },
+        participants: [],
+        payments: [{ paymentStatus: "EXPIRED" }],
+      },
+      {
+        id: "live-booking",
+        occurrences,
+        consultation: { status: "APPROVED" },
+        participants: [],
+        payments: [{ paymentStatus: "SUCCEEDED" }],
+      },
+    ]);
+
+    const result = await service.checkSlotAvailability(slots, "user-1");
+    expect(result.isValid).toBe(false);
+    expect(result.conflicts?.[0]?.appointmentId).toBe("live-booking");
+  });
+
+  it("an unanswered request past its hold window frees its time unless the booking is being moved", async () => {
+    const slots = futureSlots(1);
+    const lapsedRequest = (counts: {
+      rescheduleRequests: number;
+      occurrences: number;
+    }) => ({
+      id: "old-request",
+      occurrences: [
+        {
+          startsAt: slots[0],
+          endsAt: new Date(slots[0].getTime() + 30 * 60 * 1000),
+        },
+      ],
+      consultation: {
+        status: "PENDING",
+        bookingSource: "REQUEST_SUBMITTED",
+        requestedAt: new Date(Date.now() - 49 * 60 * 60 * 1000),
+      },
+      participants: [],
+      payments: [],
+      _count: counts,
+    });
+
+    mockPrisma.appointment.findMany.mockResolvedValue([
+      lapsedRequest({ rescheduleRequests: 0, occurrences: 0 }),
+    ]);
+    expect((await service.checkSlotAvailability(slots, "user-1")).isValid).toBe(
+      true,
+    );
+
+    mockPrisma.appointment.findMany.mockResolvedValue([
+      lapsedRequest({ rescheduleRequests: 1, occurrences: 0 }),
+    ]);
+    expect((await service.checkSlotAvailability(slots, "user-1")).isValid).toBe(
+      false,
+    );
+
+    const { select } = mockPrisma.appointment.findMany.mock.calls[0][0];
+    expect(select.consultation.select.requestedAt).toBe(true);
+    expect(select._count).toBe(BEING_MOVED_COUNTS);
   });
 });
 
@@ -472,7 +558,7 @@ describe("RV-2: isOccupiedByLiveAppointment (shared by validate + allocator)", (
           consultation: {
             status: AppointmentStatus.APPROVED_PENDING_PAYMENT,
           },
-          payment: [
+          payments: [
             {
               paymentStatus: "PENDING",
               expiresAt: new Date("2024-01-01T00:00:00Z"),
@@ -488,10 +574,10 @@ describe("RV-2: isOccupiedByLiveAppointment (shared by validate + allocator)", (
     expect(
       isOccupiedByLiveAppointment(
         {
-          subscription: {
+          mentorship: {
             status: AppointmentStatus.APPROVED_PENDING_PAYMENT,
           },
-          payment: [
+          payments: [
             {
               paymentStatus: "PENDING",
               expiresAt: new Date("2026-12-31T00:00:00Z"),
@@ -506,7 +592,7 @@ describe("RV-2: isOccupiedByLiveAppointment (shared by validate + allocator)", (
   it("treats any non-pending-payment status as occupied regardless of payment", () => {
     expect(
       isOccupiedByLiveAppointment(
-        { consultation: { status: AppointmentStatus.APPROVED }, payment: [] },
+        { consultation: { status: AppointmentStatus.APPROVED }, payments: [] },
         NOW,
       ),
     ).toBe(true);
@@ -697,7 +783,7 @@ describe("validate: consultation event", () => {
     expect(result.errors[0]).toContain("requires exactly 2");
   });
 
-  it("should reject slots on different days", async () => {
+  it("should reject non-consecutive slots on different days", async () => {
     const slots = [
       new Date("2025-06-02T10:00:00Z"), // Monday
       new Date("2025-06-03T10:00:00Z"), // Tuesday
@@ -710,7 +796,7 @@ describe("validate: consultation event", () => {
       { durationInHours: 1 },
     );
     expect(result.isValid).toBe(false);
-    expect(result.errors.some((e) => e.includes("one-day event"))).toBe(true);
+    expect(result.errors.some((e) => e.includes("consecutive"))).toBe(true);
   });
 
   it("should reject non-consecutive same-day slots", async () => {
@@ -915,17 +1001,20 @@ describe("validate: class event", () => {
     );
   });
 
-  it("should reject when weekly session count exceeds limit", async () => {
-    // 6 slots = 3 sessions in 1 week, but limit is 2
+  it("accepts more sessions in a week than the plan's cadence when no day exceeds 2", async () => {
+    // A 2-a-week plan: two sessions on Monday and one on Tuesday, all one week.
     const result = await service.validate(
       "class",
       "event-1",
-      futureSlots(6, "2025-06-02T10:00:00Z"),
+      [
+        ...futureSlots(4, "2025-06-02T10:00:00Z"),
+        ...futureSlots(2, "2025-06-03T10:00:00Z"),
+      ],
       weeklyConsultant,
       { sessionsPerWeek: 2, sessionDurationInHours: 1 },
     );
-    expect(result.isValid).toBe(false);
-    expect(result.errors.some((e) => e.includes("max is 2"))).toBe(true);
+    expect(result.errors).toEqual([]);
+    expect(result.isValid).toBe(true);
   });
 
   it("should accept cross-midnight sessions that span two UTC days", async () => {
@@ -940,7 +1029,7 @@ describe("validate: class event", () => {
         makeWeeklyAvailabilitySlot(DayOfWeek.TUESDAY, 0, 1), // Tue 00:00-01:00 UTC
         makeWeeklyAvailabilitySlot(DayOfWeek.TUESDAY, 10, 17), // Tue 10:00-17:00 UTC
       ],
-    }) as any;
+    }) as never;
 
     // Session 1: Mon 23:30 + Tue 00:00 (cross-midnight)
     // Session 2: Tue 10:00 + Tue 10:30 (same day)
@@ -980,66 +1069,6 @@ describe("validate: class event", () => {
     expect(result.isValid).toBe(false);
     expect(result.errors.some((e) => e.includes("consecutive"))).toBe(true);
   });
-
-  // ── RV-5: weekly limit seeds from existing confirmed sessions ──────────────
-  describe("RV-5: weekly limit counts existing confirmed sessions", () => {
-    // Mon Jun 16 and Tue Jun 17 2025 both fall in the Sunday-week of Jun 15 and
-    // are valid Mon/Tue availability days for weeklyConsultant.
-    const session1 = futureSlots(2, "2025-06-16T10:00:00Z"); // Mon 10:00-11:00
-    const session2 = futureSlots(2, "2025-06-17T10:00:00Z"); // Tue 10:00-11:00
-
-    it("FAILS when proposed sessions plus a surviving confirmed session exceed the limit", async () => {
-      // No conflicts from the universal conflict scan, but the class already
-      // has 1 CONFIRMED (non-tentative) session this week (#1554 — one row).
-      mockPrisma.appointmentOccurrence.findMany.mockResolvedValueOnce([
-        {
-          id: "confirmed-occ",
-          appointmentId: "class-wrapper",
-          startsAt: new Date("2025-06-18T10:00:00Z"),
-          isTentative: false,
-          completionStatus: "SCHEDULED",
-        },
-      ]);
-
-      // sessionsPerWeek = 2; reschedule proposes 2 NEW sessions in the same week.
-      // 2 proposed + 1 confirmed = 3 > 2 → must fail (matches the allocator).
-      const result = await service.validate(
-        "class",
-        "class-rv5",
-        [...session1, ...session2],
-        weeklyConsultant,
-        { sessionsPerWeek: 2, sessionDurationInHours: 1 },
-      );
-
-      expect(result.isValid).toBe(false);
-      expect(result.errors.some((e) => e.includes("WEEKLY_LIMIT"))).toBe(true);
-      expect(result.errors.some((e) => e.includes("3 sessions"))).toBe(true);
-    });
-
-    it("does NOT count the class's own tentative session being replaced", async () => {
-      // The only existing session this week is TENTATIVE (the one being
-      // rescheduled). It must be excluded from the seed, so 2 proposed + 0 = 2.
-      mockPrisma.appointmentOccurrence.findMany.mockResolvedValueOnce([
-        {
-          id: "tentative-occ",
-          appointmentId: "class-wrapper",
-          startsAt: new Date("2025-06-18T10:00:00Z"),
-          isTentative: true,
-          completionStatus: "SCHEDULED",
-        },
-      ]);
-
-      const result = await service.validate(
-        "class",
-        "class-rv5",
-        [...session1, ...session2],
-        weeklyConsultant,
-        { sessionsPerWeek: 2, sessionDurationInHours: 1 },
-      );
-
-      expect(result.isValid).toBe(true);
-    });
-  });
 });
 
 // ─── validate: invalid event type ───────────────────────────────────────────
@@ -1047,7 +1076,7 @@ describe("validate: class event", () => {
 describe("validate: invalid event type", () => {
   it("should return error for unknown event type", async () => {
     const result = await service.validate(
-      "unknown" as any,
+      "unknown" as never,
       "event-1",
       futureSlots(1, "2025-06-02T10:00:00Z"),
       weeklyConsultant,
@@ -1095,11 +1124,11 @@ describe("validate: subscription slot count modulo", () => {
 
   it("should accept subscription with complete sessions (4 slots for 1-hour sessions)", async () => {
     // 4 slots = 2 complete 1-hour sessions — passes modulo check
-    mockPrisma.subscription.findUnique.mockResolvedValue({
+    mockPrisma.mentorship.findUnique.mockResolvedValue({
       id: "sub-1",
       schedulingPeriodStartsAt: new Date("2025-06-01T00:00:00Z"),
       schedulingPeriodEndsAt: new Date("2025-06-30T23:59:59Z"),
-      subscriptionPlan: {
+      mentorshipPlan: {
         sessionsPerWeek: 5,
         durationInHours: 1,
       },
@@ -1120,11 +1149,11 @@ describe("validate: subscription slot count modulo", () => {
 
   it("should skip modulo check for 30-min sessions (slotsPerSession=1)", async () => {
     // 30-min sessions = 1 slot per session; any count is valid for modulo
-    mockPrisma.subscription.findUnique.mockResolvedValue({
+    mockPrisma.mentorship.findUnique.mockResolvedValue({
       id: "sub-1",
       schedulingPeriodStartsAt: new Date("2025-06-01T00:00:00Z"),
       schedulingPeriodEndsAt: new Date("2025-06-30T23:59:59Z"),
-      subscriptionPlan: {
+      mentorshipPlan: {
         sessionsPerWeek: 5,
         durationInHours: 0.5,
       },
@@ -1161,6 +1190,42 @@ describe("#676 AE-1: validate threads consulteeUserId into the conflict scan", (
     expect(
       JSON.stringify(mockPrisma.appointment.findMany.mock.calls),
     ).toContain("consultee-ae1");
+  });
+
+  const validateFor = (consulteeUserId: string) =>
+    service.validate(
+      "consultation",
+      "event-1",
+      futureSlots(2, "2025-06-02T10:00:00Z"),
+      weeklyConsultant,
+      { durationInHours: 1 },
+      undefined,
+      { consulteeUserId },
+    );
+  const conflictReach = () => {
+    const { calls } = mockPrisma.appointment.findMany.mock;
+    return reachOrOf(calls[calls.length - 1][0]);
+  };
+
+  it("a buyer who is an expert is busy on their own calendar too: hosted sessions and co-host seats", async () => {
+    mockPrisma.expertProfile.findUnique.mockResolvedValue({
+      id: "cp-buyer",
+    });
+    await validateFor("consultee-ae1");
+
+    expect(mockPrisma.expertProfile.findUnique).toHaveBeenCalledWith({
+      where: { userId: "consultee-ae1" },
+      select: { id: true },
+    });
+    // The same occupancy checkout and the grid read for an expert buyer.
+    expect(conflictReach()).toContainEqual(
+      buildConsultantOccupancyWhere("cp-buyer", "consultee-ae1", new Date()),
+    );
+  });
+
+  it("a buyer who is not an expert adds no calendar of their own", async () => {
+    await validateFor("consultee-ae1");
+    expect(JSON.stringify(conflictReach())).not.toContain("collaborators");
   });
 
   it("does NOT add a consultee to the scan for group events", async () => {

@@ -32,11 +32,11 @@ jest.mock("../../lib/prisma", () => ({
       updateMany: (...args: unknown[]) => updateJobs(...args),
       deleteMany: (...args: unknown[]) => deleteJobs(...args),
     },
-    failedEmail: {
+    emailOutbox: {
       findMany: (...args: unknown[]) => findEmails(...args),
       deleteMany: (...args: unknown[]) => deleteEmails(...args),
     },
-    failedEmailBatch: {
+    emailBatchOutbox: {
       findMany: (...args: unknown[]) => findBatches(...args),
       deleteMany: (...args: unknown[]) => deleteBatches(...args),
     },
@@ -56,8 +56,9 @@ jest.mock("../../lib/prisma", () => ({
       [
         "orgDataExportJob",
         "cookiePreference",
+        "newsletterMailingListMember",
         "meetingPresence",
-        "meetingAttendance",
+        "streamRevocationOutbox",
       ].map((model) => [
         model,
         {
@@ -86,6 +87,7 @@ import {
   emailEventRetentionCutoff,
   strandedCutoff,
   STRANDED_ERROR,
+  unconfirmedNewsletterRetentionCutoff,
   pruneMessagingRetentionTables,
   pruneSystemJobExecutions,
 } from "../../scripts/cleanup/prune-system-job-executions";
@@ -155,6 +157,27 @@ it("pins every retention window", () => {
   expect(adminRunRequestRetentionCutoff(NOW)).toEqual(
     new Date(NOW.getTime() - 30 * DAY),
   );
+  expect(unconfirmedNewsletterRetentionCutoff(NOW)).toEqual(
+    new Date(NOW.getTime() - 30 * DAY),
+  );
+});
+
+it("deletes only never-confirmed sign-ups 30 days after the sign-up, rechecked in the write", async () => {
+  findSecondary.mockImplementation(async (model: string) =>
+    model === "newsletterMailingListMember" ? [{ id: "pending-1" }] : [],
+  );
+  deleteSecondary.mockResolvedValue({ count: 1 });
+  const result = await pruneSystemJobExecutions();
+  const cutoff = { lt: unconfirmedNewsletterRetentionCutoff(NOW) };
+  expect(deleteSecondary).toHaveBeenCalledWith("newsletterMailingListMember", {
+    where: {
+      status: "PENDING",
+      createdAt: cutoff,
+      updatedAt: cutoff,
+      id: { in: ["pending-1"] },
+    },
+  });
+  expect(result.unconfirmedNewsletterPruned).toBe(1);
 });
 
 it("acquires a closed lease and caps every phase even when no HTTP limit is supplied", async () => {
@@ -216,7 +239,12 @@ it("rechecks a stranded execution's heartbeat and status in the write", async ()
       status: "RUNNING",
       startedAt: { lt: strandedCutoff(NOW) },
     },
-    data: { status: "FAILED", endedAt: NOW, errorLog: STRANDED_ERROR },
+    data: {
+      status: "FAILED",
+      outcome: "FAILED",
+      endedAt: NOW,
+      errorLog: STRANDED_ERROR,
+    },
   });
   expect(result.stranded).toBe(0);
   expect(result.hasMore).toBe(true);
@@ -232,7 +260,7 @@ it("drains run history in whole DELETE batches, no-op runs before the 180-day ti
   expect(queries).toHaveLength(3);
   const [noOp, , aged] = queries;
   expect(noOp.sql).toContain("\"status\" = 'COMPLETED'");
-  expect(noOp.sql).toContain("NOT LIKE 'admin:%'");
+  expect(noOp.sql).toContain(`s."trigger" <> 'ADMIN'`);
   expect(noOp.sql).toContain("'checkpoint'");
   expect(noOp.sql).toContain('n."startedAt" > s."startedAt"');
   expect(noOp.values).toContainEqual(noOpRunRetentionCutoff(NOW));
@@ -257,6 +285,27 @@ it("leaves the 180-day tier for a later run while no-op runs still drain", async
     pruned: 2 * RUN_DELETE_BATCH,
     hasMore: true,
   });
+});
+
+it("prunes a settled access revocation 30 days after it settled, never an erasure or owed row", async () => {
+  findSecondary.mockImplementation(async (model: string) =>
+    model === "streamRevocationOutbox" ? [{ id: "revocation-1" }] : [],
+  );
+  deleteSecondary.mockResolvedValue({ count: 1 });
+  const result = await pruneSystemJobExecutions();
+  const settled = {
+    erasureRequestId: null,
+    status: "SENT",
+    completedAt: { lt: sentOutboxRetentionCutoff(NOW) },
+  };
+  expect(findSecondary).toHaveBeenCalledWith(
+    "streamRevocationOutbox",
+    expect.objectContaining({ where: settled }),
+  );
+  expect(deleteSecondary).toHaveBeenCalledWith("streamRevocationOutbox", {
+    where: { ...settled, id: { in: ["revocation-1"] } },
+  });
+  expect(result.streamRevocationRetriesPruned).toBe(1);
 });
 
 it("prunes meeting presence only once its occurrence ended three years ago", async () => {

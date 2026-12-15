@@ -1,5 +1,5 @@
 import { dropUnchangedPastWindows } from "@/lib/scheduling/past-windows";
-import prisma from "@/lib/prisma";
+import prisma, { type Tx } from "@/lib/prisma";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import {
   mergeAdjacentCustomRows,
@@ -8,6 +8,7 @@ import {
 import {
   consultantPublicScalars,
   consultantPublicApiSchema,
+  publicProfileUserSelect,
 } from "@/lib/data/consultant-public";
 import {
   BookingMode,
@@ -15,21 +16,29 @@ import {
   type OrgPlanVisibility,
   Prisma,
   ScheduleType,
-  OfferingFormat,
 } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { experienceValidation } from "@/schemas/shared";
-import { checkActiveAppointments } from "../utils/consultant-appointments";
+import {
+  AVAILABILITY_CHANGED,
+  consultantSettingsSaveSchema,
+} from "@/schemas/consultant-settings";
+import {
+  availabilityDigest,
+  readAvailabilityDigest,
+  type AvailabilityDigestInput,
+} from "@/lib/scheduling/availability-digest";
+import { maxActivePlanClientsSchema } from "@/schemas/plan-clients";
+import { checkActiveAppointments } from "@/lib/booking/active-appointments";
 import { getSession } from "@/lib/auth-server";
 import { purgeExpertSurfaces } from "@/lib/data/public-cache";
 import {
-  removeCollaboratorStanding,
-  type CollaborationRef,
-} from "@/lib/collaborators/standing";
+  afterCollaborationEnded,
+  endCollaborationsForUser,
+} from "@/lib/collaborators/ending";
 import { apiError } from "@/lib/errors";
+import { isForeignKeyViolation } from "@/lib/db/pg-errors";
 import { oneOnOnePlanDiscoverableWhere } from "@/lib/api/plans/visibility";
-import * as Sentry from "@sentry/nextjs";
 import { dateToMinuteUtc } from "@/utils/scheduling-engine/slotTimeUtils";
 import {
   AVAILABILITY_REFUSAL_STATUS,
@@ -39,122 +48,33 @@ import {
 } from "@/lib/scheduling/availability-contract";
 import {
   NONE_UNCOVERED,
+  previewNewlyUncovered,
   settleAvailabilityWrite,
   type UncoveredUpcoming,
 } from "@/lib/scheduling/uncovered-upcoming";
-import type { ActiveAppointmentsResult } from "../utils/consultant-appointments";
+import type { ActiveAppointmentsResult } from "@/lib/booking/active-appointments";
 import {
   resolveWeeklyTimezone,
   resolveWeeklyUtcOffsetMinutes,
   WeeklyOffsetConflictError,
   weeklyLocalColumnsForSave,
 } from "@/lib/scheduling/weeklyUtcOffset";
-import { isKnownTimeZone } from "@/utils/schedule/weekly-projection";
-// Zod schema for UUID validation
-const uuidSchema = z.string().uuid();
-
-// Zod schema for date-time string validation
-const dateTimeSchema = z.string().datetime({ offset: true });
-
-// Zod schema for weekly slot
-const weeklySlotSchema = z.object({
-  dayOfWeekforStartTimeInUTC: z.enum([
-    "MONDAY",
-    "TUESDAY",
-    "WEDNESDAY",
-    "THURSDAY",
-    "FRIDAY",
-    "SATURDAY",
-    "SUNDAY",
-  ]),
-  dayOfWeekforEndTimeInUTC: z.enum([
-    "MONDAY",
-    "TUESDAY",
-    "WEDNESDAY",
-    "THURSDAY",
-    "FRIDAY",
-    "SATURDAY",
-    "SUNDAY",
-  ]),
-  startsAt: dateTimeSchema,
-  endsAt: dateTimeSchema,
-});
-
-// Zod schema for custom slot
-const customSlotSchema = z.object({
-  startsAt: dateTimeSchema,
-  endsAt: dateTimeSchema,
-});
-
+import { partitionWeeklyRows } from "@/utils/schedule/weekly-projection";
+import { malformedIdResponse, readJsonBody } from "@/lib/api/parse";
+import {
+  isMembershipRestrictError,
+  profileInMembershipResponse,
+} from "@/lib/profiles/profile-in-membership";
 // The Booking requests settings; null clears the cap. Only the PATCH writes
 // them, so a whole-profile save can never carry a stale copy back.
 const bookingRequestFields = z
   .object({
     bookingMode: z.nativeEnum(BookingMode).optional(),
-    acceptingRequests: z.boolean().optional(),
+    isAcceptingRequests: z.boolean().optional(),
     maxOpenRequests: z.number().int().min(1).max(50).nullable().optional(),
+    maxActivePlanClients: maxActivePlanClientsSchema.optional(),
   })
   .strict();
-
-// Main request body schema
-const updateConsultantSchema = z
-  .object({
-    description: z.string().optional(),
-    experience: experienceValidation,
-    scheduleType: z.enum(["WEEKLY", "CUSTOM"]),
-    domainId: uuidSchema,
-    subDomainIds: z.array(uuidSchema),
-    tagIds: z.array(uuidSchema),
-    availabilityWindowsWeekly: z.array(weeklySlotSchema).optional(),
-    availabilityWindowsCustom: z.array(customSlotSchema).optional(),
-    // #1326 — accepted only so a caller who sends an offset is checked against
-    // the profile timezone instead of silently ignored; it never wins.
-    utcOffsetMinutes: z.number().int().min(-840).max(840).optional(),
-    // The zone the weekly slots were typed in; defaults to the profile zone.
-    weeklyTimezone: z
-      .string()
-      .max(64)
-      .refine(isKnownTimeZone, "Unknown time zone")
-      .optional(),
-    // New fields - accept null values from frontend for optional fields
-    headline: z.string().max(120).nullable().optional(),
-    websiteUrl: z.string().url().nullable().optional().or(z.literal("")),
-    twitterUrl: z.string().url().nullable().optional().or(z.literal("")),
-    githubUrl: z.string().url().nullable().optional().or(z.literal("")),
-    videoIntroUrl: z.string().url().nullable().optional().or(z.literal("")),
-    languages: z.array(z.string()).nullable().optional(),
-    toolsAndTechnologies: z.array(z.string()).nullable().optional(),
-    mentoringStyle: z.string().nullable().optional(),
-    offeringFormats: z
-      .array(z.nativeEnum(OfferingFormat))
-      .nullable()
-      .optional(),
-    // User-level field (stored on User model, not ConsultantProfile)
-    linkedinUrl: z.string().url().nullable().optional().or(z.literal("")),
-  })
-  // #1703 — an unknown key is a 400, so a misspelt setting cannot be dropped silently.
-  .strict()
-  .refine(
-    (data) => {
-      if (data.scheduleType === "WEEKLY") {
-        return (
-          data.availabilityWindowsWeekly &&
-          data.availabilityWindowsWeekly.length > 0
-        );
-      }
-      if (data.scheduleType === "CUSTOM") {
-        return (
-          data.availabilityWindowsCustom &&
-          data.availabilityWindowsCustom.length > 0
-        );
-      }
-      return false;
-    },
-    {
-      message: "Must provide corresponding slots array based on scheduleType",
-      path: ["scheduleType"],
-    },
-  );
 
 /**
  * `set` holds only the fields the user changed; `expect` holds the value the
@@ -173,8 +93,9 @@ const bookingRequestSettingsSchema = z
 
 const BOOKING_SETTINGS_SELECT = {
   bookingMode: true,
-  acceptingRequests: true,
+  isAcceptingRequests: true,
   maxOpenRequests: true,
+  maxActivePlanClients: true,
 } as const;
 
 /** The caller's own profile's owner, or the 401/403 response to return. */
@@ -185,7 +106,7 @@ async function authorizeOwner(
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  const owner = await prisma.consultantProfile.findUnique({
+  const owner = await prisma.expertProfile.findUnique({
     where: { id },
     select: { userId: true },
   });
@@ -195,24 +116,50 @@ async function authorizeOwner(
   return owner;
 }
 
+/** The hours a consultant read carries, enough to name them with a digest. */
+interface DigestSource {
+  scheduleType: AvailabilityDigestInput["scheduleType"];
+  user: { timezone: string | null } | null;
+  availabilityWindowsWeekly: AvailabilityDigestInput["weeklyRows"];
+  availabilityWindowsCustom: AvailabilityDigestInput["customRows"];
+}
+
+/**
+ * The GET's `data`: the public contract's parse, plus, for the owner, the
+ * digest of the hours shown, which the settings page sends back with an hours save.
+ */
+function consultantPayload(
+  consultant: DigestSource | null,
+  privileged: boolean,
+) {
+  if (!consultant) return null;
+  const payload = consultantPublicApiSchema.parse(consultant);
+  if (!privileged) return payload;
+  return {
+    ...payload,
+    availabilityDigest: availabilityDigest({
+      scheduleType: consultant.scheduleType,
+      profileZone: consultant.user?.timezone ?? null,
+      weeklyRows: consultant.availabilityWindowsWeekly,
+      customRows: consultant.availabilityWindowsCustom,
+    }),
+  };
+}
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
     const { id } = await params;
-    if (!id) {
-      return NextResponse.json(
-        { error: "Consultant ID is required" },
-        { status: 400 },
-      );
-    }
+    const malformed = malformedIdResponse(id);
+    if (malformed) return malformed;
 
     // Check if user is authenticated (for own profile access)
     const session = await getSession();
 
     // First, get basic consultant info to check access
-    const basicConsultant = await prisma.consultantProfile.findUnique({
+    const basicConsultant = await prisma.expertProfile.findUnique({
       where: { id },
       select: {
         userId: true,
@@ -259,10 +206,16 @@ export async function GET(
       : oneOnOnePlanDiscoverableWhere();
 
     // Fetch consultant with appropriate user data
-    const consultant = await prisma.consultantProfile.findUnique({
+    const consultant = await prisma.expertProfile.findUnique({
       where: { id },
       select: {
         ...consultantPublicScalars,
+        // The plan-client limit is the owner's private setting.
+        maxActivePlanClients: isPrivilegedAccess,
+        // The settings uploaders show the current cover image and intro video.
+        coverImagePath: isPrivilegedAccess,
+        videoIntroPath: isPrivilegedAccess,
+        videoIntroDurationSeconds: isPrivilegedAccess,
         user: isPrivilegedAccess
           ? {
               // Full user data for own profile or admin
@@ -270,7 +223,7 @@ export async function GET(
                 workExperiences: {
                   orderBy: [{ isCurrent: "desc" }, { startDate: "desc" }],
                 },
-                education: {
+                educations: {
                   orderBy: { endYear: "desc" },
                 },
                 certifications: {
@@ -278,29 +231,7 @@ export async function GET(
                 },
               },
             }
-          : {
-              // Public fields only
-              select: {
-                id: true,
-                name: true,
-                image: true,
-                profileDisplayImage: true,
-                bio: true,
-                city: true,
-                country: true,
-                linkedinUrl: true,
-                timezone: true,
-                workExperiences: {
-                  orderBy: [{ isCurrent: "desc" }, { startDate: "desc" }],
-                },
-                education: {
-                  orderBy: { endYear: "desc" },
-                },
-                certifications: {
-                  orderBy: { issueDate: "desc" },
-                },
-              },
-            },
+          : { select: publicProfileUserSelect },
         domain: true,
         subDomains: true,
         tags: true,
@@ -310,10 +241,10 @@ export async function GET(
           ...(oneOnOnePlanFilter && { where: oneOnOnePlanFilter }),
           include: { faqs: { orderBy: { order: "asc" } } },
         },
-        subscriptionPlans: {
+        mentorshipPlans: {
           ...(oneOnOnePlanFilter && { where: oneOnOnePlanFilter }),
           include: {
-            subscriptionContents: {
+            mentorshipContents: {
               orderBy: { order: "asc" },
             },
             faqs: { orderBy: { order: "asc" } },
@@ -336,7 +267,7 @@ export async function GET(
     return NextResponse.json(
       // Zod output contract: fails closed if any statutory-PII key ever appears —
       // defense-in-depth over the select allowlist. (#946)
-      { data: consultant ? consultantPublicApiSchema.parse(consultant) : null },
+      { data: consultantPayload(consultant, isPrivilegedAccess) },
       {
         headers: isPrivilegedAccess
           ? // Owner/admin payloads vary by session: never shared-cache them,
@@ -355,11 +286,7 @@ export async function GET(
       },
     );
   } catch (error) {
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "auth" } },
-    );
-    return apiError({ tag: "[Consultant.GET]", error });
+    return apiError({ tag: "[Consultant.GET]", error, subsystem: "auth" });
   }
 }
 
@@ -372,10 +299,12 @@ export async function PUT(
     const ownerCheck = await authorizeOwner(id);
     if (ownerCheck instanceof NextResponse) return ownerCheck;
 
-    const requestData = await request.json();
+    const read = await readJsonBody(request);
+    if (read.error) return read.error;
+    const requestData = read.body;
 
-    // Validate request body using zod schema
-    const validationResult = updateConsultantSchema.safeParse(requestData);
+    const validationResult =
+      consultantSettingsSaveSchema.safeParse(requestData);
     if (!validationResult.success) {
       return NextResponse.json(
         {
@@ -390,13 +319,10 @@ export async function PUT(
     const {
       description,
       experience,
-      scheduleType,
       domainId,
       subDomainIds,
       tagIds,
-      availabilityWindowsWeekly,
-      availabilityWindowsCustom,
-      // New fields
+      availability,
       headline,
       websiteUrl,
       twitterUrl,
@@ -410,226 +336,306 @@ export async function PUT(
       linkedinUrl,
     } = data;
 
-    // ------------------------------------------------------------------
-    // Availability + scheduleType. Everything below the validation runs in
-    // ONE Serializable transaction: the switch guard is re-read inside it
-    // and the type flips through a CAS, so a booking that lands between the
-    // pre-flight and the write is caught, and a crash can no longer leave
-    // scheduleType flipped with the other type's rows still present (both
-    // tables are replaced, as the onboarding sync does).
-    // ------------------------------------------------------------------
-    const existingConsultant = await prisma.consultantProfile.findUnique({
-      where: { id },
-      select: { scheduleType: true, user: { select: { timezone: true } } },
-    });
-    if (!existingConsultant) {
-      return NextResponse.json(
-        { error: "Consultant not found" },
-        { status: 404 },
-      );
-    }
-    const previousScheduleType = existingConsultant.scheduleType;
-    const switching = previousScheduleType !== scheduleType;
+    const writeProfile = async (tx: Tx) => {
+      await tx.expertProfile.update({
+        where: { id },
+        data: {
+          description,
+          experience,
+          domain: { connect: { id: domainId } },
+          subDomains: { set: subDomainIds.map((id: string) => ({ id })) },
+          tags: { set: tagIds.map((id: string) => ({ id })) },
+          headline: headline ?? null,
+          websiteUrl: websiteUrl || null,
+          twitterUrl: twitterUrl || null,
+          githubUrl: githubUrl || null,
+          videoIntroUrl: videoIntroUrl || null,
+          languages: languages ?? [],
+          toolsAndTechnologies: toolsAndTechnologies ?? [],
+          mentoringStyle: mentoringStyle ?? null,
+          offeringFormats: offeringFormats ?? [],
+        },
+      });
+      // linkedinUrl lives on User, not ConsultantProfile.
+      if (linkedinUrl !== undefined) {
+        await tx.user.update({
+          where: { id: ownerCheck.userId },
+          data: { linkedinUrl: linkedinUrl || null },
+        });
+      }
+    };
 
-    const switchBlocked = (active: ActiveAppointmentsResult) =>
+    const preview =
+      request.nextUrl.searchParams.get("preview") === "availability";
+    const availabilityChanged = () =>
       NextResponse.json(
         {
-          error: `Cannot switch schedule type while you have ${active.total} active appointment(s). Please complete or cancel them first.`,
-          code: "SCHEDULE_SWITCH_BLOCKED",
-          breakdown: active.breakdown,
-          details: active.details,
+          error: AVAILABILITY_CHANGED.message,
+          code: AVAILABILITY_CHANGED.code,
         },
-        { status: 400 },
+        { status: 409 },
       );
 
-    // Pre-flight so the common refusal costs no transaction; re-checked in-tx.
-    if (switching) {
-      const active = await checkActiveAppointments(id);
-      if (active.hasActive) return switchBlocked(active);
-    }
+    // A save without hours (the Profile page) never reads or writes them.
+    let uncoveredUpcoming: UncoveredUpcoming = NONE_UNCOVERED;
+    if (!availability) {
+      if (preview) {
+        return NextResponse.json(
+          { error: "Send the hours to preview." },
+          { status: 400 },
+        );
+      }
+      await prisma.$transaction(writeProfile);
+    } else {
+      const { scheduleType } = availability;
+      // ----------------------------------------------------------------
+      // Availability + scheduleType. Everything below the validation runs in
+      // ONE Serializable transaction: the switch guard is re-read inside it
+      // and the type flips through a CAS, so a booking that lands between the
+      // pre-flight and the write is caught, and a crash can no longer leave
+      // scheduleType flipped with the other type's rows still present (both
+      // tables are replaced, as the onboarding sync does).
+      // ----------------------------------------------------------------
+      const existingConsultant = await prisma.expertProfile.findUnique({
+        where: { id },
+        select: { scheduleType: true, user: { select: { timezone: true } } },
+      });
+      if (!existingConsultant) {
+        return NextResponse.json(
+          { error: "Consultant not found" },
+          { status: 404 },
+        );
+      }
+      // A stale page is told its hours changed before any refusal about what it sends.
+      if ((await readAvailabilityDigest(prisma, id)) !== availability.digest) {
+        return availabilityChanged();
+      }
+      const previousScheduleType = existingConsultant.scheduleType;
+      const switching = previousScheduleType !== scheduleType;
 
-    // Build + validate the submitted set through the shared contract.
-    const userTimezone = existingConsultant.user?.timezone ?? null;
-    const rowTimezone = resolveWeeklyTimezone(
-      data.weeklyTimezone ?? userTimezone,
-    );
-    let mergedWeekly: (Prisma.AvailabilityWindowWeeklyCreateManyInput & {
-      startDay: DayOfWeek;
-      startTimeUtc: number;
-      endTimeUtc: number;
-      utcOffsetMinutes: number;
-    })[] = [];
-    let mergedCustom: (Prisma.AvailabilityWindowCustomCreateManyInput & {
-      startsAt: Date;
-      endsAt: Date;
-    })[] = [];
+      const switchBlocked = (active: ActiveAppointmentsResult) =>
+        NextResponse.json(
+          {
+            error: `Cannot switch schedule type while you have ${active.total} active appointment(s). Please complete or cancel them first.`,
+            code: "SCHEDULE_SWITCH_BLOCKED",
+            breakdown: active.breakdown,
+            details: active.details,
+          },
+          { status: 400 },
+        );
 
-    if (scheduleType === ScheduleType.WEEKLY) {
-      // Resolve the timezone offset once for all slots, through the one
-      // resolver every write path shares (#1326).
-      let utcOffsetMinutes: number;
-      try {
-        utcOffsetMinutes = resolveWeeklyUtcOffsetMinutes({
-          profileTimezone: rowTimezone,
-          callerSupplied: data.utcOffsetMinutes ?? null,
-        });
-      } catch (error) {
-        if (error instanceof WeeklyOffsetConflictError) {
+      // Pre-flight so the common refusal costs no transaction; re-checked in-tx.
+      if (switching) {
+        const active = await checkActiveAppointments(
+          id,
+          prisma,
+          "scheduleSwitch",
+        );
+        if (active.hasActive) return switchBlocked(active);
+      }
+
+      // Build + validate the submitted set through the shared contract.
+      const userTimezone = existingConsultant.user?.timezone ?? null;
+      const rowTimezone = resolveWeeklyTimezone(
+        availability.weeklyTimezone ?? userTimezone,
+      );
+      let mergedWeekly: (Prisma.AvailabilityWindowWeeklyCreateManyInput & {
+        startDay: DayOfWeek;
+        startTimeUtc: number;
+        endTimeUtc: number;
+        utcOffsetMinutes: number;
+      })[] = [];
+      let mergedCustom: (Prisma.AvailabilityWindowCustomCreateManyInput & {
+        startsAt: Date;
+        endsAt: Date;
+      })[] = [];
+
+      if (scheduleType === ScheduleType.WEEKLY) {
+        // Resolve the timezone offset once for all slots, through the one
+        // resolver every write path shares.
+        let utcOffsetMinutes: number;
+        try {
+          utcOffsetMinutes = resolveWeeklyUtcOffsetMinutes({
+            profileTimezone: rowTimezone,
+            callerSupplied: availability.utcOffsetMinutes ?? null,
+          });
+        } catch (error) {
+          if (error instanceof WeeklyOffsetConflictError) {
+            return NextResponse.json(
+              { error: error.message, code: error.code },
+              { status: 400 },
+            );
+          }
+          throw error;
+        }
+        // dayOfWeekforStartTimeInUTC is the wire name the settings form still
+        // sends; what it carries is the consultant's LOCAL day.
+        const zoneRefusal = weeklyZoneRefusal(rowTimezone);
+        if (zoneRefusal) {
           return NextResponse.json(
-            { error: error.message, code: error.code },
-            { status: 400 },
+            { error: zoneRefusal.message, code: zoneRefusal.code },
+            { status: AVAILABILITY_REFUSAL_STATUS[zoneRefusal.code] },
           );
         }
-        throw error;
-      }
-      // #1343 — dayOfWeekforStartTimeInUTC is the wire name the settings form
-      // still sends; what it carries is the consultant's LOCAL day.
-      const zoneRefusal = weeklyZoneRefusal(rowTimezone);
-      if (zoneRefusal) {
-        return NextResponse.json(
-          { error: zoneRefusal.message, code: zoneRefusal.code },
-          { status: AVAILABILITY_REFUSAL_STATUS[zoneRefusal.code] },
+        const weeklySlotData = (
+          availability.availabilityWindowsWeekly ?? []
+        ).map((slot) => {
+          const row = {
+            expertProfileId: id,
+            startDay: slot.dayOfWeekforStartTimeInUTC,
+            endDay: slot.dayOfWeekforEndTimeInUTC,
+            startTimeUtc: dateToMinuteUtc(new Date(slot.startsAt)),
+            endTimeUtc: dateToMinuteUtc(new Date(slot.endsAt)),
+            utcOffsetMinutes,
+          };
+          return { ...row, ...weeklyLocalColumnsForSave(row, rowTimezone) };
+        });
+        const refusal = validateWeeklyWindows(weeklySlotData);
+        if (refusal) {
+          return NextResponse.json(
+            {
+              error: refusal.message,
+              code: refusal.code,
+              index: refusal.index,
+            },
+            { status: AVAILABILITY_REFUSAL_STATUS[refusal.code] },
+          );
+        }
+        // Merge adjacent entries on their local columns.
+        mergedWeekly = mergeAdjacentWeeklyRows(weeklySlotData);
+      } else {
+        // An unchanged window that has already ended is dropped, not refused
+        // as PAST; a new past window still is.
+        const existingCustom = await prisma.availabilityWindowCustom.findMany({
+          where: { expertProfileId: id },
+          select: { startsAt: true, endsAt: true },
+        });
+        const customSlotData = dropUnchangedPastWindows(
+          (availability.availabilityWindowsCustom ?? []).map((slot) => ({
+            expertProfileId: id,
+            startsAt: new Date(slot.startsAt),
+            endsAt: new Date(slot.endsAt),
+          })),
+          existingCustom,
         );
+        const refusal = validateCustomWindows(customSlotData);
+        if (refusal) {
+          return NextResponse.json(
+            {
+              error: refusal.message,
+              code: refusal.code,
+              index: refusal.index,
+            },
+            { status: AVAILABILITY_REFUSAL_STATUS[refusal.code] },
+          );
+        }
+        mergedCustom = mergeAdjacentCustomRows(customSlotData);
       }
-      const weeklySlotData = (availabilityWindowsWeekly ?? []).map((slot) => {
-        const row = {
-          consultantProfileId: id,
-          startDay: slot.dayOfWeekforStartTimeInUTC,
-          endDay: slot.dayOfWeekforEndTimeInUTC,
-          startTimeUtc: dateToMinuteUtc(new Date(slot.startsAt)),
-          endTimeUtc: dateToMinuteUtc(new Date(slot.endsAt)),
-          utcOffsetMinutes,
-        };
-        return { ...row, ...weeklyLocalColumnsForSave(row, rowTimezone) };
-      });
-      const refusal = validateWeeklyWindows(weeklySlotData);
-      if (refusal) {
-        return NextResponse.json(
-          { error: refusal.message, code: refusal.code, index: refusal.index },
-          { status: AVAILABILITY_REFUSAL_STATUS[refusal.code] },
-        );
-      }
-      // #1320 — merge adjacent entries on their local columns.
-      mergedWeekly = mergeAdjacentWeeklyRows(weeklySlotData);
-    } else {
-      // #1780 R-2 — an unchanged window that has already ended is dropped,
-      // not refused as PAST; a new past window still is.
-      const existingCustom = await prisma.availabilityWindowCustom.findMany({
-        where: { consultantProfileId: id },
-        select: { startsAt: true, endsAt: true },
-      });
-      const customSlotData = dropUnchangedPastWindows(
-        (availabilityWindowsCustom ?? []).map((slot) => ({
-          consultantProfileId: id,
-          startsAt: new Date(slot.startsAt),
-          endsAt: new Date(slot.endsAt),
-        })),
-        existingCustom,
-      );
-      const refusal = validateCustomWindows(customSlotData);
-      if (refusal) {
-        return NextResponse.json(
-          { error: refusal.message, code: refusal.code, index: refusal.index },
-          { status: AVAILABILITY_REFUSAL_STATUS[refusal.code] },
-        );
-      }
-      mergedCustom = mergeAdjacentCustomRows(customSlotData);
-    }
 
-    class SwitchBlockedInTx extends Error {
-      constructor(readonly active: ActiveAppointmentsResult) {
-        super("SCHEDULE_SWITCH_BLOCKED");
+      // The settings form asks first which bookings the new hours would leave
+      // outside, and how many custom dates a weekly save removes; nothing is written.
+      if (preview) {
+        return NextResponse.json({
+          preview: await previewNewlyUncovered(prisma, id, {
+            scheduleType,
+            weeklyRows: partitionWeeklyRows(
+              mergedWeekly.map((row) => ({
+                timezone: row.timezone ?? null,
+                localStartDay: row.localStartDay ?? null,
+                localStartMinutes: row.localStartMinutes ?? null,
+                localEndDay: row.localEndDay ?? null,
+                localEndMinutes: row.localEndMinutes ?? null,
+              })),
+            ).usable,
+            customRows: mergedCustom,
+          }),
+        });
       }
-    }
-    class SwitchConflictInTx extends Error {}
 
-    let uncoveredUpcoming: UncoveredUpcoming = NONE_UNCOVERED;
-    try {
-      await withSerializableRetry(() =>
-        prisma.$transaction(
-          async (tx) => {
-            if (switching) {
-              const active = await checkActiveAppointments(id, tx);
-              if (active.hasActive) throw new SwitchBlockedInTx(active);
-              const flipped = await tx.consultantProfile.updateMany({
+      class SwitchBlockedInTx extends Error {
+        constructor(readonly active: ActiveAppointmentsResult) {
+          super("SCHEDULE_SWITCH_BLOCKED");
+        }
+      }
+      class SwitchConflictInTx extends Error {}
+      class AvailabilityChangedInTx extends Error {}
+
+      try {
+        await withSerializableRetry(() =>
+          prisma.$transaction(
+            async (tx) => {
+              if (switching) {
+                const active = await checkActiveAppointments(
+                  id,
+                  tx,
+                  "scheduleSwitch",
+                );
+                if (active.hasActive) throw new SwitchBlockedInTx(active);
+              }
+              // The schedule these hours were edited from, read before the type flips.
+              const current = await readAvailabilityDigest(tx, id);
+              // Every save, same-type too: the rows below replace the type this
+              // request read, so a type changed since then must refuse, not erase.
+              const typeHeld = await tx.expertProfile.updateMany({
                 where: { id, scheduleType: previousScheduleType },
                 data: { scheduleType },
               });
-              if (flipped.count === 0) throw new SwitchConflictInTx();
-            }
+              if (typeHeld.count === 0) throw new SwitchConflictInTx();
+              // Hours changed since the page loaded them are never replaced.
+              if (current !== availability.digest) {
+                throw new AvailabilityChangedInTx();
+              }
 
-            await tx.consultantProfile.update({
-              where: { id },
-              data: {
-                description,
-                experience,
-                domain: { connect: { id: domainId } },
-                subDomains: { set: subDomainIds.map((id: string) => ({ id })) },
-                tags: { set: tagIds.map((id: string) => ({ id })) },
-                headline: headline ?? null,
-                websiteUrl: websiteUrl || null,
-                twitterUrl: twitterUrl || null,
-                githubUrl: githubUrl || null,
-                videoIntroUrl: videoIntroUrl || null,
-                languages: languages ?? [],
-                toolsAndTechnologies: toolsAndTechnologies ?? [],
-                mentoringStyle: mentoringStyle ?? null,
-                offeringFormats: offeringFormats ?? [],
-              },
-            });
+              await writeProfile(tx);
 
-            // linkedinUrl lives on User, not ConsultantProfile.
-            if (linkedinUrl !== undefined) {
-              await tx.user.update({
-                where: { id: ownerCheck.userId },
-                data: { linkedinUrl: linkedinUrl || null },
+              // Replace BOTH tables — the dormant arm must not keep stale rows.
+              await tx.availabilityWindowWeekly.deleteMany({
+                where: { expertProfileId: id },
               });
-            }
-
-            // Replace BOTH tables — the dormant arm must not keep stale rows.
-            await tx.availabilityWindowWeekly.deleteMany({
-              where: { consultantProfileId: id },
-            });
-            await tx.availabilityWindowCustom.deleteMany({
-              where: { consultantProfileId: id },
-            });
-            if (scheduleType === ScheduleType.WEEKLY) {
-              await tx.availabilityWindowWeekly.createMany({
-                data: mergedWeekly,
+              await tx.availabilityWindowCustom.deleteMany({
+                where: { expertProfileId: id },
               });
-            } else {
-              await tx.availabilityWindowCustom.createMany({
-                data: mergedCustom,
-              });
-            }
+              if (scheduleType === ScheduleType.WEEKLY) {
+                await tx.availabilityWindowWeekly.createMany({
+                  data: mergedWeekly,
+                });
+              } else {
+                await tx.availabilityWindowCustom.createMany({
+                  data: mergedCustom,
+                });
+              }
 
-            // Shrink notice: which upcoming sessions now sit outside the new
-            // hours. Reported, never refused — a booking is a contract, the
-            // published hours are an offer for new ones.
-            uncoveredUpcoming = (await settleAvailabilityWrite(tx, id))
-              .uncoveredUpcoming;
-          },
-          {
-            isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-            maxWait: 10_000,
-            timeout: 15_000,
-          },
-        ),
-      );
-    } catch (error) {
-      if (error instanceof SwitchBlockedInTx)
-        return switchBlocked(error.active);
-      if (error instanceof SwitchConflictInTx) {
-        return NextResponse.json(
-          {
-            error:
-              "Your schedule type changed in another tab. Reload and try again.",
-            code: "SCHEDULE_SWITCH_CONFLICT",
-          },
-          { status: 409 },
+              // Shrink notice: which upcoming sessions now sit outside the new
+              // hours. Reported, never refused — a booking is a contract, the
+              // published hours are an offer for new ones.
+              uncoveredUpcoming = (await settleAvailabilityWrite(tx, id))
+                .uncoveredUpcoming;
+            },
+            {
+              isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+              maxWait: 10_000,
+              timeout: 15_000,
+            },
+          ),
         );
+      } catch (error) {
+        if (error instanceof SwitchBlockedInTx)
+          return switchBlocked(error.active);
+        if (error instanceof SwitchConflictInTx) {
+          return NextResponse.json(
+            {
+              error:
+                "Your schedule type changed in another tab. Reload and try again.",
+              code: "SCHEDULE_SWITCH_CONFLICT",
+            },
+            { status: 409 },
+          );
+        }
+        if (error instanceof AvailabilityChangedInTx) {
+          return availabilityChanged();
+        }
+        throw error;
       }
-      throw error;
     }
 
     // Headline, description, experience, domain and tags are all rendered on the
@@ -639,11 +645,7 @@ export async function PUT(
 
     return NextResponse.json({ data: { id }, uncoveredUpcoming });
   } catch (error) {
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "auth" } },
-    );
-    return apiError({ tag: "[Consultant.PUT]", error });
+    return apiError({ tag: "[Consultant.PUT]", error, subsystem: "auth" });
   }
 }
 
@@ -661,10 +663,21 @@ export async function PATCH(
     const owner = await authorizeOwner(id);
     if (owner instanceof NextResponse) return owner;
 
-    const parsed = bookingRequestSettingsSchema.safeParse(await request.json());
+    const read = await readJsonBody(request);
+    if (read.error) return read.error;
+    const parsed = bookingRequestSettingsSchema.safeParse(read.body);
     if (!parsed.success) {
+      // The plan-client limit's own sentence; anything else is a stale or hand-built body.
+      const limitIssue = parsed.error.issues.find((issue) =>
+        issue.path.includes("maxActivePlanClients"),
+      );
       return NextResponse.json(
-        { error: "Validation failed", details: parsed.error.format() },
+        {
+          error:
+            limitIssue?.message ??
+            "These booking settings could not be saved. Reload the page and try again.",
+          details: parsed.error.format(),
+        },
         { status: 400 },
       );
     }
@@ -672,18 +685,21 @@ export async function PATCH(
     const { set, expect } = parsed.data;
     const expected = {
       ...("bookingMode" in set && { bookingMode: expect.bookingMode }),
-      ...("acceptingRequests" in set && {
-        acceptingRequests: expect.acceptingRequests,
+      ...("isAcceptingRequests" in set && {
+        isAcceptingRequests: expect.isAcceptingRequests,
       }),
       ...("maxOpenRequests" in set && {
         maxOpenRequests: expect.maxOpenRequests,
       }),
+      ...("maxActivePlanClients" in set && {
+        maxActivePlanClients: expect.maxActivePlanClients,
+      }),
     };
-    const written = await prisma.consultantProfile.updateMany({
+    const written = await prisma.expertProfile.updateMany({
       where: { id, ...expected },
       data: set,
     });
-    const data = await prisma.consultantProfile.findUnique({
+    const data = await prisma.expertProfile.findUnique({
       where: { id },
       select: BOOKING_SETTINGS_SELECT,
     });
@@ -702,43 +718,11 @@ export async function PATCH(
     purgeExpertSurfaces(id);
     return NextResponse.json({ data });
   } catch (error) {
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "consultants" } },
-    );
-    return apiError({ tag: "[Consultant.PATCH]", error });
-  }
-}
-
-// Best-effort after commit, as erasure and the moderation ban do: the rows are
-// REMOVED either way and a Stream miss is reported.
-async function revokeRemovedCollaborations(
-  removed: CollaborationRef[],
-  userId: string,
-): Promise<void> {
-  if (removed.length === 0) return;
-  const { revokeCollaboratorAccess } =
-    await import("@/lib/collaborators/service");
-  for (const { planType, planId } of removed) {
-    try {
-      const { success } = await revokeCollaboratorAccess(
-        planType,
-        planId,
-        userId,
-        { notify: false },
-      );
-      if (!success) {
-        Sentry.captureMessage(
-          "Collaborator Stream access not fully revoked on consultant delete",
-          { level: "warning", extra: { planType, planId } },
-        );
-      }
-    } catch (error) {
-      Sentry.captureException(
-        error instanceof Error ? error : new Error(String(error)),
-        { tags: { subsystem: "collaborators" }, extra: { planType, planId } },
-      );
-    }
+    return apiError({
+      tag: "[Consultant.PATCH]",
+      error,
+      subsystem: "consultants",
+    });
   }
 }
 
@@ -755,7 +739,7 @@ export async function DELETE(
     const { id } = await params;
 
     // Verify the caller owns this consultant profile
-    const ownerCheck = await prisma.consultantProfile.findUnique({
+    const ownerCheck = await prisma.expertProfile.findUnique({
       where: { id },
       select: {
         userId: true,
@@ -779,7 +763,7 @@ export async function DELETE(
       return NextResponse.json({ error: "Not found" }, { status: 404 });
     }
 
-    const active = await checkActiveAppointments(id);
+    const active = await checkActiveAppointments(id, prisma, "removal");
     if (active.hasActive) {
       return NextResponse.json(
         {
@@ -792,11 +776,23 @@ export async function DELETE(
       );
     }
 
+    // A booking on any plan keeps the plan (Restrict), paid or not.
+    const bookingCounts = await Promise.all([
+      prisma.consultation.count({
+        where: { consultationPlan: { expertProfileId: id } },
+      }),
+      prisma.mentorship.count({
+        where: { mentorshipPlan: { expertProfileId: id } },
+      }),
+      prisma.webinar.count({ where: { webinarPlan: { expertProfileId: id } } }),
+      prisma.class.count({ where: { classPlan: { expertProfileId: id } } }),
+    ]);
     const hasMoneyHistory =
       ownerCheck._count.earnings +
         (ownerCheck._count.organizationEarnings ?? 0) +
         ownerCheck._count.payouts +
-        ownerCheck._count.tdsRecords >
+        ownerCheck._count.tdsRecords +
+        bookingCounts.reduce((sum, n) => sum + n, 0) >
       0;
 
     if (hasMoneyHistory) {
@@ -808,18 +804,23 @@ export async function DELETE(
       // consultant must not keep a share on every future settlement.
       const collaborationsRemoved = await prisma.$transaction(async (tx) => {
         await tx.availabilityWindowWeekly.deleteMany({
-          where: { consultantProfileId: id },
+          where: { expertProfileId: id },
         });
         await tx.availabilityWindowCustom.deleteMany({
-          where: { consultantProfileId: id },
+          where: { expertProfileId: id },
         });
-        await tx.consultantProfile.update({
+        await tx.expertProfile.update({
           where: { id },
           data: { deletedAt: new Date() },
         });
-        return removeCollaboratorStanding(tx, session.user.id);
+        return endCollaborationsForUser(tx, session.user.id, {
+          endedByUserId: session.user.id,
+        });
       });
-      await revokeRemovedCollaborations(collaborationsRemoved, session.user.id);
+      await afterCollaborationEnded(
+        collaborationsRemoved,
+        "consultant.deactivate",
+      );
       // deletedAt is one of the two public gates — the profile has just left
       // both public surfaces.
       purgeExpertSurfaces(id);
@@ -829,44 +830,67 @@ export async function DELETE(
       });
     }
 
+    const membershipLinks = await prisma.orgMembership.count({
+      where: { expertProfileId: id },
+    });
+    if (membershipLinks > 0) return profileInMembershipResponse();
+
     // No money ever moved — full hard delete is safe. The collaborator rows
     // cascade with the profile, so their plans are captured in the same
     // transaction as the deletes, before the profile goes (#1580).
-    const hardRemoved = await prisma.$transaction(async (tx) => {
-      const removed = await removeCollaboratorStanding(tx, session.user.id);
-      await tx.availabilityWindowWeekly.deleteMany({
-        where: { consultantProfileId: id },
-      });
-      await tx.availabilityWindowCustom.deleteMany({
-        where: { consultantProfileId: id },
-      });
-      await tx.consultationPlan.deleteMany({
-        where: { consultantProfileId: id },
-      });
-      await tx.subscriptionPlan.deleteMany({
-        where: { consultantProfileId: id },
-      });
-      await tx.webinarPlan.deleteMany({ where: { consultantProfileId: id } });
-      await tx.classPlan.deleteMany({ where: { consultantProfileId: id } });
-      await tx.consultantReview.deleteMany({
-        where: { consultantProfileId: id },
-      });
-      if (typeof tx.payoutAccount?.deleteMany === "function") {
-        await tx.payoutAccount.deleteMany({
-          where: { consultantProfileId: id },
+    const hardRemoved = await prisma
+      .$transaction(async (tx) => {
+        const removed = await endCollaborationsForUser(tx, session.user.id, {
+          endedByUserId: session.user.id,
         });
-      }
-      await tx.consultantProfile.delete({ where: { id } });
-      return removed;
-    });
-    await revokeRemovedCollaborations(hardRemoved, session.user.id);
+        await tx.availabilityWindowWeekly.deleteMany({
+          where: { expertProfileId: id },
+        });
+        await tx.availabilityWindowCustom.deleteMany({
+          where: { expertProfileId: id },
+        });
+        await tx.consultationPlan.deleteMany({
+          where: { expertProfileId: id },
+        });
+        await tx.mentorshipPlan.deleteMany({
+          where: { expertProfileId: id },
+        });
+        await tx.webinarPlan.deleteMany({ where: { expertProfileId: id } });
+        await tx.classPlan.deleteMany({ where: { expertProfileId: id } });
+        await tx.expertReview.deleteMany({
+          where: { expertProfileId: id },
+        });
+        if (typeof tx.payoutAccount?.deleteMany === "function") {
+          await tx.payoutAccount.deleteMany({
+            where: { expertProfileId: id },
+          });
+        }
+        await tx.expertProfile.delete({ where: { id } });
+        return removed;
+      })
+      .catch((error: unknown) => {
+        // A booking made since the count keeps its plan; nothing was deleted.
+        // A membership key refusal is not a booking: the outer catch names it.
+        if (isForeignKeyViolation(error) && !isMembershipRestrictError(error)) {
+          return null;
+        }
+        throw error;
+      });
+    if (hardRemoved === null) {
+      return NextResponse.json(
+        {
+          error:
+            "A booking arrived while your profile was being deleted, so nothing was deleted. Try again, and the profile will be deactivated instead.",
+          code: "BOOKING_HISTORY_BLOCKS_DELETE",
+        },
+        { status: 409 },
+      );
+    }
+    await afterCollaborationEnded(hardRemoved, "consultant.delete");
     purgeExpertSurfaces(id);
     return NextResponse.json({ message: "Consultant deleted successfully" });
   } catch (error) {
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "auth" } },
-    );
-    return apiError({ tag: "[Consultant.DELETE]", error });
+    if (isMembershipRestrictError(error)) return profileInMembershipResponse();
+    return apiError({ tag: "[Consultant.DELETE]", error, subsystem: "auth" });
   }
 }

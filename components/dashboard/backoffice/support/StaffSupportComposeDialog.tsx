@@ -3,7 +3,21 @@
 import { useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
+import { useRouter } from "next/navigation";
+import {
+  CASE_TOPIC_LABEL,
+  isOutboundIssueType,
+  outboundIssueTypesByTopic,
+  type OutboundIssueType,
+} from "@/lib/support/case-topic";
 import { throwSupportError } from "@/lib/support/error-copy";
+import {
+  OutboundCaseResponse,
+  outboundCaseNotice,
+} from "@/lib/support/outbound-case";
+import { useToast } from "@/hooks/use-toast";
+import { ToastAction } from "@/components/ui/toast";
+import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { supportKeys } from "@/lib/support/support-keys";
 import { Loader2, Send } from "lucide-react";
 
@@ -20,47 +34,45 @@ import {
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { ISSUE_TYPE_LABELS } from "@/utils/supportTicketUrl";
 import { UserSearchCombobox, type FoundUser } from "./UserSearchCombobox";
 
-const OUTBOUND_ISSUE_TYPES = [
-  { value: "GENERAL_INQUIRY", label: "General Inquiry" },
-  { value: "ACCOUNT_ISSUE", label: "Account Issue" },
-  { value: "BILLING_QUESTION", label: "Billing Question" },
-  { value: "REFUND_REQUEST", label: "Refund Follow-up" },
-  { value: "TAX_GST", label: "GST Invoice Correction" },
-  { value: "TDS_CERTIFICATE", label: "TDS Certificate (Form 16A)" },
-  { value: "PAN_CARD_MISMATCH", label: "PAN Mismatch" },
-  { value: "DOCUMENT_ISSUE", label: "Document / Compliance Issue" },
-  { value: "TECHNICAL_ISSUES", label: "Technical Issue" },
-  { value: "OTHER", label: "Other" },
-] as const;
+// The issue types staff may send under, grouped by the topic the inbox files each as.
+const ISSUE_TYPE_GROUPS = outboundIssueTypesByTopic();
 
-type OutboundIssueType = (typeof OUTBOUND_ISSUE_TYPES)[number]["value"];
 type SupportPriority = "LOW" | "MEDIUM" | "HIGH" | "URGENT";
 
 export function StaffSupportComposeDialog({
   open,
   onOpenChange,
   onCreated,
+  initial,
 }: Readonly<{
   open: boolean;
   onOpenChange: (v: boolean) => void;
   onCreated?: (ticketId: string) => void;
+  /** Who the request is for and its subject, when it starts from a record. Read once, on mount. */
+  initial?: { user: FoundUser; title: string };
 }>) {
   const intakeId = useRef<string | null>(null);
   const queryClient = useQueryClient();
-  const [target, setTargetState] = useState<FoundUser | null>(null);
+  const router = useRouter();
+  const { toast } = useToast();
+  const { basePath } = useBackofficeCapability();
+  const [target, setTarget] = useState<FoundUser | null>(initial?.user ?? null);
   // A retry may reuse the intake key only for the same customer.
-  const setTarget = (user: FoundUser | null) => {
+  const chooseTarget = (user: FoundUser | null) => {
     if (user?.id !== target?.id) intakeId.current = null;
-    setTargetState(user);
+    setTarget(user);
   };
-  const [title, setTitle] = useState("");
+  const [title, setTitle] = useState(initial?.title ?? "");
   const [description, setDescription] = useState("");
   const [issueType, setIssueType] =
     useState<OutboundIssueType>("GENERAL_INQUIRY");
@@ -68,7 +80,7 @@ export function StaffSupportComposeDialog({
   const [error, setError] = useState<string | null>(null);
 
   const reset = () => {
-    setTarget(null);
+    chooseTarget(null);
     setTitle("");
     setDescription("");
     setIssueType("GENERAL_INQUIRY");
@@ -84,6 +96,7 @@ export function StaffSupportComposeDialog({
       issueType: OutboundIssueType;
       priority: SupportPriority;
     }) => {
+      // Random v4, not newId(): an idempotency key.
       intakeId.current ??= crypto.randomUUID();
       const res = await fetch("/api/support/cases", {
         method: "POST",
@@ -100,16 +113,29 @@ export function StaffSupportComposeDialog({
         }),
       });
       if (!res.ok) await throwSupportError(res, "outbound support request");
-      return z
-        .object({ data: z.object({ id: z.string() }) })
-        .parse(await res.json()).data;
+      return OutboundCaseResponse.parse(await res.json());
     },
-    onSuccess: (created) => {
+    onSuccess: (result) => {
       void queryClient.invalidateQueries({ queryKey: supportKeys.inbox() });
       intakeId.current = null;
       reset();
       onOpenChange(false);
-      onCreated?.(created.id);
+      const notice = outboundCaseNotice(result, basePath);
+      if (notice) {
+        toast({
+          title: notice.title,
+          description: notice.description,
+          action: (
+            <ToastAction
+              altText={`Open ${result.data.referenceNumber}`}
+              onClick={() => router.push(notice.href)}
+            >
+              Open case
+            </ToastAction>
+          ),
+        });
+      }
+      onCreated?.(result.data.id);
     },
     onError: (err: Error) => setError(err.message),
   });
@@ -161,7 +187,7 @@ export function StaffSupportComposeDialog({
             <UserSearchCombobox
               id="outbound-target-user"
               value={target}
-              onChange={setTarget}
+              onChange={chooseTarget}
             />
           </div>
 
@@ -170,33 +196,23 @@ export function StaffSupportComposeDialog({
               <Label htmlFor="outbound-issue-type">Issue type *</Label>
               <Select
                 value={issueType}
-                onValueChange={(v) =>
-                  setIssueType(
-                    z
-                      .enum([
-                        "GENERAL_INQUIRY",
-                        "ACCOUNT_ISSUE",
-                        "BILLING_QUESTION",
-                        "REFUND_REQUEST",
-                        "TAX_GST",
-                        "TDS_CERTIFICATE",
-                        "PAN_CARD_MISMATCH",
-                        "DOCUMENT_ISSUE",
-                        "TECHNICAL_ISSUES",
-                        "OTHER",
-                      ])
-                      .parse(v),
-                  )
-                }
+                onValueChange={(v) => {
+                  if (isOutboundIssueType(v)) setIssueType(v);
+                }}
               >
                 <SelectTrigger id="outbound-issue-type">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {OUTBOUND_ISSUE_TYPES.map((opt) => (
-                    <SelectItem key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </SelectItem>
+                  {ISSUE_TYPE_GROUPS.map((group) => (
+                    <SelectGroup key={group.topic}>
+                      <SelectLabel>{CASE_TOPIC_LABEL[group.topic]}</SelectLabel>
+                      {group.issueTypes.map((issueType) => (
+                        <SelectItem key={issueType} value={issueType}>
+                          {ISSUE_TYPE_LABELS[issueType]}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
                   ))}
                 </SelectContent>
               </Select>
@@ -242,8 +258,17 @@ export function StaffSupportComposeDialog({
               rows={4}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Write the message that will open the user's support case…"
+              placeholder="Write the message the customer will read…"
+              aria-describedby="outbound-description-hint"
             />
+            <p
+              id="outbound-description-hint"
+              className="text-xs text-muted-foreground"
+            >
+              A new case opens with this message. If the customer already has an
+              open case of this issue type, it is added there as a reply they
+              can see.
+            </p>
           </div>
 
           {error && <p className="text-sm text-red-600">{error}</p>}

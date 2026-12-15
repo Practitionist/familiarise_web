@@ -37,18 +37,24 @@ jest.mock("../../lib/payments/operations/refund", () => {
       this.name = "RefundGatewayError";
     }
   }
+  class RefundKeyReusedError extends RefundValidationError {
+    readonly httpStatus = 422;
+  }
   return {
     refundPayment: (...args: unknown[]) => refundPayment(...args),
     RefundValidationError,
     RefundGatewayError,
+    RefundKeyReusedError,
   };
 });
+/** Today's refundable balance: the default card payment's whole ₹2,500. */
+const mockRefundable = jest.fn(async (_paymentId: string) => 250_000);
 jest.mock("../../lib/backoffice/refund-doors", () => ({
+  ...jest.requireActual("../../lib/backoffice/refund-doors"),
   refundInFlightOr: async (err: unknown) => {
     throw err;
   },
-  refundablePaymentPaise: async () => 0,
-  refundableEventPaise: async () => 0,
+  refundablePaymentPaise: (paymentId: string) => mockRefundable(paymentId),
 }));
 jest.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (...args: unknown[]) => refundPayment(...args),
@@ -57,6 +63,7 @@ jest.mock("../../lib/payments/operations/booking-refund", () => ({
 const refundWholeEventPayments = jest.fn();
 jest.mock("../../lib/payments/operations/event-refunds", () => ({
   classSeriesLedgers: async () => new Map(),
+  quoteWholeEventRefunds: async () => ({ owedPaise: 0 }),
   refundWholeEventPayments: (...args: unknown[]) =>
     refundWholeEventPayments(...args),
 }));
@@ -68,7 +75,7 @@ jest.mock("../../lib/auth-helpers", () => {
       session: { createdAt: new Date() },
     },
   });
-  return { requirePrivilegedAuth: auth, requireBackofficeSurface: auth };
+  return { requireBackofficeSurface: auth };
 });
 
 const reportSentryError = jest.fn();
@@ -78,13 +85,28 @@ jest.mock("../../lib/observability/report", () => ({
 }));
 
 const opsLog = jest.fn(async (_a: unknown) => ({ id: "ops_1" }));
+/** The payment the door's real eligibility reads: a refundable card payment unless a test says otherwise. */
+const doorPayment = jest.fn(async (_a: unknown): Promise<unknown> => ({
+  paymentStatus: "SUCCEEDED",
+  paymentIntent: "order_card_1",
+  amountPaise: 250_000,
+  originalAmountPaise: 250_000,
+  refunds: [],
+  disputes: [],
+  creditUsages: [],
+}));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { opsActionLog: { create: (a: unknown) => opsLog(a) } },
+  default: {
+    opsActionLog: { create: (a: unknown) => opsLog(a) },
+    refund: { findUnique: async () => null },
+    payment: { findUnique: (a: unknown) => doorPayment(a) },
+  },
 }));
 
 import { NextRequest } from "next/server";
 import { POST } from "../../app/api/admin/refunds/route";
+import { refundDoorRefusal } from "../../lib/backoffice/refund-eligibility";
 
 const { RefundValidationError, RefundGatewayError } = jest.requireMock(
   "../../lib/payments/operations/refund",
@@ -139,6 +161,29 @@ describe("the door's own guards", () => {
     expect(opsLog).toHaveBeenCalledTimes(1);
   });
 
+  it("leaves the seat decision to the rail, with or without an amount", async () => {
+    refundPayment.mockResolvedValue({ refundId: "rfnd_1" });
+
+    await POST(refundRequest({ ...SINGLE, amountPaise: 10_000 }), ROUTE);
+    await POST(
+      refundRequest(
+        { ...SINGLE, paymentId: "pay_row_2" },
+        "admin-refund-key-0002",
+      ),
+      ROUTE,
+    );
+
+    for (const call of [1, 2]) {
+      expect(refundPayment).toHaveBeenNthCalledWith(
+        call,
+        expect.objectContaining({ keepSeatIfPartial: true }),
+      );
+      expect(refundPayment.mock.calls[call - 1][0]).not.toHaveProperty(
+        "keepSeat",
+      );
+    }
+  });
+
   it("a replay answers the first refund; the same key on another payment does not collide", async () => {
     refundPayment.mockResolvedValue({ refundId: "rfnd_1" });
 
@@ -153,6 +198,53 @@ describe("the door's own guards", () => {
     );
     expect(keys[0]).toBe(keys[1]);
     expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it("refuses a price-free seat before the writer, with the issue door's code", async () => {
+    doorPayment.mockResolvedValueOnce({
+      paymentStatus: "SUCCEEDED",
+      paymentIntent: "free_seat_1",
+      amountPaise: 0,
+      originalAmountPaise: 0,
+      refunds: [],
+      disputes: [],
+      creditUsages: [],
+    });
+
+    const res = await POST(refundRequest(SINGLE), ROUTE);
+
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("PRICE_FREE_PAYMENT");
+    expect(refundPayment).not.toHaveBeenCalled();
+  });
+
+  it("lets a 100% discount booking through as a ₹0 refund the writer ends", async () => {
+    refundPayment.mockResolvedValue({ refundId: "rfnd_1" });
+    const discounted = {
+      paymentStatus: "SUCCEEDED",
+      paymentIntent: "free_discount_1",
+      amountPaise: 0,
+      originalAmountPaise: 250_000,
+      refunds: [],
+      disputes: [],
+      creditUsages: [],
+    };
+    mockRefundable.mockResolvedValueOnce(0).mockResolvedValueOnce(0);
+    // Read by the eligibility check when pricing and when running, then by the ₹0 rail check.
+    doorPayment
+      .mockResolvedValueOnce(discounted)
+      .mockResolvedValueOnce(discounted)
+      .mockResolvedValueOnce(discounted);
+
+    const res = await POST(refundRequest(SINGLE), ROUTE);
+
+    expect(res.status).toBe(200);
+    expect(refundPayment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        paymentId: "pay_row_1",
+        amountPaise: undefined,
+      }),
+    );
   });
 
   it("rejects a reason shorter than five characters", async () => {
@@ -305,5 +397,44 @@ describe("a whole-event refund a held refund marker refuses", () => {
       error:
         "Seat payment pay_seat_1 has a refund still owed from another action (occ:occ-1:pay:pay_seat_1); settle it from Refunds → Needs human, then run this again.",
     });
+  });
+});
+
+describe("the credits rail's door rule", () => {
+  const credit = (over: Record<string, unknown>) => ({
+    paymentStatus: "SUCCEEDED" as const,
+    paymentIntent: "free_1",
+    amountPaise: 0,
+    originalAmountPaise: 50_000,
+    refunds: [] as { amountPaise: number; status: string }[],
+    disputes: [],
+    creditUsages: [] as { amountPaise: number }[],
+    ...over,
+  });
+
+  it("opens a 100% discount once, and refuses only a spent credit that all came back", () => {
+    expect(refundDoorRefusal(credit({}))).toBeNull();
+    expect(
+      refundDoorRefusal(
+        credit({ refunds: [{ amountPaise: 0, status: "SUCCEEDED" }] }),
+      ),
+    ).toEqual({
+      code: "ALREADY_FULLY_REFUNDED",
+      message: "This booking was already ended, so nothing is left to refund.",
+    });
+    expect(
+      refundDoorRefusal(credit({ creditUsages: [{ amountPaise: 50_000 }] })),
+    ).toBeNull();
+    expect(
+      refundDoorRefusal(credit({ creditUsages: [{ amountPaise: 0 }] })),
+    ).toEqual({
+      code: "ALREADY_FULLY_REFUNDED",
+      message: "The credits behind this booking were already returned.",
+    });
+    expect(refundDoorRefusal(credit({ originalAmountPaise: 0 }))).toMatchObject(
+      {
+        code: "PRICE_FREE_PAYMENT",
+      },
+    );
   });
 });

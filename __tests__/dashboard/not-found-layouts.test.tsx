@@ -20,19 +20,23 @@ jest.mock("react", () => ({
   cache: <T,>(fn: T) => fn,
 }));
 jest.mock("next/navigation", () => ({ notFound: () => mockNotFound() }));
+// The viewer-zone wrapper reads the session; these layouts are tested for their 404 alone.
+jest.mock("@/app/support/_components/ViewerZone", () => ({
+  ViewerZone: ({ children }: { children: unknown }) => children,
+}));
 jest.mock("@/lib/auth-guard", () => ({
   requireOnboarded: () => mockRequireOnboarded(),
 }));
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantProfile: {
+    expertProfile: {
       findUnique: (args: unknown) => mockConsultantProfile(args),
     },
-    consulteeProfile: {
+    learnerProfile: {
       findUnique: (args: unknown) => mockConsulteeProfile(args),
     },
-    membership: { count: () => mockWorkspaceCount() },
+    orgMembership: { count: () => mockWorkspaceCount() },
   },
 }));
 jest.mock("@/lib/data/org-details-server", () => ({
@@ -68,7 +72,7 @@ async function load(dir: string) {
   return mod.default as (props: LayoutProps) => Promise<unknown>;
 }
 
-const OWNER = { id: "u1", role: "CONSULTEE", orgWorkspaceProfileId: "w1" };
+const OWNER = { id: "u1", role: "LEARNER", orgWorkspaceProfileId: "w1" };
 
 const SEGMENTS = [
   {
@@ -76,12 +80,12 @@ const SEGMENTS = [
     param: "consultantId",
     arrange: () => {
       mockRequireOnboarded.mockResolvedValue({
-        user: { ...OWNER, role: "CONSULTANT", consultantProfileId: "real" },
+        user: { ...OWNER, role: "CONSULTANT", expertProfileId: "real" },
       });
     },
     arrangeForeign: () => {
       mockRequireOnboarded.mockResolvedValue({
-        user: { ...OWNER, consultantProfileId: "mine" },
+        user: { ...OWNER, expertProfileId: "mine" },
       });
     },
   },
@@ -90,12 +94,12 @@ const SEGMENTS = [
     param: "consulteeId",
     arrange: () => {
       mockRequireOnboarded.mockResolvedValue({
-        user: { ...OWNER, consulteeProfileId: "real" },
+        user: { ...OWNER, learnerProfileId: "real" },
       });
     },
     arrangeForeign: () => {
       mockRequireOnboarded.mockResolvedValue({
-        user: { ...OWNER, consulteeProfileId: "mine" },
+        user: { ...OWNER, learnerProfileId: "mine" },
       });
     },
   },
@@ -203,7 +207,7 @@ describe("dashboard role roots 404 from their layout", () => {
     ["app/dashboard/consultee/[consulteeId]", "consulteeId"],
   ])("%s answers an owner from the session alone", async (dir, param) => {
     mockRequireOnboarded.mockResolvedValue({
-      user: { ...OWNER, consultantProfileId: "c1", consulteeProfileId: "e1" },
+      user: { ...OWNER, expertProfileId: "c1", learnerProfileId: "e1" },
     });
     const Layout = await load(dir);
     await expect(

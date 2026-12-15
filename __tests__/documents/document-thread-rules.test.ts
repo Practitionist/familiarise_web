@@ -18,7 +18,7 @@ function row(partial: Partial<ThreadRow> & { id: string }): ThreadRow {
   return {
     rootDocumentId: null,
     versionNo: 1,
-    uploadedByRole: "CONSULTEE",
+    uploadedByRole: "LEARNER",
     originalName: `${partial.id}.pdf`,
     mimeType: "application/pdf",
     fileSize: 1000,
@@ -135,12 +135,12 @@ describe("server-built document threads", () => {
           id: "x",
           rootDocumentId: "r",
           versionNo: 2,
-          uploadedByRole: "CONSULTANT",
+          uploadedByRole: "EXPERT",
           reviewStatus: "APPROVED",
         }),
         row({ id: "v3", rootDocumentId: "r", versionNo: 3 }),
       ],
-      { viewerRole: "learner", writable: true },
+      { viewerRole: "learner", writable: true, withdrawable: true },
     );
     expect(thread).toMatchObject({
       status: "WAITING_FOR_EXPERT",
@@ -165,16 +165,19 @@ describe("server-built document threads", () => {
     const [expert] = buildThreadViews(rows, {
       viewerRole: "expert",
       writable: true,
+      withdrawable: true,
     });
     expect(expert!.allowedActions).toEqual(["review"]);
     const [learner] = buildThreadViews(rows, {
       viewerRole: "learner",
       writable: true,
+      withdrawable: true,
     });
     expect(learner!.allowedActions).toEqual(["request_removal"]);
     const [closed] = buildThreadViews(rows, {
       viewerRole: "expert",
       writable: false,
+      withdrawable: false,
     });
     expect(closed!.allowedActions).toEqual([]);
   });
@@ -184,11 +187,11 @@ describe("server-built document threads", () => {
       [
         row({
           id: "s",
-          uploadedByRole: "CONSULTANT",
+          uploadedByRole: "EXPERT",
           reviewStatus: "APPROVED",
         }),
       ],
-      { viewerRole: "expert", writable: true },
+      { viewerRole: "expert", writable: true, withdrawable: true },
     );
     expect(shared).toMatchObject({
       kind: "shared",
@@ -206,7 +209,7 @@ describe("server-built document threads", () => {
           removalRequestedAt: daysAgo(1),
         }),
       ],
-      { viewerRole: "learner", writable: true },
+      { viewerRole: "learner", writable: true, withdrawable: true },
     );
     expect(thread!.banner.kind).toBe("REMOVAL_REQUESTED");
     expect(thread!.allowedActions).not.toContain("request_removal");
@@ -215,7 +218,7 @@ describe("server-built document threads", () => {
 
 describe("learner version slot under the booking lock", () => {
   async function learnerSlot(
-    rootRole: "CONSULTEE" | "CONSULTANT",
+    rootRole: "LEARNER" | "EXPERT",
     live: { uploadedByRole: string; reviewStatus: string; versionNo: number }[],
   ) {
     const tx = {
@@ -223,7 +226,7 @@ describe("learner version slot under the booking lock", () => {
         findFirst: jest.fn().mockResolvedValue({
           id: "v-latest",
           rootDocumentId: "root-1",
-          uploadedByRole: "CONSULTEE",
+          uploadedByRole: "LEARNER",
           rootDocument: { uploadedByRole: rootRole },
         }),
         findMany: jest.fn().mockResolvedValue(live),
@@ -236,16 +239,16 @@ describe("learner version slot under the booking lock", () => {
     return resolveDocumentThreadSlot(tx as never, {
       appointmentId: "apt-1",
       parentDocumentId: "v-latest",
-      uploadedByRole: "CONSULTEE",
+      uploadedByRole: "LEARNER",
     });
   }
   const learner = (versionNo: number, reviewStatus = "NEEDS_REVISION") => ({
-    uploadedByRole: "CONSULTEE",
+    uploadedByRole: "LEARNER",
     reviewStatus,
     versionNo,
   });
   const reply = (versionNo: number) => ({
-    uploadedByRole: "CONSULTANT",
+    uploadedByRole: "EXPERT",
     reviewStatus: "APPROVED",
     versionNo,
   });
@@ -258,23 +261,23 @@ describe("learner version slot under the booking lock", () => {
     "refuses a version while the latest learner row is %s",
     async (s, code) => {
       await expect(
-        learnerSlot("CONSULTEE", [learner(1), reply(2), learner(3, s)]),
+        learnerSlot("LEARNER", [learner(1), reply(2), learner(3, s)]),
       ).rejects.toMatchObject({ code });
     },
   );
 
   it("refuses versions on a shared file and caps learner versions at 10, not counting replies", async () => {
-    await expect(learnerSlot("CONSULTANT", [reply(1)])).rejects.toMatchObject({
+    await expect(learnerSlot("EXPERT", [reply(1)])).rejects.toMatchObject({
       code: "THREAD_CLOSED",
     });
     const ten = Array.from({ length: 10 }, (_, i) => learner(i * 2 + 1));
     await expect(
-      learnerSlot("CONSULTEE", [...ten, reply(2)]),
+      learnerSlot("LEARNER", [...ten, reply(2)]),
     ).rejects.toMatchObject({ code: "VERSION_LIMIT_REACHED" });
     const nine = Array.from({ length: 9 }, (_, i) => learner(i * 2 + 1));
     const replies = Array.from({ length: 8 }, (_, i) => reply(i * 2 + 2));
     await expect(
-      learnerSlot("CONSULTEE", [...nine, ...replies]),
+      learnerSlot("LEARNER", [...nine, ...replies]),
     ).resolves.toEqual({ rootDocumentId: "root-1", versionNo: 18 });
   });
 });

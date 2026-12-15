@@ -16,7 +16,7 @@ import type {
 
 // Collaborator shape returned by the events API
 interface ConsulteeCollaborator {
-  consultantProfile: {
+  expertProfile: {
     user: { id: string; name: string; image: string | null };
   } | null;
   role: string;

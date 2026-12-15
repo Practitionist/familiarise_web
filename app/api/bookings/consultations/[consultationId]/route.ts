@@ -1,3 +1,5 @@
+import { withPlanCurrency } from "@/lib/payments/settlement-currency";
+import { readJsonBody } from "@/lib/api/parse";
 import * as Sentry from "@sentry/nextjs";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import { assertNoLiveCheckoutHold } from "@/lib/booking/request-cohort";
@@ -27,9 +29,12 @@ import {
   unlockApproval,
 } from "@/utils/appointmentlock";
 import { transitionConsultationRequest } from "@/lib/booking/transitions";
+import { assertUnpaidApprovalVerified } from "@/lib/booking/approval-verification";
+import { agreedConsultationPricePaise } from "@/lib/booking/sold-terms";
 import { flushBackupInterestNotices } from "@/lib/booking/backup-interest";
 import {
   APPROVAL_STATUSES_DETAIL_ONLY,
+  approvalLockRefusal,
   refuseMalformedEventId,
   NOT_BEING_MOVED,
   assertNotBeingMoved,
@@ -40,6 +45,8 @@ import {
   HOST_PROFILE_SELECT,
   PARTY_PROFILE_SELECT,
   PARTY_USER_SELECT,
+  isStaffNonParty,
+  publicRequester,
 } from "@/lib/booking/list-selects";
 import { applyRateLimit, eventMutationLimiter } from "@/lib/rate-limit";
 import {
@@ -47,6 +54,7 @@ import {
   stampRejectionRefundOwed,
 } from "@/lib/booking/rejection-refund";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
+import { platformCancelDoorRefusal } from "@/lib/booking/platform-cancel";
 import {
   requireApiAuth,
   isPrivileged,
@@ -75,7 +83,7 @@ export async function GET(
       include: {
         consultationPlan: {
           include: {
-            consultantProfile: HOST_PROFILE_SELECT,
+            expertProfile: HOST_PROFILE_SELECT,
           },
         },
         requestedBy: {
@@ -100,14 +108,13 @@ export async function GET(
 
     // Check authorization: must be a participant or privileged
     const consultantProfileId =
-      consultationData.consultationPlan?.consultantProfile?.id;
-    const consulteeProfileId = consultationData.requestedBy?.id;
+      consultationData.consultationPlan?.expertProfile?.id;
+    const learnerProfileId = consultationData.requestedBy?.id;
     const isConsultant =
       !!consultantProfileId &&
-      consultantProfileId === session.user.consultantProfileId;
+      consultantProfileId === session.user.expertProfileId;
     const isConsultee =
-      !!consulteeProfileId &&
-      consulteeProfileId === session.user.consulteeProfileId;
+      !!learnerProfileId && learnerProfileId === session.user.learnerProfileId;
     const isParticipant = isConsultant || isConsultee;
 
     if (!isPrivileged(session.user.role) && !isParticipant) {
@@ -116,7 +123,13 @@ export async function GET(
       );
     }
 
-    return NextResponse.json({ data: consultationData }, { status: 200 });
+    const data = isStaffNonParty(session.user.role, isParticipant)
+      ? {
+          ...consultationData,
+          requestedBy: publicRequester(consultationData.requestedBy),
+        }
+      : consultationData;
+    return NextResponse.json({ data: withPlanCurrency(data) }, { status: 200 });
   } catch (error) {
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -192,7 +205,9 @@ export async function PATCH(
     const rl = await applyRateLimit(eventMutationLimiter, session.user.id);
     if (rl) return rl;
 
-    const body = await request.json();
+    const read = await readJsonBody(request);
+    if (read.error) return read.error;
+    const body = read.body;
     const { consultationId } = await params;
     const malformedId = refuseMalformedEventId(consultationId);
     if (malformedId) return malformedId;
@@ -217,7 +232,7 @@ export async function PATCH(
       include: {
         consultationPlan: {
           include: {
-            consultantProfile: PARTY_PROFILE_SELECT,
+            expertProfile: PARTY_PROFILE_SELECT,
           },
         },
         requestedBy: {
@@ -235,7 +250,7 @@ export async function PATCH(
       );
     }
 
-    if (!existingConsultation.consultationPlan?.consultantProfile?.user?.id) {
+    if (!existingConsultation.consultationPlan?.expertProfile?.user?.id) {
       return NextResponse.json(
         { error: "Invalid consultation: missing consultant information" },
         { status: 400 },
@@ -251,12 +266,12 @@ export async function PATCH(
 
     // Check authorization: must be a participant or privileged
     const isConsultant =
-      !!existingConsultation.consultationPlan?.consultantProfile?.id &&
-      existingConsultation.consultationPlan.consultantProfile.id ===
-        session.user.consultantProfileId;
+      !!existingConsultation.consultationPlan?.expertProfile?.id &&
+      existingConsultation.consultationPlan.expertProfile.id ===
+        session.user.expertProfileId;
     const isConsultee =
       !!existingConsultation.requestedById &&
-      existingConsultation.requestedById === session.user.consulteeProfileId;
+      existingConsultation.requestedById === session.user.learnerProfileId;
     const isParticipant = isConsultant || isConsultee;
 
     if (!isPrivileged(session.user.role) && !isParticipant) {
@@ -265,9 +280,16 @@ export async function PATCH(
       );
     }
 
+    // An operator who is not a party answers requests only through the staff door.
+    const doorRefusal = platformCancelDoorRefusal(request, {
+      privileged: isPrivileged(session.user.role),
+      party: isParticipant,
+    });
+    if (doorRefusal) return doorRefusal;
+
     if (
       APPROVAL_STATUSES_DETAIL_ONLY.has(status) &&
-      existingConsultation.consultationPlan.consultantProfile.user.id ===
+      existingConsultation.consultationPlan.expertProfile.user.id ===
         existingConsultation.requestedBy.user.id &&
       !isPrivileged(session.user.role)
     ) {
@@ -294,13 +316,7 @@ export async function PATCH(
           APPROVAL_LOCK_TTL_MS,
         ); // #1319 — must outlive the 30 s tx
       } catch (error) {
-        return NextResponse.json(
-          {
-            error:
-              error instanceof Error ? error.message : "Failed to acquire lock",
-          },
-          { status: 409 }, // Conflict - another approval in progress
-        );
+        return approvalLockRefusal(error);
       }
     }
 
@@ -318,7 +334,7 @@ export async function PATCH(
               include: {
                 consultationPlan: {
                   include: {
-                    consultantProfile: PARTY_PROFILE_SELECT,
+                    expertProfile: PARTY_PROFILE_SELECT,
                   },
                 },
                 requestedBy: {
@@ -362,6 +378,11 @@ export async function PATCH(
             }
 
             if (status === AppointmentStatus.APPROVED) {
+              await assertUnpaidApprovalVerified(
+                tx,
+                "consultation",
+                consultationId,
+              );
               // The buyer's own checkout is not a request to answer yet.
               await assertNoLiveCheckoutHold(
                 tx,
@@ -384,7 +405,7 @@ export async function PATCH(
                   include: {
                     consultationPlan: {
                       include: {
-                        consultantProfile: PARTY_PROFILE_SELECT,
+                        expertProfile: PARTY_PROFILE_SELECT,
                       },
                     },
                     requestedBy: {
@@ -412,6 +433,7 @@ export async function PATCH(
                   await tx.appointmentOccurrence.updateMany({
                     where: {
                       appointmentId: consultation.appointment.id,
+                      deletedAt: null,
                       completionStatus: "SCHEDULED",
                     },
                     data: { isTentative: false },
@@ -443,6 +465,15 @@ export async function PATCH(
                   select: { startsAt: true },
                 });
                 assertUnpaidApprovalFits(firstSession?.startsAt);
+                // An unanswered request stops holding its time by the clock
+                // while it is still PENDING, and this approval makes it hold
+                // that time again: only while nobody else has taken it.
+                if (currentConsultation.appointment) {
+                  await assertHeldTimesStillFree(
+                    tx,
+                    currentConsultation.appointment.id,
+                  );
+                }
                 await transitionConsultationRequest(tx, {
                   where: { id: consultationId, ...NOT_BEING_MOVED },
                   to: AppointmentStatus.APPROVED_PENDING_PAYMENT,
@@ -453,7 +484,7 @@ export async function PATCH(
                     include: {
                       consultationPlan: {
                         include: {
-                          consultantProfile: PARTY_PROFILE_SELECT,
+                          expertProfile: PARTY_PROFILE_SELECT,
                         },
                       },
                       requestedBy: {
@@ -515,7 +546,7 @@ export async function PATCH(
                 ? await stampRejectionRefundOwed(tx, {
                     kind: "consultation",
                     requestId: consultationId,
-                    actor: isConsultant ? "CONSULTANT" : "PLATFORM",
+                    actor: isConsultant ? "EXPERT" : "PLATFORM",
                   })
                 : null;
             const consultation = await tx.consultation.findUniqueOrThrow({
@@ -523,7 +554,7 @@ export async function PATCH(
               include: {
                 consultationPlan: {
                   include: {
-                    consultantProfile: PARTY_PROFILE_SELECT,
+                    expertProfile: PARTY_PROFILE_SELECT,
                   },
                 },
                 requestedBy: {
@@ -567,7 +598,7 @@ export async function PATCH(
         !result.data.pendingPaymentUrl;
       if (result.duplicate && !needsLinkRetry) {
         return NextResponse.json({
-          data: result.data,
+          data: withPlanCurrency(result.data),
           message: result.message,
         });
       }
@@ -584,7 +615,7 @@ export async function PATCH(
               kind: "consultation",
               requestId: consultationId,
               initiatedByUserId: session.user.id,
-              actor: isConsultant ? "CONSULTANT" : "PLATFORM",
+              actor: isConsultant ? "EXPERT" : "PLATFORM",
               plan: ("rejectionPlan" in result && result.rejectionPlan) || null,
             })
           : null;
@@ -613,7 +644,7 @@ export async function PATCH(
         if (mint.status === "lapsed") {
           return NextResponse.json(
             {
-              data: result.data,
+              data: withPlanCurrency(result.data),
               error: mint.message,
               requiresPayment: true,
               paymentUrl: null,
@@ -628,7 +659,11 @@ export async function PATCH(
             : null;
         if (conflict) {
           return NextResponse.json(
-            { data: result.data, error: conflict.message, code: conflict.code },
+            {
+              data: withPlanCurrency(result.data),
+              error: conflict.message,
+              code: conflict.code,
+            },
             { status: 409 },
           );
         }
@@ -636,7 +671,7 @@ export async function PATCH(
         if (mint.status === "mint_failed") {
           return NextResponse.json(
             {
-              data: result.data,
+              data: withPlanCurrency(result.data),
               error:
                 "The approval was recorded, but generating the payment link failed. Approve again to retry generating the link.",
               requiresPayment: true,
@@ -661,7 +696,7 @@ export async function PATCH(
         try {
           const consultationData = result.data;
           const consultantUserId =
-            consultationData.consultationPlan?.consultantProfile?.userId;
+            consultationData.consultationPlan?.expertProfile?.userId;
           const consulteeUserId = consultationData.requestedBy?.userId;
 
           if (consultantUserId && consulteeUserId) {
@@ -701,18 +736,21 @@ export async function PATCH(
       // Return success response
       return NextResponse.json({
         ...result,
+        data: withPlanCurrency(result.data),
         ...mintedLink,
         refund: rejectionRefund,
       });
     } catch (error) {
-      console.error(
-        "Transaction error:",
-        error instanceof Error ? error.message : "Unknown error",
-      );
-      Sentry.captureException(
-        error instanceof Error ? error : new Error(String(error)),
-        { tags: { subsystem: "bookings" } },
-      );
+      if (!isTypedRefusal(error)) {
+        console.error(
+          "Transaction error:",
+          error instanceof Error ? error.message : "Unknown error",
+        );
+        Sentry.captureException(
+          error instanceof Error ? error : new Error(String(error)),
+          { tags: { subsystem: "bookings" } },
+        );
+      }
       throw error;
     } finally {
       // LAYER 1: Always release lock
@@ -759,6 +797,17 @@ export async function PATCH(
   }
 }
 
+/** The refusals the PATCH catch answers as 409s; they are outcomes, not faults to capture. */
+function isTypedRefusal(error: unknown): boolean {
+  return (
+    error instanceof ApprovalLockLostError ||
+    error instanceof IllegalTransitionError ||
+    error instanceof PaidWithoutAppointmentError ||
+    error instanceof BookingRuleError ||
+    isExclusionViolation(error)
+  );
+}
+
 // #1169 PR 2 — thrown inside the approval transaction so the APPROVED
 // transition rolls back; mapped to a 409 that names the reconciliation path.
 class PaidWithoutAppointmentError extends Error {
@@ -799,11 +848,11 @@ async function checkConsultationPayment(
     where: { id: consultationId },
     include: {
       consultationPlan: {
-        select: { price: true },
+        select: { pricePaise: true },
       },
       appointment: {
         include: {
-          payment: {
+          payments: {
             where: {
               paymentStatus: PaymentStatus.SUCCEEDED,
             },
@@ -814,13 +863,14 @@ async function checkConsultationPayment(
   });
 
   if (
-    consultation?.consultationPlan?.price === 0 &&
+    consultation &&
+    agreedConsultationPricePaise(consultation) === 0 &&
     Boolean(consultation.appointment)
   ) {
     return true;
   }
 
-  return (consultation?.appointment?.payment?.length ?? 0) > 0;
+  return (consultation?.appointment?.payments?.length ?? 0) > 0;
 }
 
 // (removed) createAppointmentForConsultation — #1169 PR 2 / CORE-3.

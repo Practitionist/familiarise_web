@@ -15,7 +15,7 @@ const subscription = (plan: Record<string, unknown>) =>
       id: "plan",
       title: "Plan",
       status: "PUBLISHED",
-      price: 1_560_000,
+      pricePaise: 1_560_000,
       priceCurrency: "INR",
       sessionsPerWeek: 3,
       sessionDurationInHours: 1,

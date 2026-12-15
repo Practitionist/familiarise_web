@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * #705 — writing a review from the CONSULTANT's profile, which is where the
+ * Writing a review from the CONSULTANT's profile, which is where the
  * review lives and where you read the others.
  *
  * A client island on purpose. The expert profile is statically cached (ISR plus
@@ -13,38 +13,31 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
-import { throwSupportError } from "@/lib/support/error-copy";
-import { ReviewComposer, type ExistingReview } from "./ReviewComposer";
-
-interface ReviewableSession {
-  appointmentId: string;
-  consultantName: string | null;
-  title: string;
-  heldAt: string | null;
-  existingReview: ExistingReview | null;
-}
+import { useSession } from "@/lib/auth-client";
+import { ReviewComposer } from "./ReviewComposer";
+import { fetchReviewableSessions } from "./reviewable-sessions";
 
 export function ProfileReviewComposer({
-  consultantProfileId,
+  expertProfileId: consultantProfileId,
   consultantName,
-}: Readonly<{ consultantProfileId: string; consultantName: string | null }>) {
-  const queryKey = ["reviewable-for-consultant", consultantProfileId] as const;
+}: Readonly<{ expertProfileId: string; consultantName: string | null }>) {
+  const { data: authSession, isPending: sessionPending } = useSession();
+  const viewerId = authSession?.user?.id ?? null;
+  // Keyed by viewer so a sign-out and sign-in on one tab never reuses another account's answer.
+  const queryKey = [
+    "reviewable-for-consultant",
+    consultantProfileId,
+    viewerId,
+  ] as const;
 
   const { data, isError, isLoading, refetch } = useQuery({
     queryKey,
-    // Signed-out visitors are the common case on a public profile; a 401 is an
-    // answer ("nothing to offer"), not a failure worth retrying or shouting
-    // about.
+    // Signed-out visitors are the common case on a public profile: never ask.
+    enabled: !!viewerId && !sessionPending,
+    // A 401 from an expired cookie is still an answer ("nothing to offer").
     retry: false,
-    queryFn: async (): Promise<ReviewableSession[]> => {
-      const res = await fetch(
-        `/api/user/reviews/reviewable-sessions?consultantProfileId=${encodeURIComponent(consultantProfileId)}`,
-      );
-      if (res.status === 401) return [];
-      if (!res.ok) await throwSupportError(res, "review eligibility");
-      const { data } = await res.json();
-      return data as ReviewableSession[];
-    },
+    queryFn: () =>
+      fetchReviewableSessions({ expertProfileId: consultantProfileId }),
   });
 
   // A failed check is NOT "you may not review". Rendering nothing for both is
@@ -82,6 +75,7 @@ export function ProfileReviewComposer({
           consultantName={consultantName ?? session.consultantName}
           contextLine={session.title}
           existing={session.existingReview}
+          profileIsPublic={session.profileIsPublic}
           invalidateKeys={[queryKey]}
         />
       </div>

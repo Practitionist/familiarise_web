@@ -3,7 +3,8 @@
  * Razorpay order for one paid digital product. The capture settles it through
  * handleDigitalProductPurchaseSuccess, idempotent per gatewayOrderId.
  */
-import { NextResponse } from "next/server";
+import { refusalJson } from "@/lib/errors/refusal-json";
+import { NextResponse, type NextRequest } from "next/server";
 import type { z } from "zod";
 import prisma from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth-helpers";
@@ -13,7 +14,7 @@ import {
   createRazorpayOrder,
 } from "@/lib/payments/core/razorpay";
 import { savedCardCustomerId } from "@/lib/payments/core/saved-card-customer";
-import { deriveDigitalProductChargeForBuyer } from "@/lib/payments/pricing/digital-product-price";
+import { deriveDigitalProductCharge } from "@/lib/payments/pricing/digital-product-price";
 import type { digitalProductChargeNotesSchema } from "@/lib/payments/webhooks/digital-product-purchase";
 import { ownProductNotice } from "@/lib/digital-products/constants";
 import {
@@ -25,10 +26,18 @@ import {
   DigitalProductPurchaseInProgressError,
   lockDigitalProductPurchase,
 } from "@/utils/appointmentlock";
+import { reportSentryError } from "@/lib/observability/report";
+import { parseRequestBody } from "@/lib/api/parse";
+import { purchaseDigitalProductSchema } from "@/schemas/digital-products";
+import {
+  EXPERT_VIA_COOKIE,
+  parseViaToken,
+} from "@/lib/referrals/attribution-token-shape";
+import { resolveExpertSource } from "@/lib/referrals/attribution";
 
 type RouteParams = { params: Promise<{ productId: string }> };
 
-export async function POST(_request: Request, { params }: RouteParams) {
+export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
     const auth = await requireApiAuth();
     if (auth.error) return auth.error;
@@ -59,14 +68,31 @@ export async function POST(_request: Request, { params }: RouteParams) {
         { status: 409 },
       );
     }
+    const acknowledged = parseRequestBody(
+      purchaseDigitalProductSchema,
+      await request.json().catch(() => null),
+      "Tick the box to confirm the refund window ends when you first play or download a file.",
+      { code: "REFUND_ACK_REQUIRED" },
+    );
+    if (acknowledged.error) return acknowledged.error;
+    // The buyer's acknowledgement is stored on the purchase this request creates; a resumed order keeps its own.
+    const acknowledgedAt = new Date();
 
     // Resolved before the lock so a slow Customer call holds nothing.
-    const [customerId, { buyerCountry, derived }] = await Promise.all([
+    const sellerProfileId = sale.product.expertProfileId;
+    const [customerId, derived, attributionSource] = await Promise.all([
       savedCardCustomerId(buyerId),
-      deriveDigitalProductChargeForBuyer({
-        pricePaise: sale.product.pricePaise,
-        buyerId,
-      }),
+      deriveDigitalProductCharge(sale.product.pricePaise),
+      // An expert's product takes the own-link fee for a buyer the expert brought; an organisation's keeps its rate card.
+      sellerProfileId
+        ? resolveExpertSource(prisma, {
+            buyerUserId: buyerId,
+            expertProfileId: sellerProfileId,
+            viaToken: parseViaToken(
+              request.cookies.get(EXPERT_VIA_COOKIE)?.value,
+            ),
+          }).then((source) => source ?? "MARKETPLACE")
+        : null,
     ]);
 
     // Read, mint and create under one lock so a second caller resumes, never re-mints.
@@ -86,7 +112,10 @@ export async function POST(_request: Request, { params }: RouteParams) {
           }),
         ]);
         if (owned) return { kind: "owned" as const };
-        if (pending?.gatewayOrderId) {
+        if (
+          pending?.gatewayOrderId &&
+          Number(pending.amountPaise) === derived.amount
+        ) {
           return {
             kind: "resumed" as const,
             purchaseId: pending.id,
@@ -94,6 +123,22 @@ export async function POST(_request: Request, { params }: RouteParams) {
             amount: pending.amountPaise,
             currency: "INR",
           };
+        }
+        if (pending?.gatewayOrderId) {
+          // The price moved since this order was minted: retire it, then mint at today's price.
+          const superseded = await prisma.digitalProductPurchase.updateMany({
+            where: { id: pending.id, status: "PENDING" },
+            data: { status: "FAILED" },
+          });
+          if (
+            superseded.count === 0 &&
+            (await prisma.digitalProductPurchase.findFirst({
+              where: { productId, buyerId, status: "SUCCEEDED" },
+              select: { id: true },
+            }))
+          ) {
+            return { kind: "owned" as const };
+          }
         }
 
         // The capture handler splits the charge from these; they sum to `amount`.
@@ -103,7 +148,7 @@ export async function POST(_request: Request, { params }: RouteParams) {
           userId: buyerId,
           originalAmountPaise: String(derived.originalAmount),
           taxAmountPaise: String(derived.taxAmount),
-          buyerCountry,
+          gstRegime: derived.gstRegime,
         };
         const order = await createRazorpayOrder({
           amount: derived.amount,
@@ -114,16 +159,50 @@ export async function POST(_request: Request, { params }: RouteParams) {
         });
 
         try {
-          const purchase = await prisma.digitalProductPurchase.create({
-            data: {
-              productId,
-              buyerId,
-              gatewayOrderId: order.id,
-              amountPaise: derived.amount,
-              status: "PENDING",
-            },
-            select: { id: true },
+          const purchase = await prisma.$transaction(async (tx) => {
+            // A same-value write that matches only while the product is for sale at the charged
+            // price; it locks the row that archive, take-down, delete and price edits write.
+            const forSale = await tx.digitalProduct.updateMany({
+              where: {
+                id: productId,
+                status: "PUBLISHED",
+                takenDownAt: null,
+                pricePaise: sale.product.pricePaise,
+              },
+              data: { status: "PUBLISHED" },
+            });
+            if (forSale.count === 0) {
+              const listed = await tx.digitalProduct.findFirst({
+                where: {
+                  id: productId,
+                  status: "PUBLISHED",
+                  takenDownAt: null,
+                },
+                select: { id: true },
+              });
+              return listed ? ("price_changed" as const) : null;
+            }
+            return tx.digitalProductPurchase.create({
+              data: {
+                productId,
+                buyerId,
+                gatewayOrderId: order.id,
+                amountPaise: derived.amount,
+                status: "PENDING",
+                refundWindowAcknowledgedAt: acknowledgedAt,
+                attributionSource,
+              },
+              select: { id: true },
+            });
           });
+          if (purchase === null || purchase === "price_changed") {
+            await cancelRazorpayOrder(order.id).catch((cancelError: unknown) =>
+              console.error("Failed to cancel stranded order:", cancelError),
+            );
+            return {
+              kind: purchase ?? ("not_for_sale" as const),
+            };
+          }
           return {
             kind: "minted" as const,
             purchaseId: purchase.id,
@@ -146,6 +225,22 @@ export async function POST(_request: Request, { params }: RouteParams) {
       },
     );
 
+    if (outcome.kind === "not_for_sale") {
+      return NextResponse.json(
+        { error: "This product is not available to buy", code: "NOT_FOR_SALE" },
+        { status: SALE_REFUSAL_STATUS.NOT_FOR_SALE },
+      );
+    }
+    if (outcome.kind === "price_changed") {
+      return NextResponse.json(
+        {
+          error:
+            "The price of this product just changed. Reload the page to see the new price.",
+          code: "PRICE_CHANGED",
+        },
+        { status: 409 },
+      );
+    }
     if (outcome.kind === "owned") {
       return NextResponse.json(
         { error: "You already own this product", code: "ALREADY_ENTITLED" },
@@ -167,7 +262,14 @@ export async function POST(_request: Request, { params }: RouteParams) {
         { status: error.httpStatus },
       );
     }
-    console.error("Error creating digital product purchase:", error);
+    // A set but unusable PLATFORM_GSTIN refuses pricing with a typed 503.
+    const refused = refusalJson(error);
+    if (refused) return refused;
+    reportSentryError(error, {
+      subsystem: "payments",
+      op: "digital-product.purchase",
+      expected: false,
+    });
     return NextResponse.json(
       { error: "Failed to start purchase" },
       { status: 500 },

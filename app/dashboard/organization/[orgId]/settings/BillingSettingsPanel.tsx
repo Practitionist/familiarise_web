@@ -38,13 +38,19 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 
-import { useRequireOrgAccess } from "../useOrgRole";
+import { useOrgRole, useRequireOrgAccess } from "../useOrgRole";
+import {
+  RegisteredAddressCard,
+  type RegisteredAddressTaxInfo,
+} from "./RegisteredAddressCard";
 
 interface BillingSettingsResponse {
   profile: {
     billingEmail: string | null;
     paymentTermsDays: number;
     version: number;
+    dataResidencyRegion: string;
+    taxInfo: RegisteredAddressTaxInfo | null;
   };
   billingAccount?: { fundingSource?: string | null } | null;
 }
@@ -59,6 +65,7 @@ export function BillingSettingsPanel({ orgId }: Readonly<{ orgId: string }>) {
   const { allowed } = useRequireOrgAccess(orgId, {
     permission: "billing.manage",
   });
+  const { can } = useOrgRole(orgId);
   const queryClient = useQueryClient();
 
   const { data, isLoading, isError } = useQuery({
@@ -72,11 +79,14 @@ export function BillingSettingsPanel({ orgId }: Readonly<{ orgId: string }>) {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
+  // Keyed on the stored values, so an address save that refetches the profile keeps unsaved edits here.
+  const storedEmail = data?.profile.billingEmail;
+  const storedTerms = data?.profile.paymentTermsDays;
   useEffect(() => {
-    if (!data) return;
-    setBillingEmail(data.profile.billingEmail ?? "");
-    setPaymentTermsDays(String(data.profile.paymentTermsDays));
-  }, [data]);
+    if (storedTerms === undefined) return;
+    setBillingEmail(storedEmail ?? "");
+    setPaymentTermsDays(String(storedTerms));
+  }, [storedEmail, storedTerms]);
 
   const mutation = useMutation({
     mutationFn: async () => {
@@ -149,6 +159,14 @@ export function BillingSettingsPanel({ orgId }: Readonly<{ orgId: string }>) {
         </CardContent>
       </Card>
 
+      <RegisteredAddressCard
+        orgId={orgId}
+        taxInfo={data.profile.taxInfo}
+        billedInIndia={data.profile.dataResidencyRegion === "IN"}
+        version={data.profile.version}
+        canEdit={can("settings.ownerFields")}
+      />
+
       {error && (
         <Alert variant="destructive">
           <AlertDescription>{error}</AlertDescription>
@@ -169,7 +187,7 @@ export function BillingSettingsPanel({ orgId }: Readonly<{ orgId: string }>) {
           onChange={(e) => setBillingEmail(e.target.value)}
         />
         <p className="text-xs text-muted-foreground">
-          Where invoices and dunning notices are sent.
+          Where invoices and overdue-payment reminders are sent.
         </p>
       </div>
 
@@ -184,7 +202,6 @@ export function BillingSettingsPanel({ orgId }: Readonly<{ orgId: string }>) {
           onChange={(e) => setPaymentTermsDays(e.target.value)}
         />
         <p className="text-xs text-muted-foreground">
-          India default is NET-60.{" "}
           {termsApply
             ? "Applies to invoices raised against this organization."
             : "This organization pre-funds or pays a flat fee, so invoice terms do not currently apply."}

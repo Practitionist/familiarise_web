@@ -1,7 +1,7 @@
 import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
 import { NextRequest, NextResponse } from "next/server";
-import { checkActiveAppointments } from "../../utils/consultant-appointments";
+import { checkActiveAppointments } from "@/lib/booking/active-appointments";
 
 import { getSession } from "@/lib/auth-server";
 /**
@@ -21,7 +21,7 @@ export async function GET(
     const { id: consultantId } = await params;
 
     // Verify the consultant exists
-    const consultant = await prisma.consultantProfile.findUnique({
+    const consultant = await prisma.expertProfile.findUnique({
       where: { id: consultantId },
       select: { id: true, userId: true, scheduleType: true },
     });
@@ -39,7 +39,11 @@ export async function GET(
     }
 
     // Check for active appointments using shared utility
-    const activeAppointments = await checkActiveAppointments(consultantId);
+    const activeAppointments = await checkActiveAppointments(
+      consultantId,
+      prisma,
+      "scheduleSwitch",
+    );
 
     if (activeAppointments.hasActive) {
       return NextResponse.json({

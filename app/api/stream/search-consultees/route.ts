@@ -1,10 +1,16 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "lib/prisma";
-import { liveParticipant } from "@/lib/booking/participants";
+import {
+  liveParticipant,
+  NOT_COLLABORATOR_ROW,
+} from "@/lib/booking/participants";
 
 import { getSession } from "@/lib/auth-server";
-import { dmEligibleStatusFilter } from "@/lib/stream/dm-eligibility-statuses";
+import {
+  dmEligibleStatusFilter,
+  excludeNonDmDirectBooking,
+} from "@/lib/stream/dm-eligibility-statuses";
 import { buildBookingOrgScopeWhere } from "@/lib/stream/event-channel-service";
 // See schemas/stream-search.ts for why the shape does not live here.
 import {
@@ -27,19 +33,19 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    // Capability, not UserRole (#org-appts): gate on owning a consultantProfile.
-    // An org EXPERT (whose top-level role may be CONSULTEE) legitimately searches
+    // Capability, not PlatformRole (#org-appts): gate on owning a consultantProfile.
+    // An org EXPERT (whose top-level role may be LEARNER) legitimately searches
     // the consultees they're delivering to; the old `role !== "CONSULTANT"` half
     // wrongly blocked them. The query is already scoped to their own profile id.
     // consultantProfileId is already on the session (customSession) — no re-query.
-    if (!session.user.consultantProfileId) {
+    if (!session.user.expertProfileId) {
       return NextResponse.json(
         { error: "Only consultants can search consultees" },
         { status: 403 },
       );
     }
 
-    const consultantProfileId = session.user.consultantProfileId;
+    const consultantProfileId = session.user.expertProfileId;
     const searchParams =
       req.nextUrl?.searchParams ?? new URL(req.url).searchParams;
     const searchTerm = searchParams.get("term")?.trim().toLowerCase() || "";
@@ -50,7 +56,7 @@ export async function GET(req: NextRequest) {
     );
     const subscriptionScopeWhere = buildBookingOrgScopeWhere(
       searchParams,
-      "subscriptionPlan",
+      "mentorshipPlan",
     );
     const webinarScopeWhere = buildBookingOrgScopeWhere(
       searchParams,
@@ -89,11 +95,12 @@ export async function GET(req: NextRequest) {
     const consultations = await prisma.consultation.findMany({
       where: {
         consultationPlan: {
-          consultantProfileId: consultantProfileId,
+          expertProfileId: consultantProfileId,
         },
         status: {
           ...dmEligibleStatusFilter(),
         },
+        ...excludeNonDmDirectBooking(),
         ...(userSearchWhere ? { requestedBy: { user: userSearchWhere } } : {}),
         ...(consultationScopeWhere ? { AND: [consultationScopeWhere] } : {}),
       },
@@ -136,14 +143,15 @@ export async function GET(req: NextRequest) {
     }
 
     // 2. Get consultees from active subscriptions
-    const subscriptions = await prisma.subscription.findMany({
+    const subscriptions = await prisma.mentorship.findMany({
       where: {
-        subscriptionPlan: {
-          consultantProfileId: consultantProfileId,
+        mentorshipPlan: {
+          expertProfileId: consultantProfileId,
         },
         status: {
           ...dmEligibleStatusFilter(),
         },
+        ...excludeNonDmDirectBooking(),
         ...(userSearchWhere ? { requestedBy: { user: userSearchWhere } } : {}),
         ...(subscriptionScopeWhere ? { AND: [subscriptionScopeWhere] } : {}),
       },
@@ -185,9 +193,10 @@ export async function GET(req: NextRequest) {
       }
     }
 
+    const liveSeat = { ...liveParticipant(), ...NOT_COLLABORATOR_ROW };
     const participantFilter = userSearchWhere
-      ? { ...liveParticipant(), user: userSearchWhere }
-      : liveParticipant();
+      ? { ...liveSeat, user: userSearchWhere }
+      : liveSeat;
 
     const eventInclude = {
       appointment: {
@@ -246,8 +255,8 @@ export async function GET(req: NextRequest) {
     // 3. Get attendees from webinars — everyone connected to a session slot.
     const webinars = await prisma.webinar.findMany({
       where: {
-        webinarPlan: { consultantProfileId },
-        status: { in: ["SCHEDULED", "IN_PROGRESS", "COMPLETED"] },
+        webinarPlan: { expertProfileId: consultantProfileId },
+        status: { in: ["SCHEDULED", "COMPLETED"] },
         ...(userSearchWhere
           ? { appointment: { participants: { some: participantFilter } } }
           : {}),
@@ -262,8 +271,8 @@ export async function GET(req: NextRequest) {
     // 4. Get attendees from classes — everyone connected to a session slot.
     const classes = await prisma.class.findMany({
       where: {
-        classPlan: { consultantProfileId },
-        status: { in: ["SCHEDULED", "IN_PROGRESS", "COMPLETED"] },
+        classPlan: { expertProfileId: consultantProfileId },
+        status: { in: ["SCHEDULED", "COMPLETED"] },
         ...(userSearchWhere
           ? { appointment: { participants: { some: participantFilter } } }
           : {}),

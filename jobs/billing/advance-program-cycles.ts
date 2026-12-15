@@ -28,6 +28,7 @@
 import prisma from "@/lib/prisma";
 import type { PrismaLike } from "@/lib/prisma";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
+import { formatAuditDate } from "@/lib/labels/org-labels";
 import { releaseSeatsForClosedAssignments } from "@/lib/api/organizations/seat-count";
 import {
   decideCycleTransition,
@@ -119,11 +120,11 @@ async function closeProgramAssignmentInTx(
   await tx.orgAuditLog.create({
     data: {
       organizationId: orgId,
-      actorMembershipId: null,
-      targetMembershipId: null,
+      actorOrgMembershipId: null,
+      targetOrgMembershipId: null,
       category: "PROGRAM",
       action: AUDIT_ACTIONS.PROGRAM.PROGRAM_ASSIGNMENT_ROLLED,
-      description: `ProgramAssignment ${assignmentId} closed (${reason}); no successor`,
+      description: `Program assignment for "${programName}" closed with no successor`,
       details: {
         assignmentId,
         programId,
@@ -231,13 +232,14 @@ export async function runAdvanceProgramCycles(opts: {
   return withCronLock(
     "advance-program-cycles",
     { failMode: "closed", ttlMs: LONG_JOB_TTL_MS },
-    () => advanceProgramCycles(opts),
+    ({ signal }) => advanceProgramCycles({ ...opts, signal }),
   );
 }
 
 async function advanceProgramCycles(opts: {
   limit?: number;
   windowStart?: Date;
+  signal: AbortSignal;
 }): Promise<AdvanceStats> {
   const failures = createRunFailureReporter("jobs");
   const stats: AdvanceStats = {
@@ -259,9 +261,9 @@ async function advanceProgramCycles(opts: {
     select: {
       id: true,
       programId: true,
-      membershipId: true,
+      orgMembershipId: true,
       periodEnd: true,
-      membership: { select: { userId: true } },
+      orgMembership: { select: { userId: true } },
       program: {
         select: {
           id: true,
@@ -287,6 +289,7 @@ async function advanceProgramCycles(opts: {
   let attempted = 0;
   let visited = 0;
   for (const a of due) {
+    if (opts.signal.aborted) break;
     if (opts.limit !== undefined && attempted >= opts.limit) break;
     visited += 1;
     const cycle = resolveProgramCycle(a.program);
@@ -371,7 +374,7 @@ async function advanceProgramCycles(opts: {
                 orgName:
                   a.program.contract.organization?.name ?? "Organization",
                 programName: a.program.name ?? "Program",
-                targetUserId: a.membership?.userId,
+                targetUserId: a.orgMembership?.userId,
                 reason: effectiveDecision.reason,
                 now,
               });
@@ -387,7 +390,7 @@ async function advanceProgramCycles(opts: {
             const successor = await tx.programAssignment.create({
               data: {
                 programId: a.programId,
-                membershipId: a.membershipId,
+                orgMembershipId: a.orgMembershipId,
                 periodStart: successorStart,
                 periodEnd: successorEnd,
                 status: "ACTIVE",
@@ -408,11 +411,11 @@ async function advanceProgramCycles(opts: {
             await tx.orgAuditLog.create({
               data: {
                 organizationId: orgId,
-                actorMembershipId: null,
-                targetMembershipId: null,
+                actorOrgMembershipId: null,
+                targetOrgMembershipId: null,
                 category: "PROGRAM",
                 action: AUDIT_ACTIONS.PROGRAM.PROGRAM_ASSIGNMENT_ROLLED,
-                description: `ProgramAssignment ${a.id} rolled to ${successor.id} (${successorStart.toISOString()} → ${successorEnd.toISOString()})`,
+                description: `Program assignment for "${a.program.name ?? "Program"}" rolled into the next period (${formatAuditDate(successorStart)} → ${formatAuditDate(successorEnd)})`,
                 details: {
                   assignmentId: a.id,
                   programId: a.programId,
@@ -442,7 +445,7 @@ async function advanceProgramCycles(opts: {
       }
     } catch (err) {
       // Double-mint backstop: the successor's @@unique([programId,
-      // membershipId, periodStart]) or rolledToAssignmentId @unique tripped
+      // orgMembershipId, periodStart]) or rolledToAssignmentId @unique tripped
       // because another replica already minted. Idempotent — skip cleanly.
       if (
         err instanceof Prisma.PrismaClientKnownRequestError &&

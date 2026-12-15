@@ -16,7 +16,10 @@ import { randomBytes } from "node:crypto";
 
 import prisma from "../lib/prisma";
 import { auth } from "../lib/auth";
-import { createOperator, sendOperatorSetupLink } from "../lib/auth/operators";
+import {
+  createBackofficeUser,
+  sendOperatorSetupLink,
+} from "../lib/auth/operators";
 import { getAppUrl } from "../lib/url";
 
 function arg(name: string): string | undefined {
@@ -46,7 +49,7 @@ async function main(): Promise<void> {
     );
   }
 
-  const operator = await createOperator({ email, name, role: "ADMIN" });
+  const operator = await createBackofficeUser({ email, name, role: "ADMIN" });
   console.log(`Created ADMIN ${operator.email} (${operator.userId}).`);
 
   if (printLink) {

@@ -27,6 +27,13 @@ import { normalizeStatus } from "./status";
 import { trialMeta } from "./trial-labels";
 import { payablePaymentId } from "@/lib/payments/pay-link-href";
 import {
+  bucketFactsOf,
+  listStatusFacts,
+  paymentsLapsed,
+  planEndedOf,
+  trialHoldFacts,
+} from "./list-status-facts";
+import {
   sortOccurrences,
   toDate,
   type AppointmentVM,
@@ -47,28 +54,27 @@ function eventOf(appointment: TDetailAppointment): {
   title: string;
   status: string;
   consultant: PersonVM;
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   consultee: PersonVM | null;
   pendingPaymentUrl: string | null;
   collaborators: AppointmentVM["collaborators"];
 } {
   const consultation = appointment.consultation;
-  const subscription = appointment.subscription;
+  const subscription = appointment.mentorship;
   const webinar = appointment.webinar;
   const cls = appointment.class;
   const trial = appointment.trial;
 
   if (trial) {
     return {
-      title: trial.subscriptionPlan?.title ?? "Trial",
+      title: trial.mentorshipPlan?.title ?? "Trial",
       status: normalizeStatus(trial.status?.toString()),
       consultant: person(
-        trial.subscriptionPlan?.consultantProfile?.user,
+        trial.mentorshipPlan?.expertProfile?.user,
         "Unknown Consultant",
       ),
-      consultantProfileId:
-        trial.subscriptionPlan?.consultantProfile?.id ?? null,
-      consultee: person(trial.consulteeProfile?.user, "Unknown User"),
+      expertProfileId: trial.mentorshipPlan?.expertProfile?.id ?? null,
+      consultee: person(trial.learnerProfile?.user, "Unknown User"),
       pendingPaymentUrl: null,
       collaborators: [],
     };
@@ -78,11 +84,10 @@ function eventOf(appointment: TDetailAppointment): {
       title: consultation.consultationPlan?.title ?? "Consultation",
       status: normalizeStatus(consultation.status?.toString()),
       consultant: person(
-        consultation.consultationPlan?.consultantProfile?.user,
+        consultation.consultationPlan?.expertProfile?.user,
         "Unknown Consultant",
       ),
-      consultantProfileId:
-        consultation.consultationPlan?.consultantProfile?.id ?? null,
+      expertProfileId: consultation.consultationPlan?.expertProfile?.id ?? null,
       consultee: person(consultation.requestedBy?.user, "Unknown User"),
       pendingPaymentUrl: consultation.pendingPaymentUrl ?? null,
       collaborators: [],
@@ -90,14 +95,13 @@ function eventOf(appointment: TDetailAppointment): {
   }
   if (subscription) {
     return {
-      title: subscription.subscriptionPlan?.title ?? "Subscription",
+      title: subscription.mentorshipPlan?.title ?? "Subscription",
       status: normalizeStatus(subscription.status?.toString()),
       consultant: person(
-        subscription.subscriptionPlan?.consultantProfile?.user,
+        subscription.mentorshipPlan?.expertProfile?.user,
         "Unknown Consultant",
       ),
-      consultantProfileId:
-        subscription.subscriptionPlan?.consultantProfile?.id ?? null,
+      expertProfileId: subscription.mentorshipPlan?.expertProfile?.id ?? null,
       consultee: person(subscription.requestedBy?.user, "Unknown User"),
       pendingPaymentUrl: subscription.pendingPaymentUrl ?? null,
       collaborators: [],
@@ -107,24 +111,26 @@ function eventOf(appointment: TDetailAppointment): {
   return {
     title: plan?.title ?? (webinar ? "Webinar" : "Class"),
     status: normalizeStatus((webinar?.status ?? cls?.status)?.toString()),
-    consultant: person(plan?.consultantProfile?.user, "Unknown Consultant"),
-    consultantProfileId:
-      plan?.consultantProfile?.id ?? plan?.consultantProfileId ?? null,
+    consultant: person(plan?.expertProfile?.user, "Unknown Consultant"),
+    expertProfileId: plan?.expertProfile?.id ?? plan?.expertProfileId ?? null,
     consultee: null,
     pendingPaymentUrl: null,
     collaborators: (plan?.collaborators ?? []).map((c) => ({
-      name: c.consultantProfile?.user?.name ?? "Collaborator",
-      image: c.consultantProfile?.user?.image ?? null,
+      name: c.expertProfile?.user?.name ?? "Collaborator",
+      image: c.expertProfile?.user?.image ?? null,
       role: c.role ?? "",
     })),
   };
 }
 
 export function mapAppointmentDetail(
-  detail: TAppointmentDetail,
+  /** `rosterVisible` from `scopeAppointmentDetail`: every attendee's seat was sent. */
+  detail: TAppointmentDetail & { rosterVisible?: boolean },
   role: Role,
   now: Date = new Date(),
   viewerConsultantId?: string,
+  /** The signed-in user: their own seat is the only one a learner's view reads. */
+  viewerUserId?: string | null,
 ): { vm: AppointmentVM } {
   const { appointment } = detail;
   const facts = eventOf(appointment);
@@ -133,12 +139,15 @@ export function mapAppointmentDetail(
   const occurrences = sortOccurrences(occurrencesOfAppointment(appointment));
 
   const isGroup =
-    appointment.appointmentType === "SUBSCRIPTION" ||
+    appointment.appointmentType === "MENTORSHIP" ||
     appointment.appointmentType === "CLASS";
   // #1554 — progress counts LIVE rows, exactly as map-consultee's
   // groupProgress does, so "2 of 10" reads the same on the list and here.
   const live = liveOccurrences(occurrences);
-  const completed = live.filter((s) => isOccurrenceOver(s, now)).length;
+  // A parked session is over but not done; a subscription's count is its entitlement below.
+  const completed = live.filter(
+    (s) => isOccurrenceOver(s, now) && !s.parked,
+  ).length;
   // #1766 — a subscription's programme is its frozen entitlement, so the
   // count reads "0 of T" before allocation instead of vanishing at 0 rows.
   const entitlement = detailEntitlement(appointment, now);
@@ -150,8 +159,8 @@ export function mapAppointmentDetail(
     role === "consultant" &&
     Boolean(
       viewerConsultantId &&
-      facts.consultantProfileId &&
-      facts.consultantProfileId !== viewerConsultantId,
+      facts.expertProfileId &&
+      facts.expertProfileId !== viewerConsultantId,
     );
 
   const counterpart =
@@ -166,6 +175,7 @@ export function mapAppointmentDetail(
                   ? "Registered attendees"
                   : "Enrolled learners",
               image: facts.consultant.image,
+              audience: true,
             }));
 
   const rawOccurrences: OccurrenceLike[] = all
@@ -185,15 +195,56 @@ export function mapAppointmentDetail(
       (a, b) => toDate(a.startsAt).getTime() - toDate(b.startsAt).getTime(),
     );
 
+  // The viewer's own seat only: a scoped roster holds just theirs, a whole one (plan
+  // manager, presenter, staff) is matched by user id, and with no id there is none.
+  const group = !!appointment.webinar || !!appointment.class;
+  const ownSeat =
+    role === "consultee" && group
+      ? appointment.participants.find(
+          (p) =>
+            p.role === "LEARNER" &&
+            (detail.rosterVisible ? p.userId === viewerUserId : true),
+        )
+      : undefined;
+  // The list's own facts and input, so the page files the booking in the list's tab.
+  const holdFacts = appointment.trial
+    ? trialHoldFacts({
+        paymentDueAt: appointment.trial.paymentDueAt,
+        appointment,
+      })
+    : listStatusFacts(appointment, occurrences, {
+        side: role === "consultee" ? "REQUESTER" : "CONSULTANT",
+      });
+  const bucketInput = bucketFactsOf(
+    {
+      kind: appointment.trial ? "TRIAL" : appointment.appointmentType,
+      source:
+        appointment.consultation?.bookingSource ??
+        appointment.mentorship?.bookingSource ??
+        null,
+      seatStatus: ownSeat?.status ?? null,
+    },
+    holdFacts,
+    now,
+  );
+  const pendingDeadline = appointment.payments
+    .filter((p) => p.paymentStatus === "PENDING" && p.expiresAt)
+    .map((p) => toDate(p.expiresAt!))
+    .sort((a, b) => a.getTime() - b.getTime())[0];
+
   const vm: AppointmentVM = {
     id: `appointment-${appointment.id}`,
     appointmentId: appointment.id,
     kind: appointment.appointmentType as AppointmentVM["kind"],
     title: facts.title,
     counterpart,
-    consultantProfileId: facts.consultantProfileId,
+    expertProfileId: facts.expertProfileId,
+    expertProfileIsPublic: detail.expertProfileIsPublic,
     status: facts.status,
-    ...deriveBucket({ status: facts.status, occurrences, now }, role),
+    ...deriveBucket(
+      { status: facts.status, occurrences, ...bucketInput },
+      role,
+    ),
     nextAt: getAnchorTime(occurrences, now),
     occurrences,
     group: isGroup
@@ -201,15 +252,28 @@ export function mapAppointmentDetail(
       : null,
     meta: appointment.trial
       ? trialMeta(
-          appointment.trial.subscriptionPlan?.trialPriceInPaise ?? null,
-          appointment.trial.subscriptionPlan?.trialDurationMinutes ?? null,
+          appointment.trial.mentorshipPlan?.trialPricePaise ?? null,
+          appointment.trial.mentorshipPlan?.trialDurationMinutes ?? null,
         )
       : null,
     organizationId: appointment.organizationId ?? null,
     pendingPaymentUrl: facts.pendingPaymentUrl,
+    trialId: appointment.trial?.id ?? null,
+    seatStatus: ownSeat?.status ?? null,
+    paid: appointment.payments.some((p) => p.paymentStatus === "SUCCEEDED"),
+    refunded: listStatusFacts(appointment, occurrences).refunded,
+    payDeadline: pendingDeadline ?? null,
+    payLapsed: paymentsLapsed(appointment.payments),
+    parkedSessions: holdFacts.parkedSessions,
+    planEnded: planEndedOf(appointment.mentorship, now),
+    bookingSource:
+      appointment.consultation?.bookingSource ??
+      appointment.mentorship?.bookingSource ??
+      null,
+    // A seat's held order is the learner's own; a host never pays one.
     pendingPaymentId:
-      appointment.consultation || appointment.subscription
-        ? payablePaymentId(appointment.payment)
+      !appointment.trial && (role === "consultee" || !group)
+        ? payablePaymentId(appointment.payments)
         : null,
     collaborators: facts.collaborators,
     collaboratorRole: null,

@@ -38,9 +38,9 @@ export * from "@/lib/explore/organisation-types";
  * whenever memberships are written without recomputing it.
  */
 const EXPERT_MEMBERSHIP_WHERE = {
-  role: "EXPERT",
+  persona: "EXPERT",
   status: "ACTIVE",
-  consultantProfile: {
+  expertProfile: {
     verificationStatus: "VERIFIED",
     deletedAt: null,
   },
@@ -104,7 +104,7 @@ function whereFromFilters(
   }
 
   if (filters.hasExperts) {
-    where.memberships = { some: EXPERT_MEMBERSHIP_WHERE };
+    where.orgMemberships = { some: EXPERT_MEMBERSHIP_WHERE };
   }
 
   return where;
@@ -142,18 +142,21 @@ async function rankByExpertCount(
   take: number,
 ): Promise<string[]> {
   const rows = await prisma.organization.findMany({
+    relationLoadStrategy: "join",
     where,
     select: {
       id: true,
       name: true,
-      _count: { select: { memberships: { where: EXPERT_MEMBERSHIP_WHERE } } },
+      _count: {
+        select: { orgMemberships: { where: EXPERT_MEMBERSHIP_WHERE } },
+      },
     },
   });
 
   return rows
     .sort(
       (a, b) =>
-        b._count.memberships - a._count.memberships ||
+        b._count.orgMemberships - a._count.orgMemberships ||
         a.name.localeCompare(b.name),
     )
     .slice(skip, skip + take)
@@ -179,7 +182,7 @@ const orgListSelect = {
     },
   },
   kybVerification: { select: { kybVerifiedAt: true } },
-  _count: { select: { memberships: { where: EXPERT_MEMBERSHIP_WHERE } } },
+  _count: { select: { orgMemberships: { where: EXPERT_MEMBERSHIP_WHERE } } },
 } satisfies Prisma.OrganizationSelect;
 
 function toListItem(
@@ -209,7 +212,7 @@ function toListItem(
     // There is no `verified` boolean on Organization — KYB sign-off is the
     // only durable verification signal, and ACTIVE status is already implied.
     isVerified: Boolean(row.kybVerification?.kybVerifiedAt),
-    expertCount: row._count.memberships,
+    expertCount: row._count.orgMemberships,
   };
 }
 
@@ -236,6 +239,7 @@ export async function getOrganisationsPage(
     // matches — see readByIds. (#1121)
     const pageRows = await readByIds(rankedIds, () =>
       prisma.organization.findMany({
+        relationLoadStrategy: "join",
         where: { id: { in: rankedIds } },
         select: orgListSelect,
       }),
@@ -248,6 +252,7 @@ export async function getOrganisationsPage(
   } else {
     [rows, total] = await Promise.all([
       prisma.organization.findMany({
+        relationLoadStrategy: "join",
         where,
         select: orgListSelect,
         orderBy: orderByForSort(filters.sort),

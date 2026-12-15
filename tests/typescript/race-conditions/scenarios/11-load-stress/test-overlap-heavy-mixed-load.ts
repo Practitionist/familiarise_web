@@ -55,7 +55,10 @@ async function runTest() {
   resetIntervalRegistry();
 
   const consultantId = generateConsultantId();
-  const window = utcIntervalFromMinutes(WINDOW_START_MINUTES, WINDOW_END_MINUTES);
+  const window = utcIntervalFromMinutes(
+    WINDOW_START_MINUTES,
+    WINDOW_END_MINUTES,
+  );
   const intervals = Array.from({ length: INTERVAL_COUNT }, (_, index) => {
     const start = WINDOW_START_MINUTES + index * INTERVAL_STEP_MINUTES;
     return utcIntervalFromMinutes(start, start + INTERVAL_MINUTES);
@@ -77,7 +80,8 @@ async function runTest() {
     "Consultant ID": consultantId,
     Window: `${window.label} (${atomIsos(window).length} atoms)`,
     Intervals: `${INTERVAL_COUNT} × ${INTERVAL_MINUTES}min, every ${INTERVAL_STEP_MINUTES}min`,
-    "Expected Outcome": "winner count is not pinned; no two winners share an atom",
+    "Expected Outcome":
+      "winner count is not pinned; no two winners share an atom",
   });
 
   const startTime = Date.now();
@@ -86,7 +90,7 @@ async function runTest() {
     assignments.map((assignment) =>
       attemptIntervalBooking({
         userId: assignment.userId,
-        consultantProfileId: consultantId,
+        expertProfileId: consultantId,
         interval: assignment.interval,
       }),
     ),
@@ -153,7 +157,9 @@ async function runTest() {
   console.log(`\n📊 Mixed Load Metrics:`);
   console.log(`   Total Duration: ${duration}ms`);
   console.log(`   Bookings: ${winners.length} / ${assignments.length}`);
-  console.log(`   Atoms Claimed: ${claimedBy.size} / ${atomIsos(window).length}`);
+  console.log(
+    `   Atoms Claimed: ${claimedBy.size} / ${atomIsos(window).length}`,
+  );
   console.log(`   P95 Latency: ${report.summary.p95Duration}ms`);
 
   await saveScenarioReports(report, "test-overlap-heavy-mixed-load");

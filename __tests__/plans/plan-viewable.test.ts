@@ -23,7 +23,9 @@ describe("isPlanViewable", () => {
     }) as NonNullable<Parameters<typeof isPlanViewable>[0]>;
 
   it("shows a PUBLIC plan to a signed-out visitor", async () => {
-    await expect(isPlanViewable(plan(), null, noMembership)).resolves.toBe(true);
+    await expect(isPlanViewable(plan(), null, noMembership)).resolves.toBe(
+      true,
+    );
     expect(noMembership).not.toHaveBeenCalled();
   });
 
@@ -127,7 +129,7 @@ describe("isPlanViewable — owner preview", () => {
       visibility: "ORG_ONLY" as const,
       organizationId: "org1",
       archivedAt: null,
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       ...over,
     }) as NonNullable<Parameters<typeof isPlanViewable>[0]>;
 

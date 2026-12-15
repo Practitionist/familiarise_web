@@ -1,0 +1,122 @@
+import { z } from "zod";
+
+import type { RefundDoor } from "@/components/dashboard/backoffice/money/RefundDoorDialog";
+import { targetRefSchema } from "@/lib/backoffice/money-list-schemas";
+
+export const REFUND_NEEDS_QUERY_KEY = ["money-refund-needs"] as const;
+
+/** The refunds the automatic paths left for a person, as the needs-action list answers them. */
+export const refundNeedsSchema = z.object({
+  items: z.array(
+    z.object({
+      id: z.string(),
+      message: z.string(),
+      createdAt: z.string(),
+      paymentId: z.string().nullable(),
+      /** A credit seat gets the credit refund; a held paid seat, a stuck owed refund or a held top-up a refund; a support remedy its case. */
+      kind: z
+        .enum([
+          "credit",
+          "held-paid-seat",
+          "incident-no-show-claim",
+          "incident-undated-seat",
+          "seat-share-unrecorded",
+          "dispute-figure-mismatch",
+          "dispute-awaiting-figure",
+          "stuck-owed-refund",
+          "owed-already-held",
+          "support-recommendation",
+        ])
+        .optional(),
+      occurrenceId: z.string().nullish(),
+      unitPaise: z.number().nullish(),
+      /** A held top-up's amount, preset in the refund dialog. */
+      amountPaise: z.number().nullish(),
+      /** A paid top-up whose own hold may now be released. */
+      holdRef: z.string().nullish(),
+      releasable: z.boolean().optional(),
+      caseId: z.string().nullish(),
+      /** A refund waiting seven days for a dispute's missing figure: the dispute an operator records it on. */
+      disputeRowId: z.string().nullish(),
+      /** Record refs (plan, refund) kept out of the message. */
+      details: z.string().nullish(),
+      /** An ended credit plan: ops may answer that no credit is owed. */
+      creditPlan: z.boolean().optional(),
+      /** Who paid, and for which booking. */
+      target: targetRefSchema.nullable().optional(),
+    }),
+  ),
+});
+export type RefundNeed = z.infer<typeof refundNeedsSchema>["items"][number];
+
+export async function fetchRefundNeeds(): Promise<{ items: RefundNeed[] }> {
+  const res = await fetch("/api/admin/refunds/needs-human");
+  if (!res.ok) throw new Error("Failed to load");
+  return refundNeedsSchema.parse(await res.json());
+}
+
+/** The refund dialog an action opens, and what it is opened with. */
+export interface RefundDialogRequest {
+  door: RefundDoor;
+  paymentId?: string;
+  occurrenceId?: string;
+  amountRupees?: string;
+  topUpRef?: string;
+}
+
+const rupees = (paise: number | null | undefined) =>
+  typeof paise === "number" ? (paise / 100).toFixed(2) : undefined;
+
+/** A held seat opens the refund dialog keyed to its session, at its unit. */
+export function refundDialogFor(item: RefundNeed): RefundDialogRequest {
+  const paymentId = item.paymentId ?? undefined;
+  switch (item.kind) {
+    // A hand refund settles a stuck owed marker and unblocks the cancel; a
+    // released seat's refund is sized by a person, so nothing is preset.
+    case "stuck-owed-refund":
+    case "seat-share-unrecorded":
+      return { door: "issue", paymentId };
+    // Another refund held this one: refund its amount by hand, then release the hold.
+    case "owed-already-held":
+      return {
+        door: "issue",
+        paymentId,
+        topUpRef: item.holdRef ?? undefined,
+        amountRupees: rupees(item.amountPaise),
+      };
+    case "held-paid-seat":
+      return {
+        door: "issue",
+        paymentId,
+        occurrenceId: item.occurrenceId ?? undefined,
+        amountRupees: rupees(item.unitPaise),
+      };
+    default:
+      return { door: "credits", paymentId };
+  }
+}
+
+/** Kinds a hand refund never answers: a case, a review by hand, or a dispute figure settles them. */
+const NO_REFUND_KINDS = new Set<RefundNeed["kind"]>([
+  "support-recommendation",
+  "incident-no-show-claim",
+  "incident-undated-seat",
+  "dispute-figure-mismatch",
+  "dispute-awaiting-figure",
+]);
+
+const CASH_REFUND_KINDS = new Set<RefundNeed["kind"]>([
+  "held-paid-seat",
+  "stuck-owed-refund",
+  "owed-already-held",
+  "seat-share-unrecorded",
+]);
+
+/** The refund button an item shows, or null when a refund is not what it needs. */
+export function refundActionLabel(item: RefundNeed): string | null {
+  if (!item.paymentId || NO_REFUND_KINDS.has(item.kind)) return null;
+  // A settled top-up only waits for its hold release.
+  if (item.kind === "owed-already-held" && typeof item.amountPaise !== "number")
+    return null;
+  return CASH_REFUND_KINDS.has(item.kind) ? "Issue refund" : "Return credits";
+}

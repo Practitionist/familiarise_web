@@ -3,14 +3,13 @@
 import { useEffect, useState } from "react";
 
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
-import { formatForViewer } from "@/lib/time/viewer-zone";
+import { formatInViewerZone } from "@/lib/time/viewer-zone";
 
 import { eventRefundWindowHours } from "@/lib/payments/operations/cancellation-policy";
 
 /**
- * #1780 D-6 — "Free cancellation until <start − window>". A class under way
- * still refunds its class quote (D-4), so its ended line makes no no-refund
- * claim.
+ * A webinar seat's "Free cancellation until <start − window>"; a class seat has
+ * no window and prints the ladder instead.
  *
  * #1863 — the zone was read straight off `Intl.DateTimeFormat()`, which is the
  * LAPTOP's zone and nothing else. On an Indian-market product a learner whose
@@ -29,12 +28,10 @@ import { eventRefundWindowHours } from "@/lib/payments/operations/cancellation-p
 export function FreeCancellationLine({
   startsAt,
   windowHours,
-  kind = "webinar",
   className = "text-sm text-muted-foreground",
 }: Readonly<{
   startsAt: Date | string | null | undefined;
   windowHours: number | null | undefined;
-  kind?: "class" | "webinar";
   className?: string;
 }>) {
   const [browserZone, setBrowserZone] = useState<string | null>(null);
@@ -47,18 +44,13 @@ export function FreeCancellationLine({
     new Date(startsAt).getTime() -
       eventRefundWindowHours(null, windowHours) * 3_600_000,
   );
-  // Labelled by `formatForViewer` whenever the zone is not the viewer's own
-  // saved one, so a deadline printed in a fallback zone says which.
-  const when = formatForViewer(until, viewer, "EEE d MMM, h:mm a");
-  const ended =
-    kind === "class"
-      ? `Free cancellation ended ${when}.`
-      : `Free cancellation ended ${when}; a seat can no longer be refunded.`;
+  // Always labelled, so it names its zone beside any other time.
+  const when = formatInViewerZone(until, viewer.zone, "EEE d MMM, h:mm a zzz");
   return (
     <p className={className}>
       {until.getTime() > Date.now()
         ? `Free cancellation until ${when}.`
-        : ended}
+        : `Free cancellation ended ${when}; a seat can no longer be refunded.`}
     </p>
   );
 }

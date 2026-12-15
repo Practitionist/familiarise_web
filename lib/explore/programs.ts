@@ -14,22 +14,29 @@ import {
 
 export const ITEMS_PER_PAGE = 12;
 
+// A search this short matches nearly every plan, and the server answers it with
+// a scan, so it is not worth sending. The ceiling bounds what one request asks
+// the database to match.
+const SEARCH_MIN_CHARS = 2;
+const SEARCH_MAX_CHARS = 100;
+
+/** Trims, collapses whitespace and caps length; `undefined` when too short to search. */
+export function normaliseSearchTerm(
+  raw: string | null | undefined,
+): string | undefined {
+  const term = (raw ?? "")
+    .replace(/\s+/g, " ")
+    .slice(0, SEARCH_MAX_CHARS)
+    .trim();
+  return term.length >= SEARCH_MIN_CHARS ? term : undefined;
+}
+
 export type ProgramType = "all" | "class" | "webinar";
 
-// Type for registration data from API — the roster is the appointment's live
-// participant rows (#1554), seat ids only.
-interface SeatHolder {
-  userId: string;
-}
-
-interface WebinarWithAppointment {
-  appointment?: {
-    participants?: SeatHolder[];
-  } | null;
-}
-
-interface ClassAppointment {
-  participants?: SeatHolder[];
+// A public list never says who holds a seat. "Am I registered" is the viewer's
+// own and arrives as `isRegistered` from `useMyEventSeats`.
+export interface WebinarInstance {
+  id: string;
 }
 
 export interface ClassInstance {
@@ -37,7 +44,8 @@ export interface ClassInstance {
   schedulingPeriodStartsAt?: string | Date | null;
   /** Per-instance capacity override; null inherits the plan's value. */
   maxParticipants?: number | null;
-  appointment?: ClassAppointment | null;
+  /** `_count` is the seats taken, host excluded. */
+  appointment?: { id: string; _count?: { participants: number } } | null;
 }
 
 type ProgramConsultantProfile = {
@@ -61,27 +69,27 @@ type ProgramConsultantProfile = {
 };
 
 type ProgramCollaborator = {
-  consultantProfile?: ProgramConsultantProfile | null;
+  expertProfile?: ProgramConsultantProfile | null;
 };
 
-// #780 — price reaches here as number (extended-client read → JSON), never bigint
-export type ClassPlanProgram = Omit<PrismaClassPlan, "price"> & {
-  price: number;
+// pricePaise reaches here as number (extended-client read → JSON), never bigint
+export type ClassPlanProgram = Omit<PrismaClassPlan, "pricePaise"> & {
+  pricePaise: number;
   classes: ClassInstance[];
   type: "class";
   imageUrl: string;
   isRegistered?: boolean;
-  consultantProfile?: ProgramConsultantProfile | null;
+  expertProfile?: ProgramConsultantProfile | null;
   collaborators?: ProgramCollaborator[];
 };
 
-export type WebinarPlanProgram = Omit<PrismaWebinarPlan, "price"> & {
-  price: number;
-  webinars?: WebinarWithAppointment[];
+export type WebinarPlanProgram = Omit<PrismaWebinarPlan, "pricePaise"> & {
+  pricePaise: number;
+  webinars?: WebinarInstance[];
   type: "webinar";
   imageUrl: string;
   isRegistered?: boolean;
-  consultantProfile?: ProgramConsultantProfile | null;
+  expertProfile?: ProgramConsultantProfile | null;
   collaborators?: ProgramCollaborator[];
 };
 

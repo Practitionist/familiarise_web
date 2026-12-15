@@ -4,7 +4,7 @@ type: explanation
 band: domain
 audience: sde2
 status: live
-last-reviewed: 2026-10-23
+last-reviewed: 2026-11-24
 ---
 
 # Support decision records
@@ -34,7 +34,7 @@ These are short records of the owner decisions that shaped the support system: t
 - **Status:** Accepted, implemented.
 - **Context.** Admin-only execution made every small goodwill refund a queue for admins, while the ₹25,000 second-admin rule could be split across recommendations and the author could approve their own.
 - **Decision.** STAFF may send up to ₹5,000 per payment, counted across every live refund and approved remedy on it, and up to ₹50,000 in any rolling 24 hours, summed from their own ops-log rows and serialized by a per-staff lock. ADMIN goes above that. Above ₹25,000 per payment, priced cumulatively, a second admin approves when two or more admins exist. The author of a recommendation cannot approve it. Platform cancels by staff count toward the same caps.
-- **Consequences.** Most refunds need no admin. The caps are app-enforced; a gateway door whose ops-log write fails after money moved is reported to Sentry but not counted. The platform cancel door has no second approver.
+- **Consequences.** Most refunds need no admin. The caps are app-enforced; a gateway door whose ops-log write fails after money moved is reported to Sentry but not counted. The platform cancel door has no second approver. Since 2026-11-12 a credit restoration counts at its credit value and the refund door keeps the staff lock on an unknown outcome; see [the money doors decision record](../decisions/2026-11-12-bug-hunt-money-doors.md).
 - **See** [money remedies](05-money-remedies.md#staff-caps-across-every-refund-door).
 
 ## SD-4: Payout holds use the shared `EarningsHold`, not a support table
@@ -120,6 +120,14 @@ These are short records of the owner decisions that shaped the support system: t
 - **Status:** Accepted, implemented.
 - **Decision.** Personal cases are private to their submitter and operators, however the booking is tagged. Organization cases belong to whoever currently holds the matching organization permission. Organization views show metadata and withhold sensitive personal complaints as counts.
 - **See** [scopes and visibility](09-org-scopes-and-visibility.md).
+
+## SD-16: A no-show report is a typed case on its session
+
+- **Status:** Accepted 2026-11-24, implemented (steps 1 to 3 of the report-window build).
+- **Context.** A negative session verdict (`HOST_ABSENT`, `CUT_SHORT`, `LEARNER_ABSENT`) waits 48 hours for strong evidence before it is confirmed, and a participant's report may speed it up or block it. That needs a report a job can read, not a conversation.
+- **Decision.** The no-show turn files its own `SupportCase` on the scope `OCCURRENCE:<id>`, stores the flow terminal's reason in `SupportCase.flowReason` (a counted reason is never replaced), offers "I was there" to both sides, and counts a report whose reason was answered (`SupportCase.flowReasonAt`) from the session's booked end to 48 hours after the verdict. Every later turn of a session's thread names that session, so an answer cannot land on another session's report. No second report table.
+- **Cost.** One nullable column and one index, and a no-show conversation no longer shares the booking's open thread. A report changes only whether a verdict is confirmed; it cannot create one.
+- **See** [intake and flows](01-intake-and-flows.md#a-no-show-report) and [the report-window record](../decisions/2026-11-23-session-outcome-report-window.md).
 
 ## Planned work (P2)
 

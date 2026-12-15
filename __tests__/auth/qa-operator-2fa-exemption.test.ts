@@ -26,7 +26,7 @@ describe("isQaOperatorExemptFrom2fa", () => {
     ["test env + QA account", qaAdmin, env("test"), false],
     [
       "QA email on a consumer role",
-      { ...qaAdmin, role: "CONSULTEE" },
+      { ...qaAdmin, role: "LEARNER" },
       env("preview"),
       false,
     ],

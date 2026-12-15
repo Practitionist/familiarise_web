@@ -20,7 +20,7 @@
  */
 
 import prisma from "@/lib/prisma";
-import type { UserRole } from "@prisma/client";
+import type { PlatformRole } from "@prisma/client";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
@@ -45,10 +45,10 @@ const NO_ACCESS: OperatorRecordingAccess = { canRead: false, canPlay: false };
 export function resolveOperatorRecordingAccess(
   role: string | null | undefined,
 ): OperatorRecordingAccess {
-  // The matrix is keyed by UserRole; anything else (a null role on a
+  // The matrix is keyed by PlatformRole; anything else (a null role on a
   // half-provisioned session, a value from an older cookie) is not an operator.
   if (role !== "ADMIN" && role !== "STAFF") return NO_ACCESS;
-  const userRole = role as UserRole;
+  const userRole = role as PlatformRole;
   return {
     canRead: hasBackofficePermission(userRole, "recordings.read"),
     canPlay: hasBackofficePermission(userRole, "recordings.play"),
@@ -67,6 +67,8 @@ export type OperatorRecordingAuditParams = {
   streamCallId?: string | null;
   /** Set when the session belongs to a tenant, so the tenant sees the read. */
   organizationId?: string | null;
+  /** A list read: every tenant with a row in view gets one audit row, which names no recording. */
+  organizationIds?: readonly string[];
 };
 
 /**
@@ -76,7 +78,7 @@ export type OperatorRecordingAuditParams = {
  *
  *   - `OrgAuditLog`, when the session belongs to an organization, so the
  *     tenant can see that a platform operator reached into their sessions.
- *     `actorMembershipId` is null because the operator is acting as the
+ *     `actorOrgMembershipId` is null because the operator is acting as the
  *     platform, not as a member — the actor identity lives in `details`.
  *     This write is NOT swallowed: it mirrors the sibling compliance export at
  *     `app/api/organizations/[orgId]/stream/calls/route.ts`, where a read that
@@ -93,6 +95,7 @@ export async function auditOperatorRecordingAccess(
     actorUserId: params.actorUserId,
     actorRole: params.actorRole,
     surface: params.surface,
+    view: params.organizationIds ? "list" : "recording",
     played: params.played,
     recordingId: params.recordingId ?? null,
     meetingId: params.meetingId ?? null,
@@ -107,12 +110,26 @@ export async function auditOperatorRecordingAccess(
     await prisma.orgAuditLog.create({
       data: {
         organizationId: params.organizationId,
-        actorMembershipId: null,
+        actorOrgMembershipId: null,
         category: "SYSTEM",
         action: AUDIT_ACTIONS.SYSTEM.STREAM_RECORDING_ACCESSED,
         description: summary,
         details,
       },
+    });
+  }
+
+  const listed = [...new Set(params.organizationIds ?? [])];
+  if (listed.length > 0) {
+    await prisma.orgAuditLog.createMany({
+      data: listed.map((organizationId) => ({
+        organizationId,
+        actorOrgMembershipId: null,
+        category: "SYSTEM" as const,
+        action: AUDIT_ACTIONS.SYSTEM.STREAM_RECORDING_ACCESSED,
+        description: summary,
+        details,
+      })),
     });
   }
 

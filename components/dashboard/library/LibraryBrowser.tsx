@@ -9,7 +9,7 @@
  */
 
 import Link from "next/link";
-import { useId, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import {
   keepPreviousData,
   useQuery,
@@ -18,7 +18,6 @@ import {
 import { ChevronDown, FolderOpen } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Collapsible,
@@ -27,6 +26,7 @@ import {
 } from "@/components/ui/collapsible";
 import { EmptyState } from "@/components/dashboard/EmptyState";
 import { ErrorState } from "@/components/dashboard/ErrorState";
+import { DateRangeMenu } from "@/components/dashboard/DateRangeMenu";
 import { FilterBar } from "@/components/dashboard/FilterBar";
 import { TablePagination } from "@/components/dashboard/TablePagination";
 import {
@@ -55,6 +55,7 @@ import {
   type LibrarySession,
 } from "@/lib/library/library-query";
 import { cn } from "@/utils/tailwind";
+import { useViewerZone } from "@/lib/time/use-viewer-zone";
 import { MaterialsTable, ThreadTable } from "./DocumentTables";
 import { useLibraryDay, type LibraryColumn } from "./LibraryTable";
 import {
@@ -78,7 +79,7 @@ const FILTER_KEYS = [
 
 const DOCUMENT_KINDS: ReadonlySet<string> = new Set([
   "CONSULTATION",
-  "SUBSCRIPTION",
+  "MENTORSHIP",
   "TRIAL",
 ]);
 const ALL_KINDS = "all";
@@ -107,7 +108,7 @@ export interface LibraryBrowserProps {
   actions?: ReactNode;
 }
 
-function toPlayerItem(
+export function toPlayerItem(
   part: LibraryRecordingPart,
   session: Pick<LibrarySession, "title" | "kind"> | null,
   href: string | null,
@@ -118,7 +119,7 @@ function toPlayerItem(
     recordedAt: part.recordedAt,
     durationInMinutes: part.durationInMinutes,
     planTitle: session?.title ?? null,
-    planType: session ? LIBRARY_KIND_LABEL[session.kind] : null,
+    planType: session?.kind ?? null,
     appointmentHref: href,
   };
 }
@@ -130,7 +131,7 @@ function sessionLine(
 ): string {
   const kind = LIBRARY_KIND_LABEL[session.kind] ?? session.kind;
   const date =
-    session.kind === "SUBSCRIPTION" && session.startsAt
+    session.kind === "MENTORSHIP" && session.startsAt
       ? `Started ${day(session.startsAt)}`
       : day(session.startsAt);
   const count =
@@ -240,32 +241,6 @@ function SessionGroup({
   );
 }
 
-function DateField({
-  label,
-  value,
-  onChange,
-}: Readonly<{
-  label: string;
-  value: string | null;
-  onChange: (value: string | null) => void;
-}>) {
-  const id = useId();
-  return (
-    <div className="flex items-center gap-1.5">
-      <label htmlFor={id} className="text-xs text-muted-foreground">
-        {label}
-      </label>
-      <Input
-        id={id}
-        type="date"
-        value={value ?? ""}
-        onChange={(e) => onChange(e.target.value || null)}
-        className="h-9 w-[9.5rem] text-sm"
-      />
-    </div>
-  );
-}
-
 /** True when `key` is `base` plus a query string, i.e. the same list. */
 function sameList(key: QueryKey, base: QueryKey) {
   return (
@@ -291,6 +266,7 @@ export function LibraryBrowser({
     useState<RecordingPlayerItem | null>(null);
   const list = useListParams({ filterKeys: FILTER_KEYS });
   const { q, page, filters } = list;
+  const { zone } = useViewerZone();
   const flat = filters.view === "flat";
   const docs = artifact === "documents";
 
@@ -311,8 +287,16 @@ export function LibraryBrowser({
         : undefined,
   });
 
+  // The Everyone read ignores text, person and source, so they never explain an empty list.
+  const everyone = fixedParams?.scope === "everyone";
   const filtered =
-    !!q || FILTER_KEYS.some((k) => k !== "view" && filters[k] !== null);
+    (!everyone && !!q) ||
+    FILTER_KEYS.some(
+      (k) =>
+        k !== "view" &&
+        !(everyone && (k === "source" || k === "person")) &&
+        filters[k] !== null,
+    );
   const noun = docs ? "documents" : "recordings";
 
   function bookingColumn<T>(): LibraryColumn<Tagged<T>> {
@@ -451,11 +435,15 @@ export function LibraryBrowser({
           />
         </div>
       );
-  } else if (groups.length === 0 && !data?.purchased?.length) {
+  } else if (groups.length === 0) {
     body = empty;
   } else {
+    const sectionTitle = docs ? "Documents by session" : "Recordings";
     body = (
-      <div className="space-y-3">
+      <section className="space-y-3" aria-label={sectionTitle}>
+        <h2 className="text-sm font-semibold text-foreground">
+          {sectionTitle}
+        </h2>
         {groups.map((group) =>
           !docs && group.timeline ? (
             <RecordingTimelineCard
@@ -489,7 +477,7 @@ export function LibraryBrowser({
             />
           ),
         )}
-      </div>
+      </section>
     );
   }
 
@@ -554,12 +542,16 @@ export function LibraryBrowser({
   return (
     <div className="space-y-4">
       <FilterBar
-        search={{
-          label: `Search ${noun}`,
-          placeholder: "Booking, plan or file name",
-          value: q,
-          onChange: list.setQ,
-        }}
+        search={
+          everyone
+            ? undefined
+            : {
+                label: `Search ${noun}`,
+                placeholder: "Booking, plan or file name",
+                value: q,
+                onChange: list.setQ,
+              }
+        }
         chips={{
           label: "Booking kind",
           options: [
@@ -588,15 +580,15 @@ export function LibraryBrowser({
         }
         canClear={filtered}
       >
-        <DateField
-          label="From"
-          value={filters.from}
-          onChange={(v) => list.setFilter("from", v)}
-        />
-        <DateField
-          label="To"
-          value={filters.to}
-          onChange={(v) => list.setFilter("to", v)}
+        <DateRangeMenu
+          direction="past"
+          zone={zone}
+          value={{ from: filters.from ?? "", to: filters.to ?? "" }}
+          onChange={(range) =>
+            list.setParams({
+              filters: { from: range.from || null, to: range.to || null },
+            })
+          }
         />
         <div
           role="group"
@@ -645,23 +637,6 @@ export function LibraryBrowser({
           total={data.total}
           onPageChange={list.setPage}
         />
-      )}
-
-      {!docs && data?.purchased && data.purchased.length > 0 && (
-        <section className="space-y-2" aria-label="Purchased replays">
-          <h2 className="text-sm font-semibold text-foreground">
-            Purchased replays
-          </h2>
-          <p className="text-xs text-muted-foreground">Never expires</p>
-          <div className="rounded-xl border border-border bg-card p-2">
-            <RecordingTimelineTable
-              caption="Purchased replays"
-              rows={data.purchased as LibraryRecording[]}
-              retention={{ kind: "NEVER" }}
-              onPlay={(part) => play(part, null, null)}
-            />
-          </div>
-        </section>
       )}
 
       {!docs && (

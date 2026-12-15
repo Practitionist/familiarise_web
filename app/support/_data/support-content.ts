@@ -223,12 +223,12 @@ export const supportCategories: SupportCategory[] = [
     slug: "help",
     title: "Notifications, privacy, security & getting help",
     description:
-      "Notification preferences, quiet hours, cookies, safety, tickets, and contacting support.",
+      "Notification preferences, cookies, safety, tickets, and contacting support.",
     icon: "help",
     subcategories: [
       {
         title: "Notifications",
-        description: "Channels, categories, quiet hours, unsubscribe.",
+        description: "Channels, categories, unsubscribe.",
       },
       {
         title: "Privacy & safety",
@@ -494,7 +494,7 @@ export const supportArticles: SupportArticle[] = [
     title: "Cancellations, refunds by session type, and no-shows",
     excerpt:
       "Refund percentages and deadlines, the cancellation preview, and what happens on a no-show.",
-    updated: "September 2026",
+    updated: "November 2026",
     contactCategory: "booking",
     related: ["payments/refunds-explained", "booking/reschedule"],
     sections: [
@@ -511,10 +511,7 @@ export const supportArticles: SupportArticle[] = [
       {
         heading: "No-shows",
         paragraphs: [
-          // #1569 B2: replaces the consultation-only description with the
-          // owner-decided void rule (D1) and remedy (D4/D7), which now
-          // covers every session shape, not just one-to-one consultations.
-          "If a session's host is absent for at least 15 minutes of the booked time, or for half of it on sessions shorter than 30 minutes, the session is voided. For a one-to-one consultation, a host no-show is refunded in full automatically. For classes and webinars, we first offer a free make-up session within 14 days; if it goes unused, that session is refunded automatically. For subscriptions, a voided session is returned to your plan's allowance instead, and any voided session that's still unused when your plan or billing cycle ends is refunded automatically. If you miss the session as the learner, no refund applies, but you'll get a support link — and a link to the recording, when your plan records sessions — in case something on our side kept you out; support can review and correct the outcome if it was recorded incorrectly. Sessions held outside the platform are marked inconclusive and handled case by case — contact support with evidence.",
+          "If a session's host is absent for at least 15 minutes of the booked time, or for half of it on sessions shorter than 30 minutes, the session is voided. We tell both sides what we recorded, and apply it after a 48-hour window from our record, or sooner if you confirm it; if the call record is incomplete or the other side tells us otherwise, our team checks it first. For a one-to-one consultation, a host no-show is then refunded in full automatically. For a class, we first offer a free make-up session within 14 days. If you can't make it, choose \"Can't make it — refund this session\" on your booking before the make-up starts and that session is refunded; a make-up you miss without choosing is not refunded. If no make-up is scheduled within 14 days, that session is refunded automatically. A webinar has no make-up: its voided session is refunded automatically 14 days after we confirm the record. For subscriptions, a voided session is returned to your plan's allowance instead, and any voided session that's still unused when your plan or billing cycle ends is refunded automatically. If you miss the session as the learner, no refund applies, but we tell you what we recorded, with 48 hours from our record to report it — and a link to the recording, when your plan records sessions — in case something on our side kept you out; support can review and correct the outcome if it was recorded incorrectly. Sessions held outside the platform are marked inconclusive and handled case by case — contact support with evidence.",
         ],
       },
     ],
@@ -642,8 +639,8 @@ export const supportArticles: SupportArticle[] = [
       {
         heading: "Earning and using credits",
         paragraphs: [
-          "A friend who joins through your link gets 20% off their first booking, up to ₹300, taken off the price before tax. You get ₹300 of credit after your friend's first paid session has taken place and its refund window has passed; if that booking is refunded or charged back, the credit is cancelled.",
-          "Credit applies automatically at checkout on orders of ₹500 or more, oldest-expiring first, and can cover up to 20% of a booking (less on an expert's own-link bookings). Credit expires 90 days after it becomes spendable, is INR-only and cannot be withdrawn or transferred.",
+          "A friend who joins through your link gets a discount on their first booking of up to 20%, at most ₹300, taken off the price before tax. The discount is limited by the platform's fee on that booking, so it is often less. You earn up to ₹300 of credit after your friend's first paid session has taken place and its refund window has passed; if that booking is refunded or charged back, the credit is cancelled.",
+          "Credit applies automatically at checkout on orders of ₹500 or more, oldest-expiring first, and can cover up to 20% of a booking (less on an expert's own-link bookings). Together with any discount, it never exceeds the platform's fee on that booking. Credit expires 90 days after it becomes spendable, is INR-only and cannot be withdrawn or transferred.",
           "Your referral link is on the Invite & earn page of your dashboard. A referral counts when the person you invited makes their first paid booking within 30 days of signing up; a sign-up alone earns nothing.",
         ],
       },
@@ -677,7 +674,7 @@ export const supportArticles: SupportArticle[] = [
       {
         heading: "Do not charge back first",
         paragraphs: [
-          "Report a problem before asking your bank to reverse a charge. A chargeback (payment dispute) freezes the amount on both sides, blocks further booking actions on the appointment while the chargeback is open, and may lead to account suspension. We usually fix billing problems faster than banks do.",
+          "Report a problem before asking your bank to reverse a charge. A chargeback (payment dispute) freezes the amount on both sides, blocks cancelling or rescheduling a one-to-one booking while the chargeback is open, holds back any refund on that payment until the bank decides, and may lead to account suspension. On a plan, the sessions already booked go back to the plan and none can be booked until the bank decides: if the bank decides for us the plan resumes and its end date moves out by the time it was paused, and if it decides for you the plan ends. On a class or webinar, your seat is paused and you can't join sessions until the bank decides; if it decides for you, the seat ends. When a plan or a seat ends this way, we refund any sessions not yet delivered that the bank has not already returned to you. We usually fix billing problems faster than banks do.",
         ],
       },
     ],
@@ -994,22 +991,22 @@ export const supportArticles: SupportArticle[] = [
     category: "experts",
     title: "When and how do I get paid?",
     excerpt:
-      "Weekly Monday batches, holds, bank setup, TDS, and bank-return errors.",
-    updated: "September 2026",
+      "Weekly Tuesday payouts, holds, bank setup, TDS, and bank-return errors.",
+    updated: "December 2026",
     contactCategory: "consultant",
     related: ["experts/booking-requests", "payments/gst-invoices"],
     sections: [
       {
         heading: "Payout rhythm",
         paragraphs: [
-          "Earnings move through Available, On hold (until the hold date, protecting against cancellations), and Paid out. Payouts batch weekly on Mondays to your registered bank account, net of TDS deducted under section 194-O. Add your bank details in payout settings — payouts only begin once they are verified.",
+          "Earnings move through Pending (until the hold ends), Available, and Paid out. Your available balance goes out every Tuesday to your registered bank account, net of TDS deducted under section 194-O. You can also use Get paid now once a day. Add your bank details in payout settings; payouts begin once they are verified.",
         ],
       },
       {
         heading: "Hold periods and the minimum payout",
         paragraphs: [
-          "Each earning is held for a short period after the later of the payment and the end of the session, so a cancellation or refund can still be settled. The hold is 24 hours for consultations and classes, 48 hours for webinars, and 7 days for subscriptions; moving a session moves its release date with it.",
-          "A payout is sent once your available balance reaches ₹500. Smaller balances stay available and join the next payout. An earning marked Refunded was returned to the learner after a cancellation and is not paid out. On bookings you sell yourself, Familiarise keeps a 20% platform fee; sessions an organisation pays for follow that organisation's agreement.",
+          "Each earning is held for a short period after the later of the payment and the end of the session, so a cancellation or refund can still be settled. The hold is 48 hours for consultations and webinars, 24 hours for classes, and 7 days for subscriptions; moving a session moves its release date with it.",
+          "A payout is sent once your available balance reaches ₹250. Smaller balances stay available and join the next payout. An earning marked Refunded was returned to the learner after a cancellation and is not paid out. On bookings you sell yourself, Familiarise keeps a 20% platform fee; sessions an organisation pays for follow that organisation's agreement.",
         ],
       },
       {
@@ -1101,8 +1098,8 @@ export const supportArticles: SupportArticle[] = [
     category: "experts",
     title: "How do trial sessions work?",
     excerpt:
-      "Offering a trial on a subscription, answering trial requests, and what happens after.",
-    updated: "September 2026",
+      "Offering a trial on a subscription, how learners book it, and what happens after.",
+    updated: "November 2026",
     contactCategory: "consultant",
     related: ["experts/booking-requests", "experts/create-offerings"],
     sections: [
@@ -1113,9 +1110,10 @@ export const supportArticles: SupportArticle[] = [
         ],
       },
       {
-        heading: "Answering trial requests",
+        heading: "How learners book a trial",
         paragraphs: [
-          "Learners request a trial from your public page, and the request arrives in Requests under Trials. Accept it by picking a time, or decline it; a learner who paid for a declined trial is refunded automatically. Each learner can take one trial with you.",
+          "Learners pick a trial time from your open hours on your public page. A free trial is confirmed at once. A paid trial holds the time while the learner pays and is confirmed when the payment goes through. Either way it then shows in your Appointments. Each learner can take one trial with you.",
+          "Each side can move a trial once, at least 24 hours before it starts. If you cancel a confirmed trial, the learner is refunded in full and the cancellation counts against your reliability.",
         ],
       },
       {
@@ -1139,7 +1137,7 @@ export const supportArticles: SupportArticle[] = [
       {
         heading: "Inviting collaborators",
         paragraphs: [
-          "The host of a webinar or class can invite other experts to deliver it with them. Invitations you send and receive live under Sell › Collaborations, where each invited expert accepts or declines.",
+          "The host of a webinar or class can invite other experts to deliver it with them. Invitations you send and receive live under Inbox › Collaborations, where each invited expert accepts or declines.",
         ],
       },
       {
@@ -1308,44 +1306,27 @@ export const supportArticles: SupportArticle[] = [
     category: "help",
     title: "How do I control notifications?",
     excerpt:
-      "In-app vs email, per-category toggles, the master switch, and push status.",
-    updated: "September 2026",
+      "In-app vs email, per-category switches, optional notifications, and what always arrives.",
+    updated: "November 2026",
     contactCategory: "general",
-    related: ["help/quiet-hours", "help/unsubscribe-cookies"],
+    related: ["help/unsubscribe-cookies"],
     sections: [
       {
         heading: "Your preference panel",
         paragraphs: [
-          "Open notification preferences from your inbox or settings. A master toggle pauses everything; per-category toggles (appointment reminders, payments, support updates, feedback, trials, subscriptions, marketing) fine-tune each stream, with extra organisation categories on sponsored accounts.",
+          "Open Settings › Notifications, or the Notification settings link at the foot of the bell. The Optional notifications switch (the master switch) pauses optional emails and every in-app notification; the category switches fine-tune each stream, and you only see the categories your account can receive. Organisation categories appear when you belong to an organisation, and experts also see email quiet hours for their planning reminders.",
         ],
       },
       {
-        heading: "Push notifications",
+        heading: "What always arrives",
         paragraphs: [
-          "Native push is marked Coming soon and stays off until launch — keep email or in-app enabled for time-sensitive updates like payment failures and session reminders.",
-        ],
-      },
-    ],
-  },
-  {
-    slug: "quiet-hours",
-    category: "help",
-    title: "How do quiet hours work?",
-    excerpt: "The 22:00–08:00 window, timezones, and which messages bypass it.",
-    updated: "September 2026",
-    contactCategory: "general",
-    related: ["help/notification-preferences", "help/unsubscribe-cookies"],
-    sections: [
-      {
-        heading: "The quiet window",
-        paragraphs: [
-          "Quiet hours default to 22:00–08:00 in your timezone. Non-urgent notifications arriving overnight are held and delivered in the morning instead of buzzing your inbox at night.",
+          "Some notices are required and ignore these switches. In the bell and by email: account, security, verification and moderation notices, and the changes someone else makes to your booking (your expert, host or our staff cancelling it and the refund that follows, a declined request, a proposed new time, the original time coming back when a proposal lapses, a move that confirmed automatically, a class or webinar time change, a host removing your seat, a refund for a class session the host missed). By email only: payment receipts, and invitations or decisions you must act on. Reminders, your own booking changes, other refunds, payouts, support replies and announcements are optional and follow your switches.",
         ],
       },
       {
-        heading: "Urgent bypasses",
+        heading: "Organisation workspaces",
         paragraphs: [
-          "Time-critical messages — payment failures, imminent session changes — bypass quiet hours because acting late costs money or misses the session. Marketing never bypasses.",
+          "A workspace operator uses the same panel, under Workspace settings › Notifications. Its In-app and Email switches are the only channel controls for that account; there is no separate workspace setting.",
         ],
       },
     ],
@@ -1354,8 +1335,9 @@ export const supportArticles: SupportArticle[] = [
     slug: "unsubscribe-cookies",
     category: "help",
     title: "How do I unsubscribe or manage cookies?",
-    excerpt: "Email unsubscribe, cookie categories, and what stays essential.",
-    updated: "September 2026",
+    excerpt:
+      "Email unsubscribe, the newsletter and marketing consent, and why there is no cookie banner.",
+    updated: "November 2026",
     contactCategory: "general",
     related: [
       "help/notification-preferences",
@@ -1365,13 +1347,19 @@ export const supportArticles: SupportArticle[] = [
       {
         heading: "Unsubscribe",
         paragraphs: [
-          "Every marketing email carries an unsubscribe link that opts you out immediately; transactional emails (receipts, booking confirmations) continue because they are part of the service. You can also manage categories from notification preferences.",
+          "Every optional email carries an unsubscribe link. Confirming turns off optional emails for your account, such as booking updates, reminders and refunds; required emails like security notices and payment receipts still arrive, and in-app notifications are not affected. Changed your mind? The confirmation page has a Resubscribe button, and you can manage each category from notification preferences.",
+        ],
+      },
+      {
+        heading: "Newsletter and marketing emails",
+        paragraphs: [
+          "Marketing emails and the newsletter follow one choice: Marketing emails in Settings › Account › Data consent & privacy rights. Giving that consent subscribes your account's email address to the newsletter without a confirmation email; withdrawing it unsubscribes you. The unsubscribe link in a newsletter stops it at once and also withdraws that consent for your account. The notification settings have no separate marketing switch.",
         ],
       },
       {
         heading: "Cookies",
         paragraphs: [
-          "The cookie banner offers essential, analytics, marketing, and functional toggles. Essential cookies stay on — the site cannot sign you in without them — while the rest are your choice and can be changed anytime.",
+          "Familiarise uses only essential cookies, the ones that keep you signed in, protect forms and complete checkout, so there is no cookie banner and nothing to switch on or off. No analytics or advertising script runs on the site. If one is ever added, we will ask for your consent before it runs.",
         ],
       },
     ],
@@ -1533,7 +1521,7 @@ export const supportArticles: SupportArticle[] = [
       {
         heading: "Service complaints vs chargebacks",
         paragraphs: [
-          "Reporting a problem with a booking is a service complaint. A payment dispute (chargeback) is when you ask your bank to reverse a charge. Report a problem first: it's usually faster, and a chargeback freezes the amount and pauses actions on the booking.",
+          "Reporting a problem with a booking is a service complaint. A payment dispute (chargeback) is when you ask your bank to reverse a charge. Report a problem first: it's usually faster, and a chargeback freezes the amount, pauses a plan or a class seat, and pauses changes to a one-to-one booking.",
         ],
       },
     ],
@@ -1864,6 +1852,7 @@ const TOPIC_ARTICLES: Record<CaseTopic, readonly string[]> = {
     "booking/timezones",
     "booking/picking-slots",
   ],
+  removal: ["booking/cancel-and-no-show", "payments/refunds-explained"],
   session: [
     "booking/cancel-and-no-show",
     "video/dropped-call",
@@ -1889,6 +1878,11 @@ const TOPIC_ARTICLES: Record<CaseTopic, readonly string[]> = {
     "organizations/org-support-retention",
     "organizations/wallet-invoice-billing",
     "organizations/members-roles",
+  ],
+  general: [
+    "help/tickets-and-contact",
+    "getting-started/how-to-sign-up",
+    "help/report-a-problem",
   ],
   other: [
     "help/report-a-problem",

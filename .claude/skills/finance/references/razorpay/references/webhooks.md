@@ -63,9 +63,9 @@ export function verifyRazorpaySignature(
 
 ### Multi-Secret Resolution Order (`route.ts` + `signature.ts`)
 
-1. **`RAZORPAY_WEBHOOK_SECRET` (`role: "current"`)**: Tried first for all inbound events.
+1. **`RAZORPAY_WEBHOOK_SECRET` (`role: "current"`)**: Tried first for all inbound events, except that with `ENABLE_LIVE_PAYOUTS=true` a `payout.*` or `fund_account.*` event is verified by the RazorpayX secret alone.
 2. **`RAZORPAY_WEBHOOK_SECRET_PREVIOUS` (`role: "previous"`)**: Tried second during secret rotation. Razorpay continues signing in-flight retries generated before a Dashboard secret change with the previous secret; matching `"previous"` emits a `WARN` `SystemEvent` so operators can retire the grace secret once traffic drains.
-3. **`RAZORPAYX_WEBHOOK_SECRET` (RazorpayX Banking & Validation Fallback)**: Tried **only** when `isPayoutEventName(body)` returns `true` (`event.startsWith("payout.") || event.startsWith("fund_account.")`). Non-RazorpayX events (`payment.captured`, `refund.processed`, etc.) are strictly rejected under `RAZORPAYX_WEBHOOK_SECRET` so the payout webhook key can never be abused to forge customer payment confirmations.
+3. **`RAZORPAYX_WEBHOOK_SECRET`, then `RAZORPAYX_WEBHOOK_SECRET_PREVIOUS` (RazorpayX Banking & Validation Fallback)**: Tried, in that order, **only** when `isPayoutEventName(body)` returns `true` (`event.startsWith("payout.") || event.startsWith("fund_account.")`). Non-RazorpayX events (`payment.captured`, `refund.processed`, etc.) are strictly rejected under `RAZORPAYX_WEBHOOK_SECRET` so the payout webhook key can never be abused to forge customer payment confirmations.
 
 ---
 
@@ -104,6 +104,7 @@ Because serverless containers run under `PG_POOL_MAX=1` and Netlify may freeze e
 1. **CAS Claim Fencing (`WebhookClaim` on `claimedAt`)**: `logWebhookEvent` and `reclaimStaleProcessingWebhookEvent` stamp `claimedAt` atomically via conditional `updateMany`, and `markWebhookEventProcessed` fences completion writes on `where: { eventId, claimedAt: claim.claimedAt }`. A slow or unfreezing worker whose lease (>5 minutes) was superseded cannot overwrite the newer worker's terminal state.
 2. **Per-Event Timeout in `sweep-stuck-webhook-events`**: The stuck-event sweeper (`scripts/cleanup/sweep-stuck-webhook-events.ts`, invoked via `/api/cleanup/sweep-stuck-webhook-events`) wraps each re-driven webhook in a bounded per-event timeout so a single hung downstream call never exhausts the sweep window or starves `PG_POOL_MAX=1`.
 3. **`DeferSignal` vs. `TERMINAL_ERROR_PREFIXES`**: Out-of-order events (`DeferSignal`) increment `deferCount` and leave `processed = false, error = null` for clean re-drive (alerting Sentry when `deferCount >= 5` or age `> 1h`, and capping at `gave up:` after 168h), whereas Zod schema mismatches stamp `permanent:` and never churn.
+4. **A re-drive pages only a new failure**: a handler failure reaches Sentry for its event's first failure and for a change of failure kind, judged against the row's stored `error` (`isNewWebhookFailure`, `lib/webhooks/event-log.ts`). The route passes the receipt's `priorError`; the sweeper passes the row's error with `callerReports: true` and sends one error per run listing the new ids, counting `redriven`, `newFailures` and `repeatFailures` in its summary. A handler throws a failure the door will page (for example "Payment record not found") without reporting it itself. Claims never clear `error` (only success does); they mark it `in flight after: <failure>` while the attempt runs, so a dead worker or a deferral keeps the failure to compare with, a finished failure is still retried at once, and a marked row waits out the five-minute lease. The sweep reads an untouched `claimedAt` as "no outcome written".
 
 ---
 

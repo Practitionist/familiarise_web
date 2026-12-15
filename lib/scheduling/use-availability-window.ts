@@ -10,6 +10,8 @@ import type { TIntervalTiming } from "@/types/slots";
 import { createGridPollInterval } from "@/lib/scheduling/availabilityPolling";
 import { calendarDateKey, dayRangeBounds } from "@/lib/time/grid-zone";
 import { byCodeUnit } from "@/lib/scheduling/code-unit-order";
+import type { GridLead } from "@/lib/scheduling/allocationService";
+import { gridQuotaSchema, type GridQuota } from "@/lib/scheduling/grid-quota";
 
 /**
  * One day of the availability-with-allocation grid answer.
@@ -20,16 +22,31 @@ import { byCodeUnit } from "@/lib/scheduling/code-unit-order";
 export type AvailabilityDaySlots = (TIntervalTiming & {
   isAllocated: boolean;
   bookingStatus: "available" | "partially-booked" | "fully-booked";
+  /** Starts later than a 1:1 booking may be placed. */
+  beyondHorizon?: boolean;
 })[];
 
 export type AvailabilityWindowData = Record<string, AvailabilityDaySlots>;
+
+/** One grid answer: the cells by day and the overlays the pickers read. */
+interface AvailabilityAnswer {
+  data: AvailabilityWindowData;
+  /** The plan's weekly/day limit, when a subscription was named. */
+  quota: GridQuota | null;
+  /** The lead time the server applied to these cells. */
+  leadMs: number | null;
+}
+
+const cellsOf = (answer: AvailabilityAnswer): AvailabilityWindowData =>
+  answer.data;
+const wholeAnswer = (answer: AvailabilityAnswer): AvailabilityAnswer => answer;
 
 /** The copy every reader shows when the grid cannot be read; detail goes to the console. */
 export const AVAILABILITY_READ_FAILED_MESSAGE =
   "We couldn't load the available times. Check your connection and try again.";
 
 /** A failed grid read. `message` is user copy; the server's own text stays in `detail`. */
-export class AvailabilityReadError extends Error {
+class AvailabilityReadError extends Error {
   readonly status: number;
   readonly detail: unknown;
   constructor(status: number, detail: unknown) {
@@ -40,10 +57,10 @@ export class AvailabilityReadError extends Error {
   }
 }
 
-export interface EtagCacheEntry {
+interface EtagCacheEntry {
   key: string;
   etag: string;
-  data: AvailabilityWindowData;
+  answer: AvailabilityAnswer;
 }
 
 async function fetchWindow(
@@ -56,14 +73,16 @@ async function fetchWindow(
   etagCacheRef?: MutableRefObject<EtagCacheEntry | null>,
   subscriptionId?: string,
   releasing?: string,
-): Promise<AvailabilityWindowData> {
+  eventQuery = "",
+  leadQuery = "",
+): Promise<AvailabilityAnswer> {
   const consulteeParam = consulteeUserId
     ? `&consulteeUserId=${encodeURIComponent(consulteeUserId)}`
     : "";
   const subscriptionParam = subscriptionId
-    ? `&subscriptionId=${encodeURIComponent(subscriptionId)}${releasing ? `&releasing=${encodeURIComponent(releasing)}` : ""}`
+    ? `&mentorshipId=${encodeURIComponent(subscriptionId)}${releasing ? `&releasing=${encodeURIComponent(releasing)}` : ""}`
     : "";
-  const url = `/api/scheduling/availability-with-allocation/${consultantId}?startDateInUtc=${startUtc.toISOString()}&endDateInUtc=${endUtc.toISOString()}&timezone=${encodeURIComponent(timezone)}${consulteeParam}${subscriptionParam}`;
+  const url = `/api/scheduling/availability-with-allocation/${consultantId}?startDateInUtc=${startUtc.toISOString()}&endDateInUtc=${endUtc.toISOString()}&timezone=${encodeURIComponent(timezone)}${consulteeParam}${subscriptionParam}${eventQuery}${leadQuery}`;
 
   const cachedEntry =
     !noStore && etagCacheRef?.current?.key === url
@@ -86,9 +105,25 @@ async function fetchWindow(
   }
 
   let response = await fetch(url, init);
+  // An operator may not read the learner's calendar: fall back to the expert's alone.
+  if (response.status === 403 && consulteeUserId) {
+    return fetchWindow(
+      consultantId,
+      startUtc,
+      endUtc,
+      timezone,
+      noStore,
+      undefined,
+      etagCacheRef,
+      subscriptionId,
+      releasing,
+      eventQuery,
+      leadQuery,
+    );
+  }
   if (response.status === 304) {
     if (cachedEntry) {
-      return cachedEntry.data;
+      return cachedEntry.answer;
     }
     response = await fetch(url, {
       credentials: "include",
@@ -100,18 +135,19 @@ async function fetchWindow(
     console.warn("Availability read failed", response.status, detail);
     throw new AvailabilityReadError(response.status, detail);
   }
-  const { data } = await response.json();
-  const resolved = (data ?? {}) as AvailabilityWindowData;
+  const body = await response.json();
+  const quota = gridQuotaSchema.safeParse(body.quota);
+  const answer: AvailabilityAnswer = {
+    data: (body.data ?? {}) as AvailabilityWindowData,
+    quota: quota.success ? quota.data : null,
+    leadMs: typeof body.leadMs === "number" ? body.leadMs : null,
+  };
   const responseEtag =
     response.headers?.get?.("ETag") ?? response.headers?.get?.("etag") ?? null;
   if (responseEtag && etagCacheRef) {
-    etagCacheRef.current = {
-      key: url,
-      etag: responseEtag,
-      data: resolved,
-    };
+    etagCacheRef.current = { key: url, etag: responseEtag, answer };
   }
-  return resolved;
+  return answer;
 }
 
 /**
@@ -141,6 +177,29 @@ export function invalidateAvailability(
   ]).then(() => undefined);
 }
 
+/** The event a host is placing: co-hosts fold in; a move frees its own sessions. */
+export interface AvailabilityEvent {
+  classId?: string;
+  webinarId?: string;
+  moving?: boolean;
+}
+
+function eventQueryOf(event: AvailabilityEvent | undefined): string {
+  if (event?.classId) {
+    return `&classId=${encodeURIComponent(event.classId)}${event.moving ? "&purpose=reschedule" : ""}`;
+  }
+  if (event?.webinarId) {
+    return `&webinarId=${encodeURIComponent(event.webinarId)}${event.moving ? "&purpose=reschedule" : ""}`;
+  }
+  return "";
+}
+
+/** The writer's lead time as the route reads it; a plain booking is the route's default. */
+function leadQueryOf(lead: GridLead | undefined): string {
+  if (!lead || lead.purpose === "book") return "";
+  return `&purpose=${lead.purpose}${lead.unpaid ? "&unpaid=1" : ""}`;
+}
+
 export function availabilityQueryKey(
   consultantId: string,
   startUtc: Date,
@@ -149,6 +208,8 @@ export function availabilityQueryKey(
   consulteeUserId?: string,
   subscriptionId?: string,
   releasing?: string,
+  eventQuery?: string,
+  leadQuery?: string,
 ) {
   const base = consulteeUserId
     ? [
@@ -166,14 +227,16 @@ export function availabilityQueryKey(
         endUtc.toISOString(),
         timezone,
       ];
-  // The plan-limit overlay changes the answer, so it keys the query too.
-  return subscriptionId
+  // The plan-limit overlay and the event change the answer, so they key it too.
+  const keyed = subscriptionId
     ? [
         ...base,
         `subscription:${subscriptionId}`,
         `releasing:${releasing ?? ""}`,
       ]
     : base;
+  const withEvent = eventQuery ? [...keyed, `event:${eventQuery}`] : keyed;
+  return leadQuery ? [...withEvent, `lead:${leadQuery}`] : withEvent;
 }
 
 /**
@@ -194,37 +257,59 @@ export function availabilityQueryKey(
  * the next fetch past the browser cache once (back/forward restore after a
  * checkout 409), then it resets itself.
  */
-export function useAvailabilityWindow({
-  consultantId,
-  startUtc,
-  endUtc,
-  timezone,
-  consulteeUserId,
-  subscriptionId,
-  releasingIds,
-  enabled = true,
-  bypassRef,
-  keepPrevious = false,
-}: {
+export function useAvailabilityWindow(args: AvailabilityWindowArgs) {
+  return useWindowQuery(args, cellsOf);
+}
+
+/** The same read with its overlays: the plan's limit and the server's lead time. */
+export function useAvailabilityAnswer(args: AvailabilityWindowArgs) {
+  return useWindowQuery(args, wholeAnswer);
+}
+
+interface AvailabilityWindowArgs {
   consultantId: string | undefined;
   startUtc: Date | null;
   endUtc: Date | null;
   timezone: string | null;
   consulteeUserId?: string;
   /** Adds the plan's weekly/day limit overlay (`limitReached` cells). */
-  subscriptionId?: string;
+  mentorshipId?: string;
   /** Sessions a reschedule is moving; the overlay counts them as free. */
   releasingIds?: readonly string[];
+  /** The event being placed or moved. */
+  event?: AvailabilityEvent;
+  /** The writer the picks go to; its lead time decides "too soon". A moving event names its own. */
+  lead?: GridLead;
   enabled?: boolean;
   bypassRef?: MutableRefObject<boolean>;
   /** Keep showing the last answer while a new window loads (no skeleton swap). */
   keepPrevious?: boolean;
-}) {
+}
+
+function useWindowQuery<T>(
+  {
+    consultantId,
+    startUtc,
+    endUtc,
+    timezone,
+    consulteeUserId,
+    mentorshipId: subscriptionId,
+    releasingIds,
+    event,
+    lead,
+    enabled = true,
+    bypassRef,
+    keepPrevious = false,
+  }: AvailabilityWindowArgs,
+  select: (answer: AvailabilityAnswer) => T,
+) {
   const etagCacheRef = useRef<EtagCacheEntry | null>(null);
   const pollOptions = useGridPollOptions();
   const releasing = releasingIds?.length
     ? [...releasingIds].sort(byCodeUnit).join(",")
     : undefined;
+  const eventQuery = eventQueryOf(event);
+  const leadQuery = event?.moving ? "" : leadQueryOf(lead);
   const ready =
     enabled && !!consultantId && !!startUtc && !!endUtc && !!timezone;
   return useQuery({
@@ -238,6 +323,8 @@ export function useAvailabilityWindow({
             consulteeUserId,
             subscriptionId,
             releasing,
+            eventQuery,
+            leadQuery,
           )
         : ["availability", "disabled"],
     queryFn: () => {
@@ -253,8 +340,11 @@ export function useAvailabilityWindow({
         etagCacheRef,
         subscriptionId,
         releasing,
+        eventQuery,
+        leadQuery,
       );
     },
+    select,
     enabled: ready,
     placeholderData: keepPrevious ? keepPreviousData : undefined,
     // The grid answer is `private, max-age=30`: re-reading sooner than that
@@ -273,6 +363,9 @@ export function monthKeyOf(monthStart: Date): string {
 }
 
 /** The first to last instant of the calendar month `monthStart` names, read in `timezone`. */
+/** The month read runs this far into the next day, so a session starting on the last evening can cross midnight; it stays inside the route's 32-day cap. */
+const MONTH_READ_TAIL_MS = 12 * 60 * 60 * 1000;
+
 export function monthBounds(
   monthStart: Date,
   timezone: string,
@@ -302,37 +395,57 @@ export function useAvailabilityMonth({
   monthStart,
   timezone,
   consulteeUserId,
+  event,
+  lead,
+  bypassRef,
   enabled = true,
 }: {
   consultantId: string | undefined;
   monthStart: Date;
   timezone: string | null;
   consulteeUserId?: string;
+  /** The event being placed or moved. */
+  event?: AvailabilityEvent;
+  /** The writer the pick goes to, when the route's default (a plain booking) is wrong for it. */
+  lead?: GridLead;
+  /** Set to true to send the next read past the browser cache once. */
+  bypassRef?: MutableRefObject<boolean>;
   enabled?: boolean;
 }) {
   const etagCacheRef = useRef<EtagCacheEntry | null>(null);
   const pollOptions = useGridPollOptions();
   const ready = enabled && !!consultantId && !!timezone;
   const monthKey = monthKeyOf(monthStart);
-  const queryKey = consulteeUserId
+  const eventQuery = eventQueryOf(event);
+  const baseKey = consulteeUserId
     ? ["availability-month", consultantId, monthKey, timezone, consulteeUserId]
     : ["availability-month", consultantId, monthKey, timezone];
+  const leadQuery = event?.moving ? "" : leadQueryOf(lead);
+  const eventKey = eventQuery ? [...baseKey, `event:${eventQuery}`] : baseKey;
+  const queryKey = leadQuery ? [...eventKey, `lead:${leadQuery}`] : eventKey;
   const activeQueryKey = ready ? queryKey : ["availability-month", "disabled"];
   return useQuery({
     queryKey: activeQueryKey,
     queryFn: () => {
       const zone = timezone as string;
       const { start, end } = monthBounds(monthStart, zone);
+      const noStore = bypassRef?.current ?? false;
+      if (bypassRef) bypassRef.current = false;
       return fetchWindow(
         consultantId as string,
         start,
-        end,
+        new Date(end.getTime() + MONTH_READ_TAIL_MS),
         zone,
-        false,
+        noStore,
         consulteeUserId,
         etagCacheRef,
+        undefined,
+        undefined,
+        eventQuery,
+        leadQuery,
       );
     },
+    select: cellsOf,
     enabled: ready,
     staleTime: 60_000,
     retry: 1,

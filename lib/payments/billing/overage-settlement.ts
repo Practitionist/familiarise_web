@@ -9,10 +9,7 @@ import { scheduleAfter } from "@/lib/api/after-safe";
 import { reportSentryError } from "@/lib/observability/report";
 import prisma from "@/lib/prisma";
 import {
-  EarningStatus,
-  EarningsHoldReason,
   PaymentStatus,
-  type Currency,
   type PaymentGateway,
   type ProgramType,
 } from "@prisma/client";
@@ -20,23 +17,25 @@ import {
   computeOverageForBooking,
   surchargeTaxPaise,
 } from "@/lib/payments/billing/overage";
+import { currentGstRegime } from "@/lib/payments/tax/gst-regime";
+import { CONSUMER_TAX_COUNTRY } from "@/lib/payments/tax/tax-engine";
 import { walletCredit, walletDebit } from "@/lib/api/organizations/wallet";
 import { orgBuyerCountry } from "@/lib/compliance/gst";
 import { postLedgerTxn } from "@/lib/payments/ledger/post";
 import { overageAccrualKey } from "@/lib/payments/billing/overage-accrual-void";
 import {
-  lockHeldOverageEarnings,
+  holdParentEarningsForMemberOverage,
   releaseOverageHeldParentEarnings,
 } from "@/lib/payments/billing/overage-base-carve";
 import { transitionOverage } from "@/lib/payments/billing/overage-transitions";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
-import { placeEarningsHolds } from "@/lib/payments/payouts/earnings-holds";
 import { notifyOrgProgramOverageDue } from "@/lib/novu/org-workflows";
 import { sendOrgOverageDueEmail } from "@/lib/email";
 import { getAppUrl } from "@/lib/url";
 import { PaymentError } from "@/lib/payments/core/types";
 import type { Tx } from "@/lib/prisma";
 import { sumPaise } from "@/lib/payments/utils/money";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export interface RecordOverageInput {
   tx: Tx;
@@ -52,7 +51,6 @@ export interface RecordOverageInput {
     usageLedgerEntryId: string | null;
   };
   bookingPricePaise: number;
-  currency: Currency;
   paymentId: string;
   userId: string;
   organizationId: string | null;
@@ -70,7 +68,6 @@ export interface PendingOverageNotification {
   userId: string;
   programAssignmentId: string;
   marginalPaise: number;
-  currency: Currency;
   overageEventId: string;
 }
 
@@ -145,7 +142,7 @@ export async function recordOverageAtCheckout(
   // Cycle overage-so-far. A ProgramAssignment is per-cycle, so every
   // OverageEvent on this assignmentId is already cycle-scoped. No settledAt
   // filter (a mid-cycle invoice run stamps settledAt but must not reset the
-  // breaker); excludes REVERSED/BLOCKED/FAILED so a refunded/never-collected
+  // breaker); excludes REVERSED/FAILED so a refunded/never-collected
   // overage frees the ceiling again. Tax-exclusive (base + surcharge), like the cap.
   const currentAssignment =
     typeof tx.programAssignment?.findUnique === "function"
@@ -174,7 +171,7 @@ export async function recordOverageAtCheckout(
       programAssignmentId: cycleAssignmentIds
         ? { in: cycleAssignmentIds }
         : programAssignmentId,
-      chargeStatus: { notIn: ["REVERSED", "BLOCKED", "FAILED"] },
+      chargeStatus: { notIn: ["REVERSED", "FAILED"] },
     },
     _sum: { basePaise: true, surchargePaise: true },
   });
@@ -223,7 +220,7 @@ export async function recordOverageAtCheckout(
   if (overage.decision === "BLOCK" && overage.chargeTo === null) {
     const capExhaustedErr = Object.assign(
       new Error(
-        "PROGRAM_CAP_EXHAUSTED: This booking would exceed the program's per-cycle overage ceiling. Contact your organization administrator to raise the ceiling or wait for the next cycle.",
+        "Your organisation's programme budget for this cycle is used up. Ask your organisation admin, or wait for the next cycle.",
       ),
       { httpStatus: 402, code: "PROGRAM_CAP_EXHAUSTED" },
     );
@@ -248,9 +245,7 @@ export async function recordOverageAtCheckout(
     where: { id: paymentId },
     select: {
       billableToOrgInvoiceId: true,
-      buyerCountry: true,
       consumerStateCode: true,
-      isInternational: true,
     },
   });
   const parentInvoiced = !!parentPayment?.billableToOrgInvoiceId;
@@ -261,9 +256,7 @@ export async function recordOverageAtCheckout(
       basePaise,
       surchargePaise,
       parentInvoiced,
-      buyerCountry: parentPayment?.buyerCountry ?? "IN",
       consumerStateCode: parentPayment?.consumerStateCode ?? null,
-      isInternational: parentPayment?.isInternational ?? false,
     });
   }
 
@@ -318,7 +311,7 @@ async function carveParentBaseForMemberOverage(
     });
     await tx.payment.update({
       where: { id: paymentId },
-      data: { amount: { decrement: basePaise } },
+      data: { amountPaise: { decrement: basePaise } },
     });
     return carvedOnly(basePaise);
   }
@@ -334,7 +327,7 @@ async function carveParentBaseForMemberOverage(
       });
       await tx.payment.update({
         where: { id: paymentId },
-        data: { amount: { decrement: lazyCarve } },
+        data: { amountPaise: { decrement: lazyCarve } },
       });
     }
     return carvedOnly(lazyCarve);
@@ -364,7 +357,7 @@ async function carveParentBaseForMemberOverage(
       });
       await tx.payment.update({
         where: { id: paymentId },
-        data: { amount: { decrement: carved } },
+        data: { amountPaise: { decrement: carved } },
       });
       const { ownerOrgId } = await walletCredit(tx, {
         billingAccountId: parentRow.billingAccountId,
@@ -401,13 +394,15 @@ async function carveParentBaseForMemberOverage(
   }
 
   const carveErr = new PaymentError(
-    "This programme charges members for bookings past its cap, which is not supported on this organisation's funding source. Ask your billing admin to switch the programme to charge the organisation, or to block over-cap bookings.",
+    "This session can't be booked on your organisation's account right now. You can still book it yourself.",
     "OVERAGE_CHARGE_MEMBER_UNSUPPORTED",
   );
   reportSentryError(carveErr, {
     subsystem: "payments",
     contexts: {
       overage: {
+        adminAction:
+          "Switch the programme to charge the organisation, or block over-cap bookings.",
         paymentId,
         basePaise,
         parentInvoiceAccrualPaise: parentBase ? parentBase.amountPaise : null,
@@ -471,15 +466,12 @@ async function recordMemberOverageCharge(
     basePaise: number;
     surchargePaise: number;
     parentInvoiced: boolean;
-    buyerCountry: string;
     consumerStateCode: string | null;
-    isInternational: boolean;
   },
 ): Promise<PendingOverageNotification | null> {
   const {
     tx,
     programAssignmentId,
-    currency,
     paymentId,
     userId,
     organizationId,
@@ -506,7 +498,7 @@ async function recordMemberOverageCharge(
   }
 
   // The member is a B2C buyer: GST on the surcharge by their own place of supply.
-  const taxPaise = surchargeTaxPaise(ctx.surchargePaise, ctx.buyerCountry);
+  const taxPaise = surchargeTaxPaise(ctx.surchargePaise, CONSUMER_TAX_COUNTRY);
   const chargedPaise = effectiveMarginalPaise + taxPaise;
 
   // Instant member charge. The booking proceeds; create a parent-linked
@@ -516,14 +508,13 @@ async function recordMemberOverageCharge(
   // `appointmentId: null` avoids the @@unique([userId, appointmentId]) clash.
   const sideCharge = await tx.payment.create({
     data: {
-      amount: chargedPaise,
-      originalAmount: effectiveMarginalPaise,
-      taxAmount: taxPaise,
+      amountPaise: chargedPaise,
+      originalAmountPaise: effectiveMarginalPaise,
+      taxAmountPaise: taxPaise,
+      gstRegime: currentGstRegime(),
       // The member's tax invoice places the supply exactly as the booking's.
-      buyerCountry: ctx.buyerCountry,
-      isInternational: ctx.isInternational,
+      buyerCountry: CONSUMER_TAX_COUNTRY,
       consumerStateCode: ctx.consumerStateCode,
-      currency,
       paymentMethod: "CARD",
       // One side-payment per over-cap batch, so the batch key keeps the intent unique.
       paymentIntent: batchKey
@@ -536,6 +527,7 @@ async function recordMemberOverageCharge(
       appointmentId: null,
       organizationId,
       parentPaymentId: paymentId,
+      // Random v4, not newId(): an idempotency key.
       clientIdempotencyKey: `overage:${globalThis.crypto.randomUUID()}`,
       // Born with its card leg: the deferred leg-sum trigger checks it at COMMIT.
       legs: { create: { source: "CARD", amountPaise: chargedPaise } },
@@ -551,9 +543,6 @@ async function recordMemberOverageCharge(
       surchargePaise: ctx.surchargePaise,
       // GST-inclusive: what the member is charged, equal to the side-Payment amount.
       marginalPaise: chargedPaise,
-      // Mirrors the booking currency (the side-Payment + timeout notify
-      // read it back); hardcoding INR mislabels a non-INR booking.
-      currency,
       chargeStatus: "PENDING",
       paymentId: sideCharge.id,
     },
@@ -567,47 +556,20 @@ async function recordMemberOverageCharge(
     });
   }
 
-  // Hold the parent's earnings until every member overage on it settles
-  // (released by releaseOverageHeldParentEarnings). Rows an earlier batch
-  // already holds are written again, so a concurrent release waits for this one.
-  const holdable = {
-    paymentId,
-    OR: [
-      { status: EarningStatus.PENDING },
-      { status: EarningStatus.HELD, preHoldStatus: EarningStatus.PENDING },
-    ],
-  };
-  const consultantIds = (
-    await tx.consultantEarnings.findMany({
-      where: holdable,
-      select: { id: true },
-    })
-  ).map((r) => r.id);
-  const orgIds = (
-    await tx.organizationEarnings.findMany({
-      where: holdable,
-      select: { id: true },
-    })
-  ).map((r) => r.id);
-  await lockHeldOverageEarnings(tx, consultantIds, orgIds);
-  const overageHold = {
-    reason: EarningsHoldReason.OVERAGE,
-    sourceRef: paymentId,
-  };
-  await placeEarningsHolds(tx, "consultant", consultantIds, overageHold);
-  await placeEarningsHolds(tx, "org", orgIds, overageHold);
+  // Hold the parent's earnings until every member overage on it settles; a
+  // checkout writes them after this, and the earnings writer holds them then.
+  await holdParentEarningsForMemberOverage(tx, paymentId);
 
   return {
     userId,
     programAssignmentId,
     marginalPaise: chargedPaise,
-    currency,
     overageEventId: memberOverageEvent.id,
   };
 }
 
 /**
- * Mint a child `ENTERPRISE_INVOICE_ACCRUAL` Payment carrying a tax-inclusive
+ * Mint a child invoice-accrual Payment carrying a tax-inclusive
  * `OVERAGE_INVOICE_ACCRUAL` leg, born `SUCCEEDED` so the rollup bills it, and
  * post its accrual journal (`Dr ORG_RECEIVABLE / Cr PLATFORM_FEE / Cr GST_PAYABLE`)
  * since no booking journal ever runs for it.
@@ -617,7 +579,6 @@ async function mintChildOverageAccrualPayment(
     RecordOverageInput,
     | "tx"
     | "programAssignmentId"
-    | "currency"
     | "paymentId"
     | "userId"
     | "organizationId"
@@ -629,7 +590,6 @@ async function mintChildOverageAccrualPayment(
   const {
     tx,
     programAssignmentId,
-    currency,
     paymentId,
     userId,
     organizationId,
@@ -638,11 +598,13 @@ async function mintChildOverageAccrualPayment(
   const amount = accrualPaise + taxPaise;
   const child = await tx.payment.create({
     data: {
-      amount,
-      originalAmount: accrualPaise,
-      taxAmount: taxPaise,
-      currency,
-      paymentMethod: "ENTERPRISE_INVOICE_ACCRUAL",
+      amountPaise: amount,
+      originalAmountPaise: accrualPaise,
+      taxAmountPaise: taxPaise,
+      gstRegime: currentGstRegime(),
+      // Invoiced to the org: no instrument; the OVERAGE_INVOICE_ACCRUAL leg is the rail.
+      paymentMethod: "NONE",
+      // Random v4, not newId(): a unique placeholder for the gateway reference.
       paymentIntent: `overage_accrual_${globalThis.crypto.randomUUID()}`,
       paymentGateway,
       paymentStatus: PaymentStatus.SUCCEEDED,
@@ -701,7 +663,7 @@ async function recordParentInvoicedOrgOverage(
   bookingUtilizationId: string,
   surchargePaise: number,
 ): Promise<null> {
-  const { tx, programAssignmentId, currency, paymentId } = input;
+  const { tx, programAssignmentId, paymentId } = input;
   if (surchargePaise > 0) {
     const taxPaise = await orgSurchargeTaxPaise(
       tx,
@@ -722,7 +684,6 @@ async function recordParentInvoicedOrgOverage(
         basePaise: 0,
         surchargePaise,
         marginalPaise: surchargePaise + taxPaise,
-        currency,
         chargeStatus: "PENDING",
         paymentId: childAccrualPayment.id,
       },
@@ -739,7 +700,6 @@ async function recordParentInvoicedOrgOverage(
       basePaise: 0,
       surchargePaise: 0,
       marginalPaise: 0,
-      currency,
       chargeStatus: "ACCRUED",
       settledAt: new Date(),
       paymentId,
@@ -758,7 +718,7 @@ async function recordOrgOverageCharge(
     parentInvoiced: boolean;
   },
 ): Promise<null> {
-  const { tx, programAssignmentId, currency, paymentId } = input;
+  const { tx, programAssignmentId, paymentId } = input;
   const { basePaise, surchargePaise, marginalPaise, parentInvoiced } = ctx;
 
   // When the parent orgPayment is already invoiced (`parentInvoiced`),
@@ -785,7 +745,6 @@ async function recordOrgOverageCharge(
       basePaise,
       surchargePaise,
       marginalPaise,
-      currency,
       organizationId: input.organizationId,
     });
   }
@@ -832,7 +791,6 @@ async function recordOrgOverageCharge(
           basePaise: effectiveBasePaise,
           surchargePaise,
           marginalPaise: accrualPaise + taxPaise,
-          currency,
           chargeStatus: "PENDING",
           paymentId: childAccrualPayment.id,
         },
@@ -851,7 +809,7 @@ async function recordOrgOverageCharge(
   }
 
   // The org is the payer: GST on the surcharge rides the tax-inclusive overage
-  // leg and the parent's taxAmount, so the booking journal and the rollup carry it.
+  // leg and the parent's taxAmountPaise, so the booking journal and the rollup carry it.
   const taxPaise = await orgSurchargeTaxPaise(
     tx,
     input.organizationId,
@@ -905,8 +863,8 @@ async function recordOrgOverageCharge(
     await tx.payment.update({
       where: { id: paymentId },
       data: {
-        amount: { increment: amountDelta },
-        ...(taxPaise > 0 ? { taxAmount: { increment: taxPaise } } : {}),
+        amountPaise: { increment: amountDelta },
+        ...(taxPaise > 0 ? { taxAmountPaise: { increment: taxPaise } } : {}),
       },
     });
   }
@@ -919,7 +877,6 @@ async function recordOrgOverageCharge(
       basePaise,
       surchargePaise,
       marginalPaise: chargedPaise,
-      currency,
       chargeStatus: "PENDING",
       // paymentId / invoiceLineItemId / settledAt stamped by the rollup.
     },
@@ -946,7 +903,6 @@ export async function settleFailedMemberOverageAsOrg(
       chargeStatus: true,
       basePaise: true,
       surchargePaise: true,
-      currency: true,
       batchKey: true,
       paymentId: true,
       programAssignmentId: true,
@@ -1029,7 +985,6 @@ export async function settleFailedMemberOverageAsOrg(
     {
       tx,
       programAssignmentId: event.programAssignmentId,
-      currency: event.currency,
       paymentId: parent.id,
       userId: parent.userId,
       organizationId: args.organizationId,
@@ -1047,7 +1002,6 @@ export async function settleFailedMemberOverageAsOrg(
       basePaise: event.basePaise,
       surchargePaise: event.surchargePaise,
       marginalPaise: accrualPaise + taxPaise,
-      currency: event.currency,
       chargeStatus: "PENDING",
       paymentId: child.id,
     },
@@ -1063,8 +1017,8 @@ export async function settleFailedMemberOverageAsOrg(
  * nominal price, so the over-cap pass-through (`basePaise`) is already in the
  * platform's hands the moment the transaction commits. When a surcharge applies
  * (`surchargePaise > 0`), the surcharge plus its output GST (`taxPaise`) is
- * debited from the org's wallet and added to the WALLET leg, `Payment.amount`,
- * and `Payment.taxAmount` so the leg-sum invariant (`Σ non-credit legs == Payment.amount`)
+ * debited from the org's wallet and added to the WALLET leg, `Payment.amountPaise`,
+ * and `Payment.taxAmountPaise` so the leg-sum invariant (`Σ non-credit legs == Payment.amountPaise`)
  * and booking ledger stay balanced. The debit journals against the wallet's
  * owner: its own line once the parent's booking journal has posted, else in that journal.
  */
@@ -1078,7 +1032,6 @@ async function recordWalletCollectedOrgOverage(
     basePaise: number;
     surchargePaise: number;
     marginalPaise: number;
-    currency: Currency;
     organizationId: string | null;
   },
 ): Promise<null> {
@@ -1117,8 +1070,8 @@ async function recordWalletCollectedOrgOverage(
     await tx.payment.update({
       where: { id: args.paymentId },
       data: {
-        amount: { increment: totalSurchargePaise },
-        ...(taxPaise > 0 ? { taxAmount: { increment: taxPaise } } : {}),
+        amountPaise: { increment: totalSurchargePaise },
+        ...(taxPaise > 0 ? { taxAmountPaise: { increment: taxPaise } } : {}),
       },
     });
   }
@@ -1132,7 +1085,6 @@ async function recordWalletCollectedOrgOverage(
       basePaise: args.basePaise,
       surchargePaise: args.surchargePaise,
       marginalPaise: args.marginalPaise + taxPaise,
-      currency: args.currency,
       chargeStatus: "CHARGED",
       settledAt: new Date(),
       paymentId: args.paymentId,
@@ -1213,7 +1165,7 @@ export async function notifyOverageDueAfterCommit(
         orgName,
         programTitle: ctx.program.name,
         amountPaise: pending.marginalPaise,
-        currency: pending.currency,
+        currency: SETTLEMENT_CURRENCY,
         payUrl: `${getAppUrl()}/dashboard/overage?charge=${pending.overageEventId}`,
       });
     } catch (notifyErr) {

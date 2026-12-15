@@ -77,11 +77,11 @@ jest.mock("../../lib/prisma", () => {
           return {
             slug: "guide",
             title: "Guide",
-            consultantProfile: { user: { name: "Hannah" } },
+            expertProfile: { user: { name: "Hannah" } },
           };
         },
       },
-      user: { findUnique: async () => ({ consulteeProfileId: "cc_1" }) },
+      user: { findUnique: async () => ({ learnerProfileId: "cc_1" }) },
     },
   };
 });

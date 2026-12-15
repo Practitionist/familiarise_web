@@ -56,13 +56,13 @@ jest.mock("../../lib/prisma", () => {
     },
     $queryRaw: jest.fn(async (query: { text: string }) => {
       if (
-        query.text.includes('WHERE a."subscriptionId" =') &&
+        query.text.includes('WHERE a."mentorshipId" =') &&
         !query.text.includes('p."refundOwedKey" IS NULL')
       )
         return withNoRefundOwedMarker(
           mockApprovedPaymentIds.map((id) => ({ id })),
         );
-      if (query.text.includes('JOIN "Subscription"')) return [];
+      if (query.text.includes('JOIN "Mentorship"')) return [];
       return withNoRefundOwedMarker(await paymentRows());
     }),
     $executeRaw: jest.fn((query: { values: unknown[] }) =>
@@ -100,14 +100,15 @@ jest.mock("../../lib/novu/outbox", () => ({
 }));
 jest.mock("../../lib/email", () => ({
   EMAIL_BUDGET_MS: { JOB: 1 },
-  sendUnscheduledSubscriptionNudgeEmail: jest.fn().mockResolvedValue({
-    success: true,
+  stageUnscheduledSubscriptionNudgeEmail: jest.fn().mockResolvedValue({
+    staged: [],
+    renderFailures: 0,
   }),
 }));
 
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   __esModule: true,
-  withCronLock: (_key: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 
 import prisma from "../../lib/prisma";
@@ -139,7 +140,7 @@ function mockSubscriptionExpiryReads(
   pendingRows: unknown[],
   approvedRows: unknown[] = [],
 ) {
-  (prisma.subscription.findMany as jest.Mock).mockImplementation(
+  (prisma.mentorship.findMany as jest.Mock).mockImplementation(
     async ({ where, select }: SubscriptionExpiryRead) => {
       if (isApprovedUnallocatedQuery(where)) {
         return isIdOnlyProjection(select) ? [] : approvedRows;
@@ -162,7 +163,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
       refund: { refundId: "refund-1", amountRefundedPaise: 100 },
     });
     (prisma.consultation.findMany as jest.Mock).mockResolvedValue([]);
-    (prisma.subscription.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.mentorship.findMany as jest.Mock).mockResolvedValue([]);
     (prisma.appointment.findMany as jest.Mock).mockResolvedValue([]);
   });
 
@@ -171,18 +172,18 @@ describe("expiry sweep refunds (PR 2c)", () => {
       id: "sub-1",
       requestedAt: new Date("2026-01-01"),
       requestedBy: { user: { name: "Buyer", email: "" } },
-      subscriptionPlan: {
-        consultantProfile: { user: { name: "Consultant", email: "" } },
+      mentorshipPlan: {
+        expertProfile: { user: { name: "Consultant", email: "" } },
       },
     };
     mockSubscriptionExpiryReads([richRow]);
-    (prisma.subscription.updateMany as jest.Mock).mockResolvedValue({
+    (prisma.mentorship.updateMany as jest.Mock).mockResolvedValue({
       count: 1,
     });
     (prisma.appointment.findMany as unknown as jest.Mock).mockResolvedValue([
       {
         id: "apt-1",
-        payment: [
+        payments: [
           { id: "pay-succeeded", paymentStatus: "SUCCEEDED" },
           { id: "pay-failed", paymentStatus: "FAILED" },
         ],
@@ -208,16 +209,16 @@ describe("expiry sweep refunds (PR 2c)", () => {
         id: "sub-1",
         requestedAt: new Date("2026-01-01"),
         requestedBy: { user: { name: "B", email: "" } },
-        subscriptionPlan: {
-          consultantProfile: { user: { name: "C", email: "" } },
+        mentorshipPlan: {
+          expertProfile: { user: { name: "C", email: "" } },
         },
       },
     ]);
-    (prisma.subscription.updateMany as jest.Mock).mockResolvedValue({
+    (prisma.mentorship.updateMany as jest.Mock).mockResolvedValue({
       count: 1,
     });
     (prisma.appointment.findMany as unknown as jest.Mock).mockResolvedValue([
-      { id: "apt-1", payment: [{ id: "pay1", paymentStatus: "SUCCEEDED" }] },
+      { id: "apt-1", payments: [{ id: "pay1", paymentStatus: "SUCCEEDED" }] },
     ]);
     refundBookingPayment.mockRejectedValue(
       new Error("REFUND_FRONT_DOOR_REFUSAL"),
@@ -232,13 +233,13 @@ describe("expiry sweep refunds (PR 2c)", () => {
 
   it("drains the immortal APPROVED-unallocated cohort (zero live confirmed slots)", async () => {
     mockSubscriptionExpiryReads([], [{ id: "sub-immortal" }]);
-    (prisma.subscription.updateMany as jest.Mock).mockResolvedValue({
+    (prisma.mentorship.updateMany as jest.Mock).mockResolvedValue({
       count: 1,
     });
     (prisma.appointment.findMany as unknown as jest.Mock).mockResolvedValue([
       {
         id: "placeholder",
-        payment: [{ id: "pay-paid", paymentStatus: "SUCCEEDED" }],
+        payments: [{ id: "pay-paid", paymentStatus: "SUCCEEDED" }],
       },
     ]);
     mockApprovedPaymentIds.push("pay-paid");
@@ -246,29 +247,39 @@ describe("expiry sweep refunds (PR 2c)", () => {
     const result = await expireStaleRequests();
 
     // Cohort filter: APPROVED + stale + zero confirmed slots.
-    const cohortCall = (prisma.subscription.findMany as jest.Mock).mock.calls
+    const cohortCall = (prisma.mentorship.findMany as jest.Mock).mock.calls
       .map(([args]) => args)
       .find((args) =>
         (JSON.stringify(args.where.AND) ?? "").includes(
-          '"NOT":{"appointment":{"payment":{"some"',
+          '"NOT":{"appointment":{"payments":{"some"',
         ),
       );
     expect(JSON.stringify(cohortCall.where.AND)).toContain(
       '"status":"APPROVED"',
     );
     expect(JSON.stringify(cohortCall.where.AND)).toContain("isTentative");
-    // Through the CAS helper now (#1423): the from-set rides the WHERE as a
-    // list, and the cohort's own predicate is repeated at write time.
-    expect(prisma.subscription.updateMany).toHaveBeenCalledWith(
+    // Through the CAS helper: the from-set rides the WHERE as a list, and the
+    // cohort's own predicate is repeated at write time.
+    expect(prisma.mentorship.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
           id: "sub-immortal",
           status: { in: [AppointmentStatus.APPROVED] },
-          NOT: expect.anything(),
+          AND: expect.anything(),
         }),
         data: { status: "EXPIRED" },
       }),
     );
+    // Only a plan that never had a confirmed session and has nothing open.
+    const cas = (prisma.mentorship.updateMany as jest.Mock).mock.calls.find(
+      ([args]) => args.where.id === "sub-immortal",
+    )?.[0];
+    const guards = JSON.stringify(cas?.where.AND);
+    expect(guards).toContain(
+      '"NOT":{"appointment":{"OR":[{"occurrences":{"some":{"isTentative":false}}},{"rescheduleRequests":{"some":{}}}]}}',
+    );
+    expect(guards).toContain('"rescheduleRequests":{"none":{"status":{"in":');
+    expect(JSON.stringify(cohortCall.where.AND)).toContain(guards);
     expect(result.subscriptionsExpired).toBe(1);
     expect(result.refundsIssued).toBe(1);
     expect(mockDriveRefundOwed).toHaveBeenCalledWith(
@@ -292,14 +303,14 @@ describe("expiry sweep refunds (PR 2c)", () => {
       id: "sub-read",
       requestedAt: new Date("2026-01-01"),
       requestedBy: { user: { name: "Buyer", email: "" } },
-      subscriptionPlan: {
-        consultantProfile: { user: { name: "Consultant", email: "" } },
+      mentorshipPlan: {
+        expertProfile: { user: { name: "Consultant", email: "" } },
       },
     };
     mockSubscriptionExpiryReads([readRow]);
     // "sub-latecomer" crosses the 30-day line between the read and the write.
     // A predicate-shaped write would sweep it up; an id-scoped CAS cannot.
-    (prisma.subscription.updateMany as jest.Mock).mockImplementation(
+    (prisma.mentorship.updateMany as jest.Mock).mockImplementation(
       async ({ where }: { where: { id?: string } }) => ({
         count: where.id === "sub-read" ? 1 : 0,
       }),
@@ -307,7 +318,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
     (prisma.appointment.findMany as unknown as jest.Mock).mockResolvedValue([
       {
         id: "apt-read",
-        payment: [{ id: "pay-read", paymentStatus: "SUCCEEDED" }],
+        payments: [{ id: "pay-read", paymentStatus: "SUCCEEDED" }],
       },
     ]);
     refundBookingPayment.mockResolvedValue({ status: "SUCCEEDED" });
@@ -316,7 +327,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
 
     // Every terminal write names exactly one id from the read set.
     const terminalWrites = (
-      prisma.subscription.updateMany as jest.Mock
+      prisma.mentorship.updateMany as jest.Mock
     ).mock.calls
       .map(([args]) => args)
       .filter((args) => args?.data?.status === AppointmentStatus.EXPIRED);
@@ -330,7 +341,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
     expect(prisma.bookingStatusHistory.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          entity: "SUBSCRIPTION",
+          entity: "MENTORSHIP",
           entityId: "sub-read",
           toStatus: AppointmentStatus.EXPIRED,
           reason: expect.stringContaining("PENDING"),
@@ -341,7 +352,7 @@ describe("expiry sweep refunds (PR 2c)", () => {
     // Refunds are handed the ids the helper transitioned, not the read set.
     expect(prisma.appointment.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { subscriptionId: { in: ["sub-read"] } },
+        where: { mentorshipId: { in: ["sub-read"] } },
       }),
     );
     expect(refundBookingPayment).toHaveBeenCalledTimes(1);
@@ -360,7 +371,7 @@ describe("paid plan unallocated for 48 h (#1775 C-3)", () => {
     status?: string;
     AND?: Array<{
       appointment?: {
-        payment?: { some?: { OR?: [{ capturedAt: { lt: Date } }] } };
+        payments?: { some?: { OR?: [{ capturedAt: { lt: Date } }] } };
       };
     }>;
   };
@@ -369,9 +380,9 @@ describe("paid plan unallocated for 48 h (#1775 C-3)", () => {
     live,
     capturedAt: new Date(Date.now() - 49 * 60 * 60 * 1000),
     requestedBy: { user: { id: "u-buyer", name: "Buyer" } },
-    subscriptionPlan: {
+    mentorshipPlan: {
       title: "Mentorship",
-      consultantProfile: { user: { id: "u-expert", name: "Expert" } },
+      expertProfile: { user: { id: "u-expert", name: "Expert" } },
     },
     appointment: { id: "apt-1", organizationId: null, occurrences: [] },
   });
@@ -387,7 +398,7 @@ describe("paid plan unallocated for 48 h (#1775 C-3)", () => {
       // failure mode a positional read invites and the reason the sweep's own
       // comment says "narrowest guard last".
       const cutoff =
-        where.AND?.[2]?.appointment?.payment?.some?.OR?.[0].capturedAt.lt;
+        where.AND?.[2]?.appointment?.payments?.some?.OR?.[0].capturedAt.lt;
       if (where.status !== "PENDING" || !cutoff) return [];
       return rows.filter((r) => r.live === 0 && r.capturedAt < cutoff);
     };
@@ -395,11 +406,11 @@ describe("paid plan unallocated for 48 h (#1775 C-3)", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     (prisma.consultation.findMany as jest.Mock).mockResolvedValue([]);
-    (prisma.subscription.updateMany as jest.Mock).mockResolvedValue({
+    (prisma.mentorship.updateMany as jest.Mock).mockResolvedValue({
       count: 1,
     });
     (prisma.appointment.findMany as jest.Mock).mockResolvedValue([
-      { id: "apt-1", payment: [{ id: "pay-1", paymentStatus: "SUCCEEDED" }] },
+      { id: "apt-1", payments: [{ id: "pay-1", paymentStatus: "SUCCEEDED" }] },
     ]);
     (
       prisma as unknown as { payment: { findMany: jest.Mock } }
@@ -416,12 +427,12 @@ describe("paid plan unallocated for 48 h (#1775 C-3)", () => {
 
   it("expires with the money predicate in the CAS and refunds in full", async () => {
     mockApprovedPaymentIds.push("pay-1");
-    (prisma.subscription.findMany as jest.Mock).mockImplementation(
+    (prisma.mentorship.findMany as jest.Mock).mockImplementation(
       readCohort([paidRow(0)]),
     );
     await expireStaleRequests();
 
-    const cas = (prisma.subscription.updateMany as jest.Mock).mock.calls
+    const cas = (prisma.mentorship.updateMany as jest.Mock).mock.calls
       .map(([args]) => args)
       .find((args) => args.where.id === "sub-paid");
     expect(cas.where.status).toEqual({ in: [AppointmentStatus.PENDING] });
@@ -441,7 +452,7 @@ describe("paid plan unallocated for 48 h (#1775 C-3)", () => {
       }
     ).notificationOutbox;
     outbox.rows.clear();
-    (prisma.subscription.findMany as jest.Mock).mockImplementation(
+    (prisma.mentorship.findMany as jest.Mock).mockImplementation(
       readCohort([paidRow(0)]),
     );
     await expireStaleRequests();
@@ -454,7 +465,7 @@ describe("paid plan unallocated for 48 h (#1775 C-3)", () => {
   });
 
   it("leaves a plan with one live session alone", async () => {
-    (prisma.subscription.findMany as jest.Mock).mockImplementation(
+    (prisma.mentorship.findMany as jest.Mock).mockImplementation(
       readCohort([paidRow(1)]),
     );
     await expireStaleRequests();

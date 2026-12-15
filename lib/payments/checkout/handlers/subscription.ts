@@ -7,28 +7,25 @@ import {
   LIVE_SUBSCRIPTION_STATUSES,
 } from "@/lib/booking/transitions";
 import { convertCompletedTrial } from "@/lib/trials/conversion";
+import { assertExpertTakesDirectCheckout } from "@/lib/booking/booking-rule-error";
 import type { Tx } from "@/lib/prisma";
 import type { CheckoutInput } from "@/schemas/checkout";
 import {
-  firstCycleWindow,
-  purchaseTermsOf,
   soldTermsOf,
   subscriptionEntitlement,
-  subscriptionPlanEnd,
 } from "@/lib/booking/entitlement";
 import { AppointmentsType, Prisma, AppointmentStatus } from "@prisma/client";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
-import { resolveSchedulingTimezone } from "@/lib/scheduling/schedulingTimezone";
 import type { SubscriptionCheckoutResult } from "@/lib/payments/checkout/schema";
 import {
-  resolvePlanStart,
-  resolvePriorSubscriptionForRenewal,
-} from "@/lib/payments/checkout/renewal";
+  assertSubscriptionDemandRoom,
+  resolveSubscriptionPurchase,
+} from "@/lib/payments/checkout/subscription-demand";
 
 export async function handleSubscriptionCheckout(
   tx: Tx,
   data: CheckoutInput,
-  consulteeProfileId: string,
+  learnerProfileId: string,
   skipPayment: boolean,
   /** Resolved org context — see handleConsultationCheckout for rationale. */
   organizationId: string | null,
@@ -36,65 +33,33 @@ export async function handleSubscriptionCheckout(
   cancellationPolicyId: string,
   precomputedSchedulingPeriod?: { startsAt: Date; endsAt: Date } | null,
 ): Promise<SubscriptionCheckoutResult> {
-  const plan = await tx.subscriptionPlan.findUnique({
-    where: { id: data.planId },
-    include: {
-      consultantProfile: {
-        include: { user: true },
-      },
-    },
-  });
-
-  if (!plan) {
-    throw new Error("Subscription plan not found");
-  }
-
-  // #1743 — validate renewal source when renewsSubscriptionId is provided.
-  const priorSubscription = await resolvePriorSubscriptionForRenewal(
+  const purchase = await resolveSubscriptionPurchase(
     tx,
-    data.renewsSubscriptionId,
-    consulteeProfileId,
-    plan.id,
+    data,
+    learnerProfileId,
+    precomputedSchedulingPeriod,
   );
-
+  // A switch flipped while the order was minted refuses here; the abort tombstones that order.
+  assertExpertTakesDirectCheckout("MENTORSHIP", purchase.plan.expertProfile);
+  const {
+    plan,
+    priorSubscription,
+    schedulingTimezone,
+    startDate,
+    endDate,
+    terms,
+  } = purchase;
   const isSchedulingPeriodRequest = Boolean(
     data.schedulingPeriodStartsAt || data.renewsSubscriptionId,
   );
-  // The persisted window is the first cycle; a client end is ignored. A
-  // renewal starts no earlier than the prior plan's end, and the plan end is
-  // fixed here once, from the start.
-  const schedulingTimezone = resolveSchedulingTimezone(
-    plan.consultantProfile?.user?.timezone,
-  );
-  const priorPlanEnd = priorSubscription
-    ? subscriptionPlanEnd(priorSubscription)
-    : null;
-  const { start: startDate, end: endDate } =
-    precomputedSchedulingPeriod &&
-    (!priorPlanEnd || precomputedSchedulingPeriod.startsAt >= priorPlanEnd)
-      ? {
-          start: precomputedSchedulingPeriod.startsAt,
-          end: precomputedSchedulingPeriod.endsAt,
-        }
-      : firstCycleWindow(
-          plan,
-          resolvePlanStart(
-            data.schedulingPeriodStartsAt,
-            priorPlanEnd,
-            new Date(),
-          ),
-          schedulingTimezone,
-        );
-  // The plan's terms are frozen here once; plan edits apply to new buyers only.
-  const terms = purchaseTermsOf(plan, startDate, schedulingTimezone);
 
   // #1766 — the double-buy guard follows the entitlement, not the window: a
   // live row with sessions left blocks; a spent one is a renewal-as-repurchase.
   // #1743 — exclude the priorSubscription being explicitly renewed.
-  const liveRows = await tx.subscription.findMany({
+  const liveRows = await tx.mentorship.findMany({
     where: {
-      subscriptionPlanId: plan.id,
-      requestedById: consulteeProfileId,
+      mentorshipPlanId: plan.id,
+      requestedById: learnerProfileId,
       deletedAt: null,
       status: { in: LIVE_SUBSCRIPTION_STATUSES },
       ...(priorSubscription ? { id: { not: priorSubscription.id } } : {}),
@@ -106,7 +71,7 @@ export async function handleSubscriptionCheckout(
       schedulingPeriodStartsAt: true,
       schedulingTimezone: true,
       planEndsAt: true,
-      subscriptionPlan: {
+      mentorshipPlan: {
         select: {
           totalSessions: true,
           sessionsPerWeek: true,
@@ -145,20 +110,24 @@ export async function handleSubscriptionCheckout(
   if (sessionsLeft > 0) {
     throw Object.assign(
       new Error(
-        `You already have this plan with ${sessionsLeft} session${sessionsLeft === 1 ? "" : "s"} left — schedule those first.`,
+        `You already have this plan with ${sessionsLeft} session${sessionsLeft === 1 ? "" : "s"} left to schedule. Your expert schedules them, and you can buy it again once they are all scheduled.`,
       ),
       { httpStatus: 409, code: "SUBSCRIPTION_ALREADY_ACTIVE" },
     );
   }
 
+  // Authoritative: orchestrate pre-checks before the gateway mint, and this
+  // re-check under the same lock sees any sale committed since.
+  await assertSubscriptionDemandRoom(tx, purchase, learnerProfileId);
+
   // Create subscription - consultant will allocate slots via Requests tab
-  let subscription: Prisma.SubscriptionGetPayload<Record<string, never>>;
+  let subscription: Prisma.MentorshipGetPayload<Record<string, never>>;
   try {
-    subscription = await tx.subscription.create({
+    subscription = await tx.mentorship.create({
       data: {
-        subscriptionPlanId: plan.id,
+        mentorshipPlanId: plan.id,
         status: AppointmentStatus.PENDING, // Always PENDING until consultant allocates slots
-        requestedById: consulteeProfileId,
+        requestedById: learnerProfileId,
         requestNotes: data.notes,
         bookingSource: "DIRECT_CHECKOUT",
         schedulingPeriodStartsAt: startDate,
@@ -168,13 +137,14 @@ export async function handleSubscriptionCheckout(
         // #1766 — the entitlement, cadence and length are frozen at purchase.
         ...terms,
         ...(priorSubscription
-          ? { renewedFromSubscriptionId: priorSubscription.id }
+          ? { renewedFromMentorshipId: priorSubscription.id }
           : {}),
       },
     });
   } catch (createErr) {
+    // Postgres names the column, which carries the field name renewedFromMentorshipId.
     if (
-      isUniqueViolationOn(createErr, "renewedFromSubscriptionId") ||
+      isUniqueViolationOn(createErr, "renewedFromMentorshipId") ||
       isUniqueViolationOn(createErr, "renewsSubscriptionId")
     ) {
       throw Object.assign(
@@ -193,8 +163,8 @@ export async function handleSubscriptionCheckout(
   // Makes this handler symmetrical with others - consultant allocates slots later
   const appointment = await tx.appointment.create({
     data: {
-      appointmentType: AppointmentsType.SUBSCRIPTION,
-      subscriptionId: subscription.id,
+      appointmentType: AppointmentsType.MENTORSHIP,
+      mentorshipId: subscription.id,
       organizationId,
       // #1499 — the placeholder carries the money, so it must carry the terms too:
       // the sessions allocated later inherit this row's policy, and `cancellation-
@@ -207,15 +177,15 @@ export async function handleSubscriptionCheckout(
   });
   // #1319 A9 — the placeholder has no slots yet, but the buyer is a
   // participant of the engagement from the moment they hold it.
-  const consulteeUser = await tx.consulteeProfile.findUnique({
-    where: { id: consulteeProfileId },
+  const consulteeUser = await tx.learnerProfile.findUnique({
+    where: { id: learnerProfileId },
     select: { userId: true },
   });
   if (consulteeUser) {
     await recordParticipants(
       tx,
       appointment.id,
-      [{ userId: consulteeUser.userId, role: "CONSULTEE" }],
+      [{ userId: consulteeUser.userId, role: "LEARNER" }],
       { organizationId, status: skipPayment ? "CONFIRMED" : "HELD" },
     );
   }
@@ -223,7 +193,7 @@ export async function handleSubscriptionCheckout(
   // the opening row carries the same attribution the participant rows do.
   await appendCreationHistory(
     tx,
-    "SUBSCRIPTION",
+    "MENTORSHIP",
     subscription.id,
     AppointmentStatus.PENDING,
     {
@@ -235,9 +205,9 @@ export async function handleSubscriptionCheckout(
 
   return {
     appointment,
-    subscription,
+    mentorship: subscription,
     plan,
-    amount: plan.price,
+    amount: plan.pricePaise,
     isSchedulingPeriodRequest: !!isSchedulingPeriodRequest,
   };
 }

@@ -33,20 +33,20 @@ function subscriptionDetail(
   return {
     appointment: {
       id: "appt-sub-1",
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       occurrences,
       consultation: null,
-      subscription: {
+      mentorship: {
         id: "sub-1",
         requestedBy: {
           id: "consultee-1",
           userId: "user-consultee-1",
           user: { id: "user-consultee-1", name: "Buyer", image: null },
         },
-        subscriptionPlan: {
+        mentorshipPlan: {
           title: "Weekly coaching",
           sessionDurationInHours: 1,
-          consultantProfile: {
+          expertProfile: {
             id: "cp-1",
             userId: "user-consultant-1",
             user: { id: "user-consultant-1", name: "Expert", image: null },

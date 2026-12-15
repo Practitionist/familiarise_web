@@ -1,12 +1,18 @@
 "use client";
 
+import { useMemo } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { AlertTriangle } from "lucide-react";
 
 import { EmptyState } from "@/components/dashboard/DataCard";
+import { DashboardContent } from "@/components/dashboard/PageScaffold";
 import { ErrorState } from "@/components/dashboard/ErrorState";
 import { useSession } from "@/lib/auth-client";
-import { EARNINGS_FETCH_CAP } from "@/lib/dashboard/earnings-state";
+import {
+  EARNINGS_FETCH_CAP,
+  batchPayoutTimes,
+  isPayoutBlocked,
+} from "@/lib/dashboard/earnings-state";
 import {
   fetchOfferingStats,
   offeringStatsQueryKey,
@@ -17,6 +23,7 @@ import {
   EarningsSummary,
   type EarningsResponse,
 } from "./EarningsBuckets";
+import { EarningsSchedule } from "./EarningsSchedule";
 
 /**
  * The query container behind the Summary and Activity tabs. One read, no
@@ -33,8 +40,8 @@ export function EarningsSummaryPanel({
   // consultantId (see AnalyticsPanel): a privileged viewer's refetch would
   // fetch THEIR earnings under this consultant's key, so refetching is gated.
   const isOwnDashboard =
-    (session?.user as { consultantProfileId?: string } | undefined)
-      ?.consultantProfileId === consultantId;
+    (session?.user as { expertProfileId?: string } | undefined)
+      ?.expertProfileId === consultantId;
 
   const { data, isLoading, isPlaceholderData, error, refetch } =
     useQuery<EarningsResponse>({
@@ -59,6 +66,11 @@ export function EarningsSummaryPanel({
     enabled: isOwnDashboard && view === "summary",
     staleTime: 60_000,
   });
+
+  const batchPayoutsCreatedAt = useMemo(
+    () => batchPayoutTimes(data?.payouts ?? []),
+    [data?.payouts],
+  );
 
   if (isLoading && !data) return <EarningsSkeleton />;
   // The query is disabled until the session names the owner, so `isLoading`
@@ -92,11 +104,21 @@ export function EarningsSummaryPanel({
 
   if (view === "activity") {
     return (
-      <EarningsActivity
-        consultantId={consultantId}
-        data={data}
-        isStale={isPlaceholderData}
-      />
+      <DashboardContent>
+        <EarningsSchedule
+          consultantId={consultantId}
+          isOwnDashboard={isOwnDashboard}
+          batchPayoutsCreatedAt={batchPayoutsCreatedAt}
+          payoutBlocked={isPayoutBlocked(data.eligibility.reason)}
+          payoutsPaused={data.payoutsPaused}
+          perPayoutCapPaise={data.perPayoutCapPaise}
+        />
+        <EarningsActivity
+          consultantId={consultantId}
+          data={data}
+          isStale={isPlaceholderData}
+        />
+      </DashboardContent>
     );
   }
   let offeringStats: typeof stats.data | null | undefined;

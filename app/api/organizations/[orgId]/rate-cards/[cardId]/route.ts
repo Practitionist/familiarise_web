@@ -60,7 +60,7 @@ export async function GET(
       },
       _count: {
         select: {
-          membershipOverrides: true,
+          orgMembershipOverrides: true,
           contracts: true,
         },
       },
@@ -165,10 +165,10 @@ export async function PATCH(
       await tx.orgAuditLog.create({
         data: {
           organizationId: orgId,
-          actorMembershipId: access.member.id,
+          actorOrgMembershipId: access.member.id,
           category: "PROGRAM",
           action: AUDIT_ACTIONS.PROGRAM.RATE_CARD_BUMPED,
-          description: `RateCard ${cardId} metadata updated`,
+          description: "Rate card metadata updated",
           details: {
             rateCardId: cardId,
             minGrossPaise: next.minGrossPaise,

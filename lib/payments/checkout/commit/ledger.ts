@@ -14,7 +14,7 @@ export async function recordSynchronousEarnings(
   tx: Tx,
   input: CheckoutCommitInput,
   carried: {
-    payment: { id: string; amount: number; expiresAt: Date | null };
+    payment: { id: string; amountPaise: number; expiresAt: Date | null };
     skipPayment: boolean;
   },
 ) {
@@ -30,9 +30,14 @@ export async function recordSynchronousEarnings(
       tx,
     );
     if (resolvedEarnings) {
+      // Read back through this transaction: the capture time this commit
+      // stamped on a re-bought seat, else the row's creation in this commit.
       await createEarningsFromPayment({
         payment: resolvedEarnings.paymentForEarnings,
         appointmentType: resolvedEarnings.earningsAppointmentType,
+        teamAt:
+          resolvedEarnings.paymentForEarnings.capturedAt ??
+          resolvedEarnings.paymentForEarnings.createdAt,
         tx,
       });
     }
@@ -41,8 +46,7 @@ export async function recordSynchronousEarnings(
     }
     await recordReferralCaptureInSavepoint(tx, {
       paymentId: payment.id,
-      consultantProfileId: () =>
-        Promise.resolve(resolvedEarnings?.consultantProfileId),
+      expertProfileId: () => Promise.resolve(resolvedEarnings?.expertProfileId),
     });
   }
 }

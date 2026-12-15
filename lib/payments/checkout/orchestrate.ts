@@ -3,7 +3,7 @@
 
 import { scheduleAfter } from "@/lib/api/after-safe";
 import { reportSentryError } from "@/lib/observability/report";
-import { PaymentError } from "@/lib/payments/core/types";
+import { isGatewayCallTimeout, PaymentError } from "@/lib/payments/core/types";
 import prisma from "@/lib/prisma";
 import {
   consumerBuyerStateSchema,
@@ -11,16 +11,22 @@ import {
 } from "@/schemas/checkout";
 import { PaymentGateway } from "@prisma/client";
 import {
-  CHECKOUT_WAIT_RETRY_CONFIG,
+  requestLockBudget,
   lockConsulteeBooking,
   unlockConsulteeBooking,
+  unlockRequestCap,
   extendLock,
   extendSlotInterval,
+  slotGrantEntries,
   unlockSlotInterval,
   CHECKOUT_LOCK_TTL_MS,
   ApprovalLock,
+  ConsulteeBookingBusyError,
+  EventCheckoutBusyError,
+  LockContentionError,
   type SlotBatchGrant,
 } from "@/utils/appointmentlock";
+import { SlotLockError } from "@/utils/errors/SlotLockError";
 import { isPreMintIntent } from "@/lib/payments/pre-mint-intent";
 import {
   mintPreMintedSeatOrder,
@@ -28,15 +34,22 @@ import {
   SeatHoldLapsedError,
   SeatOrderMintFailure,
 } from "@/lib/payments/checkout/seat-pre-mint";
-import { isZeroAmountOrder } from "@/lib/payments/checkout/zero-amount";
+import {
+  hasBilledSupply,
+  isZeroAmountOrder,
+} from "@/lib/payments/checkout/zero-amount";
+import { prepareSeatNotice } from "@/lib/payments/checkout/booked-notice";
 import {
   DIRECT_CHECKOUT_HOLD_MS,
   SEAT_CHECKOUT_HOLD_MS,
   seatGatewayDeadline,
 } from "@/lib/payments/constants";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
-import { getExchangeRates } from "@/lib/currency";
-import { notifyCreditsAppliedBestEffort } from "@/lib/referrals/referral-notify";
+import {
+  isQueryReadTimeout,
+  isRolledBackTransaction,
+} from "@/lib/db/pg-errors";
+import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { asWelcomeDiscountConflict } from "@/lib/referrals/attribution";
 import { WalletFrozenError } from "@/lib/payments/wallet-freeze";
 import { ProgramAssignmentLimitError } from "@/lib/api/organizations/program-helpers";
@@ -51,6 +64,7 @@ import {
 import {
   releaseSupersededHolds,
   findReusablePendingOrderPayment,
+  openOrderTargetOf,
 } from "@/lib/payments/checkout/order-reuse";
 import { buildPaymentMetadata } from "@/lib/payments/checkout/schema";
 import { tombstoneAbortedGatewayOrder } from "@/lib/payments/checkout/gateway-intent";
@@ -59,6 +73,7 @@ import {
   releaseCheckoutLock,
   acquireCheckoutLock,
   lockBuyerSeatAtoms,
+  lockExpertPlanSales,
 } from "@/lib/payments/checkout/locks";
 import { asSeatPaymentConflict } from "@/lib/payments/checkout/seats";
 import { SlotTakenError } from "@/lib/booking/booking-rule-error";
@@ -70,7 +85,39 @@ import {
   resolveOrgFunding,
 } from "@/lib/payments/checkout/org-funding";
 import { commitCheckout } from "@/lib/payments/checkout/commit";
+import {
+  assertSubscriptionDemandRoom,
+  resolveSubscriptionPurchase,
+} from "@/lib/payments/checkout/subscription-demand";
+import {
+  assertOrgBillingAvailable,
+  currentGstRegime,
+} from "@/lib/payments/tax/gst-regime";
 import { dispatchProgramBell } from "@/lib/payments/checkout/program-bell";
+import {
+  assertChecksInTime,
+  checkoutDeadline,
+  CheckoutDeadlineError,
+  CHECKOUT_REQUEST_DEADLINE_MS,
+  checksSpent,
+  gatewayOrderTimeout,
+  seatCommitDeadline,
+  stageLockBudget,
+  stageTxOptions,
+  withinChecks,
+  type CheckoutDeadline,
+} from "@/lib/payments/checkout/request-deadline";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+
+/** A checkout lock tier's busy answer: its key is held, or its wait ran out. */
+function isLockTierBusy(error: unknown): boolean {
+  return (
+    error instanceof LockContentionError ||
+    error instanceof EventCheckoutBusyError ||
+    error instanceof ConsulteeBookingBusyError ||
+    error instanceof SlotLockError
+  );
+}
 
 export const REFERRAL_CREDITS_DROPPED_NOTICE =
   "Referral credits can't be used on organisation-funded bookings, so none were spent.";
@@ -91,10 +138,17 @@ export const IN_TX_MODELLED_REFUSAL_CODES: ReadonlySet<BusinessErrorCode> =
     "CONSULTANT_EXCLUSIVE_ENGAGEMENT",
     "CREDIT_SHORTFALL",
     "DISCOUNT_EXHAUSTED",
+    "DISCOUNT_CODE_INVALID",
     "SUBSCRIPTION_ALREADY_ACTIVE",
+    "NOT_PLACEABLE",
+    "PLAN_CLIENTS_FULL",
+    "NOT_ACCEPTING_BOOKINGS",
+    "REQUEST_APPROVAL_REQUIRED",
     "ALREADY_RENEWED",
     "INVALID_RENEWAL_SOURCE",
     "WELCOME_DISCOUNT_IN_USE",
+    "DISCOUNT_NOT_APPLICABLE",
+    "DISCOUNT_PRICE_CHANGED",
     "PAYMENT_ALREADY_EXISTS",
     "SEAT_REBUY_UNSUPPORTED",
     "ALREADY_REGISTERED",
@@ -113,9 +167,10 @@ export async function handleCheckout(
   validatedData: CheckoutInput,
   userId: string,
   isMockPayment: boolean = false,
-  buyerCountry: string = "IN",
   /** The `fam_via` own-link cookie, read by the route. */
   attribution: { viaToken?: string | null } = {},
+  /** Started when the request arrived; bounds every stage, the commit included. */
+  deadline: CheckoutDeadline = checkoutDeadline(),
 ) {
   const requestedType = validatedData.appointmentType;
   // Trials are booked through the trial flow; checkout never prices one.
@@ -127,6 +182,8 @@ export async function handleCheckout(
   // #898 follow-up — tier-2 consultee lock (acquired alongside the checkout lock
   // below; see the ordering note at STEP 2).
   let consulteeLock: ApprovalLock | null = null;
+  // A plan checkout's per-expert key (consultant tier: after event checkout, before the consultee).
+  let planSalesLock: ApprovalLock | null = null;
   // A dual-role seat buyer's own slot atoms (event → consultee → slot batch).
   let buyerSeatGrant: SlotBatchGrant | null = null;
   // TYPE-1: Properly typed payment response instead of any
@@ -151,13 +208,9 @@ export async function handleCheckout(
   } = orgFunding;
   let { billingAccountId, fundingSource, creditEffectiveLimit } = orgFunding;
 
-  // A buyer-paid domestic supply gets a consumer tax invoice, which must carry
-  // the buyer's state; org rails bill on the org series and exports have none.
-  if (
-    buyerCountry === "IN" &&
-    (!fundingSource || fundingSource === "PERSONAL")
-  ) {
-    consumerBuyerStateSchema.parse(validatedData);
+  // The rail cannot change under the lock (revalidateInsideLock refuses), so this gate holds.
+  if (fundingSource && fundingSource !== "PERSONAL") {
+    assertOrgBillingAvailable(currentGstRegime());
   }
 
   try {
@@ -165,7 +218,6 @@ export async function handleCheckout(
     const priced = await calculateAmountAndValidate(
       validatedData,
       userId,
-      buyerCountry,
       // #1465-triage — resolved and membership-verified above; the slot gate
       // needs it to scope the self-hold exclusion to a resumable hold.
       organizationId,
@@ -173,6 +225,7 @@ export async function handleCheckout(
         viaToken: attribution.viaToken ?? null,
         orgFunded: fundingSource !== null && fundingSource !== "PERSONAL",
       },
+      stageTxOptions(deadline, "pricing"),
     );
     const {
       amount,
@@ -182,6 +235,15 @@ export async function handleCheckout(
       creditsApplied,
       subscriptionSchedulingPeriod,
     } = priced;
+
+    // A buyer-paid supply gets a consumer tax invoice, which must carry the
+    // buyer's state; org rails and a free order with no credit get none.
+    if (
+      (!fundingSource || fundingSource === "PERSONAL") &&
+      hasBilledSupply(amount, creditsApplied)
+    ) {
+      consumerBuyerStateSchema.parse(validatedData);
+    }
 
     // INVOICE fundingSource: fast-fail on the credit limit before any lock is
     // taken. #1744 row 4 — the booking itself counts: `exposure >= limit` let
@@ -196,31 +258,22 @@ export async function handleCheckout(
       assertWithinInvoiceCreditLimit(exposure, amount, creditEffectiveLimit);
     }
 
-    const displayCurrencyAtCheckout =
-      validatedData.displayCurrency?.toUpperCase() || currency;
-
-    // Snapshot the displayed exchange rate for auditability.
-    let exchangeRateAtCheckout: number | null = null;
-    if (displayCurrencyAtCheckout !== "INR") {
-      try {
-        const rates = await getExchangeRates();
-        exchangeRateAtCheckout = rates[displayCurrencyAtCheckout] ?? null;
-      } catch {
-        // Non-critical — don't block checkout if rate fetch fails
-      }
-    }
-
     // Get plan data for consultant ID (needed for lock acquisition)
     const planData = await getPlanDataForLock(validatedData);
 
-    // #1771 row 1 — before the slot lock, so a slow Customer API holds nothing; a
-    // failure or timeout yields undefined (no saved-card offer), never a failed checkout.
+    // Before the slot lock, so a slow Customer API holds nothing; a failure or a
+    // read past the checks' deadline yields no saved-card offer, never a failed checkout.
     const savedCardCustomer =
       amount > 0 && (!fundingSource || fundingSource === "PERSONAL")
-        ? await savedCardCustomerId(
-            userId,
-            validatedData.paymentGateway,
-            isMockPayment,
+        ? await withinChecks(
+            deadline,
+            () =>
+              savedCardCustomerId(
+                userId,
+                validatedData.paymentGateway,
+                isMockPayment,
+              ),
+            undefined,
           )
         : undefined;
 
@@ -234,15 +287,31 @@ export async function handleCheckout(
     // (consultation) the consultee lock is taken BEFORE the slot lock; for an
     // event-based checkout it is taken AFTER the event lock.
     const isSlotBasedCheckout = !!validatedData.startsAt;
+    const planSalesProfileId =
+      appointmentType === "MENTORSHIP" ? planData.expertProfile?.id : undefined;
+    // One deadline for every lock tier below: a wait on one is not available to the next.
+    const lockBudget = stageLockBudget(deadline, requestLockBudget());
+    // A tier refused once the checks' deadline has passed ran out of time, not into another checkout.
+    const outOfTime = (error: unknown): never => {
+      throw checksSpent(deadline) && isLockTierBusy(error)
+        ? new CheckoutDeadlineError("the checkout lock")
+        : error;
+    };
     if (isSlotBasedCheckout) {
+      if (planSalesProfileId) {
+        planSalesLock = await lockExpertPlanSales(
+          planSalesProfileId,
+          lockBudget,
+        ).catch(outOfTime);
+      }
       consulteeLock = await lockConsulteeBooking(
         userId,
         undefined,
-        CHECKOUT_WAIT_RETRY_CONFIG,
-      );
+        lockBudget,
+      ).catch(outOfTime);
     }
     const buyerProfile = isSlotBasedCheckout
-      ? await prisma.consultantProfile.findUnique({
+      ? await prisma.expertProfile.findUnique({
           where: { userId },
           select: { id: true },
         })
@@ -251,14 +320,21 @@ export async function handleCheckout(
       validatedData,
       planData,
       buyerProfile?.id ?? null,
-    );
+      lockBudget,
+    ).catch(outOfTime);
     lockType = validatedData.startsAt ? "slot-based" : "event-based";
     if (!isSlotBasedCheckout) {
+      if (planSalesProfileId) {
+        planSalesLock = await lockExpertPlanSales(
+          planSalesProfileId,
+          lockBudget,
+        ).catch(outOfTime);
+      }
       consulteeLock = await lockConsulteeBooking(
         userId,
         undefined,
-        CHECKOUT_WAIT_RETRY_CONFIG,
-      );
+        lockBudget,
+      ).catch(outOfTime);
       if (
         (appointmentType === "WEBINAR" || appointmentType === "CLASS") &&
         validatedData.eventId
@@ -267,7 +343,8 @@ export async function handleCheckout(
           userId,
           appointmentType,
           validatedData.eventId,
-        );
+          lockBudget,
+        ).catch(outOfTime);
       }
     }
 
@@ -294,6 +371,7 @@ export async function handleCheckout(
             billingAccountId,
           }
         : null,
+      stageTxOptions(deadline, "the in-lock checks"),
     );
     // Re-bind the rail from the locked read. This is the only place
     // fundingSource becomes authoritative, and it sits above every derivation
@@ -347,6 +425,8 @@ export async function handleCheckout(
       amount,
       isOrgSponsoredPayment,
     );
+    const confirmsAtCheckout =
+      isMockPayment || isZeroAmountPayment || isOrgSponsoredPayment;
 
     // STEP 4: Create payment intent (INSIDE LOCK)
 
@@ -362,41 +442,20 @@ export async function handleCheckout(
     // parity (amount must equal THIS request's computation). Rejections are
     // superseded to EXPIRED so they can neither be resumed later nor re-minted
     // into a parallel charge by a third tab.
+    const openOrderTarget = openOrderTargetOf(
+      validatedData,
+      userId,
+      organizationId,
+      subscriptionSchedulingPeriod,
+    );
     const { reusable: reusableOrder, supersede: supersededOrders } =
-      await findReusablePendingOrderPayment(prisma, {
-        userId,
-        appointmentType,
-        planId: validatedData.planId,
-        eventId: validatedData.eventId,
-        organizationId,
-        paymentGateway: validatedData.paymentGateway,
-        expectedAmountPaise: amount,
-        ...(appointmentType === "CONSULTATION" &&
-        validatedData.startsAt &&
-        validatedData.endsAt
-          ? {
-              slotWindow: {
-                startsAt: new Date(validatedData.startsAt),
-                endsAt: new Date(validatedData.endsAt),
-              },
-            }
-          : {}),
-        ...(appointmentType === "SUBSCRIPTION"
-          ? {
-              schedulingPeriod:
-                subscriptionSchedulingPeriod ??
-                (validatedData.schedulingPeriodStartsAt &&
-                validatedData.schedulingPeriodEndsAt
-                  ? {
-                      startsAt: new Date(
-                        validatedData.schedulingPeriodStartsAt,
-                      ),
-                      endsAt: new Date(validatedData.schedulingPeriodEndsAt),
-                    }
-                  : null),
-            }
-          : {}),
-      });
+      openOrderTarget
+        ? await findReusablePendingOrderPayment(prisma, {
+            ...openOrderTarget,
+            expectedAmountPaise: amount,
+            expectedDiscountCodeId: priced.discountCodeId,
+          })
+        : { reusable: null, supersede: [] };
     if (supersededOrders.length > 0) {
       // #1463 — expiring the payment is only half of it; the hold it minted has
       // to come off the calendar in the same transaction or this buyer's next
@@ -404,6 +463,7 @@ export async function handleCheckout(
       await releaseSupersededHolds({
         paymentIds: supersededOrders.map((s) => s.id),
         userId,
+        txOptions: stageTxOptions(deadline, "the superseded-hold release"),
       });
       console.log(
         JSON.stringify({
@@ -438,8 +498,8 @@ export async function handleCheckout(
           id: reusableOrder.paymentIntent,
           client_secret: null,
         },
-        amount: Number(reusableOrder.amount),
-        currency: reusableOrder.currency,
+        amount: Number(reusableOrder.amountPaise),
+        currency: SETTLEMENT_CURRENCY,
         isMockPayment: reusableOrder.isMockPayment,
         // #1437 — PENDING reuse is always a real gateway hold (mock/zero/
         // org-sponsored payments never land in PENDING, see the comment
@@ -468,16 +528,18 @@ export async function handleCheckout(
     // with a grant sized to one attempt plus slack, so elapsed time stops
     // mattering; only per-attempt duration does. Ownership lost → abort the
     // attempt (not a P2034, so the retry helper rethrows immediately).
-    const checkoutTxTimeoutMs = 25_000;
+    // No commit attempt outlives the request deadline, so this grant outlives any attempt.
     const perAttemptTtl = Math.max(
       CHECKOUT_LOCK_TTL_MS[validatedData.appointmentType] ?? 60_000,
-      checkoutTxTimeoutMs + 10_000,
+      CHECKOUT_REQUEST_DEADLINE_MS + 10_000,
     );
+    // Each held lock renews on its own: a renewal-only plan checkout has no primary lock.
     const renewOrAbort = async (ttl: number): Promise<void> => {
-      if (!lock) return;
-      const renewed = Array.isArray(lock)
-        ? await extendSlotInterval(lock, ttl)
-        : await extendLock(lock, ttl);
+      const renewed =
+        !lock ||
+        (Array.isArray(lock)
+          ? await extendSlotInterval(lock, ttl)
+          : await extendLock(lock, ttl));
       if (!renewed) {
         throw new Error(
           "Checkout took too long and its hold expired — another checkout for this slot may be already in progress. Please try again.",
@@ -491,6 +553,11 @@ export async function handleCheckout(
           );
         }
       }
+      if (planSalesLock && !(await extendLock(planSalesLock, ttl))) {
+        throw new Error(
+          "Checkout took too long and its hold expired — another checkout for this slot may be already in progress. Please try again.",
+        );
+      }
       if (buyerSeatGrant && !(await extendSlotInterval(buyerSeatGrant, ttl))) {
         throw new Error(
           "Checkout took too long and its hold expired — another checkout for this slot may be already in progress. Please try again.",
@@ -498,6 +565,22 @@ export async function handleCheckout(
       }
     };
     await renewOrAbort(perAttemptTtl);
+
+    // A full expert is refused before any gateway order exists; the commit
+    // re-checks under the same lock. No transaction is open here.
+    if (appointmentType === "MENTORSHIP") {
+      const purchase = await resolveSubscriptionPurchase(
+        prisma,
+        validatedData,
+        priced.learnerProfileId,
+        subscriptionSchedulingPeriod,
+      );
+      await assertSubscriptionDemandRoom(
+        prisma,
+        purchase,
+        priced.learnerProfileId,
+      );
+    }
 
     // #1861 L1 — one deadline for the gateway's capture window and the
     // PENDING row, so a Serializable retry cannot push the row past the order.
@@ -520,21 +603,25 @@ export async function handleCheckout(
       !isOrgSponsoredPayment &&
       !isZeroAmountPayment &&
       !isMockPayment;
+    const gatewayOrder = {
+      amount,
+      currency,
+      metadata: buildPaymentMetadata(validatedData, userId, {
+        organizationId,
+        fundingSource,
+      }),
+      paymentGateway: validatedData.paymentGateway,
+      isMockPayment,
+      customerId: savedCardCustomer,
+      holdExpiresAt: gatewayExpiresAt,
+    };
+    // A seat's order is minted after its commit, still inside the request deadline.
     const mintGatewayOrder = async () => {
       const { createPaymentIntent } = await import("../index");
-      return createPaymentIntent({
-        amount,
-        currency,
-        metadata: buildPaymentMetadata(validatedData, userId, {
-          organizationId,
-          fundingSource,
-        }),
-        paymentGateway: validatedData.paymentGateway,
-        isMockPayment,
-        customerId: savedCardCustomer,
-        holdExpiresAt: gatewayExpiresAt,
-      });
+      return createPaymentIntent(gatewayOrder, gatewayOrderTimeout(deadline));
     };
+    const mintsBeforeCommit =
+      !isOrgSponsoredPayment && !isZeroAmountPayment && !preMintSeat;
 
     // Enterprise org funding skips the gateway entirely.
     if (isOrgSponsoredPayment) {
@@ -560,15 +647,25 @@ export async function handleCheckout(
     } else if (preMintSeat) {
       paymentResponse = newSeatPreMintIntent();
     } else {
+      const { createPaymentIntent } = await import("../index");
+      // The last reversible point on the gateway path: nothing is awaited between these checks and the order.
+      assertChecksInTime(deadline);
+      const orderWait = gatewayOrderTimeout(deadline);
       try {
-        paymentResponse = await mintGatewayOrder();
+        paymentResponse = await createPaymentIntent(gatewayOrder, orderWait);
       } catch (paymentError) {
+        // An order the gateway creates after this wait has no row and no hold,
+        // and nobody holds its id to pay it.
+        if (isGatewayCallTimeout(paymentError)) {
+          throw new CheckoutDeadlineError("the gateway order's answer");
+        }
         console.error("Payment intent creation failed:", paymentError);
         reportSentryError(paymentError, { subsystem: "payments" });
         // Typed gateway errors keep their code for the route's classifier.
         if (paymentError instanceof PaymentError) throw paymentError;
         throw new Error(
           "Failed to create payment intent. Please try again later.",
+          { cause: paymentError },
         );
       }
     }
@@ -611,6 +708,21 @@ export async function handleCheckout(
       // connection deadlocks (#1435, see lib/prisma.ts).
       await ensurePlatformCancellationPolicy(prisma);
 
+      // A seat's booked email on a rail with no capture renders here, on the global client, before the Serializable commit opens.
+      const seatType = validatedData.appointmentType;
+      const preparedSeatNotice =
+        confirmsAtCheckout &&
+        validatedData.eventId &&
+        (seatType === "WEBINAR" || seatType === "CLASS")
+          ? await prepareSeatNotice({
+              appointmentType: seatType,
+              eventId: validatedData.eventId,
+              userId,
+            })
+          : null;
+
+      // A rail with no gateway order first: its commit is its first irreversible act.
+      if (!mintsBeforeCommit) assertChecksInTime(deadline);
       const result = await commitCheckout({
         validatedData,
         userId,
@@ -618,8 +730,22 @@ export async function handleCheckout(
         mintedOrder,
         holdExpiresAt,
         renewOrAbort,
+        deadline: preMintSeat ? seatCommitDeadline(deadline) : deadline,
+        hostTimeEntries: [
+          ...(Array.isArray(lock) ? slotGrantEntries(lock) : []),
+          ...(buyerSeatGrant ? slotGrantEntries(buyerSeatGrant) : []),
+        ],
+        learnerTimes:
+          validatedData.startsAt && validatedData.endsAt
+            ? [
+                {
+                  userId,
+                  startsAt: validatedData.startsAt,
+                  endsAt: validatedData.endsAt,
+                },
+              ]
+            : [],
         perAttemptTtl,
-        checkoutTxTimeoutMs,
         organizationId,
         billingAccountId,
         fundingSource,
@@ -631,10 +757,9 @@ export async function handleCheckout(
         isOrgLicensedPayment,
         isOrgSponsoredPayment,
         isZeroAmountPayment,
-        displayCurrencyAtCheckout,
-        exchangeRateAtCheckout,
         exhaustedBell,
         priced,
+        preparedSeatNotice,
       }).catch(async (err) => {
         // #1435 — post-rollback delivery for the one bell whose news IS the
         // refusal. Nothing else below is reached when the transaction fails.
@@ -645,6 +770,14 @@ export async function handleCheckout(
         }
         throw err;
       });
+
+      // A rejoined free seat stands on its earlier payment, so the answer names that payment's intent.
+      if (result.reusedPaymentIntent) {
+        paymentResponse = {
+          id: result.reusedPaymentIntent,
+          client_secret: null,
+        };
+      }
 
       if (preMintSeat) {
         // The seat is committed: free the event and buyer keys for the next
@@ -660,6 +793,7 @@ export async function handleCheckout(
           userId,
           gateway: validatedData.paymentGateway,
           mint: mintGatewayOrder,
+          deadline,
         }).catch((mintError: unknown) => {
           throw new SeatOrderMintFailure(mintError);
         });
@@ -699,29 +833,26 @@ export async function handleCheckout(
 
       // Mock/zero-amount/org-sponsored payments never see a capture webhook,
       // so their post-commit follow-ups run here.
-      if (isMockPayment || isZeroAmountPayment || isOrgSponsoredPayment) {
-        // applyCreditsToPayment committed above, so this post-commit bell reads settled state.
-        if (result.creditsApplied > 0) {
-          await scheduleAfter(
-            () =>
-              notifyCreditsAppliedBestEffort({
-                userId,
-                creditsUsedPaise: result.creditsApplied,
-                remainingPaise: result.creditsRemainingAfter,
-                appointmentType: validatedData.appointmentType,
-              }).catch((bellErr) =>
-                console.error("[credits-applied-bell] failed:", bellErr),
-              ),
-            "checkout.credits-applied-bell",
-          );
-        }
+      if (confirmsAtCheckout) {
+        await flushNotificationsAfter(
+          result.creditNotices,
+          "referral.credits_applied",
+        );
 
         // #1365 — these payments never see a capture webhook, so the tax
         // invoice has to be minted here too. Org-sponsored payments no-op
         // inside the minter by design; they are invoiced on the org series.
-        await mintConsumerInvoiceBestEffort({
-          paymentIntent: mintedOrder.id,
-        });
+        // A free order with no credit has no supply, so its reads are skipped.
+        if (hasBilledSupply(amount, creditsApplied)) {
+          await mintConsumerInvoiceBestEffort({
+            paymentIntent: mintedOrder.id,
+          });
+        }
+
+        // The booked notice was staged in the commit; it is sent here.
+        if (result.bookedNotice) {
+          await flushNotificationsAfter(result.bookedNotice, "checkout.booked");
+        }
 
         const appointmentIdForChannels = result.appointmentId;
         if (appointmentIdForChannels) {
@@ -778,19 +909,37 @@ export async function handleCheckout(
           : null,
       };
     } catch (caught) {
+      // Raised before the first write of a rail with no gateway order: nothing exists to cancel or retire.
+      if (caught instanceof CheckoutDeadlineError && !mintsBeforeCommit) {
+        throw caught;
+      }
       // The seat was committed and is already released: a mint failure is a
       // gateway answer, never a failed booking write.
       if (caught instanceof SeatOrderMintFailure) {
         const { mintError } = caught;
         if (mintError instanceof SeatHoldLapsedError) throw mintError;
+        // Out of time while minting or filling: the seat is released and nothing was charged.
+        if (
+          mintError instanceof CheckoutDeadlineError ||
+          isGatewayCallTimeout(mintError) ||
+          isRolledBackTransaction(mintError)
+        ) {
+          throw new CheckoutDeadlineError("the seat's gateway order");
+        }
         console.error("Payment intent creation failed:", mintError);
         reportSentryError(mintError, { subsystem: "payments" });
         if (mintError instanceof PaymentError) throw mintError;
         throw new Error(
           "Failed to create payment intent. Please try again later.",
+          { cause: mintError },
         );
       }
       const dbError = asSeatPaymentConflict(asWelcomeDiscountConflict(caught));
+      // A conflict Postgres aborted, a transaction Prisma expired or a commit
+      // the deadline refused booked nothing; it passes through typed for the route to answer and report.
+      const rolledBack =
+        isRolledBackTransaction(dbError) ||
+        dbError instanceof CheckoutDeadlineError;
       console.error("Failed to create payment record:", dbError);
       // Classification for Sentry tagging ONLY — deliberately NOT the same
       // list `preservedMessages` below uses for the rethrow decision, so
@@ -854,10 +1003,12 @@ export async function handleCheckout(
             // "ended" match "unintended", tagging real faults as routine.
             new RegExp(`\\b${msg}\\b`, "i").test(dbError.message),
           ));
-      reportSentryError(dbError, {
-        subsystem: "payments",
-        expected: isModelledOutcome,
-      });
+      if (!rolledBack) {
+        reportSentryError(dbError, {
+          subsystem: "payments",
+          expected: isModelledOutcome,
+        });
+      }
 
       // CRITICAL: Cancel payment intent since DB operation failed
       // (Skip cleanup for zero-amount payments — they have no real gateway intent)
@@ -866,19 +1017,23 @@ export async function handleCheckout(
         !isZeroAmountPayment &&
         !isPreMintIntent(paymentResponse.id)
       ) {
-        try {
-          const { cancelPaymentIntent } = await import("../index");
-          await cancelPaymentIntent(paymentResponse.id);
-        } catch (cancelErr) {
-          console.error(
-            `Failed to cancel payment intent ${paymentResponse.id}:`,
-            cancelErr,
-          );
-          reportSentryError(cancelErr, {
-            subsystem: "payments",
-            level: "warning",
-          });
-        }
+        // A gateway read the buyer's answer does not wait for.
+        const abandonedIntent = paymentResponse.id;
+        await scheduleAfter(async () => {
+          try {
+            const { cancelPaymentIntent } = await import("../index");
+            await cancelPaymentIntent(abandonedIntent);
+          } catch (cancelErr) {
+            console.error(
+              `Failed to cancel payment intent ${abandonedIntent}:`,
+              cancelErr,
+            );
+            reportSentryError(cancelErr, {
+              subsystem: "payments",
+              level: "warning",
+            });
+          }
+        }, "checkout.cancel-aborted-order");
       }
 
       // #1695 — Razorpay cannot void a minted order, so a buyer who completes
@@ -903,7 +1058,7 @@ export async function handleCheckout(
           amount,
           originalAmount,
           taxAmount,
-          currency,
+          gstRegime: priced.gstRegime,
           reason: dbError instanceof Error ? dbError.message : String(dbError),
         });
       }
@@ -911,7 +1066,7 @@ export async function handleCheckout(
       // #837 — WalletFrozenError carries httpStatus=409 + an actionable reason;
       // don't let it collapse into the generic "Failed to record payment
       // information" below. Rethrow so the route surfaces the 409.
-      if (dbError instanceof WalletFrozenError) {
+      if (dbError instanceof WalletFrozenError || rolledBack) {
         throw dbError;
       }
 
@@ -962,8 +1117,11 @@ export async function handleCheckout(
         }
       }
 
+      // A read timeout stays wrapped: it may have cut off a COMMIT that landed,
+      // so the route must not answer it as uncharged.
       throw new Error(
         "Failed to record payment information. Please try again.",
+        { cause: dbError },
       );
     }
   } catch (error) {
@@ -1000,17 +1158,27 @@ export async function handleCheckout(
     );
     // #1583 C-P1-04 — the same-key collision the inner catch let through.
     const isKeyCollision = isUniqueViolationOn(error, "clientIdempotencyKey");
-    reportSentryError(error, {
-      subsystem: "payments",
-      expected:
-        isModeledLockRace ||
-        isConsulteeDoubleBook ||
-        isBusinessRefusal ||
-        isKeyCollision ||
-        error instanceof SlotTakenError,
-    });
-    // Enhanced error handling with lock-specific errors
-    if (isLockContention) {
+    // A bare rollback, database timeout or spent deadline is answered and reported once, by the route.
+    if (
+      !isRolledBackTransaction(error) &&
+      !isQueryReadTimeout(error) &&
+      !(error instanceof CheckoutDeadlineError)
+    ) {
+      reportSentryError(error, {
+        subsystem: "payments",
+        expected:
+          isModeledLockRace ||
+          isConsulteeDoubleBook ||
+          isBusinessRefusal ||
+          isKeyCollision ||
+          error instanceof SlotTakenError,
+      });
+    }
+    // Typed busy errors keep their 409 and retryAfter for the route and the client's retry.
+    const isTypedBusy =
+      error instanceof EventCheckoutBusyError ||
+      error instanceof ConsulteeBookingBusyError;
+    if (isLockContention && !isTypedBusy) {
       throw new Error(
         "Another user is currently booking this slot. Please wait a few seconds and try again.",
       );
@@ -1024,6 +1192,9 @@ export async function handleCheckout(
     }
     if (consulteeLock) {
       await unlockConsulteeBooking(consulteeLock);
+    }
+    if (planSalesLock) {
+      await unlockRequestCap(planSalesLock);
     }
     if (buyerSeatGrant) {
       await unlockSlotInterval(buyerSeatGrant);

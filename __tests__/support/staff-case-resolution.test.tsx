@@ -47,7 +47,6 @@ const resolution = {
 
 /** Applies a payout hold through its own inline reason. */
 function holdPayout() {
-  fireEvent.click(screen.getByText("Financial review"));
   fireEvent.click(screen.getByRole("button", { name: "Hold payout" }));
   fireEvent.change(screen.getByLabelText("Reason: Hold payout"), {
     target: { value: "Chargeback opened" },
@@ -166,6 +165,50 @@ describe("StaffCaseResolution", () => {
     qc.clear();
   });
 
+  it.each<[string, "CREDITS" | "GATEWAY", boolean]>([
+    ["forces the seat release for a credit-funded payment", "CREDITS", true],
+    ["leaves the seat release to staff on a card payment", "GATEWAY", false],
+  ])("%s", async (_case, rail, forced) => {
+    const qc = client();
+    qc.setQueryData(supportKeys.resolution("case_1"), resolution);
+    qc.setQueryData(supportKeys.workspace("case_1"), { updatedAt: FRESH });
+    render(
+      <QueryClientProvider client={qc}>
+        <StaffCaseResolution
+          caseId="case_1"
+          paymentId="pay_1"
+          paymentRail={rail}
+          basePath="/dashboard/admin"
+        />
+      </QueryClientProvider>,
+    );
+    const seat = screen.getByLabelText(
+      "Also release the customer's seat",
+    ) as HTMLInputElement;
+    expect(seat.checked).toBe(forced);
+    expect(seat.disabled).toBe(forced);
+    expect(
+      screen.queryByText(
+        "Credits always return the whole booking, so the seat is released.",
+      ) !== null,
+    ).toBe(forced);
+    fireEvent.change(screen.getByLabelText("Recommended refund in rupees"), {
+      target: { value: "0" },
+    });
+    fireEvent.change(
+      screen.getByLabelText("Reason for the refund recommendation"),
+      { target: { value: "Session not delivered" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Recommend refund" }));
+    await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1));
+    expect(sentBody()).toMatchObject({
+      action: "RECOMMEND_REFUND",
+      paymentId: "pay_1",
+      releasesSeat: forced,
+    });
+    qc.clear();
+  });
+
   it("has no organization handover control", () => {
     const qc = client();
     qc.setQueryData(supportKeys.resolution("case_1"), resolution);
@@ -191,14 +234,13 @@ describe("StaffCaseResolution", () => {
         />
       </QueryClientProvider>,
     );
-    fireEvent.click(screen.getByText("Decision"));
     fireEvent.change(screen.getByLabelText("Decision outcome"), {
       target: { value: "SERVICE_REMEDY" },
     });
     fireEvent.change(screen.getByLabelText("Explanation for the customer"), {
       target: { value: "We will rebook your session at no cost." },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Review decision" }));
+    fireEvent.click(screen.getByRole("button", { name: "Record decision" }));
     const dialog = await screen.findByRole("alertdialog", {
       name: "Record this decision?",
     });
@@ -266,23 +308,23 @@ describe("StaffCaseResolution lifecycle", () => {
     qc.clear();
   });
 
-  it("hides the decision on a problem record", () => {
-    const qc = renderWith({ caseKind: "PROBLEM" });
-    expect(screen.queryByLabelText("Decision outcome")).not.toBeInTheDocument();
-    expect(screen.getByText(/resolved, not decided/)).toBeInTheDocument();
+  it("names the removal itself on a first-instance conduct removal", () => {
+    const qc = renderWith({ reviewsRemoval: true });
+    const select = screen.getByLabelText("Decision outcome");
+    expect(
+      Array.from((select as HTMLSelectElement).options).map((o) => o.text),
+    ).toEqual(["Removal upheld", "Removal overturned"]);
     qc.clear();
-  });
-
-  it("gives staff no second decision once one is recorded", () => {
-    const qc = renderWith({ decisions: [decided] });
-    expect(screen.queryByLabelText("Decision outcome")).not.toBeInTheDocument();
-    expect(screen.getByText(/An admin can supersede it/)).toBeInTheDocument();
-    qc.clear();
+    cleanup();
+    const appeal = renderWith({ reviewsRemoval: true, isAppeal: true });
+    expect(
+      screen.getByRole("option", { name: "Original decision upheld" }),
+    ).toBeInTheDocument();
+    appeal.clear();
   });
 
   it("lets an admin supersede the decision in force", async () => {
     const qc = renderWith({ decisions: [decided], isAdmin: true });
-    fireEvent.click(screen.getByText("Supersede decision"));
     fireEvent.change(screen.getByLabelText("Decision outcome"), {
       target: { value: "SERVICE_REMEDY" },
     });
@@ -332,6 +374,81 @@ describe("StaffCaseResolution lifecycle", () => {
       legalHold: true,
       expectedUpdatedAt: FRESH,
     });
+    qc.clear();
+  });
+
+  it("shows every action's form without opening anything", () => {
+    const qc = client();
+    qc.setQueryData(supportKeys.resolution("case_1"), {
+      ...resolution,
+      recipients: [{ id: "u_1", name: "Asha" }],
+    });
+    qc.setQueryData(supportKeys.workspace("case_1"), { updatedAt: FRESH });
+    const { container } = render(
+      <QueryClientProvider client={qc}>
+        <StaffCaseResolution
+          caseId="case_1"
+          paymentId="pay_1"
+          basePath="/dashboard/admin"
+        />
+      </QueryClientProvider>,
+    );
+    expect(container.querySelector("details")).toBeNull();
+    expect(
+      screen
+        .getAllByRole("heading", { level: 4 })
+        .map((heading) => heading.textContent),
+    ).toEqual(["Decide", "Refund", "Request evidence", "Hold payout"]);
+    expect(screen.getByLabelText("Decision outcome")).toBeVisible();
+    expect(screen.getByLabelText("Recommended refund in rupees")).toBeVisible();
+    expect(screen.getByLabelText("Evidence request")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Hold payout" })).toBeVisible();
+    // Staff get the bounded flow, not the admin's link to refund on the payment.
+    expect(
+      screen.queryByRole("link", { name: "Issue refund on the payment" }),
+    ).toBeNull();
+    qc.clear();
+  });
+
+  it("gives an admin the link to refund on the payment beside the same flow", () => {
+    const qc = client();
+    qc.setQueryData(supportKeys.resolution("case_1"), resolution);
+    render(
+      <QueryClientProvider client={qc}>
+        <StaffCaseResolution
+          caseId="case_1"
+          paymentId="pay_1"
+          basePath="/dashboard/admin"
+          refundHref="/dashboard/admin/payments/pay_1?refund=1"
+        />
+      </QueryClientProvider>,
+    );
+    expect(
+      screen.getByRole("link", { name: "Issue refund on the payment" }),
+    ).toHaveAttribute("href", "/dashboard/admin/payments/pay_1?refund=1");
+    qc.clear();
+  });
+
+  it("puts the rule on the disabled control instead of a sentence", () => {
+    const qc = renderWith({ decisions: [decided] });
+    expect(screen.queryByLabelText("Decision outcome")).toBeNull();
+    const change = screen.getByRole("button", { name: "Change decision" });
+    expect(change).toBeDisabled();
+    expect(change).toHaveAccessibleDescription(
+      "Only an admin can change a decided case, while its appeal window is open.",
+    );
+    expect(screen.queryByText(/This case has a decision/)).toBeNull();
+    qc.clear();
+  });
+
+  it("explains on the control why a problem record takes no decision", () => {
+    const qc = renderWith({ caseKind: "PROBLEM" });
+    expect(
+      screen.getByRole("button", { name: "Record decision" }),
+    ).toHaveAccessibleDescription(
+      "A problem record is resolved, not decided. Record decisions on its linked incidents.",
+    );
+    expect(screen.queryByLabelText("Decision outcome")).toBeNull();
     qc.clear();
   });
 });

@@ -72,8 +72,27 @@ export const RescheduleProposalSchema = z
   })
   .passthrough();
 
+/** The counterparty's answer to an open reschedule proposal. */
+export const RescheduleRespondSchema = z.object({
+  action: z.enum(["accept", "decline"]),
+});
+
+/** The sessions a per-session subscription reschedule names; `slotId` is the legacy single form. */
+export const RescheduleSlotIdsSchema = z
+  .object({
+    slotIds: z.array(z.string().min(1)).max(64).optional(),
+    slotId: z.string().min(1).optional(),
+  })
+  .passthrough();
+
 /** Returning one subscription session to the plan; the path names the session, so the body carries nothing. */
 export const SessionReturnSchema = z.object({}).strict();
+
+/** The expert dropping one plan session back to the plan: whether the confirm they saw named a strike. */
+export const SessionDropSchema = z
+  .object({ acceptsStrike: z.boolean() })
+  .strict();
+export type SessionDropBody = z.infer<typeof SessionDropSchema>;
 
 /** A free rebook of an incident-voided 1:1: the new start; its length is the voided session's. */
 export const IncidentRebookSchema = z
@@ -115,11 +134,15 @@ const CancelRefundQuoteSchema = z.object({
   /** A class or webinar cancel refunds the whole roster: the sum across `attendeeCount` attendees. */
   wholeEvent: z.boolean().optional(),
   attendeeCount: z.number().nullable().optional(),
+  /** Whole-event rail: paid seats a person sizes instead, left out of `attendeeCount` and the estimate. */
+  supportSeatCount: z.number().optional(),
   paid: z.literal(true).optional(),
   /** What was paid, for the trial breakdown line. */
   grossPaise: z.number().optional(),
   /** The credits rail restores whole; echoed back with the click. */
   creditRestoresInFull: z.boolean().optional(),
+  /** Nothing was paid, in money or referral credit: the dialog says so instead of naming a rail. */
+  freeBooking: z.boolean().optional(),
   /** A credit-funded plan with sessions held: our team returns the rest by hand. */
   creditReturnNeedsReview: z.boolean().optional(),
   /** Whether a captured payment funds the 1:1 booking; echoed back with the click. */

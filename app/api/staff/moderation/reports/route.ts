@@ -6,14 +6,18 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { requirePrivilegedAuth } from "@/lib/auth-helpers";
+import { NO_ROW_ID, searchId } from "@/schemas/common/id";
+import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
 import { readReviewReportSignals } from "@/lib/moderation/review-context";
+import { readPageParams } from "@/lib/backoffice/list-paging";
+import { PENDING_REPORT_WHERE } from "@/lib/backoffice/queue-predicates";
+import type { ModerationReportsPageInput } from "@/lib/backoffice/moderation-schemas";
 import {
   ModerationReportType,
   ModerationReportStatus,
   Prisma,
-  UserRole,
+  PlatformRole,
 } from "@prisma/client";
 import { z } from "zod";
 
@@ -36,12 +40,6 @@ const moderationReportsQuerySchema = z.object({
       "ESCALATED",
     ] as const satisfies readonly ModerationReportStatus[])
     .optional(),
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce
-    .number()
-    .int()
-    .transform((n) => Math.min(100, Math.max(1, n)))
-    .default(20),
 });
 
 const REPORT_INCLUDE = {
@@ -87,17 +85,17 @@ const REPORT_INCLUDE = {
       rating: true,
       reviewDescription: true,
       appointmentId: true,
-      consultantProfile: {
+      expertProfile: {
         select: { user: { select: { name: true } } },
       },
     },
   },
 } satisfies Prisma.ModerationReportInclude;
 
+// Longest waiting first; the id breaks a tie, so a page never repeats or skips a report.
 const REPORT_ORDER_BY: Prisma.ModerationReportOrderByWithRelationInput[] = [
-  { status: "asc" },
-  { reportCount: "desc" },
-  { createdAt: "desc" },
+  { createdAt: "asc" },
+  { id: "asc" },
 ];
 
 function buildModerationFilterWhere(
@@ -110,17 +108,23 @@ function buildModerationFilterWhere(
   const filterWhere: Prisma.ModerationReportWhereInput = {};
 
   if (type) filterWhere.type = type;
+  // Text that is not an id names the id no row holds.
   if (assignedToId) {
     filterWhere.assignedToId =
-      assignedToId === "unassigned" ? null : assignedToId;
+      assignedToId === "unassigned"
+        ? null
+        : (searchId(assignedToId) ?? NO_ROW_ID);
   }
   if (organizationId) {
     filterWhere.organizationId =
-      organizationId === "personal" ? null : organizationId;
+      organizationId === "personal"
+        ? null
+        : (searchId(organizationId) ?? NO_ROW_ID);
   }
   if (search) {
+    const searchedId = searchId(search);
     filterWhere.OR = [
-      { id: { contains: search, mode: "insensitive" } },
+      ...(searchedId ? [{ id: searchedId }] : []),
       { reason: { contains: search, mode: "insensitive" } },
       { description: { contains: search, mode: "insensitive" } },
       { contentText: { contains: search, mode: "insensitive" } },
@@ -137,15 +141,13 @@ function buildModerationFilterWhere(
  */
 export async function GET(req: NextRequest) {
   try {
-    const auth = await requirePrivilegedAuth();
+    const auth = await requireBackofficeSurface("moderation.manage");
     if (auth.error) return auth.error;
 
     const { searchParams } = new URL(req.url);
     const parsedQuery = moderationReportsQuerySchema.safeParse({
       type: searchParams.get("type") ?? undefined,
       status: searchParams.get("status") ?? undefined,
-      page: searchParams.get("page") ?? undefined,
-      limit: searchParams.get("limit") ?? undefined,
     });
     if (!parsedQuery.success) {
       return NextResponse.json(
@@ -156,12 +158,15 @@ export async function GET(req: NextRequest) {
         { status: 400 },
       );
     }
-    const { type, status, page, limit } = parsedQuery.data;
-    const offset = (page - 1) * limit;
+    const { type, status } = parsedQuery.data;
+    const { page, limit, skip: offset } = readPageParams(searchParams, 20);
     const filterWhere = buildModerationFilterWhere(searchParams, type);
 
+    // Pending is the queue the Moderation badge counts, by the same predicate.
+    const statusWhere: Prisma.ModerationReportWhereInput =
+      status === "PENDING" ? PENDING_REPORT_WHERE : { status };
     const where: Prisma.ModerationReportWhereInput = status
-      ? { ...filterWhere, status }
+      ? { ...filterWhere, ...statusWhere }
       : filterWhere;
 
     const coercionWhere: Prisma.ModerationReportWhereInput = {
@@ -192,6 +197,7 @@ export async function GET(req: NextRequest) {
     const [coercionReports, nonCoercionReports] = await Promise.all([
       coercionTake > 0
         ? prisma.moderationReport.findMany({
+            relationLoadStrategy: "join",
             where: coercionWhere,
             include: REPORT_INCLUDE,
             orderBy: REPORT_ORDER_BY,
@@ -201,6 +207,7 @@ export async function GET(req: NextRequest) {
         : Promise.resolve([]),
       nonCoercionTake > 0
         ? prisma.moderationReport.findMany({
+            relationLoadStrategy: "join",
             where: nonCoercionWhere,
             include: REPORT_INCLUDE,
             orderBy: REPORT_ORDER_BY,
@@ -257,9 +264,11 @@ export async function GET(req: NextRequest) {
         statusCounts.find((s) => s.status === "ESCALATED")?._count.id || 0,
     };
 
-    const parsedRole = z.nativeEnum(UserRole).safeParse(auth.session.user.role);
+    const parsedRole = z
+      .nativeEnum(PlatformRole)
+      .safeParse(auth.session.user.role);
 
-    return NextResponse.json({
+    const body: ModerationReportsPageInput = {
       reports: formattedReports,
       counts,
       capabilities: {
@@ -274,7 +283,8 @@ export async function GET(req: NextRequest) {
         totalPages: Math.ceil(total / limit),
         hasMore: offset + limit < total,
       },
-    });
+    };
+    return NextResponse.json(body);
   } catch (error) {
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),

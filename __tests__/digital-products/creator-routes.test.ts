@@ -9,7 +9,7 @@
  */
 jest.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: jest.fn(async () => ({
-    session: { user: { id: "u_owner", consultantProfileId: "cp_owner" } },
+    session: { user: { id: "u_owner", expertProfileId: "cp_owner" } },
   })),
 }));
 jest.mock("../../lib/rate-limit", () => ({
@@ -22,11 +22,13 @@ const presignPut = jest.fn(
 jest.mock("../../lib/storage/r2-client", () => ({
   createR2PresignedPutUrl: (opts: Record<string, unknown>) => presignPut(opts),
   R2_CREATE_ONLY_HEADER: { "If-None-Match": "*" },
+  createR2MultipartUpload: jest.fn(async () => "up_1"),
+  abortR2MultipartUpload: jest.fn(async () => ({ success: true })),
 }));
 
 const product = {
   id: "dp_1",
-  consultantProfileId: "cp_owner",
+  expertProfileId: "cp_owner",
   slug: "guide-1",
   status: "DRAFT",
   category: "DOCUMENT",
@@ -82,15 +84,12 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (cb: (t: typeof tx) => Promise<unknown>) => cb(tx),
+    get digitalProductAsset() {
+      return assetModel;
+    },
     digitalProduct: {
-      findFirst: async ({
-        where,
-      }: {
-        where: { consultantProfileId: string };
-      }) =>
-        where.consultantProfileId === product.consultantProfileId
-          ? product
-          : null,
+      findFirst: async ({ where }: { where: { expertProfileId: string } }) =>
+        where.expertProfileId === product.expertProfileId ? product : null,
       updateMany: (...a: unknown[]) => publish(...a),
     },
   },
@@ -117,7 +116,7 @@ beforeEach(() => {
 
 it("gates on ownership and publishes only with a verified file", async () => {
   jest.mocked(requireApiAuth).mockResolvedValueOnce({
-    session: { user: { id: "u_other", consultantProfileId: "cp_other" } },
+    session: { user: { id: "u_other", expertProfileId: "cp_other" } },
   } as Awaited<ReturnType<typeof requireApiAuth>>);
   expect((await publishRoute(json({}), params)).status).toBe(404);
 

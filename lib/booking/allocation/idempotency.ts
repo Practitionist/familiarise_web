@@ -17,6 +17,7 @@ import {
   isDeadOccurrence,
 } from "@/lib/appointments/occurrences";
 import { sessionsTotalOf } from "@/lib/booking/entitlement";
+import { subscriptionUnpaidError } from "@/lib/booking/booking-rule-error";
 import { AllocationIdempotencyMismatchError } from "@/utils/scheduling-engine/errors";
 import { getEventRelationField } from "@/lib/booking/allocation/identity";
 import type { AppointmentWithSlots } from "@/lib/booking/allocation/types";
@@ -97,12 +98,16 @@ export async function replayOutcome(
           select: { status: true },
         })
       : eventType === "subscription"
-        ? await db.subscription.findUnique({
+        ? await db.mentorship.findUnique({
             where: { id: eventId },
             select: { status: true },
           })
         : null;
   if (row?.status === AppointmentStatus.APPROVED_PENDING_PAYMENT) {
+    // A plan is paid at purchase and never gets a pay link: answer as a fresh allocation does.
+    if (eventType === "subscription") {
+      throw subscriptionUnpaidError();
+    }
     return "awaiting_payment";
   }
   if (row?.status === AppointmentStatus.APPROVED) return "approved";
@@ -123,7 +128,7 @@ export async function loadIdempotentBatchAppointments(
     select: {
       id: true,
       consultationId: true,
-      subscriptionId: true,
+      mentorshipId: true,
       webinarId: true,
       classId: true,
     },
@@ -340,12 +345,12 @@ export async function replayPartialCounts(
   // #1766 — a subscription's total is the frozen entitlement, not the plan.
   const subscriptionRow =
     eventType === "subscription"
-      ? await db.subscription.findUnique({
+      ? await db.mentorship.findUnique({
           where: { id: eventId },
           select: {
             sessionsTotal: true,
             sessionsRefunded: true,
-            subscriptionPlan: { select: { totalSessions: true } },
+            mentorshipPlan: { select: { totalSessions: true } },
           },
         })
       : null;

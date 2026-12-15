@@ -28,18 +28,18 @@ jest.mock("../../lib/prisma", () => ({
     // through `tx`, not the top-level client.
     $transaction: (fn: unknown) =>
       (fn as (tx: unknown) => Promise<unknown>)({
-        membership: {
+        orgMembership: {
           findFirst: (...a: unknown[]) => mockMembershipFindFirst(...a),
         },
         program: { updateMany: jest.fn() },
         webhookEndpoint: { findMany: jest.fn().mockResolvedValue([]) },
-        outboundWebhookDelivery: { createMany: jest.fn() },
+        webhookOutbox: { createMany: jest.fn() },
         orgAuditLog: { create: (...a: unknown[]) => mockAuditCreate(...a) },
         notificationOutbox: {
           upsert: jest.fn().mockResolvedValue({ id: "outbox-1" }),
         },
         user: { findMany: jest.fn().mockResolvedValue([]) },
-        failedEmail: { create: jest.fn().mockResolvedValue({ id: "fe-1" }) },
+        emailOutbox: { create: jest.fn().mockResolvedValue({ id: "fe-1" }) },
         emailSuppression: { findMany: jest.fn().mockResolvedValue([]) },
       }),
   },
@@ -70,7 +70,7 @@ function request() {
   return new Request("http://localhost/api", {
     method: "POST",
     body: JSON.stringify({
-      membershipId: MEMBERSHIP,
+      orgMembershipId: MEMBERSHIP,
       periodStart: "2026-09-01T00:00:00.000Z",
       periodEnd: "2026-12-01T00:00:00.000Z",
     }),
@@ -101,7 +101,7 @@ describe("program assignment requires an ACTIVE membership (B2B gap 10)", () => 
     mockMembershipFindFirst.mockResolvedValue({
       id: MEMBERSHIP,
       status: "ACTIVE",
-      role: "LEARNER",
+      persona: "LEARNER",
     });
 
     const res = await POST(request(), params());
@@ -120,7 +120,7 @@ describe("program assignment requires an ACTIVE membership (B2B gap 10)", () => 
       mockMembershipFindFirst.mockResolvedValue({
         id: MEMBERSHIP,
         status,
-        role: "LEARNER",
+        persona: "LEARNER",
       });
 
       const res = await POST(request(), params());
@@ -152,13 +152,13 @@ describe("program assignment requires an ACTIVE membership (B2B gap 10)", () => 
     mockMembershipFindFirst.mockResolvedValue({
       id: MEMBERSHIP,
       status: "ACTIVE",
-      role: "LEARNER",
+      persona: "LEARNER",
     });
 
     await POST(request(), params());
 
     // The route's only membership read is the one the tx mock serves; a
-    // top-level `prisma.membership` would throw on an undefined delegate.
+    // top-level `prisma.orgMembership` would throw on an undefined delegate.
     expect(mockMembershipFindFirst).toHaveBeenCalledTimes(1);
     expect(mockMembershipFindFirst).toHaveBeenCalledWith(
       expect.objectContaining({

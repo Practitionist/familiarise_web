@@ -2,7 +2,7 @@ export { getNovuClient, isNovuConfigured, validateNovuConfig } from "./client";
 // #1654 — a caller that staged inside its transaction attempts after commit.
 export { attemptTrigger } from "./outbox";
 export type { StagedTrigger, TriggerResult } from "./outbox";
-export type { TriggerOptions } from "./service";
+export type { PreparedBell, TriggerOptions } from "./service";
 export { NOVU_WORKFLOWS, notificationScope } from "./workflows";
 export type { NotificationScope } from "./workflows";
 export { notificationHref, personalHref, scopedHref } from "./resolve-href";
@@ -18,12 +18,7 @@ export { notificationHref, personalHref, scopedHref } from "./resolve-href";
  * call site, turning a 200 into a 500 in any suite that mocks the barrel.
  * These helpers are deterministic and want to run for real in tests anyway.
  */
-export {
-  computeSubscriberHash,
-  syncSubscriber,
-  deleteSubscriber,
-  updateSubscriberPreferences,
-} from "./subscriber";
+export { computeSubscriberHash, deleteSubscriber } from "./subscriber";
 export {
   // Appointments
   notifyAppointmentBooked,
@@ -48,15 +43,15 @@ export {
   notifyFeedbackReceived,
   notifyNewReview,
   // Trials
-  notifyTrialRequested,
-  notifyTrialScheduled,
+  prepareNewBookingRequestBell,
+  prepareTrialScheduledBells,
+  stagePreparedBells,
   notifyTrialCompleted,
   notifyTrialCancelled,
   // Subscriptions
   notifySubscriptionStarted,
   notifySubscriptionRenewed,
   // Consultant
-  notifyNewBookingRequest,
   notifyUnscheduledSubscriptionNudge,
   notifyVerificationStatusChanged,
   notifyPayoutProcessed,
@@ -67,7 +62,6 @@ export {
   notifyAccountSuspended,
   notifyAccountBanned,
   // Admin & Compliance
-  notifyGeneralAnnouncement,
   notifyNewConsultantApplication,
   notifyComplianceAlert,
   // Disputes
@@ -83,13 +77,6 @@ export {
   notifyReferralBonusEarned,
   notifyRefereeWelcomeBonus,
   notifyReferralCreditsApplied,
-  // Collaborators
-  notifyCollaboratorInvited,
-  notifyCollaboratorAccepted,
-  notifyCollaboratorDeclined,
-  notifyCollaboratorRemoved,
-  notifyCollaboratorWithdrawn,
-  notifyCollaboratorInviteExpired,
 } from "./service";
 export {
   notifyOrgCreated,

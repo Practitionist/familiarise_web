@@ -10,7 +10,7 @@
  * Filters:
  *   category=MEMBER|CONTRACT|PROGRAM|WALLET|INVOICE|PAYOUT|SETTINGS|CONSENT|SYSTEM
  *   action=<string literal from AUDIT_ACTIONS>
- *   actorMembershipId=<uuid>
+ *   actorOrgMembershipId=<uuid>
  *   from=ISO-8601 (inclusive lower bound)
  *   to=ISO-8601   (exclusive upper bound)
  *   limit=1..200  (default 50)
@@ -22,10 +22,9 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { auditRowScope } from "@/lib/enterprise/audit-visibility";
-import {
-  sanitizeAuditDescription,
-  sanitizeAuditDetails,
-} from "@/lib/enterprise/audit-sanitize";
+import { sanitizeAuditDetails } from "@/lib/enterprise/audit-sanitize";
+import { describeAuditRows } from "@/lib/enterprise/audit-describe";
+import { resolveViewerZone } from "@/lib/time/viewer-zone";
 
 const CategorySchema = z.enum([
   "MEMBER",
@@ -42,8 +41,8 @@ const CategorySchema = z.enum([
 const QuerySchema = z.object({
   category: CategorySchema.optional(),
   action: z.string().min(1).max(128).optional(),
-  actorMembershipId: z.string().uuid().optional(),
-  targetMembershipId: z.string().uuid().optional(),
+  actorOrgMembershipId: z.string().uuid().optional(),
+  targetOrgMembershipId: z.string().uuid().optional(),
   from: z.coerce.date().optional(),
   to: z.coerce.date().optional(),
   limit: z.coerce.number().int().min(1).max(200).default(50),
@@ -83,9 +82,11 @@ export async function GET(
       AND: [rowScope],
       ...(q.category && { category: q.category }),
       ...(q.action && { action: q.action }),
-      ...(q.actorMembershipId && { actorMembershipId: q.actorMembershipId }),
-      ...(q.targetMembershipId && {
-        targetMembershipId: q.targetMembershipId,
+      ...(q.actorOrgMembershipId && {
+        actorOrgMembershipId: q.actorOrgMembershipId,
+      }),
+      ...(q.targetOrgMembershipId && {
+        targetOrgMembershipId: q.targetOrgMembershipId,
       }),
       ...(q.from || q.to
         ? {
@@ -105,11 +106,15 @@ export async function GET(
   const page = hasMore ? rows.slice(0, q.limit) : rows;
   const nextCursor = hasMore ? (page[page.length - 1]?.id ?? null) : null;
 
-  // The same read-side scrub as the Audit page: no engineering detail leaves the org surface.
+  // The same words as the Audit page: no id, raw code or engineering detail leaves the org surface.
+  const descriptions = await describeAuditRows(
+    page,
+    resolveViewerZone({ userTimezone: access.session.user.timezone }),
+  );
   return NextResponse.json({
-    data: page.map((r) => ({
+    data: page.map((r, i) => ({
       ...r,
-      description: sanitizeAuditDescription(r.description),
+      description: descriptions[i] ?? r.description,
       details: sanitizeAuditDetails(r.details),
     })),
     pagination: { hasMore, nextCursor, limit: q.limit },

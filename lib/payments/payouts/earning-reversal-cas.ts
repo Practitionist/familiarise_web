@@ -1,10 +1,12 @@
 /**
  * The ONE CAS writer for an earning's refund, consultant or organisation, so
- * every REFUNDED writer shares the same status + amount predicate.
+ * every REFUNDED writer shares the same status + amount predicate. Each change
+ * to a consultant earning also writes its `ExpertEarningsReversal` row.
  */
 import { EarningStatus } from "@prisma/client";
 
-import type { PrismaLike } from "@/lib/prisma";
+import { newId } from "@/lib/ids/new-id";
+import type { PrismaLike, Tx } from "@/lib/prisma";
 import { assertEarningStatusTransitionLegal } from "@/lib/payments/payouts/earning-status";
 
 /** Legal sources for a consultant earning -> REFUNDED. REFUNDED is terminal. */
@@ -16,10 +18,6 @@ export const REFUNDABLE_EARNING_SOURCE: EarningStatus[] = [
   EarningStatus.BATCHED,
   EarningStatus.PAID,
 ];
-
-/** The same set minus PAID, for callers that must not reverse paid-out money. */
-export const REFUNDABLE_UNPAID_EARNING_SOURCE: EarningStatus[] =
-  REFUNDABLE_EARNING_SOURCE.filter((s) => s !== EarningStatus.PAID);
 
 /** The org twin's set: spelled out so the two tables can diverge in one line. */
 export const REFUNDABLE_ORG_EARNING_SOURCE: EarningStatus[] = [
@@ -37,13 +35,18 @@ export type EarningReversalOutcome = {
    * or TDS. 0 = refused, post nothing (`postLedgerTxn` throws on 0).
    */
   reversedPaise: number;
-  /** `refundedShareAmount` as it stands after this call. */
-  refundedShareAmount: number;
+  /** `refundedSharePaise` as it stands after this call. */
+  refundedSharePaise: number;
   /** The row now sits at/over its share (or was already REFUNDED). */
   fullyRefunded: boolean;
   /** A concurrent writer won the CAS; the value here is the re-read state. */
   lostRace: boolean;
 };
+
+/** What reversed a consultant earning: a refund or a returned credit (its `credits_` Refund row), or a lost chargeback. */
+export type EarningReversalSource =
+  | { cause: "REFUND" | "CREDIT_RETURN"; refundId: string }
+  | { cause: "CHARGEBACK"; disputeId: string };
 
 /** The same outcome, named for the org twin's column. */
 export type OrgEarningReversalOutcome = {
@@ -54,18 +57,25 @@ export type OrgEarningReversalOutcome = {
   lostRace: boolean;
 };
 
+/** One compare-and-set, decided once: `take` is the paise reversed, `next` the total after it. */
+type ReversalStep = {
+  id: string;
+  /** The exact pre-read status the WHERE pins. */
+  from: EarningStatus;
+  /** The cumulative reversal the WHERE pins. */
+  pin: number;
+  take: number;
+  next: number;
+  terminal: boolean;
+};
+
 /** Everything that differs between the two tables, typed per table. */
 type ReversalRail = {
   label: string;
   /** Legal sources; the CAS also pins the exact pre-read status. */
   refundableSource: EarningStatus[];
-  cas(
-    id: string,
-    from: EarningStatus,
-    pin: number,
-    next: number,
-    terminal: boolean,
-  ): Promise<number>;
+  /** Applies the step; true when the CAS won. */
+  cas(step: ReversalStep): Promise<boolean>;
   read(id: string): Promise<{ status: EarningStatus; reversed: number } | null>;
 };
 
@@ -85,44 +95,67 @@ type CappedReversalOutcome = {
   lostRace: boolean;
 };
 
+/** The consultant rail writes the reversal's row in the same transaction as every CAS it wins. */
 const consultantRail = (
-  db: PrismaLike,
+  tx: Tx,
   refundableSource: EarningStatus[],
+  source: EarningReversalSource,
 ): ReversalRail => ({
   label: "Earnings",
   refundableSource,
-  cas: async (id, from, pin, next, terminal) =>
-    (
-      await db.consultantEarnings.updateMany({
-        where: { id, status: from, refundedShareAmount: pin },
-        data: {
-          refundedShareAmount: next,
-          ...(terminal && { status: EarningStatus.REFUNDED }),
-        },
-      })
-    ).count,
-  read: async (id) => {
-    const r = await db.consultantEarnings.findUnique({
-      where: { id },
-      select: { status: true, refundedShareAmount: true },
+  cas: async (step) => {
+    const { count } = await tx.expertEarnings.updateMany({
+      where: {
+        id: step.id,
+        status: step.from,
+        refundedSharePaise: step.pin,
+      },
+      data: {
+        refundedSharePaise: step.next,
+        ...(step.terminal && { status: EarningStatus.REFUNDED }),
+      },
     });
-    return r && { status: r.status, reversed: Number(r.refundedShareAmount) };
+    if (count === 0) return false;
+    // The payout is stamped by the insert trigger from the earning row.
+    await tx.expertEarningsReversal.create({
+      data: {
+        id: newId(),
+        expertEarningsId: step.id,
+        amountPaise: step.take,
+        refundedTotalPaise: step.next,
+        fromStatus: step.from,
+        ...source,
+      },
+    });
+    return true;
+  },
+  read: async (id) => {
+    const r = await tx.expertEarnings.findUnique({
+      where: { id },
+      select: { status: true, refundedSharePaise: true },
+    });
+    return r && { status: r.status, reversed: Number(r.refundedSharePaise) };
   },
 });
 
+/** The org rail keeps no reversal rows, so it takes no source. */
 const organizationRail = (db: PrismaLike): ReversalRail => ({
   label: "Org earnings",
   refundableSource: REFUNDABLE_ORG_EARNING_SOURCE,
-  cas: async (id, from, pin, next, terminal) =>
+  cas: async (step) =>
     (
       await db.organizationEarnings.updateMany({
-        where: { id, status: from, refundedAmountPaise: pin },
+        where: {
+          id: step.id,
+          status: step.from,
+          refundedAmountPaise: step.pin,
+        },
         data: {
-          refundedAmountPaise: next,
-          ...(terminal && { status: EarningStatus.REFUNDED }),
+          refundedAmountPaise: step.next,
+          ...(step.terminal && { status: EarningStatus.REFUNDED }),
         },
       })
-    ).count,
+    ).count > 0,
   read: async (id) => {
     const r = await db.organizationEarnings.findUnique({
       where: { id },
@@ -184,17 +217,18 @@ async function applyCappedReversal(
       };
     }
 
-    const count = await rail.cas(
-      current.id,
-      current.status,
-      alreadyRefunded,
-      nextReversed,
-      fullyRefunded,
-    );
-
-    if (count > 0) {
+    const step: ReversalStep = {
+      id: current.id,
+      from: current.status,
+      pin: alreadyRefunded,
+      take,
+      next: nextReversed,
+      terminal: fullyRefunded,
+    };
+    if (await rail.cas(step)) {
       return {
-        reversedPaise: take,
+        // The same `take` the consultant rail wrote as the row's amount.
+        reversedPaise: step.take,
         reversedTotalPaise: nextReversed,
         fullyRefunded,
         // attempt > 0 => the first CAS was refused and this is the residual.
@@ -230,33 +264,35 @@ async function applyCappedReversal(
 }
 
 /**
- * The consultant rail. Pass `REFUNDABLE_UNPAID_EARNING_SOURCE` from any path
- * that must not reverse a PAID row (no TDS reversal / clawback there).
+ * The consultant rail, inside the caller's transaction: every change it makes
+ * writes one row naming `source`. A caller narrows `refundableSource` to the
+ * statuses it may reverse.
  */
 export async function applyCappedEarningReversal(
-  db: PrismaLike,
+  tx: Tx,
   row: {
     id: string;
-    consultantSharePaise: number;
-    refundedShareAmount: number;
+    expertSharePaise: number;
+    refundedSharePaise: number;
     status: EarningStatus;
   },
   requestPaise: number,
+  source: EarningReversalSource,
   refundableSource: EarningStatus[] = REFUNDABLE_EARNING_SOURCE,
 ): Promise<EarningReversalOutcome> {
   const out = await applyCappedReversal(
-    consultantRail(db, refundableSource),
+    consultantRail(tx, refundableSource, source),
     {
       id: row.id,
       status: row.status,
-      total: row.consultantSharePaise,
-      reversed: row.refundedShareAmount,
+      total: row.expertSharePaise,
+      reversed: row.refundedSharePaise,
     },
     requestPaise,
   );
   return {
     reversedPaise: out.reversedPaise,
-    refundedShareAmount: out.reversedTotalPaise,
+    refundedSharePaise: out.reversedTotalPaise,
     fullyRefunded: out.fullyRefunded,
     lostRace: out.lostRace,
   };

@@ -1,22 +1,24 @@
+import { MeetingEndReason } from "@prisma/client";
 import { z } from "zod";
 
-/** Every value `Meeting.endedReason` may hold; the sidecar CHECK `meeting_ended_reason_known` admits only these. */
-export const MEETING_END_REASONS = [
-  "call_ended",
-  "maintenance",
-  "org_deactivated",
-  "org_deleted",
-  "session_timeout",
-  "ended_early",
-  "stream_ended",
-  "reconciled",
-  "reconciled_no_end",
-  "stream_not_found",
-  "stream_not_configured",
-] as const;
+export const meetingEndReasonSchema = z.nativeEnum(MeetingEndReason);
 
-export const meetingEndReasonSchema = z.enum(MEETING_END_REASONS);
-export type MeetingEndReason = z.infer<typeof meetingEndReasonSchema>;
+const STORED_END_REASON: ReadonlyMap<string, MeetingEndReason> = new Map(
+  Object.values(MeetingEndReason).map((reason) => [
+    reason.toLowerCase(),
+    reason,
+  ]),
+);
+
+/** A raw-SQL read returns the stored `@map` label (`call_ended`); this gives the enum value a Prisma read returns. */
+export function endReasonFromStored(
+  label: string | null,
+): MeetingEndReason | null {
+  if (label === null) return null;
+  const reason = STORED_END_REASON.get(label);
+  if (!reason) throw new Error(`Unknown stored Meeting.endedReason: ${label}`);
+  return reason;
+}
 
 /** What an end means to money: a host's deliberate close, a platform outage, or nothing. */
 export type EndReasonMoney = "host_end" | "outage" | "none";
@@ -41,17 +43,17 @@ const policy = (
 export const END_REASON_POLICY: Readonly<
   Record<MeetingEndReason, EndReasonPolicy>
 > = {
-  call_ended: policy(true, false, true, "host_end"),
-  maintenance: policy(true, false, true, "outage"),
-  org_deactivated: policy(true, false, false, "none"),
-  org_deleted: policy(true, false, false, "none"),
-  session_timeout: policy(false, true, false, "none"),
-  ended_early: policy(false, true, false, "none"),
-  stream_ended: policy(false, false, true, "none"),
-  reconciled: policy(false, false, false, "none"),
-  reconciled_no_end: policy(false, false, false, "none"),
-  stream_not_found: policy(false, false, false, "none"),
-  stream_not_configured: policy(false, false, false, "none"),
+  CALL_ENDED: policy(true, false, true, "host_end"),
+  MAINTENANCE: policy(true, false, true, "outage"),
+  ORG_DEACTIVATED: policy(true, false, false, "none"),
+  ORG_DELETED: policy(true, false, false, "none"),
+  SESSION_TIMEOUT: policy(false, true, false, "none"),
+  ENDED_EARLY: policy(false, true, false, "none"),
+  STREAM_ENDED: policy(false, false, true, "none"),
+  RECONCILED: policy(false, false, false, "none"),
+  RECONCILED_NO_END: policy(false, false, false, "none"),
+  STREAM_NOT_FOUND: policy(false, false, false, "none"),
+  STREAM_NOT_CONFIGURED: policy(false, false, false, "none"),
 };
 
 /** An ended row with no reason predates the vocabulary and is read as a host's deliberate close. */
@@ -65,7 +67,7 @@ export function endReasonPolicy(
   const parsed = meetingEndReasonSchema.safeParse(reason);
   return parsed.success
     ? END_REASON_POLICY[parsed.data]
-    : END_REASON_POLICY.stream_ended;
+    : END_REASON_POLICY.STREAM_ENDED;
 }
 
 type EndedMeeting = {
@@ -96,7 +98,7 @@ export function recordedEndHolds(
   return !recorded.rejoinable && !END_REASON_POLICY[incoming].deliberate;
 }
 
-/** Stream's own words for a person ending the call; anything else Stream sends is `stream_ended`. */
+/** Stream's own words for a person ending the call; anything else Stream sends is `STREAM_ENDED`. */
 const STREAM_PERSON_END_REASONS = new Set(["call_ended", "end_call"]);
 
 /** Maps a `call.ended` webhook onto the vocabulary; Stream's raw reason is never persisted. */
@@ -105,10 +107,10 @@ export function mapStreamCallEndedReason(args: {
   endedByUserId: string | null;
   streamReason?: string | null;
 }): MeetingEndReason {
-  if (args.endedBeforeStart) return "ended_early";
-  if (args.endedByUserId) return "call_ended";
+  if (args.endedBeforeStart) return MeetingEndReason.ENDED_EARLY;
+  if (args.endedByUserId) return MeetingEndReason.CALL_ENDED;
   if (!args.streamReason || STREAM_PERSON_END_REASONS.has(args.streamReason)) {
-    return "call_ended";
+    return MeetingEndReason.CALL_ENDED;
   }
-  return "stream_ended";
+  return MeetingEndReason.STREAM_ENDED;
 }

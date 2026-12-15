@@ -1,5 +1,6 @@
 "use client";
 
+import { planTypeTitle } from "@/lib/labels/plan-labels";
 import type React from "react";
 
 import { useMemo, useState } from "react";
@@ -13,7 +14,7 @@ import {
   Sparkles,
   Wallet,
 } from "lucide-react";
-import { formatInTimeZone } from "date-fns-tz";
+import { formatInViewerZone } from "@/lib/time/viewer-zone";
 
 import { DashboardContent } from "@/components/dashboard/PageScaffold";
 import { Section } from "@/components/dashboard/Section";
@@ -39,6 +40,8 @@ import { formatCurrencyAmount } from "@/utils/formatting";
 import {
   BUCKET_LABEL,
   EARNINGS_FETCH_CAP,
+  batchPayoutTimes,
+  isPayoutBlocked,
   PAYOUT_ZONE,
   SEGMENT_LABEL,
   deriveEarningPresentation,
@@ -49,6 +52,7 @@ import {
   presentationBadge,
   type EarningBucket,
 } from "@/lib/dashboard/earnings-state";
+import { expertOwesLine } from "@/lib/dashboard/payout-failure-words";
 import type {
   ConsultantEarningRow,
   ConsultantEarningsPayload,
@@ -56,6 +60,7 @@ import type {
 } from "@/lib/data/consultant-earnings-analytics";
 import { PayoutWalkSheet } from "./PayoutWalkSheet";
 import { GetPaidNowSheet } from "./GetPaidNowSheet";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const IST_OFFSET_MS = 330 * 60 * 1000;
 
@@ -112,9 +117,9 @@ const SEGMENTS: Segment[] = ["AVAILABLE", "PENDING", "PAID_OUT"];
 
 const inr = (paise: number) => formatCurrencyAmount(paise, "INR");
 const onDay = (d: string | Date) =>
-  formatInTimeZone(d, PAYOUT_ZONE, "d MMM yyyy");
+  formatInViewerZone(d, PAYOUT_ZONE, "d MMM yyyy");
 const typeLabel = (type: string | null | undefined) =>
-  type ? type.charAt(0) + type.slice(1).toLowerCase() : null;
+  type ? planTypeTitle(type) : null;
 
 function formatBpsPercent(bps: number): string {
   const pct = bps / 100;
@@ -141,7 +146,7 @@ function deriveEarningSourceLabel(e: EarningRow): string {
     return `Sponsored (${e.sponsorOrgName})`;
   }
   const isWaived =
-    e.grossAmount > 0 &&
+    e.grossAmountPaise > 0 &&
     (e.payment.platformFeeBps === 0 || e.platformFeePaise === 0);
   if (isWaived) {
     return "Fee waived (0%)";
@@ -191,9 +196,9 @@ function downloadFyEarningsCsv(data: EarningsResponse) {
           typeLabel(e.payment.appointment?.appointmentType) ??
           "Booking",
         source,
-        (e.grossAmount / 100).toFixed(2),
+        (e.grossAmountPaise / 100).toFixed(2),
         (e.platformFeePaise / 100).toFixed(2),
-        (e.consultantSharePaise / 100).toFixed(2),
+        (e.expertSharePaise / 100).toFixed(2),
         "",
         "",
         "",
@@ -213,14 +218,14 @@ function downloadFyEarningsCsv(data: EarningsResponse) {
         onDay(t.createdAt),
         t.payoutId ?? t.id,
         normalizeTdsSection(t.tdsSection),
-        t.reportedInForm26Q
+        t.isReportedInForm26Q
           ? "Reported in Form 26Q (Form 140)"
           : "Pending Form 26Q (Form 140)",
         "",
         "",
         "",
-        (t.cumulativeAmountCredited / 100).toFixed(2),
-        (t.tdsDeducted / 100).toFixed(2),
+        (t.cumulativeAmountCreditedPaise / 100).toFixed(2),
+        (t.tdsAmountPaise / 100).toFixed(2),
         (t.tdsRateBps / 100).toFixed(2),
         t.certificateNumber ?? t.challanNumber ?? "",
       ]
@@ -320,7 +325,34 @@ export function EarningsSummary({
   // Default to FALSE: a missing flag reads "disbursement may not be live",
   // never "your money is on its way" (#776 §B).
   const live = data.livePayoutsEnabled ?? false;
-  const opts = useMemo(() => ({ now, livePayoutsEnabled: live }), [now, live]);
+  const readyPaise = data.eligibility.readyAmount;
+  const batchPayoutsCreatedAt = useMemo(
+    () => batchPayoutTimes(data.payouts),
+    [data.payouts],
+  );
+  const payoutBlocked = isPayoutBlocked(data.eligibility.reason);
+  const payoutsPaused = data.payoutsPaused;
+  const nextBatchTakesPaise = data.nextBatchTakesPaise;
+  const opts = useMemo(
+    () => ({
+      now,
+      livePayoutsEnabled: live,
+      readyPaise,
+      batchPayoutsCreatedAt,
+      payoutBlocked,
+      payoutsPaused,
+      nextBatchTakesPaise,
+    }),
+    [
+      now,
+      live,
+      readyPaise,
+      batchPayoutsCreatedAt,
+      payoutBlocked,
+      payoutsPaused,
+      nextBatchTakesPaise,
+    ],
+  );
   // Whole-account sums from the read (Y-1's arithmetic run server-side), so
   // the tiles are never a partial total of the rows fetched.
   const sums = data.totals;
@@ -388,7 +420,7 @@ export function EarningsSummary({
           hint={
             nextClear
               ? `Next clears on ${onDay(nextClear)}`
-              : "Clears after your sessions and the hold"
+              : "Available after each session is delivered and its hold ends."
           }
         />
         <Stat
@@ -421,10 +453,16 @@ export function EarningsSummary({
         <p className="text-xs text-muted-foreground">{newExpertHoldCopy()}</p>
       )}
 
+      {(data.owedPaise ?? 0) > 0 && (
+        <p className="text-sm text-foreground" data-testid="expert-owes-line">
+          {expertOwesLine(data.owedPaise)}
+        </p>
+      )}
+
       <div className="flex flex-wrap items-center gap-3">
         <p className="text-sm text-foreground">
           <span className="font-medium">Next payout: </span>
-          {nextPayoutCopy(now, live)}
+          {nextPayoutCopy(now, live, payoutBlocked, payoutsPaused)}
         </p>
         {isOwnDashboard && live && sums.available > 0 && (
           <GetPaidNowSheet consultantId={consultantId} />
@@ -439,7 +477,11 @@ export function EarningsSummary({
               Payout information
             </p>
             <IndiaOnlyPayoutNotice variant="compact" className="mt-1" />
-            <EligibilityBar eligibility={data.eligibility} />
+            <EligibilityBar
+              eligibility={data.eligibility}
+              payoutsPaused={payoutsPaused}
+              nextBatchTakesPaise={nextBatchTakesPaise}
+            />
           </div>
         </div>
       </div>
@@ -549,13 +591,13 @@ const TDS_COLUMNS: ResponsiveColumn<TdsRow>[] = [
     key: "credited",
     header: "Cumulative Credited",
     className: "tabular-nums",
-    cell: (row) => inr(row.cumulativeAmountCredited),
+    cell: (row) => inr(row.cumulativeAmountCreditedPaise),
   },
   {
     key: "tds",
     header: "TDS Deducted",
     className: "tabular-nums",
-    cell: (row) => inr(row.tdsDeducted),
+    cell: (row) => inr(row.tdsAmountPaise),
   },
   {
     key: "filing",
@@ -577,7 +619,7 @@ const TDS_COLUMNS: ResponsiveColumn<TdsRow>[] = [
       }
       return (
         <span className="text-xs text-muted-foreground">
-          {row.reportedInForm26Q
+          {row.isReportedInForm26Q
             ? "Reported in Form 26Q (Form 140)"
             : "Pending Form 26Q (Form 140)"}
         </span>
@@ -660,7 +702,34 @@ export function EarningsActivity({
   const [mountedAt] = useState(() => new Date());
   const now = nowProp ?? mountedAt;
   const live = data.livePayoutsEnabled ?? false;
-  const opts = useMemo(() => ({ now, livePayoutsEnabled: live }), [now, live]);
+  const readyPaise = data.eligibility.readyAmount;
+  const batchPayoutsCreatedAt = useMemo(
+    () => batchPayoutTimes(data.payouts),
+    [data.payouts],
+  );
+  const payoutBlocked = isPayoutBlocked(data.eligibility.reason);
+  const payoutsPaused = data.payoutsPaused;
+  const nextBatchTakesPaise = data.nextBatchTakesPaise;
+  const opts = useMemo(
+    () => ({
+      now,
+      livePayoutsEnabled: live,
+      readyPaise,
+      batchPayoutsCreatedAt,
+      payoutBlocked,
+      payoutsPaused,
+      nextBatchTakesPaise,
+    }),
+    [
+      now,
+      live,
+      readyPaise,
+      batchPayoutsCreatedAt,
+      payoutBlocked,
+      payoutsPaused,
+      nextBatchTakesPaise,
+    ],
+  );
 
   const rows = useMemo(
     () =>
@@ -813,11 +882,30 @@ export function EarningsActivity({
 
 function EligibilityBar({
   eligibility,
-}: Readonly<{ eligibility: EarningsResponse["eligibility"] }>) {
+  payoutsPaused,
+  nextBatchTakesPaise,
+}: Readonly<{
+  eligibility: EarningsResponse["eligibility"];
+  /** The next-payout line above already says payouts are paused, and no Tuesday applies. */
+  payoutsPaused: boolean;
+  /** What Tuesday's payout takes when the cap per payout leaves the rest for later; null otherwise. */
+  nextBatchTakesPaise: number | null;
+}>) {
+  if (eligibility.isEligible && payoutsPaused) return null;
+  if (eligibility.isEligible && nextBatchTakesPaise !== null) {
+    return (
+      <p className="mt-1 text-xs text-muted-foreground">
+        {inr(eligibility.readyAmount)} ready. {inr(nextBatchTakesPaise)} goes
+        into Tuesday&apos;s weekly payout; the rest follows in later weekly
+        payouts.
+      </p>
+    );
+  }
   if (eligibility.isEligible) {
     return (
       <p className="mt-1 text-xs text-muted-foreground">
-        {inr(eligibility.readyAmount)} ready — paid out weekly
+        {inr(eligibility.readyAmount)} ready. Goes into Tuesday&apos;s weekly
+        payout.
       </p>
     );
   }
@@ -853,7 +941,7 @@ function EarningItem({
   badge: ReturnType<typeof presentationBadge>;
   line: string;
 }>) {
-  const currency = earning.payment.currency ?? "INR";
+  const currency = SETTLEMENT_CURRENCY;
   const money = (paise: number) => formatCurrencyAmount(paise, currency);
   const title =
     earning.title ??
@@ -865,7 +953,7 @@ function EarningItem({
       : `Owner ${earning.shareBps / 100} %`;
   const isFeeWaived =
     !earning.sponsorOrgName &&
-    earning.grossAmount > 0 &&
+    earning.grossAmountPaise > 0 &&
     (earning.payment.platformFeeBps === 0 || earning.platformFeePaise === 0);
   const isOwnLink =
     !earning.sponsorOrgName &&
@@ -902,16 +990,16 @@ function EarningItem({
           )}
         </div>
         <p className="mt-1 text-sm text-foreground">
-          {money(earning.grossAmount)}
+          {money(earning.grossAmountPaise)}
           <span className="text-muted-foreground"> → −</span>
           {money(earning.platformFeePaise)}
           <span className="text-muted-foreground"> platform → </span>
-          <strong>{money(earning.consultantSharePaise)} yours</strong>
+          <strong>{money(earning.expertSharePaise)} yours</strong>
           <span className="text-muted-foreground"> ({role})</span>
-          {earning.refundedShareAmount > 0 && earning.status !== "REFUNDED" && (
+          {earning.refundedSharePaise > 0 && earning.status !== "REFUNDED" && (
             <span className="text-muted-foreground">
               {" "}
-              · {money(earning.refundedShareAmount)} refunded
+              · {money(earning.refundedSharePaise)} refunded
             </span>
           )}
         </p>

@@ -8,7 +8,7 @@ import { isHostOrgsEnabled } from "@/lib/enterprise/feature-flag";
  * Legacy twin of /dashboard/org-workspace/<id>/create (#1527 §17b). Anyone
  * with a workspace gets sent there (a 307 — the destination is keyed to
  * THIS session's workspace id, so it must never be cached as permanent);
- * only an ORG_WORKSPACE row without one (see layout.tsx — the
+ * only an ORG_OPERATOR row without one (see layout.tsx — the
  * legacy-backfill guard) still sees the wizard here.
  *
  * Server component so it can read isHostOrgsEnabled() (#863) and hide the host

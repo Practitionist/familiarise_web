@@ -1,6 +1,5 @@
 import AnnouncementBar from "@/components/AnnouncementBar";
 import MaintenanceBanner from "@/components/banners/MaintenanceBanner";
-import CookieConsentBanner from "@/components/CookieConsent";
 import Footer from "@/components/Footer";
 import HeaderSpacer from "@/components/HeaderSpacer";
 import Navbar from "@/components/Navbar";
@@ -9,6 +8,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { AnnouncementBarProvider } from "@/providers/AnnouncementBarProvider";
 import AuthSyncProvider from "@/providers/AuthSyncProvider";
 import ReauthProvider from "@/components/auth/ReauthDialog";
+import { ChromePathMarker } from "@/lib/navigation/use-chrome-pathname";
 import { MaintenanceProvider } from "@/providers/MaintenanceProvider";
 import ReactQueryProvider from "@/providers/ReactQueryProvider";
 import type { Metadata, Viewport } from "next";
@@ -25,9 +25,9 @@ export const viewport: Viewport = {
 
 const SITE_URL = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
 const SITE_DESCRIPTION =
-  "Learn from verified experts through live classes, webinars, tutoring and one-on-one sessions. Book, pay in INR and join over built-in video on Familiarise.";
+  "Book private sessions with vetted experts who do the work every day, or join live classes and webinars. Book, pay in INR and join on our own video platform.";
 const SITE_TITLE =
-  "Familiarise | Live Classes, Webinars & 1-on-1 Sessions with Verified Experts";
+  "Familiarise | Learn Live from Vetted Experts: Private Sessions, Classes & Webinars";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -77,6 +77,7 @@ export default function RootLayout({
   return (
     <html lang="en" className={sora.variable}>
       <body className={`${sora.className} flex flex-col min-h-svh antialiased`}>
+        <ChromePathMarker />
         <ReactQueryProvider>
           <AuthSyncProvider />
           <ReauthProvider />
@@ -91,7 +92,6 @@ export default function RootLayout({
               <div className="flex-1 w-full">{children}</div>
               <Footer />
             </AnnouncementBarProvider>
-            <CookieConsentBanner />
           </MaintenanceProvider>
         </ReactQueryProvider>
       </body>

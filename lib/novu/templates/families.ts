@@ -1,5 +1,5 @@
 /**
- * The Novu plan caps an environment at 20 workflows and the app has 80 events,
+ * The Novu plan caps an environment at 20 workflows and the app has 109 events,
  * so each Novu workflow is a FAMILY — one per audience-and-opt-out — and the
  * event travels as `payload.event`. The app still triggers by event id; the
  * wire layer (`toWire`) maps it to the family.
@@ -58,39 +58,43 @@ const FAMILY_NAME: Record<FamilyId, string> = {
 };
 
 const FAMILY_CATEGORY: Record<FamilyId, PreferenceCategory | null> = {
-  appointment: "appointments",
-  "session-media": "appointments",
-  payment: "payments",
-  refund: "payments",
-  payout: "payments",
-  referral: "payments",
-  subscription: "subscriptions",
-  trial: "trials",
-  "support-ticket": "support",
-  feedback: "feedback",
+  appointment: "APPOINTMENTS",
+  "session-media": "APPOINTMENTS",
+  payment: "PAYMENTS",
+  refund: "PAYMENTS",
+  payout: "PAYMENTS",
+  referral: "PAYMENTS",
+  subscription: "MENTORSHIPS",
+  trial: "TRIALS",
+  "support-ticket": "SUPPORT",
+  feedback: "FEEDBACK",
   account: null,
-  collaborator: "appointments",
+  collaborator: "APPOINTMENTS",
   platform: null,
-  "org-billing": "orgBilling",
-  "org-membership": "orgMembership",
-  "org-program": "orgProgram",
+  "org-billing": "ORG_BILLING",
+  "org-membership": "ORG_MEMBERSHIP",
+  "org-program": "ORG_PROGRAM",
 };
 
 const FAMILY_DESCRIPTION: Record<FamilyId, string> = {
   appointment: "Booking lifecycle for both parties.",
   "session-media":
-    "What a session produced: session recordings and shared documents.",
+    "What a session produced: session recordings and shared documents, and uploads that did not finish.",
   payment: "The payer's money going out.",
   refund: "Money contested or coming back; consultant and ops.",
-  payout: "The consultant's earnings leaving for their bank.",
+  payout:
+    "The consultant's earnings becoming available and leaving for their bank.",
   referral: "Referral credits earned and granted.",
   subscription: "Subscription lifecycle.",
   trial: "Free-trial lifecycle.",
   "support-ticket": "Ops-facing and owner-facing support case events.",
-  feedback: "Product feedback to admins; reviews to consultants.",
+  feedback:
+    "Product feedback to admins; reviews to consultants and product sellers; replies and one rating reminder to product buyers.",
   account: "Verification, security, moderation and applications. No opt-out.",
-  collaborator: "Co-hosting invitations on a plan.",
-  platform: "Announcements, compliance and maintenance. No opt-out.",
+  collaborator:
+    "Co-hosting invitations and team changes on a plan, and a co-host change told to its seat holders.",
+  platform:
+    "Announcements and compliance alerts. Announcements follow the in-app switches; only required workflows are forced.",
   "org-billing": "Invoices, contracts, wallet, payouts and member overages.",
   "org-membership": "Roster and single sign-on.",
   "org-program": "Entitlement, seats, capacity, renewals and exports.",
@@ -115,11 +119,14 @@ export const EVENT_FAMILY: Record<Ids[keyof Ids], FamilyId> = {
   "class-makeup-scheduled": "appointment",
   "class-session-refunded": "appointment",
   "class-exit-available": "appointment",
-  "session-no-show": "appointment",
+  "session-outcome-proposed": "appointment",
+  "session-outcome-reviewed": "appointment",
   "session-missed-recording": "appointment",
   "window-opened": "appointment",
+  "event-seat-opened": "appointment",
   "appointment-rescheduled": "appointment",
   "appointment-reminder": "appointment",
+  "session-host-live": "appointment",
   "appointment-completed": "appointment",
   "new-booking-request": "appointment",
   "chat-unread-digest": "appointment",
@@ -127,6 +134,8 @@ export const EVENT_FAMILY: Record<Ids[keyof Ids], FamilyId> = {
   "recording-available": "session-media",
   "recording-failed": "session-media",
   "recording-removed": "session-media",
+  "recording-expiring": "session-media",
+  "upload-closed": "session-media",
   "document-uploaded": "session-media",
   "document-reviewed": "session-media",
 
@@ -142,8 +151,10 @@ export const EVENT_FAMILY: Record<Ids[keyof Ids], FamilyId> = {
   "dispute-updated": "refund",
   "dispute-resolved": "refund",
 
+  "earnings-available": "payout",
   "payout-processed": "payout",
   "payout-failed": "payout",
+  "payout-clawback": "payout",
 
   "referral-bonus-earned": "referral",
   "referee-welcome-bonus": "referral",
@@ -153,7 +164,6 @@ export const EVENT_FAMILY: Record<Ids[keyof Ids], FamilyId> = {
   "subscription-renewed": "subscription",
   "subscription-unallocated-refunded": "subscription",
 
-  "trial-session-requested": "trial",
   "trial-session-scheduled": "trial",
   "trial-session-completed": "trial",
   "trial-session-cancelled": "trial",
@@ -170,6 +180,9 @@ export const EVENT_FAMILY: Record<Ids[keyof Ids], FamilyId> = {
   "platform-feedback-update": "feedback",
   "new-review-received": "feedback",
   "review-excluded-from-rating": "feedback",
+  "product-review-received": "feedback",
+  "product-review-replied": "feedback",
+  "product-review-reminder": "feedback",
 
   "account-security-notice": "account",
   "verification-status-changed": "account",
@@ -185,11 +198,12 @@ export const EVENT_FAMILY: Record<Ids[keyof Ids], FamilyId> = {
   "collaborator-declined": "collaborator",
   "collaborator-withdrawn": "collaborator",
   "collaborator-invite-expired": "collaborator",
+  "collaborator-terms-changed": "collaborator",
+  "collaborator-invite-expiring": "collaborator",
+  "plan-cohost-joined": "collaborator",
+  "plan-cohost-left": "collaborator",
 
   "general-announcement": "platform",
-  "maintenance-scheduled": "platform",
-  "maintenance-started": "platform",
-  "maintenance-ended": "platform",
   "compliance-deadline-alert": "platform",
 
   "org-invoice-issued": "org-billing",
@@ -200,6 +214,7 @@ export const EVENT_FAMILY: Record<Ids[keyof Ids], FamilyId> = {
   "org-payout-completed": "org-billing",
   "org-payout-failed": "org-billing",
   "org-payout-reversed": "org-billing",
+  "org-payout-clawback": "org-billing",
   "org-member-overage-timed-out": "org-billing",
   "org-program-overage-due": "org-billing",
   "org-contract-status-changed": "org-billing",
@@ -209,6 +224,7 @@ export const EVENT_FAMILY: Record<Ids[keyof Ids], FamilyId> = {
   "org-invite-accepted": "org-membership",
   "org-role-changed": "org-membership",
   "org-member-removed": "org-membership",
+  "org-deactivated": "org-membership",
   "org-expert-removed": "org-membership",
   "org-sso-provider-submitted": "org-membership",
   "org-sso-provider-decided": "org-membership",

@@ -109,14 +109,16 @@ export function FeaturedExpertsSection({
               variant="secondary"
               className="mb-4 bg-secondary text-secondary-foreground hover:bg-secondary border-0"
             >
-              Featured Experts
+              Highest rated experts
             </Badge>
             <h2 className="text-fluid-4xl font-bold text-foreground mb-2 tracking-tight">
-              Learn from{" "}
-              <span className="text-muted-foreground">verified experts</span>
+              Learn from the experts{" "}
+              <span className="text-muted-foreground">
+                learners rate highest
+              </span>
             </h2>
             <p className="text-lg text-muted-foreground">
-              Experts teaching live classes, webinars and one-on-one sessions
+              Experts teaching live classes, webinars and private sessions
             </p>
           </div>
           <Link href="/explore/experts">

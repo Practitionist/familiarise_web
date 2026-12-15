@@ -3,10 +3,9 @@ import { PaymentGateway, RefundStatus, DisputeStatus } from "@prisma/client";
 /**
  * Common payment types and interfaces for all payment gateways
  *
- * #781 §A — `currency` here is deliberately `string`: these types face the
- * gateways, which speak free-form ISO codes (incl. display currencies the
- * Currency enum doesn't model). Database money rows store the Currency enum;
- * every row-write must coerce through toCurrencyEnum() (currency-guards.ts).
+ * `currency` here is a `string`: these types face the gateways, which speak
+ * free-form ISO codes. No row stores a currency; a vendor code is checked with
+ * `toSettlementCurrency` (currency-guards.ts) before anything is written.
  */
 
 // ============================================================================
@@ -17,7 +16,7 @@ export interface PaymentIntentParams {
   amount: number; // Amount in base currency (e.g., 100.00 for $100)
   currency: string;
   // Booking checkouts set appointmentId/appointmentType; standalone goods
-  // (#366 recording_purchase) have no booking context and omit them. Kept as
+  // (digital products) have no booking context and omit them. Kept as
   // a flat Record because Razorpay/Stripe metadata params reject
   // optional-property index signatures (`string | undefined`).
   metadata: Record<string, string>;
@@ -60,6 +59,12 @@ export interface RefundParams {
   // real caller already passes its Phase-1 reservation id, so the type now says
   // what the code already did.
   idempotencyKey: string;
+  /** Razorpay refund `receipt`: unique per gateway payment, so a second refund carrying it is refused. */
+  receipt?: string;
+  /** The currency the capture was taken in, which the gateway's answer must name; INR when absent. */
+  expectedCurrency?: string;
+  /** The caller reports a failed refund once per run, network faults included, so the client does not. */
+  failureReportedByCaller?: boolean;
 }
 
 export interface RefundResult {
@@ -112,7 +117,7 @@ export interface DisputeResult {
   status: DisputeStatus;
   evidence?: Record<string, unknown>;
   isChargeRefundable: boolean;
-  dueBy?: Date;
+  dueAt?: Date;
 }
 
 // ============================================================================
@@ -129,6 +134,26 @@ export class PaymentError extends Error {
     super(message);
     this.name = "PaymentError";
   }
+}
+
+/** Our own bound on a gateway call ran out; the call itself may still complete at the gateway. */
+export class GatewayCallTimeoutError extends Error {
+  constructor(
+    readonly op: string,
+    readonly timeoutMs: number,
+  ) {
+    super(`Razorpay SDK ${op} timed out after ${timeoutMs}ms`);
+    this.name = "GatewayCallTimeoutError";
+  }
+}
+
+/** A gateway call that failed because our wait ran out, bare or wrapped by the gateway's error mapper. */
+export function isGatewayCallTimeout(error: unknown): boolean {
+  return (
+    error instanceof GatewayCallTimeoutError ||
+    (error instanceof PaymentError &&
+      error.originalError instanceof GatewayCallTimeoutError)
+  );
 }
 
 export class RefundError extends Error {

@@ -36,16 +36,17 @@ const tx = {
   },
   creditNote: { groupBy: jest.fn(async () => []) },
   ledgerTransaction: { findUnique: jest.fn(async () => null) },
-  membership: { findMany: jest.fn(async () => []) },
+  orgMembership: { findMany: jest.fn(async () => []) },
   overageEvent: {
     updateMany: (...a: unknown[]) => overageEventUpdateMany(...a),
   },
   organizationEarnings: {
     updateMany: (...a: unknown[]) => orgEarningsUpdateMany(...a),
   },
-  consultantEarnings: {
+  expertEarnings: {
     updateMany: (...a: unknown[]) => consultantEarningsUpdateMany(...a),
   },
+  platformIncident: { findMany: jest.fn(async () => []) },
   orgAuditLog: {
     create: (...a: unknown[]) => orgAuditLogCreate(...a),
   },

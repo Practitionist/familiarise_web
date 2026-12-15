@@ -16,8 +16,11 @@ export const supportKeys = {
       evidenceRequestId ?? "case",
     ] as const,
   threads: () => ["support", "thread"] as const,
-  thread: (appointmentId: string) =>
-    [...supportKeys.threads(), appointmentId] as const,
+  /** A session's page has its own entry, so one session's thread never answers on another's page. */
+  thread: (appointmentId: string, occurrenceId?: string) =>
+    occurrenceId
+      ? ([...supportKeys.threads(), appointmentId, { occurrenceId }] as const)
+      : ([...supportKeys.threads(), appointmentId] as const),
   requests: () => ["support", "requests"] as const,
   requestList: (
     userId: string | undefined,
@@ -38,6 +41,7 @@ export const supportKeys = {
   inbox: () => ["support", "inbox"] as const,
   inboxList: (qs: string) => [...supportKeys.inbox(), "list", qs] as const,
   inboxStats: () => [...supportKeys.inbox(), "stats"] as const,
+  inboxCounts: () => [...supportKeys.inbox(), "counts"] as const,
   operators: () => ["support", "operators"] as const,
   userSearch: (search: string) => ["support", "user-search", search] as const,
   org: () => ["support", "org"] as const,

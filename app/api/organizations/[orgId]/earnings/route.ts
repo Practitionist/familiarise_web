@@ -23,6 +23,7 @@ import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { isHostOrgsEnabled } from "@/lib/enterprise/feature-flag";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
 const EarningStatusSchema = z.enum([
   "PENDING",
@@ -99,9 +100,8 @@ export async function GET(
         payment: {
           select: {
             id: true,
-            amount: true,
-            originalAmount: true,
-            currency: true,
+            amountPaise: true,
+            originalAmountPaise: true,
             paymentStatus: true,
             appointmentId: true,
             createdAt: true,
@@ -118,7 +118,7 @@ export async function GET(
       _sum: {
         orgSharePaise: true,
         platformFeePaise: true,
-        consultantSharePaise: true,
+        expertSharePaise: true,
         refundedAmountPaise: true,
       },
       _count: { _all: true },
@@ -130,14 +130,17 @@ export async function GET(
   const nextCursor = hasMore ? (rows[rows.length - 1]?.id ?? null) : null;
 
   return NextResponse.json({
-    data: rows,
+    data: rows.map((e) => ({
+      ...withSettlementCurrency(e),
+      payment: e.payment && withSettlementCurrency(e.payment),
+    })),
     pagination: { hasMore, nextCursor, limit: q.limit },
     aggregates: aggregates.map((g) => ({
       status: g.status,
       count: g._count._all,
       orgSharePaise: sumPaise(g._sum.orgSharePaise),
       platformFeePaise: sumPaise(g._sum.platformFeePaise),
-      consultantSharePaise: sumPaise(g._sum.consultantSharePaise),
+      expertSharePaise: sumPaise(g._sum.expertSharePaise),
       refundedAmountPaise: sumPaise(g._sum.refundedAmountPaise),
     })),
   });

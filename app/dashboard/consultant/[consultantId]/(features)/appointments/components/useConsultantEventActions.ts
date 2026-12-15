@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { trialCancelRequest } from "@/schemas/trials";
 import { z } from "zod";
 import * as Sentry from "@sentry/nextjs";
 import { useToast } from "@/hooks/use-toast";
@@ -25,10 +26,12 @@ import {
   cancelPreviewUrl,
   cancelRefusalFrom,
   readRefundQuoteChanged,
+  refundChangedToast,
   shownQuoteBody,
   type ShownCancelQuote,
 } from "@/lib/appointments/cancel-requote";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
+import { codedRefusalToast } from "@/lib/errors/mapping/payment-error-toast-map";
 import {
   rescheduleTimesTaken,
   takenStartsFrom,
@@ -46,7 +49,7 @@ interface UseConsultantEventActionsOptions {
 
 const RetimeAnswerSchema = z.object({
   attendeesWithClash: z.number(),
-  retimeBy: z.string(),
+  retimeDeadlineAt: z.string(),
 });
 
 /** Shape of `/api/appointments/[id]/cancel`'s `refund` field (1:1 bookings). */
@@ -146,10 +149,12 @@ export function useConsultantEventActions({
     preference?: SlotPreference,
     /** The zone the picker showed, for naming taken times back. */
     displayZone?: string,
+    /** Replays the first answer when the same submission is sent again. */
+    idempotencyKey?: string,
   ): Promise<boolean> => {
     if (!appointmentId) {
       toast({
-        title: "Error",
+        title: "Couldn't open this booking",
         description: "Appointment ID is missing",
         variant: "destructive",
       });
@@ -160,7 +165,7 @@ export function useConsultantEventActions({
     try {
       const url =
         type === "Subscription"
-          ? `/api/appointments/${appointmentId}/reschedule?type=SUBSCRIPTION`
+          ? `/api/appointments/${appointmentId}/reschedule?type=MENTORSHIP`
           : `/api/appointments/${appointmentId}/reschedule`;
 
       const payload: Record<string, unknown> = {};
@@ -173,7 +178,10 @@ export function useConsultantEventActions({
 
       const response = await fetchWithIdentity(url, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
+        },
         body: Object.keys(payload).length ? JSON.stringify(payload) : undefined,
       });
 
@@ -221,8 +229,11 @@ export function useConsultantEventActions({
         );
       }
       toast({
-        title: "Error",
-        description: userMessageFrom(error, "Failed to request reschedule"),
+        ...codedRefusalToast(
+          error instanceof ApiResponseError ? error.code : undefined,
+          userMessageFrom(error, "Failed to request reschedule"),
+          "Couldn't request a reschedule",
+        ),
         variant: "destructive",
       });
       return false;
@@ -238,7 +249,7 @@ export function useConsultantEventActions({
   const handleRetime = async (startsAt: string): Promise<boolean> => {
     if (!appointmentId) {
       toast({
-        title: "Error",
+        title: "Couldn't open this booking",
         description: "Appointment ID is missing",
         variant: "destructive",
       });
@@ -261,7 +272,7 @@ export function useConsultantEventActions({
       toast({
         title: "Webinar moved",
         description:
-          `"${title}" has a new date. Attendees were offered a full refund until ${formatZoned(data.retimeBy, "EEE, d MMM · h:mm a")}.` +
+          `"${title}" has a new date. Attendees were offered a full refund until ${formatZoned(data.retimeDeadlineAt, "EEE, d MMM · h:mm a")}.` +
           (data.attendeesWithClash > 0
             ? ` ${data.attendeesWithClash} already have another session then.`
             : ""),
@@ -292,7 +303,7 @@ export function useConsultantEventActions({
   ): Promise<boolean> => {
     if (!appointmentId) {
       toast({
-        title: "Error",
+        title: "Couldn't open this booking",
         description: "Appointment ID is missing",
         variant: "destructive",
       });
@@ -332,16 +343,12 @@ export function useConsultantEventActions({
           return true;
         }
         if (requote) {
-          applyRefundRequote(
+          const currency = applyRefundRequote(
             queryClient,
             cancelPreviewUrl(appointmentId),
             requote,
           );
-          toast({
-            title: "The refund has changed",
-            description:
-              "Check the new amount in the dialog and confirm again.",
-          });
+          toast(refundChangedToast(requote, currency));
           return false;
         }
         const refusal =
@@ -405,7 +412,7 @@ export function useConsultantEventActions({
         { tags: { subsystem: "client" } },
       );
       toast({
-        title: "Error",
+        title: "Couldn't cancel this booking",
         description: actionFailureMessage(
           error,
           "Failed to cancel appointment",
@@ -418,10 +425,78 @@ export function useConsultantEventActions({
     }
   };
 
+  /**
+   * Cancel a trial through its own door (`DELETE /api/trials/[id]`) with the
+   * refund the dialog showed. The expert's cancel refunds the learner in full
+   * and records a strike; a changed quote re-asks with nothing committed.
+   */
+  const handleTrialCancel = async (
+    trialId: string,
+    quote?: ShownCancelQuote,
+  ): Promise<boolean> => {
+    const previewUrl = `/api/trials/${trialId}/cancel/preview`;
+    setIsLoading(true);
+    try {
+      const { url, body } = trialCancelRequest(trialId, quote);
+      const response = await fetchWithIdentity(url, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      try {
+        await requireJsonResponse(response, "Failed to cancel trial");
+      } catch (error) {
+        const requote =
+          error instanceof ApiResponseError && error.status === 409
+            ? readRefundQuoteChanged(error.body)
+            : null;
+        if (requote) {
+          const currency = applyRefundRequote(queryClient, previewUrl, requote);
+          toast(refundChangedToast(requote, currency));
+          return false;
+        }
+        if (error instanceof ApiResponseError && error.status === 409) {
+          void queryClient.invalidateQueries({
+            queryKey: cancelPreviewQueryKey(previewUrl),
+          });
+          toast({
+            title: "This trial can't be cancelled right now",
+            description: actionFailureMessage(error, "Failed to cancel trial"),
+            variant: "destructive",
+          });
+          return false;
+        }
+        throw error;
+      }
+      toast({
+        title: "Trial cancelled",
+        description: `"${title}" has been cancelled. The learner is refunded in full if they paid.`,
+      });
+      invalidateBookingData();
+      return true;
+    } catch (error) {
+      if (!isExpectedRefusal(error)) {
+        Sentry.captureException(
+          error instanceof Error ? error : new Error(String(error)),
+          { tags: { subsystem: "client" } },
+        );
+      }
+      toast({
+        title: "Couldn't cancel this trial",
+        description: actionFailureMessage(error, "Failed to cancel trial"),
+        variant: "destructive",
+      });
+      return false;
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   return {
     isLoading,
     handleReschedule,
     handleRetime,
     handleCancelConfirm,
+    handleTrialCancel,
   };
 }

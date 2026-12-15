@@ -34,6 +34,10 @@ async function openedOptions(emiEnabled?: boolean) {
   process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID = "rzp_test_key";
   global.fetch = jest.fn(async () => ({
     ok: true,
+
+    status: 200,
+
+    headers: new Headers({ "content-type": "application/json" }),
     json: async () => ({
       success: true,
       paymentIntent: { id: "order_1", amount: 500000, currency: "INR" },

@@ -10,9 +10,10 @@
 
 import { Prisma, type RefundStatus } from "@prisma/client";
 
-import prisma, { type Tx } from "@/lib/prisma";
+import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
 import { postLedgerTxn } from "@/lib/payments/ledger/post";
+import { sumPaise } from "@/lib/payments/utils/money";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import {
   createRazorpayRefund,
@@ -20,6 +21,7 @@ import {
 } from "@/lib/payments/core/razorpay";
 import { RefundError } from "@/lib/payments/core/types";
 import { reportSentryError } from "@/lib/observability/report";
+import { TOPUP_REFUND_SHORTFALL_KEY_PREFIX } from "@/lib/labels/money-labels";
 
 /**
  * Books one SUCCEEDED gateway refund of a top-up. The wallet floor wins: only
@@ -31,7 +33,7 @@ export async function bookTopUpRefund(
     topUp: {
       billingAccountId: string;
       amountPaise: number;
-      providerOrderId: string;
+      clientIdempotencyKey: string;
     };
     refundId: string;
     amountPaise: number;
@@ -41,13 +43,13 @@ export async function bookTopUpRefund(
   const refundAmt = Math.min(params.amountPaise, topUp.amountPaise);
   const account = await tx.billingAccount.findUniqueOrThrow({
     where: { id: topUp.billingAccountId },
-    select: { walletBalance: true, ownerOrgId: true },
+    select: { walletBalancePaise: true, ownerOrgId: true },
   });
   // Keyed on the gateway refund id: Razorpay allows several partial refunds per payment.
   const posted = await postLedgerTxn(tx, {
     idempotencyKey: `topup-refund:${refundId}`,
     kind: "TOPUP_REFUND",
-    description: `Refund for top-up ${topUp.providerOrderId} (gateway refund ${refundId})`,
+    description: `Refund for top-up ${topUp.clientIdempotencyKey} (gateway refund ${refundId})`,
     postings: [
       {
         account: { kind: "WALLET", organizationId: account.ownerOrgId },
@@ -66,7 +68,7 @@ export async function bookTopUpRefund(
   }
 
   const desiredClawbackPaise = Math.min(
-    Math.max(Number(account.walletBalance ?? 0), 0),
+    Math.max(Number(account.walletBalancePaise ?? 0), 0),
     refundAmt,
   );
   // Conditional decrement: a balance that moved below the snapshot books as shortfall.
@@ -75,16 +77,16 @@ export async function bookTopUpRefund(
     const decremented = await tx.billingAccount.updateMany({
       where: {
         id: topUp.billingAccountId,
-        walletBalance: { gte: desiredClawbackPaise },
+        walletBalancePaise: { gte: desiredClawbackPaise },
       },
-      data: { walletBalance: { decrement: desiredClawbackPaise } },
+      data: { walletBalancePaise: { decrement: desiredClawbackPaise } },
     });
     if (decremented.count === 0) clawbackPaise = 0;
   }
   const shortfallPaise = refundAmt - clawbackPaise;
   if (shortfallPaise > 0) {
     await postLedgerTxn(tx, {
-      idempotencyKey: `topup-refund-shortfall:${refundId}`,
+      idempotencyKey: `${TOPUP_REFUND_SHORTFALL_KEY_PREFIX}${refundId}`,
       kind: "TOPUP_REFUND",
       description:
         "Top-up refunded after the credited funds were spent — unrecovered portion receivable from the org",
@@ -114,7 +116,7 @@ export const walletRefundKey = (billingAccountId: string, topUpId: string) =>
 
 export interface WalletRefundLine {
   topUpId: string;
-  providerPaymentId: string;
+  gatewayPaymentId: string;
   refundId: string;
   amountPaise: number;
   status: RefundStatus;
@@ -122,8 +124,34 @@ export interface WalletRefundLine {
   reused: boolean;
 }
 
+/**
+ * Net operator-granted credit on the org's WALLET journal (`adjustWallet`, kind
+ * WALLET_ADJUSTMENT: credits less debits), never negative. It is not top-up money.
+ */
+export async function grantedWalletCreditPaise(
+  db: PrismaLike,
+  ownerOrgId: string,
+): Promise<number> {
+  const rows = await db.ledgerEntry.groupBy({
+    by: ["direction"],
+    where: {
+      account: { kind: "WALLET", organizationId: ownerOrgId },
+      transaction: { kind: "WALLET_ADJUSTMENT" },
+    },
+    _sum: { amountPaise: true },
+  });
+  const net = rows.reduce(
+    (sum, r) =>
+      sum + (r.direction === "CREDIT" ? 1 : -1) * sumPaise(r._sum.amountPaise),
+    0,
+  );
+  return Math.max(0, net);
+}
+
 export interface RefundRemainingResult {
   startingBalancePaise: number;
+  /** Operator-granted credit this door never returns; it stays in the wallet. */
+  grantedCreditPaise: number;
   /** Cached balance after every SUCCEEDED refund this run booked. */
   balanceAfterPaise: number;
   /** Refunds still PENDING at the gateway; the refund webhook books them. */
@@ -138,7 +166,7 @@ async function bookIfSucceeded(
   topUp: {
     billingAccountId: string;
     amountPaise: number;
-    providerOrderId: string;
+    clientIdempotencyKey: string;
   },
 ): Promise<void> {
   if (line.status !== "SUCCEEDED") return;
@@ -155,20 +183,42 @@ async function bookIfSucceeded(
   );
 }
 
+/**
+ * The cached balance and the granted credit within it, read in one Repeatable Read snapshot,
+ * so an operator adjustment committing meanwhile moves both figures or neither.
+ */
+async function spendableSnapshot(
+  billingAccountId: string,
+): Promise<{ balancePaise: number; grantedCreditPaise: number }> {
+  return prisma.$transaction(
+    async (tx) => {
+      const acct = await tx.billingAccount.findUniqueOrThrow({
+        where: { id: billingAccountId },
+        select: { walletBalancePaise: true, ownerOrgId: true },
+      });
+      return {
+        balancePaise: Number(acct.walletBalancePaise ?? 0),
+        grantedCreditPaise: await grantedWalletCreditPaise(tx, acct.ownerOrgId),
+      };
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+  );
+}
+
 async function cachedBalance(billingAccountId: string): Promise<number> {
   const acct = await prisma.billingAccount.findUniqueOrThrow({
     where: { id: billingAccountId },
-    select: { walletBalance: true },
+    select: { walletBalancePaise: true },
   });
-  return Number(acct.walletBalance ?? 0);
+  return Number(acct.walletBalancePaise ?? 0);
 }
 
 type RefundableTopUp = {
   id: string;
   billingAccountId: string;
   amountPaise: number;
-  providerOrderId: string;
-  providerPaymentId: string;
+  clientIdempotencyKey: string;
+  gatewayPaymentId: string;
 };
 type GatewayRefund = Awaited<ReturnType<typeof listRazorpayRefunds>>[number];
 type ListedTopUp = {
@@ -203,7 +253,7 @@ const lineOf = (
   reused: boolean,
 ): WalletRefundLine => ({
   topUpId: topUp.id,
-  providerPaymentId: topUp.providerPaymentId,
+  gatewayPaymentId: topUp.gatewayPaymentId,
   refundId: refund.refundId,
   amountPaise: refund.amount,
   status: refund.status,
@@ -215,6 +265,7 @@ async function issueTopUpRefund(
   listed: ListedTopUp,
   availablePaise: number,
   reason: string,
+  options: { keySuffix?: string; failureReportedByCaller?: boolean } = {},
 ): Promise<WalletRefundLine | null> {
   const { topUp, existing } = listed;
   const refundedPaise = sumAmounts(
@@ -226,22 +277,70 @@ async function issueTopUpRefund(
   );
   if (amountPaise <= 0) return null;
   const created = await createRazorpayRefund({
-    paymentIntentId: topUp.providerPaymentId,
+    paymentIntentId: topUp.gatewayPaymentId,
     amount: amountPaise,
     reason,
     metadata: {
       walletRefundKey: walletRefundKey(topUp.billingAccountId, topUp.id),
     },
     // Razorpay keys allow no colons; the top-up id alone fixes the account.
-    idempotencyKey: `wallet-refund_${topUp.id}`,
+    idempotencyKey: `wallet-refund_${topUp.id}${options.keySuffix ?? ""}`,
+    failureReportedByCaller: options.failureReportedByCaller,
   });
   return lineOf(topUp, created, false);
+}
+
+/**
+ * Sends back to the card whatever the gateway has not refunded of a late
+ * capture; with no `reason`, only reads. The gateway's own list is read first,
+ * so a refund whose answer was lost is never repeated, and one it failed is sent
+ * again under a key of its own. Books nothing: `refunds` are the succeeded ones.
+ */
+export async function returnLateCapture(
+  topUp: RefundableTopUp,
+  reason: string | null,
+): Promise<{
+  returned: boolean;
+  /** The gateway holds a refund it has not finished either way. */
+  pending: boolean;
+  refunds: WalletRefundLine[];
+}> {
+  // Retried every 15 minutes: the sweep's run result is the one report.
+  const existing = await listRazorpayRefunds(topUp.gatewayPaymentId, 100, 0, {
+    failureReportedByCaller: true,
+  });
+  const lines = existing.map((r) => lineOf(topUp, r, true));
+  if (reason !== null) {
+    const failedCount = existing.filter(
+      (r) => r.status !== "SUCCEEDED" && r.status !== "PENDING",
+    ).length;
+    const sent = await issueTopUpRefund(
+      { topUp, existing, prior: undefined },
+      topUp.amountPaise,
+      reason,
+      {
+        keySuffix: failedCount > 0 ? `_${failedCount}` : "",
+        // Retried every 15 minutes: the sweep's run result is the one report.
+        failureReportedByCaller: true,
+      },
+    );
+    if (sent) lines.push(sent);
+  }
+  const refunds = lines.filter((l) => l.status === "SUCCEEDED");
+  const returnedPaise = refunds.reduce((sum, l) => sum + l.amountPaise, 0);
+  return {
+    returned: returnedPaise >= topUp.amountPaise,
+    pending: lines.some((l) => l.status === "PENDING"),
+    refunds,
+  };
 }
 
 type Stop = NonNullable<RefundRemainingResult["stoppedOn"]>;
 type WalkState = {
   billingAccountId: string;
   reason: string;
+  /** Held back from every refund so only top-up money leaves; re-read before each one. */
+  grantedCreditPaise: number;
   /** Gateway refunds still in flight; each debits the wallet when it lands. */
   pendingPaise: number;
   refunds: WalletRefundLine[];
@@ -254,7 +353,7 @@ async function listTopUpRefunds(
   const listed: ListedTopUp[] = [];
   for (const topUp of topUps) {
     try {
-      const existing = await listRazorpayRefunds(topUp.providerPaymentId, 100);
+      const existing = await listRazorpayRefunds(topUp.gatewayPaymentId, 100);
       const key = walletRefundKey(topUp.billingAccountId, topUp.id);
       const prior = existing.find((r) => r.metadata?.walletRefundKey === key);
       listed.push({ topUp, existing, prior });
@@ -290,8 +389,10 @@ async function issueNewRefunds(
 ): Promise<Stop | null> {
   for (const l of listed) {
     if (l.prior) continue;
+    const snapshot = await spendableSnapshot(state.billingAccountId);
+    state.grantedCreditPaise = snapshot.grantedCreditPaise;
     const availablePaise =
-      (await cachedBalance(state.billingAccountId)) - state.pendingPaise;
+      snapshot.balancePaise - snapshot.grantedCreditPaise - state.pendingPaise;
     if (availablePaise <= 0) break;
     try {
       const line = await issueTopUpRefund(l, availablePaise, state.reason);
@@ -308,7 +409,7 @@ async function issueNewRefunds(
 
 /**
  * Refunds `min(available, top-up refundable)` against each CONFIRMED top-up,
- * newest first, until the balance is spoken for. Every top-up's gateway
+ * newest first, until the balance less operator-granted credit is spoken for. Every top-up's gateway
  * refunds are read before any money moves, so a refund still in flight on any
  * of them reserves its share of the balance. A refund already carrying a
  * top-up's dedupe key is reused, never repeated; the walk stops at the first
@@ -319,31 +420,31 @@ export async function refundRemainingWalletBalance(params: {
   reason: string;
 }): Promise<RefundRemainingResult> {
   const { billingAccountId } = params;
-  const startingBalancePaise = await cachedBalance(billingAccountId);
+  const { balancePaise: startingBalancePaise, grantedCreditPaise } =
+    await spendableSnapshot(billingAccountId);
   const rows = await prisma.walletTopUp.findMany({
     where: {
       billingAccountId,
       status: "CONFIRMED",
-      providerPaymentId: { not: null },
+      gatewayPaymentId: { not: null },
     },
     orderBy: [{ confirmedAt: "desc" }, { createdAt: "desc" }],
     select: {
       id: true,
       billingAccountId: true,
       amountPaise: true,
-      providerOrderId: true,
-      providerPaymentId: true,
+      clientIdempotencyKey: true,
+      gatewayPaymentId: true,
     },
   });
   const topUps = rows.flatMap((t) =>
-    t.providerPaymentId
-      ? [{ ...t, providerPaymentId: t.providerPaymentId }]
-      : [],
+    t.gatewayPaymentId ? [{ ...t, gatewayPaymentId: t.gatewayPaymentId }] : [],
   );
 
   const state: WalkState = {
     billingAccountId,
     reason: params.reason,
+    grantedCreditPaise,
     pendingPaise: 0,
     refunds: [],
   };
@@ -359,6 +460,7 @@ export async function refundRemainingWalletBalance(params: {
   }
   return {
     startingBalancePaise,
+    grantedCreditPaise: state.grantedCreditPaise,
     balanceAfterPaise: await cachedBalance(billingAccountId),
     pendingPaise: state.pendingPaise,
     refunds: state.refunds,

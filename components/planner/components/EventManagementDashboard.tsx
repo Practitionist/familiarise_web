@@ -33,6 +33,7 @@ import type {
 import type { ConsultationPlan, SubscriptionPlan } from "@/schemas/plans";
 import { useToast } from "@/hooks/use-toast";
 import { useExpertShareHref } from "@/hooks/useExpertShareHref";
+import { useOfferingsListed } from "@/hooks/useVerificationStatus";
 import { useSession } from "@/lib/auth-client";
 import { useListParams } from "@/hooks/useListParams";
 import { EmptyState } from "@/components/dashboard/EmptyState";
@@ -101,24 +102,6 @@ const EMPTY_COPY: Record<
     action: "New class",
   },
 };
-
-async function fetchPendingTrialCounts(
-  consultantId: string,
-): Promise<Record<string, number>> {
-  const response = await fetch(
-    `/api/trials?consultantProfileId=${encodeURIComponent(consultantId)}&status=PENDING`,
-  );
-  if (!response.ok) return {};
-  const { data } = (await response.json()) as {
-    data: { subscriptionPlanId: string }[];
-  };
-  const counts: Record<string, number> = {};
-  for (const trial of data) {
-    counts[trial.subscriptionPlanId] =
-      (counts[trial.subscriptionPlanId] ?? 0) + 1;
-  }
-  return counts;
-}
 
 /**
  * One Sell tab's offerings: a search held in the URL, one card per offering
@@ -222,7 +205,7 @@ export function EventManagementDashboard({
       }) ?? getCurrentOrNextOccurrence(slots);
     if (!slot || !webinar.appointment) {
       toast({
-        title: "Error",
+        title: "No session to join yet",
         description: "Meeting slot information is not available.",
         variant: "destructive",
       });
@@ -316,7 +299,7 @@ export function EventManagementDashboard({
 
     if (!targetAppt || !targetSlot) {
       toast({
-        title: "Error",
+        title: "No session to join yet",
         description: "No joinable session found for this class.",
         variant: "destructive",
       });
@@ -357,8 +340,8 @@ export function EventManagementDashboard({
   // The stats route is session-derived: only the owner's own stats are theirs.
   const { data: session } = useSession();
   const isOwner =
-    (session?.user as { consultantProfileId?: string } | undefined)
-      ?.consultantProfileId === consultantId;
+    (session?.user as { expertProfileId?: string } | undefined)
+      ?.expertProfileId === consultantId;
   const stats = useQuery({
     queryKey: offeringStatsQueryKey(consultantId),
     queryFn: fetchOfferingStats,
@@ -373,13 +356,6 @@ export function EventManagementDashboard({
     [stats.data],
   );
 
-  const pendingTrials = useQuery({
-    queryKey: ["trials", consultantId, "PENDING", "counts"],
-    queryFn: () => fetchPendingTrialCounts(consultantId),
-    enabled: type === "subscription",
-    staleTime: 60_000,
-  });
-
   const consultationPlans = useConsultationPlans(
     consultantId,
     type === "consultation",
@@ -389,6 +365,9 @@ export function EventManagementDashboard({
     type === "subscription",
   );
   const expertShareHref = useExpertShareHref(consultantId);
+  // The owner's own standing: unverified, their published offerings are hidden from learners.
+  const ownsPlanner = session?.user?.expertProfileId === consultantId;
+  const listed = useOfferingsListed(session?.user?.id, ownsPlanner);
 
   const archive: Record<
     OfferingPlanType,
@@ -468,12 +447,20 @@ export function EventManagementDashboard({
         ? `${basePath}/offerings/${row.type}/new?from=${planId}`
         : null,
       shareAttributionHref: expertShareHref,
+      listed,
+      // A published class can't be sold until its sessions have times.
+      scheduleHref:
+        (row.type === "webinar" || row.type === "class") &&
+        row.instanceId &&
+        !row.startsAt &&
+        !row.isCollaborated
+          ? `/dashboard/consultant/${consultantId}/appointments/unscheduled-${row.type}-${row.instanceId}/timings`
+          : null,
       trials:
         row.type === "subscription" && planId
           ? {
-              // Trial requests are a type tab of the Requests inbox (#1775).
+              // Trials are a type tab of the Requests inbox.
               href: `${basePath}/requests?type=trial`,
-              pending: pendingTrials.data?.[planId] ?? 0,
             }
           : undefined,
       join: joinable,

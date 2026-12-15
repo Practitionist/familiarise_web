@@ -39,7 +39,7 @@ export function allKeys(node: unknown, keys: string[] = []) {
 
 /** Every value found under a `consultantProfile` key, at any depth. */
 export const consultantProfileValues = (node: unknown) =>
-  valuesAtKey(node, "consultantProfile");
+  valuesAtKey(node, "expertProfile");
 
 /** A `consultantProfile` value that is `true` or carries an `include`. */
 export const isBare = (value: unknown) =>
@@ -48,7 +48,7 @@ export const isBare = (value: unknown) =>
 
 /** Asserts at least one consultantProfile is captured and none is bare; returns them. */
 export function expectNoBareProfile(args: unknown) {
-  const profiles = valuesAtKey(args, "consultantProfile");
+  const profiles = valuesAtKey(args, "expertProfile");
   expect(profiles.length).toBeGreaterThan(0);
   expect(profiles).not.toContain(true);
   expect(profiles.some((p) => hasKey(p, "include"))).toBe(false);

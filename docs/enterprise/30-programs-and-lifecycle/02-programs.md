@@ -23,7 +23,7 @@ erDiagram
   Program ||--o| LicensedSeatConfig : "if LICENSED_SEAT"
   Program ||--o| CreditPoolConfig : "if CREDIT_POOL"
   Program ||--o{ ProgramAssignment : "entitles"
-  Membership ||--o{ ProgramAssignment : "holds"
+  OrgMembership ||--o{ ProgramAssignment : "holds"
   ProgramAssignment ||--o{ BookingUtilization : "records"
   ProgramAssignment ||--o{ OverageEvent : "over-cap"
   ProgramAssignment ||--o| ProgramAssignment : "rolledTo (successor)"
@@ -53,7 +53,7 @@ erDiagram
 
 ## Counting model — engagements, not bookings, not slots
 
-The cap on a `LicensedSeatConfig` is denominated in engagements, where one engagement is one `Appointment` row, that is, one calendar occurrence regardless of its duration. Counting this way avoids two failure modes. Counting whole bookings would under-charge multi-session plans, because a 12-call SUBSCRIPTION purchased once at signup would burn a single cap unit and let the remaining eleven escape — the bug that issue #710 fixed. Counting slots, on the other hand, is commercially incoherent, because orgs do not sell "8 slots per cycle", they sell occurrences, and per-occurrence price is governed separately by `priceCapPerEngagementPaise`. The table below shows how each plan type maps onto cap units.
+The cap on a `LicensedSeatConfig` is denominated in engagements, where one engagement is one `Appointment` row, that is, one calendar occurrence regardless of its duration. Counting this way avoids two failure modes. Counting whole bookings would under-charge multi-session plans, because a 12-call MENTORSHIP purchased once at signup would burn a single cap unit and let the remaining eleven escape — the bug that issue #710 fixed. Counting slots, on the other hand, is commercially incoherent, because orgs do not sell "8 slots per cycle", they sell occurrences, and per-occurrence price is governed separately by `priceCapPerEngagementPaise`. The table below shows how each plan type maps onto cap units.
 
 | Plan type            | Cap units consumed                 | Debited at      |
 | -------------------- | ---------------------------------- | --------------- |
@@ -61,7 +61,7 @@ The cap on a `LicensedSeatConfig` is denominated in engagements, where one engag
 | 4-hour CONSULTATION  | 1 (price cap polices the duration) | checkout        |
 | WEBINAR (any length) | 1                                  | checkout        |
 | 8-week CLASS         | 8 (one per class day enrolment)    | checkout        |
-| 12-call SUBSCRIPTION | 1 per consultant allocation (lazy) | slot allocation |
+| 12-call MENTORSHIP   | 1 per consultant allocation (lazy) | slot allocation |
 
 The term **engagement** was picked to avoid collision with BetterAuth
 `Session` and Stream's `Meeting` (which is a video-call record,
@@ -85,9 +85,9 @@ flowchart TD
   CMT -- "no (14d)" --> CMTO["timeout cron → OverageEvent FAILED<br/>frees the breaker ceiling, notifies member"]
 ```
 
-The counter increment + ledger twin are written atomically in one transaction; see [concurrency & idempotency](01-concurrency-and-idempotency.md). `CREDIT_POOL` programs apply the same shape with the cap denominated in credits (1 credit = ₹1) — the meter is `consumedPaise` against `creditBudgetPerCycle × 100`. The pre-checkout preview (`lib/payments/billing/overage-preview.ts`, route `GET /api/organizations/[orgId]/checkout/overage-preview`) is **advisory only** — it reuses the same `computeOverageForBooking` mapper over the assignment's _current_ usage so preview and the checkout recorder can't drift, then the authoritative `OverageEvent` is persisted at checkout. The `base`/`surcharge` split lives on the `OverageEvent` (`marginalPaise == basePaise + surchargePaise + GST on the surcharge`); the CHARGE_MEMBER timeout wall (14 days → `FAILED`) is the [timeout cron](01-concurrency-and-idempotency.md).
+The counter increment + ledger twin are written atomically in one transaction; see [concurrency & idempotency](01-concurrency-and-idempotency.md). `CREDIT_POOL` programs apply the same shape with the cap in paise — the meter is `consumedPaise` against `creditBudgetPaise`. The pre-checkout preview (`lib/payments/billing/overage-preview.ts`, route `GET /api/organizations/[orgId]/checkout/overage-preview`) is **advisory only** — it reuses the same `computeOverageForBooking` mapper over the assignment's _current_ usage so preview and the checkout recorder can't drift, then the authoritative `OverageEvent` is persisted at checkout. The `base`/`surcharge` split lives on the `OverageEvent` (`marginalPaise == basePaise + surchargePaise + GST on the surcharge`); the CHARGE_MEMBER timeout wall (14 days → `FAILED`) is the [timeout cron](01-concurrency-and-idempotency.md).
 
-> **SUBSCRIPTION lazy debit.** SUBSCRIPTION engagements debit at slot-allocation time (`recordSubscriptionAllocationCap` in `lib/booking/allocation/commit/subscription-cap.ts`). A `CREDIT_POOL` subscription meters each allocation batch per session: sessions × one session's share of the plan payment (₹12,000 for 12 sessions meters ₹1,000 a session), so the per-engagement price cap and the pool budget see one session at a time. When a batch crosses the cap, `settleSubscriptionAllocationOverage` in the same file settles it through `recordOverageAtCheckout`, the same path checkout uses, so that batch gets its own `OverageEvent` (keyed by its `UsageLedgerEntry` id) and its own side-payment or accrual leg.
+> **MENTORSHIP lazy debit.** MENTORSHIP engagements debit at slot-allocation time (`recordSubscriptionAllocationCap` in `lib/booking/allocation/commit/subscription-cap.ts`). A `CREDIT_POOL` subscription meters each allocation batch per session: sessions × one session's share of the plan payment (₹12,000 for 12 sessions meters ₹1,000 a session), so the per-engagement price cap and the pool budget see one session at a time. When a batch crosses the cap, `settleSubscriptionAllocationOverage` in the same file settles it through `recordOverageAtCheckout`, the same path checkout uses, so that batch gets its own `OverageEvent` (keyed by its `UsageLedgerEntry` id) and its own side-payment or accrual leg.
 
 ### The `OverageEvent` charge-status machine
 
@@ -141,7 +141,7 @@ crossed that ceiling — the circuit breaker overrides `CHARGE_ORG`.
 ### Walkthrough B — IIT Madras drains a credit pool (BLOCK)
 
 IIT's seeded program (`IIT Student Coaching Pool`, `CREDIT_POOL`,
-`creditBudgetPerCycle = 10,000` ⇒ `creditBudgetPaise = 10,000 × 100 = ₹10,000/month`,
+`creditBudgetPaise = 1,000,000` ⇒ ₹10,000/month,
 MONTHLY, `overageBehavior` left at its `@default(BLOCK)`) meters in **paise on
 `consumedPaise`**, not engagement count. Same booking helper, different unit:
 
@@ -152,14 +152,14 @@ MONTHLY, `overageBehavior` left at its `@default(BLOCK)`) meters in **paise on
 | over-budget session | ₹9,000                 | ₹3,000 | ₹1,000           | **402** — `ProgramAssignmentLimitError` |
 
 On the third booking `remaining = ₹10,000 − ₹9,000 = ₹1,000`, the ₹3,000 price
-exceeds it, and because the pool is `BLOCK`, `creditBudgetPerCycle` is a **hard** cap:
+exceeds it, and because the pool is `BLOCK`, `creditBudgetPaise` is a **hard** cap:
 the guarded `updateMany WHERE consumedPaise <= budget − price` matches zero rows
 and checkout throws a 402 ([the race, drawn](01-concurrency-and-idempotency.md)).
 Nothing is half-written — the student picks a cheaper session or waits for the
 MONTHLY rollover, which mints a fresh assignment with `consumedPaise = 0` (see
 [cycle engine](08-cycle-engine-and-rollover.md)). Flip the same pool to
 `CHARGE_ORG` and the ₹2,000 over-budget portion would accrue to the invoice
-instead; the `creditBudgetPerCycle` cap becomes _soft_. That single enum value is the
+instead; the `creditBudgetPaise` cap becomes _soft_. That single enum value is the
 whole difference between "students get cut off at ₹10,000" and "the dean's
 office eats the overflow."
 
@@ -174,8 +174,7 @@ model Program {
   name       String
   status     ProgramStatus @default(ACTIVE)
 
-  coveredPlanTypes  CoveredPlanType[]
-  allowedCategories String[]
+  coveredPlanTypes CoveredPlanType[]
 
   licensedSeatConfig LicensedSeatConfig?
   creditPoolConfig   CreditPoolConfig?
@@ -248,7 +247,7 @@ model LicensedSeatConfig {
 
 `CreditPoolConfig` carries the same `overageBehavior` / `overageSurchargeBps`
 / `maxOveragePerCyclePaise` trio for parity — the credit-pool cap is
-`creditBudgetPerCycle × 100` paise and bookings past it route the same three ways.
+`creditBudgetPaise` paise and bookings past it route the same three ways.
 
 ## `CreditPoolConfig`
 
@@ -256,17 +255,17 @@ model LicensedSeatConfig {
 model CreditPoolConfig {
   programId               String @id
   cycle                   BillingCycle
-  creditBudgetPerCycle         Int                // hard cap (1 credit = ₹1)
+  creditBudgetPaise            BigInt             // hard cap, in paise
   minimumCreditsPerPeriod Int?
 }
 ```
 
-Pool with a per-cycle credit cap. `creditBudgetPerCycle` is the hard cap
+Pool with a per-cycle credit cap. `creditBudgetPaise` is the hard cap
 when `overageBehavior=BLOCK` (and the soft cap when overage routes
 elsewhere). `minimumCreditsPerPeriod` is an optional commitment
 minimum that rolls into the next invoice if unconsumed.
 
-**1 credit = ₹1 = 100 paise. Fixed.** The per-credit value + tier
+**The budget is paise; the dashboard shows it as credits at ₹1 = 100 paise, fixed.** The per-credit value + tier
 multiplier columns that an earlier draft carried were dropped before
 launch — they were never branched in checkout and only added a
 translation layer that finance and audit dashboards had to undo at
@@ -275,7 +274,7 @@ override (see `booking-to-earnings`).
 
 A credit debit moves money exactly like any other WALLET booking: the
 `BOOKING` `LedgerTransaction` debits the `WALLET(org)` journal account,
-and `walletDebit()` decrements the `BillingAccount.walletBalance`
+and `walletDebit()` decrements the `BillingAccount.walletBalancePaise`
 _cache_ in the same conditional UPDATE (see
 `ledger-and-postings` / `wallet-and-topups`). The
 CreditPool Program is the _policy_, not the storage.
@@ -287,8 +286,8 @@ model ProgramAssignment {
   id           String     @id @default(uuid())
   programId    String
   program      Program    @relation(fields: [programId], references: [id], onDelete: Cascade)
-  membershipId String
-  membership   Membership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  orgMembershipId String
+  membership   OrgMembership @relation(fields: [orgMembershipId], references: [id], onDelete: Cascade)
 
   periodStart DateTime
   periodEnd   DateTime
@@ -316,13 +315,13 @@ model ProgramAssignment {
 
   utilizations BookingUtilization[]
 
-  @@unique([programId, membershipId, periodStart])
-  @@index([membershipId, periodEnd])
+  @@unique([programId, orgMembershipId, periodStart])
+  @@index([orgMembershipId, periodEnd])
   @@index([status, periodEnd])
 }
 ```
 
-One row per (Program, Membership, cycle). `claimProgramAssignment()`
+One row per (Program, OrgMembership, cycle). `claimProgramAssignment()`
 in `lib/api/organizations/program-helpers.ts` inserts via
 `createMany({ skipDuplicates })` (INSERT … ON CONFLICT DO NOTHING) on the
 composite unique, which makes the claim idempotent under concurrent bookings
@@ -332,7 +331,7 @@ It reports `created` so the caller bumps `activeSeatCount` exactly once.
 `engagementsUsed` is incremented atomically by a guarded conditional UPDATE
 inside `recordBookingUtilization()` (`updateMany WHERE engagementsUsed <= cap -
 delta`, so the cap check and the increment can't race); `consumedPaise` is the
-CREDIT_POOL twin (metered against `creditBudgetPerCycle × 100`). A nightly cron
+CREDIT_POOL twin (metered against `creditBudgetPaise`). A nightly cron
 reconciles both against the append-only `UsageLedgerEntry` sums, where the
 ledger is the source of truth.
 
@@ -356,7 +355,7 @@ model BookingUtilization {
   // Rate-card snapshot (ties to OrganizationEarnings for settlement).
   platformBpsAtBooking   Int?
   orgBpsAtBooking        Int?
-  consultantBpsAtBooking Int?
+  expertBpsAtBooking Int?
 
   // Reversal marker. Row is never deleted.
   reversedAt     DateTime?
@@ -369,7 +368,7 @@ The rate-card snapshot columns mirror the ones on
 `OrganizationEarnings` (see `booking-to-earnings`). Settlement
 reconciliation compares these two snapshots to detect drift.
 
-`paymentId` is `@unique` — one row per Payment. For SUBSCRIPTION's
+`paymentId` is `@unique` — one row per Payment. For MENTORSHIP's
 lazy allocation pattern, `recordBookingUtilization()` upserts and
 _increments_ `engagementsConsumed` on subsequent allocations rather
 than inserting a new row. The append-only `UsageLedgerEntry` still
@@ -377,6 +376,8 @@ gets one row per call, so `sum(ledger.engagementsConsumed)` per
 payment equals the upserted `BookingUtilization.engagementsConsumed`.
 
 ### Reversal (refund path)
+
+A refund is not the only exit. Checkout meters the engagement when it mints the order, before the buyer has paid, so every unpaid exit reverses it as well: the buyer cancelling the pending checkout, the abandoned-payments sweep, a payment failure, the payment-status reconcile finding the gateway order dead, a superseded open order (`releaseSupersededHolds`) and an expert declining the request (`releaseDeclinedRequestHold`, through `expirePendingPaymentsInTx`). Before this was true for all of them, the sweep, the failure handler, the reconcile and the superseded-hold path left the engagement counted, so abandoned checkouts consumed a member's programme cap. Example: Rachel Anderson abandons a sponsored checkout; when the sweep expires it, `engagementsUsed` goes back down by one.
 
 `reverseBookingUtilization()` stamps `reversedAt = now()` and appends
 an opposing `UsageLedgerEntry` with negative `engagementsConsumed`.
@@ -425,10 +426,10 @@ A program's **money config locks the moment anything rides on it** (#779 §B).
 `ProgramAssignment` (not at program-create — a typo on a brand-new program is
 still fixable). Non-null ⇒ the `LOCKED_PROGRAM_FIELDS` (`type`,
 `coveredPlanTypes`, `ratePerSeatPaise`, `coveredEngagementsPerCycle`,
-`creditBudgetPerCycle`, `overageBehavior`, `overageSurchargeBps`,
+`creditBudgetPaise`, `overageBehavior`, `overageSurchargeBps`,
 `priceCapPerEngagementPaise`, `maxOveragePerCyclePaise`) are read-only. A
 money-field PATCH on a locked program returns `409 PROGRAM_CONFIG_LOCKED` —
-only `name` / `status` / `allowedCategories` stay editable. The predicate lives
+only `name` / `status` stay editable. The predicate lives
 in `lib/enterprise/config-lock.ts`; `configLockedAt` is authoritative, with a
 belt-and-braces derived count (`assignments|bookings|overageEvents > 0`) as a
 fallback. The `GET` route returns a `locked` boolean so the edit dialog can
@@ -463,17 +464,16 @@ fresh successor (counters zeroed) while its contract is ACTIVE + auto-renewing
 
 The program and assignment CRUD routes and their role gates are listed below.
 
-| Route                                                                        | Verbs             | Role                    |
-| ---------------------------------------------------------------------------- | ----------------- | ----------------------- |
-| `/api/organizations/[orgId]/programs`                                        | `GET`             | any active member       |
-| `/api/organizations/[orgId]/programs`                                        | `POST`            | MAINTAINER              |
-| `/api/organizations/[orgId]/programs/[programId]`                            | `GET`             | any active member       |
-| `/api/organizations/[orgId]/programs/[programId]`                            | `PATCH`, `DELETE` | MAINTAINER              |
-| `/api/organizations/[orgId]/programs/[programId]/assignments`                | `GET`             | any active member       |
-| `/api/organizations/[orgId]/programs/[programId]/assignments`                | `POST`            | MAINTAINER              |
-| `/api/organizations/[orgId]/programs/[programId]/assignments/[assignmentId]` | `GET`             | any active member       |
-| `/api/organizations/[orgId]/programs/[programId]/assignments/[assignmentId]` | `PATCH`, `DELETE` | MAINTAINER              |
-| `/api/organizations/[orgId]/programs/[programId]/auto-enroll`                | `POST`            | MAINTAINER + canSponsor |
+| Route                                                                        | Verbs             | Role              |
+| ---------------------------------------------------------------------------- | ----------------- | ----------------- |
+| `/api/organizations/[orgId]/programs`                                        | `GET`             | any active member |
+| `/api/organizations/[orgId]/programs`                                        | `POST`            | MAINTAINER        |
+| `/api/organizations/[orgId]/programs/[programId]`                            | `GET`             | any active member |
+| `/api/organizations/[orgId]/programs/[programId]`                            | `PATCH`, `DELETE` | MAINTAINER        |
+| `/api/organizations/[orgId]/programs/[programId]/assignments`                | `GET`             | any active member |
+| `/api/organizations/[orgId]/programs/[programId]/assignments`                | `POST`            | MAINTAINER        |
+| `/api/organizations/[orgId]/programs/[programId]/assignments/[assignmentId]` | `GET`             | any active member |
+| `/api/organizations/[orgId]/programs/[programId]/assignments/[assignmentId]` | `PATCH`, `DELETE` | MAINTAINER        |
 
 The POST body is a Zod `discriminatedUnion("type", [...])` so a
 `LICENSED_SEAT` body with `creditPoolConfig` fails validation at the
@@ -482,23 +482,6 @@ edge, not at the FK layer. See
 also accepts `{ cancel: true }` — early-cancel an allocation without removing
 the member (claims an `ACTIVE` row → `CANCELLED`, clamps `periodEnd`, frees the
 seat); see [cycle engine](08-cycle-engine-and-rollover.md).
-
-### Bulk auto-enrollment (#1230 wave-9)
-
-`POST .../auto-enroll` provisions a whole cohort in one call: body is
-`{ membershipIds: string[] (1..200), periodStart, periodEnd }`. Per-entry
-Serializable transactions reuse the exact single-assign composition —
-`claimProgramAssignment` → seat bump on genuine create → first-write
-`configLockedAt` stamp → `PROGRAM_ASSIGNED` audit row — so concurrent batches
-cannot double-count seats. Only ACTIVE memberships are enrollable; PENDING /
-SUSPENDED rows fail per-row without aborting the batch.
-
-Idempotency rides the caller-supplied period: re-running the SAME body is a
-no-op (every row reports `created=false`, counted as `skipped`, no seat
-bump), because the `@@unique(programId, membershipId, periodStart)` key is
-stable. Periods are deliberately never server-derived from "now" — a derived
-start would change the idempotency key across retries and silently duplicate
-coverage windows. Rate limit: 10/hour per org (`rl:org-auto-enroll`).
 
 ## Related docs
 

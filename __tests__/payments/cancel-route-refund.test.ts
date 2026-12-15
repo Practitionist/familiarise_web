@@ -40,11 +40,11 @@ let txCommitted = false;
 const txStub = {
   consultation: {
     updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-    findUnique: jest.fn().mockResolvedValue({ status: "SCHEDULED" }),
+    findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),
   },
-  subscription: {
+  mentorship: {
     updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-    findUnique: jest.fn().mockResolvedValue({ status: "SCHEDULED" }),
+    findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),
   },
   webinar: {
     updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -65,14 +65,18 @@ const txStub = {
   },
   // #1766 — a subscription cancel stamps the undelivered earnings tranches in
   // the same transaction.
-  consultantEarnings: {
+  expertEarnings: {
+    findMany: jest.fn().mockResolvedValue([]),
     updateMany: jest.fn().mockResolvedValue({ count: 0 }),
   },
+  // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
+  organizationEarnings: { findMany: jest.fn().mockResolvedValue([]) },
   bookingStatusHistory: { create: jest.fn().mockResolvedValue({}) },
   // No session of a subscription was refunded on its own.
   refund: { findMany: jest.fn().mockResolvedValue([]) },
   // An expert-side cancel of a paid booking writes a reliability strike.
   systemEvent: { create: jest.fn().mockResolvedValue({}) },
+  streamRevocationOutbox: createMockRevocationRetryTable(),
   // #1851 decision 2 — an act-for-org cancel writes the org's audit row.
   orgAuditLog: { create: jest.fn().mockResolvedValue({}) },
   // transitionOccurrenceCompletion reads the from-status, then moves the cohort with
@@ -138,7 +142,7 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: (...a: unknown[]) => mockConsultationFindUnique(...a),
     },
     // #1166 — what `isOrgAdminOfAppointment` reads.
-    membership: {
+    orgMembership: {
       findUnique: (...a: unknown[]) => mockMembershipFindUnique(...a),
     },
   },
@@ -150,12 +154,17 @@ jest.mock("../../lib/rate-limit", () => ({
   eventMutationLimiter: {},
 }));
 jest.mock("../../utils/appointmentlock", () => ({
+  ...jest.requireActual("../fixtures/lock-mocks").lockDoubles(),
   __esModule: true,
   withAppointmentLock: jest.fn(
     async (_id: string, fn: () => Promise<unknown>) => fn(),
   ),
+  renewAppointmentLock: jest.fn(async () => undefined),
   withEventCheckoutLock: jest.fn(
-    async (_key: unknown, fn: () => Promise<unknown>) => fn(),
+    async (
+      _key: unknown,
+      fn: (renew: () => Promise<void>) => Promise<unknown>,
+    ) => fn(async () => undefined),
   ),
   BookingLockUnavailableError: class extends Error {},
   AppointmentBusyError: class extends Error {},
@@ -192,6 +201,9 @@ jest.mock("../../lib/enterprise/system-events", () => {
 import { POST as cancelHandler } from "@/app/api/appointments/[appointmentId]/cancel/route";
 import { RefundGatewayError } from "@/lib/payments/operations/refund";
 import { grantPlatformCancel } from "@/lib/booking/platform-cancel";
+import { refundNoticeKind } from "@/lib/payments/operations/refund-cause";
+import { createMockRevocationRetryTable } from "../fixtures/stream-mocks";
+import { notifyAppointmentCancelled } from "@/lib/novu";
 
 const HOUR = 3_600_000;
 const APPT = "appt-1";
@@ -225,7 +237,7 @@ function consultationAppointment() {
     appointmentType: "CONSULTATION",
     organizationId: null,
     consultationId: "cons-1",
-    subscriptionId: null,
+    mentorshipId: null,
     cancellationPolicy: null,
     occurrences: [{ startsAt: new Date(Date.now() + 120 * HOUR) }],
     consultation: {
@@ -233,12 +245,12 @@ function consultationAppointment() {
       requestedById: CONSULTEE_PROFILE,
       consultationPlan: {
         title: "Strategy call",
-        consultantProfileId: CONSULTANT_PROFILE,
-        consultantProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
+        expertProfileId: CONSULTANT_PROFILE,
+        expertProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
       },
       requestedBy: { user: { id: CONSULTEE_USER, name: "Ada" } },
     },
-    subscription: null,
+    mentorship: null,
     webinar: null,
     class: null,
   };
@@ -247,17 +259,17 @@ function consultationAppointment() {
 function subscriptionAppointment() {
   return {
     ...consultationAppointment(),
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     consultationId: null,
-    subscriptionId: "sub-1",
+    mentorshipId: "sub-1",
     consultation: null,
-    subscription: {
+    mentorship: {
       id: "sub-1",
       requestedById: CONSULTEE_PROFILE,
-      subscriptionPlan: {
+      mentorshipPlan: {
         title: "Monthly plan",
-        consultantProfileId: CONSULTANT_PROFILE,
-        consultantProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
+        expertProfileId: CONSULTANT_PROFILE,
+        expertProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
       },
       requestedBy: { user: { id: CONSULTEE_USER, name: "Ada" } },
     },
@@ -280,6 +292,8 @@ function bookingRows(opts: {
   /** Defaults to a gateway-funded payment. */
   paymentAmount?: number;
   paymentIntent?: string;
+  /** The plan price before discounts and credits; zero on a free booking. */
+  listPricePaise?: number;
   /**
    * #1766 — the plan entitlement the unused-session quote measures against.
    * Defaults to every slot the fixture holds, which is the pre-Z2 denominator.
@@ -314,23 +328,24 @@ function bookingRows(opts: {
     {
       id: APPT,
       cancellationPolicy: null,
-      payment: opts.noPayment
+      payments: opts.noPayment
         ? []
         : [
             {
               id: "pay-1",
-              amount: opts.paymentAmount ?? GROSS,
+              amountPaise: opts.paymentAmount ?? GROSS,
+              originalAmountPaise: opts.listPricePaise ?? GROSS,
               paymentIntent: opts.paymentIntent ?? "pi_gateway_1",
               refunds: opts.paymentRefunds ?? [],
               disputes: [],
             },
           ],
       occurrences: [...done, ...gone, ...unverified, ...live],
-      subscription: {
+      mentorship: {
         sessionsTotal:
           opts.sessionsTotal ??
           done.length + gone.length + unverified.length + live.length,
-        subscriptionPlan: { totalSessions: 0 },
+        mentorshipPlan: { totalSessions: 0 },
       },
     },
   ];
@@ -344,8 +359,8 @@ function sessionAs(role: "consultant" | "consultee" | "admin") {
         name: "Ops",
         role: "ADMIN",
         twoFactorEnabled: true,
-        consultantProfileId: null,
-        consulteeProfileId: null,
+        expertProfileId: null,
+        learnerProfileId: null,
       },
     };
   }
@@ -355,14 +370,14 @@ function sessionAs(role: "consultant" | "consultee" | "admin") {
         ? {
             id: CONSULTANT_USER,
             name: "Dr Who",
-            consultantProfileId: CONSULTANT_PROFILE,
-            consulteeProfileId: null,
+            expertProfileId: CONSULTANT_PROFILE,
+            learnerProfileId: null,
           }
         : {
             id: CONSULTEE_USER,
             name: "Ada",
-            consultantProfileId: null,
-            consulteeProfileId: CONSULTEE_PROFILE,
+            expertProfileId: null,
+            learnerProfileId: CONSULTEE_PROFILE,
           },
   };
 }
@@ -371,7 +386,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   txCommitted = false;
   txStub.consultation.updateMany.mockResolvedValue({ count: 1 });
-  txStub.subscription.updateMany.mockResolvedValue({ count: 1 });
+  txStub.mentorship.updateMany.mockResolvedValue({ count: 1 });
   txStub.appointmentOccurrence.findMany.mockResolvedValue([]);
   txStub.appointmentOccurrence.updateManyAndReturn.mockResolvedValue([
     { id: "slot-1" },
@@ -488,8 +503,58 @@ describe("a consultant cancelling always refunds in full", () => {
     expect(txStub.systemEvent.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         correlationId: `expert-reliability:${CONSULTANT_PROFILE}`,
+        context: expect.objectContaining({ strike: "EXPERT_CANCEL" }),
       }),
     });
+  });
+});
+
+describe("an expert's cancel of a free confirmed booking", () => {
+  it("records a strike though no payment exists", async () => {
+    mockGetSession.mockResolvedValue(sessionAs("consultant"));
+    mockAppointmentFindUnique.mockResolvedValue(consultationAppointment());
+    mockAppointmentFindMany.mockImplementation(async () =>
+      bookingRows({ liveSlotHours: [48], noPayment: true }),
+    );
+
+    const res = await cancelHandler(makeRequest(), makeParams(APPT));
+
+    expect(res.status).toBe(200);
+    expect(mockRefundBookingPayment).not.toHaveBeenCalled();
+    expect(txStub.systemEvent.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("writes no refund record for a free checkout booking and still strikes", async () => {
+    mockGetSession.mockResolvedValue(sessionAs("consultant"));
+    mockAppointmentFindUnique.mockResolvedValue(consultationAppointment());
+    mockAppointmentFindMany.mockImplementation(async () =>
+      bookingRows({
+        liveSlotHours: [48],
+        paymentAmount: 0,
+        listPricePaise: 0,
+        paymentIntent: "free_1",
+      }),
+    );
+
+    const res = await cancelHandler(makeRequest(), makeParams(APPT));
+    const body = await res.json();
+
+    expect(mockRefundBookingPayment).not.toHaveBeenCalled();
+    expect(txStub.payment.updateMany).not.toHaveBeenCalled();
+    expect(body.refund).toMatchObject({ amountRefundedPaise: 0 });
+    expect(body.refund.rail).toBeUndefined();
+    expect(txStub.systemEvent.create).toHaveBeenCalledTimes(1);
+    // Both sides still hear about the cancellation; only the refund notice is dropped.
+    expect(notifyAppointmentCancelled).toHaveBeenCalledWith(
+      expect.arrayContaining([CONSULTANT_USER]),
+      expect.objectContaining({ appointmentId: APPT }),
+      expect.objectContaining({
+        required: expect.objectContaining({ kind: "CANCELLED_BY_HOST" }),
+      }),
+    );
+    expect(
+      (notifyAppointmentCancelled as jest.Mock).mock.calls[0][0],
+    ).toHaveLength(2);
   });
 });
 
@@ -512,6 +577,41 @@ describe("a platform cancellation is not the buyer's choice", () => {
     expect(body.refund.refundPct).toBe(100);
     expect(body.refund.amountRefundedPaise).toBe(GROSS);
     expect(txStub.systemEvent.create).not.toHaveBeenCalled();
+    // Staff ended the booking: both parties hear it, and its refund, whatever their switches say.
+    expect(mockRefundBookingPayment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reason: expect.stringMatching(/, staff-initiated\)$/),
+      }),
+    );
+    const [recipients, , opts] = (notifyAppointmentCancelled as jest.Mock).mock
+      .calls[0];
+    expect(opts).toEqual({
+      required: { kind: "CANCELLED_BY_STAFF", recipients },
+    });
+    expect(recipients).toEqual(
+      expect.arrayContaining([CONSULTANT_USER, CONSULTEE_USER]),
+    );
+  });
+
+  it("a staff member cancelling their own booking stays behind their switches", async () => {
+    mockGetSession.mockResolvedValue({
+      user: {
+        ...sessionAs("consultee").user,
+        role: "ADMIN",
+        twoFactorEnabled: true,
+      },
+    });
+    mockAppointmentFindUnique.mockResolvedValue(consultationAppointment());
+    mockAppointmentFindMany.mockImplementation(async () =>
+      bookingRows({ liveSlotHours: [1] }),
+    );
+
+    const res = await cancelHandler(makeRequest(), makeParams(APPT));
+
+    expect(res.status).toBe(200);
+    expect((notifyAppointmentCancelled as jest.Mock).mock.calls[0][2]).toBe(
+      undefined,
+    );
   });
 
   it("refuses an operator who is not a party unless the audited platform door sent the request", async () => {
@@ -628,6 +728,31 @@ describe("subscriptions", () => {
     expect(body.refund.amountRefundedPaise).toBe(Math.floor((GROSS * 7) / 10));
     expect(body.refund.amountRefundedPaise).not.toBe(GROSS);
   });
+
+  it("leaves a session awaiting review as it is when the plan is cancelled", async () => {
+    // The quote counted it delivered; cancelling it would take it off the
+    // review list before anyone decided whether it took place.
+    mockGetSession.mockResolvedValue(sessionAs("consultee"));
+    mockAppointmentFindUnique.mockResolvedValue(subscriptionAppointment());
+    mockAppointmentFindMany.mockImplementation(async () =>
+      bookingRows({
+        unverifiedSlotHours: [-72],
+        liveSlotHours: [72, 96],
+      }),
+    );
+
+    const res = await cancelHandler(makeRequest(), makeParams(APPT));
+    expect(res.status).toBe(200);
+
+    const sweeps =
+      txStub.appointmentOccurrence.updateManyAndReturn.mock.calls.filter(
+        ([call]) => call.data.completionStatus === "CANCELLED",
+      );
+    expect(sweeps).toHaveLength(1);
+    expect(sweeps[0][0].where.completionStatus).toEqual({
+      in: ["SCHEDULED", "RESCHEDULED"],
+    });
+  });
 });
 
 describe("#1161 — a credit-funded booking refunds as a credit restoration", () => {
@@ -688,6 +813,24 @@ describe("#1161 — a credit-funded booking refunds as a credit restoration", ()
     expect(mockRecordSystemError).not.toHaveBeenCalled();
   });
 
+  it("an expert's cancel of a credit-funded booking announces a required refund", async () => {
+    mockGetSession.mockResolvedValue(sessionAs("consultant"));
+    mockAppointmentFindUnique.mockResolvedValue(consultationAppointment());
+    mockAppointmentFindMany.mockImplementation(async () =>
+      bookingRows({ liveSlotHours: [120], ...freeFunded }),
+    );
+    mockRefundBookingPayment.mockResolvedValue({
+      refundId: "r-credits",
+      amountRefundedPaise: 0,
+      rail: "CREDITS",
+    });
+
+    await cancelHandler(makeRequest(), makeParams(APPT));
+
+    const { reason } = mockRefundBookingPayment.mock.calls[0][0];
+    expect(refundNoticeKind(reason)).toBe("REFUND_FROM_HOST_CANCEL");
+  });
+
   it("restores nothing inside the zero tier, exactly as a card would (#1500)", async () => {
     mockGetSession.mockResolvedValue(sessionAs("consultee"));
     mockAppointmentFindUnique.mockResolvedValue(consultationAppointment());
@@ -735,8 +878,8 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
       user: {
         id: "org-owner-1",
         name: "Org Owner",
-        consultantProfileId: null,
-        consulteeProfileId: null,
+        expertProfileId: null,
+        learnerProfileId: null,
       },
     });
     mockAppointmentFindUnique.mockResolvedValue(orgFundedAppointment());
@@ -745,7 +888,7 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
       role: "OWNER",
     });
     // The org's money paid, which is the whole basis of the act-for-org right.
-    mockOrgFundingPayment.mockResolvedValue({ paymentMethod: "WALLET" });
+    mockOrgFundingPayment.mockResolvedValue({ legs: [{ source: "WALLET" }] });
     // Inside the final two hours: the buyer's own tier pays nothing here, while
     // the consultant tier would pay in full. The org admin must score as the
     // buyer they act for.
@@ -773,8 +916,8 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
       user: {
         id: "org-expert-1",
         name: "Org Expert",
-        consultantProfileId: null,
-        consulteeProfileId: null,
+        expertProfileId: null,
+        learnerProfileId: null,
       },
     });
     mockAppointmentFindUnique.mockResolvedValue(orgFundedAppointment());
@@ -800,8 +943,8 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
       user: {
         id: "org-owner-3",
         name: "Org Owner",
-        consultantProfileId: null,
-        consulteeProfileId: null,
+        expertProfileId: null,
+        learnerProfileId: null,
       },
     });
     mockAppointmentFindUnique.mockResolvedValue(orgFundedAppointment());
@@ -809,7 +952,7 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
       status: "ACTIVE",
       role: "OWNER",
     });
-    mockOrgFundingPayment.mockResolvedValue({ paymentMethod: "CARD" });
+    mockOrgFundingPayment.mockResolvedValue({ legs: [{ source: "CARD" }] });
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({ liveSlotHours: [120] }),
     );
@@ -826,8 +969,8 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
       user: {
         id: "org-owner-2",
         name: "Pending Owner",
-        consultantProfileId: null,
-        consulteeProfileId: null,
+        expertProfileId: null,
+        learnerProfileId: null,
       },
     });
     mockAppointmentFindUnique.mockResolvedValue(orgFundedAppointment());
@@ -1006,7 +1149,7 @@ describe("the refund is bound to the click", () => {
     txStub.consultation.updateMany.mockResolvedValue({ count: 0 });
     mockConsultationFindUnique.mockResolvedValue({
       status: "CANCELLED",
-      cancelledBy: CONSULTEE_USER,
+      cancelledById: CONSULTEE_USER,
       cancelledAt: new Date(),
       cancellationReason: null,
     });

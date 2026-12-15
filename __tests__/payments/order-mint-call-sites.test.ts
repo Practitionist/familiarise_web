@@ -30,7 +30,6 @@ const KNOWN_MINT_SITES = [
   "app/api/organizations/[orgId]/billing-account/invoices/[invoiceId]/pay/route.ts",
   "app/api/organizations/[orgId]/billing-account/wallet/top-ups/route.ts",
   "app/api/overage/[overageEventId]/order/route.ts",
-  "app/api/recordings/[recordingId]/purchase/route.ts",
   "lib/payments/core/razorpay.ts",
   "lib/payments/index.ts",
   "lib/payments/operations/approval-payment.ts",

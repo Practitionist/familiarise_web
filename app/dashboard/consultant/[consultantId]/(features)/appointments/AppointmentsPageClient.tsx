@@ -22,6 +22,7 @@ import {
   CONSULTANT_APPOINTMENTS_RECENT_PAST,
 } from "@/lib/appointments/window";
 import { useConsultantAppointmentsAdapter } from "./ConsultantAppointmentsAdapter";
+import { useSession } from "@/lib/auth-client";
 
 /** The trials side list shows the newest page; older trials live in history. */
 const TRIALS_PAGE = 100;
@@ -146,7 +147,7 @@ export default function AppointmentsPageClient({
       >
     > => {
       const res = await fetch(
-        `/api/trials?consultantProfileId=${consultantId}&limit=${TRIALS_PAGE}&page=1`,
+        `/api/trials?expertProfileId=${consultantId}&limit=${TRIALS_PAGE}&page=1`,
       );
       if (!res.ok) throw new Error("Failed to fetch trials");
       const json = await res.json();
@@ -164,7 +165,7 @@ export default function AppointmentsPageClient({
     queryKey: ["consultant-classes", consultantId] as const,
     queryFn: async () => {
       const res = await fetch(
-        `/api/bookings/classes?consultantProfileId=${consultantId}&unscheduled=1`,
+        `/api/bookings/classes?expertProfileId=${consultantId}&unscheduled=1`,
       );
       if (!res.ok) throw new Error("Failed to fetch classes");
       const { data } = await res.json();
@@ -182,7 +183,7 @@ export default function AppointmentsPageClient({
     queryKey: ["consultant-webinars-unscheduled", consultantId] as const,
     queryFn: async () => {
       const res = await fetch(
-        `/api/bookings/webinars?consultantProfileId=${consultantId}&unscheduled=1`,
+        `/api/bookings/webinars?expertProfileId=${consultantId}&unscheduled=1`,
       );
       if (!res.ok) throw new Error("Failed to fetch webinars");
       const { data } = await res.json();
@@ -192,6 +193,7 @@ export default function AppointmentsPageClient({
 
   const adapter = useConsultantAppointmentsAdapter(consultantId);
 
+  const viewerUserId = useSession().data?.user?.id ?? null;
   const vms = useMemo(
     () =>
       mapConsultantAppointments({
@@ -200,6 +202,7 @@ export default function AppointmentsPageClient({
         unscheduledClasses: classEventsData ?? [],
         unscheduledWebinars: webinarEventsData ?? [],
         consultantId,
+        viewerUserId,
       }),
     [
       appointments,
@@ -207,6 +210,7 @@ export default function AppointmentsPageClient({
       classEventsData,
       webinarEventsData,
       consultantId,
+      viewerUserId,
     ],
   );
 

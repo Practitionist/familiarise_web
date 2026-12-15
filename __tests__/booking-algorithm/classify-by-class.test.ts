@@ -5,6 +5,7 @@
  * an error whose message merely mentions a "lock" is not contention.
  */
 
+import "../fixtures/no-open-dispute";
 import "./setup";
 
 // appointmentlock pulls @upstash/redis (ESM-only uncrypto); only its error

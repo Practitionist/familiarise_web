@@ -1,11 +1,6 @@
 import { SupportRequestsPage } from "@/components/dashboard/shared/support/SupportRequestsPage";
-import { SuggestedArticles } from "./SuggestedArticles";
 
-/**
- * The personal trees' Support requests route body (#1527). One copy for both
- * trees; it lives in app/ because the suggested-articles slot reads Help Center
- * data, which components/ may not import.
- */
+/** The personal trees' Support cases route body, shared by both trees. */
 export function PersonalSupportRequests({
   tree,
   profileId,
@@ -13,14 +8,5 @@ export function PersonalSupportRequests({
   tree: "consultant" | "consultee";
   profileId: string;
 }>) {
-  return (
-    <SupportRequestsPage
-      basePath={`/dashboard/${tree}/${profileId}`}
-      suggested={
-        <SuggestedArticles
-          audience={tree === "consultant" ? "expert" : "learner"}
-        />
-      }
-    />
-  );
+  return <SupportRequestsPage basePath={`/dashboard/${tree}/${profileId}`} />;
 }

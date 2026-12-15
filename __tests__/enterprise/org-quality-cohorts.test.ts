@@ -29,7 +29,7 @@ import {
  *  prefixes do not — which is the whole point of counting the hidden set in
  *  people rather than in cohorts. */
 const cohort = (respondents: number, id = `c${respondents}`, prefix = id) => ({
-  consultantProfileId: id,
+  expertProfileId: id,
   respondents,
   respondentIds: new Set(
     Array.from({ length: respondents }, (_, i) => `${prefix}-${i}`),
@@ -62,7 +62,7 @@ describe("the cohort floor", () => {
       cohort(FLOOR + 4, "mid"),
       cohort(1, "tiny"),
     ]);
-    expect(published.map((c) => c.consultantProfileId)).not.toContain("tiny");
+    expect(published.map((c) => c.expertProfileId)).not.toContain("tiny");
   });
 });
 
@@ -77,7 +77,7 @@ describe("secondary suppression", () => {
       cohort(1, "tiny"),
     ]);
     expect(suppressed).toBe(2);
-    const ids = published.map((c) => c.consultantProfileId);
+    const ids = published.map((c) => c.expertProfileId);
     expect(ids).not.toContain("tiny");
     expect(ids).not.toContain("small-but-over");
     expect(ids).toEqual(["big"]);
@@ -94,7 +94,7 @@ describe("secondary suppression", () => {
       cohort(2, "tiny-b"),
     ]);
     expect(suppressed).toBe(2);
-    expect(published.map((c) => c.consultantProfileId)).toEqual([
+    expect(published.map((c) => c.expertProfileId)).toEqual([
       "big",
       "also-big",
     ]);
@@ -123,7 +123,7 @@ describe("secondary suppression", () => {
       cohort(3, "shared-a", "same"),
       cohort(3, "shared-b", "same"),
     ]);
-    expect(published.map((c) => c.consultantProfileId)).toEqual(["big"]);
+    expect(published.map((c) => c.expertProfileId)).toEqual(["big"]);
     expect(suppressed).toBe(3);
   });
 
@@ -152,7 +152,7 @@ describe("secondary suppression", () => {
     // that order. Re-sorting here would silently change the reading order.
     const input = [cohort(30, "a"), cohort(20, "b"), cohort(10, "c")];
     expect(
-      applyCohortSuppression(input).published.map((c) => c.consultantProfileId),
+      applyCohortSuppression(input).published.map((c) => c.expertProfileId),
     ).toEqual(["a", "b", "c"]);
   });
 });

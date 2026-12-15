@@ -16,29 +16,31 @@ import {
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatCurrencyAmount } from "@/utils/formatting";
+import {
+  formatInvoiceDate,
+  formatInvoiceDateWithZone,
+  invoiceDateLabel,
+} from "@/lib/time/invoice-date";
 
 import {
   INVOICE_STATUS,
   fetchInvoiceDetail,
   invoiceDetailUrl,
+  shownDueDate,
   type OrgInvoiceDetail,
 } from "./billing-api";
-
-const fmtDate = (iso: string | null) =>
-  iso
-    ? new Date(iso).toLocaleDateString("en-IN", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-      })
-    : "—";
+import { ZonedDay } from "./ZonedDay";
 
 function InvoiceBody({
   orgId,
   invoice,
-}: Readonly<{ orgId: string; invoice: OrgInvoiceDetail }>) {
-  const money = (paise: number) =>
-    formatCurrencyAmount(paise, invoice.displayCurrency);
+  draftHeldBecause,
+}: Readonly<{
+  orgId: string;
+  invoice: OrgInvoiceDetail;
+  draftHeldBecause: string | null;
+}>) {
+  const money = (paise: number) => formatCurrencyAmount(paise, "INR");
   const tax = invoice.igstPaise + invoice.cgstPaise + invoice.sgstPaise;
   // DRAFTs have no legal number yet; the PDF route refuses them.
   const hasPdf = invoice.status !== "DRAFT";
@@ -61,18 +63,31 @@ function InvoiceBody({
         )}
       </div>
 
+      {invoice.status === "DRAFT" && draftHeldBecause && (
+        <p className="text-sm text-muted-foreground">
+          This invoice is on hold. {draftHeldBecause}
+        </p>
+      )}
+
       <KeyValueList
         items={[
-          { label: "Issued", value: fmtDate(invoice.issuedAt) },
-          { label: "Due", value: fmtDate(invoice.dueDate) },
+          {
+            label: invoiceDateLabel("Issued"),
+            value: formatInvoiceDate(invoice.issuedAt),
+          },
+          {
+            label: invoiceDateLabel("Due"),
+            value: formatInvoiceDate(shownDueDate(invoice)),
+          },
+          // The payment is a moment, so it reads in the viewer's zone.
           ...(invoice.paidAt
-            ? [{ label: "Paid", value: fmtDate(invoice.paidAt) }]
+            ? [{ label: "Paid", value: <ZonedDay at={invoice.paidAt} /> }]
             : []),
           ...(invoice.billingCycleStart
             ? [
                 {
-                  label: "Billing period",
-                  value: `${fmtDate(invoice.billingCycleStart)} – ${fmtDate(invoice.billingCycleEnd)}`,
+                  label: invoiceDateLabel("Billing period"),
+                  value: `${formatInvoiceDate(invoice.billingCycleStart)} – ${formatInvoiceDate(invoice.billingCycleEnd)}`,
                 },
               ]
             : []),
@@ -132,7 +147,8 @@ function InvoiceBody({
                   <span className="font-medium">{note.creditNoteNumber}</span>
                   <span className="text-muted-foreground">
                     {" "}
-                    · {fmtDate(note.issuedAt)} · {money(note.totalPaise)}
+                    · {formatInvoiceDateWithZone(note.issuedAt)} ·{" "}
+                    {money(note.totalPaise)}
                   </span>
                   {note.reason && (
                     <span className="block text-xs text-muted-foreground">
@@ -167,10 +183,13 @@ function InvoiceBody({
 export function InvoiceDetailSheet({
   orgId,
   invoiceId,
+  draftHeldBecause,
   onClose,
 }: Readonly<{
   orgId: string;
   invoiceId: string | null;
+  /** Why a draft can't be issued yet; null when the address is not the reason. */
+  draftHeldBecause: string | null;
   onClose: () => void;
 }>) {
   const detail = useQuery({
@@ -190,7 +209,13 @@ export function InvoiceDetailSheet({
       />
     );
   } else {
-    body = <InvoiceBody orgId={orgId} invoice={detail.data} />;
+    body = (
+      <InvoiceBody
+        orgId={orgId}
+        invoice={detail.data}
+        draftHeldBecause={draftHeldBecause}
+      />
+    );
   }
 
   return (

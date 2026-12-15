@@ -1,10 +1,16 @@
-/** A bounded, checkpointed comparison of Stream principals against database ownership. */
+/**
+ * A bounded, checkpointed comparison of Stream principals against database
+ * ownership that also unsets contact fields Stream must not hold.
+ */
 
 import { StreamChat, type UserResponse } from "stream-chat";
 import prisma from "../../lib/prisma";
+import { UNSETTLED_ERASURE_WHERE } from "@/lib/compliance/erasure/request-completion";
 import { readJobCheckpoint, withCronLock } from "@/lib/cron/with-cron-lock";
 import { SUPPORT_STREAM_USER_ID } from "@/lib/stream/support-user";
 import { assertStreamKeyAllowedHere } from "@/lib/stream/environment-guard";
+import { staleContactFields } from "@/lib/stream/user-payload";
+import { isId } from "@/schemas/common/id";
 import { scriptClientOptions } from "./target";
 
 export interface FailedDeletionEntry {
@@ -24,6 +30,9 @@ export interface SyncSummary {
   deletionTaskIds: string[];
   checkpoint: string | null;
   hasMore: boolean;
+  /** Users carrying a contact field (email) that this run unset, or would unset on a dry run. */
+  totalContactFieldsScrubbed: number;
+  totalFailedScrubs: number;
 }
 
 export interface SyncOptions {
@@ -139,12 +148,13 @@ export async function performStreamUserSync(
       failMode: "closed",
       ttlMs: SYNC_LOCK_TTL,
     },
-    () => performStreamUserSyncUnlocked(options),
+    ({ signal }) => performStreamUserSyncUnlocked(options, signal),
   );
 }
 
 async function performStreamUserSyncUnlocked(
-  options: SyncOptions = {},
+  options: SyncOptions,
+  signal: AbortSignal,
 ): Promise<SyncSummary> {
   const {
     pageLimit = 100,
@@ -173,6 +183,9 @@ async function performStreamUserSyncUnlocked(
   let hasMore = false;
   const deletionTaskIds: string[] = [];
   let deleteCallsIssued = 0;
+  let totalContactFieldsScrubbed = 0;
+  let totalFailedScrubs = 0;
+  let firstScrubError: string | undefined;
 
   const runDeleteUsersBatch = async (
     userIds: string[],
@@ -183,6 +196,7 @@ async function performStreamUserSyncUnlocked(
       if (deleteCallsIssued > 0 && batchDelayMs > 0) {
         await sleep(batchDelayMs);
       }
+      if (signal.aborted) return;
       deleteCallsIssued++;
       try {
         const deleteResponse = await serverStreamClient.deleteUsers(batch, {
@@ -207,6 +221,10 @@ async function performStreamUserSyncUnlocked(
   try {
     // Paginate through all Stream users (including deactivated/soft-deleted)
     for (let page = 0; page < MAX_PAGES_PER_RUN; page++) {
+      if (signal.aborted) {
+        hasMore = true;
+        break;
+      }
       console.log(
         `   Fetching users (after: ${lastStreamUserId || "start"})...`,
       );
@@ -229,6 +247,7 @@ async function performStreamUserSyncUnlocked(
         break;
       }
 
+      const pageStartCursor = lastStreamUserId;
       hasMore = currentPageUsers.length === effectivePageLimit;
       totalStreamUsersProcessed += currentPageUsers.length;
       lastStreamUserId = currentPageUsers[currentPageUsers.length - 1].id;
@@ -240,10 +259,25 @@ async function performStreamUserSyncUnlocked(
       const streamUserIds = currentPageUsers.map((user) => user.id);
 
       const dbUsers = await prisma.user.findMany({
-        where: { id: { in: streamUserIds } },
-        select: { id: true, erasedAt: true },
+        // Stream's own users and the support user have no uuid, and no row.
+        where: { id: { in: streamUserIds.filter(isId) } },
+        select: {
+          id: true,
+          erasedAt: true,
+          erasureRequests: {
+            where: UNSETTLED_ERASURE_WHERE,
+            select: { id: true },
+            take: 1,
+          },
+        },
       });
 
+      // An unsettled erasure freezes the person's chats through their Stream user, then deletes it itself.
+      const keptUserIdSet = new Set(
+        dbUsers
+          .filter((u) => !u.erasedAt || u.erasureRequests.length > 0)
+          .map((u) => u.id),
+      );
       const activeUserIdSet = new Set(
         dbUsers.filter((u) => !u.erasedAt).map((u) => u.id),
       );
@@ -260,7 +294,7 @@ async function performStreamUserSyncUnlocked(
 
       for (const streamUser of currentPageUsers) {
         const userId = streamUser.id;
-        if (activeUserIdSet.has(userId)) continue;
+        if (keptUserIdSet.has(userId)) continue;
         if (shouldExcludeUser(userId, excludedSet, excludeUserIds)) continue;
 
         const isAlreadyDeactivatedOrSoftDeleted = Boolean(
@@ -270,6 +304,37 @@ async function performStreamUserSyncUnlocked(
           hardDeleteUsers.push(userId);
         } else if (!isAlreadyDeactivatedOrSoftDeleted) {
           softDeleteUsers.push(userId);
+        }
+      }
+
+      // Stream shows a user's fields to every channel co-member; contact data must not live there.
+      const hardDeleteSet = new Set(hardDeleteUsers);
+      const scrubs = currentPageUsers.flatMap((streamUser) => {
+        // Stream rejects a partial update of a deactivated user (code 16), which would fail the whole batch.
+        if (
+          streamUser.deleted_at ||
+          streamUser.deactivated_at ||
+          hardDeleteSet.has(streamUser.id)
+        )
+          return [];
+        const unset = staleContactFields(streamUser);
+        return unset.length > 0 ? [{ id: streamUser.id, unset }] : [];
+      });
+      if (scrubs.length > 0) {
+        totalContactFieldsScrubbed += scrubs.length;
+        if (!dryRun && !signal.aborted) {
+          try {
+            await serverStreamClient.partialUpdateUsers(scrubs);
+          } catch (error) {
+            totalContactFieldsScrubbed -= scrubs.length;
+            totalFailedScrubs += scrubs.length;
+            firstScrubError ??=
+              error instanceof Error ? error.message : "Partial update failed";
+            // Replay this page next run: its deletions have not been sent yet.
+            lastStreamUserId = pageStartCursor;
+            hasMore = true;
+            break;
+          }
         }
       }
 
@@ -294,10 +359,15 @@ async function performStreamUserSyncUnlocked(
       }
     }
 
+    if (totalFailedScrubs > 0) {
+      console.error(
+        `   ❌ Contact-field scrub failed for ${totalFailedScrubs} users: ${firstScrubError}`,
+      );
+    }
     console.log("\n✅ Synchronization completed successfully.");
 
     return {
-      success: allFailedDeletions.length === 0,
+      success: allFailedDeletions.length === 0 && totalFailedScrubs === 0,
       totalStreamUsersProcessed,
       totalStaleUsersIdentified,
       totalDeletionRequestsAccepted,
@@ -308,6 +378,8 @@ async function performStreamUserSyncUnlocked(
       deletionTaskIds,
       checkpoint: dryRun ? priorCheckpoint : (lastStreamUserId ?? null),
       hasMore,
+      totalContactFieldsScrubbed,
+      totalFailedScrubs,
     };
   } catch (error) {
     console.error("❌ Synchronization failed:", error);

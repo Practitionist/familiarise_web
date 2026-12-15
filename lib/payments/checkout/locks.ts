@@ -2,6 +2,13 @@
 // one unit through utils/appointmentlock, and the in-lock plan re-read.
 
 import { Refusal } from "@/lib/errors/refusal";
+import { EVENT_SEAT_TIMES_SENT_MESSAGE } from "@/lib/errors/classification/payment-error-classification";
+import {
+  assertExpertTakesDirectCheckout,
+  assertExpertVerified,
+} from "@/lib/booking/booking-rule-error";
+import { CHECKOUT_LABEL } from "@/lib/booking/expert-standing";
+import type { BookingMode, ExpertVerificationStatus } from "@prisma/client";
 import {
   OCCUPYING_OCCURRENCE_WHERE,
   seatHoldingParticipant,
@@ -15,8 +22,12 @@ import {
   unlockSlotBooking,
   lockEventCheckout,
   unlockEventCheckout,
+  lockRequestCap,
+  RequestCapBusyError,
+  EventCheckoutBusyError,
   CHECKOUT_LOCK_TTL_MS,
   ApprovalLock,
+  type LockRetryConfig,
   type SlotBatchGrant,
 } from "@/utils/appointmentlock";
 import { getClassCapacity, getWebinarCapacity } from "@/lib/events/capacity";
@@ -30,8 +41,9 @@ export async function lockBuyerSeatAtoms(
   userId: string,
   appointmentType: "WEBINAR" | "CLASS",
   eventId: string,
+  lockBudget: LockRetryConfig = CHECKOUT_WAIT_RETRY_CONFIG,
 ): Promise<SlotBatchGrant | null> {
-  const buyer = await prisma.consultantProfile.findUnique({
+  const buyer = await prisma.expertProfile.findUnique({
     where: { userId },
     select: { id: true },
   });
@@ -49,10 +61,33 @@ export async function lockBuyerSeatAtoms(
   });
   if (sessions.length === 0) return null;
   return lockSlotBatch(
-    sessions.map((s) => ({ consultantProfileId: buyer.id, ...s })),
+    sessions.map((s) => ({ expertProfileId: buyer.id, ...s })),
     CHECKOUT_LOCK_TTL_MS[appointmentType],
-    CHECKOUT_WAIT_RETRY_CONFIG,
+    lockBudget,
   );
+}
+
+/**
+ * One expert's plan sales, on the consultant-tier `request-cap:` key: held from
+ * the sold-plan counts through the new hold's commit. Contention reads as a
+ * busy plan checkout, which the client retries once.
+ */
+export async function lockExpertPlanSales(
+  consultantProfileId: string,
+  lockBudget: LockRetryConfig = CHECKOUT_WAIT_RETRY_CONFIG,
+): Promise<ApprovalLock> {
+  try {
+    return await lockRequestCap(
+      consultantProfileId,
+      CHECKOUT_LOCK_TTL_MS.MENTORSHIP,
+      lockBudget,
+    );
+  } catch (error) {
+    if (error instanceof RequestCapBusyError) {
+      throw new EventCheckoutBusyError("MENTORSHIP");
+    }
+    throw error;
+  }
 }
 
 /**
@@ -65,13 +100,13 @@ export async function lockBuyerSeatAtoms(
  */
 export async function getPlanDataForLock(
   data: CheckoutInput,
-): Promise<{ consultantProfile?: { id: string } }> {
-  // For CONSULTATION and SUBSCRIPTION, we need consultant profile ID for slot locking
+): Promise<{ expertProfile?: { id: string } }> {
+  // For CONSULTATION and MENTORSHIP, we need consultant profile ID for slot locking
   if (data.appointmentType === "CONSULTATION") {
     const plan = await prisma.consultationPlan.findUnique({
       where: { id: data.planId },
       select: {
-        consultantProfile: {
+        expertProfile: {
           select: { id: true },
         },
       },
@@ -80,11 +115,11 @@ export async function getPlanDataForLock(
     return plan;
   }
 
-  if (data.appointmentType === "SUBSCRIPTION") {
-    const plan = await prisma.subscriptionPlan.findUnique({
+  if (data.appointmentType === "MENTORSHIP") {
+    const plan = await prisma.mentorshipPlan.findUnique({
       where: { id: data.planId },
       select: {
-        consultantProfile: {
+        expertProfile: {
           select: { id: true },
         },
       },
@@ -113,8 +148,9 @@ export async function readEventCapacity(
   if (appointmentType === "WEBINAR") {
     const webinar = await prisma.webinar.findUnique({
       where: { id: eventId },
+      relationLoadStrategy: "join",
       include: {
-        webinarPlan: { include: { consultantProfile: true } },
+        webinarPlan: { include: { expertProfile: true } },
         appointment: {
           include: {
             participants: {
@@ -126,7 +162,7 @@ export async function readEventCapacity(
       },
     });
     if (!webinar) return { isFull: false }; // not-found → let the lock path report it
-    const consultantUserId = webinar.webinarPlan.consultantProfile?.userId;
+    const consultantUserId = webinar.webinarPlan.expertProfile?.userId;
     return getWebinarCapacity({
       webinar,
       plan: webinar.webinarPlan,
@@ -137,7 +173,7 @@ export async function readEventCapacity(
   const classInstance = await prisma.class.findUnique({
     where: { id: eventId },
     include: {
-      classPlan: { include: { consultantProfile: true } },
+      classPlan: { include: { expertProfile: true } },
       appointment: {
         include: {
           participants: {
@@ -149,7 +185,7 @@ export async function readEventCapacity(
     },
   });
   if (!classInstance) return { isFull: false };
-  const ownerUserId = classInstance.classPlan.consultantProfile?.userId;
+  const ownerUserId = classInstance.classPlan.expertProfile?.userId;
   return getClassCapacity({
     classInstance,
     plan: classInstance.classPlan,
@@ -163,27 +199,32 @@ export async function readEventCapacity(
  */
 export async function acquireCheckoutLock(
   data: CheckoutInput,
-  planData: { consultantProfile?: { id: string } },
+  planData: { expertProfile?: { id: string } },
   /** The buyer's own expert profile: an expert booking another expert is busy on both calendars. */
   buyerConsultantProfileId: string | null = null,
+  /** The checkout's shared lock deadline across its tiers. */
+  lockBudget: LockRetryConfig = CHECKOUT_WAIT_RETRY_CONFIG,
 ): Promise<ApprovalLock | ApprovalLock[] | null> {
   const appointmentType = data.appointmentType;
 
-  // Strategy A: Slot-based locking (CONSULTATION + direct SUBSCRIPTION)
+  // Strategy A: Slot-based locking (CONSULTATION + direct MENTORSHIP)
   // FIX Bug #04: Use consultantProfileId (not userId) to match request-for-approval lock key
   if (data.startsAt && data.endsAt) {
     let consultantProfileId: string;
 
     if (
       appointmentType === "CONSULTATION" ||
-      appointmentType === "SUBSCRIPTION"
+      appointmentType === "MENTORSHIP"
     ) {
-      consultantProfileId = planData.consultantProfile!.id;
+      consultantProfileId = planData.expertProfile!.id;
     } else {
-      // For WEBINAR/CLASS with slots (shouldn't happen but handle gracefully)
-      throw new Error(
-        "Invalid checkout configuration: slot-based checkout for event type",
-      );
+      // The schema refuses this first; a direct caller gets the same 400.
+      throw new Refusal({
+        code: "EVENT_SEAT_TIMES_SENT",
+        httpStatus: 400,
+        userMessage: EVENT_SEAT_TIMES_SENT_MESSAGE,
+        devMessage: `${appointmentType} checkout carried startsAt/endsAt`,
+      });
     }
 
     console.log(
@@ -203,17 +244,18 @@ export async function acquireCheckoutLock(
     const window = { startsAt: data.startsAt, endsAt: data.endsAt };
     return await lockSlotBatch(
       [
-        { consultantProfileId, ...window },
+        { expertProfileId: consultantProfileId, ...window },
         ...(buyerConsultantProfileId &&
         buyerConsultantProfileId !== consultantProfileId
-          ? [{ consultantProfileId: buyerConsultantProfileId, ...window }]
+          ? [{ expertProfileId: buyerConsultantProfileId, ...window }]
           : []),
       ],
       CHECKOUT_LOCK_TTL_MS[appointmentType], // #832 — per-type budget
+      lockBudget,
     );
   }
 
-  // Strategy B: Event-based locking (WEBINAR, CLASS, scheduling-period SUBSCRIPTION)
+  // Strategy B: Event-based locking (WEBINAR, CLASS, scheduling-period MENTORSHIP)
   if (appointmentType === "WEBINAR" || appointmentType === "CLASS") {
     if (!data.eventId) {
       throw new Error(`${appointmentType} checkout requires event ID`);
@@ -245,17 +287,17 @@ export async function acquireCheckoutLock(
       appointmentType,
       data.eventId,
       CHECKOUT_LOCK_TTL_MS[appointmentType], // #832 — per-type budget
-      CHECKOUT_WAIT_RETRY_CONFIG, // B4 — fail fast, never queue past the ceiling
+      lockBudget, // B4 — fail fast, never queue past the ceiling
     );
   }
 
-  // Scheduling period SUBSCRIPTION (no slots during checkout)
-  if (appointmentType === "SUBSCRIPTION" && data.schedulingPeriodStartsAt) {
+  // Scheduling period MENTORSHIP (no slots during checkout)
+  if (appointmentType === "MENTORSHIP" && data.schedulingPeriodStartsAt) {
     console.log(
       JSON.stringify({
         event: "checkout_lock_acquiring",
         type: "event-based",
-        appointmentType: "SUBSCRIPTION",
+        appointmentType: "MENTORSHIP",
         planId: data.planId,
         timestamp: new Date().toISOString(),
       }),
@@ -265,7 +307,7 @@ export async function acquireCheckoutLock(
       appointmentType,
       data.planId,
       CHECKOUT_LOCK_TTL_MS[appointmentType], // #832 — per-type budget
-      CHECKOUT_WAIT_RETRY_CONFIG,
+      lockBudget,
     );
   }
 
@@ -311,26 +353,43 @@ export async function releaseCheckoutLock(
  * BUG-E: Verify plan still exists inside lock
  * Prevents race condition where plan is deleted between initial validation and checkout
  */
+
 export async function verifyPlanExistsInsideLock(
   tx: Tx,
   appointmentType: string,
   planId: string,
   eventId?: string | null,
 ): Promise<{
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   organizationId: string | null;
   /** ACCEPTED collaborators' profile ids; only webinar and class plans have any. */
   collaboratorProfileIds: string[];
 }> {
-  const select = { consultantProfileId: true, organizationId: true } as const;
+  // The expert's verification and a 1:1's switches are re-read under the lock, before any gateway order exists.
+  const select = {
+    expertProfileId: true,
+    organizationId: true,
+    expertProfile: {
+      select: {
+        verificationStatus: true,
+        isAcceptingRequests: true,
+        bookingMode: true,
+      },
+    },
+  } as const;
   const collaborators = {
     where: { status: { in: ["PENDING" as const, "ACCEPTED" as const] } },
-    select: { consultantProfileId: true },
+    select: { expertProfileId: true },
   };
   let plan: {
-    consultantProfileId: string | null;
+    expertProfileId: string | null;
     organizationId: string | null;
-    collaborators?: { consultantProfileId: string }[];
+    collaborators?: { expertProfileId: string }[];
+    expertProfile: {
+      verificationStatus: ExpertVerificationStatus;
+      isAcceptingRequests: boolean;
+      bookingMode: BookingMode;
+    } | null;
   } | null = null;
 
   switch (appointmentType) {
@@ -340,8 +399,8 @@ export async function verifyPlanExistsInsideLock(
         select,
       });
       break;
-    case "SUBSCRIPTION":
-      plan = await tx.subscriptionPlan.findUnique({
+    case "MENTORSHIP":
+      plan = await tx.mentorshipPlan.findUnique({
         where: { id: planId },
         select,
       });
@@ -365,6 +424,11 @@ export async function verifyPlanExistsInsideLock(
       "This plan is no longer available. Please refresh and try again.",
     );
   }
+  assertExpertTakesDirectCheckout(appointmentType, plan.expertProfile);
+  assertExpertVerified(
+    plan.expertProfile,
+    CHECKOUT_LABEL[appointmentType] ?? "This booking",
+  );
   // A seat is sold from the event; the plan the self-booking and related-party
   // rules read must be that event's plan, never a client-chosen one.
   if (appointmentType === "WEBINAR" || appointmentType === "CLASS") {
@@ -388,10 +452,10 @@ export async function verifyPlanExistsInsideLock(
     }
   }
   return {
-    consultantProfileId: plan.consultantProfileId,
+    expertProfileId: plan.expertProfileId,
     organizationId: plan.organizationId,
     collaboratorProfileIds: (plan.collaborators ?? []).map(
-      (c) => c.consultantProfileId,
+      (c) => c.expertProfileId,
     ),
   };
 }

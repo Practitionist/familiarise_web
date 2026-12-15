@@ -2,18 +2,17 @@
  * The attendee side of a host moving a webinar or class session: attendees
  * who already hold another booking at the new time are flagged (never a
  * reason to refuse the move), and every seat bought before the move may leave
- * with a full refund of what is undelivered until the event's `retimeBy`.
+ * with a full refund of what is undelivered until the event's `retimeDeadlineAt`.
  */
 import type { Prisma } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
 import {
   buildCohostCommitmentFilter,
   buildDeadHoldFilter,
-  buildDeadSeatFilter,
   buildOccupiedAppointmentFilter,
   OCCUPYING_OCCURRENCE_WHERE,
+  timeHoldingParticipant,
 } from "@/utils/scheduling-engine/occupancyPolicy";
-import { liveParticipant } from "./participants";
 
 /** The free leave after a move lasts at most this long, and never past the moved session's start. */
 export const RETIME_FREE_LEAVE_MAX_MS = 7 * 24 * 60 * 60 * 1000;
@@ -39,22 +38,27 @@ export function retimeLeaveUntil(now: Date, movedStart: Date): Date {
   );
 }
 
-/** Opens (or lengthens, never shortens) an event's free leave in the mover's transaction. */
+/**
+ * Opens (or lengthens, never shortens) an event's free leave in the mover's
+ * transaction, and returns the leave end the event now stores.
+ */
 export async function extendRetimeLeave(
   tx: Tx,
   kind: "webinar" | "class",
   eventId: string,
   until: Date,
-): Promise<void> {
+): Promise<Date> {
   const where = {
     id: eventId,
-    OR: [{ retimeBy: null }, { retimeBy: { lt: until } }],
+    OR: [{ retimeDeadlineAt: null }, { retimeDeadlineAt: { lt: until } }],
   };
+  const stored = { where: { id: eventId }, select: { retimeDeadlineAt: true } };
   if (kind === "webinar") {
-    await tx.webinar.updateMany({ where, data: { retimeBy: until } });
-  } else {
-    await tx.class.updateMany({ where, data: { retimeBy: until } });
+    await tx.webinar.updateMany({ where, data: { retimeDeadlineAt: until } });
+    return (await tx.webinar.findUnique(stored))?.retimeDeadlineAt ?? until;
   }
+  await tx.class.updateMany({ where, data: { retimeDeadlineAt: until } });
+  return (await tx.class.findUnique(stored))?.retimeDeadlineAt ?? until;
 }
 
 /**
@@ -62,7 +66,7 @@ export async function extendRetimeLeave(
  * fixed number of queries: one over every seat, one per attendee who also hosts.
  */
 export async function attendeeClashes(
-  db: Pick<Tx, "appointment" | "appointmentParticipant" | "consultantProfile">,
+  db: Pick<Tx, "appointment" | "appointmentParticipant" | "expertProfile">,
   appointmentId: string,
   userIds: readonly string[],
   window: { startsAt: Date; endsAt: Date },
@@ -89,14 +93,13 @@ export async function attendeeClashes(
     db.appointmentParticipant.findMany({
       where: {
         userId: { in: [...userIds] },
-        ...liveParticipant(),
-        NOT: buildDeadSeatFilter(now),
+        ...timeHoldingParticipant(now),
         appointment: { AND: elsewhereInWindow },
       },
       select: { userId: true },
       distinct: ["userId"],
     }),
-    db.consultantProfile.findMany({
+    db.expertProfile.findMany({
       where: { userId: { in: [...userIds] } },
       select: { id: true, userId: true },
     }),
@@ -129,7 +132,7 @@ export async function attendeeClashes(
 
 /**
  * Whether a seat bought at `joinedAt` is inside a move's free leave: the event
- * was moved after the purchase and its `retimeBy` has not passed.
+ * was moved after the purchase and its `retimeDeadlineAt` has not passed.
  */
 export async function inRetimeFreeLeave(
   tx: Tx,
@@ -142,13 +145,23 @@ export async function inRetimeFreeLeave(
     kind === "webinar"
       ? await tx.webinar.findUnique({
           where: { id: eventId },
-          select: { retimeBy: true, appointment: { select: { id: true } } },
+          select: {
+            retimeDeadlineAt: true,
+            appointment: { select: { id: true } },
+          },
         })
       : await tx.class.findUnique({
           where: { id: eventId },
-          select: { retimeBy: true, appointment: { select: { id: true } } },
+          select: {
+            retimeDeadlineAt: true,
+            appointment: { select: { id: true } },
+          },
         });
-  if (!event?.retimeBy || event.retimeBy <= now || !event.appointment) {
+  if (
+    !event?.retimeDeadlineAt ||
+    event.retimeDeadlineAt <= now ||
+    !event.appointment
+  ) {
     return false;
   }
   const moved = await tx.appointmentOccurrence.count({

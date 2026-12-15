@@ -12,6 +12,8 @@ This document explains how an org and its plans surface on the public marketplac
 
 The enterprise layer's public-facing footprint is just two things. The first is per-type org-owned plans that opt into the marketplace via `OrgPlanVisibility`; the org's "catalog" is now simply its visible plans rather than a separate model. The second is public org pages for HOST and HYBRID orgs that opt into discovery by setting `Organization.isPublic = true`.
 
+A hosting org can also own and sell digital products (`DigitalProduct.organizationId`, always `PUBLIC`). They are discoverable through `digitalProductDiscoverableWhere()` only while `ENABLE_HOST_ORGS` is on and the org is `ACTIVE` and `canHost`, are listed in the org page's main column and on `/explore/products` with the org named as the seller, and are never listed on an expert's page. See [Digital products](../../digital-products/01-architecture.md), "Ownership".
+
 The standalone `OrganizationPlan` model and the `/catalog` route set were both removed in the #778 elegance pass, because a separate "org catalog" table duplicated the bookable shape of the four per-type plans. The catalog an org exposes is now exactly its `ConsultationPlan`, `SubscriptionPlan`, `WebinarPlan`, and `ClassPlan` rows (those with `organizationId` set) whose `visibility` is public. Do not reintroduce `OrganizationPlan`.
 
 ## Plan visibility (`OrgPlanVisibility`)
@@ -65,7 +67,11 @@ DETAIL pages are reached by primary key, not by listing, and filtered on
 nothing at all, so an `ORG_ONLY` plan was fully readable by anyone holding its
 id and an archived plan still rendered a page with a live booking button.
 `isPlanViewable()` now gates all four. Consultation and subscription detail
-pages were added at the same time, giving all four types parity.
+pages were added at the same time, giving all four types parity. The by-id
+plan APIs apply the same rule: the webinar and class GETs through
+`planDetailResponse`, and the consultation and subscription GETs through
+`canViewPlanDetail`, so an archived or draft plan answers 404 to everyone but
+its expert, who can still preview it.
 
 The second is that `ORG_ONLY` finally has a reader. Narrowing a plan to
 `ORG_ONLY` previously made it invisible to everyone, including the members it
@@ -76,6 +82,19 @@ read that deliberately skips the visibility filter, gated entirely on
 `requireOrgAccess(orgId)` having confirmed membership. It is a panel on an
 existing destination rather than a new nav entry, per
 [ADR 19](../70-design-decisions/19-personal-vs-org-dashboard-split.md).
+
+Both readers also gate on the plan's expert. A plan whose expert is not
+verified, or is deleted (`publicExpertProfileWhere` in
+`lib/profiles/public-profile.ts`), is left out of every public list, the
+`/explore/programs` sections and the member catalog, and its detail page and
+by-id API answer 404 to everyone but that expert. An organisation's invited
+experts are therefore verified by the platform before its members can book
+them; the admin's Members page shows "Waiting for verification" against one
+who is not. Organisation-owned webinar and class plans with no expert are not
+affected. The same rule keeps a collaborator who is not verified off a plan's
+public team list ([collaborator permissions](../../collaborators/02-permissions-and-roles.md)).
+The owner's decision is
+[the unverified-experts decision record](../../decisions/2026-11-21-unverified-experts-cannot-be-booked.md).
 
 ## The two discovery gates, drawn
 
@@ -145,7 +164,7 @@ own (it carries `source = CARD`), so the org tag lives on the
 
 When `canHost = true` and the org has ACTIVE experts, the org's name appears as
 a badge on each expert's marketplace card. The explore query resolves the badge
-by joining `Membership(status = ACTIVE, role = EXPERT)` ordered by
+by joining `OrgMembership(status = ACTIVE, role = EXPERT)` ordered by
 `createdAt ASC` so a multi-org expert surfaces a deterministic primary org. The
 `ConsultantProfile.isIndependent` flag (true when a profile has no active EXPERT
 membership) decides whether the "hosted by &lt;org&gt;" badge renders at all.

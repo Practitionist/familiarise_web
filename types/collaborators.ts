@@ -3,7 +3,7 @@
  */
 
 export interface RevenueSplit {
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   organizationId?: string | null;
   share: number;
   role: string;

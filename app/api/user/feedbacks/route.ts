@@ -1,5 +1,5 @@
 import prisma from "lib/prisma";
-import { UserRole } from "@prisma/client";
+import { PlatformRole } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { notifyFeedbackReceived } from "@/lib/novu";
 import { stageNowAttemptAfter } from "@/lib/novu/stage-then-attempt";
@@ -9,6 +9,9 @@ import { spamLimiter, applyRateLimit } from "@/lib/rate-limit";
 import { getSession } from "@/lib/auth-server";
 import { supportError } from "@/lib/api/support-http";
 import { assertBodySize } from "@/lib/validation/limits";
+import { reportSentryError } from "@/lib/observability/report";
+import { readJsonBody } from "@/lib/api/parse";
+import { PLATFORM_FEEDBACK_CATEGORY_LABEL } from "@/lib/labels/session-labels";
 export async function GET() {
   try {
     const session = await getSession();
@@ -30,7 +33,11 @@ export async function GET() {
 
     return NextResponse.json(feedbacks);
   } catch (error) {
-    console.error("Error fetching feedbacks:", error);
+    reportSentryError(error, {
+      subsystem: "feedback",
+      op: "feedback.list",
+      expected: false,
+    });
     return NextResponse.json(
       {
         error: "An unexpected error occurred while fetching your feedback",
@@ -61,7 +68,9 @@ export async function POST(req: NextRequest) {
     const tooLarge = assertBodySize(req);
     if (tooLarge) return tooLarge;
 
-    const body = await req.json();
+    const read = await readJsonBody(req);
+    if (read.error) return read.error;
+    const body = read.body;
     const result = CreateFeedbackSchema.safeParse(body);
     if (!result.success) {
       return supportError({
@@ -91,13 +100,13 @@ export async function POST(req: NextRequest) {
       const feedbackPayload = {
         feedbackId: feedback.id,
         userName: session.user.name || "Someone",
-        category: feedback.category || undefined,
+        category: PLATFORM_FEEDBACK_CATEGORY_LABEL[feedback.category],
         message: feedback.description || feedback.title || "New feedback",
       };
       const results = await Promise.all(
         adminUsers.map((u) => {
           const queue =
-            u.role === UserRole.ADMIN
+            u.role === PlatformRole.ADMIN
               ? "/dashboard/admin/feedback"
               : "/dashboard/staff/feedback";
           return notifyFeedbackReceived(
@@ -115,7 +124,11 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(feedback, { status: 201 });
   } catch (error) {
-    console.error("Error creating feedback:", error);
+    reportSentryError(error, {
+      subsystem: "feedback",
+      op: "feedback.create",
+      expected: false,
+    });
     return NextResponse.json(
       {
         error: "An unexpected error occurred while submitting your feedback",

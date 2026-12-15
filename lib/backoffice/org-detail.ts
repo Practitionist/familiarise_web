@@ -1,13 +1,20 @@
-import prisma from "@/lib/prisma";
+import { ORG_OWNER_WHERE } from "@/lib/backoffice/org-list";
+import { OVERDUE_ORG_INVOICE_WHERE } from "@/lib/backoffice/queue-predicates";
+import { toPlain } from "@/lib/data/serialize";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { isWalletFrozen } from "@/lib/payments/wallet-freeze";
+import prisma from "@/lib/prisma";
 import { providerDomains } from "@/lib/sso/domains";
 
 /**
- * #1527 — the back-office org detail: identity, KYB/GST satellites, billing
- * account and its wallet-freeze state, and its SSO providers. Sequential reads (PG_POOL_MAX=1).
+ * The organisation page's header and Overview: identity, owner, KYB and GST
+ * facts, the billing account with its wallet balance and freeze, the counts
+ * behind the tab labels, and the SSO providers. The list tabs are read on
+ * selection (lib/backoffice/org-sections.ts).
  */
 export async function readOrgDetail(orgId: string) {
-  const org = await prisma.organization.findUnique({
+  const found = await prisma.organization.findUnique({
+    relationLoadStrategy: "join",
     where: { id: orgId },
     select: {
       id: true,
@@ -33,12 +40,34 @@ export async function readOrgDetail(orgId: string) {
         },
       },
       kybVerification: { select: { kybVerifiedAt: true } },
-      billingAccount: { select: { id: true, fundingSource: true } },
+      billingAccount: {
+        select: {
+          id: true,
+          fundingSource: true,
+          walletBalancePaise: true,
+        },
+      },
       ssoSettings: { select: { enforceSSO: true } },
-      _count: { select: { memberships: true, contracts: true } },
+      // The longest-standing active owner, as the list names it.
+      orgMemberships: {
+        where: ORG_OWNER_WHERE,
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        take: 1,
+        select: {
+          user: { select: { id: true, name: true, email: true, role: true } },
+        },
+      },
+      _count: {
+        select: {
+          orgMemberships: true,
+          contracts: true,
+          invoices: { where: OVERDUE_ORG_INVOICE_WHERE },
+        },
+      },
     },
   });
-  if (!org) return null;
+  if (!found) return null;
+  const { orgMemberships, _count, ...org } = found;
   const walletFrozen = org.billingAccount
     ? await isWalletFrozen(prisma, org.billingAccount.id)
     : false;
@@ -68,41 +97,21 @@ export async function readOrgDetail(orgId: string) {
       verifiedDomains.has(d),
     ),
   }));
-  return { ...org, walletFrozen, ssoProviders };
+  // toPlain: the page hands this to client components.
+  return toPlain({
+    ...org,
+    // The account stores no currency; the wallet balance goes out naming it.
+    billingAccount:
+      org.billingAccount && withSettlementCurrency(org.billingAccount),
+    owner: orgMemberships.at(0)?.user ?? null,
+    counts: {
+      members: _count.orgMemberships,
+      contracts: _count.contracts,
+      overdueInvoices: _count.invoices,
+    },
+    walletFrozen,
+    ssoProviders,
+  });
 }
 
 export type OrgDetail = NonNullable<Awaited<ReturnType<typeof readOrgDetail>>>;
-
-/** Providers waiting for staff approval, oldest first, across every org. */
-export async function readPendingSsoApprovals() {
-  const rows = await prisma.ssoProvider.findMany({
-    where: { domainVerified: false, organizationId: { not: null } },
-    select: {
-      providerId: true,
-      issuer: true,
-      domain: true,
-      createdAt: true,
-      organization: { select: { id: true, name: true } },
-    },
-    orderBy: { createdAt: "asc" },
-    take: 50,
-  });
-  return rows.flatMap((r) =>
-    r.organization
-      ? [
-          {
-            providerId: r.providerId,
-            issuer: r.issuer,
-            domains: providerDomains(r.domain),
-            submittedAt: r.createdAt.toISOString(),
-            orgId: r.organization.id,
-            orgName: r.organization.name,
-          },
-        ]
-      : [],
-  );
-}
-
-export type PendingSsoApproval = Awaited<
-  ReturnType<typeof readPendingSsoApprovals>
->[number];

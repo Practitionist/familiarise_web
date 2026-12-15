@@ -3,6 +3,7 @@
  * the one-sentence summary, the pinned allocate link and the primary's title.
  * No React here so the copy can be pinned without mounting Radix.
  */
+import { planTypeWord } from "@/lib/labels/plan-labels";
 import type { SlotConflictResult } from "@/utils/scheduling-engine/types";
 import { CONFLICT_WITH } from "@/lib/booking/validate-conflict-view";
 
@@ -52,7 +53,7 @@ export function verdictFor(
     if (appointmentId) {
       return {
         kind: "conflict",
-        existing: `your ${type.toLowerCase()} at this time`,
+        existing: `your ${planTypeWord(type)} at this time`,
         appointmentId,
       };
     }

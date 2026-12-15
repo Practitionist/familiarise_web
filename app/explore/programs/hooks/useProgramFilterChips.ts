@@ -2,10 +2,8 @@
 
 import { useCallback, useMemo } from "react";
 import type { ActiveFilter } from "../components/FilterChips";
-import type {
-  ProgramFilters,
-  TopicWithCount,
-} from "@/lib/explore/programs";
+import type { ProgramFilters, TopicWithCount } from "@/lib/explore/programs";
+import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
 
 /**
  * Structured chip key. Replaces the old `topic-${id}` string encoding so
@@ -16,7 +14,6 @@ type ProgramChipKey =
   | { kind: "topic"; id: string }
   | { kind: "language" }
   | { kind: "price" }
-  | { kind: "sort" }
   | { kind: "level" }
   | { kind: "search" };
 
@@ -43,7 +40,6 @@ function decodeChipKey(encoded: string): ProgramChipKey | null {
   switch (encoded) {
     case "language":
     case "price":
-    case "sort":
     case "level":
     case "search":
       return { kind: encoded };
@@ -52,23 +48,11 @@ function decodeChipKey(encoded: string): ProgramChipKey | null {
   }
 }
 
-const SORT_LABELS: Record<string, string> = {
-  trending: "Most Popular",
-  newest: "Newest",
-  "price-asc": "Price Low-High",
-  "price-desc": "Price High-Low",
-  "title-asc": "Title A-Z",
-  "title-desc": "Title Z-A",
-};
-
 interface UseProgramFilterChipsArgs {
   filters: ProgramFilters;
   topics: TopicWithCount[];
   selectedLevel: string;
   searchTerm: string;
-  /** `useCurrency().formatPrice` takes paise (smallest currency unit) —
-   *  it divides by 100 internally for display. */
-  formatPrice: (amountInPaise: number) => string;
   updateFilters: (partial: Partial<ProgramFilters>) => void;
   setSelectedLevel: (level: string) => void;
   /** Reset both the debounced searchTerm and the input-controlled value. */
@@ -87,7 +71,6 @@ export function useProgramFilterChips({
   topics,
   selectedLevel,
   searchTerm,
-  formatPrice,
   updateFilters,
   setSelectedLevel,
   clearSearch,
@@ -124,20 +107,12 @@ export function useProgramFilterChips({
         min === 0 && max === 0
           ? "Free"
           : max === undefined
-            ? `${formatPrice(min)}+`
-            : `${formatPrice(min)} - ${formatPrice(max)}`;
+            ? `${formatCurrencyAmountDroppingZeroFraction(min, "INR")}+`
+            : `${formatCurrencyAmountDroppingZeroFraction(min, "INR")} - ${formatCurrencyAmountDroppingZeroFraction(max, "INR")}`;
       out.push({
         key: encodeChipKey({ kind: "price" }),
         label: "Price",
         value: label,
-      });
-    }
-
-    if (filters.sort) {
-      out.push({
-        key: encodeChipKey({ kind: "sort" }),
-        label: "Sort",
-        value: SORT_LABELS[filters.sort] || filters.sort,
       });
     }
 
@@ -158,7 +133,7 @@ export function useProgramFilterChips({
     }
 
     return out;
-  }, [filters, topics, selectedLevel, searchTerm, formatPrice]);
+  }, [filters, topics, selectedLevel, searchTerm]);
 
   const removeChip = useCallback(
     (encodedKey: string) => {
@@ -176,9 +151,6 @@ export function useProgramFilterChips({
           return;
         case "price":
           updateFilters({ minPrice: undefined, maxPrice: undefined });
-          return;
-        case "sort":
-          updateFilters({ sort: undefined });
           return;
         case "level":
           setSelectedLevel("all");

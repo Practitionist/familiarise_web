@@ -4,15 +4,18 @@ import { AppointmentDetailClient } from "@/components/appointments/detail/Appoin
 import { CONSULTANT_JOIN_WINDOW_MS } from "@/lib/appointments/occurrences";
 import type { TAppointment } from "@/types/appointment";
 import { useConsultantAppointmentsAdapter } from "../ConsultantAppointmentsAdapter";
-import {
-  getParticipantManagementUrl,
-  supportsParticipantManagement,
-} from "../utils/participantHelpers";
+import { getParticipantManagementUrl } from "../utils/participantHelpers";
 
 export default function DetailPageClient({
   consultantId,
   appointmentId,
-}: Readonly<{ consultantId: string; appointmentId: string }>) {
+  operatorView,
+}: Readonly<{
+  consultantId: string;
+  appointmentId: string;
+  /** Staff viewing this expert's booking. */
+  operatorView: boolean;
+}>) {
   const adapter = useConsultantAppointmentsAdapter(consultantId);
 
   return (
@@ -24,15 +27,14 @@ export default function DetailPageClient({
       supportRequestsBase={`/dashboard/consultant/${consultantId}/support/requests`}
       joinWindowMs={CONSULTANT_JOIN_WINDOW_MS}
       consultantId={consultantId}
+      operatorView={operatorView}
       resourceHrefs={{
         documents: `/dashboard/consultant/${consultantId}/appointments/${appointmentId}/documents`,
         recordings: `/dashboard/consultant/${consultantId}/appointments/${appointmentId}/recordings`,
       }}
       participantsHref={(detail) => {
         const appointment = detail.appointment as unknown as TAppointment;
-        return supportsParticipantManagement(appointment)
-          ? getParticipantManagementUrl(appointment, consultantId)
-          : null;
+        return getParticipantManagementUrl(appointment, consultantId);
       }}
     />
   );

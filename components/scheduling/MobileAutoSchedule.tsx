@@ -40,6 +40,7 @@ export function MobileAutoSchedule({
   const run = async () => {
     setBusy(true);
     setRefusal(null);
+    // Random v4, not newId(): an idempotency key.
     attemptKeyRef.current ??= globalThis.crypto.randomUUID();
     try {
       const response = await AllocationService.allocateSlots(

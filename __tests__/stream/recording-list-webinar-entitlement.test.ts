@@ -4,6 +4,7 @@
 
 const mockFindMany = jest.fn();
 const mockCount = jest.fn();
+jest.mock("server-only", () => ({}));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -58,6 +59,7 @@ describe("listRecordingsScoped: plan-wide webinar recordings", () => {
     expect(seat).toEqual({
       userId: "u-1",
       status: { in: LIVE_PARTICIPANT_STATUSES },
+      role: { not: "COLLABORATOR" },
     });
     expect(LIVE_PARTICIPANT_STATUSES).not.toContain("REFUNDED");
   });

@@ -4,12 +4,13 @@
  * Note: Disputes are primarily created via webhooks when payment gateways notify us
  */
 
-import { UserRole } from "@prisma/client";
+import { PlatformRole } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
 import { applyRateLimit, moneyOpsLimiter } from "@/lib/rate-limit";
 import {
-  evidenceDeadlinePassed,
+  evidenceRefusal,
+  type EvidenceRefusalCode,
   isLegalDisputeTransition,
   mapDisputeStatus,
 } from "@/lib/payments/dispute-status";
@@ -31,6 +32,7 @@ import { z } from "zod";
 import { getSession } from "@/lib/auth-server";
 import type { Session } from "@/lib/auth";
 import * as Sentry from "@sentry/nextjs";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 // ============================================================================
 // GET /api/payments/disputes - List Disputes
 // ============================================================================
@@ -102,7 +104,7 @@ export async function GET(req: NextRequest) {
     }
     const limit = parsedLimit.data;
 
-    const callerRole = z.nativeEnum(UserRole).safeParse(session.user.role);
+    const callerRole = z.nativeEnum(PlatformRole).safeParse(session.user.role);
     const canManageDisputes =
       callerRole.success &&
       hasBackofficePermission(callerRole.data, "disputes.manage");
@@ -131,16 +133,16 @@ export async function GET(req: NextRequest) {
         id: d.id,
         disputeId: d.disputeId,
         amount: d.amountPaise,
-        currency: d.currency,
+        currency: SETTLEMENT_CURRENCY,
         status: d.status,
         reason: d.reason,
         gateway: d.paymentGateway,
-        dueBy: d.dueBy,
+        dueAt: d.dueAt,
         isChargeRefundable: d.isChargeRefundable,
         createdAt: d.createdAt,
         payment: {
           id: d.payment.id,
-          amount: d.payment.amount,
+          amountPaise: d.payment.amountPaise,
           user: d.payment.user,
           appointment: d.payment.appointment,
         },
@@ -185,7 +187,25 @@ type EvidenceDispute = {
   disputeId: string;
   status: DisputeStatus;
   paymentGateway: string;
-  dueBy: Date | null;
+  dueAt: Date | null;
+};
+
+const EVIDENCE_REFUSALS: Record<
+  EvidenceRefusalCode,
+  { message: string; status: number }
+> = {
+  NOT_RAZORPAY: {
+    message: "This form contests Razorpay disputes only.",
+    status: 400,
+  },
+  EVIDENCE_DEADLINE_PASSED: {
+    message: "The evidence deadline for this dispute has passed.",
+    status: 410,
+  },
+  DISPUTE_NOT_OPEN: {
+    message: "Razorpay only takes evidence on an open dispute.",
+    status: 409,
+  },
 };
 
 /** Razorpay takes evidence only on an `open` dispute, before its deadline. */
@@ -197,37 +217,16 @@ async function openRazorpayDispute(id: string): Promise<EvidenceDispute> {
       disputeId: true,
       status: true,
       paymentGateway: true,
-      dueBy: true,
+      dueAt: true,
     },
   });
   if (!dispute) {
     throw new OpsRefusal("DISPUTE_NOT_FOUND", "Dispute not found.", 404);
   }
-  if (dispute.paymentGateway !== "RAZORPAY") {
-    throw new OpsRefusal(
-      "NOT_RAZORPAY",
-      "This form contests Razorpay disputes only.",
-      400,
-    );
-  }
-  if (
-    evidenceDeadlinePassed({
-      status: dispute.status,
-      dueBy: dispute.dueBy,
-      nowMs: Date.now(),
-    })
-  ) {
-    throw new OpsRefusal(
-      "EVIDENCE_DEADLINE_PASSED",
-      "The evidence deadline for this dispute has passed.",
-      410,
-    );
-  }
-  if (dispute.status !== "NEEDS_RESPONSE") {
-    throw new OpsRefusal(
-      "DISPUTE_NOT_OPEN",
-      "Razorpay only takes evidence on an open dispute.",
-    );
+  const refusal = evidenceRefusal(dispute, Date.now());
+  if (refusal) {
+    const { message, status } = EVIDENCE_REFUSALS[refusal];
+    throw new OpsRefusal(refusal, message, status);
   }
   return dispute;
 }

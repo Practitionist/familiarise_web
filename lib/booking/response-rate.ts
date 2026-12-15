@@ -72,7 +72,7 @@ export async function getConsultantResponseRate(
       entity: {
         in: [
           BookingHistoryEntity.CONSULTATION,
-          BookingHistoryEntity.SUBSCRIPTION,
+          BookingHistoryEntity.MENTORSHIP,
         ],
       },
       fromStatus: "PENDING",
@@ -83,8 +83,16 @@ export async function getConsultantResponseRate(
         // dashboard's, so it must not move the number shown beside its rows.
         organizationId: null,
         OR: [
-          { consultation: { consultationPlan: { consultantProfileId } } },
-          { subscription: { subscriptionPlan: { consultantProfileId } } },
+          {
+            consultation: {
+              consultationPlan: { expertProfileId: consultantProfileId },
+            },
+          },
+          {
+            mentorship: {
+              mentorshipPlan: { expertProfileId: consultantProfileId },
+            },
+          },
         ],
       },
     },

@@ -14,32 +14,18 @@
  * and a changed marker answers 200 with a different tag.
  */
 
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    $queryRaw: jest.fn(),
-    consultantProfile: { findUnique: jest.fn(), count: jest.fn() },
-    appointment: { findMany: jest.fn() },
-    membership: { findFirst: jest.fn() },
-  },
-}));
-
-jest.mock("../../lib/auth-server", () => ({
-  __esModule: true,
-  getSession: jest.fn(async () => null),
-}));
-
+import "../fixtures/availability-grid-edges";
 import { NextRequest } from "next/server";
 import { GET } from "../../app/api/scheduling/availability-with-allocation/[consultantId]/route";
 import prisma from "@/lib/prisma";
 
-const CONSULTANT_ID = "consultant-1";
+const CONSULTANT_ID = "0193a8b2-5c4e-7abc-8def-00000000c0de";
 const URL_BASE = `https://x.test/api/scheduling/availability-with-allocation/${CONSULTANT_ID}`;
 const QUERY =
   "startDateInUtc=2026-09-07T00:00:00.000Z&endDateInUtc=2026-09-14T00:00:00.000Z&timezone=UTC";
 
 const mockedMarker = prisma.$queryRaw as unknown as jest.Mock;
-const mockedProfile = prisma.consultantProfile.findUnique as jest.Mock;
+const mockedProfile = prisma.expertProfile.findUnique as jest.Mock;
 const mockedAppointments = prisma.appointment.findMany as jest.Mock;
 
 function marker(overrides: Record<string, Date | number | null> = {}) {
@@ -88,6 +74,8 @@ describe("availability grid conditional GET", () => {
     const etag = res.headers.get("ETag");
     expect(etag).toMatch(/^"[A-Za-z0-9_-]+"$/);
     expect(res.headers.get("Cache-Control")).toBe("private, max-age=30");
+    // The body depends on who is signed in, so a stored copy is per cookie.
+    expect(res.headers.get("Vary")).toBe("Cookie");
     expect(mockedProfile).toHaveBeenCalledTimes(1);
   });
 
@@ -103,6 +91,7 @@ describe("availability grid conditional GET", () => {
     expect(second.status).toBe(304);
     expect(second.headers.get("ETag")).toBe(etag);
     expect(second.headers.get("Cache-Control")).toBe("private, max-age=30");
+    expect(second.headers.get("Vary")).toBe("Cookie");
     // The whole point: no availability read, no occupancy read.
     expect(mockedProfile).not.toHaveBeenCalled();
     expect(mockedAppointments).not.toHaveBeenCalled();
@@ -138,6 +127,21 @@ describe("availability grid conditional GET", () => {
       ]),
     );
     mockedMarker.mockResolvedValue(marker({ slotRowCount: 1 }));
+
+    const second = await GET(request(etag), { params });
+    expect(second.status).toBe(200);
+    expect(second.headers.get("ETag")).not.toBe(etag);
+  });
+
+  it("answers 200 when only a seat row moved: a free seat left or taken back", async () => {
+    const first = await GET(request(), { params });
+    const etag = first.headers.get("ETag") as string;
+    const statement = (mockedMarker.mock.calls[0][0] as string[]).join("?");
+    expect(statement).toContain('AS "participantsUpdatedAt"');
+
+    mockedMarker.mockResolvedValue(
+      marker({ participantsUpdatedAt: new Date("2026-09-02T09:30:00.000Z") }),
+    );
 
     const second = await GET(request(etag), { params });
     expect(second.status).toBe(200);

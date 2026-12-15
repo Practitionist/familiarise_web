@@ -9,7 +9,7 @@ jest.mock("@sentry/nextjs", () => ({
 jest.mock("../../lib/auth-server", () => ({
   __esModule: true,
   getSession: jest.fn(async () => ({
-    user: { id: "host-1", consultantProfileId: "cp-1" },
+    user: { id: "host-1", expertProfileId: "cp-1" },
   })),
 }));
 jest.mock("../../lib/stream/recording-service", () => ({
@@ -37,7 +37,7 @@ jest.mock("../../lib/prisma", () => ({
       update: jest.fn(),
       updateMany: jest.fn(async () => ({ count: 1 })),
     },
-    consultantProfile: { findUnique: jest.fn(async () => ({ id: "cp-1" })) },
+    expertProfile: { findUnique: jest.fn(async () => ({ id: "cp-1" })) },
   },
 }));
 
@@ -61,12 +61,24 @@ describe("recording start/stop reverts", () => {
       id: "m-1",
       streamCallId: "occurrence-1",
       isRecording: false,
-      occurrence: { appointment: {} },
+      endedAt: null,
+      occurrence: {
+        completionStatus: "SCHEDULED",
+        outcome: null,
+        deletedAt: null,
+        appointment: {},
+      },
     });
 
     const res = await start(post("/api/stream/recordings/start"));
 
     expect(res.status).toBe(502);
+    // The claim itself refuses an ended or classified room.
+    expect(updateMany.mock.calls[0][0].where).toMatchObject({
+      isRecording: false,
+      endedAt: null,
+      occurrence: { completionStatus: "SCHEDULED", outcome: null },
+    });
     const claimedAt = updateMany.mock.calls[0][0].data.recordingStartedAt;
     expect(updateMany).toHaveBeenLastCalledWith({
       where: {

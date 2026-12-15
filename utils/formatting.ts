@@ -5,7 +5,7 @@
  * Falls back to "en-IN" for unlisted currencies since 90%+ of our
  * users are Indian — Intl handles the currency symbol regardless of locale.
  */
-export const CURRENCY_LOCALE_MAP: Record<string, string> = {
+const CURRENCY_LOCALE_MAP: Record<string, string> = {
   INR: "en-IN",
   USD: "en-US",
   EUR: "de-DE",
@@ -98,18 +98,39 @@ export function formatCurrencyAmount(
   return format.format(amountInSmallestUnit / divisor);
 }
 
+/**
+ * `formatCurrencyAmount` without a zero fraction, for browse prices: 150000
+ * paise reads "₹1,500" and 149950 reads "₹1,499.50". It never rounds. Money
+ * statements (checkout, payments, refunds, invoices) keep `formatCurrencyAmount`.
+ */
+export function formatCurrencyAmountDroppingZeroFraction(
+  amountInSmallestUnit: number,
+  currency: string,
+): string {
+  const divisor = getCurrencyDivisor(currency);
+  const { format } = currencyFormatter(
+    currency,
+    amountInSmallestUnit % divisor === 0,
+  );
+  return format.format(amountInSmallestUnit / divisor);
+}
+
 /** The one place the subunit and locale rules for a currency are resolved. */
-function currencyFormatter(currency: string): {
+function currencyFormatter(
+  currency: string,
+  wholeUnits = false,
+): {
   format: Intl.NumberFormat;
   divisor: number;
 } {
   const upper = currency.toUpperCase();
   const locale = CURRENCY_LOCALE_MAP[upper] || "en-IN";
-  const fractionDigits = ZERO_DECIMAL_CURRENCIES.has(upper)
-    ? 0
-    : THREE_DECIMAL_CURRENCIES.has(upper)
-      ? 3
-      : 2;
+  const fractionDigits =
+    wholeUnits || ZERO_DECIMAL_CURRENCIES.has(upper)
+      ? 0
+      : THREE_DECIMAL_CURRENCIES.has(upper)
+        ? 3
+        : 2;
 
   return {
     format: new Intl.NumberFormat(locale, {

@@ -3,13 +3,13 @@
  */
 
 // Invariant: the consultant Home read fetches only what Home renders, keeps at
-// most poolLimit() reads in flight (2 on a one-connection pool), and draws
+// most poolLimit() reads in flight (1 on a one-connection pool), and draws
 // "this month" on the consultant's own clock.
 
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantProfile: { findUnique: jest.fn() },
+    expertProfile: { findUnique: jest.fn() },
     appointmentOccurrence: {
       findMany: jest.fn(),
       count: jest.fn(),
@@ -17,14 +17,15 @@ jest.mock("../../lib/prisma", () => ({
     },
     appointment: { findMany: jest.fn() },
     consultation: { findMany: jest.fn(), count: jest.fn() },
-    subscription: { findMany: jest.fn(), count: jest.fn() },
+    mentorship: { findMany: jest.fn(), count: jest.fn() },
     trial: { count: jest.fn(), groupBy: jest.fn() },
-    consultantEarnings: {
+    expertEarnings: {
       count: jest.fn(),
       groupBy: jest.fn(),
       aggregate: jest.fn(),
     },
-    consultantReview: { aggregate: jest.fn() },
+    expertReview: { aggregate: jest.fn(), count: jest.fn() },
+    collaborator: { count: jest.fn() },
     rescheduleRequest: { findMany: jest.fn() },
     appointmentDocument: { count: jest.fn() },
     bookingStatusHistory: { findMany: jest.fn() },
@@ -51,28 +52,63 @@ function slow<T>(value: T) {
   });
 }
 
+/** A verified, fully configured expert: the setup checklist has nothing left. */
+const SET_UP_PROFILE = {
+  description: "A".repeat(40),
+  headline: "Senior engineer and mentor",
+  experience: 8,
+  verificationStatus: "VERIFIED",
+  scheduleType: "WEEKLY",
+  taxInfo: {
+    panLast4: "1234",
+    panHolderName: "Asha Rao",
+    gstin: null,
+    taxEntityType: "INDIVIDUAL",
+    isIndianResident: true,
+  },
+  payoutAccounts: [{ isVerified: true, nameCheck: "MATCHED" }],
+  _count: {
+    subDomains: 1,
+    tags: 0,
+    availabilityWindowsWeekly: 3,
+    availabilityWindowsCustom: 0,
+    consultationPlans: 1,
+    mentorshipPlans: 0,
+    webinarPlans: 0,
+    classPlans: 0,
+    digitalProducts: 0,
+  },
+};
+const SET_UP_USER = {
+  image: "x.png",
+  profileDisplayImage: null,
+  _count: { workExperiences: 1 },
+};
+
 const ORIGINAL_POOL = process.env.PG_POOL_MAX;
 beforeEach(() => {
   inFlight = 0;
   peak = 0;
   process.env.PG_POOL_MAX = "1";
   const values: Record<string, Record<string, unknown>> = {
-    consultantProfile: {
+    expertProfile: {
       findUnique: {
         publishedRatingOneToOne: null,
         publishedRatingGroup: null,
         ratedClientsOneToOne: 0,
         ratedEventsGroup: 0,
-        user: { timezone: "Asia/Kolkata" },
+        ...SET_UP_PROFILE,
+        user: { timezone: "Asia/Kolkata", ...SET_UP_USER },
       },
     },
     appointmentOccurrence: { findMany: [], count: 3, groupBy: [] },
     appointment: { findMany: [] },
     consultation: { findMany: [], count: 1 },
-    subscription: { findMany: [], count: 0 },
+    mentorship: { findMany: [], count: 0 },
     trial: { count: 0, groupBy: [] },
-    consultantEarnings: { count: 0, groupBy: [], aggregate: {} },
-    consultantReview: { aggregate: {} },
+    expertEarnings: { count: 0, groupBy: [], aggregate: {} },
+    expertReview: { aggregate: {}, count: 2 },
+    collaborator: { count: 1 },
     rescheduleRequest: { findMany: [] },
     appointmentDocument: { count: 0 },
     bookingStatusHistory: { findMany: [] },
@@ -104,23 +140,39 @@ describe("consultant Home loader", () => {
     ]);
     // The requests number rides NeedsYou: the badge's own count.
     expect(payload.needsYou?.requestsToAnswer).toBe(1);
+    expect(payload.needsYou?.collabInvites).toBe(1);
+    expect(payload.needsYou?.reviewsToReply).toBe(2);
+  });
+
+  it("adds the setup checklist only while a step is open", async () => {
+    const incomplete = {
+      ...SET_UP_PROFILE,
+      verificationStatus: "UNDER_REVIEW",
+    };
+    m.expertProfile.findUnique = slow({
+      ...incomplete,
+      user: { timezone: "Asia/Kolkata", ...SET_UP_USER },
+    });
+    const payload = await getConsultantDashboard("cp-1", NOW);
+    expect(
+      payload.firstRun?.steps.filter((s) => !s.done).map((s) => s.key),
+    ).toEqual(["verify"]);
   });
 
   it("never runs the reads nobody renders", async () => {
     await getConsultantDashboard("cp-1", NOW);
-    expect(m.consultantReview.aggregate).not.toHaveBeenCalled();
-    expect(m.consultantEarnings.aggregate).not.toHaveBeenCalled();
+    expect(m.expertReview.aggregate).not.toHaveBeenCalled();
+    expect(m.expertEarnings.aggregate).not.toHaveBeenCalled();
     expect(m.trial.groupBy).not.toHaveBeenCalled();
     expect(m.appointmentOccurrence.groupBy).not.toHaveBeenCalled();
     expect(m.consultation.findMany).not.toHaveBeenCalled();
-    expect(m.subscription.findMany).not.toHaveBeenCalled();
+    expect(m.mentorship.findMany).not.toHaveBeenCalled();
     expect(m.appointment.findMany).not.toHaveBeenCalled();
   });
 
-  it("keeps at most two reads in flight on a one-connection pool", async () => {
+  it("keeps one read in flight on a one-connection pool", async () => {
     await getConsultantDashboard("cp-1", NOW);
-    expect(peak).toBeGreaterThan(0);
-    expect(peak).toBeLessThanOrEqual(2);
+    expect(peak).toBe(1);
   });
 
   it("counts this month's sessions from the 1st in the consultant's zone", async () => {

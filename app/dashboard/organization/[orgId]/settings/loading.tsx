@@ -1,4 +1,4 @@
-import { SettingsSkeleton } from "@/components/dashboard/DashboardSkeletons";
+import { SettingsBodySkeleton } from "@/components/dashboard/DashboardSkeletons";
 export default function Loading() {
-  return <SettingsSkeleton />;
+  return <SettingsBodySkeleton />;
 }

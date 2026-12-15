@@ -27,28 +27,28 @@ describe("selectFallbackOrgMembership", () => {
   });
 
   it("returns the only membership", () => {
-    const only = m("org-1", "acme", "LEARNER");
+    const only = m("org-1", "acme", "MEMBER");
     expect(selectFallbackOrgMembership([only])).toBe(only);
   });
 
   it("prefers the highest-ranked role regardless of array order", () => {
-    const learner = m("org-learner", "zebra", "LEARNER");
-    const owner = m("org-owner", "acme", "OWNER");
-    const expert = m("org-expert", "acme", "EXPERT");
-    expect(selectFallbackOrgMembership([learner, expert, owner])).toBe(owner);
-    expect(selectFallbackOrgMembership([owner, learner])).toBe(owner);
-    expect(selectFallbackOrgMembership([learner, expert])).toBe(expert);
+    const member = m("org-member", "acme", "MEMBER");
+    const owner = m("org-owner", "zebra", "OWNER");
+    const support = m("org-support", "zebra", "SUPPORT");
+    expect(selectFallbackOrgMembership([member, support, owner])).toBe(owner);
+    expect(selectFallbackOrgMembership([owner, member])).toBe(owner);
+    expect(selectFallbackOrgMembership([member, support])).toBe(support);
   });
 
   it("breaks rank ties by slug ascending (stable across logins)", () => {
-    const b = m("org-b", "bravo", "LEARNER");
-    const a = m("org-a", "alpha", "LEARNER");
+    const b = m("org-b", "bravo", "MEMBER");
+    const a = m("org-a", "alpha", "MEMBER");
     expect(selectFallbackOrgMembership([b, a])).toBe(a);
     expect(selectFallbackOrgMembership([a, b])).toBe(a);
   });
 
   it("sends unknown roles to the back without throwing", () => {
-    const known = m("org-1", "acme", "LEARNER");
+    const known = m("org-1", "acme", "MEMBER");
     const strange = m("org-2", "acme", "FUTURE_ROLE");
     expect(selectFallbackOrgMembership([strange, known])).toBe(known);
   });

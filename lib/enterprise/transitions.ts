@@ -62,9 +62,9 @@ export class IllegalTransitionError extends Error {
 /** In-tx OrgAuditLog row, written only after the CAS succeeds. */
 interface AuditSpec {
   organizationId: string;
-  actorMembershipId: string | null;
+  actorOrgMembershipId: string | null;
   /** The member the row is about, so it shows on their timeline. */
-  targetMembershipId?: string | null;
+  targetOrgMembershipId?: string | null;
   category: OrgAuditCategory;
   action: string;
   description: string;
@@ -198,7 +198,7 @@ export const ASSIGNMENT_ALLOWED_FROM: Record<
   CANCELLED: ["ACTIVE", "PAUSED"],
 };
 
-//////////////////////////////////////////////////// Membership ////////////////////////////////////////////////////
+//////////////////////////////////////////////////// OrgMembership ////////////////////////////////////////////////////
 
 // ERASED is the DPDP §12 tombstone — reachable from everything, including
 // REMOVED. REMOVED leaves only to ERASED, or to ACTIVE when the person
@@ -212,19 +212,19 @@ export const MEMBER_ALLOWED_FROM: Record<MemberStatus, MemberStatus[]> = {
 };
 
 export async function transitionMembership(
-  tx: Pick<Tx, "membership" | "orgAuditLog">,
+  tx: Pick<Tx, "orgMembership" | "orgAuditLog">,
   args: TransitionArgs<
     MemberStatus,
-    Omit<Prisma.MembershipUncheckedUpdateManyInput, "status">
+    Omit<Prisma.OrgMembershipUncheckedUpdateManyInput, "status">
   >,
 ): Promise<void> {
-  const res = await tx.membership.updateMany({
+  const res = await tx.orgMembership.updateMany({
     where: { ...args.where, status: { in: MEMBER_ALLOWED_FROM[args.to] } },
     data: { status: args.to, ...args.data },
   });
   await finalize(
     tx,
-    "Membership",
+    "OrgMembership",
     args.to,
     res.count,
     args.audit,

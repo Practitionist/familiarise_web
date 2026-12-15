@@ -8,8 +8,12 @@
  * it (see the v2 money-safety rule); staleness would mislead a learner about
  * what they owe.
  */
+import type { AppointmentsType } from "@prisma/client";
 import prisma from "@/lib/prisma";
-import { liveParticipant } from "@/lib/booking/participants";
+import {
+  liveParticipant,
+  NOT_COLLABORATOR_ROW,
+} from "@/lib/booking/participants";
 import { toPlain } from "@/lib/data/serialize";
 // #1270 — the shared learner window, not a local copy of its value. Real join
 // (Stream client) lives on the consultee dashboard; the page links there, so
@@ -18,7 +22,7 @@ import { CONSULTEE_JOIN_WINDOW_MS } from "@/lib/appointments/occurrences";
 
 interface UpcomingSession {
   id: string;
-  type: string;
+  type: AppointmentsType;
   title: string;
   startsAt: Date;
   joinable: boolean;
@@ -26,18 +30,18 @@ interface UpcomingSession {
 
 export async function getMyProgramData(params: {
   orgId: string;
-  membershipId: string;
+  orgMembershipId: string;
   userId: string;
-  consulteeProfileId: string | null;
+  learnerProfileId: string | null;
 }) {
-  const { orgId, membershipId, userId, consulteeProfileId } = params;
+  const { orgId, orgMembershipId, userId, learnerProfileId } = params;
   const now = new Date();
   const nowMs = now.getTime();
 
   // Active assignments for this membership in the current cycle. Latest first.
   const assignments = await prisma.programAssignment.findMany({
     where: {
-      membershipId,
+      orgMembershipId,
       status: "ACTIVE",
       periodStart: { lte: now },
       periodEnd: { gte: now },
@@ -57,7 +61,7 @@ export async function getMyProgramData(params: {
   // Latest 20 utilizations across this membership's assignments. Pull the
   // assignmentId set first so the WHERE stays index-friendly.
   const allAssignmentIds = await prisma.programAssignment.findMany({
-    where: { membershipId },
+    where: { orgMembershipId },
     select: { id: true },
   });
   const rawUtilizations = allAssignmentIds.length
@@ -97,14 +101,18 @@ export async function getMyProgramData(params: {
       organizationId: orgId,
       occurrences: { some: { endsAt: { gte: now } } },
       OR: [
-        ...(consulteeProfileId
+        ...(learnerProfileId
           ? [
-              { consultation: { requestedById: consulteeProfileId } },
-              { subscription: { requestedById: consulteeProfileId } },
-              { trial: { consulteeProfileId } },
+              { consultation: { requestedById: learnerProfileId } },
+              { mentorship: { requestedById: learnerProfileId } },
+              { trial: { learnerProfileId } },
             ]
           : []),
-        { participants: { some: liveParticipant(userId) } },
+        {
+          participants: {
+            some: { ...liveParticipant(userId), ...NOT_COLLABORATOR_ROW },
+          },
+        },
       ],
     },
     select: {
@@ -122,8 +130,8 @@ export async function getMyProgramData(params: {
           consultationPlan: { select: { title: true } },
         },
       },
-      subscription: {
-        select: { subscriptionPlan: { select: { title: true } } },
+      mentorship: {
+        select: { mentorshipPlan: { select: { title: true } } },
       },
       webinar: { select: { webinarPlan: { select: { title: true } } } },
       class: { select: { classPlan: { select: { title: true } } } },
@@ -133,21 +141,21 @@ export async function getMyProgramData(params: {
   });
 
   const upcomingSessions: UpcomingSession[] = upcomingAppointments
-    .filter(
-      (a) => a.occurrences.length > 0 && !a.consultation?.cancelledAt,
-    )
+    .filter((a) => a.occurrences.length > 0 && !a.consultation?.cancelledAt)
     .map((a) => {
       const slot = a.occurrences[0];
       const title =
         a.consultation?.consultationPlan?.title ??
-        a.subscription?.subscriptionPlan?.title ??
+        a.mentorship?.mentorshipPlan?.title ??
         a.webinar?.webinarPlan?.title ??
         a.class?.classPlan?.title ??
         a.appointmentType;
       const startMs = new Date(slot.startsAt).getTime();
       const endMs = new Date(slot.endsAt).getTime();
       const joinable =
-        !slot.isTentative && nowMs >= startMs - CONSULTEE_JOIN_WINDOW_MS && nowMs <= endMs;
+        !slot.isTentative &&
+        nowMs >= startMs - CONSULTEE_JOIN_WINDOW_MS &&
+        nowMs <= endMs;
       return {
         id: a.id,
         type: a.appointmentType,
@@ -184,8 +192,7 @@ export async function getMyProgramData(params: {
 
   // #777 §C.2 (SCHEMA-FREE) — active programs under the org's active contracts
   // this learner is NOT yet assigned to. Read-only discovery; assignment stays
-  // a MAINTAINER action — single or bulk (#1230 wave-9 auto-enroll) — with no
-  // self-service enrollment-request model.
+  // a MAINTAINER action, with no self-service enrollment-request model.
   const assignedProgramIds = new Set(assignments.map((a) => a.program.id));
   const eligiblePrograms = (
     await prisma.program.findMany({

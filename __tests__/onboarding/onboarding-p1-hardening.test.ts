@@ -17,7 +17,6 @@
  */
 
 import {
-  canSubmitVerification,
   canUploadVerificationDoc,
   resolveOnboardingEmailUpdate,
 } from "../../utils/onboarding-shared";
@@ -67,16 +66,16 @@ describe("resolveOnboardingEmailUpdate", () => {
 });
 
 describe("canUploadVerificationDoc (reads User state, never the draft)", () => {
-  const onboarding = { role: "CONSULTEE", onboardingCompleted: false };
+  const onboarding = { role: "USER", onboardingCompleted: false };
   const learner = {
-    role: "CONSULTEE",
+    role: "USER",
     onboardingCompleted: true,
-    consultantProfileId: null,
+    expertProfileId: null,
   };
   const expert = {
-    role: "CONSULTANT",
+    role: "USER",
     onboardingCompleted: true,
-    consultantProfileId: "cp_1",
+    expertProfileId: "cp_1",
   };
 
   it("normal mode requires a consultant profile", () => {
@@ -127,26 +126,6 @@ describe("canUploadVerificationDoc (reads User state, never the draft)", () => {
   });
 });
 
-describe("canSubmitVerification (review comment on #1698)", () => {
-  it("requires both a consultant profile and the live CONSULTANT role", () => {
-    expect(
-      canSubmitVerification({ role: "CONSULTANT", hasConsultantProfile: true }),
-    ).toBe(true);
-    expect(
-      canSubmitVerification({ role: "CONSULTEE", hasConsultantProfile: true }),
-    ).toBe(false);
-    expect(
-      canSubmitVerification({
-        role: "CONSULTANT",
-        hasConsultantProfile: false,
-      }),
-    ).toBe(false);
-    expect(
-      canSubmitVerification({ role: null, hasConsultantProfile: true }),
-    ).toBe(false);
-  });
-});
-
 describe("DEGRADED write-block for the onboarding wizard route", () => {
   it("blocks server-action POSTs to /form/onboarding", () => {
     expect(isWriteBlockedInDegraded("/form/onboarding", "POST")).toBe(true);
@@ -175,6 +154,24 @@ describe("VerificationSubmitSchema (review-comment fix)", () => {
       }).success,
     ).toBe(true);
     expect(VerificationSubmitSchema.safeParse({}).success).toBe(true);
+  });
+
+  it("stores a LinkedIn profile in its canonical form and refuses anything that is not one", () => {
+    const parse = (linkedinUrl: string) =>
+      VerificationSubmitSchema.safeParse({ linkedinUrl });
+    expect(parse("http://linkedin.com/in/ada/").data?.linkedinUrl).toBe(
+      "https://www.linkedin.com/in/ada",
+    );
+    // The form sends "" for an untouched field; it reads as no link.
+    expect(parse("")).toMatchObject({ success: true, data: {} });
+    for (const refused of [
+      "javascript:alert(1)",
+      "https://evil.test/in/ada",
+      "https://www.linkedin.com:pw@evil.test/in/ada",
+      "not a url",
+    ]) {
+      expect(parse(refused).success).toBe(false);
+    }
   });
 
   it("rejects null, exotic documentIds, and unknown keys", () => {

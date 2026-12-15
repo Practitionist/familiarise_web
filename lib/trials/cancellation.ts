@@ -14,6 +14,10 @@
  * the paid path needs.
  */
 
+import {
+  type CancelSide,
+  trialCancelRefundReason,
+} from "@/lib/payments/operations/refund-cause";
 import * as Sentry from "@sentry/nextjs";
 import { transitionParticipant } from "@/lib/booking/participants";
 import { transitionOccurrenceCompletion } from "@/lib/booking/transitions";
@@ -22,6 +26,7 @@ import {
   resolveBookingRefundContext,
 } from "@/lib/booking/cancellation-scope";
 import { cancelWindowRefusal } from "@/lib/booking/session-window";
+import type { TrialCancelBody } from "@/schemas/trials";
 import type { Refusal } from "@/lib/errors/refusal";
 import { PaymentStatus, OccurrenceCompletionStatus } from "@prisma/client";
 
@@ -44,6 +49,8 @@ import {
   holdHoursFor,
   stampConsultantHolds,
 } from "@/lib/payments/payouts/earnings-hold";
+import { NO_ROW_ID } from "@/schemas/common/id";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export type TrialRefundOutcome = {
   refundPct: number;
@@ -57,10 +64,12 @@ export type TrialRefundOutcome = {
   rail?: FundingRail | null;
   /** Set when the gateway leg failed; the cancellation still stands. */
   failed?: boolean;
+  /** The gateway is still settling the refund: notices say it has started. */
+  pending?: boolean;
 };
 
 /**
- * Retire the appointment behind a cancelled or rejected trial.
+ * Retire the appointment behind a cancelled trial.
  *
  * Soft-delete rather than delete: the tombstone (`Appointment.deletedAt`,
  * mirrored on the slots) is the sanctioned removal for anything money rows hang
@@ -114,15 +123,17 @@ export async function softCancelTrialAppointmentInTx(
 }
 
 /**
- * Stamp `holdUntil` on any unstamped trial earnings once the trial refund has
+ * Stamp `holdUntilAt` on any unstamped trial earnings once the trial refund has
  * settled (or when a 0% policy tier owes no refund), so retained earnings on
- * a late cancel do not stay parked with `holdUntil: null` forever while
+ * a late cancel do not stay parked with `holdUntilAt: null` forever while
  * ensuring a failed or pending refund never releases earnings prematurely.
+ * A throw leaves them unstamped: a caller that already cleared the refund
+ * marker must keep a durable report, as `retry-auto-refunds` does.
  */
 export async function stampTrialEarningsOnCancel(
   tx: {
-    consultantEarnings?: Pick<
-      Tx["consultantEarnings"],
+    expertEarnings?: Pick<
+      Tx["expertEarnings"],
       "findMany" | "findFirst" | "aggregate" | "updateMany"
     >;
     organizationEarnings?: Pick<Tx["organizationEarnings"], "updateMany">;
@@ -139,29 +150,29 @@ export async function stampTrialEarningsOnCancel(
     whereScope = { payment: { appointmentId: args.appointmentId } };
   }
   if (!whereScope) return 0;
-  const holdUntil = computeHoldUntil({
+  const holdUntilAt = computeHoldUntil({
     capturedAt: now,
     lastOccurrenceEndsAt: null,
-    holdHours: holdHoursFor("SUBSCRIPTION"),
+    holdHours: holdHoursFor("MENTORSHIP"),
   });
-  const stamped = tx.consultantEarnings
+  const stamped = tx.expertEarnings
     ? await stampConsultantHolds(
-        { consultantEarnings: tx.consultantEarnings },
+        { expertEarnings: tx.expertEarnings },
         {
           ...whereScope,
-          holdUntil: null,
+          holdUntilAt: null,
           status: { in: ["PENDING", "PENDING_TRUST"] },
         },
-        holdUntil,
+        holdUntilAt,
       )
     : 0;
   await tx.organizationEarnings?.updateMany?.({
     where: {
       ...whereScope,
-      holdUntil: null,
+      holdUntilAt: null,
       status: { in: ["PENDING", "PENDING_TRUST"] },
     },
-    data: { holdUntil },
+    data: { holdUntilAt },
   });
   return stamped;
 }
@@ -237,7 +248,7 @@ export async function quoteTrialRefund(
       deletedAt: null,
       paymentStatus: PaymentStatus.SUCCEEDED,
       // #1161 — NO `amount: { gt: 0 }` here. That filter made a credit-funded
-      // trial (a `free_` intent, `Payment.amount === 0`) unquotable, so the
+      // trial (a `free_` intent, `Payment.amountPaise === 0`) unquotable, so the
       // cancel dialog read "nothing was paid for this" and `refundCancelledTrial`
       // returned before ever touching the credits rail: the referral credits the
       // buyer spent were consumed and never restored. The filter is exactly the
@@ -247,12 +258,11 @@ export async function quoteTrialRefund(
         ? { id: paymentId }
         : appointmentId
           ? { appointmentId }
-          : { id: "__none__" }),
+          : { id: NO_ROW_ID }),
     },
     select: {
       id: true,
-      amount: true,
-      currency: true,
+      amountPaise: true,
       paymentIntent: true,
       ...REFUNDABLE_BALANCE_SELECT,
     },
@@ -260,7 +270,7 @@ export async function quoteTrialRefund(
 
   if (!payment) return null;
 
-  const grossPaise = Number(payment.amount);
+  const grossPaise = Number(payment.amountPaise);
   const refundablePaise = refundableBalancePaise(grossPaise, payment);
   // Same notice, ladder and clamp as every other booking; a trial with no
   // appointment yet has no session at all, which reads as full notice.
@@ -298,7 +308,7 @@ export async function quoteTrialRefund(
     estimatedRefundPaise,
     grossPaise,
     refundablePaise,
-    currency: payment.currency,
+    currency: SETTLEMENT_CURRENCY,
     fundingRail: fundingRailForIntent(payment.paymentIntent),
     hoursUntilNextSession: Number.isFinite(quote.noticeHours)
       ? quote.noticeHours
@@ -320,42 +330,62 @@ export class TrialRefundQuoteError extends Error {
   constructor(
     readonly code: "REFUND_QUOTE_REQUIRED" | "REFUND_QUOTE_CHANGED",
     readonly quote: TrialRefundQuote,
+    paymentLanded = false,
   ) {
-    super(
-      code === "REFUND_QUOTE_REQUIRED"
-        ? "Confirm the refund quote before cancelling this paid trial."
-        : "The refund for this trial has changed since you saw it. Check the new amount and confirm again.",
-    );
+    super(trialQuoteRefusalMessage(code, paymentLanded));
     this.name = "TrialRefundQuoteError";
   }
 }
 
-/** Throws unless `confirmedRefundPaise` matches the quote a paid trial has. */
+function trialQuoteRefusalMessage(
+  code: TrialRefundQuoteError["code"],
+  paymentLanded: boolean,
+): string {
+  if (code === "REFUND_QUOTE_REQUIRED") {
+    return "Confirm the refund quote before cancelling this paid trial.";
+  }
+  if (paymentLanded) {
+    return "Your payment just went through. Review the refund before you cancel.";
+  }
+  return "The refund for this trial has changed since you saw it. Check the new amount and confirm again.";
+}
+
+/**
+ * Throws unless the click confirmed the quote a paid trial has. A click that
+ * saw an unpaid trial (`expectedPaid: false`) never cancels a paid one, even at ₹0.
+ */
 export function assertTrialQuoteConfirmed(
   quote: TrialRefundQuote | null,
-  confirmedRefundPaise: number | undefined,
+  click: TrialCancelBody,
 ): void {
   if (!quote) return;
-  if (confirmedRefundPaise === undefined) {
+  if (click.expectedPaid === false) {
+    throw new TrialRefundQuoteError("REFUND_QUOTE_CHANGED", quote, true);
+  }
+  if (click.confirmedRefundPaise === undefined) {
     throw new TrialRefundQuoteError("REFUND_QUOTE_REQUIRED", quote);
   }
-  if (confirmedRefundPaise !== quote.estimatedRefundPaise) {
+  if (click.expectedPaid === undefined) {
+    console.info(
+      "[trial-cancel] no expectedPaid on the click; paid state unbound",
+    );
+  }
+  if (click.confirmedRefundPaise !== quote.estimatedRefundPaise) {
     throw new TrialRefundQuoteError("REFUND_QUOTE_CHANGED", quote);
   }
 }
 
 /**
- * The refund a cancelled or declined trial owes under its quote, or null when
+ * The refund a cancelled trial owes under its quote, or null when
  * the quote pays nothing. The caller stamps it in the commit that ends the trial.
  */
 export function trialRefundOwed(args: {
   trialId: string;
   quote: TrialRefundQuote | null;
-  isConsultantInitiated: boolean;
+  side: CancelSide;
 }): RefundOwedMarker | null {
-  const { quote } = args;
+  const { quote, side } = args;
   if (!quote) return null;
-  const side = args.isConsultantInitiated ? "consultant" : "consultee";
   // The credits rail restores in full or not at all, so a credit
   // restore carries no amount; a 0% tier owes nothing on any rail.
   if (quote.creditRestoresInFull) {
@@ -363,7 +393,7 @@ export function trialRefundOwed(args: {
       paymentId: quote.paymentId,
       amountPaise: null,
       key: `trial-cancel:${args.trialId}:${quote.paymentId}`,
-      reason: `trial cancellation (credit-funded trial, credit restored in full from the ${quote.tierRefundPct}% tier, ${side}-initiated)`,
+      reason: trialCancelRefundReason(side, quote),
     };
   }
   if (quote.estimatedRefundPaise <= 0) return null;
@@ -371,7 +401,7 @@ export function trialRefundOwed(args: {
     paymentId: quote.paymentId,
     amountPaise: quote.estimatedRefundPaise,
     key: `trial-cancel:${args.trialId}:${quote.paymentId}`,
-    reason: `trial cancellation (${quote.tierRefundPct}% per booking-time policy, ${side}-initiated)`,
+    reason: trialCancelRefundReason(side, quote),
   };
 }
 
@@ -410,6 +440,7 @@ export async function refundCancelledTrial(args: {
       // A credit restore's Refund row is ₹0 by construction; `rail` says why.
       amountRefundedPaise: outcome.refund.amountRefundedPaise,
       rail: outcome.refund.rail ?? quote.fundingRail,
+      ...(outcome.refund.status === "PENDING" ? { pending: true } : {}),
     };
   }
   if (outcome.kind === "settled") {

@@ -1,7 +1,11 @@
 // Which prior subscription a renewal may anchor to, and when a plan starts.
 
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
-import { subscriptionPlanEnd } from "@/lib/booking/entitlement";
+import {
+  firstCycleWindow,
+  subscriptionPlanEnd,
+  type EntitlementPlanShape,
+} from "@/lib/booking/entitlement";
 import { PaymentError } from "@/lib/payments/core/types";
 import type { Tx } from "@/lib/prisma";
 import { AppointmentStatus, type Prisma } from "@prisma/client";
@@ -14,8 +18,8 @@ const PLAN_END_SELECT = {
   planEndsAt: true,
   schedulingPeriodStartsAt: true,
   schedulingTimezone: true,
-  subscriptionPlan: { select: { durationInMonths: true } },
-} satisfies Prisma.SubscriptionSelect;
+  mentorshipPlan: { select: { durationInMonths: true } },
+} satisfies Prisma.MentorshipSelect;
 
 /**
  * The plan's start: the buyer's pick (any time today up to the horizon),
@@ -54,32 +58,32 @@ export const RENEWABLE_SUBSCRIPTION_STATUSES: ReadonlySet<AppointmentStatus> =
 
 /** The renewable prior plan's end, or null when there is none to anchor to. */
 export async function resolvePriorPlanEnd(
-  tx: Tx,
+  tx: Pick<Tx, "mentorship">,
   renewsSubscriptionId: string | undefined,
-  consulteeProfileId: string,
+  learnerProfileId: string,
   planId: string,
 ): Promise<Date | null> {
   if (
     !renewsSubscriptionId ||
-    typeof tx.subscription?.findUnique !== "function"
+    typeof tx.mentorship?.findUnique !== "function"
   ) {
     return null;
   }
-  const priorSub = await tx.subscription.findUnique({
+  const priorSub = await tx.mentorship.findUnique({
     where: { id: renewsSubscriptionId },
     select: {
       ...PLAN_END_SELECT,
       status: true,
       deletedAt: true,
       requestedById: true,
-      subscriptionPlanId: true,
+      mentorshipPlanId: true,
     },
   });
   if (
     !priorSub ||
     priorSub?.deletedAt !== null ||
-    priorSub.requestedById !== consulteeProfileId ||
-    priorSub.subscriptionPlanId !== planId ||
+    priorSub.requestedById !== learnerProfileId ||
+    priorSub.mentorshipPlanId !== planId ||
     !RENEWABLE_SUBSCRIPTION_STATUSES.has(priorSub.status)
   ) {
     return null;
@@ -87,19 +91,32 @@ export async function resolvePriorPlanEnd(
   return subscriptionPlanEnd(priorSub);
 }
 
+/** A renewal that blocks another: not deleted, and not cancelled, rejected or expired. */
+export function isLiveRenewal(child: {
+  status: AppointmentStatus;
+  deletedAt: Date | null;
+}): boolean {
+  return (
+    child.deletedAt === null &&
+    child.status !== AppointmentStatus.CANCELLED &&
+    child.status !== AppointmentStatus.REJECTED &&
+    child.status !== AppointmentStatus.EXPIRED
+  );
+}
+
 export async function resolvePriorSubscriptionForRenewal(
   tx: Tx,
   renewsSubscriptionId: string | undefined,
-  consulteeProfileId: string,
+  learnerProfileId: string,
   planId: string,
 ) {
   if (!renewsSubscriptionId) return null;
 
-  const priorSubscription = await tx.subscription.findUnique({
+  const priorSubscription = await tx.mentorship.findUnique({
     where: { id: renewsSubscriptionId },
     select: {
       id: true,
-      subscriptionPlanId: true,
+      mentorshipPlanId: true,
       requestedById: true,
       status: true,
       ...PLAN_END_SELECT,
@@ -113,8 +130,8 @@ export async function resolvePriorSubscriptionForRenewal(
   if (
     !priorSubscription ||
     priorSubscription?.deletedAt !== null ||
-    priorSubscription.requestedById !== consulteeProfileId ||
-    priorSubscription.subscriptionPlanId !== planId ||
+    priorSubscription.requestedById !== learnerProfileId ||
+    priorSubscription.mentorshipPlanId !== planId ||
     !RENEWABLE_SUBSCRIPTION_STATUSES.has(priorSubscription.status)
   ) {
     throw Object.assign(
@@ -127,20 +144,15 @@ export async function resolvePriorSubscriptionForRenewal(
 
   if (priorSubscription.renewal) {
     const child = priorSubscription.renewal;
-    const isChildDead =
-      child?.deletedAt !== null ||
-      child.status === AppointmentStatus.CANCELLED ||
-      child.status === AppointmentStatus.REJECTED ||
-      child.status === AppointmentStatus.EXPIRED;
-    if (!isChildDead) {
+    if (isLiveRenewal(child)) {
       throw Object.assign(
         new Error("This subscription has already been renewed."),
         { httpStatus: 409, code: "ALREADY_RENEWED" },
       );
     }
     // Clear unique FK on a dead/cancelled renewal attempt via CAS so a
-    // concurrent reactivation cannot lose its renewedFromSubscriptionId link.
-    const cleared = await tx.subscription.updateMany({
+    // concurrent reactivation cannot lose its renewedFromMentorshipId link.
+    const cleared = await tx.mentorship.updateMany({
       where: {
         id: child.id,
         OR: [
@@ -156,7 +168,7 @@ export async function resolvePriorSubscriptionForRenewal(
           },
         ],
       },
-      data: { renewedFromSubscriptionId: null },
+      data: { renewedFromMentorshipId: null },
     });
     if (cleared.count !== 1) {
       throw Object.assign(
@@ -170,4 +182,41 @@ export async function resolvePriorSubscriptionForRenewal(
   }
 
   return priorSubscription;
+}
+
+/**
+ * The first cycle a subscription checkout books, in the expert's zone, or null
+ * when the request names neither a start nor a plan it renews.
+ */
+export async function resolveSubscriptionCheckoutPeriod(
+  tx: Tx,
+  input: {
+    schedulingPeriodStartsAt: string | undefined;
+    renewsSubscriptionId: string | undefined;
+    learnerProfileId: string;
+    plan: EntitlementPlanShape & { id: string };
+    schedulingTimezone: string;
+    now?: Date;
+  },
+): Promise<{ startsAt: Date; endsAt: Date } | null> {
+  if (!input.schedulingPeriodStartsAt && !input.renewsSubscriptionId) {
+    return null;
+  }
+  const priorPlanEnd = await resolvePriorPlanEnd(
+    tx,
+    input.renewsSubscriptionId,
+    input.learnerProfileId,
+    input.plan.id,
+  );
+  const effectiveStart = resolvePlanStart(
+    input.schedulingPeriodStartsAt,
+    priorPlanEnd,
+    input.now ?? new Date(),
+  );
+  const { start, end } = firstCycleWindow(
+    input.plan,
+    effectiveStart,
+    input.schedulingTimezone,
+  );
+  return { startsAt: start, endsAt: end };
 }

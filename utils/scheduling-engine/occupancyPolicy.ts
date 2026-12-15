@@ -19,6 +19,7 @@ import {
   Prisma,
 } from "@prisma/client";
 import { liveParticipant } from "@/lib/booking/participants";
+import { requestHoldDeadline } from "@/lib/dashboard/money-state";
 
 /**
  * Consultation/Subscription statuses that count as "slot occupied"
@@ -27,21 +28,15 @@ import { liveParticipant } from "@/lib/booking/participants";
  * - PENDING: User submitted, awaiting consultant approval (tentative hold)
  * - APPROVED: Consultant approved (confirmed)
  * - APPROVED_PENDING_PAYMENT: Approved but payment not yet completed
- * - SCHEDULED: Fully scheduled and confirmed
  */
 export const OCCUPIED_REQUEST_STATUSES: AppointmentStatus[] = [
   AppointmentStatus.PENDING,
   AppointmentStatus.APPROVED,
   AppointmentStatus.APPROVED_PENDING_PAYMENT,
-  AppointmentStatus.SCHEDULED,
 ];
 
-/**
- * Webinar/Class statuses that count as "slot occupied"
- * - SCHEDULED: Event is scheduled (confirmed)
- * - IN_PROGRESS: Event is currently happening
- */
-export const OCCUPIED_EVENT_STATUSES = ["SCHEDULED", "IN_PROGRESS"] as const;
+/** Webinar/Class statuses that count as "slot occupied": a published event stays SCHEDULED until it completes. */
+export const OCCUPIED_EVENT_STATUSES = ["SCHEDULED"] as const;
 
 /**
  * An occurrence row that still holds its time. A host-cancelled session keeps its row for make-up and
@@ -67,15 +62,15 @@ export function buildOccupiedAppointmentFilter(
     {
       consultation: {
         ...(consultantProfileId
-          ? { consultationPlan: { consultantProfileId } }
+          ? { consultationPlan: { expertProfileId: consultantProfileId } }
           : {}),
         status: { in: OCCUPIED_REQUEST_STATUSES },
       },
     },
     {
-      subscription: {
+      mentorship: {
         ...(consultantProfileId
-          ? { subscriptionPlan: { consultantProfileId } }
+          ? { mentorshipPlan: { expertProfileId: consultantProfileId } }
           : {}),
         status: { in: OCCUPIED_REQUEST_STATUSES },
       },
@@ -83,14 +78,16 @@ export function buildOccupiedAppointmentFilter(
     {
       webinar: {
         ...(consultantProfileId
-          ? { webinarPlan: { consultantProfileId } }
+          ? { webinarPlan: { expertProfileId: consultantProfileId } }
           : {}),
         status: { in: [...OCCUPIED_EVENT_STATUSES] },
       },
     },
     {
       class: {
-        ...(consultantProfileId ? { classPlan: { consultantProfileId } } : {}),
+        ...(consultantProfileId
+          ? { classPlan: { expertProfileId: consultantProfileId } }
+          : {}),
         status: { in: [...OCCUPIED_EVENT_STATUSES] },
       },
     },
@@ -113,7 +110,7 @@ export function buildOccupiedAppointmentFilter(
     filters.push({
       trial: {
         is: {
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           status: { in: OCCUPYING_TRIAL_STATUSES },
         },
       },
@@ -200,7 +197,7 @@ export function buildCohostCommitmentFilter(
 ): Prisma.AppointmentWhereInput[] {
   const acceptedSeat = {
     some: {
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       status: CollaboratorStatus.ACCEPTED,
     },
   };
@@ -211,13 +208,57 @@ export function buildCohostCommitmentFilter(
 }
 
 /**
- * #1319 — the SQL twin of isOccupiedByLiveAppointment, for callers that select
- * SLOTS rather than appointments and so cannot run the JS predicate (checkout
- * step 1, the trial route). Subtracts the two dead-hold shapes from the
- * occupancy filter: an APPROVED_PENDING_PAYMENT or DIRECT_CHECKOUT PENDING
- * request whose every payment is EXPIRED or past its window. Kept beside
- * buildOccupiedAppointmentFilter so the two cannot drift silently;
- * hold-expiry-predicate.test.ts asserts they agree.
+ * The two things that make a booking "being moved", as counts the JS twin can
+ * read off one appointment row. The same clauses as `BEING_MOVED`
+ * (`lib/data/needs-you.ts`), restated because that module loads the Prisma
+ * client; hold-expiry-predicate.test.ts asserts they are equal.
+ */
+export const BEING_MOVED_COUNTS = {
+  select: {
+    rescheduleRequests: { where: { status: "PENDING_REVIEW" } },
+    occurrences: {
+      where: {
+        isTentative: true,
+        completionStatus: "RESCHEDULED",
+        deletedAt: null,
+      },
+    },
+  },
+} satisfies Prisma.AppointmentCountOutputTypeDefaultArgs;
+
+/** Everything isOccupiedByLiveAppointment reads off an appointment row. */
+export const LIVE_OCCUPANCY_READ = {
+  consultation: {
+    select: { status: true, bookingSource: true, requestedAt: true },
+  },
+  mentorship: {
+    select: { status: true, bookingSource: true, requestedAt: true },
+  },
+  payments: { select: { expiresAt: true, paymentStatus: true } },
+  _count: BEING_MOVED_COUNTS,
+} satisfies Prisma.AppointmentSelect;
+
+/**
+ * An unanswered request asked for before this instant has outlived its hold
+ * window. The request caps stop counting it at the same instant
+ * (`holdingSince`), from the same window.
+ */
+export function requestHoldCutoff(
+  kind: "CONSULTATION" | "MENTORSHIP",
+  now: Date,
+): Date {
+  const releasesAt = requestHoldDeadline(kind, now) ?? now;
+  return new Date(2 * now.getTime() - releasesAt.getTime());
+}
+
+/**
+ * The SQL twin of isOccupiedByLiveAppointment, for callers that filter in the
+ * query. Subtracts the dead holds from the occupancy filter: an
+ * APPROVED_PENDING_PAYMENT or DIRECT_CHECKOUT PENDING request whose every
+ * payment is EXPIRED, FAILED or past its window, and an unanswered request
+ * past its hold window. A booking being moved keeps its time: a reschedule
+ * puts the parent back to PENDING while its released sessions still need
+ * theirs. hold-expiry-predicate.test.ts asserts the twins agree.
  *
  * Prisma subtlety: `every` is vacuously true on an appointment with no
  * payments, so `some: {}` is required alongside it — that is the SQL form of
@@ -225,7 +266,7 @@ export function buildCohostCommitmentFilter(
  */
 export function buildDeadHoldFilter(now: Date): Prisma.AppointmentWhereInput {
   const allPaymentsDead: Prisma.AppointmentWhereInput = {
-    payment: {
+    payments: {
       some: {},
       every: {
         OR: [
@@ -238,6 +279,25 @@ export function buildDeadHoldFilter(now: Date): Prisma.AppointmentWhereInput {
       },
     },
   };
+  const unanswered = (kind: "CONSULTATION" | "MENTORSHIP") => ({
+    status: AppointmentStatus.PENDING,
+    bookingSource: BookingSource.REQUEST_SUBMITTED,
+    requestedAt: { lt: requestHoldCutoff(kind, now) },
+  });
+  const notBeingMoved: Prisma.AppointmentWhereInput = {
+    NOT: {
+      OR: [
+        {
+          rescheduleRequests: {
+            some: BEING_MOVED_COUNTS.select.rescheduleRequests.where,
+          },
+        },
+        {
+          occurrences: { some: BEING_MOVED_COUNTS.select.occurrences.where },
+        },
+      ],
+    },
+  };
   return {
     OR: [
       {
@@ -245,7 +305,7 @@ export function buildDeadHoldFilter(now: Date): Prisma.AppointmentWhereInput {
         ...allPaymentsDead,
       },
       {
-        subscription: { status: AppointmentStatus.APPROVED_PENDING_PAYMENT },
+        mentorship: { status: AppointmentStatus.APPROVED_PENDING_PAYMENT },
         ...allPaymentsDead,
       },
       {
@@ -256,12 +316,14 @@ export function buildDeadHoldFilter(now: Date): Prisma.AppointmentWhereInput {
         ...allPaymentsDead,
       },
       {
-        subscription: {
+        mentorship: {
           status: AppointmentStatus.PENDING,
           bookingSource: BookingSource.DIRECT_CHECKOUT,
         },
         ...allPaymentsDead,
       },
+      { consultation: unanswered("CONSULTATION"), ...notBeingMoved },
+      { mentorship: unanswered("MENTORSHIP"), ...notBeingMoved },
     ],
   };
 }
@@ -289,9 +351,11 @@ export function buildDeadSeatFilter(
 }
 
 /**
- * A participant row that holds its user's time right now, any role: live by
- * status, and not a HELD seat whose own payment has lapsed. A CONFIRMED or
- * attended seat always holds, whatever its old payment deadline said.
+ * A participant row that holds its user's time right now: the host's row or a
+ * learner seat, live by status, and not a HELD seat whose own payment has
+ * lapsed. A CONFIRMED or attended seat always holds, whatever its old payment
+ * deadline said. A staff row never holds time: a collaborator is busy through
+ * the plan's team (`buildCohostCommitmentFilter`).
  */
 export function timeHoldingParticipant(
   now: Date,
@@ -299,6 +363,7 @@ export function timeHoldingParticipant(
 ): Prisma.AppointmentParticipantWhereInput {
   return {
     ...liveParticipant(userId),
+    role: { not: "COLLABORATOR" },
     NOT: buildDeadSeatFilter(now),
   };
 }
@@ -309,7 +374,7 @@ export function seatHoldingParticipant(
 ): Prisma.AppointmentParticipantWhereInput {
   return {
     ...liveParticipant(),
-    role: "CONSULTEE",
+    role: "LEARNER",
     NOT: buildDeadSeatFilter(now),
   };
 }

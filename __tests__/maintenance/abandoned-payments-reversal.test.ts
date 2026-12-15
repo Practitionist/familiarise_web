@@ -35,9 +35,10 @@ jest.mock("../../lib/prisma", () => {
       updateMany: jest.fn().mockResolvedValue({ count: 2 }),
     },
     consultation: { findUnique: jest.fn(), updateMany: jest.fn() },
-    subscription: { findUnique: jest.fn(), updateMany: jest.fn() },
+    mentorship: { findUnique: jest.fn(), updateMany: jest.fn() },
     // #1319 A12 — every CAS helper appends its history row in the same tx.
     bookingStatusHistory: { create: jest.fn() },
+    bookingUtilization: { findUnique: jest.fn().mockResolvedValue(null) },
   };
   const client = {
     ...tx,
@@ -60,8 +61,8 @@ jest.mock("../../lib/payments/core/razorpay", () => ({
 }));
 
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.fn((_job: string, _opts: unknown, fn: () => unknown) =>
-    fn(),
+  withCronLock: jest.fn(
+    jest.requireActual("../fixtures/lock-mocks").runWithLease,
   ),
   CronLockHeldError: class CronLockHeldError extends Error {},
   CronLockUnavailableError: class CronLockUnavailableError extends Error {},
@@ -96,28 +97,42 @@ const db = prisma as unknown as {
     appointment: { updateMany: jest.Mock };
     appointmentParticipant: { updateMany: jest.Mock };
     consultation: { findUnique: jest.Mock; updateMany: jest.Mock };
-    subscription: { findUnique: jest.Mock; updateMany: jest.Mock };
+    mentorship: { findUnique: jest.Mock; updateMany: jest.Mock };
     bookingStatusHistory: { create: jest.Mock };
   };
 };
 const tx = db.__tx;
 const mockReverse = reverseCreditsForPayment as jest.Mock;
 
+/** When the fixture's hold lapsed; the expiry CAS restates it. */
+const LAPSED_AT = new Date("2026-01-01T00:00:00Z");
+/** The expiry CAS: the status, the order and the hold deadline the sweep read. */
+const EXPIRE_WHAT_WAS_READ = {
+  where: {
+    id: "pay_1",
+    paymentStatus: "PENDING",
+    paymentIntent: "order_abc",
+    expiresAt: LAPSED_AT,
+  },
+  data: { paymentStatus: "EXPIRED" },
+};
+
 /** One abandoned consultation with a single PENDING Razorpay payment. */
 function abandonedConsultation() {
   return {
     id: "apt_1",
-    payment: [
+    payments: [
       {
         id: "pay_1",
         userId: "user_1",
         paymentIntent: "order_abc",
         paymentGateway: "RAZORPAY",
         paymentStatus: "PENDING",
+        expiresAt: LAPSED_AT,
       },
     ],
     consultation: { id: "cons_1" },
-    subscription: null,
+    mentorship: null,
     webinar: null,
     class: null,
     occurrences: [{ id: "slot_1", isTentative: true }],
@@ -165,9 +180,9 @@ beforeEach(() => {
       return Promise.resolve({ count: 1 });
     },
   );
-  tx.subscription.updateMany.mockResolvedValue({ count: 1 });
+  tx.mentorship.updateMany.mockResolvedValue({ count: 1 });
   tx.consultation.findUnique.mockResolvedValue({ status: "PENDING" });
-  tx.subscription.findUnique.mockResolvedValue({ status: "PENDING" });
+  tx.mentorship.findUnique.mockResolvedValue({ status: "PENDING" });
   tx.bookingStatusHistory.create.mockResolvedValue({});
   mockReverse.mockImplementation(() => {
     order.push("reverseCredits");
@@ -199,7 +214,7 @@ describe("cleanupAbandonedPayments — soft-cancel + credit reversal (#1319)", (
     expect(tx.consultation.updateMany).toHaveBeenCalledWith({
       where: {
         id: "cons_1",
-        appointment: { payment: { none: { paymentStatus: "SUCCEEDED" } } },
+        appointment: { payments: { none: { paymentStatus: "SUCCEEDED" } } },
         status: { in: REQUEST_ALLOWED_FROM.EXPIRED },
       },
       data: { status: "EXPIRED" },
@@ -246,11 +261,9 @@ describe("cleanupAbandonedPayments — soft-cancel + credit reversal (#1319)", (
   it("marks the payment EXPIRED rather than FAILED", async () => {
     await cleanupAbandonedPayments();
 
-    // Conditional on PENDING: a capture racing the sweep keeps SUCCEEDED.
-    expect(tx.payment.updateMany).toHaveBeenCalledWith({
-      where: { id: "pay_1", paymentStatus: "PENDING" },
-      data: { paymentStatus: "EXPIRED" },
-    });
+    // Conditional on what the sweep read: a capture keeps SUCCEEDED, and a
+    // checkout re-minted on the row (new order or new deadline) is not expired.
+    expect(tx.payment.updateMany).toHaveBeenCalledWith(EXPIRE_WHAT_WAS_READ);
     expect(tx.payment.update).not.toHaveBeenCalled();
   });
 
@@ -450,16 +463,13 @@ describe("cleanupAbandonedPayments — a failed gateway cancel (#1464)", () => {
 
   it("expires a legacy STRIPE row without a gateway call", async () => {
     const appointment = abandonedConsultation();
-    appointment.payment[0].paymentGateway = "STRIPE";
+    appointment.payments[0].paymentGateway = "STRIPE";
     db.appointment.findMany.mockResolvedValue([appointment]);
 
     const result = await cleanupAbandonedPayments();
 
     expect(cancelRazorpayOrder).not.toHaveBeenCalled();
-    expect(tx.payment.updateMany).toHaveBeenCalledWith({
-      where: { id: "pay_1", paymentStatus: "PENDING" },
-      data: { paymentStatus: "EXPIRED" },
-    });
+    expect(tx.payment.updateMany).toHaveBeenCalledWith(EXPIRE_WHAT_WAS_READ);
     expect(result.errorCount).toBe(0);
     expect(result.success).toBe(true);
   });
@@ -473,19 +483,20 @@ describe("cleanupAbandonedPayments — a failed gateway cancel (#1464)", () => {
 describe("retireOrphanPendingPayment — multi-payment appointments (#1761)", () => {
   it("skips retirement when the appointment has more than one payment", async () => {
     const appointment = abandonedConsultation();
-    appointment.payment.push({
+    appointment.payments.push({
       id: "pay_2",
       userId: "user_1",
       paymentIntent: "order_def",
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",
+      expiresAt: LAPSED_AT,
     });
     db.appointment.findFirst.mockResolvedValue({
       ...appointment,
-      _count: { payment: 2 },
+      _count: { payments: 2 },
     });
 
-    const result = await retireOrphanPendingPayment("pay_1");
+    const result = await retireOrphanPendingPayment("pay_1", "order_abc");
 
     expect(result.outcome).toBe("skipped");
     expect(result.errors[0]).toMatch(/apt_1/);

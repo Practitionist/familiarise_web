@@ -5,14 +5,17 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { applyRateLimit, digitalProductUploadLimiter } from "@/lib/rate-limit";
-import { jsonError, requireOwnedProduct } from "@/lib/digital-products/creator";
+import {
+  jsonError,
+  requireProductManager,
+} from "@/lib/digital-products/creator";
 import { verifyDigitalProductAsset } from "@/lib/digital-products/verify-asset";
 
 type RouteParams = { params: Promise<{ productId: string; assetId: string }> };
 
 export async function POST(_request: Request, { params }: RouteParams) {
   const { productId, assetId } = await params;
-  const owned = await requireOwnedProduct(productId);
+  const owned = await requireProductManager(productId);
   if (!owned.ok) return owned.error;
   const limited = await applyRateLimit(
     digitalProductUploadLimiter,
@@ -54,6 +57,14 @@ export async function POST(_request: Request, { params }: RouteParams) {
       409,
       "UPLOAD_NOT_FOUND",
       "The upload has not finished yet",
+    );
+  }
+  // Cancelled or aborted before it could be published; the storage sweep clears the PENDING row.
+  if (result.status === "CLOSED") {
+    return jsonError(
+      409,
+      "UPLOAD_CLOSED",
+      "This upload was cancelled before it could be checked. Add the file again.",
     );
   }
   if (result.status === "CHANGED") {

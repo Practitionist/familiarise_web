@@ -20,11 +20,11 @@ import { z } from "zod";
 import { OrgAuditCategory, Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
-import {
-  sanitizeAuditDescription,
-  sanitizeAuditDetails,
-} from "@/lib/enterprise/audit-sanitize";
+import { sanitizeAuditDetails } from "@/lib/enterprise/audit-sanitize";
+import { describeAuditRows } from "@/lib/enterprise/audit-describe";
 import { auditRowScope } from "@/lib/enterprise/audit-visibility";
+import { resolveViewerZone } from "@/lib/time/viewer-zone";
+import { isId } from "@/schemas/common/id";
 
 // Derived from Prisma so a new category (WEBHOOK) can't drift out of the
 // filter again (#1527 3c); the row scope still applies the money/ops split.
@@ -56,7 +56,7 @@ const QuerySchema = z.object({
             .filter(Boolean)
         : [],
     ),
-  actorMembershipId: z.string().optional(),
+  actorOrgMembershipId: z.string().optional(),
   q: z.string().max(200).optional(),
   from: z.coerce.date().optional(),
   to: z.coerce.date().optional(),
@@ -118,7 +118,9 @@ export async function GET(
     AND: [rowScope],
     ...(q.categories.length > 0 ? { category: { in: q.categories } } : {}),
     ...(q.actions.length > 0 ? { action: { in: q.actions } } : {}),
-    ...(q.actorMembershipId ? { actorMembershipId: q.actorMembershipId } : {}),
+    ...(q.actorOrgMembershipId
+      ? { actorOrgMembershipId: q.actorOrgMembershipId }
+      : {}),
     ...(q.from || q.to
       ? {
           createdAt: {
@@ -149,12 +151,13 @@ export async function GET(
     take: q.limit + 1, // peek one extra to detect if more exist
     select: {
       id: true,
+      organizationId: true,
       category: true,
       action: true,
       description: true,
       details: true,
-      actorMembershipId: true,
-      targetMembershipId: true,
+      actorOrgMembershipId: true,
+      targetOrgMembershipId: true,
       createdAt: true,
     },
   });
@@ -172,20 +175,21 @@ export async function GET(
 
   // Resolve actor + target membership labels in a single query so the
   // viewer can render human-readable names without N+1.
-  const membershipIds = Array.from(
+  const orgMembershipIds = Array.from(
     new Set([
       ...pageRows
-        .map((r) => r.actorMembershipId)
-        .filter((v): v is string => !!v),
+        .map((r) => r.actorOrgMembershipId)
+        // A platform admin's stub id is a label, not a membership.
+        .filter((v): v is string => !!v && isId(v)),
       ...pageRows
-        .map((r) => r.targetMembershipId)
+        .map((r) => r.targetOrgMembershipId)
         .filter((v): v is string => !!v),
     ]),
   );
 
-  const members = membershipIds.length
-    ? await prisma.membership.findMany({
-        where: { id: { in: membershipIds }, organizationId: orgId },
+  const members = orgMembershipIds.length
+    ? await prisma.orgMembership.findMany({
+        where: { id: { in: orgMembershipIds }, organizationId: orgId },
         select: {
           id: true,
           role: true,
@@ -198,28 +202,28 @@ export async function GET(
     members.map((m) => [m.id, { role: m.role, user: m.user }]),
   );
 
-  // Read-side scrub — strip engineering-noise patterns from the
-  // description column AND drop sensitive keys from `details` before
-  // the row ships to org-visible surfaces. This catches legacy rows
-  // written before the call-site discipline landed, plus any future
-  // regression. The raw payload remains in the DB for compliance;
-  // only the projection is sanitized. See lib/enterprise/audit-sanitize.ts.
+  // Descriptions in words (names, money, viewer-zone dates) and `details`
+  // without engineering keys; the stored row stays as written.
+  const descriptions = await describeAuditRows(
+    pageRows,
+    resolveViewerZone({ userTimezone: access.session.user.timezone }),
+  );
   return NextResponse.json({
-    rows: pageRows.map((r) => ({
+    rows: pageRows.map((r, i) => ({
       id: r.id,
       category: r.category,
       action: r.action,
-      description: sanitizeAuditDescription(r.description),
+      description: descriptions[i] ?? r.description,
       details: sanitizeAuditDetails(r.details),
       createdAt: r.createdAt.toISOString(),
-      actor: r.actorMembershipId
-        ? (memberMap.get(r.actorMembershipId) ?? null)
+      actor: r.actorOrgMembershipId
+        ? (memberMap.get(r.actorOrgMembershipId) ?? null)
         : null,
       // #1762-2 — platform admins act through a stub membership with no row,
       // so `actor` is null for them too; say who it was instead of "System".
-      actorKind: auditActorKind(r.actorMembershipId, memberMap),
-      target: r.targetMembershipId
-        ? (memberMap.get(r.targetMembershipId) ?? null)
+      actorKind: auditActorKind(r.actorOrgMembershipId, memberMap),
+      target: r.targetOrgMembershipId
+        ? (memberMap.get(r.targetOrgMembershipId) ?? null)
         : null,
     })),
     nextCursor,
@@ -227,10 +231,10 @@ export async function GET(
 }
 
 function auditActorKind(
-  actorMembershipId: string | null,
+  actorOrgMembershipId: string | null,
   memberMap: Map<string, unknown>,
 ): "member" | "platform_admin" | "former_member" | "system" {
-  if (!actorMembershipId) return "system";
-  if (actorMembershipId.startsWith("__admin_stub_")) return "platform_admin";
-  return memberMap.has(actorMembershipId) ? "member" : "former_member";
+  if (!actorOrgMembershipId) return "system";
+  if (actorOrgMembershipId.startsWith("__admin_stub_")) return "platform_admin";
+  return memberMap.has(actorOrgMembershipId) ? "member" : "former_member";
 }

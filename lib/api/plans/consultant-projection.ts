@@ -23,7 +23,7 @@ export const planConsultantUserSelect = {
       take: 3,
     },
   },
-} satisfies Prisma.ConsultantProfileSelect["user"];
+} satisfies Prisma.ExpertProfileSelect["user"];
 
 /** The plan owner: public scalars, the user fields, and the taxonomy as names. */
 export const planConsultantSelect = {
@@ -32,10 +32,27 @@ export const planConsultantSelect = {
   domain: { select: { id: true, name: true } },
   subDomains: { select: { id: true, name: true } },
   tags: { select: { id: true, name: true } },
-} satisfies Prisma.ConsultantProfileSelect;
+} satisfies Prisma.ExpertProfileSelect;
 
-/** An accepted collaborator: the same, without the taxonomy relations. */
+/** An accepted collaborator on a list card: no user ids, and no taxonomy relations. */
 export const planCollaboratorConsultantSelect = {
   ...consultantPublicScalars,
-  user: planConsultantUserSelect,
-} satisfies Prisma.ConsultantProfileSelect;
+  userId: false,
+  user: {
+    select: {
+      name: true,
+      image: true,
+      workExperiences: planConsultantUserSelect.select.workExperiences,
+    },
+  },
+} satisfies Prisma.ExpertProfileSelect;
+
+/**
+ * The collaborator row a plan payload may carry: its key and its role. The
+ * share, the inviter and the response time are between the experts, so the
+ * relation is always a `select` built on this, never an `include`.
+ */
+export const planCollaboratorScalars = {
+  id: true,
+  role: true,
+} satisfies Prisma.CollaboratorSelect;

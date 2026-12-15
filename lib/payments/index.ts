@@ -45,6 +45,8 @@ export * from "./core/types";
  */
 export async function createPaymentIntent(
   params: PaymentIntentParams,
+  /** The gateway call's whole wait; the gateway module's own bound when omitted. */
+  timeoutMs?: number,
 ): Promise<PaymentIntent> {
   const { paymentGateway, isMockPayment } = params;
 
@@ -54,12 +56,8 @@ export async function createPaymentIntent(
     return createMockPaymentIntent(params);
   }
 
-  // #1351 — the second door into a live charge. routeGateway fences the
-  // checkout route, but the approval-payment path (a consultant approving a
-  // request mints an intent from a stored PaymentGateway value, never through
-  // the router) reaches this switch directly. Guard here so both doors share
-  // one fence. Mock payments are exempt on purpose: they move no money and the
-  // dev Mock Pay button still names a gateway.
+  // The approval path mints from a stored gateway value, which checkout's body schema never sees.
+  // Mock payments are exempt: they move no money.
   assertGatewayUsable(paymentGateway, "create a payment intent");
 
   if (paymentGateway !== "RAZORPAY") {
@@ -68,7 +66,7 @@ export async function createPaymentIntent(
       "UNSUPPORTED_GATEWAY",
     );
   }
-  return createRazorpayOrder(params);
+  return createRazorpayOrder(params, timeoutMs);
 }
 
 /**
@@ -157,6 +155,7 @@ export async function listRefunds(
   paymentIntentId: string,
   gateway: PaymentGateway,
   limit: number = 10,
+  skip: number = 0,
 ): Promise<RefundResult[]> {
   if (gateway !== "RAZORPAY") {
     throw new PaymentError(
@@ -165,5 +164,5 @@ export async function listRefunds(
       gateway,
     );
   }
-  return listRazorpayRefunds(paymentIntentId, limit);
+  return listRazorpayRefunds(paymentIntentId, limit, skip);
 }

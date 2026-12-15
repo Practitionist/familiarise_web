@@ -33,11 +33,17 @@
 const mockApplyReversal = jest.fn();
 const mockReverseCredits = jest.fn();
 const mockReverseUtilization = jest.fn();
-const mockPostLedgerTxn = jest.fn();
+const mockPostLedgerTxn = jest
+  .fn()
+  .mockResolvedValue({ transactionId: "txn", created: true });
 const mockRecordTdsReversal = jest.fn();
 const mockPaymentFindUnique = jest.fn();
 const mockFindDeduped = jest.fn(async (..._a: unknown[]) => null as unknown);
 
+jest.mock("@/lib/payments/payouts/clawback-notifications", () => ({
+  stageClawbackNotice: jest.fn(),
+  stageRaisedClawback: jest.fn(),
+}));
 jest.mock("../../lib/payments/ledger/refund-reversal-basis", () =>
   jest.requireActual("../fixtures/no-refund-reversal-basis"),
 );
@@ -102,24 +108,9 @@ jest.mock("../../lib/payments/operations/reversal-engine", () => ({
 }));
 
 const tx: Record<string, Record<string, jest.Mock>> = {
-  appointmentParticipant: {
-    updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-    findFirst: jest.fn(),
-  },
-  referralCreditUsage: { findMany: jest.fn() },
-  appointment: { findUnique: jest.fn() },
-  appointmentOccurrence: { findMany: jest.fn() },
-  refund: {
-    findFirst: jest.fn(),
-    create: jest.fn(),
-    update: jest.fn(),
-    updateMany: jest.fn(async (...a: unknown[]) => {
-      tx.refund.update(...a);
-      return { count: 1 };
-    }),
-  },
+  ...creditRailTxBase(),
   payment: { findUniqueOrThrow: jest.fn() },
-  consultantEarnings: {
+  expertEarnings: {
     update: jest.fn(),
     updateMany: jest.fn(async () => ({ count: 1 })),
     findUnique: jest.fn(async () => null),
@@ -158,8 +149,14 @@ import {
 } from "../../lib/payments/payouts/earning-reversal-cas";
 import { IllegalEarningStatusTransitionError } from "../../lib/payments/payouts/earning-status";
 import { refundBookingPayment } from "../../lib/payments/operations/booking-refund";
+import {
+  CREDIT_FUNDED,
+  creditRailTxBase,
+  creditStillConsumed,
+} from "../fixtures/credit-rail-tx";
 
 const PAYMENT_ID = "pay-free-org-1";
+const REFUND = { cause: "REFUND", refundId: "rf-1" } as const;
 
 // ---------------------------------------------------------------------------
 // WHERE-honouring fakes
@@ -189,8 +186,8 @@ const orgRow = (over: Partial<OrgRow> = {}): OrgRow => ({
 type ConsRow = {
   id: string;
   status: EarningStatus;
-  consultantSharePaise: number;
-  refundedShareAmount: number;
+  expertSharePaise: number;
+  refundedSharePaise: number;
 };
 
 /**
@@ -249,8 +246,14 @@ const orgStore = (rows: OrgRow[], refuseAlways = false) => {
 };
 
 const consStore = (rows: ConsRow[], refuseAlways = false) => {
-  const d = makeDelegate(rows, "refundedShareAmount", refuseAlways);
-  return { ...d, db: { consultantEarnings: d } as never };
+  const d = makeDelegate(rows, "refundedSharePaise", refuseAlways);
+  return {
+    ...d,
+    db: {
+      expertEarnings: d,
+      expertEarningsReversal: { create: jest.fn(async () => ({})) },
+    } as never,
+  };
 };
 
 const whereOf = (m: jest.Mock, call = 0) => m.mock.calls[call][0].where;
@@ -296,7 +299,7 @@ describe("org capped earning reversal — CAS-in-WHERE (org twin)", () => {
 
     const where = whereOf(updateMany);
     expect(where.id).toBe("oe-1");
-    // The ORG column is pinned — `refundedShareAmount` would silently match
+    // The ORG column is pinned — `refundedSharePaise` would silently match
     // nothing and every org reversal would report a lost race.
     expect(where.refundedAmountPaise).toBe(0);
     // The exact pre-read status is pinned, so any status change re-reads.
@@ -359,12 +362,12 @@ describe("org capped earning reversal — the cap under a partial race", () => {
     const cons: ConsRow = {
       id: "ce-1",
       status: EarningStatus.READY,
-      consultantSharePaise: 8_000,
-      refundedShareAmount: 0,
+      expertSharePaise: 8_000,
+      refundedSharePaise: 0,
     };
     const { db: cdb, updateMany: cUpdate } = consStore([cons]);
-    await applyCappedEarningReversal(cdb, { ...cons }, 5_000);
-    await applyCappedEarningReversal(cdb, { ...cons }, 5_000);
+    await applyCappedEarningReversal(cdb, { ...cons }, 5_000, REFUND);
+    await applyCappedEarningReversal(cdb, { ...cons }, 5_000, REFUND);
 
     for (const m of [oUpdate, cUpdate]) {
       for (const [args] of m.mock.calls) {
@@ -376,7 +379,7 @@ describe("org capped earning reversal — the cap under a partial race", () => {
     }
     // Both compose to exactly the share, never 10_000.
     expect(org.refundedAmountPaise).toBe(8_000);
-    expect(cons.refundedShareAmount).toBe(8_000);
+    expect(cons.refundedSharePaise).toBe(8_000);
   });
 
   it("never lets a request past the share, even against a partly-reversed row", async () => {
@@ -402,7 +405,7 @@ describe("org capped earning reversal — the cap under a partial race", () => {
 
 describe("org capped earning reversal — PAID, and the terminal row", () => {
   it("PAID still moves to REFUNDED: on the org rail, being a legal SOURCE is the force equivalent", async () => {
-    // The consultant arm gates a PAID row behind `refundEarnings(forceRefund)`.
+    // The consultant arm takes a PAID row only from callers that pass it as a source.
     // The org twins never had that gate — `assertEarningStatusTransitionLegal`
     // permits PAID → REFUNDED, and a paid-out host share is recovered through the
     // COMPLETED-payout clawback in the CALLER. That behaviour is preserved
@@ -528,30 +531,30 @@ describe("the generalisation leaves the consultant rail alone", () => {
     const r: ConsRow = {
       id: "ce-1",
       status: EarningStatus.READY,
-      consultantSharePaise: 8_000,
-      refundedShareAmount: 0,
+      expertSharePaise: 8_000,
+      refundedSharePaise: 0,
     };
     const { db, updateMany } = consStore([r]);
 
-    const out = await applyCappedEarningReversal(db, { ...r }, 5_000);
+    const out = await applyCappedEarningReversal(db, { ...r }, 5_000, REFUND);
 
     // The public shape `earnings-service.ts` (unreadable here, unchanged) reads.
     expect(Object.keys(out).sort()).toEqual([
       "fullyRefunded",
       "lostRace",
-      "refundedShareAmount",
+      "refundedSharePaise",
       "reversedPaise",
     ]);
     expect(out).toMatchObject({
       reversedPaise: 5_000,
-      refundedShareAmount: 5_000,
+      refundedSharePaise: 5_000,
       fullyRefunded: false,
       lostRace: false,
     });
     // The consultant column is pinned and written — the org names never leak in.
-    expect(whereOf(updateMany).refundedShareAmount).toBe(0);
+    expect(whereOf(updateMany).refundedSharePaise).toBe(0);
     expect(whereOf(updateMany).refundedAmountPaise).toBeUndefined();
-    expect(dataOf(updateMany)).toEqual({ refundedShareAmount: 5_000 });
+    expect(dataOf(updateMany)).toEqual({ refundedSharePaise: 5_000 });
     expect(whereOf(updateMany).status).toBe(r.status);
   });
 
@@ -559,13 +562,13 @@ describe("the generalisation leaves the consultant rail alone", () => {
     const r: ConsRow = {
       id: "ce-1",
       status: EarningStatus.REFUNDED,
-      consultantSharePaise: 8_000,
-      refundedShareAmount: 3_000,
+      expertSharePaise: 8_000,
+      refundedSharePaise: 3_000,
     };
     const { db, updateMany } = consStore([r]);
 
     await expect(
-      applyCappedEarningReversal(db, { ...r }, 5_000),
+      applyCappedEarningReversal(db, { ...r }, 5_000, REFUND),
     ).rejects.toThrow(IllegalEarningStatusTransitionError);
     expect(updateMany).not.toHaveBeenCalled();
   });
@@ -574,13 +577,13 @@ describe("the generalisation leaves the consultant rail alone", () => {
     const r: ConsRow = {
       id: "ce-1",
       status: EarningStatus.READY,
-      consultantSharePaise: 8_000,
-      refundedShareAmount: 0,
+      expertSharePaise: 8_000,
+      refundedSharePaise: 0,
     };
     const { db } = consStore([r], true);
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
 
-    await applyCappedEarningReversal(db, { ...r }, 1_000);
+    await applyCappedEarningReversal(db, { ...r }, 1_000, REFUND);
 
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining(
@@ -643,8 +646,8 @@ describe("one copy of the CAS logic survives the generalisation", () => {
 /** ₹1,000 + ₹180 GST booking, fully covered by referral credits, org-only. */
 function orgOnlySettlement(rows: OrgRow[]) {
   return {
-    originalAmount: 100_000,
-    taxAmount: 18_000,
+    originalAmountPaise: 100_000,
+    taxAmountPaise: 18_000,
     createdAt: new Date(),
     legs: [{ source: "REFERRAL_CREDIT", amountPaise: 118_000 }],
     earnings: [],
@@ -699,14 +702,15 @@ beforeEach(() => {
   // queue an entry per beforeEach and every later test would drain a stale
   // intent-only row.)
   mockPaymentFindUnique.mockResolvedValue({
-    paymentIntent: "free_1730000000_abc",
     id: PAYMENT_ID,
     userId: "user-1",
     organizationId: null,
     currency: "INR",
     paymentStatus: "SUCCEEDED",
     paymentGateway: "RAZORPAY",
+    ...CREDIT_FUNDED,
   });
+  creditStillConsumed(tx.referralCreditUsage);
 });
 
 describe("free_ credits rail — the org clawback reads the APPLIED amount", () => {

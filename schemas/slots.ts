@@ -3,7 +3,7 @@ import { slotStartRefusal } from "@/lib/payments/utils/slot-validation";
 
 export const RequestForApprovalSchema = z
   .object({
-    consultantProfileId: z.string().min(1, "Consultant profile ID is required"),
+    expertProfileId: z.string().min(1, "Consultant profile ID is required"),
     startsAt: z.string().min(1, "Slot start time is required"),
     endsAt: z.string().min(1, "Slot end time is required"),
     consultationPlanId: z.string().min(1, "Consultation plan ID is required"),
@@ -52,8 +52,8 @@ export const RequestForApprovalSchema = z
       path: ["startsAt"],
     },
   )
-  // #1583 E-P1-03 — the grid and the lead time are refused at the edge, with
-  // a typed code the route lifts out of `params`.
+  // The grid, the lead time and the booking horizon are refused at the edge,
+  // with a typed code the route lifts out of `params`.
   .superRefine((data, ctx) => {
     const start = new Date(data.startsAt);
     if (Number.isNaN(start.getTime())) return;

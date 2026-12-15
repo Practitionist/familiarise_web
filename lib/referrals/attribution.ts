@@ -39,11 +39,13 @@ export interface CheckoutAttribution {
   welcomeDiscount: WelcomeDiscount | null;
   /** Promo may cover at most this share of the list price: min(programme cap, take rate). */
   creditCapBps: number;
+  /** The take that funds platform promo (codes, welcome, credits); 0 when the take cannot. */
+  promoFeeBps: number;
 }
 
 export interface AttributionInput {
   buyerUserId: string;
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   consultantUserId: string | null;
   /** The `fam_via` cookie value, verified here. */
   viaToken: string | null;
@@ -53,6 +55,34 @@ export interface AttributionInput {
   now?: Date;
 }
 
+/**
+ * The buyer's stored relationship source with this expert, else OWN_LINK when the token
+ * verifies to this expert; null when neither applies.
+ */
+export async function resolveExpertSource(
+  db: PrismaLike,
+  input: {
+    buyerUserId: string;
+    expertProfileId: string;
+    viaToken: string | null;
+  },
+): Promise<PaymentAttributionSource | null> {
+  const { buyerUserId, expertProfileId: consultantProfileId } = input;
+  const owned = await db.expertCustomerRelationship.findUnique({
+    where: {
+      expertProfileId_buyerUserId: {
+        expertProfileId: consultantProfileId,
+        buyerUserId,
+      },
+    },
+    select: { source: true },
+  });
+  if (owned) return owned.source;
+  return verifyExpertVia(input.viaToken) === consultantProfileId
+    ? "OWN_LINK"
+    : null;
+}
+
 async function resolveSource(
   db: PrismaLike,
   input: AttributionInput,
@@ -60,22 +90,21 @@ async function resolveSource(
   now: Date,
 ): Promise<{ source: PaymentAttributionSource; referralId: string | null }> {
   const marketplace = { source: "MARKETPLACE" as const, referralId: null };
-  const { buyerUserId, consultantProfileId, consultantUserId } = input;
+  const {
+    buyerUserId,
+    expertProfileId: consultantProfileId,
+    consultantUserId,
+  } = input;
   if (!consultantProfileId || consultantUserId === buyerUserId) {
     return marketplace;
   }
 
-  const owned = await db.expertCustomerRelationship.findUnique({
-    where: {
-      consultantProfileId_buyerUserId: { consultantProfileId, buyerUserId },
-    },
-    select: { source: true },
+  const expertSource = await resolveExpertSource(db, {
+    buyerUserId,
+    expertProfileId: consultantProfileId,
+    viaToken: input.viaToken,
   });
-  if (owned) return { source: owned.source, referralId: null };
-
-  if (verifyExpertVia(input.viaToken) === consultantProfileId) {
-    return { source: "OWN_LINK", referralId: null };
-  }
+  if (expertSource) return { source: expertSource, referralId: null };
 
   if (input.orgFunded || windowDays === null) return marketplace;
   const referral = await db.referral.findFirst({
@@ -112,16 +141,16 @@ async function takeCannotFundPromo(
   now: Date,
 ): Promise<boolean> {
   if (!consultantProfileId) return false;
-  const waiver = await db.consultantFeeWaiver.findFirst({
+  const waiver = await db.expertFeeWaiver.findFirst({
     where: liveFeeWaiverWhere(consultantProfileId, now),
     select: { id: true },
   });
   if (waiver) return true;
   if (!ENABLE_HOST_ORGS) return false;
-  const hostMembership = await db.membership.findFirst({
+  const hostMembership = await db.orgMembership.findFirst({
     where: {
-      consultantProfileId,
-      role: "EXPERT",
+      expertProfileId: consultantProfileId,
+      persona: "EXPERT",
       status: "ACTIVE",
       organization: { canHost: true, status: "ACTIVE" },
     },
@@ -132,8 +161,8 @@ async function takeCannotFundPromo(
 
 /**
  * Who brought this sale and what follows from it: the take rate, the referee's
- * welcome discount (first marketplace purchase only, never with a discount code) and
- * the promo cap. Promo never exceeds the order's take.
+ * welcome discount (first marketplace purchase only, never with a discount code), the
+ * credit cap and the take that funds the profitability floor. Promo never exceeds the take.
  */
 export async function resolveCheckoutAttribution(
   db: PrismaLike,
@@ -150,13 +179,14 @@ export async function resolveCheckoutAttribution(
     now,
   );
   const platformFeeBps = feeBpsForSource(schedule, source);
-  if (await takeCannotFundPromo(db, input.consultantProfileId, now)) {
+  if (await takeCannotFundPromo(db, input.expertProfileId, now)) {
     return {
       source,
       referralId,
       platformFeeBps,
       welcomeDiscount: null,
       creditCapBps: 0,
+      promoFeeBps: 0,
     };
   }
   const welcomeBps = Math.min(cfg?.discountBps ?? 0, platformFeeBps);
@@ -177,5 +207,6 @@ export async function resolveCheckoutAttribution(
       cfg?.redemptionCapBps ?? platformFeeBps,
       platformFeeBps,
     ),
+    promoFeeBps: platformFeeBps,
   };
 }

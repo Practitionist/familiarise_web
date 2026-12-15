@@ -176,7 +176,7 @@ describe("two-factor hardening on a real instance", () => {
   });
 
   it("refuses a credential change from a tab rendered for another account", async () => {
-    const cookie = await signUp("switched@example.test", "CONSULTEE");
+    const cookie = await signUp("switched@example.test", "LEARNER");
     const res = await auth.handler(
       new Request(`${APP}/api/auth/change-password`, {
         method: "POST",
@@ -243,7 +243,7 @@ describe("two-factor hardening on a real instance", () => {
   });
 
   it("refuses passkey registration for anyone but an enrolled operator", async () => {
-    const consumer = await signUp("consumer@example.test", "CONSULTEE");
+    const consumer = await signUp("consumer@example.test", "LEARNER");
     const unenrolled = await signUp("new-staff@example.test", "STAFF");
     for (const cookie of [consumer, unenrolled]) {
       const res = await request(

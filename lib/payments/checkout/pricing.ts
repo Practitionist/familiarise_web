@@ -4,11 +4,11 @@
 import { seatHoldingParticipant } from "@/utils/scheduling-engine/occupancyPolicy";
 import prisma from "@/lib/prisma";
 import type { CheckoutInput } from "@/schemas/checkout";
-import { firstCycleWindow } from "@/lib/booking/entitlement";
 import {
-  type Currency,
+  type BookingMode,
+  type ExpertVerificationStatus,
   type OfferingPlanStatus,
-  PaymentStatus,
+  type OrgPlanVisibility,
 } from "@prisma/client";
 import { ensureConsulteeProfile } from "@/lib/profiles/ensure-consultee-profile";
 import { getClassCapacity, getWebinarCapacity } from "@/lib/events/capacity";
@@ -16,21 +16,24 @@ import { resolveSchedulingTimezone } from "@/lib/scheduling/schedulingTimezone";
 import { getUserCredits } from "@/lib/referrals/service";
 import { resolveCheckoutAttribution } from "@/lib/referrals/attribution";
 import {
+  assertChargeableTotal,
   deriveCheckoutAmount,
   type CheckoutDiscountInput,
+  type CheckoutQuoteTerms,
 } from "@/lib/payments/pricing/derive-checkout-amount";
 import { appointmentTypeToServiceType } from "@/lib/payments/tax/tax-engine";
-import {
-  validatePlanCurrency,
-  validateDiscountCurrency,
-} from "@/lib/payments/validation/currency-guards";
+import { currentGstRegime } from "@/lib/payments/tax/gst-regime";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import { DiscountExhaustedError } from "@/lib/payments/pricing/discount-exhausted-error";
-import {
-  MARKETPLACE_VISIBILITY,
-  planSaleRefusal,
-} from "@/lib/api/plans/visibility";
+import { normalizeDiscountCode } from "@/lib/payments/pricing/discount-code";
+import { planSaleRefusal } from "@/lib/api/plans/visibility";
 import { classEnrolmentFrom } from "@/lib/booking/class-enrolment";
-import { BookingRuleError } from "@/lib/booking/booking-rule-error";
+import {
+  BookingRuleError,
+  assertExpertTakesDirectCheckout,
+  assertExpertVerified,
+  assertPlanOnSale,
+} from "@/lib/booking/booking-rule-error";
 import { assertWindowMatchesPlanDuration } from "@/lib/booking/slot-validation";
 import {
   holdsSettledSeat,
@@ -38,12 +41,15 @@ import {
   findPriorSeatPayment,
   assertSeatRemintable,
   assertClassEnrolmentOpen,
+  refusesBeforeReuse,
 } from "@/lib/payments/checkout/seats";
-import {
-  resolvePlanStart,
-  resolvePriorPlanEnd,
-} from "@/lib/payments/checkout/renewal";
+import { resolveSubscriptionCheckoutPeriod } from "@/lib/payments/checkout/renewal";
 import { validateSlotAvailability } from "@/lib/payments/checkout/occupancy-validate";
+import {
+  openOrderTargetOf,
+  ownOpenOrderHolds,
+} from "@/lib/payments/checkout/order-reuse";
+import { CHECKOUT_PRE_COMMIT_TX_OPTIONS } from "@/lib/payments/checkout/request-deadline";
 
 /**
  * Calculate final amount with discount and validate plan availability
@@ -52,7 +58,6 @@ import { validateSlotAvailability } from "@/lib/payments/checkout/occupancy-vali
 export async function calculateAmountAndValidate(
   validatedData: CheckoutInput,
   userId: string,
-  buyerCountry: string = "IN",
   /**
    * #1465-triage — the org scope `handleCheckout` already resolved (membership
    * verified) before it calls this. Only reaches the slot-availability gate,
@@ -62,17 +67,23 @@ export async function calculateAmountAndValidate(
   organizationId: string | null = null,
   /** The signed own-link cookie and whether an org funds this booking; null for neither. */
   referral: { viaToken: string | null; orgFunded: boolean } | null = null,
+  /** This transaction's limits, shrunk by checkout to the request's time left. */
+  txOptions: {
+    maxWait: number;
+    timeout: number;
+  } = CHECKOUT_PRE_COMMIT_TX_OPTIONS,
 ) {
+  // Refuses before any read when PLATFORM_GSTIN is set but unusable.
+  const gstRegime = currentGstRegime();
   return await prisma.$transaction(async (tx) => {
     let amount = 0;
     let plan;
-    let priceCurrency: Currency = "INR";
     let classSessionsQuoted: number | null = null;
     let subscriptionSchedulingPeriod: { startsAt: Date; endsAt: Date } | null =
       null;
 
-    // Lazy-create ConsulteeProfile if this is the user's first
-    // consumer action. ORG_WORKSPACE / CONSULTANT users who also book
+    // Lazy-create LearnerProfile if this is the user's first
+    // consumer action. ORG_OPERATOR / CONSULTANT users who also book
     // personal sessions (valid, if rare) would hit "User profile not
     // found" before this helper existed — now we seed the profile on
     // demand inside the checkout tx.
@@ -80,11 +91,11 @@ export async function calculateAmountAndValidate(
     const user = await tx.user.findUnique({
       where: { id: userId },
       include: {
-        consulteeProfile: true,
+        learnerProfile: true,
       },
     });
 
-    if (!user?.consulteeProfile) {
+    if (!user?.learnerProfile) {
       throw new Error("User profile not found");
     }
 
@@ -101,27 +112,22 @@ export async function calculateAmountAndValidate(
     const assertPlanPurchasable = (
       p: {
         archivedAt: Date | null;
-        visibility: string;
-        organizationId?: string | null;
+        visibility: OrgPlanVisibility;
+        organizationId: string | null;
         status?: OfferingPlanStatus | null;
-        consultantProfile: {
-          verificationStatus: string;
-          acceptingRequests: boolean;
+        expertProfile: {
+          verificationStatus: ExpertVerificationStatus;
+          isAcceptingRequests: boolean;
+          bookingMode: BookingMode;
         } | null;
       },
       label: string,
     ) => {
-      // A paused expert takes no new 1:1 booking; webinar and class seats keep
-      // selling, and approved pay-links are minted elsewhere.
-      const oneToOne =
-        validatedData.appointmentType === "CONSULTATION" ||
-        validatedData.appointmentType === "SUBSCRIPTION";
-      if (oneToOne && p.consultantProfile?.acceptingRequests === false) {
-        throw new BookingRuleError(
-          "NOT_ACCEPTING_BOOKINGS",
-          "This expert is not taking new 1:1 bookings right now. Pick another expert, or try again later.",
-        );
-      }
+      // Webinar and class seats keep selling; approved pay links are minted elsewhere.
+      assertExpertTakesDirectCheckout(
+        validatedData.appointmentType,
+        p.expertProfile,
+      );
       // #1527 Q4 — new sales only. Pay-links minted for approved requests
       // (approval-payment.ts) deliberately skip this, so unpublishing a plan
       // never strands a booking the consultant already accepted.
@@ -131,28 +137,9 @@ export async function calculateAmountAndValidate(
           `${label} isn't available to book right now.`,
         );
       }
-      if (
-        p.consultantProfile &&
-        p.consultantProfile.verificationStatus !== "VERIFIED"
-      ) {
-        throw new BookingRuleError(
-          "EXPERT_NOT_VERIFIED",
-          `${label} isn't available to book until the expert is verified.`,
-        );
-      }
-      if (p.archivedAt) {
-        throw new Error(`${label} is no longer available`);
-      }
-      if (
-        !MARKETPLACE_VISIBILITY.includes(
-          p.visibility as (typeof MARKETPLACE_VISIBILITY)[number],
-        ) &&
-        (!validatedData.organizationId ||
-          (p.organizationId &&
-            p.organizationId !== validatedData.organizationId))
-      ) {
-        throw new Error(`${label} is not available`);
-      }
+      assertExpertVerified(p.expertProfile, label);
+      // A non-marketplace plan sells only to its own org's sponsored buyers.
+      assertPlanOnSale(p, label, validatedData.organizationId);
     };
 
     switch (validatedData.appointmentType) {
@@ -160,7 +147,7 @@ export async function calculateAmountAndValidate(
         plan = await tx.consultationPlan.findUnique({
           where: { id: validatedData.planId },
           include: {
-            consultantProfile: {
+            expertProfile: {
               include: { user: true },
             },
           },
@@ -171,7 +158,7 @@ export async function calculateAmountAndValidate(
         }
 
         // #781 §B — soft-deleted expert is not bookable
-        if (plan.consultantProfile?.deletedAt) {
+        if (plan.expertProfile?.deletedAt) {
           throw new Error("Consultation plan not found");
         }
 
@@ -189,25 +176,24 @@ export async function calculateAmountAndValidate(
           validatedData.endsAt,
         );
 
-        // #1463 — the buyer's User id, not their ConsulteeProfile id: the
+        // The buyer's User id, not their LearnerProfile id: the
         // duplicate-hold step compares it to `Payment.userId`.
         await validateSlotAvailability(
           tx,
           validatedData,
           userId,
-          plan.consultantProfile.user.id, // FIX: Pass consultant user ID to filter by consultant
+          plan.expertProfile.user.id, // FIX: Pass consultant user ID to filter by consultant
           organizationId,
-          plan.consultantProfile.id,
+          plan.expertProfile.id,
         );
-        amount = plan.price;
-        priceCurrency = plan.priceCurrency;
+        amount = plan.pricePaise;
         break;
 
-      case "SUBSCRIPTION":
-        plan = await tx.subscriptionPlan.findUnique({
+      case "MENTORSHIP":
+        plan = await tx.mentorshipPlan.findUnique({
           where: { id: validatedData.planId },
           include: {
-            consultantProfile: {
+            expertProfile: {
               include: { user: true },
             },
           },
@@ -218,48 +204,34 @@ export async function calculateAmountAndValidate(
         }
 
         // #781 §B — soft-deleted expert is not bookable
-        if (plan.consultantProfile?.deletedAt) {
+        if (plan.expertProfile?.deletedAt) {
           throw new Error("Subscription plan not found");
         }
 
         assertPlanPurchasable(plan, "This subscription");
 
-        // #1463 — the buyer's User id; see the consultation arm above.
+        // The buyer's User id; see the consultation arm above.
         await validateSlotAvailability(
           tx,
           validatedData,
           userId,
-          plan.consultantProfile.user.id, // FIX: Pass consultant user ID to filter by consultant
+          plan.expertProfile.user.id, // FIX: Pass consultant user ID to filter by consultant
           organizationId,
-          plan.consultantProfile.id,
+          plan.expertProfile.id,
         );
-        if (
-          validatedData.schedulingPeriodStartsAt ||
-          validatedData.renewsSubscriptionId
-        ) {
-          const priorPlanEnd = await resolvePriorPlanEnd(
-            tx,
-            validatedData.renewsSubscriptionId,
-            user.consulteeProfile.id,
-            plan.id,
-          );
-          const schedulingTimezone = resolveSchedulingTimezone(
-            plan.consultantProfile?.user?.timezone,
-          );
-          const effectiveStart = resolvePlanStart(
-            validatedData.schedulingPeriodStartsAt,
-            priorPlanEnd,
-            new Date(),
-          );
-          const { start, end } = firstCycleWindow(
+        subscriptionSchedulingPeriod = await resolveSubscriptionCheckoutPeriod(
+          tx,
+          {
+            schedulingPeriodStartsAt: validatedData.schedulingPeriodStartsAt,
+            renewsSubscriptionId: validatedData.renewsSubscriptionId,
+            learnerProfileId: user.learnerProfile.id,
             plan,
-            effectiveStart,
-            schedulingTimezone,
-          );
-          subscriptionSchedulingPeriod = { startsAt: start, endsAt: end };
-        }
-        amount = plan.price;
-        priceCurrency = plan.priceCurrency;
+            schedulingTimezone: resolveSchedulingTimezone(
+              plan.expertProfile?.user?.timezone,
+            ),
+          },
+        );
+        amount = plan.pricePaise;
         break;
 
       case "WEBINAR": {
@@ -268,10 +240,11 @@ export async function calculateAmountAndValidate(
         }
         const webinar = await tx.webinar.findUnique({
           where: { id: validatedData.eventId },
+          relationLoadStrategy: "join",
           include: {
             webinarPlan: {
               include: {
-                consultantProfile: true,
+                expertProfile: true,
               },
             },
             appointment: {
@@ -294,13 +267,13 @@ export async function calculateAmountAndValidate(
         plan = webinar.webinarPlan;
 
         // #781 §B — soft-deleted expert is not bookable
-        if (plan.consultantProfile?.deletedAt) {
+        if (plan.expertProfile?.deletedAt) {
           throw new Error("Webinar not found");
         }
 
         assertPlanPurchasable(plan, "This webinar");
 
-        const consultantUserId = plan.consultantProfile?.userId;
+        const consultantUserId = plan.expertProfile?.userId;
         const webinarCapacity = getWebinarCapacity({
           webinar,
           plan: webinar.webinarPlan,
@@ -316,19 +289,18 @@ export async function calculateAmountAndValidate(
           });
         }
 
-        // A settled seat fails fast before any gateway order; a HELD one may still be resumed below.
+        // A settled or removed seat fails fast before any gateway order; a HELD one may still be resumed below.
         const priorWebinarSeat = webinar.appointment
           ? await findPriorSeatPayment(tx, userId, webinar.appointment.id)
           : null;
-        if (priorWebinarSeat?.paymentStatus === PaymentStatus.SUCCEEDED) {
+        if (priorWebinarSeat && refusesBeforeReuse(priorWebinarSeat)) {
           assertSeatRemintable(priorWebinarSeat, "WEBINAR");
         }
         if (holdsSettledSeat(webinar.appointment, userId)) {
           throw alreadyHeldSeatError("WEBINAR");
         }
 
-        amount = plan.price;
-        priceCurrency = plan.priceCurrency;
+        amount = plan.pricePaise;
         break;
       }
 
@@ -340,7 +312,7 @@ export async function calculateAmountAndValidate(
           where: { id: validatedData.eventId },
           include: {
             classPlan: {
-              include: { consultantProfile: true },
+              include: { expertProfile: true },
             },
             appointment: {
               include: {
@@ -362,13 +334,13 @@ export async function calculateAmountAndValidate(
         plan = classInstance.classPlan;
 
         // #781 §B — soft-deleted expert is not bookable
-        if (plan.consultantProfile?.deletedAt) {
+        if (plan.expertProfile?.deletedAt) {
           throw new Error("Class not found");
         }
 
         assertPlanPurchasable(plan, "This class");
 
-        const classConsultantUserId = plan.consultantProfile?.userId;
+        const classConsultantUserId = plan.expertProfile?.userId;
         const classCapacity = getClassCapacity({
           classInstance,
           plan: classInstance.classPlan,
@@ -384,11 +356,11 @@ export async function calculateAmountAndValidate(
           });
         }
 
-        // A settled seat fails fast before any gateway order; a HELD one may still be resumed below.
+        // A settled or removed seat fails fast before any gateway order; a HELD one may still be resumed below.
         const priorClassSeat = classInstance.appointment
           ? await findPriorSeatPayment(tx, userId, classInstance.appointment.id)
           : null;
-        if (priorClassSeat?.paymentStatus === PaymentStatus.SUCCEEDED) {
+        if (priorClassSeat && refusesBeforeReuse(priorClassSeat)) {
           assertSeatRemintable(priorClassSeat, "CLASS");
         }
         if (holdsSettledSeat(classInstance.appointment, userId)) {
@@ -398,7 +370,7 @@ export async function calculateAmountAndValidate(
         // #1819 — a late joiner pays for the sessions left; the tx re-derives this.
         const enrolment = assertClassEnrolmentOpen(
           classEnrolmentFrom({
-            pricePaise: plan.price,
+            pricePaise: plan.pricePaise,
             N: plan.totalSessions,
             lateJoinUntilSession: plan.lateJoinUntilSession,
             sessions: classInstance.appointment?.occurrences ?? [],
@@ -407,7 +379,6 @@ export async function calculateAmountAndValidate(
         );
         amount = enrolment.basePaise;
         classSessionsQuoted = enrolment.remaining;
-        priceCurrency = plan.priceCurrency;
         break;
       }
 
@@ -415,12 +386,26 @@ export async function calculateAmountAndValidate(
         throw new Error("Invalid appointment type");
     }
 
+    // Priced as if the buyer's own open order for this item were released, so a reload or second tab
+    // prices like the first; releaseSupersededHolds returns its holds before the commit consumes them.
+    const target = openOrderTargetOf(
+      validatedData,
+      userId,
+      organizationId,
+      subscriptionSchedulingPeriod,
+    );
+    let ownHolds: ReturnType<typeof ownOpenOrderHolds> | null = null;
+    const readOwnHolds = () =>
+      target
+        ? (ownHolds ??= ownOpenOrderHolds(tx, target))
+        : Promise.resolve({ creditsPaise: 0, discountCodeIds: [] });
+
     // Apply discount if provided - with full backend re-validation
     let discountCodeId = null;
     let appliedDiscount: CheckoutDiscountInput | null = null;
     if (validatedData.discountCode) {
       const discount = await tx.discountCode.findUnique({
-        where: { code: validatedData.discountCode.toUpperCase().trim() },
+        where: { code: normalizeDiscountCode(validatedData.discountCode) },
       });
 
       if (discount) {
@@ -437,36 +422,24 @@ export async function calculateAmountAndValidate(
           discount.maxUses !== null &&
           discount.currentUses >= discount.maxUses
         ) {
-          throw new DiscountExhaustedError(
-            discount.currentUses,
-            discount.maxUses,
-          );
+          const ownUses = (await readOwnHolds()).discountCodeIds.filter(
+            (id) => id === discount.id,
+          ).length;
+          if (discount.currentUses - ownUses >= discount.maxUses) {
+            throw new DiscountExhaustedError(
+              discount.currentUses,
+              discount.maxUses,
+            );
+          }
         }
 
         discountCodeId = discount.id;
 
-        // Validate FIXED_AMOUNT discount currency matches plan currency (INR for MVP)
-        if (
-          !validateDiscountCurrency(
-            {
-              discountType: discount.discountType,
-              currency: discount.currency,
-            },
-            priceCurrency,
-          )
-        ) {
-          // #1586 J32 — its prose matched the "discount code" AVAILABILITY
-          // pattern and told the buyer the plan was gone.
-          throw Object.assign(
-            new Error("Discount code currency does not match plan currency"),
-            { httpStatus: 400, code: "DISCOUNT_CURRENCY_MISMATCH" },
-          );
-        }
-
         appliedDiscount = {
           discountType: discount.discountType,
-          discountValue: discount.discountValue,
-          maxDiscount: discount.maxDiscount,
+          percentBps: discount.percentBps,
+          amountPaise: discount.amountPaise,
+          maxDiscountPaise: discount.maxDiscountPaise,
         };
 
         // NOTE: currentUses increment is done in the payment transaction
@@ -481,73 +454,79 @@ export async function calculateAmountAndValidate(
       }
     }
 
-    // Use priceCurrency extracted from plan (set in the switch above)
-    const currency = priceCurrency;
-
-    // Validate plan currency (MVP: all plans must be INR)
-    validatePlanCurrency(currency);
-
     // #1319 — list price, then discount, then GST on the discounted base, then
     // referral credits against the tax-inclusive total. That sequence is now a
     // single pure function the parity suite imports instead of transcribing.
     // The credit balance is still read lazily, only once the order clears the
     // redemption floor, so orders that cannot spend a credit keep it out of the
     // transaction's read set.
+    // The welcome terms are read as for an order with no code: the derivation drops them
+    // while a code applies, and the commit needs them to quote the order without its code.
     const attribution = await resolveCheckoutAttribution(tx, {
       buyerUserId: userId,
-      consultantProfileId: plan.consultantProfile?.id ?? null,
-      consultantUserId: plan.consultantProfile?.userId ?? null,
+      expertProfileId: plan.expertProfile?.id ?? null,
+      consultantUserId: plan.expertProfile?.userId ?? null,
       viaToken: referral?.viaToken ?? null,
       orgFunded: referral?.orgFunded ?? false,
-      hasDiscountCode: appliedDiscount !== null,
+      hasDiscountCode: false,
     });
-    const derived = await deriveCheckoutAmount({
+    const quoteTerms: CheckoutQuoteTerms = {
       basePaise: amount,
-      buyerCountry,
+      gstRegime,
       serviceType: appointmentTypeToServiceType(validatedData.appointmentType),
-      discount: appliedDiscount,
       welcomeDiscount: attribution.welcomeDiscount,
       creditCapBps: attribution.creditCapBps,
+      promoFeeBps: attribution.promoFeeBps,
       useReferralCredits: validatedData.useReferralCredits === true,
+    };
+    const derived = await deriveCheckoutAmount({
+      ...quoteTerms,
+      discount: appliedDiscount,
       resolveAvailableCreditsPaise: async () =>
-        (await getUserCredits(userId, tx)).totalAvailable,
+        (await getUserCredits(userId, tx)).totalAvailable +
+        (await readOwnHolds()).creditsPaise,
     });
-    // Original plan price before any discounts/credits, used for consultant
-    // earnings — discounts are platform-funded, not consultant-funded.
-    const { originalAmount, taxAmount, creditsApplied, isInternational } =
-      derived;
-    amount = derived.amount;
-
-    // Guard: reject amounts in the 1-99 paise range (> ₹0 but < ₹1).
-    // Razorpay requires a minimum order value of ₹1 (100 paise). An amount of exactly 0
-    // is allowed — it triggers the mock/zero-amount payment path (free tier, full-credit cover).
-    const MINIMUM_CHECKOUT_AMOUNT_PAISE = 100;
-    if (amount > 0 && amount < MINIMUM_CHECKOUT_AMOUNT_PAISE) {
-      throw new Error(
-        `Final checkout amount (${amount} paise) is below the ₹1 minimum after discounts and credits. ` +
-          `Please adjust the discount or use a free-session mechanism for zero-price bookings.`,
+    // A code on an order whose take cannot fund promo (a fee waiver, a host org) is refused,
+    // before commit, so no redemption is spent.
+    if (appliedDiscount && derived.platformFundedCapPaise === 0) {
+      throw Object.assign(
+        new Error(
+          `Discount code refused: no platform-funded promo on this order (promoFeeBps=${attribution.promoFeeBps})`,
+        ),
+        { httpStatus: 409, code: "DISCOUNT_NOT_APPLICABLE" },
       );
     }
+    // Original plan price before any discounts/credits, used for consultant
+    // earnings — discounts are platform-funded, not consultant-funded.
+    const { originalAmount, taxAmount, creditsApplied } = derived;
+    amount = derived.amount;
+
+    // A total of 1 to 99 paise is refused; exactly 0 goes on to the zero-amount path.
+    assertChargeableTotal(amount);
 
     return {
       amount,
       originalAmount,
       taxAmount,
-      currency,
+      currency: SETTLEMENT_CURRENCY,
       discountCodeId,
-      consulteeProfileId: user.consulteeProfile.id,
+      learnerProfileId: user.learnerProfile.id,
       // #1365 — the buyer's remembered GST state, resolved in the same lookup
       // that resolves the consultee so the invoice mint needs no extra read.
-      consulteeBillingStateCode: user.consulteeProfile.billingStateCode,
+      consulteeBillingStateCode: user.learnerProfile.billingStateCode,
       creditsApplied,
-      buyerCountry,
-      isInternational,
       classSessionsQuoted,
       subscriptionSchedulingPeriod,
       attributionSource: attribution.source,
       attributionReferralId: attribution.referralId,
       platformFeeBps: attribution.platformFeeBps,
       welcomeDiscountPaise: derived.welcomeDiscountPaise,
+      gstRegime,
+      // What this order was derived from apart from its code and the credit balance, so
+      // the commit can quote it again with the same derivation.
+      quoteTerms,
+      // A booking confirmed at checkout names its buyer in the notice its commit stages.
+      buyerName: user.name,
     };
-  });
+  }, txOptions);
 }

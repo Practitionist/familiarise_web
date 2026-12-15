@@ -48,7 +48,7 @@ const SLOT_SCAN_ROOTS = ["scripts", "jobs", "lib", "app", "utils"];
 
 /**
  * The allocator's re-planning delete is the deliberate exception: it releases
- * never-paid tentative rows with `payment: { none: {} }` inside the DELETE's
+ * never-paid tentative rows with `payments: { none: {} }` inside the DELETE's
  * own WHERE, so a Payment-bearing appointment is never destroyed. Seed and
  * reset scripts wipe a disposable database and are not booking writes.
  */

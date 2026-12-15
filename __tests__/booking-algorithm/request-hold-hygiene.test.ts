@@ -14,6 +14,14 @@
 import { BEING_MOVED } from "@/lib/data/needs-you";
 import "./setup";
 
+// The notify-me hooks are pinned by their own suites; here they stage nothing.
+jest.mock("@/lib/booking/event-waitlist", () => ({
+  stageSeatOpenedNotices: jest.fn(async () => ({ pages: [], email: null })),
+  finishSeatOpenedNotices: jest.fn(async () => undefined),
+  markEventWaitlistBooked: jest.fn(async () => ({ count: 0 })),
+  expireEventWaitlist: jest.fn(async () => ({ expired: 0, purged: 0 })),
+  hasLapsedEventWaitlist: jest.fn(async () => false),
+}));
 jest.mock("../../lib/prisma", () => {
   const db: Record<string, unknown> = {
     consultation: {
@@ -23,11 +31,11 @@ jest.mock("../../lib/prisma", () => {
       count: jest.fn(),
     },
     // The week-reminder scan sizes its consultant rotation first.
-    consultantProfile: {
+    expertProfile: {
       count: jest.fn().mockResolvedValue(0),
       findMany: jest.fn().mockResolvedValue([]),
     },
-    subscription: {
+    mentorship: {
       findMany: jest.fn(),
       findUnique: jest.fn().mockResolvedValue(null),
       updateMany: jest.fn(),
@@ -43,9 +51,10 @@ jest.mock("../../lib/prisma", () => {
     },
     payment: { findMany: jest.fn().mockResolvedValue([]) },
     appointment: { findMany: jest.fn().mockResolvedValue([]) },
-    // #1778 — the sweep's backup-interest expiry arm.
+    // The sweep's backup-interest expiry and purge arm.
     windowBackupInterest: {
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      findMany: jest.fn().mockResolvedValue([]),
     },
     $disconnect: jest.fn(),
   };
@@ -84,15 +93,16 @@ jest.mock("../../lib/novu/outbox", () => ({
 }));
 jest.mock("../../lib/email", () => ({
   EMAIL_BUDGET_MS: { JOB: 1 },
-  sendUnscheduledSubscriptionNudgeEmail: jest.fn().mockResolvedValue({
-    success: true,
+  stageUnscheduledSubscriptionNudgeEmail: jest.fn().mockResolvedValue({
+    staged: [],
+    renderFailures: 0,
   }),
 }));
 
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   __esModule: true,
   // Pass-through so tests drive the unlocked core directly.
-  withCronLock: (_key: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 
 import { readFileSync } from "node:fs";
@@ -113,7 +123,7 @@ const isIdOnlyProjection = (select: Record<string, unknown> | undefined) =>
   select?.id === true && Object.keys(select).length === 1;
 
 // Source-text pin (same style as approval-path-correctness.test.ts): the RFA
-// route must acquire the CONSULTEE lock before the slot atoms — direct
+// route must acquire the LEARNER lock before the slot atoms — direct
 // checkout uses consultee → atoms, and the reverse order here would be a
 // classic ABBA deadlock against it (audit B8a).
 const rfaRoute = readFileSync(
@@ -123,11 +133,9 @@ const rfaRoute = readFileSync(
 
 describe("RFA route lock order", () => {
   it("takes the request cap, then the consultee lock, then the slot atoms", () => {
-    const capAt = rfaRoute.indexOf("lockRequestCap(consultantProfileId)");
-    const consulteeAt = rfaRoute.indexOf(
-      "lockConsulteeBooking(session.user.id)",
-    );
-    const atomsAt = rfaRoute.indexOf("lockSlotBatch([");
+    const capAt = rfaRoute.indexOf("await lockRequestCap(");
+    const consulteeAt = rfaRoute.indexOf("await lockConsulteeBooking(");
+    const atomsAt = rfaRoute.indexOf("await lockSlotBatch(");
     expect(capAt).toBeGreaterThan(-1);
     expect(consulteeAt).toBeGreaterThan(capAt);
     expect(atomsAt).toBeGreaterThan(consulteeAt);
@@ -168,8 +176,8 @@ describe("48h PENDING consultation expiry releases pinned slots", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     (prisma.consultation.findMany as jest.Mock).mockResolvedValue([]);
-    (prisma.subscription.findMany as jest.Mock).mockResolvedValue([]);
-    (prisma.subscription.updateMany as jest.Mock).mockResolvedValue({
+    (prisma.mentorship.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.mentorship.updateMany as jest.Mock).mockResolvedValue({
       count: 0,
     });
   });
@@ -190,6 +198,8 @@ describe("48h PENDING consultation expiry releases pinned slots", () => {
     (prisma.consultation.findMany as jest.Mock).mockImplementation(
       async ({ where, select }: ConsultationExpiryRead) => {
         if (isIdOnlyProjection(select)) return [];
+        // The request-expiring alert's window read: nothing lapses soon here.
+        if (JSON.stringify(where).includes('"requestedAt":{"gte"')) return [];
         return where.status === "PENDING" ? expiredRows : [];
       },
     );

@@ -30,9 +30,11 @@ import { useToast } from "@/hooks/use-toast";
 import { WhatsAppIcon } from "@/components/icons/WhatsAppIcon";
 import {
   referralTermsSchema,
+  welcomeOfferText,
   type ReferralTerms,
 } from "@/lib/referrals/promo-math";
 import type { ReferralStatus } from "@prisma/client";
+import type { Persona } from "@/lib/auth/personas";
 import { creditSourceLabel } from "@/lib/labels/credit-source";
 import Link from "next/link";
 
@@ -40,11 +42,9 @@ interface ReferralCode {
   id: string;
   code: string;
   customCode: string | null;
-  referrerReward: number;
-  refereeReward: number;
   totalReferrals: number;
   successfulReferrals: number;
-  totalEarned: number;
+  totalEarnedPaise: number;
   isActive: boolean;
   maxReferrals: number;
   weekVests?: number;
@@ -61,24 +61,19 @@ export interface ConsultantFeeWaiverItem {
 
 /** A friend counts as qualified once their first paid booking is captured. */
 const QUALIFIED_STATUSES: ReadonlySet<ReferralStatus> = new Set([
-  "QUALIFIED",
-  "REWARDED",
   "QUALIFYING",
   "VESTED",
 ]);
 /** Statuses whose referrer reward has been released. */
-const REWARDED_STATUSES: ReadonlySet<ReferralStatus> = new Set([
-  "REWARDED",
-  "VESTED",
-]);
+const REWARDED_STATUSES: ReadonlySet<ReferralStatus> = new Set(["VESTED"]);
 
 interface Referral {
   id: string;
   status: ReferralStatus;
   signedUpAt: string;
   qualifiedAt: string | null;
-  referrerRewardAmount: number;
-  refereeRewardAmount: number;
+  referrerRewardAmountPaise: number;
+  refereeRewardAmountPaise: number;
   referredUser: { name: string; image: string | null };
 }
 
@@ -88,8 +83,8 @@ interface CreditData {
   totalAvailable: number;
   history: {
     id: string;
-    amount: number;
-    remainingAmount: number;
+    amountPaise: number;
+    remainingAmountPaise: number;
     source: string;
     state?: CreditVestingState;
     createdAt: string;
@@ -120,13 +115,13 @@ function creditStateBadge(state: CreditVestingState): {
 } {
   switch (state) {
     case "PENDING":
-      return { label: "PENDING", tone: "warning" };
+      return { label: "Pending", tone: "warning" };
     case "VESTED":
-      return { label: "VESTED", tone: "success" };
+      return { label: "Available", tone: "success" };
     case "EXPIRED":
-      return { label: "EXPIRED", tone: "neutral" };
+      return { label: "Expired", tone: "neutral" };
     case "VOID":
-      return { label: "VOID", tone: "critical" };
+      return { label: "Voided", tone: "critical" };
   }
 }
 
@@ -149,22 +144,23 @@ export interface ReferralsPageProps {
   /**
    * Which dashboard is mounting this. The data is identical for both —
    * every `/api/referrals/*` endpoint keys off the session, not a profile —
-   * so this only drives presentation: consultants see what they've earned
-   * and can customise their code; consultees see credit toward their next
+   * so this only drives presentation: experts see what they've earned
+   * and can customise their code; learners see credit toward their next
    * booking.
    */
-  role: "CONSULTANT" | "CONSULTEE";
+  persona: Persona;
   /**
-   * Where the tree already lists credits (the consultee's Payments › Credits).
+   * Where the tree already lists credits (the consultee's Billing › Credits);
+   * when set, this page links there instead of repeating the credit history.
    */
   creditsHref?: string;
 }
 
 export function ReferralsPage({
-  role,
+  persona,
   creditsHref,
 }: Readonly<ReferralsPageProps>) {
-  const isConsultant = role === "CONSULTANT";
+  const isConsultant = persona === "EXPERT";
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [copied, setCopied] = useState(false);
@@ -232,9 +228,7 @@ export function ReferralsPage({
   const code = codeData?.data;
   const terms = codeData?.terms ?? null;
   const feeWaivers = codeData?.feeWaivers ?? [];
-  const friendOffer = terms
-    ? `${terms.discountPercent}% off your first booking, up to ${formatAmount(terms.discountMaxPaise)}`
-    : null;
+  const friendOffer = terms ? welcomeOfferText(terms, formatAmount) : null;
   const referrals = referralsData?.data ?? [];
   const credits = creditsData?.data;
   const totalReferred = referrals.length;
@@ -328,7 +322,7 @@ export function ReferralsPage({
   };
 
   const statsLoading = referralsLoading || creditsLoading || codeLoading;
-  // codeError belongs here: the "Total Earned" card reads `code?.totalEarned`,
+  // codeError belongs here: the "Total Earned" card reads `code?.totalEarnedPaise`,
   // so without it a failed code fetch rendered a confident ₹0.00 while every
   // neighbouring card fell back to "—".
   const statsError = referralsError || creditsError || codeError;
@@ -359,7 +353,7 @@ export function ReferralsPage({
       className: "text-right",
       cell: (ref) =>
         REWARDED_STATUSES.has(ref.status)
-          ? formatAmount(ref.referrerRewardAmount)
+          ? formatAmount(ref.referrerRewardAmountPaise)
           : "-",
     },
   ];
@@ -392,12 +386,12 @@ export function ReferralsPage({
     {
       key: "amount",
       header: "Amount",
-      cell: (credit) => formatAmount(credit.amount),
+      cell: (credit) => formatAmount(credit.amountPaise),
     },
     {
       key: "remaining",
       header: "Remaining",
-      cell: (credit) => formatAmount(credit.remainingAmount),
+      cell: (credit) => formatAmount(credit.remainingAmountPaise),
     },
     {
       key: "expires",
@@ -451,7 +445,7 @@ export function ReferralsPage({
             {isConsultant && (
               <StatCard
                 title="Total Earned"
-                value={formatAmount(code?.totalEarned ?? 0)}
+                value={formatAmount(code?.totalEarnedPaise ?? 0)}
                 icon={IndianRupee}
               />
             )}
@@ -515,7 +509,14 @@ export function ReferralsPage({
             <>
               {code && (
                 <>
-                  <div className="mb-3 rounded-lg bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm text-emerald-800">
+                  <div
+                    data-testid="referral-offer"
+                    className={
+                      terms
+                        ? "mb-3 rounded-lg bg-emerald-50 border border-emerald-200 px-4 py-3 text-sm text-emerald-800"
+                        : "mb-3 rounded-lg bg-zinc-50 border border-zinc-200 px-4 py-3 text-sm text-zinc-700"
+                    }
+                  >
                     {terms ? (
                       <>
                         Your friend gets {friendOffer}. You get{" "}
@@ -524,7 +525,8 @@ export function ReferralsPage({
                         has passed.
                       </>
                     ) : (
-                      "The referral programme is paused right now. Friends who sign up while it is paused get no welcome discount and earn you nothing; rewards for new sign-ups resume when it reopens."
+                      // Null terms cover not open yet, paused and budget used up alike.
+                      "The referral programme is not taking new referrals right now. A friend who signs up now gets no welcome discount, and the sign-up is not counted as your referral. The offer shows here whenever new referrals are rewarded."
                     )}
                     {isConsultant && terms && (
                       <span className="mt-1 block">
@@ -645,24 +647,24 @@ export function ReferralsPage({
           columns={referralColumns}
         />
 
-        <CreditHistory
-          error={!!creditsError}
-          onRetry={() => void refetchCredits()}
-          rows={credits?.history ?? []}
-          columns={creditColumns}
-        />
-
-        {creditsHref && (
+        {creditsHref && !creditsError ? (
           <p className="mt-6 text-sm text-muted-foreground">
             Your credits and how you used them are in{" "}
             <Link
               href={creditsHref}
               className="font-medium text-foreground underline underline-offset-4"
             >
-              Payments › Credits
+              Billing › Credits
             </Link>
             .
           </p>
+        ) : (
+          <CreditHistory
+            error={!!creditsError}
+            onRetry={() => void refetchCredits()}
+            rows={credits?.history ?? []}
+            columns={creditColumns}
+          />
         )}
       </DashboardContent>
     </>

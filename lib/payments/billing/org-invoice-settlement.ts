@@ -6,7 +6,9 @@
 import { Prisma } from "@prisma/client";
 
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
+import { istCalendarDay } from "@/lib/compliance/ist-period";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
+import { formatCurrencyAmount } from "@/utils/formatting";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
 import { recordSystemEventSafe } from "@/lib/enterprise/system-events";
 import { EMAIL_BUDGET_MS } from "@/lib/email/config";
@@ -29,6 +31,7 @@ import {
 } from "@/lib/payments/ledger/unapplied-receipts";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { getAppUrl } from "@/lib/url";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const PAYABLE_STATUSES = ["ISSUED", "OVERDUE"] as const;
 
@@ -139,7 +142,6 @@ export async function settleOrgInvoicePaid(
       id: true,
       invoiceNumber: true,
       totalPaise: true,
-      displayCurrency: true,
       organizationId: true,
       organization: { select: { name: true } },
     },
@@ -158,6 +160,7 @@ export async function settleOrgInvoicePaid(
       invoiceId,
       invoiceNumber: invoice.invoiceNumber,
       paidPaise: sumPaise(received._sum.amountPaise),
+      currency: SETTLEMENT_CURRENCY,
       paymentId: args.paymentRef,
       settledAt: paidAt.toISOString(),
     },
@@ -172,13 +175,13 @@ export async function settleOrgInvoicePaid(
         invoiceNumber: invoice.invoiceNumber,
         orgName,
         totalPaise: invoice.totalPaise,
-        currency: invoice.displayCurrency,
+        currency: SETTLEMENT_CURRENCY,
         paidAt: paidAt.toISOString(),
         dashboardUrl,
       },
       { tx, entityRef: `orgInvoice:${invoiceId}` },
     )) ?? [];
-  const owners = await tx.membership.findMany({
+  const owners = await tx.orgMembership.findMany({
     where: { organizationId, status: "ACTIVE", role: "OWNER" },
     select: { userId: true },
   });
@@ -190,7 +193,7 @@ export async function settleOrgInvoicePaid(
           orgName,
           kind: "INVOICE_PAID",
           amountPaise: invoice.totalPaise,
-          currency: invoice.displayCurrency,
+          currency: SETTLEMENT_CURRENCY,
           invoiceId,
           invoiceNumber: invoice.invoiceNumber,
           dashboardUrl,
@@ -219,7 +222,7 @@ export async function settleOrgInvoicePaid(
     where: trustReleaseWhere,
     data: { status: "PENDING" },
   });
-  await tx.consultantEarnings.updateMany({
+  await tx.expertEarnings.updateMany({
     where: trustReleaseWhere,
     data: { status: "PENDING" },
   });
@@ -358,7 +361,8 @@ export async function applyOrgInvoiceCapture(
       amountPaise: capturedPaise,
       method: "GATEWAY",
       reference: gatewayPaymentId,
-      receivedOn: paidAt,
+      // A DATE column keeps the UTC day of an instant; store the IST day as UTC midnight.
+      receivedOn: istCalendarDay(paidAt),
     },
   });
   await postLedgerTxn(tx, {
@@ -413,7 +417,7 @@ export async function recordBankTransferReceipt(
     amountPaise: number;
     receivedOn: Date;
     recordedById: string;
-    actorMembershipId: string;
+    actorOrgMembershipId: string;
   },
 ): Promise<RecordedBankTransfer> {
   const { organizationId, invoiceId, utr, amountPaise } = args;
@@ -503,10 +507,10 @@ export async function recordBankTransferReceipt(
   await tx.orgAuditLog.create({
     data: {
       organizationId,
-      actorMembershipId: args.actorMembershipId,
+      actorOrgMembershipId: args.actorOrgMembershipId,
       category: "INVOICE",
       action: AUDIT_ACTIONS.INVOICE.INVOICE_RECEIPT_RECORDED,
-      description: `Bank transfer ${utr} of ${amountPaise} paise recorded against invoice ${invoice.invoiceNumber}`,
+      description: `Bank transfer ${utr} of ${formatCurrencyAmount(amountPaise, "INR")} recorded against invoice ${invoice.invoiceNumber}`,
       details: { invoiceId, receiptId, utr, amountPaise },
     },
   });
@@ -525,7 +529,7 @@ export async function recordBankTransferReceipt(
     await tx.orgAuditLog.create({
       data: {
         organizationId,
-        actorMembershipId: args.actorMembershipId,
+        actorOrgMembershipId: args.actorOrgMembershipId,
         category: "INVOICE",
         action: AUDIT_ACTIONS.INVOICE.INVOICE_PAID,
         description: `Invoice ${invoice.invoiceNumber} paid by bank transfer`,

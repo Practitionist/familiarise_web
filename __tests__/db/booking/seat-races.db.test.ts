@@ -59,27 +59,21 @@ jest.mock("../../../lib/compliance/dpdp", () => ({
   checkConsent: jest.fn(async () => true),
 }));
 // Every bell is a no-op: notifications are outside the race under test.
-jest.mock("../../../lib/novu", () => {
-  const noop = jest.fn(async () => []);
-  return new Proxy(
-    {},
-    { get: (_target, prop) => (prop === "__esModule" ? true : noop) },
-  );
-});
-jest.mock("../../../lib/stream/access-revocation", () => ({
-  revokeEndedBookingChatAccess: jest.fn(async () => undefined),
-  revokeEndedEventChatAccess: jest.fn(async () => undefined),
-}));
+jest.mock("../../../lib/novu", () =>
+  jest.requireActual("../../fixtures/noop-module").noopModule(),
+);
+jest.mock("../../../lib/stream/access-revocation", () =>
+  jest.requireActual("./harness-edges").chatRevocationMock(),
+);
 const sessionUser = { current: null as null | Record<string, unknown> };
 jest.mock("../../../lib/auth-helpers", () => ({
   ...jest.requireActual("../../../lib/auth-helpers"),
   requireApiAuth: async () => ({ session: { user: sessionUser.current } }),
   isPrivileged: () => false,
 }));
-jest.mock("../../../lib/rate-limit", () => ({
-  ...jest.requireActual("../../../lib/rate-limit"),
-  applyRateLimit: async () => null,
-}));
+jest.mock("../../../lib/rate-limit", () =>
+  jest.requireActual("./harness-edges").rateLimitMock(),
+);
 /** Parks a whole-event cancel inside its transaction, event key held. */
 const cancelGate = { current: null as ReturnType<typeof gate> | null };
 jest.mock("../../../lib/payments/operations/event-refunds", () => {
@@ -99,7 +93,17 @@ jest.mock("../../../lib/payments/operations/event-refunds", () => {
   };
 });
 
+// The free seat's booked notice is outside the races under test.
+jest.mock("../../../lib/payments/checkout/booked-notice", () => ({
+  ...jest.requireActual("../../../lib/payments/checkout/booked-notice"),
+  stageSeatNoticeTx: jest.fn(async () => ({})),
+}));
+
 import { handleCheckout } from "../../../lib/payments/checkout";
+import { leaveEventSeat } from "../../../lib/booking/seat-leave";
+import { transitionParticipant } from "../../../lib/booking/participants";
+import { liftSeatRemovalTx } from "../../../lib/booking/seat-removal-lift";
+import { seedUser } from "../seed";
 import { isPoolExhaustion } from "../../../lib/db/pg-errors";
 import {
   classifyError as classifyCheckoutError,
@@ -232,7 +236,7 @@ async function heldOrConfirmedSeats(appointmentId: string): Promise<number> {
   return prisma.appointmentParticipant.count({
     where: {
       appointmentId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: { in: ["HELD", "CONFIRMED"] },
     },
   });
@@ -244,8 +248,8 @@ describe("whole-event cancel × seat checkout", () => {
     sessionUser.current = {
       id: webinar.host.userId,
       role: "CONSULTANT",
-      consultantProfileId: webinar.host.consultantProfileId,
-      consulteeProfileId: null,
+      expertProfileId: webinar.host.expertProfileId,
+      learnerProfileId: null,
       name: "Host",
     };
     return webinar;
@@ -384,5 +388,182 @@ describe("a seat whose order fill throws", () => {
         where: { userId: buyer.userId, paymentStatus: "PENDING" },
       }),
     ).toBe(0);
+  });
+});
+
+describe("rejoining a free seat", () => {
+  /** A ₹0 webinar seat bought through checkout, then left by its holder. */
+  async function leftFreeSeat(webinar: SeededWebinar) {
+    const buyer = await seedSeatBuyer();
+    await handleCheckout(
+      seatCheckoutInput(webinar, `free-${randomUUID()}`),
+      buyer.userId,
+    );
+    await leaveEventSeat({
+      kind: "webinar",
+      eventId: webinar.webinarId,
+      userId: buyer.userId,
+      actorUserId: buyer.userId,
+      isSelfLeave: true,
+    });
+    return buyer;
+  }
+  const seatOf = (appointmentId: string, userId: string) =>
+    prisma.appointmentParticipant.findUniqueOrThrow({
+      where: { appointmentId_userId: { appointmentId, userId } },
+      select: { id: true, status: true, paymentId: true },
+    });
+  const seatReasons = async (participantId: string) =>
+    (
+      await prisma.bookingStatusHistory.findMany({
+        where: { entity: "SEAT", entityId: participantId },
+        orderBy: { createdAt: "asc" },
+        select: { reason: true },
+      })
+    ).map((row) => row.reason);
+
+  it("revives the left seat on its earlier ₹0 payment and records registered, left, rejoined", async () => {
+    const webinar = await seedWebinar({ capacity: 3, price: 0 });
+    const buyer = await leftFreeSeat(webinar);
+    const before = await seatOf(webinar.appointmentId, buyer.userId);
+    expect(before.status).toBe("CANCELLED");
+
+    const res = await handleCheckout(
+      seatCheckoutInput(webinar, `rejoin-${randomUUID()}`),
+      buyer.userId,
+    );
+
+    expect(res).toMatchObject({ success: true, paymentId: before.paymentId });
+    const after = await seatOf(webinar.appointmentId, buyer.userId);
+    expect(after).toEqual({ ...before, status: "CONFIRMED" });
+    expect(
+      await prisma.payment.count({
+        where: { userId: buyer.userId, appointmentId: webinar.appointmentId },
+      }),
+    ).toBe(1);
+    expect(await seatReasons(after.id)).toEqual([
+      "registered",
+      "self_leave",
+      "rejoined",
+    ]);
+  });
+
+  it("two learners rejoining for the last seat: one is seated, the other hears the event is full", async () => {
+    const webinar = await seedWebinar({ capacity: 2, price: 0 });
+    const [a, b] = [await leftFreeSeat(webinar), await leftFreeSeat(webinar)];
+    const taker = await seedSeatBuyer();
+    await handleCheckout(
+      seatCheckoutInput(webinar, `taker-${randomUUID()}`),
+      taker.userId,
+    );
+    const deadline = Date.now() + 60_000;
+
+    const outcomes = await Promise.all([
+      buyAsClient(webinar, a.userId, deadline),
+      buyAsClient(webinar, b.userId, deadline),
+    ]);
+
+    expect(outcomes.map((o) => o.kind).sort()).toEqual(["refused", "sold"]);
+    expect(outcomes.find((o) => o.kind === "refused")).toMatchObject({
+      code: expect.stringMatching(/EVENT_FULL|EVENT_SOLD_OUT/),
+    });
+    expect(await liveSeatCount(webinar.appointmentId)).toBe(2);
+  }, 90_000);
+
+  it("a rejoin racing a new buyer for the last seat seats exactly one of them", async () => {
+    const webinar = await seedWebinar({ capacity: 1, price: 0 });
+    const left = await leftFreeSeat(webinar);
+    const newcomer = await seedSeatBuyer();
+    const deadline = Date.now() + 60_000;
+
+    const outcomes = await Promise.all([
+      buyAsClient(webinar, left.userId, deadline),
+      buyAsClient(webinar, newcomer.userId, deadline),
+    ]);
+
+    expect(outcomes.map((o) => o.kind).sort()).toEqual(["refused", "sold"]);
+    expect(await liveSeatCount(webinar.appointmentId)).toBe(1);
+  }, 90_000);
+
+  it("a free seat left before seat history was kept is refused until staff lift it, then rejoins", async () => {
+    const webinar = await seedWebinar({ capacity: 3, price: 0 });
+    const buyer = await seedSeatBuyer();
+    // Seeded as the pre-history rows are: a ₹0 payment and a CANCELLED seat, no SEAT row.
+    const payment = await prisma.payment.create({
+      data: {
+        amountPaise: BigInt(0),
+        originalAmountPaise: BigInt(0),
+        paymentMethod: "NONE",
+        paymentIntent: `free_${randomUUID()}`,
+        paymentGateway: "RAZORPAY",
+        paymentStatus: "SUCCEEDED",
+        userId: buyer.userId,
+        appointmentId: webinar.appointmentId,
+        isMockPayment: true,
+      },
+    });
+    await prisma.appointmentParticipant.create({
+      data: {
+        appointmentId: webinar.appointmentId,
+        userId: buyer.userId,
+        role: "LEARNER",
+        status: "CANCELLED",
+        paymentId: payment.id,
+      },
+    });
+    const rejoin = () =>
+      handleCheckout(
+        seatCheckoutInput(webinar, `legacy-${randomUUID()}`),
+        buyer.userId,
+      );
+
+    await expect(rejoin()).rejects.toMatchObject({
+      code: "SEAT_REBUY_UNSUPPORTED",
+      message: expect.stringMatching(/left this event/),
+    });
+
+    const staff = await seedUser("STAFF");
+    const lifted = await prisma.$transaction((tx) =>
+      liftSeatRemovalTx(tx, {
+        appointmentId: webinar.appointmentId,
+        userId: buyer.userId,
+        actorUserId: staff.userId,
+        door: "staff",
+      }),
+    );
+    expect(lifted).toMatchObject({ kind: "LEGACY", removedByUserId: null });
+
+    await expect(rejoin()).resolves.toMatchObject({
+      success: true,
+      paymentId: payment.id,
+    });
+    const seat = await seatOf(webinar.appointmentId, buyer.userId);
+    expect(seat.status).toBe("CONFIRMED");
+    expect(await seatReasons(seat.id)).toEqual(["block_lifted", "rejoined"]);
+  });
+
+  it("writes a seat's history in the transaction that moves it: a rollback leaves neither", async () => {
+    const webinar = await seedWebinar({ capacity: 3, price: 0 });
+    const buyer = await seedSeatBuyer();
+    await handleCheckout(
+      seatCheckoutInput(webinar, `free-${randomUUID()}`),
+      buyer.userId,
+    );
+    const seat = await seatOf(webinar.appointmentId, buyer.userId);
+
+    await expect(
+      prisma.$transaction(async (tx) => {
+        await transitionParticipant(tx, { id: seat.id }, "CANCELLED", {
+          fromIn: ["CONFIRMED"],
+          history: { reason: "self_leave", actorUserId: buyer.userId },
+        });
+        throw new Error("the leave failed after the release");
+      }),
+    ).rejects.toThrow(/failed after the release/);
+
+    expect((await seatOf(webinar.appointmentId, buyer.userId)).status).toBe(
+      "CONFIRMED",
+    );
+    expect(await seatReasons(seat.id)).toEqual(["registered"]);
   });
 });

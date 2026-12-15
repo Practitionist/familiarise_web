@@ -33,6 +33,10 @@ class StorageUploadError extends Error {
   }
 }
 
+/** A PUT may take a minute plus the file's size at half a megabit per second before it is abandoned. */
+const PUT_FLOOR_MS = 60_000;
+const PUT_SLOWEST_BYTES_PER_MS = (64 * 1024) / 1000;
+
 /** PUTs a file to a signed upload URL, reporting progress; `headers` are any other signed headers. */
 export function putFileWithProgress(
   uploadUrl: string,
@@ -44,6 +48,8 @@ export function putFileWithProgress(
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("PUT", uploadUrl, true);
+    xhr.timeout =
+      PUT_FLOOR_MS + Math.ceil(file.size / PUT_SLOWEST_BYTES_PER_MS);
     xhr.setRequestHeader("Content-Type", mimeType);
     for (const [name, value] of Object.entries(headers)) {
       if (name.toLowerCase() !== "content-type") {
@@ -64,6 +70,8 @@ export function putFileWithProgress(
       }
     };
     xhr.onerror = () => reject(new TypeError("Network error"));
+    xhr.ontimeout = () => reject(new TypeError("Upload timed out"));
+    xhr.onabort = () => reject(new TypeError("Upload aborted"));
     xhr.send(file);
   });
 }
@@ -94,6 +102,33 @@ export async function postJson(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
+  if (!res.ok) throw new FileActionError(await friendlyErrorFromResponse(res));
+  return res;
+}
+
+/** Sends a commit; no answer or a 5xx may hide a saved row, so the same grant is sent once more. Answers the last response. */
+export async function sendCommit(
+  url: string,
+  body: unknown,
+  method: "POST" | "PUT" = "POST",
+): Promise<Response> {
+  const send = () =>
+    fetch(url, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  const first = await send().catch(() => null);
+  return first && first.status < 500 ? first : send();
+}
+
+/** Sends a commit through `sendCommit`; a refusal is thrown as fixed copy. */
+export async function postCommit(
+  url: string,
+  body: unknown,
+  method: "POST" | "PUT" = "POST",
+): Promise<Response> {
+  const res = await sendCommit(url, body, method);
   if (!res.ok) throw new FileActionError(await friendlyErrorFromResponse(res));
   return res;
 }
@@ -150,7 +185,7 @@ export async function uploadBookingDocument(params: {
 }): Promise<void> {
   const uploaded = await uploadBookingFile(params);
   try {
-    await postJson(
+    await postCommit(
       `/api/appointments/${encodeURIComponent(params.appointmentId)}/documents`,
       {
         ...uploaded,

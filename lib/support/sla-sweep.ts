@@ -29,13 +29,16 @@ import {
   purgeExpiredSupportEvidence,
 } from "./evidence-retention";
 import { hasChatAccessWork, sweepSupportChatAccess } from "./chat-sweep";
-import { activeHolds, caseHoldEvents, releaseAllCaseHolds } from "./case-holds";
-import { endCaseChatAccessTx } from "./chat-access-end";
 import {
-  moneyDoorsRefusal,
-  openRecommendationTx,
-  recordLifecycleHoldReleaseTx,
-} from "./case-service";
+  hasConductRemovalLapse,
+  sweepConductRemovalDeadlines,
+} from "./conduct-removal-case";
+import {
+  releaseSystemClosedCaseTx,
+  systemCloseHoldRefusalTx,
+} from "./system-case-close";
+import { moneyDoorsRefusal } from "./case-service";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -57,6 +60,11 @@ const PROBLEM_CASCADE_CAP = 10;
 const EVIDENCE_PURGE_CAP = 5;
 // Each chat-access step is a Stream round trip or a short transaction per row.
 const CHAT_ACCESS_CAP = 10;
+// Each lapsed removal is a transaction, a refund and a Stream drive.
+const CONDUCT_REMOVAL_CAP = 5;
+// One run reads at most SLA_SCAN_PAGE_CAP pages of SLA_SCAN_PAGE_SIZE candidates, from the lowest id.
+const SLA_SCAN_PAGE_SIZE = 200;
+const SLA_SCAN_PAGE_CAP = 10;
 
 type SlaNoticeKind = "ack" | "res";
 type SlaNoticeLevel = "warn" | "breach";
@@ -79,7 +87,8 @@ interface SlaSweepCandidate {
   resolutionDueAt: Date | null;
   statutoryDueAt?: Date | null;
   resolvedAt: Date | null;
-  awaitingUserSince: Date | null;
+  reopenedAt: Date | null;
+  awaitingUserSinceAt: Date | null;
   pausedSeconds: number;
   escalationContactEmail: string | null;
 }
@@ -113,6 +122,8 @@ export interface SupportSlaSweepResult {
   /** Channels whose support lock was re-applied or cleared. */
   chatBoundariesSynced: number;
   chatReviewNotices: number;
+  /** Conduct removals past their review deadline whose unrefunded balance became owed. */
+  conductRemovalsLapsed: number;
   disputeNoticesStaged: number;
   errors: string[];
 }
@@ -122,11 +133,11 @@ const SLA_ALERT_EMAIL_TYPES = ["support-sla-alert", "support-sla-alert-org"];
 
 // Staged alert emails (keyed by entityRef = the alert's dedupe key) outlive a bell the policy dropped.
 async function alertEmailStaged(
-  db: Pick<typeof prisma, "failedEmail">,
+  db: Pick<typeof prisma, "emailOutbox">,
   entityRef: string,
   emailTypes: string[],
 ): Promise<{ id: string } | null> {
-  return db.failedEmail.findFirst({
+  return db.emailOutbox.findFirst({
     where: { entityRef, emailType: { in: emailTypes } },
     select: { id: true },
   });
@@ -140,7 +151,8 @@ function slaNoticeTransitions(
     resolutionDueAt: Date | null;
     statutoryDueAt?: Date | null;
     resolvedAt: Date | null;
-    awaitingUserSince: Date | null;
+    reopenedAt: Date | null;
+    awaitingUserSinceAt: Date | null;
     pausedSeconds: number;
   },
   now: Date,
@@ -172,99 +184,38 @@ function slaNoticeTransitions(
   return notices;
 }
 
-function recordPayloadSlaBreach(
-  payload: unknown,
-  ackSet: Set<string>,
-  resSet: Set<string>,
-  stagedKeys: Set<string>,
-): void {
-  if (typeof payload !== "object" || payload === null) return;
-  const ticketId =
-    "ticketId" in payload && typeof payload.ticketId === "string"
-      ? payload.ticketId
-      : null;
-  const activity =
-    "activity" in payload && typeof payload.activity === "string"
-      ? payload.activity
-      : null;
-  if (!ticketId) return;
-  if (activity === "sla-ack-breach") {
-    ackSet.add(ticketId);
-    stagedKeys.add(`sla:${ticketId}:ack:breach`);
-  } else if (activity === "sla-res-breach") {
-    resSet.add(ticketId);
-    stagedKeys.add(`sla:${ticketId}:res:breach`);
-  }
-}
-
-function parseStagedSlaOutboxRows(
-  rows: Array<{
-    transactionId: string;
-    entityRef?: string | null;
-    payload?: unknown;
-  }>,
-): {
-  ackBreachIds: string[];
-  resBreachIds: string[];
-  ackWarnIds: string[];
-  resWarnIds: string[];
-  stagedKeys: Set<string>;
-} {
-  const ackSet = new Set<string>();
-  const resSet = new Set<string>();
-  const ackWarnSet = new Set<string>();
-  const resWarnSet = new Set<string>();
-  const stagedKeys = new Set<string>();
-
-  const recordKeyString = (raw: string | null | undefined) => {
-    if (!raw) return;
-    stagedKeys.add(raw);
-    const match = /^sla:(.+):(ack|res):(warn|breach)$/.exec(raw);
-    if (!match) return;
-    if (match[3] === "breach") {
-      if (match[2] === "ack") ackSet.add(match[1]);
-      if (match[2] === "res") resSet.add(match[1]);
-    } else if (match[3] === "warn") {
-      if (match[2] === "ack") ackWarnSet.add(match[1]);
-      if (match[2] === "res") resWarnSet.add(match[1]);
-    }
-  };
-
+/** Dedupe keys already staged: an outbox row's transaction id and entity ref. */
+function stagedSlaKeys(
+  rows: Array<{ transactionId: string; entityRef?: string | null }>,
+): Set<string> {
+  const keys = new Set<string>();
   for (const row of rows) {
-    recordKeyString(row.transactionId);
-    recordKeyString(row.entityRef);
-    recordPayloadSlaBreach(row.payload, ackSet, resSet, stagedKeys);
+    keys.add(row.transactionId);
+    if (row.entityRef) keys.add(row.entityRef);
   }
-
-  return {
-    ackBreachIds: [...ackSet],
-    resBreachIds: [...resSet],
-    ackWarnIds: [...ackWarnSet],
-    resWarnIds: [...resWarnSet],
-    stagedKeys,
-  };
+  return keys;
 }
 
-type SlaNotifiedIds = {
-  ackBreachIds: string[];
-  resBreachIds: string[];
-  ackWarnIds: string[];
-  resWarnIds: string[];
-};
+/** A notice is keyed by the deadline it was raised for, so a restarted or tightened deadline is noticed again. */
+function slaNoticeKey(
+  row: Pick<
+    SlaSweepCandidate,
+    "id" | "ackDueAt" | "resolutionDueAt" | "statutoryDueAt"
+  >,
+  notice: { kind: SlaNoticeKind; level: SlaNoticeLevel },
+): string {
+  const due =
+    notice.kind === "ack"
+      ? row.ackDueAt
+      : (row.resolutionDueAt ?? row.statutoryDueAt ?? null);
+  return `sla:${row.id}:${notice.kind}:${notice.level}:${due ? due.getTime() : "none"}`;
+}
 
-const NO_NOTIFIED_IDS: SlaNotifiedIds = {
-  ackBreachIds: [],
-  resBreachIds: [],
-  ackWarnIds: [],
-  resWarnIds: [],
-};
-
-/** Open cases inside an SLA warn or breach window, minus cases already noticed at that level. */
-function slaNoticeCaseWhere(
-  now: Date,
-  notified: SlaNotifiedIds = NO_NOTIFIED_IDS,
-): Prisma.SupportCaseWhereInput {
-  const { ackBreachIds, resBreachIds, ackWarnIds, resWarnIds } = notified;
+/**
+ * Open cases inside an SLA warn or breach window. A case awaiting the user is paused,
+ * so only its statutory deadline (which never pauses) can newly fire.
+ */
+function slaNoticeCaseWhere(now: Date): Prisma.SupportCaseWhereInput {
   const ackWarnHorizon = new Date(now.getTime() + ACK_WARN_MS);
   const resWarnHorizon = new Date(now.getTime() + RES_WARN_MS);
   const breachCutoff = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
@@ -274,33 +225,16 @@ function slaNoticeCaseWhere(
     OR: [
       {
         acknowledgedAt: null,
-        ackDueAt: { gte: breachCutoff, lte: now },
-        ...(ackBreachIds.length > 0 ? { id: { notIn: ackBreachIds } } : {}),
+        ackDueAt: { gte: breachCutoff, lte: ackWarnHorizon },
       },
       {
         resolvedAt: null,
-        resolutionDueAt: { gte: breachCutoff, lte: now },
-        ...(resBreachIds.length > 0 ? { id: { notIn: resBreachIds } } : {}),
-      },
-      {
-        acknowledgedAt: null,
-        ackDueAt: { gt: now, lte: ackWarnHorizon },
-        ...(ackWarnIds.length > 0 ? { id: { notIn: ackWarnIds } } : {}),
+        awaitingUserSinceAt: null,
+        resolutionDueAt: { gte: breachCutoff, lte: resWarnHorizon },
       },
       {
         resolvedAt: null,
-        resolutionDueAt: { gt: now, lte: resWarnHorizon },
-        ...(resWarnIds.length > 0 ? { id: { notIn: resWarnIds } } : {}),
-      },
-      {
-        statutoryDueAt: { gte: breachCutoff, lte: now },
-        resolvedAt: null,
-        ...(resBreachIds.length ? { id: { notIn: resBreachIds } } : {}),
-      },
-      {
-        statutoryDueAt: { gt: now, lte: resWarnHorizon },
-        resolvedAt: null,
-        ...(resWarnIds.length ? { id: { notIn: resWarnIds } } : {}),
+        statutoryDueAt: { gte: breachCutoff, lte: resWarnHorizon },
       },
     ],
   };
@@ -309,29 +243,16 @@ function slaNoticeCaseWhere(
 async function fetchSlaSweepCandidates(
   now: Date,
   limit: number,
-  ackBreachIds: string[],
-  resBreachIds: string[],
-  ackWarnIds: string[] = [],
-  resWarnIds: string[] = [],
+  afterId: string | null,
 ): Promise<SlaSweepCandidate[]> {
-  const orgInclude = {
-    organization: {
-      select: { name: true, escalationContactEmail: true },
-    },
-  } as const;
-
   const cases = await prisma.supportCase.findMany({
-    where: slaNoticeCaseWhere(now, {
-      ackBreachIds,
-      resBreachIds,
-      ackWarnIds,
-      resWarnIds,
-    }),
-    include: orgInclude,
-    orderBy: [
-      { statutoryDueAt: { sort: "asc", nulls: "last" } },
-      { ackDueAt: "asc" },
-    ],
+    where: afterId
+      ? { AND: [slaNoticeCaseWhere(now), { id: { gt: afterId } }] }
+      : slaNoticeCaseWhere(now),
+    include: {
+      organization: { select: { name: true, escalationContactEmail: true } },
+    },
+    orderBy: { id: "asc" },
     take: limit,
   });
   return cases.map((c) => ({
@@ -345,13 +266,56 @@ async function fetchSlaSweepCandidates(
     resolutionDueAt: c.resolutionDueAt,
     statutoryDueAt: c.statutoryDueAt,
     resolvedAt: c.resolvedAt,
-    awaitingUserSince: c.awaitingUserSince,
+    reopenedAt: c.reopenedAt,
+    awaitingUserSinceAt: c.awaitingUserSinceAt,
     pausedSeconds: c.pausedSeconds,
     escalationContactEmail:
       c.ownershipScope === "PERSONAL"
         ? null
         : (c.organization?.escalationContactEmail ?? null),
   }));
+}
+
+/**
+ * Pages candidates by id until `limit` notices are staged, the candidates run out, the
+ * start budget is spent or the page cap is reached. Every run starts from the lowest id.
+ */
+async function stageSlaNotices(
+  now: Date,
+  limit: number,
+  startedAt: number,
+  operators: OperatorRow[],
+  stagedKeys: Set<string>,
+  errors: string[],
+  stagedBells: StagedTrigger[],
+): Promise<{ scanned: number; staged: number; orgEmails: number }> {
+  const out = { scanned: 0, staged: 0, orgEmails: 0 };
+  let afterId: string | null = null;
+  for (let page = 0; page < SLA_SCAN_PAGE_CAP; page++) {
+    if (Date.now() - startedAt >= AUTO_CLOSE_START_BUDGET_MS) break;
+    const rows = await fetchSlaSweepCandidates(
+      now,
+      SLA_SCAN_PAGE_SIZE,
+      afterId,
+    );
+    out.scanned += rows.length;
+    for (const row of rows) {
+      if (out.staged >= limit) return out;
+      const r = await processCandidateSlaNotices(
+        row,
+        now,
+        operators,
+        stagedKeys,
+        errors,
+        stagedBells,
+      );
+      out.staged += r.staged;
+      out.orgEmails += r.orgEmails;
+    }
+    if (rows.length < SLA_SCAN_PAGE_SIZE) break;
+    afterId = rows[rows.length - 1].id;
+  }
+  return out;
 }
 
 async function deliverSlaNoticeEmails(
@@ -420,7 +384,7 @@ async function processSingleSlaNotice(
   errors: string[],
   stagedBells: StagedTrigger[],
 ): Promise<{ staged: number; orgEmails: number }> {
-  const dedupeKey = `sla:${row.id}:${notice.kind}:${notice.level}`;
+  const dedupeKey = slaNoticeKey(row, notice);
   if (stagedKeys.has(dedupeKey)) {
     return { staged: 0, orgEmails: 0 };
   }
@@ -557,39 +521,14 @@ async function processCandidateSlaNotices(
   );
 }
 
-/** No human acts on an auto-close, so the system releases the case's payout holds and ends its chat grants without step-up. */
-async function releaseAutoClosedCaseTx(tx: Tx, caseId: string, now: Date) {
-  const note = "Released when the case was auto-closed";
-  await recordLifecycleHoldReleaseTx(tx, {
+/** No human acts on an auto-close, so the system releases the case's payout holds and ends its chat grants. */
+function releaseAutoClosedCaseTx(tx: Tx, caseId: string, now: Date) {
+  return releaseSystemClosedCaseTx(
+    tx,
     caseId,
-    actorId: null,
-    actorRole: "SYSTEM",
-    status: "CLOSED",
-    reason: note,
-    released: await releaseAllCaseHolds(tx, { caseId, actorId: null, note }),
-  });
-  // The chat arm later in this run clears Familiarise Support from any grant still seated.
-  await endCaseChatAccessTx(tx, {
-    caseId,
-    actorId: null,
-    reason: "CASE_RESOLVED",
     now,
-  });
-}
-
-/**
- * Why a case holding payouts may not auto-close yet: an undecided refund
- * recommendation or closed money doors. The doors gate is read lazily.
- */
-async function autoCloseRefusalTx(
-  tx: Tx,
-  caseId: string,
-  doors: () => Promise<string | null>,
-): Promise<string | null> {
-  const held = activeHolds(await caseHoldEvents(tx, [caseId]));
-  if (held.length === 0) return null;
-  if (await openRecommendationTx(tx, caseId)) return "RECOMMENDATION_OPEN";
-  return doors();
+    "Released when the case was auto-closed",
+  );
 }
 
 type AutoCloseResult = Pick<
@@ -628,7 +567,7 @@ async function attemptAutoCloseCase(
   if (stamped.count === 0) return 0;
   return prisma.$transaction(
     async (tx) => {
-      const refused = await autoCloseRefusalTx(tx, c.id, doors);
+      const refused = await systemCloseHoldRefusalTx(tx, c.id, doors);
       if (refused) return refused;
       const res = await tx.supportCase.updateMany({
         where: {
@@ -746,11 +685,11 @@ async function autoCloseResolvedRows(
  */
 async function pageCriticalDisputeDeadlines(
   now: Date,
-  disputes: { id: string; disputeId: string; dueBy: Date | null }[],
+  disputes: { id: string; disputeId: string; dueAt: Date | null }[],
   errors: string[],
 ): Promise<void> {
   const critical = disputes.filter(
-    (d) => d.dueBy && d.dueBy.getTime() - now.getTime() <= DISPUTE_CRITICAL_MS,
+    (d) => d.dueAt && d.dueAt.getTime() - now.getTime() <= DISPUTE_CRITICAL_MS,
   );
   if (critical.length === 0) return;
   const message = `${critical.length} dispute(s) due within 12 h or past due with no response`;
@@ -772,7 +711,7 @@ async function pageCriticalDisputeDeadlines(
             disputes: critical.map((d) => ({
               id: d.id,
               disputeId: d.disputeId,
-              dueBy: d.dueBy?.toISOString(),
+              dueAt: d.dueAt?.toISOString(),
             })),
           },
         }),
@@ -789,23 +728,22 @@ type DisputeAlertPair = {
     id: string;
     disputeId: string;
     amountPaise: number;
-    currency: string;
     reason: string;
   };
-  dueBy: Date;
+  dueAt: Date;
   window: "24" | "72";
   dedupeKey: string;
 };
 
 async function stageDisputeDeadlineAlert(
-  { d, dueBy, window, dedupeKey }: DisputeAlertPair,
+  { d, dueAt, window, dedupeKey }: DisputeAlertPair,
   admins: OperatorRow[],
   errors: string[],
   stagedBells: StagedTrigger[],
 ): Promise<number> {
   const recipients = admins.map((admin) => admin.id);
 
-  const dueByIso = dueBy.toISOString();
+  const dueByIso = dueAt.toISOString();
   const subject = `[Dispute Due T-${window}h] ${d.disputeId}`;
   const escapedDisputeId = escapeHtml(d.disputeId);
 
@@ -814,9 +752,9 @@ async function stageDisputeDeadlineAlert(
       title: `Dispute ${d.disputeId} response due within ${window}h (by ${dueByIso})`,
       disputeId: d.disputeId,
       amount: d.amountPaise,
-      currency: d.currency,
+      currency: SETTLEMENT_CURRENCY,
       reason: d.reason,
-      dueBy: dueByIso,
+      dueAt: dueByIso,
       windowHours: Number(window),
       dashboardUrl: `${getAppUrl()}/dashboard/admin/disputes/${d.id}`,
     };
@@ -890,7 +828,7 @@ async function stageDisputeDeadlineAlert(
 function disputeDeadlineWhere(now: Date): Prisma.DisputeWhereInput {
   return {
     status: { in: ["NEEDS_RESPONSE", "WARNING_NEEDS_RESPONSE"] },
-    dueBy: {
+    dueAt: {
       gte: new Date(now.getTime() - DISPUTE_LOOKBACK_MS),
       lte: new Date(now.getTime() + DISPUTE_HORIZON_MS),
     },
@@ -908,7 +846,7 @@ async function processDisputeDeadlineAlerts(
   const actionableDisputes =
     (await prisma.dispute.findMany({
       where: disputeDeadlineWhere(now),
-      orderBy: { dueBy: "asc" },
+      orderBy: { dueAt: "asc" },
       take: DISPUTE_WINDOW_CAP,
     })) ?? [];
 
@@ -917,11 +855,11 @@ async function processDisputeDeadlineAlerts(
   if (admins.length === 0) return 0;
 
   const pairs = actionableDisputes.flatMap((d) => {
-    if (!d.dueBy) return [];
+    if (!d.dueAt) return [];
     const window: "24" | "72" =
-      d.dueBy.getTime() - now.getTime() <= 24 * HOUR_MS ? "24" : "72";
+      d.dueAt.getTime() - now.getTime() <= 24 * HOUR_MS ? "24" : "72";
     const dedupeKey = `dispute-due:${d.id}:${window}`;
-    return [{ d, dueBy: d.dueBy, window, dedupeKey }];
+    return [{ d, dueAt: d.dueAt, window, dedupeKey }];
   });
   // Matched on entityRef, not transactionId: stageBell derives the id from the policy-filtered admins.
   const alreadyStaged = new Set(
@@ -937,7 +875,7 @@ async function processDisputeDeadlineAlerts(
   );
   const emailStaged = new Set(
     (
-      (await prisma.failedEmail.findMany({
+      (await prisma.emailOutbox.findMany({
         where: {
           emailType: { in: DISPUTE_ALERT_EMAIL_TYPES },
           entityRef: { in: pairs.map((p) => p.dedupeKey) },
@@ -1013,7 +951,7 @@ function overdueEvidenceWhere(
     dueAt: { gte: noticeCutoffOf(now), lte: now },
     respondedAt: null,
     cancelledAt: null,
-    supportCase: { resolvedAt: null, deletedAt: null },
+    case: { resolvedAt: null, deletedAt: null },
   };
 }
 
@@ -1046,6 +984,8 @@ export async function hasSupportSlaSweepWork(
   if (outOfTime()) return true;
   if (await hasChatAccessWork(db, now)) return true;
   if (outOfTime()) return true;
+  if (await hasConductRemovalLapse(db, now)) return true;
+  if (outOfTime()) return true;
   const dispute = await db.dispute.findFirst({
     where: { OR: [disputeDeadlineWhere(now), LIVE_DISPUTE_WHERE] },
     select: { id: true },
@@ -1068,6 +1008,7 @@ export async function hasSupportSlaSweepWork(
 /**
  * Single background sweep for support SLA warnings/breaches, 28-day RESOLVED auto-close,
  * resolved-problem incident cascade, 180-day evidence purge, chat-access expiry,
+ * the 72-hour conduct removal review deadline,
  * Stream join/leave retries and post-decision review notices,
  * T-72h / T-24h dispute deadlines and one page for disputes due within 12 h or past due.
  * Collects row errors and reports to Sentry at most once.
@@ -1097,43 +1038,21 @@ export async function runSupportSlaSweep(opts?: {
             entityRef: { startsWith: "sla:" },
             createdAt: { gte: recentOutboxCutoff },
           },
-          select: { transactionId: true, entityRef: true, payload: true },
+          select: { transactionId: true, entityRef: true },
           orderBy: { createdAt: "desc" },
           take: 5000,
         })
         .catch(() => []),
     ]);
 
-    const { ackBreachIds, resBreachIds, ackWarnIds, resWarnIds, stagedKeys } =
-      parseStagedSlaOutboxRows(outboxRows ?? []);
-
-    const candidates = await fetchSlaSweepCandidates(
+    const sla = await stageSlaNotices(
       now,
       limit,
-      ackBreachIds.slice(0, 500),
-      resBreachIds.slice(0, 500),
-      ackWarnIds.slice(0, 500),
-      resWarnIds.slice(0, 500),
-    );
-
-    const noticeOutcomes = await runSequential(candidates, (row) =>
-      processCandidateSlaNotices(
-        row,
-        now,
-        operators,
-        stagedKeys,
-        errors,
-        stagedBells,
-      ),
-    );
-
-    const slaNoticesStaged = noticeOutcomes.reduce(
-      (sum, o) => sum + o.staged,
-      0,
-    );
-    const orgEscalationEmailsSent = noticeOutcomes.reduce(
-      (sum, o) => sum + o.orgEmails,
-      0,
+      startedAt,
+      operators,
+      stagedSlaKeys(outboxRows ?? []),
+      errors,
+      stagedBells,
     );
 
     const autoClose = await autoCloseResolvedRows(
@@ -1260,6 +1179,11 @@ export async function runSupportSlaSweep(opts?: {
         );
       }
     }
+    const conductRemovals = await sweepConductRemovalDeadlines({
+      limit: Math.min(limit, CONDUCT_REMOVAL_CAP),
+      now,
+      errors,
+    });
     await flushNotificationsAfter(
       {
         bells: stagedBells,
@@ -1286,9 +1210,9 @@ export async function runSupportSlaSweep(opts?: {
 
     return {
       success: errors.length === 0,
-      scanned: candidates.length,
-      slaNoticesStaged,
-      orgEscalationEmailsSent,
+      scanned: sla.scanned,
+      slaNoticesStaged: sla.staged,
+      orgEscalationEmailsSent: sla.orgEmails,
       ...autoClose,
       incidentsCascaded: cascade.cascaded,
       incidentsHeldOpen: cascade.heldOpen.length,
@@ -1299,6 +1223,7 @@ export async function runSupportSlaSweep(opts?: {
       chatInterventionsLeft: chatAccess.left,
       chatBoundariesSynced: chatAccess.boundaries,
       chatReviewNotices: chatAccess.notices,
+      conductRemovalsLapsed: conductRemovals.lapsed,
       disputeNoticesStaged,
       errors,
     };

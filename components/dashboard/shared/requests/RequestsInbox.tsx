@@ -33,13 +33,18 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/components/ui/use-toast";
 import { EmptyState } from "@/components/dashboard/DataCard";
+import { FilterMenu } from "@/components/dashboard/FilterMenu";
 import type { AllocationAttemptKey } from "@/hooks/scheduling/useScheduling";
 import {
+  CHIPS_FOR_TYPE,
+  INBOX_DEFAULT_TYPE,
   INBOX_TYPES,
   inboxQueryKey,
   inboxQueryString,
   isCursorSort,
+  isInboxChip,
   nextInboxSearch,
+  parseRequestsInboxPayload,
   readInboxParams,
   toStampDate,
   type InboxChip,
@@ -56,7 +61,6 @@ import { replaceUrl } from "@/lib/navigation/history";
 
 import { BatchApproveBar } from "./BatchApproveBar";
 import { InboxBuckets } from "./InboxBuckets";
-import { InboxChips } from "./InboxChips";
 import {
   InboxRow,
   answerableProposal,
@@ -65,12 +69,12 @@ import {
   type RowAction,
 } from "./InboxRow";
 import { InboxSortControl } from "./InboxSort";
-import { TrialAcceptDialog, type TrialAcceptTarget } from "./TrialAcceptDialog";
 import {
   RequestedSlotsDialog,
   type RequestedSlotsConfirmation,
 } from "./components/RequestedSlotsDialog";
 import {
+  CHIP_LABEL,
   EMPTY_STATE,
   RANKED_WINDOW_NOTE,
   TOAST,
@@ -90,11 +94,13 @@ import {
 } from "./request-decision";
 
 export interface RequestsInboxProps {
-  consultantProfileId: string;
+  expertProfileId: string;
   /** "personal" (default) or an organisation id; forwarded as `?orgScope=`. */
   orgScope?: string;
   /** The RSC page's zone, so the seeded HTML and the hydrated tree agree. */
   viewerZone?: string | null;
+  /** The tab a URL without `type` shows; the RSC page picks it from the counts. */
+  landingType?: InboxType;
 }
 
 interface FetchError extends Error {
@@ -119,7 +125,7 @@ async function fetchInbox(query: string): Promise<RequestsInboxPayload> {
     error.status = response.status;
     throw error;
   }
-  return body as unknown as RequestsInboxPayload;
+  return parseRequestsInboxPayload(body);
 }
 
 /** A lifecycle POST (remind / withdraw) → its parsed body and status. */
@@ -136,12 +142,12 @@ async function postLifecycle(
 
 const requestType = (row: InboxRowInput): AppointmentsType =>
   row.kind === "subscription" || row.kind === "next-cycle"
-    ? AppointmentsType.SUBSCRIPTION
+    ? AppointmentsType.MENTORSHIP
     : AppointmentsType.CONSULTATION;
 
 const requestPath = (row: InboxRowInput) =>
   `/api/bookings/${
-    requestType(row) === AppointmentsType.SUBSCRIPTION
+    requestType(row) === AppointmentsType.MENTORSHIP
       ? "subscriptions"
       : "consultations"
   }/${encodeURIComponent(row.id)}`;
@@ -163,21 +169,25 @@ function originalTimeOf(row: InboxRowInput, viewer: ViewerZone): string {
  * synchronously and no server round trip re-renders the page for a filter
  * click.
  */
-function useInboxUrlState() {
+function useInboxUrlState(landingType: InboxType | undefined) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const params = useMemo(
-    () => readInboxParams((key) => searchParams.get(key)),
-    [searchParams],
+    () => readInboxParams((key) => searchParams.get(key), landingType),
+    [searchParams, landingType],
   );
   const setParams = useCallback(
     (patch: InboxParamsPatch) => {
       // The live URL, not the `searchParams` closure: two writes before the
       // router sync lands would otherwise both start from the same value.
-      const qs = nextInboxSearch(window.location.search, patch);
+      const qs = nextInboxSearch(
+        window.location.search,
+        patch,
+        landingType ?? INBOX_DEFAULT_TYPE,
+      );
       replaceUrl(qs ? `${pathname}?${qs}` : pathname);
     },
-    [pathname],
+    [pathname, landingType],
   );
   return { params, setParams };
 }
@@ -190,11 +200,12 @@ function useInboxUrlState() {
  * mount/focus refetch — manual Refresh is the truth).
  */
 export function RequestsInbox({
-  consultantProfileId,
+  expertProfileId: consultantProfileId,
   orgScope = "personal",
   viewerZone,
+  landingType,
 }: Readonly<RequestsInboxProps>) {
-  const { params, setParams } = useInboxUrlState();
+  const { params, setParams } = useInboxUrlState(landingType);
   // A breadcrumb / link may name one row; it is highlighted and scrolled to once.
   const focusId = params.focus;
   const viewer = useViewerZone(viewerZone);
@@ -202,7 +213,7 @@ export function RequestsInbox({
 
   const chip = params.chip;
   const queryArgs = {
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     scope: orgScope,
     type: params.type,
     chip,
@@ -240,6 +251,10 @@ export function RequestsInbox({
     // Home's strips count the same cohort (#1775 A-6).
     void queryClient.invalidateQueries({
       queryKey: ["consultant-dashboard", consultantProfileId],
+    });
+    // The demand banner and the Settings counts read the same open requests.
+    void queryClient.invalidateQueries({
+      queryKey: ["consultant-demand", consultantProfileId],
     });
   }, [consultantProfileId, queryClient]);
 
@@ -332,7 +347,7 @@ export function RequestsInbox({
       if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
       hoverTimerRef.current = setTimeout(() => {
         const args = {
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           scope: orgScope,
           type,
           chip,
@@ -526,30 +541,12 @@ export function RequestsInbox({
     },
   });
 
-  // ---- decline (request or trial) -----------------------------------------
+  // ---- decline ------------------------------------------------------------
   const [declineTarget, setDeclineTarget] = useState<InboxRowInput | null>(
     null,
   );
   const decline = useMutation({
     mutationFn: async (row: InboxRowInput) => {
-      if (row.kind === "trial") {
-        const response = await fetch(`/api/trials/${row.id}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ status: "REJECTED" }),
-        });
-        const body = (await response.json().catch(() => ({}))) as {
-          error?: string;
-          code?: string;
-        };
-        if (response.status === 409) return "stale" as const;
-        if (!response.ok) {
-          throw new Error(
-            errorSentence(body.code, body.error ?? "Could not decline"),
-          );
-        }
-        return "done" as const;
-      }
       try {
         await declineRequest({ id: row.id, type: requestType(row) });
         return "done" as const;
@@ -722,11 +719,6 @@ export function RequestsInbox({
     },
   });
 
-  // ---- trial accept -------------------------------------------------------
-  const [trialTarget, setTrialTarget] = useState<TrialAcceptTarget | null>(
-    null,
-  );
-
   const onAction = (row: InboxRowInput, action: RowAction) => {
     switch (action.kind) {
       case "approve":
@@ -738,7 +730,6 @@ export function RequestsInbox({
         setAnswerTarget({ row, answer: action.kind });
         return;
       case "decline":
-      case "trial-decline":
         setDeclineTarget(row);
         return;
       case "remind":
@@ -747,13 +738,6 @@ export function RequestsInbox({
         return;
       case "withdraw":
         setWithdrawTarget(row);
-        return;
-      case "pick-time":
-        setTrialTarget({
-          id: row.id,
-          consulteeName: row.requester.name,
-          durationMinutes: row.trial?.durationMinutes ?? 30,
-        });
         return;
       default:
         return;
@@ -985,7 +969,7 @@ export function RequestsInbox({
             ))}
           </TabsList>
         </Tabs>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span role="status" aria-live="polite">
             {newBadge && (
               <Button
@@ -998,6 +982,22 @@ export function RequestsInbox({
               </Button>
             )}
           </span>
+          <FilterMenu
+            label="Show"
+            options={CHIPS_FOR_TYPE[params.type].map((c) => ({
+              value: c,
+              label: CHIP_LABEL[c],
+            }))}
+            value={chip}
+            disabled={loading}
+            onChange={(next) => {
+              setSelected(new Set());
+              setParamsTransition({ chip: isInboxChip(next) ? next : null });
+            }}
+            onOptionIntent={(next) =>
+              prefetchInbox(params.type, isInboxChip(next) ? next : null)
+            }
+          />
           <InboxSortControl
             value={params.sort}
             disabled={loading}
@@ -1023,17 +1023,6 @@ export function RequestsInbox({
           </Button>
         </div>
       </div>
-
-      <InboxChips
-        type={params.type}
-        active={chip}
-        disabled={loading}
-        onChange={(next) => {
-          setSelected(new Set());
-          setParamsTransition({ chip: next });
-        }}
-        onHoverChip={(c) => prefetchInbox(params.type, c)}
-      />
 
       {renderBody()}
 
@@ -1218,18 +1207,6 @@ export function RequestsInbox({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-
-      <TrialAcceptDialog
-        consultantId={consultantProfileId}
-        target={trialTarget}
-        onOpenChange={(open) => {
-          if (!open) setTrialTarget(null);
-        }}
-        onAccepted={() => {
-          setTrialTarget(null);
-          invalidate();
-        }}
-      />
     </div>
   );
 }

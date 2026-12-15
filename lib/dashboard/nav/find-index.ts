@@ -1,5 +1,5 @@
 /**
- * #1527 — the "Find" quick-jump index: every page the sidebar offers plus the
+ * The "Find" quick-jump index: every page the sidebar offers plus the
  * settings sections the viewer can open, built from the same nav builder
  * output and settings registries, so Find can never offer a page the sidebar
  * would hide. Pages only; no record search. Pure, so tests walk it.
@@ -30,10 +30,12 @@ const SYNONYMS: Record<string, string[]> = {
   messages: ["chat", "inbox", "conversations"],
   billing: ["invoice", "invoices", "payment", "payments", "spend", "wallet"],
   payouts: ["earnings", "withdraw", "bank"],
-  earnings: ["income", "payouts", "revenue"],
+  earnings: ["income", "payouts", "revenue", "money"],
   payments: ["invoice", "receipts", "charges"],
+  invoices: ["tds", "gst", "gst register", "credit notes"],
   members: ["people", "team", "users", "invite"],
   support: ["help", "ticket", "requests", "support requests", "cases"],
+  requests: ["bookings", "pending", "approvals"],
   documents: ["files", "uploads", "materials"],
   recordings: ["recordings", "videos", "replays"],
   library: [
@@ -47,19 +49,55 @@ const SYNONYMS: Record<string, string[]> = {
   ],
   sessions: ["offerings", "consultations", "subscriptions", "1:1"],
   programs: ["offerings", "webinars", "classes", "cohorts"],
-  products: ["offerings", "digital products", "replays", "downloads"],
+  products: ["offerings", "digital products", "downloads", "ebooks", "files"],
+  moderation: ["reports", "flagged", "products", "takedown"],
   collaborations: ["co-host", "invitations", "collaborators"],
-  collaborators: ["co-host", "invitations", "collaborations"],
   analytics: ["reports", "metrics", "stats"],
   audit: ["log", "history"],
+  consent: ["privacy", "dpdp", "data protection"],
+  compensation: ["pay", "rates", "fees", "earnings"],
+  reviews: ["ratings", "feedback", "testimonials"],
+  referrals: ["referrals", "refer", "credits", "rewards"],
   settings: ["preferences", "account", "configure"],
+  account: ["password", "security", "email"],
+  profile: ["bio", "headline", "public page", "photo"],
   notifications: ["alerts", "email"],
   sso: ["sign-in", "saml", "login", "domains"],
   webhooks: ["integrations", "api"],
   "data-exports": ["export", "download", "dpdp"],
   "get-paid": ["bank", "payouts", "tax"],
+  "system-jobs": [
+    "jobs",
+    "system jobs",
+    "stuck",
+    "stuck work",
+    "backlog",
+    "reconcile",
+    "incidents",
+    "outage",
+  ],
   availability: ["schedule", "hours", "calendar"],
 };
+
+// A tree's own words replace the shared ones for that page: an organization
+// sponsors programs rather than selling webinars, its Library holds only
+// session documents and recordings, a learner's credits live in Billing, and
+// the staff console's System health holds the Incidents tab alone.
+const TREE_SYNONYMS: Record<string, Record<string, string[]>> = {
+  staff: {
+    "system-jobs": ["incidents", "outage"],
+  },
+  organization: {
+    programs: ["sponsorship", "sponsor", "seats"],
+    library: ["purchases", "recordings", "documents", "downloads"],
+  },
+  consultee: {
+    payments: ["invoice", "receipts", "charges", "credits"],
+  },
+};
+
+/** `/dashboard/<tree>/…` → the tree's segment ("organization", "consultant"). */
+const treeOf = (basePath: string) => basePath.split("/")[2] ?? "";
 
 const lastSegment = (path: string) =>
   path.split(/[/?#]/).findLast(Boolean) ?? path;
@@ -82,7 +120,10 @@ export function buildFindIndex({
   const add = (label: string, href: string, group: string) => {
     if (seen.has(href)) return;
     seen.add(href);
-    const words = [label, ...(SYNONYMS[lastSegment(href)] ?? [])];
+    const segment = lastSegment(href);
+    const synonyms =
+      TREE_SYNONYMS[treeOf(nav.basePath)]?.[segment] ?? SYNONYMS[segment] ?? [];
+    const words = [label, ...synonyms];
     entries.push({
       label,
       href,
@@ -113,7 +154,7 @@ export function buildFindIndex({
 /**
  * Rank of an entry for the query, lower first; null when a typed word matches
  * nothing. Exact label, then label prefix, then every word in the label, then
- * synonyms, then the group caption (#1527 QA G10: "invoice" must lead with
+ * synonyms, then the group caption ("invoice" must lead with
  * Invoices, not a page that lists it as a synonym).
  */
 function rank(entry: FindEntry, query: string, words: string[]): number | null {

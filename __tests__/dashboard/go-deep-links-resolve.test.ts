@@ -40,19 +40,19 @@ function hasPage(dir: string, segments: readonly string[]): boolean {
 }
 
 const VIEWERS: Record<string, GoViewer> = {
-  expertOnly: { role: "CONSULTANT", consultantProfileId: "c1" },
-  clientOnly: { role: "CONSULTEE", consulteeProfileId: "e1" },
+  expertOnly: { role: "USER", expertProfileId: "c1" },
+  clientOnly: { role: "LEARNER", learnerProfileId: "e1" },
   dualExpert: {
-    role: "CONSULTANT",
-    consultantProfileId: "c1",
-    consulteeProfileId: "e1",
+    role: "USER",
+    expertProfileId: "c1",
+    learnerProfileId: "e1",
   },
   dualClient: {
-    role: "CONSULTEE",
-    consultantProfileId: "c1",
-    consulteeProfileId: "e1",
+    role: "LEARNER",
+    expertProfileId: "c1",
+    learnerProfileId: "e1",
   },
-  workspace: { role: "ORG_WORKSPACE", orgWorkspaceProfileId: "w1" },
+  workspace: { role: "ORG_OPERATOR", orgWorkspaceProfileId: "w1" },
 };
 
 const links = SCAN.flatMap((d) => sourceFiles(join(ROOT, d))).flatMap((file) =>

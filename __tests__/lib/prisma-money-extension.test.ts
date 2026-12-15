@@ -6,9 +6,13 @@
  */
 import fs from "fs";
 import path from "path";
+import { moneyResultExtensions } from "@/lib/prisma-extensions";
 
 const root = path.join(__dirname, "..", "..");
-const schema = fs.readFileSync(path.join(root, "prisma", "schema.prisma"), "utf8");
+const schema = fs.readFileSync(
+  path.join(root, "prisma", "schema.prisma"),
+  "utf8",
+);
 const client = fs.readFileSync(
   path.join(root, "lib", "prisma-extensions.ts"),
   "utf8",
@@ -36,6 +40,16 @@ describe("#780 money-boundary extension drift", () => {
     expect(bigIntFields().length).toBeGreaterThanOrEqual(84);
   });
 
+  it("maps no field that is not a BigInt column of its model", () => {
+    const columns = new Set(
+      bigIntFields().map(({ model, field }) => `${clientKey(model)}.${field}`),
+    );
+    const mapped = Object.entries(moneyResultExtensions).flatMap(
+      ([model, fields]) => Object.keys(fields).map((f) => `${model}.${f}`),
+    );
+    expect(mapped.filter((key) => !columns.has(key))).toEqual([]);
+  });
+
   it("covers every BigInt column in the extension map", () => {
     const missing = bigIntFields().filter(({ model, field }) => {
       const entry = new RegExp(
@@ -44,5 +58,83 @@ describe("#780 money-boundary extension drift", () => {
       return !entry.test(client);
     });
     expect(missing).toEqual([]);
+  });
+
+  it("names the four plan prices, the trial prices and the discount cap ...Paise", () => {
+    const body = (model: string) =>
+      new RegExp(`^model ${model} \\{([\\s\\S]*?)^\\}`, "m").exec(
+        schema,
+      )?.[1] ?? "";
+    for (const model of [
+      "ConsultationPlan",
+      "MentorshipPlan",
+      "WebinarPlan",
+      "ClassPlan",
+    ]) {
+      expect(body(model)).toMatch(/^\s*pricePaise\s+BigInt/m);
+      expect(body(model)).not.toMatch(/^\s*price\s+BigInt/m);
+    }
+    expect(body("MentorshipPlan")).toMatch(
+      /^\s*trialPricePaise\s+BigInt\s+@default\(0\)/m,
+    );
+    expect(body("PlatformPricingConfig")).toMatch(
+      /^\s*minTrialPricePaise\s+BigInt\s+@default\(0\)/m,
+    );
+    expect(body("DiscountCode")).toMatch(/^\s*maxDiscountPaise\s+BigInt\?/m);
+    expect(body("DiscountCode")).not.toMatch(/^\s*maxDiscount\s+BigInt/m);
+  });
+
+  it("names Payment's charged amount amountPaise", () => {
+    const payment = /^model Payment \{([\s\S]*?)^\}/m.exec(schema)?.[1] ?? "";
+    expect(payment).toMatch(/^\s*amountPaise\s+BigInt/m);
+    expect(payment).not.toMatch(/^\s*amount\s+BigInt/m);
+    expect(client).toMatch(/payment:\s*\{\s*amountPaise:\s*f\("amountPaise"\)/);
+  });
+
+  it("names the referral money fields ...Paise", () => {
+    const body = (model: string) =>
+      new RegExp(`^model ${model} \\{([\\s\\S]*?)^\\}`, "m").exec(
+        schema,
+      )?.[1] ?? "";
+    const mapped: Record<string, string[]> = {
+      ReferralCode: ["totalEarned"],
+      Referral: ["referrerRewardAmount", "refereeRewardAmount"],
+      ReferralCredit: ["amount", "usedAmount", "remainingAmount"],
+      ReferralCreditUsage: ["amount", "originalAmount", "restoredAmount"],
+    };
+    for (const [model, columns] of Object.entries(mapped)) {
+      for (const column of columns) {
+        expect(body(model)).toMatch(
+          new RegExp(`^\\s*${column}Paise\\s+BigInt\\??\\s`, "m"),
+        );
+        expect(body(model)).not.toMatch(
+          new RegExp(`^\\s*${column}\\s+BigInt`, "m"),
+        );
+      }
+    }
+    expect(client).toMatch(
+      /referralCredit:\s*\{\s*amountPaise:\s*f\("amountPaise"\)/,
+    );
+  });
+
+  it("names Payment's list price and GST ...Paise", () => {
+    const payment = /^model Payment \{([\s\S]*?)^\}/m.exec(schema)?.[1] ?? "";
+    expect(payment).toMatch(/^\s*originalAmountPaise\s+BigInt/m);
+    expect(payment).toMatch(/^\s*taxAmountPaise\s+BigInt\s+@default\(0\)/m);
+    expect(payment).not.toMatch(/^\s*(originalAmount|taxAmount)\s+BigInt/m);
+    expect(client).toMatch(
+      /originalAmountPaise:\s*f\("originalAmountPaise"\),\s*taxAmountPaise:\s*f\("taxAmountPaise"\)/,
+    );
+  });
+
+  it("names BillingAccount's wallet balance and credit limit ...Paise", () => {
+    const account =
+      /^model BillingAccount \{([\s\S]*?)^\}/m.exec(schema)?.[1] ?? "";
+    expect(account).toMatch(/^\s*walletBalancePaise\s+BigInt\?/m);
+    expect(account).toMatch(/^\s*creditLimitPaise\s+BigInt\?/m);
+    expect(account).not.toMatch(/^\s*(walletBalance|creditLimit)\s+BigInt/m);
+    expect(client).toMatch(
+      /billingAccount:\s*\{\s*walletBalancePaise:\s*fn\("walletBalancePaise"\),\s*creditLimitPaise:\s*fn\("creditLimitPaise"\)/,
+    );
   });
 });

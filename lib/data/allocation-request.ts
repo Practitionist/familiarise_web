@@ -6,17 +6,19 @@ import type { OccurrenceLike } from "@/lib/appointments/view-model";
 import type { AppointmentStatus } from "@prisma/client";
 import { isReleasedForReschedule } from "@/utils/scheduling-engine/types";
 import {
+  planWeekStartsAt,
   soldSessionMinutes,
   soldSessionsPerWeek,
   soldTermsOf,
   subscriptionEntitlement,
   type SubscriptionEntitlement,
 } from "@/lib/booking/entitlement";
+import { bookedSessionMinutes } from "@/lib/appointments/occurrences";
 
 /**
  * The one pending request the allocate page is placing.
  *
- * Keyed by the CONSULTATION/SUBSCRIPTION id, not an appointment id: the
+ * Keyed by the CONSULTATION/MENTORSHIP id, not an appointment id: the
  * `Appointment` row is downstream of the request and does not exist at all for
  * one that has never been scheduled, which is the ordinary case here.
  */
@@ -29,7 +31,7 @@ export interface AllocationRequest {
   title: string;
   status: AppointmentStatus;
   /** Owner of the plan — the page's ownership check. */
-  consultantProfileId: string;
+  expertProfileId: string;
   /** The buyer, so the grid greys out times they are already booked at. */
   consulteeUserId?: string;
   consulteeName?: string;
@@ -44,6 +46,8 @@ export interface AllocationRequest {
   allowedEnd?: Date;
   /** #1766 — the one counter the page's heading and batch size read. */
   entitlement?: SubscriptionEntitlement;
+  /** Zone-midnight start of the plan week being filled. */
+  cycleStartsAt?: Date;
   /**
    * Some slot is released and awaiting a new time, i.e. this is a partial
    * reschedule rather than a fresh allocation — which is exactly when the
@@ -94,7 +98,7 @@ export async function readAllocationRequest(
     if (
       request &&
       consultantProfileId &&
-      request.consultantProfileId !== consultantProfileId
+      request.expertProfileId !== consultantProfileId
     ) {
       return null;
     }
@@ -115,7 +119,7 @@ async function readAllocationRequestOrThrow(
   eventType: AllocationEventType,
 ): Promise<AllocationRequest | null> {
   if (eventType === "subscription") {
-    const subscription = await prisma.subscription.findUnique({
+    const subscription = await prisma.mentorship.findUnique({
       where: { id: requestId },
       select: {
         id: true,
@@ -129,10 +133,10 @@ async function readAllocationRequestOrThrow(
         sessionMinutes: true,
         sessionsRefunded: true,
         requestedBy: requestedBySelect,
-        subscriptionPlan: {
+        mentorshipPlan: {
           select: {
             title: true,
-            consultantProfileId: true,
+            expertProfileId: true,
             sessionsPerWeek: true,
             sessionDurationInHours: true,
             durationInMonths: true,
@@ -144,9 +148,9 @@ async function readAllocationRequestOrThrow(
         },
       },
     });
-    if (!subscription?.subscriptionPlan) return null;
+    if (!subscription?.mentorshipPlan) return null;
 
-    const plan = subscription.subscriptionPlan;
+    const plan = subscription.mentorshipPlan;
     const occurrences = subscription.appointment?.occurrences ?? [];
     const entitlement = subscriptionEntitlement({
       ...soldTermsOf(subscription),
@@ -162,7 +166,7 @@ async function readAllocationRequestOrThrow(
       settled: true,
       title: plan.title,
       status: subscription.status,
-      consultantProfileId: plan.consultantProfileId,
+      expertProfileId: plan.expertProfileId,
       consulteeUserId: subscription.requestedBy?.userId,
       consulteeName: subscription.requestedBy?.user?.name,
       sessionDurationInHours: soldSessionMinutes(subscription) / 60,
@@ -173,6 +177,14 @@ async function readAllocationRequestOrThrow(
       allowedStart: entitlement.cycle.windowStart,
       allowedEnd: entitlement.cycle.windowEnd,
       entitlement,
+      cycleStartsAt: planWeekStartsAt(
+        {
+          ...soldTermsOf(subscription),
+          schedulingPeriodStartsAt: subscription.schedulingPeriodStartsAt,
+          schedulingTimezone: subscription.schedulingTimezone,
+        },
+        entitlement.cycle.ordinal,
+      ),
       hasReleasedSlots:
         subscription.appointment?.occurrences.some(isReleasedForReschedule) ??
         false,
@@ -189,7 +201,7 @@ async function readAllocationRequestOrThrow(
       consultationPlan: {
         select: {
           title: true,
-          consultantProfileId: true,
+          expertProfileId: true,
           durationInHours: true,
         },
       },
@@ -210,10 +222,12 @@ async function readAllocationRequestOrThrow(
     settled,
     title: plan.title,
     status: consultation.status,
-    consultantProfileId: plan.consultantProfileId,
+    expertProfileId: plan.expertProfileId,
     consulteeUserId: consultation.requestedBy?.userId,
     consulteeName: consultation.requestedBy?.user?.name,
-    durationInHours: plan.durationInHours,
+    durationInHours:
+      (bookedSessionMinutes(consultation.appointment?.occurrences ?? []) ??
+        plan.durationInHours * 60) / 60,
     hasReleasedSlots: (consultation.appointment?.occurrences ?? []).some(
       isReleasedForReschedule,
     ),

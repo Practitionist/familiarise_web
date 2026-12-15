@@ -1,6 +1,6 @@
 /**
  * Chat actions carry a chat target, a class or webinar DM follows the event's
- * openable states (IN_PROGRESS included), and the list quick view opens the
+ * openable states, and the list quick view opens the
  * chat sheet instead of linking to Messages.
  */
 import * as React from "react";
@@ -29,8 +29,8 @@ const classVm = {
   kind: "CLASS",
   title: "Algebra 101",
   counterpart: { name: "Asha", image: null },
-  consultantProfileId: "cp-1",
-  status: "IN_PROGRESS",
+  expertProfileId: "cp-1",
+  status: "SCHEDULED",
   bucket: "upcoming",
   needsActionReason: null,
   nextAt: null,
@@ -47,7 +47,7 @@ const classVm = {
       class: {
         id: "c1",
         classPlan: {
-          consultantProfile: { user: { id: "host-u", name: "Liam Anderson" } },
+          expertProfile: { user: { id: "host-u", name: "Liam Anderson" } },
         },
       },
     },

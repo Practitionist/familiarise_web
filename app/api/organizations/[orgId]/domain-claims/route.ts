@@ -64,7 +64,7 @@ export async function GET(
 
   // The DNS proof token belongs with identity.manage (OWNER), who alone may
   // verify (#1527).
-  const isOwner = hasOrgPermission(access.member.role, "identity.manage");
+  const isOwner = hasOrgPermission(access.member, "identity.manage");
   return NextResponse.json({
     data: isOwner
       ? claims
@@ -150,7 +150,7 @@ export async function POST(
       await tx.orgAuditLog.create({
         data: {
           organizationId: orgId,
-          actorMembershipId: access.member.id,
+          actorOrgMembershipId: access.member.id,
           category: "SETTINGS",
           action: AUDIT_ACTIONS.SETTINGS.DOMAIN_CLAIMED,
           description: `Domain '${body.domain}' claimed (pending DNS verification)`,

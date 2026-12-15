@@ -20,18 +20,18 @@ import {
   handleSessionEnded,
   handleCallEnded,
   handleSessionParticipantJoined,
-  handleSessionParticipantLeft,
+  handleStatsReportReady,
   StreamSessionEndedEvent,
   StreamCallEndedEvent,
   StreamSessionParticipantJoinedEvent,
-  StreamSessionParticipantLeftEvent,
+  StreamStatsReportReadyEvent,
 } from "@/lib/stream/session-handlers";
 import { handleUnreadMessageReminder } from "@/lib/stream/chat/unread-digest";
 import {
   type WebhookClaim,
-  logWebhookEvent,
+  type WebhookRedrive,
+  isNewWebhookFailure,
   markWebhookEventProcessed,
-  isDbHealthy,
   permanentFailure,
 } from "@/lib/webhooks/event-log";
 
@@ -43,7 +43,6 @@ import {
 import { errorMessageOf } from "@/lib/observability/report";
 import { STREAM_CALL_TYPE, callTypeFromCid } from "@/lib/stream/call-cid";
 import { STREAM_EVENT_SCHEMAS } from "@/schemas/webhooks/stream";
-import { scrubStreamEventForStorage } from "@/lib/stream/webhook-payload-scrub";
 export {
   streamBaseEventSchema,
   streamCallEndedSchema,
@@ -69,10 +68,7 @@ export function isOwnCallType(callCid: string | undefined): boolean {
   return !callCid || OWNED_CALL_TYPES.has(callTypeFromCid(callCid));
 }
 
-export {
-  recordStreamEventReceipt,
-  reclaimStaleProcessingWebhookEvent,
-} from "@/lib/stream/webhook-receipt";
+export { recordStreamEventReceipt } from "@/lib/stream/webhook-receipt";
 
 export const STREAM_REPLAY_WINDOW_MS = 10 * 60 * 1000;
 export const STREAM_CLOCK_SKEW_MS = 2 * 60 * 1000;
@@ -152,9 +148,9 @@ const EVENT_HANDLERS = {
     (e) =>
       handleSessionParticipantJoined(e as StreamSessionParticipantJoinedEvent),
   ),
-  "call.session_participant_left": entry(
-    STREAM_EVENT_SCHEMAS["call.session_participant_left"],
-    (e) => handleSessionParticipantLeft(e as StreamSessionParticipantLeftEvent),
+  "call.stats_report_ready": entry(
+    STREAM_EVENT_SCHEMAS["call.stats_report_ready"],
+    (e) => handleStatsReportReady(e as StreamStatsReportReadyEvent),
   ),
   "user.unread_message_reminder": entry(
     STREAM_EVENT_SCHEMAS["user.unread_message_reminder"],
@@ -170,6 +166,7 @@ async function executeValidatedStreamHandler(
   eventId: string,
   event: unknown,
   claim: WebhookClaim | undefined,
+  redrive: WebhookRedrive,
 ): Promise<void> {
   const { schema, handle } = EVENT_HANDLERS[eventType];
   const parsed = schema.safeParse(event);
@@ -202,13 +199,23 @@ async function executeValidatedStreamHandler(
     await handle(parsed.data);
   } catch (handlerError) {
     processingError = errorMessageOf(handlerError);
-    streamLogger.error(`Error processing ${eventType}`, handlerError);
-    Sentry.captureException(
-      handlerError instanceof Error
-        ? handlerError
-        : new Error(String(handlerError)),
-      { tags: { subsystem: "stream" } },
-    );
+    // A warning only: the logger's error level captures, and the paging rule is below.
+    streamLogger.warn(`Error processing ${eventType}`, {
+      eventId,
+      error: processingError,
+    });
+    // Paged once per event and failure kind; the sweeper pages its run's new failures together.
+    if (
+      !redrive.callerReports &&
+      isNewWebhookFailure(redrive.priorError, processingError)
+    ) {
+      Sentry.captureException(
+        handlerError instanceof Error
+          ? handlerError
+          : new Error(String(handlerError)),
+        { tags: { subsystem: "stream" } },
+      );
+    }
   } finally {
     if (processingError !== undefined) {
       await markWebhookEventFailed(eventId, processingError, claim);
@@ -221,10 +228,8 @@ async function executeValidatedStreamHandler(
 /**
  * Process one verified Stream event.
  *
- * Called from the route's `after()` once the delivery has been acknowledged, and
- * again from sweep-stuck-webhook-events for anything that failed. It owns its own
- * idempotency (`logWebhookEvent`) and completion bookkeeping
- * (`markWebhookEventProcessed`), so both callers can invoke it blindly.
+ * Both callers (the route's `after()` and sweep-stuck-webhook-events) hold the
+ * receipt's claim; completion is fenced on it (`markWebhookEventProcessed`).
  *
  * It never throws. The response is already sent by the time it runs, so there is
  * nobody to signal — a handler failure is stamped on the WebhookEvent row and
@@ -234,38 +239,11 @@ export async function processStreamEvent(
   event: unknown,
   eventType: string,
   eventId: string,
-  signature: string | undefined,
   baseEvent: { call_cid?: string },
-  opts: {
-    claimAlreadyHeld?: boolean;
-    claim?: WebhookClaim;
-  } = {},
+  claim: WebhookClaim,
+  redrive: WebhookRedrive = {},
 ): Promise<void> {
   try {
-    if (!opts.claim && !(await isDbHealthy())) {
-      streamLogger.warn(
-        `DB unhealthy — deferring Stream event ${eventId} to the sweeper`,
-      );
-      return;
-    }
-
-    let claim: WebhookClaim | undefined = opts.claim;
-    if (!opts.claimAlreadyHeld) {
-      const logged = await logWebhookEvent(
-        "stream",
-        eventId,
-        eventType,
-        scrubStreamEventForStorage(eventType, event),
-        signature,
-      );
-
-      if (!logged.isNew) {
-        streamLogger.debug(`Duplicate Stream webhook event: ${eventId}`);
-        return;
-      }
-      claim = logged.claim;
-    }
-
     streamLogger.info(`Processing Stream webhook: ${eventType}`, {
       call_cid: baseEvent.call_cid || "chat",
     });
@@ -287,7 +265,13 @@ export async function processStreamEvent(
       return;
     }
 
-    await executeValidatedStreamHandler(eventType, eventId, event, claim);
+    await executeValidatedStreamHandler(
+      eventType,
+      eventId,
+      event,
+      claim,
+      redrive,
+    );
   } catch (error) {
     // Reaching here means the bookkeeping itself failed. That used to be the one
     // shape that could still lose an event, because the row was written on this

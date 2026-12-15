@@ -55,6 +55,7 @@ describe("buildConsultantOccupancyWhere", () => {
         some: {
           userId: USER,
           status: { in: ["HELD", "CONFIRMED", "ATTENDED"] },
+          role: { not: "COLLABORATOR" },
           NOT: buildDeadSeatFilter(NOW),
         },
       },
@@ -80,7 +81,7 @@ describe("buildConsultantOccupancyWhere", () => {
         webinar: {
           webinarPlan: {
             collaborators: {
-              some: { consultantProfileId: PROFILE, status: "ACCEPTED" },
+              some: { expertProfileId: PROFILE, status: "ACCEPTED" },
             },
           },
         },
@@ -89,7 +90,7 @@ describe("buildConsultantOccupancyWhere", () => {
         class: {
           classPlan: {
             collaborators: {
-              some: { consultantProfileId: PROFILE, status: "ACCEPTED" },
+              some: { expertProfileId: PROFILE, status: "ACCEPTED" },
             },
           },
         },
@@ -105,14 +106,11 @@ describe("buildConsultantOccupancyWhere", () => {
     // A lapsed checkout hold occupies nothing, for every caller.
     expect(and[2]).toEqual({ NOT: buildDeadHoldFilter(NOW) });
     // Sanity-check the policy itself hasn't quietly widened.
-    expect(OCCUPIED_REQUEST_STATUSES).toEqual(
-      expect.arrayContaining([
-        "PENDING",
-        "APPROVED",
-        "APPROVED_PENDING_PAYMENT",
-        "SCHEDULED",
-      ]),
-    );
+    expect(OCCUPIED_REQUEST_STATUSES).toEqual([
+      "PENDING",
+      "APPROVED",
+      "APPROVED_PENDING_PAYMENT",
+    ]);
   });
 
   it("falls back to participation alone when no profile id is known", () => {
@@ -124,6 +122,7 @@ describe("buildConsultantOccupancyWhere", () => {
         some: {
           userId: USER,
           status: { in: ["HELD", "CONFIRMED", "ATTENDED"] },
+          role: { not: "COLLABORATOR" },
           NOT: buildDeadSeatFilter(NOW),
         },
       },
@@ -150,8 +149,8 @@ describe("live-hold filtering is shared by grid and allocator", () => {
       isOccupiedByLiveAppointment(
         {
           consultation: { status: "APPROVED_PENDING_PAYMENT" },
-          subscription: null,
-          payment: [{ paymentStatus: "PENDING", expiresAt: past }],
+          mentorship: null,
+          payments: [{ paymentStatus: "PENDING", expiresAt: past }],
         },
         now,
       ),
@@ -163,8 +162,8 @@ describe("live-hold filtering is shared by grid and allocator", () => {
       isOccupiedByLiveAppointment(
         {
           consultation: { status: "APPROVED_PENDING_PAYMENT" },
-          subscription: null,
-          payment: [{ expiresAt: past }, { expiresAt: future }],
+          mentorship: null,
+          payments: [{ expiresAt: past }, { expiresAt: future }],
         },
         now,
       ),
@@ -175,9 +174,9 @@ describe("live-hold filtering is shared by grid and allocator", () => {
     expect(
       isOccupiedByLiveAppointment(
         {
-          consultation: { status: "SCHEDULED" },
-          subscription: null,
-          payment: [{ paymentStatus: "PENDING", expiresAt: past }],
+          consultation: { status: "APPROVED" },
+          mentorship: null,
+          payments: [{ paymentStatus: "PENDING", expiresAt: past }],
         },
         now,
       ),
@@ -190,8 +189,8 @@ describe("live-hold filtering is shared by grid and allocator", () => {
       isOccupiedByLiveAppointment(
         {
           consultation: { status: "APPROVED_PENDING_PAYMENT" },
-          subscription: null,
-          payment: [],
+          mentorship: null,
+          payments: [],
         },
         now,
       ),

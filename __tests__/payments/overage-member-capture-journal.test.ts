@@ -63,12 +63,17 @@ type EntryWhere = {
 
 function makeWorld() {
   const txns: Txn[] = [];
-  const refunds: { id: string; amountPaise: number; status: string }[] = [];
+  const refunds: {
+    id: string;
+    amountPaise: number;
+    status: string;
+    cascadedAt: Date | null;
+  }[] = [];
   const side = {
     id: SIDE,
-    amount: AMOUNT,
-    originalAmount: BASE + SURCHARGE,
-    taxAmount: TAX,
+    amountPaise: AMOUNT,
+    originalAmountPaise: BASE + SURCHARGE,
+    taxAmountPaise: TAX,
     organizationId: "org-iitm",
     paymentStatus: "PENDING",
     parentPaymentId: "parent-1",
@@ -134,7 +139,6 @@ function makeWorld() {
       findMany: jest.fn(async () => []),
     },
     refund: { updateMany: jest.fn(async () => ({ count: 1 })) },
-    recordingPurchase: { updateMany: jest.fn(async () => ({ count: 0 })) },
     digitalProductPurchase: { findUnique: jest.fn(async () => null) },
     organizationInvoice: { findUnique: jest.fn(async () => null) },
     creditNote: { findUnique: jest.fn(async () => null) },
@@ -142,13 +146,16 @@ function makeWorld() {
   });
 
   const refund = async (id: string, amountPaise: number) => {
-    refunds.push({ id, amountPaise, status: "SUCCEEDED" });
+    const row = { id, amountPaise, status: "SUCCEEDED", cascadedAt: null };
+    refunds.push(row);
     await applyRefundCascade(txDouble(mockTx), {
       paymentId: SIDE,
       refundId: id,
       amountPaise,
       reason: "member asked",
     });
+    // The cascade's claim stamps the row, as the database would.
+    Object.assign(row, { cascadedAt: new Date() });
   };
   const nets = () => {
     const out: Record<string, number> = {};

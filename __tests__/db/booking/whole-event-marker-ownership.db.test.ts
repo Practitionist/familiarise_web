@@ -96,7 +96,7 @@ async function expectNothingCommitted(cls: {
   const seated = await prisma.appointmentParticipant.count({
     where: {
       appointmentId: cls.appointmentId,
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: "CONFIRMED",
     },
   });
@@ -152,10 +152,6 @@ describe("a whole-event cancel against another door's refund marker", () => {
 
   it("refuses the moderation cancel of the host's class with nothing committed", async () => {
     const host = await seedHost();
-    await prisma.user.update({
-      where: { id: host.userId },
-      data: { consultantProfileId: host.consultantProfileId },
-    });
     const admin = await seedHost();
     const cls = await seedClassUnderWay(host, SHAPE);
     const clear = await seatBuyer(cls);

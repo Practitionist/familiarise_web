@@ -61,9 +61,9 @@ occurrence count (#710).
 (`Meeting`, created lazily at "Start Call," not at confirmation, with the
 Stream call id `occurrence-<id>` or `occurrence-<id>-r<suffix>` after a
 rebuild). A confirmed occurrence without a meeting is a valid state.
-`MeetingAttendance` is keyed to the occurrence itself
-(`appointmentOccurrenceId`), so the "were you there" gate does not have to
-join through `Meeting`.
+Who attended is Stream's settled record of the call, stored as
+`MeetingPresence` rows keyed to the occurrence (`appointmentOccurrenceId`)
+once `Meeting.attendanceSettledAt` is set.
 
 **Trial.** A trial booking (`Trial`, `TrialStatus`), optionally
 org-attributed via `organizationId` — pure attribution for conversion
@@ -122,7 +122,7 @@ This table is the one place that maps the names the code used before the reset t
 | `SessionType`, `ConsultantProfile.sessionTypes`                                | `OfferingFormat`, `offeringFormats`                                         |                                                                                     |
 | `Feedback`, `FeedbackStatus`                                                   | `PlatformFeedback`, `PlatformFeedbackStatus`                                | Product feedback about the platform.                                                |
 | `Collaborator.canApprovePayment/canViewAnalytics/canEditEvent/canSeeAttendees` | `Collaborator.tier` (`PRESENTER`, `CREW`)                                   | Only `canSeeAttendees` was ever enforced.                                           |
-| `ErasureRequest.pendingStreamRevocations` (never shipped)                      | `StreamRevocationRetry`                                                     | A typed outbox row per failed revocation.                                           |
+| `ErasureRequest.pendingStreamRevocations` (never shipped)                      | `StreamRevocationOutbox`                                                    | A typed outbox row per failed revocation.                                           |
 | `utils/slotAllocation/*`, `SlotAllocationService`                              | `utils/scheduling-engine/*`, `lib/booking/allocation/*`                     | `ScheduleValidationService`, `ScheduleCalculationService`, `intervals.ts` likewise. |
 | `lib/appointments/{slots,contiguous-slot-run,sessions-of}.ts`, `SessionVM`     | `lib/appointments/occurrences.ts`, `OccurrenceVM`                           | The run-grouping layer was deleted.                                                 |
 | `/api/slots/*`                                                                 | `/api/scheduling/*`                                                         |                                                                                     |

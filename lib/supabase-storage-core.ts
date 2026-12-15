@@ -96,6 +96,7 @@ const MIME_TO_EXT: Record<string, string> = {
 export function generateStorageFileName(mimeType: string): string {
   const ext = MIME_TO_EXT[mimeType];
   if (!ext) throw new Error(`Unsupported MIME type: ${mimeType}`);
+  // Random v4, not newId(): a public object name must be unguessable.
   return `${globalThis.crypto.randomUUID()}.${ext}`;
 }
 

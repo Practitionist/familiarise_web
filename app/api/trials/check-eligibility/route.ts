@@ -1,19 +1,24 @@
 import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
-import { blocksNewTrialRequest } from "@/lib/trials/eligibility";
+import { blockingTrialWhere } from "@/lib/trials/eligibility";
 import { NextRequest, NextResponse } from "next/server";
 import { requireApiAuth, isPrivileged } from "@/lib/auth-helpers";
 import {
   oneOnOnePlanDiscoverableWhere,
   planSaleRefusal,
 } from "@/lib/api/plans/visibility";
+import { canViewPlanDetail } from "@/lib/data/plan-viewable";
+import {
+  publicExpertProfileWhere,
+  publicProfileFacts,
+} from "@/lib/profiles/public-profile";
 
 /**
  * GET /api/trials/check-eligibility
  * Check if a consultee is eligible to request a trial for a specific consultant
  *
  * Query params:
- * - consulteeProfileId: The consultee's profile ID
+ * - learnerProfileId: The consultee's profile ID
  * - consultantProfileId: The consultant's profile ID
  * - subscriptionPlanId: Optional - check if specific plan has trial enabled
  */
@@ -23,13 +28,13 @@ export async function GET(request: NextRequest) {
   const { session } = authResult;
 
   const { searchParams } = new URL(request.url);
-  const consulteeProfileId = searchParams.get("consulteeProfileId");
-  const consultantProfileId = searchParams.get("consultantProfileId");
-  const subscriptionPlanId = searchParams.get("subscriptionPlanId");
+  const learnerProfileId = searchParams.get("learnerProfileId");
+  const consultantProfileId = searchParams.get("expertProfileId");
+  const subscriptionPlanId = searchParams.get("mentorshipPlanId");
 
-  if (!consulteeProfileId || !consultantProfileId) {
+  if (!learnerProfileId || !consultantProfileId) {
     return NextResponse.json(
-      { error: "consulteeProfileId and consultantProfileId are required" },
+      { error: "learnerProfileId and consultantProfileId are required" },
       { status: 400 },
     );
   }
@@ -37,26 +42,28 @@ export async function GET(request: NextRequest) {
   // IDOR protection: non-privileged users can only check their own eligibility
   if (!isPrivileged(session.user.role)) {
     if (
-      consulteeProfileId !== session.user.consulteeProfileId &&
-      consultantProfileId !== session.user.consultantProfileId
+      learnerProfileId !== session.user.learnerProfileId &&
+      consultantProfileId !== session.user.expertProfileId
     ) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
   }
 
+  // Only the expert sees their own hidden plans; everyone else gets what the public lists show.
+  const isOwner = consultantProfileId === session.user.expertProfileId;
+
   try {
-    // Check if a trial already exists for this consultee-consultant pair
-    const existingTrial = await prisma.trial.findUnique({
-      where: {
-        consulteeProfileId_consultantProfileId: {
-          consulteeProfileId,
-          consultantProfileId,
-        },
-      },
+    // Only the pair's live or delivered trial blocks; ended ones stay as history.
+    const blockingTrial = await prisma.trial.findFirst({
+      where: blockingTrialWhere({
+        learnerProfileId,
+        expertProfileId: consultantProfileId,
+      }),
+      orderBy: { requestedAt: "desc" },
       select: {
         id: true,
         status: true,
-        subscriptionPlanId: true,
+        mentorshipPlanId: true,
         requestedAt: true,
       },
     });
@@ -69,18 +76,23 @@ export async function GET(request: NextRequest) {
     let planNotPublished = false;
 
     if (subscriptionPlanId) {
-      const plan = await prisma.subscriptionPlan.findUnique({
-        where: { id: subscriptionPlanId },
+      const plan = await prisma.mentorshipPlan.findFirst({
+        where: { id: subscriptionPlanId, expertProfileId: consultantProfileId },
         select: {
           trialEnabled: true,
           trialDurationMinutes: true,
-          trialPriceInPaise: true,
+          trialPricePaise: true,
           title: true,
           status: true,
+          visibility: true,
+          organizationId: true,
+          archivedAt: true,
+          expertProfile: { select: publicProfileFacts },
         },
       });
 
-      if (!plan) {
+      // The plan page's rule: an organisation's members see its organisation-only plans.
+      if (!plan || !(await canViewPlanDetail(plan, session))) {
         return NextResponse.json(
           { error: "Subscription plan not found" },
           { status: 404 },
@@ -89,32 +101,29 @@ export async function GET(request: NextRequest) {
 
       planTrialEnabled = plan.trialEnabled;
       planTrialDuration = plan.trialDurationMinutes;
-      planTrialPriceInPaise = plan.trialPriceInPaise;
+      planTrialPriceInPaise = plan.trialPricePaise;
       planNotPublished = planSaleRefusal(plan) !== null;
     }
 
     // Get all plans with trial enabled for this consultant
-    const plansWithTrialEnabled = await prisma.subscriptionPlan.findMany({
+    const plansWithTrialEnabled = await prisma.mentorshipPlan.findMany({
       where: {
-        consultantProfileId,
+        expertProfileId: consultantProfileId,
         trialEnabled: true,
         ...oneOnOnePlanDiscoverableWhere(),
+        ...(isOwner ? {} : { expertProfile: publicExpertProfileWhere }),
       },
       select: {
         id: true,
         title: true,
         trialDurationMinutes: true,
-        trialPriceInPaise: true,
+        trialPricePaise: true,
       },
     });
 
-    // A prior trial only blocks if it's live or was actually delivered — a
-    // declined, withdrawn or lapsed-unpaid trial frees the pair. See
-    // lib/trials/eligibility.ts for the abuse trade-off this represents.
-    const blockingTrial =
-      existingTrial && blocksNewTrialRequest(existingTrial.status)
-        ? existingTrial
-        : null;
+    // Without a plan, a trial is on offer only through a plan the reader can see.
+    if (!subscriptionPlanId)
+      planTrialEnabled = plansWithTrialEnabled.length > 0;
     const isEligible = !blockingTrial && planTrialEnabled && !planNotPublished;
     let reason: string | null = null;
     if (blockingTrial) {
@@ -123,7 +132,9 @@ export async function GET(request: NextRequest) {
     } else if (planNotPublished) {
       reason = "This plan isn't available to book right now.";
     } else if (!planTrialEnabled) {
-      reason = "This plan does not offer trials";
+      reason = subscriptionPlanId
+        ? "This plan does not offer trials"
+        : "This expert isn't offering a trial right now.";
     }
 
     return NextResponse.json({
@@ -134,7 +145,7 @@ export async function GET(request: NextRequest) {
           ? {
               id: blockingTrial.id,
               status: blockingTrial.status,
-              subscriptionPlanId: blockingTrial.subscriptionPlanId,
+              mentorshipPlanId: blockingTrial.mentorshipPlanId,
               requestedAt: blockingTrial.requestedAt,
             }
           : null,

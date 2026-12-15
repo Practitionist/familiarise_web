@@ -33,6 +33,12 @@ jest.mock("../../../lib/booking/session-outcome-sweep", () => ({
 
 import { autoCompleteAppointments } from "../../../scripts/appointments/auto-complete-appointments";
 import {
+  confirmSessionOutcome,
+  setSessionOutcome,
+} from "../../../lib/backoffice/session-outcomes";
+import { createOrReuseSupportCase } from "../../../lib/support/case-service";
+import { intakeFor } from "../seed";
+import {
   planEndRefundKey,
   settleCancelledSessions,
 } from "../../../scripts/appointments/settle-cancelled-sessions";
@@ -55,20 +61,20 @@ async function seedPlan(opts: {
   const host = await seedHost();
   const buyer = await seedConsultee();
   const now = Date.now();
-  const plan = await prisma.subscriptionPlan.create({
+  const plan = await prisma.mentorshipPlan.create({
     data: {
       title: "Weekly mentoring",
-      price: BigInt(PRICE),
+      pricePaise: BigInt(PRICE),
       totalSessions: 4,
       sessionsPerWeek: 1,
       durationInMonths: 1,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     },
   });
-  const subscription = await prisma.subscription.create({
+  const subscription = await prisma.mentorship.create({
     data: {
-      subscriptionPlanId: plan.id,
-      requestedById: buyer.consulteeProfileId,
+      mentorshipPlanId: plan.id,
+      requestedById: buyer.learnerProfileId,
       status: opts.status,
       bookingSource: "DIRECT_CHECKOUT",
       sessionsTotal: 4,
@@ -79,7 +85,7 @@ async function seedPlan(opts: {
     },
   });
   const appointment = await prisma.appointment.create({
-    data: { appointmentType: "SUBSCRIPTION", subscriptionId: subscription.id },
+    data: { appointmentType: "MENTORSHIP", mentorshipId: subscription.id },
   });
   // Oldest first, a day apart, every one ended well before the 1 h buffer.
   const occurrenceIds: string[] = [];
@@ -94,7 +100,7 @@ async function seedPlan(opts: {
         startsAt,
         endsAt: new Date(startsAt.getTime() + HOUR_MS),
         isTentative: false,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
         completionStatus: shape,
         ...(shape === "COMPLETED" && { completedAt: startsAt }),
         ...(shape === "VOIDED" && { voidedAt: startsAt }),
@@ -104,9 +110,9 @@ async function seedPlan(opts: {
   }
   const payment = await prisma.payment.create({
     data: {
-      amount: BigInt(PRICE),
-      originalAmount: BigInt(PRICE),
-      paymentMethod: "card",
+      amountPaise: BigInt(PRICE),
+      originalAmountPaise: BigInt(PRICE),
+      paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",
@@ -118,7 +124,7 @@ async function seedPlan(opts: {
     },
   });
   return {
-    subscriptionId: subscription.id,
+    mentorshipId: subscription.id,
     appointmentId: appointment.id,
     paymentId: payment.id,
     occurrenceIds,
@@ -127,7 +133,7 @@ async function seedPlan(opts: {
 
 const statusOf = async (subscriptionId: string) =>
   (
-    await prisma.subscription.findUniqueOrThrow({
+    await prisma.mentorship.findUniqueOrThrow({
       where: { id: subscriptionId },
     })
   ).status;
@@ -148,7 +154,7 @@ const refundsFor = (paymentId: string) =>
     .map((args) => ({ key: args.dedupeKey, amount: args.amountPaise }));
 
 const endPlan = (subscriptionId: string) =>
-  prisma.subscription.update({
+  prisma.mentorship.update({
     where: { id: subscriptionId },
     data: { planEndsAt: new Date(Date.now() - HOUR_MS) },
   });
@@ -173,17 +179,17 @@ describe("subscription completion vs voids", () => {
     });
 
     await autoCompleteAppointments();
-    expect(await statusOf(plan.subscriptionId)).toBe("APPROVED");
+    expect(await statusOf(plan.mentorshipId)).toBe("APPROVED");
 
-    await endPlan(plan.subscriptionId);
+    await endPlan(plan.mentorshipId);
     await settleCancelledSessions();
     await settleCancelledSessions();
 
-    expect(await statusOf(plan.subscriptionId)).toBe("COMPLETED");
+    expect(await statusOf(plan.mentorshipId)).toBe("COMPLETED");
     expect(await unsettledVoids(plan.appointmentId)).toBe(0);
     expect(refundsFor(plan.paymentId)).toEqual([
       {
-        key: planEndRefundKey(plan.subscriptionId, plan.paymentId),
+        key: planEndRefundKey(plan.mentorshipId, plan.paymentId),
         amount: PRICE / 4,
       },
     ]);
@@ -197,13 +203,13 @@ describe("subscription completion vs voids", () => {
     });
 
     await autoCompleteAppointments();
-    expect(await statusOf(plan.subscriptionId)).toBe("APPROVED");
+    expect(await statusOf(plan.mentorshipId)).toBe("APPROVED");
     expect(await unsettledVoids(plan.appointmentId)).toBe(1);
 
     // Every session of the entitlement was delivered: plan end owes nothing.
-    await endPlan(plan.subscriptionId);
+    await endPlan(plan.mentorshipId);
     await settleCancelledSessions();
-    expect(await statusOf(plan.subscriptionId)).toBe("COMPLETED");
+    expect(await statusOf(plan.mentorshipId)).toBe("COMPLETED");
     expect(await unsettledVoids(plan.appointmentId)).toBe(0);
     expect(refundsFor(plan.paymentId)).toEqual([]);
   });
@@ -216,7 +222,7 @@ describe("subscription completion vs voids", () => {
     });
 
     await autoCompleteAppointments();
-    expect(await statusOf(plan.subscriptionId)).toBe("APPROVED");
+    expect(await statusOf(plan.mentorshipId)).toBe("APPROVED");
   });
 
   it("a COMPLETED plan with an unsettled void is refunded its share once, not stamped for free", async () => {
@@ -232,7 +238,7 @@ describe("subscription completion vs voids", () => {
     expect(await unsettledVoids(plan.appointmentId)).toBe(0);
     expect(refundsFor(plan.paymentId)).toEqual([
       {
-        key: planEndRefundKey(plan.subscriptionId, plan.paymentId),
+        key: planEndRefundKey(plan.mentorshipId, plan.paymentId),
         amount: PRICE / 4,
       },
     ]);
@@ -260,6 +266,104 @@ describe("subscription completion vs voids", () => {
 
     await settleCancelledSessions();
 
+    expect(await unsettledVoids(plan.appointmentId)).toBe(0);
+    expect(refundsFor(plan.paymentId)).toEqual([]);
+  });
+});
+
+/** The void cut short and still unconfirmed, the expert's "I was there" filed inside its window. */
+async function disputedCutShort(plan: {
+  appointmentId: string;
+  occurrenceIds: string[];
+}) {
+  const voidId = plan.occurrenceIds[2];
+  const verdictAt = new Date(Date.now() - 2 * HOUR_MS);
+  const voided = await prisma.appointmentOccurrence.update({
+    where: { id: voidId },
+    data: {
+      outcome: "CUT_SHORT",
+      outcomeAt: verdictAt,
+      outcomeConfirmedAt: null,
+    },
+    select: {
+      appointment: {
+        select: {
+          mentorship: {
+            select: {
+              mentorshipPlan: {
+                select: { expertProfile: { select: { userId: true } } },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+  const hostUserId =
+    voided.appointment.mentorship!.mentorshipPlan.expertProfile.userId;
+  const { supportCase } = await createOrReuseSupportCase(
+    intakeFor(hostUserId, {
+      category: "NO_SHOW",
+      appointmentId: plan.appointmentId,
+      appointmentOccurrenceId: voidId,
+    }),
+  );
+  await prisma.supportCase.update({
+    where: { id: supportCase.id },
+    data: { flowReason: "provider_attended", flowReasonAt: new Date() },
+  });
+  return voidId;
+}
+
+describe("plan-end settlement and an unconfirmed void", () => {
+  it("a disputed, unconfirmed cut-short void keeps an ended plan open and unrefunded until ops confirm it", async () => {
+    const plan = await seedPlan({
+      status: "APPROVED",
+      sessions: ["COMPLETED", "COMPLETED", "VOIDED", "COMPLETED"],
+      planEndsAt: new Date(Date.now() - HOUR_MS),
+    });
+    const voidId = await disputedCutShort(plan);
+
+    await settleCancelledSessions();
+    expect(await statusOf(plan.mentorshipId)).toBe("APPROVED");
+    expect(await unsettledVoids(plan.appointmentId)).toBe(1);
+    expect(refundsFor(plan.paymentId)).toEqual([]);
+
+    await prisma.$transaction((tx) =>
+      confirmSessionOutcome(tx, { occurrenceId: voidId, outcome: "CUT_SHORT" }),
+    );
+    await settleCancelledSessions();
+    expect(await statusOf(plan.mentorshipId)).toBe("COMPLETED");
+    expect(await unsettledVoids(plan.appointmentId)).toBe(0);
+    expect(refundsFor(plan.paymentId)).toEqual([
+      {
+        key: planEndRefundKey(plan.mentorshipId, plan.paymentId),
+        amount: PRICE / 4,
+      },
+    ]);
+  });
+
+  it("a completed plan's unconfirmed void is neither refunded nor stamped; overturned to held, nothing is owed", async () => {
+    const plan = await seedPlan({
+      status: "COMPLETED",
+      sessions: ["COMPLETED", "COMPLETED", "VOIDED", "COMPLETED"],
+      planEndsAt: new Date(Date.now() - HOUR_MS),
+    });
+    const voidId = await disputedCutShort(plan);
+
+    await settleCancelledSessions();
+    expect(await unsettledVoids(plan.appointmentId)).toBe(1);
+    expect(refundsFor(plan.paymentId)).toEqual([]);
+
+    const ops = await seedConsultee();
+    await prisma.$transaction((tx) =>
+      setSessionOutcome(tx, {
+        occurrenceId: voidId,
+        outcome: "HELD",
+        actorUserId: ops.userId,
+      }),
+    );
+    await settleCancelledSessions();
     expect(await unsettledVoids(plan.appointmentId)).toBe(0);
     expect(refundsFor(plan.paymentId)).toEqual([]);
   });

@@ -14,8 +14,10 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: { findMany: jest.fn(async () => []) },
-    membership: { findMany: jest.fn(async () => []) },
-    consultantReview: { findMany: jest.fn(async () => []) },
+    orgMembership: { findMany: jest.fn(async () => []) },
+    // No ended room is waiting for Stream's record.
+    meeting: { findMany: jest.fn(async () => []) },
+    expertReview: { findMany: jest.fn(async () => []) },
   },
 }));
 
@@ -30,7 +32,7 @@ type Arm = Record<string, unknown> & {
 
 const collaboratorExclusion = {
   collaborators: {
-    some: { status: "ACCEPTED", consultantProfile: { userId: "user-1" } },
+    some: { status: "ACCEPTED", expertProfile: { userId: "user-1" } },
   },
 };
 

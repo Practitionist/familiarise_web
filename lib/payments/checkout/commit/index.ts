@@ -3,10 +3,16 @@
 import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
+import { lockHostTimeInTx } from "@/lib/booking/allocation/host-time-locks";
+import { SlotTakenError } from "@/lib/booking/booking-rule-error";
+import { assertPlanExpertStandsInTx } from "@/lib/booking/expert-standing";
 import { resolveCheckoutCancellationPolicyId } from "@/lib/payments/operations/cancellation-policy-store";
 import { seatPayerOrganizationId } from "@/lib/data/org-sponsored-seats";
 import { findSelfHoldAppointmentIds } from "@/lib/payments/checkout/self-hold";
-import { assertConsulteeHasNoOverlappingSession } from "@/lib/payments/checkout/occupancy-validate";
+import {
+  assertConsulteeHasNoOverlappingSession,
+  consulteeOverlapError,
+} from "@/lib/payments/checkout/occupancy-validate";
 import { handleClassCheckout } from "@/lib/payments/checkout/handlers/class";
 import { handleWebinarCheckout } from "@/lib/payments/checkout/handlers/webinar";
 import { handleSubscriptionCheckout } from "@/lib/payments/checkout/handlers/subscription";
@@ -20,10 +26,22 @@ import { recordSynchronousEarnings } from "@/lib/payments/checkout/commit/ledger
 import { settleCheckoutLegs } from "@/lib/payments/checkout/commit/payment-legs";
 import { writeCheckoutPayment } from "@/lib/payments/checkout/commit/payment-row";
 import type { CheckoutCommitInput } from "@/lib/payments/checkout/commit/types";
+import type { PriorSeatPayment } from "@/lib/payments/checkout/seats";
+import {
+  readSeatJoin,
+  stageConsultationNoticeTx,
+  stageSeatNoticeTx,
+} from "@/lib/payments/checkout/booked-notice";
+import { stageCreditsApplied } from "@/lib/referrals/referral-notify";
+import {
+  assertTimeForCommit,
+  commitTxOptions,
+} from "@/lib/payments/checkout/request-deadline";
 
 /**
  * The booking transaction: Serializable, retried on P2034, with the slot grant
- * renewed at the top of every attempt. Nothing non-idempotent runs inside it.
+ * renewed at the top of every attempt. Each attempt ends by the request
+ * deadline. Nothing non-idempotent runs inside it.
  */
 export async function commitCheckout(input: CheckoutCommitInput) {
   const {
@@ -31,26 +49,49 @@ export async function commitCheckout(input: CheckoutCommitInput) {
     userId,
     isMockPayment,
     renewOrAbort,
+    deadline,
+    hostTimeEntries,
+    learnerTimes,
     perAttemptTtl,
-    checkoutTxTimeoutMs,
     organizationId,
     fundingSource,
     creditEffectiveLimit,
     isOrgInvoicedPayment,
     isOrgSponsoredPayment,
     isZeroAmountPayment,
+    preparedSeatNotice,
   } = input;
   const {
     amount,
-    consulteeProfileId,
+    learnerProfileId,
     classSessionsQuoted,
     subscriptionSchedulingPeriod,
   } = input.priced;
 
+  let attempts = 0;
   return withSerializableRetry(async () => {
     await renewOrAbort(perAttemptTtl);
+    const attempt = attempts++;
+    const limits = commitTxOptions(deadline, attempt);
     return prisma.$transaction(
       async (tx) => {
+        // An attempt whose connection arrived past the deadline writes nothing.
+        assertTimeForCommit(deadline);
+        // The database arbitrates the held times before any row is read or locked.
+        await lockHostTimeInTx(
+          tx,
+          hostTimeEntries,
+          (held) =>
+            held.learnerUserId ? consulteeOverlapError() : new SlotTakenError(),
+          learnerTimes,
+        );
+        // Every attempt re-reads the expert's standing with the write: a reject
+        // after the locked re-read refuses here, and the minted order is retired.
+        await assertPlanExpertStandsInTx(
+          tx,
+          validatedData.appointmentType,
+          validatedData.planId,
+        );
         // #785 B6 — re-check the INVOICE credit limit INSIDE the Serializable
         // tx. The pre-lock check ran on the global client before this tx, so
         // two concurrent disjoint-slot bookings (which take different per-slot
@@ -79,16 +120,19 @@ export async function commitCheckout(input: CheckoutCommitInput) {
         //   - CONSULTATION/WEBINAR: 1 (single Appointment created here)
         //   - CLASS: N (count of appointments the learner enrolled in,
         //     all known at checkout because consultant pre-allocated)
-        //   - SUBSCRIPTION: null → SKIP recordBookingUtilization at
+        //   - MENTORSHIP: null → SKIP recordBookingUtilization at
         //     checkout. Slots are allocated lazily by the consultant;
         //     debits land in createAppointments (lib/booking/allocation/commit),
         //     1 per allocation batch.
         let engagementsForCap: number | null = null;
         let classEngagementIds: string[] = [];
         let bookedPlan: {
-          consultantProfileId?: string | null;
+          expertProfileId?: string | null;
           organizationId?: string | null;
         } | null = null;
+        let priorSeat: PriorSeatPayment | null = null;
+        let seatHeldAt: Date | null = null;
+        let eventPricePaise: number | null = null;
 
         const skipPayment =
           isMockPayment || isZeroAmountPayment || isOrgSponsoredPayment;
@@ -135,7 +179,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
             const consultationResult = await handleConsultationCheckout(
               tx,
               validatedData,
-              consulteeProfileId,
+              learnerProfileId,
               userId,
               skipPayment,
               appointmentOrganizationId,
@@ -148,12 +192,12 @@ export async function commitCheckout(input: CheckoutCommitInput) {
             break;
           }
 
-          case "SUBSCRIPTION": {
+          case "MENTORSHIP": {
             await assertBuyerSlotFree();
             const subscriptionResult = await handleSubscriptionCheckout(
               tx,
               validatedData,
-              consulteeProfileId,
+              learnerProfileId,
               skipPayment,
               appointmentOrganizationId,
               cancellationPolicyId,
@@ -191,6 +235,9 @@ export async function commitCheckout(input: CheckoutCommitInput) {
             }
             createdAppointment = webinarResult.appointment;
             bookedPlan = webinarResult.plan;
+            priorSeat = webinarResult.priorSeat;
+            seatHeldAt = webinarResult.heldAt;
+            eventPricePaise = webinarResult.amount;
             engagementsForCap = 1;
             break;
           }
@@ -223,6 +270,9 @@ export async function commitCheckout(input: CheckoutCommitInput) {
             }
             createdAppointment = classResult.appointment || null;
             bookedPlan = classResult.plan;
+            priorSeat = classResult.priorSeat;
+            seatHeldAt = classResult.heldAt;
+            eventPricePaise = classResult.amount;
             engagementsForCap = classResult.engagementsConsumed;
             classEngagementIds = classResult.engagementIds;
             break;
@@ -234,11 +284,55 @@ export async function commitCheckout(input: CheckoutCommitInput) {
             );
         }
 
+        const seatType = validatedData.appointmentType;
+        const confirmedSeat =
+          skipPayment &&
+          createdAppointment &&
+          (seatType === "WEBINAR" || seatType === "CLASS")
+            ? {
+                appointmentId: createdAppointment.id,
+                appointmentType: seatType,
+              }
+            : null;
+        // A seat confirmed here never sees a capture, so its booked notice is keyed on the join this commit wrote.
+        const stageConfirmedSeatNotice = async () => {
+          if (!confirmedSeat) return null;
+          const join = await readSeatJoin(
+            tx,
+            confirmedSeat.appointmentId,
+            userId,
+          );
+          return join
+            ? stageSeatNoticeTx(tx, {
+                ...confirmedSeat,
+                userId,
+                join,
+                prepared: preparedSeatNotice,
+              })
+            : null;
+        };
         const payment = await writeCheckoutPayment(tx, input, {
           createdAppointment,
           bookedPlan,
           skipPayment,
+          priorSeat,
+          seatHeldAt,
+          eventPricePaise,
         });
+        // A rejoined free seat revived on its earlier payment, whose legs and earnings already exist.
+        if (payment.rejoined) {
+          return {
+            appointmentId: createdAppointment?.id,
+            paymentId: payment.id,
+            reusedPaymentIntent: payment.reusedPaymentIntent,
+            bookedNotice: await stageConfirmedSeatNotice(),
+            holdExpiresAt: payment.expiresAt,
+            creditsApplied: 0,
+            creditNotices: {},
+            capNearBell: null,
+            overageBell: null,
+          };
+        }
         const { capNearBell, overageBell } = await recordCheckoutUtilization(
           tx,
           input,
@@ -254,19 +348,46 @@ export async function commitCheckout(input: CheckoutCommitInput) {
             payment,
           });
         await recordSynchronousEarnings(tx, input, { payment, skipPayment });
+        // Every notice is staged after the commit's last refusal.
+        const seatNotice = await stageConfirmedSeatNotice();
+        // A consultation confirmed here never sees a capture; a subscription is announced when placed.
+        const consultationNotice =
+          skipPayment &&
+          createdAppointment &&
+          validatedData.appointmentType === "CONSULTATION"
+            ? await stageConsultationNoticeTx(tx, {
+                appointmentId: createdAppointment.id,
+                userId,
+                buyerName: input.priced.buyerName,
+                paymentId: payment.id,
+              })
+            : null;
+        // A gateway payment's notice waits for its capture; these rails never see one.
+        const creditNotices =
+          skipPayment && actualCreditsApplied > 0
+            ? await stageCreditsApplied(tx, {
+                userId,
+                paymentId: payment.id,
+                creditsUsedPaise: actualCreditsApplied,
+                remainingPaise: creditsRemainingAfter ?? 0,
+                appointmentType: validatedData.appointmentType,
+              })
+            : {};
 
         return {
           appointmentId: createdAppointment?.id,
           paymentId: payment.id,
+          reusedPaymentIntent: null as string | null,
+          bookedNotice: seatNotice ?? consultationNotice,
           holdExpiresAt: payment.expiresAt,
           creditsApplied: actualCreditsApplied,
-          creditsRemainingAfter,
+          creditNotices,
           capNearBell,
           overageBell,
         };
       },
       {
-        timeout: checkoutTxTimeoutMs,
+        ...limits,
         // H6 FIX: Use Serializable isolation for booking transactions to prevent
         // phantom reads on capacity-limited events (webinars, classes). The
         // distributed lock serializes per-event, but Serializable adds DB-level

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import prisma from "@/lib/prisma";
+import prisma, { type PrismaLike } from "@/lib/prisma";
+import { NOT_COLLABORATOR_ROW } from "@/lib/booking/participants";
 import { guardMeetingRoute } from "@/lib/meetings/route-guard";
 import {
   MAX_MEETING_EXTENSIONS,
@@ -26,6 +27,7 @@ import { getPlatformVideoConfig } from "@/lib/stream/video-config";
 import {
   hostBatchEntries,
   HostTimeNotRetainedError,
+  lockHostBatchInTx,
   withHostSlotBatch,
 } from "@/lib/booking/host-slot-batch";
 import {
@@ -59,13 +61,17 @@ function buildConflictScope(
               "HELD" | "CONFIRMED" | "ATTENDED"
             )[],
           },
+          ...NOT_COLLABORATOR_ROW,
         },
       },
     },
   };
   const consultantClauses = consultantProfileId
     ? [
-        { consultantProfileId, appointment: { deletedAt: null } },
+        {
+          expertProfileId: consultantProfileId,
+          appointment: { deletedAt: null },
+        },
         {
           appointment: {
             deletedAt: null,
@@ -90,11 +96,11 @@ const PRESENTER_COLLABORATORS_SELECT = {
   where: {
     status: "ACCEPTED" as const,
     tier: "PRESENTER" as const,
-    consultantProfile: { deletedAt: null },
+    expertProfile: { deletedAt: null },
   },
   select: {
-    consultantProfileId: true,
-    consultantProfile: { select: { userId: true } },
+    expertProfileId: true,
+    expertProfile: { select: { userId: true } },
   },
 };
 
@@ -105,18 +111,18 @@ type ExtendAccessShape = {
   appointment?: {
     appointmentType?: string | null;
     consultation?: {
-      consultationPlan?: { consultantProfileId?: string | null } | null;
+      consultationPlan?: { expertProfileId?: string | null } | null;
     } | null;
-    subscription?: {
-      subscriptionPlan?: { consultantProfileId?: string | null } | null;
+    mentorship?: {
+      mentorshipPlan?: { expertProfileId?: string | null } | null;
     } | null;
     webinar?: {
-      webinarPlan?: { consultantProfileId?: string | null } | null;
+      webinarPlan?: { expertProfileId?: string | null } | null;
     } | null;
     class?: {
-      classPlan?: { consultantProfileId?: string | null } | null;
+      classPlan?: { expertProfileId?: string | null } | null;
     } | null;
-    trial?: { consultantProfileId?: string | null } | null;
+    trial?: { expertProfileId?: string | null } | null;
   } | null;
 };
 
@@ -126,11 +132,11 @@ function resolveHostProfileId(
 ): string | null {
   return (
     occurrenceConsultantProfileId ??
-    appt?.consultation?.consultationPlan?.consultantProfileId ??
-    appt?.subscription?.subscriptionPlan?.consultantProfileId ??
-    appt?.webinar?.webinarPlan?.consultantProfileId ??
-    appt?.class?.classPlan?.consultantProfileId ??
-    appt?.trial?.consultantProfileId ??
+    appt?.consultation?.consultationPlan?.expertProfileId ??
+    appt?.mentorship?.mentorshipPlan?.expertProfileId ??
+    appt?.webinar?.webinarPlan?.expertProfileId ??
+    appt?.class?.classPlan?.expertProfileId ??
+    appt?.trial?.expertProfileId ??
     null
   );
 }
@@ -142,13 +148,14 @@ function resolveAppointmentType(
   if (appt?.webinar) return "WEBINAR";
   if (appt?.class) return "CLASS";
   if (appt?.consultation) return "CONSULTATION";
-  if (appt?.subscription) return "SUBSCRIPTION";
+  if (appt?.mentorship) return "MENTORSHIP";
   if (appt?.trial) return "TRIAL";
   return null;
 }
 
 /** Checked against the room end; the overlap EXCLUDE index sees only booked ends, never extensions. */
 async function hasExtensionScheduleConflict(
+  db: PrismaLike,
   occurrence: {
     id: string;
     appointmentId: string;
@@ -156,16 +163,16 @@ async function hasExtensionScheduleConflict(
       webinar?: {
         webinarPlan?: {
           collaborators?: {
-            consultantProfileId: string;
-            consultantProfile?: { userId?: string | null } | null;
+            expertProfileId: string;
+            expertProfile?: { userId?: string | null } | null;
           }[];
         } | null;
       } | null;
       class?: {
         classPlan?: {
           collaborators?: {
-            consultantProfileId: string;
-            consultantProfile?: { userId?: string | null } | null;
+            expertProfileId: string;
+            expertProfile?: { userId?: string | null } | null;
           }[];
         } | null;
       } | null;
@@ -182,7 +189,7 @@ async function hasExtensionScheduleConflict(
       participantUserIds,
     );
 
-    const conflictingOccurrence = await prisma.appointmentOccurrence.findFirst({
+    const conflictingOccurrence = await db.appointmentOccurrence.findFirst({
       where: {
         id: { not: occurrence.id },
         ...conflictScope,
@@ -204,9 +211,9 @@ async function hasExtensionScheduleConflict(
     [];
   for (const collab of presenterCollaborators) {
     try {
-      await assertConsultantAvailableForWindows(prisma, {
-        consultantProfileId: collab.consultantProfileId,
-        consultantUserId: collab.consultantProfile?.userId ?? undefined,
+      await assertConsultantAvailableForWindows(db, {
+        expertProfileId: collab.expertProfileId,
+        consultantUserId: collab.expertProfile?.userId ?? undefined,
         windows: [{ startsAt: slotStartsAt, endsAt: conflictHorizon }],
         excludeAppointmentIds: [occurrence.appointmentId],
       });
@@ -404,11 +411,14 @@ export async function POST(
             completionStatus: true,
             outcome: true,
             deletedAt: true,
-            consultantProfileId: true,
+            expertProfileId: true,
             appointment: {
               select: {
                 participants: {
-                  where: { status: { in: ["HELD", "CONFIRMED", "ATTENDED"] } },
+                  where: {
+                    status: { in: ["HELD", "CONFIRMED", "ATTENDED"] },
+                    ...NOT_COLLABORATOR_ROW,
+                  },
                   select: { userId: true },
                 },
                 webinar: {
@@ -486,7 +496,7 @@ export async function POST(
     }
 
     const consultantProfileId = resolveHostProfileId(
-      occurrence.consultantProfileId,
+      occurrence.expertProfileId,
       appt,
     );
     const isGroupCohort = Boolean(
@@ -515,43 +525,58 @@ export async function POST(
       occurrence.appointment?.webinar?.webinarPlan?.collaborators ??
       occurrence.appointment?.class?.classPlan?.collaborators ??
       []
-    ).map((c) => c.consultantProfileId);
+    ).map((c) => c.expertProfileId);
     const extensionWindow = {
       startsAt: new Date(Math.max(currentRoomEndsAt.getTime(), Date.now())),
       endsAt: conflictHorizon,
     };
+    const extensionEntries = hostBatchEntries(
+      consultantProfileId
+        ? [consultantProfileId, ...presenterProfileIds]
+        : presenterProfileIds,
+      [extensionWindow],
+    );
     let refusal: NextResponse | null;
     try {
       refusal = await withHostSlotBatch(
-        hostBatchEntries(
-          consultantProfileId
-            ? [consultantProfileId, ...presenterProfileIds]
-            : presenterProfileIds,
-          [extensionWindow],
-        ),
+        extensionEntries,
         async (_renew, retainUntil) => {
-          const conflicted = await hasExtensionScheduleConflict(
-            occurrence,
-            consultantProfileId,
-            participantUserIds,
-            startsAt,
-            conflictHorizon,
-          );
-          if (conflicted) return nextTimeBookedResponse();
-
-          // No occurrence row carries the extra minutes, so their atoms must be
-          // held to the room's new end before the extension is saved.
+          // No occurrence row carries the extra minutes, so their atoms are
+          // held to the room's new end before the extension is saved; a
+          // refused claim below gives them back.
           const keep = await retainUntil(conflictHorizon);
 
-          const claimed = await prisma.meeting.updateMany({
-            where: extendableWhere(meetingRow.id, meetingRow.extensionsUsed),
-            data: {
-              extendedSeconds: { increment: MEETING_EXTENSION_SECONDS },
-              extensionsUsed: { increment: 1 },
-            },
-          });
-          if (claimed.count === 0) {
-            const latest = await prisma.meeting.findUnique({
+          // The probe and the claim share one transaction behind the
+          // database's locks on the same atoms.
+          const refused = await prisma.$transaction(async (tx) => {
+            await lockHostBatchInTx(
+              tx,
+              extensionEntries,
+              // A 1:1 learner's extra minutes are theirs alone; a group seat's are not held.
+              participantUserIds.map((userId) => ({
+                userId,
+                ...extensionWindow,
+              })),
+            );
+            const conflicted = await hasExtensionScheduleConflict(
+              tx,
+              occurrence,
+              consultantProfileId,
+              participantUserIds,
+              startsAt,
+              conflictHorizon,
+            );
+            if (conflicted) return nextTimeBookedResponse();
+
+            const claimed = await tx.meeting.updateMany({
+              where: extendableWhere(meetingRow.id, meetingRow.extensionsUsed),
+              data: {
+                extendedSeconds: { increment: MEETING_EXTENSION_SECONDS },
+                extensionsUsed: { increment: 1 },
+              },
+            });
+            if (claimed.count > 0) return null;
+            const latest = await tx.meeting.findUnique({
               where: { id: meetingRow.id },
               select: { extensionsUsed: true, extendedSeconds: true },
             });
@@ -560,7 +585,8 @@ export async function POST(
                   resolveRoomEndsAt(bookedEndsAt, latest.extendedSeconds),
                 )
               : notExtendableResponse();
-          }
+          });
+          if (refused) return refused;
 
           keep();
           return null;

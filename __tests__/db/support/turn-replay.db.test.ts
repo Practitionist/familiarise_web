@@ -9,6 +9,9 @@ import {
   seedUser,
   settledValues,
 } from "../seed";
+import { failOnQueuedPgQueries } from "../pg-queue-guard";
+
+failOnQueuedPgQueries();
 
 it("stores one message for a clientTurnId sent twice and replays it to the loser", async () => {
   const customer = await seedUser();

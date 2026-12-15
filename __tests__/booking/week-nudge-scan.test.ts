@@ -5,16 +5,15 @@
  * past the budget is missed and no consultant's group is split.
  */
 const mockPrisma = {
-  consultantProfile: {
+  expertProfile: {
     count: jest.fn(),
     findFirst: jest.fn(),
     findMany: jest.fn(),
   },
-  subscription: { findMany: jest.fn() },
+  mentorship: { findMany: jest.fn() },
   notificationPreference: { findMany: jest.fn() },
-  bookingStatusHistory: { findMany: jest.fn() },
   notificationOutbox: { findMany: jest.fn() },
-  failedEmail: { findMany: jest.fn() },
+  emailOutbox: { findMany: jest.fn() },
 };
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -41,7 +40,6 @@ import {
   nudgeUnplacedPlanWeeks,
   rotationOffset,
 } from "../../lib/booking/week-nudge";
-import { SCHEDULE_REASON } from "../../lib/booking/allocation/schedule-choice";
 
 const HOUR = 3_600_000;
 // Mon 2 Mar 2026 00:00 IST; week 2 opens 8 Mar 18:30Z, which is 18:30 in
@@ -69,26 +67,18 @@ const sub = (id: string, consulteeName: string, startDayOffset = 0) => ({
   schedulingTimezone: "Asia/Kolkata",
   planEndsAt: null,
   requestedBy: { user: { name: consulteeName } },
-  subscriptionPlan: {
+  mentorshipPlan: {
     title: "Weekly coaching",
     totalSessions: 72,
     sessionsPerWeek: 3,
     durationInMonths: 6,
-    consultantProfile: {
+    expertProfile: {
       id: "cp-1",
       user: { id: "user-1", timezone: "Europe/London" },
     },
   },
   appointment: { occurrences: delivered },
 });
-
-/** History rows, newest first; the mock applies the query's reason filter. */
-function history(rows: { entityId: string; reason: string }[]) {
-  mockPrisma.bookingStatusHistory.findMany.mockImplementation(
-    async ({ where }: { where: { reason: { in: string[] } } }) =>
-      rows.filter((row) => where.reason.in.includes(row.reason)),
-  );
-}
 
 function runAt(iso: string) {
   jest.useFakeTimers({
@@ -100,16 +90,15 @@ function runAt(iso: string) {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockPrisma.consultantProfile.count.mockResolvedValue(1);
-  mockPrisma.consultantProfile.findMany.mockResolvedValue([{ id: "cp-1" }]);
-  mockPrisma.subscription.findMany.mockResolvedValue([
+  mockPrisma.expertProfile.count.mockResolvedValue(1);
+  mockPrisma.expertProfile.findMany.mockResolvedValue([{ id: "cp-1" }]);
+  mockPrisma.mentorship.findMany.mockResolvedValue([
     sub("sub-a", "Priya"),
     sub("sub-b", "Ravi"),
   ]);
   mockPrisma.notificationPreference.findMany.mockResolvedValue([]);
-  history([]);
   mockPrisma.notificationOutbox.findMany.mockResolvedValue([]);
-  mockPrisma.failedEmail.findMany.mockResolvedValue([]);
+  mockPrisma.emailOutbox.findMany.mockResolvedValue([]);
   mockSendEmail.mockResolvedValue({ sent: 1, failed: 0 });
 });
 afterEach(() => jest.useRealTimers());
@@ -129,13 +118,49 @@ it("sends one bell and one email per consultant listing every plan due", async (
   );
   expect(mockSendEmail).toHaveBeenCalledTimes(1);
   expect(mockSendEmail.mock.calls[0][0]).toMatchObject({
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     localDay: "2026-03-09",
     weeks: [
       { consulteeName: "Priya", number: 2, sessions: 3 },
       { consulteeName: "Ravi", number: 2, sessions: 3 },
     ],
   });
+});
+
+it("holds the email and the bell while the consultant is inside their quiet hours", async () => {
+  mockPrisma.notificationPreference.findMany.mockResolvedValue([
+    {
+      userId: "user-1",
+      quietHoursStart: "09:30",
+      quietHoursEnd: "11:00",
+      quietHoursTimezone: "Europe/London",
+    },
+  ]);
+
+  expect((await runAt("2026-03-09T10:00:00.000Z")).nudged).toBe(0);
+  expect(mockNotify).not.toHaveBeenCalled();
+  expect(mockSendEmail).not.toHaveBeenCalled();
+  expect(mockPrisma.notificationPreference.findMany).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: { userId: { in: ["user-1"] }, quietHoursEnabled: true },
+    }),
+  );
+});
+
+it("enforces the displayed 22:00-08:00 window when the times were never saved", async () => {
+  // 10:00 in London (inside the waking window) is 03:00 in Los Angeles.
+  mockPrisma.notificationPreference.findMany.mockResolvedValue([
+    {
+      userId: "user-1",
+      quietHoursStart: null,
+      quietHoursEnd: null,
+      quietHoursTimezone: "America/Los_Angeles",
+    },
+  ]);
+
+  expect((await runAt("2026-03-09T10:00:00.000Z")).nudged).toBe(0);
+  expect(mockNotify).not.toHaveBeenCalled();
+  expect(mockSendEmail).not.toHaveBeenCalled();
 });
 
 describe("rotation", () => {
@@ -149,18 +174,18 @@ describe("rotation", () => {
   });
 
   it("reads consultants from the pivot to the end, then from the start", async () => {
-    mockPrisma.consultantProfile.count.mockResolvedValue(2500);
-    mockPrisma.consultantProfile.findFirst.mockResolvedValue({
+    mockPrisma.expertProfile.count.mockResolvedValue(2500);
+    mockPrisma.expertProfile.findFirst.mockResolvedValue({
       id: "cp-pivot",
     });
-    mockPrisma.consultantProfile.findMany.mockResolvedValue([]);
+    mockPrisma.expertProfile.findMany.mockResolvedValue([]);
     const now = "2026-03-09T10:00:00.000Z";
     await runAt(now);
     const offset = rotationOffset(2500, 1000, new Date(now));
-    expect(mockPrisma.consultantProfile.findFirst).toHaveBeenCalledWith(
+    expect(mockPrisma.expertProfile.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ skip: offset, orderBy: { id: "asc" } }),
     );
-    const segments = mockPrisma.consultantProfile.findMany.mock.calls.map(
+    const segments = mockPrisma.expertProfile.findMany.mock.calls.map(
       ([args]) => args.where.AND[1],
     );
     expect(segments).toEqual([
@@ -171,16 +196,16 @@ describe("rotation", () => {
 
   it("reads every plan of each selected consultant, so a group is never split", async () => {
     // A tiny budget (one page of consultants): the two plans still go together.
-    mockPrisma.consultantProfile.findMany.mockResolvedValue([{ id: "cp-1" }]);
+    mockPrisma.expertProfile.findMany.mockResolvedValue([{ id: "cp-1" }]);
     jest.useFakeTimers({
       now: new Date("2026-03-09T10:00:00.000Z"),
       doNotFake: ["nextTick", "setImmediate", "queueMicrotask", "setTimeout"],
     });
     expect((await nudgeUnplacedPlanWeeks({ maxRequests: 1 })).nudged).toBe(1);
-    const { where, take } = mockPrisma.subscription.findMany.mock.calls[0][0];
+    const { where, take } = mockPrisma.mentorship.findMany.mock.calls[0][0];
     expect(take).toBeUndefined();
     expect(where.AND[1]).toEqual({
-      subscriptionPlan: { consultantProfileId: { in: ["cp-1"] } },
+      mentorshipPlan: { expertProfileId: { in: ["cp-1"] } },
     });
     expect(mockSendEmail.mock.calls[0][0].weeks).toEqual([
       expect.objectContaining({ consulteeName: "Priya" }),
@@ -189,45 +214,18 @@ describe("rotation", () => {
   });
 });
 
-describe("plans scheduled with Auto", () => {
-  it("skip the first day while the sweep places the week", async () => {
-    history(
-      ["sub-a", "sub-b"].map((entityId) => ({
-        entityId,
-        reason: SCHEDULE_REASON.planAuto,
-      })),
-    );
-    expect((await runAt("2026-03-09T10:00:00.000Z")).nudged).toBe(0);
-    expect(mockNotify).not.toHaveBeenCalled();
-  });
-
-  it("are reminded the next day when the week is still unplaced", async () => {
-    history(
-      ["sub-a", "sub-b"].map((entityId) => ({
-        entityId,
-        reason: SCHEDULE_REASON.planAuto,
-      })),
-    );
-    expect((await runAt("2026-03-10T10:00:00.000Z")).nudged).toBe(1);
-  });
-
-  it("never include a by-hand plan whose later week used the one-tap Auto", async () => {
-    history([
-      { entityId: "sub-a", reason: SCHEDULE_REASON.weekAuto },
-      { entityId: "sub-a", reason: SCHEDULE_REASON.planByHand },
-      { entityId: "sub-b", reason: SCHEDULE_REASON.planAuto },
-    ]);
-    expect((await runAt("2026-03-09T10:00:00.000Z")).nudged).toBe(1);
-    expect(mockSendEmail.mock.calls[0][0].weeks).toEqual([
-      expect.objectContaining({ consulteeName: "Priya" }),
-    ]);
-  });
+it("reminds on the week's first day, however the plan was first scheduled", async () => {
+  expect((await runAt("2026-03-09T10:00:00.000Z")).nudged).toBe(1);
+  expect(mockSendEmail.mock.calls[0][0].weeks).toEqual([
+    expect.objectContaining({ consulteeName: "Priya" }),
+    expect.objectContaining({ consulteeName: "Ravi" }),
+  ]);
 });
 
 it("never sends a reminder at 08:00 that would use up the day's batch", async () => {
   // Priya's plan is on day +1 of its week; Ravi's started a day later and is
   // on day 0 (due from 09:00). Both go out together at 09:00 London.
-  mockPrisma.subscription.findMany.mockResolvedValue([
+  mockPrisma.mentorship.findMany.mockResolvedValue([
     sub("sub-a", "Priya"),
     sub("sub-b", "Ravi", 1),
   ]);

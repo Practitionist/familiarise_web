@@ -19,9 +19,24 @@ jest.mock("../../lib/prisma", () => ({
       findFirst: jest.fn().mockResolvedValue({
         id: "inv1",
         status: "ISSUED",
+        issuedAt: new Date("2027-02-02T05:00:00Z"),
         pdfStoragePath: null,
         pdfGeneratedAt: null,
-        organization: { name: "Org", billingEmail: null, taxInfo: null },
+        buyerGstin: "29AABCW1234K1Z5",
+        buyerLegalName: "Wipro Limited",
+        buyerAddressLine1: "Doddakannelli, Sarjapur Road",
+        buyerAddressLine2: null,
+        buyerCity: "Bengaluru",
+        buyerRegion: null,
+        buyerPostalCode: "560035",
+        buyerCountryCode: "IN",
+        buyerStateCode: "29",
+        supplierName: "Practitionist (OPC) Private Limited",
+        supplierGstin: "06AAFCF1234Q1ZN",
+        supplierAddress: "Gurgaon, Haryana",
+        supplierStateCode: "06",
+        lutNumber: null,
+        organization: { billingEmail: null },
         lineItems: [],
       }),
     },
@@ -35,10 +50,6 @@ jest.mock("../../lib/rate-limit", () => ({
   applyRateLimit: jest.fn().mockResolvedValue(null),
   moneyOpsLimiter: {},
 }));
-jest.mock("../../lib/pdf/supplier", () => ({
-  ...jest.requireActual("../../lib/pdf/supplier"),
-  getPlatformSupplier: jest.fn().mockReturnValue({ name: "Supplier" }),
-}));
 jest.mock("../../lib/pdf/storage", () => ({
   pdfStoragePathFor: jest.fn(),
   uploadInvoicePdf: jest.fn(),
@@ -51,7 +62,7 @@ jest.mock("../../lib/pdf/invoice-renderer", () => ({
 }));
 
 import { GET } from "@/app/api/organizations/[orgId]/billing-account/invoices/[invoiceId]/pdf/route";
-import { getPlatformSupplier } from "@/lib/pdf/supplier";
+import { renderOrgInvoicePdf } from "@/lib/pdf/invoice-renderer";
 
 describe("PDF routes", () => {
   it("answers 500 JSON and reports once when the render rejects", async () => {
@@ -64,21 +75,24 @@ describe("PDF routes", () => {
     expect(captureException).toHaveBeenCalledTimes(1);
   });
 
-  it("answers 503 for a GSTIN registered outside the registered office's state", async () => {
-    const actual = jest.requireActual<typeof import("@/lib/pdf/supplier")>(
-      "../../lib/pdf/supplier",
-    );
+  it("prints the parties the invoice recorded at issue, whatever the platform's GSTIN says now", async () => {
+    jest.spyOn(console, "error").mockImplementation(() => undefined);
     const previous = process.env.PLATFORM_GSTIN;
     process.env.PLATFORM_GSTIN = "29AAFCF1234Q1ZN";
-    jest
-      .mocked(getPlatformSupplier)
-      .mockImplementationOnce(actual.getPlatformSupplier);
     try {
-      const res = await GET({} as never, {
+      await GET({} as never, {
         params: Promise.resolve({ orgId: "o1", invoiceId: "inv1" }),
       });
-      expect(res.status).toBe(503);
-      expect((await res.json()).code).toBe("SUPPLIER_GSTIN_UNCONFIGURED");
+      expect(renderOrgInvoicePdf).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          gstin: "29AABCW1234K1Z5",
+          org: expect.objectContaining({
+            name: "Wipro Limited",
+            address: "Doddakannelli, Sarjapur Road, Bengaluru - 560035",
+          }),
+          supplier: expect.objectContaining({ gstin: "06AAFCF1234Q1ZN" }),
+        }),
+      );
     } finally {
       if (previous === undefined) delete process.env.PLATFORM_GSTIN;
       else process.env.PLATFORM_GSTIN = previous;

@@ -3,7 +3,7 @@
  */
 
 /**
- * #1459 — `BillingAccount.walletBalance` is nullable, and an INVOICE-funded
+ * `BillingAccount.walletBalancePaise` is nullable, and an INVOICE-funded
  * account is created without one. Postgres evaluates `NULL + amount` to `NULL`,
  * so `walletCredit`'s increment silently no-opped on exactly those accounts
  * while the ledger CREDIT posted: the cache and the journal disagreed forever,
@@ -23,7 +23,7 @@ import {
 /** A billing account row whose cached balance obeys Postgres NULL arithmetic. */
 function invoiceFundedAccount() {
   const row = {
-    walletBalance: null as number | null,
+    walletBalancePaise: null as number | null,
     currency: "INR",
     ownerOrgId: "org_1",
   };
@@ -33,15 +33,15 @@ function invoiceFundedAccount() {
       billingAccount: {
         updateMany: jest.fn(
           async (args: {
-            where: { walletBalance?: null | { gte: number } };
-            data: { walletBalance: number | { decrement: number } };
+            where: { walletBalancePaise?: null | { gte: number } };
+            data: { walletBalancePaise: number | { decrement: number } };
           }) => {
-            const guard = args.where.walletBalance;
-            // `walletBalance: null` in the WHERE matches only a row that still
+            const guard = args.where.walletBalancePaise;
+            // `walletBalancePaise: null` in the WHERE matches only a row that still
             // has no cached balance, exactly like the SQL `IS NULL`.
             if (guard === null) {
-              if (row.walletBalance !== null) return { count: 0 };
-              row.walletBalance = args.data.walletBalance as number;
+              if (row.walletBalancePaise !== null) return { count: 0 };
+              row.walletBalancePaise = args.data.walletBalancePaise as number;
               return { count: 1 };
             }
             // `gte` is the debit's sufficiency guard. SQL comparisons against
@@ -49,22 +49,25 @@ function invoiceFundedAccount() {
             // unseeded row — the reason the seed above cannot let a debit
             // through that the balance does not cover.
             if (
-              row.walletBalance === null ||
-              row.walletBalance < (guard as { gte: number }).gte
+              row.walletBalancePaise === null ||
+              row.walletBalancePaise < (guard as { gte: number }).gte
             )
               return { count: 0 };
-            row.walletBalance -= (
-              args.data.walletBalance as { decrement: number }
+            row.walletBalancePaise -= (
+              args.data.walletBalancePaise as { decrement: number }
             ).decrement;
             return { count: 1 };
           },
         ),
         update: jest.fn(
-          async (args: { data: { walletBalance: { increment: number } } }) => {
-            row.walletBalance =
-              row.walletBalance === null
+          async (args: {
+            data: { walletBalancePaise: { increment: number } };
+          }) => {
+            row.walletBalancePaise =
+              row.walletBalancePaise === null
                 ? null
-                : row.walletBalance + args.data.walletBalance.increment;
+                : row.walletBalancePaise +
+                  args.data.walletBalancePaise.increment;
             return { ...row };
           },
         ),
@@ -85,7 +88,7 @@ describe("walletCredit against a NULL cached balance (#1459)", () => {
       reason: "TOPUP",
     });
 
-    expect(row.walletBalance).toBe(123400);
+    expect(row.walletBalancePaise).toBe(123400);
     expect(result.balanceAfter).toBe(123400);
   });
 });
@@ -105,6 +108,6 @@ describe("walletDebit against a NULL cached balance (#1459)", () => {
     // The seed is the fix for the credit path; on the debit path it must not
     // become a licence to spend. Zero is a real balance, and the gte guard
     // refuses it exactly as it refuses any other insufficient one.
-    expect(row.walletBalance).toBe(0);
+    expect(row.walletBalancePaise).toBe(0);
   });
 });

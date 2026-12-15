@@ -10,44 +10,52 @@ import { AppointmentsType, type Prisma } from "@prisma/client";
 import { z } from "zod";
 import prisma, { type Tx } from "@/lib/prisma";
 import { liveOccurrenceWhere } from "@/lib/appointments/occurrences";
+import { nextSessionAhead } from "@/lib/appointments/calendar-links";
 import { goHref } from "@/lib/dashboard/go";
 import {
+  prepareAppointmentBookedEmail,
   renderPaymentFailedEmail,
   renderPaymentSuccessEmail,
   stage as stageEmail,
   stageAppointmentBookedEmail,
+  stageRenderFailure,
+  type AppointmentBookedEmailArgs,
   type RenderedEmail,
   type StagedEmail,
   type StagedRecipientEmail,
 } from "@/lib/email";
+import { SENDERS } from "@/lib/email/config";
+import type { PreparedSpecEmails } from "@/lib/email/senders/shared";
 import {
   notifyAppointmentBooked,
   notifyPaymentSuccess,
   type StagedTrigger,
 } from "@/lib/novu";
-import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
+import {
+  failureReasonLabel,
+  planTitleOrSessionLabel,
+} from "@/lib/novu/humanize";
 import { notificationHref } from "@/lib/novu/resolve-href";
 import { notificationScope } from "@/lib/novu/workflows";
 import { reportSentryError } from "@/lib/observability/report";
 import { getAppUrl } from "@/lib/url";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export type MoneyAsNumber<T> = T extends bigint
   ? number
-  : T extends Prisma.Decimal
-    ? number
-    : T extends Date | Uint8Array
-      ? T
-      : T extends Array<infer U>
-        ? Array<MoneyAsNumber<U>>
-        : T extends object
-          ? { [K in keyof T]: MoneyAsNumber<T[K]> }
-          : T;
+  : T extends Date | Uint8Array
+    ? T
+    : T extends Array<infer U>
+      ? Array<MoneyAsNumber<U>>
+      : T extends object
+        ? { [K in keyof T]: MoneyAsNumber<T[K]> }
+        : T;
 
 export type PaymentWithUser = MoneyAsNumber<
   Prisma.PaymentGetPayload<{
     include: {
       user: {
-        include: { consulteeProfile: true };
+        include: { learnerProfile: true };
       };
     };
   }>
@@ -58,107 +66,112 @@ export type StagedOutboxEmail = {
   message: RenderedEmail;
 };
 
-/**
- * Loads the appointment with plan, consultant user, organization name, and
- * earliest live occurrence inside Phase 1 so both staged emails and Phase 2
- * Novu notifications share a single query.
- */
-export async function loadAppointmentForEmails(tx: Tx, appointmentId: string) {
-  const appointment = await tx.appointment.findUnique({
-    where: { id: appointmentId },
+/** The booking with plan, host, organisation name and live occurrences (earliest first) that its notices name. */
+export const APPOINTMENT_FOR_EMAILS_INCLUDE = {
+  organization: { select: { name: true } },
+  occurrences: {
+    where: liveOccurrenceWhere,
+    orderBy: { startsAt: "asc" },
+    select: { startsAt: true, endsAt: true },
+  },
+  consultation: {
     include: {
-      organization: { select: { name: true } },
-      occurrences: {
-        where: liveOccurrenceWhere,
-        orderBy: { startsAt: "asc" },
-        take: 1,
-        select: { startsAt: true },
-      },
-      consultation: {
+      consultationPlan: {
         include: {
-          consultationPlan: {
+          expertProfile: {
             include: {
-              consultantProfile: {
-                include: {
-                  user: true,
-                },
-              },
+              user: true,
             },
           },
         },
       },
-      subscription: {
+    },
+  },
+  mentorship: {
+    include: {
+      mentorshipPlan: {
         include: {
-          subscriptionPlan: {
+          expertProfile: {
             include: {
-              consultantProfile: {
-                include: {
-                  user: true,
-                },
-              },
+              user: true,
             },
           },
         },
       },
-      webinar: {
+    },
+  },
+  webinar: {
+    include: {
+      webinarPlan: {
         include: {
-          webinarPlan: {
-            include: {
-              consultantProfile: {
-                include: { user: { select: { id: true, name: true } } },
-              },
-              collaborators: {
-                where: {
-                  status: "ACCEPTED",
-                  tier: "PRESENTER",
-                  consultantProfile: { deletedAt: null },
-                },
-                select: {
-                  consultantProfile: {
-                    select: { user: { select: { id: true } } },
-                  },
-                },
-              },
-            },
+          expertProfile: {
+            include: { user: { select: { id: true, name: true } } },
           },
-        },
-      },
-      class: {
-        include: {
-          classPlan: {
-            include: {
-              consultantProfile: {
-                include: { user: { select: { id: true, name: true } } },
-              },
-              collaborators: {
-                where: {
-                  status: "ACCEPTED",
-                  tier: "PRESENTER",
-                  consultantProfile: { deletedAt: null },
-                },
-                select: {
-                  consultantProfile: {
-                    select: { user: { select: { id: true } } },
-                  },
-                },
-              },
+          collaborators: {
+            where: {
+              status: "ACCEPTED",
+              tier: "PRESENTER",
+              expertProfile: { deletedAt: null },
             },
-          },
-        },
-      },
-      trial: {
-        select: {
-          id: true,
-          subscriptionPlan: {
-            include: {
-              consultantProfile: {
-                include: { user: { select: { id: true, name: true } } },
+            select: {
+              expertProfile: {
+                select: { user: { select: { id: true } } },
               },
             },
           },
         },
       },
     },
+  },
+  class: {
+    include: {
+      classPlan: {
+        include: {
+          expertProfile: {
+            include: { user: { select: { id: true, name: true } } },
+          },
+          collaborators: {
+            where: {
+              status: "ACCEPTED",
+              tier: "PRESENTER",
+              expertProfile: { deletedAt: null },
+            },
+            select: {
+              expertProfile: {
+                select: { user: { select: { id: true } } },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+  trial: {
+    select: {
+      id: true,
+      mentorshipPlan: {
+        include: {
+          expertProfile: {
+            include: { user: { select: { id: true, name: true } } },
+          },
+        },
+      },
+    },
+  },
+} satisfies Prisma.AppointmentInclude;
+
+/**
+ * Loads the appointment with plan, consultant user, organization name, and
+ * live occurrences (earliest first) inside Phase 1 so both staged emails and
+ * Phase 2 Novu notifications share a single query.
+ */
+export async function loadAppointmentForEmails(
+  tx: Pick<Tx, "appointment">,
+  appointmentId: string,
+) {
+  const appointment = await tx.appointment.findUnique({
+    where: { id: appointmentId },
+    include: APPOINTMENT_FOR_EMAILS_INCLUDE,
   });
 
   if (!appointment) {
@@ -182,10 +195,10 @@ export type AppointmentForEmails = NonNullable<
 export function planForEmails(appointment: AppointmentForEmails) {
   return (
     appointment.consultation?.consultationPlan ??
-    appointment.subscription?.subscriptionPlan ??
+    appointment.mentorship?.mentorshipPlan ??
     appointment.webinar?.webinarPlan ??
     appointment.class?.classPlan ??
-    appointment.trial?.subscriptionPlan ??
+    appointment.trial?.mentorshipPlan ??
     null
   );
 }
@@ -194,7 +207,7 @@ const PLAN_NOTIF_SELECT = {
   select: {
     id: true,
     title: true,
-    consultantProfile: {
+    expertProfile: {
       select: { user: { select: { id: true, name: true } } },
     },
   },
@@ -217,10 +230,10 @@ export async function resolveAppointmentNotificationContext(
       organizationId: true,
       organization: { select: { name: true } },
       consultation: { select: { consultationPlan: PLAN_NOTIF_SELECT } },
-      subscription: { select: { subscriptionPlan: PLAN_NOTIF_SELECT } },
+      mentorship: { select: { mentorshipPlan: PLAN_NOTIF_SELECT } },
       webinar: { select: { webinarPlan: PLAN_NOTIF_SELECT } },
       class: { select: { classPlan: PLAN_NOTIF_SELECT } },
-      trial: { select: { subscriptionPlan: PLAN_NOTIF_SELECT } },
+      trial: { select: { mentorshipPlan: PLAN_NOTIF_SELECT } },
     },
   });
 }
@@ -235,7 +248,7 @@ export async function preparePaymentSuccessEmail(
   appointmentType: string,
 ): Promise<RenderedEmail | null> {
   const consultantName =
-    planForEmails(appointment)?.consultantProfile?.user?.name || "Consultant";
+    planForEmails(appointment)?.expertProfile?.user?.name || "Consultant";
 
   try {
     return await renderPaymentSuccessEmail({
@@ -243,10 +256,12 @@ export async function preparePaymentSuccessEmail(
       name: payment.user.name || "User",
       consultantName,
       appointmentType: emailAppointmentTypeSchema.parse(
-        appointmentType.toLowerCase(),
+        appointmentType === "MENTORSHIP"
+          ? "subscription"
+          : appointmentType.toLowerCase(),
       ),
-      amount: payment.amount,
-      currency: payment.currency,
+      amount: payment.amountPaise,
+      currency: SETTLEMENT_CURRENCY,
       dashboardUrl: `${getAppUrl()}${goHref("client", "appointments")}`,
       paymentReference: payment.id,
     });
@@ -268,23 +283,39 @@ export async function stagePaymentSuccessEmail(
     preRendered !== undefined
       ? preRendered
       : await preparePaymentSuccessEmail(payment, appointment, appointmentType);
-  if (!message) return null;
+  const entityRef = `payment:${payment.id}`;
+  if (!message) {
+    // The receipt is required: its render failure leaves a trace row, never a rollback.
+    if (payment.user.email) {
+      await stageRenderFailure(
+        tx,
+        { from: SENDERS.payments, to: payment.user.email },
+        "PAYMENT_SUCCESS",
+        entityRef,
+      );
+    }
+    return null;
+  }
 
   const staged = await stageEmail(message, "PAYMENT_SUCCESS", {
     tx,
-    entityRef: `payment:${payment.id}`,
+    entityRef,
   });
   return staged ? { staged, message } : null;
 }
 
-export async function stageBookedEmails(
-  tx: Tx,
-  payment: PaymentWithUser,
+/** Who booked: the paying user, or a free seat's holder. */
+export type Booker = Pick<PaymentWithUser, "userId"> & {
+  user: Pick<PaymentWithUser["user"], "name">;
+};
+
+function bookedEmailArgs(
+  payment: Booker,
   appointment: AppointmentForEmails,
   appointmentType: string,
-): Promise<StagedRecipientEmail[]> {
+): AppointmentBookedEmailArgs | null {
   const startsAt = appointment.occurrences?.[0]?.startsAt;
-  if (!startsAt) return [];
+  if (!startsAt) return null;
   const plan = planForEmails(appointment);
   const planTitle =
     appointmentType === AppointmentsType.TRIAL
@@ -295,29 +326,53 @@ export async function stageBookedEmails(
     appointment.class?.classPlan?.collaborators ??
     [];
   const collaboratorUserIds = collaborators
-    .map((c) => c.consultantProfile.user.id)
+    .map((c) => c.expertProfile.user.id)
     .filter((id): id is string => Boolean(id));
-  return stageAppointmentBookedEmail(tx, {
+  return {
     appointmentId: appointment.id,
     consulteeUserId: payment.userId,
-    consultantUserId: plan?.consultantProfile?.user?.id ?? null,
+    consultantUserId: plan?.expertProfile?.user?.id ?? null,
     collaboratorUserIds,
     consulteeName: payment.user.name || "User",
-    consultantName: plan?.consultantProfile?.user?.name || "Consultant",
+    consultantName: plan?.expertProfile?.user?.name || "Consultant",
     planTitle,
     appointmentType,
     startsAt,
+    calendarSession: nextSessionAhead(appointment.occurrences),
     dashboardUrl: notificationHref(appointment.organizationId, "appointments"),
-  });
+  };
+}
+
+/** Renders the booked notices before the capture or free-seat commit opens. */
+export async function prepareBookedEmails(
+  payment: Booker,
+  appointment: AppointmentForEmails,
+  appointmentType: string,
+): Promise<PreparedSpecEmails | null> {
+  const args = bookedEmailArgs(payment, appointment, appointmentType);
+  return args ? prepareAppointmentBookedEmail(args) : null;
+}
+
+/** Stages `pre` when the in-transaction booking still matches it, else renders here. */
+export async function stageBookedEmails(
+  tx: Tx,
+  payment: Booker,
+  appointment: AppointmentForEmails,
+  appointmentType: string,
+  pre?: PreparedSpecEmails | null,
+): Promise<StagedRecipientEmail[]> {
+  const args = bookedEmailArgs(payment, appointment, appointmentType);
+  return args ? stageAppointmentBookedEmail(tx, args, pre) : [];
 }
 
 export interface PaymentFailedInput {
   id: string;
   appointmentId: string | null;
-  amount: number;
+  amountPaise: number;
   currency: string;
-  description: string | null;
   user: { email: string | null; name: string | null };
+  /** The gateway's reason (a code or its prose), never the plan description. */
+  failureReason?: string | null;
 }
 
 export async function preparePaymentFailedEmail(
@@ -326,22 +381,24 @@ export async function preparePaymentFailedEmail(
 ): Promise<RenderedEmail | null> {
   const consultantUserSelect = {
     select: {
-      consultantProfile: {
+      expertProfile: {
         select: { user: { select: { name: true } } },
       },
     },
   } as const;
-  const appointment = await db.appointment.findUnique({
-    where: { id: payment.appointmentId || "" },
-    select: {
-      consultation: {
-        select: { id: true, consultationPlan: consultantUserSelect },
-      },
-      subscription: {
-        select: { id: true, subscriptionPlan: consultantUserSelect },
-      },
-    },
-  });
+  const appointment = payment.appointmentId
+    ? await db.appointment.findUnique({
+        where: { id: payment.appointmentId },
+        select: {
+          consultation: {
+            select: { id: true, consultationPlan: consultantUserSelect },
+          },
+          mentorship: {
+            select: { id: true, mentorshipPlan: consultantUserSelect },
+          },
+        },
+      })
+    : null;
 
   if (!appointment) {
     reportSentryError(
@@ -360,17 +417,15 @@ export async function preparePaymentFailedEmail(
   let appointmentType: "consultation" | "subscription" = "consultation";
   let retryUrl = `${getAppUrl()}${goHref("client", "payments")}`;
 
-  if (appointment.consultation?.consultationPlan?.consultantProfile?.user) {
+  if (appointment.consultation?.consultationPlan?.expertProfile?.user) {
     consultantName =
-      appointment.consultation.consultationPlan.consultantProfile.user.name ||
+      appointment.consultation.consultationPlan.expertProfile.user.name ||
       "Consultant";
     appointmentType = "consultation";
     retryUrl = `${getAppUrl()}/checkout/pay/${payment.id}`;
-  } else if (
-    appointment.subscription?.subscriptionPlan?.consultantProfile?.user
-  ) {
+  } else if (appointment.mentorship?.mentorshipPlan?.expertProfile?.user) {
     consultantName =
-      appointment.subscription.subscriptionPlan.consultantProfile.user.name ||
+      appointment.mentorship.mentorshipPlan.expertProfile.user.name ||
       "Consultant";
     appointmentType = "subscription";
     retryUrl = `${getAppUrl()}/checkout/pay/${payment.id}`;
@@ -382,10 +437,10 @@ export async function preparePaymentFailedEmail(
       name: payment.user.name || "User",
       consultantName,
       appointmentType,
-      amount: payment.amount,
+      amount: payment.amountPaise,
       currency: payment.currency,
       retryUrl,
-      failureReason: payment.description || "Payment could not be processed",
+      failureReason: sentence(failureReasonLabel(payment.failureReason)),
       expiresAt: new Date(Date.now() + 48 * 60 * 60 * 1000),
     });
   } catch (error) {
@@ -393,6 +448,10 @@ export async function preparePaymentFailedEmail(
     console.error("Failed to render payment failure email:", error);
     return null;
   }
+}
+
+function sentence(clause: string): string {
+  return clause.charAt(0).toUpperCase() + clause.slice(1);
 }
 
 export async function stagePaymentFailedEmail(
@@ -420,8 +479,7 @@ export async function stagePaymentSuccessBells(
   appointmentType: string,
 ): Promise<StagedTrigger[]> {
   const plan = planForEmails(appointment);
-  const consultantName = plan?.consultantProfile?.user?.name || "Consultant";
-  const consultantUserId = plan?.consultantProfile?.user?.id;
+  const consultantName = plan?.expertProfile?.user?.name || "Consultant";
   const resolvedPlanTitle =
     appointmentType === AppointmentsType.TRIAL
       ? "Trial session"
@@ -437,8 +495,8 @@ export async function stagePaymentSuccessBells(
     payment.userId,
     {
       ...scope,
-      amount: payment.amount,
-      currency: payment.currency,
+      amount: payment.amountPaise,
+      currency: SETTLEMENT_CURRENCY,
       consultantName,
       appointmentType,
       planTitle: resolvedPlanTitle,
@@ -447,6 +505,34 @@ export async function stagePaymentSuccessBells(
     { tx, dedupeKey: payment.id },
   );
   if (paymentTrigger?.staged) staged.push(paymentTrigger.staged);
+  staged.push(
+    ...(await stageBookedBells(tx, payment, appointment, appointmentType)),
+  );
+  return staged;
+}
+
+/**
+ * The "you're booked" bell to the booker, the host and the presenters. A free
+ * seat passes its own key, so a rejoin is not taken for the first registration.
+ */
+export async function stageBookedBells(
+  tx: Tx,
+  payment: Booker,
+  appointment: AppointmentForEmails,
+  appointmentType: string,
+  dedupeKey?: string,
+): Promise<StagedTrigger[]> {
+  const plan = planForEmails(appointment);
+  const consultantName = plan?.expertProfile?.user?.name || "Consultant";
+  const consultantUserId = plan?.expertProfile?.user?.id;
+  const resolvedPlanTitle =
+    appointmentType === AppointmentsType.TRIAL
+      ? "Trial session"
+      : planTitleOrSessionLabel(plan?.title ?? null, appointmentType);
+  const orgId = appointment.organizationId ?? null;
+  const scope = notificationScope(orgId, appointment.organization?.name);
+  const dashboardUrl = notificationHref(orgId, "appointments");
+  const staged: StagedTrigger[] = [];
 
   const notifUserIds = [payment.userId];
   if (consultantUserId && consultantUserId !== payment.userId) {
@@ -457,7 +543,7 @@ export async function stagePaymentSuccessBells(
     appointment.class?.classPlan?.collaborators ??
     [];
   for (const collaborator of collaborators) {
-    const uid = collaborator.consultantProfile.user.id;
+    const uid = collaborator.expertProfile.user.id;
     if (uid && !notifUserIds.includes(uid)) {
       notifUserIds.push(uid);
     }
@@ -469,7 +555,7 @@ export async function stagePaymentSuccessBells(
       JSON.stringify({
         event: "appointment_booked_notification_skipped_no_slots",
         appointmentId: appointment.id,
-        paymentId: payment.id,
+        bookerUserId: payment.userId,
         timestamp: new Date().toISOString(),
       }),
     );
@@ -486,10 +572,14 @@ export async function stagePaymentSuccessBells(
         planTitle: resolvedPlanTitle,
         dashboardUrl,
       },
+      dedupeKey,
       { tx },
     );
+    // One staged row comes back per recipient of a batch; return each row once.
     for (const item of bookedTriggers ?? []) {
-      if (item?.staged) staged.push(item.staged);
+      if (item?.staged && !staged.some((row) => row.id === item.staged?.id)) {
+        staged.push(item.staged);
+      }
     }
   }
 

@@ -6,9 +6,8 @@
  * INVOICE or LICENSE orgs the wallet isn't meaningful, so callers get
  * a 404 rather than a zero-balance ghost response.
  *
- * Top-ups go through the sibling /top-ups route. Refunds come from the
- * /api/payments/refunds webhook path and end up as WalletEntry rows
- * with reason=REFUND.
+ * Top-ups go through the sibling /top-ups route. Rows name why the balance
+ * moved; transaction descriptions are internal and never reach the org.
  */
 
 import { NextResponse, type NextRequest } from "next/server";
@@ -18,8 +17,11 @@ import { requireOrgAccess } from "@/lib/auth-helpers";
 import { ledgerAccountId } from "@/lib/payments/ledger/post";
 import {
   signedDeltaPaise,
+  walletLedgerLineSelect,
+  walletLedgerRow,
   withRunningBalance,
 } from "@/lib/api/organizations/wallet";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const LedgerQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -46,8 +48,7 @@ export async function GET(
     select: {
       id: true,
       fundingSource: true,
-      currency: true,
-      walletBalance: true,
+      walletBalancePaise: true,
       // #777 §C — balance-alert config surfaced so the wallet tab can render
       // its config section off the same fetch.
       minBalancePaise: true,
@@ -86,9 +87,7 @@ export async function GET(
   // / refund-in, DEBIT = booking spend / top-up refund-out). We surface a
   // WalletEntry-compatible shape (signed deltaPaise + reason) so the client
   // ledger view is unchanged.
-  // #783 — INR-only ledger; the WALLET account is keyed INR by every posting,
-  // so read it the same way (keying by ba.currency would miss a non-INR org's
-  // history now that the postings omit currency).
+  // Every posting keys the WALLET account by the settlement currency; this read derives the same id.
   const walletAccountId = ledgerAccountId({
     kind: "WALLET",
     organizationId: orgId,
@@ -110,11 +109,7 @@ export async function GET(
             orderBy: ledgerOrder,
             skip,
             take: perPage,
-            include: {
-              transaction: {
-                select: { kind: true, paymentId: true, description: true },
-              },
-            },
+            select: walletLedgerLineSelect,
           }),
           tx.ledgerEntry.groupBy({
             by: ["direction"],
@@ -131,7 +126,7 @@ export async function GET(
             },
             orderBy: { createdAt: "desc" },
             select: {
-              providerOrderId: true,
+              clientIdempotencyKey: true,
               amountPaise: true,
               createdAt: true,
             },
@@ -160,30 +155,20 @@ export async function GET(
   const newerDelta = signedDeltaPaise(newerEntries);
 
   const ledger = withRunningBalance(
-    entries.map((e) => ({
-      id: e.id,
-      deltaPaise:
-        e.direction === "CREDIT"
-          ? Number(e.amountPaise)
-          : -Number(e.amountPaise),
-      reason: e.transaction.kind,
-      paymentId: e.transaction.paymentId,
-      notes: e.transaction.description,
-      createdAt: e.createdAt,
-    })),
+    entries.map(walletLedgerRow),
     journalBalance - newerDelta,
   );
 
   return NextResponse.json({
     billingAccount: {
       id: ba.id,
-      currency: ba.currency,
-      walletBalance: ba.walletBalance ?? 0,
+      currency: SETTLEMENT_CURRENCY,
+      walletBalancePaise: ba.walletBalancePaise ?? 0,
       minBalancePaise: ba.minBalancePaise,
     },
     ledger,
     pendingTopUps: pendingTopUps.map((t) => ({
-      topUpId: t.providerOrderId,
+      topUpId: t.clientIdempotencyKey,
       amountPaise: Number(t.amountPaise),
       createdAt: t.createdAt,
     })),

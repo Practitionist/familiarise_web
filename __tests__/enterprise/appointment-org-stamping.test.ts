@@ -5,14 +5,14 @@
 /**
  * Booking-org-stamping fix coverage — #768 Comment 5.
  *
- * SUBSCRIPTION lazy allocation, CLASS pre-allocation, marketplace WEBINAR, and
+ * MENTORSHIP lazy allocation, CLASS pre-allocation, marketplace WEBINAR, and
  * CONSULTATION reschedule each used to create Appointment rows with
  * `organizationId = null` even when the booker was org-funded. The org tag is
  * resolved per event type inside `fetchEventData`:
  *
  *   - CONSULTATION → existing Appointment.organizationId (preserved across the
  *     reschedule delete+recreate).
- *   - SUBSCRIPTION → the placeholder Appointment's org, falling back to its
+ *   - MENTORSHIP → the placeholder Appointment's org, falling back to its
  *     Payment.organizationId (org-tagged at checkout).
  *   - WEBINAR      → webinarPlan.organizationId (Appointment is SHARED across
  *     attendees from any org).
@@ -52,7 +52,7 @@ async function resolveOrg(
 describe("Appointment.organizationId stamping (#768 Comment 5)", () => {
   it("CONSULTATION inherits the existing Appointment org (reschedule-safe)", async () => {
     const base = {
-      consultationPlan: { consultantProfile: CONSULTANT, durationInHours: 1 },
+      consultationPlan: { expertProfile: CONSULTANT, durationInHours: 1 },
       requestedBy: { user: { id: "consultee-1" } },
     };
     await expect(
@@ -71,50 +71,50 @@ describe("Appointment.organizationId stamping (#768 Comment 5)", () => {
     ).resolves.toBeNull();
   });
 
-  it("SUBSCRIPTION inherits the placeholder Appointment org", async () => {
+  it("MENTORSHIP inherits the placeholder Appointment org", async () => {
     const event = {
-      subscriptionPlan: { consultantProfile: CONSULTANT, totalSessions: 4 },
+      mentorshipPlan: { expertProfile: CONSULTANT, totalSessions: 4 },
       requestedBy: { user: { id: "consultee-1" } },
       appointment: {
         organizationId: "wipro-org-id",
         occurrences: [],
-        payment: [{ organizationId: null }],
+        payments: [{ organizationId: null }],
       },
     };
-    await expect(
-      resolveOrg("subscription", "subscription", event),
-    ).resolves.toBe("wipro-org-id");
+    await expect(resolveOrg("mentorship", "subscription", event)).resolves.toBe(
+      "wipro-org-id",
+    );
   });
 
-  it("SUBSCRIPTION falls back to the Payment org when the Appointment is untagged", async () => {
+  it("MENTORSHIP falls back to the Payment org when the Appointment is untagged", async () => {
     // The exact #768 Comment 5 bug: org-funded booker, placeholder Appointment
     // missing the tag → must recover it from Payment.organizationId.
     const event = {
-      subscriptionPlan: { consultantProfile: CONSULTANT, totalSessions: 4 },
+      mentorshipPlan: { expertProfile: CONSULTANT, totalSessions: 4 },
       requestedBy: { user: { id: "consultee-1" } },
       appointment: {
         organizationId: null,
         occurrences: [],
-        payment: [{ organizationId: "wipro-org-id" }],
+        payments: [{ organizationId: "wipro-org-id" }],
       },
     };
-    await expect(
-      resolveOrg("subscription", "subscription", event),
-    ).resolves.toBe("wipro-org-id");
+    await expect(resolveOrg("mentorship", "subscription", event)).resolves.toBe(
+      "wipro-org-id",
+    );
   });
 
-  it("SUBSCRIPTION stays null for a PERSONAL booking", async () => {
+  it("MENTORSHIP stays null for a PERSONAL booking", async () => {
     const event = {
-      subscriptionPlan: { consultantProfile: CONSULTANT, totalSessions: 4 },
+      mentorshipPlan: { expertProfile: CONSULTANT, totalSessions: 4 },
       requestedBy: { user: { id: "consultee-1" } },
       appointment: {
         organizationId: null,
         occurrences: [],
-        payment: [{ organizationId: null }],
+        payments: [{ organizationId: null }],
       },
     };
     await expect(
-      resolveOrg("subscription", "subscription", event),
+      resolveOrg("mentorship", "subscription", event),
     ).resolves.toBeNull();
   });
 
@@ -122,7 +122,7 @@ describe("Appointment.organizationId stamping (#768 Comment 5)", () => {
     await expect(
       resolveOrg("webinar", "webinar", {
         webinarPlan: {
-          consultantProfile: CONSULTANT,
+          expertProfile: CONSULTANT,
           durationInHours: 1,
           organizationId: "tata-org-id",
         },
@@ -132,7 +132,7 @@ describe("Appointment.organizationId stamping (#768 Comment 5)", () => {
     await expect(
       resolveOrg("webinar", "webinar", {
         webinarPlan: {
-          consultantProfile: CONSULTANT,
+          expertProfile: CONSULTANT,
           durationInHours: 1,
           organizationId: null,
         },
@@ -148,7 +148,7 @@ describe("Appointment.organizationId stamping (#768 Comment 5)", () => {
       resolveOrg("class", "class", {
         ...base,
         classPlan: {
-          consultantProfile: CONSULTANT,
+          expertProfile: CONSULTANT,
           classContents: [],
           totalSessions: 4,
           organizationId: "infosys-org-id",
@@ -160,7 +160,7 @@ describe("Appointment.organizationId stamping (#768 Comment 5)", () => {
       resolveOrg("class", "class", {
         ...base,
         classPlan: {
-          consultantProfile: CONSULTANT,
+          expertProfile: CONSULTANT,
           classContents: [],
           totalSessions: 4,
           organizationId: null,

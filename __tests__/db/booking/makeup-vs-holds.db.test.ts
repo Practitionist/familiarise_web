@@ -35,8 +35,8 @@ async function seedMissedClass(host: SeededHost) {
   const plan = await prisma.classPlan.create({
     data: {
       title: "Database tier class",
-      price: BigInt(200_000),
-      consultantProfileId: host.consultantProfileId,
+      pricePaise: BigInt(200_000),
+      expertProfileId: host.expertProfileId,
     },
   });
   const cls = await prisma.class.create({
@@ -52,7 +52,7 @@ async function seedMissedClass(host: SeededHost) {
       startsAt: futureAt(1, 9),
       endsAt: futureAt(1, 10),
       isTentative: false,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       completionStatus: "CANCELLED",
       hostCancelledAt: new Date(),
     },
@@ -61,7 +61,7 @@ async function seedMissedClass(host: SeededHost) {
     data: {
       appointmentId: appointment.id,
       userId: host.userId,
-      role: "CONSULTANT",
+      role: "EXPERT",
       status: "CONFIRMED",
     },
   });
@@ -147,7 +147,7 @@ describe("make-up × every hold kind on the host's time", () => {
       expect(
         await prisma.appointmentOccurrence.count({
           where: {
-            consultantProfileId: host.consultantProfileId,
+            expertProfileId: host.expertProfileId,
             startsAt: WINDOW().startsAt,
             appointment: { classId: { not: null } },
           },
@@ -175,31 +175,28 @@ describe("make-up × the attendee's free leave", () => {
     const { appointmentId, sourceId } = await seedMissedClass(host);
     const cls = await prisma.appointment.findUniqueOrThrow({
       where: { id: appointmentId },
-      select: { classId: true, class: { select: { classPlanId: true } } },
+      select: { classId: true },
     });
     const classId = cls.classId ?? "";
-    // The whole run sits inside the plan's refund window.
-    await prisma.classPlan.update({
-      where: { id: cls.class?.classPlanId ?? "" },
-      data: { refundWindowHours: 400 },
-    });
+    // Session 2 is twelve hours away: the ladder refunds it at half.
+    const session2 = new Date(Date.now() + 12 * HOUR_MS);
     await prisma.appointmentOccurrence.create({
       data: {
         appointmentId,
         ordinal: 2,
-        startsAt: futureAt(6, 9),
-        endsAt: futureAt(6, 10),
+        startsAt: session2,
+        endsAt: new Date(session2.getTime() + HOUR_MS),
         isTentative: false,
-        consultantProfileId: host.consultantProfileId,
+        expertProfileId: host.expertProfileId,
       },
     });
     const buyer = await seedSeatBuyer();
     const price = BigInt(200_000);
     const payment = await prisma.payment.create({
       data: {
-        amount: price,
-        originalAmount: price,
-        paymentMethod: "card",
+        amountPaise: price,
+        originalAmountPaise: price,
+        paymentMethod: "CARD",
         paymentIntent: `order_dbtier_makeup_${appointmentId}`,
         paymentGateway: "RAZORPAY",
         paymentStatus: "SUCCEEDED",
@@ -213,15 +210,19 @@ describe("make-up × the attendee's free leave", () => {
       data: {
         appointmentId,
         userId: buyer.userId,
-        role: "CONSULTEE",
+        role: "LEARNER",
         status: "CONFIRMED",
         paymentId: payment.id,
+        // Sold both sessions: the cancelled first one with its make-up right.
+        sessionsPurchased: 2,
+        sessionsSold: [1, 2],
       },
     });
 
     expect(await quoteSeatLeave("class", classId, buyer.userId)).toMatchObject({
       seated: true,
-      refused: true,
+      refused: false,
+      estimatedRefundPaise: 150_000,
     });
 
     const hosted = await readHostedClass(appointmentId);

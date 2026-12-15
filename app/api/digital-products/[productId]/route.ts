@@ -8,13 +8,17 @@ import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { lineageDisplayNames } from "@/lib/digital-products/lineage";
 import { requireApiSession } from "@/lib/auth-helpers";
+import { digitalProductDiscoverableWhere } from "@/lib/api/plans/visibility";
 import { updateDigitalProductSchema } from "@/schemas/digital-products";
 import {
   jsonError,
   parseBody,
-  requireOwnedProduct,
+  requireProductManager,
+  viewerManagesProduct,
 } from "@/lib/digital-products/creator";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { lockDigitalProductRow } from "@/lib/digital-products/product-lock";
+import { writeListingEditTx } from "@/lib/digital-products/price-history";
 import { purgeDigitalProductSurfaces } from "@/lib/data/public-cache";
 import {
   categoryFileRule,
@@ -33,13 +37,17 @@ const OWNER_ASSET_SELECT = {
   originalName: true,
   mimeType: true,
   sizeBytes: true,
+  durationSeconds: true,
   order: true,
+  sectionId: true,
   version: true,
   status: true,
   rejectReason: true,
   verifiedAt: true,
   supersededAt: true,
   createdAt: true,
+  // A PENDING file's multipart session, so the editor can offer to resume it.
+  multipartUpload: { select: { status: true } },
 } as const satisfies Prisma.DigitalProductAssetSelect;
 
 /** Each lineage's live versions, its previous version and the latest rejected uploads. */
@@ -73,12 +81,13 @@ export async function GET(_request: Request, { params }: RouteParams) {
   const auth = await requireApiSession();
   const viewerProfileId = auth.error
     ? null
-    : (auth.session.user.consultantProfileId ?? null);
+    : (auth.session.user.expertProfileId ?? null);
   const product = await prisma.digitalProduct.findUnique({
     where: { id: productId },
     select: {
       id: true,
-      consultantProfileId: true,
+      expertProfileId: true,
+      organizationId: true,
       title: true,
       subtitle: true,
       slug: true,
@@ -89,15 +98,24 @@ export async function GET(_request: Request, { params }: RouteParams) {
       visibility: true,
       coverImagePath: true,
       previewAssetId: true,
+      allowVideoDownload: true,
       takenDownAt: true,
       takedownReason: true,
       publishedAt: true,
       archivedAt: true,
+      // The editor's sections; the public answer leaves them out.
+      sections: {
+        orderBy: [{ order: "asc" }, { createdAt: "asc" }],
+        select: { id: true, title: true, order: true },
+      },
     },
   });
   if (!product) return jsonError(404, "NOT_FOUND", "Product not found");
 
-  if (viewerProfileId === product.consultantProfileId) {
+  const manages =
+    !auth.error &&
+    (await viewerManagesProduct({ expertProfileId: viewerProfileId }, product));
+  if (manages) {
     const [assets, sales] = await Promise.all([
       ownerAssets(productId),
       prisma.digitalProductPurchase.groupBy({
@@ -111,20 +129,19 @@ export async function GET(_request: Request, { params }: RouteParams) {
     // purchaseCount counts sales and refunds; DELETE also refuses an open checkout. buyerCount holds access now.
     return NextResponse.json({
       data: {
-        ...product,
+        ...withSettlementCurrency(product),
         assets,
         purchaseCount: count("SUCCEEDED") + count("REFUNDED"),
         buyerCount: count("SUCCEEDED"),
       },
     });
   }
-  if (
-    product.status !== "PUBLISHED" ||
-    product.takenDownAt ||
-    product.visibility === "ORG_ONLY"
-  ) {
-    return jsonError(404, "NOT_FOUND", "Product not found");
-  }
+  // The public listing answers exactly when the public pages list the product.
+  const discoverable = await prisma.digitalProduct.findFirst({
+    where: { id: productId, ...digitalProductDiscoverableWhere() },
+    select: { id: true },
+  });
+  if (!discoverable) return jsonError(404, "NOT_FOUND", "Product not found");
   const verified = await prisma.digitalProductAsset.findMany({
     where: { productId, status: "VERIFIED" },
     orderBy: [{ order: "asc" }, { createdAt: "asc" }],
@@ -142,11 +159,12 @@ export async function GET(_request: Request, { params }: RouteParams) {
   const {
     takedownReason: _reason,
     archivedAt: _archived,
+    sections: _sections,
     ...listing
   } = product;
   return NextResponse.json({
     data: {
-      ...listing,
+      ...withSettlementCurrency(listing),
       assets: verified.map((a) => ({
         id: a.id,
         originalName: nameOf(a),
@@ -160,7 +178,7 @@ export async function GET(_request: Request, { params }: RouteParams) {
 
 export async function PATCH(request: Request, { params }: RouteParams) {
   const { productId } = await params;
-  const owned = await requireOwnedProduct(productId);
+  const owned = await requireProductManager(productId);
   if (!owned.ok) return owned.error;
   const { product } = owned;
   if (product.takenDownAt) {
@@ -196,11 +214,21 @@ export async function PATCH(request: Request, { params }: RouteParams) {
 
   const select = { id: true, status: true, updatedAt: true } as const;
   if (!newCategory) {
-    const updated = await prisma.digitalProduct.update({
-      where: { id: productId },
-      data: patch,
-      select,
-    });
+    const updated = await prisma.$transaction(async (tx) =>
+      (await writeListingEditTx(tx, productId, patch, new Date()))
+        ? tx.digitalProduct.findUniqueOrThrow({
+            where: { id: productId },
+            select,
+          })
+        : null,
+    );
+    if (!updated) {
+      return jsonError(
+        409,
+        "PRODUCT_CHANGED",
+        "This product changed while you were editing it. Reload and try again.",
+      );
+    }
     // Every editable field shows on the public page; the slug never changes.
     if (updated.status === "PUBLISHED") purgeDigitalProductSurfaces(product);
     return NextResponse.json({ data: updated });
@@ -251,7 +279,7 @@ export async function PATCH(request: Request, { params }: RouteParams) {
 
 export async function DELETE(_request: Request, { params }: RouteParams) {
   const { productId } = await params;
-  const owned = await requireOwnedProduct(productId);
+  const owned = await requireProductManager(productId);
   if (!owned.ok) return owned.error;
 
   // Product lock first, as the settle takes it before the purchase CAS.

@@ -3,6 +3,7 @@ import { requireOnboarded } from "@/lib/auth-guard";
 import prisma from "@/lib/prisma";
 import { accountSettingsHref } from "@/lib/dashboard/account-href";
 import { OrgWorkspaceShell } from "./OrgWorkspaceShell";
+import { ViewerZone } from "@/app/support/_components/ViewerZone";
 
 /**
  * Server-side guard + chrome lift for the operator (cross-org) dashboard.
@@ -14,7 +15,7 @@ import { OrgWorkspaceShell } from "./OrgWorkspaceShell";
  *
  * requireOnboarded (not just requireAuth): the operator surface assumes a
  * finished onboarding (role + linked OrgWorkspaceProfile, created at the
- * ORG_WORKSPACE handoff). A mid-wizard user who guesses this URL bounces to
+ * ORG_OPERATOR handoff). A mid-wizard user who guesses this URL bounces to
  * /form/onboarding instead of seeing an empty operator shell.
  *
  * Chrome: the shared DashboardShell via OrgWorkspaceShell (#1527), which
@@ -44,19 +45,21 @@ export default async function OrgWorkspaceLayout({
   }
 
   // #1527 §7.4 — the portfolio pages only earn their place past one org.
-  const ownedOrgCount = await prisma.membership.count({
+  const ownedOrgCount = await prisma.orgMembership.count({
     where: { userId: session.user.id, role: "OWNER", status: "ACTIVE" },
   });
 
   return (
-    <OrgWorkspaceShell
-      orgWorkspaceId={orgWorkspaceId}
-      ownedOrgCount={ownedOrgCount}
-      userName={session.user.name ?? null}
-      userImage={session.user.image ?? null}
-      accountHref={accountSettingsHref(session.user)}
-    >
-      {children}
-    </OrgWorkspaceShell>
+    <ViewerZone>
+      <OrgWorkspaceShell
+        orgWorkspaceId={orgWorkspaceId}
+        ownedOrgCount={ownedOrgCount}
+        userName={session.user.name ?? null}
+        userImage={session.user.image ?? null}
+        accountHref={accountSettingsHref(session.user)}
+      >
+        {children}
+      </OrgWorkspaceShell>
+    </ViewerZone>
   );
 }

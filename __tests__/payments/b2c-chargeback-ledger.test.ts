@@ -87,7 +87,7 @@ type Entry = {
   account: {
     kind: string;
     organizationId: string | null;
-    consultantProfileId: string | null;
+    expertProfileId: string | null;
   };
 };
 
@@ -102,7 +102,7 @@ function dr(
     account: {
       kind,
       organizationId: scope.organizationId ?? null,
-      consultantProfileId: scope.consultantProfileId ?? null,
+      expertProfileId: scope.expertProfileId ?? null,
     },
   };
 }
@@ -154,7 +154,7 @@ type PostArg = {
   kind: string;
   paymentId: string;
   postings: Array<{
-    account: { kind: string; consultantProfileId?: string | null };
+    account: { kind: string; expertProfileId?: string | null };
     direction: "DEBIT" | "CREDIT";
     amountPaise: number;
   }>;
@@ -181,7 +181,7 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
     const tx = makeTx({
       bookingEntries: [
         dr("GATEWAY_CLEARING", 12000),
-        cr("CONSULTANT_PAYABLE", 9000, { consultantProfileId: "c1" }),
+        cr("EXPERT_PAYABLE", 9000, { expertProfileId: "c1" }),
         cr("PLATFORM_FEE", 1800),
         cr("GST_PAYABLE", 1200),
       ],
@@ -191,6 +191,7 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
       paymentId: "pay1",
       disputeId: "disp1",
       amountPaise: 12000,
+      reversedBeforePaise: 0,
       paymentAmountPaise: 12000,
     });
 
@@ -202,13 +203,13 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
 
     // Exact negation of the booking: Cr GATEWAY_CLEARING; Dr each value leg.
     expect(sumBy(arg, "GATEWAY_CLEARING", "CREDIT")).toBe(12000);
-    expect(sumBy(arg, "CONSULTANT_PAYABLE", "DEBIT")).toBe(9000);
+    expect(sumBy(arg, "EXPERT_PAYABLE", "DEBIT")).toBe(9000);
     expect(sumBy(arg, "PLATFORM_FEE", "DEBIT")).toBe(1800);
     expect(sumBy(arg, "GST_PAYABLE", "DEBIT")).toBe(1200);
     // Consultant scope preserved.
     expect(
-      arg.postings.find((p) => p.account.kind === "CONSULTANT_PAYABLE")?.account
-        .consultantProfileId,
+      arg.postings.find((p) => p.account.kind === "EXPERT_PAYABLE")?.account
+        .expertProfileId,
     ).toBe("c1");
 
     const { d, c } = balanced(arg);
@@ -222,7 +223,7 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
       bookingEntries: [
         dr("GATEWAY_CLEARING", 8000),
         dr("PLATFORM_PROMO", 2000),
-        cr("CONSULTANT_PAYABLE", 8000, { consultantProfileId: "c1" }),
+        cr("EXPERT_PAYABLE", 8000, { expertProfileId: "c1" }),
         cr("PLATFORM_FEE", 1000),
         cr("GST_PAYABLE", 1000),
       ],
@@ -232,6 +233,7 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
       paymentId: "pay_mix",
       disputeId: "disp_mix",
       amountPaise: 10000,
+      reversedBeforePaise: 0,
       paymentAmountPaise: 10000,
     });
 
@@ -247,7 +249,7 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
     const tx = makeTx({
       bookingEntries: [
         dr("GATEWAY_CLEARING", 10000),
-        cr("CONSULTANT_PAYABLE", 7500, { consultantProfileId: "c1" }),
+        cr("EXPERT_PAYABLE", 7500, { expertProfileId: "c1" }),
         cr("PLATFORM_FEE", 1500),
         cr("GST_PAYABLE", 1000),
       ],
@@ -258,6 +260,7 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
       paymentId: "pay2",
       disputeId: "disp2",
       amountPaise: 3333,
+      reversedBeforePaise: 0,
       paymentAmountPaise: 10000,
     });
 
@@ -268,31 +271,34 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
     expect(c).toBeLessThanOrEqual(3333);
   });
 
-  it("nets against prior SUCCEEDED refunds and skips when fully covered", async () => {
+  it("reverses the amount its caller sized, whatever was refunded before", async () => {
     const tx = makeTx({
       bookingEntries: [
         dr("GATEWAY_CLEARING", 5000),
-        cr("CONSULTANT_PAYABLE", 4000, { consultantProfileId: "c1" }),
+        cr("EXPERT_PAYABLE", 4000, { expertProfileId: "c1" }),
         cr("PLATFORM_FEE", 1000),
       ],
-      priorRefundSum: BigInt(5000),
+      priorRefundSum: BigInt(4000),
     });
 
     await applyB2cChargebackReversal(tx as never, {
       paymentId: "pay3",
       disputeId: "disp3",
-      amountPaise: 5000,
+      amountPaise: 1000,
+      reversedBeforePaise: 4000,
       paymentAmountPaise: 5000,
     });
 
-    expect(postLedgerTxn).not.toHaveBeenCalled();
+    const arg = postLedgerTxn.mock.calls[0][1] as PostArg;
+    expect(sumBy(arg, "GATEWAY_CLEARING", "CREDIT")).toBe(1000);
+    expect(sumBy(arg, "EXPERT_PAYABLE", "DEBIT")).toBe(800);
   });
 
   it("leaves GST_PAYABLE alone past the s.34(2) cutoff; PLATFORM_FEE absorbs it", async () => {
     const tx = makeTx({
       bookingEntries: [
         dr("GATEWAY_CLEARING", 11800),
-        cr("CONSULTANT_PAYABLE", 9000, { consultantProfileId: "c1" }),
+        cr("EXPERT_PAYABLE", 9000, { expertProfileId: "c1" }),
         cr("PLATFORM_FEE", 1000),
         cr("GST_PAYABLE", 1800),
       ],
@@ -303,6 +309,7 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
       paymentId: "pay_old",
       disputeId: "disp_old",
       amountPaise: 11800,
+      reversedBeforePaise: 0,
       paymentAmountPaise: 11800,
     });
 
@@ -323,6 +330,7 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
       paymentId: "pay4",
       disputeId: "disp4",
       amountPaise: 1000,
+      reversedBeforePaise: 0,
       paymentAmountPaise: 1000,
     });
 
@@ -336,6 +344,7 @@ describe("#677 — applyB2cChargebackReversal (B2C lost-chargeback ledger leg)",
       paymentId: "pay5",
       disputeId: "disp5",
       amountPaise: 1000,
+      reversedBeforePaise: 0,
       paymentAmountPaise: 1000,
     });
 

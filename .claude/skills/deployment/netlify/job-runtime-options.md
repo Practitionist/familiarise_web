@@ -1,18 +1,24 @@
 # Hosting facts for background-job runtimes
 
-Platform facts measured or read on 2026-10-31 to 2026-11-01. The facts about the queue and scheduler libraries are in `.claude/skills/maintenance/references/job-runtime-options.md`. Depth, diagrams and sources: `docs/maintenance/14-background-job-runtime-options.md`.
+Platform facts measured or read on 2026-10-31 to 2026-11-01. The facts about the queue and scheduler libraries are in `.claude/skills/jobs/references/job-runtime-options.md`. Depth, diagrams and sources: `docs/jobs/06-background-job-runtime-options.md`.
 
 ## Current decision
 
 Current owner decision (2026-10-31, `docs/decisions/2026-10-31-job-runtime-experiments.md`): launch on option 4, the Netlify ticker plus Background Functions for jobs over 30 s. Decide between option 1 (Vercel Pro `bom1` plus Vercel Workflows) and option 3 (a Mumbai VM with DBOS) after the real-app Vercel `bom1` test and the Mumbai VM test report cost and latency. Revisit when those two tests report, or at about 300 concurrent users, whichever comes first. Do not start either migration before then.
 
+## Review of 2026-11-13 (research, not a decision)
+
+A first-principles review agrees with launching on the ticker and concludes that no job engine is needed: the jobs are short, repeatable sweeps, and correctness comes from row state, the lease, compare-and-swap writes and constraints. The job runtime follows the web tier, so the open question is the app and database layout (#2751), not the engine (#2491). Full text: `docs/infrastructure/08-jobs-runtime-and-cold-start-review.md`.
+
+The owner's recorded revisit triggers in the current decision above stay in force: the two tests reporting, or about 300 concurrent users. The review adds three more reasons to reopen the engine question, each to be observed and not predicted: a flow with three or more external, non-repeatable steps that an idempotency key cannot make safe; waits of hours or days per item in volume; or a backlog whose oldest item keeps ageing between ticks. A job that needs more than 25 s is not enough, because a Background Function runs for up to 15 minutes. If a backlog needs a queue, adding a next-attempt column to the existing sweep is an option to weigh first; it is not a decision, and the phase-2 job table decides. `pg_cron` with `pg_net` is the reserve clock, not a current proposal.
+
 ## Real app on Vercel
 
-The real `dev` app did not run on Vercel Hobby without changes: default build OOM; `CI_LEAN_BUILD=true` plus a 6144 MB heap built in 14 min, but every route returned 500 `MIDDLEWARE_INVOCATION_FAILED` (`middleware.js` cannot load as an ES module on Node 26); Node 22 builds hung at static generation (cause unverified). Option 1 therefore needs code and build changes, not a config switch. Report: `docs/maintenance/experiments/2026-10-31-job-runtime/15-real-app-vercel-bom1-attempt.md`.
+The real `dev` app did not run on Vercel Hobby without changes: default build OOM; `CI_LEAN_BUILD=true` plus a 6144 MB heap built in 14 min, but every route returned 500 `MIDDLEWARE_INVOCATION_FAILED` (`middleware.js` cannot load as an ES module on Node 26); Node 22 builds hung at static generation (cause unverified). Option 1 therefore needs code and build changes, not a config switch. Report: `docs/jobs/experiments/2026-10-31-job-runtime/15-real-app-vercel-bom1-attempt.md`.
 
 ## Clock versus engine, and the target design (proposal)
 
-An external scheduler used only as a clock that calls our endpoint is viable; as an engine it keeps the host latency. Keep the Netlify ticker through launch; a `_due` route and thin triggers are planned (issue #2491). The greenfield target (Mumbai web tier plus a long-lived DBOS or pg-boss worker, enqueue in the same transaction, the worker's own static IP) is a proposal, not a decision: `docs/maintenance/17-target-architecture-and-roadmap.md`. Netlify credit-plan and seat details land with the skip-idle PR in `docs/deployment/netlify.md`; status: credit plan PENDING Netlify's confirmation, Developer seat pending the owner.
+An external scheduler used only as a clock that calls our endpoint is viable; as an engine it keeps the host latency. Keep the Netlify ticker through launch; a `_due` route and thin triggers are planned (issue #2491). The greenfield target (Mumbai web tier plus a long-lived DBOS or pg-boss worker, enqueue in the same transaction, the worker's own static IP) is a proposal, not a decision: `docs/jobs/09-target-architecture-and-roadmap.md`. Netlify credit-plan and seat details land with the skip-idle PR in `docs/deployment/netlify.md`; status: credit plan PENDING Netlify's confirmation, Developer seat pending the owner.
 
 ## Netlify (Singapore, `ap-southeast-1`)
 
@@ -41,11 +47,11 @@ An external scheduler used only as a clock that calls our endpoint is viable; as
 ## Cloudflare
 
 - A Worker placed with `region = "aws:ap-south-1"` runs in `remote-BOM` and measured 2-3 ms per statement and a 65-75 ms lock hold (36-39 ms with Hyperdrive in-region). Default placement and Smart Placement stayed at about 98 ms from Marseille.
-- Placement applies to `fetch` handlers only. Queue consumers, cron and Workflow steps ran in random colocation sites (colos) at 125-266 ms; use a service binding to a pinned Worker over `fetch` (connect plus 5 queries: 22-31 ms in the first round, 22-109 ms with a median of about 29 ms in the Workflows round). RPC through a service binding is NOT pinned (167-264 ms per query), and each Workflow step pays a hop of about 180 ms. Running the whole app on Cloudflare (OpenNext) is the largest migration of any option; the ranking is Vercel `bom1` or a Mumbai DBOS worker, then Netlify, then Cloudflare. Report: `docs/maintenance/experiments/2026-10-31-job-runtime/16-cloudflare-workflows-pinned-hyperdrive.md`.
+- Placement applies to `fetch` handlers only. Queue consumers, cron and Workflow steps ran in random colocation sites (colos) at 125-266 ms; use a service binding to a pinned Worker over `fetch` (connect plus 5 queries: 22-31 ms in the first round, 22-109 ms with a median of about 29 ms in the Workflows round). RPC through a service binding is NOT pinned (167-264 ms per query), and each Workflow step pays a hop of about 180 ms. Running the whole app on Cloudflare (OpenNext) is the largest migration of any option; the ranking is Vercel `bom1` or a Mumbai DBOS worker, then Netlify, then Cloudflare. Report: `docs/jobs/experiments/2026-10-31-job-runtime/16-cloudflare-workflows-pinned-hyperdrive.md`.
 - Workers cannot verify Supabase's private-CA certificate with `pg` or `postgres.js`; only Hyperdrive with the Supabase CA and `verify-full` is certificate-verified (4 ms per statement, 60-89 ms lock hold). The 2-3 ms and 65-75 ms figures ran with TLS off. A removed cron kept firing about 4 minutes. Free CPU is 10 ms per request.
 - A removed Cloudflare cron kept firing for about 4 minutes in one round and about 9 in another; delete the Worker to stop it for sure.
 - Cloudflare Workflows step writes are at-least-once (a write in the failing step ran twice), and `create()` is not transactional with Postgres, so keep the outbox.
 
 ## How to rerun
 
-Use a throwaway site or project with the region pinned, a `lab_` schema, and env vars removed afterwards. Scripts: `docs/maintenance/experiments/2026-10-31-job-runtime/source-code.md` and `docs/maintenance/experiments/2026-10-31-job-runtime/07-vercel-bom1-latency.md`. Delete the site or project when done. The kept Netlify site `fw-probe-jobs-9651` is for browsing only until 2026-11-02.
+Use a throwaway site or project with the region pinned, a `lab_` schema, and env vars removed afterwards. Scripts: `docs/jobs/experiments/2026-10-31-job-runtime/source-code.md` and `docs/jobs/experiments/2026-10-31-job-runtime/07-vercel-bom1-latency.md`. Delete the site or project when done. The kept Netlify site `fw-probe-jobs-9651` is for browsing only until 2026-11-02.

@@ -6,15 +6,15 @@ import {
 
 const CONFIG: PlanMaterialsConfig = {
   planType: "subscription",
-  planIdField: "subscriptionPlanId",
-  planModel: "subscriptionPlan",
+  planIdField: "mentorshipPlanId",
+  planModel: "mentorshipPlan",
 };
 
 type RouteContext = { params: Promise<{ subscriptionPlanId: string }> };
 
-export async function GET(_request: Request, { params }: RouteContext) {
+export async function GET(request: Request, { params }: RouteContext) {
   const { subscriptionPlanId } = await params;
-  return handleGetMaterials(subscriptionPlanId, CONFIG);
+  return handleGetMaterials(request, subscriptionPlanId, CONFIG);
 }
 
 export async function POST(request: Request, { params }: RouteContext) {

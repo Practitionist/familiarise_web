@@ -43,7 +43,7 @@ export const ALLOCATOR_SEARCH_TIME_BUDGET_MS = 10_000;
 export interface AllocationWalkContext {
   eventType: EventType;
   eventId?: string;
-  consultantProfileId?: string;
+  expertProfileId?: string;
   /**
    * Rows already reported as truncated on THIS allocation. The walk re-visits
    * a row once per day, and again after every placement, so without this one

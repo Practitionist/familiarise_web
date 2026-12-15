@@ -8,7 +8,7 @@
  * Pure-logic coverage of the two new behaviors:
  *   - ENT-2: re-fetch org status inside the tx; reject SUSPENDED/DEACTIVATED.
  *   - ENT-5: P2002 retry once when two concurrent accepts collide on
- *            Membership(userId_organizationId).
+ *            OrgMembership(userId_organizationId).
  *
  * The route handler itself is exercised in higher-level integration tests
  * (manual smoke + future E2E). Here we only assert the two helper
@@ -20,7 +20,7 @@ import { join } from "path";
 
 jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
-import { applyMembershipRoleEffects } from "@/lib/api/organizations/membership-transitions";
+import { applyMembershipPersonaEffects } from "@/lib/api/organizations/membership-transitions";
 import { isOnboardingBlocked } from "@/lib/enterprise/org-status";
 import type { PrismaLike } from "@/lib/prisma";
 
@@ -55,7 +55,7 @@ describe("invitation-accept guards", () => {
 // smoke owns; these pins stop the gates from drifting between surfaces).
 // Rule: identity creation requires the user's OWN action. Invitation
 // accept is the user's consenting click, so LEARNER lazy-creates the
-// lightweight ConsulteeProfile there (lib/auth.ts sanctions exactly this)
+// lightweight LearnerProfile there (lib/auth.ts sanctions exactly this)
 // while EXPERT stays strict. There is no admin direct-add any more (#1846).
 describe("who-is-acting identity gates (#819)", () => {
   // __dirname-relative so the pins survive jest being invoked from any cwd.
@@ -71,7 +71,7 @@ describe("who-is-acting identity gates (#819)", () => {
   it("admin direct-add (POST /members) is retired: joining is invite + accept (#1846)", () => {
     const src = read("app/api/organizations/[orgId]/members/route.ts");
     expect(src).toContain("USE_INVITATIONS");
-    expect(src).not.toContain("membership.create");
+    expect(src).not.toContain("orgMembership.create");
   });
 
   it("accept is the one door back from REMOVED, through the CAS, never from ERASED (#1846)", () => {
@@ -80,31 +80,27 @@ describe("who-is-acting identity gates (#819)", () => {
     expect(src).toContain('existing?.status === "ERASED"');
   });
 
-  it("accepting as LEARNER lazy-creates and links the ConsulteeProfile", async () => {
+  it("accepting with persona LEARNER lazy-creates the LearnerProfile and links it on the row", async () => {
     expect(read("app/api/organizations/invitations/accept/route.ts")).toContain(
-      "applyMembershipRoleEffects(tx",
+      "applyMembershipPersonaEffects(tx",
     );
 
     const upsert = jest.fn(async () => ({ id: "cp-1" }));
-    const updateMany = jest.fn(async () => ({ count: 1 }));
     const tx = {
-      consulteeProfile: { upsert },
-      user: { updateMany },
+      learnerProfile: { findUnique: jest.fn(async () => null), upsert },
+      user: { findUnique: jest.fn(async () => ({ role: "USER" })) },
     } as unknown as PrismaLike;
 
     await expect(
-      applyMembershipRoleEffects(tx, { userId: "u-1", role: "LEARNER" }),
+      applyMembershipPersonaEffects(tx, { userId: "u-1", persona: "LEARNER" }),
     ).resolves.toEqual({
-      consulteeProfileId: "cp-1",
-      consultantProfileId: null,
+      persona: "LEARNER",
+      learnerProfileId: "cp-1",
+      expertProfileId: null,
       payoutRecipient: "SELF",
     });
     expect(upsert).toHaveBeenCalledWith(
       expect.objectContaining({ create: { userId: "u-1" } }),
     );
-    expect(updateMany).toHaveBeenCalledWith({
-      where: { id: "u-1", consulteeProfileId: null },
-      data: { consulteeProfileId: "cp-1" },
-    });
   });
 });

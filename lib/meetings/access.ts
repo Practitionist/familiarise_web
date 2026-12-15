@@ -1,8 +1,16 @@
+import { bookingIsFrozen } from "@/lib/payments/dispute-guard";
 import { Prisma } from "@prisma/client";
 
+import { settleLapsedProposal } from "@/lib/booking/reschedule-lapse";
+import { isReleasedForReschedule } from "@/utils/scheduling-engine/types";
 import prisma from "@/lib/prisma";
-import { liveParticipant, paidParticipant } from "@/lib/booking/participants";
-import { isPresenterRole } from "@/lib/collaborators/roles";
+import {
+  liveParticipant,
+  NOT_COLLABORATOR_ROW,
+  paidParticipant,
+} from "@/lib/booking/participants";
+import { isPresenterRole, isSpeakingCrew } from "@/lib/collaborators/roles";
+import { planWhere, type PlanRef } from "@/lib/collaborators/team";
 import { checkConsent } from "@/lib/compliance/dpdp";
 import { PURPOSE_CODES } from "@/lib/compliance/purpose-codes";
 import {
@@ -33,6 +41,8 @@ import {
   endAllowsHostReopen,
   endBlocksRejoin,
 } from "@/lib/meetings/end-reasons";
+import { PERSONA_PROFILE_SELECT, personaProfileIds } from "@/lib/auth/personas";
+import { isId } from "@/schemas/common/id";
 
 /** Server-side meeting access role granted to an authorized caller. */
 export type MeetingRole = "host" | "participant" | null;
@@ -58,6 +68,10 @@ interface MeetingResolved {
   canReopen?: boolean;
   /** An accepted presenter collaborator on a webinar or class plan, not the plan owner. */
   coPresenter?: boolean;
+  /** An accepted speaking-crew collaborator: a participant who publishes audio and video on joining. */
+  speakingCrew?: boolean;
+  /** Set when access rests on an accepted collaboration alone: the plan it is on. */
+  collaboratorOf?: PlanRef;
   streamCallId: string;
   meetingId: string;
   appointment: MeetingAppointment;
@@ -80,22 +94,22 @@ const MEETING_SESSION_INCLUDE = {
                 select: {
                   title: true,
                   organizationId: true,
-                  consultantProfileId: true,
+                  expertProfileId: true,
                   recordingEnabled: true,
-                  consultantProfile: { select: { userId: true } },
+                  expertProfile: { select: { userId: true } },
                 },
               },
             },
           },
-          subscription: {
+          mentorship: {
             include: {
-              subscriptionPlan: {
+              mentorshipPlan: {
                 select: {
                   title: true,
                   organizationId: true,
-                  consultantProfileId: true,
+                  expertProfileId: true,
                   recordingEnabled: true,
-                  consultantProfile: { select: { userId: true } },
+                  expertProfile: { select: { userId: true } },
                 },
               },
             },
@@ -107,9 +121,9 @@ const MEETING_SESSION_INCLUDE = {
                   id: true,
                   title: true,
                   organizationId: true,
-                  consultantProfileId: true,
+                  expertProfileId: true,
                   recordingEnabled: true,
-                  consultantProfile: { select: { userId: true } },
+                  expertProfile: { select: { userId: true } },
                 },
               },
             },
@@ -121,24 +135,24 @@ const MEETING_SESSION_INCLUDE = {
                   id: true,
                   title: true,
                   organizationId: true,
-                  consultantProfileId: true,
+                  expertProfileId: true,
                   recordingEnabled: true,
-                  consultantProfile: { select: { userId: true } },
+                  expertProfile: { select: { userId: true } },
                 },
               },
             },
           },
           trial: {
             select: {
-              consultantProfileId: true,
+              expertProfileId: true,
               status: true,
-              subscriptionPlan: {
+              mentorshipPlan: {
                 select: {
                   title: true,
                   organizationId: true,
-                  consultantProfileId: true,
+                  expertProfileId: true,
                   recordingEnabled: true,
-                  consultantProfile: { select: { userId: true } },
+                  expertProfile: { select: { userId: true } },
                 },
               },
             },
@@ -152,21 +166,25 @@ const MEETING_SESSION_INCLUDE = {
 async function loadMeeting(callId: string) {
   const direct = await prisma.meeting.findUnique({
     where: { streamCallId: callId },
+    relationLoadStrategy: "join",
     include: MEETING_SESSION_INCLUDE,
   });
   if (direct) return direct;
 
-  const byId = await prisma.meeting.findUnique({
-    where: { id: callId },
-    include: MEETING_SESSION_INCLUDE,
-  });
-  if (byId) return byId;
+  if (isId(callId)) {
+    return prisma.meeting.findUnique({
+      where: { id: callId },
+      relationLoadStrategy: "join",
+      include: MEETING_SESSION_INCLUDE,
+    });
+  }
 
   const occurrenceId = parseOccurrenceIdFromCallId(callId);
   if (!occurrenceId) return null;
 
   return prisma.meeting.findUnique({
     where: { appointmentOccurrenceId: occurrenceId },
+    relationLoadStrategy: "join",
     include: MEETING_SESSION_INCLUDE,
   });
 }
@@ -278,7 +296,13 @@ export async function resolveMeetingAccess(
   callId: string,
   userId: string,
 ): Promise<MeetingAccess> {
-  const meeting = await loadMeeting(callId);
+  let meeting = await loadMeeting(callId);
+  // A session whose move lapsed unanswered is the original again from that instant.
+  if (meeting && isReleasedForReschedule(meeting.occurrence)) {
+    // Reloaded either way: a concurrent join may have settled it first.
+    await settleLapsedProposal(meeting.occurrence.appointment.id);
+    meeting = await loadMeeting(callId);
+  }
 
   if (!meeting) {
     return {
@@ -293,10 +317,13 @@ export async function resolveMeetingAccess(
   const meetingId = meeting.id;
   const appointment = meeting.occurrence.appointment;
 
-  const userProfile = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { consultantProfileId: true },
-  });
+  const userProfile = await prisma.user
+    .findUnique({
+      where: { id: userId },
+      select: PERSONA_PROFILE_SELECT,
+      relationLoadStrategy: "join",
+    })
+    .then((row) => row && { ...row, ...personaProfileIds(row) });
 
   // A group-event room opens on the seat alone, so it needs a fulfilled entitlement
   // (`paidParticipant`); a 1:1 is also gated by its own booking status.
@@ -305,29 +332,34 @@ export async function resolveMeetingAccess(
     where: {
       appointmentId: appointment.id,
       ...(isGroupEvent ? paidParticipant(userId) : liveParticipant(userId)),
+      ...NOT_COLLABORATOR_ROW,
     },
     select: { id: true },
   });
   const isParticipant = seat !== null;
 
   const consultantProfileId =
-    appointment.consultation?.consultationPlan?.consultantProfileId ??
-    appointment.subscription?.subscriptionPlan?.consultantProfileId ??
-    appointment.webinar?.webinarPlan?.consultantProfileId ??
-    appointment.class?.classPlan?.consultantProfileId ??
-    appointment.trial?.consultantProfileId ??
+    appointment.consultation?.consultationPlan?.expertProfileId ??
+    appointment.mentorship?.mentorshipPlan?.expertProfileId ??
+    appointment.webinar?.webinarPlan?.expertProfileId ??
+    appointment.class?.classPlan?.expertProfileId ??
+    appointment.trial?.expertProfileId ??
     null;
   const occurrenceConsultantProfileId =
-    meeting.occurrence.consultantProfileId ?? null;
+    meeting.occurrence.expertProfileId ?? null;
 
   const grant = async (
     role: Exclude<MeetingRole, null>,
     message: string,
-    coPresenter = false,
+    staff: {
+      coPresenter?: boolean;
+      speakingCrew?: boolean;
+      collaboratorOf?: PlanRef;
+    } = {},
   ): Promise<MeetingAccess> => {
     const bookingStatus =
       appointment.consultation?.status ??
-      appointment.subscription?.status ??
+      appointment.mentorship?.status ??
       appointment.webinar?.status ??
       appointment.class?.status ??
       appointment.trial?.status ??
@@ -405,7 +437,9 @@ export async function resolveMeetingAccess(
       role,
       message,
       reason: "granted",
-      ...(coPresenter ? { coPresenter } : {}),
+      ...(staff.coPresenter ? { coPresenter: true } : {}),
+      ...(staff.speakingCrew ? { speakingCrew: true } : {}),
+      ...(staff.collaboratorOf ? { collaboratorOf: staff.collaboratorOf } : {}),
       streamCallId,
       meetingId,
       appointment,
@@ -415,36 +449,65 @@ export async function resolveMeetingAccess(
 
   if (
     (consultantProfileId &&
-      userProfile?.consultantProfileId === consultantProfileId) ||
+      userProfile?.expertProfileId === consultantProfileId) ||
     (occurrenceConsultantProfileId &&
-      userProfile?.consultantProfileId === occurrenceConsultantProfileId)
+      userProfile?.expertProfileId === occurrenceConsultantProfileId)
   ) {
     return grant("host", "Access granted as meeting host");
   }
 
-  if (userProfile?.consultantProfileId) {
+  if (userProfile?.expertProfileId) {
     const webinarPlanId = appointment.webinar?.webinarPlan?.id;
     const classPlanId = appointment.class?.classPlan?.id;
+    const plan: PlanRef | null = webinarPlanId
+      ? { planType: "webinar", planId: webinarPlanId }
+      : classPlanId
+        ? { planType: "class", planId: classPlanId }
+        : null;
 
-    if (webinarPlanId || classPlanId) {
+    if (plan) {
       const collab = await prisma.collaborator.findFirst({
         where: {
-          consultantProfileId: userProfile.consultantProfileId,
+          expertProfileId: userProfile.expertProfileId,
           status: "ACCEPTED",
-          consultantProfile: { deletedAt: null },
-          ...(webinarPlanId ? { webinarPlanId } : { classPlanId }),
+          expertProfile: { deletedAt: null },
+          ...planWhere(plan),
         },
         select: { id: true, role: true },
       });
       if (collab) {
         return isPresenterRole(collab.role)
-          ? grant("host", "Access granted as accepted co-presenter", true)
-          : grant("participant", "Access granted as accepted collaborator");
+          ? grant("host", "Access granted as accepted co-presenter", {
+              coPresenter: true,
+              collaboratorOf: plan,
+            })
+          : grant("participant", "Access granted as accepted collaborator", {
+              speakingCrew: isSpeakingCrew(collab.role),
+              collaboratorOf: plan,
+            });
       }
     }
   }
 
   if (isParticipant) {
+    // A class or webinar seat whose own payment is under a bank dispute is
+    // suspended until the verdict; the event runs on for every other seat.
+    if (
+      isGroupEvent &&
+      (await bookingIsFrozen(prisma, { appointmentId: appointment.id, userId }))
+    ) {
+      return {
+        hasAccess: false,
+        role: null,
+        message:
+          "Your payment for this seat is under a bank dispute, so you can't join until the bank decides.",
+        reason: "unauthorized",
+        streamCallId,
+        meetingId,
+        appointment,
+        occurrence: meeting.occurrence,
+      };
+    }
     return grant("participant", "Access granted as participant");
   }
 

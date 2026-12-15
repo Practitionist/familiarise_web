@@ -23,7 +23,7 @@ export async function personalLibraryRequest(
   if (auth.error) return { ok: false, response: auth.error };
   const user = auth.session.user;
   const owned =
-    kind === "consultee" ? user.consulteeProfileId : user.consultantProfileId;
+    kind === "consultee" ? user.learnerProfileId : user.expertProfileId;
   if (owned !== profileId && !isPrivileged(user.role)) {
     return {
       ok: false,
@@ -32,11 +32,11 @@ export async function personalLibraryRequest(
   }
   const profile =
     kind === "consultee"
-      ? await prisma.consulteeProfile.findUnique({
+      ? await prisma.learnerProfile.findUnique({
           where: { id: profileId },
           select: { userId: true },
         })
-      : await prisma.consultantProfile.findUnique({
+      : await prisma.expertProfile.findUnique({
           where: { id: profileId },
           select: { userId: true },
         });

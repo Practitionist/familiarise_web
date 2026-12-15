@@ -5,7 +5,8 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 
 import prisma from "@/lib/prisma";
-import { requirePrivilegedAuth } from "@/lib/auth-helpers";
+import { requireBackofficeSurface } from "@/lib/auth-helpers";
+import { readOffsetParams } from "@/lib/backoffice/list-paging";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal";
 import {
@@ -16,6 +17,7 @@ import {
   CANCELLABLE_FROM,
   transitionSubscriptionRequest,
 } from "@/lib/booking/transitions";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 type PlanEndBucket = "active" | "expiring_soon" | "expired";
 
@@ -29,8 +31,8 @@ const NULL_END_SELECT = {
   planEndsAt: true,
   schedulingPeriodStartsAt: true,
   schedulingTimezone: true,
-  subscriptionPlan: { select: { durationInMonths: true } },
-} satisfies Prisma.SubscriptionSelect;
+  mentorshipPlan: { select: { durationInMonths: true } },
+} satisfies Prisma.MentorshipSelect;
 
 /**
  * Rows from before plan ends were stored carry none; each is bucketed by its
@@ -48,9 +50,9 @@ async function nullEndBuckets(
   };
   let cursor: string | null = null;
   for (let read = 0; read < NULL_END_CAP; read += NULL_END_PAGE) {
-    const rows: Prisma.SubscriptionGetPayload<{
+    const rows: Prisma.MentorshipGetPayload<{
       select: typeof NULL_END_SELECT;
-    }>[] = await prisma.subscription.findMany({
+    }>[] = await prisma.mentorship.findMany({
       where: {
         planEndsAt: null,
         status: { not: "CANCELLED" },
@@ -86,11 +88,11 @@ function buildSubscriptionFilter(
   now: Date,
   soonThreshold: Date,
   nullEnds: Record<PlanEndBucket, string[]>,
-): Prisma.SubscriptionWhereInput | undefined {
+): Prisma.MentorshipWhereInput | undefined {
   const byEnd = (
     bucket: PlanEndBucket,
     planEndsAt: Prisma.DateTimeNullableFilter,
-  ): Prisma.SubscriptionWhereInput => ({
+  ): Prisma.MentorshipWhereInput => ({
     status: { not: "CANCELLED" },
     OR: [{ planEndsAt }, { planEndsAt: null, id: { in: nullEnds[bucket] } }],
   });
@@ -122,14 +124,24 @@ function deriveSubscriptionDisplayStatus(
 
 export async function GET(req: NextRequest) {
   try {
-    const auth = await requirePrivilegedAuth();
+    const auth = await requireBackofficeSurface("subscriptions.read");
     if (auth.error) return auth.error;
 
     const { searchParams } = new URL(req.url);
-    const status = searchParams.get("status");
+    // An unknown status is a 400, as on the other money lists.
+    const statusParam = z
+      .enum(["active", "expiring_soon", "expired", "cancelled"])
+      .optional()
+      .safeParse(searchParams.get("status") || undefined);
+    if (!statusParam.success) {
+      return NextResponse.json(
+        { error: "Invalid query parameters", code: "INVALID_QUERY" },
+        { status: 400 },
+      );
+    }
+    const status = statusParam.data ?? null;
     const search = searchParams.get("search");
-    const limit = parseInt(searchParams.get("limit") || "20");
-    const offset = parseInt(searchParams.get("offset") || "0");
+    const { limit, offset } = readOffsetParams(searchParams);
     const orgId = searchParams.get("orgId");
 
     const now = new Date();
@@ -141,8 +153,8 @@ export async function GET(req: NextRequest) {
 
     const where: Prisma.PaymentWhereInput = {
       appointment: {
-        appointmentType: "SUBSCRIPTION",
-        subscription: subscriptionFilter,
+        appointmentType: "MENTORSHIP",
+        mentorship: subscriptionFilter,
       },
     };
 
@@ -166,7 +178,7 @@ export async function GET(req: NextRequest) {
     const baseWhere = {
       paymentStatus: "SUCCEEDED" as const,
       appointment: {
-        appointmentType: "SUBSCRIPTION" as const,
+        appointmentType: "MENTORSHIP" as const,
       },
     };
 
@@ -175,8 +187,8 @@ export async function GET(req: NextRequest) {
         where: {
           ...baseWhere,
           appointment: {
-            appointmentType: "SUBSCRIPTION",
-            subscription: filterFor(bucket),
+            appointmentType: "MENTORSHIP",
+            mentorship: filterFor(bucket),
           },
         },
       });
@@ -201,11 +213,11 @@ export async function GET(req: NextRequest) {
                     completionStatus: true,
                   },
                 },
-                subscription: {
+                mentorship: {
                   include: {
-                    subscriptionPlan: {
+                    mentorshipPlan: {
                       include: {
-                        consultantProfile: PARTY_PROFILE_SELECT,
+                        expertProfile: PARTY_PROFILE_SELECT,
                       },
                     },
                   },
@@ -213,7 +225,7 @@ export async function GET(req: NextRequest) {
               },
             },
           },
-          orderBy: { createdAt: "desc" },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
           take: limit,
           skip: offset,
         }),
@@ -229,9 +241,9 @@ export async function GET(req: NextRequest) {
       ]);
 
     const formattedSubscriptions = subscriptions.map((s) => {
-      const subscription = s.appointment?.subscription;
-      const plan = subscription?.subscriptionPlan;
-      const consultantUser = plan?.consultantProfile?.user;
+      const subscription = s.appointment?.mentorship;
+      const plan = subscription?.mentorshipPlan;
+      const consultantUser = plan?.expertProfile?.user;
       const occurrences = s.appointment?.occurrences ?? [];
       const sessionsCompleted = occurrences.filter(
         (o) => o.completionStatus === "COMPLETED",
@@ -259,9 +271,9 @@ export async function GET(req: NextRequest) {
         id: s.id,
         paymentId: s.id,
         appointmentId: s.appointment?.id ?? null,
-        subscriptionId: subscription?.id ?? null,
-        amount: s.amount,
-        currency: s.currency,
+        mentorshipId: subscription?.id ?? null,
+        amountPaise: s.amountPaise,
+        currency: SETTLEMENT_CURRENCY,
         gateway: s.paymentGateway,
         userId: s.user?.id ?? s.userId,
         userName: s.user?.name || "Unknown",
@@ -269,7 +281,7 @@ export async function GET(req: NextRequest) {
         consultantUserId: consultantUser?.id ?? null,
         consultantName: consultantUser?.name,
         consultantEmail: consultantUser?.email ?? null,
-        planTitle: plan?.title ?? "Subscription Plan",
+        planTitle: plan?.title ?? "Mentorship plan",
         durationInMonths: plan?.durationInMonths ?? 1,
         sessionsPerWeek:
           subscription?.sessionsPerWeek ?? plan?.sessionsPerWeek ?? 1,
@@ -317,7 +329,7 @@ export async function GET(req: NextRequest) {
 }
 
 const MutateSubscriptionShape = {
-  subscriptionId: z.string().trim().min(1),
+  mentorshipId: z.string().trim().min(1),
   action: z.literal("CANCEL"),
 };
 
@@ -327,10 +339,10 @@ export const POST = withOpsAction(
   MutateSubscriptionShape,
   {
     mode: "gateway",
-    target: ({ body }) => ({ kind: "Subscription", id: body.subscriptionId }),
+    target: ({ body }) => ({ kind: "Subscription", id: body.mentorshipId }),
     run: async ({ body, actor }) => {
-      const existing = await prisma.subscription.findUnique({
-        where: { id: body.subscriptionId },
+      const existing = await prisma.mentorship.findUnique({
+        where: { id: body.mentorshipId },
         select: {
           id: true,
           status: true,
@@ -344,7 +356,7 @@ export const POST = withOpsAction(
       if (!existing) {
         throw new OpsRefusal(
           "SUBSCRIPTION_NOT_FOUND",
-          "Subscription not found.",
+          "Mentorship not found.",
           404,
         );
       }
@@ -352,8 +364,19 @@ export const POST = withOpsAction(
       if (existing.status === "CANCELLED") {
         throw new OpsRefusal(
           "ALREADY_IN_STATE",
-          "Subscription is already in CANCELLED state.",
+          "This mentorship is already cancelled.",
           409,
+        );
+      }
+
+      // This door only marks the row cancelled. A booking's sessions, seats,
+      // payments and refund end through the booking's own cancel.
+      if (existing.appointment) {
+        throw new OpsRefusal(
+          "USE_CANCEL_DOOR",
+          "This mentorship has a booking, so it can't just be marked cancelled. Cancel the booking instead: that releases its sessions and refunds the learner.",
+          409,
+          { appointmentId: existing.appointment.id },
         );
       }
 
@@ -366,7 +389,7 @@ export const POST = withOpsAction(
           to: "CANCELLED",
           data: {
             cancelledAt: new Date(),
-            cancelledBy: actor.userId,
+            cancelledById: actor.userId,
             cancellationReason: "OTHER",
             cancellationNotes: body.reason,
           },
@@ -378,7 +401,7 @@ export const POST = withOpsAction(
         target: { kind: "Subscription", id: existing.id },
         status: 200,
         response: {
-          subscriptionId: existing.id,
+          mentorshipId: existing.id,
           previousStatus: existing.status,
           status: "CANCELLED",
         },

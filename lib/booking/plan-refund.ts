@@ -12,7 +12,7 @@ import {
 import { LIVE_SUBSCRIPTION_STATUSES } from "@/lib/booking/transitions";
 
 export interface PlanRefundBasis {
-  subscriptionId: string;
+  mentorshipId: string;
   /** Sessions sold at purchase (T in the refund formula). */
   sessionsTotal: number;
   sessionsRefunded: number;
@@ -40,7 +40,7 @@ export async function planRefundBasis(
       refundOwedKey: true,
       appointment: {
         select: {
-          subscription: {
+          mentorship: {
             select: {
               id: true,
               status: true,
@@ -50,7 +50,7 @@ export async function planRefundBasis(
               schedulingPeriodStartsAt: true,
               schedulingTimezone: true,
               planEndsAt: true,
-              subscriptionPlan: {
+              mentorshipPlan: {
                 select: {
                   totalSessions: true,
                   sessionsPerWeek: true,
@@ -72,7 +72,7 @@ export async function planRefundBasis(
       },
     },
   });
-  const sub = payment?.appointment?.subscription;
+  const sub = payment?.appointment?.mentorship;
   if (!sub || !payment?.appointment) return null;
   const terms = soldTermsOf(sub);
   const live = LIVE_SUBSCRIPTION_STATUSES.includes(sub.status);
@@ -87,7 +87,7 @@ export async function planRefundBasis(
     now,
   });
   return {
-    subscriptionId: sub.id,
+    mentorshipId: sub.id,
     sessionsTotal: terms.sessionsTotal,
     sessionsRefunded: sub.sessionsRefunded,
     open,
@@ -115,7 +115,7 @@ export type PlanSessionsChange =
  * tx, by CAS on the count it read. A legacy row's entitlement is stamped with it.
  */
 export async function removePlanSessions(
-  tx: Pick<Tx, "payment" | "subscription">,
+  tx: Pick<Tx, "payment" | "mentorship">,
   paymentId: string,
   sessions: number,
 ): Promise<PlanSessionsChange> {
@@ -129,9 +129,9 @@ export async function removePlanSessions(
       removable: basis.removable,
     };
   const next = basis.sessionsRefunded + sessions;
-  const moved = await tx.subscription.updateMany({
+  const moved = await tx.mentorship.updateMany({
     where: {
-      id: basis.subscriptionId,
+      id: basis.mentorshipId,
       sessionsRefunded: basis.sessionsRefunded,
     },
     data: { sessionsRefunded: next, sessionsTotal: basis.sessionsTotal },
@@ -147,7 +147,7 @@ export async function removePlanSessions(
  * their refund is still owed: the void is refused. Fewer removed than asked too.
  */
 export async function restorePlanSessions(
-  tx: Pick<Tx, "payment" | "subscription">,
+  tx: Pick<Tx, "payment" | "mentorship">,
   paymentId: string,
   sessions: number,
 ): Promise<PlanSessionsChange> {
@@ -157,9 +157,9 @@ export async function restorePlanSessions(
   if (basis.sessionsRefunded < sessions)
     return { ok: false, reason: "NOT_REMOVED", removable: basis.removable };
   const next = basis.sessionsRefunded - sessions;
-  const moved = await tx.subscription.updateMany({
+  const moved = await tx.mentorship.updateMany({
     where: {
-      id: basis.subscriptionId,
+      id: basis.mentorshipId,
       sessionsRefunded: basis.sessionsRefunded,
     },
     data: { sessionsRefunded: next },

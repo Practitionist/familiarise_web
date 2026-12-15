@@ -13,14 +13,14 @@ const slotFindMany = jest.fn(async (..._args: unknown[]) => [
       organizationId: null,
       participants: [{ userId: "u-attendee" }],
       consultation: null,
-      subscription: null,
+      mentorship: null,
       class: null,
       webinar: {
         id: "web-1",
         webinarPlanId: "wp-1",
         webinarPlan: {
           title: "W",
-          consultantProfile: { userId: "u-host", user: { name: "Host" } },
+          expertProfile: { userId: "u-host", user: { name: "Host" } },
         },
       },
     },
@@ -35,14 +35,14 @@ jest.mock("../../lib/prisma", () => ({
     },
     collaborator: {
       findMany: jest.fn(async () => [
-        { consultantProfile: { userId: "u-cohost" } },
+        { expertProfile: { userId: "u-cohost" } },
       ]),
     },
     // The staged-email set the sweep reads back before it sends anything. It is
     // read INSIDE the per-window scan, ahead of the bell, so a mock without
     // this model throws there and no recipient is ever reached — which is how
     // this file failed while the sweep was being reordered.
-    failedEmail: { findMany: jest.fn(async () => []) },
+    emailOutbox: { findMany: jest.fn(async () => []) },
     $disconnect: jest.fn(),
   },
 }));
@@ -89,21 +89,30 @@ import { withCronLock } from "../../lib/cron/with-cron-lock";
 import { CronLockUnavailableError } from "../../lib/cron/cron-lock-errors";
 import { sendAppointmentReminderEmail } from "../../lib/email";
 import { notifyAppointmentReminder } from "@/lib/novu/service";
-import { sendAppointmentReminders } from "@/scripts/appointments/send-appointment-reminders";
+import {
+  REMINDER_WINDOWS,
+  sendAppointmentReminders,
+} from "@/scripts/appointments/send-appointment-reminders";
+import { paidParticipant } from "@/lib/booking/participants";
+import { TARGET_EVERY_MINUTES } from "@/lib/cron/schedule";
 
 const bell = notifyAppointmentReminder as jest.Mock;
 const redisSet = (redis as unknown as { set: jest.Mock }).set;
 const redisDel = (redis as unknown as { del: jest.Mock }).del;
 const stagedEmails = (
-  prisma as unknown as { failedEmail: { findMany: jest.Mock } }
-).failedEmail;
+  prisma as unknown as { emailOutbox: { findMany: jest.Mock } }
+).emailOutbox;
 
 beforeEach(() => {
   // `clearMocks` clears call RECORDS, not implementations, so a resolved value
   // set inside one case is inherited by the next case in this file. The empty
   // staged-set is therefore re-pinned here rather than left in the factory.
   stagedEmails.findMany.mockResolvedValue([]);
-  jest.mocked(withCronLock).mockImplementation((_name, _opts, fn) => fn());
+  jest
+    .mocked(withCronLock)
+    .mockImplementation((_name, _opts, fn) =>
+      fn({ signal: new AbortController().signal }),
+    );
 });
 
 it("reminds the attendee, the host and the accepted collaborator of a webinar", async () => {
@@ -122,25 +131,26 @@ it("sends the reminder without depending on Redis", async () => {
 
   expect(redisSet).not.toHaveBeenCalled();
   expect(redisDel).not.toHaveBeenCalled();
-  // The mocked cohort returns the slot for both windows, so the sweep rings
+  // The mocked cohort returns the slot for every window, so the sweep rings
   // once per window. What matters is that it rang at all, and that the run
   // counted the send instead of dropping it.
-  expect(bell).toHaveBeenCalledTimes(2);
+  expect(bell).toHaveBeenCalledTimes(3);
   expect(result.reminders1h).toBe(1);
   expect(result.reminders24h).toBe(1);
+  expect(result.reminders15m).toBe(1);
   expect(result.success).toBe(true);
 });
 
 it("skips the window whose email is already staged and still sends the other", async () => {
   // The dedupe key is per appointment AND window, so a staged 24h row
-  // suppresses exactly one of the two sends: the 1h window is still owed.
+  // suppresses exactly one send: the 1h and 15m windows are still owed.
   stagedEmails.findMany.mockResolvedValue([
     { entityRef: "appointment:appt-1:24h" },
   ]);
 
   await sendAppointmentReminders();
 
-  expect(bell).toHaveBeenCalledTimes(1);
+  expect(bell).toHaveBeenCalledTimes(2);
   expect(bell.mock.calls[0][0]).toEqual(
     expect.arrayContaining(["u-attendee", "u-host", "u-cohost"]),
   );
@@ -181,7 +191,7 @@ it("refuses overlapping runs without a database lease and retries after recovery
     .mockImplementation((name, opts, fn) =>
       opts.failMode === "closed"
         ? Promise.reject(new CronLockUnavailableError(name))
-        : fn(),
+        : fn({ signal: new AbortController().signal }),
     );
 
   const results = await Promise.allSettled([
@@ -196,10 +206,35 @@ it("refuses overlapping runs without a database lease and retries after recovery
   expect(bell).not.toHaveBeenCalled();
   expect(sendAppointmentReminderEmail).not.toHaveBeenCalled();
 
-  jest.mocked(withCronLock).mockImplementation((_name, _opts, fn) => fn());
+  jest
+    .mocked(withCronLock)
+    .mockImplementation((_name, _opts, fn) =>
+      fn({ signal: new AbortController().signal }),
+    );
   await expect(sendAppointmentReminders()).resolves.toMatchObject({
     success: true,
     reminders1h: 1,
     reminders24h: 1,
   });
+});
+
+it("reminds paid seats only, in windows the job's cadence always reaches", async () => {
+  await sendAppointmentReminders();
+
+  const { include } = slotFindMany.mock.calls[0][0] as {
+    include: { appointment: { include: { participants: { where: unknown } } } };
+  };
+  expect(include.appointment.include.participants.where).toEqual(
+    paidParticipant(),
+  );
+  // One cadence plus a tick up to a minute late; staged rows dedupe a second hit.
+  const cadenceMs =
+    (TARGET_EVERY_MINUTES["appointment-reminders"] ?? 5) * 60_000;
+  expect(REMINDER_WINDOWS.map((w) => w.label)).toEqual(["24h", "1h", "15m"]);
+  for (const w of REMINDER_WINDOWS) {
+    expect(w.maxMs - w.minMs).toBeGreaterThanOrEqual(cadenceMs + 60_000);
+  }
+  const [, oneHour, fifteen] = REMINDER_WINDOWS;
+  expect(fifteen.minMs).toBeGreaterThan(0);
+  expect(fifteen.maxMs).toBeLessThan(oneHour.minMs);
 });

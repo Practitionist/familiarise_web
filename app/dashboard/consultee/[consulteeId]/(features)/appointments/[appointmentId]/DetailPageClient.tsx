@@ -28,7 +28,10 @@ import {
   useConsulteeAppointmentsAdapter,
 } from "@/components/appointments/consultee/ConsulteeAppointmentsAdapter";
 import { DisplayZoneProvider } from "@/lib/time/zoned-format";
+import { seatLapsedOrReleased } from "@/lib/appointments/status";
+import { isGroupKind } from "@/lib/appointments/kind-capabilities";
 import { IncidentRemedyBanner } from "@/components/appointments/consultee/IncidentRemedyBanner";
+import { RequestAgainButton } from "@/components/booking/RequestAgainButton";
 
 /** Sessions worth putting in a calendar: booked (not held), live, not over. */
 function calendarSessions(vm: AppointmentVM) {
@@ -105,7 +108,7 @@ function readSubscriptionRenewal(sub: object | null | undefined): {
   return { id, status, deletedAt };
 }
 
-function UnpaidRequestedBookingControls({
+export function UnpaidRequestedBookingControls({
   appointmentId,
   initialNotes,
 }: Readonly<{
@@ -157,15 +160,15 @@ function UnpaidRequestedBookingControls({
   return (
     <div
       data-testid="unpaid-request-controls"
-      className="w-full mt-2 rounded-lg border border-border bg-muted/40 p-3 text-xs space-y-2"
+      className="rounded-xl border border-border bg-card p-4 text-sm shadow-sm space-y-2"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <span className="font-medium text-foreground">
-            Unpaid booking request
-          </span>
-          <span className="ml-1.5 text-muted-foreground">
-            — You can edit your note before the expert responds.
+            Unpaid booking request.
+          </span>{" "}
+          <span className="text-muted-foreground">
+            You can edit your note before the expert responds.
           </span>
         </div>
         <div className="flex items-center gap-2">
@@ -215,24 +218,27 @@ function UnpaidRequestedBookingControls({
 }
 
 function deriveConsulteeActionMeta(vm: AppointmentVM) {
+  // Both next steps open the expert's public profile, which 404s until it is served.
+  const profileLinkable =
+    Boolean(vm.expertProfileId) && vm.expertProfileIsPublic === true;
   const canRebook =
-    Boolean(vm.consultantProfileId) &&
-    (vm.bucket === "past" || vm.bucket === "cancelled");
-  const canAddToCalendar = calendarSessions(vm).length > 0;
+    profileLinkable && (vm.bucket === "past" || vm.bucket === "cancelled");
+  const seatGone = seatLapsedOrReleased(vm);
+  const canAddToCalendar = !seatGone && calendarSessions(vm).length > 0;
   const expertName = vm.counterpart.name || "Expert";
 
   const rawAppt = vm.raw.appointment;
-  const rawSub = rawAppt?.subscription ?? undefined;
+  const rawSub = rawAppt?.mentorship ?? undefined;
   const rawConsultation = rawAppt?.consultation ?? undefined;
 
-  const expertUserId = consultantUserIdOf(vm);
+  const expertUserId = seatGone ? null : consultantUserIdOf(vm);
 
   const subscriptionPlanId =
-    rawSub?.subscriptionPlan?.id ?? rawSub?.subscriptionPlanId ?? null;
+    rawSub?.mentorshipPlan?.id ?? rawSub?.mentorshipPlanId ?? null;
   const subscriptionId = rawSub?.id ?? null;
 
   const canRenewSubscription =
-    vm.kind === "SUBSCRIPTION" &&
+    vm.kind === "MENTORSHIP" &&
     (vm.status === "APPROVED" || vm.status === "COMPLETED") &&
     !hasLiveRenewal(readSubscriptionRenewal(rawSub)) &&
     Boolean(subscriptionPlanId) &&
@@ -255,40 +261,45 @@ function deriveConsulteeActionMeta(vm: AppointmentVM) {
     remainingSessions <= 1;
 
   const isCompletedOneOnOne =
-    (vm.kind === "CONSULTATION" || vm.kind === "TRIAL") &&
+    vm.kind === "CONSULTATION" &&
     (vm.status === "COMPLETED" || vm.bucket === "past") &&
-    Boolean(vm.consultantProfileId);
+    profileLinkable;
 
   const isPendingRequestEntity =
     rawConsultation?.status === "PENDING" || rawSub?.status === "PENDING";
   const isVerifiedUnpaid =
-    Array.isArray(rawAppt?.payment) &&
-    rawAppt.payment.every((p) => p.paymentStatus !== "SUCCEEDED");
+    Array.isArray(rawAppt?.payments) &&
+    rawAppt.payments.every((p) => p.paymentStatus !== "SUCCEEDED");
+  // A submitted request only: a pay-first hold has no expert answer to wait for.
   const isUnpaidRequested =
-    (vm.kind === "CONSULTATION" || vm.kind === "SUBSCRIPTION") &&
+    (vm.kind === "CONSULTATION" || vm.kind === "MENTORSHIP") &&
+    vm.bookingSource !== "DIRECT_CHECKOUT" &&
     isPendingRequestEntity &&
     isVerifiedUnpaid;
 
   const initialRequestNotes =
     rawConsultation?.requestNotes ?? rawSub?.requestNotes ?? "";
+  // A late capture could still confirm this booking, so rebooking may close its order first.
+  const rebookPayments = rawAppt?.payments ?? [];
 
   return {
     canRebook,
     canAddToCalendar,
     expertName,
     expertUserId,
-    subscriptionPlanId,
-    subscriptionId,
+    mentorshipPlanId: subscriptionPlanId,
+    mentorshipId: subscriptionId,
     canRenewSubscription,
     remainingSessions,
     showLowSessionRenewalNudge,
     isCompletedOneOnOne,
     isUnpaidRequested,
     initialRequestNotes,
+    rebookPayments,
   };
 }
 
-function ConsulteeExtraActions({
+export function ConsulteeExtraActions({
   vm,
   consulteeId,
   appointmentId,
@@ -306,20 +317,13 @@ function ConsulteeExtraActions({
     canAddToCalendar,
     expertName,
     expertUserId,
-    subscriptionPlanId,
-    subscriptionId,
+    mentorshipPlanId: subscriptionPlanId,
+    mentorshipId: subscriptionId,
     canRenewSubscription,
-    remainingSessions,
     showLowSessionRenewalNudge,
     isCompletedOneOnOne,
-    isUnpaidRequested,
-    initialRequestNotes,
+    rebookPayments,
   } = deriveConsulteeActionMeta(vm);
-
-  const renewalNudgeMessage =
-    remainingSessions === 1
-      ? `1 session left in your subscription with ${expertName}. Renew now to keep your momentum going.`
-      : `You've completed all sessions in this subscription with ${expertName}. Renew to continue working together.`;
 
   return (
     <>
@@ -359,25 +363,99 @@ function ConsulteeExtraActions({
       )}
       {isCompletedOneOnOne && (
         <Button variant="default" size="sm" asChild>
-          <Link href={`/explore/experts/${vm.consultantProfileId}`}>
+          <Link href={`/explore/experts/${vm.expertProfileId}`}>
             <ArrowRight className="mr-1.5 h-4 w-4" />
             Continue with {expertName}
           </Link>
         </Button>
       )}
       {canRebook && (
-        <Button variant="outline" size="sm" asChild>
-          <Link href={`/explore/experts/${vm.consultantProfileId}`}>
-            <RotateCcw className="mr-1.5 h-4 w-4" />
-            Book again
-          </Link>
-        </Button>
+        <RequestAgainButton
+          appointmentId={vm.appointmentId}
+          href={`/explore/experts/${vm.expertProfileId}`}
+          payments={rebookPayments}
+          seat={isGroupKind(vm.kind)}
+        >
+          <RotateCcw className="mr-1.5 h-4 w-4" />
+          Book again
+        </RequestAgainButton>
       )}
+    </>
+  );
+}
 
+/** A trial's next step with its expert: quiet before the session, prominent once it is completed. */
+export function TrialContinueCard({ vm }: Readonly<{ vm: AppointmentVM }>) {
+  const live = vm.status === "SCHEDULED" || vm.status === "AWAITING_PAYMENT";
+  const completed = vm.status === "COMPLETED";
+  if (
+    vm.kind !== "TRIAL" ||
+    !vm.expertProfileId ||
+    vm.expertProfileIsPublic !== true ||
+    !(live || completed)
+  ) {
+    return null;
+  }
+  const expertName = vm.counterpart.name || "your expert";
+  return (
+    <div
+      data-testid="trial-continue-card"
+      className={
+        completed
+          ? "flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/40 bg-primary/5 px-5 py-4"
+          : "flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-5 py-4"
+      }
+    >
+      <div className="min-w-0">
+        <p className="text-sm font-medium text-foreground">
+          {completed
+            ? `How was your trial? Continue with ${expertName}`
+            : `After your trial, continue with ${expertName}`}
+        </p>
+        <p className="text-xs text-muted-foreground">
+          {completed
+            ? `Pick a plan to keep working with ${expertName}.`
+            : `If the trial goes well, ${expertName}'s plans are one step away.`}
+        </p>
+      </div>
+      <Button size="sm" variant={completed ? "default" : "outline"} asChild>
+        <Link href={`/explore/experts/${vm.expertProfileId}`}>
+          <ArrowRight className="mr-1.5 h-4 w-4" />
+          Continue with {expertName}
+        </Link>
+      </Button>
+    </div>
+  );
+}
+
+function ConsulteeNotices({
+  vm,
+  appointmentId,
+}: Readonly<{
+  vm: AppointmentVM;
+  appointmentId: string;
+}>) {
+  const {
+    expertName,
+    mentorshipPlanId: subscriptionPlanId,
+    mentorshipId: subscriptionId,
+    remainingSessions,
+    showLowSessionRenewalNudge,
+    isUnpaidRequested,
+    initialRequestNotes,
+  } = deriveConsulteeActionMeta(vm);
+
+  const renewalNudgeMessage =
+    remainingSessions === 1
+      ? `1 session left in your subscription with ${expertName}. Renew now to keep your momentum going.`
+      : `You've completed all sessions in this subscription with ${expertName}. Renew to continue working together.`;
+
+  return (
+    <>
       {showLowSessionRenewalNudge && (
         <div
           data-testid="subscription-renewal-nudge"
-          className="w-full mt-2 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-xs text-amber-900"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-sm text-amber-900 dark:border-amber-900/40 dark:bg-amber-900/20 dark:text-amber-200"
         >
           <span>{renewalNudgeMessage}</span>
           <Button size="sm" variant="outline" className="h-7 text-xs" asChild>
@@ -397,24 +475,6 @@ function ConsulteeExtraActions({
           initialNotes={initialRequestNotes}
         />
       )}
-
-      {vm.status === "COMPLETED" && vm.consultantProfileId && (
-        <div
-          data-testid="public-review-followup"
-          className="w-full mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-3.5 py-2.5 text-xs"
-        >
-          <span className="text-foreground">
-            Completed your session with {expertName}? Share a public review on
-            their profile.
-          </span>
-          <Link
-            href={`/explore/experts/${vm.consultantProfileId}#reviews`}
-            className="font-semibold text-foreground underline underline-offset-4"
-          >
-            Write a public review →
-          </Link>
-        </div>
-      )}
     </>
   );
 }
@@ -423,11 +483,14 @@ export default function DetailPageClient({
   consulteeId,
   appointmentId,
   viewerZone,
+  operatorView,
 }: Readonly<{
   consulteeId: string;
   appointmentId: string;
   /** Server-read viewer zone, so SSR and hydration agree. */
   viewerZone: string;
+  /** Staff viewing this learner's booking. */
+  operatorView: boolean;
 }>) {
   const adapter = useConsulteeAppointmentsAdapter();
 
@@ -440,6 +503,7 @@ export default function DetailPageClient({
         backHref={`/dashboard/consultee/${consulteeId}/appointments`}
         supportRequestsBase={`/dashboard/consultee/${consulteeId}/support/requests`}
         joinWindowMs={CONSULTEE_JOIN_WINDOW_MS}
+        operatorView={operatorView}
         renderExtraActions={(vm, { openChat }) => {
           const hasOverflowMessageAction = adapter
             .overflowItems(vm)
@@ -453,6 +517,14 @@ export default function DetailPageClient({
                 hasOverflowMessageAction={hasOverflowMessageAction}
                 openChat={openChat}
               />
+            </>
+          );
+        }}
+        renderNotices={(vm) => {
+          return (
+            <>
+              <ConsulteeNotices vm={vm} appointmentId={appointmentId} />
+              <TrialContinueCard vm={vm} />
               <IncidentRemedyBanner
                 consulteeId={consulteeId}
                 zone={viewerZone}

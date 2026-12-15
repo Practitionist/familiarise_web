@@ -1,8 +1,10 @@
 /**
  * Why an uploaded product file was rejected, in the creator's words. The
  * stored rejectReason is `CODE` or `CODE:detail` (the matched marker, entry
- * name or ratio); pure, so the editor and the routes share it.
+ * name, ratio or refused video codec); pure, so the editor and the routes share it.
  */
+import { MP4_PROBE_REASONS } from "@/lib/storage/mp4-probe";
+import { uploadRejectCopy } from "@/lib/storage/multipart-contract";
 
 const ARCHIVE_DAMAGED =
   "The archive's structure is damaged or unusual. Re-create it with a standard ZIP tool and upload it again.";
@@ -42,6 +44,10 @@ export const ASSET_REJECT_MESSAGES: Record<string, string> = {
     "Archives inside the ZIP aren't allowed. Unpack them into the main archive.",
   ZIP_EXECUTABLE_ENTRY:
     "The archive contains a program or script, which isn't allowed. Remove it and upload again.",
+  ZIP_OFFICE_MACRO:
+    "This document contains macros, which aren't allowed. Save a copy without macros (for example as a plain .docx, .xlsx or .pptx) and upload it again.",
+  ZIP_EMBEDDED_OBJECT:
+    "This document contains embedded objects (OLE or ActiveX), which aren't allowed. Remove them or paste the content as plain text or an image, then upload it again.",
   ZIP_EMPTY_ARCHIVE:
     "This archive has no files in it. Add the files you want to sell and zip them again.",
   ZIP_UNLISTED_DATA:
@@ -78,10 +84,26 @@ export interface RejectReasonView {
   detail: string | null;
 }
 
+const VIDEO_PREFIX = "VIDEO_";
+
+/** A video's probe verdict (`VIDEO_<reason>`), worded as the recording uploader words it, codec named. */
+function videoMessage(code: string, detail: string | null): string | null {
+  if (!code.startsWith(VIDEO_PREFIX)) return null;
+  const reason = MP4_PROBE_REASONS.find(
+    (r) => r === code.slice(VIDEO_PREFIX.length),
+  );
+  return reason ? uploadRejectCopy(reason, detail ?? undefined) : null;
+}
+
 export function describeRejectReason(stored: string | null): RejectReasonView {
   const raw = stored ?? "";
   const at = raw.indexOf(":");
   const code = at === -1 ? raw : raw.slice(0, at);
   const detail = at === -1 ? null : raw.slice(at + 1) || null;
-  return { message: ASSET_REJECT_MESSAGES[code] ?? FALLBACK, code, detail };
+  return {
+    message:
+      videoMessage(code, detail) ?? ASSET_REJECT_MESSAGES[code] ?? FALLBACK,
+    code,
+    detail,
+  };
 }

@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
+import { z } from "zod";
 import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Section } from "@/components/dashboard/Section";
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
@@ -19,136 +19,15 @@ import { useSession } from "@/lib/auth-client";
 import { signOutEverywhere } from "@/lib/auth/sign-out";
 import { fetchWithReauth } from "@/lib/auth/reauth-client";
 
-interface CookiePrefs {
-  analytics: boolean;
-  marketing: boolean;
-}
-
-/** Cookie consent. Essential is always on. */
-export function CookiePreferencesSection() {
-  const { toast } = useToast();
-  const [baseline, setBaseline] = useState<CookiePrefs>({
-    analytics: false,
-    marketing: false,
-  });
-  const [prefs, setPrefs] = useState<CookiePrefs>(baseline);
-  const [isSaving, setIsSaving] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      const res = await fetch("/api/user/cookie-preferences").catch(() => null);
-      if (!res?.ok || cancelled) return;
-      const { data } = (await res.json()) as { data: CookiePrefs };
-      const loaded = { analytics: data.analytics, marketing: data.marketing };
-      setBaseline(loaded);
-      setPrefs(loaded);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    setIsSaving(true);
-    try {
-      const res = await fetch("/api/user/cookie-preferences", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(prefs),
-      });
-      if (!res.ok) throw new Error("save failed");
-      setBaseline(prefs);
-      toast({ title: "Cookie preferences saved" });
-    } catch {
-      toast({
-        title: "Couldn't save your cookie preferences",
-        description: "Please try again.",
-        variant: "destructive",
-      });
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  const rows = [
-    {
-      key: "essential",
-      label: "Essential",
-      hint: "Required for sign-in and checkout; always on.",
-    },
-    {
-      key: "analytics",
-      label: "Analytics",
-      hint: "Helps us see which pages are slow or confusing.",
-    },
-    {
-      key: "marketing",
-      label: "Marketing",
-      hint: "Personalised recommendations.",
-    },
-  ] as const;
-
-  return (
-    <Section
-      title="Cookies"
-      description="How this browser may use cookies."
-      variant="card"
-    >
-      <form onSubmit={submit} className="space-y-4">
-        <ul className="divide-y divide-border">
-          {rows.map((row) => (
-            <li
-              key={row.key}
-              className="flex items-center justify-between gap-4 py-3 first:pt-0"
-            >
-              <div>
-                <Label
-                  htmlFor={`cookie-${row.key}`}
-                  className="font-medium text-foreground"
-                >
-                  {row.label}
-                </Label>
-                <p className="text-sm text-muted-foreground">{row.hint}</p>
-              </div>
-              {row.key === "essential" ? (
-                <Switch id="cookie-essential" checked disabled />
-              ) : (
-                <Switch
-                  id={`cookie-${row.key}`}
-                  checked={prefs[row.key]}
-                  onCheckedChange={(checked) =>
-                    setPrefs((prev) => ({ ...prev, [row.key]: checked }))
-                  }
-                />
-              )}
-            </li>
-          ))}
-        </ul>
-        <SettingsSaveBar
-          isSaving={isSaving}
-          isDirty={
-            prefs.analytics !== baseline.analytics ||
-            prefs.marketing !== baseline.marketing
-          }
-          onReset={() => setPrefs(baseline)}
-        />
-      </form>
-    </Section>
-  );
-}
-
 // Mirrors the grievances route's schema (#701).
 const SUBJECT_MIN = 3;
 const SUBJECT_MAX = 200;
 const DESCRIPTION_MIN = 10;
 const DESCRIPTION_MAX = 5000;
 
-/**
- * #1527 §14 — the DPDP grievance form. `POST /api/compliance/grievances` has
- * existed since #701 with no page calling it; this is that page.
- */
+const deletionResultSchema = z.object({ message: z.string() });
+
+/** The privacy complaint form, posted to `POST /api/compliance/grievances`. */
 export function GrievanceSection() {
   const { toast } = useToast();
   const [subject, setSubject] = useState("");
@@ -193,13 +72,13 @@ export function GrievanceSection() {
       }
       reset();
       toast({
-        title: "Grievance filed",
+        title: "Complaint sent",
         description:
           "Our grievance officer will reply by email. Keep an eye on your inbox.",
       });
     } catch (error) {
       toast({
-        title: "Couldn't file your grievance",
+        title: "Couldn't send your complaint",
         description: error instanceof Error ? error.message : undefined,
         variant: "destructive",
       });
@@ -210,8 +89,8 @@ export function GrievanceSection() {
 
   return (
     <Section
-      title="Data protection grievance"
-      description="Under India's DPDP Act you can raise a grievance about how we handle your personal data."
+      title="Privacy complaint"
+      description="Tell us if you think we have mishandled your personal data. Our grievance officer will reply by email. If we don't resolve it, you can complain to the Data Protection Board of India."
       variant="card"
     >
       <form onSubmit={submit} className="space-y-4">
@@ -245,7 +124,7 @@ export function GrievanceSection() {
           isSaving={isSaving}
           isDirty={!!(subject || description)}
           onReset={reset}
-          saveLabel="File grievance"
+          saveLabel="Send complaint"
           resetLabel="Clear"
         />
       </form>
@@ -253,7 +132,7 @@ export function GrievanceSection() {
   );
 }
 
-/** Permanent deletion / DPDP §6(4) & §12 core consent withdrawal, confirmed by typing the account's email. */
+/** Permanent deletion and withdrawal of core consent, confirmed by typing the account's email. */
 export function DeleteAccountSection() {
   const { data: session } = useSession();
   const { toast } = useToast();
@@ -262,36 +141,63 @@ export function DeleteAccountSection() {
   return (
     <Section
       id="delete-account"
-      title="Withdraw core consent & delete account"
-      description="Under DPDP Act §6(4)–(5) and §12, withdrawing consent for core platform processing permanently closes your account, revokes all active sessions, and erases your personal identifiers."
+      title="Withdraw consent & delete account"
+      description="Withdrawing the consent we need to run your account permanently closes it, signs you out everywhere and erases your personal details."
       variant="card"
     >
       <div className="space-y-4">
         <div className="rounded-lg border border-border bg-muted/40 p-3 text-xs text-muted-foreground space-y-1.5">
           <p className="font-medium text-foreground">
-            What happens when you withdraw core consent &amp; delete your
-            account:
+            What happens when you withdraw consent &amp; delete your account:
           </p>
           <ul className="list-disc pl-4 space-y-1">
             <li>
-              <strong>Pre-checks:</strong> Any active upcoming bookings, pending
-              consultant payouts, unsettled earnings, or open payment disputes
-              must be completed or settled first.
+              <strong>Before you delete:</strong> Any active upcoming bookings,
+              pending consultant payouts, unsettled earnings, or open payment
+              disputes must be completed or settled first.
             </li>
             <li>
-              <strong>Immediate PII erasure &amp; vendor offboarding:</strong>{" "}
-              Your name, email, phone, bio, and payout bank details are scrubbed
-              immediately; all active sessions are revoked; and saved Razorpay
-              card tokens and Novu notification profiles are removed.
+              <strong>Your details are erased straight away:</strong> Your name,
+              email, phone, bio and payout bank details are erased and you are
+              signed out everywhere.
             </li>
             <li>
-              <strong>
-                Statutory tax &amp; audit retention (DPDP §12(3)):
-              </strong>{" "}
-              If you have past financial transactions, anonymised ledger,
-              invoice, and TDS records are retained for 7–8 years solely as
-              required under the Income Tax Act, 1961 (§44AA) and CGST Act, 2017
-              (§36).
+              <strong>The rest finishes on its own:</strong> Deleting your
+              files, messages, saved cards and notification profile takes a few
+              hours, longer if a service is down. We retry each one on our own,
+              and our team steps in if one keeps failing.
+            </li>
+            <li>
+              <strong>Your files are deleted:</strong> Your profile photos,
+              intro video, certificate files and verification documents are
+              deleted, as are the cover images of your own plans and products
+              and the recordings of your one-to-one sessions and trials, whether
+              you hosted or attended them.
+            </li>
+            <li>
+              <strong>Class and webinar recordings are kept:</strong> Recordings
+              of classes and webinars you hosted or attended are not deleted
+              with your account. People who booked them can still watch them
+              until they are deleted on the usual schedule: 1 year after a
+              webinar or after a class&apos;s last session, or sooner if the
+              organisation running it set a shorter time.
+            </li>
+            <li>
+              <strong>Digital products:</strong> Products you sell yourself are
+              taken off sale and their files deleted, so buyers can no longer
+              download them. Products an organisation sells stay with the
+              organisation. Free products you claimed are removed; a paid
+              purchase is kept only as a payment record.
+            </li>
+            <li>
+              <strong>Tax and accounting records are kept:</strong> If you have
+              past payments, the law requires us to keep anonymised invoice,
+              ledger and tax-deduction records for several years, up to 8.
+            </li>
+            <li>
+              <strong>Complaints are kept:</strong> A privacy complaint you made
+              stays on file, and so does a report about you that we have not
+              decided yet.
             </li>
           </ul>
         </div>
@@ -300,11 +206,11 @@ export function DeleteAccountSection() {
             trigger={
               <Button variant="outline" className="text-destructive">
                 <Trash2 className="mr-1.5 h-4 w-4" />
-                Withdraw core consent &amp; delete account
+                Withdraw consent &amp; delete account
               </Button>
             }
-            title="Withdraw core consent and delete your account?"
-            description="Your personal data will be erased, all active consents withdrawn, and your account permanently closed. This cannot be undone."
+            title="Withdraw consent and delete your account?"
+            description="Your personal data and files will be erased, except the records and the class and webinar recordings listed above. All active consents will be withdrawn and your account permanently closed. This cannot be undone."
             requireTyped={user.email}
             confirmLabel="Delete my account"
             tone="destructive"
@@ -320,7 +226,13 @@ export function DeleteAccountSection() {
                   data.error || "We couldn't delete your account.",
                 );
               }
-              toast({ title: "Account deleted" });
+              const result = deletionResultSchema.safeParse(
+                await res.json().catch(() => null),
+              );
+              toast({
+                title: "Account deleted",
+                description: result.data?.message,
+              });
               // The account is gone, so home beats a sign-in page with a dead session.
               await signOutEverywhere("/");
             }}

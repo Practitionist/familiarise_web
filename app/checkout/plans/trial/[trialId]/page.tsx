@@ -9,6 +9,11 @@ import { getSession } from "@/lib/auth-server";
 import prisma from "@/lib/prisma";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { payLinkHref } from "@/lib/payments/pay-link-href";
+import {
+  describeViewerZone,
+  formatInViewerZone,
+  zoneLabel,
+} from "@/lib/time/viewer-zone";
 
 import {
   needsTrialPayLinkRemint,
@@ -16,7 +21,7 @@ import {
 } from "@/lib/trials/pay-link";
 
 import { TrialPayButton } from "./TrialPayButton";
-import { ViewerLocalTime } from "./ViewerLocalTime";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /**
  * Branded checkout page for a paid trial.
@@ -59,18 +64,16 @@ export default async function TrialCheckoutPage({
       select: {
         id: true,
         status: true,
-        paymentId: true,
         paymentDueAt: true,
         pendingPaymentUrl: true,
-        subscriptionPlanId: true,
-        consulteeProfile: { select: { userId: true } },
-        subscriptionPlan: {
+        mentorshipPlanId: true,
+        learnerProfile: { select: { userId: true } },
+        mentorshipPlan: {
           select: {
             title: true,
-            trialPriceInPaise: true,
+            trialPricePaise: true,
             trialDurationMinutes: true,
-            priceCurrency: true,
-            consultantProfile: {
+            expertProfile: {
               select: { user: { select: { name: true } } },
             },
           },
@@ -85,15 +88,15 @@ export default async function TrialCheckoutPage({
             },
             // The amount the gateway will actually take. `createApprovalPaymentIntent`
             // froze it onto this row when the consultant accepted, and minted the
-            // pay-link for exactly that figure — while `SubscriptionPlan.trialPriceInPaise`
+            // pay-link for exactly that figure — while `SubscriptionPlan.trialPricePaise`
             // stays editable underneath. Quoting the plan meant a consultant who
             // repriced after accepting turned this page into a number the charge
             // would not honour.
-            payment: {
+            payments: {
               where: { deletedAt: null },
               orderBy: { createdAt: "asc" },
               take: 1,
-              select: { id: true, amount: true, currency: true },
+              select: { id: true, amountPaise: true },
             },
           },
         },
@@ -105,12 +108,12 @@ export default async function TrialCheckoutPage({
 
   // 404 rather than 403 for someone else's trial — an existence oracle on a
   // guessable id would leak who is trialling whom.
-  if (!trial || trial.consulteeProfile.userId !== session.user.id) notFound();
+  if (!trial || trial.learnerProfile.userId !== session.user.id) notFound();
 
   // #1589 T-P1-02 — the accept path's mint can fail or its persist can be
   // lost; while the pay window is open this read re-mints (reusing a live
   // PENDING intent first) instead of showing "unavailable" until the sweep.
-  let chargedPayment = trial.appointment?.payment[0] ?? null;
+  let chargedPayment = trial.appointment?.payments[0] ?? null;
   if (needsTrialPayLinkRemint(trial)) {
     trial.pendingPaymentUrl = await remintTrialPayLink(trial);
     // The quote must be the row the new link charges against: a re-mint can
@@ -125,35 +128,38 @@ export default async function TrialCheckoutPage({
             deletedAt: null,
           },
           orderBy: { createdAt: "desc" },
-          select: { id: true, amount: true, currency: true },
+          select: { id: true, amountPaise: true },
         })) ?? chargedPayment;
     }
   }
 
   const startsAt = trial.appointment?.occurrences[0]?.startsAt ?? null;
+  // Times read in the learner's profile zone, named, as the picker showed them.
+  const { zone } = describeViewerZone({
+    userTimezone: session.user.timezone ?? null,
+  });
+  const inViewerZone = (date: Date) =>
+    `${formatInViewerZone(date, zone, "EEE, d MMM yyyy, h:mm a")} (${zoneLabel(date, zone)})`;
   // Prefer the frozen charge; fall back to the plan only before a payment
   // exists, where the plan price genuinely IS the quote.
   const amountPaise = Number(
-    chargedPayment?.amount ?? trial.subscriptionPlan.trialPriceInPaise,
+    chargedPayment?.amountPaise ?? trial.mentorshipPlan.trialPricePaise,
   );
-  const amountCurrency =
-    chargedPayment?.currency ?? trial.subscriptionPlan.priceCurrency;
+  const amountCurrency = SETTLEMENT_CURRENCY;
   // #1775 P-1 — the button lands on our pay page for a Razorpay order id.
   const payHref = payLinkHref({
     paymentId: chargedPayment?.id,
     checkoutUrl: trial.pendingPaymentUrl,
   });
-  // #1775 C-7 — a paid trial is charged at request: PENDING and uncaptured.
-  const chargedAtRequest =
-    trial.status === "PENDING" && trial.paymentId === null;
   const isPayable =
-    (trial.status === "AWAITING_PAYMENT" || chargedAtRequest) &&
+    trial.status === "AWAITING_PAYMENT" &&
     Boolean(trial.pendingPaymentUrl) &&
     payHref !== null &&
     (!trial.paymentDueAt || trial.paymentDueAt > new Date());
 
   return (
-    <main className="mx-auto max-w-xl px-4 py-16">
+    // Spans both columns of the checkout grid, so the single card sits centred.
+    <main className="col-span-full mx-auto w-full max-w-xl px-4 py-16">
       <Card>
         <CardHeader>
           <CardTitle>
@@ -163,12 +169,11 @@ export default async function TrialCheckoutPage({
         <CardContent className="space-y-5">
           <div>
             <p className="text-lg font-semibold text-foreground">
-              {trial.subscriptionPlan.title} — trial
+              {trial.mentorshipPlan.title} — trial
             </p>
             <p className="text-sm text-muted-foreground">
               with{" "}
-              {trial.subscriptionPlan.consultantProfile?.user?.name ??
-                "your expert"}
+              {trial.mentorshipPlan.expertProfile?.user?.name ?? "your expert"}
             </p>
           </div>
 
@@ -185,7 +190,7 @@ export default async function TrialCheckoutPage({
                 Duration
               </span>
               <span className="text-foreground">
-                {trial.subscriptionPlan.trialDurationMinutes} minutes
+                {trial.mentorshipPlan.trialDurationMinutes} minutes
               </span>
             </div>
             {startsAt && (
@@ -194,10 +199,9 @@ export default async function TrialCheckoutPage({
                   <CalendarClock className="h-3.5 w-3.5" />
                   Session
                 </span>
-                <ViewerLocalTime
-                  value={startsAt.toISOString()}
-                  className="text-foreground"
-                />
+                <span className="text-foreground">
+                  {inViewerZone(startsAt)}
+                </span>
               </div>
             )}
           </div>
@@ -205,18 +209,9 @@ export default async function TrialCheckoutPage({
           {isPayable ? (
             <>
               <TrialPayButton href={payHref!} />
-              {chargedAtRequest && (
+              {trial.paymentDueAt && (
                 <p className="text-center text-xs text-muted-foreground">
-                  Refunded in full if{" "}
-                  {trial.subscriptionPlan.consultantProfile?.user?.name ??
-                    "your expert"}{" "}
-                  can&apos;t take it.
-                </p>
-              )}
-              {!chargedAtRequest && trial.paymentDueAt && (
-                <p className="text-center text-xs text-muted-foreground">
-                  Your slot is held until{" "}
-                  <ViewerLocalTime value={trial.paymentDueAt.toISOString()} />.
+                  Your slot is held until {inViewerZone(trial.paymentDueAt)}.
                   After that it is released to other learners.
                 </p>
               )}
@@ -226,8 +221,7 @@ export default async function TrialCheckoutPage({
               <div className="flex gap-3 rounded-xl border border-border bg-muted/50 p-4">
                 <AlertCircle className="h-5 w-5 shrink-0 text-muted-foreground" />
                 <p className="text-sm text-muted-foreground">
-                  {trial.status === "SCHEDULED" ||
-                  (trial.status === "PENDING" && trial.paymentId)
+                  {trial.status === "SCHEDULED"
                     ? "This trial is already paid for."
                     : "This trial is no longer awaiting payment — it may have been cancelled, or the payment window may have closed. You can request a new trial with this expert."}
                 </p>

@@ -13,7 +13,7 @@ import type { TConsulteeEventsResponse } from "@/types/consultee-events";
 
 const plan = {
   title: "Career review",
-  consultantProfile: { user: { name: "Ethan", image: null } },
+  expertProfile: { user: { name: "Ethan", image: null } },
 };
 
 function events(
@@ -73,7 +73,7 @@ describe("consultee Home keeps slot-less requests", () => {
       id: "s-1",
       status: "APPROVED",
       pendingPaymentUrl: null,
-      subscriptionPlan: plan,
+      mentorshipPlan: plan,
       appointment: { id: "a-1", organizationId: null, occurrences: [] },
     } as unknown as TConsulteeEventsResponse["subscriptions"][number];
     const [row] = processAllEvents(events({ subscriptions: [subscription] }));

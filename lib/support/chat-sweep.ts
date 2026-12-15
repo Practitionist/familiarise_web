@@ -45,8 +45,8 @@ function dueGrantWhere(now: Date): Prisma.SupportCaseChatAccessWhereInput {
     endedAt: null,
     OR: [
       { expiresAt: { lte: now } },
-      { supportCase: { status: { in: [...CLOSED_STATUSES] } } },
-      { supportCase: { deletedAt: { not: null } } },
+      { case: { status: { in: [...CLOSED_STATUSES] } } },
+      { case: { deletedAt: { not: null } } },
     ],
   };
 }
@@ -84,7 +84,7 @@ function joinRetryWhere(now: Date): Prisma.SupportCaseChatAccessWhereInput {
 const REVIEW_NOTICE_WHERE: Prisma.SupportCaseChatAccessWhereInput = {
   endedAt: { not: null },
   reviewNoticeAt: null,
-  supportCase: {
+  case: {
     status: { in: [...CLOSED_STATUSES] },
     deletedAt: null,
     chatAccess: { none: { endedAt: null } },
@@ -123,14 +123,14 @@ async function endDueGrants(limit: number, now: Date, errors: string[]) {
       id: true,
       caseId: true,
       kind: true,
-      supportCase: { select: { status: true, deletedAt: true } },
+      case: { select: { status: true, deletedAt: true } },
     },
   });
   let ended = 0;
   for (const grant of due) {
     const caseOver =
-      grant.supportCase.deletedAt !== null ||
-      (CLOSED_STATUSES as readonly string[]).includes(grant.supportCase.status);
+      grant.case.deletedAt !== null ||
+      (CLOSED_STATUSES as readonly string[]).includes(grant.case.status);
     try {
       const done = await prisma.$transaction(
         (tx) =>

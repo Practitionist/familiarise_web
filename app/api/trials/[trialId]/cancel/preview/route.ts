@@ -2,11 +2,13 @@ import { NextResponse } from "next/server";
 
 import { isPrivileged, requireApiAuth } from "@/lib/auth-helpers";
 import { reportSentryError } from "@/lib/observability/report";
+import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-return";
 import prisma from "@/lib/prisma";
 import {
   quoteTrialRefund,
   trialCancelWindowRefusal,
 } from "@/lib/trials/cancellation";
+import { NO_ROW_ID } from "@/schemas/common/id";
 
 // A money read: never cached (repo rule for money GETs).
 const NO_STORE = { headers: { "Cache-Control": "no-store" } };
@@ -40,12 +42,10 @@ export async function GET(
           : {
               OR: [
                 {
-                  consulteeProfileId:
-                    session.user.consulteeProfileId ?? "__none__",
+                  learnerProfileId: session.user.learnerProfileId ?? NO_ROW_ID,
                 },
                 {
-                  consultantProfileId:
-                    session.user.consultantProfileId ?? "__none__",
+                  expertProfileId: session.user.expertProfileId ?? NO_ROW_ID,
                 },
               ],
             }),
@@ -53,7 +53,7 @@ export async function GET(
       select: {
         appointmentId: true,
         paymentId: true,
-        consulteeProfileId: true,
+        learnerProfileId: true,
       },
     });
     if (!trial) {
@@ -76,11 +76,20 @@ export async function GET(
       paymentId: trial.paymentId,
       // DELETE's own rule: only the consultee's cancel is consultee-initiated.
       isConsultantInitiated:
-        session.user.consulteeProfileId !== trial.consulteeProfileId,
+        session.user.learnerProfileId !== trial.learnerProfileId,
     });
 
+    // A `free_` ₹0 payment covers a free trial and a credit-funded one; only credit still held tells them apart.
+    const freeBooking =
+      !!quote &&
+      quote.fundingRail === "CREDITS" &&
+      quote.grossPaise === 0 &&
+      (await creditStillUsedPaise(prisma, quote.paymentId)) === 0;
+    // `expectedPaid` rides back with the click, so DELETE can tell a paid screen from an unpaid one.
     return NextResponse.json(
-      quote ? { paid: true, ...quote } : { paid: false },
+      quote
+        ? { paid: true, ...quote, freeBooking, expectedPaid: true }
+        : { paid: false },
       NO_STORE,
     );
   } catch (error) {

@@ -17,15 +17,10 @@ import { useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
+import { documentReviewStatusBadge } from "@/lib/labels/session-labels";
 
 import { Badge } from "@/components/ui/badge";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { FilterBar } from "@/components/dashboard/FilterBar";
 import {
   ScopedListTable,
   type Column,
@@ -51,7 +46,7 @@ const STATUS_CLASS: Record<string, string> = {
 
 interface DocumentRow {
   id: string;
-  originalName: string;
+  versionNo: number;
   reviewStatus: string;
   reviewNotes: string | null;
   reviewedAt: string | null;
@@ -79,7 +74,10 @@ const COLUMNS: Column<DocumentRow>[] = [
     header: "Document",
     accessor: (r) => (
       <div className="min-w-0">
-        <p className="truncate font-medium text-foreground">{r.originalName}</p>
+        {/* The operator list carries no uploader file name (it can hold personal data). */}
+        <p className="truncate font-medium text-foreground">
+          Version {r.versionNo}
+        </p>
         {/* A revision reads as an unrelated row otherwise — the reviewer sees
             two files and no indication one supersedes the other. */}
         {r.responseToDocumentId && (
@@ -101,7 +99,7 @@ const COLUMNS: Column<DocumentRow>[] = [
           STATUS_CLASS[r.reviewStatus] ?? "bg-muted text-muted-foreground"
         }`}
       >
-        {r.reviewStatus.replace(/_/g, " ")}
+        {documentReviewStatusBadge(r.reviewStatus).label}
       </span>
     ),
   },
@@ -169,30 +167,33 @@ export function DocumentsPage() {
   });
 
   const toolbar = (
-    <Select
-      value={status}
-      onValueChange={(v) => {
-        setStatus(v);
-        // Drop the page param rather than setting it to 1 — a filter change
-        // makes the old offset meaningless.
-        const sp = new URLSearchParams(searchParams?.toString() ?? "");
-        sp.delete("page");
-        const qs = sp.toString();
-        router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-      }}
-    >
-      <SelectTrigger className="w-full sm:w-56">
-        <SelectValue placeholder="Any review status" />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value="all">Any review status</SelectItem>
-        {REVIEW_STATUSES.map((s) => (
-          <SelectItem key={s} value={s}>
-            {s.replace(/_/g, " ")}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+    <FilterBar
+      selects={[
+        {
+          key: "reviewStatus",
+          label: "Review status",
+          value: status,
+          options: [
+            { value: "all", label: "Any review status" },
+            ...REVIEW_STATUSES.map((s) => ({
+              value: s,
+              label: documentReviewStatusBadge(s).label,
+            })),
+          ],
+          onChange: (v) => {
+            setStatus(v);
+            // Drop the page param rather than setting it to 1 — a filter change
+            // makes the old offset meaningless.
+            const sp = new URLSearchParams(searchParams?.toString() ?? "");
+            sp.delete("page");
+            const qs = sp.toString();
+            router.replace(qs ? `${pathname}?${qs}` : pathname, {
+              scroll: false,
+            });
+          },
+        },
+      ]}
+    />
   );
 
   return (

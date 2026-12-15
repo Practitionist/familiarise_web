@@ -23,6 +23,13 @@ jest.mock("../../lib/supabase-storage-core", () => ({
   removeObjects: jest.fn(async () => true),
 }));
 
+// A cache purge needs Next's request store, which no jest run has; readers of the cache stay real.
+jest.mock("next/cache", () => ({
+  ...jest.requireActual<typeof import("next/cache")>("next/cache"),
+  revalidateTag: jest.fn(),
+  revalidatePath: jest.fn(),
+}));
+
 afterAll(async () => {
   await prisma.$disconnect();
 });

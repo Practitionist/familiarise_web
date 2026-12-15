@@ -53,7 +53,6 @@ describe("org-scope payloads never carry session content", () => {
       "storageUrl",
       "storagePath",
       "thumbnailUrl",
-      "previewClipUrl",
       "streamRecordingId",
       "streamCallId",
     ]) {

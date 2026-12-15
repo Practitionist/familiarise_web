@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
 
 import { KeyValueList } from "@/components/dashboard/Section";
@@ -19,6 +19,7 @@ import {
   ResponsiveTable,
   type ResponsiveColumn,
 } from "@/components/ui/responsive-table";
+import { formatOperatorInstant } from "@/lib/time/operator-zone";
 import { humanizeEnum } from "@/lib/ui/tone";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
@@ -31,7 +32,7 @@ interface ApprovalPayment {
   consultantName: string;
   consulteeName: string;
   consulteeEmail: string;
-  amount: number;
+  amountPaise: number;
   currency: string;
   paymentUrl: string;
   approvedAt: string;
@@ -48,34 +49,42 @@ async function fetchApprovalPayments(): Promise<{
   return res.json() as Promise<{ approvalPayments: ApprovalPayment[] }>;
 }
 
+/** Refetches on every return while a live link is listed, fresh or not; never polls. */
+export const approvalPaymentsQuery = queryOptions({
+  queryKey: ["approval-payments"],
+  queryFn: fetchApprovalPayments,
+  staleTime: 30_000,
+  refetchOnWindowFocus: (query): boolean | "always" =>
+    query.state.data?.approvalPayments.some((p) => !p.isExpired)
+      ? "always"
+      : true,
+});
+
+/** The pay link's deadline in words, with its India-time instant one hover away. */
 function deadline(p: ApprovalPayment) {
   const when = formatDistanceToNow(new Date(p.expiresAt), { addSuffix: true });
+  let badge = (
+    <StatusBadge label={`Expires ${when}`} tone="caution" variant="dot" />
+  );
   if (p.isExpired) {
-    return <StatusBadge label={`Link expired ${when}`} tone="critical" />;
+    badge = <StatusBadge label={`Link expired ${when}`} tone="critical" />;
+  } else if (p.isExpiringSoon) {
+    badge = <StatusBadge label={`Expires ${when}`} tone="warning" />;
   }
-  if (p.isExpiringSoon) {
-    return <StatusBadge label={`Expires ${when}`} tone="warning" />;
-  }
-  return <StatusBadge label={`Expires ${when}`} tone="caution" variant="dot" />;
+  return <span title={formatOperatorInstant(p.expiresAt)}>{badge}</span>;
 }
 
 /**
- * #1527 Q9 — approved bookings whose buyer has not paid yet (the old
- * Approval Payments page), as an Appointments tab both trees can see. A row
- * opens its booking, where the Ops actions panel lives; a request with no
- * booking row yet (one is created when the learner pays) opens its request
- * facts instead, so no row is inert (QA B5).
+ * Approved bookings whose buyer has not paid yet, as an Appointments tab both
+ * trees can see. A row opens its booking, where its actions are; a request
+ * with no booking row yet (one is created when the learner pays) opens its
+ * request facts instead, so no row is inert.
  */
 export function AwaitingPaymentPanel({
   onOpenBooking,
 }: Readonly<{ onOpenBooking: (appointmentId: string) => void }>) {
   const [request, setRequest] = useState<ApprovalPayment | null>(null);
-  const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ["approval-payments"],
-    queryFn: fetchApprovalPayments,
-    staleTime: 30_000,
-    refetchOnWindowFocus: true,
-  });
+  const { data, isLoading, error, refetch } = useQuery(approvalPaymentsQuery);
 
   const columns: ResponsiveColumn<ApprovalPayment>[] = [
     {
@@ -106,7 +115,7 @@ export function AwaitingPaymentPanel({
       header: "Amount",
       cell: (p) => (
         <span className="tabular-nums">
-          {formatCurrencyAmount(p.amount, p.currency)}
+          {formatCurrencyAmount(p.amountPaise, p.currency)}
         </span>
       ),
     },
@@ -141,7 +150,7 @@ export function AwaitingPaymentPanel({
               <ResponsiveModalHeader>
                 <ResponsiveModalTitle>{request.title}</ResponsiveModalTitle>
                 <ResponsiveModalDescription>
-                  Approved, not paid yet. The booking, its sessions and its Ops
+                  Approved, not paid yet. The booking, its sessions and its
                   actions are created when the learner pays.
                 </ResponsiveModalDescription>
               </ResponsiveModalHeader>
@@ -157,7 +166,7 @@ export function AwaitingPaymentPanel({
                   {
                     label: "Amount",
                     value: formatCurrencyAmount(
-                      request.amount,
+                      request.amountPaise,
                       request.currency,
                     ),
                   },

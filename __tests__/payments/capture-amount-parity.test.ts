@@ -61,7 +61,13 @@ const trialUpdateMany = jest.fn(
 const trialFindUnique = jest.fn();
 const txPaymentUpdate = jest.fn(async () => ({}));
 const occurrenceFindMany = jest.fn();
+// The started-hold probe for a trial capture; null means the held session
+// has not started, so the capture takes the normal trial branch.
+const occurrenceFindFirst = jest.fn(async () => null);
+const txExecuteRaw = jest.fn(async (..._a: unknown[]) => 1);
 const txStub = {
+  $executeRaw: txExecuteRaw,
+  $queryRaw: async () => [{ prior: "0" }],
   payment: {
     findUnique: paymentFindUnique,
     updateMany: paymentUpdateMany,
@@ -69,12 +75,24 @@ const txStub = {
   },
   appointment: { findUnique: appointmentFindUnique },
   trial: { updateMany: trialUpdateMany, findUnique: trialFindUnique },
-  appointmentOccurrence: { findMany: occurrenceFindMany },
+  appointmentOccurrence: {
+    findMany: occurrenceFindMany,
+    findFirst: occurrenceFindFirst,
+  },
 };
-// #990 — the Phase-2 clear-marker write runs on the base client (outside the
-// tx). Give it its own update mock so the auto-refund success path completes.
+// The Phase-2 marker write runs on the base client (outside the tx): it reads
+// the marker by id, then replaces it by compare-and-set on what it read.
+const PENDING_MARKER =
+  "Auto-refund pending: capture funded no booking. Booking NOT confirmed.";
+const markerRead = jest.fn(
+  async (): Promise<{ description: string | null } | null> => ({
+    description: PENDING_MARKER,
+  }),
+);
 const prismaPaymentUpdate = jest.fn(
-  async (_args: { where: unknown; data: { description?: string } }) => ({}),
+  async (_args: { where: unknown; data: { description?: string } }) => ({
+    count: 1,
+  }),
 );
 const postUnappliedReceipt = jest.fn();
 jest.mock("../../lib/payments/ledger/unapplied-receipts", () => ({
@@ -90,7 +108,10 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     $transaction: async (fn: (tx: unknown) => unknown) => fn(txStub),
     payment: {
-      update: (...a: unknown[]) => prismaPaymentUpdate(...(a as [never])),
+      // By id it is the marker read; by order id, the same row the tx reads.
+      findUnique: (args: { where: { id?: string } }) =>
+        args.where.id ? markerRead() : paymentFindUnique(args),
+      updateMany: (...a: unknown[]) => prismaPaymentUpdate(...(a as [never])),
     },
     meeting: { findUnique: (...a: unknown[]) => meetingFindUnique(...a) },
     user: { findUnique: (...a: unknown[]) => userFindUnique(...a) },
@@ -163,6 +184,7 @@ import {
 } from "../../lib/payments/webhooks/handlers";
 import { resolveMeetingAccess } from "../../lib/meetings/access";
 import { matchesWhere, type Row, type Where } from "../fixtures/mem-db";
+import { expectCaptureLockFirst } from "../fixtures/capture-order-lock";
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -171,12 +193,12 @@ beforeEach(() => {
   paymentFindUnique.mockResolvedValue({
     id: "pay1",
     paymentIntent: "order1",
-    amount: 10000,
+    amountPaise: 10000,
     paymentStatus: "PENDING",
     userId: "u1",
     currency: "INR",
     appointmentId: "appt1",
-    user: { email: "buyer@example.com", name: "Buyer", consulteeProfile: {} },
+    user: { email: "buyer@example.com", name: "Buyer", learnerProfile: {} },
   });
 });
 
@@ -190,6 +212,7 @@ describe("#677 / #990 — handlePaymentSuccess capture-amount parity", () => {
       9999,
     );
 
+    expectCaptureLockFirst(txExecuteRaw, "order1");
     // Paged exactly once with the mismatch error (the fatal Phase-1 page). No
     // second page fires because the refund succeeds.
     expect(captureException).toHaveBeenCalledTimes(1);
@@ -282,12 +305,12 @@ describe("#1695 — a capture whose hold is already gone is claimed and refunded
     paymentFindUnique.mockResolvedValue({
       id: "pay1",
       paymentIntent: "order1",
-      amount: 10000,
+      amountPaise: 10000,
       paymentStatus: "EXPIRED",
       userId: "u1",
       currency: "INR",
       appointmentId: "appt1",
-      user: { email: "buyer@example.com", name: "Buyer", consulteeProfile: {} },
+      user: { email: "buyer@example.com", name: "Buyer", learnerProfile: {} },
     });
     refundBookingPayment.mockResolvedValue({ rail: "GATEWAY" });
 
@@ -322,12 +345,12 @@ describe("#1695 — a capture whose hold is already gone is claimed and refunded
     paymentFindUnique.mockResolvedValue({
       id: "pay1",
       paymentIntent: "order1",
-      amount: 10000,
+      amountPaise: 10000,
       paymentStatus: "EXPIRED",
       userId: "u1",
       currency: "INR",
       appointmentId: "appt1",
-      user: { email: "buyer@example.com", name: "Buyer", consulteeProfile: {} },
+      user: { email: "buyer@example.com", name: "Buyer", learnerProfile: {} },
     });
 
     await handlePaymentSuccess("order1", { appointmentType: "CONSULTATION" });
@@ -338,7 +361,11 @@ describe("#1695 — a capture whose hold is already gone is claimed and refunded
   });
 
   it("refunds a capture on a trial the unpaid-trial sweep already cancelled, without confirming its slot", async () => {
-    appointmentFindUnique.mockResolvedValue({ id: "appt1" });
+    appointmentFindUnique.mockResolvedValue({
+      id: "appt1",
+      appointmentType: "TRIAL",
+      trial: { id: "trial1" },
+    });
     trialUpdateMany.mockResolvedValue({ count: 0 });
     trialFindUnique.mockResolvedValue({ status: "CANCELLED" });
     refundBookingPayment.mockResolvedValue({ rail: "GATEWAY" });
@@ -378,7 +405,7 @@ describe("#1582 B-P0-01 — handlePaymentFailure is a CAS write", () => {
       paymentStatus: "PENDING",
       userId: "u1",
       appointmentId: "appt1",
-      amount: 10000,
+      amountPaise: 10000,
       currency: "INR",
       description: null,
       user: { email: "buyer@example.com", name: "Buyer" },
@@ -409,7 +436,7 @@ describe("#1582 B-P0-01 — handlePaymentFailure is a CAS write", () => {
       paymentStatus: "PENDING",
       userId: "u1",
       appointmentId: null,
-      amount: 10000,
+      amountPaise: 10000,
       currency: "INR",
       description: null,
       user: { email: "buyer@example.com", name: "Buyer" },
@@ -427,12 +454,12 @@ describe("#1582 B-P1-02 — in-tx system events ride the transaction client", ()
     paymentFindUnique.mockResolvedValue({
       id: "pay1",
       paymentIntent: "order1",
-      amount: 10000,
+      amountPaise: 10000,
       paymentStatus: "EXPIRED",
       userId: "u1",
       currency: "INR",
       appointmentId: "appt1",
-      user: { email: "buyer@example.com", name: "Buyer", consulteeProfile: {} },
+      user: { email: "buyer@example.com", name: "Buyer", learnerProfile: {} },
     });
     // The CAS on EXPIRED misses: another writer moved the row first.
     paymentUpdateMany.mockResolvedValue({ count: 0 });
@@ -462,7 +489,7 @@ describe("a capture rejected for its amount opens no group room", () => {
     const payment: Row = {
       id: "pay1",
       paymentIntent: "order1",
-      amount: 10000,
+      amountPaise: 10000,
       paymentStatus: "PENDING",
       userId: "u1",
       currency: "INR",
@@ -470,7 +497,7 @@ describe("a capture rejected for its amount opens no group room", () => {
       description: null,
       refundOwedKey: null,
       refunds: [],
-      user: { email: "buyer@example.com", name: "Buyer", consulteeProfile: {} },
+      user: { email: "buyer@example.com", name: "Buyer", learnerProfile: {} },
     };
     paymentFindUnique.mockResolvedValue(payment);
     // Both writers land on the one row the seat links to, as Postgres would.
@@ -478,9 +505,13 @@ describe("a capture rejected for its amount opens no group room", () => {
       Object.assign(payment, data);
       return { count: 1 };
     });
+    markerRead.mockImplementation(async () => ({
+      description:
+        typeof payment.description === "string" ? payment.description : null,
+    }));
     prismaPaymentUpdate.mockImplementation(async ({ data }) => {
       Object.assign(payment, data);
-      return {};
+      return { count: 1 };
     });
     if (refunded) refundPayment.mockResolvedValue({ status: "SUCCEEDED" });
     else refundPayment.mockRejectedValue(new Error("gateway unavailable"));
@@ -516,17 +547,17 @@ describe("a capture rejected for its amount opens no group room", () => {
           id: "appt1",
           deletedAt: null,
           consultation: null,
-          subscription: null,
+          mentorship: null,
           class: null,
           trial: null,
           webinar: {
-            status: "IN_PROGRESS",
-            webinarPlan: { id: "wp1", consultantProfileId: "host1" },
+            status: "SCHEDULED",
+            webinarPlan: { id: "wp1", expertProfileId: "host1" },
           },
         },
       },
     });
-    userFindUnique.mockResolvedValue({ consultantProfileId: null });
+    userFindUnique.mockResolvedValue({ expertProfileId: null });
     consentFindFirst.mockResolvedValue({ id: "consent1" });
     const seat: Row = {
       id: "held-seat1",

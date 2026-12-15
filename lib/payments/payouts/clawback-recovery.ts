@@ -3,7 +3,7 @@
  *
  * A refund or lost dispute that lands after a payee was paid leaves them owing
  * the platform: on the consultant rail that balance sits on
- * CONSULTANT_RECEIVABLE, on the org rail it is the net of the `clawback:*`
+ * EXPERT_RECEIVABLE, on the org rail it is the net of the `clawback:*`
  * journals on the org's ORG_PAYABLE (booked against ORG_RECEIVABLE). When a
  * payout is built, the outstanding balance is netted from it, the remainder
  * carries to the next payout, and the TDS base is untouched: the payout row
@@ -11,7 +11,10 @@
  * key per payout.
  *
  * A recovery attached to a payout that later fails, is cancelled or is
- * reversed is released (re-opened) in the transaction that makes that move.
+ * reversed is released (re-opened) in the transaction that makes that move. A
+ * failed payout the gateway then confirms was sent net of it, so it is taken again.
+ * At the consultant send, the part of a recovery that tax and the payout minimum
+ * leave no room for is released back to the debt.
  */
 
 import {
@@ -21,7 +24,6 @@ import {
   type LedgerTransactionKind,
 } from "@prisma/client";
 import type { PrismaLike, Tx } from "@/lib/prisma";
-import { PAN_FALLBACK_BPS } from "@/lib/compliance/tds";
 import {
   ledgerAccountId,
   ledgerBalancePaise,
@@ -29,14 +31,55 @@ import {
   type AccountRef,
   type Posting,
 } from "@/lib/payments/ledger/post";
-import { prorate, sumPaise } from "@/lib/payments/utils/money";
+import { sumPaise } from "@/lib/payments/utils/money";
+import { stageClawbackNotice } from "./clawback-notifications";
 
 /** The org clawback journal `clawback:<driver>:<payoutId>[:<orgEarningsId>]` written by the reversal engine. */
 export const ORG_CLAWBACK_KEY_PREFIX = "clawback:";
 export const CLAWBACK_RECOVERY_KEY_PREFIX = "clawback-recovery:";
 export const CLAWBACK_RECOVERY_RELEASE_KEY_PREFIX =
   "clawback-recovery-release:";
+export const CLAWBACK_RECOVERY_RETAKE_KEY_PREFIX = "clawback-recovery-retake:";
 export const CLAWBACK_VOID_KEY_PREFIX = "clawback-void:";
+/** `expert-debt-repayment:<expertProfileId>:<UTR>`: the expert's bank transfer an administrator recorded. */
+export const EXPERT_DEBT_REPAYMENT_KEY_PREFIX = "expert-debt-repayment:";
+/** `expert-debt-write-off:<uuid>`: part or all of a debt an administrator cancelled. */
+export const EXPERT_DEBT_WRITE_OFF_KEY_PREFIX = "expert-debt-write-off:";
+
+/** What one journal did to what a payee owes. */
+export type ReceivableJournalKind =
+  "OWED" | "RECOVERED" | "RELEASED" | "VOIDED" | "REPAID" | "WRITTEN_OFF";
+
+/**
+ * Names one journal on a payee's receivable by its key, and by direction for a key no prefix names: on the
+ * consultant rail a receivable debit is owed and a credit recovered; the org twin credits ORG_PAYABLE when owed.
+ */
+export function classifyReceivableJournal(
+  key: string,
+  direction: LedgerDirection,
+  rail: ClawbackPayee["rail"],
+): ReceivableJournalKind {
+  if (key.startsWith(CLAWBACK_RECOVERY_RELEASE_KEY_PREFIX)) return "RELEASED";
+  if (key.startsWith(CLAWBACK_RECOVERY_KEY_PREFIX)) return "RECOVERED";
+  if (key.startsWith(CLAWBACK_RECOVERY_RETAKE_KEY_PREFIX)) return "RECOVERED";
+  if (key.startsWith(CLAWBACK_VOID_KEY_PREFIX)) return "VOIDED";
+  if (key.startsWith(EXPERT_DEBT_REPAYMENT_KEY_PREFIX)) return "REPAID";
+  if (key.startsWith(EXPERT_DEBT_WRITE_OFF_KEY_PREFIX)) return "WRITTEN_OFF";
+  if (rail === "CONSULTANT")
+    return direction === "DEBIT" ? "OWED" : "RECOVERED";
+  return direction === "CREDIT" ? "OWED" : "RECOVERED";
+}
+
+/** What drove a debt, read from its `clawback:<driver>:<payoutId>` key. */
+export function clawbackDriverOf(
+  key: string,
+): "REFUND" | "DISPUTE" | "SHORTFALL" | null {
+  if (!key.startsWith(ORG_CLAWBACK_KEY_PREFIX)) return null;
+  const driver = key.slice(ORG_CLAWBACK_KEY_PREFIX.length);
+  if (driver.startsWith("shortfall:")) return "SHORTFALL";
+  if (driver.startsWith("dispute:")) return "DISPUTE";
+  return "REFUND";
+}
 
 /** Payout statuses whose recovery no longer stands. */
 export const RECOVERY_RELEASING_STATUSES: PayoutStatus[] = [
@@ -46,7 +89,7 @@ export const RECOVERY_RELEASING_STATUSES: PayoutStatus[] = [
 ];
 
 export type ClawbackPayee =
-  | { rail: "CONSULTANT"; consultantProfileId: string }
+  | { rail: "CONSULTANT"; expertProfileId: string }
   | { rail: "ORG"; organizationId: string };
 
 export function clawbackRecoveryKey(payoutId: string): string {
@@ -57,11 +100,36 @@ export function clawbackRecoveryReleaseKey(payoutId: string): string {
   return `${CLAWBACK_RECOVERY_RELEASE_KEY_PREFIX}${payoutId}`;
 }
 
+/** Every recovery journal key starts with this, whatever the move. */
+const RECOVERY_JOURNAL_FAMILY = "clawback-recovery";
+
+/** `clawback-recovery-release:<payoutId>:send:<n>`: part of a recovery released at the send. */
+function sendReleaseKeyPrefix(payoutId: string): string {
+  return `${CLAWBACK_RECOVERY_RELEASE_KEY_PREFIX}${payoutId}:send:`;
+}
+
+/** A recovery journal's paise as it counts toward what the payout recovered: a release counts against. */
+function signedRecoveryPaise(key: string, debitPaise: number): number {
+  return key.startsWith(CLAWBACK_RECOVERY_RELEASE_KEY_PREFIX)
+    ? -debitPaise
+    : debitPaise;
+}
+
+/** Every journal one payout's recovery can have, in the order they can post: taken, released, taken again, released again. */
+function recoveryJournalKeys(payoutId: string): string[] {
+  return [
+    clawbackRecoveryKey(payoutId),
+    clawbackRecoveryReleaseKey(payoutId),
+    `${CLAWBACK_RECOVERY_RETAKE_KEY_PREFIX}${payoutId}`,
+    `${CLAWBACK_RECOVERY_RELEASE_KEY_PREFIX}${payoutId}:retake`,
+  ];
+}
+
 function payableAccount(payee: ClawbackPayee): AccountRef {
   return payee.rail === "CONSULTANT"
     ? {
-        kind: "CONSULTANT_PAYABLE",
-        consultantProfileId: payee.consultantProfileId,
+        kind: "EXPERT_PAYABLE",
+        expertProfileId: payee.expertProfileId,
       }
     : { kind: "ORG_PAYABLE", organizationId: payee.organizationId };
 }
@@ -70,8 +138,8 @@ function payableAccount(payee: ClawbackPayee): AccountRef {
 function receivableAccount(payee: ClawbackPayee): AccountRef {
   return payee.rail === "CONSULTANT"
     ? {
-        kind: "CONSULTANT_RECEIVABLE",
-        consultantProfileId: payee.consultantProfileId,
+        kind: "EXPERT_RECEIVABLE",
+        expertProfileId: payee.expertProfileId,
       }
     : { kind: "ORG_RECEIVABLE", organizationId: payee.organizationId };
 }
@@ -82,6 +150,7 @@ export const ORG_CLAWBACK_KEY_FILTER = {
     ORG_CLAWBACK_KEY_PREFIX,
     CLAWBACK_RECOVERY_KEY_PREFIX,
     CLAWBACK_RECOVERY_RELEASE_KEY_PREFIX,
+    CLAWBACK_RECOVERY_RETAKE_KEY_PREFIX,
     CLAWBACK_VOID_KEY_PREFIX,
   ].map((prefix) => ({ idempotencyKey: { startsWith: prefix } })),
 };
@@ -111,19 +180,18 @@ export async function outstandingClawbackPaise(
 }
 
 /**
- * The most a payout of `payablePaise` may give up to recovery: it always keeps
- * the payout minimum plus room for the highest withholding rate, so the cash
- * leg can never go negative once TDS is applied.
+ * The most a payout of `payablePaise` may give up to recovery: everything but the payout minimum and the
+ * room its withholding may still take (0 once the withholding is already deducted), never below 0.
  */
 export function recoverablePaise(
   payablePaise: number,
   minimumPayoutPaise: number,
-  withholdingKnown: boolean,
+  withholdingRoomPaise: number,
 ): number {
-  const withholdingRoom = withholdingKnown
-    ? 0
-    : prorate(payablePaise, PAN_FALLBACK_BPS, 10_000, "ceil");
-  return Math.max(0, payablePaise - minimumPayoutPaise - withholdingRoom);
+  return Math.max(
+    0,
+    payablePaise - minimumPayoutPaise - Math.max(withholdingRoomPaise, 0),
+  );
 }
 
 /** Amount recovered on each payout, net of any release; absent ids recovered nothing. */
@@ -135,12 +203,8 @@ export async function clawbackRecoveredByPayout(
   if (payoutIds.length === 0) return recovered;
   const txns = await db.ledgerTransaction.findMany({
     where: {
-      idempotencyKey: {
-        in: payoutIds.flatMap((id) => [
-          clawbackRecoveryKey(id),
-          clawbackRecoveryReleaseKey(id),
-        ]),
-      },
+      payoutId: { in: payoutIds },
+      idempotencyKey: { startsWith: RECOVERY_JOURNAL_FAMILY },
     },
     select: {
       idempotencyKey: true,
@@ -151,11 +215,7 @@ export async function clawbackRecoveredByPayout(
   for (const t of txns) {
     if (!t.payoutId) continue;
     const paise = t.entries.reduce((s, e) => s + sumPaise(e.amountPaise), 0);
-    const signed = t.idempotencyKey.startsWith(
-      CLAWBACK_RECOVERY_RELEASE_KEY_PREFIX,
-    )
-      ? -paise
-      : paise;
+    const signed = signedRecoveryPaise(t.idempotencyKey, paise);
     recovered.set(t.payoutId, (recovered.get(t.payoutId) ?? 0) + signed);
   }
   for (const [id, paise] of recovered) recovered.set(id, Math.max(0, paise));
@@ -181,7 +241,7 @@ const MIRRORED_TXN_SELECT = {
         select: {
           kind: true,
           organizationId: true,
-          consultantProfileId: true,
+          expertProfileId: true,
         },
       },
     },
@@ -196,7 +256,7 @@ interface MirroredTxn {
     account: {
       kind: LedgerAccountKind;
       organizationId: string | null;
-      consultantProfileId: string | null;
+      expertProfileId: string | null;
     };
   }>;
 }
@@ -207,11 +267,104 @@ function mirrorPostings(txn: MirroredTxn): Posting[] {
     account: {
       kind: e.account.kind,
       organizationId: e.account.organizationId,
-      consultantProfileId: e.account.consultantProfileId,
+      expertProfileId: e.account.expertProfileId,
     },
     direction: e.direction === "DEBIT" ? "CREDIT" : "DEBIT",
     amountPaise: sumPaise(e.amountPaise),
   }));
+}
+
+function debitPaise(txn: MirroredTxn): number {
+  return txn.entries
+    .filter((e) => e.direction === "DEBIT")
+    .reduce((s, e) => s + sumPaise(e.amountPaise), 0);
+}
+
+/** One payout's recovery journals: the last one on its ladder, where that sits, what it nets to, and its send releases. */
+async function readRecoveryJournals(tx: PrismaLike, payoutId: string) {
+  const txns = await tx.ledgerTransaction.findMany({
+    where: {
+      payoutId,
+      idempotencyKey: { startsWith: RECOVERY_JOURNAL_FAMILY },
+    },
+    select: MIRRORED_TXN_SELECT,
+  });
+  const keys = recoveryJournalKeys(payoutId);
+  const position =
+    txns.filter((t) => keys.includes(t.idempotencyKey)).length - 1;
+  return {
+    last: txns.find((t) => t.idempotencyKey === keys[position]),
+    nextKey: keys[position + 1],
+    // Taken journals sit at even positions, releases at odd ones.
+    lastIs: position % 2 === 0 ? ("taken" as const) : ("released" as const),
+    netPaise: txns.reduce(
+      (s, t) => s + signedRecoveryPaise(t.idempotencyKey, debitPaise(t)),
+      0,
+    ),
+    sendReleases: txns.filter((t) =>
+      t.idempotencyKey.startsWith(sendReleaseKeyPrefix(payoutId)),
+    ).length,
+  };
+}
+
+/** Posts a payout's next recovery journal, the mirror of its last one, when that one is `last`'s kind. */
+async function mirrorLastRecovery(
+  tx: PrismaLike,
+  payoutId: string,
+  last: "taken" | "released",
+): Promise<void> {
+  const journals = await readRecoveryJournals(tx, payoutId);
+  const recovery = journals.last;
+  if (!recovery || !journals.nextKey || journals.lastIs !== last) return;
+  // A release gives back what the payout still recovers; a retake takes back that release.
+  const paise = last === "taken" ? journals.netPaise : debitPaise(recovery);
+  if (paise <= 0) return;
+  const posted = await postLedgerTxn(tx, {
+    idempotencyKey: journals.nextKey,
+    kind: recovery.kind,
+    payoutId,
+    description:
+      last === "taken"
+        ? `Clawback recovery released: payout ${payoutId} did not complete`
+        : `Clawback recovered from payout ${payoutId}, confirmed after it was marked failed`,
+    postings: mirrorPostings(recovery).map((p) => ({
+      ...p,
+      amountPaise: paise,
+    })),
+  });
+  const payee = payeeOf(recovery);
+  if (!posted.created || !payee) return;
+  await stageClawbackNotice(tx, {
+    payee,
+    payoutId,
+    journalId: posted.transactionId,
+    event: last === "taken" ? "OFFSET_RELEASED" : "OFFSET_RESERVED",
+    amountPaise: paise,
+  });
+}
+
+/**
+ * Releases back to the debt the part of a payout's recovery above `keepPaise`, so the payout recovers at most
+ * that. Call in the send's staging transaction; a no-op when the recovery is already within it.
+ */
+export async function releaseClawbackRecoveryAbove(
+  tx: PrismaLike,
+  payoutId: string,
+  keepPaise: number,
+): Promise<void> {
+  const journals = await readRecoveryJournals(tx, payoutId);
+  const paise = journals.netPaise - Math.max(0, keepPaise);
+  if (!journals.last || journals.lastIs !== "taken" || paise <= 0) return;
+  await postLedgerTxn(tx, {
+    idempotencyKey: `${sendReleaseKeyPrefix(payoutId)}${journals.sendReleases}`,
+    kind: journals.last.kind,
+    payoutId,
+    description: `Clawback recovery reduced at the send of payout ${payoutId}: tax and the payout minimum come first`,
+    postings: mirrorPostings(journals.last).map((p) => ({
+      ...p,
+      amountPaise: paise,
+    })),
+  });
 }
 
 /**
@@ -224,27 +377,35 @@ export async function releaseClawbackRecovery(
   tx: PrismaLike,
   payoutId: string,
 ): Promise<void> {
-  const txns = await tx.ledgerTransaction.findMany({
-    where: {
-      idempotencyKey: {
-        in: [
-          clawbackRecoveryKey(payoutId),
-          clawbackRecoveryReleaseKey(payoutId),
-        ],
-      },
-    },
-    select: MIRRORED_TXN_SELECT,
-  });
-  if (txns.length !== 1) return;
-  const [recovery] = txns;
-  if (recovery.idempotencyKey !== clawbackRecoveryKey(payoutId)) return;
-  await postLedgerTxn(tx, {
-    idempotencyKey: clawbackRecoveryReleaseKey(payoutId),
-    kind: recovery.kind,
-    payoutId,
-    description: `Clawback recovery released: payout ${payoutId} did not complete`,
-    postings: mirrorPostings(recovery),
-  });
+  await mirrorLastRecovery(tx, payoutId, "taken");
+}
+
+/**
+ * Takes a released recovery again, in full, for a FAILED payout the gateway
+ * confirms: the cash left net of it. Idempotent. Where a later payout already
+ * recovered the same debt, the payee's balance goes into credit.
+ */
+export async function retakeClawbackRecovery(
+  tx: PrismaLike,
+  payoutId: string,
+): Promise<void> {
+  await mirrorLastRecovery(tx, payoutId, "released");
+}
+
+/** The payee whose payable a recovery journal debited. */
+function payeeOf(txn: MirroredTxn): ClawbackPayee | null {
+  for (const { account } of txn.entries) {
+    if (account.expertProfileId) {
+      return {
+        rail: "CONSULTANT",
+        expertProfileId: account.expertProfileId,
+      };
+    }
+    if (account.organizationId) {
+      return { rail: "ORG", organizationId: account.organizationId };
+    }
+  }
+  return null;
 }
 
 /** Entries that raise what the payee owes: receivable debits, or clawback-journal credits on ORG_PAYABLE. */
@@ -270,7 +431,7 @@ function owedRaisingEntries(payee: ClawbackPayee) {
 export async function voidClawbacksRaisedOnPayout(
   tx: PrismaLike,
   input: { payoutId: string } & (
-    { consultantProfileId: string } | { organizationId: string }
+    { expertProfileId: string } | { organizationId: string }
   ),
 ): Promise<{ voidedPaise: number; alreadyRecoveredPaise: number }> {
   const { payoutId } = input;
@@ -284,8 +445,8 @@ export async function voidClawbacksRaisedOnPayout(
   if (raised.length === 0) return { voidedPaise: 0, alreadyRecoveredPaise: 0 };
 
   const payee: ClawbackPayee =
-    "consultantProfileId" in input
-      ? { rail: "CONSULTANT", consultantProfileId: input.consultantProfileId }
+    "expertProfileId" in input
+      ? { rail: "CONSULTANT", expertProfileId: input.expertProfileId }
       : { rail: "ORG", organizationId: input.organizationId };
   const balance = await outstandingClawbackPaise(tx, payee);
   const debits = await tx.ledgerEntry.findMany({
@@ -296,6 +457,8 @@ export async function voidClawbacksRaisedOnPayout(
 
   let voidedPaise = 0;
   let alreadyRecoveredPaise = 0;
+  let firstVoidId: string | null = null;
+  let newlyVoidedPaise = 0;
   for (const txn of raised) {
     const at = debits.findIndex((d) => d.transactionId === txn.id);
     const raisedPaise = at === -1 ? 0 : sumPaise(debits[at].amountPaise);
@@ -311,7 +474,7 @@ export async function voidClawbacksRaisedOnPayout(
     alreadyRecoveredPaise += raisedPaise - voidPaise;
     if (voidPaise <= 0) continue;
     voidedPaise += voidPaise;
-    await postLedgerTxn(tx, {
+    const posted = await postLedgerTxn(tx, {
       idempotencyKey: `${CLAWBACK_VOID_KEY_PREFIX}${txn.idempotencyKey}`,
       kind: txn.kind,
       payoutId,
@@ -320,6 +483,20 @@ export async function voidClawbacksRaisedOnPayout(
         ...p,
         amountPaise: voidPaise,
       })),
+    });
+    if (posted.created) {
+      firstVoidId ??= posted.transactionId;
+      newlyVoidedPaise += voidPaise;
+    }
+  }
+  // One notice per returned payout, never per voided journal.
+  if (firstVoidId) {
+    await stageClawbackNotice(tx, {
+      payee,
+      payoutId,
+      journalId: firstVoidId,
+      event: "VOIDED",
+      amountPaise: newlyVoidedPaise,
     });
   }
   return { voidedPaise, alreadyRecoveredPaise };
@@ -337,7 +514,7 @@ export async function recoverClawbackOnPayout(
   const outstanding = await outstandingClawbackPaise(tx, input.payee);
   const recovered = Math.min(outstanding, input.recoverablePaise);
   if (recovered <= 0) return 0;
-  await postLedgerTxn(tx, {
+  const posted = await postLedgerTxn(tx, {
     idempotencyKey: clawbackRecoveryKey(input.payoutId),
     kind: input.payee.rail === "CONSULTANT" ? "PAYOUT" : "ORG_PAYOUT",
     payoutId: input.payoutId,
@@ -355,5 +532,14 @@ export async function recoverClawbackOnPayout(
       },
     ],
   });
+  if (posted.created) {
+    await stageClawbackNotice(tx, {
+      payee: input.payee,
+      payoutId: input.payoutId,
+      journalId: posted.transactionId,
+      event: "OFFSET_RESERVED",
+      amountPaise: recovered,
+    });
+  }
   return recovered;
 }

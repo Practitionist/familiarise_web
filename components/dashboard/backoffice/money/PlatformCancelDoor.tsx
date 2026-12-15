@@ -18,6 +18,7 @@ import {
   STAFF_REFUND_ROLLING_PAISE,
 } from "@/lib/support/staff-refund-limits";
 import { formatCurrencyAmount } from "@/utils/formatting";
+import { supportDecidedSeatsLine } from "@/lib/appointments/payment-display";
 import { DoorDialog } from "./DoorDialog";
 
 /** The staff refund caps refuse with these codes; the copy names who can finish the cancel. */
@@ -60,6 +61,9 @@ function RefundLine({
         ? ` across ${quote.attendeeCount ?? 0} paid attendees.`
         : ` (${quote.refundPct}%).`}
       {quote.creditRestoresInFull ? " The credits come back in full." : ""}
+      {quote.wholeEvent && (quote.supportSeatCount ?? 0) > 0
+        ? ` ${supportDecidedSeatsLine(quote.supportSeatCount ?? 0, quote.attendeeCount ?? 0)}`
+        : ""}
     </p>
   );
 }
@@ -111,6 +115,7 @@ export function PlatformCancelDoor({
         description:
           "Cancels the whole booking for everyone on it, not one session, and both parties are notified.",
         confirm: "Cancel booking",
+        success: () => "Booking cancelled",
         body: {
           cancellationReason: "OTHER",
           expectedRefundPaise: 0,

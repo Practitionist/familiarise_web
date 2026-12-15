@@ -1,9 +1,9 @@
 import prisma, { type Tx } from "@/lib/prisma";
-import type { MemberRole, PaymentStatus } from "@prisma/client";
+import type { OrgRole, PaymentStatus } from "@prisma/client";
 
 import { hasOrgPermission, type OrgSurface } from "@/lib/auth/org-permissions";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
-import { isOrgFundedPaymentMethod } from "@/lib/data/org-sponsored-seats";
+import { isOrgFundedLegs } from "@/lib/payments/org-funded";
 
 /** What the funding org may do to one of its bookings as the payer. */
 export type OrgActorAction = "reschedule" | "cancel";
@@ -40,26 +40,26 @@ const ACTION_GRANT: Record<OrgActorAction, OrgSurface> = {
 export interface OrgActorTarget {
   organizationId: string | null | undefined;
   consultationId?: string | null;
-  subscriptionId?: string | null;
+  mentorshipId?: string | null;
 }
 
 /** The ACTIVE membership acting for the org, as recorded in the audit row. */
 export interface OrgActor {
   organizationId: string;
-  membershipId: string;
+  orgMembershipId: string;
 }
 
 /**
  * The payer-side actor for an org-funded booking. EXPERT and the other member
  * roles are deliberately excluded. Named separately from the lookup below
- * because surfaces that already hold a resolved Membership (the org dashboard
+ * because surfaces that already hold a resolved OrgMembership (the org dashboard
  * pages) need the rule without a second round trip.
  */
 export function canActForOrg(
-  role: MemberRole | null | undefined,
+  role: OrgRole | null | undefined,
   action: OrgActorAction,
 ): boolean {
-  return !!role && hasOrgPermission(role, ACTION_GRANT[action]);
+  return !!role && hasOrgPermission({ role }, ACTION_GRANT[action]);
 }
 
 /**
@@ -77,7 +77,7 @@ export function canActForOrg(
 export function isActForOrgBooking(target: OrgActorTarget): boolean {
   return (
     !!target.organizationId &&
-    (!!target.consultationId || !!target.subscriptionId)
+    (!!target.consultationId || !!target.mentorshipId)
   );
 }
 
@@ -102,8 +102,8 @@ export function isActForOrgBooking(target: OrgActorTarget): boolean {
  * than `SUCCEEDED` alone on purpose. Today the two are the same set: an org rail
  * (WALLET/INVOICE/LICENSE) is `SUCCEEDED` at creation, written inside the booking
  * transaction with no gateway phase, so no org-tagged `PENDING` row is reachable
- * — the only other one is the approval pay-link, which is hardcoded
- * `paymentMethod: "card"` and already fails the rail test below. A `SUCCEEDED`-only
+ * — the only other one is the approval pay-link, which carries only a CARD
+ * leg and already fails the rail test below. A `SUCCEEDED`-only
  * predicate would therefore be free today and wrong the day any org rail gains a
  * two-phase settle: it would silently strip the org's authority over its own
  * booking, and nothing at this gate would change to signal it. `PENDING` is
@@ -126,8 +126,8 @@ export async function isOrgFundedByOrg(
   // rather than build a filter that matches an arbitrary appointment.
   const appointment = target.consultationId
     ? { consultationId: target.consultationId }
-    : target.subscriptionId
-      ? { subscriptionId: target.subscriptionId }
+    : target.mentorshipId
+      ? { mentorshipId: target.mentorshipId }
       : null;
   if (!appointment) return false;
   const payment = await prisma.payment.findFirst({
@@ -137,9 +137,9 @@ export async function isOrgFundedByOrg(
       paymentStatus: { in: ORG_FUNDING_PAYMENT_STATUSES },
       deletedAt: null,
     },
-    select: { paymentMethod: true },
+    select: { legs: { select: { source: true } } },
   });
-  return isOrgFundedPaymentMethod(payment?.paymentMethod);
+  return isOrgFundedLegs(payment?.legs);
 }
 
 /**
@@ -162,7 +162,7 @@ export async function resolveOrgActor(
 ): Promise<OrgActor | null> {
   if (!isActForOrgBooking(target) || !target.organizationId) return null;
   const organizationId = target.organizationId;
-  const membership = await prisma.membership.findUnique({
+  const membership = await prisma.orgMembership.findUnique({
     where: { userId_organizationId: { userId, organizationId } },
     select: { id: true, status: true, role: true },
   });
@@ -176,7 +176,7 @@ export async function resolveOrgActor(
   // member's money back to the member's card, so an owner of the org must not
   // reach a session the org merely tagged.
   if (!(await isOrgFundedByOrg(target, organizationId))) return null;
-  return { organizationId, membershipId: membership.id };
+  return { organizationId, orgMembershipId: membership.id };
 }
 
 export async function isOrgAdminOfAppointment(
@@ -208,7 +208,7 @@ export async function recordActForOrg(
   await tx.orgAuditLog.create({
     data: {
       organizationId: actor.organizationId,
-      actorMembershipId: actor.membershipId,
+      actorOrgMembershipId: actor.orgMembershipId,
       category: "MEMBER",
       action:
         action === "cancel"

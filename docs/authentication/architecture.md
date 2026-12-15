@@ -5,7 +5,7 @@
 | Status        | Live                                                                                                                                                                           |
 | Audience      | Engineers changing auth code                                                                                                                                                   |
 | Last reviewed | 2026-10-10                                                                                                                                                                     |
-| Versions      | `better-auth`, `@better-auth/core`, `@better-auth/sso`, `@better-auth/passkey`: **1.7.14**, pinned exactly                                                                     |
+| Versions      | `better-auth`, `@better-auth/core`, `@better-auth/sso`, `@better-auth/passkey`: **1.7.30**, pinned exactly                                                                     |
 | Source        | `lib/auth.ts`, `lib/auth/*`, `lib/auth-server.ts`, `lib/auth-session-lookup.ts`, `lib/auth-helpers.ts`, `lib/auth-guard.ts`, `providers/AuthSyncProvider.tsx`, `middleware.ts` |
 
 ## 1. Request path
@@ -27,7 +27,7 @@ refresh hook ended (§3.3). A page guard that finds a cookie but no live session
 `/api/auth/clear-stale-session`, because only a route handler can delete
 cookies.
 
-Expired sessions and verification tokens are rejected by their runtime expiry checks. Housekeeping is separate: `cleanupAuthTokens` removes at most 100 expired verification and idempotency rows per arm by default, and examines at most 100 lapsed invitations. Expired session rows are deleted at expiry, in 100-row pages until a page comes back short or the budget is spent; each page is first stamped `EXPIRED` into the CERT-In access log (§3.4), and a failed stamp keeps the page for the next run. The same run deletes access-log rows 180 days after their session ended. The maximum explicit limit is 500 per arm. Deletion repeats expiry after selection, so a refreshed row survives. Invitation expiry still conditionally claims PENDING and commits its audit row in the same transaction. A shared 16-second start budget and `hasMore` describe continuation; neither cleanup nor a successful batch establishes that the entire backlog is drained. See [housekeeping bounds](../maintenance/housekeeping-bounds.md).
+Expired sessions and verification tokens are rejected by their runtime expiry checks. Housekeeping is separate: `cleanupAuthTokens` removes at most 100 expired verification and idempotency rows per arm by default, and examines at most 100 lapsed invitations. Expired session rows are deleted at expiry, in 100-row pages until a page comes back short or the budget is spent; each page is first stamped `EXPIRED` into the CERT-In access log (§3.4), and a failed stamp keeps the page for the next run. The same run deletes access-log rows 180 days after their session ended. The maximum explicit limit is 500 per arm. Deletion repeats expiry after selection, so a refreshed row survives. Invitation expiry still conditionally claims PENDING and commits its audit row in the same transaction. A shared 16-second start budget and `hasMore` describe continuation; neither cleanup nor a successful batch establishes that the entire backlog is drained. See [housekeeping bounds](../jobs/housekeeping-bounds.md).
 
 ## 2. Server composition (`lib/auth.ts`)
 
@@ -98,7 +98,7 @@ which is how staff onboarding calls `createUser` and step-up calls
   read anyway, so the cache would only have saved one indexed lookup.
 - `customSession` returns the user with role, profile ids, a `banned` flag
   (honouring `banExpires`, from the row BetterAuth just read),
-  `twoFactorEnabled` and `organizationMemberships` from the typed `Membership`
+  `twoFactorEnabled` and `organizationMemberships` from the typed `OrgMembership`
   table. It returns the session **without** `token` or `impersonatedBy`.
 - A session carries **no 2FA claim**. Every gate reads the user flag
   `twoFactorEnabled`, so the `verify-totp` call that enrols an operator ends
@@ -250,17 +250,17 @@ are in the
 
 ## 4. Guards
 
-| Guard                                                                   | Where       | Refuses with                                                                                                                        |
-| ----------------------------------------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `requireApiAuth({ expectUser? })`                                       | API routes  | 503 lookup failed, 401 no session, 403 suspended, **428 `TWO_FACTOR_REQUIRED`** for an operator without 2FA, 409 `IDENTITY_CHANGED` |
-| `requireApiSession`                                                     | API routes  | Same minus the 2FA check. Only for `/api/user/sessions/current`                                                                     |
-| `requireAdminAuth`, `requirePrivilegedAuth`, `requireBackofficeSurface` | API routes  | `requireApiAuth`, then 403 by role or back-office surface                                                                           |
-| `requireOrgAccess(orgId, { expectUser? })`                              | API routes  | Org membership and `MemberRole` permission, see [authorization](../authorization/01-authorization-matrices.md)                      |
-| `requireFreshSession`                                                   | API routes  | 403 `REAUTH_REQUIRED` when the session is older than 15 minutes since its last proof (§5.5)                                         |
-| `requireAuth`, `requireOnboarded`                                       | Pages       | Redirect to sign-in, to `/form/onboarding`, or to `/onboarding/gate` for a user with an active org membership                       |
-| `requireOperator`                                                       | Pages       | Redirect to `/auth/two-factor/setup` until 2FA is enrolled                                                                          |
-| `requireOperatorAwaitingTwoFactor`                                      | Setup page  | Redirect enrolled operators to `/dashboard`. The only exemption, keyed on the page, not on a request header                         |
-| `requireBackofficePage`                                                 | Back office | `requireOperator`, then the capability matrix                                                                                       |
+| Guard                                      | Where       | Refuses with                                                                                                                        |
+| ------------------------------------------ | ----------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `requireApiAuth({ expectUser? })`          | API routes  | 503 lookup failed, 401 no session, 403 suspended, **428 `TWO_FACTOR_REQUIRED`** for an operator without 2FA, 409 `IDENTITY_CHANGED` |
+| `requireApiSession`                        | API routes  | Same minus the 2FA check. Only for `/api/user/sessions/current`                                                                     |
+| `requireBackofficeSurface`                 | API routes  | `requireApiAuth`, then 403 `FORBIDDEN` when the role does not hold the back-office surface                                          |
+| `requireOrgAccess(orgId, { expectUser? })` | API routes  | Org membership and `OrgRole` permission, see [authorization](../authorization/01-authorization-matrices.md)                         |
+| `requireFreshSession`                      | API routes  | 403 `REAUTH_REQUIRED` when the session is older than 15 minutes since its last proof (§5.5)                                         |
+| `requireAuth`, `requireOnboarded`          | Pages       | Redirect to sign-in, to `/form/onboarding`, or to `/onboarding/gate` for a user with an active org membership                       |
+| `requireOperator`                          | Pages       | Redirect to `/auth/two-factor/setup` until 2FA is enrolled                                                                          |
+| `requireOperatorAwaitingTwoFactor`         | Setup page  | Redirect enrolled operators to `/dashboard`. The only exemption, keyed on the page, not on a request header                         |
+| `requireBackofficePage`                    | Back office | `requireOperator`, then the capability matrix                                                                                       |
 
 The 428 carries `X-Auth-Action: enroll-2fa` so the client knows the next step.
 `withOpsAction` doors in `lib/backoffice/ops-action-log.ts` take
@@ -516,7 +516,8 @@ sequenceDiagram
   `lib/auth/step-up.ts`): `/two-factor/disable`,
   `/two-factor/generate-backup-codes`, `/change-password`, `/change-email`,
   `/passkey/generate-register-options`. App routes (`requireFreshSession`):
-  self-deletion (`DELETE /api/user/[id]`), consultant payout account and
+  self-deletion (`DELETE /api/user/[id]`), an ADMIN's edit of another user
+  (`PUT` and `PATCH /api/user/[id]`, audited), consultant payout account and
   instant payout writes, org payout account, expert payout routing and payout
   writes, back-office payout processing and refunds. Back office
   (`withOpsAction({ stepUp: true })`): team member create, suspend,
@@ -554,7 +555,7 @@ sequenceDiagram
   alt claim refused
     BA->>DB: delete the Account this login linked, no cookie
   else ok
-    BA->>DB: JIT Membership (invitation role or default, seat gate)
+    BA->>DB: JIT OrgMembership (invitation role or default, seat gate)
     BA->>DB: stamp provenAt when an org OWNER signs in
     BA-->>B: Set-Cookie, 302 callbackURL
     B->>B: requireOnboarded: first visit goes to /onboarding/gate
@@ -682,8 +683,8 @@ erDiagram
   User ||--o{ Account : "credential, google, github, or SSO providerId"
   User ||--o| TwoFactor : "operators enrol"
   User ||--o{ Passkey : "operators with TOTP"
-  User ||--o{ Membership : "typed org membership"
-  Organization ||--o{ Membership : has
+  User ||--o{ OrgMembership : "typed org membership"
+  Organization ||--o{ OrgMembership : has
   Organization ||--o{ OrgDomainClaim : "DNS-verified domains"
   Organization ||--o| OrganizationSSOSettings : configures
   Organization ||--o{ SsoProvider : owns
@@ -749,7 +750,7 @@ erDiagram
   OrganizationSSOSettings {
     string organizationId UK
     boolean enforceSSO
-    enum defaultRoleForAutoJoin
+    enum defaultPersonaForAutoJoin
   }
   OrgDomainClaim {
     string domain UK

@@ -1,4 +1,4 @@
-import type { MemberRole } from "@prisma/client";
+import type { OrgRole, Persona } from "@prisma/client";
 import {
   BarChart3,
   Briefcase,
@@ -32,11 +32,13 @@ import {
 
 export interface OrganizationNavInput {
   orgId: string;
-  role: MemberRole;
+  role: OrgRole;
+  /** The membership persona; grants My Program and Compensation. */
+  persona: Persona | null;
   canSponsor: boolean;
   canHost: boolean;
   /** Set when this member also delivers sessions (gates Requests). */
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   /**
    * #1527 decision 6 — a SUSPENDED membership keeps Overview, its booked
    * sessions and their Library files; every other page refuses it server-side.
@@ -47,16 +49,16 @@ export interface OrganizationNavInput {
 type ItemSpec = NavItem & { show?: boolean };
 
 /**
- * #1527 — the Compensation / Plan collaborators page gate: the EXPERT role,
- * or any member holding a consultant profile (an OWNER can deliver too).
- * Every member the nav offers those pages to passes it.
+ * The Compensation / Collaborations (own plans) page gate: the EXPERT persona,
+ * or any member holding a consultant profile. Every member the nav offers
+ * those pages to passes it.
  */
 export function deliversForOrg(
-  input: Pick<OrganizationNavInput, "role" | "consultantProfileId">,
+  input: Pick<OrganizationNavInput, "role" | "persona" | "expertProfileId">,
 ): boolean {
   return (
-    hasOrgPermission(input.role, "myArrangement.read") ||
-    input.consultantProfileId !== null
+    hasOrgPermission(input, "myArrangement.read") ||
+    input.expertProfileId !== null
   );
 }
 
@@ -74,7 +76,7 @@ const keep = (items: ItemSpec[]): NavItem[] =>
 export function buildOrganizationNav(
   input: OrganizationNavInput,
 ): DashboardNav {
-  const { orgId, role, canSponsor, canHost } = input;
+  const { orgId, role, persona, canSponsor, canHost } = input;
   // Every member's own session files (Mine); operations.read adds the
   // Everyone scope inside, so the item itself is ungated.
   const library: NavGroup = {
@@ -96,11 +98,14 @@ export function buildOrganizationNav(
       mobileTabs: ["home", "appointments"],
     };
   }
-  const can = (surface: OrgSurface) => hasOrgPermission(role, surface);
-  // Nav ⊆ page: the Compensation / Plan collaborators pages admit anyone who
-  // `deliversForOrg`; the nav offers them to experts only, since operators
-  // who deliver read collaborators in Catalog (#1527).
+  const can = (surface: OrgSurface) =>
+    hasOrgPermission({ role, persona }, surface);
+  // Nav ⊆ page: the Compensation / Collaborations pages admit anyone who
+  // `deliversForOrg`; the nav offers them to experts only.
   const isExpertHost = can("myArrangement.read") && canHost;
+  // One Collaborations route: operators read every hosted plan from the Host
+  // group, experts their own from My work. Never both for one viewer.
+  const operatorCollaborations = canHost && can("catalog.manage");
 
   // Member-shaped: each item is gated, so most members see two or three.
   const myWork: ItemSpec[] = [
@@ -124,14 +129,13 @@ export function buildOrganizationNav(
       name: "Booking requests",
       icon: ClipboardCheck,
       path: "requests",
-      show: input.consultantProfileId !== null && canHost,
+      show: input.expertProfileId !== null && canHost,
     },
     {
-      // Experts' own plans; operators read every hosted plan in Host › Collaborators.
-      name: "Plan collaborators",
+      name: "Collaborations",
       icon: Handshake,
       path: "collaborations",
-      show: isExpertHost,
+      show: isExpertHost && !operatorCollaborations,
     },
   ];
 
@@ -148,7 +152,7 @@ export function buildOrganizationNav(
 
   const sponsor: ItemSpec[] = [
     {
-      name: "Programs",
+      name: "Sponsorship programs",
       icon: Briefcase,
       path: "programs",
       show: canSponsor && can("programs.read"),
@@ -175,11 +179,10 @@ export function buildOrganizationNav(
       show: canHost && can("catalog.manage"),
     },
     {
-      // Catalog's gate: operators read every plan the org hosts.
-      name: "Collaborators",
+      name: "Collaborations",
       icon: Handshake,
-      path: "collaborators",
-      show: canHost && can("catalog.manage"),
+      path: "collaborations",
+      show: operatorCollaborations,
     },
     {
       name: "Payouts",
@@ -240,10 +243,7 @@ export function buildOrganizationNav(
  * Operators get Overview · Appointments · Members · Billing|Payouts; members
  * get their own landing · Appointments · Messages (#1527 §7.3).
  */
-function organizationMobileTabs(
-  groups: NavGroup[],
-  role: MemberRole,
-): string[] {
+function organizationMobileTabs(groups: NavGroup[], role: OrgRole): string[] {
   const paths = new Set(groups.flatMap((g) => g.items.map((i) => i.path)));
   const has = (p: string) => paths.has(p);
   let money: string | null = null;
@@ -252,7 +252,7 @@ function organizationMobileTabs(
   // Members is in every nav now (the directory); the operator layout keys on
   // the full roster grant instead (#1527).
   const operatorMembers =
-    has("members") && hasOrgPermission(role, "members.read");
+    has("members") && hasOrgPermission({ role }, "members.read");
 
   if (operatorMembers || money) {
     return ["home", "appointments", operatorMembers ? "members" : null, money]
@@ -269,15 +269,13 @@ export const ORGANIZATION_PAGE_LABELS: Record<string, string> = {
   home: "Overview",
   "my-program": "My Program",
   compensation: "Compensation",
-  collaborations: "Plan collaborators",
-  collaborators: "Collaborators",
+  collaborations: "Collaborations",
   appointments: "Appointments",
   messages: "Messages",
   requests: "Booking requests",
   members: "Members",
   catalog: "Catalog",
-  materials: "Materials",
-  programs: "Programs",
+  programs: "Sponsorship programs",
   contracts: "Contracts",
   library: "Library",
   documents: "Session documents",
@@ -297,7 +295,6 @@ export const ORGANIZATION_PAGE_LABELS: Record<string, string> = {
   webhooks: "Webhooks",
   "data-exports": "Data exports",
   new: "New",
-  edit: "Edit",
 };
 
 /**

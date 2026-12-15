@@ -16,7 +16,7 @@ import { useSaveBookingRequestSettings } from "../settings/use-save-booking-requ
 /**
  * The pause switch on the working page. It saves the one flag through the
  * booking-settings PATCH, guarded by the value it showed, and shares the
- * settings query with the Booking requests page.
+ * settings query with the Booking mode page.
  */
 export function AcceptingRequestsToggle({
   consultantId,
@@ -51,8 +51,8 @@ function ToggleSwitch({
   // Optimistic while in flight; server truth otherwise (a failure reverts
   // and the hook toasts why).
   const checked = save.isPending
-    ? (save.variables.set.acceptingRequests ?? true)
-    : (consultant.acceptingRequests ?? true);
+    ? (save.variables.set.isAcceptingRequests ?? true)
+    : (consultant.isAcceptingRequests ?? true);
   return (
     <div className="flex items-center gap-2">
       <Switch
@@ -62,9 +62,9 @@ function ToggleSwitch({
         onCheckedChange={(next) =>
           save.mutate(
             {
-              set: { acceptingRequests: next },
+              set: { isAcceptingRequests: next },
               expect: {
-                acceptingRequests: consultant.acceptingRequests ?? true,
+                isAcceptingRequests: consultant.isAcceptingRequests ?? true,
               },
             },
             // The paused banner is server-rendered from the profile.

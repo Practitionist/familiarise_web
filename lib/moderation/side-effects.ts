@@ -20,10 +20,10 @@ import type {
 } from "@prisma/client";
 import { EarningStatus, EarningsHoldReason } from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
-import {
-  removeCollaboratorStanding,
-  type CollaborationRef,
-} from "@/lib/collaborators/standing";
+import { endCollaborationsForUser } from "@/lib/collaborators/ending";
+import { sendOwedCohostEmails } from "@/lib/collaborators/notifications";
+import type { PlanRef } from "@/lib/collaborators/team";
+import type { OwedCohostEmails } from "@/lib/email/senders/collaborators";
 import { recomputeConsultantRating } from "@/lib/reviews";
 import {
   getStreamChatClient,
@@ -46,11 +46,20 @@ import {
   stampSessionEnds,
   type EndedSessions,
 } from "@/lib/auth/session-access-log";
-import { stageVerificationDecidedEmail } from "@/lib/email/senders/onboarding";
 import {
+  prepareVerificationDecidedEmail,
+  stageVerificationDecidedEmail,
+  type VerificationDecidedEmailArgs,
+} from "@/lib/email/senders/onboarding";
+import {
+  prepareAccountModerationEmail,
+  prepareModerationReportOutcomeEmail,
   stageAccountModerationEmail,
   stageModerationReportOutcomeEmail,
+  type AccountModerationEmailArgs,
+  type ModerationReportOutcomeEmailArgs,
 } from "@/lib/email/senders/people";
+import type { PreparedSpecEmails } from "@/lib/email/senders/shared";
 import {
   cancelFutureEngagementsForUser,
   type BulkCancelSummary,
@@ -61,6 +70,7 @@ import { stageBell } from "@/lib/novu/stage-bell";
 import type { StagedEmailBundleEntry } from "@/lib/novu/stage-then-attempt";
 import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
 import { goHref } from "@/lib/dashboard/go";
+import { PERSONA_PROFILE_SELECT, personaProfileIds } from "@/lib/auth/personas";
 
 export interface ModerationReportRef {
   id: string;
@@ -94,8 +104,16 @@ export interface TransactionalEffectResult {
   expertUserId?: string;
   /** Whose public surfaces need purging once the transaction commits. */
   reviewRemovedConsultantProfileId?: string;
+  /** The rejected expert's profile, purged from the public surfaces after commit. */
+  unverifiedConsultantProfileId?: string;
+  /** "failed" queues the ending for the enforcement retry sweep; set in the reject's own transaction. */
+  unpaidSales?: StepStatus;
+  unpaidSalesAttempts?: number;
+
   banExpires?: string | null;
-  collaborationsRemoved?: CollaborationRef[];
+  collaborationsRemoved?: PlanRef[];
+  /** The seat holders' emails of a co-presenter who left; phase 2 stages them, never persisted. */
+  owedCohostEmails?: OwedCohostEmails[];
   stagedBells?: StagedTrigger[];
   stagedEmails?: StagedEmailBundleEntry[];
   /** Revoked sessions for the access log; phase 2 stamps them, never persisted. */
@@ -105,6 +123,13 @@ export interface TransactionalEffectResult {
 export type StepStatus = "ok" | "failed" | "skipped" | "gave_up";
 
 export interface SideEffectSummary extends TransactionalEffectResult {
+  /** A rejected expert's unpaid sales ended after commit, by kind. */
+  payLinksClosed?: number;
+  requestsDeclined?: number;
+  trialHoldsReleased?: number;
+  seatsReleased?: number;
+  /** Sales left open: a live payment holds them, or the gateway could not be asked. */
+  salesKept?: number;
   cancellations?: BulkCancelSummary;
   stream?: StepStatus;
   streamAttempts?: number;
@@ -195,20 +220,103 @@ async function stageReporterDispositionBell(
   });
 }
 
+function statementReasonFor(input: ModerationSideEffectInput): string {
+  return moderationStatementOfReasons({
+    actionType: input.actionType,
+    reportId: input.report.id,
+    reportReason: input.report.reason,
+  });
+}
+
+function targetNoticeArgs(
+  input: ModerationSideEffectInput,
+): AccountModerationEmailArgs | null {
+  const removed =
+    input.actionType === "CONTENT_REMOVED" ||
+    input.actionType === "REVIEW_REMOVED";
+  if (!removed && input.actionType !== "WARNING_ISSUED") return null;
+  return {
+    userId: input.report.targetUserId,
+    kind: removed ? "CONTENT_REMOVED" : "MODERATION_WARNING",
+    reason: statementReasonFor(input),
+    supportUrl: "/support",
+  };
+}
+
+function verificationNoticeArgs(
+  input: ModerationSideEffectInput,
+): VerificationDecidedEmailArgs | null {
+  if (input.actionType !== "PROFILE_UNVERIFIED") return null;
+  return {
+    userId: input.report.targetUserId,
+    verificationId: `moderation:${input.report.id}`,
+    status: "REJECTED",
+    reason: statementReasonFor(input),
+    dashboardUrl: goHref("expert", "settings"),
+  };
+}
+
+function reporterNoticeArgs(
+  input: ModerationSideEffectInput,
+): ModerationReportOutcomeEmailArgs | null {
+  if (!input.report.reportedById) return null;
+  return {
+    reporterUserId: input.report.reportedById,
+    reportId: input.report.id,
+    reference: formatReportReference(input.report.id),
+    ...reportOutcomeCopy(
+      input.actionType,
+      input.report.id,
+      input.report.reason,
+    ),
+    dashboardUrl: goHref("auto", "support/reports"),
+  };
+}
+
+/** Notices rendered before the moderation transaction; each stages only if its inputs still match. */
+export interface ModerationNoticeDrafts {
+  target?: PreparedSpecEmails | null;
+  verification?: PreparedSpecEmails | null;
+  reporter?: PreparedSpecEmails | null;
+}
+
+async function draft<TArgs>(
+  args: TArgs | null,
+  prepare: (args: TArgs) => Promise<PreparedSpecEmails>,
+): Promise<PreparedSpecEmails | null> {
+  return args ? prepare(args).catch(() => null) : null;
+}
+
+/** Renders the decision's email notices outside the transaction that applies it. */
+export async function prepareModerationNotices(
+  input: ModerationSideEffectInput,
+): Promise<ModerationNoticeDrafts> {
+  return {
+    target: await draft(targetNoticeArgs(input), prepareAccountModerationEmail),
+    verification: await draft(
+      verificationNoticeArgs(input),
+      prepareVerificationDecidedEmail,
+    ),
+    reporter: await draft(
+      reporterNoticeArgs(input),
+      prepareModerationReportOutcomeEmail,
+    ),
+  };
+}
+
 export async function applyTransactionalEffects(
   tx: Tx,
   input: ModerationSideEffectInput,
+  drafts: ModerationNoticeDrafts = {},
 ): Promise<TransactionalEffectResult> {
   const result = await applyActionEffects(tx, input);
   const stagedBells: StagedTrigger[] = [...(result.stagedBells ?? [])];
   const stagedEmails: StagedEmailBundleEntry[] = [
     ...(result.stagedEmails ?? []),
   ];
-  const statementReason = moderationStatementOfReasons({
-    actionType: input.actionType,
-    reportId: input.report.id,
-    reportReason: input.report.reason,
-  });
+  const statementReason = statementReasonFor(input);
+  const targetArgs = targetNoticeArgs(input);
+  const verificationArgs = verificationNoticeArgs(input);
 
   if (
     input.actionType === "CONTENT_REMOVED" ||
@@ -225,37 +333,26 @@ export async function applyTransactionalEffects(
       dedupeKey: `content-removed:${contentRemovedSuffix}`,
     });
     if (contentRemovedBell) stagedBells.push(contentRemovedBell);
-    const contentRemovedRows = await stageAccountModerationEmail(tx, {
-      userId: input.report.targetUserId,
-      kind: "CONTENT_REMOVED",
-      reason: statementReason,
-      supportUrl: "/support",
-    });
-    stagedEmails.push({
-      rows: contentRemovedRows,
-      emailType: "CONTENT_REMOVED_NOTICE",
-    });
-  } else if (input.actionType === "WARNING_ISSUED") {
-    const warningRows = await stageAccountModerationEmail(tx, {
-      userId: input.report.targetUserId,
-      kind: "MODERATION_WARNING",
-      reason: statementReason,
-      supportUrl: "/support",
-    });
-    stagedEmails.push({
-      rows: warningRows,
-      emailType: "MODERATION_WARNING",
-    });
-  } else if (input.actionType === "PROFILE_UNVERIFIED") {
-    const unverifiedEmail = await stageVerificationDecidedEmail(
-      {
-        userId: input.report.targetUserId,
-        verificationId: `moderation:${input.report.id}`,
-        status: "REJECTED",
-        reason: statementReason,
-        dashboardUrl: goHref("expert", "settings"),
-      },
+  }
+  if (targetArgs) {
+    const targetRows = await stageAccountModerationEmail(
       tx,
+      targetArgs,
+      drafts.target,
+    );
+    stagedEmails.push({
+      rows: targetRows,
+      emailType:
+        targetArgs.kind === "CONTENT_REMOVED"
+          ? "CONTENT_REMOVED_NOTICE"
+          : "MODERATION_WARNING",
+    });
+  }
+  if (verificationArgs) {
+    const unverifiedEmail = await stageVerificationDecidedEmail(
+      tx,
+      verificationArgs,
+      drafts.verification,
     );
     stagedEmails.push({
       rows: unverifiedEmail.list,
@@ -267,18 +364,13 @@ export async function applyTransactionalEffects(
   if (!reporterIsNotifiedExpert(input, result)) {
     const outcomeBell = await stageReporterDispositionBell(tx, input);
     if (outcomeBell) stagedBells.push(outcomeBell);
-    if (input.report.reportedById) {
-      const outcomeRows = await stageModerationReportOutcomeEmail(tx, {
-        reporterUserId: input.report.reportedById,
-        reportId: input.report.id,
-        reference: formatReportReference(input.report.id),
-        ...reportOutcomeCopy(
-          input.actionType,
-          input.report.id,
-          input.report.reason,
-        ),
-        dashboardUrl: goHref("auto", "support/reports"),
-      });
+    const reporterArgs = reporterNoticeArgs(input);
+    if (reporterArgs) {
+      const outcomeRows = await stageModerationReportOutcomeEmail(
+        tx,
+        reporterArgs,
+        drafts.reporter,
+      );
       stagedEmails.push({
         rows: outcomeRows,
         emailType: "MODERATION_REPORT_OUTCOME",
@@ -303,7 +395,7 @@ async function applyActionEffects(
     case "USER_BANNED":
       return banOrSuspendUser(tx, input);
     case "PROFILE_UNVERIFIED":
-      return unverifyProfiles(tx, report.targetUserId);
+      return unverifyProfiles(tx, input);
     case "CONTENT_REMOVED":
       if (report.type !== "REVIEW") return {};
       return softDeleteReview(tx, report.reviewId);
@@ -329,7 +421,7 @@ async function banOrSuspendUser(
   tx: Tx,
   input: ModerationSideEffectInput,
 ): Promise<TransactionalEffectResult> {
-  const { actionType, report, notes, suspensionDays } = input;
+  const { actionType, report, notes, suspensionDays, staffUserId } = input;
   const banExpires =
     actionType === "USER_SUSPENDED"
       ? new Date(Date.now() + (suspensionDays ?? 7) * 86_400_000)
@@ -363,14 +455,13 @@ async function banOrSuspendUser(
     if (earningsHeld !== undefined) result.earningsHeld = earningsHeld;
   }
 
-  // #1580 C-P0-4 — a moderated account otherwise stays an ACCEPTED collaborator
-  // in every split, roster and recording; the flip is shared with erasure.
-  const collaborationsRemoved = await removeCollaboratorStanding(
-    tx,
-    report.targetUserId,
-  );
-  if (collaborationsRemoved.length > 0) {
-    result.collaborationsRemoved = collaborationsRemoved;
+  // A ban is permanent, so it ends every collaboration. A suspension has an
+  // end date: the account cannot sign in meanwhile and keeps its place.
+  if (actionType === "USER_BANNED") {
+    Object.assign(
+      result,
+      await endCollaborationsAsModeration(tx, report.targetUserId, staffUserId),
+    );
   }
   return result;
 }
@@ -382,15 +473,18 @@ async function holdBannedConsultantEarnings(
   tx: Tx,
   targetUserId: string,
 ): Promise<number | undefined> {
-  const target = await tx.user.findUnique({
-    where: { id: targetUserId },
-    select: { consultantProfileId: true },
-  });
-  if (!target?.consultantProfileId) return undefined;
+  const target = await tx.user
+    .findUnique({
+      where: { id: targetUserId },
+      select: PERSONA_PROFILE_SELECT,
+      relationLoadStrategy: "join",
+    })
+    .then((row) => row && { ...row, ...personaProfileIds(row) });
+  if (!target?.expertProfileId) return undefined;
 
-  const holdable = await tx.consultantEarnings.findMany({
+  const holdable = await tx.expertEarnings.findMany({
     where: {
-      consultantProfileId: target.consultantProfileId,
+      expertProfileId: target.expertProfileId,
       status: { in: [...HOLDABLE_EARNING_STATUSES, EarningStatus.HELD] },
     },
     select: { id: true },
@@ -404,17 +498,63 @@ async function holdBannedConsultantEarnings(
   return placed.length;
 }
 
-async function unverifyProfiles(
+/**
+ * Ends the user's collaborations; returns the plans whose team they were on
+ * and the seat holders' emails owed for a co-presenter among them.
+ */
+async function endCollaborationsAsModeration(
   tx: Tx,
   targetUserId: string,
+  staffUserId: string,
+): Promise<
+  Pick<TransactionalEffectResult, "collaborationsRemoved" | "owedCohostEmails">
+> {
+  const ended = await endCollaborationsForUser(tx, targetUserId, {
+    endedByUserId: staffUserId,
+  });
+  const teams = ended.filter((e) => e.wasOnTeam).map((e) => e.ref);
+  const owed = ended.flatMap((e) => e.notices.learnerEmails ?? []);
+  return {
+    ...(teams.length > 0 ? { collaborationsRemoved: teams } : {}),
+    ...(owed.length > 0 ? { owedCohostEmails: owed } : {}),
+  };
+}
+
+async function unverifyProfiles(
+  tx: Tx,
+  input: ModerationSideEffectInput,
 ): Promise<TransactionalEffectResult> {
+  const targetUserId = input.report.targetUserId;
+  const { staffUserId } = input;
   // Both fields: explore + the booking gate filter on verificationStatus,
   // while isVerified is the projected display flag.
-  const updated = await tx.consultantProfile.updateMany({
+  const updated = await tx.expertProfile.updateManyAndReturn({
     where: { userId: targetUserId },
     data: { isVerified: false, verificationStatus: "REJECTED" },
+    select: { id: true },
   });
-  return { profilesUnverified: updated.count };
+  const profileId = updated[0]?.id;
+  // Only a verified expert holds a place on a team. Their unpaid sales end in
+  // phase 2, once this profile write has committed and every sale writer sees it;
+  // the action row owes that ending from this commit on, so the sweep finds it.
+  const owed = profileId
+    ? {
+        unverifiedConsultantProfileId: profileId,
+        unpaidSales: "failed" as const,
+        unpaidSalesAttempts: 0,
+      }
+    : {};
+  if (profileId && input.actionId) {
+    await tx.moderationAction.update({
+      where: { id: input.actionId },
+      data: { sideEffects: owed },
+    });
+  }
+  return {
+    profilesUnverified: updated.length,
+    ...owed,
+    ...(await endCollaborationsAsModeration(tx, targetUserId, staffUserId)),
+  };
 }
 
 async function softDeleteReview(
@@ -422,9 +562,9 @@ async function softDeleteReview(
   reviewId: string | null,
 ): Promise<TransactionalEffectResult> {
   if (!reviewId) return {};
-  const review = await tx.consultantReview.findUnique({
+  const review = await tx.expertReview.findUnique({
     where: { id: reviewId },
-    select: { consultantProfileId: true, deletedAt: true, removedBy: true },
+    select: { expertProfileId: true, deletedAt: true, removedBy: true },
   });
   if (!review) return {};
   // Already taken down by moderation: nothing to do. An AUTHOR's withdrawal is
@@ -433,16 +573,16 @@ async function softDeleteReview(
   // and reason are the report's ModerationAction row (#1562).
   if (review.deletedAt && review.removedBy === "MODERATION") return {};
   // CAS'd in the WHERE rather than trusting the read above.
-  const removed = await tx.consultantReview.updateMany({
+  const removed = await tx.expertReview.updateMany({
     where: { id: reviewId, OR: [{ deletedAt: null }, { removedBy: "AUTHOR" }] },
     data: { deletedAt: new Date(), removedBy: "MODERATION" },
   });
   if (removed.count === 0) return {};
   // #705 — one implementation of the rating rule, never an inlined `_avg`.
-  await recomputeConsultantRating(tx, review.consultantProfileId);
+  await recomputeConsultantRating(tx, review.expertProfileId);
   return {
     reviewRemoved: true,
-    reviewRemovedConsultantProfileId: review.consultantProfileId,
+    reviewRemovedConsultantProfileId: review.expertProfileId,
   };
 }
 
@@ -452,11 +592,11 @@ async function excludeReviewFromAggregate(
 ): Promise<TransactionalEffectResult> {
   const { reviewId } = report;
   if (!reviewId) return {};
-  const review = await tx.consultantReview.findUnique({
+  const review = await tx.expertReview.findUnique({
     where: { id: reviewId },
     select: {
-      consultantProfileId: true,
-      consultantProfile: { select: { userId: true } },
+      expertProfileId: true,
+      expertProfile: { select: { userId: true } },
     },
   });
   if (!review) {
@@ -465,7 +605,7 @@ async function excludeReviewFromAggregate(
       { httpStatus: 409 },
     );
   }
-  const updated = await tx.consultantReview.updateMany({
+  const updated = await tx.expertReview.updateMany({
     where: {
       id: reviewId,
       excludedFromAggregateAt: null,
@@ -479,8 +619,8 @@ async function excludeReviewFromAggregate(
       { httpStatus: 409 },
     );
   }
-  await recomputeConsultantRating(tx, review.consultantProfileId);
-  const expertUserId = review.consultantProfile.userId;
+  await recomputeConsultantRating(tx, review.expertProfileId);
+  const expertUserId = review.expertProfile.userId;
   const statementReason = moderationStatementOfReasons({
     actionType: "REVIEW_EXCLUDED_FROM_AGGREGATE",
     reportId: report.id,
@@ -506,7 +646,7 @@ async function excludeReviewFromAggregate(
   });
   return {
     reviewExcludedFromAggregate: true,
-    reviewRemovedConsultantProfileId: review.consultantProfileId,
+    reviewRemovedConsultantProfileId: review.expertProfileId,
     expertUserId,
     stagedBells: excludedBell ? [excludedBell] : [],
     stagedEmails: [
@@ -540,7 +680,11 @@ export async function applyBestEffortEffects(
   transactional: TransactionalEffectResult,
 ): Promise<SideEffectSummary> {
   const { actionType } = input;
-  const { stagedSessionEnds = [], ...committed } = transactional;
+  const {
+    stagedSessionEnds = [],
+    owedCohostEmails = [],
+    ...committed
+  } = transactional;
   // The ban or suspension has committed; a failed log write cannot undo it.
   await stampSessionEnds(stagedSessionEnds);
   const summary: SideEffectSummary = {
@@ -564,11 +708,66 @@ export async function applyBestEffortEffects(
       errors,
     );
   }
+  if (owedCohostEmails.length > 0) {
+    await sendOwedCohostEmails(
+      owedCohostEmails,
+      "moderation.collaborationsRemoved",
+    );
+  }
+
+  if (transactional.unverifiedConsultantProfileId) {
+    await runUnpaidSalesEnding(
+      transactional.unverifiedConsultantProfileId,
+      input.staffUserId,
+      summary,
+      errors,
+    );
+  }
 
   await runNotification(input, transactional, summary, errors);
 
   if (errors.length > 0) summary.errors = errors;
   return summary;
+}
+
+// Stop new, honour booked: the rejected expert's unpaid sales end; paid ones stay.
+async function runUnpaidSalesEnding(
+  consultantProfileId: string,
+  staffUserId: string,
+  summary: SideEffectSummary,
+  errors: string[],
+): Promise<void> {
+  try {
+    // Lazy: the booking and gateway graph loads only for a reject.
+    const { endUnverifiedExpertSales } =
+      await import("@/lib/booking/unverified-expert-notices");
+    const outcome = await endUnverifiedExpertSales({
+      expertProfileId: consultantProfileId,
+      actorUserId: staffUserId,
+    });
+    summary.payLinksClosed = outcome.payLinksClosed;
+    summary.requestsDeclined = outcome.requestsDeclined;
+    summary.trialHoldsReleased = outcome.trialHoldsReleased;
+    summary.seatsReleased = outcome.seatsReleased;
+    summary.salesKept = outcome.salesKept;
+    summary.stagedBells?.push(...outcome.bells);
+    summary.stagedEmails?.push(...outcome.emails);
+    summary.unpaidSalesAttempts = 1;
+    if (outcome.skipped) {
+      summary.unpaidSales = "skipped";
+    } else if (outcome.complete) {
+      summary.unpaidSales = "ok";
+    } else {
+      // Orders left unread for time: the retry sweep ends the rest.
+      summary.unpaidSales = "failed";
+      errors.push("unpaidSales: orders left unread for time");
+    }
+  } catch (error) {
+    summary.unpaidSales = "failed";
+    summary.unpaidSalesAttempts = 1;
+    errors.push(`unpaidSales: ${errMsg(error)}`);
+    captureModerationError(error);
+  }
 }
 
 async function runBulkCancellations(
@@ -588,35 +787,26 @@ async function runBulkCancellations(
   }
 }
 
-// #1580 C-P0-4 — the Stream side of the rows phase 1 moved to REMOVED. The ban
-// notification already went out, so the per-plan removal Novu is skipped.
+// The Stream side of the collaborations phase 1 ended. Their transaction wrote
+// each revocation, so whatever this attempt leaves the revocation sweep finishes.
+// A failure stays queued for the sweep and never stops the steps after it.
 async function runCollaboratorRevocations(
   targetUserId: string,
-  plans: CollaborationRef[],
+  plans: PlanRef[],
   summary: SideEffectSummary,
   errors: string[],
 ): Promise<void> {
-  const failed: string[] = [];
-  // Lazy: a static import would pull the auth + email graph into every action.
-  const { revokeCollaboratorAccess } =
-    await import("@/lib/collaborators/service");
-  for (const { planType, planId } of plans) {
-    try {
-      const { success } = await revokeCollaboratorAccess(
-        planType,
-        planId,
-        targetUserId,
-        { notify: false },
-      );
-      if (!success) failed.push(`${planType}:${planId}`);
-    } catch (error) {
-      failed.push(`${planType}:${planId}`);
-      captureModerationError(error);
-    }
-  }
-  summary.collaboratorRevocation = failed.length === 0 ? "ok" : "failed";
-  if (failed.length > 0) {
-    errors.push(`collaborator-revoke: ${failed.join(", ")}`);
+  try {
+    // Lazy: a static import would pull the Stream graph into every action.
+    const { revokeCollaboratorAccess } =
+      await import("@/lib/stream/access-revocation");
+    for (const ref of plans) await revokeCollaboratorAccess(ref, targetUserId);
+    summary.collaboratorRevocation = "ok";
+  } catch (error) {
+    summary.collaboratorRevocation = "failed";
+    summary.collaboratorRevocationAttempts = 1;
+    errors.push(`collaborator-revoke: ${errMsg(error)}`);
+    captureModerationError(error);
   }
 }
 
@@ -747,12 +937,9 @@ export async function persistActionSideEffects(
   try {
     await write();
   } catch (first) {
-    // #1270 review — this row IS the outbox. `retry-moderation-enforcement`
-    // selects on `sideEffects.stream === "failed"`, so losing this write does
-    // not merely lose a status field: it loses the queue entry, and a ban that
-    // never reached Stream is then never retried and never surfaced. Swallowing
-    // it, as this used to, made the one durable record of an unlanded
-    // enforcement the most disposable thing in the flow.
+    // This row IS the outbox: `drain-vendor-revocations` selects on
+    // `sideEffects.stream === "failed"`, so a lost write loses the queue entry
+    // and a ban that never reached Stream is never retried or surfaced.
     captureModerationError(first);
     try {
       await write();

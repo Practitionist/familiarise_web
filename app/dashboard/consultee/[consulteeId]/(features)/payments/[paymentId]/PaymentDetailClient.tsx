@@ -9,10 +9,11 @@ import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { toneBadge } from "@/lib/dashboard/money-state";
 import { caseKeyOf } from "@/lib/support/case-key";
-import { paymentLegLabel } from "@/lib/labels/payment-leg-labels";
+import { formatFundingBreakdown } from "@/lib/appointments/payment-display";
 import { humanizeEnum, toneTextClass } from "@/lib/ui/tone";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import type { ConsulteePaymentDetail } from "@/lib/data/consultee-payment-detail";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const DATE_TIME = new Intl.DateTimeFormat("en-IN", {
   day: "numeric",
@@ -26,17 +27,21 @@ const formatWhen = (value: Date | string) => DATE_TIME.format(new Date(value));
 
 type Money = (paise: number) => string;
 
+// An expired gateway order can still capture late; only one never minted provably charged nothing.
+const neverCharged = (detail: ConsulteePaymentDetail) =>
+  detail.row.status === "EXPIRED" && !detail.gatewayOrderMinted;
+
 function chargeFacts(detail: ConsulteePaymentDetail, money: Money) {
   const { row, moneyState } = detail;
   return [
     ...(detail.showAmount && moneyState.state !== "SPONSORED"
       ? [
           {
-            label: "Amount",
-            value: money(row.amount),
+            label: neverCharged(detail) ? "Would have been" : "Amount",
+            value: money(row.amountPaise),
             hint:
-              row.taxAmount > 0
-                ? `Includes ${money(row.taxAmount)} GST`
+              row.taxAmountPaise > 0
+                ? `Includes ${money(row.taxAmountPaise)} GST`
                 : undefined,
           },
         ]
@@ -45,20 +50,35 @@ function chargeFacts(detail: ConsulteePaymentDetail, money: Money) {
       label: detail.coPays.length > 1 ? `Your share ${i + 1}` : "Your share",
       value: formatCurrencyAmount(c.amountPaise, c.currency),
     })),
-    ...(detail.showAmount && detail.legs.length > 1
+    ...(detail.showAmount &&
+    row.status === "SUCCEEDED" &&
+    row.fundingBreakdown.length > 1
       ? [
           {
             label: "Paid with",
-            value: detail.legs
-              .map(
-                (l) => `${paymentLegLabel(l.source)} ${money(l.amountPaise)}`,
-              )
-              .join(" · "),
+            value: formatFundingBreakdown(row.fundingBreakdown, row.currency),
           },
         ]
       : []),
     ...(row.discount
-      ? [{ label: "Discount", value: `Code ${row.discount.code}` }]
+      ? [
+          {
+            label: "Discount",
+            value:
+              detail.showAmount && row.discountBreakdown.codeDiscountPaise > 0
+                ? `Code ${row.discount.code} · \u2212${money(row.discountBreakdown.codeDiscountPaise)}`
+                : `Code ${row.discount.code}`,
+          },
+        ]
+      : []),
+    ...(detail.showAmount && row.discountBreakdown.welcomeDiscountPaise > 0
+      ? [
+          {
+            label: "Welcome discount",
+            value: `\u2212${money(row.discountBreakdown.welcomeDiscountPaise)}`,
+            hint: "Your referral welcome discount, taken off before GST",
+          },
+        ]
       : []),
     ...(row.refundedPaise > 0 && detail.showAmount
       ? [{ label: "Refunded", value: money(row.refundedPaise) }]
@@ -94,7 +114,8 @@ function chargeDocuments(detail: ConsulteePaymentDetail) {
 /**
  * "What happened to this charge?": the money line and its facts,
  * the refund timeline with arrival times, every document for it, and the
- * same "Problem with this charge" door the appointment page has.
+ * same "Problem with this charge" door the appointment page has, offered only
+ * when money was taken or may have been.
  */
 export function PaymentDetailClient({
   consulteeId,
@@ -108,10 +129,14 @@ export function PaymentDetailClient({
   // charge with no booking goes to the Platform tab's request form.
   const helpHref = row.appointmentId
     ? `${basePath}/support/requests/${caseKeyOf({ kind: "booking", id: row.appointmentId })}?intent=PAYMENT_STATUS`
-    : `${basePath}/support?view=platform`;
+    : `${basePath}/support?context=platform`;
 
   const facts = chargeFacts(detail, money);
+  const nothingCharged =
+    moneyState.state === "FREE" ||
+    (neverCharged(detail) && detail.creditHeldPaise === 0);
   const taxDocsPending =
+    !detail.gstUnregistered &&
     !detail.taxDocumentsAvailable &&
     (detail.invoicePdfHref !== null ||
       detail.creditNotes.length > 0 ||
@@ -123,7 +148,9 @@ export function PaymentDetailClient({
       <PageHeader
         back={{ href: `${basePath}/payments?tab=history`, label: "Billing" }}
         title={row.planTitle}
-        description={moneyState.line}
+        description={
+          moneyState.line === moneyState.label ? undefined : moneyState.line
+        }
         meta={
           <StatusBadge
             {...toneBadge(moneyState.tone, moneyState.label)}
@@ -131,12 +158,14 @@ export function PaymentDetailClient({
           />
         }
         actions={
-          <Button variant="outline" size="sm" asChild>
-            <Link href={helpHref}>
-              <LifeBuoy className="mr-1.5 h-4 w-4" />
-              Problem with this charge
-            </Link>
-          </Button>
+          nothingCharged ? undefined : (
+            <Button variant="outline" size="sm" asChild>
+              <Link href={helpHref}>
+                <LifeBuoy className="mr-1.5 h-4 w-4" />
+                Problem with this charge
+              </Link>
+            </Button>
+          )
         }
       />
 
@@ -156,7 +185,10 @@ export function PaymentDetailClient({
               <li key={refund.id} className="space-y-1 py-3 text-sm first:pt-0">
                 <div className="flex items-center justify-between gap-3">
                   <span className="font-medium text-foreground">
-                    {formatCurrencyAmount(refund.amountPaise, refund.currency)}
+                    {formatCurrencyAmount(
+                      refund.amountPaise,
+                      SETTLEMENT_CURRENCY,
+                    )}
                   </span>
                   <span className="text-muted-foreground">
                     {humanizeEnum(refund.status)}
@@ -211,8 +243,15 @@ export function PaymentDetailClient({
             is ready.
           </p>
         )}
+        {detail.gstUnregistered && row.status === "SUCCEEDED" && (
+          <p className="mb-2 text-sm text-muted-foreground">
+            No GST was charged on this payment, so it has a receipt rather than
+            a tax invoice.
+          </p>
+        )}
         {documents.length === 0 ? (
-          !taxDocsPending && (
+          !taxDocsPending &&
+          !detail.gstUnregistered && (
             <p className="text-sm text-muted-foreground">
               No documents for this charge yet. A tax invoice is issued once a
               payment goes through.

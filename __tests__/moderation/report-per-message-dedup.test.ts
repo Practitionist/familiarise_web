@@ -63,10 +63,12 @@ jest.mock("../../lib/prisma", () => ({
       create: (...args: unknown[]) => mockCreate(...args),
     },
     user: { findUnique: jest.fn(async () => ({ id: "target" })) },
-    consultantReview: {
+    expertReview: {
       findFirst: (...args: unknown[]) => mockReview(...args),
     },
-    membership: { findFirst: (...args: unknown[]) => mockMembership(...args) },
+    orgMembership: {
+      findFirst: (...args: unknown[]) => mockMembership(...args),
+    },
   },
 }));
 
@@ -103,8 +105,8 @@ beforeEach(() => {
   mockQueryChannels.mockResolvedValue([{ data: {} }]);
   mockReview.mockResolvedValue({
     reviewDescription: "Review snapshot",
-    consultantProfile: { userId: "reporter" },
-    consulteeProfile: { userId: "target" },
+    expertProfile: { userId: "reporter" },
+    learnerProfile: { userId: "target" },
     appointment: { organizationId: null },
   });
   mockMembership.mockResolvedValue(null);

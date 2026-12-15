@@ -12,7 +12,10 @@ interface InboxCountsResponse {
 async function fetchRequestsCount(
   consultantProfileId: string,
 ): Promise<number> {
-  const params = new URLSearchParams({ consultantProfileId, countsOnly: "1" });
+  const params = new URLSearchParams({
+    expertProfileId: consultantProfileId,
+    countsOnly: "1",
+  });
   const res = await fetch(`/api/bookings/inbox?${params.toString()}`);
   if (!res.ok) throw new Error("Failed to load request counts");
   const body = (await res.json()) as InboxCountsResponse;

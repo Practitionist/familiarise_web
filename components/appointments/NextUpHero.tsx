@@ -2,10 +2,8 @@
 
 import { motion } from "framer-motion";
 import { CalendarCheck } from "lucide-react";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
-import { eventUnionStatusBadge } from "@/lib/appointments/status";
-import { getProximityLabel } from "@/lib/appointments/occurrences";
+import { appointmentStatusChip } from "@/lib/appointments/occurrences";
 import type { AppointmentActionAdapter } from "@/lib/appointments/adapter";
 import type { AppointmentVM } from "@/lib/appointments/view-model";
 import {
@@ -16,10 +14,13 @@ import {
 import { CountdownBadge } from "./CountdownBadge";
 import { RowPrimaryAction } from "./RowPrimaryAction";
 import { KIND_LABEL } from "./AppointmentRow";
+import { CounterpartAvatar } from "./CounterpartAvatar";
 
 export interface HeroStat {
   label: string;
   value: number | string;
+  /** Opens the tab the count belongs to. */
+  onSelect?: () => void;
 }
 
 interface NextUpHeroProps {
@@ -30,15 +31,6 @@ interface NextUpHeroProps {
   viewerZone: ViewerZone;
   stats: HeroStat[];
   onOpen?: (vm: AppointmentVM) => void;
-}
-
-function initials(name: string): string {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase())
-    .join("");
 }
 
 export function NextUpHero({
@@ -63,7 +55,6 @@ export function NextUpHero({
   const anchorSession = vm.nextAt
     ? vm.occurrences.find((s) => s.startsAt.getTime() === vm.nextAt?.getTime())
     : undefined;
-  const proximity = getProximityLabel(vm.nextAt);
 
   return (
     <motion.div
@@ -78,15 +69,11 @@ export function NextUpHero({
             Next appointment
           </p>
           <div className="flex items-start gap-4">
-            <Avatar className="h-12 w-12 border border-border shrink-0">
-              <AvatarImage
-                src={vm.counterpart.image ?? undefined}
-                alt={vm.counterpart.name}
-              />
-              <AvatarFallback className="text-sm font-medium">
-                {initials(vm.counterpart.name) || "?"}
-              </AvatarFallback>
-            </Avatar>
+            <CounterpartAvatar
+              counterpart={vm.counterpart}
+              className="h-12 w-12 border border-border shrink-0"
+              fallbackClassName="text-sm font-medium"
+            />
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -99,11 +86,17 @@ export function NextUpHero({
                 <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground shrink-0">
                   {KIND_LABEL[vm.kind]}
                 </span>
-                <StatusBadge {...eventUnionStatusBadge(vm.status)} withDot size="sm" />
+                <StatusBadge
+                  {...appointmentStatusChip(vm, adapter.role)}
+                  withDot
+                  size="sm"
+                />
               </div>
-              <p className="text-sm text-muted-foreground mt-0.5 truncate">
-                with {vm.counterpart.name}
-              </p>
+              {!vm.counterpart.audience && (
+                <p className="text-sm text-muted-foreground mt-0.5 truncate">
+                  with {vm.counterpart.name}
+                </p>
+              )}
               {vm.nextAt && (
                 <div className="flex flex-wrap items-center gap-2 mt-2 text-sm">
                   <span className="font-medium text-foreground tabular-nums">
@@ -133,11 +126,6 @@ export function NextUpHero({
                     targetDate={vm.nextAt}
                     sessionEndDate={anchorSession?.endsAt ?? undefined}
                   />
-                  {proximity && (
-                    <span className="text-xs text-muted-foreground">
-                      {proximity}
-                    </span>
-                  )}
                 </div>
               )}
               <div className="mt-3">
@@ -169,28 +157,42 @@ function StatChips({
   if (stats.length === 0) return null;
   return (
     <>
-      {stats.map((stat) =>
-        vertical ? (
-          <div
-            key={stat.label}
-            className="flex-1 bg-card px-4 py-3 lg:py-0 lg:flex lg:flex-col lg:justify-center"
-          >
+      {stats.map((stat) => {
+        const body = vertical ? (
+          <>
             <p className="text-lg font-semibold text-foreground tabular-nums">
               {stat.value}
             </p>
             <p className="text-[11px] text-muted-foreground">{stat.label}</p>
-          </div>
+          </>
         ) : (
-          <div key={stat.label} className="text-right shrink-0 px-2">
+          <>
             <span className="text-sm font-semibold text-foreground tabular-nums mr-1">
               {stat.value}
             </span>
             <span className="text-[11px] text-muted-foreground">
               {stat.label}
             </span>
+          </>
+        );
+        const box = vertical
+          ? "flex-1 bg-card px-4 py-3 text-left lg:py-0 lg:flex lg:flex-col lg:justify-center"
+          : "text-right shrink-0 px-2";
+        return stat.onSelect ? (
+          <button
+            key={stat.label}
+            type="button"
+            onClick={stat.onSelect}
+            className={`${box} rounded-md hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
+          >
+            {body}
+          </button>
+        ) : (
+          <div key={stat.label} className={box}>
+            {body}
           </div>
-        ),
-      )}
+        );
+      })}
     </>
   );
 }

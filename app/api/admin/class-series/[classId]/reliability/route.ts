@@ -4,6 +4,7 @@ import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { reliabilityCorrelationId } from "@/lib/backoffice/class-series-read";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
+import { isReliabilityClear } from "@/lib/booking/reliability-flag";
 
 /**
  * #1771 K-6 — apply or clear the host-reliability flag: one more SystemEvent
@@ -22,9 +23,7 @@ export const POST = withOpsAction(
         orderBy: { createdAt: "desc" },
         select: { context: true },
       });
-      const active =
-        !!latest &&
-        (latest.context as { cleared?: unknown } | null)?.cleared !== true;
+      const active = !!latest && !isReliabilityClear(latest.context);
       if (active === (body.state === "apply")) {
         throw new OpsRefusal(
           "FLAG_UNCHANGED",

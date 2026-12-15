@@ -47,6 +47,78 @@ export function nextMonthStart(monthStart: Date): Date {
   );
 }
 
+/** The instant that begins the Indian financial year (1 April, IST) containing `now`. */
+export function istFinancialYearStart(now: Date = new Date()): Date {
+  const ist = new Date(now.getTime() + IST_OFFSET_MS);
+  const year =
+    ist.getUTCMonth() >= 3 ? ist.getUTCFullYear() : ist.getUTCFullYear() - 1;
+  return new Date(Date.UTC(year, 3, 1) - IST_OFFSET_MS);
+}
+
+/** The IST calendar date holding `now`, as `YYYY-MM-DD`. */
+export function istDateKey(now: Date = new Date()): string {
+  return new Date(now.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+/**
+ * The IST calendar date holding `now` as UTC midnight: the value Prisma reads
+ * from and writes to a calendar-day (`DATE`) column.
+ */
+export function istCalendarDay(now: Date = new Date()): Date {
+  return new Date(`${istDateKey(now)}T00:00:00.000Z`);
+}
+
+/** The Indian financial year holding `now`, labelled `2026-27`. */
+export function istFinancialYearLabel(now: Date = new Date()): string {
+  const start = new Date(istFinancialYearStart(now).getTime() + IST_OFFSET_MS);
+  const year = start.getUTCFullYear();
+  return `${year}-${String(year + 1).slice(2)}`;
+}
+
+const DATE_KEY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/**
+ * A filing date typed as `YYYY-MM-DD`, kept as that calendar day at UTC midnight;
+ * null when it is not a real date or falls after today in IST.
+ */
+export function istFilingDate(
+  value: string,
+  now: Date = new Date(),
+): Date | null {
+  const match = DATE_KEY.exec(value.trim());
+  if (!match) return null;
+  const [year, month, day] = match.slice(1).map(Number);
+  const filed = new Date(Date.UTC(year, month - 1, day));
+  // A day past the month's end rolls over; refuse it rather than move it.
+  if (filed.toISOString().slice(0, 10) !== value.trim()) return null;
+  return value.trim() <= istDateKey(now) ? filed : null;
+}
+
+/**
+ * 00:00 IST of a day typed as `YYYY-MM-DD`, the instant a date-only term starts
+ * or ends at; null when it is not a real date.
+ */
+export function istDayStartOfKey(dayKey: string): Date | null {
+  const match = DATE_KEY.exec(dayKey.trim());
+  if (!match) return null;
+  const [year, month, day] = match.slice(1).map(Number);
+  const start = new Date(Date.UTC(year, month - 1, day) - IST_OFFSET_MS);
+  return istDateKey(start) === dayKey.trim() ? start : null;
+}
+
+/** The IST calendar month holding `at`, as `YYYY-MM`. */
+export function istMonthKey(at: Date): string {
+  return istDateKey(at).slice(0, 7);
+}
+
+/** The last `count` IST calendar months ending with the one holding `now`, oldest first. */
+export function istMonthKeys(now: Date, count: number): string[] {
+  const [year, month] = istMonthKey(now).split("-").map(Number);
+  return Array.from({ length: count }, (_, i) =>
+    new Date(Date.UTC(year, month - count + i, 1)).toISOString().slice(0, 7),
+  );
+}
+
 /** The instant that begins the IST calendar month named by `YYYY-MM`. */
 export function istMonthStart(period: string): Date {
   const [year, month] = period.split("-").map(Number);

@@ -21,12 +21,15 @@ export interface AppointmentForOverlapMeta {
     consultationPlan?: { title?: string | null } | null;
     requestedBy?: { user?: { name?: string | null } | null } | null;
   } | null;
-  subscription?: {
-    subscriptionPlan?: { title?: string | null } | null;
+  mentorship?: {
+    mentorshipPlan?: { title?: string | null } | null;
     requestedBy?: { user?: { name?: string | null } | null } | null;
   } | null;
   webinar?: { webinarPlan?: { title?: string | null } | null } | null;
   class?: { classPlan?: { title?: string | null } | null } | null;
+  trial?: {
+    learnerProfile?: { user?: { name?: string | null } | null } | null;
+  } | null;
 }
 
 export function extractOverlapTitleAndParticipant(
@@ -38,15 +41,20 @@ export function extractOverlapTitleAndParticipant(
         title: appt.consultation?.consultationPlan?.title || "Consultation",
         with: appt.consultation?.requestedBy?.user?.name || undefined,
       };
-    case "SUBSCRIPTION":
+    case "MENTORSHIP":
       return {
-        title: appt.subscription?.subscriptionPlan?.title || "Subscription",
-        with: appt.subscription?.requestedBy?.user?.name || undefined,
+        title: appt.mentorship?.mentorshipPlan?.title || "Subscription",
+        with: appt.mentorship?.requestedBy?.user?.name || undefined,
       };
     case "WEBINAR":
       return { title: appt.webinar?.webinarPlan?.title || "Webinar" };
     case "CLASS":
       return { title: appt.class?.classPlan?.title || "Class" };
+    case "TRIAL":
+      return {
+        title: "Trial session",
+        with: appt.trial?.learnerProfile?.user?.name || undefined,
+      };
     default:
       return { title: appt.appointmentType || "Unknown" };
   }

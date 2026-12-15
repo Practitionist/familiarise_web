@@ -1,4 +1,4 @@
-import { isOperatorRole } from "@/lib/auth/operator-session-policy";
+import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 
 /**
  * Session lifetime policy, applied by the session create/update database
@@ -46,7 +46,7 @@ export function sessionMaxAgeMs(
   user: LifetimeUser | null | undefined,
   { ssoEnforced }: { ssoEnforced: boolean },
 ): number | null {
-  if (isOperatorRole(user?.role)) {
+  if (isBackofficeRole(user?.role)) {
     return user?.twoFactorEnabled === true
       ? OPERATOR_SESSION_MAX_AGE_MS
       : UNENROLLED_OPERATOR_SESSION_MAX_AGE_MS;
@@ -111,7 +111,7 @@ export function refreshSessionLifetime(
 ): RefreshDecision {
   const createdAt = new Date(current.createdAt).getTime();
   let maxAgeMs: number | null;
-  if (isOperatorRole(user.role)) {
+  if (isBackofficeRole(user.role)) {
     const idleMs = now.getTime() - new Date(current.updatedAt).getTime();
     if (idleMs >= OPERATOR_IDLE_TIMEOUT_MS) return { kind: "end" };
     maxAgeMs = sessionMaxAgeMs(user, { ssoEnforced: false });

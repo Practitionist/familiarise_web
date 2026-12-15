@@ -10,10 +10,10 @@ Netlify distinguishes legacy request billing from credit-based compute and web-r
 
 ## 1.1 What the bill is made of (legacy Pro)
 
-MEASURED from receipts (team `teetangh`, invoices CFJUKK-00015 to CFJUKK-00020):
+MEASURED from receipts and usage (what we pay: value kept in Notion (Familiarise / Finance and Pricing / Vendors & Spend); the plan and seat triggers are rows in Familiarise / Finance and Pricing / Finance Lever Register):
 
-- $19 per member per month. A second member (a Developer) was added on 2026-10-05 and billed $18.39 prorated; the next bill is about $63 if invocations stay above 125,000.
-- Function invocations of the `familiarise` site by billing period: May 24,804; June 48,552; August 75,897; September 4 to October 3 282,162. Crossing the 125,000-per-site tier adds a flat $25 (125,000 to 2,000,000), which is why the 2026-10-06 bill was $44.
+- $19 per member per month (public legacy Pro price). The seat count and the resulting bill: value kept in Notion (Familiarise / Finance and Pricing / Vendors & Spend).
+- Function invocations of the `familiarise` site by billing period: May 24,804; June 48,552; August 75,897; September 4 to October 3 282,162. Crossing the 125,000-per-site tier adds a flat $25 (125,000 to 2,000,000).
 - Nothing else is close: bandwidth 1.29, 1.60, 8.26 and 8.36 GB against 1 TB; edge function invocations 52,000 rising to 284,000 against 2,000,000 free; build minutes up to 9,777 of 25,000. Invocations are the only meter that has crossed a line.
 
 DOCS (Netlify support ticket #1112198, 2026-09-17, and [legacy plans](https://docs.netlify.com/manage/accounts-and-billing/billing/billing-for-legacy-plans/legacy-pricing-plans/)):
@@ -22,7 +22,7 @@ DOCS (Netlify support ticket #1112198, 2026-09-17, and [legacy plans](https://do
 - A cold-start stall bills as duration: 28 seconds at 1,024 MB is about 28 GB-seconds against the 1,000 GB-hour allowance.
 - Legacy Pro has no hard spend cap, only usage alerts at 50, 75, 90 and 100 percent. Overage above 2,000,000 invocations is billed per 500,000.
 
-The ticker used to be the largest controllable source: MEASURED about 94,850 invocations a month on `dev` (8,640 ticks plus 86,210 target calls) plus 8,640 slot-claim calls, with 99.8 percent of runs in a 7-day window processing zero items. After the skip-idle change (ESTIMATE, `docs/decisions/2026-11-01-ticker-skip-idle-targets.md`) the idle state is about 22,450 a month plus one call per due tick that has work. Every new job must declare an idle probe or an `alwaysRun` reason (`lib/cron/cleanup-registry.ts`); a job that always runs is a permanent monthly invocation cost.
+The ticker used to be the largest controllable source: MEASURED about 94,850 invocations a month on `dev` (8,640 ticks plus 86,210 target calls) plus 8,640 slot-claim calls, with 99.8 percent of runs in a 7-day window processing zero items. After the skip-idle change the estimate was about 22,450 a month (`docs/decisions/2026-11-01-ticker-skip-idle-targets.md`); MEASURED on 2026-11-03/04 (10-minute `netlify logs` windows on the published deploy): about 57,000 a month, made of about 11,100 ticks, 11,200 slot-claim calls, 33,800 target calls and about 2,000 streak reads. Two causes keep it above the estimate: eight probed jobs whose probe almost never reports idle (about 16,000 calls a month that process zero items), and Netlify firing about 29 percent of five-minute slots twice since 2026-11-02 (the Postgres claim stands the duplicate down, but each still costs two invocations). Both are tracked in #2613. For the whole site the run rate was about 195,000 a month (about 71,000 from deploy previews and the `dev` branch deploy, 57,000 ticker, 29,000 external pollers, 39,000 other production traffic), which exceeded the 125,000 included and cost one $25 step (covering up to 2,000,000) on invoice CFJUKK-00022 (2026-11-04). Middleware runs as an Edge Function, a separate meter, so editing the matcher does not reduce function invocations. Every new job must declare an idle probe or an `alwaysRun` reason (`lib/cron/cleanup-registry.ts`); a job that always runs is a permanent monthly invocation cost.
 
 Better Stack checks `familiarisenow.com` and `/api/health` every 3 minutes (`docs/maintenance/00-betterstack-setup.md`). The homepage is ISR (`revalidate = 3600` in `app/page.tsx`) and served from the CDN, so its check is not a function invocation; the `/api/health` check is, at about 14,400 a month per checking region. The owner decided on 2026-11-01 to keep both monitors unchanged.
 
@@ -33,8 +33,7 @@ DOCS ([pricing](https://www.netlify.com/pricing/), [how credits work](https://do
 - Pro is $20 flat with 3,000 credits and unlimited members. Packs are 1,500 credits for $10; auto-recharge is off by default; free-plan sites pause when credits run out.
 - Costs: a production deploy 15 credits; Deploy Previews and branch deploys free; compute 10 credits per GB-hour (Serverless, Scheduled and Background Functions; Edge Functions do not count); web requests 2 credits per 10,000; bandwidth 20 credits per GB; forms free.
 - The switch is permanent: "You cannot revert to a Legacy plan from a Credit-based plan."
-- ESTIMATE at our usage: about 1,000 to 1,300 credits a month.
-- Status: an email asking Netlify support to confirm region pinning, Background Functions and seats before switching was drafted on 2026-11-01 and is not yet sent. Do not recommend the switch as decided.
+- Our usage estimate in credits and the status of the support email are kept in Notion (Familiarise / Finance and Pricing / Vendors & Spend). Do not recommend the switch as decided.
 
 ## 2. What causes surprise bills or outages
 
@@ -50,7 +49,7 @@ DOCS ([pricing](https://www.netlify.com/pricing/), [how credits work](https://do
 - `next.config.mjs` sets `experimental.preloadEntriesOnStart: false` and `experimental.appDocumentPreloading: false`; turning either on makes `NextNodeServer` load route entries on every cold container (20 to 34 s of GB-seconds and 504 timeouts). `__tests__/lib/next-config-preload.test.ts` pins this.
 - A prior memory increase did not resolve the entry-preloading stall. Changing allocation needs new latency measurements and account-specific pricing; usage growth alone does not establish the invoice delta.
 - `app/page.tsx` uses `revalidate = 3600`, not `force-dynamic`, so the CDN serves marketing traffic.
-- Cacheable global polling endpoints must send CDN `Cache-Control`: `app/api/announcements/route.ts` sends `public, s-maxage=60, stale-while-revalidate=300`; `app/api/health/route.ts` sends `public, s-maxage=30, stale-while-revalidate=60` when healthy and `no-store` otherwise; `app/api/cookie-preferences/route.ts` now answers `private, no-store` for every caller, so it is a per-visitor function call (do not poll it from the root layout).
+- Cacheable global polling endpoints must send CDN `Cache-Control`: `app/api/announcements/route.ts` sends `public, s-maxage=60, stale-while-revalidate=300`; `app/api/health/route.ts` sends `public, s-maxage=30` (never served stale) when healthy and `no-store` otherwise, so its 503 reaches a monitor within 30 s.
 - Build tuning under `NETLIFY === "true"` in `next.config.mjs`: `staticGenerationMaxConcurrency: 2`, `cpus: 1`, `enablePrerenderSourceMaps: false`. They slow builds (more build minutes) to avoid exit 137; the tradeoff is accepted.
 - `netlify.toml` ignores deploy previews for Dependabot branches, which saves build minutes.
 - Preserve `netlify.toml` and `netlify/functions/cron-tick.mts` for standby compatibility when another host is adopted; operational standby readiness requires a deployed artifact and a drill.

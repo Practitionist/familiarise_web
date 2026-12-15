@@ -9,7 +9,12 @@ import {
 } from "@/lib/booking/cancellation-scope";
 import { resolveCancelActor } from "@/lib/booking/cancel-actor";
 import { cancelWindowRefusal } from "@/lib/booking/session-window";
-import { isRefusal } from "@/lib/errors/refusal";
+import { isRefusal, Refusal } from "@/lib/errors/refusal";
+import {
+  anySeatCarriesMoney,
+  pendingVoidCancelAction,
+  pendingVoidRefusal,
+} from "@/lib/booking/pending-void-gate";
 import {
   isSuspendedInFundingOrg,
   membershipSuspendedResponse,
@@ -19,19 +24,23 @@ import {
   classSeriesLedgers,
   quoteWholeEventRefunds,
 } from "@/lib/payments/operations/event-refunds";
-import { fundingRailForIntent } from "@/lib/payments/funding-rail";
+import {
+  fundingRailForIntent,
+  isPriceFreePayment,
+} from "@/lib/payments/funding-rail";
 import { quoteBookingRefund } from "@/lib/payments/operations/cancellation-policy";
 import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-return";
 import prisma from "@/lib/prisma";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 // A money read: never cached (repo rule for edited money GETs).
 const NO_STORE = { headers: { "Cache-Control": "no-store" } };
 
 /** The plan fields `resolveCancelActor` reads. */
 const CANCEL_ACTOR_PLAN_SELECT = {
-  consultantProfileId: true,
+  expertProfileId: true,
   organizationId: true,
-  consultantProfile: { select: { user: { select: { id: true } } } },
+  expertProfile: { select: { user: { select: { id: true } } } },
 } as const;
 
 /** Every Appointment field the quote reads. */
@@ -43,7 +52,7 @@ async function loadPreviewAppointment(appointmentId: string) {
       organizationId: true,
       organization: { select: { name: true } },
       consultationId: true,
-      subscriptionId: true,
+      mentorshipId: true,
       webinarId: true,
       classId: true,
       consultation: {
@@ -53,11 +62,11 @@ async function loadPreviewAppointment(appointmentId: string) {
           consultationPlan: { select: CANCEL_ACTOR_PLAN_SELECT },
         },
       },
-      subscription: {
+      mentorship: {
         select: {
           requestedById: true,
           requestedBy: { select: { user: { select: { id: true } } } },
-          subscriptionPlan: { select: CANCEL_ACTOR_PLAN_SELECT },
+          mentorshipPlan: { select: CANCEL_ACTOR_PLAN_SELECT },
         },
       },
       webinar: {
@@ -92,6 +101,8 @@ async function quoteWholeEventRefund(
     estimatedRefundPaise: quote.owedPaise,
     /** Paid seats — the attendees who are owed something, not the roster. */
     attendeeCount: quote.seats,
+    /** Paid seats whose refund a person decides, because a refund on their payment records no purpose. */
+    supportSeatCount: quote.parkedSeats,
     currency: quote.currency,
   };
 }
@@ -108,11 +119,12 @@ async function quoteWholeEventRefund(
 async function quoteIndividualBooking(
   appointment: PreviewAppointment,
   isConsultantInitiated: boolean,
+  readerUserId: string,
 ) {
   const bookingRef = {
     appointmentId: appointment.id,
     consultationId: appointment.consultationId,
-    subscriptionId: appointment.subscriptionId,
+    mentorshipId: appointment.mentorshipId,
     classId: appointment.classId,
     webinarId: appointment.webinarId,
   };
@@ -123,6 +135,27 @@ async function quoteIndividualBooking(
     isConsultantInitiated ? "host" : "buyer",
   );
   if (windowRefusal) throw windowRefusal;
+  // The cancel itself refuses while a consultation's or a plan's void waits for its verdict, with the same sentence.
+  if (
+    (appointment.consultationId || appointment.mentorshipId) &&
+    ctx.paidPayment &&
+    !isPriceFreePayment(ctx.paidPayment)
+  ) {
+    const pending = await pendingVoidRefusal(prisma, {
+      appointmentId: appointment.id,
+      readerUserId,
+      action: pendingVoidCancelAction({
+        class: null,
+        mentorship: appointment.mentorshipId,
+      }),
+    });
+    if (pending) {
+      throw new Refusal({
+        code: "CANCEL_WAITS_FOR_VERDICT",
+        userMessage: pending,
+      });
+    }
+  }
 
   // The context deliberately ignores zero-amount payments, so a booking paid
   // entirely in referral credits reads as unpaid there. Its `free_` intent is
@@ -134,7 +167,7 @@ async function quoteIndividualBooking(
       deletedAt: null,
     },
     orderBy: { createdAt: "asc" },
-    select: { id: true, currency: true, paymentIntent: true },
+    select: { id: true, paymentIntent: true },
   });
 
   // #1319 — the notice tier, the proration and the clamp are the POST route's
@@ -149,8 +182,10 @@ async function quoteIndividualBooking(
     sessionsRefunded: ctx.sessionsRefunded,
     sessionsCompleted: ctx.sessionsCompleted,
     scheduledStarts: ctx.scheduledStarts,
+    nowMs: ctx.quotedAtMs,
     alreadyRefundedPaise: ctx.alreadyRefundedPaise,
-    isSubscription: !!appointment.subscriptionId,
+    unsettledVoid: ctx.unsettledVoidIds.length > 0,
+    isSubscription: !!appointment.mentorshipId,
     isConsultantInitiated,
     // #1500 — a booking funded entirely by referral credit. The rail alone is not
     // enough: `free_` with a non-zero amount is a mixed payment and settles on the
@@ -163,6 +198,12 @@ async function quoteIndividualBooking(
   });
 
   const fundingRail = fundingRailForIntent(bookingPayment?.paymentIntent);
+  // A `free_` intent covers a ₹0 booking and a credit-funded one; only the
+  // referral credit still held tells them apart.
+  const creditUsedPaise =
+    fundingRail === "CREDITS" && bookingPayment
+      ? await creditStillUsedPaise(prisma, bookingPayment.id)
+      : 0;
   return {
     refundPct: quote.refundPct,
     estimatedRefundPaise: quote.refundPaise,
@@ -173,10 +214,12 @@ async function quoteIndividualBooking(
     // A credit-funded plan with sessions held: the rest is returned by hand,
     // unless no referral credit is still consumed (a 100% discount).
     creditReturnNeedsReview:
-      quote.creditReturnNeedsReview &&
-      !!bookingPayment &&
-      (await creditStillUsedPaise(prisma, bookingPayment.id)) > 0,
-    currency: bookingPayment?.currency ?? "INR",
+      quote.creditReturnNeedsReview && creditUsedPaise > 0,
+    freeBooking:
+      fundingRail === "CREDITS" &&
+      (ctx.paidPayment?.amountPaise ?? 0) === 0 &&
+      creditUsedPaise === 0,
+    currency: SETTLEMENT_CURRENCY,
     hoursUntilNextSession: ctx.hoursUntilNextSession,
     // Only true when proration actually moves the number — an untouched
     // subscription refunds off the whole price, like every other booking.
@@ -232,6 +275,7 @@ async function wholeEventPreview(kind: "class" | "webinar", eventId: string) {
     fundingRail: null,
     wholeEvent: true,
     attendeeCount: quote.attendeeCount,
+    supportSeatCount: quote.supportSeatCount,
   };
 }
 
@@ -264,7 +308,7 @@ export async function GET(
 
     if (!appointment) {
       return NextResponse.json(
-        { error: "Appointment not found" },
+        { error: "Appointment not found", code: "NOT_FOUND" },
         { status: 404 },
       );
     }
@@ -273,12 +317,15 @@ export async function GET(
     // back. It reads only the caller's seat, so it precedes the whole-event
     // cancel authorization, which an attendee never passes.
     const seatEvent = groupEventOf(appointment);
-    if (
-      seatEvent &&
-      new URL(request.url).searchParams.get("scope") === "seat"
-    ) {
+    const searchParams = new URL(request.url).searchParams;
+    if (seatEvent && searchParams.get("scope") === "seat") {
+      // `&mode=exit` quotes the class exit right, the plan its DELETE commits.
+      const exit =
+        seatEvent.kind === "class" && searchParams.get("mode") === "exit";
       return NextResponse.json(
-        await quoteSeatLeave(seatEvent.kind, seatEvent.id, session.user.id),
+        await quoteSeatLeave(seatEvent.kind, seatEvent.id, session.user.id, {
+          exit,
+        }),
         NO_STORE,
       );
     }
@@ -288,7 +335,10 @@ export async function GET(
     const actor = await resolveCancelActor(appointment, session.user);
     if (!actor.authorized) {
       return NextResponse.json(
-        { error: "You are not authorized to cancel this appointment" },
+        {
+          error: "You are not authorized to cancel this appointment",
+          code: "FORBIDDEN",
+        },
         { status: 403 },
       );
     }
@@ -316,6 +366,23 @@ export async function GET(
         actor.isConsultantInitiated ? "host" : "buyer",
       );
       if (windowRefusal) throw windowRefusal;
+      // The cancel itself refuses while a class void's verdict is pending, with the same sentence.
+      if (
+        groupEvent.kind === "class" &&
+        (await anySeatCarriesMoney(prisma, appointment.id))
+      ) {
+        const pending = await pendingVoidRefusal(prisma, {
+          appointmentId: appointment.id,
+          readerUserId: session.user.id,
+          action: "cancel",
+        });
+        if (pending) {
+          throw new Refusal({
+            code: "CANCEL_WAITS_FOR_VERDICT",
+            userMessage: pending,
+          });
+        }
+      }
       return NextResponse.json(
         await wholeEventPreview(groupEvent.kind, groupEvent.id),
         NO_STORE,
@@ -323,7 +390,11 @@ export async function GET(
     }
 
     return NextResponse.json(
-      await quoteIndividualBooking(appointment, actor.isConsultantInitiated),
+      await quoteIndividualBooking(
+        appointment,
+        actor.isConsultantInitiated,
+        session.user.id,
+      ),
       NO_STORE,
     );
   } catch (error) {

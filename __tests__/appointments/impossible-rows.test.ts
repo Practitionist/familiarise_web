@@ -55,8 +55,8 @@ const offGrid = session(
 const plan = {
   id: "plan-1",
   title: "Career call",
-  consultantProfileId: CONSULTANT,
-  consultantProfile: { id: CONSULTANT, user: { name: "Coach", image: null } },
+  expertProfileId: CONSULTANT,
+  expertProfile: { id: CONSULTANT, user: { name: "Coach", image: null } },
 };
 const consultee = { user: { name: "Buyer", image: null } };
 
@@ -84,12 +84,12 @@ const consultantRows = [
   },
   {
     id: "appt-awaiting",
-    appointmentType: "SUBSCRIPTION",
-    subscriptionId: "sub-1",
+    appointmentType: "MENTORSHIP",
+    mentorshipId: "sub-1",
     occurrences: [],
-    subscription: {
+    mentorship: {
       status: "APPROVED",
-      subscriptionPlan: { ...plan, title: "Weekly coaching" },
+      mentorshipPlan: { ...plan, title: "Weekly coaching" },
       requestedBy: consultee,
     },
   },
@@ -154,7 +154,7 @@ describe("consultee list mapper", () => {
         {
           id: "s-1",
           status: "APPROVED",
-          subscriptionPlan: { ...plan, title: "Weekly coaching" },
+          mentorshipPlan: { ...plan, title: "Weekly coaching" },
           appointment: null,
         },
       ],
@@ -180,11 +180,11 @@ function detailOf(appointment: Record<string, unknown>): TAppointmentDetail {
     appointment: {
       organizationId: null,
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: null,
       class: null,
       trial: null,
-      payment: [],
+      payments: [],
       participants: [],
       statusHistory: [],
       rescheduleRequests: [],
@@ -205,7 +205,11 @@ describe("detail mapper and presentation input", () => {
         status: "APPROVED",
         requestedAt: NOW,
         pendingPaymentUrl: null,
-        consultationPlan: { ...plan, price: 100_000, priceCurrency: "INR" },
+        consultationPlan: {
+          ...plan,
+          pricePaise: 100_000,
+          priceCurrency: "INR",
+        },
         requestedBy: consultee,
       },
     });
@@ -229,7 +233,11 @@ describe("detail mapper and presentation input", () => {
         status: "APPROVED",
         requestedAt: NOW,
         pendingPaymentUrl: null,
-        consultationPlan: { ...plan, price: 100_000, priceCurrency: "INR" },
+        consultationPlan: {
+          ...plan,
+          pricePaise: 100_000,
+          priceCurrency: "INR",
+        },
         requestedBy: consultee,
       },
     });
@@ -249,13 +257,13 @@ describe("detail mapper and presentation input", () => {
   it("a subscription with no plan and no sessions maps to a placeholder", () => {
     const detail = detailOf({
       id: "appt-planless",
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       occurrences: [],
-      subscription: {
+      mentorship: {
         status: "APPROVED",
         requestedAt: NOW,
         pendingPaymentUrl: null,
-        subscriptionPlan: null,
+        mentorshipPlan: null,
         requestedBy: consultee,
       },
     });
@@ -274,7 +282,7 @@ describe("detail mapper and presentation input", () => {
   it("an orphan wrapper (type set, relation gone) still maps", () => {
     const detail = detailOf({
       id: "appt-orphan",
-      appointmentType: "SUBSCRIPTION",
+      appointmentType: "MENTORSHIP",
       occurrences: [],
     });
     expect(() => mapAppointmentDetail(detail, "consultant", NOW)).not.toThrow();
@@ -298,7 +306,7 @@ describe("detail mapper and presentation input", () => {
           ...plan,
           title: "Cohort",
           totalSessions: 10_000,
-          price: 0,
+          pricePaise: 0,
           priceCurrency: "INR",
           collaborators: [],
         },

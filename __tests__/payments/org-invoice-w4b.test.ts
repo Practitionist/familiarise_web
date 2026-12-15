@@ -47,11 +47,7 @@ jest.mock("../../lib/prisma", () => ({
 jest.mock("@/lib/cron/with-cron-lock", () => ({
   LONG_JOB_TTL_MS: 35 * 60 * 1000,
   readJobCheckpoint: jest.fn(async () => null),
-  withCronLock: (
-    _name: string,
-    _options: unknown,
-    run: () => Promise<unknown>,
-  ) => run(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 jest.mock("@/lib/observability/standing-finding", () => ({
   reportStandingFinding: jest.fn(async () => false),
@@ -241,6 +237,8 @@ function invoiceWorld(init: {
       })),
     },
     creditNote: {
+      // No member paid an overage on it.
+      findMany: jest.fn(async () => []),
       groupBy: jest.fn(async () =>
         init.creditedPaise
           ? [
@@ -267,8 +265,8 @@ function invoiceWorld(init: {
     payment: { updateMany: jest.fn(async () => ({ count: 2 })) },
     overageEvent: { updateMany: jest.fn(async () => ({ count: 0 })) },
     organizationEarnings: { updateMany: jest.fn(async () => ({ count: 0 })) },
-    consultantEarnings: { updateMany: jest.fn(async () => ({ count: 0 })) },
-    membership: { findMany: jest.fn(async () => []) },
+    expertEarnings: { updateMany: jest.fn(async () => ({ count: 0 })) },
+    orgMembership: { findMany: jest.fn(async () => []) },
     orgAuditLog: { create: jest.fn(async () => ({})) },
   };
   return { tx: tx as unknown as Tx, raw: tx, state };
@@ -332,7 +330,7 @@ describe("platform void", () => {
         invoiceId: "inv-1",
         mode: "FORGIVE",
         reason: "duplicate",
-        actorMembershipId: "a",
+        actorOrgMembershipId: "a",
       }),
     ).rejects.toMatchObject({ code: "INVOICE_PAID_USE_REFUND" });
   });
@@ -353,7 +351,7 @@ describe("platform void", () => {
         invoiceId: "inv-1",
         mode: "FORGIVE",
         reason: "duplicate",
-        actorMembershipId: "a",
+        actorOrgMembershipId: "a",
       }),
     ).rejects.toMatchObject({ code: "INVOICE_PART_PAID_USE_REFUND" });
     expect(state.status).toBe("ISSUED");
@@ -372,7 +370,7 @@ describe("platform void", () => {
       invoiceId: "inv-1",
       mode: "FORGIVE",
       reason: "goodwill",
-      actorMembershipId: "a",
+      actorOrgMembershipId: "a",
     });
 
     expect(state.status).toBe("VOID");
@@ -418,7 +416,7 @@ describe("platform void", () => {
       invoiceId: "inv-1",
       mode: "REBILL",
       reason: "wrong cycle",
-      actorMembershipId: "a",
+      actorOrgMembershipId: "a",
     });
 
     expect(raw.payment.updateMany).toHaveBeenCalledWith({
@@ -445,7 +443,7 @@ describe("bank transfer receipts", () => {
       amountPaise: 118_000,
       receivedOn: new Date("2026-10-27"),
       recordedById: "admin-1",
-      actorMembershipId: "a",
+      actorOrgMembershipId: "a",
     });
     expect(state.status).toBe("PAID");
     expect(state.providerPaymentOrderId).toBe("order_bank_race");
@@ -503,7 +501,7 @@ describe("bank transfer receipts", () => {
       invoiceId: "inv-1",
       receivedOn: new Date("2026-10-19"),
       recordedById: "admin-1",
-      actorMembershipId: "a",
+      actorOrgMembershipId: "a",
     };
 
     const first = await recordBankTransferReceipt(tx, {
@@ -537,7 +535,7 @@ describe("bank transfer receipts", () => {
       "invoicereceipt:rcpt-2",
     ]);
     // The gateway path's downstream: PENDING_TRUST released.
-    expect(raw.consultantEarnings.updateMany).toHaveBeenCalledTimes(1);
+    expect(raw.expertEarnings.updateMany).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -647,6 +645,34 @@ describe("gateway capture", () => {
     expect(await capture("pay_net", 100_000)).toEqual({
       kind: "ALREADY_APPLIED",
     });
+  });
+
+  it("dates the receipt with the IST day of the capture", async () => {
+    // 02:00 IST on 8 December is still 7 December in UTC.
+    jest.useFakeTimers({
+      now: new Date("2026-12-07T20:30:00.000Z"),
+      doNotFake: ["nextTick", "setImmediate", "queueMicrotask"],
+    });
+    try {
+      const { tx, raw } = invoiceWorld({
+        status: "ISSUED",
+        totalPaise: 118_000,
+      });
+
+      const outcome = await applyOrgInvoiceCapture(tx, {
+        invoiceId: "inv-1",
+        gatewayPaymentId: "pay_night",
+        capturedPaise: 118_000,
+        notesOrganizationId: "org-1",
+      });
+
+      expect(outcome.kind).toBe("PAID");
+      const [{ data }] = raw.organizationInvoiceReceipt.create.mock
+        .calls[0] as unknown as [{ data: { receivedOn: Date } }];
+      expect(data.receivedOn.toISOString()).toBe("2026-12-08T00:00:00.000Z");
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });
 
@@ -1124,7 +1150,7 @@ describe("/pay", () => {
 });
 
 describe("purchase-order restore", () => {
-  it("returns a commercial note's subtotal grossed up at the invoice rate", async () => {
+  it("returns what the note took off the invoice", async () => {
     const updateMany = jest.fn(async (_a: unknown) => ({ count: 1 }));
     const findUnique = jest.fn(async () => ({
       totalAmountPaise: 500_000,
@@ -1133,16 +1159,8 @@ describe("purchase-order restore", () => {
     const restored = await restorePurchaseOrderForCredit(
       { purchaseOrder: { findUnique, updateMany } } as unknown as Tx,
       {
-        invoice: {
-          purchaseOrderId: "po-1",
-          totalPaise: 118_000,
-          subtotalPaise: 100_000,
-        },
-        credit: {
-          totalPaise: 50_000,
-          subtotalPaise: 50_000,
-          isCommercial: true,
-        },
+        invoice: { purchaseOrderId: "po-1", totalPaise: 118_000 },
+        freedPaise: 59_000,
       },
     );
     expect(restored).toBe(59_000);

@@ -5,32 +5,12 @@
  * session far ahead. The shorter notice they gave when moving it is the notice
  * that prices the cancel.
  */
+import "./harness-cancel-route";
+import { sessionUser } from "./harness-session";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { HOUR_MS, seedConsultee, seedHost, seedOneToOne } from "./harness";
 import { publishEveryHour } from "./harness-host";
-
-const sessionUser = { current: null as null | Record<string, unknown> };
-jest.mock("../../../lib/auth-helpers", () => ({
-  ...jest.requireActual("../../../lib/auth-helpers"),
-  requireApiAuth: async () => ({ session: { user: sessionUser.current } }),
-  isPrivileged: () => false,
-}));
-jest.mock("../../../lib/rate-limit", () => ({
-  ...jest.requireActual("../../../lib/rate-limit"),
-  applyRateLimit: async () => null,
-}));
-jest.mock("../../../lib/novu", () => {
-  const noop = jest.fn(async () => []);
-  return new Proxy(
-    {},
-    { get: (_target, prop) => (prop === "__esModule" ? true : noop) },
-  );
-});
-jest.mock("../../../lib/stream/access-revocation", () => ({
-  revokeEndedBookingChatAccess: jest.fn(async () => undefined),
-  revokeEndedEventChatAccess: jest.fn(async () => undefined),
-}));
 
 import { POST as reschedule } from "../../../app/api/appointments/[appointmentId]/reschedule/route";
 import { POST as cancel } from "../../../app/api/appointments/[appointmentId]/cancel/route";
@@ -43,7 +23,7 @@ async function seedLadder() {
       version: 900 + Math.floor(Math.random() * 1_000_000),
       // A booking keeps the version it was sold under, archived or not.
       status: "ARCHIVED",
-      consultantInitiatedBps: 10_000,
+      expertInitiatedBps: 10_000,
       tiers: {
         create: [
           { hoursBefore: 72, refundBps: 10_000 },
@@ -99,9 +79,9 @@ describe("reschedule notice floor, end to end", () => {
     });
     sessionUser.current = {
       id: buyer.userId,
-      role: "CONSULTEE",
-      consulteeProfileId: buyer.consulteeProfileId,
-      consultantProfileId: null,
+      role: "LEARNER",
+      learnerProfileId: buyer.learnerProfileId,
+      expertProfileId: null,
       name: "Buyer",
     };
 

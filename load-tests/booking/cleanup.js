@@ -182,15 +182,15 @@ function releaseSeat(cookie, userId) {
   sleep(6.5);
 }
 
-function cancelPendingHolds(cookie, consulteeProfileId) {
-  if (!consulteeProfileId) return;
+function cancelPendingHolds(cookie, learnerProfileId) {
+  if (!learnerProfileId) return;
   const res = get(
-    `/api/dashboard/consultee/${consulteeProfileId}/pending-payments`,
+    `/api/dashboard/consultee/${learnerProfileId}/pending-payments`,
     { cookie, tag: "cleanup_pending_list" },
   );
   if (res.status !== 200) {
     console.warn(
-      `cleanup: pending-payment list answered ${res.status} for ${consulteeProfileId} — skipping pass 3`,
+      `cleanup: pending-payment list answered ${res.status} for ${learnerProfileId} — skipping pass 3`,
     );
     return;
   }

@@ -17,7 +17,7 @@ export async function createWebinarPlans(consultants: UserWithProfiles[]) {
   );
   for (let i = 0; i < consultants.length; i++) {
     const consultant = consultants[i];
-    if (!consultant.consultantProfile) {
+    if (!consultant.expertProfile) {
       console.warn(`Skipping consultant ${consultant.id} - no profile found`);
       continue;
     }
@@ -26,13 +26,12 @@ export async function createWebinarPlans(consultants: UserWithProfiles[]) {
       await prisma.webinarPlan.createMany({
         data: [
           {
-            consultantProfileId: consultant.consultantProfile.id,
+            expertProfileId: consultant.expertProfile.id,
             title: "Introduction Webinar",
             description: pick(WEBINAR_DESCRIPTIONS, i),
-            priceCurrency: "INR",
             certificateProvided: false,
             durationInHours: 1,
-            price: faker.number.int({ min: 150000, max: 300000 }), // ₹1500-₹3000 in paise
+            pricePaise: faker.number.int({ min: 150000, max: 300000 }), // ₹1500-₹3000 in paise
             maxParticipants: faker.number.int({ min: 20, max: 50 }),
             language: faker.helpers.arrayElement([
               "English",
@@ -45,7 +44,7 @@ export async function createWebinarPlans(consultants: UserWithProfiles[]) {
             subtitle: pick(PLAN_SUBTITLES, i),
             targetAudience: pick(TARGET_AUDIENCE_POOL, i),
             whatsIncluded: pick(WHATS_INCLUDED_POOL, i),
-            prerequisites: "None",
+            prerequisites: null,
             materialProvided: "Slides and a recording link after the session",
             learningOutcomes: faker.helpers.arrayElements(
               [
@@ -57,13 +56,12 @@ export async function createWebinarPlans(consultants: UserWithProfiles[]) {
             ),
           },
           {
-            consultantProfileId: consultant.consultantProfile.id,
+            expertProfileId: consultant.expertProfile.id,
             title: "Advanced Topics Webinar",
             description: pick(WEBINAR_DESCRIPTIONS, i),
-            priceCurrency: "INR",
             certificateProvided: false,
             durationInHours: 2,
-            price: faker.number.int({ min: 250000, max: 500000 }), // ₹2500-₹5000 in paise
+            pricePaise: faker.number.int({ min: 250000, max: 500000 }), // ₹2500-₹5000 in paise
             maxParticipants: faker.number.int({ min: 15, max: 40 }),
             language: faker.helpers.arrayElement([
               "English",
@@ -88,13 +86,12 @@ export async function createWebinarPlans(consultants: UserWithProfiles[]) {
             ),
           },
           {
-            consultantProfileId: consultant.consultantProfile.id,
+            expertProfileId: consultant.expertProfile.id,
             title: "Expert Workshop Webinar",
             description: pick(WEBINAR_DESCRIPTIONS, i),
-            priceCurrency: "INR",
             certificateProvided: false,
             durationInHours: 3,
-            price: faker.number.int({ min: 350000, max: 700000 }), // ₹3500-₹7000 in paise
+            pricePaise: faker.number.int({ min: 350000, max: 700000 }), // ₹3500-₹7000 in paise
             maxParticipants: faker.number.int({ min: 10, max: 30 }),
             language: faker.helpers.arrayElement([
               "English",
@@ -123,7 +120,7 @@ export async function createWebinarPlans(consultants: UserWithProfiles[]) {
 
       // Add topics to each webinar plan
       const webinarPlans = await prisma.webinarPlan.findMany({
-        where: { consultantProfileId: consultant.consultantProfile.id },
+        where: { expertProfileId: consultant.expertProfile.id },
       });
 
       // FAQs ride along with the topics pass rather than needing a second

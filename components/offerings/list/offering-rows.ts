@@ -5,7 +5,7 @@
  * read one thing.
  */
 
-import type { ClassStatus, WebinarStatus } from "@prisma/client";
+import type { ScheduledEventStatus } from "@prisma/client";
 
 import { liveOccurrencesOf } from "@/lib/appointments/occurrences";
 import type { Tone } from "@/lib/ui/tone";
@@ -20,6 +20,7 @@ import type {
 } from "@/types/planner-events";
 import type { OfferingPlanType } from "@/lib/offerings/stats";
 import { offeringStatKey } from "@/lib/offerings/stats";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export const OFFERING_TYPE_LABEL: Record<OfferingPlanType, string> = {
   consultation: "1:1",
@@ -73,6 +74,8 @@ export interface OfferingRow {
   batch: { index: number; total: number } | null;
   trialEnabled: boolean;
   trialIsFree: boolean;
+  /** Open appointment-waitlist rows on this event; 0 for 1:1 and subscription plans. */
+  waitingCount: number;
   event: Event;
 }
 
@@ -80,10 +83,9 @@ const PUBLISHED: OfferingStatusChip = { label: "Published", tone: "success" };
 const DRAFT: OfferingStatusChip = { label: "Draft", tone: "neutral" };
 const ARCHIVED: OfferingStatusChip = { label: "Archived", tone: "neutral" };
 
-const EVENT_STATUS: Record<WebinarStatus | ClassStatus, OfferingStatusChip> = {
+const EVENT_STATUS: Record<ScheduledEventStatus, OfferingStatusChip> = {
   DRAFT,
   SCHEDULED: PUBLISHED,
-  IN_PROGRESS: { label: "Live", tone: "info" },
   COMPLETED: { label: "Completed", tone: "neutral" },
   CANCELLED: { label: "Cancelled", tone: "neutral" },
 };
@@ -110,7 +112,7 @@ function planStatus(
 }
 
 function eventStatus(
-  status: WebinarStatus | ClassStatus | null | undefined,
+  status: ScheduledEventStatus | null | undefined,
   archivedAt: Date | string | null | undefined,
 ): OfferingStatusChip {
   if (archivedAt) return ARCHIVED;
@@ -133,7 +135,7 @@ function consultationRow(event: ConsultationPlanEvent): OfferingRow {
     instanceId: undefined,
     title: plan.title,
     description: plan.description ?? "",
-    priceText: price(plan.price, plan.priceCurrency),
+    priceText: price(plan.pricePaise, SETTLEMENT_CURRENCY),
     durationText: plural(plan.durationInHours, "hour", "hours"),
     sessionsPerWeek: null,
     sessionDurationInHours: null,
@@ -150,6 +152,7 @@ function consultationRow(event: ConsultationPlanEvent): OfferingRow {
     batch: null,
     trialEnabled: false,
     trialIsFree: false,
+    waitingCount: 0,
     event,
   };
 }
@@ -173,8 +176,8 @@ function subscriptionRow(event: SubscriptionPlanEvent): OfferingRow {
     // A weeks plan is priced for the whole plan; a months plan per month.
     priceText:
       typeof plan.durationInWeeks === "number"
-        ? `${price(plan.price, plan.priceCurrency)} for ${plural(plan.durationInWeeks, "week", "weeks")}`
-        : `${price(plan.price, plan.priceCurrency)}/mo`,
+        ? `${price(plan.pricePaise, SETTLEMENT_CURRENCY)} for ${plural(plan.durationInWeeks, "week", "weeks")}`
+        : `${price(plan.pricePaise, SETTLEMENT_CURRENCY)}/mo`,
     durationText:
       typeof plan.durationInWeeks === "number"
         ? plural(plan.durationInWeeks, "week", "weeks")
@@ -183,7 +186,7 @@ function subscriptionRow(event: SubscriptionPlanEvent): OfferingRow {
     sessionDurationInHours,
     cadenceText: formatCadence(sessionsPerWeek, sessionDurationInHours),
     topicCount: plan.topics?.length ?? 0,
-    moduleCount: plan.subscriptionContents?.length ?? 0,
+    moduleCount: plan.mentorshipContents?.length ?? 0,
     status,
     isDraft: status === DRAFT,
     isArchived: status === ARCHIVED,
@@ -193,7 +196,8 @@ function subscriptionRow(event: SubscriptionPlanEvent): OfferingRow {
     seats: null,
     batch: null,
     trialEnabled,
-    trialIsFree: trialEnabled && (plan.trialPriceInPaise ?? 0) === 0,
+    trialIsFree: trialEnabled && (plan.trialPricePaise ?? 0) === 0,
+    waitingCount: 0,
     event,
   };
 }
@@ -220,7 +224,7 @@ function webinarRow(
     instanceId: event.id,
     title: plan.title,
     description: plan.description ?? "",
-    priceText: price(plan.price, plan.priceCurrency),
+    priceText: price(plan.pricePaise, SETTLEMENT_CURRENCY),
     durationText: plural(plan.durationInHours, "hour", "hours"),
     sessionsPerWeek: null,
     sessionDurationInHours: null,
@@ -240,6 +244,7 @@ function webinarRow(
     batch: null,
     trialEnabled: false,
     trialIsFree: false,
+    waitingCount: event.waitingCount ?? 0,
     event,
   };
 }
@@ -291,7 +296,7 @@ function classRows(
       instanceId: event.id,
       title: plan.title,
       description: plan.description ?? "",
-      priceText: price(plan.price, plan.priceCurrency),
+      priceText: price(plan.pricePaise, SETTLEMENT_CURRENCY),
       durationText: plural(plan.durationInMonths, "month", "months"),
       sessionsPerWeek,
       sessionDurationInHours,
@@ -311,6 +316,7 @@ function classRows(
       batch: batch && batch.total > 1 ? batch : null,
       trialEnabled: false,
       trialIsFree: false,
+      waitingCount: event.waitingCount ?? 0,
       event,
     };
   });

@@ -38,7 +38,7 @@ jest.mock("../../lib/prisma", () => ({
       findFirst: (...a: unknown[]) => mockPaymentFindFirst(...a),
       updateMany: (...a: unknown[]) => mockPaymentUpdateMany(...a),
     },
-    consultantEarnings: {
+    expertEarnings: {
       findMany: (...a: unknown[]) => mockConsultantEarningsFindMany(...a),
     },
     systemEvent: {
@@ -69,10 +69,14 @@ jest.mock("../../lib/observability/report", () => ({
 
 // The lock is mutual exclusion, not correctness (#476/ADR 13); the sweep's
 // behaviour is what is under test.
+const mockLease = { controller: new AbortController() };
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   LONG_JOB_TTL_MS: 1,
-  withCronLock: (_name: string, _opts: unknown, fn: () => Promise<unknown>) =>
-    fn(),
+  withCronLock: (
+    _job: string,
+    _opts: unknown,
+    fn: (lease: { signal: AbortSignal }) => unknown,
+  ) => fn({ signal: mockLease.controller.signal }),
 }));
 
 import { syncPaymentEarnings } from "@/scripts/earnings/sync-payment-earnings";
@@ -85,17 +89,17 @@ const CONSULTANT_PROFILE = "cp-1";
 function healablePayment(id: string, ageDays: number) {
   return {
     id,
-    amount: BigInt(500_000),
-    originalAmount: 500_000,
+    amountPaise: BigInt(500_000),
+    originalAmountPaise: 500_000,
     appointmentId: `appt-${id}`,
     organizationId: null,
     createdAt: new Date(Date.now() - ageDays * DAY),
     appointment: {
       appointmentType: "CONSULTATION",
       consultation: {
-        consultationPlan: { consultantProfileId: CONSULTANT_PROFILE },
+        consultationPlan: { expertProfileId: CONSULTANT_PROFILE },
       },
-      subscription: null,
+      mentorship: null,
       webinar: null,
       class: null,
     },
@@ -129,6 +133,7 @@ function servePayments(rows: unknown[]) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockLease.controller = new AbortController();
   mockPaymentCount.mockResolvedValue(0);
   mockPaymentFindFirst.mockResolvedValue(null);
   mockPaymentUpdateMany.mockResolvedValue({ count: 1 });
@@ -155,10 +160,20 @@ describe("the cohort has no age window", () => {
       // Synchronous rails settle earnings in their own checkout tx.
       isMockPayment: false,
       appointmentId: { not: null },
+      // Either kind of earnings row means the payment is settled.
       earnings: { none: {} },
-      // #1583 C-P0-05 — money that already left is not owed to anyone.
+      organizationEarnings: { none: {} },
+      // Money that already left is not owed to anyone.
       refunds: { none: { status: { in: ["PENDING", "SUCCEEDED"] } } },
-      disputes: { none: { status: { in: ["LOST", "CHARGE_REFUNDED"] } } },
+      disputes: {
+        none: {
+          status: { in: ["LOST", "CHARGE_REFUNDED", "CLOSED"] },
+          OR: [
+            { deductedAmountPaise: null },
+            { deductedAmountPaise: { gt: 0 } },
+          ],
+        },
+      },
       // A parked capture's cash is already in UNAPPLIED_RECEIPTS.
       AND: [notSettledElsewhereWhere],
     });
@@ -388,6 +403,21 @@ describe("a payment nobody can ever be paid for gets escalated", () => {
     ]);
   });
 
+  it("a lease lost while one payment is paged pages and retires nothing more", async () => {
+    servePayments([
+      unaccruablePayment("stuck-a", 5),
+      unaccruablePayment("stuck-b", 5),
+    ]);
+    mockRecordSystemError.mockImplementationOnce(async () => {
+      mockLease.controller.abort();
+    });
+
+    const result = await syncPaymentEarnings();
+
+    expect(mockRecordSystemError).toHaveBeenCalledTimes(1);
+    expect(result.retiredCount).toBe(0);
+  });
+
   it("leaves a payment younger than a day alone", async () => {
     // Settlement runs after the checkout transaction commits, so a fresh
     // payment with no earnings may simply still be in flight.
@@ -415,9 +445,18 @@ describe("a payment nobody can ever be paid for gets escalated", () => {
 
 describe("the healed case still accrues", () => {
   it("creates earnings and reports them", async () => {
-    servePayments([healablePayment("pay-1", 2), healablePayment("pay-2", 40)]);
+    const captured = new Date(Date.now() - 39 * DAY);
+    const stamped = { ...healablePayment("pay-2", 40), capturedAt: captured };
+    const unstamped = healablePayment("pay-1", 2);
+    servePayments([unstamped, stamped]);
 
     const result = await syncPaymentEarnings();
+
+    // Each retry splits by the capture it retries: the stamped capture time,
+    // or the row's creation when none was stamped. Never the time of the run.
+    expect(
+      mockCreateEarningsFromPayment.mock.calls.map(([params]) => params.teamAt),
+    ).toEqual([unstamped.createdAt, captured]);
 
     expect(result.createdCount).toBe(2);
     expect(result.errorCount).toBe(0);
@@ -425,7 +464,7 @@ describe("the healed case still accrues", () => {
     expect(mockCreateEarningsFromPayment).toHaveBeenCalledTimes(2);
     expect(
       mockCreateEarningsFromPayment.mock.calls[0][0].payment.appointment
-        .consultantProfile,
+        .expertProfile,
     ).toEqual({ id: CONSULTANT_PROFILE });
   });
 

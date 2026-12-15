@@ -2,7 +2,7 @@ import type { Tx } from "@/lib/prisma";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
 import { reportSentryError } from "@/lib/observability/report";
 import { postLedgerTxn } from "@/lib/payments/ledger/post";
-import { prorate } from "@/lib/payments/utils/money";
+import { stageRaisedClawback } from "./clawback-notifications";
 
 function consultantClawbackKey(
   refundId: string,
@@ -12,7 +12,7 @@ function consultantClawbackKey(
 }
 
 export type PendingConsultantClawback = {
-  consultantProfileId: string;
+  expertProfileId: string;
   netAmountPaise: number;
   clawbackInitiatedAt: Date | null;
 };
@@ -23,26 +23,37 @@ export async function postConsultantPayoutClawback(
   input: {
     refundId: string;
     consultantPayoutId: string;
-    consultantProfileId: string;
+    expertProfileId: string;
     amountPaise: number;
     reason: string;
   },
 ): Promise<void> {
-  const { consultantPayoutId, consultantProfileId, amountPaise } = input;
+  const {
+    consultantPayoutId,
+    expertProfileId: consultantProfileId,
+    amountPaise,
+  } = input;
+  let posted: Awaited<ReturnType<typeof postLedgerTxn>>;
   try {
-    await postLedgerTxn(tx, {
+    posted = await postLedgerTxn(tx, {
       idempotencyKey: consultantClawbackKey(input.refundId, consultantPayoutId),
       kind: "PAYOUT",
       payoutId: consultantPayoutId,
       description: `Consultant payout clawback: ${amountPaise} paise from payout ${consultantPayoutId} (${input.reason})`,
       postings: [
         {
-          account: { kind: "CONSULTANT_RECEIVABLE", consultantProfileId },
+          account: {
+            kind: "EXPERT_RECEIVABLE",
+            expertProfileId: consultantProfileId,
+          },
           direction: "DEBIT",
           amountPaise,
         },
         {
-          account: { kind: "CONSULTANT_PAYABLE", consultantProfileId },
+          account: {
+            kind: "EXPERT_PAYABLE",
+            expertProfileId: consultantProfileId,
+          },
           direction: "CREDIT",
           amountPaise,
         },
@@ -66,33 +77,33 @@ export async function postConsultantPayoutClawback(
     });
     throw err;
   }
+  await stageRaisedClawback(tx, posted, {
+    payee: { rail: "CONSULTANT", expertProfileId: consultantProfileId },
+    payoutId: consultantPayoutId,
+    amountPaise,
+  });
 }
 
 /**
- * Accumulate the net post-TDS clawback owed by a consultant on an already-PAID
- * earning row whose payout is COMPLETED.
- *
- * Uses the payout's net fraction `(payoutGross - payoutTds) / payoutGross`
- * because the bank wire only transferred the net amount to the consultant.
+ * Accumulate the clawback owed by a consultant on an already-PAID earning row
+ * whose payout is COMPLETED: the share reversed less the tax given back on it,
+ * so the two together return exactly the share whatever else the payout held.
  */
 export function accumulatePaidConsultantClawback(
   map: Map<string, PendingConsultantClawback>,
   earnings: {
     status: string;
-    consultantProfileId: string;
+    expertProfileId: string;
     payoutId: string | null;
     payout?: {
       status?: string | null;
-      amount?: number | bigint | null;
-      tdsDeducted?: number | bigint | null;
       clawbackInitiatedAt?: Date | null;
     } | null;
   },
   reversedPaise: number,
-  options?: { isOrgPayment?: boolean },
+  tdsReversedPaise: number,
 ): void {
   if (
-    options?.isOrgPayment ||
     earnings.status !== "PAID" ||
     !earnings.payoutId ||
     earnings.payout?.status !== "COMPLETED" ||
@@ -100,20 +111,11 @@ export function accumulatePaidConsultantClawback(
   ) {
     return;
   }
-  const payoutGross = Number(earnings.payout.amount ?? 0);
-  const payoutTds = Number(earnings.payout.tdsDeducted ?? 0);
-  const netClawbackPaise =
-    payoutGross > 0
-      ? prorate(
-          reversedPaise,
-          Math.max(0, payoutGross - payoutTds),
-          payoutGross,
-        )
-      : reversedPaise;
+  const netClawbackPaise = Math.max(0, reversedPaise - tdsReversedPaise);
   if (netClawbackPaise <= 0) return;
   const prev = map.get(earnings.payoutId);
   map.set(earnings.payoutId, {
-    consultantProfileId: earnings.consultantProfileId,
+    expertProfileId: earnings.expertProfileId,
     netAmountPaise: (prev?.netAmountPaise ?? 0) + netClawbackPaise,
     clawbackInitiatedAt:
       prev?.clawbackInitiatedAt ?? earnings.payout.clawbackInitiatedAt ?? null,
@@ -135,7 +137,7 @@ export async function applyPaidConsultantClawbacks(
   let initiated = false;
   for (const [consultantPayoutId, claw] of map) {
     if (claw.netAmountPaise <= 0) continue;
-    await tx.consultantPayout?.update?.({
+    await tx.expertPayout.update({
       where: { id: consultantPayoutId },
       data: {
         clawbackAmountPaise: { increment: claw.netAmountPaise },
@@ -145,7 +147,7 @@ export async function applyPaidConsultantClawbacks(
     await postConsultantPayoutClawback(tx, {
       refundId: input.refundId,
       consultantPayoutId,
-      consultantProfileId: claw.consultantProfileId,
+      expertProfileId: claw.expertProfileId,
       amountPaise: claw.netAmountPaise,
       reason: input.reason,
     });

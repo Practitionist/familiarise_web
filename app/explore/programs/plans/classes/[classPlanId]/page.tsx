@@ -1,14 +1,42 @@
 import { PlanBreadcrumb } from "@/components/explore/PublicBreadcrumb";
 import { notFound } from "next/navigation";
+import type { Metadata } from "next";
 import { canViewPlanDetail } from "@/lib/data/plan-viewable";
-import { getSession } from "@/lib/auth-server";
+import { getOptionalSession } from "@/lib/auth-server";
 import { reportSentryError } from "@/lib/observability/report";
 import { getClassPlanDetail } from "@/lib/data/plan-details";
+import { planTeamForViewer } from "@/lib/api/plans/public-team";
+import {
+  viewerSeatAppointmentIds,
+  viewerWaitlistAppointmentIds,
+} from "@/lib/data/viewer-seats";
+import {
+  eventPlanMetadata,
+  hiddenPlanMetadata,
+} from "@/lib/seo/event-plan-share";
 import { ClassDetails } from "./components/ClassDetails";
 import { generateProgramImageUrl } from "@/lib/explore/programs";
 
 // Stream behind the static layout's instant skeleton; don't prerender at build (#932).
 export const dynamic = "force-dynamic";
+
+export async function generateMetadata({
+  params,
+}: Readonly<{
+  params: Promise<{ classPlanId: string }>;
+}>): Promise<Metadata> {
+  const { classPlanId } = await params;
+  const [plan, session] = await Promise.all([
+    getClassPlanDetail(classPlanId).catch(() => null),
+    getOptionalSession().catch(() => null),
+  ]);
+  // The page's own gate: a draft, archived or ORG_ONLY plan must not leak its
+  // title through the tab or a link preview.
+  if (!plan || !(await canViewPlanDetail(plan, session))) {
+    return hiddenPlanMetadata();
+  }
+  return eventPlanMetadata(plan, "class");
+}
 
 export default async function ClassDetailsPage({
   params,
@@ -20,7 +48,7 @@ export default async function ClassDetailsPage({
   // independent, so they run concurrently; the gate reuses the session.
   const [classPlan, session] = await Promise.all([
     getClassPlanDetail(classPlanId),
-    getSession().catch((error) => {
+    getOptionalSession().catch((error) => {
       reportSentryError(error, { subsystem: "plans", expected: true });
       return null;
     }),
@@ -37,8 +65,24 @@ export default async function ClassDetailsPage({
     notFound();
   }
 
+  const viewerUserId = session?.user?.id ?? null;
+  const batchAppointmentIds = classPlan.classes.flatMap((c) =>
+    c.appointment ? [c.appointment.id] : [],
+  );
+  const [enrolledAppointmentIds, waitingAppointmentIds, collaborators] =
+    await Promise.all([
+      viewerSeatAppointmentIds(viewerUserId, batchAppointmentIds),
+      viewerWaitlistAppointmentIds(viewerUserId, batchAppointmentIds),
+      planTeamForViewer(
+        classPlan.collaborators,
+        { planType: "class", planId: classPlanId },
+        session,
+      ),
+    ]);
+
   const planWithDefaults = {
     ...classPlan,
+    collaborators,
     type: "class" as const,
     imageUrl: generateProgramImageUrl(classPlan.imageUrl),
   };
@@ -46,7 +90,12 @@ export default async function ClassDetailsPage({
   return (
     <>
       <PlanBreadcrumb plan={classPlan} />
-      <ClassDetails plan={planWithDefaults} />
+      <ClassDetails
+        plan={planWithDefaults}
+        enrolledAppointmentIds={enrolledAppointmentIds}
+        waitingAppointmentIds={waitingAppointmentIds}
+        viewerUserId={viewerUserId}
+      />
     </>
   );
 }

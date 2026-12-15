@@ -9,13 +9,14 @@
  * page binds the profile to the session first (requirePersonalProfileAccess).
  */
 
-import type { PaymentLegSource, Prisma } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import {
   deriveBookingPresentation,
   type MoneyState,
 } from "@/lib/dashboard/money-state";
 import {
+  isSponsoredPayment,
   payerSentence,
   paymentFunding,
   receiptHref,
@@ -28,6 +29,7 @@ import {
   toRow,
   type ConsulteePaymentRow,
 } from "@/lib/data/consultee-payments";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export interface PaymentTimelineStep {
   at: Date | null;
@@ -41,7 +43,7 @@ type BuyerRefundRow = Prisma.RefundGetPayload<{
 
 export type RefundDetail = Pick<
   BuyerRefundRow,
-  "id" | "currency" | "status" | "createdAt" | "updatedAt"
+  "id" | "status" | "createdAt" | "updatedAt"
 > & {
   amountPaise: number;
   /** Buyer-facing copy for a FAILED refund; the gateway's raw reason stays server-side. */
@@ -61,12 +63,16 @@ export interface ConsulteePaymentDetail {
   refunds: RefundDetail[];
   /** False while PLATFORM_GSTIN is unset: the PDF routes answer 503 then. */
   taxDocumentsAvailable: boolean;
+  /** Priced while the platform was not GST-registered: no GST, never a tax invoice. */
+  gstUnregistered: boolean;
   receiptHref: string | null;
   invoicePdfHref: string | null;
   creditNotes: { id: string; number: string; issuedAt: Date; href: string }[];
-  /** What each funding rail carried, in the payer's words. */
-  legs: { source: PaymentLegSource; amountPaise: number }[];
   coPays: { id: string; amountPaise: number; currency: string }[];
+  /** Referral credit this charge still holds; an expired hold can keep it. */
+  creditHeldPaise: number;
+  /** False only when no gateway order was ever minted, so no capture can land. */
+  gatewayOrderMinted: boolean;
 }
 
 export const REFUND_FAILED_NOTICE =
@@ -84,17 +90,23 @@ export async function readConsulteePaymentDetail(args: {
   consulteeId: string;
   /** The profile owner's user id — the payer the row must belong to. */
   userId: string;
+  /** The reader's profile zone; the money line's hold time reads in it. */
+  viewerZone: string;
 }): Promise<ConsulteePaymentDetail | null> {
-  const { paymentId, consulteeId, userId } = args;
+  const { paymentId, consulteeId, userId, viewerZone } = args;
   const payment = await prisma.payment.findFirst({
     where: {
       id: paymentId,
       userId,
-      user: { consulteeProfileId: consulteeId },
+      user: { learnerProfile: { id: consulteeId } },
       parentPaymentId: null,
       deletedAt: null,
     },
-    select: paymentRowSelect(userId),
+    relationLoadStrategy: "join",
+    select: {
+      ...paymentRowSelect(userId),
+      creditUsages: { select: { amountPaise: true } },
+    },
   });
   if (!payment) return null;
 
@@ -117,13 +129,17 @@ export async function readConsulteePaymentDetail(args: {
   const row = toRow(payment);
   const presentation = deriveBookingPresentation(
     { ...row.presentation, refunds, occurrences: [] },
-    "CONSULTEE",
+    "LEARNER",
+    { viewerZone },
   );
-  const coPays = payment.childPayments.map((c) => ({
-    id: c.id,
-    amountPaise: Number(c.amount),
-    currency: c.currency,
-  }));
+  // A CHARGE_ORG overage child is the organisation's charge, never the member's share.
+  const coPays = payment.childPayments
+    .filter((c) => !isSponsoredPayment(c))
+    .map((c) => ({
+      id: c.id,
+      amountPaise: Number(c.amountPaise),
+      currency: SETTLEMENT_CURRENCY,
+    }));
 
   return toPlain({
     row,
@@ -137,7 +153,7 @@ export async function readConsulteePaymentDetail(args: {
     refunds: refunds.map((r) => ({
       id: r.id,
       amountPaise: Number(r.amountPaise),
-      currency: r.currency,
+      currency: SETTLEMENT_CURRENCY,
       status: r.status,
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,
@@ -145,6 +161,7 @@ export async function readConsulteePaymentDetail(args: {
       gatewayRefundId: r.refundId,
     })),
     taxDocumentsAvailable: getPlatformSupplier() !== null,
+    gstUnregistered: payment.gstRegime === "UNREGISTERED",
     refundTimeline: presentation.timeline
       .filter((step) => step.kind)
       .map((step) => ({
@@ -165,10 +182,12 @@ export async function readConsulteePaymentDetail(args: {
       issuedAt: note.issuedAt,
       href: `/api/payments/${payment.id}/credit-note/${note.id}/pdf`,
     })),
-    legs: (payment.legs ?? []).map((leg) => ({
-      source: leg.source,
-      amountPaise: Number(leg.amountPaise),
-    })),
     coPays,
+    creditHeldPaise: payment.creditUsages.reduce(
+      (sum, usage) => sum + Number(usage.amountPaise),
+      0,
+    ),
+    gatewayOrderMinted:
+      row.presentation.payments[0].gatewayOrderMinted !== false,
   });
 }

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { SupportThreadCategory, SupportCaseStatus } from "@prisma/client";
+import type { SupportCaseStatus } from "@prisma/client";
 
 /**
  * Support-thread intents and statuses — ONE definition, previously transcribed
@@ -9,11 +9,10 @@ import type { SupportThreadCategory, SupportCaseStatus } from "@prisma/client";
  * press. Which intents are OFFERED is the flow registry's decision; these
  * schemas only have to accept whatever it can emit, so no narrowing applies.
  *
- * Guarded in both directions without importing the Prisma client at runtime
- * (this module is pulled into client bundles and jsdom tests):
- *   - `satisfies` below fails to compile on a typo or a removed member;
- *   - __tests__/support/intent-offer-accept-parity.test.ts runs in the node
- *     environment and fails if Prisma gains a member missing from these lists.
+ * The thread categories are defined here, not in Prisma: no column stores one.
+ * The case statuses are guarded without importing the Prisma client at runtime
+ * (this module is pulled into client bundles and jsdom tests): `satisfies`
+ * below fails to compile on a typo or a removed member.
  */
 const SUPPORT_THREAD_CATEGORIES = [
   "CANCEL_REFUND",
@@ -28,7 +27,7 @@ const SUPPORT_THREAD_CATEGORIES = [
   "ORG_ADMIN_DISPUTE",
   "SAFETY_CONCERN",
   "OTHER",
-] as const satisfies readonly SupportThreadCategory[];
+] as const;
 
 const SUPPORT_CASE_STATUSES = [
   "OPEN",
@@ -39,7 +38,42 @@ const SUPPORT_CASE_STATUSES = [
 ] as const satisfies readonly SupportCaseStatus[];
 
 export const SupportThreadCategoryEnum = z.enum(SUPPORT_THREAD_CATEGORIES);
+export type SupportThreadCategory = z.infer<typeof SupportThreadCategoryEnum>;
 export const SupportCaseStatusEnum = z.enum(SUPPORT_CASE_STATUSES);
+
+/** Every terminal `reason` of the appointment flows (lib/support/flows.ts), as `SupportCase.flowReason` stores it. */
+export const SupportFlowReasonEnum = z.enum([
+  "provider_no_show",
+  "attendee_join_issue",
+  "attendee_attended",
+  "attendee_no_show",
+  "provider_join_issue",
+  "provider_attended",
+  "payment_deducted_unconfirmed",
+  "double_charge",
+  "refund_missing",
+  "gst_invoice_wrong",
+  "recording_missing",
+  "recording_broken",
+  "quality_ended_early",
+  "quality_poor",
+  "quality_av",
+  "quality_wrong_expert",
+  "quality_other",
+  "timezone_mismatch",
+  "technical_unresolved",
+  "sponsorship_charge",
+  "org_billing_dispute",
+  "org_conduct_dispute",
+  "org_operator_human",
+  "documents_missing",
+  "documents_wrong",
+  "documents_removal",
+  "safety_threat",
+  "fraud_scam",
+  "safety_other",
+]);
+export type SupportFlowReason = z.infer<typeof SupportFlowReasonEnum>;
 
 export const CancellationReasonEnum = z.enum([
   "SCHEDULE_CONFLICT",
@@ -47,8 +81,8 @@ export const CancellationReasonEnum = z.enum([
   "FINANCIAL_REASONS",
   "PERSONAL_EMERGENCY",
   "NO_LONGER_NEEDED",
-  "CONSULTANT_UNAVAILABLE",
-  "CONSULTANT_EMERGENCY",
+  "EXPERT_UNAVAILABLE",
+  "EXPERT_EMERGENCY",
   "PAYMENT_FAILED",
   "EXPIRED",
   "OTHER",
@@ -64,13 +98,13 @@ export const ProfileVerificationStatusEnum = z.enum([
 export const SupportPriorityEnum = z.enum(["LOW", "MEDIUM", "HIGH", "URGENT"]);
 
 export const SupportIssueTypeEnum = z.enum([
-  "CONSULTANT_NO_SHOW",
-  "CONSULTANT_LATE",
+  "EXPERT_NO_SHOW",
+  "EXPERT_LATE",
   "SESSION_ENDED_EARLY",
   "SESSION_QUALITY_POOR",
   "COMMUNICATION_ISSUE",
   "TECHNICAL_ISSUES",
-  "WRONG_CONSULTANT",
+  "WRONG_EXPERT",
   "ACCESS_ISSUE",
   "TIMEZONE_CONFUSION",
   "RESCHEDULING_HELP",
@@ -89,41 +123,17 @@ export const SupportIssueTypeEnum = z.enum([
   "OTHER",
 ]);
 
-/**
- * Statuses a CLIENT may request via PATCH /api/trials/[trialId].
- *
- * Deliberately narrower than the Prisma `TrialStatus` enum: AWAITING_PAYMENT
- * is excluded, so accepting it from a request body can never let a caller mark
- * their own trial as awaiting payment, or worse, sidestep the pay step.
- * Cancelling one still works, because CANCELLED is listed.
- *
- * Note on AWAITING_PAYMENT: this comment used to claim the accept handler
- * assigns it and the webhook clears it. NEITHER IS TRUE. Since #1775 made the
- * trial rail payment-before-approval the accept handler writes SCHEDULED for a
- * paid trial exactly as it does for a free one, and the capture webhook's
- * `fromIn: [AWAITING_PAYMENT]` arm is a miss that falls through to the #1775 C-8
- * PENDING arm below it. The enum member survives because it is read in ~40
- * places (occupancy, pay-link re-mint, the expiry sweep, both pending-payment
- * dashboards) and because the pre-reset database may still hold a row in it;
- * writing it is impossible, which is why the exclusion above still matters.
- *
- * This list is hand-maintained rather than z.nativeEnum(TrialStatus) precisely
- * so the omission is a decision instead of drift.
- */
+/** Statuses a client may request via PATCH /api/trials/[trialId]; only the capture webhook confirms a trial. */
 export const TrialSessionStatusEnum = z.enum([
-  "PENDING",
-  "SCHEDULED",
   "COMPLETED",
   "CONVERTED",
   "CANCELLED",
-  "REJECTED",
 ]);
 
 export const RequestStatusEnum = z.enum([
   "PENDING",
   "APPROVED",
   "APPROVED_PENDING_PAYMENT",
-  "SCHEDULED",
   "COMPLETED",
   "REJECTED",
   "CANCELLED",
@@ -131,7 +141,7 @@ export const RequestStatusEnum = z.enum([
 ]);
 
 export const RatingCauseSchema = z.enum([
-  "CONSULTANT",
+  "EXPERT",
   "PLATFORM_TECHNICAL",
   "PAYMENT",
   "SCHEDULING",
@@ -149,4 +159,17 @@ export const PlatformFeedbackStatusSchema = z.enum([
 ]);
 export type PlatformFeedbackStatus = z.infer<
   typeof PlatformFeedbackStatusSchema
+>;
+
+/** SUPPORT_FLOW comes from the support sheet; the product feedback page offers the other five. */
+export const PlatformFeedbackCategorySchema = z.enum([
+  "BUG_REPORT",
+  "FEATURE_REQUEST",
+  "GENERAL",
+  "PERFORMANCE",
+  "UI_UX",
+  "SUPPORT_FLOW",
+]);
+export type PlatformFeedbackCategory = z.infer<
+  typeof PlatformFeedbackCategorySchema
 >;

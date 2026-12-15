@@ -2,6 +2,10 @@ import prisma from "@/lib/prisma";
 import { AppointmentStatus, BookingHistoryEntity } from "@prisma/client";
 import { scopeToWhereOrgId } from "@/lib/api/scope/parse";
 import {
+  isPublicExpertProfile,
+  publicProfileFacts,
+} from "@/lib/profiles/public-profile";
+import {
   LAPSED_PAY_LINK_VISIBLE_MS,
   toLapsedPayLinks,
   type ExpiredRequestRow,
@@ -16,8 +20,10 @@ import {
 const PLAN_SELECT = {
   select: {
     title: true,
-    consultantProfileId: true,
-    consultantProfile: { select: { user: { select: { name: true } } } },
+    expertProfileId: true,
+    expertProfile: {
+      select: { ...publicProfileFacts, user: { select: { name: true } } },
+    },
   },
 } as const;
 
@@ -45,9 +51,9 @@ export async function readLapsedPayLinks(
       where: { ...recentlyExpired, appointment: { is: personalOrgPin } },
       select: { id: true, consultationPlan: PLAN_SELECT },
     }),
-    prisma.subscription.findMany({
+    prisma.mentorship.findMany({
       where: { ...recentlyExpired, appointment: personalOrgPin },
-      select: { id: true, subscriptionPlan: PLAN_SELECT },
+      select: { id: true, mentorshipPlan: PLAN_SELECT },
     }),
   ]);
   if (consultations.length === 0 && subscriptions.length === 0) return [];
@@ -57,7 +63,7 @@ export async function readLapsedPayLinks(
       entity: {
         in: [
           BookingHistoryEntity.CONSULTATION,
-          BookingHistoryEntity.SUBSCRIPTION,
+          BookingHistoryEntity.MENTORSHIP,
         ],
       },
       entityId: { in: [...consultations, ...subscriptions].map((r) => r.id) },
@@ -67,6 +73,7 @@ export async function readLapsedPayLinks(
       entityId: true,
       fromStatus: true,
       toStatus: true,
+      reason: true,
       createdAt: true,
     },
   });
@@ -83,17 +90,18 @@ export async function readLapsedPayLinks(
       type: "consultation" as const,
       title: c.consultationPlan.title,
       consultantName:
-        c.consultationPlan.consultantProfile.user.name ?? "your expert",
-      consultantProfileId: c.consultationPlan.consultantProfileId,
+        c.consultationPlan.expertProfile.user.name ?? "your expert",
+      expertProfileId: c.consultationPlan.expertProfileId,
+      expertPublic: isPublicExpertProfile(c.consultationPlan.expertProfile),
       history: historyById.get(c.id) ?? [],
     })),
     ...subscriptions.map((s) => ({
       id: s.id,
       type: "subscription" as const,
-      title: s.subscriptionPlan.title,
-      consultantName:
-        s.subscriptionPlan.consultantProfile.user.name ?? "your expert",
-      consultantProfileId: s.subscriptionPlan.consultantProfileId,
+      title: s.mentorshipPlan.title,
+      consultantName: s.mentorshipPlan.expertProfile.user.name ?? "your expert",
+      expertProfileId: s.mentorshipPlan.expertProfileId,
+      expertPublic: isPublicExpertProfile(s.mentorshipPlan.expertProfile),
       history: historyById.get(s.id) ?? [],
     })),
   ];

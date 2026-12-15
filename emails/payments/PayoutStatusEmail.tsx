@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Button, Section, Text } from "react-email";
 import { EmailLayout } from "@/emails/components/EmailLayout";
+import { payoutMethodLabel } from "@/lib/labels/money-labels";
 import {
   button,
   buttonContainer,
@@ -18,6 +19,8 @@ export interface PayoutStatusEmailProps {
   payoutId: string;
   method?: string | null;
   reason?: string | null;
+  /** The approved sentence for a failure; shown in place of the reason and the next-run line. */
+  message?: string | null;
   withheldText?: string | null;
   dashboardUrl: string;
   unsubscribeUrl?: string | null;
@@ -56,15 +59,13 @@ function PayoutSummaryParagraph(props: {
       <Text style={paragraph}>
         We sent a payout of <strong>{props.amountText}</strong>
         {orgNode}
-        {props.method ? ` (${props.method})` : ""}. Payout reference:{" "}
-        <strong>{props.payoutId}</strong>.
+        {props.method ? ` (${payoutMethodLabel(props.method)})` : ""}. Payout
+        reference: <strong>{props.payoutId}</strong>.
       </Text>
     );
   }
   const suffix =
-    props.status === "REVERSED"
-      ? "was returned by the receiving bank."
-      : "could not be completed.";
+    props.status === "REVERSED" ? "was reversed." : "could not be completed.";
   return (
     <Text style={paragraph}>
       A payout of <strong>{props.amountText}</strong>
@@ -81,6 +82,7 @@ export const PayoutStatusEmail = ({
   payoutId,
   method,
   reason,
+  message,
   withheldText,
   dashboardUrl,
   unsubscribeUrl,
@@ -109,7 +111,10 @@ export const PayoutStatusEmail = ({
           Includes <strong>{withheldText}</strong> withheld as TDS.
         </Text>
       ) : null}
-      {status !== "COMPLETED" ? (
+      {status !== "COMPLETED" && message ? (
+        <Text style={paragraph}>{message}</Text>
+      ) : null}
+      {status !== "COMPLETED" && !message ? (
         <Text style={paragraph}>
           The funds remain in your payable balance and will be included in the
           next scheduled payout run.

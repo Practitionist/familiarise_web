@@ -39,7 +39,7 @@ import prisma from "@/lib/prisma";
 
 it("counts only org-rail payments and reports them net of refunds", async () => {
   (prisma.payment.aggregate as jest.Mock).mockResolvedValue({
-    _sum: { amount: 100_000 },
+    _sum: { amountPaise: 100_000 },
     _count: { _all: 2 },
   });
   (prisma.refund.aggregate as jest.Mock).mockResolvedValue({
@@ -59,7 +59,9 @@ it("counts only org-rail payments and reports them net of refunds", async () => 
     .where;
   expect(paymentWhere).toMatchObject({
     organizationId: "org-1",
-    paymentMethod: { in: ["WALLET", "INVOICE", "LICENSE"] },
+    legs: {
+      some: { source: { in: ["WALLET", "INVOICE_ACCRUAL", "LICENSE"] } },
+    },
     paymentStatus: "SUCCEEDED",
   });
   expect((prisma.refund.aggregate as jest.Mock).mock.calls[0][0].where).toEqual(
@@ -74,10 +76,10 @@ it("reports pendingCharges net of refund reversal legs, the figure the credit-li
   (prisma.billingAccount.findFirst as jest.Mock).mockResolvedValueOnce({
     id: "ba-1",
     fundingSource: "INVOICE",
-    creditLimit: null,
+    creditLimitPaise: null,
   });
   (prisma.payment.aggregate as jest.Mock).mockResolvedValue({
-    _sum: { amount: 0 },
+    _sum: { amountPaise: 0 },
     _count: { _all: 3 },
   });
   (prisma.refund.aggregate as jest.Mock).mockResolvedValue({
@@ -110,10 +112,10 @@ it.each([null, 0])(
     (prisma.billingAccount.findFirst as jest.Mock).mockResolvedValueOnce({
       id: "ba-1",
       fundingSource: "INVOICE",
-      creditLimit: null,
+      creditLimitPaise: null,
     });
     (prisma.payment.aggregate as jest.Mock).mockResolvedValue({
-      _sum: { amount: 0 },
+      _sum: { amountPaise: 0 },
       _count: { _all: 0 },
     });
     (prisma.refund.aggregate as jest.Mock).mockResolvedValue({
@@ -134,3 +136,68 @@ it.each([null, 0])(
     });
   },
 );
+
+it("starts month-to-date at 00:00 IST on the 1st, in that day's first 5.5 hours", async () => {
+  // 01:30 IST on 1 December is still 30 November in UTC.
+  jest.useFakeTimers({ now: new Date("2026-11-30T20:00:00.000Z") });
+  try {
+    (prisma.payment.aggregate as jest.Mock).mockClear().mockResolvedValue({
+      _sum: { amountPaise: 0 },
+      _count: { _all: 0 },
+    });
+    (prisma.refund.aggregate as jest.Mock).mockResolvedValue({
+      _sum: { amountPaise: 0 },
+    });
+    await GET(
+      new NextRequest("https://x.test/api/organizations/org-1/billing"),
+      {
+        params: Promise.resolve({ orgId: "org-1" }),
+      },
+    );
+    expect(
+      (prisma.payment.aggregate as jest.Mock).mock.calls[0][0].where.createdAt,
+    ).toEqual({ gte: new Date("2026-11-30T18:30:00.000Z") });
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it("says what is missing from the registered address, and nothing once it is whole", async () => {
+  (prisma.payment.aggregate as jest.Mock).mockResolvedValue({
+    _sum: { amountPaise: 0 },
+    _count: { _all: 0 },
+  });
+  (prisma.refund.aggregate as jest.Mock).mockResolvedValue({
+    _sum: { amountPaise: 0 },
+  });
+  const problemFor = async (taxInfo: Record<string, string | null> | null) => {
+    (prisma.organization.findUnique as jest.Mock).mockResolvedValueOnce({
+      paymentTermsDays: 30,
+      dataResidencyRegion: "IN",
+      name: "Acme",
+      taxInfo,
+    });
+    const res = await GET(
+      new NextRequest("https://x.test/api/organizations/org-1/billing"),
+      { params: Promise.resolve({ orgId: "org-1" }) },
+    );
+    return (await res.json()).invoiceAddressProblem;
+  };
+  const address = {
+    legalName: null,
+    gstin: null,
+    gstStateCode: "29",
+    registeredAddressLine1: "Plot 4, Sarjapur Road",
+    registeredAddressLine2: null,
+    registeredCity: "Bengaluru",
+    registeredRegion: null,
+    registeredPostalCode: "560035",
+    registeredCountryCode: "IN",
+  };
+
+  expect(await problemFor(null)).toMatch(/registered address/);
+  expect(await problemFor({ ...address, registeredCountryCode: "GB" })).toMatch(
+    /does not match how this organisation is billed/,
+  );
+  expect(await problemFor(address)).toBeNull();
+});

@@ -4,7 +4,7 @@
 - **Date**: 2026-10-31
 - **Author**: Platform engineering
 - **Supersedes**: the phase 1 container option and the "split before launch" timing in [Architecture at scale review](2026-10-30-architecture-at-scale-review.md)
-- **Related**: [Job machinery catalog](../maintenance/11-job-machinery-catalog.md), [Deployment and pooling](../deployment/README.md), [The ingest canary](../observability/sentry/06-ingest-canary.md), issues #2466 (ticker and Sentry readiness), #2472 (scale path research), #2460 (runtime assumptions), #2095 (Mumbai host)
+- **Related**: [Job machinery catalog](../jobs/03-job-machinery-catalog.md), [Deployment and pooling](../deployment/README.md), [The ingest canary](../observability/sentry/06-ingest-canary.md), issues #2466 (ticker and Sentry readiness), #2472 (scale path research), #2460 (runtime assumptions), #2095 (Mumbai host)
 
 ## Context: where the system stands on 2026-10-31
 
@@ -68,7 +68,7 @@ Inngest, Trigger.dev, Hatchet, Temporal Cloud and QStash all schedule work by ca
 - **Compute.** Small compute (400 pooler clients) is the next step, at about 150 sustained concurrent users.
 - **Split deferred.** The split into separate production and preview databases is deferred until after launch. This reverses the 2026-10-30 timing of "split before launch".
 - **Load test.** The load test waits for the split, because a load test against the shared database would load production too.
-- **Owner decision (2026-10-31).** The shared database stays until customers arrive and Supabase moves to Pro. The split is planned in [the database split plan](../deployment/db-split-plan.md) (a second project, not branching), and the load test in [the load test plan](../enterprise/50-operations/11-load-test-plan.md) waits for it.
+- **Owner decision (2026-10-31).** The shared database stays until customers arrive and Supabase moves to Pro. The split is planned in [the database split plan](../deployment/db-split-plan.md) (a second project, not branching; since 2026-12-11 today's project becomes production and `familiarise-e2e` becomes dev), and the load test in [the load test plan](../enterprise/50-operations/11-load-test-plan.md) waits for it.
 - **Mitigation until then (built).** Four pieces keep a preview from acting on production through the shared database:
   - **Job refusal.** Every preview and branch deploy refuses every job, money or not, with 409 `JOB_RUN_PRODUCTION_ONLY`. `cleanupRoute` (`lib/cron/cleanup-route.ts`) checks `jobsMayRunHere()` (`lib/cron/dispatch-refusal.ts`) after the bearer check, so the CRON_SECRET door and the admin Run door (`POST /api/admin/system-jobs/run`) both refuse. The refusal writes one `CANCELLED` run row with outcome `refused` and sends nothing to Sentry. The money console's batch doors (`POST /api/admin/reconcile/[job]` and `POST /api/admin/reconcile-ledgers`) refuse with the same code through `OpsRefusal`, before any runner starts. Production runs jobs, and so does a local `next dev` or jest process, which is not a deploy; each preview and branch deploy also holds its own `CRON_SECRET`.
   - **Production-only shared writes.** `mayWriteProductionState()` (`lib/production-state.ts`) gates the maintenance window and its Redis mirror, the discount-code pause and its snapshot, and the `cron:heartbeat:last` key that `/api/health` reads as production's dead-man signal. The admin maintenance route answers 409 `MAINTENANCE_PRODUCTION_ONLY` off production. Local development is off production here too.
@@ -93,6 +93,7 @@ Until that pull request merges, the canary in `docs/observability/sentry/06-inge
 - A job added to the schedule must fit under the 11-per-tick pin, or shift existing offsets until it does.
 - The shared database remains the main safety risk until the split. Previews can no longer run jobs or flip production's maintenance and heartbeat state, but an ordinary request on a preview still reads and writes production tables (a booking, a profile edit), and rate-limit and lock keys are shared.
 - A job cannot be exercised on a preview any more, so job changes are checked locally with `next dev` or on production after release.
+- **Superseded in part (2026-11-11).** Decision 5's timing of Supabase Pro is now a trigger kept in Notion (Familiarise / Finance and Pricing / Vendors & Spend) rather than a calendar date. One constraint stays here because it is about data safety, not price: the project moves to a plan with backups before the first real customer data (a real-money booking on the platform) is stored, so the Free plan holds mock data only. See [the 2026-11-11 levers record](2026-11-11-cfo-csmo-levers.md).
 
 ## Deprecated & Superseded Approaches
 

@@ -1,9 +1,20 @@
-import * as Sentry from "@sentry/nextjs";
 import { NextResponse } from "next/server";
+import { reportSentryError } from "@/lib/observability/report";
 import { z } from "zod";
 import type { Session } from "@/lib/auth";
-import prisma from "@/lib/prisma";
-import { liveParticipant } from "@/lib/booking/participants";
+import prisma, { type PrismaLike } from "@/lib/prisma";
+import {
+  liveParticipant,
+  RELEASED_PARTICIPANT_STATUSES,
+} from "@/lib/booking/participants";
+import { readSeatTrails, type SeatTrailStep } from "@/lib/booking/seat-history";
+import { lastRemovalKind } from "@/lib/booking/seat-trail-copy";
+import type { PlanRef } from "@/lib/collaborators/team";
+import {
+  activeOrgRole,
+  resolveCollaborationViewer,
+  seesAttendeePayments,
+} from "@/lib/collaborators/viewer";
 import { readSeatPayments } from "@/lib/data/seat-payments";
 import {
   requireApiAuth,
@@ -11,12 +22,20 @@ import {
   forbiddenResponse,
 } from "@/lib/auth-helpers";
 import { leaveEventSeat } from "@/lib/booking/seat-leave";
+import { SeatRefundQuoteError } from "@/lib/booking/seat-leave-quote";
+import { startCutoffRefusal } from "@/lib/booking/seat-leave-cutoff";
+import { SeatLeaveBodySchema, type SeatLeaveClick } from "@/schemas/seat-leave";
+import { removeAttendeeForConduct } from "@/lib/booking/conduct-removal";
+import { liftSeatRemovalAsOrganiser } from "@/lib/booking/seat-removal-lift";
+import {
+  SeatLiftBodySchema,
+  SeatLiftResponseSchema,
+} from "@/schemas/seat-removal-lift";
+import { ConductRemovalBodySchema } from "@/schemas/conduct-removal";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import { bookingRuleResponse } from "@/lib/booking/booking-rule-response";
 import { isRefusal } from "@/lib/errors/refusal";
 import { recordRefundNeedsSupport } from "@/lib/payments/operations/refund-owed";
-import { removeUserFromEventChannel } from "@/actions/stream/chat/event-channel.action";
-import { findLiveEventSlot } from "@/lib/appointments/live-event-slot";
 import {
   applyRateLimit,
   eventMutationLimiter,
@@ -26,8 +45,15 @@ import {
   hasOrgPermission,
   rolesWithOrgPermission,
 } from "@/lib/auth/org-permissions";
+import {
+  managedAsNamedExpertWhere,
+  orgPlanEditRefusal,
+} from "@/lib/enterprise/membership-guards";
+import { NO_ROW_ID } from "@/schemas/common/id";
 
 export type GroupEventKind = "webinar" | "class";
+
+const EVENT_ID = z.string().trim().min(1).max(64);
 
 const PARTICIPANT_USER_SELECT = {
   id: true,
@@ -39,13 +65,13 @@ const PARTICIPANT_USER_SELECT = {
 const COLLABORATORS_INCLUDE = {
   where: {
     status: "ACCEPTED" as const,
-    consultantProfile: { deletedAt: null },
+    expertProfile: { deletedAt: null },
   },
   select: {
     id: true,
     role: true,
     tier: true,
-    consultantProfile: {
+    expertProfile: {
       select: {
         id: true,
         user: { select: PARTICIPANT_USER_SELECT },
@@ -59,8 +85,9 @@ const APPOINTMENT_PARTICIPANTS_SELECT = {
   select: {
     id: true,
     participants: {
-      where: { ...liveParticipant(), role: "CONSULTEE" as const },
+      where: { ...liveParticipant(), role: "LEARNER" as const },
       select: {
+        id: true,
         status: true,
         role: true,
         user: { select: PARTICIPANT_USER_SELECT },
@@ -81,13 +108,14 @@ function buildPlanAccessClauses(
   );
   return {
     OR: [
-      ...(session.user.consultantProfileId
-        ? [{ consultantProfileId: session.user.consultantProfileId }]
+      // The plan's own expert, on an organisation's plan only while its active expert.
+      ...(session.user.expertProfileId
+        ? [managedAsNamedExpertWhere(session.user.expertProfileId)]
         : []),
       {
         organization: {
           status: { not: "DEACTIVATED" as const },
-          memberships: {
+          orgMemberships: {
             some: {
               userId: session.user.id,
               status: "ACTIVE" as const,
@@ -101,11 +129,10 @@ function buildPlanAccessClauses(
             {
               collaborators: {
                 some: {
-                  consultantProfileId:
-                    session.user.consultantProfileId ?? "__none__",
+                  expertProfileId: session.user.expertProfileId ?? NO_ROW_ID,
                   status: "ACCEPTED" as const,
                   tier: "PRESENTER" as const,
-                  consultantProfile: { deletedAt: null },
+                  expertProfile: { deletedAt: null },
                 },
               },
             },
@@ -120,6 +147,7 @@ function deduplicateParticipants(
     | {
         id: string;
         participants: {
+          id: string;
           status: string;
           role: string;
           user: {
@@ -139,6 +167,7 @@ function deduplicateParticipants(
         participant.user.id,
         {
           ...participant.user,
+          participantId: participant.id,
           participantStatus: participant.status,
           participantRole: participant.role,
         },
@@ -177,6 +206,10 @@ async function queryGroupEventForRead(
       event: webinarEvent,
       appointment: webinarEvent.appointment,
       collaborators: webinarEvent.webinarPlan.collaborators,
+      planRef: {
+        planType: "webinar",
+        planId: webinarEvent.webinarPlanId,
+      } satisfies PlanRef,
     };
   }
 
@@ -196,7 +229,49 @@ async function queryGroupEventForRead(
     event: classEvent,
     appointment: classEvent.appointment,
     collaborators: classEvent.classPlan.collaborators,
+    planRef: {
+      planType: "class",
+      planId: classEvent.classPlanId,
+    } satisfies PlanRef,
   };
+}
+
+/** Seats an organiser or a conduct removal ended that still block a rejoin. */
+function readRemovedSeats(appointmentId: string) {
+  return prisma.appointmentParticipant.findMany({
+    where: {
+      appointmentId,
+      role: "LEARNER",
+      removedByUserId: { not: null },
+      status: { in: RELEASED_PARTICIPANT_STATUSES },
+    },
+    select: { id: true, user: { select: PARTICIPANT_USER_SELECT } },
+    orderBy: { updatedAt: "desc" },
+  });
+}
+
+/** A removed attendee row: who, how they were last removed, and their trail. */
+function removedAttendee(
+  seat: Awaited<ReturnType<typeof readRemovedSeats>>[number],
+  seatTrail: SeatTrailStep[],
+) {
+  return { ...seat.user, removal: lastRemovalKind(seatTrail), seatTrail };
+}
+
+async function readsAttendeePayments(
+  planRef: PlanRef,
+  userId: string,
+): Promise<boolean> {
+  const { viewer, plan } = await resolveCollaborationViewer(
+    prisma,
+    planRef,
+    userId,
+  );
+  if (seesAttendeePayments(viewer)) return true;
+  return seesAttendeePayments(
+    viewer,
+    await activeOrgRole(prisma, plan?.organizationId ?? null, userId),
+  );
 }
 
 export async function handleGroupParticipantsGet(
@@ -220,41 +295,66 @@ export async function handleGroupParticipantsGet(
     }
 
     const participants = deduplicateParticipants(loaded.appointment);
-    const seatPayments = await readSeatPayments(
-      loaded.appointment ? [loaded.appointment.id] : [],
-      participants.map((u) => u.id),
-    );
+    const appointmentId = loaded.appointment?.id;
+    // Everyone the gate above admitted reads the roster; what an attendee
+    // paid goes to platform staff and to whoever `seesAttendeePayments` names.
+    const sendsPayments =
+      isPrivileged(session.user.role) ||
+      (await readsAttendeePayments(loaded.planRef, session.user.id));
+    const [seatPayments, waitingCount, removedSeats] = await Promise.all([
+      sendsPayments
+        ? readSeatPayments(
+            appointmentId ? [appointmentId] : [],
+            participants.map((u) => u.id),
+          )
+        : null,
+      // A count only: the host never sees who is waiting.
+      appointmentId
+        ? prisma.appointmentWaitlist.count({
+            where: { appointmentId, status: { in: ["WAITING", "NOTIFIED"] } },
+          })
+        : Promise.resolve(0),
+      appointmentId ? readRemovedSeats(appointmentId) : Promise.resolve([]),
+    ]);
+    const trails = await readSeatTrails(prisma, [
+      ...participants.map((p) => p.participantId),
+      ...removedSeats.map((seat) => seat.id),
+    ]);
 
     return NextResponse.json({
       [loaded.key]: loaded.event,
-      participants,
+      participants: participants.map(({ participantId, ...p }) => ({
+        ...p,
+        seatTrail: trails.get(participantId) ?? [],
+      })),
+      removedAttendees: removedSeats.map((seat) =>
+        removedAttendee(seat, trails.get(seat.id) ?? []),
+      ),
       collaborators: loaded.collaborators,
-      seatPayments,
+      ...(seatPayments && { seatPayments }),
+      waitingCount,
     });
   } catch (error) {
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "bookings" } },
-    );
-    const logLabel =
-      kind === "webinar"
-        ? "[WEBINAR_PARTICIPANTS_GET]"
-        : "[CLASS_PARTICIPANTS_GET]";
-    console.error(logLabel, error);
+    reportSentryError(error, {
+      subsystem: "bookings",
+      op: `${kind}-participants.read`,
+    });
     return new NextResponse("Internal error", { status: 500 });
   }
 }
 
+/** Platform staff act through the organiser's doors unless `staffBypass` is off; the allow-back door turns it off. */
 async function canOrganiserRemoveParticipant(
   session: Session,
+  { staffBypass = true }: { staffBypass?: boolean } = {},
 ): Promise<boolean> {
   if (
-    isPrivileged(session.user.role) ||
-    Boolean(session.user.consultantProfileId)
+    (staffBypass && isPrivileged(session.user.role)) ||
+    Boolean(session.user.expertProfileId)
   ) {
     return true;
   }
-  const memberships = await prisma.membership.findMany({
+  const memberships = await prisma.orgMembership.findMany({
     where: {
       userId: session.user.id,
       status: "ACTIVE",
@@ -264,8 +364,8 @@ async function canOrganiserRemoveParticipant(
   });
   return memberships.some(
     (m) =>
-      hasOrgPermission(m.role, "catalog.manage") ||
-      hasOrgPermission(m.role, "appointments.actForOrg.cancel"),
+      hasOrgPermission(m, "catalog.manage") ||
+      hasOrgPermission(m, "appointments.actForOrg.cancel"),
   );
 }
 
@@ -274,9 +374,10 @@ async function verifyGroupEventExistsForDelete(
   eventId: string,
   session: Session,
   isSelfLeave: boolean,
+  { staffBypass = true }: { staffBypass?: boolean } = {},
 ): Promise<boolean> {
   const planAccess =
-    isSelfLeave || isPrivileged(session.user.role)
+    isSelfLeave || (staffBypass && isPrivileged(session.user.role))
       ? undefined
       : buildPlanAccessClauses(
           session,
@@ -305,35 +406,13 @@ async function verifyGroupEventExistsForDelete(
   return Boolean(found);
 }
 
+/** A fast refusal before the lock; the leave's commit decides again at its own instant. */
 async function checkSelfLeaveWindow(
   kind: GroupEventKind,
   eventId: string,
 ): Promise<NextResponse | null> {
-  if (kind === "webinar") {
-    const earliestLive = await findLiveEventSlot(
-      { webinarId: eventId },
-      { order: "asc" },
-    );
-    if (earliestLive && earliestLive.startsAt.getTime() <= Date.now()) {
-      return NextResponse.json(
-        { error: "Cannot leave an event that has already started." },
-        { status: 400 },
-      );
-    }
-    return null;
-  }
-
-  const lastLive = await findLiveEventSlot(
-    { classId: eventId },
-    { order: "desc" },
-  );
-  if (lastLive && lastLive.startsAt.getTime() <= Date.now()) {
-    return NextResponse.json(
-      { error: "Cannot leave a class after its last session has started." },
-      { status: 400 },
-    );
-  }
-  return null;
+  const started = await startCutoffRefusal(kind, eventId, new Date());
+  return started ? bookingRuleResponse(started) : null;
 }
 
 async function executeGroupSeatLeave(opts: {
@@ -343,6 +422,7 @@ async function executeGroupSeatLeave(opts: {
   actorUserId: string;
   isSelfLeave: boolean;
   exitMode: boolean;
+  expected?: SeatLeaveClick;
 }) {
   if (opts.kind === "webinar") {
     return leaveEventSeat({
@@ -351,6 +431,7 @@ async function executeGroupSeatLeave(opts: {
       userId: opts.userId,
       actorUserId: opts.actorUserId,
       isSelfLeave: opts.isSelfLeave,
+      expected: opts.expected,
     });
   }
   return leaveEventSeat({
@@ -360,16 +441,191 @@ async function executeGroupSeatLeave(opts: {
     actorUserId: opts.actorUserId,
     isSelfLeave: opts.isSelfLeave,
     exit: opts.isSelfLeave && opts.exitMode,
+    expected: opts.expected,
   });
 }
 
+/** The terms a learner's own leave confirmed: an empty body confirms nothing, a malformed one answers 400. */
+async function readSeatLeaveClick(
+  request: Request,
+): Promise<
+  { ok: true; click: SeatLeaveClick } | { ok: false; response: NextResponse }
+> {
+  const text = await request.text().catch(() => "");
+  if (text.trim() === "") return { ok: true, click: {} };
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    body = undefined;
+  }
+  const parsed = SeatLeaveBodySchema.safeParse(body);
+  if (parsed.success) return { ok: true, click: parsed.data };
+  return {
+    ok: false,
+    response: NextResponse.json(
+      {
+        error: "Validation failed",
+        code: "VALIDATION_FAILED",
+        details: parsed.error.issues,
+      },
+      { status: 400 },
+    ),
+  };
+}
+
+/** Staff, the plan owner, an org operator who may remove attendees, or an accepted presenter co-host. */
+async function canRemoveForConduct(
+  session: Session,
+  appointmentId: string,
+  db: PrismaLike = prisma,
+): Promise<boolean> {
+  const profileId = session.user.expertProfileId ?? null;
+  const planSelect = {
+    expertProfileId: true,
+    organizationId: true,
+    collaborators: {
+      where: {
+        expertProfileId: profileId ?? NO_ROW_ID,
+        status: "ACCEPTED" as const,
+        tier: "PRESENTER" as const,
+        expertProfile: { deletedAt: null },
+      },
+      select: { id: true },
+    },
+  };
+  const appointment = await db.appointment.findFirst({
+    where: { id: appointmentId, deletedAt: null },
+    select: {
+      webinar: { select: { webinarPlan: { select: planSelect } } },
+      class: { select: { classPlan: { select: planSelect } } },
+    },
+  });
+  const plan =
+    appointment?.webinar?.webinarPlan ?? appointment?.class?.classPlan;
+  if (!plan) return false;
+  if (isPrivileged(session.user.role)) return true;
+  if (
+    profileId &&
+    plan.expertProfileId === profileId &&
+    !(await orgPlanEditRefusal(db, plan, profileId))
+  ) {
+    return true;
+  }
+  if (plan.collaborators.length > 0) return true;
+  if (!plan.organizationId) return false;
+  const membership = await db.orgMembership.findFirst({
+    where: {
+      userId: session.user.id,
+      organizationId: plan.organizationId,
+      status: "ACTIVE",
+      organization: { status: { not: "DEACTIVATED" } },
+    },
+    select: { role: true },
+  });
+  return (
+    !!membership &&
+    (hasOrgPermission(membership, "catalog.manage") ||
+      hasOrgPermission(membership, "appointments.actForOrg.cancel"))
+  );
+}
+
+/**
+ * Removes an attendee from the appointment's webinar or class for conduct
+ * (`lib/booking/conduct-removal.ts`): the seat ends now and support reviews it.
+ */
+export async function handleConductRemoval(
+  request: Request,
+  session: Session,
+  appointmentId: string,
+): Promise<NextResponse> {
+  try {
+    const parsed = ConductRemovalBodySchema.safeParse(
+      await request.json().catch(() => null),
+    );
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Choose a reason, and say why when the reason is Other." },
+        { status: 400 },
+      );
+    }
+    const { targetUserId, reason, note } = parsed.data;
+    if (targetUserId === session.user.id) {
+      return NextResponse.json(
+        { error: "You cannot remove yourself. Leave the session instead." },
+        { status: 400 },
+      );
+    }
+    if (!(await canRemoveForConduct(session, appointmentId))) {
+      return forbiddenResponse(
+        "Only the host or a co-host can remove attendees",
+      );
+    }
+    const removed = await removeAttendeeForConduct({
+      appointmentId,
+      targetUserId,
+      actorUserId: session.user.id,
+      reason,
+      note,
+      authorizeTx: (tx) => canRemoveForConduct(session, appointmentId, tx),
+    }).catch((error: unknown) => {
+      if (error instanceof BookingRuleError) return error;
+      throw error;
+    });
+    if (removed instanceof BookingRuleError)
+      return bookingRuleResponse(removed);
+    if (!removed) return NextResponse.json({ removed: false });
+    return NextResponse.json({
+      removed: true,
+      caseReference: removed.caseReference,
+      earningsHeld: removed.earningsHeld,
+    });
+  } catch (error) {
+    // The reporter logs the fault line and flushes before the function freezes.
+    reportSentryError(error, { subsystem: "bookings", op: "conduct-removal" });
+    return new NextResponse("Internal error", { status: 500 });
+  }
+}
+
+/** POST /api/participants/{webinar|class}/[eventId]/remove — the roster's and the event chat's door. */
+export async function handleGroupConductRemoval(
+  request: Request,
+  kind: GroupEventKind,
+  eventId: string,
+): Promise<NextResponse> {
+  const authResult = await requireApiAuth();
+  if (authResult.error) return authResult.error;
+  const { session } = authResult;
+  const rl = await applyRateLimit(eventMutationLimiter, session.user.id);
+  if (rl) return rl;
+  const parsedEventId = EVENT_ID.safeParse(eventId);
+  if (!parsedEventId.success) {
+    return NextResponse.json(
+      { error: "Event ID is required" },
+      { status: 400 },
+    );
+  }
+  const appointment = await prisma.appointment.findFirst({
+    where:
+      kind === "webinar"
+        ? { webinarId: parsedEventId.data }
+        : { classId: parsedEventId.data },
+    select: { id: true },
+  });
+  if (!appointment) {
+    return new NextResponse(
+      kind === "webinar" ? "Webinar not found" : "Class not found",
+      { status: 404 },
+    );
+  }
+  return handleConductRemoval(request, session, appointment.id);
+}
+
+/** The leave's own durable revoker ends the seat's chat and call access after its commit. */
 export async function handleGroupParticipantDelete(
   request: Request,
   kind: GroupEventKind,
   eventId: string,
-  removeFromChannel: (userId: string) => Promise<{ success: boolean }> = (
-    userId,
-  ) => removeUserFromEventChannel(kind, eventId, userId),
 ): Promise<NextResponse> {
   const authResult = await requireApiAuth();
   if (authResult.error) return authResult.error;
@@ -410,9 +666,13 @@ export async function handleGroupParticipantDelete(
       return new NextResponse(notFoundMsg, { status: 404 });
     }
 
+    let expected: SeatLeaveClick | undefined;
     if (isSelfLeave) {
       const windowRefusal = await checkSelfLeaveWindow(kind, eventId);
       if (windowRefusal) return windowRefusal;
+      const read = await readSeatLeaveClick(request);
+      if (!read.ok) return read.response;
+      expected = read.click;
     }
 
     const left = await executeGroupSeatLeave({
@@ -422,11 +682,21 @@ export async function handleGroupParticipantDelete(
       actorUserId: session.user.id,
       isSelfLeave,
       exitMode: searchParams.get("mode") === "exit",
+      expected,
     }).catch((error: unknown) => {
-      if (error instanceof BookingRuleError || isRefusal(error)) return error;
+      if (
+        error instanceof BookingRuleError ||
+        error instanceof SeatRefundQuoteError ||
+        isRefusal(error)
+      )
+        return error;
       throw error;
     });
     if (left instanceof BookingRuleError) return bookingRuleResponse(left);
+    // The terms changed, or none were confirmed: nothing was released.
+    if (left instanceof SeatRefundQuoteError) {
+      return NextResponse.json(left.toBody(), { status: left.httpStatus });
+    }
     // Another door's refund still owed on the seat: nothing was released.
     if (isRefusal(left)) {
       await recordRefundNeedsSupport(left);
@@ -440,30 +710,92 @@ export async function handleGroupParticipantDelete(
       return NextResponse.json({ removed: false, refund: null });
     }
 
-    const channelRemoval = await removeFromChannel(userId);
-    if (!channelRemoval.success) {
-      console.warn(
-        JSON.stringify({
-          event: "attendee_channel_removal_failed",
-          eventType: kind,
-          eventId,
-          userId,
-          timestamp: new Date().toISOString(),
-        }),
+    return NextResponse.json({
+      removed: true,
+      refund: left.refund,
+      // A person sizes this seat's refund: nothing was sent automatically.
+      ...(left.supportReason ? { supportReason: left.supportReason } : {}),
+    });
+  } catch (error) {
+    reportSentryError(error, {
+      subsystem: "bookings",
+      op: `${kind}-participants.remove`,
+    });
+    return new NextResponse("Internal error", { status: 500 });
+  }
+}
+
+/**
+ * POST /api/participants/{webinar|class}/[eventId]/allow-back — the roster's
+ * "Allow back" for an attendee the organiser removed. A conduct removal that
+ * stands is refused here; support lifts it.
+ */
+export async function handleGroupSeatLift(
+  request: Request,
+  kind: GroupEventKind,
+  eventId: string,
+): Promise<NextResponse> {
+  const authResult = await requireApiAuth();
+  if (authResult.error) return authResult.error;
+  const { session } = authResult;
+  const rl = await applyRateLimit(eventMutationLimiter, session.user.id);
+  if (rl) return rl;
+  try {
+    const parsedEventId = EVENT_ID.safeParse(eventId);
+    const body = SeatLiftBodySchema.safeParse(
+      await request.json().catch(() => null),
+    );
+    if (!parsedEventId.success || !body.success) {
+      return NextResponse.json(
+        { error: "Choose the attendee to allow back.", code: "INVALID_BODY" },
+        { status: 400 },
       );
     }
-
-    return NextResponse.json({ removed: true, refund: left.refund });
-  } catch (error) {
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "bookings" } },
+    // Staff lift through the step-up staff door, which keeps the audit row.
+    const organiserOnly = { staffBypass: false };
+    if (!(await canOrganiserRemoveParticipant(session, organiserOnly))) {
+      return forbiddenResponse("Only the organiser can allow attendees back");
+    }
+    const exists = await verifyGroupEventExistsForDelete(
+      kind,
+      parsedEventId.data,
+      session,
+      false,
+      organiserOnly,
     );
-    const logLabel =
-      kind === "webinar"
-        ? "[WEBINAR_PARTICIPANT_DELETE]"
-        : "[CLASS_PARTICIPANT_DELETE]";
-    console.error(logLabel, error);
+    const appointment = exists
+      ? await prisma.appointment.findFirst({
+          where:
+            kind === "webinar"
+              ? { webinarId: parsedEventId.data }
+              : { classId: parsedEventId.data },
+          select: { id: true },
+        })
+      : null;
+    if (!appointment) {
+      return new NextResponse(
+        kind === "webinar" ? "Webinar not found" : "Class not found",
+        { status: 404 },
+      );
+    }
+    const lifted = await liftSeatRemovalAsOrganiser({
+      appointmentId: appointment.id,
+      userId: body.data.userId,
+      actorUserId: session.user.id,
+    }).catch((error: unknown) => {
+      if (error instanceof BookingRuleError) return error;
+      throw error;
+    });
+    if (lifted instanceof BookingRuleError) return bookingRuleResponse(lifted);
+    return NextResponse.json(
+      SeatLiftResponseSchema.parse({
+        lifted: true,
+        rejoinPath: lifted.rejoinPath,
+        conduct: lifted.conduct,
+      }),
+    );
+  } catch (error) {
+    reportSentryError(error, { subsystem: "bookings", op: "seat-lift" });
     return new NextResponse("Internal error", { status: 500 });
   }
 }

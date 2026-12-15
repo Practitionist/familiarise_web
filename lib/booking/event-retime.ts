@@ -3,17 +3,15 @@
  * session row moves in place (its Meeting and recordings stay attached) and is
  * stamped `movedAt`; the host and ACCEPTED co-hosts must be free at the new
  * time, attendees busy then are flagged but never block it, and every seat
- * bought before the move may leave with a full refund until `retimeBy`.
+ * bought before the move may leave with a full refund until `retimeDeadlineAt`.
  *
- * Lock order: event checkout → appointment → host + co-host slot batch.
+ * Lock order: event checkout → appointment → host + co-host slot batch, then
+ * the plan row as the transaction's first row lock.
  */
 import prisma from "@/lib/prisma";
 import { isExclusionViolation } from "@/lib/db/pg-errors";
 import { recomputeEarningsHold } from "@/lib/payments/payouts/earnings-hold";
-import {
-  withAppointmentLock,
-  withEventCheckoutLock,
-} from "@/utils/appointmentlock";
+import { requestLockTiers } from "@/utils/appointmentlock";
 import { notifyAppointmentRescheduled } from "@/lib/novu/service";
 import type { StagedTrigger } from "@/lib/novu/outbox";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
@@ -24,10 +22,14 @@ import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
 import { SCHEDULING_INTERVAL_MS } from "@/lib/appointments/occurrences";
 import { seatHoldingParticipant } from "@/utils/scheduling-engine/occupancyPolicy";
 import { BookingRuleError } from "./booking-rule-error";
-import { RESCHEDULE_MIN_LEAD_HOURS } from "./lead-time";
+import { isTooSoonFor, RESCHEDULE_MIN_LEAD_HOURS } from "./lead-time";
+import { transitionOccurrenceCompletion } from "./transitions";
+import { collaboratorUserIds } from "@/lib/collaborators/recipients";
 import {
   acceptedCohostProfileIds,
   hostBatchEntries,
+  lockHostBatchInTx,
+  lockPlanForMove,
   withHostSlotBatch,
 } from "./host-slot-batch";
 import {
@@ -42,13 +44,14 @@ import {
   splitByClash,
 } from "./retime-leave";
 
-const HOUR_MS = 3_600_000;
+/** The history reason of a session moved in place; it keeps its status, so the row needs words. */
+export const RETIMED_REASON = "Moved to a new time";
 
 export type RetimeResult = {
   occurrenceId: string;
   startsAt: Date;
   endsAt: Date;
-  retimeBy: Date;
+  retimeDeadlineAt: Date;
   /** Attendees who already hold another booking at the new time. */
   attendeesWithClash: number;
 };
@@ -79,8 +82,8 @@ export async function retimeWebinar(args: {
             select: {
               id: true,
               title: true,
-              consultantProfileId: true,
-              consultantProfile: {
+              expertProfileId: true,
+              expertProfile: {
                 select: { user: { select: { id: true, name: true } } },
               },
             },
@@ -98,7 +101,7 @@ export async function retimeWebinar(args: {
           id: true,
           startsAt: true,
           endsAt: true,
-          consultantProfileId: true,
+          expertProfileId: true,
         },
       },
     },
@@ -112,17 +115,16 @@ export async function retimeWebinar(args: {
     );
   }
   const now = new Date();
-  const minLeadMs = RESCHEDULE_MIN_LEAD_HOURS * HOUR_MS;
-  if (session.startsAt.getTime() - now.getTime() < minLeadMs) {
+  // The one reschedule boundary: a start at or inside 24 hours is too soon.
+  const tooSoon = (at: Date) =>
+    isTooSoonFor("reschedule", { settled: true }, at.getTime(), now.getTime());
+  if (tooSoon(session.startsAt)) {
     throw refuse(
       "RETIME_TOO_SOON",
       `A webinar can't be re-timed within ${RESCHEDULE_MIN_LEAD_HOURS} hours of its start. Cancel it instead — everyone is refunded in full.`,
     );
   }
-  if (
-    startsAt.getTime() - now.getTime() < minLeadMs ||
-    startsAt.getTime() % SCHEDULING_INTERVAL_MS !== 0
-  ) {
+  if (tooSoon(startsAt) || startsAt.getTime() % SCHEDULING_INTERVAL_MS !== 0) {
     throw refuse(
       "RETIME_TOO_SOON",
       `Pick a new time on the half hour, at least ${RESCHEDULE_MIN_LEAD_HOURS} hours away.`,
@@ -133,13 +135,15 @@ export async function retimeWebinar(args: {
       (session.endsAt.getTime() - session.startsAt.getTime()),
   );
   const plan = webinar.webinarPlan;
-  const hostProfileId = session.consultantProfileId ?? plan.consultantProfileId;
+  const hostProfileId = session.expertProfileId ?? plan.expertProfileId;
   const profiles = [
     ...(hostProfileId ? [hostProfileId] : []),
     ...(await acceptedCohostProfileIds("WEBINAR", plan.id)),
   ];
 
   const dashboardUrl = notificationHref(pre.organizationId, "appointments");
+  // Both lock tiers share one deadline, minted when the door starts acquiring.
+  const { withEventCheckoutLock, withAppointmentLock } = requestLockTiers();
   const result = await withEventCheckoutLock(
     { appointmentType: "WEBINAR", eventId: webinar.id },
     () =>
@@ -148,6 +152,11 @@ export async function retimeWebinar(args: {
           hostBatchEntries(profiles, [{ startsAt, endsAt }]),
           () =>
             prisma.$transaction(async (tx) => {
+              await lockHostBatchInTx(
+                tx,
+                hostBatchEntries(profiles, [{ startsAt, endsAt }]),
+              );
+              await lockPlanForMove(tx, "WEBINAR", plan.id, profiles);
               await verifyCohostsFreeForMove(
                 tx,
                 "WEBINAR",
@@ -158,8 +167,8 @@ export async function retimeWebinar(args: {
               );
               if (hostProfileId) {
                 await verifyHostFreeForMove(tx, {
-                  consultantProfileId: hostProfileId,
-                  consultantUserId: plan.consultantProfile?.user.id ?? "",
+                  expertProfileId: hostProfileId,
+                  consultantUserId: plan.expertProfile?.user.id ?? "",
                   startsAt,
                   endsAt,
                   appointmentId,
@@ -181,15 +190,23 @@ export async function retimeWebinar(args: {
               );
               let moved;
               try {
-                moved = await tx.appointmentOccurrence.updateMany({
+                // Same status, new time: the helper writes the history row.
+                moved = await transitionOccurrenceCompletion(tx, {
+                  actorUserId: args.actorUserId,
+                  reason: RETIMED_REASON,
+                  organizationId: pre.organizationId,
+                  appointmentId,
+                  at: now,
                   where: {
                     id: session.id,
                     appointmentId,
                     deletedAt: null,
-                    completionStatus: "SCHEDULED",
                     startsAt: session.startsAt,
                   },
+                  to: "SCHEDULED",
+                  fromIn: ["SCHEDULED"],
                   data: { startsAt, endsAt, movedAt: now },
+                  allowZero: true,
                 });
               } catch (error) {
                 if (isExclusionViolation(error)) {
@@ -201,39 +218,69 @@ export async function retimeWebinar(args: {
                 }
                 throw error;
               }
-              if (moved.count === 0) {
+              if (moved === 0) {
                 throw refuse(
                   "RETIME_NOT_ALLOWED",
                   "This webinar changed while you were re-timing it. Refresh and try again.",
                 );
               }
-              const retimeBy = retimeLeaveUntil(now, startsAt);
-              await extendRetimeLeave(tx, "webinar", webinar.id, retimeBy);
+              const retimeDeadlineAt = await extendRetimeLeave(
+                tx,
+                "webinar",
+                webinar.id,
+                retimeLeaveUntil(now, startsAt),
+              );
               await recomputeEarningsHold(tx, appointmentId);
               // The bells commit with the move; a crash after commit loses none.
               const groups = splitByClash(
                 seatUserIds.filter((id) => id !== args.actorUserId),
                 clashing,
               );
+              const movedNotice = {
+                ...notificationScope(pre.organizationId),
+                outcome: "MOVED" as const,
+                oldDateTime: session.startsAt.toISOString(),
+                newDateTime: startsAt.toISOString(),
+                appointmentType: "webinar" as const,
+                consultantName: plan.expertProfile?.user.name ?? "Your host",
+                consulteeName: "Participant",
+                planTitle: planTitleOrSessionLabel(plan.title, "webinar"),
+                dashboardUrl,
+              };
               const bells: Array<StagedTrigger | undefined> = [];
               for (const group of groups) {
                 const staged = await notifyAppointmentRescheduled(
                   group.userIds,
                   {
-                    ...notificationScope(pre.organizationId),
-                    outcome: "MOVED",
-                    oldDateTime: session.startsAt.toISOString(),
-                    newDateTime: startsAt.toISOString(),
-                    leaveBy: retimeBy.toISOString(),
+                    ...movedNotice,
+                    leaveBy: retimeDeadlineAt.toISOString(),
                     clash: group.clash,
-                    appointmentType: "webinar",
-                    consultantName:
-                      plan.consultantProfile?.user.name ?? "Your host",
-                    consulteeName: "Participant",
-                    planTitle: planTitleOrSessionLabel(plan.title, "webinar"),
-                    dashboardUrl,
                   },
-                  { tx, deferAttempt: true },
+                  {
+                    tx,
+                    deferAttempt: true,
+                    required: {
+                      kind: "EVENT_MOVED",
+                      recipients: group.userIds,
+                    },
+                  },
+                );
+                bells.push(...staged.map((r) => r.staged));
+              }
+              // The plan's team hears of a move someone else made, with no leave offer.
+              const team = (
+                await collaboratorUserIds("webinar", plan.id, tx)
+              ).filter(
+                (id) => id !== args.actorUserId && !seatUserIds.includes(id),
+              );
+              if (team.length > 0) {
+                const staged = await notifyAppointmentRescheduled(
+                  team,
+                  movedNotice,
+                  {
+                    tx,
+                    deferAttempt: true,
+                  },
                 );
                 bells.push(...staged.map((r) => r.staged));
               }
@@ -241,7 +288,7 @@ export async function retimeWebinar(args: {
                 groups,
                 bells,
                 attendeesWithClash: clashing.size,
-                retimeBy,
+                retimeDeadlineAt,
               };
             }, RETIME_TX_OPTIONS),
         ),
@@ -258,9 +305,10 @@ export async function retimeWebinar(args: {
         appointmentType: "webinar",
         oldStartsAt: session.startsAt,
         newStartsAt: startsAt,
-        leaveBy: result.retimeBy,
+        leaveBy: result.retimeDeadlineAt,
         clash: group.clash,
-        proposedBy: plan.consultantProfile?.user.name ?? undefined,
+        proposedBy: plan.expertProfile?.user.name ?? undefined,
+        requiredFor: group.userIds,
         dashboardUrl,
       }).catch(() => []),
     ),
@@ -277,7 +325,7 @@ export async function retimeWebinar(args: {
     occurrenceId: session.id,
     startsAt,
     endsAt,
-    retimeBy: result.retimeBy,
+    retimeDeadlineAt: result.retimeDeadlineAt,
     attendeesWithClash: result.attendeesWithClash,
   };
 }

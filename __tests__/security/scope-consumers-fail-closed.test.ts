@@ -92,11 +92,15 @@ describe("every self-scoped consumer treats orgMember as an org filter", () => {
     // #1770 — the payments route delegates to this read; the org question is
     // answered there via scopeToWhereOrgId (orgMember pins an org, like org).
     "lib/data/consultee-payments.ts",
+    // The two request lists answer the org question through this one function.
+    "lib/api/scope/caller-scope.ts",
   ];
 
   it.each(CONSUMERS)("%s routes the org question through scopeOrgId", (rel) => {
     const src = read(rel);
-    expect(src).toMatch(/scopeOrgId|scopeToWhereOrgId|scopeToPlanHostWhere/);
+    expect(src).toMatch(
+      /scopeOrgId|scopeToWhereOrgId|scopeToPlanHostWhere|bookingListOrgFilter/,
+    );
   });
 
   it.each(CONSUMERS)(

@@ -9,6 +9,7 @@
  */
 
 import { z } from "zod";
+import { fleetSwitchReadSchema } from "@/lib/cron/fleet-switch";
 import { ENTITY_ID_PATTERN } from "@/lib/observability/entity-id";
 import { scrubStringValue } from "@/lib/observability/sentry-scrubber";
 
@@ -33,6 +34,7 @@ export const pendingAgesSchema = z
     webhookEvents: count,
     emailRetries: count,
     notificationRetries: count,
+    parkedCaptures: count,
   })
   .strict();
 export type PendingAges = z.infer<typeof pendingAgesSchema>;
@@ -53,6 +55,8 @@ const telemetryEventSchema = z
     rejected: count.optional(),
     // The ticker's per-tick summary.
     tickId: z.string().uuid().optional(),
+    skewMs: z.number().int().optional(),
+    claim: z.enum(["owned", "duplicate", "uncertain", "unclaimed"]).optional(),
     durationMs: count.optional(),
     okCount: count.optional(),
     acceptedCount: count.optional(),
@@ -64,8 +68,13 @@ const telemetryEventSchema = z
       .max(100)
       .optional(),
     skippedIdleCount: count.optional(),
+    deferred: targetNames.optional(),
+    fleetSwitch: fleetSwitchReadSchema.optional(),
     error: z.string().max(MESSAGE_MAX_CHARS).optional(),
     oldestPendingAgeS: pendingAgesSchema.optional(),
+    pendingAgesSampledAt: z.string().datetime().optional(),
+    // True when the tick has no fresh gauge sample, so an alert can tell unknown from zero.
+    pendingAgesUnknown: z.boolean().optional(),
   })
   .strict();
 

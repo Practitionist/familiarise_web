@@ -2,24 +2,43 @@ import { NextRequest, NextResponse } from "next/server";
 import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
 import { requireApiAuth, isPrivileged } from "@/lib/auth-helpers";
-import { liveParticipant } from "@/lib/booking/participants";
+import {
+  liveParticipant,
+  NOT_COLLABORATOR_ROW,
+} from "@/lib/booking/participants";
+import type { PlanRef } from "@/lib/collaborators/team";
+import {
+  withPlanCurrency,
+  withSettlementCurrency,
+} from "@/lib/payments/settlement-currency";
+import {
+  resolveCollaborationViewer,
+  seesAttendeePayments,
+  seesAttendees,
+} from "@/lib/collaborators/viewer";
 import {
   HOST_PROFILE_SELECT,
   PARTY_PROFILE_SELECT,
   PUBLIC_USER_SELECT,
+  isStaffNonParty,
+  publicRequester,
 } from "@/lib/booking/list-selects";
 
-/** What a caller may read of an appointment: every attendee's rows, only their own, or nothing. */
-type AppointmentAccess = "every-seat" | "own-seat";
+/** How far a caller's read of a booking's seats or payments reaches. */
+type Reach = "all" | "own" | "none";
+type AppointmentAccess = { seats: Reach; payments: Reach };
+
+const EVERY_ROW: AppointmentAccess = { seats: "all", payments: "all" };
 
 /**
- * Hosts (plan consultant or accepted collaborator) and 1:1 parties see every seat;
- * a group seat holder sees only their own. Null when the caller is no party.
+ * A 1:1 party reads the whole booking. On a webinar or class the plan's
+ * manager reads every seat and payment, a presenter the seats alone, crew
+ * neither, and a seat holder their own. Null when the caller is no party.
  */
 async function appointmentAccess(
   userId: string,
   consultantProfileId: string | null | undefined,
-  consulteeProfileId: string | null | undefined,
+  learnerProfileId: string | null | undefined,
   appointmentId: string,
 ): Promise<AppointmentAccess | null> {
   const appointment = await prisma.appointment.findUnique({
@@ -28,76 +47,58 @@ async function appointmentAccess(
       participants: {
         select: { id: true },
         take: 1,
-        where: liveParticipant(userId),
+        where: { ...liveParticipant(userId), ...NOT_COLLABORATOR_ROW },
       },
       consultation: {
         select: {
           requestedById: true,
-          consultationPlan: { select: { consultantProfileId: true } },
+          consultationPlan: { select: { expertProfileId: true } },
         },
       },
-      subscription: {
+      mentorship: {
         select: {
           requestedById: true,
-          subscriptionPlan: { select: { consultantProfileId: true } },
+          mentorshipPlan: { select: { expertProfileId: true } },
         },
       },
-      webinar: {
-        select: {
-          webinarPlan: {
-            select: {
-              consultantProfileId: true,
-              collaborators: {
-                where: { status: "ACCEPTED" },
-                select: { consultantProfileId: true },
-              },
-            },
-          },
-        },
-      },
-      class: {
-        select: {
-          classPlan: {
-            select: {
-              consultantProfileId: true,
-              collaborators: {
-                where: { status: "ACCEPTED" },
-                select: { consultantProfileId: true },
-              },
-            },
-          },
-        },
-      },
+      webinar: { select: { webinarPlanId: true } },
+      class: { select: { classPlanId: true } },
     },
   });
 
   if (!appointment) return null;
 
-  const groupPlan =
-    appointment.webinar?.webinarPlan ?? appointment.class?.classPlan;
-  if (groupPlan) {
-    const isHost =
-      !!consultantProfileId &&
-      (groupPlan.consultantProfileId === consultantProfileId ||
-        groupPlan.collaborators.some(
-          (c) => c.consultantProfileId === consultantProfileId,
-        ));
-    if (isHost) return "every-seat";
-    return appointment.participants.length > 0 ? "own-seat" : null;
+  const planRef: PlanRef | null = appointment.webinar
+    ? { planType: "webinar", planId: appointment.webinar.webinarPlanId }
+    : appointment.class
+      ? { planType: "class", planId: appointment.class.classPlanId }
+      : null;
+  if (planRef) {
+    const { viewer } = await resolveCollaborationViewer(
+      prisma,
+      planRef,
+      userId,
+    );
+    if (seesAttendeePayments(viewer)) return EVERY_ROW;
+    if (seesAttendees(viewer)) return { seats: "all", payments: "none" };
+    if (viewer.kind === "crew") return { seats: "none", payments: "none" };
+    return appointment.participants.length > 0
+      ? { seats: "own", payments: "own" }
+      : null;
   }
 
-  if (appointment.participants.length > 0) return "every-seat";
-  const request = appointment.consultation ?? appointment.subscription;
+  if (appointment.participants.length > 0) return EVERY_ROW;
+  const request = appointment.consultation ?? appointment.mentorship;
   const requestPlanConsultantId =
-    appointment.consultation?.consultationPlan.consultantProfileId ??
-    appointment.subscription?.subscriptionPlan.consultantProfileId;
+    appointment.consultation?.consultationPlan.expertProfileId ??
+    appointment.mentorship?.mentorshipPlan.expertProfileId;
   if (
     request &&
     ((!!consultantProfileId &&
       requestPlanConsultantId === consultantProfileId) ||
-      (!!consulteeProfileId && request.requestedById === consulteeProfileId))
+      (!!learnerProfileId && request.requestedById === learnerProfileId))
   )
-    return "every-seat";
+    return EVERY_ROW;
   return null;
 }
 
@@ -113,18 +114,18 @@ export async function GET(
     const { appointmentId } = await params;
 
     const access = isPrivileged(session.user.role)
-      ? "every-seat"
+      ? EVERY_ROW
       : await appointmentAccess(
           session.user.id,
-          session.user.consultantProfileId,
-          session.user.consulteeProfileId,
+          session.user.expertProfileId,
+          session.user.learnerProfileId,
           appointmentId,
         );
     if (!access) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
-    // A group seat holder reads only their own seat and Payment; the filter rides the WHERE.
-    const ownSeatUserId = access === "own-seat" ? session.user.id : undefined;
+    // Rows the caller may not read are never selected; an own-row read carries the caller in its WHERE.
+    const ownId = session.user.id;
 
     const appointment = await prisma.appointment.findUnique({
       where: { id: appointmentId },
@@ -133,16 +134,21 @@ export async function GET(
           where: { deletedAt: null },
           orderBy: { startsAt: "asc" },
         },
-        // #1554 — the roster lives on the appointment, not on each occurrence.
-        participants: {
-          where: liveParticipant(ownSeatUserId),
-          include: { user: PUBLIC_USER_SELECT },
-        },
+        // The roster lives on the appointment, not on each occurrence.
+        ...(access.seats !== "none" && {
+          participants: {
+            where: {
+              ...liveParticipant(access.seats === "own" ? ownId : undefined),
+              ...NOT_COLLABORATOR_ROW,
+            },
+            include: { user: PUBLIC_USER_SELECT },
+          },
+        }),
         consultation: {
           include: {
             consultationPlan: {
               include: {
-                consultantProfile: PARTY_PROFILE_SELECT,
+                expertProfile: PARTY_PROFILE_SELECT,
               },
             },
             requestedBy: {
@@ -159,11 +165,11 @@ export async function GET(
             },
           },
         },
-        subscription: {
+        mentorship: {
           include: {
-            subscriptionPlan: {
+            mentorshipPlan: {
               include: {
-                consultantProfile: PARTY_PROFILE_SELECT,
+                expertProfile: PARTY_PROFILE_SELECT,
               },
             },
             requestedBy: {
@@ -184,7 +190,7 @@ export async function GET(
           include: {
             webinarPlan: {
               include: {
-                consultantProfile: HOST_PROFILE_SELECT,
+                expertProfile: HOST_PROFILE_SELECT,
               },
             },
           },
@@ -193,25 +199,26 @@ export async function GET(
           include: {
             classPlan: {
               include: {
-                consultantProfile: HOST_PROFILE_SELECT,
+                expertProfile: HOST_PROFILE_SELECT,
               },
             },
           },
         },
-        payment: {
-          where: ownSeatUserId ? { userId: ownSeatUserId } : undefined,
-          select: {
-            id: true,
-            amount: true,
-            taxAmount: true,
-            currency: true,
-            paymentStatus: true,
-            paymentMethod: true,
-            createdAt: true,
-            userId: true,
-            user: PUBLIC_USER_SELECT,
+        ...(access.payments !== "none" && {
+          payments: {
+            where: access.payments === "own" ? { userId: ownId } : undefined,
+            select: {
+              id: true,
+              amountPaise: true,
+              taxAmountPaise: true,
+              paymentStatus: true,
+              paymentMethod: true,
+              createdAt: true,
+              userId: true,
+              user: PUBLIC_USER_SELECT,
+            },
           },
-        },
+        }),
       },
     });
 
@@ -222,7 +229,33 @@ export async function GET(
       );
     }
 
-    return NextResponse.json({ data: appointment }, { status: 200 });
+    const request = appointment.consultation ?? appointment.mentorship;
+    const hostProfileId =
+      appointment.consultation?.consultationPlan.expertProfileId ??
+      appointment.mentorship?.mentorshipPlan.expertProfileId;
+    const isParty =
+      (!!request && request.requestedById === session.user.learnerProfileId) ||
+      (!!hostProfileId && hostProfileId === session.user.expertProfileId);
+    const priced = {
+      ...appointment,
+      ...("payments" in appointment && {
+        payments: appointment.payments.map(withSettlementCurrency),
+      }),
+    };
+    const data = isStaffNonParty(session.user.role, isParty)
+      ? {
+          ...priced,
+          consultation: appointment.consultation && {
+            ...appointment.consultation,
+            requestedBy: publicRequester(appointment.consultation.requestedBy),
+          },
+          mentorship: appointment.mentorship && {
+            ...appointment.mentorship,
+            requestedBy: publicRequester(appointment.mentorship.requestedBy),
+          },
+        }
+      : priced;
+    return NextResponse.json({ data: withPlanCurrency(data) }, { status: 200 });
   } catch (error) {
     console.error("Error fetching appointment:", error);
     Sentry.captureException(

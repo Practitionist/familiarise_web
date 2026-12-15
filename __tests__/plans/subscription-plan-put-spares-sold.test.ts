@@ -10,9 +10,11 @@
  */
 const order: string[] = [];
 const sold = { count: 3 };
+const guard = { count: 1 };
 const tx = {
-  subscriptionContent: { deleteMany: jest.fn(async () => ({ count: 0 })) },
-  subscriptionPlan: {
+  mentorshipContent: { deleteMany: jest.fn(async () => ({ count: 0 })) },
+  mentorshipPlan: {
+    updateMany: jest.fn(async () => ({ count: guard.count })),
     findUnique: jest.fn(async () => {
       order.push("read-plan");
       return {
@@ -28,7 +30,7 @@ const tx = {
       return { id: "plan-1", topics: [] };
     }),
   },
-  subscription: {
+  mentorship: {
     // The unit lock counts buyers inside the edit's transaction.
     count: jest.fn(async () => sold.count),
     findMany: jest.fn(async () => {
@@ -51,12 +53,18 @@ const tx = {
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    subscriptionPlan: { findUnique: jest.fn() },
-    subscription: { count: jest.fn() },
+    mentorshipPlan: { findUnique: jest.fn() },
+    mentorship: { count: jest.fn() },
     $transaction: jest.fn((cb: (t: unknown) => unknown) => cb(tx)),
   },
 }));
 jest.mock("../../lib/auth-server", () => ({ getSession: jest.fn() }));
+jest.mock("../../lib/booking/feasibility", () => ({
+  planPublishFeasibility: jest.fn(async () => ({
+    refusal: null,
+    warnings: [],
+  })),
+}));
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 jest.mock("../../lib/data/plan-details", () => ({}));
 jest.mock("../../lib/topics", () => ({
@@ -78,11 +86,12 @@ import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
 import { planEndOf } from "@/lib/booking/entitlement";
+import { planPublishFeasibility } from "@/lib/booking/feasibility";
 import { PUT } from "@/app/api/plans/subscriptions/[subscriptionPlanId]/route";
 
 const db = prisma as unknown as {
-  subscriptionPlan: { findUnique: jest.Mock };
-  subscription: { count: jest.Mock };
+  mentorshipPlan: { findUnique: jest.Mock };
+  mentorship: { count: jest.Mock };
 };
 
 const put = (body: unknown) =>
@@ -94,22 +103,29 @@ const put = (body: unknown) =>
     { params: Promise.resolve({ subscriptionPlanId: "plan-1" }) },
   );
 
+const monthPlan = {
+  id: "plan-1",
+  pricePaise: 5_000_000,
+  sessionsPerWeek: 2,
+  sessionDurationInHours: 1,
+  totalSessions: 8,
+  durationInMonths: 1,
+  durationInWeeks: null,
+  trialEnabled: false,
+  trialPricePaise: 0,
+  status: "PUBLISHED",
+  expertProfileId: "profile-1",
+  expertProfile: { userId: "owner" },
+};
+
 beforeEach(() => {
   jest.clearAllMocks();
   order.length = 0;
   (getSession as jest.Mock).mockResolvedValue({ user: { id: "owner" } });
-  db.subscriptionPlan.findUnique.mockResolvedValue({
-    id: "plan-1",
-    sessionsPerWeek: 2,
-    sessionDurationInHours: 1,
-    durationInMonths: 1,
-    durationInWeeks: null,
-    trialEnabled: false,
-    trialPriceInPaise: 0,
-    consultantProfile: { userId: "owner" },
-  });
-  db.subscription.count.mockResolvedValue(3);
+  db.mentorshipPlan.findUnique.mockResolvedValue(monthPlan);
+  db.mentorship.count.mockResolvedValue(3);
   sold.count = 3;
+  guard.count = 1;
 });
 
 it("stamps sold rows (cadence, length, total, end) before the plan changes", async () => {
@@ -127,7 +143,7 @@ it("stamps sold rows (cadence, length, total, end) before the plan changes", asy
     order.indexOf("update-plan"),
   );
   // The end comes from the length sold (1 month), not the edit's 2.
-  expect(tx.subscription.updateMany).toHaveBeenCalledWith({
+  expect(tx.mentorship.updateMany).toHaveBeenCalledWith({
     where: { id: "sub-legacy", planEndsAt: null },
     data: {
       planEndsAt: planEndOf(
@@ -149,16 +165,16 @@ it("refuses to switch a sold months plan to weeks", async () => {
   const res = await put({ durationInWeeks: 26 });
   expect(res.status).toBe(409);
   expect(await res.json()).toMatchObject({ code: "PLAN_LENGTH_UNIT_LOCKED" });
-  expect(tx.subscription.count).toHaveBeenCalled();
-  expect(tx.subscriptionPlan.update).not.toHaveBeenCalled();
+  expect(tx.mentorship.count).toHaveBeenCalled();
+  expect(tx.mentorshipPlan.update).not.toHaveBeenCalled();
 });
 
 it("lets an unsold months plan move to weeks", async () => {
-  db.subscription.count.mockResolvedValue(0);
+  db.mentorship.count.mockResolvedValue(0);
   sold.count = 0;
   const res = await put({ durationInWeeks: 26 });
   expect(res.status).toBe(200);
-  expect(tx.subscriptionPlan.update).toHaveBeenCalledWith(
+  expect(tx.mentorshipPlan.update).toHaveBeenCalledWith(
     expect.objectContaining({
       data: expect.objectContaining({
         durationInWeeks: 26,
@@ -166,4 +182,83 @@ it("lets an unsold months plan move to weeks", async () => {
       }),
     }),
   );
+});
+
+it("refuses a terms edit the published hours can't deliver, before writing", async () => {
+  (planPublishFeasibility as jest.Mock).mockResolvedValueOnce({
+    refusal: {
+      status: 422,
+      body: {
+        error: "can't be delivered",
+        code: "PLAN_NOT_FEASIBLE",
+        reasons: [],
+      },
+    },
+    warnings: [],
+  });
+  const res = await put({ sessionsPerWeek: 7 });
+  expect(res.status).toBe(422);
+  expect(await res.json()).toMatchObject({ code: "PLAN_NOT_FEASIBLE" });
+  expect(planPublishFeasibility).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({
+      expertProfileId: "profile-1",
+      sessionsPerWeek: 7,
+      sessionMinutes: 60,
+      perDayCap: 1,
+      publishing: true,
+    }),
+  );
+  expect(tx.mentorshipPlan.update).not.toHaveBeenCalled();
+});
+
+it("never re-polices a published plan on an edit that leaves its terms alone", async () => {
+  const res = await put({ title: "A clearer title for the plan" });
+  expect(res.status).toBe(200);
+  expect(planPublishFeasibility).not.toHaveBeenCalled();
+});
+
+it("refuses a short pack priced under the pack floor in plain words, before any write", async () => {
+  db.mentorshipPlan.findUnique.mockResolvedValueOnce({
+    ...monthPlan,
+    durationInWeeks: 4,
+  });
+  const res = await put({ pricePaise: 100_000 });
+  expect(res.status).toBe(400);
+  expect(await res.json()).toEqual({
+    error: "A plan of 8 60-minute sessions must be priced at ₹5,994 or more.",
+    code: "PLAN_PRICE_BELOW_FLOOR",
+  });
+  expect(tx.mentorshipPlan.update).not.toHaveBeenCalled();
+});
+
+it("leaves a month-based plan unfloored", async () => {
+  const res = await put({ pricePaise: 100_000 });
+  expect(res.status).toBe(200);
+  expect(tx.mentorshipPlan.update).toHaveBeenCalled();
+});
+
+it("lets a full-form save that re-sends a short pack's stored price and terms through", async () => {
+  db.mentorshipPlan.findUnique.mockResolvedValueOnce({
+    ...monthPlan,
+    pricePaise: 100_000,
+    durationInWeeks: 4,
+  });
+  const res = await put({
+    title: "Renamed sprint",
+    pricePaise: 100_000,
+    sessionsPerWeek: 2,
+    durationInWeeks: 4,
+    sessionDurationInHours: 1,
+  });
+  expect(res.status).toBe(200);
+  expect(planPublishFeasibility).not.toHaveBeenCalled();
+});
+
+it("answers 409 when the price or terms changed after this edit read them", async () => {
+  guard.count = 0;
+  const res = await put({ pricePaise: 6_000_000 });
+  expect(res.status).toBe(409);
+  expect(await res.json()).toMatchObject({ code: "PLAN_CHANGED" });
+  expect(tx.mentorshipPlan.update).not.toHaveBeenCalled();
 });

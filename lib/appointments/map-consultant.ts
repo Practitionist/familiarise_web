@@ -6,8 +6,15 @@
  * vm.occurrences.
  */
 
-import type { TAppointment } from "@/types/appointment";
+import { withLapsedMoveRestored } from "@/lib/appointments/lapsed-move";
+import type { TAppointment, TAppointmentWithSeats } from "@/types/appointment";
 import { deriveBucket } from "./bucket";
+import {
+  bucketFactsOf,
+  listStatusFacts,
+  planEndedOf,
+  trialHoldFacts,
+} from "./list-status-facts";
 import { occurrencesOfAppointment } from "./occurrences";
 import {
   getAnchorTime,
@@ -16,6 +23,7 @@ import {
 } from "./occurrences";
 import { normalizeStatus } from "./status";
 import { trialMeta } from "./trial-labels";
+import { bookingStatus, type BookingStatus } from "./booking-status";
 import {
   sortOccurrences,
   toDate,
@@ -23,21 +31,22 @@ import {
   type PersonVM,
 } from "./view-model";
 
-/* Structural inputs — mirror ScheduledTrial / UnscheduledClass /
- * UnscheduledWebinar from the consultant dashboard types without importing
- * from an app route (lib stays route-agnostic). */
+/* Structural inputs for the consultant list rows; lib stays route-agnostic
+ * and imports nothing from an app route. */
 
 export interface ConsultantTrialLike {
   id: string;
   status: string;
-  consulteeProfile: {
+  /** When a paid trial's held time releases unpaid. */
+  paymentDueAt?: Date | string | null;
+  learnerProfile: {
     id: string;
     user: { id: string; name: string; image: string | null };
   };
-  subscriptionPlan: {
+  mentorshipPlan: {
     id: string;
     title: string;
-    trialPriceInPaise?: number | null;
+    trialPricePaise?: number | null;
   };
   appointment: {
     id: string;
@@ -66,7 +75,7 @@ export interface UnscheduledClassLike {
     sessionsPerWeek: number;
     sessionDurationInHours: number;
     totalSessions: number;
-    consultantProfile?: { user?: { name: string; image: string | null } };
+    expertProfile?: { user?: { name: string; image: string | null } };
   };
 }
 
@@ -77,15 +86,17 @@ export interface UnscheduledWebinarLike {
     id: string;
     title: string;
     durationInHours: number;
-    consultantProfile?: { user?: { name: string; image: string | null } };
+    expertProfile?: { user?: { name: string; image: string | null } };
   };
 }
 
 export interface ConsultantAppointmentsInput {
-  appointments: TAppointment[];
+  appointments: TAppointmentWithSeats[];
   scheduledTrials?: ConsultantTrialLike[];
   unscheduledClasses?: UnscheduledClassLike[];
   unscheduledWebinars?: UnscheduledWebinarLike[];
+  /** The signed-in user, so an open move is filed by who answers it. */
+  viewerUserId?: string | null;
   /** Viewer's consultantProfile id — resolves their collaborator role. */
   consultantId: string;
 }
@@ -101,8 +112,8 @@ type AppointmentWithTrial = TAppointment & {
   trial?: {
     id?: string;
     status?: string | null;
-    subscriptionPlan?: { title?: string | null } | null;
-    consulteeProfile?: {
+    mentorshipPlan?: { title?: string | null } | null;
+    learnerProfile?: {
       user?: { name?: string | null; image?: string | null } | null;
     } | null;
   } | null;
@@ -126,26 +137,26 @@ function eventFacts(
         counterpart: person(appointment.consultation?.requestedBy?.user),
         status: normalizeStatus(appointment.consultation?.status?.toString()),
       };
-    case "SUBSCRIPTION":
+    case "MENTORSHIP":
       return {
-        title:
-          appointment.subscription?.subscriptionPlan?.title ?? "Subscription",
-        counterpart: person(appointment.subscription?.requestedBy?.user),
-        status: normalizeStatus(appointment.subscription?.status?.toString()),
+        title: appointment.mentorship?.mentorshipPlan?.title ?? "Subscription",
+        counterpart: person(appointment.mentorship?.requestedBy?.user),
+        status: normalizeStatus(appointment.mentorship?.status?.toString()),
       };
     case "WEBINAR": {
       const plan = appointment.webinar?.webinarPlan;
       const isCollaborator =
         Boolean(consultantId) &&
-        Boolean(plan?.consultantProfileId) &&
-        plan?.consultantProfileId !== consultantId;
+        Boolean(plan?.expertProfileId) &&
+        plan?.expertProfileId !== consultantId;
       return {
         title: plan?.title ?? "Webinar",
         counterpart: isCollaborator
-          ? person(plan?.consultantProfile?.user, "Host")
+          ? person(plan?.expertProfile?.user, "Host")
           : {
               name: "Registered attendees",
-              image: plan?.consultantProfile?.user?.image ?? null,
+              image: plan?.expertProfile?.user?.image ?? null,
+              audience: true,
             },
         status: normalizeStatus(appointment.webinar?.status?.toString()),
       };
@@ -154,23 +165,24 @@ function eventFacts(
       const plan = appointment.class?.classPlan;
       const isCollaborator =
         Boolean(consultantId) &&
-        Boolean(plan?.consultantProfileId) &&
-        plan?.consultantProfileId !== consultantId;
+        Boolean(plan?.expertProfileId) &&
+        plan?.expertProfileId !== consultantId;
       return {
         title: plan?.title ?? "Class",
         counterpart: isCollaborator
-          ? person(plan?.consultantProfile?.user, "Host")
+          ? person(plan?.expertProfile?.user, "Host")
           : {
               name: "Enrolled learners",
-              image: plan?.consultantProfile?.user?.image ?? null,
+              image: plan?.expertProfile?.user?.image ?? null,
+              audience: true,
             },
         status: normalizeStatus(appointment.class?.status?.toString()),
       };
     }
     case "TRIAL":
       return {
-        title: appt.trial?.subscriptionPlan?.title ?? "Trial",
-        counterpart: person(appt.trial?.consulteeProfile?.user),
+        title: appt.trial?.mentorshipPlan?.title ?? "Trial",
+        counterpart: person(appt.trial?.learnerProfile?.user),
         status: normalizeStatus(appt.trial?.status?.toString()),
       };
     default:
@@ -190,8 +202,28 @@ export function getAppointmentLifecycleStatus(
   return eventFacts(appointment).status;
 }
 
+/** The consultant Home's status for a bare appointment, an open move included. */
+export function consultantHomeStatus(
+  stored: TAppointment,
+  now: Date = new Date(),
+): BookingStatus {
+  // A lapsed move reads as the original, as the list shows it.
+  const appointment = withLapsedMoveRestored(stored, now);
+  return bookingStatus(
+    {
+      kind: appointment.appointmentType,
+      status: getAppointmentLifecycleStatus(appointment),
+      source:
+        appointment.consultation?.bookingSource ??
+        appointment.mentorship?.bookingSource,
+      reschedule: listStatusFacts(appointment, []).reschedule,
+    },
+    "EXPERT",
+  );
+}
+
 interface PlanCollaboratorLike {
-  consultantProfileId: string;
+  expertProfileId: string;
   role: string;
 }
 
@@ -211,14 +243,14 @@ function collaboratorRoleOf(
   if (!plan) return null;
   const collaborators = (plan as { collaborators?: PlanCollaboratorLike[] })
     .collaborators;
-  if (plan.consultantProfileId === consultantId) {
+  if (plan.expertProfileId === consultantId) {
     return Array.isArray(collaborators) && collaborators.length > 0
       ? "HOST"
       : null;
   }
   if (Array.isArray(collaborators)) {
     const collab = collaborators.find(
-      (c) => c.consultantProfileId === consultantId,
+      (c) => c.expertProfileId === consultantId,
     );
     if (collab) return collab.role;
   }
@@ -246,40 +278,68 @@ function nextActionableChild(
   );
 }
 
+function liveSeatsOf(rows: TAppointmentWithSeats[]): number {
+  return rows.reduce((sum, row) => sum + (row._count?.participants ?? 0), 0);
+}
+
 function mapSingle(
-  appointment: TAppointment,
+  appointment: TAppointmentWithSeats,
   consultantId: string,
   now: Date,
+  viewerUserId?: string | null,
 ): AppointmentVM {
   const occurrences = sortOccurrences(occurrencesOfAppointment(appointment));
   const { title, counterpart, status } = eventFacts(appointment, consultantId);
   const kind = appointment.appointmentType;
+  const source =
+    appointment.consultation?.bookingSource ??
+    appointment.mentorship?.bookingSource ??
+    null;
+  const facts = listStatusFacts(appointment, occurrences, {
+    side: "CONSULTANT",
+    userId: viewerUserId,
+  });
   return {
     id: `appointment-${appointment.id}`,
     // Always the viewing consultant: this is their own list.
-    consultantProfileId: consultantId,
+    expertProfileId: consultantId,
     appointmentId: appointment.id,
     kind: appointment.appointmentType as AppointmentVM["kind"],
     title,
     counterpart,
     status,
-    ...deriveBucket({ status, occurrences, kind, now }, "consultant"),
+    ...deriveBucket(
+      {
+        status,
+        occurrences,
+        ...bucketFactsOf({ kind, source }, facts, now),
+      },
+      "consultant",
+    ),
     nextAt: getAnchorTime(occurrences, now),
     occurrences,
     group: null,
     meta: null,
     organizationId: appointment.organizationId ?? null,
     pendingPaymentUrl: null,
+    bookingSource: source,
+    ...facts,
+    planEnded: planEndedOf(appointment.mentorship, now),
     collaborators: [],
     collaboratorRole: collaboratorRoleOf(appointment, consultantId),
-    raw: { appointment, source: appointment },
+    raw: {
+      appointment,
+      source: appointment,
+      liveSeats: liveSeatsOf([appointment]),
+    },
   };
 }
 
 function mapGroup(
-  children: TAppointment[],
+  children: TAppointmentWithSeats[],
   consultantId: string,
   now: Date,
+  viewerUserId?: string | null,
 ): AppointmentVM {
   const first = children[0];
   const occurrences = sortOccurrences(
@@ -288,22 +348,41 @@ function mapGroup(
   const { title, counterpart, status } = eventFacts(first, consultantId);
   // #1554 — progress is counted over live occurrence rows, not wrappers.
   const live = liveOccurrences(occurrences);
-  const completed = live.filter((s) => isOccurrenceOver(s, now)).length;
+  // A parked session is over but not done: it waits on ops.
+  const completed = live.filter(
+    (s) => isOccurrenceOver(s, now) && !s.parked,
+  ).length;
   const target = nextActionableChild(children, now);
+  const source = first.mentorship?.bookingSource ?? null;
+  const facts = listStatusFacts(first, occurrences, {
+    side: "CONSULTANT",
+    userId: viewerUserId,
+  });
   const groupId =
-    first.appointmentType === "SUBSCRIPTION"
-      ? `subscription-${first.subscriptionId}`
+    first.appointmentType === "MENTORSHIP"
+      ? `subscription-${first.mentorshipId}`
       : `class-${first.classId}`;
   return {
     id: groupId,
     // Always the viewing consultant: this is their own list.
-    consultantProfileId: consultantId,
+    expertProfileId: consultantId,
     appointmentId: target?.id ?? first.id,
     kind: first.appointmentType as AppointmentVM["kind"],
     title,
     counterpart,
     status,
-    ...deriveBucket({ status, occurrences, now }, "consultant"),
+    ...deriveBucket(
+      {
+        status,
+        occurrences,
+        ...bucketFactsOf({ kind: first.appointmentType, source }, facts, now),
+      },
+      "consultant",
+    ),
+    bookingSource: source,
+    ...facts,
+    planEnded: planEndedOf(first.mentorship, now),
+    parkedSessions: children.reduce((n, c) => n + (c.parkedSessions ?? 0), 0),
     nextAt: getAnchorTime(occurrences, now),
     occurrences,
     group: { total: live.length, completed },
@@ -316,6 +395,7 @@ function mapGroup(
       appointment: target ?? first,
       groupAppointments: children,
       source: first,
+      liveSeats: liveSeatsOf(children),
     },
   };
 }
@@ -338,6 +418,7 @@ function mapTrial(
       : null,
   );
   const status = normalizeStatus(t.status);
+  const hold = trialHoldFacts(t as Parameters<typeof trialHoldFacts>[0]);
   const trialAppointment = t.appointment
     ? ({
         id: t.appointment.id,
@@ -348,18 +429,23 @@ function mapTrial(
     : undefined;
   return {
     id: `trial-${t.id}`,
+    trialId: t.id,
     // Always the viewing consultant: this is their own list.
-    consultantProfileId: consultantId,
+    expertProfileId: consultantId,
     appointmentId: t.appointment?.id ?? null,
     kind: "TRIAL",
-    title: t.subscriptionPlan.title,
-    counterpart: person(t.consulteeProfile.user),
+    title: t.mentorshipPlan.title,
+    counterpart: person(t.learnerProfile.user),
     status,
-    ...deriveBucket({ status, occurrences, now }, "consultant"),
+    ...deriveBucket(
+      { status, occurrences, ...bucketFactsOf({ kind: "TRIAL" }, hold, now) },
+      "consultant",
+    ),
+    ...hold,
     nextAt: getAnchorTime(occurrences, now),
     occurrences,
     group: null,
-    meta: trialMeta(t.subscriptionPlan.trialPriceInPaise ?? null, null),
+    meta: trialMeta(t.mentorshipPlan.trialPricePaise ?? null, null),
     organizationId: null,
     pendingPaymentUrl: null,
     collaborators: [],
@@ -381,13 +467,14 @@ function mapUnscheduledClass(
   return {
     id: `unscheduled-class-${c.id}`,
     // Always the viewing consultant: this is their own list.
-    consultantProfileId: consultantId,
+    expertProfileId: consultantId,
     appointmentId: null,
     kind: "CLASS",
     title: plan.title,
     counterpart: {
       name: "Enrolled learners",
-      image: plan.consultantProfile?.user?.image ?? null,
+      image: plan.expertProfile?.user?.image ?? null,
+      audience: true,
     },
     status,
     ...deriveBucket(
@@ -415,13 +502,14 @@ function mapUnscheduledWebinar(
   return {
     id: `unscheduled-webinar-${w.id}`,
     // Always the viewing consultant: this is their own list.
-    consultantProfileId: consultantId,
+    expertProfileId: consultantId,
     appointmentId: null,
     kind: "WEBINAR",
     title: w.webinarPlan.title,
     counterpart: {
       name: "Registered attendees",
-      image: w.webinarPlan.consultantProfile?.user?.image ?? null,
+      image: w.webinarPlan.expertProfile?.user?.image ?? null,
+      audience: true,
     },
     status,
     ...deriveBucket(
@@ -450,16 +538,17 @@ export function mapConsultantAppointments(
     unscheduledClasses = [],
     unscheduledWebinars = [],
     consultantId,
+    viewerUserId,
   } = input;
 
   // Group subscription/class children under their parent (one row per
   // program); everything else is a row per appointment.
-  const groups = new Map<string, TAppointment[]>();
-  for (const appointment of appointments ?? []) {
+  const groups = new Map<string, TAppointmentWithSeats[]>();
+  for (const row of appointments ?? []) {
+    const appointment = withLapsedMoveRestored(row, now);
     const key =
-      appointment.appointmentType === "SUBSCRIPTION" &&
-      appointment.subscriptionId
-        ? `subscription-${appointment.subscriptionId}`
+      appointment.appointmentType === "MENTORSHIP" && appointment.mentorshipId
+        ? `subscription-${appointment.mentorshipId}`
         : appointment.appointmentType === "CLASS" && appointment.classId
           ? `class-${appointment.classId}`
           : `single-${appointment.id}`;
@@ -471,10 +560,10 @@ export function mapConsultantAppointments(
   const vms: AppointmentVM[] = [];
   for (const [key, children] of Array.from(groups.entries())) {
     if (key.startsWith("single-")) {
-      vms.push(mapSingle(children[0], consultantId, now));
+      vms.push(mapSingle(children[0], consultantId, now, viewerUserId));
     } else {
       children.sort((a, b) => firstSlotTime(a) - firstSlotTime(b));
-      vms.push(mapGroup(children, consultantId, now));
+      vms.push(mapGroup(children, consultantId, now, viewerUserId));
     }
   }
 

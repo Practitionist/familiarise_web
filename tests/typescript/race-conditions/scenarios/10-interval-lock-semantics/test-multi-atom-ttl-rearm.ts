@@ -85,7 +85,8 @@ async function runTest() {
     Interval: `${long.label} (${atomIsos(long).length} atoms)`,
     "Blocked Atom": `${blocker.start.toISOString()} (TTL ${BLOCKER_TTL_MS}ms)`,
     "Interval TTL": `${INTERVAL_TTL_MS}ms`,
-    "Expected Outcome": "acquisition stalls then completes, all atoms share one deadline",
+    "Expected Outcome":
+      "acquisition stalls then completes, all atoms share one deadline",
   });
 
   const startTime = Date.now();
@@ -129,13 +130,13 @@ async function runTest() {
     const contenders = await Promise.all([
       attemptIntervalLock({
         userId: "contender-on-first-atom",
-        consultantProfileId: consultantId,
+        expertProfileId: consultantId,
         interval: firstAtom,
         barrier,
       }),
       attemptIntervalLock({
         userId: "contender-on-last-atom",
-        consultantProfileId: consultantId,
+        expertProfileId: consultantId,
         interval: lastAtom,
         barrier,
       }),

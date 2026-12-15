@@ -6,17 +6,32 @@ import {
   linkParticipantsToPayment,
   transitionParticipant,
 } from "@/lib/booking/participants";
-import { PaymentStatus } from "@prisma/client";
+import { PaymentMethod, PaymentStatus } from "@prisma/client";
 import { ENABLE_HOST_ORGS } from "@/lib/feature-flags";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
+import { markEventWaitlistBooked } from "@/lib/booking/event-waitlist";
+import { markAppointmentWindowsBooked } from "@/lib/booking/backup-interest";
 import { tombstonePriorIntent } from "@/lib/payments/operations/prior-intent-tombstone";
 import {
   assertSeatRemintable,
-  findPriorSeatPayment,
+  priorSeatStanding,
   SEAT_CHECKOUT_OPEN_MESSAGE,
+  type PriorSeatPayment,
 } from "@/lib/payments/checkout/seats";
 import type { CheckoutCommitInput } from "@/lib/payments/checkout/commit/types";
+import { CONSUMER_TAX_COUNTRY } from "@/lib/payments/tax/tax-engine";
 import { checkoutRequestFingerprint } from "@/lib/payments/operations/checkout-replay";
+
+/** The checkout's payment; `rejoined` when a left free seat revived on its earlier payment. */
+export type CheckoutPaymentRow = {
+  id: string;
+  amountPaise: number;
+  expiresAt: Date | null;
+} & (
+  | { rejoined: false }
+  /** The reused payment's own stored intent, which the checkout answers with. */
+  | { rejoined: true; reusedPaymentIntent: string }
+);
 
 export async function writeCheckoutPayment(
   tx: Tx,
@@ -24,12 +39,18 @@ export async function writeCheckoutPayment(
   carried: {
     createdAppointment: { id: string } | null | undefined;
     bookedPlan: {
-      consultantProfileId?: string | null;
+      expertProfileId?: string | null;
       organizationId?: string | null;
     } | null;
     skipPayment: boolean;
+    /** The buyer's earlier payment on this event, read by the handler before its revive; null otherwise. */
+    priorSeat: PriorSeatPayment | null;
+    /** The instant the handler decided the seat sale on; a re-mint's hold starts there too. */
+    seatHeldAt?: Date | null;
+    /** The event's price as the handler read it under the checkout lock; null for a 1:1 booking. */
+    eventPricePaise: number | null;
   },
-) {
+): Promise<CheckoutPaymentRow> {
   const {
     validatedData,
     userId,
@@ -38,42 +59,37 @@ export async function writeCheckoutPayment(
     holdExpiresAt,
     organizationId,
     billingAccountId,
-    isOrgWalletPayment,
-    isOrgInvoicedPayment,
     isOrgLicensedPayment,
     isOrgSponsoredPayment,
     isZeroAmountPayment,
-    displayCurrencyAtCheckout,
-    exchangeRateAtCheckout,
   } = input;
   const {
     amount,
     originalAmount,
     taxAmount,
-    currency,
     discountCodeId,
     consulteeBillingStateCode,
-    buyerCountry: detectedBuyerCountry,
-    isInternational,
     attributionSource,
     attributionReferralId,
     platformFeeBps,
     welcomeDiscountPaise,
+    gstRegime,
   } = input.priced;
-  const { createdAppointment, bookedPlan, skipPayment } = carried;
+  const { createdAppointment, bookedPlan, skipPayment, priorSeat } = carried;
+  const eventPricePaise = carried.eventPricePaise ?? 0;
 
   let hostOrganizationId: string | null = null;
   if (ENABLE_HOST_ORGS) {
     const planOwnerOrgId = bookedPlan?.organizationId ?? null;
     if (
-      bookedPlan?.consultantProfileId &&
-      typeof tx.membership?.findFirst === "function"
+      bookedPlan?.expertProfileId &&
+      typeof tx.orgMembership?.findFirst === "function"
     ) {
       const ownerMembership = planOwnerOrgId
-        ? await tx.membership.findFirst({
+        ? await tx.orgMembership.findFirst({
             where: {
-              consultantProfileId: bookedPlan.consultantProfileId,
-              role: "EXPERT",
+              expertProfileId: bookedPlan.expertProfileId,
+              persona: "EXPERT",
               status: "ACTIVE",
               organizationId: planOwnerOrgId,
               organization: { canHost: true, status: "ACTIVE" },
@@ -83,10 +99,10 @@ export async function writeCheckoutPayment(
         : null;
       const hostMembership =
         ownerMembership ??
-        (await tx.membership.findFirst({
+        (await tx.orgMembership.findFirst({
           where: {
-            consultantProfileId: bookedPlan.consultantProfileId,
-            role: "EXPERT",
+            expertProfileId: bookedPlan.expertProfileId,
+            persona: "EXPERT",
             status: "ACTIVE",
             organization: { canHost: true, status: "ACTIVE" },
           },
@@ -100,21 +116,17 @@ export async function writeCheckoutPayment(
   }
 
   const paymentData = {
-    amount,
-    originalAmount,
+    amountPaise: amount,
+    originalAmountPaise: originalAmount,
     // The licence invoice books the GST; a licensed booking books none.
-    taxAmount: isOrgLicensedPayment ? 0 : taxAmount,
-    currency,
-    paymentMethod: isOrgWalletPayment
-      ? "WALLET"
-      : isOrgInvoicedPayment
-        ? "INVOICE"
-        : isOrgLicensedPayment
-          ? "LICENSE"
-          : isZeroAmountPayment
-            ? "CREDITS"
-            : "CARD",
+    taxAmountPaise: isOrgLicensedPayment ? 0 : taxAmount,
+    // No instrument when the org or a credit pays; the rail is the payment's leg.
+    paymentMethod:
+      isOrgSponsoredPayment || isZeroAmountPayment
+        ? PaymentMethod.NONE
+        : PaymentMethod.CARD,
     paymentIntent: mintedOrder.id,
+    // Random v4, not newId(): an idempotency key.
     clientIdempotencyKey:
       validatedData.clientIdempotencyKey ?? globalThis.crypto.randomUUID(),
     requestFingerprint: checkoutRequestFingerprint(validatedData),
@@ -126,10 +138,7 @@ export async function writeCheckoutPayment(
       isMockPayment || isZeroAmountPayment || isOrgSponsoredPayment,
     discountCodeId,
     expiresAt: skipPayment ? null : holdExpiresAt,
-    buyerCountry: detectedBuyerCountry,
-    isInternational,
-    displayCurrencyAtCheckout,
-    exchangeRateAtCheckout,
+    buyerCountry: CONSUMER_TAX_COUNTRY,
     consumerStateCode:
       validatedData.consumerStateCode ?? consulteeBillingStateCode ?? null,
     organizationId,
@@ -140,22 +149,43 @@ export async function writeCheckoutPayment(
     platformFeeBps,
     welcomeDiscountPaise:
       welcomeDiscountPaise > 0 ? welcomeDiscountPaise : null,
+    gstRegime,
   };
 
   // Group events share one appointment, so a re-buy re-mints the buyer's dead row in place.
   const isEventSeat =
     validatedData.appointmentType === "WEBINAR" ||
     validatedData.appointmentType === "CLASS";
-  const priorSeatPayment =
-    isEventSeat && createdAppointment
-      ? await findPriorSeatPayment(tx, userId, createdAppointment.id)
-      : null;
-  let payment: { id: string; amount: number; expiresAt: Date | null };
-  if (priorSeatPayment) {
-    assertSeatRemintable(
-      priorSeatPayment,
-      validatedData.appointmentType === "CLASS" ? "CLASS" : "WEBINAR",
-    );
+  const priorSeatPayment = isEventSeat ? priorSeat : null;
+  const eventKind =
+    validatedData.appointmentType === "CLASS" ? "CLASS" : "WEBINAR";
+  let payment: CheckoutPaymentRow;
+  if (
+    priorSeatPayment &&
+    priorSeatStanding(priorSeatPayment) === "REJOINABLE"
+  ) {
+    // A left price-free seat keeps its SUCCEEDED ₹0 payment; only an event still free under
+    // the lock (no list price, so no credit or discount to settle) may revive it.
+    if (
+      !isZeroAmountPayment ||
+      isOrgSponsoredPayment ||
+      input.priced.originalAmount > 0 ||
+      eventPricePaise > 0
+    ) {
+      throw new BookingRuleError(
+        "SEAT_REBUY_UNSUPPORTED",
+        "You left this event earlier, and a seat you've left can't be bought again yet. Contact support if you'd like to rejoin.",
+      );
+    }
+    payment = {
+      id: priorSeatPayment.id,
+      amountPaise: priorSeatPayment.amountPaise,
+      expiresAt: null,
+      rejoined: true,
+      reusedPaymentIntent: priorSeatPayment.paymentIntent,
+    };
+  } else if (priorSeatPayment) {
+    assertSeatRemintable(priorSeatPayment, eventKind);
     // The old order's identity, kept apart from the row the CAS is about to rewrite.
     const retiringIntent = { ...priorSeatPayment };
     const reminted = await tx.payment.updateMany({
@@ -168,7 +198,8 @@ export async function writeCheckoutPayment(
       data: {
         ...paymentData,
         gatewayPaymentId: null,
-        capturedAt: null,
+        // A seat confirmed here is sold now; the row's createdAt is the lapsed attempt's.
+        capturedAt: skipPayment ? new Date() : null,
         deletedAt: null,
         description: null,
         receiptUrl: null,
@@ -181,6 +212,11 @@ export async function writeCheckoutPayment(
         SEAT_CHECKOUT_OPEN_MESSAGE,
       );
     }
+    // A new hold on the seat this order funds: the seat is dated from it, not from the lapsed attempt.
+    await tx.appointmentParticipant.updateMany({
+      where: { paymentId: priorSeatPayment.id, role: "LEARNER" },
+      data: { holdStartedAt: carried.seatHeldAt ?? new Date() },
+    });
     await tombstonePriorIntent(
       tx,
       retiringIntent,
@@ -202,25 +238,27 @@ export async function writeCheckoutPayment(
     }
     payment = {
       id: priorSeatPayment.id,
-      amount,
+      amountPaise: amount,
       expiresAt: paymentData.expiresAt,
+      rejoined: false,
     };
   } else {
-    payment = await tx.payment.create({
+    const created = await tx.payment.create({
       data: {
         ...paymentData,
         userId: userId,
         appointmentId: createdAppointment?.id || null,
       },
-      select: { id: true, amount: true, expiresAt: true },
+      select: { id: true, amountPaise: true, expiresAt: true },
     });
+    payment = { ...created, rejoined: false };
   }
 
   if (
     validatedData.consumerStateCode &&
     validatedData.consumerStateCode !== consulteeBillingStateCode
   ) {
-    await tx.consulteeProfile.updateMany({
+    await tx.learnerProfile.updateMany({
       where: { userId },
       data: { billingStateCode: validatedData.consumerStateCode },
     });
@@ -248,6 +286,17 @@ export async function writeCheckoutPayment(
     }
     if (skipPayment) {
       await transitionParticipant(tx, participantWhere, "CONFIRMED");
+      if (isEventSeat) {
+        await markEventWaitlistBooked(
+          tx,
+          createdAppointment.id,
+          userId,
+          new Date(),
+        );
+      } else {
+        // No capture follows a booking confirmed here, so its waits close now.
+        await markAppointmentWindowsBooked(tx, createdAppointment.id, userId);
+      }
     }
   }
   return payment;

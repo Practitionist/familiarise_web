@@ -1,3 +1,4 @@
+import { getViewerZone } from "@/lib/time/viewer-zone-server";
 import { notFound } from "next/navigation";
 import prisma from "@/lib/prisma";
 import { requirePersonalProfileAccess } from "@/lib/auth/personal-dashboard-access";
@@ -20,7 +21,7 @@ export default async function PaymentDetailPage({
 }: Readonly<PageProps>) {
   const { consulteeId, paymentId } = await params;
   await requirePersonalProfileAccess("consultee", consulteeId);
-  const profile = await prisma.consulteeProfile.findUnique({
+  const profile = await prisma.learnerProfile.findUnique({
     where: { id: consulteeId },
     select: { userId: true },
   });
@@ -30,6 +31,7 @@ export default async function PaymentDetailPage({
     paymentId,
     consulteeId,
     userId: profile.userId,
+    viewerZone: (await getViewerZone()).zone,
   });
   if (!detail) notFound();
 

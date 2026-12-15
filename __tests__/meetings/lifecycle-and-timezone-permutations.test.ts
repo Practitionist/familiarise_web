@@ -5,11 +5,6 @@
 const mockGetSession = jest.fn();
 const mockMeetingFindUnique = jest.fn();
 const mockMeetingUpdateMany = jest.fn();
-const mockAttendanceUpsert = jest.fn();
-const mockAttendanceUpdateMany = jest.fn();
-const mockPresenceFindFirst = jest.fn();
-const mockPresenceCreate = jest.fn();
-const mockPresenceUpdateMany = jest.fn();
 const mockParticipantFindFirst = jest.fn();
 const mockParticipantUpdateMany = jest.fn();
 const mockOccurrenceFindFirst = jest.fn();
@@ -57,15 +52,6 @@ jest.mock("../../lib/prisma", () => {
       findUnique: (...args: unknown[]) => mockMeetingFindUnique(...args),
       updateMany: (...args: unknown[]) => mockMeetingUpdateMany(...args),
     },
-    meetingAttendance: {
-      upsert: (...args: unknown[]) => mockAttendanceUpsert(...args),
-      updateMany: (...args: unknown[]) => mockAttendanceUpdateMany(...args),
-    },
-    meetingPresence: {
-      findFirst: (...args: unknown[]) => mockPresenceFindFirst(...args),
-      create: (...args: unknown[]) => mockPresenceCreate(...args),
-      updateMany: (...args: unknown[]) => mockPresenceUpdateMany(...args),
-    },
     appointmentParticipant: {
       findFirst: (...args: unknown[]) => mockParticipantFindFirst(...args),
       updateMany: (...args: unknown[]) => mockParticipantUpdateMany(...args),
@@ -75,6 +61,15 @@ jest.mock("../../lib/prisma", () => {
       updateMany: (...args: unknown[]) => mockOccurrenceUpdateMany(...args),
     },
     user: { findUnique: (...args: unknown[]) => mockUserFindUnique(...args) },
+    // The reopen door reads the caller's expert profile row by userId.
+    expertProfile: {
+      findUnique: async (...args: unknown[]) =>
+        (
+          (await mockUserFindUnique(...args)) as {
+            expertProfile?: { id: string } | null;
+          } | null
+        )?.expertProfile ?? null,
+    },
     collaborator: { findFirst: jest.fn().mockResolvedValue(null) },
   };
   txClient.$transaction = (run: (tx: typeof txClient) => unknown) =>
@@ -136,7 +131,7 @@ function makeMeetingRow(overrides: Record<string, unknown> = {}) {
     occurrence: {
       id: "occ-perm-1",
       appointmentId: "appt-perm-1",
-      consultantProfileId: "cprof-host-1",
+      expertProfileId: "cprof-host-1",
       startsAt: new Date(now - 20 * MINUTE),
       endsAt: new Date(now + 40 * MINUTE),
       isTentative: false,
@@ -145,15 +140,15 @@ function makeMeetingRow(overrides: Record<string, unknown> = {}) {
         id: "appt-perm-1",
         appointmentType: "CLASS",
         consultation: null,
-        subscription: null,
+        mentorship: null,
         webinar: null,
         class: {
           id: "cls-1",
-          status: "IN_PROGRESS",
+          status: "SCHEDULED",
           classPlan: {
             id: "cplan-1",
             title: "Distributed Systems Masterclass",
-            consultantProfileId: "cprof-host-1",
+            expertProfileId: "cprof-host-1",
           },
         },
         trial: null,
@@ -168,18 +163,13 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
     jest.clearAllMocks();
     mockGetSession.mockResolvedValue({ user: { id: "host-user-1" } });
     mockMeetingUpdateMany.mockResolvedValue({ count: 1 });
-    mockAttendanceUpsert.mockResolvedValue({});
-    mockAttendanceUpdateMany.mockResolvedValue({ count: 1 });
-    mockPresenceFindFirst.mockResolvedValue(null);
-    mockPresenceCreate.mockResolvedValue({});
-    mockPresenceUpdateMany.mockResolvedValue({ count: 1 });
     mockParticipantFindFirst.mockResolvedValue(null);
     mockParticipantUpdateMany.mockResolvedValue({ count: 0 });
     mockOccurrenceFindFirst.mockResolvedValue(null);
     mockOccurrenceUpdateMany.mockResolvedValue({ count: 1 });
     mockUserFindUnique.mockResolvedValue({
-      role: "CONSULTANT",
-      consultantProfileId: "cprof-host-1",
+      role: "USER",
+      expertProfile: { id: "cprof-host-1" },
     });
     mockEnd.mockResolvedValue({});
   });
@@ -196,7 +186,7 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
         meeting: {
           id: "mtg-1",
           endedAt: new Date(now.getTime() - 2 * MINUTE),
-          endedReason: "call_ended",
+          endedReason: "CALL_ENDED",
         },
       };
 
@@ -214,13 +204,14 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
       };
       const basePayment = {
         id: "pay-1",
-        amount: 500000,
+        amountPaise: 500000,
         currency: "INR",
         paymentStatus: "SUCCEEDED",
         paymentMethod: "CARD",
         paymentGateway: "RAZORPAY",
         receiptUrl: null,
         consumerInvoice: null,
+        legs: [],
         createdAt: new Date("2026-10-08T10:00:00.000Z"),
       };
 
@@ -243,13 +234,13 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
           sponsorOrgName: null,
           holdExpiresAt: null,
         },
-        "CONSULTEE",
-        { now },
+        "LEARNER",
+        { viewerZone: "UTC", now },
       );
       expect(activePresentation.bookingState.state).toBe("CONFIRMED");
       expect(activePresentation.nextAction.kind).toBe("JOIN");
 
-      // Deliberate host end (`endedReason: "call_ended"`) -> immediately COMPLETED (`RATE`)
+      // Deliberate host end (`endedReason: "CALL_ENDED"`) -> immediately COMPLETED (`RATE`)
       const endedPresentation = deriveBookingPresentation(
         {
           appointmentType: "CONSULTATION",
@@ -260,7 +251,7 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
               ...baseOcc,
               meeting: {
                 endedAt: new Date(now.getTime() - MINUTE),
-                endedReason: "call_ended",
+                endedReason: "CALL_ENDED",
               },
             },
           ],
@@ -271,8 +262,8 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
           sponsorOrgName: null,
           holdExpiresAt: null,
         },
-        "CONSULTEE",
-        { now },
+        "LEARNER",
+        { viewerZone: "UTC", now },
       );
       expect(endedPresentation.bookingState.state).toBe("COMPLETED");
       expect(endedPresentation.nextAction.kind).toBe("RATE");
@@ -314,7 +305,7 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
               meeting: {
                 id: "mtg-ended",
                 endedAt: new Date("2026-10-10T15:02:00.000Z"),
-                endedReason: "call_ended",
+                endedReason: "CALL_ENDED",
               },
             },
           ],
@@ -366,9 +357,14 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
       expect(mockEnd).toHaveBeenCalledTimes(1);
       expect(mockMeetingUpdateMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { id: "mtg-perm-1", endedAt: null },
+          where: {
+            id: "mtg-perm-1",
+            streamCallId: "occurrence-occ-perm-1",
+            endedAt: null,
+            endedReason: null,
+          },
           data: expect.objectContaining({
-            endedReason: "call_ended",
+            endedReason: "CALL_ENDED",
           }),
         }),
       );
@@ -378,7 +374,7 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
       mockMeetingFindUnique.mockResolvedValue(
         makeMeetingRow({
           endedAt: new Date(Date.now() - MINUTE),
-          endedReason: "call_ended",
+          endedReason: "CALL_ENDED",
         }),
       );
 
@@ -398,6 +394,8 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
           id: "mtg-perm-1",
           streamCallId: "occurrence-occ-perm-1",
           endedAt: expect.any(Date),
+          // A room settled while the reopen waited on Stream stays closed.
+          attendanceSettledAt: null,
         },
         data: {
           streamCallId: body.streamCallId,
@@ -411,14 +409,14 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
     it("refuses consultees on POST /reopen with 403", async () => {
       mockGetSession.mockResolvedValue({ user: { id: "student-user-9" } });
       mockUserFindUnique.mockResolvedValue({
-        role: "CONSULTEE",
-        consultantProfileId: null,
+        role: "USER",
+        expertProfile: null,
       });
       mockParticipantFindFirst.mockResolvedValue({ id: "part-9" });
       mockMeetingFindUnique.mockResolvedValue(
         makeMeetingRow({
           endedAt: new Date(Date.now() - MINUTE),
-          endedReason: "call_ended",
+          endedReason: "CALL_ENDED",
         }),
       );
 
@@ -436,11 +434,11 @@ describe("Meeting lifecycle & timezone P&C unification (#2080)", () => {
       mockMeetingFindUnique.mockResolvedValue(
         makeMeetingRow({
           endedAt: new Date(Date.now() - 40 * MINUTE),
-          endedReason: "call_ended",
+          endedReason: "CALL_ENDED",
           occurrence: {
             id: "occ-perm-1",
             appointmentId: "appt-perm-1",
-            consultantProfileId: "cprof-host-1",
+            expertProfileId: "cprof-host-1",
             startsAt: new Date(Date.now() - 120 * MINUTE),
             endsAt: new Date(Date.now() - 45 * MINUTE),
             isTentative: false,

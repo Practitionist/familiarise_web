@@ -1,13 +1,12 @@
-/** One bounded slice of the audit-class retention windows in docs/decisions/2026-11-01-data-retention-windows.md. */
+/** One bounded slice of the audit-class retention windows in docs/decisions/2026-11-01-data-retention-windows.md, plus the fraud-signal windows in lib/compliance/signal-retention.ts. */
 
 import prisma from "../../lib/prisma";
 import type {
   AppointmentStatus,
-  ClassStatus,
   OrgAuditCategory,
   Prisma,
   TrialStatus,
-  WebinarStatus,
+  ScheduledEventStatus,
 } from "@prisma/client";
 import { z } from "zod";
 import { AUDIT_ACTIONS } from "../../lib/enterprise/audit-actions";
@@ -15,6 +14,13 @@ import type { BackofficeSurface } from "../../lib/auth/backoffice-permissions";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { deleteBoundedPage } from "@/lib/cron/run-deadline";
 import { yearsBefore } from "@/lib/cron/retention-cutoff";
+import { MAINTENANCE_TRANSITION_ACTION } from "@/lib/maintenance-keys";
+import {
+  NULLED_PAYER_SIGNALS,
+  NULLED_REFERRAL_SIGNALS,
+  paymentSignalPruneWhere,
+  referralSignalPruneWhere,
+} from "@/lib/compliance/signal-retention";
 
 const MONEY_AUDIT_YEARS = 8;
 const OTHER_AUDIT_YEARS = 2;
@@ -48,7 +54,8 @@ const OPS_SURFACE_WINDOW: Record<BackofficeSurface, "money" | "other"> = {
   "supportChat.intervene": "other",
   "engineering.escalate": "other",
   "appointments.manage": "other",
-  "waitlist.manage": "other",
+  "appointments.liftSeatRemoval": "other",
+  "newsletter.manage": "other",
   "leads.manage": "other",
   "users.read": "other",
   "users.verify": "other",
@@ -83,6 +90,8 @@ const OPS_SURFACE_WINDOW: Record<BackofficeSurface, "money" | "other"> = {
   "organizations.manage": "other",
   "announcements.manage": "other",
   "analytics.read": "other",
+  "trialPricing.manage": "money",
+  "discounts.manage": "money",
   "systemJobs.manage": "other",
   "maintenance.manage": "other",
   "videoConfig.manage": "other",
@@ -100,16 +109,8 @@ const TERMINAL_REQUEST: AppointmentStatus[] = [
   "CANCELLED",
   "EXPIRED",
 ];
-const TERMINAL_EVENT: (WebinarStatus & ClassStatus)[] = [
-  "COMPLETED",
-  "CANCELLED",
-];
-const TERMINAL_TRIAL: TrialStatus[] = [
-  "COMPLETED",
-  "CONVERTED",
-  "CANCELLED",
-  "REJECTED",
-];
+const TERMINAL_EVENT: ScheduledEventStatus[] = ["COMPLETED", "CANCELLED"];
+const TERMINAL_TRIAL: TrialStatus[] = ["COMPLETED", "CONVERTED", "CANCELLED"];
 
 /**
  * History rows of an appointment whose every parent is terminal and whose last
@@ -139,9 +140,9 @@ function bookingHistoryPruneWhere(
           },
           {
             OR: [
-              { subscriptionId: null },
+              { mentorshipId: null },
               {
-                subscription: {
+                mentorship: {
                   is: { status: { in: TERMINAL_REQUEST }, ...ended },
                 },
               },
@@ -185,6 +186,8 @@ export interface AuditPruneResult {
   opsProposalsDeleted: number;
   bookingHistoryDeleted: number;
   ledgerReportsDeleted: number;
+  referralSignalsNulled: number;
+  payerSignalsNulled: number;
   success: boolean;
   errors: string[];
   hasMore: boolean;
@@ -232,6 +235,8 @@ async function pruneAuditLogsUnlocked(
     opsProposalsDeleted: 0,
     bookingHistoryDeleted: 0,
     ledgerReportsDeleted: 0,
+    referralSignalsNulled: 0,
+    payerSignalsNulled: 0,
     success: true,
     errors: [],
     hasMore: false,
@@ -278,15 +283,8 @@ async function pruneAuditLogsUnlocked(
       (w) => prisma.opsActionLog.findFirst({ where: w, select: { id: true } }),
     );
 
-  result.opsActionsDeleted8y = await opsActions({
-    surface: { notIn: OTHER_OPS_SURFACES },
-    createdAt: { lt: cutoff8y },
-  });
-  result.opsActionsDeleted2y = await opsActions({
-    surface: { in: OTHER_OPS_SURFACES },
-    createdAt: { lt: cutoff2y },
-  });
   // Only second-approver money doors open proposals, so every proposal keeps the money window.
+  // Proposals go first: a log a retained proposal executed stays (Restrict).
   result.opsProposalsDeleted = await page(
     "ops action proposal",
     {
@@ -304,6 +302,40 @@ async function pruneAuditLogsUnlocked(
     (w) =>
       prisma.opsActionProposal.findFirst({ where: w, select: { id: true } }),
   );
+  result.opsActionsDeleted8y = await opsActions({
+    surface: { notIn: OTHER_OPS_SURFACES },
+    createdAt: { lt: cutoff8y },
+    executedProposal: { is: null },
+  });
+  // The newest maintenance transition holds the revision the next transition must exceed;
+  // without it the two-year slice waits for the next run.
+  const lookupLate = outOfTime();
+  result.hasMore ||= lookupLate;
+  const newestTransition = lookupLate
+    ? undefined
+    : await prisma.opsActionLog
+        .findFirst({
+          where: {
+            targetKind: "MaintenanceWindow",
+            action: MAINTENANCE_TRANSITION_ACTION,
+          },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          select: { id: true },
+        })
+        .catch((error: unknown) => {
+          result.success = false;
+          result.errors.push(
+            `maintenance transition lookup: ${formatPruneError(error)}`,
+          );
+          return undefined;
+        });
+  if (newestTransition !== undefined)
+    result.opsActionsDeleted2y = await opsActions({
+      surface: { in: OTHER_OPS_SURFACES },
+      createdAt: { lt: cutoff2y },
+      executedProposal: { is: null },
+      ...(newestTransition ? { id: { not: newestTransition.id } } : {}),
+    });
   result.bookingHistoryDeleted = await page(
     "booking status history",
     bookingHistoryPruneWhere(yearsBefore(now, BOOKING_HISTORY_YEARS)),
@@ -342,6 +374,41 @@ async function pruneAuditLogsUnlocked(
         where: w,
         select: { id: true },
       }),
+  );
+  // These two pages clear columns instead of deleting rows: the row is a money or referral record that stays.
+  result.referralSignalsNulled = await page(
+    "referral request signals",
+    referralSignalPruneWhere(now),
+    (w, take) =>
+      prisma.referral.findMany({
+        where: w,
+        select: { id: true },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        take,
+      }),
+    (w, ids) =>
+      prisma.referral.updateMany({
+        where: { AND: [w, { id: { in: ids } }] },
+        data: NULLED_REFERRAL_SIGNALS,
+      }),
+    (w) => prisma.referral.findFirst({ where: w, select: { id: true } }),
+  );
+  result.payerSignalsNulled = await page(
+    "payer instrument hashes",
+    paymentSignalPruneWhere(now),
+    (w, take) =>
+      prisma.payment.findMany({
+        where: w,
+        select: { id: true },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        take,
+      }),
+    (w, ids) =>
+      prisma.payment.updateMany({
+        where: { AND: [w, { id: { in: ids } }] },
+        data: NULLED_PAYER_SIGNALS,
+      }),
+    (w) => prisma.payment.findFirst({ where: w, select: { id: true } }),
   );
   return result;
 }
@@ -439,8 +506,4 @@ async function pruneOrgAuditSlice(
     result.hasMore = true;
     result.errors.push(formatPruneError(error));
   }
-}
-
-export async function disconnectDatabase(): Promise<void> {
-  await prisma.$disconnect();
 }

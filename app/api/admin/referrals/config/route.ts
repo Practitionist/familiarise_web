@@ -84,4 +84,5 @@ export const PATCH = withOpsAction(
       };
     },
   },
+  { strictBody: true },
 );

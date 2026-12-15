@@ -21,7 +21,7 @@ import { RequestsClient } from "./RequestsClient";
  * The ALLOCATION surface is gated on the member holding a consultant profile
  * rather than on a permission key. Allocation is a delivery act — only the
  * person who delivers the session can choose its slots — so this is an
- * EXPERT-shaped surface even though `MemberRole.EXPERT` is not itself the gate:
+ * EXPERT-shaped surface even though the EXPERT membership persona is not itself the gate:
  * an OWNER who also delivers has a consultant profile and belongs here.
  *
  * #1166 B2B gap 8 — a payer admin who does not deliver used to be redirected
@@ -45,14 +45,12 @@ export default async function OrgRequestsPage({
     notFound();
   }
 
-  // `Membership.consultantProfileId` is set when the member joined as an
+  // `OrgMembership.expertProfileId` is set when the member joined as an
   // EXPERT; the global profile is what the bookings endpoints key on.
-  const consultantProfileId = access.member.consultantProfileId;
+  const consultantProfileId = access.member.expertProfileId;
 
   if (!consultantProfileId) {
-    if (
-      !hasOrgPermission(access.member.role, "appointments.unscheduled.read")
-    ) {
+    if (!hasOrgPermission(access.member, "appointments.unscheduled.read")) {
       redirect(`/dashboard/organization/${orgId}/home`);
     }
     redirect(`/dashboard/organization/${orgId}/appointments?tab=unscheduled`);
@@ -61,14 +59,11 @@ export default async function OrgRequestsPage({
   return (
     <>
       <DashboardHeader
-        title="Requests"
+        title="Booking requests"
         description="Bookings under this organization awaiting slot allocation."
       />
       <DashboardContent>
-        <RequestsClient
-          orgId={orgId}
-          consultantProfileId={consultantProfileId}
-        />
+        <RequestsClient orgId={orgId} expertProfileId={consultantProfileId} />
       </DashboardContent>
     </>
   );

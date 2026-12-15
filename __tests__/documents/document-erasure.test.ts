@@ -62,7 +62,7 @@ describe("erasure covers session documents", () => {
     const tombstone = db.appointmentDocument.updateMany.mock.calls[0][0];
     expect(tombstone.data).toMatchObject({ removalReason: "ACCOUNT_ERASURE" });
     expect(tombstone.where.OR).toContainEqual(
-      expect.objectContaining({ uploadedByRole: "CONSULTANT" }),
+      expect.objectContaining({ uploadedByRole: "EXPERT" }),
     );
     const purgeScope = db.appointmentDocument.findMany.mock.calls[0][0].where;
     expect(purgeScope.AND[0]).not.toHaveProperty("removalReason");

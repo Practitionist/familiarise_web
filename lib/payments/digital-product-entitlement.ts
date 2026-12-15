@@ -1,5 +1,4 @@
 import type { PrismaLike, Tx } from "@/lib/prisma";
-import { revokeReplayEntitlement } from "@/lib/payments/recording-entitlement";
 
 /** The buyer's live purchase of the product: the one SUCCEEDED row the partial unique allows. */
 export async function findDigitalProductEntitlement(
@@ -72,8 +71,8 @@ export async function revokeDigitalProductEntitlement(
 }
 
 /**
- * Revoke what an appointment-less payment entitled. A digital product sale is
- * found by its linked purchase; otherwise the replay sale by its order id.
+ * Revoke what an appointment-less payment entitled: the digital product sale
+ * found by its linked purchase, if there is one.
  */
 export async function revokeStandaloneSaleEntitlement(
   tx: Tx,
@@ -85,7 +84,5 @@ export async function revokeStandaloneSaleEntitlement(
   });
   if (productSale) {
     await revokeDigitalProductEntitlement(tx, payment.id);
-    return;
   }
-  await revokeReplayEntitlement(tx, payment.paymentIntent);
 }

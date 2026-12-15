@@ -1,22 +1,15 @@
 "use client";
 
+import { useEffect, useId } from "react";
 import { useSession } from "@/lib/auth-client";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import Image from "next/image";
 import Link from "next/link";
 import { Building2, CreditCard, AlertTriangle, Ban, Info } from "lucide-react";
 import type { CoveredPlanType } from "@prisma/client";
 import { dataConsentHref } from "@/lib/dashboard/account-href";
 import { payerSentence } from "@/lib/appointments/payment-display";
-
-interface OveragePreview {
-  applicable: boolean;
-  programName: string | null;
-  marginalPaise: number;
-  willExceedCap: boolean;
-  willBlock: boolean;
-  chargeTo: "MEMBER" | "ORG" | null;
-}
+import { CheckoutPreviewResponseSchema } from "@/schemas/organizations";
 
 interface OrgPayerSelectorProps {
   selectedOrganizationId: string | null;
@@ -32,6 +25,31 @@ interface OrgPayerSelectorProps {
 
 const inr = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN")}`;
 
+/** One preview per organisation and plan, shared by the payer rows and the overage warning. */
+function checkoutPreviewQuery(
+  organizationId: string,
+  planType: CoveredPlanType | undefined,
+  planId: string | undefined,
+) {
+  return {
+    queryKey: ["overage-preview", organizationId, planType, planId],
+    queryFn: async () => {
+      const query = new URLSearchParams({
+        planType: planType ?? "",
+        planId: planId ?? "",
+      });
+      const res = await fetch(
+        `/api/organizations/${organizationId}/checkout/overage-preview?${query}`,
+      );
+      if (!res.ok) throw new Error("preview failed");
+      return CheckoutPreviewResponseSchema.parse(await res.json());
+    },
+    enabled: Boolean(planType && planId),
+    staleTime: 30_000,
+    retry: false,
+  };
+}
+
 /** #777 §C — pre-checkout overage warning for the selected sponsoring org. */
 function OverageWarning({
   organizationId,
@@ -44,18 +62,9 @@ function OverageWarning({
   planType: CoveredPlanType;
   planId: string;
 }) {
-  const { data } = useQuery<OveragePreview>({
-    queryKey: ["overage-preview", organizationId, planType, planId],
-    queryFn: async () => {
-      const res = await fetch(
-        `/api/organizations/${organizationId}/checkout/overage-preview?planType=${planType}&planId=${planId}`,
-      );
-      if (!res.ok) throw new Error("preview failed");
-      return res.json();
-    },
-    staleTime: 30_000,
-    retry: false,
-  });
+  const { data } = useQuery(
+    checkoutPreviewQuery(organizationId, planType, planId),
+  );
 
   if (!data?.applicable) return null;
 
@@ -140,8 +149,8 @@ function ConsentPreflightNotice({
     <div className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm">
       <Info className="mt-0.5 h-4 w-4 shrink-0 text-blue-600" />
       <span className="text-blue-900">
-        You have not given session-booking consent yet. Your organization cannot
-        book or pay for a session on your behalf until you give it in{" "}
+        Your organisation needs your permission to book or pay for sessions on
+        your behalf. You can give it in{" "}
         {consentHref ? (
           <Link href={consentHref} className="font-medium underline">
             Settings › Account › Data consent
@@ -168,6 +177,9 @@ function ConsentPreflightNotice({
  *   - INVOICE  → "Added to the org's monthly invoice"
  *   - LICENSE  → "Free — covered by the org's enterprise license"
  *
+ * An org that checkout would refuse for this plan (no covering programme, or
+ * org billing unavailable) is shown disabled with checkout's own sentence.
+ *
  * The membership shape comes straight from lib/auth.ts customSession;
  * there are no `as` casts here — the Session type already carries the
  * narrowed FundingSource via z.infer on the Prisma enum.
@@ -180,12 +192,37 @@ export function OrgPayerSelector({
 }: OrgPayerSelectorProps) {
   const { data: session } = useSession();
   const memberships = session?.user?.organizationMemberships ?? [];
+  const reasonIdPrefix = useId();
 
   // Only render the selector when the user has at least one org that can
   // actually sponsor (canSponsor=true). A pure HOST membership wouldn't
   // let the learner book through the org anyway, so showing it here
   // would be misleading.
   const sponsoringMemberships = memberships.filter((m) => m.canSponsor);
+
+  // Checkout's own refusal for each organisation; one it would refuse is never selectable.
+  const previews = useQueries({
+    queries: sponsoringMemberships.map((m) =>
+      checkoutPreviewQuery(m.organizationId, planType, planId),
+    ),
+  });
+  // A failed refresh keeps its last data; only a preview that answered now refuses.
+  const refusalFor = (organizationId: string) => {
+    const preview =
+      previews[
+        sponsoringMemberships.findIndex(
+          (m) => m.organizationId === organizationId,
+        )
+      ];
+    return preview?.isError ? null : (preview?.data?.fundingRefusal ?? null);
+  };
+  const selectedIsRefused =
+    selectedOrganizationId !== null &&
+    refusalFor(selectedOrganizationId) !== null;
+  useEffect(() => {
+    if (selectedIsRefused) onSelect(null);
+  }, [selectedIsRefused, onSelect]);
+
   if (sponsoringMemberships.length === 0) return null;
 
   const selectedMembership = sponsoringMemberships.find(
@@ -222,17 +259,25 @@ export function OrgPayerSelector({
       {/* Org payment options */}
       {sponsoringMemberships.map((m) => {
         const isSelected = selectedOrganizationId === m.organizationId;
-        const subtitle = renderSubtitle(m);
+        const refusal = refusalFor(m.organizationId);
+        const titleId = `${reasonIdPrefix}-${m.organizationId}-title`;
+        const reasonId = `${reasonIdPrefix}-${m.organizationId}-reason`;
+        let rowState = "border-border hover:border-muted-foreground/40";
+        if (refusal) rowState = "border-border cursor-not-allowed";
+        else if (isSelected)
+          rowState = "border-foreground bg-muted ring-1 ring-foreground";
+        // A refused row stays focusable so its reason is announced; it never selects.
         return (
           <button
             key={m.organizationId}
             type="button"
-            onClick={() => onSelect(m.organizationId)}
-            className={`w-full flex items-center gap-3 p-3 rounded-lg border text-left transition-colors ${
-              isSelected
-                ? "border-foreground bg-muted ring-1 ring-foreground"
-                : "border-border hover:border-muted-foreground/40"
-            }`}
+            aria-disabled={refusal ? true : undefined}
+            aria-labelledby={refusal ? titleId : undefined}
+            aria-describedby={refusal ? reasonId : undefined}
+            onClick={() => {
+              if (!refusal) onSelect(m.organizationId);
+            }}
+            className={`w-full flex items-center gap-3 p-3 rounded-lg border text-left transition-colors ${rowState}`}
           >
             <div className="w-8 h-8 rounded-md bg-muted flex items-center justify-center overflow-hidden shrink-0">
               {m.organizationLogo ? (
@@ -248,10 +293,22 @@ export function OrgPayerSelector({
               )}
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium text-foreground truncate">
+              <p
+                id={titleId}
+                className="text-sm font-medium text-foreground truncate"
+              >
                 Bill to {m.organizationName}
               </p>
-              <p className="text-xs mt-0.5 truncate">{subtitle}</p>
+              {refusal ? (
+                <p
+                  id={reasonId}
+                  className="text-xs mt-0.5 text-muted-foreground"
+                >
+                  {refusal.message}
+                </p>
+              ) : (
+                <p className="text-xs mt-0.5 truncate">{renderSubtitle(m)}</p>
+              )}
             </div>
           </button>
         );
@@ -276,7 +333,8 @@ export function OrgPayerSelector({
           <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
           <div className="space-y-0.5 leading-relaxed">
             <p className="font-medium">
-              Personal Card + Reimbursement Tracking ({selectedMembership.organizationName})
+              Personal Card + Reimbursement Tracking (
+              {selectedMembership.organizationName})
             </p>
             <p className="text-amber-900">
               You pay 100% with your personal card or UPI at checkout. Your
@@ -318,11 +376,11 @@ export function OrgPayerSelector({
  */
 function renderSubtitle(m: {
   fundingSource: import("@prisma/client").FundingSource | null;
-  walletBalance: number | null;
+  walletBalancePaise: number | null;
 }): React.ReactNode {
   switch (m.fundingSource) {
     case "WALLET": {
-      const paise = m.walletBalance ?? 0;
+      const paise = m.walletBalancePaise ?? 0;
       return (
         <span
           className={paise === 0 ? "text-red-500" : "text-muted-foreground"}

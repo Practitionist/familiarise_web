@@ -31,6 +31,7 @@ jest.mock("../../lib/prisma", () => ({
     consentArtifact: {
       findMany: jest.fn(),
       create: jest.fn(),
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
     notificationPreference: {
       findUnique: jest.fn(),
@@ -44,6 +45,12 @@ jest.mock("../../lib/prisma", () => ({
     },
     user: {
       findUnique: jest.fn(),
+      findUniqueOrThrow: jest.fn(async () => ({ email: "User@Example.com" })),
+    },
+    newsletterMailingListMember: {
+      upsert: jest.fn(),
+      updateMany: jest.fn(async () => ({ count: 1 })),
+      updateManyAndReturn: jest.fn(async () => []),
     },
     payment: {
       findMany: jest.fn(),
@@ -55,7 +62,7 @@ jest.mock("../../lib/prisma", () => ({
     supportCaseEvidenceRequest: { findMany: jest.fn(async () => []) },
     supportCaseAttachment: { findMany: jest.fn(async () => []) },
     supportCaseChatAccess: { findMany: jest.fn(async () => []) },
-    membership: {
+    orgMembership: {
       findMany: jest.fn(),
     },
     dpdpGrievance: {
@@ -67,6 +74,16 @@ jest.mock("../../lib/prisma", () => ({
     appointmentParticipant: {
       findMany: jest.fn(),
     },
+    collaborator: {
+      findMany: jest.fn(async () => []),
+    },
+    expertProfile: { findUnique: jest.fn(async () => null) },
+    certification: { findMany: jest.fn(async () => []) },
+    profileVerificationDocument: { findMany: jest.fn(async () => []) },
+    appointmentDocument: { findMany: jest.fn(async () => []) },
+    planMaterial: { findMany: jest.fn(async () => []) },
+    recording: { findMany: jest.fn(async () => []) },
+    digitalProductPurchase: { findMany: jest.fn(async () => []) },
     sessionAccessLog: {
       findMany: jest.fn(async () => [
         {
@@ -84,6 +101,7 @@ jest.mock("../../lib/prisma", () => ({
 }));
 
 import prisma from "../../lib/prisma";
+import { TERMS_VERSION } from "../../lib/compliance/purpose-codes";
 import {
   GET as getConsent,
   POST as postConsent,
@@ -92,7 +110,11 @@ import {
 import { GET as getExport } from "../../app/api/user/privacy/export/route";
 
 const mockPrisma = prisma as unknown as {
-  consentArtifact: { findMany: jest.Mock; create: jest.Mock };
+  consentArtifact: {
+    findMany: jest.Mock;
+    create: jest.Mock;
+    updateMany: jest.Mock;
+  };
   notificationPreference: {
     findUnique: jest.Mock;
     upsert: jest.Mock;
@@ -104,12 +126,18 @@ const mockPrisma = prisma as unknown as {
     updateMany: jest.Mock;
   };
   user: { findUnique: jest.Mock };
+  newsletterMailingListMember: {
+    upsert: jest.Mock;
+    updateMany: jest.Mock;
+    updateManyAndReturn: jest.Mock;
+  };
   payment: { findMany: jest.Mock };
   supportCase: { findMany: jest.Mock };
-  membership: { findMany: jest.Mock };
+  orgMembership: { findMany: jest.Mock };
   dpdpGrievance: { findMany: jest.Mock };
   consumerInvoice: { findMany: jest.Mock };
   appointmentParticipant: { findMany: jest.Mock };
+  collaborator: { findMany: jest.Mock };
   $transaction: jest.Mock;
 };
 
@@ -120,7 +148,7 @@ describe("Personal DPDP Consent & §11 Data Export Routes", () => {
     jest.clearAllMocks();
     process.env.SENTRY_IDENTITY_SALT = "test-dpdp-salt-32-chars-minimum!";
     const session = {
-      user: { id: "user_dpdp_1", email: "user@example.com", role: "CONSULTEE" },
+      user: { id: "user_dpdp_1", email: "user@example.com", role: "LEARNER" },
     };
     mockGetSession.mockResolvedValue(session);
     mockRequireApiAuth.mockResolvedValue({ session, error: null });
@@ -143,44 +171,23 @@ describe("Personal DPDP Consent & §11 Data Export Routes", () => {
       expect(res.status).toBe(401);
     });
 
-    it("returns personal ConsentArtifact rows and preference flags on GET", async () => {
-      const now = new Date();
+    it("returns personal ConsentArtifact rows on GET", async () => {
       mockPrisma.consentArtifact.findMany.mockResolvedValueOnce([
         {
           id: "ca_1",
           dataFiduciary: "Familiarise",
-          purposeCodes: [
-            "PRIMARY_PROCESSING",
-            "SESSION_BOOKING",
-            "STREAM_DATA_PROCESSING",
-          ],
-          language: "en-IN",
-          version: 1,
-          grantedAt: now,
-          withdrawnAt: null,
-          auditRetainedUntil: new Date(now.getTime() + 86400_000),
+          purposeCodes: ["ANALYTICS"],
         },
       ]);
-      mockPrisma.notificationPreference.findUnique.mockResolvedValueOnce({
-        marketingEmails: true,
-      });
-      mockPrisma.cookiePreference.findUnique.mockResolvedValueOnce({
-        analytics: false,
-        marketing: true,
-      });
 
       const res = await getConsent();
       expect(res.status).toBe(200);
-      const body = await res.json();
-      expect(body.data).toHaveLength(1);
-      expect(body.preferences).toEqual({
-        marketingEmails: true,
-        cookieAnalytics: false,
-        cookieMarketing: true,
+      expect(await res.json()).toEqual({
+        data: [expect.objectContaining({ id: "ca_1" })],
       });
     });
 
-    it("records optional MARKETING_COMMS consent and syncs NotificationPreference + CookiePreference on POST", async () => {
+    it("subscribes the account's address to the newsletter in the MARKETING_COMMS grant's transaction, without a confirmation email", async () => {
       mockPrisma.consentArtifact.create.mockImplementationOnce(
         async ({ data }: { data: Record<string, unknown> }) => ({
           id: "ca_mkt_1",
@@ -206,11 +213,45 @@ describe("Personal DPDP Consent & §11 Data Export Routes", () => {
             userId: "user_dpdp_1",
             dataFiduciary: "Familiarise",
             purposeCodes: ["MARKETING_COMMS"],
+            // The server stamps the current notice, whatever the client sends.
+            version: TERMS_VERSION,
           }),
         }),
       );
-      expect(mockPrisma.notificationPreference.upsert).toHaveBeenCalled();
-      expect(mockPrisma.cookiePreference.upsert).toHaveBeenCalled();
+      const fields = {
+        userId: "user_dpdp_1",
+        status: "SUBSCRIBED",
+        confirmedAt: expect.any(Date),
+        unsubscribedAt: null,
+      };
+      expect(
+        mockPrisma.newsletterMailingListMember.upsert,
+      ).toHaveBeenCalledWith({
+        where: { email: "user@example.com" },
+        create: expect.objectContaining({
+          email: "user@example.com",
+          ...fields,
+        }),
+        update: expect.objectContaining(fields),
+      });
+      expect(mockPrisma.notificationPreference.upsert).not.toHaveBeenCalled();
+      expect(mockPrisma.cookiePreference.upsert).not.toHaveBeenCalled();
+    });
+
+    it("refuses to grant ANALYTICS, which is not offered, and writes nothing", async () => {
+      const req = new NextRequest("http://localhost/api/user/privacy/consent", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ purposeCodes: ["ANALYTICS"] }),
+      });
+
+      const res = await postConsent(req);
+      expect(res.status).toBe(400);
+      expect((await res.json()).code).toBe("PURPOSE_NOT_OFFERED");
+      expect(mockPrisma.consentArtifact.create).not.toHaveBeenCalled();
+      expect(
+        mockPrisma.newsletterMailingListMember.upsert,
+      ).not.toHaveBeenCalled();
     });
 
     it("blocks direct withdrawal of core platform purpose PRIMARY_PROCESSING with 400 CORE_CONSENT_REQUIRES_ACCOUNT_CLOSURE", async () => {
@@ -226,7 +267,7 @@ describe("Personal DPDP Consent & §11 Data Export Routes", () => {
       expect(mockWithdrawConsent).not.toHaveBeenCalled();
     });
 
-    it("withdraws optional MARKETING_COMMS in 1 click and disables marketing preferences", async () => {
+    it("withdraws MARKETING_COMMS and unsubscribes the account's newsletter rows in one transaction", async () => {
       mockWithdrawConsent.mockResolvedValueOnce({ withdrawnCount: 1 });
 
       const req = new NextRequest(
@@ -236,16 +277,37 @@ describe("Personal DPDP Consent & §11 Data Export Routes", () => {
 
       const res = await deleteConsent(req);
       expect(res.status).toBe(200);
-      expect(mockWithdrawConsent).toHaveBeenCalledWith({
-        userId: "user_dpdp_1",
-        purposeCode: "MARKETING_COMMS",
+      expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(mockWithdrawConsent).toHaveBeenCalledWith(
+        { userId: "user_dpdp_1", purposeCode: "MARKETING_COMMS" },
+        mockPrisma,
+      );
+      expect(
+        mockPrisma.newsletterMailingListMember.updateMany,
+      ).toHaveBeenCalledWith({
+        where: {
+          OR: [{ userId: "user_dpdp_1" }, { email: "user@example.com" }],
+          status: { in: ["PENDING", "SUBSCRIBED"] },
+        },
+        data: { status: "UNSUBSCRIBED", unsubscribedAt: expect.any(Date) },
       });
-      expect(mockPrisma.notificationPreference.updateMany).toHaveBeenCalledWith(
+      // Mailing-list member rows are locked before any consent artifact is written.
+      expect(
+        mockPrisma.newsletterMailingListMember.updateManyAndReturn.mock
+          .invocationCallOrder[0],
+      ).toBeLessThan(mockWithdrawConsent.mock.invocationCallOrder[0]);
+      // A sign-up made before the account existed holds a pseudonymous artifact.
+      expect(mockPrisma.consentArtifact.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { userId: "user_dpdp_1" },
-          data: { marketingEmails: false },
+          where: expect.objectContaining({
+            subjectPseudonymousId: expect.any(String),
+          }),
         }),
       );
+      expect(
+        mockPrisma.notificationPreference.updateMany,
+      ).not.toHaveBeenCalled();
+      expect(mockPrisma.cookiePreference.updateMany).not.toHaveBeenCalled();
     });
   });
 
@@ -266,13 +328,13 @@ describe("Personal DPDP Consent & §11 Data Export Routes", () => {
         gender: "MALE",
         bio: "Software Engineer",
         linkedinUrl: null,
-        role: "CONSULTEE",
+        role: "LEARNER",
         onboardingCompleted: true,
         termsAcceptedAt: now,
         privacyAcceptedAt: now,
         razorpayCustomerId: null,
-        consultantProfile: null,
-        consulteeProfile: {
+        expertProfile: null,
+        learnerProfile: {
           id: "cp_1",
           aboutMe: "Learning distributed systems",
           preferredLanguage: "en",
@@ -282,10 +344,10 @@ describe("Personal DPDP Consent & §11 Data Export Routes", () => {
           budgetPreference: null,
         },
         workExperiences: [],
-        education: [],
+        educations: [],
         certifications: [],
-        memberships: [],
-        notificationPreferences: { marketingEmails: false },
+        orgMemberships: [],
+        notificationPreferences: { allNotifications: true },
         cookiePreferences: { analytics: false, marketing: false },
       });
       mockPrisma.consentArtifact.findMany.mockResolvedValueOnce([]);
@@ -301,8 +363,33 @@ describe("Personal DPDP Consent & §11 Data Export Routes", () => {
         },
       ]);
       mockPrisma.supportCase.findMany.mockResolvedValueOnce([]);
-      mockPrisma.membership.findMany.mockResolvedValueOnce([]);
+      mockPrisma.orgMembership.findMany.mockResolvedValueOnce([]);
       mockPrisma.appointmentParticipant.findMany.mockResolvedValueOnce([]);
+      mockPrisma.collaborator.findMany.mockResolvedValueOnce([
+        {
+          id: "collab_1",
+          role: "CO_HOST",
+          status: "REMOVED",
+          revenueShareBps: 2500,
+          createdAt: new Date("2026-10-01T00:00:00Z"),
+          acceptedAt: new Date("2026-10-02T00:00:00Z"),
+          endedAt: new Date("2026-10-20T00:00:00Z"),
+          webinarPlan: { title: "Design reviews" },
+          classPlan: null,
+        },
+        // One row more than the export lists: the read's probe for a longer history.
+        ...Array.from({ length: 200 }, (_, i) => ({
+          id: `collab_older_${i}`,
+          role: "MODERATOR",
+          status: "EXPIRED",
+          revenueShareBps: 1000,
+          createdAt: new Date("2026-09-01T00:00:00Z"),
+          acceptedAt: null,
+          endedAt: new Date("2026-09-15T00:00:00Z"),
+          webinarPlan: null,
+          classPlan: { title: "Older class" },
+        })),
+      ]);
 
       const res = await getExport();
       expect(res.status).toBe(200);
@@ -336,6 +423,35 @@ describe("Personal DPDP Consent & §11 Data Export Routes", () => {
       expect(
         payload.personalDataSummary.activitySummary.sessionAccessLogTruncated,
       ).toBe(false);
+      // The user's own collaborations, ended ones included, and nobody else's:
+      // the newest 200, with a flag when the history is longer.
+      const { collaborations, collaborationsTruncated } =
+        payload.personalDataSummary.activitySummary;
+      expect(collaborations).toHaveLength(200);
+      expect(collaborationsTruncated).toBe(true);
+      expect(collaborations.slice(0, 1)).toEqual([
+        {
+          id: "collab_1",
+          planType: "WEBINAR",
+          planTitle: "Design reviews",
+          role: "CO_HOST",
+          status: "REMOVED",
+          revenueSharePercent: 25,
+          invitedAt: "2026-10-01T00:00:00.000Z",
+          acceptedAt: "2026-10-02T00:00:00.000Z",
+          endedAt: "2026-10-20T00:00:00.000Z",
+        },
+      ]);
+      const collaborationRead =
+        mockPrisma.collaborator.findMany.mock.calls[0][0];
+      expect(collaborationRead.where).toEqual({
+        expertProfile: { userId: "user_dpdp_1" },
+      });
+      expect(collaborationRead.take).toBe(201);
+      expect(collaborationRead.select).not.toHaveProperty("invitedById");
+      expect(collaborationRead.select.webinarPlan.select).toEqual({
+        title: true,
+      });
       expect(payload.sharedWithDataProcessors).toEqual(
         expect.arrayContaining([
           expect.objectContaining({

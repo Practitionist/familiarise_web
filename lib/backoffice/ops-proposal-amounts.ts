@@ -41,19 +41,21 @@ export async function overageSettlementPaise(
  */
 export async function creditLimitRaisePaise(
   ownerOrgId: string,
-  body: { creditLimit?: number | null; fundingSource?: "INVOICE" },
+  body: { creditLimitPaise?: number | null; fundingSource?: "INVOICE" },
 ): Promise<number> {
   const account = await prisma.billingAccount.findFirst({
     where: { ownerOrgId },
-    select: { creditLimit: true, fundingSource: true },
+    select: { creditLimitPaise: true, fundingSource: true },
   });
   if (!account) return 0;
   const switching =
     body.fundingSource === "INVOICE" && account.fundingSource !== "INVOICE";
-  if (!switching && body.creditLimit === undefined) return 0;
+  if (!switching && body.creditLimitPaise === undefined) return 0;
   const next =
-    body.creditLimit === undefined ? account.creditLimit : body.creditLimit;
-  const prev = switching ? 0 : account.creditLimit;
+    body.creditLimitPaise === undefined
+      ? account.creditLimitPaise
+      : body.creditLimitPaise;
+  const prev = switching ? 0 : account.creditLimitPaise;
   if (next === null) return prev === null ? 0 : Number.POSITIVE_INFINITY;
   if (prev === null) return 0;
   return Math.max(0, next - prev);

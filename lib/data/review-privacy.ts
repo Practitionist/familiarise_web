@@ -14,13 +14,13 @@
 /** The shape every public review read shares. */
 interface AnonymisableReview {
   isAnonymous: boolean;
-  consulteeProfile?: unknown;
+  learnerProfile?: unknown;
   /**
    * The FK Prisma returns for EVERY row unless a `select` leaves it out. The
    * public reads all use a bare top-level `include:`, so nulling only the
    * nested relation left this scalar in the payload — and it is the join key.
    */
-  consulteeProfileId?: string;
+  learnerProfileId?: string;
   /**
    * Provenance. Harmless to a stranger, decisive to the reviewed consultant:
    * they know their own appointment ids, so this names the reviewer to the one
@@ -39,18 +39,18 @@ interface AnonymisableReview {
 
 /**
  * What a sanitised row actually is. The old signature returned `T`, which was a
- * lie: the anonymous branch sets `consulteeProfile` to null, so a caller whose
+ * lie: the anonymous branch sets `learnerProfile` to null, so a caller whose
  * `T` declares that relation non-nullable — `consultant-detail.ts` includes it
  * with `user` — was handed a type promising a profile that is not there, and
- * `review.consulteeProfile.user.name` type-checked its way to a runtime crash.
+ * `review.learnerProfile.user.name` type-checked its way to a runtime crash.
  * Widening it makes the null explicit and forces every reader to handle it.
  */
 export type SanitisedReview<T extends AnonymisableReview> = Omit<
   T,
-  "consulteeProfile" | "consulteeProfileId" | "appointmentId" | "ratingUnitId"
+  "learnerProfile" | "learnerProfileId" | "appointmentId" | "ratingUnitId"
 > & {
-  consulteeProfile: T["consulteeProfile"] | null;
-  consulteeProfileId: T["consulteeProfileId"] | null;
+  learnerProfile: T["learnerProfile"] | null;
+  learnerProfileId: T["learnerProfileId"] | null;
   appointmentId: T["appointmentId"] | null;
   ratingUnitId: T["ratingUnitId"] | null;
 };
@@ -58,20 +58,20 @@ export type SanitisedReview<T extends AnonymisableReview> = Omit<
 export function stripAnonymousReviewer<T extends AnonymisableReview>(
   review: T,
 ): SanitisedReview<T> {
-  // Gate on the FLAG only. The old `|| !review.consulteeProfile` short-circuit
+  // Gate on the FLAG only. The old `|| !review.learnerProfile` short-circuit
   // meant a row whose relation was not included skipped the strip entirely and
   // shipped its identifying scalars.
   if (!review.isAnonymous) return review as SanitisedReview<T>;
   // The WHOLE profile goes, not just the name and avatar. Leaving
-  // `consulteeProfile.id` behind was a de-anonymisation vector: the same person
+  // `learnerProfile.id` behind was a de-anonymisation vector: the same person
   // reviewing one expert under their name and another anonymously shipped the
   // SAME profile id in both public payloads, so the two could be joined and the
   // anonymous one attributed. An opaque id is only opaque until it appears
   // twice.
   return {
     ...review,
-    consulteeProfile: null,
-    consulteeProfileId: null,
+    learnerProfile: null,
+    learnerProfileId: null,
     appointmentId: null,
     ratingUnitId: null,
   };

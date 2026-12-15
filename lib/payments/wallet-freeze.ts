@@ -2,7 +2,7 @@
  * #837 — wallet-spend freeze, scoped to a single drifted BillingAccount.
  *
  * When the ledger-reconcile job finds WALLET_BALANCE_DRIFT (cached
- * `BillingAccount.walletBalance` ≠ the journal's WALLET account) the balance is
+ * `BillingAccount.walletBalancePaise` ≠ the journal's WALLET account) the balance is
  * no longer trustworthy, so we must stop spending it until ops reconciles.
  *
  * There is no schema column for a per-wallet freeze and the launch schema is
@@ -31,11 +31,13 @@ import { z } from "zod";
 
 import prisma from "@/lib/prisma";
 import { createRunFailureReporter } from "@/lib/observability/run-failures";
+import { isId } from "@/schemas/common/id";
 
 const FREEZE_CATEGORY = "WALLET_FREEZE";
 const UNFREEZE_CATEGORY = "WALLET_UNFREEZE";
+const FREEZE_KEY_PREFIX = "wallet-freeze:";
 const freezeKey = (billingAccountId: string) =>
-  `wallet-freeze:${billingAccountId}`;
+  `${FREEZE_KEY_PREFIX}${billingAccountId}`;
 /** Marks a FREEZE written by the reconcile drift response; only these auto-release. */
 const DRIFT_FREEZE_SOURCE = "reconcile-drift";
 const freezeContextSchema = z.object({ source: z.string().optional() });
@@ -65,6 +67,32 @@ export async function isWalletFrozen(
     select: { category: true },
   });
   return latest?.category === FREEZE_CATEGORY;
+}
+
+/** Every billing account whose latest freeze event is a FREEZE, as `isWalletFrozen` reads one. */
+export async function frozenWalletAccountIds(
+  db: Pick<typeof prisma, "systemEvent">,
+): Promise<string[]> {
+  const events = await db.systemEvent.findMany({
+    where: {
+      correlationId: { startsWith: FREEZE_KEY_PREFIX },
+      category: { in: [FREEZE_CATEGORY, UNFREEZE_CATEGORY] },
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { correlationId: true, category: true },
+  });
+  const seen = new Set<string>();
+  const frozen: string[] = [];
+  for (const event of events) {
+    if (!event.correlationId || seen.has(event.correlationId)) continue;
+    seen.add(event.correlationId);
+    // The correlation id is text: only an id-shaped tail may reach an id filter.
+    const accountId = event.correlationId.slice(FREEZE_KEY_PREFIX.length);
+    if (event.category === FREEZE_CATEGORY && isId(accountId)) {
+      frozen.push(accountId);
+    }
+  }
+  return frozen;
 }
 
 interface FreezeWriteParams {
@@ -248,7 +276,7 @@ export async function latestDriftFreezeIds(
     seen.add(e.correlationId);
     const source = freezeContextSchema.safeParse(e.context).data?.source;
     if (e.category === FREEZE_CATEGORY && source === DRIFT_FREEZE_SOURCE) {
-      out.set(e.correlationId.slice("wallet-freeze:".length), e.id);
+      out.set(e.correlationId.slice(FREEZE_KEY_PREFIX.length), e.id);
     }
   }
   return out;

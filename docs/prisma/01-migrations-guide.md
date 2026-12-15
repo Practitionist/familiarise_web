@@ -8,14 +8,12 @@ A comprehensive, general-purpose reference for managing database migrations with
 
 > **Status in this repository.** This guide is general-purpose and deliberately
 > uses a fictional schema, so it describes Prisma Migrate as it works anywhere.
-> This repository does not use versioned migrations yet: there is no
-> `prisma/migrations` directory and no `_prisma_migrations` table, and the
-> schema is managed with `prisma db push` plus the hand-applied SQL sidecars in
-> `prisma/sql/`. The command reference and the safe-versus-dangerous operation
-> rules below apply in full today; the workflow, deployment and squashing
-> chapters apply after the cutover. See [README.md](./README.md) for what applies
-> when, and [03-cutover-to-migrations.md](./03-cutover-to-migrations.md) for the
-> procedure that closes the gap.
+> Since 12 December 2026 this repository uses versioned migrations throughout:
+> `prisma/migrations` holds the whole history, a change is written against a
+> local database with `npm run db:migrate:dev` (a guarded `migrate dev`), and
+> `.github/workflows/db-migrate.yml` runs `migrate deploy` against the dev
+> project and then production with the owner's approval. Every chapter below
+> applies. See [README.md](./README.md) for the repository's workflow.
 
 ---
 
@@ -285,7 +283,7 @@ model User {
   id        String    @id @default(cuid())
   email     String    @unique
   name      String
-  role      UserRole  @default(CUSTOMER)
+  role      PlatformRole  @default(CUSTOMER)
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
   orders    Order[]
@@ -371,7 +369,7 @@ model Address {
   user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
-enum UserRole {
+enum PlatformRole {
   CUSTOMER
   ADMIN
   SELLER
@@ -3004,7 +3002,7 @@ If you're working on a specific project that uses Prisma, check for these additi
 
 #### Familiarise: additive composite indexes (PR #887)
 
-The navigation-performance work added three composite indexes to the Familiarise database. Because adding an index is a non-destructive operation (see [Section 5.7](#57-index-and-constraint-changes)), these were applied additively with `CREATE INDEX CONCURRENTLY` so that the indexes built without locking the underlying tables, rather than through a destructive reset migration. The three indexes are `Payment(userId, organizationId, createdAt)`, `Waitlist(userId, status)` (since removed with the event waitlist), and `ConsultantReview(consultantProfileId)`; the last of these resolves the full-table scan behind the explore page's trending sort (#696). Two further candidates were considered and skipped as redundant: a `Consultation`/`Subscription` index on `(planId, status)` was unnecessary because a superset index on `(planId, status, requestedAt)` already exists and a prefix of that index serves the same lookups.
+The navigation-performance work added three composite indexes to the Familiarise database. Because adding an index is a non-destructive operation (see [Section 5.7](#57-index-and-constraint-changes)), these were applied additively with `CREATE INDEX CONCURRENTLY` so that the indexes built without locking the underlying tables, rather than through a destructive reset migration. The three indexes are `Payment(userId, organizationId, createdAt)`, `Waitlist(userId, status)` (since removed with the event waitlist), and `ConsultantReview(expertProfileId)`; the last of these resolves the full-table scan behind the explore page's trending sort (#696). Two further candidates were considered and skipped as redundant: a `Consultation`/`Subscription` index on `(planId, status)` was unnecessary because a superset index on `(planId, status, requestedAt)` already exists and a prefix of that index serves the same lookups.
 
 Each index was created with the name that Prisma generates by convention (for example, `Payment_userId_organizationId_createdAt_idx`), so the schema declaration and the live database agree and no schema drift is introduced. As described in [Section 11](#11-schema-drift), a manually applied index that does not match the name Prisma would generate shows up as drift on the next diff; following the convention avoids that.
 

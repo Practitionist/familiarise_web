@@ -1,15 +1,8 @@
 /** @jest-environment node */
 
-jest.mock("../../lib/supabase-storage-core", () => ({
-  __esModule: true,
-  removeObjects: jest.fn(async () => true),
-}));
-
-import { removeObjects } from "../../lib/supabase-storage-core";
 import { unverifiedUserPurgeWhere } from "../../lib/auth/purge-unverified-users";
 import {
   ERASED_SUPPORT_TEXT,
-  removeSupportAttachmentObjects,
   scrubSupportPiiTx,
   supportRetainedHistoryCount,
 } from "../../lib/support/erasure";
@@ -25,10 +18,16 @@ describe("support history routes an erasure to the scrub path", () => {
       supportCaseDecision: count(0),
       supportFinancialRecommendation: count(0),
       supportCaseChatAccess: count(4),
+      moderationAction: count(3),
     };
     await expect(supportRetainedHistoryCount(db as never, "u1")).resolves.toBe(
-      7,
+      10,
     );
+    expect(db.moderationAction.count).toHaveBeenCalledWith({
+      where: {
+        report: { OR: [{ reportedById: "u1" }, { targetUserId: "u1" }] },
+      },
+    });
     expect(db.supportCaseChatAccess.count).toHaveBeenCalledWith({
       where: { grantedById: "u1" },
     });
@@ -41,6 +40,7 @@ describe("support history routes an erasure to the scrub path", () => {
             { evidenceRequests: { some: {} } },
             { attachments: { some: {} } },
             { chatAccess: { some: {} } },
+            { events: { some: {} } },
           ]),
         },
       },
@@ -55,6 +55,7 @@ describe("support history routes an erasure to the scrub path", () => {
       supportCaseDecision: count(0),
       supportFinancialRecommendation: count(0),
       supportCaseChatAccess: count(0),
+      moderationAction: count(0),
     };
     await expect(supportRetainedHistoryCount(db as never, "u1")).resolves.toBe(
       0,
@@ -64,23 +65,20 @@ describe("support history routes an erasure to the scrub path", () => {
 
 describe("scrubSupportPiiTx", () => {
   const tx = {
+    moderationReport: { updateMany: jest.fn(async () => ({ count: 1 })) },
+    moderationAction: { updateMany: jest.fn(async () => ({ count: 1 })) },
     supportCase: { updateMany: jest.fn(async () => ({ count: 1 })) },
     supportCaseMessage: { updateMany: jest.fn(async () => ({ count: 2 })) },
     supportCaseEvidenceRequest: {
       updateMany: jest.fn(async () => ({ count: 1 })),
     },
     supportCaseAttachment: {
-      findMany: jest.fn(async () => [
-        { storagePath: "support-cases/c1/f1" },
-        { storagePath: "support-cases/c1/f2" },
-      ]),
       updateMany: jest.fn(async () => ({ count: 2 })),
     },
   };
 
   it("redacts case text, contact details, the user's messages and evidence responses", async () => {
-    const now = new Date();
-    const paths = await scrubSupportPiiTx(tx as never, "u1", now);
+    await scrubSupportPiiTx(tx as never, "u1");
 
     expect(tx.supportCase.updateMany).toHaveBeenCalledWith({
       where: { OR: [{ requesterUserId: "u1" }, { submitterUserId: "u1" }] },
@@ -111,35 +109,30 @@ describe("scrubSupportPiiTx", () => {
       where: { uploadedById: "u1" },
       data: { originalName: ERASED_SUPPORT_TEXT },
     });
-    expect(tx.supportCaseAttachment.updateMany).toHaveBeenCalledWith({
-      where: { uploadedById: "u1", deletedAt: null },
-      data: { deletedAt: now },
+    // The evidence purge deletes the files once their case is past retention.
+    expect(tx.supportCaseAttachment.updateMany).toHaveBeenCalledTimes(1);
+    expect(tx.moderationReport.updateMany).toHaveBeenCalledWith({
+      where: {
+        reportedById: "u1",
+        status: { in: ["DISMISSED", "ACTION_TAKEN"] },
+      },
+      data: {
+        reason: ERASED_SUPPORT_TEXT,
+        description: null,
+        contentText: null,
+      },
     });
-    expect(paths).toEqual(["support-cases/c1/f1", "support-cases/c1/f2"]);
-    expect(removeObjects).not.toHaveBeenCalled();
-  });
-
-  it("deletes the collected objects after commit and reports an unconfirmed delete", async () => {
-    await expect(
-      removeSupportAttachmentObjects(["support-cases/c1/f1"], "u1"),
-    ).resolves.toEqual([]);
-    expect(removeObjects).toHaveBeenCalledWith("support-attachments", [
-      "support-cases/c1/f1",
-    ]);
-
-    (removeObjects as jest.Mock).mockResolvedValueOnce(false);
-    const failures = await removeSupportAttachmentObjects(
-      ["support-cases/c1/f2"],
-      "u1",
-    );
-    expect(failures[0]).toMatch(/^support_attachments: 1 file/);
-  });
-
-  it("returns a re-run line instead of throwing when storage throws", async () => {
-    (removeObjects as jest.Mock).mockRejectedValueOnce(new Error("down"));
-    await expect(
-      removeSupportAttachmentObjects(["support-cases/c1/f3"], "u1"),
-    ).resolves.toEqual([expect.stringMatching(/^support_attachments: 1 file/)]);
+    expect(tx.moderationReport.updateMany).toHaveBeenCalledWith({
+      where: { targetUserId: "u1" },
+      data: { contentText: null },
+    });
+    expect(tx.moderationAction.updateMany).toHaveBeenCalledWith({
+      where: {
+        report: { OR: [{ reportedById: "u1" }, { targetUserId: "u1" }] },
+        notes: { not: null },
+      },
+      data: { notes: null },
+    });
   });
 });
 

@@ -20,6 +20,20 @@
  */
 
 const withSerializableRetry = jest.fn(async (fn: () => unknown) => fn());
+// The notify-me hooks are pinned by their own suites; here they stage nothing.
+jest.mock("@/lib/booking/event-waitlist", () => ({
+  stageSeatOpenedNotices: jest.fn(async () => ({ pages: [], email: null })),
+  finishSeatOpenedNotices: jest.fn(async () => undefined),
+  markEventWaitlistBooked: jest.fn(async () => ({ count: 0 })),
+  expireEventWaitlist: jest.fn(async () => ({ expired: 0, purged: 0 })),
+  hasLapsedEventWaitlist: jest.fn(async () => false),
+}));
+jest.mock("@/lib/referrals/referral-notify", () => ({
+  readCreditsApplied: jest.fn(async () => null),
+  prepareCreditsAppliedEmail: jest.fn(),
+  stageCreditsApplied: jest.fn(async () => ({})),
+  stageReferralReward: jest.fn(async () => ({})),
+}));
 jest.mock("../../lib/db/serializable-retry", () => ({
   __esModule: true,
   withSerializableRetry: (fn: () => unknown) => withSerializableRetry(fn),
@@ -43,6 +57,7 @@ const appointmentFindUnique = jest.fn(() =>
 );
 const classFindUnique = jest.fn();
 const classUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
+const occurrenceFindMany = jest.fn().mockResolvedValue([]);
 const participantCreateMany = jest.fn().mockResolvedValue({ count: 1 });
 const participantUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
 const paymentFindUnique = jest.fn();
@@ -54,11 +69,14 @@ const subscriptionUpdateMany = jest.fn().mockResolvedValue({ count: 0 });
 const historyCreate = jest.fn().mockResolvedValue({});
 const txStub = {
   $executeRaw: jest.fn(async () => 0),
+  // The capture lock's setting read and the seat confirmation's locked read of the buyer's row: not erased.
+  $queryRaw: jest.fn(async () => [{ prior: "0", erasedAt: null }]),
   payment: {
     findUnique: paymentFindUnique,
     // The appointmentId link is still a plain update — only STATUS rides a CAS.
     update: jest.fn().mockResolvedValue({}),
     updateMany: paymentUpdateMany,
+    count: jest.fn().mockResolvedValue(1),
   },
   appointmentOccurrence: {
     create: slotCreate,
@@ -66,24 +84,44 @@ const txStub = {
     updateMany: slotUpdateMany,
     // A subscription placeholder holds no occurrence, so the #827 recheck
     // reads an empty run.
-    findMany: jest.fn().mockResolvedValue([]),
+    findMany: occurrenceFindMany,
   },
   // The capture recheck reads whether the payer is an expert too.
-  consultantProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+  expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+  // A gateway capture's own card leg: the seat is the buyer's, not an org's.
+  paymentLeg: { findMany: jest.fn().mockResolvedValue([{ source: "CARD" }]) },
   // #1319 A9 — the creators shadow-write participant rows in the same tx.
   appointmentParticipant: {
     createMany: participantCreateMany,
     updateMany: participantUpdateMany,
+    // The capture's seat CAS returns the moved rows, for their SEAT history row.
+    updateManyAndReturn: async (args: { select?: unknown }) => {
+      const { select: _select, ...cas } = args;
+      const res = (await participantUpdateMany(cas)) as { count?: number };
+      return Array.from({ length: res?.count ?? 0 }, (_v, i) => ({
+        id: `part-${i}`,
+        appointmentId: "appt",
+        userId: "user",
+        role: "LEARNER",
+      }));
+    },
     findMany: jest.fn().mockResolvedValue([]),
+    // The capture's read of the seat's sold sessions: no seat row here.
+    findFirst: jest.fn().mockResolvedValue(null),
   },
-  appointment: { create: appointmentCreate, findUnique: appointmentFindUnique },
+  appointment: {
+    create: appointmentCreate,
+    findUnique: appointmentFindUnique,
+    // The seat capture reads the buyer's calendar: free.
+    findFirst: jest.fn().mockResolvedValue(null),
+  },
   class: { findUnique: classFindUnique, updateMany: classUpdateMany },
   // #1583 A-P0-01 — the subscription confirm arm and its history row.
-  subscription: {
+  mentorship: {
     findUnique: subscriptionFindUnique,
     updateMany: subscriptionUpdateMany,
   },
-  bookingStatusHistory: { create: historyCreate },
+  bookingStatusHistory: { createMany: jest.fn(), create: historyCreate },
 };
 
 jest.mock("../../lib/payments/ledger/unapplied-receipts", () => ({
@@ -123,6 +161,7 @@ jest.mock("../../lib/email", () => ({
   __esModule: true,
   sendPaymentSuccessEmail: jest.fn(),
   sendPaymentFailedEmail: jest.fn(),
+  stageRenderFailure: jest.fn(),
 }));
 jest.mock("../../lib/novu", () => ({
   __esModule: true,
@@ -192,7 +231,10 @@ function makeCancelledClass() {
     schedulingPeriodEndsAt: new Date("2026-03-01"),
     classPlan: {
       id: "plan-1",
-      consultantProfile: { userId: "consultant-1" },
+      pricePaise: 10000,
+      totalSessions: 2,
+      lateJoinUntilSession: null,
+      expertProfile: { userId: "consultant-1" },
     },
     // #1554 — a class is ONE wrapper whose occurrences are its sittings;
     // the payer is seated on the wrapper.
@@ -203,15 +245,29 @@ function makeCancelledClass() {
   };
 }
 
+/** A class still on sale: both sessions are ahead. */
+function sessionsAhead() {
+  const day = 24 * 3_600_000;
+  occurrenceFindMany.mockResolvedValue(
+    [1, 2].map((ordinal) => ({
+      ordinal,
+      startsAt: new Date(Date.now() + ordinal * day),
+      endsAt: new Date(Date.now() + ordinal * day + 3_600_000),
+      completionStatus: "PENDING",
+    })),
+  );
+}
+
 beforeEach(() => {
   jest.clearAllMocks();
+  occurrenceFindMany.mockResolvedValue([]);
   slotUpdate.mockResolvedValue({});
   slotUpdateMany.mockResolvedValue({ count: 0 });
   classUpdateMany.mockResolvedValue({ count: 1 });
   paymentFindUnique.mockResolvedValue({
     id: "pay1",
     paymentIntent: "order1",
-    amount: 10000,
+    amountPaise: 10000,
     paymentStatus: "PENDING",
     userId: "user-1",
     currency: "INR",
@@ -222,7 +278,7 @@ beforeEach(() => {
       id: "user-1",
       email: "b@x.com",
       name: "Buyer",
-      consulteeProfile: { id: "consultee-profile-1" },
+      learnerProfile: { id: "consultee-profile-1" },
     },
   });
   (validateWebhookMetadata as jest.Mock).mockReturnValue(VALID_METADATA);
@@ -236,7 +292,7 @@ describe("HOIf/#1202 — legacy capture births tentative slots, guard decides", 
       id: "session-appt-1",
       class: { id: "class-1", status: "CANCELLED" },
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: null,
       occurrences: [],
     };
@@ -261,7 +317,7 @@ describe("HOIf/#1202 — legacy capture births tentative slots, guard decides", 
           expect.objectContaining({
             appointmentId: "session-appt-1",
             userId: "user-1",
-            role: "CONSULTEE",
+            role: "LEARNER",
           }),
         ],
         skipDuplicates: true,
@@ -312,11 +368,12 @@ describe("HOIf/#1202 — legacy capture births tentative slots, guard decides", 
       };
     });
     classUpdateMany.mockResolvedValue({ count: 1 }); // CAS succeeds
+    sessionsAhead();
     appointmentFindUniqueResult = {
       id: "session-appt-1",
       class: { id: "class-1", status: "SCHEDULED" },
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: null,
       occurrences: [],
     };
@@ -354,10 +411,10 @@ describe("HOIf/#1202 — legacy capture births tentative slots, guard decides", 
 // nothing.
 describe("#1583 A-P0-01 — capture after a terminal subscription state", () => {
   const SUB_METADATA = {
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     userId: "user-1",
     planId: "plan-1",
-    subscriptionId: "sub-1",
+    mentorshipId: "sub-1",
     schedulingPeriodStartsAt: "2026-10-01T00:00:00.000Z",
     schedulingPeriodEndsAt: "2026-11-01T00:00:00.000Z",
   };
@@ -366,7 +423,7 @@ describe("#1583 A-P0-01 — capture after a terminal subscription state", () => 
     paymentFindUnique.mockResolvedValue({
       id: "pay1",
       paymentIntent: "order1",
-      amount: 10000,
+      amountPaise: 10000,
       paymentStatus: "PENDING",
       userId: "user-1",
       currency: "INR",
@@ -375,12 +432,12 @@ describe("#1583 A-P0-01 — capture after a terminal subscription state", () => 
         id: "user-1",
         email: "b@x.com",
         name: "Buyer",
-        consulteeProfile: { id: "consultee-profile-1" },
+        learnerProfile: { id: "consultee-profile-1" },
       },
     });
     appointmentFindUniqueResult = {
       id: "appt-sub-1",
-      subscription: { id: "sub-1" },
+      mentorship: { id: "sub-1" },
       consultation: null,
       webinar: null,
       class: null,
@@ -423,84 +480,6 @@ describe("#1583 A-P0-01 — capture after a terminal subscription state", () => 
     expect(historyCreate).not.toHaveBeenCalled();
     expect(refundPayment).not.toHaveBeenCalled();
   });
-
-  // CodeRabbit r2 — the CAS can lose to a writer that moved the row between
-  // the pre-read and the update; the fresh status decides benign or refund.
-  // findUnique is read three times: the arm's pre-read, the helper's own
-  // pre-image, then the arm's re-read after the miss.
-  it("a CAS miss whose fresh status is still live moves nothing and refunds nothing", async () => {
-    subscriptionFindUnique
-      .mockResolvedValueOnce({ status: "APPROVED_PENDING_PAYMENT" })
-      .mockResolvedValueOnce({ status: "APPROVED_PENDING_PAYMENT" })
-      .mockResolvedValueOnce({ status: "APPROVED" });
-    subscriptionUpdateMany.mockResolvedValue({ count: 0 });
-
-    await handlePaymentSuccess(
-      "order1",
-      SUB_METADATA as unknown as Record<string, string>,
-      10000,
-    );
-
-    expect(historyCreate).not.toHaveBeenCalled();
-    expect(refundPayment).not.toHaveBeenCalled();
-  });
-
-  it("a CAS miss whose fresh status is CANCELLED is flagged and refunded", async () => {
-    subscriptionFindUnique
-      .mockResolvedValueOnce({ status: "APPROVED_PENDING_PAYMENT" })
-      .mockResolvedValueOnce({ status: "APPROVED_PENDING_PAYMENT" })
-      .mockResolvedValueOnce({ status: "CANCELLED" });
-    subscriptionUpdateMany.mockResolvedValue({ count: 0 });
-
-    await handlePaymentSuccess(
-      "order1",
-      SUB_METADATA as unknown as Record<string, string>,
-      10000,
-    );
-
-    expect(historyCreate).not.toHaveBeenCalled();
-    expect(refundPayment).toHaveBeenCalledWith(
-      expect.objectContaining({
-        paymentId: "pay1",
-        reason: "capture after cancellation",
-      }),
-    );
-  });
-
-  it("APPROVED_PENDING_PAYMENT moves through the guarded helper with a history row", async () => {
-    subscriptionFindUnique.mockResolvedValue({
-      status: "APPROVED_PENDING_PAYMENT",
-      appointment: { id: "appt-sub-1", deletedAt: null },
-    });
-    subscriptionUpdateMany.mockResolvedValue({ count: 1 });
-
-    await handlePaymentSuccess(
-      "order1",
-      SUB_METADATA as unknown as Record<string, string>,
-      10000,
-    );
-
-    expect(subscriptionUpdateMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          id: "sub-1",
-          status: { in: ["APPROVED_PENDING_PAYMENT"] },
-        }),
-        data: expect.objectContaining({ status: "APPROVED" }),
-      }),
-    );
-    expect(historyCreate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          entity: "SUBSCRIPTION",
-          entityId: "sub-1",
-          toStatus: "APPROVED",
-          appointmentId: "appt-sub-1",
-        }),
-      }),
-    );
-    expect(refundPayment).not.toHaveBeenCalled();
-  });
 });
 
 // #1440 — the admin recovery route calls the confirmation pipeline with
@@ -517,11 +496,12 @@ describe("#1440 — recovery of a SUCCEEDED, unlinked payment", () => {
       };
     });
     classUpdateMany.mockResolvedValue({ count: 1 });
+    sessionsAhead();
     appointmentFindUniqueResult = {
       id: "session-appt-1",
       class: { id: "class-1", status: "SCHEDULED" },
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: null,
       occurrences: [],
     };
@@ -532,7 +512,7 @@ describe("#1440 — recovery of a SUCCEEDED, unlinked payment", () => {
     paymentFindUnique.mockResolvedValue({
       id: "pay1",
       paymentIntent: "order1",
-      amount: 10000,
+      amountPaise: 10000,
       paymentStatus: "SUCCEEDED",
       userId: "user-1",
       currency: "INR",
@@ -541,7 +521,7 @@ describe("#1440 — recovery of a SUCCEEDED, unlinked payment", () => {
         id: "user-1",
         email: "b@x.com",
         name: "Buyer",
-        consulteeProfile: { id: "consultee-profile-1" },
+        learnerProfile: { id: "consultee-profile-1" },
       },
     });
     // The only Payment write a recovery makes is the link CAS: the first
@@ -585,7 +565,7 @@ describe("#1440 — recovery of a SUCCEEDED, unlinked payment", () => {
     paymentFindUnique.mockResolvedValue({
       id: "pay1",
       paymentIntent: "order1",
-      amount: 10000,
+      amountPaise: 10000,
       paymentStatus: "SUCCEEDED",
       userId: "user-1",
       currency: "INR",

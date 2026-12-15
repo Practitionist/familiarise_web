@@ -12,16 +12,17 @@ import {
   parseBody,
   productSlug,
 } from "@/lib/digital-products/creator";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
 export async function GET() {
   const auth = await requireApiAuth();
   if (auth.error) return auth.error;
-  const consultantProfileId = auth.session.user.consultantProfileId;
+  const consultantProfileId = auth.session.user.expertProfileId;
   if (!consultantProfileId) {
     return jsonError(403, "CONSULTANT_REQUIRED", "Only experts sell products");
   }
   const products = await prisma.digitalProduct.findMany({
-    where: { consultantProfileId },
+    where: { expertProfileId: consultantProfileId },
     orderBy: { createdAt: "desc" },
     select: {
       id: true,
@@ -41,13 +42,13 @@ export async function GET() {
       },
     },
   });
-  return NextResponse.json({ data: products });
+  return NextResponse.json({ data: products.map(withSettlementCurrency) });
 }
 
 export async function POST(request: Request) {
   const auth = await requireApiAuth();
   if (auth.error) return auth.error;
-  const consultantProfileId = auth.session.user.consultantProfileId;
+  const consultantProfileId = auth.session.user.expertProfileId;
   if (!consultantProfileId) {
     return jsonError(403, "CONSULTANT_REQUIRED", "Only experts sell products");
   }
@@ -58,7 +59,7 @@ export async function POST(request: Request) {
     const product = await prisma.digitalProduct.create({
       data: {
         ...body.data,
-        consultantProfileId,
+        expertProfileId: consultantProfileId,
         slug: productSlug(body.data.title),
         status: "DRAFT",
       },

@@ -7,6 +7,7 @@ import {
   OCCUPYING_OCCURRENCE_WHERE,
   timeHoldingParticipant,
 } from "@/utils/scheduling-engine/occupancyPolicy";
+import { NO_ROW_ID } from "@/schemas/common/id";
 
 /**
  * AE-2 (#784) — collaborator double-booking guard.
@@ -34,6 +35,8 @@ export class CollaboratorUnavailableError extends Error {
 export class ConsultantScheduleConflictError extends Error {
   constructor(
     message = "That time conflicts with another confirmed session on your calendar.",
+    /** The caller's own window that met the conflict, when the check knows it; never the commitment it met. */
+    readonly window: CollaboratorWindow | null = null,
   ) {
     super(message);
     this.name = "ConsultantScheduleConflictError";
@@ -52,28 +55,41 @@ function commitmentClauses(
 ): Prisma.AppointmentWhereInput[] {
   return [
     { participants: { some: timeHoldingParticipant(now, consultantUserId) } },
-    { consultation: { consultationPlan: { consultantProfileId } } },
-    { subscription: { subscriptionPlan: { consultantProfileId } } },
-    { webinar: { webinarPlan: { consultantProfileId } } },
-    { class: { classPlan: { consultantProfileId } } },
-    { trial: { is: { consultantProfileId } } },
+    {
+      consultation: {
+        consultationPlan: { expertProfileId: consultantProfileId },
+      },
+    },
+    {
+      mentorship: { mentorshipPlan: { expertProfileId: consultantProfileId } },
+    },
+    { webinar: { webinarPlan: { expertProfileId: consultantProfileId } } },
+    { class: { classPlan: { expertProfileId: consultantProfileId } } },
+    { trial: { is: { expertProfileId: consultantProfileId } } },
     {
       webinar: {
         webinarPlan: {
-          collaborators: { some: { consultantProfileId, status: "ACCEPTED" } },
+          collaborators: {
+            some: { expertProfileId: consultantProfileId, status: "ACCEPTED" },
+          },
         },
       },
     },
     {
       class: {
         classPlan: {
-          collaborators: { some: { consultantProfileId, status: "ACCEPTED" } },
+          collaborators: {
+            some: { expertProfileId: consultantProfileId, status: "ACCEPTED" },
+          },
         },
       },
     },
     {
       occurrences: {
-        some: { consultantProfileId, ...OCCUPYING_OCCURRENCE_WHERE },
+        some: {
+          expertProfileId: consultantProfileId,
+          ...OCCUPYING_OCCURRENCE_WHERE,
+        },
       },
     },
   ];
@@ -137,14 +153,14 @@ export async function assertCollaboratorsAvailableForWindows(
   const collaborators = await db.collaborator.findMany({
     where: {
       status: "ACCEPTED",
-      consultantProfile: { deletedAt: null },
+      expertProfile: { deletedAt: null },
       ...(planType === "WEBINAR"
         ? { webinarPlanId: planId }
         : { classPlanId: planId }),
     },
     select: {
-      consultantProfileId: true,
-      consultantProfile: {
+      expertProfileId: true,
+      expertProfile: {
         select: { user: { select: { id: true, name: true } } },
       },
     },
@@ -182,11 +198,7 @@ export async function assertCollaboratorsAvailableForWindows(
   const anyClash = await db.appointmentOccurrence.findFirst({
     where: overlapWhere({
       OR: collaborators.flatMap((c) =>
-        commitmentClauses(
-          c.consultantProfileId,
-          c.consultantProfile.user.id,
-          now,
-        ),
+        commitmentClauses(c.expertProfileId, c.expertProfile.user.id, now),
       ),
     }),
     select: { id: true },
@@ -199,16 +211,12 @@ export async function assertCollaboratorsAvailableForWindows(
   for (const c of collaborators) {
     const conflict = await db.appointmentOccurrence.findFirst({
       where: overlapWhere({
-        OR: commitmentClauses(
-          c.consultantProfileId,
-          c.consultantProfile.user.id,
-          now,
-        ),
+        OR: commitmentClauses(c.expertProfileId, c.expertProfile.user.id, now),
       }),
       select: { id: true },
     });
     if (conflict) {
-      clashing.push(c.consultantProfile.user.name ?? c.consultantProfileId);
+      clashing.push(c.expertProfile.user.name ?? c.expertProfileId);
     }
   }
 
@@ -253,7 +261,7 @@ export async function assertCollaboratorsAvailable(
 export async function assertConsultantAvailableForWindows(
   db: Tx | typeof prisma,
   params: {
-    consultantProfileId: string;
+    expertProfileId: string;
     consultantUserId?: string;
     windows: CollaboratorWindow[];
     excludeAppointmentIds?: string[];
@@ -278,23 +286,33 @@ export async function assertConsultantAvailableForWindows(
       ...OCCUPYING_OCCURRENCE_WHERE,
       ...(excluded.length > 0 ? { appointmentId: { notIn: excluded } } : {}),
       appointment: buildConsultantOccupancyWhere(
-        params.consultantProfileId,
-        params.consultantUserId ?? "",
+        params.expertProfileId,
+        params.consultantUserId ?? NO_ROW_ID,
         now,
       ),
     },
-    select: { id: true },
+    select: { id: true, startsAt: true, endsAt: true },
+    orderBy: { startsAt: "asc" },
   });
 
   if (conflict) {
-    throw new ConsultantScheduleConflictError();
+    // The earliest of the caller's windows the conflict overlaps.
+    const [clashed] = params.windows
+      .filter(
+        (w) => w.startsAt < conflict.endsAt && w.endsAt > conflict.startsAt,
+      )
+      .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
+    throw new ConsultantScheduleConflictError(
+      undefined,
+      clashed ? { startsAt: clashed.startsAt, endsAt: clashed.endsAt } : null,
+    );
   }
 }
 
 export async function assertConsultantAvailable(
   db: Tx | typeof prisma,
   params: {
-    consultantProfileId: string;
+    expertProfileId: string;
     consultantUserId?: string;
     startsAt: Date;
     endsAt: Date;
@@ -302,7 +320,7 @@ export async function assertConsultantAvailable(
   },
 ): Promise<void> {
   return assertConsultantAvailableForWindows(db, {
-    consultantProfileId: params.consultantProfileId,
+    expertProfileId: params.expertProfileId,
     consultantUserId: params.consultantUserId,
     windows: [{ startsAt: params.startsAt, endsAt: params.endsAt }],
     excludeAppointmentIds: params.excludeAppointmentId

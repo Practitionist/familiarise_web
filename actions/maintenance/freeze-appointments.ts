@@ -1,7 +1,9 @@
 /** Explicitly confirmed whole-booking cancellation with durable refund and notice obligations. */
 
+import { STAFF_CANCEL_REFUND_REASON } from "@/lib/payments/operations/refund-cause";
 import { Prisma } from "@prisma/client";
 
+import { collaboratorUserIds } from "@/lib/collaborators/recipients";
 import { notifyAppointmentCancelled } from "@/lib/novu/service";
 import { stageAppointmentCancelledEmail } from "@/lib/email/senders/booking";
 import { notificationScope } from "@/lib/novu/workflows";
@@ -28,7 +30,10 @@ import prisma, {
   ALLOCATION_TX_MAX_WAIT_MS,
   ALLOCATION_TX_TIMEOUT_MS,
 } from "@/lib/prisma";
-import { liveParticipant } from "@/lib/booking/participants";
+import {
+  liveParticipant,
+  NOT_COLLABORATOR_ROW,
+} from "@/lib/booking/participants";
 import {
   assertRemediationCounts,
   MAINTENANCE_REMEDIATION_CAPACITY,
@@ -36,6 +41,8 @@ import {
 
 type NotificationPayload = {
   userIds: string[];
+  /** The plan's team: told by a bell their switches govern, with no email. */
+  teamIds?: string[];
   data: Parameters<typeof notifyAppointmentCancelled>[1];
 };
 
@@ -88,9 +95,10 @@ function findAffectedSlots(tx: Tx, appointmentId: string) {
     include: {
       appointment: {
         include: {
-          // #1554 — the roster is the appointment's live participants.
+          // The roster is the appointment's live participants; a collaborator's
+          // old row is not one.
           participants: {
-            where: liveParticipant(),
+            where: { ...liveParticipant(), ...NOT_COLLABORATOR_ROW },
             take: MAINTENANCE_REMEDIATION_CAPACITY.participants + 1,
             select: { userId: true },
           },
@@ -99,7 +107,7 @@ function findAffectedSlots(tx: Tx, appointmentId: string) {
               consultationPlan: {
                 select: {
                   title: true,
-                  consultantProfile: {
+                  expertProfile: {
                     select: { user: { select: { id: true, name: true } } },
                   },
                 },
@@ -109,12 +117,12 @@ function findAffectedSlots(tx: Tx, appointmentId: string) {
               },
             },
           },
-          subscription: {
+          mentorship: {
             include: {
-              subscriptionPlan: {
+              mentorshipPlan: {
                 select: {
                   title: true,
-                  consultantProfile: {
+                  expertProfile: {
                     select: { user: { select: { id: true, name: true } } },
                   },
                 },
@@ -129,7 +137,7 @@ function findAffectedSlots(tx: Tx, appointmentId: string) {
               webinarPlan: {
                 select: {
                   title: true,
-                  consultantProfile: {
+                  expertProfile: {
                     select: { user: { select: { id: true, name: true } } },
                   },
                 },
@@ -141,7 +149,7 @@ function findAffectedSlots(tx: Tx, appointmentId: string) {
               classPlan: {
                 select: {
                   title: true,
-                  consultantProfile: {
+                  expertProfile: {
                     select: { user: { select: { id: true, name: true } } },
                   },
                 },
@@ -150,15 +158,15 @@ function findAffectedSlots(tx: Tx, appointmentId: string) {
           },
           trial: {
             include: {
-              subscriptionPlan: {
+              mentorshipPlan: {
                 select: {
                   title: true,
                 },
               },
-              consultantProfile: {
+              expertProfile: {
                 select: { user: { select: { id: true, name: true } } },
               },
-              consulteeProfile: {
+              learnerProfile: {
                 select: { user: { select: { id: true, name: true } } },
               },
             },
@@ -170,12 +178,11 @@ function findAffectedSlots(tx: Tx, appointmentId: string) {
           // PENDING ones settle via the capture-after-terminal webhook path.
           // `deletedAt` rides along so the refund collector can skip retired
           // rows (#781 §B) without a second query.
-          payment: {
+          payments: {
             take: MAINTENANCE_REMEDIATION_CAPACITY.payments + 1,
             select: {
               id: true,
-              amount: true,
-              currency: true,
+              amountPaise: true,
               paymentIntent: true,
               paymentGateway: true,
               paymentStatus: true,
@@ -190,7 +197,7 @@ function findAffectedSlots(tx: Tx, appointmentId: string) {
 
 type AffectedSlot = Awaited<ReturnType<typeof findAffectedSlots>>[number];
 type FreezeAppointment = AffectedSlot["appointment"];
-type PendingRefundPayment = FreezeAppointment["payment"][number];
+type PendingRefundPayment = FreezeAppointment["payments"][number];
 
 /** Everything one appointment's freeze step needs, resolved once per appointment. */
 type FreezeContext = {
@@ -223,9 +230,16 @@ function noEffects(): FreezeEffects {
   };
 }
 
-function withNotification(notif: NotificationPayload | null): FreezeEffects {
+function withNotification(
+  notif: NotificationPayload | null,
+  team: string[] = [],
+): FreezeEffects {
   const effects = noEffects();
-  if (notif) effects.notifications.push(notif);
+  if (notif) {
+    // Anyone the required notice already reaches is not told twice.
+    const teamIds = team.filter((id) => !notif.userIds.includes(id));
+    effects.notifications.push({ ...notif, teamIds });
+  }
   return effects;
 }
 
@@ -272,7 +286,7 @@ async function freezeConsultation(
       appointmentId: ctx.appointment.id,
       organizationId: ctx.appointment.organizationId,
       appointmentType: "CONSULTATION",
-      consultantUser: consultation.consultationPlan?.consultantProfile?.user,
+      consultantUser: consultation.consultationPlan?.expertProfile?.user,
       participantIds: consultation.requestedBy?.user?.id
         ? [consultation.requestedBy.user.id]
         : [],
@@ -288,7 +302,7 @@ async function freezeSubscription(
   tx: Tx,
   ctx: FreezeContext,
 ): Promise<FreezeStepResult> {
-  const subscription = ctx.appointment.subscription;
+  const subscription = ctx.appointment.mentorship;
   if (!subscription) return noEffects();
 
   try {
@@ -309,12 +323,12 @@ async function freezeSubscription(
     buildCancellationNotification({
       appointmentId: ctx.appointment.id,
       organizationId: ctx.appointment.organizationId,
-      appointmentType: "SUBSCRIPTION",
-      consultantUser: subscription.subscriptionPlan?.consultantProfile?.user,
+      appointmentType: "MENTORSHIP",
+      consultantUser: subscription.mentorshipPlan?.expertProfile?.user,
       participantIds: subscription.requestedBy?.user?.id
         ? [subscription.requestedBy.user.id]
         : [],
-      planTitle: subscription.subscriptionPlan?.title || "Subscription",
+      planTitle: subscription.mentorshipPlan?.title || "Subscription",
       dateTime: ctx.earliestSlot.startsAt.toISOString(),
       consulteeName: subscription.requestedBy?.user?.name || "User",
     }),
@@ -353,11 +367,12 @@ async function freezeWebinar(
       appointmentId: ctx.appointment.id,
       organizationId: ctx.appointment.organizationId,
       appointmentType: "WEBINAR",
-      consultantUser: webinar.webinarPlan?.consultantProfile?.user,
+      consultantUser: webinar.webinarPlan?.expertProfile?.user,
       participantIds: attendeeIds(ctx.slots),
       planTitle: webinar.webinarPlan?.title || "Webinar",
       dateTime: ctx.earliestSlot.startsAt.toISOString(),
     }),
+    await collaboratorUserIds("webinar", webinar.webinarPlanId, tx),
   );
 }
 
@@ -383,11 +398,12 @@ async function freezeClass(
       appointmentId: ctx.appointment.id,
       organizationId: ctx.appointment.organizationId,
       appointmentType: "CLASS",
-      consultantUser: classEvent.classPlan?.consultantProfile?.user,
+      consultantUser: classEvent.classPlan?.expertProfile?.user,
       participantIds: attendeeIds(ctx.slots),
       planTitle: classEvent.classPlan?.title || "Class",
       dateTime: ctx.earliestSlot.startsAt.toISOString(),
     }),
+    await collaboratorUserIds("class", classEvent.classPlanId, tx),
   );
 }
 
@@ -417,13 +433,13 @@ async function freezeTrial(
       appointmentId: ctx.appointment.id,
       organizationId: ctx.appointment.organizationId,
       appointmentType: "TRIAL",
-      consultantUser: trial.consultantProfile?.user,
-      participantIds: trial.consulteeProfile?.user?.id
-        ? [trial.consulteeProfile.user.id]
+      consultantUser: trial.expertProfile?.user,
+      participantIds: trial.learnerProfile?.user?.id
+        ? [trial.learnerProfile.user.id]
         : [],
-      planTitle: trial.subscriptionPlan?.title || "Trial Session",
+      planTitle: trial.mentorshipPlan?.title || "Trial Session",
       dateTime: ctx.earliestSlot.startsAt.toISOString(),
-      consulteeName: trial.consulteeProfile?.user?.name || "User",
+      consulteeName: trial.learnerProfile?.user?.name || "User",
     }),
   );
   // #1074 — tombstone via the trials-domain helper AFTER the tx; it owns the
@@ -461,7 +477,7 @@ function refundsOwed(
       paymentId: p.id,
       amountPaise: null,
       key: `freeze:${appointmentId}:${p.id}`,
-      reason: "Scheduled platform maintenance",
+      reason: STAFF_CANCEL_REFUND_REASON.MAINTENANCE,
     }));
 }
 
@@ -521,29 +537,39 @@ async function freezeOneAppointment(tx: Tx, ctx: FreezeContext) {
     assertRemediationCounts(ctx.appointment.id, {
       participants: ctx.appointment.participants.length,
       occurrences: ctx.slots.length,
-      payments: ctx.appointment.payment.length,
-      recipients: new Set(notice.userIds).size,
+      payments: ctx.appointment.payments.length,
+      recipients: new Set([...notice.userIds, ...(notice.teamIds ?? [])]).size,
     });
   effects.refunds.push(
     ...(await stampFreezeRefunds(
       tx,
       ctx.appointment.id,
-      ctx.appointment.payment,
+      ctx.appointment.payments,
     )),
   );
 
   await closeFrozenSlots(tx, ctx);
   for (const trialId of effects.trialsToTombstone)
     await softCancelTrialAppointmentInTx(tx, trialId);
-  for (const { userIds, data } of effects.notifications) {
+  for (const { userIds, teamIds = [], data } of effects.notifications) {
+    // A maintenance freeze is staff ending the booking: every party is told whatever their switches say.
     await notifyAppointmentCancelled(userIds, data, {
       tx,
       deferAttempt: true,
       dedupeKey: `maintenance-cancel:${ctx.appointment.id}`,
+      required: { kind: "CANCELLED_BY_STAFF", recipients: userIds },
     });
+    if (teamIds.length > 0) {
+      await notifyAppointmentCancelled(teamIds, data, {
+        tx,
+        deferAttempt: true,
+        dedupeKey: `maintenance-cancel:${ctx.appointment.id}:team`,
+      });
+    }
     await stageAppointmentCancelledEmail(tx, {
       appointmentId: ctx.appointment.id,
       userIds,
+      requiredFor: userIds,
       startsAt: data.dateTime ? new Date(data.dateTime) : undefined,
       cancelledBy: "Familiarise",
       reason: data.reason,
@@ -595,7 +621,7 @@ export async function freezeAppointments(
       assertRemediationCounts(appointmentId, {
         participants: appointment.participants.length,
         occurrences: slots.length,
-        payments: appointment.payment.length,
+        payments: appointment.payments.length,
       });
       return freezeOneAppointment(tx, {
         appointment,

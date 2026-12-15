@@ -23,7 +23,7 @@ import {
 } from "@/lib/dashboard/account-href";
 import { hasOrgPermission, type OrgSurface } from "@/lib/auth/org-permissions";
 import {
-  MEMBER_ROLE_LABEL,
+  memberRoleLabel,
   deriveCapabilityKind,
   CAPABILITY_LABEL,
   CAPABILITY_BADGE_CLASS,
@@ -35,6 +35,7 @@ import {
   ORGANIZATION_PAGE_LABELS,
 } from "@/lib/dashboard/nav/organization";
 import {
+  ORG_SETTINGS_SECTIONS,
   canOpenOrgSettings,
   orgSettingsGroups,
   orgSettingsHref,
@@ -50,10 +51,10 @@ import {
 /**
  * Banner rendered across the org dashboard when `Organization.status !== ACTIVE`.
  * A newly created org sits in PENDING_VERIFICATION until a platform admin
- * runs the verify action. OWNER can still configure branding, draft programs,
- * and explore the product — but invitations, wallet top-ups, and contracts
- * are paused server-side. The banner explains why the write surfaces are
- * returning 409 ORG_NOT_VERIFIED.
+ * runs the verify action. The team can start: checkout accepts the org, with
+ * capped invitations and a starter credit limit on invoice-funded bookings.
+ * Wallet top-ups and invoice payments wait for verification (409
+ * ORG_NOT_VERIFIED server-side), as the Billing page shows.
  */
 function OrgStatusBanner({ status }: { status: OrgStatus }) {
   const copy: Record<
@@ -62,8 +63,7 @@ function OrgStatusBanner({ status }: { status: OrgStatus }) {
   > = {
     PENDING_VERIFICATION: {
       title: "Awaiting platform review",
-      // #1762-1 — checkout accepts unverified orgs; say what verification lifts.
-      body: "Your team can start now. Until an admin verifies your organization, invitations are capped and invoice-funded bookings carry a starter credit limit.",
+      body: "Your team can start now. Until an admin verifies your organization, invitations are capped, invoice-funded bookings carry a starter credit limit, and wallet top-ups and invoice payments wait for verification.",
       tone: "bg-amber-50 border-amber-200 text-amber-900",
     },
     SUSPENDED: {
@@ -157,7 +157,7 @@ function OrgDashboardShellInner({
       return [];
     const base = `/dashboard/organization/${orgId}`;
     const can = (surface: OrgSurface) =>
-      hasOrgPermission(org.membership.role, surface);
+      hasOrgPermission(org.membership, surface);
     const paths = [`${base}/home`, `${base}/appointments`];
     if (can("members.read")) paths.push(`${base}/members`);
     if (can("operations.read")) paths.push(`${base}/analytics`);
@@ -174,10 +174,11 @@ function OrgDashboardShellInner({
     () => ({
       ...buildOrganizationNav({
         orgId,
-        role: org?.membership.role ?? "LEARNER",
+        role: org?.membership.role ?? "MEMBER",
+        persona: org?.membership.persona ?? null,
         canSponsor: org?.organization.canSponsor ?? false,
         canHost: org?.organization.canHost ?? false,
-        consultantProfileId: org?.membership.consultantProfileId ?? null,
+        expertProfileId: org?.membership.expertProfileId ?? null,
         suspended: org?.membership.status === "SUSPENDED",
       }),
       // Help › My support cases is the viewer's own page, never this org's
@@ -187,11 +188,21 @@ function OrgDashboardShellInner({
     [org, orgId, sessionUser],
   );
 
-  const breadcrumbs = useDashboardBreadcrumbs({
+  const pageCrumbs = useDashboardBreadcrumbs({
     pathname,
     basePath: nav.basePath,
     pageLabels: ORGANIZATION_PAGE_LABELS,
   });
+  // A settings section's crumb carries the section's own label: the segment
+  // `billing` is "Billing contacts" there, not the Billing page.
+  const settingsSection = ORG_SETTINGS_SECTIONS.find((section) =>
+    pathname.startsWith(`${nav.basePath}/settings/${section.key}`),
+  );
+  const breadcrumbs = settingsSection
+    ? pageCrumbs.map((crumb, i) =>
+        i === 1 ? { ...crumb, label: settingsSection.label } : crumb,
+      )
+    : pageCrumbs;
 
   if (!session?.user?.id && !isSessionLoading) {
     return (
@@ -219,7 +230,10 @@ function OrgDashboardShellInner({
     return <DashboardShellSkeleton />;
   }
 
-  const roleLabel = MEMBER_ROLE_LABEL[org.membership.role];
+  const roleLabel = memberRoleLabel(
+    org.membership.role,
+    org.membership.persona,
+  );
   const capability = deriveCapabilityKind(
     org.organization.canSponsor,
     org.organization.canHost,

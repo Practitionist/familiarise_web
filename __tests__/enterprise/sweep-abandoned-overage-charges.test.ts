@@ -5,7 +5,7 @@
 /**
  * #785 (task #25) — abandoned overage-charge sweeper. Never-paid PENDING
  * CHARGE_MEMBER side-charges count toward the per-cycle circuit-breaker ceiling
- * (cycleOverageSoFarPaise excludes only REVERSED/BLOCKED/FAILED). This job FAILs
+ * (cycleOverageSoFarPaise excludes only REVERSED/FAILED). This job FAILs
  * the abandoned ones so they stop blocking legit bookings.
  */
 jest.mock("../../lib/prisma", () => {
@@ -56,8 +56,8 @@ let auditReleases: Array<() => void> = [];
 // these unit tests exercise the sweep logic, not the lock (covered in
 // with-cron-lock.test.ts).
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.fn((_job: string, _opts: unknown, fn: () => unknown) =>
-    fn(),
+  withCronLock: jest.fn(
+    jest.requireActual("../fixtures/lock-mocks").runWithLease,
   ),
   CronLockHeldError: class CronLockHeldError extends Error {},
   CronLockUnavailableError: class CronLockUnavailableError extends Error {},

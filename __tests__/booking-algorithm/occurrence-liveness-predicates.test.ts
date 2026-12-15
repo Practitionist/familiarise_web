@@ -23,68 +23,15 @@
  */
 
 import "./setup";
+import "../fixtures/allocator-world";
+import {
+  mockRevalidateConflictsFn,
+  mockValidateFn,
+} from "../fixtures/allocator-world";
 
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    $transaction: jest.fn(),
-    consultation: { findUnique: jest.fn() },
-    subscription: { findUnique: jest.fn() },
-    webinar: { findUnique: jest.fn() },
-    class: { findUnique: jest.fn() },
-    appointment: { findMany: jest.fn(), findFirst: jest.fn() },
-    // `probeConfirmedOverlap` reads `findFirst`; without it the probe throws
-    // into its own catch and silently skips the pre-lock overlap check.
-    appointmentOccurrence: {
-      count: jest.fn(),
-      findFirst: jest.fn(),
-      updateManyAndReturn: jest.fn(),
-    },
-    rescheduleRequest: { findFirst: jest.fn() },
-  },
-  ALLOCATION_TX_MAX_WAIT_MS: 8000,
-  ALLOCATION_TX_TIMEOUT_MS: 30000,
-}));
-
-jest.mock("../../utils/appointmentlock", () => ({
-  // allocate() takes an existing booking's appointment lock first.
-  withAppointmentLock: (_id: string, fn: (lock: unknown) => unknown) =>
-    fn({ key: "appointment-lock" }),
-  renewAppointmentLock: async () => true,
-  lockAutoAllocate: jest
-    .fn()
-    .mockResolvedValue({ key: "mock-key", value: "mock-value" }),
-  unlockAutoAllocate: jest.fn().mockResolvedValue(undefined),
-  lockConsulteeBooking: jest
-    .fn()
-    .mockResolvedValue({ key: "mock-consultee-key", value: "mock-value" }),
-  unlockConsulteeBooking: jest.fn().mockResolvedValue(undefined),
-  tryLockSlotBatch: jest.fn().mockResolvedValue({ ok: true, grant: [] }),
-  extendSlotInterval: jest.fn().mockResolvedValue(true),
-  unlockSlotInterval: jest.fn().mockResolvedValue(undefined),
-}));
-
-jest.mock("@sentry/nextjs", () => ({
-  __esModule: true,
-  addBreadcrumb: jest.fn(),
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
-  withScope: jest.fn(),
-  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
-}));
-
-const mockValidateFn = jest.fn();
-const mockRevalidateConflictsFn = jest.fn();
-jest.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
-  ...jest.requireActual(
-    "../../utils/scheduling-engine/ScheduleValidationService",
-  ),
-  ScheduleValidationService: jest.fn().mockImplementation(() => ({
-    validate: mockValidateFn,
-    revalidateConflicts: mockRevalidateConflictsFn,
-  })),
-}));
-
+jest.mock("@sentry/nextjs", () =>
+  jest.requireActual("../fixtures/allocator-world").allocatorSentryModule(),
+);
 import prisma from "@/lib/prisma";
 import { allocate } from "@/lib/booking/allocation";
 import { ScheduleType } from "@prisma/client";
@@ -100,7 +47,7 @@ type Occurrence = {
 
 const mockPrisma = prisma as unknown as {
   $transaction: jest.Mock;
-  subscription: { findUnique: jest.Mock };
+  mentorship: { findUnique: jest.Mock };
   appointment: { findMany: jest.Mock; findFirst: jest.Mock };
   appointmentOccurrence: { count: jest.Mock; findFirst: jest.Mock };
 };
@@ -132,8 +79,8 @@ function occurrence(
 
 const subscriptionRow = {
   sessionsTotal: null,
-  subscriptionPlan: {
-    consultantProfileId: "cp-1",
+  mentorshipPlan: {
+    expertProfileId: "cp-1",
     durationInMonths: 1,
     sessionsPerWeek: 1,
     sessionDurationInHours: 1,
@@ -142,7 +89,7 @@ const subscriptionRow = {
     // allocation with NOT_FOUND when it is absent, which is a 400 raised
     // BEFORE the guard under test — so a fixture without it makes every
     // assertion in this file pass or fail for the wrong reason.
-    consultantProfile: {
+    expertProfile: {
       user: { id: "consultant-user-1", name: "Consultant", timezone: "UTC" },
       scheduleType: ScheduleType.CUSTOM,
       availabilityWindowsWeekly: [],
@@ -150,14 +97,14 @@ const subscriptionRow = {
     },
   },
   requestedBy: { user: { id: "user-1", name: "Consultee" } },
-  appointment: { occurrences: [], payment: [] },
+  appointment: { occurrences: [], payments: [] },
   schedulingPeriodStartsAt: new Date("2026-08-02T00:00:00.000Z"),
   schedulingPeriodEndsAt: new Date("2026-08-29T23:59:59.000Z"),
   schedulingTimezone: "UTC",
 };
 
 const mockTx = {
-  subscription: {
+  mentorship: {
     findUnique: jest.fn(),
     // `updateEventStatus` ends a subscription's allocation through this CAS, and
     // a count-less `updateMany` returns undefined, so `res.count` throws and the
@@ -165,7 +112,7 @@ const mockTx = {
     // matched row = the request really was APPROVED_PENDING_PAYMENT.
     updateMany: jest.fn().mockResolvedValue({ count: 1 }),
   },
-  consultantProfile: { findFirst: jest.fn().mockResolvedValue({ id: "cp-1" }) },
+  expertProfile: { findFirst: jest.fn().mockResolvedValue({ id: "cp-1" }) },
   collaborator: { findMany: jest.fn().mockResolvedValue([]) },
   appointmentParticipant: {
     createMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -204,7 +151,7 @@ beforeEach(() => {
   jest.spyOn(console, "warn").mockImplementation(() => {});
 
   existingAppointments = [];
-  mockPrisma.subscription.findUnique.mockResolvedValue(subscriptionRow);
+  mockPrisma.mentorship.findUnique.mockResolvedValue(subscriptionRow);
   mockPrisma.appointment.findFirst.mockResolvedValue(null);
   mockPrisma.appointment.findMany.mockImplementation(
     async () => existingAppointments,

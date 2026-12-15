@@ -14,16 +14,26 @@
 
 import type {
   FundingSource,
-  MemberRole,
+  OrgRole,
   OrgStatus,
   OverageChargeStatus,
 } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { ledgerAccountId } from "@/lib/payments/ledger/post";
+import {
+  walletActivityByReason,
+  walletLedgerLineSelect,
+} from "@/lib/api/organizations/wallet";
 import { sumPaise } from "@/lib/payments/utils/money";
+import {
+  istMonthKey,
+  istMonthKeys,
+  istMonthStart,
+} from "@/lib/compliance/ist-period";
 import { resolveActivationSignals } from "@/lib/enterprise/org-activation-signals";
 import { isHostOrgsEnabled } from "@/lib/enterprise/feature-flag";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -41,12 +51,7 @@ function liveOveragePaise(
 ): number {
   if (u.overageEvents.length === 0) return u.wasOverage ? pricePaise : 0;
   return u.overageEvents
-    .filter(
-      (e) =>
-        !e.reversedAt &&
-        e.chargeStatus !== "REVERSED" &&
-        e.chargeStatus !== "BLOCKED",
-    )
+    .filter((e) => !e.reversedAt && e.chargeStatus !== "REVERSED")
     .reduce((sum, e) => sum + e.marginalPaise, 0);
 }
 
@@ -74,14 +79,14 @@ export interface OrgAnalyticsPayload {
     canSponsor: boolean;
     canHost: boolean;
     fundingSource: FundingSource | null;
-    walletBalance: number | null;
+    walletBalancePaise: number | null;
     currency: string | null;
   };
   activation: Awaited<ReturnType<typeof resolveActivationSignals>>;
   members: {
     total: number;
     active: number;
-    byRole: Array<{ role: MemberRole; count: number }>;
+    byRole: Array<{ role: OrgRole; count: number }>;
   };
   programs: {
     total: number;
@@ -92,6 +97,8 @@ export interface OrgAnalyticsPayload {
   programBreakdown: OrgProgramBreakdownRow[];
   wallet: {
     balancePaise: number;
+    /** The floor below which the wallet-low alert fires; null when unset. */
+    minBalancePaise: number | null;
     recent: Array<{ reason: string; count: number; deltaPaise: number }>;
   } | null;
   invoices: {
@@ -132,8 +139,8 @@ export async function getOrgAnalytics(
         select: {
           id: true,
           fundingSource: true,
-          walletBalance: true,
-          currency: true,
+          walletBalancePaise: true,
+          minBalancePaise: true,
         },
       },
     },
@@ -142,18 +149,8 @@ export async function getOrgAnalytics(
 
   const now = new Date();
   const thirtyDaysAgo = new Date(now.getTime() - THIRTY_DAYS_MS);
-  const sixMonthsStart = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 5, 1),
-  );
-  const monthKeys: string[] = [];
-  for (let i = 5; i >= 0; i--) {
-    const d = new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1),
-    );
-    monthKeys.push(
-      `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`,
-    );
-  }
+  const monthKeys = istMonthKeys(now, 6);
+  const sixMonthsStart = istMonthStart(monthKeys[0]);
 
   // Same row as the include above: BillingAccount.ownerOrgId is a @unique
   // 1:1 back-reference to Organization.billingAccountId, so this is the
@@ -177,12 +174,12 @@ export async function getOrgAnalytics(
     sixMonthUtilizations,
     programsWithUsage,
   ] = await Promise.all([
-    prisma.membership.groupBy({
+    prisma.orgMembership.groupBy({
       by: ["status"],
       where: { organizationId: orgId },
       _count: { _all: true },
     }),
-    prisma.membership.groupBy({
+    prisma.orgMembership.groupBy({
       by: ["role"],
       where: { organizationId: orgId, status: "ACTIVE" },
       _count: { _all: true },
@@ -198,14 +195,11 @@ export async function getOrgAnalytics(
         periodEnd: { gte: now },
       },
     }),
-    // #772 B3 — wallet activity derives from the double-entry journal: group the
-    // org's WALLET-account entries (last 30d) by originating txn kind and sum the
-    // signed delta (CREDIT = +, DEBIT = −), preserving the {reason,count,deltaPaise}
-    // shape. ORM read + JS aggregation (no raw SQL): the 30-day window per org is
-    // bounded, so pulling the entries and folding them in app code is fine.
+    // The org's WALLET journal lines of the last 30 days, grouped by the reason the
+    // Wallet tab shows; the window is bounded, so folding them in app code is fine.
     org.billingAccount?.fundingSource === "WALLET" &&
     baId &&
-    org.billingAccount.currency
+    SETTLEMENT_CURRENCY
       ? (async (): Promise<
           Array<{ reason: string; count: number; deltaPaise: number | null }>
         > => {
@@ -218,27 +212,9 @@ export async function getOrgAnalytics(
               }),
               createdAt: { gte: thirtyDaysAgo },
             },
-            select: {
-              direction: true,
-              amountPaise: true,
-              transaction: { select: { kind: true } },
-            },
+            select: walletLedgerLineSelect,
           });
-          // #780 — extended-client reads surface amountPaise as number.
-          const byKind = new Map<string, { count: number; delta: number }>();
-          for (const e of entries) {
-            const kind = e.transaction.kind;
-            const cur = byKind.get(kind) ?? { count: 0, delta: 0 };
-            cur.count += 1;
-            cur.delta +=
-              e.direction === "CREDIT" ? e.amountPaise : -e.amountPaise;
-            byKind.set(kind, cur);
-          }
-          return Array.from(byKind.entries()).map(([reason, v]) => ({
-            reason,
-            count: v.count,
-            deltaPaise: v.delta,
-          }));
+          return walletActivityByReason(entries);
         })()
       : Promise.resolve(
           [] as Array<{
@@ -306,7 +282,7 @@ export async function getOrgAnalytics(
             paymentStatus: "SUCCEEDED",
             createdAt: { gte: thirtyDaysAgo },
           },
-          _sum: { amount: true },
+          _sum: { amountPaise: true },
           _count: { _all: true },
         })
       : Promise.resolve(null),
@@ -337,7 +313,7 @@ export async function getOrgAnalytics(
         },
         programAssignment: {
           select: {
-            membershipId: true,
+            orgMembershipId: true,
             programId: true,
           },
         },
@@ -415,8 +391,7 @@ export async function getOrgAnalytics(
   for (const u of sixMonthUtilizations) {
     const dt =
       u.createdAt instanceof Date ? u.createdAt : new Date(u.createdAt);
-    const ym = `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}`;
-    const bucket = buckets.get(ym);
+    const bucket = buckets.get(istMonthKey(dt));
     if (!bucket) continue;
 
     const pricePaise = Number(u.priceAtBookingPaise ?? 0);
@@ -426,8 +401,8 @@ export async function getOrgAnalytics(
 
     bucket.overagePaise += liveOveragePaise(u, pricePaise);
 
-    if (u.programAssignment?.membershipId) {
-      bucket.learners.add(u.programAssignment.membershipId);
+    if (u.programAssignment?.orgMembershipId) {
+      bucket.learners.add(u.programAssignment.orgMembershipId);
     }
   }
 
@@ -479,8 +454,8 @@ export async function getOrgAnalytics(
       canSponsor: org.canSponsor,
       canHost: org.canHost,
       fundingSource: org.billingAccount?.fundingSource ?? null,
-      walletBalance: org.billingAccount?.walletBalance ?? null,
-      currency: org.billingAccount?.currency ?? null,
+      walletBalancePaise: org.billingAccount?.walletBalancePaise ?? null,
+      currency: SETTLEMENT_CURRENCY,
     },
     activation: activationSignals,
     members: {
@@ -501,7 +476,8 @@ export async function getOrgAnalytics(
     wallet:
       org.billingAccount?.fundingSource === "WALLET"
         ? {
-            balancePaise: org.billingAccount.walletBalance ?? 0,
+            balancePaise: org.billingAccount.walletBalancePaise ?? 0,
+            minBalancePaise: org.billingAccount.minBalancePaise,
             recent: recentWallet.map((r) => ({
               reason: r.reason,
               count: Number(r.count),
@@ -530,7 +506,7 @@ export async function getOrgAnalytics(
     reimbursements: reimbursementAgg
       ? {
           last30dCount: reimbursementAgg._count._all,
-          last30dPaise: sumPaise(reimbursementAgg._sum.amount),
+          last30dPaise: sumPaise(reimbursementAgg._sum.amountPaise),
         }
       : null,
     // Honesty gate (#687): mirror the query gate above — flag off ⇒ null, not
@@ -555,12 +531,12 @@ export async function getOrgAnalytics(
  */
 export function orgAnalyticsForRole(
   payload: OrgAnalyticsPayload,
-  role: MemberRole,
+  role: OrgRole,
 ): OrgAnalyticsPayload {
-  if (!hasOrgPermission(role, "billing.read")) {
+  if (!hasOrgPermission({ role }, "billing.read")) {
     return {
       ...payload,
-      capabilities: { ...payload.capabilities, walletBalance: null },
+      capabilities: { ...payload.capabilities, walletBalancePaise: null },
       // #1527 review — pendingOveragePaise is a paise figure too; keep the
       // non-money activation signals a SUPPORT viewer still needs.
       activation: { ...payload.activation, pendingOveragePaise: 0 },
@@ -581,7 +557,7 @@ export function orgAnalyticsForRole(
       earnings: null,
     };
   }
-  if (!hasOrgPermission(role, "payouts.read")) {
+  if (!hasOrgPermission({ role }, "payouts.read")) {
     return { ...payload, earnings: null };
   }
   return payload;

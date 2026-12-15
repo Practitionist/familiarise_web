@@ -1,4 +1,5 @@
 import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
 /**
  * Shared Prisma SELECT fragments for the booking list endpoints (#997
@@ -30,6 +31,27 @@ export const PROFILE_WITH_USER_SELECT = {
     user: PUBLIC_USER_SELECT,
   },
 } as const;
+
+/**
+ * A booking's learner as a STAFF viewer who is not a party sees it: ids and
+ * public identity, without the email or the learner-only profile fields.
+ */
+export function publicRequester(profile: {
+  id: string;
+  userId: string;
+  user: { id: string; name: string | null; image: string | null };
+}) {
+  const { id, name, image } = profile.user;
+  return { id: profile.id, userId: profile.userId, user: { id, name, image } };
+}
+
+/** STAFF who are not a party read the requester in the public shape; parties and ADMIN in full. */
+export function isStaffNonParty(
+  role: string | null | undefined,
+  isParty: boolean,
+): boolean {
+  return role === "STAFF" && !isParty;
+}
 
 /** A consultant profile reduced to the ids an ownership check compares. */
 export const PROFILE_OWNER_SELECT = {
@@ -67,12 +89,11 @@ export const APPOINTMENT_LIST_SELECT = {
       },
       orderBy: { startsAt: "asc" },
     },
-    payment: {
+    payments: {
       select: {
         id: true,
         paymentStatus: true,
-        amount: true,
-        currency: true,
+        amountPaise: true,
       },
     },
     // The live reschedule proposal, if the consultee named times they want.
@@ -91,6 +112,7 @@ export const APPOINTMENT_LIST_SELECT = {
         status: true,
         reason: true,
         expiresAt: true,
+        originStatus: true,
         initiatorRole: true,
         // #1065 — only auto-allocate reads these; a consultant placing times by
         // hand on the grid would otherwise have no idea one was stated, which
@@ -115,3 +137,17 @@ export const APPOINTMENT_LIST_SELECT = {
     },
   },
 } as const;
+
+/** An `APPOINTMENT_LIST_SELECT` row with each payment naming the settlement currency. */
+export function withListPaymentCurrency<
+  T extends { appointment: { payments: object[] } | null },
+>(row: T): T {
+  if (!row.appointment) return row;
+  return {
+    ...row,
+    appointment: {
+      ...row.appointment,
+      payments: row.appointment.payments.map(withSettlementCurrency),
+    },
+  };
+}

@@ -13,6 +13,7 @@ import {
   CreateOrgInvoiceSchema,
   notifyCreatedOrgInvoice,
 } from "@/lib/payments/billing/create-org-invoice";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { getAppUrl } from "@/lib/url";
 
 export const POST = withOpsAction(
@@ -43,7 +44,7 @@ export const POST = withOpsAction(
       const created = await createOrgInvoice(tx, {
         orgId: params.orgId,
         // The org's audit page renders this prefix as "Platform admin".
-        actorMembershipId: `__admin_stub_${actor.userId}`,
+        actorOrgMembershipId: `__admin_stub_${actor.userId}`,
         input: body,
       });
       const { invoice } = created;
@@ -54,12 +55,12 @@ export const POST = withOpsAction(
           status: invoice.status,
           totalPaise: invoice.totalPaise,
         },
-        response: { invoice },
+        response: { invoice: withSettlementCurrency(invoice) },
         status: 201,
         afterCommit: () =>
           notifyCreatedOrgInvoice(getAppUrl(), params.orgId, created, body),
       };
     },
   },
-  { stepUp: true },
+  { stepUp: true, strictBody: true },
 );

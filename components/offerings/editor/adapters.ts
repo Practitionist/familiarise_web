@@ -8,7 +8,8 @@
  * than another 900-line dialog.
  */
 
-import { z, type ZodTypeAny } from "zod";
+import { z } from "zod";
+import type { FieldValues } from "react-hook-form";
 import {
   ClassPlanSchema,
   ConsultationPlanSchema,
@@ -16,10 +17,12 @@ import {
   WebinarPlanSchema,
 } from "@/schemas/plans";
 import { DigitalProductCategory, PlanLevel } from "@prisma/client";
-import { errorMessageFromBody } from "@/lib/fetch-helpers";
+import { SCHEDULING_INTERVAL_MS } from "@/lib/appointments/occurrences";
+import { requireJsonResponse } from "@/lib/fetch-helpers";
 import { DIGITAL_PRODUCT_MIN_PAID_PRICE_PAISE } from "@/lib/digital-products/constants";
 import { DIGITAL_PRODUCT_PRICE_RULE } from "@/schemas/digital-products";
-import type { TPlanImageType } from "@/lib/supabase";
+import { defaultPriceForSession } from "@/lib/payments/pricing/price-bounds";
+import type { PlanImageType } from "@/lib/storage/image-upload-policy";
 import { ConsultationService } from "@/components/planner/services/plans/consultation-service";
 import { SubscriptionService } from "@/components/planner/services/plans/subscription-service";
 import { WebinarService } from "@/components/planner/services/events/webinar-service";
@@ -33,7 +36,6 @@ const sharedDefaults = {
   description: "",
   imageUrl: null as string | null,
   price: 0,
-  priceCurrency: "INR",
   language: "English",
   level: PlanLevel.BEGINNER,
   prerequisites: "",
@@ -63,16 +65,46 @@ const toIsoDate = (value: unknown): string | null | undefined => {
   return undefined;
 };
 
+/** A class start rounded up to the half-hour grid every session is stored on. */
+const toGridIsoDate = (value: unknown): string | null | undefined => {
+  const iso = toIsoDate(value);
+  const ms = iso ? Date.parse(iso) : Number.NaN;
+  if (!iso || Number.isNaN(ms)) return iso;
+  return new Date(
+    Math.ceil(ms / SCHEDULING_INTERVAL_MS) * SCHEDULING_INTERVAL_MS,
+  ).toISOString();
+};
+
+/** Whether a class start differs from the loaded one; a new offering counts as edited. */
+export const classStartEdited = (
+  values: Record<string, unknown>,
+  loaded: Record<string, unknown> | undefined,
+): boolean =>
+  loaded === undefined ||
+  toIsoDate(values.schedulingStartDate) !==
+    toIsoDate(loaded.schedulingStartDate);
+
+/** An untouched class start keeps its stored instant; only an edited one is rounded to the grid. */
+export const classStartForSave = (
+  value: unknown,
+  ctx: OfferingSaveContext | undefined,
+): string | null | undefined =>
+  ctx?.startEdited === false ? toIsoDate(value) : toGridIsoDate(value);
+
 /** Which group-event instance a save addresses, and its current status. */
 export interface OfferingSaveContext {
   instanceId?: string;
   instanceStatus?: string | null;
+  /** False when the capacity equals what the editor loaded; the update then omits it. */
+  capacityEdited?: boolean;
+  /** False when the class start equals what the editor loaded. */
+  startEdited?: boolean;
 }
 
 export interface OfferingAdapter {
-  schema: ZodTypeAny;
+  schema: z.ZodType<FieldValues, FieldValues>;
   /** Which bucket the image uploader writes to. */
-  imageType: TPlanImageType;
+  imageType: PlanImageType;
   defaults: Record<string, unknown>;
   /** Pull the plan out of the planner's event wrapper. */
   planOf: (event: unknown) => Record<string, unknown> | undefined;
@@ -102,8 +134,7 @@ const topicNames = (value: unknown): string[] => {
 };
 
 /**
- * The API returns `price` in paise (#780 money model) while the form edits
- * rupees — same convention as every other price field in the product. Each
+ * The API returns `pricePaise` while the form edits rupees under `price`. Each
  * adapter's `planOf` divides on the way IN; the services multiply on the way
  * OUT. Everything else passes through untouched.
  */
@@ -133,7 +164,10 @@ const toFormValues = (
     targetAudience: Array.isArray(plan.targetAudience)
       ? plan.targetAudience
       : [],
-    price: typeof plan.price === "number" ? plan.price / 100 : plan.price,
+    price:
+      typeof plan.pricePaise === "number"
+        ? plan.pricePaise / 100
+        : plan.pricePaise,
     topics: topicNames(plan.topics),
   };
 };
@@ -154,6 +188,16 @@ const eventStatus = (
   const status = values.status === "DRAFT" ? "DRAFT" : "SCHEDULED";
   const isUpdate = typeof values.id === "string" && values.id !== "";
   return !isUpdate || ctx?.instanceStatus === "DRAFT" ? { status } : {};
+};
+
+/** An update with an untouched capacity sends none, so a stale load cannot move it. */
+export const withoutUntouchedCapacity = (
+  values: Record<string, unknown>,
+  ctx: OfferingSaveContext | undefined,
+): Record<string, unknown> => {
+  if (ctx?.capacityEdited !== false) return values;
+  const { maxParticipants: _untouched, ...rest } = values;
+  return rest;
 };
 
 /** Copies carry no row ids, so saving one creates fresh plan children. */
@@ -186,7 +230,7 @@ export function duplicateFormValues(
     title: `Copy of ${String(plan.title ?? "")}`.trim(),
     faqs: withoutIds(plan.faqs),
     classContents: withoutIds(plan.classContents),
-    subscriptionContents: withoutIds(plan.subscriptionContents),
+    mentorshipContents: withoutIds(plan.mentorshipContents),
   };
 }
 
@@ -204,6 +248,8 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
     defaults: {
       ...sharedDefaults,
       durationInHours: 1,
+      // The suggested 60-minute price, in rupees like every form price.
+      price: defaultPriceForSession(60) / 100,
       recordingEnabled: false,
     },
     planOf: (event) => {
@@ -229,18 +275,18 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
       sessionsPerWeek: 1,
       sessionDurationInHours: 1,
       emailSupport: "GENERAL",
-      subscriptionContents: [],
+      mentorshipContents: [],
       recordingEnabled: false,
       trialEnabled: false,
       trialDurationMinutes: 30,
-      trialPriceInPaise: 0,
+      trialPrice: 0,
     },
     planOf: (event) => {
       const plan = (event as { subscriptionPlan?: Record<string, unknown> })
         ?.subscriptionPlan;
       if (!plan) return undefined;
       // The trial price is edited in rupees like `price`; the service converts back.
-      const trialPaise = plan.trialPriceInPaise;
+      const trialPaise = plan.trialPricePaise;
       let sessionsPerWeek = 1;
       if (typeof plan.sessionsPerWeek === "number") {
         sessionsPerWeek = plan.sessionsPerWeek;
@@ -256,7 +302,7 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
         ...toFormValues(plan),
         sessionsPerWeek,
         sessionDurationInHours,
-        trialPriceInPaise:
+        trialPrice:
           typeof trialPaise === "number" ? trialPaise / 100 : trialPaise,
       };
     },
@@ -278,6 +324,8 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
       durationInHours: 1,
       maxParticipants: 100,
       certificateProvided: false,
+      waitlistEnabled: true,
+      waitlistMax: null,
       recordingEnabled: false,
       shareRecordingsWithAllAttendees: false,
     },
@@ -291,7 +339,7 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
         {
           id: ctx?.instanceId,
           ...eventStatus(values, ctx),
-          webinarPlan: values,
+          webinarPlan: withoutUntouchedCapacity(values, ctx),
         } as never,
         (values.scheduledAt as string | Date | null) ?? null,
         consultantId,
@@ -313,6 +361,8 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
       maxParticipants: 30,
       emailSupport: "GENERAL",
       certificateProvided: false,
+      waitlistEnabled: true,
+      waitlistMax: null,
       recordingEnabled: false,
       classContents: [],
       schedulingStartDate: null,
@@ -340,10 +390,10 @@ export const OFFERING_ADAPTERS: Record<OfferingType, OfferingAdapter> = {
         {
           id: ctx?.instanceId,
           ...eventStatus(values, ctx),
-          classPlan: values,
+          classPlan: withoutUntouchedCapacity(values, ctx),
         } as never,
         consultantId,
-        toIsoDate(values.schedulingStartDate),
+        classStartForSave(values.schedulingStartDate, ctx),
       ),
   },
 };
@@ -364,7 +414,6 @@ export const digitalProductFormSchema = z.object({
         Math.round(rupees * 100) >= DIGITAL_PRODUCT_MIN_PAID_PRICE_PAISE,
       DIGITAL_PRODUCT_PRICE_RULE,
     ),
-  priceCurrency: z.literal("INR"),
   // Written by the cover-image route, never by the form's save.
   coverImagePath: z.string().nullable().optional(),
 });
@@ -376,7 +425,6 @@ export const DIGITAL_PRODUCT_DEFAULTS: DigitalProductFormValues = {
   description: "",
   category: DigitalProductCategory.DOCUMENT,
   price: 0,
-  priceCurrency: "INR",
   coverImagePath: null,
 };
 
@@ -389,9 +437,7 @@ async function productRequest(
     ...init,
     headers: { "Content-Type": "application/json" },
   });
-  const body: unknown = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(errorMessageFromBody(body, fallback));
-  return body;
+  return requireJsonResponse(res, fallback);
 }
 
 const savedProductSchema = z.object({ data: z.object({ id: z.string() }) });
@@ -400,6 +446,8 @@ const savedProductSchema = z.object({ data: z.object({ id: z.string() }) });
 export async function saveDigitalProduct(
   values: DigitalProductFormValues,
   productId?: string,
+  /** Where a new product is created: the expert's own route, or an organisation's. */
+  createUrl = "/api/digital-products",
 ): Promise<string> {
   const listing = {
     title: values.title,
@@ -411,7 +459,7 @@ export async function saveDigitalProduct(
   const body = await productRequest(
     productId
       ? `/api/digital-products/${encodeURIComponent(productId)}`
-      : "/api/digital-products",
+      : createUrl,
     { method: productId ? "PATCH" : "POST", body: JSON.stringify(listing) },
     "Couldn't save the product",
   );

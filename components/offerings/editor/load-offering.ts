@@ -13,6 +13,8 @@ import {
   DigitalProductStatus,
 } from "@prisma/client";
 
+import { ApiResponseError } from "@/lib/fetch-helpers";
+
 import { OFFERING_MANIFESTS } from "./manifests";
 import type { OfferingType } from "./manifest";
 
@@ -20,13 +22,15 @@ const PLAN_PATH: Record<OfferingType, (id: string) => string> = {
   consultation: (id) => `/api/plans/consultations/${id}`,
   // The author also learns how many live buyers keep their current terms.
   subscription: (id) => `/api/plans/subscriptions/${id}?include=activeClients`,
-  webinar: (id) => `/api/plans/webinars/${id}`,
-  class: (id) => `/api/plans/classes/${id}`,
+  // The host-only editor reads: the public plan GET is CDN-cached.
+  webinar: (id) => `/api/plans/webinars/${id}/editor`,
+  class: (id) => `/api/plans/classes/${id}/editor`,
 };
 
 interface InstanceRow {
   id?: string;
   status?: string | null;
+  maxParticipants?: number | null;
   schedulingPeriodStartsAt?: string | Date | null;
   appointment?: {
     occurrences?: Array<{ startsAt?: string | Date | null }>;
@@ -43,6 +47,17 @@ function pickInstance(
   instanceId: string | null,
 ): InstanceRow | undefined {
   return rows?.find((row) => row.id === instanceId) ?? rows?.[0];
+}
+
+/** The form edits the instance's effective capacity: its override, else the plan's. */
+function withEffectiveCapacity(
+  plan: Record<string, unknown>,
+  instance: InstanceRow | undefined,
+): Record<string, unknown> {
+  const override = instance?.maxParticipants;
+  return typeof override === "number"
+    ? { ...plan, maxParticipants: override }
+    : plan;
 }
 
 /**
@@ -68,14 +83,15 @@ export function wrapPlanAsEvent(
       instanceId,
     );
     // The plan row has no scheduledAt column; the first slot is the session.
+    const startsAt = webinar?.appointment?.occurrences?.[0]?.startsAt ?? null;
     const scheduledAt =
-      webinar?.appointment?.occurrences?.[0]?.startsAt ?? null;
+      startsAt instanceof Date ? startsAt.toISOString() : startsAt;
     return {
       type,
       id,
       instanceId: webinar?.id,
       instanceStatus: webinar?.status ?? null,
-      webinarPlan: { ...plan, scheduledAt },
+      webinarPlan: { ...withEffectiveCapacity(plan, webinar), scheduledAt },
     };
   }
   const cls = pickInstance(
@@ -87,7 +103,7 @@ export function wrapPlanAsEvent(
     id,
     instanceId: cls?.id,
     instanceStatus: cls?.status ?? null,
-    classPlan: plan,
+    classPlan: withEffectiveCapacity(plan, cls),
     schedulingPeriodStartsAt: cls?.schedulingPeriodStartsAt ?? null,
   };
 }
@@ -106,19 +122,28 @@ export function useOfferingEvent(
   return useQuery({
     queryKey: ["offering-edit", type, offeringId, instanceId],
     enabled: !!OFFERING_MANIFESTS[type] && !!offeringId,
-    queryFn: async () => {
-      const response = await fetch(PLAN_PATH[type](offeringId ?? ""));
-      if (response.status === 404) return null;
-      if (!response.ok) {
-        throw new Error(`Failed to load ${type} plan (${response.status})`);
-      }
-      const body = (await response.json()) as {
-        data?: Record<string, unknown>;
-      };
-      if (!body.data) return null;
-      return wrapPlanAsEvent(type, body.data, instanceId);
-    },
+    queryFn: () => loadOfferingEvent(type, offeringId ?? "", instanceId),
   });
+}
+
+/** One uncached read of the offering, wrapped for the editor; null when it is not there. */
+export async function loadOfferingEvent(
+  type: OfferingType,
+  offeringId: string,
+  instanceId: string | null,
+): Promise<Record<string, unknown> | null> {
+  const response = await fetch(PLAN_PATH[type](offeringId), {
+    cache: "no-store",
+  });
+  if (response.status === 404) return null;
+  if (!response.ok) {
+    throw new Error(`Failed to load ${type} plan (${response.status})`);
+  }
+  const body = (await response.json()) as {
+    data?: Record<string, unknown>;
+  };
+  if (!body.data) return null;
+  return wrapPlanAsEvent(type, body.data, instanceId);
 }
 
 const ownedAssetSchema = z.object({
@@ -129,14 +154,31 @@ const ownedAssetSchema = z.object({
   displayName: z.string(),
   mimeType: z.string(),
   sizeBytes: z.number(),
+  /** A verified video's length; null for any other file. */
+  durationSeconds: z.number().nullable(),
   order: z.number(),
+  /** The section it is listed under; null for none. */
+  sectionId: z.string().nullable(),
   version: z.number(),
   status: z.nativeEnum(DigitalProductAssetStatus),
   rejectReason: z.string().nullable(),
   verifiedAt: z.string().nullable(),
   createdAt: z.string(),
+  /** The file's multipart session; null for a single-PUT upload. */
+  multipartUpload: z
+    .object({
+      status: z.enum(["OPEN", "ASSEMBLED", "DONE", "REJECTED", "ABORTED"]),
+    })
+    .nullable(),
 });
 export type OwnedProductAsset = z.infer<typeof ownedAssetSchema>;
+
+const ownedSectionSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  order: z.number(),
+});
+export type OwnedProductSection = z.infer<typeof ownedSectionSchema>;
 
 const ownedProductSchema = z.object({
   id: z.string(),
@@ -148,9 +190,11 @@ const ownedProductSchema = z.object({
   pricePaise: z.number(),
   status: z.nativeEnum(DigitalProductStatus),
   coverImagePath: z.string().nullable(),
+  allowVideoDownload: z.boolean(),
   takenDownAt: z.string().nullable(),
   takedownReason: z.string().nullable(),
   assets: z.array(ownedAssetSchema),
+  sections: z.array(ownedSectionSchema),
   /** SUCCEEDED and REFUNDED sales; any keeps the product from being deleted. */
   purchaseCount: z.number(),
   /** Buyers who hold access now. */
@@ -162,6 +206,20 @@ export const digitalProductQueryKey = (productId: string) =>
   ["digital-product-edit", productId] as const;
 
 /** The owner's full view of one product, files included; null when it is not theirs. */
+/**
+ * Whether a product query's error leaves the editor: the first load failed, or the
+ * owner lost access (403; a 404 loads as null). A retryable refetch failure keeps the product.
+ */
+export function productEditorMustThrow(query: {
+  isError: boolean;
+  data: OwnedDigitalProduct | null | undefined;
+  error: Error | null;
+}): boolean {
+  if (!query.isError) return false;
+  if (!query.data) return true;
+  return query.error instanceof ApiResponseError && query.error.status === 403;
+}
+
 export function useDigitalProduct(productId: string | null) {
   return useQuery({
     queryKey: digitalProductQueryKey(productId ?? ""),
@@ -172,7 +230,10 @@ export function useDigitalProduct(productId: string | null) {
       );
       if (response.status === 404) return null;
       if (!response.ok) {
-        throw new Error(`Failed to load product (${response.status})`);
+        throw new ApiResponseError(
+          `Failed to load product (${response.status})`,
+          { status: response.status },
+        );
       }
       const body = z
         .object({ data: ownedProductSchema })

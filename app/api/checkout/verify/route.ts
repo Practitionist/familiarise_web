@@ -1,12 +1,22 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import { isCaptureDeferred } from "@/lib/payments/webhooks/capture-time";
+import {
+  autoRefundMoneyState,
+  HOLD_RELEASED_NOTE,
+} from "@/lib/payments/webhooks/auto-refund-marker";
 import { requireApiAuth } from "@/lib/auth-helpers";
+import { describeViewerZone } from "@/lib/time/viewer-zone";
 import {
   getRazorpayClient,
   withRazorpaySdkTimeout,
 } from "@/lib/payments/core/razorpay";
 import { routeCapturedPayment } from "@/app/api/webhooks/razorpay-dispatch";
+import {
+  gatewayPaymentTime,
+  razorpayNotesSchema,
+} from "@/schemas/webhooks/razorpay";
 import { applyRateLimit, checkoutLimiter } from "@/lib/rate-limit";
 import {
   deriveBookingPresentation,
@@ -14,6 +24,22 @@ import {
   type MoneyStateKind,
 } from "@/lib/dashboard/money-state";
 import type { Prisma } from "@prisma/client";
+import {
+  calendarLinks,
+  holdsCalendarSeat,
+  nextSessionAhead,
+} from "@/lib/appointments/calendar-links";
+import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
+import { scheduleAfter } from "@/lib/api/after-safe";
+import {
+  confirmDeadline,
+  confirmGatewayTimeout,
+  settledBy,
+} from "@/lib/payments/checkout/request-deadline";
+import {
+  SETTLEMENT_CURRENCY,
+  withPlanCurrency,
+} from "@/lib/payments/settlement-currency";
 
 /**
  * #1586 P1-J07/J08 — what the buyer's booking actually is once the money is
@@ -28,7 +54,7 @@ const VERIFY_INCLUDE = {
   appointment: {
     include: {
       consultation: { include: { consultationPlan: true, requestedBy: true } },
-      subscription: { include: { subscriptionPlan: true, requestedBy: true } },
+      mentorship: { include: { mentorshipPlan: true, requestedBy: true } },
       webinar: { include: { webinarPlan: true } },
       class: { include: { classPlan: true } },
       occurrences: true,
@@ -49,23 +75,32 @@ type VerifyPayment = NonNullable<Awaited<ReturnType<typeof loadVerifyPayment>>>;
 /** Null = the pipeline has not landed yet; the page keeps its "confirming" copy. */
 async function deriveBookingState(
   payment: VerifyPayment,
+  viewerZone: string,
 ): Promise<{ bookingState: BookingState; moneyState: MoneyState } | null> {
   const appointment = payment.appointment;
   if (!appointment) return null;
   // One extra round-trip: a Phase-2 auto-refund (#837) is the only sign the
-  // buyer's money is coming back while paymentStatus still says SUCCEEDED.
-  const refunds = await prisma.refund.findMany({
-    where: { paymentId: payment.id, status: { in: ["PENDING", "SUCCEEDED"] } },
-    select: { status: true, amountPaise: true },
+  // buyer's money is coming back while paymentStatus still says SUCCEEDED;
+  // the legs say whether an organisation funded it.
+  const { refunds, legs } = await prisma.payment.findUniqueOrThrow({
+    relationLoadStrategy: "join",
+    where: { id: payment.id },
+    select: {
+      refunds: {
+        where: { status: { in: ["PENDING", "SUCCEEDED"] } },
+        select: { status: true, amountPaise: true },
+      },
+      legs: { select: { source: true, amountPaise: true } },
+    },
   });
-  const request = appointment.consultation ?? appointment.subscription;
+  const request = appointment.consultation ?? appointment.mentorship;
   const presentation = deriveBookingPresentation(
     {
       appointmentType: appointment.appointmentType,
       request: request
         ? {
             status: request.status,
-            kind: appointment.consultation ? "CONSULTATION" : "SUBSCRIPTION",
+            kind: appointment.consultation ? "CONSULTATION" : "MENTORSHIP",
             requestedAt: request.requestedAt,
           }
         : null,
@@ -78,9 +113,10 @@ async function deriveBookingState(
           paymentGateway: payment.paymentGateway,
           receiptUrl: payment.receiptUrl,
           consumerInvoice: null,
-          amount: payment.amount,
-          taxAmount: payment.taxAmount,
-          currency: payment.currency,
+          legs,
+          amountPaise: payment.amountPaise,
+          taxAmountPaise: payment.taxAmountPaise,
+          currency: SETTLEMENT_CURRENCY,
           createdAt: payment.createdAt,
           expiresAt: payment.expiresAt,
         },
@@ -92,7 +128,8 @@ async function deriveBookingState(
       holdExpiresAt: null,
       names: { payer: "you", consultant: "the consultant" },
     },
-    "CONSULTEE",
+    "LEARNER",
+    { viewerZone },
   );
   // #1763 — a terminal outcome (refund underway/done, or the booking itself
   // died) must answer even while unsettled, or the success page polls forever.
@@ -114,7 +151,44 @@ async function deriveBookingState(
   };
 }
 
+/** The buyer's add-to-calendar links for the next confirmed session, only while their own seat is paid. */
+async function buyerCalendarLinks(
+  payment: VerifyPayment,
+  derived: { bookingState: BookingState; moneyState: MoneyState } | null,
+  userId: string,
+) {
+  const appointment = payment.appointment;
+  if (
+    !appointment ||
+    derived?.bookingState !== "CONFIRMED" ||
+    derived.moneyState === "REFUND_PENDING" ||
+    derived.moneyState === "REFUNDED"
+  )
+    return null;
+  const next = nextSessionAhead(
+    appointment.occurrences.filter((o) => !o.isTentative),
+  );
+  if (!next) return null;
+  // A group event's sessions outlive one refunded seat, so the buyer's own seat decides.
+  if (!(await holdsCalendarSeat(prisma, appointment.id, userId))) return null;
+  const title = planTitleOrSessionLabel(
+    appointment.consultation?.consultationPlan?.title ??
+      appointment.mentorship?.mentorshipPlan?.title ??
+      appointment.webinar?.webinarPlan?.title ??
+      appointment.class?.classPlan?.title,
+    appointment.appointmentType,
+  );
+  return calendarLinks({
+    appointmentId: appointment.id,
+    userId,
+    title,
+    startsAt: next.startsAt,
+    endsAt: next.endsAt,
+  });
+}
+
 export async function GET(req: NextRequest) {
+  const deadline = confirmDeadline();
   try {
     const razorpayClient = getRazorpayClient();
     // ?sync=true drives routeCapturedPayment, so a banned or revoked session must not reach it.
@@ -138,12 +212,30 @@ export async function GET(req: NextRequest) {
     // Find payment record with appointment details
     let payment = await loadVerifyPayment(paymentIntent);
 
+    // The buyer reads one card for both refusals; this line tells staff which one it was (ids only).
     if (!payment) {
+      console.warn(
+        JSON.stringify({
+          event: "checkout.verify.refused",
+          reason: "ORDER_NOT_FOUND",
+          orderId: paymentIntent,
+          userId: session.user.id,
+        }),
+      );
       return NextResponse.json({ error: "Payment not found" }, { status: 404 });
     }
 
     // Verify the payment belongs to the authenticated user
     if (payment.userId !== session.user.id) {
+      console.warn(
+        JSON.stringify({
+          event: "checkout.verify.refused",
+          reason: "ORDER_OF_ANOTHER_ACCOUNT",
+          orderId: paymentIntent,
+          paymentId: payment.id,
+          userId: session.user.id,
+        }),
+      );
       return NextResponse.json(
         { error: "Unauthorized access to payment" },
         { status: 403 },
@@ -166,10 +258,11 @@ export async function GET(req: NextRequest) {
     // asked and the poller gets the "still processing" 400 it already treats
     // as keep-waiting (checkout-success/page.tsx), with `retryAfter` so it can
     // back off — a bare 429 would be rendered as VERIFICATION_FAILED.
+    // An EXPIRED or FAILED order can still be paid at the gateway; the pipeline refunds that capture.
     let syncRetryAfter: number | null = null;
     if (
       shouldSync &&
-      payment.paymentStatus === "PENDING" &&
+      payment.paymentStatus !== "SUCCEEDED" &&
       paymentIntent.startsWith("order_") &&
       razorpayClient
     ) {
@@ -181,58 +274,92 @@ export async function GET(req: NextRequest) {
         syncRetryAfter = Number(limited.headers.get("Retry-After")) || null;
       }
     }
+    // Each gateway read waits at most 8 s of the 18 s; with under 1 s left it is not made.
+    const orderWait = confirmGatewayTimeout(deadline);
     if (
       shouldSync &&
       syncRetryAfter === null &&
-      payment.paymentStatus === "PENDING" &&
+      orderWait !== null &&
+      payment.paymentStatus !== "SUCCEEDED" &&
       paymentIntent.startsWith("order_") &&
       razorpayClient
     ) {
       try {
-        // Bounded like every other SDK call: a hung gateway must not hold
-        // the buyer's poll (or this instance) open.
-        const rzpOrder = await withRazorpaySdkTimeout("orders.fetch", () =>
-          razorpayClient.orders.fetch(paymentIntent),
+        const rzpOrder = await withRazorpaySdkTimeout(
+          "orders.fetch",
+          () => razorpayClient.orders.fetch(paymentIntent),
+          orderWait,
         );
-        if (rzpOrder.status === "paid") {
-          // Resolve the captured payment so the parity check and the
-          // notes-based routing both see gateway truth, exactly as the
-          // webhook does.
+        const paymentsWait = confirmGatewayTimeout(deadline);
+        if (rzpOrder.status === "paid" && paymentsWait !== null) {
+          // Resolve the captured payment so the parity check sees gateway
+          // truth. The app writes its notes on the order, so the order's are
+          // handed on; the payment's stand in only when the order has none.
           const orderPayments = await withRazorpaySdkTimeout(
             "orders.fetchPayments",
             () => razorpayClient.orders.fetchPayments(paymentIntent),
+            paymentsWait,
           );
           const captured = orderPayments.items?.find(
             (p) => p.status === "captured",
           );
 
-          await routeCapturedPayment({
-            orderId: paymentIntent,
-            notes: Object.fromEntries(
-              Object.entries(captured?.notes ?? rzpOrder.notes ?? {}).map(
-                ([k, v]) => [k, String(v)],
-              ),
-            ),
-            amountPaise:
-              captured?.amount !== undefined
-                ? Number(captured.amount)
-                : undefined,
-            gatewayPaymentId: captured?.id,
-          });
+          // A capture refunded at the gateway before any door confirmed it is closed as refunded by the reconcile job.
+          if (captured && !(Number(captured.amount_refunded ?? 0) > 0)) {
+            const orderNotes = razorpayNotesSchema.parse(rzpOrder.notes);
+            const pipeline = routeCapturedPayment({
+              orderId: paymentIntent,
+              notes:
+                Object.keys(orderNotes).length > 0
+                  ? orderNotes
+                  : razorpayNotesSchema.parse(captured.notes),
+              amountPaise:
+                captured.amount !== undefined
+                  ? Number(captured.amount)
+                  : undefined,
+              refundedAtGatewayPaise: 0,
+              currency: captured.currency,
+              gatewayPaymentId: captured.id,
+              method: captured.method,
+              // The fetched payment carries only when it started, not when it was captured.
+              captureTime: {
+                kind: "payment_started",
+                at: gatewayPaymentTime(captured.created_at),
+              },
+            });
 
-          // Re-read the whole graph: bookingState below reads the request
-          // status and the occurrences the pipeline just flipped (#1586).
-          const updated = await loadVerifyPayment(paymentIntent);
-          if (updated) payment = updated;
+            if (await settledBy(pipeline, deadline)) {
+              // Re-read the whole graph: bookingState below reads the request
+              // status and the occurrences the pipeline just flipped.
+              const updated = await loadVerifyPayment(paymentIntent);
+              if (updated) payment = updated;
+            } else {
+              // Past 18 s the poll answers PENDING and the same run finishes
+              // after it; a later poll or the webhook finds it done or deferred.
+              void scheduleAfter(
+                () =>
+                  pipeline.catch((error: unknown) => {
+                    if (!isCaptureDeferred(error)) throw error;
+                  }),
+                "checkout.verify-sync-pipeline",
+              );
+            }
+          }
         }
       } catch (syncError) {
         // Non-fatal: the webhook and the stuck-event sweeper remain the durable
         // path. Report so a systematically failing sync is visible rather than
-        // silently leaving buyers on a spinner.
-        Sentry.captureException(
-          syncError instanceof Error ? syncError : new Error(String(syncError)),
-          { tags: { subsystem: "payments" } },
-        );
+        // silently leaving buyers on a spinner. A capture another door holds,
+        // or whose capture time is unproven, is not a failure: the poll
+        // answers PENDING.
+        if (!isCaptureDeferred(syncError)) {
+          Sentry.captureException(
+            syncError instanceof Error
+              ? syncError
+              : new Error(String(syncError)),
+            { tags: { subsystem: "payments" } },
+          );
+        }
         console.warn(
           `Failed to sync payment status from Razorpay for ${paymentIntent}:`,
           syncError,
@@ -259,7 +386,42 @@ export async function GET(req: NextRequest) {
       appointmentType = payment.appointment.appointmentType;
     }
 
-    const derived = await deriveBookingState(payment);
+    const derived = await deriveBookingState(
+      payment,
+      describeViewerZone({ userTimezone: session.user.timezone }).zone,
+    );
+    const calendar = await buyerCalendarLinks(
+      payment,
+      derived,
+      session.user.id,
+    );
+    // A capture the pipeline gives back reads as that refund, whether or not the order names a booking.
+    const markerRefund = autoRefundMoneyState(payment.description);
+    // The amount is established once a refund row records what the gateway took; until then none is named.
+    const refunded = markerRefund
+      ? await prisma.refund.aggregate({
+          where: {
+            paymentId: payment.id,
+            status: { in: ["PENDING", "SUCCEEDED"] },
+          },
+          _sum: { amountPaise: true },
+        })
+      : null;
+    const refundAmount = Number(refunded?._sum.amountPaise ?? 0);
+    const refundAnswer = markerRefund
+      ? {
+          moneyState:
+            derived?.moneyState === "REFUNDED" ? "REFUNDED" : markerRefund,
+          ...(payment.description?.includes(HOLD_RELEASED_NOTE)
+            ? { refundReason: "HOLD_EXPIRED" as const }
+            : {}),
+          ...(refundAmount > 0 ? { refundAmount } : {}),
+        }
+      : null;
+
+    const appointment = payment.appointment
+      ? withPlanCurrency(payment.appointment)
+      : null;
 
     // Return success response with appointment details
     return NextResponse.json({
@@ -268,20 +430,22 @@ export async function GET(req: NextRequest) {
       appointmentType,
       status: "SUCCEEDED",
       ...(derived ?? {}),
+      ...(refundAnswer ?? {}),
+      ...(calendar ? { calendar } : {}),
       message: "Payment verified successfully",
-      appointment: payment.appointment
+      appointment: appointment
         ? {
-            id: payment.appointment.id,
-            type: payment.appointment.appointmentType,
-            slots: payment.appointment.occurrences,
-            consultation: payment.appointment.consultation,
-            subscription: payment.appointment.subscription,
-            webinar: payment.appointment.webinar,
-            class: payment.appointment.class,
+            id: appointment.id,
+            type: appointment.appointmentType,
+            slots: appointment.occurrences,
+            consultation: appointment.consultation,
+            mentorship: appointment.mentorship,
+            webinar: appointment.webinar,
+            class: appointment.class,
           }
         : null,
-      amount: payment.amount,
-      currency: payment.currency,
+      amountPaise: payment.amountPaise,
+      currency: SETTLEMENT_CURRENCY,
       createdAt: payment.createdAt,
     });
   } catch (error) {

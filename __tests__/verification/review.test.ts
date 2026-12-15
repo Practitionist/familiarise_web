@@ -2,19 +2,20 @@
  * @jest-environment node
  */
 /**
- * The one review writer: reason codes on flagged documents, a CAS on the open
- * row, the NEEDS_INFO round cap, and the profile flip.
+ * The one review writer, on the audited door's transaction: reason codes on
+ * flagged documents, a CAS on the open row, the NEEDS_INFO round cap, and the
+ * profile flip. Every refusal is an OpsRefusal with its own status.
  */
 
 const tx = {
-  consultantProfileVerification: {
+  expertProfileVerification: {
     findUnique: jest.fn(),
     findFirst: jest.fn(),
     count: jest.fn(),
     updateMany: jest.fn(),
   },
   profileVerificationDocument: { updateMany: jest.fn() },
-  consultantProfile: { update: jest.fn(), findUnique: jest.fn() },
+  expertProfile: { update: jest.fn(), findUnique: jest.fn() },
 };
 
 jest.mock("../../lib/prisma", () => ({
@@ -49,25 +50,41 @@ jest.mock("../../lib/email", () => ({
 import {
   findFeedbackWithoutIssue,
   MAX_NEEDS_INFO_ROUNDS,
-  reviewVerification,
+  reviewVerificationTx,
 } from "../../lib/verification/review";
+import type { Tx } from "../../lib/prisma";
+
+/** The decision on the mocked tx, or the refusal's code; a refusal is an OpsRefusal. */
+const reviewVerification = (
+  input: Parameters<typeof reviewVerificationTx>[1],
+) =>
+  reviewVerificationTx(tx as unknown as Tx, input).then(
+    (decided) => ({ ok: true as const, ...decided }),
+    (err: { code: string; httpStatus: number; name: string }) => ({
+      ok: false as const,
+      code: err.code,
+      httpStatus: err.httpStatus,
+      name: err.name,
+    }),
+  );
 
 const base = {
   verificationId: "v1",
   reviewerId: "staff1",
 };
 
-function primeOpenRequest(round = 0) {
-  tx.consultantProfileVerification.findUnique.mockResolvedValue({
+function primeOpenRequest(round = 0, documents = 1) {
+  tx.expertProfileVerification.findUnique.mockResolvedValue({
     status: "PENDING",
-    consultantProfileId: "cp1",
-    consultantProfile: { userId: "u1" },
+    expertProfileId: "cp1",
+    expertProfile: { userId: "u1" },
+    _count: { documents },
   });
-  tx.consultantProfileVerification.findFirst.mockResolvedValue(null);
-  tx.consultantProfileVerification.count.mockResolvedValue(round);
-  tx.consultantProfileVerification.updateMany.mockResolvedValue({ count: 1 });
+  tx.expertProfileVerification.findFirst.mockResolvedValue(null);
+  tx.expertProfileVerification.count.mockResolvedValue(round);
+  tx.expertProfileVerification.updateMany.mockResolvedValue({ count: 1 });
   tx.profileVerificationDocument.updateMany.mockResolvedValue({ count: 1 });
-  tx.consultantProfile.update.mockResolvedValue({});
+  tx.expertProfile.update.mockResolvedValue({});
 }
 
 beforeEach(() => {
@@ -103,28 +120,53 @@ describe("reviewVerification", () => {
       expect.objectContaining({ userId: "u1", status: "VERIFIED" }),
       tx,
     );
-    expect(tx.consultantProfileVerification.updateMany).toHaveBeenCalledWith(
+    expect(tx.expertProfileVerification.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: "v1", status: { in: ["PENDING", "NEEDS_INFO"] } },
       }),
     );
-    expect(tx.consultantProfile.update).toHaveBeenCalledWith({
+    expect(tx.expertProfile.update).toHaveBeenCalledWith({
       where: { id: "cp1" },
       data: { verificationStatus: "VERIFIED", isVerified: true },
     });
   });
 
+  it("refuses to approve a request with no documents, but lets it be sent back", async () => {
+    primeOpenRequest(0, 0);
+    const approved = await reviewVerification({ ...base, status: "APPROVED" });
+    expect(approved).toMatchObject({
+      ok: false,
+      code: "NO_DOCUMENTS",
+      httpStatus: 409,
+      name: "OpsRefusal",
+    });
+    expect(tx.expertProfileVerification.updateMany).not.toHaveBeenCalled();
+    expect(tx.expertProfile.update).not.toHaveBeenCalled();
+
+    primeOpenRequest(0, 0);
+    const sentBack = await reviewVerification({
+      ...base,
+      status: "NEEDS_INFO",
+    });
+    expect(sentBack).toMatchObject({ ok: true });
+  });
+
   it("refuses to decide an already-decided row", async () => {
     primeOpenRequest();
-    tx.consultantProfileVerification.findUnique.mockResolvedValue({
+    tx.expertProfileVerification.findUnique.mockResolvedValue({
       status: "APPROVED",
-      consultantProfileId: "cp1",
-      consultantProfile: { userId: "u1" },
+      expertProfileId: "cp1",
+      expertProfile: { userId: "u1" },
     });
-    tx.consultantProfileVerification.updateMany.mockResolvedValue({ count: 0 });
+    tx.expertProfileVerification.updateMany.mockResolvedValue({ count: 0 });
     const outcome = await reviewVerification({ ...base, status: "REJECTED" });
-    expect(outcome).toMatchObject({ ok: false, code: "ALREADY_DECIDED" });
-    expect(tx.consultantProfile.update).not.toHaveBeenCalled();
+    expect(outcome).toMatchObject({
+      ok: false,
+      code: "ALREADY_DECIDED",
+      httpStatus: 409,
+      name: "OpsRefusal",
+    });
+    expect(tx.expertProfile.update).not.toHaveBeenCalled();
   });
 
   it("refuses a flagged document without a reason before touching the database", async () => {
@@ -136,7 +178,7 @@ describe("reviewVerification", () => {
       documentFeedback: [{ documentId: "d1", isValid: false }],
     });
     expect(outcome).toMatchObject({ ok: false, code: "ISSUE_REQUIRED" });
-    expect(tx.consultantProfileVerification.findUnique).not.toHaveBeenCalled();
+    expect(tx.expertProfileVerification.findUnique).not.toHaveBeenCalled();
   });
 
   it("caps NEEDS_INFO at the round limit but still allows a final decision", async () => {
@@ -168,10 +210,10 @@ describe("reviewVerification", () => {
   });
 
   it("refuses an unknown request before any write", async () => {
-    tx.consultantProfileVerification.findUnique.mockResolvedValue(null);
+    tx.expertProfileVerification.findUnique.mockResolvedValue(null);
     const outcome = await reviewVerification({ ...base, status: "APPROVED" });
     expect(outcome).toMatchObject({ ok: false, code: "NOT_FOUND" });
-    expect(tx.consultantProfileVerification.updateMany).not.toHaveBeenCalled();
+    expect(tx.expertProfileVerification.updateMany).not.toHaveBeenCalled();
   });
 
   it("rolls back when a fed-back document is not on this request", async () => {
@@ -194,13 +236,13 @@ describe("reviewVerification", () => {
         where: { id: "other", verificationId: "v1" },
       }),
     );
-    expect(tx.consultantProfile.update).not.toHaveBeenCalled();
+    expect(tx.expertProfile.update).not.toHaveBeenCalled();
   });
 
   it("only NEEDS_INFO from PENDING; a NEEDS_INFO row cannot be asked again", async () => {
     primeOpenRequest();
     await reviewVerification({ ...base, status: "NEEDS_INFO" });
-    expect(tx.consultantProfileVerification.updateMany).toHaveBeenCalledWith(
+    expect(tx.expertProfileVerification.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: "v1", status: { in: ["PENDING"] } },
       }),

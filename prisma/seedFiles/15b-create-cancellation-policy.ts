@@ -22,7 +22,7 @@ export async function createPlatformCancellationPolicy() {
       organizationId: null,
       version: 1,
       status: "ACTIVE",
-      consultantInitiatedBps: 10_000,
+      expertInitiatedBps: 10_000,
       tiers: { create: PLATFORM_DEFAULT_TIER_ROWS },
     },
     update: {},

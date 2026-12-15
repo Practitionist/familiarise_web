@@ -20,7 +20,7 @@ type Earning = {
   paymentId: string;
   status: EarningStatus;
   preHoldStatus?: EarningStatus | null;
-  holdUntil?: Date | null;
+  holdUntilAt?: Date | null;
   payoutId?: string | null;
   orgPayoutId?: string | null;
   payout?: Payout | null;
@@ -49,7 +49,7 @@ function world() {
       },
     ),
   };
-  const withFindFirst = (table: typeof store.db.consultantEarnings) => ({
+  const withFindFirst = (table: typeof store.db.expertEarnings) => ({
     ...table,
     findFirst: jest.fn(
       async (args: { where?: Record<string, unknown> }) =>
@@ -63,8 +63,8 @@ function world() {
     findMany: jest.fn(async (args: Record<string, never> = {}) => {
       for (const hold of store.holds) {
         Object.assign(hold, {
-          consultantEarnings: store.consultant.find(
-            (e) => e.id === hold.consultantEarningsId,
+          expertEarnings: store.consultant.find(
+            (e) => e.id === hold.expertEarningsId,
           ),
           organizationEarnings: store.org.find(
             (e) => e.id === hold.organizationEarningsId,
@@ -75,10 +75,10 @@ function world() {
     }),
   };
   const tx = {
-    consultantEarnings: withFindFirst(store.db.consultantEarnings),
+    expertEarnings: withFindFirst(store.db.expertEarnings),
     organizationEarnings: withFindFirst(store.db.organizationEarnings),
     earningsHold,
-    consultantPayout: payoutTable,
+    expertPayout: payoutTable,
     organizationPayout: payoutTable,
     supportCase: { findMany: jest.fn(async () => openCases) },
     supportCaseEvent: {
@@ -253,7 +253,7 @@ it("releases every case hold, restoring status but never another owner's hold", 
   events.push(applied("case-1", "pay-1"));
   store.holds.push({
     id: "dispute-hold",
-    consultantEarningsId: null,
+    expertEarningsId: null,
     organizationEarningsId: "oe-1",
     reason: EarningsHoldReason.DISPUTE,
     sourceRef: "dispute-1",
@@ -308,7 +308,7 @@ it("refuses when an earning stays batched in a payout it could not cancel", asyn
 it("maps an earning that keeps moving under the hold to EARNING_CHANGED", async () => {
   const { store, tx, raw } = world();
   store.consultant.push({ id: "ce-1", paymentId: "pay-1", status: "READY" });
-  raw.consultantEarnings.updateMany.mockImplementation(async () => ({
+  raw.expertEarnings.updateMany.mockImplementation(async () => ({
     count: 0,
   }));
   await expect(

@@ -51,20 +51,22 @@ function session(
     endsAt: new Date(startsAt.getTime() + 30 * 60 * 1000).toISOString(),
     completionStatus,
     outcome: null,
+    parked: false,
   };
 }
 
 function view(overrides: Partial<BookingOpsView> = {}): BookingOpsView {
   return {
     appointmentId: APPT,
-    type: "SUBSCRIPTION",
+    type: "MENTORSHIP",
     classId: null,
-    subscriptionId: "sub-1",
+    mentorshipId: "sub-1",
     sessions: [
       session("past-1", 1, -2 * DAY, "COMPLETED"),
       session("next-2", 2, 3 * DAY),
     ],
     payments: [],
+    removedSeats: [],
     ...overrides,
   };
 }
@@ -120,7 +122,9 @@ describe("BookingOpsPanel reschedule door", () => {
     serve(view());
     renderPanel();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Reschedule booking" }),
+      await screen.findByRole("button", {
+        name: "Release booking for rescheduling",
+      }),
     );
     const { url, body } = await confirmWithReason();
     expect(url).toBe(`/api/staff/appointments/${APPT}/reschedule`);
@@ -131,7 +135,7 @@ describe("BookingOpsPanel reschedule door", () => {
     serve(view());
     renderPanel();
     const perSession = await screen.findAllByRole("button", {
-      name: "Reschedule",
+      name: "Release for rescheduling",
     });
     expect(perSession).toHaveLength(1);
     fireEvent.click(perSession[0]);
@@ -144,19 +148,23 @@ describe("BookingOpsPanel reschedule door", () => {
   });
 
   it("offers no per-session release on a consultation", async () => {
-    serve(view({ type: "CONSULTATION", subscriptionId: null }));
+    serve(view({ type: "CONSULTATION", mentorshipId: null }));
     renderPanel();
     expect(
-      await screen.findByRole("button", { name: "Reschedule booking" }),
+      await screen.findByRole("button", {
+        name: "Release booking for rescheduling",
+      }),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Reschedule" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Release for rescheduling" }),
+    ).toBeNull();
   });
 
   it("hides the door when no session still holds a future time", async () => {
     serve(view({ sessions: [session("past-1", 1, -2 * DAY, "COMPLETED")] }));
     renderPanel();
     await screen.findByText("Sessions");
-    expect(screen.queryByRole("button", { name: /Reschedule/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /rescheduling/ })).toBeNull();
   });
 
   it("hides the door from a viewer without appointments.manage", async () => {
@@ -164,19 +172,24 @@ describe("BookingOpsPanel reschedule door", () => {
     serve(view());
     renderPanel();
     await screen.findByText("Sessions");
-    expect(screen.queryByRole("button", { name: /Reschedule/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /rescheduling/ })).toBeNull();
   });
 
-  it("says the release leaves the customer to pick the new times", async () => {
+  it("says the expert places the new time after a release, and that nothing puts the old one back", async () => {
     serve(view());
     renderPanel();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Reschedule booking" }),
+      await screen.findByRole("button", {
+        name: "Release booking for rescheduling",
+      }),
     );
     const copy = await screen.findByText(/Releases every live session/);
     expect(copy).toHaveTextContent(
-      "This only releases the time: the customer picks the new times",
+      "This only releases the time: the expert places the new time",
     );
-    expect(copy.textContent).not.toMatch(/expert places/i);
+    expect(copy).toHaveTextContent(
+      "The original time is not put back on its own",
+    );
+    expect(copy.textContent).not.toMatch(/customer picks/i);
   });
 });

@@ -52,7 +52,7 @@ export async function createAppointments(
   consulteeUserId?: string,
   config?: EventConfig,
   // #768 Comment 5 — slots created here inherit the org context
-  // resolved by fetchEventData. SUBSCRIPTION pulls from the placeholder
+  // resolved by fetchEventData. MENTORSHIP pulls from the placeholder
   // Appointment's Payment.organizationId; CLASS pulls from
   // classPlan.organizationId (host wins per #768 design decision);
   // CONSULTATION/WEBINAR re-read the existing Appointment's tag.
@@ -113,7 +113,7 @@ export async function createAppointments(
   // overlap guard. The column is nullable for LEGACY rows only — an active
   // allocation without a resolvable profile would silently disable the
   // guard, so it throws instead (review catch on #843).
-  const consultantProfileRow = await tx.consultantProfile.findFirst({
+  const consultantProfileRow = await tx.expertProfile.findFirst({
     where: { user: { id: consultantUserId } },
     select: { id: true },
   });
@@ -187,7 +187,7 @@ export async function createAppointments(
             SCHEDULING_INTERVAL_MS,
         ),
         isTentative: false,
-        consultantProfileId: consultantProfileRow.id,
+        expertProfileId: consultantProfileRow.id,
       };
       const inherited = inheritedOrdinals[callIndex] !== undefined;
       return inherited && isHostMove(row, hostMoves)
@@ -195,13 +195,18 @@ export async function createAppointments(
         : row;
     });
 
+    // A reused wrapper keeps the key its first batch stamped, so a retry of
+    // that batch still replays; a later batch stamps only a wrapper with none.
+    if (wrapperId && idempotencyKey) {
+      await tx.appointment.updateMany({
+        where: { id: wrapperId, allocationIdempotencyKey: null },
+        data: { allocationIdempotencyKey: idempotencyKey },
+      });
+    }
     const wrapper = wrapperId
       ? await tx.appointment.update({
           where: { id: wrapperId },
-          data: {
-            ...idempotencyData,
-            occurrences: { create: occurrencesToCreate },
-          },
+          data: { occurrences: { create: occurrencesToCreate } },
           include: { occurrences: true },
         })
       : await tx.appointment.create({
@@ -239,10 +244,10 @@ export async function createAppointments(
       wrapper.id,
       consulteeUserId
         ? [
-            { userId: consultantUserId, role: "CONSULTANT" },
-            { userId: consulteeUserId, role: "CONSULTEE" },
+            { userId: consultantUserId, role: "EXPERT" },
+            { userId: consulteeUserId, role: "LEARNER" },
           ]
-        : [{ userId: consultantUserId, role: "CONSULTANT" }],
+        : [{ userId: consultantUserId, role: "EXPERT" }],
       { organizationId: organizationId ?? null, status: "CONFIRMED" },
     );
   } catch (error) {
@@ -270,11 +275,11 @@ export async function createAppointments(
     throw error;
   }
 
-  // Issue #710: per-allocation cap debit for SUBSCRIPTION.
+  // Per-allocation cap debit for MENTORSHIP.
   //
   // CONSULTATION/WEBINAR debit at checkout (1 engagement, slots known
   // synchronously). CLASS debits at enrolment (N engagements, all
-  // occurrences pre-allocated by the consultant). SUBSCRIPTION is the
+  // occurrences pre-allocated by the consultant). MENTORSHIP is the
   // only event type with truly lazy allocation — the consultant adds calls
   // one-at-a-time via the Requests tab — so the cap debit must happen
   // here, once per occurrence created (#1554: the engagement is the call).

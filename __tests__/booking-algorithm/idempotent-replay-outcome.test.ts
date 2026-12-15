@@ -16,7 +16,7 @@ function dbWith(status: string): PrismaLike {
       findUnique: jest.fn().mockResolvedValue({
         id: "apt-1",
         consultationId: "c-1",
-        subscriptionId: null,
+        mentorshipId: null,
         webinarId: null,
         classId: null,
       }),

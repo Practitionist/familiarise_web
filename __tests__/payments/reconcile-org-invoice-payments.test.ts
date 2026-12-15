@@ -19,8 +19,11 @@ const mockStandingFinding = jest.fn(
   },
 );
 const mockWithCronLock = jest.fn(
-  async (_name: string, _options: unknown, run: () => Promise<unknown>) =>
-    run(),
+  async (
+    _name: string,
+    _options: unknown,
+    run: (lease: { signal: AbortSignal }) => Promise<unknown>,
+  ) => run({ signal: new AbortController().signal }),
 );
 const mockTx = {
   orgAuditLog: { create: jest.fn() },
@@ -39,8 +42,11 @@ jest.mock("@/lib/prisma", () => ({
 jest.mock("@/lib/cron/with-cron-lock", () => ({
   LONG_JOB_TTL_MS: 35 * 60 * 1000,
   readJobCheckpoint: (...args: unknown[]) => mockReadCheckpoint(...args),
-  withCronLock: (name: string, options: unknown, run: () => Promise<unknown>) =>
-    mockWithCronLock(name, options, run),
+  withCronLock: (
+    name: string,
+    options: unknown,
+    run: (lease: { signal: AbortSignal }) => Promise<unknown>,
+  ) => mockWithCronLock(name, options, run),
 }));
 jest.mock("@/lib/db/serializable-retry", () => ({
   withSerializableRetry: (run: () => Promise<unknown>) => run(),

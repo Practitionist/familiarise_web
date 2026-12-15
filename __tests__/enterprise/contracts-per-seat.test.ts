@@ -364,6 +364,37 @@ describe("#770 & #1844 — Enterprise Contracts PER_SEAT & Termination Guards", 
     });
   });
 
+  describe("PATCH /api/organizations/[orgId]/contracts/[contractId] effective dates", () => {
+    const patch = (body: Record<string, unknown>) =>
+      patchContract(
+        new NextRequest(
+          "http://localhost/api/organizations/org_1/contracts/con_1",
+          { method: "PATCH", body: JSON.stringify(body) },
+        ),
+        { params: Promise.resolve({ orgId: "org_1", contractId: "con_1" }) },
+      );
+
+    it.each([
+      [{ effectiveTo: "2027-01-15T00:00:00.000Z" }],
+      [{ effectiveFrom: "2027-03-01T00:00:00.000Z" }],
+    ])("refuses %j, which ends at or before the merged start", async (body) => {
+      mockContractFindFirst.mockResolvedValue({
+        id: "con_1",
+        organizationId: "org_1",
+        status: "DRAFT",
+        signedAt: null,
+        purchaseOrderId: null,
+        effectiveFrom: new Date("2027-02-01T00:00:00.000Z"),
+        effectiveTo: new Date("2027-03-01T00:00:00.000Z"),
+      });
+      const res = await patch(body);
+
+      expect(res.status).toBe(400);
+      expect(mockContractUpdate).not.toHaveBeenCalled();
+      expect(mockContractUpdateMany).not.toHaveBeenCalled();
+    });
+  });
+
   describe("PATCH /api/organizations/[orgId]/contracts/[contractId] termination guard", () => {
     it("blocks contract termination with 409 when PAUSED program assignments exist", async () => {
       mockContractFindFirst.mockResolvedValue({

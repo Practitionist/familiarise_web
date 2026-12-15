@@ -30,7 +30,7 @@ columns.
 Ledger accounts use a deterministic composite string id derived from their
 scope rather than a UUID. The id is computed by `ledgerAccountId(ref)` in
 `lib/payments/ledger/post.ts` as `${kind}|${organizationId ??
-"_"}|${consultantProfileId ?? "_"}|${currency}` — the account kind, the
+"_"}|${expertProfileId ?? "_"}|${currency}` — the account kind, the
 org id (or the sentinel `_`), the consultant-profile id (or `_`), and the
 currency, joined by pipes. Because the id is a pure function of the scope,
 two concurrent posts to the same scope compute the _same_ id, and account
@@ -42,7 +42,7 @@ two rows can represent one scope. The schema makes the id the primary key
 the docblock on the model spells out why.
 
 This sidesteps the Postgres nullable-unique gotcha directly. The model
-does also carry `@@unique([organizationId, consultantProfileId, kind,
+does also carry `@@unique([organizationId, expertProfileId, kind,
 currency])` as a belt, but a Postgres unique index treats two `NULL`s as
 distinct, so for platform-scoped accounts (both owners null) that index
 does _not_ dedupe — two platform `CASH` rows would both satisfy it. The
@@ -54,13 +54,12 @@ is real for platform accounts too.
 
 The `currency` segment was added to the id by #783 (`c38b9631`). The
 ledger is INR-denominated — Razorpay always settles in INR, `amountPaise`
-is INR paise, and `displayCurrencyAtCheckout` is a cosmetic buyer label,
-not the settlement currency — so in practice the segment is always `INR`
+is INR paise, and every price is shown in INR — so in practice the
+segment is always `INR`
 today. It is in the id ahead of need so that a future multi-currency
 ledger does not have to migrate every account key; until that future
-arrives, the `ledger_account_currency_inr` CHECK in `prisma/sql/check-constraints.sql` enforces INR-only,
-and the `AccountRef.currency` docblock instructs callers to leave the
-field unset so it defaults to INR.
+arrives, `ledgerAccountId` writes the `SETTLEMENT_CURRENCY` constant (`INR`)
+there and no account row stores a currency (`docs/decisions/2026-12-09-settlement-currency-on-the-wire.md`).
 
 ## Alternatives considered
 
@@ -69,7 +68,7 @@ constraint and a find-or-create helper. This lost on two counts. First,
 find-or-create is a read-then-write race that needs either an advisory
 lock or a retry loop to be correct under the concurrency that booking and
 top-up flows actually produce. Second — and decisively — the scope tuple
-has nullable columns (`organizationId` and `consultantProfileId` are both
+has nullable columns (`organizationId` and `expertProfileId` are both
 null for platform accounts), and Postgres does not dedupe `NULL`s in a
 unique index, so the very accounts most contended at startup (`CASH`,
 `PLATFORM_FEE`) are exactly the ones the unique constraint fails to
@@ -95,13 +94,11 @@ debugging but means they leak the scope structure into logs.
 
 A second consequence is that the `currency` segment is dead weight while
 the ledger stays INR-only — every id ends in `|INR` and the database
-forbids anything else (the `ledger_account_currency_inr` CHECK in
-`prisma/sql/check-constraints.sql`). That is deliberate forward-provisioning,
+has no currency column to vary (`docs/decisions/2026-12-09-settlement-currency-on-the-wire.md`). That is deliberate forward-provisioning,
 not an active capability.
 
 Revisit this decision if the ledger genuinely goes multi-currency: at that
 point the `currency` segment starts carrying real variance, the
-`ledger_account_currency_inr` CHECK has to be retired, and the question of FX
-conversion before posting (explicitly out of scope today per the
-`AccountRef.currency` docblock) has to be answered before the
+account needs a real currency column again, and the question of FX
+conversion before posting (out of scope today) has to be answered before the
 deterministic id can be trusted across currencies.

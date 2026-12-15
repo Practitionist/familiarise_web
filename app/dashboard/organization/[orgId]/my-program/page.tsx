@@ -12,6 +12,7 @@
  * (tracked under #703 Programs v2).
  */
 
+import { planTypeWord } from "@/lib/labels/plan-labels";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { ShieldCheck } from "lucide-react";
@@ -28,14 +29,12 @@ import {
 import { EmptyState as EmptyBlock } from "@/components/dashboard/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
-import { humanizeEnum } from "@/lib/ui/tone";
-
-const PROGRAM_TYPE_LABEL: Record<string, string> = {
-  LICENSED_SEAT: "Licensed seat",
-  CREDIT_POOL: "Credit pool",
-  PROJECT: "Project",
-  RETAINER: "Retainer",
-};
+import {
+  PROGRAM_TYPE_LABEL,
+  SESSION_TYPE_LABEL,
+} from "@/lib/labels/org-labels";
+import { JOIN_OPENS_LABEL, JOIN_WINDOW_NOTE } from "./join-window-copy";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const OVERAGE_BEHAVIOR_LABEL: Record<string, string> = {
   BLOCK: "Cap is enforced — bookings stop at the limit",
@@ -69,7 +68,7 @@ export default async function MyProgramPage({
       : null;
   const access = await requireOrgAccess(orgId, { readOnly: true });
   // Same grant as the nav item (#1527): the sponsored member's own page.
-  if (access.error || !hasOrgPermission(access.member.role, "myProgram.read")) {
+  if (access.error || !hasOrgPermission(access.member, "myProgram.read")) {
     redirect(`/dashboard/organization/${orgId}/home`);
   }
   // #1527 — a host-only org sponsors nothing: explain instead of a 404
@@ -106,9 +105,9 @@ export default async function MyProgramPage({
     eligiblePrograms,
   } = await getMyProgramData({
     orgId,
-    membershipId: access.member.id,
+    orgMembershipId: access.member.id,
     userId: access.member.userId,
-    consulteeProfileId: access.member.consulteeProfileId,
+    learnerProfileId: access.member.learnerProfileId,
   });
 
   // The org's own offerings. Separate from Programs: a Program is the
@@ -207,7 +206,7 @@ export default async function MyProgramPage({
                       Type
                     </th>
                     <th className="px-4 py-2 font-medium text-right whitespace-nowrap">
-                      Join
+                      Open
                     </th>
                   </tr>
                 </thead>
@@ -225,21 +224,21 @@ export default async function MyProgramPage({
                       </td>
                       <td className="px-4 py-2">{s.title}</td>
                       <td className="px-4 py-2 whitespace-nowrap">
-                        {humanizeEnum(s.type)}
+                        {SESSION_TYPE_LABEL[s.type]}
                       </td>
                       <td className="px-4 py-2 text-right whitespace-nowrap">
-                        {/* Real join needs the Stream client (consultee
-                          dashboard). Gate the link to the 10-min window. */}
+                        {/* The room opens from the appointments list; this link
+                          appears only inside the attendee join window. */}
                         {s.joinable ? (
                           <Link
                             href={appointmentsHref}
                             className="inline-flex rounded-md bg-primary px-3 py-1 text-xs font-medium text-primary-foreground"
                           >
-                            Join now
+                            Open appointments
                           </Link>
                         ) : (
                           <span className="text-xs text-muted-foreground">
-                            Not yet
+                            {JOIN_OPENS_LABEL}
                           </span>
                         )}
                       </td>
@@ -253,7 +252,7 @@ export default async function MyProgramPage({
               <Link href={appointmentsHref} className="underline text-primary">
                 dashboard
               </Link>{" "}
-              when the room opens (within 10 minutes of the start time).
+              {JOIN_WINDOW_NOTE}
             </p>
           </section>
         )}
@@ -274,14 +273,14 @@ export default async function MyProgramPage({
               // spent ₹49,500 of a ₹50,000 budget over 3 bookings was shown
               // "49,997 of 50,000 credits remaining · 1% consumed", and then
               // hard-blocked on the next booking. The server meters pools in
-              // paise (`consumedPaise` vs `creditBudgetPerCycle * 100`, see the
+              // paise (`consumedPaise` vs `creditBudgetPaise`, see the
               // schema doc on ProgramAssignment); only LICENSED_SEAT counts
               // engagements. Both are normalised to the pool's own unit here:
               // whole-rupee credits, where 1 credit = ₹1 = 100 paise.
               const isPool = a.program.type === "CREDIT_POOL";
               let cap: number | null = null;
               if (isPool) {
-                cap = pool?.creditBudgetPerCycle ?? null;
+                cap = pool ? pool.creditBudgetPaise / 100 : null;
               } else if (a.program.type === "LICENSED_SEAT") {
                 cap = seat?.coveredEngagementsPerCycle ?? null;
               }
@@ -319,8 +318,7 @@ export default async function MyProgramPage({
                     <div>
                       <h2 className="font-medium">{a.program.name}</h2>
                       <p className="text-xs text-muted-foreground mt-1">
-                        {PROGRAM_TYPE_LABEL[a.program.type] ?? a.program.type} ·
-                        cycle{" "}
+                        {PROGRAM_TYPE_LABEL[a.program.type]} · cycle{" "}
                         {a.periodStart.toLocaleDateString("en-IN", {
                           timeZone: "Asia/Kolkata",
                         })}{" "}
@@ -333,7 +331,7 @@ export default async function MyProgramPage({
                       </p>
                     </div>
                     <span className="rounded-full border px-2.5 py-0.5 text-xs">
-                      {PROGRAM_TYPE_LABEL[a.program.type] ?? a.program.type}
+                      {PROGRAM_TYPE_LABEL[a.program.type]}
                     </span>
                   </div>
 
@@ -392,9 +390,7 @@ export default async function MyProgramPage({
                   {a.program.coveredPlanTypes.length > 0 && (
                     <p className="mt-2 text-xs text-muted-foreground">
                       Covers:{" "}
-                      {a.program.coveredPlanTypes.join(", ").toLowerCase()}
-                      {a.program.allowedCategories.length > 0 &&
-                        ` · in ${a.program.allowedCategories.join(", ")}`}
+                      {a.program.coveredPlanTypes.map(planTypeWord).join(", ")}
                     </p>
                   )}
 
@@ -486,9 +482,11 @@ export default async function MyProgramPage({
                             })}
                           </td>
                           <td className="px-4 py-2 whitespace-nowrap">
-                            {humanizeEnum(
-                              u.payment.appointment?.appointmentType,
-                            ) || "—"}
+                            {u.payment.appointment?.appointmentType
+                              ? SESSION_TYPE_LABEL[
+                                  u.payment.appointment.appointmentType
+                                ]
+                              : "—"}
                           </td>
                           <td className="px-4 py-2 text-right whitespace-nowrap">
                             {isPoolUtilization
@@ -528,8 +526,8 @@ export default async function MyProgramPage({
                   <div>
                     <p className="font-medium">{p.name}</p>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      {PROGRAM_TYPE_LABEL[p.type] ?? p.type} · you're not
-                      assigned to this yet
+                      {PROGRAM_TYPE_LABEL[p.type]} · you're not assigned to this
+                      yet
                     </p>
                   </div>
                   <span className="shrink-0 text-xs text-muted-foreground">
@@ -574,8 +572,8 @@ export default async function MyProgramPage({
                   )}
                   <p className="text-xs font-semibold text-muted-foreground mt-2">
                     {formatCurrencyAmount(
-                      Number(plan.price),
-                      plan.priceCurrency,
+                      Number(plan.pricePaise),
+                      SETTLEMENT_CURRENCY,
                     )}
                   </p>
                 </Link>
@@ -637,7 +635,7 @@ export default async function MyProgramPage({
 // member evaluating an internal offering should read it before paying.
 const CATALOG_DETAIL_PATH: Record<string, string> = {
   CONSULTATION: "consultations",
-  SUBSCRIPTION: "subscriptions",
+  MENTORSHIP: "subscriptions",
   WEBINAR: "webinars",
   CLASS: "classes",
 };

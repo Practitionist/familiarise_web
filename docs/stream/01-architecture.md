@@ -32,7 +32,7 @@ The real-time collaboration platform integrates six core subsystems across synch
 4. **Stream Chat (`messaging` & `team` Channels)**:
    - Persistent 1:1 human-pair DMs (`dm-<a>-<b>` for personal scope, `dmo-<orgHash>-<pairHash>` for enterprise org scope), cohort `team` channels (`webinar-<id>`, `class-<id>`), and collaborator threads (`collab-webinar-<planId>`, `collab-class-<planId>`).
 5. **PostgreSQL Relational Core & Upstash Redis**:
-   - PostgreSQL (`PG_POOL_MAX=1`) stores authoritative appointment schedules (`AppointmentOccurrence`), room metadata (`Meeting`), device stay intervals (`MeetingPresence`), user attendance ledgers (`MeetingAttendance`), recording lifecycles (`Recording`), webhook deduplication receipts (`WebhookEvent`), and DPDP revocation queues (`StreamRevocationRetry`).
+   - PostgreSQL (`PG_POOL_MAX=1`) stores authoritative appointment schedules (`AppointmentOccurrence`), room metadata (`Meeting`), Stream's settled device-stay record (`MeetingPresence`, stored once with `Meeting.attendanceSettledAt`), recording lifecycles (`Recording`), webhook deduplication receipts (`WebhookEvent`), and DPDP revocation queues (`StreamRevocationOutbox`).
    - Upstash Redis (`lib/redis.ts`) stores ephemeral session Q&A question payloads (`stage-qa:<callId>:<questionId>`, 6-hour TTL) and rate-limit sliding windows.
 6. **Cloudflare R2 Durable Storage & Background Cron Fleet**:
    - Scheduled sweeps. Stream recovery and lifecycle jobs run through the active Netlify ticker. Session recovery runs every 30 minutes; recording transfer queues a background worker every 15 minutes; the five daily lifecycle jobs queue bounded background slices in staggered daily UTC windows. Their Actions steps are removed. PostgreSQL leases and row ownership fences protect execution; deployment and completed-work evidence remain separate. See the [scheduling map](../start-here/06-chat-and-video-system-hld.md#10-scheduling-truth) and [background sync architecture](./09-background-sync.md).
@@ -115,8 +115,7 @@ PostgreSQL acts as the single system of record for scheduling, access authorizat
 erDiagram
     Appointment ||--o{ AppointmentOccurrence : "schedules"
     AppointmentOccurrence ||--|| Meeting : "isolates 1 active room"
-    Meeting ||--o{ MeetingPresence : "tracks device stays"
-    Meeting ||--o{ MeetingAttendance : "aggregates per-user joins"
+    Meeting ||--o{ MeetingPresence : "stores Stream's settled device stays"
     Meeting ||--o{ Recording : "owns captured segments"
     Meeting ||--o{ MeetingRecordingConsent : "stores opt-out/ack"
     Recording ||--o{ RecordingTransfer : "tracks R2 multipart copies"
@@ -125,7 +124,7 @@ erDiagram
     AppointmentOccurrence {
         string id PK
         string appointmentId FK
-        string consultantProfileId FK
+        string expertProfileId FK
         datetime startsAt
         datetime endsAt
         boolean isTentative
@@ -145,6 +144,8 @@ erDiagram
         boolean isRecording
         datetime recordingStartedAt
         string recordingStartedBy
+        datetime attendanceSettledAt
+        string[] attendanceCorroboratedSessionIds
     }
 
     MeetingPresence {
@@ -156,17 +157,6 @@ erDiagram
         string streamCallId
         datetime joinedAt
         datetime leftAt
-        boolean closedByEnd
-    }
-
-    MeetingAttendance {
-        string id PK
-        string meetingId FK
-        string appointmentOccurrenceId FK
-        string userId FK
-        int joinCount
-        datetime firstJoinedAt
-        datetime lastLeftAt
     }
 
     Recording {
@@ -185,14 +175,13 @@ erDiagram
 
 ### Core Schema Tables, Unique Indices & Invariants
 
-| Model                       | Key Unique Constraints & Indices                                                  | Critical Runtime Invariants                                                                                                                                                                                                                                        |
-| --------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **`Meeting`**               | `streamCallId @unique`, `appointmentOccurrenceId @unique`                         | Stores bare `streamCallId` (`occurrence-<uuid>` or `occurrence-<uuid>-r<base36>`), never prefixed with `default:`. `endedAt` advances monotonically via CAS.                                                                                                       |
-| **`AppointmentOccurrence`** | Indexed on `(appointmentId, startsAt)`, `(consultantProfileId, startsAt, endsAt)` | `endsAt` is the immutable booked end; the host extension lives in `Meeting.extendedSeconds`, and the room end is `endsAt + extendedSeconds`. Excluded when `deletedAt != null` or `completionStatus in [CANCELLED, RESCHEDULED]`.                                  |
-| **`MeetingPresence`**       | `@@unique([meetingId, userSessionId])`, indexed on `appointmentOccurrenceId`      | Keyed by Stream's `user_session_id` (or `sessionId:userId` when absent), so duplicate deliveries never inflate session counts. `streamCallId` names the room segment; `closedByEnd` marks an end stamp's assumed `leftAt`, which a reported leave always replaces. |
-| **`MeetingAttendance`**     | `@@unique([meetingId, userId])`, indexed on `appointmentOccurrenceId`             | `firstJoinedAt` is write-once immutable; `joinCount` increments only when a genuinely new `MeetingPresence` session interval is inserted (`newSessions > 0`).                                                                                                      |
-| **`Recording`**             | Indexed on `(meetingId, streamRecordingId)`, `(status, streamUrlExpiresAt)`       | `READY` rows live on `STREAM_S3` (`streamUrlExpiresAt = end + 14d`) until `transfer-recordings` copies MP4 to R2 (`status = AVAILABLE`, `storageType = PLATFORM`).                                                                                                 |
-| **`WebhookEvent`**          | `payloadHash @unique` (`sha256(rawBody)`)                                         | Written prior to dispatch; stale `PROCESSING` claims older than 5 minutes (`STALE_PROCESSING_MS = 300_000`) are safely reclaimed on retry.                                                                                                                         |
+| Model                       | Key Unique Constraints & Indices                                              | Critical Runtime Invariants                                                                                                                                                                                                                                                                                                                             |
+| --------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **`Meeting`**               | `streamCallId @unique`, `appointmentOccurrenceId @unique`                     | Stores bare `streamCallId` (`occurrence-<uuid>` or `occurrence-<uuid>-r<base36>`), never prefixed with `default:`. `endedAt` advances monotonically via CAS.                                                                                                                                                                                            |
+| **`AppointmentOccurrence`** | Indexed on `(appointmentId, startsAt)`, `(expertProfileId, startsAt, endsAt)` | `endsAt` is the immutable booked end; the host extension lives in `Meeting.extendedSeconds`, and the room end is `endsAt + extendedSeconds`. Excluded when `deletedAt != null` or `completionStatus in [CANCELLED, RESCHEDULED]`.                                                                                                                       |
+| **`MeetingPresence`**       | `@@unique([meetingId, userSessionId])`, indexed on `appointmentOccurrenceId`  | Written only by `settleOccurrenceAttendance`, in the transaction that moves `Meeting.attendanceSettledAt` from null (the same compare-and-set stores `Meeting.attendanceCorroboratedSessionIds`); keyed by Stream's `user_session_id` (or `sessionId:userId` when absent), and `streamCallId` names the call each stay came from. No webhook writes it. |
+| **`Recording`**             | Indexed on `(meetingId, streamRecordingId)`, `(status, streamUrlExpiresAt)`   | `READY` rows live on `STREAM_S3` (`streamUrlExpiresAt = end + 14d`) until `transfer-recordings` copies MP4 to R2 (`status = AVAILABLE`, `storageType = PLATFORM`).                                                                                                                                                                                      |
+| **`WebhookEvent`**          | `eventId @unique`                                                             | Written before dispatch with a `claimedAt` lease stamp. A redelivery re-claims a row whose earlier attempt was abandoned (no error, claim older than 5 minutes, fewer than 5 reclaims) through `reclaimAbandonedWebhookReceipt`; the sweeper re-claims through the fenced `reclaimStaleProcessingWebhookEvent`.                                         |
 
 ---
 
@@ -238,12 +227,12 @@ have no independent schedules and currently require Netlify as active cron host.
 | Job                             | Cadence             | Responsibility                                                                                                  |
 | ------------------------------- | ------------------- | --------------------------------------------------------------------------------------------------------------- |
 | `reconcile-orphaned-sessions`   | :10/:40 every hour  | Rotate across at most five overdue rooms; CAS the end and close presence in the same transaction.               |
-| `transfer-recordings`           | :00/:15/:30/:45     | One attempt-fenced copy under a fail-closed 15-minute lease and 12-minute copy deadline.                        |
+| `transfer-recordings`           | :00/:15/:30/:45     | One attempt-fenced copy under a fail-closed lease (90 s, renewed every 30 s) and 12-minute copy deadline.       |
 | `reconcile-orphaned-recordings` | 00:25, 01:25, 02:25 | Up to 25 recent recorded sessions per slice, including partial delivery; persist ID progress.                   |
 | `expire-recordings`             | 00:05, 01:05, 02:05 | Bounded lapsed-source recovery, retention, asset cleanup and transferred-source deletion with separate cursors. |
 | `expire-event-channels`         | 08:55, 09:55, 10:55 | Event/DM freeze and retention deletion requests, with confirmed absence separated from provider failure.        |
 | `stream-sync`                   | 08:50, 09:50, 10:50 | Up to five principal pages; request soft deletion for absent users and hard deletion for erased users.          |
-| `wind-down-deactivated-orgs`    | 03:55, 04:55, 05:55 | End tenant calls, freeze channels, unpublish and claim recordings before deletion; withhold incomplete markers. |
+| `wind-down-deactivated-orgs`    | 03:55, 04:55, 05:55 | End tenant calls, freeze channels and claim recordings before deletion; withhold incomplete markers.            |
 
 All these cores use fail-closed PostgreSQL leases. Completion health requires
 successful owned executions, with 60-minute transfer, 90-minute session and

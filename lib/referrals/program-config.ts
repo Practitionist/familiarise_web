@@ -8,7 +8,7 @@ export const REFERRAL_CONFIG_ID = "singleton";
 const configSelect = {
   id: true,
   isActive: true,
-  paused: true,
+  isPaused: true,
   monthlyBudgetPaise: true,
   currentPeriod: true,
   currentMonthSpentPaise: true,
@@ -26,6 +26,12 @@ const configSelect = {
   expertWaiverSessions: true,
   expertWaiverDays: true,
   expertReferralBudgetPaise: true,
+  foundingWaiverSessions: true,
+  foundingWaiverDays: true,
+  foundingExpertCap: true,
+  holdSameIpReferrals: true,
+  holdSameDeviceReferrals: true,
+  holdWindowDays: true,
   version: true,
   updatedAt: true,
 } as const;
@@ -44,7 +50,7 @@ export type ReferralProgramConfigRow = NonNullable<
 
 /** The economics as plain JSON, for the ops audit row. */
 export function configSnapshot(cfg: {
-  paused: boolean;
+  isPaused: boolean;
   monthlyBudgetPaise: number;
   referrerRewardPaise: number;
   discountBps: number;
@@ -60,10 +66,16 @@ export function configSnapshot(cfg: {
   expertWaiverSessions: number;
   expertWaiverDays: number;
   expertReferralBudgetPaise: number;
+  foundingWaiverSessions: number;
+  foundingWaiverDays: number;
+  foundingExpertCap: number;
+  holdSameIpReferrals: number | null;
+  holdSameDeviceReferrals: number | null;
+  holdWindowDays: number | null;
   version: number;
 }) {
   return {
-    paused: cfg.paused,
+    isPaused: cfg.isPaused,
     monthlyBudgetPaise: cfg.monthlyBudgetPaise,
     referrerRewardPaise: cfg.referrerRewardPaise,
     discountBps: cfg.discountBps,
@@ -79,6 +91,12 @@ export function configSnapshot(cfg: {
     expertWaiverSessions: cfg.expertWaiverSessions,
     expertWaiverDays: cfg.expertWaiverDays,
     expertReferralBudgetPaise: cfg.expertReferralBudgetPaise,
+    foundingWaiverSessions: cfg.foundingWaiverSessions,
+    foundingWaiverDays: cfg.foundingWaiverDays,
+    foundingExpertCap: cfg.foundingExpertCap,
+    holdSameIpReferrals: cfg.holdSameIpReferrals,
+    holdSameDeviceReferrals: cfg.holdSameDeviceReferrals,
+    holdWindowDays: cfg.holdWindowDays,
     version: cfg.version,
   };
 }
@@ -87,7 +105,7 @@ export function configSnapshot(cfg: {
 export function isProgramLive(
   cfg: ReferralProgramConfigRow | null,
 ): cfg is ReferralProgramConfigRow {
-  return !!cfg && cfg.isActive && !cfg.paused && cfg.monthlyBudgetPaise > 0;
+  return !!cfg && cfg.isActive && !cfg.isPaused && cfg.monthlyBudgetPaise > 0;
 }
 
 /** "YYYY-MM" in UTC, the budget window key. */
@@ -153,7 +171,7 @@ const bps = z.number().int().min(0).max(10_000);
 /** ADMIN edit body; every field optional, at least one present. */
 export const referralProgramConfigPatchSchema = z
   .object({
-    paused: z.boolean(),
+    isPaused: z.boolean(),
     monthlyBudgetPaise: paise,
     referrerRewardPaise: paise,
     discountBps: bps,
@@ -169,5 +187,12 @@ export const referralProgramConfigPatchSchema = z
     expertWaiverSessions: z.number().int().min(0).max(100),
     expertWaiverDays: z.number().int().min(1).max(3650),
     expertReferralBudgetPaise: paise,
+    foundingWaiverSessions: z.number().int().min(0).max(100),
+    foundingWaiverDays: z.number().int().min(1).max(3650),
+    foundingExpertCap: z.number().int().min(0).max(1_000),
+    // Null switches a review-hold rule off.
+    holdSameIpReferrals: z.number().int().min(2).max(1_000).nullable(),
+    holdSameDeviceReferrals: z.number().int().min(2).max(1_000).nullable(),
+    holdWindowDays: z.number().int().min(1).max(3650).nullable(),
   })
   .partial();

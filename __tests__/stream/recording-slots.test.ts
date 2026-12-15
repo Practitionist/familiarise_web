@@ -10,17 +10,20 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     appointment: { findMany: jest.fn(), findFirst: jest.fn() },
-    recordingPurchase: { count: jest.fn(async () => 0) },
-    consultantProfile: { findUnique: jest.fn(async () => null) },
-    consulteeProfile: { findUnique: jest.fn(async () => ({ id: "cp-l" })) },
+    recording: { findMany: jest.fn(), count: jest.fn(async () => 1) },
+    $transaction: (reads: Promise<unknown>[]) => Promise.all(reads),
     appointmentOccurrence: { findMany: jest.fn(async () => []) },
     user: {
+      findUnique: jest.fn(async () => ({
+        expertProfile: null,
+        learnerProfile: { id: "cp-l" },
+      })),
       findMany: jest.fn(async () => [
         {
           id: "u-host",
           name: "Ananya Anderson",
-          consultantProfile: { id: "host" },
-          consulteeProfile: null,
+          expertProfile: { id: "host" },
+          learnerProfile: null,
         },
       ]),
     },
@@ -30,6 +33,7 @@ jest.mock("../../lib/prisma", () => ({
 import type { RecordingStatus } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
+import { listRecordingsScoped } from "@/lib/api/scope/list-recordings";
 import { renderedGroups } from "@/lib/data/recording-library";
 import type { RecordingRetentionLabel } from "@/lib/stream/recording-retention";
 import { recordingRetentionLabels } from "@/lib/stream/recording-retention";
@@ -41,7 +45,7 @@ import {
   viewerPlaybackAccess,
   recordingViewerOf,
   type BookingRow,
-  type CatchUpRow,
+  type RunRow,
   type RecordingBookingView,
   type SessionRow,
 } from "@/lib/stream/recording-slots";
@@ -50,8 +54,8 @@ const DAY = 24 * 60 * 60 * 1000;
 const NOW = new Date("2026-10-12T12:00:00Z");
 const ago = (days: number) => new Date(NOW.getTime() - days * DAY);
 const LEARNER = {
-  consultantProfileId: null,
-  consulteeProfileId: "cp-l",
+  expertProfileId: null,
+  learnerProfileId: "cp-l",
 };
 
 function classBooking(id: string, planId = "plan-1"): BookingRow {
@@ -59,17 +63,18 @@ function classBooking(id: string, planId = "plan-1"): BookingRow {
     id,
     appointmentType: "CLASS",
     consultation: null,
-    subscription: null,
+    mentorship: null,
     trial: null,
     webinar: null,
     class: {
       id: `class-${id}`,
       schedulingPeriodStartsAt: ago(30),
+      sharedRecordingsFromId: null,
       classPlan: {
         id: planId,
         title: "Beginner Class",
         lateJoinersGetPastRecordings: false,
-        consultantProfileId: "host",
+        expertProfileId: "host",
         organizationId: null,
         collaborators: [],
         classContents: [{ order: 2, title: "Conditions" }],
@@ -84,9 +89,9 @@ function oneToOneBooking(id = "b1"): BookingRow {
     appointmentType: "CONSULTATION",
     consultation: {
       requestedById: "cp-l",
-      consultationPlan: { title: "1:1", consultantProfileId: "host" },
+      consultationPlan: { title: "1:1", expertProfileId: "host" },
     },
-    subscription: null,
+    mentorship: null,
     trial: null,
     webinar: null,
     class: null,
@@ -119,8 +124,6 @@ function session(
         recordedAt: new Date(startsAt.getTime() + (r.minute ?? 0) * 60_000),
         removedAt: r.status === "EXPIRED" ? ago(1) : null,
         removalReason: r.status === "EXPIRED" ? "EXPERT_DELETED" : null,
-        listingStatus: "DRAFT",
-        purchases: [],
       })),
     },
   };
@@ -130,13 +133,17 @@ function otherRun(
   appointmentId: string,
   base: SessionRow,
   planId = "plan-1",
-): CatchUpRow {
+): RunRow {
   return {
     ...base,
     appointmentId,
     appointment: {
       webinar: null,
-      class: { classPlanId: planId, schedulingPeriodStartsAt: ago(60) },
+      class: {
+        id: `class-${appointmentId}`,
+        classPlanId: planId,
+        schedulingPeriodStartsAt: ago(60),
+      },
       occurrences: [],
     },
   };
@@ -146,7 +153,7 @@ function view(
   sessions: SessionRow[],
   opts: {
     floor?: Date | null;
-    rows?: CatchUpRow[];
+    rows?: RunRow[];
     labels?: Map<string, RecordingRetentionLabel>;
   } = {},
 ): RecordingBookingView {
@@ -162,7 +169,7 @@ function view(
 
 describe("the slot rule", () => {
   it("matches hosts by consultant profile and group learners by an entitled seat", () => {
-    const host = { ...LEARNER, consultantProfileId: "host" };
+    const host = { ...LEARNER, expertProfileId: "host" };
     expect(recordingViewerOf(classBooking("b2"), host, false)?.role).toBe(
       "host",
     );
@@ -170,11 +177,19 @@ describe("the slot rule", () => {
   });
 
   it("revokes a 1:1 learner after a full refund but keeps the host and a partial refund", () => {
-    const host = { consultantProfileId: "host", consulteeProfileId: null };
+    const host = { expertProfileId: "host", learnerProfileId: null };
     const booking = oneToOneBooking();
     expect(recordingViewerOf(booking, LEARNER, true)?.role).toBe("learner");
     expect(recordingViewerOf(booking, LEARNER, true, true)).toBeNull();
     expect(recordingViewerOf(booking, host, true, true)?.role).toBe("host");
+  });
+
+  it("revokes a group learner after a full refund whatever the seat, but keeps the host", () => {
+    const host = { expertProfileId: "host", learnerProfileId: null };
+    const booking = classBooking("b2");
+    expect(recordingViewerOf(booking, LEARNER, true)?.role).toBe("learner");
+    expect(recordingViewerOf(booking, LEARNER, true, true)).toBeNull();
+    expect(recordingViewerOf(booking, host, false, true)?.role).toBe("host");
   });
 
   it("shows the own batch's recordings as ordered parts", () => {
@@ -293,7 +308,7 @@ describe("the batched loader and library pages", () => {
           payment: null,
         },
       ],
-      payment: [],
+      payments: [],
       occurrences: [session(1, 5), session(2, 3, [{ id: `${id}-rec` }])],
     }));
     (prisma.appointment.findMany as jest.Mock)
@@ -314,13 +329,38 @@ describe("the batched loader and library pages", () => {
     expect(loaded.get("b2")!.view.expertName).toBe("Ananya Anderson");
   });
 
+  it("dates a re-bought seat's floor from its paid hold, not its first attempt's rows", async () => {
+    // The first attempt's rows predate session 1; the hold that was paid began after it.
+    const rebought = {
+      ...classBooking("b4"),
+      participants: [
+        {
+          status: "CONFIRMED",
+          createdAt: ago(30),
+          holdStartedAt: ago(4),
+          payment: { createdAt: ago(30) },
+        },
+      ],
+      payments: [],
+      occurrences: [session(1, 5), session(2, 3, [{ id: "b4-rec" }])],
+    };
+    (prisma.appointment.findMany as jest.Mock)
+      .mockResolvedValueOnce([{ appointmentType: "CLASS" }])
+      .mockResolvedValueOnce([rebought]);
+    const loaded = await loadRecordingViews(["b4"], "learner", NOW);
+    expect(loaded.get("b4")!.view.slots[0]!.state).toBe("before_you_joined");
+    const { select } = (prisma.appointment.findMany as jest.Mock).mock
+      .calls[1][0];
+    expect(select.participants.select).toMatchObject({ holdStartedAt: true });
+  });
+
   it("keeps the payment relation on a 1:1-only page and revokes a fully refunded learner", async () => {
     const row = {
       ...oneToOneBooking("b1"),
       participants: [],
-      payment: [
+      payments: [
         {
-          amount: 50_000,
+          amountPaise: 50_000,
           refunds: [{ amountPaise: 50_000, status: "SUCCEEDED" }],
         },
       ],
@@ -345,7 +385,7 @@ describe("the batched loader and library pages", () => {
 
     const { select } = (prisma.appointment.findMany as jest.Mock).mock
       .calls[1][0];
-    expect(select).toHaveProperty("payment");
+    expect(select).toHaveProperty("payments");
     expect(select).not.toHaveProperty("participants");
     expect(loaded.size).toBe(0);
   });
@@ -379,7 +419,7 @@ describe("playback follows the list", () => {
       participants: [
         { status: "CONFIRMED", createdAt: ago(seatDaysAgo), payment: null },
       ],
-      payment: [],
+      payments: [],
       occurrences,
     });
     const source = session(1, 20, [
@@ -434,30 +474,32 @@ describe("co-host playback scope", () => {
     (prisma.appointment.findMany as jest.Mock)
       .mockReset()
       .mockResolvedValue([]);
-    (prisma.consultantProfile.findUnique as jest.Mock).mockResolvedValue({
-      id: "host",
+    (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+      expertProfile: { id: "host" },
+      learnerProfile: { id: "cp-l" },
     });
 
     const webinarBooking = {
       id: "b-web",
       appointmentType: "WEBINAR",
       consultation: null,
-      subscription: null,
+      mentorship: null,
       trial: null,
       class: null,
       webinar: {
         id: "web-1",
+        sharedRecordingsFromId: null,
         webinarPlan: {
           id: "plan-web",
           title: "Webinar",
           shareRecordingsWithAllAttendees: true,
-          consultantProfileId: "host",
+          expertProfileId: "host",
           organizationId: null,
           collaborators: [],
         },
       },
       participants: [],
-      payment: [],
+      payments: [],
       occurrences: [],
     };
 
@@ -476,21 +518,89 @@ describe("co-host playback scope", () => {
     // A removed or withdrawn collaborator must never be treated as a host.
     expect(select.webinar.select.webinarPlan.select.collaborators).toEqual({
       where: { status: "ACCEPTED", tier: "PRESENTER" },
-      select: { consultantProfileId: true },
+      select: { expertProfileId: true },
     });
   });
 
   it("treats an accepted co-host as a host", () => {
     const booking = classBooking("b-cohost");
     if (!booking.class) throw new Error("classBooking must include a class");
-    booking.class.classPlan.collaborators = [{ consultantProfileId: "cohost" }];
+    booking.class.classPlan.collaborators = [{ expertProfileId: "cohost" }];
 
     expect(
       recordingViewerOf(
         booking,
-        { consultantProfileId: "cohost", consulteeProfileId: null },
+        { expertProfileId: "cohost", learnerProfileId: null },
         false,
       )?.role,
     ).toBe("host");
+  });
+});
+
+describe("the recordings list's 1:1 previews", () => {
+  const refunded = (amountPaise: number) => ({
+    amountPaise: 50_000,
+    paymentIntent: "order_1",
+    refunds: [{ amountPaise, status: "SUCCEEDED", metadata: null }],
+  });
+
+  async function previewShown(amountPaise: number) {
+    const row = {
+      ...oneToOneBooking("b1"),
+      participants: [],
+      payments: [refunded(amountPaise)],
+      occurrences: [session(1, 5, [{ id: "rec" }])],
+    };
+    // Earlier tests leave answers on these reads: the viewer here is a learner, never a consultant.
+    (prisma.appointment.findMany as jest.Mock).mockReset();
+    (prisma.appointment.findFirst as jest.Mock).mockReset();
+    (prisma.user.findUnique as jest.Mock).mockResolvedValue({
+      expertProfile: null,
+      learnerProfile: { id: "cp-l" },
+    });
+    (prisma.appointment.findMany as jest.Mock).mockImplementation(
+      async (args: { distinct?: unknown; select: Record<string, unknown> }) =>
+        args.distinct
+          ? [{ appointmentType: "CONSULTATION" }]
+          : [
+              Object.fromEntries(
+                Object.keys(args.select).map((key) => [
+                  key,
+                  (row as Record<string, unknown>)[key],
+                ]),
+              ),
+            ],
+    );
+    (prisma.appointment.findFirst as jest.Mock).mockResolvedValue(
+      oneToOneBooking("b1"),
+    );
+    (prisma.recording.findMany as jest.Mock).mockResolvedValue([
+      {
+        id: "rec",
+        status: "AVAILABLE",
+        thumbnailUrl: "https://cdn.example/rec.jpg",
+        meeting: {
+          id: "m-1",
+          occurrence: {
+            ordinal: 1,
+            appointment: {
+              id: "b1",
+              appointmentType: "CONSULTATION",
+              organizationId: null,
+            },
+          },
+        },
+      },
+    ]);
+    const { items } = await listRecordingsScoped({
+      scope: { kind: "personal" },
+      userId: "learner",
+    });
+    return Boolean(items[0]?.thumbnailUrl);
+  }
+
+  it("hides a fully refunded 1:1 learner's preview and keeps a partially refunded one's, as before", async () => {
+    await expect(previewShown(50_000)).resolves.toBe(false);
+    await expect(previewShown(10_000)).resolves.toBe(true);
   });
 });

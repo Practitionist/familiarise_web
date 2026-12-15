@@ -21,7 +21,7 @@ const mockPrisma = {
     findMany: jest.fn(),
     update: jest.fn(),
   },
-  membership: {
+  orgMembership: {
     findMany: jest.fn(),
     update: jest.fn(),
   },
@@ -40,7 +40,7 @@ const mockPrisma = {
   consultation: {
     findMany: jest.fn(),
   },
-  subscription: {
+  mentorship: {
     findMany: jest.fn(),
   },
   appointment: {
@@ -82,8 +82,9 @@ jest.mock("../../lib/compliance/dpdp", () => ({
   ConsentRequiredError: class ConsentRequiredError extends Error {},
 }));
 
+const mockOrgStreamConfigured = jest.fn(() => true);
 jest.mock("../../lib/stream-client", () => ({
-  isStreamConfigured: () => true,
+  isStreamConfigured: () => mockOrgStreamConfigured(),
   isStreamVideoConfigured: () => false,
   generateVideoToken: () => "video-token-123",
   generateChatToken: () => "chat-token-123",
@@ -115,7 +116,7 @@ jest.mock("../../lib/stream-client", () => ({
 
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   readJobCheckpoint: jest.fn().mockResolvedValue(null),
-  withCronLock: (_name: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 
 describe("Stream security, consent gates, and organization boundaries", () => {
@@ -142,12 +143,12 @@ describe("Stream security, consent gates, and organization boundaries", () => {
     mockPrisma.class.findFirst.mockResolvedValue(null);
     mockPrisma.class.findMany.mockResolvedValue([]);
     mockPrisma.consultation.findMany.mockResolvedValue([]);
-    mockPrisma.subscription.findMany.mockResolvedValue([]);
+    mockPrisma.mentorship.findMany.mockResolvedValue([]);
     mockPrisma.appointment.findMany.mockResolvedValue([]);
     mockPrisma.meeting.findMany.mockResolvedValue([]);
     mockPrisma.appointmentOccurrence.findMany.mockResolvedValue([]);
     mockPrisma.recording.findMany.mockResolvedValue([]);
-    mockPrisma.membership.findMany.mockResolvedValue([]);
+    mockPrisma.orgMembership.findMany.mockResolvedValue([]);
     mockPrisma.organization.findMany.mockResolvedValue([]);
     mockPrisma.orgAuditLog.findFirst.mockResolvedValue(null);
     mockPrisma.orgAuditLog.create.mockResolvedValue({});
@@ -168,7 +169,7 @@ describe("Stream security, consent gates, and organization boundaries", () => {
 
     it("rejects non-privileged direct callers attempting to sync another user", async () => {
       mockGetSession.mockResolvedValueOnce({
-        user: { id: "caller-1", role: "CONSULTEE" },
+        user: { id: "caller-1", role: "LEARNER" },
       });
 
       const { upsertUserToStream } =
@@ -230,7 +231,7 @@ describe("Stream security, consent gates, and organization boundaries", () => {
 
     it("rejects self-join addUserToEventChannel when caller is not enrolled in the event", async () => {
       mockGetSession.mockResolvedValueOnce({
-        user: { id: "stranger-1", role: "CONSULTEE" },
+        user: { id: "stranger-1", role: "LEARNER" },
       });
       mockPrisma.webinar.findFirst.mockResolvedValueOnce(null);
 
@@ -244,12 +245,12 @@ describe("Stream security, consent gates, and organization boundaries", () => {
 
     it("rejects non-host/non-self removeUserFromEventChannel calls and allows event host", async () => {
       mockGetSession.mockResolvedValueOnce({
-        user: { id: "stranger-1", role: "CONSULTEE" },
+        user: { id: "stranger-1", role: "LEARNER" },
       });
       mockPrisma.webinar.findUnique.mockResolvedValueOnce({
         webinarPlan: {
           title: "Security Webinar",
-          consultantProfile: { user: { id: "host-1" } },
+          expertProfile: { user: { id: "host-1" } },
           collaborators: [],
         },
         appointment: { participants: [] },
@@ -268,7 +269,7 @@ describe("Stream security, consent gates, and organization boundaries", () => {
       mockPrisma.webinar.findUnique.mockResolvedValueOnce({
         webinarPlan: {
           title: "Security Webinar",
-          consultantProfile: { user: { id: "host-1" } },
+          expertProfile: { user: { id: "host-1" } },
           collaborators: [],
         },
         appointment: { participants: [] },
@@ -287,7 +288,12 @@ describe("Stream security, consent gates, and organization boundaries", () => {
   describe("tokenProvider STREAM_DATA_PROCESSING consent check", () => {
     it("blocks token minting without firing unawaited write side effects when STREAM_DATA_PROCESSING consent is missing", async () => {
       mockGetSession.mockResolvedValueOnce({
-        user: { id: "user-no-consent", role: "CONSULTEE" },
+        user: { id: "user-no-consent", role: "LEARNER" },
+      });
+      mockPrisma.user.findUnique.mockResolvedValueOnce({
+        id: "user-no-consent",
+        erasedAt: null,
+        banned: false,
       });
       mockCheckConsent.mockResolvedValueOnce(false);
 
@@ -327,7 +333,7 @@ describe("Stream security, consent gates, and organization boundaries", () => {
       },
     );
 
-    it.each(["STAFF", "ADMIN", "CONSULTEE"])(
+    it.each(["STAFF", "ADMIN", "LEARNER"])(
       "mints chat and video tokens for a %s caller's own id",
       async (role) => {
         const session = { user: { id: "self-1", role } };
@@ -354,6 +360,23 @@ describe("Stream security, consent gates, and organization boundaries", () => {
   });
 
   describe("Enterprise organization Stream revocation and wind-down", () => {
+    it("reports a member revocation as still owed when Stream is not configured", async () => {
+      mockOrgStreamConfigured.mockReturnValueOnce(false);
+      const { revokeMemberStreamAccess } =
+        await import("../../lib/stream/org-access-revocation");
+      const result = await revokeMemberStreamAccess({
+        orgId: "org-a",
+        userId: "user-a",
+      });
+      expect(result).toEqual({
+        channelsRemoved: 0,
+        tokenRevoked: false,
+        complete: false,
+        failures: ["Stream is not configured"],
+      });
+      expect(mockPrisma.webinar.findMany).not.toHaveBeenCalled();
+    });
+
     it("delegates a member-surface discovery failure to the invocation reporter", async () => {
       const error = new Error("surface lookup failed");
       mockPrisma.webinar.findMany.mockRejectedValueOnce(error);
@@ -392,6 +415,30 @@ describe("Stream security, consent gates, and organization boundaries", () => {
       expect(res.channelsRemoved).toBe(1);
       expect(mockChannelRemoveMembers).toHaveBeenCalledWith(["u1"]);
       expect(mockRevokeUserToken).toHaveBeenCalledWith("u1", expect.any(Date));
+    });
+
+    it("starts no further Stream request once the signal aborts during the token revoke", async () => {
+      mockPrisma.webinar.findMany.mockResolvedValue([{ id: "web-org-1" }]);
+      mockPrisma.appointmentOccurrence.findMany.mockResolvedValue([
+        { id: "occ-1", meeting: { streamCallId: "occurrence-1" } },
+      ]);
+      const controller = new AbortController();
+      mockRevokeUserToken.mockImplementationOnce(async () => {
+        controller.abort();
+      });
+
+      const { revokeMemberStreamAccess } =
+        await import("../../lib/stream/org-access-revocation");
+      const res = await revokeMemberStreamAccess({
+        orgId: "org123456789",
+        userId: "u1",
+        signal: controller.signal,
+      });
+
+      expect(res.complete).toBe(false);
+      expect(mockQueryChannels).not.toHaveBeenCalled();
+      expect(mockChannelRemoveMembers).not.toHaveBeenCalled();
+      expect(mockUpdateCallMembers).not.toHaveBeenCalled();
     });
 
     it("reports removal incomplete when the member sits in more open org calls than one pass covers", async () => {
@@ -473,7 +520,7 @@ describe("Stream security, consent gates, and organization boundaries", () => {
 
       const defaultParams = new URLSearchParams("q=test");
       expect(
-        buildBookingOrgScopeWhere(defaultParams, "subscriptionPlan"),
+        buildBookingOrgScopeWhere(defaultParams, "mentorshipPlan"),
       ).toBeUndefined();
     });
   });

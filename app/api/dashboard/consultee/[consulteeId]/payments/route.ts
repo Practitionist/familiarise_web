@@ -1,18 +1,20 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import { requireApiAuth } from "@/lib/auth-helpers";
+import { resolveCallerScope } from "@/lib/api/scope/caller-scope";
+import { openConsulteeRead } from "@/lib/api/scope/consultee-access";
 import {
-  requireApiAuth,
-  isPrivileged,
-  forbiddenResponse,
-} from "@/lib/auth-helpers";
-import { resolveOrgScope } from "@/lib/api/scope/parse";
-import {
+  PAYMENT_HISTORY_FILTERS,
+  PAYMENT_HISTORY_RANGES,
   readConsulteeMoneySummary,
   readConsulteePayments,
-  type PaymentHistoryFilter,
-  type PaymentHistoryRange,
 } from "@/lib/data/consultee-payments";
+import { z } from "zod";
+
+const HistoryFiltersSchema = z.object({
+  status: z.enum(PAYMENT_HISTORY_FILTERS).optional(),
+  range: z.enum(PAYMENT_HISTORY_RANGES).optional(),
+});
 
 /**
  * The consultee's own payment history. Auth and `?orgScope=` resolution live
@@ -32,36 +34,17 @@ export async function GET(
     const { consulteeId } = await params;
     const { searchParams } = new URL(request.url);
 
-    if (
-      !isPrivileged(session.user.role) &&
-      session.user.consulteeProfileId !== consulteeId
-    ) {
-      return forbiddenResponse("You can only access your own payment history");
-    }
-
-    if (!consulteeId) {
-      return NextResponse.json(
-        { error: "Consultee ID is required" },
-        { status: 400 },
-      );
-    }
-
-    const consulteeProfile = await prisma.consulteeProfile.findUnique({
-      where: { id: consulteeId },
-      select: { userId: true },
+    const access = await openConsulteeRead({
+      consulteeId,
+      user: session.user,
+      deniedMessage: "You can only access your own payment history",
     });
-
-    if (!consulteeProfile) {
-      return NextResponse.json(
-        { error: "Consultee profile not found" },
-        { status: 404 },
-      );
-    }
+    if (!access.ok) return access.response;
 
     if (searchParams.get("view") === "summary") {
       const summary = await readConsulteeMoneySummary({
         consulteeId,
-        userId: consulteeProfile.userId,
+        userId: access.userId,
       });
       return NextResponse.json(
         { data: summary, success: true },
@@ -71,40 +54,33 @@ export async function GET(
 
     // #674 org-scope filter: an Acme + Zeta consultee's history splits per org
     // context; personal scope = the untagged rows.
-    const callerMemberships = await prisma.membership.findMany({
-      where: { userId: session.user.id, status: "ACTIVE" },
-      select: {
-        organizationId: true,
-        status: true,
-        role: true,
-        organization: { select: { status: true } },
-      },
+    const scopeResolution = await resolveCallerScope({
+      rawOrgScope: searchParams.get("orgScope"),
+      user: session.user,
     });
-    const scopeResolution = resolveOrgScope({
-      raw: searchParams.get("orgScope"),
-      memberships: callerMemberships,
-      userRole: session.user.role,
-      userId: session.user.id,
-      // Self-scoped consultee endpoint.
-      allowAllForOwner: true,
+    if (!scopeResolution.ok) return scopeResolution.response;
+
+    const filters = HistoryFiltersSchema.safeParse({
+      status: searchParams.get("status") ?? undefined,
+      range: searchParams.get("range") ?? undefined,
     });
-    if (!scopeResolution.ok) {
+    if (!filters.success) {
       return NextResponse.json(
-        { error: scopeResolution.message, code: scopeResolution.code },
-        { status: scopeResolution.status },
+        { error: "Unknown payment filter", code: "INVALID_QUERY" },
+        { status: 400 },
       );
     }
 
     const data = await readConsulteePayments({
       consulteeId,
-      userId: consulteeProfile.userId,
+      userId: access.userId,
       orgScope: scopeResolution.scope,
-      // Validated inside the read; unknown values fall back to the defaults.
+      // Paging is clamped inside the read; the filters were parsed above.
       query: {
         page: Number(searchParams.get("page") ?? 1),
         pageSize: Number(searchParams.get("pageSize") ?? Number.NaN),
-        status: searchParams.get("status") as PaymentHistoryFilter | null,
-        range: searchParams.get("range") as PaymentHistoryRange | null,
+        status: filters.data.status ?? null,
+        range: filters.data.range ?? null,
       },
     });
 

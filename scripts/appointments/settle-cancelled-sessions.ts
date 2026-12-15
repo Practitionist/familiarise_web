@@ -25,6 +25,14 @@
  * and app/api/cleanup/settle-cancelled-sessions/route.ts (the ticker twin).
  */
 
+import { bookingIsFrozen } from "@/lib/payments/dispute-guard";
+import { HOST_CANCELLED_SESSION_REASON } from "@/lib/booking/class-sessions";
+import { refundNoticeText } from "@/lib/notifications/refund-wording";
+import {
+  CLASS_SESSION_REFUND_REASON,
+  refundNoticeKind,
+} from "@/lib/payments/operations/refund-cause";
+import { HOST_ATTRIBUTED_OUTCOMES } from "@/lib/booking/session-outcome";
 import { PLAN_END_REFUND_REASON } from "@/lib/payments/refund-reasons";
 import {
   AppointmentStatus,
@@ -41,10 +49,18 @@ import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { refundBookingPayment } from "@/lib/payments/operations/booking-refund";
 import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-return";
 import {
+  owedBalancePaise,
   REFUNDABLE_BALANCE_SELECT,
   refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
 import { seatLedger } from "@/lib/booking/class-series";
+import { recordPartialCreditTx } from "@/lib/payments/operations/partial-credit";
+import { sessionNumberRefunded } from "@/lib/booking/session-number-refunds";
+import {
+  seatJoinedAt,
+  seatSessionClaim,
+  sessionRefundSpent,
+} from "@/lib/booking/seat-session";
 import {
   MAKEUP_WINDOW_DAYS,
   occurrenceRefundKey,
@@ -58,15 +74,24 @@ import { transitionSubscriptionRequest } from "@/lib/booking/transitions";
 import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import {
+  awaitsDisputeFigure,
   driveRefundOwed,
+  stampOwedOrHeld,
   stampRefundOwed,
   type RefundOwedMarker,
 } from "@/lib/payments/operations/refund-owed";
-import { AWAITING_HUMAN } from "@/lib/booking/misses";
+import {
+  AWAITING_HUMAN,
+  isNegativeMoneyOutcome,
+  LIVE_SESSION_STATUSES,
+  SETTLEABLE_VOID_VERDICT,
+  UNCONFIRMED_NEGATIVE_VOID,
+  voidWindowStartedBefore,
+} from "@/lib/booking/misses";
 import { NOVU_WORKFLOWS, notificationScope } from "@/lib/novu/workflows";
 import type { StagedTrigger } from "@/lib/novu/outbox";
 import { notificationHref } from "@/lib/novu/resolve-href";
-import { startDeadline } from "@/lib/cron/run-deadline";
+import { startDeadline, untilAborted } from "@/lib/cron/run-deadline";
 import { subMonths } from "date-fns";
 import { stageBell } from "@/lib/novu/stage-bell";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
@@ -78,6 +103,7 @@ import { scrubStringValue } from "@/lib/observability/sentry-scrubber";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
 import { formatNotificationMoney } from "@/lib/novu/humanize";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export interface SettleCancelledSessionsResult {
   success: boolean;
@@ -102,11 +128,6 @@ const JOB_NAME = "settle-cancelled-sessions";
 const runFailures = createRunFailureReporter("bookings");
 const DEFAULT_LIMIT = 10;
 const DAY_MS = 86_400_000;
-const LIVE_SIBLING: OccurrenceCompletionStatus[] = [
-  "SCHEDULED",
-  "COMPLETED",
-  "UNVERIFIED",
-];
 
 type CancelledSession = Prisma.AppointmentOccurrenceGetPayload<{
   select: typeof DUE_SELECT;
@@ -116,22 +137,22 @@ type CancelledSession = Prisma.AppointmentOccurrenceGetPayload<{
 export const planEndRefundKey = (subscriptionId: string, paymentId: string) =>
   `plan-end:${subscriptionId}:pay:${paymentId}`;
 const PLAN_ENDED_HISTORY_REASON = "PLAN_ENDED";
-const PLAN_LIVE_STATUSES: AppointmentStatus[] = [
-  AppointmentStatus.APPROVED,
-  AppointmentStatus.SCHEDULED,
-];
+const PLAN_LIVE_STATUSES: AppointmentStatus[] = [AppointmentStatus.APPROVED];
 
 // #476 — one lock for every entry; fail-closed because this sweep refunds.
 export async function settleCancelledSessions(
   opts: { limit?: number } = {},
 ): Promise<SettleCancelledSessionsResult> {
-  return withCronLock("settle-cancelled-sessions", { failMode: "closed" }, () =>
-    settleUnlocked(opts.limit ?? DEFAULT_LIMIT),
+  return withCronLock(
+    "settle-cancelled-sessions",
+    { failMode: "closed" },
+    ({ signal }) => settleUnlocked(opts.limit ?? DEFAULT_LIMIT, signal),
   );
 }
 
 async function settleUnlocked(
   limit: number,
+  signal: AbortSignal,
 ): Promise<SettleCancelledSessionsResult> {
   const now = new Date();
   const result: SettleCancelledSessionsResult = {
@@ -147,7 +168,7 @@ async function settleUnlocked(
     checkpoint: await readJobCheckpoint(JOB_NAME),
   };
   // One deadline for the whole run: a slow gateway cuts it between rows.
-  const outOfTime = startDeadline();
+  const outOfTime = untilAborted(startDeadline(), signal);
   const due = await prisma.appointmentOccurrence.findMany({
     where: dueWhere(now),
     orderBy: { startsAt: "asc" },
@@ -166,7 +187,7 @@ async function settleUnlocked(
       break;
     }
     try {
-      await settleAndStamp(session, result);
+      await settleAndStamp(session, result, signal);
     } catch (error) {
       result.errors += 1;
       firstError ??= error;
@@ -188,9 +209,13 @@ async function settleUnlocked(
       extra: { failed: failedIds.length, sample: failedIds.slice(0, 10) },
     });
   }
-  result.stamped += await settleVoidsOfEndedPlans(now);
-  if (!outOfTime()) await settleVoidsOfCompletedPlans(now, limit, result);
-  await settleEndedPlans(now, limit, result, outOfTime);
+  if (!signal.aborted) {
+    result.stamped += await settleVoidsOfEndedPlans(now);
+  }
+  if (!outOfTime()) {
+    await settleVoidsOfCompletedPlans(now, limit, result, outOfTime, signal);
+  }
+  await settleEndedPlans(now, limit, result, outOfTime, signal);
   runFailures.flush();
   result.success = result.errors === 0;
   return result;
@@ -199,7 +224,8 @@ async function settleUnlocked(
 /**
  * The cohort: a host-cancelled class session or a voided class, webinar or
  * consultation session whose make-up window is over; not yet settled.
- * Subscription voids settle with their plan instead.
+ * A void whose negative verdict is unconfirmed waits for it, and its 14 days
+ * then run from the confirmation. Subscription voids settle with their plan instead.
  */
 function dueWhere(now: Date): Prisma.AppointmentOccurrenceWhereInput {
   const windowOver = new Date(now.getTime() - MAKEUP_WINDOW_DAYS * DAY_MS);
@@ -214,7 +240,7 @@ function dueWhere(now: Date): Prisma.AppointmentOccurrenceWhereInput {
       },
       {
         completionStatus: OccurrenceCompletionStatus.VOIDED,
-        voidedAt: { lt: windowOver },
+        AND: [SETTLEABLE_VOID_VERDICT, voidWindowStartedBefore(windowOver)],
         appointment: {
           OR: [
             { classId: { not: null } },
@@ -233,6 +259,7 @@ const DUE_SELECT = {
   ordinal: true,
   startsAt: true,
   completionStatus: true,
+  outcome: true,
   appointment: {
     select: {
       class: {
@@ -262,14 +289,35 @@ const planTitleOf = (s: CancelledSession) =>
 async function settleAndStamp(
   session: CancelledSession,
   result: SettleCancelledSessionsResult,
+  signal: AbortSignal,
 ): Promise<void> {
   await withAppointmentLock(session.appointmentId, async () => {
-    if (!(await settleOne(session, result))) return;
-    const claimed = await prisma.appointmentOccurrence.updateMany({
-      where: { id: session.id, seatsSettledAt: null },
-      data: { seatsSettledAt: new Date() },
-    });
-    result.stamped += claimed.count;
+    const settled = await settleOne(session, result, signal);
+    if (!settled) return;
+    // A payment captured after the seats were read is settled by the next run,
+    // never stamped past: the capture and this stamp serialise on the session row.
+    result.stamped += await withSerializableRetry(() =>
+      prisma.$transaction(
+        async (tx) => {
+          if (settled !== true) {
+            const paid = await tx.payment.findMany({
+              where: {
+                ...paidSeatPaymentWhere(session),
+                id: { notIn: settled },
+              },
+              select: { id: true },
+            });
+            if (paid.length > 0) return 0;
+          }
+          const claimed = await tx.appointmentOccurrence.updateMany({
+            where: { id: session.id, seatsSettledAt: null },
+            data: { seatsSettledAt: new Date() },
+          });
+          return claimed.count;
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      ),
+    );
   });
 }
 
@@ -284,7 +332,7 @@ export async function settleCancelledSessionForOne(
   return withCronLock(
     "settle-cancelled-sessions",
     { failMode: "closed" },
-    async () => {
+    async ({ signal }) => {
       const now = new Date();
       // This run reads no plans, so it hands the scheduled run's cursor on.
       const result: SettleCancelledSessionsResult = {
@@ -306,7 +354,7 @@ export async function settleCancelledSessionForOne(
       if (!session) return result;
       result.scanned = 1;
       try {
-        await settleAndStamp(session, result);
+        await settleAndStamp(session, result, signal);
       } finally {
         runFailures.flush();
       }
@@ -315,13 +363,32 @@ export async function settleCancelledSessionForOne(
   );
 }
 
-/** True when the session is made up or every seat that held it is refunded. */
+/** The paid seat orders a missed session's unit is owed to. */
+const paidSeatPaymentWhere = (session: CancelledSession) =>
+  ({
+    appointmentId: session.appointmentId,
+    paymentStatus: "SUCCEEDED",
+    deletedAt: null,
+    // Paid in money, or a list price paid in referral credit.
+    OR: [
+      { amountPaise: { gt: 0 } },
+      {
+        paymentIntent: { startsWith: "free_" },
+        originalAmountPaise: { gt: 0 },
+      },
+    ],
+  }) satisfies Prisma.PaymentWhereInput;
+
+/**
+ * Settled when the session is made up or its parent cancelled (true), or every
+ * seat paid when it was read is refunded (those payments' ids); false to retry.
+ */
 async function settleOne(
   session: CancelledSession,
   result: SettleCancelledSessionsResult,
-): Promise<boolean> {
-  // #1569 — a cancelled parent refunded every undelivered session, this one
-  // included (seriesCancelRefundPaise); refunding it again would over-pay.
+  signal: AbortSignal,
+): Promise<true | string[] | false> {
+  // A cancelled parent refunded every undelivered session, this one included; refunding it again would over-pay.
   const { class: cls, webinar, consultation } = session.appointment;
   if ((cls ?? webinar ?? consultation)?.status === "CANCELLED") return true;
   const madeUp = await prisma.appointmentOccurrence.findFirst({
@@ -329,42 +396,40 @@ async function settleOne(
       appointmentId: session.appointmentId,
       ordinal: session.ordinal,
       deletedAt: null,
-      completionStatus: { in: LIVE_SIBLING },
+      completionStatus: { in: [...LIVE_SESSION_STATUSES] },
     },
     select: { id: true },
   });
   if (madeUp) return true;
 
   const payments = await prisma.payment.findMany({
-    where: {
-      appointmentId: session.appointmentId,
-      paymentStatus: "SUCCEEDED",
-      deletedAt: null,
-      amount: { gt: 0 },
-    },
+    where: paidSeatPaymentWhere(session),
     select: {
       id: true,
-      amount: true,
-      currency: true,
+      amountPaise: true,
       userId: true,
       createdAt: true,
+      paymentIntent: true,
     },
   });
   let pending = 0;
   for (const payment of payments) {
+    // Unstamped, the session stays due for the run that took the lease over.
+    if (signal.aborted) return false;
     const outcome = await settleSeat(session, payment);
     if (outcome === null) pending += 1;
     else if (outcome) result.refunded += 1;
   }
-  return pending === 0;
+  return pending === 0 && payments.map((p) => p.id);
 }
 
 type SeatPayment = {
   id: string;
-  amount: number;
-  currency: string;
+  amountPaise: number;
   userId: string;
 };
+
+type SweptPayment = SeatPayment & { createdAt: Date; paymentIntent: string };
 
 /**
  * One payment's share of a missed session: true refunded, false nothing owed
@@ -372,7 +437,7 @@ type SeatPayment = {
  */
 async function settleSeat(
   session: CancelledSession,
-  payment: SeatPayment & { createdAt: Date },
+  payment: SweptPayment,
 ): Promise<boolean | null> {
   const seat = await prisma.appointmentParticipant.findFirst({
     where: {
@@ -387,16 +452,35 @@ async function settleSeat(
       id: true,
       status: true,
       createdAt: true,
-      sessionsPurchased: true,
+      holdStartedAt: true,
+      sessionsSold: true,
     },
   });
   if (!seat) return false;
-  const joinedAt = new Date(
-    Math.max(seat.createdAt.getTime(), payment.createdAt.getTime()),
-  );
-  // Only a seat that held this session is owed for it.
-  if (session.startsAt <= joinedAt) return false;
-  if (seat.status === "HELD") {
+  const joinedAt = seatJoinedAt(seat, payment);
+  const isClass = !!session.appointment.class;
+  // A paid class seat with no stored list is left unpaid and reported once per run, never guessed.
+  if (isClass && seat.sessionsSold.length === 0) {
+    runFailures.add(
+      "settle-cancelled-sessions.seat-sessions-unknown",
+      new Error("A paid class seat stores no sessions sold"),
+      {
+        occurrenceId: session.id,
+        paymentId: payment.id,
+        participantId: seat.id,
+      },
+      { level: "warning", expected: true },
+    );
+    return null;
+  }
+  const claim = seatSessionClaim({ ...session, isClass }, seat, payment);
+  if (claim === "none") return false;
+  // Credits restore whole or not at all, so a credit seat's missed session is a partial return for a person.
+  if (isFreeCreditIntent(payment.paymentIntent)) {
+    await queueCreditSeatSession(session, payment, { ...seat, joinedAt });
+    return false;
+  }
+  if (claim === "human") {
     // #1834 owner decision — a paid seat still HELD is a human's call, never
     // skipped silently nor auto-refunded; the session settles for the rest.
     await escalateHeldPaidSeat(session, payment, seat.id, {
@@ -404,17 +488,53 @@ async function settleSeat(
         session,
         payment,
         joinedAt,
-        seat.sessionsPurchased,
+        seat.sessionsSold,
       ),
     });
     return false;
   }
-  return refundSeatForSession(
-    session,
-    payment,
-    joinedAt,
-    seat.sessionsPurchased,
-  );
+  return refundSeatForSession(session, payment, joinedAt, seat.sessionsSold);
+}
+
+/** The credit seat's review item for this session number, written once per seat whichever occurrence carried it. */
+async function queueCreditSeatSession(
+  session: CancelledSession,
+  payment: SweptPayment,
+  seat: { joinedAt: Date; sessionsSold: number[] },
+): Promise<void> {
+  const correlationId = `partial-credit:${payment.id}`;
+  await prisma.$transaction(async (tx) => {
+    const carriers = await tx.appointmentOccurrence.findMany({
+      where: { appointmentId: session.appointmentId, ordinal: session.ordinal },
+      select: { id: true },
+    });
+    const seen = await tx.systemEvent.findFirst({
+      where: {
+        correlationId,
+        OR: carriers.map((c) => ({
+          context: { path: ["occurrenceId"], equals: c.id },
+        })),
+      },
+      select: { id: true },
+    });
+    if (seen) return;
+    const ledger = await seatLedger(
+      tx,
+      {
+        appointmentId: session.appointmentId,
+        createdAt: seat.joinedAt,
+        sessionsSold: seat.sessionsSold,
+      },
+      payment.amountPaise,
+    );
+    await recordPartialCreditTx(tx, {
+      paymentId: payment.id,
+      appointmentId: session.appointmentId,
+      delivered: ledger.deliveredHeld,
+      cause: `session ${session.ordinal} missed and not made up`,
+      occurrenceId: session.id,
+    });
+  });
 }
 
 /** A keyed refund that already moved (or is moving) money for this seat. */
@@ -423,7 +543,10 @@ async function alreadySpent(dedupeKey: string): Promise<boolean> {
     where: { dedupeKey },
     select: { status: true },
   });
-  return !!spent && spent.status !== "FAILED" && spent.status !== "CANCELLED";
+  return sessionRefundSpent(
+    spent ? [{ dedupeKey, status: spent.status }] : [],
+    dedupeKey,
+  );
 }
 
 /** Never ask for more than the seat still has: an over-ask retries forever. */
@@ -432,7 +555,9 @@ async function capToBalance(payment: SeatPayment, unitPaise: number) {
     where: { id: payment.id },
     select: REFUNDABLE_BALANCE_SELECT,
   });
-  const left = balance ? refundableBalancePaise(payment.amount, balance) : 0;
+  const left = balance
+    ? refundableBalancePaise(payment.amountPaise, balance)
+    : 0;
   return Math.min(unitPaise, left);
 }
 
@@ -441,7 +566,7 @@ async function seatUnitPaise(
   session: CancelledSession,
   payment: SeatPayment,
   joinedAt: Date,
-  sessionsPurchased: number | null,
+  sessionsSold: number[],
 ): Promise<number> {
   return session.appointment.class
     ? Number(
@@ -451,13 +576,13 @@ async function seatUnitPaise(
             {
               appointmentId: session.appointmentId,
               createdAt: joinedAt,
-              sessionsPurchased,
+              sessionsSold,
             },
-            payment.amount,
+            payment.amountPaise,
           )
         ).unitPaise,
       )
-    : payment.amount;
+    : payment.amountPaise;
 }
 
 /** #1834 — one needs-human row per held paid seat and session, deduped by key. */
@@ -494,25 +619,105 @@ async function refundSeatForSession(
   session: CancelledSession,
   payment: SeatPayment,
   joinedAt: Date,
-  sessionsPurchased: number | null,
+  sessionsSold: number[],
 ): Promise<boolean | null> {
   const dedupeKey = occurrenceRefundKey(session.id, payment.id);
   // A seat that skipped the make-up (E-3b) or a prior tick already carries it.
   if (await alreadySpent(dedupeKey)) return false;
+  // A class seat's sold session is refunded once, whichever of its occurrences the refund named.
+  if (
+    session.appointment.class &&
+    (await sessionNumberRefunded(prisma, {
+      appointmentId: session.appointmentId,
+      paymentId: payment.id,
+      ordinal: session.ordinal,
+      exceptKey: dedupeKey,
+    }))
+  ) {
+    return false;
+  }
   const unitPaise = await seatUnitPaise(
     session,
     payment,
     joinedAt,
-    sessionsPurchased,
+    sessionsSold,
   );
+  const voided = session.completionStatus === OccurrenceCompletionStatus.VOIDED;
+  const hostVoid =
+    voided &&
+    session.outcome !== null &&
+    HOST_ATTRIBUTED_OUTCOMES.includes(session.outcome);
+  // A seat holder who cancelled the session themself is refunded under a reason that stays optional.
+  const ownCancel =
+    !voided && (await sessionCancelledBy(session.id)) === payment.userId;
+  const reason = ownCancel
+    ? CLASS_SESSION_REFUND_REASON.OWN_CANCEL
+    : !voided
+      ? CLASS_SESSION_REFUND_REASON.HOST_CANCELLED
+      : hostVoid
+        ? CLASS_SESSION_REFUND_REASON.HOST_VOIDED
+        : CLASS_SESSION_REFUND_REASON.VOIDED;
+  // While a dispute's figure is awaited the unit waits whole on a marker the figure nets, never capped to nothing.
+  if (await awaitsDisputeFigure(prisma, payment.id)) {
+    try {
+      await stampSessionRefundWaiting(payment, unitPaise, dedupeKey, reason);
+    } catch (error) {
+      // Another key returned the session between the read above and the stamp: nothing is owed.
+      if ((error as { code?: string }).code !== "SESSION_ALREADY_REFUNDED")
+        throw error;
+    }
+    return false;
+  }
   const amountPaise = await capToBalance(payment, unitPaise);
   if (amountPaise <= 0) return false;
-  const voided = session.completionStatus === OccurrenceCompletionStatus.VOIDED;
-  return refundAndTell(session, payment, {
-    amountPaise,
-    dedupeKey,
-    reason: voided ? "SESSION_VOIDED_NOT_MADE_UP" : "HOST_SESSION_NOT_MADE_UP",
+  return refundAndTell(session, payment, { amountPaise, dedupeKey, reason });
+}
+
+/** The session's unit owed on the payment, on the balance that leaves a figure-less dispute out; another door's marker holds it for a person. */
+async function stampSessionRefundWaiting(
+  payment: SeatPayment,
+  unitPaise: number,
+  dedupeKey: string,
+  reason: string,
+): Promise<void> {
+  await withSerializableRetry(() =>
+    prisma.$transaction(
+      async (tx) => {
+        const balance = await tx.payment.findUnique({
+          where: { id: payment.id },
+          select: REFUNDABLE_BALANCE_SELECT,
+        });
+        const amountPaise = Math.min(
+          unitPaise,
+          balance ? owedBalancePaise(payment.amountPaise, balance) : 0,
+        );
+        if (amountPaise <= 0) return;
+        await stampOwedOrHeld(tx, {
+          paymentId: payment.id,
+          amountPaise,
+          key: dedupeKey,
+          reason,
+        });
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    ),
+  );
+}
+
+/** Who cancelled the session, from its cancel's history row; null for a void or an unattributed cancel. */
+async function sessionCancelledBy(
+  occurrenceId: string,
+): Promise<string | null> {
+  const row = await prisma.bookingStatusHistory.findFirst({
+    where: {
+      entity: "OCCURRENCE",
+      entityId: occurrenceId,
+      reason: HOST_CANCELLED_SESSION_REASON,
+    },
+    orderBy: { createdAt: "desc" },
+    select: { actorUserId: true },
   });
+  return row?.actorUserId ?? null;
 }
 
 /** The keyed refund plus its bell; null when the gateway must be retried. */
@@ -532,9 +737,13 @@ async function refundAndTell(
     });
     const formattedAmount = formatNotificationMoney(
       refund.amountRefundedPaise,
-      payment.currency,
+      SETTLEMENT_CURRENCY,
     );
     const dashboardUrl = goHref("client", "appointments");
+    // A refund still settling at the gateway has started; only a settled one is on its way.
+    const pending = refund.status === "PENDING";
+    // A refund the host caused reaches the seat whatever their switches say.
+    const hostCaused = refundNoticeKind(args.reason) !== null;
     const [staged, emailRows] = await Promise.all([
       stageBell(prisma, {
         workflowId: NOVU_WORKFLOWS.CLASS_SESSION_REFUNDED,
@@ -544,8 +753,10 @@ async function refundAndTell(
           amount: formattedAmount,
           // The seat holder is always a consultee.
           dashboardUrl,
+          ...(pending ? { refundStarted: true } : {}),
         },
         dedupeKey: args.dedupeKey,
+        ...(hostCaused ? { required: "CLASS_SESSION_REFUNDED" as const } : {}),
       }),
       stageAppointmentCancelledEmail(prisma, {
         appointmentId: session.appointmentId,
@@ -553,8 +764,13 @@ async function refundAndTell(
         startsAt: session.startsAt,
         cancelledBy: "Familiarise",
         reason: args.reason,
-        refundText: `A refund of ${formattedAmount} has been issued.`,
+        refundText: refundNoticeText(
+          refund.amountRefundedPaise,
+          SETTLEMENT_CURRENCY,
+          pending,
+        ),
         refundUserIds: [payment.userId],
+        ...(hostCaused ? { requiredFor: [payment.userId] } : {}),
         dashboardUrl,
       }).catch((err) => {
         console.error(
@@ -573,9 +789,13 @@ async function refundAndTell(
     );
     return true;
   } catch (error) {
-    // Nothing left to give back is settled; anything else retries next tick.
+    // Nothing left to give back, or a session another key already returned, is settled; anything else retries next tick.
     const code = (error as { code?: string }).code;
-    if (code === "ALREADY_FULLY_REFUNDED") return false;
+    if (
+      code === "ALREADY_FULLY_REFUNDED" ||
+      code === "SESSION_ALREADY_REFUNDED"
+    )
+      return false;
     runFailures.add("settle-cancelled-sessions-refund", error, {
       occurrenceId: session.id,
       paymentId: payment.id,
@@ -589,11 +809,11 @@ const PLAN_END_SELECT = {
   planEndsAt: true,
   schedulingPeriodStartsAt: true,
   schedulingTimezone: true,
-  subscriptionPlan: { select: { durationInMonths: true } },
+  mentorshipPlan: { select: { durationInMonths: true } },
   appointment: { select: { id: true } },
-} satisfies Prisma.SubscriptionSelect;
+} satisfies Prisma.MentorshipSelect;
 
-type EndedPlan = Prisma.SubscriptionGetPayload<{
+type EndedPlan = Prisma.MentorshipGetPayload<{
   select: typeof PLAN_END_SELECT;
 }>;
 
@@ -605,18 +825,18 @@ const PLAN_SETTLE_SELECT = {
   schedulingPeriodStartsAt: true,
   schedulingTimezone: true,
   requestedBy: { select: { user: { select: { id: true, name: true } } } },
-  subscriptionPlan: {
+  mentorshipPlan: {
     select: {
       title: true,
       totalSessions: true,
       durationInMonths: true,
-      consultantProfile: {
+      expertProfile: {
         select: { user: { select: { id: true, name: true } } },
       },
     },
   },
   appointment: { select: { organizationId: true } },
-} satisfies Prisma.SubscriptionSelect;
+} satisfies Prisma.MentorshipSelect;
 
 /** Statuses whose own refund path already paid a void back. */
 const PLAN_REFUNDED_STATUSES: AppointmentStatus[] = [
@@ -647,8 +867,10 @@ async function settleVoidsOfCompletedPlans(
   now: Date,
   limit: number,
   result: SettleCancelledSessionsResult,
+  outOfTime: () => boolean,
+  signal: AbortSignal,
 ): Promise<void> {
-  const plans = await prisma.subscription.findMany({
+  const plans = await prisma.mentorship.findMany({
     where: completedPlanWithVoidWhere(),
     orderBy: { id: "asc" },
     take: limit,
@@ -657,10 +879,20 @@ async function settleVoidsOfCompletedPlans(
   const failedIds: string[] = [];
   let firstError: unknown;
   for (const plan of plans) {
+    if (outOfTime()) {
+      result.hasMore = true;
+      break;
+    }
     const appointmentId = plan.appointment?.id;
     if (!appointmentId) continue;
     try {
-      await settleCompletedPlanVoids(plan.id, appointmentId, now, result);
+      await settleCompletedPlanVoids(
+        plan.id,
+        appointmentId,
+        now,
+        result,
+        signal,
+      );
     } catch (error) {
       result.errors += 1;
       firstError ??= error;
@@ -688,6 +920,7 @@ async function settleCompletedPlanVoids(
   appointmentId: string,
   now: Date,
   result: SettleCancelledSessionsResult,
+  signal: AbortSignal,
 ): Promise<void> {
   await withAppointmentLock(appointmentId, async () => {
     let committed: { markers: RefundOwedMarker[]; stamped: number };
@@ -695,12 +928,12 @@ async function settleCompletedPlanVoids(
       committed = await withSerializableRetry(() =>
         prisma.$transaction(
           async (tx) => {
-            const sub = await tx.subscription.findUnique({
+            const sub = await tx.mentorship.findUnique({
               where: { id: planId },
               select: {
                 status: true,
                 sessionsTotal: true,
-                subscriptionPlan: { select: { totalSessions: true } },
+                mentorshipPlan: { select: { totalSessions: true } },
               },
             });
             if (sub?.status !== AppointmentStatus.COMPLETED) {
@@ -708,8 +941,25 @@ async function settleCompletedPlanVoids(
             }
             const rows = await tx.appointmentOccurrence.findMany({
               where: { appointmentId, isTentative: false, deletedAt: null },
-              select: { completionStatus: true, seatsSettledAt: true },
+              select: {
+                completionStatus: true,
+                seatsSettledAt: true,
+                outcome: true,
+                outcomeConfirmedAt: true,
+              },
             });
+            // A void whose verdict is unconfirmed waits for ops or the window-close pass.
+            if (
+              rows.some(
+                (row) =>
+                  row.completionStatus === OccurrenceCompletionStatus.VOIDED &&
+                  row.seatsSettledAt === null &&
+                  isNegativeMoneyOutcome(row.outcome) &&
+                  row.outcomeConfirmedAt === null,
+              )
+            ) {
+              throw new PlanWaiting();
+            }
             const voids = rows.filter(
               (row) =>
                 row.completionStatus === OccurrenceCompletionStatus.VOIDED &&
@@ -745,7 +995,7 @@ async function settleCompletedPlanVoids(
       throw error;
     }
     result.stamped += committed.stamped;
-    await driveMarkers(committed.markers, planId, result);
+    await driveMarkers(committed.markers, planId, result, signal);
   });
 }
 
@@ -763,7 +1013,7 @@ function voidOfRefundedPlanWhere() {
     seatsSettledAt: null,
     deletedAt: null,
     appointment: {
-      subscription: { status: { in: PLAN_REFUNDED_STATUSES } },
+      mentorship: { status: { in: PLAN_REFUNDED_STATUSES } },
     },
   } satisfies Prisma.AppointmentOccurrenceWhereInput;
 }
@@ -771,21 +1021,23 @@ function voidOfRefundedPlanWhere() {
 function completedPlanWithVoidWhere() {
   return {
     status: AppointmentStatus.COMPLETED,
-    appointment: { occurrences: { some: UNSETTLED_VOID } },
-  } satisfies Prisma.SubscriptionWhereInput;
+    appointment: {
+      occurrences: { some: UNSETTLED_VOID, none: UNCONFIRMED_NEGATIVE_VOID },
+    },
+  } satisfies Prisma.MentorshipWhereInput;
 }
 
 const LIVE_PLAN = {
   deletedAt: null,
   status: { in: PLAN_LIVE_STATUSES },
   appointment: { isNot: null },
-} satisfies Prisma.SubscriptionWhereInput;
+} satisfies Prisma.MentorshipWhereInput;
 
 function storedEndPlanWhere(now: Date) {
   return {
     ...LIVE_PLAN,
     planEndsAt: { lte: now },
-  } satisfies Prisma.SubscriptionWhereInput;
+  } satisfies Prisma.MentorshipWhereInput;
 }
 
 /** Prefiltered by start; the run checks the derived end per plan. */
@@ -794,7 +1046,7 @@ function derivedEndPlanWhere(now: Date) {
     ...LIVE_PLAN,
     planEndsAt: null,
     schedulingPeriodStartsAt: { lt: subMonths(now, 1) },
-  } satisfies Prisma.SubscriptionWhereInput;
+  } satisfies Prisma.MentorshipWhereInput;
 }
 
 export async function hasSettleCancelledSessionsWork(
@@ -809,7 +1061,7 @@ export async function hasSettleCancelledSessionsWork(
   });
   if (session) return true;
   if (outOfTime()) return true;
-  const plan = await db.subscription.findFirst({
+  const plan = await db.mentorship.findFirst({
     where: {
       OR: [
         completedPlanWithVoidWhere(),
@@ -857,7 +1109,7 @@ export function parsePlanCursor(checkpoint: string | null): PlanCursor {
 function afterKey(
   field: "planEndsAt" | "schedulingPeriodStartsAt",
   key: PlanKey | null,
-): Prisma.SubscriptionWhereInput {
+): Prisma.MentorshipWhereInput {
   if (!key) return {};
   const tie = { id: { gt: key.id } };
   return field === "planEndsAt"
@@ -884,6 +1136,7 @@ async function settleEndedPlans(
   limit: number,
   result: SettleCancelledSessionsResult,
   outOfTime: () => boolean,
+  signal: AbortSignal,
 ): Promise<void> {
   const failedIds: string[] = [];
   let firstError: unknown;
@@ -899,7 +1152,7 @@ async function settleEndedPlans(
       result.plansScanned += 1;
       if (subscriptionIsOver(plan, now)) {
         try {
-          if (!(await settleEndedPlan(plan, now, result))) {
+          if (!(await settleEndedPlan(plan, now, result, signal))) {
             result.plansWaiting += 1;
           }
         } catch (error) {
@@ -952,7 +1205,7 @@ async function settleEndedPlans(
   const stored = await scanCohort(
     cursor.stored,
     (after) =>
-      prisma.subscription.findMany({
+      prisma.mentorship.findMany({
         where: {
           ...storedEndPlanWhere(now),
           ...afterKey("planEndsAt", after),
@@ -967,7 +1220,7 @@ async function settleEndedPlans(
   const derived = await scanCohort(
     cursor.derived,
     (after) =>
-      prisma.subscription.findMany({
+      prisma.mentorship.findMany({
         where: {
           ...derivedEndPlanWhere(now),
           ...afterKey("schedulingPeriodStartsAt", after),
@@ -1001,6 +1254,7 @@ async function settleEndedPlan(
   plan: EndedPlan,
   now: Date,
   result: SettleCancelledSessionsResult,
+  signal: AbortSignal,
 ): Promise<boolean> {
   const appointmentId = plan.appointment?.id;
   if (!appointmentId) return false;
@@ -1010,7 +1264,7 @@ async function settleEndedPlan(
       committed = await withSerializableRetry(() =>
         prisma.$transaction(
           async (tx) => {
-            const sub = await tx.subscription.findUnique({
+            const sub = await tx.mentorship.findUnique({
               where: { id: plan.id },
               select: PLAN_SETTLE_SELECT,
             });
@@ -1022,7 +1276,8 @@ async function settleEndedPlan(
               throw new PlanWaiting();
             }
             // A session still SCHEDULED or parked for ops could yet count as
-            // delivered, and an open reschedule could still place one.
+            // delivered, a void whose verdict is unconfirmed could yet be overturned,
+            // and an open reschedule could still place one.
             const undecided = await tx.appointmentOccurrence.count({
               where: {
                 appointmentId,
@@ -1033,6 +1288,7 @@ async function settleEndedPlan(
                     deletedAt: null,
                   },
                   AWAITING_HUMAN,
+                  UNCONFIRMED_NEGATIVE_VOID,
                 ],
               },
             });
@@ -1042,13 +1298,18 @@ async function settleEndedPlan(
               select: { id: true },
             });
             if (openReschedule) throw new PlanWaiting();
+            // A frozen plan does not reach its end: the dispute's verdict
+            // either moves the end out or ends it here on a later run.
+            if (await bookingIsFrozen(tx, { appointmentId })) {
+              throw new PlanWaiting();
+            }
             // An approved session-count remedy whose refund is not live yet
             // would be paid again by this share; ops retries or voids it first.
             const unsentRemedy =
               await tx.supportFinancialRecommendation.findFirst({
                 where: {
                   payment: { appointmentId },
-                  approved: true,
+                  isApproved: true,
                   voidedAt: null,
                   sessionsRemoved: { not: null },
                   OR: [
@@ -1112,7 +1373,7 @@ async function settleEndedPlan(
       { bells: [committed.bell] },
       "settle-cancelled-sessions.plan-end",
     );
-    await driveMarkers(committed.markers, plan.id, result);
+    await driveMarkers(committed.markers, plan.id, result, signal);
     return true;
   });
 }
@@ -1144,7 +1405,7 @@ async function settlePlanPayments(
     },
     select: {
       id: true,
-      amount: true,
+      amountPaise: true,
       paymentIntent: true,
       ...REFUNDABLE_BALANCE_SELECT,
     },
@@ -1175,7 +1436,7 @@ async function settlePlanPayments(
         message: `Credit seat ${payment.id} needs a partial credit return`,
         context: {
           paymentId: payment.id,
-          subscriptionId: args.planId,
+          mentorshipId: args.planId,
           sessionsTotal: args.total,
           sessionsUnused: args.unused,
         },
@@ -1194,20 +1455,22 @@ async function settlePlanPayments(
   return markers;
 }
 
-/** Drives each committed marker; a failure stays for the retry sweep. */
+/** Drives each committed marker; a failure, or a marker left once the lease is lost, stays for the retry sweep. */
 async function driveMarkers(
   markers: RefundOwedMarker[],
   subscriptionId: string,
   result: SettleCancelledSessionsResult,
+  signal: AbortSignal,
 ): Promise<void> {
   for (const marker of markers) {
+    if (signal.aborted) return;
     const outcome = await driveRefundOwed(marker);
     if (outcome.kind === "refunded" || outcome.kind === "replayed") {
       result.refunded += 1;
     } else if (outcome.kind === "failed") {
       // The marker stays; the retry-auto-refunds sweep re-drives it.
       runFailures.add("settle-cancelled-sessions-plan-end", outcome.error, {
-        subscriptionId,
+        mentorshipId: subscriptionId,
         paymentId: marker.paymentId,
       });
     }
@@ -1218,9 +1481,9 @@ async function driveMarkers(
 async function stagePlanEndedBell(
   tx: Parameters<typeof stageBell>[0],
   subscriptionId: string,
-  sub: Prisma.SubscriptionGetPayload<{ select: typeof PLAN_SETTLE_SELECT }>,
+  sub: Prisma.MentorshipGetPayload<{ select: typeof PLAN_SETTLE_SELECT }>,
 ): Promise<StagedTrigger | null> {
-  const expert = sub.subscriptionPlan.consultantProfile.user;
+  const expert = sub.mentorshipPlan.expertProfile.user;
   const learner = sub.requestedBy.user;
   const organizationId = sub.appointment?.organizationId ?? null;
   return stageBell(tx, {
@@ -1231,7 +1494,7 @@ async function stagePlanEndedBell(
       appointmentType: "subscription",
       consultantName: expert.name ?? "Consultant",
       consulteeName: learner.name ?? "Client",
-      planTitle: sub.subscriptionPlan.title,
+      planTitle: sub.mentorshipPlan.title,
       dashboardUrl: notificationHref(organizationId, "appointments"),
     },
     dedupeKey: `plan-end:${subscriptionId}`,
@@ -1257,7 +1520,7 @@ export function planEndSettlement(
   total: number,
 ): { marker: RefundOwedMarker; review?: never } | { review: true } | null {
   if (unused <= 0 || total <= 0) return null;
-  if (payment.amount === 0 && isFreeCreditIntent(payment.paymentIntent)) {
+  if (payment.amountPaise === 0 && isFreeCreditIntent(payment.paymentIntent)) {
     if (unused < total) return { review: true };
     return {
       marker: {
@@ -1275,22 +1538,29 @@ export function planEndSettlement(
 /**
  * The pro-rata share of the undelivered sessions, less whatever this payment
  * already returned (an incident or goodwill refund paid some of them back).
+ * A dispute with no figure yet is left out: its figure nets the marker later.
  */
 export function planEndMarker(
   subscriptionId: string,
   payment: {
     id: string;
-    amount: number;
+    amountPaise: number;
     refunds: { amountPaise: number; status: string }[];
-    disputes: { amountPaise: number; status: string }[];
+    disputes: {
+      amountPaise: number;
+      status: string;
+      deductedAmountPaise: number | null;
+    }[];
   },
   unused: number,
   total: number,
 ): RefundOwedMarker | null {
   if (unused <= 0 || total <= 0) return null;
-  const balance = refundableBalancePaise(payment.amount, payment);
-  const returned = payment.amount - balance;
-  const share = Math.floor((payment.amount * Math.min(unused, total)) / total);
+  const balance = owedBalancePaise(payment.amountPaise, payment);
+  const returned = payment.amountPaise - balance;
+  const share = Math.floor(
+    (payment.amountPaise * Math.min(unused, total)) / total,
+  );
   const amountPaise = Math.min(share - returned, balance);
   if (amountPaise <= 0) return null;
   return {
@@ -1299,8 +1569,4 @@ export function planEndMarker(
     key: planEndRefundKey(subscriptionId, payment.id),
     reason: PLAN_END_REFUND_REASON,
   };
-}
-
-export async function disconnectDatabase(): Promise<void> {
-  await prisma.$disconnect();
 }

@@ -135,6 +135,8 @@ Admits an entitled participant to an existing Stream call and upserts the caller
 
 **Authentication:** Required (Better Auth session + DPDP `STREAM_DATA_PROCESSING` consent + active booking entitlement within `[startsAt - 15m, roomEndsAt + 30m]`, where the room end is the booked end plus any granted extension)
 
+**Rate Limit:** two limits, both failing open when Redis is unreachable. `meetingJoinLimiter` (10 per minute per user) runs inside `guardMeetingRoute` straight after authentication. `streamJoinLimiter` (1,500 per minute per IP) runs at the edge in `middleware.ts` as an abuse backstop only: the edge cannot validate a session, and the ceiling is sized so a cohort of up to 200 behind one NAT is not throttled together. Each attendee makes about five calls in the minute the room opens (page load, three lobby auto-retries in `MeetingLobbyGateCard`, the self-heal retry), so 1,000, plus headroom.
+
 **Response (Success - 200):**
 
 ```json
@@ -147,10 +149,10 @@ Admits an entitled participant to an existing Stream call and upserts the caller
 
 ### POST /api/meetings/[meetingId]/end
 
-Ends a Stream call for everyone (host-only). Calls `call.end()` on Stream inside `withStreamCircuitBreaker` and synchronously invokes `recordMeetingEndedSynchronously` (`lib/stream/session-handlers.ts`) using CAS (`where: { id: meeting.id, endedAt: meeting.endedAt }`):
+Ends a Stream call for everyone (host-only). Calls `call.end()` on Stream inside `withStreamCircuitBreaker` and synchronously invokes `recordMeetingEndedSynchronously` (`lib/stream/session-handlers.ts`) by compare-and-set on the call id and the end it read (`where: { id, streamCallId, endedAt, endedReason }`):
 
-- **Pre-Start Device Check (`endedAt < startsAt`)**: Classifies as `"ended_early"`, keeps `AppointmentOccurrence` scheduled (`SCHEDULED`), and immediately rotates `Meeting.streamCallId` to a fresh `occurrence-<uuid>-r<base36>` id, closing the old segment's open presence and attendance rows. `ended_early` is rejoinable, so the next join makes the provisioner build a clean room and clear the end stamp.
-- **Live Session Termination (`endedAt >= startsAt`)**: Stamps `endedAt = now`, `endedReason = "call_ended"`, and `isRecording = false`, closes the segment's open `MeetingPresence` intervals (`leftAt = endedAt`, `closedByEnd = true`) and `MeetingAttendance` (`lastLeftAt = endedAt`), and prevents unauthorized rejoin.
+- **Pre-Start Device Check (`endedAt < startsAt`)**: Classifies as `"ended_early"`, keeps `AppointmentOccurrence` scheduled (`SCHEDULED`), and immediately rotates `Meeting.streamCallId` to a fresh `occurrence-<uuid>-r<base36>` id; it writes no attendance. `ended_early` is rejoinable, so the next join makes the provisioner build a clean room and clear the end stamp.
+- **Live Session Termination (`endedAt >= startsAt`)**: Stamps `endedAt = now`, `endedReason = "call_ended"`, and `isRecording = false` by compare-and-set on the call id and the end it read, and prevents unauthorized rejoin. It writes no attendance.
 - **Deliberate-End Guard**: `recordMeetingEndedSynchronously` returns `{ kind: "not_found" | "already_ended" | "recorded" }` and never overwrites a deliberate end (`recordedEndHolds`, driven by `END_REASON_POLICY`). `already_ended` still answers `200`.
 - **Error Propagation**: Returns HTTP `404` with `code: "MEETING_NOT_FOUND"` when no `Meeting` matched the call, HTTP `503` if Stream's circuit breaker is open, and HTTP `500` (never a false `200 OK`) if database state persistence throws an unexpected error.
 - **Rate Limit**: `meetingControlLimiter` (10 per minute per user, shared with `extend`, `reopen` and `live`; `stage` uses its own 60 per minute `meetingStageLimiter`) is applied by `guardMeetingRoute` after authentication and answers `429` with `code: "RATE_LIMITED"`. `applyRateLimit` fails open when Redis errors.
@@ -504,7 +506,7 @@ console.log(result);
       "name": "Johnny Smith",
       "email": "johnny@example.com",
       "image": null,
-      "role": "CONSULTEE"
+      "role": "LEARNER"
     }
   ]
 }
@@ -539,7 +541,7 @@ const result = await response.json();
       "name": "Janet Brown",
       "email": "janet@example.com",
       "image": null,
-      "role": "CONSULTEE",
+      "role": "LEARNER",
       "hasRelationship": false
     }
   ]
@@ -614,8 +616,8 @@ Provides comprehensive debugging information about a user's Stream Chat connecti
     name: string | null,
     email: string,
     role: string,
-    consultantProfileId: string | null,
-    consulteeProfileId: string | null
+    expertProfileId: string | null,
+    learnerProfileId: string | null
   },
   channels: Array<{
     id: string,
@@ -702,8 +704,8 @@ console.log(result);
     "name": "John Doe",
     "email": "john@example.com",
     "role": "CONSULTANT",
-    "consultantProfileId": "consultant-456",
-    "consulteeProfileId": null
+    "expertProfileId": "consultant-456",
+    "learnerProfileId": null
   },
   "channels": [
     {

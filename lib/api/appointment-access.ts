@@ -15,11 +15,13 @@ import type { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth-server";
 import { isPrivileged } from "@/lib/auth-helpers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
+import { managesGroupPlanAsNamedExpert } from "@/lib/enterprise/membership-guards";
 import prisma from "@/lib/prisma";
 import {
   readAppointmentDetail,
   canAccessAppointment,
   scopeAppointmentDetail,
+  viewerMayWithdrawReschedule,
   type TAppointmentDetail,
 } from "@/lib/data/appointment-detail";
 import { supportError } from "@/lib/api/support-http";
@@ -33,7 +35,7 @@ export type CodedAuthz = {
 };
 
 /** Org-party success — METADATA ONLY. `detail` is deliberately absent: the
- *  full appointment graph (recordings, payment, participants, sibling slots)
+ *  full appointment graph (recordings, payments, participants, sibling slots)
  *  must never be reachable through an org operator's grant (ADR 20), not even
  *  by a future consumer's convenience. */
 export type PartyAuthz = {
@@ -80,12 +82,24 @@ export async function authorizeAppointment(
   // Staff who are also on the roster keep the whole view: privilege is
   // decided here, not by which branch admitted them.
   const privileged = isPrivileged(session.user.role);
+  // What the caller reads of a group booking's seats and money.
+  const scoped = async (asPrivileged: boolean) =>
+    scopeAppointmentDetail(detail, {
+      userId: session.user.id,
+      privileged: asPrivileged,
+      managesGroupPlan: await managesGroupPlanAsNamedExpert(
+        prisma,
+        detail.appointment,
+        session.user.id,
+      ),
+      mayWithdrawReschedule: await viewerMayWithdrawReschedule(detail, session),
+    });
   if (canAccessAppointment(session.user.id, detail)) {
     return {
       userId: session.user.id,
       isOrgParty: false,
       organizationId: await seatOrg(),
-      detail: scopeAppointmentDetail(detail, session.user.id, privileged),
+      detail: await scoped(privileged),
     };
   }
   if (privileged) {
@@ -103,13 +117,13 @@ export async function authorizeAppointment(
   // reads only the payer's own conversation; group payments stay scoped.
   if (
     orgParty &&
-    detail.appointment.payment.some((p) => p.userId === session.user.id)
+    detail.appointment.payments.some((p) => p.userId === session.user.id)
   ) {
     return {
       userId: session.user.id,
       isOrgParty: false,
       organizationId: await seatOrg(),
-      detail: scopeAppointmentDetail(detail, session.user.id, false),
+      detail: await scoped(false),
     };
   }
   // #support-hub — org-party branch. Grants the operator their OWN thread on
@@ -118,7 +132,7 @@ export async function authorizeAppointment(
   // surface may take this branch — and the grant returns no session content.
   if (orgParty) {
     if (hostOrganizationId) {
-      const membership = await prisma.membership.findFirst({
+      const membership = await prisma.orgMembership.findFirst({
         where: {
           userId: session.user.id,
           organizationId: hostOrganizationId,
@@ -130,7 +144,7 @@ export async function authorizeAppointment(
       // (readable org, and unpaid, org-funded or on its plan), not the tag alone.
       if (
         membership &&
-        hasOrgPermission(membership.role, "operations.read") &&
+        hasOrgPermission(membership, "operations.read") &&
         (await prisma.appointment.count({
           where: {
             id: appointmentId,

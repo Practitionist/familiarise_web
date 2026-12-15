@@ -50,7 +50,7 @@ export async function POST(request: Request, { params }: RouteContext) {
         const latestLearner = await tx.appointmentDocument.findFirst({
           where: {
             deletedAt: null,
-            uploadedByRole: "CONSULTEE",
+            uploadedByRole: "LEARNER",
             OR: [{ id: threadRootId }, { rootDocumentId: threadRootId }],
           },
           orderBy: { versionNo: "desc" },
@@ -65,7 +65,7 @@ export async function POST(request: Request, { params }: RouteContext) {
           where: {
             id: threadRootId,
             deletedAt: null,
-            uploadedByRole: "CONSULTEE",
+            uploadedByRole: "LEARNER",
             removalRequestedAt: null,
           },
           data: { removalRequestedAt: at },

@@ -46,19 +46,36 @@ jest.mock("../../lib/support/create-ticket", () => ({
   createSupportTicket: jest.fn(async () => ({ id: "ticket-1" })),
 }));
 
-// The detector corroborates against Stream before moving money; one distinct
-// participant is Stream agreeing that only the consultee was there.
-jest.mock("../../lib/stream/call-presence", () => ({
+// The detector moves money only on Stream's settled record; this is what it stored.
+const settlement: {
+  current: Awaited<
+    ReturnType<
+      typeof import("../../lib/meetings/settle-attendance").settleOccurrenceAttendance
+    >
+  >;
+} = { current: { kind: "settled", intervals: [] } };
+jest.mock("../../lib/meetings/settle-attendance", () => ({
+  ...jest.requireActual("../../lib/meetings/settle-attendance"),
+  settleOccurrenceAttendance: jest.fn(async () => settlement.current),
+}));
+
+const reportStandingFinding = jest.fn(async (..._args: unknown[]) => true);
+// The proposed-verdict notices are rendered and staged with the proposal; this suite judges only who writes it.
+jest.mock("../../lib/booking/outcome-notices", () => ({
+  prepareProposedOutcomeNotices: jest.fn(async () => null),
+  stageOutcomeNotices: jest.fn(async () => ({ bells: [], emails: [] })),
+}));
+jest.mock("../../lib/novu/stage-then-attempt", () => ({
+  flushNotificationsAfter: jest.fn(async () => undefined),
+}));
+jest.mock("../../lib/observability/standing-finding", () => ({
   __esModule: true,
-  getCallPresenceEvidence: jest.fn(async () => ({
-    unique: 1,
-    maxConcurrent: 1,
-  })),
+  reportStandingFinding: (...a: unknown[]) => reportStandingFinding(...a),
 }));
 
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   __esModule: true,
-  withCronLock: (_key: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
   LONG_JOB_TTL_MS: 35 * 60 * 1000,
 }));
 
@@ -75,7 +92,7 @@ jest.mock("../../lib/prisma", () => {
     },
     webinar: { findMany: jest.fn(), updateMany: jest.fn() },
     class: { findMany: jest.fn(), updateMany: jest.fn() },
-    subscription: { findMany: jest.fn(), updateMany: jest.fn() },
+    mentorship: { findMany: jest.fn(), updateMany: jest.fn() },
     trial: { findMany: jest.fn() },
     // #1583 A-P0-05 — the no-show release now runs through
     // transitionOccurrenceCompletion (pre-read + updateManyAndReturn).
@@ -93,6 +110,9 @@ jest.mock("../../lib/prisma", () => {
     systemEvent: { create: jest.fn(async () => ({})) },
     // The claim stamps the owed refund; the drive clears it by CAS.
     payment: { updateMany: async () => ({ count: 1 }) },
+    // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
+    expertEarnings: { findMany: async () => [] },
+    organizationEarnings: { findMany: async () => [] },
     refund: { findUnique: async () => null },
     $disconnect: jest.fn(),
   };
@@ -106,12 +126,11 @@ import { detectConsultantNoShows } from "../../scripts/appointments/detect-consu
 import {
   NO_SHOW_GRACE_MINUTES,
   NO_SHOW_HANDOFF_MINUTES,
-  classifyConsultantAttendance,
   isPastNoShowHandoff,
 } from "../../lib/booking/attendance";
 
 const CONSULTANT = "user-consultant";
-const CONSULTEE = "user-consultee";
+const LEARNER = "user-consultee";
 const HOURLY_MINUTES = 60;
 
 const db = prisma as unknown as Record<string, Record<string, jest.Mock>> & {
@@ -123,29 +142,37 @@ function minutesAgo(minutes: number): Date {
 }
 
 /**
- * A past, paid consultation; `attendees` is who has a MeetingAttendance row and
- * `completionStatus` is what the #1569 slot pass decided for its session.
+ * A past, paid consultation; `attendees` is who Stream's settled record shows
+ * and `completionStatus` is what the slot pass decided for its session.
  */
 function consultation(
   endedMinutesAgo: number,
   attendees: string[],
   completionStatus = "SCHEDULED",
 ) {
+  settlement.current = {
+    kind: "settled",
+    intervals: attendees.map((userId) => ({
+      userId,
+      joinedAt: minutesAgo(endedMinutesAgo + 60),
+      leftAt: minutesAgo(endedMinutesAgo),
+    })),
+  };
   return {
     id: "cons-1",
     status: "APPROVED",
     consultationPlan: {
       title: "Career strategy",
-      consultantProfile: { userId: CONSULTANT, user: { name: "Consultant" } },
+      expertProfile: { userId: CONSULTANT, user: { name: "Consultant" } },
     },
-    requestedBy: { userId: CONSULTEE, user: { name: "Consultee" } },
+    requestedBy: { userId: LEARNER, user: { name: "Consultee" } },
     appointment: {
       id: "apt-1",
       organizationId: null,
-      payment: [
+      payments: [
         {
           id: "pay-1",
-          amount: 150000,
+          amountPaise: 150000,
           currency: "INR",
           paymentStatus: "SUCCEEDED",
         },
@@ -159,16 +186,13 @@ function consultation(
           outcome: null,
           isTentative: false,
           deletedAt: null,
-          presences: attendees.map((userId) => ({
-            userId,
-            joinedAt: minutesAgo(endedMinutesAgo + 60),
-            leftAt: minutesAgo(endedMinutesAgo),
-          })),
           meeting: {
+            id: "meeting-1",
             streamCallId: "call-1",
+            extendedSeconds: 0,
+            attendanceSettledAt: null,
             endedAt: minutesAgo(endedMinutesAgo),
-            endedReason: "call_ended",
-            attendances: attendees.map((userId) => ({ userId })),
+            endedReason: "CALL_ENDED",
           },
         },
       ],
@@ -182,7 +206,7 @@ beforeEach(() => {
     "consultation",
     "webinar",
     "class",
-    "subscription",
+    "mentorship",
     "trial",
     "appointmentOccurrence",
   ]) {
@@ -208,7 +232,7 @@ beforeEach(() => {
 
 describe("#1504 the two hourly jobs partition past consultations", () => {
   it("auto-complete leaves an unattended consultation inside the grace window to the detector", async () => {
-    db.consultation.findMany.mockResolvedValue([consultation(90, [CONSULTEE])]);
+    db.consultation.findMany.mockResolvedValue([consultation(90, [LEARNER])]);
 
     const result = await autoCompleteAppointments();
 
@@ -216,42 +240,42 @@ describe("#1504 the two hourly jobs partition past consultations", () => {
     expect(db.consultation.updateMany).not.toHaveBeenCalled();
   });
 
-  it("the detector then cancels and refunds it once it is past the grace window", async () => {
+  it("the detector then proposes it, parked UNVERIFIED, once it is past the grace window", async () => {
     db.consultation.findMany.mockResolvedValue([
-      consultation(NO_SHOW_GRACE_MINUTES + 30, [CONSULTEE]),
+      consultation(NO_SHOW_GRACE_MINUTES + 30, [LEARNER]),
     ]);
 
     const result = await detectConsultantNoShows();
 
     expect(result.detected).toBe(1);
-    expect(result.refunded).toBe(1);
-    expect(refundBookingPayment).toHaveBeenCalledWith(
-      expect.objectContaining({ paymentId: "pay-1" }),
-    );
-    expect(db.consultation.updateMany).toHaveBeenCalledWith(
+    expect(db.appointmentOccurrence.updateManyAndReturn).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ status: "CANCELLED" }),
+        data: expect.objectContaining({
+          completionStatus: "UNVERIFIED",
+          outcome: "HOST_ABSENT",
+        }),
       }),
     );
+    expect(refundBookingPayment).not.toHaveBeenCalled();
+    expect(db.consultation.updateMany).not.toHaveBeenCalled();
   });
 
-  it("the detector rolls the claim back when no live occurrence is left to take", async () => {
-    // A concurrent writer took the sessions first: the occurrence CAS moves
-    // zero rows, the parent cancel must not commit, and no refund is issued.
+  it("the detector proposes nothing when no live occurrence is left to take", async () => {
+    // A concurrent writer took the session first: the proposal's CAS moves zero rows.
     db.consultation.findMany.mockResolvedValue([
-      consultation(NO_SHOW_GRACE_MINUTES + 30, [CONSULTEE]),
+      consultation(NO_SHOW_GRACE_MINUTES + 30, [LEARNER]),
     ]);
     db.appointmentOccurrence.updateManyAndReturn.mockResolvedValue([]);
 
     const result = await detectConsultantNoShows();
 
-    expect(result.refunded).toBe(0);
+    expect(result.detected).toBe(0);
     expect(refundBookingPayment).not.toHaveBeenCalled();
   });
 
   it("auto-complete still completes a consultation the consultant attended", async () => {
     db.consultation.findMany.mockResolvedValue([
-      consultation(90, [CONSULTEE, CONSULTANT], "COMPLETED"),
+      consultation(90, [LEARNER, CONSULTANT], "COMPLETED"),
     ]);
 
     const result = await autoCompleteAppointments();
@@ -269,7 +293,7 @@ describe("#1504 the two hourly jobs partition past consultations", () => {
     // cancelled the booking (which removes it from this cohort) or decided not
     // to, and a booking neither job will claim must not exist.
     db.consultation.findMany.mockResolvedValue([
-      consultation(NO_SHOW_HANDOFF_MINUTES + 10, [CONSULTEE], "UNVERIFIED"),
+      consultation(NO_SHOW_HANDOFF_MINUTES + 10, [LEARNER], "UNVERIFIED"),
     ]);
 
     const result = await autoCompleteAppointments();
@@ -287,21 +311,21 @@ describe("#1504 the two hourly jobs partition past consultations", () => {
       isTentative: false,
       deletedAt: null,
     }));
-    db.subscription.findMany.mockResolvedValue([
+    db.mentorship.findMany.mockResolvedValue([
       {
         id: "sub-1",
         status: "APPROVED",
         sessionsTotal: 12,
         schedulingPeriodStartsAt: minutesAgo(6 * 24 * 60),
         schedulingTimezone: "UTC",
-        subscriptionPlan: {
+        mentorshipPlan: {
           title: "Intensive",
           totalSessions: 12,
           sessionsPerWeek: 4,
           durationInMonths: 3,
-          consultantProfile: { userId: CONSULTANT, user: { name: "C" } },
+          expertProfile: { userId: CONSULTANT, user: { name: "C" } },
         },
-        requestedBy: { userId: CONSULTEE, user: { name: "B" } },
+        requestedBy: { userId: LEARNER, user: { name: "B" } },
         appointment: {
           id: "apt-sub",
           organizationId: null,
@@ -313,7 +337,7 @@ describe("#1504 the two hourly jobs partition past consultations", () => {
     const result = await autoCompleteAppointments();
 
     expect(result.subscriptionsCompleted).toBe(0);
-    expect(db.subscription.updateMany).not.toHaveBeenCalled();
+    expect(db.mentorship.updateMany).not.toHaveBeenCalled();
   });
 
   it("pauses the handoff clock while maintenance holds the detector (#1746 B)", () => {
@@ -329,32 +353,28 @@ describe("#1504 the two hourly jobs partition past consultations", () => {
     ).toBeGreaterThanOrEqual(HOURLY_MINUTES);
   });
 
-  it("classifies the three shapes the two jobs divide the world into", () => {
-    const parties = {
-      consultantUserId: CONSULTANT,
-      consulteeUserId: CONSULTEE,
-    };
-    const slots = (attendees: string[]) => [
-      {
-        meeting: {
-          attendances: attendees.map((userId) => ({ userId })),
-        },
-      },
-    ];
+  it.each([
+    { kind: "not-final" },
+    { kind: "unavailable", throttled: false },
+    { kind: "expired" },
+    { kind: "too-early" },
+  ] as const)(
+    "the detector neither refunds nor strikes while Stream's record is $kind",
+    async (unsettled) => {
+      db.consultation.findMany.mockResolvedValue([
+        consultation(NO_SHOW_GRACE_MINUTES + 30, [LEARNER]),
+      ]);
+      settlement.current = unsettled;
 
-    expect(classifyConsultantAttendance(slots([CONSULTANT]), parties)).toBe(
-      "consultant-attended",
-    );
-    expect(classifyConsultantAttendance(slots([CONSULTEE]), parties)).toBe(
-      "consultant-absent",
-    );
-    // Nobody joined, and no session at all: the detector raises a ticket for the
-    // first and cannot see the second, so auto-complete keeps both.
-    expect(classifyConsultantAttendance(slots([]), parties)).toBe(
-      "inconclusive",
-    );
-    expect(classifyConsultantAttendance([{ meeting: null }], parties)).toBe(
-      "inconclusive",
-    );
-  });
+      const result = await detectConsultantNoShows();
+
+      expect(result).toMatchObject({ detected: 0, unsettled: 1 });
+      expect(refundBookingPayment).not.toHaveBeenCalled();
+      expect(db.consultation.updateMany).not.toHaveBeenCalled();
+      expect(db.systemEvent.create).not.toHaveBeenCalled();
+      expect(reportStandingFinding).toHaveBeenCalledWith(
+        expect.objectContaining({ ids: ["cons-1"] }),
+      );
+    },
+  );
 });

@@ -7,8 +7,8 @@
  */
 
 const tx = {
-  consultantProfile: { findUnique: jest.fn(), updateMany: jest.fn() },
-  consultantProfileVerification: {
+  expertProfile: { findUnique: jest.fn(), updateMany: jest.fn() },
+  expertProfileVerification: {
     findFirst: jest.fn(),
     updateMany: jest.fn(),
     create: jest.fn(),
@@ -35,23 +35,23 @@ import { submitVerificationRequest } from "../../lib/verification/submit-request
 
 const base = {
   userId: "u1",
-  consultantProfileId: "cp1",
+  expertProfileId: "cp1",
   documentIds: ["d1", "d2"],
   carryOver: false,
 };
 
 function primeHappyPath() {
-  tx.consultantProfile.findUnique.mockResolvedValue({
+  tx.expertProfile.findUnique.mockResolvedValue({
     userId: "u1",
     verificationStatus: "PENDING_VERIFICATION",
   });
-  tx.consultantProfile.updateMany.mockResolvedValue({ count: 1 });
-  tx.consultantProfileVerification.findFirst
+  tx.expertProfile.updateMany.mockResolvedValue({ count: 1 });
+  tx.expertProfileVerification.findFirst
     .mockResolvedValueOnce({ id: "open1" }) // the open row to supersede
     .mockResolvedValueOnce(null); // last decision (for the round count)
-  tx.consultantProfileVerification.updateMany.mockResolvedValue({ count: 1 });
-  tx.consultantProfileVerification.count.mockResolvedValue(0);
-  tx.consultantProfileVerification.create.mockResolvedValue({ id: "new1" });
+  tx.expertProfileVerification.updateMany.mockResolvedValue({ count: 1 });
+  tx.expertProfileVerification.count.mockResolvedValue(0);
+  tx.expertProfileVerification.create.mockResolvedValue({ id: "new1" });
   tx.profileVerificationDocument.updateMany.mockResolvedValue({ count: 2 });
   tx.profileVerificationDocument.count.mockResolvedValue(2);
 }
@@ -73,7 +73,7 @@ describe("submitVerificationRequest", () => {
       documentCount: 2,
       round: 1,
     });
-    expect(tx.consultantProfile.updateMany).toHaveBeenCalledWith({
+    expect(tx.expertProfile.updateMany).toHaveBeenCalledWith({
       where: {
         id: "cp1",
         verificationStatus: { in: ["PENDING_VERIFICATION", "REJECTED"] },
@@ -93,14 +93,14 @@ describe("submitVerificationRequest", () => {
 
   it("loses the CAS when a submission is already under review", async () => {
     primeHappyPath();
-    tx.consultantProfile.findUnique.mockResolvedValue({
+    tx.expertProfile.findUnique.mockResolvedValue({
       userId: "u1",
       verificationStatus: "UNDER_REVIEW",
     });
-    tx.consultantProfile.updateMany.mockResolvedValue({ count: 0 });
+    tx.expertProfile.updateMany.mockResolvedValue({ count: 0 });
     const outcome = await submitVerificationRequest(base);
     expect(outcome).toMatchObject({ ok: false, code: "NOT_SUBMITTABLE" });
-    expect(tx.consultantProfileVerification.create).not.toHaveBeenCalled();
+    expect(tx.expertProfileVerification.create).not.toHaveBeenCalled();
   });
 
   it("refuses when a document is not the caller's or already linked (#1224)", async () => {
@@ -143,7 +143,7 @@ describe("submitVerificationRequest", () => {
 
   it("refuses a profile that is not the caller's", async () => {
     primeHappyPath();
-    tx.consultantProfile.findUnique.mockResolvedValue({
+    tx.expertProfile.findUnique.mockResolvedValue({
       userId: "someone-else",
       verificationStatus: "PENDING_VERIFICATION",
     });

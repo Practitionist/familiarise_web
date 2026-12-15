@@ -11,7 +11,7 @@ export default async function HelpLayout({
   const { consultantId } = await params;
   const { user } = await requireOnboarded();
   if (
-    user.consultantProfileId !== consultantId &&
+    user.expertProfileId !== consultantId &&
     user.role !== "ADMIN" &&
     user.role !== "STAFF"
   )

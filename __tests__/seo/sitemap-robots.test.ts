@@ -3,11 +3,46 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 
+const mockListIndexablePlans = jest.fn();
+jest.mock("@/lib/data/indexable-plans", () => ({
+  listIndexableEventPlanIds: (...args: unknown[]) =>
+    mockListIndexablePlans(...args),
+}));
+const mockListIndexableExperts = jest.fn();
+const mockListIndexableDomains = jest.fn();
+jest.mock("@/lib/data/indexable-experts", () => ({
+  listIndexableExpertIds: (...args: unknown[]) =>
+    mockListIndexableExperts(...args),
+  listIndexableDomainNames: (...args: unknown[]) =>
+    mockListIndexableDomains(...args),
+}));
+const mockListProductTopics = jest.fn();
+jest.mock("@/lib/data/digital-products-public", () => ({
+  listProductTopics: (...args: unknown[]) => mockListProductTopics(...args),
+}));
+const mockReportSentryError = jest.fn();
+jest.mock("@/lib/observability/report", () => ({
+  reportSentryError: (...args: unknown[]) => mockReportSentryError(...args),
+}));
+
 import sitemap from "@/app/sitemap";
 import robots from "@/app/robots";
 import { metadata as blogMetadata } from "@/app/blog/layout";
 
-const entries = sitemap();
+let entries: Awaited<ReturnType<typeof sitemap>>;
+beforeAll(async () => {
+  mockListProductTopics.mockResolvedValue([
+    { id: "d1", name: "Technology", count: 3 },
+    { id: "d2", name: "Creative Arts", count: 1 },
+  ]);
+  mockListIndexableExperts.mockResolvedValue(["c-1", "c-2"]);
+  mockListIndexableDomains.mockResolvedValue(["Technology", "Creative Arts"]);
+  mockListIndexablePlans.mockResolvedValue({
+    webinarPlanIds: ["wp-1", "wp-2"],
+    classPlanIds: ["cp-1"],
+  });
+  entries = await sitemap();
+});
 const pathnameOf = (url: string) => new URL(url).pathname;
 
 const segmentsOf = (pathname: string) =>
@@ -60,6 +95,66 @@ describe("sitemap", () => {
     expect(new Set(urls).size).toBe(urls.length);
   });
 
+  it("lists the webinar and class plans on sale, each once", () => {
+    const pathnames = entries.map((entry) => pathnameOf(entry.url));
+    expect(
+      pathnames.filter((p) => p.startsWith("/explore/programs/plans/")),
+    ).toEqual([
+      "/explore/programs/plans/webinars/wp-1",
+      "/explore/programs/plans/webinars/wp-2",
+      "/explore/programs/plans/classes/cp-1",
+    ]);
+  });
+
+  it("lists each verified expert profile once", () => {
+    const pathnames = entries.map((entry) => pathnameOf(entry.url));
+    expect(
+      pathnames.filter((p) => /^\/explore\/experts\/[^/]+$/.test(p)),
+    ).toEqual(["/explore/experts/c-1", "/explore/experts/c-2"]);
+  });
+
+  it("lists a category page per field that has experts", () => {
+    const pathnames = entries.map((entry) => pathnameOf(entry.url));
+    expect(pathnames).toEqual(
+      expect.arrayContaining([
+        "/explore/experts/c/technology",
+        "/explore/experts/c/creative-arts",
+      ]),
+    );
+  });
+
+  it("lists a products page per field that has products on sale", () => {
+    const pathnames = entries.map((entry) => pathnameOf(entry.url));
+    expect(pathnames).toEqual(
+      expect.arrayContaining([
+        "/explore/products/c/technology",
+        "/explore/products/c/creative-arts",
+      ]),
+    );
+  });
+
+  it("keeps the static routes and reports once when the expert query fails", async () => {
+    mockReportSentryError.mockClear();
+    mockListIndexableExperts.mockRejectedValueOnce(new Error("db down"));
+    const degraded = await sitemap();
+    const pathnames = degraded.map((entry) => pathnameOf(entry.url));
+    expect(pathnames).toContain("/explore/experts");
+    expect(pathnames).not.toContain("/explore/experts/c-1");
+    expect(mockReportSentryError).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the static routes and reports once when the plan query fails", async () => {
+    mockReportSentryError.mockClear();
+    mockListIndexablePlans.mockRejectedValueOnce(new Error("db down"));
+    const degraded = await sitemap();
+    const pathnames = degraded.map((entry) => pathnameOf(entry.url));
+    expect(pathnames).toContain("/explore/programs");
+    expect(
+      pathnames.some((p) => p.startsWith("/explore/programs/plans/")),
+    ).toBe(false);
+    expect(mockReportSentryError).toHaveBeenCalledTimes(1);
+  });
+
   it("includes every public marketing and help route", () => {
     const pathnames = new Set(entries.map((entry) => pathnameOf(entry.url)));
     const required = [
@@ -72,6 +167,10 @@ describe("sitemap", () => {
       "/enterprise",
       "/enterprise/team-training",
       "/enterprise/corporate-mentorship",
+      "/enterprise/demo",
+      "/enterprise/funding",
+      "/enterprise/institutions",
+      "/enterprise/security",
       "/use-cases/mentorship",
       "/use-cases/early-career",
       "/use-cases/college-students",
@@ -185,35 +284,22 @@ describe("placeholder pages and outbound links", () => {
     expect(blogMetadata.robots).toEqual({ index: false, follow: false });
   });
 
-  it("encodes every domain query value", () => {
-    const files = {
-      "components/Footer.tsx": [
-        'encodeURIComponent("Creative Arts")',
-        'encodeURIComponent("Personal Development")',
-      ],
-      "components/Navbar.tsx": [
-        'encodeURIComponent("Creative Arts")',
-        'encodeURIComponent("Personal Development")',
-      ],
-      "components/home/CategoriesSection.tsx": [
-        "encodeURIComponent(category.name.toLowerCase())",
-      ],
-    };
-
-    for (const [file, expected] of Object.entries(files)) {
-      const source = readFileSync(path.join(process.cwd(), file), "utf8");
-      for (const snippet of expected) {
-        expect(source).toContain(snippet);
-      }
-
-      const domainLines = source
-        .split("\n")
-        .filter((line) => line.includes("?domain="));
-
-      expect(domainLines.length).toBeGreaterThan(0);
-      for (const line of domainLines) {
-        expect(line).not.toMatch(/\?domain=[^"'`\n]*\s/);
-      }
+  it("links fields through their category pages, never a name in a query string", () => {
+    const read = (file: string) =>
+      readFileSync(path.join(process.cwd(), file), "utf8");
+    // The navbar chips and the landing field tiles link fields; the footer has none.
+    for (const file of [
+      "lib/navigation/public-nav.ts",
+      "components/home/CategoriesSection.tsx",
+    ]) {
+      expect(read(file)).toContain("domainPath(");
+    }
+    for (const file of [
+      "components/Footer.tsx",
+      "lib/navigation/public-nav.ts",
+      "components/home/CategoriesSection.tsx",
+    ]) {
+      expect(read(file)).not.toContain("?domain=");
     }
   });
 

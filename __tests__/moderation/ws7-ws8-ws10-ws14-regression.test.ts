@@ -30,6 +30,7 @@ const mockDispute = {
   findUnique: jest.fn(),
   findMany: jest.fn(),
   count: jest.fn(),
+  groupBy: jest.fn(),
 };
 const mockAppointment = {
   findMany: jest.fn(),
@@ -44,7 +45,7 @@ const mockTransaction = jest.fn();
 
 const mockGetSession = jest.fn();
 const mockRequireApiAuth = jest.fn();
-const mockRequirePrivilegedAuth = jest.fn();
+const mockRequireBackofficeSurface = jest.fn();
 const mockApplyRateLimit = jest.fn().mockResolvedValue(null);
 const mockPurgeReviewSurfaces = jest.fn();
 const mockAllocateTicketReference = jest.fn();
@@ -56,10 +57,10 @@ jest.mock("../../lib/prisma", () => ({
     get moderationReport() {
       return mockModerationReport;
     },
-    get consultantReview() {
+    get expertReview() {
       return mockConsultantReview;
     },
-    get membership() {
+    get orgMembership() {
       return mockMembership;
     },
     get user() {
@@ -77,6 +78,8 @@ jest.mock("../../lib/prisma", () => ({
     get supportCase() {
       return mockSupportCase;
     },
+    // No ended room is waiting for Stream's record.
+    meeting: { findMany: async () => [] },
     $transaction: (...args: unknown[]) => mockTransaction(...args),
   },
 }));
@@ -90,8 +93,8 @@ jest.mock("../../lib/auth-helpers", () => {
   return {
     ...actual,
     requireApiAuth: (...args: unknown[]) => mockRequireApiAuth(...args),
-    requirePrivilegedAuth: (...args: unknown[]) =>
-      mockRequirePrivilegedAuth(...args),
+    requireBackofficeSurface: (...args: unknown[]) =>
+      mockRequireBackofficeSurface(...args),
   };
 });
 
@@ -144,6 +147,73 @@ import {
 } from "../../app/api/user/reviews/[id]/route";
 import { GET as getReviewableSessionsRoute } from "../../app/api/user/reviews/reviewable-sessions/route";
 
+/** A dispute row as the route's select returns it, for one booked session. */
+const disputeRow = (occurrence: Record<string, unknown>) => ({
+  id: "0193a8b2-0000-7000-8000-0000000000f6",
+  disputeId: "rzp_disp_1",
+  amountPaise: 150000,
+  currency: "INR",
+  status: "NEEDS_RESPONSE",
+  reason: "Service not rendered",
+  paymentGateway: "RAZORPAY",
+  paymentId: "pay-1",
+  dueAt: new Date("2026-10-12T00:00:00Z"),
+  isChargeRefundable: true,
+  evidence: null,
+  evidenceSubmittedAt: null,
+  createdAt: new Date("2026-10-10T00:00:00Z"),
+  updatedAt: new Date("2026-10-10T00:00:00Z"),
+  payment: {
+    id: "pay-1",
+    paymentIntent: "pi_1",
+    paymentStatus: "SUCCEEDED",
+    amountPaise: 150000,
+    currency: "INR",
+    paymentMethod: "CARD",
+    createdAt: new Date("2026-10-01T09:00:00Z"),
+    user: { id: "user-1", name: "Customer One", email: "c1@example.com" },
+    appointment: {
+      id: "appt-1",
+      appointmentType: "CONSULTATION",
+      createdAt: new Date("2026-10-01T09:00:00Z"),
+      occurrences: [occurrence],
+      supportThreads: [],
+      supportCases: [
+        {
+          id: "case-1",
+          status: "OPEN",
+          category: "billing",
+          referenceNumber: "FAM-2026-000001",
+          priority: "HIGH",
+          createdAt: new Date("2026-10-02T09:00:00Z"),
+        },
+      ],
+    },
+  },
+});
+
+/** GET the dispute detail route for that row. */
+async function getDispute(occurrence: Record<string, unknown>) {
+  mockDispute.findUnique.mockResolvedValue(disputeRow(occurrence));
+  const req = new NextRequest(
+    "http://localhost/api/admin/disputes/0193a8b2-0000-7000-8000-0000000000f6",
+  );
+  return getAdminDisputeRoute(req, {
+    params: Promise.resolve({
+      disputeId: "0193a8b2-0000-7000-8000-0000000000f6",
+    }),
+  });
+}
+
+const PAST_SESSION = {
+  id: "occ-1",
+  startsAt: new Date("2026-10-01T10:00:00Z"),
+  endsAt: new Date("2026-10-01T11:00:00Z"),
+  completionStatus: "UNVERIFIED",
+  outcome: null,
+  presences: [],
+};
+
 describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -152,9 +222,9 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       async (fn: (tx: Record<string, unknown>) => Promise<unknown>) =>
         fn({
           moderationReport: mockModerationReport,
-          consultantReview: mockConsultantReview,
+          expertReview: mockConsultantReview,
           moderationAction: { create: jest.fn() },
-          consultantProfile: { update: jest.fn() },
+          expertProfile: { update: jest.fn() },
           user: mockUser,
           supportTicket: mockSupportTicket,
           supportCase: mockSupportCase,
@@ -208,12 +278,12 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
   });
 
   test("PATCH /api/staff/moderation/reports/[reportId] rejects terminal status writes", async () => {
-    mockRequirePrivilegedAuth.mockResolvedValue({
+    mockRequireBackofficeSurface.mockResolvedValue({
       session: { user: { id: "staff-1", role: "STAFF" } },
     });
 
     const req = new NextRequest(
-      "http://localhost/api/staff/moderation/reports/rep-1",
+      "http://localhost/api/staff/moderation/reports/0193a8b2-0000-7000-8000-0000000000f2",
       {
         method: "PATCH",
         headers: { "content-type": "application/json" },
@@ -225,14 +295,16 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       },
     );
     const res = await patchReportRoute(req, {
-      params: Promise.resolve({ reportId: "rep-1" }),
+      params: Promise.resolve({
+        reportId: "0193a8b2-0000-7000-8000-0000000000f2",
+      }),
     });
     expect(res.status).toBe(400);
   });
 
   test("POST /api/report enforces consultant or host OWNER/MAINTAINER gate on reviews and gives each reporter their own receipt", async () => {
     mockGetSession.mockResolvedValue({
-      user: { id: "outsider-user", role: "CONSULTEE" },
+      user: { id: "outsider-user", role: "LEARNER" },
     });
     mockConsultantReview.findFirst.mockResolvedValue({
       id: "rev-1",
@@ -240,8 +312,8 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       reviewDescription: "Unfair review",
       rating: 1,
       appointment: { organizationId: "org-1" },
-      consultantProfile: { userId: "consultant-user" },
-      consulteeProfile: { userId: "reviewer-user" },
+      expertProfile: { userId: "consultant-user" },
+      learnerProfile: { userId: "reviewer-user" },
     });
     mockMembership.findFirst.mockResolvedValue(null);
 
@@ -315,12 +387,12 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
     expect(mockModerationReport.create).toHaveBeenCalledTimes(1);
   });
 
-  test("DELETE /api/staff/moderation/reviews/[reviewId] returns alreadyRemoved without re-purging cache", async () => {
-    mockRequirePrivilegedAuth.mockResolvedValue({
+  test("DELETE /api/staff/moderation/reviews/[reviewId] answers 409 on an already-removed review without re-purging cache", async () => {
+    mockRequireBackofficeSurface.mockResolvedValue({
       session: { user: { id: "admin-1", role: "ADMIN" } },
     });
     mockConsultantReview.findUnique.mockResolvedValue({
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
     });
     mockConsultantReview.updateMany.mockResolvedValue({ count: 0 });
 
@@ -336,8 +408,8 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       params: Promise.resolve({ reviewId: "rev-1" }),
     });
     const body = await res.json();
-    expect(res.status).toBe(200);
-    expect(body.alreadyRemoved).toBe(true);
+    expect(res.status).toBe(409);
+    expect(body.code).toBe("REVIEW_ALREADY_REMOVED");
     expect(mockPurgeReviewSurfaces).not.toHaveBeenCalled();
   });
 
@@ -355,84 +427,51 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
   });
 
   test("GET /api/admin/disputes/[disputeId] builds structured read-only evidencePack and sanitizes raw attendance userIds", async () => {
-    mockRequirePrivilegedAuth.mockResolvedValue({
+    mockRequireBackofficeSurface.mockResolvedValue({
       session: { user: { id: "admin-1", role: "ADMIN" } },
     });
 
-    mockDispute.findUnique.mockResolvedValue({
-      id: "disp-1",
-      disputeId: "rzp_disp_1",
-      amountPaise: 150000,
-      currency: "INR",
-      status: "NEEDS_RESPONSE",
-      reason: "Service not rendered",
-      paymentGateway: "RAZORPAY",
-      paymentId: "pay-1",
-      dueBy: new Date("2026-10-12T00:00:00Z"),
-      isChargeRefundable: true,
-      evidence: null,
-      evidenceSubmittedAt: null,
-      createdAt: new Date("2026-10-10T00:00:00Z"),
-      updatedAt: new Date("2026-10-10T00:00:00Z"),
-      payment: {
-        id: "pay-1",
-        paymentIntent: "pi_1",
-        paymentStatus: "SUCCEEDED",
-        amount: 150000,
-        currency: "INR",
-        paymentMethod: "CARD",
-        createdAt: new Date("2026-10-01T09:00:00Z"),
-        user: { id: "user-1", name: "Customer One", email: "c1@example.com" },
-        appointment: {
-          id: "appt-1",
-          appointmentType: "CONSULTATION",
-          createdAt: new Date("2026-10-01T09:00:00Z"),
-          occurrences: [
-            {
-              id: "occ-1",
-              startsAt: new Date("2026-10-01T10:00:00Z"),
-              endsAt: new Date("2026-10-01T11:00:00Z"),
-              completionStatus: "UNVERIFIED",
-              outcome: null,
-              attendances: [],
-            },
-          ],
-          supportThreads: [],
-          supportCases: [
-            {
-              id: "case-1",
-              status: "OPEN",
-              category: "billing",
-              referenceNumber: "FAM-2026-000001",
-              priority: "HIGH",
-              createdAt: new Date("2026-10-02T09:00:00Z"),
-            },
-          ],
-        },
-      },
-    });
-
-    const req = new NextRequest("http://localhost/api/admin/disputes/disp-1");
-    const res = await getAdminDisputeRoute(req, {
-      params: Promise.resolve({ disputeId: "disp-1" }),
-    });
+    const res = await getDispute(PAST_SESSION);
     const body = await res.json();
     expect(res.status).toBe(200);
     expect(body.evidencePack).toBeDefined();
     expect(body.evidencePack.booking.appointmentId).toBe("appt-1");
     expect(body.evidencePack.attendance.recordsFound).toBe(false);
     expect(body.evidencePack.attendance.summary).toContain(
-      "No meeting attendance telemetry records were recorded",
+      "No attendance was recorded for this booking",
     );
     expect(body.evidencePack.supportHistory.ticketCount).toBe(1);
     expect(body.evidencePack.supportHistory.openCount).toBe(1);
-    expect(body.payment.appointment.occurrences[0].attendances).toBeUndefined();
+    expect(body.payment.appointment.occurrences[0].presences).toBeUndefined();
     expect(body.payment.appointment.supportThreads).toBeUndefined();
     expect(body.payment.appointment.supportCases).toBeUndefined();
   });
 
-  test("counts urgentDisputes strictly across ACTIONABLE_OPEN_STATUSES (SFR-05-20)", async () => {
-    mockRequirePrivilegedAuth.mockResolvedValue({
+  test("GET /api/admin/disputes/[disputeId] reports a session waiting on its call record as pending attendance, never as absence", async () => {
+    mockRequireBackofficeSurface.mockResolvedValue({
+      session: { user: { id: "admin-1", role: "ADMIN" } },
+    });
+
+    const res = await getDispute({
+      ...PAST_SESSION,
+      meeting: { attendanceSettledAt: null },
+    });
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body.evidencePack.attendance).toMatchObject({
+      presentCount: 0,
+      pendingSessions: 1,
+    });
+    expect(body.evidencePack.attendance.summary).toContain(
+      "still being read from the call record",
+    );
+    expect(body.evidencePack.attendance.summary).not.toContain(
+      "No attendance was recorded",
+    );
+  });
+
+  test("counts the disputes due this week strictly across the statuses that wait on a response (SFR-05-20)", async () => {
+    mockRequireBackofficeSurface.mockResolvedValue({
       session: { user: { id: "admin-1", role: "ADMIN" } },
     });
 
@@ -441,56 +480,55 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
     const fixtures = [
       {
         id: "disp-open-soon",
+        paymentGateway: "RAZORPAY",
         status: "NEEDS_RESPONSE",
-        dueBy: new Date(nowMs + 2 * dayMs),
+        dueAt: new Date(nowMs + 2 * dayMs),
       },
       {
         id: "disp-warning-overdue",
+        paymentGateway: "RAZORPAY",
         status: "WARNING_NEEDS_RESPONSE",
-        dueBy: new Date(nowMs - 2 * dayMs),
+        dueAt: new Date(nowMs - 2 * dayMs),
       },
       {
         id: "disp-review-overdue",
+        paymentGateway: "RAZORPAY",
         status: "UNDER_REVIEW",
-        dueBy: new Date(nowMs - 2 * dayMs),
+        dueAt: new Date(nowMs - 2 * dayMs),
       },
     ];
 
-    mockDispute.count.mockImplementation(
-      async ({ where }: { where?: Record<string, unknown> }) => {
-        if (!where || Object.keys(where).length === 0) {
-          return fixtures.length;
+    // The list total and the due-this-week count go through one filter.
+    const matching = (where: Record<string, unknown> = {}) =>
+      fixtures.filter((item) => {
+        const statusFilter = where.status;
+        if (typeof statusFilter === "string" && item.status !== statusFilter) {
+          return false;
         }
-        return fixtures.filter((item) => {
-          const statusFilter = where.status;
-          if (
-            typeof statusFilter === "string" &&
-            item.status !== statusFilter
-          ) {
-            return false;
-          }
-          if (
-            statusFilter &&
-            typeof statusFilter === "object" &&
-            "in" in statusFilter &&
-            Array.isArray(statusFilter.in) &&
-            !statusFilter.in.includes(item.status)
-          ) {
-            return false;
-          }
-          const dueByFilter = where.dueBy;
-          if (
-            dueByFilter &&
-            typeof dueByFilter === "object" &&
-            "lte" in dueByFilter &&
-            dueByFilter.lte instanceof Date &&
-            item.dueBy.getTime() > dueByFilter.lte.getTime()
-          ) {
-            return false;
-          }
-          return true;
-        }).length;
-      },
+        if (
+          statusFilter &&
+          typeof statusFilter === "object" &&
+          "in" in statusFilter &&
+          Array.isArray(statusFilter.in) &&
+          !statusFilter.in.includes(item.status)
+        ) {
+          return false;
+        }
+        const dueByFilter = where.dueAt;
+        if (
+          dueByFilter &&
+          typeof dueByFilter === "object" &&
+          "lte" in dueByFilter &&
+          dueByFilter.lte instanceof Date &&
+          item.dueAt.getTime() > dueByFilter.lte.getTime()
+        ) {
+          return false;
+        }
+        return true;
+      });
+    mockDispute.count.mockImplementation(
+      async ({ where }: { where?: Record<string, unknown> }) =>
+        matching(where).length,
     );
     mockDispute.findMany.mockResolvedValue([]);
 
@@ -499,8 +537,8 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
     const body = await res.json();
 
     expect(res.status).toBe(200);
-    expect(body.urgentDisputes).toBe(2);
-    expect(body.stats.underReviewCount).toBe(1);
+    // The overdue dispute under review waits on the bank, not on us.
+    expect(body.dueThisWeek).toBe(2);
   });
 
   test("Compliance constants publish Grievance Officer details and 24-hour acknowledgment without placeholders or invented values", () => {
@@ -536,10 +574,10 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
     const tx = {
       user: mockUser,
       supportCase: mockSupportCase,
-      membership: mockMembership,
+      orgMembership: mockMembership,
       notificationOutbox: { upsert: jest.fn() },
       emailSuppression: { findUnique: jest.fn().mockResolvedValue(null) },
-      failedEmail: {
+      emailOutbox: {
         create: jest.fn().mockResolvedValue({ id: "staged-email" }),
       },
     };
@@ -595,7 +633,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       }),
     );
 
-    expect(tx.failedEmail.create).toHaveBeenCalledWith(
+    expect(tx.emailOutbox.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           recipient: "asha@example.com",
@@ -615,8 +653,8 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       reviewDescription: "Long history review",
       rating: 1,
       appointment: { organizationId: "org-1" },
-      consultantProfile: { userId: "consultant-user" },
-      consulteeProfile: { userId: "reviewer-user" },
+      expertProfile: { userId: "consultant-user" },
+      learnerProfile: { userId: "reviewer-user" },
     });
     mockMembership.findFirst.mockResolvedValue({ id: "mem-1" });
     mockModerationReport.findFirst.mockResolvedValue(null);
@@ -650,15 +688,15 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
       session: {
         user: {
           id: "consultee-user-1",
-          role: "CONSULTEE",
-          consulteeProfileId: "consultee-profile-1",
+          role: "LEARNER",
+          learnerProfileId: "consultee-profile-1",
         },
       },
     });
     mockConsultantReview.findUnique.mockResolvedValue({
       id: "rev-1",
-      consulteeProfileId: "consultee-profile-1",
-      consultantProfileId: "cp-1",
+      learnerProfileId: "consultee-profile-1",
+      expertProfileId: "cp-1",
       deletedAt: new Date("2026-10-09T00:00:00Z"),
       removedBy: "AUTHOR",
     });
@@ -695,7 +733,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
     mockGetSession.mockResolvedValue({
       user: {
         id: "consultee-user-1",
-        consulteeProfileId: "consultee-profile-1",
+        learnerProfileId: "consultee-profile-1",
       },
     });
     mockAppointment.findMany.mockResolvedValue([
@@ -708,11 +746,11 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
         consultation: {
           consultationPlan: {
             title: "Reviewed Session",
-            consultantProfileId: "cp-1",
-            consultantProfile: { user: { name: "Expert One" } },
+            expertProfileId: "cp-1",
+            expertProfile: { user: { name: "Expert One" } },
           },
         },
-        subscription: null,
+        mentorship: null,
         trial: null,
         webinar: null,
         class: null,
@@ -727,11 +765,11 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
         consultation: {
           consultationPlan: {
             title: "Unreviewed Session",
-            consultantProfileId: "cp-2",
-            consultantProfile: { user: { name: "Expert Two" } },
+            expertProfileId: "cp-2",
+            expertProfile: { user: { name: "Expert Two" } },
           },
         },
-        subscription: null,
+        mentorship: null,
         trial: null,
         webinar: null,
         class: null,
@@ -745,7 +783,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
         reviewDescription: "Great!",
         ratingCause: null,
         isAnonymous: false,
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         track: "ONE_TO_ONE",
         ratingUnitId: null,
       },

@@ -12,6 +12,7 @@ import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { remindLimiter } from "@/lib/rate-limit";
 import { refuseMalformedEventId } from "@/lib/booking/request-route-guards";
 import { liveReminderPayment } from "@/lib/booking/payment-reminder-eligibility";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /**
  * #1775 — the consultant nudges a consultee who has an unpaid approval. The
@@ -26,7 +27,7 @@ export const PAYMENT_LINK_MANUAL_REMINDER_EMAIL_TYPE =
 
 export interface RemindActor {
   userId: string;
-  consultantProfileId: string | null | undefined;
+  expertProfileId: string | null | undefined;
   privileged: boolean;
 }
 
@@ -40,16 +41,16 @@ const REMIND_SELECT = {
   appointment: {
     select: {
       id: true,
+      deletedAt: true,
       organizationId: true,
       organization: { select: { name: true } },
-      payment: {
-        where: { paymentStatus: PaymentStatus.PENDING },
+      payments: {
+        where: { paymentStatus: PaymentStatus.PENDING, deletedAt: null },
         orderBy: { createdAt: "desc" as const },
         take: 1,
         select: {
           id: true,
-          amount: true,
-          currency: true,
+          amountPaise: true,
           expiresAt: true,
           createdAt: true,
           paymentStatus: true,
@@ -61,8 +62,8 @@ const REMIND_SELECT = {
 const REMIND_PLAN_SELECT = {
   select: {
     title: true,
-    consultantProfileId: true,
-    consultantProfile: { select: { user: { select: { name: true } } } },
+    expertProfileId: true,
+    expertProfile: { select: { user: { select: { name: true } } } },
   },
 } as const;
 
@@ -77,12 +78,12 @@ function remindRateLimited(nextAllowedAt: Date): Refusal {
   });
 }
 
-function notAwaitingPayment(kind: string, id: string): Refusal {
+function notAwaitingPayment(id: string): Refusal {
   return new Refusal({
     code: "NOT_AWAITING_PAYMENT",
     userMessage:
       "There is no open payment link to remind about. It may have expired or already been paid.",
-    devMessage: `${kind} ${id} has no live pay link to remind about`,
+    devMessage: `consultation ${id} has no live pay link to remind about`,
   });
 }
 
@@ -92,31 +93,24 @@ function notAwaitingPayment(kind: string, id: string): Refusal {
  * next allowed instant, which the response echoes.
  */
 export async function remindApprovedPayment(args: {
-  kind: "consultation" | "subscription";
   id: string;
   actor: RemindActor;
 }): Promise<{ nextAllowedAt: Date }> {
-  const row =
-    args.kind === "consultation"
-      ? await prisma.consultation.findUnique({
-          where: { id: args.id },
-          select: { ...REMIND_SELECT, consultationPlan: REMIND_PLAN_SELECT },
-        })
-      : await prisma.subscription.findUnique({
-          where: { id: args.id },
-          select: { ...REMIND_SELECT, subscriptionPlan: REMIND_PLAN_SELECT },
-        });
+  // Only a 1:1 awaits payment after approval; a plan is paid at checkout.
+  const row = await prisma.consultation.findUnique({
+    where: { id: args.id },
+    select: { ...REMIND_SELECT, consultationPlan: REMIND_PLAN_SELECT },
+  });
   if (!row)
     throw new Refusal({
       code: "NOT_FOUND",
       httpStatus: 404,
       userMessage: "This request no longer exists.",
     });
-  const plan =
-    "consultationPlan" in row ? row.consultationPlan : row.subscriptionPlan;
+  const plan = row.consultationPlan;
   const owns =
-    !!args.actor.consultantProfileId &&
-    plan?.consultantProfileId === args.actor.consultantProfileId;
+    !!args.actor.expertProfileId &&
+    plan?.expertProfileId === args.actor.expertProfileId;
   if (!owns && !args.actor.privileged)
     throw new Refusal({
       code: "FORBIDDEN",
@@ -125,19 +119,22 @@ export async function remindApprovedPayment(args: {
     });
 
   const now = new Date();
-  const payment = liveReminderPayment(row, now);
+  // A soft-deleted booking or order is gone, as the abandoned-payment sweep reads it.
+  const payment = row.appointment?.deletedAt
+    ? null
+    : liveReminderPayment(row, now);
   if (!payment || !row.appointment || !row.pendingPaymentUrl) {
-    throw notAwaitingPayment(args.kind, args.id);
+    throw notAwaitingPayment(args.id);
   }
   const consultee = row.requestedBy?.user;
-  if (!consultee?.email) throw notAwaitingPayment(args.kind, args.id);
+  if (!consultee?.email) throw notAwaitingPayment(args.id);
 
   // Once per 24 h, measured from the last manual reminder's own outbox row
   // (state-as-outbox, ADR 27): the Upstash window reports `reset` on the UTC
   // day bucket, so it read "next in 4 h" right after a first send. The
   // limiter stays underneath as the same-second burst guard, keyed by
   // appointment; it fails open like `applyRateLimit`, but reported.
-  const lastManual = await prisma.failedEmail.findFirst({
+  const lastManual = await prisma.emailOutbox.findFirst({
     where: {
       emailType: PAYMENT_LINK_MANUAL_REMINDER_EMAIL_TYPE,
       entityRef: `payment:${payment.id}`,
@@ -163,16 +160,16 @@ export async function remindApprovedPayment(args: {
     });
   }
 
-  const consultantName = plan?.consultantProfile?.user?.name ?? "Consultant";
+  const consultantName = plan?.expertProfile?.user?.name ?? "Consultant";
   const paymentUrl = emailPayUrl(payment.id, row.pendingPaymentUrl);
   // The approval's own template and envelope, under the manual email type.
   const rendered = await renderEmail(
     PaymentLinkEmail({
       name: consultee.name ?? "User",
       consultantName,
-      appointmentType: args.kind,
-      amount: payment.amount,
-      currency: payment.currency,
+      appointmentType: "consultation",
+      amount: payment.amountPaise,
+      currency: SETTLEMENT_CURRENCY,
       // #1775 P-1 — the stored link is an order id on Razorpay.
       paymentUrl,
       expiresAt: payment.expiresAt.toISOString(),
@@ -182,7 +179,7 @@ export async function remindApprovedPayment(args: {
   const message = {
     from: SENDERS.payments,
     to: consultee.email,
-    subject: `Reminder: payment due - ${args.kind === "consultation" ? "Consultation" : "Subscription"} with ${consultantName}`,
+    subject: `Reminder: payment due - Consultation with ${consultantName}`,
     ...rendered,
   };
   const [, bellResult] = await Promise.all([
@@ -200,11 +197,10 @@ export async function remindApprovedPayment(args: {
           ),
           paymentId: payment.id,
           appointmentId: row.appointment.id,
-          amount: payment.amount,
-          currency: payment.currency,
+          amount: payment.amountPaise,
+          currency: SETTLEMENT_CURRENCY,
           consultantName,
-          appointmentType:
-            args.kind === "consultation" ? "CONSULTATION" : "SUBSCRIPTION",
+          appointmentType: "CONSULTATION",
           planTitle: plan?.title,
           paymentUrl,
           expiresAt: payment.expiresAt,
@@ -231,7 +227,6 @@ export async function remindApprovedPayment(args: {
  * `{ code: "REMIND_RATE_LIMITED", nextAllowedAt }`, both `no-store`.
  */
 export async function remindPaymentResponse(
-  kind: "consultation" | "subscription",
   id: string,
   actor: RemindActor,
 ): Promise<NextResponse> {
@@ -239,7 +234,7 @@ export async function remindPaymentResponse(
   try {
     const malformedId = refuseMalformedEventId(id);
     if (malformedId) return malformedId;
-    const { nextAllowedAt } = await remindApprovedPayment({ kind, id, actor });
+    const { nextAllowedAt } = await remindApprovedPayment({ id, actor });
     return NextResponse.json(
       { nextAllowedAt: nextAllowedAt.toISOString() },
       { headers: noStore },
@@ -259,6 +254,6 @@ export async function remindPaymentResponse(
         },
       );
     }
-    return apiError({ tag: `[Bookings.${kind}.Remind]`, error });
+    return apiError({ tag: "[Bookings.consultation.Remind]", error });
   }
 }

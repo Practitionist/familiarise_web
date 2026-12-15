@@ -6,6 +6,7 @@ import {
   CallStatsButton,
   CallingState,
   PaginatedGridLayout,
+  SfuModels,
   SpeakerLayout,
   SpeakingWhileMutedNotification,
   useCall,
@@ -35,6 +36,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import CallExitButton from "./EndCallButton";
 import CallEnded from "./CallEnded";
+import { ReportConcernButton } from "@/components/events/ReportConcernButton";
+import { AttendeeModeration } from "./AttendeeModeration";
 import { MuteAllButton } from "./MuteAllButton";
 import RecordingControls from "./RecordingControls";
 import { ScreenShareControl } from "./ScreenShareControl";
@@ -46,6 +49,7 @@ import { OverrunBanner } from "./OverrunBanner";
 import { ConnectionQualityNotice } from "./ConnectionQualityNotice";
 import { ConnectionStateScreen } from "./ConnectionStateScreen";
 import { IncomingVideoQualityMenu } from "./IncomingVideoQualityMenu";
+import { afterCallHref } from "../after-call-href";
 import { useMeetingRecording } from "../hooks/useMeetingRecording";
 import {
   sessionHeading,
@@ -181,6 +185,16 @@ const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
     call?.setDisconnectionTimeout(DISCONNECTION_TIMEOUT_SECONDS);
   }, [call]);
 
+  // The media server closes a removed participant's connection with the
+  // reason "kicked"; a call that ended for everyone carries another reason.
+  const [removed, setRemoved] = useState(false);
+  useEffect(() => {
+    if (!call) return;
+    return call.on("callEnded", (event) => {
+      if (event.reason === SfuModels.CallEndedReason.KICKED) setRemoved(true);
+    });
+  }, [call]);
+
   const info = useSessionInfo(role);
   const isHost = info.isHost;
   const inCallChatAllowed = isInCallChatAllowed(info.appointmentType);
@@ -229,28 +243,11 @@ const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
     }
   }, [call, defaultIncomingVideoCap]);
 
-  const getDashboardUrl = () => {
-    if (!session?.user) return "/";
-
-    if (info.organizationId) {
-      return `/dashboard/organization/${info.organizationId}/appointments`;
-    }
-
-    const { role, consultantProfileId, consulteeProfileId, staffProfileId } =
-      session.user;
-
-    if (role === "CONSULTANT" && consultantProfileId) {
-      return `/dashboard/consultant/${consultantProfileId}/home`;
-    }
-    if (role === "CONSULTEE" && consulteeProfileId) {
-      return `/dashboard/consultee/${consulteeProfileId}/home`;
-    }
-    if (role === "STAFF" && staffProfileId) {
-      return "/dashboard/staff/support";
-    }
-
-    return "/";
-  };
+  const getDashboardUrl = () =>
+    afterCallHref(session?.user, {
+      isHost,
+      organizationId: info.organizationId,
+    });
 
   const cleanupAndNavigate = async (targetUrl: string) => {
     setExit("leaving");
@@ -266,6 +263,15 @@ const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
   const handleReturnHome = async () => {
     await cleanupAndNavigate(getDashboardUrl());
   };
+
+  if (removed && !exit) {
+    return (
+      <CallEnded
+        message="You were removed from this session."
+        onReturnHome={handleReturnHome}
+      />
+    );
+  }
 
   if (callEndedAt && !exit) {
     return (
@@ -456,9 +462,22 @@ const MeetingRoom = ({ onRejoin, role }: MeetingRoomProps) => {
               }
               return (
                 <div className="min-h-0 flex-1 overflow-y-auto">
+                  {isHost && isOneToMany && (
+                    <AttendeeModeration
+                      eventTitle={info.offeringTitle ?? info.fallbackTitle}
+                    />
+                  )}
                   <CallParticipantsList
                     onClose={() => setActiveSideTab(null)}
                   />
+                  {isOneToMany && call && (
+                    <div className="border-t border-zinc-800 p-3">
+                      <ReportConcernButton
+                        endpoint={`/api/meetings/${encodeURIComponent(call.id)}/support`}
+                        className="text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+                      />
+                    </div>
+                  )}
                 </div>
               );
             })()}

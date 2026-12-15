@@ -14,6 +14,7 @@
  * A zero-row delete answers OFFERING_IN_USE (409) and points at Archive,
  * which is what an offering anything has referenced gets instead.
  */
+import { planTypeWord } from "@/lib/labels/plan-labels";
 import { Prisma } from "@prisma/client";
 
 import prisma, { type Tx } from "@/lib/prisma";
@@ -28,15 +29,14 @@ import {
   unlockEventCheckout,
 } from "@/utils/appointmentlock";
 
-export type OfferingKind =
-  "CONSULTATION" | "SUBSCRIPTION" | "WEBINAR" | "CLASS";
+export type OfferingKind = "CONSULTATION" | "MENTORSHIP" | "WEBINAR" | "CLASS";
 
 export class OfferingInUseError extends Error {
   readonly httpStatus = 409 as const;
   readonly code = "OFFERING_IN_USE" as const;
   constructor(kind: OfferingKind) {
     super(
-      `This ${kind.toLowerCase()} has bookings or payments, so it can't be deleted. Archive it instead.`,
+      `This ${planTypeWord(kind)} has bookings or payments, so it can't be deleted. Archive it instead.`,
     );
     this.name = "OfferingInUseError";
   }
@@ -74,8 +74,8 @@ function offeringRecordingsWhere(
           ? { consultation: { consultationPlanId: id } }
           : {
               OR: [
-                { subscription: { subscriptionPlanId: id } },
-                { trial: { subscriptionPlanId: id } },
+                { mentorship: { mentorshipPlanId: id } },
+                { trial: { mentorshipPlanId: id } },
               ],
             };
   return { meeting: { occurrence: { appointment } } };

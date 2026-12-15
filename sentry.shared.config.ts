@@ -5,7 +5,13 @@
 // centralizes the one config so a sampling/PII/env tweak lands in one place. (#913)
 
 import * as Sentry from "@sentry/nextjs";
+import { isCallersMalformedId } from "@/lib/observability/caller-request";
 import { isExpectedError } from "@/lib/observability/expected";
+import {
+  BATCH_KINDS_EXTRA,
+  BUDGET_ADMITTED_TAG,
+  failureKind,
+} from "@/lib/observability/batch-kinds";
 import { isTranslateDomMutationNoise } from "@/lib/observability/translate-dom-noise";
 import {
   scrubSentryBreadcrumb,
@@ -204,12 +210,15 @@ function budgetKey(event: Sentry.Event, family: string | null): string {
  * throttle still bounds a fatal flood.
  */
 function exceedsErrorBudget(
-  key: string,
+  keys: string[],
   fatal: boolean,
   now = Date.now(),
 ): boolean {
-  const last = budgetLastSent.get(key);
-  if (last !== undefined && now - last < INFRA_THROTTLE_MS) return true;
+  const throttled = (key: string) => {
+    const last = budgetLastSent.get(key);
+    return last !== undefined && now - last < INFRA_THROTTLE_MS;
+  };
+  if (keys.every(throttled)) return true;
 
   breakerSent = breakerSent.filter((t) => now - t < BUDGET_BREAKER_WINDOW_MS);
   if (!fatal && breakerSent.length >= BUDGET_BREAKER_MAX) {
@@ -229,18 +238,25 @@ function exceedsErrorBudget(
   }
 
   if (!fatal) breakerSent.push(now);
-  budgetLastSent.delete(key); // re-insert so Map order stays oldest-first
-  budgetLastSent.set(key, now);
-  if (budgetLastSent.size > BUDGET_MAX_KEYS) {
+  for (const key of keys) {
+    budgetLastSent.delete(key); // re-insert so Map order stays oldest-first
+    budgetLastSent.set(key, now);
+  }
+  while (budgetLastSent.size > BUDGET_MAX_KEYS) {
     const oldest = budgetLastSent.keys().next().value;
-    if (oldest !== undefined) budgetLastSent.delete(oldest);
+    if (oldest === undefined) break;
+    budgetLastSent.delete(oldest);
   }
   return false;
 }
 
-/** Preview deploys send no events to the shared production project; previews log only. */
-export function isPreviewDeploy(): boolean {
-  return process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT === "preview";
+/** One throttle key per failure kind a batched report lists, so a new kind anywhere in it is sent. */
+function budgetKeys(event: Sentry.Event, family: string | null): string[] {
+  const key = budgetKey(event, family);
+  const kinds = event.extra?.[BATCH_KINDS_EXTRA];
+  if (family || !Array.isArray(kinds) || kinds.length === 0) return [key];
+  // The sender's own kind normaliser, which keeps an HTTP status: a 503 and a 401 are two keys.
+  return kinds.map((kind) => `${key}|kind:${failureKind(String(kind))}`);
 }
 
 /** The `beforeSend` budget stage, exported so a test can drive it directly. */
@@ -250,7 +266,8 @@ export function applyErrorBudget<E extends Sentry.Event>(event: E): E | null {
   const family = fingerprintFamily(event);
   if (family) event.fingerprint = [family];
   if (family === "prisma-schema-drift") event.level = "fatal";
-  return exceedsErrorBudget(budgetKey(event, family), event.level === "fatal")
+  if (event.tags?.[BUDGET_ADMITTED_TAG] === "true") return event;
+  return exceedsErrorBudget(budgetKeys(event, family), event.level === "fatal")
     ? null
     : event;
 }
@@ -345,8 +362,8 @@ export function initSentry(overrides?: Partial<SentryInitOptions>): void {
     enabled: Boolean(dsn) && isNotDevelopmentEnvironment(),
     environment: process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT,
 
-    // Previews share the production project but `beforeSend` drops their
-    // error events; their traces and logs carry this branch tag.
+    // Previews report to the shared project as environment `preview`; every
+    // error-paging alert rule is scoped to `production`, and the branch tag names the PR.
     initialScope: {
       tags: {
         ...(process.env.NEXT_PUBLIC_SENTRY_BRANCH
@@ -428,6 +445,8 @@ export function initSentry(overrides?: Partial<SentryInitOptions>): void {
       "ResizeObserver loop limit exceeded",
       "ResizeObserver loop completed with undelivered notifications",
       /Non-Error promise rejection captured/,
+      // A malformed client router-state header is not a server fault.
+      "The router state header was sent but could not be parsed",
     ],
 
     // Events whose top stack frame originates in an injected extension script
@@ -449,14 +468,16 @@ export function initSentry(overrides?: Partial<SentryInitOptions>): void {
     beforeSend(event, hint) {
       stripUngatedPII(event);
       if (isTranslateDomMutationNoise(event)) return null;
-      if (isExpectedError(hint?.originalException)) {
+      // A malformed id in a caller's request is their input; in a job, webhook or erasure it stays an error.
+      if (
+        isExpectedError(hint?.originalException) ||
+        isCallersMalformedId(hint?.originalException, event)
+      ) {
         event.level = "warning";
         event.tags = { ...event.tags, expected: "true" };
       }
-      // Drop previews, then expected-info, fingerprint the flood families,
-      // throttle per key and cap per process. A null drops before transport, so
-      // it spends no quota. Keyed on "preview", so an unset environment fails open.
-      if (isPreviewDeploy()) return null;
+      // Drop expected-info, fingerprint the flood families, throttle per key and
+      // cap per process. A null drops before transport, so it spends no quota.
       if (applyErrorBudget(event) === null) return null;
       // #1861 S4 — scrub AFTER the relabel/throttle above: this pass only
       // removes data, it never changes a drop/keep or level decision.

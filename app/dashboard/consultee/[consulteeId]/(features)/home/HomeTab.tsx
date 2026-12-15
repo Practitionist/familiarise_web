@@ -1,5 +1,6 @@
 "use client";
 
+import { CONDUCT_REMOVAL_CATEGORY } from "@/lib/support/case-topic";
 import Link from "next/link";
 import { schedulableSessionsOf } from "@/lib/booking/entitlement";
 import { useRouter } from "next/navigation";
@@ -34,19 +35,15 @@ import { reportClientFailure } from "@/lib/errors/classification/client-failure"
 import { failureToast } from "@/components/ui/failure-toast";
 import { useInFlightGuard } from "@/hooks/scheduling/useInFlightGuard";
 import { useToast } from "@/hooks/use-toast";
-import { useCurrency } from "@/hooks/useCurrency";
 import type { TConsulteeEventsResponse } from "@/types/consultee-events";
 import { isDeliberateEnd } from "@/lib/appointments/occurrences";
 import { noSessionLabel } from "@/lib/appointments/bucket";
 import {
   toOccurrenceVM,
+  type AppointmentKind,
   type NeedsActionReason,
 } from "@/lib/appointments/view-model";
-import {
-  formatForViewer,
-  formatInViewerZone,
-  type ViewerZone,
-} from "@/lib/time/viewer-zone";
+import { formatForViewer, type ViewerZone } from "@/lib/time/viewer-zone";
 import { PageHeader } from "@/components/dashboard/PageScaffold";
 import { Section } from "@/components/dashboard/Section";
 import { Stat, StatRow } from "@/components/dashboard/Stat";
@@ -54,54 +51,65 @@ import { EmptyState } from "@/components/dashboard/EmptyState";
 import { ActionRequiredPanel } from "@/components/dashboard/ActionRequiredPanel";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { deriveConsulteeActionItems } from "@/lib/dashboard/action-items";
+import {
+  personalHomeTitle,
+  type ViewedPerson,
+} from "@/lib/dashboard/operator-view";
 import { isExternalPayHref } from "@/lib/payments/pay-link-href";
 import { WaitingTimesStrip } from "@/components/booking/WaitingTimesStrip";
-import {
-  appointmentStatusBadge,
-  eventStatusBadge,
-} from "@/lib/labels/session-labels";
-import {
-  eventUnionStatusBadge,
-  isCancelledLikeStatus,
-  isInactiveStatus,
-  isConfirmedStatus,
-} from "@/lib/appointments/status";
+import { isInactiveStatus, isConfirmedStatus } from "@/lib/appointments/status";
+import { bookingStatus } from "@/lib/appointments/booking-status";
 import {
   CONSULTEE_JOIN_WINDOW_MS,
   REJOIN_GRACE_MS,
+  appointmentStatusChip,
   getOccurrenceJoinState,
   isDeadOccurrence,
   isOccurrenceOver,
 } from "@/lib/appointments/occurrences";
 import { useNowTick } from "@/hooks/use-now-tick";
+import { resolveDashboardFacets } from "@/lib/labels/personal-dashboard";
 import {
   openProposalTarget,
   type OpenRescheduleProposal,
 } from "@/lib/appointments/consultee-affordances";
 import type { ConsulteeMoneySummary } from "@/lib/data/consultee-payments";
+import { fetchReviewableSessions } from "@/components/reviews/reviewable-sessions";
 import type { LibraryDocument, LibraryPage } from "@/lib/library/library-query";
-import { WaitlistOfferBanner } from "../appointments/WaitlistOfferBanner";
-import { fetchPendingPayments } from "./PendingPaymentsWidget";
+import { MyAlerts } from "@/components/appointments/consultee/MyAlerts";
+import { pendingPaymentsQuery } from "./PendingPaymentsWidget";
 import {
   type ProcessedEvent,
   processAllEvents,
   getUpcomingEvents,
   selectNextUp,
-  groupSlotsIntoSessions,
+  sessionsThisMonth,
 } from "./event-processor";
 
-// Webinars/classes carry WebinarStatus/ClassStatus; consultations and
-// subscriptions carry AppointmentStatus; trials carry TrialStatus.
-const processedEventBadge = (event: ProcessedEvent) => {
-  const normalizedStatus = event.status?.toUpperCase();
-  if (event.type === "webinar" || event.type === "class") {
-    return eventStatusBadge(normalizedStatus);
-  }
-  if (event.type === "trial") {
-    return eventUnionStatusBadge(normalizedStatus);
-  }
-  return appointmentStatusBadge(normalizedStatus);
+const KIND_OF: Record<ProcessedEvent["type"], AppointmentKind> = {
+  consultation: "CONSULTATION",
+  subscription: "MENTORSHIP",
+  webinar: "WEBINAR",
+  class: "CLASS",
+  trial: "TRIAL",
 };
+
+/** The shared Appointments chip; Home lists only bookings that can still happen. */
+function homeStatusChip(event: ProcessedEvent) {
+  return appointmentStatusChip(
+    {
+      status: event.status.toUpperCase(),
+      kind: KIND_OF[event.type],
+      bookingSource: event.bookingSource,
+      seatStatus: event.seatStatus,
+      paid: event.paid,
+      payDeadline: event.payDeadline,
+      payLapsed: event.payLapsed,
+      reschedule: event.reschedule,
+    },
+    "consultee",
+  );
+}
 
 const NEXT_UP_LIMIT = 3;
 const RATE_PROMPT_LIMIT = 2;
@@ -116,32 +124,31 @@ const TYPE_LABEL: Record<ProcessedEvent["type"], string> = {
 
 interface HomeTabProps {
   /**
-   * Nullable: the layout user fetch may land after the events query. The
-   * page paints events first; only the greeting waits (inline shimmer).
+   * The route's learner, never the signed-in operator. Nullable: the profile
+   * fetch may land after the events query; only the greeting waits.
    */
-  userDetails: {
-    id: string;
-    name: string;
-    email: string;
-    image?: string;
-  } | null;
+  learner: ViewedPerson | null;
+  /** Session-keyed reads (alerts, reviews, own cases, org links) answer only for the owner. */
+  viewerOwnsProfile: boolean;
   eventsData: TConsulteeEventsResponse;
   consulteeId: string;
   /** From the RSC page, so server and client format one wall clock. #1703 */
   viewerZone: ViewerZone;
 }
 
-/**
- * The card's corner badge. The Appointments row calls a slot-less booking
- * "Not scheduled" and the "Pay now" step "Payment required"; the same words
- * here so a request reads identically on both surfaces (#1703).
- */
+/** The card's corner badge, in the booking words the Appointments list uses. */
 function awaitingLabel(reason: NeedsActionReason | null): string {
   switch (reason) {
     case "PAY_NOW":
-      return "Payment required";
+      return bookingStatus(
+        { kind: "CONSULTATION", status: "APPROVED_PENDING_PAYMENT" },
+        "LEARNER",
+      ).label;
     case "PENDING_APPROVAL":
-      return "Pending";
+      return bookingStatus(
+        { kind: "CONSULTATION", status: "PENDING" },
+        "LEARNER",
+      ).label;
     default:
       return noSessionLabel(reason);
   }
@@ -303,11 +310,7 @@ function NextUpCard({
           <span className="text-[11px] font-medium text-muted-foreground">
             {TYPE_LABEL[event.type]}
           </span>
-          {isGroup && event.bookingStatus ? (
-            <StatusBadge label="Registered" tone="success" size="sm" />
-          ) : (
-            <StatusBadge {...processedEventBadge(event)} withDot size="sm" />
-          )}
+          <StatusBadge {...homeStatusChip(event)} withDot size="sm" />
         </div>
         {/* #1775 P-1 — the processor resolves the target: our pay page for a
             Razorpay order id (in-app), or a hosted https link (new tab). */}
@@ -352,59 +355,35 @@ function NextUpCard({
   );
 }
 
-/** Live sessions of this viewer-zone month, across bookings that still stand. */
-function sessionsThisMonth(
-  events: ProcessedEvent[],
-  zone: string,
-  now: Date,
-): number {
-  const monthKey = formatInViewerZone(now, zone, "yyyy-MM");
-  // #1527 review — `getMonthlyEvents`'s own month-window reference reads
-  // `month.getFullYear()`/`.getMonth()` (the runtime's zone), which can
-  // disagree with `zone` near a midnight boundary and drop an event before
-  // the (correct) per-slot check below ever sees it. Filter `events`
-  // directly instead of pre-filtering through that helper.
-  return events
-    .filter((event) => !isCancelledLikeStatus(event.status))
-    .reduce(
-      (sum, event) =>
-        sum +
-        groupSlotsIntoSessions(event.slots).filter(
-          (s) => formatInViewerZone(s.startTime, zone, "yyyy-MM") === monthKey,
-        ).length,
-      0,
-    );
-}
-
 type WithProposals = {
   id: string;
   rescheduleRequests?: OpenRescheduleProposal[];
 };
 
-/** Proposals from the expert that wait on this learner's answer (#1163). */
+/** Proposals from the expert that wait on this learner's answer. */
 function proposalsAwaiting(
   eventsData: TConsulteeEventsResponse,
-  viewerId: string | undefined,
+  learnerUserId: string | undefined,
 ) {
-  if (!viewerId) return [];
+  if (!learnerUserId) return [];
   const rows = [
     ...(eventsData.consultations ?? []).map((c) => ({
       appointment: c.appointment as WithProposals | null | undefined,
       title: c.consultationPlan?.title ?? "Consultation",
       counterpartName:
-        c.consultationPlan?.consultantProfile?.user?.name ?? "Your expert",
+        c.consultationPlan?.expertProfile?.user?.name ?? "Your expert",
     })),
     ...(eventsData.subscriptions ?? []).map((s) => ({
       appointment: s.appointment as WithProposals | null | undefined,
-      title: s.subscriptionPlan?.title ?? "Subscription",
+      title: s.mentorshipPlan?.title ?? "Subscription",
       counterpartName:
-        s.subscriptionPlan?.consultantProfile?.user?.name ?? "Your expert",
+        s.mentorshipPlan?.expertProfile?.user?.name ?? "Your expert",
     })),
   ];
   return rows.flatMap((row) => {
     const target = openProposalTarget([row.appointment]);
     // The initiator waits; the other side answers (RescheduleProposalCard).
-    if (!target || target.proposal.initiatedById === viewerId) return [];
+    if (!target || target.proposal.initiatedById === learnerUserId) return [];
     return [
       {
         appointmentId: target.appointmentId,
@@ -462,7 +441,7 @@ function lowSessionSubscriptions(
 
     if (hasLiveRenewal(readSubscriptionRenewal(sub))) return [];
 
-    const planId = sub.subscriptionPlan.id ?? sub.subscriptionPlanId;
+    const planId = sub.mentorshipPlan.id ?? sub.mentorshipPlanId;
     if (!planId) return [];
 
     const planTotal = schedulableSessionsOf(sub);
@@ -475,9 +454,9 @@ function lowSessionSubscriptions(
     const remaining = Math.max(0, planTotal - completedOrPast);
 
     if (remaining > 1) return [];
-    const title = sub.subscriptionPlan.title || "Subscription";
+    const title = sub.mentorshipPlan.title || "Subscription";
     const consultantName =
-      sub.subscriptionPlan.consultantProfile?.user?.name ?? "your expert";
+      sub.mentorshipPlan.expertProfile?.user?.name ?? "your expert";
     return [
       {
         key: `renew-subscription:${sub.id}`,
@@ -494,11 +473,26 @@ function lowSessionSubscriptions(
   });
 }
 
-interface ReviewableSessionRow {
-  appointmentId: string;
-  consultantProfileId: string;
-  consultantName: string | null;
-  existingReview: unknown;
+type SessionCaseRow = {
+  id: string;
+  category: string | null;
+  status: string;
+  appointment: { planTitle: string | null } | null;
+};
+
+/** Open conduct removal cases: support is reviewing them and wants the learner's side. */
+function openRemovalReviews(rows: SessionCaseRow[] | undefined) {
+  return (rows ?? [])
+    .filter(
+      (c) =>
+        c.category === CONDUCT_REMOVAL_CATEGORY &&
+        c.status !== "RESOLVED" &&
+        c.status !== "CLOSED",
+    )
+    .map((c) => ({
+      caseId: c.id,
+      title: c.appointment?.planTitle ?? "Your removed seat",
+    }));
 }
 
 async function fetchJson<T>(url: string, unwrap: boolean): Promise<T> {
@@ -519,7 +513,8 @@ function formatSpend(summary: ConsulteeMoneySummary | undefined): string {
 }
 
 export default function HomeTab({
-  userDetails,
+  learner,
+  viewerOwnsProfile: isOwner,
   eventsData,
   consulteeId,
   viewerZone,
@@ -529,11 +524,7 @@ export default function HomeTab({
   const [joiningEventId, setJoiningEventId] = useState<string | null>(null);
   const guardJoin = useInFlightGuard();
   const { toast } = useToast();
-  const { formatPrice } = useCurrency();
   const { data: session } = useSession();
-  // Reads keyed on the session (reviews) only answer for the owner; an
-  // inspecting admin would otherwise see their own prompts here.
-  const isOwner = session?.user?.consulteeProfileId === consulteeId;
 
   // #1280 2.7 — the ref-backed guard closes the double-click window that the
   // async `joiningEventId` state write leaves open.
@@ -615,21 +606,13 @@ export default function HomeTab({
   // Needs you and a request waiting on the expert is Appointments' concern.
   const nextUp = selectNextUp(upcomingEvents, NEXT_UP_LIMIT);
 
-  // Same key (and cache entry) as the Payments page's Needs-you band.
-  const { data: money } = useQuery({
-    queryKey: ["pending-payments", consulteeId],
-    staleTime: 2 * 60_000,
-    queryFn: () => fetchPendingPayments(consulteeId),
-  });
+  // Same key (and cache entry) as the Billing page's Needs-you band.
+  const { data: money } = useQuery(pendingPaymentsQuery(consulteeId));
   const { data: reviewable } = useQuery({
     queryKey: ["reviewable-sessions"],
     staleTime: 5 * 60_000,
     enabled: isOwner,
-    queryFn: () =>
-      fetchJson<ReviewableSessionRow[]>(
-        "/api/user/reviews/reviewable-sessions?unreviewed=1",
-        true,
-      ),
+    queryFn: () => fetchReviewableSessions({ unreviewed: "1" }),
   });
   const { data: revisions } = useQuery({
     queryKey: ["documents", "library", "consultee", consulteeId, "your-turn"],
@@ -650,13 +633,21 @@ export default function HomeTab({
       ),
   });
 
+  const { data: sessionCases } = useQuery({
+    queryKey: ["support-requests", "session", "home"],
+    staleTime: 2 * 60_000,
+    enabled: isOwner,
+    queryFn: () =>
+      fetchJson<SessionCaseRow[]>("/api/support/requests?scope=session", true),
+  });
+
   const pendingPayments = money?.pendingPayments;
   const actionItems = useMemo(
     () => [
       ...deriveConsulteeActionItems({
         pendingPaymentCount: pendingPayments?.length ?? 0,
         pendingPaymentTotalPaise: (pendingPayments ?? []).reduce(
-          (sum, p) => sum + (p.amount ?? 0),
+          (sum, p) => sum + (p.amountPaise ?? 0),
           0,
         ),
         // startsAt/endsAt already describe the whole run here (#1061).
@@ -679,14 +670,15 @@ export default function HomeTab({
           consultantName: link.consultantName,
           href: link.requestAgainHref,
         })),
-        rescheduleProposals: proposalsAwaiting(eventsData, userDetails?.id),
-        sessionsToRate: (reviewable ?? [])
+        rescheduleProposals: proposalsAwaiting(eventsData, learner?.userId),
+        // Both keys are session-scoped and not per learner: a cached owner read must not reach an operator view.
+        sessionsToRate: (isOwner ? (reviewable ?? []) : [])
           .filter((s) => !s.existingReview)
           .slice(0, RATE_PROMPT_LIMIT)
           .map((s) => ({
-            key: s.appointmentId,
+            appointmentId: s.appointmentId,
             consultantName: s.consultantName ?? "your expert",
-            href: `/explore/experts/${s.consultantProfileId}#reviews`,
+            profileIsPublic: s.profileIsPublic,
           })),
         documentsToRevise: (revisions?.groups ?? [])
           .flatMap((g) =>
@@ -703,9 +695,11 @@ export default function HomeTab({
           paymentId: r.paymentId,
           amountText: formatCurrencyAmount(r.amountPaise, r.currency),
         })),
+        removalReviews: isOwner ? openRemovalReviews(sessionCases) : [],
         now,
       }),
-      ...lowSessionSubscriptions(eventsData, now),
+      // Renewing buys a new plan as the signed-in viewer: the owner's action only.
+      ...(isOwner ? lowSessionSubscriptions(eventsData, now) : []),
     ],
     [
       pendingPayments,
@@ -713,12 +707,26 @@ export default function HomeTab({
       upcomingEvents,
       basePath,
       eventsData,
-      userDetails?.id,
+      learner?.userId,
       reviewable,
       revisions,
+      sessionCases,
+      isOwner,
       now,
     ],
   );
+
+  const orgDashboards = useMemo(
+    () =>
+      isOwner
+        ? resolveDashboardFacets({
+            role: session?.user.role,
+            memberships: session?.user.organizationMemberships ?? [],
+          }).organizations.filter((f) => f.kind === "organization")
+        : [],
+    [isOwner, session?.user.role, session?.user.organizationMemberships],
+  );
+  const title = personalHomeTitle(learner, isOwner);
 
   const monthSessions = useMemo(
     () => sessionsThisMonth(processedEvents, viewerZone.zone, now),
@@ -730,9 +738,7 @@ export default function HomeTab({
       <PageHeader
         className="mb-0"
         title={
-          userDetails ? (
-            <>Welcome back, {userDetails.name?.split(" ")[0]}</>
-          ) : (
+          title ?? (
             <span
               className="inline-block h-7 w-48 motion-safe:animate-pulse rounded-md bg-muted align-middle"
               aria-label="Loading greeting"
@@ -742,7 +748,7 @@ export default function HomeTab({
         description="What needs you, and what's next."
       />
 
-      <WaitlistOfferBanner viewerZone={viewerZone} />
+      {isOwner && <MyAlerts viewerZone={viewerZone} />}
 
       <ActionRequiredPanel
         items={actionItems}
@@ -756,10 +762,12 @@ export default function HomeTab({
             />
             <div>
               <p className="text-sm font-semibold text-foreground">
-                All caught up
+                {isOwner ? "All caught up" : "Nothing to show here"}
               </p>
               <p className="text-sm text-muted-foreground">
-                Nothing is waiting on you right now.
+                {isOwner
+                  ? "Nothing is waiting on you right now."
+                  : `Items only ${learner?.name ?? "the learner"} can see, such as rating prompts, support cases and renewals, are not shown.`}
               </p>
             </div>
           </div>
@@ -799,36 +807,68 @@ export default function HomeTab({
           <EmptyState
             icon={Calendar}
             title="No upcoming sessions"
-            description="Book a session with an expert to get started."
+            description={
+              isOwner
+                ? "Book a session with an expert to get started."
+                : "Their upcoming sessions will show up here."
+            }
             action={
-              <Button asChild>
-                <Link href="/explore/experts">
-                  <Users className="mr-2 h-4 w-4" />
-                  Find experts
-                </Link>
-              </Button>
+              isOwner ? (
+                <Button asChild>
+                  <Link href="/explore/experts">
+                    <Users className="mr-2 h-4 w-4" />
+                    Find experts
+                  </Link>
+                </Button>
+              ) : undefined
             }
           />
         )}
       </Section>
 
-      <Section title="This month">
+      <Section
+        title="This month · personal"
+        description={
+          orgDashboards.length > 0 ? (
+            <>
+              Sessions and payments you made yourself. Organization-funded
+              sessions appear on your organization dashboard:{" "}
+              {orgDashboards.map((org, i) => (
+                <span key={org.key}>
+                  {i > 0 && ", "}
+                  <Link
+                    href={org.href}
+                    className="font-medium text-foreground underline-offset-4 hover:underline"
+                  >
+                    {org.label}
+                  </Link>
+                </span>
+              ))}
+              .
+            </>
+          ) : undefined
+        }
+      >
         <StatRow columns={3}>
           <Stat
             label="Sessions"
             value={monthSessions}
-            hint="Scheduled or held this month"
+            hint={`${isOwner ? "Your" : "Their"} own, scheduled or held this month`}
             href={`${basePath}/appointments`}
           />
           <Stat
-            label="Spent"
+            label="Spent personally"
             value={formatSpend(summary)}
             hint="Net of refunds"
             href={`${basePath}/payments?tab=history`}
           />
           <Stat
             label="Credits"
-            value={summary ? formatPrice(summary.creditBalancePaise) : "—"}
+            value={
+              summary
+                ? formatCurrencyAmount(summary.creditBalancePaise, "INR")
+                : "—"
+            }
             hint="Available to use"
             href={`${basePath}/payments?tab=credits`}
           />
@@ -836,7 +876,7 @@ export default function HomeTab({
       </Section>
 
       {/* #1778 — held times this learner asked to hear about. */}
-      <WaitingTimesStrip />
+      {isOwner && <WaitingTimesStrip />}
 
       {/* #1527 — answers live in the public Help Center; your private
           conversations with us live in Support cases. */}

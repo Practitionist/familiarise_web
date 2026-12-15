@@ -1,12 +1,14 @@
 import { z } from "zod";
-import { Currency, OfferingPlanStatus, PlanLevel } from "@prisma/client";
+import { OfferingPlanStatus, PlanLevel } from "@prisma/client";
 import {
   hasDuplicates,
   isMeaningfulText,
   isProfanityFree,
 } from "@/utils/contentValidation";
 import { experienceValidation } from "./shared";
+import { TRIAL_DURATION_MINUTES } from "./trial-length";
 import { MAX_GROUP_SESSION_PARTICIPANTS } from "@/lib/events/capacity";
+import { isOnEventLattice } from "@/lib/booking/event-time-rules";
 
 // Separate refine functions for different validation types
 const profanityFreeRefinement = (value: string) => {
@@ -45,7 +47,6 @@ const optionalBulletList = (label: string) =>
   z
     .array(z.string().min(1, `${label} entry cannot be empty`))
     .max(12, `At most 12 ${label.toLowerCase()} entries`)
-    .default([])
     .refine(noDuplicatesRefinement, `Duplicate ${label.toLowerCase()} entries`)
     .refine(
       meaningfulArrayContentRefinement,
@@ -54,7 +55,8 @@ const optionalBulletList = (label: string) =>
     .refine(
       profanityFreeArrayRefinement,
       `${label} contains inappropriate language`,
-    );
+    )
+    .default([]);
 
 // ── Shared plan-field builders ─────────────────────────────────────────────
 // The four plan schemas are parallel by design; these builders keep them from
@@ -87,13 +89,21 @@ const requiredDescriptionSchema = z
     "Description contains inappropriate language",
   );
 
-// Optional free text (prerequisites, materials). Empty/absent is fine; what
-// IS present must be meaningful and profanity-free.
+/** Trimmed blank text, or a plain "None", is the absence the column stores as null. */
+const NOTHING_TO_SAY = /^(none\.?)?$/i;
+
+// Optional free text (prerequisites, materials). Blank or "none" is stored as null;
+// absent stays absent so an edit leaves the column alone; text must be meaningful and clean.
 const optionalFreeText = (label: string) =>
   z
     .string()
     .optional()
     .nullable()
+    .transform((val) =>
+      val === undefined || !NOTHING_TO_SAY.test((val ?? "").trim())
+        ? val
+        : null,
+    )
     .refine(
       (val) => !val || meaningfulContentRefinement(val),
       `${label} contain nonsensical text or gibberish`,
@@ -130,12 +140,20 @@ const topicsSchema = z
     "Topics contain inappropriate language",
   );
 
-// Paise at the API edge (#780): the form edits rupees and the services
-// multiply by 100 before sending. Cap is ₹10,00,000.
+// The editor form edits rupees under `price` / `trialPrice`; the services multiply
+// by 100 into `pricePaise` / `trialPricePaise` (the *BodySchema exports below).
+// Cap is ₹10,00,000.
 const priceSchema = z
   .number()
   .min(0, "Price must be non-negative")
   .max(100000000, "Price cannot exceed ₹10,00,000");
+
+// ₹0 stays allowed; the same bounds apply to the form's rupees and the wire's paise.
+const trialPriceSchema = z
+  .number()
+  .int("Trial price must be a whole paise amount")
+  .min(0, "Trial price must be non-negative")
+  .optional();
 
 // Recording is an explicit per-plan opt-in on all four types, defaulting off.
 const recordingShape = {
@@ -287,8 +305,18 @@ export const ClassContentSchema = z.object({
 export const SubscriptionContentSchema = ClassContentSchema.omit({
   classPlanId: true,
 }).extend({
-  subscriptionPlanId: z.string().optional(),
+  mentorshipPlanId: z.string().optional(),
 });
+
+/** One sitting (a 1:1 call or a webinar) on the 30-minute booking grid, 30 min to 8 h. */
+export const sittingDurationInHoursSchema = z
+  .number()
+  .min(0.5, "Duration must be at least 30 minutes")
+  .max(8, "Duration cannot exceed 8 hours")
+  .refine(
+    (val) => (val * 60) % 30 === 0,
+    "Duration must be in 30-minute increments",
+  );
 
 // #1527 Q4 — absent means PUBLISHED (the column default), so older API
 // clients keep publishing exactly as before.
@@ -300,16 +328,8 @@ export const ConsultationPlanSchema = z.object({
   // Required at the validation edge even though the DB column stays nullable
   // (relaxed so legacy rows survive); authoring always has a description.
   description: requiredDescriptionSchema,
-  durationInHours: z
-    .number()
-    .min(0.5, "Duration must be at least 30 minutes")
-    .max(8, "Duration cannot exceed 8 hours")
-    .refine(
-      (val) => (val * 60) % 30 === 0,
-      "Duration must be in 30-minute increments",
-    ),
+  durationInHours: sittingDurationInHoursSchema,
   price: priceSchema,
-  priceCurrency: z.nativeEnum(Currency).default(Currency.INR),
   language: z.string().min(1, "Language is required"),
   level: planLevelSchema,
   prerequisites: optionalFreeText("Prerequisites"),
@@ -319,6 +339,31 @@ export const ConsultationPlanSchema = z.object({
   status: offeringPlanStatusSchema,
   ...recordingShape,
   ...planPositioningShape,
+});
+
+/**
+ * The recurring cadence every plan door must accept identically: whole sessions
+ * a week (1–7) and a session length on the 30-minute booking grid (30 min–4 h).
+ * The plan editor, the class plan POST and the org catalog all parse through it.
+ */
+export const sessionsPerWeekSchema = z
+  .number()
+  .int("Sessions per week must be a whole number")
+  .min(1, "At least one session per week is required")
+  .max(7, "Cannot exceed 7 sessions per week");
+
+export const sessionDurationInHoursSchema = z
+  .number()
+  .min(0.5, "Session duration must be at least 30 minutes")
+  .max(4, "Session duration cannot exceed 4 hours")
+  .refine(
+    (val) => (val * 60) % 30 === 0,
+    "Session duration must be in 30-minute increments",
+  );
+
+export const PlanCadenceSchema = z.object({
+  sessionsPerWeek: sessionsPerWeekSchema,
+  sessionDurationInHours: sessionDurationInHoursSchema,
 });
 
 export const SubscriptionPlanSchema = z.object({
@@ -340,29 +385,20 @@ export const SubscriptionPlanSchema = z.object({
     .nullable()
     .optional(),
   price: priceSchema,
-  priceCurrency: z.nativeEnum(Currency).default(Currency.INR),
   trialEnabled: z.boolean().optional(),
+  // Checked on write only: a stored length outside the two keeps booking as it is.
   trialDurationMinutes: z
     .number()
-    .int("Trial duration must be a whole number of minutes")
-    .min(15, "Trial duration must be at least 15 minutes")
-    .max(120, "Trial duration cannot exceed 120 minutes")
+    .refine((m) => TRIAL_DURATION_MINUTES.some((allowed) => allowed === m), {
+      message: "A trial is 30 or 60 minutes.",
+    })
     .optional(),
   // ₹0 stays allowed — the plan form adds deliberate friction instead.
-  trialPriceInPaise: z
-    .number()
-    .int("Trial price must be a whole paise amount")
-    .min(0, "Trial price must be non-negative")
-    .optional(),
-  sessionsPerWeek: z
-    .number()
-    .min(1, "At least one session per week is required")
-    .max(7, "Cannot exceed 7 sessions per week"),
-  sessionDurationInHours: z
-    .number()
-    .min(0.5, "Session duration must be at least 30 minutes")
-    .max(4, "Session duration cannot exceed 4 hours")
-    .default(1),
+  trialPrice: trialPriceSchema,
+  sessionsPerWeek: sessionsPerWeekSchema,
+  // Sessions are booked as 30-minute atoms; any other length would be sold as
+  // one length and booked as the next.
+  sessionDurationInHours: sessionDurationInHoursSchema.default(1),
   emailSupport: z.enum(["GENERAL", "PRIORITY", "DEDICATED"]).default("GENERAL"),
   language: z.string().min(1, "Language is required"),
   level: planLevelSchema,
@@ -373,13 +409,13 @@ export const SubscriptionPlanSchema = z.object({
   // The session roadmap the editor's roadmap slot authors. Absent here, the
   // resolver stripped it and every save sent an empty list, which the PUT
   // treats as "replace with nothing" — wiping the roadmap.
-  subscriptionContents: z
+  mentorshipContents: z
     .array(SubscriptionContentSchema)
-    .default([])
     .refine((contents: z.infer<typeof SubscriptionContentSchema>[]) => {
       const titles = contents.map((c) => c.title.trim().toLowerCase());
       return new Set(titles).size === titles.length;
-    }, "Roadmap sessions must have unique titles"),
+    }, "Roadmap sessions must have unique titles")
+    .default([]),
   status: offeringPlanStatusSchema,
   ...recordingShape,
   ...planPositioningShape,
@@ -401,20 +437,16 @@ const BaseEventPlanSchema = z.object({
   title: planTitleSchema,
   description: requiredDescriptionSchema,
   price: priceSchema,
-  priceCurrency: z.nativeEnum(Currency).default(Currency.INR),
   maxParticipants: maxParticipantsSchema,
   language: z
     .string()
     .min(1, "Language is required")
-    .default("English")
     .refine(
       meaningfulContentRefinement,
       "Language contains nonsensical text or gibberish",
     )
-    .refine(
-      profanityFreeRefinement,
-      "Language contains inappropriate language",
-    ),
+    .refine(profanityFreeRefinement, "Language contains inappropriate language")
+    .default("English"),
   level: planLevelSchema,
   prerequisites: optionalFreeText("Prerequisites"),
   materialProvided: optionalFreeText("Materials"),
@@ -422,38 +454,41 @@ const BaseEventPlanSchema = z.object({
   topics: topicsSchema,
 
   // Make consultant fields optional and nullable
-  consultantProfileId: z.string().optional().nullable(),
-  consultantProfile: z.any().optional().nullable(),
+  expertProfileId: z.string().optional().nullable(),
+  expertProfile: z.any().optional().nullable(),
 
   ...planPositioningShape,
 });
 
+// The sold-out "Notify me" list; null caps it at MAX_GROUP_SESSION_PARTICIPANTS.
+const waitlistShape = {
+  waitlistEnabled: z.boolean().default(true),
+  waitlistMax: z
+    .number()
+    .int("The waitlist size must be a whole number")
+    .min(1, "The waitlist must hold at least one person")
+    .max(
+      MAX_GROUP_SESSION_PARTICIPANTS,
+      `The waitlist cannot hold more than ${MAX_GROUP_SESSION_PARTICIPANTS} people`,
+    )
+    .nullable()
+    .optional(),
+};
+
 // Webinar specific schema
 export const WebinarPlanSchema = BaseEventPlanSchema.extend({
   certificateProvided: z.boolean().default(false),
+  ...waitlistShape,
   ...recordingShape,
   shareRecordingsWithAllAttendees: z.boolean().default(false),
-  durationInHours: z
-    .number()
-    .min(0.5, "Duration must be at least 30 minutes")
-    .max(8, "Duration cannot exceed 8 hours")
-    .refine(
-      (val) => (val * 60) % 30 === 0,
-      "Duration must be in 30-minute increments",
-    ),
+  durationInHours: sittingDurationInHoursSchema,
   scheduledAt: z
     .string()
     .min(1, "Start time is required")
-    .refine((val) => {
-      const date = new Date(val);
-      return date.getMinutes() % 30 === 0;
-    }, "Please select either :00 or :30 for the minutes (e.g., 9:00 or 9:30)")
-    .refine((val) => {
-      const selectedDate = new Date(val);
-      const minAllowedDate = new Date();
-      minAllowedDate.setHours(minAllowedDate.getHours() + 1); // At least 1 hour in future
-      return selectedDate > minAllowedDate;
-    }, "Start time must be at least 1 hour in the future"),
+    .refine(
+      (value) => isOnEventLattice(new Date(value)),
+      "Pick a start time from the list.",
+    ),
 });
 
 export const ClassPlanSchema = BaseEventPlanSchema.extend({
@@ -480,26 +515,26 @@ export const ClassPlanSchema = BaseEventPlanSchema.extend({
     )
     .default(1),
   certificateProvided: z.boolean().default(false),
+  ...waitlistShape,
   ...recordingShape,
-  sessionsPerWeek: z
-    .number()
-    .min(1, "At least one session per week is required")
-    .max(7, "Cannot exceed 7 sessions per week"),
+  sessionsPerWeek: sessionsPerWeekSchema,
   emailSupport: z.enum(["GENERAL", "PRIORITY", "DEDICATED"]).default("GENERAL"),
   classContents: z
     .array(ClassContentSchema)
     .min(1, "At least one class content item is required")
-    .default([])
     .refine((contents: z.infer<typeof ClassContentSchema>[]) => {
       const titles = contents.map((c: z.infer<typeof ClassContentSchema>) =>
         c.title.trim().toLowerCase(),
       );
       return new Set(titles).size === titles.length;
-    }, "Class contents must have unique titles"),
+    }, "Class contents must have unique titles")
+    // An absent list is read as empty, so it is refused like one.
+    .prefault([]),
   // Named for the manifest field that authors it. It was `startDate` here and
   // `schedulingStartDate` on the form, so the resolver stripped the value and
   // no class ever sent a start date to the API.
-  schedulingStartDate: z.date().optional().nullable(),
+  // The editor's time picker writes an ISO string; a loaded value is a Date.
+  schedulingStartDate: z.coerce.date().optional().nullable(),
   endDate: z.date().optional().nullable(),
   // #1819 — empty means "until session 1"; the route caps it at totalSessions.
   lateJoinUntilSession: z
@@ -511,10 +546,29 @@ export const ClassPlanSchema = BaseEventPlanSchema.extend({
   lateJoinersGetPastRecordings: z.boolean().default(false),
 });
 
+// Request bodies carry paise: the form schemas above with their rupee fields
+// swapped for the wire names.
+export const ConsultationPlanBodySchema = ConsultationPlanSchema.omit({
+  price: true,
+}).extend({ pricePaise: priceSchema });
+
+export const SubscriptionPlanBodySchema = SubscriptionPlanSchema.omit({
+  price: true,
+  trialPrice: true,
+}).extend({ pricePaise: priceSchema, trialPricePaise: trialPriceSchema });
+
+export const WebinarPlanBodySchema = WebinarPlanSchema.omit({
+  price: true,
+}).extend({ pricePaise: priceSchema });
+
+export const ClassPlanBodySchema = ClassPlanSchema.omit({
+  price: true,
+}).extend({ pricePaise: priceSchema });
+
 // Add ConsultantPlans schema
 export const ConsultantPlansSchema = z.object({
   consultationPlans: z.array(ConsultationPlanSchema),
-  subscriptionPlans: z.array(SubscriptionPlanSchema),
+  mentorshipPlans: z.array(SubscriptionPlanSchema),
   webinarPlans: z.array(WebinarPlanSchema),
   classPlans: z.array(ClassPlanSchema),
 });

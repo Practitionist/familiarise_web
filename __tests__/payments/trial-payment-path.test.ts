@@ -6,12 +6,11 @@
  * Paid-trial money path.
  *
  * Covers the invariants that would cost real money or corrupt state if broken:
- *  - the trial is charged its plan's trialPriceInPaise, never the plan price
+ *  - the trial is charged its plan's trialPricePaise, never the plan price
  *  - a free trial never mints a payment intent
  *  - a TRIAL intent without a trialId is rejected before it reaches the gateway
  *  - webhook metadata validates for TRIAL (an unhandled type routes to
  *    CRITICAL_PAYMENT_WITHOUT_APPOINTMENT — learner charged, trial unscheduled)
- *  - the payment deadline is 24h, clamped to the session start
  *  - only live/delivered trials block a re-request; lapsed ones free the pair
  *  - AWAITING_PAYMENT occupies its slot, so nobody can book over a trial that
  *    is mid-payment
@@ -20,73 +19,40 @@
 import { AppointmentsType, TrialStatus } from "@prisma/client";
 
 import {
-  blocksNewTrialRequest,
-  computeTrialPaymentDueAt,
-  TRIAL_PAYMENT_WINDOW_MS,
+  TRIAL_REQUEST_BLOCKING_STATUSES,
+  TRIAL_REQUEST_FREEING_STATUSES,
 } from "../../lib/trials/eligibility";
 import { validateWebhookMetadata } from "../../schemas/webhooks/metadata";
 import { buildOccupiedAppointmentFilter } from "../../utils/scheduling-engine/occupancyPolicy";
 
-const CUID = "clw0000000000000000000000";
-const PLAN_CUID = "clw1111111111111111111111";
-const TRIAL_CUID = "clw2222222222222222222222";
-
-describe("trial payment deadline", () => {
-  it("is 24h from acceptance when the session is further out", () => {
-    const acceptedAt = new Date("2026-01-01T00:00:00.000Z");
-    const sessionStart = new Date("2026-01-05T00:00:00.000Z");
-
-    const due = computeTrialPaymentDueAt(acceptedAt, sessionStart);
-
-    expect(due.getTime()).toBe(acceptedAt.getTime() + TRIAL_PAYMENT_WINDOW_MS);
-  });
-
-  it("clamps to the session start when the slot is sooner than 24h", () => {
-    const acceptedAt = new Date("2026-01-01T00:00:00.000Z");
-    // Three hours out — the link must not outlive the session it pays for.
-    const sessionStart = new Date("2026-01-01T03:00:00.000Z");
-
-    const due = computeTrialPaymentDueAt(acceptedAt, sessionStart);
-
-    expect(due).toEqual(sessionStart);
-  });
-
-  it("falls back to the full window when there is no session time", () => {
-    const acceptedAt = new Date("2026-01-01T00:00:00.000Z");
-
-    const due = computeTrialPaymentDueAt(acceptedAt, null);
-
-    expect(due.getTime()).toBe(acceptedAt.getTime() + TRIAL_PAYMENT_WINDOW_MS);
-  });
-});
+const USER_ID = "01a25518-8500-7000-8000-000000000001";
+const PLAN_ID = "01a25518-8500-7000-8000-000000000002";
+const TRIAL_ID = "01a25518-8500-7000-8000-000000000003";
 
 describe("trial re-request eligibility", () => {
-  it.each([
-    TrialStatus.PENDING,
-    TrialStatus.AWAITING_PAYMENT,
-    TrialStatus.SCHEDULED,
-    TrialStatus.COMPLETED,
-    TrialStatus.CONVERTED,
-  ])("blocks a new request while %s", (status) => {
-    expect(blocksNewTrialRequest(status)).toBe(true);
+  it("classifies every trial status exactly once: live or delivered blocks, CANCELLED frees", () => {
+    expect(TRIAL_REQUEST_BLOCKING_STATUSES).toEqual([
+      TrialStatus.AWAITING_PAYMENT,
+      TrialStatus.SCHEDULED,
+      TrialStatus.COMPLETED,
+      TrialStatus.CONVERTED,
+    ]);
+    expect(TRIAL_REQUEST_FREEING_STATUSES).toEqual([TrialStatus.CANCELLED]);
+    expect(
+      [
+        ...TRIAL_REQUEST_BLOCKING_STATUSES,
+        ...TRIAL_REQUEST_FREEING_STATUSES,
+      ].sort(),
+    ).toEqual(Object.values(TrialStatus).sort());
   });
-
-  it.each([TrialStatus.CANCELLED, TrialStatus.REJECTED])(
-    "frees the pair after %s",
-    (status) => {
-      // The learner never received a trial, so their one shot isn't spent.
-      // A lapsed unpaid trial lands on CANCELLED via the expiry job.
-      expect(blocksNewTrialRequest(status)).toBe(false);
-    },
-  );
 });
 
 describe("webhook metadata for trials", () => {
   const base = {
     appointmentType: AppointmentsType.TRIAL,
-    userId: CUID,
-    planId: PLAN_CUID,
-    trialId: TRIAL_CUID,
+    userId: USER_ID,
+    planId: PLAN_ID,
+    trialId: TRIAL_ID,
     startsAt: "2026-01-01T10:00:00.000Z",
     endsAt: "2026-01-01T10:30:00.000Z",
   };
@@ -100,7 +66,7 @@ describe("webhook metadata for trials", () => {
 
     expect(parsed).toMatchObject({
       appointmentType: AppointmentsType.TRIAL,
-      trialId: TRIAL_CUID,
+      trialId: TRIAL_ID,
     });
   });
 

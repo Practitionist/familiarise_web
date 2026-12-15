@@ -6,6 +6,7 @@ import {
   weeklySaveProbeOffsetMinutes,
 } from "@/utils/schedule/weekly-projection";
 import { OnboardingFormData } from "@/utils/onboarding";
+import { calendarYear, formatCalendarMonthYear } from "@/utils/calendar-day";
 import React, { useState } from "react";
 import {
   Briefcase,
@@ -17,16 +18,6 @@ import {
   Loader2,
   Pencil,
 } from "lucide-react";
-
-// Certificate dates are date-only values stored at UTC midnight; a local-zone
-// render west of UTC would show the previous month.
-function formatMonthYear(value: Date | string): string {
-  return new Date(value).toLocaleDateString("en-US", {
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-}
 
 interface Props {
   onSubmit: (data: Partial<OnboardingFormData>) => void | Promise<void>;
@@ -309,11 +300,11 @@ const ConsultantReviewForm: React.FC<Props> = ({
                         {exp.location && ` • ${exp.location}`}
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        {new Date(exp.startDate).getFullYear()} -{" "}
+                        {calendarYear(exp.startDate)} -{" "}
                         {exp.isCurrent
                           ? "Present"
                           : exp.endDate
-                            ? new Date(exp.endDate).getFullYear()
+                            ? calendarYear(exp.endDate)
                             : ""}
                       </p>
                     </div>
@@ -367,9 +358,9 @@ const ConsultantReviewForm: React.FC<Props> = ({
                         {cert.issuingOrganization}
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        Issued {formatMonthYear(cert.issueDate)}
+                        Issued {formatCalendarMonthYear(cert.issueDate)}
                         {cert.expiryDate &&
-                          ` • Expires ${formatMonthYear(cert.expiryDate)}`}
+                          ` • Expires ${formatCalendarMonthYear(cert.expiryDate)}`}
                       </p>
                     </div>
                   ))}

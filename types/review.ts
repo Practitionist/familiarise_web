@@ -11,7 +11,7 @@ import type {
  * the allowlist cannot leave the type behind — and, more importantly, so a column
  * NOT on the allowlist cannot be referenced by a component that then compiles.
  */
-export type TConsultantReview = Prisma.ConsultantReviewGetPayload<{
+export type TConsultantReview = Prisma.ExpertReviewGetPayload<{
   select: typeof publicReviewSelect;
 }>;
 

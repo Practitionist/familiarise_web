@@ -37,7 +37,6 @@ import {
 } from "@react-pdf/renderer";
 import type {
   OrgInvoiceStatus,
-  Currency,
   IrpStatus,
   PlaceOfSupplySource,
 } from "@prisma/client";
@@ -45,11 +44,20 @@ import {
   BODY_FONT,
   StatutoryDocumentFrame,
   statutoryStyles,
-  formatStatutoryDate,
   taxTotalLines,
   type StatutorySupplier,
   type StatutoryBuyer,
 } from "./statutory-document-frame";
+import { formatInvoiceDate, invoiceDateLabel } from "@/lib/time/invoice-date";
+import {
+  exportEndorsements,
+  EXPORT_PLACE_OF_SUPPLY,
+  GST_STANDARD_RATE_PERCENT,
+} from "@/lib/compliance/gst";
+import {
+  numericStateCode,
+  STATE_NUMERIC_TO_NAME,
+} from "@/lib/compliance/state-codes";
 
 // The Devanagari face used by statutory documents is registered once in
 // ./statutory-document-frame. Re-exported here because that is where callers
@@ -60,33 +68,13 @@ export { BODY_FONT } from "./statutory-document-frame";
 // Shared formatting helpers
 // ============================================================================
 
-/** Locale-aware Intl formatter used by the org document. Picks an
- * en-IN / en-US / en-GB locale by currency to keep digit grouping
- * idiomatic for the receiving finance team. */
-function formatMoneyIntl(paise: number, currency: Currency): string {
-  const major = paise / 100;
-  const locale =
-    currency === "INR"
-      ? "en-IN"
-      : currency === "USD"
-        ? "en-US"
-        : currency === "GBP"
-          ? "en-GB"
-          : "en-US";
-  return new Intl.NumberFormat(locale, {
+/** Rupees with en-IN digit grouping: every invoice is in INR. */
+function formatMoneyIntl(paise: number): string {
+  return new Intl.NumberFormat("en-IN", {
     style: "currency",
-    currency,
+    currency: "INR",
     minimumFractionDigits: 2,
-  }).format(major);
-}
-
-function formatDateLong(d: Date | null | undefined): string {
-  if (!d) return "—";
-  return new Date(d).toLocaleDateString("en-IN", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+  }).format(paise / 100);
 }
 
 // ============================================================================
@@ -104,12 +92,15 @@ export type OrgInvoiceLineItem = {
 export type OrgInvoicePdfData = {
   invoiceNumber: string;
   status: OrgInvoiceStatus;
-  displayCurrency: Currency;
   subtotalPaise: number;
   igstPaise: number;
   cgstPaise: number;
   sgstPaise: number;
   totalPaise: number;
+  /** The part of the subtotal billed at 0% beside taxed lines; 0 when one rate covers it all. */
+  untaxedPaise: number;
+  /** The LUT a zero-rated export was made under, as issued. */
+  lutNumber: string | null;
   hsnCode: string;
   placeOfSupply?: string | null;
   gstin?: string | null;
@@ -124,7 +115,7 @@ export type OrgInvoicePdfData = {
     name: string;
     gstin?: string | null;
     billingEmail?: string | null;
-    /** Registered address (org-side). Today stored in org metadata; optional. */
+    /** The buyer's registered address as it stood on the day of issue. */
     address?: string | null;
   };
   supplier: {
@@ -228,6 +219,7 @@ const orgStyles = StyleSheet.create({
     borderRadius: 3,
     marginTop: 4,
   },
+  endorsement: { marginTop: 14, fontSize: 9, fontWeight: "bold" },
   irnBlock: {
     marginTop: 16,
     padding: 8,
@@ -237,6 +229,14 @@ const orgStyles = StyleSheet.create({
   irnLabel: { fontSize: 8, color: "#666" },
   irnValue: { fontSize: 9, fontFamily: "Courier" },
 });
+
+/** Rule 46(n): the place of supply as the state's name with its code, or "Other Country (96)" for an export. */
+function placeOfSupplyLabel(code: string): string {
+  if (code === EXPORT_PLACE_OF_SUPPLY) return `Other Country (${code})`;
+  const numeric = numericStateCode(null, code);
+  const name = numeric ? STATE_NUMERIC_TO_NAME[numeric] : undefined;
+  return name ? `${name} (${numeric})` : code;
+}
 
 function OrgInvoiceDocument({ data }: { data: OrgInvoicePdfData }) {
   const hasTax = data.igstPaise > 0 || data.cgstPaise > 0 || data.sgstPaise > 0;
@@ -293,32 +293,34 @@ function OrgInvoiceDocument({ data }: { data: OrgInvoicePdfData }) {
             )}
           </View>
           <View style={orgStyles.party}>
-            <Text style={orgStyles.sectionTitle}>Dates</Text>
-            <Text style={orgStyles.partyLine}>
-              Issued: {formatDateLong(data.issuedAt ?? null)}
+            <Text style={orgStyles.sectionTitle}>
+              {invoiceDateLabel("Dates")}
             </Text>
             <Text style={orgStyles.partyLine}>
-              Due: {formatDateLong(data.dueDate)}
+              Issued: {formatInvoiceDate(data.issuedAt)}
+            </Text>
+            <Text style={orgStyles.partyLine}>
+              Due: {formatInvoiceDate(data.dueDate)}
             </Text>
             {data.paidAt && (
               <Text style={orgStyles.partyLine}>
-                Paid: {formatDateLong(data.paidAt)}
+                Paid: {formatInvoiceDate(data.paidAt)}
               </Text>
             )}
             {data.billingCycleStart && data.billingCycleEnd && (
               <Text style={orgStyles.partyLine}>
-                Cycle: {formatDateLong(data.billingCycleStart)} —{" "}
-                {formatDateLong(data.billingCycleEnd)}
+                Cycle: {formatInvoiceDate(data.billingCycleStart)} —{" "}
+                {formatInvoiceDate(data.billingCycleEnd)}
               </Text>
             )}
             {data.placeOfSupply && (
               <Text style={orgStyles.partyLine}>
-                Place of supply: {data.placeOfSupply}
+                Place of supply: {placeOfSupplyLabel(data.placeOfSupply)}
               </Text>
             )}
-            {data.reverseCharge && (
-              <Text style={orgStyles.partyLine}>Reverse charge: YES</Text>
-            )}
+            <Text style={orgStyles.partyLine}>
+              Reverse charge: {data.reverseCharge ? "Yes" : "No"}
+            </Text>
           </View>
         </View>
 
@@ -339,13 +341,10 @@ function OrgInvoiceDocument({ data }: { data: OrgInvoicePdfData }) {
               </Text>
               <Text style={orgStyles.tcQty}>{item.quantity}</Text>
               <Text style={orgStyles.tcUnit}>
-                {formatMoneyIntl(item.unitPrice, data.displayCurrency)}
+                {formatMoneyIntl(item.unitPrice)}
               </Text>
               <Text style={orgStyles.tcTotal}>
-                {formatMoneyIntl(
-                  item.quantity * item.unitPrice,
-                  data.displayCurrency,
-                )}
+                {formatMoneyIntl(item.quantity * item.unitPrice)}
               </Text>
             </View>
           ))}
@@ -355,40 +354,77 @@ function OrgInvoiceDocument({ data }: { data: OrgInvoicePdfData }) {
           <View style={orgStyles.totalRow}>
             <Text style={orgStyles.totalLabel}>Subtotal</Text>
             <Text style={orgStyles.totalValue}>
-              {formatMoneyIntl(data.subtotalPaise, data.displayCurrency)}
+              {formatMoneyIntl(data.subtotalPaise)}
             </Text>
           </View>
+          {data.untaxedPaise > 0 && (
+            <>
+              <View style={orgStyles.totalRow}>
+                <Text style={orgStyles.totalLabel}>
+                  Value taxed at {GST_STANDARD_RATE_PERCENT}%
+                </Text>
+                <Text style={orgStyles.totalValue}>
+                  {formatMoneyIntl(data.subtotalPaise - data.untaxedPaise)}
+                </Text>
+              </View>
+              <View style={orgStyles.totalRow}>
+                <Text style={orgStyles.totalLabel}>Value taxed at 0%</Text>
+                <Text style={orgStyles.totalValue}>
+                  {formatMoneyIntl(data.untaxedPaise)}
+                </Text>
+              </View>
+            </>
+          )}
           {hasTax && data.igstPaise > 0 && (
             <View style={orgStyles.totalRow}>
-              <Text style={orgStyles.totalLabel}>IGST</Text>
+              <Text style={orgStyles.totalLabel}>
+                IGST @ {GST_STANDARD_RATE_PERCENT}%
+              </Text>
               <Text style={orgStyles.totalValue}>
-                {formatMoneyIntl(data.igstPaise, data.displayCurrency)}
+                {formatMoneyIntl(data.igstPaise)}
               </Text>
             </View>
           )}
           {hasTax && data.cgstPaise > 0 && (
             <View style={orgStyles.totalRow}>
-              <Text style={orgStyles.totalLabel}>CGST</Text>
+              <Text style={orgStyles.totalLabel}>
+                CGST @ {GST_STANDARD_RATE_PERCENT / 2}%
+              </Text>
               <Text style={orgStyles.totalValue}>
-                {formatMoneyIntl(data.cgstPaise, data.displayCurrency)}
+                {formatMoneyIntl(data.cgstPaise)}
               </Text>
             </View>
           )}
           {hasTax && data.sgstPaise > 0 && (
             <View style={orgStyles.totalRow}>
-              <Text style={orgStyles.totalLabel}>SGST</Text>
+              <Text style={orgStyles.totalLabel}>
+                SGST @ {GST_STANDARD_RATE_PERCENT / 2}%
+              </Text>
               <Text style={orgStyles.totalValue}>
-                {formatMoneyIntl(data.sgstPaise, data.displayCurrency)}
+                {formatMoneyIntl(data.sgstPaise)}
               </Text>
             </View>
           )}
           <View style={orgStyles.grandTotal}>
             <Text style={orgStyles.grandLabel}>Total</Text>
             <Text style={orgStyles.grandValue}>
-              {formatMoneyIntl(data.totalPaise, data.displayCurrency)}
+              {formatMoneyIntl(data.totalPaise)}
             </Text>
           </View>
         </View>
+
+        {exportEndorsements({
+          placeOfSupply: data.placeOfSupply,
+          igstPaise: data.igstPaise,
+          lutNumber: data.lutNumber,
+        }).map((endorsement) => (
+          <Text key={endorsement} style={orgStyles.endorsement}>
+            {endorsement}
+          </Text>
+        ))}
+        {data.lutNumber !== null && (
+          <Text style={orgStyles.partyLine}>LUT: {data.lutNumber}</Text>
+        )}
 
         {data.irn?.value && (
           <View style={orgStyles.irnBlock}>
@@ -405,10 +441,10 @@ function OrgInvoiceDocument({ data }: { data: OrgInvoicePdfData }) {
             {data.irn.ackDate && (
               <>
                 <Text style={{ ...orgStyles.irnLabel, marginTop: 4 }}>
-                  Ack date
+                  {invoiceDateLabel("Ack date")}
                 </Text>
                 <Text style={orgStyles.irnValue}>
-                  {formatDateLong(data.irn.ackDate)}
+                  {formatInvoiceDate(data.irn.ackDate)}
                 </Text>
               </>
             )}
@@ -442,7 +478,6 @@ export type ConsumerInvoicePdfData = {
   invoiceNumber: string;
   issuedAt: Date;
   supplyDate: Date;
-  currency: Currency;
   sacCode: string;
   taxRateBps: number;
   taxableValuePaise: number;
@@ -477,18 +512,17 @@ export function ConsumerInvoiceDocument({
         <StatutoryDocumentFrame
           title="TAX INVOICE"
           documentNumber={data.invoiceNumber}
-          currency={data.currency}
           supplier={data.supplier}
           buyer={data.buyer}
           buyerHeading="Bill to"
           details={[
             {
-              label: "Invoice date",
-              value: formatStatutoryDate(data.issuedAt),
+              label: invoiceDateLabel("Invoice date"),
+              value: formatInvoiceDate(data.issuedAt),
             },
             {
-              label: "Date of supply",
-              value: formatStatutoryDate(data.supplyDate),
+              label: invoiceDateLabel("Date of supply"),
+              value: formatInvoiceDate(data.supplyDate),
             },
             { label: "Place of supply", value: data.placeOfSupply ?? "—" },
             { label: "Reverse charge", value: "No" },

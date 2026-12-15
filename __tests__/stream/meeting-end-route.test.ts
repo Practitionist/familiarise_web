@@ -106,7 +106,7 @@ beforeEach(() => {
   mockEnd.mockResolvedValue({});
   mockRecordEndedSync.mockResolvedValue({
     kind: "recorded",
-    endedReason: "call_ended",
+    endedReason: "CALL_ENDED",
     streamCallId: "slot-abc",
   });
 });
@@ -199,7 +199,7 @@ describe("POST /api/meetings/[meetingId]/end", () => {
   it("answers with the id that now represents the room, and 404s when no Meeting matched", async () => {
     mockRecordEndedSync.mockResolvedValueOnce({
       kind: "recorded",
-      endedReason: "ended_early",
+      endedReason: "ENDED_EARLY",
       streamCallId: "occurrence-slot-r1",
     });
     const rotated = await POST(req, { params });

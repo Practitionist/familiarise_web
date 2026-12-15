@@ -27,6 +27,19 @@ export interface UploadedDocument {
   progress?: number;
   error?: string;
   isOnboardingUpload?: boolean;
+  /** The browser's id for a row the server has not issued one for yet. */
+  clientRowId?: string;
+}
+
+let lastClientRowId = 0;
+function nextClientRowId(): string {
+  lastClientRowId += 1;
+  return `row-${lastClientRowId}`;
+}
+
+/** A row's identity in the list: the server's id or path once uploaded, else the browser's. */
+function rowKeyOf(doc: UploadedDocument): string {
+  return doc.id ?? doc.storagePath ?? doc.clientRowId ?? doc.fileName;
 }
 
 /** A document that carries the server-issued id every write boundary requires. */
@@ -55,7 +68,11 @@ export function isPersistedDocument<
 interface VerificationDocumentUploadProps {
   documents: UploadedDocument[];
   onDocumentsChange: (documents: UploadedDocument[]) => void;
-  onUpload: (file: File, description?: string) => Promise<UploadedDocument>;
+  /** Uploads one file, reporting the percent sent to storage. */
+  onUpload: (
+    file: File,
+    onProgress: (percent: number) => void,
+  ) => Promise<UploadedDocument>;
   onRemove?: (documentId: string) => Promise<void>;
   maxFiles?: number;
   maxSize?: number; // in bytes
@@ -107,6 +124,7 @@ export function VerificationDocumentUpload({
             originalName: file.name,
             fileSize: file.size,
             mimeType: file.type,
+            clientRowId: nextClientRowId(),
             status: "error",
             error: "Invalid file type",
           };
@@ -121,6 +139,7 @@ export function VerificationDocumentUpload({
             originalName: file.name,
             fileSize: file.size,
             mimeType: file.type,
+            clientRowId: nextClientRowId(),
             status: "error",
             error: `File too large (max ${formatFileSize(maxSize)})`,
           };
@@ -134,6 +153,7 @@ export function VerificationDocumentUpload({
           originalName: file.name,
           fileSize: file.size,
           mimeType: file.type,
+          clientRowId: nextClientRowId(),
           status: "uploading",
           progress: 0,
         };
@@ -141,9 +161,11 @@ export function VerificationDocumentUpload({
         onDocumentsChange([...documents, placeholder]);
 
         try {
-          const uploaded = await onUpload(file);
+          const uploaded = await onUpload(file, (progress) =>
+            onDocumentsChange([...documents, { ...placeholder, progress }]),
+          );
           onDocumentsChange([
-            ...documents.filter((d) => d.fileName !== placeholder.fileName),
+            ...documents.filter((d) => rowKeyOf(d) !== rowKeyOf(placeholder)),
             uploaded,
           ]);
         } catch (error) {
@@ -153,7 +175,7 @@ export function VerificationDocumentUpload({
             error: error instanceof Error ? error.message : "Upload failed",
           };
           onDocumentsChange([
-            ...documents.filter((d) => d.fileName !== placeholder.fileName),
+            ...documents.filter((d) => rowKeyOf(d) !== rowKeyOf(placeholder)),
             errorDoc,
           ]);
         }
@@ -205,7 +227,7 @@ export function VerificationDocumentUpload({
         // Still remove from UI even if API fails
       }
     }
-    onDocumentsChange(documents.filter((d) => d.fileName !== doc.fileName));
+    onDocumentsChange(documents.filter((d) => rowKeyOf(d) !== rowKeyOf(doc)));
   };
 
   const formatFileSize = (bytes: number) => {
@@ -269,9 +291,9 @@ export function VerificationDocumentUpload({
       {/* Document List */}
       {documents.length > 0 && (
         <div className="space-y-2">
-          {documents.map((doc, index) => (
+          {documents.map((doc) => (
             <div
-              key={doc.id || doc.fileName + index}
+              key={rowKeyOf(doc)}
               className={cn(
                 "flex items-center gap-3 p-3 rounded-lg border",
                 doc.status === "error"

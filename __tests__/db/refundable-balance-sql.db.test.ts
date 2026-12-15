@@ -25,7 +25,7 @@ beforeAll(async () => {
   const fixtures: Record<string, Record<string, string>> = {
     Payment: {
       id: "text PRIMARY KEY",
-      amount: "bigint",
+      amountPaise: "bigint",
     },
     Refund: {
       paymentId: "text",
@@ -35,6 +35,7 @@ beforeAll(async () => {
     Dispute: {
       paymentId: "text",
       amountPaise: "bigint",
+      deductedAmountPaise: "bigint",
       status: "text",
     },
   };
@@ -64,7 +65,7 @@ beforeEach(async () => {
 
 async function payment(id: string, amount: number) {
   await client.query(
-    `INSERT INTO ${physicalName("Payment")} (${physicalName("Payment", "id")}, ${physicalName("Payment", "amount")}) VALUES ($1, $2)`,
+    `INSERT INTO ${physicalName("Payment")} (${physicalName("Payment", "id")}, ${physicalName("Payment", "amountPaise")}) VALUES ($1, $2)`,
     [id, amount],
   );
 }
@@ -76,11 +77,28 @@ async function refund(id: string, amount: number, status: string) {
   );
 }
 
-async function dispute(id: string, amount: number, status: string) {
+async function dispute(
+  id: string,
+  amount: number,
+  status: string,
+  deducted: number | null = null,
+) {
+  const column = (field: string) => physicalName("Dispute", field);
   await client.query(
-    `INSERT INTO ${physicalName("Dispute")} (${physicalName("Dispute", "paymentId")}, ${physicalName("Dispute", "amountPaise")}, ${physicalName("Dispute", "status")}) VALUES ($1, $2, $3)`,
-    [id, amount, status],
+    `INSERT INTO ${physicalName("Dispute")} (${column("paymentId")}, ${column("amountPaise")}, ${column("status")}, ${column("deductedAmountPaise")}) VALUES ($1, $2, $3, $4)`,
+    [id, amount, status, deducted],
   );
+}
+
+async function sqlBalance(): Promise<number> {
+  const sql = Prisma.sql`SELECT ${refundableBalancePaiseSql(
+    Prisma.sql`p.${Prisma.raw(physicalName("Payment", "id"))}`,
+    Prisma.sql`p.${Prisma.raw(physicalName("Payment", "amountPaise"))}`,
+  )} AS balance FROM ${Prisma.raw(physicalName("Payment"))} p WHERE p.${Prisma.raw(physicalName("Payment", "id"))} = 'a'`;
+  const actual = await client.query<{ balance: string }>(sql.text, [
+    ...sql.values,
+  ]);
+  return Number(actual.rows[0].balance);
 }
 
 it.each(["SUCCEEDED", "PENDING", "FAILED", "CANCELLED"])(
@@ -91,20 +109,46 @@ it.each(["SUCCEEDED", "PENDING", "FAILED", "CANCELLED"])(
     await dispute("a", 3000, "LOST");
     await dispute("a", 4000, "UNDER_REVIEW");
 
-    const sql = Prisma.sql`SELECT ${refundableBalancePaiseSql(
-      Prisma.sql`p.${Prisma.raw(physicalName("Payment", "id"))}`,
-      Prisma.sql`p.${Prisma.raw(physicalName("Payment", "amount"))}`,
-    )} AS balance FROM ${Prisma.raw(physicalName("Payment"))} p WHERE p.${Prisma.raw(physicalName("Payment", "id"))} = 'a'`;
-    const actual = await client.query<{ balance: string }>(sql.text, [
-      ...sql.values,
-    ]);
-    expect(Number(actual.rows[0].balance)).toBe(
+    expect(await sqlBalance()).toBe(
       refundableBalancePaise(10000, {
         refunds: [{ amountPaise: 2500, status }],
         disputes: [
           { amountPaise: 3000, status: "LOST" },
           { amountPaise: 4000, status: "UNDER_REVIEW" },
         ],
+      }),
+    );
+  },
+);
+
+it.each([
+  ["lost for less than was disputed", "LOST", 8000, 3000, 7000],
+  ["lost with no recorded deduction", "LOST", 3000, null, 7000],
+  ["closed with a deduction", "CLOSED", 10000, 4000, 6000],
+  ["closed with nothing taken, recorded as 0", "CLOSED", 10000, 0, 10000],
+  ["closed with no figure recorded", "CLOSED", 10000, null, 0],
+  [
+    "charge refunded with no figure recorded",
+    "CHARGE_REFUNDED",
+    6000,
+    null,
+    4000,
+  ],
+  ["won", "WON", 10000, null, 10000],
+  ["won, recorded as 0", "WON", 10000, 0, 10000],
+])(
+  "SQL balance agrees with centralized arithmetic for a dispute %s",
+  async (_label, status, amountPaise, deductedAmountPaise, left) => {
+    await payment("a", 10000);
+    await dispute("a", amountPaise, status, deductedAmountPaise);
+
+    const balance = await sqlBalance();
+
+    expect(balance).toBe(left);
+    expect(balance).toBe(
+      refundableBalancePaise(10000, {
+        refunds: [],
+        disputes: [{ amountPaise, status, deductedAmountPaise }],
       }),
     );
   },

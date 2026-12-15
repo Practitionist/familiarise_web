@@ -43,6 +43,7 @@ export function AppealAction({
   }, [open, submitted]);
   const appeal = useMutation({
     mutationFn: async (text: string) => {
+      // Random v4, not newId(): an idempotency key.
       intakeId.current ??= crypto.randomUUID();
       const response = await fetch("/api/support/appeals", {
         method: "POST",

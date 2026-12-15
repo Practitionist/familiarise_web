@@ -3,7 +3,7 @@
  */
 
 /**
- * The "Booking requests" settings: the cap input reads blank as "no limit"
+ * The "Booking mode" settings: the cap input reads blank as "no limit"
  * and clamps into 1–50, the form seeds the three fields from the profile with
  * the schema defaults, and a save sends only what changed with the value it
  * replaces.
@@ -38,26 +38,27 @@ describe("booking requests settings", () => {
   it("seeds the form from the profile, defaulting to INSTANT / accepting / no cap", () => {
     const seeded = getInitialBookingRequestSettings({
       bookingMode: "REQUEST",
-      acceptingRequests: false,
+      isAcceptingRequests: false,
       maxOpenRequests: 5,
     } as unknown as TConsultantProfile);
     expect(seeded.bookingMode).toBe("REQUEST");
-    expect(seeded.acceptingRequests).toBe(false);
+    expect(seeded.isAcceptingRequests).toBe(false);
     expect(seeded.maxOpenRequests).toBe(5);
 
     const bare = getInitialBookingRequestSettings(
       {} as unknown as TConsultantProfile,
     );
     expect(bare.bookingMode).toBe("INSTANT");
-    expect(bare.acceptingRequests).toBe(true);
+    expect(bare.isAcceptingRequests).toBe(true);
     expect(bare.maxOpenRequests).toBeNull();
+    expect(bare.maxActivePlanClients).toBeNull();
   });
 
   it("the whole-profile form no longer carries the booking settings", () => {
     const profile = getInitialFormData({
-      acceptingRequests: false,
+      isAcceptingRequests: false,
     } as unknown as TConsultantProfile);
-    expect(profile).not.toHaveProperty("acceptingRequests");
+    expect(profile).not.toHaveProperty("isAcceptingRequests");
     expect(profile).not.toHaveProperty("bookingMode");
     expect(profile).not.toHaveProperty("maxOpenRequests");
   });
@@ -65,8 +66,9 @@ describe("booking requests settings", () => {
   it("a change names only the edited fields, each with the value it replaces", () => {
     const shown = {
       bookingMode: "INSTANT" as const,
-      acceptingRequests: true,
+      isAcceptingRequests: true,
       maxOpenRequests: 5,
+      maxActivePlanClients: null,
     };
     expect(bookingRequestSettingsChange(shown, { ...shown })).toBeNull();
     expect(
@@ -74,6 +76,15 @@ describe("booking requests settings", () => {
     ).toEqual({
       set: { maxOpenRequests: null },
       expect: { maxOpenRequests: 5 },
+    });
+    expect(
+      bookingRequestSettingsChange(shown, {
+        ...shown,
+        maxActivePlanClients: 4,
+      }),
+    ).toEqual({
+      set: { maxActivePlanClients: 4 },
+      expect: { maxActivePlanClients: null },
     });
   });
 
@@ -91,7 +102,7 @@ describe("booking requests settings", () => {
           {
             data: {
               bookingMode: "REQUEST",
-              acceptingRequests: false,
+              isAcceptingRequests: false,
               maxOpenRequests: null,
             },
           },
@@ -102,12 +113,12 @@ describe("booking requests settings", () => {
     global.fetch = fetchMock as unknown as typeof fetch;
 
     const pause = {
-      set: { acceptingRequests: false },
-      expect: { acceptingRequests: true },
+      set: { isAcceptingRequests: false },
+      expect: { isAcceptingRequests: true },
     };
     await expect(
       saveBookingRequestSettings("cp-1", pause),
-    ).resolves.toMatchObject({ acceptingRequests: false });
+    ).resolves.toMatchObject({ isAcceptingRequests: false });
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("/api/user/consultants/cp-1");
     expect(init.method).toBe("PATCH");

@@ -13,23 +13,18 @@ export async function createDiscountCodes() {
       const discountType = faker.helpers.arrayElement(
         Object.values(DiscountType),
       );
-      let discountValue = 0;
-
-      switch (discountType) {
-        case DiscountType.PERCENTAGE:
-          discountValue = faker.number.int({ min: 5, max: 50 });
-          break;
-        case DiscountType.FIXED_AMOUNT:
-          discountValue = faker.number.int({ min: 50000, max: 500000 }); // Fixed amount in paise (₹500-₹5000)
-          break;
-      }
+      // A percentage code carries basis points (5% to 50%), a fixed one paise (₹500 to ₹5,000).
+      const value =
+        discountType === DiscountType.PERCENTAGE
+          ? { percentBps: faker.number.int({ min: 5, max: 50 }) * 100 }
+          : { amountPaise: faker.number.int({ min: 50000, max: 500000 }) };
 
       await prisma.discountCode.create({
         data: {
           code: faker.string.alphanumeric(8).toUpperCase(),
           description: faker.lorem.sentence(),
           discountType: discountType,
-          discountValue: discountValue,
+          ...value,
         },
       });
     } catch (error) {

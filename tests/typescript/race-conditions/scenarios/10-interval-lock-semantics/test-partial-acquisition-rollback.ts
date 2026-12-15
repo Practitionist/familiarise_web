@@ -75,7 +75,7 @@ async function runTest() {
   try {
     const attempt = await attemptIntervalLock({
       userId: "full-interval-booking",
-      consultantProfileId: consultantId,
+      expertProfileId: consultantId,
       interval: full,
     });
     results.push(attempt);
@@ -108,12 +108,12 @@ async function runTest() {
       ),
       await attemptIntervalLock({
         userId: "head-rebooking",
-        consultantProfileId: consultantId,
+        expertProfileId: consultantId,
         interval: head,
       }),
       await attemptIntervalLock({
         userId: "tail-rebooking",
-        consultantProfileId: consultantId,
+        expertProfileId: consultantId,
         interval: tail,
       }),
     );

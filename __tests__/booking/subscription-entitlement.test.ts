@@ -49,11 +49,11 @@ function plan12(occurrences: ReturnType<typeof rows>) {
 describe("sessionsTotalOf", () => {
   it("falls back to plan.totalSessions when sessionsTotal is null", () => {
     const plan = { totalSessions: 24 };
-    expect(
-      sessionsTotalOf({ sessionsTotal: null, subscriptionPlan: plan }),
-    ).toBe(24);
+    expect(sessionsTotalOf({ sessionsTotal: null, mentorshipPlan: plan })).toBe(
+      24,
+    );
     // A plan edit after purchase never moves a frozen row.
-    expect(sessionsTotalOf({ sessionsTotal: 12, subscriptionPlan: plan })).toBe(
+    expect(sessionsTotalOf({ sessionsTotal: 12, mentorshipPlan: plan })).toBe(
       12,
     );
   });

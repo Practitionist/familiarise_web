@@ -41,7 +41,7 @@ describe("isLiveCheckoutHold", () => {
 describe("assertNoLiveCheckoutHold", () => {
   const db = (live: number) => ({
     consultation: { count: jest.fn(async () => live) },
-    subscription: { count: jest.fn(async () => live) },
+    mentorship: { count: jest.fn(async () => live) },
   });
 
   it("refuses with a typed 409 and plain copy while the buyer is paying", async () => {

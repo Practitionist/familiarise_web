@@ -55,7 +55,7 @@ export const POLICY_TERMS_INCLUDE = {
     id: true,
     organizationId: true,
     version: true,
-    consultantInitiatedBps: true,
+    expertInitiatedBps: true,
     tiers: {
       orderBy: { hoursBefore: "desc" },
       select: { hoursBefore: true, refundBps: true },
@@ -68,7 +68,7 @@ export type PolicyRow = {
   id: string;
   organizationId: string | null;
   version: number;
-  consultantInitiatedBps: number;
+  expertInitiatedBps: number;
   tiers: { hoursBefore: number; refundBps: number }[];
 };
 
@@ -121,7 +121,7 @@ export async function ensurePlatformCancellationPolicy(
         organizationId: null,
         version: 1,
         status: "ACTIVE",
-        consultantInitiatedBps: CONSULTANT_INITIATED_PCT * 100,
+        expertInitiatedBps: CONSULTANT_INITIATED_PCT * 100,
         tiers: { create: PLATFORM_DEFAULT_TIER_ROWS },
       },
       select: { id: true },
@@ -214,7 +214,7 @@ export async function publishOrgCancellationPolicy(
       organizationId: params.organizationId,
       version: (current?.version ?? 0) + 1,
       status: "ACTIVE",
-      consultantInitiatedBps: CONSULTANT_INITIATED_PCT * 100,
+      expertInitiatedBps: CONSULTANT_INITIATED_PCT * 100,
       policyText: params.policyText ?? null,
       publishedByUserId: params.publishedByUserId ?? null,
       tiers: {

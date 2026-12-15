@@ -34,7 +34,6 @@ describe("planTotalSessions", () => {
 
   it.each([
     "app/api/bookings/classes/crud-with-plan/route.ts",
-    "app/api/plans/classes/route.ts",
     "app/api/organizations/[orgId]/catalog/route.ts",
   ])("%s derives totalSessions through the helper", (file) => {
     const source = fs.readFileSync(path.join(process.cwd(), file), "utf8");

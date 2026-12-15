@@ -4,6 +4,10 @@ import type { Prisma, ReviewTrack } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
 import { getConsultantReviewTracks } from "@/lib/data/consultant-detail";
+import {
+  NEEDS_REPLY_WHERE,
+  countReviewsNeedingReply,
+} from "@/lib/reviews-needs-reply";
 import type { TReviewTrackPresence } from "@/types/review";
 
 /**
@@ -49,14 +53,6 @@ export interface OwnReviewsPage {
   };
 }
 
-/** A live review with no live reply that the consultant may still write. */
-export const NEEDS_REPLY_WHERE = {
-  OR: [
-    { replyBody: null },
-    { replyDeletedAt: { not: null }, replyRemovedBy: "AUTHOR" },
-  ],
-} satisfies Prisma.ConsultantReviewWhereInput;
-
 const ROW_SELECT = {
   id: true,
   rating: true,
@@ -70,33 +66,33 @@ const ROW_SELECT = {
   repliedAt: true,
   replyDeletedAt: true,
   replyRemovedBy: true,
-  consulteeProfile: {
+  learnerProfile: {
     select: { user: { select: { name: true, image: true } } },
   },
   appointment: {
     select: {
       organizationId: true,
-      payment: { select: { organizationId: true } },
+      payments: { select: { organizationId: true } },
       consultation: {
         select: { consultationPlan: { select: { title: true } } },
       },
-      subscription: {
-        select: { subscriptionPlan: { select: { title: true } } },
+      mentorship: {
+        select: { mentorshipPlan: { select: { title: true } } },
       },
       webinar: { select: { webinarPlan: { select: { title: true } } } },
       class: { select: { classPlan: { select: { title: true } } } },
     },
   },
-} satisfies Prisma.ConsultantReviewSelect;
+} satisfies Prisma.ExpertReviewSelect;
 
-type ReviewRecord = Prisma.ConsultantReviewGetPayload<{
+type ReviewRecord = Prisma.ExpertReviewGetPayload<{
   select: typeof ROW_SELECT;
 }>;
 
 function offeringTitle(appointment: ReviewRecord["appointment"]) {
   return (
     appointment?.consultation?.consultationPlan.title ??
-    appointment?.subscription?.subscriptionPlan.title ??
+    appointment?.mentorship?.mentorshipPlan.title ??
     appointment?.webinar?.webinarPlan.title ??
     appointment?.class?.classPlan.title ??
     null
@@ -107,7 +103,7 @@ export function toOwnReviewRow(r: ReviewRecord): OwnReviewRow {
   const replyLive = r.replyBody !== null && r.replyDeletedAt === null;
   const isOrgSponsored = Boolean(
     r.appointment?.organizationId ||
-    r.appointment?.payment?.some((p) => p.organizationId != null),
+    r.appointment?.payments?.some((p) => Boolean(p.organizationId)),
   );
   return {
     id: r.id,
@@ -121,8 +117,8 @@ export function toOwnReviewRow(r: ReviewRecord): OwnReviewRow {
     reviewer: r.isAnonymous
       ? null
       : {
-          name: r.consulteeProfile.user.name,
-          image: r.consulteeProfile.user.image,
+          name: r.learnerProfile.user.name,
+          image: r.learnerProfile.user.image,
         },
     offeringTitle: r.isAnonymous ? null : offeringTitle(r.appointment),
     reply: replyLive
@@ -137,7 +133,7 @@ export function toOwnReviewRow(r: ReviewRecord): OwnReviewRow {
 }
 
 export async function readOwnReviews(args: {
-  consultantProfileId: string;
+  expertProfileId: string;
   cursor?: string | null;
   rating?: number | null;
   track?: ReviewTrack | null;
@@ -145,12 +141,12 @@ export async function readOwnReviews(args: {
   limit?: number;
 }): Promise<OwnReviewsPage> {
   const limit = args.limit ?? REVIEWS_PAGE_SIZE;
-  const base: Prisma.ConsultantReviewWhereInput = {
-    consultantProfileId: args.consultantProfileId,
+  const base: Prisma.ExpertReviewWhereInput = {
+    expertProfileId: args.expertProfileId,
     // #693 — a review moderation removed is gone for its subject too.
     deletedAt: null,
   };
-  const records = await prisma.consultantReview.findMany({
+  const records = await prisma.expertReview.findMany({
     where: {
       ...base,
       ...(args.rating ? { rating: args.rating } : {}),
@@ -169,8 +165,8 @@ export async function readOwnReviews(args: {
   };
   if (args.cursor) return result;
 
-  const profile = await prisma.consultantProfile.findUnique({
-    where: { id: args.consultantProfileId },
+  const profile = await prisma.expertProfile.findUnique({
+    where: { id: args.expertProfileId },
     select: {
       publishedRatingOneToOne: true,
       publishedRatingGroup: true,
@@ -178,10 +174,8 @@ export async function readOwnReviews(args: {
       ratedEventsGroup: true,
     },
   });
-  const tracks = await getConsultantReviewTracks(args.consultantProfileId);
-  const needsReply = await prisma.consultantReview.count({
-    where: { ...base, ...NEEDS_REPLY_WHERE },
-  });
+  const tracks = await getConsultantReviewTracks(args.expertProfileId);
+  const needsReply = await countReviewsNeedingReply(args.expertProfileId);
   result.summary = {
     publishedRatingOneToOne: profile?.publishedRatingOneToOne ?? null,
     publishedRatingGroup: profile?.publishedRatingGroup ?? null,

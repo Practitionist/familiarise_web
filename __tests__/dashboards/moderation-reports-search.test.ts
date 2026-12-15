@@ -6,17 +6,17 @@
  * #997 secondary findings — the staff moderation queue used to fetch every
  * PENDING report and substring-search on every keystroke client-side. Pins
  * that the route now accepts a `search` param and filters server-side over
- * the same fields (report id, reason, reporter name, target user name) the
+ * the same fields (reason, reporter name, target user name; a whole report id) the
  * old client-side filter checked.
  */
 
 import { GET } from "../../app/api/staff/moderation/reports/route";
-import { requirePrivilegedAuth } from "@/lib/auth-helpers";
+import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import prisma from "@/lib/prisma";
 
 jest.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
-  requirePrivilegedAuth: jest.fn(),
+  requireBackofficeSurface: jest.fn(),
 }));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -29,7 +29,7 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-const mockedAuth = requirePrivilegedAuth as jest.Mock;
+const mockedAuth = requireBackofficeSurface as jest.Mock;
 const mockedFindMany = prisma.moderationReport.findMany as jest.Mock;
 const mockedCount = prisma.moderationReport.count as jest.Mock;
 const mockedGroupBy = prisma.moderationReport.groupBy as jest.Mock;
@@ -57,7 +57,7 @@ describe("GET /api/staff/moderation/reports — search", () => {
     expect(where.OR).toBeUndefined();
   });
 
-  it("filters server-side over id/reason/description/contentText/reporter-name/target-name", async () => {
+  it("filters server-side over reason/description/contentText/reporter-name/target-name", async () => {
     await GET(
       req(
         "http://localhost/api/staff/moderation/reports?status=PENDING&search=spam",
@@ -66,7 +66,6 @@ describe("GET /api/staff/moderation/reports — search", () => {
     const where = mockedFindMany.mock.calls[0][0].where;
     expect(where.status).toBe("PENDING");
     expect(where.OR).toEqual([
-      { id: { contains: "spam", mode: "insensitive" } },
       { reason: { contains: "spam", mode: "insensitive" } },
       { description: { contains: "spam", mode: "insensitive" } },
       { contentText: { contains: "spam", mode: "insensitive" } },

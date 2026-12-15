@@ -27,7 +27,10 @@ import {
   sharedAtoms,
   utcInterval,
 } from "../../utilities/interval-helpers.js";
-import { generateConsultantId, generateUserId } from "../../utilities/fixtures.js";
+import {
+  generateConsultantId,
+  generateUserId,
+} from "../../utilities/fixtures.js";
 import type { TestConfig } from "../../utilities/types.js";
 
 async function runTest() {
@@ -64,13 +67,13 @@ async function runTest() {
   const results = await Promise.all([
     attemptIntervalLock({
       userId: generateUserId(1),
-      consultantProfileId: consultantId,
+      expertProfileId: consultantId,
       interval: wide,
       barrier,
     }),
     attemptIntervalLock({
       userId: generateUserId(2),
-      consultantProfileId: consultantId,
+      expertProfileId: consultantId,
       interval: inner,
       barrier,
     }),

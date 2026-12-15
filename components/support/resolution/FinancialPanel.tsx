@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
 import { throwSupportError } from "@/lib/support/error-copy";
-import { formatDateTimeLabel } from "@/lib/time/display";
+import { OperatorTime } from "@/lib/time/operator-time";
 import { humanizeEnum } from "@/lib/ui/tone";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { sessionShareOf } from "@/lib/booking/entitlement";
@@ -27,6 +27,7 @@ import {
   type CaseResolution,
   type RunCaseAction,
 } from "./resolution-data";
+import type { FundingRail } from "@/lib/payments/funding-rail";
 
 type Recommendation = CaseResolution["recommendations"][number];
 type PlanRefund = NonNullable<CaseResolution["planRefund"]>;
@@ -62,19 +63,23 @@ const Preview = z.object({
     amountPaise: z.number(),
     rail: z.string(),
     blockedReason: z.string().nullable(),
+    /** Plain copy for a remedy that moves no money, e.g. a 100% discount booking. */
+    note: z.string().nullable(),
     committedPaise: z.number(),
+    /** What a staff reviewer may still refund before their rolling limit; null for an admin. */
+    roomLeftPaise: z.number().nullable(),
   }),
 });
 type RefundPreview = z.infer<typeof Preview>["data"] & {
   recommendationId: string;
 };
 
-const when = (iso: string) => formatDateTimeLabel(new Date(iso));
+const when = (iso: string) => <OperatorTime value={iso} />;
 const inr = (paise: number) => formatCurrencyAmount(paise, "INR");
 
 /** An approved remedy with no live refund: it failed, was cancelled, or never started. */
 export function unsentRefund(rec: Recommendation, now: number): boolean {
-  if (!rec.approved || rec.voidedAt) return false;
+  if (!rec.isApproved || rec.voidedAt) return false;
   if (rec.refund) return ["FAILED", "CANCELLED"].includes(rec.refund.status);
   return (
     rec.decidedAt !== null &&
@@ -119,10 +124,10 @@ function heldEarningsLabel(count: number) {
     : `${count} unpaid earnings held`;
 }
 
-function recommendationStatus(rec: Recommendation) {
-  if (rec.voidedAt) return `Voided ${when(rec.voidedAt)}`;
+function recommendationStatus(rec: Recommendation): React.ReactNode {
+  if (rec.voidedAt) return <>Voided {when(rec.voidedAt)}</>;
   if (!rec.decidedAt) return "Awaiting review";
-  if (!rec.approved) return "Declined";
+  if (!rec.isApproved) return "Declined";
   return rec.refund
     ? `Approved · Refund ${humanizeEnum(rec.refund.status).toLowerCase()}`
     : "Approved · Refund not sent yet";
@@ -231,7 +236,8 @@ function ReviewDialog({
           <AlertDialogDescription>
             {preview &&
               (preview.rail === "CREDITS"
-                ? "Restore the booking's credits in full. No cash refund is sent."
+                ? (preview.note ??
+                  "Restore the booking's credits in full. No cash refund is sent.")
                 : `${inr(preview.amountPaise)} through ${preview.rail}. Current refundable balance: ${inr(preview.refundablePaise)}.`)}
           </AlertDialogDescription>
         </AlertDialogHeader>
@@ -239,6 +245,12 @@ function ReviewDialog({
           <p className="text-xs text-muted-foreground">
             Already refunded or committed on this payment:{" "}
             {inr(preview.committedPaise)}.
+          </p>
+        )}
+        {preview !== null && preview.roomLeftPaise !== null && (
+          <p className="text-xs text-muted-foreground">
+            You can refund up to {inr(preview.roomLeftPaise)} more. Your limit
+            counts the last 24 hours.
           </p>
         )}
         <p className="text-xs text-muted-foreground">
@@ -301,12 +313,15 @@ function ReviewDialog({
 
 function RecommendForm({
   paymentId,
+  creditFunded,
   plan,
   limitPaise,
   busy,
   run,
 }: Readonly<{
   paymentId: string;
+  /** The credits rail returns the whole booking, so the seat is always released. */
+  creditFunded: boolean;
   /** Set for a 1:1 plan payment: the refund may be priced in sessions. */
   plan: PlanRefund | null;
   limitPaise: number | null;
@@ -317,7 +332,8 @@ function RecommendForm({
   const [amount, setAmount] = useState("");
   const [sessionsText, setSessionsText] = useState("");
   const [reason, setReason] = useState("");
-  const [releaseSeat, setReleaseSeat] = useState(false);
+  const [releaseChosen, setReleaseChosen] = useState(false);
+  const releasesSeat = creditFunded || releaseChosen;
   const sessions = plan ? parseSessions(sessionsText, plan) : null;
   const sessionAmount =
     plan && sessions !== null
@@ -340,14 +356,14 @@ function RecommendForm({
             paymentId,
             amountPaise,
             reason: reason.trim(),
-            releaseSeat,
+            releasesSeat,
             ...(bySessions && sessions !== null ? { sessions } : {}),
           },
           () => {
             setAmount("");
             setSessionsText("");
             setReason("");
-            setReleaseSeat(false);
+            setReleaseChosen(false);
           },
         );
       }}
@@ -398,14 +414,20 @@ function RecommendForm({
           id={seatId}
           type="checkbox"
           className="mt-0.5"
-          checked={releaseSeat}
+          checked={releasesSeat}
+          disabled={creditFunded}
           aria-describedby={`${seatId}-hint`}
-          onChange={(event) => setReleaseSeat(event.target.checked)}
+          onChange={(event) => setReleaseChosen(event.target.checked)}
         />
         <div>
           <label htmlFor={seatId} className="font-medium">
             Also release the customer&apos;s seat
           </label>
+          {creditFunded && (
+            <p className="text-xs font-medium">
+              Credits always return the whole booking, so the seat is released.
+            </p>
+          )}
           <p id={`${seatId}-hint`} className="text-xs text-muted-foreground">
             Leave unchecked to refund money only: the customer keeps their seat.
             When checked, the seat is marked refunded once the refund is sent:
@@ -433,10 +455,11 @@ function RecommendForm({
   );
 }
 
-/** Refund recommendations, their review, retry and void, and payout holds. */
-export function FinancialPanel({
+/** The case's refund recommendations with their review, retry and void, and the form that recommends one. */
+export function RefundPanel({
   caseId,
   paymentId,
+  paymentRail,
   basePath,
   data,
   busy,
@@ -444,6 +467,7 @@ export function FinancialPanel({
 }: Readonly<{
   caseId: string;
   paymentId?: string;
+  paymentRail?: FundingRail;
   basePath: string;
   data: CaseResolution;
   busy: boolean;
@@ -477,9 +501,8 @@ export function FinancialPanel({
     }
   };
   return (
-    <details>
-      <summary className="cursor-pointer font-medium">Financial review</summary>
-      <div className="mt-2 space-y-3">
+    <>
+      <div className="space-y-3">
         {data.recommendations.map((rec) => {
           const awaiting = rec.decidedAt ? null : rec.pendingApprovalExpiresAt;
           const unsent = unsentRefund(rec, now);
@@ -493,7 +516,7 @@ export function FinancialPanel({
               </p>
               <p>
                 {recommendationStatus(rec)}
-                {rec.releaseSeat ? " · Releases the seat" : ""}
+                {rec.releasesSeat ? " · Releases the seat" : ""}
                 {removesLabel(rec.sessionsRemoved)}
               </p>
               {awaiting && (
@@ -508,7 +531,7 @@ export function FinancialPanel({
                   {data.canVoidRecommendations && (
                     <Link
                       className="underline"
-                      href={`${basePath}/money/approvals`}
+                      href={`${basePath}/money/payouts?tab=approvals`}
                     >
                       View money approvals
                     </Link>
@@ -572,50 +595,13 @@ export function FinancialPanel({
         {paymentId && (
           <RecommendForm
             paymentId={paymentId}
+            creditFunded={paymentRail === "CREDITS"}
             plan={
               data.planRefund?.paymentId === paymentId ? data.planRefund : null
             }
             limitPaise={data.refundLimitPaise}
             busy={busy}
             run={run}
-          />
-        )}
-        {data.holds.map((hold) => (
-          <div
-            key={hold.id}
-            className="space-y-1 rounded border border-border p-2 text-xs"
-          >
-            <p>
-              {hold.reason} ·{" "}
-              {hold.releasedAt
-                ? `Released ${when(hold.releasedAt)}`
-                : `Payout held since ${when(hold.createdAt)}`}
-            </p>
-            {!hold.releasedAt && (
-              <p className="text-muted-foreground">
-                {heldEarningsLabel(hold.earningsHeld)}
-              </p>
-            )}
-            {data.canManageHolds && !hold.releasedAt && (
-              <ReasonAction
-                label="Release hold"
-                confirmLabel="Release this hold"
-                busy={busy}
-                onConfirm={(reason, done) =>
-                  run({ action: "RELEASE_HOLD", holdId: hold.id, reason }, done)
-                }
-              />
-            )}
-          </div>
-        ))}
-        {data.canManageHolds && paymentId && (
-          <ReasonAction
-            label="Hold payout"
-            confirmLabel="Hold this payout"
-            busy={busy}
-            onConfirm={(reason, done) =>
-              run({ action: "APPLY_HOLD", paymentId, reason }, done)
-            }
           />
         )}
         {canMoney && (
@@ -640,6 +626,64 @@ export function FinancialPanel({
         onClose={() => setVoiding(null)}
         run={run}
       />
-    </details>
+    </>
+  );
+}
+
+/** The payout holds placed from this case, and the action that places one on its payment. */
+export function PayoutHoldPanel({
+  paymentId,
+  data,
+  busy,
+  run,
+}: Readonly<{
+  paymentId?: string;
+  data: CaseResolution;
+  busy: boolean;
+  run: RunCaseAction;
+}>) {
+  return (
+    <div className="space-y-3">
+      {data.holds.map((hold) => (
+        <div
+          key={hold.id}
+          className="space-y-1 rounded border border-border p-2 text-xs"
+        >
+          <p>
+            {hold.reason} ·{" "}
+            {hold.releasedAt ? (
+              <>Released {when(hold.releasedAt)}</>
+            ) : (
+              <>Payout held since {when(hold.createdAt)}</>
+            )}
+          </p>
+          {!hold.releasedAt && (
+            <p className="text-muted-foreground">
+              {heldEarningsLabel(hold.earningsHeld)}
+            </p>
+          )}
+          {data.canManageHolds && !hold.releasedAt && (
+            <ReasonAction
+              label="Release hold"
+              confirmLabel="Release this hold"
+              busy={busy}
+              onConfirm={(reason, done) =>
+                run({ action: "RELEASE_HOLD", holdId: hold.id, reason }, done)
+              }
+            />
+          )}
+        </div>
+      ))}
+      {data.canManageHolds && paymentId && (
+        <ReasonAction
+          label="Hold payout"
+          confirmLabel="Hold this payout"
+          busy={busy}
+          onConfirm={(reason, done) =>
+            run({ action: "APPLY_HOLD", paymentId, reason }, done)
+          }
+        />
+      )}
+    </div>
   );
 }

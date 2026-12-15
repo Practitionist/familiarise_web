@@ -17,7 +17,7 @@ export type DuplicateTitlePlanKind =
 
 const Query = z.object({
   title: z.string().trim().min(1),
-  consultantProfileId: z.string().min(1),
+  expertProfileId: z.string().min(1),
   excludeId: z.string().optional(),
 });
 
@@ -26,7 +26,7 @@ async function titleTaken(
   kind: DuplicateTitlePlanKind,
   where: {
     title: { equals: string; mode: "insensitive" };
-    consultantProfileId: string;
+    expertProfileId: string;
     id?: { not: string };
   },
 ): Promise<boolean> {
@@ -35,7 +35,7 @@ async function titleTaken(
     case "consultation":
       return !!(await prisma.consultationPlan.findFirst({ where, select }));
     case "subscription":
-      return !!(await prisma.subscriptionPlan.findFirst({ where, select }));
+      return !!(await prisma.mentorshipPlan.findFirst({ where, select }));
     case "webinar":
       return !!(await prisma.webinarPlan.findFirst({ where, select }));
     case "class":
@@ -63,9 +63,13 @@ export async function checkDuplicateTitle(
       { status: 400 },
     );
   }
-  const { title, consultantProfileId, excludeId } = parsed.data;
+  const {
+    title,
+    expertProfileId: consultantProfileId,
+    excludeId,
+  } = parsed.data;
   if (
-    consultantProfileId !== session.user.consultantProfileId &&
+    consultantProfileId !== session.user.expertProfileId &&
     !isPrivileged(session.user.role)
   ) {
     return NextResponse.json(
@@ -79,7 +83,7 @@ export async function checkDuplicateTitle(
   try {
     const isDuplicate = await titleTaken(kind, {
       title: { equals: title, mode: "insensitive" },
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       ...(excludeId ? { id: { not: excludeId } } : {}),
     });
     return NextResponse.json({ isDuplicate }, { status: 200 });

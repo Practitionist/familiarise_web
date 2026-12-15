@@ -54,6 +54,26 @@ describe("refund policy copy", () => {
     );
   });
 
+  it("states the one class leave ladder, from the platform tiers", () => {
+    expect(PLATFORM_DEFAULT_TIERS).toEqual([
+      { hoursBefore: 24, refundPct: 100 },
+      { hoursBefore: 2, refundPct: 50 },
+      { hoursBefore: 0, refundPct: 0 },
+    ]);
+    expect(REFUND_POLICY_COPY.classLeave).toBe(
+      "Leave any time: each remaining session is refunded in full with 24 hours' notice, half from 2 to 24 hours, and not within 2 hours.",
+    );
+  });
+
+  it("says a subscription cancelled by the expert or our team refunds the sessions not yet held, never the held ones", () => {
+    expect(REFUND_POLICY_COPY.subscriptionExpertCancel).toContain(
+      "every session not yet held is refunded in full",
+    );
+    expect(REFUND_POLICY_COPY.subscriptionExpertCancel).toContain(
+      "Sessions already held are not refunded",
+    );
+  });
+
   it("words refund timing by rail, never promising card timing for credits or org funds", () => {
     expect(REFUND_TIMING_BY_RAIL.GATEWAY).toMatch(/5–7 working days/);
     expect(REFUND_TIMING_BY_RAIL.CREDITS).not.toMatch(/working days/);

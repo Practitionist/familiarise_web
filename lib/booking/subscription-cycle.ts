@@ -4,7 +4,7 @@
  * Two things, in the transaction that moved the occurrence (Stream webhook
  * or the auto-complete sweep). First the money: every earnings tranche whose
  * cycle is now delivered in full gets its hold stamped, so the escrow the
- * accrual opened (`holdUntil` NULL) starts running only once the sessions it
+ * accrual opened (`holdUntilAt` NULL) starts running only once the sessions it
  * pays for have happened. Then the consultee's "your cycle is done" bell,
  * staged when the last live occurrence completes with entitlement left; the
  * caller attempts the staged row after commit (ADR 27).
@@ -18,22 +18,297 @@ import {
   holdHoursFor,
   stampConsultantHolds,
 } from "@/lib/payments/payouts/earnings-hold";
+import type { Prisma } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
 
 import {
   isCompletedOccurrence,
+  isVerifiedDelivery,
   planWeekNumber,
   maturedTrancheOrdinal,
   soldTermsOf,
   subscriptionEntitlement,
   subscriptionTranches,
+  type EntitlementOccurrence,
+  type SoldTermsShape,
 } from "./entitlement";
 
-type SettleTx = Pick<Tx, "appointment" | "consultantEarnings"> &
+type SettleTx = Pick<Tx, "$executeRaw" | "appointment" | "expertEarnings"> &
   NonNullable<TriggerOptions["tx"]>;
+
+/**
+ * One transaction-scoped advisory lock per plan, taken before the sessions are
+ * read: the writers of a plan's tranche dates run one at a time, and each
+ * reads what the previous one committed. `$executeRaw` because the lock
+ * function returns void, which the driver adapter cannot deserialise as a row.
+ */
+async function lockPlanTranches(
+  tx: Pick<Tx, "$executeRaw">,
+  appointmentId: string,
+): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`plan-tranches:${appointmentId}`}, 42))`;
+}
 
 /** Tranches the accrual parked and nothing has stamped yet. */
 const UNSTAMPED_STATUSES = ["PENDING", "PENDING_TRUST"] as const;
+/** A held tranche is stamped too: its hold keeps it HELD, and its release then finds a date to wait for. */
+const UNSTAMPED = {
+  OR: [
+    { status: { in: [...UNSTAMPED_STATUSES] } },
+    { status: "HELD" as const, preHoldStatus: { in: [...UNSTAMPED_STATUSES] } },
+  ],
+};
+
+type DeliverySub = SoldTermsShape & {
+  schedulingPeriodStartsAt: Date;
+  schedulingTimezone: string;
+  planEndsAt: Date | null;
+};
+
+/**
+ * The plan's tranches as sold and the highest one its verified sessions have
+ * matured (-1 for none). Once every session the buyer kept is delivered, every
+ * tranche has matured, including one a session-count refund cut short.
+ */
+function deliveredTranches(
+  sub: DeliverySub,
+  occurrences: EntitlementOccurrence[],
+  now: Date,
+) {
+  const terms = soldTermsOf(sub);
+  const entitlement = subscriptionEntitlement({
+    ...terms,
+    occurrences,
+    schedulingPeriodStartsAt: sub.schedulingPeriodStartsAt,
+    schedulingTimezone: sub.schedulingTimezone,
+    planEndsAt: sub.planEndsAt,
+    now,
+  });
+  const tranches = subscriptionTranches(terms, terms.sessionsTotal);
+  const verified = occurrences.filter(isVerifiedDelivery).length;
+  const matured =
+    entitlement.total > 0 && verified >= entitlement.total
+      ? tranches.count - 1
+      : maturedTrancheOrdinal(tranches, verified);
+  return { terms, entitlement, tranches, matured };
+}
+
+/** The sessions and terms a plan's tranche dates are decided from. */
+const PLAN_DELIVERY_SELECT = {
+  payments: {
+    where: { paymentStatus: "SUCCEEDED", deletedAt: null },
+    select: { id: true },
+  },
+  mentorship: {
+    select: {
+      status: true,
+      sessionsTotal: true,
+      sessionsPerWeek: true,
+      sessionsRefunded: true,
+      schedulingPeriodStartsAt: true,
+      schedulingTimezone: true,
+      planEndsAt: true,
+      mentorshipPlan: {
+        select: {
+          totalSessions: true,
+          sessionsPerWeek: true,
+          durationInMonths: true,
+        },
+      },
+    },
+  },
+  occurrences: {
+    select: {
+      startsAt: true,
+      endsAt: true,
+      completionStatus: true,
+      isTentative: true,
+      deletedAt: true,
+    },
+  },
+} satisfies Prisma.AppointmentSelect;
+
+/**
+ * Every tranche up to the highest matured one that is still unstamped is
+ * dated a full hold from the plan's last verified session end, however late
+ * that session was verified; the organisation rows once the last tranche has
+ * matured.
+ */
+async function stampMaturedTranches(
+  tx: Pick<Tx, "expertEarnings"> & {
+    organizationEarnings?: Pick<Tx["organizationEarnings"], "updateMany">;
+  },
+  plan: {
+    sub: DeliverySub;
+    occurrences: (EntitlementOccurrence & { endsAt: Date })[];
+    paymentIds: string[];
+  },
+  now: Date,
+) {
+  const { tranches, matured } = deliveredTranches(
+    plan.sub,
+    plan.occurrences,
+    now,
+  );
+  if (matured < 0 || plan.paymentIds.length === 0) return;
+  const lastVerifiedEnd = plan.occurrences
+    .filter(isVerifiedDelivery)
+    .reduce<Date | null>(
+      (max, o) => (!max || o.endsAt > max ? o.endsAt : max),
+      null,
+    );
+  const holdUntilAt = computeHoldUntil({
+    capturedAt: lastVerifiedEnd ?? now,
+    lastOccurrenceEndsAt: lastVerifiedEnd,
+    holdHours: holdHoursFor("MENTORSHIP"),
+  });
+  await stampConsultantHolds(
+    tx,
+    {
+      paymentId: { in: plan.paymentIds },
+      cycleOrdinal: { lte: matured },
+      holdUntilAt: null,
+      ...UNSTAMPED,
+    },
+    holdUntilAt,
+  );
+  if (matured >= tranches.count - 1) {
+    await tx.organizationEarnings?.updateMany?.({
+      where: {
+        paymentId: { in: plan.paymentIds },
+        holdUntilAt: null,
+        ...UNSTAMPED,
+      },
+      data: { holdUntilAt },
+    });
+  }
+}
+
+/**
+ * A plan session a person just ruled delivered dates the tranches it matures
+ * in the ruling's transaction, as a verified completion would have.
+ */
+export async function stampRuledTranches(
+  tx: Pick<
+    Tx,
+    "$executeRaw" | "appointment" | "expertEarnings" | "organizationEarnings"
+  >,
+  args: { appointmentId: string; now: Date },
+): Promise<void> {
+  await lockPlanTranches(tx, args.appointmentId);
+  const wrapper = await tx.appointment.findUnique({
+    where: { id: args.appointmentId },
+    select: PLAN_DELIVERY_SELECT,
+  });
+  if (wrapper?.mentorship?.status !== "APPROVED") return;
+  await stampMaturedTranches(
+    tx,
+    {
+      sub: wrapper.mentorship,
+      occurrences: wrapper.occurrences,
+      paymentIds: wrapper.payments.map((p) => p.id),
+    },
+    args.now,
+  );
+}
+
+/**
+ * The plan's tranches and, for each matured one, the end of the verified
+ * session that matured it, in order of end: keyed by that end, with the
+ * ordinals it dates.
+ */
+function standingTrancheDates(
+  sub: DeliverySub,
+  occurrences: (EntitlementOccurrence & { endsAt: Date })[],
+  now: Date,
+) {
+  const { entitlement, tranches, matured } = deliveredTranches(
+    sub,
+    occurrences,
+    now,
+  );
+  const ends = occurrences
+    .filter(isVerifiedDelivery)
+    .map((o) => o.endsAt.getTime())
+    .sort((a, b) => a - b);
+  const dates = new Map<number, number[]>();
+  let ordinal = 0;
+  for (const [index, end] of ends.entries()) {
+    const verified = index + 1;
+    const reached =
+      entitlement.total > 0 && verified >= entitlement.total
+        ? tranches.count - 1
+        : maturedTrancheOrdinal(tranches, verified);
+    for (; ordinal <= Math.min(reached, matured); ordinal++) {
+      dates.set(end, [...(dates.get(end) ?? []), ordinal]);
+    }
+  }
+  return { tranches, matured, dates };
+}
+
+/**
+ * A live plan's tranche is dated only by sessions that still stand. Called in
+ * the transaction that voided or un-verified a delivered session: every
+ * unreleased tranche above the highest cycle still delivered in full returns
+ * to unstamped for the next completion to stamp, and every unreleased one at
+ * or below it is dated again from the verified session that matures it. The
+ * organisation rows follow the last tranche. A READY, BATCHED or PAID row is
+ * left alone.
+ */
+export async function redateTranchesAfterVoid(
+  tx: Pick<
+    Tx,
+    "$executeRaw" | "appointment" | "expertEarnings" | "organizationEarnings"
+  >,
+  args: { appointmentId: string; now: Date },
+): Promise<void> {
+  await lockPlanTranches(tx, args.appointmentId);
+  const wrapper = await tx.appointment.findUnique({
+    where: { id: args.appointmentId },
+    select: PLAN_DELIVERY_SELECT,
+  });
+  if (
+    wrapper?.mentorship?.status !== "APPROVED" ||
+    wrapper.payments.length === 0
+  ) {
+    return;
+  }
+  const { tranches, matured, dates } = standingTrancheDates(
+    wrapper.mentorship,
+    wrapper.occurrences,
+    args.now,
+  );
+  const stamped = {
+    paymentId: { in: wrapper.payments.map((p) => p.id) },
+    holdUntilAt: { not: null },
+    ...UNSTAMPED,
+  };
+  await tx.expertEarnings.updateMany({
+    where: { ...stamped, cycleOrdinal: { gt: matured } },
+    data: { holdUntilAt: null },
+  });
+  const holdFrom = (end: number) =>
+    computeHoldUntil({
+      capturedAt: new Date(end),
+      lastOccurrenceEndsAt: new Date(end),
+      holdHours: holdHoursFor("MENTORSHIP"),
+    });
+  for (const [end, ordinals] of dates) {
+    await stampConsultantHolds(
+      tx,
+      { ...stamped, cycleOrdinal: { in: ordinals } },
+      holdFrom(end),
+    );
+  }
+  // The mirror of the settle stamp, which dates these rows only once the last tranche has matured.
+  const lastEnd = [...dates].find(([, ordinals]) =>
+    ordinals.includes(tranches.count - 1),
+  )?.[0];
+  await tx.organizationEarnings.updateMany({
+    where: stamped,
+    data: { holdUntilAt: lastEnd === undefined ? null : holdFrom(lastEnd) },
+  });
+}
 
 /**
  * Terminal stamp on cancellation: whatever tranche value the refund leaves
@@ -44,38 +319,38 @@ const UNSTAMPED_STATUSES = ["PENDING", "PENDING_TRUST"] as const;
  */
 export async function stampTranchesOnCancel(
   tx: {
-    consultantEarnings?: Pick<
-      Tx["consultantEarnings"],
+    expertEarnings?: Pick<
+      Tx["expertEarnings"],
       "findMany" | "findFirst" | "aggregate" | "updateMany"
     >;
     organizationEarnings?: Pick<Tx["organizationEarnings"], "updateMany">;
   },
   args: { paymentId: string; now: Date },
 ): Promise<number> {
-  const holdUntil = computeHoldUntil({
+  const holdUntilAt = computeHoldUntil({
     capturedAt: args.now,
     lastOccurrenceEndsAt: null,
-    holdHours: holdHoursFor("SUBSCRIPTION"),
+    holdHours: holdHoursFor("MENTORSHIP"),
   });
-  const stamped = tx.consultantEarnings
+  const stamped = tx.expertEarnings
     ? await stampConsultantHolds(
-        { consultantEarnings: tx.consultantEarnings },
+        { expertEarnings: tx.expertEarnings },
         {
           paymentId: args.paymentId,
           cycleOrdinal: { not: null },
-          holdUntil: null,
-          status: { in: [...UNSTAMPED_STATUSES] },
+          holdUntilAt: null,
+          ...UNSTAMPED,
         },
-        holdUntil,
+        holdUntilAt,
       )
     : 0;
   await tx.organizationEarnings?.updateMany?.({
     where: {
       paymentId: args.paymentId,
-      holdUntil: null,
-      status: { in: [...UNSTAMPED_STATUSES] },
+      holdUntilAt: null,
+      ...UNSTAMPED,
     },
-    data: { holdUntil },
+    data: { holdUntilAt },
   });
   return stamped;
 }
@@ -89,17 +364,18 @@ export async function settleSubscriptionCycleWithNotice(
   bells: StagedTrigger[];
   emailArgs: SubscriptionLifecycleEmailArgs | null;
 }> {
+  await lockPlanTranches(tx, args.appointmentId);
   // One read, sequential by construction (PG_POOL_MAX=1): the wrapper, its
   // subscription with plan and both parties, and every occurrence row.
   const wrapper = await tx.appointment.findUnique({
     where: { id: args.appointmentId },
     select: {
       organizationId: true,
-      payment: {
+      payments: {
         where: { paymentStatus: "SUCCEEDED", deletedAt: null },
         select: { id: true },
       },
-      subscription: {
+      mentorship: {
         select: {
           id: true,
           status: true,
@@ -110,13 +386,13 @@ export async function settleSubscriptionCycleWithNotice(
           schedulingTimezone: true,
           planEndsAt: true,
           requestedBy: { select: { userId: true } },
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: {
               title: true,
               totalSessions: true,
               sessionsPerWeek: true,
               durationInMonths: true,
-              consultantProfile: {
+              expertProfile: {
                 select: { user: { select: { name: true } } },
               },
             },
@@ -134,64 +410,26 @@ export async function settleSubscriptionCycleWithNotice(
       },
     },
   });
-  if (wrapper?.subscription?.status !== "APPROVED") {
+  if (wrapper?.mentorship?.status !== "APPROVED") {
     return { bells: [], emailArgs: null };
   }
-  const sub = wrapper.subscription;
+  const sub = wrapper.mentorship;
 
-  const terms = soldTermsOf(sub);
-  const entitlement = subscriptionEntitlement({
-    ...terms,
-    occurrences: wrapper.occurrences,
-    schedulingPeriodStartsAt: sub.schedulingPeriodStartsAt,
-    schedulingTimezone: sub.schedulingTimezone,
-    planEndsAt: sub.planEndsAt,
-    now: args.now,
-  });
-
-  // The money half: every tranche up to the highest matured one that is
-  // still unstamped starts its hold now, anchored on the last delivered end.
-  // Tranches follow the sessions sold, as they were minted at capture. Once
-  // every session the buyer kept is delivered, every tranche left has matured,
-  // including the retained part of one a session-count refund cut short.
-  const tranches = subscriptionTranches(terms, terms.sessionsTotal);
-  const matured =
-    entitlement.total > 0 && entitlement.completed >= entitlement.total
-      ? tranches.count - 1
-      : maturedTrancheOrdinal(tranches, entitlement.completed);
-  if (matured >= 0 && wrapper.payment.length > 0) {
-    const lastCompletedEnd = wrapper.occurrences
-      .filter((o) => !o.deletedAt && isCompletedOccurrence(o))
-      .reduce<Date | null>(
-        (max, o) => (!max || o.endsAt > max ? o.endsAt : max),
-        null,
-      );
-    const holdUntil = computeHoldUntil({
-      capturedAt: args.now,
-      lastOccurrenceEndsAt: lastCompletedEnd,
-      holdHours: holdHoursFor("SUBSCRIPTION"),
-    });
-    await stampConsultantHolds(
-      tx,
-      {
-        paymentId: { in: wrapper.payment.map((p) => p.id) },
-        cycleOrdinal: { lte: matured },
-        holdUntil: null,
-        status: { in: [...UNSTAMPED_STATUSES] },
-      },
-      holdUntil,
-    );
-    if (matured >= tranches.count - 1) {
-      await tx.organizationEarnings?.updateMany?.({
-        where: {
-          paymentId: { in: wrapper.payment.map((p) => p.id) },
-          holdUntil: null,
-          status: { in: [...UNSTAMPED_STATUSES] },
-        },
-        data: { holdUntil },
-      });
-    }
-  }
+  // The money half; tranches follow the sessions sold, as they were minted at capture.
+  await stampMaturedTranches(
+    tx,
+    {
+      sub,
+      occurrences: wrapper.occurrences,
+      paymentIds: wrapper.payments.map((p) => p.id),
+    },
+    args.now,
+  );
+  const { terms, entitlement } = deliveredTranches(
+    sub,
+    wrapper.occurrences,
+    args.now,
+  );
 
   // Nothing live and something owed: the cycle just closed.
   if (entitlement.scheduled !== 0 || entitlement.remaining === 0) {
@@ -221,12 +459,12 @@ export async function settleSubscriptionCycleWithNotice(
     : 1;
   const dashboardUrl = notificationHref(wrapper.organizationId, "appointments");
   const consultantName =
-    sub.subscriptionPlan.consultantProfile?.user?.name ?? "Your consultant";
+    sub.mentorshipPlan.expertProfile?.user?.name ?? "Your consultant";
   const result = await notifySubscriptionRenewed(
     consulteeUserId,
     {
       subscriptionId: sub.id,
-      planTitle: sub.subscriptionPlan.title,
+      planTitle: sub.mentorshipPlan.title,
       consultantName,
       remainingSessions: entitlement.remaining,
       nextBatch: entitlement.cycle.nextBatch,
@@ -241,7 +479,7 @@ export async function settleSubscriptionCycleWithNotice(
       subscriptionId: sub.id,
       userIds: [consulteeUserId],
       kind: "SUBSCRIPTION_RENEWED",
-      planTitle: sub.subscriptionPlan.title,
+      planTitle: sub.mentorshipPlan.title,
       consultantName,
       nextBatch: entitlement.cycle.nextBatch,
       remainingSessions: entitlement.remaining,

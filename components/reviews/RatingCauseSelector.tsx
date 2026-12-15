@@ -6,7 +6,7 @@ export const RATING_CAUSE_OPTIONS: readonly {
   value: RatingCause;
   label: string;
 }[] = [
-  { value: "CONSULTANT", label: "Expert quality" },
+  { value: "EXPERT", label: "Expert quality" },
   { value: "PLATFORM_TECHNICAL", label: "Audio / video quality" },
   { value: "SCHEDULING", label: "Timing / scheduling" },
   { value: "CONTENT", label: "Session content" },

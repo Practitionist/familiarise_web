@@ -17,6 +17,7 @@ import { PaymentGateway, PaymentStatus, TrialStatus } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { reportSentryError } from "@/lib/observability/report";
 import { reconcileOrphanedPayLink } from "@/lib/booking/pay-link-persist";
+import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import { createApprovalPaymentIntent } from "@/lib/payments/operations/approval-payment";
 import { payLinkHref } from "@/lib/payments/pay-link-href";
 import {
@@ -63,9 +64,8 @@ export async function persistTrialPayLink(args: {
   return outcome.url;
 }
 
-/** #1775 C-7 — a paid trial is payable while PENDING (charged at request) or AWAITING_PAYMENT. */
+/** A paid trial is payable only while it holds its time awaiting payment. */
 export const TRIAL_PAYABLE_STATUSES: TrialStatus[] = [
-  TrialStatus.PENDING,
   TrialStatus.AWAITING_PAYMENT,
 ];
 
@@ -74,8 +74,8 @@ export interface TrialPayLinkSubject {
   status: TrialStatus;
   pendingPaymentUrl: string | null;
   paymentDueAt: Date | null;
-  subscriptionPlanId: string;
-  consulteeProfile: { userId: string };
+  mentorshipPlanId: string;
+  learnerProfile: { userId: string };
   appointment: {
     id: string;
     occurrences: { startsAt: Date; endsAt: Date }[];
@@ -138,7 +138,7 @@ export async function remintTrialPayLink(
       const live = await prisma.payment.findFirst({
         where: {
           appointmentId,
-          userId: trial.consulteeProfile.userId,
+          userId: trial.learnerProfile.userId,
           paymentGateway: PaymentGateway.RAZORPAY,
           paymentStatus: PaymentStatus.PENDING,
           deletedAt: null,
@@ -155,11 +155,11 @@ export async function remintTrialPayLink(
             checkoutUrl: live.paymentIntent,
           }
         : await createApprovalPaymentIntent({
-            userId: trial.consulteeProfile.userId,
+            userId: trial.learnerProfile.userId,
             appointmentType: "TRIAL",
             trialId: trial.id,
             appointmentId,
-            planId: trial.subscriptionPlanId,
+            planId: trial.mentorshipPlanId,
             paymentGateway: PaymentGateway.RAZORPAY,
             startsAt: slot?.startsAt.toISOString(),
             endsAt: slot?.endsAt.toISOString(),
@@ -173,11 +173,12 @@ export async function remintTrialPayLink(
       });
     });
   } catch (error) {
-    // Another mutation holds the appointment, or the lock service is down:
-    // the next read tries again; both are modelled, not faults.
+    // Another mutation holds the appointment, the lock service is down, or the
+    // expert is not verified: each is modelled, not a fault.
     const expected =
       error instanceof AppointmentBusyError ||
-      error instanceof BookingLockUnavailableError;
+      error instanceof BookingLockUnavailableError ||
+      error instanceof BookingRuleError;
     reportSentryError(error, {
       subsystem: "trials",
       op: "trial-pay-link-remint",

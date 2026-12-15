@@ -1,10 +1,14 @@
 import { PlanBreadcrumb } from "@/components/explore/PublicBreadcrumb";
 import { notFound } from "next/navigation";
 import { canViewPlanDetail } from "@/lib/data/plan-viewable";
-import { getSession } from "@/lib/auth-server";
+import { getOptionalSession } from "@/lib/auth-server";
 import { reportSentryError } from "@/lib/observability/report";
 import type { Metadata } from "next";
-import { getSubscriptionPlanDetail } from "@/lib/data/plan-details";
+import { hiddenPlanMetadata } from "@/lib/seo/event-plan-share";
+import {
+  getPlanBuyBlockedFor,
+  getSubscriptionPlanDetail,
+} from "@/lib/data/plan-details";
 import { SubscriptionDetails } from "./components/SubscriptionDetails";
 
 // Stream behind the static layout's instant skeleton; don't prerender at build (#932).
@@ -18,14 +22,14 @@ export async function generateMetadata({
   const { subscriptionPlanId } = await params;
   const [plan, session] = await Promise.all([
     getSubscriptionPlanDetail(subscriptionPlanId).catch(() => null),
-    getSession().catch(() => null),
+    getOptionalSession().catch(() => null),
   ]);
   // #1527 Q4 — the page's own gate: a draft, archived or ORG_ONLY plan must
   // not leak its title through the tab or link previews.
   if (!plan || !(await canViewPlanDetail(plan, session))) {
-    return { title: "Programme not found" };
+    return hiddenPlanMetadata();
   }
-  const mentor = plan.consultantProfile?.user?.name;
+  const mentor = plan.expertProfile?.user?.name;
   return {
     title: `${plan.title}${mentor ? ` with ${mentor}` : ""} — Familiarise`,
     description:
@@ -45,7 +49,7 @@ export default async function SubscriptionDetailsPage({
   // independent, so they run concurrently; the gate reuses the session.
   const [plan, session] = await Promise.all([
     getSubscriptionPlanDetail(subscriptionPlanId),
-    getSession().catch((error) => {
+    getOptionalSession().catch((error) => {
       reportSentryError(error, { subsystem: "plans", expected: true });
       return null;
     }),
@@ -62,10 +66,16 @@ export default async function SubscriptionDetailsPage({
     notFound();
   }
 
+  // Read per request (the page is dynamic), so the flag is never stale.
+  const fullyBooked = await getPlanBuyBlockedFor(
+    plan.expertProfileId,
+    session?.user?.id ?? null,
+  );
+
   return (
     <>
       <PlanBreadcrumb plan={plan} />
-      <SubscriptionDetails plan={plan} />
+      <SubscriptionDetails plan={plan} fullyBooked={fullyBooked} />
     </>
   );
 }

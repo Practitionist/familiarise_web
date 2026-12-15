@@ -10,9 +10,9 @@ export function newTimeDoor(args: {
   consultantId: string;
   status: string | null | undefined;
   consultationId?: string | null;
-  subscriptionId?: string | null;
+  mentorshipId?: string | null;
 }): { label: string; href: string } {
-  const requestId = args.consultationId ?? args.subscriptionId;
+  const requestId = args.consultationId ?? args.mentorshipId;
   if (!isApprovedStatus(args.status) || !requestId) {
     return { label: "Contact support", href: SUPPORT_PATH };
   }

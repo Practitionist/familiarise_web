@@ -25,8 +25,16 @@ let stale: Record<string, unknown>[] = [];
 let approvalRow: Record<string, unknown> | null = null;
 const recordEvent = jest.fn(async (..._args: unknown[]) => undefined);
 
+jest.mock("../../lib/payments/payouts/payout-controls", () =>
+  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
+);
 jest.mock("../../lib/prisma", () => {
   const client = {
+    platformPayoutConfig: {
+      findUnique: async () =>
+        jest.requireActual("../fixtures/payout-controls-open")
+          .OPEN_CONTROLS_ROW,
+    },
     organizationEarnings: {
       groupBy: jest.fn(async () => [
         {
@@ -56,6 +64,7 @@ jest.mock("../../lib/prisma", () => {
         ...data,
       })),
       update: jest.fn(async () => ({})),
+      updateMany: jest.fn(async () => ({ count: 1 })),
     },
     user: { count: jest.fn(async () => 2) },
     organization: { findUnique: jest.fn(async () => null) },
@@ -76,6 +85,7 @@ jest.mock("../../lib/payments/payouts/payout-gateway-lookup", () => ({
 jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
   ...jest.requireActual("../../lib/payments/payouts/razorpay-payouts"),
   getRazorpayPayoutsService: jest.fn(() => ({})),
+  debitAccountFingerprint: () => "debit-account:test",
 }));
 jest.mock("../../lib/redis", () => ({
   acquireLock: jest.fn(async () => "tok"),
@@ -159,12 +169,14 @@ it("skips disbursing a payout its triggering admin approved, on either approval"
   expect(recordEvent).not.toHaveBeenCalled();
 });
 
-it("does not let the approver who triggered a run resubmit a stale payout the gateway never saw", async () => {
+// The stuck-payout job retries it in place, under the key its first send used.
+it("leaves a stale payout the gateway never saw PROCESSING and unsent, whoever triggered the run", async () => {
   const OLD_UPDATE = new Date(Date.now() - 2 * 60 * 60 * 1000);
   stale = [
     {
       id: "op-mine",
       gatewayPayoutId: null,
+      debitAccountHash: "debit-account:test",
       approvedBy: "admin_1",
       orgApprovedBy: "member_1",
       updatedAt: OLD_UPDATE,
@@ -172,19 +184,19 @@ it("does not let the approver who triggered a run resubmit a stale payout the ga
     {
       id: "op-theirs",
       gatewayPayoutId: null,
+      debitAccountHash: "debit-account:test",
       approvedBy: "admin_2",
       orgApprovedBy: "member_1",
       updatedAt: OLD_UPDATE,
     },
   ];
-  await processPendingOrgPayouts({ limit: 10, triggeredByUserId: "admin_1" });
+  const run = await processPendingOrgPayouts({
+    limit: 10,
+    triggeredByUserId: "admin_1",
+  });
 
-  const skipped = recordEvent.mock.calls.map(
-    ([event]) => (event as { context: { payoutId: string } }).context.payoutId,
-  );
-  expect(skipped).toEqual(["op-mine"]);
-  const submitted = payouts.findUnique.mock.calls.map(
-    ([args]) => args.where.id,
-  );
-  expect(submitted).not.toContain("op-mine");
+  expect(payouts.updateMany).not.toHaveBeenCalled();
+  expect(payouts.findUnique).not.toHaveBeenCalled();
+  expect(recordEvent).not.toHaveBeenCalled();
+  expect(run.errors).toEqual([]);
 });

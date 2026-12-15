@@ -3,22 +3,20 @@
  */
 
 /**
- * #997 secondary findings — the Disputes dashboard's "Under Review"/"Won"
- * stat cards used to `.filter()` the current *page* of disputes (≤20 rows)
- * instead of counting the whole table, so they silently undercounted at
- * scale. Pins that the route now returns a server-computed `stats` block
- * that ignores the current page/search/gateway filter, mirroring how
- * `urgentDisputes` was already computed.
+ * The Disputes list's counts are computed by the server over the whole table,
+ * never over the current page: the list total, capped for a fragment search,
+ * and the one summary line above the table.
  */
 
 import { NextRequest } from "next/server";
 import { GET } from "../../app/api/admin/disputes/route";
-import { requirePrivilegedAuth } from "@/lib/auth-helpers";
+import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import prisma from "@/lib/prisma";
+import { RESPONSE_DUE_DISPUTE_STATUSES } from "@/lib/backoffice/queue-predicates";
 
 jest.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
-  requirePrivilegedAuth: jest.fn(),
+  requireBackofficeSurface: jest.fn(),
 }));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -26,13 +24,15 @@ jest.mock("../../lib/prisma", () => ({
     dispute: {
       findMany: jest.fn(),
       count: jest.fn(),
+      groupBy: jest.fn(),
     },
   },
 }));
 
-const mockedAuth = requirePrivilegedAuth as jest.Mock;
+const mockedAuth = requireBackofficeSurface as jest.Mock;
 const mockedFindMany = prisma.dispute.findMany as jest.Mock;
 const mockedCount = prisma.dispute.count as jest.Mock;
+const mockedGroupBy = prisma.dispute.groupBy as unknown as jest.Mock;
 
 function req(url: string) {
   return new NextRequest(url);
@@ -40,46 +40,88 @@ function req(url: string) {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockedAuth.mockResolvedValue({ session: { user: { id: "staff-1", role: "STAFF" } } });
+  mockedAuth.mockResolvedValue({
+    session: { user: { id: "staff-1", role: "STAFF" } },
+  });
   mockedFindMany.mockResolvedValue([]);
+  mockedGroupBy.mockResolvedValue([]);
 });
 
-describe("GET /api/admin/disputes — stats", () => {
-  it("returns dashboard-wide underReviewCount/wonCount independent of the page size", async () => {
-    // Page 1 of a filtered search only returns 2 rows, but the platform
-    // has far more UNDER_REVIEW/WON disputes overall.
-    mockedCount
-      .mockResolvedValueOnce(2) // total (filtered)
-      .mockResolvedValueOnce(1) // urgentDisputes
-      .mockResolvedValueOnce(37) // underReviewCount (unfiltered)
-      .mockResolvedValueOnce(112); // wonCount (unfiltered)
+describe("GET /api/admin/disputes — a fragment search", () => {
+  it("caps the list count and the waiting-first split count, and leaves the summary count exact", async () => {
+    mockedCount.mockResolvedValue(0);
+    await GET(req("http://localhost/api/admin/disputes?search=Abc1"));
+    const counts = mockedCount.mock.calls.map(([args]) => args);
+    const searched = counts.filter((args) =>
+      JSON.stringify(args).includes("Abc1"),
+    );
+    // The list total and the split that orders open disputes first.
+    expect(searched).toHaveLength(2);
+    for (const args of searched) expect(args.take).toBe(500);
+    const stats = counts.filter(
+      (args) => !JSON.stringify(args).includes("Abc1"),
+    );
+    for (const args of stats) expect(args).not.toHaveProperty("take");
+  });
+
+  it("counts a complete dispute id exactly, with no cap", async () => {
+    mockedCount.mockResolvedValue(0);
+    await GET(req("http://localhost/api/admin/disputes?search=disp_9"));
+    for (const [args] of mockedCount.mock.calls) {
+      expect(args).not.toHaveProperty("take");
+    }
+  });
+});
+
+describe("GET /api/admin/disputes — the summary line", () => {
+  it("counts disputes waiting on a response that is overdue or due within seven days, whatever the list is filtered to", async () => {
+    const before = Date.now();
+    mockedCount.mockImplementation(async ({ where }) => (where?.dueAt ? 3 : 2));
 
     const res = await GET(
-      req("http://localhost/api/admin/disputes?search=acme&limit=20"),
+      req("http://localhost/api/admin/disputes?search=acme&state=won"),
     );
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.stats).toEqual({ underReviewCount: 37, wonCount: 112 });
+    expect(body.dueThisWeek).toBe(3);
+    expect(body.total).toBe(2);
+
+    const due = mockedCount.mock.calls
+      .map(([args]) => args)
+      .filter((args) => args.where?.dueAt);
+    expect(due).toHaveLength(1);
+    // The same statuses the open view's deadline order reads, with no search or state.
+    expect(due[0].where.status).toEqual({ in: RESPONSE_DUE_DISPUTE_STATUSES });
+    expect(Object.keys(due[0].where)).toEqual(["status", "dueAt"]);
+    const week = 7 * 24 * 60 * 60 * 1000;
+    expect(due[0].where.dueAt.lte.getTime()).toBeGreaterThanOrEqual(
+      before + week,
+    );
+    expect(due[0].where.dueAt.lte.getTime()).toBeLessThanOrEqual(
+      Date.now() + week,
+    );
   });
 
-  it("computes underReviewCount/wonCount with a status-only where (no search/gateway leakage)", async () => {
+  it("sends no tiles and no alert counts", async () => {
     mockedCount.mockResolvedValue(0);
-
-    await GET(req("http://localhost/api/admin/disputes?search=acme&gateway=STRIPE"));
-
-    // Calls 3 and 4 (0-indexed 2, 3) are the underReviewCount/wonCount counts.
-    const underReviewCall = mockedCount.mock.calls[2][0];
-    const wonCall = mockedCount.mock.calls[3][0];
-    expect(underReviewCall).toEqual({ where: { status: "UNDER_REVIEW" } });
-    expect(wonCall).toEqual({ where: { status: "WON" } });
+    const body = await (
+      await GET(req("http://localhost/api/admin/disputes"))
+    ).json();
+    expect(body).not.toHaveProperty("stats");
+    expect(body).not.toHaveProperty("urgentDisputes");
+    expect(body).not.toHaveProperty("urgentEvidence");
+    expect(mockedGroupBy).not.toHaveBeenCalled();
   });
 
   it("403s when the caller isn't privileged", async () => {
     mockedAuth.mockResolvedValue({
-      error: new Response(JSON.stringify({ error: "Forbidden" }), { status: 403 }),
+      error: new Response(JSON.stringify({ error: "Forbidden" }), {
+        status: 403,
+      }),
     });
     const res = await GET(req("http://localhost/api/admin/disputes"));
     expect(res.status).toBe(403);
     expect(mockedFindMany).not.toHaveBeenCalled();
+    expect(mockedGroupBy).not.toHaveBeenCalled();
   });
 });

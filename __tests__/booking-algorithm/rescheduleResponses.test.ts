@@ -13,9 +13,6 @@
  * - Response shape correctness: success, rescheduleType, slotsAffected, message
  */
 
-// ─── Module Mocks ───────────────────────────────────────────────────────────
-
-jest.mock("next/headers", () => ({ headers: async () => new Headers() }));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -28,30 +25,15 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
-jest.mock("../../lib/rate-limit", () => ({
-  __esModule: true,
-  applyRateLimit: jest.fn(async () => null),
-  eventMutationLimiter: {},
-  rescheduleAppointmentLimiter: {},
-}));
-jest.mock("../../utils/appointmentlock", () => ({
-  __esModule: true,
-  withAppointmentLock: jest.fn(
-    async (_id: string, fn: () => Promise<unknown>) => fn(),
-  ),
-  BookingLockUnavailableError: class extends Error {},
-  AppointmentBusyError: class extends Error {},
-}));
-jest.mock("../../lib/auth-server", () => ({
-  getSession: jest.fn(),
-}));
+// ─── Imports ────────────────────────────────────────────────────────────────
+
+import "../fixtures/appointment-route-edges";
+import { cancelRescheduleTx } from "../fixtures/cancel-reschedule-tx";
 
 jest.mock("../../lib/novu", () => ({
   notifyAppointmentCancelled: jest.fn().mockResolvedValue(undefined),
 }));
-
-// ─── Imports ────────────────────────────────────────────────────────────────
-
+import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
 import { POST as rescheduleHandler } from "@/app/api/appointments/[appointmentId]/reschedule/route";
@@ -61,11 +43,11 @@ import { POST as rescheduleHandler } from "@/app/api/appointments/[appointmentId
 function makeRequest(
   appointmentId: string,
   type?: string,
-  body?: Record<string, any>,
+  body?: Record<string, unknown>,
 ) {
   const typeParam = type ? `?type=${type}` : "";
   const url = `http://localhost/api/appointments/${appointmentId}/reschedule${typeParam}`;
-  return new Request(url, {
+  return new NextRequest(url, {
     method: "POST",
     ...(body
       ? {
@@ -73,7 +55,7 @@ function makeRequest(
           headers: { "Content-Type": "application/json" },
         }
       : {}),
-  }) as any;
+  });
 }
 
 function makeParams(appointmentId: string) {
@@ -99,7 +81,9 @@ function makeSlot(id: string, startsAt: Date, appointmentId = "apt-1") {
   };
 }
 
-function makeConsultationAppointment(slotOverrides?: any[]) {
+type SlotRow = ReturnType<typeof makeSlot>;
+
+function makeConsultationAppointment(slotOverrides?: SlotRow[]) {
   return {
     id: "apt-1",
     appointmentType: "CONSULTATION",
@@ -109,31 +93,31 @@ function makeConsultationAppointment(slotOverrides?: any[]) {
       status: "APPROVED",
       consultationPlan: {
         title: "Test Plan",
-        consultantProfileId: "cp-001",
-        consultantProfile: { user: { id: "consultant-1", name: "Dr. Smith" } },
+        expertProfileId: "cp-001",
+        expertProfile: { user: { id: "consultant-1", name: "Dr. Smith" } },
       },
       requestedById: "ce-001",
       requestedBy: { user: { id: "user-1", name: "John Doe" } },
     },
-    subscription: null,
+    mentorship: null,
     webinar: null,
     class: null,
   };
 }
 
-function makeSubscriptionAppointment(slotOverrides?: any[]) {
+function makeSubscriptionAppointment(slotOverrides?: SlotRow[]) {
   return {
     id: "apt-1",
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     occurrences: slotOverrides || [makeSlot("slot-1", FUTURE_DATE)],
     consultation: null,
-    subscription: {
+    mentorship: {
       id: "sub-1",
       status: "APPROVED",
-      subscriptionPlan: {
+      mentorshipPlan: {
         title: "Monthly Plan",
-        consultantProfileId: "cp-001",
-        consultantProfile: { user: { id: "consultant-1", name: "Dr. Smith" } },
+        expertProfileId: "cp-001",
+        expertProfile: { user: { id: "consultant-1", name: "Dr. Smith" } },
       },
       requestedById: "ce-001",
       requestedBy: { user: { id: "user-1", name: "John Doe" } },
@@ -143,80 +127,24 @@ function makeSubscriptionAppointment(slotOverrides?: any[]) {
   };
 }
 
-function makeWebinarAppointment(slotOverrides?: any[]) {
+function makeWebinarAppointment(slotOverrides?: SlotRow[]) {
   return {
     id: "apt-1",
     appointmentType: "WEBINAR",
     occurrences: slotOverrides || [makeSlot("slot-1", FUTURE_DATE)],
     consultation: null,
-    subscription: null,
+    mentorship: null,
     webinar: {
       id: "web-1",
       status: "SCHEDULED",
-      webinarPlan: { consultantProfileId: "cp-001" },
+      webinarPlan: { expertProfileId: "cp-001" },
     },
     class: null,
   };
 }
 
-function makeMockTx(appointmentData: any) {
-  return {
-    appointment: {
-      findUnique: jest.fn().mockResolvedValue(appointmentData),
-      findMany: jest.fn().mockResolvedValue([]),
-      delete: jest.fn(),
-    },
-    consultation: {
-      update: jest.fn(),
-      // Each transition helper reads the from-status before its CAS.
-      findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),
-      // B2 — the cancel/reschedule CAS guards use updateMany.
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-    },
-    subscription: {
-      update: jest.fn(),
-      // Each transition helper reads the from-status before its CAS.
-      findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),
-      // B2 — the cancel/reschedule CAS guards use updateMany.
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-      // #448 — a PARTIAL (slotIds) subscription reschedule only terminal-guards
-      // via count (no status write); positive count keeps the route on the
-      // happy path without flipping the whole subscription to PENDING.
-      count: jest.fn().mockResolvedValue(1),
-    },
-    webinar: {
-      update: jest.fn(),
-      // Each transition helper reads the from-status before its CAS.
-      findUnique: jest.fn().mockResolvedValue({ status: "SCHEDULED" }),
-      // B2 — the cancel/reschedule CAS guards use updateMany.
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-    },
-    class: {
-      update: jest.fn(),
-      // Each transition helper reads the from-status before its CAS.
-      findUnique: jest.fn().mockResolvedValue({ status: "SCHEDULED" }),
-      // B2 — the cancel/reschedule CAS guards use updateMany.
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-    },
-    // transitionOccurrenceCompletion reads the from-status, then moves the cohort
-    // with updateManyAndReturn so each moved id gets its history row.
-    appointmentOccurrence: {
-      findMany: jest.fn().mockResolvedValue([]),
-      updateManyAndReturn: jest.fn().mockResolvedValue([{ id: "slot-1" }]),
-      deleteMany: jest.fn(),
-    },
-    bookingStatusHistory: {
-      create: jest.fn().mockResolvedValue({}),
-      // The reschedule caps count past release acts.
-      groupBy: jest.fn().mockResolvedValue([]),
-    },
-    rescheduleRequest: {
-      findMany: jest.fn().mockResolvedValue([]),
-      findFirst: jest.fn().mockResolvedValue(null),
-      create: jest.fn().mockResolvedValue({ id: "reschedule-request-1" }),
-    },
-    payment: { count: jest.fn().mockResolvedValue(0) },
-  };
+function makeMockTx(appointmentData: unknown) {
+  return cancelRescheduleTx(appointmentData);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -233,16 +161,16 @@ describe("Reschedule — Auth failure returns proper 403 (not 200 with nested JS
     (getSession as jest.Mock).mockResolvedValue({
       user: {
         id: "stranger",
-        consultantProfileId: null,
-        consulteeProfileId: "ce-stranger",
-        role: "CONSULTEE",
+        expertProfileId: null,
+        learnerProfileId: "ce-stranger",
+        role: "LEARNER",
       },
     });
 
     const appointment = makeConsultationAppointment();
     const mockTx = makeMockTx(appointment);
     (prisma.$transaction as jest.Mock).mockImplementation(
-      async (callback: any) => callback(mockTx),
+      async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
     const req = makeRequest("apt-1", "CONSULTATION");
@@ -261,16 +189,16 @@ describe("Reschedule — Auth failure returns proper 403 (not 200 with nested JS
     (getSession as jest.Mock).mockResolvedValue({
       user: {
         id: "stranger",
-        consultantProfileId: null,
-        consulteeProfileId: "ce-stranger",
-        role: "CONSULTEE",
+        expertProfileId: null,
+        learnerProfileId: "ce-stranger",
+        role: "LEARNER",
       },
     });
 
     const appointment = makeConsultationAppointment();
     const mockTx = makeMockTx(appointment);
     (prisma.$transaction as jest.Mock).mockImplementation(
-      async (callback: any) => callback(mockTx),
+      async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
     const req = makeRequest("apt-1", "CONSULTATION");
@@ -293,8 +221,8 @@ describe("Reschedule — Type mismatch returns proper 400", () => {
     (getSession as jest.Mock).mockResolvedValue({
       user: {
         id: "consultant-1",
-        consultantProfileId: "cp-001",
-        consulteeProfileId: null,
+        expertProfileId: "cp-001",
+        learnerProfileId: null,
         role: "CONSULTANT",
       },
     });
@@ -304,7 +232,7 @@ describe("Reschedule — Type mismatch returns proper 400", () => {
     const appointment = makeConsultationAppointment();
     const mockTx = makeMockTx(appointment);
     (prisma.$transaction as jest.Mock).mockImplementation(
-      async (callback: any) => callback(mockTx),
+      async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
     const req = makeRequest("apt-1", "WEBINAR");
@@ -319,7 +247,7 @@ describe("Reschedule — Type mismatch returns proper 400", () => {
     const appointment = makeSubscriptionAppointment();
     const mockTx = makeMockTx(appointment);
     (prisma.$transaction as jest.Mock).mockImplementation(
-      async (callback: any) => callback(mockTx),
+      async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
     const req = makeRequest("apt-1", "CONSULTATION");
@@ -334,7 +262,7 @@ describe("Reschedule — Type mismatch returns proper 400", () => {
     const appointment = makeWebinarAppointment();
     const mockTx = makeMockTx(appointment);
     (prisma.$transaction as jest.Mock).mockImplementation(
-      async (callback: any) => callback(mockTx),
+      async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
     const req = makeRequest("apt-1", "CLASS");
@@ -356,8 +284,8 @@ describe("Reschedule — derivedType fallback when no ?type param", () => {
     (getSession as jest.Mock).mockResolvedValue({
       user: {
         id: "consultant-1",
-        consultantProfileId: "cp-001",
-        consulteeProfileId: null,
+        expertProfileId: "cp-001",
+        learnerProfileId: null,
         role: "CONSULTANT",
       },
     });
@@ -367,7 +295,7 @@ describe("Reschedule — derivedType fallback when no ?type param", () => {
     const appointment = makeConsultationAppointment();
     const mockTx = makeMockTx(appointment);
     (prisma.$transaction as jest.Mock).mockImplementation(
-      async (callback: any) => callback(mockTx),
+      async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
     // No type param at all
@@ -390,7 +318,7 @@ describe("Reschedule — derivedType fallback when no ?type param", () => {
       ])
       .mockResolvedValueOnce([{ id: "apt-1" }]);
     (prisma.$transaction as jest.Mock).mockImplementation(
-      async (callback: any) => callback(mockTx),
+      async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
     const req = makeRequest("apt-1");
@@ -413,8 +341,8 @@ describe("Reschedule — 24-hour policy", () => {
     (getSession as jest.Mock).mockResolvedValue({
       user: {
         id: "user-1",
-        consultantProfileId: "cp-001",
-        consulteeProfileId: null,
+        expertProfileId: "cp-001",
+        learnerProfileId: null,
         role: "CONSULTANT",
       },
     });
@@ -426,7 +354,7 @@ describe("Reschedule — 24-hour policy", () => {
     ]);
     const mockTx = makeMockTx(appointment);
     (prisma.$transaction as jest.Mock).mockImplementation(
-      async (callback: any) => callback(mockTx),
+      async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
     const req = makeRequest("apt-1", "CONSULTATION");
@@ -443,7 +371,7 @@ describe("Reschedule — 24-hour policy", () => {
     ]);
     const mockTx = makeMockTx(appointment);
     (prisma.$transaction as jest.Mock).mockImplementation(
-      async (callback: any) => callback(mockTx),
+      async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
     const req = makeRequest("apt-1", "CONSULTATION");
@@ -459,10 +387,10 @@ describe("Reschedule — 24-hour policy", () => {
     ]);
     const mockTx = makeMockTx(appointment);
     (prisma.$transaction as jest.Mock).mockImplementation(
-      async (callback: any) => callback(mockTx),
+      async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
-    const req = makeRequest("apt-1", "SUBSCRIPTION", {
+    const req = makeRequest("apt-1", "MENTORSHIP", {
       slotIds: ["slot-1", "slot-2"],
     });
     const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -480,7 +408,7 @@ describe("Reschedule — 24-hour policy", () => {
     ]);
     const mockTx = makeMockTx(appointment);
     (prisma.$transaction as jest.Mock).mockImplementation(
-      async (callback: any) => callback(mockTx),
+      async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
     const req = makeRequest("apt-1", "CONSULTATION");
@@ -500,8 +428,8 @@ describe("Reschedule — Response shape", () => {
     (getSession as jest.Mock).mockResolvedValue({
       user: {
         id: "consultant-1",
-        consultantProfileId: "cp-001",
-        consulteeProfileId: null,
+        expertProfileId: "cp-001",
+        learnerProfileId: null,
         role: "CONSULTANT",
       },
     });
@@ -510,7 +438,7 @@ describe("Reschedule — Response shape", () => {
   it("should include success, rescheduleType, slotsAffected, message for consultation", async () => {
     const mockTx = makeMockTx(makeConsultationAppointment());
     (prisma.$transaction as jest.Mock).mockImplementation(
-      async (callback: any) => callback(mockTx),
+      async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
     const req = makeRequest("apt-1", "CONSULTATION");
@@ -531,10 +459,10 @@ describe("Reschedule — Response shape", () => {
     const appointment = makeSubscriptionAppointment();
     const mockTx = makeMockTx(appointment);
     (prisma.$transaction as jest.Mock).mockImplementation(
-      async (callback: any) => callback(mockTx),
+      async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
-    const req = makeRequest("apt-1", "SUBSCRIPTION", {
+    const req = makeRequest("apt-1", "MENTORSHIP", {
       slotIds: ["slot-1"],
     });
     const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -551,10 +479,10 @@ describe("Reschedule — Response shape", () => {
     const appointment = makeSubscriptionAppointment(oneRow);
     const mockTx = makeMockTx(appointment);
     (prisma.$transaction as jest.Mock).mockImplementation(
-      async (callback: any) => callback(mockTx),
+      async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
-    const req = makeRequest("apt-1", "SUBSCRIPTION", {
+    const req = makeRequest("apt-1", "MENTORSHIP", {
       slotIds: ["slot-1"],
     });
     const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -575,10 +503,10 @@ describe("Reschedule — Response shape", () => {
     const appointment = makeSubscriptionAppointment([slotA, slotB]);
     const mockTx = makeMockTx(appointment);
     (prisma.$transaction as jest.Mock).mockImplementation(
-      async (callback: any) => callback(mockTx),
+      async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
-    const req = makeRequest("apt-1", "SUBSCRIPTION", {
+    const req = makeRequest("apt-1", "MENTORSHIP", {
       slotIds: ["slot-1", "slot-2"],
     });
     const res = await rescheduleHandler(req, makeParams("apt-1"));
@@ -592,7 +520,7 @@ describe("Reschedule — Response shape", () => {
   it("should return 404 for nonexistent appointment", async () => {
     const mockTx = makeMockTx(null);
     (prisma.$transaction as jest.Mock).mockImplementation(
-      async (callback: any) => callback(mockTx),
+      async (callback: (tx: unknown) => unknown) => callback(mockTx),
     );
 
     const req = makeRequest("nonexistent", "CONSULTATION");

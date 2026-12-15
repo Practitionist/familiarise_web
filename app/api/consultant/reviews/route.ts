@@ -37,7 +37,7 @@ export async function GET(request: NextRequest) {
     }
     const limitRaw = Number.parseInt(params.get("limit") ?? "", 10);
     const data = await readOwnReviews({
-      consultantProfileId: profileId,
+      expertProfileId: profileId,
       cursor: params.get("cursor"),
       rating: ratingParam(params.get("rating")),
       track,

@@ -1,9 +1,11 @@
 /**
  * A platform operator (STAFF or ADMIN) who is not a party to a booking cancels
  * it only through the audited door at `/api/staff/appointments/[id]/cancel`.
- * The door grants the participant cancel route one request object; the route
- * refuses a privileged non-participant whose request carries no grant.
+ * The door grants the participant cancel route one request object; that route,
+ * the request reject routes and the trial routes refuse an ungranted one.
  */
+
+import { NextResponse } from "next/server";
 
 import prisma from "@/lib/prisma";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
@@ -30,6 +32,27 @@ export function platformCancelGrant(
 }
 
 /**
+ * The 403 the participant cancel, request status and trial routes answer a
+ * privileged caller who is not a party and whose request carries no grant.
+ */
+export function platformCancelDoorRefusal(
+  request: Request,
+  caller: { privileged: boolean; party: boolean },
+): NextResponse | null {
+  if (!caller.privileged || caller.party || platformCancelGrant(request)) {
+    return null;
+  }
+  return NextResponse.json(
+    {
+      error:
+        "Only the learner or the expert can do this here. Operators act on bookings from the back office, so any refund is audited.",
+      code: "PLATFORM_CANCEL_DOOR_REQUIRED",
+    },
+    { status: 403 },
+  );
+}
+
+/**
  * What a platform cancel would refund, per payment: a 1:1 booking refunds the
  * quote the operator confirmed; a webinar or class refunds every live seat, so
  * each payment is priced at its whole refundable balance.
@@ -42,7 +65,7 @@ export async function platformCancelCharges(
     where: { id: appointmentId },
     select: {
       consultationId: true,
-      subscriptionId: true,
+      mentorshipId: true,
       webinarId: true,
       classId: true,
     },
@@ -52,7 +75,7 @@ export async function platformCancelCharges(
   if (appointment.webinarId || appointment.classId) {
     const payments = await prisma.payment.findMany({
       where: { appointmentId, paymentStatus: "SUCCEEDED", deletedAt: null },
-      select: { id: true, amount: true, ...REFUNDABLE_BALANCE_SELECT },
+      select: { id: true, amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
     });
     const committed = await committedSupportPaiseByPayment(
       prisma,
@@ -60,14 +83,14 @@ export async function platformCancelCharges(
     );
     return payments.map((payment) => ({
       paymentId: payment.id,
-      newPaise: refundableBalancePaise(Number(payment.amount), payment),
+      newPaise: refundableBalancePaise(Number(payment.amountPaise), payment),
       priorPaise: committed.get(payment.id) ?? 0,
     }));
   }
   const ctx = await resolveBookingRefundContext({
     appointmentId,
     consultationId: appointment.consultationId,
-    subscriptionId: appointment.subscriptionId,
+    mentorshipId: appointment.mentorshipId,
   });
   if (!ctx.paidPayment) return [];
   const committed = await committedSupportPaiseByPayment(prisma, [

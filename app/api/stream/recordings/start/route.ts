@@ -23,6 +23,32 @@ import {
 } from "@/lib/documents/api-error";
 
 import { getSession } from "@/lib/auth-server";
+/** A room records only while unended and its session is still scheduled and unclassified. */
+const RECORDABLE_ROOM_WHERE = {
+  endedAt: null,
+  occurrence: {
+    completionStatus: "SCHEDULED" as const,
+    outcome: null,
+    deletedAt: null,
+  },
+};
+
+function isRecordableRoom(meeting: {
+  endedAt: Date | null;
+  occurrence: {
+    completionStatus: string;
+    outcome: string | null;
+    deletedAt: Date | null;
+  };
+}): boolean {
+  return (
+    meeting.endedAt === null &&
+    meeting.occurrence.completionStatus === "SCHEDULED" &&
+    meeting.occurrence.outcome === null &&
+    meeting.occurrence.deletedAt === null
+  );
+}
+
 const startRecordingSchema = z.object({
   meetingId: z.string().min(1, "Meeting session ID is required"),
 });
@@ -32,13 +58,13 @@ function normalizeTrialMeeting<
     occurrence?: {
       appointment?: {
         trial?: unknown;
-        subscription?: unknown;
+        mentorship?: unknown;
       } | null;
     } | null;
   },
 >(meeting: T): T {
   const appointment = meeting.occurrence?.appointment;
-  if (!appointment?.trial || appointment.subscription) {
+  if (!appointment?.trial || appointment.mentorship) {
     return meeting;
   }
   return {
@@ -47,7 +73,7 @@ function normalizeTrialMeeting<
       ...meeting.occurrence,
       appointment: {
         ...appointment,
-        subscription: appointment.trial,
+        mentorship: appointment.trial,
       },
     },
   };
@@ -58,10 +84,10 @@ export async function POST(req: NextRequest) {
     const session = await getSession();
     if (!session?.user) return fileApiError("UNAUTHORIZED");
 
-    // Capability, not UserRole (#org-appts): owning a consultantProfile is what
+    // Capability, not PlatformRole (#org-appts): owning a consultantProfile is what
     // matters (an org EXPERT counts); the per-appointment ownership check below
     // is the real authz.
-    if (!session.user.consultantProfileId) return fileApiError("FORBIDDEN");
+    if (!session.user.expertProfileId) return fileApiError("FORBIDDEN");
 
     const { meetingId } = await parseJsonBody(req, startRecordingSchema);
 
@@ -77,15 +103,15 @@ export async function POST(req: NextRequest) {
                   include: {
                     webinarPlan: {
                       select: {
-                        consultantProfileId: true,
+                        expertProfileId: true,
                         recordingEnabled: true,
                         // #1580 C-P1-4 — the accepted co-presenter may record too.
                         collaborators: {
                           where: {
                             status: "ACCEPTED" as const,
-                            consultantProfile: { deletedAt: null },
+                            expertProfile: { deletedAt: null },
                           },
-                          select: { consultantProfileId: true, role: true },
+                          select: { expertProfileId: true, role: true },
                         },
                       },
                     },
@@ -95,15 +121,15 @@ export async function POST(req: NextRequest) {
                   include: {
                     classPlan: {
                       select: {
-                        consultantProfileId: true,
+                        expertProfileId: true,
                         recordingEnabled: true,
                         // #1580 C-P1-4 — the accepted co-presenter may record too.
                         collaborators: {
                           where: {
                             status: "ACCEPTED" as const,
-                            consultantProfile: { deletedAt: null },
+                            expertProfile: { deletedAt: null },
                           },
-                          select: { consultantProfileId: true, role: true },
+                          select: { expertProfileId: true, role: true },
                         },
                       },
                     },
@@ -117,17 +143,17 @@ export async function POST(req: NextRequest) {
                   include: {
                     consultationPlan: {
                       select: {
-                        consultantProfileId: true,
+                        expertProfileId: true,
                         recordingEnabled: true,
                       },
                     },
                   },
                 },
-                subscription: {
+                mentorship: {
                   include: {
-                    subscriptionPlan: {
+                    mentorshipPlan: {
                       select: {
-                        consultantProfileId: true,
+                        expertProfileId: true,
                         recordingEnabled: true,
                       },
                     },
@@ -135,9 +161,9 @@ export async function POST(req: NextRequest) {
                 },
                 trial: {
                   include: {
-                    subscriptionPlan: {
+                    mentorshipPlan: {
                       select: {
-                        consultantProfileId: true,
+                        expertProfileId: true,
                         recordingEnabled: true,
                       },
                     },
@@ -153,7 +179,7 @@ export async function POST(req: NextRequest) {
     if (!meeting) return fileApiError("NOT_FOUND");
 
     // Look up consultant profile for the logged-in user
-    const consultantProfile = await prisma.consultantProfile.findUnique({
+    const expertProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
       select: { id: true },
     });
@@ -163,7 +189,7 @@ export async function POST(req: NextRequest) {
     // Verify the consultant owns this appointment using helper function
     const { isOwner, recordingEnabled } = getMeetingOwnershipInfo(
       normalizedMeeting,
-      consultantProfile?.id,
+      expertProfile?.id,
     );
 
     if (!isOwner) return fileApiError("FORBIDDEN");
@@ -199,11 +225,13 @@ export async function POST(req: NextRequest) {
     // match zero rows. The earlier read stays because it produces the specific
     // user-facing reason; this is the part that has to be true.
     const blockOnDecline = consentRegimeFor(appointment) === "OPT_OUT";
+    if (!isRecordableRoom(meeting)) return fileApiError("APPOINTMENT_TERMINAL");
     const startedAt = new Date();
     const updated = await prisma.meeting.updateMany({
       where: {
         id: meetingId,
         isRecording: false,
+        ...RECORDABLE_ROOM_WHERE,
         ...(blockOnDecline
           ? {
               recordingConsents: {

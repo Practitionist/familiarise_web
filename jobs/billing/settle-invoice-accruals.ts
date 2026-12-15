@@ -11,6 +11,12 @@ import {
   recordSystemEvent,
 } from "@/lib/enterprise/system-events";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
+import {
+  GST_UNREGISTERED_SKIP,
+  reportConfigSkip,
+  type ConfigSkip,
+} from "@/lib/cron/config-skip";
+import { platformSupplierForJob } from "@/lib/pdf/supplier";
 
 export interface SettleInvoiceAccrualsResult {
   orgsProcessed: number;
@@ -18,10 +24,14 @@ export interface SettleInvoiceAccrualsResult {
   failed: number;
   /** Lower bound from the extra organization peek, not a full backlog count. */
   remaining: number;
+  /** Set while the platform is not GST-registered: one config skip per run, no rollup. */
+  skipped?: ConfigSkip;
 }
 
 interface RollupGaps {
   heldForPo: { organizationId: string; invoiceNumber: string }[];
+  heldForAddress: { organizationId: string; invoiceNumber: string }[];
+  heldForLut: { organizationId: string; invoiceNumber: string }[];
   noGstState: string[];
 }
 
@@ -34,6 +44,15 @@ function noteRollupResult(
   if (r.skippedNoGstState) gaps.noGstState.push(organizationId);
   if (r.heldForPo && r.invoiceNumber) {
     gaps.heldForPo.push({ organizationId, invoiceNumber: r.invoiceNumber });
+  }
+  if (r.heldForAddress && r.invoiceNumber) {
+    gaps.heldForAddress.push({
+      organizationId,
+      invoiceNumber: r.invoiceNumber,
+    });
+  }
+  if (r.heldForLut && r.invoiceNumber) {
+    gaps.heldForLut.push({ organizationId, invoiceNumber: r.invoiceNumber });
   }
   if (!r.invoiceId) return false;
   console.log(
@@ -98,6 +117,22 @@ async function reportRollupGaps(gaps: RollupGaps): Promise<void> {
       context: { invoices: gaps.heldForPo.slice(0, 50) },
     });
   }
+  if (gaps.heldForAddress.length > 0) {
+    await recordSystemEvent({
+      category: "INVOICE",
+      severity: "WARN",
+      message: `ROLLUP_ADDRESS_MISSING: ${gaps.heldForAddress.length} invoice(s) held as DRAFT because the organisation has no complete registered address; issue each once the address is added`,
+      context: { invoices: gaps.heldForAddress.slice(0, 50) },
+    });
+  }
+  if (gaps.heldForLut.length > 0) {
+    await recordSystemEvent({
+      category: "INVOICE",
+      severity: "WARN",
+      message: `INVOICE_LUT_NOT_VALID: ${gaps.heldForLut.length} export invoice(s) held as DRAFT because bookings on them were zero-rated under a LUT that is no longer valid; file a LUT, then issue each draft`,
+      context: { invoices: gaps.heldForLut.slice(0, 50) },
+    });
+  }
 }
 
 /**
@@ -105,7 +140,7 @@ async function reportRollupGaps(gaps: RollupGaps): Promise<void> {
  * before it are selected, so a later slice never re-invoices a billed org.
  */
 export async function settleInvoiceAccruals(
-  opts: { limit?: number; windowStart?: Date } = {},
+  opts: { limit?: number; windowStart?: Date; signal?: AbortSignal } = {},
 ): Promise<SettleInvoiceAccrualsResult> {
   if (process.env.ENABLE_CONSOLIDATED_INVOICE === "false") {
     console.log(
@@ -123,6 +158,18 @@ export async function settleInvoiceAccruals(
     });
     return { orgsProcessed: 0, invoicesCreated: 0, failed: 0, remaining: 0 };
   }
+  // No GST invoice while unregistered; a malformed or wrong-state GSTIN throws here.
+  if (!platformSupplierForJob()) {
+    const skipped = GST_UNREGISTERED_SKIP;
+    reportConfigSkip("settle-invoice-accruals", skipped);
+    return {
+      orgsProcessed: 0,
+      invoicesCreated: 0,
+      failed: 0,
+      remaining: 0,
+      skipped,
+    };
+  }
 
   const limit = z.number().int().min(1).max(500).default(10).parse(opts.limit);
   const rows = await prisma.organization.findMany({
@@ -133,6 +180,7 @@ export async function settleInvoiceAccruals(
         some: {
           billableToOrgInvoiceId: null,
           paymentStatus: "SUCCEEDED",
+          gstRegime: "REGISTERED",
           ...(opts.windowStart ? { createdAt: { lt: opts.windowStart } } : {}),
           legs: {
             some: {
@@ -153,10 +201,15 @@ export async function settleInvoiceAccruals(
   let invoicesCreated = 0;
   let failed = 0;
   let visited = 0;
-  const gaps: RollupGaps = { heldForPo: [], noGstState: [] };
+  const gaps: RollupGaps = {
+    heldForPo: [],
+    heldForAddress: [],
+    heldForLut: [],
+    noGstState: [],
+  };
   const failures: RollupFailure[] = [];
   for (const row of rows) {
-    if (visited >= limit) {
+    if (visited >= limit || opts.signal?.aborted) {
       break;
     }
     visited += 1;
@@ -176,7 +229,7 @@ export async function settleInvoiceAccruals(
       });
     } finally {
       try {
-        await prisma.$executeRaw`UPDATE "organizations" SET "lastAccrualRollupAt" = now() WHERE id = ${row.id}`;
+        await prisma.$executeRaw`UPDATE "Organization" SET "lastAccrualRollupAt" = now() WHERE id = ${row.id}`;
       } catch (error) {
         orgFailed = true;
         failures.push({
@@ -207,6 +260,6 @@ export async function runSettleInvoiceAccruals(opts: {
   return withCronLock(
     "settle-invoice-accruals",
     { failMode: "closed", ttlMs: LONG_JOB_TTL_MS },
-    () => settleInvoiceAccruals(opts),
+    ({ signal }) => settleInvoiceAccruals({ ...opts, signal }),
   );
 }

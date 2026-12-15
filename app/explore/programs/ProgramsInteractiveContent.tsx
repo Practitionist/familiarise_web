@@ -11,7 +11,6 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
-import { useCurrency } from "@/hooks/useCurrency";
 import { type Program, type TopicWithCount } from "@/lib/explore/programs";
 import {
   buildProgramHeroStats,
@@ -31,6 +30,7 @@ import AdvancedFilters from "./components/AdvancedFilters";
 import FilterChips from "./components/FilterChips";
 import StaticTopRows from "./components/StaticTopRows";
 import ProgramResults from "./components/ProgramResults";
+import ResultsToolbar from "./components/ResultsToolbar";
 
 interface ProgramStats {
   publishedClassCount: number;
@@ -47,6 +47,8 @@ interface ProgramsInteractiveContentProps {
   viewerOrgs?: Record<string, string>;
   /** Every level in the catalog, read server-side — not just loaded rows. */
   availableLevels?: PlanLevel[];
+  /** Every language a listed plan is taught in, read server-side. */
+  availableLanguages?: string[];
 }
 
 // #1490 — there is no FALLBACK_STATS any more. It rendered "500+ Classes
@@ -67,10 +69,10 @@ export default function ProgramsInteractiveContent({
   initialStats,
   viewerOrgs = {},
   availableLevels = [],
+  availableLanguages = [],
 }: ProgramsInteractiveContentProps) {
   const { data: session } = useSession();
   const userId = session?.user?.id;
-  const { formatPrice } = useCurrency();
 
   // All UI state lives in one hook so the orchestrator stays thin.
   const {
@@ -98,10 +100,13 @@ export default function ProgramsInteractiveContent({
   // Data hooks. Curated and topics are pre-warmed via initialData for the
   // default `programType === "all"` query keys; tab switches still trigger
   // normal client fetches via the existing query-key plumbing.
-  const { programs, isLoading, hasMore, loadMore } = usePrograms(programType, {
-    userId,
-    filters,
-  });
+  const { programs, isLoading, isRefreshing, hasMore, loadMore } = usePrograms(
+    programType,
+    {
+      userId,
+      filters,
+    },
+  );
 
   const { programs: trendingPrograms, isLoading: trendingLoading } =
     useCuratedPrograms(
@@ -146,18 +151,11 @@ export default function ProgramsInteractiveContent({
     topics: topicsWithCount,
     selectedLevel,
     searchTerm: filters.search ?? "",
-    formatPrice,
     updateFilters,
     setSelectedLevel,
     clearSearch,
     clearAll: clearAllFilters,
   });
-
-  // Use trending programs as featured (proxy until admin-flagged feature exists)
-  const featuredPrograms = useMemo(
-    () => trendingPrograms.slice(0, 5),
-    [trendingPrograms],
-  );
 
   const handleTopicSelect = useCallback(
     (topicId: string) => {
@@ -257,7 +255,6 @@ export default function ProgramsInteractiveContent({
           </div>
 
           <StaticTopRows
-            featuredPrograms={featuredPrograms}
             trendingPrograms={trendingPrograms}
             newPrograms={newPrograms}
             topics={topicsWithCount}
@@ -287,8 +284,7 @@ export default function ProgramsInteractiveContent({
                 selectedLevel={selectedLevel}
                 onLevelChange={setSelectedLevel}
                 uniqueLevels={uniqueLevels}
-                viewMode={viewMode}
-                onViewModeChange={setViewMode}
+                languages={availableLanguages}
                 topics={topicsWithCount}
               />
             </motion.div>
@@ -304,9 +300,20 @@ export default function ProgramsInteractiveContent({
               </div>
             )}
 
+            <ResultsToolbar
+              count={filteredAndSortedPrograms.length}
+              hasMore={hasMore}
+              isLoading={isLoading}
+              sort={filters.sort}
+              onSortChange={(sort) => updateFilters({ sort })}
+              viewMode={viewMode}
+              onViewModeChange={setViewMode}
+            />
+
             <ProgramResults
               programs={filteredAndSortedPrograms}
               isLoading={isLoading}
+              isRefreshing={isRefreshing}
               viewMode={viewMode}
               sentinelRef={sentinelRef}
               viewerOrgs={viewerOrgs}

@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { Download } from "lucide-react";
-import type { FundingSource, MemberRole } from "@prisma/client";
+import type { FundingSource, OrgRole } from "@prisma/client";
 
 import { useOrgRole, useRequireOrgAccess } from "../useOrgRole";
 import {
@@ -18,7 +18,7 @@ import {
   type ResponsiveColumn,
 } from "@/components/ui/responsive-table";
 import { MEMBER_ROLE_LABEL } from "@/lib/labels/org-labels";
-import { humanizeEnum } from "@/lib/ui/tone";
+import { walletReasonLabel } from "@/lib/labels/money-labels";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
 interface MonthlySeriesPoint {
@@ -40,7 +40,7 @@ interface ProgramBreakdownRow {
 }
 
 interface FeedbackConsultantRow {
-  consultantProfileId: string;
+  expertProfileId: string;
   name: string | null;
   average: number | null;
   responses: number | null;
@@ -73,7 +73,7 @@ interface OrgAnalytics {
   members: {
     total: number;
     active: number;
-    byRole: Array<{ role: MemberRole; count: number }>;
+    byRole: Array<{ role: OrgRole; count: number }>;
   };
   programs: {
     total: number;
@@ -101,7 +101,7 @@ interface OrgAnalytics {
   }> | null;
 }
 
-type RoleRow = { role: MemberRole; count: number };
+type RoleRow = { role: OrgRole; count: number };
 type WalletRow = NonNullable<OrgAnalytics["wallet"]>["recent"][number];
 
 const MONTH_FORMATTER = new Intl.DateTimeFormat("en-IN", {
@@ -223,9 +223,9 @@ function walletColumns(currency: string): ResponsiveColumn<WalletRow>[] {
   return [
     {
       key: "reason",
-      header: "Movement",
+      header: "Type",
       primary: true,
-      cell: (r) => humanizeEnum(r.reason),
+      cell: (r) => walletReasonLabel(r.reason),
     },
     {
       key: "count",
@@ -522,6 +522,15 @@ export function AnalyticsPageClient({ orgId }: { orgId: string }) {
           />
         </StatRow>
         {seesMoney && <MoneyStats data={data} />}
+        {canReadQuality && feedbackQuery.isError && !quality && (
+          <Section title="Session quality (anonymized CSAT)">
+            <ErrorState
+              title="Couldn't load session quality"
+              description="The rest of this page loaded. Retry to see member ratings."
+              onRetry={() => void feedbackQuery.refetch()}
+            />
+          </Section>
+        )}
         {canReadQuality && quality && (
           <Section
             title="Session quality (anonymized CSAT)"
@@ -564,7 +573,7 @@ export function AnalyticsPageClient({ orgId }: { orgId: string }) {
                   <ResponsiveTable<FeedbackConsultantRow>
                     columns={feedbackConsultantColumns}
                     rows={quality.byConsultant}
-                    getRowId={(r) => r.consultantProfileId}
+                    getRowId={(r) => r.expertProfileId}
                   />
                 )}
               </div>

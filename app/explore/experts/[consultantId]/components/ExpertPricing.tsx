@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { User } from "@prisma/client";
 import type { ConsultantDetailData } from "../types";
-import { TIntervalTiming } from "@/types/slots";
+import type { SingleTimeValue } from "@/components/scheduling/SingleTimePicker";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import ConsultationPricingToggle from "./ConsultationPricingToggle";
 import SubscriptionPricingToggle from "./SubscriptionPricingToggle";
@@ -15,10 +15,11 @@ import {
   CheckCircle,
 } from "lucide-react";
 import { motion } from "framer-motion";
-import { useState } from "react";
+import { useState, type MutableRefObject } from "react";
 
 import { PricingOption } from "../defaults";
 import { bookingModeBadge } from "@/lib/booking/booking-mode";
+import { planTotalHours } from "@/lib/booking/entitlement";
 import type { DisplayZone } from "@/lib/time/use-display-zone";
 
 const getDurationLabel = (durationInHours: number): string => {
@@ -30,26 +31,24 @@ const getSubscriptionDurationLabel = (durationInMonths: number): string => {
 };
 
 interface ExpertPricingProps {
-  userDetails: User;
+  userDetails: Pick<User, "image">;
   consultantDetails: ConsultantDetailData;
-  handleConsultationBooking: (consultationPlanId: string) => Promise<void>;
+  handleConsultationBooking: (
+    consultationPlanId: string,
+    pick: SingleTimeValue,
+  ) => void;
   handleSubscriptionBooking: (
     option: PricingOption,
     schedulingPeriod: { startDate: Date; endDate: Date },
   ) => Promise<void>;
-  selectedDate: Date | null;
-  setSelectedDate: (date: Date | null) => void;
-  currentDate: Date;
-  setCurrentDate: (date: Date) => void;
-  renderCalendar: () => JSX.Element[];
-  slotTimings: TIntervalTiming[];
-  slotsReady: boolean;
-  selectedSlot: TIntervalTiming | null;
-  setSelectedSlot: (slot: TIntervalTiming | null) => void;
   displayZone: DisplayZone;
+  consulteeUserId?: string;
+  bypassRef?: MutableRefObject<boolean>;
   autoOpenTrial?: boolean;
   onRefreshSlots?: () => void;
   onDurationChange?: (durationInHours: number) => void;
+  /** The earliest bookable time for the selected duration, already formatted in the viewer's zone. */
+  nextAvailableLabel?: string | null;
 }
 
 export function ExpertPricing({
@@ -57,29 +56,23 @@ export function ExpertPricing({
   consultantDetails,
   handleConsultationBooking,
   handleSubscriptionBooking,
-  selectedDate,
-  setSelectedDate,
-  currentDate,
-  setCurrentDate,
-  renderCalendar,
-  slotTimings,
-  slotsReady,
-  selectedSlot,
-  setSelectedSlot,
   displayZone,
+  consulteeUserId,
+  bypassRef,
   autoOpenTrial,
   onRefreshSlots,
   onDurationChange,
+  nextAvailableLabel,
 }: Readonly<ExpertPricingProps>) {
   const [activeServiceTab, setActiveServiceTab] = useState<
     "consultations" | "subscriptions"
   >(autoOpenTrial ? "subscriptions" : "consultations");
 
   const formatPricingOptions = (
-    // Rows from the detail fetcher, not raw Prisma types — keeps price: number (#780)
+    // Rows from the detail fetcher, not raw Prisma types — keeps pricePaise: number
     plans: (
       | ConsultantDetailData["consultationPlans"][number]
-      | ConsultantDetailData["subscriptionPlans"][number]
+      | ConsultantDetailData["mentorshipPlans"][number]
     )[],
     type: "consultation" | "subscription",
   ): PricingOption[] => {
@@ -152,8 +145,7 @@ export function ExpertPricing({
             plan.subtitle ||
             plan.title ||
             `${plan.durationInHours} hour consultation`,
-          price: plan.price,
-          priceCurrency: plan.priceCurrency || "INR",
+          pricePaise: plan.pricePaise,
           duration: `${plan.durationInHours} hour${plan.durationInHours > 1 ? "s" : ""}`,
           durationInHours: plan.durationInHours,
           features: features,
@@ -163,21 +155,22 @@ export function ExpertPricing({
           getSubscriptionDurationLabel(plan.durationInMonths),
           plan.durationInMonths,
         );
+        const totalHours = planTotalHours(plan);
         return {
           id: plan.id,
           title: durationLabel,
           description:
             plan.title || `${plan.durationInMonths} month subscription`,
-          price: plan.price,
-          priceCurrency: plan.priceCurrency || "INR",
+          pricePaise: plan.pricePaise,
           duration: `${plan.durationInMonths}`,
           durationInMonths: plan.durationInMonths,
-          totalHours: plan.totalHours,
+          durationInWeeks: plan.durationInWeeks,
+          totalHours,
           totalSessions: plan.totalSessions,
           sessionsPerWeek: plan.sessionsPerWeek,
           sessionDurationInHours: plan.sessionDurationInHours,
           features: [
-            `${plan.totalHours} total hours`,
+            `${totalHours} total hours`,
             `${plan.totalSessions} sessions`,
             `${plan.sessionsPerWeek} session${plan.sessionsPerWeek > 1 ? "s" : ""} per week`,
             `${plan.sessionDurationInHours}h per session`,
@@ -202,7 +195,7 @@ export function ExpertPricing({
     "consultation",
   );
   const subscriptionOptions = formatPricingOptions(
-    consultantDetails.subscriptionPlans.sort(
+    consultantDetails.mentorshipPlans.sort(
       (a, b) => a.durationInMonths - b.durationInMonths,
     ),
     "subscription",
@@ -236,16 +229,27 @@ export function ExpertPricing({
           </p>
           {/* Metadata only: how this expert takes bookings, shown for consultations
               (a plan is always paid at purchase). A pause stops new 1:1 bookings and trials, so it shows on every tab. */}
-          {(consultantDetails.acceptingRequests === false ||
+          {(consultantDetails.isAcceptingRequests === false ||
             (hasConsultations &&
               (!hasSubscriptions || activeServiceTab === "consultations"))) && (
             <span className="mt-3 inline-flex items-center rounded-full border border-white/[0.1] bg-white/[0.05] px-2.5 py-0.5 text-[11px] font-medium text-zinc-300">
               {bookingModeBadge(
                 consultantDetails.bookingMode,
-                consultantDetails.acceptingRequests,
+                consultantDetails.isAcceptingRequests,
               )}
             </span>
           )}
+          {nextAvailableLabel &&
+            consultantDetails.isAcceptingRequests !== false &&
+            hasConsultations &&
+            (!hasSubscriptions || activeServiceTab === "consultations") && (
+              <p className="mt-3 text-sm text-zinc-400">
+                Next available:{" "}
+                <span className="font-medium text-white">
+                  {nextAvailableLabel}
+                </span>
+              </p>
+            )}
         </div>
 
         {hasConsultations && hasSubscriptions ? (
@@ -292,16 +296,9 @@ export function ExpertPricing({
                 consultationOptions={consultationOptions}
                 consultantDetails={consultantDetails}
                 handleConsultationBooking={handleConsultationBooking}
-                selectedDate={selectedDate}
-                setSelectedDate={setSelectedDate}
-                currentDate={currentDate}
-                setCurrentDate={setCurrentDate}
-                renderCalendar={renderCalendar}
-                slotTimings={slotTimings}
-                slotsReady={slotsReady}
-                selectedSlot={selectedSlot}
-                setSelectedSlot={setSelectedSlot}
                 displayZone={displayZone}
+                consulteeUserId={consulteeUserId}
+                bypassRef={bypassRef}
                 onRefreshSlots={onRefreshSlots}
                 onDurationChange={onDurationChange}
               />
@@ -321,16 +318,9 @@ export function ExpertPricing({
             consultationOptions={consultationOptions}
             consultantDetails={consultantDetails}
             handleConsultationBooking={handleConsultationBooking}
-            selectedDate={selectedDate}
-            setSelectedDate={setSelectedDate}
-            currentDate={currentDate}
-            setCurrentDate={setCurrentDate}
-            renderCalendar={renderCalendar}
-            slotTimings={slotTimings}
-            slotsReady={slotsReady}
-            selectedSlot={selectedSlot}
-            setSelectedSlot={setSelectedSlot}
             displayZone={displayZone}
+            consulteeUserId={consulteeUserId}
+            bypassRef={bypassRef}
             onRefreshSlots={onRefreshSlots}
             onDurationChange={onDurationChange}
           />

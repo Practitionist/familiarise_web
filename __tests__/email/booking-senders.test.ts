@@ -35,6 +35,7 @@ import {
 
 const allowed: EmailRecipient = {
   userId: "user_1",
+  category: "APPOINTMENTS",
   email: "one@example.com",
   name: "One",
   zone: "Asia/Kolkata",
@@ -69,7 +70,9 @@ it("cancelled: delivers once when one of two recipients opted out", async () => 
 
   expect(mockLoadEmailRecipients).toHaveBeenCalledWith(
     ["user_1", "user_2"],
-    "appointments",
+    "APPOINTMENTS",
+    undefined,
+    undefined,
   );
   expect(result).toEqual({ sent: 1, skipped: 1, failed: 0 });
   expect(mockDeliver).toHaveBeenCalledTimes(1);
@@ -84,7 +87,7 @@ it("cancelled: delivers once when one of two recipients opted out", async () => 
 });
 
 it("booked (staged): reads recipients and stages through tx, never attempts", async () => {
-  const tx = { failedEmail: {}, user: {} };
+  const tx = { emailOutbox: {}, user: {} };
   mockLoadEmailRecipients.mockResolvedValue([allowed]);
   mockStage.mockResolvedValue({ id: "fe_1", idempotencyKey: "k" });
 
@@ -102,8 +105,9 @@ it("booked (staged): reads recipients and stages through tx, never attempts", as
 
   expect(mockLoadEmailRecipients).toHaveBeenCalledWith(
     ["user_1", "user_9"],
-    "appointments",
+    "APPOINTMENTS",
     tx,
+    undefined,
   );
   expect(mockStage).toHaveBeenCalledTimes(1);
   expect(mockStage).toHaveBeenCalledWith(

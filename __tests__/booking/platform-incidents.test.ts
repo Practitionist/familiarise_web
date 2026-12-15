@@ -11,12 +11,17 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: jest.fn(),
+    // The plan's advisory lock, taken before a void re-reads its sessions.
+    $executeRaw: jest.fn(),
+    appointment: { findUnique: jest.fn() },
     appointmentOccurrence: {
       findMany: jest.fn(),
       updateMany: jest.fn(),
       updateManyAndReturn: jest.fn(),
     },
     bookingStatusHistory: { create: jest.fn() },
+    expertEarnings: { updateMany: jest.fn() },
+    organizationEarnings: { updateMany: jest.fn() },
     incidentRemedy: {
       createMany: jest.fn(),
       updateMany: jest.fn(),
@@ -24,7 +29,8 @@ jest.mock("../../lib/prisma", () => ({
       groupBy: jest.fn(),
       count: jest.fn(),
     },
-    payment: { findUnique: jest.fn() },
+    payment: { findUnique: jest.fn(), findMany: jest.fn() },
+    appointmentParticipant: { findMany: jest.fn() },
     platformIncident: {
       findUnique: jest.fn(),
       findUniqueOrThrow: jest.fn(),
@@ -33,7 +39,7 @@ jest.mock("../../lib/prisma", () => ({
       updateMany: jest.fn(),
     },
     refund: { findFirst: jest.fn(), findMany: jest.fn() },
-    systemEvent: { findMany: jest.fn() },
+    systemEvent: { findMany: jest.fn(), create: jest.fn() },
     trial: { findUnique: jest.fn(), updateMany: jest.fn() },
   },
 }));
@@ -117,15 +123,19 @@ import prisma from "@/lib/prisma";
 type Fn = jest.Mock;
 const db = prisma as unknown as {
   $transaction: Fn;
+  appointment: Record<"findUnique", Fn>;
   appointmentOccurrence: Record<
     "findMany" | "updateMany" | "updateManyAndReturn",
     Fn
   >;
+  expertEarnings: Record<"updateMany", Fn>;
+  organizationEarnings: Record<"updateMany", Fn>;
   incidentRemedy: Record<
     "createMany" | "updateMany" | "findMany" | "groupBy" | "count",
     Fn
   >;
-  payment: Record<"findUnique", Fn>;
+  payment: Record<"findUnique" | "findMany", Fn>;
+  appointmentParticipant: Record<"findMany", Fn>;
   platformIncident: Record<
     | "findUnique"
     | "findUniqueOrThrow"
@@ -155,8 +165,7 @@ const classify = (
     endsAt: at(60),
     hostUserIds: ["host"],
     intervals,
-    meeting: { endedAt: at(60), endedReason: "session_timeout" },
-    report: null,
+    meeting: { endedAt: at(60), endedReason: "SESSION_TIMEOUT" },
     maintenanceWindows: windows,
   }).outcome;
 const learnerOnly = [{ userId: "l", joinedAt: at(0), leftAt: at(60) }];
@@ -230,6 +239,7 @@ function occ(
   return {
     id: "occ-1",
     appointmentId: "appt-1",
+    ordinal: 1,
     startsAt: at(0),
     endsAt: at(60),
     completionStatus: "COMPLETED",
@@ -239,14 +249,23 @@ function occ(
     appointment: {
       organizationId: null,
       consultationId: null,
-      subscriptionId: null,
+      mentorshipId: null,
       classId: null,
       webinarId: null,
       trial: null,
-      subscription: null,
+      mentorship: null,
       class: null,
-      participants: [{ userId: "u1", paymentId: "pay-1", createdAt: at(-60) }],
-      payment: [{ id: "pay-1", userId: "u1" }],
+      participants: [
+        {
+          id: "seat-1",
+          userId: "u1",
+          paymentId: "pay-1",
+          createdAt: at(-60),
+          holdStartedAt: null,
+          sessionsSold: [1],
+        },
+      ],
+      payments: [{ id: "pay-1", userId: "u1" }],
       ...appointment,
     },
   };
@@ -319,7 +338,7 @@ describe("remedy rows", () => {
     [{ consultationId: "c" }, "REFUND_AT_DUE", 48 * 60],
     [{ trial: { id: "t", paymentId: "pay-1" } }, "REFUND_AT_DUE", 48 * 60],
     [{ trial: { id: "t", paymentId: null } }, "TRIAL_REOFFER", 0],
-    [{ subscriptionId: "s" }, "SUBSCRIPTION_EXTEND", 0],
+    [{ mentorshipId: "s" }, "MENTORSHIP_EXTEND", 0],
     [{ classId: "k" }, "CLASS_EXISTING", 0],
     [{ webinarId: "w" }, "REFUND_NOW", 0],
   ])("%j owes %s", (appointment, kind, dueMinutes) => {
@@ -331,7 +350,16 @@ describe("remedy rows", () => {
   it("skips a seat bought after the session started", () => {
     const late = occ({
       webinarId: "w",
-      participants: [{ userId: "u1", paymentId: "pay-1", createdAt: at(5) }],
+      participants: [
+        {
+          id: "seat-1",
+          userId: "u1",
+          paymentId: "pay-1",
+          createdAt: at(5),
+          holdStartedAt: null,
+          sessionsSold: [],
+        },
+      ],
     });
     expect(remedyRowsFor(late, "inc-1", at(0))).toEqual([]);
   });
@@ -359,7 +387,106 @@ describe("the retroactive void", () => {
         data: expect.objectContaining({
           completionStatus: "VOIDED",
           outcome: "PLATFORM_OUTAGE",
+          // A confirmed absence it replaces does not stay confirmed.
+          outcomeConfirmedAt: null,
         }),
+      }),
+    );
+  });
+
+  it("un-stamps the tranche and the organisation earning a live plan's voided session un-delivers, in the void's commit", async () => {
+    db.refund.findFirst.mockResolvedValue(null);
+    db.appointmentOccurrence.findMany.mockResolvedValue([
+      { id: "occ-1", completionStatus: "COMPLETED" },
+    ]);
+    db.appointmentOccurrence.updateManyAndReturn.mockResolvedValue([
+      { id: "occ-1", appointmentId: "appt-1" },
+    ]);
+    db.incidentRemedy.createMany.mockResolvedValue({ count: 1 });
+    db.expertEarnings.updateMany.mockResolvedValue({ count: 1 });
+    db.organizationEarnings.updateMany.mockResolvedValue({ count: 1 });
+    // 12 sessions at 4 a week: the void leaves 3 of the first cycle's 4 delivered.
+    const session = (completionStatus: string, i: number) => ({
+      startsAt: at(i * 24 * 60),
+      endsAt: at(i * 24 * 60 + 60),
+      completionStatus,
+      isTentative: false,
+      deletedAt: null,
+    });
+    db.appointment.findUnique.mockResolvedValue({
+      payments: [{ id: "pay-1" }],
+      mentorship: {
+        status: "APPROVED",
+        sessionsTotal: 12,
+        sessionsPerWeek: 4,
+        sessionsRefunded: 0,
+        schedulingPeriodStartsAt: at(0),
+        schedulingTimezone: "UTC",
+        planEndsAt: null,
+        mentorshipPlan: {
+          totalSessions: 12,
+          sessionsPerWeek: 4,
+          durationInMonths: 3,
+        },
+      },
+      occurrences: ["VOIDED", "COMPLETED", "COMPLETED", "COMPLETED"].map(
+        session,
+      ),
+    });
+    const livePlan = occ({
+      mentorshipId: "s",
+      mentorship: {
+        status: "APPROVED",
+        sessionsTotal: 12,
+        mentorshipPlan: { totalSessions: 12 },
+      },
+    });
+
+    const out = await voidForIncident(livePlan, "inc-1", NOW);
+
+    expect(out.outcome).toBe("voided");
+    const unreleased = {
+      paymentId: { in: ["pay-1"] },
+      holdUntilAt: { not: null },
+      OR: [
+        { status: { in: ["PENDING", "PENDING_TRUST"] } },
+        {
+          status: "HELD",
+          preHoldStatus: { in: ["PENDING", "PENDING_TRUST"] },
+        },
+      ],
+    };
+    expect(db.expertEarnings.updateMany).toHaveBeenCalledWith({
+      where: { ...unreleased, cycleOrdinal: { gt: -1 } },
+      data: { holdUntilAt: null },
+    });
+    // The plan is no longer delivered in full, so its organisation earning waits again too.
+    expect(db.organizationEarnings.updateMany).toHaveBeenCalledWith({
+      where: unreleased,
+      data: { holdUntilAt: null },
+    });
+  });
+
+  it("relabels a host-blamed void as the platform's miss and clears its confirmation", async () => {
+    db.refund.findFirst.mockResolvedValue(null);
+    db.appointmentOccurrence.updateMany.mockResolvedValue({ count: 1 });
+    db.incidentRemedy.createMany.mockResolvedValue({ count: 1 });
+    const voided = occ(
+      { webinarId: "w" },
+      { completionStatus: "VOIDED", outcome: "HOST_ABSENT" },
+    );
+
+    const out = await voidForIncident(voided, "inc-1", NOW);
+
+    expect(out.outcome).toBe("relabelled");
+    expect(db.appointmentOccurrence.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ outcome: "HOST_ABSENT" }),
+        data: {
+          outcome: "PLATFORM_OUTAGE",
+          outcomeAt: NOW,
+          outcomeConfirmedAt: null,
+        },
       }),
     );
   });
@@ -372,6 +499,81 @@ describe("the retroactive void", () => {
 
     expect(out.outcome).toBe("lost");
     expect(db.incidentRemedy.createMany).not.toHaveBeenCalled();
+  });
+
+  /** A settled plan (no longer APPROVED): a cash seat, read before a credit-funded one when asked. */
+  function settledPlan(opts: { creditSeat: boolean }) {
+    const seat = (userId: string, paymentId: string) => ({
+      userId,
+      paymentId,
+      status: "CONFIRMED",
+      createdAt: at(-120),
+      updatedAt: at(-120),
+      sessionsPurchased: 4,
+    });
+    const payment = (id: string, userId: string, paymentIntent: string) => ({
+      id,
+      userId,
+      amountPaise: 400_000,
+      createdAt: at(-120),
+      paymentIntent,
+      refunds: [],
+      disputes: [],
+    });
+    db.payment.findMany.mockResolvedValue([
+      payment("pay-cash", "u-cash", "pay_abc"),
+      ...(opts.creditSeat
+        ? [payment("pay-credit", "u-credit", "free_abc")]
+        : []),
+    ]);
+    db.appointmentParticipant.findMany.mockResolvedValue([
+      seat("u-cash", "pay-cash"),
+      seat("u-credit", "pay-credit"),
+    ]);
+    return occ({
+      mentorshipId: "s",
+      mentorship: {
+        status: "COMPLETED",
+        sessionsTotal: 4,
+        mentorshipPlan: { totalSessions: 4 },
+      },
+    });
+  }
+
+  it("stamps no cash refund when a credit-funded seat keeps the session for a human", async () => {
+    stampRefundOwed.mockResolvedValue(true);
+
+    const out = await voidForIncident(
+      settledPlan({ creditSeat: true }),
+      "inc-1",
+      NOW,
+    );
+
+    expect(out).toEqual({ outcome: "kept", created: 0 });
+    expect(stampRefundOwed).not.toHaveBeenCalled();
+    expect(db.appointmentOccurrence.updateManyAndReturn).not.toHaveBeenCalled();
+  });
+
+  it("rolls its transaction back when the void loses its compare-and-set, so no refund marker survives", async () => {
+    let rolledBack = false;
+    db.$transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => {
+      try {
+        return await fn(db);
+      } catch (error) {
+        rolledBack = true;
+        throw error;
+      }
+    });
+    stampRefundOwed.mockResolvedValue(true);
+    const settled = settledPlan({ creditSeat: false });
+    db.appointmentOccurrence.findMany.mockResolvedValue([]);
+    db.appointmentOccurrence.updateManyAndReturn.mockResolvedValue([]);
+
+    const out = await voidForIncident(settled, "inc-1", NOW);
+
+    expect(stampRefundOwed).toHaveBeenCalledTimes(1);
+    expect(out).toEqual({ outcome: "lost", created: 0 });
+    expect(rolledBack).toBe(true);
   });
 
   it("skips a void that already carries a refund", async () => {
@@ -508,12 +710,19 @@ describe("notices", () => {
 
 describe("readers that must count incident refunds and skip incident strikes", () => {
   it("counts incident refunds in a payment's per-session refunds", async () => {
-    db.refund.findMany.mockResolvedValue([{ amountPaise: BigInt(10_000) }]);
+    db.refund.findMany.mockResolvedValue([
+      {
+        paymentId: "pay-1",
+        dedupeKey: "incident:inc-1:o1:u1",
+        amountPaise: BigInt(10_000),
+      },
+    ]);
     await expect(occurrenceRefundsPaise(db as never, "pay-1")).resolves.toBe(
       10_000,
     );
-    expect(db.refund.findMany.mock.calls[0][0].where.OR).toContainEqual({
-      dedupeKey: { startsWith: "incident:" },
+    expect(db.refund.findMany.mock.calls[0][0].where).toMatchObject({
+      paymentId: { in: ["pay-1"] },
+      status: { in: ["SUCCEEDED", "PENDING"] },
     });
   });
 

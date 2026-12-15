@@ -19,6 +19,7 @@ import { throwSupportError } from "@/lib/support/error-copy";
 import { supportKeys } from "@/lib/support/support-keys";
 import { CreateTicketDialog } from "./CreateTicketDialog";
 import { humanizeEnum, type Tone } from "@/lib/ui/tone";
+import { useZoneClock } from "@/lib/time/use-zone-clock";
 
 const Cases = z.object({
   data: z.array(
@@ -45,7 +46,7 @@ const Appointments = z.object({
       id: z.string(),
       appointmentType: z.string().optional(),
       consultation: z.object({ consultationPlan: Plan.nullish() }).nullish(),
-      subscription: z.object({ subscriptionPlan: Plan.nullish() }).nullish(),
+      mentorship: z.object({ mentorshipPlan: Plan.nullish() }).nullish(),
       webinar: z.object({ webinarPlan: Plan.nullish() }).nullish(),
       class: z.object({ classPlan: Plan.nullish() }).nullish(),
       occurrences: z.array(z.object({ startsAt: z.string() })).optional(),
@@ -60,10 +61,6 @@ const STATUS_TONES: Record<string, Tone> = {
   RESOLVED: "success",
   CLOSED: "neutral",
 };
-const DATE_TIME = new Intl.DateTimeFormat("en-IN", {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
 
 type PickerAppointment = z.infer<typeof Appointments>["items"][number];
 
@@ -99,12 +96,20 @@ export function byRelevantOccurrence(
 export function SupportHub({
   requestsBase,
   appointmentsHref,
-}: Readonly<{ requestsBase: string; appointmentsHref?: string }>) {
+  extraAction,
+}: Readonly<{
+  requestsBase: string;
+  appointmentsHref?: string;
+  /** Rendered last in the action row (the personal page's Guided help). */
+  extraAction?: ReactNode;
+}>) {
   const { data: session } = useSession();
   const list = useListParams<"context" | "status">({
     filterKeys: ["context", "status"],
   });
   const [pickAppointment, setPickAppointment] = useState(false);
+  // The viewer's zone, pinned by the page's DisplayZoneProvider.
+  const clock = useZoneClock();
   const context = list.filters.context;
   const status = list.filters.status;
   const query = useQuery({
@@ -163,7 +168,7 @@ export function SupportHub({
         {appointments.data.map(({ appointment: a, startsAt }) => {
           const title =
             a.consultation?.consultationPlan?.title ??
-            a.subscription?.subscriptionPlan?.title ??
+            a.mentorship?.mentorshipPlan?.title ??
             a.webinar?.webinarPlan?.title ??
             a.class?.classPlan?.title ??
             "Appointment";
@@ -176,9 +181,7 @@ export function SupportHub({
                 <p className="text-sm font-medium">{title}</p>
                 <p className="text-xs text-muted-foreground">
                   {[
-                    startsAt
-                      ? DATE_TIME.format(new Date(startsAt))
-                      : "Time not set",
+                    startsAt ? clock.dateTime(startsAt) : "Time not set",
                     a.appointmentType ? humanizeEnum(a.appointmentType) : null,
                     a.organization?.name,
                   ]
@@ -237,7 +240,7 @@ export function SupportHub({
                     row.referenceNumber,
                     row.appointmentId ? "Appointment" : "Account & platform",
                     row.organization?.name,
-                    `Updated ${DATE_TIME.format(new Date(row.lastMessageAt))}`,
+                    `Updated ${clock.dateTime(row.lastMessageAt)}`,
                   ]
                     .filter(Boolean)
                     .join(" · ")}
@@ -273,6 +276,7 @@ export function SupportHub({
             Get help with an appointment
           </Button>
         )}
+        {extraAction}
       </div>
       {pickAppointment && (
         <section

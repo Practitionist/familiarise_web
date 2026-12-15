@@ -8,17 +8,12 @@
  * Find and the section pages share it.
  */
 
-import type { MemberRole } from "@prisma/client";
+import type { OrgRole } from "@prisma/client";
 
 import { hasOrgPermission, type OrgSurface } from "@/lib/auth/org-permissions";
 
 export type OrgSettingsKey =
-  | "general"
-  | "branding"
-  | "sso"
-  | "billing"
-  | "webhooks"
-  | "data-exports";
+  "general" | "branding" | "sso" | "billing" | "webhooks" | "data-exports";
 
 export interface OrgSettingsSection {
   key: OrgSettingsKey;
@@ -41,7 +36,7 @@ export const ORG_SETTINGS_SECTIONS: readonly OrgSettingsSection[] = [
     key: "branding",
     group: "General",
     label: "Branding",
-    description: "Logo and colours on this organization's pages",
+    description: "Logo and banner on this organization's pages",
     show: (can) => can("settings.manage"),
   },
   {
@@ -80,13 +75,13 @@ export const ORG_SETTINGS_SECTIONS: readonly OrgSettingsSection[] = [
 ];
 
 /** The sections a role may open, in nav order. */
-export function orgSettingsSectionsFor(role: MemberRole): OrgSettingsSection[] {
-  const can = (surface: OrgSurface) => hasOrgPermission(role, surface);
+export function orgSettingsSectionsFor(role: OrgRole): OrgSettingsSection[] {
+  const can = (surface: OrgSurface) => hasOrgPermission({ role }, surface);
   return ORG_SETTINGS_SECTIONS.filter((s) => s.show(can));
 }
 
 /** Whether the avatar menu offers "<Org> settings" at all (#1527). */
-export function canOpenOrgSettings(role: MemberRole): boolean {
+export function canOpenOrgSettings(role: OrgRole): boolean {
   return orgSettingsSectionsFor(role).length > 0;
 }
 
@@ -98,7 +93,7 @@ export function orgSettingsHref(orgId: string, key?: OrgSettingsKey): string {
 /** The sections grouped under their titles, for SettingsLayout and Find. */
 export function orgSettingsGroups(
   orgId: string,
-  role: MemberRole,
+  role: OrgRole,
 ): {
   title: string;
   sections: { key: string; label: string; description: string; href: string }[];

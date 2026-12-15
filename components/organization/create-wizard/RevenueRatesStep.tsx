@@ -47,13 +47,13 @@ export function RevenueRatesStep({ onNext, onBack, initialData }: StepProps) {
     defaultValues: {
       platformBps: initialData.platformBps ?? DEFAULT_PLATFORM_BPS,
       orgBps: initialData.orgBps ?? DEFAULT_ORG_BPS,
-      consultantBps: initialData.consultantBps ?? DEFAULT_CONSULTANT_BPS,
+      expertBps: initialData.expertBps ?? DEFAULT_CONSULTANT_BPS,
     },
   });
 
   const platformBps = watch("platformBps");
   const orgBps = watch("orgBps");
-  const consultantBps = watch("consultantBps");
+  const consultantBps = watch("expertBps");
   const sum = platformBps + orgBps + consultantBps;
   const isValid = sum === TOTAL_BPS;
   const diffBps = TOTAL_BPS - sum;
@@ -123,7 +123,7 @@ export function RevenueRatesStep({ onNext, onBack, initialData }: StepProps) {
           <Label htmlFor="consultant-rate">Consultant payout (%)</Label>
           <Controller
             control={control}
-            name="consultantBps"
+            name="expertBps"
             render={({ field }) => (
               <Input
                 id="consultant-rate"

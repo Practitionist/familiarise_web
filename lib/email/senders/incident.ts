@@ -57,7 +57,7 @@ export function incidentRemedyText(
       return "You get a full refund now.";
     case "TRIAL_REOFFER":
       return "This trial did not count, so you can request a new trial with the same expert.";
-    case "SUBSCRIPTION_EXTEND":
+    case "MENTORSHIP_EXTEND":
       return item.planEndsAt
         ? `This session is back in your plan, which now runs until ${dateText(item.planEndsAt, zone)}.`
         : "This session is back in your plan; if your plan has ended, it is refunded at the per-session price.";

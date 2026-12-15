@@ -15,9 +15,18 @@ import { formatInTimeZone } from "date-fns-tz";
 import type {
   EarningStatus,
   EarningsHoldReason,
+  GatewayPayoutStatus,
   PayoutStatus,
 } from "@prisma/client";
+import { MINIMUM_PAYOUT_TEXT } from "@/lib/dashboard/hold-copy";
 import { toneBadge, type Tone } from "@/lib/dashboard/money-state";
+import {
+  PAYOUT_CONSTANTS,
+  PAYOUTS_PAUSED_MESSAGE,
+  PAYOUTS_PAUSED_SHORT,
+} from "@/lib/payments/payouts/constants";
+import type { PayoutEligibilityReason } from "@/lib/payments/payouts/payout-requirements";
+import { TARGET_WINDOWS } from "@/lib/cron/schedule";
 
 export type EarningBucket = "AVAILABLE" | "PENDING" | "PAID_OUT" | "REFUNDED";
 
@@ -40,11 +49,11 @@ export const SEGMENT_LABEL: Record<EarningBucket, string> = {
 
 export interface EarningRowInput {
   status: EarningStatus;
-  holdUntil: Date | string | null;
+  holdUntilAt: Date | string | null;
   /** The earning's active holds; a DISPUTE one names the payment review. */
   holds?: ReadonlyArray<{ reason: EarningsHoldReason }>;
-  consultantSharePaise: number;
-  refundedShareAmount?: number;
+  expertSharePaise: number;
+  refundedSharePaise?: number;
   /** The sponsoring organisation when the booking was org-funded. */
   sponsorOrgName?: string | null;
 }
@@ -62,19 +71,37 @@ export interface EarningPresentation {
 export interface DeriveEarningOptions {
   now: Date;
   livePayoutsEnabled: boolean;
+  /** The expert's whole READY balance, which decides whether a batch takes any of it. */
+  readyPaise: number;
+  /** When the expert's batch payouts were created (`batchPayoutTimes`). */
+  batchPayoutsCreatedAt: ReadonlyArray<Date | string>;
+  /** A gate refuses every payout whatever the balance (`isPayoutBlocked`). */
+  payoutBlocked: boolean;
+  /** The stop switch is on or the expert is paused; a blocking gate is named first. */
+  payoutsPaused: boolean;
+  /** What this week's batch takes when the cap per payout leaves the rest for later; null otherwise. */
+  nextBatchTakesPaise: number | null;
 }
 
 export interface PayoutRowInput {
   status: PayoutStatus;
-  amount: number;
-  tdsDeducted: number;
-  netAmount: number | null;
+  amountPaise: number;
+  tdsAmountPaise: number;
+  netAmountPaise: number | null;
   /** An earlier clawback netted from this payout; 0 when none stands. */
   recoveredPaise: number;
   tdsRateAppliedBps: number | null;
   processedAt: Date | string | null;
   gatewayUtr: string | null;
+  /** The gateway holds the payout; until then a PROCESSING payout is only claimed for sending. */
+  submitted: boolean;
+  /** RazorpayX's own last status for the payout; null until it answers. */
+  gatewayStatus: GatewayPayoutStatus | null;
   failureReason: string | null;
+  /** 1 for a minted payout, 2 or 3 for a retry of a transient failure. */
+  attempt?: number | null;
+  /** The approved line for a failure RazorpayX classified (`payoutFailureLines`); null keeps the generic words. */
+  failureLine?: string | null;
   createdAt: Date | string;
 }
 
@@ -100,11 +127,18 @@ export interface BucketSums {
   awaitingOrg: number;
 }
 
-/**
- * Mirrors the schedule in `.github/workflows/create-payout-batch.yml`
- * (`0 20 * * 1`); the workflow is never imported here.
- */
-export const PAYOUT_BATCH_UTC = { weekday: 1, hour: 20 } as const;
+/** The weekly batch window, read from the ticker's schedule (Monday 20:00–23:00 UTC, Tuesday 01:30–04:30 IST). */
+export const PAYOUT_BATCH_WINDOW = (() => {
+  const window = TARGET_WINDOWS["create-payout-batch"];
+  if (window?.weekdayUtc === undefined) {
+    throw new Error("create-payout-batch has no weekly window");
+  }
+  return {
+    weekdayUtc: window.weekdayUtc,
+    startMinuteUtc: window.startMinuteUtc,
+    windowMinutes: window.windowMinutes,
+  };
+})();
 
 /** Rows the page fetches in one read; the tiles sum these, so the cap is stated when it bites. */
 export const EARNINGS_FETCH_CAP = 200;
@@ -117,6 +151,39 @@ const toDate = (d: Date | string): Date =>
 const toDateOrNull = (d: Date | string | null | undefined): Date | null =>
   d === null || d === undefined ? null : toDate(d);
 const day = (d: Date) => formatInTimeZone(d, PAYOUT_ZONE, "d MMM");
+/** A payout-zone day with its weekday, "Tue 26 Jan". */
+export const payoutDay = (d: Date) =>
+  formatInTimeZone(d, PAYOUT_ZONE, "EEE d MMM");
+
+/**
+ * True when a gate before the minimum refuses every batch and instant payout
+ * (`payoutEligibilityReason`): no account, an unverified, frozen or new one, a
+ * non-resident. The minimum is judged batch by batch instead.
+ */
+export const isPayoutBlocked = (
+  reason: PayoutEligibilityReason | null | undefined,
+): boolean =>
+  reason !== null &&
+  reason !== undefined &&
+  reason !== "BELOW_MINIMUM" &&
+  reason !== "LIVE_PAYOUTS_OFF";
+
+/** The line under available money while a gate refuses every payout. */
+export const BLOCKED_PAYOUT_LINE =
+  "Goes into a weekly payout once payouts on your account are active.";
+
+/** The line under available money while the cap per payout spreads it over several weekly payouts. */
+export const ABOVE_CAP_PAYOUT_LINE =
+  "Goes into a weekly payout, or use Get paid now. When you get paid shows the day.";
+
+/** No batch takes a balance below the minimum, so this line names no day. */
+export const BELOW_MINIMUM_PAYOUT_LINE = `Goes into a weekly payout once your available balance reaches ${MINIMUM_PAYOUT_TEXT}.`;
+
+/** The line under a READY earning while payouts are live: the batch that mints it, or none below the minimum. */
+export const weeklyPayoutLine = (batch: Date | null) =>
+  batch === null
+    ? BELOW_MINIMUM_PAYOUT_LINE
+    : `Goes into the weekly payout on ${payoutDay(batch)}, or use Get paid now.`;
 
 /** Which of the three consultant-facing buckets a status belongs to. */
 export function bucketOf(status: EarningStatus): EarningBucket {
@@ -133,6 +200,27 @@ export function bucketOf(status: EarningStatus): EarningBucket {
   }
 }
 
+/** A READY earning's line: reserved while payouts are off, no day while a gate refuses or payouts are paused, else the batch that mints it. */
+function readyLine(opts: DeriveEarningOptions): string {
+  if (!opts.livePayoutsEnabled) return "Reserved for you until payouts begin";
+  if (opts.payoutBlocked) return BLOCKED_PAYOUT_LINE;
+  if (opts.payoutsPaused) return PAYOUTS_PAUSED_SHORT;
+  // Above the cap the rows cannot all share one day; the schedule names each.
+  if (opts.nextBatchTakesPaise !== null) return ABOVE_CAP_PAYOUT_LINE;
+  if (opts.readyPaise < PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT) {
+    return weeklyPayoutLine(null);
+  }
+  return weeklyPayoutLine(takingBatchAt(opts.now, opts.batchPayoutsCreatedAt));
+}
+
+/** A PENDING earning's line: its hold date while ahead, releasing once passed, or waiting on its sessions. */
+function pendingLine(availableOn: Date | null, now: Date): string {
+  if (!availableOn) return "available after your sessions";
+  return availableOn > now
+    ? `available on ${day(availableOn)}`
+    : "releasing shortly";
+}
+
 /** What an earning row says to the consultant who earned it. */
 export function deriveEarningPresentation(
   e: EarningRowInput,
@@ -146,9 +234,7 @@ export function deriveEarningPresentation(
         bucket,
         label: "Available",
         tone: "info",
-        line: opts.livePayoutsEnabled
-          ? "Goes out in your next payout"
-          : "Reserved for you until payouts begin",
+        line: readyLine(opts),
         availableOn: null,
       };
     case "BATCHED":
@@ -164,15 +250,14 @@ export function deriveEarningPresentation(
         availableOn: null,
       };
     case "PENDING": {
-      const availableOn = toDateOrNull(e.holdUntil);
-      let line = "available after your sessions";
-      if (availableOn) {
-        line =
-          availableOn > opts.now
-            ? `available on ${day(availableOn)}`
-            : "releasing shortly";
-      }
-      return { bucket, label: "Pending", tone: "neutral", line, availableOn };
+      const availableOn = toDateOrNull(e.holdUntilAt);
+      return {
+        bucket,
+        label: "Pending",
+        tone: "neutral",
+        line: pendingLine(availableOn, opts.now),
+        availableOn,
+      };
     }
     case "HELD":
       return {
@@ -206,7 +291,7 @@ export function deriveEarningPresentation(
         bucket,
         label: "Refunded",
         tone: "caution",
-        line: "Returned to the client",
+        line: "Refunded to the learner.",
         availableOn: null,
       };
   }
@@ -225,7 +310,7 @@ const FAILURE_WORDS: ReadonlyArray<[RegExp, string]> = [
   ],
   [/insufficient|balance|funds/i, "a delay on our side"],
 ];
-const GENERIC_FAILURE = "bank rejected the transfer";
+const GENERIC_FAILURE = "we couldn't send this payout";
 const KNOWN_FAILURE_OUTPUTS = new Set([
   ...FAILURE_WORDS.map(([, words]) => words),
   GENERIC_FAILURE,
@@ -243,6 +328,90 @@ export function sanitizePayoutFailure(reason: string | null): string {
   return FAILURE_WORDS.find(([re]) => re.test(reason))?.[1] ?? GENERIC_FAILURE;
 }
 
+/**
+ * What a payee is told when the bank returns a payout that had completed: the
+ * account it went to is paused, and how payouts to it resume.
+ */
+export const PAYOUT_ACCOUNT_PAUSED_NOTICE = {
+  CONSULTANT:
+    "the amount is back in your balance and payouts to that account are paused; check its details or choose another account, then contact support to resume",
+  ORG: "the amount is back in your balance and payouts to that account are paused; confirm or correct the bank details on the Payouts page to resume",
+} as const;
+const PAUSED_NOTICES = new Set<string>(
+  Object.values(PAYOUT_ACCOUNT_PAUSED_NOTICE),
+);
+
+/** One plain clause for a failed or returned payout in an email or bell; never the gateway text. */
+export function payoutNoticeReason(
+  kind: "FAILED" | "REVERSED",
+  raw: string | null | undefined,
+): string {
+  if (kind === "FAILED") return sanitizePayoutFailure(raw ?? null);
+  return raw && PAUSED_NOTICES.has(raw)
+    ? raw
+    : "the amount is back in your balance";
+}
+
+/** The words for a payout that exists but has not reached the bank; PENDING waits for a person. */
+export const UNSENT_PAYOUT_WORDS = {
+  PENDING: {
+    label: "Being reviewed",
+    tone: "neutral",
+    line: "Our team is checking this payout before it's sent.",
+  },
+  APPROVED: {
+    label: "Approved",
+    tone: "neutral",
+    line: "Approved and waiting to be sent.",
+  },
+  PROCESSING: { label: "On its way", tone: "info", line: "Sent to your bank" },
+  SENDING: {
+    label: "Being sent",
+    tone: "info",
+    line: "Being sent to your bank.",
+  },
+} as const satisfies Record<string, PayoutPresentation>;
+
+/** Which words a PROCESSING payout reads. */
+export type ProcessingPayoutStage = Exclude<
+  keyof typeof UNSENT_PAYOUT_WORDS,
+  "PENDING"
+>;
+
+/**
+ * A PROCESSING payout by RazorpayX's own status: "Sent to your bank" only on its
+ * report of processing or processed, or, with no status stored, once a first attempt
+ * holds the payout. A retry is newer than the stored status, so it waits for RazorpayX's report.
+ */
+export function processingPayoutStage(p: {
+  gatewayStatus: GatewayPayoutStatus | null;
+  submitted: boolean;
+  attempt?: number | null;
+}): ProcessingPayoutStage {
+  switch (p.gatewayStatus) {
+    case null:
+      return p.submitted && (p.attempt ?? 1) <= 1 ? "PROCESSING" : "SENDING";
+    case "PENDING":
+    case "QUEUED":
+    case "SCHEDULED":
+      return "APPROVED";
+    case "PROCESSING":
+    case "PROCESSED":
+      return "PROCESSING";
+    default:
+      // A terminal answer the local row has not followed yet: never "sent".
+      return "SENDING";
+  }
+}
+
+/** A payout row as the expert reads it: whether the gateway holds it, never the gateway's id. */
+export function withSubmittedFlag<
+  T extends { providerPayoutId: string | null },
+>(row: T): Omit<T, "providerPayoutId"> & { submitted: boolean } {
+  const { providerPayoutId, ...rest } = row;
+  return { ...rest, submitted: providerPayoutId !== null };
+}
+
 /** What a payout row says to the consultant it pays. */
 export function derivePayoutPresentation(
   p: PayoutRowInput,
@@ -250,13 +419,9 @@ export function derivePayoutPresentation(
   switch (p.status) {
     case "PENDING":
     case "APPROVED":
-      return {
-        label: "Queued",
-        tone: "neutral",
-        line: "Queued for the next payout run",
-      };
+      return UNSENT_PAYOUT_WORDS[p.status];
     case "PROCESSING":
-      return { label: "On its way", tone: "info", line: "Sent to your bank" };
+      return UNSENT_PAYOUT_WORDS[processingPayoutStage(p)];
     case "COMPLETED": {
       const at = toDateOrNull(p.processedAt) ?? toDate(p.createdAt);
       const utr = p.gatewayUtr ? ` · UTR ${p.gatewayUtr}` : "";
@@ -266,7 +431,9 @@ export function derivePayoutPresentation(
       return {
         label: "Failed",
         tone: "warning",
-        line: `${capitalise(sanitizePayoutFailure(p.failureReason))}; we retry on Monday`,
+        line:
+          p.failureLine ??
+          `${capitalise(sanitizePayoutFailure(p.failureReason))}; it goes out with the next weekly payout`,
       };
     case "CANCELLED":
       return {
@@ -278,56 +445,108 @@ export function derivePayoutPresentation(
       return {
         label: "Returned by your bank",
         tone: "critical",
-        line: "Your bank sent the transfer back — check your account details",
+        line:
+          p.failureLine ??
+          "Your bank sent the transfer back — check your account details",
       };
   }
 }
 
 const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** The Monday 20:00 UTC batch strictly after `now`. */
-export function nextPayoutBatchAt(now: Date): Date {
-  const next = new Date(
-    Date.UTC(
-      now.getUTCFullYear(),
-      now.getUTCMonth(),
-      now.getUTCDate(),
-      PAYOUT_BATCH_UTC.hour,
-    ),
+/** The start of the batch window that takes money available at `at`: the window still open, else the next one. */
+export function nextPayoutBatchAt(at: Date): Date {
+  const { weekdayUtc, startMinuteUtc, windowMinutes } = PAYOUT_BATCH_WINDOW;
+  const start = new Date(
+    Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate()) +
+      startMinuteUtc * 60_000,
   );
-  const ahead = (PAYOUT_BATCH_UTC.weekday - next.getUTCDay() + 7) % 7;
-  next.setUTCDate(next.getUTCDate() + ahead);
-  if (next <= now) next.setUTCDate(next.getUTCDate() + 7);
-  return next;
-}
-
-/** The Available tile's subtitle: flag-aware, so the page never implies money is moving when it is not. */
-export function nextPayoutCopy(now: Date, livePayoutsEnabled: boolean): string {
-  if (!livePayoutsEnabled) {
-    return "Payouts begin at launch — your balance is safe with us";
+  start.setUTCDate(
+    start.getUTCDate() - ((start.getUTCDay() - weekdayUtc + 7) % 7),
+  );
+  if (start > at) start.setUTCDate(start.getUTCDate() - 7);
+  if (at.getTime() >= start.getTime() + windowMinutes * 60_000) {
+    start.setUTCDate(start.getUTCDate() + 7);
   }
-  // The batch is a Monday event in UTC; formatted in UTC so the day word holds.
-  // #1771 row 6 — the free instant payout sits beside it, once a day.
-  return `Paid every Monday, or get paid now once a day · next: ${formatInTimeZone(nextPayoutBatchAt(now), "UTC", "EEE d MMM")}`;
+  return start;
 }
 
 /**
- * What a payout row is worth to the bank. `netAmount` is nulled on the
- * failure/reversal paths (payout-service.ts) and a later COMPLETED can leave
- * it null, so the fallback is the same arithmetic the row and the tile use.
+ * The batch that takes money available at `at`. A window that has already minted
+ * this expert's batch payout takes no more, as `createPayoutBatchSlice` skips them.
+ */
+export function takingBatchAt(
+  at: Date,
+  batchPayoutsCreatedAt: ReadonlyArray<Date | string>,
+): Date {
+  const start = nextPayoutBatchAt(at);
+  const minted = batchPayoutsCreatedAt.some(
+    (createdAt) => new Date(createdAt).getTime() >= start.getTime(),
+  );
+  return minted ? new Date(start.getTime() + 7 * 24 * 60 * 60_000) : start;
+}
+
+/** When the expert's batch payouts were created; an instant payout does not spend a window. */
+export const batchPayoutTimes = (
+  payouts: ReadonlyArray<{ isInstant: boolean; createdAt: Date | string }>,
+): Array<Date | string> =>
+  payouts.filter((p) => !p.isInstant).map((p) => p.createdAt);
+
+/** The Available tile's subtitle: flag-aware, so the page never implies money is moving when it is not. */
+export function nextPayoutCopy(
+  now: Date,
+  livePayoutsEnabled: boolean,
+  payoutBlocked: boolean,
+  payoutsPaused: boolean,
+): string {
+  if (!livePayoutsEnabled) {
+    return "Payouts begin at launch — your balance is safe with us";
+  }
+  // A gate before the minimum refuses every batch, so no Tuesday is named.
+  if (payoutBlocked) return BLOCKED_PAYOUT_LINE;
+  if (payoutsPaused) return PAYOUTS_PAUSED_MESSAGE;
+  // The Monday 20:00 UTC window opens at 01:30 on Tuesday in the payout zone.
+  return `Weekly payouts go out on Tuesday, or get paid now once a day · next: ${payoutDay(nextPayoutBatchAt(now))}`;
+}
+
+/**
+ * A FAILED payout keeps the amounts it was submitted with, in case the gateway
+ * confirms it late; nothing was withheld, so the expert is shown none of them.
+ */
+export function shownToExpert<
+  T extends Pick<
+    PayoutRowInput,
+    "status" | "tdsAmountPaise" | "netAmountPaise" | "tdsRateAppliedBps"
+  > & { tdsFinancialYear: string | null },
+>(payout: T): T {
+  if (payout.status !== "FAILED") return payout;
+  return {
+    ...payout,
+    tdsAmountPaise: 0,
+    netAmountPaise: null,
+    tdsRateAppliedBps: null,
+    tdsFinancialYear: null,
+  };
+}
+
+/**
+ * What a payout row is worth to the bank. `netAmountPaise` is null until the
+ * payout is staged and on the cancelled and returned ones, so the fallback is
+ * the same arithmetic the row and the tile use.
  */
 export const payoutNet = (
   p: Pick<
     PayoutRowInput,
-    "amount" | "tdsDeducted" | "netAmount" | "recoveredPaise"
+    "amountPaise" | "tdsAmountPaise" | "netAmountPaise" | "recoveredPaise"
   >,
-): number => p.netAmount ?? p.amount - p.tdsDeducted - p.recoveredPaise;
+): number =>
+  p.netAmountPaise ?? p.amountPaise - p.tdsAmountPaise - p.recoveredPaise;
 
 /** Share → TDS at the stamped rate (s.194-O) → net, for the walk sheet. */
 export function moneyWalk(p: PayoutRowInput): MoneyWalk {
   return {
-    share: p.amount,
-    tds: p.tdsDeducted,
+    share: p.amountPaise,
+    tds: p.tdsAmountPaise,
     tdsRateBps: p.tdsRateAppliedBps ?? 0,
     recovered: p.recoveredPaise,
     net: payoutNet(p),
@@ -336,13 +555,13 @@ export function moneyWalk(p: PayoutRowInput): MoneyWalk {
 
 /** The soonest future hold among Pending rows; trust-parked rows wait on the organisation, not a date. */
 export function nextClearDate(
-  rows: ReadonlyArray<Pick<EarningRowInput, "status" | "holdUntil">>,
+  rows: ReadonlyArray<Pick<EarningRowInput, "status" | "holdUntilAt">>,
   now: Date,
 ): Date | null {
   let soonest: Date | null = null;
   for (const row of rows) {
-    if (row.status === "PENDING_TRUST" || !row.holdUntil) continue;
-    const at = toDate(row.holdUntil);
+    if (row.status === "PENDING_TRUST" || !row.holdUntilAt) continue;
+    const at = toDate(row.holdUntilAt);
     if (at > now && (!soonest || at < soonest)) soonest = at;
   }
   return soonest;
@@ -350,7 +569,7 @@ export function nextClearDate(
 
 /** What the consultant will actually receive from a row: the share less what was refunded. */
 const netShare = (e: EarningRowInput) =>
-  e.consultantSharePaise - (e.refundedShareAmount ?? 0);
+  e.expertSharePaise - (e.refundedSharePaise ?? 0);
 
 /** The tile sums; Paid out is what reached the bank, after TDS. */
 export function sumEarningBuckets(

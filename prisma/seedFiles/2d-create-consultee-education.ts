@@ -15,7 +15,7 @@ export async function createConsulteeEducation(
   );
 
   for (const consultee of consultees) {
-    if (!consultee.consulteeProfile) continue;
+    if (!consultee.learnerProfile) continue;
 
     try {
       // Create 1-2 education records per consultee
@@ -23,8 +23,8 @@ export async function createConsulteeEducation(
       let currentEndYear = new Date().getFullYear();
 
       // Adjust based on career stage
-      const profile = await prisma.consulteeProfile.findUnique({
-        where: { id: consultee.consulteeProfile.id },
+      const profile = await prisma.learnerProfile.findUnique({
+        where: { id: consultee.learnerProfile.id },
       });
 
       if (profile?.careerStage === "STUDENT") {

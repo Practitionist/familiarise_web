@@ -14,20 +14,39 @@
 
 import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
+import { LIFECYCLE_HISTORY_ENTITIES } from "@/lib/appointments/booking-status";
 import { spendableCreditsWhere } from "@/lib/referrals/service";
 import { scopeToWhereOrgId, type Scope } from "@/lib/api/scope/parse";
 import { refundedPaise } from "@/lib/appointments/seat-payments";
-import { isSponsoredPayment } from "@/lib/appointments/payment-display";
-import { lifecycleOf, planOf } from "@/lib/appointments/presentation-input";
+import { notOrgFundedLegsWhere } from "@/lib/payments/org-funded";
 import {
-  requestHoldDeadline,
-  type PaymentInput,
-  type PaymentRowInput,
+  isSponsoredPayment,
+  paymentDiscountBreakdown,
+  paymentFundingBreakdown,
+  type FundingBreakdownEntry,
+  type PaymentDiscountBreakdown,
+} from "@/lib/appointments/payment-display";
+import {
+  bookingSourceOf,
+  holdDeadlineOf,
+  lifecycleOf,
+  planOf,
+} from "@/lib/appointments/presentation-input";
+import type {
+  PaymentInput,
+  PaymentRowInput,
 } from "@/lib/dashboard/money-state";
+import { isPreMintIntent } from "@/lib/payments/pre-mint-intent";
+import { liveParticipant } from "@/lib/booking/participants";
 import {
   BUYER_PAYMENT_DISPLAY_SELECT,
   DISCOUNT_CODE_SUMMARY_SELECT,
 } from "@/lib/data/payments-select";
+import {
+  SETTLEMENT_CURRENCY,
+  withSettlementCurrency,
+  type SettlementCurrency,
+} from "@/lib/payments/settlement-currency";
 
 /** A Date on the server seed, an ISO string after a JSON refetch. */
 type Stamp = Date | string;
@@ -42,9 +61,9 @@ export interface ConsulteePaymentRefund {
 
 export interface ConsulteePaymentRow {
   id: string;
-  amount: number;
-  originalAmount: number;
-  taxAmount: number;
+  amountPaise: number;
+  originalAmountPaise: number;
+  taxAmountPaise: number;
   currency: string;
   /** The raw `PaymentStatus`; the words a row shows come from the presentation. */
   status: string;
@@ -57,7 +76,14 @@ export interface ConsulteePaymentRow {
   planTitle: string;
   consultantName: string;
   organizationId: string | null;
-  discount: { code: string; type: string; value: number } | null;
+  discount: {
+    code: string;
+    type: string;
+    percentBps: number | null;
+    amountPaise: number | null;
+  } | null;
+  /** Paise each pre-tax discount took off the list price. */
+  discountBreakdown: PaymentDiscountBreakdown;
   refunds: ConsulteePaymentRefund[];
   /** Paise returned so far, counting only refunds that went through. */
   refundedPaise: number;
@@ -70,28 +96,30 @@ export interface ConsulteePaymentRow {
   receiptUrl: string | null;
   expiresAt: Stamp | null;
   createdAt: Stamp;
+  /** What each funding rail carried, read off the legs. */
+  fundingBreakdown: FundingBreakdownEntry[];
   presentation: PaymentRowInput;
 }
 
 export interface ConsulteeCreditRow {
   id: string;
-  amount: number;
+  amountPaise: number;
   source: string;
-  usedAmount: number;
-  remainingAmount: number;
+  usedAmountPaise: number;
+  remainingAmountPaise: number;
   expiresAt: Stamp | null;
   createdAt: Stamp;
 }
 
 export interface ConsulteeCreditUsageRow {
   id: string;
-  amount: number;
+  amountPaise: number;
   createdAt: Stamp;
   credit: { source: string };
   payment: {
     id: string;
-    amount: number;
-    currency: string;
+    amountPaise: number;
+    currency: SettlementCurrency;
     createdAt: Stamp;
   } | null;
 }
@@ -110,9 +138,8 @@ export interface ConsulteePaymentsPayload {
 const planSelect = {
   select: {
     title: true,
-    price: true,
-    priceCurrency: true,
-    consultantProfile: {
+    pricePaise: true,
+    expertProfile: {
       select: { user: { select: { name: true } } },
     },
   },
@@ -220,7 +247,7 @@ function historyWhere(
   // removed row (#781 §B), as the seat-payments read already treats it.
   return {
     userId,
-    user: { consulteeProfileId: consulteeId },
+    user: { learnerProfile: { id: consulteeId } },
     parentPaymentId: null,
     deletedAt: null,
     ...scopeToWhereOrgId(scope),
@@ -236,7 +263,10 @@ function historyWhere(
 export function paymentRowSelect(userId: string) {
   return {
     ...BUYER_PAYMENT_DISPLAY_SELECT,
+    // Read only to say whether a gateway order ever existed; never shipped.
+    paymentIntent: true,
     organizationId: true,
+    gstRegime: true,
     organization: { select: { name: true } },
     discountCode: { select: DISCOUNT_CODE_SUMMARY_SELECT },
     // #775 — the CHARGE_MEMBER co-pay a sponsored member paid themselves.
@@ -258,29 +288,37 @@ export function paymentRowSelect(userId: string) {
           select: {
             status: true,
             requestedAt: true,
+            bookingSource: true,
             consultationPlan: planSelect,
           },
         },
-        subscription: {
+        mentorship: {
           select: {
             status: true,
             requestedAt: true,
+            bookingSource: true,
             // #1766 — the frozen entitlement drives the plan-size copy.
             sessionsTotal: true,
-            subscriptionPlan: {
+            mentorshipPlan: {
               select: { ...planSelect.select, totalSessions: true },
             },
           },
         },
         webinar: { select: { status: true, webinarPlan: planSelect } },
         class: { select: { status: true, classPlan: planSelect } },
+        // The payer's own event seat, which the booking page reads too.
+        participants: {
+          where: { ...liveParticipant(userId), role: "LEARNER" as const },
+          select: { status: true },
+          take: 1,
+        },
         trial: {
           select: {
             status: true,
             requestedAt: true,
             paymentDueAt: true,
-            subscriptionPlan: {
-              select: { ...planSelect.select, trialPriceInPaise: true },
+            mentorshipPlan: {
+              select: { ...planSelect.select, trialPricePaise: true },
             },
           },
         },
@@ -292,6 +330,7 @@ export function paymentRowSelect(userId: string) {
         // a pay link lapsed rather than being withdrawn.
         statusHistory: {
           where: {
+            entity: { in: LIFECYCLE_HISTORY_ENTITIES },
             OR: [
               { toStatus: "EXPIRED" as const },
               {
@@ -300,6 +339,7 @@ export function paymentRowSelect(userId: string) {
               },
             ],
           },
+          orderBy: { createdAt: "asc" as const },
           select: { fromStatus: true, toStatus: true, reason: true },
         },
       },
@@ -315,6 +355,7 @@ async function findPayments(
 ) {
   return prisma.payment.findMany({
     where,
+    relationLoadStrategy: "join",
     select: paymentRowSelect(userId),
     orderBy: { createdAt: "desc" },
     skip,
@@ -337,19 +378,21 @@ function toPaymentInput(
     consumerInvoice: p.consumerInvoice,
     legs: p.legs,
     refunds: p.refunds,
-    amount: p.amount,
-    taxAmount: p.taxAmount,
-    currency: p.currency,
+    amountPaise: p.amountPaise,
+    taxAmountPaise: p.taxAmountPaise,
+    currency: SETTLEMENT_CURRENCY,
     createdAt: p.createdAt,
     expiresAt: p.expiresAt,
+    gatewayOrderMinted:
+      "paymentIntent" in p ? !isPreMintIntent(p.paymentIntent) : undefined,
   };
 }
 
 function planRow(a: Lifecycle | null) {
   return (
     a?.consultation?.consultationPlan ??
-    a?.subscription?.subscriptionPlan ??
-    a?.trial?.subscriptionPlan ??
+    a?.mentorship?.mentorshipPlan ??
+    a?.trial?.mentorshipPlan ??
     a?.webinar?.webinarPlan ??
     a?.class?.classPlan ??
     null
@@ -360,15 +403,14 @@ export function toRow(p: PaymentRecord): ConsulteePaymentRow {
   const a = p.appointment;
   const request = a ? lifecycleOf(a) : null;
   const plan = planRow(a);
-  const consultantName =
-    plan?.consultantProfile?.user?.name ?? "The consultant";
-  // The pay link's own clock while one is live; else the request hold's.
-  const holdExpiresAt =
-    (p.paymentStatus === "PENDING" ? p.expiresAt : null) ??
-    a?.trial?.paymentDueAt ??
-    (request?.status === "PENDING"
-      ? requestHoldDeadline(request.kind, request.requestedAt)
-      : null);
+  const consultantName = plan?.expertProfile?.user?.name ?? "The consultant";
+  const source = a ? bookingSourceOf(a) : null;
+  const holdExpiresAt = holdDeadlineOf({
+    payments: [p],
+    trialDueAt: a?.trial?.paymentDueAt,
+    request,
+    source,
+  });
   const presentation: PaymentRowInput = {
     appointmentType: a?.appointmentType ?? "CONSULTATION",
     request,
@@ -381,15 +423,18 @@ export function toRow(p: PaymentRecord): ConsulteePaymentRow {
       : null,
     holdExpiresAt,
     history: a?.statusHistory ?? [],
+    source,
+    seatStatus:
+      a?.webinar || a?.class ? (a.participants[0]?.status ?? null) : null,
     plan: a ? planOf(a) : null,
     names: { payer: "you", consultant: consultantName },
   };
   return {
     id: p.id,
-    amount: p.amount,
-    originalAmount: p.originalAmount,
-    taxAmount: p.taxAmount,
-    currency: p.currency,
+    amountPaise: p.amountPaise,
+    originalAmountPaise: p.originalAmountPaise,
+    taxAmountPaise: p.taxAmountPaise,
+    currency: SETTLEMENT_CURRENCY,
     status: p.paymentStatus,
     paymentMethod: p.paymentMethod,
     paymentGateway: p.paymentGateway,
@@ -403,15 +448,21 @@ export function toRow(p: PaymentRecord): ConsulteePaymentRow {
       ? {
           code: p.discountCode.code,
           type: p.discountCode.discountType,
-          value: p.discountCode.discountValue,
+          percentBps: p.discountCode.percentBps,
+          amountPaise: p.discountCode.amountPaise,
         }
       : null,
+    discountBreakdown: paymentDiscountBreakdown({
+      ...p,
+      hasDiscountCode: p.discountCode !== null,
+    }),
     refunds: p.refunds,
     refundedPaise: refundedPaise(p),
     consumerInvoice: p.consumerInvoice,
     receiptUrl: p.receiptUrl,
     expiresAt: p.expiresAt,
     createdAt: p.createdAt,
+    fundingBreakdown: paymentFundingBreakdown(p.legs),
     presentation,
   };
 }
@@ -451,14 +502,22 @@ export async function readConsulteePayments(args: {
       // so total − used = remaining.
       prisma.referralCredit.aggregate({
         where: spendableCreditsWhere(userId),
-        _sum: { amount: true, usedAmount: true, remainingAmount: true },
+        _sum: {
+          amountPaise: true,
+          usedAmountPaise: true,
+          remainingAmountPaise: true,
+        },
       }),
       prisma.referralCreditUsage.findMany({
         where: { credit: { userId } },
         include: {
           credit: { select: { source: true } },
           payment: {
-            select: { id: true, amount: true, currency: true, createdAt: true },
+            select: {
+              id: true,
+              amountPaise: true,
+              createdAt: true,
+            },
           },
         },
         orderBy: { createdAt: "desc" },
@@ -475,12 +534,15 @@ export async function readConsulteePayments(args: {
     total,
     page: query.page,
     pageSize: query.pageSize,
-    credits,
-    creditUsages,
+    credits: credits.map(withSettlementCurrency),
+    creditUsages: creditUsages.map((u) => ({
+      ...u,
+      payment: u.payment && withSettlementCurrency(u.payment),
+    })),
     creditSummary: {
-      total: sum(creditAgg._sum.amount),
-      used: sum(creditAgg._sum.usedAmount),
-      remaining: sum(creditAgg._sum.remainingAmount),
+      total: sum(creditAgg._sum.amountPaise),
+      used: sum(creditAgg._sum.usedAmountPaise),
+      remaining: sum(creditAgg._sum.remainingAmountPaise),
     },
   };
 }
@@ -501,9 +563,8 @@ export interface ConsulteeMoneySummary {
 }
 
 /**
- * #1527 — Home's "This month" facts: what the learner spent this month and
- * the credit balance, without shipping a page of history to get two numbers.
- * Same ownership bind and personal pin as the history.
+ * Home's "This month" facts: what the learner spent this month and the credit
+ * balance. "Spent" is every settled payment on a personal rail, org-tagged or not.
  */
 export async function readConsulteeMoneySummary(args: {
   consulteeId: string;
@@ -516,16 +577,15 @@ export async function readConsulteeMoneySummary(args: {
     prisma.payment.findMany({
       where: {
         userId,
-        user: { consulteeProfileId: consulteeId },
+        user: { learnerProfile: { id: consulteeId } },
         parentPaymentId: null,
         deletedAt: null,
         paymentStatus: "SUCCEEDED",
         createdAt: { gte: since },
-        ...scopeToWhereOrgId({ kind: "personal" }),
+        ...notOrgFundedLegsWhere(),
       },
       select: {
-        amount: true,
-        currency: true,
+        amountPaise: true,
         refunds: {
           where: { deletedAt: null, status: "SUCCEEDED" },
           select: { amountPaise: true, status: true },
@@ -534,13 +594,13 @@ export async function readConsulteeMoneySummary(args: {
     }),
     prisma.referralCredit.aggregate({
       where: spendableCreditsWhere(userId),
-      _sum: { remainingAmount: true },
+      _sum: { remainingAmountPaise: true },
     }),
   ]);
   const byCurrency = new Map<string, number>();
   for (const p of paid) {
-    const currency = p.currency || "INR";
-    const net = Number(p.amount) - refundedPaise(p);
+    const currency = SETTLEMENT_CURRENCY;
+    const net = Number(p.amountPaise) - refundedPaise(p);
     byCurrency.set(currency, (byCurrency.get(currency) ?? 0) + net);
   }
   return {
@@ -548,7 +608,7 @@ export async function readConsulteeMoneySummary(args: {
       currency,
       paise,
     })),
-    creditBalancePaise: Number(creditAgg._sum.remainingAmount ?? 0),
+    creditBalancePaise: Number(creditAgg._sum.remainingAmountPaise ?? 0),
   };
 }
 
@@ -580,7 +640,6 @@ export async function readConsulteeFailedRefunds(
     },
     select: {
       amountPaise: true,
-      currency: true,
       createdAt: true,
       payment: {
         select: {
@@ -604,6 +663,6 @@ export async function readConsulteeFailedRefunds(
     .map((r) => ({
       paymentId: r.payment.parentPaymentId ?? r.payment.id,
       amountPaise: Number(r.amountPaise),
-      currency: r.currency,
+      currency: SETTLEMENT_CURRENCY,
     }));
 }

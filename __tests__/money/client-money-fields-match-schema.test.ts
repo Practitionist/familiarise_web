@@ -46,51 +46,57 @@ function interfaceMoneyField(src: string, name: string): string {
   return match![1];
 }
 
+/** The money field a Zod response schema declares. */
+function zodMoneyField(src: string, name: string): string {
+  const start = src.indexOf(`export const ${name} = z.object({`);
+  expect(start).toBeGreaterThan(-1);
+  const block = src.slice(start, src.indexOf("\n});", start));
+  const match = block.match(/^\s+(amount|amountPaise):\s*z\.number\(\)/m);
+  expect(match).not.toBeNull();
+  return match![1];
+}
+
+describe("the money list schemas name the field the model declares", () => {
+  it.each([
+    ["Payment", "paymentListItemSchema"],
+    ["Refund", "refundListItemSchema"],
+    ["Dispute", "disputeListItemSchema"],
+    ["ExpertPayout", "payoutListItemSchema"],
+  ])("%s matches %s", (model, schema) => {
+    expect(
+      zodMoneyField(read("lib/backoffice/money-list-schemas.ts"), schema),
+    ).toBe(schemaMoneyField(model));
+  });
+});
+
 describe("client money interfaces name the field the schema declares", () => {
   it.each([
-    ["Refund", "types/payments.ts", "Refund"],
-    // The admin dashboard's Recent Refunds list had the same defect and this
-    // test did not cover it, so it shipped the same literal "₹NaN" to the
-    // operator home page. Covering every hand-written interface over a money
-    // model is the point; covering some of them is how this recurred.
-    ["Refund", "types/payments.ts", "RecentRefund"],
     // The shared payment-detail view (admin + staff) had it in both of its
     // money lists at once, which is what "£NaN" under Refunds AND Disputes on
     // one screen looks like. Its API used a bare `include`, so the payload
     // carried whatever the model declared and nothing typechecked the gap.
     ["Refund", "types/payments.ts", "PaymentDetailRefund"],
     ["Dispute", "types/payments.ts", "PaymentDetailDispute"],
-    ["Dispute", "types/disputes.ts", "Dispute"],
     ["Dispute", "types/disputes.ts", "DisputeDetails"],
-    // The `Payment`-backed interfaces. These are correct today and cost
-    // nothing to hold in place; `RecentRefund` was correct once too. Their
-    // model declares a bare `amount`, so they also stop an over-eager rename
-    // sweep from "fixing" them into `amountPaise`.
-    ["Payment", "types/payments.ts", "Payment"],
-    ["Payment", "types/payments.ts", "RecentPayment"],
+    // The `Payment`-backed interfaces: they carry the model's own field name.
     ["Payment", "types/payments.ts", "PaymentDetail"],
-    // #1527 — the support case's payment card (types/tickets.ts retired).
+    // The support case's payment card.
     ["Payment", "types/support-case.ts", "CasePayment"],
-    ["Payment", "types/subscriptions.ts", "SubscriptionListItem"],
-    ["ConsultantPayout", "types/payouts.ts", "Payout"],
   ])("%s (schema) matches %s → %s", (model, file, iface) => {
     expect(interfaceMoneyField(read(file), iface)).toBe(
       schemaMoneyField(model),
     );
   });
 
-  it("Payment really does declare a bare `amount`, so its readers stay correct", () => {
-    // Guards against an over-eager sweep renaming every money field to
-    // `*Paise`: the invoices and subscriptions tables read Payment.amount and
-    // are correct today.
-    expect(schemaMoneyField("Payment")).toBe("amount");
+  it("Payment declares amountPaise, so every Payment-backed reader names it", () => {
+    expect(schemaMoneyField("Payment")).toBe("amountPaise");
   });
 });
 
 describe("paise values reach a paise formatter", () => {
   const PAISE_PAGES = [
-    "components/dashboard/shared/RefundsPage.tsx",
-    "components/dashboard/shared/DisputesPage.tsx",
+    "components/dashboard/backoffice/refunds/refund-columns.tsx",
+    "components/dashboard/backoffice/disputes/dispute-columns.tsx",
     "components/dashboard/shared/DisputeDetailPage.tsx",
   ];
 
@@ -141,26 +147,22 @@ describe("paise values reach a paise formatter", () => {
   });
 
   it("the admin home page formats its paise aggregates instead of printing them raw", () => {
-    // These are `sumPaise(...)` totals — plain numbers in paise. They used to
-    // be interpolated straight into a template literal, so the operator home
-    // page read "264768347 total value" where the truth is ₹26,47,683.47.
-    //
-    // That is the more dangerous half of this bug class: ₹NaN is obviously
-    // broken and gets reported, whereas a plausible-looking number that is
-    // 100x off gets believed and acted on.
+    // Today's figures are `sumPaise(...)` totals: plain numbers in paise. A
+    // total interpolated straight into a template literal reads 100x too
+    // large, and a plausible-looking number that is 100x off gets believed
+    // and acted on, where ₹NaN is obviously broken and gets reported.
     const src = read(
       "app/dashboard/(backoffice)/[tree]/home/AdminHomePageClient.tsx",
     );
-    for (const field of [
-      "totalPaymentsValue",
-      "pendingPaymentsValue",
-      "totalRefundsValue",
-    ]) {
-      expect(src).toMatch(
-        new RegExp(`formatCurrencyAmount\\(\\s*stats\\?\\.${field}`),
-      );
+    expect(src).toContain(
+      'const rupees = (paise: number) => formatCurrencyAmount(paise, "INR");',
+    );
+    for (const figure of ["captured", "refunded", "payoutsSent"]) {
+      expect(src).toMatch(new RegExp(`rupees\\(${figure}\\.amountPaise\\)`));
       // and never bare-interpolated
-      expect(src).not.toMatch(new RegExp(`\\$\\{stats\\?\\.${field}`));
+      expect(src).not.toMatch(new RegExp(`\\$\\{${figure}\\.amountPaise`));
     }
+    // Every paise field the page reads goes through the formatter.
+    expect(src.match(/amountPaise/g)).toHaveLength(3);
   });
 });

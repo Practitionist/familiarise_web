@@ -31,7 +31,7 @@ it("a foreign request, or one that throws, reads as not found", async () => {
     requestedBy: null,
     consultationPlan: {
       title: "Plan",
-      consultantProfileId: "cp-other",
+      expertProfileId: "cp-other",
       durationInHours: 1,
     },
     appointment: null,

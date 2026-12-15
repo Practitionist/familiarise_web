@@ -8,9 +8,14 @@ import prisma from "@/lib/prisma";
 import {
   readAppointmentDetail,
   scopeAppointmentDetail,
+  viewerMayWithdrawReschedule,
 } from "@/lib/data/appointment-detail";
+import { managesGroupPlanAsNamedExpert } from "@/lib/enterprise/membership-guards";
 import DetailPageClient from "./DetailPageClient";
+import { NoLongerRegistered } from "./NoLongerRegistered";
+import { viewerSeatReleased } from "@/lib/appointments/presentation-input";
 import { requirePersonalProfileAccess } from "@/lib/auth/personal-dashboard-access";
+import { getSession } from "@/lib/auth-server";
 import { getViewerZone } from "@/lib/time/viewer-zone-server";
 
 type PageProps = {
@@ -24,11 +29,11 @@ export default async function AppointmentDetailPage({
   // Ownership is enforced HERE, not by the layout: the layout is a client
   // component, so its check runs after this server render has already read
   // and streamed the data. See lib/auth/personal-dashboard-access.ts.
-  await requirePersonalProfileAccess("consultee", consulteeId);
+  const access = await requirePersonalProfileAccess("consultee", consulteeId);
 
   const [detail, profile] = await Promise.all([
     readAppointmentDetail(appointmentId),
-    prisma.consulteeProfile.findUnique({
+    prisma.learnerProfile.findUnique({
       where: { id: consulteeId },
       select: { userId: true },
     }),
@@ -43,13 +48,17 @@ export default async function AppointmentDetailPage({
   const { appointment } = detail;
   const owns =
     appointment.consultation?.requestedBy?.id === consulteeId ||
-    appointment.subscription?.requestedBy?.id === consulteeId ||
-    appointment.trial?.consulteeProfile?.id === consulteeId ||
+    appointment.mentorship?.requestedBy?.id === consulteeId ||
+    appointment.trial?.learnerProfile?.id === consulteeId ||
     appointment.participants.some((seat) => seat.userId === profile.userId) ||
     // A payer whose seat was released (e.g. after a refund) still opens the
     // booking their payment links to; the rows are scoped to their own below.
-    appointment.payment.some((p) => p.userId === profile.userId);
+    appointment.payments.some((p) => p.userId === profile.userId);
   if (!owns) notFound();
+  // A released seat renders its own plain state, never the event it left.
+  if (viewerSeatReleased(detail, profile.userId)) {
+    return <NoLongerRegistered consulteeId={consulteeId} />;
+  }
 
   // One zone for the server render and hydration (#418, #1527 QA).
   const viewerZone = await getViewerZone();
@@ -59,7 +68,18 @@ export default async function AppointmentDetailPage({
   // other attendee's money before the refetch replaced it.
   queryClient.setQueryData(
     ["appointment-detail", appointmentId],
-    scopeAppointmentDetail(detail, profile.userId),
+    scopeAppointmentDetail(detail, {
+      userId: profile.userId,
+      managesGroupPlan: await managesGroupPlanAsNamedExpert(
+        prisma,
+        appointment,
+        profile.userId,
+      ),
+      mayWithdrawReschedule: await viewerMayWithdrawReschedule(
+        detail,
+        await getSession(),
+      ),
+    }),
   );
 
   return (
@@ -68,6 +88,7 @@ export default async function AppointmentDetailPage({
         consulteeId={consulteeId}
         appointmentId={appointmentId}
         viewerZone={viewerZone.zone}
+        operatorView={access.isInspecting}
       />
     </HydrationBoundary>
   );

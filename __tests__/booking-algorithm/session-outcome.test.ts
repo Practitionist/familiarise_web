@@ -13,7 +13,7 @@ const seg = (userId: string, from: number, to: number) => ({
 const run = (
   booked: number,
   intervals: ReturnType<typeof seg>[],
-  meeting = { endedAt: at(booked), endedReason: "session_timeout" },
+  meeting = { endedAt: at(booked), endedReason: "SESSION_TIMEOUT" },
   hostUserIds = ["host", "cohost"],
 ) =>
   classifySessionOutcome({
@@ -22,7 +22,6 @@ const run = (
     hostUserIds,
     intervals,
     meeting,
-    report: null,
     maintenanceWindows: [],
   });
 
@@ -83,26 +82,10 @@ describe("classifySessionOutcome (#1569 D1)", () => {
 
   it("a host's mid-session End for everyone is CUT_SHORT; no host side on record is INCONCLUSIVE", () => {
     const together = [seg("host", 0, 30), seg("l", 0, 30)];
-    const hostEnded = { endedAt: at(30), endedReason: "call_ended" };
+    const hostEnded = { endedAt: at(30), endedReason: "CALL_ENDED" };
     expect(run(60, together, hostEnded).outcome).toBe("CUT_SHORT");
     expect(run(60, [seg("l", 0, 60)], undefined, []).outcome).toBe(
       "INCONCLUSIVE",
     );
-  });
-
-  it("parks INCONCLUSIVE when Stream saw more people than our rows", () => {
-    const v = classifySessionOutcome({
-      startsAt: at(0),
-      endsAt: at(60),
-      hostUserIds: ["host"],
-      intervals: [seg("l", 0, 60)],
-      meeting: { endedAt: at(60), endedReason: "call_ended" },
-      report: { unique: 2 },
-      maintenanceWindows: [],
-    });
-    expect(v).toMatchObject({
-      outcome: "INCONCLUSIVE",
-      completionStatus: "UNVERIFIED",
-    });
   });
 });

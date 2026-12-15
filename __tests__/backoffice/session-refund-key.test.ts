@@ -2,13 +2,20 @@
  * @jest-environment node
  */
 
-/** #1834 — the issue door's session key: the right booking, and one amount only. */
+/** The issue door's session key: the right booking; a retry with no amount replays, a different amount is a reused key. */
 
 const db = {
   occurrenceAppt: "apt-1",
   occurrenceStart: new Date("2026-10-08T10:00:00Z"),
-  prior: null as { amountPaise: number; status: string } | null,
+  prior: null as {
+    paymentId: string;
+    amountPaise: number;
+    status: string;
+  } | null,
   refunds: [] as { amountPaise: number; status: string }[],
+  liveSeat: true,
+  /** The seat's paid hold; null on a row older than the stamp. */
+  holdStartedAt: null as Date | null,
 };
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -17,7 +24,7 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: async () => ({
         appointmentId: "apt-1",
         userId: "u-1",
-        amount: 80_000,
+        amountPaise: 80_000,
         createdAt: new Date("2026-10-01T00:00:00Z"),
         refunds: db.refunds,
         disputes: [],
@@ -27,10 +34,19 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: async () => ({
         appointmentId: db.occurrenceAppt,
         startsAt: db.occurrenceStart,
+        ordinal: 1,
+        appointment: { classId: null },
       }),
     },
     appointmentParticipant: {
-      findFirst: async () => ({ createdAt: new Date("2026-09-20T00:00:00Z") }),
+      findFirst: async () =>
+        db.liveSeat
+          ? {
+              createdAt: new Date("2026-09-20T00:00:00Z"),
+              holdStartedAt: db.holdStartedAt,
+              sessionsSold: [],
+            }
+          : null,
     },
     refund: { findUnique: async () => db.prior },
   },
@@ -46,7 +62,7 @@ const ask = (amountPaise?: number) =>
     amountPaise,
   });
 
-it("refuses a foreign or pre-seat session, and a changed full refund, but replays the first", async () => {
+it("refuses a foreign or pre-seat session, replays a no-amount retry, and refuses a different amount as a reused key", async () => {
   db.occurrenceAppt = "apt-other";
   await expect(ask(10_000)).rejects.toMatchObject({
     code: "SESSION_NOT_ON_PAYMENT",
@@ -59,17 +75,60 @@ it("refuses a foreign or pre-seat session, and a changed full refund, but replay
     code: "SESSION_BEFORE_SEAT",
   });
   db.occurrenceStart = new Date("2026-10-08T10:00:00Z");
-  const partial = { amountPaise: 10_000, status: "SUCCEEDED" };
+  // The session key spent on another payment never replays here.
+  db.prior = {
+    paymentId: "pay-other",
+    amountPaise: 10_000,
+    status: "SUCCEEDED",
+  };
+  await expect(ask(10_000)).rejects.toMatchObject({
+    code: "IDEMPOTENCY_KEY_REUSED",
+  });
+  const partial = {
+    paymentId: "pay-1",
+    amountPaise: 10_000,
+    status: "SUCCEEDED",
+  };
   db.prior = partial;
   db.refunds = [partial];
   await expect(ask(10_000)).resolves.toBeUndefined();
-  // A full request now resolves to 80 000, not the first refund's 10 000.
-  await expect(ask()).rejects.toMatchObject({
-    code: "SESSION_ALREADY_REFUNDED",
+  // No amount matches on the payment alone, as every other door does: it replays the ₹100 refund.
+  await expect(ask()).resolves.toBeUndefined();
+  await expect(ask(20_000)).rejects.toMatchObject({
+    code: "IDEMPOTENCY_KEY_REUSED",
+    httpStatus: 422,
   });
 
-  const full = { amountPaise: 80_000, status: "SUCCEEDED" };
+  const full = { paymentId: "pay-1", amountPaise: 80_000, status: "SUCCEEDED" };
   db.prior = full;
   db.refunds = [full];
   await expect(ask()).resolves.toBeUndefined();
+});
+
+it("replays an identical retry after the session refund ended the seat", async () => {
+  const full = { paymentId: "pay-1", amountPaise: 80_000, status: "SUCCEEDED" };
+  db.prior = full;
+  db.refunds = [full];
+  db.liveSeat = false;
+
+  await expect(ask()).resolves.toBeUndefined();
+  await expect(ask(80_000)).resolves.toBeUndefined();
+  await expect(ask(10_000)).rejects.toMatchObject({
+    code: "IDEMPOTENCY_KEY_REUSED",
+  });
+});
+
+it("refuses a session that started before a re-bought seat's paid hold, though both rows are older", async () => {
+  db.prior = null;
+  db.refunds = [];
+  db.liveSeat = true;
+  db.occurrenceAppt = "apt-1";
+  // The first attempt's rows date from 20 Sep and 1 Oct; the hold that was paid began 10 Oct.
+  db.holdStartedAt = new Date("2026-10-10T00:00:00Z");
+  db.occurrenceStart = new Date("2026-10-08T10:00:00Z");
+
+  await expect(ask(10_000)).rejects.toMatchObject({
+    code: "SESSION_BEFORE_SEAT",
+  });
+  db.holdStartedAt = null;
 });

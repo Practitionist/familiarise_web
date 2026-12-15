@@ -22,10 +22,6 @@ import { seedWebinar } from "../booking/harness-seats";
 
 it("lists an expert's own client bookings on their Home, read-only, linked to the learner facet", async () => {
   const dual = await seedDualRole();
-  await prisma.user.update({
-    where: { id: dual.userId },
-    data: { consulteeProfileId: dual.consulteeProfileId },
-  });
   const other = await seedHost();
   const startsAt = futureAt(3, 11);
   const booked = await seedOneToOne(
@@ -46,11 +42,11 @@ it("lists an expert's own client bookings on their Home, read-only, linked to th
     { status: "APPROVED", isTentative: false },
   );
 
-  const home = await getConsultantDashboard(dual.consultantProfileId);
+  const home = await getConsultantDashboard(dual.expertProfileId);
   expect(home.clientBookings).toEqual([
     expect.objectContaining({
       appointmentId: booked.appointmentId,
-      href: `/dashboard/consultee/${dual.consulteeProfileId}/appointments/${booked.appointmentId}`,
+      href: `/dashboard/consultee/${dual.learnerProfileId}/appointments/${booked.appointmentId}`,
     }),
   ]);
 });
@@ -65,7 +61,7 @@ describe("related-party bookings", () => {
         status: "ACTIVE",
       },
     });
-    const owner = await prisma.membership.create({
+    const owner = await prisma.orgMembership.create({
       data: {
         userId: ownerUserId,
         organizationId: org.id,
@@ -92,8 +88,8 @@ describe("related-party bookings", () => {
     const strangerPlan = await prisma.consultationPlan.create({
       data: {
         title: "Not related",
-        price: BigInt(100_000),
-        consultantProfileId: stranger.consultantProfileId,
+        pricePaise: BigInt(100_000),
+        expertProfileId: stranger.expertProfileId,
       },
     });
 
@@ -120,7 +116,7 @@ describe("related-party bookings", () => {
       where: { organizationId: org.id, action: "RELATED_PARTY_BOOKING" },
     });
     expect(rows).toHaveLength(1);
-    expect(rows[0].targetMembershipId).toBe(owner.id);
+    expect(rows[0].targetOrgMembershipId).toBe(owner.id);
     expect(rows[0].details).toMatchObject({
       relatedParty: true,
       paymentId: "pay-related",
@@ -148,9 +144,9 @@ describe("related-party bookings", () => {
       if (funded) {
         await prisma.payment.create({
           data: {
-            amount: BigInt(100_000),
-            originalAmount: BigInt(100_000),
-            paymentMethod: "WALLET",
+            amountPaise: BigInt(100_000),
+            originalAmountPaise: BigInt(100_000),
+            paymentMethod: "NONE",
             paymentIntent: `org_dbtier_${randomUUID()}`,
             paymentGateway: "RAZORPAY",
             paymentStatus: "SUCCEEDED",
@@ -188,16 +184,20 @@ describe("related-party bookings", () => {
     const coHost = await seedHost();
     const { org, owner } = await seedOrgWithOwner(coHost.userId);
     const webinar = await seedWebinar({ capacity: 5 });
-    await prisma.collaborator.create({
+    // A collaboration is born an invitation; the accept is its own write.
+    const invitation = await prisma.collaborator.create({
       data: {
-        consultantProfileId: coHost.consultantProfileId,
+        expertProfileId: coHost.expertProfileId,
         collaboratorType: "WEBINAR",
         webinarPlanId: webinar.planId,
         role: "CO_HOST",
         tier: "PRESENTER",
         revenueShareBps: 2000,
-        status: "ACCEPTED",
       },
+    });
+    await prisma.collaborator.update({
+      where: { id: invitation.id },
+      data: { status: "ACCEPTED" },
     });
     await prisma.$transaction((tx) =>
       recordRelatedPartyBooking(tx, {
@@ -212,6 +212,6 @@ describe("related-party bookings", () => {
     const rows = await prisma.orgAuditLog.findMany({
       where: { organizationId: org.id, action: "RELATED_PARTY_BOOKING" },
     });
-    expect(rows.map((r) => r.targetMembershipId)).toEqual([owner.id]);
+    expect(rows.map((r) => r.targetOrgMembershipId)).toEqual([owner.id]);
   });
 });

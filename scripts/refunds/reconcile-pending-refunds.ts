@@ -1,30 +1,36 @@
 /**
- * Refund Reconciliation - Core Logic
- *
- * Reconciles PENDING refunds that may be stuck due to:
- * - App crash after gateway call succeeded but before DB update
- * - Network timeout during Phase 3 of two-phase refund pattern
- *
- * This module exports the core reconciliation function.
- * It is imported by:
- * - jobs/reconcile-pending-refunds.ts (GitHub Actions)
- * - app/api/cleanup/reconcile-refunds/route.ts (API endpoint)
+ * Reconciles PENDING refunds whose gateway outcome never reached the database:
+ * a crash or timeout between the gateway call and the bind, or a lost webhook.
+ * Its last pass discovers gateway refunds the database holds no row for.
+ * Registered as `reconcile-refunds` in lib/cron/cleanup-registry.ts.
  */
 
-import { startDeadline } from "@/lib/cron/run-deadline";
+import {
+  refundNoticeKind,
+  refundNoticeOverride,
+} from "@/lib/payments/operations/refund-cause";
+import { startDeadline, untilAborted } from "@/lib/cron/run-deadline";
+import { refundMetadataObject } from "@/schemas/refund-metadata";
 import {
   compareLeastRecentlyReconciled,
   LEAST_RECENTLY_RECONCILED,
 } from "@/lib/payments/payouts/reconcile-cursor";
-import prisma, { type PrismaLike } from "../../lib/prisma";
-import { failRefund } from "@/lib/payments/operations/refund-owed";
+import prisma, { type Tx } from "../../lib/prisma";
+import {
+  failRefund,
+  resettleOwedOnLateSuccess,
+} from "@/lib/payments/operations/refund-owed";
 import { mapGatewayRefundStatus } from "@/lib/payments/refund-status";
 import { PaymentGateway, Prisma, RefundStatus } from "@prisma/client";
+import { z } from "zod";
 import { getRefund, listRefunds } from "../../lib/payments";
 import {
+  getRazorpayClient,
   isRazorpayUnknownOrderError,
   isRazorpayUnknownRefundIdError,
+  withRazorpaySdkTimeout,
 } from "../../lib/payments/core/razorpay";
+import { razorpayFetchedPaymentSchema } from "@/schemas/webhooks/razorpay";
 import type { RefundResult } from "../../lib/payments/core/types";
 import { reportSentryMessage } from "../../lib/observability/report";
 import { reportStandingFinding } from "../../lib/observability/standing-finding";
@@ -36,6 +42,8 @@ import { attemptTrigger, type StagedTrigger } from "../../lib/novu/outbox";
 import {
   EMAIL_BUDGET_MS,
   MONEY_EMAIL_TYPES,
+  prepareRefundFailedEmail,
+  prepareRefundProcessedEmail,
   stageRefundFailedEmail,
   stageRefundProcessedEmail,
 } from "@/lib/email";
@@ -49,14 +57,27 @@ import { goHref } from "@/lib/dashboard/go";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { applyRefundCascade } from "../../lib/payments/operations/refund";
-import { retireSupersededPlaceholderTx } from "../../lib/payments/operations/refund-placeholder";
+import { settleRefundSeatTx } from "../../lib/payments/operations/refund-seat";
+import {
+  retireSupersededPlaceholderTx,
+  settleAdoptedLateSuccess,
+} from "../../lib/payments/operations/refund-placeholder";
 import { reverseCreditsForPayment } from "@/lib/referrals/service";
+import {
+  discoverGatewayRefunds,
+  type RefundDiscoveryRun,
+} from "@/lib/payments/discovery/refund-discovery";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 // Threshold: Only reconcile refunds older than 1 hour
 const RECONCILIATION_THRESHOLD_MS = 60 * 60 * 1000;
 
 // Fail a placeholder only after this long WITHOUT any trace at the gateway
 const PLACEHOLDER_FAIL_AFTER_MS = 24 * 60 * 60 * 1000;
+
+/** The gateway's largest page; a search ends at the first short page or after this many pages. */
+const REFUND_LIST_PAGE_SIZE = 100;
+const REFUND_LIST_MAX_PAGES = 5;
 
 export interface RefundReconciliationResult {
   success: boolean;
@@ -65,14 +86,14 @@ export interface RefundReconciliationResult {
   failedCount: number;
   skippedCount: number;
   /**
-   * FAMILIARISE_WEB-3V — the subset of `failedCount` whose gateway has no
-   * record of the refund id, or of a placeholder's order (unknown id, or a
-   * test-mode id read with live keys). Terminal: moved to FAILED, not polled.
+   * Rows left PENDING because the gateway did not answer for them under these
+   * keys: an unknown-id or 404 answer, a capture these keys cannot read as
+   * captured, or a refund listing that ran past the page bound.
    */
-  failedUnknownId: number;
+  unknownAtGateway: number;
   /**
-   * #1757 — the subset of `failedCount` retired because no live client exists
-   * for the row's gateway (no implementation) and it was over 24 h old.
+   * The subset of `failedCount` retired because no live client exists for the
+   * row's gateway (no implementation) and it was over 24 h old.
    */
   failedGatewayDisabled: number;
   /** SUCCEEDED refunds whose cascade the backstop pass re-drove. */
@@ -81,13 +102,17 @@ export interface RefundReconciliationResult {
   redriveFailedCount: number;
   /** Rows that reached the re-drive cap this run and left the cohort for an operator. */
   redriveDeadLettered: number;
+  /** The discovery pass's counts and the bound that cut it; null when the pass itself threw. */
+  discovery: Omit<RefundDiscoveryRun, "errors" | "checkpoint"> | null;
+  /** The discovery position, kept on the run row for the next run; absent when the pass did not run. */
+  checkpoint?: string;
   errors: string[];
   timestamp: string;
 }
 
 const SYNTHETIC_PREFIXES = ["pending_", "internal_", "credits_"];
 
-/** Pass 1 placeholders; shared with the ticker's idle probe. */
+/** Pass 1 placeholders. */
 function placeholderRefundWhere(createdBefore: Date): Prisma.RefundWhereInput {
   return {
     status: RefundStatus.PENDING,
@@ -96,7 +121,7 @@ function placeholderRefundWhere(createdBefore: Date): Prisma.RefundWhereInput {
   };
 }
 
-/** Pass 2 real-id PENDING rows; shared with the ticker's idle probe. */
+/** Pass 2 real-id PENDING rows. */
 function realIdPendingRefundWhere(
   createdBefore: Date,
 ): Prisma.RefundWhereInput {
@@ -109,92 +134,150 @@ function realIdPendingRefundWhere(
   };
 }
 
-/** True when any pass of the run (pending, stranded cascade, failure notice) has a row. */
-export async function hasPendingRefundWork(
-  db: PrismaLike,
-  now: Date,
-  outOfTime: () => boolean,
-): Promise<boolean> {
-  const thresholdDate = new Date(now.getTime() - RECONCILIATION_THRESHOLD_MS);
-  if (outOfTime()) return true;
-  const refund = await db.refund.findFirst({
-    where: {
-      OR: [
-        placeholderRefundWhere(thresholdDate),
-        realIdPendingRefundWhere(thresholdDate),
-        FAILED_REFUND_NOTICE_WHERE,
-      ],
-    },
-    select: { id: true },
-  });
-  if (refund) return true;
-  if (outOfTime()) return true;
-  const stranded = await db.$queryRaw<{ id: string }[]>`
-    SELECT id FROM "Refund"
-    WHERE ${strandedRefundSqlWhere(new Date(now.getTime() - STRANDED_AFTER_MS))}
-    LIMIT 1`;
-  return stranded.length > 0;
-}
-
 export interface ReconcilePendingRefundsOptions {
   /** Maximum pending refunds examined per run, across both gateway cohorts. */
   limit?: number;
   startedAt?: number;
 }
 
+type ReservationSearch = {
+  match: RefundResult | null;
+  /** Gateway refunds of the reserved amount that carry no reservation id. */
+  unclaimedSameAmount: number;
+  /** False when the page bound was reached before a short page. */
+  complete: boolean;
+};
+
 /**
- * Map gateway refund status to Prisma RefundStatus
+ * Pages through the refunds of the captured gateway payment (the order when
+ * the row has no captured id) and returns the one carrying this reservation id.
  */
+async function searchReservedRefund(refund: {
+  id: string;
+  amountPaise: number;
+  payment: {
+    paymentIntent: string;
+    gatewayPaymentId: string | null;
+    paymentGateway: PaymentGateway;
+  };
+}): Promise<ReservationSearch> {
+  const target =
+    refund.payment.gatewayPaymentId ?? refund.payment.paymentIntent;
+  let unclaimedSameAmount = 0;
+  for (let page = 0; page < REFUND_LIST_MAX_PAGES; page++) {
+    const items = await listRefunds(
+      target,
+      refund.payment.paymentGateway,
+      REFUND_LIST_PAGE_SIZE,
+      page * REFUND_LIST_PAGE_SIZE,
+    );
+    const match = items.find((gr) => gr.metadata?.reservationId === refund.id);
+    if (match) return { match, unclaimedSameAmount, complete: false };
+    // An absent, empty or blank note names no reservation, so it claims nothing.
+    unclaimedSameAmount += items.filter((gr) => {
+      const noted = gr.metadata?.reservationId;
+      return (
+        gr.amount === refund.amountPaise &&
+        (typeof noted !== "string" || noted.trim() === "")
+      );
+    }).length;
+    if (items.length < REFUND_LIST_PAGE_SIZE) {
+      return { match: null, unclaimedSameAmount, complete: true };
+    }
+  }
+  return { match: null, unclaimedSameAmount, complete: false };
+}
+
+const fetchedCaptureSchema = razorpayFetchedPaymentSchema.extend({
+  id: z.string(),
+});
+
+/**
+ * True only when these keys read the row's captured gateway payment as
+ * captured; an empty refund listing proves absence only alongside this.
+ */
+async function gatewayShowsCapture(
+  gatewayPaymentId: string | null,
+): Promise<boolean> {
+  const client = getRazorpayClient();
+  if (!client || !gatewayPaymentId) return false;
+  try {
+    const fetched = fetchedCaptureSchema.safeParse(
+      await withRazorpaySdkTimeout("payments.fetch", () =>
+        client.payments.fetch(gatewayPaymentId),
+      ),
+    );
+    return (
+      fetched.success &&
+      fetched.data.id === gatewayPaymentId &&
+      fetched.data.status === "captured"
+    );
+  } catch (error) {
+    console.warn(
+      `Could not read gateway payment ${gatewayPaymentId}:`,
+      error instanceof Error ? error.message : String(error),
+    );
+    return false;
+  }
+}
+
+/** An unknown-id or 404 answer, which an id of the other key mode also gets. */
+function isUnknownAtGateway(error: unknown): boolean {
+  return (
+    isRazorpayUnknownOrderError(error) || isRazorpayUnknownRefundIdError(error)
+  );
+}
 
 /**
  * Find and reconcile stuck PENDING refunds. Two disjoint populations:
  *
- * 1. Placeholders (`pending_<uuid>`) — Phase 2 of the two-phase refund never
- *    reported back. Matched against the gateway EXACTLY by the reservation id
- *    we ride in the refund notes (#676 B1); a legacy row without gateway-side
- *    reservation notes may fall back to a single unambiguous amount match.
- *    A placeholder is FAILED only when the gateway listing SUCCEEDED and no
- *    refund carrying our reservation id exists after 24h — failing earlier or
- *    on heuristic guesses is what allowed the double-refund chain this cron
- *    was rewritten to close.
+ * 1. Placeholders (`pending_<uuid>`): the gateway call never reported back.
+ *    Bound only to the gateway refund carrying the reservation id we ride in
+ *    the refund notes. FAILED only when the row is over 24h old, the complete
+ *    listing of the capture's refunds holds no such refund and none of the
+ *    same amount without a note, and these keys read the capture as captured.
  *
- * 2. Real-id PENDING rows — the gateway accepted the refund but settlement
- *    confirmation (`refund.processed`) was lost. Polled by id until the
- *    gateway itself reports processed/failed; never aged out locally, because
- *    normal-speed refunds legitimately take 5–7 business days.
+ * 2. Real-id PENDING rows: the gateway accepted the refund but the settlement
+ *    confirmation was lost. Polled by id until the gateway itself reports
+ *    processed or failed; never aged out locally, because normal-speed refunds
+ *    take 5 to 7 business days.
+ *
+ * An unknown-id or 404 answer never fails a row: it stays PENDING and the run
+ * raises one standing finding.
  */
-// #476 — locked at the core so every entry (GH Actions / HTTP) shares one
-// mutual exclusion; fail-closed: money state must not double-run unlocked.
+// Locked at the core so every door shares one mutual exclusion; fail-closed.
 export async function reconcilePendingRefunds(
   opts: ReconcilePendingRefundsOptions = {},
 ): Promise<RefundReconciliationResult> {
   return withCronLock(
     "reconcile-pending-refunds",
     { failMode: "closed", ttlMs: LONG_JOB_TTL_MS },
-    () => reconcilePendingRefundsUnlocked(opts),
+    ({ signal }) => reconcilePendingRefundsUnlocked(opts, signal),
   );
 }
 
 async function reconcilePendingRefundsUnlocked(
-  opts: ReconcilePendingRefundsOptions = {},
+  opts: ReconcilePendingRefundsOptions,
+  signal: AbortSignal,
 ): Promise<RefundReconciliationResult> {
   const startedAt = opts.startedAt ?? Date.now();
-  const pastDeadline = startDeadline(startedAt);
+  const pastDeadline = untilAborted(startDeadline(startedAt), signal);
   // Reserve time for settled-cascade recovery and durable failure notices.
-  const pendingDeadline = () => Date.now() >= startedAt + 8_000;
+  const pendingDeadline = untilAborted(
+    () => Date.now() >= startedAt + 8_000,
+    signal,
+  );
   const limit = opts.limit ?? 10;
   const thresholdDate = new Date(Date.now() - RECONCILIATION_THRESHOLD_MS);
   const errors: string[] = [];
   let reconciledCount = 0;
   let failedCount = 0;
   let skippedCount = 0;
-  let failedUnknownId = 0;
   let failedGatewayDisabled = 0;
   let totalProcessed = 0;
   const retiredNoClient: string[] = [];
-  const failedUnknownOrder: string[] = [];
   const ambiguousPlaceholders: string[] = [];
-  const failedUnknownRefunds: string[] = [];
+  const unknownAtGateway: string[] = [];
 
   /**
    * A row on a gateway with no live client is FAILED/`GATEWAY_DISABLED` past
@@ -209,15 +292,18 @@ async function reconcilePendingRefundsUnlocked(
     if (Date.now() - refund.createdAt.getTime() <= PLACEHOLDER_FAIL_AFTER_MS) {
       return false;
     }
-    const claim = await failRefund(refund.id, (tx) =>
-      tx.refund.updateMany({
-        where: { id: refund.id, status: RefundStatus.PENDING },
-        data: {
-          status: RefundStatus.FAILED,
-          failureReason: "GATEWAY_DISABLED",
-          failedAt: new Date(),
-        },
-      }),
+    const claim = await failRefund(
+      refund.id,
+      (tx) =>
+        tx.refund.updateMany({
+          where: { id: refund.id, status: RefundStatus.PENDING },
+          data: {
+            status: RefundStatus.FAILED,
+            failureReason: "GATEWAY_DISABLED",
+            failedAt: new Date(),
+          },
+        }),
+      { afterAnswer: true },
     );
     if (claim.count !== 1) return false;
     failedCount++;
@@ -276,53 +362,30 @@ async function reconcilePendingRefundsUnlocked(
         continue;
       }
 
-      // Query gateway for actual refunds on this payment
-      const gatewayRefunds = await listRefunds(
-        refund.payment.paymentIntent,
-        refund.payment.paymentGateway,
-        20,
-      );
-
-      // Exact bind: we sent `reservationId` in the refund notes/metadata, so
-      // the gateway hands it straight back. This is identity, not a guess.
-      const exactMatch = gatewayRefunds.find(
-        (gr) => gr.metadata?.reservationId === refund.id,
-      );
-
-      // Legacy fallback (rows minted before #676 B1 rode the reservation id):
-      // bind only when exactly ONE unclaimed-by-reservation gateway refund
-      // matches the amount — never guess between multiple candidates.
-      const candidates = exactMatch
-        ? []
-        : gatewayRefunds.filter(
-            (gr) =>
-              gr.amount === refund.amountPaise &&
-              typeof gr.metadata?.reservationId !== "string",
-          );
-      const fallbackMatch =
-        !exactMatch && candidates.length === 1 ? candidates[0] : undefined;
-
-      const matchingRefund = exactMatch ?? fallbackMatch;
+      const search = await searchReservedRefund(refund);
+      const matchingRefund = search.match;
 
       if (matchingRefund) {
         const paymentId = refund.paymentId ?? refund.payment.id;
         const bound = await bindGatewayRefundToPlaceholder(
           refund.id,
           matchingRefund,
-          prismaMetadataObject(refund.metadata),
+          refundMetadataObject(refund.metadata),
           {
             paymentId,
             amountPaise: refund.amountPaise,
-            paymentAmountPaise: refund.payment.amount,
+            paymentAmountPaise: refund.payment.amountPaise,
             reason: refund.reason ?? "Gateway refund reconciled",
             userId: refund.payment.userId,
             organizationId: refund.payment.organizationId,
-            currency: refund.currency,
+            currency: SETTLEMENT_CURRENCY,
+            paymentIntent: refund.payment.paymentIntent,
+            gatewayPaymentId: refund.payment.gatewayPaymentId,
           },
         );
         if (bound === "bound") {
           console.log(
-            `✅ Reconciled refund ${refund.id} -> ${matchingRefund.refundId} (${exactMatch ? "reservation-id" : "unambiguous-amount"} match, status: ${matchingRefund.status})`,
+            `✅ Reconciled refund ${refund.id} -> ${matchingRefund.refundId} (reservation-id match, status: ${matchingRefund.status})`,
           );
           reconciledCount++;
         } else {
@@ -336,40 +399,60 @@ async function reconcilePendingRefundsUnlocked(
         continue;
       }
 
-      // No matching refund found. Ambiguity first: multiple amount-matching
-      // candidates without reservation ids must NOT be aged into a failure
-      // (a wrong FAIL restores balance and invites a second gateway refund),
-      // and must not be guessed between either.
-      if (!exactMatch && fallbackMatch === undefined && candidates.length > 1) {
+      // A same-amount gateway refund without a reservation note may be this
+      // one: never adopt it on a guess and never age the row into a failure.
+      if (search.unclaimedSameAmount > 0) {
         console.warn(
-          `⚠️ Refund ${refund.id}: ${candidates.length} amount-matching gateway refunds without reservation ids; leaving PENDING for manual review`,
+          `⚠️ Refund ${refund.id}: ${search.unclaimedSameAmount} same-amount gateway refund(s) without a reservation id; leaving PENDING for manual review`,
         );
         ambiguousPlaceholders.push(refund.id);
         skippedCount++;
         continue;
       }
 
-      // The listing above SUCCEEDED, so absence here means the refund
-      // genuinely never landed — but only give up after the 24h window.
+      // Past the page bound the listing is not proof of absence.
+      if (!search.complete) {
+        unknownAtGateway.push(refund.id);
+        skippedCount++;
+        continue;
+      }
+
       const refundAge = Date.now() - refund.createdAt.getTime();
       const isVeryOld = refundAge > PLACEHOLDER_FAIL_AFTER_MS;
 
+      // An empty listing counts only when these keys can see the capture.
+      if (
+        isVeryOld &&
+        !(await gatewayShowsCapture(refund.payment.gatewayPaymentId))
+      ) {
+        unknownAtGateway.push(refund.id);
+        skippedCount++;
+        continue;
+      }
+
       if (isVeryOld) {
-        // CAS: a `refund.created` webhook may bind this row to SUCCEEDED
-        // between the read and this write — only FAIL a still-PENDING row.
-        const claimed = await failRefund(refund.id, (tx) =>
-          tx.refund.updateMany({
-            where: { id: refund.id, status: RefundStatus.PENDING },
-            data: {
-              status: RefundStatus.FAILED,
-              metadata: {
-                ...(refund.metadata as object),
-                reconciliation_error:
-                  "No refund carrying this reservation id found at gateway after 24 hours",
-                reconciled_at: new Date().toISOString(),
+        // Only a row still PENDING under the placeholder id read above is
+        // failed: one a webhook or the binder settled or bound meanwhile is not.
+        const claimed = await failRefund(
+          refund.id,
+          (tx) =>
+            tx.refund.updateMany({
+              where: {
+                id: refund.id,
+                status: RefundStatus.PENDING,
+                refundId: refund.refundId,
               },
-            },
-          }),
+              data: {
+                status: RefundStatus.FAILED,
+                metadata: {
+                  ...refundMetadataObject(refund.metadata),
+                  reconciliation_error:
+                    "No refund carrying this reservation id found at gateway after 24 hours",
+                  reconciled_at: new Date().toISOString(),
+                },
+              },
+            }),
+          { afterAnswer: true },
         );
         if (claimed.count === 0) {
           skippedCount++;
@@ -387,33 +470,9 @@ async function reconcilePendingRefundsUnlocked(
         skippedCount++;
       }
     } catch (error) {
-      // Order 404: no refund exists under these keys and a retry 404s before
-      // money moves, so past 24h FAILED is safe; younger rows wait.
-      if (isRazorpayUnknownOrderError(error)) {
-        if (
-          Date.now() - refund.createdAt.getTime() <=
-          PLACEHOLDER_FAIL_AFTER_MS
-        ) {
-          skippedCount++;
-          continue;
-        }
-        const claim = await failRefund(refund.id, (tx) =>
-          tx.refund.updateMany({
-            where: { id: refund.id, status: RefundStatus.PENDING },
-            data: {
-              status: RefundStatus.FAILED,
-              failureReason: `Gateway has no record of order ${refund.payment.paymentIntent} (unknown id, or a test-mode id read with live keys); the customer was not refunded — issue a new refund`,
-              failedAt: new Date(),
-            },
-          }),
-        );
-        if (claim.count === 1) {
-          failedCount++;
-          failedUnknownId++;
-          failedUnknownOrder.push(refund.id);
-        } else {
-          skippedCount++;
-        }
+      if (isUnknownAtGateway(error)) {
+        unknownAtGateway.push(refund.id);
+        skippedCount++;
         continue;
       }
       const errorMessage =
@@ -455,6 +514,16 @@ async function reconcilePendingRefundsUnlocked(
         // transactionId (lib/novu/outbox.ts) makes a re-drive safe.
         let bell: StagedTrigger | null = null;
         let emails: StagedRecipientEmail[] = [];
+        const receiptArgs = {
+          userId: refund.payment.userId,
+          paymentId: refund.payment.id,
+          amountPaise: refund.amountPaise,
+          currency: SETTLEMENT_CURRENCY,
+          required: refundNoticeKind(refund.reason) !== null,
+        };
+        const receipt = await prepareRefundProcessedEmail(receiptArgs).catch(
+          () => null,
+        );
         const claimed = await withSerializableRetry(() =>
           prisma.$transaction(
             async (tx) => {
@@ -465,6 +534,8 @@ async function reconcilePendingRefundsUnlocked(
                 data: { status: RefundStatus.SUCCEEDED, updatedAt: new Date() },
               });
               if (claim.count !== 1) return false;
+              // A row that was once failed gave its owed refund back; no-op otherwise.
+              await resettleOwedOnLateSuccess(tx, refund.id);
               await applyRefundCascade(tx, {
                 paymentId: refund.payment.id,
                 refundId: refund.id,
@@ -476,27 +547,34 @@ async function reconcilePendingRefundsUnlocked(
                 refund.payment.id,
                 tx,
                 refund.amountPaise,
-                refund.payment.amount,
+                refund.payment.amountPaise,
                 refund.id,
               );
+              await settleRefundSeatTx(tx, refund.id);
               const notice = await notifyRefundProcessed(
                 refund.payment.userId,
                 {
                   ...notificationScope(refund.payment.organizationId),
                   amount: refund.amountPaise,
-                  currency: refund.currency,
+                  currency: SETTLEMENT_CURRENCY,
                   // The payer's money view, matching the other money bells.
                   dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
                 },
-                { tx, entityRef: `payment:${refund.payment.id}` },
+                {
+                  tx,
+                  entityRef: `payment:${refund.payment.id}`,
+                  required: refundNoticeOverride(
+                    refund.reason,
+                    refund.payment.userId,
+                  ),
+                },
               );
               bell = notice?.staged ?? null;
-              emails = await stageRefundProcessedEmail(tx, {
-                userId: refund.payment.userId,
-                paymentId: refund.payment.id,
-                amountPaise: refund.amountPaise,
-                currency: refund.currency,
-              });
+              emails = await stageRefundProcessedEmail(
+                tx,
+                receiptArgs,
+                receipt,
+              );
               return true;
             },
             { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
@@ -515,15 +593,18 @@ async function reconcilePendingRefundsUnlocked(
         );
         reconciledCount++;
       } else if (gatewayRefund.status === RefundStatus.FAILED) {
-        const claimed = await failRefund(refund.id, (tx) =>
-          tx.refund.updateMany({
-            where: { id: refund.id, status: RefundStatus.PENDING },
-            data: {
-              status: RefundStatus.FAILED,
-              failureReason: "Gateway reports the refund failed",
-              failedAt: new Date(),
-            },
-          }),
+        const claimed = await failRefund(
+          refund.id,
+          (tx) =>
+            tx.refund.updateMany({
+              where: { id: refund.id, status: RefundStatus.PENDING },
+              data: {
+                status: RefundStatus.FAILED,
+                failureReason: "Gateway reports the refund failed",
+                failedAt: new Date(),
+              },
+            }),
+          { afterAnswer: true },
         );
         if (claimed.count === 0) {
           skippedCount++;
@@ -539,27 +620,9 @@ async function reconcilePendingRefundsUnlocked(
         skippedCount++;
       }
     } catch (error) {
-      if (isRazorpayUnknownRefundIdError(error)) {
-        // FAMILIARISE_WEB-3V — terminal, not transient; same FAILED shape as
-        // above, CAS on PENDING so a webhook that settled it is not undone.
-        const claim = await failRefund(refund.id, (tx) =>
-          tx.refund.updateMany({
-            where: { id: refund.id, status: RefundStatus.PENDING },
-            data: {
-              status: RefundStatus.FAILED,
-              failureReason: `Gateway has no record of refund id ${refund.refundId} (unknown id, or a test-mode id read with live keys); the customer was not refunded — issue a new refund`,
-              failedAt: new Date(),
-            },
-          }),
-        );
-        if (claim.count === 1) {
-          failedCount++;
-          failedUnknownId++;
-          failedUnknownRefunds.push(refund.id);
-        }
-        console.error(
-          `❌ Real-id refund ${refund.id} (${refund.refundId}) unknown at gateway; marked FAILED`,
-        );
+      if (isUnknownAtGateway(error)) {
+        unknownAtGateway.push(refund.id);
+        skippedCount++;
         continue;
       }
       const errorMessage =
@@ -582,9 +645,29 @@ async function reconcilePendingRefundsUnlocked(
     ? { scanned: 0, redriven: 0, failed: 0, deadLettered: [] }
     : await redriveStrandedRefunds(
         limit,
-        () => Date.now() >= startedAt + 12_000,
+        untilAborted(() => Date.now() >= startedAt + 12_000, signal),
       );
   totalProcessed += backstop.scanned;
+
+  // Stops starting hand-overs two seconds before the run's start deadline, which the failure notices keep.
+  let discovery: RefundReconciliationResult["discovery"] = null;
+  let checkpoint: string | undefined;
+  try {
+    const {
+      errors: discoveryErrors,
+      checkpoint: position,
+      ...counts
+    } = await discoverGatewayRefunds(
+      untilAborted(() => Date.now() >= startedAt + 14_000, signal),
+    );
+    discovery = counts;
+    checkpoint = position;
+    errors.push(...discoveryErrors);
+  } catch (error) {
+    errors.push(
+      `Refund discovery: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
 
   // One expected warning per run listing the ids, never one per row per tick.
   if (retiredNoClient.length > 0) {
@@ -600,36 +683,27 @@ async function reconcilePendingRefundsUnlocked(
     );
   }
 
-  if (failedUnknownOrder.length > 0) {
-    reportSentryMessage(
-      `reconcile-pending-refunds: FAILED ${failedUnknownOrder.length} placeholder refund(s) whose order the gateway does not know`,
+  if (unknownAtGateway.length > 0) {
+    const message = `reconcile-pending-refunds: ${unknownAtGateway.length} PENDING refund(s) left PENDING because the gateway did not answer for them under these keys (unknown id, capture not readable as captured, or refund listing past the page bound); check the key mode and account before refunding again`;
+    await reportStandingFinding(
       {
-        subsystem: "payments",
-        op: "refund-reconcile.unknown-order",
-        expected: true,
-        level: "warning",
-        tags: { provider: "razorpay" },
-        extra: { failed: failedUnknownOrder },
+        key: "reconcile-pending-refunds:unknown-at-gateway",
+        ids: unknownAtGateway,
+        message,
       },
-    );
-  }
-
-  if (failedUnknownRefunds.length > 0) {
-    reportSentryMessage(
-      `reconcile-pending-refunds: FAILED ${failedUnknownRefunds.length} real-id refund(s) unknown at gateway`,
-      {
-        subsystem: "payments",
-        op: "refund-reconcile.unknown-id",
-        expected: true,
-        level: "warning",
-        tags: { provider: "razorpay" },
-        extra: { failed: failedUnknownRefunds },
-      },
+      () =>
+        reportSentryMessage(message, {
+          subsystem: "payments",
+          op: "refund-reconcile.unknown-at-gateway",
+          level: "error",
+          tags: { provider: "razorpay" },
+          extra: { refundIds: unknownAtGateway },
+        }),
     );
   }
 
   if (ambiguousPlaceholders.length > 0) {
-    const message = `Ambiguous placeholder refund(s) skipped in reconcile-pending-refunds (${ambiguousPlaceholders.length})`;
+    const message = `Ambiguous placeholder refund(s) skipped in reconcile-pending-refunds (${ambiguousPlaceholders.length}): a same-amount gateway refund carries no reservation id`;
     await reportStandingFinding(
       {
         key: "reconcile-pending-refunds:ambiguous",
@@ -658,11 +732,13 @@ async function reconcilePendingRefundsUnlocked(
     reconciledCount,
     failedCount,
     skippedCount,
-    failedUnknownId,
+    unknownAtGateway: unknownAtGateway.length,
     failedGatewayDisabled,
     redrivenCount: backstop.redriven,
     redriveFailedCount: backstop.failed,
     redriveDeadLettered: backstop.deadLettered.length,
+    discovery,
+    ...(checkpoint === undefined ? {} : { checkpoint }),
     errors,
     timestamp: new Date().toISOString(),
   };
@@ -690,6 +766,8 @@ async function bindGatewayRefundToPlaceholder(
     userId: string;
     organizationId: string | null;
     currency: string;
+    paymentIntent: string;
+    gatewayPaymentId: string | null;
   },
 ): Promise<"bound" | "superseded"> {
   const nextStatus = mapGatewayRefundStatus(gatewayRefund.status);
@@ -701,21 +779,41 @@ async function bindGatewayRefundToPlaceholder(
 
   let bell: StagedTrigger | null = null;
   let emails: StagedRecipientEmail[] = [];
+  const receiptArgs = {
+    userId: cascade.userId,
+    paymentId: cascade.paymentId,
+    amountPaise: cascade.amountPaise,
+    currency: cascade.currency,
+    required: refundNoticeKind(cascade.reason) !== null,
+  };
+  const receipt =
+    nextStatus === RefundStatus.SUCCEEDED
+      ? await prepareRefundProcessedEmail(receiptArgs).catch(() => null)
+      : null;
+
+  const bind = (tx: Pick<Tx, "refund">) =>
+    tx.refund.updateMany({
+      where: { id: placeholderRowId, status: RefundStatus.PENDING },
+      data: {
+        refundId: gatewayRefund.refundId,
+        status: nextStatus,
+        metadata: mergedMetadata,
+      },
+    });
 
   try {
+    if (nextStatus === RefundStatus.FAILED) {
+      // A failed refund gives back what its hand refund settled and counts its marker's drive, as every failure does;
+      // its door was answered pending, so a session unit's own refund is left to a person.
+      await failRefund(placeholderRowId, bind, { afterAnswer: true });
+      return "bound";
+    }
     await withSerializableRetry(() =>
       prisma.$transaction(
         async (tx) => {
           bell = null;
           emails = [];
-          const claim = await tx.refund.updateMany({
-            where: { id: placeholderRowId, status: RefundStatus.PENDING },
-            data: {
-              refundId: gatewayRefund.refundId,
-              status: nextStatus,
-              metadata: mergedMetadata,
-            },
-          });
+          const claim = await bind(tx);
           if (claim.count === 0) return;
           if (nextStatus !== RefundStatus.SUCCEEDED) return;
           await applyRefundCascade(tx, {
@@ -732,6 +830,7 @@ async function bindGatewayRefundToPlaceholder(
             cascade.paymentAmountPaise,
             placeholderRowId,
           );
+          await settleRefundSeatTx(tx, placeholderRowId);
           const notice = await notifyRefundProcessed(
             cascade.userId,
             {
@@ -740,15 +839,14 @@ async function bindGatewayRefundToPlaceholder(
               currency: cascade.currency,
               dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
             },
-            { tx, entityRef: `payment:${cascade.paymentId}` },
+            {
+              tx,
+              entityRef: `payment:${cascade.paymentId}`,
+              required: refundNoticeOverride(cascade.reason, cascade.userId),
+            },
           );
           bell = notice?.staged ?? null;
-          emails = await stageRefundProcessedEmail(tx, {
-            userId: cascade.userId,
-            paymentId: cascade.paymentId,
-            amountPaise: cascade.amountPaise,
-            currency: cascade.currency,
-          });
+          emails = await stageRefundProcessedEmail(tx, receiptArgs, receipt);
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       ),
@@ -778,9 +876,22 @@ async function bindGatewayRefundToPlaceholder(
       `Refund id collision across payments while reconciling ${placeholderRowId} -> ${gatewayRefund.refundId}`,
     );
   }
-  await prisma.$transaction((tx) =>
-    retireSupersededPlaceholderTx(tx, placeholder, winner.id),
+  const gatewaySays =
+    gatewayRefund.status === "SUCCEEDED"
+      ? "processed"
+      : gatewayRefund.status === "FAILED"
+        ? "failed"
+        : "pending";
+  const retired = await withSerializableRetry(() =>
+    prisma.$transaction(
+      (tx) =>
+        retireSupersededPlaceholderTx(tx, placeholder, winner.id, gatewaySays),
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    ),
   );
+  if (retired?.settlesLate) {
+    await settleAdoptedLateSuccess(winner.id, gatewayRefund.refundId);
+  }
   return "superseded";
 }
 
@@ -809,7 +920,7 @@ const REDRIVE_ATTEMPTS_KEY = "cascadeRedriveAttempts";
 
 /**
  * Stranded SUCCEEDED refunds under the re-drive cap; raw because a missing JSON
- * key must count as zero attempts. Shared with the ticker's idle probe.
+ * key must count as zero attempts.
  */
 function strandedRefundSqlWhere(updatedBefore: Date): Prisma.Sql {
   return Prisma.sql`status = 'SUCCEEDED'
@@ -861,7 +972,7 @@ async function redriveStrandedRefunds(
       amountPaise: true,
       reason: true,
       metadata: true,
-      payment: { select: { amount: true } },
+      payment: { select: { amountPaise: true } },
     },
     orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
   });
@@ -884,7 +995,7 @@ async function redriveStrandedRefunds(
               refund.paymentId,
               tx,
               refund.amountPaise,
-              refund.payment.amount,
+              refund.payment.amountPaise,
               refund.id,
             );
           },
@@ -960,16 +1071,10 @@ async function recordRedriveFailure(refund: {
   }
 }
 
-function prismaMetadataObject(metadata: unknown): Record<string, unknown> {
-  return metadata && typeof metadata === "object" && !Array.isArray(metadata)
-    ? (metadata as Record<string, unknown>)
-    : {};
-}
-
 // #779 §A — default failure reason when the gateway metadata carries none.
 const REFUND_FAILED_DEFAULT_REASON = "Gateway rejected the refund";
 
-/** FAILED refunds the payer has not heard about; shared with the ticker's idle probe. */
+/** FAILED refunds the payer has not heard about. */
 const FAILED_REFUND_NOTICE_WHERE: Prisma.RefundWhereInput = {
   status: RefundStatus.FAILED,
   failedNotifiedAt: null,
@@ -994,7 +1099,8 @@ export async function notifyFailedRefunds(): Promise<FailedRefundNotifyResult> {
   return withCronLock(
     "reconcile-pending-refunds",
     { failMode: "closed", ttlMs: LONG_JOB_TTL_MS },
-    () => notifyFailedRefundsUnlocked(),
+    ({ signal }) =>
+      notifyFailedRefundsUnlocked(10, untilAborted(startDeadline(), signal)),
   );
 }
 
@@ -1041,7 +1147,7 @@ async function notifyFailedRefundsUnlocked(
       }
       // Prefer a gateway-supplied reason carried in metadata; fall back to the
       // existing operator `reason` only as failure context, else default copy.
-      const meta = (refund.metadata ?? {}) as Record<string, unknown>;
+      const meta = refundMetadataObject(refund.metadata);
       const gatewayReason =
         typeof meta.failure_reason === "string"
           ? meta.failure_reason
@@ -1051,6 +1157,15 @@ async function notifyFailedRefundsUnlocked(
       const failureReason =
         refund.failureReason ?? gatewayReason ?? REFUND_FAILED_DEFAULT_REASON;
 
+      const failedArgs = {
+        userId: refund.payment.userId,
+        paymentId: refund.paymentId,
+        amountPaise: refund.amountPaise,
+        currency: SETTLEMENT_CURRENCY,
+      };
+      const failedNotice = await prepareRefundFailedEmail(failedArgs).catch(
+        () => null,
+      );
       const staged = await prisma.$transaction(async (tx) => {
         const claim = await tx.refund.updateMany({
           where: {
@@ -1070,18 +1185,17 @@ async function notifyFailedRefundsUnlocked(
           {
             ...notificationScope(refund.payment.organizationId),
             amount: refund.amountPaise,
-            currency: refund.currency,
+            currency: SETTLEMENT_CURRENCY,
             reason: failureReason,
             dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
           },
           { tx, entityRef: `refund:${refund.id}` },
         );
-        const emails = await stageRefundFailedEmail(tx, {
-          userId: refund.payment.userId,
-          paymentId: refund.paymentId,
-          amountPaise: refund.amountPaise,
-          currency: refund.currency,
-        });
+        const emails = await stageRefundFailedEmail(
+          tx,
+          failedArgs,
+          failedNotice,
+        );
         return { bell: notice?.staged ?? null, emails };
       });
       if (!staged) continue;
@@ -1109,11 +1223,4 @@ async function notifyFailedRefundsUnlocked(
   if (failures.length > 0)
     throw new Error(`Failed refund notices: ${failures.join("; ")}`);
   return { scanned: failed.length, notified };
-}
-
-/**
- * Disconnect from database - call this when done
- */
-export async function disconnectDatabase(): Promise<void> {
-  await prisma.$disconnect();
 }

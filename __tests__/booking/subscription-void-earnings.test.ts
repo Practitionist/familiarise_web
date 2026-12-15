@@ -27,7 +27,7 @@ describe("subscription misses do not hold earnings", () => {
   it("the earnings-holding miss is an unsettled miss off a subscription", () => {
     expect(EARNINGS_HOLDING_MISS).toEqual({
       ...UNSETTLED_MISS,
-      appointment: { subscriptionId: null },
+      appointment: { mentorshipId: null },
     });
   });
 
@@ -59,10 +59,52 @@ describe("subscription misses do not hold earnings", () => {
   });
 });
 
-describe("ops overturn to VOIDED on a settled plan", () => {
+describe("ops overturn to VOIDED on a plan", () => {
   const NOW = new Date("2026-06-01T00:00:00Z");
+  const unstamp = jest.fn(async (_args: unknown) => ({ count: 1 }));
+  const unstampOrg = jest.fn(async (_args: unknown) => ({ count: 1 }));
+  // 4 sessions at 1 a week: the void leaves the second cycle undelivered.
+  const session = (completionStatus: string, day: number) => ({
+    startsAt: new Date(Date.UTC(2026, 4, day, 10)),
+    endsAt: new Date(Date.UTC(2026, 4, day, 11)),
+    completionStatus,
+    isTentative: false,
+    deletedAt: null,
+  });
   function txFor(planStatus: string) {
     return {
+      // The plan's advisory lock, taken before the void re-reads its sessions.
+      $executeRaw: async () => 1,
+      appointment: {
+        findUnique: async () => ({
+          payments: [{ id: "pay-1" }],
+          mentorship: {
+            status: planStatus,
+            sessionsTotal: 4,
+            sessionsPerWeek: 1,
+            sessionsRefunded: 0,
+            schedulingPeriodStartsAt: new Date("2026-04-24T00:00:00Z"),
+            schedulingTimezone: "UTC",
+            planEndsAt: null,
+            mentorshipPlan: {
+              totalSessions: 4,
+              sessionsPerWeek: 1,
+              durationInMonths: 1,
+            },
+          },
+          occurrences: [session("COMPLETED", 1), session("VOIDED", 8)],
+        }),
+      },
+      // One tenured payee, so the re-dated tranche takes no new-expert days.
+      expertEarnings: {
+        updateMany: unstamp,
+        findMany: async () => [{ expertProfileId: "cp-1" }],
+        findFirst: async () => ({ createdAt: new Date("2020-01-01") }),
+        aggregate: async () => ({
+          _sum: { expertSharePaise: 9e9, refundedSharePaise: 0 },
+        }),
+      },
+      organizationEarnings: { updateMany: unstampOrg },
       appointmentOccurrence: {
         findUnique: async () => ({
           id: "occ-1",
@@ -75,7 +117,7 @@ describe("ops overturn to VOIDED on a settled plan", () => {
           seatsSettledAt: null,
           deletedAt: null,
           isTentative: false,
-          appointment: { classId: null, subscription: { status: planStatus } },
+          appointment: { classId: null, mentorship: { status: planStatus } },
         }),
         findMany: async () => [],
         updateManyAndReturn: async () => [
@@ -99,4 +141,32 @@ describe("ops overturn to VOIDED on a settled plan", () => {
       ).rejects.toMatchObject({ code: "PLAN_SETTLED" });
     },
   );
+
+  it("un-stamps the tranche and the organisation earning a live plan's voided session un-delivers, and dates the first from the session left", async () => {
+    await setSessionOutcome(txFor("APPROVED"), {
+      occurrenceId: "occ-1",
+      outcome: "PLATFORM_OUTAGE",
+      actorUserId: "ops-1",
+      now: NOW,
+    });
+    expect(unstamp).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        paymentId: { in: ["pay-1"] },
+        cycleOrdinal: { gt: 0 },
+        holdUntilAt: { not: null },
+      }),
+      data: { holdUntilAt: null },
+    });
+    expect(unstamp).toHaveBeenCalledWith({
+      where: expect.objectContaining({ cycleOrdinal: { in: [0] } }),
+      data: { holdUntilAt: new Date(Date.UTC(2026, 4, 8, 11)) },
+    });
+    expect(unstampOrg).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        paymentId: { in: ["pay-1"] },
+        holdUntilAt: { not: null },
+      }),
+      data: { holdUntilAt: null },
+    });
+  });
 });

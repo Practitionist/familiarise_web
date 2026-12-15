@@ -45,6 +45,7 @@ jest.mock("../../app/api/webhooks/razorpay-dispatch", () => ({
 
 const paymentsFetch = jest.fn();
 const ordersFetch = jest.fn();
+const ordersFetchPayments = jest.fn();
 const withRazorpaySdkTimeout = jest.fn((_op: string, call: () => unknown) =>
   call(),
 );
@@ -54,7 +55,10 @@ jest.mock("../../lib/payments/core/razorpay", () => ({
   },
   getRazorpayClient: () => ({
     payments: { fetch: (...a: unknown[]) => paymentsFetch(...a) },
-    orders: { fetch: (...a: unknown[]) => ordersFetch(...a) },
+    orders: {
+      fetch: (...a: unknown[]) => ordersFetch(...a),
+      fetchPayments: (...a: unknown[]) => ordersFetchPayments(...a),
+    },
   }),
   withRazorpaySdkTimeout: (op: string, call: () => unknown) =>
     withRazorpaySdkTimeout(op, call),
@@ -104,11 +108,18 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
+jest.mock("@sentry/nextjs", () => ({
+  ...jest.requireActual("@sentry/nextjs"),
+  captureException: jest.fn(),
+}));
+
+import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { POST } from "../../app/api/checkout/verify-signature/route";
 import { GET as verifyGet } from "../../app/api/checkout/verify/route";
 import { applyRateLimit } from "../../lib/rate-limit";
+import { CaptureLockBusyError } from "../../lib/payments/webhooks/capture-lock";
 
 const SECRET = "test_secret";
 const ORDER_ID = "order_ABC123";
@@ -152,6 +163,7 @@ beforeEach(() => {
     amount: 250000,
     currency: "INR",
     status: "captured",
+    created_at: 1_764_000_000,
     notes: { appointmentType: "CONSULTATION" },
   });
 });
@@ -181,7 +193,14 @@ describe("verify-signature drives the canonical pipeline", () => {
       orderId: ORDER_ID,
       notes: { appointmentType: "CONSULTATION" },
       amountPaise: 250000,
+      // Read fresh here, so the booking rail does not read the refunds again.
+      refundedAtGatewayPaise: 0,
+      currency: "INR",
       gatewayPaymentId: PAY_ID,
+      captureTime: {
+        kind: "payment_started",
+        at: new Date(1_764_000_000 * 1000),
+      },
     });
   });
 
@@ -237,6 +256,41 @@ describe("the race, both directions", () => {
   });
 });
 
+describe("a capture that fails inside the pipeline", () => {
+  it("does not report another door holding the order's capture lock", async () => {
+    findUnique.mockResolvedValue(pendingPayment());
+    routeCapturedPayment.mockRejectedValueOnce(
+      new CaptureLockBusyError(ORDER_ID),
+    );
+
+    await POST(signedRequest());
+    await flushAfter();
+
+    expect(routeCapturedPayment).toHaveBeenCalledTimes(1);
+    expect(Sentry.captureException).not.toHaveBeenCalled();
+  });
+
+  it("reports a lock timeout from a later statement", async () => {
+    findUnique.mockResolvedValue(pendingPayment());
+    const rowLockTimeout = Object.assign(
+      new Error("canceling statement due to lock timeout"),
+      {
+        name: "DriverAdapterError",
+        cause: { kind: "postgres", code: "55P03", originalCode: "55P03" },
+      },
+    );
+    routeCapturedPayment.mockRejectedValueOnce(rowLockTimeout);
+
+    await POST(signedRequest());
+    await flushAfter();
+
+    expect(Sentry.captureException).toHaveBeenCalledWith(
+      rowLockTimeout,
+      expect.anything(),
+    );
+  });
+});
+
 describe("capture state is verified, not assumed", () => {
   it("refuses to run the pipeline on an authorized-but-uncaptured payment", async () => {
     // With a non-zero auto-capture delay on the account, the modal handler
@@ -260,6 +314,25 @@ describe("capture state is verified, not assumed", () => {
 
     expect(routeCapturedPayment).not.toHaveBeenCalled();
     expect(updateMany).not.toHaveBeenCalled();
+    expect(body.pendingConfirmation).toBe(true);
+  });
+
+  it("leaves a capture already refunded in part at Razorpay to the reconcile job, unconfirmed", async () => {
+    paymentsFetch.mockResolvedValue({
+      id: PAY_ID,
+      order_id: ORDER_ID,
+      amount: 250000,
+      amount_refunded: 100000,
+      currency: "INR",
+      status: "captured",
+      notes: { appointmentType: "CONSULTATION" },
+    });
+    findUnique.mockResolvedValue(pendingPayment());
+
+    const body = await (await POST(signedRequest())).json();
+    await flushAfter();
+
+    expect(routeCapturedPayment).not.toHaveBeenCalled();
     expect(body.pendingConfirmation).toBe(true);
   });
 });
@@ -383,6 +456,68 @@ describe("GET /api/checkout/verify?sync=true is budgeted and time-boxed", () => 
     expect(res.status).toBe(400);
     expect((await res.json()).retryAfter).toBeUndefined();
   });
+
+  it("hands the pipeline the order's notes when the captured payment carries none", async () => {
+    ordersFetch.mockResolvedValue({
+      status: "paid",
+      notes: { appointmentType: "CONSULTATION", userId: USER_ID },
+    });
+    // Razorpay answers an empty notes map as an array.
+    ordersFetchPayments.mockResolvedValue({
+      items: [
+        {
+          id: PAY_ID,
+          status: "captured",
+          amount: 50000,
+          notes: [],
+          created_at: 1_764_000_000,
+        },
+      ],
+    });
+
+    await verifyGet(verifyRequest());
+
+    expect(routeCapturedPayment).toHaveBeenCalledWith({
+      orderId: ORDER_ID,
+      notes: { appointmentType: "CONSULTATION", userId: USER_ID },
+      amountPaise: 50000,
+      refundedAtGatewayPaise: 0,
+      gatewayPaymentId: PAY_ID,
+      // The fetched payment carries only when it started.
+      captureTime: {
+        kind: "payment_started",
+        at: new Date(1_764_000_000 * 1000),
+      },
+    });
+  });
+
+  it.each([
+    [
+      "a capture refunded in part",
+      { status: "captured", amount_refunded: 20000 },
+    ],
+    [
+      "a capture refunded in full",
+      { status: "refunded", captured: true, amount_refunded: 50000 },
+    ],
+  ])(
+    "leaves %s at Razorpay to the reconcile job, answering keep-waiting",
+    async (_case, refunded) => {
+      ordersFetch.mockResolvedValue({
+        status: "paid",
+        notes: { appointmentType: "CONSULTATION", userId: USER_ID },
+      });
+      ordersFetchPayments.mockResolvedValue({
+        items: [{ id: PAY_ID, amount: 50000, notes: [], ...refunded }],
+      });
+
+      const res = await verifyGet(verifyRequest());
+
+      expect(routeCapturedPayment).not.toHaveBeenCalled();
+      expect(res.status).toBe(400);
+      expect((await res.json()).status).toBe("PENDING");
+    },
+  );
 });
 
 // #1775 C-2 — the 48 h allocate-or-refund clock is stamped by the single
@@ -398,7 +533,8 @@ describe("capture clock", () => {
       .split("const confirmed = recoverable")[1]
       .split("if (confirmed.count === 0)")[0];
     expect(confirm).toContain("paymentStatus: PaymentStatus.PENDING");
-    expect(confirm).toContain("capturedAt: new Date()");
+    // The CAS writes the one instant the capture also hands to its split.
+    expect(confirm).toMatch(/\bcapturedAt,/);
     // The replay short-circuit is `if (alreadyProcessed) { … }` — named once so
     // the parity check above and this guard are mutually exclusive (W1b). Slice
     // THAT block, not everything from `const recoverable =`: that span now also
@@ -418,9 +554,8 @@ describe("capture clock", () => {
   });
 });
 
-// #1775 C-8 — a trial charged at request stays PENDING at capture and is
-// stamped paid; a trial the platform already closed is refunded instead.
-describe("paid-at-request trial capture", () => {
+// A held paid trial is confirmed at capture; a trial the platform already closed is refunded instead.
+describe("paid trial capture", () => {
   const handlers = jest
     .requireActual<typeof import("fs")>("fs")
     .readFileSync(`${process.cwd()}/lib/payments/webhooks/handlers.ts`, "utf8");
@@ -428,19 +563,19 @@ describe("paid-at-request trial capture", () => {
     .split("if (metadata.trialId) {")[1]
     .split("const confirmResult = await confirmExistingAppointment(")[0];
 
-  it("stamps paymentId on a PENDING, uncaptured trial without moving its status", () => {
-    const stamp = arm
-      .split("const paidAtRequest =")[1]
-      .split(": { count: 0 }")[0];
-    expect(stamp).toContain("status: TrialStatus.PENDING");
-    expect(stamp).toContain("paymentId: null");
-    expect(stamp.split("data:")[1]).not.toContain("status:");
+  it("refunds a capture whose held trial session already started, before scheduling it", () => {
+    const [beforeSchedule] = arm.split("to: TrialStatus.SCHEDULED");
+    const refusal = beforeSchedule.split("if (startedHold) {")[1];
+    expect(beforeSchedule).toContain("startsAt: { lte: new Date() }");
+    expect(refusal).toContain("to: TrialStatus.CANCELLED");
+    expect(refusal).toContain("fromIn: [TrialStatus.AWAITING_PAYMENT]");
+    expect(refusal).toContain("autoRefundPendingDescription(");
+    expect(refusal).toContain("await parkCapture();");
+    expect(refusal).toContain('outcome: "captured_after_release"');
   });
 
-  it("answers captured_after_release when neither CAS matched (a CANCELLED trial)", () => {
-    const miss = arm.split(
-      "if (scheduled.count === 0 && paidAtRequest.count === 0) {",
-    )[1];
+  it("answers captured_after_release when the CAS missed (a CANCELLED trial)", () => {
+    const miss = arm.split("if (scheduled.count === 0) {")[1];
     expect(miss).toContain("if (!alreadyOurs) {");
     // A SCHEDULED trial already bound to another payment does not own this one.
     expect(miss).toContain("trial.paymentId === null");

@@ -8,8 +8,10 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { useId, type MouseEvent, type ReactNode } from "react";
 import { PageHeader } from "@/components/dashboard/PageScaffold";
+import { PanelSkeleton } from "@/components/dashboard/PanelSkeleton";
+import { PendingSwap, usePendingNav } from "@/components/dashboard/PendingNav";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/utils/tailwind";
 
@@ -41,12 +43,21 @@ export interface SettingsLayoutProps {
   children: ReactNode;
 }
 
+/** The pending key for the hub root, which has no section of its own. */
+const HUB_KEY = "settings-hub";
+
 function isActive(section: SettingsNavSection, pathname: string) {
   return pathname === section.href || pathname.startsWith(`${section.href}/`);
 }
 
 /** Settings sections stay in a grouped hub; individual forms use back navigation. */
-function SectionList({ groups }: Readonly<{ groups: SettingsNavGroup[] }>) {
+function SectionList({
+  groups,
+  onNavClick,
+}: Readonly<{
+  groups: SettingsNavGroup[];
+  onNavClick: (key: string) => (event: MouseEvent<HTMLAnchorElement>) => void;
+}>) {
   return (
     <div className="space-y-6">
       {groups.map((group) => (
@@ -61,6 +72,7 @@ function SectionList({ groups }: Readonly<{ groups: SettingsNavGroup[] }>) {
                 <li key={section.key}>
                   <Link
                     href={section.href}
+                    onClick={onNavClick(section.key)}
                     className="flex min-h-12 items-center gap-3 px-4 py-3 text-sm transition-colors hover:bg-muted/50"
                   >
                     {Icon && (
@@ -94,7 +106,11 @@ function SectionList({ groups }: Readonly<{ groups: SettingsNavGroup[] }>) {
   );
 }
 
-/** One URL per settings form, with a grouped hub and a full-width detail page. */
+/**
+ * One URL per settings form, with a grouped hub and a full-width detail page.
+ * A click on a section or the back link shows its page header and a skeleton at
+ * once; the navigation and the server render are unchanged.
+ */
 export function SettingsLayout({
   title,
   description,
@@ -109,18 +125,24 @@ export function SettingsLayout({
       sections: g.sections.filter((s) => s.show !== false),
     }))
     .filter((g) => g.sections.length > 0);
-  const active = visible
+  const current = visible
     .flatMap((g) => g.sections)
     .find((s) => isActive(s, pathname));
+  const { shownKey, isPending, onNavClick } = usePendingNav(
+    current?.key ?? HUB_KEY,
+  );
+  const shown = visible
+    .flatMap((g) => g.sections)
+    .find((s) => s.key === shownKey);
 
-  if (!active) {
+  // The hub page renders nothing, so its loading fallback must not show under the hub.
+  if (!shown) {
     return (
       <div className="max-w-3xl">
         <PageHeader title={title} description={description} />
         <nav aria-label={`${title} sections`}>
-          <SectionList groups={visible} />
+          <SectionList groups={visible} onNavClick={onNavClick} />
         </nav>
-        {children}
       </div>
     );
   }
@@ -129,16 +151,22 @@ export function SettingsLayout({
     <div className="max-w-3xl">
       <Link
         href={basePath}
+        onClick={onNavClick(HUB_KEY)}
         className="mb-3 inline-flex items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
       >
         <ChevronLeft className="h-4 w-4" aria-hidden />
         {title}
       </Link>
       <PageHeader
-        title={active.label}
-        description={active.description ?? description}
+        title={shown.label}
+        description={shown.description ?? description}
       />
-      {children}
+      <PendingSwap
+        isPending={isPending}
+        fallback={<PanelSkeleton variant="form" />}
+      >
+        {children}
+      </PendingSwap>
     </div>
   );
 }
@@ -154,6 +182,8 @@ export interface SettingsSaveBarProps {
   isDirty?: boolean;
   saveLabel?: string;
   resetLabel?: string;
+  /** Why the form cannot save yet; disables Save and is shown beside it. */
+  saveBlockedReason?: string | null;
 }
 
 /** Reset + Save for a settings form; place it inside the `<form>`. */
@@ -163,7 +193,9 @@ export function SettingsSaveBar({
   isDirty,
   saveLabel = "Save changes",
   resetLabel = "Reset",
+  saveBlockedReason,
 }: Readonly<SettingsSaveBarProps>) {
+  const blockedId = useId();
   if (isDirty === false) return null;
   const tracked = isDirty === true;
   return (
@@ -174,12 +206,21 @@ export function SettingsSaveBar({
           "sticky bottom-0 z-10 rounded-lg border border-border bg-background/95 p-3 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-background/80",
       )}
     >
-      {tracked && (
+      {tracked && !saveBlockedReason && (
         <p
           className="text-sm text-muted-foreground sm:mr-auto"
           aria-live="polite"
         >
           You have unsaved changes
+        </p>
+      )}
+      {saveBlockedReason && (
+        <p
+          id={blockedId}
+          className="text-sm text-muted-foreground sm:mr-auto"
+          aria-live="polite"
+        >
+          {saveBlockedReason}
         </p>
       )}
       <Button
@@ -194,7 +235,8 @@ export function SettingsSaveBar({
       <Button
         type="submit"
         className="w-full sm:w-auto sm:min-w-[160px]"
-        disabled={isSaving}
+        disabled={isSaving || Boolean(saveBlockedReason)}
+        aria-describedby={saveBlockedReason ? blockedId : undefined}
       >
         {isSaving && (
           <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />

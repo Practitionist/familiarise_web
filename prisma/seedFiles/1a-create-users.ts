@@ -4,20 +4,20 @@ import {
   AdminProfile,
   BudgetPreference,
   CareerStage,
-  ConsultantProfile,
-  ConsultantVerificationStatus,
-  ConsulteeProfile,
+  ExpertProfile,
+  ExpertVerificationStatus,
+  LearnerProfile,
   Gender,
   Prisma,
   ScheduleType,
   OfferingFormat,
   StaffProfile,
   User,
-  UserRole,
+  PlatformRole,
 } from "@prisma/client";
 import prisma from "../../lib/prisma";
 import {
-  sanitizePhone,
+  seedPhone,
   sanitizeString,
   generateDateOfBirth,
   generateBio,
@@ -29,6 +29,7 @@ import {
   generateCountry,
   generateCity,
   generateCompanyName,
+  calendarDay,
 } from "./utils";
 import {
   config,
@@ -37,7 +38,10 @@ import {
   DEFAULT_SEED_PASSWORD,
   requireSeedOperatorPassword,
 } from "./config";
-import { buildSeedOperatorTwoFactorRow } from "./seed-two-factor";
+import {
+  seedOperatorEnrolmentUpdate,
+  isSeedTotpOperatorEmail,
+} from "./seed-two-factor";
 import {
   QA_OPERATOR_DOMAIN,
   isQaOperatorEmail,
@@ -48,8 +52,8 @@ const RAW_SEED_PASSWORD = process.env.SEED_PASSWORD?.trim();
 const SEED_PASSWORD = RAW_SEED_PASSWORD || DEFAULT_SEED_PASSWORD;
 
 export type UserWithProfiles = User & {
-  consultantProfile?: ConsultantProfile | null;
-  consulteeProfile?: ConsulteeProfile | null;
+  expertProfile?: ExpertProfile | null;
+  learnerProfile?: LearnerProfile | null;
   staffProfile?: StaffProfile | null;
   adminProfile?: AdminProfile | null;
 };
@@ -61,6 +65,15 @@ const NUM_CONSULTEES = config.volumes.users.consultees;
 const NUM_STAFF = config.withStaff ? config.volumes.users.staff : 0;
 const NUM_ADMINS = config.withStaff ? config.volumes.users.admins : 0;
 const NUM_USERS = NUM_CONSULTANTS + NUM_CONSULTEES + NUM_STAFF + NUM_ADMINS;
+
+/** Which profile a seeded user gets; the platform role follows from it. */
+type SeedUserKind = "EXPERT" | "LEARNER" | "STAFF" | "ADMIN";
+const SEED_PLATFORM_ROLE: Record<SeedUserKind, PlatformRole> = {
+  EXPERT: "USER",
+  LEARNER: "USER",
+  STAFF: "STAFF",
+  ADMIN: "ADMIN",
+};
 /** Per role, how many of the first seeded users are always onboarded. */
 const QA_ACCOUNTS_PER_ROLE = 3;
 
@@ -347,7 +360,7 @@ const domains = [
 
 async function createDomainsSubdomainsTags() {
   for (const domain of domains) {
-    const createdDomain = await prisma.domain.create({
+    const createdDomain = await prisma.expertiseDomain.create({
       data: {
         name: domain.name,
         subDomains: {
@@ -364,7 +377,7 @@ async function createDomainsSubdomainsTags() {
 
 async function createConsultantProfileData() {
   // Get all domains with their subdomains and tags
-  const allDomains = await prisma.domain.findMany({
+  const allDomains = await prisma.expertiseDomain.findMany({
     include: {
       subDomains: true,
       tags: true,
@@ -410,11 +423,11 @@ async function createConsultantProfileData() {
       : faker.datatype.boolean({ probability: 0.2 });
 
   // Verification status should be consistent with isVerified
-  const verificationStatus: ConsultantVerificationStatus = isVerified
-    ? ConsultantVerificationStatus.VERIFIED
-    : faker.helpers.arrayElement<ConsultantVerificationStatus>([
-        ConsultantVerificationStatus.PENDING_VERIFICATION,
-        ConsultantVerificationStatus.UNDER_REVIEW,
+  const verificationStatus: ExpertVerificationStatus = isVerified
+    ? ExpertVerificationStatus.VERIFIED
+    : faker.helpers.arrayElement<ExpertVerificationStatus>([
+        ExpertVerificationStatus.PENDING_VERIFICATION,
+        ExpertVerificationStatus.UNDER_REVIEW,
       ]);
 
   return {
@@ -453,7 +466,7 @@ async function createConsultantProfileData() {
     profileCompletionPercentage,
     isVerified,
     verificationStatus,
-    // `totalMenteesHelped` is deliberately NOT set here. It used to be
+    // `learnersHelpedCount` is deliberately NOT set here. It used to be
     // `experience * faker.number.int({min:5,max:20})`, which made every
     // consultant's public "mentees helped" a random integer frozen at seed
     // time. It is now DERIVED from delivered sessions by
@@ -511,7 +524,7 @@ function createStaffProfileData() {
 function createAdminProfileData(_adminIndex: number): {
   notes: string | null;
 } {
-  // AdminLevel enum was dropped — all admins are full ADMIN via UserRole.ADMIN.
+  // AdminLevel enum was dropped — all admins are full ADMIN via PlatformRole.ADMIN.
   // STAFF vs ADMIN differentiation lives on User.role, not AdminProfile.
   return {
     notes: faker.datatype.boolean({ probability: 0.3 })
@@ -563,15 +576,17 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
     );
   }
 
+  const operatorEmails: string[] = [];
   for (let i = 0; i < NUM_USERS; i++) {
     // Determine user role based on index. Overrunning the per-role budget
     // throws rather than falling through to a privileged role.
-    let userRole: UserRole;
+    // The seed kind picks the profile; personas are never a platform role.
+    let userRole: SeedUserKind;
     if (consultantIndex < NUM_CONSULTANTS) {
-      userRole = "CONSULTANT";
+      userRole = "EXPERT";
       consultantIndex++;
     } else if (consulteeIndex < NUM_CONSULTEES) {
-      userRole = "CONSULTEE";
+      userRole = "LEARNER";
       consulteeIndex++;
     } else if (staffIndex < NUM_STAFF) {
       userRole = "STAFF";
@@ -588,11 +603,10 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
     }
 
     const roleOrdinal = {
-      CONSULTANT: consultantIndex,
-      CONSULTEE: consulteeIndex,
+      EXPERT: consultantIndex,
+      LEARNER: consulteeIndex,
       STAFF: staffIndex,
       ADMIN: adminIndex,
-      ORG_WORKSPACE: 0,
     }[userRole];
 
     try {
@@ -602,6 +616,9 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
         userRole === "ADMIN" || userRole === "STAFF"
           ? `qa-${userRole.toLowerCase()}-${roleOrdinal}@${QA_OPERATOR_DOMAIN}`
           : generatedEmail;
+      if (userRole === "ADMIN" || userRole === "STAFF") {
+        operatorEmails.push(email);
+      }
       const country = generateCountry();
       const city = generateCity(country);
       const gender = faker.helpers.arrayElement(GENDERS);
@@ -611,7 +628,7 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
         email,
         emailVerified: true,
         image: sanitizeString(faker.image.avatar()),
-        phone: sanitizePhone(faker.phone.number()),
+        phone: seedPhone(),
         address: sanitizeString(faker.location.streetAddress()),
         onlineStatus: faker.datatype.boolean(),
         // #1775 — the QA logins are read in one zone, so a preview's clocks
@@ -624,7 +641,7 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
         // a coin flip here hid whole dashboards behind onboarding on every reset.
         onboardingCompleted:
           roleOrdinal <= QA_ACCOUNTS_PER_ROLE || faker.datatype.boolean(),
-        role: userRole,
+        role: SEED_PLATFORM_ROLE[userRole],
 
         // New fields for enhanced user
         dateOfBirth: faker.datatype.boolean({ probability: 0.8 })
@@ -651,23 +668,20 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
         notificationPreferences: {
           create: {
             allNotifications: faker.datatype.boolean(),
-            mentions: faker.datatype.boolean(),
-            directMessages: faker.datatype.boolean(),
-            updates: faker.datatype.boolean(),
           },
         },
       };
 
       // Add role-specific profile
-      if (userRole === "CONSULTANT") {
+      if (userRole === "EXPERT") {
         const consultantData = await createConsultantProfileData();
         // Remove the domainName property before passing to Prisma
         const { domainName, ...consultantProfileData } = consultantData;
-        userData.consultantProfile = {
+        userData.expertProfile = {
           create: consultantProfileData,
         };
-      } else if (userRole === "CONSULTEE") {
-        userData.consulteeProfile = {
+      } else if (userRole === "LEARNER") {
+        userData.learnerProfile = {
           create: createConsulteeProfileData(),
         };
       } else if (userRole === "STAFF") {
@@ -685,34 +699,12 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
       const user = await prisma.user.create({
         data: userData,
         include: {
-          consultantProfile: true,
-          consulteeProfile: true,
+          expertProfile: true,
+          learnerProfile: true,
           staffProfile: true,
           adminProfile: true,
         },
       });
-
-      // Sync the denormalized User.*ProfileId columns the session layer
-      // reads (BetterAuth additionalFields). Runtime onboarding sets these;
-      // the seed previously left them null — every seeded session then
-      // carried an undefined profile id, which (pre-guard) dropped
-      // ownership filters in routes that fed it straight into a Prisma
-      // where clause.
-      await prisma.user.update({
-        where: { id: user.id },
-        data: {
-          consultantProfileId: user.consultantProfile?.id ?? null,
-          consulteeProfileId: user.consulteeProfile?.id ?? null,
-          staffProfileId: user.staffProfile?.id ?? null,
-          adminProfileId: user.adminProfile?.id ?? null,
-        },
-      });
-      // Keep the in-memory object consistent with the row — downstream seed
-      // files receive this `user` and would otherwise read stale nulls.
-      user.consultantProfileId = user.consultantProfile?.id ?? null;
-      user.consulteeProfileId = user.consulteeProfile?.id ?? null;
-      user.staffProfileId = user.staffProfile?.id ?? null;
-      user.adminProfileId = user.adminProfile?.id ?? null;
 
       await prisma.account.create({
         data: {
@@ -727,8 +719,8 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
       });
 
       // For consultees, add a WorkExperience or Education record at User level
-      if (userRole === "CONSULTEE") {
-        const consulteeStage = user.consulteeProfile?.careerStage;
+      if (userRole === "LEARNER") {
+        const consulteeStage = user.learnerProfile?.careerStage;
         if (consulteeStage === "STUDENT") {
           await prisma.education.create({
             data: {
@@ -758,7 +750,7 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
               company: generateCompanyName(),
               title: sanitizeString(faker.person.jobTitle()),
               isCurrent: true,
-              startDate: faker.date.past({ years: 3 }),
+              startDate: calendarDay(faker.date.past({ years: 3 })),
             },
           });
         }
@@ -773,18 +765,15 @@ export async function createUsers(): Promise<UserWithProfiles[]> {
     }
   }
 
-  // QA operators stay unenrolled: off production they sign in without TOTP.
-  const operators = users.filter(
-    (u) =>
-      (u.role === "STAFF" || u.role === "ADMIN") && !isQaOperatorEmail(u.email),
-  );
-  await Promise.all(
-    operators.map(async (operator) =>
-      prisma.twoFactor.create({
-        data: await buildSeedOperatorTwoFactorRow(operator.id, operator.email),
-      }),
-    ),
-  );
+  // Every TOTP operator, new or left by an earlier seed, gets the seed-derived
+  // secret; the exempt QA operators stay unenrolled.
+  const operators = await prisma.user.findMany({
+    where: { email: { in: operatorEmails.filter(isSeedTotpOperatorEmail) } },
+    select: { id: true, email: true },
+  });
+  for (const operator of operators) {
+    await prisma.user.update(await seedOperatorEnrolmentUpdate(operator));
+  }
 
   console.log(`Created ${users.length} users successfully.`);
   return users;

@@ -15,13 +15,14 @@ export const OwnTicketCaseSchema: z.ZodType<OwnTicketCase> = z.object({
   topic: z.enum(CASE_TOPICS),
   status: z.string(),
   ackDueAt: z.string().nullish(),
+  acknowledgedAt: z.string().nullish(),
   resolvedAt: z.string().nullish(),
   csatRating: z.number().nullish(),
   createdAt: z.string(),
   payment: z
     .object({
       id: z.string(),
-      amount: z.number(),
+      amountPaise: z.number(),
       currency: z.string(),
       status: z.string(),
       createdAt: z.string(),

@@ -4,7 +4,11 @@
  * Pure (no prisma client) so it is testable on its own.
  */
 
-import type { MemberRole, Prisma } from "@prisma/client";
+import type { OrgRole, Persona, Prisma } from "@prisma/client";
+import {
+  isPublicExpertProfile,
+  publicProfileFacts,
+} from "@/lib/profiles/public-profile";
 import {
   MEMBER_LIST_STATUSES,
   type MembersListQuery,
@@ -15,7 +19,7 @@ const BY_NAME = (dir: Prisma.SortOrder) => ({ user: { name: dir } });
 // A unique tiebreaker keeps pages stable when names or dates repeat.
 const ORDER: Record<
   MembersListQuery["sort"],
-  (dir: Prisma.SortOrder) => Prisma.MembershipOrderByWithRelationInput[]
+  (dir: Prisma.SortOrder) => Prisma.OrgMembershipOrderByWithRelationInput[]
 > = {
   name: (dir) => [BY_NAME(dir), { id: "asc" }],
   role: (dir) => [{ role: dir }, BY_NAME("asc"), { id: "asc" }],
@@ -24,14 +28,15 @@ const ORDER: Record<
 
 export function buildOrgMembersQuery(orgId: string, query: MembersListQuery) {
   // ERASED is server-enforced out: an absent status means every listed one.
-  const scope: Prisma.MembershipWhereInput = {
+  const scope: Prisma.OrgMembershipWhereInput = {
     organizationId: orgId,
     status: { in: query.status ?? [...MEMBER_LIST_STATUSES] },
     ...(query.departmentLabel && { departmentLabel: query.departmentLabel }),
   };
-  const where: Prisma.MembershipWhereInput = {
+  const where: Prisma.OrgMembershipWhereInput = {
     ...scope,
     ...(query.role && { role: { in: query.role } }),
+    ...(query.persona && { persona: { in: query.persona } }),
     ...(query.q && {
       user: {
         OR: [
@@ -43,8 +48,8 @@ export function buildOrgMembersQuery(orgId: string, query: MembersListQuery) {
   };
   return {
     where,
-    // The role chips count under the status filter only, so picking a role
-    // or typing a search never hides the other chips.
+    // The role and persona chips count under the status filter only, so
+    // picking a chip or typing a search never hides the other chips.
     countsWhere: scope,
     orderBy: ORDER[query.sort](query.dir),
     skip: (query.page - 1) * query.perPage,
@@ -63,11 +68,34 @@ export const MEMBER_EXPERT_SELECT = {
   publishedRatingOneToOne: true,
   publishedRatingGroup: true,
   ratedClientsOneToOne: true,
-  isVerified: true,
-} satisfies Prisma.ConsultantProfileSelect;
+  ...publicProfileFacts,
+} satisfies Prisma.ExpertProfileSelect;
+
+type MemberExpertRow = Prisma.ExpertProfileGetPayload<{
+  select: typeof MEMBER_EXPERT_SELECT;
+}>;
+
+/** The row the roster sends: whether the expert is verified, never the raw status. */
+export function memberExpertOf(profile: MemberExpertRow | null) {
+  if (!profile) return null;
+  const { verificationStatus, deletedAt, ...shown } = profile;
+  return {
+    ...shown,
+    isVerified: isPublicExpertProfile({ verificationStatus, deletedAt }),
+  };
+}
 
 export function toRoleCounts(
-  groups: { role: MemberRole; _count: { _all: number } }[],
-): Partial<Record<MemberRole, number>> {
+  groups: { role: OrgRole; _count: { _all: number } }[],
+): Partial<Record<OrgRole, number>> {
   return Object.fromEntries(groups.map((g) => [g.role, g._count._all]));
+}
+
+/** The persona chips' counts; rows with no persona are not a chip. */
+export function toPersonaCounts(
+  groups: { persona: Persona | null; _count: { _all: number } }[],
+): Partial<Record<Persona, number>> {
+  return Object.fromEntries(
+    groups.flatMap((g) => (g.persona ? [[g.persona, g._count._all]] : [])),
+  );
 }

@@ -113,7 +113,7 @@ describe("availabilityGridEtag clock folds", () => {
 
   it("changes when the subscription's occurrences move outside the window", () => {
     const base = {
-      subscriptionId: "sub-1",
+      mentorshipId: "sub-1",
       subscriptionUpdatedAt: new Date("2026-09-01T00:00:00.000Z"),
       occurrenceCount: 1,
       occurrencesUpdatedAt: new Date("2026-09-02T00:00:00.000Z"),

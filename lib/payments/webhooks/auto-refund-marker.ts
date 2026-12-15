@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client";
+import type { DisputeStatus, Prisma, RefundStatus } from "@prisma/client";
 
 /**
  * #1846 N2 — the durable marker of a capture the confirmation pipeline must
@@ -23,8 +23,19 @@ export const AUTO_REFUNDED_PREFIX = "Auto-refunded:";
  */
 export const AUTO_REFUND_STUCK_PREFIX = "Auto-refund stuck:";
 
-/** A settled replay sale: appointment-less by design, so never an orphan. */
-export const REPLAY_SALE_PREFIX = "Replay sale:";
+/** The reason of a capture that landed after its hold was released: it is refunded and never booked. */
+export const HOLD_RELEASED_NOTE = "whose hold was already released";
+
+/** The refund a capture's marker says is on its way or done, read as the checkout replay reads it; null for none. */
+export function autoRefundMoneyState(
+  description: string | null,
+): "REFUND_PENDING" | "REFUNDED" | null {
+  if (description?.startsWith(AUTO_REFUND_PENDING_PREFIX)) {
+    return "REFUND_PENDING";
+  }
+  if (description?.startsWith(AUTO_REFUNDED_PREFIX)) return "REFUNDED";
+  return null;
+}
 
 /** A settled digital product sale: appointment-less by design, so never an orphan. */
 export const DIGITAL_PRODUCT_SALE_PREFIX = "Digital product sale:";
@@ -33,24 +44,63 @@ export const DIGITAL_PRODUCT_SALE_PREFIX = "Digital product sale:";
 export const MANUAL_RECOVERY_PREFIX = "REQUIRES_MANUAL_RECOVERY:";
 
 /**
- * SUCCEEDED rows another owner settles (replay and digital product sales and every
+ * SUCCEEDED rows another owner settles (digital product sales and every
  * auto-refund marker): the orphan sweeps neither page, link nor refund them, and a HELD
  * seat on one opens no room.
  */
-export const notSettledElsewhereWhere: Prisma.PaymentWhereInput = {
-  OR: [
-    { description: null },
-    {
-      NOT: [
-        AUTO_REFUND_PENDING_PREFIX,
-        AUTO_REFUNDED_PREFIX,
-        AUTO_REFUND_STUCK_PREFIX,
-        REPLAY_SALE_PREFIX,
-        DIGITAL_PRODUCT_SALE_PREFIX,
-        MANUAL_RECOVERY_PREFIX,
-      ].map((prefix) => ({ description: { startsWith: prefix } })),
-    },
-  ],
+export const notSettledElsewhereWhere: Prisma.PaymentWhereInput =
+  descriptionWithoutPrefixes([
+    AUTO_REFUND_PENDING_PREFIX,
+    AUTO_REFUNDED_PREFIX,
+    AUTO_REFUND_STUCK_PREFIX,
+    DIGITAL_PRODUCT_SALE_PREFIX,
+    MANUAL_RECOVERY_PREFIX,
+  ]);
+
+function descriptionWithoutPrefixes(
+  prefixes: readonly string[],
+): Prisma.PaymentWhereInput {
+  return {
+    OR: [
+      { description: null },
+      {
+        NOT: prefixes.map((prefix) => ({
+          description: { startsWith: prefix },
+        })),
+      },
+    ],
+  };
+}
+
+export const REFUND_STATUSES_RETURNING_MONEY: RefundStatus[] = [
+  "PENDING",
+  "SUCCEEDED",
+];
+/** Disputes that leave the captured money with the platform. */
+const DISPUTES_KEEPING_MONEY: DisputeStatus[] = [
+  "WON",
+  "CLOSED",
+  "WARNING_CLOSED",
+];
+
+/**
+ * A capture kept for its booking: no owed-refund or auto-refund marker and no
+ * dispute that is open or lost. Partial refunds are not excluded here.
+ */
+export const keptCaptureWhere: Prisma.PaymentWhereInput = {
+  ...descriptionWithoutPrefixes([
+    AUTO_REFUND_PENDING_PREFIX,
+    AUTO_REFUNDED_PREFIX,
+    AUTO_REFUND_STUCK_PREFIX,
+  ]),
+  refundOwedKey: null,
+  disputes: { none: { status: { notIn: DISPUTES_KEEPING_MONEY } } },
+};
+
+/** A capture the recover door may still book: kept, and no refund pending or paid. */
+export const unreturnedCaptureWhere: Prisma.PaymentWhereInput = {
+  ...keptCaptureWhere,
+  refunds: { none: { status: { in: REFUND_STATUSES_RETURNING_MONEY } } },
 };
 
 /**

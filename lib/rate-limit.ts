@@ -4,7 +4,7 @@
 
 import { Ratelimit } from "@upstash/ratelimit";
 import redis from "@/lib/redis-edge";
-import { NextResponse } from "next/server";
+import { NextResponse } from "next/server.js";
 import { captureThrottled } from "@/lib/observability/throttled-capture";
 import { stampedClientIp } from "@/lib/request-ip";
 
@@ -48,11 +48,21 @@ export const gstRegisterDownloadLimiter = makeLimiter(
 );
 /** 10 per minute — admin pipeline mutations */
 export const adminMutationLimiter = makeLimiter(10, "1 m", "rl:admin-mutation");
-/** 3 per hour — POST /api/waitlist newsletter signup (IP-based) */
-export const waitlistLimiter = makeLimiter(3, "1 h", "rl:waitlist");
+/** 3 per hour — POST /api/newsletter signup (IP-based) */
+export const newsletterLimiter = makeLimiter(3, "1 h", "rl:newsletter");
+/** 30 per minute per IP — GET /api/calendar/[appointmentId], the signed .ics link */
+export const calendarLimiter = makeLimiter(30, "1 m", "rl:calendar");
 /** 3 per 24 hours — POST /api/referrals/apply */
 export const referralApplyLimiter = makeLimiter(3, "24 h", "rl:referral-apply");
-/** 1 per 24 hours per appointment — POST /api/bookings/{consultations,subscriptions}/[id]/remind */
+/** 5 per hour per user — POST /api/referrals/code/customize */
+export const referralCustomizeLimiter = makeLimiter(
+  5,
+  "1 h",
+  "rl:referral-customize",
+);
+/** 30 per hour per user — GET /api/referrals/expert-link */
+export const expertLinkLimiter = makeLimiter(30, "1 h", "rl:expert-link");
+/** 1 per 24 hours per appointment — POST /api/bookings/consultations/[id]/remind */
 export const remindLimiter = makeLimiter(1, "24 h", "rl:remind");
 /** 5 per hour — support-tickets, feedbacks, reviews, report */
 export const spamLimiter = makeLimiter(5, "1 h", "rl:spam");
@@ -60,8 +70,13 @@ export const spamLimiter = makeLimiter(5, "1 h", "rl:spam");
 export const supportTurnLimiter = makeLimiter(60, "1 h", "rl:support-turn");
 /** 20 per hour — review composer writes */
 export const reviewWriteLimiter = makeLimiter(20, "1 h", "rl:review-write");
-/** 20 per minute — POST /api/meetings/[id]/join */
-export const streamJoinLimiter = makeLimiter(20, "1 m", "rl:stream-join");
+/**
+ * 1,500 per minute per IP — POST /api/meetings/[id]/join, an abuse backstop only:
+ * 200 attendees on one NAT make about 5 calls each as a room opens. See `meetingJoinLimiter`.
+ */
+export const streamJoinLimiter = makeLimiter(1500, "1 m", "rl:stream-join");
+/** 10 per minute per user — POST /api/meetings/[id]/join (after authentication) */
+export const meetingJoinLimiter = makeLimiter(10, "1 m", "rl:meeting-join");
 /** 60 per minute — authenticated Stream reads/writes */
 export const streamApiLimiter = makeLimiter(60, "1 m", "rl:stream-api");
 /** 10 per minute per user — meeting room controls: end, extend, reopen, live */
@@ -80,8 +95,6 @@ export const streamRecordingSyncLimiter = makeLimiter(
   "5 m",
   "rl:stream-recording-sync",
 );
-/** 3 per 24 hours — POST /api/trials */
-export const trialRequestLimiter = makeLimiter(3, "24 h", "rl:trial-request");
 /** 10 per hour — POST /api/scheduling/request-for-approval */
 export const requestApprovalLimiter = makeLimiter(
   10,
@@ -100,8 +113,6 @@ export const availabilityGridLimiter = makeLimiter(
   "1 m",
   "rl:availability-grid",
 );
-/** 30 per minute per IP — GET /api/currency */
-export const currencyLimiter = makeLimiter(30, "1 m", "rl:currency");
 /** 30 per minute — GET /api/participants/{class,webinar}/[id] */
 export const participantReadLimiter = makeLimiter(30, "1 m", "rl:participants");
 /** 10 per minute — event mutations: /api/bookings/* POST/PATCH */
@@ -175,11 +186,11 @@ export const orgWalletTopUpLimiter = makeLimiter(
 );
 /** 20 per hour per org — POST /api/organizations/[orgId]/invitations */
 export const orgInviteLimiter = makeLimiter(20, "1 h", "rl:org-invite");
-/** 10 per hour per org — POST /api/organizations/[orgId]/programs/[programId]/auto-enroll */
-export const orgAutoEnrollLimiter = makeLimiter(
+/** 10 per hour per inviting user — POST /api/collaborations/{webinar,class}/[planId] */
+export const collaboratorInviteLimiter = makeLimiter(
   10,
   "1 h",
-  "rl:org-auto-enroll",
+  "rl:collab-invite",
 );
 /** 5 per minute per org — outbound webhook CRUD + secret rotation */
 export const orgWebhookLimiter = makeLimiter(5, "1 m", "rl:org-webhook");
@@ -202,6 +213,8 @@ export const inviteAcceptIpLimiter = makeLimiter(
   "rl:org-invite-accept",
 );
 export const inviteAcceptLimiter = inviteAcceptIpLimiter;
+/** 30 per minute per IP — GET /api/invitations/preview */
+export const invitePreviewLimiter = makeLimiter(30, "1 m", "rl:invite-preview");
 /** 10 per minute per IP — GET /api/referrals/code/check/[code] */
 export const referralCheckLimiter = makeLimiter(10, "1 m", "rl:referral-check");
 /** 20 per hour per admin — POST /api/admin/team/members and setup-link */

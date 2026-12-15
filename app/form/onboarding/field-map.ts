@@ -10,7 +10,7 @@ export type OnboardingStepKey =
 
 /** [owning step, on-screen label] per top-level payload field. */
 const FIELDS: Record<string, [OnboardingStepKey, string]> = {
-  // Step 0 — the account and the role.
+  // Step 0 — the account and the onboarding path.
   name: ["personal", "Full name"],
   email: ["personal", "Email"],
   phone: ["personal", "Phone number"],
@@ -23,7 +23,7 @@ const FIELDS: Record<string, [OnboardingStepKey, string]> = {
   bio: ["personal", "Short bio"],
   dateOfBirth: ["personal", "Date of birth"],
   image: ["personal", "Profile photo"],
-  role: ["personal", "How you'll use Familiarise"],
+  path: ["personal", "How you'll use Familiarise"],
   // Consultant professional profile (expertise + background tabs).
   description: ["professional", "About your expertise"],
   headline: ["professional", "Professional headline"],
@@ -60,7 +60,7 @@ export function stepKeyForField(field: string): OnboardingStepKey | null {
 }
 
 /** "Weekly hours (row 3)", never an internal key. */
-export function describeIssuePath(path: readonly (string | number)[]): string {
+export function describeIssuePath(path: readonly PropertyKey[]): string {
   const [head, ...rest] = path;
   if (typeof head !== "string") return "A field";
   const label = FIELDS[head]?.[1] ?? "A field";
@@ -69,7 +69,7 @@ export function describeIssuePath(path: readonly (string | number)[]): string {
 }
 
 export interface FieldIssue {
-  path: readonly (string | number)[];
+  path: readonly PropertyKey[];
   message: string;
 }
 

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { UserRole } from "@prisma/client";
+import { OnboardingPath } from "@prisma/client";
 import { DateOfBirthSchema } from "@/lib/compliance/age";
 import { OnboardingFormDataSchema } from "@/utils/onboarding";
 
@@ -47,7 +47,7 @@ export const ONBOARDING_DRAFT_MAX_BYTES = 64 * 1024;
  * must travel with the blob (a column could disagree with the bytes next to
  * it after a partial write, and a column would need a migration to add).
  */
-export const ONBOARDING_DRAFT_PAYLOAD_VERSION = 1;
+export const ONBOARDING_DRAFT_PAYLOAD_VERSION = 3;
 
 /** Where the marker lives inside the payload. */
 export const ONBOARDING_DRAFT_VERSION_KEY = "__v";
@@ -110,7 +110,7 @@ const DraftDateFieldsSchema = z
  *      render, so a corrupt value takes the wizard down with no way back.
  *
  * The key set is derived from `OnboardingFormDataSchema` rather than listed
- * by hand, so a field added to a role branch is draftable the moment it
+ * by hand, so a field added to a path branch is draftable the moment it
  * exists instead of being silently dropped until someone remembers this file.
  */
 function unwrapSchema(schema: z.ZodTypeAny): z.ZodTypeAny {
@@ -122,8 +122,11 @@ function unwrapSchema(schema: z.ZodTypeAny): z.ZodTypeAny {
       current = current.unwrap() as z.ZodTypeAny;
     } else if (current instanceof z.ZodDefault) {
       current = current.removeDefault() as z.ZodTypeAny;
-    } else if (current instanceof z.ZodEffects) {
-      current = current.innerType() as z.ZodTypeAny;
+    } else if (current instanceof z.ZodPipe) {
+      // A preprocess step is the pipe's input; any other transform its output.
+      current = (
+        current.in instanceof z.ZodTransform ? current.out : current.in
+      ) as z.ZodTypeAny;
     } else {
       return current;
     }
@@ -132,7 +135,7 @@ function unwrapSchema(schema: z.ZodTypeAny): z.ZodTypeAny {
 }
 
 function buildDraftPayloadShape(): Record<string, z.ZodTypeAny> {
-  // Per key: how many role branches declare it, and how many of those type it
+  // Per key: how many path branches declare it, and how many of those type it
   // as an array. A key only gets the array guard when EVERY branch declaring
   // it agrees — otherwise the guard would reject a legal value from the other
   // branch, and a draft must never lose data it could have kept.
@@ -168,7 +171,7 @@ function buildDraftPayloadShape(): Record<string, z.ZodTypeAny> {
 export const OnboardingDraftPayloadSchema = z.object(buildDraftPayloadShape());
 
 export interface OnboardingDraftSnapshot {
-  role: UserRole | null;
+  path: OnboardingPath | null;
   currentStep: number;
   payload: Record<string, unknown>;
   /** CAS base for the next save (`OnboardingDraft.version`). */
@@ -180,21 +183,10 @@ export interface OnboardingDraftSnapshot {
 }
 
 /** Wire shape of `saveOnboardingDraftAction`'s argument, validated with Zod
- *  because server-action parameters do not survive serialization typed.
- *
- *  Draft roles are narrowed to the PUBLIC flows. STAFF/ADMIN are invite-only
- *  and never render multi-step registries from this wizard; excluding them
- *  keeps the stored role forever incapable of looking like an authorization
- *  signal for a privileged surface. */
-const DraftableRoleSchema = z.union([
-  z.literal(UserRole.CONSULTANT),
-  z.literal(UserRole.CONSULTEE),
-  z.literal(UserRole.ORG_WORKSPACE),
-]);
-
+ *  because server-action parameters do not survive serialization typed. */
 export const SaveOnboardingDraftInputSchema = z
   .object({
-    role: DraftableRoleSchema.nullable(),
+    path: z.nativeEnum(OnboardingPath).nullable(),
     currentStep: z.number().int().min(0).max(ONBOARDING_DRAFT_MAX_STEP),
     payload: OnboardingDraftPayloadSchema,
     /** The version this save was based on; a stale base is a conflict. */
@@ -203,10 +195,7 @@ export const SaveOnboardingDraftInputSchema = z
   .strict();
 
 export type SaveOnboardingDraftInput = {
-  /** Static type stays the full UserRole enum because the wizard's local
-   *  state may transiently hold any role value; the runtime schema narrows
-   *  persistence to DraftableRoleSchema (the three public flows). */
-  role: UserRole | null;
+  path: OnboardingPath | null;
   currentStep: number;
   payload: Record<string, unknown>;
   baseVersion: number;
@@ -312,7 +301,7 @@ export function prepareDraftForPersist(
 
 /** Why a draft snapshot could not be persisted. */
 export type DraftRejectionReason =
-  /** Failed the wire schema — includes a role outside the three public flows. */
+  /** Failed the wire schema — includes a path outside OnboardingPath. */
   | "INVALID"
   /** Sanitized fine, but the serialized form exceeds ONBOARDING_DRAFT_MAX_BYTES. */
   | "OVER_BUDGET";

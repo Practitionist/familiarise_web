@@ -10,6 +10,7 @@ import RazorpayCheckout, {
   type ExistingRazorpayOrder,
 } from "@/app/checkout/components/RazorpayCheckout";
 import { useToast } from "@/hooks/use-toast";
+import { checkoutSuccessPath } from "@/lib/payments/pay-link-href";
 
 /**
  * #1775 P-1 — opens an order minted at approval (or trial request) in the
@@ -18,16 +19,14 @@ import { useToast } from "@/hooks/use-toast";
  */
 export function PayExistingOrder({
   order,
-  doneHref,
   description,
   needsBuyerState,
   taxContext,
 }: Readonly<{
   order: ExistingRazorpayOrder;
-  doneHref: string;
   description: string;
   needsBuyerState: boolean;
-  taxContext: { billingStateCode: string | null; isInternational: boolean };
+  taxContext: { billingStateCode: string | null };
 }>) {
   const router = useRouter();
   const { toast } = useToast();
@@ -71,11 +70,8 @@ export function PayExistingOrder({
           description={description}
           onBeforeCheckout={saveBuyerState}
           onPaymentSuccess={() => {
-            toast({
-              title: "Payment received",
-              description: "We're confirming your booking now.",
-            });
-            router.push(doneHref);
+            // The confirming step reads the capture from the server; the booking page would show the pre-capture state.
+            router.push(checkoutSuccessPath(order.orderId));
           }}
           onPaymentError={(error) => {
             toast({

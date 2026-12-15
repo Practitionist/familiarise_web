@@ -70,7 +70,8 @@ export function useSessionInfo(
   } else if (consultantUserId) {
     isHost = me === consultantUserId;
   } else {
-    isHost = session?.user?.role === "CONSULTANT";
+    // No host metadata on the call grants no host controls.
+    isHost = false;
   }
 
   const hostName = str(custom?.hostName);

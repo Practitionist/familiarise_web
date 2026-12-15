@@ -43,7 +43,7 @@ This path gives you the system shape, the role model, and just enough of the mon
 
 1. [overview](00-foundations/01-overview.md) — read the "anatomy of one booking" sequence diagram twice; it is the spine every other doc hangs detail off.
 2. [organization-types](00-foundations/02-organization-types.md) — the two booleans (`canSponsor`/`canHost`) that define every org.
-3. [roles-and-permissions](00-foundations/04-roles-and-permissions.md) — the `MemberRole` ladder that gates every API route and dashboard page.
+3. [roles-and-permissions](00-foundations/04-roles-and-permissions.md) — the `OrgRole` ladder that gates every API route and dashboard page.
 4. [money-model-overview](../finance/20-ledger/01-double-entry-model.md) — the three money rules (integer paise, balanced transactions, derived balances). You do not need the rest of the band yet.
 5. [dashboard-pages](30-programs-and-lifecycle/04-dashboard-pages.md) — what each org dashboard page shows, per role.
 6. [api-reference](50-operations/01-api-reference.md) — keep this open as a reference while you work; do not read it cover to cover.
@@ -109,7 +109,7 @@ These six docs define the primitives every other band assumes: what an organizat
 | 01  | [overview](00-foundations/01-overview.md)                             | system shape, master ER, capability model        |
 | 02  | [organization-types](00-foundations/02-organization-types.md)         | `canSponsor`/`canHost` → BUYER/HOST/HYBRID/INERT |
 | 03  | [funding-and-programs](00-foundations/03-funding-and-programs.md)     | `FundingSource` enum + program subtypes          |
-| 04  | [roles-and-permissions](00-foundations/04-roles-and-permissions.md)   | `MemberRole` ladder + every API gate             |
+| 04  | [roles-and-permissions](00-foundations/04-roles-and-permissions.md)   | `OrgRole` ladder + every API gate                |
 | 05  | [organization-lifecycle](00-foundations/05-organization-lifecycle.md) | `OrgStatus` + contract/program state machines    |
 | 06  | [scheduling-glossary](00-foundations/06-scheduling-glossary.md)       | canonical booking and scheduling terminology     |
 
@@ -188,7 +188,7 @@ This band is the on-call surface: every route, cron, alert, and go-live runbook.
 | 07  | [required-secrets](50-operations/07-required-secrets.md)                       | production and CI secret inventory                                                                               |
 | 08  | [capacity-ladder](50-operations/08-capacity-ladder.md)                         | infrastructure scaling thresholds                                                                                |
 | 09  | [load-gate-runbook](50-operations/09-load-gate-runbook.md)                     | k6 load gate verification                                                                                        |
-| 10  | [novu-console-conditions](50-operations/10-novu-console-conditions.md)         | Novu workflow step conditions                                                                                    |
+| 10  | [novu-console-conditions](50-operations/10-novu-console-conditions.md)         | where notification opt-outs are enforced (server-side; no Novu step conditions)                                  |
 | 11  | [load-test-plan](50-operations/11-load-test-plan.md)                           | staged 100 / 300 / 1,000 user load test, run only after the database split                                       |
 
 ### Scenarios — `60-scenarios-and-verdicts/`

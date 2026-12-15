@@ -1,12 +1,17 @@
 import "server-only";
 
+import { Suspense } from "react";
 import { HydrationBoundary } from "@tanstack/react-query";
 
 import {
   DashboardContent,
   DashboardHeader,
 } from "@/components/dashboard/PageScaffold";
-import { readDigitalProductLibrary } from "@/lib/data/digital-product-library";
+import { PanelSkeleton } from "@/components/dashboard/PanelSkeleton";
+import {
+  readDigitalProductLibrary,
+  readLapsedProductReviews,
+} from "@/lib/data/digital-product-library";
 import { readDocumentLibrary } from "@/lib/data/document-library";
 import { readRecordingLibrary } from "@/lib/data/recording-library";
 import {
@@ -84,11 +89,19 @@ async function LibraryPanel({
   searchParams: SearchParams;
 }>) {
   if (tab === "purchases") {
-    const products =
+    const [products, lapsedReviews] =
       owner.kind === "personal" && owner.buyerId
-        ? await readDigitalProductLibrary(owner.buyerId)
-        : [];
-    return <DigitalProductLibrary products={products} />;
+        ? await Promise.all([
+            readDigitalProductLibrary(owner.buyerId),
+            readLapsedProductReviews(owner.buyerId),
+          ])
+        : [[], []];
+    return (
+      <DigitalProductLibrary
+        products={products}
+        lapsedReviews={lapsedReviews}
+      />
+    );
   }
   const read = tab === "documents" ? readDocumentLibrary : readRecordingLibrary;
   if (owner.kind === "org") {
@@ -160,6 +173,10 @@ async function LibraryPanel({
 /**
  * The one buyer Library for every role: URL tabs (`?tab=`) that navigate, so
  * the server renders and reads only the active tab. One tab hides the bar.
+ * The header and tabs render without the panel's reads; the panel streams
+ * behind a boundary keyed by tab, and the tab bar swaps in the same fallback
+ * the instant a tab is clicked, before the server answers. The
+ * caller's access checks run before this renders, never inside the boundary.
  */
 export function LibraryPage({
   title,
@@ -176,6 +193,11 @@ export function LibraryPage({
   searchParams: SearchParams;
 }>) {
   const active = resolveLibraryTab(searchParams.tab, tabs);
+  const panel = (
+    <Suspense key={active} fallback={<PanelSkeleton />}>
+      <LibraryPanel owner={owner} tab={active} searchParams={searchParams} />
+    </Suspense>
+  );
   return (
     <>
       <DashboardHeader
@@ -183,16 +205,19 @@ export function LibraryPage({
         description={DESCRIPTION[owner.kind][active]}
       />
       <DashboardContent>
-        {tabs.length > 1 && (
+        {tabs.length > 1 ? (
           <LibraryTabNav
             title={title}
             basePath={basePath}
             tabs={tabs}
             active={active}
             carryScope={owner.kind === "org"}
-          />
+          >
+            {panel}
+          </LibraryTabNav>
+        ) : (
+          panel
         )}
-        <LibraryPanel owner={owner} tab={active} searchParams={searchParams} />
       </DashboardContent>
     </>
   );

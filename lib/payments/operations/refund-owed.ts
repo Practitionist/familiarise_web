@@ -5,7 +5,6 @@ import {
   Prisma,
   RefundStatus,
 } from "@prisma/client";
-import { z } from "zod";
 
 import prisma, { type Tx } from "@/lib/prisma";
 import {
@@ -20,16 +19,46 @@ import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import type { FundingRail } from "@/lib/payments/funding-rail";
 import { GATEWAY_NOT_FOUND } from "@/lib/payments/core/types";
 import {
+  AWAITING_FIGURE_DISPUTE_WHERE,
   REFUNDABLE_BALANCE_SELECT,
+  owedBalancePaise,
   refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
 import {
   EarningsHoldRaceError,
   HOLDABLE_EARNING_STATUSES,
-  OWED_ALREADY_HELD_PREFIX,
   placeEarningsHolds,
 } from "@/lib/payments/payouts/earnings-holds";
+import { OWED_ALREADY_HELD_PREFIX } from "./top-up-record";
+import {
+  cancelOpenPayoutsForPayment,
+  cancelOpenPayoutsForPayments,
+} from "@/lib/payments/payouts/cancel-open-payouts";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
+import { INCIDENT_REFUND_KEY_PREFIX } from "@/lib/booking/incident-keys";
+import { isSessionRefundKey } from "@/lib/booking/class-series";
+import {
+  SESSION_ALREADY_REFUNDED_MESSAGE,
+  sessionKeyAlreadyReturned,
+  sessionKeyOccurrence,
+} from "@/lib/booking/session-number-refunds";
+import { refundNamesSession } from "@/lib/booking/plan-no-show-rules";
+import { withSerializableRetry } from "@/lib/db/serializable-retry";
+import {
+  refundMetadataSchema,
+  type HandSettledOwed,
+} from "@/schemas/refund-metadata";
+import {
+  CLEARED_MARKER,
+  bumpOwedAttempt,
+  countOwedDriveFailure,
+  reportFailedSessionRefund,
+  FAILED_HAND_REFUND,
+  MAX_REFUND_OWED_ATTEMPTS,
+  nextAttempt,
+  restoreOwedOnFailedRefund,
+  rupees,
+} from "./owed-refund-failure";
 import { refundBookingPayment } from "./booking-refund";
 import {
   findDedupedRefund,
@@ -51,27 +80,8 @@ export type RefundOwedMarker = {
   attempts?: number;
 };
 
-/** Failed drives after which an operator refunds by hand. */
-export const MAX_REFUND_OWED_ATTEMPTS = 3;
-
-/**
- * The wait after the first and second failed drive before the sweep drives
- * again; with the sweep's 15-minute grace the cap pages about 5 h after the stamp.
- */
-const REFUND_OWED_BACKOFF_MS = [60 * 60_000, 4 * 60 * 60_000] as const;
-
 /** The standing ops finding for a payment whose stuck marker blocks a cancel. */
 export const REFUND_NEEDS_SUPPORT_PREFIX = "refund-needs-support:";
-
-/** Every marker column as it reads once the marker is gone. */
-const CLEARED_MARKER = {
-  refundOwedKey: null,
-  refundOwedPaise: null,
-  refundOwedReason: null,
-  refundOwedAt: null,
-  refundOwedAttempts: 0,
-  refundOwedNextAt: null,
-} as const;
 
 /**
  * A refund that settles under its marker's own key clears the marker in the
@@ -142,20 +152,6 @@ export async function refuseIfOwedAlreadySent(
   throw owedAlreadySent(paymentId, key, own);
 }
 
-/** What an operator's hand refund did to the owed refund, as its Refund row's metadata records it. */
-export const handSettledOwedSchema = z.object({
-  key: z.string(),
-  reason: z.string(),
-  /** The owed amount as stamped; null is the full remaining balance. */
-  owedPaise: z.number().nullable(),
-  settledPaise: z.number(),
-  /** Zero when the marker was cleared; otherwise what the marker still owes and retries. */
-  stillOwedPaise: z.number(),
-  /** The operator-facing summary. */
-  note: z.string(),
-});
-export type HandSettledOwed = z.infer<typeof handSettledOwedSchema>;
-
 /** How much of the owed refund a hand refund covers. */
 export type HandRefundCover =
   /** Restores everything left (the credits rail's whole restoration). */
@@ -164,8 +160,6 @@ export type HandRefundCover =
   | { kind: "amount"; handPaise: number; refundableBeforePaise: number }
   /** A partial credit return, which a full-balance credit marker cannot shrink to. */
   | { kind: "credits-part" };
-
-const rupees = (paise: number) => `₹${(paise / 100).toFixed(2)}`;
 
 /**
  * An operator's refund settles the payment's owed refund by hand, inside the
@@ -266,7 +260,7 @@ export async function settleOwedByHand(
  * leaves the marker for the next drive to read afresh.
  */
 async function assertOwedMarkerHeld(
-  tx: Pick<Tx, "payment">,
+  tx: Pick<Tx, "payment" | "dispute">,
   paymentId: string,
   owed: { key: string; amountPaise: number | null },
 ): Promise<void> {
@@ -287,19 +281,128 @@ async function assertOwedMarkerHeld(
       "OWED_MARKER_CHANGED",
     );
   }
+  // Re-read here so a figure-less verdict that commits during the drive still stops it.
+  if (await awaitsDisputeFigure(tx, paymentId)) {
+    throw new RefundValidationError(
+      `Payment ${paymentId}'s owed refund ${owed.key} waits for the amount the bank took on a dispute`,
+      OWED_AWAITS_DISPUTE_FIGURE,
+    );
+  }
+}
+
+/** The refusal of a marker drive while a dispute on its payment has no figure. */
+const OWED_AWAITS_DISPUTE_FIGURE = "OWED_AWAITS_DISPUTE_FIGURE";
+
+/** How long a drive waiting for a dispute's figure rests; the figure's arrival makes the marker due at once. */
+const DISPUTE_FIGURE_RECHECK_MS = 6 * 60 * 60_000;
+
+/** True while a dispute on the payment, settled against the platform, has no figure recorded. */
+export async function awaitsDisputeFigure(
+  db: Pick<Tx, "dispute">,
+  paymentId: string,
+): Promise<boolean> {
+  const row = await db.dispute.findFirst({
+    where: { paymentId, ...AWAITING_FIGURE_DISPUTE_WHERE },
+    select: { id: true },
+  });
+  return row !== null;
+}
+
+/**
+ * A dispute's figure was just recorded and settled: the refund owed on the
+ * payment, rested while it waited, is due for the next drive.
+ */
+export async function makeOwedRefundDue(
+  tx: Pick<Tx, "payment">,
+  paymentId: string,
+): Promise<void> {
+  await tx.payment.updateMany({
+    where: { id: paymentId, refundOwedKey: { not: null } },
+    data: { refundOwedNextAt: null },
+  });
+}
+
+/**
+ * What a drive that found nothing to refund, or a figure missing, does with
+ * its marker, decided in one transaction with the write: the marker as read
+ * (key and amount), whether a dispute still lacks its figure, and the balance
+ * are re-read there, so a figure that lands meanwhile leaves the netted
+ * remainder due instead of being rested or cleared.
+ */
+async function endEmptyDrive(
+  marker: RefundOwedMarker,
+  mode: "rest" | "settle",
+): Promise<RefundOwedOutcome> {
+  const changed: RefundOwedOutcome = { kind: "blocked", by: "marker-changed" };
+  try {
+    return await withSerializableRetry(() =>
+      prisma.$transaction(
+        async (tx): Promise<RefundOwedOutcome> => {
+          const row = await tx.payment.findUnique({
+            where: { id: marker.paymentId },
+            select: {
+              amountPaise: true,
+              refundOwedKey: true,
+              refundOwedPaise: true,
+              ...REFUNDABLE_BALANCE_SELECT,
+            },
+          });
+          if (row?.refundOwedKey !== marker.key) return { kind: "settled" };
+          const owedPaise =
+            row.refundOwedPaise === null ? null : Number(row.refundOwedPaise);
+          if (owedPaise !== marker.amountPaise) return changed;
+          const held = {
+            id: marker.paymentId,
+            refundOwedKey: marker.key,
+            refundOwedPaise: owedPaise,
+          };
+          if (await awaitsDisputeFigure(tx, marker.paymentId)) {
+            await tx.payment.updateMany({
+              where: held,
+              data: {
+                refundOwedNextAt: new Date(
+                  Date.now() + DISPUTE_FIGURE_RECHECK_MS,
+                ),
+              },
+            });
+            return { kind: "blocked", by: "dispute-figure" };
+          }
+          if (
+            mode === "rest" ||
+            refundableBalancePaise(Number(row.amountPaise), row) > 0
+          ) {
+            return changed;
+          }
+          const cleared = await tx.payment.updateMany({
+            where: held,
+            data: CLEARED_MARKER,
+          });
+          return cleared.count === 1 ? { kind: "settled" } : changed;
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      ),
+    );
+  } catch {
+    // Unread: the marker stays as it is for the next drive.
+    return mode === "rest"
+      ? { kind: "blocked", by: "dispute-figure" }
+      : changed;
+  }
 }
 
 /** What a refund rail does with the payment's owed-refund marker inside its refund transaction. */
 export type OwedMarkerInput = {
   /** An operator's refund: it settles the payment's owed refund by hand. */
   settlesOwedByHand?: boolean;
+  /** The held top-up (its event key) an operator's refund pays after any owed refund it settles first. */
+  paysTopUp?: string;
   /** A marker drive: it refunds only while this marker still holds the payment as read. */
   owedMarker?: { key: string; amountPaise: number | null };
 };
 
 /** The marker side of a refund's own transaction; what a hand refund settled, if anything. */
 export async function claimOwedMarker(
-  tx: Pick<Tx, "payment" | "refund">,
+  tx: Pick<Tx, "payment" | "refund" | "dispute">,
   paymentId: string,
   input: OwedMarkerInput,
   cover: HandRefundCover,
@@ -311,238 +414,25 @@ export async function claimOwedMarker(
     : null;
 }
 
-/** A failed hand refund's metadata: what it settled, and whether that was given back. */
-const FAILED_HAND_REFUND = z
-  .object({
-    settledOwed: handSettledOwedSchema,
-    settledOwedRestored: z.boolean().optional(),
-    settledOwedRestoredPaise: z.number().optional(),
-    settledOwedRestoredKey: z.string().optional(),
-    settledOwedResettled: z.boolean().optional(),
-  })
-  .passthrough();
-
-/** Re-reads a failed hand refund's restore takes against a marker other hand refunds keep moving. */
-const RESTORE_ATTEMPTS = 3;
-
-/** A re-stamped marker waits out the sweep's grace like a fresh one. */
-const RESTAMP_GRACE_MS = 15 * 60_000;
-
-/**
- * A hand refund that failed gives back the owed refund it settled, in the
- * transaction that failed it, capped at the refundable balance: a reduced
- * marker grows back by CAS, a cleared one is re-stamped under a new key.
- * `settledOwedRestored`, claimed by CAS on the row, makes it once-only.
- */
-export async function restoreOwedOnFailedRefund(
-  tx: Tx,
-  refundRowId: string,
-): Promise<void> {
-  const refund = await tx.refund.findUnique({
-    where: { id: refundRowId },
-    select: { paymentId: true, status: true, metadata: true, updatedAt: true },
-  });
-  if (refund?.status !== RefundStatus.FAILED) return;
-  const meta = FAILED_HAND_REFUND.safeParse(refund.metadata);
-  if (!meta.success || meta.data.settledOwedRestored) return;
-  const settled = meta.data.settledOwed;
-  // A concurrent hand refund can move the marker between the read and the
-  // CAS, so the plan is re-read against the debt as it stands now.
-  for (let attempt = 0; attempt < RESTORE_ATTEMPTS; attempt += 1) {
-    const plan = await planOwedRestore(
-      tx,
-      refund.paymentId,
-      refundRowId,
-      settled,
-    );
-    if (plan.kind === "write" && (await plan.write()).count !== 1) continue;
-    if (plan.kind === "unrestorable") {
-      await recordSystemError({
-        organizationId: null,
-        category: "PAYMENT",
-        summary: `A failed hand refund on payment ${refund.paymentId} could not give back the ${rupees(settled.settledPaise)} it settled (${settled.key}): another refund is owed or the payment is no longer live — refund by hand`,
-        err: new Error("OWED_REFUND_NOT_RESTORED"),
-        context: { refundRowId, heldKey: plan.heldKey, ...settled },
-        db: tx,
-      });
-    }
-    const restoredPaise = plan.kind === "write" ? plan.paise : 0;
-    const claimed = await tx.refund.updateMany({
-      where: {
-        id: refundRowId,
-        status: RefundStatus.FAILED,
-        updatedAt: refund.updatedAt,
-      },
-      data: {
-        metadata: {
-          ...meta.data,
-          settledOwedRestored: true,
-          settledOwedRestoredPaise: restoredPaise,
-          ...(plan.kind === "write"
-            ? { settledOwedRestoredKey: plan.key }
-            : {}),
-        } as Prisma.InputJsonValue,
-      },
-    });
-    if (claimed.count === 1) return;
-    // Another writer restored it first; roll this restore back with the transaction.
-    throw new Error(
-      `Failed hand refund ${refundRowId} was restored concurrently`,
-    );
-  }
-  throw new Error(
-    `Owed refund on payment ${refund.paymentId} kept changing while failed hand refund ${refundRowId} gave it back`,
-  );
-}
-
-type RestorePlan =
-  | {
-      kind: "write";
-      paise: number;
-      key: string;
-      write: () => Promise<{ count: number }>;
-    }
-  | { kind: "nothing" }
-  | { kind: "unrestorable"; heldKey: string | null };
-
-/** How to give back `settled` against the payment's marker as it reads now, capped at the refundable balance. */
-async function planOwedRestore(
-  tx: Tx,
-  paymentId: string,
-  refundRowId: string,
-  settled: HandSettledOwed,
-): Promise<RestorePlan> {
-  const payment = await tx.payment.findUnique({
-    where: { id: paymentId },
-    select: {
-      amount: true,
-      paymentStatus: true,
-      deletedAt: true,
-      refundOwedKey: true,
-      refundOwedPaise: true,
-      ...REFUNDABLE_BALANCE_SELECT,
-    },
-  });
-  if (!payment) return { kind: "nothing" };
-  const refundable = refundableBalancePaise(Number(payment.amount), payment);
-  const owedNow =
-    payment.refundOwedPaise === null ? null : Number(payment.refundOwedPaise);
-  if (payment.refundOwedKey === settled.key) {
-    // A full-balance marker (null) already owes everything that is left.
-    if (owedNow === null) return { kind: "nothing" };
-    const paise = Math.max(
-      0,
-      Math.min(owedNow + settled.settledPaise, refundable) - owedNow,
-    );
-    if (paise === 0) return { kind: "nothing" };
-    return {
-      kind: "write",
-      paise,
-      key: settled.key,
-      write: () =>
-        tx.payment.updateMany({
-          where: {
-            id: paymentId,
-            refundOwedKey: settled.key,
-            refundOwedPaise: owedNow,
-          },
-          data: { refundOwedPaise: owedNow + paise },
-        }),
-    };
-  }
-  // A marker is only ever stamped on a live SUCCEEDED payment.
-  const stampable =
-    payment.paymentStatus === PaymentStatus.SUCCEEDED &&
-    payment.deletedAt === null;
-  if (payment.refundOwedKey !== null || !stampable) {
-    return { kind: "unrestorable", heldKey: payment.refundOwedKey };
-  }
-  const paise = Math.max(0, Math.min(settled.settledPaise, refundable));
-  if (paise === 0) return { kind: "nothing" };
-  const key = `${settled.key}:restored:${refundRowId}`;
-  const now = new Date();
-  return {
-    kind: "write",
-    paise,
-    key,
-    write: () =>
-      tx.payment.updateMany({
-        where: {
-          id: paymentId,
-          refundOwedKey: null,
-          paymentStatus: PaymentStatus.SUCCEEDED,
-          deletedAt: null,
-        },
-        data: {
-          refundOwedKey: key,
-          refundOwedPaise: paise,
-          refundOwedReason: settled.reason,
-          refundOwedAt: now,
-          refundOwedAttempts: 0,
-          refundOwedNextAt: new Date(now.getTime() + RESTAMP_GRACE_MS),
-        },
-      }),
-  };
-}
-
 /**
  * Moves a refund to FAILED through the caller's CAS and, in the same
  * transaction, gives back the owed refund it settled by hand and counts the
- * failed drive when it was the marker's own refund.
+ * failed drive when it was the marker's own refund. `afterAnswer`: its door was
+ * already answered PENDING, so a session unit's own refund is left to a person.
  */
 export function failRefund(
   refundRowId: string,
   fail: (tx: Tx) => Promise<{ count: number }>,
+  opts: { afterAnswer?: boolean } = {},
 ): Promise<{ count: number }> {
   return prisma.$transaction(async (tx) => {
     const moved = await fail(tx);
     if (moved.count === 1) {
       await restoreOwedOnFailedRefund(tx, refundRowId);
       await countOwedDriveFailure(tx, refundRowId);
+      if (opts.afterAnswer) await reportFailedSessionRefund(tx, refundRowId);
     }
     return moved;
-  });
-}
-
-/**
- * A marker's own refund confirmed FAILED (a refusal, or reconcile failing an
- * ambiguous answer) is one failed drive: counted by CAS in the failing
- * transaction, so a gateway that keeps answering ambiguously still reaches
- * the needs-human cap.
- */
-export async function countOwedDriveFailure(
-  tx: Tx,
-  refundRowId: string,
-): Promise<void> {
-  const refund = await tx.refund.findUnique({
-    where: { id: refundRowId },
-    select: { paymentId: true, dedupeKey: true },
-  });
-  if (!refund?.dedupeKey) return;
-  const payment = await tx.payment.findUnique({
-    where: { id: refund.paymentId },
-    select: { refundOwedKey: true, refundOwedAttempts: true },
-  });
-  if (!payment || payment.refundOwedKey !== refund.dedupeKey) return;
-  const attempts = payment.refundOwedAttempts;
-  const bumped = await bumpOwedAttempt(tx, {
-    paymentId: refund.paymentId,
-    key: refund.dedupeKey,
-    attempts,
-    permanent: false,
-  });
-  if (!bumped.counted || !bumped.stuck) return;
-  await recordSystemError({
-    organizationId: null,
-    category: "PAYMENT",
-    summary: `Refund owed on payment ${refund.paymentId} failed ${bumped.next} times — refund by hand`,
-    err: new Error("OWED_REFUND_ATTEMPTS_SPENT"),
-    context: {
-      paymentId: refund.paymentId,
-      key: refund.dedupeKey,
-      refundRowId,
-    },
-    db: tx,
   });
 }
 
@@ -774,15 +664,37 @@ export async function recordRefundNeedsSupport(
   });
 }
 
+/** Why a payout was cancelled when a marker landed on a payment it had batched. */
+const OWED_REFUND_PAYOUT_CANCEL =
+  "Cancelled: a refund is owed on a linked payment";
+
 /**
  * Stamps one marker on the caller's transaction. The first writer wins: a
  * payment that already owes a refund keeps its marker and this returns false.
+ * A stamp cancels the unsent payouts that batched the payment's earnings, in
+ * the same transaction; the earnings return to READY for the next batch.
  */
 export async function stampRefundOwed(
-  tx: Pick<Tx, "payment">,
+  tx: Tx,
   marker: RefundOwedMarker,
 ): Promise<boolean> {
   if (marker.amountPaise !== null && marker.amountPaise <= 0) return false;
+  // A class session owed under one occurrence's key is never stamped again under another's: the payment row is
+  // locked first, so a racing reservation either is seen here or meets this lock.
+  if (sessionKeyOccurrence(marker.key, marker.paymentId)) {
+    await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ${marker.paymentId} FOR UPDATE`;
+    if (
+      await sessionKeyAlreadyReturned(tx, {
+        paymentId: marker.paymentId,
+        key: marker.key,
+      })
+    ) {
+      throw new RefundValidationError(
+        SESSION_ALREADY_REFUNDED_MESSAGE,
+        "SESSION_ALREADY_REFUNDED",
+      );
+    }
+  }
   const { count } = await tx.payment.updateMany({
     where: { id: marker.paymentId, ...STAMPABLE },
     data: {
@@ -794,7 +706,52 @@ export async function stampRefundOwed(
       refundOwedNextAt: null,
     },
   });
-  return count === 1;
+  if (count !== 1) return false;
+  await cancelOpenPayoutsForPayment(
+    tx,
+    marker.paymentId,
+    OWED_REFUND_PAYOUT_CANCEL,
+  );
+  return true;
+}
+
+/**
+ * A dispute decided against the platform returned `returnedPaise` through the
+ * bank, so a refund this payment already owes comes off by it: reduced by CAS
+ * on the marker's key and amount, cleared when nothing is left. A marker
+ * stamped while the figure was unknown was stamped whole, so it is netted too;
+ * a credit restoration carries no amount and an incident's refund is its own
+ * obligation, so both are left alone. Answers the part of `returnedPaise` no
+ * marker absorbed.
+ */
+export async function netOwedOfDisputeReturn(
+  tx: Pick<Tx, "payment">,
+  paymentId: string,
+  returnedPaise: number,
+): Promise<number> {
+  if (returnedPaise <= 0) return 0;
+  const row = await tx.payment.findUnique({
+    where: { id: paymentId },
+    select: { refundOwedKey: true, refundOwedPaise: true },
+  });
+  if (
+    !row?.refundOwedKey ||
+    row.refundOwedPaise === null ||
+    row.refundOwedKey.startsWith(INCIDENT_REFUND_KEY_PREFIX)
+  ) {
+    return returnedPaise;
+  }
+  const owedPaise = Number(row.refundOwedPaise);
+  const leftPaise = owedPaise - returnedPaise;
+  const netted = await tx.payment.updateMany({
+    where: {
+      id: paymentId,
+      refundOwedKey: row.refundOwedKey,
+      refundOwedPaise: owedPaise,
+    },
+    data: leftPaise > 0 ? { refundOwedPaise: leftPaise } : CLEARED_MARKER,
+  });
+  return netted.count === 1 ? Math.max(0, -leftPaise) : returnedPaise;
 }
 
 /** A door's refund that another door's owed refund already held: the door added nothing. */
@@ -871,7 +828,7 @@ async function holdForHandTopUp(
   owedPaise: number,
 ): Promise<void> {
   const where = { paymentId, status: { in: TOP_UP_HOLDABLE } };
-  const consultant = await tx.consultantEarnings.findMany({
+  const consultant = await tx.expertEarnings.findMany({
     where,
     select: { id: true },
   });
@@ -921,7 +878,7 @@ async function topUpOwedPaise(
   if (held.paise === null) return 0;
   const payment = await tx.payment.findUnique({
     where: { id: marker.paymentId },
-    select: { amount: true, ...REFUNDABLE_BALANCE_SELECT },
+    select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
   });
   if (!payment) return 0;
   // A holding refund already sent (or in flight) is in the balance; never subtract it twice.
@@ -933,7 +890,7 @@ async function topUpOwedPaise(
     select: { id: true },
   });
   const left =
-    refundableBalancePaise(Number(payment.amount), payment) -
+    owedBalancePaise(Number(payment.amountPaise), payment) -
     (sent ? 0 : held.paise);
   return Math.max(0, Math.min(marker.amountPaise ?? left, left));
 }
@@ -1006,21 +963,23 @@ export async function heldInsteadOf(
 
 /**
  * Stamps many markers in one statement, so a whole roster costs one round trip
- * inside the caller's transaction instead of one per seat.
+ * inside the caller's transaction instead of one per seat. `ANY` uses the id index
+ * and `::text` matches each row, whether the id column is text or uuid. The unsent payouts
+ * that batched any of these payments' earnings are cancelled in one more pass.
  */
-export function stampRefundsOwed(
-  tx: Pick<Tx, "$executeRaw">,
+export async function stampRefundsOwed(
+  tx: Tx,
   markers: readonly RefundOwedMarker[],
 ): Promise<number> {
   const due = markers.filter(
     (m) => m.amountPaise === null || m.amountPaise > 0,
   );
-  if (due.length === 0) return Promise.resolve(0);
+  if (due.length === 0) return 0;
   const ids = due.map((m) => m.paymentId);
   const keys = due.map((m) => m.key);
   const owed = due.map((m) => m.amountPaise);
   const reasons = due.map((m) => m.reason);
-  return tx.$executeRaw(Prisma.sql`
+  const stamped = await tx.$executeRaw(Prisma.sql`
     UPDATE "Payment" AS p
     SET "refundOwedKey" = v.key,
         "refundOwedPaise" = v.owed,
@@ -1031,10 +990,15 @@ export function stampRefundsOwed(
         "updatedAt" = now()
     FROM unnest(${ids}::text[], ${keys}::text[], ${owed}::bigint[], ${reasons}::text[])
       AS v(id, key, owed, reason)
-    WHERE p."id" = v.id
+    WHERE p."id" = ANY(${ids}) AND p."id"::text = v.id
       AND p."refundOwedKey" IS NULL
       AND p."paymentStatus" = 'SUCCEEDED'
       AND p."deletedAt" IS NULL`);
+  // A payment in the roster that lost its stamp already carries another door's marker.
+  if (stamped > 0) {
+    await cancelOpenPayoutsForPayments(tx, ids, OWED_REFUND_PAYOUT_CANCEL);
+  }
+  return stamped;
 }
 
 export type RefundOwedOutcome =
@@ -1044,8 +1008,15 @@ export type RefundOwedOutcome =
   | { kind: "replayed"; refund: DrivenRefund }
   /** Nothing is left to refund, or an operator's hand refund settled it; the marker is cleared. */
   | { kind: "settled" }
-  /** A live dispute owns the payment, or a hand refund just reduced the marker; it waits for the next drive. */
-  | { kind: "blocked" }
+  /** It waits: a live dispute owns the payment, a settled one has no figure yet, or the marker or its balance moved since the drive read it. */
+  | {
+      kind: "blocked";
+      by:
+        | "dispute"
+        | "dispute-figure"
+        | "marker-changed"
+        | "session-refund-pending";
+    }
   /** Kept for the sweep; `stuck` once the attempt budget is spent, `permanent` when no retry can succeed. */
   | { kind: "failed"; error: unknown; stuck: boolean; permanent: boolean };
 
@@ -1065,42 +1036,65 @@ export async function driveRefundOwed(
   marker: RefundOwedMarker,
   opts: { initiatedByUserId?: string | null } = {},
 ): Promise<RefundOwedOutcome> {
+  // The marker's amount is a cap the drive may lower, so a replay matches on the payment.
+  const replayed = async (): Promise<RefundOwedOutcome | null> => {
+    const prior = await findDedupedRefund(marker.key, {
+      paymentId: marker.paymentId,
+    });
+    if (!prior) return null;
+    if (prior.status !== "PENDING") await clearRefundOwed(marker);
+    return {
+      kind: "replayed",
+      refund: {
+        refundId: prior.refundId,
+        amountRefundedPaise: prior.amountRefundedPaise,
+        status: prior.status,
+      },
+    };
+  };
   try {
-    const prior = await findDedupedRefund(marker.key);
-    if (prior) {
-      if (prior.status !== "PENDING") await clearRefundOwed(marker);
-      return {
-        kind: "replayed",
-        refund: {
-          refundId: prior.refundId,
-          amountRefundedPaise: prior.amountRefundedPaise,
-          status: prior.status,
-        },
-      };
+    const prior = await replayed();
+    if (prior) return prior;
+    if (await awaitsDisputeFigure(prisma, marker.paymentId)) {
+      return endEmptyDrive(marker, "rest");
     }
-    const refund = await refundUpToBalance(marker, opts);
-    if (refund === null) {
-      await clearRefundOwed(marker);
-      return { kind: "settled" };
-    }
+    const due = await sessionShareDue(marker);
+    if (typeof due !== "number" && due !== null) return due;
+    const refund = await refundUpToBalance(
+      marker,
+      opts,
+      due === null ? marker.amountPaise : due,
+    );
+    if (refund === null) return endEmptyDrive(marker, "settle");
     if (refund.status !== "PENDING") await clearRefundOwed(marker);
     return { kind: "refunded", refund };
   } catch (error) {
     if (error instanceof RefundValidationError) {
-      if (error.code === "ALREADY_FULLY_REFUNDED") {
-        await clearRefundOwed(marker);
-        return { kind: "settled" };
+      // Nothing is owed on a price-free seat or a payment already made whole.
+      if (
+        error.code === "ALREADY_FULLY_REFUNDED" ||
+        error.code === "PRICE_FREE_PAYMENT"
+      ) {
+        return endEmptyDrive(marker, "settle");
       }
       if (error.code === "REFUND_BLOCKED_BY_DISPUTE")
-        return { kind: "blocked" };
+        return { kind: "blocked", by: "dispute" };
+      if (error.code === OWED_AWAITS_DISPUTE_FIGURE)
+        return endEmptyDrive(marker, "rest");
       // An operator's hand refund cleared the marker, or reduced it for the next drive.
       if (error.code === "OWED_MARKER_SETTLED") return { kind: "settled" };
-      if (error.code === "OWED_MARKER_CHANGED") return { kind: "blocked" };
+      if (error.code === "OWED_MARKER_CHANGED")
+        return { kind: "blocked", by: "marker-changed" };
+      // A racing drive clamped the cap and spent the key first: its refund is this marker's.
+      if (error.code === "IDEMPOTENCY_KEY_REUSED") {
+        const winner = await readOrNull(replayed);
+        if (winner) return winner;
+      }
     }
     // The drive's own refund is still PENDING (an ambiguous gateway answer, or
     // a settle that failed after the gateway took it): reconcile settles it by
     // lookup, so the drive spends no attempt on it.
-    const inFlight = await pendingReservation(marker.key);
+    const inFlight = await pendingReservation(marker);
     if (inFlight) return { kind: "refunded", refund: inFlight };
     // The gateway has no such payment: retrying only adds FAILED refund rows.
     const permanent =
@@ -1131,6 +1125,104 @@ export async function driveRefundOwed(
   }
 }
 
+/** How long a session-share marker rests while another refund naming its session is in flight. */
+const SESSION_REFUND_RECHECK_MS = 60 * 60_000;
+
+/** The session a plan's late expert-absent marker pays for: an `expert-absent:` key with an amount. */
+function sessionShareOf(marker: RefundOwedMarker): string | null {
+  if (marker.amountPaise === null) return null;
+  return /^expert-absent:([^:]+):pay:/.exec(marker.key)?.[1] ?? null;
+}
+
+/** The hand-settlement facts a refund row records against the owed marker it settled. */
+const HAND_SETTLEMENT = refundMetadataSchema.pick({
+  settledOwed: true,
+  settledOwedRestoredKey: true,
+  settledOwedRestoredPaise: true,
+  settledOwedResettled: true,
+});
+
+/**
+ * What a refund already took off this marker's stored amount by hand settlement: its own
+ * `settledOwed`, or its give-back taken again under the key it was restored to. Pure.
+ */
+export function takenOffMarkerPaise(
+  metadata: unknown,
+  markerKey: string,
+): number {
+  const meta = HAND_SETTLEMENT.safeParse(metadata ?? {});
+  if (!meta.success) return 0;
+  const { settledOwed, settledOwedResettled, settledOwedRestoredKey } =
+    meta.data;
+  if (settledOwed?.key === markerKey) return settledOwed.settledPaise;
+  return settledOwedResettled && settledOwedRestoredKey === markerKey
+    ? (meta.data.settledOwedRestoredPaise ?? 0)
+    : 0;
+}
+
+/**
+ * A plan session's late expert-absent marker: it waits while another refund naming the session
+ * is in flight, then answers what the session still lacks, or clears the marker when nothing is.
+ * Null for any other marker.
+ */
+async function sessionShareDue(
+  marker: RefundOwedMarker,
+): Promise<number | null | RefundOwedOutcome> {
+  const occurrenceId = sessionShareOf(marker);
+  if (occurrenceId === null || marker.amountPaise === null) return null;
+  const named = (
+    await prisma.refund.findMany({
+      where: {
+        paymentId: marker.paymentId,
+        dedupeKey: { not: marker.key },
+        status: { in: [RefundStatus.PENDING, RefundStatus.SUCCEEDED] },
+      },
+      select: {
+        dedupeKey: true,
+        status: true,
+        amountPaise: true,
+        metadata: true,
+      },
+    })
+  ).filter(
+    (r) => !!r.dedupeKey && refundNamesSession(r.dedupeKey, occurrenceId),
+  );
+  const held = {
+    id: marker.paymentId,
+    refundOwedKey: marker.key,
+    refundOwedPaise: marker.amountPaise,
+  };
+  if (named.some((r) => r.status === RefundStatus.PENDING)) {
+    await prisma.payment.updateMany({
+      where: held,
+      data: {
+        refundOwedNextAt: new Date(Date.now() + SESSION_REFUND_RECHECK_MS),
+      },
+    });
+    return { kind: "blocked", by: "session-refund-pending" };
+  }
+  // The stored amount is what is still owed after hand settlements; a refund by name is netted only for what it did not take off it.
+  const due =
+    marker.amountPaise -
+    named.reduce(
+      (sum, r) =>
+        sum +
+        Math.max(
+          0,
+          Number(r.amountPaise) - takenOffMarkerPaise(r.metadata, marker.key),
+        ),
+      0,
+    );
+  if (due > 0) return due;
+  const cleared = await prisma.payment.updateMany({
+    where: held,
+    data: CLEARED_MARKER,
+  });
+  return cleared.count === 1
+    ? { kind: "settled" }
+    : { kind: "blocked", by: "marker-changed" };
+}
+
 /** A read the never-throwing drive can lose: a failure reads as nothing found. */
 async function readOrNull<T>(read: () => Promise<T>): Promise<T | null> {
   try {
@@ -1140,15 +1232,22 @@ async function readOrNull<T>(read: () => Promise<T>): Promise<T | null> {
   }
 }
 
-/** The drive's own refund under the marker's key while it is still PENDING, else null. */
-async function pendingReservation(key: string): Promise<DrivenRefund | null> {
+/** The drive's own refund under the marker's key, on the marker's payment, while it is still PENDING, else null. */
+async function pendingReservation(
+  marker: Pick<RefundOwedMarker, "key" | "paymentId">,
+): Promise<DrivenRefund | null> {
   const row = await readOrNull(() =>
     prisma.refund.findUnique({
-      where: { dedupeKey: key },
-      select: { id: true, amountPaise: true, status: true },
+      where: { dedupeKey: marker.key },
+      select: { id: true, paymentId: true, amountPaise: true, status: true },
     }),
   );
-  if (row?.status !== RefundStatus.PENDING) return null;
+  // An incident key names no payment, so a row under it may belong to another payment.
+  if (
+    row?.status !== RefundStatus.PENDING ||
+    row.paymentId !== marker.paymentId
+  )
+    return null;
   return {
     refundId: row.id,
     amountRefundedPaise: Number(row.amountPaise),
@@ -1164,6 +1263,8 @@ async function pendingReservation(key: string): Promise<DrivenRefund | null> {
 async function refundUpToBalance(
   marker: RefundOwedMarker,
   opts: { initiatedByUserId?: string | null },
+  /** Less than the marker when a session-share marker was partly paid by name; the marker as stored still guards the refund. */
+  amountPaise: number | null = marker.amountPaise,
 ): Promise<DrivenRefund | null> {
   const refundOnce = (amountPaise: number | null) =>
     refundBookingPayment({
@@ -1174,12 +1275,14 @@ async function refundUpToBalance(
       owedMarker: { key: marker.key, amountPaise: marker.amountPaise },
       reason: marker.reason,
       initiatedByUserId: opts.initiatedByUserId ?? null,
+      // One session's refund never ends the seat, however it is sent.
+      ...(isSessionRefundKey(marker.key) ? { keepSeat: true } : {}),
     });
   try {
-    return await refundOnce(marker.amountPaise);
+    return await refundOnce(amountPaise);
   } catch (error) {
     if (
-      marker.amountPaise === null ||
+      amountPaise === null ||
       !(error instanceof RefundValidationError) ||
       error.code !== "AMOUNT_EXCEEDS_REFUNDABLE"
     ) {
@@ -1187,7 +1290,7 @@ async function refundUpToBalance(
     }
     const refundable = await refundablePaiseOf(marker.paymentId);
     if (refundable <= 0) return null;
-    return refundOnce(Math.min(marker.amountPaise, refundable));
+    return refundOnce(Math.min(amountPaise, refundable));
   }
 }
 
@@ -1195,9 +1298,9 @@ async function refundUpToBalance(
 async function refundablePaiseOf(paymentId: string): Promise<number> {
   const row = await prisma.payment.findUnique({
     where: { id: paymentId },
-    select: { amount: true, ...REFUNDABLE_BALANCE_SELECT },
+    select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
   });
-  return row ? refundableBalancePaise(Number(row.amount), row) : 0;
+  return row ? refundableBalancePaise(Number(row.amountPaise), row) : 0;
 }
 
 /** Clears the marker by CAS on its key; a lost clear is re-settled by the sweep's replay. */
@@ -1229,6 +1332,7 @@ async function countFailedAttempt(
   const { counted, stuck } = await bumpOwedAttempt(prisma, {
     paymentId: marker.paymentId,
     key: marker.key,
+    owedPaise: marker.amountPaise,
     attempts,
     permanent,
   }).catch(() => ({ counted: false, ...nextAttempt(attempts, permanent) }));
@@ -1250,45 +1354,4 @@ async function countFailedAttempt(
     });
   }
   return stuck;
-}
-
-/**
- * One failed drive, by CAS on the marker's key and the attempt count read,
- * with the sweep's next drive scheduled; a permanent failure spends the budget.
- */
-async function bumpOwedAttempt(
-  db: Pick<Tx, "payment">,
-  args: {
-    paymentId: string;
-    key: string;
-    attempts: number;
-    permanent: boolean;
-  },
-): Promise<{ counted: boolean; stuck: boolean; next: number }> {
-  const { next, stuck } = nextAttempt(args.attempts, args.permanent);
-  const { count } = await db.payment.updateMany({
-    where: {
-      id: args.paymentId,
-      refundOwedKey: args.key,
-      refundOwedAttempts: args.attempts,
-    },
-    data: {
-      refundOwedAttempts: next,
-      refundOwedNextAt: stuck
-        ? null
-        : new Date(Date.now() + REFUND_OWED_BACKOFF_MS[next - 1]),
-    },
-  });
-  return { counted: count === 1, stuck, next };
-}
-
-/** The attempt count after one more failed drive, and whether it spends the budget. */
-function nextAttempt(
-  attempts: number,
-  permanent: boolean,
-): { next: number; stuck: boolean } {
-  const next = permanent
-    ? Math.max(attempts + 1, MAX_REFUND_OWED_ATTEMPTS)
-    : attempts + 1;
-  return { next, stuck: next >= MAX_REFUND_OWED_ATTEMPTS };
 }

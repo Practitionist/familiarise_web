@@ -1,10 +1,10 @@
 import prisma, { type Tx } from "@/lib/prisma";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
-import { goHref } from "@/lib/dashboard/go";
-import { stageReferralBonusEmail } from "@/lib/email/senders/money";
-import { notifyRefereeWelcomeBonus } from "@/lib/novu/service";
-import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
-import { getAppUrl } from "@/lib/url";
+import {
+  flushNotificationsAfter,
+  type StagedNotificationBundle,
+} from "@/lib/novu/stage-then-attempt";
+import { stageReferralReward } from "./referral-notify";
 import { Prisma as PrismaNamespace } from "@prisma/client";
 import type { ReferralCode, Referral, ReferralCredit } from "@prisma/client";
 import { sumPaise } from "@/lib/payments/utils/money";
@@ -14,39 +14,32 @@ import {
   readReferralProgramConfig,
 } from "./program-config";
 import { refundInitiatedByBuyer } from "./refund-cause";
+import { isDisposableEmail, normaliseEmail } from "./email-signals";
+import type { ReferralRequestSignals } from "./signal-hash";
 
 // #780 — bare model types still say bigint; the extended client returns number
 export type ReferralCodeRow = Omit<
   ReferralCode,
-  "referrerReward" | "refereeReward" | "totalEarned" | "yearRewardPaise"
+  "totalEarnedPaise" | "yearRewardPaise"
 > & {
-  referrerReward: number | null;
-  refereeReward: number | null;
-  totalEarned: number;
+  totalEarnedPaise: number;
   yearRewardPaise: number;
 };
 export type ReferralRow = Omit<
   Referral,
-  "referrerRewardAmount" | "refereeRewardAmount"
+  "referrerRewardAmountPaise" | "refereeRewardAmountPaise"
 > & {
-  referrerRewardAmount: number | null;
-  refereeRewardAmount: number | null;
+  referrerRewardAmountPaise: number | null;
+  refereeRewardAmountPaise: number | null;
 };
 export type ReferralCreditRow = Omit<
   ReferralCredit,
-  "amount" | "usedAmount" | "remainingAmount"
+  "amountPaise" | "usedAmountPaise" | "remainingAmountPaise"
 > & {
-  amount: number;
-  usedAmount: number;
-  remainingAmount: number;
+  amountPaise: number;
+  usedAmountPaise: number;
+  remainingAmountPaise: number;
 };
-
-// Constants
-// #880 conservative launch: ₹300 each (the referrer reward ramps to ₹500 once
-// unit economics are validated). Role-weighting and the consultant commission
-// waiver arrive in later phases; these are the flat launch baselines.
-const DEFAULT_REFERRER_REWARD = 30000; // ₹300 in paise
-const DEFAULT_REFEREE_REWARD = 30000; // ₹300 in paise
 
 /**
  * Creates or returns an existing referral code for a user.
@@ -68,14 +61,7 @@ export async function createReferralCode(
   const code = await generateUniqueCode(user?.name);
 
   try {
-    return await prisma.referralCode.create({
-      data: {
-        userId,
-        code,
-        referrerReward: DEFAULT_REFERRER_REWARD,
-        refereeReward: DEFAULT_REFEREE_REWARD,
-      },
-    });
+    return await prisma.referralCode.create({ data: { userId, code } });
   } catch (error) {
     // FIX #596: Handle race condition — concurrent first-use requests
     // can both pass the findUnique check, then one fails on unique constraint.
@@ -104,12 +90,7 @@ export async function createReferralCode(
       if (isCodeConflict) {
         const retryCode = await generateUniqueCode(user?.name);
         return prisma.referralCode.create({
-          data: {
-            userId,
-            code: retryCode,
-            referrerReward: DEFAULT_REFERRER_REWARD,
-            refereeReward: DEFAULT_REFEREE_REWARD,
-          },
+          data: { userId, code: retryCode },
         });
       }
     }
@@ -179,17 +160,19 @@ export async function validateReferralCode(
 
 /**
  * Applies a referral code to a new account: no prior paid booking, created inside the
- * qualify window, programme live. Serializable so concurrent applies cannot pass the cap.
+ * qualify window, programme live, not the referrer's own mailbox, not a disposable one.
+ * Serializable so concurrent applies cannot pass the cap.
  */
 export async function applyReferralCode(
   newUserId: string,
   code: string,
+  signals: ReferralRequestSignals = { ipHash: null, userAgent: null },
 ): Promise<ReferralRow | null> {
-  let referrerUserId: string | null = null;
-  let welcomeBonusPaise = 0;
+  let notices: StagedNotificationBundle = {};
 
-  const ref = await withSerializableRetry(() =>
-    prisma.$transaction(
+  const ref = await withSerializableRetry(() => {
+    notices = {};
+    return prisma.$transaction(
       async (tx) => {
         const referralCode = await validateReferralCode(code, tx);
         if (!referralCode || referralCode.userId === newUserId) return null;
@@ -205,9 +188,20 @@ export async function applyReferralCode(
         );
         const user = await tx.user.findUnique({
           where: { id: newUserId },
-          select: { createdAt: true },
+          select: { createdAt: true, email: true },
         });
         if (!user || user.createdAt < windowStart) return null;
+        if (isDisposableEmail(user.email)) return null;
+        const referrer = await tx.user.findUnique({
+          where: { id: referralCode.userId },
+          select: { name: true, email: true },
+        });
+        if (
+          !referrer ||
+          normaliseEmail(referrer.email) === normaliseEmail(user.email)
+        ) {
+          return null;
+        }
         const priorPaid = await tx.payment.count({
           where: {
             userId: newUserId,
@@ -223,17 +217,15 @@ export async function applyReferralCode(
         });
         if (existingReferral) return null;
 
-        referrerUserId = referralCode.userId;
-        welcomeBonusPaise =
-          referralCode.refereeReward ?? DEFAULT_REFEREE_REWARD;
-
         const created = await tx.referral.create({
           data: {
             referralCodeId: referralCode.id,
             referredUserId: newUserId,
             status: "SIGNED_UP",
-            referrerRewardAmount: cfg.referrerRewardPaise,
+            referrerRewardAmountPaise: cfg.referrerRewardPaise,
             configVersion: cfg.version,
+            ipHash: signals.ipHash,
+            userAgent: signals.userAgent,
           },
         });
 
@@ -241,76 +233,26 @@ export async function applyReferralCode(
           where: { id: referralCode.id },
           data: { totalReferrals: { increment: 1 } },
         });
+        // The welcome notice states checkout's real cap, the programme's discount maximum.
+        if (cfg.discountBps > 0 && cfg.discountMaxPaise > 0) {
+          notices = await stageReferralReward(tx, {
+            kind: "WELCOME_BONUS",
+            userId: newUserId,
+            referralId: created.id,
+            counterpartyName: referrer.name || "Your friend",
+            amountPaise: cfg.discountMaxPaise,
+          });
+        }
         return created;
       },
       {
         isolationLevel: "Serializable",
         timeout: 10000,
       },
-    ),
-  );
+    );
+  });
 
-  if (ref && referrerUserId && welcomeBonusPaise > 0) {
-    try {
-      const referrerUser = prisma.user?.findUnique
-        ? await prisma.user
-            .findUnique({
-              where: { id: referrerUserId },
-              select: { name: true },
-            })
-            .catch(() => null)
-        : null;
-      const referrerName = referrerUser?.name || "Your friend";
-      const dashboardUrl = `${getAppUrl()}${goHref("client", "payments")}`;
-      const [welcomeBell, welcomeEmails] = await Promise.all([
-        notifyRefereeWelcomeBonus(
-          newUserId,
-          {
-            referrerName,
-            bonusAmountPaise: welcomeBonusPaise,
-            currency: "INR",
-            dashboardUrl,
-          },
-          { deferAttempt: true },
-        ).catch((err) => {
-          console.error(
-            "[referrals] Failed to stage referee welcome bonus bell:",
-            err,
-          );
-          return null;
-        }),
-        stageReferralBonusEmail(prisma, {
-          userId: newUserId,
-          referralId: ref.id,
-          kind: "WELCOME_BONUS",
-          counterpartyName: referrerName,
-          amountPaise: welcomeBonusPaise,
-          currency: "INR",
-          dashboardUrl,
-        }).catch((err) => {
-          console.error(
-            "[referrals] Failed to stage referee welcome bonus email:",
-            err,
-          );
-          return [];
-        }),
-      ]);
-      await flushNotificationsAfter(
-        {
-          bells: [welcomeBell?.staged],
-          emails: [
-            {
-              list: welcomeEmails,
-              emailType: "REFERRAL_WELCOME_BONUS",
-            },
-          ],
-        },
-        "referral.welcome_bonus",
-      );
-    } catch {
-      // Best-effort post-commit notification staging; never blocks signup referral application.
-    }
-  }
+  if (ref) await flushNotificationsAfter(notices, "referral.welcome_bonus");
 
   return ref;
 }
@@ -322,9 +264,8 @@ export function spendableCreditsWhere(
 ): PrismaNamespace.ReferralCreditWhereInput {
   return {
     userId,
-    currency: "INR",
     state: "VESTED",
-    remainingAmount: { gt: 0 },
+    remainingAmountPaise: { gt: 0 },
     OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
   };
 }
@@ -344,9 +285,38 @@ export async function getUserCredits(
     orderBy: { expiresAt: "asc" },
   });
 
-  const totalAvailable = credits.reduce((sum, c) => sum + c.remainingAmount, 0);
+  const totalAvailable = credits.reduce(
+    (sum, c) => sum + c.remainingAmountPaise,
+    0,
+  );
 
   return { totalAvailable, credits };
+}
+
+/**
+ * Credit the buyer's own unpaid orders hold that releasing them would make
+ * spendable again: usage on a credit that is vested, INR, unreversed and unexpired.
+ */
+export async function releasableHeldCreditsPaise(
+  db: Pick<Tx, "referralCreditUsage">,
+  userId: string,
+  paymentIds: string[],
+  now: Date = new Date(),
+): Promise<number> {
+  if (paymentIds.length === 0) return 0;
+  const held = await db.referralCreditUsage.aggregate({
+    where: {
+      paymentId: { in: paymentIds },
+      credit: {
+        userId,
+        state: "VESTED",
+        reversedAt: null,
+        OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+      },
+    },
+    _sum: { amountPaise: true },
+  });
+  return sumPaise(held._sum.amountPaise);
 }
 
 /**
@@ -407,19 +377,19 @@ export async function applyCreditsToPayment(
   for (const credit of credits) {
     if (remainingToPay <= 0) break;
 
-    const useAmount = Math.min(credit.remainingAmount, remainingToPay);
+    const useAmount = Math.min(credit.remainingAmountPaise, remainingToPay);
 
     const drawn = await tx.referralCredit.updateMany({
       where: {
         id: credit.id,
         state: "VESTED",
-        remainingAmount: { gte: useAmount },
+        remainingAmountPaise: { gte: useAmount },
         OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
       },
       data: {
-        usedAmount: { increment: useAmount },
-        remainingAmount: { decrement: useAmount },
-        ...(credit.remainingAmount - useAmount === 0 && { usedAt: now }),
+        usedAmountPaise: { increment: useAmount },
+        remainingAmountPaise: { decrement: useAmount },
+        ...(credit.remainingAmountPaise - useAmount === 0 && { usedAt: now }),
       },
     });
     if (drawn.count !== 1) {
@@ -436,8 +406,8 @@ export async function applyCreditsToPayment(
       data: {
         creditId: credit.id,
         paymentId,
-        amount: useAmount,
-        originalAmount: useAmount,
+        amountPaise: useAmount,
+        originalAmountPaise: useAmount,
       },
     });
     firstUsageId ??= usage.id;
@@ -479,9 +449,9 @@ const restorableCredit = {
     state: true,
     vestedAt: true,
     userId: true,
-    currency: true,
     source: true,
     configVersion: true,
+    reversedAt: true,
   },
 } as const;
 
@@ -491,9 +461,9 @@ type RestorableCredit = Pick<
   | "state"
   | "vestedAt"
   | "userId"
-  | "currency"
   | "source"
   | "configVersion"
+  | "reversedAt"
 >;
 
 /** True when the expert or the platform raised the refund row, not the buyer. */
@@ -542,25 +512,47 @@ async function restoreUsageToCredit(
   const key = `referral-restore:${input.usageId}:${input.restoredBefore + give}`;
   const floor = new Date(now.getTime() + SELLER_REFUND_VALIDITY_MS);
 
+  // A reversed credit stays reversed: the value lands on its non-spendable row and the liability
+  // is not raised again, so a restore can never undo an operator or chargeback reversal.
+  if (credit.reversedAt) {
+    const kept = await tx.referralCredit.updateMany({
+      where: {
+        id: creditId,
+        state: credit.state,
+        reversedAt: { not: null },
+        usedAmountPaise: { gte: give },
+      },
+      data: {
+        usedAmountPaise: { decrement: give },
+        remainingAmountPaise: { increment: give },
+      },
+    });
+    if (kept.count !== 1) throw restoreRaced(creditId);
+    return;
+  }
+
   if (credit.state === "EXPIRED") {
-    // The old row keeps its breakage and usage trail; amount and usedAmount shrink by what moved.
+    // The old row keeps its breakage and usage trail; amountPaise and usedAmountPaise shrink by what moved.
     const shrunk = await tx.referralCredit.updateMany({
-      where: { id: creditId, state: "EXPIRED", usedAmount: { gte: give } },
-      data: { amount: { decrement: give }, usedAmount: { decrement: give } },
+      where: { id: creditId, state: "EXPIRED", usedAmountPaise: { gte: give } },
+      data: {
+        amountPaise: { decrement: give },
+        usedAmountPaise: { decrement: give },
+      },
     });
     if (shrunk.count !== 1) throw restoreRaced(creditId);
     const fresh = await tx.referralCredit.create({
       data: {
         userId: credit.userId,
-        amount: give,
-        usedAmount: 0,
-        remainingAmount: give,
-        currency: credit.currency,
+        amountPaise: give,
+        usedAmountPaise: 0,
+        remainingAmountPaise: give,
         source: credit.source,
         state: "VESTED",
         vestedAt: credit.vestedAt ? now : null,
         expiresAt: floor,
         configVersion: credit.configVersion,
+        sourceCreditId: creditId,
         idempotencyKey: key,
         reason: `Restored from expired credit ${creditId} on refunded payment ${input.paymentId}`,
       },
@@ -582,8 +574,8 @@ async function restoreUsageToCredit(
   const moved = await tx.referralCredit.updateMany({
     where: { id: creditId, state: credit.state, expiresAt: credit.expiresAt },
     data: {
-      usedAmount: { decrement: give },
-      remainingAmount: { increment: give },
+      usedAmountPaise: { decrement: give },
+      remainingAmountPaise: { increment: give },
       ...(input.fullyRestored && { usedAt: null }),
       ...(extend && { expiresAt: floor }),
     },
@@ -599,16 +591,31 @@ async function restoreUsageToCredit(
   }
 }
 
+function lapsed(
+  credit: Pick<ReferralCredit, "state" | "expiresAt">,
+  now: Date,
+): boolean {
+  return (
+    credit.state === "EXPIRED" ||
+    (credit.expiresAt !== null && credit.expiresAt < now)
+  );
+}
+
 /** A lapsed credit is restored only when the expert or the platform caused the refund. */
 function restorable(
   credit: RestorableCredit,
   sellerCaused: boolean,
   now: Date,
 ): boolean {
-  const lapsed =
-    credit.state === "EXPIRED" ||
-    (credit.expiresAt !== null && credit.expiresAt < now);
-  return sellerCaused || !lapsed;
+  return sellerCaused || !lapsed(credit, now);
+}
+
+/** Whether a buyer's own cancel puts this credit back in their spendable balance. */
+export function returnsToBalanceOnBuyerCancel(
+  credit: Pick<ReferralCredit, "state" | "expiresAt" | "reversedAt">,
+  now: Date,
+): boolean {
+  return !credit.reversedAt && !lapsed(credit, now);
 }
 
 /**
@@ -670,11 +677,11 @@ export async function reverseCreditsForPayment(
   const now = new Date();
 
   for (const usage of usageRecords) {
-    if (usage.amount <= 0) continue;
+    if (usage.amountPaise <= 0) continue;
 
     // A lapsed credit stays consumed on a buyer cancel; the usage row is kept.
     if (!restorable(usage.credit, sellerCaused, now)) {
-      skippedExpired += usage.amount;
+      skippedExpired += usage.amountPaise;
       continue;
     }
 
@@ -684,16 +691,17 @@ export async function reverseCreditsForPayment(
       // Cumulative proportional approach: compute how much should have been
       // restored in total by now, then subtract what was already restored.
       const cumulativeTarget = Math.round(
-        (usage.originalAmount * cumulativeRefunded) / originalPaymentAmount!,
+        (usage.originalAmountPaise * cumulativeRefunded) /
+          originalPaymentAmount!,
       );
-      const alreadyRestored = usage.restoredAmount;
+      const alreadyRestored = usage.restoredAmountPaise;
       restoreAmount = Math.min(
         cumulativeTarget - alreadyRestored,
-        usage.amount,
+        usage.amountPaise,
       );
     } else {
       // Full refund — restore everything remaining
-      restoreAmount = usage.amount;
+      restoreAmount = usage.amountPaise;
     }
 
     if (restoreAmount <= 0) continue;
@@ -703,25 +711,25 @@ export async function reverseCreditsForPayment(
       usageId: usage.id,
       creditId: usage.creditId,
       credit: usage.credit,
-      restoredBefore: usage.restoredAmount,
+      restoredBefore: usage.restoredAmountPaise,
       give: restoreAmount,
-      fullyRestored: restoreAmount >= usage.amount,
+      fullyRestored: restoreAmount >= usage.amountPaise,
       sellerCaused,
       now,
     });
 
-    if (restoreAmount >= usage.amount) {
+    if (restoreAmount >= usage.amountPaise) {
       // Full restore — remove the usage record
       await tx.referralCreditUsage.delete({
         where: { id: usage.id },
       });
     } else {
-      // Partial restore — reduce usage amount and track cumulative restored
+      // Partial restore — reduce the usage amountPaise and track cumulative restored
       await tx.referralCreditUsage.update({
         where: { id: usage.id },
         data: {
-          amount: { decrement: restoreAmount },
-          restoredAmount: { increment: restoreAmount },
+          amountPaise: { decrement: restoreAmount },
+          restoredAmountPaise: { increment: restoreAmount },
         },
       });
     }
@@ -765,28 +773,31 @@ export async function restoreCreditsForPaymentUpTo(
   let restored = 0;
   for (const usage of usages) {
     if (left <= 0) break;
-    if (usage.amount <= 0 || !restorable(usage.credit, sellerCaused, now)) {
+    if (
+      usage.amountPaise <= 0 ||
+      !restorable(usage.credit, sellerCaused, now)
+    ) {
       continue;
     }
-    const give = Math.min(left, usage.amount);
+    const give = Math.min(left, usage.amountPaise);
     await restoreUsageToCredit(tx, {
       paymentId,
       usageId: usage.id,
       creditId: usage.creditId,
       credit: usage.credit,
-      restoredBefore: usage.restoredAmount,
+      restoredBefore: usage.restoredAmountPaise,
       give,
-      fullyRestored: give >= usage.amount,
+      fullyRestored: give >= usage.amountPaise,
       sellerCaused,
       now,
     });
-    // Kept at amount 0, never deleted: Σ originalAmount is the seat's value
+    // Kept at amountPaise 0, never deleted: Σ originalAmountPaise is the seat's value
     // for every later partial return, so it must not shrink.
     await tx.referralCreditUsage.update({
       where: { id: usage.id },
       data: {
-        amount: { decrement: give },
-        restoredAmount: { increment: give },
+        amountPaise: { decrement: give },
+        restoredAmountPaise: { increment: give },
       },
     });
     left -= give;
@@ -837,14 +848,29 @@ export async function getReferralCode(
   });
 }
 
+/** Review fields a referrer never sees about the people they referred. */
+const REVIEW_FIELDS = {
+  ipHash: true,
+  userAgent: true,
+  heldAt: true,
+  heldReason: true,
+  reviewReleasedAt: true,
+} as const;
+
+export type ReferredFriendRow = Omit<
+  ReferralRow,
+  keyof typeof REVIEW_FIELDS
+> & {
+  referredUser: { name: string; image: string | null };
+};
+
 /**
- * Gets a user's referral list (people they referred).
+ * Gets a user's referral list (people they referred). A review hold reads as QUALIFYING and a
+ * SIGNED_UP row past the qualify window as EXPIRED.
  */
 export async function getUserReferrals(
   userId: string,
-): Promise<
-  (ReferralRow & { referredUser: { name: string; image: string | null } })[]
-> {
+): Promise<ReferredFriendRow[]> {
   const referralCode = await prisma.referralCode.findUnique({
     where: { userId },
     select: { id: true },
@@ -854,6 +880,7 @@ export async function getUserReferrals(
 
   const rows = await prisma.referral.findMany({
     where: { referralCodeId: referralCode.id },
+    omit: REVIEW_FIELDS,
     include: {
       referredUser: {
         select: { name: true, image: true },
@@ -863,12 +890,15 @@ export async function getUserReferrals(
   });
 
   const cfg = await readReferralProgramConfig();
-  if (!cfg) return rows;
-  const windowCutoff = new Date(
-    Date.now() - cfg.qualifyWindowDays * 24 * 60 * 60 * 1000,
-  );
+  const windowCutoff = cfg
+    ? new Date(Date.now() - cfg.qualifyWindowDays * 24 * 60 * 60 * 1000)
+    : null;
   return rows.map((r) => {
-    const isStale = r.status === "SIGNED_UP" && r.signedUpAt < windowCutoff;
+    if (r.status === "HELD") return { ...r, status: "QUALIFYING" as const };
+    const isStale =
+      windowCutoff !== null &&
+      r.status === "SIGNED_UP" &&
+      r.signedUpAt < windowCutoff;
     return isStale ? { ...r, status: "EXPIRED" as const } : r;
   });
 }

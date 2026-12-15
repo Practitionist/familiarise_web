@@ -1,34 +1,38 @@
 /**
  * The org nav's visible item set and phone tabs for every input the builder
  * accepts. Regrouping must leave this snapshot untouched; the only documented
- * difference, Host › Collaborators, is asserted on its own.
+ * difference, Host › Collaborations (operators' view of the merged route), is
+ * asserted on its own.
  */
-import type { MemberRole } from "@prisma/client";
+import type { OrgRole, Persona } from "@prisma/client";
 
 import { buildOrganizationNav } from "@/lib/dashboard/nav/organization";
 import { flattenNav } from "@/lib/dashboard/nav/types";
 
-const ROLES: MemberRole[] = [
-  "OWNER",
-  "MAINTAINER",
-  "BILLING_ADMIN",
-  "MANAGER",
-  "EXPERT",
-  "LEARNER",
-  "SUPPORT",
+/** Each grant, labelled as the snapshot named it before the persona split. */
+const GRANTS: { label: string; role: OrgRole; persona: Persona | null }[] = [
+  { label: "OWNER", role: "OWNER", persona: null },
+  { label: "MAINTAINER", role: "MAINTAINER", persona: null },
+  { label: "BILLING_ADMIN", role: "BILLING_ADMIN", persona: null },
+  { label: "MANAGER", role: "MANAGER", persona: null },
+  { label: "EXPERT", role: "MEMBER", persona: "EXPERT" },
+  { label: "LEARNER", role: "MEMBER", persona: "LEARNER" },
+  { label: "SUPPORT", role: "SUPPORT", persona: null },
 ];
 const FLAGS = [false, true] as const;
 
-const combos = ROLES.flatMap((role) =>
+const combos = GRANTS.flatMap(({ label, role, persona }) =>
   FLAGS.flatMap((canSponsor) =>
     FLAGS.flatMap((canHost) =>
       FLAGS.flatMap((suspended) =>
         FLAGS.map((delivers) => ({
+          label,
           role,
+          persona,
           canSponsor,
           canHost,
           suspended,
-          consultantProfileId: delivers ? "cp-1" : null,
+          expertProfileId: delivers ? "cp-1" : null,
         })),
       ),
     ),
@@ -37,28 +41,34 @@ const combos = ROLES.flatMap((role) =>
 
 const key = (c: (typeof combos)[number]) =>
   [
-    c.role,
+    c.label,
     c.canSponsor ? "sponsor" : "-",
     c.canHost ? "host" : "-",
     c.suspended ? "suspended" : "active",
-    c.consultantProfileId ? "delivers" : "-",
+    c.expertProfileId ? "delivers" : "-",
   ].join(" · ");
 
-/** Collaborators split out of Catalog as its own item, behind Catalog's gate. */
-const ADDED_SINCE_SNAPSHOT = "collaborators";
+/** Operators reach the merged Collaborations route behind Catalog's gate. */
+const ADDED_SINCE_SNAPSHOT = "collaborations";
 
 it("every role × capability × suspension × profile keeps its item set", () => {
   const visible: Record<string, { paths: string[]; mobileTabs: string[] }> = {};
   let added = 0;
   for (const c of combos) {
-    const nav = buildOrganizationNav({ orgId: "org-1", ...c });
+    const { label: _label, ...input } = c;
+    const nav = buildOrganizationNav({ orgId: "org-1", ...input });
     const paths = flattenNav(nav).map((i) => i.path);
-    expect(paths.includes(ADDED_SINCE_SNAPSHOT)).toBe(
-      paths.includes("catalog"),
+    const operator = paths.includes("catalog");
+    // Operators get it with Catalog; experts already had it from My work.
+    expect(!operator || paths.includes(ADDED_SINCE_SNAPSHOT)).toBe(true);
+    if (operator) added += 1;
+    expect(paths.filter((p) => p === ADDED_SINCE_SNAPSHOT).length).toBeLessThan(
+      2,
     );
-    if (paths.includes(ADDED_SINCE_SNAPSHOT)) added += 1;
     visible[key(c)] = {
-      paths: paths.filter((p) => p !== ADDED_SINCE_SNAPSHOT).sort(),
+      paths: paths
+        .filter((p) => !(operator && p === ADDED_SINCE_SNAPSHOT))
+        .sort(),
       mobileTabs: nav.mobileTabs,
     };
   }

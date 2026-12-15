@@ -35,6 +35,7 @@ jest.mock("../../lib/payments/ledger/post", () => ({
 import {
   SEED_PAYMENT_STATUS_WEIGHTS,
   buildSeedPaymentLegs,
+  seedPaymentOutcome,
 } from "../../prisma/seedFiles/8b-create-payments";
 import { seedRefundStatus } from "../../prisma/seedFiles/11a-create-refunds";
 import { seedDisputeDueBy } from "../../prisma/seedFiles/11b-create-disputes";
@@ -59,16 +60,23 @@ describe("seeded payments", () => {
     ]);
     expect(buildSeedPaymentLegs(0, "order_2")).toEqual([]);
   });
+
+  it("an approved plan is paid by its own learner, so it never finishes unpaid", () => {
+    expect(
+      seedPaymentOutcome(
+        { mentorship: { requestedBy: { userId: "u-learner" } } },
+        "u-drawn",
+      ),
+    ).toEqual({ userId: "u-learner", paymentStatus: "SUCCEEDED" });
+    expect(seedPaymentOutcome({ mentorship: null }, "u-drawn").userId).toBe(
+      "u-drawn",
+    );
+  });
 });
 
 describe("seeded refunds and disputes", () => {
   it("refunds are SUCCEEDED on every gateway (no PENDING on a fenced one)", () => {
-    for (const gateway of [
-      "STRIPE",
-      "RAZORPAY",
-      "CARD",
-      "DODO_PAYMENTS",
-    ] as const) {
+    for (const gateway of ["STRIPE", "RAZORPAY"] as const) {
       expect(seedRefundStatus(gateway)).toBe("SUCCEEDED");
     }
   });
@@ -79,10 +87,10 @@ describe("seeded refunds and disputes", () => {
       "NEEDS_RESPONSE",
       "WARNING_NEEDS_RESPONSE",
     ] as const) {
-      const dueBy = seedDisputeDueBy(status, now);
-      expect(dueBy).not.toBeNull();
-      expect(dueBy!.getTime()).toBeGreaterThanOrEqual(now.getTime() + 30 * DAY);
-      expect(dueBy!.getTime()).toBeLessThanOrEqual(now.getTime() + 90 * DAY);
+      const dueAt = seedDisputeDueBy(status, now);
+      expect(dueAt).not.toBeNull();
+      expect(dueAt!.getTime()).toBeGreaterThanOrEqual(now.getTime() + 30 * DAY);
+      expect(dueAt!.getTime()).toBeLessThanOrEqual(now.getTime() + 90 * DAY);
     }
     for (const status of [
       "WON",
@@ -105,9 +113,9 @@ describe("seeded payouts", () => {
     );
   });
 
-  it("a COMPLETED payout's journal balances: Dr CONSULTANT_PAYABLE == Cr CASH", () => {
+  it("a COMPLETED payout's journal balances: Dr EXPERT_PAYABLE == Cr CASH", () => {
     const postings = buildSeedPayoutPostings({
-      consultantProfileId: "cprof_1",
+      expertProfileId: "cprof_1",
       amountPaise: 250_000,
     });
     const debits = postings
@@ -120,7 +128,7 @@ describe("seeded payouts", () => {
     expect(credits).toBe(250_000);
     expect(postings.map((p) => p.account.kind).sort()).toEqual([
       "CASH",
-      "CONSULTANT_PAYABLE",
+      "EXPERT_PAYABLE",
     ]);
   });
 

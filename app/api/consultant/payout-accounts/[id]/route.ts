@@ -6,6 +6,12 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import {
+  isLiveValidationReservation,
+  isValidationReservation,
+  newValidationReservation,
+} from "@/lib/payments/payouts/validation-reservation";
+import type { Prisma } from "@prisma/client";
 
 import { getSession } from "@/lib/auth-server";
 import { parseJsonRequest } from "@/lib/api/parse";
@@ -17,9 +23,17 @@ import {
 import { requireFreshSession } from "@/lib/auth/step-up";
 import {
   consultantDefaultSwitchStamp,
+  applyAwaitedAnswerIfReady,
+  awaitAccountValidation,
   consultantPayoutFreezeUrl,
   emailPayoutAccountChanged,
+  lockExpertPayoutDefault,
+  recordAccountValidation,
 } from "@/lib/payments/payouts/payout-account-change";
+import {
+  expertAccountView,
+  PAYOUT_ACCOUNT_READ,
+} from "@/lib/data/consultant-payout-setup";
 interface RouteParams {
   params: Promise<{ id: string }>;
 }
@@ -28,10 +42,11 @@ type PayoutAccountRecord = NonNullable<
   Awaited<ReturnType<typeof prisma.payoutAccount.findUnique>>
 >;
 
-// #1230 — retry the penny-drop for an unverified Razorpay account. The
-// creation-time validation can come back async ("created") or fail
-// transiently; without this action the account stayed isVerified:false
-// forever while payout selection filters on the flag.
+/**
+ * Asks the bank about an account again. An automatic name check is replaced by the answer, or by
+ * a wait on this validation alone; one an administrator decided is never re-scored here. A bank
+ * error leaves the earlier wait as it was.
+ */
 async function handleReverify(account: PayoutAccountRecord) {
   if (account.provider !== "RAZORPAY" || !account.razorpayFundAccId) {
     return NextResponse.json(
@@ -52,30 +67,66 @@ async function handleReverify(account: PayoutAccountRecord) {
       { status: 503 },
     );
   }
-  try {
-    const validation = await getRazorpayPayoutsService().validateBankAccount(
-      account.razorpayFundAccId,
+  if (account.nameDecidedById) {
+    return NextResponse.json(
+      {
+        error:
+          "Our team has already decided the name check on this account, so it can't be checked again. Contact support if your bank has changed the name on it.",
+        code: "NAME_CHECK_DECIDED",
+      },
+      { status: 409 },
     );
-    const verified = validation.accountStatus === "valid";
-    // #1675 PR-Y2 — an async "created" reply is not an answer; only a
-    // definite valid/invalid may move the flag.
-    const updated =
-      validation.accountStatus === "unknown"
-        ? account
-        : await prisma.payoutAccount.update({
-            where: { id: account.id },
-            data: { isVerified: verified },
-          });
-    return NextResponse.json({
-      success: true,
-      accountStatus: validation.accountStatus,
-      verification: validation.status,
-      // #1675 PR-Y2 — the name-match result the Get-paid page shows.
-      registeredName: validation.registeredName,
-      nameMatchScore: validation.nameMatchScore,
-      account: updated,
-    });
+  }
+  // Another reverify is asking the bank; its answer stands, so this one waits its turn.
+  const observed = account.pendingValidationId;
+  if (isLiveValidationReservation(observed)) return accountChanged();
+  // The wait the account holds is swapped, never cleared: a reservation takes its place by
+  // compare-and-set on the state read, so an earlier answer writes nothing while the bank is asked.
+  const reservation = newValidationReservation();
+  // Only a validation the bank issued is ever waited on again; an abandoned reservation is not.
+  const earlier = isValidationReservation(observed) ? null : observed;
+  const reserved = await prisma.payoutAccount.updateMany({
+    where: {
+      id: account.id,
+      nameCheck: account.nameCheck,
+      nameDecidedById: null,
+      pendingValidationId: observed,
+    },
+    data: { pendingValidationId: reservation },
+  });
+  if (reserved.count === 0) return accountChanged();
+  const held: Prisma.PayoutAccountWhereInput = {
+    id: account.id,
+    nameDecidedById: null,
+    pendingValidationId: reservation,
+  };
+  const readValidation = (id: string) =>
+    getRazorpayPayoutsService().fetchFundAccountValidation(id);
+
+  let validation: Awaited<
+    ReturnType<
+      ReturnType<typeof getRazorpayPayoutsService>["validateBankAccount"]
+    >
+  >;
+  try {
+    validation = await getRazorpayPayoutsService().validateBankAccount(
+      account.razorpayFundAccId,
+      { accountType: account.accountType === "UPI" ? "vpa" : "bank_account" },
+    );
   } catch (err) {
+    // No replacement exists, so the earlier wait comes back, and an answer it missed is read once.
+    await prisma.payoutAccount.updateMany({
+      where: held,
+      data: { pendingValidationId: earlier },
+    });
+    if (earlier) {
+      await applyAwaitedAnswerIfReady(
+        readValidation,
+        account.expertProfileId,
+        account.id,
+        earlier,
+      );
+    }
     console.error("[payout-account] reverify failed:", err);
     return NextResponse.json(
       {
@@ -84,6 +135,85 @@ async function handleReverify(account: PayoutAccountRecord) {
       { status: 502 },
     );
   }
+  // A definite answer is scored at once; an async one leaves the account waiting on this validation only.
+  const written =
+    validation.accountStatus === "unknown"
+      ? await awaitAccountValidation(
+          account.expertProfileId,
+          held,
+          validation.id,
+        )
+      : await recordAccountValidation(account.expertProfileId, held, {
+          valid: validation.accountStatus === "valid",
+          registeredName: validation.registeredName,
+        });
+  if (written === 0) return accountChanged();
+  if (validation.accountStatus === "unknown") {
+    await applyAwaitedAnswerIfReady(
+      readValidation,
+      account.expertProfileId,
+      account.id,
+      validation.id,
+    );
+  }
+  return NextResponse.json({
+    success: true,
+    accountStatus: validation.accountStatus,
+    verification: validation.status,
+    account: await safeAccount(account.id),
+  });
+}
+
+function accountChanged() {
+  return NextResponse.json(
+    {
+      error:
+        "This account changed while we were checking it. Reload the page and try again.",
+      code: "PAYOUT_ACCOUNT_CHANGED",
+    },
+    { status: 409 },
+  );
+}
+
+/** What the expert may see of their own account. */
+async function safeAccount(id: string) {
+  const row = await prisma.payoutAccount.findUnique({
+    where: { id },
+    select: PAYOUT_ACCOUNT_READ,
+  });
+  return row ? expertAccountView(row) : null;
+}
+
+/** The caller's expert profile and the payout account of it named by `id`: 404 for either one that is not theirs. */
+async function ownPayoutAccount(userId: string, id: string) {
+  const expertProfile = await prisma.expertProfile.findUnique({
+    where: { userId },
+  });
+
+  if (!expertProfile) {
+    return {
+      ok: false as const,
+      response: NextResponse.json(
+        { error: "Consultant profile not found" },
+        { status: 404 },
+      ),
+    };
+  }
+
+  const account = await prisma.payoutAccount.findUnique({
+    where: { id },
+  });
+
+  if (!account || account.expertProfileId !== expertProfile.id) {
+    return {
+      ok: false as const,
+      response: NextResponse.json(
+        { error: "Payout account not found" },
+        { status: 404 },
+      ),
+    };
+  }
+  return { ok: true as const, expertProfile, account };
 }
 
 /**
@@ -106,29 +236,9 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
     );
     if (error) return error;
 
-    // Get consultant profile
-    const consultantProfile = await prisma.consultantProfile.findUnique({
-      where: { userId: session.user.id },
-    });
-
-    if (!consultantProfile) {
-      return NextResponse.json(
-        { error: "Consultant profile not found" },
-        { status: 404 },
-      );
-    }
-
-    // Verify account belongs to consultant
-    const account = await prisma.payoutAccount.findUnique({
-      where: { id },
-    });
-
-    if (!account || account.consultantProfileId !== consultantProfile.id) {
-      return NextResponse.json(
-        { error: "Payout account not found" },
-        { status: 404 },
-      );
-    }
+    const owned = await ownPayoutAccount(session.user.id, id);
+    if (!owned.ok) return owned.response;
+    const { expertProfile, account } = owned;
 
     if (body.action === "reverify") {
       return handleReverify(account);
@@ -137,15 +247,22 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
     // Handle setting as default (use transaction for atomicity)
     if (body.isDefault === true && !account.isDefault) {
       const stamp = await prisma.$transaction(async (tx) => {
+        await lockExpertPayoutDefault(tx, expertProfile.id);
+        // A concurrent switch to this same account already committed: nothing to change.
+        const current = await tx.payoutAccount.findUnique({
+          where: { id },
+          select: { isDefault: true },
+        });
+        if (current?.isDefault) return {};
         const next = await consultantDefaultSwitchStamp(
           tx,
-          consultantProfile.id,
+          expertProfile.id,
           id,
         );
         // Unset other defaults
         await tx.payoutAccount.updateMany({
           where: {
-            consultantProfileId: consultantProfile.id,
+            expertProfileId: expertProfile.id,
             isDefault: true,
           },
           data: { isDefault: false },
@@ -158,7 +275,7 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
         });
         return next;
       });
-      if (stamp.payoutsAllowedAfter) {
+      if (stamp.payoutsAllowedFromAt) {
         await emailPayoutAccountChanged(
           [session.user.id],
           consultantPayoutFreezeUrl(),
@@ -166,13 +283,9 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
       }
     }
 
-    const updatedAccount = await prisma.payoutAccount.findUnique({
-      where: { id },
-    });
-
     return NextResponse.json({
       success: true,
-      account: updatedAccount,
+      account: await safeAccount(id),
     });
   } catch (error) {
     Sentry.captureException(
@@ -202,34 +315,14 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
 
     const { id } = await params;
 
-    // Get consultant profile
-    const consultantProfile = await prisma.consultantProfile.findUnique({
-      where: { userId: session.user.id },
-    });
-
-    if (!consultantProfile) {
-      return NextResponse.json(
-        { error: "Consultant profile not found" },
-        { status: 404 },
-      );
-    }
-
-    // Verify account belongs to consultant
-    const account = await prisma.payoutAccount.findUnique({
-      where: { id },
-    });
-
-    if (!account || account.consultantProfileId !== consultantProfile.id) {
-      return NextResponse.json(
-        { error: "Payout account not found" },
-        { status: 404 },
-      );
-    }
+    const owned = await ownPayoutAccount(session.user.id, id);
+    if (!owned.ok) return owned.response;
+    const { expertProfile, account } = owned;
 
     // Don't allow deletion if there are pending payouts using this account
-    const pendingPayouts = await prisma.consultantPayout.count({
+    const pendingPayouts = await prisma.expertPayout.count({
       where: {
-        consultantProfileId: consultantProfile.id,
+        expertProfileId: expertProfile.id,
         status: { in: ["PENDING", "APPROVED", "PROCESSING"] },
       },
     });
@@ -254,10 +347,16 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
 
     // Delete the account and reassign default if needed (use transaction for atomicity)
     const stamp = await prisma.$transaction(async (tx) => {
-      const anotherAccount = account.isDefault
+      await lockExpertPayoutDefault(tx, expertProfile.id);
+      // Re-read under the lock: a concurrent switch may have moved the default.
+      const deleting = await tx.payoutAccount.findUnique({
+        where: { id },
+        select: { isDefault: true },
+      });
+      const anotherAccount = deleting?.isDefault
         ? await tx.payoutAccount.findFirst({
             where: {
-              consultantProfileId: consultantProfile.id,
+              expertProfileId: expertProfile.id,
               id: { not: id },
             },
             orderBy: { createdAt: "desc" },
@@ -266,7 +365,7 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
       const next = anotherAccount
         ? await consultantDefaultSwitchStamp(
             tx,
-            consultantProfile.id,
+            expertProfile.id,
             anotherAccount.id,
           )
         : {};
@@ -285,7 +384,7 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
       }
       return next;
     });
-    if (stamp.payoutsAllowedAfter) {
+    if (stamp.payoutsAllowedFromAt) {
       await emailPayoutAccountChanged(
         [session.user.id],
         consultantPayoutFreezeUrl(),

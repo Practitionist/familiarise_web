@@ -285,6 +285,26 @@ describe("dashboard shell overflow contract", () => {
     );
   });
 
+  it("the shell starts below the fixed announcement bar, and full-height pages subtract it", () => {
+    // The bar is fixed over the top of every route and publishes its height
+    // as --announcement-bar-height; the public shell offsets by it, and so
+    // must the dashboard shell or the bar covers the context bar and the title.
+    const offset = "pt-[var(--announcement-bar-height,0px)]";
+    expect(
+      extractShellRoot(read("components/dashboard/DashboardShell.tsx")),
+    ).toContain(offset);
+    // The loading skeleton keeps the shell's footprint.
+    expect(
+      extractShellRoot(read("components/dashboard/CollapsibleSidebar.tsx")),
+    ).toContain(offset);
+    expect(
+      extractCssRule(read("app/globals.css"), ".h-dashboard-fill"),
+    ).toContain("--announcement-bar-height");
+    expect(read("providers/AnnouncementBarProvider.tsx")).toContain(
+      '"--announcement-bar-height"',
+    );
+  });
+
   it("OfferingEditor sections are real tabs with every panel mounted", () => {
     // The strip used to be scroll-spy jump links over one long form: the
     // trailing sections could never top-align and the highlight disagreed
@@ -332,19 +352,6 @@ describe("dashboard shell overflow contract", () => {
     expect(card).not.toMatch(/\bh-full\b/);
     expect(card).not.toContain("h-[calc(100%-6rem)]");
     expect(card).toContain("min-h-[16rem]");
-  });
-
-  it("the cookie bar's height is reserved inside main, never on the dashboard document (#1527 3c)", () => {
-    const css = read("app/globals.css");
-    expect(
-      extractCssRule(css, ".h-screen-maintenance main.overflow-y-auto {"),
-    ).toContain("padding-bottom: var(--cookie-bar-height, 0px)");
-    expect(
-      extractCssRule(css, "body:not(:has(.h-screen-maintenance)) {"),
-    ).toContain("padding-bottom: var(--cookie-bar-height, 0px)");
-    expect(read("components/CookieConsent.tsx")).toContain(
-      'BAR_HEIGHT_VAR = "--cookie-bar-height"',
-    );
   });
 
   it("org-workspace loading uses a content skeleton, not a nested full shell", () => {

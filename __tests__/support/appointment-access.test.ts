@@ -39,7 +39,7 @@ jest.mock("../../lib/auth/org-permissions", () => ({
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    membership: { findFirst: jest.fn() },
+    orgMembership: { findFirst: jest.fn() },
     appointment: { count: jest.fn() },
     appointmentParticipant: { findUnique: jest.fn() },
   },
@@ -52,6 +52,8 @@ jest.mock("../../lib/data/appointment-detail", () => ({
   // The participant branch scopes the payment rows; identity here, since
   // this suite is about who gets in, not what they see of the money.
   scopeAppointmentDetail: jest.fn((detail: unknown) => detail),
+  // No open reschedule in this suite, so nobody has one to withdraw.
+  viewerMayWithdrawReschedule: jest.fn(async () => false),
 }));
 
 import { scopeAppointmentDetail as mockedScopeFn } from "../../lib/data/appointment-detail";
@@ -72,7 +74,7 @@ import type { TAppointmentDetail } from "../../lib/data/appointment-detail";
 const mockedGetSession = getSession as jest.Mock;
 const mockedIsPrivileged = isPrivileged as jest.Mock;
 const mockedHasOrgPermission = hasOrgPermission as jest.Mock;
-const mockedMembershipFind = prisma.membership.findFirst as jest.Mock;
+const mockedMembershipFind = prisma.orgMembership.findFirst as jest.Mock;
 const mockedOwnedCount = prisma.appointment.count as jest.Mock;
 const mockedReadDetail = readAppointmentDetail as jest.Mock;
 const mockedCanAccess = canAccessAppointment as jest.Mock;
@@ -81,7 +83,7 @@ const DETAIL = {
   appointment: {
     id: "demo0813-appt-ba",
     organizationId: "org-1",
-    payment: [{ userId: "payer-1" }],
+    payments: [{ userId: "payer-1" }],
   },
 } as unknown as TAppointmentDetail;
 
@@ -137,11 +139,12 @@ describe("authorizeAppointment — legitimate access", () => {
     mockedCanAccess.mockReturnValue(true);
     mockedIsPrivileged.mockReturnValue(true);
     await authorizeAppointment("a1");
-    expect(mockedScope).toHaveBeenCalledWith(
-      expect.anything(),
-      "staff-attendee",
-      true,
-    );
+    expect(mockedScope).toHaveBeenCalledWith(expect.anything(), {
+      userId: "staff-attendee",
+      privileged: true,
+      managesGroupPlan: false,
+      mayWithdrawReschedule: false,
+    });
   });
 
   it("platform staff passes without consulting memberships", async () => {
@@ -261,14 +264,14 @@ describe("authorizeAppointment — seat-org attribution (#1852)", () => {
     mockedGetSession.mockResolvedValue({ user: { id: "b2c-1" } });
     mockedReadDetail.mockResolvedValue(webinar);
     mockedCanAccess.mockReturnValue(true);
-    seatFind.mockResolvedValue({ role: "CONSULTEE", organizationId: null });
+    seatFind.mockResolvedValue({ role: "LEARNER", organizationId: null });
     expect(await authorizeAppointment("a1")).toMatchObject({
       organizationId: null,
     });
 
     // A sponsor's seat on the same session is attributed to the sponsor.
     seatFind.mockResolvedValue({
-      role: "CONSULTEE",
+      role: "LEARNER",
       organizationId: "sponsor-org",
     });
     expect(await authorizeAppointment("a1")).toMatchObject({

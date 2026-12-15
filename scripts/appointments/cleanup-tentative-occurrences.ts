@@ -1,20 +1,9 @@
 /**
- * Tentative Slot Cleanup - Core Logic
- *
- * Releases slots marked as isTentative=true that are associated with
- * abandoned booking flows (no successful payment after 24 hours, #833).
- *
- * This happens when:
- * - User started booking but never completed payment
- * - Payment failed and user abandoned checkout
- * - System error prevented slot release after payment failure
- *
- * This module exports the core cleanup function.
- * It is imported by:
- * - jobs/cleanup-tentative-occurrences.ts (GitHub Actions)
- * - app/api/cleanup/tentative-occurrences/route.ts (API endpoint)
- *
- * Schedule: Every 2 hours
+ * Releases abandoned tentative holds: a tentative slot with no successful
+ * payment, last written over 24 hours ago, whose booking is not under review,
+ * live or being moved, is cancelled with a tombstone (`CANCELLED` plus
+ * `deletedAt`); the row is never deleted. Runs every 15 minutes, started only
+ * from the `tentative-occurrences` entry of `lib/cron/cleanup-registry.ts`.
  */
 
 import prisma from "../../lib/prisma";
@@ -26,26 +15,34 @@ import {
 } from "@prisma/client";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import { transitionSlotsInChunks } from "@/lib/booking/slot-release";
+import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
 
-// #833 — hours, not days: gateway orders expire well inside a day, so a
-// 7-day hold locked users out of rebooking for most of a week. 24h keeps
-// margin over Payment.expiresAt and the 2-hourly cron cadence; the parent
-// status guard below still protects requests under consultant review.
+// Hours, not days: gateway orders expire well inside a day, and a longer hold
+// keeps a learner from rebooking the time. 24h keeps margin over
+// Payment.expiresAt and the 15-minute job cadence; the parent status guard
+// below still protects requests under consultant review.
 const TENTATIVE_EXPIRATION_HOURS = 24;
 
 const REVIEWING = ["PENDING", "APPROVED_PENDING_PAYMENT"] as const;
-const LIVE_EVENT = ["SCHEDULED", "IN_PROGRESS"] as const;
+const LIVE_EVENT = ["SCHEDULED"] as const;
+// A trial holding its time: the unpaid-trial sweep ends an unpaid hold.
+const LIVE_TRIAL = ["AWAITING_PAYMENT", "SCHEDULED"] as const;
 
 /**
- * A live tentative hold with no successful payment whose parent is neither
- * under review nor a live event; the release CAS re-states it under the row lock.
+ * A live tentative hold with no successful payment whose parent is not under
+ * review, a live event or a live trial, and whose booking has no open
+ * reschedule request (a session released for a move is tentative until that
+ * request ends); the release CAS re-states it under the row lock.
  */
 function releasableTentativeWhere() {
   return {
     isTentative: true,
     deletedAt: null,
     appointment: {
-      payment: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
+      payments: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
+      rescheduleRequests: {
+        none: { status: { in: RESCHEDULE_OPEN_STATUSES } },
+      },
       AND: [
         {
           OR: [
@@ -55,8 +52,8 @@ function releasableTentativeWhere() {
         },
         {
           OR: [
-            { subscription: null },
-            { subscription: { status: { notIn: [...REVIEWING] } } },
+            { mentorship: null },
+            { mentorship: { status: { notIn: [...REVIEWING] } } },
           ],
         },
         {
@@ -69,6 +66,12 @@ function releasableTentativeWhere() {
           OR: [
             { class: null },
             { class: { status: { notIn: [...LIVE_EVENT] } } },
+          ],
+        },
+        {
+          OR: [
+            { trial: null },
+            { trial: { status: { notIn: [...LIVE_TRIAL] } } },
           ],
         },
       ],
@@ -123,11 +126,11 @@ const MAX_SLOTS_PER_RUN = 5000;
  * per row. The write stamps `deletedAt`, which takes the row out of the cohort
  * the next read collects, so a smaller cap is a budget and not a drop.
  */
-// #476 — locked at the core so every entry (GH Actions / HTTP) shares one
-// mutual exclusion; fail-closed: this releases holds and blocks rebooking, so
-// a silent unlocked double-run under a Redis outage is worse than a missed
-// 2-hourly tick (#1859 M-P0-11). The release itself stays CAS-guarded (#829),
-// the lock is what collapses the double-fire to a single run.
+// Locked at the core so every caller shares one mutual exclusion; fail-closed:
+// this releases holds and blocks rebooking, so a silent unlocked double-run
+// under a Redis outage is worse than a missed 15-minute tick. The release
+// itself stays CAS-guarded; the lock is what collapses a double-fire to a
+// single run.
 export async function cleanupTentativeOccurrences(opts?: {
   maxPerRun?: number;
 }): Promise<TentativeSlotCleanupResult> {
@@ -166,7 +169,7 @@ async function cleanupTentativeSlotsUnlocked(
       include: {
         appointment: {
           include: {
-            payment: { select: { id: true, paymentStatus: true } },
+            payments: { select: { id: true, paymentStatus: true } },
             consultation: {
               select: {
                 id: true,
@@ -176,7 +179,7 @@ async function cleanupTentativeSlotsUnlocked(
                 },
               },
             },
-            subscription: {
+            mentorship: {
               select: {
                 id: true,
                 status: true,
@@ -215,7 +218,7 @@ async function cleanupTentativeSlotsUnlocked(
 
       // Get user info
       const consultation = slot.appointment.consultation;
-      const subscription = slot.appointment.subscription;
+      const subscription = slot.appointment.mentorship;
       const user =
         consultation?.requestedBy?.user || subscription?.requestedBy?.user;
       console.log(
@@ -223,7 +226,7 @@ async function cleanupTentativeSlotsUnlocked(
       );
 
       // Log payment status
-      const payments = slot.appointment.payment;
+      const payments = slot.appointment.payments;
       if (payments.length === 0) {
         console.log(`   Payment: None`);
       } else {
@@ -244,8 +247,9 @@ async function cleanupTentativeSlotsUnlocked(
       slotsReleased = await transitionSlotsInChunks(
         staleTentativeSlots.map((s) => s.id),
         (idChunk) => ({
-          // Re-stated under the row lock: a hold confirmed by a capture, or a
-          // parent back under review or live, since the scan keeps its slot.
+          // Re-stated under the row lock: a hold confirmed by a capture, a
+          // parent back under review or live, or a move opened since the scan
+          // keeps its slot.
           where: { id: { in: idChunk }, ...releasableTentativeWhere() },
           to: OccurrenceCompletionStatus.CANCELLED,
           data: { deletedAt: new Date() },
@@ -278,11 +282,4 @@ async function cleanupTentativeSlotsUnlocked(
     errors,
     timestamp: new Date().toISOString(),
   };
-}
-
-/**
- * Disconnect from database - call this when done
- */
-export async function disconnectDatabase(): Promise<void> {
-  await prisma.$disconnect();
 }

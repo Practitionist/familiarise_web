@@ -9,6 +9,7 @@
  * 2. ScheduleValidationService - Validates business rules (conflicts, availability, etc.)
  */
 
+import { readJsonBody } from "@/lib/api/parse";
 import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
 import { NextRequest, NextResponse } from "next/server";
@@ -27,12 +28,13 @@ import {
 } from "@/lib/booking/validate-conflict-view";
 import { leadMsFor } from "@/lib/booking/lead-time";
 import { SETTLED_CONSULTATION } from "@/lib/booking/approve-request";
+import { bookedSessionMinutes } from "@/lib/appointments/occurrences";
 import { applyRateLimit, eventMutationLimiter } from "@/lib/rate-limit";
 
 const consultationInclude = {
   consultationPlan: {
     include: {
-      consultantProfile: {
+      expertProfile: {
         select: {
           user: { select: { id: true, timezone: true } },
           scheduleType: true,
@@ -45,6 +47,19 @@ const consultationInclude = {
   requestedBy: {
     include: {
       user: { select: { id: true } },
+    },
+  },
+  // The booked session carries the length the 1:1 was sold at.
+  appointment: {
+    select: {
+      occurrences: {
+        select: {
+          startsAt: true,
+          endsAt: true,
+          completionStatus: true,
+          deletedAt: true,
+        },
+      },
     },
   },
 } as const;
@@ -84,7 +99,9 @@ export async function POST(
       eventIdSchema.parse(consultationId);
 
       // Validate request body and get typed data
-      const body = validationRequestSchema.parse(await request.json());
+      const read = await readJsonBody(request);
+      if (read.error) return read.error;
+      const body = validationRequestSchema.parse(read.body);
 
       // Fetch consultation with necessary relations
       const consultation = await prisma.consultation.findUnique({
@@ -100,9 +117,9 @@ export async function POST(
       }
 
       const { consultationPlan, requestedBy: _requestedBy } = consultation;
-      const { consultantProfile } = consultationPlan;
+      const { expertProfile } = consultationPlan;
 
-      if (!consultantProfile) {
+      if (!expertProfile) {
         return NextResponse.json(
           { error: "Consultant profile not found" },
           { status: 400 },
@@ -127,7 +144,7 @@ export async function POST(
       });
       const excludeIds = tentativeAppointments.map((a) => a.id);
 
-      // The allocator counts the CONSULTEE's bookings with any consultant as
+      // The allocator counts the LEARNER's bookings with any consultant as
       // conflicts, so a preflight that omitted them reported "no conflicts" for
       // times the very next call would reject. The dialog renders its verdict
       // from this response, so the omission made that verdict unsound.
@@ -147,21 +164,22 @@ export async function POST(
         consultationId,
         slotDates,
         {
-          userId: consultantProfile.user.id,
-          scheduleType: consultantProfile.scheduleType,
-          availabilityWindowsWeekly:
-            consultantProfile.availabilityWindowsWeekly,
-          availabilityWindowsCustom:
-            consultantProfile.availabilityWindowsCustom,
-          timezone: consultantProfile.user.timezone || undefined,
+          userId: expertProfile.user.id,
+          scheduleType: expertProfile.scheduleType,
+          availabilityWindowsWeekly: expertProfile.availabilityWindowsWeekly,
+          availabilityWindowsCustom: expertProfile.availabilityWindowsCustom,
+          timezone: expertProfile.user.timezone || undefined,
         },
         {
-          durationInHours: consultationPlan.durationInHours,
+          durationInHours:
+            (bookedSessionMinutes(
+              consultation.appointment?.occurrences ?? [],
+            ) ?? consultationPlan.durationInHours * 60) / 60,
         },
         excludeIds,
         {
           consulteeUserId,
-          consultantProfileId: consultationPlan.consultantProfileId,
+          expertProfileId: consultationPlan.expertProfileId,
           // The same lead time the allocator applies: 2 h while unpaid.
           leadTimeMs: leadMsFor("allocate", {
             settled:
@@ -173,8 +191,7 @@ export async function POST(
       );
       const viewer = {
         userId: authResult.session.user.id,
-        isEventConsultant:
-          authResult.session.user.id === consultantProfile.user.id,
+        isEventConsultant: authResult.session.user.id === expertProfile.user.id,
       };
       const conflictDetails = conflictDetailsBySlot(validationResult.conflicts);
 
@@ -204,7 +221,7 @@ export async function POST(
       if (validationError instanceof ZodError) {
         console.error(
           "Validation request refused:",
-          JSON.stringify(validationError.errors),
+          JSON.stringify(validationError.issues),
         );
         return NextResponse.json(
           {

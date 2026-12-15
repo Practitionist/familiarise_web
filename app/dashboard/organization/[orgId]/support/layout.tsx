@@ -22,7 +22,7 @@ export default async function HelpLayout({
       organization
       canTriage={
         access.member.status === "ACTIVE" &&
-        hasOrgPermission(access.member.role, "operations.read")
+        hasOrgPermission(access.member, "operations.read")
       }
     >
       {children}

@@ -3,6 +3,7 @@ import {
   reportSentryMessage,
 } from "@/lib/observability/report";
 import type { Tx } from "@/lib/prisma";
+import { stageRaisedClawback } from "@/lib/payments/payouts/clawback-notifications";
 /**
  * Unified reversal engine (#776 §C / ARCH #4).
  *
@@ -38,6 +39,7 @@ import { postLedgerTxn } from "@/lib/payments/ledger/post";
 import { ORG_CLAWBACK_KEY_PREFIX } from "@/lib/payments/payouts/clawback-recovery";
 import { recordOrgTdsReversal } from "@/lib/payments/tax/tds-service";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
+import { formatCurrencyAmount } from "@/utils/formatting";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
 
 type ReversalSource =
@@ -57,7 +59,7 @@ type ReversalSource =
   | {
       kind: "CONSULTANT_CLAWBACK";
       consultantPayoutId: string;
-      consultantProfileId: string;
+      expertProfileId: string;
     };
 
 export interface ApplyReversalInput {
@@ -132,7 +134,7 @@ export async function applyReversal(
         tx,
         input,
         input.source.consultantPayoutId,
-        input.source.consultantProfileId,
+        input.source.expertProfileId,
       );
       return {
         kind: "CONSULTANT_CLAWBACK",
@@ -196,14 +198,15 @@ async function reversePayoutClawback(
   await tx.orgAuditLog.create({
     data: {
       organizationId,
-      actorMembershipId: null,
+      actorOrgMembershipId: null,
       category: "PAYOUT",
       action: AUDIT_ACTIONS.PAYOUT.PAYOUT_CLAWBACK,
-      description: `Payout clawback: ${clawbackPaise} paise from payout ${orgPayoutId} (${input.reason})`,
+      description: `Payout clawback: ${formatCurrencyAmount(clawbackPaise, "INR")} recovered from an organisation payout`,
       details: {
         refundId: input.refundId,
         orgEarningsId,
         orgPayoutId,
+        reason: input.reason,
         amountPaise: input.amountPaise,
         clawbackAmountPaise: clawbackPaise,
         initiatedByUserId: input.initiatedByUserId ?? null,
@@ -294,10 +297,10 @@ export async function clawBackCompletedOrgPayout(
   await tx.orgAuditLog.create({
     data: {
       organizationId,
-      actorMembershipId: null,
+      actorOrgMembershipId: null,
       category: "PAYOUT",
       action: AUDIT_ACTIONS.PAYOUT.PAYOUT_CLAWBACK,
-      description: `${input.label}: ${clawbackPaise} paise from payout ${orgPayout.id}`,
+      description: `${input.label}: ${formatCurrencyAmount(clawbackPaise, "INR")} recovered from an organisation payout`,
       details: {
         paymentId: input.paymentId,
         refundId: input.refundId,
@@ -338,8 +341,9 @@ export async function postPayoutClawback(
     input;
   // The counter-post is part of the reversal, not a side effect: report, then
   // rethrow so the enclosing tx rolls back — an unbalanced journal never commits (#1583 C-P1-09).
+  let posted: Awaited<ReturnType<typeof postLedgerTxn>>;
   try {
-    await postLedgerTxn(tx, {
+    posted = await postLedgerTxn(tx, {
       idempotencyKey: orgClawbackKey(refundId, payoutId, orgEarningsId),
       kind: "ORG_PAYOUT",
       payoutId,
@@ -373,6 +377,11 @@ export async function postPayoutClawback(
     });
     throw err;
   }
+  await stageRaisedClawback(tx, posted, {
+    payee: { rail: "ORG", organizationId },
+    payoutId,
+    amountPaise,
+  });
 }
 
 /** `clawback:<driver>:<payoutId>[:<orgEarningsId>]`: one org clawback journal per reversed share. */
@@ -395,7 +404,7 @@ export function consultantClawbackKey(
 
 /**
  * Consultant clawback for a PAID payout (no reverse-transfer on this rail):
- * `Dr CONSULTANT_RECEIVABLE / Cr CONSULTANT_PAYABLE`, net of TDS. A pure
+ * `Dr EXPERT_RECEIVABLE / Cr EXPERT_PAYABLE`, net of TDS. A pure
  * reclassification of the debit the chargeback reversal left on the payable.
  */
 async function reverseConsultantPayoutClawback(
@@ -415,7 +424,7 @@ async function reverseConsultantPayoutClawback(
   });
   if (alreadyPosted) return false;
 
-  const payout = await tx.consultantPayout.findUnique({
+  const payout = await tx.expertPayout.findUnique({
     where: { id: consultantPayoutId },
     select: { id: true, clawbackInitiatedAt: true },
   });
@@ -433,7 +442,7 @@ async function reverseConsultantPayoutClawback(
 
   // Counter kept in step with the journal. Never flips payout status: that
   // would re-open PAID earnings for a second payout.
-  await tx.consultantPayout.update({
+  await tx.expertPayout.update({
     where: { id: consultantPayoutId },
     data: {
       clawbackAmountPaise: { increment: input.amountPaise },
@@ -444,7 +453,7 @@ async function reverseConsultantPayoutClawback(
   await postConsultantPayoutClawback(tx, {
     refundId: input.refundId,
     consultantPayoutId,
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     amountPaise: input.amountPaise,
     reason: input.reason,
   });
@@ -458,15 +467,20 @@ export async function postConsultantPayoutClawback(
   input: {
     refundId: string;
     consultantPayoutId: string;
-    consultantProfileId: string;
+    expertProfileId: string;
     amountPaise: number;
     reason: string;
   },
 ): Promise<void> {
-  const { consultantPayoutId, consultantProfileId, amountPaise } = input;
+  const {
+    consultantPayoutId,
+    expertProfileId: consultantProfileId,
+    amountPaise,
+  } = input;
   // Rethrow so the enclosing tx rolls back: reversal and clawback stay atomic.
+  let posted: Awaited<ReturnType<typeof postLedgerTxn>>;
   try {
-    await postLedgerTxn(tx, {
+    posted = await postLedgerTxn(tx, {
       idempotencyKey: consultantClawbackKey(input.refundId, consultantPayoutId),
       // Counters a consultant `payout:<id>` txn (doc §4.4), hence PAYOUT.
       kind: "PAYOUT",
@@ -474,14 +488,20 @@ export async function postConsultantPayoutClawback(
       description: `Consultant payout clawback: ${amountPaise} paise from payout ${consultantPayoutId} (${input.reason})`,
       postings: [
         {
-          account: { kind: "CONSULTANT_RECEIVABLE", consultantProfileId },
+          account: {
+            kind: "EXPERT_RECEIVABLE",
+            expertProfileId: consultantProfileId,
+          },
           direction: "DEBIT",
           amountPaise,
         },
         {
           // The lost-chargeback journal already debited this payable for the
           // reversed share; move that debit balance onto the receivable.
-          account: { kind: "CONSULTANT_PAYABLE", consultantProfileId },
+          account: {
+            kind: "EXPERT_PAYABLE",
+            expertProfileId: consultantProfileId,
+          },
           direction: "CREDIT",
           amountPaise,
         },
@@ -506,6 +526,11 @@ export async function postConsultantPayoutClawback(
     });
     throw err;
   }
+  await stageRaisedClawback(tx, posted, {
+    payee: { rail: "CONSULTANT", expertProfileId: consultantProfileId },
+    payoutId: consultantPayoutId,
+    amountPaise,
+  });
 }
 
 export {

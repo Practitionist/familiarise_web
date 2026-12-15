@@ -2,13 +2,21 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { ArrowLeft, FileText } from "lucide-react";
+import { ArrowLeft, FileText, PlayCircle } from "lucide-react";
 
 import prisma from "@/lib/prisma";
-import { getSession } from "@/lib/auth-server";
+import { getOptionalSession } from "@/lib/auth-server";
 import { formatFileSize } from "@/lib/documents/document-utils";
-import { getDigitalProductForViewer } from "@/lib/data/digital-products-public";
-import { quoteDigitalProductForBuyer } from "@/lib/payments/pricing/digital-product-price";
+import {
+  getDigitalProductForViewer,
+  getPublicDigitalProductBySlug,
+  type PublicProductFile,
+} from "@/lib/data/digital-products-public";
+import {
+  isOrgCatalogManager,
+  sellerLabel,
+} from "@/lib/digital-products/seller";
+import { quoteDigitalProduct } from "@/lib/payments/pricing/digital-product-price";
 import {
   findDigitalProductEntitlement,
   findDigitalProductRefund,
@@ -16,8 +24,28 @@ import {
 import {
   DIGITAL_PRODUCT_CATEGORY_LABEL,
   digitalProductLibraryHref,
+  formatRunningTime,
+  isDigitalProductVideo,
 } from "@/lib/digital-products/constants";
 import { readBuyerFiles } from "@/lib/digital-products/buyer-files";
+import { descriptionPlainText } from "@/lib/digital-products/description";
+import {
+  contentsLine,
+  groupFilesBySection,
+} from "@/lib/digital-products/sections";
+import { FileSectionHeading } from "@/components/digital-products/FileSectionHeading";
+import {
+  countSellerProductSales,
+  readProductReview,
+  readProductReviews,
+} from "@/lib/data/digital-product-reviews";
+import { readOwnReviewState } from "@/lib/digital-products/reviews";
+import {
+  pinnedReviewParamSchema,
+  sellerSalesText,
+  withPinnedReview,
+} from "@/lib/digital-products/review-display";
+import { ProductReviews } from "@/components/digital-products/reviews/ProductReviews";
 import {
   ProductPurchasePanel,
   type ProductViewer,
@@ -27,6 +55,7 @@ import {
   publicBreadcrumbItems,
 } from "@/components/explore/PublicBreadcrumb";
 import { ReportProductButton } from "@/components/digital-products/ReportProductButton";
+import { ProductDescription } from "@/components/digital-products/ProductDescription";
 
 // Ownership is per viewer, so the page renders per request.
 export const dynamic = "force-dynamic";
@@ -34,19 +63,56 @@ export const dynamic = "force-dynamic";
 type Params = Promise<{ slug: string }>;
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
-/** Set by the download route when a browser follows a link to a file that is gone. */
+/** Set by the download route when it sends a browser back instead of a file. */
 const DOWNLOAD_NOTICES: Record<string, string> = {
   "file-removed":
     "The expert removed that file, so its link no longer works. Your current files are below.",
   "file-missing":
     "That download link is out of date. Your current files are below.",
+  "video-stream-only":
+    "The expert lets buyers watch these videos here but not download them. Press Play below.",
+  "not-entitled":
+    "That file is for buyers of this product, and it isn't in your library now, for example after a refund.",
+  "too-many-downloads":
+    "Too many downloads in a few minutes. Wait a little, then try again.",
 };
+
+const contentsEntry = (file: PublicProductFile) => ({
+  video: isDigitalProductVideo(file.mimeType),
+  durationSeconds: file.durationSeconds,
+});
+
+/** One row of "What you get". */
+function ProductFileItem({ file }: Readonly<{ file: PublicProductFile }>) {
+  return (
+    <li className="flex items-center gap-3 p-3">
+      {isDigitalProductVideo(file.mimeType) ? (
+        <PlayCircle
+          className="h-4 w-4 shrink-0 text-muted-foreground"
+          aria-hidden
+        />
+      ) : (
+        <FileText
+          className="h-4 w-4 shrink-0 text-muted-foreground"
+          aria-hidden
+        />
+      )}
+      <span className="min-w-0 flex-1 break-words" title={file.originalName}>
+        {file.originalName}
+      </span>
+      <span className="shrink-0 text-xs text-muted-foreground">
+        {formatRunningTime(file.durationSeconds) ??
+          formatFileSize(file.sizeBytes)}
+      </span>
+    </li>
+  );
+}
 
 export async function generateMetadata({
   params,
 }: Readonly<{ params: Params }>): Promise<Metadata> {
   const { slug } = await params;
-  const session = await getSession();
+  const session = await getOptionalSession();
   const product = await getDigitalProductForViewer(
     slug,
     session?.user?.id ?? null,
@@ -57,7 +123,9 @@ export async function generateMetadata({
   const creator = product.creator.name;
   return {
     title: `${product.title}${creator ? ` by ${creator}` : ""} — Familiarise`,
-    description: product.subtitle ?? product.description.slice(0, 155),
+    description:
+      product.subtitle ??
+      descriptionPlainText(product.description).slice(0, 155),
   };
 }
 
@@ -66,12 +134,15 @@ export default async function DigitalProductPage({
   searchParams,
 }: Readonly<{ params: Params; searchParams?: SearchParams }>) {
   const { slug } = await params;
-  const noticeKey = (await searchParams)?.notice;
+  const query = await searchParams;
+  const noticeKey = query?.notice;
+  // A new-review bell names its review; a malformed id is ignored.
+  const linkedReview = pinnedReviewParamSchema.safeParse(query?.review);
   const notice =
     typeof noticeKey === "string"
       ? (DOWNLOAD_NOTICES[noticeKey] ?? null)
       : null;
-  const session = await getSession();
+  const session = await getOptionalSession();
   const user = session?.user;
   // A product off sale still opens for its buyers: not discoverable, no checkout.
   const product = await getDigitalProductForViewer(slug, user?.id ?? null);
@@ -79,8 +150,15 @@ export default async function DigitalProductPage({
 
   let viewer: ProductViewer = { kind: "signed-out" };
   if (user?.id) {
-    if (user.consultantProfileId === product.creator.consultantProfileId) {
-      viewer = { kind: "owner" };
+    const { organizationId } = product.creator;
+    const manages =
+      product.creator.kind === "organization" && organizationId
+        ? await isOrgCatalogManager(prisma, user.id, organizationId)
+        : user.expertProfileId === product.creator.expertProfileId;
+    if (manages) {
+      // Its own seller also opens it off sale (archived, or its organisation not selling).
+      const onSale = (await getPublicDigitalProductBySlug(slug)) !== null;
+      viewer = { kind: "owner", onSale };
     } else {
       const entitlement = await findDigitalProductEntitlement(
         prisma,
@@ -99,7 +177,14 @@ export default async function DigitalProductPage({
           kind: "owned",
           libraryHref: digitalProductLibraryHref(user),
           free: entitlement.amountPaise === 0,
-          ...(views.get(entitlement.id) ?? { files: [], removed: [] }),
+          refundable:
+            entitlement.amountPaise > 0 &&
+            entitlement.firstDownloadedAt === null,
+          ...(views.get(entitlement.id) ?? {
+            files: [],
+            removed: [],
+            sections: [],
+          }),
         };
       }
     }
@@ -119,31 +204,49 @@ export default async function DigitalProductPage({
     }
   }
 
+  // Issued together: the rating, the newest reviews, a linked review, the seller's sales and a holder's own review.
+  const [firstReviews, linked, sellerSales, ownReview] = await Promise.all([
+    readProductReviews(product.id),
+    linkedReview.success
+      ? readProductReview(product.id, linkedReview.data)
+      : null,
+    countSellerProductSales(product.creator),
+    viewer.kind === "owned" && user?.id
+      ? readOwnReviewState(prisma, product.id, user.id)
+      : null,
+  ]);
+  const reviews = withPinnedReview(firstReviews, linked);
+
   const quote =
     viewer.kind === "owned" || product.pricePaise === 0
       ? null
-      : await quoteDigitalProductForBuyer({
-          productId: product.id,
-          pricePaise: product.pricePaise,
-          buyerId: viewer.kind === "buyer" && user?.id ? user.id : null,
-        });
+      : await quoteDigitalProduct(product.pricePaise);
+  // A prospective buyer sees the recorded earlier price, quoted as the current one is.
+  const earlierQuote =
+    quote && viewer.kind !== "owner" && product.struckPricePaise !== null
+      ? await quoteDigitalProduct(product.struckPricePaise)
+      : null;
 
-  const expertHref = `/explore/experts/${product.creator.consultantProfileId}`;
+  const seller = product.creator;
+  const sellerName = sellerLabel(seller);
+  const breadcrumb =
+    seller.kind === "expert" && seller.expertProfileId
+      ? publicBreadcrumbItems(
+          { id: seller.expertProfileId, name: seller.name },
+          product.title,
+        )
+      : [
+          { label: "Products", href: "/explore/products" },
+          { label: sellerName, ...(seller.href ? { href: seller.href } : {}) },
+          { label: product.title },
+        ];
   const libraryHref = viewer.kind === "owned" ? viewer.libraryHref : null;
 
   // DOM order is the mobile order: header, purchase panel, then the long description.
   return (
     <div className="container mx-auto grid max-w-5xl gap-x-8 gap-y-6 px-4 py-6 sm:py-10 lg:grid-cols-[1.6fr_1fr]">
       <div className="flex min-w-0 items-center justify-between gap-3 text-sm text-muted-foreground lg:col-span-2">
-        <PublicBreadcrumb
-          items={publicBreadcrumbItems(
-            {
-              id: product.creator.consultantProfileId,
-              name: product.creator.name,
-            },
-            product.title,
-          )}
-        />
+        <PublicBreadcrumb items={breadcrumb} />
         {libraryHref && (
           <Link
             href={libraryHref}
@@ -176,7 +279,7 @@ export default async function DigitalProductPage({
         <div className="space-y-3">
           <span className="text-xs uppercase tracking-wide text-muted-foreground">
             {DIGITAL_PRODUCT_CATEGORY_LABEL[product.category]} ·{" "}
-            {product.fileCount} {product.fileCount === 1 ? "file" : "files"}
+            {contentsLine(product.files.map(contentsEntry))}
           </span>
           <h1 className="break-words text-2xl font-bold tracking-tight">
             {product.title}
@@ -186,13 +289,18 @@ export default async function DigitalProductPage({
           )}
           <p className="text-sm text-muted-foreground">
             By{" "}
-            <Link
-              href={expertHref}
-              className="font-medium text-foreground underline-offset-4 hover:underline"
-            >
-              {product.creator.name ?? "this expert"}
-            </Link>
-            {product.creator.headline ? ` · ${product.creator.headline}` : ""}
+            {seller.href ? (
+              <Link
+                href={seller.href}
+                className="font-medium text-foreground underline-offset-4 hover:underline"
+              >
+                {sellerName}
+              </Link>
+            ) : (
+              <span className="font-medium text-foreground">{sellerName}</span>
+            )}
+            {seller.headline ? ` · ${seller.headline}` : ""}
+            {sellerSalesText(sellerSales)}
           </p>
         </div>
       </div>
@@ -212,42 +320,72 @@ export default async function DigitalProductPage({
           title={product.title}
           quote={quote}
           viewer={viewer}
+          earlierTotalPaise={earlierQuote?.totalPaise ?? null}
+          review={ownReview}
+          earlierUntil={earlierQuote ? product.struckUntil : null}
         />
+        {viewer.kind !== "owner" && seller.kind === "expert" && seller.href && (
+          <Link
+            href={`${seller.href}#sessions`}
+            className="block rounded-lg border p-3 text-sm transition-colors hover:bg-muted"
+          >
+            <span className="font-medium">
+              Book a session with {seller.name ?? "this expert"}
+            </span>
+            <span className="block text-xs text-muted-foreground">
+              Talk it through 1:1 or see their other services.
+            </span>
+          </Link>
+        )}
         {user?.id && viewer.kind !== "owner" && (
           <ReportProductButton productId={product.id} />
         )}
       </aside>
 
       <div className="min-w-0 space-y-6 lg:col-start-1">
-        <p className="whitespace-pre-line break-words text-sm leading-relaxed">
-          {product.description}
-        </p>
+        <ProductDescription markdown={product.description} />
 
         {/* A buyer who holds it sees these files, with downloads, in the panel. */}
         {viewer.kind !== "owned" && (
           <section className="space-y-2">
             <h2 className="text-sm font-semibold">What you get</h2>
-            <ul className="divide-y rounded-lg border text-sm">
-              {product.files.map((file) => (
-                <li key={file.id} className="flex items-center gap-3 p-3">
-                  <FileText
-                    className="h-4 w-4 shrink-0 text-muted-foreground"
-                    aria-hidden
-                  />
-                  <span
-                    className="min-w-0 flex-1 break-words"
-                    title={file.originalName}
+            {groupFilesBySection(product.sections, product.files).map(
+              (group) => {
+                const list = (
+                  <ul
+                    key={group.sectionId ?? "unsectioned"}
+                    className="divide-y rounded-lg border text-sm"
                   >
-                    {file.originalName}
-                  </span>
-                  <span className="shrink-0 text-xs text-muted-foreground">
-                    {formatFileSize(file.sizeBytes)}
-                  </span>
-                </li>
-              ))}
-            </ul>
+                    {group.files.map((file) => (
+                      <ProductFileItem key={file.id} file={file} />
+                    ))}
+                  </ul>
+                );
+                return group.title === null ? (
+                  list
+                ) : (
+                  <div
+                    key={group.sectionId ?? "unsectioned"}
+                    className="space-y-1.5"
+                  >
+                    <FileSectionHeading
+                      title={group.title}
+                      entries={group.files.map(contentsEntry)}
+                    />
+                    {list}
+                  </div>
+                );
+              },
+            )}
           </section>
         )}
+
+        <ProductReviews
+          productId={product.id}
+          view={reviews}
+          sellerName={sellerName}
+          managesProduct={viewer.kind === "owner"}
+        />
       </div>
     </div>
   );

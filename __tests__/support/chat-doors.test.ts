@@ -101,7 +101,7 @@ const mockDb = {
       appointmentType: "WEBINAR",
       organizationId: "org-sponsor",
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: { id: "web-1", webinarPlan: { organizationId: null } },
       class: null,
     })),
@@ -110,12 +110,12 @@ const mockDb = {
         id: "appt-1",
         participants: [{ userId: "u-host" }],
         consultation: null,
-        subscription: null,
+        mentorship: null,
         webinar: {
-          webinarPlan: { consultantProfileId: null, collaborators: [] },
+          webinarPlan: { expertProfileId: null, collaborators: [] },
         },
         class: null,
-        payment: [{ hostOrganizationId: "org-host" }],
+        payments: [{ hostOrganizationId: "org-host" }],
       },
     ]),
   },
@@ -125,7 +125,7 @@ const mockDb = {
       { userId: "u-peer" },
     ]),
   },
-  consultantProfile: { findMany: jest.fn(async () => []) },
+  expertProfile: { findMany: jest.fn(async () => []) },
   supportCaseEvidenceRequest: {
     findFirst: jest.fn(async () => (mockState.overdue ? { id: "ev-1" } : null)),
   },
@@ -173,7 +173,7 @@ const mockDb = {
       args.where.id.in.map((id) => ({ id })),
     ),
   },
-  membership: { findMany: jest.fn(async () => []) },
+  orgMembership: { findMany: jest.fn(async () => []) },
 };
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -208,7 +208,7 @@ const USERS: Record<string, User> = {
   staff: { id: "u-staff", role: "STAFF", twoFactorEnabled: true },
   admin: { id: "u-admin", role: "ADMIN", twoFactorEnabled: true },
   staffNo2fa: { id: "u-staff2", role: "STAFF", twoFactorEnabled: false },
-  consultee: { id: "u-learner", role: "CONSULTEE" },
+  consultee: { id: "u-learner", role: "LEARNER" },
   consultant: { id: "u-host", role: "CONSULTANT" },
 };
 
@@ -326,7 +326,7 @@ describe("OPEN_READ", () => {
     // Org admins see that staff reviewed a booking chat, never the case or content.
     expect(mockDb.orgAuditLog.create.mock.calls[0][0].data).toEqual({
       organizationId: "org-sponsor",
-      actorMembershipId: null,
+      actorOrgMembershipId: null,
       category: "SYSTEM",
       action: "SUPPORT_CHAT_REVIEWED",
       description: "Familiarise support reviewed a booking chat",

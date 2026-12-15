@@ -1,7 +1,8 @@
 // Stages the booked and partially-scheduled notices inside the allocation
 // transaction; the caller attempts them after commit.
 
-import { liveParticipant } from "@/lib/booking/participants";
+import { liveLearnerSeat } from "@/lib/booking/participants";
+import { collaboratorUserIds } from "@/lib/collaborators/recipients";
 import type { Tx } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { EventType } from "@/utils/scheduling-engine/types";
@@ -15,10 +16,15 @@ import { notificationScope } from "@/lib/novu/workflows";
 import { notificationHref } from "@/lib/novu/resolve-href";
 import { LIVE_SLOT_WHERE } from "@/lib/booking/cancellation-scope";
 
+/** The booked notice's recipients: the host and learners, then the plan's team, each once. */
+const withTeam = (userIds: string[], team: string[]): string[] => [
+  ...new Set([...userIds, ...team]),
+];
+
 /**
- * PR 2c — fire-and-forget APPOINTMENT_BOOKED to both parties once real
- * times exist. Completes the B9 story: payment skipped this notification
- * for slot-less bookings on purpose.
+ * Stages the booked notice for both parties once real times exist. On a
+ * webinar or class the learners are read from learner seats and the team from
+ * the plan, never from staff participant rows.
  */
 export async function stageAllocationNotices(
   tx: Tx,
@@ -35,6 +41,8 @@ export async function stageAllocationNotices(
     unplacedSessions?: number;
   },
   outcome?: ApprovalOutcome,
+  /** The rows this run wrote; each write is its own notice, never deduplicated into an earlier one. */
+  placedIds: readonly (string | undefined)[] = [],
 ): Promise<StagedTrigger[]> {
   // #1775 B-9 — nothing is booked before payment: an awaiting-payment
   // approval's only consultee message is the pay-link email the mint sends.
@@ -66,7 +74,7 @@ export async function stageAllocationNotices(
         consultationPlan: {
           select: {
             title: true,
-            consultantProfile: {
+            expertProfile: {
               select: { user: { select: { id: true, name: true } } },
             },
           },
@@ -92,12 +100,12 @@ export async function stageAllocationNotices(
     if (!row?.appointment) return [];
     context = {
       userIds: [
-        row.consultationPlan.consultantProfile.user.id,
+        row.consultationPlan.expertProfile.user.id,
         row.requestedBy.user.id,
       ].filter(Boolean),
       consulteeUserIds: [row.requestedBy.user.id].filter(Boolean),
       consultantName:
-        row.consultationPlan.consultantProfile.user.name || "Consultant",
+        row.consultationPlan.expertProfile.user.name || "Consultant",
       consulteeName: row.requestedBy.user.name || "Consultee",
       planTitle: row.consultationPlan.title,
       firstStart: row.appointment.occurrences[0]?.startsAt ?? null,
@@ -105,13 +113,13 @@ export async function stageAllocationNotices(
       appointmentId: row.appointment.id,
     };
   } else if (eventType === "subscription") {
-    const row = await prisma.subscription.findUnique({
+    const row = await prisma.mentorship.findUnique({
       where: { id: eventId },
       select: {
-        subscriptionPlan: {
+        mentorshipPlan: {
           select: {
             title: true,
-            consultantProfile: {
+            expertProfile: {
               select: { user: { select: { id: true, name: true } } },
             },
           },
@@ -136,14 +144,14 @@ export async function stageAllocationNotices(
     if (!row?.appointment) return [];
     context = {
       userIds: [
-        row.subscriptionPlan.consultantProfile.user.id,
+        row.mentorshipPlan.expertProfile.user.id,
         row.requestedBy.user.id,
       ].filter(Boolean),
       consulteeUserIds: [row.requestedBy.user.id].filter(Boolean),
       consultantName:
-        row.subscriptionPlan.consultantProfile.user.name || "Consultant",
+        row.mentorshipPlan.expertProfile.user.name || "Consultant",
       consulteeName: row.requestedBy.user.name || "Consultee",
-      planTitle: row.subscriptionPlan.title,
+      planTitle: row.mentorshipPlan.title,
       firstStart: row.appointment.occurrences[0]?.startsAt ?? null,
       organizationId: row.appointment.organizationId,
       appointmentId: row.appointment.id,
@@ -154,8 +162,9 @@ export async function stageAllocationNotices(
       select: {
         webinarPlan: {
           select: {
+            id: true,
             title: true,
-            consultantProfile: {
+            expertProfile: {
               select: { user: { select: { id: true, name: true } } },
             },
           },
@@ -165,7 +174,7 @@ export async function stageAllocationNotices(
             id: true,
             organizationId: true,
             participants: {
-              where: liveParticipant(),
+              where: liveLearnerSeat(),
               select: { user: { select: { id: true, name: true } } },
             },
             occurrences: {
@@ -180,7 +189,7 @@ export async function stageAllocationNotices(
     });
     if (!row?.appointment) return [];
     const plan = row.webinarPlan;
-    const hostUser = plan.consultantProfile?.user;
+    const hostUser = plan.expertProfile?.user;
     if (!hostUser) return [];
     const userMap = new Map<string, string>();
     let firstStart: Date | null = null;
@@ -191,7 +200,10 @@ export async function stageAllocationNotices(
       userMap.set(u.id, u.name ?? "Attendee");
     userMap.delete(hostUser.id);
     context = {
-      userIds: [hostUser.id, ...userMap.keys()],
+      userIds: withTeam(
+        [hostUser.id, ...userMap.keys()],
+        await collaboratorUserIds("webinar", plan.id, tx),
+      ),
       consulteeUserIds: [...userMap.keys()],
       consultantName: hostUser.name || "Consultant",
       consulteeName:
@@ -209,8 +221,9 @@ export async function stageAllocationNotices(
       select: {
         classPlan: {
           select: {
+            id: true,
             title: true,
-            consultantProfile: {
+            expertProfile: {
               select: { user: { select: { id: true, name: true } } },
             },
           },
@@ -220,7 +233,7 @@ export async function stageAllocationNotices(
             id: true,
             organizationId: true,
             participants: {
-              where: liveParticipant(),
+              where: liveLearnerSeat(),
               select: { user: { select: { id: true, name: true } } },
             },
             occurrences: {
@@ -236,7 +249,7 @@ export async function stageAllocationNotices(
     if (!row?.appointment) return [];
     const appts = [row.appointment];
     const plan = row.classPlan;
-    const hostUser = plan.consultantProfile?.user;
+    const hostUser = plan.expertProfile?.user;
     if (!hostUser) return [];
     const host = hostUser;
     const userMap = new Map<string, string>();
@@ -251,7 +264,10 @@ export async function stageAllocationNotices(
     }
     userMap.delete(host.id);
     context = {
-      userIds: [host.id, ...userMap.keys()],
+      userIds: withTeam(
+        [host.id, ...userMap.keys()],
+        await collaboratorUserIds("class", plan.id, tx),
+      ),
       consulteeUserIds: [...userMap.keys()],
       consultantName: host.name || "Consultant",
       consulteeName:
@@ -271,15 +287,23 @@ export async function stageAllocationNotices(
     ...notificationScope(context.organizationId),
     appointmentId: context.appointmentId,
     dateTime: context.firstStart?.toISOString(),
-    appointmentType: eventType,
+    appointmentType: eventType === "subscription" ? "MENTORSHIP" : eventType,
     consultantName: context.consultantName,
     consulteeName: context.consulteeName,
     planTitle: context.planTitle,
     dashboardUrl: notificationHref(context.organizationId, "appointments"),
   };
 
+  const placedKeys = placedIds
+    .filter((id): id is string => typeof id === "string")
+    .sort((x, y) => (x < y ? -1 : x > y ? 1 : 0));
+  const dedupeKey =
+    placedKeys.length > 0
+      ? `allocation:${context.appointmentId ?? eventId}:${placedKeys.join(",")}`
+      : undefined;
   const results = await notifyAppointmentBooked(context.userIds, payload, {
     tx,
+    dedupeKey,
   });
 
   // #1206 — a second, separate notice rather than a flag on the booking one:
@@ -295,7 +319,7 @@ export async function stageAllocationNotices(
           requiredSessions: partial.requiredSessions ?? 0,
           unplacedSessions: partial.unplacedSessions ?? 0,
         },
-        { tx },
+        { tx, dedupeKey },
       )),
     );
   }

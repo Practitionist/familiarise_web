@@ -54,7 +54,7 @@ jest.mock("../../lib/stream/recording-storage", () => ({
   durablyOursWhere: jest.fn(() => ({})),
 }));
 
-// The viewer rule (host, own slot, purchase, catch-up) has its own suite; this
+// The viewer rule (host, own slot, catch-up or shared slot) has its own suite; this
 // suite controls its answer.
 const mockViewerPlaybackAccess = jest.fn();
 jest.mock("../../lib/stream/recording-slots", () => ({
@@ -66,8 +66,7 @@ jest.mock("../../lib/stream/recording-slots", () => ({
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    membership: { findFirst: jest.fn(async () => null) },
-    recordingPurchase: { findFirst: jest.fn(async () => null) },
+    orgMembership: { findFirst: jest.fn(async () => null) },
     payment: { findMany: jest.fn(async () => []) },
     collaborator: { findFirst: jest.fn(async () => null) },
     orgAuditLog: { create: jest.fn(async () => ({ id: "audit-1" })) },
@@ -96,7 +95,6 @@ const db = prisma as unknown as {
   orgAuditLog: { create: jest.Mock };
   systemEvent: { create: jest.Mock };
   payment: { findMany: jest.Mock };
-  recordingPurchase: { findFirst: jest.Mock };
 };
 
 const RECORDING_ID = "rec-1";
@@ -115,8 +113,6 @@ const recordingFixture = {
   storageType: "PLATFORM",
   thumbnailUrl: "https://cdn.example/thumb.jpg",
   resolution: "1080p",
-  previewClipUrl: "https://cdn.example/clip.mp4",
-  previewClipDuration: 30,
   streamUrlExpiresAt: null,
   createdAt: new Date("2026-08-12T11:00:00Z"),
   meeting: {
@@ -135,10 +131,10 @@ const sessionFor = (role: string) => ({
   user: {
     id: `user-${role.toLowerCase()}`,
     role,
-    // No consultant profile and no purchases: every ownership and entitlement
+    // No consultant profile and no seat: every ownership and entitlement
     // path below the operator branch must fail.
-    consultantProfileId: null,
-    consulteeProfileId: null,
+    expertProfileId: null,
+    learnerProfileId: null,
   },
 });
 
@@ -158,13 +154,11 @@ beforeEach(() => {
   // pass on a call an earlier test made.
   jest.clearAllMocks();
   mockViewerPlaybackAccess.mockReset();
-  mockViewerPlaybackAccess.mockImplementation(async () =>
-    (await db.recordingPurchase.findFirst())
-      ? { allowed: true }
-      : { allowed: false, code: "FORBIDDEN" },
-  );
+  mockViewerPlaybackAccess.mockResolvedValue({
+    allowed: false,
+    code: "FORBIDDEN",
+  });
   db.payment.findMany.mockResolvedValue([]);
-  db.recordingPurchase.findFirst.mockResolvedValue(null);
   db.orgAuditLog.create.mockResolvedValue({ id: "audit-1" });
   db.systemEvent.create.mockResolvedValue({ id: "evt-1" });
   mockedBestUrl.mockReturnValue("https://signed.example/play.mp4");
@@ -190,10 +184,10 @@ describe("the recordings permission matrix", () => {
   });
 
   it("treats every non-operator role as no grant at all", () => {
-    // Including the shapes that are not UserRole values. A session minted
+    // Including the shapes that are not PlatformRole values. A session minted
     // before a role rename must not index into the matrix and throw, and it
     // must certainly not be treated as an operator.
-    for (const role of ["CONSULTANT", "CONSULTEE", "", null, undefined]) {
+    for (const role of ["CONSULTANT", "LEARNER", "", null, undefined]) {
       expect(resolveOperatorRecordingAccess(role)).toEqual({
         canRead: false,
         canPlay: false,
@@ -210,11 +204,8 @@ describe("GET /api/stream/recordings/[recordingId] — operator access", () => {
     expect(body.access.level).toBe("METADATA_ONLY");
     expect(body.recording.playbackUrl).toBeNull();
 
-    // Not just the playback URL: a thumbnail is a frame of the session and the
-    // preview clip is a cut of it. Withholding one and shipping the other two
-    // would be theatre.
+    // Not just the playback URL: a thumbnail is a frame of the session.
     expect(body.recording.thumbnailUrl).toBeNull();
-    expect(body.recording.previewClipUrl).toBeNull();
 
     // The metadata a support agent actually needs still comes back.
     expect(body.recording).toMatchObject({
@@ -238,15 +229,15 @@ describe("GET /api/stream/recordings/[recordingId] — operator access", () => {
     expect(mockedBestUrl).toHaveBeenCalledTimes(1);
   });
 
-  it("answers 410 to a buyer of an EXPIRED recording but keeps the ADMIN metadata view", async () => {
+  it("answers 410 to an attendee of an EXPIRED recording but keeps the ADMIN metadata view", async () => {
     mockedGetRecording.mockResolvedValue({
       ...recordingFixture,
       status: "EXPIRED",
     });
-    db.recordingPurchase.findFirst.mockResolvedValue({ id: "purchase-1" });
-    mockedGetSession.mockResolvedValue(sessionFor("CONSULTEE"));
-    const buyer = await GET(request(), params);
-    expect(buyer.status).toBe(410);
+    mockViewerPlaybackAccess.mockResolvedValue({ allowed: true });
+    mockedGetSession.mockResolvedValue(sessionFor("LEARNER"));
+    const attendee = await GET(request(), params);
+    expect(attendee.status).toBe(410);
 
     mockedGetSession.mockResolvedValue(sessionFor("ADMIN"));
     const admin = await GET(request(), params);
@@ -262,7 +253,7 @@ describe("GET /api/stream/recordings/[recordingId] — operator access", () => {
 
   it("still refuses an unrelated consultee", async () => {
     // The guard against "fixed it by opening it to everyone".
-    const { res } = await callAs("CONSULTEE");
+    const { res } = await callAs("LEARNER");
     expect(res.status).toBe(403);
     expect(mockedBestUrl).not.toHaveBeenCalled();
   });
@@ -274,20 +265,20 @@ describe("GET /api/stream/recordings/[recordingId] — playback freshness", () =
       .mockResolvedValueOnce({ allowed: true })
       .mockResolvedValueOnce({ allowed: false, code: "FORBIDDEN" });
 
-    const first = await callAs("CONSULTEE");
+    const first = await callAs("LEARNER");
     expect(first.res.status).toBe(200);
     expect(first.body.recording.playbackUrl).toBe(
       "https://signed.example/play.mp4",
     );
 
-    const second = await callAs("CONSULTEE");
+    const second = await callAs("LEARNER");
     expect(second.res.status).toBe(403);
     expect(second.body).toMatchObject({ code: "FORBIDDEN" });
 
     expect(mockViewerPlaybackAccess).toHaveBeenCalledTimes(2);
     expect(mockViewerPlaybackAccess).toHaveBeenNthCalledWith(
       1,
-      "user-consultee",
+      "user-learner",
       expect.objectContaining({
         id: RECORDING_ID,
         appointmentId: "appt-1",
@@ -297,7 +288,7 @@ describe("GET /api/stream/recordings/[recordingId] — playback freshness", () =
     );
     expect(mockViewerPlaybackAccess).toHaveBeenNthCalledWith(
       2,
-      "user-consultee",
+      "user-learner",
       expect.objectContaining({
         id: RECORDING_ID,
         appointmentId: "appt-1",
@@ -314,8 +305,8 @@ describe("GET /api/stream/recordings/[recordingId] — playback freshness", () =
       .mockReturnValueOnce("https://signed.example/one.mp4")
       .mockReturnValueOnce("https://signed.example/two.mp4");
 
-    const first = await callAs("CONSULTEE");
-    const second = await callAs("CONSULTEE");
+    const first = await callAs("LEARNER");
+    const second = await callAs("LEARNER");
 
     expect(first.body.recording.playbackUrl).toBe(
       "https://signed.example/one.mp4",
@@ -329,7 +320,7 @@ describe("GET /api/stream/recordings/[recordingId] — playback freshness", () =
   it("marks the full playback response private and no-store", async () => {
     mockViewerPlaybackAccess.mockResolvedValue({ allowed: true });
 
-    const { res, body } = await callAs("CONSULTEE");
+    const { res, body } = await callAs("LEARNER");
 
     expect(res.status).toBe(200);
     expect(body.access.level).toBe("FULL");
@@ -427,7 +418,6 @@ describe("no route hands out a raw Stream S3 link", () => {
       "storageUrl",
       "storagePath",
       "thumbnailUrl",
-      "previewClipUrl",
       "streamRecordingId",
     ]) {
       expect({ field, selected: src.includes(`${field}: true`) }).toEqual({

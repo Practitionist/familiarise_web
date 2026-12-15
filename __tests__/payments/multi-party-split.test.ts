@@ -72,10 +72,7 @@ jest.mock("../../lib/payments/payouts/earnings-hold", () => ({
   withNewExpertHold: jest.fn(
     async (_db: unknown, _id: unknown, at: unknown) => at,
   ),
-  resolveEarningsAnchor: jest.fn(async () => ({
-    lastOccurrenceEndsAt: new Date("2026-10-14T00:00:00Z"),
-    appointmentOccurrenceId: "occ-1",
-  })),
+  lastLiveOccurrenceEnd: jest.fn(async () => new Date("2026-10-14T00:00:00Z")),
 }));
 
 jest.mock("../../lib/prisma", () => ({
@@ -88,10 +85,10 @@ import type { Posting } from "@/lib/payments/ledger/post";
 
 interface MockEarningRow {
   id: string;
-  consultantProfileId: string;
-  grossAmount: number;
+  expertProfileId: string;
+  grossAmountPaise: number;
   platformFeePaise: number;
-  consultantSharePaise: number;
+  expertSharePaise: number;
   role: string;
   shareBps: number;
 }
@@ -99,12 +96,12 @@ interface MockEarningRow {
 interface MockOrgEarningRow {
   id: string;
   organizationId: string;
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   role: string;
   grossAmountPaise: number;
   platformFeePaise: number;
   orgSharePaise: number;
-  consultantSharePaise: number;
+  expertSharePaise: number;
 }
 
 function assertJournalBalanced(postings: Posting[]) {
@@ -130,9 +127,20 @@ function useFlatB2cFeeBps(bps: number) {
   mockPlanB2cPlatformFeePaise.mockImplementation(compute);
 }
 
+/** Routes the suite's fee double to the real fee module. */
+function useRealFeeModule() {
+  const real = jest.requireActual<
+    typeof import("../../lib/payments/pricing/platform-fee")
+  >("../../lib/payments/pricing/platform-fee");
+  mockSettleB2cPlatformFeePaise.mockImplementation(
+    real.settleB2cPlatformFeePaise,
+  );
+  mockPlanB2cPlatformFeePaise.mockImplementation(real.planB2cPlatformFeePaise);
+}
+
 function makeCollaboratorRow(opts: {
   id: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   revenueShareBps: number;
   role?: string;
   userId?: string;
@@ -140,12 +148,12 @@ function makeCollaboratorRow(opts: {
 }) {
   return {
     id: opts.id,
-    consultantProfileId: opts.consultantProfileId,
+    expertProfileId: opts.expertProfileId,
     status: "ACCEPTED",
     role: opts.role ?? "CO_HOST",
     revenueShareBps: opts.revenueShareBps,
-    consultantProfile: {
-      userId: opts.userId ?? `u-${opts.consultantProfileId}`,
+    expertProfile: {
+      userId: opts.userId ?? `u-${opts.expertProfileId}`,
       user: { name: opts.name ?? "Collaborator" },
     },
   };
@@ -156,22 +164,22 @@ function makeRateCard(id: string, platformBps: number, orgBps: number) {
     id,
     platformBps,
     orgBps,
-    consultantBps: 10_000 - platformBps - orgBps,
+    expertBps: 10_000 - platformBps - orgBps,
   };
 }
 
 interface EarningsHarnessOptions {
   collaborators?: ReturnType<typeof makeCollaboratorRow>[];
   webinarOwner?: {
-    consultantProfileId: string | null;
+    expertProfileId: string | null;
     organizationId: string | null;
   };
   classOwner?: {
-    consultantProfileId: string | null;
+    expertProfileId: string | null;
     organizationId: string | null;
   };
   membershipResolver?: (where: {
-    consultantProfileId?: string;
+    expertProfileId?: string;
     organizationId?: string;
   }) => unknown;
   rateCardResolver?: (where: {
@@ -188,7 +196,7 @@ function createEarningsTestHarness(options: EarningsHarnessOptions = {}) {
   const createdOrgRows: MockOrgEarningRow[] = [];
 
   const tx = {
-    consultantEarnings: {
+    expertEarnings: {
       findFirst: jest.fn(async () => null),
       create: jest.fn(
         async ({ data }: { data: Omit<MockEarningRow, "id"> }) => {
@@ -222,12 +230,12 @@ function createEarningsTestHarness(options: EarningsHarnessOptions = {}) {
     ...(options.classOwner
       ? { classPlan: { findUnique: jest.fn(async () => options.classOwner) } }
       : {}),
-    membership: {
+    orgMembership: {
       findFirst: jest.fn(
         async ({
           where,
         }: {
-          where: { consultantProfileId?: string; organizationId?: string };
+          where: { expertProfileId?: string; organizationId?: string };
         }) =>
           options.membershipResolver ? options.membershipResolver(where) : null,
       ),
@@ -243,7 +251,11 @@ function createEarningsTestHarness(options: EarningsHarnessOptions = {}) {
       ),
     },
     contract: { findFirst: jest.fn(async () => null) },
-    paymentLeg: { findMany: jest.fn(async () => options.paymentLegs ?? []) },
+    paymentLeg: {
+      findMany: jest.fn(async () => options.paymentLegs ?? []),
+      findUnique: jest.fn(async () => null),
+    },
+    overageEvent: { updateMany: jest.fn(async () => ({ count: 0 })) },
     ...(options.billingAccount
       ? {
           billingAccount: {
@@ -267,30 +279,36 @@ function makeSplitPayment(opts: {
   id: string;
   amount: number;
   appointmentId: string;
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   organizationId?: string | null;
   webinarPlanId?: string;
   classPlanId?: string;
   paymentOrgId?: string;
   billingAccountId?: string;
+  /** The rate checkout stamps on every order, sponsored ones included. */
+  platformFeeBps?: number;
 }) {
   return {
     id: opts.id,
     userId: "u-buyer",
+    ...(opts.platformFeeBps !== undefined
+      ? {
+          platformFeeBps: opts.platformFeeBps,
+          attributionSource: "MARKETPLACE",
+        }
+      : {}),
     ...(opts.paymentOrgId ? { organizationId: opts.paymentOrgId } : {}),
     ...(opts.billingAccountId
       ? { billingAccountId: opts.billingAccountId }
       : {}),
-    amount: opts.amount,
-    originalAmount: opts.amount,
-    taxAmount: 0,
+    amountPaise: opts.amount,
+    originalAmountPaise: opts.amount,
+    taxAmountPaise: 0,
     currency: "INR",
     createdAt: new Date("2026-10-09T10:00:00Z"),
     appointmentId: opts.appointmentId,
     appointment: {
-      consultantProfile: opts.consultantProfileId
-        ? { id: opts.consultantProfileId }
-        : null,
+      expertProfile: opts.expertProfileId ? { id: opts.expertProfileId } : null,
       organizationId: opts.organizationId ?? null,
       ...(opts.webinarPlanId
         ? { webinar: { webinarPlanId: opts.webinarPlanId } }
@@ -321,12 +339,12 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
         collaborators: [
           makeCollaboratorRow({
             id: "collab-1",
-            consultantProfileId: "cp-collab",
+            expertProfileId: "cp-collab",
             revenueShareBps: 3333,
             name: "Collab",
           }),
         ],
-        webinarOwner: { consultantProfileId: "cp-host", organizationId: null },
+        webinarOwner: { expertProfileId: "cp-host", organizationId: null },
       });
 
     const ownerEarningId = await createEarningsFromPayment({
@@ -334,10 +352,11 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
         id: "pay-solo-odd",
         amount: 10_003,
         appointmentId: "appt-1",
-        consultantProfileId: "cp-host",
+        expertProfileId: "cp-host",
         webinarPlanId: "wp-solo",
       }),
       appointmentType: "WEBINAR",
+      teamAt: new Date("2026-10-09T10:00:00Z"),
       tx,
     });
 
@@ -350,19 +369,19 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
       (r) => r.role === "COLLABORATOR",
     )!;
 
-    // Pre-fee gross slices sum to exact payment grossAmount (10_003)
-    expect(collabRow.grossAmount).toBe(3333);
-    expect(ownerRow.grossAmount).toBe(6670);
-    expect(ownerRow.grossAmount + collabRow.grossAmount).toBe(10_003);
+    // Pre-fee gross slices sum to exact payment grossAmountPaise (10_003)
+    expect(collabRow.grossAmountPaise).toBe(3333);
+    expect(ownerRow.grossAmountPaise).toBe(6670);
+    expect(ownerRow.grossAmountPaise + collabRow.grossAmountPaise).toBe(10_003);
 
     // Share bps sum to exact 10_000 with residual assigned to OWNER
     expect(ownerRow.shareBps + collabRow.shareBps).toBe(10_000);
 
     // Single 20% fee applied per slice (never double-deducted)
     expect(ownerRow.platformFeePaise).toBe(1334);
-    expect(ownerRow.consultantSharePaise).toBe(5336);
+    expect(ownerRow.expertSharePaise).toBe(5336);
     expect(collabRow.platformFeePaise).toBe(666);
-    expect(collabRow.consultantSharePaise).toBe(2667);
+    expect(collabRow.expertSharePaise).toBe(2667);
 
     // The new-expert hold is judged per payee, not from the owner alone.
     const { withNewExpertHold } = jest.requireMock(
@@ -387,18 +406,18 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
         collaborators: [
           makeCollaboratorRow({
             id: "collab-org",
-            consultantProfileId: "cp-collab-org",
+            expertProfileId: "cp-collab-org",
             revenueShareBps: 3000,
             name: "Org Collab",
           }),
         ],
         webinarOwner: {
-          consultantProfileId: "cp-host-org",
+          expertProfileId: "cp-host-org",
           organizationId: "org-host",
         },
         membershipResolver: (where) => {
-          const hit = where.consultantProfileId
-            ? memberships[where.consultantProfileId]
+          const hit = where.expertProfileId
+            ? memberships[where.expertProfileId]
             : undefined;
           return hit
             ? {
@@ -420,11 +439,12 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
         id: "pay-org-multi",
         amount: 100_000,
         appointmentId: "appt-org-1",
-        consultantProfileId: "cp-host-org",
+        expertProfileId: "cp-host-org",
         organizationId: "org-host",
         webinarPlanId: "wp-org-1",
       }),
       appointmentType: "WEBINAR",
+      teamAt: new Date("2026-10-09T10:00:00Z"),
       tx,
     });
 
@@ -433,14 +453,14 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
       (r) => r.role === "COLLABORATOR",
     )!;
     expect(ownerRow).toMatchObject({
-      grossAmount: 70_000,
+      grossAmountPaise: 70_000,
       platformFeePaise: 10_500,
-      consultantSharePaise: 52_500,
+      expertSharePaise: 52_500,
     });
     expect(collabRow).toMatchObject({
-      grossAmount: 30_000,
+      grossAmountPaise: 30_000,
       platformFeePaise: 3_600,
-      consultantSharePaise: 24_000,
+      expertSharePaise: 24_000,
     });
 
     expect(createdOrgRows).toHaveLength(2);
@@ -459,12 +479,12 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
         collaborators: [
           makeCollaboratorRow({
             id: "collab-guest",
-            consultantProfileId: "cp-guest",
+            expertProfileId: "cp-guest",
             revenueShareBps: 3000,
             name: "Guest",
           }),
         ],
-        webinarOwner: { consultantProfileId: null, organizationId: "org_1" },
+        webinarOwner: { expertProfileId: null, organizationId: "org_1" },
         organization: { id: "org_1", status: "ACTIVE", canHost: true },
         rateCardResolver: () => makeRateCard("rc-org-default", 1000, 9000),
       });
@@ -474,53 +494,54 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
         id: "pay-ownerless-org",
         amount: 100_000,
         appointmentId: "appt-ownerless",
-        consultantProfileId: null,
+        expertProfileId: null,
         organizationId: "org_1",
         webinarPlanId: "wp-ownerless",
       }),
       appointmentType: "WEBINAR",
+      teamAt: new Date("2026-10-09T10:00:00Z"),
       tx,
     });
 
     expect(ownerId).toBeNull();
     expect(createdConsultantRows).toHaveLength(1);
     expect(createdConsultantRows[0]).toMatchObject({
-      consultantProfileId: "cp-guest",
+      expertProfileId: "cp-guest",
       role: "COLLABORATOR",
-      grossAmount: 30_000,
+      grossAmountPaise: 30_000,
       platformFeePaise: 6_000,
-      consultantSharePaise: 24_000,
+      expertSharePaise: 24_000,
     });
 
     expect(createdOrgRows).toHaveLength(1);
     expect(createdOrgRows[0]).toMatchObject({
       organizationId: "org_1",
-      consultantProfileId: null,
+      expertProfileId: null,
       role: "OWNER",
       grossAmountPaise: 70_000,
       platformFeePaise: 7_000,
       orgSharePaise: 63_000,
-      consultantSharePaise: 0,
+      expertSharePaise: 0,
     });
 
     expectBalancedJournalWithDebits(100_000);
   });
 
-  it("4. B2B (0% platform fee) multi-party split: deducts 0 platform fee on all slices and credits full gross slices", async () => {
-    useFlatB2cFeeBps(0);
+  it("4. Sponsored seat: an organisation pays for a ₹10,000 class seat and each party still pays the stamped 20% fee on their own slice", async () => {
+    useRealFeeModule();
 
     const { tx, createdConsultantRows } = createEarningsTestHarness({
       collaborators: [
         makeCollaboratorRow({
           id: "collab-b2b",
-          consultantProfileId: "cp-collab-b2b",
-          revenueShareBps: 3000,
+          expertProfileId: "cp-collab-b2b",
+          revenueShareBps: 2000,
           role: "CO_INSTRUCTOR",
           name: "B2B Collab",
         }),
       ],
-      classOwner: { consultantProfileId: "cp-host-b2b", organizationId: null },
-      paymentLegs: [{ source: "WALLET", amountPaise: 50_000 }],
+      classOwner: { expertProfileId: "cp-host-b2b", organizationId: null },
+      paymentLegs: [{ source: "WALLET", amountPaise: 1_000_000 }],
       billingAccount: { ownerOrgId: "org-sponsor", fundingSource: "WALLET" },
       organization: { status: "ACTIVE" },
     });
@@ -528,73 +549,35 @@ describe("multi-party collaborator revenue splitting & settlement invariants", (
     await createEarningsFromPayment({
       payment: makeSplitPayment({
         id: "pay-b2b",
-        amount: 50_000,
+        amount: 1_000_000,
         appointmentId: "appt-b2b",
-        consultantProfileId: "cp-host-b2b",
+        expertProfileId: "cp-host-b2b",
         classPlanId: "cp-plan-b2b",
         paymentOrgId: "org-sponsor",
         billingAccountId: "ba-sponsor",
+        platformFeeBps: 2000,
       }),
       appointmentType: "CLASS",
+      teamAt: new Date("2026-10-09T10:00:00Z"),
       tx,
     });
 
     expect(createdConsultantRows).toHaveLength(2);
     expect(createdConsultantRows[0]).toMatchObject({
-      consultantProfileId: "cp-host-b2b",
+      expertProfileId: "cp-host-b2b",
       role: "OWNER",
-      grossAmount: 35_000,
-      platformFeePaise: 0,
-      consultantSharePaise: 35_000,
+      grossAmountPaise: 800_000,
+      platformFeePaise: 160_000,
+      expertSharePaise: 640_000,
     });
     expect(createdConsultantRows[1]).toMatchObject({
-      consultantProfileId: "cp-collab-b2b",
+      expertProfileId: "cp-collab-b2b",
       role: "COLLABORATOR",
-      grossAmount: 15_000,
-      platformFeePaise: 0,
-      consultantSharePaise: 15_000,
+      grossAmountPaise: 200_000,
+      platformFeePaise: 40_000,
+      expertSharePaise: 160_000,
     });
 
-    expectBalancedJournalWithDebits(50_000);
-  });
-
-  it("5. Ownerless org catalog plan with zero consultant earnings: refundEarnings still reverses OrganizationEarnings on partial and full refunds", async () => {
-    const { refundEarnings } =
-      await import("@/lib/payments/payouts/earnings-service");
-
-    const zeroTx = {
-      consultantEarnings: { findMany: jest.fn(async () => []) },
-      organizationEarnings: { count: jest.fn(async () => 1) },
-    } as never;
-
-    await refundEarnings("pay-ownerless-zero", { refundAmount: 0, tx: zeroTx });
-
-    const partialUpdate = jest.fn(async () => ({ count: 1 }));
-    const partialTx = {
-      consultantEarnings: { findMany: jest.fn(async () => []) },
-      organizationEarnings: {
-        count: jest.fn(async () => 1),
-        findMany: jest.fn(async () => [
-          {
-            id: "oe-ownerless-1",
-            paymentId: "pay-ownerless-partial",
-            organizationId: "org_1",
-            grossAmountPaise: 100_000,
-            orgSharePaise: 90_000,
-            status: "HELD",
-          },
-        ]),
-        updateMany: partialUpdate,
-      },
-      payment: {
-        findUnique: jest.fn(async () => ({ amount: 100_000 })),
-      },
-    } as never;
-
-    await refundEarnings("pay-ownerless-partial", {
-      refundAmount: 50_000,
-      tx: partialTx,
-    });
-    expect(partialUpdate).toHaveBeenCalledTimes(1);
+    expectBalancedJournalWithDebits(1_000_000);
   });
 });

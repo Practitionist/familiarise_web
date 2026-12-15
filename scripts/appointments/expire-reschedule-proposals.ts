@@ -104,7 +104,7 @@ const EXPIRY_SELECT = {
   createdAt: true,
   originStatus: true,
   releasedOccurrenceIds: true,
-  appointment: { select: { consultationId: true, subscriptionId: true } },
+  appointment: { select: { consultationId: true, mentorshipId: true } },
 } as const;
 
 type ExpiryOutcome = "restored" | "unrestored" | "skipped";
@@ -221,7 +221,7 @@ async function expireOneProposal(
             rescheduleRequestId: row.id,
             appointmentId: row.appointmentId,
             consultationId: row.appointment?.consultationId ?? null,
-            subscriptionId: row.appointment?.subscriptionId ?? null,
+            mentorshipId: row.appointment?.mentorshipId ?? null,
             releasedOccurrenceIds: row.releasedOccurrenceIds,
             parkedStatus,
           },

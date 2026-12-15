@@ -7,7 +7,7 @@ import { presenterAppointmentIdsIn } from "@/lib/support/evidence-parties";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { MemberRole } from "@prisma/client";
+import { OrgRole } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
@@ -25,12 +25,13 @@ import {
 } from "@/lib/support/case-service";
 import { sessionRole } from "@/lib/auth/session-role";
 import { CaseConflictError } from "@/lib/support/case-transitions";
+import { outboundIssueTypeError } from "@/lib/support/outbound-issue-type";
 import {
   SupportIssueTypeEnum,
   SupportThreadCategoryEnum,
 } from "@/schemas/enums";
 
-const ALLOWED_ORG_SUBMITTER_ROLES: ReadonlySet<MemberRole> = new Set([
+const ALLOWED_ORG_SUBMITTER_ROLES: ReadonlySet<OrgRole> = new Set([
   "OWNER",
   "MAINTAINER",
 ]);
@@ -225,7 +226,7 @@ async function resolveOrgMembershipAccess(
       };
     }
     const [submitterMembership, requesterMembership] = await Promise.all([
-      prisma.membership.findFirst({
+      prisma.orgMembership.findFirst({
         where: {
           userId,
           organizationId: targetOrgId,
@@ -233,7 +234,7 @@ async function resolveOrgMembershipAccess(
         },
         select: { role: true },
       }),
-      prisma.membership.findFirst({
+      prisma.orgMembership.findFirst({
         where: {
           userId: requesterUserId,
           organizationId: targetOrgId,
@@ -260,7 +261,7 @@ async function resolveOrgMembershipAccess(
   }
 
   if (targetOrgId) {
-    const submitterMembership = await prisma.membership.findFirst({
+    const submitterMembership = await prisma.orgMembership.findFirst({
       where: {
         userId,
         organizationId: targetOrgId,
@@ -319,7 +320,7 @@ async function validateCaseScopeAccess(params: {
       id: true,
       organizationId: true,
       participants: { select: { userId: true, organizationId: true } },
-      payment: { select: { userId: true } },
+      payments: { select: { userId: true } },
       ...(params.appointmentOccurrenceId
         ? {
             occurrences: {
@@ -335,7 +336,7 @@ async function validateCaseScopeAccess(params: {
     const requesterOnAppointment =
       appt !== null &&
       (appt.participants.some((p) => p.userId === params.requesterUserId) ||
-        appt.payment.some((p) => p.userId === params.requesterUserId));
+        appt.payments.some((p) => p.userId === params.requesterUserId));
     const orgMatchesAppointment =
       appt !== null &&
       callerIsOrgOperator &&
@@ -380,7 +381,7 @@ async function validateCaseOwnershipAccess(
   );
   if (ownershipPermission) {
     const member = targetOrgId
-      ? await prisma.membership.findFirst({
+      ? await prisma.orgMembership.findFirst({
           where: {
             organizationId: targetOrgId,
             userId,
@@ -389,10 +390,7 @@ async function validateCaseOwnershipAccess(
           select: { role: true },
         })
       : null;
-    if (
-      !staff &&
-      (!member || !hasOrgPermission(member.role, ownershipPermission))
-    )
+    if (!staff && (!member || !hasOrgPermission(member, ownershipPermission)))
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     if (!targetOrgId)
       return NextResponse.json(
@@ -468,6 +466,17 @@ function withOnBehalfOwnership(
     : data;
 }
 
+/** A case staff open for a customer takes only the issue types an outbound request offers. */
+function onBehalfIssueTypeError(
+  issueType: ParsedCaseCreationBody["issueType"],
+  staff: boolean,
+  forSomeoneElse: boolean,
+) {
+  return staff && forSomeoneElse
+    ? outboundIssueTypeError(issueType, "support.cases")
+    : null;
+}
+
 /** Staff file personal cases as the customer; everyone else files as themselves. */
 function caseCreateInput(
   data: ParsedCaseCreationBody,
@@ -518,6 +527,12 @@ export async function POST(req: NextRequest) {
     if (!bodyRes.ok) return bodyRes.response;
 
     const requesterUserId = bodyRes.data.requesterUserId ?? user.id;
+    const issueTypeError = onBehalfIssueTypeError(
+      bodyRes.data.issueType,
+      staff,
+      requesterUserId !== user.id,
+    );
+    if (issueTypeError) return issueTypeError;
     const targetOrgId = bodyRes.data.organizationId ?? null;
     const data = withOnBehalfOwnership(bodyRes.data, staff, user.id);
 

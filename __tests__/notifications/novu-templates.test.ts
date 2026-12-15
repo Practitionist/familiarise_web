@@ -12,6 +12,7 @@ jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
 import {
   EVENT_FAMILY,
+  FALLBACK_HREF,
   FAMILIES,
   NOVU_WORKFLOW_TEMPLATES,
   familyOf,
@@ -19,7 +20,7 @@ import {
   toFamilyDto,
   toWire,
 } from "@/lib/novu/templates";
-import { inAppSkipRule } from "@/lib/novu/templates/conditions";
+import type { NovuWorkflowId } from "@/lib/novu/templates/types";
 import { Liquid } from "liquidjs";
 import { supportTicketStatusLabel } from "@/lib/novu/humanize";
 
@@ -146,17 +147,25 @@ describe("Novu workflow templates", () => {
         href: "/dashboard/admin/support",
       },
     });
-    // The destination follows the event's own field, and is absent when the
-    // payload has none (the redirect then renders empty and is dropped).
+    // The destination follows the event's own field, and falls back to the
+    // dashboard home when there is none: Novu fails an empty redirect url.
     expect(
       toWire("org-wallet-low", { topUpUrl: "/o/x/wallet" }).payload.href,
     ).toBe("/o/x/wallet");
-    expect(
-      toWire("moderation-warning", { reason: "r" }).payload,
-    ).not.toHaveProperty("href");
+    expect(toWire("moderation-warning", { reason: "r" }).payload.href).toBe(
+      FALLBACK_HREF,
+    );
     expect(() => toWire("no-such-event" as never, {})).toThrow(
       /no workflow family/,
     );
+  });
+
+  it("gives every event a redirect url Novu accepts, with or without a destination", () => {
+    // Novu's IN_APP_REDIRECT_URL_REGEX: a url must start with `/` (not `//`) or http(s)://.
+    const accepted = /^(?:\/(?!\/)|https?:\/\/)/;
+    for (const event of Object.keys(EVENT_FAMILY) as NovuWorkflowId[]) {
+      expect(toWire(event, {}).payload.href).toMatch(accepted);
+    }
   });
 
   it("compiles under Novu's JSON-stringified Liquid pass, and never uses a double-quoted literal inside a tag", () => {
@@ -169,8 +178,9 @@ describe("Novu workflow templates", () => {
       const step = toFamilyDto(f).steps[0] as {
         controlValues: Record<string, unknown>;
       };
-      const { skip: _skip, ...controls } = step.controlValues;
-      expect(() => engine.parse(JSON.stringify(controls))).not.toThrow();
+      expect(() =>
+        engine.parse(JSON.stringify(step.controlValues)),
+      ).not.toThrow();
     }
     for (const t of NOVU_WORKFLOW_TEMPLATES) {
       const text = [t.inApp.subject, t.inApp.body].filter(Boolean).join("\n");
@@ -191,9 +201,8 @@ describe("Novu workflow templates", () => {
     const engine = new Liquid();
     const step = toFamilyDto(FAMILIES.find((f) => f.id === "support-ticket")!)
       .steps[0] as { controlValues: Record<string, unknown> };
-    const { skip: _skip, ...controls } = step.controlValues;
     const rendered = JSON.parse(
-      engine.parseAndRenderSync(JSON.stringify(controls), {
+      engine.parseAndRenderSync(JSON.stringify(step.controlValues), {
         payload: toWire("support-ticket-response", {
           reference: "FAM-2026-000004",
           ticketTitle: "Can't access my account settings",
@@ -210,50 +219,85 @@ describe("Novu workflow templates", () => {
     expect(rendered.redirect.url).toBe("/dashboard");
   });
 
-  it("gates the bell on 'not explicitly false', never 'is true'", () => {
-    expect(inAppSkipRule("support")).toEqual({
-      and: [
-        { "!=": [{ var: "subscriber.data.routingBell" }, "false"] },
-        { "!=": [{ var: "subscriber.data.masterEnabled" }, "false"] },
-        { "!=": [{ var: "subscriber.data.preferInApp" }, "false"] },
-        { "!=": [{ var: "subscriber.data.categorySupport" }, "false"] },
-      ],
-    });
-    expect(inAppSkipRule(null).and).toHaveLength(3);
-  });
+  it.each<[NovuWorkflowId, Record<string, unknown>, string, string]>([
+    [
+      "class-session-cancelled",
+      { forTeam: true, planTitle: "Systems", dateTime: "6 Sep" },
+      "A class session was cancelled",
+      "The 6 Sep session of Systems was cancelled.",
+    ],
+    [
+      "class-session-cancelled",
+      {
+        planTitle: "Systems",
+        dateTime: "6 Sep",
+        consultantName: "Asha",
+        makeUpBy: "20 Sep",
+      },
+      "A class session was cancelled",
+      "Your 6 Sep session of Systems was cancelled — Asha has until 20 Sep to schedule a make-up, or that session is refunded automatically.",
+    ],
+    [
+      "collaborator-removed",
+      {
+        pendingInvite: true,
+        ownerName: "Asha",
+        planTitle: "Systems",
+        planType: "webinar",
+      },
+      "Invitation withdrawn",
+      "Your invitation to Systems (webinar) was withdrawn by Asha.",
+    ],
+    [
+      "collaborator-removed",
+      { planTitle: "Systems", planType: "webinar" },
+      "Removed from a plan",
+      "You are no longer a collaborator on Systems (webinar).",
+    ],
+    [
+      "collaborator-invited",
+      {
+        planTitle: "Systems",
+        planType: "webinar",
+        role: "Co-host",
+        revenueSharePercentage: 25,
+        expiresOn: "21 Nov",
+      },
+      "Collaboration invite",
+      "You are invited to join Systems (webinar) as co-host with a 25% revenue share. Respond by 21 Nov.",
+    ],
+    [
+      "plan-cohost-left",
+      { sentence: "Ravi is no longer co-hosting Systems." },
+      "A co-host change",
+      "Ravi is no longer co-hosting Systems.",
+    ],
+  ])(
+    "%s renders the sentence its reader is owed (%#)",
+    (event, payload, subject, body) => {
+      const step = toFamilyDto(FAMILIES.find((f) => f.id === familyOf(event))!)
+        .steps[0] as { controlValues: Record<string, unknown> };
+      const rendered = JSON.parse(
+        new Liquid().parseAndRenderSync(JSON.stringify(step.controlValues), {
+          payload: toWire(event, { ...payload, dashboardUrl: "/dashboard" })
+            .payload,
+        }),
+      ) as { subject: string; body: string };
+      expect(rendered).toMatchObject({ subject, body });
+    },
+  );
 
-  it("runs for a never-written flag under Novu's own != — the boolean form did not", () => {
-    // Novu's query-parser.service.ts replaces json-logic's `!=`: booleans and
-    // the strings "true"/"false" compare as booleans; anything else falls to
-    // Number(), where null and false are both 0; then to strict inequality.
-    const asBoolean = (d: unknown) =>
-      typeof d === "boolean"
-        ? d
-        : d === "true"
-          ? true
-          : d === "false"
-            ? false
-            : undefined;
-    const novuNotEqual = (a: unknown, b: unknown): boolean => {
-      const ba = asBoolean(a);
-      const bb = asBoolean(b);
-      if (ba !== undefined && bb !== undefined) return ba !== bb;
-      const na = Number(a);
-      const nb = Number(b);
-      if (!Number.isNaN(na) && !Number.isNaN(nb)) return na !== nb;
-      return a !== b;
-    };
-    const categoryClause = inAppSkipRule("support").and.find(
-      (clause) =>
-        clause["!="][0].var === "subscriber.data.categorySupport",
-    )!;
-    const [, comparison] = categoryClause["!="];
-    expect(novuNotEqual(null, comparison)).toBe(true); // never written → runs
-    expect(novuNotEqual(true, comparison)).toBe(true); // opted in → runs
-    expect(novuNotEqual(false, comparison)).toBe(false); // opted out → skipped
-    expect(novuNotEqual("false", comparison)).toBe(false);
-    // The trap this test exists for:
-    expect(novuNotEqual(null, false)).toBe(false);
+  it("writes every family always-on, read-only and without a step condition", () => {
+    for (const f of FAMILIES) {
+      const dto = toFamilyDto(f);
+      const readOnly = {
+        all: { enabled: true, readOnly: true },
+        channels: { in_app: { enabled: true } },
+      };
+      expect(dto.preferences).toEqual({ user: readOnly, workflow: readOnly });
+      const step = dto.steps[0] as { controlValues: Record<string, unknown> };
+      expect(step.controlValues).not.toHaveProperty("skip");
+    }
   });
 
   it("humanises a ticket status for the owner's bell", () => {

@@ -28,7 +28,7 @@ const CoveredPlanTypeSchema = z.enum([
   "CONSULTATION",
   "CLASS",
   "WEBINAR",
-  "SUBSCRIPTION",
+  "MENTORSHIP",
 ]);
 
 const OverageBehaviorSchema = z.enum(["BLOCK", "CHARGE_MEMBER", "CHARGE_ORG"]);
@@ -39,7 +39,6 @@ const SupersedeProgramBodySchema = z
   .object({
     name: z.string().min(2).max(120).optional(),
     coveredPlanTypes: z.array(CoveredPlanTypeSchema).min(1).optional(),
-    allowedCategories: z.array(z.string()).optional(),
     cycle: BillingCycleSchema.optional(),
     ratePerSeatPaise: z.coerce.number().int().min(0).optional(),
     coveredEngagementsPerCycle: z.coerce
@@ -48,7 +47,17 @@ const SupersedeProgramBodySchema = z
       .min(1)
       .nullable()
       .optional(),
-    creditBudgetPerCycle: z.coerce.number().int().min(1).optional(),
+    creditBudgetPaise: z.coerce
+      .number()
+      .int()
+      .min(100)
+      .multipleOf(100)
+      .optional(),
+    creditBudgetPerCycle: z
+      .never({
+        message: "creditBudgetPerCycle is now creditBudgetPaise, in paise",
+      })
+      .optional(),
     overageBehavior: OverageBehaviorSchema.optional(),
     overageSurchargeBps: z.coerce.number().int().min(0).nullable().optional(),
     priceCapPerEngagementPaise: z.coerce
@@ -98,20 +107,20 @@ function resolveMaxOverageNumber(
 }
 
 function resolveAssignmentUserId(
-  created: { membership?: { userId?: string } } & Record<string, unknown>,
-  sourceAssignment: { membership?: { userId?: string } } & Record<
+  created: { orgMembership?: { userId?: string } } & Record<string, unknown>,
+  sourceAssignment: { orgMembership?: { userId?: string } } & Record<
     string,
     unknown
   >,
 ): string | undefined {
-  if (typeof created.membership?.userId === "string") {
-    return created.membership.userId;
+  if (typeof created.orgMembership?.userId === "string") {
+    return created.orgMembership.userId;
   }
   if (typeof created.userId === "string") {
     return created.userId;
   }
-  if (typeof sourceAssignment.membership?.userId === "string") {
-    return sourceAssignment.membership.userId;
+  if (typeof sourceAssignment.orgMembership?.userId === "string") {
+    return sourceAssignment.orgMembership.userId;
   }
   if (typeof sourceAssignment.userId === "string") {
     return sourceAssignment.userId;
@@ -130,7 +139,7 @@ async function createSuccessorProgramConfig(args: {
       priceCapPerEngagementPaise: bigint | number | null;
     } | null;
     creditPoolConfig: {
-      creditBudgetPerCycle: number;
+      creditBudgetPaise: number;
       priceCapPerEngagementPaise: bigint | number | null;
     } | null;
   };
@@ -189,8 +198,8 @@ async function createSuccessorProgramConfig(args: {
     data: {
       programId: successorId,
       cycle: nextCycle,
-      creditBudgetPerCycle:
-        body.creditBudgetPerCycle ?? oldPool?.creditBudgetPerCycle ?? 1,
+      creditBudgetPaise:
+        body.creditBudgetPaise ?? oldPool?.creditBudgetPaise ?? 100,
       overageBehavior: mergedOverage.overageBehavior,
       overageSurchargeBps: mergedOverage.overageSurchargeBps,
       priceCapPerEngagementPaise: resolvePriceCapBigInt(
@@ -208,12 +217,12 @@ async function migrateAssignmentsToSuccessor(args: {
   successorId: string;
   activeAssignments: Array<{
     id: string;
-    membershipId: string;
+    orgMembershipId: string;
     periodStart: Date;
     periodEnd: Date;
     engagementsUsed?: number;
     consumedPaise?: bigint | number;
-    membership?: { userId?: string };
+    orgMembership?: { userId?: string };
     userId?: string;
   }>;
   carryOverCyclePeriod: boolean | undefined;
@@ -229,7 +238,7 @@ async function migrateAssignmentsToSuccessor(args: {
     const created = await tx.programAssignment.create({
       data: {
         programId: successorId,
-        membershipId: assignment.membershipId,
+        orgMembershipId: assignment.orgMembershipId,
         status: "ACTIVE",
         periodStart: carryOver ? assignment.periodStart : now,
         periodEnd: carryOver ? assignment.periodEnd : defaultPeriodEnd,
@@ -239,7 +248,7 @@ async function migrateAssignmentsToSuccessor(args: {
           : BigInt(0),
         rolledFromAssignment: { connect: { id: assignment.id } },
       },
-      include: { membership: { select: { userId: true } } },
+      include: { orgMembership: { select: { userId: true } } },
     });
 
     await dispatchWebhookEvent({
@@ -249,7 +258,7 @@ async function migrateAssignmentsToSuccessor(args: {
       payload: {
         assignmentId: created.id,
         programId: successorId,
-        membershipId: created.membershipId,
+        orgMembershipId: created.orgMembershipId,
         userId: resolveAssignmentUserId(created, assignment),
         source: "program_supersede",
       },
@@ -263,12 +272,12 @@ async function loadActiveAssignmentsForSupersede(
     id: string;
     assignments?: Array<{
       id: string;
-      membershipId: string;
+      orgMembershipId: string;
       periodStart: Date;
       periodEnd: Date;
       engagementsUsed?: number;
       consumedPaise?: bigint | number;
-      membership?: { userId?: string };
+      orgMembership?: { userId?: string };
     }>;
   },
   now: Date,
@@ -283,7 +292,7 @@ async function loadActiveAssignmentsForSupersede(
         status: "ACTIVE",
         periodEnd: { gte: now },
       },
-      include: { membership: { select: { userId: true } } },
+      include: { orgMembership: { select: { userId: true } } },
     });
   }
   return [];
@@ -293,27 +302,27 @@ async function copyConsultantAllowlistToSuccessor(
   tx: TxClient,
   old: {
     id: string;
-    consultantAllowlist?: Array<{ consultantProfileId: string }>;
+    expertAllowlist?: Array<{ expertProfileId: string }>;
   },
   successorId: string,
 ): Promise<void> {
-  let allowlistRows: Array<{ consultantProfileId: string }> = [];
-  if (Array.isArray(old.consultantAllowlist)) {
-    allowlistRows = old.consultantAllowlist;
-  } else if (typeof tx.programConsultantAllowlist?.findMany === "function") {
-    allowlistRows = await tx.programConsultantAllowlist.findMany({
+  let allowlistRows: Array<{ expertProfileId: string }> = [];
+  if (Array.isArray(old.expertAllowlist)) {
+    allowlistRows = old.expertAllowlist;
+  } else if (typeof tx.programExpertAllowlist?.findMany === "function") {
+    allowlistRows = await tx.programExpertAllowlist.findMany({
       where: { programId: old.id },
     });
   }
 
   if (
     allowlistRows.length > 0 &&
-    typeof tx.programConsultantAllowlist?.createMany === "function"
+    typeof tx.programExpertAllowlist?.createMany === "function"
   ) {
-    await tx.programConsultantAllowlist.createMany({
+    await tx.programExpertAllowlist.createMany({
       data: allowlistRows.map((entry) => ({
         programId: successorId,
-        consultantProfileId: entry.consultantProfileId,
+        expertProfileId: entry.expertProfileId,
       })),
       skipDuplicates: true,
     });
@@ -372,21 +381,21 @@ async function executeProgramSupersedeTx(
   args: {
     orgId: string;
     programId: string;
-    actorMembershipId: string;
+    actorOrgMembershipId: string;
     body: SupersedeBody;
   },
 ) {
-  const { orgId, programId, actorMembershipId, body } = args;
+  const { orgId, programId, actorOrgMembershipId, body } = args;
   const now = new Date();
   const old = await tx.program.findFirst({
     where: { id: programId, contract: { organizationId: orgId } },
     include: {
       licensedSeatConfig: true,
       creditPoolConfig: true,
-      consultantAllowlist: true,
+      expertAllowlist: true,
       assignments: {
         where: { status: "ACTIVE", periodEnd: { gte: now } },
-        include: { membership: { select: { userId: true } } },
+        include: { orgMembership: { select: { userId: true } } },
       },
       contract: {
         select: {
@@ -473,7 +482,6 @@ async function executeProgramSupersedeTx(
       name: body.name ?? old.name,
       status: "ACTIVE",
       coveredPlanTypes: body.coveredPlanTypes ?? old.coveredPlanTypes,
-      allowedCategories: body.allowedCategories ?? old.allowedCategories,
       configLockedAt: migratedAssignmentCount > 0 ? now : null,
     },
   });
@@ -523,10 +531,10 @@ async function executeProgramSupersedeTx(
   await tx.orgAuditLog.create({
     data: {
       organizationId: orgId,
-      actorMembershipId,
+      actorOrgMembershipId,
       category: "PROGRAM",
       action: AUDIT_ACTIONS.PROGRAM.PROGRAM_SUPERSEDED,
-      description: `Program ${old.id} superseded by ${successor.id}`,
+      description: `Program "${old.name}" superseded by "${successor.name}"`,
       details: {
         programId: old.id,
         successorProgramId: successor.id,
@@ -571,7 +579,7 @@ export async function POST(
           executeProgramSupersedeTx(tx, {
             orgId,
             programId,
-            actorMembershipId: access.member.id,
+            actorOrgMembershipId: access.member.id,
             body,
           }),
         {

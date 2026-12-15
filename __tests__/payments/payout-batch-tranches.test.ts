@@ -16,26 +16,26 @@ const tranches = [
   {
     id: "t0",
     status: "READY",
-    consultantSharePaise: 30_000,
-    refundedShareAmount: 0,
+    expertSharePaise: 30_000,
+    refundedSharePaise: 0,
   },
   {
     id: "t1",
     status: "READY",
-    consultantSharePaise: 30_000,
-    refundedShareAmount: 0,
+    expertSharePaise: 30_000,
+    refundedSharePaise: 0,
   },
   {
     id: "t2",
     status: "READY",
-    consultantSharePaise: 30_000,
-    refundedShareAmount: 10_000,
+    expertSharePaise: 30_000,
+    refundedSharePaise: 10_000,
   },
   {
     id: "t3",
     status: "PENDING",
-    consultantSharePaise: 30_000,
-    refundedShareAmount: 0,
+    expertSharePaise: 30_000,
+    refundedSharePaise: 0,
   },
 ];
 
@@ -45,33 +45,60 @@ const readyOnly = (where: { status: string; payoutId: null }) =>
 const mockPayoutCreate = jest.fn();
 const mockEarningsUpdateMany = jest.fn();
 
+jest.mock("../../lib/payments/payouts/payout-controls", () =>
+  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
+);
 jest.mock("../../lib/prisma", () => {
+  const controls = jest.requireActual("../fixtures/payout-controls-open");
+  const platformPayoutConfig = {
+    findUnique: async () => controls.OPEN_CONTROLS_ROW,
+  };
+  const expertProfile = {
+    findUnique: jest.fn().mockResolvedValue({
+      msmeStatus: "NONE",
+      writtenAgreementWithFamiliarise: false,
+      payoutsPausedAt: null,
+    }),
+  };
   const tx = {
-    consultantEarnings: {
+    platformPayoutConfig,
+    expertProfile,
+    payoutAccount: {
+      findFirst: async () => ({
+        id: "pa-1",
+        provider: "RAZORPAY",
+        accountType: "BANK_ACCOUNT",
+      }),
+    },
+    expertEarnings: {
       findMany: jest.fn(
         async ({ where }: { where: { status: string; payoutId: null } }) =>
           readyOnly(where),
       ),
       updateMany: (...a: unknown[]) => mockEarningsUpdateMany(...a),
     },
-    consultantPayout: { create: (...a: unknown[]) => mockPayoutCreate(...a) },
+    expertPayout: {
+      aggregate: async () => controls.TRUSTED_EXPERT_PAYOUTS,
+      create: (...a: unknown[]) => mockPayoutCreate(...a),
+    },
     ledgerTransaction: { findMany: jest.fn(async () => []) },
     ledgerEntry: { groupBy: jest.fn(async () => []) },
   };
   return {
     __esModule: true,
     default: {
-      consultantEarnings: {
+      platformPayoutConfig,
+      expertEarnings: {
         groupBy: jest.fn(
           async ({ where }: { where: { status: string; payoutId: null } }) => {
             const rows = readyOnly(where);
             return rows.length
               ? [
                   {
-                    consultantProfileId: CONSULTANT,
+                    expertProfileId: CONSULTANT,
                     _sum: {
-                      consultantSharePaise: rows.reduce(
-                        (s, r) => s + r.consultantSharePaise,
+                      expertSharePaise: rows.reduce(
+                        (s, r) => s + r.expertSharePaise,
                         0,
                       ),
                     },
@@ -88,12 +115,7 @@ jest.mock("../../lib/prisma", () => {
           accountType: "BANK_ACCOUNT",
         }),
       },
-      consultantProfile: {
-        findUnique: jest.fn().mockResolvedValue({
-          msmeStatus: "NONE",
-          writtenAgreementWithFamiliarise: false,
-        }),
-      },
+      expertProfile,
       $transaction: jest.fn(async (fn: (t: unknown) => Promise<unknown>) =>
         fn(tx),
       ),
@@ -140,10 +162,10 @@ it("three READY tranches of one payment batch as one payout, net of the refunded
 
   expect(mockPayoutCreate).toHaveBeenCalledTimes(1);
   const { data } = mockPayoutCreate.mock.calls[0][0] as {
-    data: { amount: number; consultantProfileId: string };
+    data: { amountPaise: number; expertProfileId: string };
   };
-  expect(data.consultantProfileId).toBe(CONSULTANT);
-  expect(data.amount).toBe(30_000 + 30_000 + 20_000);
+  expect(data.expertProfileId).toBe(CONSULTANT);
+  expect(data.amountPaise).toBe(30_000 + 30_000 + 20_000);
 
   expect(mockEarningsUpdateMany).toHaveBeenCalledWith(
     expect.objectContaining({

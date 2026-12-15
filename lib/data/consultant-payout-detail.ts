@@ -7,14 +7,65 @@
  * session first (requirePersonalProfileAccess).
  */
 
-import type { Currency, PayoutMethod, PayoutStatus } from "@prisma/client";
+import type {
+  GatewayPayoutStatus,
+  PayoutMethod,
+  PayoutStatus,
+} from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { toPlain } from "@/lib/data/serialize";
-import { sanitizePayoutFailure } from "@/lib/dashboard/earnings-state";
+import {
+  processingPayoutStage,
+  sanitizePayoutFailure,
+  shownToExpert,
+  withSubmittedFlag,
+  type ProcessingPayoutStage,
+} from "@/lib/dashboard/earnings-state";
 import {
   RECOVERY_RELEASING_STATUSES,
   clawbackRecoveredPaise,
 } from "@/lib/payments/payouts/clawback-recovery";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import { PAYOUT_FAILURE_FACTS_SELECT } from "@/lib/payments/payouts/payout-service";
+import { readPayoutControls } from "@/lib/payments/payouts/payout-controls";
+import { payoutFailureLines } from "@/lib/data/payout-failure-lines";
+
+/** A classified failed or returned payout's approved line; nothing more is read for any other payout. */
+async function detailFailureLine(
+  expertProfileId: string,
+  payout: { id: string; status: PayoutStatus; failureClass: string | null },
+): Promise<string | null> {
+  if (
+    (payout.status !== "FAILED" && payout.status !== "REVERSED") ||
+    (payout.failureClass !== "BAD_ACCOUNT" &&
+      payout.failureClass !== "TRANSIENT")
+  ) {
+    return null;
+  }
+  const row = await prisma.expertPayout.findUnique({
+    where: { id: payout.id },
+    select: {
+      id: true,
+      status: true,
+      amountPaise: true,
+      processedAt: true,
+      ...PAYOUT_FAILURE_FACTS_SELECT,
+      expertProfile: { select: { payoutsPausedAt: true } },
+    },
+    relationLoadStrategy: "join",
+  });
+  if (!row) return null;
+  const paused =
+    row.expertProfile.payoutsPausedAt !== null ||
+    (await readPayoutControls(prisma)).payoutsStopped;
+  const lines = await payoutFailureLines(
+    prisma,
+    expertProfileId,
+    [row],
+    paused,
+  );
+  return lines.get(row.id) ?? null;
+}
 
 export interface PayoutTimelineStep {
   label: string;
@@ -25,7 +76,7 @@ export interface ConsultantPayoutDetail {
   id: string;
   status: PayoutStatus;
   method: PayoutMethod;
-  currency: Currency;
+  currency: string;
   amountPaise: number;
   tdsPaise: number;
   tdsRateBps: number | null;
@@ -35,8 +86,16 @@ export interface ConsultantPayoutDetail {
   netPaise: number;
   /** Set only for a COMPLETED payout. */
   utr: string | null;
+  /** The gateway holds the payout; a PROCESSING one without it is only claimed for sending. */
+  submitted: boolean;
+  /** RazorpayX's own last status for the payout; null until it answers. */
+  gatewayStatus: GatewayPayoutStatus | null;
   /** Plain words, never the gateway's raw text. */
   failure: string | null;
+  /** The approved line for a failure RazorpayX classified; null keeps the generic words. */
+  failureLine: string | null;
+  /** 1 for a minted payout, 2 or 3 for a retry. */
+  attempt: number;
   createdAt: Date;
   processedAt: Date | null;
   timeline: PayoutTimelineStep[];
@@ -52,43 +111,53 @@ export interface ConsultantPayoutDetail {
 const planTitle = { select: { title: true } } as const;
 
 const FINAL_STEP: Partial<Record<PayoutStatus, string>> = {
-  PROCESSING: "Sent to your bank",
   COMPLETED: "Paid",
   FAILED: "Failed",
   CANCELLED: "Cancelled",
   REVERSED: "Returned by your bank",
 };
 
+/** A PROCESSING payout's last step; one RazorpayX holds for approval or its queue ends at "Approved". */
+const PROCESSING_STEP: Record<ProcessingPayoutStage, string | null> = {
+  APPROVED: null,
+  PROCESSING: "Sent to your bank",
+  SENDING: "Being sent",
+};
+
 export async function readConsultantPayoutDetail(args: {
   payoutId: string;
-  consultantProfileId: string;
+  expertProfileId: string;
 }): Promise<ConsultantPayoutDetail | null> {
-  const { payoutId, consultantProfileId } = args;
-  const payout = await prisma.consultantPayout.findFirst({
-    where: { id: payoutId, consultantProfileId },
+  const { payoutId, expertProfileId: consultantProfileId } = args;
+  const row = await prisma.expertPayout.findFirst({
+    where: { id: payoutId, expertProfileId: consultantProfileId },
     select: {
       id: true,
       status: true,
       method: true,
-      currency: true,
-      amount: true,
-      tdsDeducted: true,
-      netAmount: true,
+      amountPaise: true,
+      tdsAmountPaise: true,
+      netAmountPaise: true,
       tdsRateAppliedBps: true,
       tdsFinancialYear: true,
       gatewayUtr: true,
+      providerPayoutId: true,
+      gatewayStatus: true,
+      gatewayStatusAt: true,
       failureReason: true,
+      failureClass: true,
+      attempt: true,
       createdAt: true,
       approvedAt: true,
       processedAt: true,
       updatedAt: true,
       earnings: {
-        where: { consultantProfileId },
+        where: { expertProfileId: consultantProfileId },
         orderBy: { createdAt: "asc" },
         select: {
           id: true,
-          grossAmount: true,
-          consultantSharePaise: true,
+          grossAmountPaise: true,
+          expertSharePaise: true,
           payment: {
             select: {
               createdAt: true,
@@ -99,12 +168,12 @@ export async function readConsultantPayoutDetail(args: {
                   consultation: {
                     select: { consultationPlan: planTitle },
                   },
-                  subscription: {
-                    select: { subscriptionPlan: planTitle },
+                  mentorship: {
+                    select: { mentorshipPlan: planTitle },
                   },
                   webinar: { select: { webinarPlan: planTitle } },
                   class: { select: { classPlan: planTitle } },
-                  trial: { select: { subscriptionPlan: planTitle } },
+                  trial: { select: { mentorshipPlan: planTitle } },
                 },
               },
             },
@@ -113,22 +182,30 @@ export async function readConsultantPayoutDetail(args: {
       },
     },
   });
-  if (!payout) return null;
+  if (!row) return null;
+  const payout = shownToExpert(withSubmittedFlag(row));
   const recoveredPaise = RECOVERY_RELEASING_STATUSES.includes(payout.status)
     ? 0
     : await clawbackRecoveredPaise(prisma, payout.id);
 
+  const stage =
+    payout.status === "PROCESSING" ? processingPayoutStage(payout) : null;
   const timeline: PayoutTimelineStep[] = [
     { label: "Queued", at: payout.createdAt },
   ];
   if (payout.approvedAt) {
     timeline.push({ label: "Approved", at: payout.approvedAt });
   }
-  const final = FINAL_STEP[payout.status];
+  const final = stage ? PROCESSING_STEP[stage] : FINAL_STEP[payout.status];
+  // RazorpayX's report dates "sent"; a status read stores it without touching updatedAt.
+  const reportedSent = stage === "PROCESSING" && payout.gatewayStatus !== null;
   if (final) {
     timeline.push({
       label: final,
-      at: payout.processedAt ?? payout.updatedAt,
+      at:
+        payout.processedAt ??
+        (reportedSent ? payout.gatewayStatusAt : null) ??
+        payout.updatedAt,
     });
   }
 
@@ -136,19 +213,24 @@ export async function readConsultantPayoutDetail(args: {
     id: payout.id,
     status: payout.status,
     method: payout.method,
-    currency: payout.currency,
-    amountPaise: payout.amount,
-    tdsPaise: payout.tdsDeducted,
+    currency: SETTLEMENT_CURRENCY,
+    amountPaise: payout.amountPaise,
+    tdsPaise: payout.tdsAmountPaise,
     tdsRateBps: payout.tdsRateAppliedBps,
     tdsFinancialYear: payout.tdsFinancialYear,
     recoveredPaise,
     netPaise:
-      payout.netAmount ?? payout.amount - payout.tdsDeducted - recoveredPaise,
+      payout.netAmountPaise ??
+      payout.amountPaise - payout.tdsAmountPaise - recoveredPaise,
     utr: payout.status === "COMPLETED" ? payout.gatewayUtr : null,
+    submitted: payout.submitted,
+    gatewayStatus: payout.gatewayStatus,
     failure:
       payout.status === "FAILED"
         ? sanitizePayoutFailure(payout.failureReason)
         : null,
+    failureLine: await detailFailureLine(consultantProfileId, payout),
+    attempt: payout.attempt,
     createdAt: payout.createdAt,
     processedAt: payout.processedAt,
     timeline,
@@ -159,14 +241,14 @@ export async function readConsultantPayoutDetail(args: {
         paymentDate: e.payment.capturedAt ?? e.payment.createdAt,
         offering:
           a?.consultation?.consultationPlan?.title ??
-          a?.subscription?.subscriptionPlan?.title ??
+          a?.mentorship?.mentorshipPlan?.title ??
           a?.webinar?.webinarPlan?.title ??
           a?.class?.classPlan?.title ??
-          a?.trial?.subscriptionPlan?.title ??
+          a?.trial?.mentorshipPlan?.title ??
           e.payment.description ??
           "Payment",
-        grossPaise: e.grossAmount,
-        sharePaise: e.consultantSharePaise,
+        grossPaise: e.grossAmountPaise,
+        sharePaise: e.expertSharePaise,
       };
     }),
   });

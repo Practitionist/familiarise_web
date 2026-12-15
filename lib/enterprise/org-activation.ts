@@ -36,7 +36,9 @@ export interface OrgActivationSnapshot {
   pendingOverageCount: number;
   pendingOveragePaise: number;
   stuckPayoutCount: number;
-  walletLowBalancePaise: number | null; // null = not a wallet org
+  walletBalancePaise: number | null; // null = not a wallet org
+  /** BillingAccount.minBalancePaise; null = no floor configured, so no alert. */
+  walletMinBalancePaise: number | null;
   creditPoolMaxUtilizationPct: number | null;
   /** #1744 — live programmes still set to the refused CHARGE_MEMBER. */
   memberBilledOverageProgramNames?: string[];
@@ -61,9 +63,6 @@ export interface ActionItem {
   ctaLabel: string;
   ctaHref: string;
 }
-
-/** Below this the wallet is "low" — surfaced before bookings start failing. */
-const WALLET_LOW_BALANCE_PAISE = 1_000_00; // ₹1,000
 
 /**
  * The activation checklist — capability-aware. A SPONSOR org's path runs
@@ -148,7 +147,8 @@ export function isOrgActivated(s: OrgActivationSnapshot, orgId = "_"): boolean {
 /**
  * The "action required" center — the condition banners a customer should act on
  * NOW, ordered by severity. Only includes conditions whose backing data exists
- * today (no dunning/dispute banners — those land with v4's crons).
+ * today. Organization status (pending verification, suspended) is not repeated
+ * here: the dashboard shell banner owns it on every page.
  */
 export function deriveActionCenter(
   s: OrgActivationSnapshot,
@@ -156,28 +156,6 @@ export function deriveActionCenter(
 ): ActionItem[] {
   const base = `/dashboard/organization/${orgId}`;
   const items: ActionItem[] = [];
-
-  if (s.status === "PENDING_VERIFICATION") {
-    items.push({
-      key: "pending-verification",
-      severity: "warning",
-      title: "Verification pending",
-      // #1762-1 — checkout accepts unverified orgs; say what verification lifts.
-      body: "Until a platform admin verifies your organization, invitations are capped and invoice-funded bookings carry a starter credit limit.",
-      ctaLabel: "Review setup",
-      ctaHref: `${base}/settings`,
-    });
-  }
-  if (s.status === "SUSPENDED") {
-    items.push({
-      key: "suspended",
-      severity: "critical",
-      title: "Organization suspended",
-      body: "Invitations and payments are paused. Contact support to restore access.",
-      ctaLabel: "Contact support",
-      ctaHref: `${base}/settings`,
-    });
-  }
 
   if (s.pastDueInvoiceCount > 0) {
     items.push({
@@ -270,9 +248,11 @@ export function deriveActionCenter(
     });
   }
 
+  // Same predicate as the wallet-low bell cron: strictly below the floor.
   if (
-    s.walletLowBalancePaise !== null &&
-    s.walletLowBalancePaise < WALLET_LOW_BALANCE_PAISE
+    s.walletBalancePaise !== null &&
+    s.walletMinBalancePaise !== null &&
+    s.walletBalancePaise < s.walletMinBalancePaise
   ) {
     items.push({
       key: "wallet-low",

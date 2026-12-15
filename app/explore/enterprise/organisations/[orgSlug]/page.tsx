@@ -1,3 +1,4 @@
+import { planTypeWord } from "@/lib/labels/plan-labels";
 import { notFound } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
@@ -19,6 +20,14 @@ import {
   ORG_SIZE_BUCKET_LABEL,
 } from "@/lib/labels/org-labels";
 import type { Metadata } from "next";
+import { isPlatformGstRegistered } from "@/lib/pdf/supplier";
+import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
+import {
+  buyerDisplayPricePaise,
+  buyerPriceNote,
+} from "@/lib/payments/pricing/display-price";
+import { getOrganizationDigitalProducts } from "@/lib/data/digital-products-public";
+import { DigitalProductsSection } from "@/app/explore/experts/[consultantId]/components/DigitalProductsSection";
 import { fetchOrgBySlug } from "./org-reader";
 
 // ISR per orgSlug, not force-dynamic. The cache key is the org being viewed,
@@ -55,7 +64,7 @@ const PLAN_DETAIL_PATH: Record<
   string
 > = {
   CONSULTATION: "consultations",
-  SUBSCRIPTION: "subscriptions",
+  MENTORSHIP: "subscriptions",
   WEBINAR: "webinars",
   CLASS: "classes",
 };
@@ -82,7 +91,7 @@ export async function generateMetadata({
 function ExpertMiniCard({
   expert,
 }: {
-  expert: NonNullable<OrgData["memberships"][number]["consultantProfile"]>;
+  expert: NonNullable<OrgData["orgMemberships"][number]["expertProfile"]>;
 }) {
   // A person card: the 1:1 score or nothing (#1566).
   const expertScore = displayedScore(expert);
@@ -146,8 +155,10 @@ export default async function OrgProfilePage({
 }) {
   const { orgSlug } = await params;
   const org = await fetchOrgBySlug(orgSlug);
+  const gstRegistered = isPlatformGstRegistered();
 
   if (!org) notFound();
+  const products = await getOrganizationDigitalProducts(org.id);
 
   // Lead with what the org *is* rather than its billing capability — "Hybrid"
   // is internal vocabulary that means nothing to a visitor. Falls back to the
@@ -162,10 +173,10 @@ export default async function OrgProfilePage({
     ? "bg-primary text-primary-foreground border-transparent"
     : "bg-muted text-muted-foreground border-border";
 
-  const exclusiveExperts = org.memberships
-    .map((m) => m.consultantProfile)
+  const exclusiveExperts = org.orgMemberships
+    .map((m) => m.expertProfile)
     .filter(Boolean) as NonNullable<
-    OrgData["memberships"][number]["consultantProfile"]
+    OrgData["orgMemberships"][number]["expertProfile"]
   >[];
 
   return (
@@ -277,6 +288,7 @@ export default async function OrgProfilePage({
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 pb-16">
           {/* Main: Expert roster */}
           <div className="lg:col-span-2 space-y-6">
+            <DigitalProductsSection products={products} />
             {exclusiveExperts.length > 0 ? (
               <>
                 {/* The sidebar CTA targets #experts; nothing carried that id. */}
@@ -337,11 +349,22 @@ export default async function OrgProfilePage({
                           variant="outline"
                           className="text-[10px] px-1.5 py-0 capitalize"
                         >
-                          {plan.planType.toLowerCase()}
+                          {planTypeWord(plan.planType)}
                         </Badge>
-                        {plan.price > 0 && (
+                        {plan.pricePaise > 0 && (
                           <span className="text-xs font-semibold text-muted-foreground">
-                            ₹{(plan.price / 100).toLocaleString("en-IN")}
+                            {formatCurrencyAmountDroppingZeroFraction(
+                              buyerDisplayPricePaise(
+                                plan.pricePaise,
+                                gstRegistered,
+                              ),
+                              "INR",
+                            )}
+                            {buyerPriceNote(plan.pricePaise, gstRegistered) && (
+                              <span className="ml-1 font-normal">
+                                {buyerPriceNote(plan.pricePaise, gstRegistered)}
+                              </span>
+                            )}
                           </span>
                         )}
                       </div>

@@ -1,12 +1,63 @@
 import type { DigitalProductCategory } from "@prisma/client";
 import { goLibraryHref } from "@/lib/dashboard/go";
 
-/** 250 MB; prisma/sql/check-constraints.sql pins the same cap on the column. */
-export const DIGITAL_PRODUCT_MAX_FILE_BYTES = 250 * 1024 * 1024;
+const MB = 1024 * 1024;
+const GB = 1024 * MB;
+
 export const DIGITAL_PRODUCT_MAX_FILES = 20;
-export const DIGITAL_PRODUCT_MAX_TOTAL_BYTES = 1024 * 1024 * 1024;
+/** Sections per product; a product holds at most 20 files, so never more headings than files. */
+export const DIGITAL_PRODUCT_MAX_SECTIONS = 20;
+
+interface DigitalProductCaps {
+  /** One file; the column's CHECK `digital_product_asset_size_cap` allows up to 2 GiB. */
+  fileBytes: number;
+  totalBytes: number;
+  files: number;
+  /** "250 MB", for messages. */
+  fileLabel: string;
+  totalLabel: string;
+}
+
+const FILE_CAPS: DigitalProductCaps = {
+  fileBytes: 250 * MB,
+  totalBytes: GB,
+  files: DIGITAL_PRODUCT_MAX_FILES,
+  fileLabel: "250 MB",
+  totalLabel: "1 GB",
+};
+const VIDEO_CAPS: DigitalProductCaps = {
+  fileBytes: 2 * GB,
+  totalBytes: 10 * GB,
+  files: DIGITAL_PRODUCT_MAX_FILES,
+  fileLabel: "2 GB",
+  totalLabel: "10 GB",
+};
+
+/** The largest file any product takes: a video's 2 GiB, the multipart ceiling. */
+export const DIGITAL_PRODUCT_MAX_UPLOAD_BYTES = VIDEO_CAPS.fileBytes;
+
+/** A VIDEO product holds up to 20 files, 2 GiB each and 10 GiB in all; every other category 250 MB and 1 GB. */
+export function digitalProductCaps(
+  category: DigitalProductCategory,
+): DigitalProductCaps {
+  return category === "VIDEO" ? VIDEO_CAPS : FILE_CAPS;
+}
+
+/** The per-file cap a file of this type is checked against on commit; only MP4 is a video. */
+export function maxFileBytesFor(mimeType: string): number {
+  return (mimeType === "video/mp4" ? VIDEO_CAPS : FILE_CAPS).fileBytes;
+}
+
+/** Files above this go up in resumable parts; smaller ones in one create-only PUT. */
+export const DIGITAL_PRODUCT_MULTIPART_THRESHOLD_BYTES = 100 * MB;
 /** Razorpay's ₹1 order floor; CHECK `digital_product_price_free_or_min_paid` enforces free or at least this. */
 export const DIGITAL_PRODUCT_MIN_PAID_PRICE_PAISE = 100;
+/** A struck-through earlier price is the lowest of this many days before a reduction, which the publication must span. */
+export const PRIOR_PRICE_LOOKBACK_DAYS = 30;
+/** Days a struck-through earlier price stays shown after the reduction. */
+export const STRUCK_PRICE_SHOWN_DAYS = 30;
+/** Newest price rows a public reader loads; a history cut short before the window shows no struck price. */
+export const PRICE_HISTORY_READ_LIMIT = 50;
 
 /** Lifetime of the presigned PUT a creator uploads one file with. */
 export const DIGITAL_PRODUCT_UPLOAD_URL_TTL_SECONDS = 15 * 60;
@@ -43,11 +94,22 @@ export const DIGITAL_PRODUCT_CATEGORY_LABEL: Record<
   ARCHIVE: "ZIP bundle",
   IMAGE: "Images",
   AUDIO: "Audio",
+  VIDEO: "Video",
 };
+
+/** The categories a creator can choose and a listing can be filtered by. */
+export const SELECTABLE_DIGITAL_PRODUCT_CATEGORIES = [
+  "DOCUMENT",
+  "TEMPLATE",
+  "ARCHIVE",
+  "IMAGE",
+  "AUDIO",
+  "VIDEO",
+] as const satisfies readonly DigitalProductCategory[];
 
 const TEXT_CATEGORIES = ["DOCUMENT", "TEMPLATE"] as const;
 
-/** Every MIME a product file may carry. SVG (executable markup) and video are excluded. */
+/** Every MIME a product file may carry. SVG (executable markup) is excluded; MP4 video fits only VIDEO, which takes nothing else. */
 export const DIGITAL_PRODUCT_MIME_TYPES = {
   "application/pdf": { extension: "pdf", categories: TEXT_CATEGORIES },
   "application/epub+zip": {
@@ -84,7 +146,28 @@ export const DIGITAL_PRODUCT_MIME_TYPES = {
   "audio/mpeg": { extension: "mp3", categories: ["AUDIO"] },
   "audio/mp4": { extension: "m4a", categories: ["AUDIO"] },
   "audio/wav": { extension: "wav", categories: ["AUDIO"] },
+  "video/mp4": { extension: "mp4", categories: ["VIDEO"] },
 } as const satisfies Record<string, AllowedMime>;
+
+/** The one playable type: an H.264/AAC MP4, checked by the MP4 probe on commit. */
+const DIGITAL_PRODUCT_VIDEO_MIME = "video/mp4";
+
+export function isDigitalProductVideo(mimeType: string): boolean {
+  return mimeType === DIGITAL_PRODUCT_VIDEO_MIME;
+}
+
+/** "1 h 5 min", "12 min", "45 s"; null when the length is unknown. */
+export function formatRunningTime(seconds: number | null): string | null {
+  if (seconds === null || !Number.isFinite(seconds) || seconds <= 0) {
+    return null;
+  }
+  if (seconds < 60) return `${Math.round(seconds)} s`;
+  const minutes = Math.round(seconds / 60);
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (h === 0) return `${m} min`;
+  return m === 0 ? `${h} h` : `${h} h ${m} min`;
+}
 
 export type DigitalProductMimeType = keyof typeof DIGITAL_PRODUCT_MIME_TYPES;
 
@@ -182,13 +265,18 @@ export function ownProductNotice(free: boolean): string {
 
 /** The buyer's Library › Purchases; null when they have no personal dashboard yet. */
 export function digitalProductLibraryHref(user: {
-  consulteeProfileId?: string | null;
-  consultantProfileId?: string | null;
+  learnerProfileId?: string | null;
+  expertProfileId?: string | null;
 }): string | null {
-  return user.consulteeProfileId || user.consultantProfileId
+  return user.learnerProfileId || user.expertProfileId
     ? goLibraryHref("purchases")
     : null;
 }
+
+/** The one review reminder goes this many days after a buyer first opened the product, at the earliest… */
+export const REVIEW_REMINDER_MIN_DAYS = 5;
+/** …and never later than this, so an older purchase is never reminded. */
+export const REVIEW_REMINDER_MAX_DAYS = 30;
 
 /** Next data-cache tag of the public products listing. */
 export const PUBLIC_PRODUCTS_TAG = "digital-products";

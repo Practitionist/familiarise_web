@@ -56,14 +56,14 @@ export function calculateProfileCompletion(
   return Math.min(100, score);
 }
 
-type CompletionDb = Pick<Tx, "consultantProfile">;
+type CompletionDb = Pick<Tx, "expertProfile">;
 
 /** Load the inputs, score them, write the column. Returns the score; -1 if no profile. */
 export async function recomputeProfileCompletion(
   db: CompletionDb,
   consultantProfileId: string,
 ): Promise<number> {
-  const profile = await db.consultantProfile.findUnique({
+  const profile = await db.expertProfile.findUnique({
     where: { id: consultantProfileId },
     select: {
       description: true,
@@ -88,7 +88,7 @@ export async function recomputeProfileCompletion(
           availabilityWindowsWeekly: true,
           availabilityWindowsCustom: true,
           consultationPlans: true,
-          subscriptionPlans: true,
+          mentorshipPlans: true,
           webinarPlans: true,
           classPlans: true,
         },
@@ -105,16 +105,13 @@ export async function recomputeProfileCompletion(
     hasAvailability:
       c.availabilityWindowsWeekly + c.availabilityWindowsCustom > 0,
     hasPlan:
-      c.consultationPlans +
-        c.subscriptionPlans +
-        c.webinarPlans +
-        c.classPlans >
+      c.consultationPlans + c.mentorshipPlans + c.webinarPlans + c.classPlans >
       0,
     hasWorkExperience: profile.user._count.workExperiences > 0,
     hasImage: Boolean(profile.user.image || profile.user.profileDisplayImage),
     isVerified: profile.verificationStatus === "VERIFIED",
   });
-  await db.consultantProfile.update({
+  await db.expertProfile.update({
     where: { id: consultantProfileId },
     data: { profileCompletionPercentage: score },
   });

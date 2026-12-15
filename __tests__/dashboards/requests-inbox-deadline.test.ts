@@ -9,15 +9,9 @@
  * pages a bounded window.
  */
 
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    consultation: { findMany: jest.fn(), count: jest.fn() },
-    subscription: { findMany: jest.fn(), count: jest.fn() },
-    trial: { findMany: jest.fn(), count: jest.fn() },
-    membership: { findMany: jest.fn() },
-  },
-}));
+jest.mock("../../lib/prisma", () =>
+  jest.requireActual("../fixtures/requests-inbox-mocks").inboxPrismaModule(),
+);
 
 import prisma from "@/lib/prisma";
 import { readRequestsInbox } from "@/lib/data/requests-inbox";
@@ -70,15 +64,16 @@ function wrapper(
       completionStatus: "SCHEDULED",
       deletedAt: null,
     })),
-    payment: opts.payLink
+    payments: opts.payLink
       ? [
           {
             id: `${id}-p0`,
-            amount: 2400000,
-            originalAmount: 2400000,
-            taxAmount: 0,
+            amountPaise: 2400000,
+            originalAmountPaise: 2400000,
+            taxAmountPaise: 0,
             currency: "INR",
             paymentStatus: "PENDING",
+            paymentIntent: `order_${id}`,
             paymentMethod: "CARD",
             paymentGateway: "RAZORPAY",
             receiptUrl: null,
@@ -103,9 +98,9 @@ const subscriptionPlan = {
   durationInMonths: 3,
   sessionDurationInHours: 1,
   totalSessions: 24,
-  price: 2400000,
+  pricePaise: 2400000,
   priceCurrency: "INR",
-  consultantProfile: consultant,
+  expertProfile: consultant,
 };
 
 function subscription(
@@ -126,7 +121,33 @@ function subscription(
     sessionsTotal: 24,
     sessionsRefunded: 0,
     planEndsAt: null,
-    subscriptionPlan,
+    mentorshipPlan: subscriptionPlan,
+    requestedBy: learner(`ce-${id}`),
+    appointment,
+  };
+}
+
+function consultation(
+  id: string,
+  status: string,
+  requestedAt: Date,
+  appointment: ReturnType<typeof wrapper>,
+) {
+  return {
+    id,
+    status,
+    requestedAt,
+    bookingSource: "REQUEST_SUBMITTED",
+    requestNotes: null,
+    pendingPaymentUrl: "https://pay.example.test/consultation",
+    consultationPlan: {
+      id: "plan-c",
+      title: "Career chat",
+      durationInHours: 1,
+      pricePaise: 150000,
+      priceCurrency: "INR",
+      expertProfile: consultant,
+    },
     requestedBy: learner(`ce-${id}`),
     appointment,
   };
@@ -134,7 +155,7 @@ function subscription(
 
 function trial(
   id: string,
-  status: "PENDING" | "AWAITING_PAYMENT",
+  status: "AWAITING_PAYMENT",
   requestedAt: Date,
   paymentDueAt: Date | null,
 ) {
@@ -144,14 +165,14 @@ function trial(
     notes: null,
     requestedAt,
     paymentDueAt,
-    consulteeProfile: learner(`ce-${id}`),
-    subscriptionPlan: {
+    learnerProfile: learner(`ce-${id}`),
+    mentorshipPlan: {
       id: "plan-s",
       title: "Weekly coaching",
       trialDurationMinutes: 30,
-      trialPriceInPaise: 50000,
+      trialPricePaise: 50000,
       priceCurrency: "INR",
-      consultantProfile: consultant,
+      expertProfile: consultant,
     },
     appointment: null,
   };
@@ -159,7 +180,7 @@ function trial(
 
 /** Serves `rows` for one model, in request-age order like the SQL. */
 function only(
-  model: "subscription" | "trial",
+  model: "consultation" | "mentorship" | "trial",
   rows: { status: string; requestedAt: Date }[],
 ) {
   const byAge = [...rows].sort(
@@ -192,7 +213,7 @@ describe("Deadline sort: the effective deadline on a ranked window", () => {
   it("a newer request whose requested start is sooner comes before an older one", async () => {
     // Older: asked 10 days ago for a session in 10 days. Newer: asked
     // yesterday for a session in 2 days.
-    only("subscription", [
+    only("mentorship", [
       subscription(
         "s-old",
         "PENDING",
@@ -207,7 +228,7 @@ describe("Deadline sort: the effective deadline on a ranked window", () => {
       ),
     ]);
     const page = await readRequestsInbox({
-      consultantProfileId: CP,
+      expertProfileId: CP,
       type: "subscription",
       chip: "answer-today",
       sort: "deadline",
@@ -222,60 +243,56 @@ describe("Deadline sort: the effective deadline on a ranked window", () => {
   });
 
   it("orders pay links by their expiry, not by when the request came in", async () => {
-    only("subscription", [
-      subscription(
-        "s-old",
+    only("consultation", [
+      consultation(
+        "c-old",
         "APPROVED_PENDING_PAYMENT",
         hoursAgo(24 * 5),
         wrapper("a-old", { payLink: hoursAhead(30) }),
       ),
-      subscription(
-        "s-new",
+      consultation(
+        "c-new",
         "APPROVED_PENDING_PAYMENT",
         hoursAgo(3),
         wrapper("a-new", { payLink: hoursAhead(4) }),
       ),
     ]);
     const page = await readRequestsInbox({
-      consultantProfileId: CP,
-      type: "subscription",
+      expertProfileId: CP,
+      type: "consultation",
       chip: "awaiting-payment",
       sort: "deadline",
       page: 1,
       now: NOW,
     });
-    expect(ids(page.rows)).toEqual(["s-new", "s-old"]);
+    expect(ids(page.rows)).toEqual(["c-new", "c-old"]);
     expect(page.rows.map(deadlineOf)).toEqual([
       hoursAhead(4).getTime(),
       hoursAhead(30).getTime(),
     ]);
   });
 
-  it("puts a next cycle that is due now ahead of a pay link due later", async () => {
-    // The shared fixture: a next cycle due NOW (asked 20 days ago) and a pay
-    // link due in 6 h (asked 5 hours ago).
+  it("dates a next cycle by its window start", async () => {
+    // The shared fixture: a next cycle due NOW (asked 20 days ago); a plan never awaits payment.
     const page = await readRequestsInbox({
-      consultantProfileId: CP,
+      expertProfileId: CP,
       type: "subscription",
       sort: "deadline",
       page: 1,
       now: NOW,
     });
-    expect(ids(page.rows)).toEqual(["s-next", "s-awaiting"]);
-    expect(page.rows.map(deadlineOf)).toEqual([
-      NOW.getTime(),
-      hoursAhead(6).getTime(),
-    ]);
+    expect(ids(page.rows)).toEqual(["s-next"]);
+    expect(page.rows.map(deadlineOf)).toEqual([NOW.getTime()]);
   });
 
   it("sorts a row with no clock after every dated row", async () => {
     only("trial", [
-      trial("t-undated", "PENDING", hoursAgo(48), null),
+      trial("t-undated", "AWAITING_PAYMENT", hoursAgo(48), null),
       trial("t-late", "AWAITING_PAYMENT", hoursAgo(24), hoursAhead(40)),
       trial("t-soon", "AWAITING_PAYMENT", hoursAgo(1), hoursAhead(3)),
     ]);
     const page = await readRequestsInbox({
-      consultantProfileId: CP,
+      expertProfileId: CP,
       type: "trial",
       sort: "deadline",
       page: 1,
@@ -298,7 +315,7 @@ describe("Deadline sort: the effective deadline on a ranked window", () => {
     only("trial", rows);
     const read = (page: number) =>
       readRequestsInbox({
-        consultantProfileId: CP,
+        expertProfileId: CP,
         type: "trial",
         sort: "deadline",
         page,

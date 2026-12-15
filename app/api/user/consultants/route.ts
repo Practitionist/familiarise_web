@@ -1,4 +1,3 @@
-import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
@@ -19,11 +18,10 @@ import { oneOnOnePlanDiscoverableWhere } from "@/lib/api/plans/visibility";
 const LIST_CACHE_HEADERS = {
   "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300",
   "Netlify-Vary":
-    "query=page|limit|sort|domain|subdomain|tags|experience|minPrice|maxPrice|minRating|companies|language|affiliationType|orgKind|orgSlug|search",
+    "query=page|limit|sort|domain|subdomain|tags|experience|minPrice|maxPrice|minRating|companies|language|affiliationType|orgSlug|search",
 };
 
 const VALID_AFFILIATIONS = new Set(["independent", "agency"]);
-const VALID_ORG_KINDS = new Set(["AGENCY", "ENTERPRISE", "SOLO_PRACTICE"]);
 
 // orgSlug is the only new filter taking an arbitrary caller string straight
 // into `slug:` and the Netlify-Vary cache key — unbounded values mean free
@@ -36,6 +34,14 @@ const ORG_SLUG = z
   .max(64)
   .regex(/^[a-z0-9-]+$/);
 
+/** A price bound in paise: only a safe non-negative integer counts; anything else is no bound. */
+const PRICE_PAISE_PARAM = z.coerce.number().int().nonnegative().safe();
+function pricePaiseParam(raw: string | null): number | undefined {
+  if (raw === null || raw.trim() === "") return undefined;
+  const parsed = PRICE_PAISE_PARAM.safeParse(raw);
+  return parsed.success ? parsed.data : undefined;
+}
+
 export async function GET(request: NextRequest) {
   // Hoisted out of the try so the fail-open branch can echo them back in `meta`.
   const searchParams = request.nextUrl.searchParams;
@@ -44,7 +50,7 @@ export async function GET(request: NextRequest) {
     Math.max(1, parseInt(searchParams.get("limit") || "10") || 10),
     100,
   );
-  const sort = searchParams.get("sort") || "nameAsc";
+  const sort = searchParams.get("sort") || "recommended";
 
   try {
     const domain = searchParams.get("domain");
@@ -62,16 +68,14 @@ export async function GET(request: NextRequest) {
     const affiliationType = VALID_AFFILIATIONS.has(rawAffiliation ?? "")
       ? rawAffiliation
       : null;
-    const rawOrgKind = searchParams.get("orgKind");
-    const orgKind = VALID_ORG_KINDS.has(rawOrgKind ?? "") ? rawOrgKind : null;
     const orgSlug =
       ORG_SLUG.safeParse(searchParams.get("orgSlug") ?? "").data ?? null;
 
     const rawMinPrice = searchParams.get("minPrice");
     const rawMaxPrice = searchParams.get("maxPrice");
     const rawMinRating = searchParams.get("minRating");
-    const minPrice = rawMinPrice ? parseFloat(rawMinPrice) : undefined;
-    const maxPrice = rawMaxPrice ? parseFloat(rawMaxPrice) : undefined;
+    const minPrice = pricePaiseParam(rawMinPrice);
+    const maxPrice = pricePaiseParam(rawMaxPrice);
     const minRating = rawMinRating ? parseFloat(rawMinRating) : undefined;
 
     // The unfiltered first page is the explore landing's default view — serve it
@@ -90,7 +94,6 @@ export async function GET(request: NextRequest) {
       companies.length === 0 &&
       !language &&
       !affiliationType &&
-      !orgKind &&
       !orgSlug &&
       !search;
 
@@ -102,7 +105,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Build where clause using an explicit conditions array
-    const conditions: Prisma.ConsultantProfileWhereInput[] = [];
+    const conditions: Prisma.ExpertProfileWhereInput[] = [];
 
     // Public listing: verified only, unconditionally. An `includeUnverified`
     // switch used to skip this with no auth and no caller; staff have their own routes.
@@ -141,25 +144,20 @@ export async function GET(request: NextRequest) {
     if (experience > 0) {
       conditions.push({ experience: { gte: experience } });
     }
-    // #1527 Q4 — price filters match only plans a buyer can actually see.
-    if (minPrice !== undefined && !isNaN(minPrice)) {
+    // Both bounds must hold on the same buyer-visible plan, and either rail
+    // (1:1 session or mentorship) qualifies the expert.
+    const priceRange: { gte?: number; lte?: number } = {};
+    if (minPrice !== undefined) priceRange.gte = minPrice;
+    if (maxPrice !== undefined) priceRange.lte = maxPrice;
+    if (priceRange.gte !== undefined || priceRange.lte !== undefined) {
+      const planInRange = {
+        some: { pricePaise: priceRange, ...oneOnOnePlanDiscoverableWhere() },
+      };
       conditions.push({
-        subscriptionPlans: {
-          some: {
-            price: { gte: minPrice },
-            ...oneOnOnePlanDiscoverableWhere(),
-          },
-        },
-      });
-    }
-    if (maxPrice !== undefined && !isNaN(maxPrice)) {
-      conditions.push({
-        subscriptionPlans: {
-          some: {
-            price: { lte: maxPrice },
-            ...oneOnOnePlanDiscoverableWhere(),
-          },
-        },
+        OR: [
+          { consultationPlans: planInRange },
+          { mentorshipPlans: planInRange },
+        ],
       });
     }
     if (minRating !== undefined && !isNaN(minRating)) {
@@ -181,26 +179,17 @@ export async function GET(request: NextRequest) {
     } else if (affiliationType === "agency") {
       conditions.push({ isIndependent: false });
     }
-    // Org-kind sub-filter inside Agency/Org (AGENCY vs ENTERPRISE vs SOLO_PRACTICE)
-    // + single-org drill-down. ONE shared memberships.some predicate so both
-    // constraints must hold on the SAME membership (two existentials would let
-    // different memberships satisfy each half). Mirrors orgMembershipInclude's
-    // public-org constraints so a filter can never surface experts via a
-    // private/suspended org whose badge link would 404 on
-    // /explore/enterprise/organisations/{slug}.
-    if (orgKind || orgSlug) {
+    // Single-org drill-down. Mirrors orgMembershipInclude's public-org
+    // constraints so a filter can never surface experts via a private/suspended
+    // org whose badge link would 404 on /explore/enterprise/organisations/{slug}.
+    if (orgSlug) {
       conditions.push({
-        memberships: {
+        orgMemberships: {
           some: {
-            role: "EXPERT",
+            persona: "EXPERT",
             status: "ACTIVE",
             organization: {
-              ...(orgKind
-                ? {
-                    kind: orgKind as "AGENCY" | "ENTERPRISE" | "SOLO_PRACTICE",
-                  }
-                : {}),
-              ...(orgSlug ? { slug: orgSlug } : {}),
+              slug: orgSlug,
               canHost: true,
               status: "ACTIVE",
               isPublic: true,
@@ -231,11 +220,11 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    const where: Prisma.ConsultantProfileWhereInput =
+    const where: Prisma.ExpertProfileWhereInput =
       conditions.length > 0 ? { AND: conditions } : {};
 
     const [consultants, total] = await Promise.all([
-      prisma.consultantProfile.findMany({
+      prisma.expertProfile.findMany({
         relationLoadStrategy: "join",
         where,
         orderBy: orderByForSort(sort),
@@ -243,7 +232,7 @@ export async function GET(request: NextRequest) {
         take: limit,
         include: consultantCardInclude,
       }),
-      prisma.consultantProfile.count({ where }),
+      prisma.expertProfile.count({ where }),
     ]);
 
     // toConsultantCard is an explicit allowlist — NEVER spread the row: it carries
@@ -264,21 +253,6 @@ export async function GET(request: NextRequest) {
       },
     );
   } catch (error) {
-    // Pre-migration rollout: `?orgKind=` on a DB without Organization.kind
-    // raises P2022. Answer that exact case with an empty list (no-store),
-    // not a 500 — the disabled UI pills don't protect direct query-string
-    // callers. Scoped to P2022-with-orgKind only; every other defect still
-    // captures + surfaces below.
-    if (
-      VALID_ORG_KINDS.has(searchParams.get("orgKind") ?? "") &&
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2022"
-    ) {
-      return NextResponse.json(
-        { data: [], meta: { total: 0, page, limit, totalPages: 0 } },
-        { headers: { "Cache-Control": "no-store" } },
-      );
-    }
     // Cross-region pooler cold-connect timeouts (#932, FAMILIARISE_WEB-9) are a
     // known, tracked transient — degrade this public list to empty rather than a
     // 500 + captured error. Real defects still capture + surface. Mirrors the
@@ -297,10 +271,10 @@ export async function GET(request: NextRequest) {
         { headers: { "Cache-Control": "no-store" } },
       );
     }
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "consultants" } },
-    );
-    return apiError({ tag: "[Consultants.GET]", error });
+    return apiError({
+      tag: "[Consultants.GET]",
+      error,
+      subsystem: "consultants",
+    });
   }
 }

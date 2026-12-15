@@ -13,18 +13,23 @@
  *   - RFC 4180 escaping and full-width single-cell notice rows
  */
 
+const PLAIN_NUMBER = /^-?\d+(\.\d+)?$/;
+// A spreadsheet skips leading whitespace before it reads a formula, and a leading
+// tab, carriage return or line feed is itself a trigger.
+const FORMULA_START = /^(?:[\t\r\n]|\s*[=+\-@])/;
+
+/**
+ * A cell a spreadsheet would run as a formula gets a leading quote, so it shows
+ * as text. A plain number stays as it is: a negative amount must import as a number.
+ */
+export function guardCsvFormula(raw: string): string {
+  return !PLAIN_NUMBER.test(raw) && FORMULA_START.test(raw) ? `'${raw}` : raw;
+}
+
+/** One RFC 4180 field, formula-guarded before it is quoted. */
 export function escapeCsvField(v: string | number | null | undefined): string {
   if (v === "" || v === null || v === undefined) return "";
-  // CR #1243 r3 — neutralize spreadsheet formula triggers BEFORE quoting:
-  // invoiceNumber carries an org-supplied prefix, so a crafted "=cmd" value
-  // would execute in Excel/LibreOffice on open.
-  // #1354 — a bare negative number is not a formula in any spreadsheet, and
-  // quoting it corrupts a numeric column (the TDS return's reversal rows carry
-  // negative paise and must import as `-500`, not `'-500`).
-  const raw = String(v);
-  const isPlainNumber = /^-?\d+(\.\d+)?$/.test(raw);
-  const guarded = !isPlainNumber && /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
-  const s = String(guarded);
+  const s = guardCsvFormula(String(v));
   if (!/[",\n\r]/.test(s)) return s;
   return `"${s.replace(/"/g, '""')}"`;
 }

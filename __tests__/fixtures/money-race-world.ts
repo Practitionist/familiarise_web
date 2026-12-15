@@ -7,6 +7,11 @@
  */
 
 import { memTable, matchesWhere, type Row, type Where } from "./mem-db";
+import {
+  OPEN_CONTROLS_ROW,
+  TRUSTED_EXPERT_PAYOUTS,
+  UNPAUSED_EXPERT,
+} from "./payout-controls-open";
 
 export type { Row };
 
@@ -55,29 +60,29 @@ export const earningsTable = {
   groupBy: jest.fn(
     async (args: {
       where?: Where;
-      having?: { consultantSharePaise?: { _sum?: { gte?: number } } };
+      having?: { expertSharePaise?: { _sum?: { gte?: number } } };
     }) => {
       const matched = state.earnings.filter((r) => matchesWhere(r, args.where));
       const byProfile = new Map<string, Row[]>();
       for (const r of matched) {
-        const key = String(r.consultantProfileId);
+        const key = String(r.expertProfileId);
         byProfile.set(key, [...(byProfile.get(key) ?? []), r]);
       }
-      const floor = args.having?.consultantSharePaise?._sum?.gte ?? 0;
+      const floor = args.having?.expertSharePaise?._sum?.gte ?? 0;
       return [...byProfile.entries()]
         .map(([consultantProfileId, rows]) => ({
-          consultantProfileId,
-          _sum: { consultantSharePaise: sum(rows, "consultantSharePaise") },
+          expertProfileId: consultantProfileId,
+          _sum: { expertSharePaise: sum(rows, "expertSharePaise") },
         }))
-        .filter((g) => g._sum.consultantSharePaise >= floor);
+        .filter((g) => g._sum.expertSharePaise >= floor);
     },
   ),
   aggregate: jest.fn(async (args: { where?: Where }) => {
     const matched = state.earnings.filter((r) => matchesWhere(r, args.where));
     return {
       _sum: {
-        consultantSharePaise: sum(matched, "consultantSharePaise"),
-        refundedShareAmount: sum(matched, "refundedShareAmount"),
+        expertSharePaise: sum(matched, "expertSharePaise"),
+        refundedSharePaise: sum(matched, "refundedSharePaise"),
       },
     };
   }),
@@ -87,6 +92,8 @@ export const holdsTable = memTable(state.holds, "hold");
 const payoutsBase = memTable(state.payouts, "po");
 export const payoutsTable = {
   ...payoutsBase,
+  // The mint's risk gates read the expert's completed payouts; this world's expert is trusted.
+  aggregate: jest.fn(async () => TRUSTED_EXPERT_PAYOUTS),
   create: jest.fn(async (args: { data: Row }) =>
     payoutsBase.create({
       data: { retryCount: 0, createdAt: new Date(), ...args.data },
@@ -102,10 +109,10 @@ export const payoutsTable = {
         razorpayFundAccId: "fa_1",
         accountType: "BANK_ACCOUNT",
         isVerified: true,
-        payoutsAllowedAfter: null,
+        payoutsAllowedFromAt: null,
         payoutsFrozenAt: null,
       },
-      consultantProfile: {
+      expertProfile: {
         payoutAccounts: [],
         user: { name: "E", email: "e@x.co" },
       },
@@ -203,18 +210,41 @@ function removeRows(rows: Row[], gone: Row[]) {
   }
 }
 
+const expertProfileTable = {
+  findUnique: jest.fn(async () => ({
+    userId: "u-expert",
+    msmeStatus: "NONE",
+    writtenAgreementWithFamiliarise: false,
+    ...UNPAUSED_EXPERT,
+  })),
+};
+
 function buildTx(undo: Undo[]) {
   return {
-    consultantEarnings: journaled(earningsTable, state.earnings, undo),
+    platformPayoutConfig: { findUnique: async () => OPEN_CONTROLS_ROW },
+    expertProfile: expertProfileTable,
+    expertEarnings: journaled(earningsTable, state.earnings, undo),
     organizationEarnings: memTable([], "oe"),
     earningsHold: journaled(holdsTable, state.holds, undo),
-    consultantPayout: journaled(payoutsTable, state.payouts, undo),
+    expertPayout: journaled(payoutsTable, state.payouts, undo),
     organizationPayout: noop,
     payment: paymentsTable,
     dispute: disputesTable,
     billingAccount: billingTable,
+    payoutAccount: payoutAccountTable,
   };
 }
+
+/** The expert's verified default account, which the mint reads in its transaction. */
+const payoutAccountTable = {
+  findFirst: jest.fn(async () => ({
+    id: "pa-1",
+    provider: "RAZORPAY",
+    accountType: "BANK_ACCOUNT",
+    payoutsAllowedFromAt: null,
+    payoutsFrozenAt: null,
+  })),
+};
 
 /** Commits as it goes; a throw undoes just the writes this transaction made. */
 async function transaction<T>(
@@ -232,22 +262,6 @@ async function transaction<T>(
 export const prismaStub = {
   ...buildTx([]),
   $transaction: jest.fn(transaction),
-  payoutAccount: {
-    findFirst: jest.fn(async () => ({
-      id: "pa-1",
-      provider: "RAZORPAY",
-      accountType: "BANK_ACCOUNT",
-      payoutsAllowedAfter: null,
-      payoutsFrozenAt: null,
-    })),
-  },
-  consultantProfile: {
-    findUnique: jest.fn(async () => ({
-      userId: "u-expert",
-      msmeStatus: "NONE",
-      writtenAgreementWithFamiliarise: false,
-    })),
-  },
 };
 
 export function resetRaceWorld() {
@@ -264,7 +278,7 @@ export function seedPayment(id = "pay-1"): Row {
     userId: "u-buyer",
     paymentIntent: `order_${id}`,
     gatewayPaymentId: `gw_${id}`,
-    amount: 1_000_000,
+    amountPaise: 1_000_000,
     paymentStatus: "SUCCEEDED",
     organizationId: null,
     disputes: [] as Row[],
@@ -280,15 +294,17 @@ export function seedEarning(over: Row = {}): Row {
     seedPayment(String(over.paymentId ?? "pay-1"));
   const row: Row = {
     id: `ce-${state.earnings.length + 1}`,
-    consultantProfileId: "cp-1",
+    expertProfileId: "cp-1",
     paymentId: payment.id,
     payment,
+    // The batch leaves out a paused expert by this relation.
+    expertProfile: UNPAUSED_EXPERT,
     status: "READY",
     payoutId: null,
-    consultantSharePaise: 400_000,
-    refundedShareAmount: 0,
+    expertSharePaise: 400_000,
+    refundedSharePaise: 0,
     preHoldStatus: null,
-    holdUntil: null,
+    holdUntilAt: null,
     ...over,
   };
   // The payout relation reads live, so a relation filter sees the payout's current status.

@@ -1,6 +1,7 @@
 "use client";
 
 import { use, useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
 
 import { BreadcrumbOverrideProvider } from "@/components/dashboard/breadcrumb-override";
 import {
@@ -10,10 +11,11 @@ import {
 } from "@/components/dashboard/PersonalDashboardLayoutCore";
 import { consultantFetchers } from "@/lib/dashboard-queries";
 import {
-  buildConsultantNav,
+  consultantNavWithPublicPage,
   CONSULTANT_OFFERING_TYPE_SEGMENTS,
   CONSULTANT_PAGE_LABELS,
   CONSULTANT_PATHLESS_SEGMENTS,
+  consultantOfferingsRootLabel,
 } from "@/lib/dashboard/nav/consultant";
 import { sellHomePath } from "@/lib/dashboard/sell-pages";
 import { usePersonalNavBadges } from "@/hooks/usePersonalNavBadges";
@@ -25,7 +27,7 @@ import {
   VerificationBanner,
 } from "@/components/verification/VerificationPendingOverlay";
 import type { VerificationStatus } from "@/components/verification/VerificationStatusBadge";
-import { useVerificationStatus } from "./hooks/useVerificationStatus";
+import { useVerificationStatus } from "@/hooks/useVerificationStatus";
 import {
   settingsSectionGroups,
   settingsSectionHref,
@@ -33,10 +35,11 @@ import {
 
 const PREFETCH_SUFFIXES = ["home", "appointments", "requests"];
 
-// An editor's `offerings/<type>` crumbs have no page; they open the type's Sell list.
+// An editor's `offerings/<type>` crumbs have no page; they open the type's list.
 const OFFERINGS_CRUMBS = {
   typeSegments: CONSULTANT_OFFERING_TYPE_SEGMENTS,
   listingPath: sellHomePath,
+  rootLabel: consultantOfferingsRootLabel,
 };
 
 interface PageProps {
@@ -71,7 +74,7 @@ function useConsultantExtras({
   pathname,
 }: PersonalDashboardExtrasCtx<ConsultantDetails>): PersonalDashboardExtras {
   const verificationStatus = profile?.verificationStatus ?? undefined;
-  const isOwnDashboard = userDetails?.consultantProfileId === routeParam;
+  const isOwnDashboard = userDetails?.expertProfileId === routeParam;
   const { data: verification } = useVerificationStatus(
     userId,
     !!verificationStatus &&
@@ -136,12 +139,18 @@ export default function ConsultantDashboardLayout(props: Readonly<PageProps>) {
 function ConsultantLayoutInner({ children, params }: Readonly<PageProps>) {
   const { consultantId } = use(params);
   const shareHref = useExpertShareHref(consultantId);
-  const nav = useMemo(() => {
-    const built = buildConsultantNav(consultantId);
-    return built.pinnedCta
-      ? { ...built, pinnedCta: { ...built.pinnedCta, copyText: shareHref } }
-      : built;
-  }, [consultantId, shareHref]);
+  // The layout core reads this key too; the public page is live only once verified.
+  const { data: profile } = useQuery({
+    queryKey: ["consultant-data", consultantId],
+    queryFn: () => consultantFetchers.details(consultantId),
+    staleTime: 5 * 60 * 1000,
+  });
+  const verificationStatus = profile?.verificationStatus;
+  const nav = useMemo(
+    () =>
+      consultantNavWithPublicPage(consultantId, shareHref, verificationStatus),
+    [consultantId, shareHref, verificationStatus],
+  );
   const settingsGroups = useMemo(
     () =>
       settingsSectionGroups().map((group) => ({
@@ -185,14 +194,14 @@ function ConsultantLayoutInner({ children, params }: Readonly<PageProps>) {
         !!user &&
         (user.role === "ADMIN" ||
           user.role === "STAFF" ||
-          user.consultantProfileId === consultantId)
+          user.expertProfileId === consultantId)
       }
       resolveRedirectTarget={(user) => {
-        if (user.consultantProfileId) {
-          return `/dashboard/consultant/${user.consultantProfileId}/home`;
+        if (user.expertProfileId) {
+          return `/dashboard/consultant/${user.expertProfileId}/home`;
         }
-        if (user.consulteeProfileId) {
-          return `/dashboard/consultee/${user.consulteeProfileId}/home`;
+        if (user.learnerProfileId) {
+          return `/dashboard/consultee/${user.learnerProfileId}/home`;
         }
         return "/dashboard";
       }}

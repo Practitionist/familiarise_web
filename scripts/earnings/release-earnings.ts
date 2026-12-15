@@ -1,5 +1,3 @@
-#!/usr/bin/env node
-
 /**
  * Release Earnings Script
  *
@@ -7,30 +5,33 @@
  * period to READY status. Earnings are held for a period after payment so a
  * refund or dispute lands before the money is payable.
  *
- * #1471 — the organization arm used to be missing here, and because every
- * scheduled entry point (the GitHub Actions job, the cleanup HTTP twin, the
- * admin system-jobs runner) imports THIS module, `OrganizationEarnings` rows
- * never left PENDING and a host org's retained share could never be picked up
- * by `createOrgPayoutBatch`, which only selects READY rows.
+ * Both arms run in one pass, so a host organisation's retained share reaches
+ * READY for `createOrgPayoutBatch` like a consultant's.
  *
- * This module exports functions that can be used by:
- * - Local development: `npm run scripts:release-earnings`
- * - GitHub Actions: `jobs/release-earnings.ts`
- * - API routes: Can import and call functions directly
- *
- * Schedule: Runs hourly via GitHub Actions
+ * Registered as `release-earnings` in lib/cron/cleanup-registry.ts and run by
+ * the ticker every 15 minutes (`TARGET_EVERY_MINUTES` in lib/cron/schedule.ts).
  */
 
-import { AWAITING_HUMAN, EARNINGS_HOLDING_MISS } from "@/lib/booking/misses";
+import {
+  AWAITING_HUMAN,
+  EARNINGS_HOLDING_MISS,
+  UNCONFIRMED_LEARNER_ABSENT,
+} from "@/lib/booking/misses";
 import {
   EarningStatus,
   OccurrenceCompletionStatus,
   Prisma,
   RefundStatus,
 } from "@prisma/client";
-import prisma, { type PrismaLike } from "@/lib/prisma";
-import { sumPaise } from "@/lib/payments/utils/money";
+import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
+import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
+import {
+  MEMBER_OVERAGE_UNPAID_PAYMENT,
+  NO_MEMBER_OVERAGE_UNPAID_PAYMENT,
+} from "@/lib/payments/billing/overage-base-carve";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
+import { ENABLE_LIVE_PAYOUTS } from "@/lib/feature-flags";
+import { stageEarningsAvailableNotices } from "@/lib/payments/payouts/earnings-available-notice";
 
 /**
  * Result structure for release operations
@@ -71,38 +72,57 @@ export const UNDELIVERED_OCCURRENCE = {
 } satisfies Prisma.AppointmentOccurrenceWhereInput;
 
 /**
- * Release earnings that have passed their hold period
- *
- * Finds earnings with:
- * - Status: PENDING
- * - holdUntil: Past current time
- *
- * Updates them to READY status for payout processing.
- *
- * @returns ReleaseResult with counts and error details
+ * A cash refund that is PENDING, or SUCCEEDED with its cascade not yet applied.
+ * A zero-amount credit restoration never cascades and never gates.
  */
+const REFUND_IN_FLIGHT = {
+  amountPaise: { gt: 0 },
+  status: { notIn: [RefundStatus.FAILED, RefundStatus.CANCELLED] },
+  OR: [{ status: RefundStatus.PENDING }, { cascadedAt: null }],
+} satisfies Prisma.RefundWhereInput;
+
+const ACTIVE_DISPUTE = {
+  status: { notIn: DISPUTE_INACTIVE_FOR_GATING },
+} satisfies Prisma.DisputeWhereInput;
+
 /**
- * #1775 P-2 — an earning whose payment has a refund still in flight is not
- * released: the clawback cascade sizes itself when that refund settles, and a
- * READY (or paid-out) row would pay the consultant money that is leaving.
- * Repeated in the claim's WHERE so a refund opened mid-run keeps the row.
+ * Money owed on a payment, back to the buyer or still due from a member, one
+ * clause per reason. A payment matching any clause funds no payout: release,
+ * the trust release and batching read every clause, the claim gates the
+ * refund and dispute ones.
  */
-/**
- * #1569 D10 — NO_UNSETTLED_MISS rides the same payment filter: a booking owing
- * a make-up or a refund for a host-cancelled or voided session, or holding a
- * session parked for ops, keeps its earning PENDING (a hold, not a clawback).
- * A subscription's misses do not hold it (`EARNINGS_HOLDING_MISS`).
- */
-export const RELEASABLE_PAYMENT = {
-  refunds: { none: { status: RefundStatus.PENDING, deletedAt: null } },
-  // A refund some door still owes (retrying, or spent and waiting on support)
-  // holds every earning on the payment until the marker clears.
+export const MONEY_OWED_PAYMENT = {
+  refundInFlight: { refunds: { some: REFUND_IN_FLIGHT } },
+  activeDispute: { disputes: { some: ACTIVE_DISPUTE } },
+  refundOwed: { refundOwedKey: { not: null } },
+  memberOverageUnpaid: MEMBER_OVERAGE_UNPAID_PAYMENT,
+} satisfies Record<string, Prisma.PaymentWhereInput>;
+
+/** The same clauses negated: nothing is owed on the payment. */
+export const NO_MONEY_OWED_PAYMENT = {
+  refunds: { none: REFUND_IN_FLIGHT },
+  disputes: { none: ACTIVE_DISPUTE },
   refundOwedKey: null,
+  ...NO_MEMBER_OVERAGE_UNPAID_PAYMENT,
+} satisfies Prisma.PaymentWhereInput;
+
+/** Every live session of the booking has been delivered. */
+const EVERY_SESSION_DELIVERED = {
   NOT: {
     appointment: {
       occurrences: { some: UNDELIVERED_OCCURRENCE },
     },
   },
+} satisfies Prisma.PaymentWhereInput;
+
+/**
+ * The release gates that do not depend on delivery: no money owed back, and no
+ * session owing a make-up, parked for a human or carrying an unconfirmed
+ * learner-absent verdict. A subscription's misses do not hold it
+ * (`EARNINGS_HOLDING_MISS`).
+ */
+const RELEASE_GATES_BESIDE_DELIVERY = {
+  ...NO_MONEY_OWED_PAYMENT,
   OR: [
     { appointmentId: null },
     {
@@ -110,40 +130,103 @@ export const RELEASABLE_PAYMENT = {
         AND: [
           { occurrences: { none: EARNINGS_HOLDING_MISS } },
           { occurrences: { none: AWAITING_HUMAN } },
+          // A learner-absent verdict pays the expert only once it is confirmed.
+          { occurrences: { none: UNCONFIRMED_LEARNER_ABSENT } },
         ],
       },
     },
   ],
 } satisfies Prisma.PaymentWhereInput;
 
-const NO_OPEN_REFUND: Prisma.ConsultantEarningsWhereInput = {
+/**
+ * A payment whose PENDING earnings may be released: every gate above, and every
+ * live session delivered. The claim's WHERE repeats it, so a gate that appears
+ * mid-run keeps the row.
+ */
+export const RELEASABLE_PAYMENT = {
+  ...RELEASE_GATES_BESIDE_DELIVERY,
+  ...EVERY_SESSION_DELIVERED,
+} satisfies Prisma.PaymentWhereInput;
+
+/**
+ * The gate on one consultant earning. A plan tranche is dated only when its
+ * cycle is delivered and loses the date when a void un-delivers it, so a dated
+ * tranche does not wait for the plan's later sessions; every other gate holds
+ * it. Any other earning waits for every live session of its booking.
+ */
+const RELEASABLE_CONSULTANT_EARNING = {
+  payment: RELEASE_GATES_BESIDE_DELIVERY,
+  OR: [{ cycleOrdinal: { not: null } }, { payment: EVERY_SESSION_DELIVERED }],
+} satisfies Prisma.ExpertEarningsWhereInput;
+
+/** The payment gate on the host-organisation arm: a plan's one earning waits for the whole plan. */
+const RELEASABLE_ORG_EARNING: Prisma.OrganizationEarningsWhereInput = {
   payment: RELEASABLE_PAYMENT,
 };
 
-/** The same guards on the host-organisation arm (#1775 P-2, #1569). */
-const NO_OPEN_REFUND_ORG: Prisma.OrganizationEarningsWhereInput = {
-  payment: RELEASABLE_PAYMENT,
-};
+export type IncidentWindow = { startsAt: Date; endsAt: Date };
 
-/** Consultant earnings past their hold; shared with the ticker's idle probe. */
-function releasableEarningsWhere(
-  now: Date,
-): Prisma.ConsultantEarningsWhereInput {
+/** Declared incidents whose enumeration has not yet decided every overlapping session. */
+export function undecidedIncidents(
+  db: Pick<Tx, "platformIncident">,
+): Promise<IncidentWindow[]> {
+  return db.platformIncident.findMany({
+    where: { enumeratedAt: null },
+    select: { startsAt: true, endsAt: true },
+  });
+}
+
+/**
+ * Holds a payment whose booking has a session inside one of these incident
+ * windows (the enumerator's own overlap test), until the enumeration decides
+ * the session. Empty when no incident is undecided.
+ */
+export function clearOfIncidents(incidents: IncidentWindow[]): {
+  AND?: [{ payment: Prisma.PaymentWhereInput }];
+} {
+  if (incidents.length === 0) return {};
+  const overlapping = {
+    isTentative: false,
+    deletedAt: null,
+    OR: incidents.map((incident) => ({
+      startsAt: { lt: incident.endsAt },
+      endsAt: { gt: incident.startsAt },
+    })),
+  } satisfies Prisma.AppointmentOccurrenceWhereInput;
   return {
-    status: EarningStatus.PENDING,
-    holdUntil: { lte: now },
-    ...NO_OPEN_REFUND,
+    AND: [
+      {
+        payment: {
+          NOT: { appointment: { occurrences: { some: overlapping } } },
+        },
+      },
+    ],
   };
 }
 
-/** Host-organisation earnings past their hold; shared with the ticker's idle probe. */
+/** Consultant earnings past their hold; shared by the read, the claim and, without incidents, the ticker's idle probe. */
+function releasableEarningsWhere(
+  now: Date,
+  incidents: IncidentWindow[],
+): Prisma.ExpertEarningsWhereInput {
+  return {
+    status: EarningStatus.PENDING,
+    holdUntilAt: { lte: now },
+    ...RELEASABLE_CONSULTANT_EARNING,
+    ...clearOfIncidents(incidents),
+  };
+}
+
+/** Host-organisation earnings past their hold; shared by the read, the claim and, without incidents, the ticker's idle probe. */
 function releasableOrgEarningsWhere(
   now: Date,
+  incidents: IncidentWindow[],
 ): Prisma.OrganizationEarningsWhereInput {
   return {
     status: EarningStatus.PENDING,
-    holdUntil: { lte: now },
-    ...NO_OPEN_REFUND_ORG,
+    holdUntilAt: { lte: now },
+    ...RELEASABLE_ORG_EARNING,
+    ...clearOfIncidents(incidents),
   };
 }
 
@@ -154,14 +237,15 @@ export async function hasReleasableEarningsWork(
   outOfTime: () => boolean,
 ): Promise<boolean> {
   if (outOfTime()) return true;
-  const consultant = await db.consultantEarnings.findFirst({
-    where: releasableEarningsWhere(now),
+  // The probe skips the incident read: at worst it dispatches a run that an undecided incident then holds.
+  const consultant = await db.expertEarnings.findFirst({
+    where: releasableEarningsWhere(now, []),
     select: { id: true },
   });
   if (consultant) return true;
   if (outOfTime()) return true;
   const org = await db.organizationEarnings.findFirst({
-    where: releasableOrgEarningsWhere(now),
+    where: releasableOrgEarningsWhere(now, []),
     select: { id: true },
   });
   return org !== null;
@@ -172,13 +256,16 @@ export async function hasReleasableEarningsWork(
 export async function releaseEarningsFromHold(
   opts: ReleaseEarningsOptions = {},
 ): Promise<ReleaseResult> {
-  return withCronLock("release-earnings", { failMode: "closed" }, () =>
-    releaseEarningsFromHoldUnlocked(opts),
+  return withCronLock(
+    "release-earnings",
+    { failMode: "closed" },
+    ({ signal }) => releaseEarningsFromHoldUnlocked(opts, signal),
   );
 }
 
 async function releaseEarningsFromHoldUnlocked(
-  opts: ReleaseEarningsOptions = {},
+  opts: ReleaseEarningsOptions,
+  signal: AbortSignal,
 ): Promise<ReleaseResult> {
   console.log("💰 Starting earnings release from hold...");
 
@@ -207,29 +294,34 @@ async function releaseEarningsFromHoldUnlocked(
     // matching row.
     const { earningsToRelease, releasedCount } = await prisma.$transaction(
       async (tx) => {
-        const rows = await tx.consultantEarnings.findMany({
-          where: releasableEarningsWhere(now),
+        const incidents = await undecidedIncidents(tx);
+        const rows = await tx.expertEarnings.findMany({
+          where: releasableEarningsWhere(now, incidents),
           include: {
-            consultantProfile: {
+            expertProfile: {
               include: {
                 user: { select: { name: true, email: true } },
               },
             },
-            payment: { select: { id: true, amount: true } },
+            payment: { select: { id: true, amountPaise: true } },
           },
           take: opts.limit,
         });
 
-        const updated = await tx.consultantEarnings.updateMany({
+        // The whole gate again, date included: a void that cleared a tranche's date since the read keeps the row.
+        const updated = await tx.expertEarnings.updateMany({
           where: {
             id: { in: rows.map((r) => r.id) },
-            status: EarningStatus.PENDING,
-            ...NO_OPEN_REFUND,
+            ...releasableEarningsWhere(now, incidents),
           },
           data: {
             status: EarningStatus.READY,
           },
         });
+        // One Serializable snapshot: the claim moved exactly these rows, or the transaction fails.
+        if (ENABLE_LIVE_PAYOUTS) {
+          await stageEarningsAvailableNotices(tx, rows, now);
+        }
 
         return { earningsToRelease: rows, releasedCount: updated.count };
       },
@@ -247,7 +339,7 @@ async function releaseEarningsFromHoldUnlocked(
 
     for (const earning of earningsToRelease) {
       console.log(
-        `✅ Released consultant earning ${earning.id}: ₹${(earning.consultantSharePaise / 100).toFixed(2)} for ${earning.consultantProfile.user.name || "Unknown"}`,
+        `✅ Released consultant earning ${earning.id}: ₹${(earning.expertSharePaise / 100).toFixed(2)} for ${earning.expertProfile.user.name || "Unknown"}`,
       );
     }
 
@@ -256,45 +348,49 @@ async function releaseEarningsFromHoldUnlocked(
     // the predicate, and a serialization conflict on one should not throw away
     // a release the other already claimed. The `limit` is applied again here so
     // each table gets its own full budget (#1390).
-    const { orgEarningsToRelease, orgReleasedCount } =
-      await prisma.$transaction(
-        async (tx) => {
-          const rows = await tx.organizationEarnings.findMany({
-            where: releasableOrgEarningsWhere(now),
-            select: {
-              id: true,
-              orgSharePaise: true,
-              organization: { select: { name: true } },
-            },
-            orderBy: { holdUntil: "asc" },
-            take: opts.limit,
-          });
+    // A run that lost its lease leaves the org arm to the run that took it over.
+    const { orgEarningsToRelease, orgReleasedCount } = signal.aborted
+      ? { orgEarningsToRelease: [], orgReleasedCount: 0 }
+      : await prisma.$transaction(
+          async (tx) => {
+            const incidents = await undecidedIncidents(tx);
+            const rows = await tx.organizationEarnings.findMany({
+              where: releasableOrgEarningsWhere(now, incidents),
+              select: {
+                id: true,
+                orgSharePaise: true,
+                organization: { select: { name: true } },
+              },
+              orderBy: { holdUntilAt: "asc" },
+              take: opts.limit,
+            });
 
-          // CAS-in-WHERE: `status: PENDING` is re-stated on the claim so a row
-          // another writer moved (a dispute freeze, a refund cascade) between
-          // the read and the update is skipped rather than dragged to READY.
-          const updated = await tx.organizationEarnings.updateMany({
-            where: {
-              id: { in: rows.map((r) => r.id) },
-              status: EarningStatus.PENDING,
-              ...NO_OPEN_REFUND_ORG,
-            },
-            data: {
-              status: EarningStatus.READY,
-            },
-          });
+            // CAS-in-WHERE: `status: PENDING` is re-stated on the claim so a row
+            // another writer moved (a dispute freeze, a refund cascade) between
+            // the read and the update is skipped rather than dragged to READY.
+            const updated = await tx.organizationEarnings.updateMany({
+              where: {
+                id: { in: rows.map((r) => r.id) },
+                status: EarningStatus.PENDING,
+                ...RELEASABLE_ORG_EARNING,
+                ...clearOfIncidents(incidents),
+              },
+              data: {
+                status: EarningStatus.READY,
+              },
+            });
 
-          return {
-            orgEarningsToRelease: rows,
-            orgReleasedCount: updated.count,
-          };
-        },
-        {
-          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-          maxWait: 10_000,
-          timeout: 15_000,
-        },
-      );
+            return {
+              orgEarningsToRelease: rows,
+              orgReleasedCount: updated.count,
+            };
+          },
+          {
+            isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+            maxWait: 10_000,
+            timeout: 15_000,
+          },
+        );
 
     console.log(
       `📊 Found ${orgEarningsToRelease.length} organization earnings ready for release`,
@@ -313,7 +409,7 @@ async function releaseEarningsFromHoldUnlocked(
     console.log(`\n📈 Release Summary:`);
     console.log(`   ✅ Released: ${result.releasedCount} consultant earnings`);
     console.log(
-      `   💰 Consultant total: ₹${(earningsToRelease.reduce((sum, e) => sum + e.consultantSharePaise, 0) / 100).toFixed(2)}`,
+      `   💰 Consultant total: ₹${(earningsToRelease.reduce((sum, e) => sum + e.expertSharePaise, 0) / 100).toFixed(2)}`,
     );
     console.log(
       `   ✅ Released: ${result.organizationEarningsReleased} organization earnings`,
@@ -331,101 +427,4 @@ async function releaseEarningsFromHoldUnlocked(
   }
 
   return result;
-}
-
-/**
- * Get statistics about pending earnings
- */
-export async function getPendingEarningsStats(): Promise<{
-  pendingCount: number;
-  pendingAmount: number;
-  readyCount: number;
-  readyAmount: number;
-}> {
-  const [pending, ready] = await Promise.all([
-    prisma.consultantEarnings.aggregate({
-      where: { status: EarningStatus.PENDING },
-      _sum: { consultantSharePaise: true },
-      _count: true,
-    }),
-    prisma.consultantEarnings.aggregate({
-      where: { status: EarningStatus.READY },
-      _sum: { consultantSharePaise: true },
-      _count: true,
-    }),
-  ]);
-
-  return {
-    pendingCount: pending._count,
-    pendingAmount: sumPaise(pending._sum.consultantSharePaise),
-    readyCount: ready._count,
-    readyAmount: sumPaise(ready._sum.consultantSharePaise),
-  };
-}
-
-/**
- * Run the release task and print stats
- */
-export async function runReleaseTask(): Promise<ReleaseResult> {
-  const startTime = Date.now();
-  console.log(
-    `🚀 Starting earnings release job at ${new Date().toISOString()}`,
-  );
-
-  try {
-    // Get pre-release stats
-    const preStats = await getPendingEarningsStats();
-    console.log(`\n📊 Pre-release Stats:`);
-    console.log(
-      `   ⏳ Pending: ${preStats.pendingCount} earnings (₹${(preStats.pendingAmount / 100).toFixed(2)})`,
-    );
-    console.log(
-      `   ✅ Ready: ${preStats.readyCount} earnings (₹${(preStats.readyAmount / 100).toFixed(2)})`,
-    );
-
-    // Run release
-    const result = await releaseEarningsFromHold();
-
-    // Get post-release stats
-    const postStats = await getPendingEarningsStats();
-    console.log(`\n📊 Post-release Stats:`);
-    console.log(
-      `   ⏳ Pending: ${postStats.pendingCount} earnings (₹${(postStats.pendingAmount / 100).toFixed(2)})`,
-    );
-    console.log(
-      `   ✅ Ready: ${postStats.readyCount} earnings (₹${(postStats.readyAmount / 100).toFixed(2)})`,
-    );
-
-    const duration = (Date.now() - startTime) / 1000;
-    console.log(`\n⏱️ Job completed in ${duration.toFixed(2)} seconds`);
-
-    return result;
-  } finally {
-    await prisma.$disconnect();
-  }
-}
-
-/**
- * Disconnect from the database
- */
-export async function disconnectDatabase(): Promise<void> {
-  await prisma.$disconnect();
-}
-
-// Run the release if this script is executed directly
-if (import.meta.url === `file://${process.argv[1]}`) {
-  runReleaseTask()
-    .then((result) => {
-      if (result.success) {
-        console.log("🎉 Earnings release job completed successfully");
-        process.exit(0);
-      } else {
-        console.error("❌ Earnings release job completed with errors");
-        process.exit(1);
-      }
-    })
-    .catch((error) => {
-      console.error("💥 Earnings release job failed:", error);
-      process.exit(1);
-    });
 }

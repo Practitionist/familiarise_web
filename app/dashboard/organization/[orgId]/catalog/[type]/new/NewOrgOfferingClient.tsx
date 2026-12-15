@@ -42,7 +42,7 @@ export function NewOrgOfferingClient({
                   body: JSON.stringify({
                     ...values,
                     kind: type.toUpperCase(),
-                    consultantProfileId: expertId,
+                    expertProfileId: expertId,
                     // The endpoint takes paise; the form edits rupees, same
                     // as every other price field in the product.
                     pricePaise: Math.round(Number(values.price ?? 0) * 100),

@@ -11,7 +11,6 @@ import {
   makeSubscription,
   makeSubscriptionPlan,
   makeMockPrisma,
-  makeAppointmentWithSlots,
   makeConsecutiveSlotISOs,
 } from "../fixtures/booking.mockData";
 
@@ -70,7 +69,7 @@ describe("the cycle window", () => {
     );
     expect(before.isValid).toBe(false);
     expect(after.isValid).toBe(false);
-    expect(after.errors[0]).toContain("outside this cycle");
+    expect(after.errors[0]).toContain("[OUTSIDE_PLAN_WEEK]");
   });
 
   it("stops at the plan end", async () => {
@@ -107,7 +106,7 @@ describe("the rolling cycle cap", () => {
     ]);
     expect(result.isValid).toBe(false);
     expect(result.errors).toContain(
-      "This cycle has room for 2 more sessions, but 3 were picked.",
+      "[PLAN_WEEK_FULL] This plan week has room for 2 more sessions, but 3 were picked.",
     );
   });
 
@@ -210,7 +209,7 @@ describe("an open reschedule keeps the allocator's cycle anchor", () => {
         occurrence("occ-10", 10, "SCHEDULED"),
       ],
       {
-        subscriptionPlan: makeSubscriptionPlan({
+        mentorshipPlan: makeSubscriptionPlan({
           sessionsPerWeek: 3,
           totalSessions: 12,
         }),
@@ -254,7 +253,7 @@ describe("an open reschedule keeps the allocator's cycle anchor", () => {
       ["occ-7"],
     );
     expect(past.isValid).toBe(false);
-    expect(past.errors[0]).toContain("outside this cycle");
+    expect(past.errors[0]).toContain("[OUTSIDE_PLAN_WEEK]");
   });
 
   it("still frees the place of a replaced confirmed row", async () => {
@@ -273,16 +272,23 @@ describe("an open reschedule keeps the allocator's cycle anchor", () => {
 
 describe("the plan total and call counting", () => {
   it("refuses a proposal that would pass the frozen total", async () => {
-    const existing = [
-      makeAppointmentWithSlots(
-        "apt-old",
-        makeConsecutiveSlotISOs("2024-12-01T10:00:00.000Z", 2),
-      ),
-    ];
-    const result = await createService(
-      { sessionsTotal: 1 },
-      existing,
-    ).validateSubscriptionSlots(
+    const held = {
+      id: "apt-old",
+      occurrences: [
+        {
+          id: "occ-done",
+          startsAt: new Date("2024-12-01T10:00:00.000Z"),
+          endsAt: new Date("2024-12-01T11:00:00.000Z"),
+          completionStatus: "COMPLETED",
+          isTentative: false,
+          deletedAt: null,
+        },
+      ],
+    };
+    const result = await createService({
+      sessionsTotal: 1,
+      appointment: held,
+    }).validateSubscriptionSlots(
       "sub-1",
       makeConsecutiveSlotISOs("2025-01-07T10:00:00.000Z", 2),
     );
@@ -291,9 +297,43 @@ describe("the plan total and call counting", () => {
     expect(result.isValid).toBe(false);
   });
 
+  it("a full plan with one voided session accepts one replacement", async () => {
+    const row = (id: string, day: string, completionStatus: string) => ({
+      id,
+      startsAt: new Date(`${day}T10:00:00.000Z`),
+      endsAt: new Date(`${day}T11:00:00.000Z`),
+      completionStatus,
+      isTentative: false,
+      deletedAt: null,
+    });
+    const wrapper = {
+      id: "apt-1",
+      occurrences: [
+        row("occ-voided", "2025-01-07", "VOIDED"),
+        row("occ-held", "2025-01-08", "SCHEDULED"),
+      ],
+    };
+    const service = createService({ sessionsTotal: 2, appointment: wrapper }, [
+      wrapper,
+    ]);
+
+    const replacement = await service.validateSubscriptionSlots(
+      "sub-1",
+      makeConsecutiveSlotISOs("2025-01-09T10:00:00.000Z", 2),
+    );
+    expect(replacement.errors).toEqual([]);
+    expect(replacement.totalCallsScheduled).toBe(2);
+
+    const twoMore = await service.validateSubscriptionSlots("sub-1", [
+      ...makeConsecutiveSlotISOs("2025-01-09T10:00:00.000Z", 2),
+      ...makeConsecutiveSlotISOs("2025-01-10T10:00:00.000Z", 2),
+    ]);
+    expect(twoMore.isValid).toBe(false);
+  });
+
   it("counts an overnight call as one", async () => {
     const result = await createService({
-      subscriptionPlan: makeSubscriptionPlan({ sessionDurationInHours: 1 }),
+      mentorshipPlan: makeSubscriptionPlan({ sessionDurationInHours: 1 }),
     }).validateSubscriptionSlots("sub-1", [
       "2025-01-07T23:30:00.000Z",
       "2025-01-08T00:00:00.000Z",

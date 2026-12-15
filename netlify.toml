@@ -1,6 +1,7 @@
 [build]
-  # Build command for production
-  command = "npm run build"
+  # Build command for production. A read-only `prisma migrate status` refuses the build while the
+  # database lacks a migration, or when the checkout has no migration history (scripts/ci/migrate-gate.ts).
+  command = "node_modules/.bin/tsx scripts/ci/migrate-gate.ts --build && npm run build"
   publish = ".next"
 
 [build.environment]

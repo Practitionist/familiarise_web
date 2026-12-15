@@ -94,14 +94,14 @@ const consultation = {
   ],
   participants: [],
   consultation: {
-    status: "SCHEDULED",
+    status: "APPROVED",
     requestedBy: { userId: "consultee-u" },
     consultationPlan: {
       title: "Career coaching",
-      consultantProfile: { userId: "expert-u" },
+      expertProfile: { userId: "expert-u" },
     },
   },
-  subscription: null,
+  mentorship: null,
   webinar: null,
   class: null,
 };

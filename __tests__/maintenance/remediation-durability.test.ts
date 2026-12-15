@@ -136,7 +136,7 @@ it("binds confirmation to previewed bookings, ADMIN identity and expiry", async 
         },
       ],
       participants: [{ user: { name: "Client" } }],
-      _count: { occurrences: 1, participants: 1, payment: 0 },
+      _count: { occurrences: 1, participants: 1, payments: 0 },
     },
   ]);
   const preview = await previewRemediation(
@@ -181,7 +181,10 @@ it("refuses an unbounded preview cohort", async () => {
 
 it("refuses a preview whose single booking exceeds the recipient envelope", async () => {
   findOccurrences.mockResolvedValue([
-    { id: "large", _count: { occurrences: 1, participants: 9000, payment: 1 } },
+    {
+      id: "large",
+      _count: { occurrences: 1, participants: 9000, payments: 1 },
+    },
   ]);
   await expect(
     previewRemediation(

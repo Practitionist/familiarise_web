@@ -1,10 +1,24 @@
+import {
+  openPlanEdit,
+  planOwnedByUser,
+  requireSignedIn,
+} from "@/lib/api/plans/owned-plan";
+import { planRouteFailure } from "@/lib/api/plans/plan-route-failure";
+import { readJsonBody } from "@/lib/api/parse";
 import { PROFILE_OWNER_SELECT } from "@/lib/booking/list-selects";
 import prisma from "@/lib/prisma";
-import { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
-import { ConsultationPlanSchema } from "@/schemas/plans";
+import { patchOf } from "@/schemas/common/patch";
+import { ConsultationPlanBodySchema } from "@/schemas/plans";
+import { assertPlanPriceWithinBounds } from "@/lib/payments/pricing/price-bounds";
+import {
+  claimPlanTerms,
+  editedTerms,
+  planEditRefusal,
+} from "@/lib/api/plans/plan-edit-guard";
 import { faqReplaceNested } from "@/lib/api/plans/content";
-import { findOrCreateTopics, transformTopicsToStrings } from "@/lib/topics";
+import { findOrCreateTopics } from "@/lib/topics";
+import { planJson } from "@/lib/api/plans/plan-json";
 import {
   archivedAtForArchive,
   parsePlanArchiveBody,
@@ -12,7 +26,6 @@ import {
   PLAN_ARCHIVE_RESPONSE_NOTE,
 } from "@/lib/api/plans/archive";
 
-import { getSession } from "@/lib/auth-server";
 import {
   deleteUntouchedOffering,
   offeringDeleteRefusal,
@@ -20,8 +33,15 @@ import {
   UNTOUCHED_CONSULTATION_PLAN,
 } from "@/lib/booking/offering-delete";
 import { planConsultantSelect } from "@/lib/api/plans/consultant-projection";
-import { isHiddenDraft } from "@/lib/api/plans/draft-access";
-import * as Sentry from "@sentry/nextjs";
+import { freezeConsultationPrice } from "@/lib/booking/sold-terms";
+import { canViewPlanById } from "@/lib/data/plan-viewable";
+import { publicProfileFacts } from "@/lib/profiles/public-profile";
+import {
+  SessionLookupFailedError,
+  sessionLookupFailedResponse,
+} from "@/lib/auth/session-lookup-error";
+import { publishedConsultationWarnings } from "@/lib/api/plans/consultation-warnings";
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ consultationPlanId: string }> },
@@ -31,16 +51,19 @@ export async function GET(
     // #1527 Q4 — no booking rows: this GET is open to any caller, and neither
     // the editor nor checkout reads them.
     const consultationPlan = await prisma.consultationPlan.findUniqueOrThrow({
+      relationLoadStrategy: "join",
       where: { id: consultationPlanId },
       include: {
-        consultantProfile: { select: planConsultantSelect },
+        expertProfile: {
+          select: { ...planConsultantSelect, ...publicProfileFacts },
+        },
         topics: true,
         faqs: { orderBy: { order: "asc" } },
       },
     });
 
-    // #1527 Q4 — a draft is readable by its author only.
-    if (await isHiddenDraft(consultationPlan)) {
+    // A draft or archived plan is readable by its author only.
+    if (!(await canViewPlanById(consultationPlan))) {
       return NextResponse.json(
         { error: "Consultation plan not found" },
         { status: 404 },
@@ -48,73 +71,50 @@ export async function GET(
     }
 
     return NextResponse.json(
-      { data: transformTopicsToStrings(consultationPlan) },
+      { data: planJson(consultationPlan) },
       { status: 200 },
     );
   } catch (error) {
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2025"
-    ) {
-      return NextResponse.json(
-        { error: "Consultation plan not found" },
-        { status: 404 },
-      );
+    if (error instanceof SessionLookupFailedError) {
+      return sessionLookupFailedResponse();
     }
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "bookings" } },
-    );
-    console.error("Error fetching consultation plan:", error);
-    return NextResponse.json(
-      { error: "An error occurred while fetching the consultation plan" },
-      { status: 500 },
-    );
+    return planRouteFailure(error, "consultation plan", "fetching");
   }
 }
+
+const openEdit = (
+  params: Promise<{ consultationPlanId: string }>,
+  verb: "update" | "delete",
+) =>
+  openPlanEdit({
+    noun: "consultation plan",
+    verb,
+    planId: params.then((p) => p.consultationPlanId),
+    load: (id) =>
+      prisma.consultationPlan.findUnique({
+        where: { id },
+        include: { expertProfile: PROFILE_OWNER_SELECT },
+      }),
+    ownerUserId: (plan) => plan.expertProfile.userId,
+  });
 
 export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ consultationPlanId: string }> },
 ) {
   try {
-    // Authentication check
-    const session = await getSession();
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { error: "Authentication required" },
-        { status: 401 },
-      );
-    }
+    const opened = await openEdit(params, "update");
+    if (!opened.ok) return opened.response;
+    const { planId: consultationPlanId, plan: existingPlan } = opened;
 
-    const { consultationPlanId } = await params;
-
-    // Verify ownership - user must own this consultation plan
-    const existingPlan = await prisma.consultationPlan.findUnique({
-      where: { id: consultationPlanId },
-      include: { consultantProfile: PROFILE_OWNER_SELECT },
-    });
-
-    if (!existingPlan) {
-      return NextResponse.json(
-        { error: "Consultation plan not found" },
-        { status: 404 },
-      );
-    }
-
-    if (existingPlan.consultantProfile.userId !== session.user.id) {
-      return NextResponse.json(
-        {
-          error: "You do not have permission to update this consultation plan",
-        },
-        { status: 403 },
-      );
-    }
-
-    const body = await request.json();
+    const read = await readJsonBody(request);
+    if (read.error) return read.error;
+    const body = read.body;
 
     // Validate input with Zod schema (partial for updates)
-    const validationResult = ConsultationPlanSchema.partial().safeParse(body);
+    const validationResult = patchOf(ConsultationPlanBodySchema).safeParse(
+      body,
+    );
     if (!validationResult.success) {
       return NextResponse.json(
         { error: "Validation failed", details: validationResult.error.issues },
@@ -123,6 +123,26 @@ export async function PUT(
     }
 
     const validatedData = validationResult.data;
+
+    // Only an edit that changes the stored price or length is held to the floor.
+    const storedTerms = {
+      pricePaise: existingPlan.pricePaise,
+      durationInHours: existingPlan.durationInHours,
+    };
+    const { terms, changed } = editedTerms(storedTerms, {
+      pricePaise:
+        validatedData.pricePaise === undefined
+          ? undefined
+          : Math.round(validatedData.pricePaise),
+      durationInHours: validatedData.durationInHours,
+    });
+    if (changed) {
+      assertPlanPriceWithinBounds({
+        kind: "SESSION",
+        pricePaise: terms.pricePaise,
+        durationInHours: terms.durationInHours,
+      });
+    }
 
     // Handle topics if provided
     let topicsUpdate = {};
@@ -133,62 +153,63 @@ export async function PUT(
       };
     }
 
-    const consultationPlan = await prisma.consultationPlan.update({
-      where: { id: consultationPlanId },
-      data: {
-        title: validatedData.title,
-        description: validatedData.description,
-        durationInHours: validatedData.durationInHours,
-        price:
-          validatedData.price !== undefined
-            ? Math.round(validatedData.price)
-            : undefined,
-        priceCurrency: validatedData.priceCurrency,
-        language: validatedData.language,
-        level: validatedData.level,
-        prerequisites: validatedData.prerequisites,
-        materialProvided: validatedData.materialProvided,
-        learningOutcomes: validatedData.learningOutcomes,
-        subtitle: validatedData.subtitle,
-        targetAudience: validatedData.targetAudience,
-        whatsIncluded: validatedData.whatsIncluded,
-        faqs: faqReplaceNested(validatedData.faqs),
-        recordingEnabled: validatedData.recordingEnabled,
-        // #1527 Q4 — absent means PUBLISHED on create and unchanged on update.
-        status: validatedData.status,
-        ...topicsUpdate,
-      },
-      include: {
-        consultantProfile: { select: planConsultantSelect },
-        consultations: true,
-        topics: true,
-        faqs: { orderBy: { order: "asc" } },
-      },
+    const consultationPlan = await prisma.$transaction(async (tx) => {
+      // Requests made before the column keep the price they were made at.
+      if (terms.pricePaise !== storedTerms.pricePaise) {
+        await freezeConsultationPrice(tx, consultationPlanId);
+      }
+      // Save only against the price and length this edit was validated on.
+      await claimPlanTerms(
+        tx.consultationPlan.updateMany({
+          where: { id: consultationPlanId, ...storedTerms },
+          data: terms,
+        }),
+      );
+      return tx.consultationPlan.update({
+        where: { id: consultationPlanId },
+        data: {
+          title: validatedData.title,
+          description: validatedData.description,
+          durationInHours: validatedData.durationInHours,
+          pricePaise:
+            validatedData.pricePaise !== undefined
+              ? Math.round(validatedData.pricePaise)
+              : undefined,
+          language: validatedData.language,
+          level: validatedData.level,
+          prerequisites: validatedData.prerequisites,
+          materialProvided: validatedData.materialProvided,
+          learningOutcomes: validatedData.learningOutcomes,
+          subtitle: validatedData.subtitle,
+          targetAudience: validatedData.targetAudience,
+          whatsIncluded: validatedData.whatsIncluded,
+          faqs: faqReplaceNested(validatedData.faqs),
+          recordingEnabled: validatedData.recordingEnabled,
+          // Absent means PUBLISHED on create and unchanged on update.
+          status: validatedData.status,
+          ...topicsUpdate,
+        },
+        include: {
+          expertProfile: { select: planConsultantSelect },
+          consultations: true,
+          topics: true,
+          faqs: { orderBy: { order: "asc" } },
+        },
+      });
     });
 
     return NextResponse.json(
-      { data: transformTopicsToStrings(consultationPlan) },
+      {
+        data: planJson(consultationPlan),
+        feasibilityWarnings:
+          await publishedConsultationWarnings(consultationPlan),
+      },
       { status: 200 },
     );
   } catch (error) {
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2025"
-    ) {
-      return NextResponse.json(
-        { error: "Consultation plan not found" },
-        { status: 404 },
-      );
-    }
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "bookings" } },
-    );
-    console.error("Error updating consultation plan:", error);
-    return NextResponse.json(
-      { error: "An error occurred while updating the consultation plan" },
-      { status: 500 },
-    );
+    const refusal = planEditRefusal(error);
+    if (refusal) return refusal;
+    return planRouteFailure(error, "consultation plan", "updating");
   }
 }
 
@@ -202,13 +223,9 @@ export async function PATCH(
   { params }: { params: Promise<{ consultationPlanId: string }> },
 ) {
   try {
-    const session = await getSession();
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { error: "Authentication required" },
-        { status: 401 },
-      );
-    }
+    const signedIn = await requireSignedIn();
+    if (!signedIn.ok) return signedIn.response;
+    const { session } = signedIn;
 
     const { consultationPlanId } = await params;
 
@@ -221,26 +238,18 @@ export async function PATCH(
     }
     const { archived } = parsedBody;
 
-    const existingPlan = await prisma.consultationPlan.findUnique({
+    const found = await prisma.consultationPlan.findUnique({
       where: { id: consultationPlanId },
-      include: { consultantProfile: PROFILE_OWNER_SELECT },
+      include: { expertProfile: PROFILE_OWNER_SELECT },
     });
-
-    if (!existingPlan) {
-      return NextResponse.json(
-        { error: "Consultation plan not found" },
-        { status: 404 },
-      );
-    }
-
-    if (existingPlan.consultantProfile.userId !== session.user.id) {
-      return NextResponse.json(
-        {
-          error: "You do not have permission to update this consultation plan",
-        },
-        { status: 403 },
-      );
-    }
+    const owned = planOwnedByUser(found, {
+      noun: "consultation plan",
+      verb: "update",
+      userId: session.user.id,
+      ownerUserId: (plan) => plan.expertProfile.userId,
+    });
+    if (!owned.ok) return owned.response;
+    const existingPlan = owned.plan;
 
     if (existingPlan.organizationId) {
       return NextResponse.json(PLAN_ORG_GOVERNED_RESPONSE, { status: 403 });
@@ -266,24 +275,7 @@ export async function PATCH(
       { status: 200 },
     );
   } catch (error) {
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2025"
-    ) {
-      return NextResponse.json(
-        { error: "Consultation plan not found" },
-        { status: 404 },
-      );
-    }
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "bookings" } },
-    );
-    console.error("Error archiving consultation plan:", error);
-    return NextResponse.json(
-      { error: "An error occurred while updating the consultation plan" },
-      { status: 500 },
-    );
+    return planRouteFailure(error, "consultation plan", "archiving");
   }
 }
 
@@ -292,45 +284,16 @@ export async function DELETE(
   { params }: { params: Promise<{ consultationPlanId: string }> },
 ) {
   try {
-    // Authentication check
-    const session = await getSession();
-    if (!session?.user?.id) {
-      return NextResponse.json(
-        { error: "Authentication required" },
-        { status: 401 },
-      );
-    }
-
-    const { consultationPlanId } = await params;
-
-    // Verify ownership - user must own this consultation plan
-    const existingPlan = await prisma.consultationPlan.findUnique({
-      where: { id: consultationPlanId },
-      include: { consultantProfile: PROFILE_OWNER_SELECT },
-    });
-
-    if (!existingPlan) {
-      return NextResponse.json(
-        { error: "Consultation plan not found" },
-        { status: 404 },
-      );
-    }
-
-    if (existingPlan.consultantProfile.userId !== session.user.id) {
-      return NextResponse.json(
-        {
-          error: "You do not have permission to delete this consultation plan",
-        },
-        { status: 403 },
-      );
-    }
+    const opened = await openEdit(params, "delete");
+    if (!opened.ok) return opened.response;
+    const { planId: consultationPlanId, session } = opened;
 
     // #1846 CT-02 — the no-history guard rides the DELETE's WHERE inside one
     // Serializable transaction (lib/booking/offering-delete.ts); the old
     // findMany-then-delete let a request land in between and cascade away.
     const ownedPlan = {
       id: consultationPlanId,
-      consultantProfile: { userId: session.user.id },
+      expertProfile: { userId: session.user.id },
     };
     const consultationPlan = await deleteUntouchedOffering(
       "CONSULTATION",
@@ -339,7 +302,7 @@ export async function DELETE(
         const plan = await tx.consultationPlan.findFirst({
           where: ownedPlan,
           include: {
-            consultantProfile: { select: planConsultantSelect },
+            expertProfile: { select: planConsultantSelect },
             topics: true,
           },
         });
@@ -359,7 +322,7 @@ export async function DELETE(
     }
 
     return NextResponse.json(
-      { data: transformTopicsToStrings(consultationPlan) },
+      { data: planJson(consultationPlan) },
       { status: 200 },
     );
   } catch (error) {
@@ -367,23 +330,6 @@ export async function DELETE(
     if (refusal) {
       return NextResponse.json(refusal.body, { status: refusal.status });
     }
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2025"
-    ) {
-      return NextResponse.json(
-        { error: "Consultation plan not found" },
-        { status: 404 },
-      );
-    }
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "bookings" } },
-    );
-    console.error("Error deleting consultation plan:", error);
-    return NextResponse.json(
-      { error: "An error occurred while deleting the consultation plan" },
-      { status: 500 },
-    );
+    return planRouteFailure(error, "consultation plan", "deleting");
   }
 }

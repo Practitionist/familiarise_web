@@ -8,14 +8,13 @@ import {
   makeLocalizer,
   processAvailabilitySlots,
   synthesizeOrphanCells,
+  THIRTY_MIN_MS,
   WeeklySlot,
 } from "@/utils/scheduling-engine/intervals";
 import { NextRequest, NextResponse } from "next/server";
 import {
   buildConsultantOccupancyWhere,
   OCCUPYING_OCCURRENCE_WHERE,
-  buildOccupiedAppointmentFilter,
-  timeHoldingParticipant,
 } from "@/utils/scheduling-engine/occupancyPolicy";
 import { isOccupiedByLiveAppointment } from "@/utils/scheduling-engine/ScheduleValidationService";
 import { getSession } from "@/lib/auth-server";
@@ -28,9 +27,11 @@ import {
 import { isPrivileged } from "@/lib/auth-helpers";
 import { rolesWithOrgPermission } from "@/lib/auth/org-permissions";
 import { apiError } from "@/lib/errors/api-error";
+import { malformedIdResponse } from "@/lib/api/parse";
 import { Refusal } from "@/lib/errors/refusal";
 import {
   availabilityGridEtag,
+  horizonBucket,
   ifNoneMatchSatisfied,
   leadTimeBucket,
   readAvailabilityGridMarker,
@@ -46,7 +47,12 @@ import {
   soldTermsOf,
   subscriptionEntitlement,
 } from "@/lib/booking/entitlement";
-import { LEAD_PURPOSES, leadMsFor } from "@/lib/booking/lead-time";
+import {
+  isBeyondBookingHorizon,
+  LEAD_PURPOSES,
+  leadMsFor,
+  MAX_BOOKING_HORIZON_MS,
+} from "@/lib/booking/lead-time";
 import {
   createWeeklyCoverage,
   partitionWeeklyRows,
@@ -69,6 +75,12 @@ type SlotTimingWithOverlap = TIntervalTiming & {
   isAllocated: boolean;
   bookingStatus: BookingStatus;
   overlappingAppointments?: OverlapAppointmentMeta[];
+  /** Free for the host, but an accepted co-host has not published this half-hour. */
+  outsideCoHostHours?: true;
+  /** Those co-hosts' first names; only for a viewer who may see names. */
+  outsideCoHostHoursOf?: string[];
+  /** Starts later than a 1:1 booking may be placed. */
+  beyondHorizon?: true;
 };
 
 // #1164 — browser-only cache for the polling grid. `private`, not the sibling's
@@ -83,7 +95,11 @@ const GridLeadQuerySchema = z.object({
   unpaid: z.enum(["1"]).optional(),
 });
 
-const GRID_CACHE_CONTROL = "private, max-age=30";
+// The body depends on the signed-in viewer, so a browser's stored copy is per cookie.
+const GRID_CACHE_HEADERS = {
+  "Cache-Control": "private, max-age=30",
+  Vary: "Cookie",
+} as const;
 
 /**
  * The grid is O(window width) CPU, so a caller asking for a whole scheduling
@@ -136,7 +152,7 @@ function isOwnLiveSession(o: {
 // is authorized the same as the owning consultant. isPrivileged only covers
 // PLATFORM staff, so without this an org admin 403s and loses the whole
 // calendar rather than just the tooltip detail. The roles come from the org
-// matrix (#1851); consultantProfileId + role: "EXPERT" identifies the org the
+// matrix; consultantProfileId + persona: "EXPERT" identifies the org the
 // consultant belongs to.
 //
 // #1851 decision 10 — only for the org's own members. With a consultee named,
@@ -148,15 +164,15 @@ async function isOrgAdminOfConsultant(
   consulteeUserId?: string,
 ): Promise<boolean> {
   const expertMember = {
-    memberships: {
+    orgMemberships: {
       some: {
-        consultantProfileId: consultantId,
-        role: "EXPERT" as const,
+        expertProfileId: consultantId,
+        persona: "EXPERT" as const,
         status: "ACTIVE" as const,
       },
     },
   };
-  const membership = await prisma.membership.findFirst({
+  const membership = await prisma.orgMembership.findFirst({
     where: {
       userId,
       status: "ACTIVE",
@@ -168,7 +184,7 @@ async function isOrgAdminOfConsultant(
             AND: [
               expertMember,
               {
-                memberships: {
+                orgMemberships: {
                   some: { userId: consulteeUserId, status: "ACTIVE" },
                 },
               },
@@ -187,6 +203,8 @@ export async function GET(
 ) {
   try {
     const { consultantId } = await params;
+    const malformed = malformedIdResponse(consultantId);
+    if (malformed) return malformed;
     const { searchParams } = new URL(req.url);
 
     // Support both old and new parameter names for backward compatibility
@@ -207,7 +225,7 @@ export async function GET(
     const requestedConsulteeUserId = searchParams.get("consulteeUserId");
     const webinarId = searchParams.get("webinarId");
     const classId = searchParams.get("classId");
-    const requestedSubscriptionId = searchParams.get("subscriptionId");
+    const requestedSubscriptionId = searchParams.get("mentorshipId");
     // The purpose picks the lead time the cells honour (`leadMsFor`), so the
     // grid never paints free what the writer for that purpose refuses.
     const leadQuery = GridLeadQuerySchema.safeParse({
@@ -223,13 +241,20 @@ export async function GET(
     const leadMs = leadMsFor(leadQuery.data.purpose, {
       settled: leadQuery.data.unpaid !== "1",
     });
+    // A host moving their own webinar or class may land on that event's own time.
+    const movingEvent =
+      leadQuery.data.purpose === "reschedule" && Boolean(webinarId || classId);
+    // The booking horizon binds a 1:1 session, request or trial, placed or
+    // moved: not a webinar, a class or a subscription's plan weeks.
+    const horizonApplies = !webinarId && !classId && !requestedSubscriptionId;
 
     // The gates below need the caller's identity, so resolve it once. Skipped
     // on the public path, where none of these parameters is present.
     const session =
       includeAppointmentDetailsRequested ||
       requestedConsulteeUserId ||
-      requestedSubscriptionId
+      requestedSubscriptionId ||
+      movingEvent
         ? await getSession()
         : null;
     // Ownership is a fact about the database, not about the session.
@@ -242,8 +267,8 @@ export async function GET(
     // read only happens when it disagrees.
     const isOwningConsultant =
       !!session?.user?.id &&
-      (session.user.consultantProfileId === consultantId ||
-        (await prisma.consultantProfile.count({
+      (session.user.expertProfileId === consultantId ||
+        (await prisma.expertProfile.count({
           where: { id: consultantId, userId: session.user.id },
         })) > 0);
 
@@ -293,7 +318,7 @@ export async function GET(
       includeAppointmentDetails = maySeeDetails;
     }
 
-    // The allocator treats the CONSULTEE's bookings with ANY consultant as
+    // The allocator treats the LEARNER's bookings with ANY consultant as
     // occupied, so a grid that only knows the consultant paints cells green
     // that then fail validateNoConflicts. Callers who know whose calendar is
     // being booked pass it here.
@@ -415,11 +440,11 @@ export async function GET(
       fold: string;
     } | null = null;
     if (requestedSubscriptionId) {
-      const subscription = await prisma.subscription.findFirst({
+      const subscription = await prisma.mentorship.findFirst({
         where: {
           id: requestedSubscriptionId,
           deletedAt: null,
-          subscriptionPlan: { consultantProfileId: consultantId },
+          mentorshipPlan: { expertProfileId: consultantId },
         },
         select: {
           id: true,
@@ -431,7 +456,7 @@ export async function GET(
           schedulingTimezone: true,
           planEndsAt: true,
           requestedBy: { select: { userId: true } },
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: {
               sessionsPerWeek: true,
               durationInMonths: true,
@@ -457,7 +482,7 @@ export async function GET(
       if (!mayReadQuota) return quotaRefused();
 
       const occurrenceStats = await prisma.appointmentOccurrence.aggregate({
-        where: { appointment: { subscriptionId: subscription.id } },
+        where: { appointment: { mentorshipId: subscription.id } },
         _count: { _all: true },
         _max: { updatedAt: true },
       });
@@ -468,7 +493,7 @@ export async function GET(
         schedulingTimezone: subscription.schedulingTimezone,
         planEndsAt: subscription.planEndsAt,
         fold: subscriptionQuotaFold({
-          subscriptionId: subscription.id,
+          mentorshipId: subscription.id,
           subscriptionUpdatedAt: subscription.updatedAt,
           occurrenceCount: occurrenceStats._count._all,
           occurrencesUpdatedAt: occurrenceStats._max.updatedAt,
@@ -477,6 +502,112 @@ export async function GET(
         }),
       };
     }
+
+    const customWindowOverlapWhere = {
+      OR: [
+        {
+          startsAt: {
+            gte: startDate,
+            lt: endDate,
+          },
+        },
+        {
+          endsAt: {
+            gt: startDate,
+            lte: endDate,
+          },
+        },
+        {
+          startsAt: { lte: startDate },
+          endsAt: { gte: endDate },
+        },
+      ],
+    };
+
+    // The event's ACCEPTED co-hosts and its appointment, read at most once:
+    // the move exclusion needs the id before the ETag, the co-host fold after.
+    const collabSelect = {
+      where: { status: "ACCEPTED" as const },
+      select: {
+        expertProfileId: true,
+        expertProfile: {
+          select: {
+            id: true,
+            userId: true,
+            scheduleType: true,
+            availabilityWindowsWeekly: true,
+            availabilityWindowsCustom: { where: customWindowOverlapWhere },
+            user: { select: { id: true, name: true } },
+          },
+        },
+      },
+    };
+    type EventCollaboratorRow = {
+      expertProfileId: string;
+      expertProfile?: {
+        id?: string;
+        userId?: string;
+        scheduleType?: string;
+        availabilityWindowsWeekly?: StoredWeeklyRow[];
+        availabilityWindowsCustom?: {
+          id: string;
+          startsAt: Date;
+          endsAt: Date;
+        }[];
+        user?: { id?: string; name?: string | null } | null;
+      } | null;
+    };
+    type EventLookup = {
+      appointmentId: string | null;
+      collaborators: EventCollaboratorRow[] | undefined;
+    } | null;
+    const readEvent = async (): Promise<EventLookup> => {
+      if (webinarId && prisma.webinar?.findFirst) {
+        const w = await prisma.webinar.findFirst({
+          where: {
+            id: webinarId,
+            webinarPlan: { expertProfileId: consultantId },
+          },
+          select: {
+            appointment: { select: { id: true } },
+            webinarPlan: { select: { collaborators: collabSelect } },
+          },
+        });
+        return w
+          ? {
+              appointmentId: w.appointment?.id ?? null,
+              collaborators: w.webinarPlan?.collaborators,
+            }
+          : null;
+      }
+      if (classId && prisma.class?.findFirst) {
+        const c = await prisma.class.findFirst({
+          where: {
+            id: classId,
+            classPlan: { expertProfileId: consultantId },
+          },
+          select: {
+            appointment: { select: { id: true } },
+            classPlan: { select: { collaborators: collabSelect } },
+          },
+        });
+        return c
+          ? {
+              appointmentId: c.appointment?.id ?? null,
+              collaborators: c.classPlan?.collaborators,
+            }
+          : null;
+      }
+      return null;
+    };
+    let eventLookup: Promise<EventLookup> | null = null;
+    const loadEvent = () => (eventLookup ??= readEvent());
+    // Only the owning host's move frees the event's own sessions; everyone
+    // else still sees them busy.
+    const excludedAppointmentId =
+      movingEvent && isOwningConsultant
+        ? ((await loadEvent())?.appointmentId ?? null)
+        : null;
 
     // #1319 PR 9 — conditional GET, computed BEFORE the heavy reads.
     //
@@ -514,7 +645,14 @@ export async function GET(
           classId,
           leadBucket: leadTimeBucket(now.getTime(), leadMs),
           leadMs,
+          // Only a window that reaches past the horizon has cells it can open.
+          horizonBucket:
+            horizonApplies &&
+            endDate.getTime() > now.getTime() + MAX_BOOKING_HORIZON_MS
+              ? horizonBucket(now.getTime())
+              : null,
           quotaFold: quotaSubject?.fold ?? null,
+          excludedAppointmentId,
         })
       : null;
     const ifNoneMatchHeader =
@@ -523,36 +661,15 @@ export async function GET(
     if (etag && ifNoneMatchSatisfied(ifNoneMatchHeader, etag)) {
       return new NextResponse(null, {
         status: 304,
-        headers: { "Cache-Control": GRID_CACHE_CONTROL, ETag: etag },
+        headers: { ...GRID_CACHE_HEADERS, ETag: etag },
       });
     }
 
     // 1. Fetch consultant's availability
-    const customWindowOverlapWhere = {
-      OR: [
-        {
-          startsAt: {
-            gte: startDate,
-            lt: endDate,
-          },
-        },
-        {
-          endsAt: {
-            gt: startDate,
-            lte: endDate,
-          },
-        },
-        {
-          startsAt: { lte: startDate },
-          endsAt: { gte: endDate },
-        },
-      ],
-    };
-
     // #1691 Item 2 — When the ETag marker probe already returned the primary
     // consultant's `scheduleType`, only fetch the active availability window
     // relation (`WEEKLY` or `CUSTOM`) instead of loading both tables.
-    const consultant = await prisma.consultantProfile.findUnique({
+    const consultant = await prisma.expertProfile.findUnique({
       where: { id: consultantId },
       include: {
         availabilityWindowsWeekly: marker?.scheduleType
@@ -571,7 +688,7 @@ export async function GET(
       marker?.scheduleType &&
       consultant.scheduleType !== marker.scheduleType
     ) {
-      const refetched = await prisma.consultantProfile.findUnique({
+      const refetched = await prisma.expertProfile.findUnique({
         where: { id: consultantId },
         include: {
           availabilityWindowsWeekly: consultant.scheduleType === "WEEKLY",
@@ -592,8 +709,9 @@ export async function GET(
     // #1689 — When allocating a webinar or class, load ACCEPTED co-hosts so the
     // grid reflects both their busy commitments and their availability schedules.
     type CoHostScheduleProfile = {
-      consultantProfileId: string;
+      expertProfileId: string;
       userId: string;
+      firstName: string | null;
       scheduleType?: string;
       availabilityWindowsWeekly?: StoredWeeklyRow[];
       availabilityWindowsCustom?: {
@@ -604,70 +722,16 @@ export async function GET(
     };
     const coHostProfiles: CoHostScheduleProfile[] = [];
     if (webinarId || classId) {
-      const collabSelect = {
-        where: { status: "ACCEPTED" as const },
-        select: {
-          consultantProfileId: true,
-          consultantProfile: {
-            select: {
-              id: true,
-              userId: true,
-              scheduleType: true,
-              availabilityWindowsWeekly: true,
-              availabilityWindowsCustom: { where: customWindowOverlapWhere },
-              user: { select: { id: true } },
-            },
-          },
-        },
-      };
-      let rawCollabs:
-        | Array<{
-            consultantProfileId: string;
-            consultantProfile?: {
-              id?: string;
-              userId?: string;
-              scheduleType?: string;
-              availabilityWindowsWeekly?: StoredWeeklyRow[];
-              availabilityWindowsCustom?: {
-                id: string;
-                startsAt: Date;
-                endsAt: Date;
-              }[];
-              user?: { id?: string } | null;
-            } | null;
-          }>
-        | undefined;
-      if (webinarId && prisma.webinar?.findFirst) {
-        const w = await prisma.webinar.findFirst({
-          where: {
-            id: webinarId,
-            webinarPlan: { consultantProfileId: consultantId },
-          },
-          select: {
-            webinarPlan: { select: { collaborators: collabSelect } },
-          },
-        });
-        rawCollabs = w?.webinarPlan?.collaborators;
-      } else if (classId && prisma.class?.findFirst) {
-        const c = await prisma.class.findFirst({
-          where: {
-            id: classId,
-            classPlan: { consultantProfileId: consultantId },
-          },
-          select: {
-            classPlan: { select: { collaborators: collabSelect } },
-          },
-        });
-        rawCollabs = c?.classPlan?.collaborators;
-      }
+      const rawCollabs = (await loadEvent())?.collaborators;
       if (Array.isArray(rawCollabs)) {
         for (const row of rawCollabs) {
-          const cp = row.consultantProfile;
+          const cp = row.expertProfile;
           const uid = cp?.userId ?? cp?.user?.id;
-          if (!row.consultantProfileId || !uid) continue;
+          if (!row.expertProfileId || !uid) continue;
           coHostProfiles.push({
-            consultantProfileId: row.consultantProfileId,
+            expertProfileId: row.expertProfileId,
             userId: uid,
+            firstName: cp?.user?.name?.trim().split(/\s+/)[0] || null,
             scheduleType: cp?.scheduleType,
             availabilityWindowsWeekly: cp?.availabilityWindowsWeekly,
             availabilityWindowsCustom: cp?.availabilityWindowsCustom,
@@ -719,10 +783,15 @@ export async function GET(
       endsAt: { gt: startDate },
     };
 
+    // The moving event's own appointment, left out of host and co-host occupancy.
+    const notMovingEvent = excludedAppointmentId
+      ? [{ id: { not: excludedAppointmentId } }]
+      : [];
     const occupiedAppointmentWhere = {
       AND: [
         buildConsultantOccupancyWhere(consultantId, consultant.userId, now),
         slotsInWindow,
+        ...notMovingEvent,
       ],
     };
 
@@ -731,8 +800,8 @@ export async function GET(
     // APPROVED_PENDING_PAYMENT and the grid blanks out genuinely free time.
     const LIVE_OCCUPANCY_SELECT = {
       consultation: { select: { status: true, bookingSource: true } },
-      subscription: { select: { status: true, bookingSource: true } },
-      payment: { select: { expiresAt: true, paymentStatus: true } },
+      mentorship: { select: { status: true, bookingSource: true } },
+      payments: { select: { expiresAt: true, paymentStatus: true } },
     } as const;
 
     // #997 Phase 2 — two separate queries (rather than one conditionally-built
@@ -753,16 +822,24 @@ export async function GET(
     // A PrismaPromise does not execute until awaited, so it is handed to the
     // Promise.all below to run alongside the consultant query rather than
     // after it — separate query, same round-trip.
+    //
+    // A consultee who is an expert is busy on their own calendar too (hosted
+    // sessions, accepted co-host seats), as checkout reads them.
+    const learnerProfile = consulteeUserId
+      ? await prisma.expertProfile.findUnique({
+          where: { userId: consulteeUserId },
+          select: { id: true },
+        })
+      : null;
     const consulteeOccupancy = consulteeUserId
       ? prisma.appointment.findMany({
           where: {
             AND: [
-              { OR: buildOccupiedAppointmentFilter() },
-              {
-                participants: {
-                  some: timeHoldingParticipant(now, consulteeUserId),
-                },
-              },
+              buildConsultantOccupancyWhere(
+                learnerProfile?.id,
+                consulteeUserId,
+                now,
+              ),
               slotsInWindow,
             ],
           },
@@ -782,13 +859,14 @@ export async function GET(
                 {
                   OR: coHostProfiles.map((ch) =>
                     buildConsultantOccupancyWhere(
-                      ch.consultantProfileId,
+                      ch.expertProfileId,
                       ch.userId,
                       now,
                     ),
                   ),
                 },
                 slotsInWindow,
+                ...notMovingEvent,
               ],
             },
             include: {
@@ -812,17 +890,24 @@ export async function GET(
                 requestedBy: { select: { user: { select: { name: true } } } },
               },
             },
-            subscription: {
+            mentorship: {
               select: {
                 status: true,
                 bookingSource: true,
-                subscriptionPlan: { select: { title: true } },
+                mentorshipPlan: { select: { title: true } },
                 requestedBy: { select: { user: { select: { name: true } } } },
               },
             },
             webinar: { select: { webinarPlan: { select: { title: true } } } },
             class: { select: { classPlan: { select: { title: true } } } },
-            payment: { select: { expiresAt: true, paymentStatus: true } },
+            trial: {
+              select: {
+                learnerProfile: {
+                  select: { user: { select: { name: true } } },
+                },
+              },
+            },
+            payments: { select: { expiresAt: true, paymentStatus: true } },
           },
         }),
         consulteeOccupancy,
@@ -877,9 +962,15 @@ export async function GET(
     // Occupied time clipped to the window; an impossible row is dropped and
     // reported once per row per day, never once per poll.
     const occupiedFindings = anomalyCollector();
+    // A zone with a :15 or :45 offset ends its day mid half-hour. Cells and
+    // the busy time painted on them run to the end of that half-hour, so the
+    // atom belongs to the window its start falls in.
+    const cellsEnd = new Date(
+      Math.ceil(endDate.getTime() / THIRTY_MIN_MS) * THIRTY_MIN_MS,
+    );
     const occupiedSlots = occupiedIntervalsIn(
       rawSlotsOfAppointment,
-      { start: startDate, end: endDate },
+      { start: startDate, end: cellsEnd },
       occupiedFindings.sink,
     );
     scheduleAnomalyReport(occupiedFindings.anomalies(), "availability-grid");
@@ -894,7 +985,7 @@ export async function GET(
     );
     reportIncompleteWeeklyRows(weeklyPartition.refused, {
       op: "availability-grid",
-      consultantProfileId: consultantId,
+      expertProfileId: consultantId,
     });
     const weeklySlots: WeeklySlot[] = weeklyPartition.usable
       .filter((slot) => {
@@ -983,13 +1074,13 @@ export async function GET(
         filteredCustomSlots,
         appointmentSlots,
         startDate,
-        endDate,
+        cellsEnd,
         timezone,
       );
 
-    // #1689 — When allocating a webinar or class with ACCEPTED co-hosts whose
-    // schedules were loaded, an unallocated slot is only available if every
-    // co-host with schedule data also covers that 30-min atom.
+    // The allocator refuses a time a co-host has not published, so a free cell
+    // outside their hours is flagged and no picker offers it; their
+    // commitments block above.
     const coHostsWithSchedule = coHostProfiles.filter(
       (ch) =>
         ch.scheduleType &&
@@ -1004,9 +1095,9 @@ export async function GET(
           );
           reportIncompleteWeeklyRows(refused, {
             op: "availability-grid-cohost",
-            consultantProfileId: ch.consultantProfileId,
+            expertProfileId: ch.expertProfileId,
           });
-          return [ch.consultantProfileId, createWeeklyCoverage(usable)];
+          return [ch.expertProfileId, createWeeklyCoverage(usable)];
         }),
       );
       const isCoveredByCoHost = (
@@ -1017,7 +1108,7 @@ export async function GET(
         if (ch.scheduleType === "WEEKLY") {
           return (
             weeklyCoverageByCoHost
-              .get(ch.consultantProfileId)
+              .get(ch.expertProfileId)
               ?.covers(slotStart.getTime(), slotEnd.getTime()) ?? false
           );
         }
@@ -1027,13 +1118,20 @@ export async function GET(
         );
       };
 
-      for (const dateKey of Object.keys(slotsByDate)) {
-        slotsByDate[dateKey] = slotsByDate[dateKey].filter((slot) => {
-          if (slot.isAllocated) return true;
-          const s = new Date(slot.startsAt);
-          const e = new Date(slot.endsAt);
-          return coHostsWithSchedule.every((ch) => isCoveredByCoHost(s, e, ch));
-        });
+      for (const slot of Object.values(slotsByDate).flat()) {
+        if (slot.isAllocated) continue;
+        const s = new Date(slot.startsAt);
+        const e = new Date(slot.endsAt);
+        const outside = coHostsWithSchedule.filter(
+          (ch) => !isCoveredByCoHost(s, e, ch),
+        );
+        if (outside.length === 0) continue;
+        slot.outsideCoHostHours = true;
+        if (includeAppointmentDetails) {
+          slot.outsideCoHostHoursOf = outside.flatMap((ch) =>
+            ch.firstName ? [ch.firstName] : [],
+          );
+        }
       }
     }
 
@@ -1073,7 +1171,7 @@ export async function GET(
     } | null = null;
     if (quotaSubject) {
       const stored = await prisma.appointmentOccurrence.findMany({
-        where: { appointment: { subscriptionId: quotaSubject.id } },
+        where: { appointment: { mentorshipId: quotaSubject.id } },
         select: {
           id: true,
           startsAt: true,
@@ -1129,6 +1227,9 @@ export async function GET(
         }
         // The writers refuse a start at or before the cutoff.
         if (endMs > nowMs && startMs <= leadCutoffMs) slot.tooSoon = true;
+        if (horizonApplies && isBeyondBookingHorizon(startMs, nowMs)) {
+          slot.beyondHorizon = true;
+        }
         if (
           quotaSource &&
           cellLimitReached(quotaSource.quota, startMs, endMs) &&
@@ -1146,7 +1247,7 @@ export async function GET(
       {
         status: 200,
         headers: {
-          "Cache-Control": GRID_CACHE_CONTROL,
+          ...GRID_CACHE_HEADERS,
           // #1319 PR 9 — what the next poll sends back as If-None-Match.
           ...(etag ? { ETag: etag } : {}),
         },

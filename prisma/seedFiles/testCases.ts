@@ -192,7 +192,6 @@ export const paymentEdgeCases = {
     name: "minimum_payment",
     description: "Payment at minimum amount (1 INR)",
     getAmount: () => 100, // 1 INR in paise
-    getCurrency: () => "INR",
   },
 
   /**
@@ -202,7 +201,6 @@ export const paymentEdgeCases = {
     name: "maximum_payment",
     description: "Payment at maximum practical amount (999,999 INR)",
     getAmount: () => 99999900, // 999,999 INR in paise
-    getCurrency: () => "INR",
   },
 
   /**
@@ -213,26 +211,6 @@ export const paymentEdgeCases = {
     description: "Payment with 100% discount applied (0 final amount)",
     getDiscountPercentage: () => 100,
     getFinalAmount: () => 0,
-  },
-
-  /**
-   * Multi-currency payment (USD)
-   */
-  usdPayment: {
-    name: "usd_payment",
-    description: "Payment in USD currency",
-    getCurrency: () => "USD",
-    getAmount: () => faker.number.int({ min: 1000, max: 50000 }), // $10-$500 in cents
-  },
-
-  /**
-   * Multi-currency payment (EUR)
-   */
-  eurPayment: {
-    name: "eur_payment",
-    description: "Payment in EUR currency",
-    getCurrency: () => "EUR",
-    getAmount: () => faker.number.int({ min: 1000, max: 50000 }), // 10-500 EUR in cents
   },
 };
 
@@ -378,7 +356,7 @@ export const userCornerCases = {
 };
 
 // =============================================================================
-// SUBSCRIPTION EDGE CASES
+// MENTORSHIP EDGE CASES
 // =============================================================================
 
 export const subscriptionEdgeCases = {

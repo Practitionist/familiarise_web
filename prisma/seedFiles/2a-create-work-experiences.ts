@@ -22,12 +22,12 @@ export async function createWorkExperiences(
   );
 
   for (const consultant of consultants) {
-    if (!consultant.consultantProfile) continue;
+    if (!consultant.expertProfile) continue;
 
     try {
       // Get domain for this consultant
-      const profile = await prisma.consultantProfile.findUnique({
-        where: { id: consultant.consultantProfile.id },
+      const profile = await prisma.expertProfile.findUnique({
+        where: { id: consultant.expertProfile.id },
         include: { domain: true },
       });
 
@@ -44,12 +44,12 @@ export async function createWorkExperiences(
         const startYear = (endYear || currentYear) - yearsInRole;
 
         const startDate = new Date(
-          startYear,
-          faker.number.int({ min: 0, max: 11 }),
-          1,
+          Date.UTC(startYear, faker.number.int({ min: 0, max: 11 }), 1),
         );
         const endDate = endYear
-          ? new Date(endYear, faker.number.int({ min: 0, max: 11 }), 28)
+          ? new Date(
+              Date.UTC(endYear, faker.number.int({ min: 0, max: 11 }), 28),
+            )
           : null;
 
         const companyName = generateCompanyName();

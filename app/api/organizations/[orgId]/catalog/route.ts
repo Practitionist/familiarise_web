@@ -18,15 +18,23 @@ import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
+import { activeOrgExpertWhere } from "@/lib/enterprise/membership-guards";
 import {
   maxParticipantsSchema,
   planLevelSchema,
   planPositioningShape,
+  sittingDurationInHoursSchema,
 } from "@/schemas/plans";
 import { resolveSchedulingTimezone } from "@/lib/scheduling/schedulingTimezone";
 import { planTotalSessions } from "@/lib/booking/entitlement";
+import {
+  sessionDurationInHoursSchema,
+  sessionsPerWeekSchema,
+} from "@/schemas/plans";
+import { purgePlanSurfaces } from "@/lib/data/public-cache";
 
 const PlanKindSchema = z.enum(["WEBINAR", "CLASS"]);
 
@@ -44,7 +52,7 @@ const BaseCreateSchema = z.object({
   pricePaise: z.number().int().min(0),
   // The EXPERT who delivers. Nullable in the schema, but an org plan nobody
   // can deliver is not bookable, so the endpoint requires it.
-  consultantProfileId: z.string().min(1),
+  expertProfileId: z.string().min(1),
   visibility: VisibilitySchema.default("ORG_AND_PUBLIC"),
   maxParticipants: maxParticipantsSchema.optional(),
   language: z.string().default("English"),
@@ -62,13 +70,13 @@ const BaseCreateSchema = z.object({
 const CreateBodySchema = z.discriminatedUnion("kind", [
   BaseCreateSchema.extend({
     kind: z.literal("WEBINAR"),
-    durationInHours: z.number().positive().default(1),
+    durationInHours: sittingDurationInHoursSchema.default(1),
   }),
   BaseCreateSchema.extend({
     kind: z.literal("CLASS"),
     durationInMonths: z.number().int().positive().default(1),
-    sessionsPerWeek: z.number().int().positive().default(1),
-    sessionDurationInHours: z.number().positive().default(1),
+    sessionsPerWeek: sessionsPerWeekSchema.default(1),
+    sessionDurationInHours: sessionDurationInHoursSchema.default(1),
   }),
 ]);
 
@@ -94,20 +102,26 @@ export async function GET(
     prisma.webinarPlan.findMany({
       where: { organizationId: orgId, ...archiveFilter },
       orderBy: { createdAt: "desc" },
-      include: { consultantProfile: { select: { id: true, userId: true } } },
+      include: { expertProfile: { select: { id: true, userId: true } } },
     }),
     prisma.classPlan.findMany({
       where: { organizationId: orgId, ...archiveFilter },
       orderBy: { createdAt: "desc" },
-      include: { consultantProfile: { select: { id: true, userId: true } } },
+      include: { expertProfile: { select: { id: true, userId: true } } },
     }),
   ]);
 
   // BigInt is not JSON-serializable — paise cross the wire as strings, matching
   // the money convention the rest of the org surfaces use.
   return NextResponse.json({
-    webinars: webinars.map((w) => ({ ...w, price: w.price.toString() })),
-    classes: classes.map((c) => ({ ...c, price: c.price.toString() })),
+    webinars: webinars.map((w) => ({
+      ...withSettlementCurrency(w),
+      pricePaise: w.pricePaise.toString(),
+    })),
+    classes: classes.map((c) => ({
+      ...withSettlementCurrency(c),
+      pricePaise: c.pricePaise.toString(),
+    })),
   });
 }
 
@@ -137,17 +151,12 @@ export async function POST(
   // The named deliverer must be an ACTIVE EXPERT of THIS org. Without this an
   // operator could point an org plan at any consultantProfileId on the
   // platform and commit a stranger to delivering it.
-  const expert = await prisma.membership.findFirst({
-    where: {
-      organizationId: orgId,
-      status: "ACTIVE",
-      role: "EXPERT",
-      consultantProfileId: body.consultantProfileId,
-    },
+  const expert = await prisma.orgMembership.findFirst({
+    where: activeOrgExpertWhere(orgId, body.expertProfileId),
     // #1076 — the named deliverer's zone is what a class's caps bucket on.
     select: {
       id: true,
-      consultantProfile: { select: { user: { select: { timezone: true } } } },
+      expertProfile: { select: { user: { select: { timezone: true } } } },
     },
   });
   if (!expert) {
@@ -167,9 +176,8 @@ export async function POST(
         title: body.title,
         subtitle: body.subtitle ?? null,
         description: body.description,
-        price: BigInt(body.pricePaise),
-        priceCurrency: "INR" as const,
-        consultantProfileId: body.consultantProfileId,
+        pricePaise: BigInt(body.pricePaise),
+        expertProfileId: body.expertProfileId,
         organizationId: orgId,
         visibility: body.visibility,
         language: body.language,
@@ -203,8 +211,6 @@ export async function POST(
                 sessionsPerWeek: body.sessionsPerWeek,
                 sessionDurationInHours: body.sessionDurationInHours,
                 totalSessions: planTotalSessions(body),
-                totalHours:
-                  planTotalSessions(body) * body.sessionDurationInHours,
                 maxParticipants: body.maxParticipants ?? 30,
               },
             });
@@ -226,7 +232,7 @@ export async function POST(
             status: "DRAFT",
             classPlan: { connect: { id: plan.id } },
             schedulingTimezone: resolveSchedulingTimezone(
-              expert.consultantProfile?.user.timezone,
+              expert.expertProfile?.user.timezone,
             ),
           },
         });
@@ -235,7 +241,7 @@ export async function POST(
       await tx.orgAuditLog.create({
         data: {
           organizationId: orgId,
-          actorMembershipId: access.member.id,
+          actorOrgMembershipId: access.member.id,
           category: "CATALOG",
           action: AUDIT_ACTIONS.CATALOG.CATALOG_PLAN_CREATED,
           description: `${body.kind === "WEBINAR" ? "Webinar" : "Class"} plan "${plan.title}" added to the catalog`,
@@ -243,7 +249,7 @@ export async function POST(
             planId: plan.id,
             kind: body.kind,
             visibility: body.visibility,
-            consultantProfileId: body.consultantProfileId,
+            consultantProfileId: body.expertProfileId,
           },
         },
       });
@@ -251,8 +257,14 @@ export async function POST(
       return plan;
     });
 
+    await purgePlanSurfaces(created);
     return NextResponse.json(
-      { plan: { ...created, price: created.price.toString() } },
+      {
+        plan: {
+          ...withSettlementCurrency(created),
+          pricePaise: created.pricePaise.toString(),
+        },
+      },
       { status: 201 },
     );
   } catch (err) {
@@ -304,10 +316,16 @@ export async function DELETE(
   const archivedAt = restore ? null : new Date();
 
   try {
-    const count = await prisma.$transaction(async (tx) => {
+    const outcome = await prisma.$transaction(async (tx) => {
       // Scoped by organizationId as well as id, so a stolen id from another
       // tenant matches nothing rather than touching their row.
       const scope = { id: { in: planIds }, organizationId: orgId };
+
+      const selectOwner = { expertProfileId: true, organizationId: true };
+      const touched =
+        kind === "WEBINAR"
+          ? await tx.webinarPlan.findMany({ where: scope, select: selectOwner })
+          : await tx.classPlan.findMany({ where: scope, select: selectOwner });
 
       const { count: affected } =
         kind === "WEBINAR"
@@ -324,7 +342,7 @@ export async function DELETE(
         await tx.orgAuditLog.create({
           data: {
             organizationId: orgId,
-            actorMembershipId: access.member.id,
+            actorOrgMembershipId: access.member.id,
             category: "CATALOG",
             action: restore
               ? AUDIT_ACTIONS.CATALOG.CATALOG_PLAN_RESTORED
@@ -335,9 +353,11 @@ export async function DELETE(
         });
       }
 
-      return affected;
+      return { affected, touched };
     });
 
+    const { affected: count, touched } = outcome;
+    if (count > 0) await purgePlanSurfaces(touched);
     return NextResponse.json(
       restore ? { restored: count } : { archived: count },
     );

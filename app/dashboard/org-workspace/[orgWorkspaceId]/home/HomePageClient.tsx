@@ -5,9 +5,8 @@
  *
  *   1. Figures — orgs you own, their active members, and what they owe and
  *      hold, one total per currency (never a mixed-currency sum).
- *   2. Every organization you belong to, grouped by your role in it, each
- *      with its status. Only OWNER rows used to show, so a maintainer or
- *      learner elsewhere had no way in from here.
+ *   2. Every active organization you belong to, grouped by your role in it;
+ *      the rest sit in a collapsed "Not active (N)" group, as on Spend.
  *   3. "New organization" — the create wizard inside this same chrome.
  *
  * The server page SSR-prefetches the org list and the billing roll-up under
@@ -17,7 +16,7 @@
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { Building2, Plus } from "lucide-react";
-import type { FundingSource, MemberRole, OrgStatus } from "@prisma/client";
+import type { FundingSource, OrgRole, OrgStatus } from "@prisma/client";
 
 import {
   DashboardHeader,
@@ -42,10 +41,11 @@ import { ORG_STATUS } from "@/lib/labels/backoffice-labels";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { useWorkspaceBilling } from "../hooks/useWorkspaceBilling";
 import { formatCurrencyTotals } from "../currency-totals";
+import { NotActiveGroup } from "../NotActiveGroup";
 
 interface OrgMembershipRow {
-  membershipId: string;
-  role: MemberRole;
+  orgMembershipId: string;
+  role: OrgRole;
   status: string;
   organization: {
     id: string;
@@ -57,7 +57,7 @@ interface OrgMembershipRow {
     canHost: boolean;
     billingAccount: {
       fundingSource: FundingSource;
-      walletBalance: number | null;
+      walletBalancePaise: number | null;
       minBalancePaise?: number | null;
       currency: string;
     } | null;
@@ -65,14 +65,13 @@ interface OrgMembershipRow {
 }
 
 /** Group order: the roles that run an org first. */
-const ROLE_ORDER: MemberRole[] = [
+const ROLE_ORDER: OrgRole[] = [
   "OWNER",
   "MAINTAINER",
   "BILLING_ADMIN",
   "MANAGER",
   "SUPPORT",
-  "EXPERT",
-  "LEARNER",
+  "MEMBER",
 ];
 
 async function fetchOrgs(): Promise<{ data: OrgMembershipRow[] }> {
@@ -83,12 +82,12 @@ async function fetchOrgs(): Promise<{ data: OrgMembershipRow[] }> {
 
 function formatWalletSuffix(
   funding: string,
-  walletBalance: number | null,
+  walletBalancePaise: number | null,
   currency: string,
 ): string {
   if (funding !== "WALLET") return "";
-  if (walletBalance !== null) {
-    return ` · ${formatCurrencyAmount(walletBalance, currency)}`;
+  if (walletBalancePaise !== null) {
+    return ` · ${formatCurrencyAmount(walletBalancePaise, currency)}`;
   }
   return " · not yet funded";
 }
@@ -97,14 +96,14 @@ function OrgCard({ row }: Readonly<{ row: OrgMembershipRow }>) {
   const org = row.organization;
   const kind = deriveCapabilityKind(org.canSponsor, org.canHost);
   const funding = org.billingAccount?.fundingSource ?? null;
-  const walletBalance = org.billingAccount?.walletBalance ?? null;
+  const walletBalancePaise = org.billingAccount?.walletBalancePaise ?? null;
   const minBalancePaise = org.billingAccount?.minBalancePaise ?? null;
   const currency = org.billingAccount?.currency ?? "INR";
   const isLowWallet =
     funding === "WALLET" &&
-    walletBalance !== null &&
+    walletBalancePaise !== null &&
     minBalancePaise !== null &&
-    walletBalance <= minBalancePaise;
+    walletBalancePaise < minBalancePaise;
   return (
     // The bare org route lands each role on its own page.
     <Link
@@ -133,7 +132,7 @@ function OrgCard({ row }: Readonly<{ row: OrgMembershipRow }>) {
         {funding && (
           <Badge variant="outline">
             {FUNDING_SOURCE_LABEL[funding]}
-            {formatWalletSuffix(funding, walletBalance, currency)}
+            {formatWalletSuffix(funding, walletBalancePaise, currency)}
           </Badge>
         )}
         {isLowWallet && (
@@ -155,9 +154,12 @@ export function HomePageClient({ orgWorkspaceId }: { orgWorkspaceId: string }) {
   const createHref = `/dashboard/org-workspace/${orgWorkspaceId}/create`;
 
   const rows = orgs.data?.data ?? [];
+  const inactiveRows = rows.filter((r) => r.organization.status !== "ACTIVE");
   const groups = ROLE_ORDER.map((role) => ({
     role,
-    rows: rows.filter((r) => r.role === role),
+    rows: rows.filter(
+      (r) => r.role === role && r.organization.status === "ACTIVE",
+    ),
   })).filter((g) => g.rows.length > 0);
 
   let figures: React.ReactNode;
@@ -180,7 +182,15 @@ export function HomePageClient({ orgWorkspaceId }: { orgWorkspaceId: string }) {
   } else {
     figures = (
       <StatRow columns={4}>
-        <Stat label="Organizations you own" value={summary.orgsOwned} />
+        <Stat
+          label="Organizations you own"
+          value={summary.activeOrgs}
+          hint={
+            summary.inactiveOrgs > 0
+              ? `active; ${summary.inactiveOrgs} not active`
+              : undefined
+          }
+        />
         <Stat
           label="Active members"
           value={summary.totalActiveMembers.toLocaleString("en-IN")}
@@ -189,7 +199,9 @@ export function HomePageClient({ orgWorkspaceId }: { orgWorkspaceId: string }) {
           label="Outstanding"
           value={formatCurrencyTotals(summary.outstandingByCurrency)}
           tone={
-            summary.outstandingByCurrency.length > 0 ? "warning" : "neutral"
+            summary.outstandingByCurrency.some((t) => t.paise > 0)
+              ? "warning"
+              : "neutral"
           }
         />
         <Stat
@@ -216,7 +228,7 @@ export function HomePageClient({ orgWorkspaceId }: { orgWorkspaceId: string }) {
         onRetry={() => void orgs.refetch()}
       />
     );
-  } else if (groups.length === 0) {
+  } else if (rows.length === 0) {
     list = (
       <EmptyState
         icon={Building2}
@@ -230,18 +242,31 @@ export function HomePageClient({ orgWorkspaceId }: { orgWorkspaceId: string }) {
       />
     );
   } else {
-    list = groups.map((g) => (
-      <Section
-        key={g.role}
-        title={`${MEMBER_ROLE_LABEL[g.role]} (${g.rows.length})`}
-      >
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {g.rows.map((row) => (
-            <OrgCard key={row.membershipId} row={row} />
-          ))}
-        </div>
-      </Section>
-    ));
+    list = (
+      <>
+        {groups.map((g) => (
+          <Section
+            key={g.role}
+            title={`${MEMBER_ROLE_LABEL[g.role]} (${g.rows.length})`}
+          >
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {g.rows.map((row) => (
+                <OrgCard key={row.orgMembershipId} row={row} />
+              ))}
+            </div>
+          </Section>
+        ))}
+        {inactiveRows.length > 0 && (
+          <NotActiveGroup count={inactiveRows.length}>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+              {inactiveRows.map((row) => (
+                <OrgCard key={row.orgMembershipId} row={row} />
+              ))}
+            </div>
+          </NotActiveGroup>
+        )}
+      </>
+    );
   }
 
   return (

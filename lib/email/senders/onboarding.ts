@@ -28,6 +28,7 @@ import {
   absolute,
   dateText,
   defineBudgetedEmailSender,
+  defineLifecyclePreparer,
   defineLifecycleStager,
   defineStagedEmailSender,
   greet,
@@ -42,6 +43,7 @@ export const ONBOARDING_EMAIL_TYPES = {
   VERIFICATION_DECIDED: "VERIFICATION_DECIDED",
   ORG_MEMBERSHIP_ROLE_CHANGED: "ORG_MEMBERSHIP_ROLE_CHANGED",
   ORG_MEMBERSHIP_REMOVED: "ORG_MEMBERSHIP_REMOVED",
+  ORG_DEACTIVATED: "ORG_DEACTIVATED",
   ORG_INVITE_ACCEPTED_OPERATOR: "ORG_INVITE_ACCEPTED_OPERATOR",
   ORG_CONTRACT_AND_SEAT: "ORG_CONTRACT_AND_SEAT",
   COMPLIANCE_ALERT: "COMPLIANCE_ALERT",
@@ -104,11 +106,16 @@ export const stageVerificationDecidedEmail =
     buildVerificationDecidedSpec,
   );
 
-// ── Membership role change / removal / operator invite acceptance ───────────
+export const prepareVerificationDecidedEmail =
+  defineLifecyclePreparer<VerificationDecidedEmailArgs>(
+    buildVerificationDecidedSpec,
+  );
+
+// ── OrgMembership role change / removal / operator invite acceptance ───────────
 
 export interface OrgMembershipChangedEmailArgs {
   userId: string;
-  membershipId: string;
+  orgMembershipId: string;
   kind: OrgMembershipChangeKind;
   orgName: string;
   roleBefore?: string;
@@ -116,6 +123,13 @@ export interface OrgMembershipChangedEmailArgs {
   actorName: string;
   dashboardUrl: string;
 }
+
+const MEMBERSHIP_EMAIL_TYPE: Record<OrgMembershipChangeKind, string> = {
+  REMOVED: ONBOARDING_EMAIL_TYPES.ORG_MEMBERSHIP_REMOVED,
+  ROLE_CHANGED: ONBOARDING_EMAIL_TYPES.ORG_MEMBERSHIP_ROLE_CHANGED,
+  MEMBER_JOINED: ONBOARDING_EMAIL_TYPES.ORG_MEMBERSHIP_ROLE_CHANGED,
+  ORG_DEACTIVATED: ONBOARDING_EMAIL_TYPES.ORG_DEACTIVATED,
+};
 
 function buildOrgMembershipChangedSpec(args: OrgMembershipChangedEmailArgs): {
   userIds: string[];
@@ -126,12 +140,9 @@ function buildOrgMembershipChangedSpec(args: OrgMembershipChangedEmailArgs): {
   return {
     userIds: [args.userId],
     spec: {
-      emailType:
-        args.kind === "REMOVED"
-          ? ONBOARDING_EMAIL_TYPES.ORG_MEMBERSHIP_REMOVED
-          : ONBOARDING_EMAIL_TYPES.ORG_MEMBERSHIP_ROLE_CHANGED,
+      emailType: MEMBERSHIP_EMAIL_TYPE[args.kind],
       category: null,
-      entityRef: `membership:${args.membershipId}`,
+      entityRef: `membership:${args.orgMembershipId}`,
       from: SENDERS.notifications,
       subject: () =>
         orgMembershipChangedSubject({
@@ -162,7 +173,7 @@ export const stageOrgMembershipChangedEmail =
 
 export interface OrgInviteAcceptedOperatorEmailArgs {
   recipientUserIds: string[];
-  membershipId: string;
+  orgMembershipId: string;
   orgName: string;
   role: string;
   memberName: string;
@@ -182,7 +193,7 @@ function buildOrgInviteAcceptedOperatorSpec(
     spec: {
       emailType: ONBOARDING_EMAIL_TYPES.ORG_INVITE_ACCEPTED_OPERATOR,
       category: null,
-      entityRef: `membership:${args.membershipId}:operator`,
+      entityRef: `membership:${args.orgMembershipId}:operator`,
       from: SENDERS.notifications,
       subject: () =>
         orgMembershipChangedSubject({
@@ -251,7 +262,7 @@ export const stageOrgCreatedEmail =
 
 export interface OrgWelcomeEmailArgs {
   userId: string;
-  membershipId: string;
+  orgMembershipId: string;
   orgName: string;
   role: string;
   dashboardUrl: string;
@@ -267,7 +278,7 @@ function buildOrgWelcomeSpec(args: OrgWelcomeEmailArgs): {
     spec: {
       emailType: ONBOARDING_EMAIL_TYPES.ORG_WELCOME,
       category: null,
-      entityRef: `membership:${args.membershipId}`,
+      entityRef: `membership:${args.orgMembershipId}`,
       from: SENDERS.onboarding,
       subject: () => orgWelcomeSubject(args.orgName),
       render: (r) =>

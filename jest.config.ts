@@ -10,7 +10,7 @@ import nextJest from "next/jest.js";
 // harness helpers. Only CI's disposable Postgres runs them, so this config skips them.
 export const DB_TIER_PATTERNS = [
   String.raw`\.db\.test\.ts$`,
-  String.raw`/__tests__/db/(guard|seed)\.ts$`,
+  String.raw`/__tests__/db/(guard|seed|pg-queue-guard)\.ts$`,
   String.raw`/__tests__/db/.*harness[^/]*\.ts$`,
 ];
 
@@ -250,6 +250,38 @@ const ESM_ONLY_PACKAGES = [
   "kysely",
   "rou3",
   "@noble",
+  // react-markdown and rehype-sanitize, which the product description tests render for real.
+  "react-markdown",
+  "rehype-sanitize",
+  "remark-parse",
+  "remark-rehype",
+  "unified",
+  "bail",
+  "trough",
+  "devlop",
+  "is-plain-obj",
+  "vfile[^/]*",
+  "unist-util-[^/]+",
+  "mdast-util-(?:from-markdown|mdx-expression|mdx-jsx|mdxjs-esm|phrasing|to-hast|to-markdown|to-string)",
+  "hast-util-(?:sanitize|to-jsx-runtime|whitespace)",
+  "micromark",
+  "micromark-core-commonmark",
+  "micromark-(?:factory|util)-[^/]+",
+  "decode-named-character-reference",
+  "character-entities[^/]*",
+  "character-reference-invalid",
+  "is-(?:alphabetical|alphanumerical|decimal|hexadecimal)",
+  "parse-entities",
+  "longest-streak",
+  "property-information",
+  "space-separated-tokens",
+  "comma-separated-tokens",
+  "html-url-attributes",
+  "estree-util-is-identifier-name",
+  "trim-lines",
+  "ccount",
+  "zwitch",
+  "stringify-entities",
 ];
 
 export default async (): Promise<Config> => {

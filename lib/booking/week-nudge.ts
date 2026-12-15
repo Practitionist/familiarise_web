@@ -2,9 +2,8 @@
 // place. Daytime only: the ladder starts at 09:00 on the week's first day in
 // the consultant's zone, runs on that day, the next and the third (+0/+1/+3
 // days), and anything due outside 08:00–21:00 local (or inside the
-// consultant's quiet hours) waits for the next run. A plan scheduled with Auto
-// skips the first day; the sweep places it. One bell and one email
-// per consultant per local day list every plan due; the outbox rows dedupe.
+// consultant's quiet hours) waits for the next run. One bell and one email per
+// consultant per local day list every plan due; the outbox rows dedupe.
 
 import { formatInTimeZone, fromZonedTime } from "date-fns-tz";
 import { AppointmentStatus, type Prisma } from "@prisma/client";
@@ -26,10 +25,13 @@ import {
 import { notifyUnplacedWeekNudge } from "@/lib/novu/service";
 import { NOVU_WORKFLOWS, notificationScope } from "@/lib/novu/workflows";
 import { deriveTransactionId } from "@/lib/novu/outbox";
-import { computeQuietHoursNotBefore } from "@/lib/novu/quiet-hours";
+import { DEFAULT_NOTIFICATION_TIMEZONE } from "@/lib/novu/humanize";
 import { formatDateRangeLabel } from "@/lib/time/display";
 import { getAppUrl } from "@/lib/url";
-import { plansScheduledOnAuto } from "@/lib/data/plan-schedule-choice";
+import {
+  QUIET_HOURS_DEFAULT_END,
+  QUIET_HOURS_DEFAULT_START,
+} from "@/schemas/user";
 
 /** Days after the week's first morning on which the consultant is reminded. */
 export const WEEK_NUDGE_DAYS = [0, 1, 3] as const;
@@ -62,14 +64,11 @@ export function inWakingHours(now: Date, zone: string): boolean {
  * The plan week the consultant is reminded about today, or null. Only the
  * CURRENT plan week counts (a next week opened early is the consultant being
  * ahead), and only on a ladder day from 09:00 local on the week's first day.
- * A plan scheduled with Auto skips the first day, while the sweep places it;
- * the later days still remind when the week is still unplaced.
  */
 export function weekNudgeFor(
   input: SubscriptionEntitlementInput,
   now: Date,
   consultantZone: string,
-  planOnAuto = false,
 ): WeekNudge | null {
   const entitlement = subscriptionEntitlement({ ...input, now });
   const { nextBatch, ordinal, count, windowEnd } = entitlement.cycle;
@@ -98,7 +97,6 @@ export function weekNudgeFor(
       86_400_000,
   );
   if (!(WEEK_NUDGE_DAYS as readonly number[]).includes(daysIn)) return null;
-  if (planOnAuto && daysIn === 0) return null;
   // Every ladder day starts at the same local hour, so one consultant's plans
   // due today are all due in the same run and one daily batch carries them.
   if (localHour(now, consultantZone) < LADDER_START_HOUR) return null;
@@ -128,7 +126,7 @@ interface DuePlan {
 }
 
 /** Plans a consultant may be reminded about: live, scheduled, nothing moving. */
-const nudgeablePlans = (now: Date): Prisma.SubscriptionWhereInput => ({
+const nudgeablePlans = (now: Date): Prisma.MentorshipWhereInput => ({
   status: AppointmentStatus.APPROVED,
   deletedAt: null,
   OR: [{ planEndsAt: null }, { planEndsAt: { gt: now } }],
@@ -164,13 +162,13 @@ const NUDGE_PLAN_SELECT = {
   schedulingTimezone: true,
   planEndsAt: true,
   requestedBy: { select: { user: { select: { name: true } } } },
-  subscriptionPlan: {
+  mentorshipPlan: {
     select: {
       title: true,
       totalSessions: true,
       sessionsPerWeek: true,
       durationInMonths: true,
-      consultantProfile: {
+      expertProfile: {
         select: { id: true, user: { select: { id: true, timezone: true } } },
       },
     },
@@ -188,9 +186,9 @@ const NUDGE_PLAN_SELECT = {
       },
     },
   },
-} satisfies Prisma.SubscriptionSelect;
+} satisfies Prisma.MentorshipSelect;
 
-type NudgePlan = Prisma.SubscriptionGetPayload<{
+type NudgePlan = Prisma.MentorshipGetPayload<{
   select: typeof NUDGE_PLAN_SELECT;
 }>;
 
@@ -206,15 +204,15 @@ async function readNudgeablePlans(
   budget: number,
 ): Promise<NudgePlan[]> {
   const plans = nudgeablePlans(now);
-  const where: Prisma.ConsultantProfileWhereInput = {
-    subscriptionPlans: { some: { subscriptions: { some: plans } } },
+  const where: Prisma.ExpertProfileWhereInput = {
+    mentorshipPlans: { some: { mentorships: { some: plans } } },
   };
-  const total = await prisma.consultantProfile.count({ where });
+  const total = await prisma.expertProfile.count({ where });
   const offset = rotationOffset(total, budget, now);
   const pivot =
     offset > 0
       ? (
-          await prisma.consultantProfile.findFirst({
+          await prisma.expertProfile.findFirst({
             where,
             orderBy: { id: "asc" },
             skip: offset,
@@ -222,7 +220,7 @@ async function readNudgeablePlans(
           })
         )?.id
       : undefined;
-  const segments: Prisma.ConsultantProfileWhereInput[] = pivot
+  const segments: Prisma.ExpertProfileWhereInput[] = pivot
     ? [{ id: { gte: pivot } }, { id: { lt: pivot } }]
     : [{}];
   const consultantIds: string[] = [];
@@ -230,7 +228,7 @@ async function readNudgeablePlans(
     let cursor: string | undefined;
     while (consultantIds.length < budget) {
       const take = Math.min(NUDGE_PAGE, budget - consultantIds.length);
-      const page = await prisma.consultantProfile.findMany({
+      const page = await prisma.expertProfile.findMany({
         where: {
           AND: [where, segment, ...(cursor ? [{ id: { gt: cursor } }] : [])],
         },
@@ -244,11 +242,11 @@ async function readNudgeablePlans(
     }
   }
   if (consultantIds.length === 0) return [];
-  return prisma.subscription.findMany({
+  return prisma.mentorship.findMany({
     where: {
       AND: [
         plans,
-        { subscriptionPlan: { consultantProfileId: { in: consultantIds } } },
+        { mentorshipPlan: { expertProfileId: { in: consultantIds } } },
       ],
     },
     select: NUDGE_PLAN_SELECT,
@@ -260,15 +258,14 @@ async function readNudgeablePlans(
 function dueNudgeFor(
   sub: NudgePlan,
   now: Date,
-  planOnAuto: boolean,
 ): {
-  consultantProfileId: string;
+  expertProfileId: string;
   userId: string;
   zone: string;
   plan: DuePlan;
 } | null {
-  const plan = sub.subscriptionPlan;
-  const consultant = plan.consultantProfile;
+  const plan = sub.mentorshipPlan;
+  const consultant = plan.expertProfile;
   const zone = consultant.user.timezone ?? sub.schedulingTimezone;
   if (!inWakingHours(now, zone)) return null;
   const nudge = weekNudgeFor(
@@ -281,11 +278,10 @@ function dueNudgeFor(
     },
     now,
     zone,
-    planOnAuto,
   );
   if (!nudge) return null;
   return {
-    consultantProfileId: consultant.id,
+    expertProfileId: consultant.id,
     userId: consultant.user.id,
     zone,
     plan: {
@@ -299,39 +295,62 @@ function dueNudgeFor(
   };
 }
 
-/** When each user's quiet hours end, if they are inside them now. */
-async function quietUntilByUser(
+/** "HH:MM" as minutes past midnight, or null when malformed. */
+function wallMinutes(value: string | null): number | null {
+  const match = value ? /^(\d{1,2}):(\d{2})$/.exec(value.trim()) : null;
+  if (!match) return null;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  return hours > 23 || minutes > 59 ? null : hours * 60 + minutes;
+}
+
+function minutesNowIn(zone: string | null, now: Date): number {
+  let clock: string;
+  try {
+    clock = formatInTimeZone(
+      now,
+      zone?.trim() || DEFAULT_NOTIFICATION_TIMEZONE,
+      "HH:mm",
+    );
+  } catch {
+    clock = formatInTimeZone(now, DEFAULT_NOTIFICATION_TIMEZONE, "HH:mm");
+  }
+  return wallMinutes(clock) ?? 0;
+}
+
+/** Users inside their quiet hours now (an overnight window wraps midnight). */
+async function usersInQuietHours(
   userIds: string[],
   now: Date,
-): Promise<Map<string, Date | null>> {
+): Promise<Set<string>> {
   const prefs = await prisma.notificationPreference.findMany({
-    where: { userId: { in: userIds } },
+    where: { userId: { in: userIds }, quietHoursEnabled: true },
     select: {
       userId: true,
-      quietHoursEnabled: true,
       quietHoursStart: true,
       quietHoursEnd: true,
       quietHoursTimezone: true,
     },
   });
-  return new Map(
-    prefs.map((p) => [
-      p.userId,
-      computeQuietHoursNotBefore(
-        {
-          quietHoursEnabled: p.quietHoursEnabled,
-          quietHoursStart: p.quietHoursStart,
-          quietHoursEnd: p.quietHoursEnd,
-          quietHoursTimezone: p.quietHoursTimezone,
-        },
-        now,
-      ),
-    ]),
-  );
+  const quiet = new Set<string>();
+  for (const pref of prefs) {
+    const start = wallMinutes(
+      pref.quietHoursStart ?? QUIET_HOURS_DEFAULT_START,
+    );
+    const end = wallMinutes(pref.quietHoursEnd ?? QUIET_HOURS_DEFAULT_END);
+    if (start === null || end === null || start === end) continue;
+    const current = minutesNowIn(pref.quietHoursTimezone, now);
+    const inside =
+      start < end
+        ? current >= start && current < end
+        : current >= start || current < end;
+    if (inside) quiet.add(pref.userId);
+  }
+  return quiet;
 }
 
 interface DueConsultant {
-  consultantProfileId: string;
+  expertProfileId: string;
   userId: string;
   zone: string;
   plans: DuePlan[];
@@ -366,11 +385,11 @@ async function sendConsultantNudge(
         ...notificationScope(null),
         consulteeName: weeks[0].consulteeName,
         planTitle: weeks[0].planTitle,
-        appointmentType: "SUBSCRIPTION",
+        appointmentType: "MENTORSHIP",
         dashboardUrl:
           weeks.length === 1
             ? weeks[0].url
-            : `${getAppUrl()}/dashboard/consultant/${d.consultantProfileId}/requests?type=subscription`,
+            : `${getAppUrl()}/dashboard/consultant/${d.expertProfileId}/requests?type=subscription`,
         weekSummary: weekSummary(weeks),
       },
       d.dedupeKey,
@@ -379,7 +398,7 @@ async function sendConsultantNudge(
   if (!staged.email) {
     const mailed = await sendUnplacedWeekNudgeEmail(
       {
-        consultantProfileId: d.consultantProfileId,
+        expertProfileId: d.expertProfileId,
         consultantUserId: d.userId,
         localDay: formatInTimeZone(now, d.zone, "yyyy-MM-dd"),
         weeks,
@@ -427,17 +446,16 @@ async function runWeekNudges(
   >();
   try {
     const plans = await readNudgeablePlans(now, budget);
-    const onAuto = await plansScheduledOnAuto(plans.map((sub) => sub.id));
     for (const sub of plans) {
-      const due = dueNudgeFor(sub, now, onAuto.has(sub.id));
+      const due = dueNudgeFor(sub, now);
       if (!due) continue;
-      const entry = byConsultant.get(due.consultantProfileId) ?? {
+      const entry = byConsultant.get(due.expertProfileId) ?? {
         userId: due.userId,
         zone: due.zone,
         plans: [],
       };
       entry.plans.push(due.plan);
-      byConsultant.set(due.consultantProfileId, entry);
+      byConsultant.set(due.expertProfileId, entry);
     }
   } catch (error) {
     errors.push(`Failed to read plan weeks: ${error}`);
@@ -446,20 +464,19 @@ async function runWeekNudges(
   if (byConsultant.size === 0) return { nudged: 0, errors };
 
   // Quiet hours on top of the waking window, for the email as for the bell.
-  const quietUntil = await quietUntilByUser(
+  const quiet = await usersInQuietHours(
     [...byConsultant.values()].map((c) => c.userId),
     now,
   );
   const due: DueConsultant[] = [...byConsultant].flatMap(
     ([consultantProfileId, c]) => {
-      const notBefore = quietUntil.get(c.userId);
-      if (notBefore && notBefore > now) return [];
+      if (quiet.has(c.userId)) return [];
       const localDay = formatInTimeZone(now, c.zone, "yyyy-MM-dd");
       const dedupeKey = weekNudgeDedupeKey(consultantProfileId, localDay);
       return [
         {
           ...c,
-          consultantProfileId,
+          expertProfileId: consultantProfileId,
           dedupeKey,
           transactionId: deriveTransactionId(
             NOVU_WORKFLOWS.NEW_BOOKING_REQUEST,
@@ -482,7 +499,7 @@ async function runWeekNudges(
         select: { transactionId: true },
       })
       .then((rows) => new Set(rows.map((row) => row.transactionId))),
-    prisma.failedEmail
+    prisma.emailOutbox
       .findMany({
         where: {
           emailType: SUBSCRIPTION_WEEK_NUDGE_EMAIL_TYPE,
@@ -506,7 +523,7 @@ async function runWeekNudges(
       nudged += 1;
     } catch (error) {
       errors.push(
-        `Week nudge failed for consultant ${d.consultantProfileId}: ${error}`,
+        `Week nudge failed for consultant ${d.expertProfileId}: ${error}`,
       );
     }
   }

@@ -3,7 +3,7 @@
 - **Status**: Decision recorded (owner, 2026-10-31). The scope of the manual-run acknowledgement fix (PR B) was chosen later the same day: a full durable request table.
 - **Date**: 2026-10-31
 - **Author**: Platform engineering
-- **Related**: [Job-runtime experiments and the launch runtime decision](2026-10-31-job-runtime-experiments.md), [Ticker through launch, the scale path, the phase 2 queue and the database plan](2026-10-31-ticker-scale-path-and-queue.md), [Background-job runtime options](../maintenance/14-background-job-runtime-options.md), issues #2488 (durable jobs: runtime choices, failure recovery and costs), #2489 (stage overdue notices atomically with dunning), #2490 (durably accept admin background runs before returning 202), #2492 (job backlog starvation)
+- **Related**: [Job-runtime experiments and the launch runtime decision](2026-10-31-job-runtime-experiments.md), [Ticker through launch, the scale path, the phase 2 queue and the database plan](2026-10-31-ticker-scale-path-and-queue.md), [Background-job runtime options](../jobs/06-background-job-runtime-options.md), issues #2488 (durable jobs: runtime choices, failure recovery and costs), #2489 (stage overdue notices atomically with dunning), #2490 (durably accept admin background runs before returning 202), #2492 (job backlog starvation)
 
 ## Context
 

@@ -26,7 +26,13 @@ const makeTx = () => ({
     findMany: async () => [],
     count: async () => 0,
   },
+  // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
+  expertEarnings: { findMany: async () => [] },
+  organizationEarnings: { findMany: async () => [] },
   consultation: { findUnique: async () => ({ status: "SCHEDULED" }) },
+  // The pending-void gate's read: no void of this booking waits on a verdict.
+  appointmentOccurrence: { findMany: async () => [] },
+  streamRevocationOutbox: createMockRevocationRetryTable(),
 });
 
 const appointmentRow = {
@@ -34,7 +40,7 @@ const appointmentRow = {
   organizationId: null,
   appointmentType: "CONSULTATION",
   consultationId: "cons-1",
-  subscriptionId: null,
+  mentorshipId: null,
   consultation: {
     id: "cons-1",
     requestedById: "consultee-profile",
@@ -42,12 +48,12 @@ const appointmentRow = {
       id: "plan-1",
       title: "Plan",
       organizationId: null,
-      consultantProfileId: "consultant-profile",
-      consultantProfile: { user: { id: "u-consultant", name: "C" } },
+      expertProfileId: "consultant-profile",
+      expertProfile: { user: { id: "u-consultant", name: "C" } },
     },
     requestedBy: { user: { id: "u-consultee", name: "E" } },
   },
-  subscription: null,
+  mentorship: null,
   webinar: null,
   class: null,
   occurrences: [{ startsAt: new Date("2030-01-01T10:00:00Z") }],
@@ -56,8 +62,10 @@ const appointmentRow = {
 jest.mock("../../../lib/prisma", () => ({
   __esModule: true,
   default: {
+    // No dispute on these payments waits for its figure.
+    dispute: { findFirst: async () => null },
     appointment: { findUnique: async () => appointmentRow },
-    membership: { findUnique: async () => null },
+    orgMembership: { findUnique: async () => null },
     payment: { updateMany: async () => ({ count: 1 }) },
     refund: { findUnique: async () => null },
     $transaction: async (cb: (tx: unknown) => Promise<unknown>) => cb(makeTx()),
@@ -69,9 +77,9 @@ jest.mock("../../../lib/auth-helpers", () => ({
     session: {
       user: {
         id: "u-consultee",
-        role: "CONSULTEE",
-        consulteeProfileId: "consultee-profile",
-        consultantProfileId: null,
+        role: "LEARNER",
+        learnerProfileId: "consultee-profile",
+        expertProfileId: null,
         name: "E",
       },
     },
@@ -84,22 +92,26 @@ jest.mock("../../../lib/rate-limit", () => ({
   eventMutationLimiter: {},
 }));
 jest.mock("../../../utils/appointmentlock", () => ({
+  ...jest.requireActual("../../fixtures/lock-mocks").lockDoubles(),
   __esModule: true,
   AppointmentBusyError: class extends Error {},
   BookingLockUnavailableError: class extends Error {},
   withAppointmentLock: async (_id: string, fn: () => Promise<unknown>) => fn(),
-  withEventCheckoutLock: async (_key: unknown, fn: () => Promise<unknown>) =>
-    fn(),
+  renewAppointmentLock: async () => undefined,
+  withEventCheckoutLock: async (
+    _key: unknown,
+    fn: (renew: () => Promise<void>) => Promise<unknown>,
+  ) => fn(async () => undefined),
 }));
 jest.mock("../../../lib/booking/participants", () => ({
   __esModule: true,
   liveParticipant: () => ({}),
+  paidParticipant: () => ({}),
   transitionParticipant: async () => 1,
 }));
 jest.mock("../../../lib/booking/transitions", () => ({
   __esModule: true,
   CANCELLABLE_FROM: ["SCHEDULED"],
-  CLASS_EVENT_ALLOWED_FROM: { CANCELLED: [] },
   EVENT_ALLOWED_FROM: { CANCELLED: [] },
   SLOT_RESCHEDULABLE_FROM: ["SCHEDULED"],
   transitionClassEvent: jest.fn(),
@@ -122,6 +134,7 @@ jest.mock("../../../lib/booking/cancellation-scope", () => ({
   readCancelWindowState: async () => "BEFORE",
   resolveBookingRefundContext: async () => ({
     windowState: "BEFORE",
+    unsettledVoidIds: [],
     alreadyRefundedPaise: 0,
     policy: {},
     hoursUntilNextSession: 100,
@@ -210,6 +223,7 @@ jest.mock("../../../lib/email/senders/booking", () => ({
 import { NextRequest } from "next/server";
 import { notifyAppointmentCancelled } from "../../../lib/novu";
 import { POST } from "../../../app/api/appointments/[appointmentId]/cancel/route";
+import { createMockRevocationRetryTable } from "../../fixtures/stream-mocks";
 
 type Write = { data?: Record<string, unknown> };
 

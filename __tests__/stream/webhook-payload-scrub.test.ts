@@ -36,7 +36,6 @@ jest.mock("../../lib/stream/session-handlers", () => ({
   handleCallEnded: (...a: unknown[]) => mockHandleCallEnded(...a),
   handleSessionParticipantJoined: (...a: unknown[]) =>
     mockHandleSessionParticipantJoined(...a),
-  handleSessionParticipantLeft: jest.fn(),
 }));
 
 import { scrubStreamEventForStorage } from "../../lib/stream/webhook-payload-scrub";
@@ -94,16 +93,12 @@ describe("scrubStreamEventForStorage", () => {
   );
 
   it("keeps the ids, timestamps and reasons the handlers read", () => {
+    // The join is room state only, so who joined is not kept at all; the session it names is.
     expect(scrubStreamEventForStorage(JOINED.type, JOINED)).toEqual({
       type: JOINED.type,
       call_cid: JOINED.call_cid,
       created_at: JOINED.created_at,
       session_id: "sess-1",
-      participant: {
-        user_session_id: "us-1",
-        role: "user",
-        user: { id: "u1" },
-      },
     });
     expect(
       scrubStreamEventForStorage(CALL_ENDED.type, CALL_ENDED),
@@ -131,17 +126,16 @@ describe("a scrubbed payload still drives the handlers (sweeper re-drive)", () =
       stored,
       JOINED.type,
       "evt-1",
-      undefined,
-      {
-        call_cid: JOINED.call_cid,
-      },
-      { claimAlreadyHeld: true, claim: { claimedAt: null } },
+      { call_cid: JOINED.call_cid },
+      { claimedAt: null },
     );
 
     expect(mockHandleSessionParticipantJoined).toHaveBeenCalledTimes(1);
-    expect(mockHandleSessionParticipantJoined.mock.calls[0][0]).toMatchObject({
+    expect(mockHandleSessionParticipantJoined.mock.calls[0][0]).toEqual({
+      type: JOINED.type,
+      call_cid: JOINED.call_cid,
+      created_at: JOINED.created_at,
       session_id: "sess-1",
-      participant: { user: { id: "u1" } },
     });
     expect(mockMarkProcessed).toHaveBeenCalledWith("evt-1", undefined, {
       claimedAt: null,
@@ -155,11 +149,8 @@ describe("a scrubbed payload still drives the handlers (sweeper re-drive)", () =
       stored,
       CALL_ENDED.type,
       "evt-2",
-      undefined,
-      {
-        call_cid: CALL_ENDED.call_cid,
-      },
-      { claimAlreadyHeld: true, claim: { claimedAt: null } },
+      { call_cid: CALL_ENDED.call_cid },
+      { claimedAt: null },
     );
 
     expect(mockHandleCallEnded.mock.calls[0][0]).toMatchObject({
@@ -178,11 +169,8 @@ describe("a scrubbed payload still drives the handlers (sweeper re-drive)", () =
       stored,
       RECORDING_STARTED.type,
       "evt-3",
-      undefined,
-      {
-        call_cid: RECORDING_STARTED.call_cid,
-      },
-      { claimAlreadyHeld: true, claim: { claimedAt: null } },
+      { call_cid: RECORDING_STARTED.call_cid },
+      { claimedAt: null },
     );
 
     expect(mockHandleRecordingStarted.mock.calls[0][0]).toMatchObject({

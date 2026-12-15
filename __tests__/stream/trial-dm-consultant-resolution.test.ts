@@ -33,11 +33,11 @@ interface Owner {
 
 /** The subset of the handler's appointment shape the chain reads. */
 interface AppointmentShape {
-  consultation?: { consultationPlan?: { consultantProfile?: Owner } } | null;
-  subscription?: { subscriptionPlan?: { consultantProfile?: Owner } } | null;
-  webinar?: { webinarPlan?: { consultantProfile?: Owner } } | null;
-  class?: { classPlan?: { consultantProfile?: Owner } } | null;
-  trial?: { consultantProfile?: Owner } | null;
+  consultation?: { consultationPlan?: { expertProfile?: Owner } } | null;
+  mentorship?: { mentorshipPlan?: { expertProfile?: Owner } } | null;
+  webinar?: { webinarPlan?: { expertProfile?: Owner } } | null;
+  class?: { classPlan?: { expertProfile?: Owner } } | null;
+  trial?: { expertProfile?: Owner } | null;
 }
 
 /**
@@ -48,13 +48,13 @@ interface AppointmentShape {
 function resolveConsultantUserId(
   appointment: AppointmentShape | null,
 ): string | undefined {
-  const consultantProfile =
-    appointment?.consultation?.consultationPlan?.consultantProfile ||
-    appointment?.subscription?.subscriptionPlan?.consultantProfile ||
-    appointment?.webinar?.webinarPlan?.consultantProfile ||
-    appointment?.class?.classPlan?.consultantProfile ||
-    appointment?.trial?.consultantProfile;
-  return consultantProfile?.userId;
+  const expertProfile =
+    appointment?.consultation?.consultationPlan?.expertProfile ||
+    appointment?.mentorship?.mentorshipPlan?.expertProfile ||
+    appointment?.webinar?.webinarPlan?.expertProfile ||
+    appointment?.class?.classPlan?.expertProfile ||
+    appointment?.trial?.expertProfile;
+  return expertProfile?.userId;
 }
 
 const owner = (userId: string): Owner => ({ userId });
@@ -63,10 +63,10 @@ describe("consultant resolution for the payment-success DM", () => {
   it("resolves a trial from Trial, which owns the relation", () => {
     const appointment: AppointmentShape = {
       consultation: null,
-      subscription: null,
+      mentorship: null,
       webinar: null,
       class: null,
-      trial: { consultantProfile: owner("consultant-1") },
+      trial: { expertProfile: owner("consultant-1") },
     };
 
     // Undefined before the fix — and undefined fails the guard that wraps the
@@ -78,23 +78,38 @@ describe("consultant resolution for the payment-success DM", () => {
     // A trial that converted keeps its Trial row. The appointment being
     // paid for is the subscription, so the subscription's consultant wins.
     const appointment: AppointmentShape = {
-      subscription: { subscriptionPlan: { consultantProfile: owner("sub") } },
-      trial: { consultantProfile: owner("trial") },
+      mentorship: { mentorshipPlan: { expertProfile: owner("sub") } },
+      trial: { expertProfile: owner("trial") },
     };
 
     expect(resolveConsultantUserId(appointment)).toBe("sub");
   });
 
   it.each([
-    ["consultation", { consultation: { consultationPlan: { consultantProfile: owner("c") } } }, "c"],
-    ["subscription", { subscription: { subscriptionPlan: { consultantProfile: owner("s") } } }, "s"],
-    ["webinar", { webinar: { webinarPlan: { consultantProfile: owner("w") } } }, "w"],
-    ["class", { class: { classPlan: { consultantProfile: owner("k") } } }, "k"],
-  ] as const)("leaves %s resolution unchanged", (_kind, appointment, expected) => {
-    expect(resolveConsultantUserId(appointment as AppointmentShape)).toBe(
-      expected,
-    );
-  });
+    [
+      "consultation",
+      { consultation: { consultationPlan: { expertProfile: owner("c") } } },
+      "c",
+    ],
+    [
+      "subscription",
+      { mentorship: { mentorshipPlan: { expertProfile: owner("s") } } },
+      "s",
+    ],
+    [
+      "webinar",
+      { webinar: { webinarPlan: { expertProfile: owner("w") } } },
+      "w",
+    ],
+    ["class", { class: { classPlan: { expertProfile: owner("k") } } }, "k"],
+  ] as const)(
+    "leaves %s resolution unchanged",
+    (_kind, appointment, expected) => {
+      expect(resolveConsultantUserId(appointment as AppointmentShape)).toBe(
+        expected,
+      );
+    },
+  );
 
   it("is undefined when nothing owns the appointment", () => {
     // The guard is load-bearing: no consultant means no DM, not a DM to a
@@ -122,20 +137,18 @@ describe("the handler actually does this", () => {
     // contract the pin states is unchanged: trial is loaded, WITH its
     // consultant.
     expect(source).toMatch(
-      /trial:\s*\{\s*(?:include|select):\s*\{\s*consultantProfile:/,
+      /trial:\s*\{\s*(?:include|select):\s*\{\s*expertProfile:/,
     );
   });
 
   it("has the trial rung in the resolution chain", () => {
-    expect(source).toContain("appointment.trial?.consultantProfile");
+    expect(source).toContain("appointment.trial?.expertProfile");
   });
 
   it("uses Trial's own consultant, not the plan author's", () => {
     // `Trial` also has a required `subscriptionPlan`, and
     // `meeting.action.ts` reads the consultant through THAT. The two can
     // differ, and the person running the trial is the one on the trial row.
-    expect(source).not.toContain(
-      "trial?.subscriptionPlan?.consultantProfile",
-    );
+    expect(source).not.toContain("trial?.mentorshipPlan?.expertProfile");
   });
 });

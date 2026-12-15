@@ -42,12 +42,27 @@ type ReuseWhere = {
   appointment?: Record<string, unknown>;
 };
 
+// The notify-me hooks are pinned by their own suites; here they stage nothing.
+jest.mock("@/lib/booking/event-waitlist", () => ({
+  stageSeatOpenedNotices: jest.fn(async () => ({ pages: [], email: null })),
+  finishSeatOpenedNotices: jest.fn(async () => undefined),
+  markEventWaitlistBooked: jest.fn(async () => ({ count: 0 })),
+  expireEventWaitlist: jest.fn(async () => ({ expired: 0, purged: 0 })),
+  hasLapsedEventWaitlist: jest.fn(async () => false),
+}));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: jest.fn(
+      // The expert-standing read under a share lock; no row reads as standing.
+      // Non-enumerable, so assertions on the tx client itself are unchanged.
       async (fn: (tx: typeof txClient) => unknown, _opts?: unknown) =>
-        fn(txClient),
+        fn(
+          Object.defineProperty(txClient, "$queryRaw", {
+            value: jest.fn(async () => []),
+            configurable: true,
+          }),
+        ),
     ),
     payment: {
       // #1220-triage — the reuse lookup fetches the newest scope-matching
@@ -63,7 +78,7 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: jest.fn(async () => null),
     },
     // A dual-role buyer's own profile and the event's sessions (self atoms).
-    consultantProfile: {
+    expertProfile: {
       findUnique: jest.fn(async () => mockBuyer.profile),
     },
     appointmentOccurrence: {
@@ -81,6 +96,7 @@ jest.mock("../../lib/prisma", () => ({
 }));
 
 jest.mock("../../utils/appointmentlock", () => ({
+  ...jest.requireActual("../fixtures/lock-mocks").lockDoubles(),
   __esModule: true,
   LockContentionError: class extends Error {},
   EventCheckoutLockUnavailableError: class extends Error {},
@@ -91,7 +107,7 @@ jest.mock("../../utils/appointmentlock", () => ({
   SlotLockError: class extends Error {},
   CHECKOUT_LOCK_TTL_MS: {
     CONSULTATION: 60_000,
-    SUBSCRIPTION: 120_000,
+    MENTORSHIP: 120_000,
     WEBINAR: 120_000,
     CLASS: 600_000,
   },
@@ -118,6 +134,7 @@ jest.mock("../../utils/appointmentlock", () => ({
   unlockConsulteeBooking: jest.fn(async () => undefined),
   extendLock: jest.fn(async () => true),
   extendSlotInterval: jest.fn(async () => true),
+  slotGrantEntries: jest.fn(() => []),
 }));
 
 jest.mock("../../lib/payments/index", () => ({
@@ -147,10 +164,6 @@ jest.mock("../../lib/payments/tax/tax-engine", () => ({
 jest.mock("../../lib/observability/report", () => ({
   __esModule: true,
   reportSentryError: jest.fn(),
-}));
-jest.mock("../../lib/currency", () => ({
-  __esModule: true,
-  getExchangeRates: jest.fn(),
 }));
 jest.mock("../../lib/scheduling/schedulingTimezone", () => ({
   __esModule: true,
@@ -234,6 +247,7 @@ jest.mock("../../lib/payments/operations/cancellation-policy-store", () => ({
   resolveCheckoutCancellationPolicyId: jest.fn(async () => "policy-1"),
 }));
 
+import "../fixtures/host-time-locks-free";
 import prisma from "../../lib/prisma";
 import {
   cancelPaymentIntent,
@@ -294,7 +308,7 @@ function webinarRow() {
     status: "SCHEDULED",
     webinarPlan: {
       id: "wplan-1",
-      price: 100000,
+      pricePaise: 100000,
       priceCurrency: "INR",
       organizationId: null,
       // Storefront gates (E2E audit): the checkout transaction re-checks
@@ -303,7 +317,7 @@ function webinarRow() {
       // production, so the fixture carries them too.
       archivedAt: null,
       visibility: "PUBLIC",
-      consultantProfile: {
+      expertProfile: {
         id: "cp-1",
         userId: "consultant-u1",
         verificationStatus: "VERIFIED",
@@ -337,7 +351,7 @@ function openSibling(overrides: Partial<ReuseRow> = {}): ReuseRow {
     deletedAt: null,
     isMockPayment: false,
     // #780 — extended-client reads surface bigint money as Number.
-    amount: 100000,
+    amountPaise: 100000,
     currency: "INR",
     appointmentId: "appt-w",
     appointment: {
@@ -374,10 +388,10 @@ beforeEach(() => {
   mockBuyer.profile = null;
   txClient = {
     user: { findUnique: jest.fn(async () => userRow()) },
-    membership: { findFirst: jest.fn(async () => null) },
+    orgMembership: { findFirst: jest.fn(async () => null) },
     webinarPlan: {
       findUnique: jest.fn(async () => ({
-        consultantProfileId: "cp-1",
+        expertProfileId: "cp-1",
         organizationId: null,
       })),
     },
@@ -387,19 +401,32 @@ beforeEach(() => {
     },
     appointmentOccurrence: {
       update: jest.fn(async ({ where }: { where: unknown }) => where),
+      // The sale cutoff's direct read of the webinar's first live session.
+      findFirst: jest.fn(async () => ({
+        startsAt: new Date(Date.now() + 6 * 24 * 60 * 60 * 1000),
+      })),
     },
     appointmentParticipant: {
       createMany: jest.fn().mockResolvedValue({ count: 1 }),
+      // A seat confirmed at birth returns its row, for its SEAT history row.
+      createManyAndReturn: jest.fn(async ({ data }: { data: object[] }) =>
+        data.map((row, i) => ({ id: `seat-${i}`, ...row })),
+      ),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
-    consulteeProfile: {
+    bookingStatusHistory: {
+      createMany: jest.fn(async () => ({ count: 1 })),
+      // A seat confirmed at checkout keys its booked notice on this join; none is read back here.
+      findFirst: jest.fn(async () => null),
+    },
+    learnerProfile: {
       findUnique: jest.fn(async () => ({ userId: "user_1" })),
     },
     payment: {
-      create: jest.fn(async ({ data }: { data: { amount: number } }) => ({
+      create: jest.fn(async ({ data }: { data: { amountPaise: number } }) => ({
         id: "pay-new",
         // #780 — the extended client reads bigint money back as Number.
-        amount: data.amount,
+        amountPaise: data.amountPaise,
       })),
       updateManyAndReturn: jest.fn(async () => []),
       // The buyer's prior seat payment on this event; none here.
@@ -423,8 +450,8 @@ beforeEach(() => {
 function userRow() {
   return {
     id: "user-1",
-    consulteeProfile: { id: "cprof-1", billingStateCode: "29" },
-    consultantProfile: null,
+    learnerProfile: { id: "cprof-1", billingStateCode: "29" },
+    expertProfile: null,
   };
 }
 
@@ -507,6 +534,7 @@ describe("rec C — checkout adopts an open PENDING order across remounts", () =
         currency: "INR",
         paymentGateway: "RAZORPAY",
       }),
+      expect.any(Number),
     );
     expect(res.paymentIntent?.id).toBe("order_NEW");
   });
@@ -660,6 +688,7 @@ describe("#1220-triage — reuse gates", () => {
         organizationId: null,
         paymentGateway: "RAZORPAY" as never,
         expectedAmountPaise: 100_000,
+        expectedDiscountCodeId: null,
         slotWindow: SLOT,
       },
     );
@@ -681,11 +710,31 @@ describe("#1220-triage — reuse gates", () => {
         organizationId: null,
         paymentGateway: "RAZORPAY" as never,
         expectedAmountPaise: 100_000,
+        expectedDiscountCodeId: null,
         slotWindow: SLOT,
       },
     );
     expect(reusable?.id).toBe("pay-open");
     expect(supersede).toEqual([]);
+
+    // The same amount under another code is superseded, so the old code's use is given back.
+    const recoded = await findReusablePendingOrderPayment(
+      gateDb([{ ...row, discountCodeId: "dc-a" }]) as never,
+      {
+        userId: "user-1",
+        appointmentType: "CONSULTATION",
+        planId: "plan-1",
+        organizationId: null,
+        paymentGateway: "RAZORPAY" as never,
+        expectedAmountPaise: 100_000,
+        expectedDiscountCodeId: "dc-b",
+        slotWindow: SLOT,
+      },
+    );
+    expect(recoded.reusable).toBeNull();
+    expect(recoded.supersede).toEqual([
+      { id: "pay-open", reason: "discount-mismatch" },
+    ]);
   });
 
   test("a group order whose seat was released is superseded, not resumed", async () => {
@@ -704,6 +753,7 @@ describe("#1220-triage — reuse gates", () => {
         organizationId: null,
         paymentGateway: "RAZORPAY" as never,
         expectedAmountPaise: 100_000,
+        expectedDiscountCodeId: null,
       },
     );
     expect(reusable).toBeNull();
@@ -711,7 +761,7 @@ describe("#1220-triage — reuse gates", () => {
   });
 
   test("amount parity gate: a stale frozen total is superseded, not resumed", async () => {
-    const row = openSibling({ amount: 80_000 }); // coupon changed since mint
+    const row = openSibling({ amountPaise: 80_000 }); // coupon changed since mint
     const { reusable, supersede } = await findReusablePendingOrderPayment(
       gateDb([row]) as never,
       {
@@ -722,23 +772,24 @@ describe("#1220-triage — reuse gates", () => {
         organizationId: null,
         paymentGateway: "RAZORPAY" as never,
         expectedAmountPaise: 100_000,
+        expectedDiscountCodeId: null,
       },
     );
     expect(reusable).toBeNull();
     expect(supersede).toEqual([{ id: "pay-open", reason: "amount-mismatch" }]);
   });
 
-  test("SUBSCRIPTION: a live order for another period is left alone; both-null matches both-null only", async () => {
+  test("MENTORSHIP: a live order for another period is left alone; both-null matches both-null only", async () => {
     const withPeriod = openSibling({
       id: "pay-period",
       appointment: {
-        subscriptionId: "sub_1",
+        mentorshipId: "sub_1",
         occurrences: [SLOT],
       },
     });
     const withoutPeriod = openSibling({
       id: "pay-noperiod",
-      appointment: { subscriptionId: "sub_2", occurrences: [] },
+      appointment: { mentorshipId: "sub_2", occurrences: [] },
     });
 
     // Request WITH a period must not resume a period-less hold.
@@ -746,11 +797,12 @@ describe("#1220-triage — reuse gates", () => {
       gateDb([withoutPeriod, withPeriod]) as never,
       {
         userId: "user-1",
-        appointmentType: "SUBSCRIPTION",
+        appointmentType: "MENTORSHIP",
         planId: "plan-1",
         organizationId: null,
         paymentGateway: "RAZORPAY" as never,
         expectedAmountPaise: 100_000,
+        expectedDiscountCodeId: null,
         schedulingPeriod: SLOT,
       },
     );
@@ -762,11 +814,12 @@ describe("#1220-triage — reuse gates", () => {
       gateDb([withPeriod]) as never,
       {
         userId: "user-1",
-        appointmentType: "SUBSCRIPTION",
+        appointmentType: "MENTORSHIP",
         planId: "plan-1",
         organizationId: null,
         paymentGateway: "RAZORPAY" as never,
         expectedAmountPaise: 100_000,
+        expectedDiscountCodeId: null,
         schedulingPeriod: null,
       },
     );
@@ -788,7 +841,7 @@ describe("a dual-role seat buyer's own calendar", () => {
     expect(locks.lockSlotBatch).toHaveBeenCalledWith(
       [
         expect.objectContaining({
-          consultantProfileId: "cp-buyer",
+          expertProfileId: "cp-buyer",
           startsAt: new Date("2031-01-01T10:00:00.000Z"),
         }),
       ],
@@ -876,7 +929,7 @@ describe("synchronous rails settle earnings in Phase 1", () => {
     const resolved = {
       paymentForEarnings: { id: "pay-new" },
       earningsAppointmentType: "WEBINAR",
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
     };
     (resolvePaymentForEarnings as jest.Mock).mockResolvedValueOnce(resolved);
 

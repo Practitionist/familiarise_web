@@ -66,7 +66,7 @@ async function runTest() {
     Array.from({ length: CONCURRENT_USERS }, (_, index) =>
       attemptIntervalBooking({
         userId: generateUserId(index + 1),
-        consultantProfileId: consultantId,
+        expertProfileId: consultantId,
         interval: slot,
       }),
     ),

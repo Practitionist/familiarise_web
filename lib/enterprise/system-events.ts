@@ -90,14 +90,25 @@ export interface RecordSystemEventParams {
    * `tx`: with PG_POOL_MAX=1 a global-client insert queues behind the open
    * transaction and dies at the 3 s connect timeout if Phase 1 outlives it.
    * Same convention as `recordTDSDeduction`. Defaults to the global client.
+   * A failed insert on a transaction client is always rethrown.
    */
   db?: Tx | typeof prisma;
 }
 
 /**
- * Record one operational event. Best-effort by default: if the insert fails we
- * log to console and return without throwing so the caller's main
- * code path is unaffected.
+ * Whether the write goes through a transaction client. A failed statement
+ * aborts the whole Postgres transaction, so there the failure belongs to the
+ * transaction's owner; best effort exists only on the global client.
+ */
+function isTransactionClient(db: Tx | typeof prisma | undefined): boolean {
+  return db !== undefined && db !== prisma;
+}
+
+/**
+ * Record one operational event. Best-effort on the global client: if the
+ * insert fails we log to console and return without throwing so the caller's
+ * main code path is unaffected. On a transaction client the failure is
+ * rethrown.
  *
  * #1270 — pass `strict` when the row is an AUTHORIZATION RECORD rather than
  * telemetry. Operator access to a B2C recording has no `OrgAuditLog` to fall
@@ -134,13 +145,23 @@ export async function recordSystemEvent(
     // The system_events insert itself failed — log and move on. An
     // outage of this table must not cascade into the calling worker.
     console.error("[recordSystemEvent] insert failed:", err);
-    if (params.strict || params.__reportInsertFailureToCaller) throw err;
+    if (
+      params.strict ||
+      params.__reportInsertFailureToCaller ||
+      isTransactionClient(params.db)
+    ) {
+      throw err;
+    }
   }
 
   // Not awaited: this runs on the webhook critical path, and the row above is the truth.
-  // Fixed fields only; the context stays in Postgres and only its entity id leaves.
+  emitEventTelemetry(params);
+}
+
+/** The telemetry line of a recorded event: fixed fields only; the context stays in Postgres and only its entity id leaves. */
+function emitEventTelemetry(params: RecordSystemEventParams): void {
   void emitTelemetryLog({
-    level: severityToTelemetryLevel(severity),
+    level: severityToTelemetryLevel(params.severity ?? "INFO"),
     message: params.message,
     category: params.category,
     ...(params.organizationId
@@ -150,6 +171,57 @@ export async function recordSystemEvent(
     ...jobRunField(),
     ...entityField(params.context),
   });
+}
+
+/** One event for {@link insertSystemEventsTx}. */
+export type SystemEventTxRow = Omit<
+  RecordSystemEventParams,
+  "db" | "strict"
+> & {
+  /** Set by a caller that later compare-and-sets on the row's `createdAt`. */
+  createdAt?: Date;
+};
+
+/**
+ * Inserts several events on the caller's transaction in one statement, with no
+ * telemetry; a failed insert is rethrown. Emit {@link emitSystemEventsTelemetry}
+ * after the commit, so no vendor request starts inside the transaction.
+ */
+export async function insertSystemEventsTx(
+  tx: Tx,
+  events: readonly SystemEventTxRow[],
+): Promise<void> {
+  if (events.length === 0) return;
+  await tx.systemEvent.createMany({
+    data: events.map((e) => ({
+      organizationId: e.organizationId ?? null,
+      category: e.category,
+      severity: e.severity ?? "INFO",
+      message: e.message,
+      context: withJobRunId(e.context) as Prisma.InputJsonValue,
+      correlationId: e.correlationId ?? null,
+      ...(e.createdAt ? { createdAt: e.createdAt } : {}),
+    })),
+  });
+}
+
+/** The telemetry line of each event, for events whose insert has committed. */
+export function emitSystemEventsTelemetry(
+  events: readonly SystemEventTxRow[],
+): void {
+  for (const e of events) emitEventTelemetry(e);
+}
+
+/**
+ * {@link recordSystemEvent} for several events on the caller's transaction, in
+ * one insert, each with its telemetry line; a failed insert is rethrown.
+ */
+export async function recordSystemEventsTx(
+  tx: Tx,
+  events: readonly SystemEventTxRow[],
+): Promise<void> {
+  await insertSystemEventsTx(tx, events);
+  emitSystemEventsTelemetry(events);
 }
 
 /**
@@ -224,6 +296,7 @@ export function recordSystemErrorSafe(
     ...params,
     __reportInsertFailureToCaller: true,
   }).catch((err) => {
+    if (isTransactionClient(params.db)) throw err;
     console.error("[system-events] recordSystemError threw:", err);
     reportSystemEventWriteFailure("recordSystemError", err);
   });
@@ -314,6 +387,7 @@ export function recordSystemEventSafe(
     ...params,
     __reportInsertFailureToCaller: true,
   }).catch((err) => {
+    if (isTransactionClient(params.db)) throw err;
     console.error("[system-events] recordSystemEvent threw:", err);
     reportSystemEventWriteFailure("recordSystemEvent", err);
   });

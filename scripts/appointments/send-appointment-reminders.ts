@@ -4,6 +4,8 @@
  * Sends reminder notifications for upcoming appointments.
  * - 24-hour reminders: appointments starting in 23-25 hours
  * - 1-hour reminders: appointments starting in 45-75 minutes
+ * - 15-minute reminders: appointments starting in 5-21 minutes
+ * Group events remind paid seats only; unpaid HELD seats hear nothing.
  *
  * This module exports the core function.
  * It is imported by:
@@ -14,7 +16,7 @@
 
 import prisma from "../../lib/prisma";
 import type { PrismaLike } from "../../lib/prisma";
-import { liveParticipant } from "@/lib/booking/participants";
+import { paidParticipant } from "@/lib/booking/participants";
 import {
   notifyAppointmentReminder,
   type TriggerOptions,
@@ -51,27 +53,38 @@ const REMINDER_1H = {
   maxMs: 75 * 60 * 1000, // 75 minutes
 };
 
+// 16 minutes wide, so a 15-minute cadence with a tick up to a minute late always reaches each session.
+const REMINDER_15M = {
+  label: "15m" as const,
+  minMs: 5 * 60 * 1000,
+  maxMs: 21 * 60 * 1000,
+};
+
+/** Every reminder window; staged rows dedupe a session a second tick also reaches. */
+export const REMINDER_WINDOWS = [REMINDER_24H, REMINDER_1H, REMINDER_15M];
+
 export interface ReminderResult {
   success: boolean;
   reminders24h: number;
   reminders1h: number;
+  reminders15m: number;
   errors: string[];
   timestamp: string;
 }
 
 const MAX_SESSIONS_PER_WINDOW_PER_RUN = 25;
 
-/** The `FailedEmail.entityRef` the email twin stages under. */
+/** The `EmailOutbox.entityRef` the email twin stages under. */
 function reminderEntityRef(appointmentId: string, window: ReminderWindowLabel) {
   return appointmentReminderEntityRef(appointmentId, window);
 }
 
 const USER_BATCH_SELECT = {
   id: true,
+  erasedAt: true,
   email: true,
   name: true,
   timezone: true,
-  orgWorkspaceProfile: { select: { notificationRoutingMode: true } },
   notificationPreferences: {
     select: {
       allNotifications: true,
@@ -79,17 +92,13 @@ const USER_BATCH_SELECT = {
       emailEnabled: true,
       appointmentReminders: true,
       paymentNotifications: true,
-      subscriptionAlerts: true,
+      mentorshipAlerts: true,
       trialNotifications: true,
       supportUpdates: true,
       feedbackAlerts: true,
       orgBillingAlerts: true,
       orgMembershipAlerts: true,
       orgProgramAlerts: true,
-      quietHoursEnabled: true,
-      quietHoursStart: true,
-      quietHoursEnd: true,
-      quietHoursTimezone: true,
     },
   },
 } as const;
@@ -137,7 +146,7 @@ async function stagedReminderSlotIds(
     "|",
     window.label,
   ).split("|");
-  const rows = await prisma.failedEmail.findMany({
+  const rows = await prisma.emailOutbox.findMany({
     where: {
       emailType: APPOINTMENT_REMINDER_EMAIL_TYPE,
       createdAt: {
@@ -185,7 +194,7 @@ function queryUpcomingOccurrences(
       appointment: {
         include: {
           participants: {
-            where: liveParticipant(),
+            where: paidParticipant(),
             select: { userId: true },
           },
           consultation: {
@@ -193,7 +202,7 @@ function queryUpcomingOccurrences(
               consultationPlan: {
                 select: {
                   title: true,
-                  consultantProfile: {
+                  expertProfile: {
                     select: { userId: true, user: { select: { name: true } } },
                   },
                 },
@@ -203,12 +212,12 @@ function queryUpcomingOccurrences(
               },
             },
           },
-          subscription: {
+          mentorship: {
             include: {
-              subscriptionPlan: {
+              mentorshipPlan: {
                 select: {
                   title: true,
-                  consultantProfile: {
+                  expertProfile: {
                     select: { userId: true, user: { select: { name: true } } },
                   },
                 },
@@ -223,7 +232,7 @@ function queryUpcomingOccurrences(
               webinarPlan: {
                 select: {
                   title: true,
-                  consultantProfile: {
+                  expertProfile: {
                     select: { userId: true, user: { select: { name: true } } },
                   },
                 },
@@ -235,7 +244,7 @@ function queryUpcomingOccurrences(
               classPlan: {
                 select: {
                   title: true,
-                  consultantProfile: {
+                  expertProfile: {
                     select: { userId: true, user: { select: { name: true } } },
                   },
                 },
@@ -245,15 +254,15 @@ function queryUpcomingOccurrences(
           trial: {
             select: {
               status: true,
-              subscriptionPlan: {
+              mentorshipPlan: {
                 select: {
                   title: true,
-                  consultantProfile: {
+                  expertProfile: {
                     select: { userId: true, user: { select: { name: true } } },
                   },
                 },
               },
-              consulteeProfile: {
+              learnerProfile: {
                 select: { userId: true, user: { select: { name: true } } },
               },
             },
@@ -312,17 +321,17 @@ async function batchLoadCollaborators(
     where: {
       OR: planFilters,
       status: "ACCEPTED",
-      consultantProfile: { deletedAt: null },
+      expertProfile: { deletedAt: null },
     },
     select: {
       webinarPlanId: true,
       classPlanId: true,
-      consultantProfile: { select: { userId: true } },
+      expertProfile: { select: { userId: true } },
     },
   });
 
   for (const row of rows) {
-    const userId = row.consultantProfile.userId;
+    const userId = row.expertProfile.userId;
     if (row.webinarPlanId) {
       appendUnique(byPlan, `webinar:${row.webinarPlanId}`, userId);
     } else if (row.classPlanId) {
@@ -357,23 +366,22 @@ function prepareSlotReminder(
     appointmentType = "consultation";
     planTitle = apt.consultation.consultationPlan?.title ?? "Consultation";
     consultantName =
-      apt.consultation.consultationPlan?.consultantProfile?.user?.name ??
+      apt.consultation.consultationPlan?.expertProfile?.user?.name ??
       "Consultant";
     consulteeName = apt.consultation.requestedBy?.user?.name ?? "Consultee";
-    const cId = apt.consultation.consultationPlan?.consultantProfile?.userId;
+    const cId = apt.consultation.consultationPlan?.expertProfile?.userId;
     const eId = apt.consultation.requestedBy?.userId;
     consultantUserId = cId;
     if (cId) userIds.push(cId);
     if (eId) userIds.push(eId);
-  } else if (apt.subscription) {
+  } else if (apt.mentorship) {
     appointmentType = "subscription";
-    planTitle = apt.subscription.subscriptionPlan?.title ?? "Subscription";
+    planTitle = apt.mentorship.mentorshipPlan?.title ?? "Subscription";
     consultantName =
-      apt.subscription.subscriptionPlan?.consultantProfile?.user?.name ??
-      "Consultant";
-    consulteeName = apt.subscription.requestedBy?.user?.name ?? "Consultee";
-    const cId = apt.subscription.subscriptionPlan?.consultantProfile?.userId;
-    const eId = apt.subscription.requestedBy?.userId;
+      apt.mentorship.mentorshipPlan?.expertProfile?.user?.name ?? "Consultant";
+    consulteeName = apt.mentorship.requestedBy?.user?.name ?? "Consultee";
+    const cId = apt.mentorship.mentorshipPlan?.expertProfile?.userId;
+    const eId = apt.mentorship.requestedBy?.userId;
     consultantUserId = cId;
     if (cId) userIds.push(cId);
     if (eId) userIds.push(eId);
@@ -381,11 +389,11 @@ function prepareSlotReminder(
     appointmentType = "webinar";
     planTitle = apt.webinar.webinarPlan?.title ?? "Webinar";
     consultantName =
-      apt.webinar.webinarPlan?.consultantProfile?.user?.name ?? "Consultant";
+      apt.webinar.webinarPlan?.expertProfile?.user?.name ?? "Consultant";
     for (const seat of apt.participants) {
       userIds.push(seat.userId);
     }
-    const hostId = apt.webinar.webinarPlan?.consultantProfile?.userId;
+    const hostId = apt.webinar.webinarPlan?.expertProfile?.userId;
     consultantUserId = hostId;
     if (hostId) userIds.push(hostId);
     collabIds =
@@ -395,11 +403,11 @@ function prepareSlotReminder(
     appointmentType = "class";
     planTitle = apt.class.classPlan?.title ?? "Class";
     consultantName =
-      apt.class.classPlan?.consultantProfile?.user?.name ?? "Consultant";
+      apt.class.classPlan?.expertProfile?.user?.name ?? "Consultant";
     for (const seat of apt.participants) {
       userIds.push(seat.userId);
     }
-    const hostId = apt.class.classPlan?.consultantProfile?.userId;
+    const hostId = apt.class.classPlan?.expertProfile?.userId;
     consultantUserId = hostId;
     if (hostId) userIds.push(hostId);
     collabIds = collaboratorsByPlan.get(`class:${apt.class.classPlanId}`) ?? [];
@@ -407,12 +415,12 @@ function prepareSlotReminder(
   } else if (apt.trial) {
     if (apt.trial.status !== "SCHEDULED") return null;
     appointmentType = "trial";
-    planTitle = apt.trial.subscriptionPlan?.title ?? "Trial";
+    planTitle = apt.trial.mentorshipPlan?.title ?? "Trial";
     consultantName =
-      apt.trial.subscriptionPlan?.consultantProfile?.user?.name ?? "Consultant";
-    consulteeName = apt.trial.consulteeProfile?.user?.name ?? "Consultee";
-    const cId = apt.trial.subscriptionPlan?.consultantProfile?.userId;
-    const eId = apt.trial.consulteeProfile?.userId;
+      apt.trial.mentorshipPlan?.expertProfile?.user?.name ?? "Consultant";
+    consulteeName = apt.trial.learnerProfile?.user?.name ?? "Consultee";
+    const cId = apt.trial.mentorshipPlan?.expertProfile?.userId;
+    const eId = apt.trial.learnerProfile?.userId;
     consultantUserId = cId;
     if (cId) userIds.push(cId);
     if (eId) userIds.push(eId);
@@ -426,7 +434,7 @@ function prepareSlotReminder(
     startsAt: slot.startsAt,
     appointmentId: apt.id,
     organizationId: apt.organizationId,
-    isMultiSession: Boolean(apt.class || apt.subscription),
+    isMultiSession: Boolean(apt.class || apt.mentorship),
     appointmentType,
     planTitle,
     consultantName,
@@ -460,7 +468,7 @@ async function preloadWindowContext(
   );
 
   const [stagedRows, preloadedUsers] = await Promise.all([
-    prisma.failedEmail.findMany({
+    prisma.emailOutbox.findMany({
       where: {
         emailType: APPOINTMENT_REMINDER_EMAIL_TYPE,
         entityRef: { in: entityRefs },
@@ -513,7 +521,7 @@ async function preloadWindowContext(
 
   const bellTx: TriggerOptions["tx"] = {
     user: cachedUserDelegate,
-    membership: prisma.membership,
+    orgMembership: prisma.orgMembership,
     notificationOutbox: prisma.notificationOutbox,
   };
 
@@ -554,7 +562,7 @@ async function preloadWindowContext(
   const emailTx: StagingTx = {
     user: cachedUserDelegate,
     emailSuppression: cachedSuppressionDelegate,
-    failedEmail: prisma.failedEmail,
+    emailOutbox: prisma.emailOutbox,
   };
 
   return { alreadyStaged, bellTx, emailTx };
@@ -715,9 +723,9 @@ function warnIfWindowCapped(label: ReminderWindowLabel, cap: number): void {
       window: label,
       cap,
       note:
-        label === "1h"
-          ? "sessions past the cap lose this window's 1h reminder — the window is 30 min wide and the tick is 15 min, so there may be no further tick before it closes"
-          : "the remainder drains on the next tick; the 24h window is 2 h wide",
+        label === "24h"
+          ? "the remainder drains on the next tick; the 24h window is 2 h wide"
+          : `sessions past the cap may lose this window's ${label} reminder — the tick is 15 min, so there may be no further tick before it closes`,
       timestamp: new Date().toISOString(),
     }),
   );
@@ -745,7 +753,7 @@ export async function sendAppointmentReminders(opts?: {
   );
 }
 
-/** One indexed read: is any live session inside either reminder window? */
+/** One indexed read: is any live session inside a reminder window? */
 export async function hasAppointmentReminderWork(
   db: PrismaLike,
   now: Date,
@@ -760,7 +768,11 @@ export async function hasAppointmentReminderWork(
   if (outOfTime()) return true;
   const found = await db.appointmentOccurrence.findFirst({
     where: {
-      OR: [offsetWindowWhere(REMINDER_24H), offsetWindowWhere(REMINDER_1H)],
+      OR: [
+        offsetWindowWhere(REMINDER_24H),
+        offsetWindowWhere(REMINDER_1H),
+        offsetWindowWhere(REMINDER_15M),
+      ],
     },
     select: { id: true },
   });
@@ -778,32 +790,39 @@ async function sendAppointmentRemindersUnlocked(
       success: true,
       reminders24h: 0,
       reminders1h: 0,
+      reminders15m: 0,
       errors: [],
       timestamp: new Date().toISOString(),
     };
   }
 
-  const [result24h, result1h] = await Promise.all([
+  const [result24h, result1h, result15m] = await Promise.all([
     sendRemindersForWindow(REMINDER_24H, maxPerWindow),
     sendRemindersForWindow(REMINDER_1H, maxPerWindow),
+    sendRemindersForWindow(REMINDER_15M, maxPerWindow),
   ]);
 
-  const allErrors = [...result24h.errors, ...result1h.errors];
+  const allErrors = [
+    ...result24h.errors,
+    ...result1h.errors,
+    ...result15m.errors,
+  ];
   // A capped run is not a failed run: the rows it did not reach are still in
   // the window and the next tick collects them. Reporting it as a failure
   // would page on a backlog that is draining.
-  const capped = result24h.capped || result1h.capped;
+  const capped = result24h.capped || result1h.capped || result15m.capped;
 
   const result: ReminderResult = {
     success: allErrors.length === 0,
     reminders24h: result24h.sent,
     reminders1h: result1h.sent,
+    reminders15m: result15m.sent,
     errors: allErrors,
     timestamp: new Date().toISOString(),
   };
 
   console.log(
-    `📊 Reminders sent: ${result.reminders24h} (24h) + ${result.reminders1h} (1h)`,
+    `📊 Reminders sent: ${result.reminders24h} (24h) + ${result.reminders1h} (1h) + ${result.reminders15m} (15m)`,
   );
   if (capped) {
     console.log(
@@ -817,11 +836,4 @@ async function sendAppointmentRemindersUnlocked(
   }
 
   return result;
-}
-
-/**
- * Disconnect from database - call this when done
- */
-export async function disconnectDatabase(): Promise<void> {
-  await prisma.$disconnect();
 }

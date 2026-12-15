@@ -1,7 +1,7 @@
 "use client";
 
 import * as Sentry from "@sentry/nextjs";
-import { createElement, useCallback, useRef, type ReactElement } from "react";
+import { createElement, useMemo, useRef, type ReactElement } from "react";
 import { ToastAction } from "@/components/ui/toast";
 import { useToast } from "@/hooks/use-toast";
 import { isExpectedRefusal } from "@/lib/errors/client-refusal";
@@ -16,6 +16,7 @@ import {
 import { CheckoutInput, checkoutResponseSchema } from "@/schemas/checkout";
 import { PaymentGateway } from "@prisma/client";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
+import { checkoutSuccessPath } from "@/lib/payments/pay-link-href";
 
 // #1396 — every checkout page and both gateway components caught an
 // unexpected error the same way; centralising it removed the repeated
@@ -43,7 +44,7 @@ export function loadScript(src: string): Promise<boolean> {
 }
 
 // Common error handling logic for checkout pages
-interface CheckoutApiError {
+export interface CheckoutApiError {
   error?: string;
   errorType?: string;
   message?: string;
@@ -53,7 +54,29 @@ interface CheckoutApiError {
    * #1583 E-P1-03). Both are resolved ahead of `errorType`.
    */
   code?: string;
+  /** "unknown": the checkout call got no answer and may have committed. */
+  outcome?: "unknown";
 }
+
+/** What `RazorpayCheckout` hands its `onPaymentError`. */
+export interface CheckoutPaymentError {
+  /** "unknown": the checkout call got no answer and may have committed. */
+  outcome?: "unknown";
+  description?: string;
+  code?: string;
+  /** The route's coarse bucket when `code` is a rule code with no toast of its own. */
+  errorType?: string;
+  reason?: string;
+  message?: string;
+  /** The checkout's own refusal body, for a typed refusal that carries more than a message. */
+  body?: unknown;
+}
+
+/** An unknown outcome may have been paid, so it is never shown as a failure or offered a retry. */
+const OUTCOME_UNKNOWN_TOAST = {
+  title: "Still confirming your payment",
+  description: OUTCOME_UNKNOWN_MESSAGE,
+};
 
 function isCheckoutApiError(value: unknown): value is CheckoutApiError {
   return (
@@ -80,6 +103,10 @@ export function createHandleApiError(
   consentHref: string | null,
 ) {
   return (errorData: CheckoutApiError) => {
+    if (errorData.outcome === "unknown") {
+      toast({ ...OUTCOME_UNKNOWN_TOAST });
+      return;
+    }
     // Rate-limited: the limiter answers 429 with code RATE_LIMITED — back
     // off with guidance instead of the generic "Something Went Wrong".
     if (
@@ -125,35 +152,48 @@ export function createHandleApiError(
 // server CASes on Payment.clientIdempotencyKey and replays the original
 // response instead of minting a duplicate order.
 function mintClientIdempotencyKey(): string {
+  // Random v4, not newId(): an idempotency key.
   return globalThis.crypto?.randomUUID
     ? `ck_${globalThis.crypto.randomUUID().replace(/-/g, "")}`
     : `ck_${Date.now()}_${Math.random().toString(36).slice(2)}`;
 }
+
+/** The current attempt's key; `forget` ends the attempt so the next call mints a new one. */
+export type CheckoutAttemptKey = ((input: CheckoutInput) => string) & {
+  forget: () => void;
+};
 
 /**
  * The key for this attempt: double-clicks and retries reuse it, and a changed
  * priced input (window, coupon, credits, org) mints a fresh one, so the server
  * never replays an order minted at another price.
  */
-export function useCheckoutAttemptKey(): (input: CheckoutInput) => string {
+export function useCheckoutAttemptKey(): CheckoutAttemptKey {
   const last = useRef<{ priced: string; key: string } | null>(null);
-  return useCallback((input: CheckoutInput) => {
-    const priced = JSON.stringify([
-      input.appointmentType,
-      input.planId,
-      input.eventId ?? null,
-      input.startsAt ?? null,
-      input.endsAt ?? null,
-      input.schedulingPeriodStartsAt ?? null,
-      input.discountCode ?? null,
-      input.useReferralCredits === true,
-      input.organizationId ?? null,
-      input.renewsSubscriptionId ?? null,
-    ]);
-    if (last.current?.priced !== priced) {
-      last.current = { priced, key: mintClientIdempotencyKey() };
-    }
-    return last.current.key;
+  return useMemo(() => {
+    const keyFor = (input: CheckoutInput) => {
+      const priced = JSON.stringify([
+        input.appointmentType,
+        input.planId,
+        input.eventId ?? null,
+        input.startsAt ?? null,
+        input.endsAt ?? null,
+        input.schedulingPeriodStartsAt ?? null,
+        input.discountCode ?? null,
+        input.useReferralCredits === true,
+        input.organizationId ?? null,
+        input.renewsSubscriptionId ?? null,
+      ]);
+      if (last.current?.priced !== priced) {
+        last.current = { priced, key: mintClientIdempotencyKey() };
+      }
+      return last.current.key;
+    };
+    return Object.assign(keyFor, {
+      forget: () => {
+        last.current = null;
+      },
+    });
   }, []);
 }
 
@@ -195,6 +235,8 @@ const BUSY_ERROR_TYPES = new Set([
   "SERIALIZATION_CONFLICT",
   // A replay while this checkout's seat order is still being minted.
   "CHECKOUT_IN_PROGRESS",
+  // A 503: a database timeout before the booking committed.
+  "DATABASE_BUSY",
 ]);
 
 /** Never wait longer than this server-advised pause (function-ceiling friendly). */
@@ -209,7 +251,7 @@ interface BusyBody {
 const MAX_BUSY_RETRIES = 3;
 
 /**
- * Runs one checkout attempt; on a structured BUSY 409, tells the user what is
+ * Runs one checkout attempt; on a structured BUSY 409 or 503, tells the user what is
  * happening, waits the advised pause (capped, with jitter so a crowd does not
  * return in step) and retries, at most MAX_BUSY_RETRIES times. The same
  * clientIdempotencyKey rides every attempt, so a retry can never mint a
@@ -217,11 +259,11 @@ const MAX_BUSY_RETRIES = 3;
  */
 export async function fetchCheckoutWithBusyRetry(
   attempt: () => Promise<Response>,
-  notifyBusy: (waitSeconds: number) => void,
+  notifyBusy: (waitSeconds: number, errorType: string) => void,
 ): Promise<Response> {
   let response = await attempt();
   for (let retry = 0; retry < MAX_BUSY_RETRIES; retry++) {
-    if (response.status !== 409) return response;
+    if (response.status !== 409 && response.status !== 503) return response;
     let body: BusyBody;
     try {
       body = (await response.clone().json()) as BusyBody;
@@ -240,7 +282,7 @@ export async function fetchCheckoutWithBusyRetry(
       Math.max(1, Math.round(retryAfter)),
       MAX_BUSY_WAIT_SECONDS,
     );
-    notifyBusy(waitSeconds);
+    notifyBusy(waitSeconds, body.errorType);
     const jitterMs = Math.random() * 1000;
     await new Promise((resolve) =>
       setTimeout(resolve, waitSeconds * 1000 + jitterMs),
@@ -251,12 +293,19 @@ export async function fetchCheckoutWithBusyRetry(
 }
 
 /** Shared copy for the during-wait notice so all four surfaces sound alike. */
-export function busyRetryToast(waitSeconds: number): {
+export function busyRetryToast(
+  waitSeconds: number,
+  errorType?: string,
+): {
   title: string;
   description: string;
 } {
   return {
-    title: "Almost got it — someone is one step ahead",
+    // A database timeout is load, not another buyer.
+    title:
+      errorType === "DATABASE_BUSY"
+        ? "The booking system is briefly busy"
+        : "Almost got it — someone is one step ahead",
     description: `Your card has not been charged. Retrying automatically in ${waitSeconds}s…`,
   };
 }
@@ -268,7 +317,7 @@ export function busyRetryToast(waitSeconds: number): {
 export function createHandleCheckoutSuccess(
   toast: ReturnType<typeof useToast>["toast"],
   appointmentType:
-    "CONSULTATION" | "WEBINAR" | "CLASS" | "SUBSCRIPTION" | "TRIAL",
+    "CONSULTATION" | "WEBINAR" | "CLASS" | "MENTORSHIP" | "TRIAL",
   navigate?: (url: string) => void,
 ) {
   return (
@@ -295,7 +344,7 @@ export function createHandleCheckoutSuccess(
         prod: "Redirecting to secure payment gateway. Complete your payment to confirm the registration.",
         successTitle: "✅ Class Booked Successfully!",
       },
-      SUBSCRIPTION: {
+      MENTORSHIP: {
         dev: "Your subscription has been activated. Check your dashboard for details.",
         mock: "Mock payment processed. Your subscription has been activated. Check your dashboard for details.",
         prod: "Redirecting to secure payment gateway. Complete your payment to activate the subscription.",
@@ -369,7 +418,7 @@ export async function handleUnifiedCheckout(
     if (error instanceof ApiResponseError) {
       handleApiError(
         isOutcomeUnknown(error)
-          ? { error: OUTCOME_UNKNOWN_MESSAGE }
+          ? { outcome: "unknown", error: OUTCOME_UNKNOWN_MESSAGE }
           : {
               ...(isCheckoutApiError(error.body) ? error.body : {}),
               error: error.message,
@@ -448,9 +497,7 @@ export function createRazorpayCheckoutHandlers(
       // `Payment.paymentIntent` IS the Razorpay order id (the verify route
       // keys on `order_` for its sync branch), so that is the id to hand over.
       if (response.razorpay_order_id) {
-        const successUrl = `/checkout/checkout-success?payment_intent=${encodeURIComponent(
-          response.razorpay_order_id,
-        )}`;
+        const successUrl = checkoutSuccessPath(response.razorpay_order_id);
         if (navigate) navigate(successUrl);
         else window.location.href = successUrl;
         return;
@@ -458,7 +505,7 @@ export function createRazorpayCheckoutHandlers(
       // No order id = credits covered the whole price, so there is nothing to
       // verify and the booking is already confirmed.
       toast({
-        title: "Payment Successful",
+        title: "Booking confirmed",
         description:
           response.message ??
           "Your booking is confirmed. Redirecting to your dashboard...",
@@ -466,22 +513,25 @@ export function createRazorpayCheckoutHandlers(
       if (navigate) navigate("/dashboard");
       else window.location.href = "/dashboard";
     },
-    onPaymentError: (error: {
-      description?: string;
-      code?: string;
-      reason?: string;
-      message?: string;
-    }) => {
-      // Booking-conflict errors from /api/checkout (slot taken/relinquished,
-      // event expired) carry our own errorType in `code` — surface the precise
-      // toast instead of the gateway card-decline heuristics.
-      if (
-        error.code &&
-        (Object.values(ErrorTypes) as string[]).includes(error.code)
-      ) {
+    onPaymentError: (error: CheckoutPaymentError) => {
+      if (error.outcome === "unknown") {
+        toast({ ...OUTCOME_UNKNOWN_TOAST });
+        return;
+      }
+      // A refusal from /api/checkout carries our own errorType (and maybe a
+      // rule code): surface its toast instead of the card-decline heuristics.
+      const isKnown = (value?: string): value is string =>
+        !!value && (Object.values(ErrorTypes) as string[]).includes(value);
+      const bucket = isKnown(error.errorType)
+        ? error.errorType
+        : isKnown(error.code)
+          ? error.code
+          : null;
+      if (bucket) {
         const { title, description } = getErrorToast(
-          error.code,
+          bucket,
           error.description ?? error.message,
+          error.code,
         );
         toast({ title, description, variant: "destructive" });
         return;
@@ -502,7 +552,7 @@ export function createRazorpayCheckoutHandlers(
                 ? "Payment timed out due to a connection issue. Please check your internet and try again."
                 : errorDescription.includes("invalid")
                   ? "Invalid payment details. Please check your information and try again."
-                  : `${errorDescription}. Please try again or contact your bank for assistance.`;
+                  : `${errorDescription.replace(/\.$/, "")}. Please try again or contact your bank for assistance.`;
 
       toast({
         title: "Payment Failed",

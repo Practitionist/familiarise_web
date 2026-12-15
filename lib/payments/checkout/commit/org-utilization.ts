@@ -23,7 +23,7 @@ export async function recordCheckoutUtilization(
   input: CheckoutCommitInput,
   carried: {
     createdAppointment: { id: string } | null | undefined;
-    payment: { id: string; amount: number; expiresAt: Date | null };
+    payment: { id: string; amountPaise: number; expiresAt: Date | null };
     engagementsForCap: number | null;
     classEngagementIds: string[];
   },
@@ -40,7 +40,7 @@ export async function recordCheckoutUtilization(
     isOrgSponsoredPayment,
     exhaustedBell,
   } = input;
-  const { amount, currency } = input.priced;
+  const { amount } = input.priced;
   const { createdAppointment, payment, engagementsForCap, classEngagementIds } =
     carried;
 
@@ -62,7 +62,7 @@ export async function recordCheckoutUtilization(
       amountPaise: amount,
       reason: "BOOKING",
       paymentId: payment.id,
-      membershipId: callerMembershipId ?? undefined,
+      orgMembershipId: callerMembershipId ?? undefined,
     });
   }
 
@@ -146,7 +146,7 @@ export async function recordCheckoutUtilization(
         // ask an admin to raise.
         throw Object.assign(
           new Error(
-            "Your program has hit its session cap for this cycle. Ask your organization admin to upgrade the program or wait for the next cycle.",
+            "This booking exceeds your programme's limits for this cycle. Ask your organisation admin, or wait for the next cycle.",
           ),
           { httpStatus: 402, code: "PROGRAM_SESSION_CAP_REACHED" },
         );
@@ -230,7 +230,6 @@ export async function recordCheckoutUtilization(
           usageLedgerEntryId: utilizationResult.usageLedgerEntryId,
         },
         bookingPricePaise: amount,
-        currency,
         paymentId: payment.id,
         userId,
         organizationId,

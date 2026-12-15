@@ -16,7 +16,7 @@ jest.mock("../../lib/auth-helpers", () => ({
   requireOrgAccess: jest.fn(async () => ({
     org: { canHost: true },
     member: { id: "mem_1" },
-    session: { session: { createdAt: new Date() } },
+    session: { session: { createdAt: new Date() }, user: { id: "user_1" } },
   })),
 }));
 const createOrgPayoutBatch = jest.fn();
@@ -30,6 +30,7 @@ jest.mock("../../lib/prisma", () => ({
 
 import { NextRequest } from "next/server";
 import { POST } from "../../app/api/organizations/[orgId]/payouts/route";
+import { PayoutCreationStoppedError } from "../../lib/payments/payouts/payout-controls";
 
 function post(body: Record<string, unknown>) {
   return POST(
@@ -54,5 +55,15 @@ describe("org payout batches refuse non-RazorpayX gateways (#1584 P1-GW01c)", ()
     expect(res.status).toBe(400);
     expect((await res.json()).code).toBe("GATEWAY_UNSUPPORTED_FOR_PAYOUT");
     expect(createOrgPayoutBatch).not.toHaveBeenCalled();
+  });
+});
+
+it("answers 409 with the paused sentence while payouts are stopped", async () => {
+  createOrgPayoutBatch.mockRejectedValueOnce(new PayoutCreationStoppedError());
+  const res = await post({ paymentGateway: "RAZORPAY" });
+  expect(res.status).toBe(409);
+  expect(await res.json()).toEqual({
+    error:
+      "Payouts are paused at the moment. Your balance is unchanged. Contact support if you have a question.",
   });
 });

@@ -5,8 +5,8 @@
  * could open it. This read decides, for the payer only, whether the order can
  * be opened as-is, must be re-minted first (EXPIRED/FAILED or past its
  * window), is already paid, or is no longer payable. The re-mint reuses the
- * existing paths — `mintApprovalPaymentAfterCommit` for consultations and
- * subscriptions, `remintTrialPayLink` for trials — never a second writer.
+ * existing paths — `mintApprovalPaymentAfterCommit` for consultations,
+ * `remintTrialPayLink` for trials — never a second writer.
  */
 
 import {
@@ -25,6 +25,15 @@ import {
 import { remintTrialPayLink } from "@/lib/trials/pay-link";
 import { goHref } from "@/lib/dashboard/go";
 import { consumerStateCodeSchema } from "@/schemas/checkout";
+import {
+  isPublicExpertProfile,
+  publicProfileFacts,
+} from "@/lib/profiles/public-profile";
+import {
+  expertUnavailablePayMessage,
+  lateCapturePayMessage,
+} from "@/lib/booking/closed-sale-copy";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export interface PayPageOrder {
   orderId: string;
@@ -52,12 +61,19 @@ export type PayPageState =
       kind: "open";
       order: PayPageOrder;
       summary: PayPageSummary;
-      doneHref: string;
       needsBuyerState: boolean;
       /** Pre-fills the state picker; mirrors the checkout tax context. */
-      taxContext: { billingStateCode: string | null; isInternational: boolean };
+      taxContext: { billingStateCode: string | null };
     }
-  | { kind: "unpayable"; doneHref: string };
+  | { kind: "unpayable"; doneHref: string; message: string };
+
+/** Why an order cannot be paid, as the payer reads it; never the expert's standing. */
+export const UNPAYABLE_MESSAGE =
+  "This booking can no longer be paid for here. It may have been cancelled, or its payment window may have closed. You can request it again from the expert's page.";
+
+const EXPERT_FACTS = {
+  select: { expertProfile: { select: publicProfileFacts } },
+} as const;
 
 const PAY_PAGE_SELECT = {
   id: true,
@@ -66,27 +82,35 @@ const PAY_PAGE_SELECT = {
   paymentStatus: true,
   paymentGateway: true,
   paymentIntent: true,
-  amount: true,
-  originalAmount: true,
-  taxAmount: true,
-  currency: true,
+  amountPaise: true,
+  originalAmountPaise: true,
+  taxAmountPaise: true,
   description: true,
   expiresAt: true,
-  buyerCountry: true,
   consumerStateCode: true,
   appointmentId: true,
   user: {
     select: {
-      consulteeProfile: { select: { id: true, billingStateCode: true } },
+      learnerProfile: { select: { id: true, billingStateCode: true } },
     },
   },
   appointment: {
     select: {
       consultation: {
-        select: { id: true, status: true, pendingPaymentUrl: true },
+        select: {
+          id: true,
+          status: true,
+          pendingPaymentUrl: true,
+          consultationPlan: EXPERT_FACTS,
+        },
       },
-      subscription: {
-        select: { id: true, status: true, pendingPaymentUrl: true },
+      mentorship: {
+        select: {
+          id: true,
+          status: true,
+          pendingPaymentUrl: true,
+          mentorshipPlan: EXPERT_FACTS,
+        },
       },
       trial: {
         select: {
@@ -95,8 +119,9 @@ const PAY_PAGE_SELECT = {
           paymentId: true,
           pendingPaymentUrl: true,
           paymentDueAt: true,
-          subscriptionPlanId: true,
-          consulteeProfile: { select: { userId: true } },
+          mentorshipPlanId: true,
+          mentorshipPlan: EXPERT_FACTS,
+          learnerProfile: { select: { userId: true } },
           appointment: {
             select: {
               id: true,
@@ -114,15 +139,13 @@ const PAY_PAGE_SELECT = {
   },
 } as const;
 
-/** A domestic open order with no buyer state must collect one before it is paid (CGST Rule 46(f)). */
+/** An open order with no buyer state must collect one before it is paid (CGST Rule 46(f)). */
 export function payNeedsBuyerState(row: {
   paymentStatus: PaymentStatus;
-  buyerCountry: string | null;
   consumerStateCode: string | null;
 }): boolean {
   return (
     row.paymentStatus === PaymentStatus.PENDING &&
-    (row.buyerCountry ?? "IN") === "IN" &&
     row.consumerStateCode === null
   );
 }
@@ -137,12 +160,59 @@ function readPayPageRow(paymentId: string) {
 }
 
 function detailHref(row: PayPageRow): string {
-  const consulteeId = row.user.consulteeProfile?.id;
+  const consulteeId = row.user.learnerProfile?.id;
   // #1527 — a payer without a consultee profile is an edge case (defensive,
   // not the normal path); auto still resolves the viewer's own side.
   return consulteeId && row.appointmentId
     ? `/dashboard/consultee/${consulteeId}/appointments/${row.appointmentId}`
     : goHref("auto", "payments");
+}
+
+/** The booking's expert facts; never sent to the browser. */
+function expertOf(row: PayPageRow) {
+  const booking = row.appointment;
+  return (
+    booking?.consultation?.consultationPlan.expertProfile ??
+    booking?.mentorship?.mentorshipPlan.expertProfile ??
+    booking?.trial?.mentorshipPlan.expertProfile ??
+    null
+  );
+}
+
+/** The expert takes no bookings, so the order is never opened again, captured or not. */
+function expertUnavailable(row: PayPageRow): boolean {
+  const expert = expertOf(row);
+  return !!expert && !isPublicExpertProfile(expert);
+}
+
+/** The unpayable answer; an expert who takes no bookings is named as such, with no way back offered. */
+function unpayable(row: PayPageRow): PayPageState {
+  return {
+    kind: "unpayable",
+    doneHref: detailHref(row),
+    message: expertUnavailable(row)
+      ? // A real order may have been captured; only a never-minted one promises no charge.
+        expertUnavailablePayMessage(!isPreMintIntent(row.paymentIntent))
+      : UNPAYABLE_MESSAGE,
+  };
+}
+
+const ENDED_REQUEST = new Set<AppointmentStatus>([
+  AppointmentStatus.EXPIRED,
+  AppointmentStatus.REJECTED,
+  AppointmentStatus.CANCELLED,
+]);
+
+/** The request or trial behind the order has ended. */
+function bookingEnded(row: PayPageRow): boolean {
+  const {
+    consultation,
+    mentorship: subscription,
+    trial,
+  } = row.appointment ?? {};
+  if (consultation) return ENDED_REQUEST.has(consultation.status);
+  if (subscription) return ENDED_REQUEST.has(subscription.status);
+  return trial?.status === TrialStatus.CANCELLED;
 }
 
 function isLive(row: PayPageRow, now: Date): boolean {
@@ -159,7 +229,7 @@ function isLive(row: PayPageRow, now: Date): boolean {
  * a stored link as "already live" and would hand the dead order back.
  */
 async function remint(row: PayPageRow): Promise<boolean> {
-  const { consultation, subscription, trial } = row.appointment ?? {};
+  const { consultation, trial } = row.appointment ?? {};
   const payable = {
     status: AppointmentStatus.APPROVED_PENDING_PAYMENT,
   } as const;
@@ -174,22 +244,11 @@ async function remint(row: PayPageRow): Promise<boolean> {
     });
     return out.status === "minted" || out.status === "already_live";
   }
-  if (subscription) {
-    await prisma.subscription.updateMany({
-      where: { id: subscription.id, ...payable },
-      data: { pendingPaymentUrl: null },
-    });
-    const out = await mintApprovalPaymentAfterCommit({
-      kind: "subscription",
-      id: subscription.id,
-    });
-    return out.status === "minted" || out.status === "already_live";
-  }
   if (trial) {
     const cleared = await prisma.trial.updateMany({
       where: {
         id: trial.id,
-        status: { in: [TrialStatus.AWAITING_PAYMENT, TrialStatus.PENDING] },
+        status: TrialStatus.AWAITING_PAYMENT,
         paymentId: null,
       },
       data: { pendingPaymentUrl: null },
@@ -224,32 +283,75 @@ async function findLiveOrder(row: PayPageRow, now: Date) {
 
 function openState(row: PayPageRow): PayPageState {
   const savedState = consumerStateCodeSchema.safeParse(
-    row.user.consulteeProfile?.billingStateCode,
+    row.user.learnerProfile?.billingStateCode,
   );
   return {
     kind: "open",
     order: {
       orderId: row.paymentIntent,
       paymentId: row.id,
-      amount: row.amount,
-      currency: row.currency,
+      amount: row.amountPaise,
+      currency: SETTLEMENT_CURRENCY,
       status: row.paymentStatus,
     },
     summary: {
-      amount: row.amount,
-      taxAmount: row.taxAmount,
-      originalAmount: row.originalAmount,
-      currency: row.currency,
+      amount: row.amountPaise,
+      taxAmount: row.taxAmountPaise,
+      originalAmount: row.originalAmountPaise,
+      currency: SETTLEMENT_CURRENCY,
       description: row.description,
       expiresAt: row.expiresAt,
     },
-    doneHref: detailHref(row),
     needsBuyerState: payNeedsBuyerState(row),
     taxContext: {
       billingStateCode: savedState.success ? savedState.data : null,
-      isInternational: (row.buyerCountry ?? "IN") !== "IN",
     },
   };
+}
+
+const NEVER_CONFIRMED = new Set<AppointmentStatus>([
+  AppointmentStatus.EXPIRED,
+  AppointmentStatus.REJECTED,
+]);
+
+/** A 1:1 or subscription booking that ended without ever confirming; a capture on it is refunded. */
+function neverConfirmed(row: PayPageRow): boolean {
+  const { consultation, mentorship: subscription } = row.appointment ?? {};
+  const status = consultation?.status ?? subscription?.status;
+  return status !== undefined && NEVER_CONFIRMED.has(status);
+}
+
+/** A recorded capture: a refund on a booking that never confirmed or whose expert takes none, otherwise paid. */
+function capturedState(row: PayPageRow): PayPageState {
+  if (expertUnavailable(row) && bookingEnded(row)) return unpayable(row);
+  if (neverConfirmed(row)) {
+    return {
+      kind: "unpayable",
+      doneHref: detailHref(row),
+      message: lateCapturePayMessage(),
+    };
+  }
+  return { kind: "paid", href: detailHref(row) };
+}
+
+/** A dead Razorpay order: a newer live one wins, else the booking's own path re-mints it. */
+async function deadOrderState(
+  row: PayPageRow,
+  now: Date,
+): Promise<PayPageState> {
+  const newer = await findLiveOrder(row, now);
+  if (newer) return { kind: "redirect", href: `/checkout/pay/${newer.id}` };
+  if (!(await remint(row))) {
+    // The refusal may be the expert's standing changing since the read above.
+    return unpayable((await readPayPageRow(row.id)) ?? row);
+  }
+  const live = await findLiveOrder(row, now);
+  if (!live) return unpayable(row);
+  if (live.id !== row.id) {
+    return { kind: "redirect", href: `/checkout/pay/${live.id}` };
+  }
+  const fresh = await readPayPageRow(row.id);
+  return fresh && isLive(fresh, now) ? openState(fresh) : unpayable(row);
 }
 
 export async function resolvePayPage(
@@ -262,33 +364,16 @@ export async function resolvePayPage(
   if (!row || row.deletedAt || row.userId !== viewerUserId) {
     return { kind: "not_found" };
   }
-  if (row.paymentStatus === PaymentStatus.SUCCEEDED) {
-    return { kind: "paid", href: detailHref(row) };
-  }
+  if (row.paymentStatus === PaymentStatus.SUCCEEDED) return capturedState(row);
   if (row.paymentGateway !== PaymentGateway.RAZORPAY) {
     // Another rail keeps its hosted link, exactly as before this page existed.
     const hosted =
       row.appointment?.consultation?.pendingPaymentUrl ??
-      row.appointment?.subscription?.pendingPaymentUrl;
+      row.appointment?.mentorship?.pendingPaymentUrl;
     return hosted && /^https?:\/\//.test(hosted)
       ? { kind: "redirect", href: hosted }
-      : { kind: "unpayable", doneHref: detailHref(row) };
+      : unpayable(row);
   }
   if (isLive(row, now)) return openState(row);
-
-  // A newer live order on the same booking wins over re-minting this one.
-  const newer = await findLiveOrder(row, now);
-  if (newer) return { kind: "redirect", href: `/checkout/pay/${newer.id}` };
-  if (!(await remint(row))) {
-    return { kind: "unpayable", doneHref: detailHref(row) };
-  }
-  const live = await findLiveOrder(row, now);
-  if (!live) return { kind: "unpayable", doneHref: detailHref(row) };
-  if (live.id !== row.id) {
-    return { kind: "redirect", href: `/checkout/pay/${live.id}` };
-  }
-  const fresh = await readPayPageRow(row.id);
-  return fresh && isLive(fresh, now)
-    ? openState(fresh)
-    : { kind: "unpayable", doneHref: detailHref(row) };
+  return deadOrderState(row, now);
 }

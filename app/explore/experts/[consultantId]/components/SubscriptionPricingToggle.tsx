@@ -1,9 +1,11 @@
 "use client";
 
 import * as Sentry from "@sentry/nextjs";
+import { planDurationText } from "@/lib/offerings/plan-length-copy";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -11,17 +13,29 @@ import {
 } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { motion } from "framer-motion";
-import { CalendarIcon, CheckCircle2, Gift, BookOpen } from "lucide-react";
+import { CheckCircle2, Gift, BookOpen } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
-import { zoneDisplayLabel } from "@/lib/time/viewer-zone";
+import {
+  BOOKING_BLOCK_COPY,
+  bookingBlockFor,
+  readTrialEligibility,
+} from "./booking-access";
+import { formatInViewerZone, zoneDisplayLabel } from "@/lib/time/viewer-zone";
 import Link from "next/link";
 import { useState, useMemo, useEffect, useCallback } from "react";
+import { useSearchParams } from "next/navigation";
 import { PricingOption } from "../defaults";
 import { useToast } from "@/hooks/use-toast";
-import { format } from "date-fns";
 import { firstCycleWindow, lastInstantBefore } from "@/lib/booking/entitlement";
-import { formatCurrencyAmount } from "@/utils/formatting";
-import { TrialBookingModal } from "./TrialBookingModal";
+import { useBuyerPrice } from "@/components/pricing/BuyerPriceProvider";
+import { MonthGrid } from "@/components/scheduling/MonthGrid";
+import {
+  calendarDateKey,
+  calendarDayOf,
+  dayRangeBounds,
+} from "@/lib/time/grid-zone";
+import { MentorshipTrialStep } from "./MentorshipTrialStep";
+import { usePlanBuyBlocked } from "../hooks/usePlanBuyBlocked";
 
 interface SubscriptionContentItem {
   id?: string;
@@ -44,9 +58,8 @@ interface SubscriptionPlanDetails {
   // #780 result extension already made this a number in paise by the time it
   // crosses the RSC boundary; the fetcher `include`s it, it was simply never
   // declared here and so never rendered (#1167).
-  trialPriceInPaise?: number | null;
-  priceCurrency?: string | null;
-  subscriptionContents?: SubscriptionContentItem[] | null;
+  trialPricePaise?: number | null;
+  mentorshipContents?: SubscriptionContentItem[] | null;
   targetAudience?: string[];
   whatsIncluded?: string[];
   faqs?: { id?: string; question: string; answer: string }[];
@@ -54,7 +67,9 @@ interface SubscriptionPlanDetails {
 
 interface ConsultantDetailsForSubscription {
   id: string;
-  subscriptionPlans?: SubscriptionPlanDetails[];
+  /** Server-derived: the expert's limit on live plan clients is reached. */
+  planClientsFull?: boolean;
+  mentorshipPlans?: SubscriptionPlanDetails[];
   user?: {
     name?: string | null;
   };
@@ -79,23 +94,38 @@ export default function SubscriptionPricingToggle({
   autoOpenTrial,
 }: Readonly<SubscriptionPricingToggleProps>) {
   const { data: session } = useSession();
+  const buyBlocked = usePlanBuyBlocked(
+    consultantDetails.id,
+    consultantDetails.planClientsFull === true,
+    session?.user?.id,
+  );
   const { toast } = useToast();
+  const { formatBuyerPrice, formatBuyerPriceLabel, noteFor } = useBuyerPrice();
   // Track the active plan by id so plans that share a duration (e.g. two
   // 3-month subscriptions) remain independently selectable and bookable.
   const [activeSubscriptionOption, setActiveSubscriptionOption] =
     useState<string>(subscriptionOptions[0]?.id ?? "");
+  // Back from sign-in on the trial step (?action=trial&plan=…): that plan is the active one.
+  const returnPlanId = useSearchParams()?.get("plan") ?? null;
+  const [appliedReturnPlan, setAppliedReturnPlan] = useState<string | null>(
+    null,
+  );
+  if (
+    autoOpenTrial &&
+    returnPlanId &&
+    returnPlanId !== appliedReturnPlan &&
+    subscriptionOptions.some((opt) => opt.id === returnPlanId)
+  ) {
+    setAppliedReturnPlan(returnPlanId);
+    setActiveSubscriptionOption(returnPlanId);
+  }
   const [isDialogOpen, setIsDialogOpen] = useState(false);
+  // Step one chooses the start; step two picks a trial's time.
+  const [step, setStep] = useState<"start" | "trial">("start");
   const [schedulingStartDate, setSchedulingStartDate] = useState<Date | null>(
     null,
   );
-  const [isTrialModalOpen, setIsTrialModalOpen] = useState(false);
-  const [selectedTrialPlan, setSelectedTrialPlan] = useState<{
-    id: string;
-    title: string;
-    trialDurationMinutes: number;
-    trialPriceInPaise: number;
-    priceCurrency: string;
-  } | null>(null);
+  const [startMonth, setStartMonth] = useState<Date | null>(null);
   const [trialEligibility, setTrialEligibility] = useState<{
     isEligible: boolean;
     reason?: string;
@@ -112,20 +142,15 @@ export default function SubscriptionPricingToggle({
   // so duplicate-duration plans resolve to the exact one the user selected.
   const selectedPlanDetails = useMemo(() => {
     if (!selectedOption?.id) return null;
-    return consultantDetails?.subscriptionPlans?.find(
+    return consultantDetails?.mentorshipPlans?.find(
       (p: SubscriptionPlanDetails) => p.id === selectedOption.id,
     );
   }, [selectedOption, consultantDetails]);
 
-  // #1167 — the CTA names the price. `formatPrice` is not usable here: it takes
-  // INR paise and applies the viewer's FX rate, which would relabel a plan
-  // already denominated in another currency.
-  const trialCtaPrice = useMemo(() => {
-    const paise = selectedPlanDetails?.trialPriceInPaise ?? 0;
-    return paise > 0
-      ? formatCurrencyAmount(paise, selectedPlanDetails?.priceCurrency ?? "INR")
-      : "Free";
-  }, [selectedPlanDetails]);
+  // The trial button names the trial's price.
+  const trialPaise = selectedPlanDetails?.trialPricePaise ?? 0;
+  const trialCtaPrice =
+    trialPaise > 0 ? formatBuyerPriceLabel(trialPaise) : "Free";
 
   // Check trial eligibility when plan changes
   useEffect(() => {
@@ -141,40 +166,12 @@ export default function SubscriptionPricingToggle({
       setTrialEligibility((prev) => ({ ...prev, isLoading: true }));
 
       try {
-        // First get consultee profile
-        const profileResponse = await fetch(
-          `/api/profiles/consultee?userId=${session.user.id}`,
-        );
-        if (!profileResponse.ok) {
-          setTrialEligibility({
-            isEligible: false,
-            reason: "Could not verify profile",
-            isLoading: false,
-          });
-          return;
-        }
-        const { data: consulteeProfile } = await profileResponse.json();
-
-        if (!consulteeProfile?.id) {
-          setTrialEligibility({ isEligible: true, isLoading: false }); // No profile yet, eligible
-          return;
-        }
-
-        // Check eligibility
-        const eligibilityResponse = await fetch(
-          `/api/trials/check-eligibility?consulteeProfileId=${consulteeProfile.id}&consultantProfileId=${consultantDetails?.id}&subscriptionPlanId=${selectedPlanDetails.id}`,
-        );
-
-        if (eligibilityResponse.ok) {
-          const { data } = await eligibilityResponse.json();
-          setTrialEligibility({
-            isEligible: data.isEligible,
-            reason: data.reason,
-            isLoading: false,
-          });
-        } else {
-          setTrialEligibility({ isEligible: true, isLoading: false });
-        }
+        const eligibility = await readTrialEligibility(fetch, {
+          userId: session.user.id,
+          expertProfileId: consultantDetails.id,
+          mentorshipPlanId: selectedPlanDetails.id,
+        });
+        setTrialEligibility({ ...eligibility, isLoading: false });
       } catch (error) {
         Sentry.captureException(
           error instanceof Error ? error : new Error(String(error)),
@@ -190,31 +187,30 @@ export default function SubscriptionPricingToggle({
     session?.user?.id,
     selectedPlanDetails?.id,
     selectedPlanDetails?.trialEnabled,
-    consultantDetails?.id,
+    consultantDetails.id,
   ]);
 
-  // Auto-open trial modal when navigated with ?action=trial
+  const trialOpen =
+    selectedPlanDetails?.trialEnabled === true &&
+    trialEligibility.isEligible &&
+    !trialEligibility.isLoading;
+  const openTrialStep = useCallback(() => {
+    setStep("trial");
+    setIsDialogOpen(true);
+  }, []);
+
+  // ?action=trial opens the mentorship dialog on its trial step, once.
+  const [autoTrialHandled, setAutoTrialHandled] = useState(false);
   useEffect(() => {
-    if (
-      autoOpenTrial &&
-      selectedPlanDetails?.trialEnabled &&
-      trialEligibility.isEligible &&
-      !trialEligibility.isLoading
-    ) {
-      setSelectedTrialPlan({
-        id: selectedPlanDetails.id,
-        title: selectedPlanDetails.title,
-        trialDurationMinutes: selectedPlanDetails.trialDurationMinutes ?? 0,
-        trialPriceInPaise: selectedPlanDetails.trialPriceInPaise ?? 0,
-        priceCurrency: selectedPlanDetails.priceCurrency ?? "INR",
-      });
-      setIsTrialModalOpen(true);
-    }
-  }, [autoOpenTrial, selectedPlanDetails, trialEligibility]);
+    if (!autoOpenTrial || !trialOpen || autoTrialHandled) return;
+    setAutoTrialHandled(true);
+    openTrialStep();
+  }, [autoOpenTrial, trialOpen, autoTrialHandled, openTrialStep]);
 
   // #1766 — the buyer picks a START only; the window is the first cycle and
   // the server derives it again in the consultant's zone. Shown here in the
   // viewer's zone so the summary reads in their own calendar.
+  // The picked calendar day starts at midnight in the viewer's zone.
   const firstCycle = useMemo(() => {
     if (!schedulingStartDate || !selectedOption) return null;
     return firstCycleWindow(
@@ -222,33 +218,28 @@ export default function SubscriptionPricingToggle({
         sessionsPerWeek: selectedOption.sessionsPerWeek ?? 1,
         durationInMonths: selectedOption.durationInMonths ?? 1,
       },
-      schedulingStartDate,
+      dayRangeBounds(schedulingStartDate, schedulingStartDate, timezone).start,
       timezone,
     );
   }, [schedulingStartDate, selectedOption, timezone]);
 
-  const validatePeriod = useCallback(
-    (start: Date | null): { valid: boolean; message?: string } => {
-      if (!start) {
-        return { valid: false, message: "Please pick a start date" };
-      }
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      if (start < today) {
-        return { valid: false, message: "Start date cannot be in the past" };
-      }
-      return { valid: true };
-    },
-    [],
-  );
-
-  const validation = useMemo(
-    () => validatePeriod(schedulingStartDate),
-    [schedulingStartDate, validatePeriod],
-  );
+  // Today in the viewer's zone; the past is never offered.
+  const today = calendarDayOf(new Date(), timezone);
+  const todayKey = calendarDateKey(today);
+  const validation = useMemo((): { valid: boolean; message?: string } => {
+    if (!schedulingStartDate) {
+      return { valid: false, message: "Please pick a start date" };
+    }
+    if (calendarDateKey(schedulingStartDate) < todayKey) {
+      return { valid: false, message: "Start date cannot be in the past" };
+    }
+    return { valid: true };
+  }, [schedulingStartDate, todayKey]);
 
   const handleChoosePlan = () => {
-    setSchedulingStartDate(new Date());
+    setSchedulingStartDate(today);
+    setStartMonth(null);
+    setStep("start");
     setIsDialogOpen(true);
   };
 
@@ -269,7 +260,7 @@ export default function SubscriptionPricingToggle({
 
     // The end travels for the checkout URL's shape only; the server ignores it.
     handleSubscriptionBooking(selectedOption, {
-      startDate: schedulingStartDate,
+      startDate: firstCycle.start,
       endDate: firstCycle.end,
     });
 
@@ -279,23 +270,20 @@ export default function SubscriptionPricingToggle({
   if (subscriptionOptions.length === 0) {
     return (
       <div className="w-full p-8 text-center text-zinc-400">
-        <p>No subscription plans available at the moment.</p>
+        <p>No mentorship plans available at the moment.</p>
       </div>
     );
   }
 
-  if (
-    session?.user?.role &&
-    ["consultant", "staff"].includes(session.user.role.toLowerCase())
-  ) {
+  const bookingBlock = bookingBlockFor(session?.user, consultantDetails.id);
+  if (bookingBlock) {
+    const copy = BOOKING_BLOCK_COPY[bookingBlock];
     return (
       <div className="w-full p-8 text-center space-y-3">
         <h3 className="text-2xl font-medium tracking-tight text-zinc-300">
-          Consultee Access Required
+          {copy.title}
         </h3>
-        <p className="text-zinc-500">
-          To subscribe to services, please sign in with a consultee account.
-        </p>
+        <p className="text-zinc-500">{copy.body}</p>
       </div>
     );
   }
@@ -350,19 +338,15 @@ export default function SubscriptionPricingToggle({
               </div>
 
               <div className="flex items-end gap-2 my-5">
-                {/* #1396 — this is the headline price of a plan the server will
-                  charge, so it renders in the plan's own currency, exactly as
-                  the trial price above it does for the reason given at #1167.
-                  `formatPrice` took INR paise and applied the viewer's FX rate,
-                  which relabelled the plan and disagreed with the trial line
-                  two elements away. */}
                 <span className="text-5xl font-bold tracking-tight text-white">
-                  {formatCurrencyAmount(
-                    option.price,
-                    option.priceCurrency || "INR",
-                  )}
+                  {formatBuyerPrice(option.pricePaise)}
                 </span>
-                <span className="text-zinc-500 text-sm mb-1.5">/ month</span>
+                <span className="text-zinc-500 text-sm mb-1.5">
+                  for {planDurationText(option)}
+                  {noteFor(option.pricePaise)
+                    ? ` · ${noteFor(option.pricePaise)}`
+                    : ""}
+                </span>
               </div>
 
               {option.features && option.features.length > 0 && (
@@ -411,17 +395,7 @@ export default function SubscriptionPricingToggle({
                         });
                         return;
                       }
-                      setSelectedTrialPlan({
-                        id: selectedPlanDetails.id,
-                        title: selectedPlanDetails.title,
-                        trialDurationMinutes:
-                          selectedPlanDetails.trialDurationMinutes ?? 0,
-                        trialPriceInPaise:
-                          selectedPlanDetails.trialPriceInPaise ?? 0,
-                        priceCurrency:
-                          selectedPlanDetails.priceCurrency ?? "INR",
-                      });
-                      setIsTrialModalOpen(true);
+                      openTrialStep();
                     }}
                   >
                     <Gift className="w-4 h-4 mr-2" />
@@ -456,116 +430,172 @@ export default function SubscriptionPricingToggle({
                 <Button
                   className="w-full bg-white text-zinc-900 hover:bg-zinc-100 font-semibold rounded-xl h-12 text-sm tracking-wide transition-all duration-200 hover:shadow-[0_0_20px_rgba(255,255,255,0.15)]"
                   onClick={handleChoosePlan}
+                  disabled={buyBlocked}
                 >
-                  Subscribe
+                  {buyBlocked ? "Fully booked" : "Start mentorship"}
                 </Button>
+                {buyBlocked && (
+                  <p className="text-center text-xs text-zinc-400">
+                    This expert isn&apos;t taking new mentorship clients right
+                    now.
+                  </p>
+                )}
               </div>
             </motion.div>
           );
         })}
       </div>
 
-      {/* Start-date dialog (#1766) */}
-      <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-        <DialogContent className="sm:max-w-[550px] lg:max-w-[650px] max-h-[90vh] overflow-y-auto bg-zinc-900 text-white p-0 border border-zinc-800 rounded-2xl shadow-2xl z-[1002] scrollbar-hide">
-          <DialogHeader className="p-6 border-b border-zinc-800">
+      {/* The mentorship dialog: choose a start, or step on to a trial. */}
+      <Dialog
+        open={isDialogOpen}
+        onOpenChange={(open) => {
+          setIsDialogOpen(open);
+          if (!open) setStep("start");
+        }}
+      >
+        {/* Same shell as the consultation booking dialog: centred, inside a
+            gutter, header and button fixed, only the middle scrolls. */}
+        <DialogContent
+          className={`flex max-h-[min(calc(100dvh-1.5rem),52rem)] w-[calc(100vw-1.5rem)] flex-col gap-0 overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900 p-0 text-white shadow-2xl sm:rounded-2xl ${
+            step === "trial"
+              ? "sm:max-w-[640px] md:max-w-[880px] lg:max-w-[960px]"
+              : "sm:max-w-[550px] lg:max-w-[650px]"
+          }`}
+        >
+          <DialogHeader className="shrink-0 border-b border-zinc-800 p-4 pr-12 sm:p-6 sm:pr-14">
             <DialogTitle className="text-xl font-semibold">
-              When do you want to start?
+              {step === "trial"
+                ? `Book a trial with ${consultantDetails?.user?.name || "this expert"}`
+                : "When do you want to start?"}
             </DialogTitle>
             <DialogDescription className="text-zinc-400">
-              Your consultant schedules one cycle at a time; the first cycle
-              starts on the date you pick.
+              {step === "trial"
+                ? `Pick a time for a ${selectedPlanDetails?.trialDurationMinutes ?? 0}-minute trial.`
+                : "Your consultant schedules one cycle at a time; the first cycle starts on the date you pick."}
             </DialogDescription>
           </DialogHeader>
 
-          <div className="p-8 space-y-6">
-            {/* Start Date */}
-            <div className="space-y-2">
-              <label className="text-sm font-medium flex items-center gap-2 text-zinc-400">
-                <CalendarIcon className="h-4 w-4" />
-                Start Date
-              </label>
-              <input
-                type="date"
-                value={
-                  schedulingStartDate
-                    ? format(schedulingStartDate, "yyyy-MM-dd")
-                    : ""
+          {step === "trial" && selectedPlanDetails ? (
+            <DialogBody className="flex min-h-0 flex-col p-0">
+              <MentorshipTrialStep
+                expertProfileId={consultantDetails?.id || ""}
+                consultantName={consultantDetails?.user?.name || "this expert"}
+                mentorshipPlanId={selectedPlanDetails.id}
+                planTitle={selectedPlanDetails.title}
+                trialDurationMinutes={
+                  selectedPlanDetails.trialDurationMinutes ?? 0
                 }
-                onChange={(e) => {
-                  // Local midnight of the picked calendar day: `new Date("yyyy-MM-dd")`
-                  // is UTC midnight, a day early west of Greenwich.
-                  const [y, m, d] = e.target.value.split("-").map(Number);
-                  setSchedulingStartDate(
-                    e.target.value ? new Date(y, m - 1, d) : null,
-                  );
+                trialPricePaise={selectedPlanDetails.trialPricePaise ?? 0}
+                zone={timezone}
+                onBack={() => setStep("start")}
+                onDone={() => {
+                  setIsDialogOpen(false);
+                  setStep("start");
                 }}
-                min={format(new Date(), "yyyy-MM-dd")}
-                className="w-full px-5 py-3.5 bg-zinc-800/60 border-2 border-zinc-700/50 rounded-xl text-white text-base font-medium focus:outline-none focus:ring-2 focus:ring-zinc-500/50 focus:border-zinc-500 transition-all hover:border-zinc-600 cursor-pointer"
-                style={{ colorScheme: "dark" }}
               />
-            </div>
+            </DialogBody>
+          ) : (
+            <>
+              <DialogBody className="space-y-6 p-4 sm:p-8">
+                <div className="rounded-xl border border-zinc-700/50 bg-zinc-800/60 p-3 sm:p-5">
+                  <MonthGrid
+                    month={
+                      startMonth ??
+                      new Date(
+                        (schedulingStartDate ?? today).getFullYear(),
+                        (schedulingStartDate ?? today).getMonth(),
+                        1,
+                        12,
+                      )
+                    }
+                    onMonthChange={(month) =>
+                      setStartMonth(
+                        new Date(month.getFullYear(), month.getMonth(), 1, 12),
+                      )
+                    }
+                    selectedKey={
+                      schedulingStartDate
+                        ? calendarDateKey(schedulingStartDate)
+                        : null
+                    }
+                    onSelect={setSchedulingStartDate}
+                    today={today}
+                    isDisabled={(day) => calendarDateKey(day) < todayKey}
+                    canGoBack={
+                      calendarDateKey(
+                        startMonth ?? schedulingStartDate ?? today,
+                      ).slice(0, 7) > todayKey.slice(0, 7)
+                    }
+                    canGoForward
+                    theme="dark"
+                  />
+                </div>
 
-            {/* First-cycle summary */}
-            {schedulingStartDate && firstCycle && selectedOption && (
-              <div className="p-4 bg-zinc-800/50 rounded-xl border border-zinc-700/50">
-                <p className="text-sm text-zinc-500 mb-1">First cycle:</p>
-                <p className="text-white font-semibold text-lg">
-                  {format(firstCycle.start, "MMM dd, yyyy")} →{" "}
-                  {format(lastInstantBefore(firstCycle.end), "MMM dd, yyyy")}
-                </p>
-                <p className="text-sm text-zinc-500 mt-1">
-                  {selectedOption.sessionsPerWeek ?? 1} session
-                  {(selectedOption.sessionsPerWeek ?? 1) === 1 ? "" : "s"} per
-                  cycle · {selectedOption.totalSessions ?? "—"} in the plan
-                </p>
+                {/* First-cycle summary */}
+                {schedulingStartDate && firstCycle && selectedOption && (
+                  <div className="p-4 bg-zinc-800/50 rounded-xl border border-zinc-700/50">
+                    <p className="text-sm text-zinc-500 mb-1">First cycle:</p>
+                    <p className="text-white font-semibold text-lg">
+                      {formatInViewerZone(
+                        firstCycle.start,
+                        timezone,
+                        "MMM dd, yyyy",
+                      )}{" "}
+                      →{" "}
+                      {formatInViewerZone(
+                        lastInstantBefore(firstCycle.end),
+                        timezone,
+                        "MMM dd, yyyy",
+                      )}
+                    </p>
+                    <p className="text-sm text-zinc-500 mt-1">
+                      {selectedOption.sessionsPerWeek ?? 1} session
+                      {(selectedOption.sessionsPerWeek ?? 1) === 1
+                        ? ""
+                        : "s"}{" "}
+                      per cycle · {selectedOption.totalSessions ?? "—"} in the
+                      plan
+                    </p>
+                  </div>
+                )}
+
+                {!validation.valid && validation.message && (
+                  <div className="p-4 bg-red-500/10 border border-red-500/30 rounded-xl">
+                    <p className="text-sm text-red-400">{validation.message}</p>
+                  </div>
+                )}
+
+                <div className="p-4 bg-zinc-800/40 border border-zinc-700/50 rounded-xl">
+                  <p className="text-sm text-zinc-400">
+                    Times shown in {zoneDisplayLabel(new Date(), timezone)}
+                  </p>
+                </div>
+              </DialogBody>
+
+              <div className="shrink-0 bg-zinc-800/50 px-4 sm:px-6 py-4 flex flex-col-reverse gap-3 rounded-b-2xl border-t border-zinc-800 sm:flex-row sm:justify-end">
+                {trialOpen && (
+                  <Button
+                    variant="outline"
+                    onClick={() => setStep("trial")}
+                    className="w-full sm:w-auto border-zinc-700 bg-transparent text-zinc-200 hover:bg-zinc-800 hover:text-white"
+                  >
+                    <Gift aria-hidden="true" className="mr-2 h-4 w-4" />
+                    Book Trial ({trialCtaPrice})
+                  </Button>
+                )}
+                <Button
+                  onClick={handleContinueToCheckout}
+                  disabled={!validation.valid || buyBlocked}
+                  className="w-full sm:w-auto bg-white text-zinc-900 hover:bg-zinc-100 font-medium px-6"
+                >
+                  Continue to Checkout
+                </Button>
               </div>
-            )}
-
-            {/* Validation Message */}
-            {!validation.valid && validation.message && (
-              <div className="p-4 bg-red-500/10 border border-red-500/30 rounded-xl">
-                <p className="text-sm text-red-400">{validation.message}</p>
-              </div>
-            )}
-
-            {/* Timezone Info */}
-            <div className="p-4 bg-zinc-800/40 border border-zinc-700/50 rounded-xl">
-              <p className="text-sm text-zinc-400">
-                Times shown in {zoneDisplayLabel(new Date(), timezone)}
-              </p>
-            </div>
-          </div>
-
-          <div className="bg-zinc-800/50 px-6 py-4 flex justify-center gap-3 rounded-b-2xl border-t border-zinc-800">
-            <Button
-              onClick={handleContinueToCheckout}
-              disabled={!validation.valid}
-              className="bg-white text-zinc-900 hover:bg-zinc-100 font-medium px-6"
-            >
-              Continue to Checkout
-            </Button>
-          </div>
+            </>
+          )}
         </DialogContent>
       </Dialog>
-
-      {/* Trial Booking Modal */}
-      {selectedTrialPlan && (
-        <TrialBookingModal
-          isOpen={isTrialModalOpen}
-          onClose={() => {
-            setIsTrialModalOpen(false);
-            setSelectedTrialPlan(null);
-          }}
-          consultantProfileId={consultantDetails?.id || ""}
-          consultantName={consultantDetails?.user?.name || "Consultant"}
-          subscriptionPlanId={selectedTrialPlan.id}
-          planTitle={selectedTrialPlan.title}
-          trialDurationMinutes={selectedTrialPlan.trialDurationMinutes}
-          trialPriceInPaise={selectedTrialPlan.trialPriceInPaise}
-          trialCurrency={selectedTrialPlan.priceCurrency}
-        />
-      )}
     </Tabs>
   );
 }

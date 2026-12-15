@@ -5,6 +5,8 @@
  * re-driven by retry-auto-refunds.
  */
 import { z } from "zod";
+import type { PaymentStatus, Prisma } from "@prisma/client";
+import { gatewayPaymentMethod } from "@/lib/payments/webhooks/gateway-instrument";
 import * as Sentry from "@sentry/nextjs";
 import prisma, { type Tx } from "@/lib/prisma";
 import { refundBookingPayment } from "@/lib/payments/operations/booking-refund";
@@ -23,16 +25,19 @@ export const paiseNote = z
   .transform(Number)
   .pipe(z.number().int().nonnegative().safe());
 
+/** The GST regime the order was priced under; orders minted before the note carry none. */
+export const gstRegimeNote = z.enum(["REGISTERED", "UNREGISTERED"]);
+
 const chargeSplitSchema = z.object({
   originalAmountPaise: paiseNote,
   taxAmountPaise: paiseNote,
-  buyerCountry: z.string().length(2),
+  gstRegime: gstRegimeNote.optional(),
 });
 
 export interface StandaloneCharge {
   originalAmount: number;
   taxAmount: number;
-  buyerCountry: string | null;
+  gstRegime: z.infer<typeof gstRegimeNote> | null;
 }
 
 /**
@@ -54,28 +59,18 @@ export function resolveStandaloneCharge(
     return {
       originalAmount: parsed.data.originalAmountPaise,
       taxAmount: parsed.data.taxAmountPaise,
-      buyerCountry: parsed.data.buyerCountry.toUpperCase(),
+      gstRegime: parsed.data.gstRegime ?? null,
     };
   }
   Sentry.captureMessage(
     `[${rail}] order notes missing or invalid tax split: ${orderId}`,
     { level: "error", tags: { subsystem: "payments" } },
   );
-  return { originalAmount: chargedPaise, taxAmount: 0, buyerCountry: null };
-}
-
-const razorpayMethodSchema = z.string().regex(/^[a-z_]{1,32}$/);
-
-/**
- * Payment.paymentMethod for a gateway capture, from Razorpay's `method`.
- * "WALLET" means the organisation wallet, so a prepaid wallet is GATEWAY_WALLET.
- */
-export function gatewayPaymentMethod(method: string | undefined): string {
-  const parsed = razorpayMethodSchema.safeParse(method);
-  if (!parsed.success) return "CARD";
-  return parsed.data === "wallet"
-    ? "GATEWAY_WALLET"
-    : parsed.data.toUpperCase();
+  return {
+    originalAmount: chargedPaise,
+    taxAmount: 0,
+    gstRegime: null,
+  };
 }
 
 export const AUTO_REFUND_MARKERS = [
@@ -87,6 +82,32 @@ export const AUTO_REFUND_MARKERS = [
 export type CaptureOutcome =
   | { kind: "settled"; paymentId: string }
   | { kind: "refund"; paymentId: string; reason: string; marker: string };
+
+/** The order's Payment moved between the capture's read and its write. */
+export class OrderPaymentMovedError extends Error {
+  constructor(readonly paymentId: string) {
+    super(`order payment ${paymentId} changed status during its capture`);
+    this.name = "OrderPaymentMovedError";
+  }
+}
+
+/**
+ * Settles an order's pre-mint Payment by CAS on the status the capture read.
+ * A lost race throws, so the whole capture rolls back and the webhook's
+ * redelivery settles it from fresh state; nothing is written half-way.
+ */
+export async function settleOrderPayment(
+  tx: Tx,
+  orderPayment: { id: string; paymentStatus: PaymentStatus },
+  data: Omit<Prisma.PaymentUncheckedUpdateManyInput, "paymentStatus">,
+) {
+  const { count } = await tx.payment.updateMany({
+    where: { id: orderPayment.id, paymentStatus: orderPayment.paymentStatus },
+    data: { ...data, paymentStatus: "SUCCEEDED" },
+  });
+  if (count === 0) throw new OrderPaymentMovedError(orderPayment.id);
+  return tx.payment.findUniqueOrThrow({ where: { id: orderPayment.id } });
+}
 
 /** The leg trigger rejects a positive Payment without legs at commit. */
 export function cardLeg(amountPaise: number, paymentIntent: string) {
@@ -116,7 +137,7 @@ async function stageExistingCaptureRefund(
   existing: {
     id: string;
     description: string | null;
-    amount: number;
+    amountPaise: number;
     paymentStatus: string;
     gatewayPaymentId: string | null;
   },
@@ -143,9 +164,9 @@ async function stageExistingCaptureRefund(
     const claimed = await tx.payment.updateMany({
       where: { id: existing.id, paymentStatus: "PENDING" },
       data: {
-        amount: input.chargedPaise,
-        originalAmount: input.charge.originalAmount,
-        taxAmount: input.charge.taxAmount,
+        amountPaise: input.chargedPaise,
+        originalAmountPaise: input.charge.originalAmount,
+        taxAmountPaise: input.charge.taxAmount,
         paymentStatus: "SUCCEEDED",
         paymentMethod: gatewayPaymentMethod(input.method),
         gatewayPaymentId: input.gatewayPaymentId,
@@ -182,7 +203,7 @@ async function stageExistingCaptureRefund(
   }
   await postUnappliedReceipt(tx, {
     paymentId: existing.id,
-    capturedPaise: existing.amount,
+    capturedPaise: existing.amountPaise,
   });
   return {
     kind: "refund",
@@ -205,7 +226,7 @@ export async function stageCaptureRefund(
     select: {
       id: true,
       description: true,
-      amount: true,
+      amountPaise: true,
       paymentStatus: true,
       gatewayPaymentId: true,
     },
@@ -217,10 +238,10 @@ export async function stageCaptureRefund(
     data: {
       userId: input.buyerId,
       appointmentId: null,
-      amount: input.chargedPaise,
-      originalAmount: input.charge.originalAmount,
-      taxAmount: input.charge.taxAmount,
-      currency: "INR",
+      amountPaise: input.chargedPaise,
+      originalAmountPaise: input.charge.originalAmount,
+      taxAmountPaise: input.charge.taxAmount,
+      gstRegime: input.charge.gstRegime,
       paymentMethod: gatewayPaymentMethod(input.method),
       paymentIntent: input.paymentIntent,
       paymentGateway: "RAZORPAY",

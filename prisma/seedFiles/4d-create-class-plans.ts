@@ -16,7 +16,7 @@ export async function createClassPlans(consultants: UserWithProfiles[]) {
   console.log(`Creating class plans for ${consultants.length} consultants...`);
   for (let i = 0; i < consultants.length; i++) {
     const consultant = consultants[i];
-    if (!consultant.consultantProfile) {
+    if (!consultant.expertProfile) {
       console.warn(`Skipping consultant ${consultant.id} - no profile found`);
       continue;
     }
@@ -24,19 +24,17 @@ export async function createClassPlans(consultants: UserWithProfiles[]) {
       const topics = await prisma.topic.findMany({ take: 5 });
 
       // Create class plans with proper data structure
-      const classPlans = await Promise.all([
+      await Promise.all([
         prisma.classPlan.create({
           data: {
-            consultantProfileId: consultant.consultantProfile.id,
+            expertProfileId: consultant.expertProfile.id,
             title: "Beginner Class",
             description: pick(CLASS_DESCRIPTIONS, i),
-            priceCurrency: "INR",
             durationInMonths: 1,
-            price: faker.number.int({ min: 1990000, max: 3990000 }), // ₹19900-₹39900 in paise
+            pricePaise: faker.number.int({ min: 1990000, max: 3990000 }), // ₹19900-₹39900 in paise
             sessionsPerWeek: 1,
             sessionDurationInHours: 1.0,
             totalSessions: 4, // 1 × 1 × 4
-            totalHours: 4.0, // 4 × 1.0
             emailSupport: PlanEmailSupport.GENERAL,
             maxParticipants: faker.number.int({ min: 5, max: 15 }),
             language: faker.helpers.arrayElement([
@@ -47,7 +45,7 @@ export async function createClassPlans(consultants: UserWithProfiles[]) {
               "Chinese",
             ]),
             level: PlanLevel.BEGINNER,
-            prerequisites: "None",
+            prerequisites: null,
             materialProvided: "Slides, worked examples and the cohort repo",
             learningOutcomes: faker.helpers.arrayElements(
               [
@@ -66,7 +64,9 @@ export async function createClassPlans(consultants: UserWithProfiles[]) {
             subtitle: pick(PLAN_SUBTITLES, i + 1),
             targetAudience: pick(TARGET_AUDIENCE_POOL, i + 1),
             whatsIncluded: pick(WHATS_INCLUDED_POOL, i + 1),
-            faqs: { create: pick(FAQ_POOL, i + 1).map((f, o) => ({ ...f, order: o })) },
+            faqs: {
+              create: pick(FAQ_POOL, i + 1).map((f, o) => ({ ...f, order: o })),
+            },
             classContents: {
               create: CLASS_CURRICULUM.map((item, index) => ({
                 ...item,
@@ -78,16 +78,14 @@ export async function createClassPlans(consultants: UserWithProfiles[]) {
         }),
         prisma.classPlan.create({
           data: {
-            consultantProfileId: consultant.consultantProfile.id,
+            expertProfileId: consultant.expertProfile.id,
             title: "Intermediate Class",
             description: pick(CLASS_DESCRIPTIONS, i),
-            priceCurrency: "INR",
             durationInMonths: 3,
-            price: faker.number.int({ min: 3490000, max: 6990000 }), // ₹34900-₹69900 in paise
+            pricePaise: faker.number.int({ min: 3490000, max: 6990000 }), // ₹34900-₹69900 in paise
             sessionsPerWeek: 2,
             sessionDurationInHours: 1.5,
             totalSessions: 24, // 2 × 3 × 4
-            totalHours: 36.0, // 24 × 1.5
             emailSupport: PlanEmailSupport.PRIORITY,
             maxParticipants: faker.number.int({ min: 5, max: 12 }),
             language: faker.helpers.arrayElement([
@@ -117,7 +115,9 @@ export async function createClassPlans(consultants: UserWithProfiles[]) {
             subtitle: pick(PLAN_SUBTITLES, i + 2),
             targetAudience: pick(TARGET_AUDIENCE_POOL, i + 2),
             whatsIncluded: pick(WHATS_INCLUDED_POOL, i + 2),
-            faqs: { create: pick(FAQ_POOL, i + 2).map((f, o) => ({ ...f, order: o })) },
+            faqs: {
+              create: pick(FAQ_POOL, i + 2).map((f, o) => ({ ...f, order: o })),
+            },
             classContents: {
               create: CLASS_CURRICULUM.map((item, index) => ({
                 ...item,
@@ -129,16 +129,14 @@ export async function createClassPlans(consultants: UserWithProfiles[]) {
         }),
         prisma.classPlan.create({
           data: {
-            consultantProfileId: consultant.consultantProfile.id,
+            expertProfileId: consultant.expertProfile.id,
             title: "Advanced Class",
             description: pick(CLASS_DESCRIPTIONS, i),
-            priceCurrency: "INR",
             durationInMonths: 6,
-            price: faker.number.int({ min: 4990000, max: 9990000 }), // ₹49900-₹99900 in paise
+            pricePaise: faker.number.int({ min: 4990000, max: 9990000 }), // ₹49900-₹99900 in paise
             sessionsPerWeek: 3,
             sessionDurationInHours: 2.0,
             totalSessions: 72, // 3 × 6 × 4
-            totalHours: 144.0, // 72 × 2.0
             emailSupport: PlanEmailSupport.DEDICATED,
             maxParticipants: faker.number.int({ min: 3, max: 10 }),
             language: faker.helpers.arrayElement([
@@ -168,7 +166,9 @@ export async function createClassPlans(consultants: UserWithProfiles[]) {
             subtitle: pick(PLAN_SUBTITLES, i + 3),
             targetAudience: pick(TARGET_AUDIENCE_POOL, i + 3),
             whatsIncluded: pick(WHATS_INCLUDED_POOL, i + 3),
-            faqs: { create: pick(FAQ_POOL, i + 3).map((f, o) => ({ ...f, order: o })) },
+            faqs: {
+              create: pick(FAQ_POOL, i + 3).map((f, o) => ({ ...f, order: o })),
+            },
             classContents: {
               create: CLASS_CURRICULUM.map((item, index) => ({
                 ...item,

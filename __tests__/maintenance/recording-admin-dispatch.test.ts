@@ -9,12 +9,12 @@ jest.mock("@sentry/nextjs", () => ({
 jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
 
 import { NextRequest, NextResponse } from "next/server";
-import * as zod from "zod";
 
 const dispatch = jest.fn();
 const audit = jest.fn().mockResolvedValue({ id: "audit" });
 const authorize = jest.fn();
 const maintenance = jest.fn();
+const windowPhase = jest.fn();
 const guard = jest.fn();
 const after = jest.fn();
 const create = jest.fn();
@@ -41,15 +41,13 @@ beforeAll(async () => {
   const dependencies = new Map<string, unknown>([
     ["@/lib/prisma", { __esModule: true, default: db }],
     ["@/lib/auth-helpers", { requireBackofficeSurface: authorize }],
-    [
-      "@/lib/backoffice/ops-action-log",
-      { recordOpsAction: audit, opsReasonSchema: zod.z.string().min(5) },
-    ],
+    ["@/lib/backoffice/ops-action-log", { recordOpsAction: audit }],
     ["@/lib/maintenance-edge", { getMaintenanceState: maintenance }],
     [
       "@/lib/maintenance-cron",
       {
         assertNotInMaintenance: guard,
+        readMaintenancePhase: windowPhase,
         MaintenanceActiveError: class extends Error {},
         MaintenanceUnavailableError: class extends Error {},
       },
@@ -90,6 +88,7 @@ beforeEach(() => {
     session: { user: { id: "admin", role: "ADMIN", name: "Admin" } },
   });
   maintenance.mockResolvedValue({ phase: "OFF" });
+  windowPhase.mockResolvedValue("OFF");
   guard.mockResolvedValue(undefined);
   dispatch.mockResolvedValue({ accepted: true, job: "transfer-recordings" });
 });
@@ -239,7 +238,7 @@ it("does not dispatch when authentication or maintenance refuses the request", a
     error: NextResponse.json({}, { status: 403 }),
   });
   expect((await post(request())).status).toBe(403);
-  maintenance.mockResolvedValueOnce({ phase: "OFFLINE" });
+  windowPhase.mockResolvedValueOnce("OFFLINE");
   expect((await post(request())).status).toBe(503);
   expect(dispatch).not.toHaveBeenCalled();
   expect(audit).not.toHaveBeenCalled();
@@ -270,9 +269,9 @@ it("repeats a windowed job's latest due window and refuses when none has come du
 });
 
 it.each([
-  ["partial", 207, "PARTIAL"],
-  ["attention", 207, "SUCCEEDED"],
-  ["held", 409, "HELD"],
+  ["PARTIAL", 207, "PARTIAL"],
+  ["ATTENTION", 207, "SUCCEEDED"],
+  ["HELD", 409, "HELD"],
 ])("audits a %s run as %s", async (runOutcome, httpStatus, auditStatus) => {
   const handlers = registry.getCleanupJobHandlers("reconcile-refunds");
   if (!handlers) throw new Error("reconcile-refunds is not registered");
@@ -295,4 +294,34 @@ it.each([
       after: { status: auditStatus, httpStatus },
     }),
   );
+});
+
+describe("the maintenance pre-check reads the Postgres-backed phase before persisting a run", () => {
+  beforeEach(() => {
+    // The edge mirror is unreadable and its last good phase was OFF.
+    maintenance.mockResolvedValue({ phase: "OFF", unreadable: true });
+    findOpen.mockResolvedValue(null);
+    findByKey.mockResolvedValue(null);
+    create.mockImplementation(created);
+  });
+
+  it("refuses a deferred financial run during OFFLINE without creating the request", async () => {
+    windowPhase.mockResolvedValue("OFFLINE");
+
+    const response = await post(request("process-payouts", KEY_A));
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ phase: "OFFLINE" });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("refuses when the phase cannot be read at all", async () => {
+    windowPhase.mockResolvedValue(null);
+
+    const response = await post(request("process-payouts", KEY_B));
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      code: "MAINTENANCE_STATE_UNREADABLE",
+    });
+    expect(create).not.toHaveBeenCalled();
+  });
 });

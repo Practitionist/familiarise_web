@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/card";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import type { Tone } from "@/lib/ui/tone";
+import { OperatorTime } from "@/lib/time/operator-time";
 
 /** Polled only while a request is still REQUESTED or CLAIMED. */
 const POLL_MS = 5_000;
@@ -40,10 +41,15 @@ const REQUEST_STATUS: Record<RequestStatus, { label: string; tone: Tone }> = {
   FAILED: { label: "Failed", tone: "critical" },
 };
 
-/** Admin runs that answer before they finish; the ticker retries a lost one within the hour. */
+/** Admin runs that answer before they finish; a lost one is retried within the hour. */
 export function AdminRunRequests({
   refreshKey,
-}: Readonly<{ refreshKey: number }>) {
+  jobTitles,
+}: Readonly<{
+  refreshKey: number;
+  /** Each registry slug's title, so a request names its job in words. */
+  jobTitles: Readonly<Record<string, string>>;
+}>) {
   const [requests, setRequests] = useState<RunRequest[]>([]);
 
   const load = useCallback(async () => {
@@ -90,15 +96,12 @@ export function AdminRunRequests({
               className="flex flex-col gap-1 p-3 rounded-lg border border-border sm:flex-row sm:items-center sm:justify-between"
             >
               <div className="min-w-0">
-                <p className="font-medium text-sm truncate">{request.job}</p>
+                <p className="font-medium text-sm truncate">
+                  {jobTitles[request.job] ?? request.job}
+                </p>
                 <p className="text-xs text-muted-foreground">
-                  {new Date(request.createdAt).toLocaleString("en-IN", {
-                    day: "numeric",
-                    month: "short",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}{" "}
-                  • attempts: {request.attempts}
+                  <OperatorTime value={request.createdAt} /> • attempts:{" "}
+                  {request.attempts}
                   {request.lastError ? ` • ${request.lastError}` : ""}
                 </p>
               </div>

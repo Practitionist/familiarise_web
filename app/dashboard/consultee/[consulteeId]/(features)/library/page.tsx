@@ -15,7 +15,7 @@ export default async function ConsulteeLibraryRoute({
   // An inspecting operator reads the profile owner's purchases, not their own.
   const buyerId = access.isInspecting
     ? ((
-        await prisma.consulteeProfile.findUnique({
+        await prisma.learnerProfile.findUnique({
           where: { id: consulteeId },
           select: { userId: true },
         })

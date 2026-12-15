@@ -18,6 +18,9 @@ import {
   Video,
 } from "lucide-react";
 import { MAX_GROUP_SESSION_PARTICIPANTS } from "@/lib/events/capacity";
+import { newExpertHoldCopy } from "@/lib/dashboard/hold-copy";
+import { PAYOUT_CONSTANTS } from "@/lib/payments/payouts/constants";
+import { TRIAL_DURATION_MINUTES } from "@/schemas/trial-length";
 import type { FieldSpec, OfferingManifest, SectionSpec } from "./manifest";
 
 /** Identity and framing. Identical for all four types. */
@@ -183,15 +186,19 @@ const supportLevelField = {
  * blocks (Sonar flags the copy past 30 lines), so the common fields live
  * here once: span varies, so these are factories, not consts.
  */
-const priceField = (span: 2 | 3): FieldSpec => ({
+const priceField = (span: 2 | 3, payNote?: string): FieldSpec => ({
   name: "price",
   kind: "price",
   label: "Price (₹)",
-  currencyName: "priceCurrency",
-  description: "Use ₹0 for a free offering.",
+  description: payNote
+    ? `Use ₹0 for a free offering. ${payNote}`
+    : "Use ₹0 for a free offering.",
   required: true,
   span,
 });
+
+/** When a subscription's expert is paid: the subscription hold, and the new-expert days on top. */
+const SUBSCRIPTION_PAY_NOTE = `You're paid for each week after its sessions are delivered and a ${PAYOUT_CONSTANTS.HOLD_PERIOD_HOURS.MENTORSHIP / 24}-day hold, in the Tuesday payout after that. ${newExpertHoldCopy()}`;
 
 const durationHoursField = (span: 2 | 3): FieldSpec => ({
   name: "durationInHours",
@@ -247,6 +254,29 @@ const maxParticipantsField: FieldSpec = {
   required: true,
   span: 2,
 };
+
+/** The sold-out "Notify me" list: on by default, capped at the room's ceiling. */
+const waitlistFields: FieldSpec[] = [
+  {
+    name: "waitlistEnabled",
+    kind: "switch",
+    label: "Take a waitlist when sold out",
+    description:
+      "Learners can ask to be notified. When a seat frees, everyone waiting hears at once and the first to pay gets it.",
+    span: 3,
+  },
+  {
+    name: "waitlistMax",
+    kind: "number",
+    label: "Waitlist size",
+    min: 1,
+    max: MAX_GROUP_SESSION_PARTICIPANTS,
+    step: 1,
+    description: `Leave empty for up to ${MAX_GROUP_SESSION_PARTICIPANTS} people.`,
+    span: 3,
+    shownWhen: "waitlistEnabled",
+  },
+];
 
 /**
  * Subscription has no 30-minute-step refine on this column (ClassPlan does,
@@ -315,21 +345,19 @@ const trialSection: SectionSpec = {
       name: "trialEnabled",
       kind: "switch",
       label: "Offer a trial session",
-      description: "Trial requests arrive in Requests, under Trials.",
+      description:
+        "Learners pick a time from your open hours; the trial then shows in Appointments.",
       span: 6,
     },
     {
       name: "trialDurationMinutes",
-      kind: "number",
-      label: "Trial length (minutes)",
-      min: 15,
-      max: 120,
-      step: 15,
-      description: "From 15 to 120 minutes.",
+      kind: "minutesChoice",
+      label: "Trial length",
+      minuteChoices: TRIAL_DURATION_MINUTES,
       span: 3,
     },
     {
-      name: "trialPriceInPaise",
+      name: "trialPrice",
       kind: "number",
       label: "Trial price (₹)",
       min: 0,
@@ -373,7 +401,7 @@ export const SUBSCRIPTION_MANIFEST: OfferingManifest = {
       title: "Pricing & cadence",
       icon: IndianRupee,
       fields: [
-        priceField(2),
+        priceField(2, SUBSCRIPTION_PAY_NOTE),
         sessionsPerWeekField,
         sessionDurationField("Hours per session, from 30 minutes to 4 hours."),
         planLengthField,
@@ -390,7 +418,7 @@ export const SUBSCRIPTION_MANIFEST: OfferingManifest = {
       icon: CalendarRange,
       fields: [],
       slot: "roadmap",
-      slotFields: ["subscriptionContents"],
+      slotFields: ["mentorshipContents"],
     },
     materialsSection,
     faqSection,
@@ -406,7 +434,12 @@ export const WEBINAR_MANIFEST: OfferingManifest = {
       id: "pricing",
       title: "Pricing & capacity",
       icon: IndianRupee,
-      fields: [priceField(2), durationHoursField(2), maxParticipantsField],
+      fields: [
+        priceField(2),
+        durationHoursField(2),
+        maxParticipantsField,
+        ...waitlistFields,
+      ],
     },
     contentSection("webinar"),
     extrasSection(true, [
@@ -430,11 +463,13 @@ export const WEBINAR_MANIFEST: OfferingManifest = {
           // Required to publish. The old create path let an unparseable value
           // through and silently produced a webinar with no session at all.
           name: "scheduledAt",
-          kind: "date",
+          kind: "sessionTime",
+          durationName: "durationInHours",
           label: "Scheduled for",
-          description: "Required before publishing.",
+          description:
+            "Required before publishing. Pick a time on your own calendar; it must be on the half hour and at least an hour away.",
           required: true,
-          span: 3,
+          span: 6,
         },
       ],
     },
@@ -462,6 +497,7 @@ export const CLASS_MANIFEST: OfferingManifest = {
         // was a one-hour-session class regardless of what its plan said.
         sessionDurationField("Hours per session, in 30-minute steps, up to 4."),
         supportLevelField,
+        ...waitlistFields,
       ],
     },
     contentSection("class"),
@@ -469,19 +505,18 @@ export const CLASS_MANIFEST: OfferingManifest = {
     {
       id: "sessions",
       title: "Sessions",
-      description:
-        "Pick a start date; sessions are generated from the cadence above.",
+      description: "Pick the first session; the rest follow the cadence above.",
       icon: CalendarRange,
       fields: [
         {
-          // Was plain useState outside the form, with a hand-rolled error
-          // message and a manual guard, so nothing validated it.
           name: "schedulingStartDate",
-          kind: "date",
-          label: "Start date",
-          description: "Required before publishing.",
+          kind: "sessionTime",
+          durationName: "sessionDurationInHours",
+          label: "First session",
+          description:
+            "Required before publishing. Pick a time on your own calendar; it must be on the half hour and at least an hour away.",
           required: true,
-          span: 3,
+          span: 6,
         },
         {
           // #1819 — empty keeps enrolment closing when session 1 starts.
@@ -547,9 +582,11 @@ export const DIGITAL_PRODUCT_MANIFEST: OfferingManifest = {
         },
         {
           name: "description",
-          kind: "textarea",
+          kind: "markdown",
           label: "Description",
           placeholder: "What is inside, who it is for and how to use it.",
+          description:
+            "Select text and press a button to format it. Buyers see bold, italics, headings, lists and links.",
           required: true,
           span: 6,
         },
@@ -567,15 +604,15 @@ export const DIGITAL_PRODUCT_MANIFEST: OfferingManifest = {
             { value: "ARCHIVE", label: "ZIP bundle" },
             { value: "IMAGE", label: "Images" },
             { value: "AUDIO", label: "Audio" },
+            { value: "VIDEO", label: "Video" },
           ],
         },
         {
           name: "price",
           kind: "price",
           label: "Price (₹)",
-          currencyName: "priceCurrency",
           description:
-            "Use ₹0 to give it away; buyers still sign in to claim it.",
+            "Use ₹0 to give it away; buyers still sign in to claim it. After you lower the price of a product that has been on sale for 30 days, buyers see the earlier price struck through for 30 days.",
           required: true,
           span: 3,
         },

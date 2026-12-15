@@ -60,7 +60,7 @@ const DAY = 24 * 60 * 60 * 1000;
 const person = (id: string) => ({
   id: `p-${id}`,
   userId: id,
-  user: { name: id },
+  user: { name: id, erasedAt: null },
 });
 
 /** A consultation between learner `l` and expert `e`. */
@@ -77,10 +77,10 @@ function booking(status: string, sessionEndsInDays = 3) {
       requestedBy: person("l"),
       consultationPlan: {
         title: "Mock interview",
-        consultantProfile: person("e"),
+        expertProfile: person("e"),
       },
     },
-    subscription: null,
+    mentorship: null,
     trial: null,
     occurrences: [{ startsAt: new Date(endsAt.getTime() - 3600_000), endsAt }],
     statusHistory: [],
@@ -100,7 +100,7 @@ beforeEach(() => {
 describe("one party resolver", () => {
   it("resolves learner and expert, and nobody else", async () => {
     (prisma.appointment.findFirst as jest.Mock).mockResolvedValue(
-      booking("SCHEDULED"),
+      booking("APPROVED"),
     );
     expect((await resolveDocumentParty(prisma, "apt-1", "l"))?.role).toBe(
       "learner",
@@ -112,7 +112,7 @@ describe("one party resolver", () => {
       .where;
     expect(where).toMatchObject({ id: "apt-1", deletedAt: null });
     expect(where.OR).toContainEqual({
-      trial: { consulteeProfile: { userId: "l" } },
+      trial: { learnerProfile: { userId: "l" } },
     });
   });
 });
@@ -121,7 +121,7 @@ describe("upload commit", () => {
   it("replays a committed upload with 200 and no second notification", async () => {
     signedIn("l");
     (prisma.appointment.findFirst as jest.Mock).mockResolvedValue(
-      booking("SCHEDULED"),
+      booking("APPROVED"),
     );
     (prisma.appointmentDocument.findFirst as jest.Mock).mockResolvedValue({
       id: "doc-1",
@@ -133,7 +133,8 @@ describe("upload commit", () => {
       new Request("http://localhost/x", {
         method: "POST",
         body: JSON.stringify({
-          storagePath: "appointments/apt-1/consultee-p-l/a.pdf",
+          storagePath:
+            "appointments/apt-1/consultee-p-l/11111111-2222-4333-8444-555555555555.pdf",
           originalName: "a.pdf",
           mimeType: "application/pdf",
           fileSize: 1000,
@@ -159,7 +160,7 @@ describe("download", () => {
       originalName: "a.pdf",
       mimeType: "application/pdf",
       isStorageMissing: false,
-      uploadedByRole: "CONSULTEE",
+      uploadedByRole: "LEARNER",
     });
     (prisma.appointment.findFirst as jest.Mock).mockResolvedValue(
       booking("CANCELLED"),
@@ -192,7 +193,7 @@ describe("download", () => {
       originalName: "a.pdf",
       mimeType: "application/pdf",
       isStorageMissing: false,
-      uploadedByRole: "CONSULTEE",
+      uploadedByRole: "LEARNER",
     });
     (prisma.appointment.findFirst as jest.Mock).mockResolvedValue(null);
     const res = await downloadDocument(
@@ -208,7 +209,7 @@ describe("DELETE binds the action to the caller's side", () => {
   it("lets an expert delete only a file they shared", async () => {
     signedIn("e");
     (prisma.appointment.findFirst as jest.Mock).mockResolvedValue(
-      booking("SCHEDULED"),
+      booking("APPROVED"),
     );
     (prisma.appointmentDocument.updateMany as jest.Mock).mockResolvedValue({
       count: 0,
@@ -222,13 +223,13 @@ describe("DELETE binds the action to the caller's side", () => {
     expect(
       (prisma.appointmentDocument.updateMany as jest.Mock).mock.calls[0][0]
         .where,
-    ).toMatchObject({ uploadedByRole: "CONSULTANT", rootDocumentId: null });
+    ).toMatchObject({ uploadedByRole: "EXPERT", rootDocumentId: null });
   });
 
   it("lets a learner withdraw only the latest pending version", async () => {
     signedIn("l");
     (prisma.appointment.findFirst as jest.Mock).mockResolvedValue(
-      booking("SCHEDULED"),
+      booking("APPROVED"),
     );
     (prisma.appointmentDocument.findFirst as jest.Mock).mockResolvedValue({
       rootDocumentId: "root-1",
@@ -245,7 +246,7 @@ describe("DELETE binds the action to the caller's side", () => {
     const { where, data } = (prisma.appointmentDocument.updateMany as jest.Mock)
       .mock.calls[0][0];
     expect(where).toMatchObject({
-      uploadedByRole: "CONSULTEE",
+      uploadedByRole: "LEARNER",
       reviewStatus: "PENDING",
       rootDocument: {
         is: {
@@ -283,7 +284,7 @@ describe("review", () => {
   it("is refused for the learner", async () => {
     signedIn("l");
     (prisma.appointment.findFirst as jest.Mock).mockResolvedValue(
-      booking("SCHEDULED"),
+      booking("APPROVED"),
     );
     const res = await post({ reviewStatus: "APPROVED" });
     expect(res.status).toBe(403);
@@ -292,7 +293,7 @@ describe("review", () => {
   it("answers SUPERSEDED when the learner uploaded a newer version", async () => {
     signedIn("e");
     (prisma.appointment.findFirst as jest.Mock).mockResolvedValue(
-      booking("SCHEDULED"),
+      booking("APPROVED"),
     );
     (prisma.appointmentDocument.findFirst as jest.Mock).mockImplementation(
       async ({ where }: { where: { reviewStatus?: string } }) =>
@@ -316,7 +317,7 @@ describe("review", () => {
   it("answers a retried approval as the first write did, without a second write", async () => {
     signedIn("e");
     (prisma.appointment.findFirst as jest.Mock).mockResolvedValue(
-      booking("SCHEDULED"),
+      booking("APPROVED"),
     );
     (prisma.appointmentDocument.findFirst as jest.Mock).mockResolvedValue({
       id: "doc-1",
@@ -339,7 +340,7 @@ describe("review", () => {
   it("answers SUPERSEDED to a retried approval once the learner uploaded a newer version", async () => {
     signedIn("e");
     (prisma.appointment.findFirst as jest.Mock).mockResolvedValue(
-      booking("SCHEDULED"),
+      booking("APPROVED"),
     );
     (prisma.appointmentDocument.findFirst as jest.Mock).mockResolvedValue({
       id: "doc-1",
@@ -359,7 +360,7 @@ describe("review", () => {
   it("replays a committed reply without re-verifying storage", async () => {
     signedIn("e");
     (prisma.appointment.findFirst as jest.Mock).mockResolvedValue(
-      booking("SCHEDULED"),
+      booking("APPROVED"),
     );
     (prisma.appointmentDocument.findFirst as jest.Mock)
       .mockResolvedValueOnce({ id: "reply-1" })
@@ -379,7 +380,8 @@ describe("review", () => {
 
     const res = await post({
       reply: {
-        storagePath: "appointments/apt-1/consultant-p-e/reply.pdf",
+        storagePath:
+          "appointments/apt-1/consultant-p-e/22222222-2222-4333-8444-555555555555.pdf",
         originalName: "reply.pdf",
         mimeType: "application/pdf",
         fileSize: 1000,
@@ -398,7 +400,7 @@ describe("review", () => {
   it("writes the status with the prior status in the WHERE", async () => {
     signedIn("e");
     (prisma.appointment.findFirst as jest.Mock).mockResolvedValue(
-      booking("SCHEDULED"),
+      booking("APPROVED"),
     );
     (prisma.appointmentDocument.findFirst as jest.Mock).mockResolvedValue({
       id: "doc-1",

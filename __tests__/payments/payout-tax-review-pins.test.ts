@@ -6,7 +6,13 @@
  * recovery in the same transaction, and commercial credit notes stay out of
  * the GSTR-1 register.
  */
-const mockPostLedgerTxn = jest.fn();
+const mockPostLedgerTxn = jest
+  .fn()
+  .mockResolvedValue({ transactionId: "txn", created: true });
+jest.mock("@/lib/payments/payouts/clawback-notifications", () => ({
+  stageClawbackNotice: jest.fn(),
+  stageRaisedClawback: jest.fn(),
+}));
 jest.mock("../../lib/payments/ledger/post", () => ({
   __esModule: true,
   postLedgerTxn: (...a: unknown[]) => mockPostLedgerTxn(...a),
@@ -54,7 +60,7 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (_name: string, _opts: unknown, fn: () => unknown) => fn(),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 jest.mock("../../lib/payments/billing/consumer-invoice", () => ({
   mintConsumerInvoice: jest.fn(),
@@ -64,7 +70,7 @@ jest.mock("../../lib/storage/private-finance-object", () => ({
 }));
 
 import { RefundStatus } from "@prisma/client";
-import { REFUND_GATED_PAYMENT_WHERE } from "@/lib/payments/payouts/shared-lifecycle";
+import { MONEY_OWED_PAYMENT } from "@/scripts/earnings/release-earnings";
 import { releaseClawbackRecovery } from "@/lib/payments/payouts/clawback-recovery";
 import { runGstOutwardRegisterExport } from "@/jobs/compliance/gst-outward-register-export";
 import { txDouble } from "../fixtures/tx-double";
@@ -76,7 +82,7 @@ beforeEach(() => {
 });
 
 it("gates both payout rails on cash refunds only, never a credit restoration", () => {
-  const some = REFUND_GATED_PAYMENT_WHERE.refunds.some;
+  const some = MONEY_OWED_PAYMENT.refundInFlight.refunds.some;
   expect(some.amountPaise).toEqual({ gt: 0 });
   expect(some.status.notIn).toEqual([
     RefundStatus.FAILED,
@@ -95,7 +101,7 @@ it("re-opens the recovery of a failed payout once, mirroring its journal", async
         account: {
           kind: "ORG_PAYABLE",
           organizationId: "org_1",
-          consultantProfileId: null,
+          expertProfileId: null,
         },
       },
       {
@@ -104,7 +110,7 @@ it("re-opens the recovery of a failed payout once, mirroring its journal", async
         account: {
           kind: "CASH",
           organizationId: null,
-          consultantProfileId: null,
+          expertProfileId: null,
         },
       },
     ],
@@ -124,7 +130,7 @@ it("re-opens the recovery of a failed payout once, mirroring its journal", async
         account: {
           kind: "ORG_PAYABLE",
           organizationId: "org_1",
-          consultantProfileId: null,
+          expertProfileId: null,
         },
         direction: "CREDIT",
         amountPaise: 40_000,
@@ -133,7 +139,7 @@ it("re-opens the recovery of a failed payout once, mirroring its journal", async
         account: {
           kind: "CASH",
           organizationId: null,
-          consultantProfileId: null,
+          expertProfileId: null,
         },
         direction: "DEBIT",
         amountPaise: 40_000,

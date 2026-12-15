@@ -42,7 +42,7 @@ export async function POST(
   }
 
   const userId = access.session.user.id;
-  const realMember = await prisma.membership.findUnique({
+  const realMember = await prisma.orgMembership.findUnique({
     where: {
       userId_organizationId: {
         userId,
@@ -67,7 +67,7 @@ export async function POST(
       memberId: realMember.id,
       actor: {
         kind: "self",
-        membershipId: realMember.id,
+        orgMembershipId: realMember.id,
         role: realMember.role,
       },
       actorUserId: userId,

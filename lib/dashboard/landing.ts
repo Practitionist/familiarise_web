@@ -1,3 +1,4 @@
+import { personaHomeHref, personasOf } from "@/lib/auth/personas";
 import { backofficeLandingHref as treeLandingHref } from "@/lib/backoffice/capability";
 import { resolvePersonalDashboardHref } from "@/lib/labels/personal-dashboard";
 import {
@@ -14,8 +15,8 @@ export interface LandingUser {
   role: string | null | undefined;
   staffProfileId?: string | null;
   orgWorkspaceProfileId?: string | null;
-  consultantProfileId?: string | null;
-  consulteeProfileId?: string | null;
+  expertProfileId?: string | null;
+  learnerProfileId?: string | null;
   /** The session's ACTIVE memberships of ACTIVE orgs. */
   organizationMemberships?: readonly FallbackOrgCandidate[] | null;
 }
@@ -38,7 +39,7 @@ export function resolveDashboardLanding(
   }
   const memberships = user.organizationMemberships ?? [];
 
-  if (user.role === "ORG_WORKSPACE") {
+  if (user.role === "ORG_OPERATOR") {
     // The workspace's default org wins, but only while the user is still an
     // ACTIVE member of it — a stale setting must not strand them on a 403.
     const preferred = options.workspaceLandingOrgId;
@@ -51,17 +52,13 @@ export function resolveDashboardLanding(
       : "/dashboard/organization";
   }
 
-  // Consumer identities: the onboarding role's home, then any personal facet,
-  // then the highest-ranked org (deterministic across logins).
-  let roleHome: string | null = null;
-  if (user.role === "CONSULTEE" && user.consulteeProfileId) {
-    roleHome = `/dashboard/consultee/${user.consulteeProfileId}/home`;
-  } else if (user.role === "CONSULTANT" && user.consultantProfileId) {
-    roleHome = `/dashboard/consultant/${user.consultantProfileId}/home`;
-  }
+  // Personal accounts: the first persona's home (expert before learner), then
+  // any personal facet, then the highest-ranked org (deterministic across logins).
+  const [persona] = personasOf(user);
+  const personaHome = persona ? personaHomeHref(persona, user) : null;
   const firstOrg = selectFallbackOrgMembership(memberships)?.organizationId;
   return (
-    roleHome ??
+    personaHome ??
     resolvePersonalDashboardHref(user) ??
     (firstOrg ? `/dashboard/organization/${firstOrg}/home` : null) ??
     ONBOARDING_HREF
@@ -69,13 +66,13 @@ export function resolveDashboardLanding(
 }
 
 /**
- * The workspace's `defaultLandingOrganizationId` — one read, ORG_WORKSPACE
+ * The workspace's `defaultLandingOrganizationId` — one read, ORG_OPERATOR
  * only. Prisma is imported lazily so the pure resolver stays test-importable.
  */
 export async function readWorkspaceLandingOrgId(
   user: LandingUser,
 ): Promise<string | null> {
-  if (user.role !== "ORG_WORKSPACE" || !user.orgWorkspaceProfileId) return null;
+  if (user.role !== "ORG_OPERATOR" || !user.orgWorkspaceProfileId) return null;
   const { default: prisma } = await import("@/lib/prisma");
   const profile = await prisma.orgWorkspaceProfile.findUnique({
     where: { id: user.orgWorkspaceProfileId },

@@ -22,7 +22,18 @@
  * public surface through one constant keeps the gate auditable.
  */
 
-import type { OfferingPlanStatus, OrgPlanVisibility } from "@prisma/client";
+import { sellingOwnerWhere } from "@/lib/digital-products/seller";
+import type {
+  ExpertVerificationStatus,
+  OfferingPlanStatus,
+  OrgPlanVisibility,
+  Prisma,
+} from "@prisma/client";
+import {
+  isPublicExpertProfile,
+  publicExpertProfileWhere,
+} from "@/lib/profiles/public-profile";
+import { publicCacheHeaders } from "@/lib/api/cdn-cache";
 
 /**
  * Visibility values that are safe to show on the public marketplace.
@@ -90,21 +101,35 @@ export function oneOnOnePlanListWhere(
 ) {
   const isOwner = !!consultantId && consultantId === viewerConsultantProfileId;
   return {
-    ...(consultantId ? { consultantProfileId: consultantId } : {}),
+    ...(consultantId ? { expertProfileId: consultantId } : {}),
+    // Only the owner sees plans while their profile is unverified or deleted.
     ...(isOwner
       ? marketplaceVisibilityWhere()
-      : oneOnOnePlanDiscoverableWhere()),
+      : {
+          ...oneOnOnePlanDiscoverableWhere(),
+          expertProfile: publicExpertProfileWhere,
+        }),
   };
 }
 
+/** Every query key the 1:1 and subscription list GETs read. */
+const ONE_ON_ONE_LIST_QUERY = ["page", "limit", "consultantId"] as const;
+
 /**
  * #1527 Q4 — a list filtered to one consultant may be the owner's view with
- * drafts in it, so it must never be served from a shared CDN entry.
+ * drafts in it, so it is never shared. The unfiltered list is, keyed on every
+ * query it reads so no page or filter is answered with another's entry.
  */
-export function oneOnOnePlanListCacheControl(consultantId: string | null) {
+export function oneOnOnePlanListCacheHeaders(
+  consultantId: string | null,
+): Record<string, string> {
   return consultantId
-    ? "private, no-store"
-    : "public, s-maxage=60, stale-while-revalidate=300";
+    ? { "Cache-Control": "private, no-store" }
+    : publicCacheHeaders({
+        sMaxAge: 60,
+        staleWhileRevalidate: 300,
+        varyQuery: ONE_ON_ONE_LIST_QUERY,
+      });
 }
 
 /**
@@ -128,7 +153,7 @@ export function planSaleRefusal(plan: {
  * through the back door, and it predated the two new detail routes.
  *
  * A plan is viewable when it is not archived AND either it is publicly visible
- * or the viewer is an ACTIVE member of the org that owns it. Membership is the
+ * or the viewer is an ACTIVE member of the org that owns it. OrgMembership is the
  * only thing that can widen it — being the authoring consultant is deliberately
  * NOT enough, because the consultant already reads their own plans through the
  * planner, which is org-internal by design.
@@ -142,9 +167,14 @@ export async function isPlanViewable(
      * The plan's authoring consultant. Present only where the caller loaded it;
      * absent keeps the previous behaviour exactly.
      */
-    consultantProfileId?: string | null;
+    expertProfileId?: string | null;
     /** #1527 Q4 — present on 1:1 and subscription plans only. */
     status?: OfferingPlanStatus | null;
+    /** The owner's public facts; null for an ownerless webinar or class plan. */
+    expertProfile: {
+      verificationStatus: ExpertVerificationStatus;
+      deletedAt: Date | null;
+    } | null;
   } | null,
   viewerUserId: string | null | undefined,
   findActiveMembership: (args: {
@@ -165,11 +195,13 @@ export async function isPlanViewable(
 
   const isOwner =
     !!viewerConsultantProfileId &&
-    !!plan.consultantProfileId &&
-    plan.consultantProfileId === viewerConsultantProfileId;
+    !!plan.expertProfileId &&
+    plan.expertProfileId === viewerConsultantProfileId;
   if (isOwner) return true;
 
-  // #1527 Q4 — a draft is visible to its author only.
+  // An unverified or deleted expert's plan, like a draft, is visible to its author only.
+  if (plan.expertProfile && !isPublicExpertProfile(plan.expertProfile))
+    return false;
   if (planSaleRefusal(plan)) return false;
   if (plan.archivedAt) return false;
   if (MARKETPLACE_VISIBILITY.includes(plan.visibility)) return true;
@@ -181,13 +213,15 @@ export async function isPlanViewable(
 }
 
 /**
- * The discovery filter for DigitalProduct: publicly visible, on sale and not
- * taken down. Archived and draft products stay off every public surface.
+ * The discovery filter for DigitalProduct: publicly visible, on sale, not
+ * taken down, and owned by someone who may sell it now (`sellingOwnerWhere`).
+ * Archived and draft products stay off every public surface.
  */
-export function digitalProductDiscoverableWhere() {
+export function digitalProductDiscoverableWhere(): Prisma.DigitalProductWhereInput {
   return {
     visibility: { in: MARKETPLACE_VISIBILITY },
     status: "PUBLISHED",
     takenDownAt: null,
-  } as const;
+    AND: [sellingOwnerWhere()],
+  };
 }

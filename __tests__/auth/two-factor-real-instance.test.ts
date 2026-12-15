@@ -83,7 +83,7 @@ async function signUp(email: string, role: string) {
 
 describe("two-factor rules on a real instance", () => {
   it("refuses /two-factor/enable for a consumer", async () => {
-    const cookie = await signUp("consumer@example.test", "CONSULTEE");
+    const cookie = await signUp("consumer@example.test", "LEARNER");
     const res = await call(
       "/two-factor/enable",
       { password: "correct-horse-1" },

@@ -69,7 +69,7 @@ export const consultantFetchers = {
     ),
 
   appointments: (consultantId: string, orgScope?: string | null) => {
-    const params = new URLSearchParams({ consultantProfileId: consultantId });
+    const params = new URLSearchParams({ expertProfileId: consultantId });
     if (orgScope && orgScope !== "personal") params.set("orgScope", orgScope);
     return fetchWithErrorHandling<TAppointment[]>(
       `/api/scheduling/appointments?${params}`,
@@ -84,7 +84,7 @@ export const consultantFetchers = {
     before: string | null,
   ): Promise<OlderAppointmentsPage> => {
     const params = new URLSearchParams({
-      consultantProfileId: consultantId,
+      expertProfileId: consultantId,
       window: "older",
     });
     if (orgScope && orgScope !== "personal") params.set("orgScope", orgScope);

@@ -2,20 +2,34 @@
  * @jest-environment node
  */
 
-// #1771 row 6 — the free instant payout: flag gate, the approval cap, once per
+// The free instant payout: flag gate, the approval limit, once per
 // IST day, and a READY row claimed by exactly one of instant and Monday batch.
 
 type Earning = {
   id: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   status: string;
   payoutId: string | null;
-  consultantSharePaise: number;
-  refundedShareAmount: number;
+  expertSharePaise: number;
+  refundedSharePaise: number;
 };
 type Payout = { id: string; idempotencyKey: string; status: string };
 
 const CP = "cp_1";
+/** A stored ₹5,000 automatic-approval limit with no cap; the expert has a large completed payout, so only the limit can hold. */
+const mockControls = {
+  id: "singleton",
+  payoutsStopped: false,
+  autoApproveLimitPaise: 500_000,
+  perPayoutCapPaise: null,
+  platformDailyCapPaise: null,
+  expertDailyCapPaise: null,
+  updatedAt: new Date(0),
+};
+const mockCompleted = {
+  _count: { _all: 1 },
+  _max: { amountPaise: 10_000_000 },
+};
 const store = { earnings: [] as Earning[], payouts: [] as Payout[] };
 const flags = { live: true };
 // When set, both transactions read READY rows before either claims them.
@@ -26,17 +40,27 @@ const ready = () =>
   store.earnings.filter((e) => e.status === "READY" && e.payoutId === null);
 const earning = (id: string, share: number): Earning => ({
   id,
-  consultantProfileId: CP,
+  expertProfileId: CP,
   status: "READY",
   payoutId: null,
-  consultantSharePaise: share,
-  refundedShareAmount: 0,
+  expertSharePaise: share,
+  refundedSharePaise: 0,
 });
+
+const ACCOUNT = {
+  id: "pa_1",
+  provider: "RAZORPAY",
+  accountType: "BANK_ACCOUNT",
+  isVerified: true,
+};
 
 function makeTx() {
   const created: Payout[] = [];
   const tx = {
-    consultantEarnings: {
+    platformPayoutConfig: { findUnique: async () => mockControls },
+    expertProfile: { findUnique: async () => null },
+    payoutAccount: { findFirst: async () => ACCOUNT },
+    expertEarnings: {
       findMany: async () => {
         const rows = ready();
         if (barrier && ++barrier.arrived === 2) barrier.open();
@@ -57,7 +81,8 @@ function makeTx() {
     },
     ledgerTransaction: { findMany: async () => [] },
     ledgerEntry: { groupBy: async () => [] },
-    consultantPayout: {
+    expertPayout: {
+      aggregate: async () => mockCompleted,
       create: async ({ data }: { data: Payout }) => {
         const keys = [...store.payouts, ...created].map(
           (p) => p.idempotencyKey,
@@ -79,39 +104,41 @@ function makeTx() {
   return { tx, commit: () => store.payouts.push(...created) };
 }
 
+jest.mock("../../lib/payments/payouts/payout-controls", () =>
+  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
+);
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantEarnings: {
+    platformPayoutConfig: { findUnique: async () => mockControls },
+    expertEarnings: {
       aggregate: async () => ({
         _sum: {
-          consultantSharePaise: ready().reduce(
-            (s, e) => s + e.consultantSharePaise,
-            0,
-          ),
-          refundedShareAmount: 0,
+          expertSharePaise: ready().reduce((s, e) => s + e.expertSharePaise, 0),
+          refundedSharePaise: 0,
         },
       }),
       groupBy: async () => {
-        const sum = ready().reduce((s, e) => s + e.consultantSharePaise, 0);
+        const sum = ready().reduce((s, e) => s + e.expertSharePaise, 0);
         return sum
-          ? [{ consultantProfileId: CP, _sum: { consultantSharePaise: sum } }]
+          ? [{ expertProfileId: CP, _sum: { expertSharePaise: sum } }]
           : [];
       },
     },
-    payoutAccount: {
-      findFirst: async () => ({
-        id: "pa_1",
-        provider: "RAZORPAY",
-        accountType: "BANK_ACCOUNT",
-        isVerified: true,
-      }),
-    },
-    consultantTaxInfo: { findUnique: async () => null },
+    payoutAccount: { findFirst: async () => ACCOUNT },
+    expertTaxInfo: { findUnique: async () => null },
     ledgerTransaction: { findMany: async () => [] },
     ledgerEntry: { groupBy: async () => [] },
-    consultantProfile: { findUnique: async () => null },
-    consultantPayout: { findFirst: async () => null },
+    expertProfile: { findUnique: async () => null },
+    expertPayout: {
+      findFirst: async () => null,
+      findUnique: async ({ where }: { where: { id: string } }) => {
+        const row = store.payouts.find((p) => p.id === where.id);
+        return row
+          ? { ...row, sendStartedAt: null, providerPayoutId: null }
+          : null;
+      },
+    },
     $transaction: async (fn: (tx: unknown) => Promise<unknown>) => {
       const { tx, commit } = makeTx();
       const result = await fn(tx);
@@ -166,13 +193,16 @@ it("refuses with a typed 503 while live payouts are off", async () => {
   });
 });
 
-it("above the cap the payout waits in the approval queue", async () => {
+it("above the automatic-approval limit the payout waits in the approval queue", async () => {
   store.earnings = [earning("e1", 3_000_000)];
   const outcome = await createInstantPayout(CP);
-  expect(outcome.awaitingApproval).toBe(true);
+  expect(outcome).toMatchObject({
+    awaitingApproval: true,
+    status: "AWAITING_APPROVAL",
+  });
   expect(store.payouts[0]).toMatchObject({
     status: "PENDING",
-    kind: "INSTANT",
+    isInstant: true,
   });
 });
 

@@ -4,9 +4,14 @@
 import prisma, {
   ALLOCATION_TX_MAX_WAIT_MS,
   ALLOCATION_TX_TIMEOUT_MS,
+  type Tx,
 } from "@/lib/prisma";
 import { SCHEDULING_INTERVAL_MS } from "@/lib/appointments/occurrences";
 import { acceptedCohostProfileIds } from "@/lib/booking/host-slot-batch";
+import {
+  lockHostTimeInTx,
+  type HeldHostTime,
+} from "@/lib/booking/allocation/host-time-locks";
 import { AllocationConflictError } from "@/utils/scheduling-engine/errors";
 import type { EventType } from "@/utils/scheduling-engine/types";
 import {
@@ -54,10 +59,10 @@ export class AllocationRaceError extends AllocationConflictError {
 export async function allocationBatchProfiles(args: {
   eventType: EventType;
   planId: string | null | undefined;
-  consultantProfileId: string;
+  expertProfileId: string;
   consulteeUserId: string | null | undefined;
 }): Promise<string[]> {
-  const profiles = new Set<string>([args.consultantProfileId]);
+  const profiles = new Set<string>([args.expertProfileId]);
   if (
     (args.eventType === "webinar" || args.eventType === "class") &&
     args.planId
@@ -69,7 +74,7 @@ export async function allocationBatchProfiles(args: {
     for (const id of cohosts) profiles.add(id);
   }
   if (args.consulteeUserId) {
-    const self = await prisma.consultantProfile.findUnique({
+    const self = await prisma.expertProfile.findUnique({
       where: { userId: args.consulteeUserId },
       select: { id: true },
     });
@@ -85,7 +90,7 @@ export function allocationBatchEntries(
 ): SlotBatchEntry[] {
   return profileIds.flatMap((consultantProfileId) =>
     slotStarts.map((startsAt) => ({
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       startsAt,
       endsAt: new Date(startsAt.getTime() + SCHEDULING_INTERVAL_MS),
     })),
@@ -114,6 +119,35 @@ export async function lockPickedSlots(
   if (!outcome.ok)
     throw new SlotsTakenError(heldSlotStartsOf(outcome.heldKeys));
   return outcome.grant;
+}
+
+/**
+ * The write transaction's first statement: Postgres try-locks over the atoms of
+ * the Redis batch and, for a 1:1, the learner's own time, before the event's
+ * advisory lock and every row lock. A held picked time answers TIMES_TAKEN
+ * naming it; auto mode passes its own race. A webinar or class has no
+ * `learnerUserId`.
+ */
+export async function lockAllocationTimesInTx(
+  tx: Pick<Tx, "$queryRaw">,
+  slotStarts: readonly Date[],
+  profileIds: readonly string[],
+  learnerUserId: string | null | undefined,
+  refusal: (held: HeldHostTime) => Error = (held) =>
+    new SlotsTakenError([held.startsAt.toISOString()]),
+): Promise<void> {
+  await lockHostTimeInTx(
+    tx,
+    allocationBatchEntries(slotStarts, profileIds),
+    refusal,
+    learnerUserId
+      ? slotStarts.map((startsAt) => ({
+          userId: learnerUserId,
+          startsAt,
+          endsAt: new Date(startsAt.getTime() + SCHEDULING_INTERVAL_MS),
+        }))
+      : [],
+  );
 }
 
 /** Re-arm at the top of the write; a lost batch aborts before anything is written. */

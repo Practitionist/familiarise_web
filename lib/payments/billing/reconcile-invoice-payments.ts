@@ -6,6 +6,7 @@ import {
   readJobCheckpoint,
   withCronLock,
 } from "@/lib/cron/with-cron-lock";
+import { untilAborted } from "@/lib/cron/run-deadline";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { reportSentryError } from "@/lib/observability/report";
 import { reportStandingFinding } from "@/lib/observability/standing-finding";
@@ -107,7 +108,7 @@ async function retireSettledOrder(
   await tx.orgAuditLog.create({
     data: {
       organizationId: invoice.organizationId,
-      actorMembershipId: null,
+      actorOrgMembershipId: null,
       category: "INVOICE",
       action: AUDIT_ACTIONS.INVOICE.INVOICE_PAYMENT_ORDER_RETIRED,
       description:
@@ -132,15 +133,19 @@ export async function reconcileOrgInvoicePayments(
   return withCronLock(
     "reconcile-org-invoice-payments",
     { failMode: "closed", ttlMs: LONG_JOB_TTL_MS },
-    () => reconcileOrgInvoicePaymentsUnlocked(options),
+    ({ signal }) => reconcileOrgInvoicePaymentsUnlocked(options, signal),
   );
 }
 
 async function reconcileOrgInvoicePaymentsUnlocked(
   options: ReconcileOrgInvoicePaymentsOptions,
+  signal: AbortSignal,
 ): Promise<ReconcileOrgInvoicePaymentsResult> {
   const startedAt = options.startedAt ?? Date.now();
-  const pastDeadline = () => Date.now() >= startedAt + ADMISSION_BUDGET_MS;
+  const pastDeadline = untilAborted(
+    () => Date.now() >= startedAt + ADMISSION_BUDGET_MS,
+    signal,
+  );
   const providerTimeout = () => {
     const remaining = Math.min(
       PROVIDER_READ_TIMEOUT_MS,
@@ -225,7 +230,7 @@ async function reconcileOrgInvoicePaymentsUnlocked(
                 await tx.orgAuditLog.create({
                   data: {
                     organizationId: result.settled.organizationId,
-                    actorMembershipId: null,
+                    actorOrgMembershipId: null,
                     category: "INVOICE",
                     action: AUDIT_ACTIONS.INVOICE.INVOICE_PAID,
                     description: `Invoice ${result.settled.invoiceNumber} paid by gateway recovery`,

@@ -12,14 +12,14 @@ Uber publishes this as "ratings protection": it drops ratings attributed to traf
 
 | Value                | Meaning                                                          |
 | -------------------- | ---------------------------------------------------------------- |
-| `CONSULTANT`         | The person. The only value that is unambiguously about them.     |
+| `EXPERT`             | The person. The only value that is unambiguously about them.     |
 | `PLATFORM_TECHNICAL` | Our stack failed: Stream video or chat, auth, the meeting route. |
 | `PAYMENT`            | Billing, refund or invoice friction, not the session.            |
 | `SCHEDULING`         | Reschedule churn, late confirmation, allocation.                 |
 | `CONTENT`            | Materials, handouts, pre-reads: the content, not the delivery.   |
 | `OTHER`              | Anything else the rater wants to name.                           |
 
-`CONSULTANT` is a positive claim rather than a default. `NULL` means "not asked or not answered" and must stay distinguishable from it, so no surface may treat an absent cause as an accusation of the consultant.
+`EXPERT` is a positive claim rather than a default. `NULL` means "not asked or not answered" and must stay distinguishable from it, so no surface may treat an absent cause as an accusation of the consultant.
 
 ## A claim is not an adjudication
 

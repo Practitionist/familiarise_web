@@ -44,7 +44,7 @@ const problems = diffSchema(expected, actual).map((f) =>
 );
 
 // BetterAuth field type -> Prisma scalar types that can hold it. A `string`
-// may also be a Prisma enum (User.role is UserRole).
+// may also be a Prisma enum (User.role is PlatformRole).
 const COMPATIBLE: Record<string, string[]> = {
   string: ["String"],
   boolean: ["Boolean"],

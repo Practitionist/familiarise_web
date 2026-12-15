@@ -8,7 +8,8 @@
  */
 
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: (_name: string, _opts: unknown, fn: () => unknown) => fn(),
+  readJobCheckpoint: jest.fn(async () => null),
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
   LONG_JOB_TTL_MS: 1000,
 }));
 jest.mock("../../lib/enterprise/system-events", () => ({
@@ -17,8 +18,10 @@ jest.mock("../../lib/enterprise/system-events", () => ({
 }));
 jest.mock("../../lib/observability/report", () => ({
   reportSentryMessage: jest.fn(),
+  reportSentryError: jest.fn(),
 }));
 jest.mock("../../lib/payments/payouts", () => ({
+  parkOrgPayoutForOperator: jest.fn(async () => "parked"),
   applyOrgGatewayStatus: jest.fn(async () => false),
   handlePayoutWebhook: jest.fn(),
   markOrgPayoutFailed: jest.fn(),
@@ -30,16 +33,15 @@ jest.mock("../../lib/payments/payouts/clawback-recovery", () => ({
 }));
 jest.mock("../../lib/payments/payouts/razorpay-payouts", () => ({
   resolveRazorpayXCredentials: () => ({ keyId: "k", keySecret: "s" }),
+  // Every row here carries a gateway id, which no debit-account check reads.
+  debitAccountFingerprint: () => null,
 }));
 jest.mock("../../lib/payments/payouts/payout-gateway-lookup", () => ({
-  WEBHOOK_STATUS_MAP: {},
   getRazorpayPayoutStatus: jest.fn(async () => ({
     kind: "status",
     status: "processing",
   })),
   findRazorpayPayoutByReference: jest.fn(),
-  mapGatewayStatus: () => "PROCESSING",
-  retireUnknownGatewayPayout: jest.fn(),
 }));
 
 type Row = {
@@ -91,7 +93,7 @@ function find(rows: Row[], { where, take, orderBy }: FindArgs): Row[] {
 }
 
 const db = {
-  consultantPayout: {
+  expertPayout: {
     findMany: jest.fn(async (a: FindArgs) => find(tables.ConsultantPayout, a)),
   },
   organizationPayout: {
@@ -143,7 +145,7 @@ function rows(prefix: string, status: string, n: number): Row[] {
     retryCount: 0,
     amount: 1000,
     currency: "INR",
-    consultantProfile: { user: { name: "A" } },
+    expertProfile: { user: { name: "A" } },
   }));
 }
 
@@ -162,7 +164,7 @@ beforeEach(() => {
   jest.spyOn(console, "warn").mockImplementation(() => {});
   for (const k of Object.keys(visits)) delete visits[k];
   runNo = 0;
-  db.consultantPayout.findMany.mockClear();
+  db.expertPayout.findMany.mockClear();
   db.organizationPayout.findMany.mockClear();
 });
 
@@ -184,7 +186,7 @@ it("handle-stuck-payouts visits every stuck row before revisiting one, and keeps
     2,
   );
   for (const [{ where, take }] of [
-    ...db.consultantPayout.findMany.mock.calls,
+    ...db.expertPayout.findMany.mock.calls,
     ...db.organizationPayout.findMany.mock.calls,
   ]) {
     expect(take).toBe(2);
@@ -224,7 +226,7 @@ it("reconcile-payout-status rotates the stale cohort and both reversal sweeps, a
     ["g0", "g1", "g2"],
     2,
   );
-  const stale = db.consultantPayout.findMany.mock.calls.find(
+  const stale = db.expertPayout.findMany.mock.calls.find(
     ([a]) => typeof a.where.status !== "string",
   );
   expect(stale?.[0].where.updatedAt).toEqual({
@@ -253,7 +255,7 @@ it("a run killed mid-poll stamps only the rows it finished, so the next run star
   expect(visits["ConsultantPayout:PROCESSING"][1]).toEqual(["c1", "c2"]);
 });
 
-it("starts no row once 16 s have passed since startedAt, leaving the rest unstamped", async () => {
+it("the stale cohort starts no row past half the run's budget, and no cohort starts one past 16 s", async () => {
   tables.ConsultantPayout = rows("s", "PROCESSING", 3);
   tables.OrganizationPayout = rows("g", "COMPLETED", 2);
   let now = NOW;
@@ -265,9 +267,10 @@ it("starts no row once 16 s have passed since startedAt, leaving the rest unstam
 
   const result = await reconcilePayoutStatus({ limit: 3, startedAt: NOW });
 
-  expect(result.totalProcessed).toBe(2);
-  expect(visits["ConsultantPayout:PROCESSING"]).toEqual([["s0", "s1"]]);
-  expect(visits["OrganizationPayout:COMPLETED"]).toBeUndefined();
+  // s0 ends at 10 s, past the stale cohort's half; the newest completed payout starts at 10 s and ends at 20 s, past the run's 16 s.
+  expect(result.totalProcessed).toBe(1);
+  expect(visits["ConsultantPayout:PROCESSING"]).toEqual([["s0"]]);
+  expect(visits["OrganizationPayout:COMPLETED"]).toEqual([["g1"]]);
 });
 
 it("bounds every cohort at 100 rows when the caller passes no limit", async () => {
@@ -278,7 +281,7 @@ it("bounds every cohort at 100 rows when the caller passes no limit", async () =
   await handleStuckPayouts();
 
   const takes = [
-    ...db.consultantPayout.findMany.mock.calls,
+    ...db.expertPayout.findMany.mock.calls,
     ...db.organizationPayout.findMany.mock.calls,
   ].map(([a]) => a.take);
   expect(takes).toHaveLength(5);
@@ -301,4 +304,39 @@ it("one row's thrown poll is recorded, stamped, and never stops the rows or the 
   expect(result.errors).toEqual(
     expect.arrayContaining([expect.stringContaining("e0: gateway down")]),
   );
+});
+
+it("reconcile-payout-status keeps half of a run for the completed-payout checks, and lists a completed payout whose read proved nothing", async () => {
+  tables.ConsultantPayout = [
+    ...rows("s", "PROCESSING", 8),
+    ...rows("k", "COMPLETED", 2),
+  ];
+  tables.OrganizationPayout = rows("g", "COMPLETED", 2);
+  let now = NOW;
+  jest.spyOn(Date, "now").mockImplementation(() => now);
+  const read = jest.mocked(getRazorpayPayoutStatus);
+  // Every stale read takes five seconds; the gateway does not know a completed payout's id.
+  read.mockImplementation(async (id: string) => {
+    if (!id.startsWith("pout_s")) {
+      return { kind: "unknown_id", detail: "not found" };
+    }
+    now += 5_000;
+    return { kind: "status", status: "processing" };
+  });
+
+  const run = await reconcilePayoutStatus({ limit: 8, startedAt: NOW });
+  read.mockImplementation(async () => ({
+    kind: "status",
+    status: "processing",
+  }));
+
+  expect(visits["ConsultantPayout:COMPLETED"]?.[0]?.sort()).toEqual([
+    "k0",
+    "k1",
+  ]);
+  expect(visits["OrganizationPayout:COMPLETED"]?.[0]?.sort()).toEqual([
+    "g0",
+    "g1",
+  ]);
+  expect([...run.held].sort()).toEqual(["g0", "g1", "k0", "k1"]);
 });

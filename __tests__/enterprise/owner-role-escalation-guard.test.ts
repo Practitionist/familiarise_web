@@ -17,7 +17,7 @@ import prisma from "@/lib/prisma";
 import { applyRateLimit } from "@/lib/rate-limit";
 
 jest.mock("../../lib/prisma", () => {
-  const tx = { membership: { findFirst: jest.fn() } };
+  const tx = { orgMembership: { findFirst: jest.fn() } };
   return {
     __esModule: true,
     default: {
@@ -41,9 +41,9 @@ jest.mock("../../lib/rate-limit", () => ({
 const mockedRequireOrgAccess = requireOrgAccess as jest.Mock;
 const mockedMemberFind = (
   prisma as unknown as {
-    membership: { findFirst: jest.Mock };
+    orgMembership: { findFirst: jest.Mock };
   }
-).membership.findFirst;
+).orgMembership.findFirst;
 const mockedApplyRateLimit = applyRateLimit as jest.Mock;
 
 function access(role: string) {

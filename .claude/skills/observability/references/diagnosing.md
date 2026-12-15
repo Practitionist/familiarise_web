@@ -58,7 +58,7 @@ gated on `Boolean(process.env.NEXT_PUBLIC_SENTRY_DSN)`, so a missing value
 disables Sentry by design and without an error; set the DSN on the context you
 are testing and do not go looking at whether it is valid.
 
-**A2 — Does the code path report at all?** Read it. If it has no `reportSentryError`/`reportSentryMessage` call, or swallows the error in a `catch` that only logs, the event was never intended. The canonical shape of this bug is on the `maintenance` skill's list: a post-commit `scheduleAfter` failure or a `recordSystemError` whose rejection was unhandled. Both are fixed; grep for `.catch(() => {})` near any error you expected to be reported.
+**A2 — Does the code path report at all?** Read it. If it has no `reportSentryError`/`reportSentryMessage` call, or swallows the error in a `catch` that only logs, the event was never intended. The canonical shape of this bug is on the `jobs` skill's list: a post-commit `scheduleAfter` failure or a `recordSystemError` whose rejection was unhandled. Both are fixed; grep for `.catch(() => {})` near any error you expected to be reported.
 
 **A3 — Is the SDK initialised in this runtime?** Three runtimes call `initSentry()` from `sentry.shared.config.ts`: server, edge, and client via `instrumentation-client.ts`. A runtime added later does not call it, and `instrumentation.ts` must register the server hooks. A bare-Node job needs `initJobSentry()` from `lib/observability/job-sentry.ts` and a `flushJobSentry()` with a budget before exit — a job missing either is invisible however loudly it fails.
 
@@ -118,7 +118,7 @@ An event that should be a warning is an error burns quota at 4,000× the rate of
 
 Go to `docs/observability/sentry/07-verifying-end-to-end.md` for the full procedure. In short:
 
-1. Verify against a real deploy, not `next dev` — dev skips the upload path, the release is a dirty tree, and the traffic lands in the production project. A deploy preview sends no error events (`isPreviewDeploy` drops them in `beforeSend`), so the rungs that need an event run on production after release.
+1. Verify against a real deploy, not `next dev` — dev skips the upload path, the release is a dirty tree, and the traffic lands in the production project. A deploy preview sends error events as environment `preview` (since 2026-11-05), so the rungs that need an event can run there; its frames are minified, so read mapped frames on production after release.
 2. Sign in as a real seeded user and **write down the cuid first**.
 3. Attach a transport spy from a **main-world `<script>`**. A DevTools-protocol evaluation runs in an isolated world where your injected `error` never reaches the page's listeners — indistinguishable from a broken SDK.
 4. Trigger a real error, not a synthetic one: the point is that the _server_ supplied the identity.

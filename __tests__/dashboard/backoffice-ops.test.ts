@@ -6,7 +6,7 @@ jest.mock("../../lib/auth-client", () => ({
   useSession: () => ({ data: null }),
 }));
 
-import { slaStatusBadge } from "@/lib/support/sla-hint";
+import { nearestDeadlineChip } from "@/lib/support/sla-hint";
 import {
   inboxCaseWhere,
   compareCasesBySla,
@@ -16,7 +16,7 @@ import type { SlaState } from "@/lib/support/sla";
 import {
   deriveCreditState,
   type ReferralCreditItem,
-} from "@/components/dashboard/backoffice/referrals/ReferralCreditsPageClient";
+} from "@/components/dashboard/backoffice/referrals/referral-shared";
 
 describe("support SLA status badges and sla-at-risk inbox query", () => {
   const baseSla: SlaState = {
@@ -26,23 +26,42 @@ describe("support SLA status badges and sla-at-risk inbox query", () => {
     msToResolutionDue: 96 * 3_600_000,
   };
 
-  it("maps SLA states to Breached (critical), Due soon (warning), and On track (neutral)", () => {
-    expect(slaStatusBadge({ ...baseSla, ackBreached: true })).toEqual({
-      label: "Breached",
-      tone: "critical",
-    });
-    expect(slaStatusBadge({ ...baseSla, resolutionBreached: true })).toEqual({
-      label: "Breached",
-      tone: "critical",
-    });
-    expect(slaStatusBadge({ ...baseSla, msToAckDue: 2 * 3_600_000 })).toEqual({
-      label: "Due soon",
-      tone: "warning",
-    });
-    expect(slaStatusBadge(baseSla)).toEqual({
-      label: "On track",
+  it("shows one chip for the nearest deadline: past (critical), near (warning) or ahead (neutral)", () => {
+    expect(
+      nearestDeadlineChip({
+        ...baseSla,
+        ackBreached: true,
+        msToAckDue: -3_600_000,
+      }),
+    ).toEqual({ label: "Reply past by 1h", tone: "critical" });
+    expect(
+      nearestDeadlineChip({
+        ...baseSla,
+        msToAckDue: null,
+        resolutionBreached: true,
+        msToResolutionDue: -5 * 3_600_000,
+      }),
+    ).toEqual({ label: "Resolution past by 5h", tone: "critical" });
+    expect(
+      nearestDeadlineChip({ ...baseSla, msToAckDue: 2 * 3_600_000 }),
+    ).toEqual({ label: "Reply in 2h", tone: "warning" });
+    expect(nearestDeadlineChip(baseSla)).toEqual({
+      label: "Reply in 10h",
       tone: "neutral",
     });
+    // A removal's decision clock wins when it is the nearest.
+    expect(nearestDeadlineChip(baseSla, 3 * 3_600_000)).toEqual({
+      label: "Decide in 3h",
+      tone: "warning",
+    });
+    expect(
+      nearestDeadlineChip({
+        ...baseSla,
+        msToAckDue: null,
+        paused: true,
+      }),
+    ).toEqual({ label: "Waiting on customer", tone: "neutral" });
+    expect(nearestDeadlineChip(null)).toBeNull();
   });
 
   it("defaults sort to sla (ackDueAt ASC) when view is sla-at-risk", () => {
@@ -76,6 +95,64 @@ describe("support SLA status badges and sla-at-risk inbox query", () => {
     ].sort(compareCasesBySla);
     expect(rows.map((r) => r.key)).toEqual(["t_sooner", "t_later"]);
   });
+
+  it("narrows only the statutory arm of sla-at-risk by the reader's reopened rule", () => {
+    const f = parseInboxFilters(
+      (k) => (k === "view" ? "sla-at-risk" : null),
+      "viewer_1",
+    );
+    const binds = {
+      OR: [{ reopenedAt: null }, { reopenedAt: { lte: "ref" } }],
+    };
+    const where = inboxCaseWhere(
+      f,
+      new Date("2026-11-12T00:00:00Z"),
+      binds as never,
+    );
+    const arms = (
+      (where.AND as Record<string, unknown>[]).find((clause) => "OR" in clause)
+        ?.OR as Record<string, unknown>[]
+    ).filter((arm) => "OR" in arm);
+    expect(arms).toHaveLength(1);
+    expect(arms[0]).toHaveProperty("statutoryDueAt");
+    expect(arms[0].OR).toEqual(binds.OR);
+  });
+
+  it("ranks a case reopened after its statutory date by its new target", () => {
+    const base = {
+      lastMessageAt: null,
+      createdAt: new Date("2026-10-01T00:00:00Z"),
+      acknowledgedAt: new Date("2026-10-02T00:00:00Z"),
+    };
+    const rows = [
+      {
+        ...base,
+        key: "reopened_past_statutory",
+        statutoryDueAt: new Date("2026-10-30T00:00:00Z"),
+        reopenedAt: new Date("2026-11-12T00:00:00Z"),
+        resolutionDueAt: new Date("2026-11-19T00:00:00Z"),
+      },
+      {
+        ...base,
+        key: "due_this_week",
+        statutoryDueAt: new Date("2026-11-14T00:00:00Z"),
+        reopenedAt: null,
+        resolutionDueAt: new Date("2026-11-14T00:00:00Z"),
+      },
+      {
+        ...base,
+        key: "reopened_before_statutory",
+        statutoryDueAt: new Date("2026-11-13T00:00:00Z"),
+        reopenedAt: new Date("2026-11-10T00:00:00Z"),
+        resolutionDueAt: new Date("2026-11-13T00:00:00Z"),
+      },
+    ].sort(compareCasesBySla);
+    expect(rows.map((r) => r.key)).toEqual([
+      "reopened_before_statutory",
+      "due_this_week",
+      "reopened_past_statutory",
+    ]);
+  });
 });
 
 describe("deriveCreditState", () => {
@@ -84,9 +161,9 @@ describe("deriveCreditState", () => {
   ): ReferralCreditItem => ({
     id: "rc_1",
     userId: "u_1",
-    amount: 30000,
-    usedAmount: 0,
-    remainingAmount: 30000,
+    amountPaise: 30000,
+    usedAmountPaise: 0,
+    remainingAmountPaise: 30000,
     currency: "INR",
     source: "REFERRAL_BONUS",
     state: "VESTED",
@@ -109,45 +186,49 @@ describe("deriveCreditState", () => {
     ...overrides,
   });
 
-  it("derives PENDING, VESTED, EXPIRED, and VOID states accurately", () => {
+  it("derives PENDING, VESTED, EXPIRED, and VOID states, labelled in words", () => {
     expect(deriveCreditState(makeCredit({ state: "PENDING" }))).toEqual({
-      label: "PENDING",
+      label: "Pending",
       status: "PENDING",
       tone: "warning",
     });
     expect(deriveCreditState(makeCredit({ state: "VESTED" }))).toEqual({
-      label: "VESTED",
+      label: "Available",
       status: "VESTED",
       tone: "success",
     });
     expect(deriveCreditState(makeCredit({ state: "EXPIRED" }))).toEqual({
-      label: "EXPIRED",
+      label: "Expired",
       status: "EXPIRED",
       tone: "warning",
     });
     expect(deriveCreditState(makeCredit({ state: "VOID" }))).toEqual({
-      label: "VOID",
+      label: "Void",
       status: "VOID",
       tone: "critical",
     });
     expect(
       deriveCreditState(makeCredit({ reversedAt: "2026-02-01T00:00:00.000Z" })),
     ).toEqual({
-      label: "VOID",
+      label: "Void",
       status: "VOID",
       tone: "critical",
     });
     expect(
-      deriveCreditState(makeCredit({ state: "VESTED", remainingAmount: 0 })),
+      deriveCreditState(
+        makeCredit({ state: "VESTED", remainingAmountPaise: 0 }),
+      ),
     ).toEqual({
-      label: "EXHAUSTED",
+      label: "Used up",
       status: "EXHAUSTED",
       tone: "neutral",
     });
     expect(
-      deriveCreditState(makeCredit({ state: "VESTED", remainingAmount: -100 })),
+      deriveCreditState(
+        makeCredit({ state: "VESTED", remainingAmountPaise: -100 }),
+      ),
     ).toEqual({
-      label: "EXHAUSTED",
+      label: "Used up",
       status: "EXHAUSTED",
       tone: "neutral",
     });
@@ -155,12 +236,12 @@ describe("deriveCreditState", () => {
       deriveCreditState(
         makeCredit({
           state: "VESTED",
-          remainingAmount: 30000,
+          remainingAmountPaise: 30000,
           expiresAt: "2020-01-01T00:00:00.000Z",
         }),
       ),
     ).toEqual({
-      label: "EXPIRED",
+      label: "Expired",
       status: "EXPIRED",
       tone: "warning",
     });

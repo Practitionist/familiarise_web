@@ -13,7 +13,7 @@ jest.mock("../../lib/supabase-storage-core", () => ({
 jest.mock("../../lib/auth-helpers", () => ({
   __esModule: true,
   requireApiAuth: jest.fn(async () => ({
-    session: { user: { id: "uploader", role: "CONSULTEE" } },
+    session: { user: { id: "uploader", role: "LEARNER" } },
   })),
 }));
 jest.mock("../../lib/rate-limit", () => ({
@@ -38,7 +38,7 @@ jest.mock("../../lib/prisma", () => {
       updateMany: jest.fn(async () => ({ count: 1 })),
     },
     supportCaseEvidenceRequest: { findUnique: jest.fn() },
-    membership: { findUnique: jest.fn() },
+    orgMembership: { findUnique: jest.fn() },
   };
   return {
     __esModule: true,

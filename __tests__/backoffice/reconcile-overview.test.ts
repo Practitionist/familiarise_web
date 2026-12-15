@@ -8,7 +8,6 @@ jest.mock("../../lib/auth-helpers", () => ({
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    systemJobExecution: { findFirst: jest.fn(async () => null) },
     ledgerReconciliationReport: {
       findFirst: (...args: unknown[]) => findReport(...args),
     },
@@ -25,12 +24,17 @@ it.each(["RUNNING", "FAILED", "COMPLETED"])(
       id: "report-1",
       runAt: new Date("2026-10-23T00:00:00Z"),
       scope: "full",
-      ok: false,
+      isBalanced: false,
       summary: { status },
     });
     const response = await GET();
     const body = reconcileOverviewSchema.parse(await response.json());
-    expect(body.ledgerReport).toMatchObject({ status, ok: false });
+    expect(body.ledgerReport).toMatchObject({ status, isBalanced: false });
+    // The one read the banner needs; each job's last run is on the jobs table.
+    expect(findReport).toHaveBeenCalledTimes(1);
+    expect(Object.keys(await GET().then((r) => r.json()))).toEqual([
+      "ledgerReport",
+    ]);
     expect(findReport).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { scope: "full" },
@@ -44,7 +48,7 @@ it("does not invent a completed verdict for a legacy report without status", asy
     id: "old-report",
     runAt: new Date("2026-10-23T00:00:00Z"),
     scope: "full",
-    ok: false,
+    isBalanced: false,
     summary: { discrepanciesCount: 0 },
   });
   const response = await GET();

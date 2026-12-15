@@ -82,7 +82,7 @@ function vm(
     kind: "CONSULTATION",
     title: "Career chat",
     counterpart: { name: "Priya", image: null },
-    consultantProfileId: "ca-expert",
+    expertProfileId: "ca-expert",
     status: "APPROVED",
     bucket: "upcoming",
     needsActionReason: null,
@@ -98,7 +98,7 @@ function vm(
       rawOccurrences: rows,
       source: {
         requestedBy: { user: { id: "u-learner" } },
-        consultationPlan: { consultantProfile: { user: { id: "u-expert" } } },
+        consultationPlan: { expertProfile: { user: { id: "u-expert" } } },
       },
     },
     ...overrides,
@@ -160,7 +160,7 @@ describe("newTimeDoor", () => {
       newTimeDoor({
         consultantId: "ca-expert",
         status: "APPROVED",
-        subscriptionId: "sub-1",
+        mentorshipId: "sub-1",
       }).href,
     ).toBe(
       "/dashboard/consultant/ca-expert/requests/sub-1/allocate?type=subscription",
@@ -183,7 +183,7 @@ describe("consultee overflow", () => {
     mockSession = {
       id: "u-learner",
       role: "USER",
-      consulteeProfileId: "ce-learner",
+      learnerProfileId: "ce-learner",
     };
   });
 
@@ -192,10 +192,10 @@ describe("consultee overflow", () => {
     expect(items.find((i) => i.key === "reschedule")?.label).toBe("Reschedule");
   });
 
-  it("offers no Reschedule when the only session starts within 24 hours", () => {
+  it("offers Reschedule inside 24 hours: a 1:1 move there is agreed, not refused", () => {
     expect(
       keys(consulteeAdapter().overflowItems(vm([row(5, "SCHEDULED")]))),
-    ).not.toContain("reschedule");
+    ).toContain("reschedule");
   });
 
   it("offers no Reschedule on a booking whose sessions were all cancelled", () => {
@@ -212,7 +212,7 @@ describe("consultant overflow", () => {
     mockSession = {
       id: "u-expert",
       role: "USER",
-      consultantProfileId: "ca-expert",
+      expertProfileId: "ca-expert",
     };
   });
 

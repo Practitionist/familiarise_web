@@ -12,6 +12,7 @@ import { parseJsonRequest } from "@/lib/api/parse";
 import { channelCreateSchema } from "@/schemas/stream-channels";
 import { streamLogger } from "@/lib/stream-logger";
 import { verifyEventAccess } from "@/lib/stream/chat/access";
+import { newId } from "@/lib/ids/new-id";
 
 export async function POST(req: NextRequest) {
   try {
@@ -140,7 +141,7 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      const channelId = crypto.randomUUID();
+      const channelId = newId();
       streamLogger.info("Creating custom channel", {
         channelId,
         channelType,

@@ -2,17 +2,10 @@
  * @jest-environment node
  */
 
-jest.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({
-  dispatchWebhookEvent: jest.fn(async () => undefined),
-}));
-jest.mock("../../lib/api/organizations/seat-count", () => ({
-  releaseSeatsForTerminatedAssignments: jest.fn(async () => undefined),
-}));
-jest.mock("../../lib/observability/report", () => ({
-  reportSentryError: jest.fn(),
-}));
-jest.mock("../../lib/collaborators/service", () => ({
-  revokeCollaboratorAccess: jest.fn(async () => ({ success: true })),
+// The scrub's recording-upload abort has its own tests (erasure-recording-uploads).
+// Profile files have their own suite (erasure-profile-files.test.ts); stubbed so no storage call is made.
+jest.mock("../../lib/stream/collaborator-access", () => ({
+  driveCollaboratorRevocation: jest.fn(async () => null),
 }));
 jest.mock("../../lib/novu/client", () => ({
   isNovuConfigured: () => true,
@@ -21,6 +14,10 @@ jest.mock("../../lib/novu/client", () => ({
 jest.mock("../../lib/novu/subscriber", () => ({
   deleteSubscriber: jest.fn(async () => true),
 }));
+jest.mock("../../lib/storage/r2-client", () => ({
+  ...jest.requireActual("../../lib/storage/r2-client"),
+  isR2Configured: () => true,
+}));
 jest.mock("../../lib/stream/recording-storage", () => ({
   deleteRecordingAssets: jest.fn(async () => ({ success: true })),
 }));
@@ -28,15 +25,18 @@ jest.mock("../../lib/stream/recording-stream-delete", () => ({
   deleteStreamRecordingCopy: jest.fn(async () => ({ success: true })),
 }));
 
-const mockPurge = jest.fn();
 const mockPurgeProduct = jest.fn();
+const mockPurgeReviews = jest.fn();
 jest.mock("../../lib/data/public-cache", () => ({
-  purgeRecordingSurfaces: (slugs: string[]) => mockPurge(slugs),
   purgeDigitalProductSurfaces: (p: unknown) => mockPurgeProduct(p),
+  purgeReviewSurfaces: () => mockPurgeReviews(),
 }));
 
 const mockRevokeUserToken = jest.fn(async () => ({}));
 const mockDeleteUsers = jest.fn(async () => ({}));
+const mockQueryChannels = jest.fn(
+  async (..._args: unknown[]) => [] as unknown[],
+);
 let mockStreamConfigured = true;
 
 jest.mock("../../lib/stream-client", () => ({
@@ -51,33 +51,42 @@ jest.mock("../../lib/stream-client", () => ({
   getStreamChatClient: () => ({
     revokeUserToken: mockRevokeUserToken,
     deleteUsers: mockDeleteUsers,
+    queryChannels: mockQueryChannels,
   }),
 }));
 
+import "../fixtures/erasure-side-legs-free";
+import "../fixtures/erasure-outbound-free";
 import {
   eraseStreamPrincipalFootprint,
   principalStreamPlanId,
   scrubUser,
 } from "@/lib/compliance/erasure/scrub-user";
 import { supportScrubModels } from "../fixtures/support-erasure-models";
+import { quietBookingModels } from "../fixtures/erasure-scrub-models";
 
 const tx = {
   ...supportScrubModels(),
   user: {
     update: jest.fn(async () => ({})),
-    findUnique: jest.fn(async () => ({ consultantProfileId: null })),
+    findUnique: jest.fn(async () => ({ expertProfileId: null })),
   },
-  consultantProfile: { updateMany: jest.fn(async () => ({ count: 0 })) },
-  consulteeProfile: { updateMany: jest.fn(async () => ({ count: 0 })) },
-  trial: { updateMany: jest.fn(async () => ({ count: 0 })) },
-  consultation: { updateMany: jest.fn(async () => ({ count: 0 })) },
-  collaborator: { updateManyAndReturn: jest.fn(async () => []) },
+  // The scrub re-reads the user's bookings on its own transaction: none hosted, none held.
+  expertProfile: {
+    updateMany: jest.fn(async () => ({ count: 0 })),
+    findFirst: jest.fn(async () => null),
+  },
+  ...quietBookingModels(),
+  collaborator: { findMany: jest.fn(async () => []) },
   session: { deleteMany: jest.fn(async () => ({ count: 0 })) },
   account: { deleteMany: jest.fn(async () => ({ count: 0 })) },
+  passkey: { deleteMany: jest.fn(async () => ({ count: 0 })) },
+  appointmentWaitlist: { deleteMany: jest.fn(async () => ({ count: 0 })) },
+  windowBackupInterest: { deleteMany: jest.fn(async () => ({ count: 0 })) },
   erasureRequest: {
-    findFirst: jest.fn(async () => ({ id: "er-principal-1" })),
+    updateManyAndReturn: jest.fn(async () => [{ id: "er-principal-1" }]),
   },
-  streamRevocationRetry: { createMany: jest.fn(async () => ({ count: 1 })) },
+  streamRevocationOutbox: { createMany: jest.fn(async () => ({ count: 1 })) },
 };
 
 const db = {
@@ -90,9 +99,9 @@ const db = {
     })),
   },
   ...supportScrubModels(),
-  membership: { findMany: jest.fn(async () => []) },
+  orgMembership: { findMany: jest.fn(async () => []) },
   payoutAccount: { findMany: jest.fn(async () => []) },
-  streamRevocationRetry: { update: jest.fn(async () => ({})) },
+  streamRevocationOutbox: { updateMany: jest.fn(async () => ({ count: 1 })) },
   $transaction: jest.fn(async (fn: (t: unknown) => Promise<unknown>) => fn(tx)),
 };
 
@@ -104,11 +113,11 @@ beforeEach(() => {
 });
 
 describe("DPDP erasure Stream principal leg", () => {
-  it("hard-deletes the Stream user and messages and settles the principal outbox row SUCCEEDED", async () => {
+  it("hard-deletes the Stream user and messages and settles the principal outbox row SENT", async () => {
     const result = await scrubUser(db as never, "u-erased-1");
 
     expect(result.scrubbed).toBe(true);
-    expect(tx.streamRevocationRetry.createMany).toHaveBeenCalledWith({
+    expect(tx.streamRevocationOutbox.createMany).toHaveBeenCalledWith({
       data: [
         {
           erasureRequestId: "er-principal-1",
@@ -126,16 +135,14 @@ describe("DPDP erasure Stream principal leg", () => {
       user: "hard",
       messages: "hard",
     });
-    expect(db.streamRevocationRetry.update).toHaveBeenCalledWith({
+    expect(db.streamRevocationOutbox.updateMany).toHaveBeenCalledWith({
       where: {
-        erasureRequestId_planType_planId: {
-          erasureRequestId: "er-principal-1",
-          planType: "WEBINAR",
-          planId: "principal:u-erased-1",
-        },
+        erasureRequestId: "er-principal-1",
+        planType: "WEBINAR",
+        planId: "principal:u-erased-1",
       },
       data: {
-        status: "SUCCEEDED",
+        status: "SENT",
         attempts: 1,
         completedAt: expect.any(Date),
       },
@@ -147,16 +154,15 @@ describe("DPDP erasure Stream principal leg", () => {
 
     await scrubUser(db as never, "u-erased-1");
 
-    expect(db.streamRevocationRetry.update).toHaveBeenCalledWith({
+    expect(db.streamRevocationOutbox.updateMany).toHaveBeenCalledWith({
       where: {
-        erasureRequestId_planType_planId: {
-          erasureRequestId: "er-principal-1",
-          planType: "WEBINAR",
-          planId: "principal:u-erased-1",
-        },
+        erasureRequestId: "er-principal-1",
+        planType: "WEBINAR",
+        planId: "principal:u-erased-1",
+        status: { not: "SENT" },
       },
       data: {
-        status: "FAILED",
+        status: "RETRY",
         attempts: 1,
         lastError: "Stream 429 rate limit",
         nextRetryAt: expect.any(Date),
@@ -174,13 +180,52 @@ describe("DPDP erasure Stream principal leg", () => {
     ).resolves.toBeUndefined();
   });
 
-  it("purges 1:1 recordings, unpublishes host group recordings, and withdraws RecordingConsent on scrubUser", async () => {
+  describe("the other person's access to the one-to-one chats", () => {
+    const chat = (id: string) => ({
+      id,
+      updatePartial: jest.fn(async (_update: unknown) => ({})),
+    });
+
+    it("freezes them before the Stream user goes, and leaves group chats open", async () => {
+      const direct = ["dm-a-b", "dmo-org-pair", "dmh-pair", "consultation-1"];
+      const chats = direct.map(chat);
+      const team = chat("collab-webinar-plan-1");
+      mockQueryChannels.mockResolvedValueOnce([...chats, team]);
+
+      await eraseStreamPrincipalFootprint("u-erased-1");
+
+      expect(mockQueryChannels.mock.calls[0][0]).toEqual({
+        type: "messaging",
+        members: { $in: ["u-erased-1"] },
+        frozen: false,
+      });
+      for (const { updatePartial } of chats) {
+        expect(updatePartial).toHaveBeenCalledWith({ set: { frozen: true } });
+        expect(updatePartial.mock.invocationCallOrder[0]).toBeLessThan(
+          mockDeleteUsers.mock.invocationCallOrder[0],
+        );
+      }
+      expect(team.updatePartial).not.toHaveBeenCalled();
+    });
+
+    it("keeps the Stream user, whose membership finds them, until all are frozen", async () => {
+      const stuck = chat("dm-a-b");
+      stuck.updatePartial.mockRejectedValueOnce(new Error("Stream 503"));
+      mockQueryChannels.mockResolvedValueOnce([stuck]);
+
+      await expect(eraseStreamPrincipalFootprint("u-erased-1")).rejects.toThrow(
+        "Stream 503",
+      );
+      expect(mockDeleteUsers).not.toHaveBeenCalled();
+    });
+  });
+
+  it("purges 1:1 recordings and withdraws RecordingConsent on scrubUser", async () => {
     const mockRecordingFindMany = jest.fn(async () => [{ id: "rec-1on1" }]);
     const mockRecordingClaim = jest.fn(async () => [
       {
         id: "rec-1on1",
         storagePath: null,
-        previewClipStoragePath: null,
         streamCallId: null,
         streamRecordingId: null,
         removedAt: null,
@@ -214,22 +259,19 @@ describe("DPDP erasure Stream principal leg", () => {
             status: "EXPIRED",
             OR: [
               { storagePath: { not: null } },
-              { previewClipStoragePath: { not: null } },
               { streamRecordingId: { not: null } },
             ],
           },
         ],
-        purchases: { none: {} },
       }),
       data: {
         status: "EXPIRED",
-        recordingUrl: "",
+        recordingUrl: null,
         removedAt: expect.any(Date),
       },
       select: {
         id: true,
         storagePath: true,
-        previewClipStoragePath: true,
         streamCallId: true,
         streamRecordingId: true,
         removedAt: true,
@@ -240,29 +282,16 @@ describe("DPDP erasure Stream principal leg", () => {
         id: "rec-1on1",
         status: "EXPIRED",
         storagePath: null,
-        previewClipStoragePath: null,
         streamRecordingId: null,
       },
       data: {
         storagePath: null,
-        previewClipUrl: null,
-        previewClipStoragePath: null,
-        previewClipDuration: null,
-        previewTranscript: null,
         thumbnailUrl: null,
         streamRecordingId: null,
         removedAt: expect.any(Date),
       },
     });
-    expect(mockRecordingUpdateMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({ listingStatus: "PUBLISHED" }),
-        data: {
-          listingStatus: "UNPUBLISHED",
-          unpublishedAt: expect.any(Date),
-        },
-      }),
-    );
+    expect(mockRecordingUpdateMany).toHaveBeenCalledTimes(1);
     expect(mockRecordingConsentUpdateMany).toHaveBeenCalledWith({
       where: { userId: "u-erased-1", decision: "GRANTED" },
       data: { decision: "DECLINED", decidedAt: expect.any(Date) },
@@ -270,61 +299,69 @@ describe("DPDP erasure Stream principal leg", () => {
   });
 });
 
-describe("erasure purges the public replays cache", () => {
-  const replays = {
-    findMany: jest.fn(async (args: { select: Record<string, boolean> }) =>
-      args.select.slug ? [{ slug: "intro" }, { slug: "advanced" }] : [],
-    ),
-    updateMany: jest.fn(async () => ({ count: 2 })),
+describe("erasure purges the public caches after commit", () => {
+  const recordings = {
+    findMany: jest.fn(async () => []),
+    updateMany: jest.fn(async () => ({ count: 0 })),
   };
-  const dbWithReplays = {
+  const dbWithCaches = {
     ...db,
-    recording: replays,
+    recording: recordings,
     recordingConsent: { updateMany: jest.fn(async () => ({ count: 0 })) },
   };
 
-  it("purges once with the unpublished slugs after a successful scrub", async () => {
-    await scrubUser(dbWithReplays as never, "u-erased-1");
-
-    expect(replays.updateMany).toHaveBeenCalledTimes(1);
-    expect(mockPurge).toHaveBeenCalledTimes(1);
-    expect(mockPurge).toHaveBeenCalledWith(["intro", "advanced"]);
-  });
-
-  it("does not purge when the scrub transaction throws", async () => {
-    db.$transaction.mockRejectedValueOnce(new Error("tx failed"));
-
-    await expect(
-      scrubUser(dbWithReplays as never, "u-erased-1"),
-    ).rejects.toThrow("tx failed");
-    expect(replays.updateMany).not.toHaveBeenCalled();
-    expect(mockPurge).not.toHaveBeenCalled();
-  });
-
-  it("purges each archived product after commit, even with no replays", async () => {
+  it("purges each archived product after commit", async () => {
     (tx.digitalProduct.findMany as jest.Mock).mockResolvedValueOnce([
-      { consultantProfileId: "cp1", slug: "pack" },
+      { expertProfileId: "cp1", slug: "pack" },
     ]);
-    replays.findMany.mockResolvedValue([]);
 
-    await scrubUser(dbWithReplays as never, "u-erased-1");
+    await scrubUser(dbWithCaches as never, "u-erased-1");
 
     expect(mockPurgeProduct).toHaveBeenCalledTimes(1);
     expect(mockPurgeProduct).toHaveBeenCalledWith({
-      consultantProfileId: "cp1",
+      expertProfileId: "cp1",
       slug: "pack",
     });
-    expect(mockPurge).not.toHaveBeenCalled();
+  });
+
+  it("purges the review surfaces when the erased user has reviews", async () => {
+    const reviewCount = jest.fn(async () => 1);
+    await scrubUser(
+      { ...dbWithCaches, expertReview: { count: reviewCount } } as never,
+      "u-erased-1",
+    );
+
+    expect(reviewCount).toHaveBeenCalledWith({
+      where: {
+        OR: [
+          { learnerProfile: { userId: "u-erased-1" } },
+          { expertProfile: { userId: "u-erased-1" } },
+        ],
+      },
+    });
+    expect(mockPurgeReviews).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not purge the review surfaces when the user has no reviews", async () => {
+    await scrubUser(
+      {
+        ...dbWithCaches,
+        expertReview: { count: jest.fn(async () => 0) },
+      } as never,
+      "u-erased-1",
+    );
+
+    expect(mockPurgeReviews).not.toHaveBeenCalled();
   });
 
   it("does not purge products when the transaction throws", async () => {
     (tx.digitalProduct.findMany as jest.Mock).mockResolvedValueOnce([
-      { consultantProfileId: "cp1", slug: "pack" },
+      { expertProfileId: "cp1", slug: "pack" },
     ]);
     db.$transaction.mockRejectedValueOnce(new Error("tx failed"));
 
     await expect(
-      scrubUser(dbWithReplays as never, "u-erased-1"),
+      scrubUser(dbWithCaches as never, "u-erased-1"),
     ).rejects.toThrow();
     expect(mockPurgeProduct).not.toHaveBeenCalled();
   });

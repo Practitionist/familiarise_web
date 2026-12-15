@@ -18,6 +18,10 @@ import {
   usePayoutSetupInvalidation,
   useRefusalToast,
 } from "./PayoutAccountForm";
+import {
+  nameCheckLine,
+  type NameReviewNote,
+} from "@/lib/payments/payouts/payout-requirements";
 
 /** RazorpayX completes within seconds of the UPI payment; poll gently, give up politely. */
 const POLL_MS = 3_000;
@@ -37,6 +41,21 @@ const APP_LINKS: Array<[keyof ReversePennyDropStartView["upiIntent"], string]> =
     ["bhimUrl", "BHIM"],
     ["intentUrl", "Any UPI app"],
   ];
+
+/** Names the account the ₹1 came from, and says when payouts still go to another one. */
+export function verifiedAccountMessage(account: {
+  accountNumberLast4: string | null;
+  isDefault: boolean;
+  nameCheck: string | null;
+  nameReview: NameReviewNote | null;
+}): string {
+  const held = nameCheckLine(account);
+  if (held) return held;
+  const tail = `•••• ${account.accountNumberLast4 ?? ""}`;
+  return account.isDefault
+    ? `Payouts will go to ${tail}.`
+    : `${tail} is verified and saved. Payouts still go to your current account.`;
+}
 
 /**
  * "Verify with ₹1 from your UPI app" — the reverse penny drop. We mint the
@@ -106,8 +125,10 @@ export function ReversePennyDrop({
         setPhase({ kind: "verified" });
         await invalidateRef.current();
         toastRef.current({
-          title: "Account verified",
-          description: `Payouts will go to •••• ${outcome.account.accountNumberLast4 ?? ""}.`,
+          title: outcome.account.isVerified
+            ? "Account verified"
+            : "Account saved",
+          description: verifiedAccountMessage(outcome.account),
         });
         onVerifiedRef.current?.();
       } catch (error) {

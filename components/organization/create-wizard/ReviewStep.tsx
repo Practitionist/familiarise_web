@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Building2, Pencil, Check, X, Loader2 } from "lucide-react";
+import { Pencil, Check, X, Loader2 } from "lucide-react";
 import { z } from "zod";
 import { getSteps } from "./types";
 import type { StepProps } from "./types";
@@ -18,11 +18,11 @@ import {
   MEMBER_ROLE_LABEL,
   narrowFundingSource,
   narrowSelfServiceRole,
+  orgSizeBucketLabel,
 } from "@/lib/labels/org-labels";
 import {
   CreateOrganizationPayloadSchema,
   CreateOrganizationResponseSchema,
-  PatchOrganizationPayloadSchema,
   CreateRateCardPayloadSchema,
   CreateInvitationPayloadSchema,
   CreateInvitationResponseSchema,
@@ -34,6 +34,7 @@ import {
 } from "@/lib/fetch-helpers";
 import { humanizeOrgError } from "@/lib/labels/org-errors";
 import { STATE_NUMERIC_TO_NAME } from "@/lib/compliance/state-codes";
+import { registeredAddressBody } from "@/schemas/registered-address";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
 
 interface InviteResult {
@@ -51,7 +52,7 @@ interface InviteResult {
  * a typed parse instead of silently `as`-casting through `unknown`.
  */
 const ZodFlattenedErrorSchema = z.object({
-  fieldErrors: z.record(z.array(z.string())).optional(),
+  fieldErrors: z.record(z.string(), z.array(z.string())).optional(),
   formErrors: z.array(z.string()).optional(),
 });
 
@@ -79,23 +80,21 @@ function extractFirstFieldError(detail: unknown): string | null {
  * Lift a launch-flow Error into user-facing copy. ApiResponseError
  * carries the structured detail so we can route through Zod-flattened
  * field errors first, then the humanised server message, then a final
- * fallback. Plain Errors (validation, network) surface verbatim.
+ * fallback. Any other thrown error (network, parsing) gets the fallback.
  */
 function describeLaunchError(err: unknown): string {
   if (err instanceof ApiResponseError) {
     const fieldMsg = extractFirstFieldError(err.detail);
     if (fieldMsg) return fieldMsg;
-    return humanizeOrgError(err.message);
+    return humanizeOrgError(err.message, err.code);
   }
-  if (err instanceof Error) return err.message;
-  return "Something went wrong";
+  return "We couldn't finish that. Please check your connection and try again.";
 }
 
 // PATCH /api/organizations/[orgId] returns the updated org (or
 // `{ ok: true }`); the wizard doesn't read the body, only `res.ok`.
 // Passthrough schema lets parseJsonResponse own the success/error split
 // instead of the previous bespoke fetch + json + cast triplet.
-const PatchOrganizationResponseSchema = z.object({}).passthrough();
 
 export function ReviewStep({
   onBack,
@@ -125,6 +124,10 @@ export function ReviewStep({
   const canSponsor = initialData.canSponsor ?? true;
   const canHost = initialData.canHost ?? false;
   const capability = deriveCapabilityKind(canSponsor, canHost);
+
+  const addressBody =
+    initialData.registeredAddress &&
+    registeredAddressBody(initialData.registeredAddress);
 
   // Derive step indices from the same getSteps logic used in page.tsx
   const steps = getSteps({ canSponsor, canHost });
@@ -171,6 +174,7 @@ export function ReviewStep({
                   fundingSource: initialData.fundingSource ?? "PERSONAL",
                   paymentTermsDays: initialData.paymentTermsDays ?? 60,
                   gstStateCode: initialData.gstStateCode,
+                  ...addressBody,
                 }
               : {}),
             ...(onboarding ? { onboarding } : {}),
@@ -190,44 +194,20 @@ export function ReviewStep({
         createdOrgIdRef.current = orgId;
       }
 
-      // Step 2a — PATCH branding colors (org endpoint accepts these).
-      const hasBranding =
-        (initialData.primaryColor ?? null) !== null ||
-        (initialData.secondaryColor ?? null) !== null;
-      if (hasBranding) {
-        const patchPayload = validateOutboundPayload(
-          PatchOrganizationPayloadSchema,
-          {
-            primaryColor: initialData.primaryColor ?? null,
-            secondaryColor: initialData.secondaryColor ?? null,
-          },
-        );
-        const patchRes = await fetch(`/api/organizations/${orgId}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(patchPayload),
-        });
-        await parseJsonResponse(
-          patchRes,
-          PatchOrganizationResponseSchema,
-          "Failed to save branding",
-        );
-      }
-
-      // Step 2b — POST rate card for host orgs. Rate-card fields are owned
+      // Step 2 — POST rate card for host orgs. Rate-card fields are owned
       // by /api/organizations/[orgId]/rate-cards, not the org PATCH route.
       const hasRateCard =
         canHost &&
         ((initialData.platformBps ?? null) !== null ||
           (initialData.orgBps ?? null) !== null ||
-          (initialData.consultantBps ?? null) !== null);
+          (initialData.expertBps ?? null) !== null);
       if (hasRateCard) {
         const rateCardPayload = validateOutboundPayload(
           CreateRateCardPayloadSchema,
           {
             platformBps: initialData.platformBps ?? 1000,
             orgBps: initialData.orgBps ?? 1000,
-            consultantBps: initialData.consultantBps ?? 8000,
+            expertBps: initialData.expertBps ?? 8000,
           },
         );
         const rcRes = await fetch(`/api/organizations/${orgId}/rate-cards`, {
@@ -252,7 +232,12 @@ export function ReviewStep({
           emails.map(async (email) => {
             const invitePayload = validateOutboundPayload(
               CreateInvitationPayloadSchema,
-              { email, role: inviteRoleNarrowed },
+              // A MEMBER invited from the wizard joins as a learner.
+              {
+                email,
+                role: inviteRoleNarrowed,
+                persona: inviteRoleNarrowed === "MEMBER" ? "LEARNER" : null,
+              },
             );
             const res = await fetchWithIdentity(
               `/api/organizations/${orgId}/invitations`,
@@ -366,8 +351,7 @@ export function ReviewStep({
         )}
         {initialData.sizeBucket && (
           <p>
-            <strong>Size:</strong>{" "}
-            {initialData.sizeBucket.replace(/_/g, " ").toLowerCase()}
+            <strong>Size:</strong> {orgSizeBucketLabel(initialData.sizeBucket)}
           </p>
         )}
         {initialData.website && (
@@ -395,6 +379,19 @@ export function ReviewStep({
                 initialData.gstStateCode}
             </p>
           )}
+          {addressBody && (
+            <p>
+              <strong>Registered address:</strong>{" "}
+              {[
+                addressBody.registeredAddressLine1,
+                addressBody.registeredAddressLine2,
+                addressBody.registeredCity,
+                addressBody.registeredPostalCode,
+              ]
+                .filter(Boolean)
+                .join(", ")}
+            </p>
+          )}
         </Section>
       )}
 
@@ -410,7 +407,7 @@ export function ReviewStep({
           </p>
           <p>
             <strong>Consultant:</strong>{" "}
-            {((initialData.consultantBps ?? 8000) / 100).toFixed(2)}%
+            {((initialData.expertBps ?? 8000) / 100).toFixed(2)}%
           </p>
           <p className="text-xs text-zinc-500 mt-2">
             Stored as basis points (integer math). Rate changes create a new
@@ -419,39 +416,6 @@ export function ReviewStep({
           </p>
         </Section>
       )}
-
-      <Section title="Branding" stepKey="branding">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-lg bg-zinc-100 flex items-center justify-center">
-            <Building2 className="w-5 h-5 text-zinc-400" />
-          </div>
-          {initialData.primaryColor && (
-            <div className="flex items-center gap-1">
-              <div
-                className="w-5 h-5 rounded border border-zinc-200"
-                style={{ backgroundColor: initialData.primaryColor }}
-              />
-              <span className="font-mono text-xs">
-                {initialData.primaryColor}
-              </span>
-            </div>
-          )}
-          {initialData.secondaryColor && (
-            <div className="flex items-center gap-1">
-              <div
-                className="w-5 h-5 rounded border border-zinc-200"
-                style={{ backgroundColor: initialData.secondaryColor }}
-              />
-              <span className="font-mono text-xs">
-                {initialData.secondaryColor}
-              </span>
-            </div>
-          )}
-          {!initialData.primaryColor && !initialData.secondaryColor && (
-            <span>Skipped</span>
-          )}
-        </div>
-      </Section>
 
       <Section title="Team Invitations" stepKey="invite-team">
         {emails.length > 0 ? (

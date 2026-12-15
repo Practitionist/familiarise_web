@@ -75,7 +75,11 @@ export type AllocationConflictCode = Extract<
   | "AVAILABILITY_CHANGED"
   | "RESCHEDULE_NO_LONGER_OPEN"
   | "SESSION_HAS_REMEDY"
+  | "DISPUTE_ACTIVE"
   | "PROPOSAL_AWAITING_CLIENT"
+  | "PROPOSE_TIMES_REQUIRED"
+  | "NEEDS_ACCEPTANCE"
+  | "USE_RETIME"
 >;
 
 /** 409 — lock contention, duplicate booking race, already allocated */

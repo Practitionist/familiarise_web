@@ -5,6 +5,8 @@
  * ALLOCATION_RACE. The consultee lock is held only from the batch to the
  * write, never across a search, and the batch is released after the write.
  */
+import "../fixtures/no-open-dispute";
+import "../fixtures/host-time-locks-free";
 import "./setup";
 
 // The in-transaction availability re-read has its own suite; these isolate the allocator.
@@ -14,7 +16,7 @@ jest.mock("../../lib/booking/allocation/coverage", () => ({
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+    expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
     collaborator: { findMany: jest.fn().mockResolvedValue([]) },
     appointment: { findMany: jest.fn().mockResolvedValue([]) },
     $transaction: jest.fn(async (fn: (tx: unknown) => unknown) => fn({})),
@@ -24,6 +26,7 @@ jest.mock("../../lib/prisma", () => ({
 }));
 
 jest.mock("../../utils/appointmentlock", () => ({
+  ...jest.requireActual("../fixtures/lock-mocks").lockDoubles(),
   lockAutoAllocate: jest.fn().mockResolvedValue({ key: "auto" }),
   unlockAutoAllocate: jest.fn().mockResolvedValue(undefined),
   lockConsulteeBooking: jest.fn().mockResolvedValue({ key: "consultee" }),
@@ -35,7 +38,7 @@ jest.mock("../../utils/appointmentlock", () => ({
   parseSlotKey: (key: string) => {
     const [, consultantProfileId, ...iso] = key.split(":");
     const startsAt = new Date(iso.join(":"));
-    return { consultantProfileId, startsAt, endsAt: startsAt };
+    return { expertProfileId: consultantProfileId, startsAt, endsAt: startsAt };
   },
 }));
 
@@ -73,6 +76,7 @@ jest.mock("../../lib/booking/allocation/guards", () => ({
 }));
 jest.mock("../../lib/booking/allocation/collaborators", () => ({
   assertCollaboratorsFree: jest.fn().mockResolvedValue(undefined),
+  lockPlanForAllocation: jest.fn().mockResolvedValue(undefined),
 }));
 jest.mock("../../lib/booking/allocation/commit/release-tentative", () => ({
   deleteExistingAppointments: jest.fn().mockResolvedValue({
@@ -139,9 +143,9 @@ it("takes the atoms of the chosen times after the search and the consultee lock"
   expect(result.success).toBe(true);
   const [entries] = tryLock.mock.calls[0];
   expect(entries).toEqual([
-    expect.objectContaining({ consultantProfileId: "cp-host", startsAt: T1 }),
+    expect.objectContaining({ expertProfileId: "cp-host", startsAt: T1 }),
     expect.objectContaining({
-      consultantProfileId: "cp-host",
+      expertProfileId: "cp-host",
       startsAt: halfHour(T1),
     }),
   ]);

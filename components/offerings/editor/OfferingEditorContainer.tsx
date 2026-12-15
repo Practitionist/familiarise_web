@@ -19,6 +19,7 @@ import { FaqEditor } from "@/components/planner/components/form-fields/FaqEditor
 import { ContentItemsEditor } from "./ContentItemsEditor";
 import { CollaboratorsTab } from "@/components/collaborators/CollaboratorsTab";
 import { OfferingEditor } from "./OfferingEditor";
+import { WaitingCountProvider } from "./waiting-count";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { invalidateOfferingQueries } from "@/components/planner/hooks/usePlanner";
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
@@ -30,6 +31,7 @@ import {
 } from "@/lib/offerings/stats";
 import {
   OFFERING_ADAPTERS,
+  classStartEdited,
   duplicateFormValues,
   type OfferingSaveContext,
 } from "./adapters";
@@ -39,6 +41,7 @@ import {
   commitPlanImage,
   type StagedPlanImage,
 } from "@/components/plans/PlanImageUploader";
+import type { ImageUploadProgress } from "@/lib/storage/image-upload-client";
 import type { OfferingManifest, OfferingType } from "./manifest";
 import {
   applySponsorPricingHintToManifest,
@@ -48,6 +51,15 @@ import { useSession } from "@/lib/auth-client";
 import { activeClientsNotice } from "@/lib/booking/entitlement";
 import { activeClientsOf, withPricingNotice } from "./sold-terms-notice";
 import { sellHomeHref } from "@/lib/dashboard/sell-pages";
+import type { AvailabilityEvent } from "@/lib/scheduling/use-availability-window";
+import { SessionHostProvider } from "./session-time-field";
+import {
+  feasibilityRefusalOf,
+  feasibilityWarningsOf,
+  saveFailedTitle,
+} from "./feasibility-feedback";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { isExpectedRefusal } from "@/lib/errors/client-refusal";
 
 interface OfferingEditorContainerProps {
   type: OfferingType;
@@ -147,12 +159,22 @@ export function OfferingEditorContainer({
   const [stagedImage, setStagedImage] = React.useState<StagedPlanImage | null>(
     null,
   );
+  const [imageProgress, setImageProgress] =
+    React.useState<ImageUploadProgress | null>(null);
 
   const existingPlan = initialEvent ? adapter.planOf(initialEvent) : undefined;
   const copySource = duplicateOf ? adapter.planOf(duplicateOf) : undefined;
   const saveCtx: OfferingSaveContext = (initialEvent ??
     {}) as OfferingSaveContext;
   const isEvent = type === "webinar" || type === "class";
+  // The saved event's own sessions read free in its time picker.
+  const instanceId = saveCtx.instanceId;
+  const ownEvent = React.useMemo<AvailabilityEvent | undefined>(() => {
+    if (!instanceId) return undefined;
+    if (type === "webinar") return { webinarId: instanceId, moving: true };
+    if (type === "class") return { classId: instanceId, moving: true };
+    return undefined;
+  }, [instanceId, type]);
 
   // Wave-9 (#1230) — org-context pricing hint. A creator with an ACTIVE
   // canSponsor org membership is probably authoring an offering members will
@@ -227,21 +249,33 @@ export function OfferingEditorContainer({
   // bookings stay; only new sales stop.
   const unpublishCanStrand =
     !onSave && !isEvent && status === "PUBLISHED" && !!planId;
+  const tracksWaiting = isEvent && !onSave && !!planId;
   const stats = useQuery({
     queryKey: offeringStatsQueryKey(consultantId),
     queryFn: fetchOfferingStats,
-    enabled: unpublishCanStrand,
+    enabled: unpublishCanStrand || tracksWaiting,
     staleTime: 60_000,
   });
-  const bookings = planId
-    ? (stats.data?.rows.find(
+  const statRow = planId
+    ? stats.data?.rows.find(
         (r) => `${r.planType}:${r.planId}` === offeringStatKey(type, planId),
-      )?.bookings ?? 0)
-    : 0;
+      )
+    : undefined;
+  const bookings = statRow?.bookings ?? 0;
+  // Unknown (null) while the stats read is pending or failed, never 0.
+  let planWaiting: number | null = 0;
+  if (tracksWaiting) {
+    planWaiting = stats.data ? (statRow?.waitingCount ?? 0) : null;
+  }
+  const instanceWaiting =
+    (saveCtx.instanceId && stats.data?.waitingByEvent[saveCtx.instanceId]) || 0;
   // #1527 review — an unresolved or failed stats read must not read as "0
   // bookings": that let an unpublish through with no confirmation while the
   // real count was simply unknown.
   const bookingsUnknown = unpublishCanStrand && !stats.data;
+  const [publishRefusal, setPublishRefusal] = React.useState<string[] | null>(
+    null,
+  );
   const [pendingUnpublish, setPendingUnpublish] = React.useState<Record<
     string,
     unknown
@@ -272,7 +306,7 @@ export function OfferingEditorContainer({
   } else if (type === "class") {
     publishOnlyFields = ["schedulingStartDate"];
     if (!watchedStartDate) {
-      publishBlockedReason = "Add a start date before publishing.";
+      publishBlockedReason = "Add the first session before publishing.";
     }
   }
 
@@ -280,7 +314,12 @@ export function OfferingEditorContainer({
   const commitStagedImage = async (): Promise<boolean> => {
     if (!stagedImage || !planId) return true;
     try {
-      await commitPlanImage(adapter.imageType, planId, stagedImage);
+      await commitPlanImage(
+        adapter.imageType,
+        planId,
+        stagedImage,
+        setImageProgress,
+      );
       setStagedImage(null);
       return true;
     } catch (imageError) {
@@ -299,6 +338,8 @@ export function OfferingEditorContainer({
     { publish }: { publish: boolean },
   ) => {
     setSavingAction(publish ? "publish" : "draft");
+    setPublishRefusal(null);
+    const wasPublishedBeforeSave = status === "PUBLISHED";
     try {
       const payload = {
         ...values,
@@ -307,34 +348,56 @@ export function OfferingEditorContainer({
         status: publish ? "SCHEDULED" : "DRAFT",
       };
 
-      const wasPublishedBeforeSave = status === "PUBLISHED";
+      let saved: unknown;
       if (onSave) {
         await onSave(payload, { publish });
       } else {
-        await adapter.save(payload, consultantId, saveCtx);
+        saved = await adapter.save(payload, consultantId, {
+          ...saveCtx,
+          capacityEdited:
+            existingPlan?.maxParticipants === undefined ||
+            Number(values.maxParticipants) !==
+              Number(existingPlan.maxParticipants),
+          startEdited: classStartEdited(values, existingPlan),
+        });
       }
       setPersistedStatus(publish ? "PUBLISHED" : "DRAFT");
       // Re-read before the image commit so a failed image still shows the saved status.
       void invalidateOfferingQueries(queryClient, consultantId);
       if (!(await commitStagedImage())) return;
 
-      toast(
-        savedToast({
-          publish,
-          hasRealDraft,
-          wasPublished: wasPublishedBeforeSave,
-        }),
-      );
+      const savedNotice = savedToast({
+        publish,
+        hasRealDraft,
+        wasPublished: wasPublishedBeforeSave,
+      });
+      const hoursWarnings = feasibilityWarningsOf(saved);
+      toast({
+        ...savedNotice,
+        description:
+          [savedNotice.description, ...hoursWarnings]
+            .filter(Boolean)
+            .join(" ") || undefined,
+      });
 
       router.push(returnHref ?? sellHomeHref(consultantId, type));
       router.refresh();
     } catch (error) {
-      Sentry.captureException(
-        error instanceof Error ? error : new Error(String(error)),
-        { tags: { subsystem: "offerings" } },
-      );
+      // A 4xx is the server's answer, not a fault.
+      if (!isExpectedRefusal(error)) {
+        Sentry.captureException(
+          error instanceof Error ? error : new Error(String(error)),
+          { tags: { subsystem: "offerings" } },
+        );
+      }
+      const refusal = feasibilityRefusalOf(error);
+      setPublishRefusal(refusal);
       toast({
-        title: publish ? "Couldn't publish" : "Couldn't save",
+        title: saveFailedTitle({
+          publish,
+          wasPublished: wasPublishedBeforeSave,
+          notFeasible: refusal !== null,
+        }),
         description:
           error instanceof Error ? error.message : "Please try again.",
         variant: "destructive",
@@ -345,105 +408,150 @@ export function OfferingEditorContainer({
   };
 
   return (
-    <>
-      <OfferingEditor
-        manifest={effectiveManifest}
-        form={form}
-        planId={planId}
-        coverImage={
-          planId
-            ? {
-                staged: stagedImage,
-                // Ignored mid-save so a staged image can't pair with a stale save.
-                onStage: (image) => {
-                  if (savingAction === null) setStagedImage(image);
-                },
-              }
-            : undefined
-        }
-        status={status}
-        draftLabel={
-          hasRealDraft && status === "PUBLISHED"
-            ? "Unpublish (save as draft)"
-            : undefined
-        }
-        canSaveDraft={canSaveDraft}
-        previewHref={
-          planId && !onSave ? publicOfferingHref(type, planId) : undefined
-        }
-        savingAction={savingAction}
-        publishBlockedReason={publishBlockedReason}
-        publishOnlyFields={publishOnlyFields}
-        slots={{
-          // Shared by all four, so it is wired here rather than four times.
-          faq: <FaqEditor control={form.control} name="faqs" />,
-          // ClassPlanSchema requires at least one curriculum item, so a class
-          // literally cannot be saved without this.
-          curriculum: (
-            <ContentItemsEditor
-              control={form.control}
-              name="classContents"
-              itemNoun="sessions"
-            />
-          ),
-          roadmap: (
-            <ContentItemsEditor
-              control={form.control}
-              name="subscriptionContents"
-              itemNoun="sessions"
-            />
-          ),
-          // Group events only, and only once saved — collaborators attach to a
-          // plan id, so there is nothing to attach to while creating.
-          ...((type === "webinar" || type === "class") && planId
-            ? {
-                collaborators: (
-                  <CollaboratorsTab planType={type} planId={planId} isOwner />
-                ),
-              }
-            : {}),
-          // Files attach to a plan id, so there is nothing to list while
-          // creating (#1851 decision 8).
-          materials: planId ? (
-            <OfferingMaterials type={type} planId={planId} />
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              Files attached to this offering appear here once it is saved.
-            </p>
-          ),
-          ...extraSlots,
-        }}
-        onSaveDraft={(values) => {
-          if (unpublishCanStrand && (bookings > 0 || bookingsUnknown)) {
-            setPendingUnpublish(values as Record<string, unknown>);
-            return;
+    <WaitingCountProvider
+      value={{ plan: planWaiting, instance: instanceWaiting }}
+    >
+      <SessionHostProvider expertProfileId={consultantId} event={ownEvent}>
+        {publishRefusal && (
+          <Alert variant="destructive" className="mb-4">
+            <AlertTitle>
+              This plan can&apos;t be delivered from your published hours
+            </AlertTitle>
+            <AlertDescription>
+              <ul className="list-disc space-y-1 pl-5">
+                {publishRefusal.map((reason) => (
+                  <li key={reason}>{reason}</li>
+                ))}
+              </ul>
+              <p className="mt-2">
+                Add hours in Availability, shorten the sessions, or lower the
+                sessions a week, then save again.
+              </p>
+            </AlertDescription>
+          </Alert>
+        )}
+        <OfferingEditor
+          manifest={effectiveManifest}
+          form={form}
+          planId={planId}
+          coverImage={
+            planId
+              ? {
+                  staged: stagedImage,
+                  // Ignored mid-save so a staged image can't pair with a stale save.
+                  onStage: (image) => {
+                    if (savingAction !== null) return;
+                    setStagedImage(image);
+                    setImageProgress(null);
+                  },
+                  progress: imageProgress,
+                }
+              : undefined
           }
-          return persist(values as Record<string, unknown>, { publish: false });
-        }}
-        onPublish={(values) =>
-          persist(values as Record<string, unknown>, { publish: true })
-        }
-        onCancel={() => router.back()}
-      />
-      <ConfirmDialog
-        open={pendingUnpublish !== null}
-        onOpenChange={(open) => {
-          if (!open) setPendingUnpublish(null);
-        }}
-        title="Unpublish this offering?"
-        description={
-          bookingsUnknown
-            ? "We couldn't confirm whether anyone has booked it. Existing bookings are unaffected either way; it just stops taking new ones until you publish it again."
-            : `${bookings} ${bookings === 1 ? "person has" : "people have"} booked it. Existing bookings are unaffected; it just stops taking new ones until you publish it again.`
-        }
-        confirmLabel="Unpublish"
-        onConfirm={async () => {
-          if (pendingUnpublish) {
-            await persist(pendingUnpublish, { publish: false });
+          status={status}
+          draftLabel={
+            hasRealDraft && status === "PUBLISHED"
+              ? "Unpublish (save as draft)"
+              : undefined
           }
-          setPendingUnpublish(null);
-        }}
-      />
-    </>
+          canSaveDraft={canSaveDraft}
+          previewHref={
+            planId && !onSave ? publicOfferingHref(type, planId) : undefined
+          }
+          savingAction={savingAction}
+          publishBlockedReason={publishBlockedReason}
+          publishOnlyFields={publishOnlyFields}
+          slots={{
+            // Shared by all four, so it is wired here rather than four times.
+            faq: <FaqEditor control={form.control} name="faqs" />,
+            // ClassPlanSchema requires at least one curriculum item, so a class
+            // literally cannot be saved without this.
+            curriculum: (
+              <ContentItemsEditor
+                control={form.control}
+                name="classContents"
+                itemNoun="sessions"
+              />
+            ),
+            roadmap: (
+              <ContentItemsEditor
+                control={form.control}
+                name="mentorshipContents"
+                itemNoun="sessions"
+              />
+            ),
+            // Group events only. Collaborators attach to a plan id, so an
+            // unsaved plan has nothing to invite onto yet.
+            ...(type === "webinar" || type === "class"
+              ? {
+                  collaborators: planId ? (
+                    <CollaboratorsTab
+                      planType={type}
+                      planId={planId}
+                      planTitle={
+                        typeof existingPlan?.title === "string"
+                          ? existingPlan.title
+                          : "this plan"
+                      }
+                      // The form holds rupees; the split works in paise.
+                      planPricePaise={
+                        typeof existingPlan?.price === "number"
+                          ? Math.round(existingPlan.price * 100)
+                          : 0
+                      }
+                    />
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      Save this plan first, then invite collaborators here.
+                    </p>
+                  ),
+                }
+              : {}),
+            // Files attach to a plan id, so there is nothing to list while
+            // creating.
+            materials: planId ? (
+              <OfferingMaterials type={type} planId={planId} />
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                Files attached to this offering appear here once it is saved.
+              </p>
+            ),
+            ...extraSlots,
+          }}
+          onSaveDraft={(values) => {
+            if (unpublishCanStrand && (bookings > 0 || bookingsUnknown)) {
+              setPendingUnpublish(values as Record<string, unknown>);
+              return;
+            }
+            return persist(values as Record<string, unknown>, {
+              publish: false,
+            });
+          }}
+          onPublish={(values) =>
+            persist(values as Record<string, unknown>, { publish: true })
+          }
+          onCancel={() => router.back()}
+        />
+        <ConfirmDialog
+          open={pendingUnpublish !== null}
+          onOpenChange={(open) => {
+            if (!open) setPendingUnpublish(null);
+          }}
+          title="Unpublish this offering?"
+          description={
+            bookingsUnknown
+              ? "We couldn't confirm whether anyone has booked it. Existing bookings are unaffected either way; it just stops taking new ones until you publish it again."
+              : `${bookings} ${bookings === 1 ? "person has" : "people have"} booked it. Existing bookings are unaffected; it just stops taking new ones until you publish it again.`
+          }
+          confirmLabel="Unpublish"
+          onConfirm={async () => {
+            if (pendingUnpublish) {
+              await persist(pendingUnpublish, { publish: false });
+            }
+            setPendingUnpublish(null);
+          }}
+        />
+      </SessionHostProvider>
+    </WaitingCountProvider>
   );
 }

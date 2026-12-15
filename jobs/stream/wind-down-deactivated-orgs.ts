@@ -1,3 +1,4 @@
+import { MeetingEndReason } from "@prisma/client";
 import { z } from "zod";
 
 import prisma from "../../lib/prisma";
@@ -57,7 +58,6 @@ export interface WindDownDeactivatedOrgsResult {
   eventChannelsFrozen: number;
   dmChannelsFrozen: number;
   tokensRevoked: number;
-  recordingsUnpublished: number;
   recordingsPurged: number;
   removedMembersDrained: number;
   errors: string[];
@@ -77,8 +77,8 @@ export async function windDownDeactivatedOrgs(): Promise<WindDownDeactivatedOrgs
   return withCronLock(
     "wind-down-deactivated-orgs",
     { failMode: "closed" },
-    async () => {
-      const failures = windDownFailureReporter();
+    async ({ signal }) => {
+      const failures = windDownFailureReporter(signal);
       try {
         return await windDownDeactivatedOrgsUnlocked(failures);
       } finally {
@@ -90,14 +90,17 @@ export async function windDownDeactivatedOrgs(): Promise<WindDownDeactivatedOrgs
 
 interface WindDownFailureReporter extends RunFailureReporter {
   deadlineMs: number;
+  /** The run's lease; once it aborts no further Stream call starts. */
+  signal: AbortSignal;
 }
 function assertRunBudget(failures: WindDownFailureReporter): void {
+  failures.signal.throwIfAborted();
   if (Date.now() >= failures.deadlineMs)
     throw new Error(
       "Stream wind-down time budget exhausted; unfinished work remains retryable",
     );
 }
-function windDownFailureReporter(): WindDownFailureReporter {
+function windDownFailureReporter(signal: AbortSignal): WindDownFailureReporter {
   let count = 0;
   let first: unknown;
   let billing = false;
@@ -107,6 +110,7 @@ function windDownFailureReporter(): WindDownFailureReporter {
   const sample: Record<string, unknown>[] = [];
   return {
     deadlineMs: Date.now() + 5 * 60 * 1000,
+    signal,
     add(operation, error, context, opts) {
       count++;
       if (count === 1 || (!billing && context?.reason === "stream.billing"))
@@ -242,7 +246,6 @@ async function windDownDeactivatedOrgsUnlocked(
     eventChannelsFrozen: 0,
     dmChannelsFrozen: 0,
     tokensRevoked: 0,
-    recordingsUnpublished: 0,
     recordingsPurged: 0,
     removedMembersDrained: 0,
     errors: [],
@@ -261,6 +264,7 @@ async function windDownDeactivatedOrgsUnlocked(
   const orgs = await loadCandidateDeactivatedOrgs(now, progress.organization);
 
   for (const org of orgs) {
+    if (failures.signal.aborted) break;
     if (Date.now() >= failures.deadlineMs) {
       result.errors.push("Organization slice deferred after time budget");
       break;
@@ -317,19 +321,24 @@ async function endOrgActiveVideoCalls(
   if (activeCalls.length > ORG_STREAM_SURFACE_LIMIT)
     result.errors.push(`org ${orgId} active call scan truncated`);
 
-  const callsRes = await endActiveStreamVideoCalls(
-    activeCalls.slice(0, ORG_STREAM_SURFACE_LIMIT),
-    {
+  // One call per delegation, so a lost lease starts no further end-call; an unended meeting stays for the next run.
+  for (const call of activeCalls.slice(0, ORG_STREAM_SURFACE_LIMIT)) {
+    if (failures.signal.aborted) break;
+    if (Date.now() >= failures.deadlineMs) {
+      result.errors.push(`org ${orgId} call slice time budget exhausted`);
+      break;
+    }
+    const callsRes = await endActiveStreamVideoCalls([call], {
       now,
-      endedReason: "org_deactivated",
+      endedReason: MeetingEndReason.ORG_DEACTIVATED,
       errorPrefix: `org ${orgId}`,
       useCircuitBreaker: true,
       failures,
       deadlineMs: failures.deadlineMs,
-    },
-  );
-  result.callsEnded += callsRes.callsEnded;
-  result.errors.push(...callsRes.errors);
+    });
+    result.callsEnded += callsRes.callsEnded;
+    result.errors.push(...callsRes.errors);
+  }
 }
 
 type EventFreezeTarget = {
@@ -397,8 +406,8 @@ async function freezeOrgEventChannels(
     eventTargets,
     STREAM_CONCURRENCY_LIMIT,
   ).entries()) {
-    assertRunBudget(failures);
     if (batchIdx > 0) await pause(STREAM_BATCH_PAUSE_MS);
+    assertRunBudget(failures);
     const stampedWebinarIds: string[] = [];
     const stampedClassIds: string[] = [];
 
@@ -481,7 +490,7 @@ async function collectAllOrgDmChannelIds(
         chat,
         orgId,
         { frozen: false },
-        { deadlineMs: failures.deadlineMs },
+        { deadlineMs: failures.deadlineMs, signal: failures.signal },
       );
     if (truncated) {
       result.errors.push(
@@ -512,8 +521,8 @@ async function freezeOrgDmChannels(
     dmChannelIds,
     STREAM_CONCURRENCY_LIMIT,
   ).entries()) {
-    assertRunBudget(failures);
     if (batchIdx > 0) await pause(STREAM_BATCH_PAUSE_MS);
+    assertRunBudget(failures);
     await Promise.all(
       batch.map(async (channelId) => {
         try {
@@ -544,7 +553,6 @@ async function purgeSingleOrgRecording(
     id: string;
     status: string;
     storagePath: string | null;
-    previewClipStoragePath: string | null;
   },
   now: Date,
   result: WindDownDeactivatedOrgsResult,
@@ -558,13 +566,10 @@ async function purgeSingleOrgRecording(
         organizationId: orgId,
         status: { in: ["READY", "AVAILABLE", "EXPIRED"] },
         storagePath: rec.storagePath,
-        previewClipStoragePath: rec.previewClipStoragePath,
-        listingStatus: { not: "PUBLISHED" },
-        purchases: { none: {} },
       },
       data: {
         status: "EXPIRED",
-        recordingUrl: "",
+        recordingUrl: null,
         ...(rec.status === "EXPIRED"
           ? {}
           : { removedAt: now, removalReason: "RETENTION" }),
@@ -610,7 +615,6 @@ async function purgeExpiredOrgRecordings(
     where: {
       organizationId: org.id,
       status: "TRANSFERRING",
-      purchases: { none: {} },
     },
     select: { id: true },
   });
@@ -628,13 +632,11 @@ async function purgeExpiredOrgRecordings(
           status: "EXPIRED",
           OR: [
             { storagePath: { not: null } },
-            { previewClipStoragePath: { not: null } },
             { streamRecordingId: { not: null } },
             { thumbnailUrl: { not: null } },
           ],
         },
       ],
-      purchases: { none: {} },
       ...(deactivatedAnchor <= retentionCutoff
         ? {}
         : { createdAt: { lte: retentionCutoff } }),
@@ -643,7 +645,6 @@ async function purgeExpiredOrgRecordings(
       id: true,
       status: true,
       storagePath: true,
-      previewClipStoragePath: true,
     },
     orderBy: { updatedAt: "asc" },
     take: MAX_RECORDINGS_PER_ORG,
@@ -663,6 +664,7 @@ async function purgeExpiredOrgRecordings(
     result.errors.length === orgErrorsBefore &&
     prisma.orgAuditLog?.create
   ) {
+    failures.signal.throwIfAborted();
     await prisma.orgAuditLog.create({
       data: {
         organizationId: org.id,
@@ -690,6 +692,8 @@ async function windDownSingleOrg(
 
   if (!alreadyWoundDown) {
     await endOrgActiveVideoCalls(org.id, now, result, failures);
+    // A lost lease may have left calls open; stop before enumeration so no marker hides them from the next run.
+    failures.signal.throwIfAborted();
 
     const surfaces = await loadOrgStreamSurfaces(org.id, {
       onlyUnfrozen: true,
@@ -717,15 +721,8 @@ async function windDownSingleOrg(
     );
     await freezeOrgDmChannels(chat, org.id, dmChannelIds, result, failures);
 
-    if (prisma.recording?.updateMany) {
-      const unpublished = await prisma.recording.updateMany({
-        where: { organizationId: org.id, listingStatus: "PUBLISHED" },
-        data: { listingStatus: "UNPUBLISHED", unpublishedAt: now },
-      });
-      result.recordingsUnpublished += unpublished.count;
-    }
-
     if (result.errors.length === errorsBefore && prisma.orgAuditLog?.create) {
+      failures.signal.throwIfAborted();
       await prisma.orgAuditLog.create({
         data: {
           organizationId: org.id,
@@ -746,7 +743,7 @@ async function loadRejoinedMemberKeys(
   uniquePairs: { userId: string; organizationId: string }[],
 ): Promise<Set<string>> {
   const rejoinedRows =
-    (await prisma.membership.findMany({
+    (await prisma.orgMembership.findMany({
       where: {
         status: { in: ["ACTIVE", "PENDING"] },
         OR: uniquePairs.map((p) => ({
@@ -772,6 +769,7 @@ async function drainSingleRemovedMember(
       failureReporter: failures,
       revokeTokensIssuedBefore: row.updatedAt,
       deadlineMs: failures.deadlineMs,
+      signal: failures.signal,
     });
     if (outcome.complete) {
       result.removedMembersDrained++;
@@ -801,7 +799,7 @@ async function drainPendingMemberRemovals(
     now.getTime() - STREAM_REVOCATION_RETRY_WINDOW_HOURS * 3_600_000,
   );
   const readPage = (after: string | null) =>
-    prisma.membership.findMany({
+    prisma.orgMembership.findMany({
       where: {
         status: "REMOVED",
         updatedAt: { gte: windowFrom },

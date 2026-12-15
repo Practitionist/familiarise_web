@@ -134,7 +134,6 @@ describe("POST /api/admin/team/members", () => {
     expect(mockDb.user.update).toHaveBeenCalledWith({
       where: { id: "u1" },
       data: {
-        staffProfileId: "sp1",
         emailVerified: true,
         onboardingCompleted: true,
       },
@@ -162,10 +161,9 @@ describe("POST /api/admin/team/members", () => {
   });
 
   it("refuses a non-operator role", async () => {
-    const res = await createMember(
-      request("POST", { ...body, role: "CONSULTANT" }),
-      { params: Promise.resolve({}) },
-    );
+    const res = await createMember(request("POST", { ...body, role: "USER" }), {
+      params: Promise.resolve({}),
+    });
     expect(res.status).toBe(400);
     expect(mockCreateUser).not.toHaveBeenCalled();
   });
@@ -260,7 +258,7 @@ describe("DELETE /api/admin/team/members/[userId]/two-factor", () => {
   it("refuses to touch a customer account", async () => {
     mockDb.user.findUnique.mockResolvedValue({
       id: "op1",
-      role: "CONSULTEE",
+      role: "USER",
       twoFactorEnabled: true,
     });
     const res = await resetTwoFactor(
@@ -310,7 +308,7 @@ describe("POST /api/admin/team/members/[userId]/setup-link", () => {
     mockDb.user.findUnique.mockResolvedValue({
       id: "op1",
       email: "customer@example.com",
-      role: "CONSULTEE",
+      role: "USER",
     });
     const res = await resendSetupLink(request("POST", body), params);
     expect(res.status).toBe(404);

@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import type { BookingOpsView } from "@/lib/backoffice/booking-ops-types";
@@ -11,12 +11,15 @@ import {
   SESSION_OUTCOME_LABEL,
   slotStatusBadge,
 } from "@/lib/labels/session-labels";
+import { OperatorTime } from "@/lib/time/operator-time";
+import { operatorEndKind } from "@/lib/time/operator-zone";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { BookingDocumentsOps } from "./BookingDocumentsOps";
-import { ClassSeriesDoors } from "./ClassSeriesDoors";
 import { DoorDialog, type Door } from "./DoorDialog";
+import { expireUnbookedPlanDoor } from "./settlement-doors";
 import { PlatformCancelDoor } from "./PlatformCancelDoor";
+import { seatLiftDoor } from "./seat-lift-door";
 import { SetOutcomeDialog } from "./SetOutcomeDialog";
 
 type Session = BookingOpsView["sessions"][number];
@@ -26,20 +29,29 @@ const DECIDED = new Set(["COMPLETED", "UNVERIFIED", "VOIDED"]);
 // The reschedule door releases only a session that still holds a future time.
 const RESCHEDULABLE = new Set(["SCHEDULED", "RESCHEDULED"]);
 
-const when = (iso: string) => new Date(iso).toLocaleString();
+const REMOVAL_WORDS = {
+  ORGANISER: "removed by the organiser",
+  CONDUCT: "removed for conduct",
+  LEGACY: "left with no recorded leave",
+} as const;
 
 const RESCHEDULE_COPY =
-  "This only releases the time: the customer picks the new times, and both parties are notified. Nothing is refunded now, and a session within 24 hours cannot be moved.";
+  "This only releases the time: the expert places the new time, and both parties are notified. The original time is not put back on its own, so follow up until a new one is placed. Nothing is refunded now, and a session within 24 hours cannot be moved.";
 
 /**
- * #1771 — a booking's Ops actions, by type. Every booking lists its sessions
- * with the set-outcome door and its money state, and can be released for
- * rescheduling or cancelled whole; a class adds its series doors; admin alone
- * gets the refund link and the plan's 48-hour sweep.
+ * A booking's actions, by type. Every booking lists its sessions with their
+ * outcome and its one payment block, and can be released for rescheduling or
+ * cancelled whole; admin alone gets the refund link and a mentorship's
+ * expire-and-refund action. A class's series actions are on the series page.
  */
 export function BookingOpsPanel({
   appointmentId,
-}: Readonly<{ appointmentId: string }>) {
+  onChanged,
+}: Readonly<{
+  appointmentId: string;
+  /** Called when the booking is read again after an action, so the page around the panel can follow. */
+  onChanged?: () => void;
+}>) {
   const { can, basePath } = useBackofficeCapability();
   const [target, setTarget] = useState<Session | null>(null);
   const [door, setDoor] = useState<Door | null>(null);
@@ -53,13 +65,18 @@ export function BookingOpsPanel({
     },
     staleTime: 10_000,
   });
+  const { dataUpdatedAt } = ops;
+  const readAt = useRef(0);
+  useEffect(() => {
+    const before = readAt.current;
+    readAt.current = dataUpdatedAt;
+    if (before !== 0 && dataUpdatedAt !== before) onChanged?.();
+  }, [dataUpdatedAt, onChanged]);
   const v = ops.data;
   if (!v) {
     return (
       <p className="text-sm text-muted-foreground">
-        {ops.isError
-          ? "Ops actions could not be loaded."
-          : "Loading ops actions…"}
+        {ops.isError ? "The actions could not be loaded." : "Loading actions…"}
       </p>
     );
   }
@@ -69,15 +86,16 @@ export function BookingOpsPanel({
   const isLive = (s: Session) =>
     RESCHEDULABLE.has(s.completionStatus) &&
     new Date(s.startsAt).getTime() > now;
-  const perSession = v.type === "SUBSCRIPTION" || v.type === "CLASS";
+  const perSession = v.type === "MENTORSHIP" || v.type === "CLASS";
+  const mentorshipId = v.type === "MENTORSHIP" ? v.mentorshipId : null;
   // A booking with no session yet may still be awaiting its times.
   const canCancel =
     can("appointments.cancelForPlatform") &&
     (v.sessions.length === 0 || v.sessions.some(isLive));
 
   return (
-    <section aria-label="Ops actions" className="space-y-4">
-      <h3 className="text-sm font-semibold">Ops actions</h3>
+    <section aria-label="Actions" className="space-y-4">
+      <h3 className="text-sm font-semibold">Actions</h3>
 
       <div className="space-y-1 text-sm">
         <p className="font-medium">Sessions</p>
@@ -91,8 +109,15 @@ export function BookingOpsPanel({
               className="flex flex-wrap items-center justify-between gap-2 p-2"
             >
               <span className="min-w-0 flex-1">
-                #{s.ordinal} · {when(s.startsAt)} ·{" "}
-                {slotStatusBadge(s.completionStatus).label}
+                #{s.ordinal} · <OperatorTime value={s.startsAt} /> –{" "}
+                <OperatorTime
+                  value={s.endsAt}
+                  kind={operatorEndKind(s.startsAt, s.endsAt)}
+                />{" "}
+                ·{" "}
+                {s.parked
+                  ? "Waiting on a decision"
+                  : slotStatusBadge(s.completionStatus).label}
                 {s.outcome ? ` · ${SESSION_OUTCOME_LABEL[s.outcome]}` : ""}
               </span>
               {DECIDED.has(s.completionStatus) &&
@@ -116,10 +141,11 @@ export function BookingOpsPanel({
                       description: RESCHEDULE_COPY,
                       confirm: "Release",
                       body: { slotIds: [s.id] },
+                      success: () => "Session released for rescheduling",
                     })
                   }
                 >
-                  Reschedule
+                  Release for rescheduling
                 </Button>
               )}
             </li>
@@ -136,10 +162,11 @@ export function BookingOpsPanel({
                   title: "Release this booking for rescheduling",
                   description: `Releases every live session. ${RESCHEDULE_COPY}`,
                   confirm: "Release",
+                  success: () => "Booking released for rescheduling",
                 })
               }
             >
-              Reschedule booking
+              Release booking for rescheduling
             </Button>
           )}
           {canCancel && (
@@ -154,8 +181,36 @@ export function BookingOpsPanel({
         </div>
       </div>
 
+      {v.removedSeats.length > 0 && (
+        <div className="space-y-1 text-sm">
+          <p className="font-medium">Removed attendees</p>
+          <ul className="divide-y divide-border rounded-md border">
+            {v.removedSeats.map((seat) => (
+              <li
+                key={seat.userId}
+                className="flex flex-wrap items-center justify-between gap-2 p-2"
+              >
+                <span className="min-w-0 flex-1">
+                  {seat.name || "Attendee"} · {REMOVAL_WORDS[seat.removal]}
+                  {seat.paidSeat && " · paid seat: support rejoins them"}
+                </span>
+                {can("appointments.liftSeatRemoval") && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setDoor(seatLiftDoor(appointmentId, seat))}
+                  >
+                    Allow back
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <div className="space-y-1 text-sm">
-        <p className="font-medium">Money</p>
+        <p className="font-medium">Payment</p>
         {v.payments.length === 0 && (
           <p className="text-muted-foreground">No payment on this booking.</p>
         )}
@@ -175,12 +230,12 @@ export function BookingOpsPanel({
                   ? ` · ${formatCurrencyAmount(p.pendingRefundPaise, p.currency)} refund pending`
                   : ""}
               </span>
-              {can("refunds.manage") && (
+              {can("refunds.manage") && p.refundable && (
                 <Button size="sm" variant="outline" asChild>
                   <Link
                     href={`${basePath}/money/refunds?door=issue&paymentId=${encodeURIComponent(p.id)}`}
                   >
-                    Issue refund
+                    Refund this payment
                   </Link>
                 </Button>
               )}
@@ -189,29 +244,14 @@ export function BookingOpsPanel({
         </ul>
       </div>
 
-      {can("classSeries.money") &&
-        v.type === "SUBSCRIPTION" &&
-        v.subscriptionId && (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() =>
-              setDoor({
-                url: "/api/admin/class-series/sweeps/unallocated",
-                title: "Run the 48-hour sweep for this plan",
-                description:
-                  "Expires a paid plan with no session after 48 hours and refunds it in full.",
-                confirm: "Run",
-                body: { subscriptionId: v.subscriptionId },
-              })
-            }
-          >
-            Run the 48-hour sweep
-          </Button>
-        )}
-
-      {v.type === "CLASS" && v.classId && (
-        <ClassSeriesDoors classId={v.classId} />
+      {can("classSeries.money") && mentorshipId && (
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => setDoor(expireUnbookedPlanDoor(mentorshipId))}
+        >
+          Expire and refund if no session was booked
+        </Button>
       )}
 
       {can("appointments.manage") && (

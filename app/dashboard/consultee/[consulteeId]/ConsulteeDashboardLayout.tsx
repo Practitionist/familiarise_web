@@ -14,6 +14,9 @@ import {
 } from "@/lib/dashboard/nav/consultee";
 import { usePersonalNavBadges } from "@/hooks/usePersonalNavBadges";
 import { fetchConsulteeDetails } from "@/lib/user";
+import { viewedPerson } from "@/lib/dashboard/operator-view";
+import type { TConsulteeProfile } from "@/types/consultee";
+import type { UserProfileIds } from "@/types/user";
 import { PERSONAL_SIDE_LABEL } from "@/lib/labels/personal-dashboard";
 import { UserProvider } from "./UserContext";
 import { consulteeSettingsGroups } from "./(features)/settings/settings";
@@ -22,13 +25,21 @@ const PREFETCH_SUFFIXES = ["home"];
 
 // Module-level so it is not a nested component definition: the shell must
 // not remount the provider subtree on every layout render.
-// Boundary cast: the core's structural user carries the Prisma User payload
-// at runtime; UserProvider types it as Prisma User.
+// Boundary cast: the core's structural user carries the GET /api/user/[id]
+// payload at runtime, the Prisma User plus its five profile ids.
 function wrapConsulteeShell(
   shell: React.ReactNode,
   user: PersonalDashboardUser,
+  profile: TConsulteeProfile | null | undefined,
 ) {
-  return <UserProvider userDetails={user as User}>{shell}</UserProvider>;
+  return (
+    <UserProvider
+      userDetails={user as User & UserProfileIds}
+      learner={viewedPerson(profile)}
+    >
+      {shell}
+    </UserProvider>
+  );
 }
 
 interface PageProps {
@@ -65,16 +76,18 @@ function ConsulteeLayoutInner({ children, params }: Readonly<PageProps>) {
       profileQueryKey={["consultee-profile", consulteeId]}
       fetchProfile={() => fetchConsulteeDetails(consulteeId)}
       profileGatesOnUser={false}
+      profileDisplayName={(profile) => profile?.user?.name}
+      profileDisplayImage={(profile) => profile?.user?.image}
       profileOwnerName={(profile) => profile?.user?.name}
       hasAccess={(user) =>
         !!user &&
         (user.role === "ADMIN" ||
           user.role === "STAFF" ||
-          user.consulteeProfileId === consulteeId)
+          user.learnerProfileId === consulteeId)
       }
       resolveRedirectTarget={(user) =>
-        user.consulteeProfileId && user.consulteeProfileId !== consulteeId
-          ? `/dashboard/consultee/${user.consulteeProfileId}/home`
+        user.learnerProfileId && user.learnerProfileId !== consulteeId
+          ? `/dashboard/consultee/${user.learnerProfileId}/home`
           : "/dashboard"
       }
       prefetchSuffixes={PREFETCH_SUFFIXES}

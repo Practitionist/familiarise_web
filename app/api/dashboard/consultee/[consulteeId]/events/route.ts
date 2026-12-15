@@ -1,12 +1,9 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
-import {
-  requireApiAuth,
-  isPrivileged,
-  forbiddenResponse,
-} from "@/lib/auth-helpers";
-import { resolveOrgScope, type Scope } from "@/lib/api/scope/parse";
+import { requireApiAuth } from "@/lib/auth-helpers";
+import type { Scope } from "@/lib/api/scope/parse";
+import { resolveCallerScope } from "@/lib/api/scope/caller-scope";
+import { openConsulteeRead } from "@/lib/api/scope/consultee-access";
 import {
   readConsulteeEvents,
   ConsulteeProfileNotFoundError,
@@ -43,63 +40,23 @@ export async function GET(
   try {
     const { consulteeId } = await params;
 
-    if (
-      !isPrivileged(session.user.role) &&
-      session.user.consulteeProfileId !== consulteeId
-    ) {
-      return forbiddenResponse("You can only access your own events");
-    }
-
-    if (!consulteeId) {
-      return NextResponse.json(
-        { error: "Consultee ID is required" },
-        { status: 400 },
-      );
-    }
-
-    // Get the userId from the consultee profile to match slot membership
-    const consulteeProfile = await prisma.consulteeProfile.findUnique({
-      where: { id: consulteeId },
-      select: { userId: true },
+    const access = await openConsulteeRead({
+      consulteeId,
+      user: session.user,
+      deniedMessage: "You can only access your own events",
     });
-
-    if (!consulteeProfile) {
-      return NextResponse.json(
-        { error: "Consultee profile not found" },
-        { status: 404 },
-      );
-    }
-
-    const userId = consulteeProfile.userId;
+    if (!access.ok) return access.response;
+    const userId = access.userId;
 
     // B1-personal-retrofit: parse + authorize ?orgScope=. Default
     // `personal` keeps every existing caller working without changes.
     const url = new URL(request.url);
-    const callerMemberships = await prisma.membership.findMany({
-      where: { userId, status: "ACTIVE" },
-      select: {
-        organizationId: true,
-        status: true,
-        role: true,
-        organization: { select: { status: true } },
-      },
+    const scopeResolution = await resolveCallerScope({
+      rawOrgScope: url.searchParams.get("orgScope"),
+      user: session.user,
+      membershipUserId: userId,
     });
-    const scopeResolution = resolveOrgScope({
-      raw: url.searchParams.get("orgScope"),
-      memberships: callerMemberships,
-      userRole: session.user.role,
-      userId: session.user.id,
-      // Self-scoped: route already rejects requests for someone else's
-      // consulteeProfileId, so `?orgScope=all` here means "my personal
-      // + every org I belong to" — safe for any role.
-      allowAllForOwner: true,
-    });
-    if (!scopeResolution.ok) {
-      return NextResponse.json(
-        { error: scopeResolution.message, code: scopeResolution.code },
-        { status: scopeResolution.status },
-      );
-    }
+    if (!scopeResolution.ok) return scopeResolution.response;
     const scope: Scope = scopeResolution.scope;
 
     // #890 — shared read; same fn the consultee home server page calls so

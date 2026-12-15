@@ -25,6 +25,7 @@ import { Prisma } from "@prisma/client";
 
 import prisma, { type Tx } from "@/lib/prisma";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
+import { scheduleAfter } from "@/lib/api/after-safe";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import { softCancelTrialAppointmentInTx } from "@/lib/trials/cancellation";
 import {
@@ -37,6 +38,11 @@ import {
   stageNoticesForAppointmentHolds,
   type StagedBackupInterestNotices,
 } from "./backup-interest";
+import {
+  finishSeatOpenedNotices,
+  stageSeatOpenedNotices,
+  type StagedSeatOpened,
+} from "./event-waitlist";
 import { releaseParticipant } from "./participants";
 import {
   cancelGatewayOrders,
@@ -79,7 +85,7 @@ const ABANDONABLE_REQUEST_FROM = [
   "PENDING",
   "APPROVED_PENDING_PAYMENT",
 ] as const;
-const ABANDONABLE_TRIAL_FROM = ["PENDING", "AWAITING_PAYMENT"] as const;
+const ABANDONABLE_TRIAL_FROM = ["AWAITING_PAYMENT"] as const;
 
 /**
  * Rule 5's money predicate for a request, repeated inside the CAS. The OR
@@ -89,9 +95,9 @@ const ABANDONABLE_TRIAL_FROM = ["PENDING", "AWAITING_PAYMENT"] as const;
 const NO_CAPTURED_WRAPPER = {
   OR: [
     { appointment: null },
-    { appointment: { payment: { none: { paymentStatus: "SUCCEEDED" } } } },
+    { appointment: { payments: { none: { paymentStatus: "SUCCEEDED" } } } },
   ],
-} satisfies Prisma.ConsultationWhereInput & Prisma.SubscriptionWhereInput;
+} satisfies Prisma.ConsultationWhereInput & Prisma.MentorshipWhereInput;
 
 interface AbandonTarget {
   appointmentId: string;
@@ -112,6 +118,7 @@ type TxOutcome =
       // an order this run did not expire (the cancel-pending posture).
       gatewayCancels: GatewayCancel[];
       holdNotices?: StagedBackupInterestNotices | null;
+      seatOpened?: StagedSeatOpened | null;
     };
 
 /** Consultation or subscription: the request itself ends CANCELLED. */
@@ -129,7 +136,7 @@ async function abandonRequest(
   const data = {
     cancellationNotes: ABANDON_NOTE,
     cancelledAt,
-    cancelledBy: target.userId,
+    cancelledById: target.userId,
   };
   try {
     if (target.kind === "consultation") {
@@ -206,7 +213,7 @@ async function abandonTrial(
         paymentId: null,
         NOT: {
           appointment: {
-            is: { payment: { some: { paymentStatus: "SUCCEEDED" } } },
+            is: { payments: { some: { paymentStatus: "SUCCEEDED" } } },
           },
         },
       },
@@ -241,11 +248,15 @@ async function abandonTrial(
  * HELD is the CAS — the capture webhook flips it to CONFIRMED in its own
  * Serializable transaction, so a seat that got paid matches nothing here.
  */
-async function abandonSeat(tx: Tx, target: AbandonTarget): Promise<TxOutcome> {
+async function abandonSeat(
+  tx: Tx,
+  target: AbandonTarget,
+  now: Date,
+): Promise<TxOutcome> {
   const released = await releaseParticipant(tx, {
     appointmentId: target.appointmentId,
     userId: target.userId,
-    role: "CONSULTEE",
+    role: "LEARNER",
     status: "HELD",
     // The seat's own payment must not have captured (the confirm may lag).
     NOT: { payment: { is: { paymentStatus: "SUCCEEDED" } } },
@@ -263,6 +274,7 @@ async function abandonSeat(tx: Tx, target: AbandonTarget): Promise<TxOutcome> {
     paymentsExpired: expired,
     slotsReleased: released,
     gatewayCancels,
+    seatOpened: await stageSeatOpenedNotices(tx, target.appointmentId, now),
   };
 }
 
@@ -297,11 +309,11 @@ async function resolveTarget(
       consultation: {
         select: { id: true, requestedBy: { select: { userId: true } } },
       },
-      subscription: {
+      mentorship: {
         select: { id: true, requestedBy: { select: { userId: true } } },
       },
       trial: {
-        select: { id: true, consulteeProfile: { select: { userId: true } } },
+        select: { id: true, learnerProfile: { select: { userId: true } } },
       },
       webinar: { select: { id: true } },
       class: { select: { id: true } },
@@ -318,13 +330,13 @@ async function resolveTarget(
       ? { ...base, kind: "consultation", requestId: appt.consultation.id }
       : null;
   }
-  if (appt.subscription) {
-    return appt.subscription.requestedBy.userId === userId
-      ? { ...base, kind: "subscription", requestId: appt.subscription.id }
+  if (appt.mentorship) {
+    return appt.mentorship.requestedBy.userId === userId
+      ? { ...base, kind: "subscription", requestId: appt.mentorship.id }
       : null;
   }
   if (appt.trial) {
-    return appt.trial.consulteeProfile.userId === userId
+    return appt.trial.learnerProfile.userId === userId
       ? { ...base, kind: "trial", requestId: appt.trial.id }
       : null;
   }
@@ -347,11 +359,10 @@ export async function abandonBooking(args: {
   //
   // The retry loop OUTLIVES the fixed 75 s grant (4 × (10 s maxWait + 15 s
   // timeout) ≈ 100 s), so each attempt re-grants it — the same per-attempt
-  // renewal the approval path takes via `renewApprovalLock` (#1319). A lapsed
-  // grant is not corruption: every CAS below carries its state and money
-  // predicates in the WHERE, so a second abandon running concurrently matches
-  // zero rows and answers NOT_ABANDONABLE / ALREADY_PAID. What it would cost is
-  // the serialisation, which is the whole point of this key.
+  // renewal the approval path takes via `renewApprovalLock`. A grant that
+  // lapsed to another writer aborts with LOCK_LOST (409) rather than run
+  // unserialised; every CAS below still carries its state and money predicates.
+  const now = new Date();
   const outcome = await withAppointmentLock(
     target.appointmentId,
     async (lock) =>
@@ -361,7 +372,7 @@ export async function abandonBooking(args: {
           (tx): Promise<TxOutcome> => {
             const { requestId } = target;
             if (target.kind === "webinar" || target.kind === "class") {
-              return abandonSeat(tx, target);
+              return abandonSeat(tx, target, now);
             }
             if (!requestId) {
               return Promise.resolve({ ok: false, code: "NOT_ABANDONABLE" });
@@ -380,6 +391,10 @@ export async function abandonBooking(args: {
   );
   if (!outcome.ok) return outcome;
   await flushBackupInterestNotices(outcome.holdNotices);
+  await scheduleAfter(
+    () => finishSeatOpenedNotices(outcome.seatOpened),
+    "abandon.seat-opened",
+  );
 
   await cancelGatewayOrders(outcome.gatewayCancels, {
     op: "abandon.gateway-cancel",

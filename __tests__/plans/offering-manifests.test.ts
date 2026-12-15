@@ -15,6 +15,12 @@ import type {
   FieldSpec,
   OfferingManifest,
 } from "@/components/offerings/editor/manifest";
+import { SubscriptionPlanSchema } from "@/schemas/plans";
+
+// schemas/plans loads the ESM-only bad-words checker; its validations are not under test here.
+jest.mock("../../utils/contentValidation", () =>
+  jest.requireActual("../fixtures/content-validation-stub"),
+);
 
 const ALL = [
   CONSULTATION_MANIFEST,
@@ -90,6 +96,20 @@ describe("offering manifests", () => {
       expect(fieldNames(manifest)).toContain("sessionDurationInHours");
       expect(fieldNames(manifest)).toContain("sessionsPerWeek");
     }
+  });
+
+  it("offers a trial of 30 or 60 minutes as a two-choice control, refused otherwise on save", () => {
+    const field = fieldsOf(SUBSCRIPTION_MANIFEST).find(
+      (f) => f.name === "trialDurationMinutes",
+    );
+    expect(field).toMatchObject({
+      kind: "minutesChoice",
+      minuteChoices: [30, 60],
+    });
+    const length = SubscriptionPlanSchema.shape.trialDurationMinutes;
+    expect(length.safeParse(30).success).toBe(true);
+    expect(length.safeParse(60).success).toBe(true);
+    expect(length.safeParse(45).success).toBe(false);
   });
 
   it("puts the class start date in the form rather than beside it", () => {
@@ -284,4 +304,13 @@ describe("slot status tokens", () => {
   // The cell-vs-legend colour-equality and border-conflict regression tests
   // for #1064 live in __tests__/schedule/slot-palette.test.ts, alongside a
   // source scan for the retired hardcoded classes.
+});
+
+it("the subscription price hint is true for a new expert's longer hold", () => {
+  const price = SUBSCRIPTION_MANIFEST.sections
+    .flatMap((section) => section.fields)
+    .find((field) => field.name === "price");
+  expect(price?.description).toBe(
+    "Use ₹0 for a free offering. You're paid for each week after its sessions are delivered and a 7-day hold, in the Tuesday payout after that. New experts have 3 extra days added to each hold, until 30 days have passed since your first paid booking and you have earned ₹10,000.",
+  );
 });

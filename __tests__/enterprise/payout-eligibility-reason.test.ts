@@ -12,9 +12,9 @@
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultantEarnings: { aggregate: jest.fn() },
+    expertEarnings: { aggregate: jest.fn() },
     payoutAccount: { findFirst: jest.fn() },
-    consultantTaxInfo: { findUnique: jest.fn() },
+    expertTaxInfo: { findUnique: jest.fn() },
   },
 }));
 jest.mock("../../lib/feature-flags", () => ({
@@ -53,7 +53,7 @@ import { checkPayoutEligibility } from "@/lib/payments/payouts/payout-service";
 import { PAYOUT_CONSTANTS } from "@/lib/payments/payouts/constants";
 
 const base: PayoutRequirementsInput = {
-  consultantProfileId: "cp-1",
+  expertProfileId: "cp-1",
   taxInfo: null,
   defaultAccount: null,
   earningsCount: 1,
@@ -67,7 +67,7 @@ describe("Y2-0 payoutRequirements", () => {
     ["none", {}, ["PAYOUT_ACCOUNT", "PAN", "TAX_ENTITY_TYPE"], ["GSTIN"], true],
     [
       "PAN only",
-      { defaultAccount: { isVerified: true } },
+      { defaultAccount: { isVerified: true, nameCheck: "MATCHED" } },
       ["PAN", "TAX_ENTITY_TYPE"],
       ["GSTIN"],
       false,
@@ -75,19 +75,64 @@ describe("Y2-0 payoutRequirements", () => {
     [
       "account unverified",
       {
-        defaultAccount: { isVerified: false },
-        taxInfo: { panLast4: "234F", gstin: null, taxEntityType: "INDIVIDUAL" },
+        defaultAccount: { isVerified: false, nameCheck: null },
+        taxInfo: {
+          panLast4: "234F",
+          panHolderName: "Asha Rao",
+          gstin: null,
+          taxEntityType: "INDIVIDUAL",
+        },
       },
       ["ACCOUNT_VERIFICATION"],
+      ["GSTIN"],
+      true,
+    ],
+    ...(
+      [
+        ["AWAITING_PAN_NAME", "PAN_CONFIRMATION"],
+        ["NEEDS_REVIEW", "ACCOUNT_NAME_REVIEW"],
+        ["REFUSED", "ACCOUNT_NAME_MISMATCH"],
+      ] as const
+    ).map(
+      ([nameCheck, code]) =>
+        [
+          `account name ${nameCheck}`,
+          {
+            defaultAccount: { isVerified: false, nameCheck },
+            taxInfo: {
+              panLast4: "234F",
+              panHolderName: "Asha Rao",
+              gstin: null,
+              taxEntityType: "INDIVIDUAL",
+            },
+          },
+          [code],
+          ["GSTIN"],
+          true,
+        ] as const,
+    ),
+    [
+      "PAN without the name on it, account waiting for it",
+      {
+        defaultAccount: { isVerified: false, nameCheck: "AWAITING_PAN_NAME" },
+        taxInfo: {
+          panLast4: "234F",
+          panHolderName: null,
+          gstin: null,
+          taxEntityType: "INDIVIDUAL",
+        },
+      },
+      ["PAN_NAME"],
       ["GSTIN"],
       true,
     ],
     [
       "all set",
       {
-        defaultAccount: { isVerified: true },
+        defaultAccount: { isVerified: true, nameCheck: "MATCHED" },
         taxInfo: {
           panLast4: "234F",
+          panHolderName: "Asha Rao",
           gstin: "27AAAAA0000A1Z5",
           taxEntityType: "INDIVIDUAL",
         },
@@ -127,18 +172,27 @@ describe("Y2-1 payoutEligibilityReason", () => {
   const eligible = {
     livePayoutsEnabled: true,
     isIndianResident: true,
-    defaultAccount: { isVerified: true },
+    defaultAccount: { isVerified: true, nameCheck: "MATCHED" as const },
     readyAmount: 60_000,
     minimumAmount: 50_000,
-    outstandingClawbackPaise: 0,
-    clawbackPausePaise: 1_000_000,
   };
   it.each([
     ["LIVE_PAYOUTS_OFF", { livePayoutsEnabled: false }],
     ["NON_INDIA", { isIndianResident: false }],
     ["NO_ACCOUNT", { defaultAccount: null }],
-    ["UNVERIFIED", { defaultAccount: { isVerified: false } }],
-    ["CLAWBACK_RECOVERY_PAUSE", { outstandingClawbackPaise: 1_000_001 }],
+    ["UNVERIFIED", { defaultAccount: { isVerified: false, nameCheck: null } }],
+    [
+      "PAN_NOT_CONFIRMED",
+      { defaultAccount: { isVerified: false, nameCheck: "AWAITING_PAN_NAME" } },
+    ],
+    [
+      "NAME_UNDER_REVIEW",
+      { defaultAccount: { isVerified: false, nameCheck: "NEEDS_REVIEW" } },
+    ],
+    [
+      "NAME_MISMATCH",
+      { defaultAccount: { isVerified: false, nameCheck: "REFUSED" } },
+    ],
     ["BELOW_MINIMUM", { readyAmount: 100 }],
   ] as const)("%s", (reason, overrides) => {
     expect(payoutEligibilityReason({ ...eligible, ...overrides })).toBe(reason);
@@ -156,13 +210,13 @@ describe("Y2-1 payoutEligibilityReason", () => {
   });
 
   it("checkPayoutEligibility relays the reason and null when eligible", async () => {
-    const aggregate = prisma.consultantEarnings.aggregate as jest.Mock;
+    const aggregate = prisma.expertEarnings.aggregate as jest.Mock;
     const findFirst = prisma.payoutAccount.findFirst as jest.Mock;
-    const findUnique = prisma.consultantTaxInfo.findUnique as jest.Mock;
+    const findUnique = prisma.expertTaxInfo.findUnique as jest.Mock;
     aggregate.mockResolvedValue({
       _sum: {
-        consultantSharePaise: BigInt(PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT),
-        refundedShareAmount: BigInt(0),
+        expertSharePaise: BigInt(PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT),
+        refundedSharePaise: BigInt(0),
       },
     });
     findUnique.mockResolvedValue({ isIndianResident: true });

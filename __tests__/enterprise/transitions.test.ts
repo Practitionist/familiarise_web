@@ -42,7 +42,7 @@ function mockTx(count: number) {
       contract: { updateMany },
       program: { updateMany },
       programAssignment: { updateMany },
-      membership: { updateMany },
+      orgMembership: { updateMany },
       organizationInvoice: { updateMany },
       purchaseOrder: { updateMany },
       organizationPayoutAccount: { updateMany },
@@ -58,10 +58,14 @@ const WRAPPERS = [
   ["Organization", transitionOrganization, ORG_ALLOWED_FROM],
   ["Contract", transitionContract, CONTRACT_ALLOWED_FROM],
   ["Program", transitionProgram, PROGRAM_ALLOWED_FROM],
-  ["Membership", transitionMembership, MEMBER_ALLOWED_FROM],
+  ["OrgMembership", transitionMembership, MEMBER_ALLOWED_FROM],
   ["OrganizationInvoice", transitionOrgInvoice, INVOICE_ALLOWED_FROM],
   ["PurchaseOrder", transitionPurchaseOrder, PO_ALLOWED_FROM],
-  ["OrganizationPayoutAccount", transitionOrgPayoutAccount, ORG_PAYOUT_ACCOUNT_ALLOWED_FROM],
+  [
+    "OrganizationPayoutAccount",
+    transitionOrgPayoutAccount,
+    ORG_PAYOUT_ACCOUNT_ALLOWED_FROM,
+  ],
   ["OrganizationPayout", transitionOrgPayout, PAYOUT_ALLOWED_FROM],
 ] as const;
 
@@ -76,10 +80,13 @@ describe("transition wrappers — CAS contract", () => {
       async (to) => {
         const m = mockTx(1);
         await expect(
-          (wrapper as never as (tx: never, args: object) => Promise<void>)(m.tx, {
-            where: { id: "row-1" },
-            to,
-          }),
+          (wrapper as never as (tx: never, args: object) => Promise<void>)(
+            m.tx,
+            {
+              where: { id: "row-1" },
+              to,
+            },
+          ),
         ).resolves.toBeUndefined();
         expect(m.updateMany).toHaveBeenCalledWith({
           where: {
@@ -111,7 +118,7 @@ describe("transition wrappers — CAS contract", () => {
           to: reachableTargets[0],
           audit: {
             organizationId: "org-1",
-            actorMembershipId: null,
+            actorOrgMembershipId: null,
             category: "SYSTEM",
             action: "X",
             description: "x",
@@ -130,7 +137,7 @@ describe("transition wrappers — CAS contract", () => {
           to: reachableTargets[0],
           audit: {
             organizationId: "org-1",
-            actorMembershipId: "mem-1",
+            actorOrgMembershipId: "mem-1",
             category: "SYSTEM",
             action: "X",
             description: "x",
@@ -144,7 +151,11 @@ describe("transition wrappers — CAS contract", () => {
 
 describe("terminal re-entry is structurally impossible", () => {
   it.each([
-    ["TERMINATED contract → ACTIVE", CONTRACT_ALLOWED_FROM.ACTIVE, "TERMINATED"],
+    [
+      "TERMINATED contract → ACTIVE",
+      CONTRACT_ALLOWED_FROM.ACTIVE,
+      "TERMINATED",
+    ],
     ["CANCELLED program → ACTIVE", PROGRAM_ALLOWED_FROM.ACTIVE, "CANCELLED"],
     ["CLOSED assignment → ACTIVE", ASSIGNMENT_ALLOWED_FROM.ACTIVE, "CLOSED"],
     ["CLOSED PO → ACTIVE", PO_ALLOWED_FROM.ACTIVE, "CLOSED"],

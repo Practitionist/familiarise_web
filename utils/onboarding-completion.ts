@@ -6,18 +6,25 @@ import {
   SIGNUP_PURPOSES,
   type PurposeCode,
 } from "@/lib/compliance/purpose-codes";
+import {
+  subscribeForMarketingConsent,
+  type ConsentProvenance,
+} from "@/lib/newsletter/consent-link";
 import type { OnboardingConsent } from "./onboarding";
+import { isAdult } from "@/lib/compliance/age";
 
 /**
  * The one terminal onboarding transition, shared by the wizard, the gate and
  * org creation. CAS on `onboardingCompleted`, so it must be the first write in
  * its transaction: it takes the user-row lock and serialises racing submits.
  * Returns false when another request already completed onboarding.
+ * The date of birth is the age declaration: `adultConfirmedAt` is stamped only
+ * when it passes the 18+ check.
  */
 export async function claimOnboardingCompletion(
   tx: Tx,
   userId: string,
-  data: Prisma.UserUncheckedUpdateManyInput,
+  data: Prisma.UserUncheckedUpdateManyInput & { dateOfBirth: Date },
 ): Promise<boolean> {
   const now = new Date();
   const { count } = await tx.user.updateMany({
@@ -28,20 +35,36 @@ export async function claimOnboardingCompletion(
       onboardingCompleted: true,
       termsAcceptedAt: now,
       privacyAcceptedAt: now,
+      adultConfirmedAt: isAdult(data.dateOfBirth, now) ? now : null,
     },
   });
   return count > 0;
 }
 
-/** Sign-up purposes, plus marketing when ticked, each recorded at most once. */
+/**
+ * Sign-up purposes, plus marketing when ticked, each recorded at most once.
+ * Marketing consent also subscribes the account's address to the newsletter.
+ */
 export async function recordOnboardingConsent(
   tx: Tx,
   userId: string,
   consent: Pick<OnboardingConsent, "marketingConsent">,
+  provenance: ConsentProvenance,
 ): Promise<void> {
   const purposes: PurposeCode[] = [...SIGNUP_PURPOSES];
   if (consent.marketingConsent) purposes.push(PURPOSE_CODES.MARKETING_COMMS);
   await ensureConsentPurposes(tx, userId, purposes);
+  if (!consent.marketingConsent) return;
+  const user = await tx.user.findUniqueOrThrow({
+    where: { id: userId },
+    select: { email: true },
+  });
+  await subscribeForMarketingConsent(tx, {
+    userId,
+    email: user.email,
+    now: new Date(),
+    provenance,
+  });
 }
 
 /** An org member (invite or SSO JIT) is onboarded by the gate, not the B2C wizard. */
@@ -49,7 +72,7 @@ export async function hasActiveMembership(
   db: Db | Tx,
   userId: string,
 ): Promise<boolean> {
-  const membership = await db.membership.findFirst({
+  const membership = await db.orgMembership.findFirst({
     where: { userId, status: "ACTIVE" },
     select: { id: true },
   });

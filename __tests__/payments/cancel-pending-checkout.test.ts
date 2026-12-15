@@ -123,9 +123,7 @@ function makeTx() {
                 consultation: p.consultationId
                   ? { id: p.consultationId }
                   : null,
-                subscription: p.subscriptionId
-                  ? { id: p.subscriptionId }
-                  : null,
+                mentorship: p.mentorshipId ? { id: p.mentorshipId } : null,
                 webinar: p.webinarId ? { id: p.webinarId } : null,
                 class: p.classId ? { id: p.classId } : null,
               }
@@ -178,7 +176,7 @@ function makeTx() {
         },
       ),
     },
-    subscription: {
+    mentorship: {
       findUnique: jest.fn(
         async ({ where }: { where: { id: string } }) =>
           state.subscriptions.get(where.id) ?? null,
@@ -236,6 +234,14 @@ function makeTx() {
 
 let tx: ReturnType<typeof makeTx>;
 
+// The notify-me hooks are pinned by their own suites; here they stage nothing.
+jest.mock("@/lib/booking/event-waitlist", () => ({
+  stageSeatOpenedNotices: jest.fn(async () => ({ pages: [], email: null })),
+  finishSeatOpenedNotices: jest.fn(async () => undefined),
+  markEventWaitlistBooked: jest.fn(async () => ({ count: 0 })),
+  expireEventWaitlist: jest.fn(async () => ({ expired: 0, purged: 0 })),
+  hasLapsedEventWaitlist: jest.fn(async () => false),
+}));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -284,7 +290,7 @@ function seedConsultationPayment({
     isMockPayment,
     appointmentId: "appt-1",
     consultationId: "cons-1",
-    subscriptionId: null,
+    mentorshipId: null,
     webinarId: null,
     classId: null,
   });
@@ -482,13 +488,13 @@ describe("cancelPendingCheckout — subscription parent", () => {
       isMockPayment: true,
       appointmentId: "appt-s",
       consultationId: null,
-      subscriptionId: "sub-1",
+      mentorshipId: "sub-1",
       webinarId: null,
       classId: null,
     });
     state.subscriptions.set("sub-1", {
       id: "sub-1",
-      status: "APPROVED_PENDING_PAYMENT",
+      status: "PENDING",
     });
     state.slots.push({
       id: "slot-s",
@@ -523,7 +529,7 @@ describe("cancelPendingCheckout — subscription parent", () => {
       isMockPayment: true,
       appointmentId: "appt-s2",
       consultationId: null,
-      subscriptionId: "sub-2",
+      mentorshipId: "sub-2",
       webinarId: null,
       classId: null,
     });
@@ -546,7 +552,7 @@ describe("cancelPendingCheckout — webinar scoping", () => {
       isMockPayment: false,
       appointmentId: "appt-w",
       consultationId: null,
-      subscriptionId: null,
+      mentorshipId: null,
       webinarId: "web-1",
       classId: null,
     });
@@ -612,7 +618,7 @@ describe("cancelPendingCheckout — class scoping", () => {
       isMockPayment: false,
       appointmentId: "appt-c1",
       consultationId: null,
-      subscriptionId: null,
+      mentorshipId: null,
       webinarId: null,
       classId: "class-1",
     });

@@ -86,7 +86,7 @@ beforeEach(() => {
   db.supportCaseSubject.findFirst.mockResolvedValue(null);
   db.payment.findFirst.mockResolvedValue({
     id: "pay-1",
-    amount: 500_000,
+    amountPaise: 500_000,
     paymentIntent: "pi_1",
     refunds: [],
     disputes: [],
@@ -100,7 +100,7 @@ it("refuses a refund review that loses the claim race to another administrator",
     paymentId: "pay-1",
     amountPaise: BigInt(100_000),
     decidedAt: null,
-    approved: null,
+    isApproved: null,
     refund: null,
   } as never);
   db.supportFinancialRecommendation.updateMany.mockResolvedValue({ count: 0 });
@@ -128,7 +128,7 @@ it("refuses the claim race loser whose serializable retry finds the approval alr
     proposedById: "staff-1",
     decidedAt: updatedAt,
     decidedById: "admin-1",
-    approved: true,
+    isApproved: true,
     voidedAt: null,
     refund: null,
   } as never);
@@ -153,7 +153,7 @@ it("refuses an opposite decision on an already decided recommendation", async ()
     id: "rec-1",
     caseId: "case-1",
     decidedAt: updatedAt,
-    approved: false,
+    isApproved: false,
   } as never);
 
   await expect(

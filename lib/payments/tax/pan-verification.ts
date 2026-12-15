@@ -27,7 +27,7 @@ export async function verifiedPayoutHolderName(
   consultantProfileId: string,
 ): Promise<string | null> {
   const account = await db.payoutAccount.findFirst({
-    where: { consultantProfileId, isVerified: true },
+    where: { expertProfileId: consultantProfileId, isVerified: true },
     orderBy: [{ isDefault: "desc" }, { createdAt: "desc" }],
     select: { accountHolderName: true },
   });

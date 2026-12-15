@@ -37,7 +37,13 @@ const consultationCreate = jest.fn();
 const webhookAppointmentCreate = jest.fn();
 const webhookTx = {
   $executeRaw: jest.fn(async () => 0),
-  payment: { findUnique: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
+  $queryRaw: jest.fn(async () => [{ prior: "0" }]),
+  payment: {
+    findUnique: jest.fn(),
+    update: jest.fn(),
+    updateMany: jest.fn(),
+    count: jest.fn().mockResolvedValue(1),
+  },
   consultation: {
     create: consultationCreate,
     updateMany: jest.fn(),
@@ -55,7 +61,7 @@ const webhookTx = {
     update: jest.fn(),
   },
   // The capture recheck reads whether the payer is an expert too.
-  consultantProfile: { findUnique: jest.fn().mockResolvedValue(null) },
+  expertProfile: { findUnique: jest.fn().mockResolvedValue(null) },
   appointmentParticipant: {
     createMany: jest.fn().mockResolvedValue({ count: 2 }),
     updateMany: jest.fn().mockResolvedValue({ count: 2 }),
@@ -105,10 +111,16 @@ jest.mock("../../lib/payments/payouts", () => ({
   resolvePaymentForEarnings: jest.fn(async () => null),
   reverseEarningsForPayment: jest.fn(),
 }));
+jest.mock("../../lib/payments/ledger/unapplied-receipts", () => ({
+  __esModule: true,
+  postUnappliedReceipt: jest.fn(async () => undefined),
+  releaseUnappliedReceipt: jest.fn(async () => undefined),
+}));
 jest.mock("../../lib/email", () => ({
   __esModule: true,
   sendPaymentSuccessEmail: jest.fn(),
   sendPaymentFailedEmail: jest.fn(),
+  stageRenderFailure: jest.fn(),
 }));
 
 const notifyPaymentSuccess = jest.fn();
@@ -165,13 +177,24 @@ jest.mock("../../lib/events/capacity", () => ({
   getClassCapacity: jest.fn(() => ({ isFull: false, registered: 1, max: 10 })),
 }));
 
-const notifyCreditsApplied = jest.fn();
+const stageCreditsApplied = jest.fn(async (..._args: unknown[]) => ({}));
 jest.mock("../../lib/referrals/referral-notify", () => ({
-  notifyCreditsAppliedForPaymentBestEffort: (...args: unknown[]) =>
-    notifyCreditsApplied(...args),
+  readCreditsApplied: jest.fn(
+    async (_db: unknown, input: Record<string, unknown>) => ({
+      ...input,
+      creditsUsedPaise: 500,
+      remainingPaise: 0,
+    }),
+  ),
+  prepareCreditsAppliedEmail: jest.fn(async () => null),
+  stageCreditsApplied: (...args: unknown[]) => stageCreditsApplied(...args),
 }));
 
 import { handlePaymentSuccess } from "../../lib/payments/webhooks/handlers";
+import {
+  createEarningsFromPayment,
+  resolvePaymentForEarnings,
+} from "../../lib/payments/payouts";
 import { validateWebhookMetadata } from "../../schemas/webhooks/metadata";
 
 const PLAN_TITLE = "Career Strategy Deep Dive";
@@ -205,7 +228,7 @@ function primePhase1() {
   webhookTx.payment.findUnique.mockResolvedValue({
     id: "pay1",
     paymentIntent: "order1",
-    amount: 10000,
+    amountPaise: 10000,
     paymentStatus: "PENDING",
     userId: CONSULTEE_USER,
     currency: "INR",
@@ -214,14 +237,14 @@ function primePhase1() {
       id: CONSULTEE_USER,
       email: "b@x.com",
       name: "Buyer",
-      consulteeProfile: { id: "consultee-profile-1" },
+      learnerProfile: { id: "consultee-profile-1" },
     },
   });
   consultationCreate.mockResolvedValue({
     id: "cons-1",
     consultationPlan: {
-      consultantProfileId: "consultant-profile-1",
-      consultantProfile: { userId: CONSULTANT_USER },
+      expertProfileId: "consultant-profile-1",
+      expertProfile: { userId: CONSULTANT_USER },
     },
   });
   webhookAppointmentCreate.mockResolvedValue({
@@ -231,7 +254,7 @@ function primePhase1() {
   webhookTx.appointment.findUnique.mockResolvedValue({
     id: "appt-1",
     consultation: { id: "cons-1" },
-    subscription: null,
+    mentorship: null,
     webinar: null,
     class: null,
     occurrences: [],
@@ -243,10 +266,10 @@ function primePhase1() {
     consultation: {
       consultationPlan: {
         title: PLAN_TITLE,
-        consultantProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
+        expertProfile: { user: { id: CONSULTANT_USER, name: "Dr Who" } },
       },
     },
-    subscription: null,
+    mentorship: null,
     webinar: null,
     class: null,
   });
@@ -372,12 +395,17 @@ describe("credits-applied bell on capture", () => {
       10000,
     );
 
-    expect(notifyCreditsApplied).toHaveBeenCalledTimes(1);
-    expect(notifyCreditsApplied).toHaveBeenCalledWith({
-      paymentId: "pay1",
-      userId: CONSULTEE_USER,
-      appointmentType: "CONSULTATION",
-    });
+    // Staged inside the capture transaction, once.
+    expect(stageCreditsApplied).toHaveBeenCalledTimes(1);
+    expect(stageCreditsApplied).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        paymentId: "pay1",
+        userId: CONSULTEE_USER,
+        appointmentType: "CONSULTATION",
+      }),
+      null,
+    );
   });
 
   it("does not bell again when an operator recovers the payment", async () => {
@@ -389,6 +417,108 @@ describe("credits-applied bell on capture", () => {
       { recover: true },
     );
 
-    expect(notifyCreditsApplied).not.toHaveBeenCalled();
+    expect(stageCreditsApplied).not.toHaveBeenCalled();
+  });
+});
+
+describe("the split time a capture hands to earnings", () => {
+  const createEarnings = createEarningsFromPayment as jest.Mock;
+  const resolvePayment = resolvePaymentForEarnings as jest.Mock;
+  const RESOLVED = {
+    paymentForEarnings: {
+      id: "pay1",
+      createdAt: new Date("2026-09-30T07:00:00.000Z"),
+      capturedAt: new Date("2026-09-30T08:00:00.000Z"),
+    },
+    earningsAppointmentType: "CONSULTATION",
+    expertProfileId: "consultant-profile-1",
+  };
+
+  beforeEach(() => {
+    resolvePayment.mockResolvedValue(RESOLVED);
+  });
+
+  afterEach(() => {
+    resolvePayment.mockResolvedValue(null);
+    createEarnings.mockReset();
+  });
+
+  it("splits inside the transaction, as of the capture time it stamps on the payment", async () => {
+    await handlePaymentSuccess(
+      "order1",
+      METADATA as unknown as Record<string, string>,
+      10000,
+    );
+
+    const stamped = webhookTx.payment.updateMany.mock.calls
+      .map(([args]) => args.data.capturedAt)
+      .find((value) => value instanceof Date);
+    expect(stamped).toBeInstanceOf(Date);
+    expect(createEarnings).toHaveBeenCalledTimes(1);
+    expect(createEarnings).toHaveBeenCalledWith(
+      expect.objectContaining({ tx: webhookTx, teamAt: stamped }),
+    );
+  });
+
+  it("parks a capture whose notes fail validation with its capture time, and its recovery splits as of that time", async () => {
+    const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+    (validateWebhookMetadata as jest.Mock).mockImplementationOnce(() => {
+      throw new Error("planId: Required");
+    });
+    await handlePaymentSuccess(
+      "order1",
+      METADATA as unknown as Record<string, string>,
+      10000,
+    );
+    errorSpy.mockRestore();
+
+    const parked = webhookTx.payment.updateMany.mock.calls
+      .map(([args]) => args.data)
+      .find((data) =>
+        String(data.description).startsWith("REQUIRES_MANUAL_RECOVERY"),
+      );
+    expect(parked).toMatchObject({
+      paymentStatus: "SUCCEEDED",
+      capturedAt: expect.any(Date),
+    });
+    expect(createEarnings).not.toHaveBeenCalled();
+
+    // Staff recover the parked row later: the seat is split by the team at the capture.
+    const capturedAt: Date = parked.capturedAt;
+    const createdAt = new Date(capturedAt.getTime() - 3_600_000);
+    const pending = await webhookTx.payment.findUnique();
+    webhookTx.payment.findUnique.mockResolvedValue({
+      ...pending,
+      paymentStatus: "SUCCEEDED",
+      createdAt,
+      capturedAt,
+    });
+    await handlePaymentSuccess(
+      "order1",
+      METADATA as unknown as Record<string, string>,
+      undefined,
+      undefined,
+      { recover: true },
+    );
+
+    expect(createEarnings).toHaveBeenCalledTimes(1);
+    expect(createEarnings).toHaveBeenCalledWith(
+      expect.objectContaining({ tx: webhookTx, teamAt: capturedAt }),
+    );
+  });
+
+  it("retries a failed first attempt as of the capture time on the row, not the time of the retry", async () => {
+    createEarnings.mockRejectedValueOnce(new Error("ledger posting failed"));
+
+    await handlePaymentSuccess(
+      "order1",
+      METADATA as unknown as Record<string, string>,
+      10000,
+    );
+
+    expect(createEarnings).toHaveBeenCalledTimes(2);
+    const retry = createEarnings.mock.calls[1][0];
+    expect(retry.tx).toBeUndefined();
+    expect(retry.teamAt).toEqual(RESOLVED.paymentForEarnings.capturedAt);
   });
 });

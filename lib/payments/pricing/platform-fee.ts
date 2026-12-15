@@ -28,6 +28,28 @@ export async function readActiveFeeSchedule(
   );
 }
 
+/** Plain-language fee figures for public copy, from the schedule's basis points. */
+export function describeFeeRates(
+  schedule: Pick<ActiveFeeSchedule, "marketplaceBps" | "ownLinkBps">,
+): {
+  marketplaceFeePct: string;
+  ownLinkFeePct: string;
+  /** What an expert keeps: one figure when the rates match, else "80–90". */
+  keepPct: string;
+} {
+  const pct = (bps: number) => String(bps / 100);
+  const keeps = [schedule.marketplaceBps, schedule.ownLinkBps].map(
+    (bps) => 100 - bps / 100,
+  );
+  const low = Math.min(...keeps);
+  const high = Math.max(...keeps);
+  return {
+    marketplaceFeePct: pct(schedule.marketplaceBps),
+    ownLinkFeePct: pct(schedule.ownLinkBps),
+    keepPct: low === high ? String(low) : `${low}–${high}`,
+  };
+}
+
 export function feeBpsForSource(
   schedule: ActiveFeeSchedule,
   source: PaymentAttributionSource | null,
@@ -39,27 +61,42 @@ export function feeBpsForSource(
 export function liveFeeWaiverWhere(
   consultantProfileId: string,
   now: Date,
-): Prisma.ConsultantFeeWaiverWhereInput {
+): Prisma.ExpertFeeWaiverWhereInput {
   return {
-    consultantProfileId,
+    expertProfileId: consultantProfileId,
     sessionsRemaining: { gt: 0 },
     expiresAt: { gt: now },
   };
 }
 
-/** True when the order carries platform-funded promo (welcome discount or a credit leg). */
+/**
+ * True when the order carries platform-funded promo: a welcome discount, a credit leg, or a
+ * code that took something off the list price (list + GST − charged − credits).
+ */
 async function carriesPromo(tx: Tx, paymentId: string): Promise<boolean> {
-  const promo = await tx.payment.findFirst({
-    where: {
-      id: paymentId,
-      OR: [
-        { welcomeDiscountPaise: { gt: 0 } },
-        { legs: { some: { source: "REFERRAL_CREDIT" } } },
-      ],
+  const payment = await tx.payment.findUnique({
+    where: { id: paymentId },
+    select: {
+      amountPaise: true,
+      originalAmountPaise: true,
+      taxAmountPaise: true,
+      discountCodeId: true,
+      welcomeDiscountPaise: true,
+      legs: {
+        where: { source: "REFERRAL_CREDIT" },
+        select: { amountPaise: true },
+      },
     },
-    select: { id: true },
   });
-  return promo !== null;
+  if (!payment) return false;
+  if ((payment.welcomeDiscountPaise ?? 0) > 0 || payment.legs.length > 0) {
+    return true;
+  }
+  return (
+    payment.discountCodeId !== null &&
+    payment.originalAmountPaise + payment.taxAmountPaise - payment.amountPaise >
+      0
+  );
 }
 
 /**
@@ -73,13 +110,13 @@ export async function consumeFeeWaiver(
   now: Date = new Date(),
 ): Promise<boolean> {
   const live = liveFeeWaiverWhere(consultantProfileId, now);
-  const waiver = await tx.consultantFeeWaiver.findFirst({
+  const waiver = await tx.expertFeeWaiver.findFirst({
     where: live,
     orderBy: { expiresAt: "asc" },
     select: { id: true },
   });
   if (!waiver || (await carriesPromo(tx, paymentId))) return false;
-  const claimed = await tx.consultantFeeWaiver.updateMany({
+  const claimed = await tx.expertFeeWaiver.updateMany({
     where: { id: waiver.id, ...live },
     data: { sessionsRemaining: { decrement: 1 } },
   });
@@ -102,14 +139,19 @@ async function resolveSource(
   if (payment.attributionSource) return payment.attributionSource;
   const owned = await db.expertCustomerRelationship.findUnique({
     where: {
-      consultantProfileId_buyerUserId: {
-        consultantProfileId,
+      expertProfileId_buyerUserId: {
+        expertProfileId: consultantProfileId,
         buyerUserId: payment.userId,
       },
     },
     select: { source: true },
   });
   return owned?.source ?? "MARKETPLACE";
+}
+
+/** The platform's take on `grossPaise` at `bps`, rounded down as every settlement rounds it. */
+export function platformFeePaise(grossPaise: number, bps: number): number {
+  return prorate(grossPaise, bps, 10_000);
 }
 
 /** Pre-transaction estimate of the B2C platform fee (no waiver is spent here). */
@@ -125,7 +167,7 @@ export async function planB2cPlatformFeePaise(
       await readActiveFeeSchedule(db),
       await resolveSource(db, payment, consultantProfileId),
     );
-  return prorate(grossAmount, bps, 10_000);
+  return platformFeePaise(grossAmount, bps);
 }
 
 /**
@@ -161,7 +203,7 @@ export async function settleB2cPlatformFeePaise(
       );
     }
   }
-  return prorate(grossAmount, bps, 10_000);
+  return platformFeePaise(grossAmount, bps);
 }
 
 /** A sole ADMIN may approve their own fee schedule once it has stood this long. */

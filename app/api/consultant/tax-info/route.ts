@@ -5,34 +5,21 @@
 
 import { reportSentryError } from "@/lib/observability/report";
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/prisma";
+import prisma, { type Tx } from "@/lib/prisma";
+import { lockExpertPayoutDefault } from "@/lib/payments/payouts/payout-account-change";
+import { returnAccountsToAwaitingPan } from "@/lib/payments/payouts/payout-account-name-check";
+import { normalisePanHolderName } from "@/lib/payments/payouts/holder-name-match";
 import { getSession } from "@/lib/auth-server";
 import { requireOwnConsultantProfile } from "@/lib/api/consultant-profile";
 import { z } from "zod";
 import { encryptPAN } from "@/lib/payments/tax/pan-crypto";
 import { isValidUdyamNumber } from "@/lib/compliance/msme";
-
-const updateTaxInfoSchema = z.object({
-  panNumber: z.string().length(10).optional(),
-  gstin: z.string().length(15).optional(),
-  country: z.string().length(2).optional(),
-  // BLOCKER-0 resolution (#1230 / handoff): this nullable column is the
-  // CANONICAL entity-type field — payout withholding reads it fail-closed
-  // (null ⇒ no ₹5L exemption). Until a consultant declares it here, every
-  // payout over-withholds rather than wrongly granting companies the
-  // individual exemption.
-  taxEntityType: z
-    .enum(["INDIVIDUAL", "HUF", "PARTNERSHIP", "LLP", "COMPANY"])
-    .optional(),
-  // MSME declaration — #1230 intake writer. The payout deadline engine reads
-  // msmeStatus/writtenAgreementWithFamiliarise on ConsultantProfile to stamp
-  // mustPayByDate (MSMED 15/45-day terms + §16 interest exposure); nothing
-  // wrote them before, so every consultant defaulted to NONE. Udyam format is
-  // validated server-side (UDYAM-XX-00-0000000).
-  msmeStatus: z.enum(["NONE", "MICRO", "SMALL", "MEDIUM"]).optional(),
-  udyamNumber: z.string().max(19).nullable().optional(),
-  msmeWrittenAgreement: z.boolean().optional(),
-});
+import { readJsonBody } from "@/lib/api/parse";
+import { requireFreshSession } from "@/lib/auth/step-up";
+import {
+  consultantTaxInfoSchema,
+  type ConsultantTaxInfoInput,
+} from "@/schemas/payouts";
 
 /**
  * GET /api/consultant/tax-info
@@ -45,6 +32,66 @@ function buildPanFields(
   if (!panNumber) return undefined;
   const { encrypted, last4 } = encryptPAN(panNumber);
   return { panEncrypted: encrypted, panLast4: last4 };
+}
+
+/**
+ * A new PAN or a different name on it is unverified until an operator checks it again, and
+ * until then no payout account passes its name check.
+ */
+async function saveTaxInfo(
+  tx: Tx,
+  consultantProfileId: string,
+  validated: ConsultantTaxInfoInput,
+) {
+  await lockExpertPayoutDefault(tx, consultantProfileId);
+  const before = await tx.expertTaxInfo.findUnique({
+    where: { expertProfileId: consultantProfileId },
+    select: { panHolderName: true },
+  });
+  // The schema normalises the stated name and the stored one is read the same way, so spacing alone changes nothing.
+  const nameChanged =
+    validated.panHolderName !== undefined &&
+    validated.panHolderName !==
+      normalisePanHolderName(before?.panHolderName ?? "");
+  const resetsPan = validated.panNumber !== undefined || nameChanged;
+  const isIndianResident = (validated.country || "IN") === "IN";
+  const panFields = buildPanFields(validated.panNumber);
+  const taxInfo = await tx.expertTaxInfo.upsert({
+    where: { expertProfileId: consultantProfileId },
+    create: {
+      expertProfileId: consultantProfileId,
+      panEncrypted: panFields?.panEncrypted ?? null,
+      panLast4: panFields?.panLast4 ?? null,
+      panHolderName: validated.panHolderName ?? null,
+      gstin: validated.gstin,
+      country: validated.country || "IN",
+      isIndianResident,
+      ...(validated.taxEntityType !== undefined && {
+        taxEntityType: validated.taxEntityType,
+      }),
+    },
+    update: {
+      ...(panFields && {
+        panEncrypted: panFields.panEncrypted,
+        panLast4: panFields.panLast4,
+      }),
+      ...(nameChanged && { panHolderName: validated.panHolderName }),
+      ...(resetsPan && { isPanVerified: false }),
+      ...(validated.gstin !== undefined && {
+        gstin: validated.gstin,
+        isGstinVerified: false,
+      }),
+      ...(validated.country !== undefined && {
+        country: validated.country,
+        isIndianResident,
+      }),
+      ...(validated.taxEntityType !== undefined && {
+        taxEntityType: validated.taxEntityType,
+      }),
+    },
+  });
+  if (resetsPan) await returnAccountsToAwaitingPan(tx, consultantProfileId);
+  return taxInfo;
 }
 
 type MsmeDeclaration = {
@@ -70,7 +117,7 @@ async function applyMsmeDeclaration(
     }),
   };
   if (Object.keys(msmeProfileUpdate).length === 0) return;
-  await prisma.consultantProfile.update({
+  await prisma.expertProfile.update({
     where: { id: consultantProfileId },
     data: msmeProfileUpdate,
   });
@@ -83,31 +130,32 @@ export async function GET() {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const consultantProfile = await prisma.consultantProfile.findUnique({
+    const expertProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
       include: { taxInfo: true },
     });
 
-    if (!consultantProfile) {
+    if (!expertProfile) {
       return NextResponse.json(
         { error: "Consultant profile not found" },
         { status: 404 },
       );
     }
 
-    const taxInfo = consultantProfile.taxInfo;
+    const taxInfo = expertProfile.taxInfo;
     return NextResponse.json({
       hasTaxInfo: !!taxInfo,
       panMasked: taxInfo?.panLast4 ? `XXXXXX${taxInfo.panLast4}` : null,
-      panVerified: taxInfo?.panVerified ?? false,
+      panHolderName: taxInfo?.panHolderName ?? null,
+      isPanVerified: taxInfo?.isPanVerified ?? false,
       gstin: taxInfo?.gstin ?? null,
-      gstinVerified: taxInfo?.gstinVerified ?? false,
+      isGstinVerified: taxInfo?.isGstinVerified ?? false,
       country: taxInfo?.country ?? "IN",
       isIndianResident: taxInfo?.isIndianResident ?? true,
       taxEntityType: taxInfo?.taxEntityType ?? null,
-      msmeStatus: consultantProfile.msmeStatus,
-      udyamNumber: consultantProfile.udyamNumber,
-      msmeWrittenAgreement: consultantProfile.writtenAgreementWithFamiliarise,
+      msmeStatus: expertProfile.msmeStatus,
+      udyamNumber: expertProfile.udyamNumber,
+      msmeWrittenAgreement: expertProfile.writtenAgreementWithFamiliarise,
     });
   } catch (error) {
     reportSentryError(error, {
@@ -128,12 +176,20 @@ export async function GET() {
  */
 export async function PUT(req: NextRequest) {
   try {
-    const { profileId: consultantProfileId, error: authError } =
-      await requireOwnConsultantProfile();
+    const {
+      profileId: consultantProfileId,
+      session,
+      error: authError,
+    } = await requireOwnConsultantProfile();
     if (authError) return authError;
+    // The name on the PAN gates payouts, so changing it needs a recent sign-in.
+    const stale = requireFreshSession(session);
+    if (stale) return stale;
 
-    const body = await req.json();
-    const validated = updateTaxInfoSchema.parse(body);
+    const read = await readJsonBody(req);
+    if (read.error) return read.error;
+    const body = read.body;
+    const validated = consultantTaxInfoSchema.parse(body);
 
     // Udyam format gate — reject malformed numbers rather than storing junk
     // that the MSME deadline engine would treat as registered (§37(2)(g)
@@ -149,43 +205,19 @@ export async function PUT(req: NextRequest) {
       );
     }
 
-    const isIndianResident = (validated.country || "IN") === "IN";
+    if (validated.panNumber !== undefined && !validated.panHolderName) {
+      return NextResponse.json(
+        {
+          error: "Enter your name exactly as it is on your PAN.",
+          code: "PAN_HOLDER_NAME_REQUIRED",
+        },
+        { status: 400 },
+      );
+    }
 
-    // Encrypt PAN if provided
-    const panFields = buildPanFields(validated.panNumber);
-
-    const taxInfo = await prisma.consultantTaxInfo.upsert({
-      where: { consultantProfileId: consultantProfileId },
-      create: {
-        consultantProfileId: consultantProfileId,
-        panEncrypted: panFields?.panEncrypted ?? null,
-        panLast4: panFields?.panLast4 ?? null,
-        gstin: validated.gstin,
-        country: validated.country || "IN",
-        isIndianResident,
-        ...(validated.taxEntityType !== undefined && {
-          taxEntityType: validated.taxEntityType,
-        }),
-      },
-      update: {
-        ...(validated.panNumber !== undefined && {
-          panEncrypted: panFields?.panEncrypted ?? null,
-          panLast4: panFields?.panLast4 ?? null,
-          panVerified: false, // Reset verification on change
-        }),
-        ...(validated.gstin !== undefined && {
-          gstin: validated.gstin,
-          gstinVerified: false,
-        }),
-        ...(validated.country !== undefined && {
-          country: validated.country,
-          isIndianResident,
-        }),
-        ...(validated.taxEntityType !== undefined && {
-          taxEntityType: validated.taxEntityType,
-        }),
-      },
-    });
+    const taxInfo = await prisma.$transaction((tx) =>
+      saveTaxInfo(tx, consultantProfileId, validated),
+    );
 
     // MSME declaration rides the same PUT (#1230): these live on the
     // ConsultantProfile row itself, not the TaxInfo satellite.
@@ -194,7 +226,7 @@ export async function PUT(req: NextRequest) {
     // Echo the PERSISTED declaration, not the request body (CR #1234): a
     // taxEntityType-only PUT previously answered null for MSME fields that
     // were in fact set, and the agreement flag was never returned.
-    const profileAfter = await prisma.consultantProfile.findUnique({
+    const profileAfter = await prisma.expertProfile.findUnique({
       where: { id: consultantProfileId },
       select: {
         msmeStatus: true,
@@ -206,9 +238,10 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({
       message: "Tax info updated",
       panMasked: taxInfo.panLast4 ? `XXXXXX${taxInfo.panLast4}` : null,
-      panVerified: taxInfo.panVerified,
+      panHolderName: taxInfo.panHolderName,
+      isPanVerified: taxInfo.isPanVerified,
       gstin: taxInfo.gstin,
-      gstinVerified: taxInfo.gstinVerified,
+      isGstinVerified: taxInfo.isGstinVerified,
       country: taxInfo.country,
       taxEntityType: taxInfo.taxEntityType ?? null,
       msmeStatus: profileAfter?.msmeStatus ?? null,

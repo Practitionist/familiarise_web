@@ -26,6 +26,7 @@ import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
 import { createRunFailureReporter } from "@/lib/observability/run-failures";
 import { getAppUrl } from "@/lib/url";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 // #779 — 14-day window before a never-settled member overage times out.
 const TIMEOUT_DAYS = 14;
@@ -42,14 +43,17 @@ export async function runTimeoutMemberOverages(opts: {
   limit?: number;
   windowStart?: Date;
 }): Promise<TimeoutStats> {
-  return withCronLock("timeout-member-overages", { failMode: "closed" }, () =>
-    timeoutMemberOverages(opts),
+  return withCronLock(
+    "timeout-member-overages",
+    { failMode: "closed" },
+    ({ signal }) => timeoutMemberOverages({ ...opts, signal }),
   );
 }
 
 async function timeoutMemberOverages(opts: {
   limit?: number;
   windowStart?: Date;
+  signal: AbortSignal;
 }): Promise<TimeoutStats> {
   const stats: TimeoutStats = { scanned: 0, timedOut: 0, errored: 0 };
   const failures = createRunFailureReporter("jobs");
@@ -72,10 +76,9 @@ async function timeoutMemberOverages(opts: {
     select: {
       id: true,
       marginalPaise: true,
-      currency: true,
       programAssignment: {
         select: {
-          membership: { select: { userId: true } },
+          orgMembership: { select: { userId: true } },
           program: {
             select: {
               name: true,
@@ -93,6 +96,7 @@ async function timeoutMemberOverages(opts: {
   stats.scanned = stale.length;
 
   for (const ev of stale) {
+    if (opts.signal.aborted) break;
     let claimed: Awaited<ReturnType<typeof restoreOverageBaseCarve>> | null;
     try {
       claimed = await prisma.$transaction(
@@ -153,23 +157,23 @@ async function timeoutMemberOverages(opts: {
     const payUrl = `${getAppUrl()}/dashboard/overage?charge=${ev.id}`;
     // Fire-and-forget — committed state, no DB writes in the notify path.
     await Promise.all([
-      notifyMemberOverageTimedOut(ev.programAssignment.membership.userId, {
+      notifyMemberOverageTimedOut(ev.programAssignment.orgMembership.userId, {
         organizationId: ev.programAssignment.program.contract.organization.id,
         orgName: ev.programAssignment.program.contract.organization.name,
         programName: ev.programAssignment.program.name,
         amountPaise: ev.marginalPaise,
-        currency: ev.currency,
+        currency: SETTLEMENT_CURRENCY,
         payUrl,
       }),
       sendOrgOperationalEmail({
-        recipientUserIds: [ev.programAssignment.membership.userId],
+        recipientUserIds: [ev.programAssignment.orgMembership.userId],
         organizationId:
           ev.programAssignment.program.contract.organization.id ?? "",
         orgName: ev.programAssignment.program.contract.organization.name,
         kind: "MEMBER_OVERAGE_TIMED_OUT",
         programName: ev.programAssignment.program.name,
         amountPaise: ev.marginalPaise,
-        currency: ev.currency,
+        currency: SETTLEMENT_CURRENCY,
         actionUrl: payUrl,
       }),
     ]).catch((err) =>

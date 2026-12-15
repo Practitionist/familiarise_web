@@ -21,12 +21,13 @@ import {
   overageConfigRefusals,
 } from "@/lib/enterprise/reachable-paths";
 import { sumPaise } from "@/lib/payments/utils/money";
+import { PROGRAM_TYPE_LABEL } from "@/lib/labels/org-labels";
 
 const CoveredPlanTypeSchema = z.enum([
   "CONSULTATION",
   "CLASS",
   "WEBINAR",
-  "SUBSCRIPTION",
+  "MENTORSHIP",
 ]);
 
 const BillingCycleSchema = z.enum(["MONTHLY", "QUARTERLY", "ANNUAL"]);
@@ -159,7 +160,12 @@ const LicensedSeatConfigSchema = z
 const CreditPoolConfigSchema = z
   .object({
     cycle: BillingCycleSchema,
-    creditBudgetPerCycle: z.coerce.number().int().min(1),
+    creditBudgetPaise: z.coerce.number().int().min(100).multipleOf(100),
+    creditBudgetPerCycle: z
+      .never({
+        message: "creditBudgetPerCycle is now creditBudgetPaise, in paise",
+      })
+      .optional(),
     // #775 — over-budget routing + markup + ceiling (parity with LICENSED_SEAT).
     // Omitted → funding-aware default resolved by the route (see above).
     overageBehavior: OverageBehaviorSchema.optional(),
@@ -177,7 +183,7 @@ const CreditPoolConfigSchema = z
       .nullable()
       .optional(),
   })
-  // Pool budgets are always finite (creditBudgetPerCycle ≥ 1), so only the shared
+  // Pool budgets are always finite (creditBudgetPaise ≥ 100), so only the shared
   // combo guards apply here.
   .superRefine(refineOverageCombo);
 
@@ -187,7 +193,6 @@ const CreateBodySchema = z.discriminatedUnion("type", [
     contractId: z.string().min(1),
     name: z.string().min(2).max(120),
     coveredPlanTypes: z.array(CoveredPlanTypeSchema).default([]),
-    allowedCategories: z.array(z.string()).default([]),
     licensedSeatConfig: LicensedSeatConfigSchema,
     // #751 — explicit operator acknowledgement of overlapping coverage.
     forceOverlap: z.boolean().default(false),
@@ -197,7 +202,6 @@ const CreateBodySchema = z.discriminatedUnion("type", [
     contractId: z.string().min(1),
     name: z.string().min(2).max(120),
     coveredPlanTypes: z.array(CoveredPlanTypeSchema).default([]),
-    allowedCategories: z.array(z.string()).default([]),
     creditPoolConfig: CreditPoolConfigSchema,
     forceOverlap: z.boolean().default(false),
   }),
@@ -228,7 +232,7 @@ export async function GET(
   // ?includeArchived=true surfaces them (history view).
   const includeArchived = url.searchParams.get("includeArchived") === "true";
 
-  const canReadAll = hasOrgPermission(access.member.role, "programs.read");
+  const canReadAll = hasOrgPermission(access.member, "programs.read");
 
   const programs = await prisma.program.findMany({
     where: {
@@ -236,7 +240,7 @@ export async function GET(
       ...(contractId && { contractId }),
       ...(!includeArchived && { archivedAt: null }),
       ...(!canReadAll && {
-        assignments: { some: { membershipId: access.member.id } },
+        assignments: { some: { orgMembershipId: access.member.id } },
       }),
     },
     include: {
@@ -456,7 +460,6 @@ export async function POST(
         type: body.type,
         name: body.name,
         coveredPlanTypes: body.coveredPlanTypes,
-        allowedCategories: body.allowedCategories,
         ...(body.type === "LICENSED_SEAT" && {
           licensedSeatConfig: {
             create: {
@@ -478,7 +481,7 @@ export async function POST(
           creditPoolConfig: {
             create: {
               cycle: body.creditPoolConfig.cycle,
-              creditBudgetPerCycle: body.creditPoolConfig.creditBudgetPerCycle,
+              creditBudgetPaise: body.creditPoolConfig.creditBudgetPaise,
               overageBehavior: effectiveOverageBehavior,
               ...(body.creditPoolConfig.priceCapPerEngagementPaise !==
                 undefined && {
@@ -502,10 +505,10 @@ export async function POST(
     await tx.orgAuditLog.create({
       data: {
         organizationId: orgId,
-        actorMembershipId: access.member.id,
+        actorOrgMembershipId: access.member.id,
         category: "PROGRAM",
         action: AUDIT_ACTIONS.PROGRAM.PROGRAM_CREATED,
-        description: `Program ${created.name} (${created.type}) created under contract ${body.contractId}`,
+        description: `Program "${created.name}" (${PROGRAM_TYPE_LABEL[created.type]}) created`,
         details: {
           programId: created.id,
           contractId: body.contractId,

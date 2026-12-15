@@ -12,26 +12,44 @@ describe("canAddConsultantIdentity", () => {
   it("admits an onboarded learner or org operator with no consultant profile", () => {
     expect(
       canAddConsultantIdentity({
-        role: "CONSULTEE",
+        role: "USER",
         onboardingCompleted: true,
-        consultantProfileId: null,
+        expertProfileId: null,
       }),
     ).toBe(true);
     expect(
       canAddConsultantIdentity({
-        role: "ORG_WORKSPACE",
+        role: "ORG_OPERATOR",
         onboardingCompleted: true,
-        consultantProfileId: null,
+        expertProfileId: null,
       }),
     ).toBe(true);
+  });
+
+  it("reads the expert persona, not the role: any personal role without the profile may add one", () => {
+    expect(
+      canAddConsultantIdentity({
+        role: "USER",
+        onboardingCompleted: true,
+        expertProfileId: null,
+        learnerProfileId: "ce1",
+      }),
+    ).toBe(true);
+    expect(
+      canAddConsultantIdentity({
+        role: "USER",
+        onboardingCompleted: true,
+        expertProfileId: "cp1",
+      }),
+    ).toBe(false);
   });
 
   it("refuses a user still in onboarding — the normal wizard owns them", () => {
     expect(
       canAddConsultantIdentity({
-        role: "CONSULTEE",
+        role: "USER",
         onboardingCompleted: false,
-        consultantProfileId: null,
+        expertProfileId: null,
       }),
     ).toBe(false);
   });
@@ -39,9 +57,9 @@ describe("canAddConsultantIdentity", () => {
   it("refuses an account that already has a consultant profile", () => {
     expect(
       canAddConsultantIdentity({
-        role: "CONSULTANT",
+        role: "USER",
         onboardingCompleted: true,
-        consultantProfileId: "cp1",
+        expertProfileId: "cp1",
       }),
     ).toBe(false);
   });
@@ -52,7 +70,7 @@ describe("canAddConsultantIdentity", () => {
         canAddConsultantIdentity({
           role,
           onboardingCompleted: true,
-          consultantProfileId: null,
+          expertProfileId: null,
         }),
       ).toBe(false);
     }

@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
                 ? { consultationPlans: true }
                 : {}),
               ...(planType === "all" || planType === "subscription"
-                ? { subscriptionPlans: true }
+                ? { mentorshipPlans: true }
                 : {}),
             },
           },
@@ -45,13 +45,13 @@ export async function GET(request: NextRequest) {
           } else if (planType === "consultation") {
             programCount = count.consultationPlans ?? 0;
           } else if (planType === "subscription") {
-            programCount = count.subscriptionPlans ?? 0;
+            programCount = count.mentorshipPlans ?? 0;
           } else {
             programCount =
               (count.classPlans ?? 0) +
               (count.webinarPlans ?? 0) +
               (count.consultationPlans ?? 0) +
-              (count.subscriptionPlans ?? 0);
+              (count.mentorshipPlans ?? 0);
           }
           return {
             id: topic.id,
@@ -71,7 +71,10 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({ data: topics }, { status: 200 });
   } catch (error) {
-    Sentry.captureException(error instanceof Error ? error : new Error(String(error)), { tags: { subsystem: "topics" } });
+    Sentry.captureException(
+      error instanceof Error ? error : new Error(String(error)),
+      { tags: { subsystem: "topics" } },
+    );
     console.error("Error fetching topics:", error);
     return NextResponse.json(
       { error: "An error occurred while fetching topics" },

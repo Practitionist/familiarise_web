@@ -320,7 +320,7 @@ describe("GET & POST /api/meetings/[meetingId]/qa", () => {
           consultation: {
             consultationPlan: {
               organizationId: null,
-              consultantProfile: { userId: "user_consultant_1" },
+              expertProfile: { userId: "user_consultant_1" },
             },
           },
         },

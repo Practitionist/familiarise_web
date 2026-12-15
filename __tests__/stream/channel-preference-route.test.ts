@@ -18,7 +18,7 @@ jest.mock("../../lib/auth-helpers", () => ({
   requireApiAuth: async () =>
     mockAuthError
       ? { error: mockAuthError }
-      : { session: { user: { id: "me", role: "CONSULTEE" } } },
+      : { session: { user: { id: "me", role: "LEARNER" } } },
 }));
 jest.mock("../../lib/stream-client", () => ({
   getStreamChatClient: () => ({

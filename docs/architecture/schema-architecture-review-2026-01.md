@@ -4,7 +4,7 @@
 
 ---
 
-First of all: **this is an extremely mature schema**. For a pre-launch product, this is well beyond MVP territory. You’ve clearly been thinking in *platform*, *ops*, *finance*, and *scale* terms, not just “booking calls”. That’s a strength—but it also creates some risks I’ll call out.
+First of all: **this is an extremely mature schema**. For a pre-launch product, this is well beyond MVP territory. You’ve clearly been thinking in _platform_, _ops_, _finance_, and _scale_ terms, not just “booking calls”. That’s a strength—but it also creates some risks I’ll call out.
 
 I’ll break this into **clear sections** so it’s actionable:
 
@@ -14,16 +14,16 @@ I’ll break this into **clear sections** so it’s actionable:
 
 **You do NOT need:**
 
-* Friend requests
-* Social graph / followers
-* ML recommendations (yet)
+- Friend requests
+- Social graph / followers
+- ML recommendations (yet)
 
 **You probably DO need (before launch):**
 
-* A notification/event queue (yes)
-* Stronger audit / event logs
-* A lighter “communication” abstraction (messages, system notifications)
-* Some simplification / normalization fixes
+- A notification/event queue (yes)
+- Stronger audit / event logs
+- A lighter “communication” abstraction (messages, system notifications)
+- Some simplification / normalization fixes
 
 Your schema is **overbuilt for launch**, but **under-instrumented for learning**.
 
@@ -39,33 +39,33 @@ You have:
 role UserRole? @default(CONSULTEE)
 
 consultantProfile ConsultantProfile?
-consulteeProfile ConsulteeProfile?
+learnerProfile LearnerProfile?
 staffProfile StaffProfile?
 adminProfile AdminProfile?
 ```
 
 **Problem**
 
-* Nothing enforces consistency between `role` and profile presence
-* A user could have:
+- Nothing enforces consistency between `role` and profile presence
+- A user could have:
 
-  * role = CONSULTANT
-  * but only `consulteeProfile` filled
+  - role = CONSULTANT
+  - but only `learnerProfile` filled
 
 **Suggestion**
 Either:
 
 **Option A (cleaner):**
 
-* Remove `role`
-* Derive role from profile existence
+- Remove `role`
+- Derive role from profile existence
 
 **Option B (safer):**
 
-* Enforce via application invariant + DB CHECK (if possible)
-* Or split users into `User` + `UserRoleAssignment` table
+- Enforce via application invariant + DB CHECK (if possible)
+- Or split users into `User` + `UserRoleAssignment` table
 
-👉 This *will* bite you later in auth & permissions.
+👉 This _will_ bite you later in auth & permissions.
 
 ---
 
@@ -75,20 +75,20 @@ You already note it:
 
 ```prisma
 // Application logic must ensure exactly one of consultantProfileId or
-// consulteeProfileId is set
+// learnerProfileId is set
 ```
 
 **Risk**
 
-* Prisma + Postgres won’t enforce this
-* Orphaned education rows are very likely
+- Prisma + Postgres won’t enforce this
+- Orphaned education rows are very likely
 
 **Fix**
 
-* Split into:
+- Split into:
 
-  * `ConsultantEducation`
-  * `ConsulteeEducation`
+  - `ConsultantEducation`
+  - `ConsulteeEducation`
 
 Yes, duplication is worth the safety.
 
@@ -103,8 +103,8 @@ availabilityStartsAt DateTime
 
 **Problem**
 
-* A weekly recurring slot should NOT store absolute DateTime
-* DST / timezone shifts will break this
+- A weekly recurring slot should NOT store absolute DateTime
+- DST / timezone shifts will break this
 
 **Better**
 
@@ -127,12 +127,13 @@ user User[] @relation("AppointmentParticipant")
 
 **Problem**
 
-* Who are these users?
+- Who are these users?
 
-  * Consultant?
-  * Consultee?
-  * Staff observer?
-* No role or metadata
+  - Consultant?
+  - Consultee?
+  - Staff observer?
+
+- No role or metadata
 
 **Fix**
 Introduce join table:
@@ -147,9 +148,9 @@ SlotParticipant {
 
 This unlocks:
 
-* Multi-consultee group calls
-* Staff shadowing
-* Recordings permissions
+- Multi-consultee group calls
+- Staff shadowing
+- Recordings permissions
 
 ---
 
@@ -169,11 +170,11 @@ This **does the opposite**.
 
 **Bug**
 
-* This prevents a user from paying twice
-* But allows *multiple users* per appointment (OK)
-* However:
+- This prevents a user from paying twice
+- But allows _multiple users_ per appointment (OK)
+- However:
 
-  * Webinars often allow **same user** to pay again after failure
+  - Webinars often allow **same user** to pay again after failure
 
 **Fix**
 Use:
@@ -198,9 +199,9 @@ updates
 
 But you don’t actually have:
 
-* A message system
-* A notification entity
-* A delivery channel model
+- A message system
+- A notification entity
+- A delivery channel model
 
 This is a **half abstraction**.
 
@@ -215,22 +216,22 @@ This is a **marketplace**, not a social network.
 
 Your relationships are:
 
-* Transactional
-* Contextual (consultation, class, subscription)
-* Time-bound
+- Transactional
+- Contextual (consultation, class, subscription)
+- Time-bound
 
 Friend requests introduce:
 
-* Moderation complexity
-* Spam risk
-* Expectations of chat / feed / presence
+- Moderation complexity
+- Spam risk
+- Expectations of chat / feed / presence
 
 **What users actually want instead**
 
-* Save consultants
-* Re-book consultants
-* Message within context
-* Follow updates *passively*
+- Save consultants
+- Re-book consultants
+- Message within context
+- Follow updates _passively_
 
 ### Replace friend requests with:
 
@@ -242,7 +243,7 @@ PastConsultationHistory
 
 If later:
 
-* Consultants want to “build audience” → introduce **Followers**, not friends
+- Consultants want to “build audience” → introduce **Followers**, not friends
 
 ---
 
@@ -252,8 +253,8 @@ If later:
 
 Right now:
 
-* Notifications are implicit
-* Side effects likely live in app code
+- Notifications are implicit
+- Side effects likely live in app code
 
 **You should add:**
 
@@ -264,22 +265,22 @@ NotificationDelivery
 
 **Why**
 
-* Payment success
-* Booking approved
-* Reminder before session
-* Feedback request
-* Survey after session
+- Payment success
+- Booking approved
+- Reminder before session
+- Feedback request
+- Survey after session
 
 Use:
 
-* DB-backed queue (simple)
-* Or external (BullMQ, SQS, etc.)
+- DB-backed queue (simple)
+- Or external (BullMQ, SQS, etc.)
 
 This also enables:
 
-* Retry
-* Audit
-* Analytics
+- Retry
+- Audit
+- Analytics
 
 ---
 
@@ -287,10 +288,10 @@ This also enables:
 
 You handle:
 
-* Payments
-* Refunds
-* Disputes
-* Cancellations
+- Payments
+- Refunds
+- Disputes
+- Cancellations
 
 You **must** log:
 
@@ -324,8 +325,8 @@ You do NOT need global chat.
 
 You DO need:
 
-* Consultation-scoped messages
-* Appointment-scoped messages
+- Consultation-scoped messages
+- Appointment-scoped messages
 
 ```text
 Conversation
@@ -334,8 +335,8 @@ Message
 
 Scoped by:
 
-* Appointment ID
-* Visibility rules
+- Appointment ID
+- Visibility rules
 
 ---
 
@@ -345,24 +346,24 @@ Scoped by:
 
 You don’t have:
 
-* Enough users
-* Enough interactions
-* Enough cold-start resolution
+- Enough users
+- Enough interactions
+- Enough cold-start resolution
 
 **Start with**
 
-* Rule-based ranking:
+- Rule-based ranking:
 
-  * Rating
-  * Availability
-  * Price match to budget
-  * Language match
-  * Domain match
+  - Rating
+  - Availability
+  - Price match to budget
+  - Language match
+  - Domain match
 
 Later:
 
-* Collaborative filtering
-* Sequence modeling
+- Collaborative filtering
+- Sequence modeling
 
 ML before launch = wasted effort.
 
@@ -372,19 +373,19 @@ ML before launch = wasted effort.
 
 Enums like:
 
-* CareerStage
-* BudgetPreference
-* OfferingFormat
+- CareerStage
+- BudgetPreference
+- OfferingFormat
 
 These are fine, but:
 
-* Expect to change them
-* Hard enums slow iteration
+- Expect to change them
+- Hard enums slow iteration
 
 Suggestion:
 
-* Keep enums for **system-critical states**
-* Use lookup tables for user-facing categories
+- Keep enums for **system-critical states**
+- Use lookup tables for user-facing categories
 
 ---
 
@@ -392,13 +393,14 @@ Suggestion:
 
 ### You’ve built a **perfect backend** for a product you haven’t validated yet.
 
-Before adding *anything* else, ask:
+Before adding _anything_ else, ask:
 
-* What is the ONE core flow?
+- What is the ONE core flow?
 
-  * 1:1 consultation booking?
-  * Subscription mentoring?
-* What happens in first 10 minutes of user onboarding?
+  - 1:1 consultation booking?
+  - Subscription mentoring?
+
+- What happens in first 10 minutes of user onboarding?
 
 Your schema supports **everything**.
 Your risk is launching **nothing clearly**.
@@ -424,9 +426,9 @@ Your risk is launching **nothing clearly**.
 
 ### Much later
 
-* Followers
-* ML
-* Social features
+- Followers
+- ML
+- Social features
 
 ---
 
@@ -439,9 +441,8 @@ Your risk is **shipping too late**.
 
 If you want, next we can:
 
-* Do a **“cut this down to launch” version**
-* Or review **only the critical booking/payment path**
-* Or design **notification + queue models cleanly**
+- Do a **“cut this down to launch” version**
+- Or review **only the critical booking/payment path**
+- Or design **notification + queue models cleanly**
 
 Just tell me where you want to zoom in.
-

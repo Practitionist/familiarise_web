@@ -4,7 +4,7 @@ type: reference
 band: domain
 audience: sde2
 status: live
-last-reviewed: 2026-10-23
+last-reviewed: 2026-11-12
 ---
 
 # Case lifecycle and the transition table
@@ -54,7 +54,7 @@ Who calls the table, and as which actor:
 - the customer's intake hand-off (`appendOpenScopeTurn()` in `lib/support/case-service.ts`), the customer reopen check (`reopenRefusalTx()`), guided turns and the guided escalation (`lib/support/service.ts`) pass CUSTOMER;
 - a staff status change through PATCH (`patchTransitionRefusalTx()`) passes STAFF.
 
-No caller passes SYSTEM today. The two system writers, the sweep's 28-day auto-close and the problem cascade, write their own guarded updates (see [the SLA sweep](07-sla-sweep.md)). The SYSTEM entries document what they are allowed to do.
+One caller passes SYSTEM: a second conduct removal that finds its learner's decided, unclosed removal case closes it (RESOLVED → CLOSED) by compare-and-set before a fresh case opens for the new removal (`openOrJoinConductRemovalCaseTx` in `lib/support/conduct-removal-case.ts`; [conduct removal](../decisions/2026-11-15-conduct-removal.md), decision 9). The other two system writers, the sweep's 28-day auto-close and the problem cascade, write their own guarded updates (see [the SLA sweep](07-sla-sweep.md)); the auto-close and the removal close release the case's holds and chat grants through `releaseSystemClosedCaseTx` (`lib/support/system-case-close.ts`), and both first ask `systemCloseHoldRefusalTx`: while the case holds payouts and a refund recommendation awaits review or the money doors are closed, the auto-close leaves the case RESOLVED, and the removal close closes it but keeps the holds.
 
 ## Invariants
 
@@ -86,9 +86,9 @@ No caller passes SYSTEM today. The two system writers, the sweep's 28-day auto-c
 
 A unique violation on a `clientTurnId` (two tabs sending the same draft) is retried as a replay. The guided path uses its own allocator (`allocateMessageSeq()` in `lib/support/service.ts`) that reserves several sequence numbers at once for a bot turn.
 
-**Customer turn.** The compare-and-set matches the status, `awaitingUserSince` and `pausedSeconds`. It closes the open customer wait and adds it to `pausedSeconds` (`userRepliedPatch()` in `lib/support/sla.ts`).
+**Customer turn.** The compare-and-set matches the status, `awaitingUserSinceAt` and `pausedSeconds`. It closes the open customer wait and adds it to `pausedSeconds` (`userRepliedPatch()` in `lib/support/sla.ts`).
 
-**Staff public reply.** The compare-and-set also matches `updatedAt` and `lastMessageAt <= expectedLastMessageAt`, the newest message the agent saw. If the customer wrote since, the reply fails with 409 `NEW_CUSTOMER_MESSAGE` ("Customer replied since you opened this case."). On success it sets `acknowledgedAt` and `firstAgentReplyAt` if empty, starts a customer wait (`awaitingUserSince = now`), moves OPEN to IN_PROGRESS, and assigns the author if the case is unassigned.
+**Staff public reply.** The compare-and-set also matches `updatedAt` and `lastMessageAt <= expectedLastMessageAt`, the newest message the agent saw. If the customer wrote since, the reply fails with 409 `NEW_CUSTOMER_MESSAGE` ("Customer replied since you opened this case."). On success it sets `acknowledgedAt` and `firstAgentReplyAt` if empty, starts a customer wait (`awaitingUserSinceAt = now`), moves OPEN to IN_PROGRESS, and assigns the author if the case is unassigned.
 
 **Presenter reply.** An ACCEPTED PRESENTER on the linked booking replies through the same route and is stored as `sender: AGENT` with `metadata: { actorKind: "PRESENTER" }`; the database has no presenter sender value. Reads expose that marker as `actorKind`, so the UI labels the bubble Presenter rather than Familiarise support, and the external-requester digest skips it. Its state update only increments `messageSeq` and sets `lastMessageAt`. It does not reopen a resolved case, assign the presenter, set `firstAgentReplyAt` or `acknowledgedAt`, start a customer wait, or count as the first staff response. A presenter cannot write an internal note and cannot reply on a CLOSED case, an anonymous grievance, or a sensitive complaint about delivery or safety (`isSensitivePresenterCase()`).
 
@@ -110,7 +110,7 @@ sequenceDiagram
     DB-->>A: CAS misses (lastMessageAt 10:05 > 10:02)
     A-->>A: 409 NEW_CUSTOMER_MESSAGE, reload and read seq 4
     A->>DB: reply with expectedLastMessageAt = 10:05
-    DB-->>A: seq 5 stored, OPEN to IN_PROGRESS, awaitingUserSince = now
+    DB-->>A: seq 5 stored, OPEN to IN_PROGRESS, awaitingUserSinceAt = now
 ```
 
 ## Staff edits (PATCH)
@@ -141,7 +141,7 @@ Status notifications for a PATCH are staged after the transaction commits, unlik
 2. 409 `CASE_DECIDED` (with `appealUntil` and `decisionId`) when the case has a decision; the only path is an appeal;
 3. 409 `REOPEN_WINDOW_EXPIRED` when `resolvedAt` is more than 14 days old (`REOPEN_WINDOW_MS` in `lib/support/deadline-policy.ts`).
 
-A successful reopen moves the case to IN_PROGRESS if it has an assignee and OPEN otherwise, clears `resolvedAt`, and writes REOPENED. A reopened case does not regain chat grants that ended at resolution.
+A successful reopen moves the case to IN_PROGRESS if it has an assignee and OPEN otherwise, clears `resolvedAt`, and writes REOPENED. It also restarts the resolution clock: a new resolution target from the reopen time (no later than a statutory deadline that is still ahead), `pausedSeconds` back to zero, `reopenedAt` stamped, the acknowledgement and statutory deadlines unchanged (`reopenedClockPatch()` in `lib/support/sla.ts`; the rule and an example are in [intake and flows](01-intake-and-flows.md#references-and-clocks)). The SLA sweep keys each resolution notice by the deadline it was raised for, so the reopened case can be warned and breached again. A reopened case does not regain chat grants that ended at resolution.
 
 **A matching intake on a RESOLVED case** appends the description as a follow-up and returns `reused: true, dedupeReason: "resolved_case"`. If the intake asks for a person and the case is undecided, it hands the case to a person instead.
 
@@ -160,7 +160,7 @@ Case actions, appeals, external-requester intake and attachments run Serializabl
 ## Verifying changes
 
 - Unit and route tests: `npx jest __tests__/support/lifecycle-transitions.test.ts __tests__/support/lifecycle-case-service.test.ts __tests__/support/lifecycle-routes.test.ts`.
-- The database race tier runs only in CI (`db-guards` job in `.github/workflows/ci.yaml`) against a disposable Postgres 17: `jest -c jest.db.config.ts` over `__tests__/db/**/*.db.test.ts`. Its guard (`__tests__/db/guard.ts`) refuses to run unless `CI=true` and `DATABASE_URL` points at a local `/ci` database. Never point it at the shared database.
+- The database race tier runs in CI (`db-guards` job in `.github/workflows/ci.yaml`), or locally per booking verification §11 (`.claude/skills/booking/references/verification.md`), against a disposable Postgres 17: `jest -c jest.db.config.ts` over `__tests__/db/**/*.db.test.ts`. Its guard (`__tests__/db/guard.ts`) refuses to run unless `CI=true` and `DATABASE_URL` points at a local `/ci` database. Never point it at the shared database.
 
 ## Where in code
 
@@ -172,6 +172,7 @@ Case actions, appeals, external-requester intake and attachments run Serializabl
 ## Deprecated & Superseded Approaches
 
 - **Separate tickets and appointment threads.** `SupportTicket`, `SupportResponse`, `AppointmentSupportThread` and `SupportMessage` were replaced by one `SupportCase` with its messages. Names survive in identifiers only: `createSupportTicket()`, the `support-ticket-update` Novu workflow, `SupportThreadCategory`, `supportKeys.threads`. They all act on `SupportCase`. `app/api/support/tickets/route.ts` remains as a staff-only outbound intake that creates a case; nothing in the UI calls it.
+- **Resuming the original clock on reopen.** The resolution deadline used to stay as it was at receipt, so a reopened case could be born already breached. A reopen now starts a fresh target from the reopen time; the statutory deadline still keeps its date.
 - **Implicit reopen.** Any customer reply used to reopen a resolved case, including a decided one. Only an explicit reopen on an undecided case within 14 days does now. The saved replies and the RESOLVED status email now say a reply won't reopen the request and point to "This didn't fix it" within 14 days, or an appeal if the request was decided.
 - **Channel downgrade.** A resolved human case could drop back to SELF_SERVE with no audit row and leave the queues. The channel now only moves to HUMAN, with a CHANNEL_CHANGED event.
 - **Unhandled reopen collisions.** Reopening a closed case or switching intent used to hit `support_case_open_scope_key` as a 500. It is now 409 `OPEN_CASE_EXISTS` naming the open case.

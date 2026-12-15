@@ -11,7 +11,7 @@
  *
  * The task's own rejection is REPORTED, not just logged. This wrapper used to
  * `console.error` and nothing else, which meant 12 of its 13 call sites
- * produced no Sentry event and no `system_events` row on failure — including
+ * produced no Sentry event and no `SystemEvent` row on failure — including
  * the referral bell and credits-applied bell in `handlePaymentSuccess`, the
  * invite emails in the org routes, and the bell staging in the verification
  * review door. A settled refund could therefore leave a payer with no receipt

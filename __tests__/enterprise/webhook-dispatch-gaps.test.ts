@@ -17,20 +17,32 @@ const handleRazorpayPayoutWebhook = jest.fn().mockResolvedValue(undefined);
 const handleDisputeUpdated = jest.fn().mockResolvedValue(undefined);
 const markWebhookEventProcessed = jest.fn().mockResolvedValue(undefined);
 const handlePaymentSuccess = jest.fn().mockResolvedValue(undefined);
+const handleRefundCreated = jest.fn().mockResolvedValue(undefined);
 
+// The booking rail's read of a capture's refunds at Razorpay is pinned in the database tier; here nothing is refunded.
+jest.mock("../../lib/payments/webhooks/gateway-refunded-capture", () => ({
+  ...jest.requireActual("../../lib/payments/webhooks/gateway-refunded-capture"),
+  endIfRefundedAtGateway: jest.fn(async () => false),
+}));
 jest.mock("../../app/api/webhooks/utils", () => ({
   __esModule: true,
   handlePaymentFailure: jest.fn(),
   handlePaymentSuccess: (...args: unknown[]) => handlePaymentSuccess(...args),
   handleOrgPaymentSuccess: jest.fn(),
   handleOrgPaymentFailure: jest.fn(),
-  handleRefundCreated: jest.fn(),
+  handleRefundCreated: (...args: unknown[]) => handleRefundCreated(...args),
   handleDisputeCreated: jest.fn(),
   handleDisputeUpdated: (...args: unknown[]) => handleDisputeUpdated(...args),
   markWebhookEventProcessed: (...args: unknown[]) =>
     markWebhookEventProcessed(...args),
   handleRazorpayPayoutWebhook: (...args: unknown[]) =>
     handleRazorpayPayoutWebhook(...args),
+}));
+
+// Routing reads the app's rows; in this suite handlers are mocked and every order is a booking payment's.
+jest.mock("../../lib/payments/webhooks/capture-rail", () => ({
+  ...jest.requireActual("../../lib/payments/webhooks/capture-rail"),
+  resolveCaptureRail: jest.fn(async () => ({ rail: "booking" })),
 }));
 
 jest.mock("../../lib/payments/webhooks/overage-handlers", () => ({
@@ -98,6 +110,11 @@ describe("RazorpayX payout.* routing and status_details fallback", () => {
         id: "pout_test_status_details",
         status: "failed",
         failure_reason: "IMPS is not enabled on beneficiary account",
+        failure: {
+          code: "imps_not_allowed",
+          source: "beneficiary_bank",
+          gatewayStatus: "failed",
+        },
       }),
     );
   });
@@ -166,6 +183,11 @@ describe("dispute lifecycle event routing", () => {
       "disp_test_1",
       "under_review",
       null,
+      null,
+      null,
+      null,
+      "payment.dispute.under_review:disp_test_1",
+      undefined,
     );
   });
 
@@ -179,21 +201,27 @@ describe("dispute lifecycle event routing", () => {
       "disp_test_1",
       "action_required",
       null,
+      null,
+      null,
+      null,
+      "payment.dispute.action_required:disp_test_1",
+      undefined,
     );
   });
 });
 
-describe("schema mismatch is terminal (FAMILIARISE_WEB-3W)", () => {
-  it("stamps a payment.captured payload missing required fields with the permanent: prefix", async () => {
-    // Before the fix the raw ZodError message was stored, so the sweeper
-    // re-drove the row every tick for the whole 168-hour give-up window.
+describe("schema mismatch ends terminal", () => {
+  it("stamps a payment.captured payload missing required fields with the permanent: prefix once its retry window has passed", async () => {
+    // A money event is re-driven for a day, not for the 168-hour give-up window.
     await processRazorpayWebhookEvent(
       {
         event: "payment.captured",
         payload: { payment: { entity: { id: "pay_S4Priya00000001" } } },
-      } as never,
+      },
       "payment.captured",
       "payment.captured:pay_S4Priya00000001",
+      undefined,
+      new Date(Date.now() - 25 * 3_600_000),
     );
     expect(markWebhookEventProcessed).toHaveBeenCalledTimes(1);
     const [eventId, error] = markWebhookEventProcessed.mock.calls[0];
@@ -268,6 +296,184 @@ describe("order.paid carries the payment entity (#1582 F-P0-01)", () => {
       { type: "booking" },
       118000,
       "pay_OrderPaid000001",
+      // The signed event's own time is the capture time.
+      {
+        captureTime: {
+          kind: "signed_event",
+          at: new Date(1_700_000_000 * 1000),
+        },
+        currency: "INR",
+        method: "upi",
+      },
     );
   });
+
+  it("forwards the payment's own currency, not the order's, so a non-INR capture is parked", async () => {
+    await processRazorpayWebhookEvent(
+      {
+        entity: "event",
+        account_id: "acc_test",
+        event: "order.paid",
+        contains: ["payment", "order"],
+        payload: {
+          payment: {
+            entity: {
+              id: "pay_OrderPaidUsd01",
+              amount: 118000,
+              currency: "USD",
+              notes: {},
+            },
+          },
+          order: {
+            entity: {
+              id: "order_OrderPaidUsd1",
+              amount: 118000,
+              currency: "INR",
+              status: "paid",
+              notes: {},
+            },
+          },
+        },
+        created_at: 1_700_000_000,
+      } as never,
+      "order.paid",
+      "order.paid:order_OrderPaidUsd1",
+    );
+    expect(handlePaymentSuccess).toHaveBeenCalledWith(
+      "order_OrderPaidUsd1",
+      {},
+      118000,
+      "pay_OrderPaidUsd01",
+      expect.objectContaining({ currency: "USD" }),
+    );
+  });
+});
+
+describe("refund events carry the refunded payment through to the handler", () => {
+  const refundEnvelope = (payment: Record<string, unknown>) => ({
+    event: "refund.processed",
+    payload: {
+      refund: {
+        entity: {
+          id: "rfnd_test_1",
+          payment_id: "pay_test_1",
+          amount: 5_000,
+          currency: "INR",
+          status: "processed",
+        },
+      },
+      payment: {
+        entity: { id: "pay_test_1", order_id: "order_test_1", ...payment },
+      },
+    },
+  });
+
+  it.each([
+    [{ captured: false }, false],
+    [{ captured: true }, true],
+    [{}, undefined],
+  ])(
+    "passes the payment id and embedded captured flag %j",
+    async (payment, captured) => {
+      await processRazorpayWebhookEvent(
+        refundEnvelope(payment) as never,
+        "refund.processed",
+        "refund.processed:rfnd_test_1",
+      );
+
+      expect(handleRefundCreated).toHaveBeenCalledWith(
+        "rfnd_test_1",
+        "order_test_1",
+        5_000,
+        "INR",
+        "processed",
+        "pay_test_1",
+        {},
+        captured,
+      );
+    },
+  );
+});
+
+describe("refund and dispute events hand the handler the currency the gateway sent", () => {
+  const { handleDisputeCreated } = jest.requireMock<{
+    handleDisputeCreated: jest.Mock;
+  }>("../../app/api/webhooks/utils");
+  const refundEvent = (event: string, currency: unknown) => ({
+    event,
+    payload: {
+      refund: {
+        entity: {
+          id: "rfnd_cur_1",
+          payment_id: "pay_cur_1",
+          amount: 5_000,
+          currency,
+          status: event === "refund.failed" ? "failed" : "processed",
+        },
+      },
+      payment: { entity: { id: "pay_cur_1", order_id: "order_cur_1" } },
+    },
+  });
+
+  it.each(["refund.processed"])(
+    "%s with a blank currency reaches the handler blank, so the handler refuses it",
+    async (event) => {
+      await processRazorpayWebhookEvent(
+        refundEvent(event, "") as never,
+        event,
+        `${event}:rfnd_cur_1`,
+      );
+
+      expect(handleRefundCreated.mock.calls[0][3]).toBe("");
+    },
+  );
+
+  it("payment.dispute.created with a blank currency reaches the handler blank", async () => {
+    await processRazorpayWebhookEvent(
+      {
+        event: "payment.dispute.created",
+        payload: {
+          dispute: {
+            entity: {
+              id: "disp_cur_1",
+              payment_id: "pay_cur_1",
+              amount: 5_000,
+              currency: "",
+              status: "open",
+              reason_code: "fraud",
+            },
+          },
+        },
+      } as never,
+      "payment.dispute.created",
+      "payment.dispute.created:disp_cur_1",
+    );
+
+    expect(handleDisputeCreated.mock.calls[0][3]).toBe("");
+  });
+
+  it.each(["payment.dispute.lost", "payment.dispute.under_review"])(
+    "%s hands the update its currency",
+    async (event) => {
+      await processRazorpayWebhookEvent(
+        {
+          event,
+          payload: {
+            dispute: {
+              entity: {
+                id: "disp_cur_2",
+                status: "lost",
+                currency: "USD",
+                amount_deducted: 5_000,
+              },
+            },
+          },
+        } as never,
+        event,
+        `${event}:disp_cur_2`,
+      );
+
+      expect(handleDisputeUpdated.mock.calls[0][7]).toBe("USD");
+    },
+  );
 });

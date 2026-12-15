@@ -1,3 +1,4 @@
+import { planTypeTitle } from "@/lib/labels/plan-labels";
 import { TAppointment } from "@/types/appointment";
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
 import {
@@ -34,7 +35,7 @@ function liveSlotsOf(appointment: TAppointment): TAppointment["occurrences"] {
  * Not all queries include collaborators, so access requires a runtime guard.
  */
 interface PlanCollaborator {
-  consultantProfileId: string;
+  expertProfileId: string;
   role: string;
   status?: string;
 }
@@ -61,7 +62,7 @@ export function getCollaboratorRole(
   if (appointment.appointmentType === "WEBINAR" && appointment.webinar) {
     const plan = appointment.webinar.webinarPlan;
     const collaborators = (plan as PlanWithCollaborators).collaborators;
-    if (plan?.consultantProfileId === consultantId) {
+    if (plan?.expertProfileId === consultantId) {
       if (Array.isArray(collaborators) && collaborators.length > 0) {
         return "HOST";
       }
@@ -69,7 +70,7 @@ export function getCollaboratorRole(
     }
     if (Array.isArray(collaborators)) {
       const collab = collaborators.find(
-        (c) => c.consultantProfileId === consultantId,
+        (c) => c.expertProfileId === consultantId,
       );
       if (collab) return collab.role;
     }
@@ -77,7 +78,7 @@ export function getCollaboratorRole(
   if (appointment.appointmentType === "CLASS" && appointment.class) {
     const plan = appointment.class.classPlan;
     const collaborators = (plan as PlanWithCollaborators).collaborators;
-    if (plan?.consultantProfileId === consultantId) {
+    if (plan?.expertProfileId === consultantId) {
       if (Array.isArray(collaborators) && collaborators.length > 0) {
         return "HOST";
       }
@@ -85,28 +86,12 @@ export function getCollaboratorRole(
     }
     if (Array.isArray(collaborators)) {
       const collab = collaborators.find(
-        (c) => c.consultantProfileId === consultantId,
+        (c) => c.expertProfileId === consultantId,
       );
       if (collab) return collab.role;
     }
   }
   return null;
-}
-
-/** Format a collaborator role enum value to a human-readable label */
-export function formatCollaboratorRole(role: string): string {
-  const labels: Record<string, string> = {
-    HOST: "Host",
-    CO_HOST: "Co-Host",
-    MODERATOR: "Moderator",
-    GUEST_SPEAKER: "Guest Speaker",
-    TECHNICAL_SUPPORT: "Tech Support",
-    CO_INSTRUCTOR: "Co-Instructor",
-    TEACHING_ASSISTANT: "TA",
-    GUEST_LECTURER: "Guest Lecturer",
-    CONTENT_CREATOR: "Content Creator",
-  };
-  return labels[role] || role;
 }
 
 /** Get the CSS class for a collaborator role badge */
@@ -119,20 +104,18 @@ type AppointmentWithTrial = TAppointment & {
   trial?: {
     id?: string;
     status?: string | null;
-    subscriptionPlan?: { title?: string | null } | null;
-    consulteeProfile?: {
+    mentorshipPlan?: { title?: string | null } | null;
+    learnerProfile?: {
       user?: { name?: string | null; image?: string | null } | null;
     } | null;
   } | null;
 };
 
-// Get the relevant name based on appointment type
-// For consultations/subscriptions/trials: returns the consultee (requester) name
-// For webinars/classes: returns the consultant (host) name
+/** Whose session this is: the learner on a 1:1, the owner for a co-host; null on a host's own webinar or class. */
 export const getConsumeeName = (
   appointment: TAppointment,
   viewerConsultantId?: string,
-): string => {
+): string | null => {
   if (!appointment) return "Unknown User";
   const appt = appointment as AppointmentWithTrial;
 
@@ -141,33 +124,31 @@ export const getConsumeeName = (
       return (
         appointment.consultation?.requestedBy?.user?.name ?? "Unknown User"
       );
-    case "SUBSCRIPTION":
-      return (
-        appointment.subscription?.requestedBy?.user?.name ?? "Unknown User"
-      );
+    case "MENTORSHIP":
+      return appointment.mentorship?.requestedBy?.user?.name ?? "Unknown User";
     case "TRIAL":
-      return appt.trial?.consulteeProfile?.user?.name ?? "Unknown User";
+      return appt.trial?.learnerProfile?.user?.name ?? "Unknown User";
     case "WEBINAR": {
       const plan = appointment.webinar?.webinarPlan;
       if (
         viewerConsultantId &&
-        plan?.consultantProfileId &&
-        plan.consultantProfileId !== viewerConsultantId
+        plan?.expertProfileId &&
+        plan.expertProfileId !== viewerConsultantId
       ) {
-        return plan.consultantProfile?.user?.name ?? "Unknown expert";
+        return plan.expertProfile?.user?.name ?? "Unknown expert";
       }
-      return "Registered attendees";
+      return null;
     }
     case "CLASS": {
       const plan = appointment.class?.classPlan;
       if (
         viewerConsultantId &&
-        plan?.consultantProfileId &&
-        plan.consultantProfileId !== viewerConsultantId
+        plan?.expertProfileId &&
+        plan.expertProfileId !== viewerConsultantId
       ) {
-        return plan.consultantProfile?.user?.name ?? "Unknown expert";
+        return plan.expertProfile?.user?.name ?? "Unknown expert";
       }
-      return "Enrolled learners";
+      return null;
     }
     default:
       return "Unknown User";
@@ -187,25 +168,23 @@ export const getConsumeeImage = (appointment: TAppointment): string => {
         appointment.consultation?.requestedBy?.user?.image ??
         "/placeholder-user.jpg"
       );
-    case "SUBSCRIPTION":
+    case "MENTORSHIP":
       return (
-        appointment.subscription?.requestedBy?.user?.image ??
+        appointment.mentorship?.requestedBy?.user?.image ??
         "/placeholder-user.jpg"
       );
     case "TRIAL":
-      return (
-        appt.trial?.consulteeProfile?.user?.image ?? "/placeholder-user.jpg"
-      );
+      return appt.trial?.learnerProfile?.user?.image ?? "/placeholder-user.jpg";
     case "WEBINAR":
       // For webinars, show the consultant (host) image
       return (
-        appointment.webinar?.webinarPlan?.consultantProfile?.user?.image ??
+        appointment.webinar?.webinarPlan?.expertProfile?.user?.image ??
         "/placeholder.svg"
       );
     case "CLASS":
       // For classes, show the consultant (instructor) image
       return (
-        appointment.class?.classPlan?.consultantProfile?.user?.image ??
+        appointment.class?.classPlan?.expertProfile?.user?.image ??
         "/placeholder.svg"
       );
     default:
@@ -220,9 +199,7 @@ export const getAppointmentTypeAndPlan = (
   if (!appointment?.appointmentType) return "Unknown Type";
   const appt = appointment as AppointmentWithTrial;
 
-  const type =
-    appointment.appointmentType.charAt(0) +
-    appointment.appointmentType.slice(1).toLowerCase();
+  const type = planTypeTitle(appointment.appointmentType);
   let plan = "Unknown Plan";
 
   switch (appointment.appointmentType) {
@@ -230,12 +207,11 @@ export const getAppointmentTypeAndPlan = (
       plan =
         appointment.consultation?.consultationPlan?.title ?? "Unknown Plan";
       break;
-    case "SUBSCRIPTION":
-      plan =
-        appointment.subscription?.subscriptionPlan?.title ?? "Unknown Plan";
+    case "MENTORSHIP":
+      plan = appointment.mentorship?.mentorshipPlan?.title ?? "Unknown Plan";
       break;
     case "TRIAL":
-      plan = appt.trial?.subscriptionPlan?.title ?? "Unknown Plan";
+      plan = appt.trial?.mentorshipPlan?.title ?? "Unknown Plan";
       break;
     case "WEBINAR":
       plan = appointment.webinar?.webinarPlan?.title ?? "Unknown Plan";
@@ -267,7 +243,7 @@ type EntitledSubscription = {
   schedulingPeriodStartsAt?: Date | string | null;
   schedulingTimezone?: string | null;
   planEndsAt?: Date | string | null;
-  subscriptionPlan?: {
+  mentorshipPlan?: {
     sessionsPerWeek?: number;
     durationInMonths?: number;
     totalSessions?: number;
@@ -296,9 +272,9 @@ export const calculateSessionProgress = (
     occurrencesOfAppointment(app),
   );
   const sessions = liveOccurrences(rows);
-  const sub = groupAppointments[0]?.subscription as
+  const sub = groupAppointments[0]?.mentorship as
     EntitledSubscription | null | undefined;
-  const plan = sub?.subscriptionPlan;
+  const plan = sub?.mentorshipPlan;
 
   let totalSessions = sessions.length;
   let completedSessions = sessions.filter((session) =>
@@ -482,8 +458,9 @@ export const sortAppointmentsByStartTime = (
 export const getTodayAppointments = (
   appointments: TAppointment[],
   zone: string,
+  referenceDate: Date = new Date(),
 ): TAppointment[] => {
-  const todayKey = formatInViewerZone(new Date(), zone, "yyyy-MM-dd");
+  const todayKey = formatInViewerZone(referenceDate, zone, "yyyy-MM-dd");
 
   // First expand appointments with multiple slots (only for subscriptions and classes)
   const expandedAppointments = appointments.flatMap((appointment) => {
@@ -495,7 +472,7 @@ export const getTodayAppointments = (
     // Only expand subscriptions and classes by slot
     // Consultations and webinars keep all slots together as one event
     if (
-      appointment.appointmentType === "SUBSCRIPTION" ||
+      appointment.appointmentType === "MENTORSHIP" ||
       appointment.appointmentType === "CLASS"
     ) {
       return liveSlots.map((slot) => ({
@@ -542,8 +519,8 @@ export const getUpcomingAppointments = (
   const filteredAppointments = withLiveSlots.filter((appointment) => {
     // For multi-slotted appointments (subscription and class)
     if (
-      (appointment.appointmentType === "SUBSCRIPTION" &&
-        appointment.subscription) ||
+      (appointment.appointmentType === "MENTORSHIP" &&
+        appointment.mentorship) ||
       (appointment.appointmentType === "CLASS" && appointment.class)
     ) {
       if (appointment.occurrences.length > 0) {
@@ -580,10 +557,10 @@ export const groupRecurringAppointments = (
     let groupKey = "";
 
     if (
-      appointment.appointmentType === "SUBSCRIPTION" &&
-      appointment.subscription
+      appointment.appointmentType === "MENTORSHIP" &&
+      appointment.mentorship
     ) {
-      groupKey = `subscription-${appointment.subscription.id}`;
+      groupKey = `subscription-${appointment.mentorship.id}`;
     } else if (appointment.appointmentType === "CLASS" && appointment.class) {
       groupKey = `class-${appointment.class.id}`;
     } else {

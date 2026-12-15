@@ -1,5 +1,7 @@
 "use server";
 
+import { headers } from "next/headers";
+import { consentProvenance } from "@/lib/newsletter/consent-link";
 import {
   addConsultantIdentity,
   processOnboardingData,
@@ -61,12 +63,16 @@ export async function updateOnboardingInformationAction(
     };
   }
 
-  return processOnboardingData(userId, body);
+  return processOnboardingData(
+    userId,
+    body,
+    consentProvenance(await headers()),
+  );
 }
 // #endregion
 
 /**
- * Add a consultant identity to an onboarded CONSULTEE / ORG_WORKSPACE account
+ * Add a consultant identity to an onboarded LEARNER / ORG_OPERATOR account
  * (the wizard's add mode). Same email and rate-limit checks as first-time onboarding.
  */
 export async function addConsultantIdentityAction(
@@ -111,7 +117,11 @@ export async function addConsultantIdentityAction(
       error: "Too many requests. Please try again later.",
     };
   }
-  return addConsultantIdentity(userId, body);
+  return addConsultantIdentity(
+    userId,
+    body,
+    consentProvenance(await headers()),
+  );
 }
 
 /**

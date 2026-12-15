@@ -6,6 +6,7 @@
  */
 
 import type { ReactElement } from "react";
+import { payoutNoticeReason } from "@/lib/dashboard/earnings-state";
 import {
   OrgBillingReceiptEmail,
   type OrgBillingReceiptKind,
@@ -33,6 +34,10 @@ import {
   PayoutStatusEmail,
   type PayoutStatusKind,
 } from "@/emails/payments/PayoutStatusEmail";
+import {
+  CLAWBACK_NOTICE_SUBJECT,
+  ClawbackNoticeEmail,
+} from "@/emails/payments/ClawbackNoticeEmail";
 import ReferralBonusEmail, {
   referralBonusSubject,
   type ReferralBonusEmailKind,
@@ -42,6 +47,7 @@ import { RefundProcessedEmail } from "@/emails/payments/RefundProcessedEmail";
 import type { Tx } from "@/lib/prisma";
 import { getAppUrl } from "@/lib/url";
 import { goHref } from "@/lib/dashboard/go";
+import { formatInvoiceDateWithZone } from "@/lib/time/invoice-date";
 import { EMAIL_BUDGET_MS, SENDERS, supportEmail } from "../config";
 import type { EmailRecipient } from "../preferences";
 import type {
@@ -54,14 +60,16 @@ import {
   dateText,
   defineBudgetedEmailSender,
   defineFixedBudgetEmailSender,
+  defineLifecyclePreparer,
   defineLifecycleStager,
   greet,
   money,
+  prepareBuiltSpec,
   prepareSpecEmails,
-  stageSpecGuarded,
-  stageSpecRequired,
+  stageBuiltSpec,
   type Paise,
   type PreparedRecipientEmails,
+  type PreparedSpecEmails,
   type RecipientEmailSpec,
   type StagingTx,
 } from "./shared";
@@ -76,6 +84,7 @@ export const MONEY_EMAIL_TYPES = {
   REFUND_PROCESSED: "REFUND_PROCESSED",
   REFUND_FAILED: "REFUND_FAILED",
   PAYOUT_STATUS: "PAYOUT_STATUS",
+  PAYOUT_CLAWBACK: "PAYOUT_CLAWBACK",
   DISPUTE_NOTICE: "DISPUTE_NOTICE",
   ORG_BILLING_RECEIPT: "ORG_BILLING_RECEIPT",
   ORG_INVOICE_OVERDUE: "ORG_INVOICE_OVERDUE",
@@ -96,6 +105,8 @@ export interface RefundProcessedEmailArgs {
   currency: string;
   planTitle?: string;
   creditNoteNumber?: string;
+  /** The other party's cancel caused this refund, so the notice is required. */
+  required?: boolean;
 }
 
 function refundProcessedSpec(
@@ -105,9 +116,11 @@ function refundProcessedSpec(
   const appUrl = getAppUrl();
   return {
     emailType: MONEY_EMAIL_TYPES.REFUND_PROCESSED,
-    category: "payments",
+    category: "PAYMENTS",
+    ...(args.required ? { requiredFor: [args.userId] } : {}),
     from: SENDERS.payments,
     entityRef: `payment:${args.paymentId}`,
+    traceRenderFailure: true,
     subject: () => `Your refund of ${amountText} is on its way`,
     render: (r: EmailRecipient): ReactElement =>
       RefundProcessedEmail({
@@ -131,11 +144,23 @@ export const sendRefundProcessedEmail =
     NOTHING_SENT,
   );
 
-export async function stageRefundProcessedEmail(
+function buildRefundProcessedEmail(args: RefundProcessedEmailArgs) {
+  return { userIds: [args.userId], spec: refundProcessedSpec(args) };
+}
+
+/** Renders the refund receipt before the settling transaction opens. */
+export function prepareRefundProcessedEmail(
+  args: RefundProcessedEmailArgs,
+): Promise<PreparedSpecEmails> {
+  return prepareBuiltSpec(buildRefundProcessedEmail, args);
+}
+
+export function stageRefundProcessedEmail(
   tx: StagingTx,
   args: RefundProcessedEmailArgs,
+  pre?: PreparedSpecEmails | null,
 ): Promise<StagedRecipientEmail[]> {
-  return stageSpecGuarded(refundProcessedSpec(args), [args.userId], tx);
+  return stageBuiltSpec(tx, buildRefundProcessedEmail, args, pre);
 }
 
 // ── Digital product purchased ───────────────────────────────────────────────
@@ -193,7 +218,7 @@ export async function prepareDigitalProductPurchaseEmail(
 
 export type ReceiptStagingTx = Pick<
   Tx,
-  "idempotencyRecord" | "failedEmail" | "emailSuppression"
+  "idempotencyRecord" | "emailOutbox" | "emailSuppression"
 >;
 
 /** Stages the receipt inside `tx` at most once per purchase; the caller attempts it after commit. */
@@ -226,9 +251,10 @@ function refundFailedSpec(args: RefundFailedEmailArgs): RecipientEmailSpec {
   const support = supportEmail();
   return {
     emailType: MONEY_EMAIL_TYPES.REFUND_FAILED,
-    category: "payments",
+    category: "PAYMENTS",
     from: SENDERS.payments,
     entityRef: `payment:${args.paymentId}`,
+    traceRenderFailure: true,
     subject: () => "We couldn't complete your refund",
     render: (r) =>
       RefundFailedEmail({
@@ -247,11 +273,23 @@ export const sendRefundFailedEmail =
     NOTHING_SENT,
   );
 
-export async function stageRefundFailedEmail(
+function buildRefundFailedEmail(args: RefundFailedEmailArgs) {
+  return { userIds: [args.userId], spec: refundFailedSpec(args) };
+}
+
+/** Renders the refund-failed notice before the claiming transaction opens. */
+export function prepareRefundFailedEmail(
+  args: RefundFailedEmailArgs,
+): Promise<PreparedSpecEmails> {
+  return prepareBuiltSpec(buildRefundFailedEmail, args);
+}
+
+export function stageRefundFailedEmail(
   tx: StagingTx,
   args: RefundFailedEmailArgs,
+  pre?: PreparedSpecEmails | null,
 ): Promise<StagedRecipientEmail[]> {
-  return stageSpecGuarded(refundFailedSpec(args), [args.userId], tx);
+  return stageBuiltSpec(tx, buildRefundFailedEmail, args, pre);
 }
 
 // ── Org payout failed or reversed ───────────────────────────────────────────
@@ -281,16 +319,17 @@ export const sendOrgPayoutFailedEmail =
         userIds: args.recipientUserIds,
         spec: {
           emailType: MONEY_EMAIL_TYPES.ORG_PAYOUT_FAILED,
-          category: "orgBilling",
+          category: "ORG_BILLING",
           from: SENDERS.finance,
           entityRef: `orgPayout:${args.payoutId}`,
+          traceRenderFailure: true,
           subject: () => subject,
           render: (r) =>
             OrgPayoutFailedEmail({
               kind: args.kind,
               orgName: args.orgName,
               amountText,
-              reason: args.reason,
+              reason: sentenceCase(payoutNoticeReason(args.kind, args.reason)),
               dashboardUrl: absolute(args.dashboardUrl),
               unsubscribeUrl: r.unsubscribeUrl,
               withheldText: args.withheldText,
@@ -322,9 +361,10 @@ function orgInvoiceOverdueSpec(
   const amountText = money(args.totalPaise, args.currency);
   return {
     emailType: MONEY_EMAIL_TYPES.ORG_INVOICE_OVERDUE,
-    category: "orgBilling",
+    category: "ORG_BILLING",
     from: SENDERS.finance,
     entityRef: `orgInvoice:${args.invoiceId}`,
+    traceRenderFailure: true,
     subject: () =>
       orgInvoiceOverdueSubject({
         invoiceNumber: args.invoiceNumber,
@@ -336,7 +376,7 @@ function orgInvoiceOverdueSpec(
         orgName: args.orgName,
         invoiceNumber: args.invoiceNumber,
         amountText,
-        dueDateText: dateText(args.dueDate, r.zone),
+        dueDateText: formatInvoiceDateWithZone(args.dueDate),
         daysLate: args.daysLate,
         reminderStage: args.reminderStage,
         payUrl: absolute(args.payUrl),
@@ -345,16 +385,24 @@ function orgInvoiceOverdueSpec(
   };
 }
 
-/** Stages the overdue email in the dunning claim's `tx`; a render failure throws. */
+function buildOrgInvoiceOverdueEmail(args: OrgInvoiceOverdueEmailArgs) {
+  return { userIds: args.recipientUserIds, spec: orgInvoiceOverdueSpec(args) };
+}
+
+/** Renders the overdue email before the dunning claim opens. */
+export function prepareOrgInvoiceOverdueEmail(
+  args: OrgInvoiceOverdueEmailArgs,
+): Promise<PreparedSpecEmails> {
+  return prepareBuiltSpec(buildOrgInvoiceOverdueEmail, args);
+}
+
+/** Stages the overdue email in the dunning claim's `tx`; a render failure leaves its trace row. */
 export function stageOrgInvoiceOverdueEmail(
   tx: StagingTx,
   args: OrgInvoiceOverdueEmailArgs,
+  pre?: PreparedSpecEmails | null,
 ): Promise<StagedRecipientEmail[]> {
-  return stageSpecRequired(
-    tx,
-    orgInvoiceOverdueSpec(args),
-    args.recipientUserIds,
-  );
+  return stageBuiltSpec(tx, buildOrgInvoiceOverdueEmail, args, pre);
 }
 
 // ── Org wallet low ──────────────────────────────────────────────────────────
@@ -379,7 +427,7 @@ export const sendOrgWalletLowEmail =
         userIds: args.recipientUserIds,
         spec: {
           emailType: MONEY_EMAIL_TYPES.ORG_WALLET_LOW,
-          category: "orgBilling",
+          category: "ORG_BILLING",
           from: SENDERS.finance,
           entityRef: `org:${args.organizationId}`,
           subject: () => `${args.orgName}'s wallet is running low`,
@@ -406,7 +454,7 @@ export interface OrgOverageDueEmailArgs {
   programTitle: string;
   amountPaise: Paise;
   currency: string;
-  dueBy?: Date;
+  dueAt?: Date;
   payUrl: string;
 }
 
@@ -419,7 +467,7 @@ export const sendOrgOverageDueEmail =
         userIds: [args.userId],
         spec: {
           emailType: MONEY_EMAIL_TYPES.ORG_PROGRAM_OVERAGE_DUE,
-          category: "orgBilling",
+          category: "ORG_BILLING",
           from: SENDERS.finance,
           entityRef: `overage:${args.overageEventId}`,
           subject: () => "Payment due for your recent booking",
@@ -429,7 +477,7 @@ export const sendOrgOverageDueEmail =
               orgName: args.orgName,
               programTitle: args.programTitle,
               amountText,
-              dueByText: args.dueBy ? dateText(args.dueBy, r.zone) : undefined,
+              dueByText: args.dueAt ? dateText(args.dueAt, r.zone) : undefined,
               payUrl: absolute(args.payUrl),
               unsubscribeUrl: r.unsubscribeUrl,
             }),
@@ -441,6 +489,10 @@ export const sendOrgOverageDueEmail =
 
 // ── Payout status (B2C consultant & Org) ────────────────────────────────────
 
+function sentenceCase(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
 export interface PayoutStatusEmailArgs {
   userId?: string;
   recipientUserIds?: string[];
@@ -451,6 +503,8 @@ export interface PayoutStatusEmailArgs {
   orgName?: string | null;
   method?: string | null;
   reason?: string | null;
+  /** The approved sentence for this failure; it replaces the reason and the generic next-run line. */
+  message?: string | null;
   withheldText?: string | null;
   dashboardUrl?: string;
 }
@@ -486,11 +540,12 @@ function buildPayoutStatusEmail(args: PayoutStatusEmailArgs): {
     userIds,
     spec: {
       emailType: MONEY_EMAIL_TYPES.PAYOUT_STATUS,
-      category: args.orgName ? "orgBilling" : "payments",
+      category: args.orgName ? "ORG_BILLING" : "PAYMENTS",
       from: SENDERS.finance,
       entityRef: args.orgName
         ? `orgPayout:${args.payoutId}`
         : `payout:${args.payoutId}`,
+      traceRenderFailure: true,
       subject: () => subject,
       render: (r: EmailRecipient): ReactElement =>
         PayoutStatusEmail({
@@ -500,7 +555,11 @@ function buildPayoutStatusEmail(args: PayoutStatusEmailArgs): {
           amountText,
           payoutId: args.payoutId,
           method: args.method,
-          reason: args.reason,
+          reason:
+            args.status === "COMPLETED" || args.message
+              ? null
+              : sentenceCase(payoutNoticeReason(args.status, args.reason)),
+          message: args.status === "COMPLETED" ? null : args.message,
           withheldText: args.withheldText,
           dashboardUrl: resolvedDashboardUrl,
           unsubscribeUrl: r.unsubscribeUrl,
@@ -511,6 +570,49 @@ function buildPayoutStatusEmail(args: PayoutStatusEmailArgs): {
 
 export const stagePayoutStatusEmail =
   defineLifecycleStager<PayoutStatusEmailArgs>(buildPayoutStatusEmail);
+
+// ── Payout clawback raised ──────────────────────────────────────────────────
+
+export interface ClawbackNoticeEmailArgs {
+  recipientUserIds: string[];
+  organization: boolean;
+  payoutId: string;
+  journalId: string;
+  amountPaise: Paise;
+  dashboardUrl: string;
+}
+
+function buildClawbackNoticeEmail(args: ClawbackNoticeEmailArgs): {
+  userIds: string[];
+  spec: RecipientEmailSpec;
+} {
+  const amountText = money(args.amountPaise, "INR");
+  const dashboardUrl = absolute(args.dashboardUrl);
+  return {
+    userIds: args.recipientUserIds,
+    spec: {
+      emailType: MONEY_EMAIL_TYPES.PAYOUT_CLAWBACK,
+      category: args.organization ? "ORG_BILLING" : "PAYMENTS",
+      from: SENDERS.finance,
+      entityRef: `clawback:${args.journalId}`,
+      traceRenderFailure: true,
+      subject: () => CLAWBACK_NOTICE_SUBJECT,
+      render: (r: EmailRecipient): ReactElement =>
+        ClawbackNoticeEmail({
+          recipientName: greet(r),
+          organization: args.organization,
+          amountText,
+          payoutId: args.payoutId,
+          dashboardUrl,
+          unsubscribeUrl: r.unsubscribeUrl,
+        }),
+    },
+  };
+}
+
+/** Renders inside the clawback's transaction, which computes the amount; a render failure leaves a trace row. */
+export const stageClawbackNoticeEmail =
+  defineLifecycleStager<ClawbackNoticeEmailArgs>(buildClawbackNoticeEmail);
 
 // ── Dispute notice ──────────────────────────────────────────────────────────
 
@@ -623,9 +725,10 @@ function buildOrgBillingEmail(args: OrgBillingEmailArgs): {
     userIds: args.recipientUserIds,
     spec: {
       emailType: MONEY_EMAIL_TYPES.ORG_BILLING_RECEIPT,
-      category: "orgBilling",
+      category: "ORG_BILLING",
       from: SENDERS.finance,
       entityRef,
+      traceRenderFailure: true,
       subject: () => subject,
       render: (r: EmailRecipient): ReactElement =>
         OrgBillingReceiptEmail({
@@ -634,7 +737,9 @@ function buildOrgBillingEmail(args: OrgBillingEmailArgs): {
           orgName: args.orgName,
           amountText,
           invoiceNumber: args.invoiceNumber,
-          dueDateText: args.dueDate ? dateText(args.dueDate, r.zone) : null,
+          dueDateText: args.dueDate
+            ? formatInvoiceDateWithZone(args.dueDate)
+            : null,
           newBalanceText,
           settledText: args.receivableSettledPaise
             ? money(args.receivableSettledPaise, args.currency)
@@ -703,7 +808,7 @@ function buildOrgOperationalEmail(args: OrgOperationalEmailArgs): {
       ? money(args.expectedTotalPaise, currency)
       : undefined;
   const category =
-    args.kind === "MEMBER_OVERAGE_TIMED_OUT" ? "orgBilling" : "orgProgram";
+    args.kind === "MEMBER_OVERAGE_TIMED_OUT" ? "ORG_BILLING" : "ORG_PROGRAM";
 
   return {
     userIds: args.recipientUserIds,
@@ -760,10 +865,8 @@ export const stageOrgOperationalEmail =
 
 // ── Referral bonus & welcome credits ────────────────────────────────────────
 
-export interface ReferralBonusEmailArgs {
+interface ReferralBonusEmailBase {
   userId: string;
-  referralId: string;
-  kind: ReferralBonusEmailKind;
   counterpartyName?: string;
   amountPaise: Paise;
   remainingPaise?: Paise;
@@ -772,12 +875,26 @@ export interface ReferralBonusEmailArgs {
   dashboardUrl?: string;
 }
 
+/** A reward is keyed by its referral; a redemption by the payment that used it. */
+export type ReferralBonusEmailArgs = ReferralBonusEmailBase &
+  (
+    | {
+        kind: Exclude<ReferralBonusEmailKind, "CREDITS_APPLIED">;
+        referralId: string;
+      }
+    | { kind: "CREDITS_APPLIED"; paymentId: string }
+  );
+
 function buildReferralBonusEmail(args: ReferralBonusEmailArgs): {
   userIds: string[];
   spec: RecipientEmailSpec;
 } {
   const currency = args.currency ?? "INR";
-  const amountText = money(args.amountPaise, currency);
+  // The welcome discount is a cap; checkout applies the exact amount.
+  const amountText =
+    args.kind === "WELCOME_BONUS"
+      ? `up to ${money(args.amountPaise, currency)}`
+      : money(args.amountPaise, currency);
   const remainingText =
     args.remainingPaise !== undefined && args.remainingPaise !== null
       ? money(args.remainingPaise, currency)
@@ -790,9 +907,12 @@ function buildReferralBonusEmail(args: ReferralBonusEmailArgs): {
     userIds: [args.userId],
     spec: {
       emailType: `REFERRAL_${args.kind}`,
-      category: "payments",
+      category: "PAYMENTS",
       from: SENDERS.payments,
-      entityRef: `referral:${args.referralId}:${args.kind.toLowerCase()}`,
+      entityRef:
+        args.kind === "CREDITS_APPLIED"
+          ? `payment:${args.paymentId}:referral-credits-applied`
+          : `referral:${args.referralId}:${args.kind.toLowerCase()}`,
       subject: () => referralBonusSubject({ kind: args.kind, amountText }),
       render: (r: EmailRecipient): ReactElement =>
         ReferralBonusEmail({
@@ -811,3 +931,6 @@ function buildReferralBonusEmail(args: ReferralBonusEmailArgs): {
 
 export const stageReferralBonusEmail =
   defineLifecycleStager<ReferralBonusEmailArgs>(buildReferralBonusEmail);
+
+export const prepareReferralBonusEmail =
+  defineLifecyclePreparer<ReferralBonusEmailArgs>(buildReferralBonusEmail);

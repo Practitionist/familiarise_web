@@ -1,0 +1,50 @@
+import { AppointmentStatus, PaymentStatus, type Prisma } from "@prisma/client";
+
+import type { Tx } from "@/lib/prisma";
+import { assertExpertStandsInTx } from "@/lib/booking/expert-standing";
+
+/**
+ * Approving a request nobody has paid for needs a verified, live expert: the
+ * detail PATCH routes and allocation ask this before the approval write. A
+ * booking already approved, or one with a captured payment, is honoured and passes.
+ */
+export async function assertUnpaidApprovalVerified(
+  tx: Pick<Tx, "consultation" | "mentorship" | "$queryRaw">,
+  kind: "consultation" | "subscription",
+  id: string,
+): Promise<void> {
+  const select = {
+    status: true,
+    appointment: {
+      select: {
+        payments: {
+          where: { paymentStatus: PaymentStatus.SUCCEEDED, deletedAt: null },
+          take: 1,
+          select: { id: true },
+        },
+      },
+    },
+  } satisfies Prisma.ConsultationSelect & Prisma.MentorshipSelect;
+  const expert = { select: { expertProfileId: true } } as const;
+  const row =
+    kind === "consultation"
+      ? await tx.consultation.findUnique({
+          where: { id },
+          select: { ...select, consultationPlan: expert },
+        })
+      : await tx.mentorship.findUnique({
+          where: { id },
+          select: { ...select, mentorshipPlan: expert },
+        });
+  if (!row || row.status === AppointmentStatus.APPROVED) return;
+  if ((row.appointment?.payments?.length ?? 0) > 0) return;
+  const plan =
+    "consultationPlan" in row ? row.consultationPlan : row.mentorshipPlan;
+  const consultantProfileId = plan?.expertProfileId;
+  if (!consultantProfileId) return;
+  await assertExpertStandsInTx(
+    tx,
+    consultantProfileId,
+    kind === "consultation" ? "This consultation" : "This subscription",
+  );
+}

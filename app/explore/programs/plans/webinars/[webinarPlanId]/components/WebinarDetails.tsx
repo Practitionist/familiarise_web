@@ -17,25 +17,50 @@ import {
   Globe,
   GraduationCap,
 } from "lucide-react";
-import { formatInTimeZone } from "date-fns-tz";
+import { formatInViewerZone, zoneLabel } from "@/lib/time/viewer-zone";
 import { ClientWebinarRegistration } from "./ClientWebinarRegistration";
 import { generateProgramImageUrl } from "@/lib/explore/programs";
-import { useCurrency } from "@/hooks/useCurrency";
+import { BuyerPrice } from "@/components/pricing/BuyerPriceProvider";
 import { FeatureItem } from "@/app/explore/programs/plans/components/FeatureItem";
+import {
+  CoHostList,
+  hasPublicExpertPage,
+} from "@/app/explore/programs/plans/components/CoHostList";
 import type { TWebinarPlanData, TSessionStatus } from "../types";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 interface WebinarDetailsProps {
   readonly plan: TWebinarPlanData;
   readonly nextSession: Date | string | undefined;
   readonly webinarId?: string;
+  /** Seats held on the registration run the page chose. */
+  readonly seatsTaken: number;
+  /** That run's own capacity, when it overrides the plan's. */
+  readonly instanceMaxParticipants: number | null;
+  /** The signed-in viewer holds a seat on this webinar; read by the server. */
+  readonly isRegistered: boolean;
+  /** The viewer is on this webinar's notify-me list; read by the server. */
+  readonly isWaiting: boolean;
+  /** Who the server rendered for, so the client can refresh on a mismatch. */
+  readonly viewerUserId: string | null;
+}
+
+/** A time in the page's zone, labelled the way the rest of the product names it ("IST"). */
+function zonedIn(timeZone: string) {
+  return (date: Date, pattern: string) =>
+    `${formatInViewerZone(date, timeZone, pattern)} ${zoneLabel(date, timeZone)}`;
 }
 
 export function WebinarDetails({
   plan,
   nextSession,
   webinarId,
+  seatsTaken,
+  instanceMaxParticipants,
+  isRegistered,
+  isWaiting,
+  viewerUserId,
 }: WebinarDetailsProps) {
-  const { formatPrice } = useCurrency();
   const [timeZone, setTimeZone] = useState("UTC");
   useEffect(() => {
     setTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
@@ -43,6 +68,7 @@ export function WebinarDetails({
   let sessionStatus: TSessionStatus = "To be announced";
   let formattedNextSessionDisplay = "To be announced";
 
+  const zoned = zonedIn(timeZone);
   if (
     nextSession &&
     plan.durationInHours !== null &&
@@ -57,24 +83,22 @@ export function WebinarDetails({
 
     if (now > sessionEnd) {
       sessionStatus = "Completed";
-      formattedNextSessionDisplay = `Ended on ${formatInTimeZone(sessionEnd, timeZone, "MMMM d, yyyy 'at' h:mm a zzz")}`;
+      formattedNextSessionDisplay = `Ended on ${zoned(sessionEnd, "MMMM d, yyyy 'at' h:mm a")}`;
     } else if (now >= sessionStart && now <= sessionEnd) {
       sessionStatus = "Happening Now";
-      formattedNextSessionDisplay = `Ends at ${formatInTimeZone(sessionEnd, timeZone, "h:mm a zzz")}`;
+      formattedNextSessionDisplay = `Ends at ${zoned(sessionEnd, "h:mm a")}`;
     } else if (now < sessionStart) {
       sessionStatus = "Upcoming";
-      formattedNextSessionDisplay = formatInTimeZone(
+      formattedNextSessionDisplay = zoned(
         sessionStart,
-        timeZone,
-        "MMMM d, yyyy 'at' h:mm a zzz",
+        "MMMM d, yyyy 'at' h:mm a",
       );
     }
   } else if (nextSession) {
     sessionStatus = "Upcoming";
-    formattedNextSessionDisplay = formatInTimeZone(
+    formattedNextSessionDisplay = zoned(
       new Date(nextSession),
-      timeZone,
-      "MMMM d, yyyy 'at' h:mm a zzz",
+      "MMMM d, yyyy 'at' h:mm a",
     );
   }
 
@@ -104,19 +128,6 @@ export function WebinarDetails({
         />
         <div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-zinc-950/60 to-transparent" />
 
-        {/* Back Navigation */}
-        <div className="absolute top-0 left-0 right-0 z-10">
-          <div className="max-w-[1600px] mx-auto px-4 md:px-8 lg:px-12 py-6">
-            <Link
-              href="/explore/programs"
-              className="inline-flex items-center gap-2 text-sm text-white/80 hover:text-white transition-colors"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              Back to Programs
-            </Link>
-          </div>
-        </div>
-
         {/* Title Overlay */}
         <div className="absolute bottom-0 left-0 right-0 z-10">
           <div className="max-w-[1600px] mx-auto px-4 md:px-8 lg:px-12 pb-8">
@@ -131,7 +142,10 @@ export function WebinarDetails({
             </h1>
             <div className="flex items-center gap-4 text-white/80">
               <span className="text-2xl md:text-3xl font-bold text-white">
-                {formatPrice(plan.price)}
+                <BuyerPrice
+                  paise={plan.pricePaise}
+                  noteClassName="text-white/70"
+                />
               </span>
               <span className="text-white/60">•</span>
               <span>{plan.durationInHours} hours</span>
@@ -174,8 +188,8 @@ export function WebinarDetails({
               />
               <FeatureItem
                 icon={<Video className="h-5 w-5" />}
-                label="Platform"
-                value={plan.materialProvided ?? "Zoom"}
+                label="Format"
+                value="Live online"
               />
               <FeatureItem
                 icon={<Globe className="h-5 w-5" />}
@@ -222,17 +236,17 @@ export function WebinarDetails({
                     <div className="relative h-16 w-16 rounded-full overflow-hidden ring-2 ring-border">
                       <Image
                         src={
-                          plan.consultantProfile?.user?.image ??
+                          plan.expertProfile?.user?.image ??
                           "/placeholder-user.jpg"
                         }
-                        alt={plan.consultantProfile?.user?.name ?? "Instructor"}
+                        alt={plan.expertProfile?.user?.name ?? "Instructor"}
                         fill
                         className="object-cover"
                       />
                     </div>
                     <div className="min-w-0">
                       <h3 className="font-semibold text-foreground">
-                        {plan.consultantProfile?.user?.name}
+                        {plan.expertProfile?.user?.name}
                       </h3>
                       <p className="text-sm text-muted-foreground">
                         Expert Host
@@ -243,75 +257,37 @@ export function WebinarDetails({
                     An experienced professional dedicated to sharing knowledge
                     and expertise.
                   </p>
-                  <Link
-                    href={`/explore/experts/${plan.consultantProfile?.id}`}
-                    className="inline-flex items-center gap-1 text-sm font-medium text-foreground hover:text-muted-foreground mt-3"
-                  >
-                    View Full Profile
-                    <ArrowLeft className="w-4 h-4 rotate-180" />
-                  </Link>
+                  {hasPublicExpertPage(plan.expertProfile) && (
+                    <Link
+                      href={`/explore/experts/${plan.expertProfile?.id}`}
+                      className="inline-flex items-center gap-1 text-sm font-medium text-foreground hover:text-muted-foreground mt-3"
+                    >
+                      View Full Profile
+                      <ArrowLeft className="w-4 h-4 rotate-180" />
+                    </Link>
+                  )}
                 </CardContent>
               </Card>
 
-              {/* Collaborators */}
-              {plan.collaborators && plan.collaborators.length > 0 && (
-                <Card>
-                  <CardHeader className="pb-2">
-                    <CardTitle className="text-lg flex items-center gap-2">
-                      <Users className="w-4 h-4" />
-                      Co-Hosts
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-3">
-                    {plan.collaborators.map((collab) => (
-                      <Link
-                        key={collab.id}
-                        href={`/explore/experts/${collab.consultantProfile.id}`}
-                        className="flex items-center gap-3 hover:bg-muted rounded-lg p-2 -mx-2 transition-colors"
-                      >
-                        <div className="relative h-10 w-10 rounded-full overflow-hidden ring-2 ring-border flex-shrink-0">
-                          <Image
-                            src={
-                              collab.consultantProfile.user.image ??
-                              "/placeholder-user.jpg"
-                            }
-                            alt={
-                              collab.consultantProfile.user.name ?? "Co-host"
-                            }
-                            fill
-                            className="object-cover"
-                          />
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-sm font-medium text-foreground">
-                            {collab.consultantProfile.user.name}
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            {collab.role.replace(/_/g, " ")}
-                          </p>
-                        </div>
-                      </Link>
-                    ))}
-                  </CardContent>
-                </Card>
-              )}
+              <CoHostList collaborators={plan.collaborators} />
 
               {/* Registration Card */}
               <ClientWebinarRegistration
                 webinarPlanId={plan.id}
                 webinarId={webinarId}
-                price={plan.price}
-                currency={plan.priceCurrency}
+                pricePaise={plan.pricePaise}
+                currency={SETTLEMENT_CURRENCY}
                 nextSessionDate={
                   nextSession ? new Date(nextSession) : undefined
                 }
                 sessionStatus={sessionStatus}
-                appointment={plan.webinars?.[0]?.appointment}
+                isRegistered={isRegistered}
+                isWaiting={isWaiting}
+                viewerUserId={viewerUserId}
+                waitlistEnabled={plan.waitlistEnabled}
+                seatsTaken={seatsTaken}
                 maxParticipants={plan.maxParticipants ?? 100}
-                instanceMaxParticipants={
-                  plan.webinars?.[0]?.maxParticipants ?? null
-                }
-                consultantUserId={plan.consultantProfile?.user?.id}
+                instanceMaxParticipants={instanceMaxParticipants}
                 refundWindowHours={plan.refundWindowHours}
               />
             </div>

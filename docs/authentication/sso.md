@@ -5,7 +5,7 @@
 | Status        | Live                                                                                                                                                                                  |
 | Audience      | Engineers, ADMINs, enterprise support                                                                                                                                                 |
 | Last reviewed | 2026-10-10                                                                                                                                                                            |
-| Versions      | `better-auth` 1.7.14, `@better-auth/sso` 1.7.14                                                                                                                                       |
+| Versions      | `better-auth` 1.7.30, `@better-auth/sso` 1.7.30                                                                                                                                       |
 | Source        | `lib/sso/*`, `lib/prisma-sso-secret-extension.ts`, `app/api/organizations/[orgId]/sso/**`, `app/api/admin/organizations/[orgId]/sso-providers/**`, `scripts/rotate-sso-secret-key.ts` |
 
 An organization can route its users' sign-in through its own identity provider
@@ -62,10 +62,10 @@ stateDiagram-v2
 | Release domain       | `DELETE /api/organizations/[orgId]/domain-claims/[domain]`                  | Org OWNER                               | Unapproves every provider that covers the domain, in the same transaction. Refused if that would remove the last approved provider while enforced                                                              |
 | Delete provider      | `DELETE /api/organizations/[orgId]/sso/providers/[providerId]`              | Org OWNER                               | Refused for the last approved provider while enforced. Issuer or client id changes mean delete and recreate                                                                                                    |
 
-The **Pending SSO approvals** queue is shown at the top of the back-office
-Organizations page (`readPendingSsoApprovals` in `lib/backoffice/org-detail.ts`).
-Each row links to the org detail page, which has the Approve and Revoke
-buttons.
+Providers waiting for approval are listed on the **Needs action** tab of the
+back-office Organizations page (`orgNeedsActionWhere()` in
+`lib/backoffice/org-list.ts`). Each row has an Approve button that calls the
+approval route; the organisation's own page has both Approve and Revoke.
 
 The IdP is configured with one redirect URI per provider:
 
@@ -139,10 +139,10 @@ sequenceDiagram
    before `provisionUser` gets no cookie.
 
 5. **JIT** (`lib/sso/jit-membership.ts`). This runs after the claim checks.
-   It writes the typed `Membership`, after the org-status and seat-cap gates,
+   It writes the typed `OrgMembership`, after the org-status and seat-cap gates,
    in a Serializable transaction. A PENDING, unexpired `Invitation` for the
    email and org supplies the role, and is CAS-marked ACCEPTED in the same
-   transaction. Otherwise the role is `defaultRoleForAutoJoin` (LEARNER). Any
+   transaction. Otherwise the role is `defaultPersonaForAutoJoin` (LEARNER). Any
    existing membership row, REMOVED and SUSPENDED included, is left alone.
 6. **Proof** (`lib/sso/provider-proof.ts`). When the signed-in user is an
    ACTIVE OWNER of the provider's org, the provider gets `provenAt` and

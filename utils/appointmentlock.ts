@@ -1,3 +1,4 @@
+import { planTypeWord } from "@/lib/labels/plan-labels";
 import { Redis } from "@upstash/redis";
 import redisClient, {
   withCircuitBreaker,
@@ -14,6 +15,7 @@ import crypto from "crypto";
 import * as Sentry from "@sentry/nextjs";
 import { SCHEDULING_INTERVAL_MS } from "../lib/appointments/occurrences";
 import { SlotLockError } from "./errors/SlotLockError";
+import { Refusal } from "../lib/errors/refusal";
 
 function getErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -54,7 +56,7 @@ export class EventCheckoutLockUnavailableError extends Error {
   readonly code = "EVENT_CHECKOUT_LOCK_UNAVAILABLE" as const;
   constructor(readonly appointmentType: string) {
     super(
-      `Cannot secure a checkout lock for this ${appointmentType.toLowerCase()} right now (locking service unavailable). Please try again shortly.`,
+      `Cannot secure a checkout lock for this ${planTypeWord(appointmentType)} right now (locking service unavailable). Please try again shortly.`,
     );
     this.name = "EventCheckoutLockUnavailableError";
   }
@@ -65,7 +67,7 @@ export class EventFullError extends Error {
   readonly code = "EVENT_SOLD_OUT" as const;
   constructor(readonly appointmentType: string) {
     super(
-      `This ${appointmentType.toLowerCase()} is sold out. Your card was not charged.`,
+      `This ${planTypeWord(appointmentType)} is sold out. Your card was not charged.`,
     );
     this.name = "EventFullError";
   }
@@ -92,14 +94,23 @@ export interface ApprovalLock {
   ttl: number;
   acquiredAt: number;
   client: Redis;
+  /** The acquire's per-call bound, kept for the release. */
+  callTimeoutMs?: number;
 }
 
-interface LockRetryConfig {
+/** No Redis call a lock makes runs longer: a slow Redis is an unavailable Redis (503), never unlocked. */
+const REDIS_CALL_TIMEOUT_MS = 1_500;
+
+export interface LockRetryConfig {
   retryCount: number;
   retryDelay: number;
   retryJitter: number;
   exponentialBackoff: boolean;
   driftFactor: number;
+  /** Bounds each Redis call (default REDIS_CALL_TIMEOUT_MS); a stalled call fails the acquire at once, never retried. */
+  callTimeoutMs?: number;
+  /** Epoch ms past which the acquire makes no Redis call and no retry wait; out of time reads as contention. */
+  deadlineAt?: number;
 }
 
 const DEFAULT_RETRY_CONFIG: LockRetryConfig = {
@@ -115,6 +126,21 @@ export const REQUEST_PATH_RETRY_CONFIG: LockRetryConfig = {
   retryCount: 5,
 };
 
+/** All the lock waiting one buyer request may do, across every tier it takes. */
+export const REQUEST_LOCK_BUDGET_MS = 8_000;
+
+/**
+ * One deadline for a request's lock tiers: pass the same value to each tier, so
+ * a wait spent on one tier is not available to the next. Out of time reads as
+ * contention, the tier's own busy answer.
+ */
+export function requestLockBudget(): LockRetryConfig {
+  return {
+    ...REQUEST_PATH_RETRY_CONFIG,
+    deadlineAt: Date.now() + REQUEST_LOCK_BUDGET_MS,
+  };
+}
+
 /**
  * The allocator's wait per lock tier (appointment, consultant, consultee):
  * at most ~0.9 s, so three tiers stay inside the allocate request budget.
@@ -125,6 +151,14 @@ export const ALLOCATOR_LOCK_RETRY_CONFIG: LockRetryConfig = {
   retryJitter: 150,
 };
 
+/** A sweep's wait for one booking's lock: ~0.9 s of backoff and 1.5 s per Redis call, then the booking waits for the next run. */
+export const SWEEP_LOCK_RETRY_CONFIG = {
+  ...DEFAULT_RETRY_CONFIG,
+  retryCount: 2,
+  retryJitter: 150,
+  callTimeoutMs: 1_500,
+} satisfies LockRetryConfig;
+
 const DEFAULT_LOCK_TTL = 60000;
 
 /**
@@ -133,7 +167,7 @@ const DEFAULT_LOCK_TTL = 60000;
  */
 export const CHECKOUT_LOCK_TTL_MS: Record<string, number> = {
   CONSULTATION: 60_000,
-  SUBSCRIPTION: 45_000,
+  MENTORSHIP: 45_000,
   WEBINAR: 45_000,
   CLASS: 45_000,
 };
@@ -143,6 +177,7 @@ export const CHECKOUT_LOCK_TTL_MS: Record<string, number> = {
 // ============================================================================
 
 function generateLockValue(): string {
+  // Random v4, not newId(): a lock token only its holder can present.
   return crypto.randomUUID();
 }
 
@@ -152,6 +187,72 @@ function calculateRetryDelay(attempt: number, config: LockRetryConfig): number {
     : config.retryDelay;
   const jitter = Math.random() * config.retryJitter;
   return baseDelay + jitter;
+}
+
+/** A Redis call that outlived its bound; the TTL frees any key it set later. */
+class RedisCallTimeout extends Error {
+  constructor(ms: number) {
+    super(`Redis call timed out after ${ms} ms`);
+    this.name = "RedisCallTimeout";
+  }
+}
+
+/** `pending`, or a RedisCallTimeout after `ms`. */
+async function withCallTimeout<T>(
+  pending: Promise<T>,
+  ms: number = REDIS_CALL_TIMEOUT_MS,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      pending,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new RedisCallTimeout(ms)), ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/** The two bounds on a Redis call: its own, and the request's deadline. */
+type CallBounds = Pick<LockRetryConfig, "callTimeoutMs" | "deadlineAt">;
+
+/**
+ * The next Redis call's bound: the smaller of the per-call bound and the time
+ * left before `deadlineAt`, and whether the deadline is what limits it. A tie is
+ * the deadline's, since a caller may size the per-call bound to the time left.
+ */
+function callBound(config: CallBounds): {
+  ms: number;
+  byDeadline: boolean;
+} {
+  const perCall = config.callTimeoutMs ?? REDIS_CALL_TIMEOUT_MS;
+  if (config.deadlineAt === undefined) {
+    return { ms: perCall, byDeadline: false };
+  }
+  const left = config.deadlineAt - Date.now();
+  return { ms: Math.min(perCall, left), byDeadline: left <= perCall };
+}
+
+/**
+ * The health probe under the next call's bound. A stalled PING is Redis
+ * unavailable for this caller only, never cached as unhealthy; a PING the
+ * deadline cut short is out of time, the tier's busy answer.
+ */
+async function probeRedis(
+  config: CallBounds,
+): Promise<"healthy" | "unavailable" | "out-of-time"> {
+  const { ms, byDeadline } = callBound(config);
+  if (ms <= 0) return "out-of-time";
+  try {
+    const healthy = await withCallTimeout(checkRedisHealth(), ms);
+    return healthy ? "healthy" : "unavailable";
+  } catch (error: unknown) {
+    return error instanceof RedisCallTimeout && byDeadline
+      ? "out-of-time"
+      : "unavailable";
+  }
 }
 
 async function acquireLockWithRetry(
@@ -165,11 +266,14 @@ async function acquireLockWithRetry(
   const startTime = Date.now();
 
   for (let attempt = 0; attempt <= config.retryCount; attempt++) {
+    const { ms: bound, byDeadline } = callBound(config);
+    if (bound <= 0) {
+      throw new LockContentionError(key, attempt);
+    }
+    let pending: Promise<unknown> | null = null;
     try {
-      const result = await client.set(key, value, {
-        nx: true,
-        px: effectiveTTL,
-      });
+      pending = client.set(key, value, { nx: true, px: effectiveTTL });
+      const result = await withCallTimeout(pending, bound);
 
       if (result === "OK") {
         const duration = Date.now() - startTime;
@@ -190,11 +294,18 @@ async function acquireLockWithRetry(
           ttl: effectiveTTL,
           acquiredAt: Date.now(),
           client,
+          callTimeoutMs: config.callTimeoutMs,
         };
       }
 
       if (attempt < config.retryCount) {
         const delay = calculateRetryDelay(attempt, config);
+        if (
+          config.deadlineAt !== undefined &&
+          Date.now() + delay >= config.deadlineAt
+        ) {
+          throw new LockContentionError(key, attempt + 1);
+        }
         console.log(
           JSON.stringify({
             event: "lock_retry",
@@ -207,6 +318,8 @@ async function acquireLockWithRetry(
         await new Promise((resolve) => setTimeout(resolve, delay));
       }
     } catch (error: unknown) {
+      // Out of time after a refused SET: no key of ours to clean up.
+      if (error instanceof LockContentionError) throw error;
       console.error(
         JSON.stringify({
           event: "lock_error",
@@ -216,8 +329,20 @@ async function acquireLockWithRetry(
           timestamp: new Date().toISOString(),
         }),
       );
+      // The SET may have landed before the error: delete it only if it is ours,
+      // so neither the retry nor the next caller meets our own key as contention.
+      await releaseIfOurs(client, key, value, config.deadlineAt);
+      // An abandoned SET may land after that release: give the key back when it settles.
+      if (error instanceof RedisCallTimeout && pending) {
+        const release = () => releaseIfOurs(client, key, value);
+        void pending.then(release, release);
+      }
 
-      if (attempt === config.retryCount) {
+      // A call cut short by the deadline, not by its own bound, is out of time: no breaker failure.
+      if (error instanceof RedisCallTimeout && byDeadline) {
+        throw new LockContentionError(key, attempt + 1);
+      }
+      if (attempt === config.retryCount || error instanceof RedisCallTimeout) {
         throw error;
       }
     }
@@ -242,7 +367,11 @@ async function acquireGuarded(
   context: string,
   config: LockRetryConfig = REQUEST_PATH_RETRY_CONFIG,
 ): Promise<ApprovalLock> {
-  if (!(await checkRedisHealth())) {
+  const probe = await probeRedis(config);
+  if (probe === "out-of-time") {
+    throw new LockContentionError(key, 0);
+  }
+  if (probe === "unavailable") {
     throw new BookingLockUnavailableError(context);
   }
 
@@ -279,12 +408,32 @@ async function acquireGuarded(
   return lock;
 }
 
+/** Best-effort compare-and-delete of a key this process may have written; never throws. */
+async function releaseIfOurs(
+  client: Redis,
+  key: string,
+  value: string,
+  deadlineAt?: number,
+): Promise<void> {
+  const left =
+    deadlineAt === undefined ? REDIS_CALL_TIMEOUT_MS : deadlineAt - Date.now();
+  // Past the caller's deadline no further call starts; the TTL frees the key.
+  if (left <= 0) return;
+  try {
+    await withCallTimeout(
+      client.eval(RELEASE_LOCK_SCRIPT, [key], [value]),
+      Math.min(REDIS_CALL_TIMEOUT_MS, left),
+    );
+  } catch {
+    // The TTL still frees the key; the caller's own error is the one to report.
+  }
+}
+
 async function releaseLock(lock: ApprovalLock): Promise<void> {
   try {
-    const result = await lock.client.eval(
-      RELEASE_LOCK_SCRIPT,
-      [lock.key],
-      [lock.value],
+    const result = await withCallTimeout(
+      lock.client.eval(RELEASE_LOCK_SCRIPT, [lock.key], [lock.value]),
+      lock.callTimeoutMs,
     );
 
     const heldDuration = Date.now() - lock.acquiredAt;
@@ -333,15 +482,19 @@ async function releaseLock(lock: ApprovalLock): Promise<void> {
   }
 }
 
+/** Re-arm one key; false when it is no longer ours or Redis did not answer inside the call bound. */
 export async function extendLock(
   lock: ApprovalLock,
   additionalTtl: number = 30000,
 ): Promise<boolean> {
   try {
-    const result = await lock.client.eval(
-      RENEW_LOCK_SCRIPT,
-      [lock.key],
-      [lock.value, additionalTtl.toString()],
+    const result = await withCallTimeout(
+      lock.client.eval(
+        RENEW_LOCK_SCRIPT,
+        [lock.key],
+        [lock.value, additionalTtl.toString()],
+      ),
+      lock.callTimeoutMs,
     );
 
     if (result === 1) {
@@ -391,7 +544,7 @@ export async function extendLock(
 }
 
 // ============================================================================
-// Public API - Approval & Recording Purchase Locks
+// Public API - Approval & Digital Product Purchase Locks
 // ============================================================================
 
 export async function lockConsultationApproval(
@@ -427,7 +580,7 @@ export async function lockSubscriptionApproval(
 }
 
 export async function lockApprovalPaymentMint(
-  kind: "CONSULTATION" | "SUBSCRIPTION" | "TRIAL",
+  kind: "CONSULTATION" | "TRIAL",
   id: string,
   ttl: number = DEFAULT_LOCK_TTL,
 ): Promise<ApprovalLock> {
@@ -442,40 +595,7 @@ export async function lockApprovalPaymentMint(
   }
 }
 
-export class RecordingPurchaseInProgressError extends Error {
-  readonly code = "RECORDING_PURCHASE_IN_PROGRESS" as const;
-  readonly httpStatus = 409 as const;
-  constructor() {
-    super("This purchase is already being started. Please try again.");
-    this.name = "RecordingPurchaseInProgressError";
-  }
-}
-
-export const RECORDING_PURCHASE_LOCK_TTL_MS = 30_000;
-
-export async function lockRecordingPurchase<T>(
-  recordingId: string,
-  buyerId: string,
-  fn: () => Promise<T>,
-): Promise<T> {
-  const key = `recording-purchase:${recordingId}:${buyerId}`;
-  let lock: ApprovalLock;
-  try {
-    lock = await acquireGuarded(
-      key,
-      RECORDING_PURCHASE_LOCK_TTL_MS,
-      "recording-purchase",
-    );
-  } catch (error) {
-    if (error instanceof BookingLockUnavailableError) throw error;
-    throw new RecordingPurchaseInProgressError();
-  }
-  try {
-    return await fn();
-  } finally {
-    await releaseLock(lock);
-  }
-}
+const DIGITAL_PRODUCT_PURCHASE_LOCK_TTL_MS = 30_000;
 
 export class DigitalProductPurchaseInProgressError extends Error {
   readonly code = "DIGITAL_PRODUCT_PURCHASE_IN_PROGRESS" as const;
@@ -497,7 +617,7 @@ export async function lockDigitalProductPurchase<T>(
   try {
     lock = await acquireGuarded(
       key,
-      RECORDING_PURCHASE_LOCK_TTL_MS,
+      DIGITAL_PRODUCT_PURCHASE_LOCK_TTL_MS,
       "digital-product-purchase",
     );
   } catch (error) {
@@ -561,7 +681,7 @@ export class EventCheckoutBusyError extends Error {
     /** Who is refused: a buyer, or the host changing the event. */
     refused: "buyer" | "host" = "buyer",
   ) {
-    const kind = appointmentType.toLowerCase();
+    const kind = planTypeWord(appointmentType);
     super(
       refused === "host"
         ? `Someone is booking a seat on this ${kind} right now. Please try again in a few seconds.`
@@ -594,7 +714,7 @@ export function slotAtomStarts(startsAt: Date, endsAt: Date): Date[] {
 
 /** One profile's interval a write makes busy; a batch spans every profile the write touches. */
 export interface SlotBatchEntry {
-  consultantProfileId: string;
+  expertProfileId: string;
   startsAt: Date | string;
   endsAt: Date | string;
 }
@@ -615,7 +735,7 @@ function slotKey(consultantProfileId: string, atom: Date): string {
 /** The interval a slot key names, so a refused batch can say which times are taken. */
 export function parseSlotKey(
   key: string,
-): { consultantProfileId: string; startsAt: Date; endsAt: Date } | null {
+): { expertProfileId: string; startsAt: Date; endsAt: Date } | null {
   if (!key.startsWith(SLOT_KEY_PREFIX)) return null;
   const rest = key.slice(SLOT_KEY_PREFIX.length);
   const split = rest.indexOf(":");
@@ -623,10 +743,64 @@ export function parseSlotKey(
   const startsAt = new Date(rest.slice(split + 1));
   if (Number.isNaN(startsAt.getTime())) return null;
   return {
-    consultantProfileId: rest.slice(0, split),
+    expertProfileId: rest.slice(0, split),
     startsAt,
     endsAt: new Date(startsAt.getTime() + SLOT_ATOM_MS),
   };
+}
+
+/** A learner's own time in a 1:1: busy for that user whoever the expert is. */
+export interface LearnerTimeEntry {
+  userId: string;
+  startsAt: Date | string;
+  endsAt: Date | string;
+}
+
+const LEARNER_KEY_PREFIX = "learner-time:";
+
+/**
+ * Every half-hour atom of every learner entry, de-duplicated and sorted. These
+ * keys exist only as Postgres advisory locks inside a 1:1 write transaction;
+ * nothing sets them in Redis, where the consultee key serialises the learner.
+ */
+export function learnerTimeKeys(
+  entries: readonly LearnerTimeEntry[],
+): string[] {
+  const keys = new Set<string>();
+  for (const entry of entries) {
+    for (const atom of slotAtomStarts(
+      new Date(entry.startsAt),
+      new Date(entry.endsAt),
+    )) {
+      keys.add(`${LEARNER_KEY_PREFIX}${entry.userId}:${atom.toISOString()}`);
+    }
+  }
+  return [...keys].sort(byCodeUnit);
+}
+
+/** The learner and half-hour a learner key names. */
+export function parseLearnerTimeKey(
+  key: string,
+): { userId: string; startsAt: Date; endsAt: Date } | null {
+  if (!key.startsWith(LEARNER_KEY_PREFIX)) return null;
+  const rest = key.slice(LEARNER_KEY_PREFIX.length);
+  const split = rest.indexOf(":");
+  if (split <= 0) return null;
+  const startsAt = new Date(rest.slice(split + 1));
+  if (Number.isNaN(startsAt.getTime())) return null;
+  return {
+    userId: rest.slice(0, split),
+    startsAt,
+    endsAt: new Date(startsAt.getTime() + SLOT_ATOM_MS),
+  };
+}
+
+/** A held batch as one entry per atom: the same keys, for the database's locks on them. */
+export function slotGrantEntries(grant: SlotBatchGrant): SlotBatchEntry[] {
+  return grant.flatMap((lock) => {
+    const atom = parseSlotKey(lock.key);
+    return atom ? [atom] : [];
+  });
 }
 
 /** Every atom key of every entry, de-duplicated and sorted (a total order across profiles). */
@@ -645,15 +819,11 @@ export function slotBatchKeys(entries: readonly SlotBatchEntry[]): string[] {
         `slot batch: empty interval ${fmt(start, entry.startsAt)} → ${fmt(end, entry.endsAt)}`,
       );
     }
-    for (const atom of atoms)
-      keys.add(slotKey(entry.consultantProfileId, atom));
+    for (const atom of atoms) keys.add(slotKey(entry.expertProfileId, atom));
   }
   // Code-unit order: the lock order must not depend on the runtime's locale.
   return [...keys].sort(byCodeUnit);
 }
-
-/** A slow Redis is an unavailable Redis: the booking fails closed (503), never unlocked. */
-const SLOT_BATCH_REDIS_TIMEOUT_MS = 1_500;
 
 function evalWithTimeout(
   client: Redis,
@@ -661,53 +831,53 @@ function evalWithTimeout(
   keys: string[],
   args: string[],
 ): Promise<unknown> {
-  return withRedisTimeout(client.eval(script, keys, args));
+  return withCallTimeout(client.eval(script, keys, args));
 }
 
-async function withRedisTimeout<T>(pending: Promise<T>): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      pending,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new Error("slot batch: Redis timed out")),
-          SLOT_BATCH_REDIS_TIMEOUT_MS,
-        );
-      }),
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
+/** The slot batch ran out of the request's time: not granted, and no atom is known to be held. */
+const BATCH_OUT_OF_TIME = { ok: false as const, heldKeys: [] as string[] };
 
 /**
  * All-or-nothing, never waits: one Lua call sets every key with NX semantics,
  * or sets none and answers which keys are held. Redis down or slow throws
- * BookingLockUnavailableError.
+ * BookingLockUnavailableError. Each call is also bounded by `bounds.deadlineAt`:
+ * past it nothing more is sent and the answer is not-ok with no held key.
  */
 export async function tryLockSlotBatch(
   entries: readonly SlotBatchEntry[],
   ttlMs: number = DEFAULT_LOCK_TTL,
+  bounds: CallBounds = {},
 ): Promise<
   { ok: true; grant: SlotBatchGrant } | { ok: false; heldKeys: string[] }
 > {
   const keys = slotBatchKeys(entries);
-  if (!(await checkRedisHealth())) {
+  const probe = await probeRedis(bounds);
+  if (probe === "out-of-time") return BATCH_OUT_OF_TIME;
+  if (probe === "unavailable") {
     throw new BookingLockUnavailableError("slot-batch");
   }
+  const { ms: bound, byDeadline } = callBound(bounds);
+  if (bound <= 0) return BATCH_OUT_OF_TIME;
   const client = redisClient as Redis;
   const value = generateLockValue();
   const ttl = Math.floor(ttlMs * (1 - DEFAULT_RETRY_CONFIG.driftFactor));
   let result: unknown;
   let pending: Promise<unknown> | null = null;
   try {
-    result = await withCircuitBreaker(() => {
+    result = await withCircuitBreaker(async () => {
       pending = client.eval(SLOT_BATCH_ACQUIRE_SCRIPT, keys, [
         value,
         String(ttl),
       ]);
-      return withRedisTimeout(pending);
+      try {
+        return await withCallTimeout(pending, bound);
+      } catch (error: unknown) {
+        // Cut short by the deadline, not by its own bound: out of time, no breaker failure.
+        if (error instanceof RedisCallTimeout && byDeadline) {
+          return BATCH_OUT_OF_TIME;
+        }
+        throw error;
+      }
     });
   } catch (error: unknown) {
     // The script may have run (or still run) after we gave up, and a script
@@ -723,6 +893,11 @@ export async function tryLockSlotBatch(
       }),
     );
     throw new BookingLockUnavailableError("slot-batch");
+  }
+  if (result === BATCH_OUT_OF_TIME) {
+    // The abandoned script may still set the keys: give them back when it settles.
+    releaseAbandonedBatch(client, keys, value, pending);
+    return BATCH_OUT_OF_TIME;
   }
   const heldKeys = Array.isArray(result)
     ? result.filter((k): k is string => typeof k === "string")
@@ -743,7 +918,9 @@ function releaseAbandonedBatch(
   pending: Promise<unknown> | null,
 ): void {
   const release = () =>
-    client.eval(SLOT_BATCH_RELEASE_SCRIPT, keys, [value]).catch(() => null);
+    evalWithTimeout(client, SLOT_BATCH_RELEASE_SCRIPT, keys, [value]).catch(
+      () => null,
+    );
   void release();
   if (pending) void pending.then(release, release);
 }
@@ -751,31 +928,38 @@ function releaseAbandonedBatch(
 /**
  * The waiting form for buyer doors (checkout, request, trial): retries the
  * atomic batch inside the request-path budget, then throws SlotLockError
- * naming the first held atom.
+ * naming the first held atom. Past `config.deadlineAt` it makes no Redis call
+ * and starts no wait: out of time is the same SlotLockError.
  */
 export async function lockSlotBatch(
   entries: readonly SlotBatchEntry[],
   ttlMs: number = DEFAULT_LOCK_TTL,
   config: LockRetryConfig = INTERVAL_RETRY_CONFIG,
 ): Promise<SlotBatchGrant> {
+  const outOfTime = (waitMs = 0) =>
+    config.deadlineAt !== undefined && Date.now() + waitMs >= config.deadlineAt;
   let heldKeys: string[] = [];
+  let attempts = 0;
   for (let attempt = 0; attempt <= config.retryCount; attempt++) {
-    const outcome = await tryLockSlotBatch(entries, ttlMs);
+    if (outOfTime()) break;
+    attempts = attempt + 1;
+    const outcome = await tryLockSlotBatch(entries, ttlMs, config);
     if (outcome.ok) return outcome.grant;
-    heldKeys = outcome.heldKeys;
+    // An attempt that ran out of time names no atom; keep the last one known.
+    if (outcome.heldKeys.length > 0) heldKeys = outcome.heldKeys;
     if (attempt < config.retryCount) {
-      await new Promise((resolve) =>
-        setTimeout(resolve, calculateRetryDelay(attempt, config)),
-      );
+      const delay = calculateRetryDelay(attempt, config);
+      if (outOfTime(delay)) break;
+      await new Promise((resolve) => setTimeout(resolve, delay));
     }
   }
   reportLockContention("slot-interval", {
     heldKeys: heldKeys.length,
-    attempts: config.retryCount + 1,
+    attempts,
   });
   const held = parseSlotKey(heldKeys[0] ?? "");
   throw new SlotLockError(
-    held?.consultantProfileId ?? entries[0]?.consultantProfileId ?? "unknown",
+    held?.expertProfileId ?? entries[0]?.expertProfileId ?? "unknown",
     held?.startsAt.toISOString() ?? String(entries[0]?.startsAt),
     60,
   );
@@ -787,7 +971,10 @@ export async function lockSlotInterval(
   endsAt: Date | string,
   ttl: number = DEFAULT_LOCK_TTL,
 ): Promise<SlotBatchGrant> {
-  return lockSlotBatch([{ consultantProfileId, startsAt, endsAt }], ttl);
+  return lockSlotBatch(
+    [{ expertProfileId: consultantProfileId, startsAt, endsAt }],
+    ttl,
+  );
 }
 
 /** Compare-value DEL of every key in one call; never throws. */
@@ -861,13 +1048,23 @@ export async function unlockSlotBooking(locks: ApprovalLock[]): Promise<void> {
 // Public API - Event Checkout, Appointment, Auto-Allocate & Consultee Locks
 // ============================================================================
 
+/** The key keeps the old spelling of MENTORSHIP, so an old and a new build contend on one mutex. */
+export function eventCheckoutKey(
+  appointmentType: string,
+  eventOrPlanId: string,
+): string {
+  const segment =
+    appointmentType === "MENTORSHIP" ? "SUBSCRIPTION" : appointmentType;
+  return `event-checkout:${segment}:${eventOrPlanId}`;
+}
+
 export async function lockEventCheckout(
   appointmentType: string,
   eventOrPlanId: string,
   ttl: number = DEFAULT_LOCK_TTL,
   retryConfig: LockRetryConfig = REQUEST_PATH_RETRY_CONFIG,
 ): Promise<ApprovalLock> {
-  const key = `event-checkout:${appointmentType}:${eventOrPlanId}`;
+  const key = eventCheckoutKey(appointmentType, eventOrPlanId);
   try {
     // The context is the atom family that tags contention telemetry.
     return await acquireGuarded(key, ttl, "event-checkout", retryConfig);
@@ -890,11 +1087,13 @@ export const EVENT_LIFECYCLE_LOCK_TTL_MS = 75_000;
  * Run `fn` under the event's checkout key, the outermost booking tier (event →
  * appointment → … → slot batch). A null key runs `fn` unlocked: a 1:1 booking
  * has no event key. `renew` re-arms the key; call it at the top of every
- * Serializable attempt so a retry chain never outlives it.
+ * Serializable attempt so a retry chain never outlives it. A door that takes
+ * the appointment under it passes one `requestLockBudget()` to both tiers.
  */
 export async function withEventCheckoutLock<T>(
   key: { appointmentType: string; eventId: string } | null,
   fn: (renew: () => Promise<void>) => Promise<T>,
+  retryConfig: LockRetryConfig = REQUEST_PATH_RETRY_CONFIG,
 ): Promise<T> {
   if (!key) return fn(() => Promise.resolve());
   let lock: ApprovalLock;
@@ -903,6 +1102,7 @@ export async function withEventCheckoutLock<T>(
       key.appointmentType,
       key.eventId,
       EVENT_LIFECYCLE_LOCK_TTL_MS,
+      retryConfig,
     );
   } catch (error) {
     if (error instanceof EventCheckoutBusyError) {
@@ -970,16 +1170,58 @@ export async function withAppointmentLock<T>(
 }
 
 /**
- * Re-grant the appointment lock for one more Serializable attempt; retry loops
- * wrapped in this lock outlive its TTL. Never throws: the CAS decides whether
- * an attempt may write. Returns whether the grant is still ours.
+ * The event and appointment tiers of one lifecycle door, sharing one request
+ * deadline: the outermost tier mints it when the door starts acquiring, and
+ * the appointment tier under it waits only for what is left. A door with no
+ * event tier gets a fresh deadline for its appointment tier.
+ */
+export function requestLockTiers(): {
+  withEventCheckoutLock: <T>(
+    key: { appointmentType: string; eventId: string } | null,
+    fn: (renew: () => Promise<void>) => Promise<T>,
+  ) => Promise<T>;
+  withAppointmentLock: <T>(
+    appointmentId: string,
+    fn: (lock: ApprovalLock) => Promise<T>,
+  ) => Promise<T>;
+} {
+  let budget: LockRetryConfig | null = null;
+  return {
+    withEventCheckoutLock: (key, fn) => {
+      budget = requestLockBudget();
+      return withEventCheckoutLock(key, fn, budget);
+    },
+    withAppointmentLock: (appointmentId, fn) =>
+      withAppointmentLock(appointmentId, fn, budget ?? requestLockBudget()),
+  };
+}
+
+/** The appointment lock's grant lapsed or passed to another writer mid-operation. */
+export class LockLostError extends Refusal {
+  constructor(key: string) {
+    super({
+      code: "LOCK_LOST",
+      httpStatus: 409,
+      userMessage:
+        "This booking was being changed somewhere else while we saved. Nothing was changed; please try again.",
+      devMessage: `lock lost before renewal: ${key}`,
+    });
+    this.name = "LockLostError";
+  }
+}
+
+/**
+ * Re-grant the appointment lock for one more attempt; retry loops wrapped in
+ * this lock outlive its TTL. Throws {@link LockLostError} (409) when a held
+ * grant is no longer ours, so the attempt never runs unserialised; no lock
+ * held means nothing to renew.
  */
 export async function renewAppointmentLock(
   lock: ApprovalLock | null | undefined,
   ttl: number = APPOINTMENT_LOCK_TTL_MS,
-): Promise<boolean> {
-  if (!lock) return false;
-  return await extendLock(lock, ttl);
+): Promise<void> {
+  if (!lock) return;
+  if (!(await extendLock(lock, ttl))) throw new LockLostError(lock.key);
 }
 
 /** Another allocation for the same expert holds the consultant tier right now. */
@@ -1029,14 +1271,18 @@ export class RequestCapBusyError extends Error {
   }
 }
 
+/** One request attempt plus slack; the door renews it before its write. */
+const REQUEST_CAP_TTL_MS = 60_000;
+
 /** One expert's open-request cap: held across its count and the request insert. */
 export async function lockRequestCap(
   consultantProfileId: string,
-  ttl: number = 60_000,
+  ttl: number = REQUEST_CAP_TTL_MS,
+  retryConfig: LockRetryConfig = REQUEST_PATH_RETRY_CONFIG,
 ): Promise<ApprovalLock> {
   const key = `request-cap:${consultantProfileId}`;
   try {
-    return await acquireGuarded(key, ttl, "request-cap");
+    return await acquireGuarded(key, ttl, "request-cap", retryConfig);
   } catch (error) {
     if (error instanceof BookingLockUnavailableError) throw error;
     throw new RequestCapBusyError();
@@ -1047,9 +1293,23 @@ export async function unlockRequestCap(lock: ApprovalLock): Promise<void> {
   await releaseLock(lock);
 }
 
+/**
+ * Re-arm the cap lease ahead of the write, outside its transaction. A lease
+ * that is no longer ours answers the cap's busy 409, so no count runs uncovered.
+ */
+export async function renewRequestCap(
+  lock: ApprovalLock,
+  ttl: number = REQUEST_CAP_TTL_MS,
+): Promise<void> {
+  if (!(await extendLock(lock, ttl))) throw new RequestCapBusyError();
+}
+
+/** One booking attempt plus slack; a writer renews it before each attempt it makes. */
+export const CONSULTEE_LOCK_TTL_MS = 60_000;
+
 export async function lockConsulteeBooking(
   consulteeUserId: string,
-  ttl: number = 150000,
+  ttl: number = CONSULTEE_LOCK_TTL_MS,
   retryConfig: LockRetryConfig = REQUEST_PATH_RETRY_CONFIG,
 ): Promise<ApprovalLock> {
   const key = `consultee-booking:${consulteeUserId}`;
@@ -1065,6 +1325,19 @@ export async function unlockConsulteeBooking(
   lock: ApprovalLock,
 ): Promise<void> {
   await releaseLock(lock);
+}
+
+/**
+ * Re-arm the consultee key ahead of a write attempt, outside its transaction.
+ * A grant that is no longer ours answers the key's busy 409, so the attempt
+ * never writes unserialised.
+ */
+export async function renewConsulteeBooking(
+  lock: ApprovalLock | null | undefined,
+  ttl: number = CONSULTEE_LOCK_TTL_MS,
+): Promise<void> {
+  if (!lock) return;
+  if (!(await extendLock(lock, ttl))) throw new ConsulteeBookingBusyError();
 }
 
 /** Code-unit string order (never locale-aware): one lock order on every host. */

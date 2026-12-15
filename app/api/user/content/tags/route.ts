@@ -1,10 +1,10 @@
-import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
 import { getTags, purgeTaxonomy } from "@/lib/data/taxonomy";
 import { apiError } from "@/lib/errors";
 import { validateTagName } from "@/utils/contentValidation";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { readJsonBody } from "@/lib/api/parse";
 
 // ---------------------------------------------------------------------------
 // GET /api/user/content/tags?domainId={id}
@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
 
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.errors[0].message },
+        { error: parsed.error.issues[0].message },
         { status: 400 },
       );
     }
@@ -36,11 +36,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json(tags);
   } catch (error) {
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "user" } },
-    );
-    return apiError({ tag: "[Tags.GET]", error });
+    return apiError({ tag: "[Tags.GET]", error, subsystem: "user" });
   }
 }
 
@@ -64,12 +60,14 @@ const CreateTagSchema = z.object({
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
+    const read = await readJsonBody(request);
+    if (read.error) return read.error;
+    const body = read.body;
     const parsed = CreateTagSchema.safeParse(body);
 
     if (!parsed.success) {
       return NextResponse.json(
-        { error: parsed.error.errors[0].message },
+        { error: parsed.error.issues[0].message },
         { status: 400 },
       );
     }
@@ -83,14 +81,14 @@ export async function POST(request: NextRequest) {
     }
 
     // Verify domain exists before upserting
-    const domain = await prisma.domain.findUnique({
+    const domain = await prisma.expertiseDomain.findUnique({
       where: { id: domainId },
     });
     if (!domain) {
       return NextResponse.json({ error: "Domain not found" }, { status: 404 });
     }
 
-    const tag = await prisma.tag.upsert({
+    const tag = await prisma.expertiseTag.upsert({
       where: { name_domainId: { name, domainId } },
       update: {},
       create: { name, domainId },

@@ -12,6 +12,8 @@
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PaymentsHistoryList } from "@/app/dashboard/consultee/[consulteeId]/(features)/payments/PaymentsHistoryList";
+import { paymentFundingBreakdown } from "@/lib/appointments/payment-display";
+import { DisplayZoneProvider } from "@/lib/time/zoned-format";
 import type {
   ConsulteePaymentRow,
   ConsulteePaymentRefund,
@@ -38,22 +40,22 @@ function row(
   const paymentInput = {
     id,
     paymentStatus: status,
-    paymentMethod: legs ? "WALLET" : "CARD",
+    paymentMethod: legs ? "NONE" : "CARD",
     paymentGateway: "RAZORPAY",
     receiptUrl: "https://rzp.io/receipt/1",
     consumerInvoice: null,
-    legs,
+    legs: legs ?? [],
     refunds,
-    amount: 150_000,
+    amountPaise: 150_000,
     currency: "INR",
     createdAt: AT,
     expiresAt: null,
   };
   return {
     id,
-    amount: 150_000,
-    originalAmount: 150_000,
-    taxAmount: 0,
+    amountPaise: 150_000,
+    originalAmountPaise: 150_000,
+    taxAmountPaise: 0,
     currency: "INR",
     status,
     paymentMethod: paymentInput.paymentMethod,
@@ -65,12 +67,14 @@ function row(
     consultantName: "Asha Rao",
     organizationId: null,
     discount: null,
+    discountBreakdown: { codeDiscountPaise: 0, welcomeDiscountPaise: 0 },
     refunds,
     refundedPaise: 0,
     consumerInvoice: null,
     receiptUrl: paymentInput.receiptUrl,
     expiresAt: null,
     createdAt: AT,
+    fundingBreakdown: [],
     presentation: {
       appointmentType: "CONSULTATION",
       request: { status: "APPROVED", kind: "CONSULTATION", requestedAt: AT },
@@ -104,6 +108,19 @@ describe("PaymentsHistoryList", () => {
           legs: [{ source: "WALLET" }],
           sponsorOrgName: "Wipro Limited",
         }),
+        row("pending-split", {
+          status: "PENDING",
+          fundingBreakdown: paymentFundingBreakdown([
+            { source: "CARD", amountPaise: 80_000 },
+            { source: "REFERRAL_CREDIT", amountPaise: 20_000 },
+          ]),
+        }),
+        row("split", {
+          fundingBreakdown: paymentFundingBreakdown([
+            { source: "CARD", amountPaise: 80_000 },
+            { source: "REFERRAL_CREDIT", amountPaise: 20_000 },
+          ]),
+        }),
       ]}
     />,
   );
@@ -123,9 +140,28 @@ describe("PaymentsHistoryList", () => {
     expect(rowHtml("partly")).toContain("₹500.00 refunded · Razorpay");
     expect(rowHtml("sponsored")).toContain("Sponsored by Wipro Limited");
     expect(rowHtml("sponsored")).not.toContain("₹");
+    expect(rowHtml("split")).toContain(
+      "Paid with ₹800.00 card / UPI + ₹200.00 referral credit",
+    );
+    expect(rowHtml("paid")).not.toContain("Paid with");
+    expect(rowHtml("pending-split")).not.toContain("Paid with");
   });
 
   it("never shows a raw enum", () => {
     expect(html).not.toMatch(/\b(SUCCEEDED|REFUNDED|PENDING)\b/);
+  });
+
+  it("dates and month headers follow the viewer zone", () => {
+    const la = renderToStaticMarkup(
+      <DisplayZoneProvider zone="America/Los_Angeles">
+        <PaymentsHistoryList
+          consulteeId="c-1"
+          payments={[row("late", { createdAt: "2026-11-01T01:00:00Z" })]}
+        />
+      </DisplayZoneProvider>,
+    );
+    expect(la).toContain("October 2026");
+    expect(la).toContain("31 Oct");
+    expect(la).not.toContain("November 2026");
   });
 });

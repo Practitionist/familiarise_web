@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
+import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import { VerificationSubmitSchema } from "@/schemas/verifications";
-import { canSubmitVerification } from "@/utils/onboarding-shared";
 import { applyRateLimit, verificationSubmitLimiter } from "@/lib/rate-limit";
 import {
   submitVerificationRequest,
@@ -47,9 +47,9 @@ export async function POST(request: NextRequest) {
     }
     const { linkedinUrl, notes, documentIds } = parsed.data;
 
-    // A profile row can outlive a role change, so existence alone must not
-    // authorize a review-queue write (review comment on #1698).
-    const consultantProfile = await prisma.consultantProfile.findUnique({
+    // The caller's own expert profile authorizes the review-queue write; a
+    // back-office account acts as no expert.
+    const expertProfile = await prisma.expertProfile.findUnique({
       where: { userId: session.user.id },
       select: {
         id: true,
@@ -57,33 +57,30 @@ export async function POST(request: NextRequest) {
         user: { select: { role: true } },
       },
     });
-    if (!consultantProfile) {
+    if (!expertProfile) {
       return NextResponse.json(
         { success: false, error: "Consultant profile not found" },
         { status: 404 },
       );
     }
-    if (
-      !canSubmitVerification({
-        role: consultantProfile.user.role,
-        hasConsultantProfile: true,
-      })
-    ) {
+    if (isBackofficeRole(expertProfile.user.role)) {
       return NextResponse.json(
-        { success: false, error: "Only consultants can submit verification" },
+        {
+          success: false,
+          error: "Back-office accounts cannot file verification",
+        },
         { status: 403 },
       );
     }
-
     // A re-file after NEEDS_INFO or REJECTED carries the unflagged documents
     // of the previous request forward, so only what was flagged is re-uploaded.
     const outcome = await submitVerificationRequest({
       userId: session.user.id,
-      consultantProfileId: consultantProfile.id,
+      expertProfileId: expertProfile.id,
       notes: notes ?? null,
       linkedinUrl: linkedinUrl ?? null,
       documentIds: documentIds ?? [],
-      carryOver: consultantProfile.verificationStatus !== "UNDER_REVIEW",
+      carryOver: expertProfile.verificationStatus !== "UNDER_REVIEW",
     });
     if (!outcome.ok) {
       return NextResponse.json(
@@ -96,7 +93,7 @@ export async function POST(request: NextRequest) {
     // vendor attempts run after the response.
     await attemptBellsAfterResponse(outcome.staged);
 
-    const verification = await prisma.consultantProfileVerification.findUnique({
+    const verification = await prisma.expertProfileVerification.findUnique({
       where: { id: outcome.verificationId },
       include: { documents: true },
     });

@@ -23,19 +23,24 @@ import {
   getJoinableOccurrence,
   occurrencesAllowReschedule,
 } from "@/lib/appointments/occurrences";
-import { rescheduleReleasable } from "@/lib/booking/reschedule-proposals";
+import {
+  allowsAgreedShortNotice,
+  rescheduleReleasable,
+} from "@/lib/booking/reschedule-proposals";
 import {
   consulteeDestructiveAction,
   consulteeMayReschedule,
+  rescheduleStatusOk,
   openProposalTarget,
   type OpenRescheduleProposal,
 } from "@/lib/appointments/consultee-affordances";
 import {
-  isApprovedStatus,
   isCompletedLikeStatus,
   isConfirmedStatus,
   isInactiveStatus,
   isPendingPaymentStatus,
+  isUnpaidSeat,
+  seatLapsedOrReleased,
 } from "@/lib/appointments/status";
 import type {
   AppointmentVM,
@@ -43,7 +48,20 @@ import type {
 } from "@/lib/appointments/view-model";
 import { useEventActions } from "@/components/appointments/consultee/useEventActions";
 import { CancelConfirmationDialog } from "@/components/appointments/consultee/CancelConfirmationDialog";
-import type { ShownCancelQuote } from "@/lib/appointments/cancel-requote";
+import {
+  applyRefundRequote,
+  cancelPreviewQueryKey,
+  paymentLandedUnderClick,
+  readRefundQuoteChanged,
+  refundChangedToast,
+  type ShownCancelQuote,
+} from "@/lib/appointments/cancel-requote";
+import {
+  sendSeatLeave,
+  type SeatLeaveOutcome,
+} from "@/lib/appointments/seat-leave-requote";
+import { errorMessageFromBody } from "@/lib/fetch-helpers";
+import { trialCancelRequest } from "@/schemas/trials";
 import { bookingPayHref } from "@/lib/appointments/trial-checkout-href";
 import { operatorOpsHref } from "@/lib/backoffice/booking-href";
 import { OPS_HINT_LABEL } from "@/components/appointments/OperatorOpsHint";
@@ -81,7 +99,7 @@ function sourceId(vm: AppointmentVM): string | null {
         webinarId?: string | null;
         classId?: string | null;
         consultationId?: string | null;
-        subscriptionId?: string | null;
+        mentorshipId?: string | null;
         trial?: { id?: string } | null;
       }
     | undefined;
@@ -96,15 +114,15 @@ function sourceId(vm: AppointmentVM): string | null {
       return appt.trial?.id ?? null;
     case "CONSULTATION":
       return appt.consultationId ?? null;
-    case "SUBSCRIPTION":
-      return appt.subscriptionId ?? null;
+    case "MENTORSHIP":
+      return appt.mentorshipId ?? null;
     default:
       return null;
   }
 }
 
 type UserRef = { id?: string; name?: string | null };
-type PlanRef = { consultantProfile?: { user?: UserRef } } | null | undefined;
+type PlanRef = { expertProfile?: { user?: UserRef } } | null | undefined;
 
 /** The first reference that carries an id, so the name always belongs to that user. */
 function firstUser(...refs: (UserRef | null | undefined)[]): UserRef | null {
@@ -115,7 +133,7 @@ function consultantUserOf(vm: AppointmentVM): UserRef | null {
   const src = vm.raw.source as
     | {
         consultationPlan?: PlanRef;
-        subscriptionPlan?: PlanRef;
+        mentorshipPlan?: PlanRef;
         webinarPlan?: PlanRef;
         classPlan?: PlanRef;
       }
@@ -123,20 +141,20 @@ function consultantUserOf(vm: AppointmentVM): UserRef | null {
   const appt = vm.raw.appointment as
     | {
         consultation?: { consultationPlan?: PlanRef } | null;
-        subscription?: { subscriptionPlan?: PlanRef } | null;
+        mentorship?: { mentorshipPlan?: PlanRef } | null;
         webinar?: { webinarPlan?: PlanRef } | null;
         class?: { classPlan?: PlanRef } | null;
       }
     | undefined;
   return firstUser(
-    src?.consultationPlan?.consultantProfile?.user,
-    src?.subscriptionPlan?.consultantProfile?.user,
-    src?.webinarPlan?.consultantProfile?.user,
-    src?.classPlan?.consultantProfile?.user,
-    appt?.consultation?.consultationPlan?.consultantProfile?.user,
-    appt?.subscription?.subscriptionPlan?.consultantProfile?.user,
-    appt?.webinar?.webinarPlan?.consultantProfile?.user,
-    appt?.class?.classPlan?.consultantProfile?.user,
+    src?.consultationPlan?.expertProfile?.user,
+    src?.mentorshipPlan?.expertProfile?.user,
+    src?.webinarPlan?.expertProfile?.user,
+    src?.classPlan?.expertProfile?.user,
+    appt?.consultation?.consultationPlan?.expertProfile?.user,
+    appt?.mentorship?.mentorshipPlan?.expertProfile?.user,
+    appt?.webinar?.webinarPlan?.expertProfile?.user,
+    appt?.class?.classPlan?.expertProfile?.user,
   );
 }
 
@@ -145,14 +163,14 @@ function consulteeUserOf(vm: AppointmentVM): UserRef | null {
   const src = vm.raw.source as
     | {
         requestedBy?: { user?: UserRef };
-        consulteeProfile?: { user?: UserRef };
+        learnerProfile?: { user?: UserRef };
       }
     | undefined;
   return firstUser(
     appt?.consultation?.requestedBy?.user,
-    appt?.subscription?.requestedBy?.user,
+    appt?.mentorship?.requestedBy?.user,
     src?.requestedBy?.user,
-    src?.consulteeProfile?.user,
+    src?.learnerProfile?.user,
   );
 }
 
@@ -284,7 +302,7 @@ const KIND_TO_TYPE: Record<
   "Consultation" | "Subscription" | "Webinar" | "Class" | "Trial"
 > = {
   CONSULTATION: "Consultation",
-  SUBSCRIPTION: "Subscription",
+  MENTORSHIP: "Subscription",
   WEBINAR: "Webinar",
   CLASS: "Class",
   TRIAL: "Trial",
@@ -311,7 +329,7 @@ export function useConsulteeAppointmentsAdapter(options?: {
   const consulteeId =
     options?.consulteeId ||
     params?.consulteeId ||
-    session?.user?.consulteeProfileId ||
+    session?.user?.learnerProfileId ||
     undefined;
 
   // ONE set of dialogs, keyed off the row that opened them.
@@ -381,8 +399,7 @@ export function useConsulteeAppointmentsAdapter(options?: {
   const isPartyTo = (vm: AppointmentVM): boolean =>
     Boolean(
       viewer &&
-      ((viewer.consulteeProfileId &&
-        viewer.consulteeProfileId === consulteeId) ||
+      ((viewer.learnerProfileId && viewer.learnerProfileId === consulteeId) ||
         [consulteeUserIdOf(vm), consultantUserIdOf(vm)].includes(viewer.id)),
     );
 
@@ -391,7 +408,12 @@ export function useConsulteeAppointmentsAdapter(options?: {
       joinWindowMs: CONSULTEE_JOIN_WINDOW_MS,
       now,
     });
-    if (joinable && isConfirmedStatus(vm.status) && vm.raw.appointment) {
+    if (
+      joinable &&
+      isConfirmedStatus(vm.status) &&
+      !isUnpaidSeat(vm) &&
+      vm.raw.appointment
+    ) {
       return {
         kind: "join",
         label: "Join",
@@ -416,7 +438,10 @@ export function useConsulteeAppointmentsAdapter(options?: {
 
   const overflowItems = (vm: AppointmentVM): OverflowItem[] => {
     const items: OverflowItem[] = [];
-    const inactive = isInactiveStatus(vm.status);
+    // A seat that no longer holds a place offers no chat, calendar or leave.
+    if (seatLapsedOrReleased(vm)) return items;
+    // A row the list files under Cancelled (a lapsed hold, a given-back seat) offers no live action.
+    const inactive = isInactiveStatus(vm.status) || vm.bucket === "cancelled";
     const slots = vm.raw.rawOccurrences ?? [];
     // #1163 — a live proposal outranks every other action: until it is
     // answered the row just says "awaiting confirmation". Navigation, not a
@@ -441,9 +466,11 @@ export function useConsulteeAppointmentsAdapter(options?: {
       // there is no id to send them to.
       consulteeId &&
       !inactive &&
-      isApprovedStatus(vm.status) &&
+      rescheduleStatusOk(vm.kind, vm.status) &&
       occurrencesAllowReschedule(slots) &&
-      rescheduleReleasable(slots),
+      rescheduleReleasable(slots, new Date(), {
+        agreedShortNotice: allowsAgreedShortNotice(vm.kind),
+      }),
     );
     const destructive = consulteeDestructiveAction(vm.kind);
     const mayCancel =
@@ -514,7 +541,7 @@ export function useConsulteeAppointmentsAdapter(options?: {
       (isConfirmedStatus(vm.status) || isCompletedLikeStatus(vm.status)) &&
       (vm.kind === "CONSULTATION" ||
         vm.kind === "TRIAL" ||
-        vm.kind === "SUBSCRIPTION")
+        vm.kind === "MENTORSHIP")
     ) {
       items.push({
         key: "documents",
@@ -587,65 +614,75 @@ export function useConsulteeAppointmentsAdapter(options?: {
   // #1846 — the quoted cancel: DELETE carries the refund the dialog showed,
   // and the server refunds only that amount. A changed quote answers 409; the
   // preview refetches so the dialog shows the new number before a retry.
+  /** Resolves false when the dialog stays open: a re-quoted refund or a refusal to read. True closes it. */
   const cancelTrial = async (
     id: string,
     title: string,
-    quote?: { estimatedRefundPaise: number },
-  ) => {
-    const response = await fetch(`/api/trials/${id}`, {
+    quote?: ShownCancelQuote,
+  ): Promise<boolean> => {
+    const previewUrl = `/api/trials/${id}/cancel/preview`;
+    const { url, body } = trialCancelRequest(id, quote);
+    const response = await fetch(url, {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(
-        quote ? { confirmedRefundPaise: quote.estimatedRefundPaise } : {},
-      ),
+      body: JSON.stringify(body),
     });
-    const data = await response.json().catch(() => ({}));
+    const data: unknown = await response.json().catch(() => ({}));
     if (!response.ok) {
+      const requote =
+        response.status === 409 ? readRefundQuoteChanged(data) : null;
+      // Clicked on an unpaid screen and the payment has since landed: reopen on the paid quote.
+      if (requote && paymentLandedUnderClick(quote)) {
+        toast({
+          title: "Your payment just went through",
+          description: "Review the refund before you cancel.",
+        });
+        return true;
+      }
+      if (requote) {
+        const currency = applyRefundRequote(queryClient, previewUrl, requote);
+        toast(refundChangedToast(requote, currency));
+        return false;
+      }
       if (response.status === 409) {
         void queryClient.invalidateQueries({
-          queryKey: ["cancel-refund-preview"],
+          queryKey: cancelPreviewQueryKey(previewUrl),
         });
+        toast({
+          title: "This trial can't be cancelled right now",
+          description: errorMessageFromBody(data, "Failed to cancel trial"),
+          variant: "destructive",
+        });
+        return false;
       }
-      throw new Error(
-        (data as { error?: string }).error || "Failed to cancel trial",
-      );
+      throw new Error(errorMessageFromBody(data, "Failed to cancel trial"));
     }
     toast({
       title: "Trial cancelled",
       description: `Your trial "${title}" has been cancelled.`,
     });
+    return true;
   };
 
+  // The leave carries the seat quote the dialog showed; a changed one answers
+  // 409 and the dialog stays open on the new figure for a second click.
   const leaveEvent = async (
-    kind: Extract<AppointmentVM["kind"], "WEBINAR" | "CLASS">,
+    vm: AppointmentVM & { kind: "WEBINAR" | "CLASS" },
     id: string,
     userId: string,
-    title: string,
-  ) => {
-    let path: string;
-    switch (kind) {
-      case "WEBINAR":
-        path = `/api/participants/webinar/${id}?userId=${encodeURIComponent(userId)}`;
-        break;
-      case "CLASS":
-        path = `/api/participants/class/${id}?userId=${encodeURIComponent(userId)}`;
-        break;
-      default: {
-        const _exhaustive: never = kind;
-        throw new Error(`Unsupported leave-event kind: ${_exhaustive}`);
-      }
-    }
-    const response = await fetch(path, { method: "DELETE" });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      throw new Error(
-        (data as { error?: string }).error || "Failed to leave the event",
-      );
-    }
-    toast({
-      title: "Left event",
-      description: `You have left "${title}".`,
+    quote?: ShownCancelQuote,
+  ): Promise<SeatLeaveOutcome> => {
+    const outcome = await sendSeatLeave({
+      kind: vm.kind === "WEBINAR" ? "webinar" : "class",
+      eventId: id,
+      userId,
+      appointmentId: vm.appointmentId,
+      quote,
+      queryClient,
+      toast,
+      leftTitle: "Left event",
     });
+    return outcome;
   };
 
   const confirmDestructive = async (quote?: ShownCancelQuote) => {
@@ -654,7 +691,10 @@ export function useConsulteeAppointmentsAdapter(options?: {
     const destructive = consulteeDestructiveAction(activeVm.kind);
 
     if (destructive === "cancel-booking") {
-      if (await actions.handleCancelConfirm(quote)) closeDialog();
+      if (await actions.handleCancelConfirm(quote)) {
+        invalidateBookings();
+        closeDialog();
+      }
       return;
     }
 
@@ -662,7 +702,7 @@ export function useConsulteeAppointmentsAdapter(options?: {
     try {
       if (destructive === "cancel-trial") {
         if (!id) throw new Error("Trial id is missing");
-        await cancelTrial(id, activeVm.title, quote);
+        if (!(await cancelTrial(id, activeVm.title, quote))) return;
       } else if (destructive === "leave-event") {
         if (!id) throw new Error("Event id is missing");
         const userId = session?.user?.id;
@@ -670,14 +710,45 @@ export function useConsulteeAppointmentsAdapter(options?: {
         if (activeVm.kind !== "WEBINAR" && activeVm.kind !== "CLASS") {
           throw new Error("Only webinars and classes support leave-event");
         }
-        await leaveEvent(activeVm.kind, id, userId, activeVm.title);
+        const outcome = await leaveEvent(
+          { ...activeVm, kind: activeVm.kind },
+          id,
+          userId,
+          quote,
+        );
+        if (outcome === "requoted") return;
+        if (outcome === "closed") {
+          closeDialog();
+          invalidateBookings();
+          return;
+        }
+        // The seat is released, so its detail page no longer answers: go to the list, drop it.
+        closeDialog();
+        if (consulteeId) {
+          router.push(
+            `/dashboard/consultee/${consulteeId}/appointments?tab=cancelled`,
+          );
+          void queryClient.invalidateQueries({
+            queryKey: ["consultee-events", consulteeId],
+          });
+        }
+        if (activeVm.appointmentId) {
+          queryClient.removeQueries({
+            queryKey: ["appointment-detail", activeVm.appointmentId],
+            exact: true,
+          });
+        }
+        return;
       }
       closeDialog();
       invalidateBookings();
     } catch (error) {
       Sentry.captureException(error);
       toast({
-        title: "Error",
+        title:
+          destructive === "leave-event"
+            ? "Couldn't leave this event"
+            : "Couldn't cancel this trial",
         description:
           error instanceof Error ? error.message : "Something went wrong",
         variant: "destructive",

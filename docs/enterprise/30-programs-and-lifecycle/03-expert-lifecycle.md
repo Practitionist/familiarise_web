@@ -8,7 +8,7 @@ last-reviewed: 2026-06-05
 
 # Expert lifecycle
 
-EXPERT is the `MemberRole` value for anyone who delivers services on
+EXPERT is the `OrgRole` value for anyone who delivers services on
 behalf of an org (`canHost=true`). It replaces the pre-Arch-4 term
 "Consultant" in the org-side vocabulary. The underlying
 `ConsultantProfile` model is unchanged — the rename lives in the org
@@ -24,16 +24,16 @@ is rejected when the organization's capability booleans don't support
 hosting.
 
 Each expert still owns a personal `ConsultantProfile` on the platform.
-The `Membership.consultantProfileId` foreign key links to that
+The `OrgMembership.expertProfileId` foreign key links to that
 profile, so the org side can read the expert's domain, reviews, and
 availability without duplicating data.
 
 ## How experts join an org
 
 EXPERT and LEARNER are **disjoint roles** — a member cannot flip between
-them on the same Membership (see `lib/enterprise/role-transitions.ts`).
+them on the same OrgMembership (see `lib/enterprise/role-transitions.ts`).
 That boundary removed the in-org "apply to deliver" workflow that used
-to live on `Membership.applicationNote / appliedAt / approvedAt /
+to live on `OrgMembership.applicationNote / appliedAt / approvedAt /
 approvedBy`; those columns were dropped in
 `prisma/migrations/20260420100000_drop_membership_application_fields`.
 
@@ -54,7 +54,7 @@ Today there are two entry points to EXPERT membership:
 
 If the product decides later to bring back an in-org application queue,
 build it around a dedicated model (e.g. `ExpertApplication`) rather than
-re-adding fields to `Membership` — keeping join state separate from
+re-adding fields to `OrgMembership` — keeping join state separate from
 membership state avoids the LEARNER↔EXPERT ambiguity this refactor
 fixed.
 
@@ -62,7 +62,7 @@ fixed.
 
 Two facts trip up new readers: there is **no org-side "approve" step** (the
 membership is `ACTIVE` the instant the invite is accepted), and the review that
-*does* gate visibility is **platform** verification of the underlying
+_does_ gate visibility is **platform** verification of the underlying
 `ConsultantProfile`, not anything the org does. So the journey has two
 independent axes — org membership status, and platform verification status —
 plus the settlement fork that decides whose books an earning lands on:
@@ -71,8 +71,8 @@ plus the settlement fork that decides whose books an earning lands on:
 stateDiagram-v2
   [*] --> Invited: OWNER/MAINTAINER sends EXPERT invite
   [*] --> AdminAdded: MAINTAINER POST members role=EXPERT (profile must pre-exist)
-  Invited --> Active: accept → Membership ACTIVE\n(profile must pre-exist: NOT_A_CONSULTANT otherwise)
-  AdminAdded --> Active: Membership ACTIVE (existing profile)
+  Invited --> Active: accept → OrgMembership ACTIVE\n(profile must pre-exist: NOT_A_CONSULTANT otherwise)
+  AdminAdded --> Active: OrgMembership ACTIVE (existing profile)
 
   state Active {
     [*] --> Hidden: profile PENDING_VERIFICATION
@@ -96,7 +96,7 @@ stateDiagram-v2
 
 The fork is read **at booking time** and snapshotted onto that booking's
 earnings, so flipping `payoutRecipient` later never rewrites money already
-settled — `SELF` and `ORGANIZATION` are per-org on the `Membership`, which is
+settled — `SELF` and `ORGANIZATION` are per-org on the `OrgMembership`, which is
 exactly why a freelancer can earn independently at one org while being salaried
 at another (e.g. Arjun, the solo consultant, takes `SELF` at his own org but
 joins IIT Madras as an external-panel EXPERT also on `SELF`, whereas IIT's
@@ -121,7 +121,7 @@ enum PayoutRecipient {
 }
 ```
 
-The column is stored on `Membership`, not on the `ConsultantProfile`,
+The column is stored on `OrgMembership`, not on the `ConsultantProfile`,
 because the same expert can belong to two orgs with different
 arrangements (a freelancer earning independently at one org and
 salaried at another).
@@ -135,9 +135,9 @@ Settlement reads `payoutRecipient` at booking time:
   `OrganizationPayout` cycle pays the expert separately through its
   own payroll.
 
-`payoutRecipient` defaults to `SELF` when a Membership is created. The accept
+`payoutRecipient` defaults to `SELF` when an OrgMembership is created. The accept
 handler and the direct-add path both stamp it from
-`applyMembershipRoleEffects` (`lib/api/organizations/membership-transitions.ts`),
+`applyMembershipPersonaEffects` (`lib/api/organizations/membership-transitions.ts`),
 which returns `SELF` for every role today. An operator then flips it to
 `ORGANIZATION` for an internal expert via `PATCH …/members/[memberId]`
 (MAINTAINER-editable; a role change resets it back to the `SELF` default).
@@ -146,7 +146,7 @@ because those carry the bps snapshot and their own recipient decision.
 
 ## Rate-card overrides
 
-`Membership.rateCardOverrideId` points at an optional per-expert
+`OrgMembership.rateCardOverrideId` points at an optional per-expert
 `RateCard`. When present, the rate-card resolver uses it at position 1
 in the override chain (see `booking-to-earnings`). Use cases:
 
@@ -158,7 +158,7 @@ in the override chain (see `booking-to-earnings`). Use cases:
 ## Removal
 
 `DELETE /api/organizations/[orgId]/members/[memberId]` sets
-`status = REMOVED` and emits `MEMBER_REMOVED`. The `Membership` row is
+`status = REMOVED` and emits `MEMBER_REMOVED`. The `OrgMembership` row is
 retained — it back-references earnings (via
 `OrganizationEarnings.orgPayoutId` chains to the expert's bookings) and
 deleting it would orphan the audit trail.
@@ -178,15 +178,15 @@ The explore surface reads this flag to decide whether to render the
 
 ## Promoting a learner to expert (or vice versa)
 
-Not supported on the same Membership row — the transition is blocked
+Not supported on the same OrgMembership row — the transition is blocked
 at the API (`409 ROLE_TRANSITION_BLOCKED`, see
 `lib/enterprise/role-transitions.ts`). The correct recipe is:
 
 1. `DELETE /api/organizations/[orgId]/members/[memberId]` on the
    existing row (sets `status = REMOVED`, retains the row for audit).
 2. `POST /api/organizations/[orgId]/invitations` with the new role.
-3. The user accepts the invite. A fresh Membership lands with the
-   right profile FKs — `ConsulteeProfile` for LEARNER (lazy-created on
+3. The user accepts the invite. A fresh OrgMembership lands with the
+   right profile FKs — `LearnerProfile` for LEARNER (lazy-created on
    accept) or the user's existing `ConsultantProfile` for EXPERT
    (`NOT_A_CONSULTANT` if they have none yet — they onboard as a
    consultant first). Audit rows show the

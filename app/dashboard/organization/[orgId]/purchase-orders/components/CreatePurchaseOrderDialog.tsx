@@ -29,6 +29,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 
+import { istDateKey } from "@/lib/compliance/ist-period";
+
 import { createPurchaseOrder } from "../utils/api";
 import type { CreatePurchaseOrderBody } from "../utils/types";
 
@@ -44,7 +46,7 @@ export function CreatePurchaseOrderDialog({
   onOpenChange,
 }: CreatePurchaseOrderDialogProps) {
   const queryClient = useQueryClient();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = istDateKey();
 
   const [poNumber, setPoNumber] = useState("");
   const [poDate, setPoDate] = useState(today);

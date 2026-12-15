@@ -1,3 +1,11 @@
+import type {
+  BookingMode,
+  ExpertVerificationStatus,
+  OrgPlanVisibility,
+} from "@prisma/client";
+import { MARKETPLACE_VISIBILITY } from "@/lib/api/plans/visibility";
+import { Refusal } from "@/lib/errors/refusal";
+
 /**
  * #1775 / #1780 — the booking-money refusals this train adds. Each is a state
  * the caller can act on, never a fault, so each carries its own code and a
@@ -14,22 +22,36 @@ export type BookingRuleCode =
   | "MAKEUP_WINDOW_LAPSED"
   | "MAKEUP_EXISTS"
   | "MAKEUP_NOT_SKIPPABLE"
+  | "EVENT_TIME_INVALID"
   | "EXIT_NOT_AVAILABLE"
+  | "EXIT_WAITS_FOR_VERDICT"
+  | "MAKEUP_SKIP_WAITS_FOR_VERDICT"
   | "BACKUP_INTEREST_CAP"
   | "BACKUP_WINDOW_PAST"
   | "ENROLMENT_CLOSED"
+  | "CLASS_NOT_SCHEDULED"
+  | "SEAT_SESSIONS_UNKNOWN"
+  | "WEBINAR_STARTED"
   | "CLASS_PRICE_CHANGED"
   | "PLAN_NOT_PUBLISHED"
+  | "PLAN_ARCHIVED"
   | "SCHEDULE_CONFLICT"
   | "WINDOW_DURATION_MISMATCH"
   | "SEAT_REBUY_UNSUPPORTED"
   | "NOT_ACCEPTING_BOOKINGS"
+  | "REQUEST_APPROVAL_REQUIRED"
+  | "PLAN_CLIENTS_FULL"
   | "EXPERT_NOT_VERIFIED"
   | "ALREADY_REGISTERED"
   | "RETURN_WINDOW_CLOSED"
   | "RETURN_CAP_REACHED"
   | "RETURN_RESCHEDULE_OPEN"
   | "SESSION_NOT_RETURNABLE"
+  | "SESSION_DROP_CAP_REACHED"
+  | "SESSION_DROP_RESCHEDULE_OPEN"
+  | "SESSION_DROP_STARTED"
+  | "SESSION_DROP_STRIKE_UNCONFIRMED"
+  | "SESSION_NOT_DROPPABLE"
   | "DISPUTE_ACTIVE"
   | "INCIDENT_REMEDY_NOT_FOUND"
   | "INCIDENT_REMEDY_CLOSED"
@@ -42,9 +64,22 @@ export type BookingRuleCode =
   | "RETIME_TOO_SOON"
   | "USE_RESCHEDULE_RESPOND"
   | "REQUEST_TOO_SOON"
+  | "REQUEST_NOT_OFFERED"
   | "USE_CANCEL_ENDPOINT"
   | "PLACE_RELEASED_SESSIONS"
-  | "PAYMENT_BUSY";
+  | "PAYMENT_BUSY"
+  | "EVENT_NOT_FOUND"
+  | "EVENT_CLOSED"
+  | "EVENT_STARTED"
+  | "EVENT_NOT_FULL"
+  | "WAITLIST_DISABLED"
+  | "WAITLIST_FULL"
+  | "EVENT_WAITLIST_CAP"
+  | "REMOVAL_NOT_ALLOWED"
+  | "REMOVAL_ALREADY_LIFTED"
+  | "REMOVAL_CONFLICT"
+  | "EVENT_BUSY"
+  | "LIFT_NOT_ALLOWED";
 
 export class BookingRuleError extends Error {
   constructor(
@@ -55,6 +90,107 @@ export class BookingRuleError extends Error {
     super(message);
     this.name = "BookingRuleError";
   }
+}
+
+/** A direct 1:1 checkout refused because the expert reviews requests first. */
+export const REQUEST_APPROVAL_REQUIRED_MESSAGE =
+  "This expert reviews requests before you pay. Send a request for this time instead. You have not been charged.";
+
+const NOT_ACCEPTING_BOOKINGS_MESSAGE =
+  "This expert is not taking new 1:1 bookings right now. Pick another expert, or try again later.";
+
+/**
+ * The expert's two switches a direct checkout obeys: a pause stops 1:1s and plans, review-first
+ * stops 1:1s. Pricing, the in-lock re-read and the commit all ask this, so a flip refuses alike.
+ */
+export function assertExpertTakesDirectCheckout(
+  appointmentType: string,
+  profile: { isAcceptingRequests: boolean; bookingMode: BookingMode } | null,
+): void {
+  const oneToOne =
+    appointmentType === "CONSULTATION" || appointmentType === "MENTORSHIP";
+  if (oneToOne && profile?.isAcceptingRequests === false) {
+    throw new BookingRuleError(
+      "NOT_ACCEPTING_BOOKINGS",
+      NOT_ACCEPTING_BOOKINGS_MESSAGE,
+    );
+  }
+  if (
+    appointmentType === "CONSULTATION" &&
+    profile?.bookingMode === "REQUEST"
+  ) {
+    throw new BookingRuleError(
+      "REQUEST_APPROVAL_REQUIRED",
+      REQUEST_APPROVAL_REQUIRED_MESSAGE,
+    );
+  }
+}
+
+/**
+ * An unverified expert takes no new booking or payment: checkout, its in-lock re-read, the
+ * trial and request doors, and every pay-link mint ask this. Booked sessions are untouched.
+ */
+export function assertExpertVerified(
+  profile: { verificationStatus: ExpertVerificationStatus } | null,
+  label: string,
+): void {
+  if (profile && profile.verificationStatus !== "VERIFIED") {
+    throw expertNotVerifiedError(label);
+  }
+}
+
+/** The refusal every door answers for an expert who takes no new sale. */
+export function expertNotVerifiedError(label: string): BookingRuleError {
+  return new BookingRuleError(
+    "EXPERT_NOT_VERIFIED",
+    `${label} isn't available to book until the expert is verified.`,
+  );
+}
+
+/**
+ * A new sale of a plan that is archived, or kept to an organisation the buyer is not booking
+ * for, is refused. Checkout and the trial and request doors share it.
+ */
+export function assertPlanOnSale(
+  plan: {
+    archivedAt: Date | null;
+    visibility: OrgPlanVisibility;
+    organizationId: string | null;
+  },
+  label: string,
+  buyerOrganizationId: string | null | undefined,
+): void {
+  if (plan.archivedAt) {
+    throw new BookingRuleError(
+      "PLAN_ARCHIVED",
+      `${label} is no longer offered, so it can't be booked.`,
+    );
+  }
+  // A plan whose org was cleared (onDelete: SetNull) sells to no sponsor.
+  const sameOrg =
+    !!plan.organizationId &&
+    !!buyerOrganizationId &&
+    plan.organizationId === buyerOrganizationId;
+  if (!MARKETPLACE_VISIBILITY.includes(plan.visibility) && !sameOrg) {
+    throw new Refusal({
+      code: "PLAN_NOT_AVAILABLE_TO_ORG",
+      httpStatus: 409,
+      userMessage: `${label} is only available to members of the organisation that offers it.`,
+      context: {
+        visibility: plan.visibility,
+        planOrganizationId: plan.organizationId,
+        buyerOrganizationId: buyerOrganizationId ?? null,
+      },
+    });
+  }
+}
+
+/** A subscription approved without a successful payment: a plan is paid at purchase. */
+export function subscriptionUnpaidError(): BookingRuleError {
+  return new BookingRuleError(
+    "SUBSCRIPTION_UNPAID",
+    "This plan is paid at purchase — the request has no successful payment.",
+  );
 }
 
 /** Another buyer holds this 1:1 window; codeless so the classifier still answers it by message. */

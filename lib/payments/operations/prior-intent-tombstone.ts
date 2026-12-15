@@ -1,6 +1,6 @@
 import {
   PaymentStatus,
-  type Currency,
+  type GstRegime,
   type PaymentGateway,
 } from "@prisma/client";
 
@@ -12,16 +12,17 @@ export type PriorIntent = {
   userId: string;
   paymentIntent: string;
   gatewayPaymentId: string | null;
-  amount: number;
-  originalAmount: number;
-  taxAmount: number;
-  currency: Currency;
+  amountPaise: number;
+  originalAmountPaise: number;
+  taxAmountPaise: number;
   paymentGateway: PaymentGateway;
+  /** Copied so a late capture on the tombstone keeps the regime it was priced under. */
+  gstRegime: GstRegime | null;
 };
 
 /**
  * Call after the re-mint CAS moved `prior.id` off its old intent: an EXPIRED, appointment-less row keeps
- * the old order with its legs and credit usages, so a late capture on it lands and is auto-refunded.
+ * the old order with its legs and any credit usages still on it, so a late capture lands and is auto-refunded.
  */
 export async function tombstonePriorIntent(
   tx: Tx,
@@ -30,10 +31,10 @@ export async function tombstonePriorIntent(
 ): Promise<void> {
   const tombstone = await tx.payment.create({
     data: {
-      amount: prior.amount,
-      originalAmount: prior.originalAmount,
-      taxAmount: prior.taxAmount,
-      currency: prior.currency,
+      amountPaise: prior.amountPaise,
+      originalAmountPaise: prior.originalAmountPaise,
+      taxAmountPaise: prior.taxAmountPaise,
+      gstRegime: prior.gstRegime,
       paymentMethod: "CARD",
       paymentIntent: prior.paymentIntent,
       gatewayPaymentId: prior.gatewayPaymentId,
@@ -50,12 +51,12 @@ export async function tombstonePriorIntent(
     where: { paymentId: prior.id },
     data: { paymentId: tombstone.id },
   });
-  if (moved.count === 0 && prior.amount > 0) {
+  if (moved.count === 0 && prior.amountPaise > 0) {
     await tx.paymentLeg.create({
       data: {
         paymentId: tombstone.id,
         source: "CARD",
-        amountPaise: prior.amount,
+        amountPaise: prior.amountPaise,
         sourceRef: prior.paymentIntent,
       },
     });

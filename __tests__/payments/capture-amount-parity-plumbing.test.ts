@@ -45,6 +45,7 @@ const mockParityState = {
   trialUpdateMany: jest.fn(async (..._a: unknown[]) => ({ count: 1 })),
   trialFindUnique: jest.fn((..._a: unknown[]): unknown => undefined),
   occurrenceFindMany: jest.fn(),
+  txExecuteRaw: jest.fn(async (..._a: unknown[]) => 1),
   prismaPaymentUpdate: jest.fn(async (..._a: unknown[]) => ({})),
   createEarningsFromPayment: jest.fn(),
   refundPayment: jest.fn((..._a: unknown[]): Promise<unknown> =>
@@ -56,6 +57,8 @@ const mockParityState = {
 };
 
 const mockParityTx = {
+  $executeRaw: mockParityState.txExecuteRaw,
+  $queryRaw: async () => [{ prior: "0" }],
   payment: {
     findUnique: mockParityState.paymentFindUnique,
     updateMany: mockParityState.paymentUpdateMany,
@@ -69,6 +72,11 @@ const mockParityTx = {
   appointmentOccurrence: { findMany: mockParityState.occurrenceFindMany },
 };
 
+// The booking rail's read of a capture's refunds at Razorpay is pinned in the database tier; here nothing is refunded.
+jest.mock("../../lib/payments/webhooks/gateway-refunded-capture", () => ({
+  ...jest.requireActual("../../lib/payments/webhooks/gateway-refunded-capture"),
+  endIfRefundedAtGateway: jest.fn(async () => false),
+}));
 jest.mock("@sentry/nextjs", () => ({
   __esModule: true,
   setTag: jest.fn(),
@@ -102,6 +110,12 @@ jest.mock("../../lib/prisma", () => ({
       updateMany: jest.fn(async () => ({ count: 1 })),
     },
   },
+}));
+
+// Routing reads the app's rows; in this suite every order is a booking payment's.
+jest.mock("../../lib/payments/webhooks/capture-rail", () => ({
+  ...jest.requireActual("../../lib/payments/webhooks/capture-rail"),
+  resolveCaptureRail: jest.fn(async () => ({ rail: "booking" })),
 }));
 
 jest.mock("../../lib/payments/payouts", () => ({
@@ -152,10 +166,6 @@ jest.mock("../../lib/payments/webhooks/overage-handlers", () => ({
   handleOverageMemberSuccess: jest.fn(),
   handleOverageMemberFailure: jest.fn(),
 }));
-jest.mock("../../lib/payments/webhooks/recording-purchase", () => ({
-  handleRecordingPurchaseSuccess: jest.fn(),
-  handleRecordingPurchaseFailure: jest.fn(),
-}));
 
 jest.mock("../../app/api/webhooks/utils", () => {
   const realHandlers = jest.requireActual(
@@ -183,6 +193,7 @@ jest.mock("../../app/api/webhooks/utils", () => {
 });
 
 import { processRazorpayWebhookEvent } from "../../app/api/webhooks/razorpay-dispatch";
+import { expectCaptureLockFirst } from "../fixtures/capture-order-lock";
 
 const {
   captureException,
@@ -197,12 +208,12 @@ const {
 const pendingPayment = {
   id: "pay1",
   paymentIntent: "pi_capture_1",
-  amount: 10000,
+  amountPaise: 10000,
   paymentStatus: "PENDING",
   userId: "u1",
   currency: "INR",
   appointmentId: "appt1",
-  user: { email: "buyer@example.com", name: "Buyer", consulteeProfile: {} },
+  user: { email: "buyer@example.com", name: "Buyer", learnerProfile: {} },
 };
 
 function orderPaidEvent(
@@ -314,6 +325,7 @@ describe("a redelivery still re-validates the captured amount", () => {
       "evt_rzp_redeliver_1",
     );
 
+    expectCaptureLockFirst(mockParityState.txExecuteRaw, "order_1");
     expect(captureException).toHaveBeenCalledTimes(1);
     expect(String(captureException.mock.calls[0][0])).toContain(
       "Capture amount mismatch",

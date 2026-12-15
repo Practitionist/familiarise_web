@@ -26,7 +26,7 @@ const thirtyDaysFrom = (d: Date) => new Date(d.getTime() + 30 * 24 * HOUR);
 
 const enrolled = { role: "STAFF", twoFactorEnabled: true };
 const unenrolled = { role: "ADMIN", twoFactorEnabled: false };
-const consumer = { role: "CONSULTEE", twoFactorEnabled: false };
+const consumer = { role: "LEARNER", twoFactorEnabled: false };
 
 describe("sessionMaxAgeMs", () => {
   it("caps operators by enrolment, SSO-enforced sign-ins at 24h, nobody else", () => {

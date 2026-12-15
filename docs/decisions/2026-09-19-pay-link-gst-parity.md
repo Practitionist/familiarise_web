@@ -10,7 +10,7 @@ Every approval pay-link — the checkout hand-off a consultant sends after
 accepting a consultation, subscription, or trial request — was minted at the
 plan's raw price. `createApprovalPaymentIntent`
 (`lib/payments/operations/approval-payment.ts`) set `amount = plan.price` (or
-`trialPriceInPaise`), copied that same figure into `originalAmount`, and left
+`trialPricePaise`), copied that same figure into `originalAmount`, and left
 `taxAmount` at its schema default of 0. The buyer's card was charged the
 pre-tax list price on every approval-rail booking, while the exact same plan
 sold through direct checkout charged list price plus GST via the one

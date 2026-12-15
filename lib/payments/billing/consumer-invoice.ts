@@ -26,7 +26,6 @@ import { reportSentryError } from "@/lib/observability/report";
 import { recordSystemEventSafe } from "@/lib/enterprise/system-events";
 import { numericStateCode } from "@/lib/compliance/state-codes";
 import { prorate, sumPaise } from "@/lib/payments/utils/money";
-import { deriveGstBreakdown } from "@/lib/compliance/gst";
 import {
   DIGITAL_PRODUCT_SAC_CODES,
   TAX_CONSTANTS,
@@ -90,11 +89,10 @@ export interface ConsumerInvoiceTax {
 export function deriveConsumerInvoiceTax(params: {
   /** Tax-inclusive amount the buyer was charged, paise. */
   totalPaise: number;
-  /** The tax component of that amount, paise (`Payment.taxAmount`). */
+  /** The tax component of that amount, paise (`Payment.taxAmountPaise`). */
   taxAmountPaise: number;
   buyerStateCode: string | null;
   supplierStateCode: string | null;
-  buyerCountry: string;
 }): ConsumerInvoiceTax {
   const totalPaise = params.totalPaise;
   const taxAmountPaise = params.taxAmountPaise;
@@ -104,39 +102,6 @@ export function deriveConsumerInvoiceTax(params: {
 
   const buyerState = numericStateCode(null, params.buyerStateCode);
   const supplierState = numericStateCode(null, params.supplierStateCode);
-
-  // Cross-border supply of services: zero-rated only under a live LUT, and
-  // taxable at 18% IGST otherwise. That gate already exists and is the single
-  // place the LUT is read, so delegate rather than re-implement it, then map
-  // the result into this shape.
-  if (params.buyerCountry !== "IN") {
-    const gst = deriveGstBreakdown({
-      subtotalPaise: taxableValuePaise,
-      supplierStateCode: params.supplierStateCode,
-      buyerStateCode: params.buyerStateCode,
-      buyerCountry: params.buyerCountry,
-      hsnCode: TAX_CONSTANTS.HSN_CODES.CONSULTING,
-    });
-    // Take the CLASSIFICATION from the gate (zero-rated under a live LUT, or
-    // taxable as IGST without one) but keep the AMOUNTS anchored to what the
-    // buyer was charged, so `taxable + heads == total` still holds exactly. A
-    // rate-recomputed head would make the document disagree with the payment,
-    // and the register's own arithmetic check exists to surface the residual
-    // case where an export was charged nothing while no LUT was on file.
-    const zeroRated = gst.reason === "ZERO_RATED_EXPORT";
-    return {
-      taxableValuePaise,
-      cgstPaise: 0,
-      sgstPaise: 0,
-      igstPaise: zeroRated ? 0 : taxAmountPaise,
-      totalPaise: zeroRated ? taxableValuePaise : totalPaise,
-      placeOfSupply: gst.placeOfSupply,
-      placeOfSupplySource: buyerState
-        ? "DECLARED_AT_CHECKOUT"
-        : "SUPPLIER_DEFAULT_12_2_B",
-      reason: gst.reason,
-    };
-  }
 
   // s.12(2)(b): no address of the recipient on record ⇒ the supply is placed
   // at the supplier's location, which makes it intra-state. New domestic B2C
@@ -219,7 +184,9 @@ export const CREDIT_NOTE_REFUND_STATUSES: RefundStatus[] = [
 export const CONSUMER_INVOICEABLE_PAYMENT_WHERE = {
   billableToOrgInvoiceId: null,
   legs: { none: { source: { in: [...ORG_FUNDED_LEG_SOURCES] } } },
-  OR: [{ amount: { gt: 0 } }, { creditUsages: { some: {} } }],
+  OR: [{ amountPaise: { gt: 0 } }, { creditUsages: { some: {} } }],
+  // Only a supply priced while registered gets a tax invoice; a null stamp predates it.
+  gstRegime: "REGISTERED",
 } satisfies Prisma.PaymentWhereInput;
 
 /**
@@ -267,18 +234,17 @@ export async function mintConsumerInvoice(
     where: { id: params.paymentId },
     select: {
       id: true,
-      amount: true,
-      taxAmount: true,
-      currency: true,
+      amountPaise: true,
+      taxAmountPaise: true,
       paymentStatus: true,
       deletedAt: true,
-      buyerCountry: true,
+      gstRegime: true,
       consumerStateCode: true,
       billableToOrgInvoiceId: true,
       createdAt: true,
       userId: true,
       legs: { select: { source: true } },
-      creditUsages: { select: { originalAmount: true } },
+      creditUsages: { select: { originalAmountPaise: true } },
       digitalProductPurchase: {
         select: { product: { select: { category: true } } },
       },
@@ -294,7 +260,7 @@ export async function mintConsumerInvoice(
           email: true,
           address: true,
           city: true,
-          consulteeProfile: { select: { billingStateCode: true } },
+          learnerProfile: { select: { billingStateCode: true } },
         },
       },
     },
@@ -306,6 +272,8 @@ export async function mintConsumerInvoice(
   }
   // A refund here would get no credit note, so a refunded supply is left to ops.
   if (payment.refunds.length > 0) return { consumerInvoiceId: null };
+  // Unregistered or unstamped (pre-stamp sales were all unregistered): a receipt only.
+  if (payment.gstRegime !== "REGISTERED") return { consumerInvoiceId: null };
 
   // Org-funded supplies are invoiced to the organization, on the org series.
   if (
@@ -336,15 +304,15 @@ export async function mintConsumerInvoice(
   // pre-credit consideration — a platform-issued credit is a discount we fund,
   // not a reduction of the value supplied. Reconstruct it exactly.
   const creditsAppliedPaise = payment.creditUsages.reduce(
-    (sum, usage) => sum + usage.originalAmount,
+    (sum, usage) => sum + usage.originalAmountPaise,
     0,
   );
-  const totalPaise = payment.amount + creditsAppliedPaise;
+  const totalPaise = payment.amountPaise + creditsAppliedPaise;
   if (totalPaise <= 0) return { consumerInvoiceId: null };
 
   const declaredStateCode = payment.consumerStateCode;
   const profileStateCode =
-    payment.user.consulteeProfile?.billingStateCode ?? null;
+    payment.user.learnerProfile?.billingStateCode ?? null;
   const buyerStateCode = declaredStateCode ?? profileStateCode;
 
   // getPlatformSupplier() only returns a GSTIN from the registered office's state.
@@ -353,10 +321,9 @@ export async function mintConsumerInvoice(
 
   const tax = deriveConsumerInvoiceTax({
     totalPaise,
-    taxAmountPaise: payment.taxAmount,
+    taxAmountPaise: payment.taxAmountPaise,
     buyerStateCode,
     supplierStateCode,
-    buyerCountry: payment.buyerCountry ?? "IN",
   });
 
   // The derivation only knows whether it HAD a buyer state; which record it
@@ -400,7 +367,6 @@ export async function mintConsumerInvoice(
       sgstPaise: tax.sgstPaise,
       igstPaise: tax.igstPaise,
       totalPaise: tax.totalPaise,
-      currency: payment.currency,
       // A digital product sale carries its category's SAC; every other supply is coaching.
       sacCode: payment.digitalProductPurchase
         ? DIGITAL_PRODUCT_SAC_CODES[
@@ -411,7 +377,7 @@ export async function mintConsumerInvoice(
       // The supply happened when the buyer paid, not when we got around to
       // documenting it; `issuedAt` is always now (a back-dated issue date on a
       // gapless series is a Rule 46 breach).
-      supplyDate: payment.createdAt,
+      suppliedAt: payment.createdAt,
       issuedAt,
       needsBuyerAddress:
         totalPaise >= RULE_46_ADDRESS_THRESHOLD_PAISE &&
@@ -433,10 +399,25 @@ export interface ConsumerCreditNoteAmounts {
   igstPaise: number;
 }
 
+/** Correlation id prefix of the one finding an invoice gets when a tax head was credited past it. */
+export const CREDIT_NOTE_HEAD_OVER_PREFIX = "credit-note-head-over:";
+
 export type ConsumerCreditNoteDerivation =
-  | { outcome: "CREDIT"; amounts: ConsumerCreditNoteAmounts }
-  | { outcome: "FULLY_CREDITED" }
+  | {
+      outcome: "CREDIT";
+      amounts: ConsumerCreditNoteAmounts;
+      /** A head the earlier notes already credited past the invoice's; it gets nothing here. */
+      headOverCredited: boolean;
+    }
+  | {
+      outcome: "FULLY_CREDITED";
+      /** A head the notes already issued credited past the invoice's. */
+      headOverCredited: boolean;
+    }
   | { outcome: "NOTHING_TO_CREDIT" };
+
+const TAX_HEADS = ["cgstPaise", "sgstPaise", "igstPaise"] as const;
+type TaxHeads = Record<(typeof TAX_HEADS)[number], number>;
 
 /**
  * Size one s.34 credit note against what is still creditable on its invoice.
@@ -448,26 +429,43 @@ export type ConsumerCreditNoteDerivation =
  * circuits the other and a per-note cap lets them credit past 100% of the
  * supply, which understates the period's output tax on the outward register.
  *
- * The heads are prorated from the invoice's TOTAL tax and then re-split, not
- * prorated one head at a time: flooring each head independently leaves the row
- * short of its own total. Proration then the invoice's own floor-CGST rule
- * makes `taxable + cgst + sgst + igst == total` hold by construction and keeps
- * every head at or below the invoice's, since both are monotone in the
- * credited fraction. The taxable value absorbs the residual paise, because a
- * credit note may never reverse more tax than the invoice charged.
+ * Each head is a RUNNING TOTAL: the note carries the tax due on everything
+ * returned so far (the invoice's head × returned ÷ invoice total, rounded),
+ * less what the earlier notes carried on that head. So no head passes the
+ * invoice's at any step, and the notes of a full return sum to it exactly. A
+ * head already credited past what is due gets nothing, never a negative.
+ *
+ * A note's tax never exceeds its own total, so the taxable value is never
+ * negative; tax that does not fit falls due on the next note. A commercial
+ * note carried no tax: its grossed-up value counts as returned, and the tax it
+ * could not carry counts as credited, so no later note picks it up.
  */
 export function deriveConsumerCreditNoteAmounts(params: {
   invoiceTotalPaise: number;
   invoiceCgstPaise: number;
   invoiceSgstPaise: number;
   invoiceIgstPaise: number;
-  /** Sum of `totalPaise` over the notes already issued against this invoice. */
+  /** What the notes already issued took of the invoice: tax notes at their total, commercial ones grossed up. */
   alreadyCreditedPaise: number;
+  /** Tax heads the notes already issued carried. */
+  alreadyCreditedTax: TaxHeads;
+  /** The part of `alreadyCreditedPaise` commercial notes took. */
+  commercialGrossPaise: number;
   requestedPaise: number;
 }): ConsumerCreditNoteDerivation {
+  const invoiceTax: TaxHeads = {
+    cgstPaise: params.invoiceCgstPaise,
+    sgstPaise: params.invoiceSgstPaise,
+    igstPaise: params.invoiceIgstPaise,
+  };
+  const headOverCredited = TAX_HEADS.some(
+    (head) => params.alreadyCreditedTax[head] > invoiceTax[head],
+  );
   const creditablePaise =
     params.invoiceTotalPaise - params.alreadyCreditedPaise;
-  if (creditablePaise <= 0) return { outcome: "FULLY_CREDITED" };
+  if (creditablePaise <= 0) {
+    return { outcome: "FULLY_CREDITED", headOverCredited };
+  }
 
   const creditedTotalPaise = Math.min(
     Math.max(params.requestedPaise, 0),
@@ -475,27 +473,37 @@ export function deriveConsumerCreditNoteAmounts(params: {
   );
   if (creditedTotalPaise <= 0) return { outcome: "NOTHING_TO_CREDIT" };
 
-  const invoiceTaxPaise =
-    params.invoiceCgstPaise + params.invoiceSgstPaise + params.invoiceIgstPaise;
-  // BigInt: the product of two paise columns can leave the safe-integer range
-  // long before either column overflows its own int8.
-  const creditedTaxPaise = Number(
-    (BigInt(invoiceTaxPaise) * BigInt(creditedTotalPaise)) /
-      BigInt(params.invoiceTotalPaise),
-  );
-  // A note may not move a supply from one head to another, so the invoice's
-  // own head decides the split.
-  const interState = params.invoiceIgstPaise > 0;
-  const cgstPaise = interState ? 0 : Math.floor(creditedTaxPaise / 2);
+  const returnedSoFarPaise = params.alreadyCreditedPaise + creditedTotalPaise;
+  const tax: TaxHeads = { cgstPaise: 0, sgstPaise: 0, igstPaise: 0 };
+  let roomPaise = creditedTotalPaise;
+  for (const head of TAX_HEADS) {
+    const credited = params.alreadyCreditedTax[head];
+    const duePaise = prorate(
+      invoiceTax[head],
+      returnedSoFarPaise,
+      params.invoiceTotalPaise,
+      "round",
+    );
+    const commercialPaise = prorate(
+      invoiceTax[head],
+      params.commercialGrossPaise,
+      params.invoiceTotalPaise,
+      "round",
+    );
+    tax[head] = Math.min(
+      Math.max(duePaise - credited - commercialPaise, 0),
+      roomPaise,
+    );
+    roomPaise -= tax[head];
+  }
   return {
     outcome: "CREDIT",
     amounts: {
       creditedTotalPaise,
-      taxableValuePaise: creditedTotalPaise - creditedTaxPaise,
-      cgstPaise,
-      sgstPaise: interState ? 0 : creditedTaxPaise - cgstPaise,
-      igstPaise: interState ? creditedTaxPaise : 0,
+      taxableValuePaise: roomPaise,
+      ...tax,
     },
+    headOverCredited,
   };
 }
 
@@ -507,9 +515,9 @@ export function deriveConsumerCreditNoteAmounts(params: {
  * invoice — an org-funded refund is handled by `mintRefundCreditNote` on the
  * org series instead.
  *
- * The reversal is strictly proportional over the tax-INCLUSIVE total, capped
- * at what the invoice still has left to credit, and uses the same tax head the
- * invoice used.
+ * The reversal is proportional over the tax-INCLUSIVE total, capped at what
+ * the invoice still has left to credit, and each head is a running total of
+ * the tax due on everything returned so far.
  */
 export async function mintConsumerCreditNote(
   tx: Tx,
@@ -541,7 +549,7 @@ export async function mintConsumerCreditNote(
     where: { paymentId: params.paymentId },
     select: {
       id: true,
-      supplyDate: true,
+      suppliedAt: true,
       taxableValuePaise: true,
       cgstPaise: true,
       sgstPaise: true,
@@ -558,7 +566,12 @@ export async function mintConsumerCreditNote(
   await tx.$executeRaw`SELECT id FROM "ConsumerInvoice" WHERE id = ${invoice.id} FOR UPDATE`;
   const taxNotes = await tx.consumerCreditNote.aggregate({
     where: { consumerInvoiceId: invoice.id, isCommercial: false },
-    _sum: { totalPaise: true },
+    _sum: {
+      totalPaise: true,
+      cgstPaise: true,
+      sgstPaise: true,
+      igstPaise: true,
+    },
   });
   const commercialNotes = await tx.consumerCreditNote.aggregate({
     where: { consumerInvoiceId: invoice.id, isCommercial: true },
@@ -581,8 +594,42 @@ export async function mintConsumerCreditNote(
     invoiceIgstPaise: invoice.igstPaise,
     // Aggregations bypass the money result extension — see lib/prisma-extensions.
     alreadyCreditedPaise: sumPaise(taxNotes._sum.totalPaise) + commercialGross,
+    alreadyCreditedTax: {
+      cgstPaise: sumPaise(taxNotes._sum.cgstPaise),
+      sgstPaise: sumPaise(taxNotes._sum.sgstPaise),
+      igstPaise: sumPaise(taxNotes._sum.igstPaise),
+    },
+    commercialGrossPaise: commercialGross,
     requestedPaise: params.amountPaise,
   });
+  if (derived.outcome !== "NOTHING_TO_CREDIT" && derived.headOverCredited) {
+    // One finding per invoice, under the invoice's row lock: the notes cannot put it right, a person must.
+    const correlationId = `${CREDIT_NOTE_HEAD_OVER_PREFIX}${invoice.id}`;
+    const standing = await tx.systemEvent.findFirst({
+      where: { correlationId },
+      select: { id: true },
+    });
+    if (!standing) {
+      await recordSystemEventSafe({
+        organizationId: null,
+        category: "PAYMENT",
+        severity: "ERROR",
+        message: `Consumer invoice ${invoice.id}: earlier credit notes credited a tax head past the invoice's; later notes credit nothing on that head and the difference needs reconciling`,
+        context: {
+          paymentId: params.paymentId,
+          consumerInvoiceId: invoice.id,
+          invoiceCgstPaise: invoice.cgstPaise,
+          invoiceSgstPaise: invoice.sgstPaise,
+          invoiceIgstPaise: invoice.igstPaise,
+          creditedCgstPaise: sumPaise(taxNotes._sum.cgstPaise),
+          creditedSgstPaise: sumPaise(taxNotes._sum.sgstPaise),
+          creditedIgstPaise: sumPaise(taxNotes._sum.igstPaise),
+        },
+        correlationId,
+        db: tx,
+      });
+    }
+  }
   if (derived.outcome === "FULLY_CREDITED") {
     // Not a silent no-op: the caller believes it reversed money, and an
     // over-credit attempt means a refund and a chargeback both landed on one
@@ -628,7 +675,7 @@ export async function mintConsumerCreditNote(
   if (derived.outcome === "NOTHING_TO_CREDIT") {
     return { consumerCreditNoteId: null };
   }
-  const commercial = isPastGstCreditNoteCutoff(invoice.supplyDate, params.now);
+  const commercial = isPastGstCreditNoteCutoff(invoice.suppliedAt, params.now);
   const amounts = commercial
     ? {
         ...derived.amounts,

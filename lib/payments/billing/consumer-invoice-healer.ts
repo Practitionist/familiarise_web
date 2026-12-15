@@ -1,15 +1,21 @@
 /**
  * Mints the consumer tax invoice for SUCCEEDED payments the capture path left
- * un-invoiced (a missing GSTIN, a crash after commit), within a bounded lookback.
+ * un-invoiced (a crash after commit), within a bounded lookback. While the
+ * platform is unregistered it mints nothing.
  */
 
-import { randomUUID } from "node:crypto";
+import { randomInt } from "node:crypto";
 
 import type { Prisma } from "@prisma/client";
 
+import { firstIdAt } from "@/lib/ids/new-id";
 import prisma from "@/lib/prisma";
-import { reportConfigSkip, type ConfigSkip } from "@/lib/cron/config-skip";
-import { startDeadline } from "@/lib/cron/run-deadline";
+import {
+  GST_UNREGISTERED_SKIP,
+  reportConfigSkip,
+  type ConfigSkip,
+} from "@/lib/cron/config-skip";
+import { startDeadline, untilAborted } from "@/lib/cron/run-deadline";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
 import { createRunFailureReporter } from "@/lib/observability/run-failures";
@@ -47,7 +53,7 @@ export async function healConsumerInvoices(opts: {
 }): Promise<HealConsumerInvoicesResult> {
   // An unset GSTIN skips before any row is read; a malformed or wrong-state one throws.
   if (!platformSupplierForJob()) {
-    const skipped: ConfigSkip = "PLATFORM_GSTIN not configured";
+    const skipped = GST_UNREGISTERED_SKIP;
     reportConfigSkip("heal-consumer-invoices", skipped);
     return { scanned: 0, minted: 0, declined: 0, failed: 0, skipped };
   }
@@ -55,10 +61,14 @@ export async function healConsumerInvoices(opts: {
   return withCronLock(
     "heal-consumer-invoices",
     { failMode: "closed" },
-    async () => {
+    async ({ signal }) => {
       const now = opts.now ?? new Date();
-      const pastDeadline = startDeadline(opts.startedAt);
-      const ids = await readCohort(now, opts.limit, opts.pivot ?? randomUUID());
+      const pastDeadline = untilAborted(startDeadline(opts.startedAt), signal);
+      const ids = await readCohort(
+        now,
+        opts.limit,
+        opts.pivot ?? randomPivot(now),
+      );
       const failures = createRunFailureReporter("payments");
       const result: HealConsumerInvoicesResult = {
         scanned: ids.length,
@@ -86,6 +96,12 @@ export async function healConsumerInvoices(opts: {
       return result;
     },
   );
+}
+
+/** A v7 id at a random instant of the lookback window, so the pivot lands among the cohort's ids. */
+function randomPivot(now: Date): string {
+  const windowMs = CONSUMER_INVOICE_LOOKBACK_DAYS * 86_400_000;
+  return firstIdAt(now.getTime() - randomInt(windowMs));
 }
 
 async function readCohort(

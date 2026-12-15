@@ -29,7 +29,7 @@ import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import prisma, { type Tx } from "@/lib/prisma";
-import type { MemberRole } from "@prisma/client";
+import type { OrgRole } from "@prisma/client";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import {
   hasOrgPermission,
@@ -43,6 +43,8 @@ import {
 } from "@/lib/enterprise/transitions";
 import { requireFreshSession } from "@/lib/auth/step-up";
 import { orgPayoutNeedsPlatformApproval } from "@/lib/payments/payouts/payout-requirements";
+import { ORG_PAYOUT_STATUS_LABEL } from "@/lib/labels/org-labels";
+import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
 const PatchStatusSchema = z.enum(["APPROVED", "CANCELLED"]);
 
@@ -66,8 +68,8 @@ type SelfApproval = "not-self" | "self-allowed" | "second-approver-required";
  * no human creator, so anyone holding the key may approve it.
  */
 async function classifySelfApproval(
-  tx: Pick<Tx, "orgAuditLog" | "membership">,
-  input: { orgId: string; payoutId: string; actorMembershipId: string },
+  tx: Pick<Tx, "orgAuditLog" | "orgMembership">,
+  input: { orgId: string; payoutId: string; actorOrgMembershipId: string },
 ): Promise<SelfApproval> {
   const initiated = await tx.orgAuditLog.findFirst({
     where: {
@@ -76,12 +78,12 @@ async function classifySelfApproval(
       action: AUDIT_ACTIONS.PAYOUT.PAYOUT_INITIATED,
       details: { path: ["payoutId"], equals: input.payoutId },
     },
-    select: { actorMembershipId: true },
+    select: { actorOrgMembershipId: true },
   });
-  if (initiated?.actorMembershipId !== input.actorMembershipId) {
+  if (initiated?.actorOrgMembershipId !== input.actorOrgMembershipId) {
     return "not-self";
   }
-  const approvers = await tx.membership.count({
+  const approvers = await tx.orgMembership.count({
     where: {
       organizationId: input.orgId,
       status: "ACTIVE",
@@ -112,16 +114,16 @@ function refusalResponse(err: unknown): NextResponse | null {
  * typed self-approval, which the audit row records.
  */
 async function assertMayApprove(
-  tx: Pick<Tx, "orgAuditLog" | "membership">,
+  tx: Pick<Tx, "orgAuditLog" | "orgMembership">,
   input: {
     orgId: string;
     payoutId: string;
-    actor: { id: string; role: MemberRole };
+    actor: { id: string; role: OrgRole };
     orgSlug: string;
     confirmSelfApproval: string | undefined;
   },
 ): Promise<boolean> {
-  if (!hasOrgPermission(input.actor.role, "payouts.approve")) {
+  if (!hasOrgPermission(input.actor, "payouts.approve")) {
     throw refusal(
       "Your role cannot approve payouts.",
       403,
@@ -131,7 +133,7 @@ async function assertMayApprove(
   const selfApproval = await classifySelfApproval(tx, {
     orgId: input.orgId,
     payoutId: input.payoutId,
-    actorMembershipId: input.actor.id,
+    actorOrgMembershipId: input.actor.id,
   });
   if (selfApproval === "not-self") return false;
   if (selfApproval === "second-approver-required") {
@@ -176,9 +178,8 @@ export async function GET(
           grossAmountPaise: true,
           orgSharePaise: true,
           platformFeePaise: true,
-          consultantSharePaise: true,
+          expertSharePaise: true,
           refundedAmountPaise: true,
-          currency: true,
           status: true,
           createdAt: true,
         },
@@ -189,7 +190,12 @@ export async function GET(
   if (!payout) {
     return NextResponse.json({ error: "Payout not found" }, { status: 404 });
   }
-  return NextResponse.json({ payout });
+  return NextResponse.json({
+    payout: {
+      ...withSettlementCurrency(payout),
+      earnings: payout.earnings.map(withSettlementCurrency),
+    },
+  });
 }
 
 export async function PATCH(
@@ -267,7 +273,7 @@ export async function PATCH(
           current,
           await tx.organizationPayoutAccount.findUnique({
             where: { organizationId: orgId },
-            select: { payoutsAllowedAfter: true },
+            select: { payoutsAllowedFromAt: true },
           }),
         );
 
@@ -295,10 +301,11 @@ export async function PATCH(
         await tx.orgAuditLog.create({
           data: {
             organizationId: orgId,
-            actorMembershipId: access.member.id,
+            actorOrgMembershipId: access.member.id,
             category: "PAYOUT",
             action: AUDIT_ACTIONS.PAYOUT.PAYOUT_STATUS_OVERRIDDEN,
-            description: `Payout ${payoutId}: approved by the organisation, awaiting platform co-approval`,
+            description:
+              "Payout approved by the organisation, awaiting platform co-approval",
             details: {
               payoutId,
               from: current.status,
@@ -324,14 +331,14 @@ export async function PATCH(
           }),
           audit: {
             organizationId: orgId,
-            actorMembershipId: access.member.id,
+            actorOrgMembershipId: access.member.id,
             category: "PAYOUT",
             // #1584 P1-AU01 — a manual move is an override, not an initiation.
             action:
               body.status === "CANCELLED"
                 ? AUDIT_ACTIONS.PAYOUT.PAYOUT_CANCELLED
                 : AUDIT_ACTIONS.PAYOUT.PAYOUT_STATUS_OVERRIDDEN,
-            description: `Payout ${payoutId}: ${current.status} → ${body.status}`,
+            description: `Payout status: ${ORG_PAYOUT_STATUS_LABEL[current.status]} → ${ORG_PAYOUT_STATUS_LABEL[body.status]}`,
             details: {
               payoutId,
               from: current.status,
@@ -361,7 +368,7 @@ export async function PATCH(
       return next;
     });
 
-    return NextResponse.json({ payout: updated });
+    return NextResponse.json({ payout: withSettlementCurrency(updated) });
   } catch (err) {
     const refused = refusalResponse(err);
     if (refused) return refused;

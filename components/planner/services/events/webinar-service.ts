@@ -3,6 +3,7 @@
  */
 
 import { toast } from "@/hooks/use-toast";
+import { requireJsonResponse } from "@/lib/fetch-helpers";
 import { WebinarEvent } from "@/types/planner-events";
 import {
   eventStatusPayload,
@@ -24,7 +25,7 @@ export class WebinarService {
     try {
       const params = new URLSearchParams({
         title,
-        consultantProfileId: consultantId,
+        expertProfileId: consultantId,
       });
       if (excludeId) {
         params.append("excludeId", excludeId);
@@ -34,9 +35,9 @@ export class WebinarService {
         `/api/bookings/webinars/check-duplicate-title?${params}`,
       );
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(
-          errorData.error || "Failed to check for duplicate webinar titles",
+        await requireJsonResponse(
+          response,
+          "Failed to check for duplicate webinar titles",
         );
       }
 
@@ -59,7 +60,7 @@ export class WebinarService {
   ): Promise<WebinarEvent[]> {
     try {
       const params = new URLSearchParams({
-        consultantProfileId: consultantId,
+        expertProfileId: consultantId,
       });
 
       if (startDate && endDate) {
@@ -69,7 +70,7 @@ export class WebinarService {
 
       const response = await fetch(`/api/bookings/webinars?${params}`);
       if (!response.ok) {
-        throw new Error("Failed to fetch webinars");
+        await requireJsonResponse(response, "Failed to fetch webinars");
       }
 
       const { data } = await response.json();
@@ -139,10 +140,9 @@ export class WebinarService {
       });
 
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(
-          errorData.error ||
-            `Failed to ${isUpdate ? "update" : "create"} webinar`,
+        await requireJsonResponse(
+          response,
+          `Failed to ${isUpdate ? "update" : "create"} webinar`,
         );
       }
 
@@ -165,8 +165,7 @@ export class WebinarService {
       });
 
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || "Failed to delete webinar");
+        await requireJsonResponse(response, "Failed to delete webinar");
       }
 
       return true;
@@ -228,12 +227,13 @@ export class WebinarService {
     const basePayload = {
       title: plan?.title ?? "",
       description: plan?.description ?? undefined,
-      // The form edits rupees; the DB stores paise (#780 money model).
-      price: priceToPaise(plan?.price),
-      priceCurrency: plan?.priceCurrency,
+      // The form edits rupees; the API takes paise.
+      pricePaise: priceToPaise(plan?.price),
       durationInHours: plan?.durationInHours ?? 1,
-      maxParticipants: plan?.maxParticipants ?? 1,
       certificateProvided: plan?.certificateProvided,
+      waitlistEnabled: plan?.waitlistEnabled,
+      // A cleared size reaches here undefined, which JSON drops; null resets it.
+      waitlistMax: plan?.waitlistMax ?? null,
       ...recordingFields,
       language: plan?.language ?? undefined,
       level: plan?.level ?? undefined,
@@ -242,7 +242,7 @@ export class WebinarService {
       learningOutcomes: plan?.learningOutcomes,
       ...positioningPayload(plan ?? {}),
       topics: topicNames,
-      consultantProfileId: consultantId,
+      expertProfileId: consultantId,
       scheduledAt: scheduledAtDate,
       // #1527 — Save draft must never publish: the route defaults to SCHEDULED.
       ...eventStatusPayload(webinarData.status),
@@ -251,12 +251,16 @@ export class WebinarService {
     if (isUpdate) {
       return {
         ...basePayload,
+        // Absent unless the host edited it, so a stale form never moves capacity.
+        ...(plan?.maxParticipants !== undefined
+          ? { maxParticipants: plan.maxParticipants }
+          : {}),
         id: planId,
         webinarId: webinarId || undefined,
       };
     }
 
-    return basePayload;
+    return { ...basePayload, maxParticipants: plan?.maxParticipants ?? 1 };
   }
 
   /**

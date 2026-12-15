@@ -29,17 +29,24 @@ const mockTx = {
 
 const transaction = jest.fn();
 
+// The purge helpers revalidate the programs tag, which needs a Next request scope.
+jest.mock("next/cache", () => ({
+  revalidateTag: jest.fn(),
+  revalidatePath: jest.fn(),
+}));
+
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: (...args: unknown[]) => transaction(...args),
-    consultantProfile: { findFirst: jest.fn(), findUnique: jest.fn() },
+    expertProfile: { findFirst: jest.fn(), findUnique: jest.fn() },
     classPlan: { findUnique: jest.fn() },
     class: { findFirst: jest.fn() },
     payment: { count: jest.fn() },
     // The PATCH's slot batch reads the live sessions and the accepted co-hosts.
     appointmentOccurrence: { findMany: jest.fn().mockResolvedValue([]) },
     collaborator: { findMany: jest.fn().mockResolvedValue([]) },
+    orgMembership: { count: jest.fn().mockResolvedValue(0) },
   },
 }));
 
@@ -75,6 +82,7 @@ jest.mock("../../lib/topics", () => ({
   transformNestedPlanTopics: jest.fn((row: unknown) => row),
 }));
 
+import "../fixtures/host-time-locks-free";
 import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { POST, PATCH } from "@/app/api/bookings/classes/crud-with-plan/route";
@@ -89,11 +97,11 @@ function exclusionViolation(): Error {
 }
 
 const VALID_POST_BODY = {
-  consultantProfileId: "cp-1",
+  expertProfileId: "cp-1",
   title: "Advanced Pottery",
   description: "A long enough description to satisfy the plan schema rules.",
   durationInMonths: 1,
-  price: 5000,
+  pricePaise: 5000,
   priceCurrency: "INR",
   maxParticipants: 10,
   language: "English",
@@ -102,7 +110,8 @@ const VALID_POST_BODY = {
   sessionDurationInHours: 1,
   topics: ["pottery"],
   learningOutcomes: ["Throw a bowl"],
-  startDate: "2026-03-02T10:00:00.000Z",
+  // Far enough ahead to clear the one-hour lead whenever the suite runs.
+  startDate: "2031-03-03T10:00:00.000Z",
   classContents: [
     { title: "Week one", description: "Wedging clay", hoursAllotted: 1 },
   ],
@@ -123,7 +132,7 @@ beforeEach(() => {
   transaction.mockImplementation(async (callback: (tx: unknown) => unknown) =>
     callback(mockTx),
   );
-  base.consultantProfile.findFirst.mockResolvedValue({
+  base.expertProfile.findFirst.mockResolvedValue({
     id: "cp-1",
     userId: "user-1",
     user: { timezone: "Asia/Kolkata" },
@@ -133,7 +142,7 @@ beforeEach(() => {
     title: "Advanced Pottery",
     topics: [],
     classContents: [],
-    consultantProfile: { id: "cp-1" },
+    expertProfile: { id: "cp-1" },
     faqs: [],
   });
 });
@@ -186,6 +195,36 @@ describe("#784 — class POST maps an overlap to 409", () => {
   });
 });
 
+describe("class POST stores the first session the expert picked", () => {
+  it("saves the second of London's two 01:30s as picked", async () => {
+    base.expertProfile.findFirst.mockResolvedValue({
+      id: "cp-1",
+      userId: "user-1",
+      user: { timezone: "Europe/London" },
+    });
+    mockTx.class.create.mockResolvedValue({
+      id: "class-1",
+      classPlan: { topics: [], classContents: [] },
+      appointment: null,
+    });
+    // London repeats 01:00–02:00 on Sun 26 Oct 2031; 01:30Z is the second 01:30 (GMT).
+    const picked = "2031-10-26T01:30:00.000Z";
+
+    const response = await POST(
+      request({ ...VALID_POST_BODY, startDate: picked }),
+    );
+
+    expect(response.status).toBe(201);
+    const { data } = mockTx.class.create.mock.calls[0][0];
+    const starts = data.appointment.create.occurrences.create.map(
+      (o: { startsAt: Date }) => o.startsAt.toISOString(),
+    );
+    expect(data.schedulingPeriodStartsAt.toISOString()).toBe(picked);
+    expect(starts[0]).toBe(picked);
+    expect(starts).toHaveLength(4);
+  });
+});
+
 describe("#627/#784 — class PATCH maps its two rejections", () => {
   const patchBody = {
     id: "plan-1",
@@ -196,8 +235,8 @@ describe("#627/#784 — class PATCH maps its two rejections", () => {
   beforeEach(() => {
     base.classPlan.findUnique.mockResolvedValue({
       id: "plan-1",
-      consultantProfileId: "cp-1",
-      consultantProfile: { id: "cp-1", userId: "user-1" },
+      expertProfileId: "cp-1",
+      expertProfile: { id: "cp-1", userId: "user-1" },
       topics: [],
       classContents: [],
       classes: [],
@@ -215,7 +254,7 @@ describe("#627/#784 — class PATCH maps its two rejections", () => {
       topics: [],
       classContents: [],
       classes: [],
-      consultantProfile: { id: "cp-1", userId: "user-1" },
+      expertProfile: { id: "cp-1", userId: "user-1" },
     });
     mockTx.class.findUnique.mockResolvedValue({
       id: "class-1",
@@ -265,10 +304,10 @@ describe("#627/#784 — class PATCH maps its two rejections", () => {
   });
 
   it("403s a move to a profile owned by another user without writing", async () => {
-    base.consultantProfile.findUnique.mockResolvedValue({ userId: "user-2" });
+    base.expertProfile.findUnique.mockResolvedValue({ userId: "user-2" });
 
     const response = await PATCH(
-      request({ ...patchBody, consultantProfileId: "cp-other" }),
+      request({ ...patchBody, expertProfileId: "cp-other" }),
     );
 
     expect(response.status).toBe(403);
@@ -276,10 +315,10 @@ describe("#627/#784 — class PATCH maps its two rejections", () => {
   });
 
   it("allows a move to another profile the caller owns", async () => {
-    base.consultantProfile.findUnique.mockResolvedValue({ userId: "user-1" });
+    base.expertProfile.findUnique.mockResolvedValue({ userId: "user-1" });
 
     const response = await PATCH(
-      request({ ...patchBody, consultantProfileId: "cp-2" }),
+      request({ ...patchBody, expertProfileId: "cp-2" }),
     );
 
     expect(response.status).not.toBe(403);
@@ -287,13 +326,49 @@ describe("#627/#784 — class PATCH maps its two rejections", () => {
   });
 
   it("skips the ownership lookup when the profile is unchanged", async () => {
-    base.consultantProfile.findUnique.mockClear();
+    base.expertProfile.findUnique.mockClear();
 
     const response = await PATCH(
-      request({ ...patchBody, consultantProfileId: "cp-1" }),
+      request({ ...patchBody, expertProfileId: "cp-1" }),
     );
 
     expect(response.status).not.toBe(403);
-    expect(base.consultantProfile.findUnique).not.toHaveBeenCalled();
+    expect(base.expertProfile.findUnique).not.toHaveBeenCalled();
+  });
+});
+
+describe("class POST start time", () => {
+  it("answers 400 for a start off the half-hour grid and creates nothing", async () => {
+    const res = await POST(
+      request({ ...VALID_POST_BODY, startDate: "2031-03-03T10:10:00.000Z" }),
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: "EVENT_TIME_INVALID" });
+    expect(transaction).not.toHaveBeenCalled();
+  });
+});
+
+describe("class PATCH on an organisation's plan", () => {
+  it("refuses a named expert who is no longer an active member", async () => {
+    base.classPlan.findUnique.mockResolvedValue({
+      id: "plan-1",
+      organizationId: "org-1",
+      expertProfileId: "cp-1",
+      expertProfile: { id: "cp-1", userId: "user-1" },
+    });
+
+    const response = await PATCH(request({ id: "plan-1", title: "Renamed" }));
+
+    expect(response.status).toBe(403);
+    expect((await response.json()).code).toBe("NOT_ACTIVE_ORG_EXPERT");
+    expect(base.orgMembership.count).toHaveBeenCalledWith({
+      where: {
+        organizationId: "org-1",
+        expertProfileId: "cp-1",
+        status: "ACTIVE",
+        persona: "EXPERT",
+      },
+    });
+    expect(transaction).not.toHaveBeenCalled();
   });
 });

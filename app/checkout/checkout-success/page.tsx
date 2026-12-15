@@ -6,23 +6,44 @@ import { useSearchParams, useRouter } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { CheckoutResultSkeleton } from "@/app/checkout/CheckoutSkeletons";
-import { CheckCircle, Clock, Calendar, ArrowRight } from "lucide-react";
+import {
+  CheckCircle,
+  Clock,
+  Calendar,
+  CalendarPlus,
+  ArrowRight,
+} from "lucide-react";
 import { reportPaymentsError } from "@/app/checkout/plans/utils";
 import type { BookingState, MoneyState } from "@/app/api/checkout/verify/route";
 import { useSession } from "@/lib/auth-client";
 import { supportRequestsHref } from "@/lib/dashboard/account-href";
 import { verifyResponseSchema } from "@/schemas/checkout-verify";
+import { formatCurrencyAmount } from "@/utils/formatting";
 import type { z, ZodError } from "zod";
 
 type PaymentDetails = z.infer<typeof verifyResponseSchema>;
 
 /**
- * What the verify poll settled on. `confirming` is the normal terminal state
- * on a slow capture: the money may be captured while the pipeline has not
- * finished, and saying "failed" there sends a charged buyer to support. Only
- * an explicit FAILED/EXPIRED answer earns the failure card (#1591 J1-P1-02).
+ * What the verify poll settled on. The page is reached only after the gateway
+ * reported a payment, so no answer is a failure: `confirming` is the ending
+ * while the server has seen no capture.
  */
-type VerifyPhase = "loading" | "confirmed" | "confirming" | "failed";
+type VerifyPhase =
+  "loading" | "confirmed" | "confirming" | "signedOut" | "cannotShow";
+
+/**
+ * What the page does with one status answer, and the only place that reads its status. A 401 asks
+ * the buyer to sign in, a 403 or 404 means this account cannot read the order, a 2xx is read, and
+ * every other answer (400 not captured yet, 429, 5xx) is waited out; none is a verdict on the charge.
+ */
+function pollStepFor(
+  status: number,
+): "read" | "signIn" | "cannotShow" | "wait" {
+  if (status >= 200 && status < 300) return "read";
+  if (status === 401) return "signIn";
+  if (status === 403 || status === 404) return "cannotShow";
+  return "wait";
+}
 
 // #1591 J1-P1-02 — six 1.5 s tries was nine seconds, and a cold instance can
 // spend longer than that on the pipeline; back off to roughly a minute. The
@@ -31,7 +52,47 @@ const RETRY_DELAYS_MS = [
   1500, 1500, 3000, 3000, 5000, 5000, 10000, 10000, 20000,
 ];
 const RETRY_NOW_DELAYS_MS = [2000, 2000, 3000];
-const FAILED_PAYMENT_STATUSES = new Set(["FAILED", "EXPIRED"]);
+const REFUND_MONEY_STATES = new Set<MoneyState>(["REFUND_PENDING", "REFUNDED"]);
+
+/** The headline copy for a confirmed booking, by appointment type. */
+const CONFIRMED_COPY: Partial<
+  Record<string, { title: string; description: string; nextSteps: string }>
+> = {
+  CONSULTATION: {
+    title: "Consultation Booking Confirmed!",
+    description:
+      "Your payment has been processed successfully and your consultation is confirmed.",
+    nextSteps:
+      "You'll receive a confirmation email with the session details and join link.",
+  },
+  TRIAL: {
+    title: "Trial Session Confirmed!",
+    description:
+      "Your payment has been processed successfully and your trial session is confirmed.",
+    nextSteps: "You can find the session and its join link on your dashboard.",
+  },
+  MENTORSHIP: {
+    title: "Subscription Activated!",
+    description:
+      "Your payment has been processed successfully and your subscription is active.",
+    nextSteps:
+      "You'll receive a confirmation email with your session schedule.",
+  },
+  WEBINAR: {
+    title: "Webinar Registration Complete!",
+    description:
+      "Your payment has been processed successfully. You're now registered for the webinar.",
+    nextSteps:
+      "You'll receive a confirmation email with the webinar join link and details.",
+  },
+  CLASS: {
+    title: "Class Enrollment Complete!",
+    description:
+      "Your payment has been processed successfully. You're now enrolled in the class.",
+    nextSteps:
+      "You'll receive a confirmation email with class details and access information.",
+  },
+};
 
 function CheckoutSuccessContent() {
   const [paymentDetails, setPaymentDetails] = useState<PaymentDetails | null>(
@@ -55,17 +116,8 @@ function CheckoutSuccessContent() {
         return;
       }
 
-      // Booking confirmation is webhook-driven, so at the moment the buyer
-      // lands here the money may well have been captured while the pipeline
-      // (appointment, earnings, journal) has not finished. This page used to
-      // treat that as a FAILURE and bounce to /checkout-failure — telling
-      // someone their payment failed while their card was in fact charged.
-      //
-      // `sync=true` asks the server to drive the canonical pipeline itself
-      // (safe since ADR 21 — it runs the same idempotent handler the webhook
-      // runs), and a bounded poll covers the case where the webhook wins the
-      // race a moment later. Only after the poll is exhausted do we say
-      // anything, and then it is "still confirming", never "failed".
+      // The money may be captured before the booking lands, so the page polls (`sync=true` drives the
+      // webhook's own idempotent pipeline) and, if the polls run out, says "still confirming", never "failed".
       const delays = pollRun === 0 ? RETRY_DELAYS_MS : RETRY_NOW_DELAYS_MS;
       const maxAttempts = delays.length + 1;
       let shapeError: ZodError | null = null;
@@ -79,32 +131,32 @@ function CheckoutSuccessContent() {
           const response = await fetch(
             `/api/checkout/verify?payment_intent=${encodeURIComponent(paymentIntent)}&sync=true`,
           );
+          const step = pollStepFor(response.status);
+          if (step === "signIn" || step === "cannotShow") {
+            if (cancelled) return;
+            setPhase(step === "signIn" ? "signedOut" : "cannotShow");
+            return;
+          }
           const data = await response.json();
-          if (response.status === 429 || response.status === 503) {
-            // Honour the verify route's own pause (#1591 J1-P1-02). A 503 is
-            // the force-fresh session lookup's replica-lag retry (it carries
-            // Retry-After, qa-1752), never a verdict on the payment.
+          if (step === "wait") {
+            // Honour a pause the answer names (a 429, the session lookup's 503); otherwise the back-off.
             const retryAfter = Number(
               data?.retryAfter ?? response.headers.get("Retry-After"),
             );
             if (Number.isFinite(retryAfter) && retryAfter > 0) {
               waitMs = Math.min(retryAfter * 1000, 30000);
             }
-            if (attempt < maxAttempts - 1) {
-              await new Promise((r) => setTimeout(r, waitMs));
-            }
-            continue;
-          }
-
-          if (response.ok) {
+          } else {
             if (cancelled) return;
             const parsed = verifyResponseSchema.safeParse(data);
             if (parsed.success) {
               setPaymentDetails(parsed.data);
-              // #1586 P1-J07 — SUCCEEDED alone is not "confirmed" (the #827
-              // loser and the amount-mismatch case are SUCCEEDED with no
-              // booking). Stop polling only once the route names the state.
-              if (parsed.data.bookingState) {
+              // SUCCEEDED alone is not "confirmed": stop only once the route names the booking or a refund.
+              if (
+                parsed.data.bookingState ||
+                (parsed.data.moneyState &&
+                  REFUND_MONEY_STATES.has(parsed.data.moneyState))
+              ) {
                 setPhase("confirmed");
                 return;
               }
@@ -113,26 +165,6 @@ function CheckoutSuccessContent() {
               // An unreadable 200 is not a failed payment; keep polling and report once below.
               shapeError = parsed.error;
             }
-          } else if (
-            response.status === 500 &&
-            data?.errorType === "VERIFICATION_FAILED"
-          ) {
-            // #1586 P1-J32 — the route itself failed, not the payment; a
-            // charged buyer must not be told the payment failed. Keep polling.
-            console.error(data.error ?? "Payment verification failed");
-          } else if (response.status === 400) {
-            // 400 is "payment not completed": PENDING keeps waiting, while an
-            // explicit FAILED/EXPIRED is the one answer that earns "failed".
-            if (FAILED_PAYMENT_STATUSES.has(String(data?.status))) {
-              if (cancelled) return;
-              setPhase("failed");
-              return;
-            }
-          } else {
-            // Anything else is a real verification error.
-            console.error(data.message || "Payment verification failed");
-            router.push("/checkout/checkout-failure");
-            return;
           }
         } catch (error) {
           lastFetchError = lastFetchError ?? error;
@@ -169,7 +201,34 @@ function CheckoutSuccessContent() {
   const getBookingStateMessage = (
     state: BookingState | undefined,
     money: MoneyState | undefined,
+    late?: {
+      refundReason?: "HOLD_EXPIRED";
+      refundAmount?: number;
+      currency?: string;
+    },
   ) => {
+    // A capture on a checkout that had already ended is refunded and never booked.
+    if (
+      late?.refundReason === "HOLD_EXPIRED" &&
+      money &&
+      REFUND_MONEY_STATES.has(money)
+    ) {
+      // Only an amount the server recorded is named; otherwise the sentence carries no figure.
+      const paid =
+        late.refundAmount !== undefined && late.currency
+          ? `Your payment of ${formatCurrencyAmount(late.refundAmount, late.currency)}`
+          : "Your payment";
+      const isRefunded = money === "REFUNDED";
+      return {
+        title: isRefunded
+          ? "Payment received and refunded"
+          : "Payment received, refund started",
+        description: `${paid} arrived after this checkout had ended, so nothing was booked. ${isRefunded ? "We have refunded it in full." : "We are refunding it in full automatically."} It usually reaches your account in 5 to 7 working days. You can book again.`,
+        nextSteps: "",
+        statusIcon: pendingIcon,
+        statusText: isRefunded ? "Refunded" : "Refund pending",
+      };
+    }
     // The whole charge coming back means the booking is gone, whatever the
     // request row still says (the #827 loser, the amount mismatch).
     switch (
@@ -221,82 +280,88 @@ function CheckoutSuccessContent() {
   };
 
   const getStatusMessage = (appointmentType: string) => {
-    switch (appointmentType) {
-      case "CONSULTATION":
-        return {
-          title: "Consultation Booking Confirmed!",
-          description:
-            "Your payment has been processed successfully and your consultation is confirmed.",
-          nextSteps:
-            "You'll receive a confirmation email with the session details and join link.",
-          statusIcon: confirmedIcon,
-          statusText: "Confirmed",
-        };
-      case "SUBSCRIPTION":
-        return {
-          title: "Subscription Activated!",
-          description:
-            "Your payment has been processed successfully and your subscription is active.",
-          nextSteps:
-            "You'll receive a confirmation email with your session schedule.",
-          statusIcon: confirmedIcon,
-          statusText: "Confirmed",
-        };
-      case "WEBINAR":
-        return {
-          title: "Webinar Registration Complete!",
-          description:
-            "Your payment has been processed successfully. You're now registered for the webinar.",
-          nextSteps:
-            "You'll receive a confirmation email with the webinar join link and details.",
-          statusIcon: confirmedIcon,
-          statusText: "Confirmed",
-        };
-      case "CLASS":
-        return {
-          title: "Class Enrollment Complete!",
-          description:
-            "Your payment has been processed successfully. You're now enrolled in the class.",
-          nextSteps:
-            "You'll receive a confirmation email with class details and access information.",
-          statusIcon: confirmedIcon,
-          statusText: "Confirmed",
-        };
-      default:
-        // Reached when the payment is settled but no appointment is linked
-        // yet. Saying "Confirmed" here would be a lie the buyer acts on — they
-        // would close the tab and expect a session that does not exist. Say
-        // what is actually true: we have the money, the booking is landing.
-        return {
-          title: "Payment received",
-          description:
-            "We have your payment. Your booking is being confirmed — this usually takes a few seconds.",
-          nextSteps:
-            "You'll get a confirmation email as soon as it's done. If you don't see it within a few minutes, contact support with your payment reference and we'll finish it manually — your payment is safe either way.",
-          statusIcon: pendingIcon,
-          statusText: "Confirming your booking",
-        };
+    const confirmed = CONFIRMED_COPY[appointmentType];
+    if (confirmed) {
+      return {
+        ...confirmed,
+        statusIcon: confirmedIcon,
+        statusText: "Confirmed",
+      };
     }
+    // Reached when the payment is settled but no appointment is linked
+    // yet. Saying "Confirmed" here would be a lie the buyer acts on — they
+    // would close the tab and expect a session that does not exist. Say
+    // what is actually true: we have the money, the booking is landing.
+    return {
+      title: "Payment received",
+      description:
+        "We have your payment. Your booking is being confirmed — this usually takes a few seconds.",
+      nextSteps:
+        "You'll get a confirmation email as soon as it's done. If you don't see it within a few minutes, contact support with your payment reference and we'll finish it manually — your payment is safe either way.",
+      statusIcon: pendingIcon,
+      statusText: "Confirming your booking",
+    };
   };
 
   if (phase === "loading") {
     return <CheckoutResultSkeleton />;
   }
 
-  if (phase === "failed") {
+  if (phase === "cannotShow") {
     return (
       <div className="min-h-screen flex items-center justify-center bg-muted px-4">
         <Card className="w-full max-w-md border-border shadow-lg">
           <CardContent className="pt-6">
             <div className="text-center">
               <h2 className="text-lg font-semibold text-foreground mb-2">
-                Payment Verification Failed
+                We could not show this payment here
               </h2>
               <p className="text-muted-foreground mb-4">
-                We couldn&apos;t verify your payment. Please contact support.
+                This payment is not on the account you are signed in with, or we
+                could not find it. If your bank took money for it, it is either
+                booked or refunded automatically; your dashboard shows which.
               </p>
-              <Button onClick={() => router.push("/dashboard")}>
-                Go to Dashboard
+              {paymentIntent && (
+                <p className="text-xs text-muted-foreground/70 font-mono break-all mb-4">
+                  Payment ID: {paymentIntent}
+                </p>
+              )}
+              <Button asChild>
+                <Link href="/dashboard">Go to Dashboard</Link>
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  if (phase === "signedOut") {
+    const backHere = `/checkout/checkout-success?payment_intent=${encodeURIComponent(paymentIntent ?? "")}`;
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-muted px-4">
+        <Card className="w-full max-w-md border-border shadow-lg">
+          <CardContent className="pt-6">
+            <div className="text-center">
+              <h2 className="text-lg font-semibold text-foreground mb-2">
+                Sign in to see this payment
+              </h2>
+              <p className="text-muted-foreground mb-4">
+                Your session ended before we could show this payment. Sign in
+                again to see where it stands. If your bank took the money, it is
+                either booked or refunded automatically.
+              </p>
+              {paymentIntent && (
+                <p className="text-xs text-muted-foreground/70 font-mono break-all mb-4">
+                  Payment ID: {paymentIntent}
+                </p>
+              )}
+              <Button asChild>
+                <Link
+                  href={`/auth/signin?callbackUrl=${encodeURIComponent(backHere)}`}
+                >
+                  Sign in
+                </Link>
               </Button>
             </div>
           </CardContent>
@@ -353,6 +418,7 @@ function CheckoutSuccessContent() {
     getBookingStateMessage(
       paymentDetails.bookingState,
       paymentDetails.moneyState,
+      paymentDetails,
     ) ??
     getStatusMessage(
       paymentDetails.bookingState === "CONFIRMED"
@@ -360,10 +426,10 @@ function CheckoutSuccessContent() {
         : "UNKNOWN",
     );
 
-  const consulteeProfileId = session?.user?.consulteeProfileId;
+  const learnerProfileId = session?.user?.learnerProfileId;
   const paymentDetailHref =
-    consulteeProfileId && paymentDetails.paymentId
-      ? `/dashboard/consultee/${consulteeProfileId}/payments/${encodeURIComponent(paymentDetails.paymentId)}`
+    learnerProfileId && paymentDetails.paymentId
+      ? `/dashboard/consultee/${learnerProfileId}/payments/${encodeURIComponent(paymentDetails.paymentId)}`
       : null;
   const supportHref =
     (session?.user && supportRequestsHref(session.user)) ?? "/support";
@@ -408,10 +474,37 @@ function CheckoutSuccessContent() {
               <p className="text-muted-foreground mb-3">
                 {statusInfo.description}
               </p>
-              <p className="text-sm text-muted-foreground/70">
-                {statusInfo.nextSteps}
-              </p>
+              {statusInfo.nextSteps && (
+                <p className="text-sm text-muted-foreground/70">
+                  {statusInfo.nextSteps}
+                </p>
+              )}
             </div>
+
+            {paymentDetails.calendar && (
+              <div className="border-t border-border pt-4">
+                <p className="flex items-center gap-2 text-sm font-medium text-foreground mb-2">
+                  <CalendarPlus className="h-4 w-4 text-muted-foreground" />
+                  Add to your calendar
+                </p>
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                  <a
+                    href={paymentDetails.calendar.googleUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-medium text-foreground hover:underline"
+                  >
+                    Google Calendar
+                  </a>
+                  <a
+                    href={paymentDetails.calendar.icsUrl}
+                    className="font-medium text-foreground hover:underline"
+                  >
+                    Apple, Outlook and others (.ics)
+                  </a>
+                </div>
+              </div>
+            )}
 
             {paymentIntent && (
               <div className="border-t border-border pt-4">

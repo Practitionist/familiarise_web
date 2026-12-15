@@ -9,7 +9,7 @@ import type { Tx } from "@/lib/prisma";
  * mutations of charged rows):
  *
  *   PENDING ─┬─▶ ACCRUED ──▶ CHARGED        (CHARGE_ORG: rollup → invoice paid)
- *   ACCRUED ──▶ PENDING                      (CHARGE_ORG: invoice voided to re-bill)
+ *   ACCRUED ──▶ PENDING                      (CHARGE_ORG: draft cancelled, or invoice voided to re-bill)
  *            ├─▶ CHARGED                     (CHARGE_MEMBER: gateway webhook)
  *            ├─▶ FAILED ──▶ PENDING          (CHARGE_MEMBER: abandon → retry)
  *            └─▶ REVERSED                     (booking refunded)
@@ -21,7 +21,6 @@ import type { Tx } from "@/lib/prisma";
  *                                             refunded / the CHARGE_ORG invoice
  *                                             is netted by a credit note —
  *                                             #715/#716, stamps reversedAt)
- *   BLOCKED ──▶ (terminal)                   set at creation only
  */
 import type { OverageChargeStatus, Prisma } from "@prisma/client";
 
@@ -29,7 +28,7 @@ import type { OverageChargeStatus, Prisma } from "@prisma/client";
 // WHERE so an illegal transition (e.g. re-charging a REVERSED event, or
 // downgrading a CHARGED one) simply matches zero rows — the guard IS the filter.
 const ALLOWED_FROM: Record<OverageChargeStatus, OverageChargeStatus[]> = {
-  // member retry after an abandoned side-charge; ACCRUED returns when its invoice is voided for re-billing
+  // member retry after an abandoned side-charge; ACCRUED returns when its draft is cancelled or its invoice voided for re-billing
   PENDING: ["FAILED", "ACCRUED"],
   ACCRUED: ["PENDING"], // CHARGE_ORG rolled onto an issued invoice
   CHARGED: ["PENDING", "ACCRUED", "FAILED"], // money collected (member webhook / invoice paid); FAILED→CHARGED recovers a charge the abandoned-sweep wrongly FAILed while its capture webhook was stuck (#785)
@@ -39,7 +38,6 @@ const ALLOWED_FROM: Record<OverageChargeStatus, OverageChargeStatus[]> = {
   // the uncollected path (reverseBookingUtilization) narrows to non-CHARGED; the
   // credit-back path (refund cascade) narrows to CHARGED + stamps reversedAt.
   REVERSED: ["PENDING", "ACCRUED", "FAILED", "CHARGED"],
-  BLOCKED: [], // set at creation only
 };
 
 /**

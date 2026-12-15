@@ -6,6 +6,7 @@
 
 import * as Sentry from "@sentry/core";
 import type { SeverityLevel } from "@sentry/core";
+import { isCallersMalformedIdNow } from "@/lib/observability/caller-request";
 import { isExpectedError } from "@/lib/observability/expected";
 import {
   isDeadlock,
@@ -42,27 +43,6 @@ export interface ReportOpts {
   contexts?: Record<string, Record<string, unknown>>;
   /** Stable grouping key; a run-level aggregate must not split per id. */
   fingerprint?: string[];
-}
-
-type AfterCapture = () => unknown;
-
-let afterCapture: AfterCapture | null = null;
-
-/**
- * Installed by the server runtime on a serverless host (Netlify), where a
- * captured event must be flushed before the instance freezes. Runs after
- * every capture here; this module stays importable from client code.
- */
-export function setAfterCapture(hook: AfterCapture | null): void {
-  afterCapture = hook;
-}
-
-function runAfterCapture(): void {
-  try {
-    void afterCapture?.();
-  } catch {
-    // Delivery is best effort; a capture never throws.
-  }
 }
 
 function buildSentryCaptureContext(opts: ReportOpts) {
@@ -249,12 +229,35 @@ function safeJsonStringify(payload: Record<string, unknown>): string {
   }
 }
 
+// Fault captures by error object. An expected capture is not recorded: at info
+// it never reaches Sentry, so a later caller that judges it a fault still reports.
+const reportedFaults = new WeakMap<object, string>();
+
+/** The event id an error, or one it wraps as `cause` or `originalError`, was already reported under. */
+function reportedFaultId(error: unknown): string | undefined {
+  let current: unknown = error;
+  for (
+    let depth = 0;
+    depth < 5 && current && typeof current === "object";
+    depth++
+  ) {
+    const id = reportedFaults.get(current);
+    if (id) return id;
+    const link = current as { cause?: unknown; originalError?: unknown };
+    current = link.cause ?? link.originalError;
+  }
+  return undefined;
+}
+
 /**
  * Report a caught fault or modelled outcome. Normalises non-Error throws and
  * returns the Sentry event ID (empty string if mocked/suppressed) so API
  * responses and UI error boundaries can surface a correlation reference.
  */
 export function reportSentryError(error: unknown, opts: ReportOpts): string {
+  // A fault is reported once: a rethrown or wrapped error answers with its first event id.
+  const prior = reportedFaultId(error);
+  if (prior) return prior;
   const normalised = normaliseError(error);
   const context = buildSentryCaptureContext(opts);
   const pgTags = extractPgErrorTags(error);
@@ -262,7 +265,12 @@ export function reportSentryError(error: unknown, opts: ReportOpts): string {
     Object.keys(pgTags).length > 0
       ? { ...pgTags, ...context.tags }
       : context.tags;
-  if (!opts.expected && !isExpectedError(error) && opts.level !== "info") {
+  if (
+    !opts.expected &&
+    !isExpectedError(error) &&
+    !isCallersMalformedIdNow(error) &&
+    opts.level !== "info"
+  ) {
     console.error(
       safeJsonStringify({
         event: "observability.fault",
@@ -283,12 +291,29 @@ export function reportSentryError(error: unknown, opts: ReportOpts): string {
     tags,
     extra: { ...(opts.extra ?? {}), thrown: error },
   });
-  runAfterCapture();
-  return typeof eventId === "string" ? eventId : "";
+  const id = typeof eventId === "string" ? eventId : "";
+  if (id && !opts.expected && error && typeof error === "object") {
+    reportedFaults.set(error, id);
+  }
+  return id;
+}
+
+/** Records `error` as the same fault as an event already sent, so reporting it again sends nothing. */
+export function noteReportedFault(error: object, eventId: string): void {
+  reportedFaults.set(error, eventId);
 }
 
 /** Sibling of `reportSentryError` for sites with no exception object to attach — idempotency short-circuits, race-losses, malformed-input rejections. */
 export function reportSentryMessage(message: string, opts: ReportOpts): string {
+  return captureReportMessage(message, opts);
+}
+
+/** Captures `message`, under `eventId` when given so a retried send keeps one identity. */
+function captureReportMessage(
+  message: string,
+  opts: ReportOpts,
+  eventId?: string,
+): string {
   const context = buildSentryCaptureContext(opts);
   if (!opts.expected && (opts.level === "error" || opts.level === "fatal")) {
     console.error(
@@ -305,7 +330,85 @@ export function reportSentryMessage(message: string, opts: ReportOpts): string {
       }),
     );
   }
-  const eventId = Sentry.captureMessage(message, context);
-  runAfterCapture();
-  return typeof eventId === "string" ? eventId : "";
+  const id = eventId
+    ? Sentry.getCurrentScope().captureMessage(message, context.level, {
+        captureContext: context,
+        event_id: eventId,
+      })
+    : Sentry.captureMessage(message, context);
+  return typeof id === "string" ? id : "";
+}
+
+/**
+ * What became of a send: Sentry's transport answered 2xx (`accepted`) or
+ * answered otherwise or dropped it (`refused`), or no answer came in time
+ * (`uncertain`: the upload may still land).
+ */
+export type SentryDelivery = "accepted" | "refused" | "uncertain";
+
+/**
+ * {@link reportSentryMessage} under the caller's stable `eventId`, waiting up
+ * to `timeoutMs` for the transport's answer. After an `uncertain` answer it
+ * keeps listening for `lateWindowMs` and calls `onLateAccept` on a late 2xx.
+ * A disabled client is `refused`: nothing can deliver.
+ */
+export async function reportSentryMessageDelivered(
+  message: string,
+  opts: ReportOpts,
+  delivery: {
+    eventId: string;
+    timeoutMs: number;
+    lateWindowMs: number;
+    onLateAccept: () => void;
+  },
+): Promise<SentryDelivery> {
+  const client = Sentry.getClient();
+  if (!client?.getDsn() || client.getOptions().enabled === false) {
+    reportSentryMessage(message, opts);
+    return "refused";
+  }
+  const { eventId } = delivery;
+  let answer: ((status: number | undefined) => void) | undefined;
+  let late = false;
+  let lateTimer: ReturnType<typeof setTimeout> | undefined;
+  const off = client.on("afterSendEvent", (event, response) => {
+    if (event.event_id !== eventId) return;
+    const status = response.statusCode;
+    if (!late) {
+      answer?.(status);
+      return;
+    }
+    stop();
+    if (status !== undefined && status >= 200 && status < 300) {
+      delivery.onLateAccept();
+    }
+  });
+  function stop() {
+    clearTimeout(lateTimer);
+    off();
+  }
+  const answered = new Promise<number | undefined | "timeout">((resolve) => {
+    answer = resolve;
+    setTimeout(() => {
+      // Set before resolving, so an answer landing in between counts as late.
+      late = true;
+      resolve("timeout");
+    }, delivery.timeoutMs).unref();
+  });
+  try {
+    captureReportMessage(message, opts, eventId);
+  } catch (error) {
+    stop();
+    throw error;
+  }
+  const status = await answered;
+  if (status === "timeout") {
+    lateTimer = setTimeout(stop, delivery.lateWindowMs);
+    lateTimer.unref();
+    return "uncertain";
+  }
+  stop();
+  return status !== undefined && status >= 200 && status < 300
+    ? "accepted"
+    : "refused";
 }

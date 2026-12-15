@@ -71,7 +71,7 @@ function checkConsultantMinutes() {
 
   for (const profileId of CONSULTANT_PROFILE_IDS) {
     const res = get(
-      `/api/slots/appointments?consultantProfileId=${profileId}&startDate=${encodeURIComponent(startDate)}&endDate=${encodeURIComponent(endDate)}`,
+      `/api/slots/appointments?expertProfileId=${profileId}&startDate=${encodeURIComponent(startDate)}&endDate=${encodeURIComponent(endDate)}`,
       { cookie: VERIFY_COOKIE, tag: "verify_slots" },
     );
     const ok = check(res, {

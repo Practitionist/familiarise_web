@@ -11,16 +11,18 @@ type Row = Record<string, unknown>;
 
 const runTx = jest.fn();
 const db = {
-  consultantEarnings: {
+  platformPayoutConfig: { findUnique: async () => OPEN_CONTROLS_ROW },
+  expertProfile: { findUnique: async () => ({ payoutsPausedAt: null }) },
+  expertEarnings: {
     groupBy: jest.fn(),
     updateMany: jest.fn(),
     findMany: jest.fn(),
   },
-  consultantPayout: {
+  expertPayout: {
     findFirst: jest.fn(),
     updateMany: jest.fn(),
     findUniqueOrThrow: jest.fn(),
-    aggregate: jest.fn(async () => ({ _sum: { amount: 0 } })),
+    aggregate: jest.fn(async () => ({ _sum: { amountPaise: 0 } })),
     update: jest.fn(async () => ({})),
   },
   payoutAccount: { findFirst: jest.fn() },
@@ -29,6 +31,13 @@ const db = {
   $transaction: runTx,
 };
 runTx.mockImplementation(async (fn: (tx: unknown) => unknown) => fn(db));
+jest.mock("../../lib/payments/payouts/payout-controls", () =>
+  jest.requireActual("../fixtures/payout-locks-open").payoutLocksOpen(),
+);
+jest.mock("@/lib/payments/payouts/clawback-notifications", () => ({
+  stageClawbackNotice: jest.fn(),
+  stageRaisedClawback: jest.fn(),
+}));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
@@ -91,6 +100,7 @@ jest.mock(
   { virtual: true },
 );
 
+import { OPEN_CONTROLS_ROW } from "../fixtures/payout-controls-open";
 import {
   createPayoutBatch,
   handlePayoutWebhook,
@@ -108,9 +118,9 @@ beforeEach(() => {
 });
 
 it("FIN-18: a consultant whose mint throws is reported once and the batch moves on", async () => {
-  db.consultantEarnings.groupBy.mockResolvedValue([
-    { consultantProfileId: "cp_a" },
-    { consultantProfileId: "cp_b" },
+  db.expertEarnings.groupBy.mockResolvedValue([
+    { expertProfileId: "cp_a" },
+    { expertProfileId: "cp_b" },
   ]);
   db.payoutAccount.findFirst
     .mockRejectedValueOnce(new Error("boom"))
@@ -129,38 +139,38 @@ it("FIN-18: a consultant whose mint throws is reported once and the batch moves 
 describe("FIN-17: payout.processed after the payout was failed locally", () => {
   const failed = {
     id: "po_1",
-    consultantProfileId: "cp_1",
-    amount: 100_000,
+    expertProfileId: "cp_1",
+    amountPaise: 100_000,
     currency: "INR",
     method: "BANK_TRANSFER",
     status: "FAILED",
-    tdsDeducted: 0,
+    tdsAmountPaise: 0,
     tdsCreditPaise: 0,
     tdsRateAppliedBps: null,
     earnings: [],
   };
   const earning = (id: string, share: number) => ({
     id,
-    consultantSharePaise: share,
-    refundedShareAmount: 0,
+    expertSharePaise: share,
+    refundedSharePaise: 0,
   });
 
   function arrange(stillAttached: Row[]) {
-    db.consultantPayout.findFirst.mockResolvedValue(failed);
-    db.consultantPayout.updateMany.mockImplementation(
+    db.expertPayout.findFirst.mockResolvedValue(failed);
+    db.expertPayout.updateMany.mockImplementation(
       async ({ where }: { where: { status: unknown } }) => ({
         count: where.status === "FAILED" ? 1 : 0,
       }),
     );
-    db.consultantEarnings.updateMany.mockResolvedValue({
+    db.expertEarnings.updateMany.mockResolvedValue({
       count: stillAttached.length,
     });
-    db.consultantPayout.findUniqueOrThrow.mockResolvedValue({
+    db.expertPayout.findUniqueOrThrow.mockResolvedValue({
       ...failed,
       status: "COMPLETED",
       earnings: stillAttached,
     });
-    db.consultantEarnings.findMany.mockResolvedValue(stillAttached);
+    db.expertEarnings.findMany.mockResolvedValue(stillAttached);
   }
 
   it("re-attaches the earnings still READY and claws back nothing", async () => {
@@ -168,7 +178,7 @@ describe("FIN-17: payout.processed after the payout was failed locally", () => {
 
     await handlePayoutWebhook("RAZORPAY", "pout_1", "COMPLETED");
 
-    expect(db.consultantEarnings.updateMany).toHaveBeenCalledWith({
+    expect(db.expertEarnings.updateMany).toHaveBeenCalledWith({
       where: { releasedFromPayoutId: "po_1", status: "READY", payoutId: null },
       data: { payoutId: "po_1", status: "BATCHED" },
     });
@@ -204,7 +214,7 @@ describe("FIN-26: a reversed payout voids only the unrecovered part of its clawb
   const account = (kind: string) => ({
     kind,
     organizationId: null,
-    consultantProfileId: "cp_1",
+    expertProfileId: "cp_1",
   });
   const raised = {
     id: "tx_claw",
@@ -214,12 +224,12 @@ describe("FIN-26: a reversed payout voids only the unrecovered part of its clawb
       {
         direction: "DEBIT",
         amountPaise: 40_000,
-        account: account("CONSULTANT_RECEIVABLE"),
+        account: account("EXPERT_RECEIVABLE"),
       },
       {
         direction: "CREDIT",
         amountPaise: 40_000,
-        account: account("CONSULTANT_PAYABLE"),
+        account: account("EXPERT_PAYABLE"),
       },
     ],
   };
@@ -231,7 +241,7 @@ describe("FIN-26: a reversed payout voids only the unrecovered part of its clawb
     ]);
     return voidClawbacksRaisedOnPayout(db as never, {
       payoutId: "po_0",
-      consultantProfileId: "cp_1",
+      expertProfileId: "cp_1",
     });
   };
 
@@ -291,8 +301,6 @@ it("F4: a frozen or cooling-off default account is not payable", () => {
     isIndianResident: true,
     readyAmount: 100_000,
     minimumAmount: 50_000,
-    outstandingClawbackPaise: 0,
-    clawbackPausePaise: 1_000_000,
     now: new Date("2026-10-20T00:00:00Z"),
   };
   expect(
@@ -300,14 +308,19 @@ it("F4: a frozen or cooling-off default account is not payable", () => {
       ...gate,
       defaultAccount: {
         isVerified: true,
-        payoutsAllowedAfter: new Date("2026-10-21T00:00:00Z"),
+        nameCheck: "MATCHED",
+        payoutsAllowedFromAt: new Date("2026-10-21T00:00:00Z"),
       },
     }),
   ).toBe("PAYOUT_ACCOUNT_COOLING_OFF");
   expect(
     payoutEligibilityReason({
       ...gate,
-      defaultAccount: { isVerified: true, payoutsFrozenAt: gate.now },
+      defaultAccount: {
+        isVerified: true,
+        nameCheck: "MATCHED",
+        payoutsFrozenAt: gate.now,
+      },
     }),
   ).toBe("PAYOUT_ACCOUNT_FROZEN");
 });

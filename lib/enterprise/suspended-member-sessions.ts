@@ -2,7 +2,10 @@ import type { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 
 import prisma from "@/lib/prisma";
-import { liveParticipant } from "@/lib/booking/participants";
+import {
+  liveParticipant,
+  NOT_COLLABORATOR_ROW,
+} from "@/lib/booking/participants";
 
 /**
  * #1527 decision 6 — a suspended member keeps the sessions already booked, so
@@ -14,13 +17,21 @@ export function suspendedMemberAttendeeWhere(
   orgId: string,
 ): Prisma.AppointmentWhereInput {
   const suspendedHere = {
-    memberships: { some: { organizationId: orgId, status: "SUSPENDED" } },
+    orgMemberships: { some: { organizationId: orgId, status: "SUSPENDED" } },
   } satisfies Prisma.UserWhereInput;
   return {
     OR: [
       { consultation: { requestedBy: { user: suspendedHere } } },
-      { subscription: { requestedBy: { user: suspendedHere } } },
-      { participants: { some: { ...liveParticipant(), user: suspendedHere } } },
+      { mentorship: { requestedBy: { user: suspendedHere } } },
+      {
+        participants: {
+          some: {
+            ...liveParticipant(),
+            ...NOT_COLLABORATOR_ROW,
+            user: suspendedHere,
+          },
+        },
+      },
     ],
   };
 }
@@ -64,7 +75,7 @@ export async function isSuspendedInFundingOrg(
   organizationId: string | null | undefined,
 ): Promise<boolean> {
   if (!organizationId) return false;
-  const membership = await prisma.membership.findUnique({
+  const membership = await prisma.orgMembership.findUnique({
     where: { userId_organizationId: { userId, organizationId } },
     select: { status: true },
   });

@@ -13,9 +13,23 @@ import {
   resendErrorText,
   terminalSendReason,
 } from "./classify";
+import {
+  deliveryColumns,
+  emailPolicyRefusal,
+  EmailPolicyRefusedError,
+  type EmailDeliveryPolicy,
+} from "./delivery-policy";
 import { idempotencyKeyFor } from "./idempotency";
+import { RENDER_FAILED } from "./replay-policy";
+import { stampFirstAttempt, UNSETTLED } from "@/lib/retry/provider-window";
 import { EmailRecipientCappedError, overRecipientCap } from "./recipient-cap";
-import { EmailSuppressedError, findSuppression } from "./suppression";
+import {
+  EmailSuppressedError,
+  findSuppressed,
+  findSuppression,
+  normaliseEmail,
+  type SuppressionReader,
+} from "./suppression";
 import {
   EmailHeldError,
   HELD_PRE_LAUNCH,
@@ -36,6 +50,8 @@ export interface RenderedEmail {
   // #1653 — List-Unsubscribe and friends. Sent inline only: the row does not
   // persist them, so the relay's resend of a staged row carries none.
   headers?: Record<string, string>;
+  /** Stored on the row and rechecked before every send; never sent to Resend. */
+  deliveryPolicy?: EmailDeliveryPolicy;
 }
 
 export type DeliverResult =
@@ -63,8 +79,8 @@ export interface StagedEmail {
 
 export interface StageOptions {
   /** Stage inside the caller's transaction so a rollback takes the row too. */
-  tx?: Pick<Tx, "failedEmail" | "emailSuppression">;
-  /** `payment:<id>`, `user:<id>`, `waitlist:<email>`, `contact:<email>`. */
+  tx?: Pick<Tx, "emailOutbox" | "emailSuppression">;
+  /** `payment:<id>`, `user:<id>`, `newsletter:<email>`, `contact:<email>`. */
   entityRef?: string;
 }
 
@@ -144,7 +160,7 @@ function reportSendFailure(
 
 /**
  * #474 — single persistence point for a failed Resend send. The message lands
- * in `FailedEmail` (PENDING, retry-now) for the worker to replay. Best-effort:
+ * in `EmailOutbox` (PENDING, retry-now) for the worker to replay. Best-effort:
  * a failure here must not break the sender's non-throwing contract.
  */
 export async function recordFailedEmail(
@@ -157,13 +173,14 @@ export async function recordFailedEmail(
   reportSendFailure(errObj, emailType);
 
   try {
-    await prisma.failedEmail.create({
+    await prisma.emailOutbox.create({
       data: {
         recipient: message.to,
         fromAddress: message.from,
         replyTo: message.replyTo ?? null,
         subject: message.subject,
         ...storedBodies(message, emailType),
+        ...deliveryColumns(message.deliveryPolicy),
         emailType,
         status: "PENDING",
         // Retry-now: the worker's first pass picks it up; backoff only kicks
@@ -180,7 +197,7 @@ export async function recordFailedEmail(
 }
 
 /**
- * #1654 — phase one: write the rendered message as a PENDING `FailedEmail`
+ * Phase one: write the rendered message as a PENDING `EmailOutbox`
  * row BEFORE any send, so the email exists the moment the business change
  * commits. Inside a caller's transaction a failure propagates (the row and
  * the business write roll back together); outside one it is reported and
@@ -193,42 +210,17 @@ export async function stage(
 ): Promise<StagedEmail | null> {
   const payload = withReplyTo(message);
   const db = opts.tx ?? prisma;
-  const heldDomain = heldRecipientDomain(recipientsOf(payload));
   const write = async (): Promise<StagedEmail> => {
-    let refusal: string | null = null;
-    let suppressed: EmailSuppressionReason | undefined;
-    if (heldDomain) {
-      logHeld(emailType, heldDomain);
-      refusal = HELD_PRE_LAUNCH;
-    } else {
-      suppressed = (await findSuppression(payload.to, db))?.reason;
-      if (suppressed) {
-        console.warn(
-          `[email] ${emailType} not sent: recipient is suppressed (${suppressed})`,
-        );
-        refusal = `suppressed:${suppressed}`;
-      }
-    }
-    const row = await db.failedEmail.create({
-      data: {
-        recipient: payload.to,
-        fromAddress: payload.from,
-        replyTo: payload.replyTo ?? null,
-        subject: payload.subject,
-        ...storedBodies(payload, emailType),
-        emailType,
-        status: refusal ? "DEAD_LETTER" : "PENDING",
-        nextRetryAt: new Date(Date.now() + 60_000),
-        lastError: refusal,
-        entityRef: opts.entityRef ?? null,
-      },
+    const heldDomain = heldRecipientDomain(recipientsOf(payload));
+    const suppressed = heldDomain
+      ? undefined
+      : (await findSuppression(payload.to, db))?.reason;
+    const verdict = stagingVerdict(emailType, heldDomain, suppressed);
+    const row = await db.emailOutbox.create({
+      data: stagedRowData(payload, emailType, verdict, opts.entityRef),
       select: { id: true },
     });
-    const idempotencyKey = idempotencyKeyFor(payload, emailType, row.id);
-    if (heldDomain) return { id: row.id, idempotencyKey, held: true };
-    return suppressed
-      ? { id: row.id, idempotencyKey, suppressed }
-      : { id: row.id, idempotencyKey };
+    return stagedEmailOf(row.id, payload, emailType, verdict);
   };
   if (opts.tx) return write();
   try {
@@ -245,6 +237,163 @@ export async function stage(
   }
 }
 
+/** Why a staged row is born DEAD_LETTER instead of PENDING: a pre-launch hold or a suppression. */
+export interface StagingVerdict {
+  held: boolean;
+  suppressed?: EmailSuppressionReason;
+}
+
+/** A message with its verdict, read before the transaction that stages it. */
+export interface ScreenedEmail {
+  message: RenderedEmail;
+  verdict: StagingVerdict;
+}
+
+function stagingVerdict(
+  emailType: string,
+  heldDomain: string | null,
+  suppressed: EmailSuppressionReason | undefined,
+): StagingVerdict {
+  if (heldDomain) {
+    logHeld(emailType, heldDomain);
+    return { held: true };
+  }
+  if (suppressed) {
+    console.warn(
+      `[email] ${emailType} not sent: recipient is suppressed (${suppressed})`,
+    );
+    return { held: false, suppressed };
+  }
+  return { held: false };
+}
+
+function stagedRowData(
+  payload: RenderedEmail,
+  emailType: string,
+  verdict: StagingVerdict,
+  entityRef: string | undefined,
+) {
+  const refusal = verdict.held
+    ? HELD_PRE_LAUNCH
+    : verdict.suppressed
+      ? `suppressed:${verdict.suppressed}`
+      : null;
+  return {
+    recipient: payload.to,
+    fromAddress: payload.from,
+    replyTo: payload.replyTo ?? null,
+    subject: payload.subject,
+    ...storedBodies(payload, emailType),
+    ...deliveryColumns(payload.deliveryPolicy),
+    emailType,
+    status: refusal ? ("DEAD_LETTER" as const) : ("PENDING" as const),
+    nextRetryAt: new Date(Date.now() + 60_000),
+    lastError: refusal,
+    entityRef: entityRef ?? null,
+  };
+}
+
+function stagedEmailOf(
+  id: string,
+  payload: RenderedEmail,
+  emailType: string,
+  verdict: StagingVerdict,
+): StagedEmail {
+  const idempotencyKey = idempotencyKeyFor(payload, emailType, id);
+  if (verdict.held) return { id, idempotencyKey, held: true };
+  return verdict.suppressed
+    ? { id, idempotencyKey, suppressed: verdict.suppressed }
+    : { id, idempotencyKey };
+}
+
+/** {@link stage}'s hold and suppression verdicts for `messages`, in one read. */
+export async function screenForStaging(
+  messages: RenderedEmail[],
+  emailType: string,
+  db?: SuppressionReader,
+): Promise<ScreenedEmail[]> {
+  const payloads = messages.map(withReplyTo);
+  const heldDomains = payloads.map((payload) =>
+    heldRecipientDomain(recipientsOf(payload)),
+  );
+  const suppressed = await findSuppressed(
+    payloads.filter((_, i) => !heldDomains[i]).map((payload) => payload.to),
+    db,
+  );
+  return payloads.map((payload, i) => ({
+    message: messages[i],
+    verdict: stagingVerdict(
+      emailType,
+      heldDomains[i],
+      heldDomains[i] ? undefined : suppressed.get(normaliseEmail(payload.to)),
+    ),
+  }));
+}
+
+/** Stages screened messages inside `tx` in one insert, in their order. */
+export async function stageScreened(
+  tx: Pick<Tx, "emailOutbox">,
+  screened: ScreenedEmail[],
+  emailType: string,
+  entityRef: string,
+): Promise<StagedEmail[]> {
+  if (screened.length === 0) return [];
+  const payloads = screened.map(({ message }) => withReplyTo(message));
+  const rows = await tx.emailOutbox.createManyAndReturn({
+    data: payloads.map((payload, i) =>
+      stagedRowData(payload, emailType, screened[i].verdict, entityRef),
+    ),
+    select: { id: true, recipient: true },
+  });
+  // Rows are matched back by recipient; one address's rows keep insert order.
+  const idsByRecipient = new Map<string, string[]>();
+  for (const row of rows) {
+    idsByRecipient.set(row.recipient, [
+      ...(idsByRecipient.get(row.recipient) ?? []),
+      row.id,
+    ]);
+  }
+  return payloads.map((payload, i) => {
+    const id = idsByRecipient.get(payload.to)?.shift();
+    if (!id) throw new Error(`[email] ${emailType} staged row missing`);
+    return stagedEmailOf(id, payload, emailType, screened[i].verdict);
+  });
+}
+
+/** The recipient of a message whose template threw before it could be staged. */
+export interface UnrenderedEmail {
+  from: string;
+  to: string;
+  deliveryPolicy?: EmailDeliveryPolicy;
+}
+
+/**
+ * Records, inside `tx`, a required message that failed to render: a body-less
+ * `DEAD_LETTER` row that Needs attention lists and replay refuses.
+ */
+export async function stageRenderFailure(
+  tx: Pick<Tx, "emailOutbox">,
+  unrendered: UnrenderedEmail,
+  emailType: string,
+  entityRef: string | null,
+): Promise<void> {
+  await tx.emailOutbox.create({
+    data: {
+      recipient: unrendered.to,
+      fromAddress: unrendered.from,
+      subject: `Not rendered: ${emailType}`,
+      htmlBody: "",
+      textBody: null,
+      ...deliveryColumns(unrendered.deliveryPolicy),
+      emailType,
+      status: "DEAD_LETTER",
+      lastError: RENDER_FAILED,
+      entityRef,
+    },
+    select: { id: true },
+  });
+}
+
 // AbortSignal.timeout rejects with a DOMException named TimeoutError; a
 // caller-supplied signal aborts with AbortError. Either way: not a failure.
 // Duck-typed on `name`: a DOMException is not `instanceof Error` in every realm.
@@ -256,18 +405,68 @@ function isAbort(error: unknown): boolean {
   return name === "AbortError" || name === "TimeoutError";
 }
 
-// Best-effort row update: the send outcome is already decided, and the relay
-// re-reads the row, so losing this write costs a duplicate Resend dedupes.
+// Best-effort and conditional: a row the relay already settled is left alone,
+// and a lost write only costs a duplicate that Resend's key dedupes.
 async function settleRow(
   staged: StagedEmail,
   emailType: string,
-  data: Prisma.FailedEmailUpdateInput,
+  data: Prisma.EmailOutboxUpdateManyMutationInput,
 ): Promise<void> {
   try {
-    await prisma.failedEmail.update({ where: { id: staged.id }, data });
+    await prisma.emailOutbox.updateMany({
+      where: { id: staged.id, status: UNSETTLED },
+      data,
+    });
   } catch (updateError) {
     console.error(`[email] ${emailType} row update failed:`, updateError);
   }
+}
+
+/**
+ * Rereads the account policy and suppression just before a send; null means
+ * send. A refusal dead-letters the row; a failed read leaves it pending (no
+ * send) for the relay, which runs the same recheck.
+ */
+async function recheckRecipient(
+  staged: StagedEmail | null,
+  payload: RenderedEmail,
+  emailType: string,
+): Promise<DeliverResult | null> {
+  let refusal: EmailPolicyRefusedError | EmailSuppressedError | null = null;
+  try {
+    const policy = await emailPolicyRefusal(
+      payload.deliveryPolicy ?? null,
+      payload.to,
+      prisma,
+    );
+    if (policy) {
+      refusal = new EmailPolicyRefusedError(policy);
+    } else {
+      const suppression = await findSuppression(payload.to, prisma);
+      if (suppression) refusal = new EmailSuppressedError(suppression.reason);
+    }
+  } catch (readError) {
+    console.error(`[email] ${emailType} recipient recheck failed:`, readError);
+    if (!staged) {
+      await recordFailedEmail(payload, emailType, readError);
+      return { success: false, error: readError, staged: false };
+    }
+    const reason =
+      readError instanceof Error ? readError.message : String(readError);
+    await settleRow(staged, emailType, {
+      lastError: `recipient recheck failed: ${reason}`,
+    });
+    return { success: false, error: readError, staged: true };
+  }
+  if (!refusal) return null;
+  console.warn(`[email] ${emailType} not sent: ${refusal.message}`);
+  if (staged) {
+    await settleRow(staged, emailType, {
+      status: "DEAD_LETTER",
+      lastError: refusal.message,
+    });
+  }
+  return { success: false, error: refusal, staged: staged !== null };
 }
 
 /**
@@ -306,6 +505,9 @@ export async function attempt(
     };
   }
   const payload = withReplyTo(message);
+  const refused = await recheckRecipient(staged, payload, emailType);
+  if (refused) return refused;
+  const { deliveryPolicy: _policy, ...wirePayload } = payload;
   const idempotencyKey =
     staged?.idempotencyKey ?? idempotencyKeyFor(payload, emailType);
   // Created here, not inline, so a send the SDK swallowed into a generic
@@ -314,10 +516,14 @@ export async function attempt(
   try {
     const client = getResendClient();
     if (!client) throw new EmailNotConfiguredError();
+    // Inline attempts follow staging in the same request, so no window check here.
+    if (staged) {
+      await stampFirstAttempt(prisma.emailOutbox, staged.id, new Date());
+    }
 
     // #1654 — the SDK's post() spreads these options into fetch, so the signal
     // really aborts a slow call; its option type just does not declare it.
-    const data = await client.emails.send(payload, {
+    const data = await client.emails.send(wirePayload, {
       idempotencyKey,
       signal,
     } as CreateEmailRequestOptions);

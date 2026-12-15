@@ -24,19 +24,68 @@ export function rateLimitMock(): object {
   };
 }
 
-/** Chat access revocation does nothing. */
-export function chatRevocationMock(): object {
+/** The gateway barrel: no order is minted unless a case sets one, and a cancel answers nothing. */
+export function gatewayMock(): object {
   return {
-    revokeEndedBookingChatAccess: jest.fn(async () => undefined),
-    revokeEndedEventChatAccess: jest.fn(async () => undefined),
+    __esModule: true,
+    createPaymentIntent: jest.fn(),
+    cancelPaymentIntent: jest.fn(async () => undefined),
   };
 }
 
-/** Staged notifications are never flushed. */
+/** Chat access revocation does nothing. */
+export function chatRevocationMock(): object {
+  return {
+    revokeEndedSeatAccess: jest.fn(async () => undefined),
+    persistSeatRevocation: jest.fn(async () => undefined),
+    persistSeatRevocationInTx: jest.fn(async () => null),
+    // A due revocation another suite left in the shared database is drained as done.
+    redriveAccessRevocation: jest.fn(async () => null),
+  };
+}
+
+/** Staged notifications are staged for real and never flushed. */
 export function noFlushMock(): object {
   return {
     __esModule: true,
     flushNotificationsAfter: jest.fn(async () => undefined),
+    stageNowAttemptAfter: jest.fn(
+      async (_label: string, stage: () => Promise<unknown>) => {
+        await stage();
+      },
+    ),
+  };
+}
+
+/** The gateway reads a discovery suite answers: one payment, and a page of each list. */
+export const gatewayReads = {
+  fetchPayment: jest.fn(),
+  listRefunds: jest.fn(),
+  fetchRefund: jest.fn(),
+  listDisputes: jest.fn(),
+};
+
+/** The Razorpay core with a client that only reads a payment, the refund list from `gatewayReads`, and no breaker. */
+export function razorpayCoreMock(): object {
+  return {
+    ...jest.requireActual("../../../lib/payments/core/razorpay"),
+    listRazorpayRefundsCreatedBetween: (...a: unknown[]) =>
+      gatewayReads.listRefunds(...a),
+    fetchRazorpayRefundEntity: (...a: unknown[]) =>
+      gatewayReads.fetchRefund(...a),
+    getRazorpayClient: () => ({
+      payments: { fetch: (...a: unknown[]) => gatewayReads.fetchPayment(...a) },
+    }),
+    withRazorpaySdkTimeout: (_op: string, call: () => Promise<unknown>) =>
+      call(),
+  };
+}
+
+/** The dispute client with its list read from `gatewayReads`. */
+export function razorpayDisputesMock(): object {
+  return {
+    ...jest.requireActual("../../../lib/payments/core/razorpay-disputes"),
+    listRazorpayDisputes: (...a: unknown[]) => gatewayReads.listDisputes(...a),
   };
 }
 
@@ -44,3 +93,165 @@ export function noFlushMock(): object {
 export const refundDoor = jest.requireMock(
   "../../../lib/payments/operations/booking-refund",
 ) as { refundBookingPayment: jest.Mock };
+
+/** The back-office admin an Ops door suite acts as; a suite seeds the user and sets `id`. */
+export const opsAdmin = { id: "" };
+
+/** Back-office auth answers `opsAdmin`, freshly signed in, so step-up passes. */
+export function opsAdminAuthMock(): object {
+  return {
+    ...jest.requireActual("../../../lib/auth-helpers"),
+    requireBackofficeSurface: async () => ({
+      session: {
+        user: { id: opsAdmin.id, role: "ADMIN" },
+        session: { createdAt: new Date() },
+      },
+    }),
+  };
+}
+
+/** No money-ops budget is spent. */
+export function moneyBudgetMock(): object {
+  return {
+    __esModule: true,
+    assertMoneyOpsBudget: jest.fn(async () => undefined),
+  };
+}
+
+/** The gateway barrel for a checkout: every order gets a fresh id, and a cancel answers nothing. */
+export function orderGatewayMock(): object {
+  return {
+    __esModule: true,
+    createPaymentIntent: jest.fn(async () => ({
+      id: `order_${globalThis.crypto.randomUUID()}`,
+      client_secret: null,
+    })),
+    cancelPaymentIntent: jest.fn(async () => undefined),
+  };
+}
+
+/** Every consent check passes. */
+export function consentGrantedMock(): object {
+  return { __esModule: true, checkConsent: jest.fn(async () => true) };
+}
+
+/** Emails render to a fixed body, so staging never loads the templates. */
+export function renderedEmailMock(): object {
+  return {
+    __esModule: true,
+    renderEmail: async () => ({ html: "<p>rendered</p>", text: "rendered" }),
+  };
+}
+
+/** Holds the checkout at its last read before the seat write until `release` resolves; pricing's earlier reads are `skip`ped. */
+export const priorSeatRead = {
+  skip: 0,
+  release: null as null | (() => Promise<void>),
+};
+
+/** The checkout's seat reads, with {@link priorSeatRead} gating the prior-seat read. */
+export function priorSeatReadMock(): object {
+  const actual = jest.requireActual("../../../lib/payments/checkout/seats");
+  return {
+    ...actual,
+    findPriorSeatPayment: async (...args: unknown[]) => {
+      const prior = await actual.findPriorSeatPayment(...args);
+      if (priorSeatRead.skip > 0) {
+        priorSeatRead.skip -= 1;
+        return prior;
+      }
+      const release = priorSeatRead.release;
+      priorSeatRead.release = null;
+      await release?.();
+      return prior;
+    },
+  };
+}
+
+/** A one-shot hook run between a route's first reads and its transaction, standing in for a request that commits first. */
+export const nextTransactionHook = {
+  current: null as null | (() => Promise<void>),
+};
+
+/** `withSerializableRetry` that first runs and clears `nextTransactionHook`. */
+export function serializableRetryWithHookMock(): object {
+  const actual = jest.requireActual<
+    typeof import("../../../lib/db/serializable-retry")
+  >("../../../lib/db/serializable-retry");
+  return {
+    ...actual,
+    withSerializableRetry: async <T>(
+      fn: () => Promise<T>,
+      maxRetries?: number,
+    ) => {
+      const hook = nextTransactionHook.current;
+      nextTransactionHook.current = null;
+      if (hook) await hook();
+      return actual.withSerializableRetry(fn, maxRetries);
+    },
+  };
+}
+
+/** The checkout commit's payment rows in write order; with `conflictFirst`, the first loses a write conflict after it lands. */
+export const commitWrites = { written: [] as string[], conflictFirst: false };
+
+/** `commit/payment-row` recording into `commitWrites`, the first write answering P2034 when `conflictFirst` is set. */
+export function conflictingPaymentRowMock(): object {
+  const actual = jest.requireActual(
+    "../../../lib/payments/checkout/commit/payment-row",
+  );
+  return {
+    ...actual,
+    writeCheckoutPayment: async (...args: unknown[]) => {
+      const row = await actual.writeCheckoutPayment(...args);
+      commitWrites.written.push(row.id);
+      if (commitWrites.conflictFirst && commitWrites.written.length === 1) {
+        const { Prisma } = jest.requireActual("@prisma/client");
+        throw new Prisma.PrismaClientKnownRequestError(
+          "serialization failure",
+          {
+            code: "P2034",
+            clientVersion: "test",
+          },
+        );
+      }
+      return row;
+    },
+  };
+}
+
+/** The money doors are open: the maintenance flag lives in Redis, which the database tier does not run. */
+export function moneyDoorsOpenMock(): object {
+  return {
+    ...jest.requireActual("../../../lib/backoffice/maintenance-gate"),
+    assertMoneyDoorsOpen: async () => undefined,
+  };
+}
+
+/** Review surfaces are never purged from the public cache. */
+export function reviewCacheKeptMock(): object {
+  return {
+    ...jest.requireActual("../../../lib/data/public-cache"),
+    purgeReviewSurfaces: jest.fn(),
+  };
+}
+
+/** A job runs without its cron lease. */
+export function cronLockPassThroughMock(): object {
+  return {
+    ...jest.requireActual("../../../lib/cron/with-cron-lock"),
+    withCronLock: (
+      _job: string,
+      _opts: unknown,
+      run: (lease: { signal: AbortSignal }) => Promise<unknown>,
+    ) => run({ signal: new AbortController().signal }),
+  };
+}
+
+/** Chat channels, made after the response, report ensured without calling Stream. */
+export function channelsEnsuredMock(): object {
+  return {
+    __esModule: true,
+    ensureChannelsForAppointment: jest.fn(async () => ({ ensured: true })),
+  };
+}

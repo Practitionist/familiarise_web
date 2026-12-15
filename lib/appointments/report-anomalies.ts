@@ -89,7 +89,7 @@ export interface BookingRowForAnomalies {
     }
   >;
   consultation?: { status: string } | null;
-  subscription?: { status: string } | null;
+  mentorship?: { status: string } | null;
 }
 
 /**
@@ -107,7 +107,7 @@ export function bookingAnomalies(
   const { openRescheduleIds } = opts;
   for (const row of rows) {
     const readable = normalizeOccurrences(row.occurrences, sink);
-    const status = (row.consultation ?? row.subscription)?.status;
+    const status = (row.consultation ?? row.mentorship)?.status;
     if (!openRescheduleIds || openRescheduleIds.has(row.id)) continue;
     if (status !== "APPROVED") continue;
     const gap = sessionGapOf({

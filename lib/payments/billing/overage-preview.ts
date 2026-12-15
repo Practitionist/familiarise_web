@@ -21,7 +21,7 @@ import { sumPaise } from "@/lib/payments/utils/money";
 
 export interface OveragePreviewParams {
   organizationId: string;
-  membershipId: string;
+  orgMembershipId: string;
   coveredPlanType: CoveredPlanType;
   bookingPricePaise: number;
   /** Engagements this booking consumes (1 for CONSULTATION/WEBINAR). */
@@ -63,7 +63,7 @@ const NOT_APPLICABLE: OveragePreviewResult = {
 export async function previewOverageForBooking(
   params: OveragePreviewParams,
 ): Promise<OveragePreviewResult> {
-  const { organizationId, membershipId, coveredPlanType } = params;
+  const { organizationId, orgMembershipId, coveredPlanType } = params;
   const bookingPricePaise = Math.max(0, Math.floor(params.bookingPricePaise));
   const engagementsConsumed = Math.max(
     1,
@@ -81,7 +81,7 @@ export async function previewOverageForBooking(
   const now = new Date();
   const assignment = await prisma.programAssignment.findFirst({
     where: {
-      membershipId,
+      orgMembershipId,
       periodStart: { lte: now },
       periodEnd: { gte: now },
       program: {
@@ -121,7 +121,7 @@ export async function previewOverageForBooking(
               overageBehavior: true,
               overageSurchargeBps: true,
               maxOveragePerCyclePaise: true,
-              creditBudgetPerCycle: true,
+              creditBudgetPaise: true,
               priceCapPerEngagementPaise: true,
             },
           },
@@ -137,7 +137,7 @@ export async function previewOverageForBooking(
   const soFarAgg = await prisma.overageEvent.aggregate({
     where: {
       programAssignmentId: assignment.id,
-      chargeStatus: { notIn: ["REVERSED", "BLOCKED", "FAILED"] },
+      chargeStatus: { notIn: ["REVERSED", "FAILED"] },
     },
     _sum: { basePaise: true, surchargePaise: true },
   });
@@ -160,8 +160,7 @@ export async function previewOverageForBooking(
         overageSurchargeBps: cpc?.overageSurchargeBps ?? null,
         maxOveragePerCyclePaise: cpc?.maxOveragePerCyclePaise ?? null,
         cycleOverageSoFarPaise,
-        // 1 credit = ₹1 = 100 paise (same as recordBookingUtilization).
-        creditBudgetPaise: (cpc?.creditBudgetPerCycle ?? 0) * 100,
+        creditBudgetPaise: cpc?.creditBudgetPaise ?? 0,
         consumedPaise: assignment.consumedPaise,
         priceCapPerEngagementPaise: cpcPriceCap,
       }

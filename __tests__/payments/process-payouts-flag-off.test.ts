@@ -11,7 +11,7 @@
  */
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { consultantPayout: { count: jest.fn() } },
+  default: { expertPayout: { count: jest.fn() } },
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   withCronLock: jest.fn(),
@@ -30,13 +30,25 @@ import { classifyEmptyRun } from "../../lib/payments/payouts/scheduled-runs";
 
 describe("process-payouts job — flag off is not a failure (#1757)", () => {
   it("flag off + 3 APPROVED → parked notice, no error", () => {
-    const v = classifyEmptyRun({ waiting: 3, livePayoutsEnabled: false });
+    const v = classifyEmptyRun({
+      waiting: 3,
+      orgWaiting: 0,
+      livePayoutsEnabled: false,
+      payoutsStopped: false,
+    });
     expect(v.kind).toBe("parked");
     expect(v).toMatchObject({ notice: expect.stringContaining("3 APPROVED") });
   });
 
   it("flag on + 3 APPROVED + [] → failed", () => {
-    expect(classifyEmptyRun({ waiting: 3, livePayoutsEnabled: true })).toEqual({
+    expect(
+      classifyEmptyRun({
+        waiting: 3,
+        orgWaiting: 0,
+        livePayoutsEnabled: true,
+        payoutsStopped: false,
+      }),
+    ).toEqual({
       kind: "failed",
       error:
         "3 APPROVED payouts waiting; processing lock held or RazorpayX balance short",
@@ -44,8 +56,54 @@ describe("process-payouts job — flag off is not a failure (#1757)", () => {
   });
 
   it("nothing waiting → ok regardless of the flag", () => {
-    expect(classifyEmptyRun({ waiting: 0, livePayoutsEnabled: false })).toEqual(
-      { kind: "ok" },
-    );
+    expect(
+      classifyEmptyRun({
+        waiting: 0,
+        orgWaiting: 0,
+        livePayoutsEnabled: false,
+        payoutsStopped: false,
+      }),
+    ).toEqual({ kind: "ok" });
+  });
+
+  it("payouts stopped by an administrator + 3 APPROVED → parked notice, no error", () => {
+    expect(
+      classifyEmptyRun({
+        waiting: 3,
+        orgWaiting: 0,
+        livePayoutsEnabled: true,
+        payoutsStopped: true,
+      }),
+    ).toEqual({
+      kind: "parked",
+      notice:
+        "payouts stopped by an administrator; 3 APPROVED payout(s) wait (3 expert, 0 organisation)",
+    });
+  });
+
+  it("payouts stopped with only organisation payouts held → parked notice with their count", () => {
+    expect(
+      classifyEmptyRun({
+        waiting: 0,
+        orgWaiting: 2,
+        livePayoutsEnabled: true,
+        payoutsStopped: true,
+      }),
+    ).toEqual({
+      kind: "parked",
+      notice:
+        "payouts stopped by an administrator; 2 APPROVED payout(s) wait (0 expert, 2 organisation)",
+    });
+  });
+
+  it("payouts stopped with nothing held on either rail → ok", () => {
+    expect(
+      classifyEmptyRun({
+        waiting: 0,
+        orgWaiting: 0,
+        livePayoutsEnabled: true,
+        payoutsStopped: true,
+      }),
+    ).toEqual({ kind: "ok" });
   });
 });

@@ -57,6 +57,7 @@ function session(
     endsAt: new Date(startsAt.getTime() + 30 * 60 * 1000).toISOString(),
     completionStatus,
     outcome: null,
+    parked: false,
   };
 }
 
@@ -65,9 +66,10 @@ function view(overrides: Partial<BookingOpsView> = {}): BookingOpsView {
     appointmentId: APPT,
     type: "CONSULTATION",
     classId: null,
-    subscriptionId: null,
+    mentorshipId: null,
     sessions: [session("next-1", 3 * DAY)],
     payments: [],
+    removedSeats: [],
     ...overrides,
   };
 }
@@ -161,6 +163,30 @@ describe("BookingOpsPanel platform cancel", () => {
     });
   });
 
+  it("names the seats support decides on a whole-event cancel", async () => {
+    serve(view({ type: "CLASS" }), {
+      ...QUOTE,
+      estimatedRefundPaise: 1_200_000,
+      fundingRail: null,
+      hoursUntilNextSession: null,
+      wholeEvent: true,
+      attendeeCount: 2,
+      supportSeatCount: 1,
+    });
+    renderPanel();
+    await openCancel();
+    const line = await screen.findByText(
+      (_, el) =>
+        el?.tagName === "P" && !!el.textContent?.startsWith("Refunds "),
+    );
+    expect(line).toHaveTextContent(
+      `Refunds ${formatCurrencyAmount(1_200_000, "INR")} across 2 paid attendees.`,
+    );
+    expect(line).toHaveTextContent(
+      "Our support team decides the refund for 1 more attendee",
+    );
+  });
+
   it("holds the confirm until the preview loads, and refuses without one", async () => {
     serve(view());
     global.fetch = jest
@@ -192,7 +218,10 @@ describe("BookingOpsPanel platform cancel", () => {
       fireEvent.click(confirmButton());
       await waitFor(() =>
         expect(mockToast).toHaveBeenCalledWith(
-          expect.objectContaining({ title: "Not done", description: copy }),
+          expect.objectContaining({
+            title: "Couldn't cancel booking",
+            description: copy,
+          }),
         ),
       );
     },

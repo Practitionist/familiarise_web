@@ -79,7 +79,6 @@ async function main(): Promise<void> {
       data: {
         organizationId: org.id,
         amountPaise: 50_000,
-        currency: "INR",
         status: "PENDING",
         paymentGateway: "RAZORPAY",
         periodStart,

@@ -3,13 +3,15 @@ import { isPrivileged } from "@/lib/auth-helpers";
 import { hasAnyOrgPermission } from "@/lib/auth/org-permissions";
 
 export type CollabChannelAccess =
-  "ok" | "forbidden" | "not_found" | "org_deactivated";
+  "ok" | "collaborator" | "forbidden" | "not_found" | "org_deactivated";
 
 /**
  * Who may hold a seat in a plan's `collab-` channel: staff, the host, an
  * ACCEPTED collaborator, or an ACTIVE member of the plan's live org with
  * `messaging.read` or `catalog.manage`. The open route and the membership
  * reconciler both decide with this, so one cannot admit whom the other removes.
+ * `collaborator` is admission that rests on the collaboration alone, which the
+ * open route re-checks after its grant.
  */
 export async function collabChannelAccess(
   userId: string,
@@ -20,13 +22,13 @@ export async function collabChannelAccess(
   const select = {
     organizationId: true,
     organization: { select: { status: true } },
-    consultantProfile: { select: { userId: true } },
+    expertProfile: { select: { userId: true } },
     collaborators: {
       where: {
         status: "ACCEPTED" as const,
-        consultantProfile: { deletedAt: null },
+        expertProfile: { deletedAt: null },
       },
-      select: { consultantProfile: { select: { userId: true } } },
+      select: { expertProfile: { select: { userId: true } } },
     },
   };
   const plan =
@@ -38,13 +40,13 @@ export async function collabChannelAccess(
   if (isPrivileged(userRole)) return "ok";
   // Checked before the host and collaborator arms: a wound-down org's chat stays closed to its own members.
   if (plan.organization?.status === "DEACTIVATED") return "org_deactivated";
-  if (plan.consultantProfile?.userId === userId) return "ok";
-  if (plan.collaborators.some((c) => c.consultantProfile.userId === userId)) {
-    return "ok";
+  if (plan.expertProfile?.userId === userId) return "ok";
+  if (plan.collaborators.some((c) => c.expertProfile.userId === userId)) {
+    return "collaborator";
   }
 
   if (plan.organizationId) {
-    const membership = await prisma.membership.findFirst({
+    const membership = await prisma.orgMembership.findFirst({
       where: {
         organizationId: plan.organizationId,
         userId,
@@ -55,7 +57,7 @@ export async function collabChannelAccess(
     });
     if (
       membership &&
-      hasAnyOrgPermission(membership.role, ["messaging.read", "catalog.manage"])
+      hasAnyOrgPermission(membership, ["messaging.read", "catalog.manage"])
     ) {
       return "ok";
     }

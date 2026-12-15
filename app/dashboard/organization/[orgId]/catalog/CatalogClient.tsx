@@ -22,8 +22,10 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
+import { expertVerificationLabel } from "@/lib/labels/org-labels";
 import { isArchivedCatalogView } from "@/lib/dashboard/org-catalog-view";
 import { CatalogPanel } from "./CatalogPanel";
+import { ProductsPanel } from "./ProductsPanel";
 import {
   MaterialsPanel,
   type OrgMaterialRow,
@@ -32,8 +34,10 @@ import {
 import type { CatalogResponse, CatalogRow, Kind } from "./types";
 
 interface Expert {
-  consultantProfileId: string;
+  expertProfileId: string;
   name: string;
+  /** False while the expert waits for verification: learners cannot see their offerings yet. */
+  isVerified: boolean;
 }
 
 export function CatalogClient({
@@ -42,18 +46,27 @@ export function CatalogClient({
   materials,
   materialsTotal,
   orgPlans,
+  productsEnabled = false,
 }: Readonly<{
   orgId: string;
   experts: Expert[];
   materials: OrgMaterialRow[];
   materialsTotal: number;
   orgPlans: OrgPlanOption[];
+  /** Hosting organisations are enabled, so the organisation may sell products. */
+  productsEnabled?: boolean;
 }>) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const pickable = experts.filter((e) => e.isVerified);
   const [expertId, setExpertId] = useState<string>(
-    experts.length === 1 ? experts[0].consultantProfileId : "",
+    pickable.length === 1 ? pickable[0].expertProfileId : "",
   );
+
+  // A refresh can unverify the expert picked earlier; only a verified member stays selected.
+  const selectedId = pickable.some((e) => e.expertProfileId === expertId)
+    ? expertId
+    : "";
 
   const queryKey = useMemo(() => ["org-catalog", orgId], [orgId]);
 
@@ -131,7 +144,7 @@ export function CatalogClient({
   const expertNamesById = useMemo(() => {
     const map: Record<string, string> = {};
     for (const e of experts) {
-      map[e.consultantProfileId] = e.name;
+      map[e.expertProfileId] = e.name;
     }
     return map;
   }, [experts]);
@@ -148,15 +161,15 @@ export function CatalogClient({
       ? "classes"
       : undefined;
 
-  // No experts, nothing to publish — an org plan needs somebody to deliver it,
-  // so say that plainly rather than opening a form that will 422.
+  // No experts, nothing new to publish: an org plan needs somebody to deliver
+  // it. Existing plans still list; only creation is gated.
   const blocked = experts.length === 0;
 
   const noExperts = (
     <EmptyState
       icon={Library}
-      title="Invite an expert first"
-      description="Catalog offerings are delivered by an organization expert. Invite one from Members, then come back to publish."
+      title="Invite an expert to publish new offerings"
+      description="New catalog offerings are delivered by an organization expert. Invite one from Members, then come back to publish. Existing offerings stay listed here."
     />
   );
 
@@ -164,7 +177,11 @@ export function CatalogClient({
     <>
       <DashboardHeader
         title="Catalog"
-        description="Webinars and classes this organization owns and sells, and their materials."
+        description={
+          productsEnabled
+            ? "Webinars, classes and digital products this organization owns and sells, and their materials."
+            : "Webinars and classes this organization owns and sells, and their materials."
+        }
       />
       <DashboardContent>
         {!blocked && (
@@ -176,29 +193,36 @@ export function CatalogClient({
               >
                 Delivered by
               </label>
-              <Select value={expertId} onValueChange={setExpertId}>
+              <Select value={selectedId} onValueChange={setExpertId}>
                 <SelectTrigger id="catalog-expert">
                   <SelectValue placeholder="Choose an expert" />
                 </SelectTrigger>
                 <SelectContent>
                   {experts.map((e) => (
                     <SelectItem
-                      key={e.consultantProfileId}
-                      value={e.consultantProfileId}
+                      key={e.expertProfileId}
+                      value={e.expertProfileId}
+                      disabled={!e.isVerified}
                     >
                       {e.name}
+                      {!e.isVerified && ` · ${expertVerificationLabel(false)}`}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
+              {pickable.length === 0 && (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  No expert is verified yet; you can publish once one is.
+                </p>
+              )}
             </div>
             {/* Prefetching Links (Button asChild) instead of onClick
                 SPA-pushes. An anchor cannot be disabled, so the no-expert
                 state keeps a plain disabled Button with identical styling. */}
-            {expertId ? (
+            {selectedId ? (
               <Button asChild>
                 <Link
-                  href={`/dashboard/organization/${orgId}/catalog/webinar/new?expertId=${expertId}`}
+                  href={`/dashboard/organization/${orgId}/catalog/webinar/new?expertId=${selectedId}`}
                 >
                   <Plus className="mr-1.5 h-4 w-4" />
                   New webinar
@@ -210,10 +234,10 @@ export function CatalogClient({
                 New webinar
               </Button>
             )}
-            {expertId ? (
+            {selectedId ? (
               <Button asChild variant="outline">
                 <Link
-                  href={`/dashboard/organization/${orgId}/catalog/class/new?expertId=${expertId}`}
+                  href={`/dashboard/organization/${orgId}/catalog/class/new?expertId=${selectedId}`}
                 >
                   <Plus className="mr-1.5 h-4 w-4" />
                   New class
@@ -243,7 +267,7 @@ export function CatalogClient({
                   onToggleArchive={archiveWebinar}
                   isMutating={setArchived.isPending}
                   expertNamesById={expertNamesById}
-                  blocked={blocked ? noExperts : undefined}
+                  creationBlocked={blocked ? noExperts : undefined}
                 />
               ),
             },
@@ -259,10 +283,19 @@ export function CatalogClient({
                   onToggleArchive={archiveClass}
                   isMutating={setArchived.isPending}
                   expertNamesById={expertNamesById}
-                  blocked={blocked ? noExperts : undefined}
+                  creationBlocked={blocked ? noExperts : undefined}
                 />
               ),
             },
+            ...(productsEnabled
+              ? [
+                  {
+                    value: "products",
+                    label: "Products",
+                    content: <ProductsPanel orgId={orgId} />,
+                  },
+                ]
+              : []),
             {
               // Materials belong to plans.
               value: "materials",

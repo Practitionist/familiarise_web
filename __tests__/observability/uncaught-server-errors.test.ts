@@ -22,11 +22,10 @@ jest.mock("next/server", () => ({
 
 import { onRequestError } from "../../instrumentation";
 import { initSentry, resetSentryBudgetState } from "../../sentry.shared.config";
-
-const SYNTHETIC_DSN =
-  "https://0123456789abcdef0123456789abcdef@o0123456789abcdef.ingest.us.sentry.io/0123456789abcdef";
-
-type TransportOptions = Parameters<typeof Sentry.createTransport>[0];
+import {
+  SYNTHETIC_DSN,
+  slowCollectingTransport,
+} from "../fixtures/sentry-fake-transport";
 
 const delivered: Sentry.Event[] = [];
 
@@ -39,18 +38,7 @@ function startSdk(): void {
     defaultIntegrations: false,
     sendClientReports: false,
     tracesSampleRate: 0,
-    transport: (options: TransportOptions) =>
-      Sentry.createTransport(options, async (request) => {
-        await new Promise((resolve) => setTimeout(resolve, 30));
-        const lines = String(request.body).split("\n").filter(Boolean);
-        // Envelope: header line, then an (item header, payload) line pair per item.
-        for (let i = 1; i + 1 < lines.length; i += 2) {
-          if (JSON.parse(lines[i] ?? "{}").type === "event") {
-            delivered.push(JSON.parse(lines[i + 1] ?? "{}") as Sentry.Event);
-          }
-        }
-        return { statusCode: 200 };
-      }),
+    transport: slowCollectingTransport(delivered),
   });
 }
 
@@ -96,18 +84,27 @@ afterAll(async () => {
   delete process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT;
 });
 
-describe("previews send no error events", () => {
-  it("drops even an uncaught render error on a preview, and keeps it in production", async () => {
+describe("previews report errors like production", () => {
+  it("delivers an uncaught render error and a handled error from a preview", async () => {
     process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT = "preview";
     await onRequestError(p2022(), request, renderContext);
     Sentry.captureException(new Error("handled preview failure"));
     await Sentry.flush(2_000);
-    expect(delivered).toHaveLength(0);
+    const fromPreview = delivered.length;
+    const values = delivered.flatMap(
+      (event) => event.exception?.values?.map((v) => v.value) ?? [],
+    );
+    expect(values).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("SupportCase.legalHoldAt"),
+        "handled preview failure",
+      ]),
+    );
 
     process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT = "production";
     Sentry.captureException(new Error("handled production failure"));
     await Sentry.flush(2_000);
-    expect(delivered).toHaveLength(1);
+    expect(delivered.length).toBe(fromPreview + 1);
   });
 });
 

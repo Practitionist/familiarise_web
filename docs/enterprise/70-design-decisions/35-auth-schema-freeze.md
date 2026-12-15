@@ -30,8 +30,8 @@ Freeze the auth schema at the pre-MVP reset in this shape:
 | `Verification`            | `@@index([expiresAt])`; identifiers stored hashed (`verification.storeIdentifier: "hashed"`); `timestamptz`.                                                                                              |
 | `TwoFactor`               | `userId @unique`; `verified` (default true) and `failedVerificationCount` (default 0) NOT NULL; `lockedUntil` `timestamptz`.                                                                              |
 | `SsoProvider`             | Real FK to `Organization` (cascade), `userId` set-null, `domainVerified` (staff approval), `createdAt`/`updatedAt`; `samlConfig` kept nullable for later.                                                 |
-| `OrganizationSSOSettings` | `enforceSSO`, `defaultRoleForAutoJoin`, `version`. No domain list: verified `OrgDomainClaim` rows are the only domain truth.                                                                              |
-| `Invitation`              | `role` is `MemberRole`, `status` is `InvitationStatus`.                                                                                                                                                   |
+| `OrganizationSSOSettings` | `enforceSSO`, `defaultPersonaForAutoJoin`, `version`. No domain list: verified `OrgDomainClaim` rows are the only domain truth.                                                                           |
+| `Invitation`              | `role` is `OrgRole`, `status` is `InvitationStatus`.                                                                                                                                                      |
 
 Two guards keep it that way:
 
@@ -80,7 +80,7 @@ this shape (D1–D28 of the #1878 review) are summarized below.
 
 | Decision              | Outcome                                                                                                                                |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| D1–D2                 | BetterAuth 1.7, pinned exactly (1.7.14 today); keep the two PRs                                                                        |
+| D1–D2                 | BetterAuth 1.7, pinned exactly (1.7.30 today); keep the two PRs                                                                        |
 | D3–D6, D24            | DB-only sessions, no cap, no device columns, 30-day sliding; operators capped ([ADR 35](34-user-session-visibility-and-revocation.md)) |
 | D7, D25               | Mandatory TOTP for staff/admin only; operators use credential sign-in                                                                  |
 | D8, D23, D26          | Staff created with `createUser` + reset link; ADMIN suspend/reactivate and resend                                                      |

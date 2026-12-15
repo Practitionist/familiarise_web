@@ -1,15 +1,16 @@
 import prisma from "@/lib/prisma";
-import { liveParticipant } from "@/lib/booking/participants";
+import {
+  liveParticipant,
+  NOT_COLLABORATOR_ROW,
+} from "@/lib/booking/participants";
 import {
   dmEligibleStatusFilter,
+  excludeNonDmDirectBooking,
   OPENABLE_EVENT_STATUSES,
 } from "@/lib/stream/dm-eligibility-statuses";
 
 export type StreamEventType =
-  | "webinar"
-  | "class"
-  | "consultation"
-  | "subscription";
+  "webinar" | "class" | "consultation" | "subscription";
 
 /**
  * Verify that `userId` is an active participant, host, or accepted collaborator
@@ -27,13 +28,13 @@ export async function verifyEventAccess(
           id: eventId,
           status: { in: [...OPENABLE_EVENT_STATUSES] },
           OR: [
-            { webinarPlan: { consultantProfile: { userId } } },
+            { webinarPlan: { expertProfile: { userId } } },
             {
               webinarPlan: {
                 collaborators: {
                   some: {
                     status: "ACCEPTED",
-                    consultantProfile: { userId, deletedAt: null },
+                    expertProfile: { userId, deletedAt: null },
                   },
                 },
               },
@@ -41,7 +42,9 @@ export async function verifyEventAccess(
             {
               appointment: {
                 deletedAt: null,
-                participants: { some: liveParticipant(userId) },
+                participants: {
+                  some: { ...liveParticipant(userId), ...NOT_COLLABORATOR_ROW },
+                },
               },
             },
           ],
@@ -56,13 +59,13 @@ export async function verifyEventAccess(
           id: eventId,
           status: { in: [...OPENABLE_EVENT_STATUSES] },
           OR: [
-            { classPlan: { consultantProfile: { userId } } },
+            { classPlan: { expertProfile: { userId } } },
             {
               classPlan: {
                 collaborators: {
                   some: {
                     status: "ACCEPTED",
-                    consultantProfile: { userId, deletedAt: null },
+                    expertProfile: { userId, deletedAt: null },
                   },
                 },
               },
@@ -70,7 +73,9 @@ export async function verifyEventAccess(
             {
               appointment: {
                 deletedAt: null,
-                participants: { some: liveParticipant(userId) },
+                participants: {
+                  some: { ...liveParticipant(userId), ...NOT_COLLABORATOR_ROW },
+                },
               },
             },
           ],
@@ -84,8 +89,9 @@ export async function verifyEventAccess(
         where: {
           id: eventId,
           status: dmEligibleStatusFilter(),
+          ...excludeNonDmDirectBooking(),
           OR: [
-            { consultationPlan: { consultantProfile: { userId } } },
+            { consultationPlan: { expertProfile: { userId } } },
             { requestedBy: { userId } },
           ],
         },
@@ -94,12 +100,13 @@ export async function verifyEventAccess(
       return !!consultation;
     }
     case "subscription": {
-      const subscription = await prisma.subscription.findFirst({
+      const subscription = await prisma.mentorship.findFirst({
         where: {
           id: eventId,
           status: dmEligibleStatusFilter(),
+          ...excludeNonDmDirectBooking(),
           OR: [
-            { subscriptionPlan: { consultantProfile: { userId } } },
+            { mentorshipPlan: { expertProfile: { userId } } },
             { requestedBy: { userId } },
           ],
         },

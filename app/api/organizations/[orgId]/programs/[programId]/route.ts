@@ -20,6 +20,7 @@ import { getProgramLockState } from "@/lib/enterprise/config-lock";
 import { assertMergedOverageConfigValid } from "@/lib/enterprise/reachable-paths";
 import { releaseSeatsForClosedAssignments } from "@/lib/api/organizations/seat-count";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
+import { PROGRAM_STATUS_LABEL } from "@/lib/labels/org-labels";
 
 const ProgramStatusSchema = z.enum([
   "ACTIVE",
@@ -32,7 +33,7 @@ const CoveredPlanTypeSchema = z.enum([
   "CONSULTATION",
   "CLASS",
   "WEBINAR",
-  "SUBSCRIPTION",
+  "MENTORSHIP",
 ]);
 
 const OverageBehaviorSchema = z.enum(["BLOCK", "CHARGE_MEMBER", "CHARGE_ORG"]);
@@ -44,7 +45,6 @@ const PatchBodySchema = z
     // #777 §B — archive/unarchive (soft-hide; never hard-delete once in use).
     archived: z.boolean().optional(),
     coveredPlanTypes: z.array(CoveredPlanTypeSchema).optional(),
-    allowedCategories: z.array(z.string()).optional(),
     // Money config — locked once the program is in use (#777 §B). Type isn't
     // editable post-create (it picks which config table exists); the per-type
     // money fields below route to licensedSeatConfig / creditPoolConfig.
@@ -55,7 +55,17 @@ const PatchBodySchema = z
       .min(1)
       .nullable()
       .optional(),
-    creditBudgetPerCycle: z.coerce.number().int().min(1).optional(),
+    creditBudgetPaise: z.coerce
+      .number()
+      .int()
+      .min(100)
+      .multipleOf(100)
+      .optional(),
+    creditBudgetPerCycle: z
+      .never({
+        message: "creditBudgetPerCycle is now creditBudgetPaise, in paise",
+      })
+      .optional(),
     overageBehavior: OverageBehaviorSchema.optional(),
     overageSurchargeBps: z.coerce.number().int().min(0).nullable().optional(),
     priceCapPerEngagementPaise: z.coerce
@@ -81,7 +91,7 @@ const MONEY_FIELDS = [
   "coveredPlanTypes",
   "ratePerSeatPaise",
   "coveredEngagementsPerCycle",
-  "creditBudgetPerCycle",
+  "creditBudgetPaise",
   "overageBehavior",
   "overageSurchargeBps",
   "priceCapPerEngagementPaise",
@@ -112,8 +122,8 @@ export async function GET(
     where: {
       id: programId,
       contract: { organizationId: orgId },
-      ...(!hasOrgPermission(access.member.role, "programs.read") && {
-        assignments: { some: { membershipId: access.member.id } },
+      ...(!hasOrgPermission(access.member, "programs.read") && {
+        assignments: { some: { orgMembershipId: access.member.id } },
       }),
     },
     include: {
@@ -153,12 +163,12 @@ async function applyProgramPatch(
   ctx: {
     orgId: string;
     programId: string;
-    actorMembershipId: string;
+    actorOrgMembershipId: string;
     body: z.infer<typeof PatchBodySchema>;
   },
 ) {
-  const { orgId, programId, actorMembershipId, body } = ctx;
-  // `name`/`status`/`allowedCategories` stay editable on a program in use.
+  const { orgId, programId, actorOrgMembershipId, body } = ctx;
+  // `name`/`status` stay editable on a program in use.
   const touchesMoney = MONEY_FIELDS.some((f) => body[f] !== undefined);
   const current = await tx.program.findFirst({
     where: { id: programId, contract: { organizationId: orgId } },
@@ -255,9 +265,6 @@ async function applyProgramPatch(
     ...(body.coveredPlanTypes !== undefined && {
       coveredPlanTypes: body.coveredPlanTypes,
     }),
-    ...(body.allowedCategories !== undefined && {
-      allowedCategories: body.allowedCategories,
-    }),
   };
 
   if (body.status !== undefined && body.status !== current.status) {
@@ -300,7 +307,7 @@ async function applyProgramPatch(
     await tx.orgAuditLog.create({
       data: {
         organizationId: orgId,
-        actorMembershipId,
+        actorOrgMembershipId,
         category: "PROGRAM",
         action:
           body.status === "PAUSED"
@@ -310,7 +317,7 @@ async function applyProgramPatch(
               : body.status === "CANCELLED"
                 ? AUDIT_ACTIONS.PROGRAM.PROGRAM_CANCELLED
                 : AUDIT_ACTIONS.PROGRAM.PROGRAM_EXPIRED,
-        description: `Program ${programId}: ${current.status} → ${body.status}`,
+        description: `Program "${current.name}": ${PROGRAM_STATUS_LABEL[current.status]} → ${PROGRAM_STATUS_LABEL[body.status]}`,
         details: {
           programId,
           from: current.status,
@@ -363,8 +370,8 @@ async function applyProgramPatch(
     }
   } else if (current.type === "CREDIT_POOL") {
     const poolData = {
-      ...(body.creditBudgetPerCycle !== undefined && {
-        creditBudgetPerCycle: body.creditBudgetPerCycle,
+      ...(body.creditBudgetPaise !== undefined && {
+        creditBudgetPaise: body.creditBudgetPaise,
       }),
       ...(body.overageBehavior !== undefined && {
         overageBehavior: body.overageBehavior,
@@ -395,10 +402,10 @@ async function applyProgramPatch(
     await tx.orgAuditLog.create({
       data: {
         organizationId: orgId,
-        actorMembershipId,
+        actorOrgMembershipId,
         category: "PROGRAM",
         action: AUDIT_ACTIONS.PROGRAM.PROGRAM_ARCHIVED,
-        description: `Program ${programId} ${body.archived ? "archived" : "unarchived"}`,
+        description: `Program "${current.name}" ${body.archived ? "archived" : "unarchived"}`,
         details: { programId, archived: body.archived },
       },
     });
@@ -443,7 +450,7 @@ export async function PATCH(
           applyProgramPatch(tx, {
             orgId,
             programId,
-            actorMembershipId: access.member.id,
+            actorOrgMembershipId: access.member.id,
             body,
           }),
         { isolationLevel: "Serializable" },
@@ -537,10 +544,10 @@ export async function DELETE(
           await tx.orgAuditLog.create({
             data: {
               organizationId: orgId,
-              actorMembershipId: access.member.id,
+              actorOrgMembershipId: access.member.id,
               category: "PROGRAM",
               action: AUDIT_ACTIONS.PROGRAM.PROGRAM_DELETED,
-              description: `Program ${programId} deleted (no assignments)`,
+              description: `Program "${current.name}" deleted (no assignments)`,
               details: { programId },
             },
           });

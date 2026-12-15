@@ -1,22 +1,22 @@
 /**
  * Wallet balance helpers. The wallet is a prepaid liability we owe an org,
- * cached on `BillingAccount.walletBalance` and authoritatively recorded in
+ * cached on `BillingAccount.walletBalancePaise` and authoritatively recorded in
  * the double-entry journal (the org's WALLET LedgerAccount). #772 B3 removed
  * the old per-row WalletEntry log; balance movements ARE journal postings.
  *
  * Atomicity: the `walletDebit` helper uses a raw SQL
- *   `UPDATE ... WHERE walletBalance >= :amount`
+ *   `UPDATE ... WHERE "walletBalancePaise" >= :amount`
  * conditional update to prevent overdraft under concurrent transactions —
  * the same pattern the old seat-helpers.ts used for acquireSeat.
  *
  * Top-up flow (Razorpay-only for v1):
  *   1. API calls `initiateTopUp` → a PENDING WalletTopUp keyed by
- *      providerOrderId (@unique). Returns the Razorpay order id to client.
+ *      clientIdempotencyKey (@unique), then stamps the minted gatewayOrderId.
  *   2. Client completes Razorpay checkout.
- *   3. Webhook calls `confirmTopUp(providerOrderId, providerPaymentId)`.
+ *   3. Webhook calls `confirmTopUp(clientIdempotencyKey, gatewayPaymentId)`.
  *   4. `confirmTopUp` atomically: flips the WalletTopUp PENDING → CONFIRMED
  *      (idempotent claim), settles the org's open shortfall receivable first,
- *      bumps walletBalance by the rest, and posts one txn (Dr GATEWAY_CLEARING /
+ *      bumps walletBalancePaise by the rest, and posts one txn (Dr GATEWAY_CLEARING /
  *      Cr ORG_RECEIVABLE / Cr WALLET) — all in one transaction.
  *
  * Booking debit flow (at checkout):
@@ -27,12 +27,23 @@
  *      checkout when that journal did not post.
  */
 
-import type { WalletReason } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 
-import prisma, { type Db, type Tx } from "@/lib/prisma";
+/** Why a wallet balance moved; the domain classifier of `walletCredit` and `walletDebit`. */
+export type WalletReason = "TOPUP" | "BOOKING" | "REFUND" | "ADJUSTMENT";
+
+import prisma, { type Db, type PrismaLike, type Tx } from "@/lib/prisma";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
-import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
+import {
+  LedgerReplayConflictError,
+  postLedgerTxn,
+  type Posting,
+} from "@/lib/payments/ledger/post";
+import {
+  TOPUP_REFUND_SHORTFALL_KEY_PREFIX,
+  walletEntryReason,
+} from "@/lib/labels/money-labels";
 
 /**
  * #1477 — an org that has run its wallet down is refusing a booking, not
@@ -61,7 +72,7 @@ export class WalletInsufficientFundsError extends Error {
 }
 
 /**
- * #1459 — a `walletBalance` of NULL means "no cached balance was ever written",
+ * A `walletBalancePaise` of NULL means "no cached balance was ever written",
  * not "zero", and arithmetic against it yields NULL rather than the new figure.
  * Only the still-NULL row matches, so this is a no-op on every account that
  * already carries a number and cannot clobber a concurrent writer's value. The
@@ -73,8 +84,8 @@ async function seedNullWalletBalance(
   billingAccountId: string,
 ): Promise<void> {
   await tx.billingAccount.updateMany({
-    where: { id: billingAccountId, walletBalance: null },
-    data: { walletBalance: 0 },
+    where: { id: billingAccountId, walletBalancePaise: null },
+    data: { walletBalancePaise: 0 },
   });
 }
 
@@ -86,14 +97,14 @@ async function seedNullWalletBalance(
  */
 function readCachedBalance(
   billingAccountId: string,
-  acct: { walletBalance: number | null },
+  acct: { walletBalancePaise: number | null },
 ): number {
-  if (acct.walletBalance === null) {
+  if (acct.walletBalancePaise === null) {
     throw new Error(
       `Billing account ${billingAccountId} still has a NULL cached wallet balance after the mutation`,
     );
   }
-  return acct.walletBalance;
+  return acct.walletBalancePaise;
 }
 
 /**
@@ -107,7 +118,7 @@ export async function walletDebit(
     amountPaise: number;
     reason: WalletReason;
     paymentId?: string;
-    membershipId?: string;
+    orgMembershipId?: string;
     notes?: string;
   },
 ): Promise<{ balanceAfter: number; ownerOrgId: string }> {
@@ -128,9 +139,9 @@ export async function walletDebit(
   const updated = await tx.billingAccount.updateMany({
     where: {
       id: params.billingAccountId,
-      walletBalance: { gte: params.amountPaise },
+      walletBalancePaise: { gte: params.amountPaise },
     },
-    data: { walletBalance: { decrement: params.amountPaise } },
+    data: { walletBalancePaise: { decrement: params.amountPaise } },
   });
   if (updated.count === 0) {
     throw new WalletInsufficientFundsError(
@@ -140,7 +151,7 @@ export async function walletDebit(
   }
   const acct = await tx.billingAccount.findUniqueOrThrow({
     where: { id: params.billingAccountId },
-    select: { walletBalance: true, ownerOrgId: true },
+    select: { walletBalancePaise: true, ownerOrgId: true },
   });
   const balanceAfter = readCachedBalance(params.billingAccountId, acct);
   // Every caller must post the matching Dr WALLET line, against ownerOrgId, in this same transaction.
@@ -187,7 +198,7 @@ export async function walletCredit(
     amountPaise: number;
     reason: WalletReason;
     paymentId?: string;
-    membershipId?: string;
+    orgMembershipId?: string;
     notes?: string;
   },
 ): Promise<{ balanceAfter: number; ownerOrgId: string }> {
@@ -206,8 +217,8 @@ export async function walletCredit(
   // throws P2025 if the account is missing (a real error, like the old guard).
   const acct = await tx.billingAccount.update({
     where: { id: params.billingAccountId },
-    data: { walletBalance: { increment: params.amountPaise } },
-    select: { walletBalance: true, currency: true, ownerOrgId: true },
+    data: { walletBalancePaise: { increment: params.amountPaise } },
+    select: { walletBalancePaise: true, ownerOrgId: true },
   });
   const balanceAfter = readCachedBalance(params.billingAccountId, acct);
 
@@ -258,6 +269,7 @@ export async function adjustWallet(
   const magnitude = Math.abs(amountPaise);
   const wallet = { kind: "WALLET" as const, organizationId: ownerOrgId };
   const idempotencyKey = `walletadj:${billingAccountId}:${params.idempotencyKey}`;
+  // A key replayed with any other signed amount moves different lines: a reused key.
   const posted = await postLedgerTxn(tx, {
     idempotencyKey,
     kind: "WALLET_ADJUSTMENT",
@@ -279,27 +291,21 @@ export async function adjustWallet(
             amountPaise: magnitude,
           },
         ],
+  }).catch((err: unknown) => {
+    if (err instanceof LedgerReplayConflictError) {
+      throw new WalletAdjustmentKeyReusedError(params.idempotencyKey);
+    }
+    throw err;
   });
 
   if (!posted.created) {
-    const prior = await tx.ledgerEntry.findFirst({
-      where: {
-        transactionId: posted.transactionId,
-        account: { kind: "WALLET", organizationId: ownerOrgId },
-      },
-      select: { direction: true, amountPaise: true },
-    });
-    const priorSign = prior?.direction === "CREDIT" ? 1 : -1;
-    if (!prior || priorSign * Number(prior.amountPaise) !== amountPaise) {
-      throw new WalletAdjustmentKeyReusedError(params.idempotencyKey);
-    }
     const acct = await tx.billingAccount.findUniqueOrThrow({
       where: { id: billingAccountId },
-      select: { walletBalance: true },
+      select: { walletBalancePaise: true },
     });
     return {
       replayed: true,
-      balanceAfter: acct.walletBalance ?? 0,
+      balanceAfter: acct.walletBalancePaise ?? 0,
       ownerOrgId,
     };
   }
@@ -308,9 +314,9 @@ export async function adjustWallet(
   const moved = await tx.billingAccount.updateMany({
     where: isCredit
       ? { id: billingAccountId }
-      : { id: billingAccountId, walletBalance: { gte: magnitude } },
+      : { id: billingAccountId, walletBalancePaise: { gte: magnitude } },
     data: {
-      walletBalance: isCredit
+      walletBalancePaise: isCredit
         ? { increment: magnitude }
         : { decrement: magnitude },
     },
@@ -320,7 +326,7 @@ export async function adjustWallet(
   }
   const acct = await tx.billingAccount.findUniqueOrThrow({
     where: { id: billingAccountId },
-    select: { walletBalance: true },
+    select: { walletBalancePaise: true },
   });
   return {
     replayed: false,
@@ -330,12 +336,9 @@ export async function adjustWallet(
 }
 
 /**
- * Initiate a top-up: creates a PENDING WalletTopUp keyed by providerOrderId
- * so the webhook can idempotently confirm.
- *
- * The `@unique` constraint on WalletTopUp.providerOrderId provides the
- * idempotency guarantee — a second POST with the same order id fails fast.
- * Unlike the old WalletEntry placeholder, the amount is stored up front so
+ * Initiate a top-up: a PENDING WalletTopUp keyed by its unique
+ * clientIdempotencyKey, so a second POST with the same key fails fast. The
+ * creating request holds the mint claim; the amount is stored up front so
  * confirmTopUp can assert the webhook amount matches what was authorized.
  */
 export async function initiateTopUp(
@@ -343,7 +346,8 @@ export async function initiateTopUp(
   params: {
     billingAccountId: string;
     amountPaise: number;
-    providerOrderId: string;
+    clientIdempotencyKey: string;
+    orderMintClaimId: string;
     notes?: string;
   },
 ): Promise<void> {
@@ -351,107 +355,126 @@ export async function initiateTopUp(
     data: {
       billingAccountId: params.billingAccountId,
       amountPaise: params.amountPaise,
-      providerOrderId: params.providerOrderId,
+      clientIdempotencyKey: params.clientIdempotencyKey,
+      orderMintClaimId: params.orderMintClaimId,
+      orderMintClaimedAt: new Date(),
       status: "PENDING",
       notes: params.notes ?? "Top-up initiated; awaiting webhook",
     },
   });
 }
 
-/** The Razorpay order id the top-up POST stamped into the row's notes as `razorpay_order=<id>`. */
-export function parseMintedOrderId(
-  notes: string | null | undefined,
-): string | null {
-  return /razorpay_order=(order_\w+)/.exec(notes ?? "")?.[1] ?? null;
+/** Why a late capture on an abandoned top-up goes back to the card instead of the wallet. */
+export type LateTopUpRefundReason = "WALLET_FROZEN" | "ACCOUNT_CLOSED";
+
+async function lateTopUpRefundReason(
+  db: PrismaLike,
+  billingAccountId: string,
+  ownerOrgId: string,
+): Promise<LateTopUpRefundReason | null> {
+  // Loaded lazily, like the refund below: importing the wallet helpers loads no database or gateway client.
+  const { isWalletFrozen } = await import("@/lib/payments/wallet-freeze");
+  if (await isWalletFrozen(db, billingAccountId)) return "WALLET_FROZEN";
+  const org = await db.organization.findUnique({
+    where: { id: ownerOrgId },
+    select: { status: true, deletedAt: true },
+  });
+  return !org || org.status === "DEACTIVATED" || org.deletedAt
+    ? "ACCOUNT_CLOSED"
+    : null;
+}
+
+interface TopUpCapture {
+  clientIdempotencyKey: string;
+  gatewayPaymentId: string;
+  amountPaise: number;
+}
+
+// The ledger key dedupes the posting but not the amount, so a delivery that
+// names another figure is refused before anything is credited or refunded.
+function assertAuthorizedAmount(
+  params: TopUpCapture,
+  authorizedPaise: number,
+): void {
+  if (params.amountPaise !== authorizedPaise) {
+    throw new Error(
+      `Top-up amount mismatch for order ${params.clientIdempotencyKey}: ` +
+        `confirm=${params.amountPaise} paise vs authorized=${authorizedPaise} paise`,
+    );
+  }
+}
+
+/** What the gateway already refunded of a late capture, booked with its credit. */
+interface LateCapture {
+  refundReason: LateTopUpRefundReason | null;
+  refunds: { refundId: string; amountPaise: number }[];
 }
 
 /**
- * Confirm a top-up from a webhook. Idempotent: if the same providerOrderId
- * is confirmed twice, the second call is a no-op.
+ * Claims a top-up, settles the org's open shortfall and credits the wallet with
+ * the rest, in one transaction. `late` claims an abandoned (FAILED) one and books
+ * the refunds its capture already got. Null when the top-up is not there to claim.
  */
-export async function confirmTopUp(
-  // #780 — must be the extended client; bare PrismaClient re-introduces bigint
-  // money types and its tx callback type blows the structural-compare limit.
+async function settleTopUp(
   prisma: Db,
-  params: {
-    providerOrderId: string;
-    providerPaymentId: string;
-    amountPaise: number;
-  },
+  params: TopUpCapture,
+  late: LateCapture | null,
 ): Promise<{
-  confirmed: boolean;
-  balanceAfter?: number;
-  receivableSettledPaise?: number;
-}> {
-  // #785 — record the gateway capture OUTSIDE the tx below so it survives a
-  // ledger-post rollback. The whole confirm body is one $transaction, so a
-  // walletCredit/postLedgerTxn failure reverts the CONFIRMED claim back to
-  // PENDING; without this the abandoned-cleanup cron reaps the row and the
-  // captured money's only trace is lost. capturedAt + providerPaymentId persist
-  // so the cleanup skips it and sweep-orphaned-topup-captures can re-credit it.
-  await prisma.walletTopUp.updateMany({
-    where: { providerOrderId: params.providerOrderId, capturedAt: null },
-    data: {
-      capturedAt: new Date(),
-      providerPaymentId: params.providerPaymentId,
-    },
-  });
-
+  confirmed: true;
+  balanceAfter: number;
+  receivableSettledPaise: number;
+} | null> {
   return prisma.$transaction(async (tx) => {
-    // Atomic idempotent claim: flip PENDING → CONFIRMED in a single
-    // conditional updateMany. Exactly one racing webhook delivery sees
-    // count===1 and proceeds to credit the wallet; a redelivery (or the
-    // losing race) sees count===0 and falls through to the no-op branch.
+    // Exactly one racing delivery sees count === 1 and credits the wallet.
     const claim = await tx.walletTopUp.updateMany({
-      where: { providerOrderId: params.providerOrderId, status: "PENDING" },
+      where: {
+        clientIdempotencyKey: params.clientIdempotencyKey,
+        status: late ? "FAILED" : "PENDING",
+      },
       data: {
         status: "CONFIRMED",
-        providerPaymentId: params.providerPaymentId,
+        gatewayPaymentId: params.gatewayPaymentId,
         confirmedAt: new Date(),
       },
     });
-
-    if (claim.count === 0) {
-      // Already confirmed by a prior delivery, or no such top-up. Return
-      // the current wallet balance so the caller can surface latest state;
-      // throw only if the top-up genuinely never existed.
-      const existing = await tx.walletTopUp.findUnique({
-        where: { providerOrderId: params.providerOrderId },
-        select: { billingAccountId: true },
-      });
-      if (!existing) {
-        throw new Error(
-          `No WalletTopUp for providerOrderId=${params.providerOrderId}`,
-        );
-      }
-      const ba = await tx.billingAccount.findUniqueOrThrow({
-        where: { id: existing.billingAccountId },
-        select: { walletBalance: true },
-      });
-      return { confirmed: false, balanceAfter: ba.walletBalance ?? 0 };
-    }
+    if (claim.count === 0) return null;
 
     const topUp = await tx.walletTopUp.findUniqueOrThrow({
-      where: { providerOrderId: params.providerOrderId },
-      select: { billingAccountId: true, amountPaise: true },
+      where: { clientIdempotencyKey: params.clientIdempotencyKey },
+      select: {
+        id: true,
+        billingAccountId: true,
+        amountPaise: true,
+        notes: true,
+      },
     });
-    // #785 — credit the AUTHORIZED amount stored at initiation, and reject a
-    // webhook/sweeper whose amount disagrees. The ledger idempotency key is the
-    // order id, so it dedupes the posting but NOT the amount; without this a
-    // mismatched-amount delivery (or a future caller that skips the gateway
-    // amount check) would credit the wallet for the wrong figure undetected.
-    if (params.amountPaise !== topUp.amountPaise) {
-      throw new Error(
-        `Top-up amount mismatch for order ${params.providerOrderId}: ` +
-          `confirm=${params.amountPaise} paise vs authorized=${topUp.amountPaise} paise`,
-      );
-    }
+    assertAuthorizedAmount(params, topUp.amountPaise);
     // A no-op write row-locks the account, so concurrent top-ups settle the receivable one at a time.
     const { ownerOrgId } = await tx.billingAccount.update({
       where: { id: topUp.billingAccountId },
-      data: { walletBalance: { increment: 0 } },
+      data: { walletBalancePaise: { increment: 0 } },
       select: { ownerOrgId: true },
     });
+    if (late?.refundReason) {
+      await tx.walletTopUp.update({
+        where: { id: topUp.id },
+        data: {
+          notes: `${topUp.notes ?? ""}; late capture refunded to the card: ${late.refundReason}`,
+        },
+      });
+    } else if (late) {
+      // The wallet can freeze, or the organisation close, between the check and this lock.
+      const reason = await lateTopUpRefundReason(
+        tx,
+        topUp.billingAccountId,
+        ownerOrgId,
+      );
+      if (reason) {
+        throw new Error(
+          `Late top-up ${params.clientIdempotencyKey} was not credited: ${reason}`,
+        );
+      }
+    }
     const receivableSettledPaise = Math.min(
       topUp.amountPaise,
       await openShortfallReceivablePaise(tx, ownerOrgId),
@@ -470,7 +493,7 @@ export async function confirmTopUp(
       },
     ];
     await postLedgerTxn(tx, {
-      idempotencyKey: `topup:${params.providerOrderId}`,
+      idempotencyKey: `topup:${params.clientIdempotencyKey}`,
       kind: "TOPUP",
       postings: [
         {
@@ -481,29 +504,143 @@ export async function confirmTopUp(
         ...credits.filter((c) => c.amountPaise > 0),
       ],
     });
-    if (walletPaise === 0) {
-      const ba = await tx.billingAccount.findUniqueOrThrow({
-        where: { id: topUp.billingAccountId },
-        select: { walletBalance: true },
+    if (walletPaise > 0) {
+      await walletCredit(tx, {
+        billingAccountId: topUp.billingAccountId,
+        amountPaise: walletPaise,
+        reason: "TOPUP",
+        notes: `Top-up confirmed via webhook; order=${params.clientIdempotencyKey}`,
       });
-      return {
-        confirmed: true,
-        balanceAfter: ba.walletBalance ?? 0,
-        receivableSettledPaise,
-      };
     }
-    const result = await walletCredit(tx, {
-      billingAccountId: topUp.billingAccountId,
-      amountPaise: walletPaise,
-      reason: "TOPUP",
-      notes: `Top-up confirmed via webhook; order=${params.providerOrderId}`,
+    if (late && late.refunds.length > 0) {
+      const { bookTopUpRefund } =
+        await import("@/lib/payments/operations/wallet-refund");
+      for (const { refundId, amountPaise } of late.refunds) {
+        await bookTopUpRefund(tx, {
+          topUp: {
+            billingAccountId: topUp.billingAccountId,
+            amountPaise: topUp.amountPaise,
+            clientIdempotencyKey: params.clientIdempotencyKey,
+          },
+          refundId,
+          amountPaise,
+        });
+      }
+    }
+    const { walletBalancePaise } = await tx.billingAccount.findUniqueOrThrow({
+      where: { id: topUp.billingAccountId },
+      select: { walletBalancePaise: true },
     });
     return {
-      confirmed: true,
-      balanceAfter: result.balanceAfter,
+      confirmed: true as const,
+      balanceAfter: walletBalancePaise ?? 0,
       receivableSettledPaise,
     };
   });
+}
+
+/**
+ * Confirm a top-up from a webhook. Idempotent: if the same clientIdempotencyKey
+ * is confirmed twice, the second call is a no-op. A FAILED (abandoned) row's
+ * order can still capture; it is credited like a PENDING one, or refunded to
+ * the card when the wallet is frozen or the organisation closed. It stays FAILED
+ * until the gateway has refunded all of it, so the orphaned-captures sweep retries.
+ */
+export async function confirmTopUp(
+  // #780 — must be the extended client; bare PrismaClient re-introduces bigint
+  // money types and its tx callback type blows the structural-compare limit.
+  prisma: Db,
+  params: TopUpCapture,
+): Promise<{
+  confirmed: boolean;
+  balanceAfter?: number;
+  receivableSettledPaise?: number;
+  /** Set when a late capture goes back to the card; `refundIssued` once the gateway holds the refund. */
+  lateCaptureRefund?: { reason: LateTopUpRefundReason; refundIssued: boolean };
+}> {
+  // #785 — record the gateway capture OUTSIDE the tx below so it survives a
+  // ledger-post rollback. The whole confirm body is one $transaction, so a
+  // walletCredit/postLedgerTxn failure reverts the CONFIRMED claim back to
+  // PENDING; without this the abandoned-cleanup cron reaps the row and the
+  // captured money's only trace is lost. capturedAt + gatewayPaymentId persist
+  // so the cleanup skips it and sweep-orphaned-topup-captures can re-credit it.
+  await prisma.walletTopUp.updateMany({
+    where: {
+      clientIdempotencyKey: params.clientIdempotencyKey,
+      capturedAt: null,
+    },
+    data: {
+      capturedAt: new Date(),
+      gatewayPaymentId: params.gatewayPaymentId,
+    },
+  });
+
+  const credited = await settleTopUp(prisma, params, null);
+  if (credited) return credited;
+
+  const topUp = await prisma.walletTopUp.findUnique({
+    where: { clientIdempotencyKey: params.clientIdempotencyKey },
+    select: {
+      id: true,
+      status: true,
+      amountPaise: true,
+      billingAccountId: true,
+      billingAccount: {
+        select: { ownerOrgId: true, walletBalancePaise: true },
+      },
+    },
+  });
+  if (!topUp) {
+    throw new Error(
+      `No WalletTopUp for clientIdempotencyKey=${params.clientIdempotencyKey}`,
+    );
+  }
+  const unchanged = {
+    confirmed: false,
+    balanceAfter: topUp.billingAccount.walletBalancePaise ?? 0,
+  };
+  // Already confirmed by a prior delivery.
+  if (topUp.status !== "FAILED") return unchanged;
+  assertAuthorizedAmount(params, topUp.amountPaise);
+
+  const reason = await lateTopUpRefundReason(
+    prisma,
+    topUp.billingAccountId,
+    topUp.billingAccount.ownerOrgId,
+  );
+  const { returnLateCapture } =
+    await import("@/lib/payments/operations/wallet-refund");
+  let back: Awaited<ReturnType<typeof returnLateCapture>>;
+  try {
+    back = await returnLateCapture(
+      {
+        id: topUp.id,
+        billingAccountId: topUp.billingAccountId,
+        amountPaise: topUp.amountPaise,
+        clientIdempotencyKey: params.clientIdempotencyKey,
+        gatewayPaymentId: params.gatewayPaymentId,
+      },
+      reason && `Late top-up capture: ${reason}`,
+    );
+  } catch (error) {
+    // With a refund owed, the row stays FAILED and the sweep sends it again.
+    if (!reason) throw error;
+    return {
+      ...unchanged,
+      lateCaptureRefund: { reason, refundIssued: false },
+    };
+  }
+  const lateCaptureRefund = reason
+    ? { lateCaptureRefund: { reason, refundIssued: true } }
+    : {};
+  // A refund still in flight is waited for, even once the wallet could take the money: it may yet return it all.
+  if (back.pending || (reason && !back.returned))
+    return { ...unchanged, ...lateCaptureRefund };
+  const settled = await settleTopUp(prisma, params, {
+    refundReason: reason,
+    refunds: back.refunds,
+  });
+  return { ...(settled ?? unchanged), ...lateCaptureRefund };
 }
 
 /**
@@ -513,7 +650,7 @@ export async function confirmTopUp(
 const TOPUP_SETTLED_RECEIVABLE_KEYS = [
   "overage-restore:",
   "overage-recarve:",
-  "topup-refund-shortfall:",
+  TOPUP_REFUND_SHORTFALL_KEY_PREFIX,
   "chargeback:",
   "topup:",
 ];
@@ -551,7 +688,7 @@ export async function assertWalletFundingSwitchable(
   // A no-op write row-locks the account, as confirmTopUp does, before the reads below.
   const { ownerOrgId } = await tx.billingAccount.update({
     where: { id: billingAccountId },
-    data: { walletBalance: { increment: 0 } },
+    data: { walletBalancePaise: { increment: 0 } },
     select: { ownerOrgId: true },
   });
   if ((await openShortfallReceivablePaise(tx, ownerOrgId)) > 0) {
@@ -594,7 +731,7 @@ export async function assertWalletFundingSwitchable(
  * view is the whole-journal balance minus every delta newer than this page.
  * Walking backwards from there is what makes page 2 agree with page 1.
  *
- * Derived from the journal rather than `BillingAccount.walletBalance`: that
+ * Derived from the journal rather than `BillingAccount.walletBalancePaise`: that
  * column is a cache the reconciler checks against exactly this sum, so
  * anchoring on it would let a drift hide instead of showing up as a ledger
  * whose oldest row does not land where it should.
@@ -636,4 +773,63 @@ export function signedDeltaPaise(
     }
   }
   return total;
+}
+
+/** What every org-facing wallet reader selects per journal line; descriptions are internal and stay out. */
+export const walletLedgerLineSelect = {
+  id: true,
+  direction: true,
+  amountPaise: true,
+  createdAt: true,
+  transaction: {
+    select: { kind: true, idempotencyKey: true, paymentId: true },
+  },
+} as const satisfies Prisma.LedgerEntrySelect;
+
+/** A selected wallet line as the extended client returns it, with amountPaise mapped to number. */
+export type WalletLedgerLine = Omit<
+  Prisma.LedgerEntryGetPayload<{ select: typeof walletLedgerLineSelect }>,
+  "amountPaise"
+> & { amountPaise: number };
+
+type WalletLineReason = ReturnType<typeof walletEntryReason>;
+
+/** One wallet line as the org's Wallet tab shows it: a signed amount and why it moved. */
+export function walletLedgerRow(line: WalletLedgerLine): {
+  id: string;
+  deltaPaise: number;
+  reason: WalletLineReason;
+  paymentId: string | null;
+  createdAt: Date;
+} {
+  return {
+    id: line.id,
+    deltaPaise:
+      line.direction === "CREDIT" ? line.amountPaise : -line.amountPaise,
+    reason: walletEntryReason(line),
+    paymentId: line.transaction.paymentId,
+    createdAt: line.createdAt,
+  };
+}
+
+/** Wallet lines grouped by the same reason the Wallet tab shows, each with its count and signed total. */
+export function walletActivityByReason(
+  lines: readonly WalletLedgerLine[],
+): Array<{
+  reason: WalletLineReason;
+  count: number;
+  deltaPaise: number;
+}> {
+  const byReason = new Map<
+    WalletLineReason,
+    { count: number; deltaPaise: number }
+  >();
+  for (const line of lines) {
+    const { reason, deltaPaise } = walletLedgerRow(line);
+    const cur = byReason.get(reason) ?? { count: 0, deltaPaise: 0 };
+    cur.count += 1;
+    cur.deltaPaise += deltaPaise;
+    byReason.set(reason, cur);
+  }
+  return Array.from(byReason, ([reason, v]) => ({ reason, ...v }));
 }

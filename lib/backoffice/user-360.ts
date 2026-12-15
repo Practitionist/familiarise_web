@@ -1,21 +1,54 @@
-import prisma from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
+import type { z } from "zod";
+
+import { liveOccurrenceWhere } from "@/lib/appointments/occurrences";
+import { accountStatusOf } from "@/lib/backoffice/account-status";
+import { OPEN_ERASURE_WHERE } from "@/lib/backoffice/queue-predicates";
+import { readUser360Expert } from "@/lib/backoffice/user-360-expert";
+import {
+  USER_360_ROWS,
+  type User360Section,
+  type USER_360_SECTION_SCHEMAS,
+} from "@/lib/backoffice/user-360-schemas";
+import { liveParticipant } from "@/lib/booking/participants";
+import { BOOKING_TITLE_SELECT, bookingTitleOf } from "@/lib/data/booking-title";
 import { toPlain } from "@/lib/data/serialize";
 import { findUserIssues } from "@/lib/observability/sentry-issues";
 import {
-  personNamesMatch,
-  verifiedPayoutHolderName,
-} from "@/lib/payments/tax/pan-verification";
+  SETTLEMENT_CURRENCY,
+  withSettlementCurrency,
+} from "@/lib/payments/settlement-currency";
+import prisma from "@/lib/prisma";
+import { CASE_OPEN_WHERE } from "@/lib/support/inbox-query";
 
 /**
- * #1527 Q5 — User 360: one person across every back-office queue. Ten rows
- * per section, one query per section, run one after another: PG_POOL_MAX=1
- * serialises them anyway, and a failed section should not hide the others.
+ * User 360: one person across every back-office queue. The header and the
+ * Overview are one joined read; every other tab is read when it is opened,
+ * ten rows, newest first with an id tie-break.
  */
 
-const TAKE = 10;
+const TAKE = USER_360_ROWS;
+const newestFirst = [{ createdAt: "desc" as const }, { id: "asc" as const }];
 
-async function readProfile(userId: string) {
-  return prisma.user.findUnique({
+type SectionBody<S extends User360Section> = z.input<
+  (typeof USER_360_SECTION_SCHEMAS)[S]
+>;
+
+/** A seat the person still holds on a booking with a session yet to start. */
+function upcomingSeatWhere(now: Date): Prisma.AppointmentParticipantWhereInput {
+  return {
+    ...liveParticipant(),
+    appointment: {
+      deletedAt: null,
+      occurrences: { some: { ...liveOccurrenceWhere, startsAt: { gt: now } } },
+    },
+  };
+}
+
+/** The header and the Overview tab: the profile, its counts and the last payment, in one joined read. */
+export async function readUser360(userId: string, now: Date = new Date()) {
+  const found = await prisma.user.findUnique({
+    relationLoadStrategy: "join",
     where: { id: userId },
     select: {
       id: true,
@@ -32,78 +65,139 @@ async function readProfile(userId: string) {
       banReason: true,
       banExpires: true,
       erasedAt: true,
-      consultantProfile: {
+      expertProfile: {
         select: { id: true, headline: true, verificationStatus: true },
       },
-      consulteeProfile: { select: { id: true } },
+      learnerProfile: { select: { id: true } },
       staffProfile: { select: { id: true, department: true, position: true } },
-      memberships: {
+      orgMemberships: {
         take: TAKE,
-        orderBy: { createdAt: "desc" },
+        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
         select: {
           role: true,
           status: true,
           organization: { select: { id: true, name: true } },
         },
       },
+      erasureRequests: {
+        where: OPEN_ERASURE_WHERE,
+        orderBy: [{ requestedAt: "desc" }, { id: "asc" }],
+        take: 1,
+        select: { id: true },
+      },
+      payments: {
+        orderBy: newestFirst,
+        take: 1,
+        select: {
+          id: true,
+          amountPaise: true,
+          paymentStatus: true,
+          createdAt: true,
+        },
+      },
+      _count: {
+        select: {
+          supportCasesRequested: { where: CASE_OPEN_WHERE },
+          appointmentParticipations: { where: upcomingSeatWhere(now) },
+        },
+      },
+    },
+  });
+  if (!found) return null;
+  const { erasureRequests, payments, _count, ...profile } = found;
+  const lastPayment = payments[0];
+
+  // toPlain: the payment row carries the result extension's symbols, and the
+  // page hands this to client components.
+  return toPlain({
+    profile,
+    status: accountStatusOf(
+      {
+        banned: profile.banned,
+        banExpires: profile.banExpires,
+        erasedAt: profile.erasedAt,
+        erasurePending: erasureRequests.length > 0,
+      },
+      now,
+    ),
+    overview: {
+      openCases: _count.supportCasesRequested,
+      upcomingBookings: _count.appointmentParticipations,
+      lastPayment: lastPayment ? withSettlementCurrency(lastPayment) : null,
     },
   });
 }
 
-/** The PAN state the 194-O rate reads, and the names the Verify PAN door compares. */
-async function readPanState(consultantProfileId: string, name: string) {
-  const taxInfo = await prisma.consultantTaxInfo.findUnique({
-    where: { consultantProfileId },
-    select: { panEncrypted: true, panLast4: true, panVerified: true },
-  });
-  const payoutHolderName = await verifiedPayoutHolderName(
-    prisma,
-    consultantProfileId,
-  );
-  let state: "VERIFIED" | "PENDING" | "NOT_PROVIDED" = "NOT_PROVIDED";
-  if (taxInfo?.panEncrypted)
-    state = taxInfo.panVerified ? "VERIFIED" : "PENDING";
-  return {
-    state,
-    panLast4: taxInfo?.panLast4 ?? null,
-    payoutHolderName,
-    namesMatch: personNamesMatch(name, payoutHolderName),
-  };
-}
+export type User360 = NonNullable<Awaited<ReturnType<typeof readUser360>>>;
 
-export async function readUser360(userId: string) {
-  const profile = await readProfile(userId);
-  if (!profile) return null;
-
-  const bookings = await prisma.appointmentParticipant.findMany({
+async function readBookings(userId: string): Promise<SectionBody<"bookings">> {
+  const rows = await prisma.appointmentParticipant.findMany({
+    relationLoadStrategy: "join",
     where: { userId },
-    orderBy: { createdAt: "desc" },
+    orderBy: newestFirst,
     take: TAKE,
     select: {
       id: true,
       role: true,
       status: true,
+      payment: { select: { amountPaise: true } },
       appointment: {
-        select: { id: true, appointmentType: true, createdAt: true },
+        select: {
+          ...BOOKING_TITLE_SELECT,
+          occurrences: {
+            where: { deletedAt: null },
+            orderBy: [{ startsAt: "asc" }, { id: "asc" }],
+            take: 1,
+            select: { startsAt: true },
+          },
+        },
       },
     },
   });
-  const payments = await prisma.payment.findMany({
+  return {
+    rows: rows.map((row) => ({
+      id: row.id,
+      appointmentId: row.appointment.id,
+      title: bookingTitleOf(row.appointment),
+      type: row.appointment.appointmentType,
+      role: row.role,
+      status: row.status,
+      sessionAt: row.appointment.occurrences[0]?.startsAt.toISOString() ?? null,
+      amountPaise: row.payment ? Number(row.payment.amountPaise) : null,
+      currency: row.payment ? SETTLEMENT_CURRENCY : null,
+    })),
+  };
+}
+
+async function readPayments(userId: string): Promise<SectionBody<"payments">> {
+  const rows = await prisma.payment.findMany({
     where: { userId },
-    orderBy: { createdAt: "desc" },
+    orderBy: newestFirst,
     take: TAKE,
     select: {
       id: true,
-      amount: true,
-      currency: true,
+      amountPaise: true,
       paymentStatus: true,
       paymentGateway: true,
       createdAt: true,
     },
   });
-  const tickets = await prisma.supportCase.findMany({
+  return {
+    rows: rows.map((row) => ({
+      id: row.id,
+      amountPaise: Number(row.amountPaise),
+      currency: SETTLEMENT_CURRENCY,
+      paymentStatus: row.paymentStatus,
+      paymentGateway: row.paymentGateway,
+      createdAt: row.createdAt.toISOString(),
+    })),
+  };
+}
+
+async function readCases(userId: string): Promise<SectionBody<"cases">> {
+  const rows = await prisma.supportCase.findMany({
     where: { requesterUserId: userId, deletedAt: null },
-    orderBy: { createdAt: "desc" },
+    orderBy: newestFirst,
     take: TAKE,
     select: {
       id: true,
@@ -114,9 +208,18 @@ export async function readUser360(userId: string) {
       createdAt: true,
     },
   });
-  const reports = await prisma.moderationReport.findMany({
+  return {
+    rows: rows.map((row) => ({
+      ...row,
+      createdAt: row.createdAt.toISOString(),
+    })),
+  };
+}
+
+async function readReports(userId: string): Promise<SectionBody<"reports">> {
+  const rows = await prisma.moderationReport.findMany({
     where: { targetUserId: userId },
-    orderBy: { createdAt: "desc" },
+    orderBy: newestFirst,
     take: TAKE,
     select: {
       id: true,
@@ -126,43 +229,35 @@ export async function readUser360(userId: string) {
       createdAt: true,
     },
   });
-  const verifications = profile.consultantProfile
-    ? await prisma.consultantProfileVerification.findMany({
-        where: { consultantProfileId: profile.consultantProfile.id },
-        orderBy: { submittedAt: "desc" },
-        take: TAKE,
-        select: {
-          id: true,
-          status: true,
-          submittedAt: true,
-          reviewedAt: true,
-          _count: { select: { documents: true } },
-        },
-      })
-    : [];
-  const pan = profile.consultantProfile
-    ? await readPanState(profile.consultantProfile.id, profile.name)
-    : null;
-
-  // Sentry triage. The last thing that asks an external service, and the only
-  // one that can fail, so it runs after every DB section has already resolved
-  // and cannot take the page down with it — `findUserIssues` swallows its own
-  // errors and returns `{ configured: false }`. Answers "which issues is this
-  // person hitting", which is the question the other six sections cannot.
-  const sentryIssues = await findUserIssues({ userId });
-
-  // toPlain — money rows carry the result extension's symbols; the page
-  // hands this to client components.
-  return toPlain({
-    profile,
-    bookings,
-    payments,
-    tickets,
-    reports,
-    verifications,
-    pan,
-    sentryIssues,
-  });
+  return {
+    rows: rows.map((row) => ({
+      ...row,
+      createdAt: row.createdAt.toISOString(),
+    })),
+  };
 }
 
-export type User360 = NonNullable<Awaited<ReturnType<typeof readUser360>>>;
+/** Unresolved issues attributed to the person; the lookup swallows its own errors. */
+async function readErrors(userId: string): Promise<SectionBody<"errors">> {
+  const { configured, issues } = await findUserIssues({ userId });
+  return { configured, issues: issues ?? [] };
+}
+
+const SECTION_READERS: {
+  [S in User360Section]: (userId: string) => Promise<SectionBody<S> | null>;
+} = {
+  bookings: readBookings,
+  payments: readPayments,
+  cases: readCases,
+  reports: readReports,
+  expert: readUser360Expert,
+  errors: readErrors,
+};
+
+/** One tab's body; null when the person has no such section. */
+export function readUser360Section<S extends User360Section>(
+  userId: string,
+  section: S,
+): Promise<SectionBody<S> | null> {
+  return SECTION_READERS[section](userId);
+}

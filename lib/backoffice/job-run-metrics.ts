@@ -2,13 +2,19 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 
 import prisma from "@/lib/prisma";
+import { istDayOf } from "@/lib/db/sql-instants";
 import {
   newerOf,
   readIdleCompletions,
   type IdleCompletion,
 } from "@/lib/cron/idle-skips";
-import { jobEnvironment } from "@/lib/cron/run-outcome";
+import {
+  jobEnvironment,
+  runOutcomeSchema,
+  type RunOutcome,
+} from "@/lib/cron/run-outcome";
 import { freshnessBudgetMinutes } from "@/lib/cron/operational-health";
+import { scrubStringValue } from "@/lib/observability/sentry-scrubber";
 import {
   JOB_SCHEDULES,
   jobNameFor,
@@ -19,7 +25,7 @@ import {
 
 export const METRICS_DAYS = 7;
 
-/** The environments a run row records in `result.environment`, one per deploy kind. */
+/** The environments a run row records in its `environment` column, one per deploy kind. */
 export const metricsEnvironmentSchema = z.enum([
   "production",
   "preview",
@@ -35,6 +41,8 @@ export function defaultMetricsEnvironment(): MetricsEnvironment {
 const LAST_SUCCESS_LOOKBACK_DAYS = 90;
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
+/** The run log holds up to 8,000 characters; the page shows the start of it. */
+const LAST_ERROR_MAX_CHARS = 2_000;
 /** IST has no daylight saving, so a fixed offset gives its calendar day. */
 const IST_OFFSET_MS = 330 * MINUTE_MS;
 
@@ -52,13 +60,13 @@ export interface JobRunMetric {
   jobName: string;
   runs: number;
   succeeded: number;
-  /** COMPLETED rows whose outcome is `attention`: findings with no item failing, counted in `succeeded`. */
+  /** COMPLETED rows whose outcome is ATTENTION: findings with no item failing, counted in `succeeded`. */
   attention: number;
-  /** FAILED rows whose outcome is `partial`: the run finished with some items failing. */
+  /** FAILED rows whose outcome is PARTIAL: the run finished with some items failing. */
   partial: number;
   /** FAILED rows of every other outcome. */
   failed: number;
-  /** CANCELLED rows with outcome `held`: another run held the lease. */
+  /** CANCELLED rows with outcome HELD: another run held the lease. */
   held: number;
   /** CANCELLED rows that stood down for another reason: a config skip, a maintenance refusal or a pause. */
   skipped: number;
@@ -69,6 +77,16 @@ export interface JobRunMetric {
   p95Ms: number | null;
   itemsProcessed: number;
   lastSuccessAt: string | null;
+  /** The newest run that ran, stand-downs excluded; null when none ran in the window. */
+  lastRun: {
+    at: string;
+    status: string;
+    outcome: RunOutcome | null;
+  } | null;
+  /** Failed runs since the last run that ran to the end, within the window. */
+  consecutiveFailures: number;
+  /** The newest failed run's error text, scrubbed; null unless the job is failing. */
+  lastError: string | null;
   missed: MissedWindow;
   /** One entry per IST day, oldest first. */
   daily: { day: string; runs: number; failures: number }[];
@@ -159,8 +177,8 @@ export interface MetricInputs {
   counts: {
     jobName: string;
     status: string;
-    /** `result.outcome`, null on rows written before outcomes were recorded. */
-    outcome: string | null;
+    /** Null only on a run row still RUNNING. */
+    outcome: RunOutcome | null;
     count: number;
     itemsProcessed: number;
   }[];
@@ -169,14 +187,26 @@ export interface MetricInputs {
   lastSuccess: { jobName: string; endedAt: Date | null }[];
   /** Idle skips count as finished runs that found no work. */
   idle?: IdleCompletion[];
+  /** Each job's newest run and its failures since the last run that ran to the end. */
+  latest?: LatestRun[];
+}
+
+export interface LatestRun {
+  jobName: string;
+  lastStatus: string;
+  lastOutcome: RunOutcome | null;
+  lastRunAt: Date;
+  lastError: string | null;
+  consecutiveFailures: number;
 }
 
 const roundMs = (v: number | null | undefined) =>
   v === null || v === undefined ? null : Math.round(v);
 
 /**
- * Folds the four reads into one row per job; missed jobs sort first. A job off
- * the ticker drops out once it has no run in 7 days and no success in 90.
+ * Folds the reads into one row per job; failing jobs sort first, then missed
+ * ones. A job off the ticker drops out once it has no run in 7 days and no
+ * success in 90.
  */
 export function buildJobRunMetrics(input: MetricInputs): JobRunMetrics {
   const days = istDayKeys(input.now);
@@ -185,16 +215,19 @@ export function buildJobRunMetrics(input: MetricInputs): JobRunMetrics {
     ...input.lastSuccess.map((l) => l.jobName),
     ...TICKER_JOB_NAMES,
   ]);
+  const latestByJob = new Map(
+    (input.latest ?? []).map((run) => [run.jobName, run]),
+  );
   const jobs = [...names].map((jobName): JobRunMetric => {
     const mine = input.counts.filter((c) => c.jobName === jobName);
     const sum = (match: (c: MetricInputs["counts"][number]) => boolean) =>
       mine.filter(match).reduce((s, c) => s + c.count, 0);
     const failedRows = sum((c) => c.status === "FAILED");
     const partial = sum(
-      (c) => c.status === "FAILED" && c.outcome === "partial",
+      (c) => c.status === "FAILED" && c.outcome === "PARTIAL",
     );
     const cancelled = sum((c) => c.status === "CANCELLED");
-    const held = sum((c) => c.status === "CANCELLED" && c.outcome === "held");
+    const held = sum((c) => c.status === "CANCELLED" && c.outcome === "HELD");
     const pct = input.percentiles.find((p) => p.jobName === jobName);
     const idle = input.idle?.find((i) => i.jobName === jobName);
     const last = newerOf(
@@ -204,12 +237,14 @@ export function buildJobRunMetrics(input: MetricInputs): JobRunMetrics {
     const perDay = new Map(
       input.daily.filter((d) => d.jobName === jobName).map((d) => [d.day, d]),
     );
+    const latest = latestByJob.get(jobName);
+    const failing = (latest?.consecutiveFailures ?? 0) > 0;
     return {
       jobName,
       runs: mine.reduce((s, c) => s + c.count, 0),
       succeeded: sum((c) => c.status === "COMPLETED"),
       attention: sum(
-        (c) => c.status === "COMPLETED" && c.outcome === "attention",
+        (c) => c.status === "COMPLETED" && c.outcome === "ATTENTION",
       ),
       partial,
       failed: failedRows - partial,
@@ -221,6 +256,18 @@ export function buildJobRunMetrics(input: MetricInputs): JobRunMetrics {
       p95Ms: roundMs(pct?.p95),
       itemsProcessed: mine.reduce((s, c) => s + c.itemsProcessed, 0),
       lastSuccessAt: last?.toISOString() ?? null,
+      lastRun: latest
+        ? {
+            at: latest.lastRunAt.toISOString(),
+            status: latest.lastStatus,
+            outcome: latest.lastOutcome,
+          }
+        : null,
+      consecutiveFailures: latest?.consecutiveFailures ?? 0,
+      lastError:
+        failing && latest?.lastError
+          ? scrubStringValue(latest.lastError).slice(0, LAST_ERROR_MAX_CHARS)
+          : null,
       missed:
         !last && input.environment !== "production"
           ? { state: "no-runs", basis: null }
@@ -240,6 +287,7 @@ export function buildJobRunMetrics(input: MetricInputs): JobRunMetrics {
     j.missed.state === "missed" ? 0 : 1;
   jobs.sort(
     (a, b) =>
+      b.consecutiveFailures - a.consecutiveFailures ||
       missedFirst(a) - missedFirst(b) ||
       b.failed - a.failed ||
       (a.jobName < b.jobName ? -1 : 1),
@@ -250,7 +298,7 @@ export function buildJobRunMetrics(input: MetricInputs): JobRunMetrics {
 const CountRow = z.object({
   jobName: z.string(),
   status: z.string(),
-  outcome: z.string().nullable(),
+  outcome: runOutcomeSchema.nullable(),
   count: z.number(),
   itemsProcessed: z.number(),
 });
@@ -265,13 +313,22 @@ const DailyRow = z.object({
   runs: z.number(),
   failures: z.number(),
 });
+const LatestRow = z.object({
+  jobName: z.string(),
+  lastStatus: z.string(),
+  lastOutcome: runOutcomeSchema.nullable(),
+  lastRunAt: z.date(),
+  lastError: z.string().nullable(),
+  consecutiveFailures: z.number(),
+});
 
 /**
- * Seven days of one environment's SystemJobExecution rows per job, in five
+ * Seven days of one environment's SystemJobExecution rows per job, in six
  * statements run in turn; the ticker's slot-claim rows are not job runs, but
- * the idle skips they list are read as no-work runs. Outcome counts, percentiles and IST-day buckets have no Prisma
- * groupBy form, so those are parameterised read-only `$queryRaw`; the last
- * finish uses groupBy.
+ * the idle skips they list are read as no-work runs. Outcome counts,
+ * percentiles, IST-day buckets and the newest run with its failure streak have
+ * no Prisma groupBy form, so those are parameterised read-only `$queryRaw`;
+ * the last finish uses groupBy.
  */
 export async function readJobRunMetrics(
   environment: MetricsEnvironment,
@@ -284,13 +341,13 @@ export async function readJobRunMetrics(
 
   const counts = z.array(CountRow).parse(
     await prisma.$queryRaw(Prisma.sql`
-      SELECT "jobName", "status"::text AS status, "result"->>'outcome' AS outcome,
+      SELECT "jobName", "status"::text AS status, "outcome"::text AS outcome,
         count(*)::int AS "count",
         coalesce(sum("itemsProcessed"), 0)::int AS "itemsProcessed"
       FROM "SystemJobExecution"
       WHERE "startedAt" >= ${since}
         AND "jobName" <> ${TICK_CLAIM_JOB}
-        AND "result"->>'environment' = ${environment}
+        AND "environment" = ${environment}
       GROUP BY 1, 2, 3`),
   );
   const percentiles = z.array(PercentileRow).parse(
@@ -301,7 +358,7 @@ export async function readJobRunMetrics(
       FROM "SystemJobExecution"
       WHERE "startedAt" >= ${since}
         AND "jobName" <> ${TICK_CLAIM_JOB}
-        AND "result"->>'environment' = ${environment}
+        AND "environment" = ${environment}
         AND "durationMs" IS NOT NULL
         AND "status" IN ('COMPLETED', 'FAILED')
       GROUP BY "jobName"`),
@@ -309,26 +366,54 @@ export async function readJobRunMetrics(
   const daily = z.array(DailyRow).parse(
     await prisma.$queryRaw(Prisma.sql`
       SELECT "jobName",
-        to_char(("startedAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS day,
+        ${istDayOf(Prisma.sql`"startedAt"`)} AS day,
         count(*)::int AS runs,
         (count(*) FILTER (WHERE "status" = 'FAILED'))::int AS failures
       FROM "SystemJobExecution"
       WHERE "startedAt" >= ${since}
         AND "jobName" <> ${TICK_CLAIM_JOB}
-        AND "result"->>'environment' = ${environment}
+        AND "environment" = ${environment}
       GROUP BY 1, 2`),
+  );
+  // `finished` counts the runs at or after a row that ran to the end, so a row
+  // with none is a failure newer than every finished run. A stand-down or a
+  // run still in flight is neither. The id breaks a tie on the start instant, so
+  // two runs never share a place: the newest run and the count agree.
+  const latest = z.array(LatestRow).parse(
+    await prisma.$queryRaw(Prisma.sql`
+      WITH runs AS (
+        SELECT "jobName", "status"::text AS status,
+          "outcome"::text AS outcome, "startedAt", "errorLog",
+          row_number() OVER newest_first AS rn,
+          count(*) FILTER (
+            WHERE "status" = 'COMPLETED' OR "outcome" = 'PARTIAL'
+          ) OVER newest_first AS finished
+        FROM "SystemJobExecution"
+        WHERE "startedAt" >= ${since}
+          AND "jobName" <> ${TICK_CLAIM_JOB}
+          AND "environment" = ${environment}
+          AND "status" IN ('COMPLETED', 'FAILED')
+        WINDOW newest_first AS (
+          PARTITION BY "jobName" ORDER BY "startedAt" DESC, "id" DESC
+        )
+      )
+      SELECT "jobName",
+        max(status) FILTER (WHERE rn = 1) AS "lastStatus",
+        max(outcome) FILTER (WHERE rn = 1) AS "lastOutcome",
+        max("startedAt") FILTER (WHERE rn = 1) AS "lastRunAt",
+        max("errorLog") FILTER (WHERE rn = 1 AND finished = 0) AS "lastError",
+        (count(*) FILTER (WHERE finished = 0))::int AS "consecutiveFailures"
+      FROM runs
+      GROUP BY "jobName"`),
   );
   // A partial run ran to the end, the same rule the freshness budgets use.
   const lastSuccess = await prisma.systemJobExecution.groupBy({
     by: ["jobName"],
     where: {
       jobName: { not: TICK_CLAIM_JOB },
-      OR: [
-        { status: "COMPLETED" },
-        { status: "FAILED", result: { path: ["outcome"], equals: "partial" } },
-      ],
+      OR: [{ status: "COMPLETED" }, { status: "FAILED", outcome: "PARTIAL" }],
       startedAt: { gte: lookback },
-      result: { path: ["environment"], equals: environment },
+      environment,
     },
     _max: { endedAt: true },
   });
@@ -344,5 +429,6 @@ export async function readJobRunMetrics(
       endedAt: l._max.endedAt,
     })),
     idle: await readIdleCompletions(prisma, environment, lookback, since),
+    latest,
   });
 }

@@ -7,20 +7,7 @@
  * accounting, but its time is free, so the grid paints it available.
  */
 
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    $queryRaw: jest.fn(),
-    consultantProfile: { findUnique: jest.fn(), count: jest.fn() },
-    appointment: { findMany: jest.fn() },
-    membership: { findFirst: jest.fn() },
-  },
-}));
-jest.mock("../../lib/auth-server", () => ({
-  __esModule: true,
-  getSession: jest.fn(async () => null),
-}));
-
+import "../fixtures/availability-grid-edges";
 import { NextRequest } from "next/server";
 import { DayOfWeek } from "@prisma/client";
 import { GET } from "../../app/api/scheduling/availability-with-allocation/[consultantId]/route";
@@ -51,7 +38,7 @@ function matches(where: Row, row: Row): boolean {
   });
 }
 
-const CONSULTANT_ID = "consultant-1";
+const CONSULTANT_ID = "0193a8b2-5c4e-7abc-8def-00000000c0de";
 const session = (completion: "SCHEDULED" | "CANCELLED") => ({
   id: "occ-1",
   startsAt: new Date("2026-09-07T10:00:00.000Z"),
@@ -66,7 +53,7 @@ async function gridFor(completion: "SCHEDULED" | "CANCELLED") {
   const appointment = {
     id: "apt-class",
     class: { status: "SCHEDULED" },
-    payment: [],
+    payments: [],
     occurrences: [session(completion)],
   };
   (prisma.appointment.findMany as jest.Mock).mockImplementation(
@@ -95,7 +82,7 @@ beforeEach(() => {
   (prisma.$queryRaw as jest.Mock).mockResolvedValue([
     { profileUpdatedAt: new Date(), slotRowCount: 1, scheduleType: "WEEKLY" },
   ]);
-  (prisma.consultantProfile.findUnique as jest.Mock).mockResolvedValue({
+  (prisma.expertProfile.findUnique as jest.Mock).mockResolvedValue({
     id: CONSULTANT_ID,
     userId: "user-consultant",
     scheduleType: "WEEKLY",

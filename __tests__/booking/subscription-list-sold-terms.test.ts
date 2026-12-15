@@ -11,7 +11,7 @@ const findMany = jest.fn();
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    subscription: {
+    mentorship: {
       findMany: (...a: unknown[]) => findMany(...a),
       count: jest.fn(async () => 2),
     },
@@ -45,7 +45,7 @@ it("returns the frozen cadence and length for sold plans, the plan's for older r
       sessionsPerWeek: 3,
       sessionMinutes: 60,
       sessionsRefunded: 4,
-      subscriptionPlan: plan,
+      mentorshipPlan: plan,
     },
     {
       id: "sub-legacy",
@@ -53,7 +53,7 @@ it("returns the frozen cadence and length for sold plans, the plan's for older r
       sessionsPerWeek: null,
       sessionMinutes: null,
       sessionsRefunded: 0,
-      subscriptionPlan: plan,
+      mentorshipPlan: plan,
     },
   ]);
   const res = await GET(
@@ -63,9 +63,9 @@ it("returns the frozen cadence and length for sold plans, the plan's for older r
   const { data } = await res.json();
   expect(data[0]).toMatchObject({
     sessionsRefunded: 4,
-    subscriptionPlan: { sessionsPerWeek: 3, sessionDurationInHours: 1 },
+    mentorshipPlan: { sessionsPerWeek: 3, sessionDurationInHours: 1 },
   });
-  expect(data[1].subscriptionPlan).toMatchObject({
+  expect(data[1].mentorshipPlan).toMatchObject({
     sessionsPerWeek: 5,
     sessionDurationInHours: 2,
   });

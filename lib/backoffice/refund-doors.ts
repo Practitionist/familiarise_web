@@ -3,23 +3,34 @@
  * goes through `refundBookingPayment`; this only prices a ladder override.
  */
 
-import { z } from "zod";
+import { seatJoinedAt } from "@/lib/booking/seat-session";
+import { storedSessionsSold } from "@/lib/booking/class-series";
+import { reportSeatSessionsUnknown } from "@/lib/booking/seat-sessions-unknown";
+import {
+  failedSessionRefundPaise,
+  sessionNumberRefunded,
+} from "@/lib/booking/session-number-refunds";
 
 import prisma from "@/lib/prisma";
 import { resolveBookingRefundContext } from "@/lib/booking/cancellation-scope";
 import { fundingRailForIntent } from "@/lib/payments/funding-rail";
 import { quoteBookingRefund } from "@/lib/payments/operations/cancellation-policy";
 import {
+  assertRefundReplayMatches,
   findDedupedRefund,
   RefundGatewayError,
+  type RefundReplayRequest,
 } from "@/lib/payments/operations/refund";
-import { handSettledOwedSchema } from "@/lib/payments/operations/refund-owed";
+import { refundMetadataSchema } from "@/schemas/refund-metadata";
 import { OpsRefusal } from "./ops-refusal-error";
+import type { PricedRequest } from "./ops-action-log";
 import { LIVE_PARTICIPANT_STATUSES } from "@/lib/booking/participants";
 import {
   REFUNDABLE_BALANCE_SELECT,
   refundableBalancePaise,
+  RETURNED_REFUND_STATUSES,
 } from "@/lib/payments/refundable-balance";
+import type { BookingRefundResult } from "@/lib/payments/operations/booking-refund";
 
 /**
  * The cancellation quote with every rung replaced by `tierOverridePct`: the
@@ -40,7 +51,7 @@ export async function ladderOverrideAmount(
         select: {
           id: true,
           consultationId: true,
-          subscriptionId: true,
+          mentorshipId: true,
           classId: true,
           webinarId: true,
         },
@@ -66,7 +77,7 @@ export async function ladderOverrideAmount(
   const ctx = await resolveBookingRefundContext({
     appointmentId: appointment.id,
     consultationId: appointment.consultationId,
-    subscriptionId: appointment.subscriptionId,
+    mentorshipId: appointment.mentorshipId,
   });
   if (ctx.paidPayment?.id !== paymentId) {
     throw new OpsRefusal(
@@ -83,8 +94,9 @@ export async function ladderOverrideAmount(
     sessionsRefunded: ctx.sessionsRefunded,
     sessionsCompleted: ctx.sessionsCompleted,
     scheduledStarts: ctx.scheduledStarts,
+    nowMs: ctx.quotedAtMs,
     alreadyRefundedPaise: ctx.alreadyRefundedPaise,
-    isSubscription: !!appointment.subscriptionId,
+    isSubscription: !!appointment.mentorshipId,
     isConsultantInitiated: true,
     isFreeCreditFunded: false,
     grossPaise: ctx.paidPayment.amountPaise,
@@ -96,16 +108,22 @@ export async function ladderOverrideAmount(
   };
 }
 
-const SETTLED_OWED_METADATA = z.object({ settledOwed: handSettledOwedSchema });
+const SETTLED_OWED_METADATA = refundMetadataSchema
+  .pick({ settledOwed: true })
+  .required();
 
 /**
  * A gateway refund whose call threw after its keyed row was reserved is in
  * flight, not failed: the row stays PENDING for the reconcile cron (#779).
  * The door answers that row, so the retry and the first call agree (QA #1824).
  */
-export async function refundInFlightOr(err: unknown, dedupeKey: string) {
+export async function refundInFlightOr(
+  err: unknown,
+  dedupeKey: string,
+  request: RefundReplayRequest,
+) {
   if (!(err instanceof RefundGatewayError)) throw err;
-  const row = await findDedupedRefund(dedupeKey).catch(() => null);
+  const row = await findDedupedRefund(dedupeKey, request).catch(() => null);
   if (!row) {
     throw new OpsRefusal(
       "GATEWAY_REFUND_FAILED",
@@ -127,47 +145,96 @@ export async function refundInFlightOr(err: unknown, dedupeKey: string) {
   };
 }
 
-/** #1834 — the occurrence must sit on the payment's booking under a live seat it funds. */
-async function assertSessionOnPayment(paymentId: string, occurrenceId: string) {
+/** The occurrence must sit on the payment's booking under a live seat it funds, or one a failed session refund names. */
+async function assertSessionOnPayment(
+  paymentId: string,
+  occurrenceId: string,
+  dedupeKey: string,
+) {
   const payment = await prisma.payment.findUnique({
     where: { id: paymentId, deletedAt: null },
     select: {
       appointmentId: true,
       userId: true,
-      amount: true,
+      amountPaise: true,
       createdAt: true,
       ...REFUNDABLE_BALANCE_SELECT,
     },
   });
   const occurrence = await prisma.appointmentOccurrence.findUnique({
     where: { id: occurrenceId },
-    select: { appointmentId: true, startsAt: true },
+    select: {
+      appointmentId: true,
+      startsAt: true,
+      ordinal: true,
+      appointment: { select: { classId: true } },
+    },
   });
-  const seat =
-    payment?.appointmentId &&
-    occurrence?.appointmentId === payment.appointmentId
-      ? await prisma.appointmentParticipant.findFirst({
+  const onBooking =
+    !!payment?.appointmentId &&
+    occurrence?.appointmentId === payment.appointmentId;
+  const seatOf = (live: boolean) =>
+    onBooking && payment?.appointmentId
+      ? prisma.appointmentParticipant.findFirst({
           where: {
             appointmentId: payment.appointmentId,
             userId: payment.userId,
-            status: { in: LIVE_PARTICIPANT_STATUSES },
+            ...(live ? { status: { in: LIVE_PARTICIPANT_STATUSES } } : {}),
             OR: [{ paymentId }, { paymentId: null }],
           },
-          select: { createdAt: true },
+          select: {
+            id: true,
+            createdAt: true,
+            holdStartedAt: true,
+            sessionsSold: true,
+          },
         })
       : null;
+  // A seat that left still takes the retry of its session refund that failed at the bank; the writer caps it.
+  let seat = await seatOf(true);
+  if (
+    !seat &&
+    onBooking &&
+    (await failedSessionRefundPaise(prisma, { paymentId, key: dedupeKey })) !==
+      null
+  ) {
+    seat = await seatOf(false);
+  }
   if (!seat || !payment || !occurrence) {
     throw new OpsRefusal(
       "SESSION_NOT_ON_PAYMENT",
       "That session is not part of this payment's booking, or the payment holds no live seat for it.",
     );
   }
-  // The ledger's join time: the later of the seat row and its payment.
-  const joinedAt = Math.max(
-    seat.createdAt.getTime(),
-    payment.createdAt.getTime(),
-  );
-  if (occurrence.startsAt.getTime() <= joinedAt) {
+  // A class seat owns the session numbers it was sold, make-ups included.
+  if (occurrence.appointment.classId) {
+    if (seat.sessionsSold.length === 0) {
+      await reportSeatSessionsUnknown(seat.id);
+    }
+    if (!storedSessionsSold(seat).includes(occurrence.ordinal)) {
+      throw new OpsRefusal(
+        "SESSION_NOT_SOLD",
+        "This seat was not sold that session, so it was never owed it.",
+      );
+    }
+    // A sold session is refunded once, whichever of its occurrences the refund named.
+    if (
+      await sessionNumberRefunded(prisma, {
+        appointmentId: occurrence.appointmentId,
+        paymentId,
+        ordinal: occurrence.ordinal,
+        exceptKey: dedupeKey,
+      })
+    ) {
+      throw new OpsRefusal(
+        "SESSION_ALREADY_REFUNDED",
+        "This session can no longer be refunded.",
+      );
+    }
+    return payment;
+  }
+  // The ledger's join time: the paid hold, or the later of the seat and payment rows on an unstamped seat.
+  if (occurrence.startsAt <= seatJoinedAt(seat, payment)) {
     throw new OpsRefusal(
       "SESSION_BEFORE_SEAT",
       "That session started before this seat was bought, so the seat was never owed it.",
@@ -177,8 +244,8 @@ async function assertSessionOnPayment(paymentId: string, occurrenceId: string) {
 }
 
 /**
- * #1834 — a session key refunds once. A retry that resolves to the first
- * refund's amount replays it; any other amount is refused, never deduped.
+ * A session key refunds once. A retry with no amount, or with the stored amount, replays it on its payment, even
+ * after it ended the seat; a different amount is a reused key (422 `IDEMPOTENCY_KEY_REUSED`), never deduped.
  */
 export async function assertSessionRefundable(args: {
   paymentId: string;
@@ -186,27 +253,23 @@ export async function assertSessionRefundable(args: {
   dedupeKey: string;
   amountPaise: number | undefined;
 }): Promise<void> {
-  const payment = await assertSessionOnPayment(
-    args.paymentId,
-    args.occurrenceId,
-  );
   const prior = await prisma.refund.findUnique({
     where: { dedupeKey: args.dedupeKey },
-    select: { amountPaise: true, status: true },
+    select: { paymentId: true, amountPaise: true, status: true },
   });
   if (!prior || prior.status === "FAILED" || prior.status === "CANCELLED") {
+    await assertSessionOnPayment(
+      args.paymentId,
+      args.occurrenceId,
+      args.dedupeKey,
+    );
     return;
   }
-  // A full refund resolves to the balance the first refund saw: today's plus its own amount.
-  const asked =
-    args.amountPaise ??
-    refundableBalancePaise(Number(payment.amount), payment) +
-      Number(prior.amountPaise);
-  if (asked === Number(prior.amountPaise)) return;
-  throw new OpsRefusal(
-    "SESSION_ALREADY_REFUNDED",
-    "This session was already refunded at a different amount. Issue any further refund without the session link.",
-  );
+  // The key names the session and payment, so the stored refund is judged without the seat.
+  assertRefundReplayMatches(prior, {
+    paymentId: args.paymentId,
+    amountPaise: args.amountPaise,
+  });
 }
 
 /** What a full refund of this payment would return now; 0 when it is unknown. */
@@ -215,27 +278,101 @@ export async function refundablePaymentPaise(
 ): Promise<number> {
   const payment = await prisma.payment.findUnique({
     where: { id: paymentId, deletedAt: null },
-    select: { amount: true, ...REFUNDABLE_BALANCE_SELECT },
+    select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
   });
-  return payment ? refundableBalancePaise(Number(payment.amount), payment) : 0;
+  return payment
+    ? refundableBalancePaise(Number(payment.amountPaise), payment)
+    : 0;
 }
 
-/** An upper bound on a whole-event refund: every SUCCEEDED seat's refundable balance. */
-export async function refundableEventPaise(
-  kind: "class" | "webinar",
-  eventId: string,
-): Promise<number> {
-  const payments = await prisma.payment.findMany({
-    where: {
-      appointment:
-        kind === "webinar" ? { webinarId: eventId } : { classId: eventId },
-      paymentStatus: "SUCCEEDED",
-      deletedAt: null,
-    },
-    select: { amount: true, ...REFUNDABLE_BALANCE_SELECT },
+/** The most a non-replay refund run may send: what its second-approver check priced, or a second admin approved. */
+export function clearedRefundPaise(priced: PricedRequest | undefined): number {
+  if (!priced) {
+    throw new OpsRefusal(
+      "PROPOSAL_INVALID",
+      "This refund has no approved amount. Open it again.",
+    );
+  }
+  return priced.amountPaise;
+}
+
+/**
+ * What a full refund sends: its cleared figure. Only a credit-funded payment prices at ₹0 and its rail takes
+ * no amount; any other ₹0 is refused, so a balance freed after pricing is never sent unapproved.
+ */
+export async function fullRefundAmount(
+  paymentId: string,
+  clearedPaise: number,
+): Promise<number | undefined> {
+  if (clearedPaise > 0) return clearedPaise;
+  const payment = await prisma.payment.findUnique({
+    where: { id: paymentId },
+    select: { paymentIntent: true },
   });
-  return payments.reduce(
-    (sum, p) => sum + refundableBalancePaise(Number(p.amount), p),
-    0,
+  if (fundingRailForIntent(payment?.paymentIntent) === "CREDITS") {
+    return undefined;
+  }
+  throw new OpsRefusal(
+    "NOTHING_TO_REFUND",
+    "Nothing on this payment can be refunded now. Open the refund again to see its balance.",
   );
+}
+
+/** Refuses a refund whose figure moved since it was priced or approved; nothing is sent. */
+export function assertQuoteUnchanged(
+  clearedPaise: number,
+  quotePaise: number,
+): void {
+  if (clearedPaise === quotePaise) return;
+  throw new OpsRefusal(
+    "REFUND_QUOTE_CHANGED",
+    "The refundable amount changed since this refund was priced or approved. Open the refund again to see the new figure.",
+    409,
+    { clearedPaise, quotePaise },
+  );
+}
+
+/** A whole-event run may send less than was cleared, as when a seat was refunded since, but never more: a larger plan is a moved quote. */
+export function assertNotAboveCleared(
+  clearedPaise: number,
+  plannedPaise: number,
+): void {
+  if (plannedPaise > clearedPaise) {
+    assertQuoteUnchanged(clearedPaise, plannedPaise);
+  }
+}
+
+/**
+ * A moved quote whose key already holds a SUCCEEDED or PENDING refund (a double-click) answers that refund
+ * as a replay would; with none, or a FAILED or CANCELLED one, the refusal stands. Read only: the writer releases keys.
+ */
+export async function refundUnderKeyOr(
+  err: unknown,
+  dedupeKey: string,
+  request: RefundReplayRequest,
+): Promise<BookingRefundResult> {
+  if (!(err instanceof OpsRefusal) || err.code !== "REFUND_QUOTE_CHANGED") {
+    throw err;
+  }
+  const row = await prisma.refund.findUnique({
+    where: { dedupeKey },
+    select: {
+      id: true,
+      paymentId: true,
+      amountPaise: true,
+      status: true,
+      metadata: true,
+      payment: { select: { paymentIntent: true } },
+    },
+  });
+  if (!row || !RETURNED_REFUND_STATUSES.has(row.status)) throw err;
+  assertRefundReplayMatches(row, request);
+  const recorded = SETTLED_OWED_METADATA.safeParse(row.metadata);
+  return {
+    refundId: row.id,
+    amountRefundedPaise: Number(row.amountPaise),
+    rail: fundingRailForIntent(row.payment.paymentIntent),
+    status: row.status === "SUCCEEDED" ? "SUCCEEDED" : "PENDING",
+    ...(recorded.success ? { settledOwed: recorded.data.settledOwed } : {}),
+  };
 }

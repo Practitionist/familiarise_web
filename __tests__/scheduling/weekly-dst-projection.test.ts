@@ -31,7 +31,7 @@ import { loadPublishedCoverage } from "../../utils/scheduling-engine/availabilit
 import { weeklyZoneRefusal } from "../../lib/scheduling/availability-contract";
 import { resolveWeeklyTimezone } from "../../lib/scheduling/weeklyUtcOffset";
 import { processAvailabilitySlots } from "../../utils/scheduling-engine/intervals";
-import { zonedWeekWindow } from "../../app/explore/experts/[consultantId]/utils/time";
+import { dayRangeBounds } from "../../lib/time/grid-zone";
 import type { Tx } from "../../lib/prisma";
 
 const row = (
@@ -190,7 +190,11 @@ describe("overnight rows and window edges", () => {
   });
 
   it("offers the last 23:30 atom of a zoned week window", () => {
-    const window = zonedWeekWindow(new Date("2026-09-07T06:00:00Z"), 0, IST);
+    const window = dayRangeBounds(
+      new Date(2026, 8, 7, 12),
+      new Date(2026, 8, 13, 12),
+      IST,
+    );
     expect(window.start.toISOString()).toBe("2026-09-06T18:30:00.000Z");
     expect(window.end.toISOString()).toBe("2026-09-13T18:30:00.000Z");
     const sundayLate = { id: "late", ...row(IST, "SUNDAY", 1380, 0, "MONDAY") };
@@ -280,7 +284,7 @@ describe("rows without local columns", () => {
       localEndDay: null,
     };
     const db = {
-      consultantProfile: {
+      expertProfile: {
         findUnique: async () => ({ scheduleType: "WEEKLY", deletedAt: null }),
       },
       availabilityWindowWeekly: {
@@ -289,9 +293,7 @@ describe("rows without local columns", () => {
       availabilityWindowCustom: { findMany: async () => [] },
     } as unknown as Pick<
       Tx,
-      | "consultantProfile"
-      | "availabilityWindowWeekly"
-      | "availabilityWindowCustom"
+      "expertProfile" | "availabilityWindowWeekly" | "availabilityWindowCustom"
     >;
     const coverage = await loadPublishedCoverage(
       db,
@@ -394,6 +396,8 @@ describe("no reader projects through the frozen offset", () => {
     "app/api/user/consultants/[id]/route.ts",
     "lib/scheduling/weeklyUtcOffset.ts",
     "prisma/seedFiles/5a-create-availability-windows.ts",
+    "prisma/seedFiles/validation/impossible-cases.ts",
+    "schemas/consultant-settings.ts",
     "utils/onboarding-server.ts",
     "utils/scheduling-engine/mergeAdjacentWeeklyRows.ts",
   ]);

@@ -8,15 +8,21 @@ const mockUpdateManyAndReturn = jest.fn();
 const mockUpdate = jest.fn();
 const mockFindUnique = jest.fn();
 const mockRemoveObjects = jest.fn();
-const mockListPreviews = jest.fn();
 const mockErasureRequestUpdate = jest.fn();
 const mockDeleteStreamCopy = jest.fn();
 let mockRequestStatus: ErasureStatus;
 
 // Digital product erasure has its own suite; these scrubs own no products.
+// Profile files have their own suite (erasure-profile-files.test.ts); stubbed so no storage call is made.
+jest.mock("../../lib/compliance/erasure/profile-files", () =>
+  jest.requireActual("../fixtures/profile-files-erasure-stub"),
+);
 jest.mock("../../lib/digital-products/erasure", () => ({
   scrubDigitalProductsTx: jest.fn(async () => []),
   purgeErasedCreatorFiles: jest.fn(async () => []),
+}));
+jest.mock("../../lib/compliance/erasure/own-words", () => ({
+  clearBookingWords: jest.fn(async () => []),
 }));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -29,10 +35,16 @@ jest.mock("../../lib/prisma", () => ({
       }),
     },
     organization: { findMany: async () => [] },
-    membership: { findMany: async () => [] },
-    consultantPayout: { count: async () => 0 },
-    consultantEarnings: { count: async () => 0 },
+    orgMembership: { findMany: async () => [] },
+    expertPayout: { count: async () => 0 },
+    expertEarnings: { count: async () => 0 },
     dispute: { count: async () => 0 },
+    // The erased user hosts and holds no live booking.
+    expertProfile: { findFirst: async () => null },
+    consultation: { count: async () => 0 },
+    mentorship: { count: async () => 0 },
+    trial: { count: async () => 0 },
+    appointment: { count: async () => 0 },
     erasureRequest: {
       findFirst: async () => null,
       findUnique: async () => ({
@@ -41,7 +53,17 @@ jest.mock("../../lib/prisma", () => ({
         status: mockRequestStatus,
       }),
       update: (...args: unknown[]) => mockErasureRequestUpdate(...args),
+      // No outbox step is owed here, so the conditional completion always matches.
+      updateMany: async (...args: unknown[]) => {
+        await mockErasureRequestUpdate(...args);
+        return { count: 1 };
+      },
     },
+    vendorErasureOutbox: {
+      updateMany: async () => ({ count: 0 }),
+      findMany: async () => [],
+    },
+    streamRevocationOutbox: { findMany: async () => [] },
     recording: {
       findMany: (...args: unknown[]) => mockFindMany(...args),
       updateMany: (...args: unknown[]) => mockUpdateMany(...args),
@@ -51,11 +73,18 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: (...args: unknown[]) => mockFindUnique(...args),
     },
     recordingConsent: { updateMany: async () => ({ count: 0 }) },
+    // The erasure retry finds no aborted upload sessions to release.
+    multipartUpload: {
+      findMany: async () => [],
+      updateManyAndReturn: async () => [],
+    },
   },
 }));
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 jest.mock("../../lib/auth-helpers", () => ({
-  requireAdminAuth: async () => ({ session: { user: { id: "admin" } } }),
+  requireBackofficeSurface: async () => ({
+    session: { user: { id: "admin" } },
+  }),
 }));
 jest.mock("../../lib/novu/client", () => ({ isNovuConfigured: () => true }));
 jest.mock("../../lib/novu/subscriber", () => ({
@@ -83,7 +112,8 @@ jest.mock("../../lib/storage/r2-client", () => ({
   deleteR2Object: jest.fn(),
   streamMultipartToR2: jest.fn(),
   headR2Object: jest.fn(),
-  isR2Configured: () => false,
+  isR2Configured: () => true,
+  listR2Keys: jest.fn(),
 }));
 jest.mock("../../lib/stream/recording-stream-delete", () => ({
   deleteStreamRecordingCopy: (...args: unknown[]) =>
@@ -91,9 +121,7 @@ jest.mock("../../lib/stream/recording-stream-delete", () => ({
 }));
 jest.mock("../../lib/supabase-storage-core", () => ({
   removeObjects: (...args: unknown[]) => mockRemoveObjects(...args),
-  adminStorage: () => ({
-    from: () => ({ list: (...args: unknown[]) => mockListPreviews(...args) }),
-  }),
+  adminStorage: jest.fn(),
 }));
 
 import prisma from "../../lib/prisma";
@@ -105,6 +133,7 @@ import { transferRecording } from "../../lib/stream/recording-transfer-service";
 import {
   deleteR2Object,
   headR2Object,
+  listR2Keys,
   streamMultipartToR2,
 } from "../../lib/storage/r2-client";
 
@@ -112,13 +141,11 @@ type Row = {
   id: string;
   status: RecordingStatus;
   storagePath: string | null;
-  previewClipStoragePath: string | null;
   recordingUrl: string;
   streamCallId: string | null;
   streamRecordingId: string | null;
   transferAttempts: number;
   updatedAt: Date;
-  purchased: boolean;
 };
 
 let row: Row;
@@ -139,11 +166,6 @@ function applyData(data: Prisma.RecordingUpdateManyMutationInput) {
     row.recordingUrl = data.recordingUrl;
   if (typeof data.storagePath === "string" || data.storagePath === null)
     row.storagePath = data.storagePath;
-  if (
-    typeof data.previewClipStoragePath === "string" ||
-    data.previewClipStoragePath === null
-  )
-    row.previewClipStoragePath = data.previewClipStoragePath;
   if (
     typeof data.streamRecordingId === "string" ||
     data.streamRecordingId === null
@@ -200,7 +222,6 @@ function matches(where: Prisma.RecordingWhereInput = {}) {
     where.status.not === row.status
   )
     return false;
-  if (where.purchases && row.purchased) return false;
   if (
     typeof where.storagePath === "object" &&
     where.storagePath?.not === null &&
@@ -208,20 +229,8 @@ function matches(where: Prisma.RecordingWhereInput = {}) {
   )
     return false;
   if (
-    typeof where.previewClipStoragePath === "object" &&
-    where.previewClipStoragePath?.not === null &&
-    row.previewClipStoragePath === null
-  )
-    return false;
-  if (
     (typeof where.storagePath === "string" || where.storagePath === null) &&
     where.storagePath !== row.storagePath
-  )
-    return false;
-  if (
-    (typeof where.previewClipStoragePath === "string" ||
-      where.previewClipStoragePath === null) &&
-    where.previewClipStoragePath !== row.previewClipStoragePath
   )
     return false;
   if (
@@ -245,13 +254,11 @@ beforeEach(() => {
     id: "recording-one",
     status: "READY",
     storagePath: null,
-    previewClipStoragePath: null,
     recordingUrl: "https://video.cloudfront.net/immutable-source.mp4",
     streamCallId: null,
     streamRecordingId: "immutable-source.mp4",
     transferAttempts: 0,
     updatedAt: new Date("2026-10-01T00:00:00.000Z"),
-    purchased: false,
   };
   objects = new Set();
   afterSelection = async () => {};
@@ -264,7 +271,8 @@ beforeEach(() => {
   );
   mockFindMany.mockImplementation(
     async ({ where }: Prisma.RecordingFindManyArgs) => {
-      if (where?.purchases) {
+      // Erasure's 1:1 selection is the only read scoped by the meeting's appointment.
+      if (where?.meeting) {
         const selected = matches(where) ? [{ ...row }] : [];
         await afterSelection();
         return selected;
@@ -299,6 +307,11 @@ beforeEach(() => {
     objects.delete(key);
     return { success: true };
   });
+  jest.mocked(listR2Keys).mockImplementation(async ({ prefix }) => ({
+    keys: [...objects].filter((key) => key.startsWith(prefix)),
+    truncated: false,
+    objects: [],
+  }));
   jest.mocked(streamMultipartToR2).mockImplementation(async ({ key }) => {
     objects.add(key);
     return { key, size: 4, parts: 1 };
@@ -306,7 +319,6 @@ beforeEach(() => {
   jest.mocked(headR2Object).mockResolvedValue({ contentLength: 4 });
   mockRemoveObjects.mockResolvedValue(true);
   mockDeleteStreamCopy.mockResolvedValue({ success: true });
-  mockListPreviews.mockResolvedValue({ data: [], error: null });
   jest.spyOn(global, "fetch").mockResolvedValue(
     new Response("copy", {
       headers: { "content-length": "4", "content-type": "video/mp4" },
@@ -441,33 +453,8 @@ it("keeps the admin request open until a failed expired asset is deleted on retr
   expect(deleteR2Object).toHaveBeenCalledTimes(3);
   expect(mockUpdateManyAndReturn).toHaveBeenLastCalledWith(
     // The row was already EXPIRED, so the retry claim re-captures it without restamping removal.
-    expect.objectContaining({ data: { recordingUrl: "" } }),
+    expect.objectContaining({ data: { recordingUrl: null } }),
   );
-});
-
-it("retains both claimed pointers when preview deletion fails", async () => {
-  row.status = "AVAILABLE";
-  row.storagePath = "recordings/recording-one/attempt-1.mp4";
-  row.previewClipStoragePath = "recording-one/preview.mp4";
-  objects.add(row.storagePath);
-  mockListPreviews.mockResolvedValueOnce({
-    data: [{ name: "preview.mp4" }],
-    error: null,
-  });
-  mockRemoveObjects.mockResolvedValueOnce(false);
-
-  expect((await scrubUser(prisma, "erased-user")).vendorFailures).toHaveLength(
-    1,
-  );
-  expect(row).toMatchObject({
-    status: "EXPIRED",
-    storagePath: "recordings/recording-one/attempt-1.mp4",
-    previewClipStoragePath: "recording-one/preview.mp4",
-  });
-  expect(objects.size).toBe(0);
-  expect(mockRemoveObjects).toHaveBeenCalledWith("recordings-previews", [
-    "recording-one/preview.mp4",
-  ]);
 });
 
 it("accepts expiry clearing the same pointers while erasure waits for deletion", async () => {
@@ -512,37 +499,6 @@ it("does not clear a pointer that changes while vendor deletion is pending", asy
     1,
   );
   expect(row.storagePath).toBe("replacement.mp4");
-});
-
-it("rechecks purchase protection in the claim after selection", async () => {
-  row.status = "AVAILABLE";
-  row.storagePath = "protected.mp4";
-  afterSelection = async () => {
-    row.purchased = true;
-  };
-
-  expect((await scrubUser(prisma, "erased-user")).vendorFailures).toEqual([]);
-  expect(deleteR2Object).not.toHaveBeenCalled();
-  expect(row).toMatchObject({
-    status: "AVAILABLE",
-    storagePath: "protected.mp4",
-  });
-  expect(mockUpdateManyAndReturn).toHaveBeenCalledWith(
-    expect.objectContaining({
-      where: expect.objectContaining({
-        purchases: { none: {} },
-        meeting: {
-          occurrence: {
-            appointment: expect.objectContaining({
-              appointmentType: {
-                in: ["CONSULTATION", "SUBSCRIPTION", "TRIAL"],
-              },
-            }),
-          },
-        },
-      }),
-    }),
-  );
 });
 
 it("re-drives a Stream copy left on an expired row with no storage pointers", async () => {

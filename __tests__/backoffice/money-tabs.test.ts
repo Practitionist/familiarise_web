@@ -1,29 +1,53 @@
 /**
- * #1771 K-2 — the staff hub is the admin hub reduced by BACKOFFICE_PERMISSIONS,
- * and a retired money URL lands on its tab with its query intact.
+ * The staff sections are the admin sections reduced by BACKOFFICE_PERMISSIONS,
+ * and every `/money/<key>` URL is one known section.
  */
 
-import { moneyHubHref, moneyTabsFor } from "@/lib/backoffice/money-tabs";
+import {
+  MONEY_TAB_KEYS,
+  findMoneyTab,
+  moneyTabsFor,
+} from "@/lib/backoffice/money-tabs";
 
-it("hides the admin-only sections from staff and keeps the rest", () => {
+it("serves the same five sections to staff and admin; a section's admin-only tabs check their own surface", () => {
   const staff = moneyTabsFor("STAFF").map((t) => t.key);
   expect(staff).toEqual([
     "payments",
     "refunds",
     "disputes",
     "payouts",
-    "incidents",
-    "support-spend",
+    "audit",
   ]);
-  expect(moneyTabsFor("ADMIN").map((t) => t.key)).toEqual(
-    expect.arrayContaining(["earnings", "reconcile"]),
-  );
+  expect(moneyTabsFor("ADMIN").map((t) => t.key)).toEqual([...MONEY_TAB_KEYS]);
+  expect([...MONEY_TAB_KEYS]).toEqual([
+    "payments",
+    "refunds",
+    "disputes",
+    "payouts",
+    "audit",
+  ]);
 });
 
-it("carries the old query onto the hub URL", () => {
-  expect(moneyHubHref("/dashboard/admin", "payouts", { tab: "earnings" })).toBe(
-    "/dashboard/admin/money/payouts?tab=earnings",
-  );
+it("resolves every section key, the audit log included, and nothing else", () => {
+  for (const key of MONEY_TAB_KEYS) expect(findMoneyTab(key)?.key).toBe(key);
+  expect(findMoneyTab("audit")?.label).toBe("Audit log");
+  expect(findMoneyTab("class-series")).toBeUndefined();
+});
+
+it("serves no reconcile or incidents section; both live on System health", () => {
+  expect(findMoneyTab("reconcile")).toBeUndefined();
+  expect(findMoneyTab("incidents")).toBeUndefined();
+});
+
+it("serves no earnings, org-payouts, approvals or support-spend section", () => {
+  for (const gone of [
+    "earnings",
+    "org-payouts",
+    "approvals",
+    "support-spend",
+  ]) {
+    expect(findMoneyTab(gone)).toBeUndefined();
+  }
 });
 
 it("has no class-series section", () => {

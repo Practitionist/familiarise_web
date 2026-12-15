@@ -30,8 +30,7 @@
  */
 
 import type {
-  AppointmentStatus,
-  ConsultantVerificationStatus,
+  ExpertVerificationStatus,
   DocumentReviewStatus,
   EarningStatus,
   PaymentStatus,
@@ -42,9 +41,10 @@ import type {
   OccurrenceCompletionStatus,
   OccurrenceOutcome,
   ParticipantStatus,
-  TrialStatus,
-  WaitlistStatus,
-  WebinarStatus,
+  NewsletterMailingListMemberStatus,
+  PlatformFeedbackCategory,
+  PlatformFeedbackStatus,
+  ScheduledEventStatus,
 } from "@prisma/client";
 import { humanizeEnum } from "@/lib/ui/tone";
 
@@ -74,111 +74,14 @@ function resolve<K extends string>(
   };
 }
 
-// ───────────────────────────── AppointmentStatus ─────────────────────────────
-// Booking lifecycle for consultations / subscriptions (@@map RequestStatus).
+// ───────────────────────────── Webinar / Class status ─────────────────────────────
+// A host's own event words; bookings and seats read `bookingStatus`
+// (lib/appointments/booking-status.ts). One enum serves the webinar and class lifecycles.
 
-export const APPOINTMENT_STATUS_BADGE: Record<
-  AppointmentStatus,
+export const EVENT_STATUS_BADGE: Record<
+  ScheduledEventStatus,
   StatusBadgeStyle
 > = {
-  PENDING: {
-    label: "Pending",
-    className: "bg-amber-100 text-amber-900 border-amber-200",
-    dotClassName: "bg-amber-500",
-  },
-  APPROVED: {
-    label: "Approved",
-    className: "bg-blue-100 text-blue-900 border-blue-200",
-    dotClassName: "bg-blue-500",
-  },
-  APPROVED_PENDING_PAYMENT: {
-    label: "Payment required",
-    className: "bg-orange-100 text-orange-900 border-orange-200",
-    dotClassName: "bg-orange-500",
-  },
-  SCHEDULED: {
-    label: "Scheduled",
-    className: "bg-emerald-100 text-emerald-900 border-emerald-200",
-    dotClassName: "bg-emerald-500",
-  },
-  COMPLETED: {
-    label: "Completed",
-    className: "bg-green-100 text-green-900 border-green-200",
-    dotClassName: "bg-green-500",
-  },
-  REJECTED: {
-    label: "Rejected",
-    className: "bg-red-100 text-red-900 border-red-200",
-    dotClassName: "bg-red-500",
-  },
-  CANCELLED: {
-    label: "Cancelled",
-    className: "bg-zinc-100 text-zinc-600 border-zinc-200",
-    dotClassName: "bg-zinc-400",
-  },
-  EXPIRED: {
-    label: "Expired",
-    className: "bg-zinc-100 text-zinc-500 border-zinc-200",
-    dotClassName: "bg-zinc-400",
-  },
-};
-
-export const appointmentStatusBadge = (
-  status: AppointmentStatus | string | null | undefined,
-): StatusBadgeStyle => resolve(APPOINTMENT_STATUS_BADGE, status);
-
-// ───────────────────────────── TrialStatus ─────────────────────────────
-
-export const TRIAL_STATUS_BADGE: Record<TrialStatus, StatusBadgeStyle> = {
-  PENDING: {
-    label: "Pending",
-    className: "bg-amber-100 text-amber-900 border-amber-200",
-    dotClassName: "bg-amber-500",
-  },
-  // Accepted by the consultant, waiting on the learner to pay. Amber like
-  // PENDING because both are "waiting", but the label names who we're
-  // waiting on — that distinction is the whole reason this status exists.
-  AWAITING_PAYMENT: {
-    label: "Awaiting payment",
-    className: "bg-amber-100 text-amber-900 border-amber-200",
-    dotClassName: "bg-amber-500",
-  },
-  SCHEDULED: {
-    label: "Scheduled",
-    className: "bg-emerald-100 text-emerald-900 border-emerald-200",
-    dotClassName: "bg-emerald-500",
-  },
-  COMPLETED: {
-    label: "Completed",
-    className: "bg-green-100 text-green-900 border-green-200",
-    dotClassName: "bg-green-500",
-  },
-  CONVERTED: {
-    label: "Converted",
-    className: "bg-purple-100 text-purple-900 border-purple-200",
-    dotClassName: "bg-purple-500",
-  },
-  CANCELLED: {
-    label: "Cancelled",
-    className: "bg-zinc-100 text-zinc-600 border-zinc-200",
-    dotClassName: "bg-zinc-400",
-  },
-  REJECTED: {
-    label: "Rejected",
-    className: "bg-red-100 text-red-900 border-red-200",
-    dotClassName: "bg-red-500",
-  },
-};
-
-export const trialStatusBadge = (
-  status: TrialStatus | string | null | undefined,
-): StatusBadgeStyle => resolve(TRIAL_STATUS_BADGE, status);
-
-// ───────────────────────────── Webinar / Class status ─────────────────────────────
-// WebinarStatus and ClassStatus are enum-identical; one map serves both
-// (same doctrine as EVENT_ALLOWED_FROM in lib/booking/transitions.ts).
-
-export const EVENT_STATUS_BADGE: Record<WebinarStatus, StatusBadgeStyle> = {
   DRAFT: {
     label: "Draft",
     className: "bg-amber-100 text-amber-900 border-amber-200",
@@ -188,11 +91,6 @@ export const EVENT_STATUS_BADGE: Record<WebinarStatus, StatusBadgeStyle> = {
     label: "Scheduled",
     className: "bg-emerald-100 text-emerald-900 border-emerald-200",
     dotClassName: "bg-emerald-500",
-  },
-  IN_PROGRESS: {
-    label: "In progress",
-    className: "bg-blue-100 text-blue-900 border-blue-200",
-    dotClassName: "bg-blue-500",
   },
   COMPLETED: {
     label: "Completed",
@@ -207,7 +105,7 @@ export const EVENT_STATUS_BADGE: Record<WebinarStatus, StatusBadgeStyle> = {
 };
 
 export const eventStatusBadge = (
-  status: WebinarStatus | string | null | undefined,
+  status: ScheduledEventStatus | string | null | undefined,
 ): StatusBadgeStyle => resolve(EVENT_STATUS_BADGE, status);
 
 // ───────────────────────────── OccurrenceCompletionStatus ─────────────────────────────
@@ -236,19 +134,19 @@ export const SLOT_STATUS_BADGE: Record<
     label: "Rescheduled",
     className: "bg-blue-100 text-blue-900 border-blue-200",
   },
-  // #1569 — a held call that lost too much time; the learner is owed a make-up.
+  // A held call that lost too much time; the learner is owed a make-up.
   VOIDED: {
     label: "Missed",
     className: "bg-rose-100 text-rose-900 border-rose-200",
   },
 };
 
-/** #1569 — what the outcome sweep saw, in plain words for the ops console. */
+/** What the outcome sweep saw, in plain words for the ops console. */
 export const SESSION_OUTCOME_LABEL: Record<OccurrenceOutcome, string> = {
   HELD: "Held",
-  CUT_SHORT: "Cut short by the host side",
+  CUT_SHORT: "Cut short by the expert's side",
   PLATFORM_OUTAGE: "Lost to a platform outage",
-  HOST_ABSENT: "Host never joined",
+  HOST_ABSENT: "Expert never joined",
   LEARNER_ABSENT: "Learner never joined",
   NOBODY_JOINED: "Nobody joined",
   INCONCLUSIVE: "Needs a human decision",
@@ -259,10 +157,13 @@ export const slotStatusBadge = (
   status: OccurrenceCompletionStatus | string | null | undefined,
 ): StatusBadgeStyle => resolve(SLOT_STATUS_BADGE, status);
 
-// ───────────────────────────── WaitlistStatus ─────────────────────────────
+// ───────────────────────────── NewsletterMailingListMemberStatus ─────────────────────────────
 // Newsletter subscription lifecycle, not event capacity.
 
-export const WAITLIST_STATUS_BADGE: Record<WaitlistStatus, StatusBadgeStyle> = {
+export const NEWSLETTER_STATUS_BADGE: Record<
+  NewsletterMailingListMemberStatus,
+  StatusBadgeStyle
+> = {
   PENDING: {
     label: "Awaiting confirmation",
     className: "bg-amber-100 text-amber-900 border-amber-200",
@@ -285,9 +186,9 @@ export const WAITLIST_STATUS_BADGE: Record<WaitlistStatus, StatusBadgeStyle> = {
   },
 };
 
-export const waitlistStatusBadge = (
-  status: WaitlistStatus | string | null | undefined,
-): StatusBadgeStyle => resolve(WAITLIST_STATUS_BADGE, status);
+export const mailingListMemberStatusBadge = (
+  status: NewsletterMailingListMemberStatus | string | null | undefined,
+): StatusBadgeStyle => resolve(NEWSLETTER_STATUS_BADGE, status);
 
 // ───────────────────────────── DocumentReviewStatus ─────────────────────────────
 
@@ -351,7 +252,7 @@ export const RECORDING_STATUS_BADGE: Record<RecordingStatus, StatusBadgeStyle> =
     },
     EXPIRED: {
       label: "Expired",
-      className: "bg-zinc-100 text-zinc-500 border-zinc-200",
+      className: "bg-zinc-100 text-zinc-600 border-zinc-200",
     },
   };
 
@@ -367,9 +268,7 @@ export const recordingStatusBadge = (
 // exist against the payment).
 
 export type PaymentDisplayStatus =
-  | PaymentStatus
-  | "REFUNDED"
-  | "PARTIALLY_REFUNDED";
+  PaymentStatus | "REFUNDED" | "PARTIALLY_REFUNDED";
 
 export const PAYMENT_STATUS_BADGE: Record<
   PaymentDisplayStatus,
@@ -389,7 +288,7 @@ export const PAYMENT_STATUS_BADGE: Record<
   },
   EXPIRED: {
     label: "Expired",
-    className: "bg-zinc-100 text-zinc-500 border-zinc-200",
+    className: "bg-zinc-100 text-zinc-600 border-zinc-200",
   },
   REFUNDED: {
     label: "Refunded",
@@ -496,7 +395,7 @@ export const EARNING_STATUS_BADGE: Record<EarningStatus, StatusBadgeStyle> = {
     label: "Ready for payout",
     className: "bg-emerald-100 text-emerald-900 border-emerald-200",
   },
-  // #837 — in a payout batch but cash hasn't left yet; honestly distinct from Paid.
+  // In a payout batch but cash hasn't left yet; distinct from Paid.
   BATCHED: {
     label: "Processing payout",
     className: "bg-sky-100 text-sky-900 border-sky-200",
@@ -565,21 +464,9 @@ export const REFERRAL_STATUS_BADGE: Record<ReferralStatus, StatusBadgeStyle> = {
     label: "Signed up",
     className: "bg-blue-100 text-blue-900 border-blue-200",
   },
-  QUALIFIED: {
-    label: "Qualified",
-    className: "bg-emerald-100 text-emerald-900 border-emerald-200",
-  },
-  REWARDED: {
-    label: "Rewarded",
-    className: "bg-green-100 text-green-900 border-green-200",
-  },
   EXPIRED: {
     label: "Expired",
-    className: "bg-zinc-100 text-zinc-500 border-zinc-200",
-  },
-  FRAUDULENT: {
-    label: "Flagged",
-    className: "bg-red-100 text-red-900 border-red-200",
+    className: "bg-zinc-100 text-zinc-600 border-zinc-200",
   },
   QUALIFYING: {
     label: "Waiting for first session",
@@ -591,7 +478,11 @@ export const REFERRAL_STATUS_BADGE: Record<ReferralStatus, StatusBadgeStyle> = {
   },
   VOID: {
     label: "Didn't qualify",
-    className: "bg-zinc-100 text-zinc-500 border-zinc-200",
+    className: "bg-zinc-100 text-zinc-600 border-zinc-200",
+  },
+  HELD: {
+    label: "Held for review",
+    className: "bg-amber-100 text-amber-900 border-amber-200",
   },
 };
 
@@ -599,13 +490,13 @@ export const referralStatusBadge = (
   status: ReferralStatus | string | null | undefined,
 ): StatusBadgeStyle => resolve(REFERRAL_STATUS_BADGE, status);
 
-// ───────────────────────────── ConsultantVerificationStatus ─────────────────────────────
+// ───────────────────────────── ExpertVerificationStatus ─────────────────────────────
 // PENDING_VERIFICATION is ACTIONABLE (the consultant must complete/submit
 // their verification from Settings) — the old overlay's passive "Awaiting
 // Verification" copy contradicted SettingsTab and stranded new consultants.
 
 export const VERIFICATION_STATUS_BADGE: Record<
-  ConsultantVerificationStatus,
+  ExpertVerificationStatus,
   StatusBadgeStyle
 > = {
   PENDING_VERIFICATION: {
@@ -627,10 +518,35 @@ export const VERIFICATION_STATUS_BADGE: Record<
 };
 
 export const verificationStatusBadge = (
-  status: ConsultantVerificationStatus | string | null | undefined,
+  status: ExpertVerificationStatus | string | null | undefined,
 ): StatusBadgeStyle => resolve(VERIFICATION_STATUS_BADGE, status);
 
 // ───────────────────────────── Sponsoring-org helper ─────────────────────────────
+
+/** Platform feedback status in sentence case; lower-case it for a mid-sentence clause. */
+export const PLATFORM_FEEDBACK_STATUS_LABEL: Record<
+  PlatformFeedbackStatus,
+  string
+> = {
+  PENDING: "Pending",
+  ACKNOWLEDGED: "Acknowledged",
+  IN_PROGRESS: "In progress",
+  RESOLVED: "Resolved",
+  CLOSED: "Closed",
+};
+
+/** Platform feedback category; the product page offers every value but SUPPORT_FLOW. */
+export const PLATFORM_FEEDBACK_CATEGORY_LABEL: Record<
+  PlatformFeedbackCategory,
+  string
+> = {
+  BUG_REPORT: "Bug report",
+  FEATURE_REQUEST: "Feature request",
+  GENERAL: "General",
+  PERFORMANCE: "Performance",
+  UI_UX: "Design and usability",
+  SUPPORT_FLOW: "Support",
+};
 
 /**
  * Resolve the display name of the org sponsoring a booking/payment from the

@@ -4,9 +4,13 @@ import {
   dehydrate,
 } from "@tanstack/react-query";
 import AppointmentsPageClient from "./AppointmentsPageClient";
-import { getConsultantAppointments } from "@/lib/data/consultant-appointments";
+import {
+  getConsultantAppointments,
+  withPublicRequesterForStaff,
+} from "@/lib/data/consultant-appointments";
+import { getSession } from "@/lib/auth-server";
 import { requirePersonalProfileAccess } from "@/lib/auth/personal-dashboard-access";
-import { getViewerZone } from "@/lib/time/viewer-zone-server";
+import { getPersonalViewerZone } from "@/lib/time/viewer-zone-server";
 
 type PageProps = {
   params: Promise<{ consultantId: string }>;
@@ -19,10 +23,11 @@ export default async function AppointmentsPage({
   // Ownership is enforced HERE, not by the layout: the layout is a client
   // component, so its check runs after this server render has already read
   // and streamed the data. See lib/auth/personal-dashboard-access.ts.
-  await requirePersonalProfileAccess("consultant", consultantId);
+  const access = await requirePersonalProfileAccess("consultant", consultantId);
+  const viewer = access.isInspecting ? (await getSession())?.user : undefined;
   // Read here and passed down: the server render and the hydrating client
   // then format every time from the same zone (hydration #418).
-  const viewerZone = await getViewerZone();
+  const viewerZone = await getPersonalViewerZone("consultant", consultantId);
   const queryClient = new QueryClient();
 
   // #890 — SSR prefetch the DEFAULT ("personal") appointments view so the
@@ -42,11 +47,15 @@ export default async function AppointmentsPage({
   await Promise.allSettled([
     queryClient.prefetchQuery({
       queryKey: ["consultant-appointments", consultantId, "personal"],
-      queryFn: () =>
-        getConsultantAppointments({
-          consultantProfileId: consultantId,
+      queryFn: async () => {
+        const rows = await getConsultantAppointments({
+          expertProfileId: consultantId,
           scope: { kind: "personal" },
-        }),
+        });
+        return viewer
+          ? rows.map((row) => withPublicRequesterForStaff(row, viewer))
+          : rows;
+      },
     }),
   ]);
 

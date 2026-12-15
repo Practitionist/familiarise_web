@@ -53,7 +53,7 @@ async function retireChaosPayments(paymentIds: string[]): Promise<void> {
   await prisma.refund.deleteMany({ where });
   await prisma.consumerInvoice.deleteMany({ where });
   await prisma.organizationEarnings.deleteMany({ where });
-  await prisma.consultantEarnings.deleteMany({ where });
+  await prisma.expertEarnings.deleteMany({ where });
   await prisma.payment.deleteMany({ where: { id: { in: paymentIds } } });
 }
 
@@ -65,9 +65,9 @@ async function createPendingPayment(
   const paymentIntent = `order_chaos_cp_${tag}_${process.pid}_${Date.now()}`;
   const payment = await prisma.payment.create({
     data: {
-      amount: 10000,
-      originalAmount: 10000,
-      paymentMethod: "card",
+      amountPaise: 10000,
+      originalAmountPaise: 10000,
+      paymentMethod: "CARD",
       paymentIntent,
       paymentGateway: "RAZORPAY",
       paymentStatus: "PENDING",
@@ -106,12 +106,12 @@ async function pollWebhookProcessed(
   for (let i = 0; i < maxAttempts; i++) {
     const ev = await prisma.webhookEvent.findUnique({
       where: { eventId },
-      select: { processed: true, error: true },
+      select: { isProcessed: true, error: true },
     });
-    if (ev && (ev.processed || ev.error !== null)) {
+    if (ev && (ev.isProcessed || ev.error !== null)) {
       return {
         settled: true,
-        processed: ev.processed === true && ev.error === null,
+        processed: ev.isProcessed === true && ev.error === null,
         error: ev.error,
       };
     }
@@ -133,7 +133,7 @@ async function run() {
         },
       },
       occurrences: { some: {} },
-      payment: { none: {} },
+      payments: { none: {} },
     },
     select: {
       id: true,
@@ -144,7 +144,7 @@ async function run() {
           status: true,
           cancellationNotes: true,
           cancelledAt: true,
-          // requestedBy is the ConsulteeProfile; the login + Payment.userId
+          // requestedBy is the LearnerProfile; the login + Payment.userId
           // need the underlying User.
           requestedBy: {
             select: { user: { select: { id: true, email: true } } },
@@ -173,7 +173,7 @@ async function run() {
       completionStatus: true,
       completedAt: true,
       deletedAt: true,
-      consultantProfileId: true,
+      expertProfileId: true,
       ordinal: true,
     },
   });
@@ -263,11 +263,10 @@ async function run() {
         // Leg 2 mutates or finally cleans up the shared fixture.
         leg1Result = await pollWebhookProcessed(expectedEventId, 30);
       }
-      check(
-        "Leg 1 webhook settled before cleanup",
-        leg1Result.processed,
-        { orderId: leg1.paymentIntent, error: leg1Result.error },
-      );
+      check("Leg 1 webhook settled before cleanup", leg1Result.processed, {
+        orderId: leg1.paymentIntent,
+        error: leg1Result.error,
+      });
       if (leg1Result.processed) {
         const finalStatus = await pollPaymentTerminal(leg1.paymentId);
         check("leg1: payment never stays PENDING", finalStatus !== "PENDING", {
@@ -363,7 +362,7 @@ async function run() {
           endsAt: slot.endsAt,
           isTentative: true,
           completionStatus: slot.completionStatus,
-          consultantProfileId: slot.consultantProfileId,
+          expertProfileId: slot.expertProfileId,
         },
         update: {
           isTentative: true,
@@ -447,7 +446,7 @@ async function run() {
           completionStatus: slot.completionStatus,
           completedAt: slot.completedAt,
           deletedAt: slot.deletedAt,
-          consultantProfileId: slot.consultantProfileId,
+          expertProfileId: slot.expertProfileId,
         },
         update: {
           isTentative: slot.isTentative,

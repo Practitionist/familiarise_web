@@ -2,7 +2,6 @@
 
 import Image from "next/image";
 import {
-  AlertTriangle,
   Star,
   MapPin,
   Briefcase,
@@ -20,26 +19,39 @@ import type { ConsultantDetailData } from "../types";
 import { displayedScore, displayedScoreCount } from "@/lib/reviews-display";
 
 interface ProfileHeaderProps {
-  userDetails: User;
+  userDetails: Pick<
+    User,
+    "name" | "image" | "profileDisplayImage" | "timezone" | "linkedinUrl"
+  >;
   consultantDetails: ConsultantDetailData;
   reviewCount: number;
-  /** Shown only at or above the public strike threshold; null hides it. */
-  reliabilityStrikes: number | null;
 }
 
 export function ProfileHeader({
   userDetails,
   consultantDetails,
   reviewCount,
-  reliabilityStrikes,
 }: ProfileHeaderProps) {
   const headlineScore = displayedScore(consultantDetails);
   // #1566 — a published score is always shown with its own denominator; the total
   // review count is the wrong number beside a per-track mean.
   const headlineCount = displayedScoreCount(consultantDetails, "ONE_TO_ONE");
+  const cover = consultantDetails.coverImagePath;
   return (
-    <div className="bg-card rounded-2xl border border-border p-6 md:p-8">
-      <div className="flex flex-col sm:flex-row gap-6">
+    <div className="bg-card rounded-2xl border border-border overflow-hidden">
+      {cover && (
+        <div className="relative aspect-[4/1] w-full bg-muted">
+          <Image
+            src={cover}
+            alt=""
+            fill
+            priority
+            sizes="(min-width: 1280px) 60vw, 100vw"
+            className="object-cover"
+          />
+        </div>
+      )}
+      <div className="flex flex-col sm:flex-row gap-6 p-6 md:p-8">
         {/* Profile Display Image - Square format */}
         <div className="relative flex-shrink-0">
           {userDetails.profileDisplayImage ? (
@@ -122,16 +134,6 @@ export function ProfileHeader({
                 : `${reviewCount} reviews`}
             </span>
           </div>
-
-          {reliabilityStrikes !== null && (
-            <p className="mb-4 flex items-center gap-2 text-sm text-amber-700 dark:text-amber-400">
-              <AlertTriangle className="w-4 h-4" aria-hidden />
-              <span>
-                Reliability: {reliabilityStrikes} expert cancellations or
-                no-shows in the last 90 days
-              </span>
-            </p>
-          )}
 
           {/* Meta */}
           <div className="flex flex-wrap gap-4 text-sm">

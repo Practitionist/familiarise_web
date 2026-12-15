@@ -43,9 +43,15 @@ jest.mock("../../utils/appointmentlock", () => {
   }
   return {
     __esModule: true,
+    // A door takes its tiers through this; it hands back the double below.
+    requestLockTiers: () => ({
+      withAppointmentLock: jest.requireMock("../../utils/appointmentlock")
+        .withAppointmentLock,
+    }),
     withAppointmentLock: jest.fn(
       async (_id: string, fn: () => Promise<unknown>) => fn(),
     ),
+    renewAppointmentLock: jest.fn(async () => undefined),
     BookingLockUnavailableError: class extends Error {},
     AppointmentBusyError,
   };
@@ -83,7 +89,7 @@ jest.mock("../../lib/prisma", () => ({
     $transaction: jest.fn(),
     appointment: { findUnique: jest.fn() },
     dispute: { findFirst: jest.fn().mockResolvedValue(null) },
-    membership: { findUnique: jest.fn().mockResolvedValue(null) },
+    orgMembership: { findUnique: jest.fn().mockResolvedValue(null) },
     opsActionLog: {
       create: jest.fn(async ({ data }: { data: Record<string, unknown> }) => {
         mockOpsRows.push(data);
@@ -135,8 +141,8 @@ function consultationAppointment(startsAt = IN_TWO_DAYS) {
       status: "APPROVED",
       consultationPlan: {
         title: "Career review",
-        consultantProfileId: "cp-001",
-        consultantProfile: {
+        expertProfileId: "cp-001",
+        expertProfile: {
           userId: "expert-user",
           user: { name: "Dr. Smith" },
         },
@@ -144,7 +150,7 @@ function consultationAppointment(startsAt = IN_TWO_DAYS) {
       requestedById: "ce-001",
       requestedBy: { userId: "learner-user", user: { name: "John Doe" } },
     },
-    subscription: null,
+    mentorship: null,
     webinar: null,
     class: null,
   };
@@ -153,13 +159,13 @@ function consultationAppointment(startsAt = IN_TWO_DAYS) {
 function subscriptionAppointment() {
   return {
     ...consultationAppointment(),
-    appointmentType: "SUBSCRIPTION",
+    appointmentType: "MENTORSHIP",
     occurrences: [slot("slot-1", IN_TWO_DAYS), slot("slot-2", IN_THREE_DAYS)],
     consultation: null,
-    subscription: {
+    mentorship: {
       id: "sub-1",
-      status: "SCHEDULED",
-      subscriptionPlan: consultationAppointment().consultation.consultationPlan,
+      status: "APPROVED",
+      mentorshipPlan: consultationAppointment().consultation.consultationPlan,
       requestedById: "ce-001",
       requestedBy: { userId: "learner-user", user: { name: "John Doe" } },
     },
@@ -173,8 +179,8 @@ function makeMockTx(appointment: unknown) {
       findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
-    subscription: {
-      findUnique: jest.fn().mockResolvedValue({ status: "SCHEDULED" }),
+    mentorship: {
+      findUnique: jest.fn().mockResolvedValue({ status: "APPROVED" }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     appointmentOccurrence: {
@@ -232,8 +238,8 @@ beforeEach(() => {
       name: "Operator",
       role: viewer.role,
       twoFactorEnabled: viewer.twoFactorEnabled,
-      consultantProfileId: null,
-      consulteeProfileId: null,
+      expertProfileId: null,
+      learnerProfileId: null,
     },
     session: { createdAt: sessionCreatedAt },
   }));
@@ -252,7 +258,7 @@ describe("platform reschedule door — authorization", () => {
     },
   );
 
-  it.each([["CONSULTANT"], ["CONSULTEE"]])(
+  it.each([["CONSULTANT"], ["LEARNER"]])(
     "refuses a %s before the booking is read",
     async (role) => {
       viewer.role = role;
@@ -373,7 +379,7 @@ describe("platform reschedule door — the shared reschedule path", () => {
       }),
     );
     // A partial release leaves the plan's own status alone.
-    expect(tx.subscription.updateMany).toHaveBeenCalledWith(
+    expect(tx.mentorship.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ data: { updatedAt: expect.any(Date) } }),
     );
     expect(mockOpsRows[0]).toMatchObject({

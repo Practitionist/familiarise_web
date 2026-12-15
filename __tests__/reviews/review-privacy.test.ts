@@ -23,13 +23,13 @@ const named = {
   // them on EVERY row unless a `select` leaves them out, and every public read
   // here uses a bare `include:` — so a fixture without them cannot catch a
   // strip that only nulls the nested relation.
-  consulteeProfileId: "consultee-profile-1",
+  learnerProfileId: "consultee-profile-1",
   appointmentId: "appointment-1",
   // The weighting bucket. On a class or webinar it names the EVENT, which
   // narrows an anonymous author to that run's roster; on a 1:1 it is the
   // appointment id again under another name.
   ratingUnitId: "class:class-1",
-  consulteeProfile: {
+  learnerProfile: {
     id: "consultee-profile-1",
     userId: "user-1",
     user: { name: "Priya S.", image: "https://x/y.png" },
@@ -40,12 +40,12 @@ const anon = { ...named, isAnonymous: true };
 describe("anonymous reviewers", () => {
   it("drops the whole profile, not just the name and avatar", () => {
     const out = stripAnonymousReviewer(anon);
-    expect(out.consulteeProfile).toBeNull();
+    expect(out.learnerProfile).toBeNull();
   });
 
   it("does not leak a stable id that could re-identify the reviewer", () => {
     // The real hazard is CORRELATION, not the name. Review one expert under
-    // your name and another anonymously, and a shared consulteeProfile.id in
+    // your name and another anonymously, and a shared learnerProfile.id in
     // both public payloads joins the two and unmasks the anonymous one. An
     // opaque id stops being opaque the second time it appears.
     const serialised = JSON.stringify(stripAnonymousReviewer(anon));
@@ -66,16 +66,16 @@ describe("anonymous reviewers", () => {
   });
 
   it("strips the identifying scalars even when the relation was not included", () => {
-    // A read that selects no `consulteeProfile` still carries the FK. The old
+    // A read that selects no `learnerProfile` still carries the FK. The old
     // guard short-circuited on the missing relation and shipped the row whole.
     const noRelation = {
       isAnonymous: true,
       rating: 4,
-      consulteeProfileId: "consultee-profile-1",
+      learnerProfileId: "consultee-profile-1",
       appointmentId: "appointment-1",
     };
     const out = stripAnonymousReviewer(noRelation);
-    expect(out.consulteeProfileId).toBeNull();
+    expect(out.learnerProfileId).toBeNull();
     expect(out.appointmentId).toBeNull();
   });
 
@@ -107,20 +107,20 @@ describe("anonymous reviewers", () => {
   it("does not mutate the row it was given", () => {
     const row = {
       ...anon,
-      consulteeProfile: { ...anon.consulteeProfile },
+      learnerProfile: { ...anon.learnerProfile },
     };
     stripAnonymousReviewer(row);
-    expect(row.consulteeProfile).not.toBeNull();
+    expect(row.learnerProfile).not.toBeNull();
   });
 
   it("handles a review with no consultee profile at all", () => {
-    const orphan = { isAnonymous: true, consulteeProfile: null };
+    const orphan = { isAnonymous: true, learnerProfile: null };
     expect(() => stripAnonymousReviewer(orphan)).not.toThrow();
   });
 
   it("strips a mixed list, one by one", () => {
     const out = stripAnonymousReviewers([named, anon]);
     expect(JSON.stringify(out[0])).toContain("Priya S.");
-    expect(out[1].consulteeProfile).toBeNull();
+    expect(out[1].learnerProfile).toBeNull();
   });
 });

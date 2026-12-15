@@ -18,7 +18,7 @@ import { fetchWithReauth } from "@/lib/auth/reauth-client";
 type Recipient = "SELF" | "ORGANIZATION";
 
 interface ExpertRouting {
-  membershipId: string;
+  orgMembershipId: string;
   name: string | null;
   payoutRecipient: Recipient;
 }
@@ -65,7 +65,7 @@ export function ExpertPayoutRoutingPanel({
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          membershipId: row.membershipId,
+          orgMembershipId: row.orgMembershipId,
           payoutRecipient: other(row.payoutRecipient),
         }),
       },
@@ -127,7 +127,7 @@ export function ExpertPayoutRoutingPanel({
         <ResponsiveTable<ExpertRouting>
           columns={columns}
           rows={data ?? []}
-          getRowId={(r) => r.membershipId}
+          getRowId={(r) => r.orgMembershipId}
           rowActions={renderActions}
           isLoading={isPending}
           empty="No experts in this organization yet."

@@ -33,7 +33,7 @@ const T = purchaseTermsOf(plan, START, ZONE).sessionsTotal;
 
 const payment = (refunds: { amountPaise: number; status: string }[] = []) => ({
   id: "pay-1",
-  amount: A,
+  amountPaise: A,
   refunds,
   disputes: [],
 });

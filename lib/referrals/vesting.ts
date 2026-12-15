@@ -3,14 +3,14 @@ import type { AppointmentsType, Prisma } from "@prisma/client";
 import prisma, { type Tx, type PrismaLike } from "@/lib/prisma";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { LONG_JOB_TTL_MS, withCronLock } from "@/lib/cron/with-cron-lock";
-import { goHref } from "@/lib/dashboard/go";
-import { stageReferralBonusEmail } from "@/lib/email/senders/money";
-import { notifyReferralBonusEarned } from "@/lib/novu/service";
-import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
+import {
+  flushNotificationsAfter,
+  type StagedNotificationBundle,
+} from "@/lib/novu/stage-then-attempt";
+import { stageReferralReward } from "./referral-notify";
 import { reportSentryMessage } from "@/lib/observability/report";
 import { postLedgerTxn } from "@/lib/payments/ledger/post";
 import { holdHoursFor } from "@/lib/payments/payouts/earnings-hold";
-import { getAppUrl } from "@/lib/url";
 import {
   firstLiveOccurrenceId,
   UNDELIVERED_OCCURRENCE_STATUSES,
@@ -39,7 +39,11 @@ export type ReferralVoidReason =
   | "REFERRER_YEARLY_CAP"
   | "KYC_NOT_COMPLETED"
   | "MISSING_CREDIT"
-  | "NO_EXPERT_PROFILE";
+  | "NO_EXPERT_PROFILE"
+  | "SHARED_PAYER"
+  | "REVIEW_REJECTED";
+
+export type ReferralHoldReason = "SAME_IP" | "SAME_DEVICE";
 
 export type VestOutcome =
   | "VESTED"
@@ -47,6 +51,7 @@ export type VestOutcome =
   | "REOPENED"
   | "DEFERRED"
   | "BUDGET_EXHAUSTED"
+  | "HELD"
   | "SKIPPED";
 
 /** A predicate re-checked in a CAS no longer held; the whole row rolls back and retries next run. */
@@ -85,16 +90,19 @@ const referralForVest = {
   referredUserId: true,
   qualifiedAt: true,
   referralCodeId: true,
+  ipHash: true,
+  userAgent: true,
+  reviewReleasedAt: true,
   referralCode: {
     select: {
       userId: true,
-      user: { select: { consultantProfile: { select: { id: true } } } },
+      user: { select: { expertProfile: { select: { id: true } } } },
     },
   },
   referredUser: {
     select: {
       name: true,
-      consultantProfile: {
+      expertProfile: {
         select: {
           id: true,
           taxInfo: { select: { panLast4: true } },
@@ -111,12 +119,14 @@ const referralForVest = {
       id: true,
       userId: true,
       appointmentId: true,
+      payerVpaHash: true,
+      payerPhoneHash: true,
       appointment: { select: { appointmentType: true } },
       refunds: { select: { status: true, metadata: true } },
       disputes: { select: { status: true } },
       earnings: {
         where: { role: "OWNER" },
-        select: { consultantProfile: { select: { userId: true } } },
+        select: { expertProfile: { select: { userId: true } } },
         take: 1,
       },
     },
@@ -146,6 +156,67 @@ async function voidReferral(
     data: { state: "VOID", voidedAt: now },
   });
   return "VOIDED";
+}
+
+/** The qualifying payment was paid with a UPI address or phone the referrer has also paid with. */
+async function paidWithReferrerInstrument(
+  tx: Tx,
+  pay: NonNullable<VestReferral["qualifyingPayment"]>,
+  referrerUserId: string,
+): Promise<boolean> {
+  const shared: Prisma.PaymentWhereInput[] = [];
+  if (pay.payerVpaHash) shared.push({ payerVpaHash: pay.payerVpaHash });
+  if (pay.payerPhoneHash) shared.push({ payerPhoneHash: pay.payerPhoneHash });
+  if (shared.length === 0) return false;
+  const match = await tx.payment.findFirst({
+    where: { userId: referrerUserId, id: { not: pay.id }, OR: shared },
+    select: { id: true },
+  });
+  return match !== null;
+}
+
+/** The first review rule this referral trips, or null; released referrals are never held again. */
+async function reviewHoldReason(
+  tx: Tx,
+  r: VestReferral,
+  cfg: ReferralProgramConfigRow,
+  now: Date,
+): Promise<ReferralHoldReason | null> {
+  if (r.reviewReleasedAt || !r.ipHash) return null;
+  const signedUpAt =
+    cfg.holdWindowDays === null
+      ? undefined
+      : { gte: new Date(now.getTime() - cfg.holdWindowDays * DAY_MS) };
+  const sameIp: Prisma.ReferralWhereInput = {
+    referralCodeId: r.referralCodeId,
+    ipHash: r.ipHash,
+    signedUpAt,
+  };
+  if (cfg.holdSameIpReferrals !== null) {
+    const n = await tx.referral.count({ where: sameIp });
+    if (n >= cfg.holdSameIpReferrals) return "SAME_IP";
+  }
+  if (cfg.holdSameDeviceReferrals !== null && r.userAgent) {
+    const n = await tx.referral.count({
+      where: { ...sameIp, userAgent: r.userAgent },
+    });
+    if (n >= cfg.holdSameDeviceReferrals) return "SAME_DEVICE";
+  }
+  return null;
+}
+
+/** QUALIFYING -> HELD for an admin's review; the PENDING credit is left as it is. */
+async function holdReferral(
+  tx: Tx,
+  referralId: string,
+  reason: ReferralHoldReason,
+  now: Date,
+): Promise<VestOutcome> {
+  const moved = await tx.referral.updateMany({
+    where: { id: referralId, status: "QUALIFYING" },
+    data: { status: "HELD", heldAt: now, heldReason: reason },
+  });
+  return moved.count === 0 ? "SKIPPED" : "HELD";
 }
 
 /** A succeeded refund the buyer asked for, or one whose initiator was never recorded. */
@@ -323,7 +394,7 @@ async function claimBudget(
       id: REFERRAL_CONFIG_ID,
       version: cfg.version,
       isActive: true,
-      paused: false,
+      isPaused: false,
       currentPeriod: period,
       currentMonthSpentPaise: { lte: cfg.monthlyBudgetPaise - amount },
     },
@@ -387,11 +458,11 @@ async function vestConsumerReferral(
   cfg: ReferralProgramConfigRow,
   ready: { occurrenceId: string; deliveredBefore: Date; endsAt: Date },
   now: Date,
-  onVestedBonus?: (bonus: {
+  onVestedBonus: (bonus: {
     referrerUserId: string;
     refereeName: string;
     rewardPaise: number;
-  }) => void,
+  }) => Promise<void>,
 ): Promise<VestOutcome> {
   const referrerUserId = r.referralCode.userId;
   const credit = await tx.referralCredit.findFirst({
@@ -401,10 +472,10 @@ async function vestConsumerReferral(
       source: "REFERRAL_BONUS",
       state: "PENDING",
     },
-    select: { id: true, amount: true },
+    select: { id: true, amountPaise: true },
   });
   if (!credit) return voidReferral(tx, r.id, "MISSING_CREDIT", now);
-  const reward = credit.amount;
+  const reward = credit.amountPaise;
 
   // Lifetime, yearly and weekly caps in one conditional update on the code row.
   const keys = capKeys(now);
@@ -420,7 +491,7 @@ async function vestConsumerReferral(
     },
     data: {
       successfulReferrals: { increment: 1 },
-      totalEarned: { increment: reward },
+      totalEarnedPaise: { increment: reward },
       yearRewardPaise: { increment: reward },
       weekVests: { increment: 1 },
     },
@@ -430,7 +501,7 @@ async function vestConsumerReferral(
 
   const vested = await tx.referral.updateMany({
     where: vestableWhere(r.id, ready.occurrenceId, ready.deliveredBefore),
-    data: { status: "VESTED", vestedAt: now, referrerRewardPaidAt: now },
+    data: { status: "VESTED", vestedAt: now },
   });
   if (vested.count === 0) throw new VestRaced("referral");
   const creditMoved = await tx.referralCredit.updateMany({
@@ -460,7 +531,7 @@ async function vestConsumerReferral(
       },
     ],
   });
-  onVestedBonus?.({
+  await onVestedBonus({
     referrerUserId,
     refereeName: r.referredUser.name || "Your referral",
     rewardPaise: reward,
@@ -475,7 +546,7 @@ async function vestExpertReferral(
   ready: { occurrenceId: string; deliveredBefore: Date; endsAt: Date },
   now: Date,
 ): Promise<VestOutcome> {
-  const referee = r.referredUser.consultantProfile;
+  const referee = r.referredUser.expertProfile;
   if (!referee) return voidReferral(tx, r.id, "NO_EXPERT_PROFILE", now);
   const kycDone =
     !!referee.taxInfo?.panLast4 &&
@@ -510,16 +581,16 @@ async function vestExpertReferral(
 
   const vested = await tx.referral.updateMany({
     where: vestableWhere(r.id, ready.occurrenceId, ready.deliveredBefore),
-    data: { status: "VESTED", vestedAt: now, referrerRewardPaidAt: now },
+    data: { status: "VESTED", vestedAt: now },
   });
   if (vested.count === 0) throw new VestRaced("referral");
 
   const expiresAt = new Date(now.getTime() + cfg.expertWaiverDays * DAY_MS);
-  const referrerProfileId = r.referralCode.user.consultantProfile?.id;
-  await tx.consultantFeeWaiver.createMany({
+  const referrerProfileId = r.referralCode.user.expertProfile?.id;
+  await tx.expertFeeWaiver.createMany({
     data: [
       {
-        consultantProfileId: referee.id,
+        expertProfileId: referee.id,
         reason: "REFERRED_EXPERT" as const,
         sessionsRemaining: cfg.expertWaiverSessions,
         expiresAt,
@@ -528,7 +599,7 @@ async function vestExpertReferral(
       ...(referrerProfileId
         ? [
             {
-              consultantProfileId: referrerProfileId,
+              expertProfileId: referrerProfileId,
               reason: "REFERRING_EXPERT" as const,
               sessionsRemaining: cfg.expertWaiverSessions,
               expiresAt,
@@ -548,14 +619,10 @@ export async function settleQualifyingReferral(
   now: Date = new Date(),
 ): Promise<VestOutcome> {
   try {
-    let vestedBonus: {
-      referrerUserId: string;
-      refereeName: string;
-      rewardPaise: number;
-    } | null = null;
+    let notices: StagedNotificationBundle = {};
 
     const txOutcome = await withSerializableRetry(() => {
-      vestedBonus = null;
+      notices = {};
       return prisma.$transaction(
         async (tx) => {
           const r = await tx.referral.findUnique({
@@ -577,7 +644,7 @@ export async function settleQualifyingReferral(
             return voidReferral(tx, r.id, state.reason, now);
           }
 
-          const sellerUserId = pay?.earnings[0]?.consultantProfile.userId;
+          const sellerUserId = pay?.earnings[0]?.expertProfile.userId;
           const referrerUserId = r.referralCode.userId;
           if (
             isExpertReferral
@@ -586,78 +653,33 @@ export async function settleQualifyingReferral(
           ) {
             return voidReferral(tx, r.id, "SELF_DEALING", now);
           }
+          if (
+            pay &&
+            (await paidWithReferrerInstrument(tx, pay, referrerUserId))
+          ) {
+            return voidReferral(tx, r.id, "SHARED_PAYER", now);
+          }
           if (state.kind === "wait" || !isProgramLive(cfg)) return "DEFERRED";
+          const hold = await reviewHoldReason(tx, r, cfg, now);
+          if (hold) return holdReferral(tx, r.id, hold, now);
           return isExpertReferral
             ? vestExpertReferral(tx, r, cfg, state, now)
-            : vestConsumerReferral(tx, r, cfg, state, now, (bonus) => {
-                vestedBonus = bonus;
+            : vestConsumerReferral(tx, r, cfg, state, now, async (bonus) => {
+                notices = await stageReferralReward(tx, {
+                  kind: "BONUS_EARNED",
+                  userId: bonus.referrerUserId,
+                  referralId,
+                  counterpartyName: bonus.refereeName,
+                  amountPaise: bonus.rewardPaise,
+                });
               });
         },
         { isolationLevel: "Serializable", timeout: 15_000 },
       );
     });
 
-    if (txOutcome === "VESTED" && vestedBonus !== null) {
-      const bonus: {
-        referrerUserId: string;
-        refereeName: string;
-        rewardPaise: number;
-      } = vestedBonus;
-      if (bonus.rewardPaise > 0) {
-        try {
-          const dashboardUrl = `${getAppUrl()}${goHref("client", "payments")}`;
-          const [bell, bonusEmails] = await Promise.all([
-            notifyReferralBonusEarned(
-              bonus.referrerUserId,
-              {
-                refereeName: bonus.refereeName,
-                bonusAmountPaise: bonus.rewardPaise,
-                currency: "INR",
-                dashboardUrl,
-              },
-              { deferAttempt: true },
-            ).catch((err) => {
-              console.error(
-                "[vestReferral] Failed to stage referral bonus bell:",
-                err,
-              );
-              return null;
-            }),
-            stageReferralBonusEmail(prisma, {
-              userId: bonus.referrerUserId,
-              referralId,
-              kind: "BONUS_EARNED",
-              counterpartyName: bonus.refereeName,
-              amountPaise: bonus.rewardPaise,
-              currency: "INR",
-              dashboardUrl,
-            }).catch((err) => {
-              console.error(
-                "[vestReferral] Failed to stage referral bonus email:",
-                err,
-              );
-              return [];
-            }),
-          ]);
-          await flushNotificationsAfter(
-            {
-              bells: [bell?.staged],
-              emails: [
-                {
-                  list: bonusEmails,
-                  emailType: "REFERRAL_BONUS_EARNED",
-                },
-              ],
-            },
-            "referral.bonus_earned",
-          );
-        } catch (notifyErr) {
-          console.error(
-            "[vestReferral] post-commit notification failed:",
-            notifyErr,
-          );
-        }
-      }
+    if (txOutcome === "VESTED") {
+      await flushNotificationsAfter(notices, "referral.bonus_earned");
     }
 
     return txOutcome;
@@ -674,6 +696,7 @@ export interface VestRunResult {
   voided: number;
   deferred: number;
   budgetExhausted: number;
+  held: number;
   failed: number;
   failures: { referralId: string; error: string }[];
 }
@@ -701,6 +724,7 @@ export async function hasVestReferralWork(
 export async function vestQualifyingReferrals(opts: {
   limit: number;
   now?: Date;
+  signal?: AbortSignal;
 }): Promise<VestRunResult> {
   const now = opts.now ?? new Date();
   const started = Date.now();
@@ -716,11 +740,12 @@ export async function vestQualifyingReferrals(opts: {
     voided: 0,
     deferred: 0,
     budgetExhausted: 0,
+    held: 0,
     failed: 0,
     failures: [],
   };
   for (const { id } of rows) {
-    if (Date.now() - started > RUN_DEADLINE_MS) break;
+    if (opts.signal?.aborted || Date.now() - started > RUN_DEADLINE_MS) break;
     result.scanned++;
     let rotate = true;
     try {
@@ -729,6 +754,7 @@ export async function vestQualifyingReferrals(opts: {
       else if (outcome === "VOIDED" || outcome === "REOPENED") result.voided++;
       else if (outcome === "DEFERRED") result.deferred++;
       else if (outcome === "BUDGET_EXHAUSTED") result.budgetExhausted++;
+      else if (outcome === "HELD") result.held++;
       rotate = outcome === "DEFERRED" || outcome === "BUDGET_EXHAUSTED";
     } catch (err) {
       result.failed++;
@@ -755,8 +781,11 @@ export async function runVestReferralCredits(opts: {
   return withCronLock(
     "vest-referral-credits",
     { failMode: "closed" },
-    async () => {
-      const result = await vestQualifyingReferrals({ limit: opts.limit });
+    async ({ signal }) => {
+      const result = await vestQualifyingReferrals({
+        limit: opts.limit,
+        signal,
+      });
       if (result.failed > 0) {
         reportSentryMessage("REFERRAL_VEST_FAILURES", {
           subsystem: "referrals",
@@ -786,6 +815,7 @@ export interface BreakageRunResult {
 export async function expireReferralCredits(opts: {
   limit: number;
   now?: Date;
+  signal?: AbortSignal;
 }): Promise<BreakageRunResult> {
   const now = opts.now ?? new Date();
   const started = Date.now();
@@ -797,7 +827,11 @@ export async function expireReferralCredits(opts: {
   };
   const failedIds = new Set<string>();
   let examined = 0;
-  while (examined < opts.limit && Date.now() - started <= RUN_DEADLINE_MS) {
+  while (
+    examined < opts.limit &&
+    Date.now() - started <= RUN_DEADLINE_MS &&
+    !opts.signal?.aborted
+  ) {
     const rows = await prisma.referralCredit.findMany({
       where: {
         state: "VESTED",
@@ -810,7 +844,9 @@ export async function expireReferralCredits(opts: {
     });
     if (rows.length === 0) break;
     for (const { id } of rows) {
-      if (Date.now() - started > RUN_DEADLINE_MS) break;
+      if (opts.signal?.aborted || Date.now() - started > RUN_DEADLINE_MS) {
+        break;
+      }
       examined++;
       try {
         const released = await withSerializableRetry(() =>
@@ -842,8 +878,11 @@ export async function runExpireReferralCredits(opts: {
   return withCronLock(
     "expire-referral-credits",
     { failMode: "closed", ttlMs: LONG_JOB_TTL_MS },
-    async () => {
-      const result = await expireReferralCredits({ limit: opts.limit });
+    async ({ signal }) => {
+      const result = await expireReferralCredits({
+        limit: opts.limit,
+        signal,
+      });
       if (result.failed > 0) {
         reportSentryMessage("REFERRAL_BREAKAGE_FAILURES", {
           subsystem: "referrals",
@@ -870,8 +909,8 @@ async function expireOneCredit(
     select: {
       state: true,
       expiresAt: true,
-      remainingAmount: true,
-      usedAmount: true,
+      remainingAmountPaise: true,
+      usedAmountPaise: true,
       vestedAt: true,
     },
   });
@@ -881,13 +920,13 @@ async function expireOneCredit(
     where: {
       id: creditId,
       state: "VESTED",
-      remainingAmount: credit.remainingAmount,
-      usedAmount: credit.usedAmount,
+      remainingAmountPaise: credit.remainingAmountPaise,
+      usedAmountPaise: credit.usedAmountPaise,
     },
     data: { state: "EXPIRED" },
   });
   if (moved.count === 0) return null;
-  if (!credit.vestedAt || credit.remainingAmount <= 0) return 0;
+  if (!credit.vestedAt || credit.remainingAmountPaise <= 0) return 0;
   await postLedgerTxn(tx, {
     idempotencyKey: `referral-breakage:${creditId}`,
     kind: "REFERRAL_CREDIT",
@@ -896,14 +935,14 @@ async function expireOneCredit(
       {
         account: { kind: "REFERRAL_CREDIT_LIABILITY" },
         direction: "DEBIT",
-        amountPaise: credit.remainingAmount,
+        amountPaise: credit.remainingAmountPaise,
       },
       {
         account: { kind: "PLATFORM_PROMO" },
         direction: "CREDIT",
-        amountPaise: credit.remainingAmount,
+        amountPaise: credit.remainingAmountPaise,
       },
     ],
   });
-  return credit.remainingAmount;
+  return credit.remainingAmountPaise;
 }

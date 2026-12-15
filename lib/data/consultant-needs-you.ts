@@ -1,5 +1,9 @@
 import "server-only";
 
+import {
+  LIVE_CLASS_COLLABORATOR,
+  LIVE_WEBINAR_COLLABORATOR,
+} from "@/lib/collaborators/live-plan";
 import type { Prisma } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
@@ -7,9 +11,10 @@ import { PERSONAL_PLAN_HOST } from "@/lib/api/scope/parse";
 import {
   MAKEUP_WINDOW_DAYS,
   UNSETTLED_MISS,
-  missedAt,
+  makeUpWindowStart,
 } from "@/lib/booking/misses";
-import { countRequestsToAnswer } from "@/lib/data/needs-you";
+import { answerableBy, countRequestsToAnswer } from "@/lib/data/needs-you";
+import { countReviewsNeedingReply } from "@/lib/reviews-needs-reply";
 
 /**
  * #1527 §7.2 — the consultant Home's "Needs you" strip: only what is blocked
@@ -33,6 +38,10 @@ export interface ConsultantNeedsYou {
   }[];
   /** Learner uploads waiting on this consultant's review. */
   documentsAwaitingReview: number;
+  /** Collaboration invitations this consultant has not answered. */
+  collabInvites: number;
+  /** Live reviews with no reply from this consultant. */
+  reviewsToReply: number;
 }
 
 const DAY_MS = 86_400_000;
@@ -45,23 +54,30 @@ const personalOneToOne = (
   OR: [
     {
       consultation: {
-        consultationPlan: { consultantProfileId, ...PERSONAL_PLAN_HOST },
+        consultationPlan: {
+          expertProfileId: consultantProfileId,
+          ...PERSONAL_PLAN_HOST,
+        },
       },
     },
     {
-      subscription: {
-        subscriptionPlan: { consultantProfileId, ...PERSONAL_PLAN_HOST },
+      mentorship: {
+        mentorshipPlan: {
+          expertProfileId: consultantProfileId,
+          ...PERSONAL_PLAN_HOST,
+        },
       },
     },
   ],
 });
 
-async function readRescheduleReplies(consultantProfileId: string) {
+async function readRescheduleReplies(consultantProfileId: string, now: Date) {
   const rows = await prisma.rescheduleRequest.findMany({
     where: {
       // Propose → accept or decline is the whole flow; the only open status.
       status: "PENDING_REVIEW",
-      initiatorRole: "CONSULTEE",
+      ...answerableBy(now),
+      initiatorRole: "LEARNER",
       appointment: personalOneToOne(consultantProfileId),
     },
     orderBy: { createdAt: "asc" },
@@ -78,14 +94,20 @@ async function readRescheduleReplies(consultantProfileId: string) {
 /**
  * The same pairing the class detail uses (ClassSessionControls): a miss is
  * owed until a live occurrence with its ordinal exists or the sweep settles
- * its seats; the window runs 14 days from the miss.
+ * its seats; the window runs 14 days from the miss, or from the confirmation
+ * of a void whose verdict waited for one (not owed until then).
  */
 async function readOwedMakeUps(consultantProfileId: string, now: Date) {
   const misses = await prisma.appointmentOccurrence.findMany({
     where: {
       ...UNSETTLED_MISS,
       appointment: {
-        class: { classPlan: { consultantProfileId, ...PERSONAL_PLAN_HOST } },
+        class: {
+          classPlan: {
+            expertProfileId: consultantProfileId,
+            ...PERSONAL_PLAN_HOST,
+          },
+        },
       },
     },
     orderBy: { startsAt: "asc" },
@@ -96,6 +118,8 @@ async function readOwedMakeUps(consultantProfileId: string, now: Date) {
       ordinal: true,
       hostCancelledAt: true,
       voidedAt: true,
+      outcome: true,
+      outcomeConfirmedAt: true,
       appointment: {
         select: {
           class: { select: { classPlan: { select: { title: true } } } },
@@ -119,7 +143,7 @@ async function readOwedMakeUps(consultantProfileId: string, now: Date) {
 
   return misses
     .flatMap((miss) => {
-      const at = missedAt(miss);
+      const at = makeUpWindowStart(miss);
       if (!at || covered.has(`${miss.appointmentId}:${miss.ordinal}`))
         return [];
       const deadline = new Date(at.getTime() + MAKEUP_WINDOW_DAYS * DAY_MS);
@@ -140,22 +164,38 @@ export async function readConsultantNeedsYou(
   consultantProfileId: string,
   now: Date = new Date(),
 ): Promise<ConsultantNeedsYou> {
-  const requestsToAnswer = await countRequestsToAnswer({ consultantProfileId });
-  const rescheduleReplies = await readRescheduleReplies(consultantProfileId);
+  const requestsToAnswer = await countRequestsToAnswer({
+    expertProfileId: consultantProfileId,
+  });
+  const rescheduleReplies = await readRescheduleReplies(
+    consultantProfileId,
+    now,
+  );
   const owedMakeUps = await readOwedMakeUps(consultantProfileId, now);
   const documentsAwaitingReview = await prisma.appointmentDocument.count({
     where: {
       deletedAt: null,
-      uploadedByRole: "CONSULTEE",
+      uploadedByRole: "LEARNER",
       reviewStatus: "PENDING",
       appointment: personalOneToOne(consultantProfileId),
     },
   });
+  // Same live-plan predicate as the Collaborations page, so the count matches what Respond opens.
+  const collabInvites = await prisma.collaborator.count({
+    where: {
+      expertProfileId: consultantProfileId,
+      status: "PENDING",
+      OR: [LIVE_WEBINAR_COLLABORATOR, LIVE_CLASS_COLLABORATOR],
+    },
+  });
+  const reviewsToReply = await countReviewsNeedingReply(consultantProfileId);
   return {
     requestsToAnswer,
     rescheduleReplies,
     owedMakeUps,
     documentsAwaitingReview,
+    collabInvites,
+    reviewsToReply,
   };
 }
 
@@ -164,10 +204,16 @@ const deliveredBy = (
   consultantProfileId: string,
 ): Prisma.AppointmentWhereInput => ({
   OR: [
-    { consultation: { consultationPlan: { consultantProfileId } } },
-    { subscription: { subscriptionPlan: { consultantProfileId } } },
-    { webinar: { webinarPlan: { consultantProfileId } } },
-    { class: { classPlan: { consultantProfileId } } },
+    {
+      consultation: {
+        consultationPlan: { expertProfileId: consultantProfileId },
+      },
+    },
+    {
+      mentorship: { mentorshipPlan: { expertProfileId: consultantProfileId } },
+    },
+    { webinar: { webinarPlan: { expertProfileId: consultantProfileId } } },
+    { class: { classPlan: { expertProfileId: consultantProfileId } } },
   ],
 });
 

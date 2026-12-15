@@ -7,6 +7,7 @@ import {
   createR2PresignedGetUrl,
   streamMultipartToR2,
   deleteR2Object,
+  getR2ObjectRange,
 } from "@/lib/storage/r2-client";
 
 describe("lib/storage/r2-client", () => {
@@ -478,6 +479,79 @@ describe("lib/storage/r2-client", () => {
         (complete?.[1] as FetchInit).body as Uint8Array,
       ).toString("utf8");
       expect(xml).toContain("<ETag>&quot;etag-1&amp;&lt;x&gt;&quot;</ETag>");
+    });
+  });
+
+  describe("getR2ObjectRange", () => {
+    /** A body that counts every chunk pulled from it and whether it was cancelled. */
+    function trackedBody(bytes: Uint8Array) {
+      const seen = { pulls: 0, cancelled: false };
+      const stream = new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            seen.pulls += 1;
+            controller.enqueue(bytes);
+            controller.close();
+          },
+          cancel() {
+            seen.cancelled = true;
+          },
+        },
+        { highWaterMark: 0 },
+      );
+      return { stream, seen };
+    }
+    const answer = (
+      status: number,
+      bytes: Uint8Array,
+      headers: Record<string, string> = {},
+    ) => {
+      const body = trackedBody(bytes);
+      global.fetch = jest.fn(
+        async () => new Response(body.stream, { status, headers }),
+      ) as unknown as typeof fetch;
+      return body.seen;
+    };
+    const read = () =>
+      getR2ObjectRange({
+        key: "recordings/a.mp4",
+        start: 100,
+        endInclusive: 107,
+      });
+
+    it("returns a 206's bytes and sends the range", async () => {
+      const seen = answer(206, Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8]), {
+        "content-length": "8",
+      });
+      await expect(read()).resolves.toEqual(
+        Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8]),
+      );
+      expect(seen.pulls).toBe(1);
+      const [, init] = jest.mocked(global.fetch).mock.calls[0]!;
+      expect((init?.headers as Record<string, string>).range).toBe(
+        "bytes=100-107",
+      );
+    });
+
+    it("refuses a 200 (range ignored) without reading the body", async () => {
+      const seen = answer(200, new Uint8Array(1024), {
+        "content-length": "1024",
+      });
+      await expect(read()).rejects.toThrow(/ignored the range/);
+      expect(seen.pulls).toBe(0);
+      expect(seen.cancelled).toBe(true);
+    });
+
+    it("refuses a 206 whose content-length exceeds the range without reading it", async () => {
+      const seen = answer(206, new Uint8Array(9), { "content-length": "9" });
+      await expect(read()).rejects.toThrow(/more than the 8 bytes/);
+      expect(seen.pulls).toBe(0);
+      expect(seen.cancelled).toBe(true);
+    });
+
+    it("refuses a 206 with no content-length that streams more than the range", async () => {
+      answer(206, new Uint8Array(4096));
+      await expect(read()).rejects.toThrow(/more than the 8 bytes/);
     });
   });
 

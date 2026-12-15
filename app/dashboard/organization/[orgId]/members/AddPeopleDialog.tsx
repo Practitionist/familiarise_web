@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { UserPlus } from "lucide-react";
-import type { MemberRole } from "@prisma/client";
+import type { OrgRole, Persona } from "@prisma/client";
 import type { z } from "zod";
 
 import { Button } from "@/components/ui/button";
@@ -31,13 +31,27 @@ import {
   validateOutboundPayload,
 } from "@/lib/fetch-helpers";
 import { humanizeOrgError } from "@/lib/labels/org-errors";
-import { MEMBER_ROLE_LABEL, getInvitableRoles } from "@/lib/labels/org-labels";
+import {
+  MEMBER_ROLE_LABEL,
+  PERSONA_LABEL,
+  getInvitablePersonas,
+  getInvitableRoles,
+} from "@/lib/labels/org-labels";
 import { CreateInvitationPayloadSchema } from "@/schemas/organizations";
 
 import { useOrgRole } from "../useOrgRole";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
 
-type InvitableRole = z.infer<typeof CreateInvitationPayloadSchema>["role"];
+type InvitationBody = z.input<typeof CreateInvitationPayloadSchema>;
+
+/** The body the dialog sends: a rung, plus the persona a MEMBER needs. */
+export function invitationBody(
+  email: string,
+  role: OrgRole,
+  persona: Persona | null,
+): InvitationBody {
+  return { email: email.trim(), role, persona };
+}
 
 /**
  * #1846 bucket C — every human-initiated add is an invitation the person
@@ -47,7 +61,7 @@ type InvitableRole = z.infer<typeof CreateInvitationPayloadSchema>["role"];
  */
 async function invitePerson(
   orgId: string,
-  payload: { email: string; role: InvitableRole },
+  payload: InvitationBody,
 ): Promise<void> {
   const res = await fetchWithIdentity(
     `/api/organizations/${orgId}/invitations`,
@@ -81,24 +95,29 @@ export function AddPeopleDialog({
   /** Set when the org can't take new people yet; disables the trigger. */
   disabledReason?: string;
 }>) {
-  // #1527 P1-7 — the server refuses OWNER from a non-owner; don't offer it.
-  const { role: viewerRole } = useOrgRole(orgId);
-  const roleOptions = getInvitableRoles(viewerRole, canSponsor, canHost);
-  // Default to the org's common consumer role so the Select is never blank.
-  let defaultRole: MemberRole = "MANAGER";
-  if (canSponsor) defaultRole = "LEARNER";
-  else if (canHost) defaultRole = "EXPERT";
+  // The server refuses OWNER from a non-owner; don't offer it.
+  const { role: viewerRole, persona: viewerPersona } = useOrgRole(orgId);
+  const roleOptions = getInvitableRoles({
+    role: viewerRole,
+    persona: viewerPersona,
+  });
+  const personaOptions = getInvitablePersonas(canSponsor, canHost);
+  // Default to the org's common participant so the Selects are never blank.
+  const defaultPersona: Persona | null = personaOptions.includes("LEARNER")
+    ? "LEARNER"
+    : (personaOptions[0] ?? null);
+  const defaultRole: OrgRole = defaultPersona ? "MEMBER" : "MANAGER";
 
   const [open, setOpen] = useState(false);
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<MemberRole>(defaultRole);
+  const [role, setRole] = useState<OrgRole>(defaultRole);
+  const [persona, setPersona] = useState<Persona | null>(defaultPersona);
   const [error, setError] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
   const mutation = useMutation({
-    mutationFn: () =>
-      invitePerson(orgId, { email: email.trim(), role: role as InvitableRole }),
+    mutationFn: () => invitePerson(orgId, invitationBody(email, role, persona)),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["org-members", orgId] });
       void queryClient.invalidateQueries({
@@ -111,6 +130,7 @@ export function AddPeopleDialog({
       setOpen(false);
       setEmail("");
       setRole(defaultRole);
+      setPersona(defaultPersona);
       setError(null);
     },
     onError: (err: Error) => setError(err.message),
@@ -148,10 +168,7 @@ export function AddPeopleDialog({
             </div>
             <div className="space-y-2">
               <Label htmlFor="add-people-role">Role</Label>
-              <Select
-                value={role}
-                onValueChange={(v) => setRole(v as MemberRole)}
-              >
+              <Select value={role} onValueChange={(v) => setRole(v as OrgRole)}>
                 <SelectTrigger id="add-people-role">
                   <SelectValue />
                 </SelectTrigger>
@@ -159,6 +176,29 @@ export function AddPeopleDialog({
                   {roleOptions.map((value) => (
                     <SelectItem key={value} value={value}>
                       {MEMBER_ROLE_LABEL[value]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="add-people-persona">Takes part as</Label>
+              <Select
+                value={persona ?? "NONE"}
+                onValueChange={(v) =>
+                  setPersona(personaOptions.find((p) => p === v) ?? null)
+                }
+              >
+                <SelectTrigger id="add-people-persona">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {role !== "MEMBER" && (
+                    <SelectItem value="NONE">Manages only</SelectItem>
+                  )}
+                  {personaOptions.map((value) => (
+                    <SelectItem key={value} value={value}>
+                      {PERSONA_LABEL[value]}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -172,7 +212,11 @@ export function AddPeopleDialog({
             </Button>
             <Button
               onClick={() => mutation.mutate()}
-              disabled={mutation.isPending || !email.includes("@")}
+              disabled={
+                mutation.isPending ||
+                !email.includes("@") ||
+                (role === "MEMBER" && persona === null)
+              }
             >
               {mutation.isPending ? "Sending…" : "Send invitation"}
             </Button>

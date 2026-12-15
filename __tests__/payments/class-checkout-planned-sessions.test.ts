@@ -17,65 +17,9 @@ jest.mock("../../lib/db/serializable-retry", () => ({
   __esModule: true,
   withSerializableRetry: (fn: () => unknown) => fn(),
 }));
-jest.mock("@sentry/nextjs", () => ({
-  __esModule: true,
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
-  startSpan: (_o: unknown, fn: () => unknown) => fn(),
-}));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {},
-}));
-jest.mock("../../lib/payments/operations/refund", () => ({
-  __esModule: true,
-  refundPayment: jest.fn(),
-}));
-jest.mock("../../lib/payments/payouts", () => ({
-  __esModule: true,
-  createEarningsFromPayment: jest.fn(),
-  reverseEarningsForPayment: jest.fn(),
-}));
-jest.mock("../../lib/email", () => ({
-  __esModule: true,
-  sendPaymentSuccessEmail: jest.fn(),
-  sendPaymentFailedEmail: jest.fn(),
-}));
-jest.mock("../../lib/novu", () => ({
-  __esModule: true,
-  notifyPaymentSuccess: jest.fn(),
-  notifyPaymentFailed: jest.fn(),
-  notifyAppointmentBooked: jest.fn(),
-}));
-jest.mock("../../lib/referrals/service", () => ({
-  __esModule: true,
-}));
-jest.mock("../../actions/stream/chat/event-channel.action", () => ({
-  __esModule: true,
-  addUserToEventChannel: jest.fn(),
-}));
-jest.mock("../../actions/stream/chat/channel.action", () => ({
-  __esModule: true,
-  createDirectMessageChannel: jest.fn(),
-}));
-jest.mock("../../lib/stream-logger", () => ({
-  __esModule: true,
-  streamLogger: { info: jest.fn(), error: jest.fn() },
-}));
-jest.mock("../../lib/enterprise/system-events", () => {
-  return {
-    __esModule: true,
-    recordSystemError: () => Promise.resolve(),
-    recordSystemErrorSafe: () => Promise.resolve(),
-  };
-});
-jest.mock("../../lib/compliance/dpdp", () => ({
-  __esModule: true,
-  checkConsent: jest.fn().mockResolvedValue(true),
-}));
-jest.mock("../../lib/payments/utils/slot-validation", () => ({
-  __esModule: true,
-  validateSlotTiming: jest.fn().mockReturnValue(null),
 }));
 jest.mock("../../lib/events/capacity", () => ({
   __esModule: true,
@@ -83,6 +27,7 @@ jest.mock("../../lib/events/capacity", () => ({
   getClassCapacity: jest.fn().mockReturnValue({ isFull: false }),
 }));
 
+import "../fixtures/class-checkout-edges";
 import { handleClassCheckout } from "../../lib/payments/checkout/handlers/class";
 import type { Tx } from "../../lib/prisma";
 import type { CheckoutInput } from "../../schemas/checkout";
@@ -97,11 +42,18 @@ function occurrence(
 ) {
   return {
     id,
+    // Session n is row "sn".
+    ordinal: Number(id.slice(1)),
     startsAt,
     endsAt: new Date(startsAt.getTime() + HOUR),
     isTentative: completionStatus === "RESCHEDULED",
     completionStatus,
     deletedAt: null,
+    hostCancelledAt: null,
+    voidedAt: null,
+    seatsSettledAt: null,
+    outcome: null,
+    outcomeConfirmedAt: null,
   };
 }
 
@@ -109,7 +61,7 @@ function occurrence(
 function txWith(
   occurrences: ReturnType<typeof occurrence>[],
   plan: {
-    price?: number;
+    pricePaise?: number;
     totalSessions?: number;
     lateJoinUntilSession?: number | null;
   } = {},
@@ -120,11 +72,11 @@ function txWith(
       findUnique: jest.fn().mockResolvedValue({
         id: "class-1",
         classPlan: {
-          price: 100_000,
+          pricePaise: 100_000,
           totalSessions: 4,
           lateJoinUntilSession: null,
           ...plan,
-          consultantProfile: { userId: "consultant-user" },
+          expertProfile: { userId: "consultant-user" },
         },
         appointment: { id: "appt-class", occurrences, participants: [] },
       }),
@@ -134,9 +86,12 @@ function txWith(
     },
     appointmentParticipant: {
       createMany,
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      // The stamp finds the HELD seat the insert above wrote.
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       findMany: jest.fn().mockResolvedValue([]),
     },
+    // The buyer's earlier payment on the class, read before the seat write: none.
+    payment: { findFirst: jest.fn().mockResolvedValue(null) },
   };
   return tx as unknown as Tx;
 }
@@ -159,6 +114,12 @@ it("counts a RESCHEDULED session as planned: the gate opens and the meter says f
 
   expect(result.engagementsConsumed).toBe(4);
   expect(result.slotsLinked).toBe(4);
+  // The seat stores the sessions it was sold, by count and by number, in one write.
+  expect(tx.appointmentParticipant.updateMany).toHaveBeenCalledWith(
+    expect.objectContaining({
+      data: { sessionsPurchased: 4, sessionsSold: [1, 2, 3, 4] },
+    }),
+  );
   // One seat on the class wrapper, held until the payment captures.
   expect(
     (tx.appointmentParticipant.createMany as jest.Mock).mock.calls[0][0].data,
@@ -166,7 +127,7 @@ it("counts a RESCHEDULED session as planned: the gate opens and the meter says f
     expect.objectContaining({
       appointmentId: "appt-class",
       userId: "buyer-1",
-      role: "CONSULTEE",
+      role: "LEARNER",
       status: "HELD",
     }),
   ]);
@@ -187,7 +148,7 @@ it("still refuses a class that is genuinely short of sessions", async () => {
       "buyer-1",
       false,
     ),
-  ).rejects.toThrow(/not fully scheduled yet \(3 of 4 sessions\)/);
+  ).rejects.toMatchObject({ code: "CLASS_NOT_SCHEDULED" });
 });
 
 describe("#1819 — late join", () => {
@@ -210,14 +171,14 @@ describe("#1819 — late join", () => {
       .data;
 
   it("prices an on-time join in full and stamps every session", async () => {
-    const tx = txWith(eight(0), { price: 99_999, totalSessions: 8 });
+    const tx = txWith(eight(0), { pricePaise: 99_999, totalSessions: 8 });
     expect((await buy(tx)).amount).toBe(99_999);
     expect(stamped(tx).sessionsPurchased).toBe(8);
   });
 
   it("prices a join before session 5 of 8 at 4/8, floored in the buyer's favour", async () => {
     const tx = txWith(eight(4), {
-      price: 99_999,
+      pricePaise: 99_999,
       totalSessions: 8,
       lateJoinUntilSession: 6,
     });
@@ -227,7 +188,7 @@ describe("#1819 — late join", () => {
 
   it("meters a late joiner for the sessions bought, not the whole batch", async () => {
     const tx = txWith(eight(4), {
-      price: 99_999,
+      pricePaise: 99_999,
       totalSessions: 8,
       lateJoinUntilSession: 6,
     });

@@ -2,6 +2,9 @@
  * Service for managing subscription plans
  */
 
+import { z } from "zod";
+
+import { requireJsonResponse } from "@/lib/fetch-helpers";
 import type { SubscriptionPlan } from "@/schemas/plans";
 import { SubscriptionPlanEvent } from "@/types/planner-events";
 import {
@@ -9,6 +12,19 @@ import {
   priceToPaise,
   recordingPayload,
 } from "@/components/planner/services/shared/plan-payload";
+
+type SavedPlan = SubscriptionPlanEvent["subscriptionPlan"];
+
+/** The only plan field this service reads; the rest passes through to the editor. */
+const SavedPlanIdSchema = z.object({ id: z.string().min(1) });
+
+/** The save envelope: the plan row plus what the publish check said about the expert's hours. */
+const SavedPlanSchema = z.object({
+  data: z.custom<SavedPlan>(
+    (value) => SavedPlanIdSchema.safeParse(value).success,
+  ),
+  feasibilityWarnings: z.array(z.object({ message: z.string() })).optional(),
+});
 
 export class SubscriptionService {
   /**
@@ -22,7 +38,7 @@ export class SubscriptionService {
     try {
       const params = new URLSearchParams({
         title,
-        consultantProfileId: consultantId,
+        expertProfileId: consultantId,
       });
       if (excludeId) {
         params.append("excludeId", excludeId);
@@ -86,7 +102,9 @@ export class SubscriptionService {
   static async saveSubscriptionPlan(
     planData: Partial<SubscriptionPlanEvent>,
     consultantId: string,
-  ): Promise<SubscriptionPlanEvent> {
+  ): Promise<
+    SubscriptionPlanEvent & { feasibilityWarnings: { message: string }[] }
+  > {
     try {
       if (!planData.subscriptionPlan) {
         throw new Error("Subscription plan data is required");
@@ -107,9 +125,8 @@ export class SubscriptionService {
         durationInWeeks: plan.durationInWeeks ?? null,
         sessionDurationInHours: plan.sessionDurationInHours,
         sessionsPerWeek: plan.sessionsPerWeek,
-        // The form edits rupees; the DB stores paise (#780 money model).
-        price: priceToPaise(plan.price),
-        priceCurrency: plan.priceCurrency,
+        // The form edits rupees; the API takes paise.
+        pricePaise: priceToPaise(plan.price),
         emailSupport: plan.emailSupport,
         language: plan.language,
         level: plan.level,
@@ -119,14 +136,14 @@ export class SubscriptionService {
         topics: plan.topics ?? [],
         trialEnabled: plan.trialEnabled ?? false,
         trialDurationMinutes: plan.trialDurationMinutes ?? 30,
-        // Edited in rupees like `price` (#1527); stored in paise.
-        trialPriceInPaise: priceToPaise(plan.trialPriceInPaise),
-        subscriptionContents: plan.subscriptionContents ?? [],
+        // Edited in rupees like `price`; sent in paise.
+        trialPricePaise: priceToPaise(plan.trialPrice),
+        mentorshipContents: plan.mentorshipContents ?? [],
         ...positioningPayload(plan),
         ...recordingPayload(plan),
         // #1527 Q4 — absent keeps the stored status (PUBLISHED on create).
         ...(plan.status ? { status: plan.status } : {}),
-        consultantProfileId: consultantId,
+        expertProfileId: consultantId,
         ...(isUpdate && plan.id ? { id: plan.id } : {}),
       };
 
@@ -136,21 +153,21 @@ export class SubscriptionService {
         body: JSON.stringify(requestBody),
       });
 
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(
-          errorData.error ||
-            `Failed to ${isUpdate ? "update" : "create"} subscription plan`,
-        );
-      }
-
-      const { data: subscriptionPlan } = await response.json();
+      // A refusal keeps its status, code and body so the editor can show its reasons.
+      const saved = SavedPlanSchema.parse(
+        await requireJsonResponse(
+          response,
+          `Failed to ${isUpdate ? "update" : "create"} subscription plan`,
+        ),
+      );
+      const subscriptionPlan = saved.data;
 
       // API returns topics as strings, no transformation needed
       return {
         id: subscriptionPlan.id,
         type: "subscription" as const,
         subscriptionPlan,
+        feasibilityWarnings: saved.feasibilityWarnings ?? [],
       };
     } catch (error) {
       console.error("[SubscriptionService.saveSubscriptionPlan] Error:", error);

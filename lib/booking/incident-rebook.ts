@@ -8,6 +8,11 @@
  * and the refund step re-reads doneAt under that lock.
  */
 
+import { withSerializableRetry } from "@/lib/db/serializable-retry";
+import {
+  bookingIsFrozen,
+  DISPUTE_FREEZE_REFUSAL,
+} from "@/lib/payments/dispute-guard";
 import type { Prisma } from "@prisma/client";
 import type { z } from "zod";
 
@@ -27,14 +32,16 @@ import { WEEKLY_COVERAGE_SELECT } from "@/utils/scheduling-engine/availabilityCo
 import { ScheduleValidationService } from "@/utils/scheduling-engine/ScheduleValidationService";
 import {
   lockConsulteeBooking,
-  lockSlotInterval,
+  lockSlotBatch,
+  requestLockBudget,
   unlockConsulteeBooking,
   unlockSlotInterval,
   withAppointmentLock,
 } from "@/utils/appointmentlock";
 import { BookingRuleError } from "./booking-rule-error";
 import { createMakeUpOccurrence } from "./class-sessions";
-import { REBOOKABLE_PARENT_STATUSES, incidentRefundKey } from "./incident-keys";
+import { lockHostTimeInTx } from "./allocation/host-time-locks";
+import { incidentRefundKey, isRebookableParent } from "./incident-keys";
 import { rescheduleNotificationVariant } from "./reschedule-proposals";
 import { transitionConsultationRequest, transitionTrial } from "./transitions";
 
@@ -61,7 +68,7 @@ const REMEDY_SELECT = {
       ordinal: true,
       startsAt: true,
       endsAt: true,
-      consultantProfileId: true,
+      expertProfileId: true,
       appointment: {
         select: {
           organizationId: true,
@@ -73,8 +80,8 @@ const REMEDY_SELECT = {
               consultationPlan: {
                 select: {
                   title: true,
-                  consultantProfileId: true,
-                  consultantProfile: { select: { user: PERSON } },
+                  expertProfileId: true,
+                  expertProfile: { select: { user: PERSON } },
                 },
               },
             },
@@ -84,10 +91,10 @@ const REMEDY_SELECT = {
               id: true,
               status: true,
               paymentId: true,
-              consultantProfileId: true,
-              consulteeProfile: { select: { user: PERSON } },
-              consultantProfile: { select: { user: PERSON } },
-              subscriptionPlan: { select: { title: true } },
+              expertProfileId: true,
+              learnerProfile: { select: { user: PERSON } },
+              expertProfile: { select: { user: PERSON } },
+              mentorshipPlan: { select: { title: true } },
             },
           },
         },
@@ -105,7 +112,7 @@ interface VoidedBooking {
   kind: "consultation" | "trial";
   id: string;
   status: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   expert: { id: string; name: string | null };
   learnerName: string | null;
   title: string;
@@ -119,10 +126,10 @@ function bookingOf(remedy: RemedyRow): VoidedBooking | null {
       kind: "trial",
       id: trial.id,
       status: trial.status,
-      consultantProfileId: trial.consultantProfileId,
-      expert: trial.consultantProfile.user,
-      learnerName: trial.consulteeProfile.user.name,
-      title: trial.subscriptionPlan.title,
+      expertProfileId: trial.expertProfileId,
+      expert: trial.expertProfile.user,
+      learnerName: trial.learnerProfile.user.name,
+      title: trial.mentorshipPlan.title,
       trialPaymentId: trial.paymentId,
     };
   }
@@ -132,8 +139,8 @@ function bookingOf(remedy: RemedyRow): VoidedBooking | null {
       kind: "consultation",
       id: consultation.id,
       status: consultation.status,
-      consultantProfileId: plan.consultantProfileId,
-      expert: plan.consultantProfile.user,
+      expertProfileId: plan.expertProfileId,
+      expert: plan.expertProfile.user,
       learnerName: consultation.requestedBy.user.name,
       title: plan.title,
       trialPaymentId: null,
@@ -197,15 +204,15 @@ interface RebookContext {
   remedy: RemedyRow;
   booking: VoidedBooking;
   userId: string;
-  consultantProfileId: string;
+  expertProfileId: string;
   startsAt: Date;
   endsAt: Date;
 }
 
 /** The consultation validator, as the validate route and allocator run it: availability, both calendars, length. */
 async function assertSlotBookable(tx: Tx, ctx: RebookContext): Promise<void> {
-  const profile = await tx.consultantProfile.findUnique({
-    where: { id: ctx.consultantProfileId },
+  const profile = await tx.expertProfile.findUnique({
+    where: { id: ctx.expertProfileId },
     select: {
       deletedAt: true,
       scheduleType: true,
@@ -239,7 +246,7 @@ async function assertSlotBookable(tx: Tx, ctx: RebookContext): Promise<void> {
     undefined,
     {
       consulteeUserId: ctx.userId,
-      consultantProfileId: ctx.consultantProfileId,
+      expertProfileId: ctx.expertProfileId,
     },
   );
   if (result.isValid) return;
@@ -273,7 +280,7 @@ async function assertNoIncidentRefund(
   if (marker?.refundOwedKey === key || refund) throw closed();
 }
 
-/** A booking completed before the void goes back to SCHEDULED, so the rebooked session completes and cancels normally. */
+/** A completed booking reopens (a 1:1 to APPROVED, a trial to SCHEDULED) so the rebooked session completes and cancels normally. */
 async function reopenBooking(
   tx: Tx,
   ctx: RebookContext,
@@ -296,13 +303,14 @@ async function reopenBooking(
           where: { id: booking.id },
           select: { status: true },
         });
-  if (!live || !REBOOKABLE_PARENT_STATUSES.has(live.status)) throw closed();
+  if (!live || !isRebookableParent(booking.kind, live.status)) throw closed();
+  // A confirmed booking stays as it is; only a completed one reopens.
   if (live.status !== "COMPLETED") return;
   if (booking.kind === "consultation") {
     await transitionConsultationRequest(tx, {
       ...meta,
       where: { id: booking.id },
-      to: "SCHEDULED",
+      to: "APPROVED",
       fromIn: ["COMPLETED"],
     });
     return;
@@ -320,15 +328,15 @@ async function reopenBooking(
   const stamped = {
     paymentId: booking.trialPaymentId,
     status: "PENDING" as const,
-    holdUntil: { not: null },
+    holdUntilAt: { not: null },
   };
-  await tx.consultantEarnings.updateMany({
+  await tx.expertEarnings.updateMany({
     where: stamped,
-    data: { holdUntil: null },
+    data: { holdUntilAt: null },
   });
   await tx.organizationEarnings.updateMany({
     where: stamped,
-    data: { holdUntil: null },
+    data: { holdUntilAt: null },
   });
 }
 
@@ -375,7 +383,7 @@ async function commitRebook(
       ordinal: voided.ordinal,
       startsAt: ctx.startsAt,
       endsAt: ctx.endsAt,
-      consultantProfileId: ctx.consultantProfileId,
+      expertProfileId: ctx.expertProfileId,
       movedAt: null,
     });
   } catch (error) {
@@ -406,6 +414,8 @@ async function notifyRebooked(ctx: RebookContext): Promise<void> {
   const organizationId = remedy.occurrence.appointment.organizationId;
   const appointmentType = booking.kind;
   const userIds = [...new Set([booking.expert.id, ctx.userId])];
+  // The move confirmed itself: the party who did not rebook hears it whatever their switches say.
+  const others = userIds.filter((id) => id !== ctx.userId);
   const dashboardUrl = notificationHref(organizationId, "appointments");
   const variant = rescheduleNotificationVariant({
     releasedAt: remedy.occurrence.startsAt,
@@ -425,7 +435,10 @@ async function notifyRebooked(ctx: RebookContext): Promise<void> {
         planTitle: planTitleOrSessionLabel(booking.title, appointmentType),
         dashboardUrl,
       },
-      { deferAttempt: true },
+      {
+        deferAttempt: true,
+        required: { kind: "MOVE_AUTO_CONFIRMED", recipients: others },
+      },
     ).catch((error: unknown) => {
       console.error("[incident-rebook] Failed to stage the bell:", error);
       return [];
@@ -437,6 +450,7 @@ async function notifyRebooked(ctx: RebookContext): Promise<void> {
       appointmentType,
       oldStartsAt: remedy.occurrence.startsAt,
       newStartsAt: ctx.startsAt,
+      requiredFor: others,
       dashboardUrl,
     }).catch((error: unknown) => {
       console.error("[incident-rebook] Failed to stage the email:", error);
@@ -462,7 +476,7 @@ export async function rebookIncidentRemedy(args: {
   const remedy = await readRemedy(args.remedyId);
   assertOpenFor(remedy, args.userId, now);
   const booking = bookingOf(remedy);
-  if (!booking || !REBOOKABLE_PARENT_STATUSES.has(booking.status))
+  if (!booking || !isRebookableParent(booking.kind, booking.status))
     throw closed();
   assertStartAllowed(args.startsAt, now);
   const voided = remedy.occurrence;
@@ -470,29 +484,77 @@ export async function rebookIncidentRemedy(args: {
     remedy,
     booking,
     userId: args.userId,
-    consultantProfileId:
-      voided.consultantProfileId ?? booking.consultantProfileId,
+    expertProfileId: voided.expertProfileId ?? booking.expertProfileId,
     startsAt: args.startsAt,
     endsAt: new Date(
       args.startsAt.getTime() +
         (voided.endsAt.getTime() - voided.startsAt.getTime()),
     ),
   };
-  // Global lock order: appointment, then consultee, then the expert's slot atoms.
+  // A learner who is also an expert holds their own calendar's atoms too.
+  const buyerProfile = await prisma.expertProfile.findUnique({
+    where: { userId: args.userId },
+    select: { id: true },
+  });
+  const slotProfileIds = [ctx.expertProfileId, buyerProfile?.id].filter(
+    (id, i, all): id is string => !!id && all.indexOf(id) === i,
+  );
+  // Global lock order: appointment, then consultee, then one all-or-nothing slot batch.
+  // One deadline for all three tiers: a wait on one is not available to the next.
+  const lockBudget = requestLockBudget();
   const committed = await withAppointmentLock(
     voided.appointmentId,
     async () => {
-      const consulteeLock = await lockConsulteeBooking(args.userId);
+      const consulteeLock = await lockConsulteeBooking(
+        args.userId,
+        undefined,
+        lockBudget,
+      );
       try {
-        const slotLocks = await lockSlotInterval(
-          ctx.consultantProfileId,
-          ctx.startsAt,
-          ctx.endsAt,
+        const slotEntries = slotProfileIds.map((consultantProfileId) => ({
+          expertProfileId: consultantProfileId,
+          startsAt: ctx.startsAt,
+          endsAt: ctx.endsAt,
+        }));
+        const slotLocks = await lockSlotBatch(
+          slotEntries,
+          undefined,
+          lockBudget,
         );
         try {
-          return await prisma.$transaction((tx) => commitRebook(tx, ctx), {
-            timeout: 15_000,
-          });
+          // Serializable, so a payment dispute opened underneath fails this
+          // attempt and the rerun reads the freeze.
+          return await withSerializableRetry(() =>
+            prisma.$transaction(
+              async (tx) => {
+                await lockHostTimeInTx(
+                  tx,
+                  slotEntries,
+                  () =>
+                    slotUnavailable(
+                      "That time is no longer free for both of you. Pick another time.",
+                    ),
+                  // The learner's own time, whoever the expert is.
+                  [
+                    {
+                      userId: ctx.userId,
+                      startsAt: ctx.startsAt,
+                      endsAt: ctx.endsAt,
+                    },
+                  ],
+                );
+                if (
+                  await bookingIsFrozen(tx, {
+                    appointmentId: voided.appointmentId,
+                  })
+                ) {
+                  throw refuse("DISPUTE_ACTIVE", DISPUTE_FREEZE_REFUSAL);
+                }
+                return commitRebook(tx, ctx);
+              },
+              { timeout: 15_000, isolationLevel: "Serializable" },
+            ),
+          );
         } finally {
           await unlockSlotInterval(slotLocks);
         }
@@ -500,6 +562,7 @@ export async function rebookIncidentRemedy(args: {
         await unlockConsulteeBooking(consulteeLock);
       }
     },
+    lockBudget,
   );
   await notifyRebooked(ctx);
   return {
@@ -583,7 +646,8 @@ export async function readOpenIncidentRemedies(
   });
   return rows.flatMap((row) => {
     const booking = bookingOf(row);
-    if (!booking || !REBOOKABLE_PARENT_STATUSES.has(booking.status)) return [];
+    if (!booking || !isRebookableParent(booking.kind, booking.status))
+      return [];
     return [
       {
         id: row.id,

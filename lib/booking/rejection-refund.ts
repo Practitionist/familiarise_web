@@ -33,6 +33,7 @@ import prisma, { type Tx } from "@/lib/prisma";
 import { getAppUrl } from "@/lib/url";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
 import { notifyRefundProcessed } from "@/lib/novu";
+import { rejectionRefundReason } from "@/lib/payments/operations/refund-cause";
 import { notificationScope } from "@/lib/novu/workflows";
 import { goHref } from "@/lib/dashboard/go";
 import { EMAIL_BUDGET_MS, sendRefundProcessedEmail } from "@/lib/email";
@@ -45,6 +46,7 @@ import {
 } from "@/lib/payments/operations/refund-owed";
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
 import { resolveBookingRefundContext } from "./cancellation-scope";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export type RejectionRefundOutcome = {
   refundPct: number;
@@ -66,10 +68,10 @@ type RejectionArgs = {
   kind: "consultation" | "subscription";
   requestId: string;
   /**
-   * Who declined. `CONSULTEE` must never reach here — the PATCH routes reject
+   * Who declined. `LEARNER` must never reach here — the PATCH routes reject
    * it with a 403 — and this is the second lock on that door, not the first.
    */
-  actor: "CONSULTANT" | "PLATFORM" | "CONSULTEE";
+  actor: "EXPERT" | "PLATFORM" | "LEARNER";
 };
 
 /**
@@ -81,11 +83,11 @@ export async function stampRejectionRefundOwed(
   tx: Tx,
   args: RejectionArgs,
 ): Promise<RejectionRefundPlan | null> {
-  if (args.actor === "CONSULTEE") return null;
+  if (args.actor === "LEARNER") return null;
   const ctx = await resolveBookingRefundContext(
     args.kind === "consultation"
       ? { consultationId: args.requestId }
-      : { subscriptionId: args.requestId },
+      : { mentorshipId: args.requestId },
     undefined,
     tx,
   );
@@ -99,7 +101,7 @@ export async function stampRejectionRefundOwed(
     true,
   );
   const key = `rejection:${args.requestId}:${paid.id}`;
-  const reason = `${args.kind} request rejected by consultant (${refundPct}%)`;
+  const reason = rejectionRefundReason(args.kind, refundPct);
   // The credits rail accepts no partial amount, so a credit-funded
   // payment restores whole at a positive tier instead of through the clamp.
   // Integer basis points in BigInt, as cancellation-policy does.
@@ -133,7 +135,7 @@ export async function refundRejectedRequest(
     plan: RejectionRefundPlan | null;
   },
 ): Promise<RejectionRefundOutcome | null> {
-  if (args.actor === "CONSULTEE") {
+  if (args.actor === "LEARNER") {
     void recordSystemErrorSafe({
       organizationId: null,
       category: "PAYMENT",
@@ -197,24 +199,32 @@ async function notifyRejectedRequestPayer(
   try {
     const payment = await prisma.payment.findUnique({
       where: { id: paymentId },
-      select: { userId: true, currency: true, organizationId: true },
+      select: { userId: true, organizationId: true },
     });
     if (!payment) return;
-    await notifyRefundProcessed(payment.userId, {
-      ...notificationScope(payment.organizationId),
-      amount: amountPaise,
-      currency: payment.currency,
-      reason: "Your booking request was declined by the consultant.",
-      // #1527 — the recipient is always the payer.
-      dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
-    });
+    // The expert declined the payer's request: required whatever their switches say.
+    await notifyRefundProcessed(
+      payment.userId,
+      {
+        ...notificationScope(payment.organizationId),
+        amount: amountPaise,
+        currency: SETTLEMENT_CURRENCY,
+        reason: "Your booking request was declined by the consultant.",
+        // The recipient is always the payer.
+        dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
+      },
+      {
+        required: { kind: "REQUEST_DECLINED", recipients: [payment.userId] },
+      },
+    );
     // #1653 — the email twin; the sender never throws.
     await sendRefundProcessedEmail(
       {
         userId: payment.userId,
         paymentId,
         amountPaise,
-        currency: payment.currency,
+        currency: SETTLEMENT_CURRENCY,
+        required: true,
       },
       { budgetMs: EMAIL_BUDGET_MS.REQUEST },
     );

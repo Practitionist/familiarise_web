@@ -10,7 +10,7 @@ import type { Tx } from "@/lib/prisma";
  */
 export const RELATED_PARTY_ROLE = "OWNER" as const;
 
-type PlanKind = "CONSULTATION" | "SUBSCRIPTION" | "WEBINAR" | "CLASS";
+type PlanKind = "CONSULTATION" | "MENTORSHIP" | "WEBINAR" | "CLASS";
 
 /** Who is paid for the plan: its owner and, for events, ACCEPTED co-hosts. */
 async function planPayeeUserIds(
@@ -18,19 +18,19 @@ async function planPayeeUserIds(
   kind: PlanKind,
   planId: string,
 ): Promise<string[]> {
-  const owner = { consultantProfile: { select: { userId: true } } } as const;
+  const owner = { expertProfile: { select: { userId: true } } } as const;
   const coHosts = {
     collaborators: {
       where: { status: "ACCEPTED" as const },
-      select: { consultantProfile: { select: { userId: true } } },
+      select: { expertProfile: { select: { userId: true } } },
     },
   } as const;
   const where = { id: planId };
   const plan =
     kind === "CONSULTATION"
       ? await tx.consultationPlan.findUnique({ where, select: owner })
-      : kind === "SUBSCRIPTION"
-        ? await tx.subscriptionPlan.findUnique({ where, select: owner })
+      : kind === "MENTORSHIP"
+        ? await tx.mentorshipPlan.findUnique({ where, select: owner })
         : kind === "WEBINAR"
           ? await tx.webinarPlan.findUnique({
               where,
@@ -42,9 +42,9 @@ async function planPayeeUserIds(
             });
   if (!plan) return [];
   const ids = [
-    plan.consultantProfile?.userId,
+    plan.expertProfile?.userId,
     ...("collaborators" in plan
-      ? plan.collaborators.map((c) => c.consultantProfile.userId)
+      ? plan.collaborators.map((c) => c.expertProfile.userId)
       : []),
   ];
   return ids.filter((id): id is string => !!id);
@@ -64,7 +64,7 @@ export async function recordRelatedPartyBooking(
 ): Promise<void> {
   const payees = await planPayeeUserIds(tx, input.planKind, input.planId);
   if (payees.length === 0) return;
-  const owner = await tx.membership.findFirst({
+  const owner = await tx.orgMembership.findFirst({
     where: {
       organizationId: input.organizationId,
       userId: { in: payees },
@@ -83,8 +83,8 @@ export async function recordRelatedPartyBooking(
   await tx.orgAuditLog.create({
     data: {
       organizationId: input.organizationId,
-      actorMembershipId: input.buyerMembershipId,
-      targetMembershipId: owner.id,
+      actorOrgMembershipId: input.buyerMembershipId,
+      targetOrgMembershipId: owner.id,
       category: "PROGRAM",
       action: AUDIT_ACTIONS.PROGRAM.RELATED_PARTY_BOOKING,
       description:
@@ -96,10 +96,10 @@ export async function recordRelatedPartyBooking(
 
 /** The org's active OWNERs, for flagging related-party rows on org lists. */
 export async function readOrgOwnerUserIds(
-  db: Pick<Tx, "membership">,
+  db: Pick<Tx, "orgMembership">,
   organizationId: string,
 ): Promise<Set<string>> {
-  const owners = await db.membership.findMany({
+  const owners = await db.orgMembership.findMany({
     where: { organizationId, role: RELATED_PARTY_ROLE, status: "ACTIVE" },
     select: { userId: true },
   });

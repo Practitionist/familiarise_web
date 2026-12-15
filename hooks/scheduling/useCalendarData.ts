@@ -83,7 +83,7 @@ interface AppointmentConsultation {
 interface AppointmentSubscription {
   id?: string;
   status?: string;
-  subscriptionPlan?: EventPlanInfo & {
+  mentorshipPlan?: EventPlanInfo & {
     sessionsPerWeek?: number;
     durationInMonths?: number;
     totalSessions?: number;
@@ -115,6 +115,8 @@ export interface SubscriptionMeta {
 
 /** One live-or-dead row of the event's wrapper, as the entitlement helper reads it. */
 export interface EventOccurrence {
+  /** Absent when the payload carries no occurrence id. */
+  id?: string;
   startsAt: string;
   endsAt: string;
   completionStatus: string | null;
@@ -133,6 +135,7 @@ interface AppointmentClass {
 }
 
 interface AppointmentSlotRaw {
+  id?: string;
   startsAt: string;
   endsAt: string;
   isTentative?: boolean;
@@ -146,7 +149,7 @@ interface Appointment {
   appointmentType: string;
   occurrences?: AppointmentSlotRaw[];
   consultation?: AppointmentConsultation;
-  subscription?: AppointmentSubscription;
+  mentorship?: AppointmentSubscription;
   webinar?: AppointmentWebinar;
   class?: AppointmentClass;
 }
@@ -155,7 +158,7 @@ interface Appointment {
 function subscriptionMetaOf(
   subscription: AppointmentSubscription | undefined,
 ): SubscriptionMeta | null {
-  const plan = subscription?.subscriptionPlan;
+  const plan = subscription?.mentorshipPlan;
   if (
     !subscription?.schedulingPeriodStartsAt ||
     !subscription.schedulingTimezone ||
@@ -193,6 +196,9 @@ export interface RawSlotData {
   tooSoon?: boolean;
   limitReached?: boolean;
   overlappingAppointments?: OverlapDetail[];
+  outsideCoHostHours?: boolean;
+  outsideCoHostHoursOf?: string[];
+  beyondHorizon?: boolean;
 }
 
 const NO_OVERLAPS: OverlapDetail[] = [];
@@ -351,6 +357,9 @@ export function useCalendarData(
         tooSoon: slot.tooSoon === true,
         limitReached: slot.limitReached === true,
         overlappingAppointments: slot.overlappingAppointments ?? NO_OVERLAPS,
+        outsideCoHostHours: slot.outsideCoHostHours === true,
+        outsideCoHostHoursOf: slot.outsideCoHostHoursOf,
+        beyondHorizon: slot.beyondHorizon === true,
       });
     }
     return map;
@@ -427,7 +436,7 @@ export function useCalendarData(
           {
             webinarId: eventType === "webinar" ? eventId : undefined,
             classId: eventType === "class" ? eventId : undefined,
-            subscriptionId: eventType === "subscription" ? eventId : undefined,
+            mentorshipId: eventType === "subscription" ? eventId : undefined,
             releasing,
             lead: leadPurpose
               ? { purpose: leadPurpose, unpaid: leadUnpaid }
@@ -466,6 +475,7 @@ export function useCalendarData(
         setQuota(data.quota ?? null);
         setLeadMs(data.leadMs ?? null);
         setAvailabilityError(null);
+        return { changed: true };
       } catch (fetchError) {
         if (requestId !== availabilityRequestIdRef.current) return;
         // AllocationService already reported it (refusals are not faults).
@@ -549,8 +559,8 @@ export function useCalendarData(
             )
               return false;
             if (
-              appt.subscription?.status &&
-              dead.includes(appt.subscription.status)
+              appt.mentorship?.status &&
+              dead.includes(appt.mentorship.status)
             )
               return false;
             if (appt.webinar?.status === "CANCELLED") return false;
@@ -567,7 +577,8 @@ export function useCalendarData(
       const tentativeSlots: BookableInterval[] = [];
       for (const appointment of activeData) {
         for (const slot of appointment.occurrences ?? []) {
-          if (slot.deletedAt) continue;
+          // A returned or cancelled session no longer holds its time.
+          if (slot.deletedAt || slot.completionStatus === "CANCELLED") continue;
           const startMs = new Date(slot.startsAt).getTime();
           const endMs = new Date(slot.endsAt).getTime();
           if (!Number.isFinite(startMs) || !(endMs > startMs)) continue;
@@ -593,6 +604,7 @@ export function useCalendarData(
       setEventOccurrences(
         activeData.flatMap((appointment) =>
           (appointment.occurrences ?? []).map((slot) => ({
+            id: slot.id ?? undefined,
             startsAt: slot.startsAt,
             endsAt: slot.endsAt,
             completionStatus: slot.completionStatus ?? null,
@@ -601,7 +613,7 @@ export function useCalendarData(
           })),
         ),
       );
-      setSubscriptionMeta(subscriptionMetaOf(activeData[0]?.subscription));
+      setSubscriptionMeta(subscriptionMetaOf(activeData[0]?.mentorship));
       setEventSlotsFailed(false);
     } catch (fetchError) {
       // Superseded by a newer read or unmounted: not a failure.
@@ -639,7 +651,7 @@ export function useCalendarData(
     fetchEventSlots,
   ]);
 
-  // Date-independent reads: once per open.
+  // Date-independent reads: on open; the poll re-reads own sessions on a changed body.
   useEffect(() => {
     if (autoLoad && consultantId) {
       void fetchConsultantDetails();
@@ -659,14 +671,21 @@ export function useCalendarData(
     if (!autoLoad || !consultantId) return;
     if (typeof document === "undefined") return;
 
+    let disposed = false;
     const poller = createAvailabilityPoller({
       isEnabled: () => Boolean(autoLoad && consultantId),
       visibilityState: () => document.visibilityState,
       msSinceLastFetch: () => Date.now() - availabilityFetchedAtRef.current,
       inFlight: () => availabilityInFlightRef.current,
-      fetch: () => {
-        if (eventSlotsFailedRef.current) void fetchEventSlots();
-        return fetchAvailabilitySlots({ background: true });
+      fetch: async () => {
+        const outcome = await fetchAvailabilitySlots({ background: true });
+        // A changed body means something in the window moved, and this
+        // booking's own sessions outrank the server cell: re-read them too.
+        // A poll that outlived its effect belongs to another event's calendar.
+        if (!disposed && (outcome?.changed || eventSlotsFailedRef.current)) {
+          void fetchEventSlots();
+        }
+        return outcome;
       },
       jitterMs: availabilityPollJitterMs,
     });
@@ -679,6 +698,7 @@ export function useCalendarData(
     poller.arm();
 
     return () => {
+      disposed = true;
       poller.dispose();
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("focus", onReturn);

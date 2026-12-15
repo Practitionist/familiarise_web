@@ -54,7 +54,7 @@ export async function saveOnboardingDraftAction(
   }
 
   const data = {
-    role: prepared.role,
+    path: prepared.path,
     currentStep: prepared.currentStep,
     payload: prepared.payload as Prisma.InputJsonValue,
   };
@@ -99,7 +99,7 @@ export async function loadOnboardingDraftAction(): Promise<LoadDraftActionResult
 
     const draft = await prisma.onboardingDraft.findUnique({
       where: { userId: session.user.id },
-      select: { role: true, currentStep: true, payload: true, version: true },
+      select: { path: true, currentStep: true, payload: true, version: true },
     });
 
     if (!draft) return { success: true, draft: null };
@@ -109,7 +109,7 @@ export async function loadOnboardingDraftAction(): Promise<LoadDraftActionResult
     // later step with no way to see what they are missing.
     const { payload, reason } = readStoredDraftPayload(draft.payload);
     const snapshot: OnboardingDraftSnapshot = {
-      role: draft.role,
+      path: draft.path,
       currentStep: reason === null ? draft.currentStep : 0,
       payload,
       version: draft.version,

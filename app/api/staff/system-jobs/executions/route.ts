@@ -5,12 +5,23 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
-import { SystemJobStatus, Prisma } from "@prisma/client";
+import { SystemJobStatus, type JobTrigger, Prisma } from "@prisma/client";
 
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { TICK_CLAIM_JOB } from "@/lib/cron/schedule";
 import { metricsEnvironmentSchema } from "@/lib/backoffice/job-run-metrics";
 import * as Sentry from "@sentry/nextjs";
+import { z } from "zod";
+const ExecutionsQuerySchema = z.object({
+  jobId: z.string().min(1).optional(),
+  status: z
+    .nativeEnum(SystemJobStatus, { message: "Unknown status" })
+    .optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  environment: metricsEnvironmentSchema.optional(),
+});
+
 /**
  * GET /api/staff/system-jobs/executions
  * List job execution history with filters
@@ -21,10 +32,19 @@ export async function GET(req: NextRequest) {
     if (auth.error) return auth.error;
 
     const { searchParams } = new URL(req.url);
-    const jobId = searchParams.get("jobId");
-    const status = searchParams.get("status") as SystemJobStatus | null;
-    const page = parseInt(searchParams.get("page") || "1");
-    const limit = parseInt(searchParams.get("limit") || "20");
+    const query = ExecutionsQuerySchema.safeParse(
+      Object.fromEntries(searchParams),
+    );
+    if (!query.success) {
+      return NextResponse.json(
+        {
+          error: query.error.issues[0]?.message ?? "Invalid query",
+          code: "INVALID_QUERY",
+        },
+        { status: 400 },
+      );
+    }
+    const { jobId, status, page, limit } = query.data;
     const offset = (page - 1) * limit;
 
     const where: Prisma.SystemJobExecutionWhereInput = {};
@@ -38,17 +58,8 @@ export async function GET(req: NextRequest) {
     if (status) {
       where.status = status;
     }
-    const environment = metricsEnvironmentSchema
-      .optional()
-      .safeParse(searchParams.get("environment") ?? undefined);
-    if (!environment.success) {
-      return NextResponse.json(
-        { error: "Unknown environment" },
-        { status: 400 },
-      );
-    }
-    if (environment.data) {
-      where.result = { path: ["environment"], equals: environment.data };
+    if (query.data.environment) {
+      where.environment = query.data.environment;
     }
 
     const [executions, total] = await Promise.all([
@@ -61,34 +72,31 @@ export async function GET(req: NextRequest) {
       prisma.systemJobExecution.count({ where }),
     ]);
 
-    const SYSTEM_TRIGGER_LABELS: Record<string, string> = {
-      cron: "System (Cron)",
-      "github-actions": "GitHub Actions",
+    const SYSTEM_TRIGGER_LABELS: Record<
+      Exclude<JobTrigger, "ADMIN">,
+      string
+    > = {
+      CRON: "System (Cron)",
+      GITHUB_ACTIONS: "GitHub Actions",
     };
 
-    // An admin run records `admin:<userId>`; older rows hold a bare user id.
-    const userIdOf = (triggeredBy: string) =>
-      /^admin:(.+)$/.exec(triggeredBy)?.[1] ?? triggeredBy;
-
-    // Get user info for user-triggered executions (excluding system trigger labels)
-    const triggeredByIds = executions
-      .map((e) => (e.triggeredBy ? userIdOf(e.triggeredBy) : null))
-      .filter(
-        (id): id is string =>
-          typeof id === "string" &&
-          id.length > 0 &&
-          !(id in SYSTEM_TRIGGER_LABELS),
-      );
-
-    const triggeredByUsers =
-      triggeredByIds.length > 0
+    const adminIds = [
+      ...new Set(
+        executions.flatMap((e) =>
+          e.trigger === "ADMIN" && e.triggeredByUserId
+            ? [e.triggeredByUserId]
+            : [],
+        ),
+      ),
+    ];
+    const admins =
+      adminIds.length > 0
         ? await prisma.user.findMany({
-            where: { id: { in: triggeredByIds } },
+            where: { id: { in: adminIds } },
             select: { id: true, name: true, email: true },
           })
         : [];
-
-    const userMap = new Map(triggeredByUsers.map((u) => [u.id, u]));
+    const userMap = new Map(admins.map((u) => [u.id, u]));
 
     const formattedExecutions = executions.map((execution) => ({
       id: execution.id,
@@ -100,19 +108,19 @@ export async function GET(req: NextRequest) {
       durationMs: execution.durationMs,
       itemsProcessed: execution.itemsProcessed,
       errorCount: execution.errorCount,
-      triggeredBy: execution.triggeredBy
-        ? SYSTEM_TRIGGER_LABELS[execution.triggeredBy]
-          ? {
-              id: execution.triggeredBy,
-              name: SYSTEM_TRIGGER_LABELS[execution.triggeredBy],
-              email: null,
-            }
-          : userMap.get(userIdOf(execution.triggeredBy)) || {
-              id: execution.triggeredBy,
+      outcome: execution.outcome,
+      triggeredBy:
+        execution.trigger === "ADMIN"
+          ? (userMap.get(execution.triggeredByUserId ?? "") ?? {
+              id: execution.triggeredByUserId,
               name: "Deleted User",
               email: null,
-            }
-        : null,
+            })
+          : {
+              id: execution.trigger,
+              name: SYSTEM_TRIGGER_LABELS[execution.trigger],
+              email: null,
+            },
       result: execution.result,
       errorLog: execution.errorLog,
     }));

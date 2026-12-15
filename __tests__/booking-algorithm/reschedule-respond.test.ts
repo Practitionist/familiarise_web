@@ -84,7 +84,7 @@ function makeTxStub() {
       findUnique: jest.fn().mockResolvedValue({ status: "PENDING" }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
-    subscription: {
+    mentorship: {
       findUnique: jest.fn().mockResolvedValue({ status: "PENDING" }),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
@@ -106,18 +106,18 @@ jest.mock("../../lib/prisma", () => ({
       findFirst: (...a: unknown[]) => mockOccurrenceFindFirst(...a),
       count: (...a: unknown[]) => mockOccurrenceCount(...a),
     },
-    membership: {
+    orgMembership: {
       findUnique: (...a: unknown[]) => mockMembershipFindUnique(...a),
     },
     // The host side of a consultee-side proposal: the plan's own expert.
     consultation: {
       findUnique: async () => ({
-        consultationPlan: { consultantProfileId: "cp-1", organizationId: null },
+        consultationPlan: { expertProfileId: "cp-1", organizationId: null },
       }),
     },
-    subscription: {
+    mentorship: {
       findUnique: async () => ({
-        subscriptionPlan: { consultantProfileId: "cp-1", organizationId: null },
+        mentorshipPlan: { expertProfileId: "cp-1", organizationId: null },
       }),
     },
     payment: {
@@ -145,6 +145,7 @@ jest.mock("../../lib/rate-limit", () => ({
 jest.mock("../../lib/payments/dispute-guard", () => ({
   hasActiveDisputeForAppointment: (...a: unknown[]) =>
     mockHasActiveDispute(...a),
+  bookingIsFrozen: jest.fn(async () => false),
 }));
 
 // #1846 — named so the stranded-decline reports can be asserted by `op`. Both
@@ -210,7 +211,10 @@ import {
   acceptProposal,
   declineProposal,
 } from "@/lib/booking/reschedule-respond";
-import { tryAutoConfirmProposal } from "@/lib/booking/reschedule-auto-confirm";
+import {
+  checkProposalPlaceable,
+  tryAutoConfirmProposal,
+} from "@/lib/booking/reschedule-auto-confirm";
 import {
   AppointmentBusyError,
   type ApprovalLock,
@@ -228,7 +232,7 @@ const HOUR = 3_600_000;
 const APPT = "appt-1";
 /** What the allocator hands its in-transaction hook when no window frees. */
 const NOTHING_MOVED = {
-  consultantProfileId: "cp-1",
+  expertProfileId: "cp-1",
   freedWindows: [],
   placed: [],
 };
@@ -273,18 +277,18 @@ function openRequestRow(overrides: Record<string, unknown> = {}) {
   return {
     id: REQ,
     initiatedById: CONSULTANT_USER,
-    initiatorRole: "CONSULTANT",
+    initiatorRole: "EXPERT",
     // #1846 — the route reads the released ids with the request because it
     // reports which of the two decline outcomes it got.
     releasedOccurrenceIds: RELEASED_IDS,
     appointment: {
       consultationId: "cons-1",
-      subscriptionId: null,
+      mentorshipId: null,
       consultation: {
         requestedBy: { userId: CONSULTEE_USER },
-        consultationPlan: { consultantProfile: { userId: CONSULTANT_USER } },
+        consultationPlan: { expertProfile: { userId: CONSULTANT_USER } },
       },
-      subscription: null,
+      mentorship: null,
     },
     ...overrides,
   };
@@ -308,17 +312,17 @@ function declineRow(overrides: Record<string, unknown> = {}) {
       organizationId: null,
       appointmentType: "CONSULTATION",
       consultationId: "cons-1",
-      subscriptionId: null,
+      mentorshipId: null,
       consultation: {
         requestedBy: { user: { id: CONSULTEE_USER, name: "Consultee" } },
         consultationPlan: {
           title: "Plan",
-          consultantProfile: {
+          expertProfile: {
             user: { id: CONSULTANT_USER, name: "Consultant" },
           },
         },
       },
-      subscription: null,
+      mentorship: null,
     },
     ...overrides,
   };
@@ -328,7 +332,7 @@ function sessionOf(userId: string) {
   return {
     user: {
       id: userId,
-      consultantProfileId: userId === CONSULTANT_USER ? "cp-1" : null,
+      expertProfileId: userId === CONSULTANT_USER ? "cp-1" : null,
     },
   };
 }
@@ -370,7 +374,7 @@ beforeEach(() => {
   // #1854 — the org actor's funding proof, read off the booking's own Payment.
   // WALLET by default, so the `orgFundedRow` fixture below is honest about
   // being org-FUNDED; the tagged-but-personal case overrides it.
-  mockOrgFundingPayment.mockResolvedValue({ paymentMethod: "WALLET" });
+  mockOrgFundingPayment.mockResolvedValue({ legs: [{ source: "WALLET" }] });
   mockMembershipFindUnique.mockResolvedValue(null);
   mockWithAppointmentLock.mockImplementation(passThroughLock);
 });
@@ -417,6 +421,7 @@ describe("accept re-validates through the allocator before anything is written",
       // #1340 — the allocator must not close this proposal as superseded by
       // its own times.
       excludeRescheduleRequestId: REQ,
+      actorUserId: CONSULTEE_USER,
       inTx: expect.any(Function),
     });
   });
@@ -516,6 +521,44 @@ describe("accept re-validates through the allocator before anything is written",
     expect(txStub.rescheduleRequest.updateMany).not.toHaveBeenCalled();
   });
 
+  it("repeats the deadline in the final write, and a proposal that lapsed while the times were placed is refused as expired", async () => {
+    // Open at the preflight; past its deadline when the ACCEPTED write runs.
+    mockRequestFindUnique
+      .mockResolvedValueOnce(proposalRow())
+      .mockResolvedValueOnce({
+        status: "PENDING_REVIEW",
+        expiresAt: new Date(Date.now() - 1_000),
+      });
+    txStub.rescheduleRequest.updateMany.mockResolvedValue({ count: 0 });
+    mockAllocate.mockImplementation(
+      async (req: {
+        inTx: (tx: unknown, moved: typeof NOTHING_MOVED) => Promise<void>;
+      }) => {
+        const refused = await req
+          .inTx(txStub, NOTHING_MOVED)
+          .catch((e: { errorCode?: string }) => e);
+        return { success: false, errorCode: refused?.errorCode };
+      },
+    );
+    const before = Date.now();
+
+    const out = await acceptProposal({
+      heldAppointmentLock: HELD_LOCK,
+      rescheduleRequestId: REQ,
+      eventType: "consultation",
+      eventId: "cons-1",
+      resolvedById: CONSULTEE_USER,
+    });
+
+    const [write] = txStub.rescheduleRequest.updateMany.mock.calls[0] as [
+      { where: { AND?: [{ expiresAt: { gt: Date } }] } },
+    ];
+    expect(write.where.AND?.[0].expiresAt.gt.getTime()).toBeGreaterThanOrEqual(
+      before,
+    );
+    expect(out).toEqual({ done: false, reason: "PROPOSAL_EXPIRED" });
+  });
+
   it("has nothing to accept on a preference-only request", async () => {
     mockRequestFindUnique.mockResolvedValue(proposalRow({ proposedTimes: [] }));
 
@@ -562,6 +605,28 @@ describe("accept re-validates through the allocator before anything is written",
  * explicit accept rethrew it as a 409 and never sent the MOVED notification.
  * Both callers now name their own proposal so the sweep skips exactly that row.
  */
+describe("an expert's proposal is checked when it is made", () => {
+  it("runs the accept's own allocator checks and writes nothing", async () => {
+    mockAllocate.mockResolvedValue({
+      success: false,
+      errorCode: "VALIDATION_ERROR",
+      error: "That time is outside the plan week.",
+    });
+    const out = await checkProposalPlaceable(REQ, "subscription", "sub-1");
+    expect(out).toMatchObject({
+      placeable: false,
+      reason: "VALIDATION_ERROR",
+    });
+    expect(mockAllocate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mode: "manual",
+        checkOnly: true,
+        excludeRescheduleRequestId: REQ,
+      }),
+    );
+  });
+});
+
 describe("#1340 — a confirmation keeps the proposal it is confirming", () => {
   it("accept names its own proposal to the allocator and then closes it ACCEPTED", async () => {
     const out = await acceptProposal({
@@ -583,19 +648,78 @@ describe("#1340 — a confirmation keeps the proposal it is confirming", () => {
     expect(args.data).toMatchObject({ status: "ACCEPTED" });
   });
 
-  it("auto-confirm names its own proposal to the allocator and then closes it AUTO_ACCEPTED", async () => {
-    mockRequestFindUnique.mockResolvedValue(
-      proposalRow({
-        initiatorRole: "CONSULTEE",
-        releasedOccurrenceIds: ["released-slot-1"],
-        proposedTimes: [
-          {
-            startsAt: new Date("2026-09-01T10:00:00.000Z"),
-            endsAt: new Date("2026-09-01T11:00:00.000Z"),
-          },
-        ],
-      }),
+  const learnerProposal = (releasedInHours: number, proposedInHours: number) =>
+    proposalRow({
+      initiatorRole: "LEARNER",
+      releasedOccurrenceIds: ["released-slot-1"],
+      releasedSessions: [
+        {
+          ordinal: 1,
+          startsAt: new Date(Date.now() + releasedInHours * HOUR).toISOString(),
+        },
+      ],
+      proposedTimes: [
+        {
+          startsAt: new Date(Date.now() + proposedInHours * HOUR),
+          endsAt: new Date(Date.now() + (proposedInHours + 1) * HOUR),
+        },
+      ],
+    });
+
+  it.each([
+    ["the session", 10, 72],
+    ["the new time", 72, 10],
+  ])(
+    "never auto-confirms when %s is under 24 hours away",
+    async (_what, releasedInHours, proposedInHours) => {
+      mockRequestFindUnique.mockResolvedValue(
+        learnerProposal(releasedInHours, proposedInHours),
+      );
+      const out = await tryAutoConfirmProposal(REQ, "consultation", "cons-1");
+      expect(out).toEqual({ confirmed: false, reason: "NEEDS_ACCEPTANCE" });
+      expect(mockAllocate).not.toHaveBeenCalled();
+    },
+  );
+
+  it("re-decides consent inside the transaction: a lock wait cannot carry a move inside 24 hours", async () => {
+    // Just over 24 hours when read; just under by the time the move commits.
+    mockRequestFindUnique.mockResolvedValue(learnerProposal(72, 24 + 1 / 3600));
+    let hookError: unknown;
+    mockAllocate.mockImplementation(
+      async (req: { inTx: (tx: unknown, moved: unknown) => Promise<void> }) => {
+        jest.setSystemTime(Date.now() + 2_000);
+        try {
+          await req.inTx(txStub, NOTHING_MOVED);
+        } catch (error) {
+          hookError = error;
+          return { success: false, errorCode: "NEEDS_ACCEPTANCE" };
+        }
+        return { success: true };
+      },
     );
+    jest.useFakeTimers({
+      doNotFake: [
+        "nextTick",
+        "setImmediate",
+        "queueMicrotask",
+        "setTimeout",
+        "clearTimeout",
+        "setInterval",
+        "clearInterval",
+      ],
+    });
+    try {
+      const out = await tryAutoConfirmProposal(REQ, "consultation", "cons-1");
+      expect(out).toEqual({ confirmed: false, reason: "NEEDS_ACCEPTANCE" });
+      expect(hookError).toMatchObject({ errorCode: "NEEDS_ACCEPTANCE" });
+      expect(txStub.rescheduleRequest.updateMany).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("auto-confirm names its own proposal to the allocator and then closes it AUTO_ACCEPTED", async () => {
+    mockRequestFindUnique.mockResolvedValue(learnerProposal(72, 96));
 
     const out = await tryAutoConfirmProposal(REQ, "consultation", "cons-1");
 
@@ -712,6 +836,9 @@ describe("decline ends the request and restores what it released", () => {
     expect(notifyAppointmentRescheduled).toHaveBeenCalledWith(
       expect.arrayContaining([CONSULTEE_USER, CONSULTANT_USER]),
       expect.objectContaining({ outcome: "DECLINED" }),
+      expect.objectContaining({
+        required: expect.objectContaining({ kind: "REQUEST_DECLINED" }),
+      }),
     );
   });
 
@@ -747,6 +874,9 @@ describe("decline ends the request and restores what it released", () => {
     expect(notifyAppointmentRescheduled).toHaveBeenCalledWith(
       expect.any(Array),
       expect.objectContaining({ outcome: "RELEASED" }),
+      expect.objectContaining({
+        required: expect.objectContaining({ kind: "REQUEST_DECLINED" }),
+      }),
     );
   });
 
@@ -899,6 +1029,9 @@ describe("the respond route drives the loop for the counterparty", () => {
     expect(notifyAppointmentRescheduled).toHaveBeenCalledWith(
       expect.any(Array),
       expect.objectContaining({ outcome: body.outcome }),
+      expect.objectContaining({
+        required: expect.objectContaining({ kind: "REQUEST_DECLINED" }),
+      }),
     );
   });
 
@@ -982,12 +1115,12 @@ describe("the respond route drives the loop for the counterparty", () => {
       openRequestRow({
         appointment: {
           consultationId: null,
-          subscriptionId: "sub-1",
+          mentorshipId: "sub-1",
           consultation: null,
-          subscription: {
+          mentorship: {
             requestedBy: { userId: CONSULTEE_USER },
-            subscriptionPlan: {
-              consultantProfile: { userId: CONSULTANT_USER },
+            mentorshipPlan: {
+              expertProfile: { userId: CONSULTANT_USER },
             },
           },
         },
@@ -1061,17 +1194,16 @@ describe("who counts as the counterparty", () => {
   function orgFundedRow(initiatedById: string) {
     return openRequestRow({
       initiatedById,
-      initiatorRole:
-        initiatedById === CONSULTANT_USER ? "CONSULTANT" : "CONSULTEE",
+      initiatorRole: initiatedById === CONSULTANT_USER ? "EXPERT" : "LEARNER",
       appointment: {
         consultationId: "cons-1",
-        subscriptionId: null,
+        mentorshipId: null,
         organizationId: ORG,
         consultation: {
           requestedBy: { userId: CONSULTEE_USER },
-          consultationPlan: { consultantProfile: { userId: CONSULTANT_USER } },
+          consultationPlan: { expertProfile: { userId: CONSULTANT_USER } },
         },
-        subscription: null,
+        mentorship: null,
       },
     });
   }
@@ -1132,7 +1264,7 @@ describe("who counts as the counterparty", () => {
   // the tag is never read as authority over a learner's own negotiation.
   it("a learner who opened a tagged-only proposal is still answered by the consultant", async () => {
     mockRequestFindFirst.mockResolvedValue(orgFundedRow(CONSULTEE_USER));
-    mockOrgFundingPayment.mockResolvedValue({ paymentMethod: "CARD" });
+    mockOrgFundingPayment.mockResolvedValue({ legs: [{ source: "CARD" }] });
 
     mockGetSession.mockResolvedValue(sessionOf(CONSULTANT_USER));
     expect((await respondHandler(makeRequest(), makeParams())).status).toBe(
@@ -1156,12 +1288,16 @@ describe("lifecycle hygiene wiring", () => {
   const read = (rel: string) =>
     fs.readFileSync(path.join(process.cwd(), rel), "utf8");
 
-  it("removed attendees lose event-channel access at refund time", () => {
+  it("removed attendees lose event-channel access through the leave's durable revoker only", () => {
+    expect(read("lib/booking/seat-leave.ts")).toContain(
+      "revokeEndedSeatAccess(",
+    );
     for (const rel of [
       "app/api/participants/webinar/[webinarId]/route.ts",
       "app/api/participants/class/[classId]/route.ts",
+      "lib/api/participants/group-participants-route.ts",
     ]) {
-      expect(read(rel)).toContain("removeUserFromEventChannel(");
+      expect(read(rel)).not.toContain("removeUserFromEventChannel(");
     }
   });
 

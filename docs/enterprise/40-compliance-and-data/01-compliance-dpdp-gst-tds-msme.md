@@ -49,7 +49,7 @@ flowchart LR
     subgraph IMPL["Enterprise model / cron that implements it"]
         GSTI["OrganizationTaxInfo + GST cols<br/>deriveGstBreakdown · irp-uploader"]
         TDSI["OrganizationPayout.tds*<br/>computeTdsForPayout · TdsAdjustment"]
-        MSMEI["OrganizationMsmeInfo.mustPayByDate<br/>msme-payment-alerts cron"]
+        MSMEI["OrganizationMsmeInfo.mustPayByAt<br/>msme-payment-alerts cron"]
         DPDPI["ConsentArtifact · ErasureRequest<br/>OrgDataExportJob · DataBreach"]
     end
     subgraph OWNS["docs/compliance/* doc that owns the rule"]
@@ -70,7 +70,7 @@ The four sections below expand each row; §5 lists the crons, and §6 is the eve
 
 ## 1. GST (output tax on bookings and invoices)
 
-Every booking credits `GST_PAYABLE` with `Payment.taxAmount` (see [ledger and postings](../../finance/20-ledger/04-postings.md) §4.2), and a refund reverses the prorated GST share (§4.7). `GST_PAYABLE` is a platform liability — tax we have collected and owe to the government until it is remitted.
+Every booking credits `GST_PAYABLE` with `Payment.taxAmountPaise` (see [ledger and postings](../../finance/20-ledger/04-postings.md) §4.2), and a refund reverses the prorated GST share (§4.7). `GST_PAYABLE` is a platform liability — tax we have collected and owe to the government until it is remitted.
 
 On the invoice side, `OrganizationInvoice` carries `igstPaise`, `cgstPaise`, `sgstPaise`, and `placeOfSupply`, derived by `deriveGstBreakdown()` (`lib/compliance/gst.ts`) from the place-of-supply comparison: an intra-state supply splits into CGST plus SGST, while an inter-state supply is a single IGST line. The organization's GST identity lives on the `OrganizationTaxInfo` carve-out (`gstin`, `gstStateCode`, `gstRegStatus`, `hsnDefault`), which #768 moved off the `Organization` God-Model.
 
@@ -102,7 +102,7 @@ It is worth stating precisely what the law does and does not demand. Rule 46(b) 
 
 ## 2. TDS (tax withheld at payout)
 
-Both payout flows withhold TDS with the posting `Dr *_PAYABLE (net+TDS) / Cr CASH (net) / Cr TDS_PAYABLE (withheld)` — consultant ([§4.4](../../finance/20-ledger/04-postings.md)) and host-org ([§4.5](../../finance/20-ledger/04-postings.md)). `OrganizationPayout` and `ConsultantPayout` persist `tdsSectionApplied`, `tdsAmountPaise`, and rate snapshots, and `TDSRecord` rows back the quarterly return. Computation is the pure `computeTdsForPayout` (`lib/compliance/tds.ts`, `DEFAULT_SECTION = "194O"`), with the consultant path's legacy ₹50K cumulative gate behind the `TDS_ENGINE` env flag (default `LEGACY` until the CA confirms pure 194-O semantics in writing — one env flip at launch). A refund- or chargeback-driven reversal writes both a signed-negative `isReversal` `TDSRecord` (the YTD/dedup source) and a `TdsAdjustment` row (the filing artifact the Form 140/144 export will read) via the shared `recordTdsReversal` (`lib/payments/tax/tds-service.ts`, #813/#778 §D). The TDS admin surface is gated behind `ENABLE_TDS_ADMIN_VIEW`.
+Both payout flows withhold TDS with the posting `Dr *_PAYABLE (net+TDS) / Cr CASH (net) / Cr TDS_PAYABLE (withheld)` — consultant ([§4.4](../../finance/20-ledger/04-postings.md)) and host-org ([§4.5](../../finance/20-ledger/04-postings.md)). `OrganizationPayout` and `ConsultantPayout` persist `tdsSectionApplied`, `tdsAmountPaise`, and rate snapshots, and `TDSRecord` rows back the quarterly return. Computation is the pure `computeTdsForPayout` (`lib/compliance/tds.ts`, `DEFAULT_SECTION = "194O"`). On the consultant path, `resolveDueTds` (`lib/payments/payouts/consultant-tds.ts`) applies 194-O semantics by default (`TDS_ENGINE` unset reads as `194O`): the gross-sale base with the three-limb ₹5,00,000 exemption, withheld on the gross while `ENABLE_TDS_194O_GROSS` is not `"false"`. Setting `TDS_ENGINE=LEGACY` selects the old ₹50,000 cumulative gate on the net share at the same 194-O rate; the go-live sequence pins both variables before `ENABLE_LIVE_PAYOUTS`. A refund- or chargeback-driven reversal writes both a signed-negative `isReversal` `TDSRecord` (the YTD/dedup source) and a `TdsAdjustment` row (the filing artifact the Form 140/144 export will read) via the shared `recordTdsReversal` (`lib/payments/tax/tds-service.ts`, #813/#778 §D). The TDS admin surface is gated behind `ENABLE_TDS_ADMIN_VIEW`.
 
 ### The current rule — Income-tax Act 2025
 
@@ -122,13 +122,13 @@ When a payout is refunded after TDS has been withheld and deposited, the excess 
 
 > 🟥 **Divergence:** The compliance docs and the `tds.ts` header frame the no-PAN 5% rate as a "194-O internal special carve-out, not the 20% of 206AA." The current law places the 5% itself inside **Section 397(2)** (the consolidated no-PAN provision's e-commerce exception); old Section 206AA no longer exists. The constant value (`NO_PAN_RATE_194O = 0.05`) is economically correct, but the citation in the header docblock and `docs/compliance/01`/`11` should move from "206AA carve-out for 194O" to "§397(2) e-commerce carve-out."
 
-> 🟡 **Gap (narrowed):** `TdsAdjustment` is now written on every reversal alongside the negative `TDSRecord` (#778 §D), so the filing artifact exists at event time; its `reportedInForm26Q` flag is a legacy label (the concept maps to Form 140 for FY 2026-27+). What stays deferred is the FVU/quarterly-return export — where the §393-code translation and Form 140/144/131 naming belong (#778 §F). The `194J` rate is a flat 10% and does not model the technical-2% versus professional-10% split that §393 now exposes as distinct payment codes; this is a pre-existing withholding nuance, not a 2025-Act regression. (Tracked under #778; FVU export has no separate issue.)
+> 🟡 **Gap (narrowed):** `TdsAdjustment` is now written on every reversal alongside the negative `TDSRecord` (#778 §D), so the filing artifact exists at event time; its `isReportedInForm26Q` flag is a legacy label (the concept maps to Form 140 for FY 2026-27+). What stays deferred is the FVU/quarterly-return export — where the §393-code translation and Form 140/144/131 naming belong (#778 §F). No live payout path withholds under `194J`: the flat-10% `calculateTDS` calculator has been deleted from `lib/payments/tax/tds-service.ts`, so the technical-2% versus professional-10% split that §393 exposes as distinct payment codes does not arise. (Tracked under #778; FVU export has no separate issue.)
 
 **Authoritative:** [docs/finance/60-tax/03-tds-rules-and-returns.md](../../finance/60-tax/03-tds-rules-and-returns.md), [docs/finance/60-tax/03-tds-rules-and-returns.md](../../finance/60-tax/03-tds-rules-and-returns.md), [docs/finance/60-tax/02-gst-invoices-and-credit-notes.md](../../finance/60-tax/02-gst-invoices-and-credit-notes.md).
 
 ## 3. MSME (15/45-day payment clearance)
 
-`OrganizationMsmeInfo { msmeStatus, msmeWrittenAgreementOnFile }` classifies a host org (#771 D10, also moved off the `Organization` God-Model), and `OrganizationPayout.mustPayByDate` carries the derived statutory deadline computed by `computeMsmePaymentDeadline` (`lib/compliance/msme.ts`). The consultant rail mirrors this with `msmeStatus`, `udyamNumber`, and `writtenAgreementWithFamiliarise` on the consultant model and `ConsultantPayout.mustPayByDate`.
+`OrganizationMsmeInfo { msmeStatus, msmeWrittenAgreementOnFile }` classifies a host org (#771 D10, also moved off the `Organization` God-Model), and `OrganizationPayout.mustPayByAt` carries the derived statutory deadline computed by `computeMsmePaymentDeadline` (`lib/compliance/msme.ts`). The consultant rail mirrors this with `msmeStatus`, `udyamNumber`, and `writtenAgreementWithFamiliarise` on the consultant model and `ExpertPayout.mustPayByAt`.
 
 ### The current rule
 
@@ -156,13 +156,13 @@ The Digital Personal Data Protection Act 2023, with the **DPDP Rules 2025** noti
 
 **Erasure (Act §8(7) / Rule 8 / §12 rights).** Filed via `ErasureRequest` (`POST /api/users/me/erasure-requests` → `POST /api/admin/erasure-requests/[id]/process`); PII is tombstone-scrubbed by `lib/compliance/erasure/scrub-user.ts` while `lib/enterprise/audit-sanitize.ts` keeps the org-visible projection clean. Ledger rows are never deleted — erasure pseudonymizes the actor, not the money, relying on the Rule 8 "retention necessary for compliance with any law" exception. The full flow, and the framing of why this is the exception rather than a workaround, is in the [deletion policy](02-deletion-policy.md).
 
-**Erasure and the payment vendors (#1771 rows 1 and 5).** Bank data is reference-only: custody of account numbers stays at RazorpayX, and the platform keeps only masked fields and the RazorpayX ids. After the scrub commits, `scrubUser` deletes every saved-card token on the buyer's Razorpay Customer and then clears `User.razorpayCustomerId`, and it deactivates each RazorpayX fund account and contact with `PATCH … { active: false }`. Inside the scrub transaction it nulls the PayoutAccount holder name, bank name, last four digits, IFSC and UPI id, while the RazorpayX ids, the `ConsultantPayout` rows and the TDS rows stay. A vendor failure never aborts the scrub: it is written as a `COMPLIANCE` system event and returned in `ScrubResult.vendorFailures`. The retained rows run on two clocks: Income-tax Rule 6F(5) keeps books of account for six years from the end of the relevant assessment year, and CGST Act section 36 keeps GST records for seventy-two months from the due date of that year's annual return. Erasure is still refused while money is in flight (`moneyInFlightForUser`).
+**Erasure and the payment vendors (#1771 rows 1 and 5).** Bank data is reference-only: custody of account numbers stays at RazorpayX, and the platform keeps only masked fields and the RazorpayX ids. After the scrub commits, `scrubUser` deletes every saved-card token on the buyer's Razorpay Customer and then clears `User.razorpayCustomerId`, and it deactivates each RazorpayX fund account and contact with `PATCH … { active: false }`. Inside the scrub transaction it nulls the PayoutAccount holder name, bank name, last four digits, IFSC, UPI id and the bank's registered name, and replaces an administrator's free-text name-check reason (`nameDecisionReason`) with the word `Erased`, never NULL, so an approval still names a reason. The RazorpayX ids, the name-check decision with who made it and when (`nameCheck`, `nameDecidedById`, `nameDecidedAt`), the score, the linked document (`nameDocumentId`), the `ConsultantPayout` rows and the TDS rows stay as the money record; the original reason remains in the operations log (`OpsActionLog`) under that log's own retention (`prune-audit-logs`). A reverse penny drop that settles, or a bank account typed, during or after the erasure creates no RazorpayX object for the erased expert, and any either made while the erasure committed are deactivated through a `RAZORPAY` step of the same request. A vendor failure never aborts the scrub: it is written as a `COMPLIANCE` system event and returned in `ScrubResult.vendorFailures`. The retained rows run on two clocks: Income-tax Rule 6F(5) keeps books of account for six years from the end of the relevant assessment year, and CGST Act section 36 keeps GST records for seventy-two months from the due date of that year's annual return. Erasure is still refused while money is in flight (`moneyInFlightForUser`).
 
 **Access (Act §11) / data export.** The org-scoped right-to-access bundle runs through `OrgDataExportJob` (async worker, 7-day signed URL, 1 export per org per 24 hours). Rule 14 sets no fixed statutory turnaround for the access response, so the async model is a compliant operational choice. See [data export](03-data-export.md).
 
 **Breach (Rule 7).** `databreach-deadline-alerts` tracks a 72-hour clock off `DataBreach` rows.
 
-> 🟡 **Gap (breach is two-stage; the schema now models both, the cron one).** Rule 7 requires intimation _without delay_ to both the Board and the affected principals (with five content elements) on becoming aware, _plus_ a detailed report to the Board within 72 hours. The 72-hour clock attaches only to the Board's _detailed_ report. Since #781 §D the `DataBreach` model carries the principal leg too — `principalsNotifiedAt`, `principalNotificationChannel`, and `principalNotificationNote` alongside the Board-leg `reportedAt` — so both duties are now provable from the row. What remains open is operational: the `databreach-deadline-alerts` cron still tracks only the Board clock, and its email cites only "Section 8(6), DPDP Act" where the source is Act §8(6) + Rules 2025 Rule 7. (Tracked in `docs/compliance/02-dpdp-and-privacy.md`; live-impl PR to fix the cron.)
+> **Breach is two-stage, and the row models each duty.** Rule 7 requires intimation _without delay_ to both the Board and the affected principals (with five content elements) on becoming aware, _plus_ a detailed report to the Board within 72 hours. The `DataBreach` row records each once: `boardInitialNoticeAt` for the Board's first notice, `reportedAt` for its detailed report, and `principalsNotifiedAt`, `principalNotificationChannel` and `principalNotificationNote` for the principals. The 72-hour clock runs from `detectedAt`, the time of awareness entered at intake, and `databreach-deadline-alerts` follows the detailed report only. What remains open: its email cites only "Section 8(6), DPDP Act" where the source is Act §8(6) + Rules 2025 Rule 7. (Tracked in `docs/compliance/02-dpdp-and-privacy.md`.)
 
 > 🟡 **Gap (SDF is not a numeric threshold).** The `lib/compliance/dpdp.ts` comment treats "≥ 5M active users" as the Significant-Data-Fiduciary trigger. SDF has **no** numeric trigger in law — it is a Government designation under Act §10 weighing volume, sensitivity, and risk, and Familiarise is an implausible designee at any near-term scale. Keep the `isSignificantDataFiduciary` flag as cheap optionality but label the "5M" as a heuristic. (No issue filed yet.)
 
@@ -214,20 +214,21 @@ erDiagram
     }
     OrgDataExportJob {
         string organizationId FK
-        string requestedByMembershipId
+        string requestedByOrgMembershipId
         enum status
         string fileUrl
         datetime expiresAt
     }
     DataBreach {
         datetime detectedAt
+        datetime boardInitialNoticeAt
         datetime reportedAt
         string_array affectedUserIds
         string rootCause
         string dpbReference
     }
     TdsAdjustment {
-        string consultantProfileId FK
+        string expertProfileId FK
         string financialYear
         int quarter
         int amountPaise

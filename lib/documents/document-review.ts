@@ -93,11 +93,11 @@ export function learnerRevisionGate(
     versionNo?: number | null;
   }[],
 ): LearnerRevisionGate {
-  if (rootUploadedByRole !== "CONSULTEE") {
+  if (rootUploadedByRole !== "LEARNER") {
     return { allowed: false, code: "THREAD_CLOSED" };
   }
   const learnerVersions = liveVersions.filter(
-    (v) => v.uploadedByRole === "CONSULTEE",
+    (v) => v.uploadedByRole === "LEARNER",
   );
   const latest = learnerVersions.reduce<
     (typeof learnerVersions)[number] | null
@@ -141,7 +141,7 @@ export async function checkDocumentThreadSlot(
   params: {
     appointmentId: string;
     parentDocumentId: string | null | undefined;
-    uploadedByRole: "CONSULTEE" | "CONSULTANT";
+    uploadedByRole: "LEARNER" | "EXPERT";
   },
 ): Promise<ThreadSlotOutcome> {
   const { appointmentId, parentDocumentId, uploadedByRole } = params;
@@ -170,7 +170,7 @@ export async function checkDocumentThreadSlot(
   const rootDocumentId = parent.rootDocumentId ?? parent.id;
   const inThread = { OR: [{ id: rootDocumentId }, { rootDocumentId }] };
 
-  if (uploadedByRole === "CONSULTEE") {
+  if (uploadedByRole === "LEARNER") {
     const liveVersions = await db.appointmentDocument.findMany({
       where: { deletedAt: null, ...inThread },
       select: { uploadedByRole: true, reviewStatus: true, versionNo: true },
@@ -209,7 +209,7 @@ export async function resolveDocumentThreadSlot(
   params: {
     appointmentId: string;
     parentDocumentId: string | null | undefined;
-    uploadedByRole: "CONSULTEE" | "CONSULTANT";
+    uploadedByRole: "LEARNER" | "EXPERT";
   },
 ): Promise<{ rootDocumentId: string | null; versionNo: number }> {
   const outcome = await checkDocumentThreadSlot(tx, params);

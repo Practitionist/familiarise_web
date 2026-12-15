@@ -12,6 +12,7 @@
  * together.
  */
 
+import { METRICS_COHORT_CAP } from "@/lib/backoffice/support-metrics-schema";
 import prisma from "@/lib/prisma";
 import type { Prisma, SupportFlowOutcomeKind } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
@@ -58,19 +59,6 @@ export async function recordFlowOutcome(
   }
 }
 
-/** Record user rating on a self-serve outcome once via compare-and-set on helpfulRating IS NULL. */
-export async function rateFlowOutcome(
-  outcomeId: string,
-  userId: string,
-  rating: number,
-): Promise<{ updated: boolean }> {
-  const updated = await prisma.supportFlowOutcome.updateMany({
-    where: { id: outcomeId, userId, helpfulRating: null },
-    data: { helpfulRating: rating },
-  });
-  return { updated: updated.count > 0 };
-}
-
 export interface DeflectionSummary {
   resolved: number;
   escalated: number;
@@ -81,6 +69,8 @@ export interface DeflectionSummary {
   resolvedUsers: number;
   recontactedUsers: number;
   recontactRate7d: number | null;
+  /** True when a row read held more than it takes; the people figures then cover the earliest rows. */
+  capped: boolean;
 }
 
 const SEVEN_DAYS_MS = 7 * 24 * 3_600_000;
@@ -90,28 +80,35 @@ function isWithinRecontactWindow(firstAt: Date, eventAt: Date): boolean {
   return delta > 0 && delta <= SEVEN_DAYS_MS;
 }
 
+// Each row read takes one row past the cap, so a capped read is known.
+const ROW_READ_TAKE = METRICS_COHORT_CAP + 1;
+const OLDEST_FIRST = [{ createdAt: "asc" }, { id: "asc" }] as const;
+
 async function countRecontactedUsers(
   firstResolvedByUser: Map<string, { id: string; at: Date }>,
   earliestAt: Date,
-): Promise<number> {
+): Promise<{ users: number; capped: boolean }> {
   const userIds = [...firstResolvedByUser.keys()];
-  const [subsequentOutcomes, subsequentCases] = await Promise.all([
-    prisma.supportFlowOutcome.findMany({
-      where: {
-        userId: { in: userIds },
-        createdAt: { gt: earliestAt },
-      },
-      select: { id: true, userId: true, createdAt: true },
-    }),
-    prisma.supportCase.findMany({
-      where: {
-        requesterUserId: { in: userIds },
-        createdAt: { gt: earliestAt },
-        deletedAt: null,
-      },
-      select: { requesterUserId: true, createdAt: true },
-    }),
-  ]);
+  // One read at a time: on a one-connection pool the second only queues behind the first.
+  const subsequentOutcomes = await prisma.supportFlowOutcome.findMany({
+    where: {
+      userId: { in: userIds },
+      createdAt: { gt: earliestAt },
+    },
+    select: { id: true, userId: true, createdAt: true },
+    orderBy: [...OLDEST_FIRST],
+    take: ROW_READ_TAKE,
+  });
+  const subsequentCases = await prisma.supportCase.findMany({
+    where: {
+      requesterUserId: { in: userIds },
+      createdAt: { gt: earliestAt },
+      deletedAt: null,
+    },
+    select: { requesterUserId: true, createdAt: true },
+    orderBy: [...OLDEST_FIRST],
+    take: ROW_READ_TAKE,
+  });
 
   const recontacted = new Set<string>();
   for (const o of subsequentOutcomes) {
@@ -130,7 +127,12 @@ async function countRecontactedUsers(
       recontacted.add(c.requesterUserId);
     }
   }
-  return recontacted.size;
+  return {
+    users: recontacted.size,
+    capped:
+      subsequentOutcomes.length > METRICS_COHORT_CAP ||
+      subsequentCases.length > METRICS_COHORT_CAP,
+  };
 }
 
 export async function deflectionSince(
@@ -148,11 +150,13 @@ export async function deflectionSince(
   const escalated = count("ESCALATED");
   const total = resolved + escalated;
 
-  const resolvedRows = await prisma.supportFlowOutcome.findMany({
+  const resolvedRead = await prisma.supportFlowOutcome.findMany({
     where: { ...where, outcome: "RESOLVED", createdAt: { gte: since } },
-    orderBy: { createdAt: "asc" },
+    orderBy: [...OLDEST_FIRST],
     select: { id: true, userId: true, createdAt: true },
+    take: ROW_READ_TAKE,
   });
+  const resolvedRows = resolvedRead.slice(0, METRICS_COHORT_CAP);
 
   const firstResolvedByUser = new Map<string, { id: string; at: Date }>();
   for (const r of resolvedRows) {
@@ -162,13 +166,14 @@ export async function deflectionSince(
   }
 
   const resolvedUsers = firstResolvedByUser.size;
-  const recontactedUsers =
+  const recontacted =
     resolvedUsers > 0
       ? await countRecontactedUsers(
           firstResolvedByUser,
           resolvedRows[0].createdAt,
         )
-      : 0;
+      : { users: 0, capped: false };
+  const recontactedUsers = recontacted.users;
 
   return {
     resolved,
@@ -180,6 +185,7 @@ export async function deflectionSince(
     recontactRate7d: resolvedUsers
       ? Math.round((recontactedUsers / resolvedUsers) * 1000) / 10
       : null,
+    capped: resolvedRead.length > METRICS_COHORT_CAP || recontacted.capped,
   };
 }
 

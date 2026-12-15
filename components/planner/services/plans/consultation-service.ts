@@ -2,6 +2,7 @@
  * Service for managing consultation plans
  */
 
+import { z } from "zod";
 import type { ConsultationPlan } from "@/schemas/plans";
 import { ConsultationPlanEvent } from "@/types/planner-events";
 import {
@@ -9,6 +10,16 @@ import {
   priceToPaise,
   recordingPayload,
 } from "@/components/planner/services/shared/plan-payload";
+
+type SavedPlan = ConsultationPlanEvent["consultationPlan"];
+
+/** The save envelope: the plan row plus what the publish check said about the expert's hours. */
+const SavedPlanSchema = z.object({
+  data: z.custom<SavedPlan>(
+    (value) => z.object({ id: z.string().min(1) }).safeParse(value).success,
+  ),
+  feasibilityWarnings: z.array(z.object({ message: z.string() })).optional(),
+});
 
 export class ConsultationService {
   /**
@@ -22,7 +33,7 @@ export class ConsultationService {
     try {
       const params = new URLSearchParams({
         title,
-        consultantProfileId: consultantId,
+        expertProfileId: consultantId,
       });
       if (excludeId) {
         params.append("excludeId", excludeId);
@@ -86,7 +97,9 @@ export class ConsultationService {
   static async saveConsultationPlan(
     planData: Partial<ConsultationPlanEvent>,
     consultantId: string,
-  ): Promise<ConsultationPlanEvent> {
+  ): Promise<
+    ConsultationPlanEvent & { feasibilityWarnings: { message: string }[] }
+  > {
     try {
       if (!planData.consultationPlan) {
         throw new Error("Consultation plan data is required");
@@ -104,9 +117,8 @@ export class ConsultationService {
         title: plan.title,
         description: plan.description,
         durationInHours: plan.durationInHours,
-        // The form edits rupees; the DB stores paise (#780 money model).
-        price: priceToPaise(plan.price),
-        priceCurrency: plan.priceCurrency,
+        // The form edits rupees; the API takes paise.
+        pricePaise: priceToPaise(plan.price),
         language: plan.language,
         level: plan.level,
         prerequisites: plan.prerequisites,
@@ -117,7 +129,7 @@ export class ConsultationService {
         ...recordingPayload(plan),
         // #1527 Q4 — absent keeps the stored status (PUBLISHED on create).
         ...(plan.status ? { status: plan.status } : {}),
-        consultantProfileId: consultantId,
+        expertProfileId: consultantId,
         ...(isUpdate && plan.id ? { id: plan.id } : {}),
       };
 
@@ -135,13 +147,15 @@ export class ConsultationService {
         );
       }
 
-      const { data: consultationPlan } = await response.json();
+      const saved = SavedPlanSchema.parse(await response.json());
+      const consultationPlan = saved.data;
 
       // API returns topics as strings, no transformation needed
       return {
         id: consultationPlan.id,
         type: "consultation" as const,
         consultationPlan,
+        feasibilityWarnings: saved.feasibilityWarnings ?? [],
       };
     } catch (error) {
       console.error("[ConsultationService.saveConsultationPlan] Error:", error);

@@ -52,11 +52,11 @@ jest.mock("../../lib/prisma", () => ({
     orgAuditLog: { create: jest.fn().mockResolvedValue({}) },
     // Why: the invoice POST route now emits an `invoice.issued` webhook
     // via dispatchWebhookEvent, which queries WebhookEndpoint then
-    // optionally inserts OutboundWebhookDelivery rows. Stub both so the
+    // optionally inserts WebhookOutbox rows. Stub both so the
     // dispatch helper short-circuits cleanly when no endpoints exist
     // (the canonical case for this test). Empty findMany → no createMany.
     webhookEndpoint: { findMany: jest.fn().mockResolvedValue([]) },
-    outboundWebhookDelivery: { createMany: jest.fn() },
+    webhookOutbox: { createMany: jest.fn() },
     $transaction: jest.fn(),
   },
 }));
@@ -66,6 +66,11 @@ jest.mock("../../lib/auth-helpers", () => ({
   orgRoleSatisfies: () => true,
 }));
 
+// Invoiced as a GST-registered platform.
+jest.mock("../../lib/pdf/supplier", () => ({
+  ...jest.requireActual("../../lib/pdf/supplier"),
+  isPlatformGstRegistered: () => true,
+}));
 jest.mock("../../lib/compliance/gst", () => ({
   orgBuyerCountry: () => "IN",
   // Why: we don't want the GST math to be the test surface — invoke
@@ -152,7 +157,7 @@ function createInvoice(body: unknown) {
     (tx: Parameters<typeof createOrgInvoice>[0]) =>
       createOrgInvoice(tx, {
         orgId: "org-1",
-        actorMembershipId: "m-owner",
+        actorOrgMembershipId: "m-owner",
         input: CreateOrgInvoiceSchema.parse(body),
       }),
   );
@@ -172,6 +177,10 @@ function wireTxShim() {
       organizationInvoice: mockedPrisma.organizationInvoice,
       settlementLedgerEntry: mockedPrisma.settlementLedgerEntry,
       orgAuditLog: mockedPrisma.orgAuditLog,
+      // A cancelled draft releases the bookings it billed; these drafts bill none.
+      payment: { updateMany: async () => ({ count: 0 }) },
+      creditNote: { findMany: jest.fn(async () => []) },
+      overageEvent: { updateMany: async () => ({ count: 0 }) },
       // Forwarded so `dispatchWebhookEvent` running inside the route's
       // transaction lands on the same module-level stubs.
       webhookEndpoint: (
@@ -179,11 +188,11 @@ function wireTxShim() {
           webhookEndpoint: { findMany: jest.Mock };
         }
       ).webhookEndpoint,
-      outboundWebhookDelivery: (
+      webhookOutbox: (
         mockedPrisma as unknown as {
-          outboundWebhookDelivery: { createMany: jest.Mock };
+          webhookOutbox: { createMany: jest.Mock };
         }
-      ).outboundWebhookDelivery,
+      ).webhookOutbox,
     };
     return (fn as (tx: unknown) => unknown)(tx);
   });
@@ -217,9 +226,6 @@ function setupActivePo(orgId = "org-1") {
   mockedPrisma.purchaseOrder.findUnique.mockResolvedValue({
     organizationId: orgId,
     status: "ACTIVE",
-    // #1396 — the route now compares the PO's currency against the invoice's
-    // before it claims any balance, and repeats the comparison in the CAS
-    // predicate, so the pre-flight read has to carry it.
     currency: "INR",
   });
 }
@@ -255,7 +261,6 @@ describe("createOrgInvoice — PO balance enforcement", () => {
         id: "po-1",
         organizationId: "org-1",
         status: "ACTIVE",
-        currency: "INR",
         remainingAmountPaise: { gte: 5000 },
         OR: [{ validUntil: null }, { validUntil: { gte: expect.any(Date) } }],
       },

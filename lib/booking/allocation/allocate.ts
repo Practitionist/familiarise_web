@@ -37,6 +37,7 @@ import {
   ALLOCATOR_LOCK_RETRY_CONFIG,
   renewAppointmentLock,
   withAppointmentLock,
+  withEventCheckoutLock,
 } from "@/utils/appointmentlock";
 
 /**
@@ -198,10 +199,12 @@ function allocationFailureCopy(
 }
 
 /**
- * Lock order: appointment → auto-allocate → consultee → slot batch. An event
- * that already has its booking wrapper is allocated under that wrapper's
- * appointment lock, so no cancel or reschedule interleaves; a caller already
- * holding the grant hands it over and it is renewed, never re-acquired.
+ * Lock order: event checkout → appointment → auto-allocate → consultee → slot
+ * batch. A webinar or class plans under its checkout key, so no seat is sold
+ * mid-plan; an event that already has its booking wrapper is allocated under
+ * that wrapper's appointment lock, so no cancel or reschedule interleaves. A
+ * caller already holding the grant hands it over and it is renewed, never
+ * re-acquired.
  */
 async function underAppointmentLock<T>(
   request: AllocationRequest,
@@ -211,16 +214,27 @@ async function underAppointmentLock<T>(
     await renewAppointmentLock(request.heldAppointmentLock);
     return run();
   }
-  const wrapper = await prisma.appointment.findFirst({
-    where: {
-      [`${getEventRelationField(request.eventType)}Id`]: request.eventId,
-      deletedAt: null,
-    } as Prisma.AppointmentWhereInput,
-    select: { id: true },
-  });
-  return wrapper
-    ? withAppointmentLock(wrapper.id, run, ALLOCATOR_LOCK_RETRY_CONFIG)
-    : run();
+  const underWrapper = async () => {
+    const wrapper = await prisma.appointment.findFirst({
+      where: {
+        [`${getEventRelationField(request.eventType)}Id`]: request.eventId,
+        deletedAt: null,
+      } as Prisma.AppointmentWhereInput,
+      select: { id: true },
+    });
+    return wrapper
+      ? withAppointmentLock(wrapper.id, run, ALLOCATOR_LOCK_RETRY_CONFIG)
+      : run();
+  };
+  return request.eventType === "webinar" || request.eventType === "class"
+    ? withEventCheckoutLock(
+        {
+          appointmentType: request.eventType.toUpperCase(),
+          eventId: request.eventId,
+        },
+        underWrapper,
+      )
+    : underWrapper();
 }
 
 /**
@@ -229,32 +243,19 @@ async function underAppointmentLock<T>(
  * ever existed (a returned, cancelled or tombstoned one still counts, so the
  * plan's first choice is durable), and released sessions awaiting a new time.
  */
-async function placementBefore(
-  request: AllocationRequest,
-): Promise<{ placed: number; released: number }> {
+function releasedBefore(request: AllocationRequest): Promise<number> {
   const relation = `${getEventRelationField(request.eventType)}Id`;
-  const [placed, released] = await Promise.all([
-    prisma.appointmentOccurrence.count({
-      where: {
-        appointment: {
-          [relation]: request.eventId,
-        } as Prisma.AppointmentWhereInput,
-        isTentative: false,
-      },
-    }),
-    prisma.appointmentOccurrence.count({
-      where: {
-        appointment: {
-          [relation]: request.eventId,
-          deletedAt: null,
-        } as Prisma.AppointmentWhereInput,
+  return prisma.appointmentOccurrence.count({
+    where: {
+      appointment: {
+        [relation]: request.eventId,
         deletedAt: null,
-        isTentative: true,
-        completionStatus: "RESCHEDULED",
-      },
-    }),
-  ]);
-  return { placed, released };
+      } as Prisma.AppointmentWhereInput,
+      deletedAt: null,
+      isTentative: true,
+      completionStatus: "RESCHEDULED",
+    },
+  });
 }
 
 /**
@@ -264,19 +265,18 @@ async function placementBefore(
 export async function dispatch(
   request: AllocationRequest,
 ): Promise<AllocationResult> {
-  const before = await placementBefore(request);
+  const released = await releasedBefore(request);
   const txOptions: AllocationTxOptions = {
     approvableFrom: request.approvableFrom,
     inTx: request.inTx,
+    actorUserId: request.actorUserId,
+    checkOnly: request.checkOnly,
     historyReason: scheduleReason({
       mode:
         request.mode === "auto" || request.mode === "manual"
           ? request.mode
           : "requested",
-      placedBefore: before.placed > 0,
-      releasedBefore: before.released,
-      bySweep: request.bySweep,
-      byConsultant: request.byConsultant,
+      releasedBefore: released,
       confirmsReschedule: !!request.excludeRescheduleRequestId,
     }),
   };
@@ -325,7 +325,6 @@ export async function dispatch(
         request.eventId,
         request.initialAllocation,
         request.idempotencyKey,
-        request.override,
         request.expectedTentativeSlotCount,
         txOptions,
       );

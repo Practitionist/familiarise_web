@@ -110,7 +110,7 @@ describe("#1437 gateway note limits", () => {
   it("omits every empty optional field instead of sending it as an empty string", () => {
     const metadata = buildPaymentMetadata(
       {
-        appointmentType: "SUBSCRIPTION",
+        appointmentType: "MENTORSHIP",
         planId: "plan-1",
         paymentGateway: "RAZORPAY",
         schedulingPeriodStartsAt: "2026-09-01T00:00:00.000Z",

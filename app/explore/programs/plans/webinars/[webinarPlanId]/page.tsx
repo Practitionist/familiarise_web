@@ -1,13 +1,42 @@
 import { PlanBreadcrumb } from "@/components/explore/PublicBreadcrumb";
 import { notFound } from "next/navigation";
+import type { Metadata } from "next";
 import { canViewPlanDetail } from "@/lib/data/plan-viewable";
-import { getSession } from "@/lib/auth-server";
+import { getOptionalSession } from "@/lib/auth-server";
 import { reportSentryError } from "@/lib/observability/report";
 import { getWebinarPlanDetail } from "@/lib/data/plan-details";
+import { planTeamForViewer } from "@/lib/api/plans/public-team";
+import {
+  viewerSeatAppointmentIds,
+  viewerWaitlistAppointmentIds,
+} from "@/lib/data/viewer-seats";
+import {
+  eventPlanMetadata,
+  hiddenPlanMetadata,
+} from "@/lib/seo/event-plan-share";
+import { registrationRun } from "@/lib/plans/webinar-run";
 import { WebinarDetails } from "./components/WebinarDetails";
 
 // Stream behind the static layout's instant skeleton; don't prerender at build (#932).
 export const dynamic = "force-dynamic";
+
+export async function generateMetadata({
+  params,
+}: Readonly<{
+  params: Promise<{ webinarPlanId: string }>;
+}>): Promise<Metadata> {
+  const { webinarPlanId } = await params;
+  const [plan, session] = await Promise.all([
+    getWebinarPlanDetail(webinarPlanId).catch(() => null),
+    getOptionalSession().catch(() => null),
+  ]);
+  // The page's own gate: a draft, archived or ORG_ONLY plan must not leak its
+  // title through the tab or a link preview.
+  if (!plan || !(await canViewPlanDetail(plan, session))) {
+    return hiddenPlanMetadata();
+  }
+  return eventPlanMetadata(plan, "webinar");
+}
 
 export default async function WebinarDetailsPage({
   params,
@@ -19,7 +48,7 @@ export default async function WebinarDetailsPage({
   // independent, so they run concurrently; the gate reuses the session.
   const [webinarData, session] = await Promise.all([
     getWebinarPlanDetail(webinarPlanId),
-    getSession().catch((error) => {
+    getOptionalSession().catch((error) => {
       reportSentryError(error, { subsystem: "plans", expected: true });
       return null;
     }),
@@ -36,17 +65,37 @@ export default async function WebinarDetailsPage({
     notFound();
   }
 
-  const firstWebinarInstance = webinarData.webinars?.[0];
-  const nextSession =
-    firstWebinarInstance?.appointment?.occurrences?.[0]?.startsAt;
+  const chosen = registrationRun(webinarData.webinars);
+  const run = chosen?.run;
+  const nextSession = chosen?.nextSession;
+  const appointmentId = run?.appointment?.id;
+  const viewerUserId = session?.user?.id ?? null;
+  const [[seated, waiting], collaborators] = await Promise.all([
+    appointmentId
+      ? Promise.all([
+          viewerSeatAppointmentIds(viewerUserId, [appointmentId]),
+          viewerWaitlistAppointmentIds(viewerUserId, [appointmentId]),
+        ])
+      : [[], []],
+    planTeamForViewer(
+      webinarData.collaborators,
+      { planType: "webinar", planId: webinarPlanId },
+      session,
+    ),
+  ]);
 
   return (
     <>
       <PlanBreadcrumb plan={webinarData} />
       <WebinarDetails
-        plan={webinarData}
+        plan={{ ...webinarData, collaborators }}
         nextSession={nextSession}
-        webinarId={firstWebinarInstance?.id}
+        webinarId={run?.id}
+        seatsTaken={run?.appointment?._count.participants ?? 0}
+        instanceMaxParticipants={run?.maxParticipants ?? null}
+        isRegistered={seated.length > 0}
+        isWaiting={waiting.length > 0}
+        viewerUserId={viewerUserId}
       />
     </>
   );

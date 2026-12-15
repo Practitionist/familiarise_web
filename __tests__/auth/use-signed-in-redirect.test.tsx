@@ -55,16 +55,16 @@ afterEach(() => {
 describe("useSignedInRedirect", () => {
   it("follows the fresh session to the page's target", async () => {
     mockGetSession.mockResolvedValue({
-      data: { user: { id: "u1", role: "CONSULTEE" } },
+      data: { user: { id: "u1", role: "LEARNER" } },
       error: null,
     });
-    await render({ id: "u1", role: "CONSULTEE" });
+    await render({ id: "u1", role: "LEARNER" });
     expect(mockReplace).toHaveBeenCalledWith("/dashboard");
   });
 
   it("forgets a store user whose server session is gone instead of navigating", async () => {
     mockGetSession.mockResolvedValue({ data: null, error: null });
-    await render({ id: "u1", role: "CONSULTEE" });
+    await render({ id: "u1", role: "LEARNER" });
     expect(mockReplace).not.toHaveBeenCalled();
     expect(mockForget).toHaveBeenCalledTimes(1);
     expect(refetch).toHaveBeenCalledTimes(1);

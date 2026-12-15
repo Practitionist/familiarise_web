@@ -18,7 +18,6 @@ import {
   seedConsultee,
   seedDualRole,
   seedHost,
-  type SeededConsultee,
   type SeededHost,
 } from "./harness";
 
@@ -102,13 +101,13 @@ import { handleCheckout } from "../../../lib/payments/checkout";
 
 /** A whole published week, so checkout's coverage check passes for any future hour. */
 async function publishEveryHour(host: SeededHost) {
-  await prisma.consultantProfile.update({
-    where: { id: host.consultantProfileId },
+  await prisma.expertProfile.update({
+    where: { id: host.expertProfileId },
     data: { verificationStatus: "VERIFIED", scheduleType: "CUSTOM" },
   });
   await prisma.availabilityWindowCustom.create({
     data: {
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
       startsAt: new Date(Date.now() - HOUR_MS),
       endsAt: new Date(Date.now() + 30 * 24 * HOUR_MS),
     },
@@ -124,14 +123,14 @@ describe("allocator × checkout on one host time", () => {
     const plan = await prisma.consultationPlan.create({
       data: {
         title: "Instant consultation",
-        price: BigInt(100_000),
-        consultantProfileId: host.consultantProfileId,
+        pricePaise: BigInt(100_000),
+        expertProfileId: host.expertProfileId,
         durationInHours: 1,
       },
     });
     const buyer = await seedConsultee();
-    await prisma.consulteeProfile.update({
-      where: { id: buyer.consulteeProfileId },
+    await prisma.learnerProfile.update({
+      where: { id: buyer.learnerProfileId },
       data: { billingStateCode: "29" },
     });
     const startsAt = futureAt(5, 10);
@@ -170,7 +169,7 @@ describe("allocator × checkout on one host time", () => {
     expect((checkout as Error).message).toMatch(
       /being booked|currently booking/i,
     );
-    expect(await overlappingOccupyingPairs(host.consultantProfileId)).toBe(0);
+    expect(await overlappingOccupyingPairs(host.expertProfileId)).toBe(0);
   }, 30_000);
 });
 
@@ -206,7 +205,7 @@ describe("two allocators, one host, one time", () => {
       errorCode: "LOCK_CONTENTION",
       httpStatus: 409,
     });
-    expect(await overlappingOccupyingPairs(host.consultantProfileId)).toBe(0);
+    expect(await overlappingOccupyingPairs(host.expertProfileId)).toBe(0);
   });
 });
 
@@ -216,28 +215,28 @@ describe("dual-role U books expert E while U's own client books U", () => {
     await publishEveryHour(expertE);
     const dualU = await seedDualRole();
     await publishEveryHour(dualU);
-    await prisma.consulteeProfile.update({
-      where: { id: dualU.consulteeProfileId },
+    await prisma.learnerProfile.update({
+      where: { id: dualU.learnerProfileId },
       data: { billingStateCode: "29" },
     });
     const clientC = await seedConsultee();
-    await prisma.consulteeProfile.update({
-      where: { id: clientC.consulteeProfileId },
+    await prisma.learnerProfile.update({
+      where: { id: clientC.learnerProfileId },
       data: { billingStateCode: "29" },
     });
     const planOfE = await prisma.consultationPlan.create({
       data: {
         title: "E's consultation",
-        price: BigInt(100_000),
-        consultantProfileId: expertE.consultantProfileId,
+        pricePaise: BigInt(100_000),
+        expertProfileId: expertE.expertProfileId,
         durationInHours: 1,
       },
     });
     const planOfU = await prisma.consultationPlan.create({
       data: {
         title: "U's consultation",
-        price: BigInt(100_000),
-        consultantProfileId: dualU.consultantProfileId,
+        pricePaise: BigInt(100_000),
+        expertProfileId: dualU.expertProfileId,
         durationInHours: 1,
       },
     });
@@ -282,12 +281,12 @@ describe("dual-role U books expert E while U's own client books U", () => {
        AND tstzrange(a."startsAt", a."endsAt") && tstzrange(b."startsAt", b."endsAt")
       WHERE a."deletedAt" IS NULL AND b."deletedAt" IS NULL
         AND a."completionStatus" <> 'CANCELLED' AND b."completionStatus" <> 'CANCELLED'
-        AND (a."consultantProfileId" = ${dualU.consultantProfileId}
+        AND (a."expertProfileId" = ${dualU.expertProfileId}
              OR EXISTS (SELECT 1 FROM "AppointmentParticipant" p
                         WHERE p."appointmentId" = a."appointmentId"
                           AND p."userId" = ${dualU.userId}
                           AND p.status IN ('HELD','CONFIRMED')))
-        AND (b."consultantProfileId" = ${dualU.consultantProfileId}
+        AND (b."expertProfileId" = ${dualU.expertProfileId}
              OR EXISTS (SELECT 1 FROM "AppointmentParticipant" p
                         WHERE p."appointmentId" = b."appointmentId"
                           AND p."userId" = ${dualU.userId}
@@ -309,7 +308,7 @@ describe("auto allocation around a held time", () => {
     const held = await tryLockSlotBatch(
       [
         {
-          consultantProfileId: host.consultantProfileId,
+          expertProfileId: host.expertProfileId,
           startsAt,
           endsAt: new Date(startsAt.getTime() + HOUR_MS),
         },
@@ -333,7 +332,7 @@ describe("auto allocation around a held time", () => {
       expect(placed.map((o) => o.startsAt.getTime())).toEqual([
         startsAt.getTime() + HOUR_MS,
       ]);
-      expect(await overlappingOccupyingPairs(host.consultantProfileId)).toBe(0);
+      expect(await overlappingOccupyingPairs(host.expertProfileId)).toBe(0);
     } finally {
       if (held.ok) await unlockSlotInterval(held.grant);
     }
@@ -381,8 +380,8 @@ describe("availability shrink × allocator", () => {
 describe("consultant-as-client × own allocator", () => {
   it("U's allocator placing U's client at T and U booking expert E at T: U's own atoms let only one commit", async () => {
     const dualU = await seedDualRole();
-    await prisma.consulteeProfile.update({
-      where: { id: dualU.consulteeProfileId },
+    await prisma.learnerProfile.update({
+      where: { id: dualU.learnerProfileId },
       data: { billingStateCode: "29" },
     });
     const expertE = await seedHost();
@@ -390,8 +389,8 @@ describe("consultant-as-client × own allocator", () => {
     const planOfE = await prisma.consultationPlan.create({
       data: {
         title: "E's consultation",
-        price: BigInt(100_000),
-        consultantProfileId: expertE.consultantProfileId,
+        pricePaise: BigInt(100_000),
+        expertProfileId: expertE.expertProfileId,
         durationInHours: 1,
       },
     });
@@ -430,6 +429,6 @@ describe("consultant-as-client × own allocator", () => {
     expect((booking as Error).message).toMatch(
       /being booked|currently booking/i,
     );
-    expect(await overlappingOccupyingPairs(dualU.consultantProfileId)).toBe(0);
+    expect(await overlappingOccupyingPairs(dualU.expertProfileId)).toBe(0);
   }, 30_000);
 });

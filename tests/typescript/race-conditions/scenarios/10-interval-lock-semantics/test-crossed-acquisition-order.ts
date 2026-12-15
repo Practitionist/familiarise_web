@@ -58,14 +58,14 @@ async function runRound(round: number): Promise<RoundOutcome> {
   const startEarly = () =>
     attemptIntervalLock({
       userId: `round-${round}-early`,
-      consultantProfileId: consultantId,
+      expertProfileId: consultantId,
       interval: early,
       barrier,
     });
   const startLate = () =>
     attemptIntervalLock({
       userId: `round-${round}-late`,
-      consultantProfileId: consultantId,
+      expertProfileId: consultantId,
       interval: late,
       barrier,
     });
@@ -83,7 +83,9 @@ async function runRound(round: number): Promise<RoundOutcome> {
 
   const loser = results.find((result) => result.status === 409);
   const loserInterval = loser
-    ? (loser.userId.endsWith("-early") ? early : late)
+    ? loser.userId.endsWith("-early")
+      ? early
+      : late
     : null;
 
   // Every lock from this round is released by now, so the loser's interval must
@@ -93,7 +95,7 @@ async function runRound(round: number): Promise<RoundOutcome> {
   const reacquire = loserInterval
     ? await attemptIntervalLock({
         userId: `round-${round}-loser-retry`,
-        consultantProfileId: consultantId,
+        expertProfileId: consultantId,
         interval: loserInterval,
       })
     : assertionResult(

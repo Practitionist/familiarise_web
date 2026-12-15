@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { AddWorkExperienceModal } from "./AddWorkExperienceModal";
 import { CompanyLogo } from "@/components/ui/company-logo";
-import { format } from "date-fns";
+import { formatCalendarMonthYear } from "@/utils/calendar-day";
 
 export interface WorkExperience {
   id: string;
@@ -85,12 +85,12 @@ export function WorkExperienceSection({
     if (isNaN(startDateObj.getTime())) {
       return isCurrent ? "Present" : "Date not set";
     }
-    const start = format(startDateObj, "MMM yyyy");
+    const start = formatCalendarMonthYear(startDateObj);
     if (isCurrent) return `${start} - Present`;
     if (endDate) {
       const endDateObj = new Date(endDate);
       if (!isNaN(endDateObj.getTime())) {
-        return `${start} - ${format(endDateObj, "MMM yyyy")}`;
+        return `${start} - ${formatCalendarMonthYear(endDateObj)}`;
       }
     }
     return start;

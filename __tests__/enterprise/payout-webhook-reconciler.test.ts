@@ -37,7 +37,6 @@ jest.mock("../../lib/prisma", () => ({
 jest.mock("../../lib/payments/payouts", () => ({
   __esModule: true,
   handlePayoutWebhook: jest.fn().mockResolvedValue(undefined),
-  refundEarnings: jest.fn(),
   markOrgPayoutCompleted: jest.fn().mockResolvedValue({
     wasNoOp: false,
     status: "COMPLETED",
@@ -244,6 +243,7 @@ describe("handleRazorpayPayoutWebhook — OrganizationPayout reconciliation", ()
       undefined,
       "X",
       "cpo_1",
+      undefined,
     );
   });
 
@@ -303,6 +303,7 @@ describe("handleRazorpayPayoutWebhook — OrganizationPayout reconciliation", ()
       "pout_consultant",
       "FAILED",
       "Insufficient bank balance",
+      undefined,
       undefined,
       undefined,
     );

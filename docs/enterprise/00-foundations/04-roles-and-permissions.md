@@ -9,14 +9,14 @@ last-reviewed: 2026-10-20
 
 # Roles and permissions
 
-Every membership row carries a typed `MemberRole`. How the membership role combines with the platform identity (`User.role`) and the organisation's capabilities — which pairs the invite and accept routes allow, refuse, or route through the wizard's add mode — is the matrix in [docs/onboarding/02-identity-and-org-permutations.md](../../onboarding/02-identity-and-org-permutations.md). The enum is unified —
+Every membership row carries a typed `OrgRole`. How the membership role combines with the platform identity (`User.role`) and the organisation's capabilities — which pairs the invite and accept routes allow, refuse, or route through the wizard's add mode — is the matrix in [docs/onboarding/02-identity-and-org-permutations.md](../../onboarding/02-identity-and-org-permutations.md). The enum is unified —
 there is exactly one role namespace, with values chosen to avoid any
-collision with the platform-level `UserRole` enum.
+collision with the platform-level `PlatformRole` enum.
 
-## `MemberRole` (schema.prisma)
+## `OrgRole` (schema.prisma)
 
 ```prisma
-enum MemberRole {
+enum OrgRole {
   OWNER
   MAINTAINER
   BILLING_ADMIN
@@ -31,14 +31,14 @@ Prisma comments on the enum call out why the names differ from the
 intuitive ones:
 
 - `MAINTAINER` was `ADMIN`. Renamed to avoid collision with
-  `UserRole.ADMIN` (platform admin).
+  `PlatformRole.ADMIN` (platform admin).
 - `BILLING_ADMIN` is the finance-team role added by PR #655 (May 2026).
   It sits between `MAINTAINER` and `MANAGER` in the display order, and it
   reaches the finance surfaces because the finance matrix keys (such as
   `billing.manage` and `payouts.manage`) list it, not because of its rank
   (see below).
 - `EXPERT` was `CONSULTANT`. Renamed to avoid collision with
-  `UserRole.CONSULTANT` (platform consultant user).
+  `PlatformRole.CONSULTANT` (platform consultant user).
 - `LEARNER` chosen over `MEMBER` for an explicit "receives sessions"
   semantic.
 
@@ -48,7 +48,7 @@ Every org route under `app/api/organizations/**` names one key from the permissi
 
 A matrix replaced the rank ladder because privilege in an organization is not one-dimensional. An organization has an operations track (MANAGER and SUPPORT), a finance track (BILLING_ADMIN) and member roles (EXPERT and LEARNER), so BILLING_ADMIN sits above MANAGER numerically yet must see less of the operations surfaces, and SUPPORT sits below EXPERT yet sees more of them. `ORG_ROLE_RANK` in `lib/auth/role-ranks.ts` still exists, but only as a display order; it picks the most operator-like organization to land on and chooses one role when a SCIM user sits in several mapped groups, and nothing reads it to decide what a role may do.
 
-Platform admins (`UserRole.ADMIN`) have read-only access to organisations. On a gate marked `readOnly`, `requireOrgAccess` returns a synthetic OWNER membership whose id is `__admin_stub_<userId>`; on every other gate it answers 403 `ADMIN_READ_ONLY`, and admin writes go through the audited `/api/admin/*` doors. Capability gates such as `canSponsor`, `canHost`, `requiresPO` and `fundingSource` describe the organization's shape rather than the member's role, so they stay outside the matrix and are checked separately at each route.
+Platform admins (`PlatformRole.ADMIN`) have read-only access to organisations. On a gate marked `readOnly`, `requireOrgAccess` returns a synthetic OWNER membership whose id is `__admin_stub_<userId>`; on every other gate it answers 403 `ADMIN_READ_ONLY`, and admin writes go through the audited `/api/admin/*` doors. Capability gates such as `canSponsor`, `canHost`, `requiresPO` and `fundingSource` describe the organization's shape rather than the member's role, so they stay outside the matrix and are checked separately at each route.
 
 The next section mirrors the `ORG_PERMISSIONS` map in `lib/auth/org-permissions.ts` key for key. No generator script exists in the repository today, so when a grant changes in that file, update the matching row here in the same pull request.
 
@@ -324,11 +324,11 @@ The table below names, for every key in the matrix above, the surface it belongs
 |                     | `appointments.allocate.calendarRead`                                          | Read calendar availability for allocation                                                                                                                                                                |
 |                     | `appointments.unscheduled.read`                                               | View unscheduled bookings queue                                                                                                                                                                          |
 | **Audit**           | `audit.read`                                                                  | Access audit log surface                                                                                                                                                                                 |
-|                     | `audit.read.money`                                                            | View financial audit events (`WALLET`, `INVOICE`, `PAYOUT`)                                                                                                                                              |
+|                     | `audit.read.money`                                                            | View financial audit events (`WALLET`, `INVOICE`, `PAYOUT`); a draft invoice's `INVOICE_GENERATED` row only with `billing.manage`                                                                        |
 |                     | `audit.read.ops`                                                              | View operational audit events (`MEMBER`, `PROGRAM`, `CATALOG`)                                                                                                                                           |
 | **Billing**         | `billing.fundingSource.switch`                                                | Switch `PERSONAL`/`WALLET`/`LICENSE`; leaving `WALLET` needs a drained wallet, no open wallet shortfall and no unpaid member overage on a wallet-funded booking; switching to `INVOICE` is platform-only |
-|                     | `billing.manage`                                                              | Top up wallet, pay invoices, cancel a `DRAFT` invoice, edit `billingEmail` & `paymentTermsDays`, lower (never raise) the credit limit                                                                    |
-|                     | `billing.read`                                                                | View billing account, invoices, wallet balance                                                                                                                                                           |
+|                     | `billing.manage`                                                              | Top up wallet, pay invoices, see and cancel a `DRAFT` invoice, edit `billingEmail` & `paymentTermsDays`, lower (never raise) the credit limit                                                            |
+|                     | `billing.read`                                                                | View billing account, invoices (`DRAFT` ones, and their count, only with `billing.manage`), wallet balance                                                                                               |
 | **Catalog**         | `catalog.manage`                                                              | Create/edit org-owned offerings & rate cards                                                                                                                                                             |
 | **Consent (DPDP)**  | `consent.read` / `consent.requestWithdrawal`                                  | View member DPDP consent status / trigger withdrawal                                                                                                                                                     |
 | **Contracts**       | `contracts.manage`                                                            | Create/supersede (`AMENDMENT` / `RENEWAL`) commercial contracts                                                                                                                                          |
@@ -342,7 +342,7 @@ The table below names, for every key in the matrix above, the surface it belongs
 | **Invitations**     | `invitations.manage`                                                          | Send/revoke member invitations                                                                                                                                                                           |
 | **Materials**       | `materials.manage.orgPlan`                                                    | Add/replace/remove materials on org-owned plans (audited)                                                                                                                                                |
 | **Member Content**  | `memberContent.delete`                                                        | **Nobody in org** (ADR 20: private session chats/uploads/recordings are metadata-only to orgs; only platform backoffice can moderate)                                                                    |
-| **Members**         | `members.directory`                                                           | View basic member directory                                                                                                                                                                              |
+| **Members**         | `members.directory`                                                           | View basic member directory (name, avatar and role of every active member, for every role; whether that is too wide is an open policy question)                                                          |
 |                     | `members.read`                                                                | View detailed member roster & obligations                                                                                                                                                                |
 |                     | `members.manage` / `members.role.grant.operational`                           | Grant/change/remove `MANAGER`, `SUPPORT`, `EXPERT`, `LEARNER`                                                                                                                                            |
 |                     | `members.role.grant.governance`                                               | Grant/change/remove `OWNER`, `MAINTAINER`, `BILLING_ADMIN`                                                                                                                                               |
@@ -381,6 +381,8 @@ A MAINTAINER may grant, change or remove only the operational roles, which are M
 
 Nobody changes their own role or status or removes themselves (`SELF_CHANGE`), and the organization's last ACTIVE OWNER cannot be demoted, suspended or removed (`LAST_OWNER`). There is no ownership transfer yet, so an OWNER who wants to leave must first make another member an OWNER; the transfer flow is tracked in #1844.
 
+The page-by-page projection of these keys, including the Collaborations route (operators with `catalog.manage` see every hosted plan; delivering members see their own) and the Library Mine and Everyone scopes, is the Route × Role matrix in [dashboard pages](../30-programs-and-lifecycle/04-dashboard-pages.md).
+
 Three more changes are finance or governance decisions rather than roster edits, and each has its own key. Changing where an EXPERT's organization share is paid needs `members.payoutRecipient.change` (OWNER or BILLING_ADMIN) and writes a `PAYOUT_RECIPIENT_CHANGED` audit row in the PAYOUT category. Changing a program seat's period needs `programs.seat.period` (OWNER or MAINTAINER), because extending a seat re-arms sponsored spend, while a MANAGER keeps seat assign and unassign through `programs.assign`. Removing a member who still has obligations needs `members.remove.force`, which only the OWNER holds.
 
 ## The ownership principle
@@ -395,7 +397,7 @@ Three more changes are finance or governance decisions rather than roster edits,
 
 The act-for-org verbs reach only 1:1 and subscription bookings that the organization funds. `resolveOrgActor` in `lib/booking/org-actor.ts` refuses a webinar or class seat, because an org-hosted group session carries the host organization's id and moving or cancelling it would change every attendee's seat; the host changes such a session from Catalog as a whole instead. Rescheduling for the organization needs `appointments.actForOrg.reschedule` (OWNER, MAINTAINER or MANAGER), and cancelling needs `appointments.actForOrg.cancel` (OWNER or MAINTAINER), because a cancel refunds money. Each act-for-org cancel or reschedule request writes an `OrgAuditLog` row in the booking's transaction, with the action `APPOINTMENT_CANCELLED_FOR_ORG` or `APPOINTMENT_RESCHEDULE_REQUESTED_FOR_ORG` in the MEMBER category, because the booking is the member's record.
 
-Plan materials follow the same split. An org role manages materials only on org-owned plans through `materials.manage.orgPlan`, because an expert's personal plan has no organization id and so is never reachable through an org key. Each org change writes a `PLAN_MATERIAL_ADDED`, `PLAN_MATERIAL_UPDATED` or `PLAN_MATERIAL_REMOVED` row in the CATALOG category that targets the delivering expert's membership, and the offering editor's Materials tab shows the expert a "Changed by <Org> · <who> · <when>" line on each file the organization added or replaced, with a removed file kept in the list and struck through.
+Plan materials follow the same split. An org role manages materials only on org-owned plans through `materials.manage.orgPlan`, because an expert's personal plan has no organization id and so is never reachable through an org key. The expert named on an org-owned webinar or class plan edits it (price, schedule, published state and materials) only while an `ACTIVE` `EXPERT` member of that organization, the same test the catalog applies when it names the expert (`isActiveOrgExpert` in `lib/enterprise/membership-guards.ts`); a removed or suspended expert gets 403 `NOT_ACTIVE_ORG_EXPERT` from the `crud-with-plan` edit routes and a refusal from the materials routes. Each org change writes a `PLAN_MATERIAL_ADDED`, `PLAN_MATERIAL_UPDATED` or `PLAN_MATERIAL_REMOVED` row in the CATALOG category that targets the delivering expert's membership, and the offering editor's Materials tab shows the expert a "Changed by <Org> · <who> · <when>" line on each file the organization added or replaced, with a removed file kept in the list and struck through.
 
 ## Payout approval: the two-person rule
 
@@ -415,7 +417,7 @@ Organization roles never touch money that the platform controls. Extending credi
 
 ## Role narrowing at the API boundary
 
-`MemberRole` is the single vocabulary — no aliases, no back-compat
+`OrgRole` is the single vocabulary — no aliases, no back-compat
 mapping. Strings crossing the API boundary (BetterAuth `Invitation.role`,
 query params) are narrowed via `MemberRoleSchema` from
 `lib/labels/org-labels.ts`:
@@ -427,7 +429,7 @@ const parsed = MemberRoleSchema.safeParse(invitation.role);
 if (!parsed.success) {
   return NextResponse.json({ error: "Unknown role" }, { status: 400 });
 }
-// parsed.data is typed as MemberRole here.
+// parsed.data is typed as OrgRole here.
 ```
 
 No legacy `ORG_*` aliases are accepted. The DB is pre-MVP and will be
@@ -443,7 +445,7 @@ rejects anything that is not `ACTIVE`.
 | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `PENDING`   | The member was HRIS auto-provisioned, or is a legacy row from a bulk import made before #1854, and the membership is not yet active. Only accepting an invitation makes such a row ACTIVE; the members PATCH refuses PENDING to ACTIVE with `PENDING_REQUIRES_ACCEPT`.  |
 | `ACTIVE`    | The role is live.                                                                                                                                                                                                                                                       |
-| `SUSPENDED` | The membership is temporarily blocked, and the API returns a 403 with `"Membership is suspended"`.                                                                                                                                                                      |
+| `SUSPENDED` | The membership is temporarily blocked, and the API returns a 403 with `"OrgMembership is suspended"`.                                                                                                                                                                   |
 | `REMOVED`   | The member was removed, and the row is retained for audit. REMOVED is not terminal: accepting a new invitation reactivates the same row with the invited role, which keeps its downstream foreign keys. The members PATCH and SCIM can never move a row out of REMOVED. |
 | `ERASED`    | DPDP §12 tombstone, set by the erasure pipeline when a user exercises right-to-erasure. The row remains for audit and financial-trail integrity, but the user identifiers are scrubbed to pseudonymous values (see `User.erasedAt`).                                    |
 
@@ -472,7 +474,7 @@ member flow.
 ## LEARNER ↔ EXPERT is disjoint
 
 LEARNER and EXPERT are treated as disjoint roles on a single
-`Membership`. The server refuses `PATCH /members/[memberId]`
+`OrgMembership`. The server refuses `PATCH /members/[memberId]`
 when the requested transition is `LEARNER → EXPERT` or `EXPERT → LEARNER`.
 The policy lives in
 `lib/enterprise/role-transitions.ts::isBlockedRoleTransition`, which the
@@ -485,11 +487,11 @@ Learner and Expert roles. Remove the member and re-invite them with
 the new role instead."_
 
 The two roles wire the user up to different profile models
-(`ConsulteeProfile` vs `ConsultantProfile`) and different earnings
+(`LearnerProfile` vs `ConsultantProfile`) and different earnings
 flows, so flipping them in place would leave stale FKs. Removing +
-re-inviting forces a fresh Membership row with the right profile
+re-inviting forces a fresh OrgMembership row with the right profile
 links and a clean audit trail. The pre-Arch-4 "apply to deliver"
-workflow — which used to live on `Membership.applicationNote /
+workflow — which used to live on `OrgMembership.applicationNote /
 appliedAt / approvedAt / approvedBy` — was removed alongside this
 rule; those columns are gone (see `expert-lifecycle`).
 
@@ -497,10 +499,10 @@ rule; those columns are gone (see `expert-lifecycle`).
 
 Confusion recurs here because three layers share vocabulary, so this
 section records the model and the decision explicitly. The platform
-profiles (`ConsultantProfile`, `ConsulteeProfile`) are global, per-User
+profiles (`ConsultantProfile`, `LearnerProfile`) are global, per-User
 identities and are **not** mutually exclusive: one person can both
 deliver and consume on the platform, and each profile is unique per
-user. The workspace roles are the `MemberRole` enum on `Membership`,
+user. The workspace roles are the `OrgRole` enum on `OrgMembership`,
 and EXPERT/LEARNER are the two enum values that bridge a workspace
 membership to one of those global profiles; the operator roles (OWNER,
 MAINTAINER, BILLING_ADMIN, MANAGER, SUPPORT) carry no profile linkage
@@ -509,15 +511,15 @@ at all. The following table states what is allowed across those layers.
 | Setup                                                    | Allowed?                      | Why                                                                                                                                                                                                                                                                                                                                                                      |
 | -------------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | One user holds both profiles platform-wide               | Yes                           | Profiles are global and non-exclusive.                                                                                                                                                                                                                                                                                                                                   |
-| EXPERT in org A while LEARNER in org B                   | Yes                           | Each org gets its own Membership row with its own role and profile link; multi-org experts and learners are first-class (see the scenarios doc).                                                                                                                                                                                                                         |
+| EXPERT in org A while LEARNER in org B                   | Yes                           | Each org gets its own OrgMembership row with its own role and profile link; multi-org experts and learners are first-class (see the scenarios doc).                                                                                                                                                                                                                      |
 | EXPERT and LEARNER inside the same org                   | No — by decision (2026-06-07) | `@@unique([userId, organizationId])` allows one role per org, and the LEARNER↔EXPERT transition is blocked. Allowing a dual-side membership would make `ProgramAssignment` attribution ambiguous and open self-dealing (an expert consuming their own org's sponsored budget). The remediation is remove + re-invite, or a second org for genuinely separate capacities. |
 | Operator role plus sponsored consumption in the same org | No                            | Same single-role constraint; operators have no consumer profile linkage. An operator who needs sponsored sessions takes a LEARNER membership in a different org or books personally funded sessions.                                                                                                                                                                     |
 
-A fourth layer is easy to mistake for a gate on the three above, so it is worth stating plainly that it is not one. `UserRole` is a single nullable scalar on `User` holding one of CONSULTANT, CONSULTEE, ADMIN, STAFF or ORG_WORKSPACE, and it decides two things only: which dashboard a newly onboarded user lands on, and which back-office surfaces they reach through `lib/auth/backoffice-permissions.ts`. No code anywhere reads it when assigning a `MemberRole`. Identity on this platform is driven by which profiles exist, not by that field, which is why the dashboard switcher offers every facet a user holds rather than the single one `UserRole` names. A user whose `UserRole` is CONSULTANT can therefore hold a LEARNER membership without contradiction, and does so routinely.
+A fourth layer is easy to mistake for a gate on the three above, so it is worth stating plainly that it is not one. `PlatformRole` is a single nullable scalar on `User` holding one of CONSULTANT, LEARNER, ADMIN, STAFF or ORG_OPERATOR, and it decides two things only: which dashboard a newly onboarded user lands on, and which back-office surfaces they reach through `lib/auth/backoffice-permissions.ts`. No code anywhere reads it when assigning a `OrgRole`. Identity on this platform is driven by which profiles exist, not by that field, which is why the dashboard switcher offers every facet a user holds rather than the single one `PlatformRole` names. A user whose `PlatformRole` is CONSULTANT can therefore hold a LEARNER membership without contradiction, and does so routinely.
 
-Acquiring the two profiles is deliberately asymmetric, and the asymmetry is the safeguard rather than an inconsistency. Consuming is cheap to grant, so accepting a LEARNER invitation lazy-creates a `ConsulteeProfile` on the spot — the click is the user's own consenting action and the profile carries nothing that needs verifying. Delivering is not, so accepting an EXPERT invitation refuses to lazy-create a `ConsultantProfile` and fails with `NOT_A_CONSULTANT`; a consultant identity carries domain, rates, verification state and payout prerequisites that no invitation click can substitute for. The practical effect is that a consultant can become a learner in a single step, while a consultee becomes an expert only by building the delivering identity first.
+Acquiring the two profiles is deliberately asymmetric, and the asymmetry is the safeguard rather than an inconsistency. Consuming is cheap to grant, so accepting a LEARNER invitation lazy-creates a `LearnerProfile` on the spot — the click is the user's own consenting action and the profile carries nothing that needs verifying. Delivering is not, so accepting an EXPERT invitation refuses to lazy-create a `ConsultantProfile` and fails with `NOT_A_CONSULTANT`; a consultant identity carries domain, rates, verification state and payout prerequisites that no invitation click can substitute for. The practical effect is that a consultant can become a learner in a single step, while a consultee becomes an expert only by building the delivering identity first.
 
-One consequence of that openness needed its own guard. Because the two profiles are independent, a member can hold a `ConsultantProfile` with plans of their own while holding a LEARNER membership in a sponsoring organization, and nothing about that combination is blocked or should be. What must be blocked is the specific act it enables: booking one's own plan. The same-org EXPERT/LEARNER rule in the table above does not reach it, because that rule governs a single `Membership` row and this needs no EXPERT membership at all — only a consultee profile and a plan. Left unguarded, a sponsored member could book their own session against the organization's credit pool and route the sponsor's money into their own payout account. `revalidateInsideLock` in `lib/payments/checkout/revalidate.ts` therefore refuses any checkout where the plan's owning `ConsultantProfile` is the booking user's own, under the same distributed lock that enforces the ADR 18 panel and exclusivity checks, and for every funding path rather than only the sponsored ones.
+One consequence of that openness needed its own guard. Because the two profiles are independent, a member can hold a `ConsultantProfile` with plans of their own while holding a LEARNER membership in a sponsoring organization, and nothing about that combination is blocked or should be. What must be blocked is the specific act it enables: booking one's own plan. The same-org EXPERT/LEARNER rule in the table above does not reach it, because that rule governs a single `OrgMembership` row and this needs no EXPERT membership at all — only a consultee profile and a plan. Left unguarded, a sponsored member could book their own session against the organization's credit pool and route the sponsor's money into their own payout account. `revalidateInsideLock` in `lib/payments/checkout/revalidate.ts` therefore refuses any checkout where the plan's owning `ConsultantProfile` is the booking user's own, under the same distributed lock that enforces the ADR 18 panel and exclusivity checks, and for every funding path rather than only the sponsored ones.
 
 ### Who creates the identity: the who-is-acting rule
 
@@ -530,7 +532,7 @@ change into EXPERT through the members PATCH refuses with
 `NOT_A_CONSULTANT` when the person has no expert profile yet, because an
 org admin's click must never mint a platform identity for somebody else.
 Invitation accept is the user's own consenting click, so it lazy-creates
-the lightweight `ConsulteeProfile` for LEARNER (this is one of the
+the lightweight `LearnerProfile` for LEARNER (this is one of the
 sanctioned creation points named in `lib/auth.ts`) but still refuses
 EXPERT when no `ConsultantProfile` exists, because a consultant identity
 carries domain, rate, verification, and payout prerequisites that no
@@ -573,17 +575,17 @@ roles. The entry-point router at `app/dashboard/organization/[orgId]/page.tsx` c
 destination from the role. The table below reads one role per row and gives the
 page it lands on and the reason for that choice.
 
-| Role                                           | Lands on                                                                    | Why                                                                                                                                                                                                                                                                                                                                           |
-| ---------------------------------------------- | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `OWNER` / `MAINTAINER` / `MANAGER` / `SUPPORT` | `/home`                                                                     | Operator overview (analytics, members, billing).                                                                                                                                                                                                                                                                                              |
-| `LEARNER`                                      | `/my-program`                                                               | Per-cycle ProgramAssignment + utilization. The only in-org consumer surface for sponsored bookings.                                                                                                                                                                                                                                           |
-| `EXPERT`                                       | `/compensation`                                                             | Membership.payoutRecipient, the expert's own split and recent earnings on org-tagged payments. Since #1860 the split is only the card that applies to this expert, resolved by `resolveEffectiveRateCard` as their membership override, else the org default, else the platform default, and the page never lists the org's other rate cards. |
-| no membership                                  | personal dashboard fallback (`resolvePersonalDashboardHref` → `/dashboard`) | Stranger to this org — bounce out entirely.                                                                                                                                                                                                                                                                                                   |
+| Role                                           | Lands on                                                                    | Why                                                                                                                                                                                                                                                                                                                                              |
+| ---------------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `OWNER` / `MAINTAINER` / `MANAGER` / `SUPPORT` | `/home`                                                                     | Operator overview (analytics, members, billing).                                                                                                                                                                                                                                                                                                 |
+| `LEARNER`                                      | `/my-program`                                                               | Per-cycle ProgramAssignment + utilization. The only in-org consumer surface for sponsored bookings.                                                                                                                                                                                                                                              |
+| `EXPERT`                                       | `/compensation`                                                             | OrgMembership.payoutRecipient, the expert's own split and recent earnings on org-tagged payments. Since #1860 the split is only the card that applies to this expert, resolved by `resolveEffectiveRateCard` as their membership override, else the org default, else the platform default, and the page never lists the org's other rate cards. |
+| no membership                                  | personal dashboard fallback (`resolvePersonalDashboardHref` → `/dashboard`) | Stranger to this org — bounce out entirely.                                                                                                                                                                                                                                                                                                      |
 
 Both `/my-program` and `/compensation` are read-only in v1. A LEARNER
 cannot self-assign to a Program; an EXPERT cannot flip their own
-`payoutRecipient`. Mutations remain on operator pages. Membership also
-carries an `exclusiveEngagement` boolean (ADR 18) recording an
+`payoutRecipient`. Mutations remain on operator pages. OrgMembership also
+carries an `isExclusive` boolean (ADR 18) recording an
 org-declared exclusivity arrangement for internal consultants. This was
 an unenforced schema stub when it landed, but it is no longer: as of
 2026-07-11 checkout rejects a booking of the consultant's independent
@@ -629,6 +631,6 @@ membership looks like in each org status, and the
 [expert-lifecycle](../30-programs-and-lifecycle/03-expert-lifecycle.md) doc explains
 how the EXPERT role gets populated. The
 [sso-and-authentication](../20-iam-and-security/01-sso-and-authentication.md) doc
-covers `defaultRoleForAutoJoin` on `OrganizationSSOSettings`, and the
+covers `defaultPersonaForAutoJoin` on `OrganizationSSOSettings`, and the
 [API reference](../50-operations/01-api-reference.md)
 carries the exhaustive table of the audit actions each route emits.

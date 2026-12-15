@@ -39,8 +39,7 @@ export async function GET(
           userId: true,
           invoiceNumber: true,
           issuedAt: true,
-          supplyDate: true,
-          currency: true,
+          suppliedAt: true,
           sacCode: true,
           taxRateBps: true,
           taxableValuePaise: true,
@@ -63,7 +62,7 @@ export async function GET(
           // #1819 — a class seat's line names the sessions it bought.
           payment: {
             select: {
-              originalAmount: true,
+              originalAmountPaise: true,
               appointment: {
                 select: {
                   class: {
@@ -76,8 +75,8 @@ export async function GET(
                 },
               },
               appointmentParticipants: {
-                where: { sessionsPurchased: { not: null } },
-                select: { sessionsPurchased: true },
+                where: { sessionsSold: { isEmpty: false } },
+                select: { sessionsSold: true },
                 take: 1,
               },
             },
@@ -93,14 +92,13 @@ export async function GET(
       const data: ConsumerInvoicePdfData = {
         invoiceNumber: invoice.invoiceNumber,
         issuedAt: invoice.issuedAt,
-        supplyDate: invoice.supplyDate,
-        currency: invoice.currency,
+        supplyDate: invoice.suppliedAt,
         sacCode: invoice.sacCode,
         taxRateBps: invoice.taxRateBps,
         taxableValuePaise: invoice.taxableValuePaise,
         discountPaise: Math.max(
           0,
-          invoice.payment.originalAmount - invoice.taxableValuePaise,
+          invoice.payment.originalAmountPaise - invoice.taxableValuePaise,
         ),
         cgstPaise: invoice.cgstPaise,
         sgstPaise: invoice.sgstPaise,
@@ -137,13 +135,13 @@ type InvoicePaymentLine = {
   appointment: {
     class: { classPlan: { title: string; totalSessions: number } } | null;
   } | null;
-  appointmentParticipants: { sessionsPurchased: number | null }[];
+  appointmentParticipants: { sessionsSold: number[] }[];
 };
 
-/** "Yoga basics — Sessions 3–8 of 8"; null keeps the generic supply line. */
+/** "Yoga basics — Sessions 3–8 of 8", from the sessions the seat stores; null keeps the generic supply line. */
 function classLineDescription(payment: InvoicePaymentLine): string | null {
   const plan = payment.appointment?.class?.classPlan;
-  const bought = payment.appointmentParticipants[0]?.sessionsPurchased;
-  if (!plan || !bought) return null;
+  const bought = payment.appointmentParticipants[0]?.sessionsSold;
+  if (!plan || !bought?.length) return null;
   return `${plan.title} — ${sessionsBoughtLabel(bought, plan.totalSessions)}`;
 }

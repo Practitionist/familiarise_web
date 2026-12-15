@@ -48,14 +48,14 @@ flowchart TD
         Session
     end
     subgraph Profiles["Role Profiles"]
-        ConsultantProfile
-        ConsulteeProfile
+        ExpertProfile
+        LearnerProfile
         OrgWorkspaceProfile
     end
     subgraph Taxonomy["Domain Taxonomy"]
-        Domain
-        SubDomain
-        Tag
+        ExpertiseDomain
+        ExpertiseSubDomain
+        ExpertiseTag
         Topic
     end
     subgraph Background["Professional Background"]
@@ -66,13 +66,13 @@ flowchart TD
     end
     subgraph Plans["Service Plans"]
         ConsultationPlan
-        SubscriptionPlan
+        MentorshipPlan
         WebinarPlan
         ClassPlan
     end
     subgraph Bookings["Bookings"]
         Consultation
-        Subscription
+        Mentorship
         Webinar
         Class
         Trial
@@ -86,11 +86,10 @@ flowchart TD
     subgraph Docs["Documents"]
         AppointmentDocument
         PlanMaterial
-        ConsultantProfileVerification
+        ExpertProfileVerification
     end
     subgraph Collab["Collaboration"]
-        WebinarCollaborator
-        ClassCollaborator
+        Collaborator
     end
     subgraph Pay["Payments"]
         Payment
@@ -100,7 +99,7 @@ flowchart TD
         Invoice
     end
     subgraph Earn["Payouts & Earnings"]
-        ConsultantEarnings
+        ExpertEarnings
         Payout
         TDSRecord
     end
@@ -110,7 +109,7 @@ flowchart TD
     end
     subgraph Ent["Enterprise"]
         Organization
-        Membership
+        OrgMembership
         BillingAccount
         Contract
         Program
@@ -161,12 +160,12 @@ erDiagram
         string email
         string name
         string phone
-        UserRole role
+        PlatformRole role
         boolean emailVerified
         boolean onboardingCompleted
         string timezone
-        string consultantProfileId
-        string consulteeProfileId
+        string expertProfileId
+        string learnerProfileId
         string orgWorkspaceProfileId
     }
     Account {
@@ -237,32 +236,33 @@ erDiagram
 
 ## 3. User Role Profiles
 
-One `User` can hold multiple profile types. `ConsultantProfile` and `ConsulteeProfile` can co-exist on the same account.
+One `User` can hold multiple profile types. `ExpertProfile` and `LearnerProfile` can co-exist on the same account.
 
 ```mermaid
 erDiagram
     User {
         string id
-        UserRole role
-        string consultantProfileId
-        string consulteeProfileId
+        PlatformRole role
+        string expertProfileId
+        string learnerProfileId
         string staffProfileId
         string adminProfileId
         string orgWorkspaceProfileId
     }
-    ConsultantProfile {
+    ExpertProfile {
         string id
         string userId
         string domainId
         ScheduleType scheduleType
-        ConsultantVerificationStatus verificationStatus
+        ExpertVerificationStatus verificationStatus
         boolean isVerified
         float rating
         int totalRevenue
         int pendingRevenue
         boolean isIndependent
+        int maxActivePlanClients
     }
-    ConsulteeProfile {
+    LearnerProfile {
         string id
         string userId
         CareerStage careerStage
@@ -284,8 +284,8 @@ erDiagram
         string userId
     }
 
-    User ||--o| ConsultantProfile : "is consultant"
-    User ||--o| ConsulteeProfile : "is consultee"
+    User ||--o| ExpertProfile : "is consultant"
+    User ||--o| LearnerProfile : "is consultee"
     User ||--o| StaffProfile : "is staff"
     User ||--o| AdminProfile : "is admin"
     User ||--o| OrgWorkspaceProfile : "is org operator"
@@ -299,20 +299,20 @@ How consultants categorise their expertise and how plans are tagged.
 
 ```mermaid
 erDiagram
-    ConsultantProfile {
+    ExpertProfile {
         string id
         string domainId
     }
-    Domain {
+    ExpertiseDomain {
         string id
         string name
     }
-    SubDomain {
+    ExpertiseSubDomain {
         string id
         string name
         string domainId
     }
-    Tag {
+    ExpertiseTag {
         string id
         string name
         string domainId
@@ -321,26 +321,26 @@ erDiagram
         string id
         string name
     }
-    ConsultantReview {
+    ExpertReview {
         string id
-        string consultantProfileId
-        string consulteeProfileId
+        string expertProfileId
+        string learnerProfileId
         int rating
     }
 
-    Domain ||--|{ SubDomain : "has"
-    Domain ||--|{ Tag : "has"
-    ConsultantProfile }o--|| Domain : "primary domain"
-    ConsultantProfile }o--o{ SubDomain : "tagged"
-    ConsultantProfile }o--o{ Tag : "tagged"
-    ConsultantProfile ||--o{ ConsultantReview : "receives"
+    ExpertiseDomain ||--|{ ExpertiseSubDomain : "has"
+    ExpertiseDomain ||--|{ ExpertiseTag : "has"
+    ExpertProfile }o--|| ExpertiseDomain : "primary domain"
+    ExpertProfile }o--o{ ExpertiseSubDomain : "tagged"
+    ExpertProfile }o--o{ ExpertiseTag : "tagged"
+    ExpertProfile ||--o{ ExpertReview : "receives"
     Topic }o--o{ ConsultationPlan : "on plan"
-    Topic }o--o{ SubscriptionPlan : "on plan"
+    Topic }o--o{ MentorshipPlan : "on plan"
     Topic }o--o{ WebinarPlan : "on plan"
     Topic }o--o{ ClassPlan : "on plan"
 ```
 
-`ConsultantReview` is the public reputation rail and #1300 gave it companions that the diagram above omits for space: `ConsultantReviewRevision` (one append-only row per superseded version of a review's text) and the enums `ReviewTrack` (`ONE_TO_ONE` or `GROUP`), `RatingCause` (what a rater says drove a low score, shared with `AppointmentFeedback`) and `ReviewActor` (`AUTHOR` or `MODERATION`, who removed a review or its reply). Every staff act on a review or a private rating is a `ModerationAction` row, which since #1562 no longer needs a report behind it. The `ScoringSnapshot` model that #1542 added was dropped by #1566. The reference for all of them is [`docs/reviews/`](../reviews/README.md), and the column-by-column list is [`docs/reviews/06-schema-reference.md`](../reviews/06-schema-reference.md).
+`ExpertReview` is the public reputation rail and #1300 gave it companions that the diagram above omits for space: `ExpertReviewRevision` (one append-only row per superseded version of a review's text) and the enums `ReviewTrack` (`ONE_TO_ONE` or `GROUP`), `RatingCause` (what a rater says drove a low score, shared with `AppointmentFeedback`) and `ReviewActor` (`AUTHOR` or `MODERATION`, who removed a review or its reply). Every staff act on a review or a private rating is a `ModerationAction` row, which since #1562 no longer needs a report behind it. The `ScoringSnapshot` model that #1542 added was dropped by #1566. The reference for all of them is [`docs/reviews/`](../reviews/README.md), and the column-by-column list is [`docs/reviews/06-schema-reference.md`](../reviews/06-schema-reference.md).
 
 ---
 
@@ -383,12 +383,12 @@ erDiagram
     }
     Achievement {
         string id
-        string consultantProfileId
+        string expertProfileId
         AchievementType achievementType
         string title
         string url
     }
-    ConsultantProfile {
+    ExpertProfile {
         string id
         string userId
     }
@@ -396,21 +396,21 @@ erDiagram
     User ||--o{ WorkExperience : "career history"
     User ||--o{ Certification : "certifications"
     User ||--o{ Education : "education"
-    ConsultantProfile ||--o{ Achievement : "portfolio"
-    User ||--o| ConsultantProfile : "is consultant"
+    ExpertProfile ||--o{ Achievement : "portfolio"
+    User ||--o| ExpertProfile : "is consultant"
 ```
 
 ---
 
 ## 6. Service Plans
 
-Four plan types. All owned by `ConsultantProfile`, optionally also by `Organization`. Visibility controls marketplace exposure, and `archivedAt` withdraws a plan from sale without deleting the terms past bookings still resolve against.
+Four plan types. All owned by `ExpertProfile`, optionally also by `Organization`. Visibility controls marketplace exposure, and `archivedAt` withdraws a plan from sale without deleting the terms past bookings still resolve against.
 
 All four carry the same buyer-facing content shape — `subtitle`, `targetAudience`, `whatsIncluded`, `imageUrl`, `slug`, a `PlanLevel` `level`, and a polymorphic `PlanFaq` child list. See [ADR 24](../enterprise/70-design-decisions/24-offering-content-model.md).
 
 ```mermaid
 erDiagram
-    ConsultantProfile {
+    ExpertProfile {
         string id
     }
     Organization {
@@ -418,46 +418,46 @@ erDiagram
     }
     ConsultationPlan {
         string id
-        string consultantProfileId
+        string expertProfileId
         string organizationId
         string title
         string subtitle
         string[] targetAudience
         string[] whatsIncluded
-        int price
+        int pricePaise
         float durationInHours
         PlanLevel level
         OrgPlanVisibility visibility
         datetime archivedAt
     }
-    SubscriptionPlan {
+    MentorshipPlan {
         string id
-        string consultantProfileId
+        string expertProfileId
         string organizationId
         string title
         string subtitle
         string[] targetAudience
         string[] whatsIncluded
-        int price
+        int pricePaise
         int sessionsPerWeek
         int durationInMonths
         int totalSessions
         boolean trialEnabled
         int trialDurationMinutes
-        int trialPriceInPaise
+        int trialPricePaise
         PlanLevel level
         OrgPlanVisibility visibility
         datetime archivedAt
     }
     WebinarPlan {
         string id
-        string consultantProfileId
+        string expertProfileId
         string organizationId
         string title
         string subtitle
         string[] targetAudience
         string[] whatsIncluded
-        int price
+        int pricePaise
         int maxParticipants
         float durationInHours
         boolean certificateProvided
@@ -467,13 +467,13 @@ erDiagram
     }
     ClassPlan {
         string id
-        string consultantProfileId
+        string expertProfileId
         string organizationId
         string title
         string subtitle
         string[] targetAudience
         string[] whatsIncluded
-        int price
+        int pricePaise
         int sessionsPerWeek
         int durationInMonths
         int totalSessions
@@ -486,17 +486,16 @@ erDiagram
     PlanMaterial {
         string id
         string consultationPlanId
-        string subscriptionPlanId
+        string mentorshipPlanId
         string webinarPlanId
         string classPlanId
         string fileName
-        string fileUrl
         int order
     }
     PlanFaq {
         string id
         string consultationPlanId
-        string subscriptionPlanId
+        string mentorshipPlanId
         string webinarPlanId
         string classPlanId
         string question
@@ -504,20 +503,20 @@ erDiagram
         int order
     }
 
-    ConsultantProfile ||--o{ ConsultationPlan : "offers"
-    ConsultantProfile ||--o{ SubscriptionPlan : "offers"
-    ConsultantProfile ||--o{ WebinarPlan : "offers"
-    ConsultantProfile ||--o{ ClassPlan : "offers"
+    ExpertProfile ||--o{ ConsultationPlan : "offers"
+    ExpertProfile ||--o{ MentorshipPlan : "offers"
+    ExpertProfile ||--o{ WebinarPlan : "offers"
+    ExpertProfile ||--o{ ClassPlan : "offers"
     Organization ||--o{ ConsultationPlan : "owns (optional)"
-    Organization ||--o{ SubscriptionPlan : "owns (optional)"
+    Organization ||--o{ MentorshipPlan : "owns (optional)"
     Organization ||--o{ WebinarPlan : "owns (optional)"
     Organization ||--o{ ClassPlan : "owns (optional)"
     ConsultationPlan ||--o{ PlanMaterial : "materials"
-    SubscriptionPlan ||--o{ PlanMaterial : "materials"
+    MentorshipPlan ||--o{ PlanMaterial : "materials"
     WebinarPlan ||--o{ PlanMaterial : "materials"
     ClassPlan ||--o{ PlanMaterial : "materials"
     ConsultationPlan ||--o{ PlanFaq : "faqs"
-    SubscriptionPlan ||--o{ PlanFaq : "faqs"
+    MentorshipPlan ||--o{ PlanFaq : "faqs"
     WebinarPlan ||--o{ PlanFaq : "faqs"
     ClassPlan ||--o{ PlanFaq : "faqs"
 ```
@@ -532,16 +531,16 @@ The two tables are deliberately kept separate rather than collapsed into one pol
 
 ```mermaid
 erDiagram
-    SubscriptionPlan {
+    MentorshipPlan {
         string id
         string title
         int sessionsPerWeek
         int durationInMonths
         int totalSessions
     }
-    SubscriptionContent {
+    MentorshipContent {
         string id
-        string subscriptionPlanId
+        string mentorshipPlanId
         string title
         string sectionLabel
         string[] outcomes
@@ -569,7 +568,7 @@ erDiagram
         float hoursAllotted
     }
 
-    SubscriptionPlan ||--o{ SubscriptionContent : "session outline"
+    MentorshipPlan ||--o{ MentorshipContent : "session outline"
     ClassPlan ||--o{ ClassContent : "session outline"
 ```
 
@@ -581,12 +580,12 @@ How consultant availability windows become booked appointment slots.
 
 ```mermaid
 erDiagram
-    ConsultantProfile {
+    ExpertProfile {
         string id
     }
     AvailabilityWindowWeekly {
         string id
-        string consultantProfileId
+        string expertProfileId
         DayOfWeek startDay
         int startTimeUtc
         DayOfWeek endDay
@@ -595,7 +594,7 @@ erDiagram
     }
     AvailabilityWindowCustom {
         string id
-        string consultantProfileId
+        string expertProfileId
         datetime startsAt
         datetime endsAt
     }
@@ -612,7 +611,7 @@ erDiagram
         string id
         string slotOfAppointmentId
         string streamCallId
-        Platform platform
+        MeetingProvider platform
         boolean isRecording
         datetime endedAt
         string endedReason
@@ -630,8 +629,8 @@ erDiagram
         datetime transferredAt
     }
 
-    ConsultantProfile ||--o{ AvailabilityWindowWeekly : "weekly windows"
-    ConsultantProfile ||--o{ AvailabilityWindowCustom : "custom windows"
+    ExpertProfile ||--o{ AvailabilityWindowWeekly : "weekly windows"
+    ExpertProfile ||--o{ AvailabilityWindowCustom : "custom windows"
     AppointmentOccurrence ||--o| Meeting : "live session"
     Meeting ||--o{ Recording : "recordings"
 ```
@@ -646,13 +645,13 @@ The request-to-approval-to-payment state machine for 1-on-1 services.
 
 ```mermaid
 erDiagram
-    ConsulteeProfile {
+    LearnerProfile {
         string id
     }
     ConsultationPlan {
         string id
-        string consultantProfileId
-        int price
+        string expertProfileId
+        int pricePaise
     }
     Consultation {
         string id
@@ -660,22 +659,24 @@ erDiagram
         string requestedById
         AppointmentStatus status
         BookingSource bookingSource
+        bigint agreedPricePaise
+        string requestFingerprint
         string pendingPaymentUrl
         CancellationReason cancellationReason
         datetime cancelledAt
     }
-    SubscriptionPlan {
+    MentorshipPlan {
         string id
-        string consultantProfileId
-        int price
+        string expertProfileId
+        int pricePaise
         boolean trialEnabled
-        int trialPriceInPaise
+        int trialPricePaise
         int sessionsPerWeek
         int durationInMonths
     }
-    Subscription {
+    Mentorship {
         string id
-        string subscriptionPlanId
+        string mentorshipPlanId
         string requestedById
         AppointmentStatus status
         BookingSource bookingSource
@@ -685,19 +686,20 @@ erDiagram
     }
     Trial {
         string id
-        string consulteeProfileId
-        string consultantProfileId
-        string subscriptionPlanId
+        string learnerProfileId
+        string expertProfileId
+        string mentorshipPlanId
         string appointmentId
-        string convertedToSubscriptionId
+        string convertedToMentorshipId
         string organizationId
         string pendingPaymentUrl
         string paymentId
+        bigint agreedPricePaise
         TrialStatus status
     }
     PlatformPricingConfig {
         string id
-        int minTrialPriceInPaise
+        int minTrialPricePaise
     }
     PlatformVideoConfig {
         string id
@@ -706,14 +708,16 @@ erDiagram
         string screenshareTargetResolution
     }
 
-    ConsulteeProfile ||--o{ Consultation : "requests"
+    LearnerProfile ||--o{ Consultation : "requests"
     ConsultationPlan ||--o{ Consultation : "booked under"
-    ConsulteeProfile ||--o{ Subscription : "requests"
-    SubscriptionPlan ||--o{ Subscription : "booked under"
-    ConsulteeProfile ||--o{ Trial : "trial"
-    SubscriptionPlan ||--o{ Trial : "trialled"
-    Trial ||--o| Subscription : "converts to"
+    LearnerProfile ||--o{ Mentorship : "requests"
+    MentorshipPlan ||--o{ Mentorship : "booked under"
+    LearnerProfile ||--o{ Trial : "trial"
+    MentorshipPlan ||--o{ Trial : "trialled"
+    Trial ||--o| Mentorship : "converts to"
 ```
+
+`Consultation.agreedPricePaise` and `Trial.agreedPricePaise` hold the price (paise, `BigInt`) the request was made at. They are nullable: a null row predates the column and reads the plan. The sidecar CHECKs `consultation_agreed_price_valid` and `trial_agreed_price_valid` in `prisma/sql/check-constraints.sql` require a price of at least 0 when set. The length is not stored; it is read from the session the booking holds. The rules and readers are in [Booking schema reference](../booking/21-schema-reference.md).
 
 ---
 
@@ -725,39 +729,60 @@ Group sessions. Many consultees share one Appointment row (many-to-one booking).
 erDiagram
     WebinarPlan {
         string id
-        string consultantProfileId
-        int price
+        string expertProfileId
+        int pricePaise
         int maxParticipants
         boolean certificateProvided
+        boolean waitlistEnabled
+        int waitlistMax
     }
     Webinar {
         string id
         string webinarPlanId
-        WebinarStatus status
+        ScheduledEventStatus status
         string feedbackSummary
     }
     ClassPlan {
         string id
-        string consultantProfileId
-        int price
+        string expertProfileId
+        int pricePaise
         int maxParticipants
         int totalSessions
         boolean certificateProvided
+        boolean waitlistEnabled
+        int waitlistMax
     }
-    Class {
+    ClassBatch {
         string id
         string classPlanId
-        ClassStatus status
+        ScheduledEventStatus status
         datetime schedulingPeriodStartsAt
         datetime schedulingPeriodEndsAt
     }
     WebinarPlan ||--o{ Webinar : "schedules instances"
-    ClassPlan ||--o{ Class : "runs cohorts"
+    ClassPlan ||--o{ ClassBatch : "runs cohorts"
 ```
 
 `Webinar.maxParticipants` and `Class.maxParticipants` are nullable per-instance
 capacity overrides; null inherits the plan's value. See
 [the capacity section of the booking docs](../booking/02-event-types-and-validation.md).
+
+`WebinarPlan.waitlistEnabled` (default true) and `waitlistMax` (null means the
+200-seat ceiling; the sidecar CHECKs `webinar_plan_waitlist_max_min` and
+`class_plan_waitlist_max_min` require at least 1, and Zod caps it at 200) switch
+the notify-me list on or off per plan, on `ClassPlan` too.
+
+`AppointmentWaitlist` holds one notify-only row per learner per sold-out event
+(`@@unique([appointmentId, userId])`, so a learner is on an event's list once).
+Its columns are `appointmentId` and `userId` (both `onDelete: Cascade`, which
+never fires because users are scrubbed, not deleted), `planKind` (`WEBINAR` or
+`CLASS`, sidecar CHECK `appointment_waitlist_plan_kind_chk`), `planId`, `status`
+(the existing `BackupInterestStatus`: `WAITING`, `NOTIFIED`, `BOOKED`,
+`EXPIRED`), `createdAt`, `updatedAt`, `notifiedAt` and `bookedAt`. The sidecar
+CHECKs `appointment_waitlist_notified_at_chk` and
+`appointment_waitlist_booked_at_chk` require the timestamp that matches
+`NOTIFIED` and `BOOKED`. Nothing is reserved by a row. See
+[the event seat waitlist decision](../decisions/2026-11-07-event-seat-waitlist.md).
 
 ---
 
@@ -771,7 +796,7 @@ erDiagram
         string id
         AppointmentsType appointmentType
         string consultationId
-        string subscriptionId
+        string mentorshipId
         string webinarId
         string classId
         string organizationId
@@ -780,17 +805,17 @@ erDiagram
         string id
         AppointmentStatus status
     }
-    Subscription {
+    Mentorship {
         string id
         AppointmentStatus status
     }
     Webinar {
         string id
-        WebinarStatus status
+        ScheduledEventStatus status
     }
     Class {
         string id
-        ClassStatus status
+        ScheduledEventStatus status
     }
     Trial {
         string id
@@ -820,7 +845,7 @@ erDiagram
     }
 
     Consultation ||--o| Appointment : "1-to-1"
-    Subscription ||--o{ Appointment : "1-to-many sessions"
+    Mentorship ||--o{ Appointment : "1-to-many sessions"
     Webinar ||--o| Appointment : "shared by all registrants"
     Class ||--o{ Appointment : "one per session"
     Trial ||--o| Appointment : "free session"
@@ -845,7 +870,7 @@ erDiagram
         string id
         string slotOfAppointmentId
         string streamCallId
-        Platform platform
+        MeetingProvider platform
         boolean isRecording
         string recordingStartedBy
         datetime recordingStartedAt
@@ -902,13 +927,13 @@ erDiagram
         datetime reviewedAt
         datetime deletedAt
     }
-    ConsultantProfile {
+    ExpertProfile {
         string id
-        ConsultantVerificationStatus verificationStatus
+        ExpertVerificationStatus verificationStatus
     }
-    ConsultantProfileVerification {
+    ExpertProfileVerification {
         string id
-        string consultantProfileId
+        string expertProfileId
         ProfileVerificationStatus status
         datetime submittedAt
         datetime reviewedAt
@@ -920,7 +945,6 @@ erDiagram
         string id
         string verificationId
         string fileName
-        string fileUrl
         boolean isValid
         string staffFeedback
         string description
@@ -928,54 +952,54 @@ erDiagram
 
     Appointment ||--o{ AppointmentDocument : "session docs"
     AppointmentDocument ||--o{ AppointmentDocument : "threadVersions / responseToDocument"
-    ConsultantProfile ||--o{ ConsultantProfileVerification : "verification submissions"
-    ConsultantProfileVerification ||--o{ ProfileVerificationDocument : "supporting docs"
+    ExpertProfile ||--o{ ExpertProfileVerification : "verification submissions"
+    ExpertProfileVerification ||--o{ ProfileVerificationDocument : "supporting docs"
 ```
 
 ---
 
 ## 14. Collaboration System
 
-Co-hosts, TAs, and guest speakers with revenue-share splits on Webinar and Class plans.
+Co-presenters and crew with revenue shares on webinar and class plans. One `Collaborator` row is one period of one expert on one plan's team: exactly one of `webinarPlanId` and `classPlanId` is set, and an expert may hold many ended rows on a plan and one live one. The rules Prisma cannot express (the partial unique indexes, the transition and caps triggers) are listed in [the collaborators schema page](../collaborators/01-database-schema.md).
 
 ```mermaid
 erDiagram
-    ConsultantProfile {
+    ExpertProfile {
+        string id
+    }
+    User {
         string id
     }
     WebinarPlan {
         string id
-        string consultantProfileId
-    }
-    WebinarCollaborator {
-        string id
-        string consultantProfileId
-        string webinarPlanId
-        string invitedById
-        WebinarCollaboratorRole role
-        float revenueSharePercentage
-        CollaboratorStatus status
-        datetime respondedAt
+        string expertProfileId
     }
     ClassPlan {
         string id
-        string consultantProfileId
+        string expertProfileId
     }
-    ClassCollaborator {
+    Collaborator {
         string id
-        string consultantProfileId
+        string expertProfileId
+        CollaboratorType collaboratorType
+        string webinarPlanId
         string classPlanId
-        string invitedById
-        ClassCollaboratorRole role
-        float revenueSharePercentage
+        CollaboratorRole role
+        CollaboratorTier tier
+        int revenueShareBps
         CollaboratorStatus status
+        string invitedById
+        datetime acceptedAt
+        datetime endedAt
+        string endedByUserId
         datetime respondedAt
     }
 
-    WebinarPlan ||--o{ WebinarCollaborator : "has collaborators"
-    ConsultantProfile ||--o{ WebinarCollaborator : "collaborates on"
-    ClassPlan ||--o{ ClassCollaborator : "has collaborators"
-    ConsultantProfile ||--o{ ClassCollaborator : "collaborates on"
+    WebinarPlan ||--o{ Collaborator : "has collaborators"
+    ClassPlan ||--o{ Collaborator : "has collaborators"
+    ExpertProfile ||--o{ Collaborator : "collaborates on"
+    ExpertProfile ||--o{ Collaborator : "invited"
+    User ||--o{ Collaborator : "ended"
 ```
 
 ---
@@ -1001,8 +1025,6 @@ erDiagram
         int taxAmount
         boolean isInternational
         string buyerCountry
-        string displayCurrencyAtCheckout
-        float exchangeRateAtCheckout
     }
     PaymentLeg {
         string id
@@ -1018,14 +1040,13 @@ erDiagram
         int amount
         PaymentGateway paymentGateway
         string refundId
-        float exchangeRateAtRefund
     }
     Dispute {
         string id
         string paymentId
         DisputeStatus status
         int amount
-        datetime dueBy
+        datetime dueAt
         string disputeId
     }
     Invoice {
@@ -1049,7 +1070,8 @@ erDiagram
         string id
         string code
         DiscountType discountType
-        int discountValue
+        int percentBps
+        bigint amountPaise
         boolean isActive
         int currentUses
         int maxUses
@@ -1128,16 +1150,16 @@ Earnings lifecycle from payment → hold → payout → TDS deduction → bank t
 
 ```mermaid
 erDiagram
-    ConsultantProfile {
+    ExpertProfile {
         string id
         ResidencyStatus residencyStatus
         float tdsRate
         MsmeStatus msmeStatus
         PayoutArrangement payoutArrangement
     }
-    ConsultantEarnings {
+    ExpertEarnings {
         string id
-        string consultantProfileId
+        string expertProfileId
         string paymentId
         string payoutId
         int grossAmount
@@ -1147,12 +1169,12 @@ erDiagram
         EarningRole role
         float sharePercentage
         EarningStatus status
-        datetime holdUntil
+        datetime holdUntilAt
         datetime paidAt
     }
     Payout {
         string id
-        string consultantProfileId
+        string expertProfileId
         PayoutStatus status
         PayoutMethod method
         int amount
@@ -1162,58 +1184,81 @@ erDiagram
         string tdsFinancialYear
         string batchId
         datetime processedAt
+        GatewayPayoutStatus gatewayStatus
+        datetime gatewayStatusAt
+    }
+    ExpertEarningsReversal {
+        string id
+        string expertEarningsId
+        bigint amountPaise
+        bigint refundedTotalPaise
+        EarningStatus fromStatus
+        string payoutId
+        EarningReversalCause cause
+        string refundId
+        string disputeId
+        datetime createdAt
     }
     PayoutAccount {
         string id
-        string consultantProfileId
+        string expertProfileId
         PayoutAccountType accountType
         boolean isVerified
         boolean isDefault
         string razorpayContactId
         string razorpayFundAccId
     }
-    ConsultantTaxInfo {
+    ExpertTaxInfo {
         string id
-        string consultantProfileId
-        boolean panVerified
+        string expertProfileId
+        boolean isPanVerified
         string gstin
-        boolean gstinVerified
+        boolean isGstinVerified
         boolean isIndianResident
-        string lutNumber
-        datetime lutValidUntil
     }
     TDSRecord {
         string id
-        string consultantProfileId
+        string expertProfileId
         string payoutId
         string financialYear
         int quarter
         int tdsDeducted
         float tdsRate
-        boolean reportedInForm26Q
+        boolean isReportedInForm26Q
         datetime form26QFilingDate
     }
     TdsAdjustment {
         string id
-        string consultantProfileId
+        string expertProfileId
         string tdsRecordId
         string payoutId
         string refundId
         string financialYear
         int quarter
         int amountPaise
-        boolean reportedInForm26Q
+        boolean isReportedInForm26Q
     }
 
-    ConsultantProfile ||--o{ ConsultantEarnings : "earns"
-    ConsultantProfile ||--o{ Payout : "batch payouts"
-    ConsultantProfile ||--o{ PayoutAccount : "bank accounts"
-    ConsultantProfile ||--o| ConsultantTaxInfo : "tax info"
-    ConsultantProfile ||--o{ TDSRecord : "TDS records"
-    ConsultantProfile ||--o{ TdsAdjustment : "TDS reversals (refund)"
-    Payout ||--o{ ConsultantEarnings : "batches"
+    ExpertProfile ||--o{ ExpertEarnings : "earns"
+    ExpertProfile ||--o{ Payout : "batch payouts"
+    ExpertProfile ||--o{ PayoutAccount : "bank accounts"
+    ExpertProfile ||--o| ExpertTaxInfo : "tax info"
+    ExpertProfile ||--o{ TDSRecord : "TDS records"
+    ExpertProfile ||--o{ TdsAdjustment : "TDS reversals (refund)"
+    Payout ||--o{ ExpertEarnings : "batches"
     Payout ||--o{ TDSRecord : "triggers TDS"
+    ExpertEarnings ||--o{ ExpertEarningsReversal : "each reversal"
+    Payout |o--o{ ExpertEarningsReversal : "the payout the earning was in when it was reversed"
 ```
+
+> **Earning reversals.** `ExpertEarningsReversal` is append-only: one row per change to an
+> earning's `refundedSharePaise`, carrying the earning's total after it, the status the change
+> pinned and the `Refund` or `Dispute` behind it. `fromStatus = PAID` is what says the money had
+> been paid: a reversal may name no payout, and a BATCHED earning names its payout before any money
+> is sent. When the
+> rows' amounts sum to less than `refundedSharePaise`, the difference was changed with no row. `gatewayStatus` on
+> `ExpertPayout` and `OrganizationPayout` is RazorpayX's own last status, stored only forward
+> (see `docs/finance/40-payouts/04-razorpayx.md`).
 
 > **#778 §D refund-tax reversals.** `TdsAdjustment` posts a negative line in the
 > revised 26Q/27Q when previously-withheld TDS is reversed on refund.
@@ -1224,7 +1269,7 @@ erDiagram
 
 ## 18. Enterprise Core — Org & Membership
 
-An Organization can sponsor employees (`canSponsor`) and/or host consultants (`canHost`). `Membership` is the only membership table.
+An Organization can sponsor employees (`canSponsor`) and/or host consultants (`canHost`). `OrgMembership` is the only membership table.
 
 ```mermaid
 erDiagram
@@ -1245,17 +1290,17 @@ erDiagram
         int paymentTermsDays
         string parentId
     }
-    Membership {
+    OrgMembership {
         string id
         string userId
         string organizationId
-        string consulteeProfileId
-        string consultantProfileId
-        MemberRole role
+        string learnerProfileId
+        string expertProfileId
+        OrgRole role
         MemberStatus status
         PayoutRecipient payoutRecipient
         string rateCardOverrideId
-        boolean exclusiveEngagement
+        boolean isExclusive
         string departmentLabel
     }
     Invitation {
@@ -1271,7 +1316,7 @@ erDiagram
         string id
         string organizationId
         boolean enforceSSO
-        MemberRole defaultRoleForAutoJoin
+        OrgRole defaultPersonaForAutoJoin
         int version
     }
     OrgDomainClaim {
@@ -1286,16 +1331,16 @@ erDiagram
         string organizationId
         OrgAuditCategory category
         string action
-        string actorMembershipId
+        string actorOrgMembershipId
     }
 
-    Organization ||--o{ Membership : "typed members"
+    Organization ||--o{ OrgMembership : "typed members"
     Organization ||--o{ Invitation : "pending invites"
     Organization ||--o| OrganizationSSOSettings : "SSO"
     Organization ||--o{ OrgDomainClaim : "domain claims"
     Organization ||--o{ OrgAuditLog : "audit trail"
     Organization ||--o{ OrgInvoiceCounter : "fiscal-year seq"
-    User ||--o{ Membership : "member of orgs"
+    User ||--o{ OrgMembership : "member of orgs"
 ```
 
 ### 18.1 New 2026-05-15 fields on `Organization`
@@ -1305,15 +1350,11 @@ India-statutory gaps:
 
 | Field                        | Type                        | Purpose                                                                                                                           |
 | ---------------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `billingContactName`         | `String?`                   | Named human at the org for invoice/PO correspondence.                                                                             |
-| `billingContactEmail`        | `String? @db.VarChar(255)`  | Used by Novu `ORG_INVOICE_*` workflows when present; falls back to OWNER membership email.                                        |
-| `billingContactPhone`        | `String? @db.VarChar(32)`   | Optional.                                                                                                                         |
-| `supportContactName`         | `String?`                   | Surfaced on order-confirmation emails for the org's members.                                                                      |
 | `supportContactEmail`        | `String? @db.VarChar(255)`  | Routed via Novu when set.                                                                                                         |
 | `escalationContactEmail`     | `String? @db.VarChar(255)`  | Used by SLA-breach alerts only.                                                                                                   |
 | `invoiceNumberPrefix`        | `String?`                   | Per-org override for the human-readable invoice prefix. Null → slug-derived. Used by `lib/payments/billing/invoice-numbering.ts`. |
-| `msmeStatus`                 | `MsmeStatus @default(NONE)` | Mirrors `ConsultantProfile.msmeStatus`. Drives the 15/45-day deadline at org-payout creation.                                     |
-| `msmeWrittenAgreementOnFile` | `Boolean @default(false)`   | Mirrors `ConsultantProfile.writtenAgreementWithFamiliarise`.                                                                      |
+| `msmeStatus`                 | `MsmeStatus @default(NONE)` | Mirrors `ExpertProfile.msmeStatus`. Drives the 15/45-day deadline at org-payout creation.                                         |
+| `msmeWrittenAgreementOnFile` | `Boolean @default(false)`   | Mirrors `ExpertProfile.writtenAgreementWithFamiliarise`.                                                                          |
 
 ---
 
@@ -1342,8 +1383,8 @@ erDiagram
         string id
         string ownerOrgId
         FundingSource fundingSource
-        int walletBalance
-        int creditLimit
+        int walletBalancePaise
+        int creditLimitPaise
         int minBalancePaise
         datetime autoTopUpLastFiredAt
         string billingEmail
@@ -1382,7 +1423,7 @@ erDiagram
         int activeSeatCount
         datetime currentCycleStart
         datetime currentCycleEnd
-        datetime nextInvoiceDate
+        datetime nextInvoiceAt
     }
     RateCard {
         string id
@@ -1390,7 +1431,7 @@ erDiagram
         string ownerContractId
         int platformBps
         int orgBps
-        int consultantBps
+        int expertBps
         datetime effectiveFrom
         datetime effectiveTo
     }
@@ -1403,10 +1444,10 @@ erDiagram
         datetime configLockedAt
         datetime archivedAt
     }
-    ProgramConsultantAllowlist {
+    ProgramExpertAllowlist {
         string id
         string programId
-        string consultantProfileId
+        string expertProfileId
     }
     LicensedSeatConfig {
         string programId
@@ -1431,7 +1472,7 @@ erDiagram
     ProgramAssignment {
         string id
         string programId
-        string membershipId
+        string orgMembershipId
         AssignmentStatus status
         datetime periodStart
         datetime periodEnd
@@ -1481,7 +1522,7 @@ erDiagram
     BookingUtilization ||--o{ OverageEvent : "one per over-cap batch"
     OverageEvent ||--o| InvoiceLineItem : "CHARGE_ORG line"
     OverageEvent ||--o| Payment : "CHARGE_MEMBER side-payment"
-    Membership ||--o{ ProgramAssignment : "assigned to program"
+    OrgMembership ||--o{ ProgramAssignment : "assigned to program"
 ```
 
 ---
@@ -1550,7 +1591,7 @@ erDiagram
         string orgPayoutId
         int orgSharePaise
         int platformFeePaise
-        int consultantSharePaise
+        int expertSharePaise
         EarningStatus status
     }
     OrganizationPayout {
@@ -1610,7 +1651,7 @@ erDiagram
 > `LedgerEntry` journal is the source of truth; account balances are
 > aggregated from it, never stored.
 > `UsageLedgerEntry` (non-cash engagement counts) stays separate.
-> `BillingAccount.walletBalance` is retained only as a denormalized cache for the
+> `BillingAccount.walletBalancePaise` is retained only as a denormalized cache for the
 > atomic-debit guard, asserted equal to the WALLET account balance nightly.
 
 ```mermaid
@@ -1618,17 +1659,16 @@ erDiagram
     UsageLedgerEntry {
         string id
         string programAssignmentId
-        string membershipId
+        string orgMembershipId
         string paymentId
         int engagementsConsumed
-        int minutesConsumed
         int priceAtBookingPaise
         boolean wasOverage
     }
     LedgerAccount {
         string id
         string organizationId
-        string consultantProfileId
+        string expertProfileId
         LedgerAccountKind kind
         Currency currency
     }
@@ -1700,6 +1740,8 @@ erDiagram
 
 ```
 
+A case's `SupportCaseEvent` rows restrict the case's delete (`onDelete: Restrict`), so the audit trail cannot cascade away with its case; a requester whose cases have events is erased through the scrub path.
+
 Canonical case evidence, decisions, recommendations, holds, private attachments and the reference counter are documented in [the support schema](../support/11-schema-and-invariants.md). Private session ratings are documented in [feedback](../feedback/03-schema-reference.md).
 
 ---
@@ -1709,6 +1751,8 @@ Canonical case evidence, decisions, recommendations, holds, private attachments 
 Staff-operated content moderation with aggregated report counts and typed enforcement actions.
 
 A report points at the content it is about, and which pointer is set depends on the report type. A `REVIEW` report carries `reviewId`, and a `MESSAGE` report carries `streamMessageId` together with the `streamChannelCid` of the conversation it came from (#1270). Those two columns are what `CONTENT_REMOVED` deletes on Stream, and they are also the key that `POST /api/report` aggregates duplicate reports on, so two complaints about two different messages from the same author no longer collapse into one row. Both are nullable, because a report about a profile or a document has neither.
+
+`ModerationAction.report` is `onDelete: Restrict`: a report with actions cannot be deleted, so the enforcement history outlives the account of either party, whose erasure takes the scrub path instead.
 
 `ModerationAction.sideEffects` holds the post-hoc record of what each enforcement step actually did — sessions revoked, appointments cancelled, refunds issued, and the per-step outcome of the Stream write. It is read by the moderation queue, so a ban whose Stream revocation failed is visible as such, and by the retry sweep, which treats `stream: "failed"` as its work queue and stamps `stream: "gave_up"` once a row is past its retry budget.
 
@@ -1793,7 +1837,7 @@ erDiagram
         string id
         string hrisConfigId
         string organizationId
-        string membershipId
+        string orgMembershipId
         string externalEmployeeId
         string externalEmail
         datetime syncedAt
@@ -1835,91 +1879,93 @@ erDiagram
 
 Every enum in the schema and its values.
 
-| Enum                           | Values                                                                                                                                                                     |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `UserRole`                     | CONSULTANT, CONSULTEE, ADMIN, STAFF, ORG_WORKSPACE                                                                                                                         |
-| `MemberRole`                   | OWNER, MAINTAINER, MANAGER, EXPERT, LEARNER, SUPPORT                                                                                                                       |
-| `MemberStatus`                 | PENDING, ACTIVE, SUSPENDED, REMOVED                                                                                                                                        |
-| `OrgStatus`                    | PENDING_VERIFICATION, ACTIVE, SUSPENDED, DEACTIVATED                                                                                                                       |
-| `OrgSizeBucket`                | SMALL_1_50, MEDIUM_51_200, LARGE_201_1000, ENTERPRISE_1000_PLUS                                                                                                            |
-| `OrgAuditCategory`             | MEMBER, CONTRACT, PROGRAM, WALLET, INVOICE, PAYOUT, SETTINGS, CONSENT, CATALOG, SYSTEM                                                                                     |
-| `DataRegion`                   | IN, US, EU                                                                                                                                                                 |
-| `Currency`                     | INR, USD, EUR, GBP                                                                                                                                                         |
-| `GstRegStatus`                 | REGULAR, COMPOSITION, UNREGISTERED                                                                                                                                         |
-| `FundingSource`                | PERSONAL, LICENSE, WALLET, INVOICE                                                                                                                                         |
-| `WalletReason`                 | TOPUP, BOOKING, REFUND, ADJUSTMENT                                                                                                                                         |
-| `WalletTopUpStatus`            | PENDING, CONFIRMED, FAILED                                                                                                                                                 |
-| `LedgerAccountKind`            | CASH, WALLET, PLATFORM_FEE, PLATFORM_PROMO, DISCOUNT, CONSULTANT_PAYABLE, ORG_PAYABLE, ORG_RECEIVABLE, CONSULTANT_RECEIVABLE, TDS_PAYABLE, GST_PAYABLE, UNAPPLIED_RECEIPTS |
-| `LedgerDirection`              | DEBIT, CREDIT                                                                                                                                                              |
-| `LedgerTransactionKind`        | BOOKING, TOPUP, TOPUP_REFUND, INVOICE_ISSUED, INVOICE_PAID, PAYOUT, ORG_PAYOUT, REFUND, OVERAGE_MEMBER, GRANT, UNAPPLIED_RECEIPT                                           |
-| `ContractStatus`               | DRAFT, ACTIVE, EXPIRED, TERMINATED                                                                                                                                         |
-| `ContractSupersessionReason`   | AMENDMENT, RENEWAL, TERMINATION_REPLACEMENT                                                                                                                                |
-| `BillingCycle`                 | MONTHLY, QUARTERLY, ANNUAL                                                                                                                                                 |
-| `SubscriptionModel`            | PER_SEAT, FLAT_FEE                                                                                                                                                         |
-| `ProgramType`                  | LICENSED_SEAT, CREDIT_POOL                                                                                                                                                 |
-| `ProgramStatus`                | ACTIVE, PAUSED, EXPIRED, CANCELLED                                                                                                                                         |
-| `AssignmentStatus`             | ACTIVE, ROLLED, PAUSED, CLOSED, CANCELLED                                                                                                                                  |
-| `OverageBehavior`              | BLOCK, CHARGE_MEMBER, CHARGE_ORG                                                                                                                                           |
-| `OverageChargeStatus`          | PENDING, ACCRUED, CHARGED, BLOCKED, REVERSED, FAILED                                                                                                                       |
-| `OrgPlanVisibility`            | PUBLIC, ORG_ONLY, ORG_AND_PUBLIC                                                                                                                                           |
-| `CoveredPlanType`              | CONSULTATION, CLASS, WEBINAR, SUBSCRIPTION                                                                                                                                 |
-| `OrgInvoiceStatus`             | DRAFT, ISSUED, PAID, OVERDUE, VOID, CANCELLED, REFUNDED                                                                                                                    |
-| `IrpStatus`                    | PENDING, GENERATED, CANCELLED, FAILED                                                                                                                                      |
-| `PoStatus`                     | ACTIVE, CLOSED, CANCELLED                                                                                                                                                  |
-| `CreditNoteStatus`             | DRAFT, ISSUED, CANCELLED                                                                                                                                                   |
-| `OrgDataExportStatus`          | PENDING, PROCESSING, READY, FAILED, EXPIRED                                                                                                                                |
-| `PayoutRecipient`              | SELF, ORGANIZATION                                                                                                                                                         |
-| `ResidencyStatus`              | RESIDENT, NON_RESIDENT                                                                                                                                                     |
-| `MsmeStatus`                   | NONE, MICRO, SMALL, MEDIUM                                                                                                                                                 |
-| `PayoutArrangement`            | DIRECT, AOR, EOR                                                                                                                                                           |
-| `AppointmentStatus`            | PENDING, APPROVED, APPROVED_PENDING_PAYMENT, SCHEDULED, COMPLETED, REJECTED, CANCELLED, EXPIRED                                                                            |
-| `AppointmentsType`             | CONSULTATION, SUBSCRIPTION, WEBINAR, CLASS, TRIAL                                                                                                                          |
-| `OccurrenceCompletionStatus`   | SCHEDULED, COMPLETED, UNVERIFIED, CANCELLED, RESCHEDULED, VOIDED                                                                                                           |
-| `RescheduleRequestStatus`      | PENDING_REVIEW, ACCEPTED, AUTO_ACCEPTED, DECLINED, WITHDRAWN, EXPIRED                                                                                                      |
-| `BookingSource`                | DIRECT_CHECKOUT, REQUEST_SUBMITTED                                                                                                                                         |
-| `TrialStatus`                  | PENDING, AWAITING_PAYMENT, SCHEDULED, COMPLETED, CONVERTED, CANCELLED, REJECTED                                                                                            |
-| `WaitlistStatus`               | PENDING, SUBSCRIBED, UNSUBSCRIBED, BOUNCED (newsletter list)                                                                                                               |
-| `WaitlistSource`               | LANDING_PAGE, FOOTER, BLOG, USE_CASE_PAGE, EVENT_SOLD_OUT, IMPORT                                                                                                          |
-| `WebinarStatus`                | SCHEDULED, IN_PROGRESS, COMPLETED, CANCELLED                                                                                                                               |
-| `ClassStatus`                  | SCHEDULED, IN_PROGRESS, COMPLETED, CANCELLED                                                                                                                               |
-| `DayOfWeek`                    | MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY                                                                                                             |
-| `ScheduleType`                 | WEEKLY, CUSTOM                                                                                                                                                             |
-| `Platform`                     | ZOOM, GOOGLE_MEET, MICROSOFT_TEAMS, STREAM, CUSTOM                                                                                                                         |
-| `RecordingStorageType`         | STREAM_S3, PLATFORM                                                                                                                                                        |
-| `RecordingStatus`              | RECORDING, PROCESSING, READY, TRANSFERRING, AVAILABLE, FAILED, EXPIRED                                                                                                     |
-| `PaymentGateway`               | STRIPE, RAZORPAY, DODO_PAYMENTS, CARD                                                                                                                                      |
-| `PaymentStatus`                | PENDING, SUCCEEDED, FAILED, EXPIRED                                                                                                                                        |
-| `PaymentLegSource`             | CARD, WALLET, REFERRAL_CREDIT, INVOICE_ACCRUAL, OVERAGE_INVOICE_ACCRUAL, LICENSE                                                                                           |
-| `RefundStatus`                 | PENDING, SUCCEEDED, FAILED, CANCELLED                                                                                                                                      |
-| `DisputeStatus`                | WARNING_NEEDS_RESPONSE, WARNING_UNDER_REVIEW, WARNING_CLOSED, NEEDS_RESPONSE, UNDER_REVIEW, CHARGE_REFUNDED, WON, LOST                                                     |
-| `EarningStatus`                | PENDING, HELD, READY, PAID, REFUNDED, PENDING_TRUST                                                                                                                        |
-| `EarningRole`                  | OWNER, COLLABORATOR                                                                                                                                                        |
-| `PayoutStatus`                 | PENDING, APPROVED, PROCESSING, COMPLETED, FAILED, CANCELLED                                                                                                                |
-| `PayoutMethod`                 | BANK_TRANSFER, UPI, STRIPE_TRANSFER                                                                                                                                        |
-| `PayoutAccountType`            | BANK_ACCOUNT, UPI, STRIPE_CONNECT                                                                                                                                          |
-| `CollaboratorStatus`           | PENDING, ACCEPTED, DECLINED, REMOVED                                                                                                                                       |
-| `WebinarCollaboratorRole`      | CO_HOST, MODERATOR, GUEST_SPEAKER, TECHNICAL_SUPPORT                                                                                                                       |
-| `ClassCollaboratorRole`        | CO_INSTRUCTOR, TEACHING_ASSISTANT, GUEST_LECTURER, CONTENT_CREATOR                                                                                                         |
-| `ConsultantVerificationStatus` | PENDING_VERIFICATION, UNDER_REVIEW, VERIFIED, REJECTED                                                                                                                     |
-| `ProfileVerificationStatus`    | PENDING, APPROVED, REJECTED, NEEDS_INFO, SUPERSEDED                                                                                                                        |
-| `DocumentReviewStatus`         | PENDING, IN_REVIEW, APPROVED, REJECTED, NEEDS_REVISION                                                                                                                     |
-| `DocumentUploadRole`           | CONSULTEE, CONSULTANT                                                                                                                                                      |
-| `ReferralStatus`               | SIGNED_UP, QUALIFIED, REWARDED, EXPIRED, FRAUDULENT                                                                                                                        |
-| `CreditSource`                 | REFERRAL_BONUS, REFEREE_BONUS, PROMOTION, COMPENSATION, MANUAL                                                                                                             |
-| `DiscountType`                 | PERCENTAGE, FIXED_AMOUNT                                                                                                                                                   |
-| `AchievementType`              | AWARD, PUBLICATION, PROJECT, TALK, OPEN_SOURCE, OTHER                                                                                                                      |
-| `CareerStage`                  | SCHOOL_STUDENT, STUDENT, EARLY_CAREER, MID_CAREER, SENIOR, EXECUTIVE                                                                                                       |
-| `BudgetPreference`             | BUDGET, MODERATE, PREMIUM, FLEXIBLE                                                                                                                                        |
-| `OfferingFormat`               | ONE_ON_ONE, GROUP, ASYNC_REVIEW                                                                                                                                            |
-| `FeedbackStatus`               | PENDING, ACKNOWLEDGED, IN_PROGRESS, RESOLVED, CLOSED                                                                                                                       |
-| `SupportCaseStatus`            | OPEN, IN_PROGRESS, ESCALATED, RESOLVED, CLOSED                                                                                                                             |
-| `SupportPriority`              | LOW, MEDIUM, HIGH, URGENT                                                                                                                                                  |
-| `ModerationReportType`         | REVIEW, PROFILE, MESSAGE, DOCUMENT, OTHER                                                                                                                                  |
-| `ModerationReportStatus`       | PENDING, UNDER_REVIEW, DISMISSED, ACTION_TAKEN, ESCALATED                                                                                                                  |
-| `ModerationActionType`         | WARNING_ISSUED, CONTENT_REMOVED, USER_SUSPENDED, USER_BANNED, PROFILE_UNVERIFIED, NO_ACTION, USER_REINSTATED                                                               |
-| `HrisProvider`                 | WORKDAY, BAMBOOHR, SAP, ORACLE, CERIDIAN, DARWINBOX, CSV                                                                                                                   |
-| `HrisSyncStatus`               | PENDING, RUNNING, COMPLETED, FAILED                                                                                                                                        |
-| `SystemJobStatus`              | RUNNING, COMPLETED, FAILED, CANCELLED                                                                                                                                      |
-| `MaintenancePhase`             | OFF, DEGRADED, OFFLINE                                                                                                                                                     |
-| `OrgPayoutAccountStatus`       | PENDING_VERIFICATION, VERIFIED, FAILED_VERIFICATION, SUSPENDED                                                                                                             |
-| `ParentEntityType`             | LISTED_US, PRIVATE_US, EU, OTHER                                                                                                                                           |
+Every enum value is stored under its own name, with no `@map`, except the lowercase labels of `MeetingEndReason` and the resolutions of `VideoResolution`. `LEARNER` is a value of `ParticipantRole`, `AppointmentFeedbackRole`, `RescheduleInitiatorRole` and `DocumentUploadRole`; `EXPERT` is a value of `ParticipantRole`, `RescheduleInitiatorRole`, `DocumentUploadRole` and `RatingCause`; `PlatformRole` keeps `CONSULTANT`. The values `EXPERT_PAYABLE`, `EXPERT_RECEIVABLE` (`LedgerAccountKind`), `EXPERT_UNAVAILABLE`, `EXPERT_EMERGENCY`, `EXPERT_ISSUE` (`CancellationReason`) and `EXPERT_NO_SHOW`, `EXPERT_LATE`, `WRONG_EXPERT` (`SupportIssueType`) are stored under their `CONSULTANT_` and `WRONG_CONSULTANT` spellings until the cutover.
+
+| Enum                                | Values                                                                                                                                                             |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `PlatformRole`                      | USER, ORG_OPERATOR, STAFF, ADMIN                                                                                                                                   |
+| `OrgRole`                           | OWNER, MAINTAINER, BILLING_ADMIN, MANAGER, SUPPORT, MEMBER; plus `Persona` (EXPERT, LEARNER)                                                                       |
+| `MemberStatus`                      | PENDING, ACTIVE, SUSPENDED, REMOVED                                                                                                                                |
+| `OrgStatus`                         | PENDING_VERIFICATION, ACTIVE, SUSPENDED, DEACTIVATED                                                                                                               |
+| `OrgSizeBucket`                     | SMALL_1_50, MEDIUM_51_200, LARGE_201_1000, ENTERPRISE_1000_PLUS                                                                                                    |
+| `OrgAuditCategory`                  | MEMBER, CONTRACT, PROGRAM, WALLET, INVOICE, PAYOUT, SETTINGS, CONSENT, CATALOG, SYSTEM                                                                             |
+| `DataRegion`                        | IN, US, EU                                                                                                                                                         |
+| `Currency`                          | INR, USD, EUR, GBP                                                                                                                                                 |
+| `GstRegStatus`                      | REGULAR, COMPOSITION, UNREGISTERED                                                                                                                                 |
+| `FundingSource`                     | PERSONAL, LICENSE, WALLET, INVOICE                                                                                                                                 |
+| `WalletTopUpStatus`                 | PENDING, CONFIRMED, FAILED                                                                                                                                         |
+| `LedgerAccountKind`                 | CASH, WALLET, PLATFORM_FEE, PLATFORM_PROMO, DISCOUNT, EXPERT_PAYABLE, ORG_PAYABLE, ORG_RECEIVABLE, EXPERT_RECEIVABLE, TDS_PAYABLE, GST_PAYABLE, UNAPPLIED_RECEIPTS |
+| `LedgerDirection`                   | DEBIT, CREDIT                                                                                                                                                      |
+| `LedgerTransactionKind`             | BOOKING, TOPUP, TOPUP_REFUND, INVOICE_ISSUED, INVOICE_PAID, PAYOUT, ORG_PAYOUT, REFUND, OVERAGE_MEMBER, UNAPPLIED_RECEIPT                                          |
+| `ContractStatus`                    | DRAFT, ACTIVE, EXPIRED, TERMINATED                                                                                                                                 |
+| `ContractSupersessionReason`        | AMENDMENT, RENEWAL, TERMINATION_REPLACEMENT                                                                                                                        |
+| `BillingCycle`                      | MONTHLY, QUARTERLY, ANNUAL                                                                                                                                         |
+| `SubscriptionModel`                 | PER_SEAT, FLAT_FEE                                                                                                                                                 |
+| `ProgramType`                       | LICENSED_SEAT, CREDIT_POOL                                                                                                                                         |
+| `ProgramStatus`                     | ACTIVE, PAUSED, EXPIRED, CANCELLED                                                                                                                                 |
+| `AssignmentStatus`                  | ACTIVE, ROLLED, PAUSED, CLOSED, CANCELLED                                                                                                                          |
+| `OverageBehavior`                   | BLOCK, CHARGE_MEMBER, CHARGE_ORG                                                                                                                                   |
+| `OverageChargeStatus`               | PENDING, ACCRUED, CHARGED, REVERSED, FAILED                                                                                                                        |
+| `OrgPlanVisibility`                 | PUBLIC, ORG_ONLY, ORG_AND_PUBLIC                                                                                                                                   |
+| `CoveredPlanType`                   | CONSULTATION, CLASS, WEBINAR, MENTORSHIP                                                                                                                           |
+| `OrgInvoiceStatus`                  | DRAFT, ISSUED, PAID, OVERDUE, VOID, CANCELLED, REFUNDED                                                                                                            |
+| `IrpStatus`                         | PENDING, GENERATED, CANCELLED, FAILED                                                                                                                              |
+| `PoStatus`                          | ACTIVE, CLOSED, CANCELLED                                                                                                                                          |
+| `CreditNoteStatus`                  | DRAFT, ISSUED, CANCELLED                                                                                                                                           |
+| `OrgDataExportStatus`               | PENDING, PROCESSING, READY, FAILED, EXPIRED                                                                                                                        |
+| `PayoutRecipient`                   | SELF, ORGANIZATION                                                                                                                                                 |
+| `ResidencyStatus`                   | RESIDENT, NON_RESIDENT                                                                                                                                             |
+| `MsmeStatus`                        | NONE, MICRO, SMALL, MEDIUM                                                                                                                                         |
+| `PayoutArrangement`                 | DIRECT, AOR, EOR                                                                                                                                                   |
+| `AppointmentStatus`                 | PENDING, APPROVED, APPROVED_PENDING_PAYMENT, COMPLETED, REJECTED, CANCELLED, EXPIRED                                                                               |
+| `AppointmentsType`                  | CONSULTATION, MENTORSHIP, WEBINAR, CLASS, TRIAL                                                                                                                    |
+| `OccurrenceCompletionStatus`        | SCHEDULED, COMPLETED, UNVERIFIED, CANCELLED, RESCHEDULED, VOIDED                                                                                                   |
+| `RescheduleRequestStatus`           | PENDING_REVIEW, ACCEPTED, AUTO_ACCEPTED, DECLINED, WITHDRAWN, EXPIRED                                                                                              |
+| `BookingSource`                     | DIRECT_CHECKOUT, REQUEST_SUBMITTED                                                                                                                                 |
+| `TrialStatus`                       | AWAITING_PAYMENT, SCHEDULED, COMPLETED, CONVERTED, CANCELLED                                                                                                       |
+| `NewsletterMailingListMemberStatus` | PENDING, SUBSCRIBED, UNSUBSCRIBED, BOUNCED (the `NewsletterMailingListMember` list)                                                                                |
+| `NewsletterMailingListMemberSource` | FOOTER, USE_CASE_PAGE                                                                                                                                              |
+| `ScheduledEventStatus`              | DRAFT, SCHEDULED, COMPLETED, CANCELLED                                                                                                                             |
+| `DayOfWeek`                         | MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY                                                                                                     |
+| `ScheduleType`                      | WEEKLY, CUSTOM                                                                                                                                                     |
+| `MeetingProvider`                   | STREAM, CUSTOM                                                                                                                                                     |
+| `RecordingStorageType`              | STREAM_S3, PLATFORM                                                                                                                                                |
+| `RecordingStatus`                   | RECORDING, PROCESSING, READY, TRANSFERRING, AVAILABLE, FAILED, EXPIRED                                                                                             |
+| `PaymentGateway`                    | STRIPE, RAZORPAY                                                                                                                                                   |
+| `PaymentStatus`                     | PENDING, SUCCEEDED, FAILED, EXPIRED                                                                                                                                |
+| `PaymentLegSource`                  | CARD, WALLET, REFERRAL_CREDIT, INVOICE_ACCRUAL, OVERAGE_INVOICE_ACCRUAL, LICENSE                                                                                   |
+| `RefundStatus`                      | PENDING, SUCCEEDED, FAILED, CANCELLED                                                                                                                              |
+| `DisputeStatus`                     | WARNING_NEEDS_RESPONSE, WARNING_UNDER_REVIEW, WARNING_CLOSED, NEEDS_RESPONSE, UNDER_REVIEW, CHARGE_REFUNDED, WON, LOST                                             |
+| `EarningStatus`                     | PENDING, HELD, READY, PAID, REFUNDED, PENDING_TRUST                                                                                                                |
+| `EarningReversalCause`              | REFUND, CREDIT_RETURN, CHARGEBACK                                                                                                                                  |
+| `GatewayPayoutStatus`               | PENDING, QUEUED, SCHEDULED, PROCESSING, PROCESSED, REVERSED, REJECTED, CANCELLED, FAILED                                                                           |
+| `EarningRole`                       | OWNER, COLLABORATOR                                                                                                                                                |
+| `PayoutStatus`                      | PENDING, APPROVED, PROCESSING, COMPLETED, FAILED, CANCELLED                                                                                                        |
+| `PayoutMethod`                      | BANK_TRANSFER, UPI, STRIPE_TRANSFER                                                                                                                                |
+| `PayoutAccountType`                 | BANK_ACCOUNT, UPI, STRIPE_CONNECT                                                                                                                                  |
+| `CollaboratorStatus`                | PENDING, ACCEPTED, DECLINED, EXPIRED, REMOVED, WITHDRAWN                                                                                                           |
+| `CollaboratorRole`                  | CO_HOST, MODERATOR, GUEST_SPEAKER, TECHNICAL_SUPPORT (webinar); CO_INSTRUCTOR, TEACHING_ASSISTANT, GUEST_LECTURER, CONTENT_CREATOR (class)                         |
+| `CollaboratorTier`                  | PRESENTER, CREW                                                                                                                                                    |
+| `CollaboratorType`                  | WEBINAR, CLASS                                                                                                                                                     |
+| `ExpertVerificationStatus`          | PENDING_VERIFICATION, UNDER_REVIEW, VERIFIED, REJECTED                                                                                                             |
+| `ProfileVerificationStatus`         | PENDING, APPROVED, REJECTED, NEEDS_INFO, SUPERSEDED                                                                                                                |
+| `DocumentReviewStatus`              | PENDING, IN_REVIEW, APPROVED, REJECTED, NEEDS_REVISION                                                                                                             |
+| `DocumentUploadRole`                | LEARNER, EXPERT                                                                                                                                                    |
+| `ReferralStatus`                    | SIGNED_UP, EXPIRED                                                                                                                                                 |
+| `CreditSource`                      | REFERRAL_BONUS, REFEREE_BONUS, PROMOTION, COMPENSATION, MANUAL                                                                                                     |
+| `DiscountType`                      | PERCENTAGE, FIXED_AMOUNT                                                                                                                                           |
+| `AchievementType`                   | AWARD, PUBLICATION, PROJECT, TALK, OPEN_SOURCE, OTHER                                                                                                              |
+| `CareerStage`                       | SCHOOL_STUDENT, STUDENT, EARLY_CAREER, MID_CAREER, SENIOR, EXECUTIVE                                                                                               |
+| `BudgetPreference`                  | BUDGET, MODERATE, PREMIUM, FLEXIBLE                                                                                                                                |
+| `OfferingFormat`                    | ONE_ON_ONE, GROUP, ASYNC_REVIEW                                                                                                                                    |
+| `FeedbackStatus`                    | PENDING, ACKNOWLEDGED, IN_PROGRESS, RESOLVED, CLOSED                                                                                                               |
+| `SupportCaseStatus`                 | OPEN, IN_PROGRESS, ESCALATED, RESOLVED, CLOSED                                                                                                                     |
+| `SupportPriority`                   | LOW, MEDIUM, HIGH, URGENT                                                                                                                                          |
+| `ModerationReportType`              | REVIEW, PROFILE, MESSAGE, DOCUMENT, OTHER                                                                                                                          |
+| `ModerationReportStatus`            | PENDING, UNDER_REVIEW, DISMISSED, ACTION_TAKEN, ESCALATED                                                                                                          |
+| `ModerationActionType`              | WARNING_ISSUED, CONTENT_REMOVED, USER_SUSPENDED, USER_BANNED, PROFILE_UNVERIFIED, NO_ACTION, USER_REINSTATED                                                       |
+| `HrisProvider`                      | WORKDAY, BAMBOOHR, SAP, ORACLE, CERIDIAN, DARWINBOX, CSV                                                                                                           |
+| `HrisSyncStatus`                    | PENDING, RUNNING, COMPLETED, FAILED                                                                                                                                |
+| `SystemJobStatus`                   | RUNNING, COMPLETED, FAILED, CANCELLED                                                                                                                              |
+| `MaintenancePhase`                  | OFF, DEGRADED, OFFLINE                                                                                                                                             |
+| `OrgPayoutAccountStatus`            | PENDING_VERIFICATION, VERIFIED, FAILED_VERIFICATION, SUSPENDED                                                                                                     |

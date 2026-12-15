@@ -27,6 +27,7 @@ import type { PrismaLike } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
+import { formatAuditDate } from "@/lib/labels/org-labels";
 import { closeContractSeats } from "@/lib/api/organizations/seat-count";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { EMAIL_BUDGET_MS } from "@/lib/email/config";
@@ -62,8 +63,8 @@ async function stageExpiredContractNotifications(
 }> {
   const orgName = contract.organization?.name ?? "Organization";
   const dashboardUrl = `${getAppUrl()}/dashboard/organization/${contract.organizationId}/billing`;
-  const operatorRows = tx.membership?.findMany
-    ? await tx.membership.findMany({
+  const operatorRows = tx.orgMembership?.findMany
+    ? await tx.orgMembership.findMany({
         where: {
           organizationId: contract.organizationId,
           status: "ACTIVE",
@@ -163,14 +164,17 @@ export async function runExpireContracts(opts: {
   limit?: number;
   windowStart?: Date;
 }): Promise<ExpireStats> {
-  return withCronLock("expire-contracts", { failMode: "closed" }, () =>
-    expireContracts(opts),
+  return withCronLock(
+    "expire-contracts",
+    { failMode: "closed" },
+    ({ signal }) => expireContracts({ ...opts, signal }),
   );
 }
 
 async function expireContracts(opts: {
   limit?: number;
   windowStart?: Date;
+  signal: AbortSignal;
 }): Promise<ExpireStats> {
   const stats: ExpireStats = { scanned: 0, expired: 0, assignmentsClosed: 0 };
   const now = new Date();
@@ -191,6 +195,7 @@ async function expireContracts(opts: {
   stats.scanned = due.length;
 
   for (const c of due) {
+    if (opts.signal.aborted) break;
     // #1132 — 01-concurrency-and-idempotency.md states each nightly lifecycle
     // cron runs Serializable; no isolation level was passed, so this ran at
     // READ COMMITTED. The CAS claim below is the real correctness guard, but
@@ -228,7 +233,7 @@ async function expireContracts(opts: {
           const assignmentsClosed = await closeContractSeats(tx, {
             contractId: c.id,
             organizationId: c.organizationId,
-            actorMembershipId: null,
+            actorOrgMembershipId: null,
             contractStatus: "EXPIRED",
             now,
           });
@@ -236,11 +241,11 @@ async function expireContracts(opts: {
           await tx.orgAuditLog.create({
             data: {
               organizationId: c.organizationId,
-              actorMembershipId: null,
-              targetMembershipId: null,
+              actorOrgMembershipId: null,
+              targetOrgMembershipId: null,
               category: "CONTRACT",
               action: AUDIT_ACTIONS.CONTRACT.CONTRACT_EXPIRED,
-              description: `Contract ${c.id} auto-expired (effectiveTo=${c.effectiveTo?.toISOString()})`,
+              description: `Contract auto-expired${c.effectiveTo ? ` (ended ${formatAuditDate(c.effectiveTo)})` : ""}`,
               details: {
                 contractId: c.id,
                 effectiveTo: c.effectiveTo?.toISOString() ?? null,

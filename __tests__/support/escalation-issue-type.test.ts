@@ -25,10 +25,10 @@ import { SESSION_SCOPED_ISSUE_TYPES } from "@/lib/support/create-ticket";
 
 describe("issueTypeForReason", () => {
   it.each([
-    ["provider_no_show", "CONSULTANT_NO_SHOW"],
+    ["provider_no_show", "EXPERT_NO_SHOW"],
     ["quality_ended_early", "SESSION_ENDED_EARLY"],
     ["quality_poor", "SESSION_QUALITY_POOR"],
-    ["quality_wrong_expert", "WRONG_CONSULTANT"],
+    ["quality_wrong_expert", "WRONG_EXPERT"],
     ["quality_av", "COMMUNICATION_ISSUE"],
     ["technical_unresolved", "ACCESS_ISSUE"],
     ["timezone_mismatch", "TIMEZONE_CONFUSION"],

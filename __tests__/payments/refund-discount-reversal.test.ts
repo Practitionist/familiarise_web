@@ -23,7 +23,7 @@ jest.mock("../../lib/api/organizations/wallet", () => ({
     ownerOrgId: "org-iitm",
   })),
 }));
-jest.mock("../../lib/collaborators/service", () => ({
+jest.mock("../../lib/collaborators/revenue-split", () => ({
   calculateRevenueSplit: jest.fn(async () => []),
 }));
 jest.mock("../../lib/api/organizations/program-helpers", () => ({
@@ -77,9 +77,9 @@ function makeWorld(rail: "CARD" | "WALLET") {
   ];
   const payment = {
     id: PAYMENT_ID,
-    amount: legs[0].amountPaise,
-    originalAmount: ORIGINAL,
-    taxAmount: TAX,
+    amountPaise: legs[0].amountPaise,
+    originalAmountPaise: ORIGINAL,
+    taxAmountPaise: TAX,
     createdAt: new Date(),
     organizationId: rail === "WALLET" ? ORG : null,
     billingAccountId: rail === "WALLET" ? "ba-iitm" : null,
@@ -90,13 +90,13 @@ function makeWorld(rail: "CARD" | "WALLET") {
   };
   const tx = {
     ...holds.db,
-    consultantEarnings: {
-      ...holds.db.consultantEarnings,
+    expertEarnings: {
+      ...holds.db.expertEarnings,
       findFirst: jest.fn(async () => null),
       create: jest.fn(async ({ data }: { data: object }) => {
         const row = {
           id: `ce-${holds.consultant.length}`,
-          refundedShareAmount: 0,
+          refundedSharePaise: 0,
           payoutId: null,
           payout: null,
           ...data,
@@ -110,7 +110,7 @@ function makeWorld(rail: "CARD" | "WALLET") {
           data,
         }: {
           where: { id: string };
-          data: { refundedShareAmount: number; status?: string };
+          data: { refundedSharePaise: number; status?: string };
         }) => {
           const row = holds.consultant.find((e) => e.id === where.id);
           Object.assign(row ?? {}, data);
@@ -118,6 +118,7 @@ function makeWorld(rail: "CARD" | "WALLET") {
         },
       ),
     },
+    expertEarningsReversal: { create: jest.fn(async () => ({})) },
     ...memLedgerJournals(txns),
     ledgerEntry: {
       findMany: jest.fn(
@@ -144,6 +145,7 @@ function makeWorld(rail: "CARD" | "WALLET") {
     },
     paymentLeg: {
       findMany: jest.fn(async () => legs),
+      findUnique: jest.fn(async () => null),
       upsert: jest.fn(async () => ({})),
     },
     payment: {
@@ -164,9 +166,9 @@ function makeWorld(rail: "CARD" | "WALLET") {
     billingAccount: { findUnique: jest.fn(async () => ({ ownerOrgId: ORG })) },
     supportCase: { findMany: jest.fn(async () => []) },
     platformFeeSchedule: { findFirst: jest.fn(async () => null) },
-    consultantFeeWaiver: { findFirst: jest.fn(async () => null) },
+    expertFeeWaiver: { findFirst: jest.fn(async () => null) },
     expertCustomerRelationship: { findUnique: jest.fn(async () => null) },
-    membership: { findFirst: jest.fn(async () => null) },
+    orgMembership: { findFirst: jest.fn(async () => null) },
     organization: {
       findUnique: jest.fn(async () => ({
         status: "ACTIVE",
@@ -175,7 +177,10 @@ function makeWorld(rail: "CARD" | "WALLET") {
     },
     organizationInvoice: { findUnique: jest.fn(async () => null) },
     creditNote: { findUnique: jest.fn(async () => null) },
-    overageEvent: { findMany: jest.fn(async () => []) },
+    overageEvent: {
+      findMany: jest.fn(async () => []),
+      updateMany: jest.fn(async () => ({ count: 0 })),
+    },
     orgAuditLog: { create: jest.fn(async () => ({})) },
   };
 
@@ -184,17 +189,18 @@ function makeWorld(rail: "CARD" | "WALLET") {
       payment: {
         ...payment,
         appointmentId: null,
-        appointment: { consultantProfile: { id: "consultant-1" } },
+        appointment: { expertProfile: { id: "consultant-1" } },
       } as unknown as Parameters<
         typeof createEarningsFromPayment
       >[0]["payment"],
       appointmentType: "CONSULTATION",
+      teamAt: new Date("2026-10-09T10:00:00Z"),
       tx: txDouble(tx),
     });
   // A member overage carved after the booking journal: Dr DISCOUNT / Cr WALLET.
   const carve = async () => {
     legs[0].amountPaise -= DISCOUNT;
-    payment.amount -= DISCOUNT;
+    payment.amountPaise -= DISCOUNT;
     await postLedgerTxn(txDouble(tx), {
       idempotencyKey: "overage-carve-credit:ev-1",
       kind: "OVERAGE_MEMBER",

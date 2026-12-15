@@ -31,8 +31,9 @@ jest.mock("../../lib/stream-client", () => ({
     video: {
       call: (_type: string, id: string) => ({
         getOrCreate: async (payload: unknown) => {
-          const { assertValidGetOrCreateCall } =
-            require("../../lib/stream/video-contracts") as typeof import("../../lib/stream/video-contracts");
+          const { assertValidGetOrCreateCall } = jest.requireActual<
+            typeof import("../../lib/stream/video-contracts")
+          >("../../lib/stream/video-contracts");
           assertValidGetOrCreateCall(payload);
           mockStreamCallsCreated.push(id);
           mockCallPayloads.push(payload as CallData);
@@ -103,7 +104,7 @@ const mockedMaintenance = getMaintenanceState as unknown as jest.Mock;
 /** Who is calling the server actions. Defaults to the booking's consultee. */
 interface Caller {
   id: string;
-  consultantProfileId?: string | null;
+  expertProfileId?: string | null;
   role?: string;
   banned?: boolean;
 }
@@ -114,7 +115,7 @@ function signIn(caller: Caller | null) {
       ? {
           user: {
             id: caller.id,
-            consultantProfileId: caller.consultantProfileId ?? null,
+            expertProfileId: caller.expertProfileId ?? null,
             role: caller.role ?? "USER",
             banned: caller.banned ?? false,
           },
@@ -165,7 +166,7 @@ const consultationAppointment = {
   consultation: {
     consultationPlan: {
       title: "Career strategy deep dive",
-      consultantProfile: profile("cp-1", "user-consultant"),
+      expertProfile: profile("cp-1", "user-consultant"),
     },
   },
 };
@@ -176,10 +177,8 @@ const webinarAppointment = {
   webinar: {
     webinarPlan: {
       title: "Scaling past Series A",
-      consultantProfile: profile("cp-owner", "user-owner"),
-      collaborators: [
-        { consultantProfile: profile("cp-collab", "user-collab") },
-      ],
+      expertProfile: profile("cp-owner", "user-owner"),
+      collaborators: [{ expertProfile: profile("cp-collab", "user-collab") }],
     },
   },
 };
@@ -283,13 +282,13 @@ function seed(
     }: {
       data: {
         streamCallId: string;
-        occurrence: { connect: { id: string } };
+        appointmentOccurrenceId: string;
       };
     }) => {
       const created = {
         id: `ms-${sessions.length + 1}`,
         streamCallId: data.streamCallId,
-        slotId: data.occurrence.connect.id,
+        slotId: data.appointmentOccurrenceId,
       };
       sessions.push(created);
       return created;
@@ -410,7 +409,7 @@ describe("a room closed before the start is rebuilt on the next join", () => {
       streamCallId: "occurrence-A",
       slotId: "A",
       endedAt: at("09:48"),
-      endedReason: "ended_early",
+      endedReason: "ENDED_EARLY",
     });
 
     const room = await join(rowA());
@@ -418,7 +417,7 @@ describe("a room closed before the start is rebuilt on the next join", () => {
     expect(room).toMatch(/^occurrence-A-r[0-9a-z]+$/);
     expect(mockStreamCallsCreated).toEqual([room]);
     expect(db.meeting.updateMany).toHaveBeenCalledWith({
-      where: { id: "ms-1", endedReason: "ended_early" },
+      where: { id: "ms-1", endedReason: "ENDED_EARLY" },
       data: {
         streamCallId: room,
         endedAt: null,
@@ -437,7 +436,7 @@ describe("a room closed before the start is rebuilt on the next join", () => {
       streamCallId: "occurrence-A",
       slotId: "A",
       endedAt: at("10:05"),
-      endedReason: "session_timeout",
+      endedReason: "SESSION_TIMEOUT",
     });
 
     expect(await join(rowA())).toBe("occurrence-A");
@@ -683,7 +682,7 @@ describe("only people involved in the booking may resolve it", () => {
     seed(
       [slotRow("A", "10:00", "11:00", { user: [{ id: "user-consultee" }] })],
       consultationAppointment,
-      { id: "user-consultant", consultantProfileId: "cp-1" },
+      { id: "user-consultant", expertProfileId: "cp-1" },
     );
 
     expect(await join(rows[0])).toBe("occurrence-A");
@@ -695,7 +694,7 @@ describe("only people involved in the booking may resolve it", () => {
   it("does not let an unrelated consultant in on their profile id", async () => {
     seed(twoRows(), consultationAppointment, {
       id: "user-other-consultant",
-      consultantProfileId: "cp-999",
+      expertProfileId: "cp-999",
     });
 
     await expect(join(rows[0])).rejects.toThrow(
@@ -709,7 +708,7 @@ describe("only people involved in the booking may resolve it", () => {
     seed(
       [slotRow("A", "10:00", "11:00", { user: [{ id: "user-attendee" }] })],
       webinarAppointment,
-      { id: "user-collab", consultantProfileId: "cp-collab" },
+      { id: "user-collab", expertProfileId: "cp-collab" },
     );
 
     expect(await join(rows[0])).toBe("occurrence-A");
@@ -888,7 +887,7 @@ describe("organization scoping on Stream Call custom and DB Meeting row", () => 
         webinarPlan: {
           title: "Enterprise Town Hall",
           organizationId: "org-plan-77",
-          consultantProfile: profile("cp-owner", "user-owner"),
+          expertProfile: profile("cp-owner", "user-owner"),
           collaborators: [],
         },
       },
@@ -915,7 +914,7 @@ describe("organization scoping on Stream Call custom and DB Meeting row", () => 
     expect(db.meeting.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          organization: { connect: { id: "org-plan-77" } },
+          organizationId: "org-plan-77",
         }),
       }),
     );
@@ -934,7 +933,7 @@ describe("organization scoping on Stream Call custom and DB Meeting row", () => 
     expect(db.meeting.create).toHaveBeenLastCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          organization: { connect: { id: "org-from-plan" } },
+          organizationId: "org-from-plan",
         }),
       }),
     );

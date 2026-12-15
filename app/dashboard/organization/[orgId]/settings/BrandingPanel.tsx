@@ -8,9 +8,14 @@ import { PanelHeader } from "@/components/dashboard/PageScaffold";
 import { Section } from "@/components/dashboard/Section";
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import { Button } from "@/components/ui/button";
-import { FieldError } from "@/components/ui/field-error";
 import { useToast } from "@/hooks/use-toast";
 import { errorMessageFromBody } from "@/lib/fetch-helpers";
+import { ImageUploadStatus } from "@/components/uploads/ImageUploadStatus";
+import {
+  uploadImage,
+  type ImageUploadProgress,
+} from "@/lib/storage/image-upload-client";
+import { imageAcceptAttr } from "@/lib/storage/image-upload-policy";
 import {
   fetchOrgDetails,
   orgDetailsQueryKey,
@@ -26,12 +31,12 @@ const ASSETS: Record<
     title: "Logo",
     description:
       "Shown in the dashboard, on invoices and on your public page. Square works best.",
-    limit: "JPEG, PNG, WebP or SVG, up to 2 MB.",
+    limit: "JPEG, PNG or WebP, up to 2 MB.",
   },
   banner: {
     title: "Banner",
     description: "The wide image across the top of your public page.",
-    limit: "JPEG, PNG, WebP or SVG, up to 5 MB.",
+    limit: "JPEG, PNG or WebP, up to 5 MB.",
   },
 };
 
@@ -42,29 +47,25 @@ function AssetSection({
 }: Readonly<{ orgId: string; asset: Asset; currentUrl: string | null }>) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [progress, setProgress] = useState<ImageUploadProgress | null>(null);
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const meta = ASSETS[asset];
   const url = `/api/organizations/${orgId}/branding/${asset}`;
+  const target = asset === "logo" ? "ORG_LOGO" : "ORG_BANNER";
 
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: orgDetailsQueryKey(orgId) });
 
   const upload = async (file: File) => {
     setBusy(true);
-    setError(null);
     try {
-      const form = new FormData();
-      form.append("file", file);
-      const res = await fetch(url, { method: "POST", body: form });
-      const body = await res.json().catch(() => null);
-      if (!res.ok)
-        throw new Error(errorMessageFromBody(body, "Upload failed."));
+      await uploadImage({ target, orgId }, file, setProgress);
+      setProgress(null);
       await refresh();
       toast({ title: `${meta.title} updated` });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Upload failed.");
+    } catch {
+      // The rejected state below names the reason.
     } finally {
       setBusy(false);
       if (input.current) input.current.value = "";
@@ -98,7 +99,7 @@ function AssetSection({
         <input
           ref={input}
           type="file"
-          accept="image/jpeg,image/png,image/webp,image/svg+xml"
+          accept={imageAcceptAttr(target)}
           className="hidden"
           aria-label={`Upload ${meta.title.toLowerCase()}`}
           onChange={(e) => {
@@ -130,15 +131,17 @@ function AssetSection({
         )}
       </div>
       <p className="mt-2 text-xs text-muted-foreground">{meta.limit}</p>
-      <FieldError message={error} />
+      <div className="mt-2 max-w-xs">
+        <ImageUploadStatus progress={progress} />
+      </div>
     </Section>
   );
 }
 
 /**
- * Settings › Branding (#1527 Q6): logo and banner through
- * `…/branding/[asset]` POST/DELETE, `settings.manage` on the server and in
- * the tab (#1527 decision 7).
+ * Settings › Branding: logo and banner upload through the image upload
+ * routes and remove through `…/branding/[asset]` DELETE, `settings.manage`
+ * on the server and in the tab.
  */
 export function BrandingPanel({ orgId }: Readonly<{ orgId: string }>) {
   const { data } = useQuery({

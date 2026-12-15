@@ -1,9 +1,15 @@
 import { cache } from "react";
 import prisma from "@/lib/prisma";
-import { liveParticipant } from "@/lib/booking/participants";
+import { planBuyBlockedFor } from "@/lib/booking/plan-demand";
+import { seatHoldingParticipant } from "@/utils/scheduling-engine/occupancyPolicy";
 import { toPlain } from "@/lib/data/serialize";
+import { isEventIdFormat } from "@/schemas/slotAllocation/validationSchemas";
 import { consultantPublicScalars } from "@/lib/data/consultant-public";
-import { planConsultantUserSelect } from "@/lib/api/plans/consultant-projection";
+import { publicProfileFacts } from "@/lib/profiles/public-profile";
+import {
+  planCollaboratorScalars,
+  planConsultantUserSelect,
+} from "@/lib/api/plans/consultant-projection";
 
 /**
  * Server-side data access for the four plan detail pages.
@@ -17,8 +23,12 @@ import { planConsultantUserSelect } from "@/lib/api/plans/consultant-projection"
 // Webinar plan detail
 // ---------------------------------------------------------------------------
 
-/** Public plan pages list each material's name and type, never its storage path or a link. */
+/**
+ * Public plan pages list each whole-offering material's name and type, never
+ * its storage path or a link; session files are not listed publicly.
+ */
 const publicMaterialsInclude = {
+  where: { sessionOrdinal: null },
   orderBy: { order: "asc" as const },
   select: {
     id: true,
@@ -30,23 +40,36 @@ const publicMaterialsInclude = {
   },
 };
 
+/**
+ * How many seats hold a place on an event right now, as a number: the public
+ * payload never carries who they belong to. The host's own row has another
+ * role, so it never counts, and a lapsed unpaid hold stops counting, which is
+ * the rule checkout applies.
+ */
+const seatCount = (now: Date) => ({
+  select: { participants: { where: seatHoldingParticipant(now) } },
+});
+
 /** Raw function — importable by API routes (no React.cache). */
 export async function fetchWebinarPlanDetail(webinarPlanId: string) {
+  // A malformed id cannot match a row; skip the query so probes stay cheap.
+  if (!isEventIdFormat(webinarPlanId)) return null;
+  const now = new Date();
   const plan = await prisma.webinarPlan.findUnique({
+    relationLoadStrategy: "join",
     where: {
       id: webinarPlanId,
       // #781 §B — soft-deleted profiles leave public surfaces; owner relation
       // is nullable, so only plans with a soft-deleted owner become not-found.
-      OR: [
-        { consultantProfile: null },
-        { consultantProfile: { deletedAt: null } },
-      ],
+      OR: [{ expertProfile: null }, { expertProfile: { deletedAt: null } }],
     },
     include: {
       materials: publicMaterialsInclude,
-      consultantProfile: {
+      expertProfile: {
         select: {
           ...consultantPublicScalars,
+          // The detail gate hides an unverified expert's plan from all but its author.
+          ...publicProfileFacts,
           user: planConsultantUserSelect,
           domain: true,
           subDomains: true,
@@ -58,12 +81,7 @@ export async function fetchWebinarPlanDetail(webinarPlanId: string) {
           appointment: {
             include: {
               occurrences: true,
-              // #1554 — seat ids only; the explore/checkout capacity gates
-              // count these and never a User row per attendee.
-              participants: {
-                where: liveParticipant(),
-                select: { userId: true },
-              },
+              _count: seatCount(now),
             },
           },
         },
@@ -75,12 +93,15 @@ export async function fetchWebinarPlanDetail(webinarPlanId: string) {
         // if its row somehow stayed ACCEPTED (#1580).
         where: {
           status: "ACCEPTED" as const,
-          consultantProfile: { deletedAt: null },
+          expertProfile: { deletedAt: null },
         },
-        include: {
-          consultantProfile: {
+        select: {
+          ...planCollaboratorScalars,
+          expertProfile: {
             select: {
               ...consultantPublicScalars,
+              // `planTeamForViewer` lists a member to the public only when this is public.
+              ...publicProfileFacts,
               user: {
                 select: { id: true, name: true, image: true },
               },
@@ -103,21 +124,23 @@ export const getWebinarPlanDetail = cache(fetchWebinarPlanDetail);
 
 /** Raw function — importable by API routes (no React.cache). */
 export async function fetchClassPlanDetail(classPlanId: string) {
+  if (!isEventIdFormat(classPlanId)) return null;
+  const now = new Date();
   const plan = await prisma.classPlan.findUnique({
+    relationLoadStrategy: "join",
     where: {
       id: classPlanId,
       // #781 §B — soft-deleted profiles leave public surfaces; owner relation
       // is nullable, so only plans with a soft-deleted owner become not-found.
-      OR: [
-        { consultantProfile: null },
-        { consultantProfile: { deletedAt: null } },
-      ],
+      OR: [{ expertProfile: null }, { expertProfile: { deletedAt: null } }],
     },
     include: {
       materials: publicMaterialsInclude,
-      consultantProfile: {
+      expertProfile: {
         select: {
           ...consultantPublicScalars,
+          // The detail gate hides an unverified expert's plan from all but its author.
+          ...publicProfileFacts,
           user: planConsultantUserSelect,
           domain: true,
           subDomains: true,
@@ -131,10 +154,7 @@ export async function fetchClassPlanDetail(classPlanId: string) {
           appointment: {
             include: {
               occurrences: { orderBy: { startsAt: "asc" } },
-              participants: {
-                where: liveParticipant(),
-                select: { userId: true },
-              },
+              _count: seatCount(now),
             },
           },
         },
@@ -147,12 +167,15 @@ export async function fetchClassPlanDetail(classPlanId: string) {
         // if its row somehow stayed ACCEPTED (#1580).
         where: {
           status: "ACCEPTED" as const,
-          consultantProfile: { deletedAt: null },
+          expertProfile: { deletedAt: null },
         },
-        include: {
-          consultantProfile: {
+        select: {
+          ...planCollaboratorScalars,
+          expertProfile: {
             select: {
               ...consultantPublicScalars,
+              // `planTeamForViewer` lists a member to the public only when this is public.
+              ...publicProfileFacts,
               user: {
                 select: { id: true, name: true, image: true },
               },
@@ -194,6 +217,7 @@ export const getClassPlanDetail = cache(fetchClassPlanDetail);
 const planOwnerSelect = {
   select: {
     ...consultantPublicScalars,
+    ...publicProfileFacts,
     user: planConsultantUserSelect,
     domain: true,
     subDomains: true,
@@ -203,17 +227,19 @@ const planOwnerSelect = {
 
 /** Raw function — importable by API routes (no React.cache). */
 export async function fetchSubscriptionPlanDetail(subscriptionPlanId: string) {
-  const plan = await prisma.subscriptionPlan.findUnique({
+  if (!isEventIdFormat(subscriptionPlanId)) return null;
+  const plan = await prisma.mentorshipPlan.findUnique({
+    relationLoadStrategy: "join",
     where: {
       id: subscriptionPlanId,
       // #781 §B — a soft-deleted owner takes the plan off public surfaces.
-      consultantProfile: { deletedAt: null },
+      expertProfile: { deletedAt: null },
     },
     include: {
-      consultantProfile: planOwnerSelect,
+      expertProfile: planOwnerSelect,
       topics: true,
       faqs: { orderBy: { order: "asc" } },
-      subscriptionContents: { orderBy: { order: "asc" } },
+      mentorshipContents: { orderBy: { order: "asc" } },
       materials: publicMaterialsInclude,
     },
   });
@@ -224,19 +250,30 @@ export async function fetchSubscriptionPlanDetail(subscriptionPlanId: string) {
 /** Cached wrapper for Server Components. */
 export const getSubscriptionPlanDetail = cache(fetchSubscriptionPlanDetail);
 
+/**
+ * Whether this viewer is turned away by the expert's plan-client limit: the
+ * limit is reached and they hold none of the expert's plans. Per request only.
+ */
+export const getPlanBuyBlockedFor = cache(
+  (consultantProfileId: string, viewerUserId: string | null) =>
+    planBuyBlockedFor(prisma, consultantProfileId, viewerUserId),
+);
+
 // ---------------------------------------------------------------------------
 // Consultation plan detail
 // ---------------------------------------------------------------------------
 
 /** Raw function — importable by API routes (no React.cache). */
 export async function fetchConsultationPlanDetail(consultationPlanId: string) {
+  if (!isEventIdFormat(consultationPlanId)) return null;
   const plan = await prisma.consultationPlan.findUnique({
+    relationLoadStrategy: "join",
     where: {
       id: consultationPlanId,
-      consultantProfile: { deletedAt: null },
+      expertProfile: { deletedAt: null },
     },
     include: {
-      consultantProfile: planOwnerSelect,
+      expertProfile: planOwnerSelect,
       topics: true,
       faqs: { orderBy: { order: "asc" } },
       materials: publicMaterialsInclude,

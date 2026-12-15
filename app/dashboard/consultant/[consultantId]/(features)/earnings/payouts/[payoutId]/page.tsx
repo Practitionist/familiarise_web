@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
-import { formatInTimeZone } from "date-fns-tz";
+import { formatInViewerZone } from "@/lib/time/viewer-zone";
+import { payoutMethodLabel } from "@/lib/labels/money-labels";
 
 import { PageHeader } from "@/components/dashboard/PageScaffold";
 import { Section, KeyValueList } from "@/components/dashboard/Section";
@@ -11,15 +12,15 @@ import {
   derivePayoutPresentation,
   presentationBadge,
 } from "@/lib/dashboard/earnings-state";
-import { humanizeEnum } from "@/lib/ui/tone";
 import { formatCurrencyAmount } from "@/utils/formatting";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 type PageProps = {
   params: Promise<{ consultantId: string; payoutId: string }>;
 };
 
 const when = (d: Date) =>
-  formatInTimeZone(d, PAYOUT_ZONE, "d MMM yyyy, h:mm a");
+  formatInViewerZone(d, PAYOUT_ZONE, "d MMM yyyy, h:mm a");
 const pct = (bps: number) => `${Number((bps / 100).toFixed(2))}%`;
 
 function tdsLabel(rateBps: number | null, financialYear: string | null) {
@@ -40,21 +41,26 @@ export default async function PayoutDetailPage({
 
   const payout = await readConsultantPayoutDetail({
     payoutId,
-    consultantProfileId: consultantId,
+    expertProfileId: consultantId,
   });
   if (!payout) notFound();
 
-  const money = (paise: number) => formatCurrencyAmount(paise, payout.currency);
+  const money = (paise: number) =>
+    formatCurrencyAmount(paise, SETTLEMENT_CURRENCY);
   const presentation = derivePayoutPresentation({
     status: payout.status,
-    amount: payout.amountPaise,
-    tdsDeducted: payout.tdsPaise,
-    netAmount: payout.netPaise,
+    amountPaise: payout.amountPaise,
+    tdsAmountPaise: payout.tdsPaise,
+    netAmountPaise: payout.netPaise,
     recoveredPaise: payout.recoveredPaise,
     tdsRateAppliedBps: payout.tdsRateBps,
     processedAt: payout.processedAt,
     gatewayUtr: payout.utr,
+    submitted: payout.submitted,
+    gatewayStatus: payout.gatewayStatus,
     failureReason: payout.failure,
+    failureLine: payout.failureLine,
+    attempt: payout.attempt,
     createdAt: payout.createdAt,
   });
 
@@ -87,7 +93,7 @@ export default async function PayoutDetailPage({
                 ]
               : []),
             { label: "Net to your account", value: money(payout.netPaise) },
-            { label: "Method", value: humanizeEnum(payout.method) },
+            { label: "Method", value: payoutMethodLabel(payout.method) },
             ...(payout.utr ? [{ label: "UTR", value: payout.utr }] : []),
           ]}
         />
@@ -130,7 +136,11 @@ export default async function PayoutDetailPage({
                   <p className="truncate text-foreground">{e.offering}</p>
                   <p className="text-xs text-muted-foreground">
                     Paid by client{" "}
-                    {formatInTimeZone(e.paymentDate, PAYOUT_ZONE, "d MMM yyyy")}
+                    {formatInViewerZone(
+                      e.paymentDate,
+                      PAYOUT_ZONE,
+                      "d MMM yyyy",
+                    )}
                   </p>
                 </div>
                 <div className="shrink-0 text-right">

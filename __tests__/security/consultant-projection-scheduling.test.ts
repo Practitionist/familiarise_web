@@ -53,7 +53,7 @@ describe("scheduling consultant projection (behavioural)", () => {
     });
     mockAppointmentFindUnique.mockResolvedValue({
       id: "appt-1",
-      payment: [],
+      payments: [],
       participants: [],
     });
     const { GET } =
@@ -65,31 +65,45 @@ describe("scheduling consultant projection (behavioural)", () => {
     const args = mockAppointmentFindUnique.mock.calls[0][0];
     expectNoBareProfile(args);
     const planProfile = (event: string, plan: string) =>
-      args.include[event].include[plan].include.consultantProfile;
+      args.include[event].include[plan].include.expertProfile;
     expect(planProfile("consultation", "consultationPlan")).toEqual(
       PARTY_PROFILE_SELECT,
     );
-    expect(planProfile("subscription", "subscriptionPlan")).toEqual(
+    expect(planProfile("mentorship", "mentorshipPlan")).toEqual(
       PARTY_PROFILE_SELECT,
     );
     expect(planProfile("webinar", "webinarPlan")).toEqual(HOST_PROFILE_SELECT);
     expect(planProfile("class", "classPlan")).toEqual(HOST_PROFILE_SELECT);
     expect(hasKey(HOST_PROFILE_SELECT, "email")).toBe(false);
-    expect(valuesAtKey(args, "consultantProfile")).toHaveLength(4);
+    expect(valuesAtKey(args, "expertProfile")).toHaveLength(4);
   });
 
   it("getConsultantAppointments selects id, userId and a user projection only", async () => {
     mockAppointmentFindMany.mockResolvedValue([]);
     await getConsultantAppointments({
-      consultantProfileId: "cp-1",
+      expertProfileId: "cp-1",
       scope: { kind: "personal" },
     });
     const args = mockAppointmentFindMany.mock.calls[0][0];
     expectNoBareProfile(args);
-    const profiles = valuesAtKey(args, "consultantProfile");
+    const profiles = valuesAtKey(args, "expertProfile");
     expect(
       profiles.map((p) => Object.keys((p as { select: object }).select)),
     ).toEqual(profiles.map(() => ["id", "userId", "user"]));
+  });
+
+  it("the appointments list answers 400 for a request status the enum no longer has", async () => {
+    mockRequireApiAuth.mockResolvedValue({
+      session: { user: { id: "admin", role: "ADMIN" } },
+    });
+    const { GET } = await import("../../app/api/scheduling/appointments/route");
+    const res = await GET(
+      new Request(
+        "http://x/api/scheduling/appointments?consultationStatus=SCHEDULED",
+      ) as never,
+    );
+    expect(res.status).toBe(400);
+    expect(mockAppointmentFindMany).not.toHaveBeenCalled();
   });
 });
 
@@ -107,22 +121,18 @@ describe("scheduling consultant projection (source)", () => {
 
   it.each(ROUTES)("$rel uses $constant", ({ rel, constant }) => {
     const src = readSource(rel);
-    expect(src).toContain(`consultantProfile: ${constant}`);
-    expect(src).not.toMatch(/consultantProfile: true/);
-    expect(src).not.toMatch(/consultantProfile: \{\s*include:/);
-    expect(src).not.toMatch(
-      /consultantProfile: \{\s*select: \{[^}]*user: true/,
-    );
+    expect(src).toContain(`expertProfile: ${constant}`);
+    expect(src).not.toMatch(/expertProfile: true/);
+    expect(src).not.toMatch(/expertProfile: \{\s*include:/);
+    expect(src).not.toMatch(/expertProfile: \{\s*select: \{[^}]*user: true/);
   });
 
   it("the appointments reader never fetches the whole profile", () => {
     const src = readSource("lib/data/consultant-appointments.ts");
-    expect(src).not.toMatch(/consultantProfile: true/);
-    expect(src).not.toMatch(/consultantProfile: \{\s*include:/);
-    expect(src).not.toMatch(
-      /consultantProfile: \{\s*select: \{[^}]*user: true/,
-    );
-    expect(src).toMatch(/consultantProfile: \{\s*select: \{\s*id: true,/);
+    expect(src).not.toMatch(/expertProfile: true/);
+    expect(src).not.toMatch(/expertProfile: \{\s*include:/);
+    expect(src).not.toMatch(/expertProfile: \{\s*select: \{[^}]*user: true/);
+    expect(src).toMatch(/expertProfile: \{\s*select: \{\s*id: true,/);
   });
 
   it.each([

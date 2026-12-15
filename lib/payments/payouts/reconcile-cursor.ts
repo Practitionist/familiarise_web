@@ -5,6 +5,7 @@
  * only once its poll has ended, so a run cut short by a timeout leaves every row
  * it never reached at the head of the next run. The stamp is raw SQL because
  * Prisma's `@updatedAt` would move `updatedAt`, the reconcilers' aging clock.
+ * The id array is left uncast, so Postgres types it from the id column, text or uuid.
  */
 
 import prisma from "@/lib/prisma";
@@ -33,12 +34,12 @@ export async function stampConsultantPayoutsReconciled(
   ids: string[],
 ): Promise<void> {
   if (ids.length === 0) return;
-  await prisma.$executeRaw`UPDATE "ConsultantPayout" SET "lastReconciledAt" = now() WHERE "id" = ANY(${ids}::text[])`;
+  await prisma.$executeRaw`UPDATE "ExpertPayout" SET "lastReconciledAt" = now() WHERE "id" = ANY(${ids})`;
 }
 
 export async function stampOrgPayoutsReconciled(ids: string[]): Promise<void> {
   if (ids.length === 0) return;
-  await prisma.$executeRaw`UPDATE "OrganizationPayout" SET "lastReconciledAt" = now() WHERE "id" = ANY(${ids}::text[])`;
+  await prisma.$executeRaw`UPDATE "OrganizationPayout" SET "lastReconciledAt" = now() WHERE "id" = ANY(${ids})`;
 }
 
 /**

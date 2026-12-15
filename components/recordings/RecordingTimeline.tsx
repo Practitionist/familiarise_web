@@ -84,6 +84,8 @@ export interface TimelineTableProps {
   manage?: (row: LibraryRecording) => ReactNode;
   /** The same for each part of a multi-part session. */
   managePart?: (part: LibraryRecordingPart, row: LibraryRecording) => ReactNode;
+  /** A host's upload control, in a full-width row under its session. */
+  upload?: (row: LibraryRecording) => ReactNode;
   /** Rows carry `slot-<n>` ids so a `?slot=` link can scroll to them. */
   anchorRows?: boolean;
   /** The flat view's leading booking cell. */
@@ -98,6 +100,7 @@ export function RecordingTimelineTable({
   onPlay,
   manage,
   managePart,
+  upload,
   anchorRows = false,
   booking,
   moreUpcoming,
@@ -148,6 +151,7 @@ export function RecordingTimelineTable({
               const kept = rowRetention(row, retention, now);
               const first = row.parts[0];
               const playable = first && row.state !== "before_you_joined";
+              const uploadControl = upload?.(row);
               return (
                 <Fragment key={row.id}>
                   <TableRow
@@ -287,6 +291,13 @@ export function RecordingTimelineTable({
                         </TableCell>
                       </TableRow>
                     ))}
+                  {uploadControl && (
+                    <TableRow className="border-b-0 hover:bg-transparent">
+                      <TableCell colSpan={columnCount} className="pt-0">
+                        {uploadControl}
+                      </TableCell>
+                    </TableRow>
+                  )}
                   {multi &&
                     row.removedParts.map((removed, i) => (
                       <TableRow

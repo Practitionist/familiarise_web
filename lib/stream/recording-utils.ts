@@ -4,8 +4,12 @@
  */
 
 import prisma from "@/lib/prisma";
-import { liveParticipant } from "@/lib/booking/participants";
+import {
+  liveParticipant,
+  NOT_COLLABORATOR_ROW,
+} from "@/lib/booking/participants";
 import { isPresenterRole } from "@/lib/collaborators/roles";
+import { isFullyRefundedPurchase } from "@/lib/payments/utils/refund-balance";
 import type { CollaboratorRole } from "@prisma/client";
 
 /**
@@ -13,10 +17,10 @@ import type { CollaboratorRole } from "@prisma/client";
  * Used for checking if a consultant owns a recording/session
  */
 export interface OwnedPlan {
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   recordingEnabled?: boolean;
   /** ACCEPTED rows only, when the caller selected them (#1580 C-P1-4). */
-  collaborators?: { consultantProfileId: string; role: CollaboratorRole }[];
+  collaborators?: { expertProfileId: string; role: CollaboratorRole }[];
 }
 
 export interface AppointmentWithOwnership {
@@ -28,8 +32,8 @@ export interface AppointmentWithOwnership {
   // 403'd, and isRecordingEnabledForAppointment reported false regardless of
   // what the plan said.
   consultation?: { consultationPlan?: OwnedPlan | null } | null;
-  subscription?: { subscriptionPlan?: OwnedPlan | null } | null;
-  trial?: { subscriptionPlan?: OwnedPlan | null } | null;
+  mentorship?: { mentorshipPlan?: OwnedPlan | null } | null;
+  trial?: { mentorshipPlan?: OwnedPlan | null } | null;
 }
 
 /**
@@ -45,8 +49,8 @@ export function resolveAppointmentPlan(
     appointment.webinar?.webinarPlan ??
     appointment.class?.classPlan ??
     appointment.consultation?.consultationPlan ??
-    appointment.subscription?.subscriptionPlan ??
-    appointment.trial?.subscriptionPlan ??
+    appointment.mentorship?.mentorshipPlan ??
+    appointment.trial?.mentorshipPlan ??
     null
   );
 }
@@ -76,10 +80,9 @@ export function isAppointmentOwner(
   }
   const plan = resolveAppointmentPlan(appointment);
   if (!plan) return false;
-  if (plan.consultantProfileId === consultantProfileId) return true;
+  if (plan.expertProfileId === consultantProfileId) return true;
   return (plan.collaborators ?? []).some(
-    (c) =>
-      c.consultantProfileId === consultantProfileId && isPresenterRole(c.role),
+    (c) => c.expertProfileId === consultantProfileId && isPresenterRole(c.role),
   );
 }
 
@@ -106,7 +109,7 @@ export function getRecordingOwnershipInfo(
   recording: {
     meeting?: {
       occurrence?: {
-        consultantProfileId?: string | null;
+        expertProfileId?: string | null;
         appointment?: AppointmentWithOwnership | null;
       } | null;
     } | null;
@@ -120,7 +123,7 @@ export function getRecordingOwnershipInfo(
     isOwner: isAppointmentOwner(
       appointment,
       consultantProfileId,
-      occurrence?.consultantProfileId,
+      occurrence?.expertProfileId,
     ),
     recordingEnabled: isRecordingEnabledForAppointment(appointment),
   };
@@ -140,8 +143,8 @@ interface AppointmentWithTitles {
   webinar?: { webinarPlan?: { title?: string } | null } | null;
   class?: { classPlan?: { title?: string } | null } | null;
   consultation?: { consultationPlan?: { title?: string } | null } | null;
-  subscription?: { subscriptionPlan?: { title?: string } | null } | null;
-  trial?: { subscriptionPlan?: { title?: string } | null } | null;
+  mentorship?: { mentorshipPlan?: { title?: string } | null } | null;
+  trial?: { mentorshipPlan?: { title?: string } | null } | null;
 }
 
 /**
@@ -160,10 +163,10 @@ export function generateRecordingTitle(
     title = `Class: ${appointment.class.classPlan.title}`;
   } else if (appointment?.consultation?.consultationPlan?.title) {
     title = `Consultation: ${appointment.consultation.consultationPlan.title}`;
-  } else if (appointment?.subscription?.subscriptionPlan?.title) {
-    title = `Subscription: ${appointment.subscription.subscriptionPlan.title}`;
-  } else if (appointment?.trial?.subscriptionPlan?.title) {
-    title = `Trial: ${appointment.trial.subscriptionPlan.title}`;
+  } else if (appointment?.mentorship?.mentorshipPlan?.title) {
+    title = `Subscription: ${appointment.mentorship.mentorshipPlan.title}`;
+  } else if (appointment?.trial?.mentorshipPlan?.title) {
+    title = `Trial: ${appointment.trial.mentorshipPlan.title}`;
   }
 
   const dateStr = recordedAt.toLocaleDateString("en-US", {
@@ -176,8 +179,8 @@ export function generateRecordingTitle(
 }
 
 /**
- * Every live seat holder of the meeting's booking (#1554): the event's whole
- * roster for a webinar or class, the two sides for a 1:1.
+ * Every live seat holder of the meeting's booking not refunded out of it in
+ * full: the event's roster for a webinar or class, the two sides for a 1:1.
  */
 export async function getEventAttendeeIds(
   appointment:
@@ -198,17 +201,44 @@ export async function getEventAttendeeIds(
       : { appointmentId: appointment.id };
 
   const seats = await prisma.appointmentParticipant.findMany({
-    where: { ...scope, ...liveParticipant() },
-    select: { userId: true },
+    where: { ...scope, ...liveParticipant(), ...NOT_COLLABORATOR_ROW },
+    select: { userId: true, appointmentId: true },
   });
+  if (seats.length === 0) return [];
 
-  return Array.from(new Set(seats.map((seat) => seat.userId)));
+  // A seat whose holder was refunded out of its booking in full no longer plays its recordings.
+  const userIds = Array.from(new Set(seats.map((seat) => seat.userId)));
+  const payments = await prisma.payment.findMany({
+    where: {
+      ...scope,
+      userId: { in: userIds },
+      paymentStatus: "SUCCEEDED",
+      deletedAt: null,
+    },
+    select: {
+      userId: true,
+      appointmentId: true,
+      amountPaise: true,
+      paymentIntent: true,
+      refunds: { select: { amountPaise: true, status: true, metadata: true } },
+    },
+  });
+  const entitled = seats.filter(
+    (seat) =>
+      !isFullyRefundedPurchase(
+        payments.filter(
+          (p) =>
+            p.userId === seat.userId && p.appointmentId === seat.appointmentId,
+        ),
+      ),
+  );
+  return Array.from(new Set(entitled.map((seat) => seat.userId)));
 }
 
 export function getMeetingOwnershipInfo(
   meeting: {
     occurrence?: {
-      consultantProfileId?: string | null;
+      expertProfileId?: string | null;
       appointment?: AppointmentWithOwnership | null;
     } | null;
   } | null,
@@ -221,7 +251,7 @@ export function getMeetingOwnershipInfo(
     isOwner: isAppointmentOwner(
       appointment,
       consultantProfileId,
-      occurrence?.consultantProfileId,
+      occurrence?.expertProfileId,
     ),
     recordingEnabled: isRecordingEnabledForAppointment(appointment),
   };

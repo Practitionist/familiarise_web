@@ -6,6 +6,8 @@ import {
   type Prisma,
 } from "@prisma/client";
 import prisma from "@/lib/prisma";
+import { BookingRuleError } from "@/lib/booking/booking-rule-error";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /**
  * #1775 B-9 — approving a REQUEST-mode booking is one decision with two
@@ -26,38 +28,40 @@ export const SETTLED_CONSULTATION: Prisma.ConsultationWhereInput = {
   OR: [
     {
       appointment: {
-        payment: {
+        payments: {
           some: { paymentStatus: PaymentStatus.SUCCEEDED, deletedAt: null },
         },
       },
     },
-    { consultationPlan: { price: 0 } },
+    // Free at the price agreed at request; an older row reads the plan.
+    { agreedPricePaise: 0 },
+    { agreedPricePaise: null, consultationPlan: { pricePaise: 0 } },
   ],
 };
 export const UNPAID_CONSULTATION = {
   appointment: {
-    payment: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
+    payments: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
   },
 } as const;
-export const SETTLED_SUBSCRIPTION: Prisma.SubscriptionWhereInput = {
+export const SETTLED_SUBSCRIPTION: Prisma.MentorshipWhereInput = {
   OR: [
     {
       appointment: {
-        payment: {
+        payments: {
           some: { paymentStatus: PaymentStatus.SUCCEEDED, deletedAt: null },
         },
       },
     },
-    { subscriptionPlan: { price: 0 } },
+    { mentorshipPlan: { pricePaise: 0 } },
   ],
 };
 // #1554 — a subscription may have no wrapper yet; then nothing is paid.
-export const UNPAID_SUBSCRIPTION: { OR: Prisma.SubscriptionWhereInput[] } = {
+export const UNPAID_SUBSCRIPTION: { OR: Prisma.MentorshipWhereInput[] } = {
   OR: [
     { appointment: null },
     {
       appointment: {
-        payment: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
+        payments: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
       },
     },
   ],
@@ -85,15 +89,21 @@ export type MintApprovalOutcome =
 
 /**
  * #1780 R-4 — a mint failure that is a state answer, not a fault: another
- * action minted the order first (PAYMENT_ALREADY_EXISTS) or the request is
- * already paid (ALREADY_PAID). Read by code so this light module never loads
- * the payments barrel. Null means a real fault (502).
+ * action minted the order first (PAYMENT_ALREADY_EXISTS), the request is
+ * already paid (ALREADY_PAID), or the expert is not verified. Read by code so
+ * this light module never loads the payments barrel. Null means a real fault (502).
  */
+const MINT_CONFLICT_CODES = new Set([
+  "PAYMENT_ALREADY_EXISTS",
+  "ALREADY_PAID",
+  "EXPERT_NOT_VERIFIED",
+]);
+
 export function approvalMintConflict(
   error: unknown,
 ): { code: string; message: string } | null {
   const code = (error as { code?: unknown } | null)?.code;
-  if (code === "PAYMENT_ALREADY_EXISTS" || code === "ALREADY_PAID") {
+  if (typeof code === "string" && MINT_CONFLICT_CODES.has(code)) {
     return { code, message: (error as Error).message };
   }
   return null;
@@ -121,36 +131,19 @@ const MINT_PLAN_SELECT = {
   select: {
     id: true,
     title: true,
-    consultantProfile: { select: { user: { select: { name: true } } } },
+    expertProfile: { select: { user: { select: { name: true } } } },
   },
 } as const;
 
-async function readForMint(kind: "consultation" | "subscription", id: string) {
-  if (kind === "consultation") {
-    return prisma.consultation.findUnique({
-      where: { id },
-      select: {
-        id: true,
-        status: true,
-        pendingPaymentUrl: true,
-        requestNotes: true,
-        consultationPlan: MINT_PLAN_SELECT,
-        ...MINT_PARTY_SELECT,
-      },
-    });
-  }
-  return prisma.subscription.findUnique({
+function readForMint(id: string) {
+  return prisma.consultation.findUnique({
     where: { id },
     select: {
       id: true,
       status: true,
       pendingPaymentUrl: true,
       requestNotes: true,
-      schedulingPeriodStartsAt: true,
-      schedulingPeriodEndsAt: true,
-      subscriptionPlan: {
-        select: { ...MINT_PLAN_SELECT.select, durationInMonths: true },
-      },
+      consultationPlan: MINT_PLAN_SELECT,
       ...MINT_PARTY_SELECT,
     },
   });
@@ -173,7 +166,7 @@ function report(error: unknown): void {
  * the next approval reuses the same PENDING intent (#1181).
  */
 async function persistPayLink(
-  kind: "consultation" | "subscription",
+  kind: "consultation",
   id: string,
   requestNotes: string | null,
   paymentResult: { paymentIntentId: string; checkoutUrl: string },
@@ -193,10 +186,7 @@ async function persistPayLink(
           : `[System] Payment link generated and sent to user.`,
       },
     };
-    const persisted =
-      kind === "consultation"
-        ? await prisma.consultation.updateMany(persist)
-        : await prisma.subscription.updateMany(persist);
+    const persisted = await prisma.consultation.updateMany(persist);
     if (persisted.count > 0) return paymentResult.checkoutUrl;
     const outcome = await reconcile({
       kind,
@@ -224,10 +214,10 @@ async function persistPayLink(
  * no longer awaiting payment, or already carries a link, mints nothing.
  */
 export async function mintApprovalPaymentAfterCommit(args: {
-  kind: "consultation" | "subscription";
+  kind: "consultation";
   id: string;
 }): Promise<MintApprovalOutcome> {
-  const row = await readForMint(args.kind, args.id);
+  const row = await readForMint(args.id);
   if (!row || row.status !== AppointmentStatus.APPROVED_PENDING_PAYMENT) {
     return { status: "not_delivered" };
   }
@@ -254,34 +244,12 @@ export async function mintApprovalPaymentAfterCommit(args: {
     await import("@/lib/booking/pay-link-persist");
 
   const slot = row.appointment?.occurrences[0];
-  // The kind-specific half of the mint params: the consultation's held slot
-  // times, or the subscription's scheduling period (already committed by the
-  // approval; recomputing it would drift the gateway metadata off the row).
-  const { plan, timing } =
-    "consultationPlan" in row
-      ? {
-          plan: row.consultationPlan,
-          timing: {
-            consultationId: row.id,
-            startsAt: slot?.startsAt.toISOString(),
-            endsAt: slot?.endsAt?.toISOString(),
-          },
-        }
-      : {
-          plan: row.subscriptionPlan,
-          timing: {
-            subscriptionId: row.id,
-            schedulingPeriodStartsAt:
-              row.schedulingPeriodStartsAt.toISOString(),
-            schedulingPeriodEndsAt: row.schedulingPeriodEndsAt.toISOString(),
-          },
-        };
+  const plan = row.consultationPlan;
   let paymentResult;
   try {
     paymentResult = await createApprovalPaymentIntent({
       userId: row.requestedBy.user.id,
-      appointmentType:
-        args.kind === "consultation" ? "CONSULTATION" : "SUBSCRIPTION",
+      appointmentType: "CONSULTATION",
       // #1181 / #1554 — the request-time appointment (or the purchase
       // wrapper): capture confirms THAT row and the duplicate guard sees it.
       appointmentId: row.appointment?.id ?? undefined,
@@ -290,7 +258,9 @@ export async function mintApprovalPaymentAfterCommit(args: {
       paymentGateway: PaymentGateway.RAZORPAY,
       // #1166 ORG-9 — org sponsorship survives the approval flow.
       organizationId: row.appointment?.organizationId ?? undefined,
-      ...timing,
+      consultationId: row.id,
+      startsAt: slot?.startsAt.toISOString(),
+      endsAt: slot?.endsAt?.toISOString(),
       notes: row.requestNotes ?? undefined,
     });
   } catch (linkError) {
@@ -308,14 +278,15 @@ export async function mintApprovalPaymentAfterCommit(args: {
         id: row.id,
         consulteeUserId: row.requestedBy.user.id,
         consulteeName: row.requestedBy.user.name,
-        consultantName: plan.consultantProfile.user.name,
+        consultantName: plan.expertProfile.user.name,
         planTitle: plan.title,
         organizationId: row.appointment?.organizationId ?? null,
         startsAt: slot?.startsAt ?? null,
       });
       return { status: "lapsed", message: TOO_CLOSE_TO_PAY_REASON };
     }
-    report(linkError);
+    // An unverified expert's refusal is an answer, not a fault.
+    if (!(linkError instanceof BookingRuleError)) report(linkError);
     return { status: "mint_failed", error: linkError };
   }
 
@@ -329,7 +300,7 @@ export async function mintApprovalPaymentAfterCommit(args: {
   if (!paymentUrl) return { status: "not_delivered" };
 
   const { expiresAt } = paymentResult;
-  const consultantName = plan.consultantProfile.user.name || "Consultant";
+  const consultantName = plan.expertProfile.user.name || "Consultant";
   await Promise.all([
     notifyPaymentLink(
       row.requestedBy.user.id,
@@ -340,11 +311,10 @@ export async function mintApprovalPaymentAfterCommit(args: {
         ),
         paymentId: paymentResult.paymentId,
         appointmentId: row.appointment?.id ?? row.id,
-        amount: paymentResult.amount,
-        currency: paymentResult.currency,
+        amount: paymentResult.amountPaise,
+        currency: SETTLEMENT_CURRENCY,
         consultantName,
-        appointmentType:
-          args.kind === "consultation" ? "CONSULTATION" : "SUBSCRIPTION",
+        appointmentType: "CONSULTATION",
         planTitle: plan.title,
         paymentUrl: email.emailPayUrl(paymentResult.paymentId, paymentUrl),
         expiresAt,
@@ -364,8 +334,8 @@ export async function mintApprovalPaymentAfterCommit(args: {
         name: row.requestedBy.user.name || "User",
         consultantName,
         appointmentType: args.kind,
-        amount: paymentResult.amount,
-        currency: paymentResult.currency,
+        amount: paymentResult.amountPaise,
+        currency: SETTLEMENT_CURRENCY,
         paymentUrl,
         expiresAt,
         paymentId: paymentResult.paymentId,
@@ -385,8 +355,8 @@ export async function mintApprovalPaymentAfterCommit(args: {
   return {
     status: "minted",
     paymentUrl,
-    paymentAmount: paymentResult.amount,
-    paymentCurrency: paymentResult.currency,
+    paymentAmount: paymentResult.amountPaise,
+    paymentCurrency: SETTLEMENT_CURRENCY,
     payExpiresAt: expiresAt,
   };
 }

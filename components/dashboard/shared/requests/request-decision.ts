@@ -107,7 +107,7 @@ export async function approveRequestedTimes(
   override: boolean,
 ): Promise<AllocationResponse> {
   const eventType =
-    request.type === AppointmentsType.SUBSCRIPTION
+    request.type === AppointmentsType.MENTORSHIP
       ? "subscription"
       : "consultation";
   // A guard change mints a fresh key so the server enforces it instead of
@@ -151,7 +151,7 @@ export async function declineRequest(
   request: Pick<DecidableRequest, "id" | "type">,
 ): Promise<void> {
   const endpoint =
-    request.type === AppointmentsType.SUBSCRIPTION
+    request.type === AppointmentsType.MENTORSHIP
       ? `/api/bookings/subscriptions/${request.id}`
       : `/api/bookings/consultations/${request.id}`;
   const response = await fetch(endpoint, {

@@ -48,7 +48,7 @@ Both share the same core flow: **Plan Creation -> Checkout -> Payment -> Slot Al
 **UI Component:** `app/dashboard/consultant/[consultantId]/(features)/planner/components/EventPlannerForSubscription.tsx`
 **Service:** `app/dashboard/consultant/[consultantId]/(features)/planner/services/plans/subscription-service.ts`
 **API:** `POST /api/plans/subscriptions` (`app/api/plans/subscriptions/route.ts`)
-**Schema validation:** `SubscriptionPlanSchema` in `schemas/plans.ts`
+**Schema validation:** `SubscriptionPlanBodySchema` in `schemas/plans.ts` (the form edits rupees under `SubscriptionPlanSchema`)
 
 **What the consultant fills in:**
 
@@ -56,14 +56,14 @@ Both share the same core flow: **Plan Creation -> Checkout -> Payment -> Slot Al
 | -------------------------------------------------------- | ------------- | ------------------------------------------------------------------- |
 | `title`                                                  | String        | Plan name (uniqueness checked via `checkDuplicateTitle()`)          |
 | `description`                                            | Text          | Plan description                                                    |
-| `price`                                                  | Int (paise)   | Total subscription price (e.g., 50000 = Rs 500)                     |
+| `pricePaise`                                             | Int (paise)   | Total subscription price (e.g., 50000 = Rs 500)                     |
 | `durationInMonths`                                       | Int (1-24)    | How many months the subscription runs                               |
 | `sessionsPerWeek`                                        | Int (0-7)     | How many sessions per week                                          |
 | `sessionDurationInHours`                                 | Float (0.5-4) | Duration of each individual session                                 |
 | `trialEnabled`                                           | Boolean       | Whether to offer a trial first                                      |
 | `trialDurationMinutes`                                   | 30 or 60      | Trial session length                                                |
-| `trialPriceInPaise`                                      | Int (paise)   | Trial price (0 = free, the default until paid-trial checkout ships) |
-| `subscriptionContents[]`                                 | Array         | Session-by-session curriculum (title, description, order)           |
+| `trialPricePaise`                                        | Int (paise)   | Trial price (0 = free, the default until paid-trial checkout ships) |
+| `mentorshipContents[]`                                   | Array         | Session-by-session curriculum (title, description, order)           |
 | `topics[]`                                               | Array         | Topic tags for discoverability                                      |
 | `learningOutcomes[]`                                     | Array         | What the consultee will learn                                       |
 | `language`, `level`, `prerequisites`, `materialProvided` | Strings       | Metadata                                                            |
@@ -75,16 +75,15 @@ Both share the same core flow: **Plan Creation -> Checkout -> Payment -> Slot Al
 3. Calculates `totalSessions` using `ScheduleCalculationService.countWeeks()`:
    - `totalSessions = sessionsPerWeek x countWeeks(schedulingStart, schedulingEnd)`
    - Where `countWeeks()` counts Sunday-start weeks in the date range
-4. Calculates `totalHours = totalSessions x sessionDurationInHours`
-5. Creates `SubscriptionPlan` record with `SubscriptionContent[]` (curriculum)
-6. Returns the created plan
+4. Creates `SubscriptionPlan` record with `SubscriptionContent[]` (curriculum)
+5. Returns the created plan
 
 ### 2b. Class Plan
 
-**UI Component:** `app/dashboard/consultant/[consultantId]/(features)/planner/components/EventPlannerForClass.tsx`
-**Service:** `app/dashboard/consultant/[consultantId]/(features)/planner/services/events/class-service.ts`
-**API:** `POST /api/plans/classes` (`app/api/plans/classes/route.ts`)
-**Schema validation:** `ClassPlanSchema` in `schemas/plans.ts`
+**UI Component:** the offering editor's class adapter (`OFFERING_ADAPTERS` in `components/offerings/editor/adapters.ts`)
+**Service:** `ClassService` in `components/planner/services/events/class-service.ts`
+**API:** `POST /api/bookings/classes/crud-with-plan` (`app/api/bookings/classes/crud-with-plan/route.ts`), which creates the plan and its first class together. `/api/plans/classes` only lists plans (`GET`); it has no create handler.
+**Schema validation:** `PostClassWithPlanBodySchema`, built on `ClassPlanBodySchema` in `schemas/plans.ts`
 
 **Additional class-specific fields:**
 
@@ -140,9 +139,9 @@ Consultees find plans through:
 
 ### 3b-i. Class batches and late join (#1819)
 
-A class listing (`ClassPlan`) runs as one or more batches, and each batch is one `Class` row with its own sessions and seats. The explore page shows one card per batch, labelled by its start date and weekday pattern (for example "Starts Mon 28 Sep · Mondays", or "Varies" when the days drift), with running and upcoming batches first, finished batches collapsed under "Past batches", the seats left, the free-cancellation line and an "Enrol in this batch" button that opens checkout with that batch's `eventId`. One pure function, `deriveBatchCards` in `lib/booking/batch-cards.ts`, produces those cards for the explore page, the checkout header and the host's class list, so all three agree on order, label and state.
+A class listing (`ClassPlan`) runs as one or more batches, and each batch is one `Class` row with its own sessions and seats. The explore page shows one card per batch, labelled by its start date and weekday pattern (for example "Starts Mon 28 Sep · Mondays", or "Varies" when the days drift), with running and upcoming batches first, finished batches collapsed under "Past batches", the seats left, the class leave rule (each remaining session refunded on the 24-hour and 2-hour ladder, before and after the first session alike) and an "Enrol in this batch" button that opens checkout with that batch's `eventId`. One pure function, `deriveBatchCards` in `lib/booking/batch-cards.ts`, produces those cards for the explore page, the checkout header and the host's class list, so all three agree on order, label and state.
 
-By default a batch stops taking enrolments when its first session starts. A host can instead let learners join until a later session through "Let learners join until session N" in the class editor, which writes `ClassPlan.lateJoinUntilSession` (at least 1 and at most the plan's `totalSessions`; empty means session 1). A learner who joins after the first session pays only for the sessions that have not started, as described in `docs/finance/10-money-in/01-checkout-and-pricing.md`, and the seat records that count in `AppointmentParticipant.sessionsPurchased`. Checkout refuses a batch past its cutoff with the typed 409 `ENROLMENT_CLOSED`.
+By default a batch stops taking enrolments when its first session starts. A host can instead let learners join until a later session through "Let learners join until session N" in the class editor, which writes `ClassPlan.lateJoinUntilSession` (at least 1 and at most the plan's `totalSessions`; empty means session 1). A learner who joins after the first session pays only for the sessions that have not started, as described in `docs/finance/10-money-in/01-checkout-and-pricing.md`, and the seat records that count in `AppointmentParticipant.sessionsPurchased`. Checkout refuses a batch past its cutoff with the typed 409 `ENROLMENT_CLOSED`. A host-cancelled or voided session still owed its make-up is sold with the seat, a session whose make-up window lapsed into refunds is not, and a batch with a session number no row ever placed is refused with the typed 409 `CLASS_NOT_SCHEDULED` by the quote and the checkout alike ([late joiners](24-late-joiners.md)).
 
 A late joiner does not see recordings of the sessions that ran before their seat unless the host turns on "Late joiners can watch earlier recordings" (`ClassPlan.lateJoinersGetPastRecordings`). A learner whose only seats on the listing are late joins also does not see recordings of the listing's other batches, because those would replay the sessions they did not buy. The class recordings list, the learner's recordings list and the single-recording read all apply both rules through the recordings loader (`loadRecordingViews` in `lib/stream/recording-slots.ts`).
 
@@ -161,15 +160,13 @@ Consultee clicks "Pay"
 POST /api/checkout
     |-- Validate input (Zod)
     |-- Authenticate user
-    |-- Resolve tax context (buyer country)
-    |-- Auto-route to optimal gateway (Razorpay domestic, Stripe international)
     |
     v
 handleCheckout()
     |-- Create Payment record (status: PENDING)
     |-- For Subscription:
     |   |-- Create Subscription record (status: PENDING)
-    |   |-- Create placeholder Appointment (appointmentType: SUBSCRIPTION)
+    |   |-- Create placeholder Appointment (appointmentType: MENTORSHIP)
     |   |-- Store schedulingPeriod dates
     |-- For Class:
     |   |-- Create Appointment linked to Class (appointmentType: CLASS)
@@ -190,7 +187,7 @@ Webhook handler (lib/payments/webhooks/handlers.ts):
     |-- Call createEarningsFromPayment() -> creates ConsultantEarnings
     |-- Call createInvoiceFromPayment() -> creates Invoice with GST
     |-- Send payment success notification (Novu + email)
-    |-- For Subscription: update status to APPROVED or SCHEDULED
+    |-- For Subscription: update status to APPROVED
 ```
 
 **Important:** The two-phase commit pattern is used here. Appointments are created with tentative slots (`isTentative = true`) before payment confirmation. The webhook atomically confirms them. See `docs/booking/06-booking-lifecycle.md` for the full pattern explanation.
@@ -225,7 +222,7 @@ Database: Appointment + AppointmentOccurrence records created
 **Core services:**
 
 - `utils/scheduling-engine/ScheduleCalculationService.ts` -- Pure math, no DB. Counts weeks, calculates required slots, groups by day/week.
-- `utils/scheduling-engine/ScheduleValidationService.ts` -- Business rule validation. Checks conflicts, availability match, consecutive slots, weekly limits.
+- `utils/scheduling-engine/ScheduleValidationService.ts` -- Business rule validation. Checks conflicts, availability match, consecutive slots, weekly limits (subscriptions only) and the per-day cap.
 - `lib/booking/allocation/` -- The allocator. Each mode file takes the distributed locks and opens its own write transaction; `commit/create-appointments.ts` writes the occurrences.
 
 **Frontend hook:** `app/dashboard/consultant/[consultantId]/(features)/shared/hooks/useScheduling.ts`
@@ -237,6 +234,20 @@ Database: Appointment + AppointmentOccurrence records created
 | **Auto** (`isAuto: true`)                 | Consultant clicks "Auto-allocate"             | System searches consultant's `AvailabilityWindowWeekly` for first-fit consecutive blocks. Uses Redis distributed lock (`lockAutoAllocate`) to prevent concurrent allocations. Searches forward from `schedulingPeriodStartsAt`. |
 | **Manual** (`slots: string[]`)            | Consultant selects specific times on calendar | Consultant provides exact ISO datetime strings for each slot. Must pass all validation checks (no conflicts, within availability, within scheduling period).                                                                    |
 | **Requested** (`useRequestedSlots: true`) | Consultee proposed times during checkout      | Uses slots pre-proposed by consultee in the booking request. Consultant approves by triggering allocation with this flag.                                                                                                       |
+
+### 4c. How each recurring kind gets its times
+
+- **Subscription.** The consultant places one plan week at a time on the week grid, by hand or with "Auto-schedule this week". The auto search first keeps a free day between sessions, then packs.
+  - Before any of this, the plan had to be deliverable: publishing it for the first time, or changing its cadence, ran `planPublishFeasibility` (`lib/booking/feasibility.ts`), which counts a session on the zone-day it starts. A published plan saved unchanged is not re-checked.
+  - At checkout the buyer is told when the expert's hours, counting today's bookings, have room for fewer sessions a week than the plan promises. Checkout refuses only when the first week holds nothing.
+- **Class.** The host schedules from a weekly pattern (`ClassPatternScheduler`, `lib/booking/class-pattern.ts`): "Mon and Thu at 18:00 from 1 Dec" becomes the N sessions on the host's wall clock. Saving goes through the manual mode above.
+  - The auto search for a class spaces sessions first, then places one a day, and only then stacks two on a day. A class has no weekly limit: the host may run it faster than the plan's sessions a week, and only the per-day cap of two limits it (owner decision, 2026-11-12). Subscriptions keep their plan-week rules.
+  - After a seat sells, the class moves only as a series (`retimeClassSeries`, "Move upcoming sessions") or session by session through cancel and make-up. The allocator refuses a re-plan with 409 `USE_RETIME`, and the refusal names the button. A series move re-reads the class inside its transaction and refuses with 409 `RETIME_NOT_ALLOWED` when the class or its movable sessions changed since the host planned the move. Only the host sees these controls; co-instructors do not.
+  - A class start off the UTC half-hour grid, under an hour ahead, or one that cannot place every session is refused at creation with 400 `EVENT_TIME_INVALID`.
+
+Worked example. Priya publishes a class of 12 sessions, 2 a week, 60 minutes, from her IST calendar. She picks "Tue and Fri at 19:00, from Tue 1 Dec". The scheduler lists 1, 4, 8, 11, 15… Dec at 19:00 IST (13:30 UTC), and flags 11 Dec as Busy because a 1:1 is booked at 19:00 that day. She moves Fridays to 19:30, the list is clean, and "Schedule 12 sessions" saves 24 half-hour atoms through the allocator.
+
+Three weeks in, with 8 seats sold, she needs evenings back. "Move upcoming sessions" asks for one new time for each of the 6 sessions still 24 hours or more away. She picks "Sat at 10:00", and the 6 sessions move in place. Learners are told and may leave with a full refund until `retimeDeadlineAt`. Nobody's sessions are cancelled, so no miss is recorded.
 
 ### 4c. Slot Math
 
@@ -287,7 +298,7 @@ For a subscription with 8 sessions, 2 slots per session:
 ```
 Subscription (id: "sub_123", status: SCHEDULED)
   |
-  +-- Appointment #1 (appointmentType: SUBSCRIPTION, subscriptionId: "sub_123")
+  +-- Appointment #1 (appointmentType: MENTORSHIP, subscriptionId: "sub_123")
   |     +-- AppointmentOccurrence (startsAt: Mon 10:00, endsAt: Mon 10:30, completionStatus: SCHEDULED)
   |     +-- AppointmentOccurrence (startsAt: Mon 10:30, endsAt: Mon 11:00, completionStatus: SCHEDULED)
   |
@@ -344,11 +355,11 @@ For a class, the same appointment structure is created during allocation (1 appo
 
 **Earnings creation:** When payment succeeds (webhook), `createEarningsFromPayment()` in `lib/payments/payouts/earnings-service.ts` creates a `ConsultantEarnings` record:
 
-- `grossAmount`: Full payment amount (in paise)
-- `platformFee`: `grossAmount x 20%` (from `PAYOUT_CONSTANTS.PLATFORM_FEE_PERCENTAGE`)
-- `consultantShare`: `grossAmount - platformFee` (80%)
+- `grossAmountPaise`: Full payment amount (in paise)
+- `platformFee`: `grossAmountPaise x 20%` (from `PAYOUT_CONSTANTS.PLATFORM_FEE_PERCENTAGE`)
+- `consultantShare`: `grossAmountPaise - platformFee` (80%)
 - `status`: PENDING
-- `holdUntil`: `now() + HOLD_PERIOD_HOURS[type]`
+- `holdUntilAt`: `now() + HOLD_PERIOD_HOURS[type]`
 
 **Hold periods** (from `lib/payments/payouts/constants.ts`):
 
@@ -369,17 +380,17 @@ PENDING (in hold) -> READY (hold expired) -> PAID (in payout batch)
 
 **Automated cron jobs:**
 
-| Job                   | Schedule       | What It Does                                                |
-| --------------------- | -------------- | ----------------------------------------------------------- |
-| `release-earnings`    | Hourly         | PENDING -> READY when `holdUntil <= now()`                  |
-| `create-payout-batch` | Monday 8PM UTC | Groups READY earnings by consultant, creates Payout records |
-| `process-payouts`     | Monday 9PM UTC | Sends APPROVED payouts to RazorpayX/Stripe Connect          |
+| Job                   | Schedule                             | What It Does                                                |
+| --------------------- | ------------------------------------ | ----------------------------------------------------------- |
+| `release-earnings`    | Every 15 minutes                     | PENDING -> READY when `holdUntilAt <= now()`                |
+| `create-payout-batch` | Monday 20:00 UTC (Tuesday 01:30 IST) | Groups READY earnings by consultant, creates Payout records |
+| `process-payouts`     | Hourly                               | Sends APPROVED payouts to RazorpayX                         |
 
 **Batch creation logic:**
 
 1. For each consultant with READY earnings:
    - Sum `consultantShare` amounts
-   - Check >= Rs 500 minimum (`MINIMUM_PAYOUT_AMOUNT`)
+   - Check >= Rs 250 minimum (`MINIMUM_PAYOUT_AMOUNT`)
    - Check verified default `PayoutAccount` exists
    - Create `Payout` record (auto-approve if < Rs 5000, else needs admin approval)
    - Link all READY `ConsultantEarnings` to the payout
@@ -431,7 +442,7 @@ Payment Rs 1,000 for a class with:
   - Co-instructor B (15% share)
 
 Step 1: Platform fee calculated ONCE on total gross
-  grossAmount = Rs 1,000
+  grossAmountPaise = Rs 1,000
   platformFee = Rs 1,000 x 20% = Rs 200
   totalConsultantPool = Rs 1,000 - Rs 200 = Rs 800
 
@@ -441,7 +452,7 @@ Step 2: Pool split among participants by share percentage
   Collab B (15%): consultantShare = Rs 120
 ```
 
-Each party gets their own `ConsultantEarnings` record with `role = OWNER` or `COLLABORATOR` and `sharePercentage` set accordingly. **Important implementation detail:** only the owner's record carries the `grossAmount` and `platformFee` values; collaborator records have `grossAmount = 0` and `platformFee = 0`, with only `consultantShare` populated (see `earnings-service.ts:124-125`).
+Each party gets their own `ConsultantEarnings` record with `role = OWNER` or `COLLABORATOR` and `sharePercentage` set accordingly. **Important implementation detail:** only the owner's record carries the `grossAmountPaise` and `platformFee` values; collaborator records have `grossAmount = 0` and `platformFee = 0`, with only `consultantShare` populated (see `earnings-service.ts:124-125`).
 
 ### 7c. Access & Permissions
 
@@ -463,6 +474,14 @@ See `docs/booking/08-cancellation-flow.md` for full details.
 - All future `AppointmentOccurrence` records -> `completionStatus: CANCELLED`
 - Completed sessions remain marked as `COMPLETED`
 
+**One plan session, not the whole plan.** Each side has a door that sends a single placed session back to the plan, and each moves the plan's end (`planEndsAt`) 7 days later, twice per plan at most:
+
+- The learner returns a session 24 hours or more ahead (`returnSessionToPlan`, `lib/booking/session-return.ts`).
+- The expert drops a session before it starts with "I can't make this session" (`dropSessionToPlan`, `lib/booking/session-drop.ts`): no strike with 24 hours' notice or more, a strike inside 24 hours, refused while a reschedule is open.
+- An expert who does not turn up gets a strike once the no-show is confirmed, and a live plan whose money is still held reopens until 7 days after the later of its end and the confirmation (`applyPlanNoShowTx`, `lib/booking/plan-no-show.ts`), once per session whichever door confirms it.
+
+Each side may also move each session twice (`lib/booking/reschedule-caps.ts`). Nothing in these three paths refunds at once; a session never retaken is refunded by the plan-end settlement.
+
 ### 8b. Refund Policy
 
 **Current:** Full or partial refund via `Refund` model, processed through original payment gateway.
@@ -474,7 +493,7 @@ See `docs/booking/08-cancellation-flow.md` for full details.
 - PENDING milestones (session completed, in hold): Refundable
 - PENDING milestones (session not completed): Refundable immediately
 
-Existing `refundedShareAmount` field on `ConsultantEarnings` tracks partial refund amounts.
+Existing `refundedSharePaise` field on `ConsultantEarnings` tracks partial refund amounts.
 
 ---
 
@@ -482,19 +501,19 @@ Existing `refundedShareAmount` field on `ConsultantEarnings` tracks partial refu
 
 Recurring events depend on these automated jobs:
 
-| Job                          | Schedule                | Purpose                                                                        | Source                                                                                     |
-| ---------------------------- | ----------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
-| `auto-complete-appointments` | Hourly                  | Mark past sessions COMPLETED/UNVERIFIED                                        | `scripts/appointments/auto-complete-appointments.ts`                                       |
-| `tentative-occurrences`      | Every 2 hours           | Clean up stale tentative slots (> 24 hours, `TENTATIVE_EXPIRATION_HOURS = 24`) | `app/api/cleanup/tentative-occurrences/`                                                   |
-| `expire-stale-requests`      | Daily                   | Mark PENDING requests as EXPIRED (> 30 days)                                   | `app/api/cleanup/`                                                                         |
-| `release-earnings`           | Hourly                  | PENDING -> READY when hold expires                                             | `jobs/earnings/release-earnings.ts`                                                        |
-| `create-payout-batch`        | Weekly Mon              | Collect READY earnings into batches                                            | `jobs/payouts/create-payout-batch.ts`                                                      |
-| `process-payouts`            | Weekly Mon              | Send approved payouts to gateways                                              | `jobs/payouts/process-payouts.ts`                                                          |
-| `appointment-reminders`      | Every 6h                | Send upcoming session reminders                                                | `app/api/cleanup/appointment-reminders/`                                                   |
-| `transfer-recordings`        | Every 15 min            | Queue one READY Stream recording copy to R2                                    | `netlify/functions/recording-transfer-background.mts`                                      |
-| `expire-recordings`          | 00:05, 01:05, 02:05 UTC | Queue bounded retention and asset cleanup                                      | `netlify/functions/stream-maintenance-background.ts` → `lib/stream/recording-retention.ts` |
+| Job                          | Schedule                | Purpose                                                                        | Source                                                                                      |
+| ---------------------------- | ----------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| `auto-complete-appointments` | Hourly                  | Mark past sessions COMPLETED/UNVERIFIED                                        | `scripts/appointments/auto-complete-appointments.ts`                                        |
+| `tentative-occurrences`      | Every 2 hours           | Clean up stale tentative slots (> 24 hours, `TENTATIVE_EXPIRATION_HOURS = 24`) | `app/api/cleanup/tentative-occurrences/`                                                    |
+| `expire-stale-requests`      | Daily                   | Mark PENDING requests as EXPIRED (> 30 days)                                   | `app/api/cleanup/`                                                                          |
+| `release-earnings`           | Hourly                  | PENDING -> READY when hold expires                                             | `jobs/earnings/release-earnings.ts`                                                         |
+| `create-payout-batch`        | Weekly Mon              | Collect READY earnings into batches                                            | `jobs/payouts/create-payout-batch.ts`                                                       |
+| `process-payouts`            | Weekly Mon              | Send approved payouts to gateways                                              | `jobs/payouts/process-payouts.ts`                                                           |
+| `appointment-reminders`      | Every 6h                | Send upcoming session reminders                                                | `app/api/cleanup/appointment-reminders/`                                                    |
+| `transfer-recordings`        | Every 15 min            | Queue one READY Stream recording copy to R2                                    | `netlify/functions/recording-transfer-background.mts`                                       |
+| `expire-recordings`          | 00:05, 01:05, 02:05 UTC | Queue bounded retention and asset cleanup                                      | `netlify/functions/stream-maintenance-background.mts` → `lib/stream/recording-retention.ts` |
 
-The shared catalog in `lib/cron/schedule.ts` owns runtime ticker cadences. Recording copy runs every 15 minutes; recording retention uses three slices in the daily window. The ticker authenticates background admission with the server cron bearer; 202 means queued, while the core records completion. Background execution currently requires Netlify as active cron host. Other table rows describe their domain purpose; consult the generated [cron inventory](../maintenance/04-cron-jobs-reference.md) for current scheduling and execution bounds rather than inferring Actions ownership from a source path.
+The shared catalog in `lib/cron/schedule.ts` owns runtime ticker cadences. Recording copy runs every 15 minutes; recording retention uses three slices in the daily window. The ticker authenticates background admission with the server cron bearer; 202 means queued, while the core records completion. Background execution currently requires Netlify as active cron host. Other table rows describe their domain purpose; consult the generated [cron inventory](../jobs/01-cron-jobs-reference.md) for current scheduling and execution bounds rather than inferring Actions ownership from a source path.
 
 ---
 
@@ -513,7 +532,7 @@ The shared catalog in `lib/cron/schedule.ts` owns runtime ticker cadences. Recor
 | **Capacity**          | No (1:1)                                                 | Yes (per-instance `maxParticipants`; full means sold out)                                                 |
 | **Curriculum model**  | `SubscriptionContent` (session-by-session)               | `ClassContent` (ordered, with `hoursAllotted`)                                                            |
 | **Scheduling field**  | `sessionsPerWeek`                                        | `sessionsPerWeek`                                                                                         |
-| **Request model**     | `Subscription.status` (PENDING -> APPROVED -> SCHEDULED) | `Class.status` (SCHEDULED -> IN_PROGRESS -> COMPLETED)                                                    |
+| **Request model**     | `Subscription.status` (PENDING -> APPROVED -> COMPLETED) | `Class.status` (DRAFT -> SCHEDULED -> COMPLETED)                                                          |
 | **Hold period**       | 168h (7 days)                                            | 24h                                                                                                       |
 
 ---

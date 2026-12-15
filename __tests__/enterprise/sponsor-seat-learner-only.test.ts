@@ -23,18 +23,18 @@ jest.mock("../../lib/prisma", () => ({
     // through `tx`, not the top-level client.
     $transaction: (fn: unknown) =>
       (fn as (tx: unknown) => Promise<unknown>)({
-        membership: {
+        orgMembership: {
           findFirst: (...a: unknown[]) => mockMembershipFindFirst(...a),
         },
         program: { updateMany: jest.fn() },
         webhookEndpoint: { findMany: jest.fn().mockResolvedValue([]) },
-        outboundWebhookDelivery: { createMany: jest.fn() },
+        webhookOutbox: { createMany: jest.fn() },
         orgAuditLog: { create: (...a: unknown[]) => mockAuditCreate(...a) },
         notificationOutbox: {
           upsert: jest.fn().mockResolvedValue({ id: "outbox-1" }),
         },
         user: { findMany: jest.fn().mockResolvedValue([]) },
-        failedEmail: { create: jest.fn().mockResolvedValue({ id: "fe-1" }) },
+        emailOutbox: { create: jest.fn().mockResolvedValue({ id: "fe-1" }) },
         emailSuppression: { findMany: jest.fn().mockResolvedValue([]) },
       }),
   },
@@ -65,7 +65,7 @@ function request() {
   return new Request("http://localhost/api", {
     method: "POST",
     body: JSON.stringify({
-      membershipId: MEMBERSHIP,
+      orgMembershipId: MEMBERSHIP,
       periodStart: "2026-09-01T00:00:00.000Z",
       periodEnd: "2026-12-01T00:00:00.000Z",
     }),
@@ -96,7 +96,7 @@ describe("sponsored seats are for learners only", () => {
     mockMembershipFindFirst.mockResolvedValue({
       id: MEMBERSHIP,
       status: "ACTIVE",
-      role: "LEARNER",
+      persona: "LEARNER",
     });
     const res = await POST(request(), params());
     expect(res.status).toBe(201);
@@ -132,7 +132,7 @@ describe("sponsored seats are for learners only", () => {
       new Request("http://localhost/api", {
         method: "POST",
         body: JSON.stringify({
-          membershipId: "actor-membership",
+          orgMembershipId: "actor-membership",
           periodStart: "2026-09-01T00:00:00.000Z",
           periodEnd: "2026-12-01T00:00:00.000Z",
         }),

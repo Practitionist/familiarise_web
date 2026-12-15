@@ -1,5 +1,6 @@
 import { faker } from "@faker-js/faker";
 import { DocumentReviewStatus } from "@prisma/client";
+import { newId } from "../../lib/ids/new-id";
 import prisma from "../../lib/prisma";
 
 // Document types with associated details
@@ -149,19 +150,19 @@ export async function createAppointmentDocuments(): Promise<void> {
           requestedById: true,
           consultationPlan: {
             select: {
-              consultantProfile: {
+              expertProfile: {
                 select: { userId: true },
               },
             },
           },
         },
       },
-      subscription: {
+      mentorship: {
         select: {
           requestedById: true,
-          subscriptionPlan: {
+          mentorshipPlan: {
             select: {
-              consultantProfile: {
+              expertProfile: {
                 select: { userId: true },
               },
             },
@@ -200,11 +201,10 @@ export async function createAppointmentDocuments(): Promise<void> {
 
       const consulteeId =
         appointment.consultation?.requestedById ??
-        appointment.subscription?.requestedById ??
+        appointment.mentorship?.requestedById ??
         "seed";
       const storagePath = `appointments/${appointment.id}/consultee-${consulteeId}/${fileName}`;
-      const docId = faker.string.uuid();
-      const fileUrl = `/api/appointments/${appointment.id}/documents/${docId}/download?disposition=inline`;
+      const docId = newId();
 
       let reviewedBy: string | null = null;
       let reviewedAt: Date | null = null;
@@ -212,9 +212,8 @@ export async function createAppointmentDocuments(): Promise<void> {
 
       if (status !== "PENDING") {
         const consultantUserId =
-          appointment.consultation?.consultationPlan?.consultantProfile
-            ?.userId ||
-          appointment.subscription?.subscriptionPlan?.consultantProfile?.userId;
+          appointment.consultation?.consultationPlan?.expertProfile?.userId ||
+          appointment.mentorship?.mentorshipPlan?.expertProfile?.userId;
 
         if (consultantUserId && status !== "IN_REVIEW") {
           reviewedBy = consultantUserId;
@@ -235,14 +234,13 @@ export async function createAppointmentDocuments(): Promise<void> {
           originalName,
           fileSize,
           mimeType,
-          fileUrl,
           storagePath,
           description: faker.helpers.arrayElement(docType.descriptions),
           reviewStatus: status,
           reviewNotes,
           reviewedAt,
           reviewedById: reviewedBy,
-          uploadedByRole: "CONSULTEE",
+          uploadedByRole: "LEARNER",
           versionNo: 1,
           appointmentId: appointment.id,
           uploadedAt: faker.date.recent({ days: 30 }),

@@ -2,7 +2,10 @@ import * as Sentry from "@sentry/nextjs";
 import type { StreamChat } from "stream-chat";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
-import { liveParticipant } from "@/lib/booking/participants";
+import {
+  NOT_COLLABORATOR_ROW,
+  paidParticipant,
+} from "@/lib/booking/participants";
 import {
   getStreamChatClient,
   isExpectedStreamError,
@@ -33,6 +36,7 @@ import {
 import { OPENABLE_EVENT_STATUSES } from "@/lib/stream/dm-eligibility-statuses";
 import { ConsentRequiredError } from "@/lib/compliance/dpdp";
 import { isUpsertRefusal } from "@/lib/stream/connect-failure";
+import type { PlanRef } from "@/lib/collaborators/team";
 
 export const STREAM_SERVER_TRUSTED = Symbol.for(
   "familiarise.stream.serverTrusted",
@@ -81,19 +85,35 @@ export async function checkEventChannelExists(
   const client = getStreamChatClient();
 
   try {
-    const channel = client.channel(channelType, channelId);
-    await withStreamCircuitBreaker(
-      () => channel.query({ state: false, messages: { limit: 0 } }),
+    // A read by channel id: a chat that is not there is an empty answer, and
+    // Stream is never asked to make it.
+    const [found] = await withStreamCircuitBreaker(
+      () =>
+        client.queryChannels(
+          { cid: { $eq: `${channelType}:${channelId}` } },
+          [],
+          {
+            limit: 1,
+            state: false,
+            watch: false,
+            presence: false,
+          },
+        ),
       () => {
         throw new StreamUnavailableError();
       },
     );
+    if (!found) {
+      streamLogger.debug("Channel does not exist", { channelId });
+      return false;
+    }
 
     markChannelExists(channelType, channelId);
     streamLogger.debug("Channel exists", { channelId });
     return true;
   } catch {
-    streamLogger.debug("Channel does not exist", { channelId });
+    // The breaker has reported a failed read; the caller gets "not there".
+    streamLogger.debug("Channel existence could not be read", { channelId });
     return false;
   }
 }
@@ -135,34 +155,33 @@ const MODERATOR_COLLABORATOR_ROLES = new Set([
   "MODERATOR",
 ]);
 
-async function resolveEventCollaboratorChannelRole(
+/** The user's accepted collaboration on the event's plan, with the channel role it carries. */
+async function resolveEventCollaboration(
   eventType: EventType,
   eventId: string,
   userId: string,
-): Promise<"channel_moderator" | undefined> {
-  if (
-    (eventType !== "webinar" && eventType !== "class") ||
-    !prisma.collaborator?.findFirst
-  ) {
-    return undefined;
-  }
+): Promise<{ ref: PlanRef; channelRole?: "channel_moderator" } | null> {
+  if (eventType !== "webinar" && eventType !== "class") return null;
 
   const collab = await prisma.collaborator.findFirst({
     where: {
       status: "ACCEPTED",
-      consultantProfile: { userId, deletedAt: null },
+      expertProfile: { userId, deletedAt: null },
       ...(eventType === "webinar"
         ? { webinarPlan: { webinars: { some: { id: eventId } } } }
         : { classPlan: { classes: { some: { id: eventId } } } }),
     },
-    select: { role: true },
+    select: { role: true, webinarPlanId: true, classPlanId: true },
   });
+  const planId = collab?.webinarPlanId ?? collab?.classPlanId;
+  if (!collab || !planId) return null;
 
-  if (collab && MODERATOR_COLLABORATOR_ROLES.has(collab.role)) {
-    return "channel_moderator";
-  }
-
-  return undefined;
+  return {
+    ref: { planType: eventType, planId },
+    ...(MODERATOR_COLLABORATOR_ROLES.has(collab.role)
+      ? { channelRole: "channel_moderator" as const }
+      : {}),
+  };
 }
 
 async function tryAddToExistingChannel(
@@ -196,16 +215,114 @@ async function tryAddToExistingChannel(
 /** Why a join did not land: Stream refused the account, or the user is still not a member. */
 export type EventChannelJoinFailure = "account_refused" | "member_not_added";
 
-export async function addUserToEventChannel(
-  eventType: EventType,
-  eventId: string,
-  userId: string,
-): Promise<{
+export interface EventChannelJoin {
   success: boolean;
   channelId: string;
   created?: boolean;
   reason?: EventChannelJoinFailure;
-}> {
+}
+
+/** The users a grant wrote, recorded before each write so a throw still leaves them to fence. */
+export interface EventChannelGrants {
+  appointmentId: string | null;
+  userIds: string[];
+}
+
+async function eventAppointmentId(
+  eventType: "webinar" | "class",
+  eventId: string,
+): Promise<string | null> {
+  const row = await prisma.appointment.findUnique({
+    where:
+      eventType === "webinar" ? { webinarId: eventId } : { classId: eventId },
+    select: { id: true },
+  });
+  return row?.id ?? null;
+}
+
+/** `quiet` leaves a thrown failure unreported, for a caller that collects and reports once for its run. */
+export interface EventChannelWriteOptions {
+  quiet?: boolean;
+}
+
+/** Adds the user to the event channel, then fences every seat the join wrote, even when a write throws. */
+export async function addUserToEventChannel(
+  eventType: EventType,
+  eventId: string,
+  userId: string,
+  options: EventChannelWriteOptions = {},
+): Promise<EventChannelJoin> {
+  // Loaded before any write, and lazily: access-revocation imports this module.
+  const { fenceSeatGrants } = await import("@/lib/stream/access-revocation");
+  const granted: EventChannelGrants = { appointmentId: null, userIds: [] };
+  try {
+    return await grantEventChannelMember(
+      eventType,
+      eventId,
+      userId,
+      granted,
+      options,
+    );
+  } finally {
+    if (granted.appointmentId && granted.userIds.length > 0) {
+      await fenceSeatGrants(
+        granted.appointmentId,
+        Array.from(new Set(granted.userIds)),
+      );
+    }
+  }
+}
+
+/** The collaborators one event-channel write granted, all on the event's plan. */
+interface CollaboratorGrants {
+  ref: PlanRef | null;
+  userIds: Set<string>;
+}
+
+/**
+ * `addUserToEventChannel` without the seat fence; the caller fences `granted`
+ * once after all its writes. Collaborators it granted are re-checked here.
+ */
+export async function grantEventChannelMember(
+  eventType: EventType,
+  eventId: string,
+  userId: string,
+  granted: EventChannelGrants,
+  options: EventChannelWriteOptions = {},
+): Promise<EventChannelJoin> {
+  const collaborators: CollaboratorGrants = { ref: null, userIds: new Set() };
+  try {
+    return await writeEventChannelMember(
+      eventType,
+      eventId,
+      userId,
+      granted,
+      collaborators,
+      options,
+    );
+  } finally {
+    const { ref } = collaborators;
+    if (ref && collaborators.userIds.size > 0) {
+      // Lazy: access-revocation imports this module.
+      const { fenceCollaboratorGrant } =
+        await import("@/lib/stream/access-revocation");
+      await Promise.all(
+        Array.from(collaborators.userIds, (id) =>
+          fenceCollaboratorGrant(ref, id),
+        ),
+      );
+    }
+  }
+}
+
+async function writeEventChannelMember(
+  eventType: EventType,
+  eventId: string,
+  userId: string,
+  granted: EventChannelGrants,
+  collaborators: CollaboratorGrants,
+  { quiet = false }: EventChannelWriteOptions,
+): Promise<EventChannelJoin> {
   eventTypeSchema.parse(eventType);
   eventIdSchema.parse(eventId);
   userIdSchema.parse(userId);
@@ -225,18 +342,42 @@ export async function addUserToEventChannel(
     return { success: false, channelId, reason: "account_refused" };
   }
 
-  const collaboratorChannelRole = await resolveEventCollaboratorChannelRole(
+  // Read before the write, so the grant made on it can be re-checked after.
+  const collaboration = await resolveEventCollaboration(
     eventType,
     eventId,
     userId,
   );
+  const collaboratorChannelRole = collaboration?.channelRole;
+  if (collaboration) {
+    collaborators.ref = collaboration.ref;
+    collaborators.userIds.add(userId);
+  }
   const memberSpec = collaboratorChannelRole
     ? [{ user_id: userId, channel_role: collaboratorChannelRole }]
     : [userId];
 
+  if (
+    granted.appointmentId === null &&
+    (eventType === "webinar" || eventType === "class")
+  ) {
+    // The fence needs the seats' appointment; a grant it could not check is never written.
+    try {
+      granted.appointmentId = await eventAppointmentId(eventType, eventId);
+    } catch (error) {
+      streamLogger.warn("Event channel join refused: seat owner unreadable", {
+        channelId,
+        userId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return { success: false, channelId, reason: "member_not_added" };
+    }
+  }
+
   try {
     const channel = client.channel(channelType, channelId);
 
+    granted.userIds.push(userId);
     if (
       await tryAddToExistingChannel(
         channel,
@@ -263,6 +404,13 @@ export async function addUserToEventChannel(
     });
     const droppedIds = new Set(upsertResult?.droppedIds ?? []);
     const syncedMembers = allMembers.filter((id) => !droppedIds.has(id));
+    granted.userIds.push(...syncedMembers);
+    if ("collaborators" in eventData) {
+      collaborators.ref = eventData.collaborators.ref;
+      for (const id of eventData.collaborators.userIds) {
+        if (syncedMembers.includes(id)) collaborators.userIds.add(id);
+      }
+    }
 
     const eventChannelData = {
       name,
@@ -348,15 +496,17 @@ export async function addUserToEventChannel(
 
     return { success: true, channelId, created: true };
   } catch (error) {
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "stream" } },
-    );
-    streamLogger.error("Failed to add user to event channel", error, {
-      eventType,
-      eventId,
-      userId,
-    });
+    if (!quiet) {
+      Sentry.captureException(
+        error instanceof Error ? error : new Error(String(error)),
+        { tags: { subsystem: "stream" } },
+      );
+      streamLogger.error("Failed to add user to event channel", error, {
+        eventType,
+        eventId,
+        userId,
+      });
+    }
     throw error;
   }
 }
@@ -411,36 +561,38 @@ export async function removeUsersFromEventChannel(
 }
 
 const groupEventPlanInclude = {
-  consultantProfile: {
+  expertProfile: {
     include: { user: { select: { id: true } } },
   },
   collaborators: {
     where: {
       status: "ACCEPTED" as const,
-      consultantProfile: { deletedAt: null },
+      expertProfile: { deletedAt: null },
     },
     select: {
       role: true,
-      consultantProfile: { select: { userId: true } },
+      expertProfile: { select: { userId: true } },
     },
   },
 };
 
+// Chat membership follows a paid seat; an unpaid HELD one is not a member.
 const groupEventAppointmentInclude = {
   participants: {
-    where: liveParticipant(),
+    where: { ...paidParticipant(), ...NOT_COLLABORATOR_ROW },
     select: { userId: true },
   },
 };
 
 function buildGroupEventData(
+  ref: PlanRef,
   plan: {
     title: string;
     organizationId: string | null;
-    consultantProfile?: { user?: { id: string } | null } | null;
+    expertProfile?: { user?: { id: string } | null } | null;
     collaborators?: {
       role?: string;
-      consultantProfile: { userId: string };
+      expertProfile: { userId: string };
     }[];
   },
   appointment: {
@@ -448,17 +600,17 @@ function buildGroupEventData(
     participants: { userId: string }[];
   } | null,
 ) {
-  const consultantId = plan.consultantProfile?.user?.id;
+  const consultantId = plan.expertProfile?.user?.id;
   if (!consultantId) return null;
 
   const collaborators = plan.collaborators ?? [];
   const members = [
-    ...collaborators.map((c) => c.consultantProfile.userId),
+    ...collaborators.map((c) => c.expertProfile.userId),
     ...(appointment?.participants.map((p) => p.userId) || []),
   ];
   const moderatorIds = collaborators
     .filter((c) => c.role && MODERATOR_COLLABORATOR_ROLES.has(c.role))
-    .map((c) => c.consultantProfile.userId);
+    .map((c) => c.expertProfile.userId);
 
   const organizationId = bookingOrgId({
     webinarPlan: plan,
@@ -469,6 +621,10 @@ function buildGroupEventData(
     consultantId,
     members,
     moderatorIds,
+    collaborators: {
+      ref,
+      userIds: collaborators.map((c) => c.expertProfile.userId),
+    },
     name: plan.title,
     organizationId,
   };
@@ -485,7 +641,11 @@ export async function getEventData(eventType: EventType, eventId: string) {
         },
       });
       if (!webinar) return null;
-      return buildGroupEventData(webinar.webinarPlan, webinar.appointment);
+      return buildGroupEventData(
+        { planType: "webinar", planId: webinar.webinarPlanId },
+        webinar.webinarPlan,
+        webinar.appointment,
+      );
     }
 
     case "class": {
@@ -497,7 +657,11 @@ export async function getEventData(eventType: EventType, eventId: string) {
         },
       });
       if (!classData) return null;
-      return buildGroupEventData(classData.classPlan, classData.appointment);
+      return buildGroupEventData(
+        { planType: "class", planId: classData.classPlanId },
+        classData.classPlan,
+        classData.appointment,
+      );
     }
 
     case "consultation": {
@@ -506,7 +670,7 @@ export async function getEventData(eventType: EventType, eventId: string) {
         include: {
           consultationPlan: {
             include: {
-              consultantProfile: {
+              expertProfile: {
                 include: { user: { select: { id: true } } },
               },
             },
@@ -520,7 +684,7 @@ export async function getEventData(eventType: EventType, eventId: string) {
       if (!consultation) return null;
 
       const consultantId =
-        consultation.consultationPlan.consultantProfile?.user?.id;
+        consultation.consultationPlan.expertProfile?.user?.id;
       const consulteeId = consultation.requestedBy?.user?.id;
       if (!consultantId || !consulteeId) return null;
 
@@ -538,12 +702,12 @@ export async function getEventData(eventType: EventType, eventId: string) {
     }
 
     case "subscription": {
-      const subscription = await prisma.subscription.findUnique({
+      const subscription = await prisma.mentorship.findUnique({
         where: { id: eventId },
         include: {
-          subscriptionPlan: {
+          mentorshipPlan: {
             include: {
-              consultantProfile: {
+              expertProfile: {
                 include: { user: { select: { id: true } } },
               },
             },
@@ -556,20 +720,19 @@ export async function getEventData(eventType: EventType, eventId: string) {
       });
       if (!subscription) return null;
 
-      const consultantId =
-        subscription.subscriptionPlan.consultantProfile?.user?.id;
+      const consultantId = subscription.mentorshipPlan.expertProfile?.user?.id;
       const consulteeId = subscription.requestedBy?.user?.id;
       if (!consultantId || !consulteeId) return null;
 
       const organizationId = bookingOrgId({
-        subscriptionPlan: subscription.subscriptionPlan,
+        mentorshipPlan: subscription.mentorshipPlan,
         appointment: subscription.appointment,
       });
 
       return {
         consultantId,
         members: [consultantId, consulteeId],
-        name: `Subscription - ${subscription.subscriptionPlan.title}`,
+        name: `Subscription - ${subscription.mentorshipPlan.title}`,
         organizationId,
       };
     }
@@ -609,7 +772,7 @@ const retentionOrgSelect = {
 
 /**
  * The subset of `userIds` with access to an openable, in-retention event's
- * channel: the host (profile not deleted), an ACCEPTED collaborator, or a live
+ * channel: the host (profile not deleted), an ACCEPTED collaborator, or a paid
  * seat on a live appointment. `isEventParticipant` is this for one user.
  * Null means the event is missing, not openable or past retention: closed to everyone.
  */
@@ -625,13 +788,13 @@ export async function eventParticipantsAmong(
   const planSelect = {
     select: {
       organization: retentionOrgSelect,
-      consultantProfile: { select: { userId: true, deletedAt: true } },
+      expertProfile: { select: { userId: true, deletedAt: true } },
       collaborators: {
         where: {
           status: "ACCEPTED" as const,
-          consultantProfile: { userId: { in: ids }, deletedAt: null },
+          expertProfile: { userId: { in: ids }, deletedAt: null },
         },
-        select: { consultantProfile: { select: { userId: true } } },
+        select: { expertProfile: { select: { userId: true } } },
       },
     },
   };
@@ -648,7 +811,11 @@ export async function eventParticipantsAmong(
         select: { occurrences: { where: { deletedAt: null } } },
       },
       participants: {
-        where: { ...liveParticipant(), userId: { in: ids } },
+        where: {
+          ...paidParticipant(),
+          ...NOT_COLLABORATOR_ROW,
+          userId: { in: ids },
+        },
         select: { userId: true },
       },
     },
@@ -684,12 +851,12 @@ export async function eventParticipantsAmong(
     return null;
   }
 
-  const host = plan?.consultantProfile;
+  const host = plan?.expertProfile;
   if (host && !host.deletedAt && ids.includes(host.userId)) {
     admitted.add(host.userId);
   }
   for (const c of plan?.collaborators ?? []) {
-    admitted.add(c.consultantProfile.userId);
+    admitted.add(c.expertProfile.userId);
   }
   if (
     appointment &&
@@ -723,8 +890,7 @@ export function resolveStreamScopeFilter(searchParams: URLSearchParams): {
 }
 
 export function buildBookingOrgScopeWhere<
-  K extends
-    "consultationPlan" | "subscriptionPlan" | "webinarPlan" | "classPlan",
+  K extends "consultationPlan" | "mentorshipPlan" | "webinarPlan" | "classPlan",
 >(
   searchParams: URLSearchParams,
   planKey: K,

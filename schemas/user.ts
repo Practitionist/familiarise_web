@@ -1,8 +1,11 @@
 // schemas/user.ts
 import { z } from "zod";
-import { UserRole } from "@prisma/client";
+import { OnboardingPath, PlatformRole } from "@prisma/client";
 import { experienceValidation } from "./shared";
+import { patchOf } from "./common/patch";
+import { optionalE164PhoneSchema } from "./phone";
 import { DateOfBirthSchema } from "@/lib/compliance/age";
+import { isValidTimeZone } from "@/lib/time/viewer-zone";
 
 // #region Enums
 
@@ -38,7 +41,7 @@ export const OfferingFormatEnum = z.enum([
 // Derived from Prisma, not hand-listed: this drifted when ORG_WORKSPACE landed,
 // which made Partial<OnboardingFormData> unassignable to every step-form prop
 // type in app/form/onboarding and forced a chain of casts at the call sites.
-export const UserRoleEnum = z.nativeEnum(UserRole);
+export const UserRoleEnum = z.nativeEnum(PlatformRole);
 
 export const ScheduleTypeEnum = z.enum(["WEEKLY", "CUSTOM"]);
 
@@ -89,8 +92,7 @@ const LINKEDIN_URL_MESSAGE =
   "Enter your public LinkedIn profile link, like https://linkedin.com/in/yourname";
 
 export type LinkedinNormaliseResult =
-  | { ok: true; url: string }
-  | { ok: false; reason: string };
+  { ok: true; url: string } | { ok: false; reason: string };
 
 /**
  * Validate a LinkedIn profile link and reduce it to one canonical form:
@@ -236,15 +238,15 @@ export const websiteUrlSchema = z
 
 export const PersonalInfoAndRoleSchema = z.object({
   name: z.string().min(1, "Name is required"),
-  email: z.string().email("Invalid email address"),
+  email: z.string().email("Invalid email address").max(320),
   emailVerified: z.date().optional(),
   image: z.string().optional(),
-  phone: z.string().optional(),
+  phone: optionalE164PhoneSchema,
   address: z.string().optional(),
   onlineStatus: z.boolean().optional().default(false),
-  timezone: z.string().optional(),
+  timezone: z.string().max(64).optional(),
   onboardingCompleted: z.boolean().optional().default(false),
-  role: UserRoleEnum,
+  path: z.nativeEnum(OnboardingPath),
   // New fields
   dateOfBirth: DateOfBirthSchema,
   gender: GenderEnum.optional().nullable(),
@@ -299,7 +301,7 @@ export const WorkExperienceSchema = z.object({
   companyDomain: z.string().optional(),
   title: z.string().min(1, "Job title is required"),
   location: z.string().optional(),
-  startDate: z.coerce.date({ required_error: "Start date is required" }),
+  startDate: z.coerce.date({ error: "Start date is required" }),
   endDate: z.coerce.date().optional().nullable(),
   isCurrent: z.boolean().default(false),
   description: z
@@ -317,7 +319,7 @@ export const CertificationSchema = z.object({
   id: z.string().optional(),
   name: z.string().min(1, "Certification name is required"),
   issuingOrganization: z.string().min(1, "Issuing organization is required"),
-  issueDate: z.coerce.date({ required_error: "Issue date is required" }),
+  issueDate: z.coerce.date({ error: "Issue date is required" }),
   expiryDate: z.coerce.date().optional().nullable(),
   credentialId: z.string().optional(),
   credentialUrl: websiteUrlSchema,
@@ -388,7 +390,7 @@ export const ConsultantProfileSchema = z.object({
   offeringFormats: z.array(OfferingFormatEnum).default([]),
   profileCompletionPercentage: z.number().min(0).max(100).default(0),
   isVerified: z.boolean().default(false),
-  totalMenteesHelped: z.number().default(0),
+  learnersHelpedCount: z.number().default(0),
 
   // Deprecated fields (kept for backward compatibility)
   qualifications: z.string().optional(),
@@ -487,36 +489,12 @@ export type PreferredSchedule = z.infer<typeof PreferredScheduleSchema>;
 
 // #region Preferences Schemas
 
-export const CookiePreferenceSchema = z.object({
-  // Essential: Required for core functionality - authentication, security, CSRF tokens
-  // Cannot be disabled by users. Examples: BetterAuth session, security tokens
-  essential: z.boolean().default(true),
-
-  // Analytics: Usage tracking and performance measurement
-  // Examples: Google Analytics (GA4), Hotjar, Mixpanel, PostHog, Amplitude
-  analytics: z.boolean().default(false),
-
-  // Marketing: Advertising and retargeting
-  // Examples: Facebook Pixel, Google Ads, LinkedIn Insight Tag, TikTok Pixel
-  marketing: z.boolean().default(false),
-
-  // Functional: Enhanced features and third-party integrations
-  // Examples: Live chat (Intercom, Crisp), video embeds, social sharing, personalization
-  functional: z.boolean().default(false),
-});
-
 export const NotificationPreferenceSchema = z.object({
   allNotifications: z.boolean().default(true),
 
   // Channel preferences
   inAppEnabled: z.boolean().default(true),
   emailEnabled: z.boolean().default(true),
-  pushEnabled: z.boolean().default(false),
-
-  // Legacy category preferences (kept for backward compatibility)
-  mentions: z.boolean().default(false),
-  directMessages: z.boolean().default(false),
-  updates: z.boolean().default(false),
 
   // Category preferences
   appointmentReminders: z.boolean().default(true),
@@ -524,8 +502,7 @@ export const NotificationPreferenceSchema = z.object({
   supportUpdates: z.boolean().default(true),
   feedbackAlerts: z.boolean().default(true),
   trialNotifications: z.boolean().default(true),
-  subscriptionAlerts: z.boolean().default(true),
-  marketingEmails: z.boolean().default(false),
+  mentorshipAlerts: z.boolean().default(true),
 
   // Org category preferences (ADR 23) — the categories above are all
   // B2C-shaped, which left the ORG_* workflow family unmutable.
@@ -533,20 +510,57 @@ export const NotificationPreferenceSchema = z.object({
   orgMembershipAlerts: z.boolean().default(true),
   orgProgramAlerts: z.boolean().default(true),
 
-  // Quiet hours
+  // Quiet hours: hold the consultant's planning reminder (email and bell)
   quietHoursEnabled: z.boolean().default(false),
   quietHoursStart: z.string().nullable().default(null),
   quietHoursEnd: z.string().nullable().default(null),
-  quietHoursTimezone: z.string().nullable().default(null),
+  quietHoursTimezone: z.string().max(64).nullable().default(null),
 });
 
 export type NotificationPreference = z.infer<
   typeof NotificationPreferenceSchema
 >;
 
-/** Schema for partial updates to notification preferences (PUT endpoint). */
-export const NotificationPreferenceUpdateSchema =
-  NotificationPreferenceSchema.partial();
+/** The quiet window shown and enforced while a stored start or end is null. */
+export const QUIET_HOURS_DEFAULT_START = "22:00";
+export const QUIET_HOURS_DEFAULT_END = "08:00";
+
+/** A quiet-hours wall-clock time, as `<input type="time">` produces it. */
+export const WallClockTimeSchema = z
+  .string()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use a 24-hour HH:MM time");
+
+/**
+ * PUT body: any subset of the live switches; an unknown key is a 400, not a
+ * silent drop.
+ */
+export const NotificationPreferenceUpdateSchema = patchOf(
+  NotificationPreferenceSchema,
+)
+  .extend({
+    quietHoursStart: WallClockTimeSchema.nullable().optional(),
+    quietHoursEnd: WallClockTimeSchema.nullable().optional(),
+    quietHoursTimezone: z
+      .string()
+      .refine(isValidTimeZone, "Unknown IANA timezone")
+      .nullable()
+      .optional(),
+  })
+  .strict()
+  .refine(
+    (body) =>
+      !body.quietHoursStart ||
+      !body.quietHoursEnd ||
+      body.quietHoursStart !== body.quietHoursEnd,
+    {
+      message: "Quiet hours must start and end at different times",
+      path: ["quietHoursEnd"],
+    },
+  );
+
+export type NotificationPreferenceUpdate = z.infer<
+  typeof NotificationPreferenceUpdateSchema
+>;
 
 // #endregion
 
@@ -557,11 +571,10 @@ export const FullUserSchema = z.object({
   ...PersonalInfoAndRoleSchema.shape,
   createdAt: z.date().optional(),
   updatedAt: z.date().optional(),
-  consultantProfile: ConsultantProfileSchema.optional().nullable(),
-  consulteeProfile: ConsulteeProfileSchema.optional().nullable(),
+  expertProfile: ConsultantProfileSchema.optional().nullable(),
+  learnerProfile: ConsulteeProfileSchema.optional().nullable(),
   staffProfile: StaffProfileSchema.optional().nullable(),
   adminProfile: AdminProfileSchema.optional().nullable(),
-  cookiePreferences: CookiePreferenceSchema.optional().nullable(),
   notificationPreferences: NotificationPreferenceSchema.optional().nullable(),
 });
 

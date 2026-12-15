@@ -36,14 +36,14 @@ function txDouble(stamped: number) {
         { id: "pay-held", refundOwedKey: HELD_KEY, refundOwedPaise: 1_000 },
       ]),
       findUnique: jest.fn(async () => ({
-        amount: 50_000,
+        amountPaise: 50_000,
         refunds: [],
         disputes: [],
       })),
     },
     systemEvent: { findFirst: jest.fn(async () => null) },
     refund: { findFirst: jest.fn(async () => null) },
-    consultantEarnings: { findMany: jest.fn(async () => [{ id: "ce-1" }]) },
+    expertEarnings: { findMany: jest.fn(async () => [{ id: "ce-1" }]) },
     organizationEarnings: { findMany: jest.fn(async () => []) },
   } as unknown as Tx;
 }

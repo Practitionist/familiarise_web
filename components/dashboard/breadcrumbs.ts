@@ -5,9 +5,10 @@ import { useMemo } from "react";
 
 import { useBreadcrumbOverride } from "@/components/dashboard/breadcrumb-override";
 import { parseCaseKey } from "@/lib/support/case-key";
+import { isId } from "@/schemas/common/id";
 
 /**
- * One breadcrumb hook for every dashboard shell (#1527), driven by per-tree
+ * One breadcrumb hook for the personal, organization and workspace shells, driven by per-tree
  * page labels. Parent crumbs link back; opaque record ids are dropped or
  * replaced by the page's override label (e.g. the appointment title).
  */
@@ -21,6 +22,8 @@ export interface OfferingsCrumbConfig {
   typeSegments: ReadonlySet<string>;
   /** The list for an editor's type segment, relative to `basePath`. */
   listingPath: (typeSegment: string | undefined) => string;
+  /** The `offerings` crumb's label for a type; the page label when omitted. */
+  rootLabel?: (typeSegment: string | undefined) => string;
 }
 
 export interface DashboardBreadcrumbsInput {
@@ -36,10 +39,9 @@ export interface DashboardBreadcrumbsInput {
 // Opaque record IDs are replaced by the page’s human label or omitted.
 const looksLikeRecordId = (segment: string) =>
   parseCaseKey(segment) !== null ||
-  /^[a-z0-9]{20,}$/i.test(segment) ||
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-    segment,
-  );
+  // An unscheduled class/webinar travels as `unscheduled-<kind>-<id>`.
+  /^unscheduled-(class|webinar)-[0-9a-f-]{36}$/i.test(segment) ||
+  isId(segment);
 
 /** Title-case a segment no label map knows ("purchase-orders" → "Purchase Orders"). */
 function prettifySegment(segment: string): string {
@@ -56,6 +58,7 @@ interface SegmentCrumbCtx {
   onOfferings: boolean;
   offeringsConfig: OfferingsCrumbConfig | undefined;
   offeringsListingHref: string;
+  offeringsType: string | undefined;
   pageLabels: Record<string, string>;
   pathlessSegments: ReadonlySet<string> | undefined;
   paramValues: ReadonlySet<string>;
@@ -84,12 +87,31 @@ function resolveSegmentCrumb(ctx: Readonly<SegmentCrumbCtx>): Crumb | null {
       (ctx.onOfferings && offeringsConfig.typeSegments.has(seg)))
   ) {
     // A type segment has no page of its own; the list is where it lives.
-    return { label, href: ctx.offeringsListingHref };
+    return {
+      label:
+        seg === "offerings" && offeringsConfig.rootLabel
+          ? offeringsConfig.rootLabel(ctx.offeringsType)
+          : label,
+      href: ctx.offeringsListingHref,
+    };
   }
   // A segment bound to a dynamic param is never a URL of its own.
   const navigable =
     !ctx.pathlessSegments?.has(seg) && !ctx.paramValues.has(seg);
   return navigable ? { label, href: acc } : { label };
+}
+
+/** Every value the route's dynamic params hold, flattened. */
+function routeParamValues(
+  routeParams: Readonly<Record<string, string | string[] | undefined>> | null,
+): Set<string> {
+  const values = new Set<string>();
+  for (const value of Object.values(routeParams ?? {})) {
+    for (const part of Array.isArray(value) ? value : [value]) {
+      if (part) values.add(part);
+    }
+  }
+  return values;
 }
 
 export function useDashboardBreadcrumbs(
@@ -100,12 +122,7 @@ export function useDashboardBreadcrumbs(
   const { overrideLabel } = useBreadcrumbOverride();
   const routeParams = useParams();
   return useMemo(() => {
-    const paramValues = new Set<string>();
-    for (const value of Object.values(routeParams ?? {})) {
-      for (const part of Array.isArray(value) ? value : [value]) {
-        if (part) paramValues.add(part);
-      }
-    }
+    const paramValues = routeParamValues(routeParams);
     const parts = pathname.startsWith(basePath)
       ? pathname.slice(basePath.length).split("/").filter(Boolean)
       : [];
@@ -125,6 +142,7 @@ export function useDashboardBreadcrumbs(
         onOfferings,
         offeringsConfig,
         offeringsListingHref,
+        offeringsType: parts[1],
         pageLabels,
         pathlessSegments,
         paramValues,

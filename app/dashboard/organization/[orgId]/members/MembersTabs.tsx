@@ -3,7 +3,7 @@
 /**
  * Members — one filterable roster plus the outstanding invitations.
  *
- * Learners and Experts are role chips on the Members list, not tabs. The page floors
+ * Learners and Experts are a persona filter on the Members list, not tabs. The page floors
  * at `members.directory` (every member, #1527 decision 3): without
  * `members.read` the Members tab is the names-only directory instead of the
  * operators' table. Invitations keeps its `invitations.manage` gate.
@@ -14,7 +14,6 @@ import {
   DashboardHeader,
 } from "@/components/dashboard/PageScaffold";
 import { UrlTabs, type UrlTab } from "@/components/dashboard/UrlTabs";
-import { hasOrgPermission } from "@/lib/auth/org-permissions";
 
 import { useOrgRole } from "../useOrgRole";
 import { MembersPageClient } from "./MembersPageClient";
@@ -22,14 +21,12 @@ import { MemberDirectoryPanel } from "./MemberDirectoryPanel";
 import { MemberInvitationsPanel } from "./MemberInvitationsPanel";
 
 export function MembersTabs({ orgId }: { orgId: string }) {
-  const { role, isLoading } = useOrgRole(orgId);
+  const { can, isLoading } = useOrgRole(orgId);
 
   // Hold the tabs back until the role resolves. useOrgRole defaults to
-  // LEARNER while loading, which would flash a single-tab bar and then
+  // MEMBER while loading, which would flash a single-tab bar and then
   // expand — worse than a beat of nothing.
   if (isLoading) return null;
-
-  const can = hasOrgPermission.bind(null, role);
 
   const tabs: UrlTab[] = [
     {

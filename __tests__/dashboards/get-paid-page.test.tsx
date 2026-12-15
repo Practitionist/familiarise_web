@@ -12,18 +12,31 @@
  */
 
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ push: jest.fn() }),
+}));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     payoutAccount: {
-      findFirst: jest.fn(),
+      findUnique: jest.fn().mockResolvedValue(null),
+      findUniqueOrThrow: jest.fn().mockResolvedValue({ id: "pa-new" }),
       findMany: jest.fn().mockResolvedValue([]),
       updateMany: jest.fn(),
       create: jest.fn(),
     },
-    consultantPayout: { count: jest.fn().mockResolvedValue(0) },
-    consultantEarnings: { count: jest.fn().mockResolvedValue(0) },
-    consultantProfile: { findUniqueOrThrow: jest.fn() },
+    expertPayout: { count: jest.fn().mockResolvedValue(0) },
+    expertEarnings: { count: jest.fn().mockResolvedValue(0) },
+    expertProfile: {
+      findUniqueOrThrow: jest.fn(),
+      count: jest.fn().mockResolvedValue(1),
+    },
+    expertTaxInfo: {
+      findUnique: jest
+        .fn()
+        .mockResolvedValue({ isPanVerified: true, panHolderName: "Asha Rao" }),
+    },
+    $executeRaw: jest.fn().mockResolvedValue(1),
     $transaction: jest.fn(),
   },
 }));
@@ -45,10 +58,25 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import prisma from "@/lib/prisma";
 import { getRazorpayPayoutsService } from "@/lib/payments/payouts/razorpay-payouts";
 import { settleReversePennyDrop } from "@/lib/payments/payouts/reverse-penny-drop";
-import { payoutRequirements } from "@/lib/payments/payouts/payout-requirements";
+import {
+  NAME_CHECK_LINE,
+  NO_BANK_NAME_LINE,
+  PROOF_OF_CONTROL_LINE,
+  PROOF_OR_DOCUMENT_LINE,
+  PAYOUT_ACCOUNT_WAIT_COPY,
+  payoutRequirements,
+} from "@/lib/payments/payouts/payout-requirements";
+import { PAYOUT_CONSTANTS } from "@/lib/payments/payouts/constants";
 import { payoutSetupNeeded } from "@/lib/data/needs-you";
 import { deriveConsultantActionItems } from "@/lib/dashboard/action-items";
 import { GetPaidView } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/get-paid/GetPaidClient";
+import { verifiedAccountMessage } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/get-paid/ReversePennyDrop";
+import { chequeCaseDefaults } from "@/lib/payments/payouts/evidence-case";
+import {
+  CreateSupportCaseObjectSchema,
+  refineCreateSupportCaseInput,
+} from "@/lib/support/case-service";
+import { PayoutAccountPanel } from "@/app/dashboard/organization/[orgId]/payouts/PayoutAccountPanel";
 import type { PayoutSetup } from "@/app/dashboard/consultant/[consultantId]/(features)/settings/get-paid/get-paid-api";
 
 const FULL_ACCOUNT = "765432123456789";
@@ -67,6 +95,8 @@ function account(
     ifscCode: "HDFC0000053",
     upiId: null,
     isVerified: true,
+    nameCheck: "MATCHED",
+    nameReview: null,
     isDefault: true,
     createdAt: new Date("2026-09-20T00:00:00Z"),
     ...overrides,
@@ -82,9 +112,10 @@ function setup(overrides: SetupOverrides = {}): PayoutSetup {
   const taxInfo: PayoutSetup["taxInfo"] = {
     hasTaxInfo: false,
     panMasked: null,
-    panVerified: false,
+    panHolderName: null,
+    isPanVerified: false,
     gstin: null,
-    gstinVerified: false,
+    isGstinVerified: false,
     country: "IN",
     isIndianResident: true,
     taxEntityType: null,
@@ -97,10 +128,11 @@ function setup(overrides: SetupOverrides = {}): PayoutSetup {
   return {
     accounts,
     requirements: payoutRequirements({
-      consultantProfileId: CP,
+      expertProfileId: CP,
       taxInfo: taxInfo.panMasked
         ? {
             panLast4: taxInfo.panMasked.slice(-4),
+            panHolderName: taxInfo.panHolderName,
             gstin: taxInfo.gstin,
             taxEntityType: taxInfo.taxEntityType,
           }
@@ -112,7 +144,7 @@ function setup(overrides: SetupOverrides = {}): PayoutSetup {
     }),
     eligibilityReason: null,
     readyAmount: 0,
-    minimumAmount: 50_000,
+    minimumAmount: PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT,
     livePayoutsEnabled: true,
     razorpayConfigured: true,
     ...overrides,
@@ -138,12 +170,46 @@ describe("Y2-2 Get-paid page faces", () => {
       "Without a PAN the law makes us withhold more tax (Section 194-O)",
     );
     expect(html).toContain("Not added");
+    expect(html).toContain(PAYOUT_ACCOUNT_WAIT_COPY);
+  });
+
+  it("the ₹1 result names the account that paid, and says so when payouts still go elsewhere", () => {
+    const proven = {
+      accountNumberLast4: "4321",
+      nameCheck: "MATCHED",
+      nameReview: null,
+    };
+    expect(verifiedAccountMessage({ ...proven, isDefault: true })).toBe(
+      "Payouts will go to •••• 4321.",
+    );
+    expect(
+      verifiedAccountMessage({
+        ...proven,
+        isDefault: true,
+        nameCheck: "REFUSED",
+      }),
+    ).toBe(NAME_CHECK_LINE.REFUSED);
+    expect(verifiedAccountMessage({ ...proven, isDefault: false })).toBe(
+      "•••• 4321 is verified and saved. Payouts still go to your current account.",
+    );
+  });
+
+  it("an organisation reads the wait on its form too", () => {
+    const client = new QueryClient();
+    client.setQueryData(["org-payout-account", "org-1"], null);
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={client}>
+        <PayoutAccountPanel orgId="org-1" canEdit />
+      </QueryClientProvider>,
+    );
+    expect(html).toContain("Save account");
+    expect(html).toContain(PAYOUT_ACCOUNT_WAIT_COPY);
   });
 
   it("unverified → penny-drop copy and Check again; verified → masked tail and Change", () => {
     const pending = render(
       setup({
-        accounts: [account({ isVerified: false })],
+        accounts: [account({ isVerified: false, nameCheck: null })],
         eligibilityReason: "UNVERIFIED",
       }),
     );
@@ -163,8 +229,142 @@ describe("Y2-2 Get-paid page faces", () => {
     expect(verified).toContain("PAN XXXXXX234F");
     expect(verified).toContain("Individual");
     expect(verified).not.toContain("Section 194-O");
-    expect(verified).toContain("reaches the minimum");
+    expect(verified).toContain("reaches ₹250.");
     expect(verified).not.toContain(FULL_ACCOUNT);
+  });
+
+  it.each([
+    ["AWAITING_PAN_NAME", "Waiting for your PAN", "PAN_NOT_CONFIRMED"],
+    ["NEEDS_REVIEW", "Name under review", "NAME_UNDER_REVIEW"],
+    ["REFUSED", "Name not confirmed", "NAME_MISMATCH"],
+  ] as const)(
+    "an account held at %s shows its badge and its line, never the bank's name, and no Check again",
+    (nameCheck, badge, eligibilityReason) => {
+      const html = render(
+        setup({
+          accounts: [account({ isVerified: false, nameCheck })],
+          eligibilityReason,
+        }),
+      );
+      expect(html).toContain(badge);
+      expect(html).toContain(
+        NAME_CHECK_LINE[nameCheck].replaceAll("'", "&#x27;"),
+      );
+      expect(html).not.toContain("Your bank has this account under");
+      expect(html).not.toContain("Check again");
+    },
+  );
+
+  it("a refused account reads the owner-approved line, which claims no mismatch it cannot know", () => {
+    const html = render(
+      setup({
+        accounts: [account({ isVerified: false, nameCheck: "REFUSED" })],
+        eligibilityReason: "NAME_MISMATCH",
+      }),
+    );
+    expect(html).toContain(
+      "We couldn&#x27;t confirm that this account is in the name on your PAN. Add an account in your own name, or send a cancelled cheque or bank statement for this account to support so our team can review it.",
+    );
+    expect(html).toContain("Name not confirmed");
+    expect(html).toContain(
+      "We couldn&#x27;t confirm that your account is in the name on your PAN, so payouts cannot go to it.",
+    );
+    expect(html).toContain(
+      "We couldn&#x27;t confirm that your bank account is in the name on your PAN",
+    );
+    expect(html).not.toMatch(/does(n&#x27;t| not) match/);
+  });
+
+  it("an account the bank gave no name for says so, not that the names are close", () => {
+    const html = render(
+      setup({
+        accounts: [
+          account({
+            isVerified: false,
+            nameCheck: "NEEDS_REVIEW",
+            nameReview: "NO_BANK_NAME",
+          }),
+        ],
+        eligibilityReason: "NAME_UNDER_REVIEW",
+      }),
+    );
+    expect(html).toContain(NO_BANK_NAME_LINE.replaceAll("'", "&#x27;"));
+    expect(html).not.toContain("close to the name on your PAN");
+  });
+
+  it("a typed account whose name matches says so and offers the ₹1 from it", () => {
+    const html = render(
+      setup({
+        accounts: [
+          account({
+            isVerified: false,
+            nameCheck: "NEEDS_REVIEW",
+            nameReview: "PROOF_OF_CONTROL",
+          }),
+        ],
+        eligibilityReason: "NAME_UNDER_REVIEW",
+      }),
+    );
+    expect(html).toContain(PROOF_OF_CONTROL_LINE.replaceAll("'", "&#x27;"));
+    expect(html).toContain("Show the ₹1 request");
+    expect(html).not.toContain("close to the name on your PAN");
+  });
+
+  it.each([
+    ["PROOF_OR_DOCUMENT", PROOF_OR_DOCUMENT_LINE, true, true],
+    [
+      "NO_BANK_NAME_PROOF_OR_DOCUMENT",
+      "Your bank didn't share the name on this account. Send ₹1 from this account with your UPI app, or send us a cancelled cheque or bank statement, and our team will check it.",
+      true,
+      true,
+    ],
+    [
+      "NO_BANK_NAME_DOCUMENT",
+      "Your bank didn't share the name on this account. Send us a cancelled cheque or bank statement and our team will check it.",
+      false,
+      true,
+    ],
+    ["NO_BANK_NAME", NO_BANK_NAME_LINE, false, false],
+    ["PROOF_OF_CONTROL", PROOF_OF_CONTROL_LINE, true, false],
+    [null, NAME_CHECK_LINE.NEEDS_REVIEW, false, false],
+  ] as const)(
+    "an account under review noted %s shows %j, with the ₹1 panel %s and the cheque button %s",
+    (nameReview, line, rupee, cheque) => {
+      const html = render(
+        setup({
+          accounts: [
+            account({
+              isVerified: false,
+              nameCheck: "NEEDS_REVIEW",
+              nameReview,
+            }),
+          ],
+          eligibilityReason: "NAME_UNDER_REVIEW",
+        }),
+      );
+      expect(html).toContain(line.replaceAll("'", "&#x27;"));
+      expect(html.includes("Show the ₹1 request")).toBe(rupee);
+      expect(html.includes("Send a cancelled cheque")).toBe(cheque);
+    },
+  );
+
+  it("a refused account offers the cheque, an account the team is checking does not, and the case parses as the case route parses it", () => {
+    const shown = (nameCheck: "REFUSED" | "NEEDS_REVIEW") =>
+      render(
+        setup({ accounts: [account({ isVerified: false, nameCheck })] }),
+      ).includes("Send a cancelled cheque");
+    expect([shown("REFUSED"), shown("NEEDS_REVIEW")]).toEqual([true, false]);
+    const body = {
+      ...chequeCaseDefaults("pa-1", "•••• 6789"),
+      category: "PAN_CARD_MISMATCH",
+      ownershipScope: "PERSONAL",
+      clientIntakeId: "intake-1",
+    };
+    expect(
+      CreateSupportCaseObjectSchema.superRefine(
+        refineCreateSupportCaseInput,
+      ).parse({ ...body, requesterUserId: "u-1", submitterUserId: "u-1" }),
+    ).toMatchObject(body);
   });
 
   it.each([
@@ -198,14 +398,14 @@ describe("Y2-2 reverse penny drop persists a reference-only row", () => {
       createFundAccount: jest.fn().mockResolvedValue({ id: "fa_1" }),
     };
     (getRazorpayPayoutsService as jest.Mock).mockReturnValue(svc);
-    // No matching row, then no current default → the new account is default.
-    (prisma.payoutAccount.findFirst as jest.Mock).mockResolvedValue(null);
+    // No account yet → the new account is default.
     (prisma.$transaction as jest.Mock).mockImplementation(
       (fn: (tx: typeof prisma) => Promise<unknown>) => fn(prisma),
     );
-    (prisma.consultantProfile.findUniqueOrThrow as jest.Mock).mockResolvedValue(
-      { user: { name: "Asha", email: "a@x.in" }, payoutAccounts: [] },
-    );
+    (prisma.expertProfile.findUniqueOrThrow as jest.Mock).mockResolvedValue({
+      user: { name: "Asha", email: "a@x.in" },
+      payoutAccounts: [],
+    });
     (prisma.payoutAccount.create as jest.Mock).mockImplementation(
       async ({ data }: { data: Record<string, unknown> }) => ({
         id: "pa-new",
@@ -223,6 +423,9 @@ describe("Y2-2 reverse penny drop persists a reference-only row", () => {
       razorpayFundAccId: "fa_1",
       razorpayContactId: "cont_1",
       accountHolderName: "ASHA RAO",
+      fundAccountValidationId: "fav_1",
+      bankRegisteredName: "ASHA RAO",
+      nameCheck: "MATCHED",
       isVerified: true,
       isDefault: true,
     });
@@ -261,7 +464,7 @@ describe("Y2-2 reverse penny drop persists a reference-only row", () => {
 describe("Y2-3 Home needs-you row", () => {
   const reqs = (overrides: Partial<Parameters<typeof payoutRequirements>[0]>) =>
     payoutRequirements({
-      consultantProfileId: CP,
+      expertProfileId: CP,
       taxInfo: null,
       defaultAccount: null,
       earningsCount: 1,
@@ -276,13 +479,17 @@ describe("Y2-3 Home needs-you row", () => {
     ).toBe(true);
     expect(
       payoutSetupNeeded({
-        requirements: reqs({ defaultAccount: { isVerified: false } }),
+        requirements: reqs({
+          defaultAccount: { isVerified: false, nameCheck: null },
+        }),
         earningsCount: 2,
       }),
     ).toBe(true);
     expect(
       payoutSetupNeeded({
-        requirements: reqs({ defaultAccount: { isVerified: true } }),
+        requirements: reqs({
+          defaultAccount: { isVerified: true, nameCheck: "MATCHED" },
+        }),
         earningsCount: 2,
       }),
     ).toBe(false);

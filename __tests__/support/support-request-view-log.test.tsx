@@ -8,17 +8,20 @@ jest.mock("../../hooks/use-toast", () => ({
 
 import { SupportRequestView } from "../../components/dashboard/shared/support/SupportRequestView";
 import { supportKeys } from "../../lib/support/support-keys";
+import { DisplayZoneProvider } from "../../lib/time/zoned-format";
 
 const articles = {
   payments: [],
   cancellation: [],
   scheduling: [],
   session: [],
+  removal: [],
   technical: [],
   recordings: [],
   documents: [],
   account: [],
   organisation: [],
+  general: [],
   other: [],
 };
 
@@ -78,6 +81,40 @@ it("renders the customer request thread as a labelled log, with booking context"
     "href",
     "/dashboard/consultee/p1/appointments/appt-1",
   );
+  expect(screen.getAllByText(/^Our team will reply/)).toHaveLength(2);
+  qc.clear();
+});
+
+it("drops the reply-by line once the team has replied", () => {
+  const qc = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  qc.setQueryData(supportKeys.ownCase("case-1"), {
+    key: "c_case-1",
+    caseId: "case-1",
+    appointmentId: null,
+    canReply: false,
+    subject: "Session problem",
+    reference: "SR-1",
+    topic: "session",
+    status: "IN_PROGRESS",
+    ackDueAt: "2026-10-20T13:00:00.000Z",
+    acknowledgedAt: "2026-10-20T12:30:00.000Z",
+    createdAt: "2026-10-20T12:00:00.000Z",
+    payment: null,
+    organization: null,
+    timeline: [],
+  });
+  render(
+    <QueryClientProvider client={qc}>
+      <SupportRequestView
+        caseKey="c_case-1"
+        requestsHref="/dashboard/consultee/p1/support"
+        articles={articles}
+      />
+    </QueryClientProvider>,
+  );
+  expect(screen.queryByText(/^Our team/)).not.toBeInTheDocument();
   qc.clear();
 });
 
@@ -142,6 +179,7 @@ describe("a resolved request", () => {
   it("says a reply won't reopen it and reopens only on This didn't fix it", async () => {
     const qc = renderResolved([]);
     expect(screen.getByText(/Your reply won't reopen it/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Our team/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Replying reopens it/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "This didn't fix it" }));
     await waitFor(() =>
@@ -206,4 +244,48 @@ describe("a resolved request", () => {
     ).not.toBeInTheDocument();
     qc.clear();
   });
+});
+
+it("names the reported session on a session's page, not the booking's next session", () => {
+  const qc = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  qc.setQueryData(supportKeys.thread("appt-1", "occ-14"), {
+    thread: null,
+    intents: [{ category: "NO_SHOW", title: "The expert didn't join" }],
+    booking: {
+      title: "Python class",
+      kind: "CLASS",
+      // The next session, which the card must not name here.
+      startsAt: "2026-11-26T11:30:00.000Z",
+      paymentId: null,
+      organizationId: null,
+    },
+    reportSessions: [
+      {
+        id: "occ-14",
+        startsAt: "2026-11-14T11:30:00.000Z",
+        endsAt: "2026-11-14T12:30:00.000Z",
+      },
+    ],
+  });
+  // The viewer's zone, as each customer dashboard's layout provides it.
+  render(
+    <DisplayZoneProvider zone="Asia/Kolkata">
+      <QueryClientProvider client={qc}>
+        <SupportRequestView
+          caseKey="b_appt-1"
+          occurrence="occ-14"
+          requestsHref="/dashboard/consultee/p1/support"
+          appointmentsBase="/dashboard/consultee/p1/appointments"
+          articles={articles}
+        />
+      </QueryClientProvider>
+    </DisplayZoneProvider>,
+  );
+  expect(
+    screen.getByText("Report about your 14 Nov 2026, 5:00 pm IST session"),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/26 Nov 2026/)).not.toBeInTheDocument();
+  qc.clear();
 });

@@ -1,7 +1,9 @@
 /**
- * Moderation bulk-cancel (#693): cancel every future engagement a suspended
- * or banned user is part of, with 100% refunds to the innocent counterparty —
- * moderation is platform-initiated, so booking-time policy tiers do not apply.
+ * Moderation bulk-cancel: cancel every live engagement a suspended or
+ * banned user is part of. Moderation is platform-initiated, so the buyer's
+ * notice tiers never apply: a 1:1 booking, and a banned learner's class or
+ * webinar seat, refunds every undelivered session in full and keeps the
+ * earnings of the delivered ones, whoever was banned.
  *
  * Mirrors the CAS doctrine of app/api/appointments/[appointmentId]/cancel:
  * status moves ride a guarded updateMany (double-cancel loses the CAS and is
@@ -14,9 +16,15 @@
  * interleave with a consultee's cancel or a consultant's accept. A held lock
  * fails that one engagement into `failures`, and a re-run picks it up.
  */
+import { reportSeatSessionsUnknownFrom } from "@/lib/booking/seat-sessions-unknown";
+import { STAFF_CANCEL_REFUND_REASON } from "@/lib/payments/operations/refund-cause";
 import * as Sentry from "@sentry/nextjs";
 import type { Prisma } from "@prisma/client";
-import prisma, { type Tx } from "@/lib/prisma";
+import prisma, {
+  ALLOCATION_TX_MAX_WAIT_MS,
+  ALLOCATION_TX_TIMEOUT_MS,
+  type Tx,
+} from "@/lib/prisma";
 import {
   liveParticipant,
   releaseParticipant,
@@ -37,17 +45,26 @@ import {
   type RefundOwedMarker,
 } from "@/lib/payments/operations/refund-owed";
 import { isModelledRefundRefusal } from "@/lib/payments/operations/refund";
+import { quoteBookingRefund } from "@/lib/payments/operations/cancellation-policy";
+import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-return";
+import { isPriceFreePayment } from "@/lib/payments/funding-rail";
+import { resolveBookingRefundContext } from "@/lib/booking/cancellation-scope";
+import { stampTranchesOnCancel } from "@/lib/booking/subscription-cycle";
 import { reportSentryError } from "@/lib/observability/report";
-import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
+import {
+  recordSystemErrorSafe,
+  recordSystemEvent,
+} from "@/lib/enterprise/system-events";
 import {
   classSeriesLedgers,
   refundWholeEventPayments,
+  releasedSeatOwedTx,
   stampWholeEventRefundsOwed,
   type EventSeatPlan,
 } from "@/lib/payments/operations/event-refunds";
+import { REFUNDABLE_BALANCE_SELECT } from "@/lib/payments/refundable-balance";
 import {
   CANCELLABLE_FROM,
-  CLASS_EVENT_ALLOWED_FROM,
   EVENT_ALLOWED_FROM,
   SLOT_RESCHEDULABLE_FROM,
   transitionClassEvent,
@@ -62,6 +79,7 @@ import {
   withAppointmentLock,
   withEventCheckoutLock,
 } from "@/utils/appointmentlock";
+import { PERSONA_PROFILE_SELECT, personaProfileIds } from "@/lib/auth/personas";
 
 export interface BulkCancelSummary {
   engagementsCancelled: number;
@@ -109,6 +127,13 @@ type FutureSlotFilter = {
   startsAt: { gt: Date };
 };
 
+/** A seat is live while its event has a session that has not ended; one under way counts. */
+const unendedSlot = (now: Date) =>
+  ({
+    completionStatus: "SCHEDULED",
+    endsAt: { gt: now },
+  }) satisfies Prisma.AppointmentOccurrenceWhereInput;
+
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 const captureModerationError = (error: unknown) =>
@@ -133,10 +158,13 @@ export async function cancelFutureEngagementsForUser(
     refundsAlreadyOwed: [],
   };
 
-  const target = await prisma.user.findUnique({
-    where: { id: targetUserId },
-    select: { consulteeProfileId: true, consultantProfileId: true },
-  });
+  const target = await prisma.user
+    .findUnique({
+      where: { id: targetUserId },
+      select: PERSONA_PROFILE_SELECT,
+      relationLoadStrategy: "join",
+    })
+    .then((row) => row && { ...row, ...personaProfileIds(row) });
   if (!target) return summary;
 
   const futureSlot: FutureSlotFilter = {
@@ -145,21 +173,22 @@ export async function cancelFutureEngagementsForUser(
   };
 
   const work: WorkItem[] = [];
-  if (target.consulteeProfileId) {
+  if (target.learnerProfileId) {
     work.push(
       ...(await collectConsulteeWork(
-        target.consulteeProfileId,
+        target.learnerProfileId,
         targetUserId,
         futureSlot,
       )),
     );
   }
-  if (target.consultantProfileId) {
+  if (target.expertProfileId) {
     work.push(
-      ...(await collectConsultantWork(target.consultantProfileId, futureSlot)),
+      ...(await collectConsultantWork(target.expertProfileId, futureSlot)),
     );
   }
 
+  const itemWriteFailures: unknown[] = [];
   for (let i = 0; i < work.length; i++) {
     if (Date.now() > deadline) {
       summary.remaining = work.slice(i);
@@ -173,7 +202,16 @@ export async function cancelFutureEngagementsForUser(
       initiatedByUserId,
       notes,
       summary,
+      itemWriteFailures,
     });
+  }
+  if (itemWriteFailures.length > 0) {
+    captureModerationError(
+      new AggregateError(
+        itemWriteFailures,
+        `[moderation] ${itemWriteFailures.length} operator item(s) for seats with no stored sessions could not be written for user ${targetUserId}`,
+      ),
+    );
   }
 
   return summary;
@@ -181,35 +219,35 @@ export async function cancelFutureEngagementsForUser(
 
 // Engagements where the target is the buyer (consultee): exclusive
 // consultations/subscriptions they own, plus group events they merely attend.
+// A plan is collected while it is live, whether or not a session is placed ahead.
 async function collectConsulteeWork(
-  consulteeProfileId: string,
+  learnerProfileId: string,
   targetUserId: string,
   futureSlot: FutureSlotFilter,
 ): Promise<WorkItem[]> {
   const [consultations, subscriptions, attendedSlots] = await Promise.all([
     prisma.consultation.findMany({
       where: {
-        requestedById: consulteeProfileId,
+        requestedById: learnerProfileId,
         status: { in: [...CANCELLABLE_FROM] },
         appointment: { occurrences: { some: futureSlot } },
       },
       select: { id: true },
     }),
-    prisma.subscription.findMany({
+    prisma.mentorship.findMany({
       where: {
-        requestedById: consulteeProfileId,
+        requestedById: learnerProfileId,
         status: { in: [...CANCELLABLE_FROM] },
-        appointment: { occurrences: { some: futureSlot } },
       },
       select: { id: true },
     }),
     prisma.appointmentOccurrence.findMany({
       where: {
-        ...futureSlot,
+        ...unendedSlot(futureSlot.startsAt.gt),
         appointment: {
           OR: [{ webinarId: { not: null } }, { classId: { not: null } }],
           participants: {
-            some: { ...liveParticipant(targetUserId), role: "CONSULTEE" },
+            some: { ...liveParticipant(targetUserId), role: "LEARNER" },
           },
         },
       },
@@ -244,6 +282,7 @@ async function collectConsulteeWork(
 
 // Engagements the target hosts (consultant): exclusive engagements plus whole
 // group events they run — every attendee is refunded when these cancel.
+// A plan is collected while it is live, whether or not a session is placed ahead.
 async function collectConsultantWork(
   consultantProfileId: string,
   futureSlot: FutureSlotFilter,
@@ -251,23 +290,22 @@ async function collectConsultantWork(
   const [consultations, subscriptions, webinars, classes] = await Promise.all([
     prisma.consultation.findMany({
       where: {
-        consultationPlan: { consultantProfileId },
+        consultationPlan: { expertProfileId: consultantProfileId },
         status: { in: [...CANCELLABLE_FROM] },
         appointment: { occurrences: { some: futureSlot } },
       },
       select: { id: true },
     }),
-    prisma.subscription.findMany({
+    prisma.mentorship.findMany({
       where: {
-        subscriptionPlan: { consultantProfileId },
+        mentorshipPlan: { expertProfileId: consultantProfileId },
         status: { in: [...CANCELLABLE_FROM] },
-        appointment: { occurrences: { some: futureSlot } },
       },
       select: { id: true },
     }),
     prisma.webinar.findMany({
       where: {
-        webinarPlan: { consultantProfileId },
+        webinarPlan: { expertProfileId: consultantProfileId },
         status: { in: EVENT_ALLOWED_FROM.CANCELLED },
         appointment: { occurrences: { some: futureSlot } },
       },
@@ -275,8 +313,8 @@ async function collectConsultantWork(
     }),
     prisma.class.findMany({
       where: {
-        classPlan: { consultantProfileId },
-        status: { in: CLASS_EVENT_ALLOWED_FROM.CANCELLED },
+        classPlan: { expertProfileId: consultantProfileId },
+        status: { in: EVENT_ALLOWED_FROM.CANCELLED },
         appointment: { occurrences: { some: futureSlot } },
       },
       select: { id: true },
@@ -299,6 +337,7 @@ async function runWorkItem(
     initiatedByUserId: string;
     notes?: string;
     summary: BulkCancelSummary;
+    itemWriteFailures: unknown[];
   },
 ): Promise<void> {
   const { initiatedByUserId, notes, summary } = ctx;
@@ -339,6 +378,10 @@ async function runWorkItem(
     // A held refund marker refused the cancel with nothing committed; a re-run retries it.
     if (isRefusal(error)) await recordRefundNeedsSupport(error);
     else captureModerationError(error);
+    // A failed operator-item write is collected and reported once; the bulk cancel moves on.
+    await reportSeatSessionsUnknownFrom(error).catch((itemError: unknown) =>
+      ctx.itemWriteFailures.push(itemError),
+    );
   }
 }
 
@@ -350,13 +393,6 @@ interface NormalizedEngagement {
     id: string;
     appointmentType: string;
     organizationId: string | null;
-    // amount is number at runtime — the extended client converts BigInt on read
-    payment: Array<{
-      id: string;
-      amount: number;
-      paymentStatus: string;
-      deletedAt: Date | null;
-    }>;
   }>;
 }
 
@@ -367,7 +403,7 @@ async function loadExclusiveEngagement(
   const planSelect = {
     select: {
       title: true,
-      consultantProfile: {
+      expertProfile: {
         select: { user: { select: { id: true, name: true } } },
       },
     },
@@ -382,16 +418,6 @@ async function loadExclusiveEngagement(
       // ADR 23 — attribute the cancellation notification to the dashboard that
       // owns the session rather than defaulting everyone to their personal one.
       organizationId: true,
-      payment: {
-        select: {
-          id: true,
-          amount: true,
-          paymentStatus: true,
-          // #781 §B — the refund front door refuses retired rows; carry the
-          // tombstone so the caller can skip them instead of failing on them.
-          deletedAt: true,
-        },
-      },
     },
   } as const;
 
@@ -407,46 +433,109 @@ async function loadExclusiveEngagement(
     if (!row) return null;
     return {
       planTitle: row.consultationPlan?.title,
-      consultantUser: row.consultationPlan?.consultantProfile?.user,
+      consultantUser: row.consultationPlan?.expertProfile?.user,
       consulteeUser: row.requestedBy?.user,
       appointments: row.appointment ? [row.appointment] : [],
     };
   }
 
-  const row = await prisma.subscription.findUnique({
+  const row = await prisma.mentorship.findUnique({
     where: { id: engagementId },
     select: {
-      subscriptionPlan: planSelect,
+      mentorshipPlan: planSelect,
       requestedBy: requestedBySelect,
       appointment: appointmentSelect,
     },
   });
   if (!row) return null;
   return {
-    planTitle: row.subscriptionPlan?.title,
-    consultantUser: row.subscriptionPlan?.consultantProfile?.user,
+    planTitle: row.mentorshipPlan?.title,
+    consultantUser: row.mentorshipPlan?.expertProfile?.user,
     consulteeUser: row.requestedBy?.user,
     appointments: row.appointment ? [row.appointment] : [],
   };
 }
 
 /**
- * Guarded status move plus the slot soft-cancel that rides with it. Returns 0
- * when the CAS found nothing to move — the engagement was already terminal.
+ * What a ban owes on a 1:1 booking, read on the cancel's transaction before it
+ * releases the sessions: the expert-side cancel quote, so every undelivered
+ * session refunds in full and a delivered one keeps its earnings.
+ */
+async function quoteModerationRefund(
+  tx: Tx,
+  kind: "consultation" | "subscription",
+  engagementId: string,
+  appointmentId: string,
+) {
+  const bookingCtx = await resolveBookingRefundContext(
+    kind === "consultation"
+      ? { appointmentId, consultationId: engagementId }
+      : { appointmentId, mentorshipId: engagementId },
+    undefined,
+    tx,
+  );
+  const paid = bookingCtx.paidPayment;
+  if (!paid) return { bookingCtx, owed: null, creditReturnNeedsReview: false };
+  const quote = quoteBookingRefund({
+    policy: bookingCtx.policy,
+    hoursUntilNextSession: bookingCtx.hoursUntilNextSession,
+    slotsTotal: bookingCtx.slotsTotal,
+    sessionsRemaining: bookingCtx.sessionsRemaining,
+    sessionsTotal: bookingCtx.sessionsTotal,
+    sessionsRefunded: bookingCtx.sessionsRefunded,
+    sessionsCompleted: bookingCtx.sessionsCompleted,
+    scheduledStarts: bookingCtx.scheduledStarts,
+    nowMs: bookingCtx.quotedAtMs,
+    alreadyRefundedPaise: bookingCtx.alreadyRefundedPaise,
+    isSubscription: kind === "subscription",
+    isConsultantInitiated: true,
+    isFreeCreditFunded:
+      paid.amountPaise === 0 && paid.paymentIntent.startsWith("free_"),
+    grossPaise: paid.amountPaise,
+    refundablePaise: paid.refundablePaise,
+  });
+  // A credit plan with delivered sessions restores whole or not at all, so its
+  // undelivered share goes to a human unless no credit is still consumed.
+  const creditReturnNeedsReview =
+    quote.creditReturnNeedsReview &&
+    (await creditStillUsedPaise(tx, paid.id)) > 0;
+  let owed: RefundOwedMarker | null = null;
+  if (!isPriceFreePayment(paid)) {
+    if (quote.creditRestoresInFull) {
+      owed = moderationRefundOwed(appointmentId, paid.id, null);
+    } else if (quote.refundPaise > 0) {
+      owed = moderationRefundOwed(appointmentId, paid.id, quote.refundPaise);
+    }
+  }
+  return { bookingCtx, owed, creditReturnNeedsReview };
+}
+
+/** What the cancel commit stamped, and what its caller settles after it. */
+type ExclusiveCancel = {
+  owed: RefundOwedMarker | null;
+  held: OwedRefundAlreadyHeld | null;
+  /** The plan payment whose kept tranches start their hold once the refund settles. */
+  planPaymentId: string | null;
+  cancelledAt: Date;
+};
+
+/**
+ * Guarded status move plus the slot soft-cancel that rides with it. Returns
+ * null when there was nothing to cancel: the CAS found the engagement already
+ * terminal, or every session was held and none is owed.
  */
 async function casCancelExclusiveEngagement(
   kind: "consultation" | "subscription",
   engagementId: string,
   appointmentId: string | null,
-  owed: RefundOwedMarker[],
   ctx: { initiatedByUserId: string; notes?: string },
-): Promise<{ owed: RefundOwedMarker[]; held: OwedRefundAlreadyHeld[] } | null> {
+): Promise<ExclusiveCancel | null> {
   const now = new Date();
   const cancellationData = {
     cancellationReason: "MODERATION" as const,
     cancellationNotes: ctx.notes ?? null,
     cancelledAt: now,
-    cancelledBy: ctx.initiatedByUserId,
+    cancelledById: ctx.initiatedByUserId,
   };
   const audit = {
     actorUserId: ctx.initiatedByUserId,
@@ -455,8 +544,12 @@ async function casCancelExclusiveEngagement(
 
   const cancel = () =>
     prisma.$transaction(async (tx) => {
-      // #1583 A-P0-05 — through the helpers so the history row rides along;
-      // the zero-row throw is the old `count === 0` (already terminal).
+      const refund = appointmentId
+        ? await quoteModerationRefund(tx, kind, engagementId, appointmentId)
+        : null;
+      // Sessions all held and none owed: the outcome sweep and the plan end settle it.
+      if (refund?.bookingCtx.windowState === "DELIVERED") return null;
+      const paymentId = refund?.bookingCtx.paidPayment?.id ?? null;
       try {
         if (kind === "consultation") {
           await transitionConsultationRequest(tx, {
@@ -469,30 +562,72 @@ async function casCancelExclusiveEngagement(
         } else {
           await transitionSubscriptionRequest(tx, {
             ...audit,
-            where: { id: engagementId },
+            // Pinned to the removed-session count the quote read, so a support
+            // refund committing meanwhile is never paid a second time.
+            where: {
+              id: engagementId,
+              ...(refund
+                ? { sessionsRefunded: refund.bookingCtx.sessionsRefunded }
+                : {}),
+            },
             to: "CANCELLED",
             fromIn: [...CANCELLABLE_FROM],
             data: cancellationData,
           });
         }
       } catch (err) {
-        if (err instanceof IllegalTransitionError) return null;
-        throw err;
+        if (!(err instanceof IllegalTransitionError)) throw err;
+        if (kind === "subscription" && refund) {
+          const plan = await tx.mentorship.findUnique({
+            where: { id: engagementId },
+            select: { status: true, sessionsRefunded: true },
+          });
+          if (
+            plan &&
+            CANCELLABLE_FROM.includes(plan.status) &&
+            plan.sessionsRefunded !== refund.bookingCtx.sessionsRefunded
+          ) {
+            throw new Error(
+              `A refund changed plan ${engagementId} while the ban was cancelling it; re-run the action`,
+            );
+          }
+        }
+        return null;
       }
-      // Every refund the ban owes commits with the cancel; one another door
+      // The refund the ban owes commits with the cancel; one another door
       // already owes is reported instead (first writer wins).
-      const stamped: RefundOwedMarker[] = [];
-      const held: OwedRefundAlreadyHeld[] = [];
-      for (const marker of owed) {
-        const h = await stampOwedOrHeld(tx, marker);
-        if (h) held.push(h);
-        else stamped.push(marker);
+      const held = refund?.owed ? await stampOwedOrHeld(tx, refund.owed) : null;
+      if (refund?.creditReturnNeedsReview && paymentId) {
+        await recordSystemEvent({
+          db: tx,
+          strict: true,
+          category: "BOOKING",
+          severity: "WARN",
+          message: `Credit seat ${paymentId} needs a partial credit return`,
+          context: {
+            paymentId,
+            appointmentId,
+            sessionsTotal: refund.bookingCtx.sessionsTotal,
+            sessionsCompleted: refund.bookingCtx.sessionsCompleted,
+          },
+          correlationId: `partial-credit:${paymentId}`,
+        });
+      }
+      // With no refund to cascade, the plan's kept tranches start their hold in
+      // this commit; a credit return awaiting review keeps them unheld.
+      if (
+        kind === "subscription" &&
+        paymentId &&
+        !refund?.owed &&
+        !refund?.creditReturnNeedsReview
+      ) {
+        await stampTranchesOnCancel(tx, { paymentId, now });
       }
       await releaseEngagementOccurrences(
         tx,
         kind === "consultation"
           ? { appointment: { consultationId: engagementId } }
-          : { appointment: { subscriptionId: engagementId } },
+          : { appointment: { mentorshipId: engagementId } },
         now,
         audit,
       );
@@ -501,15 +636,24 @@ async function casCancelExclusiveEngagement(
       if (appointmentId) {
         await declineOpenReschedules(tx, appointmentId, audit);
       }
-      return { owed: stamped, held };
-    });
+      return {
+        owed: held ? null : (refund?.owed ?? null),
+        held,
+        planPaymentId: kind === "subscription" ? paymentId : null,
+        cancelledAt: now,
+      };
+    }, BAN_TX_OPTIONS);
   // A request that never got a wrapper has no atom to lock; its CAS decides.
   return appointmentId ? withAppointmentLock(appointmentId, cancel) : cancel();
 }
 
 const MODERATION_REASON = "moderation";
-const GROUP_EVENT_REFUND_REASON =
-  "moderation (100% — platform-initiated cancellation)";
+/** A ban's writes scale with a plan's sessions or an event's seats, so each transaction gets the allocation limits. */
+const BAN_TX_OPTIONS = {
+  maxWait: ALLOCATION_TX_MAX_WAIT_MS,
+  timeout: ALLOCATION_TX_TIMEOUT_MS,
+};
+const GROUP_EVENT_REFUND_REASON = STAFF_CANCEL_REFUND_REASON.MODERATION;
 
 /**
  * Tombstone the engagement's live slots. Since #1694 the overlap constraint
@@ -538,35 +682,17 @@ async function releaseEngagementOccurrences(
   });
 }
 
-/**
- * Payments this cancellation owes money back on.
- *
- * #1161 — free_ (credit-funded) payments are refundable now: their "refund" is
- * the credit restoration the front door performs, so a zero-amount row can no
- * longer shadow a refundable gateway payment.
- * #781 §B — retired (soft-deleted) rows are NOT: refundBookingPayment refuses
- * them, so queueing one only mints a false failure and a Sentry event.
- */
-function refundableEngagementPayments(
-  engagement: NormalizedEngagement,
-): RefundOwedMarker[] {
-  return engagement.appointments.flatMap((appt) =>
-    appt.payment
-      .filter((p) => p.paymentStatus === "SUCCEEDED" && p.deletedAt === null)
-      .map((p) => moderationRefundOwed(appt.id, p.id)),
-  );
-}
-
-/** A ban refunds the full remaining balance, under the door's own key. */
+/** A ban's owed refund under the door's own key; a null amount is a whole credit restoration. */
 function moderationRefundOwed(
   appointmentId: string,
   paymentId: string,
+  amountPaise: number | null,
 ): RefundOwedMarker {
   return {
     paymentId,
-    amountPaise: null,
+    amountPaise,
     key: `moderation:${appointmentId}:${paymentId}`,
-    reason: "moderation (100% — platform-initiated cancellation)",
+    reason: STAFF_CANCEL_REFUND_REASON.MODERATION,
   };
 }
 
@@ -581,21 +707,24 @@ async function notifyExclusiveCancellation(
   if (userIds.length === 0) return;
 
   const engagementOrgId = engagement.appointments[0]?.organizationId ?? null;
-  await notifyAppointmentCancelled(userIds, {
-    ...notificationScope(engagementOrgId),
-    appointmentType:
-      engagement.appointments[0]?.appointmentType ?? kind.toUpperCase(),
-    consultantName: engagement.consultantUser?.name || "Consultant",
-    consulteeName: engagement.consulteeUser?.name || "Consultee",
-    // #536 — never show the customer a placeholder as the session's name.
-    planTitle: planTitleOrSessionLabel(
-      engagement.planTitle,
-      engagement.appointments[0]?.appointmentType ?? kind,
-    ),
-    dashboardUrl: notificationHref(engagementOrgId, "appointments"),
-    reason: "MODERATION",
-    cancelledBy: "system",
-  });
+  const appointmentType =
+    engagement.appointments[0]?.appointmentType ??
+    (kind === "subscription" ? "MENTORSHIP" : "CONSULTATION");
+  await notifyAppointmentCancelled(
+    userIds,
+    {
+      ...notificationScope(engagementOrgId),
+      appointmentType,
+      consultantName: engagement.consultantUser?.name || "Consultant",
+      consulteeName: engagement.consulteeUser?.name || "Consultee",
+      // #536 — never show the customer a placeholder as the session's name.
+      planTitle: planTitleOrSessionLabel(engagement.planTitle, appointmentType),
+      dashboardUrl: notificationHref(engagementOrgId, "appointments"),
+      reason: "MODERATION",
+      cancelledBy: "system",
+    },
+    { required: { kind: "CANCELLED_BY_STAFF", recipients: userIds } },
+  );
   // #1653 — the email twin; the sender never throws.
   const engagementAppointmentId = engagement.appointments[0]?.id;
   if (engagementAppointmentId) {
@@ -603,6 +732,7 @@ async function notifyExclusiveCancellation(
       {
         appointmentId: engagementAppointmentId,
         userIds,
+        requiredFor: userIds,
         cancelledBy: "Familiarise",
         reason: "Account moderation",
         dashboardUrl: notificationHref(engagementOrgId, "appointments"),
@@ -628,16 +758,28 @@ async function cancelExclusiveEngagement(
     kind,
     engagementId,
     engagement.appointments[0]?.id ?? null,
-    refundableEngagementPayments(engagement),
     ctx,
   );
-  if (!cancelled) return; // lost the CAS — already terminal, no refund
+  if (!cancelled) return; // nothing to cancel, so no refund
 
   ctx.summary.engagementsCancelled += 1;
-  ctx.summary.refundsAlreadyOwed.push(...cancelled.held);
+  if (cancelled.held) ctx.summary.refundsAlreadyOwed.push(cancelled.held);
 
-  for (const marker of cancelled.owed) {
-    await issueFullRefund(marker, ctx.initiatedByUserId, ctx.summary);
+  if (cancelled.owed) {
+    const settled = await issueOwedRefund(
+      cancelled.owed,
+      ctx.initiatedByUserId,
+      ctx.summary,
+    );
+    // The plan's kept tranches start their hold once the refund has settled,
+    // never under a pending or failed one.
+    if (settled && cancelled.planPaymentId) {
+      await stampKeptTranches(
+        cancelled.planPaymentId,
+        cancelled.cancelledAt,
+        ctx.summary,
+      );
+    }
   }
 
   await notifyExclusiveCancellation(kind, engagement);
@@ -677,28 +819,30 @@ async function casCancelGroupEvent(
             ...audit,
             where: { id: eventId },
             to: "CANCELLED",
-            fromIn: CLASS_EVENT_ALLOWED_FROM.CANCELLED,
+            fromIn: EVENT_ALLOWED_FROM.CANCELLED,
           });
         }
       } catch (err) {
         if (err instanceof IllegalTransitionError) return null;
         throw err;
       }
-      // Every seat the ban refunds is stamped owed in the cancel commit.
+      // Every seat the ban refunds is stamped owed in the cancel commit, sized at the instant its sessions are released.
+      const releasedAt = new Date();
       const plans = await stampWholeEventRefundsOwed(tx, {
         kind: isWebinar ? "webinar" : "class",
         eventId,
         reason: GROUP_EVENT_REFUND_REASON,
         ledgers: ledgers ?? undefined,
+        releasedAt,
       });
       await releaseEngagementOccurrences(
         tx,
         { appointment: eventScope },
-        new Date(),
+        releasedAt,
         audit,
       );
       return plans;
-    });
+    }, BAN_TX_OPTIONS);
   // Event key first (event → appointment), so no seat checkout commits a HELD
   // seat under the cancel's participant sweep.
   return withEventCheckoutLock(
@@ -828,7 +972,7 @@ async function cancelGroupEvent(
     eventId,
     GROUP_EVENT_REFUND_REASON,
     ctx.initiatedByUserId,
-    { ledgers: seriesLedgers ?? undefined, plans },
+    { plans },
   );
   ctx.summary.refundsIssued += eventRefund.refundsIssued;
   ctx.summary.refundedPaise += eventRefund.refundedPaise;
@@ -845,7 +989,7 @@ async function cancelGroupEvent(
     where: {
       appointment: isWebinar ? { webinarId: eventId } : { classId: eventId },
       paymentStatus: "SUCCEEDED",
-      amount: { gt: 0 },
+      amountPaise: { gt: 0 },
     },
     select: {
       userId: true,
@@ -872,18 +1016,25 @@ async function cancelGroupEvent(
         select: { id: true, organizationId: true },
       }));
     const eventOrgId = eventAppointment?.organizationId ?? null;
-    await notifyAppointmentCancelled(attendeeIds, {
-      ...notificationScope(eventOrgId),
-      appointmentType: isWebinar ? "WEBINAR" : "CLASS",
-      consultantName: "Consultant",
-      consulteeName: "Attendee",
-      // #536 — the event's own title is not loaded on this path, so the
-      // session label stands in rather than a placeholder.
-      planTitle: planTitleOrSessionLabel(null, isWebinar ? "WEBINAR" : "CLASS"),
-      dashboardUrl: notificationHref(eventOrgId, "appointments"),
-      reason: "MODERATION",
-      cancelledBy: "system",
-    });
+    await notifyAppointmentCancelled(
+      attendeeIds,
+      {
+        ...notificationScope(eventOrgId),
+        appointmentType: isWebinar ? "WEBINAR" : "CLASS",
+        consultantName: "Consultant",
+        consulteeName: "Attendee",
+        // #536 — the event's own title is not loaded on this path, so the
+        // session label stands in rather than a placeholder.
+        planTitle: planTitleOrSessionLabel(
+          null,
+          isWebinar ? "WEBINAR" : "CLASS",
+        ),
+        dashboardUrl: notificationHref(eventOrgId, "appointments"),
+        reason: "MODERATION",
+        cancelledBy: "system",
+      },
+      { required: { kind: "CANCELLED_BY_STAFF", recipients: attendeeIds } },
+    );
     // #1653 — the email twin, keyed by the event's appointment so a
     // re-run does not send twice; the sender never throws.
     if (eventAppointment) {
@@ -891,6 +1042,7 @@ async function cancelGroupEvent(
         {
           appointmentId: eventAppointment.id,
           userIds: attendeeIds,
+          requiredFor: attendeeIds,
           cancelledBy: "Familiarise",
           reason: "Account moderation",
           dashboardUrl: notificationHref(eventOrgId, "appointments"),
@@ -909,17 +1061,14 @@ async function removeAttendee(
 ) {
   const isWebinar = kind === "webinar-attendance";
   const eventFilter = isWebinar ? { webinarId: eventId } : { classId: eventId };
+  const now = new Date();
 
   // #1554 — a seat is released by status; the release matches zero rows when
   // the target is not (or no longer) on the roster, so nothing is refunded.
-  const upcoming = await prisma.appointmentOccurrence.count({
-    where: {
-      appointment: eventFilter,
-      completionStatus: "SCHEDULED",
-      startsAt: { gt: new Date() },
-    },
+  const unended = await prisma.appointmentOccurrence.count({
+    where: { appointment: eventFilter, ...unendedSlot(now) },
   });
-  if (upcoming === 0) return;
+  if (unended === 0) return;
   const eventWrapper = await prisma.appointment.findFirst({
     where: eventFilter,
     select: { id: true },
@@ -929,50 +1078,114 @@ async function removeAttendee(
   // and the seat's refund is stamped owed in the same commit as the release.
   const removal = await withAppointmentLock(eventWrapper.id, () =>
     prisma.$transaction(async (tx) => {
-      const released = await releaseParticipant(tx, {
-        appointmentId: eventWrapper.id,
-        userId: targetUserId,
-      });
+      // The release is recorded at the instant the share is priced at.
+      const released = await releaseParticipant(
+        tx,
+        { appointmentId: eventWrapper.id, userId: targetUserId },
+        {
+          history: {
+            reason: "banned",
+            actorUserId: ctx.initiatedByUserId,
+            at: now,
+          },
+        },
+      );
       if (released === 0) return null;
-      const paid = await tx.payment.findFirst({
+      // No amount floor: a seat paid entirely in credits is owed its restoration.
+      const seatPayment = await tx.payment.findFirst({
         where: {
           userId: targetUserId,
           appointment: eventFilter,
           paymentStatus: "SUCCEEDED",
-          amount: { gt: 0 },
           // A retired row is refused by the front door.
           deletedAt: null,
         },
-        select: { id: true },
+        select: {
+          id: true,
+          amountPaise: true,
+          originalAmountPaise: true,
+          paymentIntent: true,
+          createdAt: true,
+          ...REFUNDABLE_BALANCE_SELECT,
+        },
       });
-      const owed = paid ? moderationRefundOwed(eventWrapper.id, paid.id) : null;
+      // A seat that was free to begin with owes nothing and writes no refund.
+      const paid =
+        seatPayment &&
+        !isPriceFreePayment({
+          paymentIntent: seatPayment.paymentIntent,
+          amountPaise: Number(seatPayment.amountPaise),
+          listPricePaise: Number(seatPayment.originalAmountPaise),
+        })
+          ? seatPayment
+          : null;
+      // The seat's undelivered sessions as of the ban; a delivered one keeps
+      // its pay, and a session under way is not delivered.
+      const share = paid
+        ? await releasedSeatOwedTx(tx, {
+            appointmentId: eventWrapper.id,
+            userId: targetUserId,
+            payment: paid,
+            releasedAt: now,
+            cause: "moderation",
+          })
+        : null;
+      const owed =
+        paid && share
+          ? moderationRefundOwed(eventWrapper.id, paid.id, share.amountPaise)
+          : null;
       const held = owed ? await stampOwedOrHeld(tx, owed) : null;
       // First writer wins: the owed refund already on the payment is the one driven.
       return { owed: held ? null : owed, held };
-    }),
+    }, BAN_TX_OPTIONS),
   );
   if (!removal) return;
   ctx.summary.attendeeRemovals += 1;
   if (removal.held) ctx.summary.refundsAlreadyOwed.push(removal.held);
   if (removal.owed) {
-    await issueFullRefund(removal.owed, ctx.initiatedByUserId, ctx.summary);
+    await issueOwedRefund(removal.owed, ctx.initiatedByUserId, ctx.summary);
   }
 }
 
-async function issueFullRefund(
+/** A cancelled plan's kept tranches start their hold; a failure is recorded, never thrown. */
+async function stampKeptTranches(
+  paymentId: string,
+  now: Date,
+  summary: BulkCancelSummary,
+): Promise<void> {
+  try {
+    await stampTranchesOnCancel(prisma, { paymentId, now });
+  } catch (error) {
+    summary.failures.push({
+      kind: "tranche-hold",
+      id: paymentId,
+      error: errMsg(error),
+    });
+    await recordSystemErrorSafe({
+      organizationId: null,
+      category: "PAYMENT",
+      summary: `Failed to stamp subscription tranches after a moderation cancel for payment ${paymentId}`,
+      err: error,
+      context: { paymentId },
+    });
+  }
+}
+
+/** Drives the stamped marker; true once the money is back or nothing was left to return. */
+async function issueOwedRefund(
   owed: RefundOwedMarker,
   initiatedByUserId: string,
   summary: BulkCancelSummary,
-) {
+): Promise<boolean> {
   // The rail-aware front door, under the marker's key: a failure stays on the
   // marker for the retry sweep instead of being lost with this run.
   const outcome = await driveRefundOwed(owed, { initiatedByUserId });
   if (outcome.kind === "refunded" || outcome.kind === "replayed") {
     summary.refundsIssued += 1;
     summary.refundedPaise += outcome.refund.amountRefundedPaise;
-    return;
+    return outcome.refund.status !== "PENDING";
   }
-  if (outcome.kind === "settled") return;
+  if (outcome.kind === "settled") return true;
   const error =
     outcome.kind === "failed"
       ? outcome.error
@@ -991,4 +1204,5 @@ async function issueFullRefund(
     expected: modelled,
     ...(modelled ? { level: "warning" as const } : {}),
   });
+  return false;
 }

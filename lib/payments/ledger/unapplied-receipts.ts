@@ -52,11 +52,38 @@ export async function postUnappliedInvoiceReceipt(
     capturedPaise: number;
   },
 ): Promise<boolean> {
+  return postGatewayKeyedReceipt(tx, {
+    ...input,
+    description: "Org-invoice capture settles no invoice; parked for ops",
+  });
+}
+
+/** The same parking for a booking capture no payment row can take, keyed by its `pay_…` id. */
+export async function postUnappliedCaptureReceipt(
+  tx: Tx,
+  input: { gatewayPaymentId: string; capturedPaise: number },
+): Promise<boolean> {
+  return postGatewayKeyedReceipt(tx, {
+    ...input,
+    invoiceId: null,
+    description: "Capture matches no booking order; parked for ops",
+  });
+}
+
+async function postGatewayKeyedReceipt(
+  tx: Tx,
+  input: {
+    gatewayPaymentId: string;
+    invoiceId: string | null;
+    capturedPaise: number;
+    description: string;
+  },
+): Promise<boolean> {
   if (input.capturedPaise <= 0) return false;
   const { created } = await postLedgerTxn(tx, {
     idempotencyKey: unappliedReceiptKey(input.gatewayPaymentId),
     kind: "UNAPPLIED_RECEIPT",
-    description: "Org-invoice capture settles no invoice; parked for ops",
+    description: input.description,
     invoiceId: input.invoiceId,
     postings: [
       {

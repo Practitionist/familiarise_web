@@ -3,14 +3,33 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import prisma from "@/lib/prisma";
+import type { Session } from "@/lib/auth";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { ENABLE_TDS_ADMIN_VIEW } from "@/lib/feature-flags";
-import { withOpsAction } from "@/lib/backoffice/ops-action-log";
+import {
+  opsActorOf,
+  recordCsvExport,
+  withOpsAction,
+} from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal";
 import {
   getTDSSummary,
   getIndianFinancialYear,
 } from "@/lib/payments/tax/tds-service";
+import { istFilingDate } from "@/lib/compliance/ist-period";
+import {
+  CSV_EXPORT_TRUNCATED_HEADER,
+  csvExportResponse,
+} from "@/lib/backoffice/csv-export";
+import {
+  MAX_PAGE_SIZE,
+  pageNumberSchema,
+  pageSizeSchema,
+} from "@/lib/backoffice/list-paging";
+import { TDS_QUARTER_CSV_COLUMNS } from "@/lib/backoffice/tds-display";
+import { readDueQuarters, readTdsQuarter } from "@/lib/backoffice/tds-quarter";
+import { tdsQuarterSchema } from "@/lib/backoffice/tds-schemas";
+import { searchId } from "@/schemas/common/id";
 
 function notFoundIfGated() {
   if (!ENABLE_TDS_ADMIN_VIEW) {
@@ -20,10 +39,10 @@ function notFoundIfGated() {
 }
 
 function deducteeKey(row: {
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   organizationId: string | null;
 }): string {
-  if (row.consultantProfileId) return `consultant:${row.consultantProfileId}`;
+  if (row.expertProfileId) return `consultant:${row.expertProfileId}`;
   if (row.organizationId) return `org:${row.organizationId}`;
   return "unknown";
 }
@@ -39,8 +58,240 @@ const TdsFilingShape = {
   bsrCode: z.string().trim().max(32).optional(),
   ackNumber: z.string().trim().max(64).optional(),
   certificateNumber: z.string().trim().max(64).optional(),
-  reportedInForm26Q: z.boolean().optional(),
+  isReportedInForm26Q: z.boolean().optional(),
 };
+
+/** The consultants view pages on the server; its filters run before the page is cut. */
+const ConsultantsQuerySchema = z.object({
+  page: pageNumberSchema,
+  pageSize: z.coerce
+    .number()
+    .int()
+    .positive()
+    .catch(25)
+    .transform((n) => Math.min(n, MAX_PAGE_SIZE)),
+  filing: z.enum(["ALL", "FILED", "PENDING"]).catch("ALL"),
+  q: z.string().trim().max(200).optional(),
+});
+
+/**
+ * One page of deductees for a financial year. The groupings are one row per
+ * deductee; names and PAN digits are read for the page only.
+ */
+async function readConsultantsPage(
+  fy: string,
+  query: z.infer<typeof ConsultantsQuerySchema>,
+  showPii: boolean,
+) {
+  const [deducteeGroups, unfiledGroups] = await Promise.all([
+    prisma.tDSRecord.groupBy({
+      by: ["expertProfileId", "organizationId"],
+      where: { financialYear: fy },
+      _sum: { tdsAmountPaise: true },
+      _max: { cumulativeAmountCreditedPaise: true },
+      _count: true,
+    }),
+    prisma.tDSRecord.groupBy({
+      by: ["expertProfileId", "organizationId"],
+      where: { financialYear: fy, isReportedInForm26Q: false },
+      _count: true,
+    }),
+  ]);
+  const unfiledByKey = new Map(
+    unfiledGroups.map((g) => [deducteeKey(g), g._count]),
+  );
+  const allProfileIds = deducteeGroups.flatMap((g) =>
+    g.expertProfileId ? [g.expertProfileId] : [],
+  );
+  const allOrgIds = deducteeGroups.flatMap((g) =>
+    g.organizationId ? [g.organizationId] : [],
+  );
+
+  let matched: Set<string> | null = null;
+  if (query.q) {
+    const contains = { contains: query.q, mode: "insensitive" as const };
+    const id = searchId(query.q);
+    const [profileHits, orgHits] = await Promise.all([
+      allProfileIds.length
+        ? prisma.expertProfile.findMany({
+            relationLoadStrategy: "join",
+            where: {
+              id: { in: allProfileIds },
+              OR: [
+                ...(id ? [{ id }] : []),
+                { user: { name: contains } },
+                ...(showPii ? [{ user: { email: contains } }] : []),
+                { taxInfo: { panLast4: contains } },
+              ],
+            },
+            select: { id: true },
+          })
+        : [],
+      allOrgIds.length
+        ? prisma.organization.findMany({
+            relationLoadStrategy: "join",
+            where: {
+              id: { in: allOrgIds },
+              OR: [{ name: contains }, { taxInfo: { legalName: contains } }],
+            },
+            select: { id: true },
+          })
+        : [],
+    ]);
+    matched = new Set([
+      ...profileHits.map((p) => `consultant:${p.id}`),
+      ...orgHits.map((o) => `org:${o.id}`),
+    ]);
+  }
+
+  const rows = deducteeGroups
+    .map((g) => ({ g, key: deducteeKey(g) }))
+    .filter(({ key }) => {
+      const allFiled = (unfiledByKey.get(key) ?? 0) === 0;
+      if (query.filing === "FILED" && !allFiled) return false;
+      if (query.filing === "PENDING" && allFiled) return false;
+      return matched === null || matched.has(key);
+    })
+    // Largest withholding first; the key breaks ties so a page is stable.
+    .sort(
+      (a, b) =>
+        Number(b.g._sum.tdsAmountPaise ?? 0) -
+          Number(a.g._sum.tdsAmountPaise ?? 0) ||
+        (a.key < b.key ? -1 : Number(a.key > b.key)),
+    );
+  const pageRows = rows.slice(
+    (query.page - 1) * query.pageSize,
+    query.page * query.pageSize,
+  );
+  const profileIds = pageRows.flatMap(({ g }) =>
+    g.expertProfileId ? [g.expertProfileId] : [],
+  );
+  const orgIds = pageRows.flatMap(({ g }) =>
+    g.organizationId ? [g.organizationId] : [],
+  );
+  const [profiles, orgs] = await Promise.all([
+    profileIds.length > 0
+      ? prisma.expertProfile.findMany({
+          relationLoadStrategy: "join",
+          where: { id: { in: profileIds } },
+          select: {
+            id: true,
+            userId: true,
+            user: { select: { id: true, name: true, email: true } },
+            taxInfo: { select: { panLast4: true, isPanVerified: true } },
+          },
+        })
+      : [],
+    orgIds.length > 0
+      ? prisma.organization.findMany({
+          relationLoadStrategy: "join",
+          where: { id: { in: orgIds } },
+          select: {
+            id: true,
+            name: true,
+            taxInfo: { select: { legalName: true } },
+          },
+        })
+      : [],
+  ]);
+  const profileById = new Map(profiles.map((p) => [p.id, p]));
+  const orgById = new Map(orgs.map((o) => [o.id, o]));
+
+  return {
+    financialYear: fy,
+    consultants: pageRows.map(({ g, key }) => {
+      const profile = g.expertProfileId
+        ? profileById.get(g.expertProfileId)
+        : undefined;
+      const org = g.organizationId ? orgById.get(g.organizationId) : undefined;
+      return {
+        deducteeKey: key,
+        deducteeType: g.expertProfileId ? "CONSULTANT" : "ORGANIZATION",
+        expertProfileId: g.expertProfileId,
+        organizationId: g.organizationId,
+        userId: profile?.userId ?? null,
+        consultantName:
+          profile?.user.name ?? org?.taxInfo?.legalName ?? org?.name ?? null,
+        consultantEmail: showPii ? (profile?.user.email ?? null) : null,
+        panLast4: profile?.taxInfo?.panLast4 ?? null,
+        isPanVerified: profile?.taxInfo?.isPanVerified ?? false,
+        totalCredited: Number(g._max.cumulativeAmountCreditedPaise ?? 0),
+        totalTDS: Number(g._sum.tdsAmountPaise ?? 0),
+        recordCount: g._count,
+        allFiled: (unfiledByKey.get(key) ?? 0) === 0,
+      };
+    }),
+    total: rows.length,
+    deducteeCount: deducteeGroups.length,
+    page: query.page,
+    pageSize: query.pageSize,
+  };
+}
+
+/** One quarter's deductees: a page of them, or with `format=csv` every one the search matches. */
+const QuarterQuerySchema = z.object({
+  quarter: tdsQuarterSchema,
+  page: pageNumberSchema,
+  pageSize: pageSizeSchema(20),
+  q: z.string().trim().max(200).optional(),
+  format: z.enum(["csv"]).optional(),
+});
+
+async function quarterView(
+  fy: string,
+  searchParams: URLSearchParams,
+  showPii: boolean,
+  session: Session,
+) {
+  const query = QuarterQuerySchema.safeParse({
+    quarter: searchParams.get("quarter") ?? undefined,
+    page: searchParams.get("page") ?? undefined,
+    pageSize: searchParams.get("pageSize") ?? undefined,
+    q: searchParams.get("q") || undefined,
+    format: searchParams.get("format") || undefined,
+  });
+  if (!query.success) {
+    return NextResponse.json(
+      { error: "Invalid query parameters", details: query.error.issues },
+      { status: 400 },
+    );
+  }
+  const { quarter, page, pageSize, q, format } = query.data;
+  const { rows, cappedDeductees } = await readTdsQuarter({
+    financialYear: fy,
+    quarter,
+    q,
+    showEmail: showPii,
+  });
+  if (format === "csv") {
+    const truncated = cappedDeductees !== null;
+    await recordCsvExport({
+      actor: opsActorOf(session),
+      surface: "tds.read",
+      list: "tds",
+      filters: { financialYear: fy, quarter, searchApplied: Boolean(q) },
+      rowsRead: rows.length,
+      truncated,
+    });
+    const file = csvExportResponse(
+      `tds-${fy}-q${quarter}`,
+      rows,
+      TDS_QUARTER_CSV_COLUMNS,
+    );
+    // The read stops at its cap before the rows are counted, so the file cannot tell by its length.
+    if (truncated) file.headers.set(CSV_EXPORT_TRUNCATED_HEADER, "1");
+    return file;
+  }
+  return NextResponse.json({
+    financialYear: fy,
+    quarter,
+    rows: rows.slice((page - 1) * pageSize, page * pageSize),
+    total: rows.length,
+    page,
+    pageSize,
+    cappedDeductees,
+  });
+}
 
 export async function GET(req: NextRequest) {
   const gated = notFoundIfGated();
@@ -64,107 +315,33 @@ export async function GET(req: NextRequest) {
     }
 
     if (view === "consultants") {
-      const [deducteeGroups, unfiledGroups] = await Promise.all([
-        prisma.tDSRecord.groupBy({
-          by: ["consultantProfileId", "organizationId"],
-          where: { financialYear: fy },
-          _sum: { tdsDeducted: true },
-          _max: { cumulativeAmountCredited: true },
-          _count: true,
-        }),
-        prisma.tDSRecord.groupBy({
-          by: ["consultantProfileId", "organizationId"],
-          where: { financialYear: fy, reportedInForm26Q: false },
-          _count: true,
-        }),
-      ]);
-
-      const unfiledByKey = new Map<string, number>();
-      for (const g of unfiledGroups) {
-        unfiledByKey.set(deducteeKey(g), g._count);
+      const consultantsQuery = ConsultantsQuerySchema.safeParse({
+        page: searchParams.get("page") ?? undefined,
+        pageSize: searchParams.get("pageSize") ?? undefined,
+        filing: searchParams.get("filing") ?? undefined,
+        q: searchParams.get("q") ?? undefined,
+      });
+      if (!consultantsQuery.success) {
+        return NextResponse.json(
+          {
+            error: "Invalid query parameters",
+            details: consultantsQuery.error.issues,
+          },
+          { status: 400 },
+        );
       }
+      return NextResponse.json(
+        await readConsultantsPage(fy, consultantsQuery.data, showPii),
+      );
+    }
 
-      const profileIds = deducteeGroups
-        .map((b) => b.consultantProfileId)
-        .filter((id): id is string => Boolean(id));
-      const orgIds = deducteeGroups
-        .map((b) => b.organizationId)
-        .filter((id): id is string => Boolean(id));
+    if (view === "quarter") {
+      return await quarterView(fy, searchParams, showPii, session);
+    }
 
-      const [profiles, orgs] = await Promise.all([
-        profileIds.length > 0
-          ? prisma.consultantProfile.findMany({
-              where: { id: { in: profileIds } },
-              select: {
-                id: true,
-                userId: true,
-                user: {
-                  select: {
-                    id: true,
-                    name: true,
-                    email: true,
-                  },
-                },
-                taxInfo: {
-                  select: {
-                    panLast4: true,
-                    panVerified: true,
-                  },
-                },
-              },
-            })
-          : [],
-        orgIds.length > 0
-          ? prisma.organization.findMany({
-              where: { id: { in: orgIds } },
-              select: {
-                id: true,
-                name: true,
-                taxInfo: {
-                  select: {
-                    legalName: true,
-                  },
-                },
-              },
-            })
-          : [],
-      ]);
-
-      const profileById = new Map(profiles.map((p) => [p.id, p]));
-      const orgById = new Map(orgs.map((o) => [o.id, o]));
-
-      const consultants = deducteeGroups.map((row) => {
-        const key = deducteeKey(row);
-        const profile = row.consultantProfileId
-          ? profileById.get(row.consultantProfileId)
-          : undefined;
-        const org = row.organizationId
-          ? orgById.get(row.organizationId)
-          : undefined;
-        const unfiledCount = unfiledByKey.get(key) ?? 0;
-
-        return {
-          deducteeKey: key,
-          deducteeType: row.consultantProfileId ? "CONSULTANT" : "ORGANIZATION",
-          consultantProfileId: row.consultantProfileId,
-          organizationId: row.organizationId,
-          userId: profile?.userId ?? null,
-          consultantName:
-            profile?.user.name ?? org?.taxInfo?.legalName ?? org?.name ?? null,
-          consultantEmail: showPii ? (profile?.user.email ?? null) : null,
-          panLast4: profile?.taxInfo?.panLast4 ?? null,
-          panVerified: profile?.taxInfo?.panVerified ?? false,
-          totalCredited: Number(row._max.cumulativeAmountCredited ?? 0),
-          totalTDS: Number(row._sum.tdsDeducted ?? 0),
-          recordCount: row._count,
-          allFiled: unfiledCount === 0,
-        };
-      });
-
-      return NextResponse.json({
-        financialYear: fy,
-        consultants,
-      });
+    // Closed quarters of any year with no filing recorded, oldest first.
+    if (view === "due") {
+      return NextResponse.json({ quarters: await readDueQuarters() });
     }
 
     if (view === "form26q") {
@@ -176,9 +353,9 @@ export async function GET(req: NextRequest) {
       }
 
       const records = await prisma.tDSRecord.findMany({
-        where: { financialYear: fy, reportedInForm26Q: false },
+        where: { financialYear: fy, isReportedInForm26Q: false },
         include: {
-          consultantProfile: {
+          expertProfile: {
             select: {
               id: true,
               taxInfo: true,
@@ -200,22 +377,22 @@ export async function GET(req: NextRequest) {
       const { decryptPAN } = await import("@/lib/payments/tax/pan-crypto");
       const form26qData = records.map((r) => ({
         id: r.id,
-        deducteeType: r.consultantProfileId ? "CONSULTANT" : "ORGANIZATION",
-        consultantProfileId: r.consultantProfileId,
+        deducteeType: r.expertProfileId ? "CONSULTANT" : "ORGANIZATION",
+        expertProfileId: r.expertProfileId,
         organizationId: r.organizationId,
         deducteeName:
-          r.consultantProfile?.user?.name ??
+          r.expertProfile?.user?.name ??
           r.organization?.taxInfo?.legalName ??
           r.organization?.name ??
           null,
         financialYear: r.financialYear,
         quarter: r.quarter,
-        tdsDeducted: r.tdsDeducted,
+        tdsAmountPaise: r.tdsAmountPaise,
         tdsRatePercent: r.tdsRateBps / 100,
-        cumulativeAmountCredited: r.cumulativeAmountCredited,
+        cumulativeAmountCreditedPaise: r.cumulativeAmountCreditedPaise,
         isReversal: r.isReversal,
-        consultantPAN: r.consultantProfile?.taxInfo?.panEncrypted
-          ? decryptPAN(Buffer.from(r.consultantProfile.taxInfo.panEncrypted))
+        consultantPAN: r.expertProfile?.taxInfo?.panEncrypted
+          ? decryptPAN(Buffer.from(r.expertProfile.taxInfo.panEncrypted))
           : null,
         organizationPAN: r.organization?.taxInfo?.panEncrypted
           ? decryptPAN(Buffer.from(r.organization.taxInfo.panEncrypted))
@@ -230,15 +407,15 @@ export async function GET(req: NextRequest) {
       await Promise.all([
         getTDSSummary(fy),
         prisma.tDSRecord.groupBy({
-          by: ["quarter", "consultantProfileId", "organizationId"],
+          by: ["quarter", "expertProfileId", "organizationId"],
           where: { financialYear: fy },
-          _sum: { tdsDeducted: true },
-          _max: { cumulativeAmountCredited: true },
+          _sum: { tdsAmountPaise: true },
+          _max: { cumulativeAmountCreditedPaise: true },
           _count: true,
         }),
         prisma.tDSRecord.groupBy({
           by: ["quarter"],
-          where: { financialYear: fy, reportedInForm26Q: false },
+          where: { financialYear: fy, isReportedInForm26Q: false },
           _count: true,
         }),
       ]);
@@ -252,9 +429,9 @@ export async function GET(req: NextRequest) {
       const groupsForQ = deducteeQuarterGroups.filter((g) => g.quarter === q);
       let quarterCredited = 0;
       for (const g of groupsForQ) {
-        const key = g.consultantProfileId ?? g.organizationId ?? "platform";
+        const key = g.expertProfileId ?? g.organizationId ?? "platform";
         const prevMax = maxPrevByDeductee.get(key) ?? 0;
-        const currMax = Number(g._max.cumulativeAmountCredited ?? 0);
+        const currMax = Number(g._max.cumulativeAmountCreditedPaise ?? 0);
         const delta = Math.max(0, currMax - prevMax);
         quarterCredited += delta;
         if (currMax > prevMax) {
@@ -267,7 +444,7 @@ export async function GET(req: NextRequest) {
         totalConsultants: groupsForQ.length,
         totalAmountCredited: quarterCredited,
         totalTDSDeducted: groupsForQ.reduce(
-          (sum, g) => sum + Number(g._sum.tdsDeducted ?? 0),
+          (sum, g) => sum + Number(g._sum.tdsAmountPaise ?? 0),
           0,
         ),
         totalRecords: groupsForQ.reduce((sum, g) => sum + g._count, 0),
@@ -318,18 +495,19 @@ export const POST = withOpsAction(
         bsrCode,
         ackNumber,
         certificateNumber,
-        reportedInForm26Q,
+        isReportedInForm26Q,
       } = body;
 
-      const markFiled = reportedInForm26Q ?? Boolean(ackNumber);
+      const markFiled = isReportedInForm26Q ?? Boolean(ackNumber);
 
       let effectiveFilingDate: Date | null = null;
       if (filingDate) {
-        const parsedDate = new Date(filingDate);
-        if (Number.isNaN(parsedDate.getTime()) || parsedDate > new Date()) {
+        // The calendar day the return was filed, today or earlier in India.
+        const parsedDate = istFilingDate(filingDate, new Date());
+        if (!parsedDate) {
           throw new OpsRefusal(
             "INVALID_FILING_DATE",
-            "Filing date must be a valid non-future date.",
+            "Filing date must be a real date (YYYY-MM-DD), today or earlier in India time.",
             400,
           );
         }
@@ -348,7 +526,7 @@ export const POST = withOpsAction(
           : challanNumber || bsrCode || undefined;
 
       const unfiledBefore = await tx.tDSRecord.count({
-        where: { financialYear, quarter, reportedInForm26Q: false },
+        where: { financialYear, quarter, isReportedInForm26Q: false },
       });
 
       let recordsUpdated = 0;
@@ -358,14 +536,14 @@ export const POST = withOpsAction(
           challanNumber?: string;
           ackNumber?: string;
           certificateNumber?: string;
-          reportedInForm26Q?: boolean;
+          isReportedInForm26Q?: boolean;
           form26QFilingDate?: Date;
         } = {};
         if (formattedChallan) rowPatch.challanNumber = formattedChallan;
         if (ackNumber) rowPatch.ackNumber = ackNumber;
         if (certificateNumber) rowPatch.certificateNumber = certificateNumber;
         if (markFiled && effectiveFilingDate) {
-          rowPatch.reportedInForm26Q = true;
+          rowPatch.isReportedInForm26Q = true;
           rowPatch.form26QFilingDate = effectiveFilingDate;
         }
         const res = await tx.tDSRecord.updateMany({
@@ -375,9 +553,9 @@ export const POST = withOpsAction(
         recordsUpdated = res.count;
       } else if (markFiled && effectiveFilingDate) {
         const res = await tx.tDSRecord.updateMany({
-          where: { financialYear, quarter, reportedInForm26Q: false },
+          where: { financialYear, quarter, isReportedInForm26Q: false },
           data: {
-            reportedInForm26Q: true,
+            isReportedInForm26Q: true,
             form26QFilingDate: effectiveFilingDate,
             ...(ackNumber ? { ackNumber } : {}),
           },
@@ -397,7 +575,7 @@ export const POST = withOpsAction(
           bsrCode: recordId ? (bsrCode ?? null) : null,
           ackNumber: ackNumber ?? null,
           certificateNumber: recordId ? (certificateNumber ?? null) : null,
-          reportedInForm26Q: markFiled,
+          isReportedInForm26Q: markFiled,
         },
         before: { unfiledRecords: unfiledBefore },
         after: {
@@ -409,6 +587,7 @@ export const POST = withOpsAction(
       };
     },
   },
+  { strictBody: true },
 );
 
 export const PATCH = POST;

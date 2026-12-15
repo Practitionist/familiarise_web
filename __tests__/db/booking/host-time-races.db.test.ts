@@ -143,10 +143,10 @@ async function liveOverlapPairs(host: SeededHost): Promise<number> {
       WHERE o."deletedAt" IS NULL AND o."hostCancelledAt" IS NULL
         AND o."completionStatus" <> 'CANCELLED'
         AND (w.id IS NULL OR w.status <> 'DRAFT')
-        AND (o."consultantProfileId" = ${host.consultantProfileId}
+        AND (o."expertProfileId" = ${host.expertProfileId}
              OR EXISTS (SELECT 1 FROM "Collaborator" c
                         WHERE c."webinarPlanId" = wp.id
-                          AND c."consultantProfileId" = ${host.consultantProfileId}
+                          AND c."expertProfileId" = ${host.expertProfileId}
                           AND c.status = 'ACCEPTED'))
     )
     SELECT count(*)::int AS pairs FROM live a JOIN live b
@@ -163,10 +163,10 @@ async function seedHostWebinar(
   const plan = await prisma.webinarPlan.create({
     data: {
       title: `Race webinar ${randomUUID().slice(0, 8)}`,
-      price: BigInt(50_000),
+      pricePaise: BigInt(50_000),
       maxParticipants: 20,
       durationInHours: 1,
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     },
   });
   const webinar = await prisma.webinar.create({
@@ -182,14 +182,14 @@ async function seedHostWebinar(
       startsAt,
       endsAt: new Date(startsAt.getTime() + HOUR_MS),
       isTentative: status === "DRAFT",
-      consultantProfileId: host.consultantProfileId,
+      expertProfileId: host.expertProfileId,
     },
   });
   await prisma.appointmentParticipant.create({
     data: {
       appointmentId: appointment.id,
       userId: host.userId,
-      role: "CONSULTANT",
+      role: "EXPERT",
       status: "CONFIRMED",
     },
   });
@@ -282,15 +282,15 @@ describe("allocator × webinar publish", () => {
 describe("request-for-approval × webinar publish", () => {
   async function seedRequestable(host: SeededHost) {
     await publishEveryHour(host);
-    await prisma.consultantProfile.update({
-      where: { id: host.consultantProfileId },
-      data: { acceptingRequests: true },
+    await prisma.expertProfile.update({
+      where: { id: host.expertProfileId },
+      data: { isAcceptingRequests: true, bookingMode: "REQUEST" },
     });
     const plan = await prisma.consultationPlan.create({
       data: {
         title: "Requestable consultation",
-        price: BigInt(100_000),
-        consultantProfileId: host.consultantProfileId,
+        pricePaise: BigInt(100_000),
+        expertProfileId: host.expertProfileId,
         durationInHours: 1,
       },
     });
@@ -305,7 +305,7 @@ describe("request-for-approval × webinar publish", () => {
   ) {
     const rowId = (
       await prisma.availabilityWindowCustom.findFirstOrThrow({
-        where: { consultantProfileId: host.consultantProfileId },
+        where: { expertProfileId: host.expertProfileId },
         select: { id: true },
       })
     ).id;
@@ -318,7 +318,7 @@ describe("request-for-approval × webinar publish", () => {
           "Idempotency-Key": randomUUID(),
         },
         body: JSON.stringify({
-          consultantProfileId: host.consultantProfileId,
+          expertProfileId: host.expertProfileId,
           consultationPlanId: planId,
           availabilityWindowCustomId: rowId,
           startsAt: startsAt.toISOString(),
@@ -346,7 +346,7 @@ describe("request-for-approval × webinar publish", () => {
     expect(requested.status).toBe(409);
     expect(
       await prisma.consultation.count({
-        where: { requestedById: consultee.consulteeProfileId },
+        where: { requestedById: consultee.learnerProfileId },
       }),
     ).toBe(0);
     expect(await liveOverlapPairs(host)).toBe(0);
@@ -377,14 +377,14 @@ describe("co-host accept × allocator on the co-host's calendar", () => {
   async function seedInvite(cohost: SeededHost, startsAt: Date) {
     const owner = await seedHost();
     const webinar = await seedHostWebinar(owner, startsAt, "SCHEDULED");
-    await prisma.consultantProfile.update({
-      where: { id: cohost.consultantProfileId },
+    await prisma.expertProfile.update({
+      where: { id: cohost.expertProfileId },
       data: { verificationStatus: "VERIFIED" },
     });
     const invite = await prisma.collaborator.create({
       data: {
         webinarPlanId: webinar.planId,
-        consultantProfileId: cohost.consultantProfileId,
+        expertProfileId: cohost.expertProfileId,
         collaboratorType: "WEBINAR",
         status: "PENDING",
         role: "CO_HOST",
@@ -394,6 +394,16 @@ describe("co-host accept × allocator on the co-host's calendar", () => {
     });
     return { webinar, inviteId: invite.id };
   }
+
+  /** The co-host accepts the invitation with the terms it was seeded with. */
+  const acceptInvite = (inviteId: string, cohost: SeededHost) =>
+    respondToInvitation({
+      collaboratorId: inviteId,
+      expertProfileId: cohost.expertProfileId,
+      userId: cohost.userId,
+      response: "ACCEPTED",
+      seenTerms: { role: "CO_HOST", sharePercent: 10 },
+    });
 
   it("the allocator holding the co-host's time first: the accept is refused 409", async () => {
     const cohost = await seedHost();
@@ -411,12 +421,7 @@ describe("co-host accept × allocator on the co-host's calendar", () => {
       slots: halfHourStarts(startsAt),
     });
     await parked(paused, allocating);
-    const accepted = await respondToInvitation(
-      "webinar",
-      inviteId,
-      cohost.consultantProfileId,
-      "ACCEPTED",
-    ).then(
+    const accepted = await acceptInvite(inviteId, cohost).then(
       () => "accepted" as const,
       (error: unknown) => error,
     );
@@ -439,12 +444,7 @@ describe("co-host accept × allocator on the co-host's calendar", () => {
     const { inviteId } = await seedInvite(cohost, startsAt);
     const request = await seedRequest(cohost, await seedConsultee());
 
-    await respondToInvitation(
-      "webinar",
-      inviteId,
-      cohost.consultantProfileId,
-      "ACCEPTED",
-    );
+    await acceptInvite(inviteId, cohost);
     const allocation = await allocate({
       eventType: "consultation",
       eventId: request.consultationId,

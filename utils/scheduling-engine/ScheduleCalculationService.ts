@@ -64,24 +64,6 @@ export class ScheduleCalculationService {
     return formatter;
   }
 
-  /** Offset (minutes, positive east of UTC) of a timezone at an instant.
-   * Intl-only so this module stays dependency-free (it is imported by pure
-   * client code and by jsdom tests that stub Prisma). */
-  private static tzOffsetMinutes(timeZone: string, at: Date): number {
-    const parts = this.getDateFormatter(timeZone).formatToParts(at);
-    const get = (type: string) =>
-      Number(parts.find((p) => p.type === type)?.value ?? 0);
-    const wallAsUtc = Date.UTC(
-      get("year"),
-      get("month") - 1,
-      get("day"),
-      get("hour"),
-      get("minute"),
-      get("second"),
-    );
-    return Math.round((wallAsUtc - at.getTime()) / 60_000);
-  }
-
   /** Calendar date {year, month(1-12), day, weekday(0=Sun), hour(0-23)} of an instant in a timezone. */
   private static getCalendarParts(
     d: Date,
@@ -191,11 +173,7 @@ export class ScheduleCalculationService {
    * - Week 5: Sunday Jan 26
    * = 5 weeks total
    */
-  static countWeeks(
-    startDate: Date,
-    endDate: Date,
-    timeZone?: string,
-  ): number {
+  static countWeeks(startDate: Date, endDate: Date, timeZone?: string): number {
     const start = new Date(startDate);
     const end = new Date(endDate);
 
@@ -277,54 +255,6 @@ export class ScheduleCalculationService {
     // spill when reading the parts back with UTC getters.
     const sunday = new Date(Date.UTC(year, month - 1, day - weekday, 12));
     return `${sunday.getUTCFullYear()}-${String(sunday.getUTCMonth() + 1).padStart(2, "0")}-${String(sunday.getUTCDate()).padStart(2, "0")}`;
-  }
-
-  /**
-   * The UTC instant at which the week containing `d` starts — Sunday 00:00
-   * in the given timezone. Used where week buckets must be Date ranges
-   * (e.g. the server's weekly-info generator) rather than string keys.
-   */
-  static startOfWeekSundayInTz(
-    d: Date,
-    timeZone: string = this.DEFAULT_SCHEDULING_TIMEZONE,
-  ): Date {
-    const { year, month, day, weekday } = this.getCalendarParts(d, timeZone);
-    const sundayLocalMidnightAsUtc = Date.UTC(year, month - 1, day - weekday);
-    return new Date(
-      this.zonedMidnightInstant(sundayLocalMidnightAsUtc, timeZone),
-    );
-  }
-
-  /**
-   * The UTC instant at which the day-limit bucket containing `d` starts —
-   * 00:00 of that calendar day in the given timezone. #1076 — the cap
-   * messages name the bucket's span on the viewer's clock.
-   */
-  static startOfDayInTz(
-    d: Date,
-    timeZone: string = this.DEFAULT_SCHEDULING_TIMEZONE,
-  ): Date {
-    const { year, month, day } = this.getCalendarParts(d, timeZone);
-    return new Date(
-      this.zonedMidnightInstant(Date.UTC(year, month - 1, day), timeZone),
-    );
-  }
-
-  /** Zoned-midnight wall time → UTC instant, two-pass to absorb a DST edge at the boundary. */
-  private static zonedMidnightInstant(
-    localMidnightAsUtcMs: number,
-    timeZone: string,
-  ): number {
-    const offset = this.tzOffsetMinutes(
-      timeZone,
-      new Date(localMidnightAsUtcMs),
-    );
-    let instant = localMidnightAsUtcMs - offset * 60_000;
-    const offsetAtInstant = this.tzOffsetMinutes(timeZone, new Date(instant));
-    if (offsetAtInstant !== offset) {
-      instant = localMidnightAsUtcMs - offsetAtInstant * 60_000;
-    }
-    return instant;
   }
 
   /**
@@ -456,15 +386,6 @@ export class ScheduleCalculationService {
       }
 
       case "class": {
-        if (
-          !config.schedulingPeriodStartsAt ||
-          !config.schedulingPeriodEndsAt
-        ) {
-          throw new Error(
-            "Start date and end date are required for class slot calculation",
-          );
-        }
-
         if (!config.sessionsPerWeek || config.sessionsPerWeek <= 0) {
           throw new Error(
             "Calls per week must be a positive number for classes",
@@ -480,10 +401,19 @@ export class ScheduleCalculationService {
 
         const slotsPerSession = Math.ceil(sessionDuration / 0.5);
 
-        // Use totalSessions from plan if available (authoritative plan-defined count).
-        // Prevents over-allocation when scheduling period spans more weeks than planned.
+        // The plan total is authoritative and needs no period, so an unscheduled
+        // class can still size its grid; only the weeks-based fallback needs dates.
         if (config.totalSessions && config.totalSessions > 0) {
           return config.totalSessions * slotsPerSession;
+        }
+
+        if (
+          !config.schedulingPeriodStartsAt ||
+          !config.schedulingPeriodEndsAt
+        ) {
+          throw new Error(
+            "Start date and end date are required for class slot calculation",
+          );
         }
 
         const totalWeeks = this.countWeeks(

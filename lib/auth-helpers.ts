@@ -1,6 +1,6 @@
 import { lookupSession } from "@/lib/auth-session-lookup";
-import { headers } from "next/headers";
-import { NextResponse } from "next/server";
+import { headers } from "next/headers.js";
+import { NextResponse } from "next/server.js";
 import { sessionLookupFailedResponse } from "@/lib/auth/session-lookup-error";
 import { EXPECTED_USER_HEADER } from "@/lib/auth/identity-header";
 import { needsOperatorTwoFactor } from "@/lib/auth/qa-accounts";
@@ -18,8 +18,8 @@ import { Prisma } from "@prisma/client";
 import type {
   FundingSource,
   Organization,
-  Membership,
-  UserRole,
+  OrgMembership,
+  PlatformRole,
 } from "@prisma/client";
 import {
   hasBackofficePermission,
@@ -29,6 +29,7 @@ import {
   hasAnyOrgPermission,
   type OrgSurface,
 } from "@/lib/auth/org-permissions";
+import { orgPlanEditRefusal } from "@/lib/enterprise/membership-guards";
 
 const SESSION_LOOKUP_REPORT_WINDOW_MS = 60 * 60 * 1000;
 
@@ -135,35 +136,24 @@ export function isPrivileged(role: string | undefined | null): boolean {
 }
 
 async function requireRoleGate(
-  predicate: (role: UserRole | undefined) => boolean,
+  predicate: (role: PlatformRole | undefined) => boolean,
   message: string,
   { expectUser = false }: ApiAuthOptions = {},
+  code?: string,
 ): Promise<ApiAuthResult> {
   const auth = await requireApiAuth();
   if (auth.error) return { error: auth.error };
-  if (!predicate(auth.session.user.role as UserRole | undefined)) {
-    return { error: forbiddenResponse(message) };
+  if (!predicate(auth.session.user.role as PlatformRole | undefined)) {
+    return { error: forbiddenResponse(message, code) };
   }
   const changed = expectUser && (await identityChanged(auth.session.user.id));
   if (changed) return { error: changed };
   return { session: auth.session };
 }
 
-/** Strict ADMIN-only auth. */
-export async function requireAdminAuth(): Promise<ApiAuthResult> {
-  return requireRoleGate(
-    (role) => role === "ADMIN",
-    "Forbidden — admin access required",
-  );
-}
-
-/** Privileged operator auth — ADMIN or STAFF. */
-export async function requirePrivilegedAuth(): Promise<ApiAuthResult> {
-  return requireRoleGate(
-    (role) => isPrivileged(role),
-    "Forbidden — admin or staff access required",
-  );
-}
+/** The 403 sentence for a role that cannot open a back-office surface. */
+export const BACKOFFICE_FORBIDDEN_MESSAGE =
+  "Your role can't open this part of the back office.";
 
 /** Surface-scoped back-office auth. */
 export async function requireBackofficeSurface(
@@ -172,8 +162,9 @@ export async function requireBackofficeSurface(
 ): Promise<ApiAuthResult> {
   return requireRoleGate(
     (role) => !!role && hasBackofficePermission(role, surface),
-    "Forbidden — insufficient back-office permissions",
+    BACKOFFICE_FORBIDDEN_MESSAGE,
     options,
+    "FORBIDDEN",
   );
 }
 
@@ -186,8 +177,8 @@ export function checkOwnership(
   if (!resourceOwnerId) return false;
 
   const profileKeyMap = {
-    consultant: "consultantProfileId",
-    consultee: "consulteeProfileId",
+    consultant: "expertProfileId",
+    consultee: "learnerProfileId",
     staff: "staffProfileId",
     admin: "adminProfileId",
   } as const;
@@ -195,9 +186,15 @@ export function checkOwnership(
   return session.user[profileKeyMap[profileType]] === resourceOwnerId;
 }
 
-/** Creates a standardized 403 Forbidden response. */
-export function forbiddenResponse(message = "Forbidden"): NextResponse {
-  return NextResponse.json({ error: message }, { status: 403 });
+/** Creates a standardized 403 Forbidden response; `code` is added when given. */
+export function forbiddenResponse(
+  message = "Forbidden",
+  code?: string,
+): NextResponse {
+  return NextResponse.json(
+    code ? { error: message, code } : { error: message },
+    { status: 403 },
+  );
 }
 
 async function hasOrgEventAccess(
@@ -205,7 +202,7 @@ async function hasOrgEventAccess(
   organizationId: string | null | undefined,
 ): Promise<boolean> {
   if (!organizationId) return false;
-  const member = await prisma.membership.findUnique({
+  const member = await prisma.orgMembership.findUnique({
     where: { userId_organizationId: { userId, organizationId } },
     select: {
       status: true,
@@ -215,7 +212,7 @@ async function hasOrgEventAccess(
   });
   if (member?.status !== "ACTIVE") return false;
   if (member.organization.status === "DEACTIVATED") return false;
-  return hasAnyOrgPermission(member.role, [
+  return hasAnyOrgPermission(member, [
     "catalog.manage",
     "appointments.actForOrg.reschedule",
   ]);
@@ -224,7 +221,7 @@ async function hasOrgEventAccess(
 async function authorizeOneToOneEvent(
   userId: string,
   consultantProfileId: string | undefined,
-  consulteeProfileId: string | undefined,
+  learnerProfileId: string | undefined,
   eventType: "consultation" | "subscription",
   eventId: string,
 ): Promise<boolean> {
@@ -235,27 +232,27 @@ async function authorizeOneToOneEvent(
           select: {
             requestedById: true,
             consultationPlan: {
-              select: { consultantProfileId: true, organizationId: true },
+              select: { expertProfileId: true, organizationId: true },
             },
           },
         })
-      : await prisma.subscription.findUnique({
+      : await prisma.mentorship.findUnique({
           where: { id: eventId },
           select: {
             requestedById: true,
-            subscriptionPlan: {
-              select: { consultantProfileId: true, organizationId: true },
+            mentorshipPlan: {
+              select: { expertProfileId: true, organizationId: true },
             },
           },
         });
   if (!row) return false;
 
   const plan =
-    "consultationPlan" in row ? row.consultationPlan : row.subscriptionPlan;
+    "consultationPlan" in row ? row.consultationPlan : row.mentorshipPlan;
   return (
     (Boolean(consultantProfileId) &&
-      consultantProfileId === plan.consultantProfileId) ||
-    (Boolean(consulteeProfileId) && consulteeProfileId === row.requestedById) ||
+      consultantProfileId === plan.expertProfileId) ||
+    (Boolean(learnerProfileId) && learnerProfileId === row.requestedById) ||
     (await hasOrgEventAccess(userId, plan.organizationId))
   );
 }
@@ -275,7 +272,7 @@ async function authorizeGroupEvent(
             webinarPlan: {
               select: {
                 id: true,
-                consultantProfileId: true,
+                expertProfileId: true,
                 organizationId: true,
               },
             },
@@ -287,7 +284,7 @@ async function authorizeGroupEvent(
             classPlan: {
               select: {
                 id: true,
-                consultantProfileId: true,
+                expertProfileId: true,
                 organizationId: true,
               },
             },
@@ -296,9 +293,13 @@ async function authorizeGroupEvent(
   if (!row) return false;
 
   const plan = "webinarPlan" in row ? row.webinarPlan : row.classPlan;
+  // The plan's own expert, on an organisation's plan only while its active expert.
+  const managesAsNamedExpert =
+    !!consultantProfileId &&
+    consultantProfileId === plan.expertProfileId &&
+    !(await orgPlanEditRefusal(prisma, plan, consultantProfileId));
   if (
-    (Boolean(consultantProfileId) &&
-      consultantProfileId === plan.consultantProfileId) ||
+    managesAsNamedExpert ||
     (await hasOrgEventAccess(userId, plan.organizationId))
   ) {
     return true;
@@ -310,7 +311,7 @@ async function authorizeGroupEvent(
       ...(eventType === "webinar"
         ? { webinarPlanId: plan.id }
         : { classPlanId: plan.id }),
-      consultantProfileId,
+      expertProfileId: consultantProfileId,
       status: "ACCEPTED",
     },
   });
@@ -334,14 +335,14 @@ export async function authorizeEventAccess(
     eventType === "consultation" || eventType === "subscription"
       ? await authorizeOneToOneEvent(
           session.user.id,
-          session.user.consultantProfileId,
-          session.user.consulteeProfileId,
+          session.user.expertProfileId,
+          session.user.learnerProfileId,
           eventType,
           eventId,
         )
       : await authorizeGroupEvent(
           session.user.id,
-          session.user.consultantProfileId,
+          session.user.expertProfileId,
           method.toUpperCase() === "GET",
           eventType,
           eventId,
@@ -354,7 +355,7 @@ export async function authorizeEventAccess(
 
 export type OrgAccessGrant = {
   session: Session;
-  member: Membership;
+  member: OrgMembership;
   org: Organization;
 };
 
@@ -386,7 +387,7 @@ const findOrganizationWithBilling = renderMemo((organizationId: string) =>
 );
 
 const findMembership = renderMemo((userId: string, organizationId: string) =>
-  prisma.membership.findUnique({
+  prisma.orgMembership.findUnique({
     where: { userId_organizationId: { userId, organizationId } },
   }),
 );
@@ -475,7 +476,7 @@ function checkOrgCapabilityGates(
 }
 
 function checkMemberPermissionGate(
-  member: Membership | null,
+  member: OrgMembership | null,
   opts: OrgCapabilityGate,
 ): NextResponse | null {
   if (!member) {
@@ -497,7 +498,7 @@ function checkMemberPermissionGate(
     );
   }
 
-  if (opts.permission && !hasAnyOrgPermission(member.role, opts.permission)) {
+  if (opts.permission && !hasAnyOrgPermission(member, opts.permission)) {
     const named =
       typeof opts.permission === "string"
         ? opts.permission
@@ -512,7 +513,7 @@ function checkMemberPermissionGate(
 }
 
 /**
- * Require that the session user is an active Membership of the specified
+ * Require that the session user is an active OrgMembership of the specified
  * organization, holding `opts.permission` when set, and enforce capability
  * and funding-source gates. A platform ADMIN gets a read-only OWNER stub on
  * `readOnly` gates and a 403 on every other gate; admin writes go through
@@ -549,18 +550,19 @@ export async function requireOrgAccess(
       };
     }
     setSentryOrgContext({ orgId: org.id, orgRole: "ADMIN" });
-    const stub: Membership = {
+    const stub: OrgMembership = {
       id: `__admin_stub_${userId}`,
       userId,
       organizationId: org.id,
       status: "ACTIVE",
       role: "OWNER",
+      persona: null,
       departmentLabel: null,
-      consulteeProfileId: null,
-      consultantProfileId: null,
+      learnerProfileId: null,
+      expertProfileId: null,
       payoutRecipient: "SELF",
       rateCardOverrideId: null,
-      exclusiveEngagement: false,
+      isExclusive: false,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
@@ -575,14 +577,14 @@ export async function requireOrgAccess(
   setSentryOrgContext({
     orgId: org.id,
     orgRole: member!.role,
-    membershipId: member!.id,
+    orgMembershipId: member!.id,
   });
 
   return { session: auth.session, member: member!, org };
 }
 
 type EventPlanOwner = {
-  consultantProfileId: string | null;
+  expertProfileId: string | null;
   organizationId: string | null;
 };
 
@@ -591,7 +593,7 @@ async function findEventPlanOwner(
   eventId: string,
 ): Promise<EventPlanOwner | null> {
   const planSelect = {
-    select: { consultantProfileId: true, organizationId: true },
+    select: { expertProfileId: true, organizationId: true },
   } as const;
   switch (eventType) {
     case "consultation": {
@@ -602,11 +604,11 @@ async function findEventPlanOwner(
       return row?.consultationPlan ?? null;
     }
     case "subscription": {
-      const row = await prisma.subscription.findUnique({
+      const row = await prisma.mentorship.findUnique({
         where: { id: eventId },
-        select: { subscriptionPlan: planSelect },
+        select: { mentorshipPlan: planSelect },
       });
-      return row?.subscriptionPlan ?? null;
+      return row?.mentorshipPlan ?? null;
     }
     case "webinar": {
       const row = await prisma.webinar.findUnique({
@@ -628,24 +630,45 @@ async function findEventPlanOwner(
 /**
  * Host-side actor for an event: ADMIN/STAFF, the plan's own consultant, or an
  * operator of the plan's host org; `null` for anyone else, the consultee included.
+ * `asParty` judges only the party identity, so a privileged non-party is `null`.
  */
 export async function resolveEventHostActor(
   session: {
-    user: Pick<Session["user"], "id" | "role" | "consultantProfileId">;
+    user: Pick<Session["user"], "id" | "role" | "expertProfileId">;
   },
   eventType: EventType,
   eventId: string,
+  { asParty = false }: { asParty?: boolean } = {},
 ): Promise<"staff" | "consultant" | "host-org" | null> {
-  if (isPrivileged(session.user.role)) return "staff";
+  if (!asParty && isPrivileged(session.user.role)) return "staff";
 
   const plan = await findEventPlanOwner(eventType, eventId);
   if (!plan) return null;
 
-  const consultantProfileId = session.user.consultantProfileId;
-  if (consultantProfileId && consultantProfileId === plan.consultantProfileId) {
+  const consultantProfileId = session.user.expertProfileId;
+  if (consultantProfileId && consultantProfileId === plan.expertProfileId) {
     return "consultant";
   }
   return (await hasOrgEventAccess(session.user.id, plan.organizationId))
     ? "host-org"
+    : null;
+}
+
+/** The host-org membership a `host-org` actor acts through, for its audit row. */
+export async function resolveHostOrgMembership(
+  userId: string,
+  eventType: EventType,
+  eventId: string,
+): Promise<{ organizationId: string; orgMembershipId: string } | null> {
+  const plan = await findEventPlanOwner(eventType, eventId);
+  if (!plan?.organizationId) return null;
+  const member = await prisma.orgMembership.findUnique({
+    where: {
+      userId_organizationId: { userId, organizationId: plan.organizationId },
+    },
+    select: { id: true },
+  });
+  return member
+    ? { organizationId: plan.organizationId, orgMembershipId: member.id }
     : null;
 }

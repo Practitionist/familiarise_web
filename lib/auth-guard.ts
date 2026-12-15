@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
-import type { UserRole } from "@prisma/client";
-import { isOperatorRole } from "@/lib/auth/operator-session-policy";
+import type { PlatformRole } from "@prisma/client";
+import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import { needsOperatorTwoFactor } from "@/lib/auth/qa-accounts";
 import { lookupSession } from "@/lib/auth-session-lookup";
 import { SessionLookupFailedError } from "@/lib/auth/session-lookup-error";
@@ -101,7 +101,7 @@ export async function requireOnboarded(options: GuardOptions = {}) {
     await redirectWithCookieCleanup();
   }
   // Operators are provisioned by the back office; the consumer wizard refuses them.
-  if (isOperatorRole(session.user.role)) return session;
+  if (isBackofficeRole(session.user.role)) return session;
   if (!session.user.onboardingCompleted) {
     redirect(await onboardingRedirectTarget(session.user));
   }
@@ -113,7 +113,7 @@ export async function requireOnboarded(options: GuardOptions = {}) {
     );
   }
   if (
-    session.user.role === "ORG_WORKSPACE" &&
+    session.user.role === "ORG_OPERATOR" &&
     !session.user.orgWorkspaceProfileId
   ) {
     const id = await ensureOrgWorkspaceProfile(prisma, session.user.id);
@@ -126,15 +126,18 @@ export async function requireOnboarded(options: GuardOptions = {}) {
 }
 
 /**
- * Require an onboarded user whose `UserRole` is in the allowed set.
+ * Require an onboarded user whose `PlatformRole` is in the allowed set.
  */
 export async function requireUserRole(
-  allowed: UserRole | UserRole[],
+  allowed: PlatformRole | PlatformRole[],
   options: GuardOptions = {},
 ) {
   const session = await requireOnboarded(options);
   const roles = Array.isArray(allowed) ? allowed : [allowed];
-  if (!session.user.role || !roles.includes(session.user.role as UserRole)) {
+  if (
+    !session.user.role ||
+    !roles.includes(session.user.role as PlatformRole)
+  ) {
     redirect("/dashboard");
   }
   return session;
@@ -164,10 +167,13 @@ export async function requireOperatorAwaitingTwoFactor() {
 }
 
 /**
- * Require back-office access to a specific surface in one tree.
+ * Require back-office access in one tree: to one surface, or, for a page of
+ * tabs, to whatever its own gate admits from the surfaces the viewer holds.
  */
 export async function requireBackofficePage(
-  surface: BackofficeSurface,
+  gate:
+    | BackofficeSurface
+    | ((holds: (surface: BackofficeSurface) => boolean) => boolean),
   tree: string,
 ) {
   const session = await requireOperator();
@@ -175,7 +181,9 @@ export async function requireBackofficePage(
     ? resolveBackofficeCapability(session.user.role, tree)
     : null;
   if (!cap) redirect("/dashboard");
-  if (!can(cap, surface)) redirect(backofficeLandingHref(cap));
+  const holds = (surface: BackofficeSurface) => can(cap, surface);
+  const admitted = typeof gate === "string" ? holds(gate) : gate(holds);
+  if (!admitted) redirect(backofficeLandingHref(cap));
   return { session, cap };
 }
 
@@ -185,7 +193,7 @@ export async function requireBackofficePage(
  */
 export async function requireNotOnboarded() {
   const session = await resolveGuardSession();
-  if (isOperatorRole(session.user.role)) redirect("/dashboard");
+  if (isBackofficeRole(session.user.role)) redirect("/dashboard");
   if (!session.user.onboardingCompleted && (await gateEligible(session.user))) {
     redirect(await gateRedirectFromWizard());
   }
@@ -195,7 +203,7 @@ export async function requireNotOnboarded() {
       ? current.slice(current.indexOf("?"))
       : "";
     const wantsAdd =
-      new URLSearchParams(query).get("add") === "CONSULTANT" &&
+      new URLSearchParams(query).get("add") === "EXPERT" &&
       canAddConsultantIdentity(session.user);
     if (!wantsAdd) redirect("/dashboard");
   }

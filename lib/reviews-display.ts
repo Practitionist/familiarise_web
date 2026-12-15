@@ -44,13 +44,13 @@ export function displayedScore(
 
 /** The Prisma `orderBy` for "best rated" on a person-level list: the 1:1 score,
  *  nulls last, exactly what the card shows. */
-export const PERSON_SCORE_ORDER: Prisma.ConsultantProfileOrderByWithRelationInput[] =
+export const PERSON_SCORE_ORDER: Prisma.ExpertProfileOrderByWithRelationInput[] =
   [{ publishedRatingOneToOne: { sort: "desc", nulls: "last" } }];
 
 /** The Prisma `where` for "displayed score ≥ min" on a person-level list. */
 export function personScoreAtLeast(
   min: number,
-): Prisma.ConsultantProfileWhereInput {
+): Prisma.ExpertProfileWhereInput {
   return { publishedRatingOneToOne: { gte: min } };
 }
 

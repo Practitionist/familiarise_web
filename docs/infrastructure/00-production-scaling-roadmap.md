@@ -134,13 +134,12 @@ const prisma = new PrismaClient({
 
 **Files**:
 
-- `app/api/admin/stats/route.ts` (lines 35, 43, 55)
-- `app/api/admin/analytics/route.ts` (lines 28-130) — **12+ count() calls in Promise.all()**
-- `app/api/staff/metrics/route.ts` (lines 49-111)
+- `app/api/admin/stats/route.ts`
+- `app/api/staff/metrics/route.ts` (`lib/backoffice/support-metrics.ts`): reads the cases that reached staff, and the cases resolved, in the chosen period, up to 20,000 each, and computes its rates and medians in memory. It no longer reads platform totals.
 
-**Problem**: Multiple `prisma.payment.count()`, `prisma.refund.count()`, `prisma.dispute.count()` calls without indexed filters. Each count on a 10K+ row table = 10-50ms. The analytics endpoint runs 12+ counts in parallel = 120-600ms total.
+**Problem**: Multiple `prisma.payment.count()`, `prisma.refund.count()`, `prisma.dispute.count()` calls without indexed filters. Each count on a 10K+ row table = 10-50ms. The platform-totals read that ran fourteen counts and sums in parallel was deleted with the Metrics totals.
 
-At 100K rows, each count takes 100-500ms. The analytics page becomes unusable (2-6 second load).
+At 100K rows, each count takes 100-500ms. The Metrics page becomes unusable (2-6 second load).
 
 **Approaches**:
 
@@ -203,7 +202,7 @@ For a page of 10 consultants = ~60 queries. The `include` pattern causes N+1 at 
 ```typescript
 for (const consultant of eligibleConsultants) {
   const account = await prisma.payoutAccount.findFirst(...)  // DB call 1
-  const profile = await prisma.consultantProfile.findUnique(...) // DB call 2
+  const profile = await prisma.expertProfile.findUnique(...) // DB call 2
   await prisma.$transaction(...)  // DB call 3
 }
 ```
@@ -347,9 +346,11 @@ Redis call only happens every 30 seconds instead of every request. During a main
 
 ### B2-11: Distinct Queries Via Fetch (LOW)
 
-**File**: `app/api/staff/metrics/route.ts` (lines 76-95)
+**File**: `app/api/staff/metrics/route.ts`
 
-**Problem**: Fetches all rows then computes distinct in-app instead of using `distinct` at DB level:
+**Status**: closed for this route. The Metrics rebuild removed the "users helped" and "active users" reads this finding named.
+
+**Problem**: Fetched all rows then computes distinct in-app instead of using `distinct` at DB level:
 
 ```typescript
 // Current: fetches full rows, filters in JS
@@ -650,7 +651,7 @@ Stripe → /api/webhooks/stripe → verify signature → respond 200 immediately
 
 **Pricing**: $1 per 100,000 messages. At 10K users with ~1,000 webhooks/month = effectively free.
 
-> **Evidence (2026-10-31).** Inngest and Trigger.dev were tested after this section was written. Neither shortens the database path: Inngest calls a route that still runs on the same host, and Trigger.dev runs code in a region 125 ms or more from the database. QStash on a real Netlify function also got a 504 on a 30 s handler and, with a deliberately non-idempotent probe, wrote three side effects from one message, which is the at-least-once delivery that every engine needs idempotent handlers for. See [Background-job runtime options](../maintenance/14-background-job-runtime-options.md). The decided queue is in the [ticker ADR](../decisions/2026-10-31-ticker-scale-path-and-queue.md).
+> **Evidence (2026-10-31).** Inngest and Trigger.dev were tested after this section was written. Neither shortens the database path: Inngest calls a route that still runs on the same host, and Trigger.dev runs code in a region 125 ms or more from the database. QStash on a real Netlify function also got a 504 on a 30 s handler and, with a deliberately non-idempotent probe, wrote three side effects from one message, which is the at-least-once delivery that every engine needs idempotent handlers for. See [Background-job runtime options](../jobs/06-background-job-runtime-options.md). The decided queue is in the [ticker ADR](../decisions/2026-10-31-ticker-scale-path-and-queue.md).
 
 **Alternatives considered**:
 
@@ -683,7 +684,7 @@ Based on the codebase audit, these columns are frequently queried/filtered but l
 
 // Consultation model
 @@index([status])
-@@index([consultantProfileId, status])
+@@index([expertProfileId, status])
 
 // Appointment model
 @@index([status])
@@ -760,14 +761,14 @@ npx prisma migrate deploy
 - Stream.io Start plan (~$499/month)
 - Resend Pro ($20/month)
 - Novu may approach free tier limit (30K events/month)
-- Consider QStash for webhook processing
+- Webhook processing stays the inbox plus `after()` and the stuck-webhook sweep
 
 **Code changes needed**:
 
 - [ ] Implement Redis caching for consultant listings (5-min TTL)
 - [ ] Cache count() results for admin dashboards
 - [ ] Batch payout processing (B2-3)
-- [ ] Migrate critical crons from GitHub Actions to QStash/Vercel Cron
+- [x] Critical crons moved from GitHub Actions to the Netlify ticker (Vercel Cron is the later clock)
 - [ ] Add distributed locking for overlapping cron jobs
 - [ ] Implement signed URL caching for file downloads
 
@@ -846,7 +847,7 @@ npx prisma migrate deploy
 | --------------------------- | --------------- | --------------- | ----------- |
 | >150 concurrent connections | Micro           | Small           | +$65/month  |
 | >300 concurrent connections | Small           | Medium          | +$65/month  |
-| Analytics queries >500ms    | Medium          | Large           | +$130/month |
+| Metrics queries >500ms      | Medium          | Large           | +$130/month |
 | Need read replicas          | Large           | Large + Replica | +$260/month |
 | >800 concurrent connections | Large           | XL              | +$260/month |
 
@@ -882,8 +883,8 @@ npx prisma migrate deploy
 | #   | Fix                              | Effort    | Impact                        |
 | --- | -------------------------------- | --------- | ----------------------------- |
 | 14  | Full Redis caching layer         | 1-2 days  | Major performance improvement |
-| 15  | Migrate crons to QStash          | 4 hours   | Reliable scheduling           |
-| 16  | Add QStash for webhooks          | 3 hours   | Resilient payment processing  |
+| 15  | Crons stay on the Netlify ticker | none      | QStash rejected, 31 Oct 2026  |
+| 16  | Webhooks stay inbox plus sweeps  | none      | `WebhookEvent` plus re-drives |
 | 17  | Supabase compute upgrade (Small) | Dashboard | Handle 400 pooler clients     |
 | 18  | Bundle size audit                | 2 hours   | Faster loads on Indian 3G     |
 
@@ -903,17 +904,17 @@ npx prisma migrate deploy
 
 **Yes, with staged upgrades.** Here's the honest assessment:
 
-| Concern                        | Reality                                                   | Verdict                        |
-| ------------------------------ | --------------------------------------------------------- | ------------------------------ |
-| "Supabase can only do 100 QPS" | Myth. 1,200+ reads/sec on Micro, 15,000+ on 4XL.          | Not a blocker                  |
-| Connection exhaustion          | Real risk. Fix with `connection_limit=1` before launch.   | Easy fix                       |
-| Codebase query efficiency      | 15+ bottlenecks found. Most are 1-2 hour fixes.           | Easy fixes                     |
-| Stream.io cost                 | $0 → $499 at 2K MAU. Budget for it.                       | Not a blocker (just expensive) |
-| Supabase India ban             | Lifted. Document Neon as fallback.                        | Low risk with contingency      |
-| Serverless concurrency         | Vercel Pro handles 1,000 concurrent. Enterprise for more. | Not a blocker                  |
-| Indian network conditions      | Set Mumbai region + lazy-load heavy SDKs.                 | Easy fixes                     |
-| Message queue                  | Not needed until 10K users. QStash when ready.            | Deferred                       |
-| GitHub Actions crons           | Unreliable at scale. Migrate to QStash/Vercel Cron later. | Manageable                     |
+| Concern                        | Reality                                                         | Verdict                        |
+| ------------------------------ | --------------------------------------------------------------- | ------------------------------ |
+| "Supabase can only do 100 QPS" | Myth. 1,200+ reads/sec on Micro, 15,000+ on 4XL.                | Not a blocker                  |
+| Connection exhaustion          | Real risk. Fix with `connection_limit=1` before launch.         | Easy fix                       |
+| Codebase query efficiency      | 15+ bottlenecks found. Most are 1-2 hour fixes.                 | Easy fixes                     |
+| Stream.io cost                 | $0 → $499 at 2K MAU. Budget for it.                             | Not a blocker (just expensive) |
+| Supabase India ban             | Lifted. Document Neon as fallback.                              | Low risk with contingency      |
+| Serverless concurrency         | Vercel Pro handles 1,000 concurrent. Enterprise for more.       | Not a blocker                  |
+| Indian network conditions      | Set Mumbai region + lazy-load heavy SDKs.                       | Easy fixes                     |
+| Message queue                  | Not needed. The outbox tables plus the ticker are the queue.    | Decided (no broker)            |
+| GitHub Actions crons           | Replaced by the Netlify ticker; Vercel Cron is the later clock. | Done                           |
 
 **No Kafka, RabbitMQ, or complex infrastructure needed at launch.** The app's current architecture (serverless + managed services) scales to 100K users with staged compute upgrades and the code fixes listed above. At 1M users, consider dedicated infrastructure.
 

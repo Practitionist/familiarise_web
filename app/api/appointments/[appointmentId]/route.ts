@@ -1,6 +1,6 @@
 /**
  * Appointment detail for the detail page. Authz is the shared participation
- * gate (capability, not UserRole) + platform ADMIN/STAFF; no org-party
+ * gate (capability, not PlatformRole) + platform ADMIN/STAFF; no org-party
  * surface here — an org operator's grant never widens read access (ADR 20).
  */
 
@@ -93,7 +93,7 @@ export async function PATCH(
     }
 
     const { appointment } = auth.detail;
-    const hasSucceededPayment = appointment.payment.some(
+    const hasSucceededPayment = appointment.payments.some(
       (p) => p.paymentStatus === "SUCCEEDED",
     );
     if (hasSucceededPayment) {
@@ -104,7 +104,7 @@ export async function PATCH(
     }
 
     const consultation = appointment.consultation;
-    const subscription = appointment.subscription;
+    const subscription = appointment.mentorship;
 
     if (consultation) {
       if (consultation.requestedBy.userId !== auth.userId) {
@@ -115,9 +115,9 @@ export async function PATCH(
         });
       }
       const consultantUserId =
-        consultation.consultationPlan.consultantProfile.userId;
+        consultation.consultationPlan.expertProfile.userId;
       const consultantProfileId =
-        consultation.consultationPlan.consultantProfile.id;
+        consultation.consultationPlan.expertProfile.id;
       const dashboardUrl = scopedHref({
         organizationId: appointment.organizationId,
         surface: "requests",
@@ -130,7 +130,7 @@ export async function PATCH(
             id: consultation.id,
             status: "PENDING",
             appointment: {
-              is: { payment: { none: { paymentStatus: "SUCCEEDED" } } },
+              is: { payments: { none: { paymentStatus: "SUCCEEDED" } } },
             },
           },
           data: { requestNotes: parsed.data.requestNotes },
@@ -181,7 +181,7 @@ export async function PATCH(
               requestId: `${consultation.id}:notes:${bucket}`,
               consultantUserId,
               consultantName:
-                consultation.consultationPlan.consultantProfile.user?.name ??
+                consultation.consultationPlan.expertProfile.user?.name ??
                 "Consultant",
               consulteeName:
                 consultation.requestedBy.user.name ?? "A consultee",
@@ -215,10 +215,8 @@ export async function PATCH(
           context: { route: DETAIL_ROUTE, action: "patch", appointmentId },
         });
       }
-      const consultantUserId =
-        subscription.subscriptionPlan.consultantProfile.userId;
-      const consultantProfileId =
-        subscription.subscriptionPlan.consultantProfile.id;
+      const consultantUserId = subscription.mentorshipPlan.expertProfile.userId;
+      const consultantProfileId = subscription.mentorshipPlan.expertProfile.id;
       const dashboardUrl = scopedHref({
         organizationId: appointment.organizationId,
         surface: "requests",
@@ -226,12 +224,12 @@ export async function PATCH(
       });
       const bucket = Math.floor(Date.now() / 300_000);
       const updated = await prisma.$transaction(async (tx) => {
-        const res = await tx.subscription.updateMany({
+        const res = await tx.mentorship.updateMany({
           where: {
             id: subscription.id,
             status: "PENDING",
             appointment: {
-              is: { payment: { none: { paymentStatus: "SUCCEEDED" } } },
+              is: { payments: { none: { paymentStatus: "SUCCEEDED" } } },
             },
           },
           data: { requestNotes: parsed.data.requestNotes },
@@ -240,7 +238,7 @@ export async function PATCH(
           const dedupeKey = `request-notes-updated:${appointmentId}:${bucket}`;
           const payload = {
             consulteeName: subscription.requestedBy.user.name ?? "A consultee",
-            planTitle: subscription.subscriptionPlan.title,
+            planTitle: subscription.mentorshipPlan.title,
             appointmentType: "Subscription",
             dashboardUrl,
           };
@@ -282,11 +280,11 @@ export async function PATCH(
               requestId: `${subscription.id}:notes:${bucket}`,
               consultantUserId,
               consultantName:
-                subscription.subscriptionPlan.consultantProfile.user?.name ??
+                subscription.mentorshipPlan.expertProfile.user?.name ??
                 "Consultant",
               consulteeName:
                 subscription.requestedBy.user.name ?? "A consultee",
-              planTitle: subscription.subscriptionPlan.title,
+              planTitle: subscription.mentorshipPlan.title,
               appointmentType: "Subscription",
               reviewUrl: dashboardUrl,
             }).catch(() => [])

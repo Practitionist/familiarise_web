@@ -15,7 +15,11 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { isUniqueViolation } from "@/lib/db/pg-errors";
 import { appointmentRaterRole } from "@/lib/data/appointment-detail";
-import { heldOccurrence, resolveRatingCausePatch } from "@/lib/reviews";
+import {
+  heldOccurrence,
+  resolveRatingCausePatch,
+  settleRecentAttendance,
+} from "@/lib/reviews";
 import { AppointmentIdParams } from "@/schemas/support";
 import { RatingCauseSchema } from "@/schemas/enums";
 import { parseRouteParams, supportError } from "@/lib/api/support-http";
@@ -90,6 +94,8 @@ export async function GET(
     // Which calls of this booking the caller may rate at all, so the timeline
     // offers stars only where a rating would be accepted rather than erroring
     // after the click.
+    if (!asProvider)
+      await settleRecentAttendance(auth.userId, { appointmentId });
     const rateable = asProvider
       ? []
       : await prisma.appointmentOccurrence.findMany({
@@ -105,7 +111,7 @@ export async function GET(
         where: asProvider
           ? {
               appointmentId: { in: scopeIds },
-              raterRole: "CONSULTEE",
+              raterRole: "LEARNER",
               deletedAt: null,
             }
           : {
@@ -183,7 +189,7 @@ export async function POST(
     // pollute the org quality aggregate with a rating they never earned.
     // #705 — and WHICH side they are on. A consultant rating their own session
     // used to be indistinguishable from an attendee's rating and landed in the
-    // org quality average; the aggregate now filters on CONSULTEE, so an
+    // org quality average; the aggregate now filters on LEARNER, so an
     // unattributable row fails closed instead of counting.
     const raterRole = appointmentRaterRole(auth.userId, auth.detail);
     if (!raterRole) {
@@ -208,6 +214,11 @@ export async function POST(
     // caller could rate a call from a booking they merely have access to the
     // id of. Without one the rating is about the whole booking, which still
     // needs at least one held call to rate at all.
+    // The session being rated is the one settled, so an older unsettled call is not passed over.
+    await settleRecentAttendance(auth.userId, {
+      appointmentId,
+      occurrenceId: body.data.occurrenceId,
+    });
     const slot = await prisma.appointmentOccurrence.findFirst({
       where: {
         ...(body.data.occurrenceId ? { id: body.data.occurrenceId } : {}),
@@ -219,7 +230,7 @@ export async function POST(
         // calls, which never happened at all.
         ...heldOccurrence(auth.userId),
       },
-      select: { id: true, consultantProfileId: true },
+      select: { id: true, expertProfileId: true },
     });
     if (!slot) {
       // A stale rating row, not a fault: answered as a refusal so it never
@@ -263,7 +274,7 @@ export async function POST(
           },
         ],
       },
-      select: { consultantProfileId: true },
+      select: { expertProfileId: true },
     });
 
     // `updatedAt` is stamped HERE, not by `@updatedAt`. Prisma populates that
@@ -324,8 +335,8 @@ export async function POST(
               appointmentId,
               userId: auth.userId,
               organizationId: auth.organizationId,
-              consultantProfileId: slot.consultantProfileId,
-              coPresenterProfileId: presenter?.consultantProfileId ?? null,
+              expertProfileId: slot.expertProfileId,
+              coPresenterProfileId: presenter?.expertProfileId ?? null,
               rating: body.data.rating,
               comment: body.data.comment,
               ...resolveRatingCausePatch(

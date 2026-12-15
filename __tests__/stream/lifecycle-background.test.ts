@@ -1,4 +1,8 @@
 /** @jest-environment node */
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import ts from "typescript";
 const mockExpire = jest.fn();
 const mockRecover = jest.fn();
 const mockWindDown = jest.fn();
@@ -42,9 +46,6 @@ jest.mock("@sentry/nextjs", () => ({
   logger: { info: jest.fn() },
 }));
 jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
-import streamMaintenance, {
-  config as workerConfig,
-} from "../../netlify/functions/stream-maintenance-background";
 import { STREAM_LIFECYCLE_JOBS } from "../../lib/cron/schedule";
 import { assertNotInMaintenance } from "../../lib/maintenance-cron";
 import { flushJobSentry } from "../../lib/observability/job-sentry";
@@ -56,7 +57,34 @@ const mocks = new Map([
   ["stream-sync", mockSync],
   ["expire-event-channels", mockChannels],
 ]);
-const worker = { run: streamMaintenance, config: workerConfig };
+// Jest cannot import an .mts entry, so it runs the CommonJS transpile against these mocks.
+function loadWorker() {
+  const file = path.join(
+    __dirname,
+    "../../netlify/functions/stream-maintenance-background.mts",
+  );
+  const { outputText } = ts.transpileModule(fs.readFileSync(file, "utf8"), {
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+    },
+  });
+  const exports: Partial<
+    typeof import("../../netlify/functions/stream-maintenance-background.mjs")
+  > = {};
+  vm.runInNewContext(outputText, {
+    module: { exports },
+    exports,
+    require,
+    process,
+    URL,
+    console,
+  });
+  if (!exports.default || !exports.config)
+    throw new Error("Missing worker exports");
+  return { run: exports.default, config: exports.config };
+}
+const worker = loadWorker();
 const priorSecret = process.env.CRON_SECRET;
 beforeEach(() => {
   jest.clearAllMocks();

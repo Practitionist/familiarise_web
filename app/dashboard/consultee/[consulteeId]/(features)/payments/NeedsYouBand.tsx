@@ -6,12 +6,12 @@ import { CheckCircle2 } from "lucide-react";
 import { EmptyState } from "@/components/dashboard/EmptyState";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import {
-  fetchPendingPayments,
+  pendingPaymentsQuery,
   PendingPaymentsWidget,
 } from "../home/PendingPaymentsWidget";
 
 /**
- * #1675 X4 / #1527 — the Payments › Needs you tab: the approved bookings still
+ * The Billing › Needs you tab: the approved bookings still
  * waiting on a payment, the pay links that lapsed, and refunds that failed.
  * It reads the Home inbox's `pending-payments` query (one cache entry for
  * both pages) and mounts the widget itself for the payable rows — the
@@ -21,11 +21,10 @@ import {
 export function NeedsYouBand({
   consulteeId,
 }: Readonly<{ consulteeId: string }>) {
+  // The widget below polls this same query; a second timer here would double it.
   const { data } = useQuery({
-    queryKey: ["pending-payments", consulteeId],
-    queryFn: () => fetchPendingPayments(consulteeId),
-    refetchOnWindowFocus: true,
-    staleTime: 30 * 1000,
+    ...pendingPaymentsQuery(consulteeId),
+    refetchInterval: false,
   });
   const pending = data?.pendingPayments.length ?? 0;
   const lapsed = data?.lapsedPayLinks.length ?? 0;

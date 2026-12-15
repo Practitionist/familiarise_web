@@ -9,12 +9,16 @@
  *
  * Prisma-free on purpose — client components import it.
  */
-import { addMonths } from "date-fns";
-import { formatInTimeZone, fromZonedTime, toZonedTime } from "date-fns-tz";
-
 import { formatDateLabel, formatDateRangeLabel } from "@/lib/time/display";
+import {
+  calendarDayOf,
+  cellInstant,
+  dayStartInstant,
+} from "@/lib/time/grid-zone";
+import { formatInViewerZone } from "@/lib/time/viewer-zone";
 
-export type CycleUnit = "week" | "month";
+/** Plans are paced in plan weeks; `sessionsPerWeek` is a whole number ≥ 1 at every door. */
+export type CycleUnit = "week";
 
 export interface EntitlementOccurrence {
   /** Present where a caller must name rows (a reschedule's released ones). */
@@ -91,11 +95,19 @@ function isReschedulingOccurrence(o: EntitlementOccurrence): boolean {
   return Boolean(o.isTentative) && o.completionStatus === "RESCHEDULED";
 }
 
-/** Delivered: COMPLETED, or UNVERIFIED (past, parked for a human). */
+/** Used for the entitlement: COMPLETED, or UNVERIFIED (past, parked for a human). */
 export function isCompletedOccurrence(o: {
   completionStatus?: string | null;
 }): boolean {
   return !!o.completionStatus && COMPLETED_STATUSES.has(o.completionStatus);
+}
+
+/** Delivered for money: COMPLETED only; an UNVERIFIED session dates nothing until a person rules. */
+export function isVerifiedDelivery(o: {
+  completionStatus?: string | null;
+  deletedAt?: Date | string | null;
+}): boolean {
+  return !o.deletedAt && o.completionStatus === "COMPLETED";
 }
 const isCompleted = isCompletedOccurrence;
 
@@ -106,36 +118,31 @@ function isScheduled(o: EntitlementOccurrence): boolean {
 const toDate = (d: Date | string): Date =>
   d instanceof Date ? d : new Date(d);
 
-/**
- * `sessionsPerWeek` is `Int @default(1)` so the month arm is degenerate
- * today; it stays so a hand-zeroed plan still cycles instead of dividing by 0.
- */
-function cycleUnit(plan: EntitlementPlanShape): CycleUnit {
-  return plan.sessionsPerWeek >= 1 ? "week" : "month";
+/** Sessions one plan week holds; a legacy zero cadence still paces at one a week. */
+function cycleCapacity(plan: EntitlementPlanShape): number {
+  return Math.max(1, plan.sessionsPerWeek);
 }
 
-function cycleCapacity(plan: EntitlementPlanShape, total: number): number {
-  return cycleUnit(plan) === "week"
-    ? plan.sessionsPerWeek
-    : Math.max(1, Math.ceil(total / Math.max(1, plan.durationInMonths)));
-}
-
-/** Midnight of the calendar day that holds `instant`, read in `tz`, as a
- * local-field Date (only its year/month/day are meaningful). */
+/** The calendar day that holds `instant` in `tz`, as a local-noon Date (only
+ * its fields are read); an unreadable instant names no day. */
 function zoneDayOf(instant: Date, tz: string): Date {
-  const wall = toZonedTime(instant, tz);
-  return new Date(wall.getFullYear(), wall.getMonth(), wall.getDate());
+  return Number.isFinite(instant.getTime())
+    ? calendarDayOf(instant, tz)
+    : new Date(Number.NaN);
 }
 
-/** Exclusive end of the cycle that starts on `start`'s zone-day: midnight
- * after the seventh zone-day for a week, the same date next month for a month. */
-function cycleEnd(start: Date, unit: CycleUnit, tz: string): Date {
-  const day = zoneDayOf(start, tz);
-  const nextCycleDay =
-    unit === "week"
-      ? new Date(day.getFullYear(), day.getMonth(), day.getDate() + 7)
-      : addMonths(day, 1);
-  return fromZonedTime(nextCycleDay, tz);
+/** The first instant of zone-day `day` + `days`; a midnight the clocks skip is the transition. */
+function zoneDayStart(day: Date, days: number, tz: string): Date {
+  return dayStartInstant(
+    new Date(day.getFullYear(), day.getMonth(), day.getDate() + days, 12),
+    tz,
+  );
+}
+
+/** Exclusive end of the plan week that starts on `start`'s zone-day: the
+ * first instant after its seventh zone-day. */
+function cycleEnd(start: Date, tz: string): Date {
+  return zoneDayStart(zoneDayOf(start, tz), 7, tz);
 }
 
 /** The last instant inside a half-open window ending at `end`, for labels. */
@@ -145,7 +152,11 @@ export function lastInstantBefore(end: Date): Date {
 
 type WallDate = { y: number; m: number; d: number };
 
-/** `start` moved to another calendar date at the same wall time in `tz`. */
+/**
+ * `start` moved to another calendar date at the same wall time in `tz`. A
+ * time the clocks skip there moves forward by the gap, so the plan is never
+ * shortened; a repeated time means its first occurrence.
+ */
 function shiftWallDate(
   start: Date,
   tz: string,
@@ -153,18 +164,17 @@ function shiftWallDate(
 ): Date {
   // An unreadable start has no end; callers treat an invalid Date as "open".
   if (!Number.isFinite(start.getTime())) return new Date(Number.NaN);
-  const wall = formatInTimeZone(start, tz, "yyyy-MM-dd'T'HH:mm:ss.SSS");
+  const wall = formatInViewerZone(start, tz, "yyyy-MM-dd HH mm ss SSS");
   const [y, m, d] = wall.slice(0, 10).split("-").map(Number);
+  const [hour, minute, second, ms] = wall.slice(11).split(" ").map(Number);
   const to = shift({ y, m, d });
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const target = `${to.y}-${pad(to.m)}-${pad(to.d)}${wall.slice(10)}`;
-  const end = fromZonedTime(target, tz);
-  if (!Number.isFinite(end.getTime())) return end;
-  // A wall time inside a spring-forward gap resolves before the gap; move it
-  // past the gap instead so the plan is never shortened.
-  const landed = formatInTimeZone(end, tz, "yyyy-MM-dd'T'HH:mm:ss.SSS");
-  const gapMs = Date.parse(`${target}Z`) - Date.parse(`${landed}Z`);
-  return gapMs > 0 ? new Date(end.getTime() + gapMs) : end;
+  const atMinute = cellInstant(
+    new Date(to.y, to.m - 1, to.d, 12),
+    hour,
+    minute,
+    tz,
+  );
+  return new Date(atMinute.getTime() + second * 1000 + ms);
 }
 
 /** Fixed plan end: `start` plus `months` on the consultant's wall clock,
@@ -179,26 +189,30 @@ export function planEndOf(start: Date, months: number, tz: string): Date {
   });
 }
 
-/** Weeks-plan end: `start` plus `weeks` × 7 zone-days at the same wall time,
- * so a DST change inside the plan never shifts the end hour; exclusive. */
+/**
+ * Weeks-plan end: the zone midnight that closes plan week `weeks - 1`, i.e. the
+ * start of zone-day `day0 + 7 × weeks` where day0 is the purchase's zone-day.
+ * Plan weeks are whole zone-days from day0, so ending on that midnight leaves no
+ * sub-day stub week after the last one. Exclusive; a midnight the clocks skip
+ * resolves to the first minute of that day.
+ */
 export function weeksPlanEndOf(start: Date, weeks: number, tz: string): Date {
-  return shiftWallDate(start, tz, ({ y, m, d }) => {
-    const to = new Date(
-      Date.UTC(y, m - 1, d + 7 * Math.max(1, Math.trunc(weeks))),
-    );
-    return {
-      y: to.getUTCFullYear(),
-      m: to.getUTCMonth() + 1,
-      d: to.getUTCDate(),
-    };
-  });
+  if (!Number.isFinite(start.getTime())) return new Date(Number.NaN);
+  const [y, m, d] = formatInViewerZone(start, tz, "yyyy-MM-dd")
+    .split("-")
+    .map(Number);
+  // A local-noon date names the calendar day; dayStartInstant reads its fields.
+  return dayStartInstant(
+    new Date(y, m - 1, d + 7 * Math.max(1, Math.trunc(weeks)), 12),
+    tz,
+  );
 }
 
 export interface PlanEndShape {
   planEndsAt: Date | string | null;
   schedulingPeriodStartsAt: Date | string;
   schedulingTimezone: string;
-  subscriptionPlan: { durationInMonths: number };
+  mentorshipPlan: { durationInMonths: number };
 }
 
 /** The one plan-end reader for sweeps, admin, documents, incidents and
@@ -208,7 +222,7 @@ export function subscriptionPlanEnd(sub: PlanEndShape): Date {
   if (sub.planEndsAt) return toDate(sub.planEndsAt);
   return planEndOf(
     toDate(sub.schedulingPeriodStartsAt),
-    sub.subscriptionPlan.durationInMonths,
+    sub.mentorshipPlan.durationInMonths,
     sub.schedulingTimezone,
   );
 }
@@ -235,7 +249,7 @@ export function subscriptionTranches(
   sessionsTotal: number,
 ): SubscriptionTranches {
   const total = Math.max(0, sessionsTotal);
-  const capacity = cycleCapacity(plan, total);
+  const capacity = cycleCapacity(plan);
   const count = Math.max(1, Math.ceil(total / capacity));
   return {
     capacity,
@@ -298,6 +312,14 @@ export interface PurchasePlanShape extends SubscriptionPlanLength {
   sessionDurationInHours: number;
 }
 
+/** Hours a plan includes: sessions × the length of one; derived, never stored. */
+export function planTotalHours(plan: {
+  totalSessions: number;
+  sessionDurationInHours: number;
+}): number {
+  return plan.totalSessions * plan.sessionDurationInHours;
+}
+
 /**
  * The derived columns a plan row stores: a weeks plan derives its months
  * label, and both store sessions = weeks × sessions a week.
@@ -305,18 +327,13 @@ export interface PurchasePlanShape extends SubscriptionPlanLength {
 export function subscriptionPlanTotals(plan: PurchasePlanShape): {
   durationInMonths: number;
   totalSessions: number;
-  totalHours: number;
 } {
   const durationInMonths =
     plan.durationInWeeks !== null
       ? monthsForWeeks(plan.durationInWeeks)
       : plan.durationInMonths;
   const totalSessions = planWeeksOf(plan) * plan.sessionsPerWeek;
-  return {
-    durationInMonths,
-    totalSessions,
-    totalHours: totalSessions * plan.sessionDurationInHours,
-  };
+  return { durationInMonths, totalSessions };
 }
 
 /**
@@ -351,9 +368,9 @@ export function purchaseTermsOf(
 export function schedulableSessionsOf(sub: {
   sessionsTotal?: number | null;
   sessionsRefunded?: number | null;
-  subscriptionPlan?: { totalSessions?: number | null } | null;
+  mentorshipPlan?: { totalSessions?: number | null } | null;
 }): number | null {
-  const sold = sub.sessionsTotal ?? sub.subscriptionPlan?.totalSessions ?? null;
+  const sold = sub.sessionsTotal ?? sub.mentorshipPlan?.totalSessions ?? null;
   return sold === null ? null : Math.max(0, sold - (sub.sessionsRefunded ?? 0));
 }
 
@@ -380,19 +397,19 @@ export function activeClientsNotice(count: number): string | null {
 /** The weekly cap a sold subscription runs on: frozen at purchase, else the plan's. */
 export function soldSessionsPerWeek(sub: {
   sessionsPerWeek: number | null;
-  subscriptionPlan: { sessionsPerWeek: number };
+  mentorshipPlan: { sessionsPerWeek: number };
 }): number {
-  return sub.sessionsPerWeek ?? sub.subscriptionPlan.sessionsPerWeek;
+  return sub.sessionsPerWeek ?? sub.mentorshipPlan.sessionsPerWeek;
 }
 
 /** The session length a sold subscription runs on, in minutes. */
 export function soldSessionMinutes(sub: {
   sessionMinutes: number | null;
-  subscriptionPlan: { sessionDurationInHours: number };
+  mentorshipPlan: { sessionDurationInHours: number };
 }): number {
   return (
     sub.sessionMinutes ??
-    Math.round(sub.subscriptionPlan.sessionDurationInHours * 60)
+    Math.round(sub.mentorshipPlan.sessionDurationInHours * 60)
   );
 }
 
@@ -400,7 +417,7 @@ export interface SoldTermsShape {
   sessionsTotal: number | null;
   sessionsPerWeek: number | null;
   sessionsRefunded: number;
-  subscriptionPlan: {
+  mentorshipPlan: {
     totalSessions: number;
     sessionsPerWeek: number;
     durationInMonths: number;
@@ -418,7 +435,7 @@ export function soldTermsOf(
     sessionsTotal: sessionsTotalOf(sub),
     sessionsRefunded: sub.sessionsRefunded,
     sessionsPerWeek: soldSessionsPerWeek(sub),
-    durationInMonths: sub.subscriptionPlan.durationInMonths,
+    durationInMonths: sub.mentorshipPlan.durationInMonths,
   };
 }
 
@@ -428,56 +445,35 @@ export function firstCycleWindow(
   start: Date,
   tz: string,
 ): { start: Date; end: Date } {
-  return { start, end: cycleEnd(start, cycleUnit(plan), tz) };
+  return { start, end: cycleEnd(start, tz) };
 }
 
 /** The frozen entitlement, or the plan's total for a pre-#1766 row. */
 export function sessionsTotalOf(sub: {
   sessionsTotal: number | null;
-  subscriptionPlan: { totalSessions: number };
+  mentorshipPlan: { totalSessions: number };
 }): number {
-  return sub.sessionsTotal ?? sub.subscriptionPlan.totalSessions;
+  return sub.sessionsTotal ?? sub.mentorshipPlan.totalSessions;
 }
 
 /**
- * The start of plan cycle `k`: the plan's first zone-day plus k weeks (or k
- * months), at zone-midnight. Plan weeks are fixed calendar weeks anchored on
- * the plan start, never a window that floats with delivery.
+ * The start of plan week `k`: the first instant of the plan's first zone-day
+ * plus k weeks. Plan weeks are fixed calendar weeks anchored on the plan
+ * start, never a window that floats with delivery.
  */
-function planCycleStart(
-  day0: Date,
-  k: number,
-  unit: CycleUnit,
-  tz: string,
-): Date {
-  const local =
-    unit === "week"
-      ? new Date(day0.getFullYear(), day0.getMonth(), day0.getDate() + 7 * k)
-      : addMonths(day0, k);
-  return fromZonedTime(local, tz);
+function planCycleStart(day0: Date, k: number, tz: string): Date {
+  return zoneDayStart(day0, 7 * k, tz);
 }
 
-/** Zero-based plan cycle holding `instant` (negative before the plan starts). */
-function planCycleIndex(
-  day0: Date,
-  instant: Date,
-  unit: CycleUnit,
-  tz: string,
-): number {
+/** Zero-based plan week holding `instant` (negative before the plan starts). */
+function planCycleIndex(day0: Date, instant: Date, tz: string): number {
   const day = zoneDayOf(instant, tz);
-  if (unit === "week") {
-    const days = Math.round(
-      (Date.UTC(day.getFullYear(), day.getMonth(), day.getDate()) -
-        Date.UTC(day0.getFullYear(), day0.getMonth(), day0.getDate())) /
-        86_400_000,
-    );
-    return Math.floor(days / 7);
-  }
-  let k =
-    (day.getFullYear() - day0.getFullYear()) * 12 +
-    (day.getMonth() - day0.getMonth());
-  if (planCycleStart(day0, k, unit, tz) > instant) k -= 1;
-  return k;
+  const days = Math.round(
+    (Date.UTC(day.getFullYear(), day.getMonth(), day.getDate()) -
+      Date.UTC(day0.getFullYear(), day0.getMonth(), day0.getDate())) /
+      86_400_000,
+  );
+  return Math.floor(days / 7);
 }
 
 /** The 1-based plan week (or month) `instant` falls in, for "Week N of W". */
@@ -493,10 +489,10 @@ export function planWeekNumber(
 ): number {
   const tz = input.schedulingTimezone;
   const day0 = zoneDayOf(toDate(input.schedulingPeriodStartsAt), tz);
-  return Math.max(0, planCycleIndex(day0, instant, cycleUnit(input), tz)) + 1;
+  return Math.max(0, planCycleIndex(day0, instant, tz)) + 1;
 }
 
-/** When plan week (or month) `k` (zero-based) starts, at zone-midnight. */
+/** When plan week (or month) `k` (zero-based) starts: the first instant of its first zone-day. */
 export function planWeekStartsAt(
   input: Pick<
     SubscriptionEntitlementInput,
@@ -509,7 +505,7 @@ export function planWeekStartsAt(
 ): Date {
   const tz = input.schedulingTimezone;
   const day0 = zoneDayOf(toDate(input.schedulingPeriodStartsAt), tz);
-  return planCycleStart(day0, k, cycleUnit(input), tz);
+  return planCycleStart(day0, k, tz);
 }
 
 export function subscriptionEntitlement(
@@ -526,15 +522,15 @@ export function subscriptionEntitlement(
   const remaining = Math.max(0, total - held);
 
   const tz = input.schedulingTimezone;
-  const unit = cycleUnit(input);
-  const capacity = cycleCapacity(input, total);
+  const unit: CycleUnit = "week";
+  const capacity = cycleCapacity(input);
   const now = input.now ?? new Date();
   const planStart = toDate(input.schedulingPeriodStartsAt);
   const planEndsAt = subscriptionPlanEnd({
     planEndsAt: input.planEndsAt ?? null,
     schedulingPeriodStartsAt: input.schedulingPeriodStartsAt,
     schedulingTimezone: tz,
-    subscriptionPlan: { durationInMonths: input.durationInMonths },
+    mentorshipPlan: { durationInMonths: input.durationInMonths },
   });
   const planEndMs = planEndsAt.getTime();
 
@@ -542,8 +538,8 @@ export function subscriptionEntitlement(
   // [day0 + 7k, day0 + 7k + 7). A start that cannot be read is one open cycle.
   const startOk = Number.isFinite(planStart.getTime());
   const day0 = zoneDayOf(startOk ? planStart : now, tz);
-  const indexOf = (instant: Date) => planCycleIndex(day0, instant, unit, tz);
-  const startOf = (k: number) => planCycleStart(day0, k, unit, tz);
+  const indexOf = (instant: Date) => planCycleIndex(day0, instant, tz);
+  const startOf = (k: number) => planCycleStart(day0, k, tz);
   const count = Number.isFinite(planEndMs)
     ? Math.max(1, indexOf(new Date(planEndMs - 1)) + 1)
     : Math.max(1, Math.ceil(total / capacity));
@@ -633,13 +629,13 @@ export function subscriptionCycleHeading(
   entitlement: SubscriptionEntitlement,
   opts: { zone?: string; locale?: string } = {},
 ): string {
-  const { nextBatch, windowStart, windowEnd, unit, ordinal, count } =
+  const { nextBatch, windowStart, windowEnd, ordinal, count } =
     entitlement.cycle;
   const { held, total, remaining, rescheduling } = entitlement;
   const booked = `${held} of ${total} booked`;
   const targetBatch = rescheduling > 0 ? rescheduling : nextBatch;
   const lastDay = lastInstantBefore(windowEnd);
-  const which = `${unit === "week" ? "Week" : "Month"} ${ordinal + 1} of ${count}`;
+  const which = `Week ${ordinal + 1} of ${count}`;
   if (remaining === 0 && targetBatch === 0)
     return `All ${total} sessions booked`;
   if (windowEnd <= windowStart)

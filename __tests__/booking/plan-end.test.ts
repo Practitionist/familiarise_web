@@ -73,7 +73,7 @@ describe("subscriptionPlanEnd / subscriptionIsOver", () => {
   const base = {
     schedulingPeriodStartsAt: new Date("2026-03-15T04:30:00Z"),
     schedulingTimezone: KOLKATA,
-    subscriptionPlan: { durationInMonths: 2 },
+    mentorshipPlan: { durationInMonths: 2 },
   };
 
   it("reads the stored end when present", () => {

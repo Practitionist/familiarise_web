@@ -28,12 +28,19 @@ export interface OrgMaterialRow {
   planId: string | null;
   planTitle: string | null;
   planType: MaterialPlanType;
+  /** "Whole offering", or the session and batch the file belongs to. */
+  scopeLabel: string;
 }
 
 export interface OrgPlanOption {
   id: string;
   title: string;
   planType: MaterialPlanType;
+}
+
+/** The lowercase plan-kind label: "subscription" is the MENTORSHIP plan type. */
+function planKindLabel(planType: MaterialPlanType): string {
+  return planType === "MENTORSHIP" ? "subscription" : planType.toLowerCase();
 }
 
 const PlanKindSchema = z.enum([
@@ -67,6 +74,12 @@ const columns: ResponsiveColumn<OrgMaterialRow>[] = [
     header: "Plan",
     className: "max-w-[200px] truncate",
     cell: (m) => m.planTitle ?? "—",
+  },
+  {
+    key: "scope",
+    header: "Scope",
+    className: "max-w-[220px] truncate text-muted-foreground",
+    cell: (m) => m.scopeLabel,
   },
   {
     key: "type",
@@ -113,7 +126,7 @@ export function MaterialsPanel({
   const list = useListParams({ filterKeys: ["planId"] as const });
   const selected = plans.find((p) => p.id === list.filters.planId) ?? null;
   const kind = selected
-    ? PlanKindSchema.safeParse(selected.planType.toLowerCase())
+    ? PlanKindSchema.safeParse(planKindLabel(selected.planType))
     : null;
 
   return (
@@ -137,6 +150,8 @@ export function MaterialsPanel({
       />
       {selected && kind?.success ? (
         <MaterialsManager
+          // A fresh manager per plan, so no upload scope carries over between plans.
+          key={`${kind.data}:${selected.id}`}
           kind={kind.data}
           planId={selected.id}
           onChanged={() => {

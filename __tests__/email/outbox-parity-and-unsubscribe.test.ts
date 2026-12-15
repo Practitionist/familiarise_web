@@ -7,7 +7,7 @@ const mockCaptureException = jest.fn();
 const mockMetricsGauge = jest.fn();
 const mockMetricsCount = jest.fn();
 const mockPostOpsChat = jest.fn();
-const mockWaitlistUnsubscribe = jest.fn();
+const mockNewsletterUnsubscribe = jest.fn();
 
 jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
 jest.mock("@sentry/nextjs", () => ({
@@ -24,12 +24,12 @@ jest.mock("../../lib/observability/ops-chat", () => ({
   postOpsChat: (...args: unknown[]) => mockPostOpsChat(...args),
 }));
 
-jest.mock("../../lib/waitlist/service", () => ({
-  unsubscribe: (...args: unknown[]) => mockWaitlistUnsubscribe(...args),
+jest.mock("../../lib/newsletter/service", () => ({
+  unsubscribe: (...args: unknown[]) => mockNewsletterUnsubscribe(...args),
 }));
 
 import { NextRequest } from "next/server";
-import type { FailedEmail, FailedEmailBatch, Prisma } from "@prisma/client";
+import type { EmailOutbox, EmailBatchOutbox, Prisma } from "@prisma/client";
 import type { CreateEmailResponse } from "resend";
 import { stage, type RenderedEmail } from "@/lib/email/deliver";
 import { idempotencyKeyFor } from "@/lib/email/idempotency";
@@ -38,20 +38,20 @@ import {
   listUnsubscribeHeaders,
   reconstructUnsubscribeHeaders,
 } from "@/lib/email/unsubscribe";
-import { buildUnsubscribeUrl } from "@/lib/waitlist/tokens";
+import { buildUnsubscribeUrl } from "@/lib/newsletter/tokens";
 import {
   runEmailRetryTick,
   type FailedEmailStore,
   type RelaySender,
 } from "@/jobs/email/retry-failed-emails";
 import {
-  GET as getWaitlistUnsubscribe,
-  POST as postWaitlistUnsubscribe,
-} from "@/app/api/waitlist/unsubscribe/route";
+  GET as getNewsletterUnsubscribe,
+  POST as postNewsletterUnsubscribe,
+} from "@/app/api/newsletter/unsubscribe/route";
 
 const T0 = new Date("2026-10-11T12:00:00Z").getTime();
 
-function makeFailedEmail(overrides: Partial<FailedEmail> = {}): FailedEmail {
+function makeFailedEmail(overrides: Partial<EmailOutbox> = {}): EmailOutbox {
   return {
     id: "fe-default",
     recipient: "user@example.com",
@@ -68,6 +68,9 @@ function makeFailedEmail(overrides: Partial<FailedEmail> = {}): FailedEmail {
     sentAt: null,
     resendId: null,
     entityRef: null,
+    deliveryUserId: null,
+    deliveryCategory: null,
+    firstAttemptAt: null,
     createdAt: new Date(T0 - 60_000),
     updatedAt: new Date(T0 - 60_000),
     ...overrides,
@@ -75,12 +78,12 @@ function makeFailedEmail(overrides: Partial<FailedEmail> = {}): FailedEmail {
 }
 
 function makeFailedBatch(
-  overrides: Partial<FailedEmailBatch> = {},
-): FailedEmailBatch {
+  overrides: Partial<EmailBatchOutbox> = {},
+): EmailBatchOutbox {
   return {
     id: "feb-default",
-    idempotencyKey: "WAITLIST_BROADCAST/batch-1",
-    emailType: "WAITLIST_BROADCAST",
+    idempotencyKey: "NEWSLETTER_BROADCAST/batch-1",
+    emailType: "NEWSLETTER_BROADCAST",
     payload: [
       {
         from: "Familiarise <newsletter@news.familiarisenow.com>",
@@ -94,10 +97,42 @@ function makeFailedBatch(
     nextRetryAt: new Date(T0),
     lastError: null,
     sentAt: null,
+    firstAttemptAt: null,
     createdAt: new Date(T0 - 60_000),
     updatedAt: new Date(T0 - 60_000),
     ...overrides,
   };
+}
+
+/** The first-attempt CAS: writes only rows whose anchor is still unset. */
+function stampWhereUnset<T extends { id: string; firstAttemptAt: Date | null }>(
+  rows: T[],
+  args: { where?: { id?: unknown }; data: { firstAttemptAt?: unknown } },
+): { count: number } {
+  const row = rows.find((r) => r.id === args.where?.id);
+  if (!row || row.firstAttemptAt !== null) return { count: 0 };
+  row.firstAttemptAt = args.data.firstAttemptAt as Date;
+  return { count: 1 };
+}
+
+/** Mirrors the relay's SQL: a status-filtered write settles only an unsettled row. */
+function writeMany<
+  T extends { id: string; status: string; firstAttemptAt: Date | null },
+>(
+  rows: T[],
+  args: {
+    where?: { id?: unknown; status?: unknown };
+    data: Record<string, unknown>;
+  },
+): { count: number } {
+  if (!args.where?.status) return stampWhereUnset(rows, args);
+  const idx = rows.findIndex((r) => r.id === args.where?.id);
+  if (idx < 0) return { count: 0 };
+  if (rows[idx].status !== "PENDING" && rows[idx].status !== "RETRY") {
+    return { count: 0 };
+  }
+  rows[idx] = { ...rows[idx], ...(args.data as Partial<T>) };
+  return { count: 1 };
 }
 
 function isRowDue(
@@ -118,33 +153,28 @@ function isRowDue(
 }
 
 function createStatefulOutboxStore(initial: {
-  emails?: FailedEmail[];
-  batches?: FailedEmailBatch[];
+  emails?: EmailOutbox[];
+  batches?: EmailBatchOutbox[];
 }): {
   store: FailedEmailStore;
-  emails: FailedEmail[];
-  batches: FailedEmailBatch[];
+  emails: EmailOutbox[];
+  batches: EmailBatchOutbox[];
 } {
   const emails = [...(initial.emails ?? [])];
   const batches = [...(initial.batches ?? [])];
 
   const store: FailedEmailStore = {
-    failedEmail: {
-      findMany: jest.fn(async (args: Prisma.FailedEmailFindManyArgs) => {
+    user: { findUnique: jest.fn().mockResolvedValue(null) },
+    emailOutbox: {
+      findMany: jest.fn(async (args: Prisma.EmailOutboxFindManyArgs) => {
         const whereJson = JSON.stringify(args.where);
         const lteMatch = /"lte":"([^"]+)"/.exec(whereJson);
         const nowDate = lteMatch ? new Date(lteMatch[1]) : new Date(T0);
         return emails.filter((row) => isRowDue(row, nowDate));
       }),
-      update: jest.fn(async (args: Prisma.FailedEmailUpdateArgs) => {
-        const idx = emails.findIndex((r) => r.id === args.where.id);
-        const updated = {
-          ...(idx >= 0 ? emails[idx] : makeFailedEmail()),
-          ...(args.data as Partial<FailedEmail>),
-        };
-        if (idx >= 0) emails[idx] = updated;
-        return updated;
-      }),
+      updateMany: jest.fn(async (args: Prisma.EmailOutboxUpdateManyArgs) =>
+        writeMany(emails, args),
+      ),
       count: jest.fn(
         async () =>
           emails.filter((r) => r.status === "PENDING" || r.status === "RETRY")
@@ -153,23 +183,18 @@ function createStatefulOutboxStore(initial: {
     },
     emailSuppression: {
       findMany: jest.fn().mockResolvedValue([]),
+      findUnique: jest.fn().mockResolvedValue(null),
     },
-    failedEmailBatch: {
-      findMany: jest.fn(async (args: Prisma.FailedEmailBatchFindManyArgs) => {
+    emailBatchOutbox: {
+      findMany: jest.fn(async (args: Prisma.EmailBatchOutboxFindManyArgs) => {
         const whereJson = JSON.stringify(args.where);
         const lteMatch = /"lte":"([^"]+)"/.exec(whereJson);
         const nowDate = lteMatch ? new Date(lteMatch[1]) : new Date(T0);
         return batches.filter((row) => isRowDue(row, nowDate));
       }),
-      update: jest.fn(async (args: Prisma.FailedEmailBatchUpdateArgs) => {
-        const idx = batches.findIndex((r) => r.id === args.where.id);
-        const updated = {
-          ...(idx >= 0 ? batches[idx] : makeFailedBatch()),
-          ...(args.data as Partial<FailedEmailBatch>),
-        };
-        if (idx >= 0) batches[idx] = updated;
-        return updated;
-      }),
+      updateMany: jest.fn(async (args: Prisma.EmailBatchOutboxUpdateManyArgs) =>
+        writeMany(batches, args),
+      ),
     },
   };
 
@@ -200,24 +225,24 @@ function makeRelaySender(
   };
 }
 
-const OLD_HMAC = process.env.WAITLIST_HMAC_SECRET;
+const OLD_SECRET = process.env.BETTER_AUTH_SECRET;
 const OLD_DELIVERY_MODE = process.env.EMAIL_DELIVERY_MODE;
 
 beforeEach(() => {
-  process.env.WAITLIST_HMAC_SECRET = "test-hmac-secret-at-least-32-chars-long";
+  process.env.BETTER_AUTH_SECRET = "test-auth-secret-at-least-32-chars-long";
   process.env.EMAIL_DELIVERY_MODE = "live";
   jest.clearAllMocks();
 });
 
 afterEach(() => {
-  if (OLD_HMAC === undefined) delete process.env.WAITLIST_HMAC_SECRET;
-  else process.env.WAITLIST_HMAC_SECRET = OLD_HMAC;
+  if (OLD_SECRET === undefined) delete process.env.BETTER_AUTH_SECRET;
+  else process.env.BETTER_AUTH_SECRET = OLD_SECRET;
 
   if (OLD_DELIVERY_MODE === undefined) delete process.env.EMAIL_DELIVERY_MODE;
   else process.env.EMAIL_DELIVERY_MODE = OLD_DELIVERY_MODE;
 });
 
-describe("1. Inline lease protection on FailedEmail & FailedEmailBatch", () => {
+describe("1. Inline lease protection on EmailOutbox & EmailBatchOutbox", () => {
   it("skips PENDING rows whose nextRetryAt is in the future (60s inline lease) and drains them once nextRetryAt <= now", async () => {
     const leaseExpiry = new Date(T0 + 60_000);
     const { store, emails, batches } = createStatefulOutboxStore({
@@ -288,7 +313,7 @@ describe("2. Row-scoped Idempotency-Key (<EMAIL_TYPE>/failed-email/<row.id>)", (
 
     let seq = 0;
     const tx = {
-      failedEmail: {
+      emailOutbox: {
         create: jest.fn().mockImplementation(async () => {
           seq += 1;
           return { id: `row-${seq}` };
@@ -363,7 +388,7 @@ describe("2. Row-scoped Idempotency-Key (<EMAIL_TYPE>/failed-email/<row.id>)", (
 });
 
 describe("3. Stateless RFC 8058 unsubscribe header reconstruction", () => {
-  it("reconstructs List-Unsubscribe + List-Unsubscribe-Post for lifecycle and waitlist emails, and returns undefined for required notices", async () => {
+  it("reconstructs List-Unsubscribe + List-Unsubscribe-Post for lifecycle and newsletter emails, and returns undefined for required notices", async () => {
     const lifecycleUrl = buildEmailUnsubscribeUrl("user_lifecycle_99");
     const lifecycleHeaders = reconstructUnsubscribeHeaders({
       recipient: "member@example.com",
@@ -376,13 +401,13 @@ describe("3. Stateless RFC 8058 unsubscribe header reconstruction", () => {
       "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
     });
 
-    const waitlistUrl = buildUnsubscribeUrl("waitlist-sub@example.com");
-    const waitlistHeaders = reconstructUnsubscribeHeaders({
-      recipient: "waitlist-sub@example.com",
-      htmlBody: `<p>Newsletter <a href="${waitlistUrl}">Unsubscribe</a></p>`,
+    const newsletterUrl = buildUnsubscribeUrl("newsletter-sub@example.com");
+    const newsletterHeaders = reconstructUnsubscribeHeaders({
+      recipient: "newsletter-sub@example.com",
+      htmlBody: `<p>Newsletter <a href="${newsletterUrl}">Unsubscribe</a></p>`,
       textBody: null,
     });
-    expect(waitlistHeaders).toEqual(listUnsubscribeHeaders(waitlistUrl));
+    expect(newsletterHeaders).toEqual(listUnsubscribeHeaders(newsletterUrl));
 
     // Mandatory account notice (category === null) has no unsubscribe link
     const requiredNoticeHeaders = reconstructUnsubscribeHeaders({
@@ -419,11 +444,11 @@ describe("3. Stateless RFC 8058 unsubscribe header reconstruction", () => {
   });
 });
 
-describe("4. GET vs POST /api/waitlist/unsubscribe link-scanner safety", () => {
+describe("4. GET vs POST /api/newsletter/unsubscribe link-scanner safety", () => {
   it("renders confirmation HTML on GET without mutating DB, while POST performs immediate one-click unsubscribe", async () => {
-    const getRes = await getWaitlistUnsubscribe(
+    const getRes = await getNewsletterUnsubscribe(
       new NextRequest(
-        "https://familiarisenow.com/api/waitlist/unsubscribe?email=sub%40example.com&token=tok_xyz",
+        "https://familiarisenow.com/api/newsletter/unsubscribe?email=sub%40example.com&token=tok_xyz",
         { method: "GET" },
       ),
     );
@@ -432,32 +457,46 @@ describe("4. GET vs POST /api/waitlist/unsubscribe link-scanner safety", () => {
     const html = await getRes.text();
     expect(html).toContain("Confirm unsubscribe");
     expect(html).toContain('<form method="post"');
-    expect(mockWaitlistUnsubscribe).not.toHaveBeenCalled();
+    expect(mockNewsletterUnsubscribe).not.toHaveBeenCalled();
 
     // Incomplete link on GET returns 400 HTML and also does not touch DB
-    const badGetRes = await getWaitlistUnsubscribe(
-      new NextRequest("https://familiarisenow.com/api/waitlist/unsubscribe", {
+    const badGetRes = await getNewsletterUnsubscribe(
+      new NextRequest("https://familiarisenow.com/api/newsletter/unsubscribe", {
         method: "GET",
       }),
     );
     expect(badGetRes.status).toBe(400);
-    expect(mockWaitlistUnsubscribe).not.toHaveBeenCalled();
+    expect(mockNewsletterUnsubscribe).not.toHaveBeenCalled();
 
     // RFC 8058 one-click POST immediately unsubscribes
-    mockWaitlistUnsubscribe.mockResolvedValue({ success: true });
-    const postRes = await postWaitlistUnsubscribe(
+    mockNewsletterUnsubscribe.mockResolvedValue({ ok: true });
+    const postRes = await postNewsletterUnsubscribe(
       new NextRequest(
-        "https://familiarisenow.com/api/waitlist/unsubscribe?email=sub%40example.com&token=tok_xyz",
+        "https://familiarisenow.com/api/newsletter/unsubscribe?email=sub%40example.com&token=tok_xyz",
         { method: "POST" },
       ),
     );
     expect(postRes.status).toBe(200);
     expect(await postRes.json()).toEqual({ success: true });
-    expect(mockWaitlistUnsubscribe).toHaveBeenCalledTimes(1);
-    expect(mockWaitlistUnsubscribe).toHaveBeenCalledWith({
+    expect(mockNewsletterUnsubscribe).toHaveBeenCalledTimes(1);
+    expect(mockNewsletterUnsubscribe).toHaveBeenCalledWith({
       email: "sub@example.com",
       token: "tok_xyz",
     });
+  });
+
+  it("never answers unsubscribed when the write failed", async () => {
+    mockNewsletterUnsubscribe.mockRejectedValueOnce(new Error("db down"));
+    const res = await postNewsletterUnsubscribe(
+      new NextRequest(
+        "https://familiarisenow.com/api/newsletter/unsubscribe?email=sub%40example.com&token=tok_xyz",
+        { method: "POST", headers: { accept: "text/html" } },
+      ),
+    );
+    expect(res.status).toBe(500);
+    const page = await res.text();
+    expect(page).toContain("We could not unsubscribe you");
+    expect(page).not.toContain("You are unsubscribed");
   });
 });
 
@@ -489,7 +528,7 @@ describe("5. Per-tick Sentry dead-letter aggregation, metrics gauge & Ops Chat a
       batches: [
         makeFailedBatch({
           id: "feb-dlq-1",
-          emailType: "WAITLIST_BROADCAST",
+          emailType: "NEWSLETTER_BROADCAST",
           status: "PENDING",
           attempts: 0,
         }),

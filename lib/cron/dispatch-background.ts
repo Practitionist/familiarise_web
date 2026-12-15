@@ -19,7 +19,7 @@ export async function dispatchBackgroundJob(
   if (jobEnvironment() !== "production") {
     throw new BackgroundDispatchRefusedError(job);
   }
-  const secret = process.env.CRON_SECRET || process.env.VERCEL_CRON_SECRET;
+  const secret = process.env.CRON_SECRET;
   if (!secret) throw new Error("Stream worker authentication is unconfigured");
   const origin = z
     .string()
@@ -43,12 +43,17 @@ export async function dispatchBackgroundJob(
   if (job === "stream-sync" && options.dryRun)
     destination.searchParams.set("dry-run", "true");
   // The worker records who started it; the route trusts this only behind the bearer check.
-  const trigger = currentRun()?.triggeredBy;
+  const run = currentRun();
   const response = await fetch(destination, {
     method: "POST",
     headers: {
       authorization: `Bearer ${secret}`,
-      ...(trigger ? { "x-run-trigger": trigger } : {}),
+      ...(run?.trigger === "ADMIN" && run.triggeredByUserId
+        ? {
+            "x-run-trigger": "ADMIN",
+            "x-run-trigger-user": run.triggeredByUserId,
+          }
+        : {}),
     },
     redirect: "error",
     signal: AbortSignal.timeout(10_000),

@@ -11,9 +11,10 @@
  * — otherwise admins must DEACTIVATE via the admin-verify endpoint.
  */
 
+import { stageOrgDeactivatedNotices } from "@/lib/enterprise/org-deactivated-notice";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { Prisma } from "@prisma/client";
+import { Prisma, MeetingEndReason, type OrgRole } from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
 import {
   orgDetailsInclude,
@@ -33,11 +34,17 @@ import { numericStateCode } from "@/lib/compliance/state-codes";
 import { isHostOrgsEnabled } from "@/lib/enterprise/feature-flag";
 import { isStreamConfigured } from "@/lib/stream-client";
 import { streamLogger } from "@/lib/stream-logger";
-import type { MeetingEndReason } from "@/lib/meetings/end-reasons";
 import { endActiveStreamVideoCalls } from "@/lib/stream/channel-administration";
 import { MIN_ORG_RETENTION_DAYS } from "@/lib/stream/recording-retention";
+import {
+  REGISTERED_ADDRESS_INCOMPLETE,
+  REGISTERED_ADDRESS_NOT_INDIAN_SHAPE,
+  REGISTERED_ADDRESS_PATCH_FIELDS,
+  registeredAddressFitsCountry,
+  registeredAddressIsWhole,
+} from "@/schemas/registered-address";
 
-const ORG_DELETED_CALL_REASON: MeetingEndReason = "org_deleted";
+const ORG_DELETED_CALL_REASON = MeetingEndReason.ORG_DELETED;
 
 const SizeBucketSchema = z.enum([
   "SMALL_1_50",
@@ -65,8 +72,6 @@ const PatchBodySchema = z
     industry: z.string().max(120).nullable().optional(),
     website: z.string().url().nullable().optional(),
     sizeBucket: SizeBucketSchema.nullable().optional(),
-    logo: z.string().url().nullable().optional(),
-    bannerImage: z.string().url().nullable().optional(),
     primaryColor: z
       .string()
       .regex(/^#[0-9a-fA-F]{6}$/, "Hex colour required")
@@ -77,7 +82,7 @@ const PatchBodySchema = z
       .regex(/^#[0-9a-fA-F]{6}$/, "Hex colour required")
       .nullable()
       .optional(),
-    billingEmail: z.string().email().optional(),
+    billingEmail: z.string().email().max(320).optional(),
     supportContactEmail: z.string().email().nullable().optional(),
     escalationContactEmail: z.string().email().nullable().optional(),
     canSponsor: z.boolean().optional(),
@@ -102,14 +107,14 @@ const PatchBodySchema = z
       }),
     gstRegStatus: GstRegStatusSchema.optional(),
     gstStateCode: z.string().length(2).nullable().optional(),
+    ...REGISTERED_ADDRESS_PATCH_FIELDS,
     // MSME (MSMED Act) declaration — #1230. The payout deadline engine reads
-    // this satellite to compute the 15/45-day mustPayByDate on host-org
+    // this satellite to compute the 15/45-day mustPayByAt on host-org
     // payouts; until now nothing wrote it, so every org defaulted to NONE and
     // got 60-day terms where the statute mandates 15/45.
     msmeStatus: z.enum(["NONE", "MICRO", "SMALL", "MEDIUM"]).optional(),
     msmeWrittenAgreementOnFile: z.boolean().optional(),
     defaultCancellationPolicy: z.string().max(5000).nullable().optional(),
-    defaultRefundPolicy: z.string().max(5000).nullable().optional(),
     isPublic: z.boolean().optional(),
     // Owner-only via settings.ownerFields; null follows the platform schedule.
     streamRecordingRetentionDays: z
@@ -124,6 +129,8 @@ const PatchBodySchema = z
   .refine((v) => Object.keys(v).length > 0, {
     message: "PATCH body must contain at least one field",
   })
+  .refine(registeredAddressIsWhole, REGISTERED_ADDRESS_INCOMPLETE)
+  .refine(registeredAddressFitsCountry, REGISTERED_ADDRESS_NOT_INDIAN_SHAPE)
   // Capability flips gate the whole billing/payout subsystem — a stale tab must
   // get a 409, never last-write-wins. Other fields stay back-compatible.
   .refine(
@@ -171,11 +178,11 @@ export async function GET(
         : suspendedOrgDetails(org),
     membership: {
       role: access.member.role,
+      persona: access.member.persona,
       status: access.member.status,
       // Drives the Requests nav gate: delivery surfaces belong to whoever
-      // holds a consultant profile, which is not the same set as MemberRole
-      // EXPERT (an OWNER can also deliver).
-      consultantProfileId: access.member.consultantProfileId,
+      // holds an expert profile on this membership.
+      expertProfileId: access.member.expertProfileId,
     },
   });
 }
@@ -191,8 +198,6 @@ const MAINTAINER_FIELDS = new Set([
   "industry",
   "website",
   "sizeBucket",
-  "logo",
-  "bannerImage",
   "primaryColor",
   "secondaryColor",
   "supportContactEmail",
@@ -207,16 +212,13 @@ const CONTROL_FIELDS = new Set(["expectedVersion"]);
 type PatchBody = z.infer<typeof PatchBodySchema>;
 type TxClient = Tx;
 
-function checkFieldRbac(
-  role: Parameters<typeof hasOrgPermission>[0],
-  body: PatchBody,
-): NextResponse | null {
-  if (hasOrgPermission(role, "settings.ownerFields")) return null;
+function checkFieldRbac(role: OrgRole, body: PatchBody): NextResponse | null {
+  if (hasOrgPermission({ role }, "settings.ownerFields")) return null;
   const allowed = new Set<string>();
-  if (hasOrgPermission(role, "settings.manage")) {
+  if (hasOrgPermission({ role }, "settings.manage")) {
     MAINTAINER_FIELDS.forEach((f) => allowed.add(f));
   }
-  if (hasOrgPermission(role, "billing.manage")) {
+  if (hasOrgPermission({ role }, "billing.manage")) {
     BILLING_ADMIN_FIELDS.forEach((f) => allowed.add(f));
   }
   const touched = Object.keys(body).filter((k) => !CONTROL_FIELDS.has(k));
@@ -261,10 +263,10 @@ async function verifyCanDisableSponsor(
   tx: TxClient,
   orgId: string,
   bodyCanSponsor: boolean | undefined,
-  walletBalance: number,
+  walletBalancePaise: number,
 ): Promise<void> {
   if (bodyCanSponsor !== false) return;
-  if (walletBalance > 0) {
+  if (walletBalancePaise > 0) {
     throw Object.assign(
       new Error(
         "Cannot disable canSponsor while wallet has a non-zero balance",
@@ -304,10 +306,10 @@ async function verifyCanDisableHost(
 ): Promise<void> {
   if (bodyCanHost !== false) return;
   const [experts, pendingPayouts, unsettledEarnings] = await Promise.all([
-    tx.membership.count({
+    tx.orgMembership.count({
       where: {
         organizationId: orgId,
-        role: "EXPERT",
+        persona: "EXPERT",
         status: { in: ["ACTIVE", "PENDING"] },
       },
     }),
@@ -345,9 +347,12 @@ async function verifySlugAvailable(
     select: { id: true },
   });
   if (slugTaken && slugTaken.id !== orgId) {
-    throw Object.assign(new Error(`Slug "${nextSlug}" is already taken`), {
-      httpStatus: 409,
-    });
+    throw Object.assign(
+      new Error("That web address is already taken. Choose another one."),
+      {
+        httpStatus: 409,
+      },
+    );
   }
 }
 
@@ -355,8 +360,6 @@ function buildBrandingProfileUpsert(
   body: PatchBody,
 ): Prisma.OrganizationUpdateInput["brandingProfile"] | undefined {
   const hasBrandingField =
-    body.logo !== undefined ||
-    body.bannerImage !== undefined ||
     body.primaryColor !== undefined ||
     body.secondaryColor !== undefined ||
     body.description !== undefined ||
@@ -366,8 +369,6 @@ function buildBrandingProfileUpsert(
   if (!hasBrandingField) return undefined;
 
   const fields = {
-    ...(body.logo !== undefined && { logo: body.logo }),
-    ...(body.bannerImage !== undefined && { bannerImage: body.bannerImage }),
     ...(body.primaryColor !== undefined && { primaryColor: body.primaryColor }),
     ...(body.secondaryColor !== undefined && {
       secondaryColor: body.secondaryColor,
@@ -384,17 +385,28 @@ function buildTaxInfoUpsert(
   body: PatchBody,
   gstStateCode: string | null | undefined,
 ): Prisma.OrganizationUpdateInput["taxInfo"] | undefined {
+  const hasAddress = body.registeredAddressLine1 !== undefined;
   const hasTaxField =
     body.gstin !== undefined ||
     body.pan !== undefined ||
     body.gstRegStatus !== undefined ||
-    gstStateCode !== undefined;
+    gstStateCode !== undefined ||
+    hasAddress;
   if (!hasTaxField) return undefined;
 
   const baseFields = {
     ...(body.gstin !== undefined && { gstin: body.gstin }),
     ...(body.gstRegStatus !== undefined && { gstRegStatus: body.gstRegStatus }),
     ...(gstStateCode !== undefined && { gstStateCode }),
+    // The schema refine guarantees the whole address arrives together; a part it may omit is cleared.
+    ...(hasAddress && {
+      registeredAddressLine1: body.registeredAddressLine1,
+      registeredAddressLine2: body.registeredAddressLine2 ?? null,
+      registeredCity: body.registeredCity,
+      registeredRegion: body.registeredRegion ?? null,
+      registeredPostalCode: body.registeredPostalCode ?? null,
+      registeredCountryCode: body.registeredCountryCode,
+    }),
   };
   const encryptedPan = body.pan
     ? (() => {
@@ -454,9 +466,6 @@ function buildScalarOrganizationFields(
   }
   if (d.defaultCancellationPolicy !== undefined) {
     data.defaultCancellationPolicy = d.defaultCancellationPolicy;
-  }
-  if (d.defaultRefundPolicy !== undefined) {
-    data.defaultRefundPolicy = d.defaultRefundPolicy;
   }
   if (d.isPublic !== undefined) data.isPublic = d.isPublic;
   if (d.streamRecordingRetentionDays !== undefined) {
@@ -550,7 +559,6 @@ export async function PATCH(
       body.requiresPO !== undefined ||
       body.paymentTermsDays !== undefined ||
       body.defaultCancellationPolicy !== undefined ||
-      body.defaultRefundPolicy !== undefined ||
       body.isPublic !== undefined ||
       body.msmeStatus !== undefined ||
       body.msmeWrittenAgreementOnFile !== undefined ||
@@ -571,7 +579,7 @@ export async function PATCH(
     return NextResponse.json(
       {
         error:
-          "Host-capable orgs are gated by ENABLE_HOST_ORGS. Contact ops to flip the flag for your tenant.",
+          "Hosting sessions isn't available for your organisation yet. Please contact support to switch it on.",
         code: "HOST_ORGS_GATED",
       },
       { status: 400 },
@@ -611,7 +619,7 @@ export async function PATCH(
   // Field-level gate: settings.ownerFields passes everything; otherwise every
   // touched field must be inside the caller's remit. 403 names the offending
   // fields so the dashboard can explain instead of a silent failure.
-  const rbacError = hasOrgPermission(access.member.role, "settings.ownerFields")
+  const rbacError = hasOrgPermission(access.member, "settings.ownerFields")
     ? null
     : checkFieldRbac(access.member.role, body);
   if (rbacError) return rbacError;
@@ -632,7 +640,9 @@ export async function PATCH(
           const current = await tx.organization.findUnique({
             where: { id: orgId },
             include: {
-              billingAccount: { select: { id: true, walletBalance: true } },
+              billingAccount: {
+                select: { id: true, walletBalancePaise: true },
+              },
             },
           });
           previousSlug = current?.slug;
@@ -664,7 +674,7 @@ export async function PATCH(
             tx,
             orgId,
             body.canSponsor,
-            current.billingAccount?.walletBalance ?? 0,
+            current.billingAccount?.walletBalancePaise ?? 0,
           );
           await verifyCanDisableHost(tx, orgId, body.canHost);
           await verifySlugAvailable(tx, orgId, body.slug, current.slug);
@@ -677,11 +687,14 @@ export async function PATCH(
           await tx.orgAuditLog.create({
             data: {
               organizationId: orgId,
-              actorMembershipId: access.member.id,
+              actorOrgMembershipId: access.member.id,
               category: "SETTINGS",
               action: AUDIT_ACTIONS.SETTINGS.SETTINGS_CHANGED,
               description: "Organization record updated",
-              details: { patch: body },
+              // The trail names the field; a tax id is stored only encrypted.
+              details: {
+                patch: body.pan ? { ...body, pan: "[changed]" } : body,
+              },
             },
           });
 
@@ -694,7 +707,7 @@ export async function PATCH(
             await tx.orgAuditLog.create({
               data: {
                 organizationId: orgId,
-                actorMembershipId: access.member.id,
+                actorOrgMembershipId: access.member.id,
                 category: "SYSTEM",
                 action: AUDIT_ACTIONS.SYSTEM.STREAM_RETENTION_CHANGED,
                 description: "Recording retention window changed",
@@ -733,7 +746,7 @@ async function assertNoLiveOrgObligations(
     where: { id: orgId },
     select: {
       deletedAt: true,
-      billingAccount: { select: { walletBalance: true } },
+      billingAccount: { select: { walletBalancePaise: true } },
       _count: {
         select: {
           contracts: { where: { status: { in: ["DRAFT", "ACTIVE"] } } },
@@ -803,7 +816,7 @@ async function assertNoLiveOrgObligations(
       `${current._count.earnings} unsettled earning(s)`,
     current._count.payouts > 0 &&
       `${current._count.payouts} in-flight payout(s)`,
-    (current.billingAccount?.walletBalance ?? 0) !== 0 &&
+    (current.billingAccount?.walletBalancePaise ?? 0) !== 0 &&
       "a non-zero wallet balance",
     unbilledAccruals > 0 && `${unbilledAccruals} unbilled invoice accrual(s)`,
     openOverages > 0 && `${openOverages} unsettled overage charge(s)`,
@@ -838,13 +851,28 @@ async function hasSettledFinancialHistory(
       billingAccountId: true,
     },
   });
+  // A payment tagged with the organisation keeps it (Restrict on all three keys).
+  const tagged = await tx.payment.count({
+    where: { OR: [{ organizationId: orgId }, { hostOrganizationId: orgId }] },
+  });
   return (
     history._count.contracts +
       history._count.invoices +
       history._count.purchaseOrders +
       history._count.earnings +
-      history._count.payouts >
+      history._count.payouts +
+      tagged >
       0 || history.billingAccountId !== null
+  );
+}
+
+/** An owned digital product keeps the row: its owner CHECK and its buyers' entitlements need the organisation. */
+async function ownsDigitalProducts(
+  tx: TxClient,
+  orgId: string,
+): Promise<boolean> {
+  return (
+    (await tx.digitalProduct.count({ where: { organizationId: orgId } })) > 0
   );
 }
 
@@ -871,10 +899,13 @@ export async function DELETE(
           // makes the org soft-delete (DEACTIVATED + deletedAt + contact-PII
           // scrub) — the Restrict FKs on earnings/payouts make a hard delete
           // impossible at the DB level anyway. Only a money-untouched shell
-          // may hard-delete.
+          // that owns no digital product may hard-delete.
           await assertNoLiveOrgObligations(tx, orgId);
 
-          if (!(await hasSettledFinancialHistory(tx, orgId))) {
+          if (
+            !(await hasSettledFinancialHistory(tx, orgId)) &&
+            !(await ownsDigitalProducts(tx, orgId))
+          ) {
             const strandedCalls = tx.meeting?.findMany
               ? await tx.meeting.findMany({
                   where: { organizationId: orgId, endedAt: null },
@@ -888,6 +919,8 @@ export async function DELETE(
             // #2006 — Restrict FKs on OrgAuditLog, OrganizationPayoutAccount,
             // and RateCard protect settled history; on a money-untouched shell
             // org, clear any onboarding/setup rows before the hard delete.
+            // The audit-log guard trigger refuses recent rows unless this transaction opens the flag.
+            await tx.$executeRaw`SELECT set_config('familiarise.org_audit_purge', 'on', true)`;
             if (typeof tx.orgAuditLog?.deleteMany === "function") {
               await tx.orgAuditLog.deleteMany({
                 where: { organizationId: orgId },
@@ -924,23 +957,32 @@ export async function DELETE(
             data: {
               deletedAt: new Date(),
               billingEmail: null,
-              billingContactName: null,
-              billingContactEmail: null,
-              billingContactPhone: null,
-              supportContactName: null,
               supportContactEmail: null,
               escalationContactEmail: null,
             },
             audit: {
               organizationId: orgId,
-              actorMembershipId: access.member.id,
+              actorOrgMembershipId: access.member.id,
               category: "SETTINGS",
               action: AUDIT_ACTIONS.SETTINGS.ORG_SOFT_DELETED,
               description:
                 "Organization soft-deleted (financial history retained)",
             },
           });
-          return { kind: "soft" as const };
+          const org = await tx.organization.findUniqueOrThrow({
+            where: { id: orgId },
+            select: { name: true, slug: true },
+          });
+          await stageOrgDeactivatedNotices(tx, {
+            organizationId: orgId,
+            orgName: org.name,
+            actorUserId: access.member.userId,
+            actorName:
+              access.session.user.name ??
+              access.session.user.email ??
+              "An owner",
+          });
+          return { kind: "soft" as const, slug: org.slug };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       ),
@@ -950,6 +992,8 @@ export async function DELETE(
       await settleHardDeleteStreamTeardown(outcome);
       return new NextResponse(null, { status: 204 });
     }
+    // A DEACTIVATED organisation sells nothing: drop its page and its products from the public caches.
+    purgeOrgSurfaces(outcome.slug);
     return NextResponse.json({ softDeleted: true }, { status: 200 });
   } catch (err) {
     if (err instanceof Error && "httpStatus" in err) {

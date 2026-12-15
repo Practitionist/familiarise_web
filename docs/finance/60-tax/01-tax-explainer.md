@@ -3,18 +3,18 @@ title: Tax on the platform, in plain language
 type: explanation
 audience: founders, product and support staff, and engineers new to Indian tax on a marketplace
 status: live
-last-reviewed: 2026-10-23
+last-reviewed: 2026-11-09
 ---
 
 # Tax on the platform, in plain language
 
-Three different taxes touch a booking on Familiarise. They are charged on different money, at different moments, by different parts of the code. This page explains what each one is and what the platform does about it, without assuming any tax background. The pages that follow state the exact rules as the code implements them: [GST invoices and credit notes](02-gst-invoices-and-credit-notes.md), [TDS rules and returns](03-tds-rules-and-returns.md), and [MSME, statutory exports and the calendar](04-msme-statutory-exports-and-calendar.md).
+Three different taxes touch a booking on Familiarise. They are charged on different money, at different moments, by different parts of the code. This page explains what each one is and what the platform does about it, without assuming any tax background. The pages that follow state the exact rules as the code implements them: [GST invoices and credit notes](02-gst-invoices-and-credit-notes.md), [TDS rules and returns](03-tds-rules-and-returns.md), [MSME, statutory exports and the calendar](04-msme-statutory-exports-and-calendar.md), and [GST registration and the tax regime](05-gst-registration-and-tax-regime.md).
 
 ## A booking, followed through
 
-Priya books a one-hour consultation with Hannah, priced at ₹1,000, on Monday 2026-10-12 at 10:00 IST.
+Priya books a one-hour consultation with Hannah, priced at ₹1,000, on Monday 2026-10-12 at 10:00 IST, after the platform has registered for GST.
 
-1. **Priya pays ₹1,180.** That is the ₹1,000 price plus GST at 18 percent, ₹180 (118,000 paise in total). The ₹180 is not the platform's money. It is collected for the government.
+1. **Priya pays ₹1,180.** That is the ₹1,000 price plus GST at 18 percent, ₹180 (118,000 paise in total). The ₹180 is not the platform's money. It is collected for the government. Before the platform registers, Priya pays ₹1,000 and no GST at all (see "Registered or not" below).
 2. **The platform keeps a fee.** At a 20 percent marketplace fee, ₹200 of the ₹1,000 is the platform's revenue and ₹800 is Hannah's earning.
 3. **A week later Hannah is paid.** Before sending her ₹800, the platform may withhold a small amount of income tax on her behalf and pay it to the government. For this session that amount is either nothing or ₹1, depending on how much Hannah has already earned this year.
 
@@ -24,11 +24,15 @@ The first of those is GST, the second is revenue, and the third is TDS.
 
 GST is a tax on the sale of a service. The buyer pays it, and the seller collects it and passes it to the government. On Familiarise the platform is treated as the seller of the session to the learner, the principal supplier, so the platform issues the invoice, charges the 18 percent and prepares the data for the returns that its accountant files. The expert is the platform's supplier for the underlying work. This is the platform's chosen model and is recorded in ADR 26 (`docs/enterprise/70-design-decisions/26-gst-principal-model.md`).
 
-What the code does about GST:
+### Registered or not
+
+The platform charges GST only once it is registered. Registration is compulsory once its turnover in a financial year passes ₹20 lakh (CGST section 22), and a business that is not registered may not collect any amount as tax (section 32). Because the platform is the principal supplier, that turnover is the full value of every sale, not only its fee. One setting decides the regime: while `PLATFORM_GSTIN` is unset the platform charges 0 percent, gives a receipt rather than a tax invoice, and refuses organisation-funded billing; once a valid GSTIN is set it charges 18 percent and issues tax invoices. Each payment remembers the regime it was sold under, so an order taken before registration never gets a tax invoice later. An alarm fires at ₹15 lakh of turnover so that registration, which takes about seven working days, is done before ₹20 lakh. [GST registration and the tax regime](05-gst-registration-and-tax-regime.md) has the details and the switch-over runbook.
+
+What the code does about GST once registered:
 
 - It charges 18 percent on the discounted price at checkout. The default SAC code is 999293 (commercial training and coaching), which every tax invoice carries; the checkout tax result names 999294 for webinars and classes, but that code is not written onto a document.
 - It splits the tax into the right parts. If the buyer's state is the platform's own state, the 18 percent is two halves, 9 percent for the central government (CGST) and 9 percent for the state (SGST). If the buyer is in another state, it is 18 percent IGST. If the buyer's state is not known, a personal buyer is treated as in the platform's own state.
-- It issues a numbered tax invoice for each personal payment, and a credit note when part or all of it is refunded. The invoice needs the platform's own GSTIN to be configured; without it no invoice is issued, and the booking is not affected.
+- It issues a numbered tax invoice for each personal payment, and a credit note when part or all of it is refunded. How referral credits and member-paid overage should appear on those documents is an open question for the accountant ([open GST questions](06-open-gst-questions-for-the-accountant.md)). The invoice needs the platform's own GSTIN to be configured; without it no invoice is issued, and the booking is not affected.
 - It produces one file per month of every invoice and credit note, which the accountant uses for the monthly GST return.
 
 ## TDS: tax withheld from the expert
@@ -49,7 +53,9 @@ TCS is the mirror image of TDS: tax collected from a buyer. A different TCS exis
 
 ## Money that crosses the border
 
-The platform settles only in rupees, to Indian bank accounts. A buyer abroad pays by international card in rupees. For GST, a sale to a buyer outside India is zero-rated (no GST) only when the platform holds a valid Letter of Undertaking (LUT) for the financial year. Without one the sale is taxed at 18 percent IGST, which is the safe default. On the payout side, an expert who is not an Indian resident cannot be paid at all, because the withholding rules for a non-resident (section 195) are not implemented.
+The platform settles only in rupees, to Indian bank accounts. The platform launches in India, so every consumer is taxed as a buyer in India, even one who pays with an international card. Only an organisation billed outside India can be an export: its invoice and its overage surcharge are zero-rated (no GST) when the platform holds a valid Letter of Undertaking (LUT) for the financial year, and taxed at 18 percent IGST without one, which is the safe default. On the payout side, an expert who is not an Indian resident cannot be paid at all, because the withholding rules for a non-resident (section 195) are not implemented.
+
+The owner's decision is in the [launch in India record](../../decisions/2026-12-11-launch-in-india-in-rupees.md).
 
 ## A deadline unrelated to tax rates: MSME
 
@@ -57,13 +63,14 @@ If the platform pays a micro or small enterprise late, the platform cannot deduc
 
 ## Where each piece lives
 
-| Tax                  | What it is applied to         | When                              | Code                                             |
-| -------------------- | ----------------------------- | --------------------------------- | ------------------------------------------------ |
-| GST                  | The buyer's payment           | Checkout, then invoice            | `lib/payments/tax/`, `lib/compliance/gst.ts`     |
-| TDS                  | The expert's or org's payout  | When the payout is sent           | `lib/payments/payouts/consultant-tds.ts`         |
-| MSME deadline        | The payout                    | When the payout is created        | `lib/compliance/msme.ts`                         |
-| Monthly GST register | Every invoice and credit note | The 2nd of each month             | `jobs/compliance/gst-outward-register-export.ts` |
-| Quarterly TDS draft  | The quarter's TDS records     | The 5th after each quarter closes | `jobs/compliance/tds-26q-draft-export.ts`        |
+| Tax                    | What it is applied to         | When                                         | Code                                             |
+| ---------------------- | ----------------------------- | -------------------------------------------- | ------------------------------------------------ |
+| GST                    | The buyer's payment           | Checkout, then invoice                       | `lib/payments/tax/`, `lib/compliance/gst.ts`     |
+| GST registration alarm | The financial year's sales    | Daily, in the ops digest, while unregistered | `lib/compliance/gst-turnover.ts`                 |
+| TDS                    | The expert's or org's payout  | When the payout is sent                      | `lib/payments/payouts/consultant-tds.ts`         |
+| MSME deadline          | The payout                    | When the payout is created                   | `lib/compliance/msme.ts`                         |
+| Monthly GST register   | Every invoice and credit note | The 2nd of each month                        | `jobs/compliance/gst-outward-register-export.ts` |
+| Quarterly TDS draft    | The quarter's TDS records     | The 5th after each quarter closes            | `jobs/compliance/tds-26q-draft-export.ts`        |
 
 ## Where in code
 
@@ -75,8 +82,10 @@ If the platform pays a micro or small enterprise late, the platform cannot deduc
 
 - [How payouts work](../40-payouts/01-how-payouts-work.md)
 - [Money map](../00-overview/01-money-map.md)
+- [Open GST questions for the accountant](06-open-gst-questions-for-the-accountant.md)
 
 ## Deprecated & Superseded Approaches
 
 - **The facilitator framing with GST TCS.** Older tax notes describe the platform as a facilitator that collects 0.5 percent TCS and files a monthly GSTR-8. The principal-supplier decision replaced that, and no TCS code exists. Do not build a GSTR-8 builder.
 - **"Consultant TDS is 10 percent above ₹50,000."** That is section 194J and was how earlier documents described consultant tax. The platform withholds under 194-O.
+- **"Every domestic order carries 18 percent GST."** Checkout used to charge 18 percent whether or not the platform was registered. It now charges GST only while `PLATFORM_GSTIN` holds a valid GSTIN.

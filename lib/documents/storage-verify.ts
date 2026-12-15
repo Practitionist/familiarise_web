@@ -198,6 +198,32 @@ async function readHeaderBytes(signedUrl: string): Promise<Uint8Array | null> {
   }
 }
 
+/** A stored object's size and first 4 KiB, read by range; never downloads the rest. */
+export async function readStoredObjectHead(
+  bucket: string,
+  storagePath: string,
+): Promise<
+  | { ok: true; size: number; head: Uint8Array }
+  | { ok: false; code: StorageObjectProblem }
+> {
+  if (!supabaseAdmin) return { ok: false, code: "STORAGE_UNAVAILABLE" };
+  const bucketApi = supabaseAdmin.storage.from(bucket);
+  const { data: info, error: infoError } = await bucketApi.info(storagePath);
+  if (infoError || !info) return { ok: false, code: storageProblem(infoError) };
+  const size = Number(info.size ?? info.metadata?.size ?? 0);
+
+  const { data: signedData, error: signErr } = await bucketApi.createSignedUrl(
+    storagePath,
+    60,
+  );
+  if (signErr || !signedData?.signedUrl) {
+    return { ok: false, code: storageProblem(signErr) };
+  }
+  const head = await readHeaderBytes(signedData.signedUrl);
+  if (!head) return { ok: false, code: "STORAGE_UNAVAILABLE" };
+  return { ok: true, size: Number.isFinite(size) ? size : 0, head };
+}
+
 /**
  * Verifies a direct-uploaded object by metadata and a 4 KB magic-byte read,
  * without buffering it; deletes the object on any violation.

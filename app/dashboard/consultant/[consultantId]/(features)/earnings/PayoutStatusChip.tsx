@@ -50,8 +50,8 @@ export function PayoutStatusChip({
   const { data: session } = useSession();
   // The route is session-derived; the server seed covers inspecting staff.
   const isOwner =
-    (session?.user as { consultantProfileId?: string } | undefined)
-      ?.consultantProfileId === consultantId;
+    (session?.user as { expertProfileId?: string } | undefined)
+      ?.expertProfileId === consultantId;
   const { data } = useQuery({
     queryKey: payoutSetupQueryKey(consultantId),
     queryFn: fetchPayoutSetup,

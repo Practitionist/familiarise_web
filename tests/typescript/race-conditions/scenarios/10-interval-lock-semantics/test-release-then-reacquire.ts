@@ -94,12 +94,12 @@ async function runTest() {
   const reacquisitions = [
     await attemptIntervalLock({
       userId: "same-interval-rebooking",
-      consultantProfileId: consultantId,
+      expertProfileId: consultantId,
       interval,
     }),
     await attemptIntervalLock({
       userId: "overlapping-interval-rebooking",
-      consultantProfileId: consultantId,
+      expertProfileId: consultantId,
       interval: overlapping,
     }),
   ];

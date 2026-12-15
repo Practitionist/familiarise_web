@@ -61,7 +61,7 @@ const tx = {
 };
 const db = {
   ...tx,
-  membership: { findFirst: jest.fn() },
+  orgMembership: { findFirst: jest.fn() },
   $transaction: async (fn: (t: unknown) => unknown) => fn(tx),
 };
 jest.mock("../../lib/prisma", () => ({
@@ -126,10 +126,10 @@ describe("stampProviderProven", () => {
   };
 
   it("stamps the first OWNER login once (CAS on provenAt null)", async () => {
-    db.membership.findFirst.mockResolvedValue({ id: "m_1" });
+    db.orgMembership.findFirst.mockResolvedValue({ id: "m_1" });
 
     await expect(stampProviderProven(input)).resolves.toBe(true);
-    expect(db.membership.findFirst).toHaveBeenCalledWith({
+    expect(db.orgMembership.findFirst).toHaveBeenCalledWith({
       where: {
         userId: "u_1",
         organizationId: "org_1",
@@ -150,7 +150,7 @@ describe("stampProviderProven", () => {
   });
 
   it("ignores a non-owner login", async () => {
-    db.membership.findFirst.mockResolvedValue(null);
+    db.orgMembership.findFirst.mockResolvedValue(null);
 
     await expect(stampProviderProven(input)).resolves.toBe(false);
     expect(tx.ssoProvider.updateMany).not.toHaveBeenCalled();

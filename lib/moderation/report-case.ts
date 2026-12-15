@@ -7,7 +7,10 @@
 import type { Prisma, ModerationReportType } from "@prisma/client";
 
 import prisma, { type Tx } from "@/lib/prisma";
-import { liveParticipant } from "@/lib/booking/participants";
+import {
+  liveParticipant,
+  NOT_COLLABORATOR_ROW,
+} from "@/lib/booking/participants";
 import { resolveCanonicalMeetingChannel } from "@/lib/meetings/mirror-room-chat";
 import { reportReasonLabel } from "@/lib/labels/report-reasons";
 import { formatReportReference } from "@/lib/moderation/report-reference";
@@ -50,23 +53,27 @@ export function bookingPartyWhere(
   const presenter = {
     status: "ACCEPTED" as const,
     tier: "PRESENTER" as const,
-    consultantProfile: owns,
+    expertProfile: owns,
   };
   return {
     OR: [
-      { participants: { some: liveParticipant(userId) } },
       {
-        payment: {
+        participants: {
+          some: { ...liveParticipant(userId), ...NOT_COLLABORATOR_ROW },
+        },
+      },
+      {
+        payments: {
           some: { userId, ...CAPTURED_PAYMENT_WHERE },
         },
       },
-      { consultation: { consultationPlan: { consultantProfile: owns } } },
-      { subscription: { subscriptionPlan: { consultantProfile: owns } } },
+      { consultation: { consultationPlan: { expertProfile: owns } } },
+      { mentorship: { mentorshipPlan: { expertProfile: owns } } },
       {
         webinar: {
           webinarPlan: {
             OR: [
-              { consultantProfile: owns },
+              { expertProfile: owns },
               { collaborators: { some: presenter } },
             ],
           },
@@ -76,13 +83,13 @@ export function bookingPartyWhere(
         class: {
           classPlan: {
             OR: [
-              { consultantProfile: owns },
+              { expertProfile: owns },
               { collaborators: { some: presenter } },
             ],
           },
         },
       },
-      { trial: { consultantProfile: owns } },
+      { trial: { expertProfile: owns } },
     ],
   };
 }
@@ -104,17 +111,17 @@ const CHANNEL_SELECT = {
       consultationPlan: {
         select: {
           organizationId: true,
-          consultantProfile: { select: { userId: true } },
+          expertProfile: { select: { userId: true } },
         },
       },
     },
   },
-  subscription: {
+  mentorship: {
     select: {
-      subscriptionPlan: {
+      mentorshipPlan: {
         select: {
           organizationId: true,
-          consultantProfile: { select: { userId: true } },
+          expertProfile: { select: { userId: true } },
         },
       },
     },
@@ -357,25 +364,25 @@ const CANDIDATE_SELECT = {
         select: {
           title: true,
           organizationId: true,
-          consultantProfile: { select: { userId: true } },
+          expertProfile: { select: { userId: true } },
         },
       },
     },
   },
-  subscription: {
+  mentorship: {
     select: {
-      subscriptionPlan: {
+      mentorshipPlan: {
         select: {
           title: true,
           organizationId: true,
-          consultantProfile: { select: { userId: true } },
+          expertProfile: { select: { userId: true } },
         },
       },
     },
   },
   webinar: { select: { id: true, webinarPlan: { select: { title: true } } } },
   class: { select: { id: true, classPlan: { select: { title: true } } } },
-  trial: { select: { subscriptionPlan: { select: { title: true } } } },
+  trial: { select: { mentorshipPlan: { select: { title: true } } } },
   occurrences: {
     where: { deletedAt: null },
     orderBy: { startsAt: "asc" },
@@ -391,10 +398,10 @@ type CandidateRow = Prisma.AppointmentGetPayload<{
 function candidateTitle(row: CandidateRow): string | null {
   return (
     row.consultation?.consultationPlan?.title ??
-    row.subscription?.subscriptionPlan?.title ??
+    row.mentorship?.mentorshipPlan?.title ??
     row.webinar?.webinarPlan?.title ??
     row.class?.classPlan?.title ??
-    row.trial?.subscriptionPlan?.title ??
+    row.trial?.mentorshipPlan?.title ??
     null
   );
 }

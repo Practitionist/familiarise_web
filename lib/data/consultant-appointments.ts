@@ -22,17 +22,32 @@
  * stay Dates.
  */
 
+import { isStaffNonParty, publicRequester } from "@/lib/booking/list-selects";
 import prisma from "@/lib/prisma";
-import { liveParticipant } from "@/lib/booking/participants";
+import {
+  liveParticipant,
+  NOT_COLLABORATOR_ROW,
+} from "@/lib/booking/participants";
+import { planCollaboratorScalars } from "@/lib/api/plans/consultant-projection";
+import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
 import { AppointmentsType, AppointmentStatus, Prisma } from "@prisma/client";
 import { toPlain } from "@/lib/data/serialize";
-import { exactKeysetBand } from "@/lib/db/exact-keyset";
+import {
+  withPlanCurrency,
+  withSettlementCurrency,
+} from "@/lib/payments/settlement-currency";
+import {
+  markParked,
+  PARKED_SESSIONS_COUNT,
+  parkedSessionIds,
+} from "@/lib/booking/awaiting-decision";
 import {
   bookingAnomalies,
   scheduleAnomalyReport,
 } from "@/lib/appointments/report-anomalies";
-import type { TAppointment } from "@/types/appointment";
+import type { TAppointmentWithSeats } from "@/types/appointment";
 import type { Scope } from "@/lib/api/scope/parse";
+import { expiredEdgeInclude } from "@/lib/appointments/list-status-facts";
 import { scopeToPlanHostWhere, scopeToWhereOrgId } from "@/lib/api/scope/parse";
 import {
   CONSULTANT_APPOINTMENTS_PAGE,
@@ -45,8 +60,8 @@ import {
 
 export interface GetConsultantAppointmentsArgs {
   type?: AppointmentsType;
-  consultantProfileId?: string | null;
-  consulteeProfileId?: string | null;
+  expertProfileId?: string | null;
+  learnerProfileId?: string | null;
   userId?: string | null;
   statuses?: {
     consultation?: string;
@@ -60,7 +75,7 @@ export interface GetConsultantAppointmentsArgs {
     webinarId?: string | null;
     classId?: string | null;
     consultationId?: string | null;
-    subscriptionId?: string | null;
+    mentorshipId?: string | null;
   };
   /// #674 org scope resolved upstream (`resolveOrgScope`). Required: this
   /// read spans every tenant when unfiltered, so the caller has to say which
@@ -100,18 +115,15 @@ const pastRowWhere = (now: Date): Prisma.AppointmentWhereInput => ({
 
 const NEWEST_FIRST = [{ createdAt: "desc" as const }, { id: "desc" as const }];
 
-/** Rows after the cursor row, newest-created first, at the column's microseconds. */
-async function olderThan(
+/** Rows after the cursor row in `(createdAt, id)` order, newest-created first. */
+const olderThan = (
   cursor: AppointmentsCursor,
-): Promise<Prisma.AppointmentWhereInput> {
-  const band = await exactKeysetBand("Appointment", "desc", {
-    id: cursor.id,
-    at: cursor.createdAt,
-  });
-  return {
-    OR: [{ createdAt: { lt: band.boundary } }, { id: { in: band.ids } }],
-  };
-}
+): Prisma.AppointmentWhereInput => ({
+  OR: [
+    { createdAt: { lt: cursor.createdAt } },
+    { createdAt: cursor.createdAt, id: { lt: cursor.id } },
+  ],
+});
 
 /**
  * Read the appointment list (sorted by first slot start time). Returns the
@@ -128,7 +140,37 @@ async function olderThan(
  * the roster itself is not fetched here (#1554 — it lives on
  * AppointmentParticipant and no list consumer reads it).
  */
-export type ConsultantListAppointment = TAppointment;
+export type ConsultantListAppointment = TAppointmentWithSeats;
+
+/** STAFF read the learner of a booking they are not a party to in the public shape. */
+export function withPublicRequesterForStaff(
+  row: ConsultantListAppointment,
+  viewer: {
+    role?: string | null;
+    learnerProfileId?: string | null;
+    expertProfileId?: string | null;
+  },
+) {
+  const request = row.consultation ?? row.mentorship;
+  const hostProfileId =
+    row.consultation?.consultationPlan.expertProfile.id ??
+    row.mentorship?.mentorshipPlan.expertProfile.id;
+  const isParty =
+    (!!request && request.requestedBy.id === viewer.learnerProfileId) ||
+    (!!hostProfileId && hostProfileId === viewer.expertProfileId);
+  if (!isStaffNonParty(viewer.role, isParty)) return row;
+  return {
+    ...row,
+    consultation: row.consultation && {
+      ...row.consultation,
+      requestedBy: publicRequester(row.consultation.requestedBy),
+    },
+    mentorship: row.mentorship && {
+      ...row.mentorship,
+      requestedBy: publicRequester(row.mentorship.requestedBy),
+    },
+  };
+}
 
 export async function getConsultantAppointments(
   args: GetConsultantAppointmentsArgs,
@@ -141,8 +183,8 @@ export async function readConsultantAppointmentsPage(
 ): Promise<ConsultantAppointmentsPage> {
   const {
     type,
-    consultantProfileId,
-    consulteeProfileId,
+    expertProfileId: consultantProfileId,
+    learnerProfileId,
     userId,
     statuses,
     startDate,
@@ -165,7 +207,7 @@ export async function readConsultantAppointmentsPage(
     eventIds?.webinarId ||
     eventIds?.classId ||
     eventIds?.consultationId ||
-    eventIds?.subscriptionId,
+    eventIds?.mentorshipId,
   );
   // Every list read is bounded unless a date range or an event id already
   // narrows it. Unscheduled rows are live: they still need a decision.
@@ -203,17 +245,23 @@ export async function readConsultantAppointmentsPage(
       OR: [
         {
           consultation: {
-            consultationPlan: { consultantProfileId, ...planHost },
+            consultationPlan: {
+              expertProfileId: consultantProfileId,
+              ...planHost,
+            },
           },
         },
         {
-          subscription: {
-            subscriptionPlan: { consultantProfileId, ...planHost },
+          mentorship: {
+            mentorshipPlan: {
+              expertProfileId: consultantProfileId,
+              ...planHost,
+            },
           },
         },
         {
           webinar: {
-            webinarPlan: { consultantProfileId, ...planHost },
+            webinarPlan: { expertProfileId: consultantProfileId, ...planHost },
           },
         },
         {
@@ -223,7 +271,7 @@ export async function readConsultantAppointmentsPage(
               ...planHost,
               collaborators: {
                 some: {
-                  consultantProfileId,
+                  expertProfileId: consultantProfileId,
                   status: "ACCEPTED",
                 },
               },
@@ -232,7 +280,7 @@ export async function readConsultantAppointmentsPage(
         },
         {
           class: {
-            classPlan: { consultantProfileId, ...planHost },
+            classPlan: { expertProfileId: consultantProfileId, ...planHost },
           },
         },
         {
@@ -242,7 +290,7 @@ export async function readConsultantAppointmentsPage(
               ...planHost,
               collaborators: {
                 some: {
-                  consultantProfileId,
+                  expertProfileId: consultantProfileId,
                   status: "ACCEPTED",
                 },
               },
@@ -253,22 +301,26 @@ export async function readConsultantAppointmentsPage(
     });
   }
 
-  if (consulteeProfileId) {
+  if (learnerProfileId) {
     userFilterClauses.push({
       OR: [
         {
           consultation: {
-            requestedBy: { id: consulteeProfileId },
+            requestedBy: { id: learnerProfileId },
           },
         },
         {
-          subscription: {
-            requestedBy: { id: consulteeProfileId },
+          mentorship: {
+            requestedBy: { id: learnerProfileId },
           },
         },
         {
           participants: {
-            some: { ...liveParticipant(), user: { consulteeProfileId } },
+            some: {
+              ...liveParticipant(),
+              ...NOT_COLLABORATOR_ROW,
+              user: { learnerProfile: { id: learnerProfileId } },
+            },
           },
         },
       ],
@@ -277,7 +329,9 @@ export async function readConsultantAppointmentsPage(
 
   if (userId) {
     userFilterClauses.push({
-      participants: { some: liveParticipant(userId) },
+      participants: {
+        some: { ...liveParticipant(userId), ...NOT_COLLABORATOR_ROW },
+      },
     });
   }
 
@@ -299,8 +353,8 @@ export async function readConsultantAppointmentsPage(
   if (eventIds?.consultationId) {
     whereClause.consultation = { id: eventIds.consultationId };
   }
-  if (eventIds?.subscriptionId) {
-    whereClause.subscription = { id: eventIds.subscriptionId };
+  if (eventIds?.mentorshipId) {
+    whereClause.mentorship = { id: eventIds.mentorshipId };
   }
 
   // FIX #551: Apply status filters that were previously parsed but never used.
@@ -315,17 +369,21 @@ export async function readConsultantAppointmentsPage(
   }
   if (statuses?.subscription) {
     statusFilters.push({
-      subscription: { status: statuses.subscription as AppointmentStatus },
+      mentorship: { status: statuses.subscription as AppointmentStatus },
     });
   }
   if (statuses?.webinar) {
     statusFilters.push({
-      webinar: { status: statuses.webinar as Prisma.EnumWebinarStatusFilter },
+      webinar: {
+        status: statuses.webinar as Prisma.EnumScheduledEventStatusFilter,
+      },
     });
   }
   if (statuses?.class) {
     statusFilters.push({
-      class: { status: statuses.class as Prisma.EnumClassStatusFilter },
+      class: {
+        status: statuses.class as Prisma.EnumScheduledEventStatusFilter,
+      },
     });
   }
   if (statusFilters.length > 0) {
@@ -348,7 +406,37 @@ export async function readConsultantAppointmentsPage(
   // Host and co-host rows render name and image only, so no email is selected.
   const hostUserSelect = { id: true, name: true, image: true } as const;
 
+  // A co-host as a list row shows them: who and in what role. The share and
+  // the invitation stay between the experts.
+  const collaborators = {
+    where: { status: "ACCEPTED" as const },
+    select: {
+      ...planCollaboratorScalars,
+      expertProfileId: true,
+      expertProfile: {
+        select: { id: true, userId: true, user: { select: hostUserSelect } },
+      },
+    },
+  };
+
+  // A webinar or class has one payment per buyer: such a row carries only the
+  // payments of the buyer this read is filtered to, never another attendee's.
+  const groupEventPayer: Prisma.PaymentWhereInput[] = [
+    ...(userId ? [{ userId }] : []),
+    ...(learnerProfileId
+      ? [{ user: { learnerProfile: { id: learnerProfileId } } }]
+      : []),
+  ];
+
   const include = {
+    // Live buyer seats gate the host's Timings action on a webinar or class.
+    _count: {
+      select: {
+        participants: { where: { ...liveParticipant(), role: "LEARNER" } },
+        // A session parked for ops: the row reads "Waiting on a decision".
+        ...PARKED_SESSIONS_COUNT,
+      },
+    },
     occurrences: {
       where: { deletedAt: null },
       orderBy: { startsAt: "asc" },
@@ -358,11 +446,52 @@ export async function readConsultantAppointmentsPage(
         },
       },
     },
+    // Why an EXPIRED booking ended, read as its booking page reads it.
+    statusHistory: expiredEdgeInclude,
+    // The open move, so a booking being rescheduled reads "Being moved" here too.
+    rescheduleRequests: {
+      where: { status: { in: RESCHEDULE_OPEN_STATUSES } },
+      orderBy: { createdAt: "desc" },
+      take: 1,
+      select: {
+        id: true,
+        status: true,
+        reason: true,
+        expiresAt: true,
+        originStatus: true,
+        initiatorRole: true,
+        initiatedById: true,
+        proposedTimes: {
+          orderBy: { startsAt: "asc" },
+          take: 1,
+          select: { startsAt: true, endsAt: true },
+        },
+      },
+    },
+    // The newest payment rows, so a pay-first hold reads its own pay window.
+    payments: {
+      where: {
+        deletedAt: null,
+        OR: [
+          { appointment: { appointmentType: { notIn: ["WEBINAR", "CLASS"] } } },
+          ...groupEventPayer,
+        ],
+      },
+      orderBy: { createdAt: "desc" },
+      take: 3,
+      select: {
+        id: true,
+        paymentStatus: true,
+        expiresAt: true,
+        amountPaise: true,
+        createdAt: true,
+      },
+    },
     consultation: {
       include: {
         consultationPlan: {
           include: {
-            consultantProfile: {
+            expertProfile: {
               select: {
                 id: true,
                 userId: true,
@@ -378,12 +507,12 @@ export async function readConsultantAppointmentsPage(
         },
       },
     },
-    subscription: {
+    mentorship: {
       select: {
         id: true,
-        subscriptionPlan: {
+        mentorshipPlan: {
           include: {
-            consultantProfile: {
+            expertProfile: {
               select: {
                 id: true,
                 userId: true,
@@ -413,31 +542,14 @@ export async function readConsultantAppointmentsPage(
       include: {
         webinarPlan: {
           include: {
-            consultantProfile: {
+            expertProfile: {
               select: {
                 id: true,
                 userId: true,
                 user: { select: hostUserSelect },
               },
             },
-            collaborators: {
-              where: { status: "ACCEPTED" },
-              include: {
-                consultantProfile: {
-                  select: {
-                    id: true,
-                    userId: true,
-                    user: {
-                      select: {
-                        id: true,
-                        name: true,
-                        image: true,
-                      },
-                    },
-                  },
-                },
-              },
-            },
+            collaborators,
           },
         },
       },
@@ -446,31 +558,14 @@ export async function readConsultantAppointmentsPage(
       include: {
         classPlan: {
           include: {
-            consultantProfile: {
+            expertProfile: {
               select: {
                 id: true,
                 userId: true,
                 user: { select: hostUserSelect },
               },
             },
-            collaborators: {
-              where: { status: "ACCEPTED" },
-              include: {
-                consultantProfile: {
-                  select: {
-                    id: true,
-                    userId: true,
-                    user: {
-                      select: {
-                        id: true,
-                        name: true,
-                        image: true,
-                      },
-                    },
-                  },
-                },
-              },
-            },
+            collaborators,
           },
         },
       },
@@ -494,7 +589,7 @@ export async function readConsultantAppointmentsPage(
         AND: [
           whereClause,
           pastRowWhere(now),
-          ...(cursor ? [await olderThan(cursor)] : []),
+          ...(cursor ? [olderThan(cursor)] : []),
         ],
       },
       { take },
@@ -534,7 +629,18 @@ export async function readConsultantAppointmentsPage(
 
   // Sort appointments by slot start time
   // Include appointments with 0 slots (push them to the end)
-  const sorted = appointments.sort((a, b) => {
+  // A second read only for rows with a parked session, so each session can say so.
+  const parkedIds = await parkedSessionIds(
+    prisma,
+    appointments.filter((row) => row._count.occurrences > 0).map((r) => r.id),
+  );
+  const stamped = appointments.map((row) => ({
+    ...withPlanCurrency(row),
+    parkedSessions: row._count.occurrences,
+    occurrences: row.occurrences.map((o) => markParked(o, parkedIds)),
+    payments: row.payments.map(withSettlementCurrency),
+  }));
+  const sorted = stamped.sort((a, b) => {
     const aTime = a.occurrences?.[0]?.startsAt;
     const bTime = b.occurrences?.[0]?.startsAt;
 

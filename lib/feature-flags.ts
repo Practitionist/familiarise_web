@@ -3,7 +3,7 @@
  * Read from process.env at module load time; changing a flag requires a redeploy.
  */
 
-/** Hosting organizations (3-way revenue split, `canHost`, `MemberRole.EXPERT`). */
+/** Hosting organizations (3-way revenue split, `canHost`, the EXPERT membership persona). */
 export const ENABLE_HOST_ORGS = process.env.ENABLE_HOST_ORGS === "true";
 
 /** Live payout disbursement gate (#776 §B). */

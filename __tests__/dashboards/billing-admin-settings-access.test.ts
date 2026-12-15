@@ -29,13 +29,17 @@ const ORG_PATCH = "app/api/organizations/[orgId]/route.ts";
 
 describe("the matrix already drew this line", () => {
   it("BILLING_ADMIN holds billing.manage but not settings.manage", () => {
-    expect(hasOrgPermission("BILLING_ADMIN", "billing.manage")).toBe(true);
-    expect(hasOrgPermission("BILLING_ADMIN", "settings.manage")).toBe(false);
+    expect(hasOrgPermission({ role: "BILLING_ADMIN" }, "billing.manage")).toBe(
+      true,
+    );
+    expect(hasOrgPermission({ role: "BILLING_ADMIN" }, "settings.manage")).toBe(
+      false,
+    );
   });
 
   it("OWNER holds both, so nothing they could do before is taken away", () => {
-    expect(hasOrgPermission("OWNER", "billing.manage")).toBe(true);
-    expect(hasOrgPermission("OWNER", "settings.manage")).toBe(true);
+    expect(hasOrgPermission({ role: "OWNER" }, "billing.manage")).toBe(true);
+    expect(hasOrgPermission({ role: "OWNER" }, "settings.manage")).toBe(true);
   });
 
   it.each(["MAINTAINER", "MANAGER", "SUPPORT", "EXPERT", "LEARNER"])(

@@ -1,39 +1,30 @@
 import * as Sentry from "@sentry/nextjs";
-import prisma from "@/lib/prisma";
+import prisma, { type Tx } from "@/lib/prisma";
 import { getUserDetails } from "@/lib/data/user-details";
 import { NextRequest, NextResponse } from "next/server";
 import { Gender } from "@prisma/client";
+import { DateOfBirthSchema, UNDER_AGE_MESSAGE } from "@/lib/compliance/age";
 
 import { getSession } from "@/lib/auth-server";
 import { requireApiAuth } from "@/lib/auth-helpers";
-import { revokeAllUserSessions } from "@/lib/auth/session-revoke";
-import {
-  detachSessionAccessLogs,
-  stampSessionEnds,
-  type EndedSessions,
-} from "@/lib/auth/session-access-log";
 import { persistProfessionalBackground } from "@/utils/onboarding-server";
+import { deleteRemovedCertificateFiles } from "@/lib/profiles/certificate-file";
 import {
-  derivePseudonym,
-  eraseStreamPrincipalFootprint,
+  erasureBookingBlock,
+  ErasureBlockedByBookingsError,
   hasMoneyInFlight,
   moneyInFlightForUser,
   scrubUser,
   soleOwnerOrganizationsForUser,
+  type ErasureBookingBlock,
 } from "@/lib/compliance/erasure/scrub-user";
-import { checkActiveAppointments } from "@/app/api/user/consultants/utils/consultant-appointments";
-import { deleteSubscriber } from "@/lib/novu/subscriber";
-import { removeCollaboratorStanding } from "@/lib/collaborators/standing";
-import { revokeCollaboratorAccess } from "@/lib/collaborators/service";
-import { notifyCollaboratorWithdrawn } from "@/lib/novu/service";
-import { goHref } from "@/lib/dashboard/go";
-import { getAppUrl } from "@/lib/url";
-import { EMAIL_BUDGET_MS } from "@/lib/email";
-import { sendCollaboratorWithdrawnEmail } from "@/lib/email/senders/collaborators";
-import { scheduleAfter } from "@/lib/api/after-safe";
+import { isUnerasedUser } from "@/lib/compliance/erasure/live-owner";
+import { selfServiceErasureState } from "@/lib/compliance/erasure/request-completion";
 import { requireFreshSession } from "@/lib/auth/step-up";
-import { supportRetainedHistoryCount } from "@/lib/support/erasure";
+import { recordOpsAction } from "@/lib/backoffice/ops-action-log";
 import { purgeExpertSurfaces } from "@/lib/data/public-cache";
+import { readJsonBody } from "@/lib/api/parse";
+import { optionalE164PhoneSchema } from "@/schemas/phone";
 /**
  * Convert empty strings to undefined so Prisma skips the field update.
  * For enum fields, also validates against the allowed values.
@@ -54,6 +45,45 @@ function parseEnumOrUndefined<T extends Record<string, string>>(
   }
   return undefined;
 }
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** The owner edits their own profile; an ADMIN edits another's only on a fresh session. */
+async function authorizeProfileEdit(id: string) {
+  const auth = await requireApiAuth({ expectUser: true });
+  if (auth.error) return { error: auth.error };
+  const { session } = auth;
+  if (session.user.id !== id && session.user.role !== "ADMIN") {
+    return {
+      error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
+    };
+  }
+  const adminEdit = session.user.id !== id;
+  const stale = adminEdit ? requireFreshSession(session) : null;
+  if (stale) return { error: stale };
+  return { error: null, session, adminEdit };
+}
+
+/** An admin's edit of another user's profile writes one operator audit row. */
+function recordAdminProfileEdit(
+  tx: Tx,
+  actorUserId: string,
+  targetUserId: string,
+  change: { action: string; fields: string[] },
+) {
+  return recordOpsAction(tx, {
+    actorUserId,
+    actorRole: "ADMIN",
+    surface: "users.moderate",
+    action: change.action,
+    targetKind: "User",
+    targetId: targetUserId,
+    reason: "Admin edit of another user's profile",
+    after: { fields: change.fields },
+  });
+}
+
 export async function GET(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
@@ -99,24 +129,22 @@ export async function PUT(
   try {
     const { id } = await params;
 
-    const auth = await requireApiAuth({ expectUser: true });
+    const auth = await authorizeProfileEdit(id);
     if (auth.error) return auth.error;
-    const { session } = auth;
-    if (session.user.id !== id && session.user.role !== "ADMIN") {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const { session, adminEdit } = auth;
 
     // Never `role` or `email`, whatever the body says. A self-edit that set
     // role made any consultee an ADMIN, and an email rewrite skips
     // verification (an account-takeover primitive). Operator roles change on
     // the Team page; onboarding sets the role in its completion transaction.
-    const body = await req.json();
+    const read = await readJsonBody(req);
+    if (read.error) return read.error;
+    const body = read.body;
     const {
       name,
       image,
       phone,
       address,
-      onboardingCompleted,
       currentTimezone,
       // New user fields
       dateOfBirth,
@@ -135,44 +163,79 @@ export async function PUT(
       );
     }
 
-    const updatedUser = await prisma.user.update({
-      where: { id: id },
-      data: {
-        name: emptyToUndefined(name),
-        image: emptyToUndefined(image),
-        phone: emptyToUndefined(phone),
-        address: emptyToUndefined(address),
-        onboardingCompleted,
-        timezone: emptyToUndefined(currentTimezone),
-        dateOfBirth: dateOfBirth ? new Date(dateOfBirth) : undefined,
-        gender: parseEnumOrUndefined(gender, Gender),
-        city: emptyToUndefined(city),
-        country: emptyToUndefined(country),
-        linkedinUrl: emptyToUndefined(linkedinUrl),
-        bio: emptyToUndefined(bio),
-      },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        image: true,
-        phone: true,
-        address: true,
-        onboardingCompleted: true,
-        role: true,
-        timezone: true,
-        // New fields
-        dateOfBirth: true,
-        gender: true,
-        city: true,
-        country: true,
-        linkedinUrl: true,
-        bio: true,
-      },
-    });
+    // The 18+ rule applies to every write of a date of birth.
+    const parsedDateOfBirth = dateOfBirth
+      ? DateOfBirthSchema.safeParse(dateOfBirth)
+      : null;
+    if (parsedDateOfBirth && !parsedDateOfBirth.success) {
+      return NextResponse.json(
+        {
+          error:
+            parsedDateOfBirth.error.issues[0]?.message ?? UNDER_AGE_MESSAGE,
+          code: "VALIDATION",
+          field: "dateOfBirth",
+        },
+        { status: 400 },
+      );
+    }
+
+    const parsedPhone = optionalE164PhoneSchema.safeParse(phone);
+    if (!parsedPhone.success) {
+      return NextResponse.json(
+        {
+          error: parsedPhone.error.issues[0]?.message ?? "Invalid phone number",
+          code: "VALIDATION",
+          field: "phone",
+        },
+        { status: 400 },
+      );
+    }
+
+    const data = {
+      name: emptyToUndefined(name),
+      image: emptyToUndefined(image),
+      phone: parsedPhone.data,
+      address: emptyToUndefined(address),
+      timezone: emptyToUndefined(currentTimezone),
+      dateOfBirth: parsedDateOfBirth?.data,
+      gender: parseEnumOrUndefined(gender, Gender),
+      city: emptyToUndefined(city),
+      country: emptyToUndefined(country),
+      linkedinUrl: emptyToUndefined(linkedinUrl),
+      bio: emptyToUndefined(bio),
+    };
+    const select = {
+      id: true,
+      name: true,
+      email: true,
+      image: true,
+      phone: true,
+      address: true,
+      onboardingCompleted: true,
+      role: true,
+      timezone: true,
+      dateOfBirth: true,
+      gender: true,
+      city: true,
+      country: true,
+      linkedinUrl: true,
+      bio: true,
+    } as const;
+    // Onboarding completes only through its own transaction, never a self-edit.
+    const updatedUser = adminEdit
+      ? await prisma.$transaction(async (tx) => {
+          await recordAdminProfileEdit(tx, session.user.id, id, {
+            action: "user.profile.update",
+            fields: Object.entries(data)
+              .filter(([, value]) => value !== undefined)
+              .map(([key]) => key),
+          });
+          return tx.user.update({ where: { id }, data, select });
+        })
+      : await prisma.user.update({ where: { id }, data, select });
 
     if (name !== undefined || image !== undefined) {
-      const expert = await prisma.consultantProfile.findUnique({
+      const expert = await prisma.expertProfile.findUnique({
         where: { userId: id },
         select: { id: true },
       });
@@ -200,18 +263,26 @@ export async function PATCH(
   try {
     const { id } = await params;
 
-    const auth = await requireApiAuth({ expectUser: true });
+    const auth = await authorizeProfileEdit(id);
     if (auth.error) return auth.error;
-    const { session } = auth;
-    if (session.user.id !== id && session.user.role !== "ADMIN") {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const { session, adminEdit } = auth;
 
-    const body = await req.json();
+    const read = await readJsonBody(req);
+    if (read.error) return read.error;
+    const body = read.body;
 
-    await prisma.$transaction(async (tx) => {
-      await persistProfessionalBackground(id, undefined, body, tx);
-    });
+    const { removedCertificateFiles } = await prisma.$transaction(
+      async (tx) => {
+        if (adminEdit) {
+          await recordAdminProfileEdit(tx, session.user.id, id, {
+            action: "user.background.update",
+            fields: isPlainObject(body) ? Object.keys(body) : [],
+          });
+        }
+        return persistProfessionalBackground(id, undefined, body, tx);
+      },
+    );
+    await deleteRemovedCertificateFiles(removedCertificateFiles);
 
     return NextResponse.json({ success: true }, { status: 200 });
   } catch (error) {
@@ -227,299 +298,94 @@ export async function PATCH(
   }
 }
 
-async function checkConsulteeActiveBookingsBlock(
-  consulteeProfileId: string,
-): Promise<NextResponse | null> {
-  const activeBookingStatuses = [
-    "PENDING",
-    "APPROVED",
-    "APPROVED_PENDING_PAYMENT",
-    "SCHEDULED",
-  ] as const;
-  const [activeConsultations, activeSubscriptions, activeTrials] =
-    await Promise.all([
-      prisma.consultation.count({
-        where: {
-          requestedById: consulteeProfileId,
-          status: { in: [...activeBookingStatuses] },
-        },
-      }),
-      prisma.subscription.count({
-        where: {
-          requestedById: consulteeProfileId,
-          status: { in: [...activeBookingStatuses] },
-        },
-      }),
-      prisma.trial.count({
-        where: {
-          consulteeProfileId,
-          status: { in: ["SCHEDULED", "AWAITING_PAYMENT"] },
-        },
-      }),
-    ]);
-  const totalActiveBookings =
-    activeConsultations + activeSubscriptions + activeTrials;
-  if (totalActiveBookings === 0) return null;
-
+/** The 409 a user who still hosts or holds a live booking gets. */
+function bookingBlockResponse(block: ErasureBookingBlock): NextResponse {
+  if (block.kind === "hosted") {
+    const { hosted } = block;
+    return NextResponse.json(
+      {
+        error: `Cannot delete account while you have active or upcoming appointments (${hosted.details ?? `${hosted.total} active`}). Please complete or cancel them first.`,
+        code: "ERASURE_BLOCKED_ACTIVE_APPOINTMENTS",
+        breakdown: hosted.breakdown,
+      },
+      { status: 409 },
+    );
+  }
+  // A seat checkout cannot be cancelled or left: it ends when it is paid or its window passes.
+  const seatOrderNote =
+    block.held.openSeatOrders > 0
+      ? " A class or webinar seat you started paying for is still awaiting payment: complete the payment, or wait for it to lapse, then try again."
+      : "";
   return NextResponse.json(
     {
-      error:
-        "Cannot delete account while you have active or upcoming consultations, subscriptions, or trials. Please complete or cancel your active bookings first.",
+      error: `Cannot delete account while you have active or upcoming consultations, subscriptions, trials, or class and webinar seats. Please complete, cancel or leave them first.${seatOrderNote}`,
       code: "ERASURE_BLOCKED_ACTIVE_BOOKINGS",
-      counts: {
-        activeConsultations,
-        activeSubscriptions,
-        activeTrials,
-      },
+      counts: block.held,
     },
     { status: 409 },
   );
 }
 
-async function evaluateUserDeletionEligibility(id: string): Promise<{
-  blockerResponse: NextResponse | null;
-  hasRetainedHistory: boolean;
-}> {
-  const [
-    soleOwnedOrgs,
-    inFlight,
-    paymentCount,
-    referralCreditCount,
-    seatCount,
-    programAssignmentCount,
-    erasureRequestCount,
-    profile,
-    consulteeProfile,
-    supportHistoryCount,
-  ] = await Promise.all([
+/** The refusal the account's money, organisations or bookings call for; null when it can be deleted. */
+async function deletionBlocker(id: string): Promise<NextResponse | null> {
+  const [soleOwnedOrgs, inFlight] = await Promise.all([
     soleOwnerOrganizationsForUser(prisma, id),
     moneyInFlightForUser(prisma, id),
-    prisma.payment.count({ where: { userId: id } }),
-    prisma.referralCredit.count({ where: { userId: id } }),
-    prisma.appointmentParticipant.count({ where: { userId: id } }),
-    typeof prisma.programAssignment?.count === "function"
-      ? prisma.programAssignment.count({
-          where: { membership: { userId: id } },
-        })
-      : Promise.resolve(0),
-    typeof prisma.erasureRequest?.count === "function"
-      ? prisma.erasureRequest.count({ where: { userId: id } })
-      : Promise.resolve(0),
-    prisma.consultantProfile.findFirst({
-      where: { userId: id },
-      select: {
-        id: true,
-        _count: {
-          select: {
-            earnings: true,
-            organizationEarnings: true,
-            payouts: true,
-            tdsRecords: true,
-          },
-        },
-      },
-    }),
-    prisma.consulteeProfile.findFirst({
-      where: { userId: id },
-      select: { id: true },
-    }),
-    supportRetainedHistoryCount(prisma, id),
   ]);
 
   if (hasMoneyInFlight(inFlight)) {
-    return {
-      blockerResponse: NextResponse.json(
-        {
-          error:
-            "Cannot delete account while payouts, unsettled earnings, open payment disputes, or unpaid sole-owner organization invoices are in flight. Please wait for settlement or resolve them first.",
-          code: "ERASURE_BLOCKED_MONEY_IN_FLIGHT",
-          counts: inFlight,
-        },
-        { status: 409 },
-      ),
-      hasRetainedHistory: false,
-    };
+    return NextResponse.json(
+      {
+        error:
+          "Cannot delete account while payouts, unsettled earnings, open payment disputes, or unpaid sole-owner organization invoices are in flight. Please wait for settlement or resolve them first.",
+        code: "ERASURE_BLOCKED_MONEY_IN_FLIGHT",
+        counts: inFlight,
+      },
+      { status: 409 },
+    );
   }
 
   if (soleOwnedOrgs.length > 0) {
-    return {
-      blockerResponse: NextResponse.json(
-        {
-          error:
-            "Cannot delete account while you are the sole active owner of an organization. Transfer ownership or deactivate the organization first.",
-          code: "ERASURE_BLOCKED_SOLE_ORG_OWNER",
-          organizations: soleOwnedOrgs,
-        },
-        { status: 409 },
-      ),
-      hasRetainedHistory: false,
-    };
-  }
-
-  if (profile?.id) {
-    const activeAppointments = await checkActiveAppointments(profile.id);
-    if (activeAppointments.hasActive) {
-      return {
-        blockerResponse: NextResponse.json(
-          {
-            error: `Cannot delete account while you have active or upcoming appointments (${activeAppointments.details ?? `${activeAppointments.total} active`}). Please complete or cancel them first.`,
-            code: "ERASURE_BLOCKED_ACTIVE_APPOINTMENTS",
-            breakdown: activeAppointments.breakdown,
-          },
-          { status: 409 },
-        ),
-        hasRetainedHistory: false,
-      };
-    }
-  }
-
-  if (consulteeProfile?.id) {
-    const bookingBlocker = await checkConsulteeActiveBookingsBlock(
-      consulteeProfile.id,
-    );
-    if (bookingBlocker) {
-      return { blockerResponse: bookingBlocker, hasRetainedHistory: false };
-    }
-  }
-
-  const consultantMoneyCount = profile
-    ? profile._count.earnings +
-      (profile._count.organizationEarnings ?? 0) +
-      profile._count.payouts +
-      profile._count.tdsRecords
-    : 0;
-  return {
-    blockerResponse: null,
-    hasRetainedHistory:
-      paymentCount +
-        referralCreditCount +
-        seatCount +
-        programAssignmentCount +
-        erasureRequestCount +
-        consultantMoneyCount +
-        supportHistoryCount >
-      0,
-  };
-}
-
-async function tryEraseStreamFootprint(id: string): Promise<boolean> {
-  try {
-    await eraseStreamPrincipalFootprint(id);
-    return true;
-  } catch (streamError) {
-    Sentry.captureException(
-      streamError instanceof Error
-        ? streamError
-        : new Error(String(streamError)),
-      { tags: { subsystem: "stream", op: "user.delete" } },
-    );
-    return false;
-  }
-}
-
-async function executeRetainedUserScrub(id: string): Promise<NextResponse> {
-  const activeRequest = prisma.erasureRequest?.findFirst
-    ? await prisma.erasureRequest.findFirst({
-        where: { userId: id, status: { in: ["PENDING", "IN_PROGRESS"] } },
-        select: { id: true },
-      })
-    : null;
-  const scrubResult = await scrubUser(prisma, id);
-  const streamErased = activeRequest?.id
-    ? !scrubResult.vendorFailures.some((f) => f.startsWith("stream:"))
-    : await tryEraseStreamFootprint(id);
-  const novuErased = await deleteSubscriber(id);
-  return NextResponse.json({
-    message:
-      "Account erased (PII scrubbed; financial history retained per statutory retention)",
-    softDeleted: true,
-    novuCleanup: novuErased ? "done" : "pending",
-    streamCleanup: streamErased ? "done" : "pending",
-  });
-}
-
-async function executeUserHardDeleteOrFallbackScrub(
-  id: string,
-): Promise<NextResponse> {
-  const streamErased = await tryEraseStreamFootprint(id);
-  if (!streamErased) {
-    await scrubUser(prisma, id);
-    const novuErased = await deleteSubscriber(id);
-    return NextResponse.json({
-      message:
-        "Account erased (PII scrubbed; Stream cleanup pending retry before permanent removal)",
-      softDeleted: true,
-      novuCleanup: novuErased ? "done" : "pending",
-      streamCleanup: "pending",
-    });
-  }
-
-  const subjectPseudonymousId = derivePseudonym(id);
-  const now = new Date();
-  const auditRetainedUntil = new Date(now);
-  auditRetainedUntil.setUTCFullYear(auditRetainedUntil.getUTCFullYear() + 7);
-  let endedSessions: EndedSessions[] = [];
-  const removedCollaborations = await prisma.$transaction(async (tx) => {
-    const removed = await removeCollaboratorStanding(tx, id);
-    await tx.consentArtifact.updateMany({
-      where: { userId: id },
-      data: {
-        userId: null,
-        subjectPseudonymousId,
-        withdrawnAt: now,
-        auditRetainedUntil,
+    return NextResponse.json(
+      {
+        error:
+          "Cannot delete account while you are the sole active owner of an organization. Transfer ownership or deactivate the organization first.",
+        code: "ERASURE_BLOCKED_SOLE_ORG_OWNER",
+        organizations: soleOwnedOrgs,
       },
-    });
-    endedSessions = (await revokeAllUserSessions(tx, id)).ended;
-    // The user row goes first: a concurrent end stamp then waits on it and links nothing.
-    await tx.user.delete({ where: { id } });
-    await detachSessionAccessLogs(tx, id);
-    return removed;
-  });
-  // After commit, so a failed access-log write never fails the deletion.
-  await stampSessionEnds(endedSessions, { forgetUser: true });
-
-  for (const c of removedCollaborations) {
-    await revokeCollaboratorAccess(c.planType, c.planId, id, { notify: false });
-    if (c.hostUserId) {
-      const hostUserId = c.hostUserId;
-      const planTitle = c.planTitle ?? "Untitled offering";
-      const collaboratorName = c.collaboratorName ?? "A collaborator";
-      const dashboardUrl = `${getAppUrl()}${goHref("expert", "collaborations")}`;
-      scheduleAfter(async () => {
-        await notifyCollaboratorWithdrawn(hostUserId, {
-          collaboratorName,
-          planTitle,
-          planType: c.planType,
-          dashboardUrl,
-        }).catch((e) => Sentry.captureException(e));
-        await sendCollaboratorWithdrawnEmail(
-          {
-            recipientUserId: hostUserId,
-            actorName: collaboratorName,
-            collaboratorName,
-            planTitle,
-            planType: c.planType,
-            role: c.role ?? "CO_HOST",
-            revenueShareBps: c.revenueShareBps,
-            collaboratorId:
-              c.collaboratorId ?? `${c.planType}-${c.planId}-${id}`,
-          },
-          EMAIL_BUDGET_MS.REQUEST,
-        ).catch((e) => Sentry.captureException(e));
-      }, "user.delete.collaborator-withdrawn");
-    }
+      { status: 409 },
+    );
   }
 
-  const novuErased = await deleteSubscriber(id);
+  const block = await erasureBookingBlock(prisma, id);
+  return block ? bookingBlockResponse(block) : null;
+}
 
+/**
+ * Erases the account in place and records the rest as an erasure request, which the vendor sweep
+ * finishes: it retries every step and, when no record must be kept, removes the account row last.
+ */
+async function eraseOwnAccount(id: string): Promise<NextResponse> {
+  try {
+    await scrubUser(prisma, id, { selfService: true });
+  } catch (error) {
+    // Once the scrub has committed the account is gone, and the sweep owns what is left.
+    if (await isUnerasedUser(id)) throw error;
+    Sentry.captureException(error, {
+      tags: { subsystem: "compliance", op: "user.delete" },
+    });
+  }
+  const { status, pending } = await selfServiceErasureState(prisma, id);
   return NextResponse.json(
     {
-      message: "User deleted successfully",
-      novuCleanup: novuErased ? "done" : "pending",
-      streamCleanup: "done",
+      message:
+        pending.length > 0
+          ? `Your account is closed and your personal details are erased. We are still removing ${pending.join("; ")}. You don't need to do anything more.`
+          : "Your account is closed and your personal details are erased.",
+      status,
+      pending,
     },
-    { status: 200 },
+    { status: status === "COMPLETED" ? 200 : 202 },
   );
 }
 
@@ -545,18 +411,15 @@ export async function DELETE(
       return NextResponse.json({ error: "User not found" }, { status: 404 });
     }
 
-    const { blockerResponse, hasRetainedHistory } =
-      await evaluateUserDeletionEligibility(id);
-    if (blockerResponse) {
-      return blockerResponse;
-    }
+    const blocker = await deletionBlocker(id);
+    if (blocker) return blocker;
 
-    if (hasRetainedHistory) {
-      return await executeRetainedUserScrub(id);
-    }
-
-    return await executeUserHardDeleteOrFallbackScrub(id);
+    return await eraseOwnAccount(id);
   } catch (error) {
+    // A booking landed after the checks above: the scrub rolled back whole.
+    if (error instanceof ErasureBlockedByBookingsError) {
+      return bookingBlockResponse(error.block);
+    }
     console.error("Error deleting user:", error);
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),

@@ -113,7 +113,7 @@ export async function DELETE(
 
 /**
  * Records the buyer's GST state on their open pay-link order before it is
- * paid. Asked only while the order is PENDING, domestic and has no state.
+ * paid. Asked only while the order is PENDING and has no state.
  */
 export async function PATCH(
   req: NextRequest,
@@ -136,10 +136,9 @@ export async function PATCH(
       userId: true,
       deletedAt: true,
       paymentStatus: true,
-      buyerCountry: true,
       consumerStateCode: true,
       user: {
-        select: { consulteeProfile: { select: { billingStateCode: true } } },
+        select: { learnerProfile: { select: { billingStateCode: true } } },
       },
     },
   });
@@ -175,9 +174,9 @@ export async function PATCH(
     });
     if (
       written.count === 1 &&
-      consumerStateCode !== payment.user.consulteeProfile?.billingStateCode
+      consumerStateCode !== payment.user.learnerProfile?.billingStateCode
     ) {
-      await tx.consulteeProfile.updateMany({
+      await tx.learnerProfile.updateMany({
         where: { userId },
         data: { billingStateCode: consumerStateCode },
       });

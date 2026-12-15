@@ -4,7 +4,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { requireApiAuth } from "@/lib/auth-helpers";
-import { isOperatorRole } from "@/lib/auth/operator-session-policy";
+import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import prisma from "@/lib/prisma";
 import { applyRateLimit, reauthLimiter } from "@/lib/rate-limit";
 import { sendSecurityEventEmail } from "@/lib/auth/security-email";
@@ -55,7 +55,7 @@ export async function POST(req: NextRequest) {
     return refuse(409, "NO_PASSWORD", "Sign in again to continue.");
   }
 
-  const operator = isOperatorRole(user.role);
+  const operator = isBackofficeRole(user.role);
   if (operator && !totpCode) {
     return refuse(
       400,

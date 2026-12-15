@@ -109,7 +109,7 @@ When multiple users try to book the same consultation slot simultaneously, you n
 └─────────────────────────┘     └─────────────────────────┘
 
 ┌─────────────────────────┐     ┌─────────────────────────┐
-│ 3. SUBSCRIPTION         │     │ 4. EVENT CHECKOUT       │
+│ 3. MENTORSHIP         │     │ 4. EVENT CHECKOUT       │
 │    APPROVAL LOCK        │     │    LOCK                 │
 │                         │     │                         │
 │ Key Pattern:            │     │ Key Pattern:            │

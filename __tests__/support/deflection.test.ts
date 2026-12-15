@@ -21,13 +21,13 @@ jest.mock("../../lib/prisma", () => ({
       create: jest.fn(),
       groupBy: jest.fn(),
       findMany: jest.fn(),
-      updateMany: jest.fn(),
     },
     supportCase: { findMany: jest.fn() },
   },
 }));
 
 import prisma from "@/lib/prisma";
+import { METRICS_COHORT_CAP } from "@/lib/backoffice/support-metrics-schema";
 import { deflectionSince, recordFlowOutcome } from "@/lib/support/deflection";
 
 const mockPrisma = prisma as unknown as {
@@ -35,7 +35,6 @@ const mockPrisma = prisma as unknown as {
     create: jest.Mock;
     groupBy: jest.Mock;
     findMany: jest.Mock;
-    updateMany: jest.Mock;
   };
   supportCase: { findMany: jest.Mock };
 };
@@ -124,7 +123,72 @@ describe("reading the rate", () => {
       resolvedUsers: 0,
       recontactedUsers: 0,
       recontactRate7d: null,
+      capped: false,
     });
+  });
+
+  it("reads the rows one at a time, oldest first, each with a row cap", async () => {
+    const at = (hour: number) => new Date(Date.UTC(2026, 3, 10, hour));
+    const reads = { inFlight: 0, peak: 0 };
+    const slow = <T>(rows: T[]) =>
+      async function read(): Promise<T[]> {
+        reads.inFlight += 1;
+        reads.peak = Math.max(reads.peak, reads.inFlight);
+        await new Promise((resolve) => setImmediate(resolve));
+        reads.inFlight -= 1;
+        return rows;
+      };
+    mockPrisma.supportFlowOutcome.groupBy.mockResolvedValue([
+      { outcome: "RESOLVED", _count: { _all: 2 } },
+    ]);
+    mockPrisma.supportFlowOutcome.findMany
+      .mockImplementationOnce(
+        slow([
+          { id: "o1", userId: "u1", createdAt: at(1) },
+          { id: "o2", userId: "u2", createdAt: at(2) },
+        ]),
+      )
+      .mockImplementationOnce(
+        slow([{ id: "o3", userId: "u1", createdAt: at(5) }]),
+      );
+    mockPrisma.supportCase.findMany.mockImplementation(slow([]));
+
+    const s = await deflectionSince(new Date(0));
+    expect(s).toMatchObject({
+      resolvedUsers: 2,
+      recontactedUsers: 1,
+      capped: false,
+    });
+    expect(reads.peak).toBe(1);
+    const bounded = {
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: METRICS_COHORT_CAP + 1,
+    };
+    for (const [args] of [
+      ...mockPrisma.supportFlowOutcome.findMany.mock.calls,
+      ...mockPrisma.supportCase.findMany.mock.calls,
+    ]) {
+      expect(args).toMatchObject(bounded);
+    }
+    expect(mockPrisma.supportFlowOutcome.findMany).toHaveBeenCalledTimes(2);
+    expect(mockPrisma.supportCase.findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("says so when more help flows were settled than one read takes, and counts the earliest", async () => {
+    mockPrisma.supportFlowOutcome.groupBy.mockResolvedValue([
+      { outcome: "RESOLVED", _count: { _all: METRICS_COHORT_CAP + 1 } },
+    ]);
+    const rows = Array.from({ length: METRICS_COHORT_CAP + 1 }, (_, i) => ({
+      id: `o${i}`,
+      userId: `u${i}`,
+      createdAt: new Date(i * 1000),
+    }));
+    mockPrisma.supportFlowOutcome.findMany
+      .mockResolvedValueOnce(rows)
+      .mockResolvedValueOnce([]);
+    const s = await deflectionSince(new Date(0));
+    expect(s.capped).toBe(true);
+    expect(s.resolvedUsers).toBe(METRICS_COHORT_CAP);
   });
 
   it("reports null, not zero, on an empty window", async () => {

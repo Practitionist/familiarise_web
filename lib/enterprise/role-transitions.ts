@@ -1,31 +1,18 @@
 /**
- * Per-org MemberRole transition policy.
+ * Per-org persona transition policy.
  *
- * The product rule is that LEARNER and EXPERT are disjoint roles:
- * a member cannot flip between consuming services and delivering
- * them within the same Membership. They should be removed and
- * re-invited under the new role, which forces a fresh Membership
- * row with the right profile FKs (ConsulteeProfile vs
- * ConsultantProfile) and a clean audit entry.
- *
- * The other role rules (operator roles switch freely, a LEARNER or
- * EXPERT with history here must be removed and re-invited, OWNER-only
- * roles, the last OWNER) live in `lib/enterprise/membership-guards.ts`,
- * which calls this for the blocked pairs. That guard is shared by the
- * members PATCH route and bulk import (#1846).
+ * A member cannot switch between EXPERT and LEARNER within one membership:
+ * they are removed and re-invited with the new persona, which writes a fresh
+ * row with the matching profile link and a clean audit entry. The other rules
+ * (history, OWNER-only rungs, the last OWNER) live in
+ * `lib/enterprise/membership-guards.ts`, which calls this.
  */
 
-import type { MemberRole } from "@prisma/client";
+import type { Persona } from "@prisma/client";
 
-const BLOCKED_PAIRS = new Set<string>([
-  "LEARNER>EXPERT",
-  "EXPERT>LEARNER",
-]);
-
-export function isBlockedRoleTransition(
-  from: MemberRole,
-  to: MemberRole,
+export function isBlockedPersonaTransition(
+  from: Persona | null,
+  to: Persona | null,
 ): boolean {
-  if (from === to) return false;
-  return BLOCKED_PAIRS.has(`${from}>${to}`);
+  return from !== null && to !== null && from !== to;
 }

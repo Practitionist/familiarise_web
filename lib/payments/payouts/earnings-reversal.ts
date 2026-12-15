@@ -4,26 +4,26 @@
  * A subscription's earnings are one row per cycle (`cycleOrdinal`), so a
  * partial refund is no longer a flat proportion of every row: the money comes
  * back out of the sessions that were NOT delivered, which are the newest
- * tranches. The order is (a) undelivered tranches (`holdUntil` NULL), newest
+ * tranches. The order is (a) undelivered tranches (`holdUntilAt` NULL), newest
  * first, (b) tranches whose hold is running or released, newest first, then
  * (c) rows already batched into a payout and (d) rows already PAID, so a
  * matured cycle is touched only once the undelivered ones are exhausted. Each
  * row absorbs at most what it still holds (share − already refunded).
  *
- * Pure on purpose: both refund writers (`applyRefundCascade` and
- * `refundEarnings`) call it with the clawback they computed once as
- * `prorate(Σ share, refundNum, refundDen)`, and it is unit-tested with no
- * mocks. Rows with no `cycleOrdinal` are not for this module — the writers
- * keep the per-row proportion for them.
+ * Pure on purpose: the refund cascade, the credit return and the lost-dispute
+ * settlement call it with the total they computed once for the plan, and it
+ * is unit-tested with no mocks. Rows with no `cycleOrdinal` are not for this
+ * module — the writers keep the per-row proportion for them.
  */
+import { prorate } from "@/lib/payments/utils/money";
 
 export interface ClawbackRow {
   id: string;
   cycleOrdinal: number | null;
-  consultantSharePaise: number;
-  refundedShareAmount: number;
+  expertSharePaise: number;
+  refundedSharePaise: number;
   status: string;
-  holdUntil: Date | null;
+  holdUntilAt: Date | null;
 }
 
 export interface ClawbackAllocation {
@@ -34,7 +34,7 @@ export interface ClawbackAllocation {
 function rank(row: ClawbackRow): number {
   if (row.status === "PAID") return 3;
   if (row.status === "BATCHED") return 2;
-  return row.holdUntil === null ? 0 : 1;
+  return row.holdUntilAt === null ? 0 : 1;
 }
 
 export function allocateCycleClawback(
@@ -51,14 +51,29 @@ export function allocateCycleClawback(
   let left = Math.max(0, clawbackPaise);
   for (const row of ordered) {
     if (left <= 0) break;
-    const capacity = Math.max(
-      0,
-      row.consultantSharePaise - row.refundedShareAmount,
-    );
+    const capacity = Math.max(0, row.expertSharePaise - row.refundedSharePaise);
     const absorbPaise = Math.min(left, capacity);
     if (absorbPaise <= 0) continue;
     out.push({ id: row.id, absorbPaise });
     left -= absorbPaise;
   }
   return out;
+}
+
+/** The gross a payout withholds on for an earning: its sale gross less the part its refunded share carries. */
+export function grossStandingPaise(
+  grossPaise: number,
+  sharePaise: number,
+  refundedSharePaise: number,
+): number {
+  if (grossPaise <= 0 || refundedSharePaise <= 0) {
+    return Math.max(0, grossPaise);
+  }
+  if (sharePaise > 0) {
+    return Math.max(
+      0,
+      grossPaise - prorate(grossPaise, refundedSharePaise, sharePaise, "round"),
+    );
+  }
+  return Math.max(0, grossPaise - refundedSharePaise);
 }

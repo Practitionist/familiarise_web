@@ -17,12 +17,26 @@ jest.mock("../../lib/compliance/dpdp", () => ({
   ensureConsentPurposes: jest.fn(),
 }));
 
-const tx = { user: { updateMany: jest.fn() } };
+jest.mock("next/headers", () => ({
+  headers: async () =>
+    new Headers({
+      "x-familiarise-client-ip": "203.0.113.9",
+      "user-agent": "Jest browser",
+    }),
+}));
+
+const tx = {
+  user: {
+    updateMany: jest.fn(),
+    findUniqueOrThrow: jest.fn(async () => ({ email: "Invitee@Example.com" })),
+  },
+  newsletterMailingListMember: { upsert: jest.fn() },
+};
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $transaction: jest.fn(),
-    membership: { findFirst: jest.fn() },
+    orgMembership: { findFirst: jest.fn() },
     invitation: { findFirst: jest.fn() },
   },
 }));
@@ -34,7 +48,7 @@ import { completeOnboardingGateAction } from "../../actions/onboarding-gate.acti
 
 const mockGetSession = getSession as unknown as jest.Mock;
 const mockTransaction = prisma.$transaction as unknown as jest.Mock;
-const mockMembership = prisma.membership.findFirst as unknown as jest.Mock;
+const mockMembership = prisma.orgMembership.findFirst as unknown as jest.Mock;
 const mockInvitation = prisma.invitation.findFirst as unknown as jest.Mock;
 const mockEnsureConsent = ensureConsentPurposes as unknown as jest.Mock;
 
@@ -42,7 +56,7 @@ const USER = {
   id: "user-1",
   email: "ada@example.com",
   emailVerified: true,
-  role: "CONSULTEE",
+  role: "LEARNER",
   onboardingCompleted: false,
 };
 
@@ -73,6 +87,16 @@ describe("completeOnboardingGateAction", () => {
     );
     expect(result).toMatchObject({ success: false, field: "dateOfBirth" });
     expect(mockTransaction).not.toHaveBeenCalled();
+  });
+
+  it("ignores a client-sent adultConfirmed: the date of birth is the only age ask", async () => {
+    const result = await completeOnboardingGateAction(
+      validGate({ adultConfirmed: false }),
+    );
+    expect(result).toEqual({ success: true });
+    const claim = tx.user.updateMany.mock.calls[0][0];
+    expect(claim.data.adultConfirmedAt).toBeInstanceOf(Date);
+    expect(claim.data).not.toHaveProperty("adultConfirmed");
   });
 
   it("refuses missing consent", async () => {
@@ -132,6 +156,17 @@ describe("completeOnboardingGateAction", () => {
         "SESSION_BOOKING",
         "MARKETING_COMMS",
       ]),
+    );
+    expect(tx.newsletterMailingListMember.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { email: "invitee@example.com" },
+        update: expect.objectContaining({
+          userId: USER.id,
+          status: "SUBSCRIBED",
+          consentIpHash: expect.stringMatching(/^[0-9a-f]{64}$/),
+          consentUserAgent: "Jest browser",
+        }),
+      }),
     );
   });
 

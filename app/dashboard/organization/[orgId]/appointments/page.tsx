@@ -154,11 +154,11 @@ export default async function OrgAppointmentsPage({
   const role = access.member.role;
   const active = access.member.status === "ACTIVE";
   const available: AppointmentTab[] = ["mine"];
-  if (active && hasOrgPermission(role, "operations.read")) {
+  if (active && hasOrgPermission({ role }, "operations.read")) {
     available.push("everyone");
   }
   // #1527 decision 8 — MANAGER reads Unscheduled too.
-  if (active && hasOrgPermission(role, "appointments.unscheduled.read")) {
+  if (active && hasOrgPermission({ role }, "appointments.unscheduled.read")) {
     available.push("unscheduled");
   }
   const tab = resolveTab(sp, available);

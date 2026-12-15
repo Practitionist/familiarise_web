@@ -1,37 +1,29 @@
 import type { LucideIcon } from "lucide-react";
 import {
-  ArrowLeftRight,
+  Activity,
   BadgeCheck,
   Banknote,
   BarChart3,
   Building2,
   CalendarCheck,
-  Coins,
   CreditCard,
   FileWarning,
-  Gauge,
-  Gift,
+  Film,
+  Percent,
   Home,
   Inbox,
-  Landmark,
   ListChecks,
   Megaphone,
-  Play,
   Receipt,
-  RefreshCw,
   RotateCcw,
   Scale,
-  Settings,
   ScrollText,
-  ShieldAlert,
   Shield,
-  Siren,
   Star,
   UserPlus,
   Users,
   Video,
   Wrench,
-  Target,
 } from "lucide-react";
 import type { BackofficeSurface } from "@/lib/auth/backoffice-permissions";
 import {
@@ -40,25 +32,22 @@ import {
   type BackofficeTree,
 } from "@/lib/backoffice/capability";
 import type { NavGroup, NavItem } from "@/lib/dashboard/nav/types";
-import {
-  AUDIT_TAB,
-  MONEY_TABS,
-  type MoneyTab,
-  type MoneyTabKey,
-} from "@/lib/backoffice/money-tabs";
+import { moneyTab, type MoneyTabKey } from "@/lib/backoffice/money-tabs";
+import { opensPricingReferrals } from "@/lib/backoffice/pricing-referral-tabs";
+import { opensSystemHealth } from "@/lib/backoffice/system-health-tabs";
 
 /**
- * The one nav definition behind both back-office trees (#1527 §7.5).
+ * The one nav definition behind both back-office trees.
  *
  * `/dashboard/admin` and `/dashboard/staff` are one route tree
  * (`(backoffice)/[tree]`); the tree picks the audience and the viewer's role
  * caps it (lib/backoffice/capability.ts). Every item is filtered through
- * `can(cap, surface)`, so an admin opening the staff tree sees exactly the
- * staff console.
+ * `can(cap, surface)`, or for a page of tabs through that page's own gate, so
+ * an admin opening the staff tree sees exactly the staff console.
  *
- * `metrics` is deliberately staff-only and `analytics` deliberately
- * admin-only: they are different pages against different endpoints (support
- * queue health vs platform revenue), not one page under two names.
+ * Five labelled groups follow Home: the queues that wait on a person, the
+ * customers' records, money, growth and the platform itself. The operator's
+ * own settings page is reached from the avatar menu, not from here.
  *
  * The sidebar is COSMETIC. Page guards and route handlers re-check the same
  * matrix keys; hiding an item only keeps the nav honest.
@@ -74,36 +63,30 @@ export type BackofficeBadgeKey =
   | "payouts"
   | "compliance";
 
-type NavItemSpec = NavItem & {
-  surface: BackofficeSurface;
-  /** Structural condition (feature flags), ANDed with the matrix. */
-  show?: boolean;
-  /** Restrict this item to one tree when both can't host it. */
-  only?: BackofficeTree;
-  badgeKey?: BackofficeBadgeKey;
-};
+type SurfaceCheck = (surface: BackofficeSurface) => boolean;
+
+/** What admits a viewer to an item: one surface, or the gate of a page of tabs. */
+type NavItemGate =
+  | { surface: BackofficeSurface }
+  | { shownTo: (holds: SurfaceCheck) => boolean };
+
+type NavItemSpec = NavItem &
+  NavItemGate & {
+    /** Restrict this item to one tree when both can't host it. */
+    only?: BackofficeTree;
+    badgeKey?: BackofficeBadgeKey;
+  };
 
 type NavGroupSpec = {
   label?: string;
   items: NavItemSpec[];
 };
 
-export interface BackofficeNavOptions {
-  /** #863 — ENABLE_TDS_ADMIN_VIEW. Hides the item when the page would 404. */
-  showTds?: boolean;
-}
-
 const MONEY_ICONS: Record<MoneyTabKey, LucideIcon> = {
   payments: CreditCard,
   refunds: RotateCcw,
   disputes: Scale,
   payouts: Banknote,
-  "org-payouts": Landmark,
-  earnings: Coins,
-  reconcile: ArrowLeftRight,
-  approvals: ListChecks,
-  incidents: Siren,
-  "support-spend": Gauge,
   audit: ScrollText,
 };
 
@@ -113,21 +96,24 @@ const MONEY_BADGES: Partial<Record<MoneyTabKey, BackofficeBadgeKey>> = {
   payouts: "payouts",
 };
 
-/** Each money section is its own item at its existing `/money/<key>` URL. */
-const moneyItem = (t: MoneyTab): NavItemSpec => ({
-  name: t.label,
-  icon: MONEY_ICONS[t.key],
-  path: `money/${t.key}`,
-  surface: t.surface,
-  badgeKey: MONEY_BADGES[t.key],
-});
+/** A `/money/<key>` section as a sidebar item, whichever group lists it. */
+const moneyItem = (key: MoneyTabKey): NavItemSpec => {
+  const tab = moneyTab(key);
+  return {
+    name: tab.label,
+    icon: MONEY_ICONS[key],
+    path: `money/${key}`,
+    surface: tab.surface,
+    badgeKey: MONEY_BADGES[key],
+  };
+};
 
-function groupSpecs({ showTds = false }: BackofficeNavOptions): NavGroupSpec[] {
+function groupSpecs(): NavGroupSpec[] {
   return [
     {
       items: [
-        // Q12 — admin's "Needs attention"; staff land on the Support inbox.
-        // Reaching the tree is the grant, so `users.read` stands in.
+        // Admin's landing; staff land on the Support inbox. Reaching the tree
+        // is the grant, so `users.read` stands in.
         {
           name: "Home",
           icon: Home,
@@ -138,10 +124,9 @@ function groupSpecs({ showTds = false }: BackofficeNavOptions): NavGroupSpec[] {
       ],
     },
     {
-      label: "Support",
+      label: "Queues",
       items: [
         {
-          // #1527 — tickets and conversations are one inbox of cases.
           name: "Support inbox",
           icon: Inbox,
           path: "support",
@@ -149,28 +134,41 @@ function groupSpecs({ showTds = false }: BackofficeNavOptions): NavGroupSpec[] {
           badgeKey: "support",
         },
         {
-          name: "Feedback",
-          icon: Star,
-          path: "feedback",
-          surface: "feedback.manage",
-        },
-        {
+          // Reports and reported products, one tab each; the badge counts both.
           name: "Moderation",
           icon: Shield,
           path: "moderation",
           surface: "moderation.manage",
           badgeKey: "moderation",
         },
+        {
+          // One queue for experts and organizations.
+          name: "Verification",
+          icon: BadgeCheck,
+          path: "verification",
+          surface: "users.verify",
+          badgeKey: "verification",
+        },
+        {
+          // The badge counts open erasure requests and breaches with a step left.
+          name: "Compliance",
+          icon: FileWarning,
+          path: "compliance",
+          surface: "compliance.manage",
+          badgeKey: "compliance",
+        },
       ],
     },
     {
-      label: "Operations",
+      label: "Customers",
       items: [
+        { name: "Users", icon: Users, path: "users", surface: "users.read" },
         {
-          name: "Settings",
-          icon: Settings,
-          path: "settings",
-          surface: "users.read",
+          // Every organisation, the ones waiting on an operator, and the lead pipeline, one tab each.
+          name: "Organizations",
+          icon: Building2,
+          path: "organizations",
+          surface: "organizations.manage",
         },
         {
           name: "Appointments",
@@ -178,65 +176,41 @@ function groupSpecs({ showTds = false }: BackofficeNavOptions): NavGroupSpec[] {
           path: "appointments",
           surface: "appointments.manage",
         },
-        { name: "Users", icon: Users, path: "users", surface: "users.read" },
-        // #1927 — the operator roster and the invitation door. It exists as a
-        // nav item rather than a tab inside `users` because the two answer
-        // different questions: `users` is "everybody on the platform", this is
-        // "everybody who can reach the console". Gated on `team.read` (an
-        // operator surface) rather than `users.moderate`, so staff can see the
-        // roster; the ACTIONS inside are admin-only and the client hides them.
-        { name: "Team", icon: UserPlus, path: "team", surface: "team.read" },
-        // #1527 — one queue for experts and organizations; the document
-        // review log is its Documents tab.
         {
-          name: "Verification",
-          icon: BadgeCheck,
-          path: "verification",
-          surface: "users.verify",
-          badgeKey: "verification",
+          name: "Recordings",
+          icon: Film,
+          path: "recordings",
+          surface: "recordings.read",
         },
       ],
     },
     {
       label: "Money",
       items: [
-        ...MONEY_TABS.map(moneyItem),
+        moneyItem("payments"),
+        moneyItem("refunds"),
+        moneyItem("disputes"),
+        // Expert payouts, earnings holds, organisation payouts and second approvals, one tab each.
+        moneyItem("payouts"),
+        // Learner and organisation invoices, the GST register and TDS, one tab each.
         {
-          name: "Invoices",
+          name: "Invoices & tax",
           icon: Receipt,
           path: "invoices",
           surface: "invoices.read",
         },
+        // The fee schedule, trial pricing, discount codes and the referral programme, one tab each.
         {
-          name: "Subscriptions",
-          icon: RefreshCw,
-          path: "subscriptions",
-          surface: "subscriptions.read",
-        },
-        {
-          name: "Referral credits",
-          icon: Gift,
+          name: "Pricing & referrals",
+          icon: Percent,
           path: "referral-credits",
-          surface: "referrals.read",
-        },
-        {
-          name: "TDS",
-          icon: Landmark,
-          path: "tds",
-          surface: "tds.read",
-          show: showTds,
+          shownTo: opensPricingReferrals,
         },
       ],
     },
     {
-      label: "Growth & comms",
+      label: "Growth",
       items: [
-        {
-          name: "Leads",
-          icon: Target,
-          path: "leads",
-          surface: "leads.manage",
-        },
         {
           name: "Announcements",
           icon: Megaphone,
@@ -244,11 +218,16 @@ function groupSpecs({ showTds = false }: BackofficeNavOptions): NavGroupSpec[] {
           surface: "announcements.manage",
         },
         {
-          // #1527 — renamed from Waitlist; the URL stays `waitlist`.
           name: "Newsletter",
           icon: ListChecks,
-          path: "waitlist",
-          surface: "waitlist.manage",
+          path: "newsletter",
+          surface: "newsletter.manage",
+        },
+        {
+          name: "Feedback",
+          icon: Star,
+          path: "feedback",
+          surface: "feedback.manage",
         },
       ],
     },
@@ -256,30 +235,12 @@ function groupSpecs({ showTds = false }: BackofficeNavOptions): NavGroupSpec[] {
       label: "Platform",
       items: [
         {
-          name: "Organizations",
-          icon: Building2,
-          path: "organizations",
-          surface: "organizations.manage",
-        },
-        {
-          // #1527 Q5 — erasure requests, data breaches, failed emails.
-          name: "Compliance",
-          icon: FileWarning,
-          path: "compliance",
-          surface: "compliance.manage",
-          badgeKey: "compliance",
-        },
-        {
-          name: "Stuck work",
-          icon: ShieldAlert,
-          path: "stuck-work",
-          surface: "systemJobs.manage",
-        },
-        {
-          name: "System jobs",
-          icon: Play,
+          // Job problems, the stuck-work backlog, declared incidents and every job;
+          // a viewer who may only read incidents is shown that tab alone.
+          name: "System health",
+          icon: Activity,
           path: "system-jobs",
-          surface: "systemJobs.manage",
+          shownTo: opensSystemHealth,
         },
         {
           name: "Maintenance",
@@ -293,49 +254,43 @@ function groupSpecs({ showTds = false }: BackofficeNavOptions): NavGroupSpec[] {
           path: "video-config",
           surface: "videoConfig.manage",
         },
-      ],
-    },
-    {
-      label: "Insights",
-      items: [
-        // Two different pages, one per tree — see the file header.
-        {
-          name: "Analytics",
-          icon: BarChart3,
-          path: "analytics",
-          surface: "analytics.read",
-          only: "admin",
-        },
+        // Everybody who can reach the console, where Users is everybody on the
+        // platform. Staff read the roster; its actions are admin-only.
+        { name: "Team", icon: UserPlus, path: "team", surface: "team.read" },
         {
           name: "Metrics",
           icon: BarChart3,
           path: "metrics",
           surface: "analytics.read",
-          only: "staff",
         },
+        // Every console action, not only money. Admins read every row, staff their own.
+        moneyItem("audit"),
       ],
     },
-    // The audit log covers every console door, not only money, so it closes
-    // the sidebar on its own. Admins read every row, staff their own.
-    { items: [moneyItem(AUDIT_TAB)] },
   ];
+}
+
+/** A sidebar item's name by its path, whoever is looking: what a breadcrumb back to that page says. */
+export function backofficeNavItemName(path: string): string | undefined {
+  return groupSpecs()
+    .flatMap((group) => group.items)
+    .find((item) => item.path === path)?.name;
 }
 
 export function buildBackofficeNav(
   cap: Pick<BackofficeCapability, "tree" | "role" | "audience">,
-  options: BackofficeNavOptions = {},
 ): NavGroup[] {
-  return groupSpecs(options)
+  const holds: SurfaceCheck = (surface) => can(cap, surface);
+  const admits = (item: NavItemSpec) =>
+    "surface" in item ? holds(item.surface) : item.shownTo(holds);
+  return groupSpecs()
     .map((g) => ({
       label: g.label,
       items: g.items
-        .filter(
-          (it) =>
-            it.show !== false &&
-            (!it.only || it.only === cap.tree) &&
-            can(cap, it.surface),
-        )
-        .map(({ surface: _s, show: _show, only: _only, ...rest }) => rest),
+        .filter((it) => (!it.only || it.only === cap.tree) && admits(it))
+        .map(({ name, icon, path, badgeKey }): NavItem =>
+          badgeKey ? { name, icon, path, badgeKey } : { name, icon, path },
+        ),
     }))
     .filter((g) => g.items.length > 0);
 }

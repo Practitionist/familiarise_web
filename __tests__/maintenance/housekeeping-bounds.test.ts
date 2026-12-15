@@ -39,6 +39,8 @@ jest.mock("../../lib/prisma", () => {
       opsActionProposal: delegate(),
       bookingStatusHistory: delegate(),
       ledgerReconciliationReport: delegate(),
+      referral: delegate(),
+      payment: delegate(),
       $transaction: jest.fn(),
       $executeRaw: jest.fn(),
       $queryRaw: jest.fn(),
@@ -61,7 +63,9 @@ type Model =
   | "opsActionLog"
   | "opsActionProposal"
   | "bookingStatusHistory"
-  | "ledgerReconciliationReport";
+  | "ledgerReconciliationReport"
+  | "referral"
+  | "payment";
 const { default: db } = jest.requireMock<{
   default: Record<Model, Delegate> & {
     $transaction: jest.Mock;
@@ -81,6 +85,8 @@ const models: Model[] = [
   "opsActionProposal",
   "bookingStatusHistory",
   "ledgerReconciliationReport",
+  "referral",
+  "payment",
 ];
 const NOW = new Date("2026-10-23T12:00:00Z");
 const DAY = 86_400_000;
@@ -331,9 +337,9 @@ it("drains whole webhook batches, deliveries first, until a batch comes back sho
     hasMore: false,
   });
   expect(db.$executeRaw).toHaveBeenCalledTimes(4);
-  expect(sqlOf(0).sql).toContain('DELETE FROM "OutboundWebhookDelivery"');
+  expect(sqlOf(0).sql).toContain('DELETE FROM "WebhookOutbox"');
   expect(sqlOf(0).values).toContainEqual(new Date(NOW.getTime() - 30 * DAY));
-  expect(sqlOf(2).sql).toContain('("processed" OR "error" IS NOT NULL)');
+  expect(sqlOf(2).sql).toContain('("isProcessed" OR "error" IS NOT NULL)');
   expect(sqlOf(2).values).toContainEqual(new Date("2025-10-23T12:00:00Z"));
   expect(webhookEventRetentionCutoff(new Date("2028-03-01T00:00:00Z"))).toEqual(
     new Date("2027-03-01T00:00:00Z"),
@@ -451,6 +457,7 @@ it("keeps money-surface console actions eight years and the rest two", async () 
   expect(money).toEqual({
     surface: { notIn: expect.not.arrayContaining(["refunds.manage"]) },
     createdAt: { lt: new Date("2018-10-23T12:00:00Z") },
+    executedProposal: { is: null },
   });
   expect(other.surface.in).toEqual(
     expect.arrayContaining(["systemJobs.manage", "users.read"]),
@@ -459,4 +466,68 @@ it("keeps money-surface console actions eight years and the rest two", async () 
   expect(other.createdAt).toEqual({
     lt: new Date("2024-10-23T12:00:00Z"),
   });
+});
+
+it("keeps the newest maintenance transition, which carries the revision the next one builds on", async () => {
+  db.opsActionLog.findFirst.mockImplementation(
+    async ({ where }: { where: { action?: string } }) =>
+      where.action === "maintenance.transition" ? { id: "transition-7" } : null,
+  );
+  await pruneAuditLogs();
+  const other = db.opsActionLog.findMany.mock.calls
+    .map(([args]) => args.where)
+    .find((where) => where.surface.in);
+  expect(other).toMatchObject({ id: { not: "transition-7" } });
+});
+
+it("starts no maintenance transition lookup after the budget elapsed", async () => {
+  db.opsActionLog.findMany.mockImplementation(async () => {
+    jest.setSystemTime(NOW.getTime() + 17_000);
+    return [];
+  });
+  const result = await pruneAuditLogs();
+  expect(
+    db.opsActionLog.findFirst.mock.calls.filter(
+      ([args]) => args.where.action === "maintenance.transition",
+    ),
+  ).toEqual([]);
+  expect(result.hasMore).toBe(true);
+});
+
+it("nulls referral request signals and payer hashes past their windows, one bounded page each, and reports the counts", async () => {
+  db.referral.findMany.mockResolvedValue([{ id: "ref-1" }, { id: "ref-2" }]);
+  db.referral.updateMany.mockResolvedValue({ count: 2 });
+  db.payment.findMany.mockResolvedValue([{ id: "pay-1" }]);
+  db.payment.updateMany.mockResolvedValue({ count: 1 });
+
+  const result = await pruneAuditLogs({ limit: 50 });
+
+  expect(result).toMatchObject({
+    success: true,
+    referralSignalsNulled: 2,
+    payerSignalsNulled: 1,
+  });
+  expect(db.referral.findMany.mock.calls[0][0].take).toBe(50);
+  expect(db.referral.updateMany.mock.calls[0][0]).toMatchObject({
+    where: { AND: [expect.anything(), { id: { in: ["ref-1", "ref-2"] } }] },
+    data: { ipHash: null, userAgent: null },
+  });
+  expect(db.payment.updateMany.mock.calls[0][0]).toMatchObject({
+    where: { AND: [expect.anything(), { id: { in: ["pay-1"] } }] },
+    data: { payerVpaHash: null, payerPhoneHash: null },
+  });
+  expect(db.payment.updateMany.mock.calls[0][0]).not.toHaveProperty(
+    "data.paymentStatus",
+  );
+});
+
+it("clears nothing and reports no failure when no signal is past its window", async () => {
+  const result = await pruneAuditLogs();
+  expect(result).toMatchObject({
+    success: true,
+    referralSignalsNulled: 0,
+    payerSignalsNulled: 0,
+  });
+  expect(db.referral.updateMany).not.toHaveBeenCalled();
+  expect(db.payment.updateMany).not.toHaveBeenCalled();
 });

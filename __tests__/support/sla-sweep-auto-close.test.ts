@@ -7,6 +7,10 @@ const mockReleaseEarnings = jest.fn(
 );
 const mockReportSentryError = jest.fn();
 const mockMoneyDoorsRefusal = jest.fn();
+jest.mock("../../lib/support/conduct-removal-case", () => ({
+  hasConductRemovalLapse: jest.fn(async () => false),
+  sweepConductRemovalDeadlines: jest.fn(async () => ({ lapsed: 0 })),
+}));
 jest.mock("../../lib/support/case-service", () => ({
   ...jest.requireActual("../../lib/support/case-service"),
   moneyDoorsRefusal: () => mockMoneyDoorsRefusal(),
@@ -80,7 +84,7 @@ jest.mock("../../lib/prisma", () => {
     dispute: { findMany: jest.fn(async () => []) },
     user: { findMany: jest.fn(async () => []) },
     notificationOutbox: { findMany: jest.fn(async () => []) },
-    failedEmail: { findMany: jest.fn(async () => []) },
+    emailOutbox: { findMany: jest.fn(async () => []) },
     moderationReport: { findMany: jest.fn(async () => []) },
     supportCaseEvidenceRequest: { findMany: jest.fn(async () => []) },
     $transaction: jest.fn((fn: (t: typeof tx) => unknown) => fn(tx)),
@@ -136,7 +140,7 @@ beforeEach(() => {
   db.tx.supportCaseEvent.findMany.mockResolvedValue([holdApplied]);
   db.tx.supportCaseEvent.create.mockResolvedValue({});
   db.tx.earningsHold.findMany.mockResolvedValue([
-    { consultantEarningsId: "ce1", organizationEarningsId: null },
+    { expertEarningsId: "ce1", organizationEarningsId: null },
   ]);
   db.tx.supportCaseChatAccess.findMany.mockResolvedValue([
     { id: "g1", kind: "READ", streamJoinedAt: null, streamLeftAt: null },

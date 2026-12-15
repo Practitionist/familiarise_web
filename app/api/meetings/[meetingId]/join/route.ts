@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { guardMeetingRoute } from "@/lib/meetings/route-guard";
+import { meetingJoinLimiter } from "@/lib/rate-limit";
 import { isOneToManyAppointmentType } from "@/lib/meetings/room-ready";
 import {
   getStreamVideoClient,
@@ -23,6 +24,10 @@ import {
   assertValidUpdateUserPermissions,
 } from "@/lib/stream/video-contracts";
 import { reportSentryError } from "@/lib/observability/report";
+import {
+  fenceCollaboratorGrant,
+  fenceSeatGrants,
+} from "@/lib/stream/access-revocation";
 import { captureThrottled } from "@/lib/observability/throttled-capture";
 
 /** The only capabilities Stream's UpdateUserPermissions accepts; any other name fails the whole request. */
@@ -77,7 +82,11 @@ export async function POST(
 ) {
   let meetingIdForLog: string | undefined;
   try {
-    const guard = await guardMeetingRoute(params, "admit to");
+    const guard = await guardMeetingRoute(
+      params,
+      "admit to",
+      meetingJoinLimiter,
+    );
     if (!guard.ok) return guard.response;
     const { userId, meetingId, access } = guard;
     meetingIdForLog = meetingId;
@@ -94,7 +103,8 @@ export async function POST(
           : null);
 
     await upsertUsersToStream([userId]);
-    const admitted = await withStreamCircuitBreaker(async () => {
+    const appointmentId = access.appointment?.id;
+    const grant = withStreamCircuitBreaker(async () => {
       const call = getStreamVideoClient().video.call(
         STREAM_CALL_TYPE,
         resolvedCallId,
@@ -137,7 +147,8 @@ export async function POST(
 
       const isOneToMany = isOneToManyAppointmentType(appointmentType);
 
-      if (isOneToMany && access.role === "host") {
+      // Hosts, presenters and speaking crew talk, show their camera and share a screen from the moment they join.
+      if (isOneToMany && (access.role === "host" || access.speakingCrew)) {
         const grantPayload = {
           user_id: userId,
           grant_permissions: [...PUBLISH_PERMISSIONS],
@@ -154,6 +165,17 @@ export async function POST(
       }
       return true;
     });
+    let admitted: boolean;
+    try {
+      admitted = await grant;
+    } catch (error) {
+      // A membership that landed before a later write threw is re-checked like any other grant.
+      if (appointmentId) await fenceSeatGrants(appointmentId, [userId]);
+      if (access.collaboratorOf) {
+        await fenceCollaboratorGrant(access.collaboratorOf, userId);
+      }
+      throw error;
+    }
 
     if (!admitted) {
       if (isRepeatRoomRefusal(meetingId)) {
@@ -180,6 +202,50 @@ export async function POST(
       );
     }
 
+    // A cancel or refund that committed while this grant was in flight found no membership to remove.
+    const fence = appointmentId
+      ? await fenceSeatGrants(appointmentId, [userId])
+      : null;
+    if (fence?.verified && fence.lost.length > 0) {
+      return NextResponse.json(
+        { error: "This booking is no longer active.", code: "BOOKING_ENDED" },
+        { status: 403 },
+      );
+    }
+    // An unread seat check never admits a client; the sweep re-checks the grant that landed.
+    if (fence && !fence.verified && access.role !== "host") {
+      return NextResponse.json(
+        {
+          error: "We could not confirm your booking. Please try again.",
+          code: "SEAT_UNVERIFIED",
+        },
+        { status: 503 },
+      );
+    }
+
+    // A collaborator's access rests on their row alone: an ended one is taken back, an unread one is never admitted.
+    const collaboratorFence = access.collaboratorOf
+      ? await fenceCollaboratorGrant(access.collaboratorOf, userId)
+      : null;
+    if (collaboratorFence && !collaboratorFence.verified) {
+      return NextResponse.json(
+        {
+          error: "We could not confirm your access. Please try again.",
+          code: "COLLABORATION_UNVERIFIED",
+        },
+        { status: 503 },
+      );
+    }
+    if (collaboratorFence?.lost) {
+      return NextResponse.json(
+        {
+          error: "You are no longer on this session's team.",
+          code: "COLLABORATION_ENDED",
+        },
+        { status: 403 },
+      );
+    }
+
     streamLogger.info("Admitted to meeting", {
       userId,
       meetingId: resolvedCallId,
@@ -190,6 +256,7 @@ export async function POST(
       callType: STREAM_CALL_TYPE,
       callId: resolvedCallId,
       role: access.role,
+      ...(access.coPresenter ? { coPresenter: true } : {}),
     });
   } catch (error) {
     if (error instanceof StreamUnavailableError) {

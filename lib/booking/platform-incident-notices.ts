@@ -23,7 +23,7 @@ import { postOpsChat } from "@/lib/observability/ops-chat";
 import {
   DEAD_LETTER_PREFIX,
   MAX_REMEDY_ATTEMPTS,
-  REBOOKABLE_PARENT_STATUSES,
+  isRebookableParent,
 } from "./incident-keys";
 
 const DIGEST_LEARNERS_PER_RUN = 500;
@@ -32,7 +32,7 @@ const PLATFORM_INCIDENT_REPORT = "platform-incident-report";
 const TITLE = { select: { title: true } } as const;
 
 const EXPERT_NAME = {
-  consultantProfile: { select: { user: { select: { name: true } } } },
+  expertProfile: { select: { user: { select: { name: true } } } },
 } as const;
 
 const DIGEST_SELECT = {
@@ -54,19 +54,19 @@ const DIGEST_SELECT = {
               },
             },
           },
-          subscription: {
+          mentorship: {
             select: {
               status: true,
               planEndsAt: true,
               schedulingPeriodStartsAt: true,
               schedulingTimezone: true,
-              subscriptionPlan: {
+              mentorshipPlan: {
                 select: { title: true, durationInMonths: true },
               },
             },
           },
           trial: {
-            select: { status: true, subscriptionPlan: TITLE, ...EXPERT_NAME },
+            select: { status: true, mentorshipPlan: TITLE, ...EXPERT_NAME },
           },
           class: { select: { classPlan: TITLE } },
           webinar: { select: { webinarPlan: TITLE } },
@@ -82,27 +82,27 @@ type DigestRow = Prisma.IncidentRemedyGetPayload<{
 
 function digestItem(row: DigestRow): IncidentDigestItem {
   const appt = row.occurrence.appointment;
-  const sub = appt.subscription;
+  const sub = appt.mentorship;
   const planEnd = sub ? subscriptionPlanEnd(sub) : null;
   return {
     kind: row.kind,
     appointmentId: row.occurrence.appointmentId,
     expertName:
-      (appt.consultation?.consultationPlan ?? appt.trial)?.consultantProfile
-        .user.name ?? null,
+      (appt.consultation?.consultationPlan ?? appt.trial)?.expertProfile.user
+        .name ?? null,
     rebookedStartsAt: row.rebookedOccurrence?.startsAt ?? null,
     // Offered only while the remedy is still open, as the rebook door requires.
     rebookable:
       row.kind === "REFUND_AT_DUE" &&
       row.doneAt === null &&
       row.dueAt > new Date() &&
-      REBOOKABLE_PARENT_STATUSES.has(
-        (appt.consultation ?? appt.trial)?.status ?? "",
-      ),
+      (appt.trial
+        ? isRebookableParent("trial", appt.trial.status)
+        : isRebookableParent("consultation", appt.consultation?.status)),
     planTitle:
       appt.consultation?.consultationPlan.title ??
-      appt.trial?.subscriptionPlan.title ??
-      sub?.subscriptionPlan.title ??
+      appt.trial?.mentorshipPlan.title ??
+      sub?.mentorshipPlan.title ??
       appt.class?.classPlan.title ??
       appt.webinar?.webinarPlan.title ??
       "Your session",

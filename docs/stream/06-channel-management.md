@@ -27,8 +27,8 @@
 Stream Chat channels are created and reconciled exclusively on the server across two complementary paths:
 
 1. **Eager Provisioning on Confirmed Payment / Approval (`ensureChannelsForAppointment` in `lib/payments/webhooks/ensure-channels.ts`, called from `lib/payments/webhooks/handlers.ts`)**:
-   - When a paid **Consultation** or **Subscription** transitions into `DM_ELIGIBLE_STATUSES` (`APPROVED`, `SCHEDULED`, `COMPLETED`), the server provisions or reuses the pair's canonical 1:1 DM channel (`createDirectMessageChannel(consultantUserId, consulteeUserId, organizationId)`).
-   - When a **Webinar** or **Class** enrollment is confirmed, the server adds the enrollee to the group `team` channel (`webinar-<id>` / `class-<id>`) **and** provisions the 1:1 DM channel between the consultant and the enrollee.
+   - When a paid **Consultation** or **Subscription** transitions into `DM_ELIGIBLE_STATUSES` (`APPROVED`, `COMPLETED`), the server provisions or reuses the pair's canonical 1:1 DM channel (`createDirectMessageChannel(consultantUserId, consulteeUserId, organizationId)`).
+   - When a **Webinar** or **Class** enrollment is confirmed, the server adds every seat that still holds access to the group `team` channel (`webinar-<id>` / `class-<id>`), provisions each one's 1:1 DM with the consultant, and passes the same list to `addSeatHoldersToOpenCalls`. The list is the appointment's `LEARNER` seats matching `paidParticipant()`, never its `SUCCEEDED` payments: a payment outlives a leave, a removal or a refund, so a payment-built list put departed learners back on the next registration.
    - **Free Trials (`TRIAL`)** are skipped: the function stamps `chatChannelEnsuredAt`, creates no channel and returns `skipped: "trial_chat_blocked"`. The DM gate also excludes trial-backed bookings (see the trial policy below).
    - If adopting an existing event channel fails to add the buyer, `addUserToEventChannel` returns `success: false` with `reason: "member_not_added"`, and `ensureChannelsForAppointment` returns `event_channel_member_not_added` without stamping `chatChannelEnsuredAt`, so the `reconcile-orphaned-confirmations` sweep retries. A Stream or consent refusal (`reason: "account_refused"`) is a deliberate skip and does not block the stamp.
 2. **On-Demand Resolution (`POST /api/stream/channels/open`)**:
@@ -92,7 +92,7 @@ Five properties of this contract are load-bearing:
 2. **It always does the work.** The server-side `initialSyncCompletedUsers` set, the browser `stream_sync_<id>` session flag and the `force` parameter no longer exist, so no earlier sync can suppress a later one. `providers/StreamProviderImpl.tsx` keeps only an in-memory "kicked in this page load" marker that stops duplicate calls in one load and is cleared when a sync fails or the chat reconnects.
 3. **It revokes rather than adds, paging at Stream's 30-channel ceiling.** Channels are provisioned eagerly at booking confirmation and on-demand via `POST /api/stream/channels/open`. `syncUserEventChannels` walks every channel the user belongs to via `queryChannelsPaged` (`lib/stream/batch.ts`, 30 channels per page sorted by `created_at` ascending) and removes memberships with a managed prefix (`MANAGED_CHANNEL_PREFIXES`: `webinar-`, `class-`, `collab-`, `dm-`, `dmo-`, `dmh-`) that are absent from the Postgres expected-set.
 4. **It is session-gated.** `actions/stream/chat/event-channel.action.ts` reads the session fresh from the database (`getSession()`), rejects banned accounts, and allows only self or privileged (`ADMIN`/`STAFF`) callers before touching the sync cache.
-5. **Its expected-set includes `ACCEPTED` collaborators and excludes events past retention.** `getWebinarIdsForUser` and `getClassIdsForUser` include webinars and classes where the user is the host, a live `AppointmentParticipant`, or an `ACCEPTED` `PlanCollaborator` (`consultantProfile.deletedAt: null`), so co-hosts are never evicted during reconciliation. Events whose latest slot `endsAt` has passed the owning organization's retention window (`isPastRetention` in `lib/stream/channel-lifecycle.ts`) are excluded so the sync never resurrects channels hard-deleted by the retention cron.
+5. **Its expected-set includes `ACCEPTED` collaborators and excludes events past retention.** `getWebinarIdsForUser` and `getClassIdsForUser` include webinars and classes where the user is the host, a live `AppointmentParticipant`, or an `ACCEPTED` `Collaborator` (`consultantProfile.deletedAt: null`), so co-hosts are never evicted during reconciliation. Events whose latest slot `endsAt` has passed the owning organization's retention window (`isPastRetention` in `lib/stream/channel-lifecycle.ts`) are excluded so the sync never resurrects channels hard-deleted by the retention cron.
 
 ---
 
@@ -108,15 +108,15 @@ Familiarise enforces a deterministic 4-part communication policy across all book
      - **B2B Enterprise Organization Scope**: `dmo-${sha256(orgId).slice(0, 12)}-${sha256(`${orgId}:${a}:${b}`).slice(0, 36)}` with `custom.organization_id = orgId`.
    - Consultee-to-consultee peer DMs are prohibited (`canDirectMessage` requires at least one eligible consultant ↔ consultee link).
 2. **Paid / Confirmed Eligibility Gate (`DM_ELIGIBLE_STATUSES`)**:
-   - `DM_ELIGIBLE_STATUSES = ["APPROVED", "SCHEDULED", "COMPLETED"]` (`lib/stream/dm-eligibility-statuses.ts`).
+   - `DM_ELIGIBLE_STATUSES = ["APPROVED", "COMPLETED"]` (`lib/stream/dm-eligibility-statuses.ts`).
    - Unpaid or unconfirmed bookings (`PENDING`, `APPROVED_PENDING_PAYMENT`, `CANCELLED`, `REJECTED`, `EXPIRED`) are **excluded** — direct messaging opens only after payment settles or an appointment is confirmed without pending payment, and remains open through `COMPLETED` for post-session follow-up until the retention window expires.
 3. **Webinars & Classes Provision Both Group Event Channels and 1:1 Host DMs**:
-   - Enrolling in a confirmed `WEBINAR` or `CLASS` (`OPENABLE_EVENT_STATUSES = ["SCHEDULED", "IN_PROGRESS", "COMPLETED"]`) provisions **both**:
-     1. The shared `team` channel (`webinar-${webinarId}` or `class-${classId}`), whose roster includes the plan owner, all `ACCEPTED` `PlanCollaborator` co-hosts, and all live `AppointmentParticipant` enrollees.
+   - Enrolling in a confirmed `WEBINAR` or `CLASS` (`OPENABLE_EVENT_STATUSES = ["SCHEDULED", "COMPLETED"]`) provisions **both**:
+     1. The shared `team` channel (`webinar-${webinarId}` or `class-${classId}`), whose roster includes the plan owner, all `ACCEPTED` `Collaborator` co-hosts, and all live `AppointmentParticipant` enrollees.
      2. The 1:1 personal DM (`dm-` or `dmo-`) between the hosting consultant and each confirmed enrollee (`hasWebinarLink` and `hasClassLink` in `lib/stream/dm-eligibility.ts`).
 4. **A Free Trial (`TRIAL`) Never Grants Chat**:
    - **No provisioning:** `ensureChannelsForAppointment` (`lib/payments/webhooks/ensure-channels.ts`) creates nothing for a trial appointment and returns `skipped: "trial_chat_blocked"`.
-   - **No DM eligibility:** `canDirectMessage` and `pairBookingContexts` exclude any consultation or subscription whose appointment is a `TRIAL` (`excludeTrialBooking` in `lib/stream/dm-eligibility-statuses.ts`). A relationship made only of trials never opens a DM. Asynchronous DM access opens when the learner holds a paid, eligible booking.
+   - **No DM eligibility:** `canDirectMessage` and `pairBookingContexts` exclude any consultation or subscription whose appointment is a `TRIAL` or whose client seat is `REFUNDED` (`excludeNonDmDirectBooking` in `lib/stream/dm-eligibility-statuses.ts`). A relationship made only of trials never opens a DM, and a refunded booking stops counting even while its row stays `SCHEDULED`. Asynchronous DM access opens when the learner holds a paid, eligible booking.
    - **No in-call chat:** `isInCallChatAllowed("TRIAL")` is false (`lib/meetings/room-ready.ts`); `app/meetings/[id]/components/MeetingRoom.tsx` hides the chat and Q&A tabs and the stage Q&A route answers 403 (`trial_chat_disabled`).
 
 ### Booking Context in a Shared DM
@@ -135,7 +135,16 @@ Stream's server-side API bypasses its own permission system whenever a valid API
 
 ### Participant Sources
 
-Event channel membership follows the event's confirmed `AppointmentParticipant` records plus the plan owner and `ACCEPTED` `PlanCollaborator` co-hosts:
+An event channel's members are the plan owner, the `ACCEPTED` collaborators whose profiles are not deleted, and the `LEARNER` seats that hold access. A seat holds access when it matches `paidParticipant()` (`lib/booking/participants.ts`), the same fulfilled entitlement the meeting gate admits. That means a `CONFIRMED` or `ATTENDED` seat whose payment is `SUCCEEDED` or which has no payment, or a `HELD` seat whose capture settled and is not being returned. A `CANCELLED` or `REFUNDED` seat is never a member.
+
+Every writer that sets or extends the roster reads this definition:
+
+- `ensureChannelsForAppointment` on each registration and in the `reconcile-orphaned-confirmations` sweep;
+- `getEventData` when the first join creates the channel;
+- `loadEventChannelData` behind `POST /api/stream/channels/create`;
+- `isEventParticipant` on the open route.
+
+Example: Charlotte leaves Hannah's free webinar and her seat becomes `CANCELLED`. When Daniel registers, the sync adds Daniel and every seat still `CONFIRMED`, and leaves Charlotte out, although her ₹0 payment is still `SUCCEEDED`. See [the decision record](../decisions/2026-11-14-event-membership-follows-seats.md).
 
 ```mermaid
 graph TB
@@ -194,11 +203,11 @@ const allMembers = Array.from(new Set([consultantUserId, ...participantIds]));
 
 A **managed** channel is one whose roster Postgres derives (`MANAGED_CHANNEL_PREFIXES`: `webinar-`, `class-`, `collab-`, `dm-`, `dmo-`, `dmh-`). Only eligibility may add to or keep a member there. The legacy `consultation-` and `subscription-` prefixes are not managed. Three layers keep Stream aligned with Postgres, and none of them relies on the affected user's browser.
 
-1. **Synchronous revocation on the mutating action** (`lib/stream/access-revocation.ts`). After the cancel route (`app/api/appointments/[appointmentId]/cancel/route.ts`) commits, it calls `revokeEndedEventChatAccess` for a whole webinar or class (remove the live attendees from `webinar-` / `class-`, and drop each from the host and presenter DM only when `isDmContextEligible` says the pair no longer shares a booking in that DM's scope) or `revokeEndedBookingChatAccess` for a one-to-one consultation or subscription (the consultee leaves the DM only if no longer eligible). `leaveEventSeat` (`lib/booking/seat-leave.ts`) does the same for one seat. Up to `SYNC_DM_PAIR_LIMIT` (10) DM pairs are checked in the request; the rest are queued.
-2. **A durable retry.** A Stream failure enqueues a `StreamRevocationRetry` row (`enqueueStreamRevocationRetries`). Its `kind` is `ERASURE_REVOKE` (default), `COLLAB_REVOKE`, `EVENT_CHANNEL_REMOVE`, `DM_REMOVE` or `ORG_REVOKE`, and `planId` holds the kind's target. Postgres guards the shape (`stream_revocation_retry_owner` CHECK) and allows one open row per target (`stream_revocation_retry_open_key` partial unique index), both in `prisma/sql/check-constraints.sql`. The `retry-moderation-enforcement` sweep (every 30 minutes on the ticker) drains rows below its attempt cap through `redriveAccessRevocation`, and treats a target Postgres has re-granted (a re-accepted collaborator, a re-enrolled seat, a re-eligible DM, a rejoined organization) as settled.
+1. **Intent-first revocation on the mutating action** (`lib/stream/access-revocation.ts`). After the cancel route (`app/api/appointments/[appointmentId]/cancel/route.ts`) or `leaveEventSeat` (`lib/booking/seat-leave.ts`) commits, it calls `revokeEndedSeatAccess(appointmentId, userIds)`; a refund that ends a seat calls `revokeRefundedSeatAccess({ refundId, payerUserId })`, after persisting its intent keyed by the `Refund` row. Each persists a revocation intent first, then removes every user the join gate no longer admits from `webinar-` / `class-`, from each host and presenter DM that `isDmContextEligible` says the pair no longer shares in that DM's scope, and from every room the appointment provisioned, inside an 8-second budget. The drive never revokes staff (the plan owner, accepted collaborators, occurrence hosts), keeps per-room progress in `StreamRevocationOutbox.resumeAfter`, and `/join` answers 503 `SEAT_UNVERIFIED` to a non-host when `fenceSeatGrants` cannot verify the seat (it persists the intents first). The full order is in [the channel lifecycle](17-channel-lifecycle.md#revoking-access-when-an-entitlement-ends).
+2. **A durable retry.** A Stream failure enqueues a `StreamRevocationOutbox` row (`enqueueStreamRevocationRetries`). Its `kind` is `ERASURE_REVOKE` (default), `COLLAB_REVOKE`, `EVENT_CHANNEL_REMOVE`, `DM_REMOVE`, `ORG_REVOKE`, `SEAT_ACCESS_REVOKE` (appointment) or `REFUND_ACCESS_REVOKE` (refund), and `planId` holds the kind's target. Postgres guards the shape (`stream_revocation_retry_owner` CHECK) and allows one open row per target (`stream_revocation_retry_open_key` partial unique index), both in `prisma/sql/check-constraints.sql`. The `drain-vendor-revocations` sweep (every 30 minutes on the ticker) drains due rows through `redriveAccessRevocation` (seat, refund and erasure rows retry daily past the attempt cap instead of giving up; without Stream's keys nothing is attempted and the rows stay owed), stops starting rows after `SWEEP_START_DEADLINE_MS` (`lib/cron/run-deadline.ts`), and treats a target Postgres has re-granted (a re-accepted collaborator, a re-enrolled seat, a re-eligible DM, a rejoined organization) as settled.
 3. **A daily audit.** `reconcile-stream-memberships` (`lib/stream/membership-reconciler.ts`) removes members the open path's own access predicate no longer admits from event and collaborator channels, in resumable slices, and never touches DMs. See [17. Channel Lifecycle](./17-channel-lifecycle.md#the-daily-membership-reconciler).
 
-Collaborator removal queues `COLLAB_REVOKE` when `revokeCollaboratorAccess` reports incomplete. Organization member removal (`revokeMemberStreamAccess`, `lib/enterprise/member-removal.ts`) revokes the member's Stream tokens issued before the removal, removes them from the organization's live and upcoming calls, and queues `ORG_REVOKE` when incomplete; the client re-mints through `sdkTokenProvider` in `providers/StreamProviderImpl.tsx`, which skips the token cache on every SDK re-request after the first.
+Every ending of an accepted collaborator writes its `COLLAB_REVOKE` row inside the ending transaction (`endCollaboration` in `lib/collaborators/ending.ts`) and drives it after the commit; see [the collaborators' Stream chat page](../collaborators/04-stream-chat-integration.md#revocation). Organization member removal (`revokeMemberStreamAccess`, `lib/enterprise/member-removal.ts`) revokes the member's Stream tokens issued before the removal, removes them from the organization's live and upcoming calls, and queues `ORG_REVOKE` when incomplete; the client re-mints through `sdkTokenProvider` in `providers/StreamProviderImpl.tsx`, which skips the token cache on every SDK re-request after the first.
 
 **Collaborator channels never unfreeze on open.** `createCollaboratorChannel` is get-or-create only and returns `frozen`. `POST /api/stream/channels/open` refuses a frozen channel with `423 CHANNEL_FROZEN` and a `DEACTIVATED` organization with `403 ORG_DEACTIVATED` (checked before the host and collaborator checks; `ADMIN`/`STAFF` are exempt). Both answer `{ error, code }`, which the chat UI shows as a toast.
 
@@ -376,41 +385,27 @@ flowchart TB
 
 ### Checking Channel Existence
 
+`checkEventChannelExists(eventType, eventId)` (`lib/stream/event-channel-service.ts`) answers from the existence cache when it can. On a miss it reads Stream by channel id and never opens a channel handle, so Stream is not asked to create anything: a chat that is not there is an empty result, not an error.
+
 ```typescript
-export const checkEventChannelExists = async (
-  eventType: "webinar" | "class",
-  eventId: string,
-) => {
-  const channelId = `${eventType}-${eventId}`;
-
-  try {
-    if (!apiKey || !apiSecret) {
-      throw new Error("Stream API keys not configured");
-    }
-
-    const client = StreamChat.getInstance(apiKey, apiSecret);
-    const channel = client.channel("team", channelId, {
-      created_by_id: "system",
-    });
-
-    // Query the channel
-    const response = await channel.query();
-
-    // Channel exists if it has an ID
-    const exists = !!(response.channel && response.channel.id);
-    console.log(`Channel ${channelId} exists: ${exists}`);
-    return exists;
-  } catch (error) {
-    // Error code 16 = channel not found
-    if (error.code === 16 || error.response?.data?.code === 16) {
-      console.log(`Channel ${channelId} not found via query`);
-      return false;
-    }
-    console.error(`Error checking channel ${channelId}:`, error.message);
-    return false;
-  }
-};
+const [found] = await withStreamCircuitBreaker(
+  () =>
+    client.queryChannels({ cid: { $eq: `${channelType}:${channelId}` } }, [], {
+      limit: 1,
+      state: false,
+      watch: false,
+      presence: false,
+    }),
+  () => {
+    throw new StreamUnavailableError();
+  },
+);
+if (!found) return false;
+markChannelExists(channelType, channelId);
+return true;
 ```
+
+Only a found chat is cached. A read that fails is reported once by the circuit breaker and answers `false`, so the caller treats the chat as not there for this request.
 
 ### Adding User to Event Channel
 
@@ -553,7 +548,7 @@ export async function syncAllUserChannels() {
   const users = await prisma.user.findMany({
     where: {
       OR: [
-        { consulteeProfile: { isNot: null } },
+        { learnerProfile: { isNot: null } },
         { consultantProfile: { isNot: null } },
       ],
     },
@@ -717,11 +712,12 @@ if (existingChannel.name !== expectedName) {
 ## Deprecated & Superseded Approaches
 
 - **Per-Booking `consultation-{id}` and `subscription-{id}` Channels**: Retired in favor of one canonical 1:1 DM channel per `(consultant, consultee, orgScope)` tuple (`dm-<a>-<b>` / `dmo-<orgHash>-<pairHash>`). Per-booking channels fragmented conversation history across repeat sessions, caused sidebar clutter, and complicated post-session follow-up. Disambiguation across multiple bookings now uses the verified booking tag on the message that refers to a booking.
-- **Direct Messages and In-Call Chat on Free Trials (`TRIAL`)**: Superseded by the trial rules above: no provisioning (`skipped: "trial_chat_blocked"` in `lib/payments/webhooks/ensure-channels.ts`), no DM eligibility (`excludeTrialBooking`) and no in-call chat (`isInCallChatAllowed`). Asynchronous messaging opens only on paid/confirmed bookings (`DM_ELIGIBLE_STATUSES = ["APPROVED", "SCHEDULED", "COMPLETED"]`).
-- **Client-Cooperative Revocation via the Sync Gates**: Revocation once waited for the affected user's browser to run `syncUserEventChannels`, behind the server `initialSyncCompletedUsers` set, the `stream_sync_<id>` session flag and a `force` parameter. Replaced by synchronous revocation, the `StreamRevocationRetry` queue and the daily reconciler. Remove any residue.
+- **Direct Messages and In-Call Chat on Free Trials (`TRIAL`)**: Superseded by the trial rules above: no provisioning (`skipped: "trial_chat_blocked"` in `lib/payments/webhooks/ensure-channels.ts`), no DM eligibility (`excludeNonDmDirectBooking`) and no in-call chat (`isInCallChatAllowed`). Asynchronous messaging opens only on paid/confirmed bookings (`DM_ELIGIBLE_STATUSES = ["APPROVED", "SCHEDULED", "COMPLETED"]`).
+- **Client-Cooperative Revocation via the Sync Gates**: Revocation once waited for the affected user's browser to run `syncUserEventChannels`, behind the server `initialSyncCompletedUsers` set, the `stream_sync_<id>` session flag and a `force` parameter. Replaced by synchronous revocation, the `StreamRevocationOutbox` queue and the daily reconciler. Remove any residue.
 - **Unfreeze-on-Open for Collaborator Channels**: `createCollaboratorChannel` used to clear `frozen` on every open, undoing wind-down and moderation freezes. It is now get-or-create only and the open route refuses a frozen channel.
 - **Server-Posted Booking Cards (`booking-ctx-`, `system-booking-context`)**: Opening a DM from an appointment used to post a receipt card as a server user named "Familiarise". People read it as a support message, it showed a Get help link and a duplicate title line, its date was the first session rather than the next, and it was written for both people even when nobody replied. Replaced by the booking tag on the sender's next message. Old cards in Stream are hidden by `CustomMessage`, and `LEGACY_BOOKING_CONTEXT_USER_ID` survives only for that and to keep the user out of DM member counts.
 - **DM "Clear chat" and Manual Adds on Managed Channels**: Truncate wiped a DM thread for both sides, and any creator could add members by hand. Both are refused or hidden on managed channels.
+- **Event Rosters Built From Payments or Live Seats**: `ensureChannelsForAppointment` listed every `SUCCEEDED` payment's buyer, which re-added learners who had left, been removed or been refunded on the next registration; the create route's roster used `liveParticipant()`, which gave an unpaid hold chat. Both now read `paidParticipant()`.
 - **Opening DMs on `APPROVED_PENDING_PAYMENT` Bookings**: Retired so unpaid booking requests cannot initiate chat before payment settles.
 - **Unpaginated `queryChannels({ limit: 100 })` Reconciliation Loops**: Superseded by `queryChannelsPaged` (`lib/stream/batch.ts`), which pages at Stream's hard 30-channel per-request ceiling sorted by `created_at` ascending so memberships beyond the 30th channel are never silently skipped during revocation sweeps.
 - **Client-Side `channel.watch()` on Uncreated Channel IDs**: Superseded by server-side resolution in `POST /api/stream/channels/open` (`createDirectMessageChannel` / `addUserToEventChannel`), preventing the browser from creating memberless phantom channels.

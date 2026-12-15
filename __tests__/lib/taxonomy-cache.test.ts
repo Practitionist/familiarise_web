@@ -11,9 +11,9 @@ jest.mock("next/cache", () => ({
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    domain: { findMany: (...a: unknown[]) => findDomains(...a) },
-    tag: { findMany: (...a: unknown[]) => findTags(...a) },
-    subDomain: { findMany: (...a: unknown[]) => findSubDomains(...a) },
+    expertiseDomain: { findMany: (...a: unknown[]) => findDomains(...a) },
+    expertiseTag: { findMany: (...a: unknown[]) => findTags(...a) },
+    expertiseSubDomain: { findMany: (...a: unknown[]) => findSubDomains(...a) },
   },
 }));
 

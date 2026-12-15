@@ -1,3 +1,4 @@
+import { readJsonBody } from "@/lib/api/parse";
 import * as Sentry from "@sentry/nextjs";
 import { checkoutSchema } from "@/schemas/checkout";
 import { handleCheckout } from "@/lib/payments/checkout";
@@ -6,6 +7,7 @@ import {
   logClassifiedError,
   isBusinessErrorCode,
   ErrorTypes,
+  withErrorReference,
 } from "@/lib/errors/classification/payment-error-classification";
 import { reportSentryError } from "@/lib/observability/report";
 import { NextRequest, NextResponse } from "next/server";
@@ -22,15 +24,19 @@ import { WalletInsufficientFundsError } from "@/lib/api/organizations/wallet";
 import { DomainVerificationRequiredError } from "@/lib/enterprise/governance";
 import { checkoutLimiter, applyRateLimit } from "@/lib/rate-limit";
 import { ZodError } from "zod";
-import { Prisma } from "@prisma/client";
 import {
   checkoutRequestFingerprint,
   replayByIdempotencyKey,
 } from "@/lib/payments/operations/checkout-replay";
-import { routeGateway } from "@/lib/payments/gateway-router";
-import { resolveCheckoutTaxContext } from "@/lib/payments/tax/checkout-context";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
-import { isDeadlock, isExclusionViolation } from "@/lib/db/pg-errors";
+import {
+  isDeadlock,
+  isExclusionViolation,
+  isQueryReadTimeout,
+  isTransactionExpired,
+  isTransactionStartTimeout,
+  isWriteConflict,
+} from "@/lib/db/pg-errors";
 import {
   EXPERT_VIA_COOKIE,
   parseViaToken,
@@ -40,10 +46,34 @@ import {
   SlotTakenError,
 } from "@/lib/booking/booking-rule-error";
 import { DiscountExhaustedError } from "@/lib/payments/pricing/discount-exhausted-error";
+import { DiscountPriceChangedError } from "@/lib/payments/pricing/discount-price-changed-error";
+import {
+  checkoutDeadline,
+  CheckoutDeadlineError,
+} from "@/lib/payments/checkout/request-deadline";
 
 /** Contention refusals per reason; their share of checkout attempts is the slot-reservation trigger. */
 function countCheckoutConflict(reason: string): void {
   Sentry.metrics.count("checkout.conflict", 1, { attributes: { reason } });
+}
+
+/** A transient refusal raised before anything committed: nothing was charged and the same key may retry. */
+function notChargedRetryAnswer(
+  errorType: string,
+  status: number,
+  retryAfter: number,
+): NextResponse {
+  return NextResponse.json(
+    {
+      error:
+        "The booking system is briefly busy and your card was not charged. Please try again in a moment.",
+      errorType,
+      retryAfter,
+      yourCardWasNotCharged: true,
+      timestamp: new Date().toISOString(),
+    },
+    { status },
+  );
 }
 
 /** A 1:1 time another buyer holds: the pre-check refusal or the overlap constraint at insert. */
@@ -52,6 +82,7 @@ function isSlotTaken(error: unknown): boolean {
 }
 
 export async function POST(req: NextRequest) {
+  const deadline = checkoutDeadline();
   // #828 — hoisted so the P2002 catch can replay without re-reading the
   // (already consumed) request body.
   let replayUserId: string | undefined;
@@ -68,7 +99,9 @@ export async function POST(req: NextRequest) {
     if (rl) return rl;
 
     // Validate request body
-    const body = await req.json();
+    const read = await readJsonBody(req);
+    if (read.error) return read.error;
+    const body = read.body;
     const validatedData = checkoutSchema.parse(body);
 
     // Only allow mock payments in development — prevent client-side bypass in production
@@ -83,44 +116,25 @@ export async function POST(req: NextRequest) {
     // as though the index covered it. Mint server-side when absent so the
     // column is never null in practice; the NOT NULL flip is staged for the
     // pre-MVP reset.
+    // Random v4, not newId(): an idempotency key.
     validatedData.clientIdempotencyKey ??= globalThis.crypto.randomUUID();
     replayFingerprint = checkoutRequestFingerprint(validatedData);
+    // The key may name a paid checkout, so a failed lookup is a fault, never a not-charged answer.
     const replay = await replayByIdempotencyKey(
       session.user.id,
       validatedData.clientIdempotencyKey,
       replayFingerprint,
-    );
+    ).catch((cause: unknown) => {
+      throw new Error("Checkout replay lookup failed", { cause });
+    });
     if (replay === "fingerprint-mismatch") {
       // A changed price input is a new attempt; order reuse retires the stale order.
+      // Random v4, not newId(): an idempotency key.
       validatedData.clientIdempotencyKey = globalThis.crypto.randomUUID();
     } else if (replay) {
       return replay;
     }
     replayKey = validatedData.clientIdempotencyKey;
-
-    const { buyerCountry } = await resolveCheckoutTaxContext({
-      userId: session.user.id,
-      headers: req.headers,
-    });
-
-    // Auto-route to the gateway (Razorpay for every buyer country)
-    const gatewayRouting = routeGateway({
-      buyerCountry,
-      requestedGateway: validatedData.paymentGateway,
-    });
-
-    // Override gateway with auto-routed selection
-    validatedData.paymentGateway = gatewayRouting.gateway;
-
-    console.log(
-      JSON.stringify({
-        event: "checkout_gateway_routed",
-        buyerCountry,
-        gateway: gatewayRouting.gateway,
-        reason: gatewayRouting.reason,
-        timestamp: new Date().toISOString(),
-      }),
-    );
 
     // Unified checkout flow: Create payment first, then appointment via webhook
     // Supports both real and mock payments via isMockPayment flag
@@ -140,15 +154,12 @@ export async function POST(req: NextRequest) {
           validatedData,
           session.user.id,
           isMockPayment,
-          buyerCountry,
           {
             viaToken: parseViaToken(req.cookies.get(EXPERT_VIA_COOKIE)?.value),
           },
+          deadline,
         ).then((value) => {
-          // Which gateway ran, not what was asked for: auto-routing may have
-          // overridden the request above, and it is the one input that changes
-          // what this span's duration means.
-          span?.setAttribute("gateway", gatewayRouting.gateway);
+          span?.setAttribute("gateway", validatedData.paymentGateway);
           return value;
         }),
     );
@@ -186,6 +197,23 @@ export async function POST(req: NextRequest) {
       replayUserId &&
       replayKey &&
       replayFingerprint
+    ) {
+      const replay = await replayByIdempotencyKey(
+        replayUserId,
+        replayKey,
+        replayFingerprint,
+      );
+      if (replay instanceof NextResponse) return replay;
+    }
+    // A same-key double submit is answered with the first attempt's replay,
+    // never as a taken time or a busy account.
+    if (
+      replayUserId &&
+      replayKey &&
+      replayFingerprint &&
+      (isSlotTaken(error) ||
+        error instanceof EventCheckoutBusyError ||
+        error instanceof ConsulteeBookingBusyError)
     ) {
       const replay = await replayByIdempotencyKey(
         replayUserId,
@@ -342,14 +370,9 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // #1319 — an exhausted serialization retry (P2034 or 40P01 ×4) means the tx
-    // never committed: nothing was charged and a retry will see the sibling's
-    // state. classifyError is message-only and would label it 500.
-    if (
-      (error instanceof Prisma.PrismaClientKnownRequestError &&
-        error.code === "P2034") ||
-      isDeadlock(error)
-    ) {
+    // An exhausted serialization retry (40001 at a statement or at COMMIT, or
+    // 40P01) never committed: nothing was charged and a retry sees the sibling's state.
+    if (isWriteConflict(error) || isDeadlock(error)) {
       countCheckoutConflict("SERIALIZATION_CONFLICT");
       reportSentryError(error, {
         subsystem: "checkout",
@@ -357,17 +380,25 @@ export async function POST(req: NextRequest) {
         expected: true,
         level: "warning",
       });
-      return NextResponse.json(
-        {
-          error:
-            "The booking system is briefly busy and your card was not charged. Please try again in a moment.",
-          errorType: "SERIALIZATION_CONFLICT",
-          retryAfter: 2,
-          yourCardWasNotCharged: true,
-          timestamp: new Date().toISOString(),
-        },
-        { status: 409 },
-      );
+      return notChargedRetryAnswer(ErrorTypes.SERIALIZATION_CONFLICT, 409, 2);
+    }
+
+    // Only a timeout after the replay lookup and before the booking commits arrives bare:
+    // the lookup's and the booking transaction's (whose COMMIT may have landed) are wrapped.
+    // A checkout out of time holds nothing: no commit landed, and a minted order has no PENDING row.
+    if (
+      isTransactionExpired(error) ||
+      isTransactionStartTimeout(error) ||
+      isQueryReadTimeout(error) ||
+      error instanceof CheckoutDeadlineError
+    ) {
+      reportSentryError(error, {
+        subsystem: "checkout",
+        op: "database-timeout",
+        expected: true,
+        level: "warning",
+      });
+      return notChargedRetryAnswer(ErrorTypes.DATABASE_BUSY, 503, 5);
     }
 
     // A taken 1:1 time is an answer the client acts on (refetch the grid), never a fault.
@@ -410,7 +441,9 @@ export async function POST(req: NextRequest) {
     const retryAfter = (error as { retryAfter?: unknown } | null)?.retryAfter;
     return NextResponse.json(
       {
-        error: classified.errorMessage,
+        error: classified.isBusinessError
+          ? classified.errorMessage
+          : withErrorReference(classified.errorMessage, errorId),
         errorType: classified.errorType,
         // #1834 — additive: the booking rule's own code (e.g. ENROLMENT_CLOSED), as bookingRuleResponse sends it.
         ...(error instanceof BookingRuleError ? { code: error.code } : {}),
@@ -419,6 +452,15 @@ export async function POST(req: NextRequest) {
               code: error.code,
               currentUses: error.currentUses,
               maxUses: error.maxUses,
+            }
+          : {}),
+        ...(error instanceof DiscountPriceChangedError
+          ? {
+              code: error.code,
+              newTotalPaise: error.newTotalPaise,
+              currency: error.currency,
+              discountRemoved: error.discountRemoved,
+              totalUnchanged: error.totalUnchanged,
             }
           : {}),
         ...(typeof retryAfter === "number" ? { retryAfter } : {}),

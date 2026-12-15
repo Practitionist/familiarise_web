@@ -71,8 +71,8 @@ const orphanedSessionInclude = {
       appointment: {
         include: {
           consultation: { include: { consultationPlan: true } },
-          subscription: { include: { subscriptionPlan: true } },
-          trial: { include: { subscriptionPlan: true } },
+          mentorship: { include: { mentorshipPlan: true } },
+          trial: { include: { mentorshipPlan: true } },
           webinar: { include: { webinarPlan: true } },
           class: { include: { classPlan: true } },
         },
@@ -86,7 +86,7 @@ export async function reconcileOrphanedRecordings(): Promise<OrphanedRecordingRe
   return withCronLock(
     "reconcile-orphaned-recordings",
     { failMode: "closed" },
-    () => reconcileOrphanedRecordingsUnlocked(),
+    ({ signal }) => reconcileOrphanedRecordingsUnlocked(signal),
   );
 }
 
@@ -118,7 +118,9 @@ async function recoverSession(
   }
 }
 
-async function reconcileOrphanedRecordingsUnlocked(): Promise<OrphanedRecordingResult> {
+async function reconcileOrphanedRecordingsUnlocked(
+  signal: AbortSignal,
+): Promise<OrphanedRecordingResult> {
   const result: OrphanedRecordingResult = {
     scanned: 0,
     recovered: 0,
@@ -173,7 +175,7 @@ async function reconcileOrphanedRecordingsUnlocked(): Promise<OrphanedRecordingR
   });
   const deadline = now + START_BUDGET_MS;
   for (const session of sessions) {
-    if (Date.now() >= deadline) {
+    if (signal.aborted || Date.now() >= deadline) {
       result.hasMore = true;
       break;
     }

@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import {
   createContext,
   useCallback,
@@ -13,7 +12,6 @@ import { PanelLeft, PanelLeftClose } from "lucide-react";
 
 import { cn } from "@/utils/tailwind";
 import { Button } from "@/components/ui/button";
-import { LinkPendingIcon } from "@/components/ui/NavLink";
 import {
   Tooltip,
   TooltipContent,
@@ -21,7 +19,14 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { Skeleton } from "@/components/ui/skeleton";
+import { IntentPrefetchLink } from "@/components/dashboard/IntentPrefetchLink";
 import { isActiveRoute } from "@/components/dashboard/route-active";
+import {
+  DelayedLinkPendingIcon,
+  PendingNavProvider,
+  usePendingNav,
+  usePendingNavContext,
+} from "@/components/dashboard/PendingNav";
 import type { NavItem } from "@/lib/dashboard/nav/types";
 
 export interface CollapsibleSidebarItem extends NavItem {
@@ -183,12 +188,17 @@ export function SidebarNavLink({
   collapsed = false,
   onNavigate,
 }: Readonly<SidebarNavLinkProps>) {
-  const active = isActiveRoute(pathname, basePath, item.path);
+  const nav = usePendingNavContext();
+  const href = `${basePath}/${item.path}`;
+  const active = isActiveRoute(nav?.shownKey ?? pathname, basePath, item.path);
   const badge = formatNavBadge(item.badge);
   const link = (
-    <Link
-      href={`${basePath}/${item.path}`}
-      onClick={onNavigate}
+    <IntentPrefetchLink
+      href={href}
+      onClick={(event) => {
+        onNavigate?.();
+        if (nav && !active) nav.onNavClick(href)(event);
+      }}
       aria-label={collapsed ? item.name : undefined}
       aria-current={active ? "page" : undefined}
       className={cn(
@@ -198,7 +208,10 @@ export function SidebarNavLink({
           : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100",
       )}
     >
-      <LinkPendingIcon Icon={item.icon} />
+      <DelayedLinkPendingIcon
+        Icon={item.icon}
+        onSettled={nav ? () => nav.settle(href) : undefined}
+      />
       {collapsed ? (
         <span className="sr-only">{item.name}</span>
       ) : (
@@ -218,7 +231,7 @@ export function SidebarNavLink({
             </span>
           </span>
         ))}
-    </Link>
+    </IntentPrefetchLink>
   );
   if (!collapsed) return link;
   return (
@@ -254,7 +267,7 @@ export function SidebarNavGroups({
         {groups.map((group, gi) => (
           <div key={group.label ?? `__group_${gi}`}>
             {!collapsed && group.label && (
-              <p className="px-3 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500">
+              <p className="px-3 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
                 {group.label}
               </p>
             )}
@@ -305,43 +318,46 @@ export function CollapsibleSidebar({
   collapsed,
   className,
 }: Readonly<CollapsibleSidebarProps>) {
+  const nav = usePendingNav(pathname);
   return (
     <SidebarCollapsedContext.Provider value={collapsed}>
-      <aside
-        className={cn(
-          "flex h-full min-h-0 flex-col overflow-hidden border-r border-border bg-card transition-all duration-300",
-          collapsed ? "w-16" : "w-64",
-          className,
-        )}
-      >
-        {/* h-14 pixel-matches the DashboardContextBar so the borders meet. */}
-        <div className="flex h-14 shrink-0 items-center border-b border-border px-2">
-          <div className="w-full min-w-0">{header}</div>
-        </div>
-
-        {find && (
-          <div
-            className={cn(
-              "shrink-0 pt-3",
-              collapsed ? "flex justify-center" : "px-3",
-            )}
-          >
-            {find}
-          </div>
-        )}
-
-        <nav
-          aria-label="Dashboard"
-          className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-3 py-4"
+      <PendingNavProvider value={nav}>
+        <aside
+          className={cn(
+            "flex h-full min-h-0 flex-col overflow-hidden border-r border-border bg-card transition-all duration-300",
+            collapsed ? "w-16" : "w-64",
+            className,
+          )}
         >
-          <SidebarNavGroups
-            groups={groups}
-            basePath={basePath}
-            pathname={pathname}
-            collapsed={collapsed}
-          />
-        </nav>
-      </aside>
+          {/* h-14 pixel-matches the DashboardContextBar so the borders meet. */}
+          <div className="flex h-14 shrink-0 items-center border-b border-border px-2">
+            <div className="w-full min-w-0">{header}</div>
+          </div>
+
+          {find && (
+            <div
+              className={cn(
+                "shrink-0 pt-3",
+                collapsed ? "flex justify-center" : "px-3",
+              )}
+            >
+              {find}
+            </div>
+          )}
+
+          <nav
+            aria-label="Dashboard"
+            className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-3 py-4"
+          >
+            <SidebarNavGroups
+              groups={groups}
+              basePath={basePath}
+              pathname={pathname}
+              collapsed={collapsed}
+            />
+          </nav>
+        </aside>
+      </PendingNavProvider>
     </SidebarCollapsedContext.Provider>
   );
 }
@@ -353,7 +369,7 @@ export function CollapsibleSidebar({
  */
 export function CollapsibleSidebarSkeleton() {
   return (
-    <div className="flex h-screen-maintenance overflow-hidden bg-zinc-50 dark:bg-zinc-950">
+    <div className="flex h-screen-maintenance overflow-hidden bg-zinc-50 pt-[var(--announcement-bar-height,0px)] dark:bg-zinc-950">
       {/* Hidden below md, like the real sidebar (#1527). */}
       <aside className="hidden h-full w-64 border-r border-border bg-card p-4 md:block">
         <Skeleton className="mb-6 h-8 w-32" />

@@ -1,15 +1,21 @@
 /**
- * Expert reliability strikes: one SystemEvent per expert-side cancel of a paid
- * booking or consultant no-show, on the `expert-reliability:` correlation (the
- * class-series flag keeps its own `class-reliability:` one). No money moves.
+ * Expert reliability strikes: one SystemEvent per expert-side cancel of a
+ * confirmed booking, free or paid, plan session dropped inside 24 hours, or
+ * consultant no-show, on the
+ * `expert-reliability:` correlation (the class-series flag keeps its own
+ * `class-reliability:` one). No money moves.
  */
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 
+import { BOOKING_TITLE_SELECT, bookingTitleOf } from "@/lib/data/booking-title";
 import prisma, { type Tx } from "@/lib/prisma";
 import {
+  EXPERT_STRIKE_CAUSES,
+  EXPERT_STRIKE_WINDOW_DAYS,
+  type ExpertStrikeCause,
   strikeWindowStart,
-  type ExpertStrikeReviewRow,
+  type OwnStrikes,
 } from "./expert-reliability-rules";
 
 const PREFIX = "expert-reliability:";
@@ -17,15 +23,14 @@ const PREFIX = "expert-reliability:";
 const expertReliabilityCorrelationId = (consultantProfileId: string) =>
   `${PREFIX}${consultantProfileId}`;
 
-type ExpertStrikeSource = "EXPERT_CANCEL" | "CONSULTANT_NO_SHOW";
 /** A platform void is the platform's miss, never the expert's: it records nothing. */
-type ExpertMissCause = ExpertStrikeSource | "PLATFORM_VOID";
+type ExpertMissCause = ExpertStrikeCause | "PLATFORM_VOID";
 
 /** Writes the strike on the caller's transaction, so it commits with the cancel or claim. */
 export async function recordExpertStrike(
   tx: Pick<Tx, "systemEvent">,
   args: {
-    consultantProfileId: string;
+    expertProfileId: string;
     cause: ExpertMissCause;
     appointmentId: string;
     /** The sessions the strike is for; an incident over another session of the booking does not void it. */
@@ -42,11 +47,11 @@ export async function recordExpertStrike(
       message: `Expert reliability strike: ${args.cause}`,
       context: {
         strike: args.cause,
-        consultantProfileId: args.consultantProfileId,
+        consultantProfileId: args.expertProfileId,
         appointmentId: args.appointmentId,
         occurrenceIds: args.occurrenceIds,
       },
-      correlationId: expertReliabilityCorrelationId(args.consultantProfileId),
+      correlationId: expertReliabilityCorrelationId(args.expertProfileId),
     },
   });
   return true;
@@ -161,41 +166,80 @@ export async function countExpertStrikes(
   return (await countableStrikes(db, rows, since)).length;
 }
 
-/** The ops review list: experts with strikes in the window, most first. */
-export async function readExpertStrikeReview(
-  now = new Date(),
-  limit = 50,
-): Promise<ExpertStrikeReviewRow[]> {
-  const since = strikeWindowStart(now);
-  const rows = await prisma.systemEvent.findMany({
+const ownStrikeCauseSchema = z.object({
+  strike: z.enum(EXPERT_STRIKE_CAUSES),
+});
+const OWN_RECENT_LIMIT = 10;
+
+/** The expert's own strikes in the window, newest first, less those a declared incident voided. */
+export async function readOwnStrikes(
+  consultantProfileId: string,
+  opts: { now?: Date; db?: StrikeReader } = {},
+): Promise<OwnStrikes> {
+  const db = opts.db ?? prisma;
+  const since = strikeWindowStart(opts.now ?? new Date());
+  const rows = await db.systemEvent.findMany({
     where: {
-      correlationId: { startsWith: PREFIX },
+      correlationId: expertReliabilityCorrelationId(consultantProfileId),
       createdAt: { gte: since },
     },
     orderBy: { createdAt: "desc" },
-    select: { correlationId: true, createdAt: true, context: true },
+    select: { createdAt: true, context: true },
     take: STRIKE_READ_CAP,
   });
-  const byExpert = new Map<string, { strikes: number; lastStrikeAt: Date }>();
-  for (const row of await countableStrikes(prisma, rows, since)) {
-    const id = row.correlationId?.slice(PREFIX.length);
-    if (!id) continue;
-    const seen = byExpert.get(id);
-    if (seen) seen.strikes += 1;
-    else byExpert.set(id, { strikes: 1, lastStrikeAt: row.createdAt });
-  }
-  const top = [...byExpert.entries()]
-    .sort((a, b) => b[1].strikes - a[1].strikes)
-    .slice(0, limit);
-  const profiles = await prisma.consultantProfile.findMany({
-    where: { id: { in: top.map(([id]) => id) } },
-    select: { id: true, user: { select: { name: true } } },
+  const counted = await countableStrikes(db, rows, since);
+  const recent = counted.slice(0, OWN_RECENT_LIMIT).flatMap((row) => {
+    const parsed = ownStrikeCauseSchema.safeParse(row.context);
+    return parsed.success
+      ? [
+          {
+            at: row.createdAt,
+            cause: parsed.data.strike,
+            occurrenceIds: strikeContextOf(row.context)?.occurrenceIds ?? [],
+          },
+        ]
+      : [];
   });
-  const nameOf = new Map(profiles.map((p) => [p.id, p.user?.name ?? null]));
-  return top.map(([id, g]) => ({
-    consultantProfileId: id,
-    name: nameOf.get(id) ?? null,
-    strikes: g.strikes,
-    lastStrikeAt: g.lastStrikeAt.toISOString(),
-  }));
+  const sessionOf = await strikeSessions(
+    db,
+    recent.flatMap((r) => r.occurrenceIds),
+  );
+  return {
+    windowDays: EXPERT_STRIKE_WINDOW_DAYS,
+    count: counted.length,
+    recent: recent.map((strike) => {
+      const sessions = strike.occurrenceIds
+        .flatMap((id) => sessionOf.get(id) ?? [])
+        .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
+      return {
+        at: strike.at.toISOString(),
+        cause: strike.cause,
+        planTitle: sessions[0]?.planTitle ?? null,
+        sessionAt: sessions[0]?.startsAt.toISOString() ?? null,
+      };
+    }),
+  };
+}
+
+/** The sessions the listed strikes name, with their plan's title, in one joined read. */
+async function strikeSessions(
+  db: Pick<Tx, "appointmentOccurrence">,
+  occurrenceIds: string[],
+): Promise<Map<string, { startsAt: Date; planTitle: string }>> {
+  if (occurrenceIds.length === 0) return new Map();
+  const rows = await db.appointmentOccurrence.findMany({
+    where: { id: { in: [...new Set(occurrenceIds)] } },
+    select: {
+      id: true,
+      startsAt: true,
+      appointment: { select: BOOKING_TITLE_SELECT },
+    },
+    relationLoadStrategy: "join",
+  });
+  return new Map(
+    rows.map((r) => [
+      r.id,
+      { startsAt: r.startsAt, planTitle: bookingTitleOf(r.appointment) },
+    ]),
+  );
 }

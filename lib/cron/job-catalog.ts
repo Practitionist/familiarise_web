@@ -3,9 +3,10 @@ import {
   getCleanupJobHandlers,
 } from "@/lib/cron/cleanup-registry";
 import { FINANCIAL_JOB_NAMES } from "@/lib/cron/financial-jobs";
-import type { JobCategory, SystemJobCard } from "@/lib/cron/job-categories";
+import type { JobCategory, SystemJobRow } from "@/lib/cron/job-categories";
 import {
   isWindowedTarget,
+  jobNameFor,
   latestWindowStart,
   scheduleFor,
   type JobSchedule,
@@ -51,43 +52,90 @@ function cadence(everyMinutes: number): string {
   return `Every ${everyMinutes} minutes`;
 }
 
-/** A human label for a ticker schedule, read from the schedule catalog rather than copied. */
-export function scheduleLabel(schedule: JobSchedule | undefined): string {
-  if (!schedule) return "GitHub Actions (currently budget-blocked)";
+// India keeps one offset all year, so the IST label is the UTC window shifted by it.
+const IST_OFFSET_MINUTES = 330;
+
+/** "10:00 IST to 12:00 IST", with "the next day" when the window crosses midnight. */
+function windowSpan(start: number, end: number, zone: "IST" | "UTC"): string {
+  const crossesMidnight = Math.floor(end / 1440) > Math.floor(start / 1440);
+  const nextDay = crossesMidnight ? " the next day" : "";
+  return `${clock(start)} ${zone} to ${clock(end)} ${zone}${nextDay}`;
+}
+
+function describeSchedule(
+  schedule: JobSchedule | undefined,
+  shiftMinutes: number,
+  zone: "IST" | "UTC",
+): string {
+  if (!schedule) return "Not on a schedule";
   const every = cadence(schedule.everyMinutes);
   const w = schedule.window;
   if (!w) return every;
-  const span = `${clock(w.startMinuteUtc)}–${clock(w.startMinuteUtc + w.windowMinutes)} UTC`;
+  const start = w.startMinuteUtc + shiftMinutes;
+  const end = start + w.windowMinutes;
+  // A window opening after 18:30 UTC opens on the next calendar day in IST.
+  const startsNextDay = start >= 1440;
+  const span =
+    w.windowMinutes >= 1440 ? "all day" : windowSpan(start, end, zone);
   let days = "daily";
-  if (w.weekdayUtc !== undefined) days = `on ${WEEKDAYS[w.weekdayUtc]}`;
-  else if (w.dayOfMonthUtc !== undefined) {
+  if (w.weekdayUtc !== undefined) {
+    days = `on ${WEEKDAYS[(w.weekdayUtc + (startsNextDay ? 1 : 0)) % 7]}`;
+  } else if (w.dayOfMonthUtc !== undefined) {
+    const day = startsNextDay
+      ? `the day after day ${w.dayOfMonthUtc}`
+      : `day ${w.dayOfMonthUtc}`;
     days = w.monthsUtc
-      ? `on day ${w.dayOfMonthUtc} of months ${w.monthsUtc.join(", ")}`
-      : `on day ${w.dayOfMonthUtc} of each month`;
+      ? `on ${day} of months ${w.monthsUtc.join(", ")}`
+      : `on ${day} of each month`;
   }
-  return `${every}, ${span} ${days}`;
+  return `${every}, ${span}, ${days}`;
+}
+
+/** A human label for a ticker schedule in IST, read from the schedule catalog rather than copied. */
+export function scheduleLabel(schedule: JobSchedule | undefined): string {
+  return describeSchedule(schedule, IST_OFFSET_MINUTES, "IST");
+}
+
+/** The same schedule as the catalog defines it, in UTC. */
+export function scheduleLabelUtc(schedule: JobSchedule | undefined): string {
+  return describeSchedule(schedule, 0, "UTC");
 }
 
 /** A windowed job repeats its latest due window by hand, so it cannot run before its first window. */
 function runBlocked(id: string, now: Date): string | null {
   return isWindowedTarget(id) && !latestWindowStart(id, now)
-    ? "No calendar window has come due yet, so there is no slice to repeat."
+    ? "This job has not had a scheduled window yet, so there is nothing to run again."
     : null;
 }
 
-/** The serialisable job list the System Jobs page hands its client panel. */
-export function systemJobCards(now = new Date()): SystemJobCard[] {
-  return Object.entries(CLEANUP_JOB_BUILDERS).map(([id, { meta }]) => ({
-    id,
-    title: meta.title,
-    description: meta.description,
-    category: meta.category,
-    schedule: scheduleLabel(scheduleFor(id)),
-    confirmPhrase: runConfirmPhrase({
+/**
+ * The name a job's run rows carry. A ticker target whose runs are recorded
+ * under another name is read by that name, as the schedule reads it; any other
+ * job by the name its handlers run under.
+ */
+function runRowName(id: string): string {
+  const target = scheduleFor(id)?.name;
+  const recorded = target ? jobNameFor(target) : id;
+  return recorded === id ? (getCleanupJobHandlers(id)?.job ?? id) : recorded;
+}
+
+/** The serialisable job list the System health page hands its client panel. */
+export function systemJobRows(now = new Date()): SystemJobRow[] {
+  return Object.entries(CLEANUP_JOB_BUILDERS).map(([id, { meta }]) => {
+    const jobName = runRowName(id);
+    return {
       id,
-      jobName: getCleanupJobHandlers(id)?.job ?? id,
-      category: meta.category,
-    }),
-    runBlocked: runBlocked(id, now),
-  }));
+      jobName,
+      title: meta.title,
+      operatorDescription: meta.operatorDescription ?? null,
+      schedule: scheduleLabel(scheduleFor(id)),
+      scheduleUtc: scheduleLabelUtc(scheduleFor(id)),
+      confirmPhrase: runConfirmPhrase({
+        id,
+        jobName,
+        category: meta.category,
+      }),
+      runBlocked: runBlocked(id, now),
+    };
+  });
 }

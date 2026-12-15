@@ -17,8 +17,8 @@ import type { OfferingPlanType } from "./stats";
 /** An event appointment with a payment or a consultee seat, ever. */
 const APPOINTMENT_HAS_HISTORY = {
   OR: [
-    { payment: { some: {} } },
-    { participants: { some: { role: "CONSULTEE" } } },
+    { payments: { some: {} } },
+    { participants: { some: { role: "LEARNER" } } },
   ],
 } satisfies Prisma.AppointmentWhereInput;
 
@@ -42,9 +42,9 @@ export const UNTOUCHED_CONSULTATION_PLAN = {
  * plan key is RESTRICT, so a trial made the old delete fail as a 500).
  */
 export const UNTOUCHED_SUBSCRIPTION_PLAN = {
-  subscriptions: { none: {} },
+  mentorships: { none: {} },
   trials: { none: {} },
-} satisfies Prisma.SubscriptionPlanWhereInput;
+} satisfies Prisma.MentorshipPlanWhereInput;
 
 /**
  * The plan-level form the card reads. A group offering is deletable only while

@@ -17,7 +17,6 @@
 
 jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
-import { SupportThreadCategory } from "@prisma/client";
 import { ORG_PARTY_CATEGORIES } from "@/lib/support/service";
 import { ALL_FLOWS } from "@/lib/support/flows";
 import { ALL_PLATFORM_FLOWS } from "@/lib/support/platform-flows";
@@ -33,12 +32,6 @@ describe("intent offer/accept parity", () => {
       expect(SupportThreadCategoryEnum.safeParse(flow.category).success).toBe(
         true,
       );
-    }
-  });
-
-  it("covers the whole Prisma enum, so no member can be silently unreachable", () => {
-    for (const member of Object.values(SupportThreadCategory)) {
-      expect(SupportThreadCategoryEnum.safeParse(member).success).toBe(true);
     }
   });
 

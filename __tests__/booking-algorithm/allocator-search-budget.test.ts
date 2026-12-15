@@ -19,45 +19,14 @@
  *    shortage nor a partial plan.
  */
 
+import "../fixtures/host-time-locks-free";
 import "./setup";
-
-// The in-transaction availability re-read has its own suite; these isolate the allocator.
-jest.mock("../../lib/booking/allocation/coverage", () => ({
-  assertSlotsStillPublished: jest.fn(async () => undefined),
-}));
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    // The allocator counts what the event already holds to record how it was scheduled.
-    appointmentOccurrence: { count: jest.fn().mockResolvedValue(0) },
-    // The allocator's slot batch reads co-host seats and an expert consultee's own profile.
-    consultantProfile: { findUnique: jest.fn().mockResolvedValue(null) },
-    collaborator: { findMany: jest.fn().mockResolvedValue([]) },
-    $transaction: jest.fn(),
-    consultation: { findUnique: jest.fn() },
-    subscription: { findUnique: jest.fn() },
-    webinar: { findUnique: jest.fn() },
-    class: { findUnique: jest.fn() },
-    appointment: { findMany: jest.fn(), findFirst: jest.fn() },
-    rescheduleRequest: { findFirst: jest.fn() },
-  },
-  ALLOCATION_TX_MAX_WAIT_MS: 8000,
-  ALLOCATION_TX_TIMEOUT_MS: 30000,
-}));
-
-jest.mock("../../utils/appointmentlock", () => ({
-  lockAutoAllocate: jest
-    .fn()
-    .mockResolvedValue({ key: "mock-key", value: "mock-value" }),
-  unlockAutoAllocate: jest.fn().mockResolvedValue(undefined),
-  lockConsulteeBooking: jest
-    .fn()
-    .mockResolvedValue({ key: "mock-consultee-key", value: "mock-value" }),
-  unlockConsulteeBooking: jest.fn().mockResolvedValue(undefined),
-  tryLockSlotBatch: jest.fn().mockResolvedValue({ ok: true, grant: [] }),
-  extendSlotInterval: jest.fn().mockResolvedValue(true),
-  unlockSlotInterval: jest.fn().mockResolvedValue(undefined),
-}));
+import "../fixtures/allocator-world";
+import "../fixtures/allocator-coverage-free";
+import {
+  mockRevalidateConflictsFn,
+  mockValidateFn,
+} from "../fixtures/allocator-world";
 
 const mockReportSentryError = jest.fn();
 jest.mock("../../lib/observability/report", () => ({
@@ -65,27 +34,11 @@ jest.mock("../../lib/observability/report", () => ({
 }));
 
 const addBreadcrumb = jest.fn();
-jest.mock("@sentry/nextjs", () => ({
-  __esModule: true,
-  addBreadcrumb: (...args: unknown[]) => addBreadcrumb(...args),
-  captureException: jest.fn(),
-  captureMessage: jest.fn(),
-  withScope: jest.fn(),
-  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
-}));
-
-const mockValidateFn = jest.fn();
-const mockRevalidateConflictsFn = jest.fn();
-jest.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
-  ...jest.requireActual(
-    "../../utils/scheduling-engine/ScheduleValidationService",
-  ),
-  ScheduleValidationService: jest.fn().mockImplementation(() => ({
-    validate: mockValidateFn,
-    revalidateConflicts: mockRevalidateConflictsFn,
-  })),
-}));
-
+jest.mock("@sentry/nextjs", () =>
+  jest
+    .requireActual("../fixtures/allocator-world")
+    .allocatorSentryModule(() => addBreadcrumb),
+);
 /**
  * The one hook that fires INSIDE the day sweep: the custom-availability index
  * is built on the first candidate the sweep asks about. `mockSpendMs` is how much
@@ -121,7 +74,6 @@ import {
 import { ScheduleType } from "@prisma/client";
 
 const base = prisma as unknown as Record<string, Record<string, jest.Mock>>;
-const THIRTY_MIN_MS = 30 * 60 * 1000;
 const at = (iso: string) => new Date(iso);
 
 /** `count` non-overlapping two-hour rows, one per day, from `startIso`. */
@@ -144,13 +96,13 @@ function classWith(rows: ReturnType<typeof customRows>) {
     classPlanId: "plan-1",
     classPlan: {
       id: "plan-1",
-      consultantProfileId: "consultant-profile-1",
+      expertProfileId: "consultant-profile-1",
       organizationId: null,
       durationInMonths: 12,
       sessionsPerWeek: 1,
       sessionDurationInHours: 1,
       totalSessions: 8,
-      consultantProfile: {
+      expertProfile: {
         user: { id: "consultant-user-1", timezone: "UTC" },
         scheduleType: ScheduleType.CUSTOM,
         availabilityWindowsWeekly: [],
@@ -180,11 +132,13 @@ const mockTx = {
     findUnique: jest.fn(),
     updateMany: jest.fn().mockResolvedValue({ count: 1 }),
   },
-  consultantProfile: {
+  expertProfile: {
     findFirst: jest.fn().mockResolvedValue({ id: "consultant-profile-1" }),
   },
   collaborator: { findMany: jest.fn().mockResolvedValue([]) },
   appointmentParticipant: {
+    // Live seats on the event; a sold webinar/class refuses a re-plan.
+    count: jest.fn().mockResolvedValue(0),
     createMany: jest.fn().mockResolvedValue({ count: 1 }),
     updateMany: jest.fn().mockResolvedValue({ count: 1 }),
   },
@@ -393,7 +347,7 @@ describe("the search's time budget", () => {
     expect(budgetWarnings()[0][1]).toMatchObject({
       budgetMs: 10_000,
       consultantUserId: "consultant-user-1",
-      consultantProfileId: "consultant-profile-1",
+      expertProfileId: "consultant-profile-1",
       eventType: "class",
       eventId: "class-1",
       customRows: 120,

@@ -52,8 +52,10 @@ jest.mock(
 );
 
 const mockAccess = jest.fn();
+const mockOwns = jest.fn();
 jest.mock("../../lib/auth/personal-dashboard-access", () => ({
   requirePersonalProfileAccess: (...a: unknown[]) => mockAccess(...a),
+  viewerOwnsPersonalProfile: (...a: unknown[]) => mockOwns(...a),
 }));
 const mockGetSession = jest.fn();
 jest.mock("../../lib/auth-server", () => ({
@@ -67,7 +69,7 @@ jest.mock("../../lib/data/appointment-detail", () => ({
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consulteeProfile: {
+    learnerProfile: {
       findUnique: async () => ({ userId: "u-learner" }),
     },
   },
@@ -90,11 +92,13 @@ import { OPS_HINT_LABEL } from "../../components/appointments/OperatorOpsHint";
 import { useConsulteeAppointmentsAdapter } from "../../components/appointments/consultee/ConsulteeAppointmentsAdapter";
 import { useConsultantAppointmentsAdapter } from "../../app/dashboard/consultant/[consultantId]/(features)/appointments/ConsultantAppointmentsAdapter";
 import { OrgActorDetail } from "../../app/dashboard/organization/[orgId]/appointments/[appointmentId]/OrgActorDetail";
-import ConsulteeReschedulePage from "../../app/dashboard/consultee/[consulteeId]/(features)/appointments/[appointmentId]/reschedule/page";
+import ConsulteeReschedulePage, {
+  generateMetadata as consulteeRescheduleMetadata,
+} from "../../app/dashboard/consultee/[consulteeId]/(features)/appointments/[appointmentId]/reschedule/page";
 
 const APPT = "8b2f6c1e-1d2a-4f3b-9c4d-5e6f7a8b9c0d";
-const OPS = `/dashboard/staff/appointments?open=${APPT}`;
-const ADMIN_OPS = `/dashboard/admin/appointments?open=${APPT}`;
+const OPS = `/dashboard/staff/appointments/${APPT}`;
+const ADMIN_OPS = `/dashboard/admin/appointments/${APPT}`;
 
 /** An approved consultation between u-learner and u-expert with one confirmed future session. */
 function vm(): AppointmentVM {
@@ -105,7 +109,7 @@ function vm(): AppointmentVM {
     kind: "CONSULTATION",
     title: "Career chat",
     counterpart: { name: "Expert", image: null },
-    consultantProfileId: "ca-expert",
+    expertProfileId: "ca-expert",
     status: "APPROVED",
     bucket: "upcoming",
     needsActionReason: null,
@@ -130,7 +134,7 @@ function vm(): AppointmentVM {
       ],
       source: {
         requestedBy: { user: { id: "u-learner" } },
-        consultationPlan: { consultantProfile: { user: { id: "u-expert" } } },
+        consultationPlan: { expertProfile: { user: { id: "u-expert" } } },
       },
     },
   };
@@ -166,7 +170,7 @@ describe("consultee appointments overflow", () => {
     mockSession = {
       id: "u-learner",
       role: "USER",
-      consulteeProfileId: "ce-learner",
+      learnerProfileId: "ce-learner",
     };
     expect(keys(overflow())).toEqual(
       expect.arrayContaining(["reschedule", "cancel"]),
@@ -189,7 +193,7 @@ describe("consultee appointments overflow", () => {
     mockSession = {
       id: "u-expert",
       role: "ADMIN",
-      consultantProfileId: "ca-expert",
+      expertProfileId: "ca-expert",
     };
     expect(keys(overflow())).toEqual(
       expect.arrayContaining(["reschedule", "cancel"]),
@@ -200,7 +204,7 @@ describe("consultee appointments overflow", () => {
     mockSession = {
       id: "u-other",
       role: "ADMIN",
-      consulteeProfileId: "ce-learner",
+      learnerProfileId: "ce-learner",
     };
     expect(keys(overflow())).not.toContain("ops-hint");
   });
@@ -216,7 +220,7 @@ describe("consultant appointments overflow", () => {
     mockSession = {
       id: "u-expert",
       role: "USER",
-      consultantProfileId: "ca-expert",
+      expertProfileId: "ca-expert",
     };
     expect(keys(overflow())).toEqual(
       expect.arrayContaining(["reschedule", "cancel"]),
@@ -254,6 +258,9 @@ describe("OrgActorDetail", () => {
       status: "APPROVED" as const,
       expertName: "Expert",
       learnerName: "Learner",
+      learnerUserId: "u-learner",
+      expertProfileId: "cp-1",
+      sessionMinutes: 60,
       sessions: [],
     },
     canCancel: true,
@@ -291,7 +298,7 @@ describe("consultee reschedule page", () => {
       participants: [],
       consultation: {
         requestedBy: { id: "ce-learner", userId: "u-learner" },
-        consultationPlan: { consultantProfile: { userId: "u-expert" } },
+        consultationPlan: { expertProfile: { userId: "u-expert" } },
       },
     },
   };
@@ -335,5 +342,18 @@ describe("consultee reschedule page", () => {
     });
     await renderPage();
     expect(screen.getByText("time picker")).toBeInTheDocument();
+  });
+});
+
+describe("reschedule page metadata", () => {
+  it("names nothing to a viewer who does not own the profile in the URL", async () => {
+    mockOwns.mockResolvedValue(false);
+    mockReadDetail.mockClear();
+    const meta = await consulteeRescheduleMetadata({
+      params: Promise.resolve({ consulteeId: "ce-1", appointmentId: "a-1" }),
+      searchParams: Promise.resolve({}),
+    });
+    expect(meta).toEqual({ title: "Reschedule — Familiarise" });
+    expect(mockReadDetail).not.toHaveBeenCalled();
   });
 });

@@ -2,12 +2,13 @@
  * Enterprise Novu workflow helpers.
  *
  * Layered on top of `lib/novu/service.ts` — takes an `orgId` + payload context,
- * resolves active `Membership` recipients for the target role set, and stages
+ * resolves active `OrgMembership` recipients for the target role set, and stages
  * via the outbox (`lib/novu/outbox.ts`).
  */
 
-import type { MemberRole } from "@prisma/client";
+import type { OrgRole } from "@prisma/client";
 import prisma, { type PrismaLike } from "@/lib/prisma";
+import { payoutNoticeReason } from "@/lib/dashboard/earnings-state";
 import {
   NOVU_WORKFLOWS,
   notificationScope,
@@ -56,6 +57,7 @@ import {
   type TriggerOptions,
 } from "./service";
 import type { NovuWorkflowId } from "./templates/types";
+import { formatInvoiceDateWithZone } from "@/lib/time/invoice-date";
 import {
   DEFAULT_NOTIFICATION_TIMEZONE,
   formatNotificationDateTime,
@@ -125,24 +127,20 @@ async function triggerManyZoned(
 
 export async function rosterForOrg(
   orgId: string,
-  roles: MemberRole[],
-  db: Pick<PrismaLike, "membership"> = prisma,
+  roles: OrgRole[],
+  db: Pick<PrismaLike, "orgMembership"> = prisma,
 ): Promise<string[]> {
-  if (roles.length === 0 || !db.membership?.findMany) return [];
-  const members = await db.membership.findMany({
+  if (roles.length === 0 || !db.orgMembership?.findMany) return [];
+  const members = await db.orgMembership.findMany({
     where: { organizationId: orgId, status: "ACTIVE", role: { in: roles } },
     select: { userId: true },
   });
   return Array.from(new Set(members.map((m) => m.userId)));
 }
 
-export const OPERATOR_ROLES: MemberRole[] = ["OWNER", "MAINTAINER"];
-export const VISIBILITY_ROLES: MemberRole[] = [
-  "OWNER",
-  "MAINTAINER",
-  "MANAGER",
-];
-export const OWNER_ONLY: MemberRole[] = ["OWNER"];
+export const OPERATOR_ROLES: OrgRole[] = ["OWNER", "MAINTAINER"];
+export const VISIBILITY_ROLES: OrgRole[] = ["OWNER", "MAINTAINER", "MANAGER"];
+export const OWNER_ONLY: OrgRole[] = ["OWNER"];
 
 // ============================================================================
 // Declarative org notifier builders
@@ -160,7 +158,7 @@ function zonedDate(raw: string, timezone: string): string {
 
 function defineOrgRosterNotifier<TInput extends { orgName: string }>(
   workflowId: NovuWorkflowId | ((payload: TInput) => NovuWorkflowId),
-  roles: MemberRole[],
+  roles: OrgRole[],
   mapPayload: (payload: TInput) => Record<string, unknown> = () => ({}),
 ) {
   return async (
@@ -186,7 +184,7 @@ function defineOrgRosterNotifier<TInput extends { orgName: string }>(
 
 function defineOrgZonedRosterNotifier<TInput extends { orgName: string }>(
   workflowId: NovuWorkflowId,
-  roles: MemberRole[],
+  roles: OrgRole[],
   mapPayload: (payload: TInput, timezone: string) => Record<string, unknown>,
 ) {
   return async (
@@ -211,7 +209,7 @@ function defineOrgZonedRosterNotifier<TInput extends { orgName: string }>(
 
 function defineOrgAssigneeRosterNotifier<TInput extends { orgName: string }>(
   workflowId: NovuWorkflowId,
-  roles: MemberRole[],
+  roles: OrgRole[],
 ) {
   return async (
     orgId: string,
@@ -283,12 +281,12 @@ export const notifyOrgInviteAccepted =
   );
 
 export const notifyOrgInvoiceIssued =
-  defineOrgZonedRosterNotifier<OrgInvoiceIssuedInput>(
+  defineOrgRosterNotifier<OrgInvoiceIssuedInput>(
     W.ORG_INVOICE_ISSUED,
     OWNER_ONLY,
-    (p, tz): Partial<OrgInvoiceIssuedPayload> => ({
+    (p): Partial<OrgInvoiceIssuedPayload> => ({
       total: formatNotificationMoney(p.totalPaise, p.currency),
-      dueDate: zonedDate(p.dueDate, tz),
+      dueDate: formatInvoiceDateWithZone(p.dueDate),
       dueDateIso: p.dueDate,
     }),
   );
@@ -383,7 +381,10 @@ export const notifyOrgPayoutFailed =
       p.kind === "REVERSED" ? W.ORG_PAYOUT_REVERSED : W.ORG_PAYOUT_FAILED,
     VISIBILITY_ROLES,
     (p): Partial<OrgPayoutFailedPayload> => ({
-      reason: p.reason?.trim() ? p.reason : "no reason was given",
+      reason: payoutNoticeReason(
+        p.kind === "REVERSED" ? "REVERSED" : "FAILED",
+        p.reason,
+      ),
       amount: formatNotificationMoney(p.amountPaise, p.currency),
       withheld: withheldMoney(p.tdsAmountPaise, p.currency),
     }),

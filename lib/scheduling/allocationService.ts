@@ -54,7 +54,7 @@ function payExpiresAtOf(value: unknown): Date | null {
 export interface AvailabilityContext {
   webinarId?: string;
   classId?: string;
-  subscriptionId?: string;
+  mentorshipId?: string;
   /** Comma-separated occurrence ids a reschedule would release. */
   releasing?: string;
   /** Whose lead time the cells honour (`leadMsFor`); the route defaults to book. */
@@ -76,6 +76,9 @@ interface RawAvailabilityApiSlot {
   type: "WEEKLY" | "CUSTOM";
   tooSoon?: boolean;
   limitReached?: boolean;
+  outsideCoHostHours?: boolean;
+  outsideCoHostHoursOf?: string[];
+  beyondHorizon?: boolean;
   dayOfWeek?: string;
   localStartTime?: string;
   localEndTime?: string;
@@ -622,8 +625,8 @@ export class AllocationService {
     if (options?.classId) {
       params.set("classId", options.classId);
     }
-    if (options?.subscriptionId) {
-      params.set("subscriptionId", options.subscriptionId);
+    if (options?.mentorshipId) {
+      params.set("mentorshipId", options.mentorshipId);
       if (options.releasing) params.set("releasing", options.releasing);
     }
     if (options?.lead && options.lead.purpose !== "book") {
@@ -711,9 +714,13 @@ export class AllocationService {
               },
             }
           : undefined;
+      // With no validator of its own (the first read of a mount) the browser
+      // revalidates its stored copy with the server instead of painting it.
       const response = await fetch(
         url,
-        bypassHttpCache ? { cache: "no-store" } : conditional,
+        bypassHttpCache
+          ? { cache: "no-store" }
+          : (conditional ?? { cache: "no-cache" }),
       );
       // 304 — the marker says nothing this grid reads has changed. The caller
       // keeps the state it already has; no body was sent to parse.
@@ -785,8 +792,9 @@ export class AllocationService {
   ) {
     try {
       const params = new URLSearchParams({
-        type: eventType.toUpperCase(),
-        consultantProfileId,
+        type:
+          eventType === "subscription" ? "MENTORSHIP" : eventType.toUpperCase(),
+        expertProfileId: consultantProfileId,
       });
 
       // Add the appropriate ID parameter based on event type
@@ -795,7 +803,7 @@ export class AllocationService {
       } else if (eventType === "class") {
         params.append("classId", eventId);
       } else if (eventType === "subscription") {
-        params.append("subscriptionId", eventId);
+        params.append("mentorshipId", eventId);
       } else if (eventType === "consultation") {
         params.append("consultationId", eventId);
       }

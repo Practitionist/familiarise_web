@@ -16,7 +16,7 @@ export async function DashboardEvidencePage({
     where: {
       id: requestId,
       recipientUserId: user.id,
-      supportCase: {
+      case: {
         deletedAt: null,
         ...(organizationId
           ? { appointment: evidenceAppointmentScope(organizationId) }

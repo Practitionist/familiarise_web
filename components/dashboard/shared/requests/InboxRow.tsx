@@ -1,5 +1,7 @@
 "use client";
 
+import { proposedSessionsOf } from "@/lib/booking/reschedule-proposals";
+import { isReleasedForReschedule } from "@/utils/scheduling-engine/types";
 import Image from "next/image";
 import Link from "next/link";
 import { MoreHorizontal, Timer, User } from "lucide-react";
@@ -20,6 +22,7 @@ import {
 } from "@/components/ui/responsive-modal";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { useHoldCountdown } from "@/hooks/useHoldCountdown";
+import { useRerenderAfter } from "@/hooks/useRerenderAfter";
 import { useIsDesktop } from "@/hooks/use-media-query";
 import { subscriptionCycleHeading } from "@/lib/booking/entitlement";
 import {
@@ -29,9 +32,9 @@ import {
   type MoneyState,
 } from "@/lib/dashboard/money-state";
 import {
+  tentativeAtomsOf,
   toStampDate,
   type InboxRowInput,
-  type Stamp,
 } from "@/lib/dashboard/requests-inbox-state";
 import {
   formatInViewerZone,
@@ -40,7 +43,7 @@ import {
 } from "@/lib/time/viewer-zone";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { cn } from "@/utils/tailwind";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import {
   CHECKOUT_HOLD_BADGE,
@@ -61,8 +64,6 @@ export type RowAction =
   | { kind: "withdraw" }
   | { kind: "allocate-next" }
   | { kind: "propose-times" }
-  | { kind: "pick-time" }
-  | { kind: "trial-decline" }
   | { kind: "accept-proposal" }
   | { kind: "place-new-time" }
   | { kind: "keep-original" }
@@ -80,8 +81,6 @@ const ACTION_LABEL: Record<RowAction["kind"], string> = {
   withdraw: "Withdraw approval",
   "allocate-next": "Allocate",
   "propose-times": "Propose new times",
-  "pick-time": "Pick a time",
-  "trial-decline": "Decline",
   "accept-proposal": "Accept new times",
   "place-new-time": "Pick a new time",
   "keep-original": "Keep the original time",
@@ -96,7 +95,7 @@ export function answerableProposal(row: InboxRowInput) {
   const p = row.proposal;
   if (
     p?.status !== "PENDING_REVIEW" ||
-    p.initiatorRole !== "CONSULTEE" ||
+    p.initiatorRole !== "LEARNER" ||
     !row.appointmentId ||
     p.proposedTimes.length === 0
   ) {
@@ -119,34 +118,31 @@ export function isDialogFreeApproval(row: InboxRowInput): boolean {
   return (
     (row.kind === "consultation" || row.kind === "subscription") &&
     row.bookingSource === "REQUEST_SUBMITTED" &&
+    // Only a request still awaiting the expert's answer; an approved one awaits payment.
+    row.presentation.request?.status === "PENDING" &&
     !row.requestedStartPassed &&
     row.rescheduledSlotCount === 0 &&
     row.proposal === null &&
     row.requiredSlots !== null &&
     row.tentativeSlotCount > 0 &&
-    row.tentativeSlotCount >= row.requiredSlots
+    tentativeAtomsOf(row.slots) >= row.requiredSlots
   );
 }
 
 const isDestructive = (action: RowAction) =>
-  action.kind === "decline" ||
-  action.kind === "withdraw" ||
-  action.kind === "trial-decline";
+  action.kind === "decline" || action.kind === "withdraw";
 
 /**
  * A booking being moved is answered, never declined: the client's proposal is
  * accepted (or placed, when any time works) or turned down to keep the original
- * time; the consultant's own proposal can only be withdrawn; released sessions
- * with no proposal left need a new time.
+ * time; the consultant's own request, with times or without, is only withdrawn
+ * (the server never lets the expert place over it); released sessions with no
+ * request left need a new time.
  */
 function movingActions(row: InboxRowInput): RowActions | null {
   const proposal = openProposal(row);
-  if (proposal?.initiatorRole === "CONSULTANT") {
-    return {
-      primary:
-        proposal.proposedTimes.length > 0 ? null : { kind: "place-new-time" },
-      secondary: [{ kind: "withdraw-proposal" }],
-    };
+  if (proposal?.initiatorRole === "EXPERT") {
+    return { primary: null, secondary: [{ kind: "withdraw-proposal" }] };
   }
   if (proposal) {
     return {
@@ -179,16 +175,8 @@ export function rowActions(
   if (row.kind === "next-cycle" || nextAction.kind === "ALLOCATE") {
     return { primary: { kind: "allocate-next" }, secondary: [] };
   }
-  if (row.kind === "trial") {
-    // A paid trial's reminder has no route yet: the countdown alone (#1775).
-    if (nextAction.kind === "APPROVE_OR_DECLINE") {
-      return {
-        primary: { kind: "pick-time" },
-        secondary: [{ kind: "trial-decline" }],
-      };
-    }
-    return { primary: null, secondary: [] };
-  }
+  // A trial never waits on the expert; a paid one awaiting payment shows its countdown only.
+  if (row.kind === "trial") return { primary: null, secondary: [] };
   if (
     nextAction.kind === "APPROVE_OR_DECLINE" &&
     row.requestedStartPassed &&
@@ -291,12 +279,14 @@ export function moneyLine(
 }
 
 /** The "when" line: the requested time, the cycle heading, or the trial length. */
-function whenLine(row: InboxRowInput, viewer: ViewerZone): string {
+export function whenLine(row: InboxRowInput, viewer: ViewerZone): string {
   if (row.kind === "next-cycle" && row.entitlement) {
     return subscriptionCycleHeading(reviveEntitlement(row.entitlement), {
       zone: viewer.zone,
     });
   }
+  const move = moveLine(row, viewer);
+  if (move) return move;
   if (row.kind === "subscription" && row.entitlement) {
     return requestCountLine({ entitlement: row.entitlement });
   }
@@ -314,6 +304,26 @@ function whenLine(row: InboxRowInput, viewer: ViewerZone): string {
   return "No time named";
 }
 
+/** "Move: <original> to <proposed>" while a move is open; one zone label when both share it. */
+function moveLine(row: InboxRowInput, viewer: ViewerZone): string | null {
+  const proposal = openProposal(row);
+  const released = row.slots.filter(isReleasedForReschedule);
+  if (!proposal || released.length === 0) return null;
+  const extra = (n: number) => (n > 0 ? ` +${n} more` : "");
+  const from = toStampDate(released[0].startsAt);
+  const [to, ...rest] = proposedSessionsOf(proposal.proposedTimes);
+  if (!to) {
+    return `Move from ${formatDateTime(from, viewer)}${extra(released.length - 1)}`;
+  }
+  const toDate = toStampDate(to.startsAt);
+  const fromZone = zoneLabel(from, viewer.zone);
+  const fromText =
+    fromZone === zoneLabel(toDate, viewer.zone)
+      ? formatInViewerZone(from, viewer.zone, "EEE d MMM, h:mm a")
+      : formatDateTime(from, viewer);
+  return `Move: ${fromText}${extra(released.length - 1)} to ${formatDateTime(toDate, viewer)}${extra(rest.length)}`;
+}
+
 /** Who asked to move the booking, and to what; null when nothing is open. */
 export function proposalLine(
   row: InboxRowInput,
@@ -321,14 +331,14 @@ export function proposalLine(
 ): string | null {
   const proposal = openProposal(row);
   if (!proposal) return null;
-  const [first, ...rest] = proposal.proposedTimes;
+  const [first, ...rest] = proposedSessionsOf(proposal.proposedTimes);
   const times = first
     ? `${formatDateTime(first.startsAt, viewer)}${rest.length > 0 ? ` +${rest.length} more` : ""}`
     : null;
-  if (proposal.initiatorRole === "CONSULTANT") {
+  if (proposal.initiatorRole === "EXPERT") {
     return times
       ? `You asked to move this to ${times} · waiting for ${row.requester.name}`
-      : "You released this session · pick a new time";
+      : "You released this session without times · withdraw it, then propose new times";
   }
   return times
     ? `${row.requester.name} asked to move · proposed ${times}`
@@ -367,22 +377,6 @@ export interface InboxRowProps {
 /** 44 px targets on the phone (WCAG 2.5.5), compact from sm. */
 const TOUCH = "min-h-11 sm:min-h-8";
 
-/** The longest delay `setTimeout` honours; a later instant would fire at once. */
-const MAX_TIMER_MS = 2_147_483_647;
-
-/** Re-renders once just after `at`, so an action gated on that instant leaves on time. */
-function useRerenderAfter(at: Stamp | null) {
-  const [, setTick] = useState(0);
-  const target = at ? toStampDate(at).getTime() : null;
-  useEffect(() => {
-    if (target === null) return;
-    const delay = target - Date.now() + 1;
-    if (delay <= 0 || delay > MAX_TIMER_MS) return;
-    const id = setTimeout(() => setTick((n) => n + 1), delay);
-    return () => clearTimeout(id);
-  }, [target]);
-}
-
 export function InboxRow({
   row,
   viewer,
@@ -395,11 +389,10 @@ export function InboxRow({
   onSelect,
   onAction,
 }: Readonly<InboxRowProps>) {
-  const presentation = deriveBookingPresentation(
-    row.presentation,
-    "CONSULTANT",
-    { now },
-  );
+  const presentation = deriveBookingPresentation(row.presentation, "EXPERT", {
+    now,
+    viewerZone: viewer.zone,
+  });
   const { bookingState, moneyState } = presentation;
   useRerenderAfter(row.reminderExpiresAt);
   const actions = rowActions(row, presentation, now);

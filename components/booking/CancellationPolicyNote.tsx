@@ -1,12 +1,14 @@
 "use client";
 
 import {
+  CLASS_LEAVE_RULE,
   PLATFORM_DEFAULT_TERMS,
   computeRefundPct,
   eventRefundWindowHours,
   type CancellationPolicyTerms,
 } from "@/lib/payments/operations/cancellation-policy";
 import { formatInViewerZone, type ViewerZone } from "@/lib/time/viewer-zone";
+import { CANCEL_FREEZE_BEFORE_START_MS } from "@/lib/booking/session-window";
 
 /**
  * #1863 — the cancellation ladder, in the buyer's own terms, at the moment they
@@ -23,8 +25,10 @@ import { formatInViewerZone, type ViewerZone } from "@/lib/time/viewer-zone";
  *
  * Two rails, deliberately:
  *
- *   - EVENT (class / webinar seat): the plan's own refund window. One rung, and
- *     the honest sentence is what happens on either side of it.
+ *   - WEBINAR seat: the plan's own refund window. One rung, and the honest
+ *     sentence is what happens on either side of it.
+ *   - CLASS seat: the platform ladder per remaining session, before and after
+ *     the first session alike.
  *   - INDIVIDUAL (consultation / subscription / trial): the notice ladder. At
  *     purchase there is no agreed time, so the notice is INFINITE and the whole
  *     price comes back — what the buyer is reading is the ladder itself, which
@@ -43,6 +47,9 @@ import { formatInViewerZone, type ViewerZone } from "@/lib/time/viewer-zone";
  * days) so the promise made here and the one made in the cancel dialog are
  * the same promise in the same words.
  */
+
+/** Cancelling closes shortly before the start (`CANCEL_FREEZE_BEFORE_START_MS`). */
+export const CANCEL_FREEZE_LINE = `Cancelling closes ${CANCEL_FREEZE_BEFORE_START_MS / 60_000} minutes before a session starts.`;
 
 /** Which refund rail the buyer's own choices on this page put the money on. */
 export type PurchaseFunding =
@@ -88,10 +95,14 @@ export function ladderSentence(terms: CancellationPolicyTerms): string {
   const topPct = computeRefundPct(terms, Number.POSITIVE_INFINITY, false);
   return descending
     .map((tier, index) => {
-      // `validateTierLadder` requires the last rung to sit at 0 hours precisely
-      // so that "nothing" is stated out loud rather than implied by the table
-      // running out; say it that way.
-      if (tier.hoursBefore === 0) return "nothing once the session starts";
+      // `validateTierLadder` requires the last rung to sit at 0 hours, so the
+      // zero tier is named by the rung above it ("under 2 hours before").
+      if (tier.hoursBefore === 0) {
+        const above = descending[index - 1];
+        return above
+          ? `${pctPhrase(tier.refundPct)} back with less than ${noticePhrase(above.hoursBefore)} notice`
+          : `${pctPhrase(tier.refundPct)} back at any notice`;
+      }
       if (index === 0) {
         const clause = `${noticePhrase(tier.hoursBefore)} or more notice`;
         return tier.refundPct === topPct
@@ -156,7 +167,7 @@ export function purchaseRailLine(
 export interface CancellationPolicyNoteProps {
   /** Which mechanism governs this purchase. */
   eventKind: "class" | "webinar" | "individual";
-  /** The plan's own refund window, hours (class/webinar only). */
+  /** The plan's own refund window, hours (webinar only). */
   eventWindowHours?: number | null;
   /** The seat's frozen snapshot, which wins over the plan's value. */
   eventWindowSnapshotHours?: number | null;
@@ -192,7 +203,10 @@ export function purchaseCancellationCopy(props: {
   const now = props.now ?? Date.now();
 
   if (props.eventKind === "individual") {
-    const lines = [`After a time is agreed: ${ladderSentence(terms)}.`];
+    const lines = [
+      `After a time is agreed: ${ladderSentence(terms)}.`,
+      CANCEL_FREEZE_LINE,
+    ];
     // A 1:1 checkout CAN already carry a chosen slot (`?startsAt=`), and when it
     // does the ladder stops being a table and becomes a number: which rung this
     // booking is on right now, and how much more notice would move it up. That
@@ -217,11 +231,17 @@ export function purchaseCancellationCopy(props: {
     return { heading: "If you cancel", lines };
   }
 
+  if (props.eventKind === "class") {
+    return {
+      heading: "If you leave this class",
+      lines: [CLASS_LEAVE_RULE, "Sessions already held are not refunded."],
+    };
+  }
+
   const windowHours = eventRefundWindowHours(
     props.eventWindowSnapshotHours,
     props.eventWindowHours,
   );
-  const label = props.eventKind === "class" ? "class" : "webinar";
   const start = props.eventStartsAt ? new Date(props.eventStartsAt) : null;
   const hoursUntil = start ? (start.getTime() - now) / 3_600_000 : null;
 
@@ -232,7 +252,7 @@ export function purchaseCancellationCopy(props: {
     lines.push(
       hoursUntil > windowHours
         ? `You have ${Math.floor(hoursUntil)} h of notice left — that is ${Math.floor(hoursUntil - windowHours)} h inside the free-cancellation window.`
-        : `The free-cancellation window for this ${label} closed; a cancellation now refunds nothing on this seat.`,
+        : "The free-cancellation window for this webinar closed; a cancellation now refunds nothing on this seat.",
     );
   }
   return { heading: "If you cancel this seat", lines };
