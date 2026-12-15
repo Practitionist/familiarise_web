@@ -114,13 +114,13 @@ function sentOnDayWhere(now: Date): Prisma.ExpertPayoutWhereInput {
   return {
     OR: [
       {
-        status: {
-          in: [
-            PayoutStatus.PROCESSING,
-            PayoutStatus.COMPLETED,
-            PayoutStatus.REVERSED,
-          ],
-        },
+        status: { in: [PayoutStatus.PROCESSING, PayoutStatus.COMPLETED] },
+        tdsDeductedAt: { gte: start, lt: end },
+      },
+      // A payout returned before it completed and then retried counts once, through its retry.
+      {
+        status: PayoutStatus.REVERSED,
+        retriedBy: null,
         tdsDeductedAt: { gte: start, lt: end },
       },
       {

@@ -26,6 +26,8 @@ import { POST as orgPayoutApprove } from "@/app/api/admin/org-payouts/[id]/appro
 import { POST as walletAdjustment } from "@/app/api/admin/billing-accounts/[billingAccountId]/wallet-adjustment/route";
 import { POST as walletRefundRemaining } from "@/app/api/admin/billing-accounts/[billingAccountId]/refund-remaining/route";
 import { POST as disputeDeduction } from "@/app/api/admin/disputes/[disputeId]/deduction/route";
+import { POST as expertDebtRepayment } from "@/app/api/admin/experts/[expertProfileId]/debt/repayments/route";
+import { POST as expertDebtWriteOff } from "@/app/api/admin/experts/[expertProfileId]/debt/write-offs/route";
 import { reviewSupportRefundDoor } from "@/lib/support/refund-door";
 
 const PROPOSABLE_DOORS: ReadonlyMap<string, ProposableOpsDoor> = new Map(
@@ -43,6 +45,8 @@ const PROPOSABLE_DOORS: ReadonlyMap<string, ProposableOpsDoor> = new Map(
     walletRefundRemaining,
     reviewSupportRefundDoor,
     disputeDeduction,
+    expertDebtRepayment,
+    expertDebtWriteOff,
   ].map((door) => [door.proposalRoute, door]),
 );
 

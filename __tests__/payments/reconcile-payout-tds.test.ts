@@ -126,6 +126,8 @@ describe("PM-15 — payout reconcile delegates to handlePayoutWebhook", () => {
       "COMPLETED",
       undefined,
       "UTR1234567890",
+      undefined,
+      undefined,
     );
 
     // The OLD inline money flip must be gone: no direct COMPLETED status write

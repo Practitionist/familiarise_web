@@ -15,6 +15,7 @@ import { formatInTimeZone } from "date-fns-tz";
 import type {
   EarningStatus,
   EarningsHoldReason,
+  GatewayPayoutStatus,
   PayoutStatus,
 } from "@prisma/client";
 import { MINIMUM_PAYOUT_TEXT } from "@/lib/dashboard/hold-copy";
@@ -94,7 +95,13 @@ export interface PayoutRowInput {
   gatewayUtr: string | null;
   /** The gateway holds the payout; until then a PROCESSING payout is only claimed for sending. */
   submitted: boolean;
+  /** RazorpayX's own last status for the payout; null until it answers. */
+  gatewayStatus: GatewayPayoutStatus | null;
   failureReason: string | null;
+  /** 1 for a minted payout, 2 or 3 for a retry of a transient failure. */
+  attempt?: number | null;
+  /** The approved line for a failure RazorpayX classified (`payoutFailureLines`); null keeps the generic words. */
+  failureLine?: string | null;
   createdAt: Date | string;
 }
 
@@ -151,7 +158,7 @@ export const payoutDay = (d: Date) =>
 /**
  * True when a gate before the minimum refuses every batch and instant payout
  * (`payoutEligibilityReason`): no account, an unverified, frozen or new one, a
- * clawback pause, a non-resident. The minimum is judged batch by batch instead.
+ * non-resident. The minimum is judged batch by batch instead.
  */
 export const isPayoutBlocked = (
   reason: PayoutEligibilityReason | null | undefined,
@@ -365,6 +372,38 @@ export const UNSENT_PAYOUT_WORDS = {
   },
 } as const satisfies Record<string, PayoutPresentation>;
 
+/** Which words a PROCESSING payout reads. */
+export type ProcessingPayoutStage = Exclude<
+  keyof typeof UNSENT_PAYOUT_WORDS,
+  "PENDING"
+>;
+
+/**
+ * A PROCESSING payout by RazorpayX's own status: "Sent to your bank" only on its
+ * report of processing or processed, or, with no status stored, once a first attempt
+ * holds the payout. A retry is newer than the stored status, so it waits for RazorpayX's report.
+ */
+export function processingPayoutStage(p: {
+  gatewayStatus: GatewayPayoutStatus | null;
+  submitted: boolean;
+  attempt?: number | null;
+}): ProcessingPayoutStage {
+  switch (p.gatewayStatus) {
+    case null:
+      return p.submitted && (p.attempt ?? 1) <= 1 ? "PROCESSING" : "SENDING";
+    case "PENDING":
+    case "QUEUED":
+    case "SCHEDULED":
+      return "APPROVED";
+    case "PROCESSING":
+    case "PROCESSED":
+      return "PROCESSING";
+    default:
+      // A terminal answer the local row has not followed yet: never "sent".
+      return "SENDING";
+  }
+}
+
 /** A payout row as the expert reads it: whether the gateway holds it, never the gateway's id. */
 export function withSubmittedFlag<
   T extends { providerPayoutId: string | null },
@@ -382,9 +421,7 @@ export function derivePayoutPresentation(
     case "APPROVED":
       return UNSENT_PAYOUT_WORDS[p.status];
     case "PROCESSING":
-      return p.submitted
-        ? UNSENT_PAYOUT_WORDS.PROCESSING
-        : UNSENT_PAYOUT_WORDS.SENDING;
+      return UNSENT_PAYOUT_WORDS[processingPayoutStage(p)];
     case "COMPLETED": {
       const at = toDateOrNull(p.processedAt) ?? toDate(p.createdAt);
       const utr = p.gatewayUtr ? ` · UTR ${p.gatewayUtr}` : "";
@@ -394,7 +431,9 @@ export function derivePayoutPresentation(
       return {
         label: "Failed",
         tone: "warning",
-        line: `${capitalise(sanitizePayoutFailure(p.failureReason))}; it goes out with the next weekly payout`,
+        line:
+          p.failureLine ??
+          `${capitalise(sanitizePayoutFailure(p.failureReason))}; it goes out with the next weekly payout`,
       };
     case "CANCELLED":
       return {
@@ -406,7 +445,9 @@ export function derivePayoutPresentation(
       return {
         label: "Returned by your bank",
         tone: "critical",
-        line: "Your bank sent the transfer back — check your account details",
+        line:
+          p.failureLine ??
+          "Your bank sent the transfer back — check your account details",
       };
   }
 }

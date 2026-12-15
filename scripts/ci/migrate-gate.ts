@@ -94,11 +94,10 @@ export function contractRefusal(
     if (!pending.includes(name))
       return `the dispatch input "${name}" is not a pending migration (pending: ${pending.join(", ") || "none"})`;
   }
-  const unnamed = pending.filter(
-    (name) => name.endsWith("_contract") && !named.includes(name),
-  );
+  const contracts = pending.filter((name) => name.endsWith("_contract"));
+  const unnamed = contracts.filter((name) => !named.includes(name));
   if (unnamed.length > 0)
-    return `pending contract migration(s) ${unnamed.join(", ")} apply only from a workflow_dispatch run whose input names every pending _contract folder`;
+    return `pending _contract migration(s) ${unnamed.join(", ")} apply only when the run's input names every pending _contract folder, so nothing was applied. Start DB Migrate by hand on this branch with the migration input "${contracts.join(",")}"; the run applies the other pending folders too`;
   return null;
 }
 
@@ -240,7 +239,8 @@ async function main(build: boolean): Promise<void> {
   );
 }
 
-if (process.argv[1] && /migrate-gate/.test(process.argv[1]))
+// Run only as this file: a folder name that contains the script's name must not start it.
+if (path.basename(process.argv[1] ?? "") === "migrate-gate.ts")
   main(process.argv.includes("--build")).catch((error: unknown) =>
     fail(error instanceof Error ? error.message : String(error)),
   );

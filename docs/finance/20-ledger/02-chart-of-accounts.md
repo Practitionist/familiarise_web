@@ -32,10 +32,11 @@ enum LedgerAccountKind {
   GATEWAY_CLEARING // PG captures the gateway holds for us until it settles them to CASH
   GATEWAY_FEE // expense: the gateway's fee net of its GST
   GST_INPUT_CREDIT // asset: GST charged on the gateway fee, claimable as input tax credit
+  EXPERT_DEBT_WRITE_OFF // expense: an expert's debt the platform cancelled
 }
 ```
 
-## 2. The sixteen accounts
+## 2. The seventeen accounts
 
 | Kind                        | Class          | Normal | Scope      | Means                                                                              | Written by                                                                                                                                                                                  |
 | --------------------------- | -------------- | ------ | ---------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -45,6 +46,7 @@ enum LedgerAccountKind {
 | `GST_INPUT_CREDIT`          | asset          | DEBIT  | platform   | GST Razorpay charges on its fee, claimable as input credit                         | `postGatewayFee`                                                                                                                                                                            |
 | `ORG_RECEIVABLE`            | asset          | DEBIT  | org        | An organisation owes the platform: invoice-funded usage, or a host payout clawback | Booking (`INVOICE_ACCRUAL` legs), invoice issue, overage accrual, top-up refund shortfall, payout clawback (`clawback:`), invoice payment, top-up settlement and clawback recovery (credit) |
 | `EXPERT_RECEIVABLE`         | asset          | DEBIT  | consultant | Cash already paid out that a refund or lost dispute now takes back                 | Clawback of a paid earning, key `clawback:<driver>:<payoutId>`; recovered from the next payout                                                                                              |
+| `EXPERT_DEBT_WRITE_OFF`     | expense        | DEBIT  | platform   | Part or all of an expert's debt the platform cancelled                             | The write-off door, key `expert-debt-write-off:<uuid>` (`writeOffExpertDebtTx`)                                                                                                             |
 | `PLATFORM_PROMO`            | contra-revenue | DEBIT  | platform   | Platform-funded referral credit and operator wallet credits                        | Booking (the `REFERRAL_CREDIT` leg), referral moves, `adjustWallet`                                                                                                                         |
 | `DISCOUNT`                  | contra-revenue | DEBIT  | platform   | Discount the platform funded for the buyer                                         | Booking (the gap between list price plus tax and funding), overage carve moves, refund (credit)                                                                                             |
 | `WALLET`                    | liability      | CREDIT | org        | Prepaid balance the platform owes an organisation                                  | Top-up, wallet-funded booking (debit), refunds, `adjustWallet`, top-up refund                                                                                                               |
@@ -56,7 +58,7 @@ enum LedgerAccountKind {
 | `REFERRAL_CREDIT_LIABILITY` | liability      | CREDIT | platform   | Vested, unredeemed referral credit owed as a future discount                       | Referral vest, redemption, restore, breakage, ops issue and reverse                                                                                                                         |
 | `PLATFORM_FEE`              | revenue        | CREDIT | platform   | The platform's recognised take                                                     | Booking, invoice issue and overage surcharge (credit); refund plug (debit)                                                                                                                  |
 
-`EXPERT_RECEIVABLE` is described by its schema comment as having no inbound recovery path, but the code recovers it from the consultant's next payout (`Dr EXPERT_PAYABLE / Cr EXPERT_RECEIVABLE`, key `clawback-recovery:<payoutId>`, `recoverClawbackOnPayout`). See [organisation payouts and clawbacks](../40-payouts/05-org-payouts-and-clawbacks.md).
+`EXPERT_RECEIVABLE` comes down three ways: recovery from the consultant's next payouts (`Dr EXPERT_PAYABLE / Cr EXPERT_RECEIVABLE`, key `clawback-recovery:<payoutId>`, `recoverClawbackOnPayout`), a bank transfer an administrator records (`Dr CASH / Cr EXPERT_RECEIVABLE`, key `expert-debt-repayment:<expertProfileId>:<UTR>`), and a write-off (`Dr EXPERT_DEBT_WRITE_OFF / Cr EXPERT_RECEIVABLE`). See [organisation payouts and clawbacks](../40-payouts/05-org-payouts-and-clawbacks.md).
 
 ```mermaid
 flowchart LR
@@ -95,7 +97,7 @@ An account belongs to the platform, an organisation or a consultant, and its id 
 <kind>|<organizationId or _>|<expertProfileId or _>|<currency>
 ```
 
-- **Platform-wide** (both owners `_`): `CASH`, `GATEWAY_CLEARING`, `GATEWAY_FEE`, `GST_INPUT_CREDIT`, `PLATFORM_FEE`, `PLATFORM_PROMO`, `DISCOUNT`, `TDS_PAYABLE`, `GST_PAYABLE`, `UNAPPLIED_RECEIPTS`, `REFERRAL_CREDIT_LIABILITY`.
+- **Platform-wide** (both owners `_`): `CASH`, `GATEWAY_CLEARING`, `GATEWAY_FEE`, `GST_INPUT_CREDIT`, `EXPERT_DEBT_WRITE_OFF`, `PLATFORM_FEE`, `PLATFORM_PROMO`, `DISCOUNT`, `TDS_PAYABLE`, `GST_PAYABLE`, `UNAPPLIED_RECEIPTS`, `REFERRAL_CREDIT_LIABILITY`.
 - **Organisation-scoped**: `WALLET`, `ORG_PAYABLE`, `ORG_RECEIVABLE`.
 - **Consultant-scoped**: `EXPERT_PAYABLE`, `EXPERT_RECEIVABLE`.
 

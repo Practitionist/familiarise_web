@@ -10,8 +10,7 @@ import { surchargeTaxPaise } from "@/lib/payments/billing/overage";
 import { orgBuyerCountry } from "@/lib/compliance/gst";
 import type { LedgerDirection, Prisma } from "@prisma/client";
 import {
-  CLAWBACK_RECOVERY_KEY_PREFIX,
-  CLAWBACK_RECOVERY_RELEASE_KEY_PREFIX,
+  classifyReceivableJournal,
   CLAWBACK_VOID_KEY_PREFIX,
   ORG_CLAWBACK_KEY_FILTER,
   RECOVERY_RELEASING_STATUSES,
@@ -374,18 +373,14 @@ async function dropLapsedRecoveries(
   );
 }
 
+/** A repayment or a write-off brings the debt down as a recovery does. */
 function classify(
   key: string,
   direction: LedgerDirection,
   rail: ClawbackPayee["rail"],
 ): ReceivableEvent["kind"] {
-  if (key.startsWith(CLAWBACK_RECOVERY_RELEASE_KEY_PREFIX)) return "RELEASED";
-  if (key.startsWith(CLAWBACK_RECOVERY_KEY_PREFIX)) return "RECOVERED";
-  if (key.startsWith(CLAWBACK_VOID_KEY_PREFIX)) return "VOIDED";
-  // The consultant receivable is debited when owed; the org twin credits ORG_PAYABLE.
-  if (rail === "CONSULTANT")
-    return direction === "DEBIT" ? "OWED" : "RECOVERED";
-  return direction === "CREDIT" ? "OWED" : "RECOVERED";
+  const kind = classifyReceivableJournal(key, direction, rail);
+  return kind === "REPAID" || kind === "WRITTEN_OFF" ? "RECOVERED" : kind;
 }
 
 async function staleForRail(

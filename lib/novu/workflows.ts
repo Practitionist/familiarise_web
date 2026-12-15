@@ -572,6 +572,8 @@ export type PayoutPayload = {
   accountPaused?: boolean;
   /** Nothing failed: the payout is delayed while a person checks it with the bank. */
   delayed?: boolean;
+  /** The approved sentence for this failure; the bell shows it in place of the generic body. */
+  message?: string;
   dashboardUrl: string;
 };
 
@@ -589,12 +591,20 @@ export type EarningsAvailablePayload = {
 
 /** A clawback journal's effect on what the payee owes back. */
 export type ClawbackNoticeEvent =
-  "RAISED" | "OFFSET_RESERVED" | "OFFSET_RELEASED" | "VOIDED";
+  | "RAISED"
+  | "OFFSET_RESERVED"
+  | "OFFSET_RELEASED"
+  | "VOIDED"
+  | "REPAID"
+  | "WRITTEN_OFF";
 
 export type PayoutClawbackPayload = {
   eventKind: ClawbackNoticeEvent;
   amount: string;
-  payoutId: string;
+  /** The payout the journal names; absent for a repayment or a write-off. */
+  payoutId?: string;
+  /** The approved sentence; the bell shows it in place of the event's generic body. */
+  message?: string;
   dashboardUrl: string;
 };
 

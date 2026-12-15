@@ -22,6 +22,7 @@ jest.mock("../../lib/prisma", () => ({
     expertEarnings: { groupBy: jest.fn() },
     expertPayout: { findMany: jest.fn() },
     ledgerTransaction: { findMany: jest.fn().mockResolvedValue([]) },
+    ledgerEntry: { findMany: jest.fn().mockResolvedValue([]) },
     platformPayoutConfig: { findUnique: jest.fn().mockResolvedValue(null) },
     expertProfile: {
       findUnique: jest.fn().mockResolvedValue({ payoutsPausedAt: null }),
