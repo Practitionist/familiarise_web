@@ -44,6 +44,7 @@ jest.mock("../../lib/stream-client", () => ({
 }));
 
 import { ensureCallTypeGrants } from "../../scripts/stream/ensure-call-type-grants";
+import { intendedDefaultCallTypeGrants } from "../../lib/stream/control-plane-contract";
 
 /** The live `default` grants, trimmed to the permissions this script touches. */
 const LIVE_GRANTS = (): Record<string, string[]> => ({
@@ -573,6 +574,29 @@ describe("ensure-call-type-grants", () => {
       apply: true,
       restore: true,
       deployConfirmed: false,
+    });
+
+    expect(code).toBe(1);
+  });
+
+  it("fails the run if Stream reads back a structural grant this run removed", async () => {
+    const live = LIVE_GRANTS();
+    live.call_member = [...live.call_member, "update-call-settings-owner"];
+    live.user = [...(live.user ?? []), "update-call-owner"];
+    const written = intendedDefaultCallTypeGrants(live);
+    mockGetCallType
+      .mockResolvedValueOnce(mockCallType(live))
+      .mockResolvedValueOnce(
+        mockCallType({
+          ...written,
+          user: [...(written.user ?? []), "update-call-owner"],
+        }),
+      );
+
+    const code = await ensureCallTypeGrants({
+      apply: true,
+      restore: false,
+      deployConfirmed: true,
     });
 
     expect(code).toBe(1);

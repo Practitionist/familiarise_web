@@ -59,8 +59,9 @@ export const viewerOwnsChannel = (
 ): boolean => Boolean(ownerId) && Boolean(viewerId) && ownerId === viewerId;
 
 /**
- * A `messaging` channel with fewer than two parties is a memberless phantom; Stream refuses to create one
- * (`user` holds no `create-channel`), and this hides any that exist. `team` channels may hold one member.
+ * A `messaging` channel with fewer than two parties (support members are not parties) is hidden.
+ * Users cannot create channels at all; only the server can, so a one-party channel is a server-side remnant.
+ * `team` channels may hold one member.
  */
 export const isUsableDmChannel = (channel: Channel): boolean => {
   if (channel.type !== "messaging") return true;

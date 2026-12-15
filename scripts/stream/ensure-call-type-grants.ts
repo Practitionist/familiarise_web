@@ -189,6 +189,22 @@ function verifyGrantsAfterWrite(
     return false;
   }
 
+  // Every revocation must have landed: no role may read back a grant this write removed.
+  if (!restore) {
+    const leftover = Object.keys(desiredGrants).flatMap((role) => {
+      const wanted = new Set(desiredGrants[role]);
+      return (verifyGrants[role] ?? [])
+        .filter((g) => !wanted.has(g))
+        .map((g) => `${role}:${g}`);
+    });
+    if (leftover.length > 0) {
+      console.error(
+        `\n🚨 Stream still holds grants this write removed: ${leftover.join(", ")}`,
+      );
+      return false;
+    }
+  }
+
   if (
     restore &&
     (desiredGrants[CALL_MEMBER_ROLE] ?? []).includes(END_CALL) &&
