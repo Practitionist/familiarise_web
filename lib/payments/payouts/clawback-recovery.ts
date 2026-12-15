@@ -22,7 +22,6 @@ import {
   type LedgerTransactionKind,
 } from "@prisma/client";
 import type { PrismaLike, Tx } from "@/lib/prisma";
-import { PAN_FALLBACK_BPS } from "@/lib/compliance/tds";
 import {
   ledgerAccountId,
   ledgerBalancePaise,
@@ -30,7 +29,7 @@ import {
   type AccountRef,
   type Posting,
 } from "@/lib/payments/ledger/post";
-import { prorate, sumPaise } from "@/lib/payments/utils/money";
+import { sumPaise } from "@/lib/payments/utils/money";
 import { stageClawbackNotice } from "./clawback-notifications";
 
 /** The org clawback journal `clawback:<driver>:<payoutId>[:<orgEarningsId>]` written by the reversal engine. */
@@ -125,19 +124,18 @@ export async function outstandingClawbackPaise(
 }
 
 /**
- * The most a payout of `payablePaise` may give up to recovery: it always keeps
- * the payout minimum plus room for the highest withholding rate, so the cash
- * leg can never go negative once TDS is applied.
+ * The most a payout of `payablePaise` may give up to recovery: everything but the payout minimum and the
+ * room its withholding may still take (0 once the withholding is already deducted), never below 0.
  */
 export function recoverablePaise(
   payablePaise: number,
   minimumPayoutPaise: number,
-  withholdingKnown: boolean,
+  withholdingRoomPaise: number,
 ): number {
-  const withholdingRoom = withholdingKnown
-    ? 0
-    : prorate(payablePaise, PAN_FALLBACK_BPS, 10_000, "ceil");
-  return Math.max(0, payablePaise - minimumPayoutPaise - withholdingRoom);
+  return Math.max(
+    0,
+    payablePaise - minimumPayoutPaise - Math.max(withholdingRoomPaise, 0),
+  );
 }
 
 /** Amount recovered on each payout, net of any release; absent ids recovered nothing. */

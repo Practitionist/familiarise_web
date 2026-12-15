@@ -37,9 +37,6 @@ export const PAYOUT_CONSTANTS = {
   /** ...or while their lifetime non-refunded share is below this (₹10,000). */
   NEW_EXPERT_LIFETIME_SHARE_PAISE: 1_000_000,
 
-  /** A consultant owing more than this clawback (₹10,000) is not paid out. */
-  CLAWBACK_RECOVERY_PAUSE_PAISE: 1_000_000,
-
   /** A payout above this multiple of the expert's largest completed payout waits for a person. */
   LARGEST_COMPLETED_MULTIPLE: 3,
 } as const;

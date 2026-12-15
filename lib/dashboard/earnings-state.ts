@@ -154,7 +154,7 @@ export const payoutDay = (d: Date) =>
 /**
  * True when a gate before the minimum refuses every batch and instant payout
  * (`payoutEligibilityReason`): no account, an unverified, frozen or new one, a
- * clawback pause, a non-resident. The minimum is judged batch by batch instead.
+ * non-resident. The minimum is judged batch by batch instead.
  */
 export const isPayoutBlocked = (
   reason: PayoutEligibilityReason | null | undefined,

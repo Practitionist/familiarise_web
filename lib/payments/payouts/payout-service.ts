@@ -105,7 +105,9 @@ import { assertPayoutBalance } from "./balance-preflight";
 import { ENABLE_LIVE_PAYOUTS } from "@/lib/feature-flags";
 import { resolveEffectiveTdsRate } from "@/lib/compliance/tds";
 import {
+  consultantPanOnFile,
   earningsGrossPaise,
+  mostOwnTdsPaise,
   planConsultantPayoutTds,
   type ConsultantTdsInput,
   type ConsultantTdsPlan,
@@ -318,10 +320,6 @@ export async function checkPayoutEligibility(
     select: { isIndianResident: true },
   });
   const verifiedAccount = defaultAccount?.isVerified ? defaultAccount : null;
-  const outstandingClawback = await outstandingClawbackPaise(prisma, {
-    rail: "CONSULTANT",
-    expertProfileId: consultantProfileId,
-  });
 
   const reason = payoutEligibilityReason({
     livePayoutsEnabled: ENABLE_LIVE_PAYOUTS,
@@ -329,8 +327,6 @@ export async function checkPayoutEligibility(
     defaultAccount,
     readyAmount,
     minimumAmount: PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT,
-    outstandingClawbackPaise: outstandingClawback,
-    clawbackPausePaise: PAYOUT_CONSTANTS.CLAWBACK_RECOVERY_PAUSE_PAISE,
   });
 
   return {
@@ -732,19 +728,6 @@ async function mintConsultantPayout(draft: ConsultantPayoutDraft): Promise<{
           draft,
           msmeProfile?.userId,
         );
-        // CLAWBACK_RECOVERY_PAUSE: an expert owing more than the pause line is
-        // skipped, not netted, until the receivable comes down.
-        const owed = await outstandingClawbackPaise(tx, {
-          rail: "CONSULTANT",
-          expertProfileId: consultantProfileId,
-        });
-        if (owed > PAYOUT_CONSTANTS.CLAWBACK_RECOVERY_PAUSE_PAISE) {
-          console.warn(
-            `Skipping consultant ${consultantProfileId}: ${owed} paise of clawback outstanding`,
-          );
-          return null;
-        }
-
         const picked = await payoutEarningsSelection(
           tx,
           consultantProfileId,
@@ -827,7 +810,33 @@ async function mintConsultantPayout(draft: ConsultantPayoutDraft): Promise<{
   );
 }
 
-/** Nets the expert's debt from a payout being built, inside its creation transaction. */
+/**
+ * The most a payout of these earnings may give to the expert's debt: all of it but the ₹250 minimum and
+ * the most 194-O withholding its own gross can carry at the expert's rate (`mostOwnTdsPaise`).
+ */
+async function debtRecoverablePaise(
+  db: PrismaLike,
+  input: { expertProfileId: string; amountPaise: number; earningIds: string[] },
+  at: Date,
+): Promise<number> {
+  const taxInfo = await db.expertTaxInfo.findUnique({
+    where: { expertProfileId: input.expertProfileId },
+    select: { panEncrypted: true, isPanVerified: true },
+  });
+  const grossPaise = await earningsGrossPaise(
+    db,
+    { id: { in: input.earningIds } },
+    input.amountPaise,
+  );
+  const rate = await resolveEffectiveTdsRate(db, "194O", at);
+  return recoverablePaise(
+    input.amountPaise,
+    PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT,
+    mostOwnTdsPaise(grossPaise, consultantPanOnFile(taxInfo), rate),
+  );
+}
+
+/** Nets the expert's debt from a payout being built, inside its creation transaction; reads nothing more when nothing is owed. */
 async function recoverDebtOnPayout(
   tx: Tx,
   input: {
@@ -837,14 +846,15 @@ async function recoverDebtOnPayout(
     earningIds: string[];
   },
 ): Promise<number> {
+  const payee = {
+    rail: "CONSULTANT" as const,
+    expertProfileId: input.expertProfileId,
+  };
+  if ((await outstandingClawbackPaise(tx, payee)) <= 0) return 0;
   return recoverClawbackOnPayout(tx, {
-    payee: { rail: "CONSULTANT", expertProfileId: input.expertProfileId },
+    payee,
     payoutId: input.payoutId,
-    recoverablePaise: recoverablePaise(
-      input.amountPaise,
-      PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT,
-      false,
-    ),
+    recoverablePaise: await debtRecoverablePaise(tx, input, new Date()),
   });
 }
 
@@ -1885,17 +1895,26 @@ export async function previewInstantPayout(
     controls.perPayoutCapPaise,
   );
   const payoutPaise = picked?.amountPaise ?? 0;
-  const recoveryPaise = Math.min(
-    await outstandingClawbackPaise(prisma, {
-      rail: "CONSULTANT",
-      expertProfileId: consultantProfileId,
-    }),
-    recoverablePaise(
-      payoutPaise,
-      PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT,
-      false,
-    ),
-  );
+  const owedPaise = await outstandingClawbackPaise(prisma, {
+    rail: "CONSULTANT",
+    expertProfileId: consultantProfileId,
+  });
+  // The mint's own ceiling, so the preview matches what the payout gives to the debt.
+  const recoveryPaise =
+    picked && owedPaise > 0
+      ? Math.min(
+          owedPaise,
+          await debtRecoverablePaise(
+            prisma,
+            {
+              expertProfileId: consultantProfileId,
+              amountPaise: payoutPaise,
+              earningIds: picked.chosen.map((e) => e.id),
+            },
+            now,
+          ),
+        )
+      : 0;
   // Same planner as processSinglePayout, on the earnings the mint takes, so the preview matches the payout.
   const plan = picked
     ? await planConsultantPayoutTds(prisma, {
@@ -2681,8 +2700,6 @@ function accountGatesPass(account: PayoutDestination): boolean {
       defaultAccount: account,
       readyAmount: PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT,
       minimumAmount: PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT,
-      outstandingClawbackPaise: 0,
-      clawbackPausePaise: 0,
     }) === null
   );
 }

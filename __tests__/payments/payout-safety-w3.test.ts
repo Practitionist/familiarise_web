@@ -301,8 +301,6 @@ it("F4: a frozen or cooling-off default account is not payable", () => {
     isIndianResident: true,
     readyAmount: 100_000,
     minimumAmount: 50_000,
-    outstandingClawbackPaise: 0,
-    clawbackPausePaise: 1_000_000,
     now: new Date("2026-10-20T00:00:00Z"),
   };
   expect(
