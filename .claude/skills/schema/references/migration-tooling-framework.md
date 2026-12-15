@@ -41,8 +41,10 @@ So contracts run separately and later. A contract migration's folder name ends
 in `_contract`, for example `20270115090000_drop_customer_full_name_contract`.
 The suffix is the contract between the author and the tooling:
 
-- **The history gate** refuses every destructive statement in a folder without
-  the suffix. An ordinary folder is therefore provably expand-only.
+- **The history gate** refuses every destructive statement it recognises in a
+  folder without the suffix. It proves no more than that: a new rule that
+  refuses the previous build's writes reads as an addition, so a reviewer still
+  checks an ordinary folder for one.
 - **The migration workflow** applies expand folders on any run, but applies
   pending `_contract` folders only when the person running it types every one of
   their names. The migration tool applies everything pending in one go, so
