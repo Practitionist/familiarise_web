@@ -264,7 +264,7 @@ const reads: Case[] = [
     "privacy export user",
     "user",
     "findUnique",
-    () => privacyExport(req("/api/user/privacy/export")),
+    () => privacyExport(),
     () => {
       mockAuthState.sessionUser = {
         id: "u1",

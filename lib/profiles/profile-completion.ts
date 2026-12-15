@@ -63,7 +63,7 @@ export async function recomputeProfileCompletion(
   db: CompletionDb,
   consultantProfileId: string,
 ): Promise<number> {
-  // join-loading: allow webhook, job, sweep or post-commit notify read, not on a request path
+  // join-loading: allow read inside the consultant-experience write transaction; joining a write-path read is a separate, named decision
   const profile = await db.expertProfile.findUnique({
     where: { id: consultantProfileId },
     select: {

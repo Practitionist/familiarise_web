@@ -9,7 +9,9 @@
  * - Slow statements, by `VERB table`: how many crossed the threshold, and the
  *   slowest.
  * - N+1 suspects: the same SQL text repeated `n1Repeats` or more times inside
- *   one burst (statements separated by less than `burstGapMs`). A Netlify
+ *   one burst (statements separated by less than `burstGapMs`, and at most
+ *   `burstMaxMs` long, so a continuously busy instance still closes bursts
+ *   and does not merge many requests into one). A Netlify
  *   function instance serves one request at a time, so a burst is in practice
  *   one request. A loop of `findUnique` calls is one SQL text with different
  *   bind parameters, so it repeats.
@@ -25,6 +27,7 @@ export type QueryDigestOptions = {
   emit: (line: string, attributes: Record<string, string | number>) => void;
   windowMs?: number;
   burstGapMs?: number;
+  burstMaxMs?: number;
   n1Repeats?: number;
   now?: () => number;
 };
@@ -47,6 +50,7 @@ export function summarizeSql(sql: string): string {
 export function createQueryDigest(opts: QueryDigestOptions) {
   const windowMs = opts.windowMs ?? 5 * 60_000;
   const burstGapMs = opts.burstGapMs ?? 1_000;
+  const burstMaxMs = opts.burstMaxMs ?? 5_000;
   const n1Repeats = opts.n1Repeats ?? 10;
   const now = opts.now ?? Date.now;
 
@@ -56,6 +60,7 @@ export function createQueryDigest(opts: QueryDigestOptions) {
   let n1 = new Map<string, N1Bucket>();
   let burst = new Map<string, number>();
   let lastAt = -Infinity;
+  let burstStart = -Infinity;
 
   function closeBurst(): void {
     for (const [sql, repeats] of burst) {
@@ -103,7 +108,10 @@ export function createQueryDigest(opts: QueryDigestOptions) {
   return {
     record(e: { query?: string; duration: number }): void {
       const at = now();
-      if (at - lastAt > burstGapMs) closeBurst();
+      if (at - lastAt > burstGapMs || at - burstStart > burstMaxMs) {
+        closeBurst();
+        burstStart = at;
+      }
       if (at - windowStart >= windowMs) flush(at);
       lastAt = at;
       total += 1;

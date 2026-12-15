@@ -665,8 +665,8 @@ export async function getEventData(eventType: EventType, eventId: string) {
     }
 
     case "consultation": {
-      // join-loading: allow shared helper whose client can be a transaction
       const consultation = await prisma.consultation.findUnique({
+        relationLoadStrategy: "join",
         where: { id: eventId },
         include: {
           consultationPlan: {
@@ -703,8 +703,8 @@ export async function getEventData(eventType: EventType, eventId: string) {
     }
 
     case "subscription": {
-      // join-loading: allow shared helper whose client can be a transaction
       const subscription = await prisma.mentorship.findUnique({
+        relationLoadStrategy: "join",
         where: { id: eventId },
         include: {
           mentorshipPlan: {

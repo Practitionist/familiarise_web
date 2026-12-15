@@ -3,7 +3,7 @@
  */
 
 /**
- * Batch B2 of #3215: the remaining read-only booking GET reads (trials,
+ * The remaining read-only booking GET reads (trials,
  * consultation lists and detail, the trial checkout page and the
  * availability grid) load their relation trees in one statement. Each case
  * runs the real handler against a recording Prisma stub and asserts the

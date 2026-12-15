@@ -84,13 +84,15 @@ function countTree(
         ? p.name.text
         : null;
     if (!key) continue;
+    // A shorthand property counts as a relation node but is not expanded.
+    const init = ts.isPropertyAssignment(p) ? p.initializer : undefined;
     if (key === "_count") {
       hasCount = true;
       continue;
     }
     if (key === "include" || key === "select") {
-      if (p.initializer && ts.isObjectLiteralExpression(p.initializer)) {
-        const sub = countTree(model, p.initializer, depth);
+      if (init && ts.isObjectLiteralExpression(init)) {
+        const sub = countTree(model, init, depth);
         nodes += sub.nodes;
         hasCount ||= sub.hasCount;
       }
@@ -99,12 +101,8 @@ function countTree(
     if (isRelation(model, key)) {
       nodes += 1;
       const target = models.get(model)!.get(key)!.type;
-      if (
-        p.initializer &&
-        ts.isObjectLiteralExpression(p.initializer) &&
-        depth < 8
-      ) {
-        const sub = countTree(target, p.initializer, depth + 1);
+      if (init && ts.isObjectLiteralExpression(init) && depth < 8) {
+        const sub = countTree(target, init, depth + 1);
         nodes += sub.nodes;
         hasCount ||= sub.hasCount;
       }
@@ -171,7 +169,7 @@ function scan(): Scan {
   for (const root of ["app", "lib", "actions"]) {
     for (const file of sourceFiles(join(ROOT, root))) {
       const text = readFileSync(file, "utf8");
-      if (!/findUnique|findFirst|findMany/.test(text)) continue;
+      if (!/findUnique|findFirst|findMany|join-loading:/.test(text)) continue;
       const rel = relative(ROOT, file).split(sep).join("/");
       const lines = text.split("\n");
       const allowLines = new Set<number>();
@@ -210,7 +208,8 @@ function scan(): Scan {
                 if (
                   ts.isPropertyAssignment(p) &&
                   p.name.getText(sf) === "relationLoadStrategy" &&
-                  p.initializer.getText(sf).includes("join")
+                  ts.isStringLiteralLike(p.initializer) &&
+                  p.initializer.text === "join"
                 ) {
                   joined = true;
                 }

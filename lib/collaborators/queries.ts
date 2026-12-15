@@ -1,5 +1,6 @@
 import type { CollaboratorStatus } from "@prisma/client";
 import { scopeToWhereOrgId, type Scope } from "@/lib/api/scope/parse";
+import { liveOccurrenceWhere } from "@/lib/appointments/occurrences";
 import { liveParticipant } from "@/lib/booking/participants";
 import { managedAsNamedExpertWhere } from "@/lib/enterprise/membership-guards";
 import prisma, { type PrismaLike } from "@/lib/prisma";
@@ -146,6 +147,7 @@ export async function getMyCollaborations(consultantProfileId: string) {
                         },
                       },
                       occurrences: {
+                        where: liveOccurrenceWhere,
                         select: {
                           startsAt: true,
                           endsAt: true,
@@ -354,6 +356,7 @@ async function hostedCollaborationsWhere(
                   },
                 },
                 occurrences: {
+                  where: liveOccurrenceWhere,
                   select: {
                     startsAt: true,
                     endsAt: true,

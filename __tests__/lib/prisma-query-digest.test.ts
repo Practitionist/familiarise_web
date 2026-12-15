@@ -77,3 +77,16 @@ it("does not count repeats split across bursts, and stays silent with nothing to
   digest.record({ query: ONE_BY_ID, duration: 4 });
   expect(emit).not.toHaveBeenCalled();
 });
+
+it("still reports an N+1 on an instance that never goes quiet", () => {
+  const { emit, digest, advance } = setup();
+  // A statement every 100 ms for over a window: the gap never exceeds
+  // burstGapMs, so only the burst length cap closes bursts.
+  for (let i = 0; i < 700; i++) {
+    digest.record({ query: ONE_BY_ID, duration: 2 });
+    advance(100);
+  }
+  expect(emit).toHaveBeenCalledTimes(1);
+  expect(emit.mock.calls[0][1]).toMatchObject({ n1Suspects: 1 });
+  expect(emit.mock.calls[0][0]).toMatch(/SELECT Plan x\d+ in \d+ burst\(s\)/);
+});

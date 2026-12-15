@@ -15,6 +15,7 @@ import {
 } from "@/lib/api/bookings/event-list-query";
 import { withListPaymentCurrency } from "@/lib/booking/list-selects";
 import { consultantPublicScalars } from "@/lib/data/consultant-public";
+import { liveOccurrenceWhere } from "@/lib/appointments/occurrences";
 
 /** The unscheduled side list is a to-do list, not a history. */
 const UNSCHEDULED_TAKE = 100;
@@ -115,8 +116,12 @@ export async function GET(request: NextRequest) {
           },
           appointment: {
             include: {
-              // The planner card schedules a webinar at its first session.
-              occurrences: { orderBy: { startsAt: "asc" } },
+              // The planner card schedules a webinar at its first live session;
+              // a replaced RESCHEDULED row must not own [0].
+              occurrences: {
+                where: liveOccurrenceWhere,
+                orderBy: { startsAt: "asc" },
+              },
             },
           },
         },
