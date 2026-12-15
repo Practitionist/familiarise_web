@@ -79,6 +79,7 @@ export async function GET(
     const malformedId = refuseMalformedEventId(subscriptionId);
     if (malformedId) return malformedId;
     const subscriptionData = await prisma.mentorship.findUniqueOrThrow({
+      relationLoadStrategy: "join",
       where: { id: subscriptionId },
       include: {
         mentorshipPlan: {

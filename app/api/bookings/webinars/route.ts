@@ -57,6 +57,7 @@ export async function GET(request: NextRequest) {
     if (learnerProfileId) {
       webinars = await prisma.webinar
         .findMany({
+          relationLoadStrategy: "join",
           where: {
             ...(webinarPlanOrgWhere && { webinarPlan: webinarPlanOrgWhere }),
             OR: [
@@ -74,7 +75,7 @@ export async function GET(request: NextRequest) {
             },
             appointment: {
               include: {
-                occurrences: true,
+                occurrences: { orderBy: { startsAt: "asc" } },
                 // A group appointment carries every attendee's Payment; return only this consultee's.
                 payments: {
                   where: {
@@ -103,6 +104,7 @@ export async function GET(request: NextRequest) {
       }
 
       webinars = await prisma.webinar.findMany({
+        relationLoadStrategy: "join",
         where: whereClause,
         include: {
           webinarPlan: {
@@ -113,7 +115,8 @@ export async function GET(request: NextRequest) {
           },
           appointment: {
             include: {
-              occurrences: true,
+              // The planner card schedules a webinar at its first session.
+              occurrences: { orderBy: { startsAt: "asc" } },
             },
           },
         },
@@ -124,6 +127,7 @@ export async function GET(request: NextRequest) {
       });
     } else {
       webinars = await prisma.webinar.findMany({
+        relationLoadStrategy: "join",
         where: {
           ...(webinarPlanOrgWhere && { webinarPlan: webinarPlanOrgWhere }),
           ...dateFilter,
@@ -137,7 +141,7 @@ export async function GET(request: NextRequest) {
           },
           appointment: {
             include: {
-              occurrences: true,
+              occurrences: { orderBy: { startsAt: "asc" } },
             },
           },
         },

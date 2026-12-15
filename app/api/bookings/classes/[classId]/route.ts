@@ -39,6 +39,7 @@ export async function GET(
     if (authz) return authz;
 
     const classData = await prisma.class.findUniqueOrThrow({
+      relationLoadStrategy: "join",
       where: { id: classId },
       include: {
         classPlan: {
