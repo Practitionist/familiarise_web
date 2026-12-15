@@ -42,7 +42,7 @@ import { prepareSeatNotice } from "@/lib/payments/checkout/booked-notice";
 import {
   DIRECT_CHECKOUT_HOLD_MS,
   SEAT_CHECKOUT_HOLD_MS,
-  seatGatewayDeadline,
+  checkoutGatewayDeadline,
 } from "@/lib/payments/constants";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
 import {
@@ -506,9 +506,9 @@ export async function handleCheckout(
         // above findReusablePendingOrderPayment), so the page must open it.
         skipPayment: reusableOrder.isMockPayment,
         holdExpiresAt: reusableOrder.expiresAt
-          ? (appointmentType === "WEBINAR" || appointmentType === "CLASS"
-              ? seatGatewayDeadline(reusableOrder.expiresAt)
-              : reusableOrder.expiresAt
+          ? checkoutGatewayDeadline(
+              reusableOrder.expiresAt,
+              appointmentType,
             ).toISOString()
           : null,
         message: "Resuming your in-progress checkout.",
@@ -593,9 +593,10 @@ export async function handleCheckout(
     );
     // A seat's gateway window ends a grace before its hold, so a capture the
     // gateway accepted late still lands on a seat that counts.
-    const gatewayExpiresAt = isSeatCheckout
-      ? seatGatewayDeadline(holdExpiresAt)
-      : holdExpiresAt;
+    const gatewayExpiresAt = checkoutGatewayDeadline(
+      holdExpiresAt,
+      validatedData.appointmentType,
+    );
     // A gateway seat is committed with a pre-mint intent under the event key;
     // its order is minted after the key is released (see seat-pre-mint).
     const preMintSeat =
@@ -902,9 +903,9 @@ export async function handleCheckout(
           isMockPayment || isZeroAmountPayment || isOrgSponsoredPayment,
         // #1861 L1 — Checkout's `timeout` is sized to this.
         holdExpiresAt: result.holdExpiresAt
-          ? (isSeatCheckout
-              ? seatGatewayDeadline(result.holdExpiresAt)
-              : result.holdExpiresAt
+          ? checkoutGatewayDeadline(
+              result.holdExpiresAt,
+              validatedData.appointmentType,
             ).toISOString()
           : null,
       };
