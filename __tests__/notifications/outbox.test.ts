@@ -1145,10 +1145,10 @@ describe("run quota refusals (402)", () => {
   it("dead-letters under the quota reason once the ladder runs out", async () => {
     mockTrigger.mockRejectedValue(quotaRefused());
 
-    const result = await attemptTrigger(
-      row({ status: "RETRY", attempts: 4 }),
-      { relay: true, suppressSentry: true },
-    );
+    const result = await attemptTrigger(row({ status: "RETRY", attempts: 4 }), {
+      relay: true,
+      suppressSentry: true,
+    });
 
     expect(result).toMatchObject({ outcome: "DEAD_LETTER" });
     expect(settleData()).toMatchObject({

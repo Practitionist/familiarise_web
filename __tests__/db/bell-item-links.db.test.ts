@@ -8,6 +8,10 @@ import { randomUUID } from "node:crypto";
 import prisma from "../../lib/prisma";
 import { resolveGoHref, type GoViewer } from "../../lib/dashboard/go";
 import { readGoParticipation } from "../../lib/dashboard/go-participation";
+import {
+  SESSION_PROFILES_AND_MEMBERSHIPS_SELECT,
+  sessionProfilesAndMemberships,
+} from "../../lib/auth/session-profiles";
 import { toWire } from "../../lib/novu/templates";
 import { seedUser } from "./seed";
 import {
@@ -19,25 +23,19 @@ import {
 } from "./booking/harness";
 import { seedWebinar } from "./booking/harness-seats";
 
-/** The viewer as the session gives it: profiles and ACTIVE memberships. */
+/** The viewer as the session gives it, through the session's own reader. */
 async function viewerOf(userId: string): Promise<GoViewer> {
-  const user = await prisma.user.findUniqueOrThrow({
+  const row = await prisma.user.findUniqueOrThrow({
     where: { id: userId },
-    select: {
-      role: true,
-      expertProfile: { select: { id: true } },
-      learnerProfile: { select: { id: true } },
-      orgMemberships: {
-        where: { status: "ACTIVE" },
-        select: { organizationId: true },
-      },
-    },
+    select: { role: true, ...SESSION_PROFILES_AND_MEMBERSHIPS_SELECT },
   });
+  const { profiles, organizationMemberships } =
+    sessionProfilesAndMemberships(row);
   return {
-    role: user.role,
-    expertProfileId: user.expertProfile?.id ?? null,
-    learnerProfileId: user.learnerProfile?.id ?? null,
-    organizationIds: user.orgMemberships.map((m) => m.organizationId),
+    role: row.role,
+    expertProfileId: profiles.expertProfileId,
+    learnerProfileId: profiles.learnerProfileId,
+    organizationIds: organizationMemberships.map((m) => m.organizationId),
   };
 }
 
@@ -64,7 +62,11 @@ async function landing(userId: string, appointmentId: string) {
 
 async function seedOrg() {
   return prisma.organization.create({
-    data: { name: "Database tier buyer", slug: `db-tier-${randomUUID()}` },
+    data: {
+      name: "Database tier buyer",
+      slug: `db-tier-${randomUUID()}`,
+      status: "ACTIVE",
+    },
     select: { id: true },
   });
 }
@@ -131,17 +133,27 @@ describe("a booking bell's link for the plan's team", () => {
       status: "ACCEPTED" | "REMOVED",
     ) => {
       const member = await seedHost();
-      await prisma.collaborator.create({
+      // A collaboration starts as an invitation; the accept and the ending follow.
+      const { id } = await prisma.collaborator.create({
         data: {
           expertProfileId: member.expertProfileId,
           collaboratorType: "WEBINAR",
           webinarPlanId: planId,
           role,
           tier,
-          status,
           revenueShareBps: 1000,
         },
       });
+      await prisma.collaborator.update({
+        where: { id },
+        data: { status: "ACCEPTED" },
+      });
+      if (status === "REMOVED") {
+        await prisma.collaborator.update({
+          where: { id },
+          data: { status: "REMOVED" },
+        });
+      }
       return member;
     };
     const cohost = await team("CO_HOST", "PRESENTER", "ACCEPTED");

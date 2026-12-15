@@ -6,11 +6,11 @@ This section is the one place the repo states Novu's plan numbers; every other d
 
 The account is on **Pro** (confirmation date kept in Notion, Familiarise / Finance and Pricing / Vendors & Spend). VERIFIED 2026-12-15 from [novu.co/pricing](https://novu.co/pricing/):
 
-| Plan | Workflow runs a month | Past the allowance            | Workflows per environment | Activity feed |
-| ---- | --------------------- | ----------------------------- | ------------------------- | ------------- |
-| Free | 10,000                | not offered                   | 5                         | 24 hours      |
-| Pro  | 30,000                | $1.20 per 1,000 runs, billed  | 20                        | 7 days        |
-| Team | 250,000               | $1.20 per 1,000 runs, billed  | 100                       | 90 days       |
+| Plan | Workflow runs a month | Past the allowance           | Workflows per environment | Activity feed |
+| ---- | --------------------- | ---------------------------- | ------------------------- | ------------- |
+| Free | 10,000                | not offered                  | 5                         | 24 hours      |
+| Pro  | 30,000                | $1.20 per 1,000 runs, billed | 20                        | 7 days        |
+| Team | 250,000               | $1.20 per 1,000 runs, billed | 100                       | 90 days       |
 
 The page says Novu "never stop[s] or throttle[s]" notifications on a paid plan, so on Pro a busy month is billed, not refused. One run is one workflow for one subscriber, however many channels it uses ("a topic of 100 subscribers counts as 100 runs"). Subscribers are unlimited. The repo deploys 16 families, in-app only, so the 20-workflow cap leaves four.
 

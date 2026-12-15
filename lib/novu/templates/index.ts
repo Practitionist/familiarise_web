@@ -63,17 +63,18 @@ export const FAMILY_PREFERENCES: WorkflowPreferencesDto = {
 };
 
 /** Booking lifecycle bells open the booking itself, and the page of it named here. */
-const APPOINTMENT_ITEM_PAGES: Partial<Record<NovuWorkflowId, "" | "/recordings">> =
-  {
-    "appointment-booked": "",
-    "appointment-partially-scheduled": "",
-    "appointment-cancelled": "",
-    "appointment-rescheduled": "",
-    "appointment-reminder": "",
-    "session-host-live": "",
-    "appointment-completed": "",
-    "recording-available": "/recordings",
-  };
+const APPOINTMENT_ITEM_PAGES: Partial<
+  Record<NovuWorkflowId, "" | "/recordings">
+> = {
+  "appointment-booked": "",
+  "appointment-partially-scheduled": "",
+  "appointment-cancelled": "",
+  "appointment-rescheduled": "",
+  "appointment-reminder": "",
+  "session-host-live": "",
+  "appointment-completed": "",
+  "recording-available": "/recordings",
+};
 
 const nonEmpty = (value: unknown): value is string =>
   typeof value === "string" && value.length > 0;
@@ -102,8 +103,8 @@ function itemHref(
  * What actually goes over the wire: the family as the workflow, the event
  * as a payload field the template branches on, and the event's destination
  * (its item, else its redirect field) copied into `href` because a redirect
- * cannot branch (types.ts). Every
- * trigger helper calls this and nothing else knows the families exist.
+ * cannot branch (types.ts). Every trigger helper calls this and nothing else
+ * knows the families exist.
  */
 export function toWire<T extends Record<string, unknown>>(
   event: NovuWorkflowId,
@@ -114,7 +115,8 @@ export function toWire<T extends Record<string, unknown>>(
     throw new Error(`Novu: "${event}" has no workflow family`);
   }
   const field = templateFor(event)?.inApp.redirect;
-  const destination = itemHref(event, payload) ?? (field ? payload[field] : undefined);
+  const destination =
+    itemHref(event, payload) ?? (field ? payload[field] : undefined);
   return {
     workflowId: family,
     payload: {

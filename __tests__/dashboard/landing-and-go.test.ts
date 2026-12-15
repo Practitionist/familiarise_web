@@ -118,7 +118,11 @@ describe("resolveGoHref", () => {
       asConsultee,
       organizationId: "o1",
     });
-    for (const sides of [side(false, true), side(true, false), side(false, false)]) {
+    for (const sides of [
+      side(false, true),
+      side(true, false),
+      side(false, false),
+    ]) {
       expect(resolveGoHref("auto", ["appointments", "a1"], dual, sides)).toBe(
         "/dashboard/organization/o1/appointments/a1",
       );
@@ -133,7 +137,12 @@ describe("resolveGoHref", () => {
     ).toBe("/dashboard/organization/o1/appointments/a1/recordings");
     // A page the organisation tree lacks opens the booking itself.
     expect(
-      resolveGoHref("auto", ["appointments", "a1", "rebook"], dual, side(false, true)),
+      resolveGoHref(
+        "auto",
+        ["appointments", "a1", "rebook"],
+        dual,
+        side(false, true),
+      ),
     ).toBe("/dashboard/organization/o1/appointments/a1");
   });
 
