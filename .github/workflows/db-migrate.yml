@@ -104,7 +104,7 @@ jobs:
           BEFORE: ${{ github.event.before }}
           SHA: ${{ github.sha }}
           BRANCH: ${{ github.ref_name }}
-        run: node_modules/.bin/tsx scripts/ci/pushed-contracts.ts
+        run: node_modules/.bin/tsx scripts/ci/pushed-contracts.ts "$BEFORE" "$SHA" "$BRANCH"
 
   migrate:
     needs: preflight
