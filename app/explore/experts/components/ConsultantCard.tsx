@@ -7,6 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import Image from "next/image";
 import Link from "next/link";
 import type { IConsultantCardData } from "@/types/consultant";
+import type { PlanEmailSupport } from "@prisma/client";
+import { PLAN_EMAIL_SUPPORT_TEXT } from "@/lib/labels/plan-labels";
 import { CompanyLogo } from "@/components/ui/company-logo";
 import {
   Star,
@@ -75,7 +77,7 @@ interface SubscriptionPlanCardData {
   pricePaise: number;
   durationInMonths: number;
   sessionsPerWeek: number | null;
-  emailSupport: string | null;
+  emailSupport: PlanEmailSupport | null;
   totalSessions: number | null;
 }
 
@@ -134,8 +136,8 @@ const SubscriptionPlanCard = ({ plan }: { plan: SubscriptionPlanCardData }) => {
         {plan.emailSupport && (
           <div className="flex items-center gap-2 text-sm">
             <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-            <span className="text-muted-foreground capitalize">
-              {plan.emailSupport.toLowerCase()} email support
+            <span className="text-muted-foreground">
+              {PLAN_EMAIL_SUPPORT_TEXT[plan.emailSupport]}
             </span>
           </div>
         )}

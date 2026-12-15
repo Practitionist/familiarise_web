@@ -16,10 +16,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { PlanPicker } from "./PlanPicker";
 import * as Sentry from "@sentry/nextjs";
 import { motion } from "framer-motion";
-import { CheckCircle2 } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
 import { BOOKING_BLOCK_COPY, bookingBlockFor } from "./booking-access";
 import { requestForApprovalBody } from "@/lib/booking/picked-time";
@@ -44,6 +43,7 @@ import { ZoneSwitch } from "@/components/scheduling/ZoneSwitch";
 import type { DisplayZone } from "@/lib/time/use-display-zone";
 import { formatClockTime, formatDayLabel } from "@/lib/time/display";
 import { canonicalZone } from "@/lib/time/viewer-zone";
+import { consultationKeyFacts, hoursShort } from "@/lib/explore/plan-facts";
 import { cn } from "@/utils/tailwind";
 import {
   consumePurchaseIntent,
@@ -127,7 +127,7 @@ function ConsultationReview({
   return (
     <div className="dark p-4 sm:p-6 lg:p-8">
       <BookingSummary
-        title={option.description || option.title}
+        title={option.title}
         price={formatBuyerPrice(option.pricePaise)}
         unit={note ? `/ session · ${note}` : "/ session"}
       >
@@ -571,33 +571,18 @@ export default function ConsultationPricingToggle({
   }
 
   return (
-    <Tabs
-      value={activeConsultationOption}
-      onValueChange={choosePlan}
-      className="w-full space-y-5"
-    >
-      {/* Segmented pill duration toggle */}
-      <TabsList className="relative flex p-1 bg-white/[0.06] rounded-2xl border border-white/[0.08] backdrop-blur-sm h-auto">
-        {consultationOptions.map((option) => {
-          const isActive = activeConsultationOption === option.id;
-          return (
-            <TabsTrigger
-              key={option.id}
-              value={option.id}
-              className="relative flex-1 py-2.5 text-xs sm:text-sm font-medium rounded-xl data-[state=active]:text-zinc-900 data-[state=active]:bg-transparent data-[state=active]:shadow-none text-zinc-400 transition-colors duration-300 z-10 h-auto whitespace-nowrap"
-            >
-              {isActive && (
-                <motion.div
-                  layoutId="consultation-duration-pill"
-                  className="absolute inset-0 bg-white rounded-xl shadow-sm"
-                  transition={{ type: "spring", bounce: 0.15, duration: 0.35 }}
-                />
-              )}
-              <span className="relative z-10">{option.title}</span>
-            </TabsTrigger>
-          );
-        })}
-      </TabsList>
+    <div className="w-full space-y-4">
+      <PlanPicker
+        label="Consultation plan"
+        choices={consultationOptions.map((option) => ({
+          id: option.id,
+          name: option.title,
+          length: hoursShort(option.durationInHours ?? 1),
+          pricePaise: option.pricePaise,
+        }))}
+        value={activeConsultationOption}
+        onChange={choosePlan}
+      />
 
       <div className="grid grid-cols-1 gap-4">
         {consultationOptions.map((option) => {
@@ -613,52 +598,31 @@ export default function ConsultationPricingToggle({
               transition={{ duration: 0.2 }}
               className={isActive ? "block" : "hidden"}
             >
-              {/* Pricing content — no nested dark card, lives directly in glass parent */}
-              <div className="space-y-1">
-                <h3 className="text-lg font-bold text-white">{option.title}</h3>
-                <p className="text-xs text-zinc-500">{option.description}</p>
+              <div className="mb-4 space-y-1">
+                <p className="flex flex-wrap items-end gap-x-2">
+                  <span className="text-4xl font-bold tracking-tight text-white">
+                    {formatBuyerPrice(option.pricePaise)}
+                  </span>
+                  <span className="text-zinc-500 text-sm mb-1">
+                    / session
+                    {noteFor(option.pricePaise)
+                      ? ` · ${noteFor(option.pricePaise)}`
+                      : ""}
+                  </span>
+                </p>
+                <p className="text-sm text-zinc-400">
+                  {consultationKeyFacts({
+                    durationInHours: option.durationInHours ?? 1,
+                  })}
+                </p>
               </div>
-
-              <div className="flex items-end gap-2 my-5">
-                <span className="text-5xl font-bold tracking-tight text-white">
-                  {formatBuyerPrice(option.pricePaise)}
-                </span>
-                <span className="text-zinc-500 text-sm mb-1.5">
-                  / session
-                  {noteFor(option.pricePaise)
-                    ? ` · ${noteFor(option.pricePaise)}`
-                    : ""}
-                </span>
-              </div>
-
-              {option.features && option.features.length > 0 && (
-                <>
-                  <div className="border-t border-white/[0.06] mb-4" />
-                  <div className="space-y-2 mb-5">
-                    <p className="text-xs text-zinc-500 font-medium uppercase tracking-wider">
-                      Includes
-                    </p>
-                    <ul className="space-y-2">
-                      {option.features.map((feature, index) => (
-                        <li
-                          key={`feature-${index}`}
-                          className="text-zinc-200 flex items-center text-sm"
-                        >
-                          <CheckCircle2 className="w-4 h-4 mr-2.5 text-emerald-400 flex-shrink-0" />
-                          {feature}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                </>
-              )}
 
               {/* Two CTAs: read first, or book now. The toggle stays a chooser
                 and hands detail off to the plan page. */}
               <Button
                 asChild
                 variant="outline"
-                className="w-full mb-3 bg-white/[0.05] border border-white/[0.12] text-zinc-200 hover:bg-white/[0.10] hover:text-white font-medium rounded-xl h-11 text-sm transition-all duration-200"
+                className="w-full mb-2 bg-white/[0.05] border border-white/[0.12] text-zinc-200 hover:bg-white/[0.10] hover:text-white font-medium rounded-xl h-10 text-sm transition-all duration-200"
               >
                 <Link
                   href={`/explore/programs/plans/consultations/${option.id}`}
@@ -668,7 +632,7 @@ export default function ConsultationPricingToggle({
               </Button>
 
               <Button
-                className="w-full bg-white text-zinc-900 hover:bg-zinc-100 font-semibold rounded-xl h-12 text-sm tracking-wide transition-all duration-200 hover:shadow-[0_0_20px_rgba(255,255,255,0.15)]"
+                className="w-full bg-white text-zinc-900 hover:bg-zinc-100 font-semibold rounded-xl h-11 text-sm tracking-wide transition-all duration-200 hover:shadow-[0_0_20px_rgba(255,255,255,0.15)]"
                 onClick={() => handleBookNowClick(option.id)}
               >
                 Book Now
@@ -773,6 +737,6 @@ export default function ConsultationPricingToggle({
           );
         })}
       </div>
-    </Tabs>
+    </div>
   );
 }

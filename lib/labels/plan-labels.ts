@@ -29,6 +29,13 @@ export const PLAN_EMAIL_SUPPORT_LABEL: Record<PlanEmailSupport, string> = {
   DEDICATED: "Dedicated",
 };
 
+/** A plan's email support as a buyer reads it in a feature list. */
+export const PLAN_EMAIL_SUPPORT_TEXT: Record<PlanEmailSupport, string> = {
+  GENERAL: "Email support",
+  PRIORITY: "Priority email support",
+  DEDICATED: "Dedicated email support",
+};
+
 /** Easiest to hardest, with the catch-all last. */
 export const PLAN_LEVEL_ORDER: PlanLevel[] = [
   "BEGINNER",

@@ -1,14 +1,11 @@
 /**
- * The expert profile's plan switcher: it shows only the plan's own fields,
- * reports tab and plan choices to the page, links each plan to its detail
- * page, and renders nothing for an expert with no 1:1 plan.
+ * The expert profile's Plans section: it follows the booking panel's choice
+ * and has no picker or price of its own, shows only the plan's own fields in
+ * short lists ending "+N more", leaves who-it's-for, prerequisites and
+ * materials to the plan page, and renders nothing for an expert with no 1:1 plan.
  */
 
-import { fireEvent, render, screen } from "@testing-library/react";
-
-jest.mock("@/components/pricing/BuyerPriceProvider", () => ({
-  useBuyerPrice: () => ({ formatBuyerPrice: (paise: number) => `₹${paise}` }),
-}));
+import { render, screen, within } from "@testing-library/react";
 
 import {
   PlanDetailsSnapshot,
@@ -23,7 +20,6 @@ const consultation = (
 ): SnapshotConsultationPlan => ({
   id,
   title: `Consultation ${id}`,
-  pricePaise: 1000,
   durationInHours: 1,
   ...over,
 });
@@ -34,18 +30,11 @@ const mentorship = (
 ): SnapshotMentorshipPlan => ({
   id,
   title: `Mentorship ${id}`,
-  pricePaise: 9000,
   durationInMonths: 3,
   sessionsPerWeek: 1,
   sessionDurationInHours: 1,
   totalSessions: 12,
   ...over,
-});
-
-const handlers = () => ({
-  onServiceTabChange: jest.fn(),
-  onSelectConsultationPlanId: jest.fn(),
-  onSelectMentorshipPlanId: jest.fn(),
 });
 
 function renderSnapshot(over: Partial<PlanDetailsSnapshotProps> = {}) {
@@ -55,59 +44,52 @@ function renderSnapshot(over: Partial<PlanDetailsSnapshotProps> = {}) {
     activeServiceTab: "consultation",
     selectedConsultationPlanId: "c1",
     selectedMentorshipPlanId: "m1",
-    ...handlers(),
     ...over,
   };
-  render(<PlanDetailsSnapshot {...props} />);
-  return props;
+  return render(<PlanDetailsSnapshot {...props} />);
 }
 
+const section = () => within(screen.getByRole("region", { name: "Plans" }));
 const detailsLink = () =>
   screen.getByRole("link", { name: /View full details/ });
+const items = (n: number, prefix: string) =>
+  Array.from({ length: n }, (_, i) => `${prefix} ${i + 1}`);
 
 it("renders nothing when the expert has no 1:1 plan", () => {
-  const { container } = render(
-    <PlanDetailsSnapshot
-      consultationPlans={[]}
-      mentorshipPlans={[]}
-      activeServiceTab="consultation"
-      selectedConsultationPlanId=""
-      selectedMentorshipPlanId=""
-      {...handlers()}
-    />,
-  );
+  const { container } = renderSnapshot({
+    consultationPlans: [],
+    mentorshipPlans: [],
+    selectedConsultationPlanId: "",
+    selectedMentorshipPlanId: "",
+  });
   expect(container).toBeEmptyDOMElement();
 });
 
-it("reports a tab switch and a plan chip to the page", () => {
-  const props = renderSnapshot();
-  fireEvent.click(screen.getByRole("button", { name: "Mentorship" }));
-  expect(props.onServiceTabChange).toHaveBeenCalledWith("mentorship");
-  fireEvent.click(
-    screen.getByRole("button", { name: "1 hour · Consultation c2" }),
-  );
-  expect(props.onSelectConsultationPlanId).toHaveBeenCalledWith("c2");
-  expect(
-    screen.getByRole("button", { name: "1 hour · Consultation c1" }),
-  ).toHaveAttribute("aria-pressed", "true");
+it("has no picker and no price of its own", () => {
+  renderSnapshot({
+    consultationPlans: [consultation("c1"), consultation("c2")],
+  });
+  expect(section().queryAllByRole("button")).toHaveLength(0);
+  expect(section().queryByRole("radio")).toBeNull();
+  expect(section().queryByRole("group")).toBeNull();
+  expect(section().queryByText(/₹/)).toBeNull();
 });
 
-it("shows the selected mentorship plan and reports its chips", () => {
-  const props = renderSnapshot({
+it("shows the plan the booking panel chose, with its kind and subtitle", () => {
+  renderSnapshot({
     activeServiceTab: "mentorship",
     mentorshipPlans: [
       mentorship("m1"),
-      mentorship("m2", { durationInMonths: 6 }),
+      mentorship("m2", { subtitle: "For seniors", trialEnabled: true }),
     ],
     selectedMentorshipPlanId: "m2",
   });
   expect(
-    screen.getByRole("heading", { name: "Mentorship m2" }),
+    section().getByRole("heading", { level: 4, name: "Mentorship m2" }),
   ).toBeInTheDocument();
-  fireEvent.click(
-    screen.getByRole("button", { name: "3 months · Mentorship m1" }),
-  );
-  expect(props.onSelectMentorshipPlanId).toHaveBeenCalledWith("m1");
+  expect(section().getByText("For seniors")).toBeInTheDocument();
+  expect(section().getByText("Mentorship")).toBeInTheDocument();
+  expect(section().getByText("Trial available")).toBeInTheDocument();
 });
 
 it("links View full details to the selected plan's page", () => {
@@ -131,27 +113,57 @@ it("falls back to the plan kind the expert sells when the tab has none", () => {
   expect(
     screen.getByRole("heading", { name: "Mentorship m1" }),
   ).toBeInTheDocument();
-  // One kind and one plan: nothing to switch between.
-  expect(screen.queryByRole("group", { name: "Plan type" })).toBeNull();
 });
 
-it("invents no inclusions, outcomes or audience for a plan that has none", () => {
-  renderSnapshot({ consultationPlans: [consultation("c1")] });
-  expect(screen.queryByText("What's included")).toBeNull();
-  expect(screen.queryByText("What you'll get out of it")).toBeNull();
-  expect(screen.queryByText("Who it's for")).toBeNull();
-  expect(screen.queryByText(/document/i)).toBeNull();
-  expect(screen.queryByText(/priority/i)).toBeNull();
+it("shows the consultation facts row with the shared labels", () => {
+  renderSnapshot({
+    consultationPlans: [
+      consultation("c1", { level: "BEGINNER", language: "Hindi" }),
+    ],
+  });
+  const terms = section()
+    .getAllByRole("term")
+    .map((term) => term.textContent);
+  expect(terms).toEqual(["Duration", "Format", "Level", "Language"]);
+  expect(section().getByText("1:1 video call")).toBeInTheDocument();
 });
 
-it("lists the plan's own inclusions and its roadmap", () => {
+it("shows four outcomes and inclusions, then a +N more link to the plan page", () => {
+  renderSnapshot({
+    consultationPlans: [
+      consultation("c1", {
+        learningOutcomes: items(6, "Outcome"),
+        whatsIncluded: items(5, "Inclusion"),
+      }),
+    ],
+  });
+  expect(section().getByText("Outcome 4")).toBeInTheDocument();
+  expect(section().queryByText("Outcome 5")).toBeNull();
+  expect(section().getByText("Inclusion 4")).toBeInTheDocument();
+  expect(section().queryByText("Inclusion 5")).toBeNull();
+  expect(section().getByRole("link", { name: "+2 more" })).toHaveAttribute(
+    "href",
+    "/explore/programs/plans/consultations/c1",
+  );
+  expect(section().getByRole("link", { name: "+1 more" })).toBeInTheDocument();
+});
+
+it("shows exactly four items with no +N more", () => {
+  renderSnapshot({
+    consultationPlans: [
+      consultation("c1", { learningOutcomes: items(4, "Outcome") }),
+    ],
+  });
+  expect(section().getByText("Outcome 4")).toBeInTheDocument();
+  expect(section().queryByText(/more/)).toBeNull();
+});
+
+it("previews the first four roadmap sessions, then +N more sessions", () => {
   renderSnapshot({
     activeServiceTab: "mentorship",
     mentorshipPlans: [
       mentorship("m1", {
-        whatsIncluded: ["Weekly code review"],
-        targetAudience: ["Junior engineers"],
-        mentorshipContents: [1, 2, 3, 4, 5].map((order) => ({
+        mentorshipContents: [1, 2, 3, 4, 5, 6].map((order) => ({
           id: `mc${order}`,
           title: `Module ${order}`,
           order,
@@ -160,11 +172,45 @@ it("lists the plan's own inclusions and its roadmap", () => {
       }),
     ],
   });
-  expect(screen.getByText("Weekly code review")).toBeInTheDocument();
-  expect(screen.getByText("Junior engineers")).toBeInTheDocument();
-  expect(screen.getByText("Module 4")).toBeInTheDocument();
-  expect(screen.queryByText("Module 5")).toBeNull();
+  expect(section().getByText("Roadmap (6 sessions)")).toBeInTheDocument();
+  expect(section().getByText("Module 4")).toBeInTheDocument();
+  expect(section().queryByText("Module 5")).toBeNull();
   expect(
-    screen.getByRole("link", { name: "+1 more on the plan page" }),
+    section().getByRole("link", { name: "+2 more sessions" }),
   ).toHaveAttribute("href", "/explore/programs/plans/subscriptions/m1");
+});
+
+it("leaves who it's for, prerequisites and materials to the plan page", () => {
+  const plan = {
+    ...consultation("c1"),
+    targetAudience: ["Junior engineers"],
+    prerequisites: "Know some SQL",
+    materialProvided: "A workbook",
+  };
+  renderSnapshot({ consultationPlans: [plan] });
+  expect(screen.queryByText("Who it's for")).toBeNull();
+  expect(screen.queryByText("Junior engineers")).toBeNull();
+  expect(screen.queryByText("Prerequisites")).toBeNull();
+  expect(screen.queryByText("Know some SQL")).toBeNull();
+  expect(screen.queryByText("Materials")).toBeNull();
+  expect(screen.queryByText("A workbook")).toBeNull();
+});
+
+it("omits every block the plan has no data for, and invents none", () => {
+  renderSnapshot({
+    consultationPlans: [
+      consultation("c1", {
+        description: "  ",
+        learningOutcomes: [" "],
+        whatsIncluded: [],
+      }),
+    ],
+  });
+  expect(screen.queryByText("What's included")).toBeNull();
+  expect(screen.queryByText("What you'll get out of it")).toBeNull();
+  expect(screen.queryByText(/Roadmap/)).toBeNull();
+  expect(screen.queryByText(/document/i)).toBeNull();
+  expect(screen.queryByText(/priority/i)).toBeNull();
+  // The header, the facts row and the link remain.
+  expect(detailsLink()).toBeInTheDocument();
 });
