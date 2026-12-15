@@ -21,7 +21,7 @@ export type SessionReturnScope =
 export type SessionReturnOutcome = "recorded" | "refused" | "untracked";
 
 /** The row of the seat's rounding residue: its price less one unit per session sold. */
-export const RESIDUE_ORDINAL = 0;
+const RESIDUE_ORDINAL = 0;
 
 /** The prefix of the one item a refund that went through after its session's room was taken leaves for a person. */
 export const SESSION_RETURN_OVER_PREFIX = "session-return-over:";
