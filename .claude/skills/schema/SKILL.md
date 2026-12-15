@@ -136,9 +136,10 @@ A new rule that would refuse a write the previous build makes (a trigger or
 constraint the old code does not satisfy) is a contract too: ship the code that
 satisfies it first, then the rule alone, applied only once that code is live on
 every host. The history gate reads such a trigger as an addition, so the author
-names the folder `_contract` to get the named-dispatch step. Here:
+names the folder `_contract` to get the named-dispatch step. Example:
 `expert_earnings_reversal_recorded` (each change to `refundedSharePaise` has its
-reversal row) shipped after the writer that records the rows.
+reversal row) is a `_contract` folder; the writer that records the rows must be
+live before it is applied.
 
 ## Where to start
 
