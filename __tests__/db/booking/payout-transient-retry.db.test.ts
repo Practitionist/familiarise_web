@@ -42,9 +42,14 @@ jest.mock("../../../lib/payments/payouts/razorpay-payouts", () => ({
 }));
 
 import { handleRazorpayPayoutWebhook } from "../../../app/api/webhooks/utils";
+import { readEarningsSchedule } from "../../../lib/data/consultant-earnings-schedule";
+import { buildConsultantEarningsPayload } from "../../../lib/data/consultant-earnings-analytics";
+import { deriveEarningsSchedule } from "../../../lib/dashboard/earnings-schedule";
+import { derivePayoutPresentation } from "../../../lib/dashboard/earnings-state";
 import {
   createPayoutBatchSlice,
   mintTransientRetries,
+  processPayoutById,
 } from "../../../lib/payments/payouts/payout-service";
 import { runProcessPayouts } from "../../../lib/payments/payouts/scheduled-runs";
 import { reverse } from "./harness-earning-reversal";
@@ -362,4 +367,87 @@ it("the database refuses a fourth attempt and a retry that names no payout", asy
       },
     }),
   ).rejects.toThrow(/expert_payout_attempt_chain/);
+});
+
+/** The schedule's line for the expert's earning, and the Payouts list's line for each payout, as the page derives them. */
+async function linesRead(expertProfileId: string) {
+  const now = new Date();
+  const rows = await readEarningsSchedule(expertProfileId, now);
+  const schedule = deriveEarningsSchedule(
+    { rows, livePayoutsEnabled: true },
+    {
+      now,
+      batchPayoutsCreatedAt: [],
+      payoutBlocked: false,
+      payoutsPaused: false,
+      perPayoutCapPaise: null,
+    },
+  ).groups.flatMap((g) => g.lines.map((l) => l.line));
+  const { payouts } = await buildConsultantEarningsPayload(expertProfileId);
+  const list = Object.fromEntries(
+    payouts.map((p) => [p.id, derivePayoutPresentation(p).line]),
+  );
+  return { schedule, list };
+}
+
+it("the schedule and the Payouts list say what is true before the retry, while it is sent, and after", async () => {
+  const { host, first } = await transientlyFailed();
+  const retrying =
+    "Your payout of ₹4,000 didn't go through because of a temporary problem with the bank transfer. We'll try again automatically in the next few hours. You don't need to do anything.";
+
+  // Waiting for the retry: both readers promise it.
+  let read = await linesRead(host.expertProfileId);
+  expect(read.schedule).toEqual([retrying]);
+  expect(read.list[first.id]).toBe(retrying);
+
+  // Minted, not yet sent: approved, and the failed row keeps only what stays true.
+  await failedAgo(first.id, 61);
+  await mintTransientRetries({ limit: 5 });
+  const second = (await successorOf(first.id))!;
+  read = await linesRead(host.expertProfileId);
+  expect(read.schedule).toEqual(["Approved and waiting to be sent."]);
+  expect(read.list[second.id]).toBe("Approved and waiting to be sent.");
+  expect(read.list[first.id]).toBe(
+    "Your payout of ₹4,000 didn't go through because of a temporary problem with the bank transfer.",
+  );
+
+  // Sent, with no status kept from RazorpayX's reply: never "Sent to your bank" for a retry.
+  createPayout.mockResolvedValueOnce({ id: `pout_${randomUUID()}` });
+  await processPayoutById(second.id);
+  expect(await payoutOf(second.id)).toMatchObject({
+    status: "PROCESSING",
+    gatewayStatus: null,
+  });
+  read = await linesRead(host.expertProfileId);
+  expect(read.schedule).toEqual(["Being sent to your bank."]);
+  expect(read.list[second.id]).toBe("Being sent to your bank.");
+
+  // RazorpayX reports processing: now it is sent.
+  await handleRazorpayPayoutWebhook("payout.processing", {
+    id: (await payoutOf(second.id)).providerPayoutId!,
+    status: "processing",
+  });
+  read = await linesRead(host.expertProfileId);
+  expect(read.schedule).toEqual(["Sent to your bank"]);
+});
+
+it("a bad-account failure reads its whole notice while the money waits, and its first sentence once a later payout takes it", async () => {
+  const { host, buyer, account } = await seedPayee();
+  await seedReadyEarning(host.expertProfileId, buyer.userId, SHARE);
+  const first = await mintApproved(host.expertProfileId);
+  await deliverFailure(await send(first.id, createPayout), {
+    code: "bank_account_closed",
+  });
+  expect((await linesRead(host.expertProfileId)).list[first.id]).toMatch(
+    /^Your bank couldn't accept your payout of ₹4,000 because the account details aren't valid \(the bank said: account closed\)\. The money is safe in your balance\./,
+  );
+
+  await prisma.payoutAccount.update({
+    where: { id: account.id },
+    data: { isVerified: true, nameCheck: "MATCHED" },
+  });
+  await mintApproved(host.expertProfileId);
+  expect((await linesRead(host.expertProfileId)).list[first.id]).toBe(
+    "Your bank couldn't accept your payout of ₹4,000 because the account details aren't valid (the bank said: account closed).",
+  );
 });

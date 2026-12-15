@@ -81,6 +81,8 @@ const payout = (status: Payout["status"]): Payout => ({
   gatewayStatus: null,
   isInstant: false,
   failureReason: null,
+  failureLine: null,
+  attempt: 1,
   mustPayByAt: null,
   createdAt: "2026-09-14T20:00:00Z",
 });
@@ -123,6 +125,7 @@ const data: EarningsResponse = {
   payoutsPaused: false,
   perPayoutCapPaise: null,
   nextBatchTakesPaise: null,
+  owedPaise: 0,
   livePayoutsEnabled: false,
 };
 
@@ -316,4 +319,21 @@ it("above the cap per payout each Available row names no day and points to the s
     "Goes into a weekly payout, or use Get paid now. When you get paid shows the day.",
   );
   expect(rows).not.toContain("Goes into the weekly payout on");
+});
+
+it("an expert who owes money reads one line saying how much and how it is taken; one who owes nothing reads none", () => {
+  const owing = render(
+    <EarningsSummary
+      consultantId="c_1"
+      data={{ ...data, owedPaise: 1_045_000 }}
+      now={NOW}
+      stats={null}
+    />,
+  );
+  expect(owing).toContain(
+    "You owe ₹10,450 from a session that was refunded after you were paid. We take it from your next payouts, and each payout still sends you at least ₹250.",
+  );
+  expect(
+    render(<EarningsSummary consultantId="c_1" data={data} now={NOW} stats={null} />),
+  ).not.toContain("You owe");
 });
