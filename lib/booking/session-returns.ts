@@ -36,6 +36,7 @@ type SeatUnits = {
   residuePaise: number;
 };
 
+/** A session's row as a write reads it; `capPaise` is the lower of its cap and its unit, what it may hold now. */
 type LedgerRow = {
   id: string;
   paymentId: string;
@@ -159,9 +160,9 @@ const unitOf = (units: SeatUnits, ordinal: number) =>
 
 /**
  * Brings every row of these payments to their units now. A session that already got back more than a lowered unit
- * keeps what it got as its unit and cap, so nothing more of it is returnable and no other session's door is refused;
- * a closed one keeps its cap, never raised, and never below what it got back. Changes no returned total, so it
- * writes no entry.
+ * keeps what it got as its unit, so nothing more of it is returnable and no other session's door is refused. An open
+ * row's cap follows its unit; a closed row keeps the cap its release set, and a lowered unit limits it only while
+ * lowered. Changes no returned total, so it writes no entry.
  */
 async function rebaseTx(tx: Tx, all: readonly SeatUnits[]): Promise<void> {
   if (all.length === 0) return;
@@ -176,8 +177,7 @@ async function rebaseTx(tx: Tx, all: readonly SeatUnits[]): Promise<void> {
     ), next AS (
       SELECT id,
         GREATEST(base, "returnedPaise") AS unit,
-        CASE WHEN "closedAt" IS NULL THEN GREATEST(base, "returnedPaise")
-             ELSE GREATEST(LEAST("capPaise", base), "returnedPaise") END AS cap
+        CASE WHEN "closedAt" IS NULL THEN GREATEST(base, "returnedPaise") ELSE "capPaise" END AS cap
       FROM target
     )
     UPDATE "SessionReturn" AS s
@@ -209,7 +209,7 @@ async function rowsTx(
       returnedPaise: bigint;
     }[]
   >`
-    SELECT s.id, s."paymentId", s."ordinal", s."capPaise", s."returnedPaise"
+    SELECT s.id, s."paymentId", s."ordinal", LEAST(s."capPaise", s."unitPaise") AS "capPaise", s."returnedPaise"
     FROM "SessionReturn" s
     JOIN (SELECT DISTINCT * FROM unnest(${pids}::uuid[], ${ordinals}::int[]) AS u(pid, ord)) v
       ON s."paymentId" = v.pid AND s."ordinal" = v.ord
@@ -248,13 +248,13 @@ async function addTx(
             "closedAt" = COALESCE(s."closedAt", now()),
             "updatedAt" = now()
         FROM unnest(${ids}::uuid[], ${paise}::bigint[]) AS v(id, part)
-        WHERE s.id = v.id AND s."returnedPaise" + v.part <= s."capPaise"
+        WHERE s.id = v.id AND s."returnedPaise" + v.part <= LEAST(s."capPaise", s."unitPaise")
         RETURNING s.id, s."returnedPaise"`
     : await tx.$queryRaw<{ id: string; returnedPaise: bigint }[]>`
         UPDATE "SessionReturn" AS s
         SET "returnedPaise" = s."returnedPaise" + v.part, "updatedAt" = now()
         FROM unnest(${ids}::uuid[], ${paise}::bigint[]) AS v(id, part)
-        WHERE s.id = v.id AND s."returnedPaise" + v.part <= s."capPaise"
+        WHERE s.id = v.id AND s."returnedPaise" + v.part <= LEAST(s."capPaise", s."unitPaise")
         RETURNING s.id, s."returnedPaise"`;
   if (moved.length !== parts.length) return false;
   const totals = new Map(moved.map((m) => [m.id, Number(m.returnedPaise)]));
@@ -364,7 +364,7 @@ async function sessionRowTx(
     INSERT INTO "SessionReturn" ("id", "paymentId", "appointmentId", "ordinal", "unitPaise", "capPaise", "updatedAt")
     VALUES (uuidv7(), ${units.paymentId}::uuid, ${units.appointmentId}::uuid, ${ordinal}, ${unit}::bigint, ${unit}::bigint, now())
     ON CONFLICT ("paymentId", "ordinal") DO UPDATE SET "updatedAt" = "SessionReturn"."updatedAt"
-    RETURNING id, "capPaise", "returnedPaise",
+    RETURNING id, LEAST("capPaise", "unitPaise") AS "capPaise", "returnedPaise",
       (SELECT SUM(e."deltaPaise") FROM "SessionReturnEntry" e
         WHERE e."sessionReturnId" = "SessionReturn".id AND e."sourceKey" = ${keyBase(sourceKey)}) AS held`;
   return {
@@ -736,7 +736,7 @@ export async function retakeSessionReturnsTx(
   if (units) await rebaseTx(tx, [units]);
   const now = await tx.$queryRaw<
     { id: string; ordinal: number; capPaise: bigint; returnedPaise: bigint }[]
-  >`SELECT id, "ordinal", "capPaise", "returnedPaise" FROM "SessionReturn" WHERE id = ANY(${owed.map((r) => r.id)}::uuid[])`;
+  >`SELECT id, "ordinal", LEAST("capPaise", "unitPaise") AS "capPaise", "returnedPaise" FROM "SessionReturn" WHERE id = ANY(${owed.map((r) => r.id)}::uuid[])`;
   const parts: { row: LedgerRow; paise: number }[] = [];
   const sourceKeys: string[] = [];
   let overPaise = 0;

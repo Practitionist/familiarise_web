@@ -384,6 +384,44 @@ describe("units follow the payment's amount", () => {
     );
   });
 
+  it("a closed session given back its ₹1,000 keeps its cap across a carve: ₹800 while carved, ₹1,000 once restored", async () => {
+    const { paymentId, occ } = await cardSeat(3 * UNIT, 3);
+    const refundId = await inTx(async (tx) => {
+      const r = await refundRow(tx, paymentId, UNIT);
+      await recordSessionReturnTx(tx, {
+        paymentId,
+        occurrenceId: occ(2),
+        paise: UNIT,
+        kind: "REFUND",
+        sourceKey: `occ:${occ(2)}:pay:${paymentId}`,
+        refundId: r.id,
+      });
+      return r.id;
+    });
+    // The leave closes sessions 2 and 3; session 2's refund then fails and gives back its ₹1,000.
+    await inTx((tx) =>
+      closeSeatSessionsTx(tx, {
+        paymentId,
+        ordinals: [2, 3],
+        paise: UNIT,
+        sourceKey: `seat-leave:x:pay:${paymentId}`,
+      }),
+    );
+    await inTx((tx) => giveBackSessionReturnsTx(tx, refundId));
+
+    await setAmount(paymentId, 240_000);
+    expect(await refundSession(paymentId, occ(1), 10_000, "occ:one")).toBe(
+      "recorded",
+    );
+    expect(await refundSession(paymentId, occ(2), UNIT, "occ:big")).toBe(
+      "refused",
+    );
+    await setAmount(paymentId, 3 * UNIT);
+    expect(await refundSession(paymentId, occ(2), UNIT, "occ:retry")).toBe(
+      "recorded",
+    );
+  });
+
   it("a credit note lowers ₹3,000 to ₹1,500: session 2's room falls to ₹500", async () => {
     const { paymentId, occ } = await cardSeat(3 * UNIT, 3);
     expect(await refundSession(paymentId, occ(3), 10_000)).toBe("recorded");

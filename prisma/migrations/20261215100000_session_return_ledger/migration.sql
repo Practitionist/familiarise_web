@@ -24,8 +24,9 @@ CREATE TABLE "SessionReturn" (
     CONSTRAINT "SessionReturn_appointmentId_fkey" FOREIGN KEY ("appointmentId") REFERENCES "Appointment"("id") ON DELETE RESTRICT ON UPDATE CASCADE,
     -- Session numbers start at 1; 0 is the seat's rounding residue.
     CONSTRAINT "session_return_ordinal" CHECK ("ordinal" >= 0),
-    -- A session never gets back more than its cap, nor its cap more than its unit.
-    CONSTRAINT "session_return_within_cap" CHECK (0 <= "returnedPaise" AND "returnedPaise" <= "capPaise" AND "capPaise" <= "unitPaise"),
+    -- What a session got back stays within its cap and its unit as they stand: a lowered unit limits it without
+    -- touching the cap a release set.
+    CONSTRAINT "session_return_within_cap" CHECK (0 <= "returnedPaise" AND "returnedPaise" <= "capPaise" AND "returnedPaise" <= "unitPaise"),
     -- Only a seat release lowers the cap below the unit.
     CONSTRAINT "session_return_open_cap" CHECK ("closedAt" IS NOT NULL OR "capPaise" = "unitPaise")
 );

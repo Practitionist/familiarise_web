@@ -6599,7 +6599,7 @@ model SessionReturn {
   appointmentId String    @db.Uuid
   ordinal       Int
   unitPaise     BigInt
-  /// The most this session may get back: the unit, or what a seat release left it.
+  /// The most this session may get back: the unit, or what a seat release left it; a lowered unit limits it while lowered.
   capPaise      BigInt
   /// What it got back or is owed, net of refunds that failed.
   returnedPaise BigInt    @default(0)
