@@ -60,6 +60,7 @@ export default async function TrialCheckoutPage({
   const [session, trial] = await Promise.all([
     getSession(),
     prisma.trial.findUnique({
+      relationLoadStrategy: "join",
       where: { id: trialId },
       select: {
         id: true,

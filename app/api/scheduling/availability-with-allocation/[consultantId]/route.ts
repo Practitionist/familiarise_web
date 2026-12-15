@@ -564,6 +564,7 @@ export async function GET(
     const readEvent = async (): Promise<EventLookup> => {
       if (webinarId && prisma.webinar?.findFirst) {
         const w = await prisma.webinar.findFirst({
+          relationLoadStrategy: "join",
           where: {
             id: webinarId,
             webinarPlan: { expertProfileId: consultantId },
@@ -582,6 +583,7 @@ export async function GET(
       }
       if (classId && prisma.class?.findFirst) {
         const c = await prisma.class.findFirst({
+          relationLoadStrategy: "join",
           where: {
             id: classId,
             classPlan: { expertProfileId: consultantId },
@@ -833,6 +835,7 @@ export async function GET(
       : null;
     const consulteeOccupancy = consulteeUserId
       ? prisma.appointment.findMany({
+          relationLoadStrategy: "join",
           where: {
             AND: [
               buildConsultantOccupancyWhere(
@@ -854,6 +857,7 @@ export async function GET(
     const coHostOccupancy =
       coHostProfiles.length > 0
         ? prisma.appointment.findMany({
+            relationLoadStrategy: "join",
             where: {
               AND: [
                 {
@@ -879,6 +883,7 @@ export async function GET(
     if (includeAppointmentDetails) {
       const [fetched] = await Promise.all([
         prisma.appointment.findMany({
+          relationLoadStrategy: "join",
           where: occupiedAppointmentWhere,
           include: {
             occurrences: { where: windowOccurrencesWhere },
@@ -923,6 +928,7 @@ export async function GET(
     } else {
       const [appointments] = await Promise.all([
         prisma.appointment.findMany({
+          relationLoadStrategy: "join",
           where: occupiedAppointmentWhere,
           // Same tombstone + window exclusion as the detail branch above.
           include: {

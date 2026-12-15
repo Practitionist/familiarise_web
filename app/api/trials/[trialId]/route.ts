@@ -106,6 +106,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
 
   try {
     const trial = await prisma.trial.findUnique({
+      relationLoadStrategy: "join",
       where: {
         id: trialId,
         ...(isPrivileged(session.user.role)

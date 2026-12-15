@@ -79,6 +79,7 @@ export async function GET(
     const malformedId = refuseMalformedEventId(consultationId);
     if (malformedId) return malformedId;
     const consultationData = await prisma.consultation.findUniqueOrThrow({
+      relationLoadStrategy: "join",
       where: { id: consultationId },
       include: {
         consultationPlan: {

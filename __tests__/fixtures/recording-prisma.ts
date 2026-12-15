@@ -35,7 +35,26 @@ const model = (name: string) =>
 
 export const recordingPrismaModule = {
   __esModule: true,
-  default: new Proxy({}, { get: (_target, name: string) => model(name) }),
+  default: new Proxy(
+    {},
+    {
+      get: (_target, name: string) => {
+        // Raw queries are tagged templates the marker/conditional-GET reads
+        // use; answer an empty result set unless a row is seeded.
+        if (typeof name === "string" && name.startsWith("$")) {
+          return async (...args: unknown[]) => {
+            calls.push({
+              model: name,
+              method: name,
+              args: (args[0] ?? {}) as Record<string, unknown>,
+            });
+            return rows[name] ?? [];
+          };
+        }
+        return model(name);
+      },
+    },
+  ),
 };
 
 /** Clears the recorded calls and the seeded answers. */
