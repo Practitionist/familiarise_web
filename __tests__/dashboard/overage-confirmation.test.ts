@@ -13,7 +13,6 @@ import {
   storeMarkers,
   upsertMarker,
   verifyOutcome,
-  withoutMarker,
 } from "@/lib/dashboard/overage-confirmation";
 
 const KEY = "familiarise.overageSubmittedPayments";
@@ -36,7 +35,7 @@ describe("marker store", () => {
       marker("a", NOW + 5),
     ]);
 
-    storeMarkers(withoutMarker(withoutMarker(replaced, "a"), "b"));
+    storeMarkers([]);
     expect(localStorage.getItem(KEY)).toBeNull();
   });
 

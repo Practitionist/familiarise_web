@@ -141,6 +141,21 @@ describe("a submitted payment", () => {
     await waitFor(() => expect(localStorage.getItem(KEY)).toBeNull());
   });
 
+  it("keeps Pay hidden when verify answers SUCCEEDED but the charge is still listed", async () => {
+    seedMarker(Date.now() - 1000);
+    listRoute = () => reply(200, { charges: [charge()] });
+    verifyRoute = () => reply(200, { status: "SUCCEEDED" });
+    renderPage();
+
+    await screen.findByText("Payment submitted — confirming");
+    fireEvent.click(screen.getByRole("button", { name: /recheck/i }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /recheck/i })).toBeEnabled(),
+    );
+    expect(screen.queryByRole("button", { name: "Pay" })).toBeNull();
+    expect(localStorage.getItem(KEY)).not.toBeNull();
+  });
+
   it("brings Pay back when the server lists the charge FAILED", async () => {
     seedMarker(Date.now() - 1000);
     listRoute = () => reply(200, { charges: [charge("FAILED")] });

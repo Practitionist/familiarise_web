@@ -54,13 +54,6 @@ export function upsertMarker(
   return [...markers.filter((m) => m.chargeId !== marker.chargeId), marker];
 }
 
-export function withoutMarker(
-  markers: readonly OverageMarker[],
-  chargeId: string,
-): OverageMarker[] {
-  return markers.filter((m) => m.chargeId !== chargeId);
-}
-
 /** Best-effort write; an empty list removes the key. */
 export function storeMarkers(markers: readonly OverageMarker[]): void {
   const store = storage();

@@ -18,7 +18,6 @@ import {
   storeMarkers,
   upsertMarker,
   verifyOutcome,
-  withoutMarker,
   type ChargeView,
   type OverageMarker,
   type VerifyOutcome,
@@ -124,24 +123,21 @@ const PENDING_COPY: Record<
 function PendingConfirmation({
   marker,
   now,
-  onSettled,
 }: Readonly<{
   marker: OverageMarker;
   now: number;
-  onSettled: (chargeId: string) => void;
 }>) {
   const queryClient = useQueryClient();
   const [autoDone, setAutoDone] = useState(false);
   const [checking, setChecking] = useState(false);
-  const { chargeId, orderId, submittedAt } = marker;
+  const { orderId, submittedAt } = marker;
 
-  // Refetch before clearing, so a settled charge leaves the list as its marker goes.
+  // A SUCCEEDED Payment can still leave the charge listed, so only the list read clears the marker.
   const check = useCallback(async (): Promise<number | null> => {
     const outcome = await verifyOrder(orderId);
     await queryClient.invalidateQueries({ queryKey: CHARGES_KEY });
-    if (outcome.kind === "succeeded") onSettled(chargeId);
     return outcome.kind === "wait" ? outcome.retryAfterMs : null;
-  }, [orderId, chargeId, onSettled, queryClient]);
+  }, [orderId, queryClient]);
 
   useEffect(() => {
     let cancelled = false;
@@ -266,11 +262,6 @@ export default function OveragePage() {
     );
   }, [data, markers]);
 
-  const onVerified = useCallback((chargeId: string) => {
-    setMarkers((prev) => (prev ? withoutMarker(prev, chargeId) : prev));
-    setNotice({ kind: "confirmed", text: CONFIRMED_TEXT });
-  }, []);
-
   // Stored at once, so a reload or a closed tab still hides Pay.
   const recordSubmitted = useCallback(
     (marker: OverageMarker) => {
@@ -325,6 +316,8 @@ export default function OveragePage() {
               });
               resolve();
             },
+            // Closing the sheet unpaid frees the Pay buttons again.
+            onDismiss: () => resolve(),
             theme: { color: "#2563EB" },
           }),
         );
@@ -466,13 +459,7 @@ export default function OveragePage() {
                       </Button>
                     )}
                   </div>
-                  {marker && (
-                    <PendingConfirmation
-                      marker={marker}
-                      now={now}
-                      onSettled={onVerified}
-                    />
-                  )}
+                  {marker && <PendingConfirmation marker={marker} now={now} />}
                 </CardContent>
               </Card>
             );
