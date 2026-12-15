@@ -241,6 +241,28 @@ export default [
     },
   },
 
+  // The class session return ledger has one writer, so its once-only rule has one implementation.
+  {
+    files: ["{lib,app,scripts,jobs,utils,actions}/**/*.ts"],
+    ignores: ["lib/booking/session-returns.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "MemberExpression[object.name=/^(tx|db|prisma|client)$/][property.name=/^sessionReturn(Entry)?$/]",
+          message:
+            "Only lib/booking/session-returns.ts writes or reads the session return ledger. Return a class session through a refund rail with its sessionReturn scope, a session-keyed owed marker, or a seat release.",
+        },
+        {
+          selector: 'TemplateElement[value.raw=/"SessionReturn/]',
+          message:
+            "Only lib/booking/session-returns.ts writes or reads the session return ledger in SQL.",
+        },
+      ],
+    },
+  },
+
   // URL writes go through replaceUrl()/pushUrl() in lib/navigation/history:
   // Next 15 skips its router sync for history state carrying `__NA`, so
   // passing `window.history.state` moves the address bar but never

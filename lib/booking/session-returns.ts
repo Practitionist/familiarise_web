@@ -230,7 +230,11 @@ async function rowsTx(
 async function addTx(
   tx: Tx,
   parts: readonly { row: LedgerRow; paise: number }[],
-  entry: { kind: EntryKind; sourceKeys: readonly string[]; refundIds: readonly (string | null)[] },
+  entry: {
+    kind: EntryKind;
+    sourceKeys: readonly string[];
+    refundIds: readonly (string | null)[];
+  },
   close: boolean,
 ): Promise<boolean> {
   if (parts.length === 0) return true;
@@ -413,8 +417,11 @@ export async function closeSeatSessionsManyTx(
     WHERE e."kind" = 'SEAT_CLOSE'
       AND s."paymentId" = ANY(${tracked.map((c) => c.paymentId)}::uuid[])
       AND e."sourceKey" = ANY(${tracked.map((c) => keyBase(c.sourceKey))}::text[])`;
-  const pending: { close: SessionClose; units: SeatUnits; ordinals: number[] }[] =
-    [];
+  const pending: {
+    close: SessionClose;
+    units: SeatUnits;
+    ordinals: number[];
+  }[] = [];
   for (const close of tracked) {
     const seat = units.get(close.paymentId) as SeatUnits;
     const recorded = done.some(
@@ -468,7 +475,14 @@ export async function closeSeatSessionsManyTx(
     }
     outcomes.set(close.paymentId, "recorded");
   }
-  if (!(await addTx(tx, parts, { kind: "SEAT_CLOSE", sourceKeys, refundIds }, true))) {
+  if (
+    !(await addTx(
+      tx,
+      parts,
+      { kind: "SEAT_CLOSE", sourceKeys, refundIds },
+      true,
+    ))
+  ) {
     throw new Error("A session return row changed under its payment's lock");
   }
   return outcomes;
