@@ -290,22 +290,98 @@ async function appendTx(tx: Tx, entries: readonly Entry[]): Promise<void> {
       AS v(rid, kind, delta, total, skey, refund)`;
 }
 
-/** What the entries under `sourceKey` still hold on one row: above zero, that obligation is recorded. */
-async function heldUnderKeyTx(
+/** The session an occurrence carries and the units of the class seat the payment funds, in one statement; null when untracked. */
+async function sessionUnitsTx(
   tx: Tx,
-  rowId: string,
+  paymentId: string,
+  occurrenceId: string,
+): Promise<{ ordinal: number; units: SeatUnits } | null> {
+  const [row] = await tx.$queryRaw<
+    {
+      ordinal: number;
+      occurrenceAppointmentId: string;
+      classId: string | null;
+      paymentAppointmentId: string | null;
+      amountPaise: bigint;
+      paymentIntent: string;
+      sessionsSold: number[] | null;
+      creditPaise: bigint | null;
+    }[]
+  >`
+    SELECT o."ordinal", o."appointmentId" AS "occurrenceAppointmentId", a."classId",
+      p."appointmentId" AS "paymentAppointmentId", p."amountPaise", p."paymentIntent",
+      COALESCE(
+        (SELECT ap."sessionsSold" FROM "AppointmentParticipant" ap
+          WHERE ap."appointmentId" = p."appointmentId" AND ap."role" = 'LEARNER' AND ap."paymentId" = p.id LIMIT 1),
+        (SELECT ap."sessionsSold" FROM "AppointmentParticipant" ap
+          WHERE ap."appointmentId" = p."appointmentId" AND ap."role" = 'LEARNER' AND ap."paymentId" IS NULL
+            AND ap."userId" = p."userId" LIMIT 1)) AS "sessionsSold",
+      (SELECT SUM(u."originalAmountPaise") FROM "ReferralCreditUsage" u WHERE u."paymentId" = p.id) AS "creditPaise"
+    FROM "AppointmentOccurrence" o
+    JOIN "Appointment" a ON a.id = o."appointmentId"
+    JOIN "Payment" p ON p.id = ${paymentId}::uuid
+    WHERE o.id = ${occurrenceId}::uuid`;
+  if (!row?.classId) return null;
+  const sold = [...new Set(row.sessionsSold ?? [])];
+  if (!row.paymentAppointmentId || sold.length === 0) return null;
+  if (row.paymentAppointmentId !== row.occurrenceAppointmentId) {
+    throw new Error(
+      `Occurrence ${occurrenceId} is not on payment ${paymentId}'s class`,
+    );
+  }
+  const valuePaise = isFreeCreditIntent(row.paymentIntent)
+    ? Number(row.creditPaise ?? 0)
+    : Number(row.amountPaise);
+  const unitPaise = Math.floor(valuePaise / sold.length);
+  return {
+    ordinal: row.ordinal,
+    units: {
+      paymentId,
+      appointmentId: row.paymentAppointmentId,
+      sold,
+      unitPaise,
+      residuePaise: valuePaise - unitPaise * sold.length,
+    },
+  };
+}
+
+/** One session's row, created at its unit when absent, with what the entries under `sourceKey` hold on it, in one statement. */
+async function sessionRowTx(
+  tx: Tx,
+  units: SeatUnits,
+  ordinal: number,
   sourceKey: string,
-): Promise<number> {
-  const [row] = await tx.$queryRaw<{ net: bigint | null }[]>`
-    SELECT SUM("deltaPaise") AS net FROM "SessionReturnEntry"
-    WHERE "sessionReturnId" = ${rowId}::uuid AND "sourceKey" = ${keyBase(sourceKey)}`;
-  return Number(row?.net ?? 0);
+): Promise<LedgerRow & { heldUnderKeyPaise: number }> {
+  const unit = unitOf(units, ordinal);
+  const [row] = await tx.$queryRaw<
+    {
+      id: string;
+      capPaise: bigint;
+      returnedPaise: bigint;
+      held: bigint | null;
+    }[]
+  >`
+    INSERT INTO "SessionReturn" ("id", "paymentId", "appointmentId", "ordinal", "unitPaise", "capPaise", "updatedAt")
+    VALUES (uuidv7(), ${units.paymentId}::uuid, ${units.appointmentId}::uuid, ${ordinal}, ${unit}::bigint, ${unit}::bigint, now())
+    ON CONFLICT ("paymentId", "ordinal") DO UPDATE SET "updatedAt" = "SessionReturn"."updatedAt"
+    RETURNING id, "capPaise", "returnedPaise",
+      (SELECT SUM(e."deltaPaise") FROM "SessionReturnEntry" e
+        WHERE e."sessionReturnId" = "SessionReturn".id AND e."sourceKey" = ${keyBase(sourceKey)}) AS held`;
+  return {
+    id: row.id,
+    paymentId: units.paymentId,
+    ordinal,
+    capPaise: Number(row.capPaise),
+    returnedPaise: Number(row.returnedPaise),
+    heldUnderKeyPaise: Number(row.held ?? 0),
+  };
 }
 
 /**
  * Records `paise` returned or owed for the class session an occurrence carries, on the seat the payment funds.
  * An obligation already recorded under the same key (a marker's drive, a retry) adds nothing. Refused when the
- * session has less room left than `paise`, or the seat was never sold that session.
+ * session has less room left than `paise`, or the seat was never sold that session. `paymentLocked`: the caller
+ * already holds the payment row.
  */
 export async function recordSessionReturnTx(
   tx: Tx,
@@ -316,33 +392,17 @@ export async function recordSessionReturnTx(
     kind: "REFUND" | "OWED_MARKER";
     sourceKey: string;
     refundId?: string;
+    paymentLocked?: true;
   },
 ): Promise<SessionReturnOutcome> {
-  await lockPaymentsTx(tx, [args.paymentId]);
-  const occurrence = await tx.appointmentOccurrence.findUnique({
-    where: { id: args.occurrenceId },
-    relationLoadStrategy: "join",
-    select: {
-      appointmentId: true,
-      ordinal: true,
-      appointment: { select: { classId: true } },
-    },
-  });
-  if (!occurrence?.appointment.classId) return "untracked";
-  const units = (await seatUnitsTx(tx, [args.paymentId])).get(args.paymentId);
-  if (!units) return "untracked";
-  if (units.appointmentId !== occurrence.appointmentId) {
-    throw new Error(
-      `Occurrence ${args.occurrenceId} is not on payment ${args.paymentId}'s class`,
-    );
-  }
-  if (!units.sold.includes(occurrence.ordinal)) return "refused";
+  if (!args.paymentLocked) await lockPaymentsTx(tx, [args.paymentId]);
+  const session = await sessionUnitsTx(tx, args.paymentId, args.occurrenceId);
+  if (!session) return "untracked";
+  const { units, ordinal } = session;
+  if (!units.sold.includes(ordinal)) return "refused";
   await rebaseTx(tx, [units]);
-  const [row] = await rowsTx(tx, [{ units, ordinal: occurrence.ordinal }]);
-  if ((await heldUnderKeyTx(tx, row.id, args.sourceKey)) > 0) {
-    return "recorded";
-  }
-  if (args.paise <= 0) return "recorded";
+  const row = await sessionRowTx(tx, units, ordinal, args.sourceKey);
+  if (row.heldUnderKeyPaise > 0 || args.paise <= 0) return "recorded";
   const added = await addTx(
     tx,
     [{ row, paise: args.paise }],

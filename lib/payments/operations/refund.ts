@@ -497,6 +497,8 @@ export async function recordRefundSessionTx(
     kind: "REFUND",
     sourceKey: input.dedupeKey ?? `refund:${refund.id}`,
     refundId: refund.id,
+    // The rail locked the payment row as its transaction's first statement.
+    paymentLocked: true,
   });
   if (outcome === "refused") {
     const err = new RefundValidationError(

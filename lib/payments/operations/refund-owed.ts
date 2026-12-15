@@ -802,6 +802,8 @@ async function recordMarkerSessionTx(
     paise: marker.amountPaise,
     kind: "OWED_MARKER",
     sourceKey: marker.key,
+    // stampRefundOwed locked the payment row before its session check.
+    paymentLocked: true,
   });
   if (outcome === "refused") {
     throw new RefundValidationError(
