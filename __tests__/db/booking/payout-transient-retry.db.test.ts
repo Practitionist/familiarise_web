@@ -45,6 +45,7 @@ import {
   seedReadyEarning,
   send,
   sentPayout,
+  seedVerifiedAccount,
 } from "./harness-payout-failures";
 import { payoutDoublesForSuite, razorpayX } from "./harness-payout-mocks";
 
@@ -462,4 +463,30 @@ it("fifty older failures that cannot be retried do not hide a newer one that can
   await mintTransientRetries({ limit: 5 });
 
   expect(await successorOf(first.id)).toMatchObject({ attempt: 2 });
+});
+
+it("a transient failure promises no retry once the expert's default account is another, nor the weekly payout while the expert is paused", async () => {
+  const moved = await sentPayout(SHARE, createPayout);
+  await seedVerifiedAccount(moved.host.expertProfileId);
+  await deliverFailure(moved.providerPayoutId, { code: "gateway_timeout" });
+  expect(await bellMessageFor(moved.payout.id)).toEqual([
+    "Your payout of ₹4,000 didn't go through because of a temporary problem with the bank transfer.",
+  ]);
+
+  const { host, first } = await transientlyFailed();
+  await failedAgo(first.id, 61);
+  await runProcessPayouts({ limit: 500 });
+  const second = (await successorOf(first.id))!;
+  await deliverFailure(second.providerPayoutId!, { code: "gateway_timeout" });
+  await failedAgo(second.id, 6 * 60 + 1);
+  await runProcessPayouts({ limit: 500 });
+  const third = (await successorOf(second.id))!;
+  await prisma.expertProfile.update({
+    where: { id: host.expertProfileId },
+    data: { payoutsPausedAt: new Date() },
+  });
+  await deliverFailure(third.providerPayoutId!, { code: "gateway_timeout" });
+  expect(await bellMessageFor(third.id)).toEqual([
+    "We tried three times to send your payout of ₹4,000 and the transfer didn't go through.",
+  ]);
 });

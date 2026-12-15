@@ -104,7 +104,7 @@ export interface FailedPayoutFacts {
   retried: boolean;
   /** Earnings it released are still in the balance, unclaimed by any payout. */
   moneyWaiting: boolean;
-  /** A retry can still be minted: the account is the verified default out of any hold, and no stop switch or pause holds payouts. */
+  /** A retry, or the weekly payout, can still pay it: the account is the verified default out of any hold, and no stop switch or pause holds payouts. */
   retryPossible: boolean;
 }
 
@@ -123,8 +123,9 @@ export function payoutFailureLine(f: FailedPayoutFacts): string | null {
     return line("BAD_ACCOUNT", f.moneyWaiting);
   if (f.failureClass !== "TRANSIENT" || f.completedBeforeReturn) return null;
   if (f.retried) return line("RETRYING", false);
+  // The weekly payout is promised only while one could pay the money, as a retry is.
   if (f.attempt >= MAX_PAYOUT_ATTEMPTS) {
-    return line("RETRIES_EXHAUSTED", f.moneyWaiting);
+    return line("RETRIES_EXHAUSTED", f.moneyWaiting && f.retryPossible);
   }
   return line("RETRYING", f.moneyWaiting && f.retryPossible);
 }

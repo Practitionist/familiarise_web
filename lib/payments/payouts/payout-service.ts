@@ -3833,8 +3833,9 @@ function failureNoticeKind(
 }
 
 /**
- * The approved sentence for a failure. While the stop switch or the expert's pause holds every payout no
- * retry is coming, so a transient failure's notice then carries only its first sentence.
+ * The approved sentence for a failure. A transient failure promises a retry, or after the third the weekly
+ * payout; when the stop switch or the expert's pause holds every payout, or the account it went to is no
+ * longer the verified default out of any hold, that promise cannot be kept, so only its first sentence is sent.
  */
 async function failureNoticeMessage(
   tx: Tx,
@@ -3843,16 +3844,42 @@ async function failureNoticeMessage(
     attempt: number;
     amountPaise: number;
     expertProfileId: string;
+    payoutAccountId: string | null;
   },
 ): Promise<string> {
   const kind = failureNoticeKind(input.failure, input.attempt);
   if (
-    kind === "RETRYING" &&
-    (await consultantSendHeld(tx, input.expertProfileId))
+    (kind === "RETRYING" || kind === "RETRIES_EXHAUSTED") &&
+    !(await promiseCanBeKept(tx, input))
   ) {
     return payoutFailureFirstSentence(kind, input.amountPaise);
   }
   return payoutFailureMessage(kind, input.amountPaise, input.failure.code);
+}
+
+/** Payouts are running for the expert, and the payout's account is still their verified default out of any hold. */
+async function promiseCanBeKept(
+  tx: Tx,
+  input: { expertProfileId: string; payoutAccountId: string | null },
+): Promise<boolean> {
+  if (await consultantSendHeld(tx, input.expertProfileId)) return false;
+  const account = input.payoutAccountId
+    ? await tx.payoutAccount.findUnique({
+        where: { id: input.payoutAccountId },
+        select: {
+          isDefault: true,
+          isVerified: true,
+          payoutsFrozenAt: true,
+          payoutsAllowedFromAt: true,
+        },
+      })
+    : null;
+  return (
+    !!account &&
+    account.isDefault &&
+    account.isVerified &&
+    payoutAccountHold(account) === null
+  );
 }
 
 /**
@@ -4293,6 +4320,7 @@ export async function handlePayoutWebhook(
               attempt: matched.attempt,
               amountPaise: Number(matched.amountPaise),
               expertProfileId: matched.expertProfileId,
+              payoutAccountId: matched.payoutAccountId,
             }),
           });
         }
@@ -4559,6 +4587,7 @@ export async function markConsultantPayoutReversed(
               attempt: payout.attempt,
               amountPaise: Number(payout.amountPaise),
               expertProfileId: payout.expertProfileId,
+              payoutAccountId: payout.payoutAccountId,
             }),
           });
           console.log(
