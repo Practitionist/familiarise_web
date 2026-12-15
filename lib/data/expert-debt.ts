@@ -1,6 +1,6 @@
 /**
  * What an expert owes the platform and how it came about, read from the journals on their
- * EXPERT_RECEIVABLE account in one statement. The debt is the account's balance, never stored.
+ * EXPERT_RECEIVABLE account in one joined statement. The debt is the account's balance, never stored.
  */
 import type { PrismaLike } from "@/lib/prisma";
 import { ledgerAccountId } from "@/lib/payments/ledger/post";
@@ -47,6 +47,7 @@ export async function readExpertDebt(
       createdAt: true,
       transaction: { select: { idempotencyKey: true, payoutId: true } },
     },
+    relationLoadStrategy: "join",
   });
   let balance = 0;
   const lines = entries.map((e): ExpertDebtLine => {
