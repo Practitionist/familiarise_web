@@ -159,6 +159,30 @@ it.each([
   },
 );
 
+it("the payout page dates the sent step by RazorpayX's report, which a status read stores without touching updatedAt", async () => {
+  const { expertProfileId, payoutId } = await seedProcessingPayout(true, null);
+  const sentMonday = new Date(Date.now() - 2 * 24 * 60 * 60_000);
+  await prisma.$executeRaw`UPDATE "ExpertPayout" SET "updatedAt" = ${sentMonday} WHERE "id" = ${payoutId}::uuid`;
+  await recordGatewayPayoutStatus(
+    prisma,
+    { rail: "expert", id: payoutId },
+    "processing",
+  );
+  const row = await prisma.expertPayout.findUniqueOrThrow({
+    where: { id: payoutId },
+    select: { gatewayStatusAt: true, updatedAt: true },
+  });
+  expect(row.updatedAt).toEqual(sentMonday);
+  const detail = await readConsultantPayoutDetail({
+    payoutId,
+    expertProfileId,
+  });
+  expect(detail?.timeline.at(-1)).toEqual({
+    label: "Sent to your bank",
+    at: row.gatewayStatusAt,
+  });
+});
+
 it("the earnings read gains no statement for RazorpayX's status, below and above the cap per payout", async () => {
   const { host, expertProfileId } = await seedProcessingPayout(true, "QUEUED");
   const read = () =>

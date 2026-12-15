@@ -99,6 +99,7 @@ export async function readConsultantPayoutDetail(args: {
       gatewayUtr: true,
       providerPayoutId: true,
       gatewayStatus: true,
+      gatewayStatusAt: true,
       failureReason: true,
       createdAt: true,
       approvedAt: true,
@@ -150,10 +151,15 @@ export async function readConsultantPayoutDetail(args: {
     timeline.push({ label: "Approved", at: payout.approvedAt });
   }
   const final = stage ? PROCESSING_STEP[stage] : FINAL_STEP[payout.status];
+  // RazorpayX's report dates "sent"; a status read stores it without touching updatedAt.
+  const reportedSent = stage === "PROCESSING" && payout.gatewayStatus !== null;
   if (final) {
     timeline.push({
       label: final,
-      at: payout.processedAt ?? payout.updatedAt,
+      at:
+        payout.processedAt ??
+        (reportedSent ? payout.gatewayStatusAt : null) ??
+        payout.updatedAt,
     });
   }
 

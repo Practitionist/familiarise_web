@@ -62,7 +62,19 @@ const SENT = (id: string, gatewayStatus: string | null) => ({
   providerPayoutId: `pout_${id}`,
   gatewayStatus,
 });
+// Sent on Monday; RazorpayX's status was stored by a status read on Wednesday, which leaves updatedAt alone.
+const SENT_MON = new Date("2026-10-05T04:00:00Z");
+const READ_WED = new Date("2026-10-07T06:00:00Z");
+const READ_LATER = (id: string, gatewayStatus: string | null) => ({
+  ...SENT(id, gatewayStatus),
+  processedAt: null,
+  updatedAt: SENT_MON,
+  gatewayStatusAt: gatewayStatus ? READ_WED : null,
+});
 const GATEWAY_ROWS = [
+  READ_LATER("po-read-processing", "PROCESSING"),
+  READ_LATER("po-read-failed", "FAILED"),
+  READ_LATER("po-read-legacy", null),
   SENT("po-queued", "QUEUED"),
   SENT("po-processing", "PROCESSING"),
   SENT("po-failed", "FAILED"),
@@ -162,4 +174,27 @@ it("a sent payout's last step follows RazorpayX's status, and reads sent only on
     select: Record<string, unknown>;
   };
   expect(call.select).toMatchObject({ gatewayStatus: true });
+});
+
+it("the sent step is dated by RazorpayX's report; with no status stored, by the row's last write", async () => {
+  const lastStep = async (payoutId: string) =>
+    (
+      await readConsultantPayoutDetail({
+        payoutId,
+        expertProfileId: "cp-owner",
+      })
+    )?.timeline.at(-1);
+  expect(await lastStep("po-read-processing")).toEqual({
+    label: "Sent to your bank",
+    at: READ_WED,
+  });
+  // RazorpayX's failure dates its end, not the sending, so "Being sent" keeps the row's time.
+  expect(await lastStep("po-read-failed")).toEqual({
+    label: "Being sent",
+    at: SENT_MON,
+  });
+  expect(await lastStep("po-read-legacy")).toEqual({
+    label: "Sent to your bank",
+    at: SENT_MON,
+  });
 });
