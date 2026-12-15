@@ -8,6 +8,13 @@
  */
 
 type Where = { id: string; expertProfileId: string };
+/** The read's argument, as far as these tests look at it. */
+type FindFirstArg = {
+  where: Where;
+  select: Record<string, unknown> & {
+    earnings: { where: { expertProfileId: string } };
+  };
+};
 const T = new Date("2026-10-01T00:00:00Z");
 const ROWS = [
   {
@@ -81,7 +88,7 @@ const GATEWAY_ROWS = [
   SENT("po-legacy", null),
 ];
 
-const findFirst = jest.fn(async ({ where }: { where: Where }) => {
+const findFirst = jest.fn(async ({ where }: FindFirstArg) => {
   return (
     [...ROWS, CLAIMED, ...GATEWAY_ROWS].find(
       (r) => r.id === where.id && r.expertProfileId === where.expertProfileId,
@@ -118,12 +125,9 @@ it("never returns another consultant's payout", async () => {
     expertProfileId: "cp-intruder",
   });
   expect(out).toBeNull();
-  const call = findFirst.mock.calls.at(-1)?.[0] as unknown as {
-    where: Where;
-    select: { earnings: { where: { expertProfileId: string } } };
-  };
-  expect(call.where.expertProfileId).toBe("cp-intruder");
-  expect(call.select.earnings.where.expertProfileId).toBe("cp-intruder");
+  const call = findFirst.mock.calls.at(-1)?.[0];
+  expect(call?.where.expertProfileId).toBe("cp-intruder");
+  expect(call?.select.earnings.where.expertProfileId).toBe("cp-intruder");
 });
 
 it("a claimed payout the gateway has not acknowledged is being sent, and no gateway id leaves the server", async () => {
@@ -170,10 +174,10 @@ it("a sent payout's last step follows RazorpayX's status, and reads sent only on
     "Sent to your bank",
   ]);
   expect((await read("po-queued"))?.gatewayStatus).toBe("QUEUED");
-  const call = findFirst.mock.calls.at(-1)?.[0] as unknown as {
-    select: Record<string, unknown>;
-  };
-  expect(call.select).toMatchObject({ gatewayStatus: true });
+  expect(findFirst.mock.calls.at(-1)?.[0].select).toMatchObject({
+    gatewayStatus: true,
+    gatewayStatusAt: true,
+  });
 });
 
 it("the sent step is dated by RazorpayX's report; with no status stored, by the row's last write", async () => {
