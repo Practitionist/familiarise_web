@@ -38,12 +38,15 @@ When an account is deleted, `supportRetainedHistoryCount()` (`lib/support/erasur
 
 `scrubSupportPiiTx()` then, in the erasure transaction:
 
-- renames the person's cases to "Erased support request" with description "[erased]" and clears callback and external-requester fields;
+- renames the person's cases to "Erased support case" with description "[erased]" and clears callback and external-requester fields;
 - replaces messages they wrote, and authorless customer messages on their personal cases, with "[erased]";
 - replaces their evidence answers and the prompts they wrote with "[erased]";
+- tombstones their uploads that were never confirmed (sets `deletedAt`), so a confirm that arrives later answers 409, and the orphan sweep in `reconcile-document-storage` removes the object once it is 7 days old;
 - renames their attachments "[erased]".
 
-The files themselves stay until the 180-day evidence purge below takes them with the rest of their case, so an erasure never removes evidence from a case that is open, recently closed, disputed or under legal hold. A report the person filed keeps its words until staff decide it; the decision then clears them. Decision explanations stay. An erased user's id remains in `SupportCaseChatAccess.scopeUserIds`, because the append-only access log cannot be changed.
+An erased person gets no new upload. The upload route (`POST /api/support/cases/[caseId]/attachments`) first locks the uploader's `User` row with `lockUnerasedUserTx()`, so a request that was signed in before the erasure either waits for it and answers 404, or commits first and is then tombstoned by the scrub. Staff and the other side of a case may still add evidence to it after one person's erasure; the 180-day purge governs those files too.
+
+The confirmed files themselves stay until the 180-day evidence purge below takes them with the rest of their case, so an erasure never removes evidence from a case that is open, recently closed, disputed or under legal hold. A report the person filed keeps its words until staff decide it; the decision then clears them. Decision explanations stay. An erased user's id remains in `SupportCaseChatAccess.scopeUserIds`, because the append-only access log cannot be changed.
 
 ## The 180-day evidence purge
 
@@ -102,15 +105,16 @@ stateDiagram-v2
 
 ## Invariants
 
-| Rule                                                                           | Enforcer                                                           | Test                                                  |
-| ------------------------------------------------------------------------------ | ------------------------------------------------------------------ | ----------------------------------------------------- |
-| Nothing under a legal hold, a live chargeback or a recent appeal is purged.    | App: `purgeEligibleWhere()`, re-checked under `FOR UPDATE`.        | `__tests__/support/evidence-retention.test.ts`        |
-| A purge writes nothing unless every file is confirmed deleted.                 | App: verified `removeObjects()` in `lib/supabase-storage-core.ts`. | `__tests__/support/evidence-retention.test.ts`        |
-| Decisions survive purge and erasure unchanged.                                 | The database: trigger `support_case_decision_immutable`.           | `__tests__/db/support/decision-race.db.test.ts`       |
-| Only an admin changes a legal hold.                                            | App: the PATCH route.                                              | `__tests__/support/lifecycle-routes.test.ts`          |
-| The export never contains internal notes, operator identities or chat content. | App: `readSupportExport()`.                                        | `__tests__/compliance/support-privacy-export.test.ts` |
-| Erasure routes accounts with shared history to the scrub path.                 | App: `supportRetainedHistoryCount()`.                              | `__tests__/compliance/support-erasure.test.ts`        |
-| The purge scan stays cheap.                                                    | The database: partial index `support_case_closed_at_idx`.          | n/a                                                   |
+| Rule                                                                           | Enforcer                                                                | Test                                                       |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Nothing under a legal hold, a live chargeback or a recent appeal is purged.    | App: `purgeEligibleWhere()`, re-checked under `FOR UPDATE`.             | `__tests__/support/evidence-retention.test.ts`             |
+| A purge writes nothing unless every file is confirmed deleted.                 | App: verified `removeObjects()` in `lib/supabase-storage-core.ts`.      | `__tests__/support/evidence-retention.test.ts`             |
+| Decisions survive purge and erasure unchanged.                                 | The database: trigger `support_case_decision_immutable`.                | `__tests__/db/support/decision-race.db.test.ts`            |
+| Only an admin changes a legal hold.                                            | App: the PATCH route.                                                   | `__tests__/support/lifecycle-routes.test.ts`               |
+| The export never contains internal notes, operator identities or chat content. | App: `readSupportExport()`.                                             | `__tests__/compliance/support-privacy-export.test.ts`      |
+| Erasure routes accounts with shared history to the scrub path.                 | App: `supportRetainedHistoryCount()`.                                   | `__tests__/compliance/support-erasure.test.ts`             |
+| An erased person gets no upload grant and confirms no earlier one.             | App: `lockUnerasedUserTx()` in the upload route; the scrub's tombstone. | `__tests__/db/support-attachment-after-erasure.db.test.ts` |
+| The purge scan stays cheap.                                                    | The database: partial index `support_case_closed_at_idx`.               | n/a                                                        |
 
 ## Failure modes
 

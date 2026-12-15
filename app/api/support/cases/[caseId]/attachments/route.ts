@@ -22,6 +22,8 @@ import { parseRouteParams, supportError } from "@/lib/api/support-http";
 import { sessionRole } from "@/lib/auth/session-role";
 import { CaseAttachmentQuery, CaseIdParams } from "@/schemas/support";
 import { newId } from "@/lib/ids/new-id";
+import { lockUnerasedUserTx } from "@/lib/compliance/erasure/live-owner";
+import { withSerializableRetry } from "@/lib/db/serializable-retry";
 
 const ROUTE = "support.case.attachments";
 
@@ -141,42 +143,51 @@ export async function POST(req: NextRequest, context: Context) {
       return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
   try {
-    const attachment = await prisma.$transaction(
-      async (tx) => {
-        const count = await tx.supportCaseAttachment.count({
-          where: {
-            caseId,
-            uploadedById: actor.userId,
-            deletedAt: null,
-            OR: [
-              { completedAt: { not: null } },
-              { createdAt: { gte: new Date(Date.now() - 86_400_000) } },
-            ],
-          },
-        });
-        if (count >= 20) return null;
-        const fileId = newId();
-        return tx.supportCaseAttachment.create({
-          data: {
-            id: fileId,
-            caseId,
-            uploadedById: actor.userId,
-            originalName: input.originalName,
-            mimeType: input.mimeType,
-            fileSize: input.fileSize,
-            storagePath: `support-cases/${caseId}/${fileId}`,
-            messageId: input.messageId,
-            evidenceRequestId: input.evidenceRequestId,
-          },
-        });
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    const granted = await withSerializableRetry(() =>
+      prisma.$transaction(
+        async (tx) => {
+          // An erased uploader gets no grant; one that commits first is tombstoned by the erasure's scrub.
+          if (!(await lockUnerasedUserTx(tx, actor.userId)))
+            return { refused: "ERASED" as const };
+          const count = await tx.supportCaseAttachment.count({
+            where: {
+              caseId,
+              uploadedById: actor.userId,
+              deletedAt: null,
+              OR: [
+                { completedAt: { not: null } },
+                { createdAt: { gte: new Date(Date.now() - 86_400_000) } },
+              ],
+            },
+          });
+          if (count >= 20) return { refused: "LIMIT" as const };
+          const fileId = newId();
+          const attachment = await tx.supportCaseAttachment.create({
+            data: {
+              id: fileId,
+              caseId,
+              uploadedById: actor.userId,
+              originalName: input.originalName,
+              mimeType: input.mimeType,
+              fileSize: input.fileSize,
+              storagePath: `support-cases/${caseId}/${fileId}`,
+              messageId: input.messageId,
+              evidenceRequestId: input.evidenceRequestId,
+            },
+          });
+          return { attachment };
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      ),
     );
-    if (!attachment)
-      return NextResponse.json(
-        { error: "Maximum 20 evidence files per person per case" },
-        { status: 400 },
-      );
+    if ("refused" in granted)
+      return granted.refused === "ERASED"
+        ? NextResponse.json({ error: "Not found" }, { status: 404 })
+        : NextResponse.json(
+            { error: "Maximum 20 evidence files per person per case" },
+            { status: 400 },
+          );
+    const { attachment } = granted;
     const data = await issueSignedUpload(attachment.storagePath);
     if (!data) {
       await prisma.supportCaseAttachment.updateMany({

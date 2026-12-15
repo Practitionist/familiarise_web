@@ -111,12 +111,12 @@ sequenceDiagram
     end
 ```
 
-- **Who may upload.** Staff with `tickets.manage`; anyone who can correspond on the case; and, for an evidence attachment, the request's recipient while still an eligible party (`attachmentCaseAccess()`). An attachment belongs to at most one message or one evidence request; the database enforces it with `support_case_attachment_shape`.
+- **Who may upload.** Staff with `tickets.manage`; anyone who can correspond on the case; and, for an evidence attachment, the request's recipient while still an eligible party (`attachmentCaseAccess()`). An erased uploader is refused with 404: the grant locks their `User` row first (`lockUnerasedUserTx()`). An attachment belongs to at most one message or one evidence request; the database enforces it with `support_case_attachment_shape`.
 - **Closed records.** Upload is refused (409 "This evidence record is closed") on a CLOSED case or a cancelled or answered request.
 - **Confirm.** `PUT` is idempotent for completed live evidence, including after case/request closure. Pending evidence still fails on closure. An unreadable head returns 503 and can be retried; a mismatch claims the pending row before removing bytes. A finaliser that loses ownership to cleanup returns 409.
 - **Listing.** Only completed, non-deleted files are listed; customers never see files on internal notes.
 - **Delete.** An uploader may withdraw only a pending upload. Submitted evidence stays with the case (409 once the file is completed, the case is decided or closed).
-- **Retention.** Files are deleted by the [180-day purge](08-privacy-and-retention.md#the-180-day-evidence-purge) or on [erasure](08-privacy-and-retention.md#erasure). The daily storage reconciliation (`scripts/cleanup/reconcile-document-storage.ts`) protects only objects whose row is live (not tombstoned, and completed or pending for under 24 hours) and removes other objects older than 7 days.
+- **Retention.** Confirmed files are deleted only by the [180-day purge](08-privacy-and-retention.md#the-180-day-evidence-purge), never on erasure; [erasure](08-privacy-and-retention.md#erasure) tombstones only the person's unconfirmed uploads. The daily storage reconciliation (`scripts/cleanup/reconcile-document-storage.ts`) protects only objects whose row is live (not tombstoned, and completed or pending for under 24 hours) and removes other objects older than 7 days.
 
 ### Finalisation and cleanup ownership
 

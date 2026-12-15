@@ -49,6 +49,12 @@ jest.mock("../../lib/prisma", () => ({
   ALLOCATION_TX_TIMEOUT_MS: 15000,
 }));
 
+jest.mock("../../lib/compliance/erasure/live-owner", () => ({
+  __esModule: true,
+  lockUnerasedUserTx: async () => true,
+  isUnerasedUser: async () => true,
+}));
+
 jest.mock("../../lib/rate-limit", () => ({
   __esModule: true,
   spamLimiter: {},

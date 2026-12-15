@@ -279,7 +279,7 @@ They go just after the scrub commits, and on each retry of the `STORAGE` step, b
 
 **The text of a report the person filed** stays until staff decide it, because it is what they decide on. A decision made after the erasure clears the text in its own transaction (the report action route and the product takedown route).
 
-**A file the person gave as support evidence** is renamed and stays. Only the 180-day [evidence purge](../support/08-privacy-and-retention.md#the-180-day-evidence-purge) deletes it, because it alone knows whether a case is open, recently closed, under legal hold or disputed.
+**A file the person gave as support evidence** is renamed and stays. Only the 180-day [evidence purge](../support/08-privacy-and-retention.md#the-180-day-evidence-purge) deletes it, because it alone knows whether a case is open, recently closed, under legal hold or disputed. An upload they never confirmed is no evidence: the scrub tombstones it, and the orphan sweep in `reconcile-document-storage` removes the object after 7 days. A request for a new upload that overlaps the erasure locks the person's account row and is refused (`lockUnerasedUserTx`). Staff and the other side of a case may still add evidence after the erasure; the same 180-day purge governs it.
 
 **The text of a personal plan nobody ever booked** goes (`scrubUnbookedPlansTx`): its title, descriptions, lists, questions and contents. Any booking or seat, cancelled ones included, keeps it. So does an organisation's plan, an event somebody else agreed to co-host, and every plan of an expert who was ever reported, because the text may be what the report is about.
 
