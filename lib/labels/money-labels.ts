@@ -144,6 +144,7 @@ export const LEDGER_ACCOUNT_LABEL: Record<LedgerAccountKind, string> = {
   GATEWAY_CLEARING: "Gateway clearing",
   GATEWAY_FEE: "Gateway fees",
   GST_INPUT_CREDIT: "GST input credit",
+  EXPERT_DEBT_WRITE_OFF: "Expert debt written off",
 };
 
 /** Subscription plan statuses come off the wire in lower case. */

@@ -5,7 +5,11 @@
  * it; `lib/data/consultant-earnings-schedule.ts` reads its input.
  */
 
-import type { EarningStatus, PayoutStatus } from "@prisma/client";
+import type {
+  EarningStatus,
+  GatewayPayoutStatus,
+  PayoutStatus,
+} from "@prisma/client";
 import type { Tone } from "@/lib/dashboard/money-state";
 import {
   BELOW_MINIMUM_PAYOUT_LINE,
@@ -13,6 +17,7 @@ import {
   UNSENT_PAYOUT_WORDS,
   deriveEarningPresentation,
   payoutDay,
+  processingPayoutStage,
   takingBatchAt,
   weeklyPayoutLine,
 } from "@/lib/dashboard/earnings-state";
@@ -26,6 +31,7 @@ import {
   PAYOUTS_PAUSED_SHORT,
 } from "@/lib/payments/payouts/constants";
 import { earningsWithinPayoutCap } from "@/lib/payments/payouts/payout-risk-gates";
+import { payoutFailureMessage } from "@/lib/dashboard/payout-failure-words";
 
 export const SCHEDULE_PLAN_TYPES = [
   "class",
@@ -40,6 +46,10 @@ export type SchedulePlanType = (typeof SCHEDULE_PLAN_TYPES)[number];
 /** When a paid earning's refunds reached it: all after the payout, all before, or some of each (or unknown). */
 type RefundTiming = "before" | "after" | "mixed";
 
+/** A date as the read carries it: a Date on the server, a string over JSON. */
+type ReadDate = Date | string;
+type NullableReadDate = ReadDate | null;
+
 /** One earning of a row: its place in the batch's order (`createdAt`, then `id`) and its share less refunds. */
 export interface ScheduleEarning {
   order: number;
@@ -53,26 +63,38 @@ export interface EarningsScheduleRow {
   title: string | null;
   appointmentId: string | null;
   /** The booking's first live session; null when it has none. */
-  startedOn: Date | string | null;
+  startedOn: NullableReadDate;
   /** `cycleOrdinal`: the 0-based subscription week; null for a whole booking. */
   ordinal: number | null;
   status: EarningStatus;
-  holdUntilAt: Date | string | null;
+  holdUntilAt: NullableReadDate;
   wasPaid: boolean;
   payoutStatus: PayoutStatus | null;
   /** The payout carries the gateway's reference, so the bank has been asked to pay it. */
   payoutSubmitted: boolean;
+  /** RazorpayX's own last status for the payout; null until it answers or with no payout. */
+  payoutGatewayStatus: GatewayPayoutStatus | null;
+  /** The payout's attempt: 1, or 2 and 3 for a retry; null with no payout. */
+  payoutAttempt?: number | null;
+  /** Available money a transient failure released while its retry can still be minted: that failed payout's amount; null otherwise. */
+  retryPendingPaise?: number | null;
   disputeHold: boolean;
   /**
    * For a paid earning with refunds: whether every refund of its payment reached
    * the earnings after it was paid, every one before, or some of each (or unknown).
    */
   refundTiming: RefundTiming | null;
+  /**
+   * The reversal rows' split, only when they add up to the refunded share: refunded
+   * before payout (not from PAID) and taken back after it (from PAID); null otherwise.
+   */
+  refundedBeforePayoutPaise: number | null;
+  takenBackAfterPayoutPaise: number | null;
   /** Money is owed on its payment (a refund in flight or owed, a chargeback, an unpaid overage), so no batch takes it yet. */
   moneyOwed: boolean;
   sharePaise: number;
   refundedPaise: number;
-  paidAt: Date | string | null;
+  paidAt: NullableReadDate;
   /** The row's unsettled earnings, one by one, so a cap per payout can split the row. */
   earnings: ScheduleEarning[];
 }
@@ -134,7 +156,7 @@ export const MONEY_OWED_LINE =
 export const BLOCKED_PAYOUT_NOTE =
   "Payouts on your account aren't active right now. Get paid shows what's needed.";
 
-const toDate = (d: Date | string | null): Date | null =>
+const toDate = (d: NullableReadDate): Date | null =>
   d === null ? null : new Date(d);
 const WEEK_HOLD_DAYS = PAYOUT_CONSTANTS.HOLD_PERIOD_HOURS.MENTORSHIP / 24;
 const FINISHED: ReadonlySet<ScheduleState> = new Set([
@@ -156,6 +178,13 @@ const STATE_ORDER: ScheduleState[] = [
   "REFUNDED",
 ];
 
+const processingStage = (row: EarningsScheduleRow) =>
+  processingPayoutStage({
+    gatewayStatus: row.payoutGatewayStatus,
+    submitted: row.payoutSubmitted,
+    attempt: row.payoutAttempt,
+  });
+
 export function scheduleStateOf(row: EarningsScheduleRow): ScheduleState {
   switch (row.status) {
     case "PENDING":
@@ -169,7 +198,7 @@ export function scheduleStateOf(row: EarningsScheduleRow): ScheduleState {
       if (row.payoutStatus === "PENDING") return "IN_REVIEW";
       if (row.payoutStatus === "APPROVED") return "APPROVED";
       if (row.payoutStatus === "PROCESSING" || row.payoutStatus === "COMPLETED")
-        return "ON_ITS_WAY";
+        return processingStage(row) === "APPROVED" ? "APPROVED" : "ON_ITS_WAY";
       return "AVAILABLE";
     case "HELD":
       return "HELD";
@@ -186,7 +215,7 @@ type WordOptions = {
   now: Date;
   live: boolean;
   readyPaise: number;
-  batchPayoutsCreatedAt: ReadonlyArray<Date | string>;
+  batchPayoutsCreatedAt: ReadonlyArray<ReadDate>;
   payoutBlocked: boolean;
   payoutsPaused: boolean;
 };
@@ -266,6 +295,13 @@ function availableWords(
   if (row.moneyOwed) {
     return { ...available, line: MONEY_OWED_LINE, expectedPayoutOn: null };
   }
+  if (row.retryPendingPaise) {
+    return {
+      ...available,
+      line: payoutFailureMessage("RETRYING", row.retryPendingPaise),
+      expectedPayoutOn: null,
+    };
+  }
   return {
     ...available,
     line: weeklyPayoutLine(paidOn),
@@ -325,10 +361,10 @@ function wordsFor(
     case "APPROVED":
       return { ...UNSENT_PAYOUT_WORDS.APPROVED, expectedPayoutOn: null };
     case "ON_ITS_WAY":
-      // A claimed payout may not have reached the gateway yet; only its reference proves it did.
-      return row.payoutSubmitted
-        ? { ...UNSENT_PAYOUT_WORDS.PROCESSING, expectedPayoutOn: null }
-        : { ...UNSENT_PAYOUT_WORDS.SENDING, expectedPayoutOn: null };
+      return {
+        ...UNSENT_PAYOUT_WORDS[processingStage(row)],
+        expectedPayoutOn: null,
+      };
     case "PAID":
       return paidWords(row);
     case "CLAWED_BACK":
@@ -368,7 +404,7 @@ type Queued = { earning: ScheduleEarning; netPaise: number; batchMs: number };
 function firstBatchMs(
   row: EarningsScheduleRow,
   now: Date,
-  batchPayoutsCreatedAt: ReadonlyArray<Date | string>,
+  batchPayoutsCreatedAt: ReadonlyArray<ReadDate>,
 ): number | null {
   if (row.moneyOwed) return null;
   const state = scheduleStateOf(row);
@@ -389,7 +425,7 @@ function firstBatchMs(
 function payingBatches(
   rows: ReadonlyArray<EarningsScheduleRow>,
   now: Date,
-  batchPayoutsCreatedAt: ReadonlyArray<Date | string>,
+  batchPayoutsCreatedAt: ReadonlyArray<ReadDate>,
   perPayoutCapPaise: number | null,
 ): { availablePaise: number; paidOn: ReadonlyMap<ScheduleEarning, Date> } {
   // Only what the batch would take: nothing owed on the payment.
@@ -466,10 +502,39 @@ function groupOf(
   return group;
 }
 
+/** A settled row's lines from its reversal rows: paid less what was refunded before payout, then each reversal. */
+function addSplitLines(
+  group: ScheduleGroup,
+  row: EarningsScheduleRow,
+  split: { refunded: number; takenBack: number },
+  opts: WordOptions,
+): void {
+  const partLabel = row.ordinal === null ? null : `Week ${row.ordinal + 1}`;
+  const lines: Array<[ScheduleState, number]> = [
+    ["REFUNDED", split.refunded],
+    ["CLAWED_BACK", split.takenBack],
+  ];
+  if (row.status === "PAID") {
+    lines.unshift(["PAID", row.sharePaise - split.refunded]);
+  }
+  for (const [state, amountPaise] of lines) {
+    if (amountPaise <= 0) continue;
+    addLine(group, {
+      ordinal: row.ordinal,
+      partLabel,
+      state,
+      ...wordsFor(state, row, partLabel, opts, null),
+      amountPaise,
+      availableOn: null,
+    });
+  }
+}
+
 /**
  * A row's lines. Waiting money gets one line per batch that mints part of it;
- * a reversal line shows the amount reversed; a paid earning refunded in part
- * also shows its reversal, and was paid in full only when every refund came
+ * a reversal line shows the amount reversed. A settled row whose reversal rows
+ * cover its refunded share splits by them; otherwise a paid earning refunded in
+ * part shows its reversal, and was paid in full only when every refund came
  * after the payout.
  */
 function addRowLines(
@@ -491,6 +556,23 @@ function addRowLines(
         availableOn: state === "IN_HOLD" ? toDate(row.holdUntilAt) : null,
       });
     }
+    return;
+  }
+  const settled = FINISHED.has(state);
+  if (
+    settled &&
+    row.refundedBeforePayoutPaise !== null &&
+    row.takenBackAfterPayoutPaise !== null
+  ) {
+    addSplitLines(
+      group,
+      row,
+      {
+        refunded: row.refundedBeforePayoutPaise,
+        takenBack: row.takenBackAfterPayoutPaise,
+      },
+      opts,
+    );
     return;
   }
   const partReversal = state === "PAID" && row.refundedPaise > 0;
@@ -605,7 +687,7 @@ export function deriveEarningsSchedule(
   opts: {
     now: Date;
     /** When the expert's batch payouts were created (`batchPayoutTimes`). */
-    batchPayoutsCreatedAt: ReadonlyArray<Date | string>;
+    batchPayoutsCreatedAt: ReadonlyArray<ReadDate>;
     /** A gate refuses every payout whatever the balance (`isPayoutBlocked`). */
     payoutBlocked: boolean;
     /** The stop switch is on or the expert is paused (`payoutsPaused` on the earnings read). */

@@ -523,7 +523,7 @@ export async function createOrgPayoutBatch(
               recoverablePaise: recoverablePaise(
                 netPayout - tds.tdsAmountPaise,
                 PAYOUT_CONSTANTS.MINIMUM_PAYOUT_AMOUNT,
-                true,
+                0,
               ),
             });
             const amountAfterTds =

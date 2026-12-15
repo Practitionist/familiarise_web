@@ -128,22 +128,29 @@ it("nets the clawback from the next payout and carries the remainder", async () 
     },
   ]);
 
-  // ₹2,000 releasable keeps the ₹500 floor and 20% withholding room: ₹1,100 can go.
+  // ₹2,000 releasable keeps the ₹500 floor and ₹500 of withholding room: ₹1,000 can go.
   const first = await recoverClawbackOnPayout(db, {
     payee,
     payoutId: "po_1",
-    recoverablePaise: recoverablePaise(200_000, 50_000, false),
+    recoverablePaise: recoverablePaise(200_000, 50_000, 50_000),
   });
-  expect(first).toBe(110_000);
-  expect(await clawbackRecoveredPaise(db, "po_1")).toBe(110_000);
-  expect(await outstandingClawbackPaise(db, payee)).toBe(40_000);
+  expect(first).toBe(100_000);
+  expect(await clawbackRecoveredPaise(db, "po_1")).toBe(100_000);
+  expect(await outstandingClawbackPaise(db, payee)).toBe(50_000);
 
-  // The ₹400 remainder comes out of the following payout.
+  // The ₹500 remainder comes out of the following payout.
   const second = await recoverClawbackOnPayout(db, {
     payee,
     payoutId: "po_2",
-    recoverablePaise: recoverablePaise(200_000, 50_000, false),
+    recoverablePaise: recoverablePaise(200_000, 50_000, 50_000),
   });
-  expect(second).toBe(40_000);
+  expect(second).toBe(50_000);
   expect(await outstandingClawbackPaise(db, payee)).toBe(0);
+});
+
+it("the ceiling keeps the payout minimum and the withholding room, never below zero", () => {
+  // ₹6,000 with ₹6 of room keeps ₹256: ₹5,744 can go to the debt.
+  expect(recoverablePaise(600_000, 25_000, 600)).toBe(574_400);
+  expect(recoverablePaise(20_000, 25_000, 600)).toBe(0);
+  expect(recoverablePaise(100_000, 25_000, -5)).toBe(75_000);
 });

@@ -175,8 +175,6 @@ describe("Y2-1 payoutEligibilityReason", () => {
     defaultAccount: { isVerified: true, nameCheck: "MATCHED" as const },
     readyAmount: 60_000,
     minimumAmount: 50_000,
-    outstandingClawbackPaise: 0,
-    clawbackPausePaise: 1_000_000,
   };
   it.each([
     ["LIVE_PAYOUTS_OFF", { livePayoutsEnabled: false }],
@@ -195,7 +193,6 @@ describe("Y2-1 payoutEligibilityReason", () => {
       "NAME_MISMATCH",
       { defaultAccount: { isVerified: false, nameCheck: "REFUSED" } },
     ],
-    ["CLAWBACK_RECOVERY_PAUSE", { outstandingClawbackPaise: 1_000_001 }],
     ["BELOW_MINIMUM", { readyAmount: 100 }],
   ] as const)("%s", (reason, overrides) => {
     expect(payoutEligibilityReason({ ...eligible, ...overrides })).toBe(reason);

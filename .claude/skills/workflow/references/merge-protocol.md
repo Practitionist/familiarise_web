@@ -16,8 +16,8 @@ Owner decision of 2026-10-26, recorded in `docs/decisions/2026-10-26-launch-swee
 
 ## Migrations in a release into `prod`
 
-- A release that carries a migration is applied to production by `.github/workflows/db-migrate.yml`, dispatched from `prod` after the release merges and approved by the owner in the `database-production` environment. Until that run finishes, the production build refuses (`scripts/ci/migrate-gate.ts --build`); the run fires the `prod` build hook when it is done.
-- Before opening the release pull request, list the pending folders: `git diff --name-only origin/prod...HEAD -- prisma/migrations`. Name them in the body, and mark any `_contract` folder: the dispatch must name every pending contract, and a contract ships only after the release before it stopped using what it removes.
+- A release that carries a migration is applied to production by `.github/workflows/db-migrate.yml`, which waits for the owner's approval in the `database-production` environment. After the merge, check in Actions that a DB Migrate run started on `prod`: a merge made with a workflow's own token starts none, and the path filter reads only the first 300 changed files of a push. If none started, start DB Migrate by hand on `prod`, with an empty input unless a `_contract` folder is pending, and then with every pending one named (`docs/start-here/12-how-the-database-is-built-and-changed.md`, section 5). Until that run finishes, the production build refuses (`scripts/ci/migrate-gate.ts --build`); the run fires the `prod` build hook when it is done.
+- Before opening the release pull request, list the pending folders: `git diff --name-only origin/prod...HEAD -- prisma/migrations`. Name them in the body, and mark any `_contract` folder: a merge-started run ends before approval while one is pending, the owner starts the run by hand naming every pending contract, and a contract ships only after the release before it stopped using what it removes.
 - If the run fails, follow "When a migration fails" in `.claude/skills/schema/references/runbook-cutover.md`. Never an agent (`AGENTS.md` section 2.3).
 
 ## Merge commits, chains and review stopping rule

@@ -77,8 +77,6 @@ const REASON_LINE: Record<PayoutEligibilityReason, string> = {
     "Payouts are frozen on your account. Contact support to lift the freeze.",
   PAYOUT_ACCOUNT_COOLING_OFF:
     "Your payout account details were submitted recently, so payouts start 48 hours after that.",
-  CLAWBACK_RECOVERY_PAUSE:
-    "Payouts are paused while a refunded or charged-back amount you were already paid is recovered — support can tell you more.",
   BELOW_MINIMUM: `Payouts go out once your available balance reaches ${MINIMUM_PAYOUT_TEXT}.`,
 };
 

@@ -10,10 +10,11 @@ Every schema change is a migration. `prisma/migrations` holds the whole history,
 from the generated `0_baseline` and its twelve domain migrations and the
 row-level security migration to every folder added since. A pull request that
 changes `prisma/schema.prisma` adds a folder named `<yyyymmddhhmmss>_<what>`
-whose SQL is reviewed with the code. After it merges, the owner dispatches
-`.github/workflows/db-migrate.yml` from `dev` and approves it, which applies the
-migration to the dev project; the release into `prod` is dispatched again from
-`prod` and approved again, which applies it to production. Nobody runs
+whose SQL is reviewed with the code. The merge into `dev` starts
+`.github/workflows/db-migrate.yml`, and when the owner approves the waiting run
+it applies the migration to the dev project; the release into `prod` starts it
+again, and a second approval applies it to production. A `_contract` folder is
+the exception: its run is started by hand and names it. Nobody runs
 `prisma db push`, and nothing replays hand-kept SQL: the npm scripts that did so
 were deleted on 12 December 2026, the day after the cutover.
 
@@ -439,11 +440,15 @@ The ordering is what matters.
    folder, pinned `search_path`, linear history, and the history-versus-schema
    diff on a shadow database), Squawk on the new migration file, the object
    check, and the database tier.
-5. After the merge into `dev`, the owner dispatches `db-migrate.yml` from `dev`
-   and approves it; the run checks that no applied migration changed, refuses a
-   pending `_contract` folder the dispatch did not name, runs `migrate deploy`,
+5. The merge into `dev` starts `db-migrate.yml`, and the owner approves the
+   waiting run; it checks that no applied migration changed, refuses a pending
+   `_contract` folder its input does not name, runs `migrate deploy`,
    `migrate status` and the object check, and fires the `dev` build hook. The
-   release into `prod` repeats it from `prod` against production.
+   release into `prod` starts it again against production. While a `_contract`
+   folder added since the last migrated commit is pending, a merge-started run
+   ends before approval with a notice; the owner then starts
+   the run by hand with every pending `_contract` name
+   (`references/ci-migrations.md`, "What a merge starts, and what waits").
 
 An applied migration is never edited or deleted (`check-migrations.ts` and the
 workflow both refuse it); a fix is another migration. A backfill over existing
