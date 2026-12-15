@@ -608,6 +608,18 @@ describe("the table's own guards", () => {
     ).rejects.toThrow(/entries sum to/);
   });
 
+  it("refuses an entry that does not follow the total before it: +₹0.01 and −₹0.01 that each claim the row's ₹1,000", async () => {
+    const { id } = await filledRow();
+    await expect(
+      prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`INSERT INTO "SessionReturnEntry" (id, "sessionReturnId", kind, "deltaPaise", "returnedTotalPaise", "sourceKey")
+          VALUES (uuidv7(), ${id}::uuid, 'OWED_MARKER', 1, 100000, 'x')`;
+        await tx.$executeRaw`INSERT INTO "SessionReturnEntry" (id, "sessionReturnId", kind, "deltaPaise", "returnedTotalPaise", "sourceKey", "refundId")
+          VALUES (uuidv7(), ${id}::uuid, 'OWED_MARKER', -1, 100000, 'x', NULL)`;
+      }),
+    ).rejects.toThrow(/before it/);
+  });
+
   it("refuses an entry whose total is not the row's", async () => {
     const { id } = await filledRow();
     await expect(

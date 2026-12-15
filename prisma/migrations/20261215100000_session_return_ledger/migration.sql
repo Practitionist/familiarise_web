@@ -110,15 +110,23 @@ CREATE TRIGGER session_return_entry_append_only
   FOR EACH ROW
   EXECUTE FUNCTION assert_session_return_entry_append_only();
 
--- An entry follows its row's update in the same transaction: it carries the row's total as it now stands.
+-- An entry follows its row's update in the same transaction: it carries the row's total as it now stands, and that
+-- total less its own change is what the row's earlier entries sum to.
 CREATE OR REPLACE FUNCTION assert_session_return_entry_chained() RETURNS trigger AS $$
 DECLARE
   current_total bigint;
+  prior_total bigint;
 BEGIN
   SELECT "returnedPaise" INTO current_total FROM "SessionReturn" WHERE "id" = NEW."sessionReturnId";
   IF current_total IS DISTINCT FROM NEW."returnedTotalPaise" THEN
     RAISE EXCEPTION 'SessionReturnEntry for % says total %, the row holds %',
       NEW."sessionReturnId", NEW."returnedTotalPaise", current_total;
+  END IF;
+  SELECT COALESCE(SUM("deltaPaise"), 0) INTO prior_total
+    FROM "SessionReturnEntry" WHERE "sessionReturnId" = NEW."sessionReturnId";
+  IF prior_total <> NEW."returnedTotalPaise" - NEW."deltaPaise" THEN
+    RAISE EXCEPTION 'SessionReturnEntry for % changes the total by % to %, but the entries before it sum to %',
+      NEW."sessionReturnId", NEW."deltaPaise", NEW."returnedTotalPaise", prior_total;
   END IF;
   RETURN NEW;
 END;
