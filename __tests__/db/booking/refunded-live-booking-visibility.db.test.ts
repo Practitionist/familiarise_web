@@ -124,7 +124,10 @@ const dashboardRefund = (
 /** A refund the app's booking refund door makes. */
 const appRefund = (
   paymentId: string,
-  opts: Omit<Parameters<RefundDoor>[0], "paymentId" | "reason">,
+  opts: Omit<
+    Parameters<RefundDoor>[0],
+    "paymentId" | "reason" | "sessionReturn"
+  >,
 ) =>
   refundBookingPayment({
     sessionReturn: { kind: "payment" },
