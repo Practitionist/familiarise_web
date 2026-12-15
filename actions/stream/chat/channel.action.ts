@@ -315,6 +315,7 @@ async function loadEventChannelData(
   switch (eventType) {
     case "webinar": {
       const webinar = await prisma.webinar.findUnique({
+        relationLoadStrategy: "join",
         where: { id: eventId },
         include: {
           webinarPlan: {
@@ -385,6 +386,7 @@ async function loadEventChannelData(
 
     case "class": {
       const classData = await prisma.class.findUnique({
+        relationLoadStrategy: "join",
         where: { id: eventId },
         include: {
           classPlan: {
@@ -455,6 +457,7 @@ async function loadEventChannelData(
 
     case "consultation": {
       const consultation = await prisma.consultation.findUnique({
+        relationLoadStrategy: "join",
         where: { id: eventId },
         include: {
           consultationPlan: {
@@ -500,6 +503,7 @@ async function loadEventChannelData(
 
     case "subscription": {
       const subscription = await prisma.mentorship.findUnique({
+        relationLoadStrategy: "join",
         where: { id: eventId },
         include: {
           mentorshipPlan: {

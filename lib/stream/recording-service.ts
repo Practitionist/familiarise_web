@@ -265,6 +265,7 @@ export class RecordingService {
   ): Promise<RecordingWithAccessControl | null> {
     try {
       const recording = await prisma.recording.findUnique({
+        relationLoadStrategy: "join",
         where: { id: recordingId },
         include: {
           ...recordingWithAccessControlInclude,

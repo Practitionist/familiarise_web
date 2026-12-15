@@ -41,6 +41,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
 
     // Find meeting session by streamCallId
     const meeting = await prisma.meeting.findUnique({
+      relationLoadStrategy: "join",
       where: { streamCallId },
       include: {
         occurrence: {
