@@ -17,42 +17,33 @@ jest.mock("../../../lib/booking/expiry-notices", () => ({
   __esModule: true,
   notifyConsulteeRequestExpired: jest.fn(async () => undefined),
 }));
-jest.mock("../../../lib/novu", () => {
-  const noop = jest.fn(async () => []);
-  return new Proxy(
-    {},
-    {
-      get: (_target, prop) =>
-        prop === "then" ? undefined : prop === "__esModule" ? true : noop,
-    },
-  );
-});
-jest.mock("../../../lib/email", () => {
-  const noop = jest.fn(async () => ({ success: true }));
-  return new Proxy(
-    {},
-    {
-      get: (_target, prop) =>
-        prop === "then" ? undefined : prop === "__esModule" ? true : noop,
-    },
-  );
-});
+jest.mock("../../../lib/novu", () =>
+  jest.requireActual("../../fixtures/noop-module").noopModule(),
+);
+jest.mock("../../../lib/email", () =>
+  jest.requireActual("../../fixtures/noop-module").noopModule({
+    success: true,
+  }),
+);
 
 import { cleanupExpiredApprovalPendingPayments } from "../../../scripts/payments/cleanup-abandoned-payments";
 
 const MIN = 60_000;
+const HOUR = 60 * MIN;
+
+/** A one-hour session on the hour, three days out. */
+function sessionInThreeDays() {
+  const startsAt = new Date(Math.ceil(Date.now() / HOUR) * HOUR + 72 * HOUR);
+  return { startsAt, endsAt: new Date(startsAt.getTime() + HOUR) };
+}
 
 /** An approved, unpaid 1:1 whose order lapsed a minute ago: the sweep's cohort. */
 async function seedLapsedApproval() {
-  const host = await seedHost();
-  const consultee = await seedConsultee();
-  const startsAt = new Date(Date.now() + 3 * 24 * 60 * MIN);
-  startsAt.setUTCMinutes(0, 0, 0);
   return seedOneToOne(
     "consultation",
-    host,
-    consultee,
-    { startsAt, endsAt: new Date(startsAt.getTime() + 60 * MIN) },
+    await seedHost(),
+    await seedConsultee(),
+    sessionInThreeDays(),
     {
       status: "APPROVED_PENDING_PAYMENT",
       bookingSource: "REQUEST_SUBMITTED",
@@ -61,6 +52,14 @@ async function seedLapsedApproval() {
     },
   );
 }
+
+const requestStatus = async (consultationId: string) =>
+  (
+    await prisma.consultation.findUniqueOrThrow({
+      where: { id: consultationId },
+      select: { status: true },
+    })
+  ).status;
 
 /** The pay page's re-mint: the same row, a fresh order, a deadline ahead. */
 function reissue(paymentId: string) {
@@ -100,11 +99,9 @@ describe("the pay-link sweep and a link reissued after its read", () => {
 
     expect(result.errors).toEqual([]);
     expect(result).toMatchObject({ cleanedCount: 0, skippedCount: 1 });
-    const request = await prisma.consultation.findUniqueOrThrow({
-      where: { id: seeded.consultationId! },
-      select: { status: true },
-    });
-    expect(request.status).toBe("APPROVED_PENDING_PAYMENT");
+    expect(await requestStatus(seeded.consultationId!)).toBe(
+      "APPROVED_PENDING_PAYMENT",
+    );
     const payment = await prisma.payment.findUniqueOrThrow({
       where: { id: paymentId },
       select: { paymentStatus: true, paymentIntent: true },
@@ -129,10 +126,6 @@ describe("the pay-link sweep and a link reissued after its read", () => {
     const result = await cleanupExpiredApprovalPendingPayments();
 
     expect(result).toMatchObject({ cleanedCount: 1, skippedCount: 0 });
-    const request = await prisma.consultation.findUniqueOrThrow({
-      where: { id: seeded.consultationId! },
-      select: { status: true },
-    });
-    expect(request.status).toBe("EXPIRED");
+    expect(await requestStatus(seeded.consultationId!)).toBe("EXPIRED");
   }, 30_000);
 });
