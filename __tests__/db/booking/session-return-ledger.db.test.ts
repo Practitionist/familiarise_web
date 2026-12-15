@@ -8,6 +8,7 @@ import prisma, { type Tx } from "../../../lib/prisma";
 import {
   closeSeatSessionsTx,
   giveBackSessionReturnsTx,
+  lockSessionReturnPaymentTx,
   recordSessionReturnTx,
   retakeSessionReturnsTx,
   returnSessionCreditsTx,
@@ -26,6 +27,20 @@ const UNIT = 100_000;
 
 const inTx = <T>(run: (tx: Tx) => Promise<T>) =>
   prisma.$transaction(run, { timeout: 20_000 });
+
+/** Thrown inside a fixture's transaction when the ledger refuses, so the refund row rolls back as a rail's does. */
+class Refused extends Error {}
+
+/** Runs a door's transaction; a ledger refusal rolls it back and reads "refused", as the rails throw it. */
+const doorTx = (run: (tx: Tx) => Promise<string>) =>
+  inTx(async (tx) => {
+    const outcome = await run(tx);
+    if (outcome === "refused") throw new Refused();
+    return outcome;
+  }).catch((error: unknown) => {
+    if (error instanceof Refused) return "refused";
+    throw error;
+  });
 
 /** A ₹`price` card seat on a class of `sessions`, the first `delivered` held, sold every session. */
 async function cardSeat(price: number, sessions: number, delivered = 1) {
@@ -83,14 +98,15 @@ const refundRow = (tx: Tx, paymentId: string, paise: number) =>
     select: { id: true },
   });
 
-/** One door refunding `paise` for the session an occurrence carries, refund row and ledger in one transaction. */
+/** One door refunding `paise` for the session an occurrence carries, as the reservation does: payment locked first. */
 const refundSession = (
   paymentId: string,
   occurrenceId: string,
   paise: number,
   key = `occ:${occurrenceId}:pay:${paymentId}`,
 ) =>
-  inTx(async (tx) => {
+  doorTx(async (tx) => {
+    await lockSessionReturnPaymentTx(tx, paymentId);
     const row = await refundRow(tx, paymentId, paise);
     return recordSessionReturnTx(tx, {
       paymentId,
@@ -99,8 +115,12 @@ const refundSession = (
       kind: "REFUND",
       sourceKey: `${key}:${row.id}`,
       refundId: row.id,
+      paymentLocked: true,
     });
   });
+
+const refundCount = (paymentId: string) =>
+  prisma.refund.count({ where: { paymentId } });
 
 const rows = (paymentId: string) =>
   prisma.sessionReturn.findMany({
@@ -219,6 +239,8 @@ describe("one session, many doors", () => {
     ]);
     expect(outcomes.sort()).toEqual(["recorded", "refused"]);
     expect((await row(paymentId, 2))?.returnedPaise).toBe(UNIT);
+    // The refused door's refund rolled back with it.
+    expect(await refundCount(paymentId)).toBe(1);
   });
 });
 
@@ -420,7 +442,7 @@ describe("the credit seat", () => {
     });
     const seat = await creditSeat(cls.appointmentId, 3 * UNIT, 3);
     const credit = (candidates: number[]) =>
-      inTx(async (tx) => {
+      doorTx(async (tx) => {
         const r = await tx.refund.create({
           data: {
             paymentId: seat.paymentId,
@@ -441,6 +463,7 @@ describe("the credit seat", () => {
       });
     expect(await credit([2])).toBe("recorded");
     expect(await credit([2])).toBe("refused");
+    expect(await refundCount(seat.paymentId)).toBe(1);
     expect(
       await inTx((tx) =>
         closeSeatSessionsTx(tx, {
