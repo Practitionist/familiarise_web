@@ -779,10 +779,7 @@ export async function stampOwedOrHeld(
   marker: RefundOwedMarker,
 ): Promise<OwedRefundAlreadyHeld | null> {
   if (await stampRefundOwed(tx, marker)) return null;
-  const held = await heldBy(tx, marker);
-  // The session is owed by hand behind the holding marker: it is recorded as owed all the same.
-  if (held) await recordMarkerSessionTx(tx, marker);
-  return held;
+  return heldBy(tx, marker);
 }
 
 /**

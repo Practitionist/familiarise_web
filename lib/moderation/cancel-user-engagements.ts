@@ -1128,6 +1128,7 @@ async function removeAttendee(
             payment: paid,
             releasedAt: now,
             cause: "moderation",
+            key: moderationRefundOwed(eventWrapper.id, paid.id, null).key,
           })
         : null;
       const owed =

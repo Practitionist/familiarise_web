@@ -61,6 +61,7 @@ export async function sizeSeatLeaveTx(
     plan: SeatRefundPlan;
     /** The seat's purchase facts, for which sessions it held. */
     seat: {
+      id: string;
       createdAt: Date;
       holdStartedAt: Date | null;
       sessionsPurchased: number | null;
@@ -85,6 +86,8 @@ export async function sizeSeatLeaveTx(
     payment,
     releasedAt: args.at,
     cause: args.cause,
+    // The leave's marker key, under which its release closes the sessions it settles.
+    key: `${args.cause}:${args.seat.id}:pay:${payment.id}`,
     ...("amountPaise" in plan ? { undeliveredPaise: plan.amountPaise } : {}),
     ...(plan.deliveredHeld === undefined
       ? {}

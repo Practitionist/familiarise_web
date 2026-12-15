@@ -1,7 +1,8 @@
 /**
  * The one writer of the class session return ledger (`SessionReturn` and its entries): a class seat's session gets
  * back at most its unit, whichever door returns it, by the CHECK in migration 20261215100000. Every call runs in the
- * transaction that returns the money or credit, and takes the payment row's lock first, as the seat doors do.
+ * transaction that returns the money or credit, and takes the payment rows' locks first, as the seat doors do. A
+ * release of a whole roster costs a fixed number of statements, whatever its size.
  */
 import type { Tx } from "@/lib/prisma";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
@@ -37,94 +38,141 @@ type SeatUnits = {
 
 type LedgerRow = {
   id: string;
+  paymentId: string;
   ordinal: number;
   capPaise: number;
   returnedPaise: number;
 };
 
-/** Locks the payment row; every ledger write takes it before any session row, so racing doors queue in one order. */
+type EntryKind =
+  | "REFUND"
+  | "OWED_MARKER"
+  | "CREDIT_RETURN"
+  | "SEAT_CLOSE"
+  | "GIVE_BACK"
+  | "RETAKE";
+
+type Entry = {
+  rowId: string;
+  kind: EntryKind;
+  deltaPaise: number;
+  returnedTotalPaise: number;
+  sourceKey: string;
+  refundId: string | null;
+};
+
+/** Locks the payment rows in id order; every ledger write takes them before any session row, so racing doors queue in one order. */
 export async function lockSessionReturnPaymentTx(
   tx: Tx,
   paymentId: string,
 ): Promise<void> {
-  await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ${paymentId} FOR UPDATE`;
+  await lockPaymentsTx(tx, [paymentId]);
+}
+
+async function lockPaymentsTx(tx: Tx, paymentIds: readonly string[]) {
+  const ids = [...new Set(paymentIds)];
+  if (ids.length === 0) return;
+  await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
 }
 
 /**
- * The seat a payment funds on a class, and its units from the payment as it stands: the price (a credit seat's
- * credit value) over the sessions sold, the remainder on the residue row. Null when the payment funds no class seat
- * that stores its sessions, which the ledger does not track.
+ * The class seat each payment funds, and its units from the payment as it stands: the price (a credit seat's
+ * credit value) over the sessions sold, the remainder on the residue row. A payment that funds no class seat
+ * storing its sessions is left out: the ledger does not track it.
  */
 async function seatUnitsTx(
   tx: Tx,
-  paymentId: string,
-): Promise<SeatUnits | null> {
-  const payment = await tx.payment.findUnique({
-    where: { id: paymentId },
-    relationLoadStrategy: "join",
+  paymentIds: readonly string[],
+): Promise<Map<string, SeatUnits>> {
+  const units = new Map<string, SeatUnits>();
+  const payments = (
+    await tx.payment.findMany({
+      where: { id: { in: [...new Set(paymentIds)] } },
+      relationLoadStrategy: "join",
+      select: {
+        id: true,
+        userId: true,
+        amountPaise: true,
+        paymentIntent: true,
+        appointmentId: true,
+        appointment: { select: { classId: true } },
+      },
+    })
+  ).filter((p) => p.appointmentId && p.appointment?.classId);
+  if (payments.length === 0) return units;
+  const seats = await tx.appointmentParticipant.findMany({
+    where: {
+      role: "LEARNER",
+      appointmentId: { in: payments.map((p) => p.appointmentId as string) },
+      OR: [
+        { paymentId: { in: payments.map((p) => p.id) } },
+        { paymentId: null, userId: { in: payments.map((p) => p.userId) } },
+      ],
+    },
     select: {
+      paymentId: true,
       userId: true,
-      amountPaise: true,
-      paymentIntent: true,
       appointmentId: true,
-      appointment: { select: { classId: true } },
+      sessionsSold: true,
     },
   });
-  if (!payment?.appointmentId || !payment.appointment?.classId) return null;
-  const seat =
-    (await tx.appointmentParticipant.findFirst({
-      where: {
-        appointmentId: payment.appointmentId,
-        role: "LEARNER",
-        paymentId,
-      },
-      select: { sessionsSold: true },
-    })) ??
-    (await tx.appointmentParticipant.findFirst({
-      where: {
-        appointmentId: payment.appointmentId,
-        role: "LEARNER",
-        paymentId: null,
-        userId: payment.userId,
-      },
-      select: { sessionsSold: true },
-    }));
-  const sold = [...new Set(seat?.sessionsSold ?? [])];
-  if (sold.length === 0) return null;
-  let valuePaise = Number(payment.amountPaise);
-  if (isFreeCreditIntent(payment.paymentIntent)) {
-    const usages = await tx.referralCreditUsage.findMany({
-      where: { paymentId },
-      select: { originalAmountPaise: true },
+  const credit = payments.filter((p) => isFreeCreditIntent(p.paymentIntent));
+  const creditValues = new Map<string, number>();
+  if (credit.length > 0) {
+    const sums = await tx.referralCreditUsage.groupBy({
+      by: ["paymentId"],
+      where: { paymentId: { in: credit.map((p) => p.id) } },
+      _sum: { originalAmountPaise: true },
     });
-    valuePaise = usages.reduce((sum, u) => sum + u.originalAmountPaise, 0);
+    for (const s of sums) {
+      creditValues.set(s.paymentId, Number(s._sum.originalAmountPaise ?? 0));
+    }
   }
-  const unitPaise = Math.floor(valuePaise / sold.length);
-  return {
-    paymentId,
-    appointmentId: payment.appointmentId,
-    sold,
-    unitPaise,
-    residuePaise: valuePaise - unitPaise * sold.length,
-  };
+  for (const p of payments) {
+    const seat =
+      seats.find((s) => s.paymentId === p.id) ??
+      seats.find(
+        (s) =>
+          s.paymentId === null &&
+          s.userId === p.userId &&
+          s.appointmentId === p.appointmentId,
+      );
+    const sold = [...new Set(seat?.sessionsSold ?? [])];
+    if (sold.length === 0) continue;
+    const valuePaise = isFreeCreditIntent(p.paymentIntent)
+      ? (creditValues.get(p.id) ?? 0)
+      : Number(p.amountPaise);
+    const unitPaise = Math.floor(valuePaise / sold.length);
+    units.set(p.id, {
+      paymentId: p.id,
+      appointmentId: p.appointmentId as string,
+      sold,
+      unitPaise,
+      residuePaise: valuePaise - unitPaise * sold.length,
+    });
+  }
+  return units;
 }
 
 const unitOf = (units: SeatUnits, ordinal: number) =>
   ordinal === RESIDUE_ORDINAL ? units.residuePaise : units.unitPaise;
 
 /**
- * Brings every row of the payment to its units now. A session that already got back more than a lowered unit keeps
- * what it got as its unit and cap; a closed one keeps its cap, never raised, and never below what it got back.
+ * Brings every row of these payments to their units now. A session that already got back more than a lowered unit
+ * keeps what it got as its unit and cap, so nothing more of it is returnable and no other session's door is refused;
+ * a closed one keeps its cap, never raised, and never below what it got back. Changes no returned total, so it
+ * writes no entry.
  */
-async function rebaseTx(tx: Tx, units: SeatUnits): Promise<void> {
-  const unit = units.unitPaise;
-  const residue = units.residuePaise;
+async function rebaseTx(tx: Tx, all: readonly SeatUnits[]): Promise<void> {
+  if (all.length === 0) return;
   await tx.$executeRaw`
-    WITH target AS (
-      SELECT id,
-        CASE WHEN "ordinal" = 0 THEN ${residue}::bigint ELSE ${unit}::bigint END AS base,
-        "returnedPaise", "capPaise", "closedAt"
-      FROM "SessionReturn" WHERE "paymentId" = ${units.paymentId}::uuid
+    WITH v AS (
+      SELECT * FROM unnest(${all.map((u) => u.paymentId)}::uuid[], ${all.map((u) => u.unitPaise)}::bigint[],
+                           ${all.map((u) => u.residuePaise)}::bigint[]) AS v(pid, unit, residue)
+    ), target AS (
+      SELECT s.id, CASE WHEN s."ordinal" = 0 THEN v.residue ELSE v.unit END AS base,
+        s."returnedPaise", s."capPaise", s."closedAt"
+      FROM "SessionReturn" s JOIN v ON s."paymentId" = v.pid
     ), next AS (
       SELECT id,
         GREATEST(base, "returnedPaise") AS unit,
@@ -138,76 +186,104 @@ async function rebaseTx(tx: Tx, units: SeatUnits): Promise<void> {
     WHERE s.id = n.id AND (s."unitPaise" <> n.unit OR s."capPaise" <> n.cap)`;
 }
 
-/** The payment's rows for these session numbers, created at their units when absent. */
+/** The rows for these payments' session numbers, created at their units when absent, in two statements. */
 async function rowsTx(
   tx: Tx,
-  units: SeatUnits,
-  ordinals: readonly number[],
+  wanted: readonly { units: SeatUnits; ordinal: number }[],
 ): Promise<LedgerRow[]> {
-  for (const ordinal of ordinals) {
-    const unit = unitOf(units, ordinal);
-    await tx.$executeRaw`
-      INSERT INTO "SessionReturn" ("id", "paymentId", "appointmentId", "ordinal", "unitPaise", "capPaise", "updatedAt")
-      VALUES (uuidv7(), ${units.paymentId}::uuid, ${units.appointmentId}::uuid, ${ordinal}, ${unit}::bigint, ${unit}::bigint, now())
-      ON CONFLICT ("paymentId", "ordinal") DO NOTHING`;
-  }
+  if (wanted.length === 0) return [];
+  const pids = wanted.map((w) => w.units.paymentId);
+  const ordinals = wanted.map((w) => w.ordinal);
+  await tx.$executeRaw`
+    INSERT INTO "SessionReturn" ("id", "paymentId", "appointmentId", "ordinal", "unitPaise", "capPaise", "updatedAt")
+    SELECT uuidv7(), v.pid, v.aid, v.ord, v.unit, v.unit, now()
+    FROM unnest(${pids}::uuid[], ${wanted.map((w) => w.units.appointmentId)}::uuid[], ${ordinals}::int[],
+                ${wanted.map((w) => unitOf(w.units, w.ordinal))}::bigint[]) AS v(pid, aid, ord, unit)
+    ON CONFLICT ("paymentId", "ordinal") DO NOTHING`;
   const rows = await tx.$queryRaw<
-    { id: string; ordinal: number; capPaise: bigint; returnedPaise: bigint }[]
+    {
+      id: string;
+      paymentId: string;
+      ordinal: number;
+      capPaise: bigint;
+      returnedPaise: bigint;
+    }[]
   >`
-    SELECT id, "ordinal", "capPaise", "returnedPaise" FROM "SessionReturn"
-    WHERE "paymentId" = ${units.paymentId}::uuid AND "ordinal" = ANY(${[...ordinals]}::int[])
-    ORDER BY "ordinal"`;
+    SELECT s.id, s."paymentId", s."ordinal", s."capPaise", s."returnedPaise"
+    FROM "SessionReturn" s
+    JOIN (SELECT DISTINCT * FROM unnest(${pids}::uuid[], ${ordinals}::int[]) AS u(pid, ord)) v
+      ON s."paymentId" = v.pid AND s."ordinal" = v.ord
+    ORDER BY s."paymentId", s."ordinal"`;
   return rows.map((r) => ({
     id: r.id,
+    paymentId: r.paymentId,
     ordinal: r.ordinal,
     capPaise: Number(r.capPaise),
     returnedPaise: Number(r.returnedPaise),
   }));
 }
 
-/** Adds `paise` to one row within its cap, closing it at its new total when `close`; false when there is no room. */
+/**
+ * Adds each part to its row within the row's cap in one statement; a closing add also closes the row at its new
+ * total. False when any row had no room, and then nothing of the transaction may commit.
+ */
 async function addTx(
   tx: Tx,
-  row: { id: string },
-  paise: number,
-  entry: {
-    kind: "REFUND" | "OWED_MARKER" | "CREDIT_RETURN" | "SEAT_CLOSE" | "RETAKE";
-    sourceKey: string;
-    refundId: string | null;
-  },
-  close = false,
+  parts: readonly { row: LedgerRow; paise: number }[],
+  entry: { kind: EntryKind; sourceKeys: readonly string[]; refundIds: readonly (string | null)[] },
+  close: boolean,
 ): Promise<boolean> {
+  if (parts.length === 0) return true;
+  const ids = parts.map((p) => p.row.id);
+  const paise = parts.map((p) => p.paise);
   const moved = close
-    ? await tx.$queryRaw<{ returnedPaise: bigint }[]>`
-        UPDATE "SessionReturn"
-        SET "returnedPaise" = "returnedPaise" + ${paise}::bigint,
-            "capPaise" = "returnedPaise" + ${paise}::bigint,
-            "closedAt" = COALESCE("closedAt", now()),
+    ? await tx.$queryRaw<{ id: string; returnedPaise: bigint }[]>`
+        UPDATE "SessionReturn" AS s
+        SET "returnedPaise" = s."returnedPaise" + v.part,
+            "capPaise" = s."returnedPaise" + v.part,
+            "closedAt" = COALESCE(s."closedAt", now()),
             "updatedAt" = now()
-        WHERE id = ${row.id}::uuid AND "returnedPaise" + ${paise}::bigint <= "capPaise"
-        RETURNING "returnedPaise"`
-    : await tx.$queryRaw<{ returnedPaise: bigint }[]>`
-        UPDATE "SessionReturn"
-        SET "returnedPaise" = "returnedPaise" + ${paise}::bigint, "updatedAt" = now()
-        WHERE id = ${row.id}::uuid AND "returnedPaise" + ${paise}::bigint <= "capPaise"
-        RETURNING "returnedPaise"`;
-  if (moved.length === 0) return false;
-  if (paise === 0 && entry.kind !== "SEAT_CLOSE") return true;
-  await appendTx(tx, row.id, paise, Number(moved[0].returnedPaise), entry);
+        FROM unnest(${ids}::uuid[], ${paise}::bigint[]) AS v(id, part)
+        WHERE s.id = v.id AND s."returnedPaise" + v.part <= s."capPaise"
+        RETURNING s.id, s."returnedPaise"`
+    : await tx.$queryRaw<{ id: string; returnedPaise: bigint }[]>`
+        UPDATE "SessionReturn" AS s
+        SET "returnedPaise" = s."returnedPaise" + v.part, "updatedAt" = now()
+        FROM unnest(${ids}::uuid[], ${paise}::bigint[]) AS v(id, part)
+        WHERE s.id = v.id AND s."returnedPaise" + v.part <= s."capPaise"
+        RETURNING s.id, s."returnedPaise"`;
+  if (moved.length !== parts.length) return false;
+  const totals = new Map(moved.map((m) => [m.id, Number(m.returnedPaise)]));
+  await appendTx(
+    tx,
+    parts.flatMap((p, i) =>
+      p.paise === 0 && entry.kind !== "SEAT_CLOSE"
+        ? []
+        : [
+            {
+              rowId: p.row.id,
+              kind: entry.kind,
+              deltaPaise: p.paise,
+              returnedTotalPaise: totals.get(p.row.id) ?? 0,
+              sourceKey: entry.sourceKeys[i],
+              refundId: entry.refundIds[i],
+            },
+          ],
+    ),
+  );
   return true;
 }
 
-async function appendTx(
-  tx: Tx,
-  rowId: string,
-  deltaPaise: number,
-  returnedTotalPaise: number,
-  entry: { kind: string; sourceKey: string; refundId: string | null },
-): Promise<void> {
+/** Appends entries in one statement; each carries its row's total after its change. */
+async function appendTx(tx: Tx, entries: readonly Entry[]): Promise<void> {
+  if (entries.length === 0) return;
   await tx.$executeRaw`
     INSERT INTO "SessionReturnEntry" ("id", "sessionReturnId", "kind", "deltaPaise", "returnedTotalPaise", "sourceKey", "refundId")
-    VALUES (uuidv7(), ${rowId}::uuid, ${entry.kind}::"SessionReturnKind", ${deltaPaise}::bigint,
-            ${returnedTotalPaise}::bigint, ${keyBase(entry.sourceKey)}, ${entry.refundId}::uuid)`;
+    SELECT uuidv7(), v.rid, v.kind::"SessionReturnKind", v.delta, v.total, v.skey, v.refund
+    FROM unnest(${entries.map((e) => e.rowId)}::uuid[], ${entries.map((e) => e.kind)}::text[],
+                ${entries.map((e) => e.deltaPaise)}::bigint[], ${entries.map((e) => e.returnedTotalPaise)}::bigint[],
+                ${entries.map((e) => keyBase(e.sourceKey))}::text[], ${entries.map((e) => e.refundId)}::uuid[])
+      AS v(rid, kind, delta, total, skey, refund)`;
 }
 
 /** What the entries under `sourceKey` still hold on one row: above zero, that obligation is recorded. */
@@ -238,7 +314,7 @@ export async function recordSessionReturnTx(
     refundId?: string;
   },
 ): Promise<SessionReturnOutcome> {
-  await lockSessionReturnPaymentTx(tx, args.paymentId);
+  await lockPaymentsTx(tx, [args.paymentId]);
   const occurrence = await tx.appointmentOccurrence.findUnique({
     where: { id: args.occurrenceId },
     relationLoadStrategy: "join",
@@ -249,7 +325,7 @@ export async function recordSessionReturnTx(
     },
   });
   if (!occurrence?.appointment.classId) return "untracked";
-  const units = await seatUnitsTx(tx, args.paymentId);
+  const units = (await seatUnitsTx(tx, [args.paymentId])).get(args.paymentId);
   if (!units) return "untracked";
   if (units.appointmentId !== occurrence.appointmentId) {
     throw new Error(
@@ -257,17 +333,22 @@ export async function recordSessionReturnTx(
     );
   }
   if (!units.sold.includes(occurrence.ordinal)) return "refused";
-  await rebaseTx(tx, units);
-  const [row] = await rowsTx(tx, units, [occurrence.ordinal]);
+  await rebaseTx(tx, [units]);
+  const [row] = await rowsTx(tx, [{ units, ordinal: occurrence.ordinal }]);
   if ((await heldUnderKeyTx(tx, row.id, args.sourceKey)) > 0) {
     return "recorded";
   }
   if (args.paise <= 0) return "recorded";
-  const added = await addTx(tx, row, args.paise, {
-    kind: args.kind,
-    sourceKey: args.sourceKey,
-    refundId: args.refundId ?? null,
-  });
+  const added = await addTx(
+    tx,
+    [{ row, paise: args.paise }],
+    {
+      kind: args.kind,
+      sourceKeys: [args.sourceKey],
+      refundIds: [args.refundId ?? null],
+    },
+    false,
+  );
   return added ? "recorded" : "refused";
 }
 
@@ -291,60 +372,115 @@ function splitByRoom(rows: readonly LedgerRow[], paise: number): number[] {
   return parts;
 }
 
+/** One release's close: the sessions it settles, what it returns for them (null: all of it), and its key. */
+export type SessionClose = {
+  paymentId: string;
+  /** The session numbers it settles; "all" for every one the seat was sold. */
+  ordinals: readonly number[] | "all";
+  paise: number | null;
+  sourceKey: string;
+  refundId?: string;
+};
+
 /**
- * A seat release settles these sessions and the seat's residue: `paise` is split over what each still has room for,
- * and each is closed at its new total, so no later door returns more of it. Null returns every one in full (a whole
- * credit restoration). A release already recorded under `sourceKey` adds nothing. Refused when `paise` is more than
- * the sessions have room for.
+ * Seat releases settle these sessions and each seat's residue: a release's `paise` is split over what its sessions
+ * still have room for, and each is closed at its new total, so no later door returns more of it. A release already
+ * recorded under its key adds nothing. Refused when `paise` is more than the sessions have room for; the caller
+ * then rolls its transaction back. A fixed number of statements, whatever the count.
  */
+export async function closeSeatSessionsManyTx(
+  tx: Tx,
+  closes: readonly SessionClose[],
+): Promise<Map<string, SessionReturnOutcome>> {
+  const outcomes = new Map<string, SessionReturnOutcome>();
+  if (closes.length === 0) return outcomes;
+  await lockPaymentsTx(
+    tx,
+    closes.map((c) => c.paymentId),
+  );
+  const units = await seatUnitsTx(
+    tx,
+    closes.map((c) => c.paymentId),
+  );
+  const tracked = closes.filter((c) => units.has(c.paymentId));
+  for (const c of closes) {
+    if (!units.has(c.paymentId)) outcomes.set(c.paymentId, "untracked");
+  }
+  if (tracked.length === 0) return outcomes;
+  const done = await tx.$queryRaw<{ paymentId: string; sourceKey: string }[]>`
+    SELECT DISTINCT s."paymentId", e."sourceKey" FROM "SessionReturnEntry" e
+    JOIN "SessionReturn" s ON s.id = e."sessionReturnId"
+    WHERE e."kind" = 'SEAT_CLOSE'
+      AND s."paymentId" = ANY(${tracked.map((c) => c.paymentId)}::uuid[])
+      AND e."sourceKey" = ANY(${tracked.map((c) => keyBase(c.sourceKey))}::text[])`;
+  const pending: { close: SessionClose; units: SeatUnits; ordinals: number[] }[] =
+    [];
+  for (const close of tracked) {
+    const seat = units.get(close.paymentId) as SeatUnits;
+    const recorded = done.some(
+      (d) =>
+        d.paymentId === close.paymentId &&
+        d.sourceKey === keyBase(close.sourceKey),
+    );
+    const sessions =
+      close.ordinals === "all"
+        ? [...seat.sold]
+        : close.ordinals.filter((n) => seat.sold.includes(n));
+    if (recorded || sessions.length === 0) {
+      outcomes.set(close.paymentId, "recorded");
+      continue;
+    }
+    pending.push({
+      close,
+      units: seat,
+      ordinals:
+        seat.residuePaise > 0 ? [RESIDUE_ORDINAL, ...sessions] : sessions,
+    });
+  }
+  if (pending.length === 0) return outcomes;
+  await rebaseTx(
+    tx,
+    pending.map((p) => p.units),
+  );
+  const rows = await rowsTx(
+    tx,
+    pending.flatMap((p) =>
+      p.ordinals.map((ordinal) => ({ units: p.units, ordinal })),
+    ),
+  );
+  const parts: { row: LedgerRow; paise: number }[] = [];
+  const sourceKeys: string[] = [];
+  const refundIds: (string | null)[] = [];
+  for (const { close, ordinals } of pending) {
+    const own = rows.filter(
+      (r) => r.paymentId === close.paymentId && ordinals.includes(r.ordinal),
+    );
+    const room = own.reduce((sum, r) => sum + r.capPaise - r.returnedPaise, 0);
+    const paise = close.paise ?? room;
+    if (paise > room) {
+      outcomes.set(close.paymentId, "refused");
+      continue;
+    }
+    for (const [i, part] of splitByRoom(own, paise).entries()) {
+      parts.push({ row: own[i], paise: part });
+      sourceKeys.push(close.sourceKey);
+      refundIds.push(close.refundId ?? null);
+    }
+    outcomes.set(close.paymentId, "recorded");
+  }
+  if (!(await addTx(tx, parts, { kind: "SEAT_CLOSE", sourceKeys, refundIds }, true))) {
+    throw new Error("A session return row changed under its payment's lock");
+  }
+  return outcomes;
+}
+
+/** {@link closeSeatSessionsManyTx} for one release. */
 export async function closeSeatSessionsTx(
   tx: Tx,
-  args: {
-    paymentId: string;
-    /** The session numbers it settles; "all" for every one the seat was sold. */
-    ordinals: readonly number[] | "all";
-    paise: number | null;
-    sourceKey: string;
-    refundId?: string;
-  },
+  close: SessionClose,
 ): Promise<SessionReturnOutcome> {
-  await lockSessionReturnPaymentTx(tx, args.paymentId);
-  const units = await seatUnitsTx(tx, args.paymentId);
-  if (!units) return "untracked";
-  const [closed] = await tx.$queryRaw<{ id: string }[]>`
-    SELECT e.id FROM "SessionReturnEntry" e JOIN "SessionReturn" s ON s.id = e."sessionReturnId"
-    WHERE s."paymentId" = ${args.paymentId}::uuid AND e."kind" = 'SEAT_CLOSE'
-      AND e."sourceKey" = ${keyBase(args.sourceKey)}
-    LIMIT 1`;
-  if (closed) return "recorded";
-  const sessions =
-    args.ordinals === "all"
-      ? [...units.sold]
-      : args.ordinals.filter((n) => units.sold.includes(n));
-  if (sessions.length === 0) return "recorded";
-  await rebaseTx(tx, units);
-  const ordinals =
-    units.residuePaise > 0 ? [RESIDUE_ORDINAL, ...sessions] : sessions;
-  const rows = await rowsTx(tx, units, ordinals);
-  const room = rows.reduce((sum, r) => sum + r.capPaise - r.returnedPaise, 0);
-  const paise = args.paise ?? room;
-  if (paise > room) return "refused";
-  const parts = splitByRoom(rows, paise);
-  for (const [i, row] of rows.entries()) {
-    const added = await addTx(
-      tx,
-      row,
-      parts[i],
-      {
-        kind: "SEAT_CLOSE",
-        sourceKey: args.sourceKey,
-        refundId: args.refundId ?? null,
-      },
-      true,
-    );
-    if (!added) return "refused";
-  }
-  return "recorded";
+  const outcomes = await closeSeatSessionsManyTx(tx, [close]);
+  return outcomes.get(close.paymentId) ?? "untracked";
 }
 
 /**
@@ -361,37 +497,41 @@ export async function returnSessionCreditsTx(
     refundId: string;
   },
 ): Promise<SessionReturnOutcome> {
-  await lockSessionReturnPaymentTx(tx, args.paymentId);
-  const units = await seatUnitsTx(tx, args.paymentId);
+  await lockPaymentsTx(tx, [args.paymentId]);
+  const units = (await seatUnitsTx(tx, [args.paymentId])).get(args.paymentId);
   if (!units) return "untracked";
-  await rebaseTx(tx, units);
-  const sessions = args.candidates.filter((n) => units.sold.includes(n));
+  await rebaseTx(tx, [units]);
+  const sessions = [
+    ...new Set(args.candidates.filter((n) => units.sold.includes(n))),
+  ];
   const ordinals =
     units.residuePaise > 0 ? [...sessions, RESIDUE_ORDINAL] : sessions;
-  const rows = await rowsTx(tx, units, ordinals);
-  // rowsTx reads in number order; the residue is filled last.
-  rows.sort(
-    (a, b) =>
-      Number(a.ordinal === RESIDUE_ORDINAL) -
-        Number(b.ordinal === RESIDUE_ORDINAL) || a.ordinal - b.ordinal,
+  const rows = await rowsTx(
+    tx,
+    ordinals.map((ordinal) => ({ units, ordinal })),
   );
+  // The candidates in their order, then the residue.
+  const ordered = ordinals.flatMap((n) => rows.filter((r) => r.ordinal === n));
+  const parts: { row: LedgerRow; paise: number }[] = [];
   let left = args.paise;
-  for (const row of rows) {
-    if (left === 0) break;
+  for (const row of ordered) {
     const take = Math.min(left, row.capPaise - row.returnedPaise);
     if (take <= 0) continue;
-    if (
-      !(await addTx(tx, row, take, {
-        kind: "CREDIT_RETURN",
-        sourceKey: args.sourceKey,
-        refundId: args.refundId,
-      }))
-    ) {
-      return "refused";
-    }
+    parts.push({ row, paise: take });
     left -= take;
   }
-  return left === 0 ? "recorded" : "refused";
+  if (left > 0) return "refused";
+  const added = await addTx(
+    tx,
+    parts,
+    {
+      kind: "CREDIT_RETURN",
+      sourceKeys: parts.map(() => args.sourceKey),
+      refundIds: parts.map(() => args.refundId),
+    },
+    false,
+  );
+  return added ? "recorded" : "refused";
 }
 
 /** Per row, what a refund's entries added and what they still hold. */
@@ -426,21 +566,27 @@ export async function giveBackSessionReturnsTx(
   tx: Tx,
   refundId: string,
 ): Promise<void> {
-  const rows = await refundEntriesTx(tx, refundId);
-  if (rows.length === 0) return;
-  await lockSessionReturnPaymentTx(tx, rows[0].paymentId);
-  for (const row of rows.filter((r) => r.net > 0)) {
-    const [moved] = await tx.$queryRaw<{ returnedPaise: bigint }[]>`
-      UPDATE "SessionReturn"
-      SET "returnedPaise" = "returnedPaise" - ${row.net}::bigint, "updatedAt" = now()
-      WHERE id = ${row.id}::uuid
-      RETURNING "returnedPaise"`;
-    await appendTx(tx, row.id, -row.net, Number(moved.returnedPaise), {
-      kind: "GIVE_BACK",
-      sourceKey: row.sourceKey,
+  const held = (await refundEntriesTx(tx, refundId)).filter((r) => r.net > 0);
+  if (held.length === 0) return;
+  await lockPaymentsTx(tx, [held[0].paymentId]);
+  const moved = await tx.$queryRaw<{ id: string; returnedPaise: bigint }[]>`
+    UPDATE "SessionReturn" AS s
+    SET "returnedPaise" = s."returnedPaise" - v.back, "updatedAt" = now()
+    FROM unnest(${held.map((r) => r.id)}::uuid[], ${held.map((r) => r.net)}::bigint[]) AS v(id, back)
+    WHERE s.id = v.id
+    RETURNING s.id, s."returnedPaise"`;
+  const totals = new Map(moved.map((m) => [m.id, Number(m.returnedPaise)]));
+  await appendTx(
+    tx,
+    held.map((r) => ({
+      rowId: r.id,
+      kind: "GIVE_BACK" as const,
+      deltaPaise: -r.net,
+      returnedTotalPaise: totals.get(r.id) ?? 0,
+      sourceKey: r.sourceKey,
       refundId,
-    });
-  }
+    })),
+  );
 }
 
 /**
@@ -451,31 +597,49 @@ export async function retakeSessionReturnsTx(
   tx: Tx,
   refundId: string,
 ): Promise<void> {
-  const rows = await refundEntriesTx(tx, refundId);
-  const owed = rows.filter((r) => r.written > r.net);
+  const owed = (await refundEntriesTx(tx, refundId)).filter(
+    (r) => r.written > r.net,
+  );
   if (owed.length === 0) return;
-  await lockSessionReturnPaymentTx(tx, owed[0].paymentId);
-  const units = await seatUnitsTx(tx, owed[0].paymentId);
-  if (units) await rebaseTx(tx, units);
+  const paymentId = owed[0].paymentId;
+  await lockPaymentsTx(tx, [paymentId]);
+  const units = (await seatUnitsTx(tx, [paymentId])).get(paymentId);
+  if (units) await rebaseTx(tx, [units]);
+  const now = await tx.$queryRaw<
+    { id: string; ordinal: number; capPaise: bigint; returnedPaise: bigint }[]
+  >`SELECT id, "ordinal", "capPaise", "returnedPaise" FROM "SessionReturn" WHERE id = ANY(${owed.map((r) => r.id)}::uuid[])`;
+  const parts: { row: LedgerRow; paise: number }[] = [];
+  const sourceKeys: string[] = [];
   let overPaise = 0;
-  for (const row of owed) {
-    const [now] = await tx.$queryRaw<
-      { capPaise: bigint; returnedPaise: bigint }[]
-    >`SELECT "capPaise", "returnedPaise" FROM "SessionReturn" WHERE id = ${row.id}::uuid`;
-    const want = row.written - row.net;
-    const take = Math.min(
-      want,
-      Number(now.capPaise) - Number(now.returnedPaise),
+  for (const r of owed) {
+    const current = now.find((n) => n.id === r.id);
+    if (!current) continue;
+    const want = r.written - r.net;
+    const take = Math.max(
+      0,
+      Math.min(want, Number(current.capPaise) - Number(current.returnedPaise)),
     );
     if (take > 0) {
-      await addTx(tx, row, take, {
-        kind: "RETAKE",
-        sourceKey: row.sourceKey,
-        refundId,
+      parts.push({
+        row: {
+          id: r.id,
+          paymentId,
+          ordinal: current.ordinal,
+          capPaise: Number(current.capPaise),
+          returnedPaise: Number(current.returnedPaise),
+        },
+        paise: take,
       });
+      sourceKeys.push(r.sourceKey);
     }
-    overPaise += want - Math.max(take, 0);
+    overPaise += want - take;
   }
+  await addTx(
+    tx,
+    parts,
+    { kind: "RETAKE", sourceKeys, refundIds: parts.map(() => refundId) },
+    false,
+  );
   if (overPaise <= 0) return;
   await recordSystemEvent({
     db: tx,
@@ -483,7 +647,7 @@ export async function retakeSessionReturnsTx(
     category: "PAYMENT",
     severity: "WARN",
     message: `Refund ${refundId} went through after its class sessions were returned another way: ${overPaise} paise was returned twice`,
-    context: { refundId, paymentId: owed[0].paymentId, overPaise },
+    context: { refundId, paymentId, overPaise },
     correlationId: `${SESSION_RETURN_OVER_PREFIX}${refundId}`,
   });
 }

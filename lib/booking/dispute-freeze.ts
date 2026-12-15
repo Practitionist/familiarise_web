@@ -621,6 +621,7 @@ async function endDisputedSeat(
     payment,
     releasedAt: args.now,
     cause: "payment dispute lost",
+    key: disputeLostRefundKey(args.disputeRowId, payment.id),
     returnAbsorbedPaise,
   });
   // Another door's refund still owed keeps the payment; this share is then recorded for a person.

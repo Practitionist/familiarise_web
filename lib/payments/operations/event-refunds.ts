@@ -60,8 +60,15 @@ import {
   CLASS_END_REFUND_KEY_PREFIX,
   ADMIN_EVENT_REFUND_KEY_PREFIX,
   storedSessionsSold,
+  undeliveredSoldOrdinals,
+  unplacedSoldOrdinals,
   type SeatLedger,
 } from "@/lib/booking/class-series";
+import {
+  closeSeatSessionsManyTx,
+  type SessionClose,
+} from "@/lib/booking/session-returns";
+import { SESSION_ALREADY_REFUNDED_MESSAGE } from "@/lib/booking/session-number-refunds";
 import { settleTopUpsIntoSeatSharesTx } from "@/lib/backoffice/top-up-hold";
 import { rupees } from "./owed-refund-failure";
 import { purposeRecorded, CLASS_END_UNRECORDED_PREFIX } from "./refund-purpose";
@@ -303,7 +310,8 @@ async function planEventSeats(
         payment: p,
         releasedAt,
         cause: prefix,
-        ownKey: `${prefix}:${args.eventId}:pay:${p.id}`,
+        key,
+        ownKey: key,
       });
       // Decided below with the other released seats; the entry keeps the seat's place.
       plans.set(p.id, { kind: "settled" });
@@ -793,6 +801,8 @@ type ReleasedSeatArgs = {
   releasedAt: Date;
   /** Why the seat was released, for the operator's queue row. */
   cause: string;
+  /** The key of the door's own refund or marker, under which the release closes the class sessions it settles. */
+  key: string;
   /** What a lost dispute's return already took off another obligation's owed marker in the caller's transaction. */
   returnAbsorbedPaise?: number;
   /** The door's own refund key: a re-run replays its own refund instead of counting it against itself. */
@@ -863,11 +873,13 @@ export async function releasedSeatSharesTx(
   const facts = await loadReleasedSeatFacts(tx, seats);
   const unrecorded: Parameters<typeof recordSeatShareRowsTx>[1][number][] = [];
   const money: { paymentId: string; cause: string }[] = [];
+  const closes: SessionClose[] = [];
   for (const seat of seats) {
     const paymentId = seat.payment.id;
     const sized = sizeReleasedSeatFrom(seat, facts);
     if (sized.kind === "credit") {
       if (sized.deliveredHeld === 0) {
+        closes.push(...releasedClose(seat, facts, null));
         shares.set(paymentId, { kind: "owe", amountPaise: null });
         continue;
       }
@@ -892,6 +904,7 @@ export async function releasedSeatSharesTx(
       });
       shares.set(paymentId, { kind: "parked" });
     } else {
+      closes.push(...releasedClose(seat, facts, sized.amountPaise));
       money.push({ paymentId, cause: seat.cause });
       shares.set(
         paymentId,
@@ -901,10 +914,54 @@ export async function releasedSeatSharesTx(
       );
     }
   }
+  await closeSessionsOrRefuseTx(tx, closes);
   await recordSeatShareRowsTx(tx, unrecorded);
   // One unit, one obligation: an unpaid held top-up for a seat's own undelivered sessions is inside its share.
   await settleTopUpsIntoSeatSharesTx(tx, money, returnsUndeliveredSessionsOf);
   return shares;
+}
+
+/**
+ * A class seat's release closes the sessions it had not had by its release (a leave counts one under way as had)
+ * and the seat's residue at the share it sized, so no later door returns more of them. Nothing for a webinar.
+ */
+function releasedClose(
+  seat: ReleasedSeatArgs,
+  facts: ReleasedSeatsFacts,
+  paise: number | null,
+): SessionClose[] {
+  const sessions = facts.sessions.get(seat.appointmentId);
+  const row = facts.seats.find(
+    (s) => s.appointmentId === seat.appointmentId && s.userId === seat.userId,
+  );
+  if (!sessions?.isClass || !row?.sessionsSold.length) return [];
+  return [
+    {
+      paymentId: seat.payment.id,
+      ordinals: undeliveredSoldOrdinals({
+        sessionsSold: row.sessionsSold,
+        occurrences: sessions.occurrences,
+        at: seat.releasedAt,
+        inProgressDelivered: seat.deliveredHeld !== undefined,
+      }),
+      paise,
+      sourceKey: seat.key,
+    },
+  ];
+}
+
+/** Writes the closes on the session return ledger; one refused rolls the door's whole commit back. */
+async function closeSessionsOrRefuseTx(
+  tx: Tx,
+  closes: readonly SessionClose[],
+): Promise<void> {
+  const outcomes = await closeSeatSessionsManyTx(tx, closes);
+  if ([...outcomes.values()].includes("refused")) {
+    throw new RefundValidationError(
+      SESSION_ALREADY_REFUNDED_MESSAGE,
+      "SESSION_ALREADY_REFUNDED",
+    );
+  }
 }
 
 /** Locks the payments' rows in one statement; the statement's ORDER BY takes the locks in id order. */
@@ -1169,6 +1226,10 @@ async function classEndSharesTx(
   if (seats.length === 0) return shares;
   const ids = seats.map((s) => s.payment.id);
   await lockPaymentsTx(tx, ids);
+  const unplacedCloses: {
+    payment: { id: string; appointmentId: string | null };
+    paise: number;
+  }[] = [];
   const refunds = await tx.refund.findMany({
     where: { paymentId: { in: ids } },
     orderBy: { createdAt: "asc" },
@@ -1209,6 +1270,7 @@ async function classEndSharesTx(
       owedBalancePaise(Number(payment.amountPaise), balances),
     );
     if (owedPaise <= 0) {
+      unplacedCloses.push({ payment, paise: 0 });
       shares.set(payment.id, { kind: "none" });
     } else if (!live.every(purposeRecorded)) {
       shares.set(payment.id, { kind: "parked" });
@@ -1222,9 +1284,11 @@ async function classEndSharesTx(
         ),
       });
     } else {
+      unplacedCloses.push({ payment, paise: owedPaise });
       shares.set(payment.id, { kind: "owe", amountPaise: owedPaise });
     }
   }
+  await closeUnplacedSessionsTx(tx, classId, unplacedCloses);
   if (unrecorded.length === 0) return shares;
   const correlationIdOf = (paymentId: string) =>
     `${CLASS_END_UNRECORDED_PREFIX}${classId}:pay:${paymentId}`;
@@ -1262,6 +1326,70 @@ async function classEndSharesTx(
 
 /** The dedupe prefix of class-end settlement; each seat's key is `class-end:<classId>:pay:<paymentId>`. */
 const CLASS_END_DEDUPE_PREFIX = CLASS_END_REFUND_KEY_PREFIX.slice(0, -1);
+
+/**
+ * Class end closes the sessions each seat was sold that no row placed, at what it owes for them, in a fixed number
+ * of statements. One refused rolls the commit back.
+ */
+async function closeUnplacedSessionsTx(
+  tx: Tx,
+  classId: string,
+  owed: readonly {
+    payment: { id: string; appointmentId: string | null };
+    paise: number;
+  }[],
+): Promise<void> {
+  const placed = owed.filter((o) => o.payment.appointmentId);
+  if (placed.length === 0) return;
+  const seats = await tx.appointmentParticipant.findMany({
+    where: {
+      paymentId: { in: placed.map((o) => o.payment.id) },
+      role: "LEARNER",
+    },
+    select: { paymentId: true, sessionsSold: true },
+  });
+  const occurrences = await tx.appointmentOccurrence.findMany({
+    where: {
+      appointmentId: {
+        in: [...new Set(placed.map((o) => o.payment.appointmentId as string))],
+      },
+      deletedAt: null,
+      isTentative: false,
+    },
+    select: {
+      appointmentId: true,
+      ordinal: true,
+      startsAt: true,
+      endsAt: true,
+      completionStatus: true,
+      movedAt: true,
+      hostCancelledAt: true,
+      voidedAt: true,
+    },
+  });
+  const now = new Date();
+  await closeSessionsOrRefuseTx(
+    tx,
+    placed.flatMap(({ payment, paise }) => {
+      const sold = seats.find((s) => s.paymentId === payment.id)?.sessionsSold;
+      if (!sold?.length) return [];
+      return [
+        {
+          paymentId: payment.id,
+          ordinals: unplacedSoldOrdinals({
+            sessionsSold: sold,
+            occurrences: occurrences.filter(
+              (o) => o.appointmentId === payment.appointmentId,
+            ),
+            now,
+          }),
+          paise,
+          sourceKey: `${CLASS_END_DEDUPE_PREFIX}:${classId}:pay:${payment.id}`,
+        },
+      ];
+    }),
+  );
+}
 
 /** What class-end settlement stamped: seats owed a refund, and credit seats queued for a human. */
 export type ClassEndSettlement = {
