@@ -649,6 +649,42 @@ describe("ensure-call-type-grants", () => {
     expect(applied().call_member).toContain("join-call");
     // A sealed room stays sealed at Stream; reopening rotates the call id.
     expect(applied().call_member).not.toContain("join-ended-call");
-    expect(applied().call_member).toContain("update-call-permissions");
+    // Stage and permission changes run in the stage route as admin.
+    expect(applied().call_member).not.toContain("update-call-permissions");
+  });
+
+  it("takes every creator-scoped update and member grant off user and call_member, keeping mute and pin", async () => {
+    const creatorScoped = [
+      "update-call-owner",
+      "update-call-settings-owner",
+      "update-call-permissions-owner",
+      "update-call-member-owner",
+      "remove-call-member-owner",
+      "mute-users-owner",
+      "pin-call-track-owner",
+    ];
+    stored = {
+      ...LIVE_GRANTS(),
+      user: [...LIVE_GRANTS().user, ...creatorScoped],
+      call_member: [...LIVE_GRANTS().call_member, ...creatorScoped],
+    };
+
+    const code = await ensureCallTypeGrants({
+      apply: true,
+      restore: false,
+      deployConfirmed: true,
+    });
+
+    expect(code).toBe(0);
+    for (const role of ["user", "call_member"]) {
+      expect(
+        applied()[role].filter((p) =>
+          /^(update-call|remove-call-member)/.test(p),
+        ),
+      ).toEqual([]);
+      expect(applied()[role]).toEqual(
+        expect.arrayContaining(["mute-users-owner", "pin-call-track-owner"]),
+      );
+    }
   });
 });

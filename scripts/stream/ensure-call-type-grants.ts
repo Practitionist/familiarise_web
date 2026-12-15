@@ -4,9 +4,9 @@
  * from `user`/`guest`, and `end-call`, `list-recordings` plus every billable
  * permission (with `-owner` / `-any-team` variants) from `user`, `guest` and
  * `call_member`. Recordings reach clients only through our API. `user` and
- * `call_member` keep `remove-call-member` / `update-call-member` only as `-owner`,
- * and lose `kick-user` / `block-user` in every scope: removals go through the
- * conduct removal routes.
+ * `call_member` lose `update-call`, `update-call-settings`, `update-call-permissions`,
+ * `update-call-member`, `remove-call-member`, `kick-user` and `block-user` in every
+ * scope (server routes act as admin) and keep `mute-users-owner` and `pin-call-track-owner`.
  *
  *   npx tsx scripts/stream/ensure-call-type-grants.ts
  *   npx tsx scripts/stream/ensure-call-type-grants.ts --apply --routes-are-deployed

@@ -4,10 +4,10 @@
  * Runs:
  *   1. ensureAppSettings (`guest_user_creation_disabled: true`, `enable_hook_payload_compression: false`)
  *   2. ensureCallTypeGrants (`default` role grant hardening)
- *   3. hardenUnusedCallTypes (`audio_room`, `livestream`, `development` reach & billable strip)
+ *   3. hardenUnusedTypes (unused call types lose reach & billable grants; unused chat types grant end users nothing)
  *   4. ensureDefaultCallTypeSettings (`session.inactivity_timeout_seconds: 300` on `default`)
  *   5. ensureCoPresenterRole (custom `co_presenter` role and its grants on `default`)
- *   6. ensureMessagingGrants (`user` loses the owner truncate/delete/update grants on `messaging`)
+ *   6. ensureChatTypeGrants (`messaging`, `team`: `user` creates no channel and holds no creator grant; `channel_moderator` loses settings, freeze and member grants)
  *   7. ensureChatReminders (`reminders` + `read_events` on `messaging`, app `reminders_interval: 1800`)
  *
  * Usage:
@@ -33,8 +33,8 @@ import {
 } from "@/lib/stream/control-plane-contract";
 import { ensureAppSettings } from "./ensure-app-settings";
 import { ensureCallTypeGrants } from "./ensure-call-type-grants";
-import { ensureMessagingGrants } from "./ensure-messaging-grants";
-import { hardenUnusedCallTypes } from "./harden-unused-call-types";
+import { ensureChatTypeGrants } from "./ensure-chat-type-grants";
+import { hardenUnusedTypes } from "./harden-unused-types";
 
 export interface EnsureOptions {
   apply: boolean;
@@ -225,8 +225,8 @@ export async function ensureStreamConfig(opts: EnsureOptions): Promise<number> {
   });
   if (grantsCode !== 0) return grantsCode;
 
-  console.log("\n=== [3/7] Unused Call Types Hardening ===");
-  const hardenCode = await hardenUnusedCallTypes({ apply: opts.apply });
+  console.log("\n=== [3/7] Unused Call and Chat Types Hardening ===");
+  const hardenCode = await hardenUnusedTypes({ apply: opts.apply });
   if (hardenCode !== 0) return hardenCode;
 
   console.log("\n=== [4/7] Default Call Type Session Settings ===");
@@ -239,9 +239,9 @@ export async function ensureStreamConfig(opts: EnsureOptions): Promise<number> {
   const coPresenterCode = await ensureCoPresenterRole({ apply: opts.apply });
   if (coPresenterCode !== 0) return coPresenterCode;
 
-  console.log("\n=== [6/7] Messaging Channel Type Grants ===");
-  const messagingCode = await ensureMessagingGrants({ apply: opts.apply });
-  if (messagingCode !== 0) return messagingCode;
+  console.log("\n=== [6/7] Chat Channel Type Grants ===");
+  const chatGrantsCode = await ensureChatTypeGrants({ apply: opts.apply });
+  if (chatGrantsCode !== 0) return chatGrantsCode;
 
   console.log("\n=== [7/7] Chat Unread Reminders ===");
   return ensureChatReminders({ apply: opts.apply });
