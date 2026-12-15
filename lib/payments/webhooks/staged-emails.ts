@@ -387,8 +387,8 @@ export async function preparePaymentFailedEmail(
       },
     },
   } as const;
+  // join-loading: allow webhook, job, sweep or post-commit notify read, not on a request path
   const appointment = payment.appointmentId
-    // join-loading: allow webhook, job, sweep or post-commit notify read, not on a request path
     ? await db.appointment.findUnique({
         where: { id: payment.appointmentId },
         select: {
