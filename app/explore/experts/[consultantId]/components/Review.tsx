@@ -4,6 +4,8 @@ import { TPublicConsultantReview } from "@/types/review";
 import { StarIcon } from "lucide-react";
 import React from "react";
 
+const STAR_POSITIONS = [1, 2, 3, 4, 5] as const;
+
 const Review: React.FC<Readonly<TPublicConsultantReview>> = ({
   learnerProfile,
   expertProfile,
@@ -49,11 +51,20 @@ const Review: React.FC<Readonly<TPublicConsultantReview>> = ({
               )}
             </p>
           </div>
-          <div className="flex items-center">
-            {[...Array(5)].map((_, i) => (
+          <div
+            role="img"
+            aria-label={`${rating} out of 5 stars`}
+            className="flex items-center gap-0.5"
+          >
+            {STAR_POSITIONS.map((position) => (
               <StarIcon
-                key={`star-${rating}-${i}`}
-                className={`w-4 h-4 ${i < rating ? "text-yellow-400" : "text-muted"}`}
+                key={position}
+                aria-hidden="true"
+                className={`w-4 h-4 ${
+                  position <= rating
+                    ? "fill-amber-500 text-amber-500"
+                    : "text-muted-foreground/40"
+                }`}
               />
             ))}
           </div>
@@ -66,10 +77,9 @@ const Review: React.FC<Readonly<TPublicConsultantReview>> = ({
             one that is meant to be read. A public review of a named professional
             with no way to answer it is the shape every benchmarked platform has
             moved away from. */}
-        {/* A flat footer of the same card, not an inset box: the reply is a
-            property of this review, and there is no thread beneath it. */}
+        {/* A recessed callout under the review it answers; there is no thread beneath it. */}
         {replyBody && (
-          <div className="mt-3 pt-3 border-t border-border">
+          <div className="mt-3 rounded-r-lg border-l-2 border-border bg-muted/50 px-4 py-3">
             <p className="text-xs font-medium text-foreground">
               {consultantName
                 ? `Reply from ${consultantName}`

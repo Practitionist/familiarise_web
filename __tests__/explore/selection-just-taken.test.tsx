@@ -13,6 +13,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 
 let mockMonth: Record<string, unknown[]> = {};
@@ -100,9 +101,12 @@ const plan = (id: string, title: string) => ({
 const mockBook = jest.fn();
 
 function Dialog({ mode = "INSTANT" }: Readonly<{ mode?: BookingMode }>) {
+  const [selectedPlanId, setSelectedPlanId] = React.useState("plan-a");
   return (
     <ConsultationPricingToggle
       consultationOptions={[plan("plan-a", "A"), plan("plan-b", "B")]}
+      selectedPlanId={selectedPlanId}
+      onSelectPlanId={setSelectedPlanId}
       consultantDetails={{
         id: "cp-1",
         bookingMode: mode,
@@ -147,16 +151,24 @@ afterEach(() => jest.useRealTimers());
 const time = (name: RegExp) => screen.getByRole("button", { name });
 const bookNow = (index: number) =>
   fireEvent.click(screen.getAllByRole("button", { name: "Book Now" })[index]);
+/** The step button that moves from the times to Review; it waits for a pick. */
+const continueToReview = () => screen.getByRole("button", { name: "Continue" });
 
 it("clears a pick a poll shows taken and disables the button", () => {
   const { rerender } = render(<Dialog />);
   bookNow(0);
   fireEvent.click(time(/^10:00 am to 10:30 am, free/));
-  const cta = screen.getByRole("button", { name: "Continue to Checkout" });
-  expect(cta).toBeEnabled();
+  fireEvent.click(continueToReview());
+  expect(
+    screen.getByRole("button", { name: "Continue to Checkout" }),
+  ).toBeEnabled();
   mockMonth = { "2026-11-04": atoms([10]) };
   act(() => rerender(<Dialog />));
-  expect(cta).toBeDisabled();
+  // The pick is gone, so Review gives way to the times again.
+  expect(
+    screen.queryByRole("button", { name: "Continue to Checkout" }),
+  ).toBeNull();
+  expect(continueToReview()).toBeDisabled();
   expect(screen.queryByRole("button", { name: /^10:00 am/ })).toBeNull();
   expect(
     screen.getByRole("button", { name: "Hide taken times" }),
@@ -180,6 +192,7 @@ it("books the second card's plan, and reads a held time as taken", async () => {
     screen.getByRole("heading", { name: /Book B Consultation/ }),
   ).toBeVisible();
   fireEvent.click(time(/^11:00 am to 11:30 am, free/));
+  fireEvent.click(continueToReview());
   fireEvent.click(screen.getByRole("button", { name: "Request this time" }));
   await waitFor(() => expect(fetchMock).toHaveBeenCalled());
   const [, init] = fetchMock.mock.calls[0];
@@ -190,13 +203,14 @@ it("books the second card's plan, and reads a held time as taken", async () => {
     ).toHaveAttribute("aria-expanded", "true"),
   );
   expect(screen.getByRole("status")).toHaveTextContent(/just taken/);
-  expect(screen.getByRole("listitem")).toHaveTextContent(
-    /^11:00 am to 11:30 am, taken, someone else/,
-  );
+  expect(
+    within(screen.getByRole("region", { name: "Times" })).getByRole("listitem"),
+  ).toHaveTextContent(/^11:00 am to 11:30 am, taken, someone else/);
   expect(screen.getByText("Notify me")).toBeVisible();
   expect(
-    screen.getByRole("button", { name: "Request this time" }),
-  ).toBeDisabled();
+    screen.queryByRole("button", { name: "Request this time" }),
+  ).toBeNull();
+  expect(continueToReview()).toBeDisabled();
 });
 
 it("checkout's choose-another-time link opens that plan's dialog with nothing picked", () => {
@@ -212,9 +226,7 @@ it("checkout's choose-another-time link opens that plan's dialog with nothing pi
     "aria-pressed",
     "false",
   );
-  expect(
-    screen.getByRole("button", { name: "Continue to Checkout" }),
-  ).toBeDisabled();
+  expect(continueToReview()).toBeDisabled();
 });
 
 const savedIntentForPlanA = () => ({
@@ -246,9 +258,7 @@ it.each([
     expect(
       screen.getByRole("heading", { name: /Book B Consultation/ }),
     ).toBeVisible();
-    expect(
-      screen.getByRole("button", { name: "Continue to Checkout" }),
-    ).toBeDisabled();
+    expect(continueToReview()).toBeDisabled();
     expect(mockBook).not.toHaveBeenCalled();
   },
 );
@@ -282,6 +292,7 @@ it("a time requested from the recovery link survives the sign-in round trip", ()
   openRecoveryLinkSignedOut();
   const { unmount } = render(<Dialog mode="REQUEST" />);
   fireEvent.click(time(/^10:00 am to 10:30 am, free/));
+  fireEvent.click(continueToReview());
   fireEvent.click(screen.getByRole("button", { name: "Request this time" }));
   returnFromSignIn(unmount, "REQUEST");
   expect(
@@ -349,4 +360,77 @@ it("a waitlist notice link opens its plan's dialog on that time, ready for check
       window: expect.objectContaining({ type: "WEEKLY" }),
     }),
   );
+});
+
+describe("the booking dialog's steps", () => {
+  const currentStep = () =>
+    screen
+      .getByRole("list", { name: "Booking progress" })
+      .querySelector('[aria-current="step"]')?.textContent;
+
+  it("Next and Back move between Date and Time; Continue waits for a picked time", () => {
+    render(<Dialog />);
+    bookNow(0);
+    expect(currentStep()).toMatch(/Date$/);
+    expect(continueToReview()).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(currentStep()).toMatch(/Time$/);
+    expect(continueToReview()).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(currentStep()).toMatch(/Date$/);
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+  });
+
+  it("Review shows the plan, the time in the viewer's zone and the price, then books", () => {
+    render(<Dialog />);
+    bookNow(1);
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    fireEvent.click(time(/^11:00 am to 11:30 am, free/));
+    expect(
+      screen.queryByRole("region", { name: "Booking summary" }),
+    ).toBeNull();
+    fireEvent.click(continueToReview());
+    expect(currentStep()).toMatch(/Review$/);
+    const summary = screen.getByRole("region", { name: "Booking summary" });
+    expect(summary).toHaveTextContent("B");
+    expect(summary).toHaveTextContent("₹500");
+    expect(summary).toHaveTextContent(/Wed,? 4 Nov, 11:00 am to 11:30 am/);
+    expect(summary).toHaveTextContent("Times in UTC");
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(currentStep()).toMatch(/Time$/);
+    fireEvent.click(continueToReview());
+    fireEvent.click(
+      screen.getByRole("button", { name: "Continue to Checkout" }),
+    );
+    expect(mockBook).toHaveBeenCalledWith(
+      "plan-b",
+      expect.objectContaining({
+        startsAt: new Date(DAY + 11 * HOUR).toISOString(),
+      }),
+    );
+  });
+
+  it("closing the dialog starts it over at Date", () => {
+    render(<Dialog />);
+    bookNow(0);
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(currentStep()).toMatch(/Time$/);
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: "Escape",
+    });
+    bookNow(0);
+    expect(currentStep()).toMatch(/Date$/);
+  });
+
+  it("a time restored after sign-in opens straight on Review", () => {
+    mockStoredIntent = savedIntentForPlanA();
+    render(<Dialog />);
+    expect(currentStep()).toMatch(/Review$/);
+    expect(
+      screen.getByRole("region", { name: "Booking summary" }),
+    ).toHaveTextContent(/11:00 am to 11:30 am/);
+    expect(
+      screen.getByRole("button", { name: "Continue to Checkout" }),
+    ).toBeEnabled();
+  });
 });

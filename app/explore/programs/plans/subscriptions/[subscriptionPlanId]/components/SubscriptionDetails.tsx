@@ -21,6 +21,7 @@ import { planLevelLabel } from "@/lib/labels/plan-labels";
 import { planTotalHours } from "@/lib/booking/entitlement";
 import { BuyerPrice } from "@/components/pricing/BuyerPriceProvider";
 import type { getSubscriptionPlanDetail } from "@/lib/data/plan-details";
+import { expertPlanHref } from "@/app/explore/experts/[consultantId]/plan-selection";
 
 type SubscriptionPlanDetail = NonNullable<
   Awaited<ReturnType<typeof getSubscriptionPlanDetail>>
@@ -156,7 +157,11 @@ export function SubscriptionDetails({
                       Your mentor
                     </p>
                     <Link
-                      href={`/explore/experts/${consultant.id}`}
+                      href={expertPlanHref(
+                        consultant.id,
+                        "mentorship",
+                        plan.id,
+                      )}
                       className="flex items-center gap-3 group"
                     >
                       <div className="relative w-11 h-11 flex-shrink-0">

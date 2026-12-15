@@ -1,5 +1,7 @@
 "use client";
 
+import { BookingSteps } from "@/components/booking/BookingSteps";
+import { BookingSummary } from "@/components/booking/BookingSummary";
 import { HELD_BY_SOMEONE_ELSE } from "@/components/booking/NotifyWhenFreeButton";
 import {
   SingleTimePicker,
@@ -30,6 +32,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { z } from "zod";
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -39,6 +42,9 @@ import {
 import { PricingOption } from "../defaults";
 import { ZoneSwitch } from "@/components/scheduling/ZoneSwitch";
 import type { DisplayZone } from "@/lib/time/use-display-zone";
+import { formatClockTime, formatDayLabel } from "@/lib/time/display";
+import { canonicalZone } from "@/lib/time/viewer-zone";
+import { cn } from "@/utils/tailwind";
 import {
   consumePurchaseIntent,
   stashPurchaseIntent,
@@ -58,6 +64,12 @@ const bookLinkSchema = z.object({
   startsAt: z.string().datetime(),
   endsAt: z.string().datetime(),
 });
+
+/** The dialog's steps. On a phone each shows alone; from `md` up Date and Time share the first screen. */
+const BOOKING_STEPS = ["Date", "Time", "Review"] as const;
+const DATE_STEP = 0;
+const TIME_STEP = 1;
+const REVIEW_STEP = 2;
 
 /** Back from checkout after the chosen time was refused: the plan's dialog opens, nothing picked. */
 const chooseAgainLinkSchema = z.object({
@@ -79,6 +91,9 @@ interface ConsultantDetailsForBooking {
 
 interface ConsultationPricingToggleProps {
   consultationOptions: PricingOption[];
+  /** The plan the page has selected; an id not in `consultationOptions` reads as the first. */
+  selectedPlanId: string;
+  onSelectPlanId: (planId: string) => void;
   consultantDetails: ConsultantDetailsForBooking;
   handleConsultationBooking: (
     consultationPlanId: string,
@@ -94,8 +109,128 @@ interface ConsultationPricingToggleProps {
   onDurationChange?: (durationInHours: number) => void;
 }
 
+function ConsultationReview({
+  option,
+  pick,
+  zone,
+}: Readonly<{ option: PricingOption; pick: SingleTimeValue; zone: string }>) {
+  const { formatBuyerPrice, noteFor } = useBuyerPrice();
+  const startsAt = new Date(pick.startsAt);
+  const endsAt = new Date(pick.endsAt);
+  const note = noteFor(option.pricePaise);
+  return (
+    <div className="dark p-4 sm:p-6 lg:p-8">
+      <BookingSummary
+        title={option.description || option.title}
+        price={formatBuyerPrice(option.pricePaise)}
+        unit={note ? `/ session · ${note}` : "/ session"}
+      >
+        <p className="font-medium text-foreground">
+          {formatDayLabel(startsAt, { zone })},{" "}
+          {formatClockTime(startsAt, { zone })} to{" "}
+          {formatClockTime(endsAt, { zone })}
+        </p>
+        <p title={canonicalZone(zone)}>Times in {canonicalZone(zone)}</p>
+        <p>{option.duration} consultation</p>
+      </BookingSummary>
+    </div>
+  );
+}
+
+const STEP_BUTTON_CLASS =
+  "bg-white text-zinc-900 hover:bg-zinc-100 font-medium px-8 h-12 text-base w-full sm:w-auto";
+
+/** Next or Continue moves the dialog on; Continue waits for a picked time. */
+function StepAdvanceButtons({
+  step,
+  hasPick,
+  onStep,
+}: Readonly<{
+  step: number;
+  hasPick: boolean;
+  onStep: (step: number) => void;
+}>) {
+  if (step === DATE_STEP) {
+    return (
+      <>
+        <Button
+          className={cn(STEP_BUTTON_CLASS, "md:hidden")}
+          onClick={() => onStep(TIME_STEP)}
+        >
+          Next
+        </Button>
+        <Button
+          className={cn(STEP_BUTTON_CLASS, "hidden md:inline-flex")}
+          disabled={!hasPick}
+          onClick={() => onStep(REVIEW_STEP)}
+        >
+          Continue
+        </Button>
+      </>
+    );
+  }
+  return (
+    <Button
+      className={STEP_BUTTON_CLASS}
+      disabled={!hasPick}
+      onClick={() => onStep(REVIEW_STEP)}
+    >
+      Continue
+    </Button>
+  );
+}
+
+/** Back, the step buttons, and on Review the checkout or request action. */
+function ConsultationDialogFooter({
+  step,
+  hasPick,
+  hint,
+  confirmLabel,
+  confirmDisabled,
+  onStep,
+  onConfirm,
+}: Readonly<{
+  step: number;
+  hasPick: boolean;
+  hint: string | null;
+  confirmLabel: string;
+  confirmDisabled: boolean;
+  onStep: (step: number) => void;
+  onConfirm: () => void;
+}>) {
+  return (
+    <div className="shrink-0 bg-zinc-800/50 px-4 sm:px-6 lg:px-8 py-4 sm:py-5 flex flex-col items-stretch sm:items-end gap-2 rounded-b-2xl border-t border-zinc-800">
+      {hint && <p className="text-xs text-zinc-400 text-right">{hint}</p>}
+      <div className="flex w-full flex-col-reverse gap-2 sm:w-auto sm:flex-row">
+        {step > DATE_STEP && (
+          <Button
+            variant="outline"
+            className="h-12 w-full border-zinc-700 bg-transparent px-6 text-zinc-200 hover:bg-zinc-800 hover:text-white sm:w-auto"
+            onClick={() => onStep(step - 1)}
+          >
+            Back
+          </Button>
+        )}
+        {step === REVIEW_STEP ? (
+          <Button
+            className={STEP_BUTTON_CLASS}
+            onClick={onConfirm}
+            disabled={confirmDisabled}
+          >
+            {confirmLabel}
+          </Button>
+        ) : (
+          <StepAdvanceButtons step={step} hasPick={hasPick} onStep={onStep} />
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function ConsultationPricingToggle({
   consultationOptions,
+  selectedPlanId,
+  onSelectPlanId,
   handleConsultationBooking,
   displayZone,
   consultantDetails,
@@ -108,12 +243,18 @@ export default function ConsultationPricingToggle({
   const router = useRouter();
   const { toast } = useToast();
   const { formatBuyerPrice, noteFor } = useBuyerPrice();
-  // Track the active plan by id so plans that share a duration (e.g. two
+  // The active plan is tracked by id so plans that share a duration (e.g. two
   // 1-hour consultations) remain independently selectable and bookable.
-  const [activeConsultationOption, setActiveConsultationOption] =
-    useState<string>(consultationOptions[0]?.id ?? "");
+  const activeConsultationOption = consultationOptions.some(
+    (opt) => opt.id === selectedPlanId,
+  )
+    ? selectedPlanId
+    : (consultationOptions[0]?.id ?? "");
   const [dialogPlanId, setDialogPlanId] = useState<string | null>(null);
   const [pick, setPick] = useState<SingleTimeValue | null>(null);
+  const [step, setStep] = useState(DATE_STEP);
+  // Review needs a time: a pick dropped there (taken, or sent) shows the times again.
+  const shownStep = step === REVIEW_STEP && !pick ? TIME_STEP : step;
   // Times the request door said someone else holds: shown taken with "Notify me".
   const [heldStarts, setHeldStarts] = useState<ReadonlyMap<number, number>>(
     () => new Map(),
@@ -139,11 +280,28 @@ export default function ConsultationPricingToggle({
   const paused = consultantDetails.isAcceptingRequests === false;
   const cta = consultationCtaFor(mode);
 
-  const choosePlan = (planId: string) => {
-    setActiveConsultationOption(planId);
-    // A pick belongs to one session length; another plan has other windows.
+  // A pick belongs to one session length; another plan, chosen here or in the
+  // page's plan switcher, starts the dialog over.
+  const [pickPlanId, setPickPlanId] = useState(activeConsultationOption);
+  if (pickPlanId !== activeConsultationOption) {
+    setPickPlanId(activeConsultationOption);
     setPick(null);
     setHeldStarts(new Map());
+    setStep(DATE_STEP);
+  }
+  // Selects a plan whose pick the caller sets in the same update.
+  const adoptPlan = useCallback(
+    (planId: string) => {
+      setPickPlanId(planId);
+      onSelectPlanId(planId);
+    },
+    [onSelectPlanId],
+  );
+  const choosePlan = (planId: string) => {
+    adoptPlan(planId);
+    setPick(null);
+    setHeldStarts(new Map());
+    setStep(DATE_STEP);
   };
 
   // A pick stashed before the sign-in bounce comes back once per mount; the
@@ -173,10 +331,11 @@ export default function ConsultationPricingToggle({
       (opt) => opt.id === intent.consultationPlanId,
     );
     if (!intentPlan) return;
-    setActiveConsultationOption(intentPlan.id);
+    adoptPlan(intentPlan.id);
     setDialogPlanId(intentPlan.id);
     if (intent.waitOn) {
       setRevealTakenAt(intent.slot.startsAt);
+      setStep(TIME_STEP);
       toast({
         title: "Welcome back",
         description: "Press Notify me on the time you wanted.",
@@ -191,11 +350,19 @@ export default function ConsultationPricingToggle({
         ? { window: { id: availabilityWindowId, type } }
         : {}),
     });
+    setStep(REVIEW_STEP);
     toast({
       title: "Welcome back",
       description: "The time you picked before signing in is selected.",
     });
-  }, [userId, choosingAgain, consultantDetails.id, consultationOptions, toast]);
+  }, [
+    userId,
+    choosingAgain,
+    consultantDetails.id,
+    consultationOptions,
+    toast,
+    adoptPlan,
+  ]);
 
   const sendToSignIn = () => {
     // The return drops the choose-again link, which would discard the pick stashed for it.
@@ -239,14 +406,15 @@ export default function ConsultationPricingToggle({
       return;
     }
     bookLinkConsumedRef.current = true;
-    setActiveConsultationOption(planId);
+    adoptPlan(planId);
     setDialogPlanId(planId);
     setPick(
       link.success
         ? { startsAt: link.data.startsAt, endsAt: link.data.endsAt }
         : null,
     );
-  }, [searchParams, consultationOptions]);
+    setStep(link.success ? REVIEW_STEP : DATE_STEP);
+  }, [searchParams, consultationOptions, adoptPlan]);
 
   const handleRequestForApproval = async (planId: string) => {
     if (!pick) {
@@ -364,6 +532,7 @@ export default function ConsultationPricingToggle({
 
   const handleBookNowClick = (planId: string) => {
     if (planId !== activeConsultationOption) choosePlan(planId);
+    setStep(DATE_STEP);
     setDialogPlanId(planId);
   };
 
@@ -493,9 +662,10 @@ export default function ConsultationPricingToggle({
               </Button>
               <Dialog
                 open={dialogPlanId === option.id}
-                onOpenChange={(open) =>
-                  setDialogPlanId(open ? option.id : null)
-                }
+                onOpenChange={(open) => {
+                  setDialogPlanId(open ? option.id : null);
+                  if (!open) setStep(DATE_STEP);
+                }}
               >
                 {/* Centred, with a gutter on every side and never taller than the
                     screen: the header and the checkout button stay put and only
@@ -517,8 +687,17 @@ export default function ConsultationPricingToggle({
                       className="pt-1 text-zinc-400 [&_button]:text-zinc-100"
                     />
                   </DialogHeader>
+                  <div className="dark shrink-0">
+                    <BookingSteps steps={BOOKING_STEPS} current={shownStep} />
+                  </div>
                   <DialogBody>
-                    <div className="p-4 sm:p-6 lg:p-8">
+                    {/* Kept mounted on Review so a time taken meanwhile is still dropped. */}
+                    <div
+                      className={cn(
+                        "p-4 sm:p-6 lg:p-8",
+                        shownStep === REVIEW_STEP && "hidden",
+                      )}
+                    >
                       <SingleTimePicker
                         consultantId={consultantDetails.id}
                         sessionMinutes={Math.round(
@@ -540,29 +719,41 @@ export default function ConsultationPricingToggle({
                         bypassRef={bypassRef}
                         value={pick}
                         onChange={setPick}
+                        paneClassNames={{
+                          month: cn(
+                            shownStep !== DATE_STEP && "hidden md:block",
+                          ),
+                          times: cn(
+                            shownStep !== TIME_STEP && "hidden md:block",
+                          ),
+                        }}
                       />
                     </div>
-                  </DialogBody>
-                  <div className="shrink-0 bg-zinc-800/50 px-4 sm:px-6 lg:px-8 py-4 sm:py-5 flex flex-col items-stretch sm:items-end gap-2 rounded-b-2xl border-t border-zinc-800">
-                    {(paused || cta.hint) && (
-                      <p className="text-xs text-zinc-400 text-right">
-                        {paused ? CONSULTANT_PAUSED_HINT : cta.hint}
-                      </p>
+                    {shownStep === REVIEW_STEP && pick && (
+                      <ConsultationReview
+                        option={option}
+                        pick={pick}
+                        zone={displayZone.zone}
+                      />
                     )}
-                    <Button
-                      className="bg-white text-zinc-900 hover:bg-zinc-100 font-medium px-8 h-12 text-base w-full sm:w-auto"
-                      onClick={() => {
-                        if (cta.action === "request") {
-                          void handleRequestForApproval(option.id);
-                        } else if (pick) {
-                          handleConsultationBooking(option.id, pick);
-                        }
-                      }}
-                      disabled={!pick || paused || isRequestingApproval}
-                    >
-                      {isRequestingApproval ? "Submitting..." : cta.label}
-                    </Button>
-                  </div>
+                  </DialogBody>
+                  <ConsultationDialogFooter
+                    step={shownStep}
+                    hasPick={pick !== null}
+                    hint={paused ? CONSULTANT_PAUSED_HINT : cta.hint}
+                    confirmLabel={
+                      isRequestingApproval ? "Submitting..." : cta.label
+                    }
+                    confirmDisabled={!pick || paused || isRequestingApproval}
+                    onStep={setStep}
+                    onConfirm={() => {
+                      if (cta.action === "request") {
+                        void handleRequestForApproval(option.id);
+                      } else if (pick) {
+                        handleConsultationBooking(option.id, pick);
+                      }
+                    }}
+                  />
                 </DialogContent>
               </Dialog>
             </motion.div>

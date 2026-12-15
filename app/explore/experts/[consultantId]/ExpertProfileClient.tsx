@@ -21,6 +21,8 @@ import { DigitalProductsSection } from "./components/DigitalProductsSection";
 import type { PublicProductCard } from "@/lib/data/digital-products-public";
 import { ExperienceSection } from "./components/ExperienceSection";
 import { ExpertPricing } from "./components/ExpertPricing";
+import { PlanDetailsSnapshot } from "./components/PlanDetailsSnapshot";
+import { initialPlanSelection, type ServiceTab } from "./plan-selection";
 import { ProfileHeader } from "./components/ProfileHeader";
 import {
   ProfileAnchorTabs,
@@ -57,6 +59,28 @@ export function ExpertProfileClient({
   const { toast } = useToast();
   const pricingRef = useRef<HTMLDivElement>(null);
   const [autoOpenTrial, setAutoOpenTrial] = useState(false);
+
+  // The plan switcher and the pricing sidebar show one selection, seeded from
+  // `?tab=&plan=` so a plan page's link back lands on the same plan.
+  const [initialSelection] = useState(() =>
+    initialPlanSelection(
+      searchParams,
+      consultantDetails.consultationPlans.map((plan) => plan.id),
+      consultantDetails.mentorshipPlans.map((plan) => plan.id),
+    ),
+  );
+  const [activeServiceTab, setActiveServiceTab] = useState<ServiceTab>(
+    initialSelection.tab,
+  );
+  const [selectedConsultationPlanId, setSelectedConsultationPlanId] = useState(
+    initialSelection.consultationPlanId,
+  );
+  const [selectedMentorshipPlanId, setSelectedMentorshipPlanId] = useState(
+    initialSelection.mentorshipPlanId,
+  );
+  const hasOneOnOnePlans =
+    consultantDetails.consultationPlans.length > 0 ||
+    consultantDetails.mentorshipPlans.length > 0;
 
   const [selectedDuration, setSelectedDuration] = useState<number>(() =>
     consultantDetails.consultationPlans.length > 0
@@ -225,9 +249,8 @@ export function ExpertProfileClient({
       <ProfileAnchorTabs
         present={{
           about: true,
-          sessions:
-            consultantDetails.consultationPlans.length > 0 ||
-            consultantDetails.mentorshipPlans.length > 0,
+          plans: hasOneOnOnePlans,
+          sessions: hasOneOnOnePlans,
           programs:
             consultantDetails.classPlans.length > 0 ||
             consultantDetails.webinarPlans.length > 0,
@@ -265,6 +288,21 @@ export function ExpertProfileClient({
                 education={userDetails.educations || []}
                 certifications={userDetails.certifications}
               />
+
+              {hasOneOnOnePlans && (
+                <div id="plans" className={PROFILE_SECTION_SCROLL_MARGIN}>
+                  <PlanDetailsSnapshot
+                    consultationPlans={consultantDetails.consultationPlans}
+                    mentorshipPlans={consultantDetails.mentorshipPlans}
+                    activeServiceTab={activeServiceTab}
+                    onServiceTabChange={setActiveServiceTab}
+                    selectedConsultationPlanId={selectedConsultationPlanId}
+                    onSelectConsultationPlanId={setSelectedConsultationPlanId}
+                    selectedMentorshipPlanId={selectedMentorshipPlanId}
+                    onSelectMentorshipPlanId={setSelectedMentorshipPlanId}
+                  />
+                </div>
+              )}
             </div>
           </motion.div>
 
@@ -292,6 +330,12 @@ export function ExpertProfileClient({
               onRefreshSlots={refreshSlots}
               onDurationChange={setSelectedDuration}
               nextAvailableLabel={nextAvailableLabel}
+              activeServiceTab={activeServiceTab}
+              onServiceTabChange={setActiveServiceTab}
+              selectedConsultationPlanId={selectedConsultationPlanId}
+              onSelectConsultationPlanId={setSelectedConsultationPlanId}
+              selectedMentorshipPlanId={selectedMentorshipPlanId}
+              onSelectMentorshipPlanId={setSelectedMentorshipPlanId}
             />
           </motion.div>
         </div>

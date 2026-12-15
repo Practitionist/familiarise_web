@@ -15,12 +15,13 @@ import {
   CheckCircle,
 } from "lucide-react";
 import { motion } from "framer-motion";
-import { useState, type MutableRefObject } from "react";
+import type { MutableRefObject } from "react";
 
 import { PricingOption } from "../defaults";
 import { bookingModeBadge } from "@/lib/booking/booking-mode";
 import { planTotalHours } from "@/lib/booking/entitlement";
 import type { DisplayZone } from "@/lib/time/use-display-zone";
+import { serviceTabSchema, type ServiceTab } from "../plan-selection";
 
 const getDurationLabel = (durationInHours: number): string => {
   return `${durationInHours} Hour${durationInHours > 1 ? "s" : ""}`;
@@ -49,6 +50,13 @@ interface ExpertPricingProps {
   onDurationChange?: (durationInHours: number) => void;
   /** The earliest bookable time for the selected duration, already formatted in the viewer's zone. */
   nextAvailableLabel?: string | null;
+  /** The plan switcher on the page shares the tab and the selected plans. */
+  activeServiceTab: ServiceTab;
+  onServiceTabChange: (tab: ServiceTab) => void;
+  selectedConsultationPlanId: string;
+  onSelectConsultationPlanId: (planId: string) => void;
+  selectedMentorshipPlanId: string;
+  onSelectMentorshipPlanId: (planId: string) => void;
 }
 
 export function ExpertPricing({
@@ -63,11 +71,13 @@ export function ExpertPricing({
   onRefreshSlots,
   onDurationChange,
   nextAvailableLabel,
+  activeServiceTab,
+  onServiceTabChange,
+  selectedConsultationPlanId,
+  onSelectConsultationPlanId,
+  selectedMentorshipPlanId,
+  onSelectMentorshipPlanId,
 }: Readonly<ExpertPricingProps>) {
-  const [activeServiceTab, setActiveServiceTab] = useState<
-    "consultations" | "subscriptions"
-  >(autoOpenTrial ? "subscriptions" : "consultations");
-
   const formatPricingOptions = (
     // Rows from the detail fetcher, not raw Prisma types — keeps pricePaise: number
     plans: (
@@ -231,7 +241,7 @@ export function ExpertPricing({
               (a plan is always paid at purchase). A pause stops new 1:1 bookings and trials, so it shows on every tab. */}
           {(consultantDetails.isAcceptingRequests === false ||
             (hasConsultations &&
-              (!hasSubscriptions || activeServiceTab === "consultations"))) && (
+              (!hasSubscriptions || activeServiceTab === "consultation"))) && (
             <span className="mt-3 inline-flex items-center rounded-full border border-white/[0.1] bg-white/[0.05] px-2.5 py-0.5 text-[11px] font-medium text-zinc-300">
               {bookingModeBadge(
                 consultantDetails.bookingMode,
@@ -242,7 +252,7 @@ export function ExpertPricing({
           {nextAvailableLabel &&
             consultantDetails.isAcceptingRequests !== false &&
             hasConsultations &&
-            (!hasSubscriptions || activeServiceTab === "consultations") && (
+            (!hasSubscriptions || activeServiceTab === "consultation") && (
               <p className="mt-3 text-sm text-zinc-400">
                 Next available:{" "}
                 <span className="font-medium text-white">
@@ -255,14 +265,15 @@ export function ExpertPricing({
         {hasConsultations && hasSubscriptions ? (
           <Tabs
             value={activeServiceTab}
-            onValueChange={(v) =>
-              setActiveServiceTab(v as "consultations" | "subscriptions")
-            }
+            onValueChange={(value) => {
+              const tab = serviceTabSchema.safeParse(value);
+              if (tab.success) onServiceTabChange(tab.data);
+            }}
             className="w-full"
           >
             {/* Segmented pill toggle for service type */}
             <TabsList className="relative flex p-1 bg-white/[0.06] rounded-2xl border border-white/[0.08] backdrop-blur-sm mb-6 h-auto">
-              {(["consultations", "subscriptions"] as const).map((tab) => (
+              {(["consultation", "mentorship"] as const).map((tab) => (
                 <TabsTrigger
                   key={tab}
                   value={tab}
@@ -280,20 +291,22 @@ export function ExpertPricing({
                     />
                   )}
                   <span className="relative z-10 flex items-center gap-2">
-                    {tab === "consultations" ? (
+                    {tab === "consultation" ? (
                       <Calendar className="w-3.5 h-3.5" />
                     ) : (
                       <MessageSquare className="w-3.5 h-3.5" />
                     )}
-                    {tab === "consultations" ? "One-time" : "Mentorship"}
+                    {tab === "consultation" ? "One-time" : "Mentorship"}
                   </span>
                 </TabsTrigger>
               ))}
             </TabsList>
 
-            <TabsContent value="consultations">
+            <TabsContent value="consultation">
               <ConsultationPricingToggle
                 consultationOptions={consultationOptions}
+                selectedPlanId={selectedConsultationPlanId}
+                onSelectPlanId={onSelectConsultationPlanId}
                 consultantDetails={consultantDetails}
                 handleConsultationBooking={handleConsultationBooking}
                 displayZone={displayZone}
@@ -303,9 +316,11 @@ export function ExpertPricing({
                 onDurationChange={onDurationChange}
               />
             </TabsContent>
-            <TabsContent value="subscriptions">
+            <TabsContent value="mentorship">
               <SubscriptionPricingToggle
                 subscriptionOptions={subscriptionOptions}
+                selectedPlanId={selectedMentorshipPlanId}
+                onSelectPlanId={onSelectMentorshipPlanId}
                 consultantDetails={consultantDetails}
                 handleSubscriptionBooking={handleSubscriptionBooking}
                 timezone={displayZone.zone}
@@ -316,6 +331,8 @@ export function ExpertPricing({
         ) : hasConsultations ? (
           <ConsultationPricingToggle
             consultationOptions={consultationOptions}
+            selectedPlanId={selectedConsultationPlanId}
+            onSelectPlanId={onSelectConsultationPlanId}
             consultantDetails={consultantDetails}
             handleConsultationBooking={handleConsultationBooking}
             displayZone={displayZone}
@@ -327,6 +344,8 @@ export function ExpertPricing({
         ) : hasSubscriptions ? (
           <SubscriptionPricingToggle
             subscriptionOptions={subscriptionOptions}
+            selectedPlanId={selectedMentorshipPlanId}
+            onSelectPlanId={onSelectMentorshipPlanId}
             consultantDetails={consultantDetails}
             handleSubscriptionBooking={handleSubscriptionBooking}
             timezone={displayZone.zone}

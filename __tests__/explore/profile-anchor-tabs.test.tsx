@@ -35,6 +35,7 @@ function renderTabs() {
     <ProfileAnchorTabs
       present={{
         about: true,
+        plans: false,
         sessions: true,
         programs: true,
         products: false,
