@@ -28,6 +28,7 @@ import { fetchWithReauth } from "@/lib/auth/reauth-client";
 import {
   ORG_PAYOUTS_PARKED_COPY,
   paidOutHint,
+  payoutBatchConfirmCopy,
 } from "@/lib/dashboard/hold-copy";
 
 interface PayoutItem {
@@ -357,9 +358,7 @@ export function PayoutRunsPanel({
         </Button>
         {canManage && (
           <ConfirmDialog
-            title="Create a payout batch?"
-            description="This rolls every settled earning from the last 30 days into one batch for the next payout run. It can't be undone from here."
-            confirmLabel="Create batch"
+            {...payoutBatchConfirmCopy(livePayoutsEnabled)}
             requireTyped={orgSlug}
             onConfirm={async () => {
               await createBatch.mutateAsync();

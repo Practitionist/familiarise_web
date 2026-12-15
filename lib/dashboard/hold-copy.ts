@@ -37,6 +37,31 @@ export function newExpertHoldCopy(): string {
 export const ORG_PAYOUTS_PARKED_COPY =
   "Bank transfers from the platform aren't switched on yet. Approved payouts are calculated and held for you, not failed, and are sent as soon as transfers go live.";
 
+export interface PayoutBatchConfirmCopy {
+  title: string;
+  description: string;
+  confirmLabel: string;
+}
+
+/** The "Create payout batch" confirmation; while live payouts are off it says nothing is sent. */
+export function payoutBatchConfirmCopy(
+  livePayoutsEnabled: boolean,
+): PayoutBatchConfirmCopy {
+  return livePayoutsEnabled
+    ? {
+        title: "Create a payout batch?",
+        description:
+          "This rolls every settled earning from the last 30 days into one batch for the next payout run. It can't be undone from here.",
+        confirmLabel: "Create batch",
+      }
+    : {
+        title: "Create a held payout batch?",
+        description:
+          "Bank transfers from the platform aren't switched on yet, so no money is sent now. This rolls every settled earning from the last 30 days into one batch and holds it. The batch still needs an Owner or Billing admin's approval, and is sent once transfers go live. It can't be undone from here.",
+        confirmLabel: "Create held batch",
+      };
+}
+
 /** The org "Paid out (after TDS)" tile's second line. */
 export function paidOutHint(payoutCount: number, tdsPaise: number): string {
   const count = `${payoutCount} payouts`;
