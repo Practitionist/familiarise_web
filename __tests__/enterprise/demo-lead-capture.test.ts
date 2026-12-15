@@ -44,7 +44,11 @@ const demoBody = {
   budgetBand: "5l-25l",
 };
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  delete process.env.TURNSTILE_SECRET_KEY;
+  delete process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
+});
 
 describe("POST /api/contact demo requests", () => {
   it("stores the company on the lead and appends the structured answers", async () => {

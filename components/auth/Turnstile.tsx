@@ -54,20 +54,25 @@ function loadTurnstile(): Promise<TurnstileApi> {
 }
 
 type TurnstileStatus = "checking" | "ready" | "error";
+type TurnstileTheme = "light" | "dark";
 
 export interface TurnstileHandle {
   /** False when no site key is configured; the server then checks nothing. */
   enabled: boolean;
   token: string | null;
   status: TurnstileStatus;
+  /** Matches the page behind the widget, so its status line stays legible. */
+  theme: TurnstileTheme;
   /** Callback ref: the widget renders once its container is in the DOM. */
   containerRef: (node: HTMLDivElement | null) => void;
   /** Tokens are single-use: call after every submit, failed ones included. */
   reset: () => void;
 }
 
-/** One explicit-render Turnstile widget; spread `captchaHeaders(handle)` into the auth call. */
-export function useTurnstile(): TurnstileHandle {
+/** One explicit-render Turnstile widget; spread `captchaHeaders(handle)` into the auth call or the fetch headers. */
+export function useTurnstile({
+  theme = "dark",
+}: { theme?: TurnstileTheme } = {}): TurnstileHandle {
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   const widgetId = useRef<string | null>(null);
   const [token, setToken] = useState<string | null>(null);
@@ -93,7 +98,7 @@ export function useTurnstile(): TurnstileHandle {
           "timeout-callback": () => setToken(null),
           appearance: "interaction-only",
           "refresh-expired": "auto",
-          theme: "dark",
+          theme,
           size: "flexible",
         });
       })
@@ -107,7 +112,7 @@ export function useTurnstile(): TurnstileHandle {
       }
       widgetId.current = null;
     };
-  }, [container]);
+  }, [container, theme]);
 
   const reset = useCallback(() => {
     setToken(null);
@@ -121,12 +126,13 @@ export function useTurnstile(): TurnstileHandle {
     enabled: SITE_KEY !== "",
     token,
     status,
+    theme,
     containerRef: setContainer,
     reset,
   };
 }
 
-/** The header Better Auth's captcha plugin reads; empty when Turnstile is off. */
+/** The header Better Auth's captcha plugin and /api/contact read; empty when Turnstile is off. */
 export function captchaHeaders(
   handle: TurnstileHandle,
 ): Record<string, string> {
@@ -150,6 +156,7 @@ const STATUS_COPY: Record<TurnstileStatus, string> = {
 /** The widget plus a polite live region; renders nothing when Turnstile is off. */
 export function TurnstileWidget({ handle }: { handle: TurnstileHandle }) {
   if (!handle.enabled) return null;
+  const light = handle.theme === "light";
   return (
     <div className="mt-4 grid gap-1" aria-label="Security check" role="group">
       <div ref={handle.containerRef} />
@@ -157,8 +164,8 @@ export function TurnstileWidget({ handle }: { handle: TurnstileHandle }) {
         aria-live="polite"
         className={
           handle.status === "error"
-            ? "text-xs text-red-400"
-            : "text-xs text-zinc-400"
+            ? `text-xs ${light ? "text-red-600" : "text-red-400"}`
+            : `text-xs ${light ? "text-muted-foreground" : "text-zinc-400"}`
         }
       >
         {STATUS_COPY[handle.status]}
