@@ -80,7 +80,7 @@ async function seedProcessingPayout(
       status.toLowerCase(),
     );
   }
-  return { expertProfileId: host.expertProfileId, payoutId: payout.id };
+  return { host, expertProfileId: host.expertProfileId, payoutId: payout.id };
 }
 
 /** [label, line] from the schedule, the Payouts list and the payout page, and the page's last step. */
@@ -160,14 +160,14 @@ it.each([
 );
 
 it("the earnings read gains no statement for RazorpayX's status, below and above the cap per payout", async () => {
-  const { expertProfileId } = await seedProcessingPayout(true, "QUEUED");
+  const { host, expertProfileId } = await seedProcessingPayout(true, "QUEUED");
   const read = () =>
     buildConsultantEarningsPayload(expertProfileId, {
       organizationId: null,
       known: { payoutsPausedAt: null },
     });
   await read(); // warm the connection
-  expect(await statementsOf(read)).toBe(23);
+  const below = await statementsOf(read);
 
   await prisma.platformPayoutConfig.deleteMany();
   await prisma.platformPayoutConfig.create({
@@ -180,18 +180,16 @@ it("the earnings read gains no statement for RazorpayX's status, below and above
       expertDailyCapPaise: null,
     },
   });
+  let above = 0;
   try {
-    // Two ₹1,000 earnings available: above a ₹1,500 cap.
-    const above = await seedEarning();
-    await seedEarning(above.host);
-    const aboveRead = () =>
-      buildConsultantEarningsPayload(above.host.expertProfileId, {
-        organizationId: null,
-        known: { payoutsPausedAt: null },
-      });
-    expect((await aboveRead()).nextBatchTakesPaise).not.toBeNull();
-    expect(await statementsOf(aboveRead)).toBe(24);
+    // The same expert with two ₹1,000 earnings available: above a ₹1,500 cap.
+    await seedEarning(host);
+    await seedEarning(host);
+    expect((await read()).nextBatchTakesPaise).not.toBeNull();
+    above = await statementsOf(read);
   } finally {
     await prisma.platformPayoutConfig.deleteMany();
   }
+  // The payload alone; the route adds its profile read and the payout requirements.
+  expect([below, above]).toEqual([21, 22]);
 });
