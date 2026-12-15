@@ -53,7 +53,7 @@ export function BookingBottomBar({
   };
 
   return (
-    <div className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-zinc-950/95 pb-[env(safe-area-inset-bottom)] text-white backdrop-blur-md xl:hidden">
+    <div className="fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-zinc-950 pb-[env(safe-area-inset-bottom)] text-white xl:hidden">
       <div className="flex items-center gap-3 px-4 py-2.5 md:px-8">
         <div className="min-w-0 flex-1">
           <p title={plan.title} className="truncate text-sm font-semibold">
