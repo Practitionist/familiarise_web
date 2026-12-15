@@ -120,7 +120,7 @@ it("₹4,000 failed with gateway_timeout: process-payouts an hour later mints at
   ]);
   await failedAgo(first.id, 61);
 
-  await runProcessPayouts({ limit: 5 });
+  await runProcessPayouts({ limit: 500 });
 
   const second = await successorOf(first.id);
   expect(second).toMatchObject({
@@ -214,7 +214,7 @@ it("while payouts are stopped, or the expert is paused, no retry is minted", asy
 it("three transient failures end the retries: the earnings wait READY for the weekly batch, and the expert is told once", async () => {
   const { host, earning, first } = await transientlyFailed();
   await failedAgo(first.id, 61);
-  await runProcessPayouts({ limit: 5 });
+  await runProcessPayouts({ limit: 500 });
   const second = (await successorOf(first.id))!;
   await deliverFailure(second.providerPayoutId!, {
     code: "beneficiary_bank_offline",
@@ -227,7 +227,7 @@ it("three transient failures end the retries: the earnings wait READY for the we
   expect(await successorOf(second.id)).toBeNull();
 
   await failedAgo(second.id, 6 * 60 + 1);
-  await runProcessPayouts({ limit: 5 });
+  await runProcessPayouts({ limit: 500 });
   const third = (await successorOf(second.id))!;
   expect(third).toMatchObject({ attempt: 3, amountPaise: SHARE });
   await deliverFailure(third.providerPayoutId!, {
@@ -325,7 +325,7 @@ it("a payout returned before it completed and retried the same day counts once a
     });
     await failedAgo(first.id, 61);
 
-    await runProcessPayouts({ limit: 5 });
+    await runProcessPayouts({ limit: 500 });
 
     expect(await successorOf(first.id)).toMatchObject({
       status: "PROCESSING",
