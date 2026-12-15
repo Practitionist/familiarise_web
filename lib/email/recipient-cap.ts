@@ -19,6 +19,8 @@ export class EmailRecipientCappedError extends Error {
 /**
  * True when this send would exceed the recipient's daily cap. The key holds
  * a SHA-256 of the address, never the address. Fails open on a Redis error.
+ * Callers that stage inside a transaction check this before opening it;
+ * stage() does not.
  */
 export async function overRecipientCap(
   to: string,
@@ -35,6 +37,11 @@ export async function overRecipientCap(
       "rl:mail-recipient",
     );
     const { success } = await recipientLimiter.limit(`${emailType}:${digest}`);
+    if (!success) {
+      console.warn(
+        JSON.stringify({ event: "email_recipient_capped", emailType }),
+      );
+    }
     return !success;
   } catch (error) {
     captureThrottled("email:recipient-cap", error, {

@@ -154,6 +154,9 @@ export function unverifiedNoticeText(
   ].join("\n\n");
 }
 
+/** Its own type, so the per-address daily cap counts only this public-form receipt. */
+export const INTAKE_RECEIPT_EMAIL_TYPE = "GRIEVANCE_RECEIPT";
+
 /** The intake receipt: the reference and the confirmation link, nothing else. */
 export function stageExternalIntakeReceiptTx(
   tx: Tx,
@@ -170,7 +173,7 @@ export function stageExternalIntakeReceiptTx(
         "We received your grievance. We email our responses, and a copy of your complaint as we recorded it, only after this address is confirmed.",
       ),
     ),
-    "SUPPORT_TICKET_RECEIVED",
+    INTAKE_RECEIPT_EMAIL_TYPE,
     { tx, entityRef: `case-created:${input.caseId}` },
   );
 }

@@ -15,6 +15,12 @@ export const GRIEVANCE_OFFICER = {
   resolutionPromise: `within ${STATUTORY_RESOLUTION_DAYS} days`,
 } as const;
 
+/** The contact and demo forms' Turnstile errors; the email is the way round a blocked check. */
+export const CONTACT_CAPTCHA_COPY = {
+  missing: `Wait for the security check above the button to finish, then send again. If it never appears, a privacy extension or network filter may be blocking challenges.cloudflare.com; try another browser or email ${GRIEVANCE_OFFICER.email}.`,
+  failed: `The security check didn't pass. Please send again. If it keeps failing, try another browser or email ${GRIEVANCE_OFFICER.email}.`,
+} as const;
+
 export const POLICY_DATES = {
   privacyLastUpdated: "November 9, 2026",
   termsLastUpdated: "November 25, 2026",

@@ -58,7 +58,8 @@ import {
 import { supersededSessionRevocation } from "@/lib/auth/supersede-session";
 import { breachedPasswordCheck } from "@/lib/auth/password-policy";
 import { networkPrefix, signInThrottle } from "@/lib/auth/account-throttle";
-import { turnstileCaptcha, turnstileHostnames } from "@/lib/auth/captcha";
+import { turnstileCaptcha } from "@/lib/auth/captcha";
+import { turnstileHostnames } from "@/lib/turnstile";
 import {
   PASSWORD_MAX_BYTES,
   PASSWORD_MIN_LENGTH,

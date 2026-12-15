@@ -12,6 +12,9 @@ jest.mock("../../lib/rate-limit", () => ({
   spamLimiter: {},
   applyRateLimit: jest.fn(async () => null),
 }));
+jest.mock("../../lib/email/recipient-cap", () => ({
+  overRecipientCap: jest.fn(async () => false),
+}));
 jest.mock("../../lib/support/reference", () => ({
   allocateTicketReference: jest.fn(async () => "SUP-000001"),
 }));
@@ -19,6 +22,7 @@ jest.mock("../../lib/support/case-service", () => ({
   stageSupportCaseIntakeTx: jest.fn(async () => undefined),
 }));
 jest.mock("../../lib/support/external-requester", () => ({
+  INTAKE_RECEIPT_EMAIL_TYPE: "GRIEVANCE_RECEIPT",
   resolvePublicIntakeUserId: jest.fn(
     async () => "system-public-grievance-intake",
   ),
@@ -47,6 +51,7 @@ import { NextRequest } from "next/server";
 import prisma from "../../lib/prisma";
 import { getSession } from "../../lib/auth-server";
 import { sendContactInquiryEmail } from "../../lib/email";
+import { overRecipientCap } from "../../lib/email/recipient-cap";
 import { stageSupportCaseIntakeTx } from "../../lib/support/case-service";
 import { stageExternalIntakeReceiptTx } from "../../lib/support/external-requester";
 import { POST } from "../../app/api/contact/route";
@@ -67,7 +72,11 @@ const file = (email = "outside@example.com") =>
     }),
   );
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  delete process.env.TURNSTILE_SECRET_KEY;
+  delete process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
+});
 
 it("holds an anonymous grievance on the system intake account and sends only a confirmation receipt", async () => {
   const response = await file();
@@ -96,6 +105,15 @@ it("holds an anonymous grievance on the system intake account and sends only a c
     reference: "SUP-000001",
     to: "outside@example.com",
   });
+  expect(overRecipientCap).toHaveBeenCalledWith(
+    "outside@example.com",
+    "GRIEVANCE_RECEIPT",
+  );
+  expect(
+    (overRecipientCap as jest.Mock).mock.invocationCallOrder[0],
+  ).toBeLessThan(
+    (prisma.$transaction as jest.Mock).mock.invocationCallOrder[0],
+  );
   expect(sendContactInquiryEmail).toHaveBeenCalledWith(
     expect.objectContaining({
       email: "outside@example.com",
@@ -127,4 +145,19 @@ it("files a signed-in grievance on the account, ignoring the typed address", asy
     "USER",
   );
   expect(stageExternalIntakeReceiptTx).not.toHaveBeenCalled();
+  expect(overRecipientCap).not.toHaveBeenCalled();
+});
+
+it("still files a capped address's grievance and shows the reference, without the receipt", async () => {
+  (overRecipientCap as jest.Mock).mockResolvedValueOnce(true);
+
+  const response = await file();
+
+  expect(response.status).toBe(202);
+  expect(await response.json()).toMatchObject({
+    referenceNumber: "SUP-000001",
+  });
+  expect(prisma.supportCase.create).toHaveBeenCalledTimes(1);
+  expect(stageExternalIntakeReceiptTx).not.toHaveBeenCalled();
+  expect(sendContactInquiryEmail).toHaveBeenCalledTimes(1);
 });

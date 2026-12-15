@@ -34,6 +34,7 @@ import {
   confirmExternalRequesterEmail,
   externalEmailToken,
   resolvePublicIntakeUserId,
+  stageExternalIntakeReceiptTx,
   stageExternalRequesterEmail,
   verifyExternalEmailToken,
 } from "../../lib/support/external-requester";
@@ -47,6 +48,20 @@ const db = prisma as unknown as {
 const stageMock = stage as jest.Mock;
 
 beforeEach(() => jest.clearAllMocks());
+
+it("stages the intake receipt under its own capped type", async () => {
+  await stageExternalIntakeReceiptTx(prisma as never, {
+    caseId: "case-1",
+    reference: "FAM-000123",
+    to: "outside@example.com",
+  });
+  const [message, emailType, options] = stageMock.mock.calls[0];
+  expect(message.text).toContain("FAM-000123");
+  expect(emailType).toBe("GRIEVANCE_RECEIPT");
+  expect(options).toEqual(
+    expect.objectContaining({ entityRef: "case-created:case-1" }),
+  );
+});
 
 describe("external email verification token", () => {
   const now = Date.UTC(2026, 9, 21);
