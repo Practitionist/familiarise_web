@@ -67,10 +67,38 @@ import { GET as privacyExport } from "@/app/api/user/privacy/export/route";
 import { GET as approvalPayments } from "@/app/api/dashboard/admin/approval-payments/route";
 import { GET as planner } from "@/app/api/dashboard/consultant/[consultantId]/planner/route";
 import { GET as consultantProfile } from "@/app/api/user/consultants/[id]/route";
+import { readBookingMaterials } from "@/lib/plans/booking-materials";
+import { readAllocationRequest } from "@/lib/data/allocation-request";
+import { readEventCapacity } from "@/lib/payments/checkout/locks";
+import { getBookingTimeline } from "@/lib/data/booking-history";
+import { readOrgPendingRequests } from "@/lib/data/org-pending-requests";
+import { getOrgAnalytics } from "@/lib/data/org-analytics";
+import { getOperatorOrganizations } from "@/lib/data/org-workspace";
+import { resolveActivationSignals } from "@/lib/enterprise/org-activation-signals";
+import { previewRemediation } from "@/lib/maintenance-remediation";
+import { readFilesExport } from "@/lib/compliance/privacy-files-export";
+import { readReviewReportContext } from "@/lib/moderation/review-context";
+import { GET as subscriptionsList } from "@/app/api/bookings/subscriptions/route";
+import { GET as orgMaterials } from "@/app/api/organizations/[orgId]/materials/route";
+import { GET as consultantByUser } from "@/app/api/profiles/consultant/route";
+import { GET as eventSeats } from "@/app/api/participants/event-seats/route";
+import { POST as report } from "@/app/api/report/route";
+import { GET as consulteeDetail } from "@/app/api/user/consultees/[id]/route";
+import { GET as overage } from "@/app/api/overage/route";
+import { GET as memberDetail } from "@/app/api/organizations/[orgId]/members/[memberId]/route";
+import { GET as members } from "@/app/api/organizations/[orgId]/members/route";
+import { GET as rateCard } from "@/app/api/organizations/[orgId]/rate-cards/[cardId]/route";
+import { GET as ownProducts } from "@/app/api/digital-products/route";
+import { GET as orgProducts } from "@/app/api/organizations/[orgId]/digital-products/route";
+import { GET as topics } from "@/app/api/topics/route";
+import { GET as staffDocuments } from "@/app/api/staff/appointments/[appointmentId]/documents/route";
 
 const ID = "11111111-1111-4111-8111-111111111111";
 const CONSULTANT_ID = "22222222-2222-4222-8222-222222222222";
-const req = (path: string) => new NextRequest(`http://localhost${path}`);
+const ORG = "33333333-3333-4333-8333-333333333333";
+const orgParams = { params: Promise.resolve({ orgId: ORG }) };
+const req = (path: string, init?: RequestInit) =>
+  new NextRequest(`http://localhost${path}`, init);
 const admin: MockCaller = { id: "u3", role: "ADMIN" };
 
 type Args = Record<string, unknown>;
@@ -275,6 +303,218 @@ const reads: Case[] = [
       };
     },
     (a) => !!sel(a)?.reviews,
+  ],
+  [
+    "booking materials",
+    "appointment",
+    "findFirst",
+    () => readBookingMaterials(ID, "u1"),
+  ],
+  [
+    "allocation subscription",
+    "mentorship",
+    "findUnique",
+    () => readAllocationRequest(ID, "subscription"),
+  ],
+  [
+    "allocation consultation",
+    "consultation",
+    "findUnique",
+    () => readAllocationRequest(ID, "consultation"),
+  ],
+  [
+    "checkout class capacity",
+    "class",
+    "findUnique",
+    () => readEventCapacity("CLASS", ID),
+  ],
+  [
+    "booking timeline",
+    "appointment",
+    "findUnique",
+    () => getBookingTimeline(ID, { kind: "all" }),
+  ],
+  [
+    "org pending consultations",
+    "consultation",
+    "findMany",
+    () => readOrgPendingRequests(ORG),
+  ],
+  [
+    "org pending mentorships",
+    "mentorship",
+    "findMany",
+    () => readOrgPendingRequests(ORG),
+  ],
+  [
+    "org analytics programs",
+    "program",
+    "findMany",
+    () => getOrgAnalytics(ORG),
+    () =>
+      (rows["organization.findUnique"] = {
+        status: "ACTIVE",
+        canSponsor: true,
+        canHost: true,
+        billingAccount: null,
+      }),
+    (a) => !!(a.select as Record<string, unknown> | undefined)?.assignments,
+  ],
+  [
+    "operator organizations",
+    "orgMembership",
+    "findMany",
+    () => getOperatorOrganizations("u1"),
+  ],
+  [
+    "activation signals",
+    "programAssignment",
+    "findMany",
+    () => resolveActivationSignals(ORG),
+  ],
+  [
+    "remediation preview",
+    "appointment",
+    "findMany",
+    () =>
+      previewRemediation(
+        {
+          windowId: "w1",
+          startsAt: "2026-01-01T00:00:00.000Z",
+          endsAt: "2026-01-01T01:00:00.000Z",
+        },
+        "admin1",
+      ),
+    () => (rows["maintenanceWindow.findFirst"] = { id: "w1" }),
+  ],
+  [
+    "privacy files (materials)",
+    "planMaterial",
+    "findMany",
+    () => readFilesExport("u1"),
+  ],
+  [
+    "privacy files (purchases)",
+    "digitalProductPurchase",
+    "findMany",
+    () => readFilesExport("u1"),
+  ],
+  [
+    "subscriptions list",
+    "mentorship",
+    "findMany",
+    () => subscriptionsList(req("/api/bookings/subscriptions")),
+  ],
+  [
+    "org materials",
+    "planMaterial",
+    "findMany",
+    () => orgMaterials(req("/x"), orgParams),
+  ],
+  [
+    "consultant by user",
+    "expertProfile",
+    "findFirst",
+    () => consultantByUser(req("/api/profiles/consultant?userId=u9")),
+  ],
+  ["event seats", "appointmentParticipant", "findMany", () => eventSeats()],
+  [
+    "report review read",
+    "expertReview",
+    "findFirst",
+    () =>
+      report(
+        req("/api/report", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            type: "REVIEW",
+            reason: "OTHER",
+            reviewId: ID,
+          }),
+        }),
+      ),
+    () => {
+      mockAuthState.sessionUser = { id: "u3", role: "ADMIN" };
+    },
+  ],
+  [
+    "consultee detail",
+    "learnerProfile",
+    "findUnique",
+    () => consulteeDetail(req("/x"), { params: Promise.resolve({ id: ID }) }),
+    () => {
+      mockAuthState.caller = {
+        id: "u1",
+        role: "CONSULTEE",
+        learnerProfileId: ID,
+      };
+    },
+  ],
+  ["overage queue", "overageEvent", "findMany", () => overage()],
+  [
+    "member detail",
+    "orgMembership",
+    "findFirst",
+    () =>
+      memberDetail(req("/x"), {
+        params: Promise.resolve({ orgId: ORG, memberId: ID }),
+      }),
+  ],
+  [
+    "members list",
+    "orgMembership",
+    "findMany",
+    () => members(req("/x"), orgParams),
+  ],
+  [
+    "rate card",
+    "rateCard",
+    "findFirst",
+    () =>
+      rateCard(req("/x"), {
+        params: Promise.resolve({ orgId: ORG, cardId: ID }),
+      }),
+  ],
+  [
+    "own digital products",
+    "digitalProduct",
+    "findMany",
+    () => ownProducts(req("/api/digital-products")),
+    () => {
+      mockAuthState.caller = {
+        id: "u2",
+        role: "CONSULTANT",
+        expertProfileId: "cp1",
+      };
+    },
+  ],
+  [
+    "org digital products",
+    "digitalProduct",
+    "findMany",
+    () => orgProducts(req("/x"), orgParams),
+  ],
+  [
+    "topics with counts",
+    "topic",
+    "findMany",
+    () => topics(req("/api/topics?withProgramCount=true")),
+  ],
+  [
+    "staff documents",
+    "appointmentDocument",
+    "findMany",
+    () =>
+      staffDocuments(req("/x"), {
+        params: Promise.resolve({ appointmentId: ID }),
+      }),
+  ],
+  [
+    "moderation review context",
+    "appointment",
+    "findUnique",
+    () => readReviewReportContext(ID),
   ],
 ];
 

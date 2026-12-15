@@ -25,88 +25,87 @@ const ROOT = join(__dirname, "../..");
 
 // Intentional exclusions, grouped by reason. Keys are `file:line`; values
 // name the call so a moved read shows up as a stale entry, not a silent pass.
-const ALLOWLIST: Record<string, string> = {
-  // Write-path reads (pre-transaction, post-commit and validation reads on
-  // POST/PATCH/DELETE handlers — joining them is a separate, named decision).
-  "app/api/appointments/[appointmentId]/reschedule/route.ts:282":
-    "Appointment.findUnique",
-  "app/api/appointments/[appointmentId]/reschedule/route.ts:1193":
-    "Appointment.findUnique",
-  "app/api/trials/[trialId]/route.ts:244": "Trial.findUnique",
-  "app/api/trials/[trialId]/route.ts:782": "Trial.findUnique",
-  "app/api/bookings/classes/crud-with-plan/route.ts:672":
-    "ClassPlan.findUnique",
-  "app/api/bookings/webinars/crud-with-plan/route.ts:621":
-    "WebinarPlan.findUnique",
-  "app/api/bookings/consultations/[consultationId]/route.ts:231":
-    "Consultation.findUnique",
-  "app/api/bookings/subscriptions/[subscriptionId]/route.ts:215":
-    "Mentorship.findUnique",
-  "app/api/bookings/subscriptions/route.ts:225": "Mentorship.findUnique",
-  "app/api/payments/[paymentId]/recover/route.ts:287": "Payment.findUnique",
-  "app/api/user/consultants/[id]/route.ts:744": "ExpertProfile.findUnique",
-  "lib/booking/abandon.ts:303": "Appointment.findUnique",
-  "lib/booking/conduct-removal.ts:75": "Appointment.findFirst",
-  "lib/moderation/cancel-user-engagements.ts:425": "Consultation.findUnique",
-  "lib/moderation/cancel-user-engagements.ts:442": "Mentorship.findUnique",
-  "lib/payments/operations/checkout-replay.ts:104": "Payment.findFirst",
-  "lib/support/case-actions.ts:1923":
-    "SupportFinancialRecommendation.findFirstOrThrow",
-  // Webhook, job, sweep and post-commit notify reads.
-  "lib/payments/webhooks/handlers.ts:3066": "Appointment.findUnique",
-  "lib/payments/webhooks/staged-emails.ts:227": "Appointment.findUnique",
-  "lib/payments/webhooks/staged-emails.ts:390": "Appointment.findUnique",
-  "lib/booking/allocation/notify.ts:71": "Consultation.findUnique",
-  "lib/booking/allocation/notify.ts:116": "Mentorship.findUnique",
-  "lib/booking/allocation/notify.ts:160": "Webinar.findUnique",
-  "lib/booking/allocation/notify.ts:219": "Class.findUnique",
-  "lib/booking/event-retime.ts:73": "Appointment.findUnique",
-  "lib/booking/platform-reschedule.ts:26": "Appointment.findUnique",
-  "lib/booking/seat-removed-notice.ts:19": "Appointment.findUnique",
-  "lib/booking/session-attendance.ts:33": "AppointmentOccurrence.findFirst",
-  "lib/booking/trial-reschedule.ts:127": "RescheduleRequest.findUnique",
-  "lib/digital-products/purchase-email.ts:52": "DigitalProduct.findUnique",
-  "lib/digital-products/storage-sweep.ts:264": "DigitalProductAsset.findMany",
-  "lib/payments/billing/overage-settlement.ts:1138":
-    "ProgramAssignment.findUnique",
-  "lib/payments/checkout/program-bell.ts:44": "ProgramAssignment.findUnique",
-  "lib/profiles/mentees-helped.ts:167": "ExpertProfile.findUnique",
-  "lib/profiles/profile-completion.ts:66": "ExpertProfile.findUnique",
-  "lib/stream/org-access-revocation.ts:161": "Consultation.findMany",
-  "lib/stream/org-access-revocation.ts:194": "Mentorship.findMany",
-  "lib/stream/recording-retention.ts:623": "Recording.findUnique",
-  "lib/stream/usage-estimator.ts:41": "MeetingPresence.findMany",
-  // Shared `db`-parameter helpers (the client can be a transaction).
-  "lib/api/participants/group-participants-route.ts:499":
-    "Appointment.findFirst",
-  "lib/booking/allocation/event-data.ts:383": "Consultation.findUnique",
-  "lib/booking/allocation/event-data.ts:456": "Mentorship.findUnique",
-  "lib/booking/plan-demand.ts:57": "Mentorship.findMany",
-  "lib/maintenance-remediation-capacity.ts:38": "Appointment.findMany",
-  "lib/scheduling/availability-digest.ts:65": "ExpertProfile.findUnique",
-  "lib/stream/event-channel-service.ts:668": "Consultation.findUnique",
-  "lib/stream/event-channel-service.ts:705": "Mentorship.findUnique",
-  // Cursor pagination and the collaborator-channel helper (non-request
-  // callers, unordered fallbacks) — join is incompatible or unsafe there.
-  "actions/stream/chat/channel.action.ts:764": "WebinarPlan.findUnique",
-  "actions/stream/chat/channel.action.ts:785": "ClassPlan.findUnique",
-  "lib/stream/recording-service.ts:644": "Meeting.findMany",
-  // Whole-row money reads deferred to explicit-select rewrites (batch E
-  // follow-up); joining is safe but trimming payloads is separate work.
-  "app/api/admin/subscriptions/route.ts:198": "Payment.findMany",
-  "app/api/organizations/[orgId]/billing-account/invoices/[invoiceId]/route.ts:43":
-    "OrganizationInvoice.findFirst",
-  "app/api/organizations/[orgId]/payouts/route.ts:127":
-    "OrganizationPayout.findMany",
-  "app/api/payments/[paymentId]/recover/route.ts:50": "Payment.findUnique",
-  "app/api/payments/disputes/route.ts:112": "Dispute.findMany",
-  "lib/payments/payouts/payout-service.ts:228": "ExpertPayout.findMany",
-  "lib/payments/payouts/payout-service.ts:257": "ExpertPayout.findUnique",
-  // Negative `take` under join loading needs a parity check first.
-  "lib/support/case-workspace.ts:311": "SupportCase.findFirst",
-  // Dead alternate implementation (no production caller).
-  "lib/stream/recording-service.ts:348": "Appointment.findUnique",
-};
+const ALLOWLIST_TEXT = `
+# Write-path reads (pre-transaction, post-commit and validation reads on
+# POST/PATCH/DELETE handlers — joining them is a separate, named decision).
+app/api/appointments/[appointmentId]/reschedule/route.ts:282 Appointment.findUnique
+app/api/appointments/[appointmentId]/reschedule/route.ts:1193 Appointment.findUnique
+app/api/trials/[trialId]/route.ts:244 Trial.findUnique
+app/api/trials/[trialId]/route.ts:782 Trial.findUnique
+app/api/bookings/classes/crud-with-plan/route.ts:672 ClassPlan.findUnique
+app/api/bookings/webinars/crud-with-plan/route.ts:621 WebinarPlan.findUnique
+app/api/bookings/consultations/[consultationId]/route.ts:231 Consultation.findUnique
+app/api/bookings/subscriptions/[subscriptionId]/route.ts:215 Mentorship.findUnique
+app/api/bookings/subscriptions/route.ts:225 Mentorship.findUnique
+app/api/payments/[paymentId]/recover/route.ts:287 Payment.findUnique
+app/api/user/consultants/[id]/route.ts:744 ExpertProfile.findUnique
+lib/booking/abandon.ts:303 Appointment.findUnique
+lib/booking/conduct-removal.ts:75 Appointment.findFirst
+lib/moderation/cancel-user-engagements.ts:425 Consultation.findUnique
+lib/moderation/cancel-user-engagements.ts:442 Mentorship.findUnique
+lib/payments/operations/checkout-replay.ts:104 Payment.findFirst
+lib/support/case-actions.ts:1923 SupportFinancialRecommendation.findFirstOrThrow
+# Webhook, job, sweep and post-commit notify reads.
+lib/payments/webhooks/handlers.ts:3066 Appointment.findUnique
+lib/payments/webhooks/staged-emails.ts:227 Appointment.findUnique
+lib/payments/webhooks/staged-emails.ts:390 Appointment.findUnique
+lib/booking/allocation/notify.ts:71 Consultation.findUnique
+lib/booking/allocation/notify.ts:116 Mentorship.findUnique
+lib/booking/allocation/notify.ts:160 Webinar.findUnique
+lib/booking/allocation/notify.ts:219 Class.findUnique
+lib/booking/event-retime.ts:73 Appointment.findUnique
+lib/booking/platform-reschedule.ts:26 Appointment.findUnique
+lib/booking/seat-removed-notice.ts:19 Appointment.findUnique
+lib/booking/session-attendance.ts:33 AppointmentOccurrence.findFirst
+lib/booking/trial-reschedule.ts:127 RescheduleRequest.findUnique
+lib/digital-products/purchase-email.ts:52 DigitalProduct.findUnique
+lib/digital-products/storage-sweep.ts:264 DigitalProductAsset.findMany
+lib/payments/billing/overage-settlement.ts:1138 ProgramAssignment.findUnique
+lib/payments/checkout/program-bell.ts:44 ProgramAssignment.findUnique
+lib/profiles/mentees-helped.ts:167 ExpertProfile.findUnique
+lib/profiles/profile-completion.ts:66 ExpertProfile.findUnique
+lib/stream/org-access-revocation.ts:161 Consultation.findMany
+lib/stream/org-access-revocation.ts:194 Mentorship.findMany
+lib/stream/recording-retention.ts:623 Recording.findUnique
+lib/stream/usage-estimator.ts:41 MeetingPresence.findMany
+# Shared db-parameter helpers (the client can be a transaction).
+lib/api/participants/group-participants-route.ts:499 Appointment.findFirst
+lib/booking/allocation/event-data.ts:383 Consultation.findUnique
+lib/booking/allocation/event-data.ts:456 Mentorship.findUnique
+lib/booking/plan-demand.ts:57 Mentorship.findMany
+lib/maintenance-remediation-capacity.ts:38 Appointment.findMany
+lib/scheduling/availability-digest.ts:65 ExpertProfile.findUnique
+lib/stream/event-channel-service.ts:668 Consultation.findUnique
+lib/stream/event-channel-service.ts:705 Mentorship.findUnique
+# Cursor pagination and the collaborator-channel helper (non-request
+# callers, unordered fallbacks) — join is incompatible or unsafe there.
+actions/stream/chat/channel.action.ts:764 WebinarPlan.findUnique
+actions/stream/chat/channel.action.ts:785 ClassPlan.findUnique
+lib/stream/recording-service.ts:644 Meeting.findMany
+# Whole-row money reads deferred to explicit-select rewrites (batch E
+# follow-up); joining is safe but trimming payloads is separate work.
+app/api/admin/subscriptions/route.ts:198 Payment.findMany
+app/api/organizations/[orgId]/billing-account/invoices/[invoiceId]/route.ts:43 OrganizationInvoice.findFirst
+app/api/organizations/[orgId]/payouts/route.ts:127 OrganizationPayout.findMany
+app/api/payments/[paymentId]/recover/route.ts:50 Payment.findUnique
+app/api/payments/disputes/route.ts:112 Dispute.findMany
+lib/payments/payouts/payout-service.ts:228 ExpertPayout.findMany
+lib/payments/payouts/payout-service.ts:257 ExpertPayout.findUnique
+# Negative take under join loading needs a parity check first.
+lib/support/case-workspace.ts:311 SupportCase.findFirst
+# Dead alternate implementation (no production caller).
+lib/stream/recording-service.ts:348 Appointment.findUnique
+`;
+
+const ALLOWLIST: Record<string, string> = Object.fromEntries(
+  ALLOWLIST_TEXT.split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith("#"))
+    .map((l) => {
+      const [key, ...rest] = l.split(" ");
+      return [key, rest.join(" ")];
+    }),
+);
 
 const FIND_OPS = new Set([
   "findUnique",
