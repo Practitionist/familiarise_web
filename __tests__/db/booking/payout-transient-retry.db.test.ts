@@ -8,38 +8,21 @@ import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { openPayoutControlsForSuite } from "./harness-payout-controls";
 
-jest.mock("../../../lib/redis", () => ({
-  ...jest.requireActual("../../../lib/redis"),
-  acquireLock: jest.fn(async () => "tok"),
-  releaseLock: jest.fn(async () => undefined),
-  isMockRedis: jest.fn(() => false),
-  checkRedisHealth: jest.fn(async () => true),
-}));
-jest.mock("../../../lib/cron/with-cron-lock", () => ({
-  ...jest.requireActual("../../../lib/cron/with-cron-lock"),
-  withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,
-}));
-jest.mock("../../../lib/feature-flags", () => ({
-  ...jest.requireActual("../../../lib/feature-flags"),
-  ENABLE_LIVE_PAYOUTS: true,
-}));
-jest.mock("../../../lib/payments/payouts/balance-preflight", () => ({
-  ...jest.requireActual("../../../lib/payments/payouts/balance-preflight"),
-  assertPayoutBalance: jest.fn(async () => ({ ok: true })),
-}));
-const createPayout = jest.fn();
-jest.mock("../../../lib/payments/payouts/razorpay-payouts", () => ({
-  ...jest.requireActual("../../../lib/payments/payouts/razorpay-payouts"),
-  isRazorpayPayoutsConfigured: () => true,
-  resolveRazorpayXCredentials: () => ({ keyId: "k", keySecret: "s" }),
-  getRazorpayPayoutsService: () => ({
-    listPayouts: jest.fn(async () => ({ entity: "collection", items: [] })),
-    createPayout: (...a: unknown[]) => createPayout(...a),
-    fetchPayout: jest.fn(),
-    determinePayoutMode: () => "IMPS",
-    generateIdempotencyKey: (id: string) => `idem_${id}`,
-  }),
-}));
+jest.mock("../../../lib/redis", () =>
+  jest.requireActual("./harness-payout-mocks").redisOpenMock(),
+);
+jest.mock("../../../lib/cron/with-cron-lock", () =>
+  jest.requireActual("./harness-payout-mocks").cronLeaseMock(),
+);
+jest.mock("../../../lib/feature-flags", () =>
+  jest.requireActual("./harness-payout-mocks").livePayoutsMock(),
+);
+jest.mock("../../../lib/payments/payouts/balance-preflight", () =>
+  jest.requireActual("./harness-payout-mocks").balanceCoversMock(),
+);
+jest.mock("../../../lib/payments/payouts/razorpay-payouts", () =>
+  jest.requireActual("./harness-payout-mocks").razorpayXMock(),
+);
 
 import { handleRazorpayPayoutWebhook } from "../../../app/api/webhooks/utils";
 import { readEarningsSchedule } from "../../../lib/data/consultant-earnings-schedule";
@@ -61,27 +44,15 @@ import {
   seedPayee,
   seedReadyEarning,
   send,
+  sentPayout,
 } from "./harness-payout-failures";
+import { payoutDoublesForSuite, razorpayX } from "./harness-payout-mocks";
+
+const { createPayout } = razorpayX;
 
 const SHARE = 400_000;
 
-let savedDebitAccount: string | undefined;
-beforeAll(() => {
-  savedDebitAccount = process.env.RAZORPAYX_ACCOUNT_NUMBER;
-  process.env.RAZORPAYX_ACCOUNT_NUMBER = "2323230011112222";
-});
-afterAll(() => {
-  if (savedDebitAccount === undefined)
-    delete process.env.RAZORPAYX_ACCOUNT_NUMBER;
-  else process.env.RAZORPAYX_ACCOUNT_NUMBER = savedDebitAccount;
-});
-beforeEach(() => {
-  jest.clearAllMocks();
-  createPayout.mockImplementation(async () => ({
-    id: `pout_${randomUUID()}`,
-    status: "processing",
-  }));
-});
+payoutDoublesForSuite();
 openPayoutControlsForSuite();
 
 /** The failure as RazorpayX reported it `minutesAgo` minutes before now. */
@@ -93,16 +64,9 @@ async function failedAgo(payoutId: string, minutesAgo: number) {
 }
 
 async function transientlyFailed(code = "gateway_timeout") {
-  const { host, buyer, account } = await seedPayee();
-  const earning = await seedReadyEarning(
-    host.expertProfileId,
-    buyer.userId,
-    SHARE,
-  );
-  const first = await mintApproved(host.expertProfileId);
-  const providerPayoutId = await send(first.id, createPayout);
-  await deliverFailure(providerPayoutId, { code, source: "gateway" });
-  return { host, buyer, account, earning, first };
+  const sent = await sentPayout(SHARE, createPayout);
+  await deliverFailure(sent.providerPayoutId, { code, source: "gateway" });
+  return { ...sent, first: sent.payout };
 }
 
 const successorOf = (payoutId: string) =>

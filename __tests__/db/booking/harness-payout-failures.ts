@@ -133,3 +133,16 @@ export async function bellMessageFor(payoutId: string): Promise<string[]> {
     return typeof message === "string" ? [message] : [];
   });
 }
+
+/** An expert with one READY earning of `sharePaise`, batched, approved and sent through the real send path. */
+export async function sentPayout(sharePaise: number, createPayout: jest.Mock) {
+  const { host, buyer, account } = await seedPayee();
+  const earning = await seedReadyEarning(
+    host.expertProfileId,
+    buyer.userId,
+    sharePaise,
+  );
+  const payout = await mintApproved(host.expertProfileId);
+  const providerPayoutId = await send(payout.id, createPayout);
+  return { host, buyer, account, earning, payout, providerPayoutId };
+}

@@ -16,34 +16,21 @@ jest.mock("../../../lib/auth-helpers", () =>
 jest.mock("../../../lib/backoffice/money-limit", () =>
   jest.requireActual("./harness-edges").moneyBudgetMock(),
 );
-jest.mock("../../../lib/redis", () => ({
-  ...jest.requireActual("../../../lib/redis"),
-  acquireLock: jest.fn(async () => "tok"),
-  releaseLock: jest.fn(async () => undefined),
-  isMockRedis: jest.fn(() => false),
-  checkRedisHealth: jest.fn(async () => true),
-}));
-jest.mock("../../../lib/feature-flags", () => ({
-  ...jest.requireActual("../../../lib/feature-flags"),
-  ENABLE_LIVE_PAYOUTS: true,
-}));
-jest.mock("../../../lib/payments/payouts/balance-preflight", () => ({
-  ...jest.requireActual("../../../lib/payments/payouts/balance-preflight"),
-  assertPayoutBalance: jest.fn(async () => ({ ok: true })),
-}));
-const createPayout = jest.fn();
-jest.mock("../../../lib/payments/payouts/razorpay-payouts", () => ({
-  ...jest.requireActual("../../../lib/payments/payouts/razorpay-payouts"),
-  isRazorpayPayoutsConfigured: () => true,
-  resolveRazorpayXCredentials: () => ({ keyId: "k", keySecret: "s" }),
-  getRazorpayPayoutsService: () => ({
-    listPayouts: jest.fn(async () => ({ entity: "collection", items: [] })),
-    createPayout: (...a: unknown[]) => createPayout(...a),
-    fetchPayout: jest.fn(),
-    determinePayoutMode: () => "IMPS",
-    generateIdempotencyKey: (id: string) => `idem_${id}`,
-  }),
-}));
+jest.mock("../../../lib/redis", () =>
+  jest.requireActual("./harness-payout-mocks").redisOpenMock(),
+);
+jest.mock("../../../lib/cron/with-cron-lock", () =>
+  jest.requireActual("./harness-payout-mocks").cronLeaseMock(),
+);
+jest.mock("../../../lib/feature-flags", () =>
+  jest.requireActual("./harness-payout-mocks").livePayoutsMock(),
+);
+jest.mock("../../../lib/payments/payouts/balance-preflight", () =>
+  jest.requireActual("./harness-payout-mocks").balanceCoversMock(),
+);
+jest.mock("../../../lib/payments/payouts/razorpay-payouts", () =>
+  jest.requireActual("./harness-payout-mocks").razorpayXMock(),
+);
 
 import { NextRequest } from "next/server";
 import { checkPayoutEligibility } from "../../../lib/payments/payouts/payout-service";
@@ -65,24 +52,11 @@ import {
   seedReadyEarning,
   send,
 } from "./harness-payout-failures";
+import { payoutDoublesForSuite, razorpayX } from "./harness-payout-mocks";
 
-let savedDebitAccount: string | undefined;
-beforeAll(() => {
-  savedDebitAccount = process.env.RAZORPAYX_ACCOUNT_NUMBER;
-  process.env.RAZORPAYX_ACCOUNT_NUMBER = "2323230011112222";
-});
-afterAll(() => {
-  if (savedDebitAccount === undefined)
-    delete process.env.RAZORPAYX_ACCOUNT_NUMBER;
-  else process.env.RAZORPAYX_ACCOUNT_NUMBER = savedDebitAccount;
-});
-beforeEach(() => {
-  jest.clearAllMocks();
-  createPayout.mockImplementation(async () => ({
-    id: `pout_${randomUUID()}`,
-    status: "processing",
-  }));
-});
+const { createPayout } = razorpayX;
+
+payoutDoublesForSuite();
 openPayoutControlsForSuite();
 beforeAll(async () => {
   opsAdmin.id = (await seedUser("ADMIN")).userId;

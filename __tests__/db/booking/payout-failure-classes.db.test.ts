@@ -7,39 +7,21 @@
 import prisma from "../../../lib/prisma";
 import { openPayoutControlsForSuite } from "./harness-payout-controls";
 
-jest.mock("../../../lib/redis", () => ({
-  ...jest.requireActual("../../../lib/redis"),
-  acquireLock: jest.fn(async () => "tok"),
-  releaseLock: jest.fn(async () => undefined),
-  isMockRedis: jest.fn(() => false),
-  checkRedisHealth: jest.fn(async () => true),
-}));
-jest.mock("../../../lib/cron/with-cron-lock", () => ({
-  ...jest.requireActual("../../../lib/cron/with-cron-lock"),
-  withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,
-}));
-jest.mock("../../../lib/feature-flags", () => ({
-  ...jest.requireActual("../../../lib/feature-flags"),
-  ENABLE_LIVE_PAYOUTS: true,
-}));
-jest.mock("../../../lib/payments/payouts/balance-preflight", () => ({
-  ...jest.requireActual("../../../lib/payments/payouts/balance-preflight"),
-  assertPayoutBalance: jest.fn(async () => ({ ok: true })),
-}));
-const createPayout = jest.fn();
-const listPayouts = jest.fn(async () => ({ entity: "collection", items: [] }));
-jest.mock("../../../lib/payments/payouts/razorpay-payouts", () => ({
-  ...jest.requireActual("../../../lib/payments/payouts/razorpay-payouts"),
-  isRazorpayPayoutsConfigured: () => true,
-  resolveRazorpayXCredentials: () => ({ keyId: "k", keySecret: "s" }),
-  getRazorpayPayoutsService: () => ({
-    listPayouts: (...a: unknown[]) => listPayouts(...(a as [])),
-    createPayout: (...a: unknown[]) => createPayout(...a),
-    fetchPayout: jest.fn(),
-    determinePayoutMode: () => "IMPS",
-    generateIdempotencyKey: (id: string) => `idem_${id}`,
-  }),
-}));
+jest.mock("../../../lib/redis", () =>
+  jest.requireActual("./harness-payout-mocks").redisOpenMock(),
+);
+jest.mock("../../../lib/cron/with-cron-lock", () =>
+  jest.requireActual("./harness-payout-mocks").cronLeaseMock(),
+);
+jest.mock("../../../lib/feature-flags", () =>
+  jest.requireActual("./harness-payout-mocks").livePayoutsMock(),
+);
+jest.mock("../../../lib/payments/payouts/balance-preflight", () =>
+  jest.requireActual("./harness-payout-mocks").balanceCoversMock(),
+);
+jest.mock("../../../lib/payments/payouts/razorpay-payouts", () =>
+  jest.requireActual("./harness-payout-mocks").razorpayXMock(),
+);
 
 import { RazorpayXHttpError } from "../../../lib/payments/payouts/razorpay-payouts";
 import { processPayoutById } from "../../../lib/payments/payouts/payout-service";
@@ -52,41 +34,24 @@ import {
   seedReadyEarning,
   seedVerifiedAccount,
   send,
+  sentPayout,
 } from "./harness-payout-failures";
+import { payoutDoublesForSuite, razorpayX } from "./harness-payout-mocks";
+
+const { createPayout } = razorpayX;
 
 const SHARE = 400_000;
 
-let savedDebitAccount: string | undefined;
-beforeAll(() => {
-  savedDebitAccount = process.env.RAZORPAYX_ACCOUNT_NUMBER;
-  process.env.RAZORPAYX_ACCOUNT_NUMBER = "2323230011112222";
-});
-afterAll(() => {
-  if (savedDebitAccount === undefined)
-    delete process.env.RAZORPAYX_ACCOUNT_NUMBER;
-  else process.env.RAZORPAYX_ACCOUNT_NUMBER = savedDebitAccount;
-});
-beforeEach(() => jest.clearAllMocks());
+payoutDoublesForSuite();
 openPayoutControlsForSuite();
 
 const accountOf = (id: string) =>
   prisma.payoutAccount.findUniqueOrThrow({ where: { id } });
 
-async function sentPayout() {
-  const { host, buyer, account } = await seedPayee();
-  const earning = await seedReadyEarning(
-    host.expertProfileId,
-    buyer.userId,
-    SHARE,
-  );
-  const payout = await mintApproved(host.expertProfileId);
-  const providerPayoutId = await send(payout.id, createPayout);
-  return { host, buyer, account, earning, payout, providerPayoutId };
-}
+const sendOne = () => sentPayout(SHARE, createPayout);
 
 it("a ₹4,000 payout failed with bank_account_closed unverifies the account and pays the ₹4,000 once to the expert's new verified account", async () => {
-  const { host, account, earning, payout, providerPayoutId } =
-    await sentPayout();
+  const { host, account, earning, payout, providerPayoutId } = await sendOne();
 
   await deliverFailure(providerPayoutId, {
     code: "bank_account_closed",
@@ -146,7 +111,7 @@ it("a ₹4,000 payout failed with bank_account_closed unverifies the account and
 });
 
 it("a replayed payout.failed webhook changes nothing the second time", async () => {
-  const { account, payout, providerPayoutId } = await sentPayout();
+  const { account, payout, providerPayoutId } = await sendOne();
   await deliverFailure(providerPayoutId, { code: "bank_account_closed" });
   const first = await payoutOf(payout.id);
   // The expert verifies the same account again before the replay arrives.
@@ -166,16 +131,16 @@ it("a replayed payout.failed webhook changes nothing the second time", async () 
 });
 
 async function completed() {
-  const sent = await sentPayout();
+  const done = await sendOne();
   await prisma.expertPayout.update({
-    where: { id: sent.payout.id },
+    where: { id: done.payout.id },
     data: { status: "COMPLETED", processedAt: new Date() },
   });
   await prisma.expertEarnings.updateMany({
-    where: { payoutId: sent.payout.id },
+    where: { payoutId: done.payout.id },
     data: { status: "PAID", paidAt: new Date() },
   });
-  return sent;
+  return done;
 }
 
 it("a ₹4,000 payout returned after completion with bank_account_invalid unverifies, does not freeze, and reopens the ₹4,000", async () => {
@@ -222,7 +187,7 @@ it("a ₹4,000 payout returned after completion with no code keeps today's freez
 });
 
 it("an unknown reason code is OTHER: account untouched, no retry, one PAYOUT_FAILURE_CODE_UNKNOWN event", async () => {
-  const { account, payout, providerPayoutId } = await sentPayout();
+  const { account, payout, providerPayoutId } = await sendOne();
 
   await deliverFailure(providerPayoutId, {
     code: "some_new_reason",
@@ -248,7 +213,7 @@ it("an unknown reason code is OTHER: account untouched, no retry, one PAYOUT_FAI
 });
 
 it("payout.rejected is OTHER even with a transient code", async () => {
-  const { payout, providerPayoutId } = await sentPayout();
+  const { payout, providerPayoutId } = await sendOne();
 
   await deliverFailure(
     providerPayoutId,
