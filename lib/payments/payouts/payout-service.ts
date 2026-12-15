@@ -4129,6 +4129,7 @@ export const CONSULTANT_PAYOUT_SELECT = {
   tdsFinancialYear: true,
   processedAt: true,
   gatewayUtr: true,
+  gatewayStatus: true,
   failureReason: true,
   mustPayByAt: true,
   isInstant: true,

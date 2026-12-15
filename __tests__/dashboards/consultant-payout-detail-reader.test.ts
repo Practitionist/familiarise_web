@@ -8,6 +8,13 @@
  */
 
 type Where = { id: string; expertProfileId: string };
+/** The read's argument, as far as these tests look at it. */
+type FindFirstArg = {
+  where: Where;
+  select: Record<string, unknown> & {
+    earnings: { where: { expertProfileId: string } };
+  };
+};
 const T = new Date("2026-10-01T00:00:00Z");
 const ROWS = [
   {
@@ -23,6 +30,7 @@ const ROWS = [
     tdsFinancialYear: "2026-27",
     gatewayUtr: "UTR123",
     providerPayoutId: "pout_owner",
+    gatewayStatus: "PROCESSED",
     failureReason: null,
     createdAt: T,
     approvedAt: T,
@@ -52,11 +60,37 @@ const CLAIMED = {
   status: "PROCESSING",
   gatewayUtr: null,
   providerPayoutId: null,
+  gatewayStatus: null,
 };
+// Sent, with RazorpayX's own status as each case sets it.
+const SENT = (id: string, gatewayStatus: string | null) => ({
+  ...CLAIMED,
+  id,
+  providerPayoutId: `pout_${id}`,
+  gatewayStatus,
+});
+// Sent on Monday; RazorpayX's status was stored by a status read on Wednesday, which leaves updatedAt alone.
+const SENT_MON = new Date("2026-10-05T04:00:00Z");
+const READ_WED = new Date("2026-10-07T06:00:00Z");
+const READ_LATER = (id: string, gatewayStatus: string | null) => ({
+  ...SENT(id, gatewayStatus),
+  processedAt: null,
+  updatedAt: SENT_MON,
+  gatewayStatusAt: gatewayStatus ? READ_WED : null,
+});
+const GATEWAY_ROWS = [
+  READ_LATER("po-read-processing", "PROCESSING"),
+  READ_LATER("po-read-failed", "FAILED"),
+  READ_LATER("po-read-legacy", null),
+  SENT("po-queued", "QUEUED"),
+  SENT("po-processing", "PROCESSING"),
+  SENT("po-failed", "FAILED"),
+  SENT("po-legacy", null),
+];
 
-const findFirst = jest.fn(async ({ where }: { where: Where }) => {
+const findFirst = jest.fn(async ({ where }: FindFirstArg) => {
   return (
-    [...ROWS, CLAIMED].find(
+    [...ROWS, CLAIMED, ...GATEWAY_ROWS].find(
       (r) => r.id === where.id && r.expertProfileId === where.expertProfileId,
     ) ?? null
   );
@@ -91,12 +125,9 @@ it("never returns another consultant's payout", async () => {
     expertProfileId: "cp-intruder",
   });
   expect(out).toBeNull();
-  const call = findFirst.mock.calls.at(-1)?.[0] as unknown as {
-    where: Where;
-    select: { earnings: { where: { expertProfileId: string } } };
-  };
-  expect(call.where.expertProfileId).toBe("cp-intruder");
-  expect(call.select.earnings.where.expertProfileId).toBe("cp-intruder");
+  const call = findFirst.mock.calls.at(-1)?.[0];
+  expect(call?.where.expertProfileId).toBe("cp-intruder");
+  expect(call?.select.earnings.where.expertProfileId).toBe("cp-intruder");
 });
 
 it("a claimed payout the gateway has not acknowledged is being sent, and no gateway id leaves the server", async () => {
@@ -116,4 +147,58 @@ it("a claimed payout the gateway has not acknowledged is being sent, and no gate
   });
   expect(paid?.submitted).toBe(true);
   expect(JSON.stringify([claimed, paid])).not.toMatch(/pout_|providerPayoutId/);
+});
+
+it("a sent payout's last step follows RazorpayX's status, and reads sent only once RazorpayX is processing it", async () => {
+  const read = (payoutId: string) =>
+    readConsultantPayoutDetail({ payoutId, expertProfileId: "cp-owner" });
+  const steps = async (payoutId: string) =>
+    (await read(payoutId))?.timeline.map((s) => [s.label, s.at]);
+  expect(await steps("po-queued")).toEqual([
+    ["Queued", T],
+    ["Approved", T],
+  ]);
+  expect((await steps("po-processing"))?.map(([label]) => label)).toEqual([
+    "Queued",
+    "Approved",
+    "Sent to your bank",
+  ]);
+  expect((await steps("po-failed"))?.map(([label]) => label)).toEqual([
+    "Queued",
+    "Approved",
+    "Being sent",
+  ]);
+  expect((await steps("po-legacy"))?.map(([label]) => label)).toEqual([
+    "Queued",
+    "Approved",
+    "Sent to your bank",
+  ]);
+  expect((await read("po-queued"))?.gatewayStatus).toBe("QUEUED");
+  expect(findFirst.mock.calls.at(-1)?.[0].select).toMatchObject({
+    gatewayStatus: true,
+    gatewayStatusAt: true,
+  });
+});
+
+it("the sent step is dated by RazorpayX's report; with no status stored, by the row's last write", async () => {
+  const lastStep = async (payoutId: string) =>
+    (
+      await readConsultantPayoutDetail({
+        payoutId,
+        expertProfileId: "cp-owner",
+      })
+    )?.timeline.at(-1);
+  expect(await lastStep("po-read-processing")).toEqual({
+    label: "Sent to your bank",
+    at: READ_WED,
+  });
+  // RazorpayX's failure dates its end, not the sending, so "Being sent" keeps the row's time.
+  expect(await lastStep("po-read-failed")).toEqual({
+    label: "Being sent",
+    at: SENT_MON,
+  });
+  expect(await lastStep("po-read-legacy")).toEqual({
+    label: "Sent to your bank",
+    at: SENT_MON,
+  });
 });

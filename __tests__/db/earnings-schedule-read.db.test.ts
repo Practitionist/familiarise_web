@@ -3,7 +3,8 @@
  * four-week mentorship come back as one grouped row per booking, part and
  * state whose sums equal the rows', money as safe numbers, each unsettled
  * earning listed in the batch's order, paid rows older than 90 days left out,
- * in two statements.
+ * a settled earning split by its reversal rows only when they cover its refunded
+ * share, in two statements.
  */
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
@@ -11,6 +12,13 @@ import type { EarningStatus } from "@prisma/client";
 import prisma from "../../lib/prisma";
 import { newId } from "../../lib/ids/new-id";
 import { readEarningsSchedule } from "../../lib/data/consultant-earnings-schedule";
+import { deriveEarningsSchedule } from "../../lib/dashboard/earnings-schedule";
+import {
+  changeWithNoRow,
+  payOut,
+  reverse,
+  seedEarning,
+} from "./booking/harness-earning-reversal";
 import {
   HOUR_MS,
   seedConsultee,
@@ -344,4 +352,124 @@ it("keeps an earning paid long ago while its refund is recent", async () => {
   ]);
   // Settled money waits for no batch.
   expect(rows.every((r) => r.earnings.length === 0)).toBe(true);
+});
+
+/** The schedule's settled lines for one expert, as [label, amount], from the real read. */
+async function settledLines(expertProfileId: string, now: Date) {
+  const rows = await readEarningsSchedule(expertProfileId, now);
+  const { groups } = deriveEarningsSchedule(
+    { rows, livePayoutsEnabled: true },
+    {
+      now,
+      batchPayoutsCreatedAt: [],
+      payoutBlocked: false,
+      payoutsPaused: false,
+      perPayoutCapPaise: null,
+    },
+  );
+  return {
+    rows,
+    lines: groups.flatMap((g) => g.lines.map((l) => [l.label, l.amountPaise])),
+  };
+}
+
+describe("a ₹1,000 earning reversed ₹200 before its payout and ₹100 after", () => {
+  it("every reversal recorded: paid ₹800, taken back ₹100, refunded ₹200, in two statements", async () => {
+    const now = new Date();
+    const { host, earningId, refund } = await seedEarning();
+    const r1 = await refund(25_000);
+    await reverse(earningId, 20_000, { cause: "REFUND", refundId: r1.id });
+    await payOut(host.expertProfileId, earningId);
+    const r2 = await refund(12_500);
+    await reverse(earningId, 10_000, { cause: "REFUND", refundId: r2.id });
+
+    await readEarningsSchedule(host.expertProfileId, now); // warm the connection
+    const statements = await statementsOf(() =>
+      readEarningsSchedule(host.expertProfileId, now),
+    );
+    expect(statements).toBe(2);
+    const { rows, lines } = await settledLines(host.expertProfileId, now);
+    expect(rows).toMatchObject([
+      {
+        status: "PAID",
+        refundedPaise: 30_000,
+        refundedBeforePayoutPaise: 20_000,
+        takenBackAfterPayoutPaise: 10_000,
+      },
+    ]);
+    expect(lines).toEqual([
+      ["Paid", 80_000],
+      ["Taken back", 10_000],
+      ["Refunded", 20_000],
+    ]);
+  });
+
+  it("₹200 reversed before the rows were kept: no split, and the lines shown before the rows existed", async () => {
+    const now = new Date();
+    const { host, earningId, refund } = await seedEarning();
+    // Before the rows were kept: the share changed with no row.
+    await changeWithNoRow(earningId, 20_000);
+    await payOut(host.expertProfileId, earningId);
+    const r2 = await refund(12_500);
+    await reverse(earningId, 10_000, { cause: "REFUND", refundId: r2.id });
+
+    const { rows, lines } = await settledLines(host.expertProfileId, now);
+    expect(rows).toMatchObject([
+      {
+        status: "PAID",
+        refundedPaise: 30_000,
+        refundedBeforePayoutPaise: null,
+        takenBackAfterPayoutPaise: null,
+      },
+    ]);
+    // No refund reached the earnings with a time, so the timing is unknown.
+    expect(lines).toEqual([
+      ["Paid", 70_000],
+      ["Refunded", 30_000],
+    ]);
+  });
+
+  it("₹200 reversed while BATCHED in a payout that had not paid it is refunded, not taken back", async () => {
+    const now = new Date();
+    const { host, earningId, refund } = await seedEarning();
+    const payout = await prisma.expertPayout.create({
+      data: {
+        expertProfileId: host.expertProfileId,
+        provider: "RAZORPAY",
+        amountPaise: BigInt(100_000),
+        status: "PROCESSING",
+        method: "BANK_TRANSFER",
+        idempotencyKey: `payout_dbtier_${randomUUID()}`,
+      },
+    });
+    await prisma.expertEarnings.update({
+      where: { id: earningId },
+      data: { status: "BATCHED", payoutId: payout.id },
+    });
+    const r1 = await refund(25_000);
+    await reverse(earningId, 20_000, { cause: "REFUND", refundId: r1.id });
+    expect(
+      await prisma.expertEarningsReversal.findFirstOrThrow({
+        where: { expertEarningsId: earningId },
+        select: { fromStatus: true, payoutId: true },
+      }),
+    ).toEqual({ fromStatus: "BATCHED", payoutId: payout.id });
+    await prisma.expertPayout.update({
+      where: { id: payout.id },
+      data: { status: "COMPLETED", processedAt: now },
+    });
+    await prisma.expertEarnings.update({
+      where: { id: earningId },
+      data: { status: "PAID", paidAt: now },
+    });
+
+    const { rows, lines } = await settledLines(host.expertProfileId, now);
+    expect(rows).toMatchObject([
+      { refundedBeforePayoutPaise: 20_000, takenBackAfterPayoutPaise: 0 },
+    ]);
+    expect(lines).toEqual([
+      ["Paid", 80_000],
+      ["Refunded", 20_000],
+    ]);
+  });
 });
