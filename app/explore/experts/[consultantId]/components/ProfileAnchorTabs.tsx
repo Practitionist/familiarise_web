@@ -19,6 +19,9 @@ const SECTIONS: readonly { id: ProfileSectionId; label: string }[] = [
 export const PROFILE_SECTION_SCROLL_MARGIN =
   "scroll-mt-[calc(var(--maintenance-banner-height,0px)+var(--header-height,5rem)+4rem)]";
 
+/** The width from which the Sessions panel has a column of its own. */
+const PANEL_COLUMN_QUERY = "(min-width: 1280px)";
+
 /** How far past the anchor line still counts as having reached a section. */
 const READING_LINE_SLACK_PX = 16;
 
@@ -42,10 +45,10 @@ export function ProfileAnchorTabs({
       return el.getBoundingClientRect().top <= line + READING_LINE_SLACK_PX;
     };
 
-    const isPinned = (id: ProfileSectionId) => {
-      const el = document.getElementById(id);
-      return !!el && getComputedStyle(el).position === "sticky";
-    };
+    // From xl the Sessions panel is a column beside every section.
+    const wide = window.matchMedia(PANEL_COLUMN_QUERY);
+    const isPinned = (id: ProfileSectionId) =>
+      id === "sessions" && wide.matches;
 
     const observer = new IntersectionObserver(
       (entries) => {
