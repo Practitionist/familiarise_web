@@ -130,7 +130,6 @@ async function wordsEverywhere(expertProfileId: string, payoutId: string) {
 const SENDING = ["Being sent", "Being sent to your bank."];
 const APPROVED = ["Approved", "Approved and waiting to be sent."];
 const SENT = ["On its way", "Sent to your bank"];
-const CHECKING = ["Being checked", "We're checking this payout with the bank."];
 
 it.each([
   ["claimed, no reply", false, null, SENDING, "Being sent"],
@@ -140,10 +139,10 @@ it.each([
   ["PROCESSING", true, "PROCESSING", SENT, "Sent to your bank"],
   ["PROCESSED, local row behind", true, "PROCESSED", SENT, "Sent to your bank"],
   ["sent before the status was kept", true, null, SENT, "Sent to your bank"],
-  ["REVERSED, local row behind", true, "REVERSED", CHECKING, "Being checked"],
-  ["REJECTED, local row behind", true, "REJECTED", CHECKING, "Being checked"],
-  ["CANCELLED, local row behind", true, "CANCELLED", CHECKING, "Being checked"],
-  ["FAILED, local row behind", true, "FAILED", CHECKING, "Being checked"],
+  ["REVERSED, local row behind", true, "REVERSED", SENDING, "Being sent"],
+  ["REJECTED, local row behind", true, "REJECTED", SENDING, "Being sent"],
+  ["CANCELLED, local row behind", true, "CANCELLED", SENDING, "Being sent"],
+  ["FAILED, local row behind", true, "FAILED", SENDING, "Being sent"],
 ] as const)(
   "%s: every reader says the same",
   async (_, submitted, status, words, lastStep) => {

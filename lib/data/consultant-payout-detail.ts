@@ -78,7 +78,6 @@ const PROCESSING_STEP: Record<ProcessingPayoutStage, string | null> = {
   APPROVED: null,
   PROCESSING: "Sent to your bank",
   SENDING: "Being sent",
-  CHECKING: "Being checked",
 };
 
 export async function readConsultantPayoutDetail(args: {

@@ -150,7 +150,7 @@ it("a sent payout's last step follows RazorpayX's status, and reads sent only on
   expect((await steps("po-failed"))?.map(([label]) => label)).toEqual([
     "Queued",
     "Approved",
-    "Being checked",
+    "Being sent",
   ]);
   expect((await steps("po-legacy"))?.map(([label]) => label)).toEqual([
     "Queued",

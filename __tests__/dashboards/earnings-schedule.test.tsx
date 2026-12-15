@@ -335,11 +335,7 @@ describe("deriveEarningsSchedule", () => {
       "%s while the local row is still PROCESSING never reads sent",
       (payoutGatewayStatus) => {
         expect(lineFor({ payoutGatewayStatus, payoutSubmitted: true })).toEqual(
-          [
-            "ON_ITS_WAY",
-            "Being checked",
-            "We're checking this payout with the bank.",
-          ],
+          SENDING,
         );
         expect(
           lineFor({ payoutGatewayStatus, payoutSubmitted: false }),

@@ -366,11 +366,6 @@ export const UNSENT_PAYOUT_WORDS = {
     tone: "info",
     line: "Being sent to your bank.",
   },
-  CHECKING: {
-    label: "Being checked",
-    tone: "neutral",
-    line: "We're checking this payout with the bank.",
-  },
 } as const satisfies Record<string, PayoutPresentation>;
 
 /** Which words a PROCESSING payout reads. */
@@ -398,8 +393,8 @@ export function processingPayoutStage(p: {
     case "PROCESSED":
       return "PROCESSING";
     default:
-      // A terminal answer the local row has not followed yet.
-      return p.submitted ? "CHECKING" : "SENDING";
+      // A terminal answer the local row has not followed yet: never "sent".
+      return "SENDING";
   }
 }
 
