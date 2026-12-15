@@ -38,7 +38,8 @@ Each door checked for itself, by parsing refund keys, that the session had not a
    - The whole credit rail closes every session.
    - The partial credit return places its credit on missed (live seat) or undelivered (released seat) sessions, earliest first.
    - A refund that fails or is cancelled gives back what it recorded.
-   - A revived refund takes it again and never refuses money the bank paid: the excess becomes one `session-return-over:<refundId>` item.
+   - A revived refund takes it again as far as there is room and never refuses money the bank may have paid; only once it is paid does any excess become one `session-return-over:<refundId>` item.
+   - A reservation the gateway's own refund row replaces hands its hold to that row, or gives it back when that refund failed.
 
 7. **Class seats only.** A webinar seat is one session, and the payment cap already stops a second whole return. A mentorship plan's sessions are re-booked as new occurrences, so a session number is not stable there. That needs its own design.
 8. **The key-based checks stay** (`lib/booking/session-number-refunds.ts`) until the returns made before the table are covered. The ledger refuses what they miss. A session owed by hand behind another door's marker is not recorded at its hold, because the release that follows folds that held top-up into its own share.
