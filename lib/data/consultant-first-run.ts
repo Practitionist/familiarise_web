@@ -44,6 +44,7 @@ export const FIRST_RUN_PROFILE_SELECT = {
   payoutAccounts: {
     where: { isDefault: true },
     select: { isVerified: true, nameCheck: true },
+    orderBy: { id: "asc" },
     take: 1,
   },
   _count: {

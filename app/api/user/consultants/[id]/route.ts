@@ -207,6 +207,7 @@ export async function GET(
 
     // Fetch consultant with appropriate user data
     const consultant = await prisma.expertProfile.findUnique({
+      relationLoadStrategy: "join",
       where: { id },
       select: {
         ...consultantPublicScalars,
@@ -259,6 +260,7 @@ export async function GET(
         reviews: {
           where: { deletedAt: null },
           select: { id: true, rating: true },
+          orderBy: { id: "asc" },
           take: 5,
         },
       },

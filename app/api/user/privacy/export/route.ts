@@ -83,6 +83,7 @@ export async function GET() {
       filesExport,
     ] = await Promise.all([
       prisma.user.findUnique({
+        relationLoadStrategy: "join",
         where: { id: userId },
         select: {
           id: true,

@@ -94,6 +94,7 @@ export async function getMyCollaborations(consultantProfileId: string) {
   const [webinarCollabs, classCollabs, verifiedPayoutAccount] =
     await Promise.all([
       prisma.collaborator.findMany({
+        relationLoadStrategy: "join",
         where: {
           expertProfileId: consultantProfileId,
           ...LIVE_WEBINAR_COLLABORATOR,
@@ -150,6 +151,7 @@ export async function getMyCollaborations(consultantProfileId: string) {
                           endsAt: true,
                           isTentative: true,
                         },
+                        orderBy: { startsAt: "asc" },
                       },
                     },
                   },
@@ -166,6 +168,7 @@ export async function getMyCollaborations(consultantProfileId: string) {
         orderBy: { createdAt: "desc" },
       }),
       prisma.collaborator.findMany({
+        relationLoadStrategy: "join",
         where: {
           expertProfileId: consultantProfileId,
           ...LIVE_CLASS_COLLABORATOR,
@@ -314,6 +317,7 @@ async function hostedCollaborationsWhere(
 ) {
   const [webinarPlans, classPlans] = await Promise.all([
     prisma.webinarPlan.findMany({
+      relationLoadStrategy: "join",
       where: {
         ...planFilter,
         archivedAt: null,
@@ -355,6 +359,7 @@ async function hostedCollaborationsWhere(
                     endsAt: true,
                     isTentative: true,
                   },
+                  orderBy: { startsAt: "asc" },
                 },
               },
             },
@@ -366,6 +371,7 @@ async function hostedCollaborationsWhere(
       orderBy: { createdAt: "desc" },
     }),
     prisma.classPlan.findMany({
+      relationLoadStrategy: "join",
       where: {
         ...planFilter,
         archivedAt: null,

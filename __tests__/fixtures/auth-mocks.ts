@@ -1,0 +1,67 @@
+/**
+ * Shared `lib/auth-helpers`, `lib/auth-server`, `lib/rate-limit`, Sentry and
+ * observability-report doubles for the join-loading recording tests. The
+ * caller and session live in `mockAuthState` so each test file's
+ * `jest.mock` call stays a one-line `requireActual` of the matching export.
+ */
+
+import { NextResponse } from "next/server";
+
+export type MockCaller = {
+  id: string;
+  role: string;
+  expertProfileId?: string;
+  learnerProfileId?: string;
+};
+
+export const mockAuthState: {
+  caller: MockCaller | undefined;
+  sessionUser: MockCaller | null;
+} = { caller: undefined, sessionUser: null };
+
+export const routeAuthModule = {
+  __esModule: true,
+  requireApiAuth: jest.fn(async () => ({
+    session: { user: mockAuthState.caller },
+  })),
+  requireBackofficeSurface: jest.fn(async () => ({
+    session: { user: mockAuthState.caller },
+  })),
+  requireOrgAccess: jest.fn(async () => ({
+    member: { id: "m1", role: "ADMIN", organizationId: "org1", userId: "u1" },
+    org: { id: "org1", canSponsor: true, status: "ACTIVE" },
+    error: undefined,
+  })),
+  isPrivileged: (role: string) => role === "ADMIN" || role === "STAFF",
+  forbiddenResponse: (error: string) =>
+    NextResponse.json({ error }, { status: 403 }),
+};
+
+export const authServerModule = {
+  getSession: jest.fn(async () =>
+    mockAuthState.sessionUser ? { user: mockAuthState.sessionUser } : null,
+  ),
+};
+
+export const rateLimitModule = {
+  __esModule: true,
+  applyRateLimit: jest.fn(async () => null),
+  calendarLimiter: {},
+  eventMutationLimiter: {},
+  moneyOpsLimiter: {},
+  participantReadLimiter: {},
+  meetingControlLimiter: {},
+  spamLimiter: {},
+  getClientIp: () => "203.0.113.7",
+};
+
+export const sentryModule = {
+  captureException: jest.fn(),
+  captureMessage: jest.fn(),
+  getCurrentScope: () => ({ captureMessage: jest.fn() }),
+  getClient: () => null,
+};
+
+export const reportModule = {
+  reportSentryError: jest.fn(),
+};

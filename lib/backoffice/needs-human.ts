@@ -240,6 +240,7 @@ export const DISPUTE_FIGURE_WAIT_DAYS = 7;
  */
 export async function readStuckOwedRefunds() {
   const rows = await prisma.payment.findMany({
+    relationLoadStrategy: "join",
     where: {
       refundOwedKey: { not: null },
       deletedAt: null,
@@ -298,6 +299,7 @@ export async function readDisputesAwaitingFigure(now = new Date()) {
     now.getTime() - DISPUTE_FIGURE_WAIT_DAYS * 86_400_000,
   );
   const rows = await prisma.dispute.findMany({
+    relationLoadStrategy: "join",
     where: {
       ...AWAITING_FIGURE_DISPUTE_WHERE,
       decidedAt: { lte: cutoff },
@@ -465,6 +467,7 @@ function planRefs(
  */
 export async function readUnsentSupportRefunds(now = new Date()) {
   const rows = await prisma.supportFinancialRecommendation.findMany({
+    relationLoadStrategy: "join",
     where: {
       isApproved: true,
       decidedAt: {

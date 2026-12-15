@@ -66,3 +66,24 @@ export function resetRecording(): void {
 /** The recorded calls to one model's method. */
 export const callsTo = (name: string, method: string): PrismaCall[] =>
   calls.filter((c) => c.model === name && c.method === method);
+
+/** Awaits a handler, swallowing its error: the recorded calls are the assertion. */
+export async function settled(run: Promise<unknown>): Promise<void> {
+  await run.catch(() => undefined);
+}
+
+/** Asserts every recorded call to a model method passed the join strategy. */
+export function expectJoinedCalls(
+  model: string,
+  method: string,
+  keep: (args: Record<string, unknown>) => boolean = () => true,
+): number {
+  const matching = callsTo(model, method).filter((c) => keep(c.args));
+  expect(matching.length).toBeGreaterThan(0);
+  for (const call of matching) {
+    expect(call.args).toEqual(
+      expect.objectContaining({ relationLoadStrategy: "join" }),
+    );
+  }
+  return matching.length;
+}

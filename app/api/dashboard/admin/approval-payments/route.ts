@@ -34,6 +34,7 @@ export async function GET() {
       await Promise.all([
         // Consultations with APPROVED_PENDING_PAYMENT status
         prisma.consultation.findMany({
+          relationLoadStrategy: "join",
           where: {
             status: AppointmentStatus.APPROVED_PENDING_PAYMENT,
           },
@@ -77,6 +78,7 @@ export async function GET() {
 
         // Subscriptions with APPROVED_PENDING_PAYMENT status
         prisma.mentorship.findMany({
+          relationLoadStrategy: "join",
           where: {
             status: AppointmentStatus.APPROVED_PENDING_PAYMENT,
           },
@@ -122,6 +124,7 @@ export async function GET() {
         // Support needs these alongside consultations/subscriptions — the failure
         // mode is identical (accepted, slot held, money not collected).
         prisma.trial.findMany({
+          relationLoadStrategy: "join",
           where: { status: TrialStatus.AWAITING_PAYMENT },
           include: {
             mentorshipPlan: {

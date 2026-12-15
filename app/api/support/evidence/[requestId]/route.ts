@@ -70,6 +70,7 @@ export async function GET(_req: NextRequest, context: Context) {
   });
   const booking = authorized.supportCase.appointmentId
     ? await prisma.appointment.findUnique({
+        relationLoadStrategy: "join",
         where: { id: authorized.supportCase.appointmentId },
         select: {
           ...PLAN_TITLE_SELECT,

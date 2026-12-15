@@ -71,6 +71,7 @@ export async function buildSupportContext(
   occurrenceId?: string,
 ): Promise<SupportContext | null> {
   const appt = await prisma.appointment.findUnique({
+    relationLoadStrategy: "join",
     where: { id: appointmentId },
     select: {
       id: true,
@@ -113,6 +114,7 @@ export async function buildSupportContext(
       // The caller's own live learner seat: it decides which ended sessions they may report on.
       participants: {
         where: { ...liveLearnerSeat(), userId },
+        orderBy: { id: "asc" },
         select: SEAT_HELD_SESSION_SELECT,
       },
       consultation: {
