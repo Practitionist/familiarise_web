@@ -236,11 +236,8 @@ function SnapshotSwitcherBar({
   return (
     <div className="flex flex-wrap items-center gap-3">
       {showTabs && (
-        <div
-          role="group"
-          aria-label="Plan type"
-          className="inline-flex items-center rounded-xl border border-border bg-muted p-1"
-        >
+        <fieldset className="m-0 inline-flex min-w-0 items-center rounded-xl border border-border bg-muted p-1">
+          <legend className="sr-only">Plan type</legend>
           {(["consultation", "mentorship"] as const).map((tab) => (
             <ToggleChip
               key={tab}
@@ -251,14 +248,11 @@ function SnapshotSwitcherBar({
               {TAB_LABEL[tab]}
             </ToggleChip>
           ))}
-        </div>
+        </fieldset>
       )}
       {chips.length > 1 && (
-        <div
-          role="group"
-          aria-label={`${TAB_LABEL[active.kind]} plans`}
-          className="flex flex-wrap items-center gap-1.5"
-        >
+        <fieldset className="m-0 flex min-w-0 flex-wrap items-center gap-1.5 border-0 p-0">
+          <legend className="sr-only">{`${TAB_LABEL[active.kind]} plans`}</legend>
           {chips.map((chip) => (
             <ToggleChip
               key={chip.id}
@@ -269,7 +263,7 @@ function SnapshotSwitcherBar({
               {chip.label}
             </ToggleChip>
           ))}
-        </div>
+        </fieldset>
       )}
     </div>
   );
