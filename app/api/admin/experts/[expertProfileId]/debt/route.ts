@@ -12,7 +12,8 @@ import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { readExpertDebt } from "@/lib/data/expert-debt";
 import { MAX_PAYOUT_ATTEMPTS } from "@/lib/payments/payouts/constants";
 import { reportSentryError } from "@/lib/observability/report";
-import { isId } from "@/schemas/common/id";
+import { refusalResponse } from "@/lib/backoffice/ops-refusal";
+import { parseExpertDebtParams } from "@/lib/payments/payouts/expert-debt";
 
 export async function GET(
   _req: NextRequest,
@@ -21,13 +22,18 @@ export async function GET(
   try {
     const auth = await requireBackofficeSurface("payouts.read");
     if (auth.error) return auth.error;
-    const { expertProfileId } = await params;
-    const expert = isId(expertProfileId)
-      ? await prisma.expertProfile.findUnique({
-          where: { id: expertProfileId },
-          select: { id: true },
-        })
-      : null;
+    let expertProfileId: string;
+    try {
+      expertProfileId = parseExpertDebtParams(await params);
+    } catch (refused) {
+      const response = refusalResponse(refused);
+      if (response) return response;
+      throw refused;
+    }
+    const expert = await prisma.expertProfile.findUnique({
+      where: { id: expertProfileId },
+      select: { id: true },
+    });
     if (!expert) {
       return NextResponse.json(
         { error: "Expert not found.", code: "NOT_FOUND" },

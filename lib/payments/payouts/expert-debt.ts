@@ -8,7 +8,8 @@
 import type { Tx } from "@/lib/prisma";
 import type { OpsDoorResult } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
-import { isId } from "@/schemas/common/id";
+import { z } from "zod";
+import { idSchema } from "@/schemas/common/id";
 import {
   LedgerReplayConflictError,
   postLedgerTxn,
@@ -201,6 +202,23 @@ export function writeOffExpertDebtTx(
   });
 }
 
+const debtRouteParamsSchema = z.object({ expertProfileId: idSchema });
+
+/** The expert id a debt route names, parsed; a malformed one is refused 400 on every debt route. */
+export function parseExpertDebtParams(
+  params: unknown,
+): string {
+  const parsed = debtRouteParamsSchema.safeParse(params);
+  if (!parsed.success) {
+    throw new OpsRefusal(
+      "INVALID_PARAMS",
+      parsed.error.issues[0]?.message ?? "The expert id is not valid.",
+      400,
+    );
+  }
+  return parsed.data.expertProfileId;
+}
+
 /** The ops log target of a debt door: the expert the route names. */
 export function opsExpertDebtTarget(params: Record<string, string>): {
   kind: string;
@@ -219,12 +237,10 @@ export async function runExpertDebtDoor(
   doneStatus: "recorded" | "written_off",
   post: (expertProfileId: string) => Promise<ExpertDebtPosting>,
 ): Promise<OpsDoorResult> {
-  const expert = isId(expertProfileId)
-    ? await tx.expertProfile.findUnique({
-        where: { id: expertProfileId },
-        select: { id: true },
-      })
-    : null;
+  const expert = await tx.expertProfile.findUnique({
+    where: { id: parseExpertDebtParams({ expertProfileId }) },
+    select: { id: true },
+  });
   if (!expert) throw new OpsRefusal("NOT_FOUND", "Expert not found.", 404);
   let result: ExpertDebtPosting;
   try {

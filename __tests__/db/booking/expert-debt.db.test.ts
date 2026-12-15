@@ -470,3 +470,24 @@ it("the administrator's read lists the debt's lines, the open retries and the la
     lastFailure: null,
   });
 });
+
+it("a malformed expert id is refused 400 on all three debt routes, and an unknown one 404", async () => {
+  const read = (id: string) =>
+    debtRead(
+      new NextRequest(`https://x.test/api/admin/experts/${id}/debt`),
+      params(id),
+    );
+  expect((await read("not-a-uuid")).status).toBe(400);
+  expect(
+    (
+      await repay("not-a-uuid", {
+        amountPaise: 100,
+        bankReference: "HDFC0000001",
+      })
+    ).status,
+  ).toBe(400);
+  expect((await writeOff("not-a-uuid", 100)).status).toBe(400);
+  const unknown = randomUUID();
+  expect((await read(unknown)).status).toBe(404);
+  expect((await writeOff(unknown, 100)).status).toBe(404);
+});
