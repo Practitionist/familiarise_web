@@ -35,6 +35,7 @@ import {
   processPayoutById,
 } from "../../../lib/payments/payouts/payout-service";
 import { runProcessPayouts } from "../../../lib/payments/payouts/scheduled-runs";
+import { sentTodayPaise } from "../../../lib/payments/payouts/payout-controls";
 import { reverse } from "./harness-earning-reversal";
 import {
   bellMessageFor,
@@ -288,9 +289,17 @@ it("a payout returned before it completed and retried the same day counts once a
       status: "REVERSED",
       failureClass: "TRANSIENT",
     });
+    // The returned payout still counts today, once.
+    expect(await sentTodayPaise(prisma, new Date(), host.expertProfileId)).toBe(
+      SHARE,
+    );
     await failedAgo(first.id, 61);
 
     await runProcessPayouts({ limit: 500 });
+    // Its retry is admitted today and replaces it in the day's total: still once.
+    expect(await sentTodayPaise(prisma, new Date(), host.expertProfileId)).toBe(
+      SHARE,
+    );
 
     expect(await successorOf(first.id)).toMatchObject({
       status: "PROCESSING",

@@ -33,7 +33,10 @@ jest.mock("../../../lib/payments/payouts/razorpay-payouts", () =>
 );
 
 import { NextRequest } from "next/server";
-import { checkPayoutEligibility } from "../../../lib/payments/payouts/payout-service";
+import {
+  checkPayoutEligibility,
+  createPayoutBatch,
+} from "../../../lib/payments/payouts/payout-service";
 import { readExpertDebt } from "../../../lib/data/expert-debt";
 import { staleClawbackFindings } from "../../../scripts/reconcile/tax-and-clawback-steps";
 import { ledgerAccountId } from "../../../lib/payments/ledger/post";
@@ -394,11 +397,36 @@ describe("an administrator writes a debt off", () => {
     await seedDebt(host.expertProfileId, 1_500_000);
     await seedReadyEarning(host.expertProfileId, buyer.userId, 600_000);
 
-    await Promise.allSettled([
+    const [door, mint] = await Promise.allSettled([
       writeOff(host.expertProfileId, 1_500_000),
-      mintApproved(host.expertProfileId),
+      createPayoutBatch([host.expertProfileId]),
     ]);
 
+    // Each finishes one of its two ways: the write-off posts or finds less owed; the mint takes what is left.
+    expect(door.status).toBe("fulfilled");
+    const answer = door.status === "fulfilled" ? await door.value.json() : null;
+    expect(["written_off", "EXCEEDS_OWED"]).toContain(
+      answer?.status ?? answer?.code,
+    );
+    expect(mint).toMatchObject({
+      status: "fulfilled",
+      value: { failed: 0 },
+    });
+    const writtenOff = await journals({
+      kind: "EXPERT_DEBT",
+      entries: { some: { account: { expertProfileId: host.expertProfileId } } },
+    });
+    const recovered = await prisma.ledgerTransaction.findMany({
+      where: {
+        idempotencyKey: { startsWith: "clawback-recovery:" },
+        entries: {
+          some: { account: { expertProfileId: host.expertProfileId } },
+        },
+      },
+      select: { id: true },
+    });
+    // At least one moved the debt, and together they never took more than was owed.
+    expect(writtenOff.length + recovered.length).toBeGreaterThanOrEqual(1);
     expect(
       await balancePaise("EXPERT_RECEIVABLE", host.expertProfileId),
     ).toBeGreaterThanOrEqual(0);
