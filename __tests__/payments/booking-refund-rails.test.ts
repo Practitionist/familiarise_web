@@ -285,6 +285,7 @@ describe("refundBookingPayment", () => {
     });
 
     const result = await refundBookingPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: PAYMENT_ID,
       amountPaise: 50_000,
       reason: "cancellation",
@@ -324,6 +325,7 @@ describe("refundBookingPayment", () => {
     });
 
     await refundBookingPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: PAYMENT_ID,
       amountPaise: 10_000,
       reason: "missed session",
@@ -342,6 +344,7 @@ describe("refundBookingPayment", () => {
       .mockResolvedValueOnce(orgFundedPayment("org_wallet_1_a"));
 
     const result = await refundBookingPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: PAYMENT_ID,
       amountPaise: 100_000,
       reason: "cancellation",
@@ -371,6 +374,7 @@ describe("refundBookingPayment", () => {
       .mockResolvedValueOnce(orgFundedPayment("org_invoice_1_a"));
 
     await refundBookingPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: PAYMENT_ID,
       reason: "cancellation",
       initiatedByUserId: null,
@@ -416,6 +420,7 @@ describe("refundBookingPayment", () => {
       .mockResolvedValueOnce(orgFundedPayment("org_wallet_1_a"));
 
     await refundBookingPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: PAYMENT_ID,
       reason: "cancellation",
     });
@@ -440,6 +445,7 @@ describe("refundBookingPayment", () => {
     mockRefundFindMany.mockResolvedValue([{ amountPaise: 40_000 }]);
 
     const result = await refundBookingPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: PAYMENT_ID,
       reason: "cancellation",
     });
@@ -458,6 +464,7 @@ describe("refundBookingPayment", () => {
 
     await expect(
       refundBookingPayment({
+        sessionReturn: { kind: "payment" },
         paymentId: PAYMENT_ID,
         amountPaise: 20_000,
         reason: "cancellation",
@@ -478,7 +485,11 @@ describe("refundBookingPayment", () => {
       });
 
     await expect(
-      refundBookingPayment({ paymentId: PAYMENT_ID, reason: "cancellation" }),
+      refundBookingPayment({
+        sessionReturn: { kind: "payment" },
+        paymentId: PAYMENT_ID,
+        reason: "cancellation",
+      }),
     ).rejects.toThrow(/not SUCCEEDED/);
   });
 });
@@ -494,6 +505,7 @@ describe("the internal rail tells the payer (#1589 N-P0-01)", () => {
     });
 
     await refundBookingPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: PAYMENT_ID,
       reason: "cancellation",
       initiatedByUserId: "user-1",
@@ -526,6 +538,7 @@ describe("the internal rail tells the payer (#1589 N-P0-01)", () => {
     });
 
     await refundBookingPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: PAYMENT_ID,
       reason: "support refund",
       initiatedByUserId: "ops-1",
@@ -547,6 +560,7 @@ describe("the internal rail tells the payer (#1589 N-P0-01)", () => {
     });
 
     await refundBookingPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: PAYMENT_ID,
       amountPaise: 40_000,
       reason: "late cancellation, 40% tier",
@@ -570,7 +584,11 @@ describe("the internal rail tells the payer (#1589 N-P0-01)", () => {
       amountRefundedPaise: 100_000,
     });
 
-    await refundBookingPayment({ paymentId: PAYMENT_ID, reason: "cancel" });
+    await refundBookingPayment({
+      sessionReturn: { kind: "payment" },
+      paymentId: PAYMENT_ID,
+      reason: "cancel",
+    });
 
     expect(mockNotifyRefundProcessed).not.toHaveBeenCalled();
     expect(mockStageRefundProcessedEmail).not.toHaveBeenCalled();
@@ -590,6 +608,7 @@ describe("keepSeatIfPartial: the seat ends once the payment is fully returned", 
       .mockResolvedValueOnce(orgFundedPayment("org_wallet_1_a"));
 
     await refundBookingPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: PAYMENT_ID,
       amountPaise: 10_000,
       reason: "goodwill",
@@ -608,6 +627,7 @@ describe("keepSeatIfPartial: the seat ends once the payment is fully returned", 
       .mockResolvedValueOnce(orgFundedPayment("org_wallet_1_a"));
 
     await refundBookingPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: PAYMENT_ID,
       amountPaise: 100_000,
       reason: "goodwill",
@@ -627,6 +647,7 @@ describe("keepSeatIfPartial: the seat ends once the payment is fully returned", 
       .mockResolvedValueOnce(orgFundedPayment("org_wallet_1_a"));
 
     await refundBookingPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: PAYMENT_ID,
       amountPaise: 40_000,
       reason: "goodwill",
@@ -656,6 +677,7 @@ describe("keepSeatIfPartial: the seat ends once the payment is fully returned", 
 
     for (let i = 0; i < 2; i++)
       await refundBookingPayment({
+        sessionReturn: { kind: "payment" },
         paymentId: PAYMENT_ID,
         reason: "cancel",
         dedupeKey: "cancel:k",
@@ -681,7 +703,11 @@ describe("the access revocation a seat-ending refund owes", () => {
   it("internal rail: writes the intent through its transaction and drives that generation", async () => {
     internalPayment();
 
-    await refundBookingPayment({ paymentId: PAYMENT_ID, reason: "cancel" });
+    await refundBookingPayment({
+      sessionReturn: { kind: "payment" },
+      paymentId: PAYMENT_ID,
+      reason: "cancel",
+    });
 
     expect(mockGlobalRetryWrite).not.toHaveBeenCalled();
     expect(mockCommittedRetryRows).toEqual([
@@ -710,7 +736,11 @@ describe("the access revocation a seat-ending refund owes", () => {
     mockNotifyRefundProcessed.mockRejectedValueOnce(new Error("db blip"));
 
     await expect(
-      refundBookingPayment({ paymentId: PAYMENT_ID, reason: "cancel" }),
+      refundBookingPayment({
+        sessionReturn: { kind: "payment" },
+        paymentId: PAYMENT_ID,
+        reason: "cancel",
+      }),
     ).rejects.toThrow("db blip");
 
     expect(mockTxRetryCreateMany).toHaveBeenCalledTimes(1);
@@ -723,6 +753,7 @@ describe("the access revocation a seat-ending refund owes", () => {
     internalPayment();
 
     await refundBookingPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: PAYMENT_ID,
       amountPaise: 10_000,
       reason: "goodwill",
@@ -747,6 +778,7 @@ describe("a replayed refund follows the seat decision stored on its row", () => 
     mockTransitionParticipant.mock.calls.some((c) => c[2] === "REFUNDED");
   const resend = (keepSeat?: boolean) =>
     refundBookingPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: PAYMENT_ID,
       reason: "ops refund: goodwill",
       dedupeKey: "ops:k",
@@ -798,6 +830,7 @@ describe("a replayed refund follows the seat decision stored on its row", () => 
 
     await expect(
       refundBookingPayment({
+        sessionReturn: { kind: "payment" },
         paymentId: PAYMENT_ID,
         reason: "support refund",
         dedupeKey: "case-recommendation:rec-1",
@@ -827,6 +860,7 @@ describe("a replayed row from before the seat intent was stored", () => {
     });
     mockRefundPayment.mockResolvedValue(legacy);
     return refundBookingPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: PAYMENT_ID,
       reason: "admin refund",
       dedupeKey: "admin-refund-1",
@@ -881,6 +915,7 @@ describe("a replayed row from before the seat intent was stored", () => {
     mockSettleRow.mockResolvedValueOnce(settledRow({}, [100_000]));
 
     await refundBookingPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: PAYMENT_ID,
       reason: "admin refund",
       dedupeKey: "admin-refund-1",

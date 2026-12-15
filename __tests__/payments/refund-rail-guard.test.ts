@@ -34,7 +34,11 @@ describe("refundPayment — gateway rail only", () => {
       });
 
       await expect(
-        refundPayment({ paymentId: "pay-1", reason: "wrong door" }),
+        refundPayment({
+          sessionReturn: { kind: "payment" },
+          paymentId: "pay-1",
+          reason: "wrong door",
+        }),
       ).rejects.toMatchObject({ code: "NOT_A_GATEWAY_PAYMENT" });
       expect(transaction).not.toHaveBeenCalled();
     },

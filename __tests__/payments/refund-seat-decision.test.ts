@@ -240,6 +240,7 @@ it("an ambiguous gateway error keeps the intent on the PENDING row; a replay tou
   };
   await expect(
     refundPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: "pay-1",
       reason: "cancellation",
       dedupeKey: "cancel:k",
@@ -259,6 +260,7 @@ it("an ambiguous gateway error keeps the intent on the PENDING row; a replay tou
   mockState.atGateway = null;
   await expect(
     refundBookingPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: "pay-1",
       reason: "cancellation",
       dedupeKey: "cancel:k",
@@ -349,7 +351,11 @@ it("a keepSeat refund of the whole payment keeps the seat when it settles", asyn
 });
 
 it("a refund no booking door asked for stores no intent and leaves the seat alone", async () => {
-  await refundPayment({ paymentId: "pay-1", reason: "capture mismatch" });
+  await refundPayment({
+    sessionReturn: { kind: "payment" },
+    paymentId: "pay-1",
+    reason: "capture mismatch",
+  });
   const own = mockState.refunds[0];
   expect(own?.metadata).not.toHaveProperty("seatIntent");
 
@@ -382,6 +388,7 @@ it("a ₹100 partial that kept the seat replays without an amount and keeps it",
 
   await expect(
     refundBookingPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: "pay-1",
       reason: "ops refund: goodwill",
       dedupeKey: "ops:r-100",
@@ -413,6 +420,7 @@ it("a webhook row that settled before our bind inherits the reservation's intent
   mockState.atGateway = webhookSettlesFirst;
 
   const refund = await refundPayment({
+    sessionReturn: { kind: "payment" },
     paymentId: "pay-1",
     reason: "cancellation",
     dedupeKey: "cancel:k",
@@ -469,6 +477,7 @@ it("answers SUCCEEDED when the gateway says PENDING but the adopted webhook row 
 
   await expect(
     refundPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: "pay-1",
       reason: "cancellation",
       dedupeKey: "cancel:k",

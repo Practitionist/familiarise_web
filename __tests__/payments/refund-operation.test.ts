@@ -500,6 +500,8 @@ function projectSelect(row: Row, select: Record<string, unknown>): Row {
 // Mock the prisma module — same client returned for both top-level + tx.
 // ---------------------------------------------------------------------------
 
+// The session return ledger is the database tier's to prove; these stubs carry no ledger rows.
+jest.mock("../../lib/booking/session-returns");
 jest.mock("../../lib/payments/ledger/refund-reversal-basis", () =>
   jest.requireActual("../fixtures/no-refund-reversal-basis"),
 );
@@ -694,6 +696,7 @@ describe("refundPayment — full single-leg WALLET refund", () => {
     seedSinglePartyWalletPayment({});
 
     const result = await refundPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: "pay-1",
       reason: "customer-request",
       initiatedByUserId: "user-admin",
@@ -725,6 +728,7 @@ describe("refundPayment — full single-leg WALLET refund", () => {
     seedSinglePartyWalletPayment({});
 
     await refundPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: "pay-1",
       reason: "customer-request",
       initiatedByUserId: "user-admin",
@@ -748,6 +752,7 @@ describe("refundPayment — dedupeKey (#1780)", () => {
     seedSinglePartyWalletPayment({});
     const call = () =>
       refundPayment({
+        sessionReturn: { kind: "session", occurrenceId: "occ-5" },
         paymentId: "pay-1",
         amountPaise: 2000,
         reason: "session not made up",
@@ -769,6 +774,7 @@ describe("refundPayment — class series cancel (#1780 D-5)", () => {
     seedSinglePartyWalletPayment({});
 
     await refundPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: "pay-1",
       amountPaise: 6250,
       reason: "series cancelled",
@@ -793,6 +799,7 @@ describe("refundPayment — #835 org-wallet-funded B2C payment with NO org tag",
     });
 
     await refundPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: "pay-1",
       reason: "customer-request",
     });
@@ -870,6 +877,7 @@ describe("refundPayment — multi-collaborator refund balances the ledger (#813 
     seedMultiCollaborator();
     // 3334/10000 forces a non-clean floor on every collaborator's proportion.
     const result = await refundPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: "pay-mc",
       amountPaise: 3334,
       reason: "multi-collab partial",
@@ -892,6 +900,7 @@ describe("refundPayment — multi-collaborator refund balances the ledger (#813 
   it("a full multi-collaborator refund also balances", async () => {
     seedMultiCollaborator();
     const result = await refundPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: "pay-mc",
       reason: "multi-collab full",
     });
@@ -912,7 +921,11 @@ describe("refundPayment — multi-collaborator refund balances the ledger (#813 
     );
 
     await expect(
-      refundPayment({ paymentId: "pay-mc", reason: "ledger-fail" }),
+      refundPayment({
+        sessionReturn: { kind: "payment" },
+        paymentId: "pay-mc",
+        reason: "ledger-fail",
+      }),
     ).rejects.toThrow("simulated ledger write failure");
 
     // Every cascade write must be undone (TDS path omitted — owned by a
@@ -947,6 +960,7 @@ describe("refundPayment — M1 gateway wiring", () => {
     seedSinglePartyWalletPayment({});
 
     const result = await refundPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: "pay-1",
       reason: "customer request",
       initiatedByUserId: "admin-1",
@@ -985,6 +999,7 @@ describe("refundPayment — M1 gateway wiring", () => {
     });
 
     await refundPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: "pay-1",
       reason: "customer request",
       initiatedByUserId: "admin-1",
@@ -1009,6 +1024,7 @@ describe("refundPayment — M1 gateway wiring", () => {
     });
 
     const result = await refundPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: "pay-1",
       reason: "id-less gateway ack",
     });
@@ -1027,7 +1043,11 @@ describe("refundPayment — M1 gateway wiring", () => {
     );
 
     await expect(
-      refundPayment({ paymentId: "pay-1", reason: "net-down" }),
+      refundPayment({
+        sessionReturn: { kind: "payment" },
+        paymentId: "pay-1",
+        reason: "net-down",
+      }),
     ).rejects.toThrow(RefundGatewayError);
 
     expect(state.refunds).toHaveLength(1);
@@ -1053,7 +1073,11 @@ describe("refundPayment — M1 gateway wiring", () => {
     );
 
     await expect(
-      refundPayment({ paymentId: "pay-1", reason: "mock intent" }),
+      refundPayment({
+        sessionReturn: { kind: "payment" },
+        paymentId: "pay-1",
+        reason: "mock intent",
+      }),
     ).rejects.toMatchObject({
       code: "GATEWAY_REFUND_FAILED",
       gatewayCode: "NO_PAYMENT_FOUND",
@@ -1110,6 +1134,7 @@ describe("refundPayment — M1 gateway wiring", () => {
     });
 
     const result = await refundPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: "pay-1",
       reason: "slow gateway",
     });
@@ -1168,7 +1193,11 @@ describe("refundPayment — M1 gateway wiring", () => {
     });
 
     await expect(
-      refundPayment({ paymentId: "pay-1", reason: "declined" }),
+      refundPayment({
+        sessionReturn: { kind: "payment" },
+        paymentId: "pay-1",
+        reason: "declined",
+      }),
     ).rejects.toMatchObject({
       name: "RefundGatewayError",
       code: "GATEWAY_REFUND_DECLINED",
@@ -1181,7 +1210,11 @@ describe("refundPayment — M1 gateway wiring", () => {
     expect(state.expertEarnings.get("ce-1")?.refundedSharePaise).toBe(0);
 
     // FAILED rows don't consume the refundable balance — a retry succeeds.
-    const retry = await refundPayment({ paymentId: "pay-1", reason: "retry" });
+    const retry = await refundPayment({
+      sessionReturn: { kind: "payment" },
+      paymentId: "pay-1",
+      reason: "retry",
+    });
     expect(retry.status).toBe("SUCCEEDED");
   });
 });
@@ -1195,6 +1228,7 @@ describe("refundPayment — partial 50% refund proportional split", () => {
     });
 
     const result = await refundPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: "pay-1",
       amountPaise: 5000, // 50%
       reason: "partial-refund",
@@ -1255,6 +1289,7 @@ describe("refundPayment — multi-leg WALLET + REFERRAL_CREDIT", () => {
     });
 
     const result = await refundPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: "pay-2",
       reason: "full",
     });
@@ -1293,6 +1328,7 @@ describe("refundPayment — clawback when payout already COMPLETED", () => {
 
     const before = Date.now();
     const result = await refundPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: "pay-1",
       reason: "post-payout-refund",
     });
@@ -1326,6 +1362,7 @@ describe("refundPayment — clawback when payout already COMPLETED", () => {
     state.organizationEarnings.get("oe-1")!.orgPayoutId = "op-1";
 
     await refundPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: "pay-1",
       amountPaise: 5000,
       reason: "second-clawback",
@@ -1341,7 +1378,12 @@ describe("refundPayment — validation guards", () => {
   it("rejects refund > refundable", async () => {
     seedSinglePartyWalletPayment({ amount: 10000 });
     await expect(
-      refundPayment({ paymentId: "pay-1", amountPaise: 99999, reason: "x" }),
+      refundPayment({
+        sessionReturn: { kind: "payment" },
+        paymentId: "pay-1",
+        amountPaise: 99999,
+        reason: "x",
+      }),
     ).rejects.toBeInstanceOf(RefundValidationError);
   });
 
@@ -1355,6 +1397,7 @@ describe("refundPayment — validation guards", () => {
     });
     await expect(
       refundPayment({
+        sessionReturn: { kind: "payment" },
         paymentId: "pay-1",
         amountPaise: 10000,
         reason: "double",
@@ -1371,6 +1414,7 @@ describe("refundPayment — validation guards", () => {
     });
     // refundable = 10000 − 6000 chargeback = 4000
     const result = await refundPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: "pay-1",
       amountPaise: 4000,
       reason: "remainder",
@@ -1382,13 +1426,21 @@ describe("refundPayment — validation guards", () => {
     seedSinglePartyWalletPayment({});
     state.payments.get("pay-1")!.paymentStatus = "PENDING";
     await expect(
-      refundPayment({ paymentId: "pay-1", reason: "x" }),
+      refundPayment({
+        sessionReturn: { kind: "payment" },
+        paymentId: "pay-1",
+        reason: "x",
+      }),
     ).rejects.toBeInstanceOf(RefundValidationError);
   });
 
   it("rejects refund on missing payment", async () => {
     await expect(
-      refundPayment({ paymentId: "missing", reason: "x" }),
+      refundPayment({
+        sessionReturn: { kind: "payment" },
+        paymentId: "missing",
+        reason: "x",
+      }),
     ).rejects.toBeInstanceOf(RefundValidationError);
   });
 
@@ -1404,7 +1456,11 @@ describe("refundPayment — validation guards", () => {
       status: "SUCCEEDED",
     });
     await expect(
-      refundPayment({ paymentId: "pay-1", reason: "x" }),
+      refundPayment({
+        sessionReturn: { kind: "payment" },
+        paymentId: "pay-1",
+        reason: "x",
+      }),
     ).rejects.toBeInstanceOf(RefundValidationError);
   });
 });
@@ -1455,6 +1511,7 @@ describe("refundPayment — #778 §C-1 negative platform plug posts, never skips
     });
 
     const result = await refundPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: "pay-neg",
       reason: "negative-plug full refund",
     });

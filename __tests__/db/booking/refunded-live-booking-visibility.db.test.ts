@@ -124,7 +124,13 @@ const dashboardRefund = (
 const appRefund = (
   paymentId: string,
   opts: Omit<Parameters<RefundDoor>[0], "paymentId" | "reason">,
-) => refundBookingPayment({ paymentId, reason: "db tier refund", ...opts });
+) =>
+  refundBookingPayment({
+    sessionReturn: { kind: "payment" },
+    paymentId,
+    reason: "db tier refund",
+    ...opts,
+  });
 
 const cancelAsBuyer = (appointmentId: string) =>
   cancel(

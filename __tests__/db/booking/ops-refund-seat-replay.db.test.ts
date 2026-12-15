@@ -387,6 +387,7 @@ it("a webhook row that settled before the live bind inherits the reservation's i
 
   // ₹250 of the ₹500, with no partial rule: the refund ends the seat. Both rows fit the payment until the bind.
   await writer.refundBookingPayment({
+    sessionReturn: { kind: "payment" },
     paymentId: payment.id,
     amountPaise: 25_000,
     reason: "cancellation",

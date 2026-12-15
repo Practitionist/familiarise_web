@@ -34,6 +34,7 @@ import { sessionNumberRefunded } from "../../../lib/booking/session-number-refun
 import { stampRefundOwed } from "../../../lib/payments/operations/refund-owed";
 
 type RefundWriter = (input: {
+  sessionReturn: { kind: "session"; occurrenceId: string };
   paymentId: string;
   amountPaise: number;
   reason: string;
@@ -79,6 +80,7 @@ it("the operator's refund of session 2 and the sweep's refund of its make-up rac
   // Then both reserve at once, each on its own pooled connection.
   const refund = (occurrenceId: string) =>
     writer.refundBookingPayment({
+      sessionReturn: { kind: "session", occurrenceId },
       paymentId: ada.paymentId,
       amountPaise: UNIT,
       reason: "database tier",
@@ -106,6 +108,7 @@ it("an owed marker for the make-up is refused once session 2's refund is reserve
   const ada = await paidSeat(cls, 7 * UNIT, ADA_SOLD);
   const makeUp = await makeUpAhead(cls);
   await writer.refundBookingPayment({
+    sessionReturn: { kind: "session", occurrenceId: cls.session2 },
     paymentId: ada.paymentId,
     amountPaise: UNIT,
     reason: "database tier",

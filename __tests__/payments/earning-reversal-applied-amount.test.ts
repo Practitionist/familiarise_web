@@ -285,6 +285,7 @@ describe("reversal posting — the APPLIED amount, never the request", () => {
     tx.payment.findUniqueOrThrow.mockResolvedValue(settlement(rows));
 
     await refundBookingPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: PAYMENT_ID,
       reason: "cancellation",
     });
@@ -329,6 +330,7 @@ describe("reversal posting — the APPLIED amount, never the request", () => {
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
 
     await refundBookingPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: PAYMENT_ID,
       reason: "cancellation",
     });
@@ -364,6 +366,7 @@ describe("reversal posting — the APPLIED amount, never the request", () => {
     tx.payment.findUniqueOrThrow.mockResolvedValue(settlement(rows));
 
     await refundBookingPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: PAYMENT_ID,
       reason: "cancellation",
     });
@@ -388,6 +391,7 @@ describe("reversal posting — the APPLIED amount, never the request", () => {
     tx.payment.findUniqueOrThrow.mockResolvedValue(settlement(rows));
 
     await refundBookingPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: PAYMENT_ID,
       reason: "cancellation",
     });

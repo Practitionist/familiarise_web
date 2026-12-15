@@ -37,6 +37,8 @@ jest.mock("@/lib/payments/payouts/clawback-notifications", () => ({
   stageClawbackNotice: jest.fn(),
   stageRaisedClawback: jest.fn(),
 }));
+// The session return ledger is the database tier's to prove; these stubs carry no ledger rows.
+jest.mock("../../lib/booking/session-returns");
 jest.mock("../../lib/booking/subscription-cycle", () => ({
   stampTranchesOnCancel: (...a: unknown[]) => mockStampTranches(...a),
 }));
@@ -236,6 +238,7 @@ describe("refundBookingPayment — free_ credit rail (#1161)", () => {
       });
 
     const result = await refundBookingPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: PAYMENT_ID,
       reason: "cancellation",
       initiatedByUserId: "user-1",
@@ -371,6 +374,7 @@ describe("refundBookingPayment — free_ credit rail (#1161)", () => {
       });
 
     await refundBookingPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: PAYMENT_ID,
       reason: "cancellation",
       initiatedByUserId: "user-1",
@@ -406,7 +410,11 @@ describe("refundBookingPayment — free_ credit rail (#1161)", () => {
     tx.refund.findFirst.mockResolvedValue({ id: "refund-row-already" });
 
     await expect(
-      refundBookingPayment({ paymentId: PAYMENT_ID, reason: "cancellation" }),
+      refundBookingPayment({
+        sessionReturn: { kind: "payment" },
+        paymentId: PAYMENT_ID,
+        reason: "cancellation",
+      }),
     ).rejects.toMatchObject({ code: "ALREADY_FULLY_REFUNDED" });
 
     // Nothing restored twice, nothing posted twice.
@@ -432,7 +440,11 @@ describe("refundBookingPayment — free_ credit rail (#1161)", () => {
     creditPayment({ originalAmountPaise: 0 });
 
     await expect(
-      refundBookingPayment({ paymentId: PAYMENT_ID, reason: "cancellation" }),
+      refundBookingPayment({
+        sessionReturn: { kind: "payment" },
+        paymentId: PAYMENT_ID,
+        reason: "cancellation",
+      }),
     ).rejects.toMatchObject({ code: "PRICE_FREE_PAYMENT" });
     expect(tx.refund.create).not.toHaveBeenCalled();
     expect(tx.appointmentParticipant.updateMany).not.toHaveBeenCalled();
@@ -445,7 +457,11 @@ describe("refundBookingPayment — free_ credit rail (#1161)", () => {
       _count: { _all: 1 },
     });
     await expect(
-      refundBookingPayment({ paymentId: PAYMENT_ID, reason: "cancellation" }),
+      refundBookingPayment({
+        sessionReturn: { kind: "payment" },
+        paymentId: PAYMENT_ID,
+        reason: "cancellation",
+      }),
     ).rejects.toMatchObject({ code: "ALREADY_FULLY_REFUNDED" });
     expect(tx.refund.create).not.toHaveBeenCalled();
 
@@ -455,7 +471,11 @@ describe("refundBookingPayment — free_ credit rail (#1161)", () => {
       _count: { _all: 0 },
     });
     await expect(
-      refundBookingPayment({ paymentId: PAYMENT_ID, reason: "cancellation" }),
+      refundBookingPayment({
+        sessionReturn: { kind: "payment" },
+        paymentId: PAYMENT_ID,
+        reason: "cancellation",
+      }),
     ).resolves.toMatchObject({ rail: "CREDITS" });
     expect(tx.refund.create).toHaveBeenCalledTimes(1);
     // The discount spent no credit, but its booking journal still reverses and the seat ends.
@@ -472,6 +492,7 @@ describe("refundBookingPayment — free_ credit rail (#1161)", () => {
 
     await expect(
       refundBookingPayment({
+        sessionReturn: { kind: "payment" },
         paymentId: PAYMENT_ID,
         reason: "support refund",
         keepSeat: true,
@@ -500,6 +521,7 @@ describe("refundBookingPayment — free_ credit rail (#1161)", () => {
     });
 
     await refundBookingPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: PAYMENT_ID,
       reason: "cancellation",
     });
@@ -538,6 +560,7 @@ describe("refundBookingPayment — free_ credit rail (#1161)", () => {
     });
 
     await refundBookingPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: PAYMENT_ID,
       reason: "cancellation",
     });
@@ -593,6 +616,7 @@ describe("free_ credit rail — org clawback + TDS reversal branches", () => {
     });
 
     await refundBookingPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: PAYMENT_ID,
       reason: "cancellation",
     });
@@ -665,6 +689,7 @@ describe("free_ credit rail — org clawback + TDS reversal branches", () => {
     );
 
     await refundBookingPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: PAYMENT_ID,
       reason: "cancellation",
     });

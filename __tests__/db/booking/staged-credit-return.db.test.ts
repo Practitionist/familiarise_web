@@ -839,6 +839,7 @@ describe("a ₹6,000 credit-funded plan with two of four weekly tranches paid ou
     const plan = await seedHalfPaidCreditPlan();
 
     await refundBookingPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: plan.paymentId,
       reason: "goodwill",
       initiatedByUserId: null,

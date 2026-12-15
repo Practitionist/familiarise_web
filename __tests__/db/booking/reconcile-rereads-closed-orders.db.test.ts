@@ -310,6 +310,7 @@ describe("reconcile-payment-status re-reads orders we closed", () => {
     expect(first.dedupeKey).toBe(`late-capture:${payId}`);
     await expect(
       refundPayment({
+        sessionReturn: { kind: "payment" },
         paymentId: request.payment!.id,
         reason: "capture after hold release (a second door)",
         initiatedByUserId: null,

@@ -76,6 +76,7 @@ it.each([
     "the booking front door",
     (paymentId: string) =>
       refundDoor.refundBookingPayment({
+        sessionReturn: { kind: "payment" },
         paymentId,
         reason: "learner asked for a refund",
         dedupeKey: `ops:${randomUUID()}`,

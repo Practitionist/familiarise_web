@@ -39,6 +39,7 @@ import {
 } from "../../../app/api/webhooks/utils";
 
 type RefundWriter = (input: {
+  sessionReturn: { kind: "session"; occurrenceId: string };
   paymentId: string;
   amountPaise: number;
   reason: string;
@@ -72,6 +73,7 @@ it("session 2's ₹1,000 refund settling after ₹6,500 was lost on the ₹7,000
     occurrenceRefundKey(occurrenceId, ada.paymentId);
   const refundSession = (occurrenceId: string) =>
     writer.refundBookingPayment({
+      sessionReturn: { kind: "session", occurrenceId },
       paymentId: ada.paymentId,
       amountPaise: UNIT,
       reason: "database tier",

@@ -200,6 +200,7 @@ describe("a released seat's share counts only the top-up payments its refunds re
     await sweepOwed(paymentId);
     // The support remedy's refund, as `executeApprovedRefund` sends it: it names no session.
     await writer.refundBookingPayment({
+      sessionReturn: { kind: "payment" },
       paymentId,
       amountPaise: 50_000,
       reason: "Support remedy SR-1",

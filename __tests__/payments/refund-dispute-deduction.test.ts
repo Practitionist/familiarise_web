@@ -226,7 +226,12 @@ const disputed = (
 };
 
 const refund = (amountPaise: number) =>
-  refundPayment({ paymentId: "pay-1", amountPaise, reason: "x" });
+  refundPayment({
+    sessionReturn: { kind: "payment" },
+    paymentId: "pay-1",
+    amountPaise,
+    reason: "x",
+  });
 
 beforeEach(() => {
   mockDisputes.length = 0;

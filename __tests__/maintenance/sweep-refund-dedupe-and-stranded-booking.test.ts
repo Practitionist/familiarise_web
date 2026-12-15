@@ -51,6 +51,7 @@ const forwardOwedMarker = async (marker: {
   reason: string;
 }) => {
   const result = await refundBookingPayment({
+    sessionReturn: { kind: "obligation" },
     paymentId: marker.paymentId,
     reason: marker.reason,
     initiatedByUserId: null,

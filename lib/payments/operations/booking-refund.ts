@@ -466,6 +466,7 @@ async function refundFreeCreditPayment(
       paymentIntent: true,
       amountPaise: true,
       originalAmountPaise: true,
+      appointment: { select: { classId: true } },
     },
   });
   if (!payment) {
@@ -480,6 +481,7 @@ async function refundFreeCreditPayment(
       "PAYMENT_NOT_SUCCEEDED",
     );
   }
+  const classSeat = !!payment.appointment?.classId;
   // A price-free seat paid nothing and spent no credit: a refund would only revoke it.
   if (
     isPriceFreePayment({
@@ -500,7 +502,7 @@ async function refundFreeCreditPayment(
     prisma.$transaction(
       async (tx) => {
         // The payment row first, as the session return ledger's close below takes it.
-        await lockSessionReturnPaymentTx(tx, payment.id);
+        if (classSeat) await lockSessionReturnPaymentTx(tx, payment.id);
         const existing = await tx.refund.findFirst({
           where: {
             paymentId: payment.id,
@@ -597,13 +599,15 @@ async function refundFreeCreditPayment(
           refundedSeat(input.initiatedByUserId),
         );
         // The whole credit came back, so every session a class seat was sold is returned in full.
-        await closeSeatSessionsTx(tx, {
-          paymentId: payment.id,
-          ordinals: "all",
-          paise: null,
-          sourceKey: input.dedupeKey ?? `refund:${refundRow.id}`,
-          refundId: refundRow.id,
-        });
+        if (classSeat) {
+          await closeSeatSessionsTx(tx, {
+            paymentId: payment.id,
+            ordinals: "all",
+            paise: null,
+            sourceKey: input.dedupeKey ?? `refund:${refundRow.id}`,
+            refundId: refundRow.id,
+          });
+        }
         const intentGeneration = await persistRefundRevocationInTx(tx, {
           refundId: refundRow.id,
           payerUserId: payment.userId,

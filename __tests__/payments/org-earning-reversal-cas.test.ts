@@ -727,6 +727,7 @@ describe("free_ credits rail — the org clawback reads the APPLIED amount", () 
     tx.payment.findUniqueOrThrow.mockResolvedValue(orgOnlySettlement([r]));
 
     await refundBookingPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: PAYMENT_ID,
       reason: "cancellation",
     });
@@ -781,6 +782,7 @@ describe("free_ credits rail — the org clawback reads the APPLIED amount", () 
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
 
     await refundBookingPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: PAYMENT_ID,
       reason: "cancellation",
     });

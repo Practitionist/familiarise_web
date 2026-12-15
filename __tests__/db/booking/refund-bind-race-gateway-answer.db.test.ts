@@ -108,6 +108,7 @@ async function owingSeat() {
 
 const handRefund = (paymentId: string) =>
   refundPayment({
+    sessionReturn: { kind: "payment" },
     paymentId,
     amountPaise: OWED,
     reason: "ops refund: owed session refund",

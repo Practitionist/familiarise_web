@@ -44,6 +44,7 @@ import {
 } from "../../../lib/payments/operations/refund-owed";
 
 type RefundWriter = (input: {
+  sessionReturn: { kind: "session"; occurrenceId: string };
   paymentId: string;
   amountPaise: number;
   reason: string;
@@ -137,6 +138,7 @@ it("on an organisation-wallet seat, the operator's refund of session 2 and the s
   // Then both reverse at once, each on its own pooled connection.
   const refund = (occurrenceId: string) =>
     writer.refundBookingPayment({
+      sessionReturn: { kind: "session", occurrenceId },
       paymentId: seat.paymentId,
       amountPaise: UNIT,
       reason: "database tier",

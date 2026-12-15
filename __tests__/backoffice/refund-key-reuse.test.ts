@@ -316,6 +316,7 @@ it.each(["pay-B", "pay-C"])(
 
     await expect(
       refundBookingPayment({
+        sessionReturn: { kind: "payment" },
         paymentId,
         reason: "cancellation",
         dedupeKey: "cancel:appt-1:pay-A",

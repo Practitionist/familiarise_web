@@ -539,6 +539,7 @@ describe("overturn: refund first, through the bounded door", () => {
     });
     // What Issue refund on the payment page sends (POST /api/admin/refunds/issue, no amount).
     await refundBookingPayment({
+      sessionReturn: { kind: "payment" },
       paymentId: payment.id,
       reason: "ops refund: conduct removal overturned",
       initiatedByUserId: admin.userId,
