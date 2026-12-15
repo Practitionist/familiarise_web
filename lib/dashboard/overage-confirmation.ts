@@ -5,12 +5,19 @@ import { z } from "zod";
  * overage charge. A UI hint only: it hides Pay until the server says the
  * charge settled or failed, and never counts as a settlement claim.
  */
-const STORAGE_KEY = "familiarise.overageSubmittedPayments";
+const STORAGE_KEY_PREFIX = "familiarise.overageSubmittedPayments:";
+
+/** One key per account, so a shared browser never shows one member's checkout to another. */
+export function markerStorageKey(userId: string): string {
+  return `${STORAGE_KEY_PREFIX}${userId}`;
+}
 
 const markerSchema = z.object({
   chargeId: z.string().min(1),
   orderId: z.string().min(1),
   submittedAt: z.number().int().positive(),
+  // Set once /api/checkout/verify answered SUCCEEDED for this order.
+  serverPaid: z.literal(true).optional(),
 });
 export type OverageMarker = z.infer<typeof markerSchema>;
 
@@ -47,6 +54,10 @@ export function pruneMarkers(
   return [...byCharge.values()];
 }
 
+function sameCheckout(a: OverageMarker, b: OverageMarker): boolean {
+  return a.chargeId === b.chargeId && a.orderId === b.orderId;
+}
+
 export function upsertMarker(
   markers: readonly OverageMarker[],
   marker: OverageMarker,
@@ -54,27 +65,53 @@ export function upsertMarker(
   return [...markers.filter((m) => m.chargeId !== marker.chargeId), marker];
 }
 
-/** Best-effort write; an empty list removes the key. */
-export function storeMarkers(markers: readonly OverageMarker[]): void {
+/** Removes only these checkouts, so a newer checkout for the same charge survives. */
+export function removeMarkers(
+  markers: readonly OverageMarker[],
+  decided: readonly OverageMarker[],
+): OverageMarker[] {
+  return markers.filter((m) => !decided.some((d) => sameCheckout(m, d)));
+}
+
+export function markServerPaid(
+  markers: readonly OverageMarker[],
+  target: OverageMarker,
+): OverageMarker[] {
+  return markers.map((m) =>
+    sameCheckout(m, target) ? { ...m, serverPaid: true } : m,
+  );
+}
+
+/** Best-effort write; an empty list removes the key. False when storage refused it. */
+function writeMarkers(
+  userId: string,
+  markers: readonly OverageMarker[],
+): boolean {
   const store = storage();
-  if (!store) return;
+  if (!store) return false;
   try {
-    if (markers.length === 0) store.removeItem(STORAGE_KEY);
-    else store.setItem(STORAGE_KEY, JSON.stringify(markers));
+    if (markers.length === 0) store.removeItem(markerStorageKey(userId));
+    else store.setItem(markerStorageKey(userId), JSON.stringify(markers));
+    return true;
   } catch {
-    // Private mode or a full quota: the in-memory list still hides Pay this visit.
+    return false;
   }
 }
 
-/** The stored markers, pruned; a corrupt entry is dropped without losing the rest. */
-export function loadMarkers(now: number): OverageMarker[] {
+/** The stored markers, pruned, or null when storage can't be read; a corrupt entry is dropped without losing the rest. */
+function readMarkers(userId: string, now: number): OverageMarker[] | null {
   const store = storage();
-  if (!store) return [];
+  if (!store) return null;
   let raw: unknown;
   try {
-    raw = JSON.parse(store.getItem(STORAGE_KEY) ?? "[]");
+    const text = store.getItem(markerStorageKey(userId));
+    try {
+      raw = JSON.parse(text ?? "[]");
+    } catch {
+      raw = null;
+    }
   } catch {
-    raw = null;
+    return null;
   }
   const entries = Array.isArray(raw) ? raw : [];
   const parsed = entries.flatMap((entry) => {
@@ -83,16 +120,39 @@ export function loadMarkers(now: number): OverageMarker[] {
   });
   const markers = pruneMarkers(parsed, now);
   if (!Array.isArray(raw) || markers.length !== entries.length) {
-    storeMarkers(markers);
+    writeMarkers(userId, markers);
   }
   return markers;
 }
 
-export type MarkerVerdict = "pending" | "confirmed" | "failed";
+export function loadMarkers(userId: string, now: number): OverageMarker[] {
+  return readMarkers(userId, now) ?? [];
+}
+
+/**
+ * Applies op to the stored list read just before the write, so another tab's
+ * markers survive; without working storage it applies op to the in-memory list.
+ */
+export function updateStoredMarkers(
+  userId: string,
+  now: number,
+  inMemory: readonly OverageMarker[],
+  op: (markers: readonly OverageMarker[]) => OverageMarker[],
+): OverageMarker[] {
+  const stored = readMarkers(userId, now);
+  if (stored) {
+    const next = op(stored);
+    if (writeMarkers(userId, next)) return next;
+  }
+  return op(pruneMarkers(inMemory, now));
+}
+
+export type MarkerVerdict = "pending" | "paid" | "cleared" | "failed";
 
 /**
  * What a list read says about a marker. Only a read started after the
- * checkout counts: absent means settled, FAILED means a late failure.
+ * checkout counts. Absent is "paid" only after verify answered SUCCEEDED;
+ * otherwise "cleared", since a refund reversal also removes an unpaid charge.
  */
 export function markerVerdict(
   marker: OverageMarker,
@@ -103,7 +163,7 @@ export function markerVerdict(
 ): MarkerVerdict {
   if (read.startedAt < marker.submittedAt) return "pending";
   const listed = read.charges.find((c) => c.id === marker.chargeId);
-  if (!listed) return "confirmed";
+  if (!listed) return marker.serverPaid ? "paid" : "cleared";
   return listed.status === "FAILED" ? "failed" : "pending";
 }
 

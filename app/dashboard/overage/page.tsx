@@ -10,12 +10,15 @@ import { z } from "zod";
 import { loadScript } from "@/app/checkout/plans/utils";
 import { buildCheckoutOptions } from "@/lib/payments/client/checkout-options";
 import { goHref } from "@/lib/dashboard/go";
+import { useSession } from "@/lib/auth-client";
 import {
   autoRecheckDelays,
   chargeView,
   loadMarkers,
+  markServerPaid,
   markerVerdict,
-  storeMarkers,
+  removeMarkers,
+  updateStoredMarkers,
   upsertMarker,
   verifyOutcome,
   type ChargeView,
@@ -57,7 +60,8 @@ const orderResponseSchema = z.object({
 const CHARGES_KEY = ["member-overages"];
 const SUPPORT_HREF = goHref("auto", "support");
 const CLOCK_TICK_MS = 15000;
-const CONFIRMED_TEXT = "Payment confirmed. The charge is settled.";
+const PAID_TEXT = "Payment confirmed. The charge is settled.";
+const CLEARED_TEXT = "This charge is no longer due.";
 const FAILED_TEXT =
   "Your payment didn't go through. You can pay the charge again.";
 
@@ -123,21 +127,26 @@ const PENDING_COPY: Record<
 function PendingConfirmation({
   marker,
   now,
+  onServerPaid,
 }: Readonly<{
   marker: OverageMarker;
   now: number;
+  onServerPaid: (marker: OverageMarker) => void;
 }>) {
   const queryClient = useQueryClient();
   const [autoDone, setAutoDone] = useState(false);
   const [checking, setChecking] = useState(false);
-  const { orderId, submittedAt } = marker;
+  const { chargeId, orderId, submittedAt } = marker;
 
   // A SUCCEEDED Payment can still leave the charge listed, so only the list read clears the marker.
   const check = useCallback(async (): Promise<number | null> => {
     const outcome = await verifyOrder(orderId);
+    if (outcome.kind === "succeeded") {
+      onServerPaid({ chargeId, orderId, submittedAt });
+    }
     await queryClient.invalidateQueries({ queryKey: CHARGES_KEY });
     return outcome.kind === "wait" ? outcome.retryAfterMs : null;
-  }, [orderId, queryClient]);
+  }, [chargeId, orderId, submittedAt, onServerPaid, queryClient]);
 
   useEffect(() => {
     let cancelled = false;
@@ -205,7 +214,15 @@ function PendingConfirmation({
   );
 }
 
-type Notice = { kind: "confirmed" | "failed"; text: string };
+type Notice = { kind: "paid" | "cleared" | "failed"; text: string };
+
+const NOTICE_CLASS: Record<Notice["kind"], string> = {
+  paid: "mb-4 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800",
+  cleared:
+    "mb-4 rounded-md border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm text-zinc-800",
+  failed:
+    "mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800",
+};
 
 export default function OveragePage() {
   const searchParams = useSearchParams();
@@ -220,8 +237,10 @@ export default function OveragePage() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const highlightRef = useRef<HTMLDivElement | null>(null);
+  const userId = useSession().data?.user?.id ?? null;
   // Null until read from storage after mount, so the server render never reads storage.
   const [markers, setMarkers] = useState<OverageMarker[] | null>(null);
+  const markersRef = useRef<OverageMarker[] | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
@@ -233,12 +252,28 @@ export default function OveragePage() {
   const charges = data?.charges;
 
   useEffect(() => {
-    setMarkers(loadMarkers(Date.now()));
-  }, []);
+    setMarkers(userId ? loadMarkers(userId, Date.now()) : null);
+  }, [userId]);
 
   useEffect(() => {
-    if (markers) storeMarkers(markers);
+    markersRef.current = markers;
   }, [markers]);
+
+  // Every change re-reads storage and merges, so two tabs never drop each other's markers.
+  const applyMarkers = useCallback(
+    (op: (list: readonly OverageMarker[]) => OverageMarker[]) => {
+      if (!userId) return;
+      const next = updateStoredMarkers(
+        userId,
+        Date.now(),
+        markersRef.current ?? [],
+        op,
+      );
+      markersRef.current = next;
+      setMarkers(next);
+    },
+    [userId],
+  );
 
   const hasMarkers = (markers?.length ?? 0) > 0;
   useEffect(() => {
@@ -254,23 +289,36 @@ export default function OveragePage() {
     const verdicts = markers.map((m) => ({ m, v: markerVerdict(m, data) }));
     const decided = verdicts.filter(({ v }) => v !== "pending");
     if (decided.length === 0) return;
-    setMarkers(verdicts.filter(({ v }) => v === "pending").map(({ m }) => m));
+    applyMarkers((list) =>
+      removeMarkers(
+        list,
+        decided.map(({ m }) => m),
+      ),
+    );
     setNotice(
       decided.some(({ v }) => v === "failed")
         ? { kind: "failed", text: FAILED_TEXT }
-        : { kind: "confirmed", text: CONFIRMED_TEXT },
+        : decided.every(({ v }) => v === "paid")
+          ? { kind: "paid", text: PAID_TEXT }
+          : { kind: "cleared", text: CLEARED_TEXT },
     );
-  }, [data, markers]);
+  }, [data, markers, applyMarkers]);
 
   // Stored at once, so a reload or a closed tab still hides Pay.
   const recordSubmitted = useCallback(
     (marker: OverageMarker) => {
-      storeMarkers(upsertMarker(loadMarkers(marker.submittedAt), marker));
+      applyMarkers((list) => upsertMarker(list, marker));
       setNotice(null);
-      setMarkers((prev) => upsertMarker(prev ?? [], marker));
       void queryClient.invalidateQueries({ queryKey: CHARGES_KEY });
     },
-    [queryClient],
+    [applyMarkers, queryClient],
+  );
+
+  const recordServerPaid = useCallback(
+    (marker: OverageMarker) => {
+      applyMarkers((list) => markServerPaid(list, marker));
+    },
+    [applyMarkers],
   );
 
   // Novu deep-link nicety: scroll the targeted charge into view once loaded.
@@ -375,14 +423,7 @@ export default function OveragePage() {
       )}
 
       {notice && (
-        <p
-          role="status"
-          className={
-            notice.kind === "confirmed"
-              ? "mb-4 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800"
-              : "mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800"
-          }
-        >
+        <p role="status" className={NOTICE_CLASS[notice.kind]}>
           {notice.text}
         </p>
       )}
@@ -459,7 +500,13 @@ export default function OveragePage() {
                       </Button>
                     )}
                   </div>
-                  {marker && <PendingConfirmation marker={marker} now={now} />}
+                  {marker && (
+                    <PendingConfirmation
+                      marker={marker}
+                      now={now}
+                      onServerPaid={recordServerPaid}
+                    />
+                  )}
                 </CardContent>
               </Card>
             );

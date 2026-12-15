@@ -19,12 +19,18 @@ jest.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
-const KEY = "familiarise.overageSubmittedPayments";
+let sessionUserId = "user_1";
+jest.mock("@/lib/auth-client", () => ({
+  useSession: () => ({ data: { user: { id: sessionUserId } } }),
+}));
+
+const KEY = "familiarise.overageSubmittedPayments:user_1";
+const OTHER_KEY = "familiarise.overageSubmittedPayments:user_2";
 const ALL_CLEAR = "You have no outstanding overage charges.";
 
-function charge(status: "PENDING" | "FAILED" = "PENDING") {
+function charge(status: "PENDING" | "FAILED" = "PENDING", id = "ch_1") {
   return {
-    id: "ch_1",
+    id,
     amountPaise: 25000,
     currency: "INR",
     status,
@@ -62,15 +68,16 @@ function renderPage() {
   return client;
 }
 
-function seedMarker(submittedAt: number) {
+function seedMarker(submittedAt: number, key = KEY) {
   localStorage.setItem(
-    KEY,
+    key,
     JSON.stringify([{ chargeId: "ch_1", orderId: "order_1", submittedAt }]),
   );
 }
 
 beforeEach(() => {
   localStorage.clear();
+  sessionUserId = "user_1";
   global.fetch = fetchMock as unknown as typeof fetch;
   verifyRoute = () =>
     reply(400, { error: "Payment not completed", status: "PENDING" });
@@ -114,7 +121,7 @@ describe("reading the list", () => {
 });
 
 describe("a submitted payment", () => {
-  it("hides Pay, rechecks through verify with sync=true, and clears once the charge leaves the list", async () => {
+  it("hides Pay, rechecks through verify with sync=true, and says no longer due when the charge leaves the list unpaid", async () => {
     seedMarker(Date.now() - 1000);
     listRoute = () => reply(200, { charges: [charge()] });
     renderPage();
@@ -135,10 +142,74 @@ describe("a submitted payment", () => {
         "/api/checkout/verify?payment_intent=order_1&sync=true",
       ),
     );
+    // Verify never answered SUCCEEDED, e.g. a refund reversal removed the charge.
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "This charge is no longer due.",
+    );
+    expect(screen.getByRole("status")).not.toHaveTextContent(
+      "Payment confirmed",
+    );
+    await waitFor(() => expect(localStorage.getItem(KEY)).toBeNull());
+  });
+
+  it("says payment confirmed only once verify answered SUCCEEDED and the charge left the list", async () => {
+    seedMarker(Date.now() - 1000);
+    listRoute = () => reply(200, { charges: [charge()] });
+    renderPage();
+    await screen.findByText("Payment submitted — confirming");
+
+    verifyRoute = () => reply(200, { status: "SUCCEEDED" });
+    listRoute = () => reply(200, { charges: [] });
+    fireEvent.click(screen.getByRole("button", { name: /recheck/i }));
+
     expect(await screen.findByRole("status")).toHaveTextContent(
       "Payment confirmed",
     );
     await waitFor(() => expect(localStorage.getItem(KEY)).toBeNull());
+  });
+
+  it("keeps a marker another tab stored when it clears its own", async () => {
+    seedMarker(Date.now() - 1000);
+    listRoute = () =>
+      reply(200, { charges: [charge(), charge("PENDING", "ch_2")] });
+    renderPage();
+    await screen.findByText("Payment submitted — confirming");
+
+    // Another tab records a checkout for ch_2 after this tab loaded its markers.
+    const otherTab = {
+      chargeId: "ch_2",
+      orderId: "order_2",
+      submittedAt: Date.now(),
+    };
+    localStorage.setItem(
+      KEY,
+      JSON.stringify([
+        ...JSON.parse(localStorage.getItem(KEY) ?? "[]"),
+        otherTab,
+      ]),
+    );
+
+    listRoute = () => reply(200, { charges: [charge("PENDING", "ch_2")] });
+    fireEvent.click(screen.getByRole("button", { name: /recheck/i }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "This charge is no longer due.",
+    );
+    await waitFor(() =>
+      expect(JSON.parse(localStorage.getItem(KEY) ?? "[]")).toEqual([otherTab]),
+    );
+    expect(screen.queryByRole("button", { name: "Pay" })).toBeNull();
+  });
+
+  it("ignores and keeps another account's markers on a shared browser", async () => {
+    seedMarker(Date.now() - 1000, OTHER_KEY);
+    const theirs = localStorage.getItem(OTHER_KEY);
+    listRoute = () => reply(200, { charges: [] });
+    renderPage();
+
+    expect(await screen.findByText(ALL_CLEAR)).toBeInTheDocument();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(localStorage.getItem(OTHER_KEY)).toBe(theirs);
   });
 
   it("keeps Pay hidden when verify answers SUCCEEDED but the charge is still listed", async () => {
