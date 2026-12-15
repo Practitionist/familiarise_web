@@ -65,6 +65,7 @@ export async function getOperatorOrganizations(
   userId: string,
 ): Promise<{ data: OperatorOrgRow[] }> {
   const memberships = await prisma.orgMembership.findMany({
+    relationLoadStrategy: "join",
     where: { userId, status: "ACTIVE" },
     include: {
       organization: {

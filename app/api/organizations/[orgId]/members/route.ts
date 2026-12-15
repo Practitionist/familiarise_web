@@ -59,6 +59,7 @@ export async function GET(
   const [total, data, groups, personaGroups] = await prisma.$transaction([
     prisma.orgMembership.count({ where }),
     prisma.orgMembership.findMany({
+      relationLoadStrategy: "join",
       where,
       include: {
         user: {

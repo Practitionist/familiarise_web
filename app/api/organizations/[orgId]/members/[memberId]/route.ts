@@ -110,6 +110,7 @@ export async function GET(
   if (access.error) return access.error;
 
   const membership = await prisma.orgMembership.findFirst({
+    relationLoadStrategy: "join",
     where: { id: memberId, organizationId: orgId },
     include: {
       user: {

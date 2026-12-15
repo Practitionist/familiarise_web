@@ -78,6 +78,7 @@ export async function readReviewReportContext(
   appointmentId: string,
 ): Promise<ReviewReportContext | null> {
   const appointment = await prisma.appointment.findUnique({
+    relationLoadStrategy: "join",
     where: { id: appointmentId },
     select: {
       id: true,

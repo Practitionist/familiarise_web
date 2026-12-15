@@ -144,6 +144,7 @@ export async function GET(request: NextRequest) {
     // and useEvents consumers.
     const [subscriptions, total] = await Promise.all([
       prisma.mentorship.findMany({
+        relationLoadStrategy: "join",
         where: whereClause,
         select: {
           id: true,

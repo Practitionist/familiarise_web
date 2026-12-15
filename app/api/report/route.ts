@@ -168,6 +168,7 @@ export async function POST(req: NextRequest) {
         );
       }
       const reported = await prisma.expertReview.findFirst({
+        relationLoadStrategy: "join",
         where: { id: reviewId, deletedAt: null },
         select: {
           reviewDescription: true,

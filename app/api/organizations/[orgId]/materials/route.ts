@@ -45,6 +45,7 @@ export async function GET(
   const [total, items] = await prisma.$transaction([
     prisma.planMaterial.count({ where }),
     prisma.planMaterial.findMany({
+      relationLoadStrategy: "join",
       where,
       select: {
         id: true,

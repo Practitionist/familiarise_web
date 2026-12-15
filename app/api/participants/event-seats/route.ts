@@ -17,6 +17,7 @@ export async function GET() {
 
   try {
     const seats = await prisma.appointmentParticipant.findMany({
+      relationLoadStrategy: "join",
       where: {
         userId: auth.session.user.id,
         role: "LEARNER",

@@ -45,6 +45,7 @@ export default async function OrgCatalogPage({
       readExperts(orgId),
       // #1527-4d — the Materials tab is metadata only (ADR 20).
       prisma.planMaterial.findMany({
+        relationLoadStrategy: "join",
         where: { organizationId: orgId },
         select: {
           id: true,

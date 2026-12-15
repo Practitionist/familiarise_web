@@ -171,6 +171,7 @@ export async function readEventCapacity(
   }
 
   const classInstance = await prisma.class.findUnique({
+    relationLoadStrategy: "join",
     where: { id: eventId },
     include: {
       classPlan: { include: { expertProfile: true } },

@@ -33,6 +33,20 @@ export const routeAuthModule = {
     error: undefined,
   })),
   isPrivileged: (role: string) => role === "ADMIN" || role === "STAFF",
+  checkOwnership: (
+    session: { user: MockCaller },
+    resourceOwnerId: string | null | undefined,
+    profileType: "consultant" | "consultee" | "staff" | "admin",
+  ) => {
+    if (!resourceOwnerId) return false;
+    const key = {
+      consultant: "expertProfileId",
+      consultee: "learnerProfileId",
+      staff: "staffProfileId",
+      admin: "adminProfileId",
+    }[profileType] as keyof MockCaller;
+    return session.user[key] === resourceOwnerId;
+  },
   forbiddenResponse: (error: string) =>
     NextResponse.json({ error }, { status: 403 }),
 };

@@ -320,6 +320,7 @@ export async function getOrgAnalytics(
       },
     }),
     prisma.program.findMany({
+      relationLoadStrategy: "join",
       where: {
         contract: { organizationId: orgId },
         archivedAt: null,
