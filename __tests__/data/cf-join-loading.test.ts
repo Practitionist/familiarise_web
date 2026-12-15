@@ -97,8 +97,10 @@ const ID = "11111111-1111-4111-8111-111111111111";
 const CONSULTANT_ID = "22222222-2222-4222-8222-222222222222";
 const ORG = "33333333-3333-4333-8333-333333333333";
 const orgParams = { params: Promise.resolve({ orgId: ORG }) };
-const req = (path: string, init?: RequestInit) =>
-  new NextRequest(`http://localhost${path}`, init);
+const req = (
+  path: string,
+  init?: ConstructorParameters<typeof NextRequest>[1],
+) => new NextRequest(`http://localhost${path}`, init);
 const admin: MockCaller = { id: "u3", role: "ADMIN" };
 
 type Args = Record<string, unknown>;
@@ -480,7 +482,7 @@ const reads: Case[] = [
     "own digital products",
     "digitalProduct",
     "findMany",
-    () => ownProducts(req("/api/digital-products")),
+    () => ownProducts(),
     () => {
       mockAuthState.caller = {
         id: "u2",
