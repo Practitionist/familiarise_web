@@ -100,8 +100,19 @@ const plan = (id: string, title: string) => ({
 
 const mockBook = jest.fn();
 
-function Dialog({ mode = "INSTANT" }: Readonly<{ mode?: BookingMode }>) {
-  const [selectedPlanId, setSelectedPlanId] = React.useState("plan-a");
+function Dialog({
+  mode = "INSTANT",
+  deferSelection = false,
+}: Readonly<{ mode?: BookingMode; deferSelection?: boolean }>) {
+  const [selectedPlanId, setSelected] = React.useState("plan-a");
+  // The page's selection lives in the URL, which Next applies in a later render.
+  const setSelectedPlanId = React.useCallback(
+    (planId: string) =>
+      deferSelection
+        ? setTimeout(() => setSelected(planId), 0)
+        : setSelected(planId),
+    [deferSelection],
+  );
   return (
     <ConsultationPricingToggle
       consultationOptions={[plan("plan-a", "A"), plan("plan-b", "B")]}
@@ -433,4 +444,27 @@ describe("the booking dialog's steps", () => {
       screen.getByRole("button", { name: "Continue to Checkout" }),
     ).toBeEnabled();
   });
+});
+
+it("a waitlist link keeps its time when the page applies the plan a render later", () => {
+  const href = backupBookHref({
+    expertProfileId: "cp-1",
+    planKind: "CONSULTATION",
+    planId: "plan-b",
+    windowStart: new Date(DAY + 11 * HOUR).toISOString(),
+    windowEnd: new Date(DAY + 11.5 * HOUR).toISOString(),
+  });
+  mockSearch = new URL(href, "https://x.test").searchParams;
+  render(<Dialog deferSelection />);
+  act(() => jest.runOnlyPendingTimers());
+  expect(
+    screen.getByRole("region", { name: "Booking summary" }),
+  ).toHaveTextContent(/11:00 am to 11:30 am/);
+  fireEvent.click(screen.getByRole("button", { name: "Continue to Checkout" }));
+  expect(mockBook).toHaveBeenCalledWith(
+    "plan-b",
+    expect.objectContaining({
+      startsAt: new Date(DAY + 11 * HOUR).toISOString(),
+    }),
+  );
 });

@@ -5,12 +5,37 @@
  * plan this expert doesn't sell falling back to the defaults.
  */
 
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 
-let mockSearch = new URLSearchParams();
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn() }),
-  useSearchParams: () => mockSearch,
+// The address bar as Next exposes it: `replaceUrl` writes it and every
+// `useSearchParams` reader re-renders, as Next's patched replaceState does.
+const mockUrl = {
+  search: new URLSearchParams(),
+  listeners: new Set<() => void>(),
+  set(search: URLSearchParams) {
+    this.search = search;
+    for (const listener of this.listeners) listener();
+  },
+};
+jest.mock("next/navigation", () => {
+  const { useSyncExternalStore } = jest.requireActual("react");
+  const subscribe = (listener: () => void) => {
+    mockUrl.listeners.add(listener);
+    return () => mockUrl.listeners.delete(listener);
+  };
+  return {
+    useRouter: () => ({ push: jest.fn() }),
+    usePathname: () => "/explore/experts/cp-1",
+    useSearchParams: () =>
+      useSyncExternalStore(subscribe, () => mockUrl.search),
+  };
+});
+jest.mock("@/lib/navigation/history", () => ({
+  replaceUrl: (target: string) => {
+    const url = new URL(target, "https://x.test");
+    window.history.replaceState(null, "", url.pathname + url.search);
+    mockUrl.set(url.searchParams);
+  },
 }));
 jest.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({}),
@@ -146,7 +171,7 @@ jest.mock(
 );
 
 import { ExpertProfileClient } from "@/app/explore/experts/[consultantId]/ExpertProfileClient";
-import { initialPlanSelection } from "@/lib/explore/plan-selection";
+import { planSelection } from "@/lib/explore/plan-selection";
 import type { ConsultantDetailData } from "@/app/explore/experts/[consultantId]/types";
 
 const consultationPlan = (
@@ -239,9 +264,14 @@ const snapshot = () => within(screen.getByRole("region", { name: "Plans" }));
 const snapshotPlanHeading = () =>
   snapshot().getByRole("heading", { level: 4 }).textContent;
 
-beforeEach(() => {
-  mockSearch = new URLSearchParams();
-});
+/** Opens the profile on this query, as a fresh visit would. */
+function visit(query: Record<string, string> = {}) {
+  const search = new URLSearchParams(query);
+  window.history.replaceState(null, "", `/explore/experts/cp-1?${search}`);
+  mockUrl.search = search;
+}
+
+beforeEach(() => visit());
 
 describe("the plan switcher and the sidebar share one selection", () => {
   it("adds a Plans tab for an expert with 1:1 plans", () => {
@@ -294,40 +324,85 @@ describe("the plan switcher and the sidebar share one selection", () => {
 
 describe("the URL seeds the selection", () => {
   it("?tab=mentorship&plan= preselects that plan in both places", () => {
-    mockSearch = new URLSearchParams({ tab: "mentorship", plan: "m2" });
+    visit({ tab: "mentorship", plan: "m2" });
     renderProfile();
     expect(snapshotPlanHeading()).toBe("Growth");
     expect(screen.getByText("mentorship sidebar: m2")).toBeInTheDocument();
   });
 
   it("?tab=consultation&plan= preselects a consultation", () => {
-    mockSearch = new URLSearchParams({ tab: "consultation", plan: "c2" });
+    visit({ tab: "consultation", plan: "c2" });
     renderProfile();
     expect(snapshotPlanHeading()).toBe("Deep dive");
     expect(screen.getByText("consultation sidebar: c2")).toBeInTheDocument();
   });
 
+  it("a choice is written to the URL, keeping its other parameters", () => {
+    visit({ action: "book" });
+    renderProfile();
+    fireEvent.click(
+      snapshot().getByRole("button", { name: "2 hours · Deep dive" }),
+    );
+    expect(Object.fromEntries(mockUrl.search)).toEqual({
+      action: "book",
+      tab: "consultation",
+      plan: "c2",
+    });
+    fireEvent.click(snapshot().getByRole("button", { name: "Mentorship" }));
+    expect(mockUrl.search.get("tab")).toBe("mentorship");
+    expect(mockUrl.search.get("plan")).toBe("m1");
+  });
+
+  it("switching back to a tab keeps the plan last chosen there", () => {
+    renderProfile();
+    fireEvent.click(
+      snapshot().getByRole("button", { name: "2 hours · Deep dive" }),
+    );
+    fireEvent.click(snapshot().getByRole("button", { name: "Mentorship" }));
+    fireEvent.click(snapshot().getByRole("button", { name: "Consultation" }));
+    expect(snapshotPlanHeading()).toBe("Deep dive");
+    expect(screen.getByText("consultation sidebar: c2")).toBeInTheDocument();
+  });
+
+  it("a URL change on the open profile moves both selections", () => {
+    renderProfile();
+    act(() => mockUrl.set(new URLSearchParams({ plan: "m2" })));
+    expect(snapshotPlanHeading()).toBe("Growth");
+    expect(screen.getByText("mentorship sidebar: m2")).toBeInTheDocument();
+  });
+
   it("an unknown tab and a plan this expert doesn't sell fall back to the defaults", () => {
-    mockSearch = new URLSearchParams({ tab: "webinar", plan: "someone-else" });
+    visit({ tab: "webinar", plan: "someone-else" });
     renderProfile();
     expect(snapshotPlanHeading()).toBe("Quick call");
     expect(screen.getByText("consultation sidebar: c1")).toBeInTheDocument();
   });
 });
 
-describe("initialPlanSelection", () => {
+describe("planSelection", () => {
   const ids = { consultation: ["c1", "c2"], mentorship: ["m1", "m2"] };
   const select = (query: Record<string, string>) =>
-    initialPlanSelection(
-      new URLSearchParams(query),
-      ids.consultation,
-      ids.mentorship,
-    );
+    planSelection(new URLSearchParams(query), ids.consultation, ids.mentorship);
 
   it("reads the tab from a known plan id when the tab is missing", () => {
     expect(select({ plan: "m2" })).toEqual({
       tab: "mentorship",
       consultationPlanId: "c1",
+      mentorshipPlanId: "m2",
+    });
+  });
+
+  it("falls back to the remembered plan of the kind the URL doesn't name", () => {
+    expect(
+      planSelection(
+        new URLSearchParams({ plan: "c2" }),
+        ids.consultation,
+        ids.mentorship,
+        { mentorship: "m2", consultation: "gone" },
+      ),
+    ).toEqual({
+      tab: "consultation",
+      consultationPlanId: "c2",
       mentorshipPlanId: "m2",
     });
   });
@@ -338,7 +413,7 @@ describe("initialPlanSelection", () => {
 
   it("ignores a tab the expert has no plan of", () => {
     expect(
-      initialPlanSelection(
+      planSelection(
         new URLSearchParams({ tab: "consultation" }),
         [],
         ids.mentorship,

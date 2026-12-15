@@ -71,6 +71,12 @@ const DATE_STEP = 0;
 const TIME_STEP = 1;
 const REVIEW_STEP = 2;
 
+/** No times held by someone else, for any plan. */
+const NO_HELD: {
+  planId: string;
+  starts: ReadonlyMap<number, number>;
+} = { planId: "", starts: new Map() };
+
 /** Back from checkout after the chosen time was refused: the plan's dialog opens, nothing picked. */
 const chooseAgainLinkSchema = z.object({
   conflict: z.literal("1"),
@@ -251,14 +257,26 @@ export default function ConsultationPricingToggle({
     ? selectedPlanId
     : (consultationOptions[0]?.id ?? "");
   const [dialogPlanId, setDialogPlanId] = useState<string | null>(null);
-  const [pick, setPick] = useState<SingleTimeValue | null>(null);
+  // A pick and the held times belong to the plan they were made on: another
+  // plan, chosen here or in the page's plan switcher, shows neither.
+  const [planPick, setPlanPick] = useState<{
+    planId: string;
+    value: SingleTimeValue;
+  } | null>(null);
+  const pick =
+    planPick?.planId === activeConsultationOption ? planPick.value : null;
+  const setPick = useCallback(
+    (value: SingleTimeValue | null) =>
+      setPlanPick(value ? { planId: activeConsultationOption, value } : null),
+    [activeConsultationOption],
+  );
   const [step, setStep] = useState(DATE_STEP);
   // Review needs a time: a pick dropped there (taken, or sent) shows the times again.
   const shownStep = step === REVIEW_STEP && !pick ? TIME_STEP : step;
   // Times the request door said someone else holds: shown taken with "Notify me".
-  const [heldStarts, setHeldStarts] = useState<ReadonlyMap<number, number>>(
-    () => new Map(),
-  );
+  const [held, setHeld] = useState(NO_HELD);
+  const heldStarts =
+    held.planId === activeConsultationOption ? held.starts : NO_HELD.starts;
   const [isRequestingApproval, setIsRequestingApproval] = useState(false);
   // A taken time the visitor asked to wait on before signing in.
   const [revealTakenAt, setRevealTakenAt] = useState<string | null>(null);
@@ -280,27 +298,10 @@ export default function ConsultationPricingToggle({
   const paused = consultantDetails.isAcceptingRequests === false;
   const cta = consultationCtaFor(mode);
 
-  // A pick belongs to one session length; another plan, chosen here or in the
-  // page's plan switcher, starts the dialog over.
-  const [pickPlanId, setPickPlanId] = useState(activeConsultationOption);
-  if (pickPlanId !== activeConsultationOption) {
-    setPickPlanId(activeConsultationOption);
-    setPick(null);
-    setHeldStarts(new Map());
-    setStep(DATE_STEP);
-  }
-  // Selects a plan whose pick the caller sets in the same update.
-  const adoptPlan = useCallback(
-    (planId: string) => {
-      setPickPlanId(planId);
-      onSelectPlanId(planId);
-    },
-    [onSelectPlanId],
-  );
   const choosePlan = (planId: string) => {
-    adoptPlan(planId);
-    setPick(null);
-    setHeldStarts(new Map());
+    onSelectPlanId(planId);
+    setPlanPick(null);
+    setHeld(NO_HELD);
     setStep(DATE_STEP);
   };
 
@@ -331,7 +332,7 @@ export default function ConsultationPricingToggle({
       (opt) => opt.id === intent.consultationPlanId,
     );
     if (!intentPlan) return;
-    adoptPlan(intentPlan.id);
+    onSelectPlanId(intentPlan.id);
     setDialogPlanId(intentPlan.id);
     if (intent.waitOn) {
       setRevealTakenAt(intent.slot.startsAt);
@@ -343,12 +344,15 @@ export default function ConsultationPricingToggle({
       return;
     }
     const { startsAt, endsAt, type, availabilityWindowId } = intent.slot;
-    setPick({
-      startsAt,
-      endsAt,
-      ...(type && availabilityWindowId
-        ? { window: { id: availabilityWindowId, type } }
-        : {}),
+    setPlanPick({
+      planId: intentPlan.id,
+      value: {
+        startsAt,
+        endsAt,
+        ...(type && availabilityWindowId
+          ? { window: { id: availabilityWindowId, type } }
+          : {}),
+      },
     });
     setStep(REVIEW_STEP);
     toast({
@@ -361,7 +365,7 @@ export default function ConsultationPricingToggle({
     consultantDetails.id,
     consultationOptions,
     toast,
-    adoptPlan,
+    onSelectPlanId,
   ]);
 
   const sendToSignIn = () => {
@@ -406,15 +410,18 @@ export default function ConsultationPricingToggle({
       return;
     }
     bookLinkConsumedRef.current = true;
-    adoptPlan(planId);
+    onSelectPlanId(planId);
     setDialogPlanId(planId);
-    setPick(
+    setPlanPick(
       link.success
-        ? { startsAt: link.data.startsAt, endsAt: link.data.endsAt }
+        ? {
+            planId,
+            value: { startsAt: link.data.startsAt, endsAt: link.data.endsAt },
+          }
         : null,
     );
     setStep(link.success ? REVIEW_STEP : DATE_STEP);
-  }, [searchParams, consultationOptions, adoptPlan]);
+  }, [searchParams, consultationOptions, onSelectPlanId]);
 
   const handleRequestForApproval = async (planId: string) => {
     if (!pick) {
@@ -500,7 +507,13 @@ export default function ConsultationPricingToggle({
       ) {
         const heldAt = Date.parse(pick.startsAt);
         // The picker says so inline and opens its taken times.
-        setHeldStarts((held) => new Map([...held, [heldAt, Date.now()]]));
+        setHeld((prev) => ({
+          planId,
+          starts: new Map([
+            ...(prev.planId === planId ? prev.starts : []),
+            [heldAt, Date.now()],
+          ]),
+        }));
         setPick(null);
         // The next read skips the browser cache, so it answers for this time.
         if (bypassRef) bypassRef.current = true;
