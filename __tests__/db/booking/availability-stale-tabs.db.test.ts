@@ -2,7 +2,8 @@
  * A settings save made from an older copy of the expert's hours cannot replace
  * newer ones: two tabs on one weekly or custom schedule, a Profile save after
  * an Availability change, a confirm that follows a preview, and a stale weekly
- * zone after a conversion each leave the newer hours standing.
+ * zone after a conversion each leave the newer hours standing. A stored custom
+ * date that has ended is left off the page and never makes the page stale.
  */
 import "./harness-settings-save";
 import { NextRequest } from "next/server";
@@ -203,6 +204,106 @@ it("a stale custom tab cannot put back a date the expert removed", async () => {
   expect(rows.map((row) => row.startsAt.toISOString())).toEqual([
     day1.toISOString(),
   ]);
+});
+
+const twoHoursFrom = (start: Date) => ({
+  startsAt: start.toISOString(),
+  endsAt: new Date(start.getTime() + 2 * HOUR_MS).toISOString(),
+});
+
+/** The custom dates the Availability page is given, with the digest it sends back. */
+async function loadCustomPage(host: SeededHost & { domainId: string }) {
+  const res = await GET(
+    new NextRequest(
+      `http://localhost/api/user/consultants/${host.expertProfileId}`,
+    ),
+    { params: Promise.resolve({ id: host.expertProfileId }) },
+  );
+  expect(res.status).toBe(200);
+  const { data } = (await res.json()) as {
+    data: {
+      availabilityDigest: string;
+      availabilityWindowsCustom: { startsAt: string; endsAt: string }[];
+    };
+  };
+  return {
+    tab: { domainId: host.domainId, digest: data.availabilityDigest },
+    dates: data.availabilityWindowsCustom.map(({ startsAt, endsAt }) => ({
+      startsAt,
+      endsAt,
+    })),
+  };
+}
+
+/** A custom expert with one upcoming date and one that ended a week ago, still stored. */
+async function expertWithAnEndedDate(upcoming: Date) {
+  const host = await seedExpert();
+  const first = await saveHours(host, await loadTab(host), {
+    scheduleType: "CUSTOM",
+    availabilityWindowsCustom: [twoHoursFrom(upcoming)],
+  });
+  expect(first.status).toBe(200);
+  const ended = futureAt(-7, 4, 30);
+  await prisma.availabilityWindowCustom.create({
+    data: {
+      expertProfileId: host.expertProfileId,
+      startsAt: ended,
+      endsAt: new Date(ended.getTime() + 2 * HOUR_MS),
+    },
+  });
+  return { host, ended };
+}
+
+const storedCustomStarts = async (host: SeededHost) =>
+  (
+    await prisma.availabilityWindowCustom.findMany({
+      where: { expertProfileId: host.expertProfileId },
+      select: { startsAt: true },
+      orderBy: { startsAt: "asc" },
+    })
+  ).map((row) => row.startsAt.toISOString());
+
+it("a custom date that has ended is left off the page, and the page still saves", async () => {
+  const upcoming = futureAt(5, 4, 30);
+  const added = futureAt(6, 4, 30);
+  const { host } = await expertWithAnEndedDate(upcoming);
+
+  const page = await loadCustomPage(host);
+  expect(page.dates).toEqual([twoHoursFrom(upcoming)]);
+
+  const saved = await saveHours(host, page.tab, {
+    scheduleType: "CUSTOM",
+    availabilityWindowsCustom: [...page.dates, twoHoursFrom(added)],
+  });
+
+  expect(saved.status).toBe(200);
+  expect(await storedCustomStarts(host)).toEqual([
+    upcoming.toISOString(),
+    added.toISOString(),
+  ]);
+});
+
+it("a save drops a stored date that has ended, and still refuses a new past date", async () => {
+  const upcoming = futureAt(5, 4, 30);
+  const { host, ended } = await expertWithAnEndedDate(upcoming);
+  const page = await loadCustomPage(host);
+  const neverStored = futureAt(-3, 4, 30);
+
+  const withNewPast = await saveHours(host, page.tab, {
+    scheduleType: "CUSTOM",
+    availabilityWindowsCustom: [...page.dates, twoHoursFrom(neverStored)],
+  });
+  expect(withNewPast).toEqual({
+    status: 400,
+    body: expect.objectContaining({ code: "PAST" }),
+  });
+
+  const withStoredPast = await saveHours(host, page.tab, {
+    scheduleType: "CUSTOM",
+    availabilityWindowsCustom: [twoHoursFrom(ended), ...page.dates],
+  });
+  expect(withStoredPast.status).toBe(200);
+  expect(await storedCustomStarts(host)).toEqual([upcoming.toISOString()]);
 });
 
 it("a stale tab is told its hours changed before any refusal about what it sends", async () => {

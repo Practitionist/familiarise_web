@@ -218,3 +218,23 @@ describe("certificate files on the public profile", () => {
     });
   });
 });
+
+it("loads only the custom dates that have not ended, on the read's one clock", async () => {
+  await getConsultantDetail("0190a000-0000-7000-8000-000000000004");
+  const select = findUnique.mock.calls.at(-1)![0].select as {
+    availabilityWindowsWeekly: unknown;
+    availabilityWindowsCustom: { where: { endsAt: { gt: Date } } };
+    classPlans: {
+      include: {
+        classes: { where: { schedulingPeriodStartsAt: { gt: Date } } };
+      };
+    };
+  };
+  expect(select.availabilityWindowsWeekly).toBe(true);
+  expect(select.availabilityWindowsCustom).toEqual({
+    where: { endsAt: { gt: expect.any(Date) } },
+  });
+  expect(select.availabilityWindowsCustom.where.endsAt.gt).toBe(
+    select.classPlans.include.classes.where.schedulingPeriodStartsAt.gt,
+  );
+});
