@@ -15,6 +15,8 @@ export interface Subject {
   product: string;
   report: string;
   booking: string;
+  /** A review they wrote. */
+  review: string;
   /** Somebody else. */
   stranger: string;
 }
@@ -420,15 +422,15 @@ export const COLUMNS: Record<string, Columns> = {
     "The complaint is its own evidence",
   ),
   ExpertReview: {
-    kept: {
-      "reviewDescription ratingUnitId": "A review stays, without its author",
-    },
+    row: (s) => ({ id: s.review, learnerProfileId: s.learner }),
+    cleared: "reviewDescription",
+    kept: { ratingUnitId: "A star stays, shown as anonymous" },
     undecided: { replyBody: "The expert's own words" },
   },
-  ExpertReviewRevision: othersRecord(
-    "reviewDescription",
-    "A review stays, without its author",
-  ),
+  ExpertReviewRevision: {
+    row: (s) => ({ reviewId: s.review }),
+    cleared: "reviewDescription",
+  },
   DigitalProductReview: {
     kept: {
       body: "A review stays, without its author",
@@ -471,7 +473,10 @@ export const COLUMNS: Record<string, Columns> = {
     undecided: { departmentLabel: "The organisation's label for them" },
   },
   ErasureRequest: {
-    kept: { notes: "Our evidence of the erasure" },
+    kept: {
+      notes: "Our evidence of the erasure",
+      noticeEmail: "Where the completion notice goes; cleared when it is staged",
+    },
     undecided: { reason: "Their own words on why they asked" },
   },
   ConsentArtifact: othersRecord(

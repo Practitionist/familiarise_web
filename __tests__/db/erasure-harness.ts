@@ -40,6 +40,7 @@ export async function seedSubject(tx: Tx): Promise<Subject> {
     product: product.id,
     report: randomUUID(),
     booking: randomUUID(),
+    review: randomUUID(),
     stranger: randomUUID(),
     classPlan: randomUUID(),
   };
