@@ -93,14 +93,14 @@ export function GrievanceSection() {
       variant="card"
     >
       {filedReference && (
-        <p className="mb-4 text-sm" role="status">
+        <output className="mb-4 block text-sm">
           Complaint filed. Your reference is <strong>{filedReference}</strong>.
           Follow it and read our reply in{" "}
           <Link href={SUPPORT_CASES_HREF} className="underline">
             your support cases
           </Link>
           .
-        </p>
+        </output>
       )}
       <form onSubmit={submit} className="space-y-4">
         <div className="space-y-2">
