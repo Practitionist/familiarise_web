@@ -230,7 +230,6 @@ export class WebinarService {
       // The form edits rupees; the API takes paise.
       pricePaise: priceToPaise(plan?.price),
       durationInHours: plan?.durationInHours ?? 1,
-      certificateProvided: plan?.certificateProvided,
       waitlistEnabled: plan?.waitlistEnabled,
       // A cleared size reaches here undefined, which JSON drops; null resets it.
       waitlistMax: plan?.waitlistMax ?? null,

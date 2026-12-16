@@ -4,7 +4,6 @@
  * The refund-to-source toast names what the server asked the gateway for, not the amount the row showed.
  */
 import { refundSentToast } from "@/components/dashboard/backoffice/ParkedCaptureRefundButton";
-import { PROPOSED_TOAST } from "@/components/dashboard/backoffice/money/ops-door";
 
 it("names the amount and currency the server refunded", () => {
   expect(
@@ -17,9 +16,8 @@ it("names the amount and currency the server refunded", () => {
   ).toBe("Refund of USD 6.00 sent to the gateway");
 });
 
-it("says so when the capture was already refunded, or when a second admin must approve", () => {
+it("says so when the capture was already refunded", () => {
   expect(refundSentToast({ result: { captureStatus: "REFUNDED" } })).toBe(
     "This capture is already refunded",
   );
-  expect(refundSentToast({ status: "PROPOSED" })).toBe(PROPOSED_TOAST);
 });

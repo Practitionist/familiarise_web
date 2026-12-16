@@ -44,6 +44,8 @@ jest.mock("../../lib/stream-client", () => ({
 }));
 
 import { ensureCallTypeGrants } from "../../scripts/stream/ensure-call-type-grants";
+import { intendedDefaultCallTypeGrants } from "../../lib/stream/control-plane-contract";
+import { liveDefaultCallType } from "../fixtures/stream-live-grants";
 
 /** The live `default` grants, trimmed to the permissions this script touches. */
 const LIVE_GRANTS = (): Record<string, string[]> => ({
@@ -92,8 +94,8 @@ const EXPECTED_GRANTS_AFTER = (): Record<string, string[]> => ({
   call_member: ["join-call", "send-audio"],
   global_admin: ["read-call"],
   global_read_only: ["read-call"],
-  guest: ["send-audio"],
-  user: ["send-audio"],
+  guest: [],
+  user: [],
 });
 
 const LIVE_SETTINGS = { recording: { mode: "available", quality: "720p" } };
@@ -356,6 +358,7 @@ describe("ensure-call-type-grants", () => {
     expect(path).toContain("stream-call-type-default-preimage.json");
     expect(JSON.parse(payload)).toEqual({
       callType: "default",
+      grants: LIVE_GRANTS(),
       settings: LIVE_SETTINGS,
       notification_settings: LIVE_NOTIFICATIONS,
     });
@@ -382,7 +385,6 @@ describe("ensure-call-type-grants", () => {
     });
 
     expect(code).toBe(0);
-    expect(mockWriteFileSync).not.toHaveBeenCalled();
   });
 
   /**
@@ -578,6 +580,29 @@ describe("ensure-call-type-grants", () => {
     expect(code).toBe(1);
   });
 
+  it("fails the run if Stream reads back a structural grant this run removed", async () => {
+    const live = LIVE_GRANTS();
+    live.call_member = [...live.call_member, "update-call-settings-owner"];
+    live.user = [...(live.user ?? []), "update-call-owner"];
+    const written = intendedDefaultCallTypeGrants(live);
+    mockGetCallType
+      .mockResolvedValueOnce(mockCallType(live))
+      .mockResolvedValueOnce(
+        mockCallType({
+          ...written,
+          user: [...(written.user ?? []), "update-call-owner"],
+        }),
+      );
+
+    const code = await ensureCallTypeGrants({
+      apply: true,
+      restore: false,
+      deployConfirmed: true,
+    });
+
+    expect(code).toBe(1);
+  });
+
   it("fails the run if Stream reads back end-call still on call_member", async () => {
     // The mirror of the join-call assertion. A silently-ignored revocation would
     // leave every attendee able to end a paid consultation while this script
@@ -649,6 +674,101 @@ describe("ensure-call-type-grants", () => {
     expect(applied().call_member).toContain("join-call");
     // A sealed room stays sealed at Stream; reopening rotates the call id.
     expect(applied().call_member).not.toContain("join-ended-call");
-    expect(applied().call_member).toContain("update-call-permissions");
+    // Stage and permission changes run in the stage route as admin.
+    expect(applied().call_member).not.toContain("update-call-permissions");
+  });
+
+  it("takes every creator-scoped update and member grant off user and call_member, keeping mute and pin", async () => {
+    const creatorScoped = [
+      "update-call-owner",
+      "update-call-settings-owner",
+      "update-call-permissions-owner",
+      "update-call-member-owner",
+      "remove-call-member-owner",
+      "mute-users-owner",
+      "pin-call-track-owner",
+    ];
+    stored = {
+      ...LIVE_GRANTS(),
+      user: [...LIVE_GRANTS().user, ...creatorScoped],
+      call_member: [...LIVE_GRANTS().call_member, ...creatorScoped],
+    };
+
+    const code = await ensureCallTypeGrants({
+      apply: true,
+      restore: false,
+      deployConfirmed: true,
+    });
+
+    expect(code).toBe(0);
+    expect(applied().user).toEqual([]);
+    expect(
+      applied().call_member.filter((p) =>
+        /^(update-call|remove-call-member)/.test(p),
+      ),
+    ).toEqual([]);
+    expect(applied().call_member).toEqual(
+      expect.arrayContaining(["mute-users-owner", "pin-call-track-owner"]),
+    );
+  });
+
+  it("takes read-call and transcripts off a user or guest who is not a member", async () => {
+    stored = liveDefaultCallType();
+    expect(
+      await ensureCallTypeGrants({
+        apply: true,
+        restore: false,
+        deployConfirmed: true,
+      }),
+    ).toBe(0);
+    expect(applied().user).toEqual([]);
+    expect(applied().guest).toEqual([]);
+  });
+
+  describe("the read-back must equal the whole grant map written", () => {
+    const run = (restore = false) =>
+      ensureCallTypeGrants({ apply: true, restore, deployConfirmed: true });
+    /** The first read is the live map; the second is what Stream reads back after the write. */
+    function readBack(
+      live: Record<string, string[]>,
+      after: (written: Record<string, string[]>) => Record<string, string[]>,
+      settings: unknown = LIVE_SETTINGS,
+    ) {
+      mockGetCallType
+        .mockResolvedValueOnce(mockCallType(live))
+        .mockImplementationOnce(async () => ({
+          ...mockCallType(after(applied())),
+          settings,
+        }));
+    }
+
+    it("fails when Stream dropped a grant the run kept", async () => {
+      readBack(LIVE_GRANTS(), (w) => ({ ...w, call_member: ["join-call"] }));
+      expect(await run()).toBe(1);
+    });
+
+    it("fails on an extra grant for a role missing from the pre-write map", async () => {
+      const live = LIVE_GRANTS();
+      delete live.guest;
+      readBack(live, (w) => ({ ...w, guest: ["read-call"] }));
+      expect(await run()).toBe(1);
+    });
+
+    it("fails a partial restore", async () => {
+      stored = EXPECTED_GRANTS_AFTER();
+      readBack(EXPECTED_GRANTS_AFTER(), (w) => ({ ...w, user: [] }));
+      expect(await run(true)).toBe(1);
+    });
+
+    it("a grant failure still runs the settings check, after saving the snapshot", async () => {
+      const errors = jest.spyOn(console, "error").mockImplementation(() => {});
+      readBack(LIVE_GRANTS(), () => LIVE_GRANTS(), {});
+      expect(await run()).toBe(1);
+      const logged = errors.mock.calls.flat().join(" ");
+      expect(logged).toContain("grants differ");
+      expect(logged).toContain("CHANGED configuration");
+      expect(mockWriteFileSync).toHaveBeenCalledTimes(1);
+      errors.mockRestore();
+    });
   });
 });

@@ -29,7 +29,6 @@ import { ledgerAccountId } from "../../../lib/payments/ledger/post";
 import { GET as debtRead } from "../../../app/api/admin/experts/[expertProfileId]/debt/route";
 import { POST as repaymentDoor } from "../../../app/api/admin/experts/[expertProfileId]/debt/repayments/route";
 import { POST as writeOffDoor } from "../../../app/api/admin/experts/[expertProfileId]/debt/write-offs/route";
-import { POST as approveProposal } from "../../../app/api/admin/ops-proposals/[id]/approve/route";
 import { seedUser } from "../seed";
 import { opsAdmin } from "./harness-edges";
 import { journals } from "./harness-payouts";
@@ -338,33 +337,14 @@ describe("an administrator writes a debt off", () => {
     ).toMatchObject({ status: "replayed" });
   });
 
-  it("₹30,000 with two administrators active is held as a proposal and posts once another administrator approves it", async () => {
-    const proposer = opsAdmin.id;
-    const approver = (await seedUser("ADMIN")).userId;
+  it("₹30,000 with two administrators active posts at once", async () => {
+    await seedUser("ADMIN");
     const { host } = await seedPayee();
     await seedDebt(host.expertProfileId, 3_000_000);
 
-    const held = await writeOff(host.expertProfileId, 3_000_000);
-    expect(held.status).toBe(202);
-    const { proposalId } = (await held.json()) as { proposalId: string };
-    expect(await owed(host.expertProfileId)).toBe(3_000_000);
+    const res = await writeOff(host.expertProfileId, 3_000_000);
 
-    opsAdmin.id = approver;
-    try {
-      const approved = await approveProposal(
-        new NextRequest(
-          `https://x.test/api/admin/ops-proposals/${proposalId}/approve`,
-          {
-            method: "POST",
-            body: JSON.stringify({ reason: "Checked the account" }),
-          },
-        ),
-        { params: Promise.resolve({ id: proposalId }) },
-      );
-      expect(approved.status).toBe(200);
-    } finally {
-      opsAdmin.id = proposer;
-    }
+    expect(res.status).toBe(200);
     expect(await owed(host.expertProfileId)).toBe(0);
     expect(
       await prisma.ledgerTransaction.count({

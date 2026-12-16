@@ -72,7 +72,7 @@ export interface PendingOverageNotification {
 }
 
 /** GST on a CHARGE_ORG surcharge: the org is the payer, so its own place of supply decides. */
-export async function orgSurchargeTaxPaise(
+async function orgSurchargeTaxPaise(
   tx: Pick<Tx, "organization">,
   organizationId: string | null,
   surchargePaise: number,

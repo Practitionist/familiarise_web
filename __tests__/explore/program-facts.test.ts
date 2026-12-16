@@ -35,10 +35,10 @@ describe("programFacts", () => {
     });
   });
 
-  it("describes a class by sessions and months, and lists what it includes", () => {
+  it("describes a class by sessions and months, and lists what it includes (a stored certificate flag is not shown)", () => {
     expect(programFacts(klass(), NOW)).toEqual({
       facts: ["12 sessions over 3 months", "Beginner", "Hindi"],
-      includes: ["Recording included", "Certificate"],
+      includes: ["Recording included"],
     });
   });
 

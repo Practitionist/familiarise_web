@@ -217,14 +217,6 @@ export function parseExpertDebtParams(params: unknown): string {
   return parsed.data.expertProfileId;
 }
 
-/** The ops log target of a debt door: the expert the route names. */
-export function opsExpertDebtTarget(params: Record<string, string>): {
-  kind: string;
-  id: string;
-} {
-  return { kind: "ExpertProfile", id: params.expertProfileId };
-}
-
 /**
  * Runs one debt posting for an administrator's door: the expert the route names must exist, a refusal is
  * the door's answer, and the ops log row carries what was owed before and after.
