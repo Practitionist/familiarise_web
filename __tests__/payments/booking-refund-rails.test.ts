@@ -363,7 +363,7 @@ describe("refundBookingPayment", () => {
     // The member was not charged: the receipt says the organisation's balance got it back.
     expect(mockStageRefundProcessedEmail).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ userId: "payer-1", rail: "INTERNAL" }),
+      expect.objectContaining({ paymentId: PAYMENT_ID, rail: "INTERNAL" }),
       null,
     );
   });

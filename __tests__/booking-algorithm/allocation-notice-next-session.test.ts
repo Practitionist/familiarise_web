@@ -39,6 +39,8 @@ type OccurrenceWhere = {
 };
 
 const tx = {
+  // Earlier rows exist: these runs are top-ups, never a first placement.
+  appointmentOccurrence: { count: async () => 1 },
   mentorship: {
     findUnique: async (args: {
       select: {

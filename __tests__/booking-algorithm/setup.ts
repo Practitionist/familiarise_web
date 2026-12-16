@@ -36,6 +36,13 @@ jest.mock("../../lib/novu", () => ({
 // #1697 item 5 — the allocator attempts its staged notices through
 // `scheduleAfter`, whose `next/server` import needs a Request global the jsdom
 // suites lack. The fallback shape is the same floating promise it degrades to.
+// The allocator flushes its staged bells and emails after commit; the real
+// flush loads the Novu SDK, which needs a Request global the jsdom suites lack.
+jest.mock("../../lib/novu/stage-then-attempt", () => ({
+  __esModule: true,
+  flushNotificationsAfter: jest.fn(async () => undefined),
+}));
+
 jest.mock("../../lib/api/after-safe", () => ({
   __esModule: true,
   scheduleAfter: (task: () => Promise<unknown> | unknown) => {
