@@ -158,7 +158,8 @@ describe("a booking bell's link for the plan's team", () => {
     };
     const cohost = await team("CO_HOST", "PRESENTER", "ACCEPTED");
     const moderator = await team("MODERATOR", "CREW", "ACCEPTED");
-    const gone = await team("CO_HOST", "PRESENTER", "REMOVED");
+    // A webinar holds one presenter, so the departed member was crew.
+    const gone = await team("MODERATOR", "CREW", "REMOVED");
 
     const hosted = (expertProfileId: string) =>
       `/dashboard/consultant/${expertProfileId}/appointments/${appointmentId}`;
