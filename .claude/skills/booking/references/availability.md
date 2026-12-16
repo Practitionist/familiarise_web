@@ -57,7 +57,10 @@ drops it (`dropUnchangedPastWindows`). Until then no reader offers or counts it:
 - the completion score (`lib/profiles/profile-completion.ts`) and the Home
   checklist (`firstRunProfileSelect` in `lib/data/consultant-first-run.ts`)
   count only custom rows that have not ended, so a CUSTOM expert whose every
-  date has ended reads as having no availability.
+  date has ended reads as having no availability. The two differ on the mode:
+  the checklist counts the rows of the active mode only, while the completion
+  score adds weekly rows and live custom rows without reading `scheduleType`,
+  so a dormant weekly row still earns the score's availability credit.
 
 The availability digest is the exception, on purpose: it hashes every stored
 row, ended ones included, so the owner read and the save compare the same rows
@@ -65,10 +68,13 @@ and a row that ends in between cannot make the save look stale. The owner GET
 therefore reads every row, computes the digest, and only then drops the ended
 rows from its body. Do not filter that read or the digest by the clock.
 
-**Row ids.** No booking stores an availability row id. A learner's pick carries
-the id of the row it was cut from only as a request parameter
+**Row ids.** No booking references an availability row. A learner's pick carries
+the id of the row it was cut from as a request parameter
 (`availabilityWindowWeeklyId` or `availabilityWindowCustomId`) to checkout and
-to the request door, and the Availability save gives every row a new id. Both
+to the request door, and the Availability save gives every row a new id. The
+request door also writes the submitted id into the request's `requestNotes`
+text; that text is not a foreign key, is never looked up, and can name a row a
+later save replaced. Both
 doors therefore judge the picked time against the union of published rows
 (section 3) and treat an id that no longer exists as normal: checkout reads a
 named row only to check whose it is and carries on without it, and the request
