@@ -8,6 +8,8 @@ export function quietBookingModels() {
     consultation: { updateMany: none(), count: jest.fn(async () => 0) },
     mentorship: { count: jest.fn(async () => 0) },
     appointment: { count: jest.fn(async () => 0) },
+    // An ended collaboration marks the plan's chats in the scrub's transaction.
+    chatChannelDirtyMark: { createMany: jest.fn() },
   };
 }
 
