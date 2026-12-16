@@ -33,10 +33,7 @@ import {
   publicRequester,
 } from "@/lib/booking/list-selects";
 import { applyRateLimit, eventMutationLimiter } from "@/lib/rate-limit";
-import {
-  refundRejectedRequest,
-  stampRejectionRefundOwed,
-} from "@/lib/booking/rejection-refund";
+import { refundRejectedRequest } from "@/lib/booking/rejection-refund";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import { platformCancelDoorRefusal } from "@/lib/booking/platform-cancel";
 import {
@@ -55,8 +52,9 @@ import { stageSubscriptionLifecycleEmail } from "@/lib/email/senders/booking";
 import { notifySubscriptionStarted } from "@/lib/novu";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import {
+  NO_DECLINE,
   prepareDeclineNotice,
-  stageDeclineNotice,
+  stageDeclineTx,
 } from "@/lib/booking/decline-notice";
 import { goHref } from "@/lib/dashboard/go";
 import { PatchSubscriptionStatusSchema } from "@/schemas/subscriptions";
@@ -405,25 +403,16 @@ export async function PATCH(
                     session.user.id,
                   )
                 : null;
-            // The refund a paid rejection owes commits with the rejection.
-            const rejectionPlan =
+            // The refund a paid rejection owes and the buyer's notice commit with the rejection.
+            const { rejectionPlan, declineNotice } =
               status === AppointmentStatus.REJECTED
-                ? await stampRejectionRefundOwed(tx, {
+                ? await stageDeclineTx(tx, {
                     kind: "subscription",
                     requestId: subscriptionId,
                     actor,
-                  })
-                : null;
-            const declineNotice =
-              status === AppointmentStatus.REJECTED
-                ? await stageDeclineNotice(tx, {
-                    kind: "subscription",
-                    requestId: subscriptionId,
-                    actor,
-                    plan: rejectionPlan,
                     prepared: preparedDecline,
                   })
-                : null;
+                : NO_DECLINE;
             const subscription = await tx.mentorship.findUniqueOrThrow({
               where: { id: subscriptionId },
               include: {

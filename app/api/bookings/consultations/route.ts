@@ -27,14 +27,12 @@ import {
   validateListRequestStatusPatch,
 } from "@/lib/booking/request-route-guards";
 import {
+  NO_DECLINE,
   prepareDeclineNotice,
-  stageDeclineNotice,
+  stageDeclineTx,
 } from "@/lib/booking/decline-notice";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
-import {
-  refundRejectedRequest,
-  stampRejectionRefundOwed,
-} from "@/lib/booking/rejection-refund";
+import { refundRejectedRequest } from "@/lib/booking/rejection-refund";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import { platformCancelDoorRefusal } from "@/lib/booking/platform-cancel";
 import { bookingListOrgFilter } from "@/lib/api/scope/caller-scope";
@@ -273,25 +271,16 @@ export async function PATCH(request: NextRequest) {
           to: status,
           data: { pendingPaymentUrl: null },
         });
-        // The refund a paid rejection owes commits with the rejection.
-        const rejectionPlan =
+        // The refund a paid rejection owes and the buyer's notice commit with the rejection.
+        const { rejectionPlan, declineNotice } =
           status === AppointmentStatus.REJECTED
-            ? await stampRejectionRefundOwed(tx, {
+            ? await stageDeclineTx(tx, {
                 kind: "consultation",
                 requestId: id,
                 actor,
-              })
-            : null;
-        const declineNotice =
-          status === AppointmentStatus.REJECTED
-            ? await stageDeclineNotice(tx, {
-                kind: "consultation",
-                requestId: id,
-                actor,
-                plan: rejectionPlan,
                 prepared: preparedDecline,
               })
-            : null;
+            : NO_DECLINE;
         return {
           rejectionPlan,
           declineNotice,

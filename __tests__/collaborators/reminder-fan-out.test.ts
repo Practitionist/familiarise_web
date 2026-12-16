@@ -103,6 +103,31 @@ const stagedEmails = (
   prisma as unknown as { emailOutbox: { findMany: jest.Mock } }
 ).emailOutbox;
 
+/** The cohort read as Postgres answers it: window bounds, staged `NOT` pairs (id and start second), `take`. */
+function serveCohort<T extends { id: string; startsAt: Date }>(sessions: T[]) {
+  return async (...args: unknown[]): Promise<T[]> => {
+    const { where, take } = args[0] as {
+      where: {
+        NOT?: Array<{ id: string; startsAt: { gte: Date; lt: Date } }>;
+        startsAt: { gte: Date; lte: Date };
+      };
+      take: number;
+    };
+    const staged = (s: T) =>
+      (where.NOT ?? []).some(
+        (n) =>
+          n.id === s.id &&
+          s.startsAt >= n.startsAt.gte &&
+          s.startsAt < n.startsAt.lt,
+      );
+    return sessions
+      .filter((s) => s.startsAt >= where.startsAt.gte)
+      .filter((s) => s.startsAt <= where.startsAt.lte)
+      .filter((s) => !staged(s))
+      .slice(0, take);
+  };
+}
+
 beforeEach(() => {
   // `clearMocks` clears call RECORDS, not implementations, so a resolved value
   // set inside one case is inherited by the next case in this file. The empty
@@ -165,27 +190,7 @@ it("skips staged sessions in the cohort read, so a full window still reaches its
     appointment: { ...template.appointment, id: `appt-${i}` },
   }));
   const original = slotFindMany.getMockImplementation();
-  slotFindMany.mockImplementation(async (...args: unknown[]) => {
-    const { where, take } = args[0] as {
-      where: {
-        NOT?: Array<{ id: string; startsAt: { gte: Date; lt: Date } }>;
-        startsAt: { gte: Date; lte: Date };
-      };
-      take: number;
-    };
-    const staged = (s: { id: string; startsAt: Date }) =>
-      (where.NOT ?? []).some(
-        (n) =>
-          n.id === s.id &&
-          s.startsAt >= n.startsAt.gte &&
-          s.startsAt < n.startsAt.lt,
-      );
-    return window
-      .filter((s) => s.startsAt >= where.startsAt.gte)
-      .filter((s) => s.startsAt <= where.startsAt.lte)
-      .filter((s) => !staged(s))
-      .slice(0, take);
-  });
+  slotFindMany.mockImplementation(serveCohort(window));
   stagedEmails.findMany.mockResolvedValue(
     window.slice(0, 25).map((s) => ({
       entityRef: appointmentReminderEntityRef(s.id, s.startsAt, "1h"),
@@ -270,27 +275,33 @@ describe("a moved session", () => {
           .map((entityRef) => ({ entityRef })),
     );
   }
+  let original: ReturnType<typeof slotFindMany.getMockImplementation>;
+  let template: Awaited<ReturnType<typeof slotFindMany>>[number];
+  /** One sweep with the session at `startsAt`, served through the cohort filter. */
   async function runAt(startsAt: Date) {
-    const [template] = await slotFindMany();
-    slotFindMany.mockResolvedValueOnce([{ ...template, startsAt }]);
-    slotFindMany.mockResolvedValueOnce([{ ...template, startsAt }]);
-    slotFindMany.mockResolvedValueOnce([{ ...template, startsAt }]);
+    slotFindMany.mockImplementation(serveCohort([{ ...template, startsAt }]));
     await sendAppointmentReminders();
   }
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    [template] = await slotFindMany();
+    original = slotFindMany.getMockImplementation();
     mockStagedRefs.length = 0;
     readStagedRefs();
   });
+  afterEach(() => {
+    slotFindMany.mockImplementation(original);
+  });
 
   it("reminds the attendee, the host and the co-host again for the new time", async () => {
+    // Both times sit in the 1h window only, so each run rings once.
     await runAt(new Date(Date.now() + 50 * 60_000));
-    expect(bell).toHaveBeenCalledTimes(3);
+    expect(bell).toHaveBeenCalledTimes(1);
     bell.mockClear();
 
     await runAt(new Date(Date.now() + 70 * 60_000));
 
-    expect(bell).toHaveBeenCalledTimes(3);
+    expect(bell).toHaveBeenCalledTimes(1);
     expect(bell.mock.calls[0][0]).toEqual(
       expect.arrayContaining(["u-attendee", "u-host", "u-cohost"]),
     );

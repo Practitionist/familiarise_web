@@ -49,13 +49,11 @@ import {
   publicRequester,
 } from "@/lib/booking/list-selects";
 import { applyRateLimit, eventMutationLimiter } from "@/lib/rate-limit";
+import { refundRejectedRequest } from "@/lib/booking/rejection-refund";
 import {
-  refundRejectedRequest,
-  stampRejectionRefundOwed,
-} from "@/lib/booking/rejection-refund";
-import {
+  NO_DECLINE,
   prepareDeclineNotice,
-  stageDeclineNotice,
+  stageDeclineTx,
 } from "@/lib/booking/decline-notice";
 import {
   prepareApprovedRequestNotice,
@@ -577,25 +575,16 @@ export async function PATCH(
                     session.user.id,
                   )
                 : null;
-            // The refund a paid rejection owes commits with the rejection.
-            const rejectionPlan =
+            // The refund a paid rejection owes and the buyer's notice commit with the rejection.
+            const { rejectionPlan, declineNotice } =
               status === AppointmentStatus.REJECTED
-                ? await stampRejectionRefundOwed(tx, {
+                ? await stageDeclineTx(tx, {
                     kind: "consultation",
                     requestId: consultationId,
                     actor,
-                  })
-                : null;
-            const declineNotice =
-              status === AppointmentStatus.REJECTED
-                ? await stageDeclineNotice(tx, {
-                    kind: "consultation",
-                    requestId: consultationId,
-                    actor,
-                    plan: rejectionPlan,
                     prepared: preparedDecline,
                   })
-                : null;
+                : NO_DECLINE;
             const consultation = await tx.consultation.findUniqueOrThrow({
               where: { id: consultationId },
               include: {

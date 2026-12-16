@@ -23,7 +23,11 @@ import {
   isPriceFreePayment,
 } from "@/lib/payments/funding-rail";
 import { reportSentryError } from "@/lib/observability/report";
-import { declinedFunding, type RejectionRefundPlan } from "./rejection-refund";
+import {
+  declinedFunding,
+  stampRejectionRefundOwed,
+  type RejectionRefundPlan,
+} from "./rejection-refund";
 
 type RequestKind = "consultation" | "subscription";
 type Decliner = "EXPERT" | "PLATFORM" | "LEARNER";
@@ -190,7 +194,7 @@ export const requestDeclinedKey = (requestId: string) =>
  * Stages the buyer's bell and email on the reject commit's transaction. The money line follows
  * the commit's own refund plan; the refund's receipt, not this notice, quotes an amount.
  */
-export async function stageDeclineNotice(
+async function stageDeclineNotice(
   tx: Tx,
   args: {
     kind: RequestKind;
@@ -234,4 +238,33 @@ export async function stageDeclineNotice(
     bells: bells.map((bell) => bell.staged),
     emails: [{ rows: emails, emailType: "APPOINTMENT_CANCELLED" }],
   };
+}
+
+/** A commit that is not a decline: no refund owed, no notice staged. */
+export const NO_DECLINE = { rejectionPlan: null, declineNotice: null } as const;
+
+/** Every decline door's commit: stamps the refund owed, then stages the buyer's notice from that plan. */
+export async function stageDeclineTx(
+  tx: Tx,
+  args: {
+    kind: RequestKind;
+    requestId: string;
+    actor: Decliner;
+    prepared: PreparedDeclineNotice | null;
+  },
+): Promise<{
+  rejectionPlan: RejectionRefundPlan | null;
+  declineNotice: StagedNotificationBundle;
+}> {
+  const { kind, requestId, actor } = args;
+  const rejectionPlan = await stampRejectionRefundOwed(tx, {
+    kind,
+    requestId,
+    actor,
+  });
+  const declineNotice = await stageDeclineNotice(tx, {
+    ...args,
+    plan: rejectionPlan,
+  });
+  return { rejectionPlan, declineNotice };
 }

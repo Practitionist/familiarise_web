@@ -15,6 +15,7 @@ import {
   type SeededConsultee,
   type SeededHost,
 } from "./harness";
+import { sessionUser } from "./harness-edges";
 
 jest.mock("../../../lib/novu/client", () => ({
   __esModule: true,
@@ -36,12 +37,9 @@ jest.mock("../../../lib/email/render", () => {
     },
   };
 });
-const sessionUser = { current: null as null | Record<string, unknown> };
-jest.mock("../../../lib/auth-helpers", () => ({
-  ...jest.requireActual("../../../lib/auth-helpers"),
-  requireApiAuth: async () => ({ session: { user: sessionUser.current } }),
-  isPrivileged: () => false,
-}));
+jest.mock("../../../lib/auth-helpers", () =>
+  jest.requireActual("./harness-edges").authHelpersMock(),
+);
 jest.mock("../../../lib/rate-limit", () =>
   jest.requireActual("./harness-edges").rateLimitMock(),
 );
