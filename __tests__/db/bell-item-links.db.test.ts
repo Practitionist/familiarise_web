@@ -21,7 +21,9 @@ import {
   seedHost,
   seedOneToOne,
 } from "./booking/harness";
-import { seedWebinar } from "./booking/harness-seats";
+import { seedHeldSeat, seedWebinar } from "./booking/harness-seats";
+import { getEventAttendeeIds } from "../../lib/stream/recording-utils";
+import { loadRecordingView } from "../../lib/stream/recording-slots";
 
 /** The viewer as the session gives it, through the session's own reader. */
 async function viewerOf(userId: string): Promise<GoViewer> {
@@ -40,8 +42,12 @@ async function viewerOf(userId: string): Promise<GoViewer> {
 }
 
 /** Where the bell's link sends `userId`, by the go page's read. */
-async function landing(userId: string, appointmentId: string) {
-  const { payload } = toWire("appointment-booked", {
+async function landing(
+  userId: string,
+  appointmentId: string,
+  event: "appointment-booked" | "recording-available" = "appointment-booked",
+) {
+  const { payload } = toWire(event, {
     appointmentId,
     organizationId: null,
     scope: "personal",
@@ -180,5 +186,87 @@ describe("a booking bell's link for the plan's team", () => {
     expect(await landing(gone.userId, appointmentId)).toBe(
       hosted(gone.expertProfileId),
     );
+  });
+});
+
+describe("a recording-ready bell on an organisation-hosted webinar", () => {
+  it("opens, for every recipient, a recordings page that admits them", async () => {
+    const webinar = await seedWebinar();
+    const { appointmentId, planId } = webinar;
+    const org = await seedOrg();
+    await prisma.appointment.update({
+      where: { id: appointmentId },
+      data: { organizationId: org.id },
+    });
+    const paid = { status: "SUCCEEDED" as const, expiresAt: null };
+    const individual = (await seedHeldSeat(webinar, paid)).buyer;
+    const member = (await seedHeldSeat(webinar, paid)).buyer;
+    const { id: learnerProfileId } =
+      await prisma.learnerProfile.findUniqueOrThrow({
+        where: { userId: member.userId },
+        select: { id: true },
+      });
+    await prisma.orgMembership.create({
+      data: {
+        userId: member.userId,
+        organizationId: org.id,
+        role: "MEMBER",
+        persona: "LEARNER",
+        learnerProfileId,
+      },
+    });
+    await prisma.appointmentParticipant.updateMany({
+      where: { appointmentId, userId: member.userId },
+      data: { organizationId: org.id },
+    });
+    const owner = await seedUser("USER", "owner");
+    await prisma.orgMembership.create({
+      data: { userId: owner.userId, organizationId: org.id, role: "OWNER" },
+    });
+    const cohost = await seedHost();
+    const { id: collaboratorId } = await prisma.collaborator.create({
+      data: {
+        expertProfileId: cohost.expertProfileId,
+        collaboratorType: "WEBINAR",
+        webinarPlanId: planId,
+        role: "CO_HOST",
+        tier: "PRESENTER",
+        revenueShareBps: 1000,
+      },
+    });
+    await prisma.collaborator.update({
+      where: { id: collaboratorId },
+      data: { status: "ACCEPTED" },
+    });
+
+    const recipients = await getEventAttendeeIds({
+      id: appointmentId,
+      webinar: { id: webinar.webinarId },
+    });
+    // The seat holders and the host's own row; never the team or a seatless member.
+    expect(recipients.toSorted()).toEqual(
+      [webinar.host.userId, individual.userId, member.userId].toSorted(),
+    );
+
+    const recordings = `/appointments/${appointmentId}/recordings`;
+    const expected = new Map([
+      [webinar.host.userId, ["consultant", "host"]],
+      [individual.userId, ["consultee", "learner"]],
+      [member.userId, ["organization", "learner"]],
+    ]);
+    for (const userId of recipients) {
+      const [tree, role] = expected.get(userId) ?? [];
+      const href = await landing(userId, appointmentId, "recording-available");
+      expect(href).toMatch(
+        new RegExp(`^/dashboard/${tree}/[^/]+${recordings}$`),
+      );
+      // The recordings pages admit exactly the viewer this read names.
+      expect(await loadRecordingView(appointmentId, userId)).toMatchObject({
+        viewerRole: role,
+      });
+    }
+    expect(
+      await landing(member.userId, appointmentId, "recording-available"),
+    ).toBe(`/dashboard/organization/${org.id}${recordings}`);
   });
 });

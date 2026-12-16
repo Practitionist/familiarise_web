@@ -668,7 +668,8 @@ const novuRunsSchema = z.tuple([z.object({ runs: z.number() })]);
 /**
  * Novu bills one run per recipient of a trigger, and the relay sends one
  * event per recipient, so the month's runs are the recipients on SENT rows.
- * An estimate: a recipient accepted by an earlier generation has left its row.
+ * A lower bound: a recipient an earlier generation accepted has left its row,
+ * and Novu bills every environment's runs; its own meter decides.
  */
 async function novuRunsSection(db: Db, now: Date): Promise<SectionBody> {
   const monthStart = new Date(
@@ -684,7 +685,7 @@ async function novuRunsSection(db: Db, now: Date): Promise<SectionBody> {
   const [{ runs }] = novuRunsSchema.parse(rows);
   const pct = (runs / NOVU_MONTHLY_RUN_ALLOWANCE) * 100;
   const count = (n: number) => n.toLocaleString("en-IN");
-  const line = `Novu: ${count(runs)} runs this month (estimate from sent bells) of the plan's ${count(NOVU_MONTHLY_RUN_ALLOWANCE)} (${pct.toFixed(1)}%).`;
+  const line = `Novu: ${count(runs)} runs this month (lower-bound estimate from this environment's sent bells) of the plan's ${count(NOVU_MONTHLY_RUN_ALLOWANCE)} (${pct.toFixed(1)}%).`;
   return pct >= NOVU_WARN_PCT
     ? {
         items: [

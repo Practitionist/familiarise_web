@@ -911,15 +911,16 @@ export async function attemptTrigger(
     };
   };
 
+  const payload = novuPayloadSchema.safeParse(row.payload);
+  if (!payload.success) return deadLetter(INVALID_PAYLOAD, row.attempts);
+  // A bell past its moment is never sent, so its replay window no longer matters.
+  const expired = expiredBellReason(row.workflowId, payload.data, now);
+  if (expired) return deadLetter(expired, row.attempts);
   const pastReplayWindow = (at: Date | null | undefined) =>
     providerWindowRefusal(at ? new Date(at) : null, now) !== null;
   if (pastReplayWindow(row.firstAttemptAt)) {
     return deadLetter(PROVIDER_WINDOW_EXPIRED, row.attempts);
   }
-  const payload = novuPayloadSchema.safeParse(row.payload);
-  if (!payload.success) return deadLetter(INVALID_PAYLOAD, row.attempts);
-  const expired = expiredBellReason(row.workflowId, payload.data, now);
-  if (expired) return deadLetter(expired, row.attempts);
 
   let recipients = row.recipients;
   let anchor = row.firstAttemptAt ? new Date(row.firstAttemptAt) : null;

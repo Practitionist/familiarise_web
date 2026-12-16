@@ -328,14 +328,14 @@ describe("daily ops digest", () => {
     expect(query.sql).toContain("\"status\" = 'SENT'");
     expect(query.values).toContainEqual(new Date("2026-11-01T00:00:00Z"));
     expect(sentEmail().text).toContain(
-      "Novu: 1,234 runs this month (estimate from sent bells) of the plan's 30,000 (4.1%).",
+      "Novu: 1,234 runs this month (lower-bound estimate from this environment's sent bells) of the plan's 30,000 (4.1%).",
     );
 
     deliverMock.mockClear();
     novuRunsThisMonth = 24_000;
     expect((await run()).headline).toBe("0 new, 1 standing");
     expect(sentEmail().text).toContain(
-      "Novu: 24,000 runs this month (estimate from sent bells) of the plan's 30,000 (80.0%). Runs past the allowance are billed as overage",
+      "Novu: 24,000 runs this month (lower-bound estimate from this environment's sent bells) of the plan's 30,000 (80.0%). Runs past the allowance are billed as overage",
     );
   });
 

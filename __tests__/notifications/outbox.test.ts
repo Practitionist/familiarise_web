@@ -1231,6 +1231,22 @@ describe("time-bound bells", () => {
     expect(result).toMatchObject({ outcome: "SENT" });
   });
 
+  it("expires an overdue reminder before the replay-window guard would hold it for review", async () => {
+    const result = await attemptTrigger(
+      reminder(at(-HOUR), {
+        status: "RETRY",
+        attempts: 3,
+        firstAttemptAt: new Date(Date.now() - PROVIDER_REPLAY_WINDOW_MS - HOUR),
+      }),
+      { relay: true },
+    );
+    expect(result).toMatchObject({
+      success: true,
+      deadLetterReason: "expired:session_started",
+    });
+    expect(requests()).toHaveLength(0);
+  });
+
   it("discards a quota-stalled reminder that outlived its session on the next attempt", async () => {
     const result = await attemptTrigger(
       reminder(at(-HOUR), {

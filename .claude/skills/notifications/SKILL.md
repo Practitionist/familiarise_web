@@ -79,7 +79,7 @@ All three are registered once in `lib/cron/cleanup-registry.ts` and run under `w
 
 ## Quota math
 
-The plan, its monthly run allowance and its activity retention are stated once, in `.claude/skills/billing-guardrails/references/novu.md`; confirm them in the Novu dashboard. Plan as if Development **and** Production share the allowance; every bell recipient is one run. `MAX_BELL_AUDIENCE` (2,000) caps one announcement fan-out. The ops digest's "Novu runs" line counts the month's runs from `SENT` rows against `NOVU_MONTHLY_RUN_ALLOWANCE` (`lib/observability/ops-digest.ts`) and stands as an item from 80 percent. Keep Development testing small. The activity feed keeps days, not months, so `NotificationOutbox` is the audit trail.
+The plan, its monthly run allowance and its activity retention are stated once, in `.claude/skills/billing-guardrails/references/novu.md`; confirm them in the Novu dashboard. Development **and** Production share the allowance; every bell recipient is one run. `MAX_BELL_AUDIENCE` (2,000) caps one announcement fan-out. The ops digest's "Novu runs" line counts the month's runs from `SENT` rows against `NOVU_MONTHLY_RUN_ALLOWANCE` (`lib/observability/ops-digest.ts`) and stands as an item from 80 percent. Keep Development testing small. The activity feed keeps days, not months, so `NotificationOutbox` is the audit trail.
 
 ## Announcements and quiet hours
 
