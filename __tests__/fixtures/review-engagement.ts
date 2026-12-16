@@ -1,7 +1,7 @@
 /** A settled payment with nothing returned, in the shape the review engagement selects read. */
-export function engagementPayment(
+export function engagementPayment<Paise extends number | bigint>(
   appointmentId: string,
-  amountPaise: number | bigint,
+  amountPaise: Paise,
 ) {
   return {
     appointmentId,
