@@ -312,8 +312,7 @@ describe("consent at send time", () => {
     ]);
   });
 
-  it("holds a recipient outside the pre-launch allowlist and sends the rest", async () => {
-    process.env.EMAIL_DELIVERY_MODE = "allowlist";
+  it("holds a recipient outside the pre-launch allowlist at send time and sends the rest", async () => {
     const tag = randomUUID();
     const [outside, own] = await Promise.all([
       subscribed(tag),
@@ -321,6 +320,7 @@ describe("consent at send time", () => {
     ]);
     const campaignId = await queued(tag, { mode: "all" });
 
+    process.env.EMAIL_DELIVERY_MODE = "allowlist";
     await runCampaignTick();
 
     expect(sendsTo(outside.email)).toHaveLength(0);
