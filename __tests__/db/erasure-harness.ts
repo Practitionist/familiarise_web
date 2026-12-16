@@ -1,6 +1,7 @@
 /** Seeds and concurrent transactions for the erasure suites. */
 import { randomUUID } from "node:crypto";
 import prisma, { type Db, type Tx } from "../../lib/prisma";
+import { newId } from "../../lib/ids/new-id";
 import type { Subject } from "../fixtures/erasure-inventory";
 
 /** A person with both profiles and one of each thing they own that other rows hang off, and nothing that must stay. */
@@ -40,8 +41,8 @@ export async function seedSubject(tx: Tx): Promise<Subject> {
     product: product.id,
     report: randomUUID(),
     booking: randomUUID(),
-    review: randomUUID(),
-    productReview: randomUUID(),
+    review: newId(),
+    productReview: newId(),
     stranger: randomUUID(),
     classPlan: randomUUID(),
   };

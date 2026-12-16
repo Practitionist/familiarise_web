@@ -7,6 +7,7 @@
 import { randomUUID } from "node:crypto";
 import "../fixtures/erasure-vendors-succeed";
 import prisma, { type Tx } from "../../lib/prisma";
+import { newId } from "../../lib/ids/new-id";
 import {
   publicReviewSelect,
   sanitisePublicReview,
@@ -55,7 +56,7 @@ async function review(
   expertProfileId: string,
   track: "ONE_TO_ONE" | "GROUP",
 ) {
-  const id = randomUUID();
+  const id = newId();
   await relaxedInsert(tx, "ExpertReview", {
     id,
     learnerProfileId,
@@ -319,6 +320,10 @@ it("keeps delivery events' type, ids, time and bounce class, and no address", ()
     subject: expect.stringMatching(/^\[redacted/),
     htmlBody: expect.stringMatching(/^\[redacted/),
   });
+  // Nothing of the message stays either: no subject, sender or bounce message.
+  expect(JSON.stringify(outcome.bounced.payload)).not.toMatch(
+    /Asha|familiarise\.test|db-tier/,
+  );
   expect(outcome.untouched).toEqual({ recipient: outcome.other });
 });
 
