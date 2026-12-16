@@ -14,6 +14,8 @@ export interface TrialCancelNotice {
   trialId: string;
   /** Everyone told: the trial's parties except the one who cancelled. */
   userIds: string[];
+  /** The trial's learner, for whom the notice is service mail. */
+  learnerUserId: string;
   required: RequiredOverride | undefined;
   consultantName: string;
   consulteeName: string;
@@ -25,6 +27,7 @@ function emailArgs(n: TrialCancelNotice): TrialLifecycleEmailArgs {
   return {
     trialId: n.trialId,
     userIds: n.userIds,
+    attendeeUserIds: [n.learnerUserId],
     kind: "TRIAL_CANCELLED",
     requiredFor: n.required?.recipients,
     planTitle: n.planTitle,

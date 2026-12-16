@@ -118,7 +118,16 @@ export const SERVICE_EMAIL_LABEL = {
   PAYMENT_LINK: "payment links",
   PAYMENT_SUCCESS: "receipts",
   REFUND_PROCESSED: "refunds",
+  REFUND_FAILED: "refunds",
   APPOINTMENT_CANCELLED: "cancellations",
+  TRIAL_SESSION_SCHEDULED: "trial updates",
+  TRIAL_CANCELLED: "trial updates",
+  TRIAL_COMPLETED: "trial updates",
+  SUBSCRIPTION_STARTED: "subscription updates",
+  SUBSCRIPTION_RENEWED: "subscription updates",
+  CLASS_SESSION_EXIT_AVAILABLE: "session updates",
+  CLASS_SESSION_MISSED_RECORDING: "session updates",
+  CLASS_SESSION_COMPLETED: "session updates",
   APPOINTMENT_REMINDER: "the day-before reminder",
 } as const;
 
@@ -132,9 +141,9 @@ export function joinWithAnd(items: readonly string[]): string {
 }
 
 /** The service set in one phrase, for Settings and the unsubscribe page. */
-export const SERVICE_EMAILS_PHRASE = joinWithAnd(
-  Object.values(SERVICE_EMAIL_LABEL),
-);
+export const SERVICE_EMAILS_PHRASE = joinWithAnd([
+  ...new Set(Object.values(SERVICE_EMAIL_LABEL)),
+]);
 
 /** The recipients a service email is required for: its owners, plus any other required-notice recipients. */
 export function serviceMailRequiredFor(

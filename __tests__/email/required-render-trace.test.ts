@@ -76,6 +76,7 @@ it.each([
       stageTrialLifecycleEmail({
         trialId: "t-1",
         userIds: ["u-1"],
+        attendeeUserIds: [],
         requiredFor: ["u-1"],
         kind: "TRIAL_CANCELLED",
         planTitle: "Plan",

@@ -179,6 +179,7 @@ async function stageLearnerNotice(
     const rows = await stageTrialLifecycleEmail(tx, {
       trialId: sale.id,
       userIds: [sale.learnerUserId],
+      attendeeUserIds: [sale.learnerUserId],
       kind: "TRIAL_CANCELLED",
       planTitle: sale.planTitle,
       consultantName: sale.expertName,

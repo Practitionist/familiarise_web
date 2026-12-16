@@ -37,6 +37,8 @@ import {
 } from "@/lib/email/unsubscribe";
 import { GET, POST } from "@/app/api/notifications/unsubscribe/route";
 import * as resubscribe from "@/app/api/notifications/resubscribe/route";
+import { renderToStaticMarkup } from "react-dom/server";
+import EmailUnsubscribePage from "@/app/(pages)/email/unsubscribe/page";
 
 const USER = "user_abc";
 const LINK = buildEmailUnsubscribeUrl(USER, "PAYMENTS");
@@ -164,5 +166,29 @@ describe("resubscribe", () => {
 
   it("has no GET, so a prefetch can never flip it", () => {
     expect(resubscribe).not.toHaveProperty("GET");
+  });
+});
+
+describe("the unsubscribe page says the category's in-app alerts stop too", () => {
+  const page = async (state: Record<string, string>) => {
+    const link = new URL(buildEmailUnsubscribeUrl(USER, "SUPPORT"));
+    const params = { ...Object.fromEntries(link.searchParams), ...state };
+    return renderToStaticMarkup(
+      await EmailUnsubscribePage({ searchParams: Promise.resolve(params) }),
+    );
+  };
+
+  it("before the confirm button", async () => {
+    expect(await page({})).toContain(
+      "Turning “Support Cases” off stops its in-app alerts too, not only its emails.",
+    );
+  });
+
+  it("on the done page, next to the undo", async () => {
+    const html = await page({ done: "1" });
+    expect(html).toContain(
+      "In-app alerts for “Support Cases” are off too. Turning it back on restores both.",
+    );
+    expect(html).toContain("/api/notifications/resubscribe?");
   });
 });

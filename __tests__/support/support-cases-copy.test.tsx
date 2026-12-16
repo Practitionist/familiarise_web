@@ -87,7 +87,7 @@ it("notification settings call the support toggle Support Cases", async () => {
   );
   expect(await screen.findByText("Support Cases")).toBeInTheDocument();
   expect(
-    screen.getByText("Turns off updates on your support cases"),
+    screen.getByText(/^Turns off updates on your support cases\./),
   ).toBeInTheDocument();
   expect(screen.queryByText(/ticket/i)).toBeNull();
 });

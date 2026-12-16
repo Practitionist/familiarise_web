@@ -106,11 +106,20 @@ import { signToken } from "@/lib/auth/link-signing";
 import { renderPaymentSuccessEmail, sendPaymentLinkEmail } from "@/lib/email";
 import { EMAIL_PREFERENCE_SELECT } from "@/lib/email/preferences";
 import {
+  prepareTrialScheduledEmail,
   sendAppointmentReminderEmail,
   stageAppointmentCancelledEmail,
+  stageAppointmentCompletedEmails,
+  stageClassExitAvailableEmails,
+  stageSessionOutcomeEmails,
+  stageSubscriptionLifecycleEmail,
+  stageTrialLifecycleEmail,
   type ReminderWindowLabel,
 } from "@/lib/email/senders/booking";
-import { stageRefundProcessedEmail } from "@/lib/email/senders/money";
+import {
+  stageRefundFailedEmail,
+  stageRefundProcessedEmail,
+} from "@/lib/email/senders/money";
 import prisma from "@/lib/prisma";
 import {
   stageBookedEmails,
@@ -434,3 +443,115 @@ it("an existing required notice is still required for the party who did not act"
   expect(toHost[0].category).toBeNull();
   expect(toHost[0].headers).toBeUndefined();
 });
+
+const plan = { planTitle: "Deep work", dashboardUrl: "/dashboard" };
+
+/** Each family that joined the service set, sent to the learner and, where it has one, a host's copy. */
+const JOINED: [string, () => Promise<unknown>, boolean][] = [
+  [
+    "TRIAL_SESSION_SCHEDULED",
+    async () => {
+      const prepared = await prepareTrialScheduledEmail({
+        ...plan,
+        trialId: "trial_1",
+        consulteeUserId: LEARNER,
+        consultantUserId: HOST,
+        consulteeName: LEARNER,
+        consultantName: HOST,
+        startsAt,
+        awaitingPayment: false,
+      });
+      for (const m of prepared.messages) record(m, prepared.emailType);
+    },
+    true,
+  ],
+  ...(["TRIAL_CANCELLED", "TRIAL_COMPLETED"] as const).map(
+    (kind): [string, () => Promise<unknown>, boolean] => [
+      kind,
+      () =>
+        stageTrialLifecycleEmail(tx, {
+          ...plan,
+          trialId: "trial_1",
+          kind,
+          userIds: [LEARNER, HOST],
+          attendeeUserIds: [LEARNER],
+        }),
+      true,
+    ],
+  ),
+  ...(["SUBSCRIPTION_STARTED", "SUBSCRIPTION_RENEWED"] as const).map(
+    (kind): [string, () => Promise<unknown>, boolean] => [
+      kind,
+      () =>
+        stageSubscriptionLifecycleEmail(tx, {
+          ...plan,
+          subscriptionId: "sub_1",
+          kind,
+          userIds: [LEARNER],
+        }),
+      false,
+    ],
+  ),
+  [
+    "CLASS_SESSION_EXIT_AVAILABLE",
+    () =>
+      stageClassExitAvailableEmails(tx, {
+        ...plan,
+        appointmentId: "apt_1",
+        userIds: [LEARNER],
+      }),
+    false,
+  ],
+  [
+    "CLASS_SESSION_MISSED_RECORDING",
+    () =>
+      stageSessionOutcomeEmails(tx, {
+        ...plan,
+        appointmentId: "apt_1",
+        outcome: "MISSED_RECORDING",
+        userIds: [LEARNER],
+      }),
+    false,
+  ],
+  [
+    "CLASS_SESSION_COMPLETED",
+    () =>
+      stageAppointmentCompletedEmails(tx, {
+        ...plan,
+        appointmentId: "apt_1",
+        userIds: [HOST, LEARNER],
+        attendeeUserIds: [LEARNER],
+      }),
+    true,
+  ],
+  [
+    "REFUND_FAILED",
+    () =>
+      stageRefundFailedEmail(tx, {
+        userId: LEARNER,
+        paymentId: "pay_3",
+        amountPaise: 50_000,
+        currency: "INR",
+      }),
+    false,
+  ],
+];
+
+it.each(JOINED)(
+  "%s always reaches its own person with no link; a host's copy keeps its switch",
+  async (emailType, send, hostCopy) => {
+    addUser(LEARNER, { allNotifications: false, emailEnabled: false });
+    addUser(HOST);
+    await send();
+    const mine = outbox.filter((m) => m.to === email(LEARNER));
+    expect(mine.map((m) => [m.emailType, m.category, m.headers])).toEqual([
+      [emailType, null, undefined],
+    ]);
+    const hosts = outbox.filter((m) => m.to === email(HOST));
+    expect(
+      hosts.map(
+        (m) => m.category !== null && !!m.headers?.["List-Unsubscribe"],
+      ),
+    ).toEqual(hostCopy ? [true] : []);
+  },
+);

@@ -8,7 +8,11 @@ import { goHref } from "@/lib/dashboard/go";
 import { EMAIL_CATEGORY_COLUMN } from "@/lib/email/preferences";
 import { signedLink, signedLinkQuery } from "@/lib/email/unsubscribe";
 import { SERVICE_EMAILS_PHRASE } from "@/lib/notifications/required-notices";
-import { CATEGORY_SWITCH, capitalise } from "@/lib/notifications/switch-labels";
+import {
+  CATEGORY_SWITCH,
+  ONE_SWITCH,
+  capitalise,
+} from "@/lib/notifications/switch-labels";
 
 export const metadata: Metadata = {
   title: "Email notifications — Familiarise",
@@ -97,8 +101,10 @@ export default async function EmailUnsubscribePage({
               {label && done && !resubscribed && (
                 <>
                   <p className="text-muted-foreground">
-                    You will no longer receive {label} notifications, by email
-                    or in the app. {STILL_SENT}
+                    You will no longer receive {label} emails. {STILL_SENT}
+                  </p>
+                  <p className="text-muted-foreground">
+                    {ONE_SWITCH.after(label)}
                   </p>
                   <form
                     method="post"
@@ -113,9 +119,11 @@ export default async function EmailUnsubscribePage({
               {label && !done && !resubscribed && (
                 <>
                   <p className="text-muted-foreground">
-                    This turns off {label} notifications for your account, by
-                    email and in the app. Your other notification settings stay
-                    as they are. {STILL_SENT}
+                    This turns off {label} emails for your account. Your other
+                    notification settings stay as they are. {STILL_SENT}
+                  </p>
+                  <p className="text-muted-foreground">
+                    {ONE_SWITCH.before(label)}
                   </p>
                   <form
                     method="post"

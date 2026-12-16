@@ -251,6 +251,7 @@ function refundFailedSpec(args: RefundFailedEmailArgs): RecipientEmailSpec {
   return {
     emailType: MONEY_EMAIL_TYPES.REFUND_FAILED,
     category: "PAYMENTS",
+    requiredFor: serviceMailRequiredFor([args.userId]),
     from: SENDERS.payments,
     entityRef: `payment:${args.paymentId}`,
     traceRenderFailure: true,

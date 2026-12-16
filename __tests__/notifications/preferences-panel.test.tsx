@@ -155,7 +155,7 @@ it("lists every notice that still arrives as short items for the viewer's role",
     .map((li) => li.textContent);
   expect(items).toEqual([
     "Account and security notices, moderation decisions and profile verification updates",
-    "For your own bookings, by email: booking confirmations, payment links, receipts, refunds, cancellations and the day-before reminder",
+    "For your own bookings, by email: booking confirmations, payment links, receipts, refunds, cancellations, trial updates, subscription updates, session updates and the day-before reminder",
     "Invitations you must answer, by email",
     expect.stringMatching(
       /^Changes someone else makes to your booking or your co-hosting: /,
@@ -189,13 +189,41 @@ it("the email switch and the bookings and payments switches name the service mai
     )?.textContent;
   };
   expect(await described("Email notifications")).toContain(
-    "Booking confirmations, payment links, receipts, refunds, cancellations and the day-before reminder for your own bookings still arrive",
+    "Booking confirmations, payment links, receipts, refunds, cancellations, trial updates, subscription updates, session updates and the day-before reminder for your own bookings still arrive",
   );
   expect(await described("Bookings & sessions")).toContain(
-    "Booking confirmations, cancellations and the day-before reminder for your own bookings are always emailed",
+    "Booking confirmations, cancellations, session updates and the day-before reminder for your own bookings are always emailed",
   );
   expect(await described("Payments & earnings")).toContain(
     "Payment links, receipts and refunds for your own bookings are always emailed",
   );
+  expect(await described("Trial sessions")).toContain(
+    "Trial updates for your own bookings are always emailed",
+  );
+  expect(await described("Subscriptions")).toContain(
+    "Subscription updates for your own bookings are always emailed",
+  );
   expect(await described("Support Cases")).toMatch(/^Turns off /);
+});
+
+it("every category switch says its in-app alerts stop with its emails", async () => {
+  mockUser = { id: "u1", role: "USER", expertProfileId: "cp1" };
+  renderPanel();
+  await screen.findByRole("switch", { name: "Bookings & sessions" });
+  const sentence =
+    "Turning this off stops its in-app alerts too, not only its emails.";
+  for (const name of [
+    "Bookings & sessions",
+    "Payments & earnings",
+    "Support Cases",
+    "Feedback & reviews",
+    "Trial sessions",
+    "Subscriptions",
+  ]) {
+    const control = screen.getByRole("switch", { name });
+    expect(
+      document.getElementById(control.getAttribute("aria-describedby") ?? "")
+        ?.textContent,
+    ).toContain(sentence);
+  }
 });

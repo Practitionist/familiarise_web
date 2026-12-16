@@ -27,7 +27,11 @@ import {
   showsQuietHours,
 } from "@/lib/notifications/receivable";
 import { SERVICE_EMAILS_PHRASE } from "@/lib/notifications/required-notices";
-import { CATEGORY_SWITCH, capitalise } from "@/lib/notifications/switch-labels";
+import {
+  CATEGORY_SWITCH,
+  ONE_SWITCH,
+  capitalise,
+} from "@/lib/notifications/switch-labels";
 import {
   NotificationPreferenceSchema,
   QUIET_HOURS_DEFAULT_END,
@@ -69,7 +73,11 @@ const CHANNEL_FIELDS: ToggleField[] = [
 const switchFields = (
   keys: readonly EmailCategoryColumn[],
 ): ToggleField<EmailCategoryColumn>[] =>
-  keys.map((key) => ({ key, ...CATEGORY_SWITCH[key] }));
+  keys.map((key) => ({
+    key,
+    label: CATEGORY_SWITCH[key].label,
+    description: `${CATEGORY_SWITCH[key].description}. ${ONE_SWITCH.before("this")}`,
+  }));
 
 const CATEGORY_FIELDS = switchFields([
   "appointmentReminders",

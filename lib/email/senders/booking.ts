@@ -90,6 +90,15 @@ export {
 const isRequired = (requiredFor: readonly string[] | undefined) =>
   (requiredFor?.length ?? 0) > 0;
 
+/** Service mail for `owners`, plus any other required-notice recipients. */
+function serviceSpec(
+  owners: readonly (string | null | undefined)[],
+  requiredFor?: readonly string[],
+): Pick<RecipientEmailSpec, "requiredFor" | "traceRenderFailure"> {
+  const ids = serviceMailRequiredFor(owners, requiredFor);
+  return { requiredFor: ids, traceRenderFailure: isRequired(ids) };
+}
+
 export function refundOnItsWay(amountPaise: number, currency: string): string {
   return refundNoticeText(amountPaise, currency, false);
 }
@@ -123,8 +132,7 @@ function bookedSpec(args: AppointmentBookedEmailArgs): RecipientEmailSpec {
   return {
     emailType: "APPOINTMENT_BOOKED",
     category: "APPOINTMENTS",
-    requiredFor: serviceMailRequiredFor([args.consulteeUserId]),
-    traceRenderFailure: true,
+    ...serviceSpec([args.consulteeUserId]),
     entityRef: `appointment:${args.appointmentId}`,
     subject: (r) =>
       role(r) === "consultee"
@@ -209,17 +217,12 @@ function buildCancelledEmail(args: AppointmentCancelledEmailArgs): {
   const showRefund = (r: EmailRecipient) =>
     !!args.refundText &&
     (!args.refundUserIds || args.refundUserIds.includes(r.userId));
-  const requiredFor = serviceMailRequiredFor(
-    args.attendeeUserIds,
-    args.requiredFor,
-  );
   return {
     userIds: args.userIds,
     spec: {
       emailType: "APPOINTMENT_CANCELLED",
       category: "APPOINTMENTS",
-      requiredFor,
-      traceRenderFailure: isRequired(requiredFor),
+      ...serviceSpec(args.attendeeUserIds, args.requiredFor),
       entityRef: `appointment:${args.appointmentId}`,
       subject: (r) =>
         args.removedFrom
@@ -405,18 +408,15 @@ export function reminderSpec(
     id === args.consultantUserId || collabSet.has(id);
   const isHostOrCollaborator = (r: EmailRecipient) => hosts(r.userId);
   // Only the day-before reminder is service mail, and only for the attendees.
-  const requiredFor =
-    args.windowLabel === "24h"
-      ? serviceMailRequiredFor(args.userIds.filter((id) => !hosts(id)))
-      : [];
+  const attendees =
+    args.windowLabel === "24h" ? args.userIds.filter((id) => !hosts(id)) : [];
   const resolvedJoinUrl = args.joinUrl ? absolute(args.joinUrl) : undefined;
   const resolvedDashboardUrl = absolute(args.dashboardUrl);
   const windowText = WINDOW_WORDS[args.windowLabel];
   return {
     emailType: APPOINTMENT_REMINDER_EMAIL_TYPE,
     category: "APPOINTMENTS",
-    requiredFor,
-    traceRenderFailure: isRequired(requiredFor),
+    ...serviceSpec(attendees),
     entityRef: args.occurrenceId
       ? appointmentReminderEntityRef(args.occurrenceId, args.windowLabel)
       : legacyAppointmentReminderEntityRef(
@@ -756,6 +756,7 @@ function buildTrialScheduledEmail(args: TrialScheduledEmailArgs): {
     spec: {
       emailType: "TRIAL_SESSION_SCHEDULED",
       category: "TRIALS",
+      ...serviceSpec([args.consulteeUserId]),
       entityRef: `trial:${args.trialId}`,
       subject: (r) =>
         role(r) === "consultee"
@@ -872,6 +873,8 @@ export type EmailTimestampInput = Date | string | null;
 export interface ClassSessionLifecycleEmailArgs {
   appointmentId: string;
   userIds: string[];
+  /** The learners or seat holders, for whom the notice is service mail. */
+  attendeeUserIds: readonly (string | null | undefined)[];
   kind: ClassSessionEmailKind;
   planTitle: string;
   consultantName?: string;
@@ -899,6 +902,7 @@ function buildClassSessionEmail(args: ClassSessionLifecycleEmailArgs): {
     spec: {
       emailType: `CLASS_SESSION_${args.kind}`,
       category: "APPOINTMENTS",
+      ...serviceSpec(args.attendeeUserIds),
       entityRef: `appointment:${args.appointmentId}`,
       subject: () =>
         classSessionSubject({
@@ -942,8 +946,10 @@ export interface ClassExitAvailableEmailArgs {
 }
 
 function buildClassExitAvailableEmail(args: ClassExitAvailableEmailArgs) {
+  // Only seat holders hold an exit right, so every recipient is an attendee.
   return buildClassSessionEmail({
     ...args,
+    attendeeUserIds: args.userIds,
     kind: "EXIT_AVAILABLE",
   });
 }
@@ -964,9 +970,11 @@ export interface SessionOutcomeEmailArgs {
 }
 
 function buildSessionOutcomeEmail(args: SessionOutcomeEmailArgs) {
+  // Only the absent seat holders are told, so every recipient is an attendee.
   return buildClassSessionEmail({
     appointmentId: args.appointmentId,
     userIds: args.userIds,
+    attendeeUserIds: args.userIds,
     kind: args.outcome,
     planTitle: args.planTitle,
     startsAt: args.startsAt,
@@ -1098,6 +1106,8 @@ export function stagePlanSessionNoticeEmail(
 export interface AppointmentCompletedEmailArgs {
   appointmentId: string;
   userIds: string[];
+  /** Whose booking it is: the learner, for whom the notice is service mail. */
+  attendeeUserIds: readonly (string | null | undefined)[];
   planTitle: string;
   appointmentType?: string;
   dashboardUrl: string;
@@ -1107,6 +1117,7 @@ function buildAppointmentCompletedEmail(args: AppointmentCompletedEmailArgs) {
   return buildClassSessionEmail({
     appointmentId: args.appointmentId,
     userIds: args.userIds,
+    attendeeUserIds: args.attendeeUserIds,
     kind: "COMPLETED",
     planTitle: args.planTitle,
     appointmentType: args.appointmentType,
@@ -1134,6 +1145,8 @@ export interface TrialLifecycleEmailArgs {
   consultantName?: string;
   consulteeName?: string;
   startsAt?: EmailTimestampInput;
+  /** The learner, for whom the notice is service mail. */
+  attendeeUserIds: readonly (string | null | undefined)[];
   /** Recipients a change someone else made makes this a required notice for. */
   requiredFor?: readonly string[];
   dashboardUrl: string;
@@ -1148,8 +1161,7 @@ function buildTrialLifecycleEmail(args: TrialLifecycleEmailArgs): {
     spec: {
       emailType: args.kind,
       category: "TRIALS",
-      requiredFor: args.requiredFor,
-      traceRenderFailure: isRequired(args.requiredFor),
+      ...serviceSpec(args.attendeeUserIds, args.requiredFor),
       entityRef: `trial:${args.trialId}`,
       subject: () =>
         trialAndSubscriptionSubject({
@@ -1192,6 +1204,7 @@ export const prepareTrialLifecycleEmail =
 
 export interface SubscriptionLifecycleEmailArgs {
   subscriptionId: string;
+  /** The subscriber, its only recipient: the notice is service mail for them. */
   userIds: string[];
   kind: Extract<
     TrialAndSubscriptionEmailKind,
@@ -1215,6 +1228,7 @@ function buildSubscriptionLifecycleEmail(
     spec: {
       emailType: args.kind,
       category: "MENTORSHIPS",
+      ...serviceSpec(args.userIds),
       entityRef: `subscription:${args.subscriptionId}`,
       subject: () =>
         trialAndSubscriptionSubject({
