@@ -214,7 +214,7 @@ Every sending address is built on the `EMAIL_TRANSACTIONAL_DOMAIN` and `EMAIL_NE
 
 **Events and families:** all 109 events and the 16 families that carry them are listed in [02-workflows-and-api.md](./02-workflows-and-api.md#workflow-families). They are not repeated here.
 
-**Delivery audit trail:** the `NotificationOutbox` row is the record of what was staged, sent, retried or dead-lettered, with its `lastError` reason. The Novu activity feed keeps only 24 hours on the Free plan, so it is not the audit trail.
+**Delivery audit trail:** the `NotificationOutbox` row is the record of what was staged, sent, retried or dead-lettered, with its `lastError` reason. The Novu activity feed keeps days of history at most ([Novu billing reference](../../.claude/skills/billing-guardrails/references/novu.md)), so it is not the audit trail.
 
 **Trigger wiring (which business logic calls which notification):**
 

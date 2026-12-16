@@ -394,6 +394,7 @@ async function stageTrialMovedBells(
     userIds,
     {
       ...notificationScope(appt.organizationId),
+      appointmentId: appt.id,
       appointmentType: appt.appointmentType,
       consultantName: parties.consultantUser.name || "Consultant",
       consulteeName: parties.consulteeUser.name || "Consultee",
