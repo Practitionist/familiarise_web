@@ -34,29 +34,42 @@ export interface SlotFamilyColours {
   text: string;
 }
 
+/** Each family in light and in dark, as the owner approved them. */
 export const SLOT_PALETTE: Record<
-  SlotTheme,
-  Record<SlotFamily, SlotFamilyColours>
+  SlotFamily,
+  Record<SlotTheme, SlotFamilyColours>
 > = {
-  light: {
-    open: { fill: "#bcf6da", border: "#047857", text: "#022c22" },
-    flux: { fill: "#feeca8", border: "#92400e", text: "#451a03" },
-    alert: { fill: "#fed8dc", border: "#9f1239", text: "#4c0519" },
-    booked: { fill: "#babac1", border: "#3f3f46", text: "#09090b" },
-    notAvailable: { fill: "#dcdce0", border: "#52525b", text: "#27272a" },
-    past: { fill: "#ececee", border: null, text: "#3f3f46" },
-    picked: { fill: "#18181b", border: "#18181b", text: "#ffffff" },
-    thisBooking: { fill: "#ffffff", border: "#18181b", text: "#18181b" },
+  open: {
+    light: { fill: "#bcf6da", border: "#047857", text: "#022c22" },
+    dark: { fill: "#065640", border: "#6ee7b7", text: "#ffffff" },
   },
-  dark: {
-    open: { fill: "#065640", border: "#6ee7b7", text: "#ffffff" },
-    flux: { fill: "#853a0e", border: "#fcd34d", text: "#ffffff" },
-    alert: { fill: "#941238", border: "#fda4af", text: "#ffffff" },
-    booked: { fill: "#62626a", border: "#e4e4e7", text: "#ffffff" },
-    notAvailable: { fill: "#484850", border: "#a1a1aa", text: "#f4f4f5" },
-    past: { fill: "#333338", border: null, text: "#d4d4d8" },
-    picked: { fill: "#fafafa", border: "#fafafa", text: "#18181b" },
-    thisBooking: { fill: "#18181b", border: "#fafafa", text: "#fafafa" },
+  flux: {
+    light: { fill: "#feeca8", border: "#92400e", text: "#451a03" },
+    dark: { fill: "#853a0e", border: "#fcd34d", text: "#ffffff" },
+  },
+  alert: {
+    light: { fill: "#fed8dc", border: "#9f1239", text: "#4c0519" },
+    dark: { fill: "#941238", border: "#fda4af", text: "#ffffff" },
+  },
+  booked: {
+    light: { fill: "#babac1", border: "#3f3f46", text: "#09090b" },
+    dark: { fill: "#62626a", border: "#e4e4e7", text: "#ffffff" },
+  },
+  notAvailable: {
+    light: { fill: "#dcdce0", border: "#52525b", text: "#27272a" },
+    dark: { fill: "#484850", border: "#a1a1aa", text: "#f4f4f5" },
+  },
+  past: {
+    light: { fill: "#ececee", border: null, text: "#3f3f46" },
+    dark: { fill: "#333338", border: null, text: "#d4d4d8" },
+  },
+  picked: {
+    light: { fill: "#18181b", border: "#18181b", text: "#ffffff" },
+    dark: { fill: "#fafafa", border: "#fafafa", text: "#18181b" },
+  },
+  thisBooking: {
+    light: { fill: "#ffffff", border: "#18181b", text: "#18181b" },
+    dark: { fill: "#18181b", border: "#fafafa", text: "#fafafa" },
   },
 };
 
@@ -84,7 +97,7 @@ export function slotCssVariables(theme: SlotTheme): Record<string, string> {
   const variables: Record<string, string> = {};
   for (const family of SLOT_FAMILIES) {
     for (const part of PARTS) {
-      const hex = SLOT_PALETTE[theme][family][part];
+      const hex = SLOT_PALETTE[family][theme][part];
       if (hex) variables[`--slot-${kebab(family)}-${part}`] = channelsOf(hex);
     }
   }
@@ -108,7 +121,7 @@ export function slotTailwindColors(): Record<
     const name = kebab(family);
     const parts: Record<string, string> = {};
     for (const part of PARTS) {
-      if (SLOT_PALETTE.light[family][part]) {
+      if (SLOT_PALETTE[family].light[part]) {
         parts[part] = colour(`--slot-${name}-${part}`);
       }
     }

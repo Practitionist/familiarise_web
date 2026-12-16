@@ -33,7 +33,7 @@ const perTheme = (keys: SlotStatusKey[]) =>
 const coloursOf = (theme: SlotTheme, key: SlotStatusKey) => {
   const family = SLOT_STATUS_TOKENS[key].family;
   if (!family) throw new Error(`${key} paints nothing`);
-  return SLOT_PALETTE[theme][family];
+  return SLOT_PALETTE[family][theme];
 };
 
 describe("the vocabulary", () => {

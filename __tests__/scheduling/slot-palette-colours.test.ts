@@ -53,7 +53,7 @@ describe("slot palette: contrast in both themes", () => {
   it("only past has no border", () => {
     for (const theme of SLOT_THEMES) {
       expect(
-        SLOT_FAMILIES.filter((family) => !SLOT_PALETTE[theme][family].border),
+        SLOT_FAMILIES.filter((family) => !SLOT_PALETTE[family][theme].border),
       ).toEqual(["past"]);
     }
   });
@@ -61,7 +61,7 @@ describe("slot palette: contrast in both themes", () => {
   it.each(CASES.filter(([, family]) => family !== "past"))(
     "%s %s: the border clears 3:1 against the card",
     (theme, family) => {
-      const { border } = SLOT_PALETTE[theme][family];
+      const { border } = SLOT_PALETTE[family][theme];
       expect(border).not.toBeNull();
       expect(contrast(border as string, CARD[theme])).toBeGreaterThanOrEqual(3);
     },
@@ -70,7 +70,7 @@ describe("slot palette: contrast in both themes", () => {
   it.each(CASES)(
     "%s %s: the text clears 4.5:1 against its fill",
     (theme, family) => {
-      const { fill, text } = SLOT_PALETTE[theme][family];
+      const { fill, text } = SLOT_PALETTE[family][theme];
       expect(contrast(text, fill)).toBeGreaterThanOrEqual(4.5);
     },
   );
@@ -79,7 +79,7 @@ describe("slot palette: contrast in both themes", () => {
     "%s: the picked fill itself stands out from the card",
     (theme) => {
       expect(
-        contrast(SLOT_PALETTE[theme].picked.fill, CARD[theme]),
+        contrast(SLOT_PALETTE.picked[theme].fill, CARD[theme]),
       ).toBeGreaterThanOrEqual(3);
     },
   );
@@ -87,7 +87,7 @@ describe("slot palette: contrast in both themes", () => {
   it.each(SLOT_THEMES)(
     "%s: this booking is an outline on the card's own tone",
     (theme) => {
-      const { fill, border } = SLOT_PALETTE[theme].thisBooking;
+      const { fill, border } = SLOT_PALETTE.thisBooking[theme];
       expect(contrast(fill, CARD[theme])).toBeLessThan(1.1);
       expect(contrast(border as string, fill)).toBeGreaterThanOrEqual(7);
     },
@@ -101,7 +101,7 @@ describe("slot palette: contrast in both themes", () => {
       /^text-slot-(open)-(border|text)$/.exec(FIT_COUNT_TEXT_CLASS) ?? [];
     const colour =
       part === "border" || part === "text"
-        ? SLOT_PALETTE[theme].open[part]
+        ? SLOT_PALETTE.open[theme][part]
         : null;
     const background = themeGrey(theme, "background");
 
