@@ -8,19 +8,21 @@ import {
   STREAM_CALL_TYPE,
 } from "@/lib/stream/call-cid";
 import {
+  CHAT_TYPES_IN_USE,
   SORTED_DESIRED_EVENT_TYPES,
   TARGET_APP_SETTINGS,
   TARGET_INACTIVITY_TIMEOUT_SECONDS,
   UNUSED_CALL_TYPES,
+  UNUSED_CHAT_TYPES,
   chatReminderFindings,
   evaluateHookDrift,
   expectedWebhookUrl,
   grantDifferences,
+  hardenedUnusedChatTypeGrants,
   hardenedUnusedTypeGrants,
   hookAccepts,
+  intendedChatTypeGrants,
   intendedDefaultCallTypeGrants,
-  intendedMessagingGrants,
-  MESSAGING_CHANNEL_TYPE,
   matchesCoPresenterGrants,
   productFor,
   type ChannelConfigLike,
@@ -54,7 +56,7 @@ export interface ControlPlaneReader {
   video: {
     getCallType(req: { name: string }): Promise<CallTypeSnapshot>;
   };
-  getMessagingGrants(): Promise<Record<string, string[]>>;
+  getChatTypeGrants(type: string): Promise<Record<string, string[]>>;
 }
 
 export interface ControlPlaneDriftResult {
@@ -138,14 +140,28 @@ export async function detectStreamControlPlaneDrift(
   const unverified = ["app:enable_hook_payload_compression"];
   if (!appUrl) unverified.push("webhook:url");
 
-  const [{ app }, { roles }, defaultType, messagingGrants, ...unusedTypes] =
+  const [{ app }, { roles }, defaultType, chatInUse, unusedChat, unusedCalls] =
     await Promise.all([
       client.getApp(),
       client.listRoles(),
       client.video.getCallType({ name: STREAM_CALL_TYPE }),
-      client.getMessagingGrants(),
-      ...UNUSED_CALL_TYPES.map((name) => client.video.getCallType({ name })),
+      Promise.all(CHAT_TYPES_IN_USE.map((t) => client.getChatTypeGrants(t))),
+      Promise.all(UNUSED_CHAT_TYPES.map((t) => client.getChatTypeGrants(t))),
+      Promise.all(
+        UNUSED_CALL_TYPES.map((name) => client.video.getCallType({ name })),
+      ),
     ]);
+
+  const chatFindings = (
+    types: readonly string[],
+    grantsByType: Record<string, string[]>[],
+    intended: (g: Record<string, string[]>) => Record<string, string[]>,
+  ) =>
+    grantsByType.flatMap((grants, i) =>
+      grantDifferences(grants, intended(grants)).map(
+        (d) => `channel_type:${types[i]}:grant:${d}`,
+      ),
+    );
 
   const findings = [
     ...webhookFindings(app, appUrl ? expectedWebhookUrl(appUrl) : undefined),
@@ -155,11 +171,13 @@ export async function detectStreamControlPlaneDrift(
       : ["app:guest_user_creation_disabled"]),
     ...chatReminderFindings(app),
     ...defaultCallTypeFindings(defaultType, new Set(roles.map((r) => r.name))),
-    ...grantDifferences(
-      messagingGrants,
-      intendedMessagingGrants(messagingGrants),
-    ).map((d) => `channel_type:${MESSAGING_CHANNEL_TYPE}:grant:${d}`),
-    ...unusedTypes.flatMap((callType, i) =>
+    ...chatFindings(CHAT_TYPES_IN_USE, chatInUse, intendedChatTypeGrants),
+    ...chatFindings(
+      UNUSED_CHAT_TYPES,
+      unusedChat,
+      hardenedUnusedChatTypeGrants,
+    ),
+    ...unusedCalls.flatMap((callType, i) =>
       grantDifferences(
         callType.grants,
         hardenedUnusedTypeGrants(callType.grants),
@@ -192,8 +210,7 @@ function configuredClient(): ControlPlaneReader {
     getApp: () => video.getApp(),
     listRoles: () => video.listRoles(),
     video: { getCallType: (req) => video.video.getCallType(req) },
-    getMessagingGrants: async () =>
-      (await getStreamChatClient().getChannelType(MESSAGING_CHANNEL_TYPE))
-        .grants,
+    getChatTypeGrants: async (type) =>
+      (await getStreamChatClient().getChannelType(type)).grants,
   };
 }

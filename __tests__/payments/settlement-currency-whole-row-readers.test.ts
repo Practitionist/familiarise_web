@@ -6,7 +6,8 @@
  * Routes that return payout, referral-credit, top-up and plan rows read whole,
  * or a booking with its plan row nested, name INR beside every amount, under the
  * one key `currency`. Stored rows go
- * through each route's real query, projected onto a mocked Prisma.
+ * through each route's real query, projected onto a mocked Prisma. The plan
+ * lists and the org catalog also leave out the unissued certificate flag.
  */
 import { NextRequest } from "next/server";
 import { projectRow } from "../fixtures/prisma-projection";
@@ -32,6 +33,7 @@ const mockPlan = {
   status: "PUBLISHED",
   visibility: "PUBLIC",
   archivedAt: null,
+  certificateProvided: true,
   createdAt: mockAt,
   expertProfile: mockExpert,
   topics: [],
@@ -423,4 +425,22 @@ it.each<Case>([
   const body = (await res.json()) as Row;
   expect(currencies(body, pick)).toEqual(Array(n).fill("INR"));
   expect(JSON.stringify(body)).not.toContain("priceCurrency");
+});
+
+it.each([
+  ["webinar plan list", "@/app/api/plans/webinars/route", {}],
+  ["class plan list", "@/app/api/plans/classes/route", {}],
+  [
+    "org catalog",
+    "@/app/api/organizations/[orgId]/catalog/route",
+    { orgId: "org-1" },
+  ],
+])("GET %s omits a stored certificateProvided", async (_, mod, params) => {
+  const { GET } = await import(mod);
+  const res = await GET(new NextRequest("http://x/api/route"), {
+    params: Promise.resolve(params),
+  });
+  const json = JSON.stringify(await res.json());
+  expect(json).toContain('"plan-1"');
+  expect(json).not.toContain("certificateProvided");
 });

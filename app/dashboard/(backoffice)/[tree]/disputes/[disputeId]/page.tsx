@@ -1,6 +1,6 @@
 import { DisputeDetailPage } from "@/components/dashboard/shared/DisputeDetailPage";
 import { requireBackofficePage } from "@/lib/auth-guard";
-import { countActiveAdmins } from "@/lib/backoffice/ops-proposals";
+import { countActiveAdmins } from "@/lib/backoffice/active-admins";
 import prisma from "@/lib/prisma";
 
 export default async function BackofficeDisputeDetailPage({

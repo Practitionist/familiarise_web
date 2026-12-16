@@ -21,7 +21,6 @@ export const QUEUE_KEYS = [
   "refunds",
   "disputes",
   "payouts",
-  "approvals",
   "heldReferrals",
   "erasures",
   "breaches",
@@ -99,11 +98,6 @@ export const QUEUES: Record<QueueKey, QueueSpec> = {
     surfaces: ["payouts.read"],
     badge: "payouts",
     path: "money/payouts",
-  },
-  approvals: {
-    label: "Approvals",
-    surfaces: ["payments.manage"],
-    path: "money/payouts?tab=approvals",
   },
   heldReferrals: {
     label: "Held referrals",

@@ -151,6 +151,7 @@ The money subsystem: checkout and pricing, capture and webhooks, the double-entr
 - [2026-12-11-payout-bank-details-wait-48-hours.md](./decisions/2026-12-11-payout-bank-details-wait-48-hours.md) - Every submission of payout bank details waits 48 hours except a first account with no money owed (issue #3366), with the worked timeline
 - [2026-12-12-payout-approval-gates-and-controls.md](./decisions/2026-12-12-payout-approval-gates-and-controls.md) - Expert payouts are approved automatically only past five risk gates, under a stored limit, a cap per payout, platform and per-expert daily caps, one stop switch for minting and sending on both rails, and a per-expert pause; the options not chosen
 - [2026-12-15-payout-failures-and-expert-debts.md](./decisions/2026-12-15-payout-failures-and-expert-debts.md) - A failed payout is classified by RazorpayX's reason before anything retries it: a bad account is made unverified, a transient fault is retried at one hour and six hours, anything else waits for the weekly batch; an expert's debt comes out of every later payout, keeping ₹250 and the payout's most TDS, and an administrator records a repayment by UTR or writes a debt off
+- [2026-12-15-one-admin-decides.md](./decisions/2026-12-15-one-admin-decides.md) - One admin decides every money door's action, with step-up, the typed confirm and the ops log: no second-admin proposals, an admin may execute their own recommendation, and an appeal of an operator's own decision is decided by logged self-review; the multi-admin model is deferred; the payout maker-checker and the fee-schedule self-approval wait still count active admins
 - [2026-12-11-individuals-first-organisations-after-gst.md](./decisions/2026-12-11-individuals-first-organisations-after-gst.md) - Individuals buy at launch and organisations buy after GST registration, which `assertOrgBillingAvailable` already enforces
 - [2026-11-09-payment-gateways-one-rail.md](./decisions/2026-11-09-payment-gateways-one-rail.md) - Why only Razorpay and RazorpayX are integrated: Stripe removed, the US-entity route and the merchant-of-record platforms rejected, Cashfree, Tazapay and Xflow deferred with revisit triggers
 
@@ -256,9 +257,9 @@ privacy and retention.
 - [README.md](./support/README.md) - Index, module map, status vocabulary and reading order
 - [01-intake-and-flows.md](./support/01-intake-and-flows.md) - Intake doors, guided flows, deflection, dedupe and references
 - [02-case-lifecycle.md](./support/02-case-lifecycle.md) - The case service, the status transition table, messages, clocks and CSAT
-- [03-decisions-appeals-and-supersede.md](./support/03-decisions-appeals-and-supersede.md) - Immutable decisions, the appeal window, independent appeals and supersede
+- [03-decisions-appeals-and-supersede.md](./support/03-decisions-appeals-and-supersede.md) - Immutable decisions, the appeal window, appeals (with logged self-review) and supersede
 - [04-evidence-and-attachments.md](./support/04-evidence-and-attachments.md) - Evidence requests to the other party, private attachments and their limits
-- [05-money-remedies.md](./support/05-money-remedies.md) - Refund recommendations, the refund doors, staff caps, second-admin approval and payout holds
+- [05-money-remedies.md](./support/05-money-remedies.md) - Refund recommendations, the refund doors, staff caps and payout holds
 - [06-chat-access-and-intervention.md](./support/06-chat-access-and-intervention.md) - Case-linked chat read grants, transcripts and visible Familiarise Support intervention
 - [07-sla-sweep.md](./support/07-sla-sweep.md) - The leased sweep and its arms: notices, auto-close, cascade, purge and the chat backstop
 - [08-privacy-and-retention.md](./support/08-privacy-and-retention.md) - Export, erasure, the 180-day evidence purge and legal hold

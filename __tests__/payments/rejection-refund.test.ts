@@ -38,6 +38,7 @@ jest.mock("../../lib/payments/operations/booking-refund", () => ({
   refundBookingPayment: (...a: unknown[]) => mockRefundBookingPayment(...a),
 }));
 jest.mock("../../lib/payments/funding-rail", () => ({
+  ...jest.requireActual("../../lib/payments/funding-rail"),
   isFreeCreditIntent: (...a: unknown[]) => mockIsFreeCreditIntent(...a),
 }));
 
@@ -286,7 +287,7 @@ describe("refundRejectedRequest", () => {
     expect(result?.refundPct).toBe(100);
   });
 
-  it("tells the buyer their money is coming back", async () => {
+  it("leaves the payer's notices to the decline commit and the refund's receipt", async () => {
     await rejectAndRefund({
       kind: "consultation",
       requestId: "cons-1",
@@ -295,12 +296,8 @@ describe("refundRejectedRequest", () => {
     });
     await Promise.resolve();
 
-    expect(mockNotifyRefundProcessed).toHaveBeenCalledWith(
-      "user-1",
-      expect.objectContaining({ amount: 100_000, currency: "INR" }),
-      // The expert declined the buyer's request: required for the payer.
-      { required: { kind: "REQUEST_DECLINED", recipients: ["user-1"] } },
-    );
+    // A second refund notice from here would double the receipt the refund itself sends.
+    expect(mockNotifyRefundProcessed).not.toHaveBeenCalled();
   });
 
   it("clamps to what is still refundable", async () => {
@@ -333,29 +330,6 @@ describe("refundRejectedRequest", () => {
       expect.objectContaining({ amountPaise: 30_000 }),
     );
     expect(result?.amountRefundedPaise).toBe(30_000);
-  });
-
-  it("quotes the confirmed amount to the payer, not the requested one", async () => {
-    mockRefundBookingPayment.mockResolvedValue({
-      refundId: "r1",
-      amountRefundedPaise: 90_000,
-      rail: "GATEWAY",
-    });
-
-    await rejectAndRefund({
-      kind: "consultation",
-      requestId: "cons-1",
-      initiatedByUserId: "consultant-1",
-      actor: "EXPERT",
-    });
-    await Promise.resolve();
-
-    // Telling the buyer a figure they never receive is worse than telling none.
-    expect(mockNotifyRefundProcessed).toHaveBeenCalledWith(
-      "user-1",
-      expect.objectContaining({ amount: 90_000 }),
-      { required: { kind: "REQUEST_DECLINED", recipients: ["user-1"] } },
-    );
   });
 
   it("sends a credit-funded payment through the front door with no amount (#1161)", async () => {
@@ -412,20 +386,6 @@ describe("refundRejectedRequest", () => {
     });
     // A silently swallowed refund failure is how money goes missing unnoticed.
     expect(mockCaptureException).toHaveBeenCalled();
-  });
-
-  it("does not fail a settled refund when the notification breaks", async () => {
-    mockNotifyRefundProcessed.mockRejectedValue(new Error("novu down"));
-
-    const result = await rejectAndRefund({
-      kind: "consultation",
-      requestId: "cons-1",
-      initiatedByUserId: "consultant-1",
-      actor: "EXPERT",
-    });
-
-    expect(result?.amountRefundedPaise).toBe(100_000);
-    expect(result?.failed).toBeUndefined();
   });
 });
 
