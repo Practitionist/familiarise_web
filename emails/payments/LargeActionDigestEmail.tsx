@@ -19,8 +19,8 @@ export interface LargeActionLine {
   operator: string;
   target: string;
   reason: string;
-  /** What a gateway door recorded (SUCCEEDED, FAILED, REQUESTED); null for a door that records none. */
-  status: string | null;
+  /** A gateway door's failure or unrecorded outcome, in words; null otherwise. */
+  outcome: string | null;
 }
 
 export interface LargeActionDigestEmailProps {
@@ -59,7 +59,7 @@ export default function LargeActionDigestEmail({
             <strong>
               {line.amount} · {line.label}
             </strong>
-            {line.status ? ` (${line.status})` : null}
+            {line.outcome ? `, ${line.outcome}` : null}
             <br />
             {line.time} by {line.operator}
             <br />

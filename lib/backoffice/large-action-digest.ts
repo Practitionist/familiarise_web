@@ -211,9 +211,12 @@ export function previousIstDay(now: Date): {
   return { key: istDateKey(start), start, end };
 }
 
-function statusOf(after: Json): string | null {
+/** What a gateway door recorded, in words; nothing for a success or a door that records none. */
+function outcomeOf(after: Json): string | null {
   if (!after || typeof after !== "object" || Array.isArray(after)) return null;
-  return typeof after.status === "string" ? after.status : null;
+  if (after.status === "FAILED") return "failed";
+  if (after.status === "REQUESTED") return "outcome not recorded";
+  return null;
 }
 
 /** The day's large money actions from the ops log, oldest first. */
@@ -250,10 +253,10 @@ export async function readLargeActions(day: {
         time: formatOperatorInstant(row.createdAt, "time"),
         label: MONEY_DOORS[row.action].label,
         amount: formatCurrencyAmount(paise, "INR"),
-        operator: `${row.actor?.name ?? "A removed operator"} (${row.actorRole})`,
+        operator: `${row.actor?.name ?? "A removed operator"}, ${row.actorRole.toLowerCase()}`,
         target: `${row.targetKind} ${row.targetId}`,
         reason: row.reason.slice(0, 200),
-        status: statusOf(row.after),
+        outcome: outcomeOf(row.after),
       },
     ];
   });
