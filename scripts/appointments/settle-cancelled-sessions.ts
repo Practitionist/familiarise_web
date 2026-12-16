@@ -1491,7 +1491,7 @@ async function stagePlanEndedBell(
     recipients: [learner.id, expert.id],
     payload: {
       ...notificationScope(organizationId),
-      ...(sub.appointment?.id ? { appointmentId: sub.appointment.id } : {}),
+      appointmentId: sub.appointment?.id,
       appointmentType: "subscription",
       consultantName: expert.name ?? "Consultant",
       consulteeName: learner.name ?? "Client",

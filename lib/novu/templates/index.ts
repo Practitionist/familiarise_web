@@ -16,7 +16,11 @@ import {
   type NovuWorkflowId,
   type WorkflowTemplate,
 } from "./types";
-import { appointmentItemHref, requestItemHref } from "../resolve-href";
+import {
+  appointmentItemHref,
+  orgRequestHref,
+  requestItemHref,
+} from "../resolve-href";
 
 export type {
   InAppTemplate,
@@ -74,10 +78,23 @@ const APPOINTMENT_ITEM_PAGES: Partial<
   "session-host-live": "",
   "appointment-completed": "",
   "recording-available": "/recordings",
+  "class-session-cancelled": "",
 };
 
 const nonEmpty = (value: unknown): value is string =>
   typeof value === "string" && value.length > 0;
+
+/** The inbox tab a request bell's row sits on. */
+function requestKind(
+  payload: Record<string, unknown>,
+): "consultation" | "subscription" {
+  const type = String(
+    payload.appointmentTypeCode ?? payload.appointmentType ?? "",
+  ).toUpperCase();
+  return type === "MENTORSHIP" || type === "SUBSCRIPTION"
+    ? "subscription"
+    : "consultation";
+}
 
 /** The one item a bell opens for every recipient, or null to keep its list link. */
 function itemHref(
@@ -85,18 +102,23 @@ function itemHref(
   payload: Record<string, unknown>,
 ): string | null {
   const page = APPOINTMENT_ITEM_PAGES[event];
+  // A removed seat's holder can no longer open the booking; its own link (the case page) stands.
+  if (page !== undefined && payload.seatRemoved === true) return null;
   if (page !== undefined && nonEmpty(payload.appointmentId)) {
     return appointmentItemHref(payload.appointmentId, page);
   }
-  // An organisation's requests have only a list page.
-  if (
-    event === "new-booking-request" &&
-    nonEmpty(payload.requestId) &&
-    payload.scope === "personal"
-  ) {
-    return requestItemHref(payload.requestId);
+  if (event !== "new-booking-request" || !nonEmpty(payload.requestId)) {
+    return null;
   }
-  return null;
+  if (payload.scope === "personal") return requestItemHref(payload.requestId);
+  // An organisation's requests have no item page: its inbox opens on the row.
+  return nonEmpty(payload.organizationId)
+    ? orgRequestHref(
+        payload.organizationId,
+        payload.requestId,
+        requestKind(payload),
+      )
+    : null;
 }
 
 /**

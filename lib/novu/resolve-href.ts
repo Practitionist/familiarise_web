@@ -84,6 +84,16 @@ export function requestItemHref(requestId: string): string {
   return `${getAppUrl()}/dashboard/go/auto/requests/${encodeURIComponent(requestId)}`;
 }
 
+/** One request in an organisation's inbox, which has no item page: the list opens on the row. */
+export function orgRequestHref(
+  organizationId: string,
+  requestId: string,
+  type: "consultation" | "subscription",
+): string {
+  const query = new URLSearchParams({ type, focus: requestId });
+  return `${getAppUrl()}/dashboard/organization/${organizationId}/requests?${query}`;
+}
+
 /**
  * Single-recipient variant: when the trigger targets exactly one person and we
  * know which personal dashboard is theirs, link straight to it.

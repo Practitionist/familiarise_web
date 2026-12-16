@@ -1178,6 +1178,22 @@ describe("run quota refusals (402)", () => {
     expect(mockPostOpsChat).not.toHaveBeenCalled();
   });
 
+  it("reports the 402 that exhausts the ladder once, as exhausted, and posts it to ops chat", async () => {
+    mockTrigger.mockRejectedValue(quotaRefused());
+    mockFindMany
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([row({ status: "RETRY", attempts: 4 })]);
+
+    const result = await drainNotificationOutbox();
+
+    expect(result).toMatchObject({ scanned: 1, deadLettered: 1 });
+    expect(mockCaptureException).toHaveBeenCalledTimes(1);
+    const [error, context] = mockCaptureException.mock.calls[0];
+    expect(error.message).toMatch(/0 retrying, 1 exhausted/);
+    expect(context).toMatchObject({ fingerprint: ["novu-quota-refused"] });
+    expect(mockPostOpsChat).toHaveBeenCalledTimes(1);
+  });
+
   it("reports inline 402s at most once a minute, never per row", async () => {
     mockTrigger.mockRejectedValue(quotaRefused());
 
@@ -1278,6 +1294,55 @@ describe("time-bound bells", () => {
       deadLetterReason: "expired:session_ended",
     });
     expect(requests()).toHaveLength(1);
+  });
+
+  it("checks again just before sending, after the recipient reads", async () => {
+    const endsAt = Date.now();
+    const clock = jest
+      .fn()
+      .mockReturnValueOnce(endsAt - 1000)
+      .mockReturnValue(endsAt + 1000);
+    const result = await attemptTrigger(
+      row({
+        workflowId: "session-host-live",
+        payload: { ...payload, endsAtIso: new Date(endsAt).toISOString() },
+      }),
+      { now: clock },
+    );
+    expect(result).toMatchObject({
+      deadLetterReason: "expired:session_ended",
+    });
+    expect(requests()).toHaveLength(0);
+  });
+
+  it("reads the end of an older host-live row's session, once per run", async () => {
+    const occurrences = jest
+      .fn()
+      .mockResolvedValue([
+        { id: "occ-9", endsAt: new Date(Date.now() - HOUR) },
+      ]);
+    const legacy = row({
+      workflowId: "session-host-live",
+      entityRef: "occurrence:occ-9",
+    });
+    const findMany = jest
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([legacy, { ...legacy, id: "nx-2" }]);
+
+    const result = await runNotificationDrainTick({
+      prisma: {
+        notificationOutbox: { findMany },
+        appointmentOccurrence: { findMany: occurrences },
+      },
+    });
+
+    expect(result).toMatchObject({ scanned: 2, expired: 2 });
+    expect(occurrences).toHaveBeenCalledTimes(1);
+    expect(occurrences.mock.calls[0][0]).toMatchObject({
+      where: { id: { in: ["occ-9"] } },
+    });
+    expect(requests()).toHaveLength(0);
   });
 
   it("discards every recipient's copy alike and counts it in the run without alerting", async () => {

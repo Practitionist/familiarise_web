@@ -135,8 +135,9 @@ export function resolveGoHref(
     // page then picks attendee, deliverer or operator, or refuses.
     const orgId = participation.organizationId;
     if (orgId && (viewer.organizationIds ?? []).includes(orgId)) {
-      const page = ORG_APPOINTMENT_PAGES.has(path[2] ?? "") ? path[2] : "";
-      return `/dashboard/organization/${orgId}/appointments/${appointmentId}${page ? `/${page}` : ""}`;
+      const base = `/dashboard/organization/${orgId}/appointments/${appointmentId}`;
+      const page = path[2];
+      return page && ORG_APPOINTMENT_PAGES.has(page) ? `${base}/${page}` : base;
     }
     if (participation.asConsultant) {
       const href = expertHref(viewer, path);

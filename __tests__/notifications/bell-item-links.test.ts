@@ -59,6 +59,27 @@ describe("booking lifecycle bells", () => {
     ).toBe(LIST);
   });
 
+  it("opens a voided class session's booking", () => {
+    expect(
+      toWire("class-session-cancelled", {
+        ...booking,
+        voided: true,
+        dashboardUrl: LIST,
+      }).payload.href,
+    ).toBe(`${APP}/dashboard/go/auto/appointments/appt-1`);
+  });
+
+  it("keeps a removed seat's own link, which the attendee can still open", () => {
+    const casePage = `${APP}/dashboard/support/case-1`;
+    expect(
+      toWire("appointment-cancelled", {
+        ...booking,
+        seatRemoved: true,
+        dashboardUrl: casePage,
+      }).payload.href,
+    ).toBe(casePage);
+  });
+
   it("leaves a bell outside the lifecycle on its own link", () => {
     expect(
       toWire("document-uploaded", { ...booking, dashboardUrl: LIST }).payload
@@ -86,15 +107,20 @@ describe("the new-request bell", () => {
     ).toBe(`${APP}/dashboard/go/auto/requests/cons-1`);
   });
 
-  it("keeps an organisation's request on its list, which has no item page", () => {
-    const orgList = `${APP}/dashboard/organization/org-1/requests`;
-    expect(
+  it("opens an organisation's request focused in its inbox, which has no item page", () => {
+    const orgRequest = (appointmentType: string) =>
       toWire("new-booking-request", {
         ...request,
+        appointmentType,
         organizationId: "org-1",
         scope: "org",
-        dashboardUrl: orgList,
-      }).payload.href,
-    ).toBe(orgList);
+        dashboardUrl: `${APP}/dashboard/organization/org-1/requests`,
+      }).payload.href;
+    expect(orgRequest("Consultation")).toBe(
+      `${APP}/dashboard/organization/org-1/requests?type=consultation&focus=cons-1`,
+    );
+    expect(orgRequest("Subscription")).toBe(
+      `${APP}/dashboard/organization/org-1/requests?type=subscription&focus=cons-1`,
+    );
   });
 });

@@ -270,3 +270,48 @@ describe("a recording-ready bell on an organisation-hosted webinar", () => {
     ).toBe(`/dashboard/organization/${org.id}${recordings}`);
   });
 });
+
+describe("a bell's link for a seat another organisation paid for", () => {
+  it("sends the holder to their own side, whatever their memberships, and opens no organisation view", async () => {
+    const webinar = await seedWebinar();
+    const { appointmentId } = webinar;
+    const host = await seedOrg();
+    const payer = await seedOrg();
+    await prisma.appointment.update({
+      where: { id: appointmentId },
+      data: { organizationId: host.id },
+    });
+    const paid = { status: "SUCCEEDED" as const, expiresAt: null };
+    const join = async (orgIds: string[]) => {
+      const { buyer } = await seedHeldSeat(webinar, paid);
+      await prisma.appointmentParticipant.updateMany({
+        where: { appointmentId, userId: buyer.userId },
+        data: { organizationId: payer.id },
+      });
+      for (const organizationId of orgIds) {
+        await prisma.orgMembership.create({
+          data: { userId: buyer.userId, organizationId, role: "MANAGER" },
+        });
+      }
+      const { id } = await prisma.learnerProfile.findUniqueOrThrow({
+        where: { userId: buyer.userId },
+        select: { id: true },
+      });
+      return { userId: buyer.userId, learnerProfileId: id };
+    };
+    const payerOnly = await join([payer.id]);
+    const both = await join([payer.id, host.id]);
+
+    for (const seat of [payerOnly, both]) {
+      // Their own seat is what they could always open; no organisation page is offered.
+      expect(await readGoParticipation(seat.userId, appointmentId)).toEqual({
+        asConsultant: false,
+        asConsultee: true,
+        organizationId: null,
+      });
+      expect(await landing(seat.userId, appointmentId)).toBe(
+        `/dashboard/consultee/${seat.learnerProfileId}/appointments/${appointmentId}`,
+      );
+    }
+  });
+});

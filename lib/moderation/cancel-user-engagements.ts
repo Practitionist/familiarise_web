@@ -716,9 +716,7 @@ async function notifyExclusiveCancellation(
     userIds,
     {
       ...notificationScope(engagementOrgId),
-      ...(engagement.appointments[0]?.id
-        ? { appointmentId: engagement.appointments[0].id }
-        : {}),
+      appointmentId: engagement.appointments[0]?.id,
       appointmentType,
       consultantName: engagement.consultantUser?.name || "Consultant",
       consulteeName: engagement.consulteeUser?.name || "Consultee",
@@ -1025,7 +1023,7 @@ async function cancelGroupEvent(
       attendeeIds,
       {
         ...notificationScope(eventOrgId),
-        ...(eventAppointment ? { appointmentId: eventAppointment.id } : {}),
+        appointmentId: eventAppointment?.id,
         appointmentType: isWebinar ? "WEBINAR" : "CLASS",
         consultantName: "Consultant",
         consulteeName: "Attendee",
