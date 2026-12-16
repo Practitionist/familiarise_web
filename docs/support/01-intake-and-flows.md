@@ -9,7 +9,7 @@ last-reviewed: 2026-12-15
 
 # Intake, flows and deflection
 
-A person can ask for help in four ways: from a booking ("Get help" on an appointment), from the platform help hub, through the formal request form, or through the public grievance form. All four end in the same place, one `SupportCase`, created or reused by `createOrReuseSupportCase()` in `lib/support/case-service.ts`. Before a case reaches a person, a guided **flow** (a small decision tree) tries to answer the question. When the flow solves it, the turn is counted as **deflected** and no operator clock starts. When it cannot, the case is **handed off** to a person: the channel becomes HUMAN, the clocks start, and staff are notified.
+A person can ask for help in five ways: from a booking ("Get help" on an appointment), from the platform help hub, through the formal request form, through the public grievance form, or through the privacy complaint form in Settings › Account. All five end in the same place, one `SupportCase`. The first three are created or reused by `createOrReuseSupportCase()` in `lib/support/case-service.ts`; a grievance and a privacy complaint are statutory complaints, each always a case of its own, created by `createGrievanceCaseTx()` in `lib/support/create-ticket.ts`. Before a case reaches a person, a guided **flow** (a small decision tree) tries to answer the question. When the flow solves it, the turn is counted as **deflected** and no operator clock starts. When it cannot, the case is **handed off** to a person: the channel becomes HUMAN, the clocks start, and staff are notified.
 
 ## Intake routes
 
@@ -19,6 +19,7 @@ flowchart TD
     P["Help hub: platform topics"] --> PT["POST /api/support/platform (stateless guided turn)"]
     F["Formal request form"] --> CF["POST /api/support/cases"]
     G["Public grievance form"] --> GR["POST /api/contact (category grievance)"]
+    PC["Settings › Account: privacy complaint"] --> PR["POST /api/compliance/grievances"]
     S["Staff: message a user"] --> ST["POST /api/support/tickets (staff only)"]
     R["Staff: moderation report"] --> RC["POST /api/staff/moderation/reports/[id]/case"]
     AT --> W{"Flow walk: solved?"}
@@ -27,7 +28,8 @@ flowchart TD
     W -- "no, or human asked" --> H["Hand-off: HUMAN, clocks start, staff bell"]
     H --> C["createOrReuseSupportCase"]
     CF --> C
-    GR --> C
+    GR --> GC["createGrievanceCaseTx: new case, own scope, FAM reference"]
+    PR --> GC
     ST --> C
     RC --> C
     C --> K{"Same retry key, or an open case in the same scope?"}
@@ -42,6 +44,7 @@ flowchart TD
 | `POST /api/support/platform`                         | Signed-in users                                       | Walks a platform flow without storing anything until a hand-off.                                                                                                                        | 5 escalations per hour (`spamLimiter`)   |
 | `POST /api/support/cases`                            | Signed-in users; staff with a wider schema            | The formal form. Validates ownership, membership, booking and payment links server-side.                                                                                                | 5 per hour for non-staff                 |
 | `POST /api/contact` (grievance)                      | Anyone                                                | Creates a grievance case, owned by the account if signed in, otherwise by a system intake user with the stated name and email.                                                          | 5 per hour per IP, a honeypot, Turnstile |
+| `POST /api/compliance/grievances`                    | Signed-in users                                       | Creates a privacy complaint case (`PRIVACY_COMPLAINT`) owned by the filer and answers 201 `{ referenceNumber }` (see "Privacy complaints" below).                                       | 5 per hour per user (`spamLimiter`)      |
 | `POST /api/support/tickets`                          | Staff (`tickets.manage`)                              | Opens an outbound case to a user (found by id or email) as a staff message.                                                                                                             | none                                     |
 | `POST /api/staff/moderation/reports/[reportId]/case` | Staff (`tickets.manage`)                              | Opens a case for the reporter from a chat report (see [chat access](06-chat-access-and-intervention.md#opening-a-case-from-a-chat-report)).                                             | none                                     |
 
@@ -143,11 +146,22 @@ What if she had opened "Get help" at 10:20 IST, while the call was still running
 
 What if the bot had answered and she had not needed a person? The case would stay SELF_SERVE with no clocks, a RESOLVED outcome row would count toward deflection, and she could rate the answer.
 
+## Privacy complaints
+
+The privacy complaint form in Settings › Account (`GrievanceSection` in `components/dashboard/account/PrivacySection.tsx`) posts `{ subject, description }` to `POST /api/compliance/grievances`, the endpoint the data export names as `grievanceEndpoint`. The route keeps its checks: a signed-in session (`requireApiAuth()`), the `spamLimiter` keyed `grievance:<userId>`, and `PrivacyComplaintSchema` (`schemas/privacy-complaint.ts`: subject 3 to 200 characters, description 10 to 5,000, both trimmed), which the form's own limits read. It then opens the case in one transaction through `createGrievanceCaseTx()`:
+
+- **The case.** Category `PRIVACY_COMPLAINT`, title the subject, description and first message the description, requester and submitter the filer, `PERSONAL`, no organisation and no booking, scope key `PRIVACY_COMPLAINT:<caseId>`. Every filing is its own case, as each grievance is, so a second complaint never lands as a reply on an open or resolved one; a second identical filing within the limit is a second case with its own reference.
+- **The clocks.** The grievance clocks: HIGH internal targets from `slaDeadlinesFor()` (first reply within 8 hours, resolution within 3 days) and the statutory `GRIEVANCE` deadline from `supportDeadline("GRIEVANCE")`, 7 days from receipt, policy `IN-2026-02:GRIEVANCE`; the public promise is acknowledgement within 24 hours and resolution within 7 days (`STATUTORY_ACK_HOURS`, `STATUTORY_RESOLUTION_DAYS` in `lib/support/sla.ts`).
+- **The notices.** `stageSupportCaseIntakeTx()` stages, on the same transaction, the staff bell (`SUPPORT_TICKET_CREATED` to every non-banned STAFF and ADMIN user) and the filer's receipt (the "Request received" bell and the `SUPPORT_TICKET_RECEIVED` email with the reference), all with the entity reference `case-created:<caseId>`; the relays send them after commit.
+- **The answer.** 201 `{ referenceNumber }`. The form shows the reference and links to the filer's support cases list (`/dashboard/go/auto/support`), where the case and its replies are followed.
+
+The staff queue labels the case "Privacy complaint" and filters it by the `privacy` topic (`PRIVACY_COMPLAINT_CATEGORY` in `lib/support/case-topic.ts`). The monthly compliance report counts it among grievances (`isGrievanceCategory()` in `lib/support/deadline-policy.ts`), and the data export lists it under `supportGrievances`. It is in `ORG_SENSITIVE_PERSONAL_CATEGORIES`, so no presenter and no organisation feed ever shows it; with no organisation and no booking, only staff and the filer can read it.
+
 ## Where in code
 
 - `lib/support/service.ts` (`runSupportTurn()`, `openBookingThread()`, `recordFlowReasonTx()`, the escalation transaction, `escalationOwnershipTx()`), `lib/support/flows.ts`, `lib/support/platform-flows.ts`, `lib/support/flow-walk.ts`, `lib/support/escalation.ts`, `lib/support/priority.ts`, `lib/support/context.ts`, `lib/booking/outcome-reports.ts` (what a counted reason does to a verdict), `schemas/support.ts` and `schemas/enums.ts` (`SupportTurnSchema`, `SupportFlowReasonEnum`).
 - `lib/support/case-service.ts` (`createOrReuseSupportCase()`, `appendOpenScopeTurn()`), `lib/support/create-ticket.ts`, `lib/support/reference.ts`, `lib/support/sla.ts`, `lib/support/deadline-policy.ts`, `lib/support/external-requester.ts`, `lib/support/deflection.ts`.
-- `app/api/appointments/[appointmentId]/support/route.ts`, `app/api/support/platform/route.ts`, `app/api/support/cases/route.ts`, `app/api/contact/route.ts`, `app/api/support/external-verify/route.ts`.
+- `app/api/appointments/[appointmentId]/support/route.ts`, `app/api/support/platform/route.ts`, `app/api/support/cases/route.ts`, `app/api/contact/route.ts`, `app/api/compliance/grievances/route.ts`, `app/api/support/external-verify/route.ts`.
 
 The appointment thread GET retains the guided prompt metadata (`nodeId` and
 `options`) when restoring a conversation. It returns presenter attribution
@@ -165,4 +179,5 @@ separately and strips other message metadata from this projection.
 - **Intake closed during maintenance while money stayed open.** Appointment-help intake was once blocked by the maintenance freeze while case refunds and holds were not, the reverse of what is safe. Intake now stays open in DEGRADED maintenance, and the money doors check maintenance themselves.
 - **Grievances mailed to an unverified address and owned by a staff account.** A public grievance used to email staff replies to whatever address was typed, even for signed-in users, and anonymous grievances were owned by the oldest staff user. Signed-in grievances now belong to the account, anonymous ones to a dedicated system user, and staff text waits for address confirmation.
 - **A no-show report on the booking thread.** The no-show turn used to reuse the booking's newest open thread, carried no session, and left the flow's reason only in the staff brief and on the analytics row. It is now its own case on its session with the reason in `SupportCase.flowReason`. Do not store a report's reason in a message body, and do not file a no-show report on the booking scope when a session is known.
+- **A privacy complaint as a `DpdpGrievance` row.** `POST /api/compliance/grievances` once wrote a `DpdpGrievance` row and a `COMPLIANCE` system event. No screen listed the rows, the filer got no reference and no receipt, and no clock ran. The route now opens a `PRIVACY_COMPLAINT` case; the model is no longer written and its table is kept, read only by the data export and erasure, until a contract migration drops it.
 - **A fixed text id for the grievance intake user.** The intake user was once created with the id `system-public-grievance-intake`; the UUID `User.id` column refused it, so every anonymous grievance failed with a 500 until the user was minted with a UUIDv7 id.

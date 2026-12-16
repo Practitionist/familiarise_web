@@ -30,7 +30,11 @@ import {
   PRESENTER_MESSAGE_METADATA,
   isPresenterAuthoredMessage,
 } from "./case-message-actor";
-import { REOPEN_WINDOW_MS, supportDeadline } from "./deadline-policy";
+import {
+  REOPEN_WINDOW_MS,
+  isGrievanceCategory,
+  supportDeadline,
+} from "./deadline-policy";
 import { stageExternalRequesterEmail } from "./external-requester";
 import { allocateTicketReference } from "./reference";
 import {
@@ -2302,7 +2306,7 @@ export async function supportMonthlyComplianceReport(
           TWENTY_FOUR_HOURS_MS,
       ),
       resolvedWithinDeadline: Boolean(row.resolvedAt && row.resolvedAt <= due),
-      grievance: row.category === "GRIEVANCE",
+      grievance: isGrievanceCategory(row.category),
       appealed: Boolean(
         row.appealOfDecisionId || row.appealOfModerationActionId,
       ),
