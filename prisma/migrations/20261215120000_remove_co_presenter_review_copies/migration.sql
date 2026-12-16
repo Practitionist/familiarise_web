@@ -9,47 +9,47 @@
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 
-CREATE TEMP TABLE "co_presenter_copy" ON COMMIT DROP AS
-SELECT r."id"
-FROM "ExpertReview" r
-JOIN "Appointment" a ON a."id" = r."appointmentId"
-LEFT JOIN "Webinar" w ON w."id" = a."webinarId"
-LEFT JOIN "Class" c ON c."id" = a."classId"
-WHERE r."track" = 'GROUP'
-  AND r."ratingUnitId" IS NOT NULL
-  AND r."revisionNo" = 1
-  AND EXISTS (
-    SELECT 1 FROM "Collaborator" k
-    WHERE k."expertProfileId" = r."expertProfileId"
-      AND (k."webinarPlanId" = w."webinarPlanId" OR k."classPlanId" = c."classPlanId")
-  )
-  AND EXISTS (
-    SELECT 1 FROM "ExpertReview" s
-    WHERE s."id" <> r."id"
-      AND s."track" = 'GROUP'
-      AND s."learnerProfileId" = r."learnerProfileId"
-      AND s."appointmentId" = r."appointmentId"
-      AND s."ratingUnitId" = r."ratingUnitId"
-      AND s."rating" = r."rating"
-      AND s."reviewDescription" IS NOT DISTINCT FROM r."reviewDescription"
-      AND s."isAnonymous" = r."isAnonymous"
-      AND NOT EXISTS (
-        SELECT 1 FROM "Collaborator" k
-        WHERE k."expertProfileId" = s."expertProfileId"
-          AND (k."webinarPlanId" = w."webinarPlanId" OR k."classPlanId" = c."classPlanId")
-      )
-  );
-
-DELETE FROM "ExpertReview" r
-USING "co_presenter_copy" x
-WHERE r."id" = x."id"
-  AND NOT EXISTS (SELECT 1 FROM "ModerationReport" mr WHERE mr."reviewId" = r."id")
-  AND NOT EXISTS (SELECT 1 FROM "ModerationAction" ma WHERE ma."reviewId" = r."id");
-
+WITH "copy" AS (
+  SELECT r."id",
+    EXISTS (SELECT 1 FROM "ModerationReport" mr WHERE mr."reviewId" = r."id")
+      OR EXISTS (SELECT 1 FROM "ModerationAction" ma WHERE ma."reviewId" = r."id") AS "named"
+  FROM "ExpertReview" r
+  JOIN "Appointment" a ON a."id" = r."appointmentId"
+  LEFT JOIN "Webinar" w ON w."id" = a."webinarId"
+  LEFT JOIN "Class" c ON c."id" = a."classId"
+  WHERE r."track" = 'GROUP'
+    AND r."ratingUnitId" IS NOT NULL
+    AND r."revisionNo" = 1
+    AND EXISTS (
+      SELECT 1 FROM "Collaborator" k
+      WHERE k."expertProfileId" = r."expertProfileId"
+        AND (k."webinarPlanId" = w."webinarPlanId" OR k."classPlanId" = c."classPlanId")
+    )
+    AND EXISTS (
+      SELECT 1 FROM "ExpertReview" s
+      WHERE s."id" <> r."id"
+        AND s."track" = 'GROUP'
+        AND s."learnerProfileId" = r."learnerProfileId"
+        AND s."appointmentId" = r."appointmentId"
+        AND s."ratingUnitId" = r."ratingUnitId"
+        AND s."rating" = r."rating"
+        AND s."reviewDescription" IS NOT DISTINCT FROM r."reviewDescription"
+        AND s."isAnonymous" = r."isAnonymous"
+        AND NOT EXISTS (
+          SELECT 1 FROM "Collaborator" k
+          WHERE k."expertProfileId" = s."expertProfileId"
+            AND (k."webinarPlanId" = w."webinarPlanId" OR k."classPlanId" = c."classPlanId")
+        )
+    )
+), "deleted" AS (
+  DELETE FROM "ExpertReview" r
+  USING "copy" x
+  WHERE r."id" = x."id" AND NOT x."named"
+  RETURNING r."id"
+)
 UPDATE "ExpertReview" r
 SET "deletedAt" = now(), "removedBy" = 'MODERATION', "updatedAt" = now()
-FROM "co_presenter_copy" x
-WHERE r."id" = x."id"
-  AND r."deletedAt" IS NULL;
+FROM "copy" x
+WHERE r."id" = x."id" AND x."named" AND r."deletedAt" IS NULL;
 
 COMMIT;
