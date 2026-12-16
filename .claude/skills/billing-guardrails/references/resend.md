@@ -15,6 +15,7 @@ The repo assumes the Free plan until launch (`docs/notifications/05-pre-producti
 - Every send goes through `deliver()` (`lib/email/deliver.ts`), or for the newsletter broadcast through `heldRecipientDomain()` (`lib/email/delivery-guard.ts`), so QA and seed data cannot spend quota until `EMAIL_DELIVERY_MODE` is `live`. `deliver()` dead-letters a non-allowlisted recipient with `held:pre-launch`; the broadcast drops it before sending, logs `email.held_pre_launch` and reports it as `skippedHeld`, with no `EmailOutbox` row.
 - Failed sends are retried by the `drain-email-outbox` ticker target every 15 minutes with 20 rows per run, paced for the provider; `EmailOutbox`, `EmailBatchOutbox` and `EmailSuppression` carry idempotency and suppression.
 - The ingest-canary and Sentry-quota alerts also send through Resend, so a capped Resend silences the alarm that reports a Sentry outage. The alert fails open.
+- The `large-action-digest` job sends at most one email per active ADMIN a day, and none on a day with no large money action; its `EmailOutbox` row per admin and day keeps a re-run from sending again.
 
 ## 4. Guardrails to set
 

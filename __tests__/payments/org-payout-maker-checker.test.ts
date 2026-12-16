@@ -3,10 +3,9 @@
  */
 
 /**
- * The organisation rail keeps maker-checker for an admin-started run: the
- * admin who minted a manual batch cannot co-approve its payouts, and an
- * approver cannot trigger the disbursement of a payout they approved.
- * Scheduled runs carry no actor and behave as before.
+ * The organisation rail keeps its platform co-approval apart from the payout's
+ * creator and the organisation's approver; disbursement sends every pending
+ * payout, whoever approved it, and never counts the administrators.
  */
 const WINDOW = new Date("2026-11-02T20:00:00.000Z");
 const OLD = new Date(WINDOW.getTime() - 3 * 24 * 60 * 60 * 1000);
@@ -66,7 +65,6 @@ jest.mock("../../lib/prisma", () => {
       update: jest.fn(async () => ({})),
       updateMany: jest.fn(async () => ({ count: 1 })),
     },
-    user: { count: jest.fn(async () => 2) },
     organization: { findUnique: jest.fn(async () => null) },
     orgAuditLog: { create: jest.fn(async () => ({})) },
     $transaction: jest.fn(
@@ -146,20 +144,12 @@ it("mints a manual batch as its admin, who then cannot co-approve it; cron mints
   expect(payouts.create.mock.calls[1][0].data.createdBy).toBe("SYSTEM_CRON");
 });
 
-it("skips disbursing a payout its triggering admin approved, on either approval", async () => {
+it("disburses every pending payout, whoever approved it, and records no maker-checker event", async () => {
   pending = [
     { id: "op-platform", approvedBy: "admin_1", orgApprovedBy: "member_1" },
     { id: "op-org", approvedBy: "admin_2", orgApprovedBy: "admin_1" },
     { id: "op-other", approvedBy: "admin_2", orgApprovedBy: "member_1" },
   ];
-  await processPendingOrgPayouts({ limit: 10, triggeredByUserId: "admin_1" });
-  const processed = payouts.findUnique.mock.calls.map(
-    ([args]) => args.where.id,
-  );
-  expect(processed).toEqual(["op-other"]);
-  expect(recordEvent).toHaveBeenCalledTimes(2);
-
-  jest.clearAllMocks();
   await processPendingOrgPayouts({ limit: 10 });
   expect(payouts.findUnique.mock.calls.map(([args]) => args.where.id)).toEqual([
     "op-platform",
@@ -170,7 +160,7 @@ it("skips disbursing a payout its triggering admin approved, on either approval"
 });
 
 // The stuck-payout job retries it in place, under the key its first send used.
-it("leaves a stale payout the gateway never saw PROCESSING and unsent, whoever triggered the run", async () => {
+it("leaves a stale payout the gateway never saw PROCESSING and unsent", async () => {
   const OLD_UPDATE = new Date(Date.now() - 2 * 60 * 60 * 1000);
   stale = [
     {
@@ -190,10 +180,7 @@ it("leaves a stale payout the gateway never saw PROCESSING and unsent, whoever t
       updatedAt: OLD_UPDATE,
     },
   ];
-  const run = await processPendingOrgPayouts({
-    limit: 10,
-    triggeredByUserId: "admin_1",
-  });
+  const run = await processPendingOrgPayouts({ limit: 10 });
 
   expect(payouts.updateMany).not.toHaveBeenCalled();
   expect(payouts.findUnique).not.toHaveBeenCalled();

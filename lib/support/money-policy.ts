@@ -2,7 +2,7 @@
  * Who may move support and platform-cancel refunds, and how much.
  *
  * STAFF execute bounded refunds: at most ₹5,000 refunded per payment, counted
- * across every live refund and approved support remedy on it, and at most ₹50,000 per staff
+ * across every live refund and approved support remedy on it, and at most ₹30,000 per staff
  * member over a rolling 24 hours, summed from their own ops-log rows. ADMIN
  * executes above those limits, including a remedy they recommended themselves.
  */
@@ -18,8 +18,11 @@ import {
   STAFF_REFUND_PER_PAYMENT_PAISE,
   STAFF_REFUND_ROLLING_PAISE,
 } from "@/lib/support/staff-refund-limits";
+import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
 
 const STAFF_REFUND_ROLLING_WINDOW_MS = 24 * 60 * 60 * 1000;
+const rupees = (paise: number) =>
+  formatCurrencyAmountDroppingZeroFraction(paise, "INR");
 const STAFF_REFUND_LOCK_TTL_MS = 120_000;
 /** An approval this recent may still be sending its refund outside any transaction. */
 export const SUPPORT_REFUND_SEND_GRACE_MS = 15 * 60 * 1000;
@@ -158,7 +161,7 @@ export async function assertBoundedRefund(
   ) {
     throw new OpsRefusal(
       "ADMIN_REQUIRED",
-      "Refunds above ₹5,000 on one payment need an admin.",
+      `Refunds above ${rupees(STAFF_REFUND_PER_PAYMENT_PAISE)} on one payment need an admin.`,
       403,
     );
   }
@@ -166,7 +169,7 @@ export async function assertBoundedRefund(
   if (total > (await staffRefundRoomPaise(db, actor.userId, now))) {
     throw new OpsRefusal(
       "STAFF_DAILY_LIMIT",
-      "You have reached the ₹50,000 staff refund limit for the last 24 hours; an admin must send this refund.",
+      `You have reached the ${rupees(STAFF_REFUND_ROLLING_PAISE)} staff refund limit for the last 24 hours; an admin must send this refund.`,
       403,
     );
   }

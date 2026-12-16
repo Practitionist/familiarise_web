@@ -67,6 +67,12 @@ The tables below were generated from `netlify/functions/cron-tick.mts`, `lib/cro
 | `handle-stuck-payouts`    | every 2 h, even hours at :40 | 5              | 24 s    | yes              | Asks RazorpayX about payouts stuck in `PROCESSING` and retries or fails them.                           |
 | `reconcile-payout-status` | every 2 h, odd hours at :40  | 8              | 24 s    | yes              | Reconciles `PENDING` and `PROCESSING` payouts older than 48 h with RazorpayX in three rotating cohorts. |
 
+#### Daily
+
+| Job (slug)            | Schedule (UTC)             | Bite (`limit`) | Timeout | Held in DEGRADED | What it does                                                                                                                                                                                                                                |
+| --------------------- | -------------------------- | -------------- | ------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `large-action-digest` | daily at 02:35 (08:05 IST) | none           | 20 s    | no               | Emails each ADMIN the previous IST day's money actions of ₹10,000 or more and refunds above ₹5,000 from the ops log, once per admin and day; nothing on a day with none ([admin money doors](02-admin-money-doors.md#large-action-digest)). |
+
 #### Retained invoice-order recovery
 
 `reconcile-org-invoice-payments` runs every four hours at :55 (03:55, 07:55,

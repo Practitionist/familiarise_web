@@ -323,13 +323,23 @@ describe("assertBoundedRefund refuses exactly above the room", () => {
   const attempt = (totalPaise: number) =>
     assertBoundedRefund(prisma, staff, chargesOf(totalPaise), NOW);
 
-  it("passes a refund equal to the room and refuses one paisa more", async () => {
-    mockOpsRows.push(refund("staff-1", "pay-a", 4_680_000, ago(2)));
-    const room = await staffRefundRoomPaise(prisma, "staff-1", NOW);
-    expect(room).toBe(320_000);
-    await expect(attempt(room)).resolves.toBeUndefined();
-    await expect(attempt(room + 1)).rejects.toMatchObject({
+  it.each([
+    ["below", 2_999_999],
+    ["at", 3_000_000],
+  ])(
+    "passes a refund that brings 24 hours %s ₹30,000",
+    async (_label, totalPaise) => {
+      mockOpsRows.push(refund("staff-1", "pay-a", 2_000_000, ago(2)));
+      await expect(attempt(totalPaise - 2_000_000)).resolves.toBeUndefined();
+    },
+  );
+
+  it("refuses a refund that brings 24 hours one paisa above ₹30,000, and names the limit", async () => {
+    mockOpsRows.push(refund("staff-1", "pay-a", 2_000_000, ago(2)));
+    expect(await staffRefundRoomPaise(prisma, "staff-1", NOW)).toBe(1_000_000);
+    await expect(attempt(1_000_001)).rejects.toMatchObject({
       code: "STAFF_DAILY_LIMIT",
+      message: expect.stringContaining("₹30,000"),
     });
   });
 

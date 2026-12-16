@@ -46,7 +46,7 @@ There are two shapes of door. A **transactional door** runs its handler and writ
 
 ## One admin decides
 
-Every money door runs on the acting operator's call, with step-up on the doors that set it (the step-up row above lists those that do not), the typed confirm at ₹10,000 and above (`lib/ui/typed-confirm.ts`) and the `OpsActionLog` row with its reason. No door holds a request for a second admin. Two rules outside these doors still count active `ADMIN` rows (`countActiveAdmins` in `lib/backoffice/active-admins.ts`): the consultant payout maker-checker refuses an admin's approval of a payout they created while another admin is active (`approvePayout` in `lib/payments/payouts/payout-service.ts`), and a fee schedule's maker may approve it only after 24 hours, and only while they are the sole active admin (`feeScheduleApprovalRefusal`, `SELF_APPROVAL_WAIT_MS`). The decision and the deferred multi-admin model are in [one admin decides](../../decisions/2026-12-15-one-admin-decides.md).
+Every money door runs on the acting operator's call, with step-up on the doors that set it (the step-up row above lists those that do not), the typed confirm at ₹10,000 and above (`lib/ui/typed-confirm.ts`) and the `OpsActionLog` row with its reason. No door holds a request for a second admin, and no payout door refuses its own creator: the admin who created a consultant payout approves it, a disbursement run sends every approved payout whoever approved it, and the admin who created a parked payout resolves it. One rule outside these doors still counts active `ADMIN` rows (`countActiveAdmins` in `lib/backoffice/active-admins.ts`): a fee schedule's maker may approve it only after 24 hours, and only while they are the sole active admin (`feeScheduleApprovalRefusal`, `SELF_APPROVAL_WAIT_MS`); the 24-hour floor is also the database check `platform_fee_schedule_valid`. On an organisation payout the platform's co-approver is never its creator nor the organisation's own approver (`approveOrgPayout`); that rule separates two parties and counts no rows. The decision and the deferred multi-admin model are in [one admin decides](../../decisions/2026-12-15-one-admin-decides.md).
 
 Two refund doors price their request before they run (`price` on `withOpsAction`), after the body parses and before any audit row; the run reads the figure as `ctx.priced` and sends no more:
 
@@ -110,7 +110,7 @@ Staff can move money only through bounded support doors. `assertBoundedRefund` (
 | Limit                          | Value                                                    | How it is counted                                                                                                            |
 | ------------------------------ | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | Per payment                    | ₹5,000 (500,000 paise, `STAFF_REFUND_PER_PAYMENT_PAISE`) | Every live refund on the payment (pending or succeeded, whichever door made it) plus every approved support remedy on it.    |
-| Per operator, rolling 24 hours | ₹50,000 (5,000,000 paise, `STAFF_REFUND_ROLLING_PAISE`)  | The sum of `after.movedPaise` on that operator's own `support.refund.review` and `appointment.cancel.platform` ops-log rows. |
+| Per operator, rolling 24 hours | ₹30,000 (3,000,000 paise, `STAFF_REFUND_ROLLING_PAISE`)  | The sum of `after.movedPaise` on that operator's own `support.refund.review` and `appointment.cancel.platform` ops-log rows. |
 
 A credit restoration counts at its credit value. A credit-funded payment (one paid with referral credit and no card money) has no cash to refund, so a refund of it restores the credit instead. For the per-payment limit and the rolling limit, the remedy is counted at the credit still in use on that payment (`remedyValuePaise` in `lib/support/case-actions.ts`, using `creditStillUsedPaise`), not at the cash amount, which is nothing on a payment that carried no card money. For example, a staff approval that restores ₹6,000 (600,000 paise) of referral credit is over the ₹5,000 per-payment limit and answers `ADMIN_REQUIRED`.
 
@@ -154,17 +154,24 @@ An exact repeat of an earlier window returns the first incident with 200 instead
 
 `OpsActionLog` has no admin-only write path: every row on it was written by a `withOpsAction` door, and the audit log is a paged read over exactly those rows, answered `Cache-Control: no-store`. Staff see only the rows they wrote; admins see all. Filters are actor, surface and target, so "what did this operator do to this refund" is one query.
 
+## Large-action digest
+
+Once a day the registry job `large-action-digest` (02:35 UTC, 08:05 IST) emails every non-banned `ADMIN` the previous IST day's large money actions, read from `OpsActionLog` (`runLargeActionDigest` in `lib/backoffice/large-action-digest.ts`). A row is listed when its door moved or committed ₹10,000 or more (the typed-confirm threshold), or when it is a refund above ₹5,000 (the STAFF per-payment limit). The job knows where each money door's row records its amount (`MONEY_DOORS`): for example `after.amountRefundedPaise` on `refund.issue`, `after.movedPaise` on `support.refund.review` and `appointment.cancel.platform`, `before.amountPaise` on `payout.approve` and `orgPayout.approve`, the raise on `billing-account.update`, and the size of a `wallet.adjust` in either direction. Each line gives the India time, the amount and what was done, the operator and role, the target and the reason, and a gateway door's `after.status`; the email links the audit log filtered to that day.
+
+The email is `LARGE_ACTION_DIGEST` from the ops sender, a required notice (no unsubscribe), rendered by `emails/payments/LargeActionDigestEmail.tsx` and sent through `deliver()` with the entity `large-action-digest:<YYYY-MM-DD>`. A day with no such action sends nothing. The job runs under a fail-closed lease, and before sending it reads the `EmailOutbox` rows of that day's entity: an admin whose row exists, sent, pending or held, is skipped, so a re-run for the same day sends nothing twice. A render that fails, or a send that leaves no row, is reported to Sentry once per run; a run by hand on the same day mails the admins still owed, and the next scheduled run covers the next day. For example, on Wed 16 Dec 2026 at 08:05 IST the job reads 15 December: a ₹12,000 refund, a ₹6,000 support refund and a ₹6,000 payout approval are in the log, so the owner receives one email listing the two refunds; the payout approval is under ₹10,000 and not a refund.
+
 ## Where in code
 
-| Concern                    | File                                                                                 |
-| -------------------------- | ------------------------------------------------------------------------------------ |
-| Door shell, pricing, audit | `lib/backoffice/ops-action-log.ts`, `lib/backoffice/refund-doors.ts`                 |
-| Console sections           | `lib/backoffice/money-tabs.ts`, `lib/dashboard/backoffice-nav.ts`                    |
-| Permissions                | `lib/auth/backoffice-permissions.ts`                                                 |
-| Step-up                    | `lib/auth/step-up.ts`                                                                |
-| Staff caps                 | `lib/support/money-policy.ts`                                                        |
-| Reconcile from the console | `app/api/admin/reconcile/[job]/route.ts`, `lib/backoffice/reconcile-jobs.ts`         |
-| Entity trace               | `lib/backoffice/entity-trace.ts`, `app/dashboard/(backoffice)/[tree]/trace/page.tsx` |
+| Concern                    | File                                                                                  |
+| -------------------------- | ------------------------------------------------------------------------------------- |
+| Door shell, pricing, audit | `lib/backoffice/ops-action-log.ts`, `lib/backoffice/refund-doors.ts`                  |
+| Console sections           | `lib/backoffice/money-tabs.ts`, `lib/dashboard/backoffice-nav.ts`                     |
+| Permissions                | `lib/auth/backoffice-permissions.ts`                                                  |
+| Step-up                    | `lib/auth/step-up.ts`                                                                 |
+| Staff caps                 | `lib/support/money-policy.ts`                                                         |
+| Large-action digest        | `lib/backoffice/large-action-digest.ts`, `emails/payments/LargeActionDigestEmail.tsx` |
+| Reconcile from the console | `app/api/admin/reconcile/[job]/route.ts`, `lib/backoffice/reconcile-jobs.ts`          |
+| Entity trace               | `lib/backoffice/entity-trace.ts`, `app/dashboard/(backoffice)/[tree]/trace/page.tsx`  |
 
 ## Related
 
@@ -182,5 +189,6 @@ An exact repeat of an earlier window returns the first incident with 200 instead
 6. **Editing a `Refund` row by hand to unstick it.** Status moves are compare-and-set; use the door or the reconcile job.
 7. **Counting a credit restoration as zero rupees, and returning the whole wallet balance.** The staff limits once counted a credit-funded refund at its cash amount, which carries no value, and the refund-remaining door once returned the whole cached balance, including credit an operator had granted. Both now count the credit value (see above). The recover door once booked any `SUCCEEDED` payment without a booking, including one already refunded; it now refuses it.
 8. **Reconcile and Incidents as Money sections.** Both are tabs of System health: the four money checks run from "Run check now" on its All jobs tab, and incidents are declared and settled on its Incidents tab. `/money/reconcile` and `/money/incidents` no longer exist.
-9. **Pricing a whole-event refund at its seats' refundable total.** The legacy door priced a class or webinar at every paid seat's balance and sized each seat again when it ran, so a run could send more than was cleared. It now prices by the run's seat plan and refuses a larger plan.
-10. **Second-admin proposals.** A door moving more than ₹25,000 while two or more ADMINs were active was held as an `OpsActionProposal` for a different ADMIN, with an Approvals tab of Payouts and `/api/admin/ops-proposals` to approve, reject and list it; an admin could not approve a support remedy they recommended themselves (`SAME_AUTHOR`). Both are gone: one admin decides ([one admin decides](../../decisions/2026-12-15-one-admin-decides.md)). The table and its sidecar index stay until the next schema reset.
+9. **Payout maker-checker and a ₹50,000 STAFF day.** While two or more `ADMIN` rows existed, a payout's creator could not approve it, its approver could not disburse it from a run they started, and its creator could not resolve it when parked; with one row the self-approval wrote a `PAYOUT_SOLO_ADMIN_SELF_APPROVAL` warning. The STAFF rolling limit was ₹50,000. One admin decides now, the STAFF day is ₹30,000, and the large-action digest is the after-the-fact check.
+10. **Pricing a whole-event refund at its seats' refundable total.** The legacy door priced a class or webinar at every paid seat's balance and sized each seat again when it ran, so a run could send more than was cleared. It now prices by the run's seat plan and refuses a larger plan.
+11. **Second-admin proposals.** A door moving more than ₹25,000 while two or more ADMINs were active was held as an `OpsActionProposal` for a different ADMIN, with an Approvals tab of Payouts and `/api/admin/ops-proposals` to approve, reject and list it; an admin could not approve a support remedy they recommended themselves (`SAME_AUTHOR`). Both are gone: one admin decides ([one admin decides](../../decisions/2026-12-15-one-admin-decides.md)). The table and its sidecar index stay until the next schema reset.

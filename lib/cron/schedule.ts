@@ -86,6 +86,7 @@ export const TARGETS = [
   "consent-retention-sweeper",
   "expire-onboarding-drafts",
   "drain-admin-run-requests",
+  "large-action-digest",
   "ops-digest",
   ...STREAM_LIFECYCLE_JOBS,
 ] as const;
@@ -213,6 +214,7 @@ const TARGET_LIMITS: Partial<Record<Target, number | null>> = {
   "expire-onboarding-drafts": null,
   // One open request per after-mode job.
   "drain-admin-run-requests": 2,
+  "large-action-digest": null,
   "ops-digest": null,
   "expire-recordings": null,
   "reconcile-orphaned-recordings": null,
@@ -308,6 +310,8 @@ export const TARGET_EVERY_MINUTES: Partial<Record<Target, number>> = {
   "expire-onboarding-drafts": 1440,
   // Backstop only: the admin route dispatches at once; every shorter cadence breaks the tick cap.
   "drain-admin-run-requests": 60,
+  // Daily at 02:35 UTC (08:05 IST), after the IST day it reports on has ended.
+  "large-action-digest": 1440,
   // Daily at 03:50 UTC (09:20 IST): the 03:30 tick has no free slot on a month start.
   "ops-digest": 1440,
   "expire-recordings": 60,
@@ -400,6 +404,7 @@ export const TARGET_OFFSET_MINUTES: Partial<Record<Target, number>> = {
   "consent-retention-sweeper": 25,
   "expire-onboarding-drafts": 35,
   "drain-admin-run-requests": 40,
+  "large-action-digest": 155,
   "ops-digest": 230,
   "expire-recordings": 5,
   "reconcile-orphaned-recordings": 25,
@@ -692,6 +697,7 @@ const TARGET_TIMEOUTS_MS: Partial<Record<Target, number>> = {
   "consent-retention-sweeper": 20_000,
   "expire-onboarding-drafts": 20_000,
   "drain-admin-run-requests": 24_000,
+  "large-action-digest": 20_000,
   "ops-digest": 24_000,
 };
 

@@ -18,7 +18,7 @@ All doors: step-up (15 min), reason 5–1,000 chars, one `OpsActionLog` row, `co
 
 ## Numbers (grep before changing)
 
-- `STAFF_REFUND_PER_PAYMENT_PAISE = 500_000` (₹5,000), `STAFF_REFUND_ROLLING_PAISE = 5_000_000` (₹50,000), `STAFF_REFUND_ROLLING_WINDOW_MS` 24 h, lock TTL 120 s — limits in `lib/support/staff-refund-limits.ts` (client-safe), enforced in `lib/support/money-policy.ts`.
+- `STAFF_REFUND_PER_PAYMENT_PAISE = 500_000` (₹5,000), `STAFF_REFUND_ROLLING_PAISE = 3_000_000` (₹30,000), `STAFF_REFUND_ROLLING_WINDOW_MS` 24 h, lock TTL 120 s — limits in `lib/support/staff-refund-limits.ts` (client-safe), enforced in `lib/support/money-policy.ts`.
 - No door waits for a second admin and none counts ADMIN rows; an ADMIN may approve a remedy they recommended (`docs/decisions/2026-12-15-one-admin-decides.md`).
 - `BOUNDED_REFUND_ACTIONS` = `support.refund.review`, `appointment.cancel.platform`; the rolling cap sums `after.movedPaise` from these rows.
 - Escalation for refund exposure at ≥ 50,000 paise (₹500) — `decideEscalation()` in `lib/support/escalation.ts`.
