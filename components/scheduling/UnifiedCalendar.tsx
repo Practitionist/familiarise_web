@@ -78,6 +78,8 @@ import { useToast } from "@/hooks/use-toast";
 import {
   isFreeStatusKey,
   isOccupiedStatusKey,
+  paintKeyFor,
+  slotAudienceFor,
   SLOT_STATUS_TOKENS,
   type SlotStatusKey,
 } from "@/lib/scheduling/interval-status-tokens";
@@ -476,7 +478,7 @@ export interface UnifiedCalendarProps {
   schedulingTimezone?: string;
   /** Where to be looking on open; applied once. */
   focus?: TimePickerFocus;
-  /** Legend choice for SafeUnifiedCalendar. */
+  /** A host's surface: the full legend, and every state painted apart. Defaults to the allocate mode. */
   showConsultantLegend?: boolean;
   /** The viewer's profile zone; the grid is drawn in it unless they switch. */
   viewerZone?: string | null;
@@ -584,11 +586,13 @@ export function UnifiedCalendar({
   totalSessions,
   schedulingTimezone,
   focus,
+  showConsultantLegend,
   viewerZone,
   showZoneSwitch = true,
   onPaintedKeysChange,
   onBlockingIssueChange,
 }: UnifiedCalendarProps) {
+  const audience = slotAudienceFor(showConsultantLegend, mode);
   const { toast } = useToast();
   // Client-only (SafeUnifiedCalendar loads it with ssr false), so the device
   // zone can be read once on mount.
@@ -1004,8 +1008,11 @@ export function UnifiedCalendar({
     [rowModel, atomContext],
   );
   const blocks = useMemo(
-    () => buildGridBlocks(weekCells.matrix, gridZone),
-    [weekCells.matrix, gridZone],
+    () =>
+      buildGridBlocks(weekCells.matrix, gridZone, (key) =>
+        paintKeyFor(key, audience),
+      ),
+    [weekCells.matrix, gridZone, audience],
   );
   const dayFits = useMemo(
     () => weekDayFits(weekCells.matrix, slotLimits.slotsPerSession),
@@ -1037,13 +1044,22 @@ export function UnifiedCalendar({
     [hourRange, openFrom, openTo, axisLength],
   );
 
+  // The legend explains what is painted, so it is told looks, not states.
+  const paintedCounts = useMemo(() => {
+    const counts = new Map<SlotStatusKey, number>();
+    weekCells.paintedCounts.forEach((count, key) => {
+      const paintKey = paintKeyFor(key, audience);
+      counts.set(paintKey, (counts.get(paintKey) ?? 0) + count);
+    });
+    return counts;
+  }, [weekCells.paintedCounts, audience]);
   const onPaintedKeysChangeRef = useLatest(onPaintedKeysChange);
   useEffect(() => {
     onPaintedKeysChangeRef.current?.(
-      weekCells.paintedKeys,
-      weekCells.paintedCounts,
+      new Set(paintedCounts.keys()),
+      paintedCounts,
     );
-  }, [weekCells, onPaintedKeysChangeRef]);
+  }, [paintedCounts, onPaintedKeysChangeRef]);
 
   const todayIndex = weekDates.findIndex((date) =>
     isOnCalendarDay(date, now, gridZone),
@@ -1972,6 +1988,7 @@ export function UnifiedCalendar({
                 focus={gridFocus}
                 zone={gridZone}
                 readOnly={mode === "view"}
+                audience={audience}
                 refreshing={refreshing}
                 tooltipOf={tooltipOf}
                 onActivate={handleCellActivate}

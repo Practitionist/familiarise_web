@@ -9,6 +9,7 @@ import {
   Clock,
   Hourglass,
   Lock,
+  Minus,
   TriangleAlert,
   User,
   Users,
@@ -29,6 +30,7 @@ const ICONS = {
   chevrons: ChevronsRight,
   ban: Ban,
   calendar: Calendar,
+  minus: Minus,
 } as const satisfies Record<SlotStatusIconName, unknown>;
 
 /** The glyph that tells a state apart without its colour; always decorative. */

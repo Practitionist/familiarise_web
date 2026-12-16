@@ -30,7 +30,8 @@ export type SlotStatusKey =
   | "outsidePeriod"
   | "outsideCoHostHours"
   | "past"
-  | "unavailable";
+  | "unavailable"
+  | "notAvailable";
 
 /** The glyph a state draws at the start of its run; rendered by `SlotStatusIcon`. */
 export type SlotStatusIconName =
@@ -44,7 +45,8 @@ export type SlotStatusIconName =
   | "clock"
   | "chevrons"
   | "ban"
-  | "calendar";
+  | "calendar"
+  | "minus";
 
 /** Diagonal hatch for "partly taken". */
 const HATCH_FLUX =
@@ -270,6 +272,15 @@ const SLOT_STATUS_PAINT: Record<SlotStatusKey, SlotStatusPaint> = {
     interactive: false,
     contrastExempt: true,
   },
+  // A look, never a resolved state: what a learner's grid paints for every
+  // reason a time cannot be picked (`paintKeyFor`).
+  notAvailable: {
+    label: "Not available",
+    hint: "This time can't be picked.",
+    family: "notAvailable",
+    icon: "minus",
+    interactive: false,
+  },
 };
 
 export const SLOT_STATUS_KEYS = Object.keys(
@@ -326,8 +337,44 @@ export const NOT_AVAILABLE_REASON_KEYS: readonly SlotStatusKey[] = [
   "outsideCoHostHours",
 ];
 
-/** The legend's heading over `NOT_AVAILABLE_REASON_KEYS`. */
-export const NOT_AVAILABLE_LABEL = "Not available";
+/** The legend's heading over `NOT_AVAILABLE_REASON_KEYS`, and the learner's one look. */
+export const NOT_AVAILABLE_LABEL = SLOT_STATUS_TOKENS.notAvailable.label;
+
+/** Who a grid is drawn for: a host sees every state apart, a learner picking times a near-binary grid. */
+export type SlotAudience = "host" | "learner";
+
+/** A surface is a host's when it says so, else when it allocates; the legend and the paint both read this. */
+export function slotAudienceFor(
+  hostSurface: boolean | undefined,
+  mode: "view" | "select" | "allocate",
+): SlotAudience {
+  return (hostSurface ?? mode === "allocate") ? "host" : "learner";
+}
+
+/** The states a learner's grid keeps apart; every other state is a reason a time cannot be picked. */
+const LEARNER_PAINTED_KEYS: ReadonlySet<SlotStatusKey> = new Set<SlotStatusKey>(
+  [
+    "available",
+    "selected",
+    "justTaken",
+    "thisEvent",
+    "past",
+    "unavailable",
+    "notAvailable",
+  ],
+);
+
+/**
+ * The state a cell paints as. Paint only: the cell keeps its own state for its
+ * name, its tooltip and what a click does.
+ */
+export function paintKeyFor(
+  key: SlotStatusKey,
+  audience: SlotAudience,
+): SlotStatusKey {
+  if (audience === "host" || LEARNER_PAINTED_KEYS.has(key)) return key;
+  return "notAvailable";
+}
 
 /** Time a booking wholly occupies, whichever of its states it paints. */
 export function isOccupiedStatusKey(key: SlotStatusKey): boolean {
@@ -435,13 +482,12 @@ export function resolveSlotStatusKey(flags: SlotVisualFlags): SlotStatusKey {
   return "available";
 }
 
-/** The states worth explaining on a read-only buyer grid. */
+/** The looks a learner's grid paints, in legend order. */
 export const BUYER_LEGEND_KEYS: SlotStatusKey[] = [
   "available",
-  "partiallyBooked",
-  "fullyBooked",
-  "tooSoon",
-  "beyondHorizon",
+  "selected",
+  "justTaken",
+  "notAvailable",
 ];
 
 /** Everything the dashboard grid can show, in legend order. */

@@ -84,6 +84,8 @@ describe("the vocabulary", () => {
     ],
     past: ["Past", "past", null, false],
     unavailable: ["Closed", null, null, false],
+    // The learner's one look for every reason above; painted, never resolved.
+    notAvailable: ["Not available", "notAvailable", "minus", false],
   };
 
   it("has exactly these states", () => {

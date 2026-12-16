@@ -73,11 +73,13 @@ function blockLabel(cell: BlockCell): string {
  * and booking, starts exactly when the run ends, and falls on the same
  * calendar day in `zone`, so a drawn run never crosses local midnight even
  * when the session it belongs to does. A null cell (a time the clocks skip
- * that day) neither breaks nor extends a run.
+ * that day) neither breaks nor extends a run. `paintKeyOf` maps a cell's state
+ * to the state it paints as, so a look that is not a block state draws none.
  */
 export function buildGridBlocks(
   matrix: readonly (readonly (BlockCell | null)[])[],
   zone: string,
+  paintKeyOf: (key: SlotStatusKey) => SlotStatusKey = (key) => key,
 ): GridBlock[] {
   const blocks: GridBlock[] = [];
   const days = matrix.reduce((most, line) => Math.max(most, line.length), 0);
@@ -88,6 +90,7 @@ export function buildGridBlocks(
       fromRow: number;
       toRow: number;
       dayKey: string;
+      paintKey: SlotStatusKey;
     } | null = null;
     const close = () => {
       if (!open) return;
@@ -98,7 +101,7 @@ export function buildGridBlocks(
         toRow: open.toRow,
         startMs: open.first.startMs,
         endMs: open.last.endMs,
-        statusKey: open.first.statusKey,
+        statusKey: open.paintKey,
         isRequested: open.first.isRequested,
         label: blockLabel(open.first),
         timeLabel: `${formatClockTime(new Date(open.first.startMs), { zone })}–${formatClockTime(new Date(open.last.endMs), { zone })}`,
@@ -108,7 +111,8 @@ export function buildGridBlocks(
     matrix.forEach((line, row) => {
       const cell = line[dayIndex];
       if (!cell) return;
-      if (!BLOCK_STATES.has(cell.statusKey)) {
+      const paintKey = paintKeyOf(cell.statusKey);
+      if (!BLOCK_STATES.has(paintKey)) {
         close();
         return;
       }
@@ -118,7 +122,7 @@ export function buildGridBlocks(
       );
       if (
         open &&
-        open.last.statusKey === cell.statusKey &&
+        open.paintKey === paintKey &&
         open.last.isRequested === cell.isRequested &&
         ownerOf(open.last) === ownerOf(cell) &&
         open.last.endMs === cell.startMs &&
@@ -129,7 +133,14 @@ export function buildGridBlocks(
         return;
       }
       close();
-      open = { first: cell, last: cell, fromRow: row, toRow: row + 1, dayKey };
+      open = {
+        first: cell,
+        last: cell,
+        fromRow: row,
+        toRow: row + 1,
+        dayKey,
+        paintKey,
+      };
     });
     close();
   }

@@ -223,7 +223,7 @@ export interface WeekCells {
   live: boolean[];
   /** Rows with an outside-period cell, so an empty window can say why. */
   outsidePeriod: boolean[];
-  paintedKeys: ReadonlySet<SlotStatusKey>;
+  /** How many cells resolved to each state this week. */
   paintedCounts: ReadonlyMap<SlotStatusKey, number>;
   /** Atom start → cell, for the visible week. */
   byStart: ReadonlyMap<number, CellView>;
@@ -244,12 +244,11 @@ function stateLabelOf(atom: AtomState): string {
   return SLOT_STATUS_TOKENS[atom.statusKey].label;
 }
 
-/** One pass over the week: cells, the fold vectors and the legend's painted set. */
+/** One pass over the week: cells, the fold vectors and the legend's state counts. */
 export function buildWeekCells(
   rows: WeekRowModel,
   ctx: AtomContext,
 ): WeekCells {
-  const painted = new Set<SlotStatusKey>();
   const counts = new Map<SlotStatusKey, number>();
   const byStart = new Map<number, CellView>();
   const positions = new Map<number, CellPosition>();
@@ -264,7 +263,6 @@ export function buildWeekCells(
       if (!row) return null;
       const atom = describeAtom(row.start.getTime(), row.end.getTime(), ctx);
       const cell: CellView = { ...atom, stateLabel: stateLabelOf(atom) };
-      painted.add(cell.statusKey);
       counts.set(cell.statusKey, (counts.get(cell.statusKey) ?? 0) + 1);
       if (cell.statusKey === "outsidePeriod") rowOutside = true;
       else if (cell.isLive || cell.isRequested) rowLive = true;
@@ -281,7 +279,6 @@ export function buildWeekCells(
     matrix,
     live,
     outsidePeriod,
-    paintedKeys: painted,
     paintedCounts: counts,
     byStart,
     positions,

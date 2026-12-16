@@ -17,9 +17,11 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import {
+  paintKeyFor,
   REQUESTED_OUTLINE,
   SLOT_STATUS_TOKENS,
   slotCellClassName,
+  type SlotAudience,
   type SlotStatusKey,
 } from "@/lib/scheduling/interval-status-tokens";
 import type { GridBlock } from "@/lib/scheduling/grid-blocks";
@@ -108,12 +110,14 @@ export interface CellTooltip {
 
 interface SlotCellProps {
   cell: CellView;
+  /** The state the cell paints as; the cell's own state still names it and decides a click. */
+  paintKey: SlotStatusKey;
   dayIndex: number;
   rowKey: string;
   zone: string;
   /** The row ends on the hour, so its rule is solid. */
   endsHour: boolean;
-  /** The cell above / below paints the same state: drop the shared border, and the repeated glyph, so the run reads as one. */
+  /** The cell above / below paints the same look: drop the shared border, and the repeated glyph, so the run reads as one. */
   joinTop: boolean;
   joinBottom: boolean;
   isFocusTarget: boolean;
@@ -159,6 +163,7 @@ function sameCellProps(
   return (
     a.cell.startMs === b.cell.startMs &&
     a.cell.statusKey === b.cell.statusKey &&
+    a.paintKey === b.paintKey &&
     a.cell.stateLabel === b.cell.stateLabel &&
     a.cell.isStaying === b.cell.isStaying &&
     a.cell.isRequested === b.cell.isRequested &&
@@ -181,6 +186,7 @@ function sameCellProps(
 
 const SlotCell = memo(function SlotCell({
   cell,
+  paintKey,
   dayIndex,
   rowKey,
   zone,
@@ -197,6 +203,7 @@ const SlotCell = memo(function SlotCell({
   onPreview,
 }: Readonly<SlotCellProps>) {
   const token = SLOT_STATUS_TOKENS[cell.statusKey];
+  const paint = SLOT_STATUS_TOKENS[paintKey];
   const interactive = !readOnly && token.interactive && !cell.isStaying;
   const label = [
     cell.stateLabel,
@@ -216,7 +223,8 @@ const SlotCell = memo(function SlotCell({
       data-row-key={rowKey}
       data-slot-start={new Date(cell.startMs).toISOString()}
       data-slot-state={cell.statusKey}
-      className={slotCellClassName(cell.statusKey, {
+      data-slot-paint={paintKey}
+      className={slotCellClassName(paintKey, {
         className: cn(
           "flex items-center gap-0.5 overflow-hidden",
           CELL_GEOMETRY,
@@ -236,7 +244,7 @@ const SlotCell = memo(function SlotCell({
       onMouseEnter={() => onPreview(cell.startMs)}
     >
       {/* One glyph per run: a cell joined to the one above repeats nothing. */}
-      <SlotStatusIcon name={joinTop ? undefined : token.icon} />
+      <SlotStatusIcon name={joinTop ? undefined : paint.icon} />
     </button>
   );
   return (
@@ -417,6 +425,8 @@ export interface WeekGridProps {
   focus: GridFocus;
   zone: string;
   readOnly: boolean;
+  /** Who the grid is drawn for; a learner's grid paints every not-pickable reason as one look. Defaults to a host's. */
+  audience?: SlotAudience;
   refreshing: boolean;
   tooltipOf: (cell: CellView) => CellTooltip | null;
   onActivate: (startMs: number) => void;
@@ -479,6 +489,7 @@ export function WeekGrid({
   focus,
   zone,
   readOnly,
+  audience = "host",
   refreshing,
   tooltipOf,
   onActivate,
@@ -792,18 +803,22 @@ export function WeekGrid({
                       />
                     );
                   }
+                  const paintKey = paintKeyFor(cell.statusKey, audience);
+                  const paintOf = (neighbour: CellView | null | undefined) =>
+                    neighbour
+                      ? paintKeyFor(neighbour.statusKey, audience)
+                      : null;
                   return (
                     <SlotCell
                       key={date.toISOString()}
                       cell={cell}
+                      paintKey={paintKey}
                       dayIndex={dayIndex}
                       rowKey={navRow.key}
                       zone={zone}
                       endsHour={endsHour}
-                      joinTop={above?.[dayIndex]?.statusKey === cell.statusKey}
-                      joinBottom={
-                        below?.[dayIndex]?.statusKey === cell.statusKey
-                      }
+                      joinTop={paintOf(above?.[dayIndex]) === paintKey}
+                      joinBottom={paintOf(below?.[dayIndex]) === paintKey}
                       isFocusTarget={isFocusTarget}
                       nowFraction={
                         dayIndex === todayIndex &&
