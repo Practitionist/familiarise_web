@@ -101,6 +101,15 @@ describe("slot palette: contrast in both themes", () => {
   );
 
   it.each(SLOT_THEMES)(
+    "%s: the open border is strong enough to read as the header's fit count",
+    (theme) => {
+      expect(
+        contrast(SLOT_PALETTE[theme].open.border as string, CARD[theme]),
+      ).toBeGreaterThanOrEqual(4.5);
+    },
+  );
+
+  it.each(SLOT_THEMES)(
     "%s: the closed hatch is decorative, fainter than any border",
     (theme) => {
       expect(contrast(SLOT_CLOSED_HATCH[theme], CARD[theme])).toBeLessThan(3);
@@ -241,5 +250,24 @@ describe("slot palette: every class the token table writes is a real utility", (
           selector === `.${name}` || selector.startsWith(`.${name}:`),
       ),
     ).toBe(true);
+  });
+});
+
+describe("slot palette: the closed canvas hatch", () => {
+  it("draws the palette's hatch line at 135 degrees", async () => {
+    const source = readFileSync(
+      path.join(process.cwd(), "components", "scheduling", "WeekGrid.tsx"),
+      "utf8",
+    );
+    const hatch = /"(bg-\[repeating-linear-gradient\(135deg[^"]+\])"/.exec(
+      source,
+    )?.[1];
+    expect(hatch).toBeDefined();
+    const result = await postcss([
+      tailwindcss({ ...tailwindConfig, content: [{ raw: hatch as string }] }),
+    ]).process("@tailwind utilities;", { from: undefined });
+    expect(result.css).toContain(
+      "background-image: repeating-linear-gradient(135deg,rgb(var(--slot-closed-hatch)) 0 1.5px,transparent 1.5px 6px)",
+    );
   });
 });

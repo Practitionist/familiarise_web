@@ -1497,7 +1497,7 @@ export function UnifiedCalendar({
                     className={cn(
                       "text-xs",
                       fits > 0
-                        ? "font-medium text-emerald-800"
+                        ? "font-medium text-slot-open-border"
                         : "text-muted-foreground",
                     )}
                   >

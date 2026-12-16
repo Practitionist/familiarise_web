@@ -264,9 +264,13 @@ describe("slot palette — no scheduling file names a hue of its own", () => {
     ["components", "scheduling", "SlotStatusLegend.tsx"],
     ["components", "scheduling", "SlotStatusIcon.tsx"],
     ["components", "scheduling", "MobileDayListPicker.tsx"],
+    ["components", "scheduling", "WeekGrid.tsx"],
+    ["components", "scheduling", "CalendarSkeletons.tsx"],
   ])("%s/%s/%s", (...segments) => {
     const source = readFileSync(path.join(process.cwd(), ...segments), "utf8");
     expect(source.match(HUE)).toBeNull();
+    // The palette's variables and the app's semantic colours switch themes.
+    expect(source).not.toMatch(/\bdark:/);
   });
 
   it("UnifiedCalendar hardcodes none of the retired slot colours", () => {
@@ -288,6 +292,7 @@ describe("slot palette — no scheduling file names a hue of its own", () => {
       "bg-gray-300",
       "bg-amber-400",
       "bg-black",
+      "text-emerald-800",
       "border border-transparent",
     ]) {
       expect(source).not.toContain(retired);

@@ -56,20 +56,23 @@ const HEADER_OFFSET = "top-16";
 /** A cell fills its slot on the ruled canvas: no radius, no gap, 11px text. */
 const CELL_GEOMETRY = "h-6 rounded-none text-[11px]";
 
-/** The rule under a row: solid where the next hour starts, dashed at the half-hour. */
+/**
+ * The rule under a row: solid and stronger where the next hour starts, dashed
+ * at the half-hour. Semantic colours, so the canvas follows the theme.
+ */
 const HOUR_RULE =
-  "after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:border-b after:border-slate-300";
+  "after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:border-b after:border-foreground/20";
 const HALF_HOUR_RULE =
-  "after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:border-b after:border-dashed after:border-slate-200";
+  "after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:border-b after:border-dashed after:border-border";
 
-/** Closed time (nothing published) is a light hatch on the canvas, unlike past's fade or outside-period's stripe. */
+/** Closed time (nothing published) is a faint 135° hatch on the canvas, the opposite lean to the partly-taken hatch. */
 const CLOSED_CANVAS =
-  "bg-[repeating-linear-gradient(135deg,theme(colors.slate.100)_0_6px,theme(colors.slate.50)_6px_12px)]";
+  "bg-[repeating-linear-gradient(135deg,rgb(var(--slot-closed-hatch))_0_1.5px,transparent_1.5px_6px)]";
 
 /** The canvas classes of one gridcell: the day-column line, the row rule and, when closed, the hatch. */
 function canvasCellClass(endsHour: boolean, closed: boolean): string {
   return cn(
-    "relative h-6 min-w-0 border-l border-slate-200",
+    "relative h-6 min-w-0 border-l border-border",
     endsHour ? HOUR_RULE : HALF_HOUR_RULE,
     closed && CLOSED_CANVAS,
   );
@@ -379,8 +382,8 @@ function BlockLayer({
             className={cn(
               "m-px overflow-hidden rounded-md border-2 border-dashed px-1.5 py-0.5 text-xs font-medium leading-tight",
               piece.fits
-                ? "border-emerald-700 bg-emerald-50/80 text-emerald-900"
-                : "border-rose-600 bg-rose-50/80 text-rose-900",
+                ? "border-slot-open-border bg-slot-open-fill/80 text-slot-open-text"
+                : "border-slot-alert-border bg-slot-alert-fill/80 text-slot-alert-text",
             )}
           >
             {piece.label}
@@ -659,7 +662,7 @@ export function WeekGrid({
             role="row"
             className={cn(
               GRID_COLS,
-              "sticky top-0 z-30 border-b-2 border-slate-300 bg-background",
+              "sticky top-0 z-30 border-b-2 border-foreground/20 bg-background",
             )}
           >
             <div role="columnheader" className="min-w-0">
@@ -671,9 +674,9 @@ export function WeekGrid({
                 role="columnheader"
                 aria-current={index === todayIndex ? "date" : undefined}
                 className={cn(
-                  "flex min-w-0 flex-col items-center justify-center border-l border-slate-200 px-1 text-center",
+                  "flex min-w-0 flex-col items-center justify-center border-l border-border px-1 text-center",
                   HEADER_HEIGHT,
-                  inPeriodDays[index] && "bg-blue-50",
+                  inPeriodDays[index] && "bg-muted",
                   index === todayIndex && "bg-primary/10",
                 )}
               >
@@ -700,7 +703,7 @@ export function WeekGrid({
                     className={cn(
                       "text-[11px] leading-4",
                       dayFits[index] > 0
-                        ? "font-medium text-emerald-800"
+                        ? "font-medium text-slot-open-border"
                         : "text-muted-foreground",
                     )}
                   >
