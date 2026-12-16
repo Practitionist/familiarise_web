@@ -43,7 +43,10 @@ jest.mock("../../lib/prisma", () => {
     payment: { findFirst: jest.fn() },
     moderationAction: { findUnique: jest.fn() },
     supportCaseEvent: { create: jest.fn() },
-    opsActionLog: { create: jest.fn(async () => ({ id: "log-1" })) },
+    opsActionLog: {
+      create: jest.fn(async () => ({ id: "log-1" })),
+      findFirst: jest.fn(async () => null),
+    },
     $transaction: jest.fn(),
   };
   db.$transaction.mockImplementation((callback: (tx: typeof db) => unknown) =>
@@ -617,6 +620,66 @@ describe("an appeal decided by the operator who made the original decision", () 
     expect(db.supportCaseDecision.create).toHaveBeenCalledTimes(1);
     expect(db.opsActionLog.create).not.toHaveBeenCalled();
     expect(noticeStatuses()).toEqual(["A decision is ready"]);
+  });
+
+  describe("a retried self-review", () => {
+    const stored = {
+      id: "decision-new",
+      caseId: "case-1",
+      decidedById: admin.userId,
+      clientActionId: "decide-1",
+      outcome: "UPHELD",
+      explanation: "We reviewed the session record.",
+      privateRationale: null,
+      supersedesDecisionId: null,
+      appealUntil: new Date(Date.now() + 3 * DAY),
+      createdAt: updatedAt,
+    };
+    beforeEach(() => {
+      db.supportCaseDecision.findUnique.mockImplementation((async (args: {
+        where: { id?: string; caseId_clientActionId?: unknown };
+      }) => {
+        if (args.where.caseId_clientActionId) return stored;
+        return args.where.id === "original-decision"
+          ? { decidedById: admin.userId }
+          : null;
+      }) as never);
+      db.opsActionLog.findFirst.mockResolvedValue({ reason: REASON } as never);
+    });
+
+    it("replays the stored decision for the same key and reason", async () => {
+      await expect(
+        performCaseAction(
+          "case-1",
+          admin,
+          upheld({ selfReviewReason: REASON }),
+        ),
+      ).resolves.toMatchObject({ id: "decision-new" });
+      expect(db.opsActionLog.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            action: "support.appeal.self-review",
+            targetKind: "SupportCaseDecision",
+            targetId: "decision-new",
+          }),
+        }),
+      );
+      expect(db.supportCaseDecision.create).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["another reason", "A different account of why I reviewed my own call."],
+      ["no reason", undefined],
+    ])("refuses the same key with %s", async (_label, selfReviewReason) => {
+      await expect(
+        performCaseAction(
+          "case-1",
+          admin,
+          upheld(selfReviewReason ? { selfReviewReason } : {}),
+        ),
+      ).rejects.toMatchObject({ code: "IDEMPOTENCY_KEY_REUSED", status: 409 });
+      expect(db.supportCaseDecision.create).not.toHaveBeenCalled();
+    });
   });
 
   it("the route's schema takes the reason only on a decision, and refuses a short one", () => {

@@ -41,7 +41,7 @@ export async function stageCaseNotice(
 
 /** Told to the appellant when the operator who made the decision under appeal decided it; information only. */
 export const SELF_REVIEW_APPEAL_NOTICE =
-  "This appeal was reviewed by the same officer who made the original decision. If you remain dissatisfied, you may raise a consumer complaint with the National Consumer Helpline (https://consumerhelpline.gov.in) or a consumer commission (https://edaakhil.nic.in), or appeal a grievance under the IT intermediary rules to the Grievance Appellate Committee (https://gac.gov.in).";
+  "This appeal was reviewed by the same officer who made the original decision. If you remain dissatisfied, you may raise a consumer complaint with the National Consumer Helpline (https://consumerhelpline.gov.in) or a consumer commission (https://e-jagriti.gov.in), or appeal a grievance under the IT intermediary rules to the Grievance Appellate Committee (https://gac.gov.in).";
 
 /** A decision notice's text, with the self-review notice when the appeal's own decider decided it. */
 export function decisionNoticeText(message: string, selfReview: boolean) {

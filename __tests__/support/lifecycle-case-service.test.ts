@@ -444,18 +444,33 @@ describe("staff lifecycle patch", () => {
     },
   );
 
-  it("lets the operator who made the appealed decision resolve, then close, the appeal", async () => {
+  it.each(["RESOLVED", "CLOSED"] as const)(
+    "refuses to move an undecided appeal to %s, so it ends only with a decision",
+    async (status) => {
+      db.supportCase.findUnique.mockResolvedValueOnce(
+        record({ appealOfDecisionId: "decision-0" }) as never,
+      );
+      db.supportCaseDecision.findFirst.mockResolvedValue(null);
+      expect(
+        await patchSupportCaseLifecycle(patch({ status }), now),
+      ).toMatchObject({
+        ok: false,
+        status: 409,
+        code: "APPEAL_DECISION_REQUIRED",
+      });
+      expect(db.supportCase.updateMany).not.toHaveBeenCalled();
+    },
+  );
+
+  it("lets the operator who made the appealed decision close the appeal once it is decided, guarded on its status", async () => {
     const ownAppeal = { appealOfDecisionId: "decision-0" };
     db.supportCaseDecision.findUnique.mockResolvedValue({
       decidedById: "staff",
     } as never);
-    db.supportCase.findUnique.mockResolvedValueOnce(record(ownAppeal) as never);
-    db.supportCase.findUniqueOrThrow.mockResolvedValueOnce(
-      record({ ...ownAppeal, status: "RESOLVED" }) as never,
-    );
-    expect(
-      await patchSupportCaseLifecycle(patch({ status: "RESOLVED" }), now),
-    ).toMatchObject({ ok: true });
+    db.supportCaseDecision.findFirst.mockResolvedValue({
+      id: "appeal-decision",
+      appealUntil: new Date(now.getTime() + 4 * DAY),
+    } as never);
     db.supportCase.findUnique.mockResolvedValueOnce(
       resolved(ownAppeal) as never,
     );
@@ -465,7 +480,9 @@ describe("staff lifecycle patch", () => {
     expect(
       await patchSupportCaseLifecycle(patch({ status: "CLOSED" }), now),
     ).toMatchObject({ ok: true });
-    expect(db.supportCase.updateMany).toHaveBeenCalledTimes(2);
+    expect(db.supportCase.updateMany.mock.calls[0][0].where).toMatchObject({
+      status: "RESOLVED",
+    });
   });
 
   it("refuses a move the table forbids", async () => {

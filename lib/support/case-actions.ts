@@ -812,6 +812,17 @@ async function replayCaseActionTx(
     decision.decidedById !== actor.userId
   )
     throw idempotencyKeyReused();
+  // A self-reviewed decision replays only for the reason it was recorded with.
+  const selfReview = await tx.opsActionLog.findFirst({
+    where: {
+      action: SELF_REVIEW_ACTION,
+      targetKind: "SupportCaseDecision",
+      targetId: decision.id,
+    },
+    select: { reason: true },
+  });
+  if (selfReview && selfReview.reason !== input.selfReviewReason)
+    throw idempotencyKeyReused();
   return decision;
 }
 
@@ -1117,6 +1128,18 @@ async function recordCaseDecisionTx(
     actor,
     input,
   );
+  // Written before the move, so an appeal's move to RESOLVED sees its decision in this transaction.
+  const decision = await tx.supportCaseDecision.create({
+    data: {
+      caseId,
+      decidedById: actor.userId,
+      clientActionId: input.clientActionId,
+      outcome: input.outcome,
+      explanation: input.explanation,
+      privateRationale: input.privateRationale,
+      appealUntil: new Date(Date.now() + 7 * 86_400_000),
+    },
+  });
   const moved = await executePatchLifecycleTx(
     tx,
     {
@@ -1130,17 +1153,6 @@ async function recordCaseDecisionTx(
   );
   if (!moved.ok)
     throw new CaseActionError(moved.code, moved.error, moved.status);
-  const decision = await tx.supportCaseDecision.create({
-    data: {
-      caseId,
-      decidedById: actor.userId,
-      clientActionId: input.clientActionId,
-      outcome: input.outcome,
-      explanation: input.explanation,
-      privateRationale: input.privateRationale,
-      appealUntil: new Date(Date.now() + 7 * 86_400_000),
-    },
-  });
   await caseEvent(
     tx,
     caseId,

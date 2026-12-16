@@ -1,11 +1,14 @@
 /**
  * A whole-event refund above ₹25,000 runs at once with two ADMIN rows, on real Postgres through the real admin
- * route and the refund writer, and pays the figure its own seat plan priced.
+ * route and the refund writer, and never pays more than its own seat plan priced: a plan that comes out lower
+ * when it runs pays the lower figure and alerts once, and one that comes out higher is refused.
  */
-import "./harness-guard-mocks";
+import { mockRefundAnswers } from "./harness-guard-mocks";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
+import { assertMoneyOpsBudget } from "../../../lib/backoffice/money-limit";
+import { handleRefundCreated } from "../../../app/api/webhooks/utils";
 import { seedUser } from "../seed";
 import { seedHost } from "./harness";
 import { opsAdmin, refundDoor } from "./harness-edges";
@@ -19,6 +22,7 @@ jest.mock("../../../lib/observability/report", () => ({
 }));
 
 import { POST as adminRefund } from "../../../app/api/admin/refunds/route";
+import { POST as issueRefund } from "../../../app/api/admin/refunds/issue/route";
 
 let admin = "";
 beforeAll(async () => {
@@ -97,4 +101,91 @@ it("a whole-class refund is priced at the ₹30,000 its seat was not delivered, 
   expect(res.status).toBe(200);
   expect(await settledRefundsOf(seat.paymentId)).toEqual([3_000_000]);
   expect(belowClearedAlerts()).toEqual([]);
+});
+
+/** A single-payment partial refund through the issue door. */
+async function partialRefund(paymentId: string, amountPaise: number) {
+  const res = await issueRefund(
+    new NextRequest("https://x.test/api/admin/refunds/issue", {
+      method: "POST",
+      body: JSON.stringify({
+        paymentId,
+        amountPaise,
+        idempotencyKey: randomUUID(),
+        reason: "goodwill for a late start",
+      }),
+    }),
+    { params: Promise.resolve({}) },
+  );
+  expect(res.status).toBe(200);
+}
+
+/** Runs `move` after the door has priced the refund and before its run reads the seat plan again. */
+const betweenPricingAndRun = (move: () => Promise<void>) =>
+  jest.mocked(assertMoneyOpsBudget).mockImplementationOnce(move);
+
+describe("a whole-webinar refund whose plan moves after it was priced", () => {
+  it("priced at ₹40,000, run after a ₹5,000 partial refund, pays the ₹35,000 left and alerts once", async () => {
+    const { webinar, first, second } = await webinarOfTwo();
+    betweenPricingAndRun(() => partialRefund(first.payment.id, 500_000));
+
+    const res = await refundEvent({ webinarId: webinar.webinarId });
+
+    expect(res.status).toBe(200);
+    expect(await settledRefundsOf(first.payment.id)).toEqual([
+      500_000, 1_500_000,
+    ]);
+    expect(await settledRefundsOf(second.payment.id)).toEqual([2_000_000]);
+    expect(belowClearedAlerts()).toEqual([
+      [
+        expect.any(String),
+        expect.objectContaining({
+          extra: expect.objectContaining({
+            clearedPaise: 4_000_000,
+            plannedPaise: 3_500_000,
+          }),
+        }),
+      ],
+    ]);
+  });
+
+  it("priced at ₹35,000 while ₹5,000 was pending is refused when that refund fails before the run, moving nothing", async () => {
+    const { webinar, first, second } = await webinarOfTwo();
+    const gatewayId = `rfnd_dbtier_${randomUUID()}`;
+    mockRefundAnswers.push({ status: "PENDING", refundId: gatewayId });
+    await partialRefund(first.payment.id, 500_000);
+    betweenPricingAndRun(async () => {
+      await handleRefundCreated(
+        gatewayId,
+        first.payment.paymentIntent,
+        500_000,
+        "INR",
+        "failed",
+      );
+    });
+
+    const res = await refundEvent({ webinarId: webinar.webinarId });
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({
+      code: "REFUND_QUOTE_CHANGED",
+      clearedPaise: 3_500_000,
+      quotePaise: 4_000_000,
+    });
+    expect(
+      await prisma.refund.count({
+        where: { paymentId: { in: [first.payment.id, second.payment.id] } },
+      }),
+    ).toBe(1);
+    expect(await settledRefundsOf(first.payment.id)).toEqual([]);
+    expect(await settledRefundsOf(second.payment.id)).toEqual([]);
+    expect(
+      await prisma.payment.count({
+        where: {
+          id: { in: [first.payment.id, second.payment.id] },
+          refundOwedKey: { not: null },
+        },
+      }),
+    ).toBe(0);
+  });
 });

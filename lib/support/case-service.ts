@@ -1825,6 +1825,8 @@ export async function executePatchLifecycleTx(
   if (preconditionFailure) return preconditionFailure;
   const transitionFailure = await patchTransitionRefusalTx(tx, input, existing);
   if (transitionFailure) return transitionFailure;
+  const appealFailure = await undecidedAppealRefusalTx(tx, input, existing);
+  if (appealFailure) return appealFailure;
   const holdFailure = await holdReleaseRefusalTx(tx, input, existing, grant);
   if (holdFailure) return holdFailure;
 
@@ -1834,9 +1836,11 @@ export async function executePatchLifecycleTx(
     where: {
       id: input.caseId,
       updatedAt: new Date(input.expectedUpdatedAt),
-      ...(input.status || isLegalHoldOnlyPatch(input)
-        ? {}
-        : { status: { not: "CLOSED" } }),
+      ...(input.status
+        ? { status: existing.status }
+        : isLegalHoldOnlyPatch(input)
+          ? {}
+          : { status: { not: "CLOSED" } }),
     },
     data: buildLifecycleUpdateData(existing, input, noteTrimmed, now),
   });
@@ -1908,6 +1912,31 @@ export async function executePatchLifecycleTx(
     ok: true as const,
     previousStatus: existing.status,
     supportCase: refreshed,
+  };
+}
+
+/** An appeal leaves review only with its decision, which resolves it in the decision's own transaction. */
+async function undecidedAppealRefusalTx(
+  tx: Tx,
+  input: PatchSupportCaseInput,
+  existing: Pick<
+    SupportCase,
+    "id" | "status" | "appealOfDecisionId" | "appealOfModerationActionId"
+  >,
+) {
+  if (
+    (input.status !== "RESOLVED" && input.status !== "CLOSED") ||
+    input.status === existing.status ||
+    (!existing.appealOfDecisionId && !existing.appealOfModerationActionId) ||
+    (await latestCaseDecisionTx(tx, existing.id))
+  )
+    return null;
+  return {
+    ok: false as const,
+    status: 409 as const,
+    code: "APPEAL_DECISION_REQUIRED" as const,
+    error:
+      "An appeal ends with its decision. Record the decision, which resolves the appeal.",
   };
 }
 
