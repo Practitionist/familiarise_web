@@ -1190,6 +1190,98 @@ describe("run quota refusals (402)", () => {
   });
 });
 
+describe("time-bound bells", () => {
+  const HOUR = 60 * 60_000;
+  const at = (offsetMs: number) =>
+    new Date(Date.now() + offsetMs).toISOString();
+  const reminder = (startsAt: string, overrides: Partial<StagedTrigger> = {}) =>
+    row({
+      workflowId: "appointment-reminder",
+      payload: { ...payload, dateTime: "in a while", dateTimeIso: startsAt },
+      ...overrides,
+    });
+
+  it("discards a reminder whose session has started, with the reason and no trigger", async () => {
+    const result = await attemptTrigger(reminder(at(-60_000)));
+
+    expect(result).toMatchObject({
+      success: true,
+      outcome: "DEAD_LETTER",
+      deadLetterReason: "expired:session_started",
+    });
+    expect(updateCalls()[0]).toMatchObject({
+      where: { id: "nx-1", status: ACTIVE },
+      data: { status: "DEAD_LETTER", lastError: "expired:session_started" },
+    });
+    expect(requests()).toHaveLength(0);
+    expect(mockCaptureException).not.toHaveBeenCalled();
+  });
+
+  it("sends a reminder before its session starts", async () => {
+    const result = await attemptTrigger(reminder(at(HOUR)), { relay: true });
+    expect(result).toMatchObject({ outcome: "SENT" });
+    expect(requests()).toHaveLength(1);
+  });
+
+  it("still sends a booked bell for a session that has passed", async () => {
+    const result = await attemptTrigger(
+      row({ payload: { ...payload, dateTimeIso: at(-2 * HOUR) } }),
+      { relay: true },
+    );
+    expect(result).toMatchObject({ outcome: "SENT" });
+  });
+
+  it("discards a quota-stalled reminder that outlived its session on the next attempt", async () => {
+    const result = await attemptTrigger(
+      reminder(at(-HOUR), {
+        status: "RETRY",
+        attempts: 2,
+        lastError: "review:novu_quota_refused: HTTP 402: limit reached",
+      }),
+      { relay: true },
+    );
+    expect(result).toMatchObject({
+      outcome: "DEAD_LETTER",
+      deadLetterReason: "expired:session_started",
+    });
+    expect(requests()).toHaveLength(0);
+  });
+
+  it("sends the host-live bell after the start and discards it once the session has ended", async () => {
+    const hostLive = (endsAt: string) =>
+      row({
+        workflowId: "session-host-live",
+        payload: { ...payload, endsAtIso: endsAt },
+      });
+
+    expect(await attemptTrigger(hostLive(at(HOUR)))).toMatchObject({
+      outcome: "SENT",
+    });
+    expect(await attemptTrigger(hostLive(at(-60_000)))).toMatchObject({
+      outcome: "DEAD_LETTER",
+      deadLetterReason: "expired:session_ended",
+    });
+    expect(requests()).toHaveLength(1);
+  });
+
+  it("discards every recipient's copy alike and counts it in the run without alerting", async () => {
+    // The host, a co-host and a member of the booking's organisation share one page.
+    mockFindMany.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      reminder(at(-60_000), {
+        kind: "MULTI",
+        recipients: ["host", "cohost", "org-member"],
+      }),
+    ]);
+
+    const result = await drainNotificationOutbox();
+
+    expect(result).toMatchObject({ scanned: 1, expired: 1, deadLettered: 0 });
+    expect(requests()).toHaveLength(0);
+    expect(mockCaptureException).not.toHaveBeenCalled();
+    expect(mockPostOpsChat).not.toHaveBeenCalled();
+  });
+});
+
 describe("runNotificationDrainTick", () => {
   const now = new Date("2026-09-15T09:00:00Z");
   const due = {

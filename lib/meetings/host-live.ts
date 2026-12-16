@@ -50,6 +50,7 @@ export async function stageHostLiveBell(
     const occurrence = await tx.appointmentOccurrence.findUnique({
       where: { id: occurrenceId },
       select: {
+        endsAt: true,
         appointment: {
           select: {
             id: true,
@@ -106,6 +107,7 @@ export async function stageHostLiveBell(
         ),
         consultantName: plan?.expertProfile?.user?.name || "Your host",
         dashboardUrl: appointmentItemHref(appointment.id),
+        endsAtIso: occurrence.endsAt.toISOString(),
       },
       dedupeKey: `host-live:${occurrenceId}`,
       entityRef: `occurrence:${occurrenceId}`,

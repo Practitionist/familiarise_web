@@ -41,6 +41,34 @@ const novuPayloadSchema = z.record(
 /** The dead-letter reason for a row whose stored payload does not parse. */
 const INVALID_PAYLOAD = "payload:invalid";
 
+/** A reminder is true only until its session starts. */
+export const SESSION_STARTED = "expired:session_started";
+/** "Your host is live" is sent after the start by design, so it holds until the session ends. */
+export const SESSION_ENDED = "expired:session_ended";
+
+/** Bells true only before a moment, named by a payload field the producer stamps. */
+const TIME_BOUND_BELLS: Readonly<
+  Record<string, { field: string; reason: string }>
+> = {
+  "appointment-reminder": { field: "dateTimeIso", reason: SESSION_STARTED },
+  "session-host-live": { field: "endsAtIso", reason: SESSION_ENDED },
+};
+
+/** Why a time-bound bell is no longer true at `now`, or null when it may still be sent. */
+export function expiredBellReason(
+  workflowId: string,
+  payload: NovuPayload,
+  now: Date,
+): string | null {
+  const rule = TIME_BOUND_BELLS[workflowId];
+  const at = rule ? payload[rule.field] : undefined;
+  if (!rule || typeof at !== "string") return null;
+  const moment = Date.parse(at);
+  return Number.isFinite(moment) && moment <= now.getTime()
+    ? rule.reason
+    : null;
+}
+
 export interface TriggerResult {
   success: boolean;
   error?: Error | string;
@@ -890,6 +918,8 @@ export async function attemptTrigger(
   }
   const payload = novuPayloadSchema.safeParse(row.payload);
   if (!payload.success) return deadLetter(INVALID_PAYLOAD, row.attempts);
+  const expired = expiredBellReason(row.workflowId, payload.data, now);
+  if (expired) return deadLetter(expired, row.attempts);
 
   let recipients = row.recipients;
   let anchor = row.firstAttemptAt ? new Date(row.firstAttemptAt) : null;

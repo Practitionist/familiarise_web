@@ -220,6 +220,8 @@ export type SessionHostLivePayload = NotificationScope & {
   planTitle: string;
   consultantName: string;
   dashboardUrl: string;
+  /** The session's end; the relay discards the bell from then on. */
+  endsAtIso?: string;
 };
 
 /** One side of a session-outcome notice; `subject` and `message` are rendered in the recipient's zone. */

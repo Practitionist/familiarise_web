@@ -73,6 +73,8 @@ export interface NotificationDrainResult {
   sent: number;
   retried: number;
   deadLettered: number;
+  /** Time-bound bells discarded unsent because their moment had passed. */
+  expired: number;
   errors: string[];
 }
 
@@ -139,6 +141,7 @@ export async function runNotificationDrainTick(params: {
       sent: 0,
       retried: 0,
       deadLettered: 0,
+      expired: 0,
       errors: [],
     };
     const tickFailures: Array<{
@@ -189,6 +192,9 @@ export async function runNotificationDrainTick(params: {
       }
       if (outcome.outcome === "SENT") {
         result.sent += 1;
+      } else if (outcome.deadLetterReason?.startsWith("expired:")) {
+        result.expired += 1;
+        return true;
       } else if (outcome.outcome === "DEAD_LETTER") {
         result.deadLettered += 1;
         if (isExpectedBellDeadLetter(outcome.deadLetterReason)) return true;
@@ -293,6 +299,7 @@ export async function runNotificationDrainTick(params: {
       "outbox.sent": result.sent,
       "outbox.retried": result.retried,
       "outbox.dead_lettered": result.deadLettered,
+      "outbox.expired": result.expired,
     });
 
     Sentry.metrics?.count?.("notifications.outbox.drained", result.sent);
