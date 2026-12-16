@@ -12,10 +12,8 @@ import {
   publicProfileFacts,
 } from "@/lib/profiles/public-profile";
 import {
-  isCoPresenterCopy,
   reviewEngagementSelect,
   reviewEngagementTag,
-  type EventHostFacts,
   type ReviewEngagementFacts,
 } from "@/lib/reviews-engagement";
 import type {
@@ -215,16 +213,15 @@ export const scorableReviewSelect = {
 } satisfies Prisma.ExpertReviewSelect;
 
 /**
- * A review counts toward a score when staff have not excluded it, its engagement
- * was charged and not fully refunded, and it is not a co-presenter copy.
+ * A review counts toward a score when it names a booking, staff have not
+ * excluded it, and its engagement was charged and not fully refunded.
  */
 export function countsTowardScore(
-  review: ReviewEngagementFacts &
-    EventHostFacts & { excludedFromAggregateAt: Date | null },
+  review: ReviewEngagementFacts & { excludedFromAggregateAt: Date | null },
 ): boolean {
   return (
+    review.appointmentId !== null &&
     review.excludedFromAggregateAt === null &&
-    !isCoPresenterCopy(review) &&
     reviewEngagementTag(review) === null
   );
 }

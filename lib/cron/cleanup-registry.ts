@@ -517,7 +517,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Catch up review scores",
       description:
-        "Recompute the score of each expert whose reviewed booking had a refund settle, a chargeback lost or its credits given back since the score was last computed",
+        "Recompute the score of each expert whose reviewed booking had a refund settle, a chargeback lost or its credits given back since the score was last computed, or whose score predates the current scoring rules",
       operatorDescription:
         "Updates expert review scores after refunds, lost chargebacks and returned credits, so a refunded booking stops counting",
       category: "Refunds",
@@ -541,6 +541,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           recomputed: r.recomputed,
           failed: r.failed,
           hasMore: r.hasMore,
+          checkpoint: r.checkpoint,
         }),
         items: (r) => ({ processed: r.recomputed, errors: r.failed }),
         failureMessage: "Failed to catch up review scores",

@@ -171,42 +171,46 @@ describe("a chargeback lost or credits given back read as refunded", () => {
   });
 });
 
+/** Runs the copy-cleanup migration's statements in the caller's transaction, with every trigger and cascade live. */
+async function applyCopyCleanup(tx: Tx) {
+  await tx.$executeRawUnsafe(`SET LOCAL session_replication_role = origin`);
+  const body = MIGRATION.split(/^BEGIN;$/m)[1]?.split(/^COMMIT;$/m)[0] ?? "";
+  const statements = body
+    .split(/;\s*$/m)
+    .map((statement) => statement.trim())
+    .filter(Boolean);
+  if (statements.length === 0) throw new Error("the migration has no body");
+  for (const statement of statements) await tx.$executeRawUnsafe(statement);
+}
+
 describe("a group review rates the event and its host only", () => {
-  it("a co-presenter copy kept for moderation neither counts nor is listed on the co-presenter's profile", async () => {
+  it("a former host's reviews of an event whose plan moved still count and are listed", async () => {
     const out = await inRolledBackTransaction(async (tx) => {
+      const formerHostId = await expert(tx);
       const hostId = await expert(tx);
       const presenterId = await expert(tx);
       const event = await webinarWithCoHost(tx, hostId, presenterId);
       for (let i = 0; i < 5; i++) {
         const who = await learner(tx);
         await pay(tx, who.userId, event.appointmentId, paid);
-        await groupReview(tx, hostId, event, who.id);
-        await groupReview(tx, presenterId, event, who.id);
+        await groupReview(tx, formerHostId, event, who.id);
       }
-      const groupScore = async (id: string) => {
-        await recomputeConsultantRating(tx, id, NOW);
-        return (
-          await tx.expertProfile.findUniqueOrThrow({
-            where: { id },
-            select: { ratedEventsGroup: true },
-          })
-        ).ratedEventsGroup;
-      };
-      const listed = async (id: string) =>
-        sanitisePublicReviews(
-          await tx.expertReview.findMany({
-            relationLoadStrategy: "join",
-            where: { expertProfileId: id, deletedAt: null },
-            select: publicReviewSelect,
-          }),
-        ).length;
+      await recomputeConsultantRating(tx, formerHostId, NOW);
+      const scored = await tx.expertProfile.findUniqueOrThrow({
+        where: { id: formerHostId },
+        select: { ratedEventsGroup: true },
+      });
+      const rows = await tx.expertReview.findMany({
+        relationLoadStrategy: "join",
+        where: { expertProfileId: formerHostId, deletedAt: null },
+        select: publicReviewSelect,
+      });
       return {
-        events: [await groupScore(hostId), await groupScore(presenterId)],
-        listed: [await listed(hostId), await listed(presenterId)],
+        events: scored.ratedEventsGroup,
+        listed: sanitisePublicReviews(rows).length,
       };
     });
-    expect(out.events).toEqual([1, 0]);
-    expect(out.listed).toEqual([5, 0]);
+    expect(out).toEqual({ events: 1, listed: 5 });
   });
 
   it("a host's group review creates nothing on a co-presenter's profile", async () => {
@@ -223,16 +227,25 @@ describe("a group review rates the event and its host only", () => {
     expect(onPresenter).toBe(0);
   });
 
-  it("the data migration removes a copy with its revisions and keeps the host's own review and a reported copy", async () => {
-    const left = await inRolledBackTransaction(async (tx) => {
+  it("the data migration deletes a proven copy, takes a reported copy out of every live read, and leaves a former host's review", async () => {
+    const out = await inRolledBackTransaction(async (tx) => {
+      const formerHostId = await expert(tx);
       const hostId = await expert(tx);
       const presenterId = await expert(tx);
       const event = await webinarWithCoHost(tx, hostId, presenterId);
       const first = await learner(tx);
       const second = await learner(tx);
+      const third = await learner(tx);
       const hostReview = await groupReview(tx, hostId, event, first.id);
       const copy = await groupReview(tx, presenterId, event, first.id);
+      await groupReview(tx, hostId, event, second.id);
       const reportedCopy = await groupReview(tx, presenterId, event, second.id);
+      const formerHostReview = await groupReview(
+        tx,
+        formerHostId,
+        event,
+        third.id,
+      );
       await relaxedInsert(tx, "ExpertReviewRevision", {
         reviewId: copy,
         revisionNo: 1,
@@ -243,25 +256,32 @@ describe("a group review rates the event and its host only", () => {
         reason: "spam",
         reviewId: reportedCopy,
       });
-      // The migration runs with every trigger and cascade live.
-      await tx.$executeRawUnsafe(`SET LOCAL session_replication_role = origin`);
-      const remove = /DELETE FROM[\s\S]*?;/.exec(MIGRATION)?.[0];
-      if (!remove) throw new Error("the migration has no DELETE");
-      await tx.$executeRawUnsafe(remove);
-      const reviews = await tx.expertReview.findMany({
-        where: { id: { in: [hostReview, copy, reportedCopy] } },
-        select: { id: true },
+      await applyCopyCleanup(tx);
+      const rows = await tx.expertReview.findMany({
+        where: {
+          id: { in: [hostReview, copy, reportedCopy, formerHostReview] },
+        },
+        select: { id: true, deletedAt: true, removedBy: true },
       });
-      const revisions = await tx.expertReviewRevision.count({
-        where: { reviewId: copy },
-      });
+      const state = (id: string) => {
+        const row = rows.find((r) => r.id === id);
+        if (!row) return "deleted";
+        return row.deletedAt ? `removed by ${row.removedBy}` : "live";
+      };
       return {
-        reviews: reviews.map((r) => r.id).sort(),
-        expected: [hostReview, reportedCopy].sort(),
-        revisions,
+        states: [hostReview, copy, reportedCopy, formerHostReview].map(state),
+        revisions: await tx.expertReviewRevision.count({
+          where: { reviewId: copy },
+        }),
+        reportStillNamesIt: await tx.moderationReport.count({
+          where: { reviewId: reportedCopy },
+        }),
       };
     });
-    expect(left.reviews).toEqual(left.expected);
-    expect(left.revisions).toBe(0);
+    expect(out).toEqual({
+      states: ["live", "deleted", "removed by MODERATION", "live"],
+      revisions: 0,
+      reportStillNamesIt: 1,
+    });
   });
 });

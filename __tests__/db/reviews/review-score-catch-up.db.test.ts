@@ -26,10 +26,25 @@ jest.mock("../../../lib/prisma", () => {
   });
   return { ...actual, __esModule: true, default: routed };
 });
+/** The checkpoint the last run left, standing in for the run history the lock double does not write. */
+const mockCheckpoint: { value: string | null } = { value: null };
 jest.mock("../../../lib/cron/with-cron-lock", () => ({
   ...jest.requireActual("../../../lib/cron/with-cron-lock"),
   withCronLock: jest.requireActual("../../fixtures/lock-mocks").runWithLease,
+  readJobCheckpoint: async () => mockCheckpoint.value,
 }));
+/** Experts whose recompute throws, to prove they do not block the experts after them. */
+const mockFailing = new Set<string>();
+jest.mock("../../../lib/reviews", () => {
+  const actual = jest.requireActual("../../../lib/reviews");
+  return {
+    ...actual,
+    recomputeConsultantRating: (tx: unknown, id: string, now?: Date) =>
+      mockFailing.has(id)
+        ? Promise.reject(new Error(`recompute of ${id} failed`))
+        : actual.recomputeConsultantRating(tx, id, now),
+  };
+});
 
 import { recomputeConsultantRating } from "../../../lib/reviews";
 import { catchUpReviewScores } from "../../../lib/reviews-score-catch-up";
@@ -54,14 +69,28 @@ const DRAINED_AT = new Date("2030-01-01T00:00:00Z");
 const SCORED_AT = new Date(RUN_AT.getTime() - 60 * 60_000);
 const SETTLED_AT = new Date(RUN_AT.getTime() - 30 * 60_000);
 
+/** One run that carries its checkpoint to the next, as the run history does. */
+async function run(now: Date, limit?: number) {
+  const result = await catchUpReviewScores({ now, limit });
+  mockCheckpoint.value = result.checkpoint ?? null;
+  return result;
+}
+
+/** Runs until a run reaches the end of the experts. */
+async function runPass(now: Date) {
+  while ((await run(now)).hasMore);
+}
+
 async function inRoutedTransaction<T>(fn: (tx: Tx) => Promise<T>) {
   return inRolledBackTransaction(async (tx) => {
     mockRouting.tx = tx;
     try {
-      while ((await catchUpReviewScores({ now: DRAINED_AT })).hasMore);
+      await runPass(DRAINED_AT);
+      mockCheckpoint.value = null;
       return await fn(tx);
     } finally {
       mockRouting.tx = null;
+      mockFailing.clear();
     }
   });
 }
@@ -111,6 +140,7 @@ describe("catch-up-review-scores", () => {
       recomputed: 1,
       failed: 0,
       hasMore: false,
+      checkpoint: null,
     });
     expect(out.after).toEqual({
       publishedRatingOneToOne: 5,
@@ -169,6 +199,62 @@ describe("catch-up-review-scores", () => {
       RUN_AT,
       RUN_AT,
     ]);
+  });
+
+  it("recomputes once an expert scored before the scoring rules changed, with no refund to prompt it", async () => {
+    const out = await inRoutedTransaction(async (tx) => {
+      const expertId = await expert(tx);
+      for (let i = 0; i < 5; i++) await oneToOne(tx, expertId, 5, null);
+      await tx.expertProfile.update({
+        where: { id: expertId },
+        data: {
+          publishedRatingOneToOne: 5,
+          ratedClientsOneToOne: 5,
+          ratingAggregatedAt: new Date("2026-12-01T00:00:00Z"),
+        },
+      });
+      const first = await catchUpReviewScores({ now: RUN_AT });
+      const scored = await scoreOf(tx, expertId);
+      const second = await catchUpReviewScores({ now: RUN_AT });
+      return { first: first.found, scored, second: second.found };
+    });
+    expect(out).toEqual({
+      first: 1,
+      scored: {
+        publishedRatingOneToOne: null,
+        ratedClientsOneToOne: 0,
+        ratingAggregatedAt: RUN_AT,
+      },
+      second: 0,
+    });
+  });
+
+  it("an expert whose recompute keeps failing does not stop the experts after it, and is tried again next pass", async () => {
+    const out = await inRoutedTransaction(async (tx) => {
+      const ids: string[] = [];
+      for (let i = 0; i < 3; i++) {
+        const expertId = await expert(tx);
+        await oneToOne(tx, expertId, 5, paid);
+        ids.push(expertId);
+      }
+      ids.sort();
+      mockFailing.add(ids[0]).add(ids[1]);
+      const first = await run(RUN_AT, 2);
+      const second = await run(RUN_AT, 2);
+      const third = await run(RUN_AT, 2);
+      return {
+        runs: [first, second, third].map((r) => [r.recomputed, r.failed]),
+        lastStamped: (await scoreOf(tx, ids[2])).ratingAggregatedAt,
+      };
+    });
+    expect(out).toEqual({
+      runs: [
+        [0, 2],
+        [1, 0],
+        [0, 2],
+      ],
+      lastStamped: RUN_AT,
+    });
   });
 
   it("an organisation-funded booking refunded in full to the organisation is tagged Refunded and stops counting", async () => {

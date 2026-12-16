@@ -7,10 +7,7 @@ import type {
   ReviewTrack,
 } from "@prisma/client";
 
-import {
-  REFUNDABLE_BALANCE_SELECT,
-  refundableBalancePaise,
-} from "@/lib/payments/refundable-balance";
+import { settledLossPaise } from "@/lib/payments/refundable-balance";
 
 /**
  * Why a review does not count toward its expert's score. It stays published and
@@ -44,7 +41,14 @@ export const engagementPaymentSelect = {
     where: { status: "SUCCEEDED", deletedAt: null },
     select: { amountPaise: true, status: true },
   },
-  disputes: REFUNDABLE_BALANCE_SELECT.disputes,
+  disputes: {
+    select: {
+      amountPaise: true,
+      status: true,
+      deductedAmountPaise: true,
+      decidedAt: true,
+    },
+  },
   /** What each credit usage still holds; a credit given back is decremented to zero or deleted. */
   creditUsages: { select: { amountPaise: true } },
 } satisfies Prisma.PaymentSelect;
@@ -70,20 +74,11 @@ export const seatPaymentsArgs = {
   select: engagementPaymentSelect,
 } satisfies Prisma.User$paymentsArgs;
 
-/** The expert of the plan behind a group review's event: its host. */
-export const eventHostSelect = {
-  webinar: { select: { webinarPlan: { select: { expertProfileId: true } } } },
-  class: { select: { classPlan: { select: { expertProfileId: true } } } },
-} satisfies Prisma.AppointmentSelect;
-
 /** The facts the rule reads, for a review read that needs nothing else from these relations. */
 export const reviewEngagementSelect = {
   appointmentId: true,
-  expertProfileId: true,
   track: true,
-  appointment: {
-    select: { payments: bookingPaymentsArgs, ...eventHostSelect },
-  },
+  appointment: { select: { payments: bookingPaymentsArgs } },
   learnerProfile: {
     select: { user: { select: { payments: seatPaymentsArgs } } },
   },
@@ -103,6 +98,7 @@ interface EngagementPayment {
     amountPaise: Paise;
     status: DisputeStatus;
     deductedAmountPaise: Paise | null;
+    decidedAt: Date | null;
   }[];
   creditUsages: { amountPaise: Paise }[];
 }
@@ -113,29 +109,6 @@ export interface ReviewEngagementFacts {
   track: ReviewTrack | null;
   appointment: { payments: EngagementPayment[] } | null;
   learnerProfile: { user: { payments: EngagementPayment[] } } | null;
-}
-
-/** A review row carrying the reviewed expert and {@link eventHostSelect} under its appointment. */
-export interface EventHostFacts {
-  expertProfileId: string;
-  track: ReviewTrack | null;
-  appointment: {
-    webinar?: { webinarPlan: { expertProfileId: string | null } | null } | null;
-    class?: { classPlan: { expertProfileId: string | null } | null } | null;
-  } | null;
-}
-
-/**
- * A group review rates the event and its host only: one on another expert's
- * profile (a co-presenter copy kept for moderation) neither counts nor is listed.
- */
-export function isCoPresenterCopy(review: EventHostFacts): boolean {
-  if (review.track !== "GROUP") return false;
-  const host =
-    review.appointment?.webinar?.webinarPlan?.expertProfileId ??
-    review.appointment?.class?.classPlan?.expertProfileId ??
-    null;
-  return host !== null && host !== review.expertProfileId;
 }
 
 /** Value charged for one payment: money to the payer or their organisation, credits the payer held, or a licence seat at its list price. */
@@ -154,23 +127,29 @@ function creditsCharged(p: EngagementPayment): number {
     .reduce((sum, leg) => sum + Number(leg.amountPaise), 0);
 }
 
-/** Money returned by SUCCEEDED refunds and lost chargebacks, as the refundable balance counts them. */
+/**
+ * Money returned by SUCCEEDED refunds and chargebacks settled against the
+ * platform, counting a decided dispute only by its recorded figure.
+ */
 function moneyReturned(p: EngagementPayment): boolean {
   const gross = Number(p.amountPaise);
   if (gross <= 0) return true;
-  return (
-    refundableBalancePaise(gross, {
-      refunds: p.refunds
-        .filter((r) => r.status === "SUCCEEDED")
-        .map((r) => ({ amountPaise: Number(r.amountPaise), status: r.status })),
-      disputes: p.disputes.map((d) => ({
-        amountPaise: Number(d.amountPaise),
+  const refunded = p.refunds
+    .filter((r) => r.status === "SUCCEEDED")
+    .reduce((sum, r) => sum + Number(r.amountPaise), 0);
+  const lost = p.disputes.reduce(
+    (sum, d) =>
+      sum +
+      settledLossPaise({
         status: d.status,
+        amountPaise: Number(d.amountPaise),
         deductedAmountPaise:
           d.deductedAmountPaise === null ? null : Number(d.deductedAmountPaise),
-      })),
-    }) === 0
+        decidedAt: d.decidedAt,
+      }),
+    0,
   );
+  return refunded + lost >= gross;
 }
 
 /**
@@ -189,8 +168,8 @@ function fullyRefunded(p: EngagementPayment): boolean {
 /**
  * A review counts toward a score only when value above zero was charged for the
  * reviewer's engagement and not all of it came back (refunds, a lost chargeback,
- * credits given back).
- * A review with no booking on record keeps counting, as it always has.
+ * credits given back). A review with no booking on record has no engagement to
+ * describe, so it carries no tag; `countsTowardScore` leaves it out of the score.
  */
 export function reviewEngagementTag(
   review: ReviewEngagementFacts,

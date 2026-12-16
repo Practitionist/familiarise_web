@@ -23,11 +23,8 @@ import {
 } from "@/lib/data/review-privacy";
 import {
   bookingPaymentsArgs,
-  eventHostSelect,
-  isCoPresenterCopy,
   reviewEngagementTag,
   seatPaymentsArgs,
-  type EventHostFacts,
   type ReviewEngagementFacts,
   type ReviewEngagementTag,
 } from "@/lib/reviews-engagement";
@@ -81,10 +78,8 @@ export const publicReviewSelect = {
       },
     },
   },
-  /** Feeds the engagement tag and the event's host; dropped by the sanitiser. */
-  appointment: {
-    select: { payments: bookingPaymentsArgs, ...eventHostSelect },
-  },
+  /** Feeds the engagement tag with `learnerProfile.user.payments`; dropped by the sanitiser. */
+  appointment: { select: { payments: bookingPaymentsArgs } },
 } as const;
 
 /** The reviewer as a public surface receives them: a name and an avatar. */
@@ -108,14 +103,10 @@ type EngagementPayments = NonNullable<
   ReviewEngagementFacts["learnerProfile"]
 >["user"]["payments"];
 
-interface PublicReviewShape
-  extends
-    Omit<ReviewEngagementFacts, "learnerProfile" | "appointment">,
-    EventHostFacts {
-  appointment:
-    | (EventHostFacts["appointment"] &
-        NonNullable<ReviewEngagementFacts["appointment"]>)
-    | null;
+interface PublicReviewShape extends Omit<
+  ReviewEngagementFacts,
+  "learnerProfile"
+> {
   isAnonymous: boolean;
   excludedFromAggregateAt?: Date | null;
   replyBody?: string | null;
@@ -158,11 +149,8 @@ export function sanitisePublicReview<T extends PublicReviewShape>(
   return { ...out, replyBody: null, repliedAt: null };
 }
 
-/** Sanitise a list, leaving out co-presenter copies: a group review is listed on its host's profile only. */
 export function sanitisePublicReviews<T extends PublicReviewShape>(
   reviews: T[],
 ): PublicReview<T>[] {
-  return reviews
-    .filter((review) => !isCoPresenterCopy(review))
-    .map(sanitisePublicReview);
+  return reviews.map(sanitisePublicReview);
 }

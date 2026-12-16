@@ -27,6 +27,7 @@ type Payment = Row["appointment"] extends infer A
   : never;
 
 const APPT = "appt-1";
+const DECIDED = new Date("2026-12-01T00:00:00Z");
 
 function payment(over: Partial<Payment> = {}): Payment {
   return { ...engagementPayment(APPT, BigInt(100_000)), ...over };
@@ -40,13 +41,16 @@ const refund = (
   status,
 });
 
+/** A dispute; a terminal one is decided unless `decidedAt` says it was decided before figures were stored. */
 const dispute = (
-  status: "LOST" | "WON" | "UNDER_REVIEW",
+  status: "LOST" | "WON" | "UNDER_REVIEW" | "CLOSED",
   deducted: number | null,
+  decidedAt: Date | null = status === "UNDER_REVIEW" ? null : DECIDED,
 ) => ({
   amountPaise: BigInt(100_000),
   status,
   deductedAmountPaise: deducted === null ? null : BigInt(deducted),
+  decidedAt,
 });
 
 /** Credits charged on a payment; `stillUsed` is what has not been given back. */
@@ -58,9 +62,8 @@ const credits = (charged: number, stillUsed: number[]) => ({
 function oneToOne(payments: Payment[]): Row {
   return {
     appointmentId: APPT,
-    expertProfileId: "ep-1",
     track: "ONE_TO_ONE",
-    appointment: { payments, webinar: null, class: null },
+    appointment: { payments },
     learnerProfile: { user: { payments: [] } },
   };
 }
@@ -68,9 +71,8 @@ function oneToOne(payments: Payment[]): Row {
 function seat(own: Payment[]): Row {
   return {
     appointmentId: APPT,
-    expertProfileId: "ep-1",
     track: "GROUP",
-    appointment: { payments: [], webinar: null, class: null },
+    appointment: { payments: [] },
     learnerProfile: { user: { payments: own } },
   };
 }
@@ -170,6 +172,16 @@ describe("which funding shapes count toward the score", () => {
       null,
     ],
     [
+      "a dispute decided with no deduction figure recorded",
+      oneToOne([payment({ disputes: [dispute("CLOSED", null)] })]),
+      null,
+    ],
+    [
+      "a dispute lost before deduction figures were stored",
+      oneToOne([payment({ disputes: [dispute("LOST", null, null)] })]),
+      "REFUNDED",
+    ],
+    [
       "a credit-funded booking whose credits were all given back",
       oneToOne([payment({ amountPaise: BigInt(0), ...credits(100_000, []) })]),
       "REFUNDED",
@@ -218,7 +230,7 @@ describe("which funding shapes count toward the score", () => {
       "REFUNDED",
     ],
     [
-      "a review with no booking on record",
+      "a review with no booking on record carries no tag (and does not count)",
       { ...oneToOne([]), appointmentId: null },
       null,
     ],
