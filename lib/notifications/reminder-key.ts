@@ -25,15 +25,32 @@ export function reminderEntityRefBounds(windowLabel: ReminderWindowLabel) {
   return { startsWith: ENTITY_PREFIX, endsWith: `:${windowLabel}` };
 }
 
-/** The occurrence and start second a ref names; null for any other shape. */
+const REF_SHAPE = /^occurrence:(.+):(\d+):(24h|1h|15m)$/;
+
+/** The session and start second any window's reminder ref names; null for any other ref. */
+export function reminderRefSession(
+  ref: string | null | undefined,
+): { occurrenceId: string; startsAtSeconds: number; window: string } | null {
+  const match = ref ? REF_SHAPE.exec(ref) : null;
+  return match
+    ? {
+        occurrenceId: match[1],
+        startsAtSeconds: Number(match[2]),
+        window: match[3],
+      }
+    : null;
+}
+
+/** The occurrence and start second one window's ref names; null for any other shape. */
 export function parseReminderEntityRef(
   ref: string,
   windowLabel: ReminderWindowLabel,
 ): { occurrenceId: string; startsAtSeconds: number } | null {
-  const { startsWith, endsWith } = reminderEntityRefBounds(windowLabel);
-  if (!ref.startsWith(startsWith) || !ref.endsWith(endsWith)) return null;
-  const middle = ref.slice(startsWith.length, ref.length - endsWith.length);
-  const match = /^(.+):(\d+)$/.exec(middle);
-  if (!match) return null;
-  return { occurrenceId: match[1], startsAtSeconds: Number(match[2]) };
+  const session = reminderRefSession(ref);
+  return session?.window === windowLabel
+    ? {
+        occurrenceId: session.occurrenceId,
+        startsAtSeconds: session.startsAtSeconds,
+      }
+    : null;
 }

@@ -186,8 +186,7 @@ export function stageAppointmentBookedEmail(
 
 // ── Cancelled ───────────────────────────────────────────────────────────────
 
-export interface AppointmentCancelledEmailArgs {
-  appointmentId: string;
+interface CancelledEmailFields {
   userIds: string[];
   startsAt?: Date | null;
   cancelledBy: string;
@@ -198,9 +197,30 @@ export interface AppointmentCancelledEmailArgs {
   requiredFor?: readonly string[];
   /** A host removed this one seat from a class or webinar; nothing was cancelled. */
   removedFrom?: { eventLabel: string; planTitle: string };
-  /** The request was declined before it was ever confirmed. */
-  declined?: boolean;
   dashboardUrl: string;
+}
+
+/** A cancelled booking names its appointment; a declined request names itself, as it may hold none yet. */
+export type AppointmentCancelledEmailArgs = CancelledEmailFields &
+  (
+    | { appointmentId: string; declinedRequestId?: undefined }
+    | { declinedRequestId: string; appointmentId?: undefined }
+  );
+
+function cancelledSubject(
+  args: AppointmentCancelledEmailArgs,
+  zone: EmailRecipient["zone"],
+): string {
+  if (args.removedFrom) {
+    return `You were removed from ${args.removedFrom.planTitle}`;
+  }
+  if (args.declinedRequestId !== undefined) {
+    return "Your booking request was declined";
+  }
+  if (args.startsAt) {
+    return `Your session on ${whenText(args.startsAt, zone)} was cancelled`;
+  }
+  return "Your session was cancelled";
 }
 
 function buildCancelledEmail(args: AppointmentCancelledEmailArgs): {
@@ -217,15 +237,11 @@ function buildCancelledEmail(args: AppointmentCancelledEmailArgs): {
       category: "APPOINTMENTS",
       requiredFor: args.requiredFor,
       traceRenderFailure: isRequired(args.requiredFor),
-      entityRef: `appointment:${args.appointmentId}`,
-      subject: (r) =>
-        args.removedFrom
-          ? `You were removed from ${args.removedFrom.planTitle}`
-          : args.declined
-            ? "Your booking request was declined"
-            : args.startsAt
-              ? `Your session on ${whenText(args.startsAt, r.zone)} was cancelled`
-              : "Your session was cancelled",
+      entityRef:
+        args.declinedRequestId === undefined
+          ? `appointment:${args.appointmentId}`
+          : `request:${args.declinedRequestId}`,
+      subject: (r) => cancelledSubject(args, r.zone),
       render: (r) =>
         React.createElement(AppointmentCancelledEmail, {
           recipientName: greet(r),
@@ -236,7 +252,7 @@ function buildCancelledEmail(args: AppointmentCancelledEmailArgs): {
           reason: args.reason ?? undefined,
           refundText: showRefund(r) ? args.refundText : undefined,
           removedFrom: args.removedFrom,
-          declined: args.declined,
+          declined: args.declinedRequestId !== undefined,
           dashboardUrl: absolute(args.dashboardUrl),
           unsubscribeUrl: r.unsubscribeUrl,
         }),

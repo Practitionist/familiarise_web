@@ -30,8 +30,8 @@ export type DeclinedRequestFunding = {
 } | null;
 
 /**
- * The money line of a decline notice, staged before any refund moves, so it never quotes an
- * amount: the refund's own receipt carries the confirmed one.
+ * The money line of a decline notice. It is staged when only an owed refund exists, so it promises
+ * a refund will happen, never that one has started, and never quotes an amount: the receipt does.
  */
 export function declinedRequestMoneyText(
   funding: DeclinedRequestFunding,
@@ -40,10 +40,10 @@ export function declinedRequestMoneyText(
     return "You were not charged for this request.";
   if (!funding.refundDue) return undefined;
   if (funding.rail === "CREDITS") {
-    return "The credits you used are being returned to your account.";
+    return "The credits you used will be returned to your account.";
   }
   if (funding.rail === "INTERNAL") {
-    return "You were not charged; the amount goes back to your organisation's balance.";
+    return "You were not charged; the amount will go back to your organisation's balance.";
   }
-  return "Your refund has started. We will email a receipt with the amount once it is confirmed.";
+  return "A refund is due and will be processed. We will email you a receipt with the amount once it is confirmed.";
 }

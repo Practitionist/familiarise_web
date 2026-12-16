@@ -84,6 +84,10 @@ import {
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import * as Sentry from "@sentry/nextjs";
 import { postOpsChat } from "@/lib/observability/ops-chat";
+import {
+  REMINDER_SUPERSEDED,
+  reminderSuperseded,
+} from "@/lib/notifications/reminder-due";
 import { nextRetryAt } from "@/lib/retry/backoff";
 import {
   providerWindowRefusal,
@@ -344,7 +348,9 @@ export async function runEmailRetryTick(params: {
 
       let refusal: string | null;
       try {
-        refusal = await recipientRefusal(prisma, row);
+        refusal = (await reminderSuperseded(row.entityRef))
+          ? REMINDER_SUPERSEDED
+          : await recipientRefusal(prisma, row);
         if (!refusal) {
           await stampFirstAttempt(prisma.emailOutbox, row.id, new Date(now()));
         }

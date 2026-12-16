@@ -10,12 +10,14 @@ import {
   futureAt,
   HOUR_MS,
   seedConsultee,
+  seedDualRole,
   seedHost,
   seedOneToOne,
   type SeededConsultee,
   type SeededHost,
 } from "./harness";
 import { sessionUser } from "./harness-edges";
+import { seedRequest } from "./harness-host";
 
 jest.mock("../../../lib/novu/client", () => ({
   __esModule: true,
@@ -50,6 +52,7 @@ jest.mock("../../../lib/stream/access-revocation", () =>
 import { PATCH as patchConsultation } from "../../../app/api/bookings/consultations/[consultationId]/route";
 import { PATCH as patchSubscription } from "../../../app/api/bookings/subscriptions/[subscriptionId]/route";
 import { refundBookingPayment } from "../../../lib/payments/operations/booking-refund";
+import { resolveGoHref } from "../../../lib/dashboard/go";
 
 function decide(
   kind: "consultation" | "subscription",
@@ -155,6 +158,9 @@ describe("a declined request", () => {
       expect(declineBell(bells)[0].payload).toMatchObject({
         declined: true,
         moneyText: "You were not charged for this request.",
+        dashboardUrl: expect.stringContaining(
+          "/dashboard/go/client/appointments",
+        ),
       });
       expect(emails).toHaveLength(1);
       expect(emails[0]).toMatchObject({
@@ -232,8 +238,11 @@ describe("a declined request", () => {
       [],
     );
     expect(emails.map((e) => e.emailType)).toEqual(["APPOINTMENT_CANCELLED"]);
-    expect(emails[0].htmlBody).toContain("receipt");
-    expect(emails[0].htmlBody).not.toContain("₹");
+    // Only an owed refund exists at commit, so the line promises nothing has started.
+    expect(emails[0].htmlBody).toContain(
+      "A refund is due and will be processed. We will email you a receipt with the amount once it is confirmed.",
+    );
+    expect(emails[0].htmlBody).not.toMatch(/started|₹/);
   });
 
   it("tells an organisation-funded member, in the organisation's scope, and no one else", async () => {
@@ -290,7 +299,68 @@ describe("a declined request", () => {
       organizationId: org.id,
       scope: "org",
       moneyText: expect.stringMatching(/organisation's balance/),
+      dashboardUrl: expect.stringContaining(
+        `/dashboard/organization/${org.id}/appointments`,
+      ),
     });
+  });
+});
+
+describe("a declined request with no session yet", () => {
+  it("tells the buyer once with no time, and links a buyer who is also an expert to their client side", async () => {
+    const host = await seedHost();
+    const buyer = await seedDualRole();
+    const { consultationId } = await seedRequest(host, buyer);
+    actAsHost(host);
+
+    expect(
+      (await decide("consultation", consultationId, "REJECTED")).status,
+    ).toBe(200);
+
+    const bells = await prisma.notificationOutbox.findMany({
+      where: {
+        recipients: { has: buyer.userId },
+        workflowId: "appointment-cancelled",
+      },
+      select: { payload: true },
+    });
+    const emails = await prisma.emailOutbox.findMany({
+      where: { deliveryUserId: buyer.userId },
+      select: { emailType: true, entityRef: true, htmlBody: true },
+    });
+    expect(bells).toHaveLength(1);
+    const payload = bells[0].payload as Record<string, string>;
+    expect(payload).toMatchObject({
+      declined: true,
+      moneyText: "You were not charged for this request.",
+    });
+    expect(payload).not.toHaveProperty("dateTime");
+    expect(emails).toEqual([
+      expect.objectContaining({
+        emailType: "APPOINTMENT_CANCELLED",
+        entityRef: `request:${consultationId}`,
+      }),
+    ]);
+    expect(emails[0].htmlBody).not.toContain("for the session on");
+    const [, , , facet, ...path] = new URL(payload.dashboardUrl).pathname.split(
+      "/",
+    );
+    expect(
+      resolveGoHref(facet, path, {
+        role: "USER",
+        expertProfileId: buyer.expertProfileId,
+        learnerProfileId: buyer.learnerProfileId,
+      }),
+    ).toBe(`/dashboard/consultee/${buyer.learnerProfileId}/appointments`);
+    // The expert who declined hears nothing of their own decision.
+    expect(
+      await prisma.notificationOutbox.count({
+        where: {
+          recipients: { has: host.userId },
+          workflowId: "appointment-cancelled",
+        },
+      }),
+    ).toBe(0);
   });
 });
 

@@ -1,11 +1,13 @@
 // The buyer's notice that their request was declined, staged in the commit that records the decline.
 
-import { PaymentStatus } from "@prisma/client";
+import { AppointmentsType, PaymentStatus } from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
 import { liveOccurrenceWhere } from "@/lib/appointments/occurrences";
 import { notifyAppointmentCancelled } from "@/lib/novu/service";
 import { notificationScope } from "@/lib/novu/workflows";
 import { notificationHref } from "@/lib/novu/resolve-href";
+import { goHref } from "@/lib/dashboard/go";
+import { getAppUrl } from "@/lib/url";
 import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
 import type { StagedNotificationBundle } from "@/lib/novu/stage-then-attempt";
 import {
@@ -67,6 +69,12 @@ const APPOINTMENT = {
   },
 } as const;
 
+/** A request not yet scheduled has no appointment, so its kind names the session type. */
+const REQUEST_TYPE = {
+  consultation: AppointmentsType.CONSULTATION,
+  subscription: AppointmentsType.MENTORSHIP,
+} as const;
+
 /** Everything the notice names, in one joined statement. */
 async function readDeclinedRequest(
   db: Pick<Tx, "consultation" | "mentorship">,
@@ -93,23 +101,23 @@ async function readDeclinedRequest(
           },
           relationLoadStrategy: "join",
         });
-  if (!row?.requestedBy || !row.appointment) return null;
+  if (!row?.requestedBy) return null;
   const plan =
     "consultationPlan" in row ? row.consultationPlan : row.mentorshipPlan;
+  // Organisation funding rides the appointment, so a request without one is personal and unpaid.
   const appointment = row.appointment;
-  const paid = appointment.payments[0];
+  const appointmentType = appointment?.appointmentType ?? REQUEST_TYPE[kind];
+  const paid = appointment?.payments[0];
   return {
+    requestId,
     buyerUserId: row.requestedBy.userId,
     buyerName: row.requestedBy.user.name,
     consultantName: plan?.expertProfile?.user?.name || "Your consultant",
-    planTitle: planTitleOrSessionLabel(
-      plan?.title ?? null,
-      appointment.appointmentType,
-    ),
-    appointmentId: appointment.id,
-    appointmentType: appointment.appointmentType,
-    organizationId: appointment.organizationId,
-    startsAt: appointment.occurrences[0]?.startsAt ?? null,
+    planTitle: planTitleOrSessionLabel(plan?.title ?? null, appointmentType),
+    appointmentId: appointment?.id ?? null,
+    appointmentType,
+    organizationId: appointment?.organizationId ?? null,
+    startsAt: appointment?.occurrences[0]?.startsAt ?? null,
     /** The money line the reject commit is expected to choose. */
     predictedFunding: (paid
       ? {
@@ -135,6 +143,13 @@ export interface PreparedDeclineNotice {
   emails: PreparedSpecEmails | null;
 }
 
+/** The buyer's own bookings: `auto` would open a buyer who is also an expert on their hosted side. */
+function buyerBookingsHref(organizationId: string | null): string {
+  return organizationId
+    ? notificationHref(organizationId, "appointments")
+    : `${getAppUrl()}${goHref("client", "appointments")}`;
+}
+
 function emailArgs(
   request: DeclinedRequest,
   actor: Decliner,
@@ -142,14 +157,13 @@ function emailArgs(
 ): AppointmentCancelledEmailArgs {
   const buyer = [request.buyerUserId];
   return {
-    appointmentId: request.appointmentId,
+    declinedRequestId: request.requestId,
     userIds: buyer,
     startsAt: request.startsAt,
     cancelledBy: actor === "EXPERT" ? request.consultantName : "Familiarise",
-    declined: true,
     ...(moneyText ? { refundText: moneyText, refundUserIds: buyer } : {}),
     requiredFor: buyer,
-    dashboardUrl: notificationHref(request.organizationId, "appointments"),
+    dashboardUrl: buyerBookingsHref(request.organizationId),
   };
 }
 
@@ -215,19 +229,25 @@ async function stageDeclineNotice(
     buyer,
     {
       ...notificationScope(request.organizationId),
-      appointmentId: request.appointmentId,
+      ...(request.appointmentId
+        ? { appointmentId: request.appointmentId }
+        : {}),
       appointmentType: request.appointmentType,
       consultantName: request.consultantName,
       consulteeName: request.buyerName || "Consultee",
       planTitle: request.planTitle,
       ...(request.startsAt ? { dateTime: request.startsAt.toISOString() } : {}),
-      dashboardUrl: notificationHref(request.organizationId, "appointments"),
+      dashboardUrl: buyerBookingsHref(request.organizationId),
       cancelledBy: args.actor === "EXPERT" ? "consultant" : "system",
       declined: true,
       ...(moneyText ? { moneyText } : {}),
     },
     requestDeclinedKey(args.requestId),
-    { tx, required: { kind: "REQUEST_DECLINED", recipients: buyer } },
+    {
+      tx,
+      entityRef: `request:${args.requestId}`,
+      required: { kind: "REQUEST_DECLINED", recipients: buyer },
+    },
   );
   const emails = await stageAppointmentCancelledEmail(
     tx,

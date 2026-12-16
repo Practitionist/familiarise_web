@@ -40,9 +40,14 @@ import {
   type ReminderWindowLabel,
 } from "../../lib/notifications/reminder-key";
 import {
-  stageSpecGuarded,
+  prepareSpecEmails,
   type StagingTx,
 } from "../../lib/email/senders/shared";
+import {
+  screenPreparedEmails,
+  stageScreenedEmails,
+} from "../../lib/email/send-to-recipients";
+import { reminderStillDue } from "../../lib/notifications/reminder-due";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 
 // Reminder windows (in milliseconds)
@@ -611,13 +616,13 @@ async function sendRemindersForWindow(
   // after a completed or interrupted run, and the bell has its own unique outbox key.
   for (const item of preparedSlots) {
     const key = reminderKey(item.slotId, item.startsAt, window.label);
-    if (
-      alreadyStaged.has(
-        appointmentReminderEntityRef(item.slotId, item.startsAt, window.label),
-      )
-    ) {
-      continue;
-    }
+    const entityRef = appointmentReminderEntityRef(
+      item.slotId,
+      item.startsAt,
+      window.label,
+    );
+    if (alreadyStaged.has(entityRef)) continue;
+    const startsAtSeconds = Math.floor(item.startsAt.getTime() / 1000);
 
     try {
       const formattedPlanTitle = planTitleOrSessionLabel(
@@ -638,26 +643,6 @@ async function sendRemindersForWindow(
         dashboardUrl,
       };
 
-      if (bellTx) {
-        const bellResults = await notifyAppointmentReminder(
-          item.uniqueUserIds,
-          bellPayload,
-          key,
-          { tx: bellTx },
-        );
-        const stagedRows = new Map(
-          bellResults
-            .map((result) => result.staged)
-            .filter((row): row is NonNullable<typeof row> => Boolean(row))
-            .map((row) => [row.id, row] as const),
-        );
-        await Promise.all(
-          [...stagedRows.values()].map((row) => attemptTrigger(row)),
-        );
-      } else {
-        await notifyAppointmentReminder(item.uniqueUserIds, bellPayload, key);
-      }
-
       const emailArgs = {
         appointmentId: item.appointmentId,
         occurrenceId: item.slotId,
@@ -673,18 +658,59 @@ async function sendRemindersForWindow(
         dashboardUrl,
       };
 
-      if (emailTx && reminderSpec) {
-        const staged = await stageSpecGuarded(
-          reminderSpec(emailArgs),
-          item.uniqueUserIds,
-          emailTx,
+      if (bellTx && emailTx && reminderSpec) {
+        const emails = await screenPreparedEmails(
+          await prepareSpecEmails(
+            reminderSpec(emailArgs),
+            item.uniqueUserIds,
+            emailTx,
+          ),
+        );
+        const staged = await prisma.$transaction(async (tx) => {
+          // A move or cancel that committed after the cohort read leaves this start unowed.
+          if (!(await reminderStillDue(tx, item.slotId, startsAtSeconds))) {
+            return null;
+          }
+          const bells = await notifyAppointmentReminder(
+            item.uniqueUserIds,
+            bellPayload,
+            key,
+            {
+              tx: {
+                user: bellTx.user,
+                orgMembership: tx.orgMembership,
+                notificationOutbox: tx.notificationOutbox,
+              },
+              entityRef,
+            },
+          );
+          return {
+            bells,
+            emails: await stageScreenedEmails(tx, emails, entityRef),
+          };
+        });
+        if (!staged) continue;
+        const stagedRows = new Map(
+          staged.bells
+            .map((result) => result.staged)
+            .filter((row): row is NonNullable<typeof row> => Boolean(row))
+            .map((row) => [row.id, row] as const),
+        );
+        await Promise.all(
+          [...stagedRows.values()].map((row) => attemptTrigger(row)),
         );
         await attemptStaged(
-          staged,
+          staged.emails,
           APPOINTMENT_REMINDER_EMAIL_TYPE,
           EMAIL_BUDGET_MS.JOB,
         );
       } else {
+        if (!(await reminderStillDue(prisma, item.slotId, startsAtSeconds))) {
+          continue;
+        }
+        await notifyAppointmentReminder(item.uniqueUserIds, bellPayload, key, {
+          entityRef,
+        });
         await sendAppointmentReminderEmail(emailArgs, EMAIL_BUDGET_MS.JOB);
       }
 
