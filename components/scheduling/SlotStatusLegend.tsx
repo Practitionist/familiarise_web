@@ -1,10 +1,8 @@
 "use client";
 
 /**
- * The key for every time grid, driven off SLOT_STATUS_TOKENS so a new state
- * cannot be painted without appearing here. Each swatch repeats the cell's
- * pattern and glyph, so the key works without colour too. The not-available
- * reasons share one look, so they sit together under one heading.
+ * The key for every time grid, driven off SLOT_STATUS_TOKENS; swatches repeat the cell's
+ * cue. The not-available reasons share one look, so they sit under one heading.
  */
 
 import { useId } from "react";

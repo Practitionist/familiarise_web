@@ -73,12 +73,12 @@ function blockLabel(cell: BlockCell): string {
  * and booking, starts exactly when the run ends, and falls on the same
  * calendar day in `zone`, so a drawn run never crosses local midnight even
  * when the session it belongs to does. A null cell (a time the clocks skip
- * that day) neither breaks nor extends a run. `paintKeyOf` maps a cell's state
- * to the state it paints as, so a look that is not a block state draws none.
+ * that day) neither breaks nor extends a run.
  */
 export function buildGridBlocks(
   matrix: readonly (readonly (BlockCell | null)[])[],
   zone: string,
+  /** The look a state paints as; a look outside `BLOCK_STATES` draws no block. */
   paintKeyOf: (key: SlotStatusKey) => SlotStatusKey = (key) => key,
 ): GridBlock[] {
   const blocks: GridBlock[] = [];

@@ -142,12 +142,8 @@ export function overlapMetaCandidatesFor(
 }
 
 /**
- * Whether an occurrence holds its time for a booking that is not confirmed
- * yet: a fresh tentative row (an unpaid checkout, a request awaiting an
- * answer, an unpaid trial), or any row of a request approved but not yet paid.
- * A row released for a reschedule is tentative too, but it is a move, not a
- * hold; and a booking being moved sits at PENDING with confirmed rows, so the
- * parent's PENDING alone says nothing.
+ * A hold: a tentative SCHEDULED row, or any row of a request approved but unpaid.
+ * A released (RESCHEDULED) row and a moving booking's PENDING parent are not.
  */
 export function isUnconfirmedHold(
   appt: AppointmentForOverlapMeta,
@@ -164,9 +160,8 @@ export function isUnconfirmedHold(
 }
 
 /**
- * The 30-min epoch buckets held only by the host's unconfirmed bookings. A
- * confirmed host session clears a bucket, and so does any time in
- * `otherOccupied`: another party's row is busy time and nothing more.
+ * The 30-min buckets held only by the host's unconfirmed bookings. A confirmed host
+ * session clears one, as does any `otherOccupied` time: busy and nothing more.
  */
 export function buildHeldBuckets(
   appointments: AppointmentForOverlapMeta[],

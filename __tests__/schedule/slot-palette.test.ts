@@ -1,7 +1,6 @@
 /**
- * The legend and the grid paint from one table: a swatch can never document a
- * paint the cells do not use, the base cell string cannot fight a token, and
- * no scheduling file names a hue of its own.
+ * The legend and the grid paint from one table, the base cell string cannot fight a
+ * token, and no scheduling file names a hue of its own.
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";

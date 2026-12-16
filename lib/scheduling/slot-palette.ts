@@ -1,19 +1,14 @@
 /**
- * The scheduling grid's colours, written once: a hex per theme for each
- * family's fill, border and text. `tailwind.config.ts` turns them into
- * `--slot-*` variables (light on `:root`, dark under the app's dark scope) and
- * `slot-*` colour utilities, so no component names a hue or a `dark:` variant.
- *
- * Imported by the Tailwind config, so it must stay free of `@/` imports.
+ * The grid's colours, written once; `tailwind.config.ts` makes them `--slot-*` variables
+ * and `slot-*` utilities. That config imports this file, so it takes no `@/` import.
  */
 
 export const SLOT_THEMES = ["light", "dark"] as const;
 export type SlotTheme = (typeof SLOT_THEMES)[number];
 
 /**
- * What a colour means: green is bookable, amber is in flux, red is act now,
- * ink is yours (solid when picked, an outline for this booking), neutral is
- * not available.
+ * What a colour means: green is bookable, amber in flux, red act now, ink yours,
+ * neutral not available.
  */
 export const SLOT_FAMILIES = [
   "open",

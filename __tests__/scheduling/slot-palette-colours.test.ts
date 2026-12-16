@@ -3,9 +3,8 @@
  */
 
 /**
- * The scheduling grid's colours are written once, in `slot-palette.ts`. This
- * suite reads that module for both themes: WCAG contrast against each theme's
- * card, and that Tailwind emits the variables and utilities from it.
+ * Reads `slot-palette.ts` for both themes: WCAG contrast against each theme's
+ * surfaces, and that Tailwind emits the variables and utilities from it.
  */
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -160,9 +159,8 @@ describe("slot palette: Tailwind emits it from the one module", () => {
     "hover:bg-slot-picked-fill/90",
   ];
 
-  // The app's own config, scanning only the classes named here. Tailwind keeps
-  // a class-scoped base rule only when content uses one of its classes, as the
-  // app's does for the dark scope.
+  // The app's own config over only these classes, plus `dark`: Tailwind keeps a
+  // class-scoped base rule only when content uses the class, as the app's does.
   let css = "";
   beforeAll(async () => {
     const result = await postcss([

@@ -6,8 +6,7 @@
  * The availability grid route: a soft-deleted consultant publishes nothing
  * (and is never 304'd into a stale grid), cells inside the booking lead time
  * carry `tooSoon`, the subscription quota overlay is authorized, painted
- * and folded into the ETag, only the host's own move frees the event's sessions,
- * and the two host-only cell flags reach only a viewer who sees booking detail.
+ * and folded into the ETag, and only the host's own move frees the event's sessions.
  */
 
 import "../fixtures/availability-grid-edges";

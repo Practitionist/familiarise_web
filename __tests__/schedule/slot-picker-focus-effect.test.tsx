@@ -253,9 +253,8 @@ describe("UnifiedCalendar focus effect", () => {
   });
 });
 
-// #1764/#1766 — the allocate page's three consultant-facing fixes: a
-// skeleton before the empty state, one band instead of scattered
-// Outside-the-dates cells, and a cycle-honest subscription heading.
+// The allocate page's consultant-facing states: a skeleton before the empty state, one
+// note instead of scattered outside-the-dates cells, and a cycle-honest heading.
 describe("UnifiedCalendar allocate-page states (#1764, #1766)", () => {
   let host: HTMLElement;
   let root: Root;

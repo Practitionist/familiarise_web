@@ -1,13 +1,6 @@
 /**
- * One status vocabulary for every time grid: the dashboard heat map, the
- * mobile day list and the legend all read this table.
- *
- * A state's colour comes from its family (`slot-palette.ts`): green is
- * bookable, ink is yours, amber is in flux, red is act now, neutral is not
- * available. Each state also carries a non-colour cue (a glyph, a border style
- * or a pattern), so no two states are told apart by hue alone. Cells and
- * legend swatches derive from the same `fill`/`border`/`pattern`, so a swatch
- * can never document a paint the grid does not use.
+ * The one status vocabulary every time grid and its legend read. Colour comes from a
+ * state's family (`slot-palette.ts`); a non-colour cue keeps no two apart by hue alone.
  */
 
 import { MAX_BOOKING_HORIZON_DAYS } from "@/lib/booking/lead-time";
@@ -458,17 +451,15 @@ export interface SlotVisualFlags {
 }
 
 /**
- * Which token a cell paints from — the one place that decision is made.
- * "Just taken" outranks "Picked" so a conflicted pick is visible for the
- * render before it is dropped; gone outranks every not-bookable reason.
- * "Needs attention" and "On hold" are kinds of booked time, so they only
- * refine a booked cell: attention over hold over booked.
+ * Which token a cell paints from, decided in this one place. "Just taken" outranks
+ * "Picked" for the render that reveals it; gone outranks every not-bookable reason.
  */
 export function resolveSlotStatusKey(flags: SlotVisualFlags): SlotStatusKey {
   if (flags.isJustTaken) return "justTaken";
   if (flags.isSelected) return "selected";
   if (flags.isThisEventSlot) return "thisEvent";
   if (flags.isRescheduling) return "rescheduling";
+  // Kinds of booked time: attention over hold over booked.
   if (flags.isBookedForDisplay) {
     if (flags.isNeedsAttention) return "needsAttention";
     if (flags.isOnHold) return "onHold";

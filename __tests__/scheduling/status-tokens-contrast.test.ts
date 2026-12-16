@@ -1,7 +1,6 @@
 /**
- * WCAG 1.4.11 (non-text contrast) and 1.4.1 (use of colour) for the grid's
- * states, computed from the token table and the palette module it paints
- * from, in both themes, plus the vocabulary itself: labels, families, cues.
+ * WCAG 1.4.11 and 1.4.1 for the grid's states, computed from the token table and its
+ * palette in both themes, plus the vocabulary itself: labels, families, cues.
  */
 import {
   NOT_AVAILABLE_REASON_KEYS,
