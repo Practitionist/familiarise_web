@@ -25,6 +25,24 @@ Every write path validates through `lib/scheduling/availability-contract.ts` bef
 
 The wizard enforces the same bounds on the client (`utils/scheduling-engine/interval-validation.ts`) plus 15-minute increments for the pickers; the increments are a UI nicety, not a contract rule, so a per-row API caller may submit any whole minute.
 
+## When a custom window ends
+
+A weekly window never expires. A custom window ends at its `endsAt`, and "ended" is always the instant comparison `endsAt <= now`, with no time zone involved. `lib/scheduling/past-windows.ts` holds the one definition: `hasCustomWindowEnded` for a window in hand and `liveCustomWindowWhere` as the Prisma filter.
+
+Nothing deletes a custom row when it ends. The row stays stored until the expert's next Availability save, which replaces the table and drops it. Until then no reader offers or counts it:
+
+| Reader                                                                   | What it does with an ended custom row                                                                                                 |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| The booking grid, the allocator and checkout                             | Bound their reads by time, so the row is never offered or booked.                                                                     |
+| `GET /api/user/consultants/[id]` and `getConsultantDetail`               | Leave it out of what they return. The Availability editor is seeded from the GET, so it shows and re-sends only dates still ahead.    |
+| Profile completion and the Home checklist's hours step                   | Count only custom rows that have not ended. A CUSTOM expert whose every date has ended reads as having no availability.               |
+| The availability digest (`readAvailabilityDigest`, the GET's own digest) | Hashes every stored row, ended ones included, so the page load and the save compare the same rows. It is never filtered by the clock. |
+| The settings PUT                                                         | Drops a submitted window that is stored and has ended (`dropUnchangedPastWindows`); a new window in the past is still refused `PAST`. |
+
+A page loaded before a date ended still saves: the digest matches because the row is still stored, and the ended window is dropped rather than refused. When every submitted date was dropped this way the save is refused `EMPTY` ("Add at least one availability window"), which is true: the expert has no date left.
+
+The Availability editor's calendar does not let the expert add a day that is wholly over in the zone it edits custom dates in (the browser's zone); the server stays the authority. A per-window refusal carries `index`, the window's place in the list as submitted, and the editor shows that window's date and time in place of "Window N". A CUSTOM schedule with no date today or later shows "You have no upcoming dates. Add dates so learners can book you."
+
 ## Where each write path enforces it
 
 The table below names every path that writes availability and what it does after validating.
@@ -55,8 +73,13 @@ Narrowing or deleting a window that a future SCHEDULED occurrence sits inside is
 
 ## Profile completion
 
-`ConsultantProfile.profileCompletionPercentage` is computed by `lib/profiles/profile-completion.ts` (#698 OB-1) from the description, headline, experience, domain detail, availability, plans, work experience, image and verification, with weights pinned in `__tests__/profiles/profile-completion.test.ts`. It is recomputed at the end of onboarding, by every availability write through `settleAvailabilityWrite`, and by a verification decision. Plan CRUD does not yet recompute it; the next availability or profile save catches up.
+`ExpertProfile.profileCompletionPercentage` is computed by `lib/profiles/profile-completion.ts` (#698 OB-1) from the description, headline, experience, domain detail, availability, plans, work experience, image and verification, with weights pinned in `__tests__/profiles/profile-completion.test.ts`. Availability means a weekly row or a custom row that has not ended. It is recomputed at the end of onboarding, by every availability write through `settleAvailabilityWrite`, and by a verification decision. Plan CRUD does not yet recompute it, and neither does a custom date ending; the next recompute catches up.
 
 ## Tests
 
-`__tests__/scheduling/availability-contract.test.ts` pins every refusal code and both boundaries; `__tests__/scheduling/active-appointments-guard.test.ts` pins the trial and reschedule buckets of the switch guard; `__tests__/profiles/profile-completion.test.ts` pins the weights.
+`__tests__/scheduling/availability-contract.test.ts` pins every refusal code and both boundaries; `__tests__/scheduling/active-appointments-guard.test.ts` pins the trial and reschedule buckets of the switch guard; `__tests__/profiles/profile-completion.test.ts` pins the weights and the ended-date count. `__tests__/scheduling/past-windows.test.ts` pins the ended rule, `__tests__/scheduling/profile-read-ended-custom-dates.test.ts` the profile read and its digest, `__tests__/scheduling/custom-save-refusal-index.test.ts` the refusal's `index`, and `__tests__/booking/availability-custom-dates.test.tsx` the editor.
+
+## Deprecated & Superseded Approaches
+
+- **Ended custom rows returned by the profile reads.** The reads once returned every stored custom row, so the editor showed dates that had ended and sent them back with each save. The reads now leave them out; only the digest still covers them.
+- **Unfiltered availability counts.** Profile completion and the Home checklist once counted every stored custom row, so an expert whose dates had all ended still read as available.
