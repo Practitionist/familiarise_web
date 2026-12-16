@@ -67,6 +67,7 @@ const webhookTx = {
     updateMany: jest.fn().mockResolvedValue({ count: 2 }),
     findMany: jest.fn().mockResolvedValue([]),
   },
+  chatChannelDirtyMark: { createMany: jest.fn() },
   // #1583 A-P1-06 — the legacy creator now opens the request's timeline.
   bookingStatusHistory: { create: jest.fn().mockResolvedValue({}) },
 };
@@ -135,11 +136,14 @@ jest.mock("../../lib/referrals/service", () => ({
   __esModule: true,
 }));
 
-const ensureChannelsForAppointment = jest.fn();
-jest.mock("../../lib/payments/webhooks/ensure-channels", () => ({
+const reconcileChatScopeNow = jest.fn();
+jest.mock("../../lib/stream/chat-channel/reconcile", () => ({
   __esModule: true,
-  ensureChannelsForAppointment: (...a: unknown[]) =>
-    ensureChannelsForAppointment(...a),
+  reconcileChatScopeNow: (...a: unknown[]) => reconcileChatScopeNow(...a),
+}));
+jest.mock("../../lib/meetings/seat-call-members", () => ({
+  __esModule: true,
+  addPaidSeatsToOpenCalls: jest.fn(async () => undefined),
 }));
 
 const streamWarn = jest.fn();
@@ -307,7 +311,7 @@ beforeEach(() => {
   primePhase1();
   notifyPaymentSuccess.mockResolvedValue(undefined);
   notifyAppointmentBooked.mockResolvedValue(undefined);
-  ensureChannelsForAppointment.mockResolvedValue({ ensured: true });
+  reconcileChatScopeNow.mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -353,20 +357,18 @@ describe("#1484 — the payment-success payload names the plan, not its id", () 
 });
 
 describe("#1446 — Phase 2 outbound steps are bounded", () => {
-  it("a channel step that never resolves does not hold the handler, and leaves the stamp NULL", async () => {
-    ensureChannelsForAppointment.mockReturnValue(hangs());
+  it("a chat step that never resolves does not hold the handler; the mark committed with the payment", async () => {
+    reconcileChatScopeNow.mockReturnValue(hangs());
 
     await runPastDeadlines();
 
-    expect(ensureChannelsForAppointment).toHaveBeenCalledWith("appt-1");
-    // The stamp is written inside the step, at its very end, so a step that
-    // never returns cannot have written it: `chatChannelEnsuredAt` stays NULL
-    // and the appointment stays in the reconcile sweep's queue. What the
-    // handler owes is the warning that says so, and its own return.
-    expect(streamWarn).toHaveBeenCalledWith(
-      expect.stringContaining("deadline"),
-      expect.objectContaining({ appointmentId: "appt-1" }),
-    );
+    expect(reconcileChatScopeNow).toHaveBeenCalledWith("APPOINTMENT", "appt-1");
+    // The chat job is owed the work whatever the after-commit step does.
+    expect(webhookTx.chatChannelDirtyMark.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({ scope: "APPOINTMENT", scopeId: "appt-1" }),
+      ],
+    });
   });
 
   it("Novu triggers that hang do not delay the channel step past their deadline", async () => {
@@ -379,7 +381,7 @@ describe("#1446 — Phase 2 outbound steps are bounded", () => {
     // triggers were unawaited and overlapped it; now they are awaited, and
     // their deadline is what lets the step start at all.
     expect(notifyPaymentSuccess).toHaveBeenCalled();
-    expect(ensureChannelsForAppointment).toHaveBeenCalledWith("appt-1");
+    expect(reconcileChatScopeNow).toHaveBeenCalledWith("APPOINTMENT", "appt-1");
     // Awaited, so the step could only have started because the deadline fired.
     expect(warnSpy).toHaveBeenCalledWith(
       expect.stringContaining("novu-trigger"),

@@ -62,7 +62,6 @@ jest.mock("../../lib/stream/dm-eligibility", () => ({
   isDmChannelIdEligible: jest.fn(async () => false),
 }));
 jest.mock("../../lib/stream/event-channel-service", () => ({
-  isEventParticipant: jest.fn(async () => false),
   removeUsersFromEventChannel: jest.fn(async () => ({ failedUserIds: [] })),
 }));
 

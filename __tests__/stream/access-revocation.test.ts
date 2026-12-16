@@ -37,6 +37,9 @@ const seats = {
 };
 
 const mockRevocationPrisma = {
+  // A re-admitted seat's chat is marked for the chat reconciler in its own transaction.
+  chatChannelDirtyMark: { createMany: jest.fn() },
+  $transaction: (fn: (tx: unknown) => unknown) => fn(mockRevocationPrisma),
   streamRevocationOutbox: {
     updateMany: jest.fn(async (args: unknown) => {
       const { where, data } = args as {
@@ -1043,6 +1046,7 @@ describe("room progress across sweep attempts", () => {
 describe("refund intent written inside the refund's transaction", () => {
   it("writes through the transaction client only, and the drive settles that generation without re-persisting", async () => {
     const tx = {
+      chatChannelDirtyMark: { createMany: jest.fn() },
       streamRevocationOutbox: {
         updateMany: jest.fn(async () => ({ count: 0 })),
         createMany: jest.fn(async () => ({ count: 1 })),
@@ -1231,58 +1235,6 @@ const openableWebinar = ({ where }: { where: { id: string } }) =>
       ).map((userId) => ({ userId })),
     },
   });
-
-describe("event access predicate", () => {
-  it("admits exactly the users the single-user check admits", async () => {
-    mockRevocationPrisma.webinar.findFirst.mockImplementation(openableWebinar);
-    const { eventParticipantsAmong, isEventParticipant } =
-      await import("../../lib/stream/event-channel-service");
-    const users = [
-      "0190a000-0000-7000-8000-000000000001",
-      "0190a000-0000-7000-8000-000000000002",
-      "stranger",
-    ];
-
-    const batched = await eventParticipantsAmong(
-      "webinar",
-      "0190a000-0000-7000-8000-000000000011",
-      users,
-    );
-    const single = await Promise.all(
-      users.map((u) =>
-        isEventParticipant(
-          "webinar",
-          "0190a000-0000-7000-8000-000000000011",
-          u,
-        ),
-      ),
-    );
-
-    expect(users.map((u) => batched?.has(u))).toEqual(single);
-    expect(single).toEqual([true, true, false]);
-  });
-
-  it("asks for paid seats only, so an unpaid HELD seat is not a chat member", async () => {
-    mockRevocationPrisma.webinar.findFirst.mockClear();
-    mockRevocationPrisma.webinar.findFirst.mockImplementation(openableWebinar);
-    const { eventParticipantsAmong } =
-      await import("../../lib/stream/event-channel-service");
-    const { paidParticipant } = await import("../../lib/booking/participants");
-
-    await eventParticipantsAmong(
-      "webinar",
-      "0190a000-0000-7000-8000-000000000011",
-      ["0190a000-0000-7000-8000-000000000002"],
-    );
-
-    const query = mockRevocationPrisma.webinar.findFirst.mock.calls[0][0];
-    expect(query.select.appointment.select.participants.where).toEqual({
-      ...paidParticipant(),
-      role: { not: "COLLABORATOR" },
-      userId: { in: ["0190a000-0000-7000-8000-000000000002"] },
-    });
-  });
-});
 
 describe("a writer settles only the intent generation it wrote", () => {
   const writtenGenerations = () =>

@@ -149,9 +149,7 @@ import {
   isFreeCreditIntent,
   isInternalFundedIntent,
 } from "@/lib/payments/funding-rail";
-import { isPrismaConnectionOrPoolError } from "@/lib/cron/with-cron-lock";
-import { ensureChannelsForAppointment } from "@/lib/payments/webhooks/ensure-channels";
-import { streamLogger } from "@/lib/stream-logger";
+import { markChatDirty } from "@/lib/stream/chat-channel/dirty-mark";
 import { getAppUrl } from "@/lib/url";
 import {
   createAppointmentFromWebhook,
@@ -1311,6 +1309,10 @@ export async function handlePaymentSuccess(
             ? await stageCreditsApplied(tx, credits, preCreditsEmail)
             : {};
 
+          // A held seat becomes paid by the payment row alone, which writes no history row.
+          await markChatDirty(tx, [
+            { scope: "APPOINTMENT", scopeId: appointment.id },
+          ]);
           return {
             outcome: "confirmed",
             paymentId: payment.id,
@@ -1761,45 +1763,21 @@ export async function handlePaymentSuccess(
     }
   }
 
+  // The mark committed with the payment; chat is best effort now and the chat job's otherwise.
   void (async () => {
-    try {
-      const result = await withPhase2Deadline(
-        ensureChannelsForAppointment(appointmentId),
-        `ensureChannelsForAppointment(${appointmentId})`,
-      );
-      if (!result) {
-        streamLogger.warn(
-          "Stream channel step hit its deadline — stamp left NULL for the reconcile sweep",
-          { appointmentId, userId, deadlineMs: PHASE_2_DEADLINE_MS },
-        );
-        return;
-      }
-      if (!result.ensured) {
-        streamLogger.warn(
-          "Stream channels not ensured on payment success — left for the reconcile sweep",
-          { appointmentId, userId, reason: result.reason },
-        );
-      }
-    } catch (channelError) {
-      // A pool/connection timeout leaves the stamp NULL; the orphan sweep heals it.
-      if (isPrismaConnectionOrPoolError(channelError)) {
-        streamLogger.warn(
-          "Stream channel step hit a database timeout — left for the reconcile sweep",
-          { appointmentId, userId },
-        );
-        return;
-      }
-      reportSentryError(channelError, {
+    const { reconcileChatScopeNow } =
+      await import("@/lib/stream/chat-channel/reconcile");
+    await reconcileChatScopeNow("APPOINTMENT", appointmentId);
+    const { addPaidSeatsToOpenCalls } =
+      await import("@/lib/meetings/seat-call-members");
+    await addPaidSeatsToOpenCalls(appointmentId).catch((error: unknown) => {
+      reportSentryError(error, {
         subsystem: "stream",
-        op: "handlePaymentSuccess.createChannels",
-        extra: { appointmentId, userId },
+        op: "handlePaymentSuccess.seatCallMembers",
+        level: "warning",
+        extra: { appointmentId },
       });
-      streamLogger.error(
-        "Auto-channel creation failed on payment success — buyer has no chat",
-        channelError,
-        { appointmentId, userId },
-      );
-    }
+    });
   })();
   return txResult.outcome;
 }

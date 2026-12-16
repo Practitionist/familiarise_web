@@ -658,7 +658,6 @@ type RevocationDrainRow = {
   planType: CollaboratorType | null;
   planId: string;
   userId: string | null;
-  counterpartUserId: string | null;
   createdAt: Date;
   erasureRequest: { userId: string | null } | null;
 };
@@ -715,7 +714,6 @@ async function drainErasureRevocations(
       kind: true,
       erasureRequestId: true,
       userId: true,
-      counterpartUserId: true,
       planType: true,
       planId: true,
       attempts: true,
