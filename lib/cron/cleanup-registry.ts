@@ -267,12 +267,13 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     build: () =>
       cleanupRoute({
         job: "cleanup-abandoned-payments",
-        run: async (req) => {
+        run: async (req, { startedAt }) => {
           const {
             cleanupAbandonedPayments,
             cleanupExpiredApprovalPendingPayments,
             remindApprovalPaymentsDue,
           } = await import("@/scripts/payments/cleanup-abandoned-payments");
+          // The limit is one round's bite, split across the three passes; each pass loops its bite until its share of the start budget.
           const limit = parseLimitParam(req);
           const perPass: Array<number | undefined> =
             limit === undefined
@@ -284,11 +285,16 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
                 })();
           const paymentResult = await cleanupAbandonedPayments({
             limit: perPass[0],
+            startedAt,
           });
           const consultationResult =
-            await cleanupExpiredApprovalPendingPayments({ limit: perPass[1] });
+            await cleanupExpiredApprovalPendingPayments({
+              limit: perPass[1],
+              startedAt,
+            });
           const reminderResult = await remindApprovalPaymentsDue({
             limit: perPass[2],
+            startedAt,
           });
           const overallSuccess =
             paymentResult.success &&

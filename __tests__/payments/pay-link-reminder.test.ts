@@ -189,22 +189,31 @@ describe("remindApprovalPaymentsDue", () => {
     expect(result.errors[0]).toMatch(/without its guard row/);
   });
 
-  it("bounds the pass by one limit across both kinds, oldest first", async () => {
-    db.consultation.findMany.mockResolvedValue([
-      reminderCandidate("cons_new", 1000),
-      reminderCandidate("cons_old", 3000),
-    ]);
-    db.mentorship.findMany.mockResolvedValue([
-      {
-        ...reminderCandidate("sub_mid", 2000),
-        mentorshipPlan: { expertProfile: consultantUser },
-      },
-    ]);
+  it("bounds each bite by one limit across both kinds, oldest first, and a later bite takes the rest", async () => {
+    // Each read honours the run's seen-id exclusion, as the database does.
+    const unseen =
+      <T extends { id: string }>(rows: T[]) =>
+      async (args: { where: { id?: { notIn: string[] } } }) =>
+        rows.filter((row) => !(args.where.id?.notIn ?? []).includes(row.id));
+    db.consultation.findMany.mockImplementation(
+      unseen([
+        reminderCandidate("cons_new", 1000),
+        reminderCandidate("cons_old", 3000),
+      ]),
+    );
+    db.mentorship.findMany.mockImplementation(
+      unseen([
+        {
+          ...reminderCandidate("sub_mid", 2000),
+          mentorshipPlan: { expertProfile: consultantUser },
+        },
+      ]),
+    );
     const result = await remindApprovalPaymentsDue({ limit: 2 });
-    expect(result.totalProcessed).toBe(2);
+    expect(result.totalProcessed).toBe(3);
     expect(
       mockSendPaymentLinkEmail.mock.calls.map((c) => c[0].paymentId),
-    ).toEqual(["pay_cons_old", "pay_sub_mid"]);
+    ).toEqual(["pay_cons_old", "pay_sub_mid", "pay_cons_new"]);
   });
 
   it("never reminds after payment or after expiry", async () => {

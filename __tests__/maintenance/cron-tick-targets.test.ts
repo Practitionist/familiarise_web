@@ -70,14 +70,15 @@ function loadTicker(): Ticker {
 describe("cron-tick targetRequest", () => {
   const base = "https://site.test";
 
-  it("leaves release-earnings on the fifteen-second default and gives abandoned-payments 20 s", () => {
+  it("leaves release-earnings on the fifteen-second default and gives abandoned-payments 24 s", () => {
     expect(targetRequest(base, "release-earnings")).toEqual({
       url: "https://site.test/api/cleanup/release-earnings?limit=50",
       timeoutMs: 15_000,
     });
+    // The sweep starts units until 16 s, so the last one needs room to finish.
     expect(targetRequest(base, "abandoned-payments")).toEqual({
       url: "https://site.test/api/cleanup/abandoned-payments?limit=10",
-      timeoutMs: 20_000,
+      timeoutMs: 24_000,
     });
   });
 

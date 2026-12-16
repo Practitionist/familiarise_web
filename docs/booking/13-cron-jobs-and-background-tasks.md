@@ -27,7 +27,7 @@ No GitHub Actions workflow schedules a job: the former daily, weekly and intra-d
 | Auto-complete appointments  | Netlify ticker every 30 min, 25-row bites until 16 s; no Actions twin | `scripts/appointments/auto-complete-appointments.ts`        | `/api/cleanup/auto-complete-appointments`        |
 | Cleanup tentative slots     | Netlify ticker every 15 min, 200 rows                                 | `scripts/appointments/cleanup-tentative-occurrences.ts`     | `/api/cleanup/tentative-occurrences`             |
 | Expire stale requests       | Netlify ticker every 15 min, 20 rows per arm                          | `scripts/appointments/expire-stale-requests.ts`             | `/api/cleanup/expire-stale-requests`             |
-| Cleanup abandoned payments  | Netlify ticker every 15 min, 10 payments                              | `scripts/payments/cleanup-abandoned-payments.ts`            | `/api/cleanup/abandoned-payments`                |
+| Cleanup abandoned payments  | Netlify ticker every 15 min, bites of 4 + 3 + 3 until 16 s            | `scripts/payments/cleanup-abandoned-payments.ts`            | `/api/cleanup/abandoned-payments`                |
 | Reconcile slot availability | Netlify ticker hourly at :30; detects only                            | `scripts/appointments/reconcile-occurrence-availability.ts` | `/api/cleanup/reconcile-occurrence-availability` |
 | Detect consultant no-shows  | Netlify ticker every 30 min, 10-row bites until 16 s; no Actions twin | `scripts/appointments/detect-consultant-no-shows.ts`        | `/api/cleanup/detect-consultant-no-shows`        |
 | Settle cancelled sessions   | Netlify ticker every 30 min, 10 sessions                              | `scripts/appointments/settle-cancelled-sessions.ts`         | `/api/cleanup/settle-cancelled-sessions`         |
@@ -40,6 +40,8 @@ Every job in this document runs on the ticker, and a ticker target that is missi
 `auto-complete-appointments` and `detect-consultant-no-shows` run every 30 minutes (`TARGET_EVERY_MINUTES` in `cron-tick.mts`), and no workflow runs either job. The `limit` the ticker sends (25 and 10, `TARGET_LIMITS`) is a bite size, not a per-run cap. Inside one `withCronLock`, each run reads bite after bite until every pass reads a short cohort or `SWEEP_START_DEADLINE_MS` (16 seconds, `lib/cron/run-deadline.ts`) has passed since the request reached `/api/cleanup/[job]`. After the deadline no new row starts, so a Stream call report already in flight still finishes inside the ticker's 24-second abort for these two targets (`TARGET_TIMEOUTS_MS`). The extra room covers a cold boot of about 5 seconds, which happens before the job's clock starts, and still stays under Netlify's ~26-second edge cut. A row a bite read but left in the cohort (a deferred session, or a candidate Stream refused) is excluded by id from that run's later bites, so the loop always makes progress. Auto-complete runs its passes in rounds, slots first and then the five parent passes, so parents read decided sessions. Sentry reports stay once per run.
 
 For example, a backlog of 100 ended sessions drains in one run at 25 per bite (four bites), provided the run finishes them within 16 seconds; measured on a deploy preview, about 3.3 s of setup plus about 0.31 s per session fits roughly 40 sessions in one run. A backlog it cannot finish is picked up oldest-first 30 minutes later.
+
+`abandoned-payments` drains the same way. The ticker's `limit=10` is one round's bite, split 4, 3 and 3 across the job's three passes (abandoned holds, lapsed pay-links, pay-link reminders), and each pass reads bite after bite under its own lock until a bite is short or its share of the 16-second start budget is spent: the holds pass stops starting units at 9.6 s (`HOLDS_BUDGET_SHARE`), the lapsed-link pass at 13.6 s (`LAPSED_LINK_BUDGET_SHARE`) and the reminders at 16 s, so a backlog of holds cannot starve the two passes after it. A unit a bite read, whether it was cleaned, skipped or failed, is excluded by id from that run's later bites; the `updatedAt` rotation then orders the next run, which reads the units this run never reached first. The target's abort is 24 seconds because a unit started just before the deadline can spend 4 seconds on its gateway cancel before its transaction. By the clock a lapsed hold's time and seat are already free for readers; what waits for this sweep is what each unit gives back: the held seat row, referral credit, the discount use, the organisation's programme utilisation and the "a seat opened" notices.
 
 Five other sweeps keep their cohorts moving past rows they cannot finish. `cleanup-abandoned-payments` loads only the lapsed PENDING payments of each appointment, releases a seat only HELD → CANCELLED and only when that payment's own PENDING → EXPIRED CAS won, and rotates a skipped or failed appointment by touching `updatedAt` (the cohort is `updatedAt asc`). `send-appointment-reminders` excludes already-staged sessions in its `WHERE`, so `take 25` reaches the window's tail. `expire-unpaid-trials` isolates each row, rotates a failed row by `updatedAt`, and runs its three arms in separate `try` blocks. `sync-payment-earnings` stamps a paged unaccruable payment with the `REQUIRES_MANUAL_RECOVERY:` prefix its cohort already excludes. `reconcile-occurrence-availability` stays detect-only and reports participant drift and double bookings once per run through `reportStandingFinding`.
 
@@ -246,6 +248,8 @@ The re-notice needs no job: a release path re-reads the eligible rows inside its
 
 **Safety**: Same doctrine-rule-5 guards as every lapsed-request sweep — the status guard alone is not sufficient, and the money predicate rides inside the CAS `where`, not just the cohort read.
 
+**Throughput**: each of the three passes loops its bite until its share of the start budget is spent; see "Throughput of the session-outcome sweeps" above. A reminded request stays in the reminder cohort until its link is paid or lapses, so the reminder pass steps past the ones already reminded by id and reaches the requests behind them in the same run.
+
 ---
 
 ### i. Expire Reschedule Proposals
@@ -315,7 +319,7 @@ sequenceDiagram
         W->>DB: Slot isTentative = false, seat HELD to CONFIRMED, consultation APPROVED
     else The hold lapses unpaid (09:30 IST passes)
         Note over DB: By the clock the slot is free at once. Availability readers skip a dead hold (buildDeadHoldFilter), so another buyer can book 10:00.
-        S->>DB: abandoned-payments reads lapsed PENDING payments (10 a run)
+        S->>DB: abandoned-payments reads lapsed PENDING payments (bites of 4 until its start deadline)
         S->>G: Ask the gateway about the order and cancel it
         alt The gateway holds a live payment
             S->>DB: Skip. Payment stays PENDING for reconcile-payment-status
@@ -472,3 +476,4 @@ Each job adds additional fields specific to its operation (e.g., `webinarsComple
 5. **Completing a class one hour after its last placed session.** It closed a class between batches and refunded the sessions not yet placed. `classIsFinished` now decides.
 6. **A stale-hold sweep that released a session being moved, or a live trial's session.** A free trial being moved was left `SCHEDULED` with no session. The sweep now skips a booking with an open reschedule request and a live trial.
 7. **A request that held the expert's time until the sweep expired it.** Occupancy now stops counting an unanswered request when its hold window passes by the clock; the sweep only tidies the row and tells the learner.
+8. **One bite per `abandoned-payments` run.** A run cleared four holds, three lapsed links and three reminders however large the backlog, and reminders already sent kept heading the reminder cohort. Each pass now loops its bite until its share of the start budget.
