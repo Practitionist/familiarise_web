@@ -64,6 +64,14 @@ jest.mock("../../lib/novu", () => ({
   __esModule: true,
   notifySupportTicketUpdate: jest.fn(async () => ({ staged: { id: "bell" } })),
 }));
+jest.mock("../../lib/novu/stage-bell", () => ({
+  __esModule: true,
+  stageBell: jest.fn(async () => null),
+}));
+jest.mock("../../lib/support/reference", () => ({
+  __esModule: true,
+  allocateTicketReference: jest.fn(async () => "FAM-2026-000099"),
+}));
 jest.mock("../../lib/novu/stage-then-attempt", () => ({
   __esModule: true,
   flushNotificationsAfter: jest.fn(async () => undefined),
@@ -74,9 +82,14 @@ jest.mock("../../lib/email/senders/people", () => ({
 }));
 jest.mock("../../lib/prisma", () => {
   const db = {
-    supportCase: { findFirst: jest.fn(), findUnique: jest.fn() },
+    supportCase: {
+      findFirst: jest.fn(),
+      findUnique: jest.fn(),
+      create: jest.fn(),
+    },
     supportCaseDecision: { findUnique: jest.fn() },
     supportCaseEvidenceRequest: { findFirst: jest.fn() },
+    user: { findMany: jest.fn() },
     $transaction: jest.fn(),
   };
   db.$transaction.mockImplementation((fn: (tx: typeof db) => unknown) =>
@@ -100,7 +113,11 @@ import {
   readSupportCaseForViewer,
 } from "../../lib/support/case-service";
 import { CaseConflictError } from "../../lib/support/case-transitions";
-import { caseThreadPartyIds } from "../../lib/support/case-access";
+import {
+  canCorrespondOnCase,
+  caseThreadPartyIds,
+} from "../../lib/support/case-access";
+import { stageBell } from "../../lib/novu/stage-bell";
 import { notifySupportTicketUpdate } from "../../lib/novu";
 import { stageSupportTicketUpdateEmail } from "../../lib/email/senders/people";
 import { POST as postMessage } from "../../app/api/support/cases/[caseId]/messages/route";
@@ -432,6 +449,66 @@ describe("POST /api/support/appeals", () => {
     expect(await res.json()).toMatchObject({
       code: "DECISION_SUPERSEDED",
       latestDecisionId: "decision-3",
+    });
+  });
+
+  it("lets a collaborator asked for evidence appeal a conduct-removal decision as a personal case, and tells every operator, the original decider included", async () => {
+    jest.mocked(requireApiAuth).mockResolvedValue({
+      session: { user: { id: "presenter", role: "USER" } },
+    } as never);
+    jest.mocked(canCorrespondOnCase).mockResolvedValueOnce(false);
+    db.supportCase.findFirst.mockResolvedValue(null);
+    db.supportCaseDecision.findUnique.mockResolvedValue({
+      id: "removal-decision",
+      caseId: "removal-case",
+      decidedById: "admin",
+      appealUntil: new Date(Date.now() + 86_400_000),
+      case: {
+        id: "removal-case",
+        category: "CONDUCT_REMOVAL",
+        organizationId: "org-1",
+        ownershipScope: "PERSONAL",
+        appealOfDecisionId: null,
+        appealOfModerationActionId: null,
+      },
+      supersededBy: null,
+    } as never);
+    db.supportCaseEvidenceRequest.findFirst.mockResolvedValue({
+      id: "evidence-1",
+    } as never);
+    db.supportCase.create.mockImplementation((async (args: {
+      data: Record<string, unknown>;
+    }) => ({
+      id: "appeal-case",
+      status: "OPEN",
+      title: "Appeal of a platform decision",
+      ...args.data,
+    })) as never);
+    db.user.findMany.mockResolvedValue([{ id: "admin" }] as never);
+
+    const res = await postAppeal(
+      json("http://test/api/support/appeals", "POST", {
+        decisionId: "removal-decision",
+        reason: "The learner was disrupting the class.",
+        clientIntakeId: "intake-presenter",
+      }),
+    );
+
+    expect(res.status).toBe(201);
+    expect(db.supportCase.create.mock.calls[0][0].data).toMatchObject({
+      submitterUserId: "presenter",
+      requesterUserId: "presenter",
+      ownershipScope: "PERSONAL",
+      organizationId: null,
+      appealOfDecisionId: "removal-decision",
+    });
+    expect(db.user.findMany).toHaveBeenCalledWith({
+      where: { role: { in: ["STAFF", "ADMIN"] }, banned: false },
+      select: { id: true },
+    });
+    expect(jest.mocked(stageBell).mock.calls[0][1]).toMatchObject({
+      recipients: ["admin"],
+      payload: { status: "Appeal review needed" },
     });
   });
 });

@@ -128,7 +128,7 @@ export interface WalletRefundLine {
  * Net operator-granted credit on the org's WALLET journal (`adjustWallet`, kind
  * WALLET_ADJUSTMENT: credits less debits), never negative. It is not top-up money.
  */
-export async function grantedWalletCreditPaise(
+async function grantedWalletCreditPaise(
   db: PrismaLike,
   ownerOrgId: string,
 ): Promise<number> {

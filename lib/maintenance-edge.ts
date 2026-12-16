@@ -227,7 +227,6 @@ const WRITE_BLOCKED_IN_DEGRADED = [
   "/api/digital-products/*/claim",
   "/api/digital-products/purchases/*/verify",
   "/api/admin/refunds",
-  "/api/admin/ops-proposals",
   "/api/admin/tds",
   "/api/admin/billing-accounts",
   "/api/admin/org-payouts",
