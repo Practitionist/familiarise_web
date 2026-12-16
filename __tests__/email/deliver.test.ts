@@ -637,6 +637,66 @@ describe("credential send retry", () => {
     expect(mockCaptureException).toHaveBeenCalledTimes(1);
   });
 
+  const timeout = () => new DOMException("aborted", "AbortError");
+
+  it("rechecks suppression after the wait and sends nothing to an address suppressed meanwhile", async () => {
+    mockSend.mockResolvedValueOnce(resendError("internal_server_error", 503));
+    mockFindSuppression
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ email: message.to, reason: "COMPLAINT" });
+    const staged = await stage(message, "PASSWORD_RESET");
+
+    const result = await settle(
+      attempt(staged, message, "PASSWORD_RESET", { budgetMs: 8_000 }),
+    );
+
+    expect(result.success).toBe(false);
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(mockUpdate.mock.calls[0][0].data).toEqual({
+      status: "DEAD_LETTER",
+      lastError: "suppressed:COMPLAINT",
+    });
+  });
+
+  it("dead-letters a reset link as unconfirmed after a timeout then a concurrent-request 409, keeping its key", async () => {
+    mockSend
+      .mockRejectedValueOnce(timeout())
+      .mockResolvedValueOnce(
+        resendError("concurrent_idempotent_requests", 409),
+      );
+    const staged = await stage(message, "PASSWORD_RESET");
+
+    const result = await settle(
+      attempt(staged, message, "PASSWORD_RESET", { budgetMs: 8_000 }),
+    );
+
+    expect(result.success).toBe(false);
+    expect(mockSend.mock.calls[1][1].idempotencyKey).toBe(
+      staged?.idempotencyKey,
+    );
+    expect(mockUpdate).toHaveBeenCalledTimes(1);
+    expect(mockUpdate.mock.calls[0][0].data).toEqual({
+      status: "DEAD_LETTER",
+      lastError: expect.stringMatching(/^review:delivery_unconfirmed: /),
+    });
+  });
+
+  it("does not resend a sign-up code whose first attempt timed out, since a newer code may have replaced it", async () => {
+    mockSend.mockRejectedValueOnce(timeout()).mockResolvedValueOnce(ok);
+    const staged = await stage(message, "EMAIL_VERIFICATION");
+
+    await settle(
+      attempt(staged, message, "EMAIL_VERIFICATION", { budgetMs: 8_000 }),
+    );
+
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(mockUpdate.mock.calls[0][0].data).toEqual({
+      status: "DEAD_LETTER",
+      lastError: expect.stringMatching(/^review:delivery_unconfirmed: /),
+    });
+  });
+
   it("leaves a non-credential email at one attempt", async () => {
     mockSend.mockResolvedValue(resendError("internal_server_error", 500));
     const staged = await stage(message, "WELCOME");

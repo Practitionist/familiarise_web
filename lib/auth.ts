@@ -252,15 +252,19 @@ export const auth = betterAuth({
         role?: string | null;
         twoFactorEnabled?: boolean | null;
       };
-      // Loaded on send so the email stack stays out of every route's auth graph.
-      const { sendPasswordResetEmail } = await import("@/lib/email");
-      await sendPasswordResetEmail({
-        email: user.email,
-        name: user.name || "User",
-        token,
-        userId: user.id,
-        invite: isBackofficeRole(role) && twoFactorEnabled !== true,
-      });
+      // Better Auth starts this callback before the response; the send itself
+      // begins only after it, so timing cannot reveal the account.
+      void scheduleAfter(async () => {
+        // Loaded on send so the email stack stays out of every route's auth graph.
+        const { sendPasswordResetEmail } = await import("@/lib/email");
+        await sendPasswordResetEmail({
+          email: user.email,
+          name: user.name || "User",
+          token,
+          userId: user.id,
+          invite: isBackofficeRole(role) && twoFactorEnabled !== true,
+        });
+      }, "auth:reset-password");
     },
     resetPasswordTokenExpiresIn: 1800, // 30 minutes
     // A reset ends EVERY session, a thief's included. The resetting browser
@@ -616,8 +620,12 @@ export const auth = betterAuth({
       storeOTP: "hashed",
       disableSignUp: true,
       sendVerificationOTP: async ({ email, otp, type }) => {
+        // Begins after the response, like the reset link above.
         if (type === "email-verification") {
-          await sendVerificationCode(email, otp);
+          void scheduleAfter(
+            () => sendVerificationCode(email, otp),
+            "auth:verification-code",
+          );
         }
       },
     }),

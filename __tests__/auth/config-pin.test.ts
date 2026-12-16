@@ -7,8 +7,17 @@
  * refactor or an upstream default cannot loosen them unnoticed.
  */
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("../../lib/email", () => ({}));
+const mockFindUser = jest.fn();
+const mockSendReset = jest.fn();
+const mockSendCode = jest.fn();
+jest.mock("../../lib/prisma", () => ({
+  __esModule: true,
+  default: { user: { findUnique: (...a: unknown[]) => mockFindUser(...a) } },
+}));
+jest.mock("../../lib/email", () => ({
+  sendPasswordResetEmail: (...a: unknown[]) => mockSendReset(...a),
+  sendVerificationEmail: (...a: unknown[]) => mockSendCode(...a),
+}));
 jest.mock("../../lib/novu/subscriber", () => ({ deleteSubscriber: jest.fn() }));
 jest.mock("../../lib/api/after-safe", () => ({
   scheduleAfter: jest.fn(() => Promise.resolve()),
@@ -99,6 +108,37 @@ describe("lib/auth.ts config pin", () => {
     expect(scheduleAfter).toHaveBeenCalledWith(
       expect.any(Function),
       "auth:background",
+    );
+  });
+
+  it("starts no reset or code work until the response is sent", async () => {
+    const after = jest.mocked(scheduleAfter);
+    after.mockClear();
+    mockFindUser.mockResolvedValue({ emailVerified: false });
+    const otp = plugin("email-otp") as unknown as {
+      options: { sendVerificationOTP: (data: object) => Promise<void> };
+    };
+
+    await options.emailAndPassword?.sendResetPassword?.({
+      user: { id: "u-1", email: "a@example.com", name: "A" } as never,
+      url: "",
+      token: "reset-token",
+    });
+    await otp.options.sendVerificationOTP({
+      email: "b@example.com",
+      otp: "123456",
+      type: "email-verification",
+    });
+
+    expect(mockSendReset).not.toHaveBeenCalled();
+    expect(mockFindUser).not.toHaveBeenCalled();
+    expect(mockSendCode).not.toHaveBeenCalled();
+    for (const [task] of after.mock.calls) await task();
+    expect(mockSendReset).toHaveBeenCalledWith(
+      expect.objectContaining({ token: "reset-token", userId: "u-1" }),
+    );
+    expect(mockSendCode).toHaveBeenCalledWith(
+      expect.objectContaining({ email: "b@example.com", otp: "123456" }),
     );
   });
 
