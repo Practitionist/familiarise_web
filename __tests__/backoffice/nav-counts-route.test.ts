@@ -13,7 +13,6 @@
 import { NextRequest } from "next/server";
 
 import { GET } from "@/app/api/backoffice/nav-counts/route";
-import { proposalStatusWhere } from "@/lib/backoffice/ops-proposals";
 import {
   HELD_REFERRAL_WHERE,
   OPEN_BREACH_WHERE,
@@ -275,9 +274,6 @@ describe("the Home call (detail=1)", () => {
     expect(where("appointmentOccurrence")).toEqual(needsHumanWhere(NOW));
     expect(where("dispute")).toEqual(OPEN_DISPUTE_WHERE);
     expect(where("expertPayout")).toEqual({ status: "PENDING" });
-    expect(where("opsActionProposal")).toEqual(
-      proposalStatusWhere("PROPOSED", NOW),
-    );
     expect(where("referral")).toEqual(HELD_REFERRAL_WHERE);
     expect(where("erasureRequest")).toEqual(OPEN_ERASURE_WHERE);
     expect(where("dataBreach")).toEqual(OPEN_BREACH_WHERE);
@@ -287,7 +283,6 @@ describe("the Home call (detail=1)", () => {
     mockSize.moderationReport = 2;
     mockSize.digitalProductReport = 3;
     mockSize.referral = 1;
-    mockSize.opsActionProposal = 1;
     mockSize.appointmentOccurrence = 6;
     mockRefundItems.push(
       { createdAt: new Date("2026-12-08T00:00:00.000Z") },
@@ -306,7 +301,6 @@ describe("the Home call (detail=1)", () => {
     });
     expect(body.queues?.sessions?.count).toBe(6);
     expect(body.queues?.heldReferrals?.count).toBe(1);
-    expect(body.queues?.approvals?.count).toBe(1);
     expect(body.queues?.erasures).toEqual({ count: 0, oldestAt: null });
     expect(body.queues?.refunds).toEqual({
       count: 2,
@@ -409,7 +403,6 @@ describe("the Home call (detail=1)", () => {
     for (const model of [
       "organization",
       "referral",
-      "opsActionProposal",
       "erasureRequest",
       "dataBreach",
       // The system backlog is admin's.

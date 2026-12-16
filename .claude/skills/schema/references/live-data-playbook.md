@@ -212,7 +212,7 @@ Two places also store the value outside the enum column. Entry 15 covers JSON pa
 - **One column at a time, never a unit change in the same step.** A rename and a change from rupees to paise in one release is how a screen prints a value 100 times too large.
 - **Verify with totals.** Before the cut, `SELECT sum("amount"), sum("amountPaise") FROM "Payment"` must be equal, and so must a per-day grouping. The ledger is unaffected because it already stores its own paise entries.
 - **Keep both columns declared** in `prisma/schema.prisma` and in the result map in `lib/prisma-extensions.ts` while they coexist. `__tests__/lib/prisma-money-extension.test.ts` fails when a `BigInt` column is missing from that map, so an `@ignore` applied too early is caught.
-- **Stored requests need a reader, not a rewrite.** Group 5 renamed the billing-account request key `creditLimit` to `creditLimitPaise`. A live request with the old key is refused with 400. A second-approver proposal stored under the old key is read under the new one when it is approved, by `renamedBodyKeys` on `withOpsAction` in `lib/backoffice/ops-action-log.ts`. An audit row stored with the old key still prints its change. The reverse is not handled: a build from before the rename ignores the new key, so after a rollback every proposal younger than 24 hours is rejected or re-proposed (`docs/deployment/emergency-failback-runbook.md`, section 5). With live data that rollback rule is permanent, not a pre-launch footnote.
+- **Stored requests need a reader, not a rewrite.** Group 5 renamed the billing-account request key `creditLimit` to `creditLimitPaise`. A live request with the old key is refused with 400. An audit row stored with the old key still prints its change. The reverse is not handled: a build from before the rename ignores the new key, so after a rollback every proposal younger than 24 hours is rejected or re-proposed (`docs/deployment/emergency-failback-runbook.md`, section 5). With live data that rollback rule is permanent, not a pre-launch footnote.
 
 ### 7.2 Integer rupees to `BigInt` paise
 
@@ -666,7 +666,7 @@ Repeat until it reports 0 rows. A zero is not proof, because `SKIP LOCKED` retur
 
 5. **Contract.** After the retention window, simplify the template to the new value and remove the tolerant reader.
 
-A stored request body follows the same rule with a reader, not a rewrite: `renamedBodyKeys` in `lib/backoffice/ops-action-log.ts` maps an old key to its new name when a stored proposal is approved (entry 7.1).
+A stored request body follows the same rule with a reader, not a rewrite: a reader maps an old key to its new name when the stored body is read again, rather than an update rewriting every row.
 
 **Rollback.** A rewritten row is rewritten back by the same statement in reverse. Keep the count query and its output with the change.
 
@@ -693,7 +693,7 @@ Redis holds no shape caches here (it is for rate limits, maintenance state and s
 
 **With live data** an installed mobile build cannot be updated by a deploy. It keeps sending the old key and comparing the old value for as long as its users do not update, which is weeks. A rename without an alias is then an outage for those users. There are five tools; use the lightest that fits.
 
-1. **Accept both on input.** A Zod preprocess maps the old key to the new one for the life of the old clients. This is the `renamedBodyKeys` pattern, applied to live requests and not only stored ones.
+1. **Accept both on input.** A Zod preprocess maps the old key to the new one for the life of the old clients. This is the stored-body reader above, applied to live requests.
 2. **Emit both on output** for a deprecation window: the new key and, beside it, the old key with the same value. Remove the old key when telemetry shows the old clients are below a threshold you chose.
 3. **Version the route** (`/api/v2/…`) when the shape changes too much to carry both. Old clients stay on v1, which is frozen except for security fixes.
 4. **Branch on a client version header.** The server picks a serializer per version. This is the way to keep emitting `"CONSULTEE"` to old builds and `"LEARNER"` to new ones when a value, not a key, changed.

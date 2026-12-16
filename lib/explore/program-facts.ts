@@ -58,7 +58,6 @@ export function programFacts(program: Program, now: Date): ProgramFacts {
 
   const includes: string[] = [];
   if (program.recordingEnabled) includes.push("Recording included");
-  if (program.certificateProvided) includes.push("Certificate");
 
   return { facts, includes };
 }

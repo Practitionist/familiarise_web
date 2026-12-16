@@ -187,7 +187,6 @@ export function CaseDetails({
               caseId={data.caseId}
               paymentId={data.payment?.id}
               paymentRail={data.payment?.rail}
-              basePath={basePath}
               refundHref={refundHref}
             />
           </>

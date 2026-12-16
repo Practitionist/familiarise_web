@@ -39,7 +39,6 @@ jest.mock("next/navigation", () => ({
   usePathname: () => "/dashboard/admin/system-jobs",
 }));
 
-import { ApprovalsTab } from "../../components/dashboard/backoffice/payouts/ApprovalsTab";
 import { AuditTab } from "../../components/dashboard/backoffice/money/AuditTab";
 import { IncidentsTab } from "../../components/dashboard/backoffice/system-health/IncidentsTab";
 import { TdsTab } from "../../components/dashboard/backoffice/tds/TdsTab";
@@ -72,13 +71,6 @@ const originalFetch = global.fetch;
 afterEach(() => {
   global.fetch = originalFetch;
   mockToast.mockReset();
-});
-
-it("Approvals says a failed load failed, not that nothing waits", async () => {
-  global.fetch = failing();
-  renderWithQuery(<ApprovalsTab viewerId="admin-1" />);
-  expect(await screen.findByText("Approvals could not load.")).toBeTruthy();
-  expect(screen.queryByText("Nothing here.")).toBeNull();
 });
 
 it("Audit says a failed load failed, not that nothing matches", async () => {

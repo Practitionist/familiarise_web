@@ -267,6 +267,19 @@ describe("Novu workflow templates", () => {
       "You are invited to join Systems (webinar) as co-host with a 25% revenue share. Respond by 21 Nov.",
     ],
     [
+      "appointment-cancelled",
+      {
+        declined: true,
+        cancelledBy: "Asha",
+        appointmentType: "consultation",
+        planTitle: "Systems",
+        dateTime: "6 Sep",
+        moneyText: "You were not charged for this request.",
+      },
+      "Request declined",
+      "Asha declined your request for the consultation Systems on 6 Sep. You were not charged for this request.",
+    ],
+    [
       "plan-cohost-left",
       { sentence: "Ravi is no longer co-hosting Systems." },
       "A co-host change",

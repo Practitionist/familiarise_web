@@ -4,7 +4,10 @@
  * `lib/stream/control-plane-drift.ts` reads it, so the two cannot diverge.
  * Pure data and predicates only: no I/O, no SDK imports.
  */
-import { CALL_MEMBER_ROLE } from "@/lib/stream/call-cid";
+import {
+  CALL_MEMBER_ROLE,
+  CO_PRESENTER_CALL_ROLE,
+} from "@/lib/stream/call-cid";
 import { compareStringsByCodeUnit } from "@/lib/stream/config-fingerprint";
 import { DESIRED_EVENT_TYPES } from "@/lib/stream/webhook-events";
 
@@ -169,17 +172,6 @@ export function matchesPermissionWithScope(
   );
 }
 
-export const REACH_PERMISSIONS = [
-  "create-call",
-  "create-call-any-team",
-  "join-call",
-  "join-call-any-team",
-  "join-backstage",
-  "join-backstage-any-team",
-  "join-ended-call",
-  "join-ended-call-any-team",
-];
-
 export const BILLABLE_PERMISSIONS = [
   "start-recording",
   "stop-recording",
@@ -210,35 +202,29 @@ export const UNUSED_CALL_TYPES = [
   "livestream",
   "audio_room",
   "development",
+  "audio_call",
+  "agent",
 ] as const;
 
-export const END_USER_ROLES = [
-  "user",
-  "guest",
-  "anonymous",
-  "speaker",
-  "host",
-  "call_member",
+/** Stream's platform-staff roles; the app assigns none of them to an end user. */
+export const STAFF_ROLES = [
+  "admin",
+  "global_admin",
+  "global_moderator",
+  "global_read_only",
+  "moderator",
 ];
 
-const UNUSED_TYPE_STRIP_BASE = [...REACH_PERMISSIONS, ...BILLABLE_PERMISSIONS];
-
-export function shouldStripFromUnusedCallType(perm: string): boolean {
-  return matchesPermissionWithScope(perm, UNUSED_TYPE_STRIP_BASE);
-}
-
-/** The grants an unused call type must hold: end-user roles lose reach and billable permissions. */
+/** The grants an unused call type must hold: every role but staff holds none. */
 export function hardenedUnusedTypeGrants(
   grants: Record<string, string[]>,
 ): Record<string, string[]> {
-  const next: Record<string, string[]> = { ...grants };
-  for (const role of END_USER_ROLES) {
-    const held = next[role];
-    if (held) {
-      next[role] = held.filter((perm) => !shouldStripFromUnusedCallType(perm));
-    }
-  }
-  return next;
+  return Object.fromEntries(
+    Object.entries(grants).map(([role, held]) => [
+      role,
+      STAFF_ROLES.includes(role) ? held : [],
+    ]),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -247,19 +233,16 @@ export function hardenedUnusedTypeGrants(
 
 export const CREATE_CALL = "create-call";
 export const JOIN_CALL = "join-call";
+export const READ_CALL = "read-call";
 export const END_CALL = "end-call";
 export const LIST_RECORDINGS = "list-recordings";
-export const JOIN_REVOKED_ROLES = ["user", "guest"];
-export const RECORDING_REVOKED_ROLES = [
-  ...JOIN_REVOKED_ROLES,
-  CALL_MEMBER_ROLE,
-];
+export const LIST_TRANSCRIPTIONS = "list-transcriptions";
 
-const NON_MEMBER_REVOKED_PERMISSIONS = [
-  JOIN_CALL,
-  "join-ended-call",
-  "update-call-permissions",
-];
+/**
+ * Roles that hold no grant on `default`: the join route admits a person as
+ * `call_member` or `co_presenter` before the client reads the call.
+ */
+export const NON_MEMBER_CALL_ROLES = ["user", "guest"];
 
 export const DEFAULT_CALL_TYPE_REVOKED_PERMISSIONS = [
   ...BILLABLE_PERMISSIONS,
@@ -269,12 +252,16 @@ export const DEFAULT_CALL_TYPE_REVOKED_PERMISSIONS = [
 ];
 
 /**
- * Member management happens server-side as admin (join route, collaborator
- * service), so `user` and `call_member` hold only the creator-scoped variants.
+ * Call settings, permissions and membership change only through server routes that
+ * act as admin, so no client role holds any of these in any scope.
  */
-export const OWNER_ONLY_MEMBER_PERMISSIONS = [
-  "remove-call-member",
+export const SERVER_ONLY_CALL_STRUCTURE = [
+  "update-call",
+  "update-call-settings",
+  "update-call-permissions",
   "update-call-member",
+  "update-call-member-role",
+  "remove-call-member",
 ];
 
 /**
@@ -289,6 +276,14 @@ const SERVER_ONLY_CALL_MODERATION = ["kick-user", "block-user"];
  */
 export const JOIN_ENDED_CALL = "join-ended-call";
 
+/** No admitted role holds these; transcripts reach clients only as signed links. */
+const ADMITTED_ROLE_REVOKED_PERMISSIONS = [
+  ...SERVER_ONLY_CALL_STRUCTURE,
+  ...SERVER_ONLY_CALL_MODERATION,
+  JOIN_ENDED_CALL,
+  LIST_TRANSCRIPTIONS,
+];
+
 export function isRevokedClientPermission(perm: string): boolean {
   return matchesPermissionWithScope(
     perm,
@@ -296,53 +291,28 @@ export function isRevokedClientPermission(perm: string): boolean {
   );
 }
 
-function isRevokedNonMemberPermission(perm: string): boolean {
-  return (
-    matchesPermissionWithScope(perm, NON_MEMBER_REVOKED_PERMISSIONS) ||
-    isRevokedClientPermission(perm)
-  );
-}
-
-function ownerScoped(held: string[]): string[] {
-  const next = held.filter((p) => !OWNER_ONLY_MEMBER_PERMISSIONS.includes(p));
-  for (const base of OWNER_ONLY_MEMBER_PERMISSIONS) {
-    if (held.includes(base) && !next.includes(`${base}-owner`)) {
-      next.push(`${base}-owner`);
-    }
-  }
-  return next;
-}
-
 /** The grants the `default` call type must hold, derived from what it holds now. */
 export function intendedDefaultCallTypeGrants(
   existing: Record<string, string[]>,
 ): Record<string, string[]> {
   const grants: Record<string, string[]> = { ...existing };
-
-  for (const role of JOIN_REVOKED_ROLES) {
-    const held = grants[role];
-    if (held)
-      grants[role] = held.filter((g) => !isRevokedNonMemberPermission(g));
-  }
-  for (const role of RECORDING_REVOKED_ROLES) {
-    const held = grants[role];
-    if (held) grants[role] = held.filter((g) => !isRevokedClientPermission(g));
-  }
-  for (const role of ["user", CALL_MEMBER_ROLE]) {
-    const held = grants[role];
-    if (held)
-      grants[role] = ownerScoped(held).filter(
-        (g) => !matchesPermissionWithScope(g, SERVER_ONLY_CALL_MODERATION),
-      );
+  for (const role of NON_MEMBER_CALL_ROLES) {
+    if (grants[role]) grants[role] = [];
   }
 
-  const memberGrants = (grants[CALL_MEMBER_ROLE] ?? []).filter(
-    (g) => !matchesPermissionWithScope(g, [JOIN_ENDED_CALL]),
+  const admitted = (held: string[] = []) =>
+    held.filter(
+      (g) => !matchesPermissionWithScope(g, ADMITTED_ROLE_REVOKED_PERMISSIONS),
+    );
+  if (grants[CO_PRESENTER_CALL_ROLE]) {
+    grants[CO_PRESENTER_CALL_ROLE] = admitted(grants[CO_PRESENTER_CALL_ROLE]);
+  }
+  const memberGrants = admitted(grants[CALL_MEMBER_ROLE]).filter(
+    (g) => !isRevokedClientPermission(g),
   );
-  grants[CALL_MEMBER_ROLE] = memberGrants;
-  if (!memberGrants.includes(JOIN_CALL)) {
-    grants[CALL_MEMBER_ROLE] = [...memberGrants, JOIN_CALL];
-  }
+  grants[CALL_MEMBER_ROLE] = memberGrants.includes(JOIN_CALL)
+    ? memberGrants
+    : [...memberGrants, JOIN_CALL];
   return grants;
 }
 
@@ -358,7 +328,6 @@ export const CO_PRESENTER_GRANTS = [
   "join-backstage",
   "join-call",
   "list-recordings",
-  "list-transcriptions",
   "mute-users",
   "pin-call-track",
   "read-call",
@@ -380,34 +349,122 @@ export function matchesCoPresenterGrants(
 }
 
 // ---------------------------------------------------------------------------
-// The `messaging` chat channel type
+// Chat channel types
 // ---------------------------------------------------------------------------
 
-export const MESSAGING_CHANNEL_TYPE = "messaging";
+/** The chat channel types the app creates; Postgres decides who is in them. */
+export const CHAT_TYPES_IN_USE = ["messaging", "team"] as const;
+
+export const CREATE_CHANNEL = "create-channel";
 
 /**
- * Owner-scoped grants a channel's `created_by` must not hold. Membership and history
- * change only through server actions that authorise against Postgres.
+ * Grants Stream scopes to the channel's owner (its `created_by`), so they would let a
+ * creator read or act in a channel without being a member. A member's access comes
+ * from `channel_member` and `channel_moderator`; membership and history change only
+ * through server actions that authorise against Postgres. The `user` role keeps the
+ * grants scoped to the person's own message, reaction, attachment or thread:
+ * `delete-reaction-owner` is how any member removes their own reaction, whatever
+ * owner resource Stream's permission record names.
  */
-export const MESSAGING_USER_REVOKED_GRANTS = [
-  "truncate-channel-owner",
+export const CHANNEL_CREATOR_REVOKED_GRANTS = [
+  "add-links-owner",
+  "ban-channel-member-owner",
+  "create-attachment-owner",
+  "create-mention-owner",
+  "create-message-mark-owner",
+  "create-message-owner",
+  "create-reaction-owner",
+  "create-reply-owner",
   "delete-channel-owner",
-  "update-channel-members-owner",
+  "flag-message-owner",
+  "mute-channel-owner",
+  "pin-message-owner",
+  "read-channel-members-owner",
+  "read-channel-owner",
   "recreate-channel-owner",
+  "remove-own-channel-membership-owner",
+  "schedule-message-owner",
+  "send-custom-event-owner",
+  "truncate-channel-owner",
+  "update-channel-cooldown-owner",
+  "update-channel-frozen-owner",
+  "update-channel-members-owner",
   "update-channel-owner",
+  "upload-attachment-owner",
 ];
 
-/** The `messaging` grants it must hold: the `user` role loses the owner grants above, every other grant is kept. */
-export function intendedMessagingGrants(
+/** `user` always holds these, so a member can remove their own reaction; given back if a write dropped them. */
+export const CHAT_USER_REQUIRED_GRANTS = ["delete-reaction-owner"];
+
+/**
+ * A channel moderator moderates messages; members, bans, slow mode, settings and
+ * freezes stay with the server.
+ */
+export const CHANNEL_MODERATOR_REVOKED_GRANTS = [
+  "ban-channel-member",
+  "update-channel",
+  "update-channel-cooldown",
+  "update-channel-frozen",
+  "update-channel-members",
+];
+
+/**
+ * The grants a chat type in use must hold, derived from what it holds now: `user`
+ * creates no channel and holds no channel-owner grant, `channel_moderator` loses the
+ * structural grants in every scope, and every other role and grant is kept.
+ */
+export function intendedChatTypeGrants(
   existing: Record<string, string[]>,
 ): Record<string, string[]> {
   const grants: Record<string, string[]> = { ...existing };
   if (grants.user) {
-    grants.user = grants.user.filter(
-      (perm) => !MESSAGING_USER_REVOKED_GRANTS.includes(perm),
+    const kept = grants.user.filter(
+      (perm) =>
+        !matchesPermissionWithScope(perm, [CREATE_CHANNEL]) &&
+        !CHANNEL_CREATOR_REVOKED_GRANTS.some(
+          (g) => perm === g || perm === `${g}-any-team`,
+        ),
+    );
+    const missing = CHAT_USER_REQUIRED_GRANTS.filter((g) => !kept.includes(g));
+    grants.user =
+      missing.length > 0
+        ? [...kept, ...missing].sort(compareStringsByCodeUnit)
+        : kept;
+  }
+  if (grants.channel_moderator) {
+    grants.channel_moderator = grants.channel_moderator.filter(
+      (perm) =>
+        !matchesPermissionWithScope(perm, CHANNEL_MODERATOR_REVOKED_GRANTS),
     );
   }
   return grants;
+}
+
+/** Built-in chat types the app never creates or reads. */
+export const UNUSED_CHAT_TYPES = [
+  "agent",
+  "commerce",
+  "gaming",
+  "livestream",
+] as const;
+
+export const CHAT_END_USER_ROLES = [
+  "user",
+  "guest",
+  "anonymous",
+  "channel_member",
+  "channel_moderator",
+];
+
+/** The grants an unused chat type must hold: end-user roles hold none. */
+export function hardenedUnusedChatTypeGrants(
+  grants: Record<string, string[]>,
+): Record<string, string[]> {
+  const next: Record<string, string[]> = { ...grants };
+  for (const role of CHAT_END_USER_ROLES) {
+    if (next[role]) next[role] = [];
+  }
+  return next;
 }
 
 // ---------------------------------------------------------------------------
