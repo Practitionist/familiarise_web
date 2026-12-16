@@ -37,7 +37,10 @@ import {
   type DecisionOutcome,
 } from "./resolution-data";
 import type { FundingRail } from "@/lib/payments/funding-rail";
-import { SELF_REVIEW_REASON_MIN } from "@/schemas/support-case-decision";
+import {
+  SELF_REVIEW_REASON_MAX,
+  SELF_REVIEW_REASON_MIN,
+} from "@/schemas/support-case-decision";
 
 type Run = RunCaseAction;
 const when = (iso: string) => <OperatorTime value={iso} />;
@@ -104,9 +107,12 @@ function DecisionForm({
   const [selfReviewReason, setSelfReviewReason] = useState("");
   const [confirming, setConfirming] = useState(false);
   const selfReview = data.selfReviewRequired === true;
+  const reviewLength = selfReviewReason.trim().length;
   const ready =
     explanation.trim() !== "" &&
-    (!selfReview || selfReviewReason.trim().length >= SELF_REVIEW_REASON_MIN);
+    (!selfReview ||
+      (reviewLength >= SELF_REVIEW_REASON_MIN &&
+        reviewLength <= SELF_REVIEW_REASON_MAX));
   const current = decisionInForce(data.decisions);
   const supersedable =
     current?.appealUntil !== null &&
@@ -160,14 +166,16 @@ function DecisionForm({
           <div className="space-y-1">
             <p className="text-xs text-muted-foreground">
               You made the decision under appeal. Say why you are reviewing it
-              yourself; the appellant is told it was reviewed by the same
+              yourself, in {SELF_REVIEW_REASON_MIN} to {SELF_REVIEW_REASON_MAX}{" "}
+              characters; the appellant is told it was reviewed by the same
               officer and where else they can go.
             </p>
             <Textarea
               aria-label="Self-review reason"
               value={selfReviewReason}
               onChange={(event) => setSelfReviewReason(event.target.value)}
-              placeholder={`Why you are reviewing your own decision (at least ${SELF_REVIEW_REASON_MIN} characters)`}
+              placeholder={`Why you are reviewing your own decision (${SELF_REVIEW_REASON_MIN} to ${SELF_REVIEW_REASON_MAX} characters)`}
+              maxLength={SELF_REVIEW_REASON_MAX}
               required
             />
           </div>

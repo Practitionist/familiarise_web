@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const SELF_REVIEW_REASON_MIN = 20;
+export const SELF_REVIEW_REASON_MAX = 2_000;
 
 /** Why the operator who made the decision or moderation action under appeal decides the appeal themselves. */
 export const SelfReviewReasonSchema = z
@@ -10,7 +11,10 @@ export const SelfReviewReasonSchema = z
     SELF_REVIEW_REASON_MIN,
     `Say in at least ${SELF_REVIEW_REASON_MIN} characters why you are reviewing your own decision.`,
   )
-  .max(2_000);
+  .max(
+    SELF_REVIEW_REASON_MAX,
+    `Keep the reason to ${SELF_REVIEW_REASON_MAX} characters.`,
+  );
 
 const id = z.string().min(1).max(128);
 const text = z.string().trim().min(1).max(10_000);

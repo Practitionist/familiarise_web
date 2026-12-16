@@ -248,16 +248,13 @@ Attachments live in the private `support-attachments` bucket. Each file is at mo
 
 ### 7.1 From recommendation to refund
 
-A refund starts as a **recommendation** on a payment linked to the case. Any operator may propose one, with an amount and a choice about the buyer's seat. A reviewer, who must be a different person whenever two or more admins are active, then approves or declines it through the refund door, `reviewSupportRefundDoor`. The door shows a side-effect-free preview first, and the approval must carry the refundable amount the reviewer saw; if it changed in the meantime, the approval is refused with `PREVIEW_CHANGED`.
+A refund starts as a **recommendation** on a payment linked to the case. Any operator may propose one, with an amount and a choice about the buyer's seat. A reviewer, who may be the operator who recommended it, then approves or declines it (a STAFF reviewer within the caps, an ADMIN above them) through the refund door, `reviewSupportRefundDoor`. The door shows a side-effect-free preview first, and the approval must carry the refundable amount the reviewer saw; if it changed in the meantime, the approval is refused with `PREVIEW_CHANGED`.
 
 ```mermaid
 stateDiagram-v2
   [*] --> Proposed: RECOMMEND_REFUND, one undecided per payment
   Proposed --> Declined: reviewer declines
-  Proposed --> AwaitingSecondAdmin: ADMIN approves above ₹25,000 with two or more admins
-  AwaitingSecondAdmin --> Approved: a different ADMIN approves within 24 h
-  AwaitingSecondAdmin --> Proposed: proposal expires after 24 h
-  Proposed --> Approved: approval within the caps, CAS on decidedAt
+  Proposed --> Approved: STAFF approval within the caps, or an ADMIN approval, CAS on decidedAt
   Approved --> RefundLive: refund sent after commit, PENDING or SUCCEEDED
   Approved --> Approved: same reviewer retries a failed send
   Approved --> Voided: ADMIN voids, refund failed or never started after 15 min

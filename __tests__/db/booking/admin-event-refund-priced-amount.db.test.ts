@@ -2,6 +2,7 @@
  * A whole-event refund above ₹25,000 runs at once with two ADMIN rows, on real Postgres through the real admin
  * route and the refund writer, and pays the figure its own seat plan priced.
  */
+import "./harness-guard-mocks";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
@@ -11,40 +12,6 @@ import { opsAdmin, refundDoor } from "./harness-edges";
 import { seedHeldSeat, seedWebinar } from "./harness-seats";
 import { seatClassBuyer, seedClassUnderWay } from "./harness-class-series";
 
-jest.mock("../../../lib/auth-helpers", () =>
-  jest.requireActual("./harness-edges").opsAdminAuthMock(),
-);
-jest.mock("../../../lib/backoffice/money-limit", () =>
-  jest.requireActual("./harness-edges").moneyBudgetMock(),
-);
-const mockCreateRefund = jest.fn(async (params: { amount: number }) => ({
-  refundId: `rfnd_dbtier_${randomUUID()}`,
-  amount: params.amount,
-  currency: "INR",
-  status: "SUCCEEDED" as "SUCCEEDED" | "PENDING",
-}));
-jest.mock("../../../lib/payments/index", () => ({
-  __esModule: true,
-  createRefund: (params: { amount: number }) => mockCreateRefund(params),
-}));
-jest.mock("../../../lib/novu", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
-);
-jest.mock("../../../lib/novu/service", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
-);
-jest.mock("../../../lib/novu/stage-then-attempt", () =>
-  jest.requireActual("./harness-edges").noFlushMock(),
-);
-jest.mock("../../../lib/email/render", () =>
-  jest.requireActual("./harness-edges").renderedEmailMock(),
-);
-jest.mock("../../../lib/rate-limit", () =>
-  jest.requireActual("./harness-edges").rateLimitMock(),
-);
-jest.mock("../../../lib/stream/access-revocation", () =>
-  jest.requireActual("../../fixtures/noop-module").noopModule(),
-);
 const mockSentryMessage = jest.fn();
 jest.mock("../../../lib/observability/report", () => ({
   ...jest.requireActual("../../../lib/observability/report"),
@@ -61,7 +28,6 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   opsAdmin.id = admin;
-  mockCreateRefund.mockClear();
   mockSentryMessage.mockClear();
   const writer = jest.requireActual(
     "../../../lib/payments/operations/booking-refund",

@@ -19,6 +19,7 @@ The team is one ADMIN, the owner, and a few STAFF, with escalation from STAFF to
 2. **No own-remedy rule.** STAFF recommend; an ADMIN may recommend and execute their own recommendation. The STAFF caps and the escalation to ADMIN above them are unchanged.
 3. **Appeal self-review.** The operator who made the appealed decision or moderation action may work and decide the appeal. A decision from them needs a self-review reason (20 to 2,000 characters); it is stored as an `OpsActionLog` row (`support.appeal.self-review`) on the decision, in the decision's transaction, and the appellant's notice says the same officer reviewed it and names the outside routes (the National Consumer Helpline and the consumer commissions, and the Grievance Appellate Committee). A different operator decides with no reason, as before. Status moves on the appeal are open to them like any operator.
 4. **The schema stays.** `OpsActionProposal` and its one-open-row sidecar index stay, marked deprecated, until the next schema reset drops them: the schema is changed only additively between resets.
+5. **No proposal is left waiting.** This build has no route that approves, rejects or runs a stored proposal. Before it ships to a database, run `SELECT status, count(*) FROM "OpsActionProposal" GROUP BY status` there; if any row is `PROPOSED`, approve or reject it on the build still serving, and reissue a rejected action through its door once this build is live. A `PROPOSED` row found after the deploy moved no money: its action is reissued through the door.
 
 ## Deferred alternative
 

@@ -18,7 +18,10 @@ jest.mock("../../lib/auth/reauth-client", () => ({
 }));
 
 import { StaffCaseResolution } from "../../components/support/resolution/StaffCaseResolution";
-import { CaseDecisionSchema } from "../../schemas/support-case-decision";
+import {
+  CaseDecisionSchema,
+  SELF_REVIEW_REASON_MAX,
+} from "../../schemas/support-case-decision";
 import { rupeesToPaise } from "../../components/support/resolution/resolution-data";
 import {
   invalidateSupportCase,
@@ -353,6 +356,28 @@ describe("StaffCaseResolution lifecycle", () => {
       outcome: "UPHELD",
       selfReviewReason: reason,
     });
+    qc.clear();
+  });
+
+  it("holds back a self-review reason over the schema's maximum", () => {
+    const qc = renderWith({ isAppeal: true, selfReviewRequired: true });
+    fireEvent.change(screen.getByLabelText("Explanation for the customer"), {
+      target: { value: "The original decision stands." },
+    });
+    const field = screen.getByLabelText("Self-review reason");
+    expect(field).toHaveAttribute("maxLength", String(SELF_REVIEW_REASON_MAX));
+    fireEvent.change(field, {
+      target: { value: "x".repeat(SELF_REVIEW_REASON_MAX + 1) },
+    });
+    expect(
+      screen.getByRole("button", { name: "Record decision" }),
+    ).toBeDisabled();
+    fireEvent.change(field, {
+      target: { value: "x".repeat(SELF_REVIEW_REASON_MAX) },
+    });
+    expect(
+      screen.getByRole("button", { name: "Record decision" }),
+    ).toBeEnabled();
     qc.clear();
   });
 

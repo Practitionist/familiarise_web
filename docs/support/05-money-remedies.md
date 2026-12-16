@@ -97,8 +97,9 @@ sequenceDiagram
     participant DB as Postgres (Serializable)
     participant Pay as refundBookingPayment
     St->>Door: REVIEW_REFUND approve, expectedRefundablePaise
-    Door->>Door: step-up, budget, money doors open, staff lock
+    Door->>Door: step-up
     Door->>DB: precheck: recommendation open, payment not blocked, staff caps
+    Door->>Door: budget, money doors open, staff lock
     Door->>DB: re-check caps, preview, claim decidedAt
     DB-->>Door: committed
     Door->>Pay: dedupeKey case-recommendation:id, keepSeat
