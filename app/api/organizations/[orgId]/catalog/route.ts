@@ -102,11 +102,13 @@ export async function GET(
       where: { organizationId: orgId, ...archiveFilter },
       orderBy: { createdAt: "desc" },
       include: { expertProfile: { select: { id: true, userId: true } } },
+      omit: { certificateProvided: true },
     }),
     prisma.classPlan.findMany({
       where: { organizationId: orgId, ...archiveFilter },
       orderBy: { createdAt: "desc" },
       include: { expertProfile: { select: { id: true, userId: true } } },
+      omit: { certificateProvided: true },
     }),
   ]);
 

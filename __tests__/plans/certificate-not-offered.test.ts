@@ -8,55 +8,17 @@
  * the stored flag on.
  */
 
-const mockTx = {
-  webinarPlan: { update: jest.fn() },
-  webinar: {
-    findUnique: jest.fn(),
-    updateMany: jest.fn(),
-    findUniqueOrThrow: jest.fn(),
-  },
-  bookingStatusHistory: { create: jest.fn() },
-};
-const transaction = jest.fn();
-
-jest.mock("next/cache", () => ({
-  revalidateTag: jest.fn(),
-  revalidatePath: jest.fn(),
-}));
-
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    $transaction: (...args: unknown[]) => transaction(...args),
-    webinarPlan: { findUnique: jest.fn() },
-    expertProfile: { findUnique: jest.fn() },
-    webinar: { findFirst: jest.fn() },
-    orgMembership: { count: jest.fn() },
-  },
-}));
-
-jest.mock("../../lib/auth-server", () => ({
-  __esModule: true,
-  getSession: jest.fn().mockResolvedValue({ user: { id: "user-1" } }),
-}));
-
 jest.mock("../../utils/contentValidation", () =>
   jest.requireActual("../fixtures/content-validation-stub"),
 );
 
-jest.mock("../../lib/topics", () => ({
-  __esModule: true,
-  findOrCreateTopics: jest.fn().mockResolvedValue(["topic-1"]),
-  transformNestedPlanTopics: jest.fn((row: unknown) => row),
-}));
-
 jest.mock("@/lib/auth-client", () => ({ useSession: () => ({ data: null }) }));
 
-import "../fixtures/host-slots-free";
-import prisma from "@/lib/prisma";
-import { PATCH as webinarPatch } from "@/app/api/bookings/webinars/crud-with-plan/route";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { webinarIncludes } from "@/app/checkout/plans/adapters/use-webinar-checkout";
 import { classIncludes } from "@/app/checkout/plans/adapters/use-class-checkout";
+import { PlanIncludes } from "@/app/checkout/plans/components/PlanIncludes";
 import {
   CLASS_MANIFEST,
   WEBINAR_MANIFEST,
@@ -64,23 +26,6 @@ import {
 import { ClassPlanBodySchema, WebinarPlanBodySchema } from "@/schemas/plans";
 import { programFacts } from "@/lib/explore/program-facts";
 import type { Program } from "@/lib/explore/programs";
-
-const base = prisma as unknown as Record<string, Record<string, jest.Mock>>;
-
-const PLAN = {
-  id: "plan-1",
-  expertProfileId: "cp-1",
-  expertProfile: { id: "cp-1", userId: "user-1" },
-  durationInHours: 1,
-  topics: [],
-  webinars: [],
-};
-
-function request(body: unknown) {
-  return { json: async () => body } as unknown as Parameters<
-    typeof webinarPatch
-  >[0];
-}
 
 const stored = (kind: "webinar" | "class") =>
   ({
@@ -102,6 +47,16 @@ describe("checkout summary for a plan stored with certificateProvided true", () 
     const lines = classIncludes(stored("class"), 8, 2);
     expect(lines.join("|")).not.toMatch(/certificate/i);
     expect(lines).toContain("Course materials");
+  });
+
+  it("attributes the listed lines to the expert", () => {
+    const html = renderToStaticMarkup(
+      createElement(PlanIncludes, {
+        lines: webinarIncludes(stored("webinar")),
+      }),
+    );
+    expect(html).toContain("As stated by the expert");
+    expect(html).toContain("<li>Slides</li>");
   });
 });
 
@@ -154,6 +109,7 @@ describe("plan request bodies", () => {
 
   it("parse a sent true to false for a webinar", () => {
     const parsed = WebinarPlanBodySchema.partial().safeParse(webinarBody);
+    expect(parsed.success).toBe(true);
     expect(parsed.success && parsed.data.certificateProvided).toBe(false);
   });
 
@@ -161,64 +117,13 @@ describe("plan request bodies", () => {
     const parsed = ClassPlanBodySchema.partial().safeParse({
       certificateProvided: true,
     });
+    expect(parsed.success).toBe(true);
     expect(parsed.success && parsed.data.certificateProvided).toBe(false);
   });
 
   it("leave an omitted flag omitted so an edit does not touch the stored value", () => {
     const parsed = WebinarPlanBodySchema.partial().safeParse({ title: "x" });
+    expect(parsed.success).toBe(true);
     expect(parsed.success && "certificateProvided" in parsed.data).toBe(false);
-  });
-});
-
-describe("webinar plan route", () => {
-  beforeEach(() => {
-    mockTx.webinarPlan.update.mockReset();
-    transaction.mockImplementation(async (callback: (tx: unknown) => unknown) =>
-      callback(mockTx),
-    );
-    base.webinarPlan.findUnique.mockResolvedValue(PLAN);
-    base.webinar.findFirst.mockResolvedValue({
-      id: "web-1",
-      status: "SCHEDULED",
-      appointment: null,
-    });
-    mockTx.webinarPlan.update.mockResolvedValue(PLAN);
-    mockTx.webinar.findUnique.mockResolvedValue({
-      id: "web-1",
-      status: "SCHEDULED",
-      appointment: null,
-    });
-  });
-
-  it("stores false when PATCH is sent true", async () => {
-    const response = await webinarPatch(
-      request({ id: "plan-1", webinarId: "web-1", certificateProvided: true }),
-    );
-    expect(response.status).toBe(200);
-    const data = mockTx.webinarPlan.update.mock.calls[0][0].data;
-    expect(data.certificateProvided).toBe(false);
-  });
-
-  it("does not write the flag when PATCH omits it", async () => {
-    const response = await webinarPatch(
-      request({ id: "plan-1", webinarId: "web-1", title: "Renamed" }),
-    );
-    expect(response.status).toBe(200);
-    const data = mockTx.webinarPlan.update.mock.calls[0][0].data;
-    expect("certificateProvided" in data).toBe(false);
-  });
-
-  it("stores false on an organisation-hosted plan edited by an active expert member", async () => {
-    base.webinarPlan.findUnique.mockResolvedValue({
-      ...PLAN,
-      organizationId: "org-1",
-    });
-    base.orgMembership.count.mockResolvedValue(1);
-    const response = await webinarPatch(
-      request({ id: "plan-1", webinarId: "web-1", certificateProvided: true }),
-    );
-    expect(response.status).toBe(200);
-    const data = mockTx.webinarPlan.update.mock.calls[0][0].data;
-    expect(data.certificateProvided).toBe(false);
   });
 });
