@@ -4,7 +4,10 @@ import prisma from "@/lib/prisma";
 import { readJobCheckpoint, withCronLock } from "@/lib/cron/with-cron-lock";
 import { startDeadline, untilAborted } from "@/lib/cron/run-deadline";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
-import { createRunFailureReporter } from "@/lib/observability/run-failures";
+import {
+  createRunFailureReporter,
+  type RunFailureReporter,
+} from "@/lib/observability/run-failures";
 import { RETURNED_DISPUTE_STATUSES } from "@/lib/payments/refundable-balance";
 import { recomputeConsultantRating } from "@/lib/reviews";
 
@@ -69,6 +72,52 @@ async function nextWindow(
   `);
 }
 
+/** What one run has done so far; `cursor` is the last expert id it handled. */
+interface Pass {
+  found: number;
+  recomputed: number;
+  failed: number;
+  cursor: string | null;
+}
+
+/** One expert's recompute in its own Serializable transaction; false when it failed. */
+async function recomputeOne(
+  id: string,
+  now: Date,
+  failures: RunFailureReporter,
+): Promise<boolean> {
+  try {
+    await withSerializableRetry(() =>
+      prisma.$transaction((tx) => recomputeConsultantRating(tx, id, now), {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+      }),
+    );
+    return true;
+  } catch (error) {
+    failures.add("catchUpReviewScore", error, { expertProfileId: id });
+    return false;
+  }
+}
+
+/** Works through one window; true when the run must stop before its next due expert. */
+async function workWindow(
+  window: { id: string; due: boolean }[],
+  pass: Pass,
+  stop: () => boolean,
+  now: Date,
+  failures: RunFailureReporter,
+): Promise<boolean> {
+  for (const { id, due } of window) {
+    if (due && stop()) return true;
+    pass.cursor = id;
+    if (!due) continue;
+    pass.found += 1;
+    if (await recomputeOne(id, now, failures)) pass.recomputed += 1;
+    else pass.failed += 1;
+  }
+  return false;
+}
+
 /**
  * Recomputes the score of every expert whose score is due, walking experts by
  * id from the last run's checkpoint, one Serializable transaction each. An
@@ -86,60 +135,24 @@ export async function catchUpReviewScores(
     async (lease) => {
       const outOfTime = untilAborted(startDeadline(), lease.signal);
       const failures = createRunFailureReporter("reviews");
-      let cursor = await readJobCheckpoint("catch-up-review-scores");
-      let found = 0;
-      let recomputed = 0;
-      let failed = 0;
+      const pass: Pass = {
+        found: 0,
+        recomputed: 0,
+        failed: 0,
+        cursor: await readJobCheckpoint("catch-up-review-scores"),
+      };
+      const stop = () => pass.found >= limit || outOfTime();
       try {
         for (;;) {
-          const window = await nextWindow(cursor);
-          for (const { id, due } of window) {
-            if (due && (found >= limit || outOfTime())) {
-              return {
-                found,
-                recomputed,
-                failed,
-                hasMore: true,
-                checkpoint: cursor,
-              };
-            }
-            cursor = id;
-            if (!due) continue;
-            found += 1;
-            try {
-              await withSerializableRetry(() =>
-                prisma.$transaction(
-                  (tx) => recomputeConsultantRating(tx, id, now),
-                  {
-                    isolationLevel:
-                      Prisma.TransactionIsolationLevel.Serializable,
-                  },
-                ),
-              );
-              recomputed += 1;
-            } catch (error) {
-              failed += 1;
-              failures.add("catchUpReviewScore", error, {
-                expertProfileId: id,
-              });
-            }
-          }
-          if (window.length < SCAN_WINDOW) {
+          const window = await nextWindow(pass.cursor);
+          const stopped = await workWindow(window, pass, stop, now, failures);
+          const ended = !stopped && window.length < SCAN_WINDOW;
+          if (ended || stopped || outOfTime()) {
+            const { cursor, ...counts } = pass;
             return {
-              found,
-              recomputed,
-              failed,
-              hasMore: false,
-              checkpoint: null,
-            };
-          }
-          if (outOfTime()) {
-            return {
-              found,
-              recomputed,
-              failed,
-              hasMore: true,
-              checkpoint: cursor,
+              ...counts,
+              hasMore: !ended,
+              checkpoint: ended ? null : cursor,
             };
           }
         }
