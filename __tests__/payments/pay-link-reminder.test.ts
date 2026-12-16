@@ -12,37 +12,9 @@
  * request-hold-hygiene.test.ts.
  */
 
-jest.mock("../../lib/prisma", () => {
-  const tx = {
-    payment: { findUnique: jest.fn(), updateMany: jest.fn() },
-    appointmentOccurrence: {
-      updateManyAndReturn: jest.fn(),
-      findMany: jest.fn(),
-      update: jest.fn(),
-      count: jest.fn(),
-    },
-    // #1775 — the lapse core re-reads the live wrapper inside the tx.
-    appointment: { updateMany: jest.fn(), findFirst: jest.fn() },
-    appointmentParticipant: {
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-    },
-    consultation: { findUnique: jest.fn(), updateMany: jest.fn() },
-    // #1732 — the lapsed-link cohort now reads subscriptions too.
-    mentorship: { findUnique: jest.fn(), updateMany: jest.fn() },
-    bookingStatusHistory: { create: jest.fn() },
-    bookingUtilization: { findUnique: jest.fn(async () => null) },
-  };
-  const client = {
-    ...tx,
-    appointment: { ...tx.appointment, findMany: jest.fn() },
-    consultation: { ...tx.consultation, findMany: jest.fn() },
-    mentorship: { ...tx.mentorship, findMany: jest.fn() },
-    emailOutbox: { findMany: jest.fn() },
-    $transaction: jest.fn((fn: (t: unknown) => Promise<unknown>) => fn(tx)),
-    __tx: tx,
-  };
-  return { __esModule: true, default: client };
-});
+jest.mock("../../lib/prisma", () =>
+  jest.requireActual("../fixtures/abandoned-payments-db").abandonedPaymentsDb(),
+);
 jest.mock("../../lib/referrals/service", () => ({
   reverseCreditsForPayment: jest.fn(),
 }));

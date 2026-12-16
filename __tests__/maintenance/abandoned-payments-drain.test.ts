@@ -9,35 +9,9 @@
  * has passed. The holds arm stops at its share so the pay-link arms keep theirs.
  */
 
-jest.mock("../../lib/prisma", () => {
-  const tx = {
-    payment: { findUnique: jest.fn(), updateMany: jest.fn() },
-    appointmentOccurrence: {
-      count: jest.fn(),
-      updateManyAndReturn: jest.fn(),
-      findMany: jest.fn(),
-      update: jest.fn(),
-    },
-    appointment: { updateMany: jest.fn() },
-    appointmentParticipant: {
-      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-    },
-    consultation: { findUnique: jest.fn(), updateMany: jest.fn() },
-    mentorship: { findUnique: jest.fn(), updateMany: jest.fn() },
-    bookingStatusHistory: { create: jest.fn() },
-    bookingUtilization: { findUnique: jest.fn(async () => null) },
-  };
-  const client = {
-    ...tx,
-    appointment: { ...tx.appointment, findMany: jest.fn() },
-    consultation: { ...tx.consultation, findMany: jest.fn() },
-    mentorship: { ...tx.mentorship, findMany: jest.fn() },
-    emailOutbox: { findMany: jest.fn() },
-    $transaction: jest.fn((fn: (t: unknown) => Promise<unknown>) => fn(tx)),
-    __tx: tx,
-  };
-  return { __esModule: true, default: client };
-});
+jest.mock("../../lib/prisma", () =>
+  jest.requireActual("../fixtures/abandoned-payments-db").abandonedPaymentsDb(),
+);
 jest.mock("../../lib/referrals/service", () => ({
   reverseCreditsForPayment: jest.fn(async () => 0),
 }));
@@ -45,10 +19,7 @@ jest.mock("../../lib/payments/core/razorpay", () => ({
   cancelRazorpayOrder: jest.fn(),
 }));
 jest.mock("../../lib/cron/with-cron-lock", () => ({
-  withCronLock: jest.fn(
-    jest.requireActual("../fixtures/lock-mocks").runWithLease,
-  ),
-  CronLockHeldError: class CronLockHeldError extends Error {},
+  withCronLock: jest.requireActual("../fixtures/lock-mocks").runWithLease,
 }));
 const mockSendPaymentLinkEmail = jest.fn();
 jest.mock("../../lib/email", () => ({

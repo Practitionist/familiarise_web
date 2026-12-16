@@ -8,16 +8,12 @@
  * same clock.
  */
 
-jest.mock("@sentry/nextjs", () => ({
-  captureException: jest.fn(),
-  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
-}));
-
-jest.mock("../../lib/maintenance-cron", () => ({
-  assertNotInMaintenance: jest.fn(),
-  MaintenanceUnavailableError: class MaintenanceUnavailableError extends Error {},
-  MaintenanceActiveError: class MaintenanceActiveError extends Error {},
-}));
+jest.mock("@sentry/nextjs", () =>
+  jest.requireActual("../fixtures/cleanup-door-mocks").quietSentry(),
+);
+jest.mock("../../lib/maintenance-cron", () =>
+  jest.requireActual("../fixtures/cleanup-door-mocks").noMaintenance(),
+);
 
 jest.mock("../../scripts/payments/cleanup-abandoned-payments", () => ({
   cleanupAbandonedPayments: jest.fn(),
