@@ -20,6 +20,7 @@ import {
 import { streamLogger } from "@/lib/stream-logger";
 import { isUniqueViolation } from "@/lib/db/pg-errors";
 import { formatReportReference } from "@/lib/moderation/report-reference";
+import { organizationIdOfChannelData } from "@/lib/stream/dm-channel-read";
 import { readJsonBody } from "@/lib/api/parse";
 
 // Normalize content identity before deduplication and storage.
@@ -67,18 +68,12 @@ async function resolveReportedMessage(
         status: 403,
       };
     }
-    // The organisation is a custom channel field the enterprise wiring writes at
-    // creation time; the SDK's channel type does not declare it.
-    const channelData = channel.data as Record<string, unknown> | undefined;
-    const channelCustom = channelData?.custom as
-      Record<string, unknown> | undefined;
-    const organization = channelCustom?.organization_id;
     return {
       data: {
         streamMessageId: message.id,
         streamChannelCid: message.cid,
         messageText: message.text || null,
-        organizationId: typeof organization === "string" ? organization : null,
+        organizationId: organizationIdOfChannelData(channel.data),
       },
     };
   } catch (error) {

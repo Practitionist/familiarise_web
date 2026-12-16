@@ -211,17 +211,43 @@ it("requires a canonical message identity", async () => {
   expect(mockCreate).not.toHaveBeenCalled();
 });
 
+const ORG_ID = "0192f3a0-7b1c-7d2e-8a4b-5c6d7e8f9a0b";
+
 it("derives organization from the verified channel and refuses a forged organization", async () => {
-  // Stream files an unknown channel key under the channel's `custom` object,
-  // which is where the enterprise wiring writes `organization_id`.
-  mockQueryChannels.mockResolvedValue([
-    { data: { custom: { organization_id: "real-org" } } },
-  ]);
+  mockQueryChannels.mockResolvedValue([{ data: { organization_id: ORG_ID } }]);
   expect((await post({ organizationId: "forged-org" })).status).toBe(403);
   expect(mockCreate).not.toHaveBeenCalled();
   expect((await post()).status).toBe(201);
-  expect(mockCreate.mock.calls[0][0].data.organizationId).toBe("real-org");
+  expect(mockCreate.mock.calls[0][0].data.organizationId).toBe(ORG_ID);
 });
+
+it.each([
+  [
+    "an organisation member in an organisation channel",
+    { organization_id: ORG_ID },
+    ORG_ID,
+  ],
+  [
+    "a co-host in an event channel on an organisation plan",
+    { organization_id: ORG_ID, event: true },
+    ORG_ID,
+  ],
+  ["a personal channel", {}, null],
+  ["a malformed organisation value", { organization_id: "not-a-uuid" }, null],
+  ["a non-string organisation value", { organization_id: 42 }, null],
+  [
+    "the retired nested custom field",
+    { custom: { organization_id: ORG_ID } },
+    null,
+  ],
+])(
+  "stores the channel's organisation for %s",
+  async (_name, data, expected) => {
+    mockQueryChannels.mockResolvedValue([{ data }]);
+    expect((await post()).status).toBe(201);
+    expect(mockCreate.mock.calls[0][0].data.organizationId).toBe(expected);
+  },
+);
 
 it("rejects caller-only organization attribution on profile reports", async () => {
   expect(

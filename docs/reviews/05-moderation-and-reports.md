@@ -28,6 +28,10 @@ Removal of a review is admin-only everywhere: the direct `DELETE /api/staff/mode
 
 A report is resolved exactly once. The action route moves the report out of `PENDING`, `UNDER_REVIEW` or `ESCALATED` with a conditional update and throws a 409 when zero rows match, inside the same transaction as the action row and its side effects, so two staff acting at once produce one action and one 409. The report `PATCH` refuses a `DISMISSED` or `ACTION_TAKEN` report and matches on the status and assignee the caller last saw, so a resolved report can only be changed through the audited action route and a stale edit gets a 409.
 
+## Where a chat report's organisation comes from
+
+A `MESSAGE` report takes `ModerationReport.organizationId` from the verified Stream channel, never from the request: `resolveReportedMessage()` in `app/api/report/route.ts` reads the channel's top-level `organization_id` with `organizationIdOfChannelData()` (`lib/stream/dm-channel-read.ts`), the field the channel writers set. A value that is not a UUID, or a personal channel, stores `null`. The staff queue's organisation filter and column read this value, and a request that names a different organisation is refused with 403.
+
 ## What the moderator sees
 
 The report's page (`components/dashboard/backoffice/moderation/ReportDecision.tsx`) shows the reported review's star rating, its text and the expert it is about, the reporter's description, the action history and the booking context. `ModerationReport.reason` is free text, so `reportReasonLabel` in `lib/labels/report-reasons.ts` renders it: the expert's report codes get their picker labels (the same list `ReviewsInbox.tsx` offers), other upper-case codes are humanised, and sentences pass through unchanged. For a review report, the detail route also returns `exclusionDropsBelowGate`, computed by `exclusionUnpublishesScore` in `lib/reviews.ts` over the expert's counted reviews. When it is true and "Exclude from rating" is chosen, the page warns that excluding the review would take the expert below the publication gate, so their score would stop showing.
