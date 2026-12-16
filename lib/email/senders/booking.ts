@@ -49,6 +49,10 @@ import { shownMoves, type SessionMove } from "@/lib/booking/session-moves";
 import { SENDERS } from "../config";
 import { loadEmailRecipients, type EmailRecipient } from "../preferences";
 import {
+  appointmentReminderEntityRef,
+  type ReminderWindowLabel,
+} from "./reminder-identity";
+import {
   attemptStaged,
   prepareRecipientEmails,
   screenPreparedEmails,
@@ -338,32 +342,12 @@ export const stageAppointmentRescheduledEmail =
 
 // ── Reminder ────────────────────────────────────────────────────────────────
 
-export type ReminderWindowLabel = "24h" | "1h" | "15m";
-
 /**
- * The `EmailOutbox.emailType` the reminder twin stages under, and
- * the `entityRef` builder beside it. The reminder sweep reads BOTH back to
- * decide which slots still owe a notice, so a literal duplicated at the reader
- * would drift from the writer and silently turn the reader's guard into a
- * no-op. Same shape as SUBSCRIPTION_UNSCHEDULED_NUDGE_EMAIL_TYPE below.
+ * The `EmailOutbox.emailType` the reminder twin stages under. The reminder
+ * sweep reads it back, with the entity reference from `reminder-identity.ts`,
+ * to decide which sessions still owe a notice.
  */
 export const APPOINTMENT_REMINDER_EMAIL_TYPE = "APPOINTMENT_REMINDER";
-
-/** The `EmailOutbox.entityRef` for one occurrence+window's reminder email. */
-export function appointmentReminderEntityRef(
-  occurrenceId: string,
-  windowLabel: ReminderWindowLabel,
-): string {
-  return `occurrence:${occurrenceId}:${windowLabel}`;
-}
-
-/** Legacy appointment-scoped reminder entityRef retained for single-slot transition checks. */
-export function legacyAppointmentReminderEntityRef(
-  appointmentId: string,
-  windowLabel: ReminderWindowLabel,
-): string {
-  return `appointment:${appointmentId}:${windowLabel}`;
-}
 
 const WINDOW_WORDS: Record<ReminderWindowLabel, string> = {
   "24h": "tomorrow",
@@ -372,8 +356,7 @@ const WINDOW_WORDS: Record<ReminderWindowLabel, string> = {
 };
 
 export interface AppointmentReminderEmailArgs {
-  appointmentId: string;
-  occurrenceId?: string;
+  occurrenceId: string;
   userIds: string[];
   collaboratorUserIds?: string[];
   windowLabel: ReminderWindowLabel;
@@ -400,12 +383,11 @@ export function reminderSpec(
   return {
     emailType: APPOINTMENT_REMINDER_EMAIL_TYPE,
     category: "APPOINTMENTS",
-    entityRef: args.occurrenceId
-      ? appointmentReminderEntityRef(args.occurrenceId, args.windowLabel)
-      : legacyAppointmentReminderEntityRef(
-          args.appointmentId,
-          args.windowLabel,
-        ),
+    entityRef: appointmentReminderEntityRef(
+      args.occurrenceId,
+      args.startsAt,
+      args.windowLabel,
+    ),
     subject: () => `Reminder: your ${type} is coming up`,
     render: (r) => {
       const startsAtText = whenText(args.startsAt, r.zone);

@@ -4,10 +4,13 @@
 
 /** Reminder fanout, staged-email replay, and required lease admission. */
 
+/** One start instant for the fixture session: a reminder's identity includes it. */
+const IN_AN_HOUR = new Date(Date.now() + 60 * 60_000);
+
 const slotFindMany = jest.fn(async (..._args: unknown[]) => [
   {
     id: "slot-1",
-    startsAt: new Date(Date.now() + 60 * 60_000),
+    startsAt: IN_AN_HOUR,
     appointment: {
       id: "appt-1",
       organizationId: null,
@@ -62,14 +65,11 @@ jest.mock("../../lib/novu/service", () => ({
 /**
  * The email twin has its own suite; leaving it real would drag the Resend
  * sender and the React templates into a test whose subject is the bell's
- * recipient list. The email type carries its real value; the ref builder is
- * stubbed in the legacy `appointment:<id>:<window>` shape, and the staged rows
- * below use that same shape, so the sweep's dedupe still matches them.
+ * recipient list. The email type carries its real value, and the reminder's
+ * identity comes from its own module, so the staged rows below are real refs.
  */
 jest.mock("../../lib/email", () => ({
   APPOINTMENT_REMINDER_EMAIL_TYPE: "APPOINTMENT_REMINDER",
-  appointmentReminderEntityRef: (appointmentId: string, windowLabel: string) =>
-    `appointment:${appointmentId}:${windowLabel}`,
   EMAIL_BUDGET_MS: { JOB: 1 },
   sendAppointmentReminderEmail: jest.fn(async () => ({
     sent: 0,
@@ -96,6 +96,10 @@ import {
 import { paidParticipant } from "@/lib/booking/participants";
 import { TARGET_EVERY_MINUTES } from "@/lib/cron/schedule";
 import { SWEEP_START_DEADLINE_MS } from "@/lib/cron/run-deadline";
+import {
+  appointmentReminderEntityRef,
+  appointmentReminderKey,
+} from "@/lib/email/senders/reminder-identity";
 
 const bell = notifyAppointmentReminder as jest.Mock;
 const redisSet = (redis as unknown as { set: jest.Mock }).set;
@@ -143,10 +147,10 @@ it("sends the reminder without depending on Redis", async () => {
 });
 
 it("skips the window whose email is already staged and still sends the other", async () => {
-  // The dedupe key is per appointment AND window, so a staged 24h row
-  // suppresses exactly one send: the 1h and 15m windows are still owed.
+  // The dedupe key is per session, start instant AND window, so a staged 24h
+  // row suppresses exactly one send: the 1h and 15m windows are still owed.
   stagedEmails.findMany.mockResolvedValue([
-    { entityRef: "appointment:appt-1:24h" },
+    { entityRef: appointmentReminderEntityRef("slot-1", IN_AN_HOUR, "24h") },
   ]);
 
   await sendAppointmentReminders();
@@ -157,6 +161,51 @@ it("skips the window whose email is already staged and still sends the other", a
   );
 });
 
+it("reminds a session again once it is moved, and keys the bell and the email on the new start", async () => {
+  // Every window's reminder was staged for the start the session had before its host moved it.
+  const before = new Date(IN_AN_HOUR.getTime() - 30 * 60_000);
+  stagedEmails.findMany.mockResolvedValue(
+    REMINDER_WINDOWS.map((w) => ({
+      entityRef: appointmentReminderEntityRef("slot-1", before, w.label),
+    })),
+  );
+
+  const result = await sendAppointmentReminders();
+
+  expect(result).toMatchObject({
+    reminders24h: 1,
+    reminders1h: 1,
+    reminders15m: 1,
+  });
+  expect(bell.mock.calls.map(([, , key]) => key).sort()).toEqual(
+    REMINDER_WINDOWS.map((w) =>
+      appointmentReminderKey("slot-1", IN_AN_HOUR, w.label),
+    ).sort(),
+  );
+  expect(sendAppointmentReminderEmail).toHaveBeenCalledWith(
+    expect.objectContaining({ occurrenceId: "slot-1", startsAt: IN_AN_HOUR }),
+    expect.anything(),
+  );
+});
+
+it("sends nothing for a session whose reminders are staged for its current start", async () => {
+  stagedEmails.findMany.mockResolvedValue(
+    REMINDER_WINDOWS.map((w) => ({
+      entityRef: appointmentReminderEntityRef("slot-1", IN_AN_HOUR, w.label),
+    })),
+  );
+
+  const result = await sendAppointmentReminders();
+
+  expect(bell).not.toHaveBeenCalled();
+  expect(result).toMatchObject({
+    success: true,
+    reminders24h: 0,
+    reminders1h: 0,
+    reminders15m: 0,
+  });
+});
+
 it("skips staged sessions in the cohort read, so a full window still reaches its tail", async () => {
   const [template] = await slotFindMany();
   const window = Array.from({ length: 30 }, (_, i) => ({
@@ -165,19 +214,11 @@ it("skips staged sessions in the cohort read, so a full window still reaches its
     appointment: { ...template.appointment, id: `appt-${i}` },
   }));
   const original = slotFindMany.getMockImplementation();
-  slotFindMany.mockImplementation(async (...args: unknown[]) => {
-    const { where, take } = args[0] as {
-      where: { id?: { notIn: string[] }; startsAt: { gte: Date; lte: Date } };
-      take: number;
-    };
-    return window
-      .filter((s) => s.startsAt >= where.startsAt.gte)
-      .filter((s) => s.startsAt <= where.startsAt.lte)
-      .filter((s) => !where.id?.notIn.includes(s.id))
-      .slice(0, take);
-  });
+  slotFindMany.mockImplementation(servesWindow(window));
   stagedEmails.findMany.mockResolvedValue(
-    window.slice(0, 25).map((s) => ({ entityRef: `appointment:${s.id}:1h` })),
+    window.slice(0, 25).map((s) => ({
+      entityRef: appointmentReminderEntityRef(s.id, s.startsAt, "1h"),
+    })),
   );
 
   await sendAppointmentReminders();
@@ -186,17 +227,30 @@ it("skips staged sessions in the cohort read, so a full window still reaches its
   expect(bell).toHaveBeenCalledTimes(5);
 });
 
-/** A cohort read over `sessions` that honours the window, the id exclusion and the page size. */
+/** A cohort read over `sessions` that honours the window, both exclusions and the page size. */
 function servesWindow<T extends { id: string; startsAt: Date }>(sessions: T[]) {
   return async (...args: unknown[]) => {
     const { where, take } = args[0] as {
-      where: { id?: { notIn: string[] }; startsAt: { gte: Date; lte: Date } };
+      where: {
+        id?: { notIn: string[] };
+        NOT?: { id: string; startsAt: Date }[];
+        startsAt: { gte: Date; lte: Date };
+      };
       take: number;
     };
+    const staged = where.NOT ?? [];
     return sessions
       .filter((s) => s.startsAt >= where.startsAt.gte)
       .filter((s) => s.startsAt <= where.startsAt.lte)
       .filter((s) => !where.id?.notIn.includes(s.id))
+      .filter(
+        (s) =>
+          !staged.some(
+            (row) =>
+              row.id === s.id &&
+              row.startsAt.getTime() === s.startsAt.getTime(),
+          ),
+      )
       .slice(0, take);
   };
 }
