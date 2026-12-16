@@ -1172,7 +1172,7 @@ describe("host-only cell flags", () => {
         return `${DETAIL_QUERY}&classId=class-1`;
       }
 
-      it.each([
+      it.each<[string, "learner" | "co-host", Hold]>([
         [
           "the learner's confirmed session",
           "learner",
@@ -1185,7 +1185,7 @@ describe("host-only cell flags", () => {
         ],
         // Another party's row is busy time and nothing more, hold or not.
         ["the learner's own hold elsewhere", "learner", { isTentative: true }],
-      ] as ["string", "learner" | "co-host", Hold][])(
+      ])(
         "%s over the hold reads booked, and the rest of the hold stays on hold",
         async (_what, who, shape) => {
           const { cells } = await read(otherParty(who, [elsewhere(shape)]));
