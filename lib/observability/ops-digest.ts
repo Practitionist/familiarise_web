@@ -67,6 +67,9 @@ const RUN_HISTORY_MS = 180 * DAY_MS;
 const HTTP_TIMEOUT_MS = 4_000;
 const VENDOR_PAGE_LIMIT = 5;
 const UPSTASH_WARN_PCT = 70;
+/** Novu Pro: workflow runs included a month; confirm in the Novu dashboard (billing-guardrails novu reference). */
+export const NOVU_MONTHLY_RUN_ALLOWANCE = 30_000;
+const NOVU_WARN_PCT = 80;
 const CANARY_JOB = "sentry-ingest-canary";
 
 interface DigestItem {
@@ -672,6 +675,42 @@ async function upstashSection(): Promise<VendorRead> {
   }
 }
 
+const novuRunsSchema = z.tuple([z.object({ runs: z.number() })]);
+
+/**
+ * Novu bills one run per recipient of a trigger, and the relay sends one
+ * event per recipient, so the month's runs are the recipients on SENT rows.
+ * A lower bound: a recipient an earlier generation accepted has left its row,
+ * and Novu bills every environment's runs; its own meter decides.
+ */
+async function novuRunsSection(db: Db, now: Date): Promise<SectionBody> {
+  const monthStart = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
+  );
+  // A SENT row's updatedAt is never before its sentAt, so the index on (status, updatedAt) bounds the scan.
+  const rows = await db.$queryRaw(Prisma.sql`
+    SELECT COALESCE(sum(cardinality("recipients")), 0)::int AS runs
+    FROM "NotificationOutbox"
+    WHERE "status" = 'SENT'
+      AND "updatedAt" >= ${monthStart}
+      AND "sentAt" >= ${monthStart}`);
+  const [{ runs }] = novuRunsSchema.parse(rows);
+  const pct = (runs / NOVU_MONTHLY_RUN_ALLOWANCE) * 100;
+  const count = (n: number) => n.toLocaleString("en-IN");
+  const line = `Novu: ${count(runs)} runs this month (lower-bound estimate from this environment's sent bells) of the plan's ${count(NOVU_MONTHLY_RUN_ALLOWANCE)} (${pct.toFixed(1)}%).`;
+  return pct >= NOVU_WARN_PCT
+    ? {
+        items: [
+          {
+            text: `${line} Runs past the allowance are billed as overage; check usage in the Novu dashboard before the month ends.`,
+            isNew: false,
+          },
+        ],
+        notes: [],
+      }
+    : { items: [], notes: [line] };
+}
+
 const isSet = (name: string) => Boolean(process.env[name]?.trim());
 const yesNo = (value: boolean) => (value ? "yes" : "no");
 
@@ -893,6 +932,7 @@ export async function runOpsDigest(
     await read("Sentry ingest", () => canarySection(db, environment, now));
     await read("Better Stack", async () => bodyOf(await betterStack));
     await read("Upstash", async () => bodyOf(await upstash));
+    await read("Novu runs", () => novuRunsSection(db, now));
     await read("GST registration", () => gstRegistrationSection(db, now));
     await read("Release lag", async () => {
       releaseLag = await lag;

@@ -22,7 +22,7 @@ export interface GoViewer {
 export interface GoParticipation {
   asConsultant: boolean;
   asConsultee: boolean;
-  /** The appointment's owning org, for org-only viewers. */
+  /** The appointment's organisation; its active members open the booking there. */
   organizationId: string | null;
 }
 
@@ -86,6 +86,8 @@ const EXPERT_ONLY = new Set([
   "reviews",
 ]);
 const CLIENT_ONLY = new Set(["payments"]);
+/** The pages one booking has in the organisation tree. */
+const ORG_APPOINTMENT_PAGES = new Set(["recordings", "documents"]);
 
 /** The workspace for its own pages, else expert before learner (the personasOf() order). */
 function homeFirst(viewer: GoViewer, path: readonly string[]): string | null {
@@ -129,6 +131,14 @@ export function resolveGoHref(
 
   const appointmentId = goAppointmentId(path);
   if (appointmentId && participation) {
+    // An active member of the booking's organisation opens it there; the org
+    // page then picks attendee, deliverer or operator, or refuses.
+    const orgId = participation.organizationId;
+    if (orgId && (viewer.organizationIds ?? []).includes(orgId)) {
+      const base = `/dashboard/organization/${orgId}/appointments/${appointmentId}`;
+      const page = path[2];
+      return page && ORG_APPOINTMENT_PAGES.has(page) ? `${base}/${page}` : base;
+    }
     if (participation.asConsultant) {
       const href = expertHref(viewer, path);
       if (href) return href;
@@ -136,10 +146,6 @@ export function resolveGoHref(
     if (participation.asConsultee) {
       const href = clientHref(viewer, path);
       if (href) return href;
-    }
-    const orgId = participation.organizationId;
-    if (orgId && (viewer.organizationIds ?? []).includes(orgId)) {
-      return `/dashboard/organization/${orgId}/appointments/${appointmentId}`;
     }
   }
   return homeFirst(viewer, path) ?? GO_FALLBACK;

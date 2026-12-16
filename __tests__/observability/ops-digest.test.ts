@@ -25,6 +25,9 @@ interface GroupByArgs {
   _min?: unknown;
 }
 
+/** Bell recipients on SENT rows since the month began, as the Novu read sums them. */
+let novuRunsThisMonth = 0;
+
 /** The newest skip row, the streak start and its reason, when a skip is standing. */
 let standingSkip: { lastSeen: Date; firstSeen: Date } | null = null;
 
@@ -86,6 +89,9 @@ const mockDb = {
           chatDirty: 0,
         },
       ];
+    }
+    if (query.sql.includes('cardinality("recipients")')) {
+      return [{ runs: novuRunsThisMonth }];
     }
     if (query.sql.includes("'telemetry'")) {
       return [{ sent: 3, r402: 0, r403: 0, r5xx: 0, network: 0, other: 0 }];
@@ -156,6 +162,7 @@ beforeEach(() => {
   mockDb.streamRevocationOutbox.count.mockResolvedValue(0);
   mockDb.streamRevocationOutbox.findMany.mockResolvedValue([]);
   standingSkip = null;
+  novuRunsThisMonth = 0;
   process.env = {
     ...originalEnv,
     BETTERSTACK_DIGEST_HEARTBEAT_URL: HEARTBEAT,
@@ -311,6 +318,27 @@ describe("daily ops digest", () => {
     expect(result.headline).toBe("0 new, 1 standing");
     expect(sentEmail().text).toContain(
       "2 collaborator access revocations still owed (oldest 3 days)",
+    );
+  });
+
+  it("counts this UTC month's sent bell recipients against the plan's runs, and warns from 80 percent", async () => {
+    novuRunsThisMonth = 1_234;
+    expect((await run()).headline).toBe("All clear");
+    const [query] = mockDb.$queryRaw.mock.calls.find(([q]) =>
+      (q as { sql: string }).sql.includes('cardinality("recipients")'),
+    ) as [{ sql: string; values: unknown[] }];
+    expect(query.sql).toContain('FROM "NotificationOutbox"');
+    expect(query.sql).toContain("\"status\" = 'SENT'");
+    expect(query.values).toContainEqual(new Date("2026-11-01T00:00:00Z"));
+    expect(sentEmail().text).toContain(
+      "Novu: 1,234 runs this month (lower-bound estimate from this environment's sent bells) of the plan's 30,000 (4.1%).",
+    );
+
+    deliverMock.mockClear();
+    novuRunsThisMonth = 24_000;
+    expect((await run()).headline).toBe("0 new, 1 standing");
+    expect(sentEmail().text).toContain(
+      "Novu: 24,000 runs this month (lower-bound estimate from this environment's sent bells) of the plan's 30,000 (80.0%). Runs past the allowance are billed as overage",
     );
   });
 
