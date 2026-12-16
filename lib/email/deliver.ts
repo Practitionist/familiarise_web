@@ -469,9 +469,9 @@ async function recheckRecipient(
   return { success: false, error: refusal, staged: staged !== null };
 }
 
-// The relay never replays a credential email, so its send gets one in-process
-// retry. Two 8 s auth attempts plus this wait stay well inside the host's 60 s limit.
-export const CREDENTIAL_RETRY_MAX_WAIT_MS = 3_000;
+// The relay never replays a credential email, so its send gets one in-process retry.
+// Two 8 s auth attempts plus this cap stay well inside Netlify's 60 s function limit.
+const CREDENTIAL_RETRY_MAX_WAIT_MS = 3_000;
 const CREDENTIAL_RETRY_WAIT_MS = 1_000;
 const QUOTA_ERRORS: ReadonlySet<string> = new Set([
   "daily_quota_exceeded",

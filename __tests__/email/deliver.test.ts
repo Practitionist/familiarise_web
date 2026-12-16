@@ -39,6 +39,9 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
+jest.mock("../../lib/email/render", () => ({
+  renderEmail: async () => ({ html: "<p>set-password</p>", text: "" }),
+}));
 jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
 jest.mock("@sentry/nextjs", () => ({
   captureException: (...args: unknown[]) => mockCaptureException(...args),
@@ -479,6 +482,7 @@ describe("credential send retry", () => {
 
   beforeEach(() => {
     jest.useFakeTimers();
+    mockSend.mockReset();
     process.env.RESEND_API_KEY = "re_test";
     mockCreate.mockResolvedValue({ id: "fe-c" });
     mockUpdate.mockResolvedValue({});
@@ -582,6 +586,36 @@ describe("credential send retry", () => {
     // The row stays redacted: the retry stores nothing new.
     expect(mockCreate.mock.calls[0][0].data.htmlBody).toBe(
       "[redacted: this email carried a single-use credential]",
+    );
+  });
+
+  it("retries a staff invite through its real sender under the row's key", async () => {
+    const { sendPasswordResetEmail } = await import("@/lib/email");
+    mockSend
+      .mockResolvedValueOnce(resendError("internal_server_error", 502))
+      .mockResolvedValueOnce(ok);
+
+    const result = await settle(
+      sendPasswordResetEmail({
+        email: "new-operator@example.com",
+        name: "Ops",
+        token: "live-token",
+        userId: "op-1",
+        invite: true,
+      }),
+    );
+
+    expect(result.success).toBe(true);
+    expect(mockCreate.mock.calls[0][0].data).toMatchObject({
+      emailType: "STAFF_INVITE",
+      htmlBody: "[redacted: this email carried a single-use credential]",
+    });
+    expect(mockSend.mock.calls.map(([, opts]) => opts.idempotencyKey)).toEqual([
+      "STAFF_INVITE/failed-email/fe-c",
+      "STAFF_INVITE/failed-email/fe-c",
+    ]);
+    expect(mockSend.mock.calls[1][0].subject).toBe(
+      "Set your Familiarise staff password",
     );
   });
 
