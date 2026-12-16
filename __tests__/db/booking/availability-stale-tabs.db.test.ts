@@ -84,7 +84,10 @@ async function put(
     ),
     { params: Promise.resolve({ id: host.expertProfileId }) },
   );
-  return { status: res.status, body: (await res.json()) as { code?: string } };
+  return {
+    status: res.status,
+    body: (await res.json()) as { code?: string; index?: number },
+  };
 }
 
 const profileFields = (tab: Tab) => ({
@@ -289,13 +292,18 @@ it("a save drops a stored date that has ended, and still refuses a new past date
   const page = await loadCustomPage(host);
   const neverStored = futureAt(-3, 4, 30);
 
+  // The stored date that ended is dropped; the refusal still counts it.
   const withNewPast = await saveHours(host, page.tab, {
     scheduleType: "CUSTOM",
-    availabilityWindowsCustom: [...page.dates, twoHoursFrom(neverStored)],
+    availabilityWindowsCustom: [
+      twoHoursFrom(ended),
+      ...page.dates,
+      twoHoursFrom(neverStored),
+    ],
   });
   expect(withNewPast).toEqual({
     status: 400,
-    body: expect.objectContaining({ code: "PAST" }),
+    body: expect.objectContaining({ code: "PAST", index: 2 }),
   });
 
   const withStoredPast = await saveHours(host, page.tab, {

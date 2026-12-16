@@ -522,12 +522,15 @@ export async function PUT(
           where: { expertProfileId: id },
           select: { startsAt: true, endsAt: true },
         });
+        const submittedCustom = (
+          availability.availabilityWindowsCustom ?? []
+        ).map((slot) => ({
+          expertProfileId: id,
+          startsAt: new Date(slot.startsAt),
+          endsAt: new Date(slot.endsAt),
+        }));
         const customSlotData = dropUnchangedPastWindows(
-          (availability.availabilityWindowsCustom ?? []).map((slot) => ({
-            expertProfileId: id,
-            startsAt: new Date(slot.startsAt),
-            endsAt: new Date(slot.endsAt),
-          })),
+          submittedCustom,
           existingCustom,
         );
         const refusal = validateCustomWindows(customSlotData);
@@ -536,7 +539,11 @@ export async function PUT(
             {
               error: refusal.message,
               code: refusal.code,
-              index: refusal.index,
+              // The window's place in the list as submitted, so the form can name it.
+              index:
+                refusal.index === undefined
+                  ? undefined
+                  : submittedCustom.indexOf(customSlotData[refusal.index]),
             },
             { status: AVAILABILITY_REFUSAL_STATUS[refusal.code] },
           );
