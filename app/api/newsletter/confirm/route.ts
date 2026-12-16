@@ -55,7 +55,10 @@ const PAGES = {
   ],
 } as const;
 
-const show = (key: keyof typeof PAGES) => page(...PAGES[key]);
+const show = (key: keyof typeof PAGES) => {
+  const [title, body, status] = PAGES[key];
+  return page(title, body, status);
+};
 
 function linkOf(request: NextRequest) {
   const { searchParams } = new URL(request.url);

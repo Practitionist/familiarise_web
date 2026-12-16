@@ -12,6 +12,7 @@ import * as Sentry from "@sentry/nextjs";
 import type {
   EmailSuppressionReason,
   NewsletterMailingListMemberStatus,
+  Prisma,
 } from "@prisma/client";
 import { EMAIL_BUDGET_MS, SEND_GAP_MS } from "@/lib/email/config";
 import { attempt, getResendClient, stage } from "@/lib/email/deliver";
@@ -238,7 +239,10 @@ async function settleStaged(campaignId: string): Promise<void> {
  * reopen the campaign after it.
  */
 async function finishIfDone(campaignId: string): Promise<boolean> {
-  const open = { campaignId, status: { in: ["QUEUED", "STAGED"] as const } };
+  const open: Prisma.CampaignRecipientWhereInput = {
+    campaignId,
+    status: { in: ["QUEUED", "STAGED"] },
+  };
   if ((await prisma.campaignRecipient.count({ where: open })) > 0) return false;
   return prisma.$transaction(async (tx) => {
     const now = new Date();

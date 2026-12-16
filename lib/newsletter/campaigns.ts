@@ -49,12 +49,12 @@ function audienceKey(audience: BroadcastAudience): string {
   ]);
 }
 
-export interface AudienceCounts {
+export type AudienceCounts = {
   matching: number;
   skippedNoConsent: number;
   skippedSuppressed: number;
   skippedHeld: number;
-}
+};
 
 /**
  * The members a send may go to now, after the consent ledger, suppression and
