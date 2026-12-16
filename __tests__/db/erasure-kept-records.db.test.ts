@@ -6,27 +6,45 @@
 import { randomUUID } from "node:crypto";
 import "../fixtures/erasure-vendors-succeed";
 import prisma, { type Tx } from "../../lib/prisma";
-import { publicReviewSelect, sanitisePublicReview } from "../../lib/data/review-public";
+import {
+  publicReviewSelect,
+  sanitisePublicReview,
+} from "../../lib/data/review-public";
 import { scrubUser } from "../../lib/compliance/erasure/scrub-user";
 import { clientOf, seedSubject } from "./erasure-harness";
 import { relaxedInsert } from "./relaxed-insert-harness";
 import { inRolledBackTransaction } from "./rollback-harness";
 import { seedHost } from "./booking/harness";
+import { seedConsultationRoom, type Room } from "./stream/harness-rooms";
 
 const JOINED = new Date("2026-11-02T10:00:00Z");
 const LEFT = new Date("2026-11-02T10:45:00Z");
 
-/** One device's stay in a call; `meetingId` names an organisation's meeting when given. */
-const presence = (tx: Tx, userId: string, meetingId = randomUUID()) =>
-  relaxedInsert(tx, "MeetingPresence", {
-    meetingId,
-    appointmentOccurrenceId: randomUUID(),
-    userId,
-    userSessionId: randomUUID(),
-    joinedAt: JOINED,
-    leftAt: LEFT,
-    updatedAt: JOINED,
+/** One device's stay in a room's call. */
+const presence = (tx: Tx, userId: string, room: Room) =>
+  tx.meetingPresence.create({
+    data: {
+      meetingId: room.meetingId,
+      appointmentOccurrenceId: room.occurrenceId,
+      userId,
+      userSessionId: randomUUID(),
+      joinedAt: JOINED,
+      leftAt: LEFT,
+    },
   });
+
+/** A room on an organisation's booking, as its seat report reads it. */
+async function orgRoom(): Promise<Room> {
+  const room = await seedConsultationRoom();
+  const org = await prisma.organization.create({
+    data: { name: "Database tier org", slug: `db-tier-${randomUUID()}` },
+  });
+  await prisma.meeting.update({
+    where: { id: room.meetingId },
+    data: { organizationId: org.id },
+  });
+  return room;
+}
 
 /** A review by `learnerProfileId` on `expertProfileId`, and one past version of its text. */
 async function review(
@@ -85,25 +103,19 @@ const deliveryEvent = (
     select: { id: true },
   });
 
-it("keeps presence, delivery events and reviews without the person", async () => {
+/** Erases a person with presence, mail and reviews, rolls it back, and returns what stayed. */
+async function eraseAmidEverything() {
   const [host, coHost] = [await seedHost(), await seedHost()];
-  const outcome = await inRolledBackTransaction(async (tx) => {
+  const [room, orgMeeting] = [await seedConsultationRoom(), await orgRoom()];
+  return inRolledBackTransaction(async (tx) => {
     const subject = await seedSubject(tx);
     const { email } = await tx.user.findUniqueOrThrow({
       where: { id: subject.user },
       select: { email: true },
     });
-    const orgMeeting = randomUUID();
-    await relaxedInsert(tx, "Meeting", {
-      id: orgMeeting,
-      streamCallId: `db-tier-${orgMeeting}`,
-      appointmentOccurrenceId: randomUUID(),
-      organizationId: randomUUID(),
-      updatedAt: JOINED,
-    });
-    await presence(tx, subject.user);
+    await presence(tx, subject.user, room);
     await presence(tx, subject.user, orgMeeting);
-    await presence(tx, subject.stranger);
+    await presence(tx, subject.stranger, room);
 
     const bounce = { type: "Permanent", subType: "General", message: email };
     const bounced = await deliveryEvent(tx, email, `re_${randomUUID()}`, {
@@ -156,7 +168,7 @@ it("keeps presence, delivery events and reviews without the person", async () =>
         where: { userId: { startsWith: "erased:" }, joinedAt: JOINED },
         select: { userId: true, meetingId: true, leftAt: true },
       }),
-      orgMeeting,
+      orgMeetingId: orgMeeting.meetingId,
       addressHits: addressHits[0].count,
       bounced: await tx.emailEvent.findUniqueOrThrow({
         where: { id: bounced.id },
@@ -180,19 +192,26 @@ it("keeps presence, delivery events and reviews without the person", async () =>
       }),
     };
   });
+}
 
-  // Presence: no row names them; their intervals stay, an organisation's meeting's too.
+let outcome: Awaited<ReturnType<typeof eraseAmidEverything>>;
+beforeAll(async () => {
+  outcome = await eraseAmidEverything();
+}, 60_000);
+
+it("keeps presence intervals, an organisation's meeting's too, under a pseudonym", () => {
   expect(outcome.presences).toHaveLength(1);
   expect(outcome.erasedPresences).toHaveLength(2);
   const [pseudonym] = new Set(outcome.erasedPresences.map((p) => p.userId));
   expect(pseudonym).toMatch(/^erased:[0-9a-f]{16}$/);
   expect(outcome.erasedPresences).toEqual(
     expect.arrayContaining([
-      { userId: pseudonym, meetingId: outcome.orgMeeting, leftAt: LEFT },
+      { userId: pseudonym, meetingId: outcome.orgMeetingId, leftAt: LEFT },
     ]),
   );
+});
 
-  // Delivery events: no address anywhere; the type, ids, time and bounce class stay.
+it("keeps delivery events' type, ids, time and bounce class, and no address", () => {
   expect(outcome.addressHits).toBe(0);
   expect(outcome.bounced.recipient).toMatch(/^erased:[0-9a-f]{16}$/);
   expect(outcome.bounced).toMatchObject({
@@ -212,8 +231,9 @@ it("keeps presence, delivery events and reviews without the person", async () =>
     htmlBody: expect.stringMatching(/^\[redacted/),
   });
   expect(outcome.untouched).toEqual({ recipient: outcome.other });
+});
 
-  // Reviews: the star stays, the text and its past versions go, and the public card names nobody.
+it("keeps a review's star; its text, past versions and reviewer go from the public card", () => {
   expect(outcome.reviews).toHaveLength(2);
   for (const row of outcome.reviews) {
     const { revisions, ...card } = row;
@@ -227,4 +247,4 @@ it("keeps presence, delivery events and reviews without the person", async () =>
       ratingUnitId: null,
     });
   }
-}, 60_000);
+});
