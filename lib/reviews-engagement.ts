@@ -70,11 +70,20 @@ export const seatPaymentsArgs = {
   select: engagementPaymentSelect,
 } satisfies Prisma.User$paymentsArgs;
 
+/** The expert of the plan behind a group review's event: its host. */
+export const eventHostSelect = {
+  webinar: { select: { webinarPlan: { select: { expertProfileId: true } } } },
+  class: { select: { classPlan: { select: { expertProfileId: true } } } },
+} satisfies Prisma.AppointmentSelect;
+
 /** The facts the rule reads, for a review read that needs nothing else from these relations. */
 export const reviewEngagementSelect = {
   appointmentId: true,
+  expertProfileId: true,
   track: true,
-  appointment: { select: { payments: bookingPaymentsArgs } },
+  appointment: {
+    select: { payments: bookingPaymentsArgs, ...eventHostSelect },
+  },
   learnerProfile: {
     select: { user: { select: { payments: seatPaymentsArgs } } },
   },
@@ -104,6 +113,29 @@ export interface ReviewEngagementFacts {
   track: ReviewTrack | null;
   appointment: { payments: EngagementPayment[] } | null;
   learnerProfile: { user: { payments: EngagementPayment[] } } | null;
+}
+
+/** A review row carrying the reviewed expert and {@link eventHostSelect} under its appointment. */
+export interface EventHostFacts {
+  expertProfileId: string;
+  track: ReviewTrack | null;
+  appointment: {
+    webinar?: { webinarPlan: { expertProfileId: string | null } | null } | null;
+    class?: { classPlan: { expertProfileId: string | null } | null } | null;
+  } | null;
+}
+
+/**
+ * A group review rates the event and its host only: one on another expert's
+ * profile (a co-presenter copy kept for moderation) neither counts nor is listed.
+ */
+export function isCoPresenterCopy(review: EventHostFacts): boolean {
+  if (review.track !== "GROUP") return false;
+  const host =
+    review.appointment?.webinar?.webinarPlan?.expertProfileId ??
+    review.appointment?.class?.classPlan?.expertProfileId ??
+    null;
+  return host !== null && host !== review.expertProfileId;
 }
 
 /** Value charged for one payment: money to the payer or their organisation, credits the payer held, or a licence seat at its list price. */

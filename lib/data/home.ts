@@ -126,7 +126,7 @@ export const getHomeReviews = unstable_cache(
     });
     return toPlain(sanitisePublicReviews(reviews));
   },
-  ["home-reviews"],
+  ["home-reviews", "v2"],
   { revalidate: 3600, tags: ["reviews", "home"] },
 );
 
@@ -150,7 +150,7 @@ export const getFeaturedReviews = unstable_cache(
     });
     return toPlain(sanitisePublicReviews(reviews));
   },
-  ["featured-reviews"],
+  ["featured-reviews", "v2"],
   { revalidate: 3600, tags: ["reviews"] },
 );
 

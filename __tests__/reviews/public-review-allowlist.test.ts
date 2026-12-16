@@ -84,6 +84,7 @@ describe("sanitisePublicReview", () => {
     isAnonymous: false,
     rating: 5,
     learnerProfileId: "cp-1",
+    expertProfileId: "ep-1",
     appointmentId: "appt-1",
     ratingUnitId: "class:c-1",
     excludedFromAggregateAt: null as Date | null,

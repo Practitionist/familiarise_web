@@ -172,6 +172,43 @@ describe("a chargeback lost or credits given back read as refunded", () => {
 });
 
 describe("a group review rates the event and its host only", () => {
+  it("a co-presenter copy kept for moderation neither counts nor is listed on the co-presenter's profile", async () => {
+    const out = await inRolledBackTransaction(async (tx) => {
+      const hostId = await expert(tx);
+      const presenterId = await expert(tx);
+      const event = await webinarWithCoHost(tx, hostId, presenterId);
+      for (let i = 0; i < 5; i++) {
+        const who = await learner(tx);
+        await pay(tx, who.userId, event.appointmentId, paid);
+        await groupReview(tx, hostId, event, who.id);
+        await groupReview(tx, presenterId, event, who.id);
+      }
+      const groupScore = async (id: string) => {
+        await recomputeConsultantRating(tx, id, NOW);
+        return (
+          await tx.expertProfile.findUniqueOrThrow({
+            where: { id },
+            select: { ratedEventsGroup: true },
+          })
+        ).ratedEventsGroup;
+      };
+      const listed = async (id: string) =>
+        sanitisePublicReviews(
+          await tx.expertReview.findMany({
+            relationLoadStrategy: "join",
+            where: { expertProfileId: id, deletedAt: null },
+            select: publicReviewSelect,
+          }),
+        ).length;
+      return {
+        events: [await groupScore(hostId), await groupScore(presenterId)],
+        listed: [await listed(hostId), await listed(presenterId)],
+      };
+    });
+    expect(out.events).toEqual([1, 0]);
+    expect(out.listed).toEqual([5, 0]);
+  });
+
   it("a host's group review creates nothing on a co-presenter's profile", async () => {
     const onPresenter = await inRolledBackTransaction(async (tx) => {
       const hostId = await expert(tx);

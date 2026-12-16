@@ -48,8 +48,9 @@ import {
   webinarWithCoHost,
 } from "./review-harness";
 
-/** Far from the wall clock, so no committed row of another suite falls in the look-back. */
 const RUN_AT = new Date("2031-01-01T00:00:00Z");
+/** Before each test the job drains whatever another suite committed, so counts are this test's own. */
+const DRAINED_AT = new Date("2030-01-01T00:00:00Z");
 const SCORED_AT = new Date(RUN_AT.getTime() - 60 * 60_000);
 const SETTLED_AT = new Date(RUN_AT.getTime() - 30 * 60_000);
 
@@ -57,6 +58,7 @@ async function inRoutedTransaction<T>(fn: (tx: Tx) => Promise<T>) {
   return inRolledBackTransaction(async (tx) => {
     mockRouting.tx = tx;
     try {
+      while ((await catchUpReviewScores({ now: DRAINED_AT })).hasMore);
       return await fn(tx);
     } finally {
       mockRouting.tx = null;
@@ -116,6 +118,57 @@ describe("catch-up-review-scores", () => {
       ratingAggregatedAt: RUN_AT,
     });
     expect(out.second.found).toBe(0);
+  });
+
+  it("finds an expert never scored whose refund settled 72 hours ago, then finds nothing", async () => {
+    const out = await inRoutedTransaction(async (tx) => {
+      const expertId = await expert(tx);
+      const { paymentId } = await oneToOne(tx, expertId, 5, paid);
+      if (!paymentId) throw new Error("the review has no payment");
+      await settleRefund(
+        tx,
+        paymentId,
+        100_000,
+        new Date(RUN_AT.getTime() - 72 * 60 * 60_000),
+      );
+      const first = await catchUpReviewScores({ now: RUN_AT });
+      const scored = await scoreOf(tx, expertId);
+      const second = await catchUpReviewScores({
+        now: new Date(RUN_AT.getTime() + 60_000),
+      });
+      return { first, scored, second };
+    });
+    expect(out.first.found).toBe(1);
+    expect(out.scored.ratingAggregatedAt).toEqual(RUN_AT);
+    expect(out.second.found).toBe(0);
+  });
+
+  it("works through more experts than one run's limit across runs", async () => {
+    const out = await inRoutedTransaction(async (tx) => {
+      const ids: string[] = [];
+      for (let i = 0; i < 3; i++) {
+        const expertId = await expert(tx);
+        const { paymentId } = await oneToOne(tx, expertId, 5, paid);
+        await refundedLater(tx, paymentId);
+        ids.push(expertId);
+      }
+      const first = await catchUpReviewScores({ now: RUN_AT, limit: 2 });
+      const second = await catchUpReviewScores({ now: RUN_AT, limit: 2 });
+      const third = await catchUpReviewScores({ now: RUN_AT, limit: 2 });
+      const stamped = [];
+      for (const id of ids) stamped.push(await scoreOf(tx, id));
+      return { runs: [first, second, third], stamped };
+    });
+    expect(out.runs.map((r) => [r.recomputed, r.hasMore])).toEqual([
+      [2, true],
+      [1, false],
+      [0, false],
+    ]);
+    expect(out.stamped.map((s) => s.ratingAggregatedAt)).toEqual([
+      RUN_AT,
+      RUN_AT,
+      RUN_AT,
+    ]);
   });
 
   it("an organisation-funded booking refunded in full to the organisation is tagged Refunded and stops counting", async () => {

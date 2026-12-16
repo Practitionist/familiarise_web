@@ -8,8 +8,6 @@ import { createRunFailureReporter } from "@/lib/observability/run-failures";
 import { RETURNED_DISPUTE_STATUSES } from "@/lib/payments/refundable-balance";
 import { recomputeConsultantRating } from "@/lib/reviews";
 
-/** How far back a settled refund or decided dispute is looked for; recompute is idempotent, so overlap is harmless. */
-const LOOK_BACK_MS = 48 * 60 * 60_000;
 /** A refund's transaction can commit after a recompute that began later than the refund's stamp. */
 const SETTLE_MARGIN = "5 minutes";
 const DEFAULT_LIMIT = 50;
@@ -24,37 +22,38 @@ export interface CatchUpReviewScoresResult {
 }
 
 /**
- * Experts with a live review of a booking whose payment had a refund reach
- * SUCCEEDED, or a dispute reach a returned ending, after their score was last
- * computed. A credit given back always lands with a SUCCEEDED refund row in the
- * same transaction, so the refund arm covers it.
+ * Experts, by id, with a live review of a booking whose payment had a refund
+ * reach SUCCEEDED, or a dispute reach a returned ending, after their score was
+ * last computed (or never computed). There is no time window: an expert stays
+ * eligible until a recompute stamps `ratingAggregatedAt`. A credit given back
+ * always lands with a SUCCEEDED refund row in the same transaction.
  */
-async function expertsToCatchUp(now: Date, take: number): Promise<string[]> {
-  const since = new Date(now.getTime() - LOOK_BACK_MS);
+async function expertsToCatchUp(take: number): Promise<string[]> {
   const returned = [...RETURNED_DISPUTE_STATUSES];
   const rows = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
-    SELECT DISTINCT r."expertProfileId" AS id
-    FROM "ExpertReview" r
-    JOIN "ExpertProfile" ep ON ep.id = r."expertProfileId"
-    JOIN "Payment" p ON p."appointmentId" = r."appointmentId" AND p."deletedAt" IS NULL
-    WHERE r."deletedAt" IS NULL
-      AND (
-        EXISTS (
-          SELECT 1 FROM "Refund" f
-          WHERE f."paymentId" = p.id AND f.status = 'SUCCEEDED' AND f."deletedAt" IS NULL
-            AND f."updatedAt" >= ${since}
-            AND (ep."ratingAggregatedAt" IS NULL
-                 OR f."updatedAt" > ep."ratingAggregatedAt" - ${SETTLE_MARGIN}::interval)
+    SELECT ep.id
+    FROM "ExpertProfile" ep
+    WHERE EXISTS (
+      SELECT 1
+      FROM "ExpertReview" r
+      JOIN "Payment" p ON p."appointmentId" = r."appointmentId" AND p."deletedAt" IS NULL
+      WHERE r."expertProfileId" = ep.id AND r."deletedAt" IS NULL
+        AND (
+          EXISTS (
+            SELECT 1 FROM "Refund" f
+            WHERE f."paymentId" = p.id AND f.status = 'SUCCEEDED' AND f."deletedAt" IS NULL
+              AND (ep."ratingAggregatedAt" IS NULL
+                   OR f."updatedAt" > ep."ratingAggregatedAt" - ${SETTLE_MARGIN}::interval)
+          )
+          OR EXISTS (
+            SELECT 1 FROM "Dispute" d
+            WHERE d."paymentId" = p.id AND d.status::text = ANY(${returned})
+              AND (ep."ratingAggregatedAt" IS NULL
+                   OR d."updatedAt" > ep."ratingAggregatedAt" - ${SETTLE_MARGIN}::interval)
+          )
         )
-        OR EXISTS (
-          SELECT 1 FROM "Dispute" d
-          WHERE d."paymentId" = p.id AND d.status::text = ANY(${returned})
-            AND d."updatedAt" >= ${since}
-            AND (ep."ratingAggregatedAt" IS NULL
-                 OR d."updatedAt" > ep."ratingAggregatedAt" - ${SETTLE_MARGIN}::interval)
-        )
-      )
-    ORDER BY 1
+    )
+    ORDER BY ep.id
     LIMIT ${take}
   `);
   return rows.map((row) => row.id);
@@ -77,7 +76,7 @@ export async function catchUpReviewScores(
       const outOfTime = untilAborted(startDeadline(), lease.signal);
       const failures = createRunFailureReporter("reviews");
       try {
-        const ids = await expertsToCatchUp(now, limit + 1);
+        const ids = await expertsToCatchUp(limit + 1);
         const batch = ids.slice(0, limit);
         let hasMore = ids.length > limit;
         let recomputed = 0;

@@ -58,8 +58,9 @@ const credits = (charged: number, stillUsed: number[]) => ({
 function oneToOne(payments: Payment[]): Row {
   return {
     appointmentId: APPT,
+    expertProfileId: "ep-1",
     track: "ONE_TO_ONE",
-    appointment: { payments },
+    appointment: { payments, webinar: null, class: null },
     learnerProfile: { user: { payments: [] } },
   };
 }
@@ -67,8 +68,9 @@ function oneToOne(payments: Payment[]): Row {
 function seat(own: Payment[]): Row {
   return {
     appointmentId: APPT,
+    expertProfileId: "ep-1",
     track: "GROUP",
-    appointment: { payments: [] },
+    appointment: { payments: [], webinar: null, class: null },
     learnerProfile: { user: { payments: own } },
   };
 }
