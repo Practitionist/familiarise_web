@@ -12,6 +12,7 @@ import {
   CHAT_TYPES_IN_USE,
   UNUSED_CALL_TYPES,
   UNUSED_CHAT_TYPES,
+  grantDifferences,
   hardenedUnusedChatTypeGrants,
   hardenedUnusedTypeGrants,
   intendedChatTypeGrants,
@@ -62,11 +63,25 @@ describe("chat types in use", () => {
     ["live today", liveChatType],
     ["before the first apply", LIVE_TEAM],
   ])(
-    "%s: user keeps only its own-message, attachment and thread grants",
+    "%s: user keeps only its own-message, reaction, attachment and thread grants",
     (_when, live) => {
       expect(intendedChatTypeGrants(live()).user).toEqual(INTENDED_CHAT_USER);
     },
   );
+
+  it("gives user back the grant a member removes their own reaction with", () => {
+    const intended = intendedChatTypeGrants({
+      user: ["update-message-owner"],
+      channel_member: ["create-reaction"],
+    });
+    expect(intended.user).toEqual([
+      "delete-reaction-owner",
+      "update-message-owner",
+    ]);
+    expect(
+      grantDifferences({ user: ["update-message-owner"] }, intended),
+    ).toContain("user:-delete-reaction-owner");
+  });
 
   it("strips a scoped create-channel and a team-scoped channel-owner grant too", () => {
     const intended = intendedChatTypeGrants({
@@ -76,7 +91,10 @@ describe("chat types in use", () => {
         "update-message-owner",
       ],
     });
-    expect(intended.user).toEqual(["update-message-owner"]);
+    expect(intended.user).toEqual([
+      "delete-reaction-owner",
+      "update-message-owner",
+    ]);
   });
 
   it("channel_moderator keeps message moderation and loses ban, slow mode and the structural grants in every scope", () => {

@@ -42,6 +42,7 @@ export const INTENDED_CHAT_USER = [
   "cast-vote",
   "delete-attachment-owner",
   "delete-message-owner",
+  "delete-reaction-owner",
   "query-votes",
   "run-message-action-owner",
   "send-poll",

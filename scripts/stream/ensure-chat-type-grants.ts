@@ -2,7 +2,7 @@
  * Brings the grants of the chat types the app uses (`messaging`, `team`) to the
  * contract (`intendedChatTypeGrants`): `user` loses `create-channel` and every grant
  * Stream scopes to the channel's owner, keeping those scoped to the person's own
- * message, attachment or thread; `channel_moderator` loses ban, slow mode, settings,
+ * message, reaction, attachment or thread; `channel_moderator` loses ban, slow mode, settings,
  * freeze and member grants in every scope. Grants replace per role, so it derives
  * each role from the live list, writes only the roles that change, and passes only
  * when the whole map Stream reads back equals the intended one.
@@ -48,7 +48,14 @@ async function ensureOne(
   }
 
   console.log(`Channel type: ${type}`);
-  for (const change of changes) console.log(`  revoke ${change}`);
+  for (const change of changes) {
+    const [role, perm] = change.split(":");
+    console.log(
+      perm.startsWith("-")
+        ? `  grant ${role}:${perm.slice(1)}`
+        : `  revoke ${change}`,
+    );
+  }
   if (!apply) return 0;
 
   await client.updateChannelType(type, {

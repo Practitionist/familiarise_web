@@ -362,7 +362,9 @@ export const CREATE_CHANNEL = "create-channel";
  * creator read or act in a channel without being a member. A member's access comes
  * from `channel_member` and `channel_moderator`; membership and history change only
  * through server actions that authorise against Postgres. The `user` role keeps the
- * grants Stream scopes to the person's own message, attachment or thread.
+ * grants scoped to the person's own message, reaction, attachment or thread:
+ * `delete-reaction-owner` is how any member removes their own reaction, whatever
+ * owner resource Stream's permission record names.
  */
 export const CHANNEL_CREATOR_REVOKED_GRANTS = [
   "add-links-owner",
@@ -374,7 +376,6 @@ export const CHANNEL_CREATOR_REVOKED_GRANTS = [
   "create-reaction-owner",
   "create-reply-owner",
   "delete-channel-owner",
-  "delete-reaction-owner",
   "flag-message-owner",
   "mute-channel-owner",
   "pin-message-owner",
@@ -391,6 +392,9 @@ export const CHANNEL_CREATOR_REVOKED_GRANTS = [
   "update-channel-owner",
   "upload-attachment-owner",
 ];
+
+/** `user` always holds these, so a member can remove their own reaction; given back if a write dropped them. */
+export const CHAT_USER_REQUIRED_GRANTS = ["delete-reaction-owner"];
 
 /**
  * A channel moderator moderates messages; members, bans, slow mode, settings and
@@ -414,13 +418,18 @@ export function intendedChatTypeGrants(
 ): Record<string, string[]> {
   const grants: Record<string, string[]> = { ...existing };
   if (grants.user) {
-    grants.user = grants.user.filter(
+    const kept = grants.user.filter(
       (perm) =>
         !matchesPermissionWithScope(perm, [CREATE_CHANNEL]) &&
         !CHANNEL_CREATOR_REVOKED_GRANTS.some(
           (g) => perm === g || perm === `${g}-any-team`,
         ),
     );
+    const missing = CHAT_USER_REQUIRED_GRANTS.filter((g) => !kept.includes(g));
+    grants.user =
+      missing.length > 0
+        ? [...kept, ...missing].sort(compareStringsByCodeUnit)
+        : kept;
   }
   if (grants.channel_moderator) {
     grants.channel_moderator = grants.channel_moderator.filter(
