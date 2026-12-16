@@ -52,8 +52,9 @@ function projectOne(row: Tree, args: Tree): Tree {
     }
     return out;
   }
+  const omit = (args.omit ?? {}) as Tree;
   for (const [key, value] of Object.entries(row)) {
-    if (!isRelation(value)) out[key] = value;
+    if (!isRelation(value) && !omit[key]) out[key] = value;
   }
   for (const [key, spec] of Object.entries(include ?? {})) {
     if (!spec) continue;
@@ -77,7 +78,7 @@ function projectValue(value: unknown, args: Tree): unknown {
   return projectOne(value as Tree, args);
 }
 
-/** The row as the query `args` (`{ select }` or `{ include }`) would return it. */
+/** The row as the query `args` (`{ select }`, or `{ include }` with `omit`) would return it. */
 export function projectRow<T>(row: Tree, args: Tree): T {
   return projectOne(row, args) as T;
 }

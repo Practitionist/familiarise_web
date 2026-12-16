@@ -59,7 +59,7 @@ jest.mock("@/lib/auth-guard", () => ({
 }));
 jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
 const mockCountActiveAdmins = jest.fn();
-jest.mock("@/lib/backoffice/ops-proposals", () => ({
+jest.mock("@/lib/backoffice/active-admins", () => ({
   countActiveAdmins: () => mockCountActiveAdmins(),
 }));
 

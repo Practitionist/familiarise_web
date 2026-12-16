@@ -252,7 +252,7 @@ describe("the issue door", () => {
     ["before the run's door check", 1],
     ["between the door check and the writer", 2],
   ])(
-    "refuses an unheld replay whose ₹30,000 refund failed %s, refunding nothing",
+    "refuses a replay whose ₹30,000 refund failed %s, refunding nothing",
     async (_when, lookupsLeft) => {
       spend(`ops:${KEY}`, {
         id: "ref-D",
@@ -266,7 +266,9 @@ describe("the issue door", () => {
       expect(res.status).toBe(409);
       expect(await res.json()).toMatchObject({
         code: "REFUND_REPLAY_EXPIRED",
-        error: expect.stringContaining("may need a second approval"),
+        error: expect.stringContaining(
+          "Open the refund again to send a new one",
+        ),
       });
       noSeatEnded();
     },

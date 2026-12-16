@@ -87,7 +87,7 @@ Record observed traffic RTO, worker recovery time, missing capabilities and any 
 
 ### 5. Clear credit-limit proposals a newer build stored
 
-Do this only when the build now serving is older than the one that stored pending proposals, for example a failback to a standby SHA that predates the active host's deploy, or a published-deploy rollback. A build from before the `…Paise` rename of `BillingAccount` reads a stored credit-limit proposal by its old key, `creditLimit`, so it ignores `creditLimitPaise`. If that build approves a proposal the newer build stored, it switches the organisation to INVOICE funding but keeps the previous credit limit, which is unlimited when that limit is null.
+A build that has the one-admin change stores no proposals, so 24 hours after it first served this check finds nothing. Do this only when the build now serving is older than the one that stored pending proposals, for example a failback to a standby SHA that predates the active host's deploy, or a published-deploy rollback. A build from before the `…Paise` rename of `BillingAccount` reads a stored credit-limit proposal by its old key, `creditLimit`, so it ignores `creditLimitPaise`. If that build approves a proposal the newer build stored, it switches the organisation to INVOICE funding but keeps the previous credit limit, which is unlimited when that limit is null.
 
 Before anyone approves anything on the older build, open the Approvals tab of Payouts in the back office and find every pending proposal on the `/api/admin/organizations/[orgId]/billing-account` door. Proposals expire after 24 hours, so only those created in the last 24 hours matter. Reject each one with a reason, then re-propose it on the build now serving. The read-only check below lists them:
 

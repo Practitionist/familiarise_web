@@ -4,7 +4,6 @@ import type {
   LeadSource,
   LeadStatus,
   ModerationReportStatus,
-  OpsActionProposalStatus,
   OrgInvoiceStatus,
   OrgStatus,
   ProfileVerificationStatus,
@@ -123,16 +122,6 @@ export const CONSUMER_INVOICE_STATUS: Record<
 };
 export const consumerInvoiceStatus = (v: string | null | undefined) =>
   resolve(CONSUMER_INVOICE_STATUS, v);
-
-export const PROPOSAL_STATUS: Record<OpsActionProposalStatus, ToneLabel> = {
-  PROPOSED: { label: "Waiting for a second admin", tone: "warning" },
-  APPROVED: { label: "Approved", tone: "info" },
-  EXECUTED: { label: "Approved and run", tone: "success" },
-  REJECTED: { label: "Rejected", tone: "neutral" },
-  EXPIRED: { label: "Expired", tone: "neutral" },
-};
-export const proposalStatus = (v: string | null | undefined) =>
-  resolve(PROPOSAL_STATUS, v);
 
 /** Where a declared incident's settle run stands. */
 export type IncidentPhase = "VOIDING" | "REMEDYING" | "SETTLED";

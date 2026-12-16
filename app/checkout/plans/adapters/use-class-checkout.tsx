@@ -84,6 +84,29 @@ const mockErrorCopy = eventMockErrorCopy({
   incompleteNoun: "enrollment",
 });
 
+/** The "Includes" lines: what the host listed, then facts the plan's own fields state. */
+export function classIncludes(
+  plan:
+    | Pick<
+        CheckoutClassPlanData,
+        | "whatsIncluded"
+        | "sessionDurationInHours"
+        | "materialProvided"
+        | "recordingEnabled"
+      >
+    | null
+    | undefined,
+  sessionCount: number,
+  sessionsPerWeek: number,
+): string[] {
+  return planIncludes(plan?.whatsIncluded, [
+    `${sessionCount} total sessions (${sessionCount * (plan?.sessionDurationInHours ?? 1)} hours)`,
+    `${sessionsPerWeek} sessions per week`,
+    plan?.materialProvided && "Course materials",
+    plan?.recordingEnabled && "Session recordings",
+  ]);
+}
+
 export function useClassCheckout(
   planId: string,
   searchParams: CheckoutSearchParams,
@@ -282,13 +305,7 @@ export function useClassCheckout(
     basePricePaise: batchPricePaise,
     pricingTitle: "Class Pricing",
     feeLabel: "Enrollment Fee",
-    includes: planIncludes(planDetails?.whatsIncluded, [
-      `${sessionCount} total sessions (${sessionCount * (planDetails?.sessionDurationInHours ?? 1)} hours)`,
-      `${sessionsPerWeek} sessions per week`,
-      planDetails?.materialProvided && "Course materials",
-      planDetails?.recordingEnabled && "Session recordings",
-      planDetails?.certificateProvided && "Certificate of completion",
-    ]),
+    includes: classIncludes(planDetails, sessionCount, sessionsPerWeek),
     renderFooter: (ctx) => (
       <>
         {/* The class leave ladder and the rail the money returns on. */}

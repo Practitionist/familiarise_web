@@ -34,7 +34,7 @@ Recurring events are multi-session programs that span days, weeks, or months. Th
 | Capacity         | Always 1 consultee                  | `maxParticipants` (configurable)                         |
 | Trial            | Yes (30 or 60 min)                  | No                                                       |
 | Collaborators    | No                                  | Yes (co-instructors, TAs, guest lecturers)               |
-| Certificates     | No                                  | Optional                                                 |
+| Certificates     | No                                  | Not offered (none is issued)                             |
 | Recording        | No                                  | Optional (Stream S3 or Supabase permanent)               |
 
 Both share the same core flow: **Plan Creation -> Checkout -> Payment -> Slot Allocation -> Sessions -> Payout**.
@@ -92,7 +92,6 @@ Both share the same core flow: **Plan Creation -> Checkout -> Payment -> Slot Al
 | `maxParticipants`              | Int     | Capacity limit for enrollment                                     |
 | `sessionsPerWeek`              | Int     | Sessions per week (replaces `sessionsPerWeek`)                    |
 | `recordingEnabled`             | Boolean | Whether sessions are recorded                                     |
-| `certificateProvided`          | Boolean | Whether completers get a certificate                              |
 | `classContents[]`              | Array   | Ordered curriculum items (title, description, hoursAllotted)      |
 | `collaborators`                | Via UI  | Co-instructors invited through CollaboratorsTab                   |
 | `lateJoinUntilSession`         | Int?    | Last session a learner may still join before it starts (#1819)    |
@@ -528,7 +527,7 @@ The shared catalog in `lib/cron/schedule.ts` owns runtime ticker cadences. Recor
 | **Collaborators**     | Not supported                                            | `Collaborator[]` (`collaboratorType: CLASS`) with `revenueShareBps` shares                                |
 | **Trial**             | Yes (`Trial` model)                                      | No                                                                                                        |
 | **Recording**         | No                                                       | Optional                                                                                                  |
-| **Certificate**       | No                                                       | Optional                                                                                                  |
+| **Certificate**       | No                                                       | Not offered (none is issued)                                                                              |
 | **Capacity**          | No (1:1)                                                 | Yes (per-instance `maxParticipants`; full means sold out)                                                 |
 | **Curriculum model**  | `SubscriptionContent` (session-by-session)               | `ClassContent` (ordered, with `hoursAllotted`)                                                            |
 | **Scheduling field**  | `sessionsPerWeek`                                        | `sessionsPerWeek`                                                                                         |
@@ -553,3 +552,9 @@ The shared catalog in `lib/cron/schedule.ts` owns runtime ticker cadences. Recor
 | Earnings lifecycle                       | `docs/finance/40-payouts/02-earnings-lifecycle.md`  |
 | Collaborator revenue sharing             | `docs/collaborators/03-revenue-sharing.md`          |
 | Cron jobs overview                       | `docs/booking/13-cron-jobs-and-background-tasks.md` |
+
+---
+
+## Deprecated & Superseded Approaches
+
+- **Certificate toggle (removed from the offer).** `ClassPlan` and `WebinarPlan` still carry a `certificateProvided` column, but no code issues a certificate, so nothing offers or shows one: the plan editors have no toggle, checkout, the explore cards and the pricing page say nothing about one, and the plan write routes parse any sent value to `false` (`certificateNotOffered` in `schemas/plans.ts`). A stored `true` is shown on no screen, and the webinar and class plan lists (`/api/plans/webinars`, `/api/plans/classes`) and the organisation catalog leave the column out of their JSON; other responses that return a whole plan row, such as a booking with its plan nested, still carry it as stored, so an API reader must not treat it as a promise. Do not add a reader or a toggle back until a certificate generator exists.

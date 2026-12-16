@@ -119,7 +119,6 @@ export const OVERDUE_ORG_INVOICE_WHERE: Prisma.OrganizationInvoiceWhereInput = {
 };
 
 // Sessions waiting for a decision: `needsHumanWhere(now)` in lib/booking/misses.ts.
-// Approvals: `proposalStatusWhere("PROPOSED", now)` in lib/backoffice/ops-proposals.ts.
 
 // ── Compliance ──────────────────────────────────────────────────────────
 

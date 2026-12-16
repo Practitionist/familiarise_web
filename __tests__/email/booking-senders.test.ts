@@ -29,11 +29,9 @@ jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 
 import type { EmailRecipient } from "@/lib/email/preferences";
 import {
-  reminderSpec,
   sendAppointmentCancelledEmail,
   stageAppointmentBookedEmail,
 } from "@/lib/email/senders/booking";
-import { appointmentReminderEntityRef } from "@/lib/email/senders/reminder-identity";
 
 const allowed: EmailRecipient = {
   userId: "user_1",
@@ -123,24 +121,4 @@ it("booked (staged): reads recipients and stages through tx, never attempts", as
   expect(mockAttempt).not.toHaveBeenCalled();
   expect(mockDeliver).not.toHaveBeenCalled();
   expect(staged).toHaveLength(1);
-});
-
-it("reminder: stages under the session, its start instant and the window", () => {
-  const args = {
-    occurrenceId: "occ_1",
-    userIds: ["user_1"],
-    windowLabel: "24h" as const,
-    consultantName: "Hannah",
-    consulteeName: "Priya",
-    planTitle: "Plan",
-    appointmentType: "webinar",
-    startsAt: new Date("2026-12-07T04:30:00Z"),
-    dashboardUrl: "/dashboard",
-  };
-  const moved = { ...args, startsAt: new Date("2026-12-08T04:30:00Z") };
-
-  expect(reminderSpec(args).entityRef).toBe(
-    appointmentReminderEntityRef("occ_1", args.startsAt, "24h"),
-  );
-  expect(reminderSpec(moved).entityRef).not.toBe(reminderSpec(args).entityRef);
 });

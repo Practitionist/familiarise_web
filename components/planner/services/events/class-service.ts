@@ -215,7 +215,6 @@ export class ClassService {
       durationInMonths: plan?.durationInMonths ?? 1,
       sessionsPerWeek: plan?.sessionsPerWeek ?? 1,
       sessionDurationInHours: plan?.sessionDurationInHours,
-      certificateProvided: plan?.certificateProvided,
       waitlistEnabled: plan?.waitlistEnabled,
       // A cleared size reaches here undefined, which JSON drops; null resets it.
       waitlistMax: plan?.waitlistMax ?? null,

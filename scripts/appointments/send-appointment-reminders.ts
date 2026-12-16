@@ -34,15 +34,20 @@ import {
 } from "../../lib/email";
 import {
   appointmentReminderEntityRef,
-  appointmentReminderKey,
-  appointmentReminderRefFilter,
-  readAppointmentReminderEntityRef,
+  parseReminderEntityRef,
+  reminderEntityRefBounds,
+  reminderKey,
   type ReminderWindowLabel,
-} from "../../lib/email/senders/reminder-identity";
+} from "../../lib/notifications/reminder-key";
 import {
-  stageSpecGuarded,
+  prepareSpecEmails,
   type StagingTx,
 } from "../../lib/email/senders/shared";
+import {
+  screenPreparedEmails,
+  stageScreenedEmails,
+} from "../../lib/email/send-to-recipients";
+import { reminderStillDue } from "../../lib/notifications/reminder-due";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { startDeadline, untilAborted } from "@/lib/cron/run-deadline";
 
@@ -133,19 +138,15 @@ interface PreloadedWindowContext {
  * tick staged; the dedupe read itself is unbounded. */
 const STAGED_LOOKBACK_MARGIN_MS = 20 * 60 * 1000;
 
-/** A session and the start instant its reminder for this window is staged for. */
-type StagedReminder = { id: string; startsAt: Date };
-
 /**
- * The reminders already staged for this window, so the cohort read skips a
- * session still at the start it was reminded for and keeps one moved since. A
- * session still in the window was staged at most one window-width ago, which
- * bounds the read by `createdAt`.
+ * Sessions whose reminder for this window and start time is already staged,
+ * so the cohort read skips them. A session still in the window was
+ * staged at most one window-width ago, which bounds the read by `createdAt`.
  */
-async function stagedReminders(
+async function stagedReminderSessions(
   window: { label: ReminderWindowLabel; minMs: number; maxMs: number },
   now: number,
-): Promise<StagedReminder[]> {
+): Promise<Array<{ id: string; startsAtSeconds: number }>> {
   const rows = await prisma.emailOutbox.findMany({
     where: {
       emailType: APPOINTMENT_REMINDER_EMAIL_TYPE,
@@ -154,24 +155,22 @@ async function stagedReminders(
           now - (window.maxMs - window.minMs) - STAGED_LOOKBACK_MARGIN_MS,
         ),
       },
-      entityRef: appointmentReminderRefFilter(window.label),
+      entityRef: reminderEntityRefBounds(window.label),
     },
     select: { entityRef: true },
   });
-  // One row is staged per recipient, so a reference repeats; the WHERE needs it once.
-  const staged = new Map<string, StagedReminder>();
+  // One row is staged per recipient, so a session's ref repeats; the WHERE needs it once.
+  const sessions = new Map<string, { id: string; startsAtSeconds: number }>();
   for (const { entityRef } of rows) {
-    const named = entityRef
-      ? readAppointmentReminderEntityRef(entityRef, window.label)
-      : null;
-    if (entityRef && named) {
-      staged.set(entityRef, {
-        id: named.occurrenceId,
-        startsAt: named.startsAt,
+    const parsed = entityRef && parseReminderEntityRef(entityRef, window.label);
+    if (entityRef && parsed) {
+      sessions.set(entityRef, {
+        id: parsed.occurrenceId,
+        startsAtSeconds: parsed.startsAtSeconds,
       });
     }
   }
-  return [...staged.values()];
+  return [...sessions.values()];
 }
 
 // Shared by the window read, the run's early return and the ticker's idle probe.
@@ -187,14 +186,24 @@ function queryUpcomingOccurrences(
   windowStart: Date,
   windowEnd: Date,
   pageSize: number,
-  staged: StagedReminder[],
+  staged: Array<{ id: string; startsAtSeconds: number }>,
   seenSlotIds: string[],
 ) {
   return prisma.appointmentOccurrence.findMany({
     where: {
       ...(seenSlotIds.length > 0 ? { id: { notIn: seenSlotIds } } : {}),
-      // Staged for this exact start; a session moved since is read again.
-      ...(staged.length > 0 ? { NOT: staged } : {}),
+      // A staged session that has since moved is not skipped: its new time is owed.
+      ...(staged.length > 0
+        ? {
+            NOT: staged.map((s) => ({
+              id: s.id,
+              startsAt: {
+                gte: new Date(s.startsAtSeconds * 1000),
+                lt: new Date((s.startsAtSeconds + 1) * 1000),
+              },
+            })),
+          }
+        : {}),
       ...reminderWindowWhere(windowStart, windowEnd),
     },
     orderBy: { startsAt: "asc" },
@@ -587,9 +596,9 @@ async function sendRemindersForWindow(
   const errors: string[] = [];
   let sent = 0;
 
-  const staged = await stagedReminders(window, now);
-  // Every session a page of this run read: one that staged no email row or
-  // failed must not head the next page.
+  const staged = await stagedReminderSessions(window, now);
+  // Every session a page of this run read: one that staged no email row, was
+  // moved since the read or failed must not head the next page.
   const seen: string[] = [];
   let more = true;
   while (more && !pastDeadline()) {
@@ -642,20 +651,16 @@ async function remindPage(
       cutShort = true;
       break;
     }
-    if (
-      alreadyStaged.has(
-        appointmentReminderEntityRef(item.slotId, item.startsAt, windowLabel),
-      )
-    ) {
-      continue;
-    }
+    const key = reminderKey(item.slotId, item.startsAt, windowLabel);
+    const entityRef = appointmentReminderEntityRef(
+      item.slotId,
+      item.startsAt,
+      windowLabel,
+    );
+    if (alreadyStaged.has(entityRef)) continue;
+    const startsAtSeconds = Math.floor(item.startsAt.getTime() / 1000);
 
     try {
-      const reminderKey = appointmentReminderKey(
-        item.slotId,
-        item.startsAt,
-        windowLabel,
-      );
       const formattedPlanTitle = planTitleOrSessionLabel(
         item.planTitle,
         item.appointmentType,
@@ -674,31 +679,8 @@ async function remindPage(
         dashboardUrl,
       };
 
-      if (bellTx) {
-        const bellResults = await notifyAppointmentReminder(
-          item.uniqueUserIds,
-          bellPayload,
-          reminderKey,
-          { tx: bellTx },
-        );
-        const stagedRows = new Map(
-          bellResults
-            .map((result) => result.staged)
-            .filter((row): row is NonNullable<typeof row> => Boolean(row))
-            .map((row) => [row.id, row] as const),
-        );
-        await Promise.all(
-          [...stagedRows.values()].map((row) => attemptTrigger(row)),
-        );
-      } else {
-        await notifyAppointmentReminder(
-          item.uniqueUserIds,
-          bellPayload,
-          reminderKey,
-        );
-      }
-
       const emailArgs = {
+        appointmentId: item.appointmentId,
         occurrenceId: item.slotId,
         userIds: item.uniqueUserIds,
         collaboratorUserIds: item.collabIds,
@@ -712,18 +694,59 @@ async function remindPage(
         dashboardUrl,
       };
 
-      if (emailTx && reminderSpec) {
-        const staged = await stageSpecGuarded(
-          reminderSpec(emailArgs),
-          item.uniqueUserIds,
-          emailTx,
+      if (bellTx && emailTx && reminderSpec) {
+        const emails = await screenPreparedEmails(
+          await prepareSpecEmails(
+            reminderSpec(emailArgs),
+            item.uniqueUserIds,
+            emailTx,
+          ),
+        );
+        const staged = await prisma.$transaction(async (tx) => {
+          // A move or cancel that committed after the cohort read leaves this start unowed.
+          if (!(await reminderStillDue(tx, item.slotId, startsAtSeconds))) {
+            return null;
+          }
+          const bells = await notifyAppointmentReminder(
+            item.uniqueUserIds,
+            bellPayload,
+            key,
+            {
+              tx: {
+                user: bellTx.user,
+                orgMembership: tx.orgMembership,
+                notificationOutbox: tx.notificationOutbox,
+              },
+              entityRef,
+            },
+          );
+          return {
+            bells,
+            emails: await stageScreenedEmails(tx, emails, entityRef),
+          };
+        });
+        if (!staged) continue;
+        const stagedRows = new Map(
+          staged.bells
+            .map((result) => result.staged)
+            .filter((row): row is NonNullable<typeof row> => Boolean(row))
+            .map((row) => [row.id, row] as const),
+        );
+        await Promise.all(
+          [...stagedRows.values()].map((row) => attemptTrigger(row)),
         );
         await attemptStaged(
-          staged,
+          staged.emails,
           APPOINTMENT_REMINDER_EMAIL_TYPE,
           EMAIL_BUDGET_MS.JOB,
         );
       } else {
+        if (!(await reminderStillDue(prisma, item.slotId, startsAtSeconds))) {
+          continue;
+        }
+        await notifyAppointmentReminder(item.uniqueUserIds, bellPayload, key, {
+          entityRef,
+        });
         await sendAppointmentReminderEmail(emailArgs, EMAIL_BUDGET_MS.JOB);
       }
 

@@ -33,10 +33,7 @@ import {
   publicRequester,
 } from "@/lib/booking/list-selects";
 import { applyRateLimit, eventMutationLimiter } from "@/lib/rate-limit";
-import {
-  refundRejectedRequest,
-  stampRejectionRefundOwed,
-} from "@/lib/booking/rejection-refund";
+import { refundRejectedRequest } from "@/lib/booking/rejection-refund";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import { platformCancelDoorRefusal } from "@/lib/booking/platform-cancel";
 import {
@@ -54,6 +51,11 @@ import {
 import { stageSubscriptionLifecycleEmail } from "@/lib/email/senders/booking";
 import { notifySubscriptionStarted } from "@/lib/novu";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
+import {
+  NO_DECLINE,
+  prepareDeclineNotice,
+  stageDeclineTx,
+} from "@/lib/booking/decline-notice";
 import { goHref } from "@/lib/dashboard/go";
 import { PatchSubscriptionStatusSchema } from "@/schemas/subscriptions";
 import {
@@ -291,6 +293,17 @@ export async function PATCH(
     );
     if (patchError) return patchError;
 
+    const actor = isConsultant ? "EXPERT" : "PLATFORM";
+    // The decline notice commits with the decline, so its read and render run before it opens.
+    const preparedDecline =
+      status === AppointmentStatus.REJECTED
+        ? await prepareDeclineNotice({
+            kind: "subscription",
+            requestId: subscriptionId,
+            actor,
+          })
+        : null;
+
     // LAYER 1: Distributed lock (only for APPROVED status changes)
     let lock: ApprovalLock | null = null;
     if (status === AppointmentStatus.APPROVED) {
@@ -390,15 +403,16 @@ export async function PATCH(
                     session.user.id,
                   )
                 : null;
-            // The refund a paid rejection owes commits with the rejection.
-            const rejectionPlan =
+            // The refund a paid rejection owes and the buyer's notice commit with the rejection.
+            const { rejectionPlan, declineNotice } =
               status === AppointmentStatus.REJECTED
-                ? await stampRejectionRefundOwed(tx, {
+                ? await stageDeclineTx(tx, {
                     kind: "subscription",
                     requestId: subscriptionId,
-                    actor: isConsultant ? "EXPERT" : "PLATFORM",
+                    actor,
+                    prepared: preparedDecline,
                   })
-                : null;
+                : NO_DECLINE;
             const subscription = await tx.mentorship.findUniqueOrThrow({
               where: { id: subscriptionId },
               include: {
@@ -453,6 +467,7 @@ export async function PATCH(
                 duplicate: false,
                 holdNotices,
                 rejectionPlan,
+                declineNotice,
               };
             }
 
@@ -461,6 +476,7 @@ export async function PATCH(
               duplicate: false,
               holdNotices,
               rejectionPlan,
+              declineNotice,
             };
           },
           {
@@ -473,6 +489,12 @@ export async function PATCH(
       await flushBackupInterestNotices(
         "holdNotices" in result ? result.holdNotices : null,
       );
+      if ("declineNotice" in result && result.declineNotice) {
+        await flushNotificationsAfter(
+          result.declineNotice,
+          "subscriptions.declined",
+        );
+      }
 
       if (result.duplicate) {
         return NextResponse.json({
@@ -494,7 +516,7 @@ export async function PATCH(
           kind: "subscription",
           requestId: subscriptionId,
           initiatedByUserId: session.user.id,
-          actor: isConsultant ? "EXPERT" : "PLATFORM",
+          actor,
           plan: ("rejectionPlan" in result && result.rejectionPlan) || null,
         });
       }
