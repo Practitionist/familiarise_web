@@ -323,8 +323,9 @@ export const ChannelInfoAndManageDialog = ({
     }
   };
 
-  // Derived-channel membership comes only from bookings and roles.
+  // Derived-channel membership comes only from bookings and roles, so nobody adds or leaves by hand; Hide stays.
   const canAddMembers = !isManagedChannel(channel.id);
+  const canLeave = canAddMembers;
 
   // Report the other user in a 1-on-1 DM (flags in Stream + persists to DB)
   const handleReportUser = async () => {
@@ -538,16 +539,18 @@ export const ChannelInfoAndManageDialog = ({
                           </Button>
                         )}
 
-                        <Button
-                          variant="destructive"
-                          size="sm"
-                          className="w-full flex items-center justify-center gap-2"
-                          onClick={() => setShowLeaveConfirm(true)}
-                          disabled={isLoading}
-                        >
-                          <UserMinusIcon className="h-4 w-4" />
-                          Leave Group
-                        </Button>
+                        {canLeave && (
+                          <Button
+                            variant="destructive"
+                            size="sm"
+                            className="w-full flex items-center justify-center gap-2"
+                            onClick={() => setShowLeaveConfirm(true)}
+                            disabled={isLoading}
+                          >
+                            <UserMinusIcon className="h-4 w-4" />
+                            Leave Group
+                          </Button>
+                        )}
                       </>
                     ) : (
                       // Individual DM Actions
@@ -618,16 +621,18 @@ export const ChannelInfoAndManageDialog = ({
                         )}
                       </Button>
 
-                      <Button
-                        variant="destructive"
-                        size="sm"
-                        className="w-full flex items-center justify-center gap-2"
-                        onClick={() => setShowLeaveConfirm(true)}
-                        disabled={isLoading}
-                      >
-                        <UserMinusIcon className="h-4 w-4" />
-                        Leave Channel
-                      </Button>
+                      {canLeave && (
+                        <Button
+                          variant="destructive"
+                          size="sm"
+                          className="w-full flex items-center justify-center gap-2"
+                          onClick={() => setShowLeaveConfirm(true)}
+                          disabled={isLoading}
+                        >
+                          <UserMinusIcon className="h-4 w-4" />
+                          Leave Channel
+                        </Button>
+                      )}
                     </>
                   )}
                 </div>

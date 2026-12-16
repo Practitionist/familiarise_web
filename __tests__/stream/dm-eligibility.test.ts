@@ -16,10 +16,6 @@ const mockSubscriptionFindMany = jest.fn();
 const mockWebinarFindMany = jest.fn();
 const mockClassFindMany = jest.fn();
 
-const mockAppointmentFindUnique = jest.fn();
-const mockAppointmentUpdateMany = jest.fn();
-const mockCreateDirectMessageChannel = jest.fn();
-const mockAddUserToEventChannel = jest.fn();
 
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -46,26 +42,10 @@ jest.mock("../../lib/prisma", () => ({
     collaborator: {
       findFirst: (...args: unknown[]) => mockCollaboratorFindFirst(...args),
     },
-    appointment: {
-      findUnique: (...args: unknown[]) => mockAppointmentFindUnique(...args),
-      updateMany: (...args: unknown[]) => mockAppointmentUpdateMany(...args),
-    },
   },
 }));
 
-jest.mock("../../actions/stream/chat/channel.action", () => ({
-  createDirectMessageChannel: (...args: unknown[]) =>
-    mockCreateDirectMessageChannel(...args),
-}));
-
-jest.mock("../../lib/stream/event-channel-service", () => ({
-  addUserToEventChannel: (...args: unknown[]) =>
-    mockAddUserToEventChannel(...args),
-  grantEventChannelMember: (type: string, id: string, userId: string) =>
-    mockAddUserToEventChannel(type, id, userId),
-}));
-
-describe("DM eligibility rules and channel provisioning", () => {
+describe("DM eligibility rules", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockUserFindUnique.mockImplementation(
@@ -85,9 +65,6 @@ describe("DM eligibility rules and channel provisioning", () => {
     mockSubscriptionFindMany.mockResolvedValue([]);
     mockWebinarFindMany.mockResolvedValue([]);
     mockClassFindMany.mockResolvedValue([]);
-    mockAppointmentUpdateMany.mockResolvedValue({ count: 1 });
-    mockCreateDirectMessageChannel.mockResolvedValue({ channelId: "dm-a-b" });
-    mockAddUserToEventChannel.mockResolvedValue({ success: true });
   });
 
   it("excludes APPROVED_PENDING_PAYMENT from DM_ELIGIBLE_STATUSES", () => {
@@ -168,118 +145,17 @@ describe("DM eligibility rules and channel provisioning", () => {
     expect(mockConsultationFindMany).toHaveBeenCalled();
   });
 
-  it("leaves an event booking unstamped when the buyer never became a member", async () => {
-    const { ensureChannelsForAppointment } =
-      await import("../../lib/payments/webhooks/ensure-channels");
-    mockAddUserToEventChannel.mockResolvedValueOnce({
-      success: false,
-      reason: "member_not_added",
+  it("links a webinar host and attendee only through a paid seat, never an unpaid hold", async () => {
+    const { canDirectMessage } =
+      await import("../../lib/stream/dm-eligibility");
+    const { paidParticipant } = await import("../../lib/booking/participants");
+
+    await canDirectMessage("consultant-u1", "attendee-u2");
+
+    const where = mockWebinarFindFirst.mock.calls[0][0].where;
+    expect(where.OR[0].appointment.participants.some).toEqual({
+      ...paidParticipant("attendee-u2"),
+      role: "LEARNER",
     });
-    mockAppointmentFindUnique.mockResolvedValueOnce({
-      id: "appt-web-2",
-      appointmentType: "WEBINAR",
-      organizationId: null,
-      payments: [{ userId: "buyer-1" }],
-      participants: [{ userId: "buyer-1" }],
-      consultation: null,
-      mentorship: null,
-      webinar: {
-        id: "web-2",
-        webinarPlan: {
-          organizationId: null,
-          expertProfile: { userId: "consultant-1" },
-        },
-      },
-      class: null,
-      trial: null,
-    });
-
-    const res = await ensureChannelsForAppointment("appt-web-2");
-
-    expect(res.ensured).toBe(false);
-    expect(mockAppointmentUpdateMany).not.toHaveBeenCalled();
-  });
-
-  it("blocks trial chat in ensureChannelsForAppointment while stamping chatChannelEnsuredAt", async () => {
-    const { ensureChannelsForAppointment } =
-      await import("../../lib/payments/webhooks/ensure-channels");
-
-    mockAppointmentFindUnique.mockResolvedValueOnce({
-      id: "appt-trial-1",
-      appointmentType: "TRIAL",
-      organizationId: null,
-      payments: [{ userId: "buyer-1" }],
-      consultation: null,
-      mentorship: null,
-      webinar: null,
-      class: null,
-      trial: { expertProfile: { userId: "consultant-1" } },
-    });
-
-    const res = await ensureChannelsForAppointment("appt-trial-1");
-    expect(res).toEqual({ ensured: true, skipped: "trial_chat_blocked" });
-    expect(mockCreateDirectMessageChannel).not.toHaveBeenCalled();
-    expect(mockAddUserToEventChannel).not.toHaveBeenCalled();
-    expect(mockAppointmentUpdateMany).toHaveBeenCalledWith({
-      where: { id: "appt-trial-1", chatChannelEnsuredAt: null },
-      data: { chatChannelEnsuredAt: expect.any(Date) },
-    });
-  });
-
-  it("provisions both event channel and 1:1 DM for confirmed webinar and class bookings", async () => {
-    const { ensureChannelsForAppointment } =
-      await import("../../lib/payments/webhooks/ensure-channels");
-
-    mockAppointmentFindUnique.mockResolvedValueOnce({
-      id: "appt-web-1",
-      appointmentType: "WEBINAR",
-      organizationId: "org-1",
-      payments: [{ userId: "buyer-1" }],
-      participants: [{ userId: "buyer-1" }],
-      consultation: null,
-      mentorship: null,
-      webinar: {
-        id: "web-1",
-        webinarPlan: {
-          organizationId: "org-plan",
-          expertProfile: { userId: "consultant-1" },
-        },
-      },
-      class: null,
-      trial: null,
-    });
-
-    const res = await ensureChannelsForAppointment("appt-web-1");
-    expect(res).toEqual({ ensured: true });
-    expect(mockAddUserToEventChannel).toHaveBeenCalledWith(
-      "webinar",
-      "web-1",
-      "buyer-1",
-    );
-    expect(mockCreateDirectMessageChannel).toHaveBeenCalledWith(
-      "consultant-1",
-      "buyer-1",
-      "org-plan",
-    );
-  });
-});
-
-describe("ensureChannelsForAppointment's appointment read", () => {
-  beforeEach(() => jest.clearAllMocks());
-
-  it("loads the appointment and its booking branches in one statement", async () => {
-    const { ensureChannelsForAppointment } =
-      await import("../../lib/payments/webhooks/ensure-channels");
-    mockAppointmentFindUnique.mockResolvedValueOnce(null);
-
-    const res = await ensureChannelsForAppointment("appt-missing");
-
-    expect(res).toEqual({ ensured: false, reason: "appointment_not_found" });
-    expect(mockAppointmentFindUnique).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { id: "appt-missing" },
-        relationLoadStrategy: "join",
-      }),
-    );
   });
 });

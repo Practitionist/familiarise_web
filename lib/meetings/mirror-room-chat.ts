@@ -1,4 +1,3 @@
-import { createChannel } from "@/actions/stream/chat/channel.action";
 import { liveParticipant } from "@/lib/booking/participants";
 import prisma, { type Tx } from "@/lib/prisma";
 import { CLASS_PREFIX, WEBINAR_PREFIX } from "@/lib/stream-channel-ids";
@@ -47,7 +46,7 @@ function resolveAppointmentKind(
 /**
  * Resolves the canonical Stream Chat channel for a session:
  * - 1:1 Consultations & Subscriptions -> persistent DM (`dm-*` / `dmo-*`)
- * - Webinars & Classes -> cohort channel (`webinar-*` / `class-*`, 7d freeze / 90d retention)
+ * - Webinars & Classes -> cohort channel (`webinar-*` / `class-*`)
  * - Trials -> null (chat disabled)
  */
 export async function resolveCanonicalMeetingChannel(
@@ -125,19 +124,7 @@ export async function mirrorChatMessageToStreamChannel(args: {
     const target = await resolveCanonicalMeetingChannel(args.appointment);
     if (!target) return null;
 
-    if (
-      target.channelType === "messaging" &&
-      target.consultantUserId &&
-      target.consulteeUserId
-    ) {
-      await createChannel({
-        channelType: "messaging",
-        channelId: target.channelId,
-        members: [target.consultantUserId, target.consulteeUserId],
-        createdById: args.senderUserId,
-        organizationId: target.organizationId,
-      });
-    }
+    // Only the chat reconciler creates channels; a session with none yet skips the mirror.
 
     const chat = getStreamChatClient();
     const res = await chat
@@ -173,20 +160,6 @@ export async function mirrorAnsweredQuestionToStreamChannel(args: {
   try {
     const target = await resolveCanonicalMeetingChannel(args.appointment);
     if (!target) return;
-
-    if (
-      target.channelType === "messaging" &&
-      target.consultantUserId &&
-      target.consulteeUserId
-    ) {
-      await createChannel({
-        channelType: "messaging",
-        channelId: target.channelId,
-        members: [target.consultantUserId, target.consulteeUserId],
-        createdById: args.hostUserId,
-        organizationId: target.organizationId,
-      });
-    }
 
     const formatted = `Q (${args.question.authorName}): ${args.question.text}\nA: ${args.question.answerText}`;
     await getStreamChatClient()

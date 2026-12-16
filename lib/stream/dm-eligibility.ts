@@ -1,5 +1,5 @@
 import prisma from "@/lib/prisma";
-import { liveParticipant } from "@/lib/booking/participants";
+import { paidParticipant } from "@/lib/booking/participants";
 import { bookingOrgId, getDmChannelId } from "@/lib/stream-utils";
 import {
   DM_ELIGIBLE_STATUSES,
@@ -146,11 +146,12 @@ function fetchGroupBookings(eventDirections: EventDirection[]) {
   if (eventDirections.length === 0) {
     return Promise.all([Promise.resolve([]), Promise.resolve([])]);
   }
+  // A webinar or class links a pair only through a paid seat, the event chat's own rule.
   const appointmentWhere = (participantUserId: string) => ({
     deletedAt: null,
     participants: {
       some: {
-        ...liveParticipant(participantUserId),
+        ...paidParticipant(participantUserId),
         role: "LEARNER" as const,
       },
     },
@@ -591,7 +592,7 @@ async function hasWebinarLink(
           deletedAt: null,
           participants: {
             some: {
-              ...liveParticipant(d.participantUserId),
+              ...paidParticipant(d.participantUserId),
               role: "LEARNER",
             },
           },
@@ -622,7 +623,7 @@ async function hasClassLink(
           deletedAt: null,
           participants: {
             some: {
-              ...liveParticipant(d.participantUserId),
+              ...paidParticipant(d.participantUserId),
               role: "LEARNER",
             },
           },
