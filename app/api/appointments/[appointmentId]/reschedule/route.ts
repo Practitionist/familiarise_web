@@ -1314,6 +1314,7 @@ async function requestReschedule(
               uniqueUserIds,
               {
                 ...notificationScope(appointment.organizationId),
+                appointmentId: appointment.id,
                 ...variant,
                 ...(proposed && result.proposalExpiresAt
                   ? { respondBy: result.proposalExpiresAt.toISOString() }

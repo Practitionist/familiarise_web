@@ -514,6 +514,7 @@ async function stageVoidMakeUpNotice(
     args.seatUserIds,
     (zone) => ({
       voided: true,
+      appointmentId: args.appointmentId,
       planTitle: args.planTitle,
       consultantName: args.hostName,
       dateTime: zoned(args.startsAt, zone),

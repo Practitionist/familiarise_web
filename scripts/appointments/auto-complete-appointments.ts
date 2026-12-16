@@ -731,6 +731,7 @@ async function completeConsultations(
             userIds,
             {
               ...notificationScope(consultation.appointment?.organizationId),
+              appointmentId: consultation.appointment?.id,
               appointmentType: "consultation",
               consultantName:
                 consultation.consultationPlan?.expertProfile?.user?.name ??
@@ -918,6 +919,7 @@ async function completeSubscriptions(
             userIds,
             {
               ...notificationScope(subscription.appointment?.organizationId),
+              appointmentId: subscription.appointment?.id,
               appointmentType: "MENTORSHIP",
               consultantName:
                 subscription.mentorshipPlan?.expertProfile?.user?.name ??

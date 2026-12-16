@@ -836,7 +836,7 @@ const PLAN_SETTLE_SELECT = {
       },
     },
   },
-  appointment: { select: { organizationId: true } },
+  appointment: { select: { id: true, organizationId: true } },
 } satisfies Prisma.MentorshipSelect;
 
 /** Statuses whose own refund path already paid a void back. */
@@ -1492,6 +1492,7 @@ async function stagePlanEndedBell(
     recipients: [learner.id, expert.id],
     payload: {
       ...notificationScope(organizationId),
+      appointmentId: sub.appointment?.id,
       appointmentType: "subscription",
       consultantName: expert.name ?? "Consultant",
       consulteeName: learner.name ?? "Client",
