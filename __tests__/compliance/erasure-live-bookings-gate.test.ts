@@ -77,9 +77,11 @@ const mockCollaboratorCount = jest.fn(
 );
 jest.mock("../../lib/prisma", () => {
   const zero = { count: jest.fn(async () => 0) };
-  return {
+  const db = {
     __esModule: true,
     default: {
+      // A completion is one transaction on the same double.
+      $transaction: (fn: (tx: unknown) => unknown) => fn(db.default),
       erasureRequest: {
         findUnique: jest.fn(async () => ({
           id: "er_1",
@@ -140,6 +142,7 @@ jest.mock("../../lib/prisma", () => {
       },
     },
   };
+  return db;
 });
 
 import { NextRequest } from "next/server";

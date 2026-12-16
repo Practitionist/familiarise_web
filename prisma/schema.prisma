@@ -3462,7 +3462,7 @@ model ExpertReviewRevision {
   /// The version this snapshot WAS, allocated from ConsultantReview.revisionNo in the same transaction.
   revisionNo Int
 
-  /// The superseded values. `rating` is not nullable — a review always had one.
+  /// The superseded values. `rating` is not nullable — a review always had one; erasure clears the text only.
   rating            Int     @db.SmallInt
   reviewDescription String? @db.Text
 
@@ -8359,6 +8359,8 @@ model EmailOutbox {
   @@index([status, nextRetryAt])
   @@index([status, updatedAt])
   @@index([entityRef])
+  // The delivery webhook finds a message's row by its provider id.
+  @@index([resendId])
 }
 
 /// #1647 — outbox row for one Resend batch request (up to 100 messages); the relay
@@ -8537,6 +8539,8 @@ model ErasureRequest {
   processedByAdminId      String? @db.Uuid
   processedByAdmin        User?                   @relation("ErasureRequestProcessor", fields: [processedByAdminId], references: [id], onDelete: SetNull)
   notes                   String?                 @db.Text
+  /// The address captured before the scrub that the completion notice goes to; cleared by the write that stages it.
+  noticeEmail             String?                 @db.Text
   /// #1593 — the Stream revocations the scrub still owes, one outbox row each.
   streamRevocationRetries StreamRevocationOutbox[]
   vendorErasureRetries    VendorErasureOutbox[]

@@ -46,6 +46,7 @@ import {
 import { nextRetryAt } from "@/lib/retry/backoff";
 import { OUTBOX_DRAINABLE } from "@/lib/outbox/status";
 import { removeErasedAccount } from "@/lib/compliance/erasure/account-removal";
+import { streamDeletionStep } from "@/lib/compliance/erasure/stream-deletion";
 import {
   completeErasureRequestIfSettled,
   SETTLED_ERASURE_WHERE,
@@ -483,7 +484,7 @@ async function executeErasureRevocationRow(
   },
   deps: {
     principalPrefix: string;
-    eraseStreamPrincipalFootprint: (userId: string) => Promise<void>;
+    eraseStreamPrincipalFootprint: (userId: string) => Promise<unknown>;
     driveCollaboratorRevocation: (
       ref: PlanRef,
       userId: string,
@@ -831,8 +832,6 @@ async function drainVendorErasureRetries(
       let failures: string[] = [];
       if (row.vendor === "NOVU") {
         failures = await offboardNotificationVendor(targetUserId);
-      } else if (row.vendor === "STREAM") {
-        await eraseStreamPrincipalFootprint(targetUserId);
       } else if (row.vendor === "RAZORPAY") {
         const payload = (row.payload ?? {}) as RazorpayRetryPayload;
         failures = await offboardPaymentVendors(prisma, {
@@ -841,7 +840,14 @@ async function drainVendorErasureRetries(
           payoutAccounts: payload.payoutAccounts ?? [],
         });
       }
-      if (row.vendor === "STORAGE") {
+      if (row.vendor === "STREAM") {
+        outcome = await streamDeletionStep(
+          targetUserId,
+          row.payload,
+          now,
+          eraseStreamPrincipalFootprint,
+        );
+      } else if (row.vendor === "STORAGE") {
         outcome = await redriveErasedUserStoredFiles(prisma, targetUserId);
       } else if (row.vendor === "ACCOUNT") {
         outcome = await removeErasedAccount(

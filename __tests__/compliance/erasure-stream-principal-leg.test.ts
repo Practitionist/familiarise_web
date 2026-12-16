@@ -177,7 +177,7 @@ describe("DPDP erasure Stream principal leg", () => {
 
     await expect(
       eraseStreamPrincipalFootprint("u-erased-1"),
-    ).resolves.toBeUndefined();
+    ).resolves.toBeNull();
   });
 
   describe("the other person's access to the one-to-one chats", () => {

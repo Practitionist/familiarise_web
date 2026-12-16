@@ -31,6 +31,10 @@
  *   address remains unmailable.
  *
  *   AppointmentWaitlist and WindowBackupInterest rows → deleted.
+ *   MeetingPresence.userId → an `erased:` pseudonym prefix; the intervals stay
+ *   three years for no-show and refund disputes.
+ *   ExpertReview text and its revisions' text → NULL, shown as anonymous; the
+ *   rating stays, so no expert's score moves.
  *   Referral.ipHash and userAgent of the referred user → NULL.
  *
  *   PayoutAccount holder name, bank name, last-4, IFSC, UPI id and the bank's
@@ -113,7 +117,9 @@ import {
   purgeErasedCreatorFiles,
   scrubDigitalProductsTx,
 } from "@/lib/digital-products/erasure";
+import { anonymiseOwnReviewsTx, scrubPresenceTx } from "./kept-records";
 import { scrubMailFootprintTx } from "./mail-footprint";
+import { noteNoticeAddressTx } from "./notices";
 import {
   oneToOneAppointmentOf,
   oneToOneRecordingOf,
@@ -129,6 +135,7 @@ import {
   openSelfServiceRequestTx,
 } from "./request-completion";
 import { LATE_WRITE_WINDOW_MS, storedFilesConfirmableAt } from "./storage-hold";
+import { issuedDeletionOutcome } from "./stream-deletion";
 import { retireReferralCodeTx, scrubTaxIdentityTx } from "./tax-and-referral";
 import { recordVendorStep, type VendorStepOutcome } from "./vendor-step";
 import {
@@ -498,9 +505,10 @@ export function principalStreamPlanId(userId: string): string {
   return `${STREAM_PRINCIPAL_PLAN_ID_PREFIX}${userId}`;
 }
 
+/** Revokes, freezes and asks Stream to delete the user; returns the delete task Stream runs, null when none. */
 export async function eraseStreamPrincipalFootprint(
   userId: string,
-): Promise<void> {
+): Promise<string | null> {
   const { getStreamChatClient, isExpectedStreamError, isStreamConfigured } =
     await import("@/lib/stream-client");
   if (!isStreamConfigured()) {
@@ -521,9 +529,14 @@ export async function eraseStreamPrincipalFootprint(
   await freezeOneToOneChats(userId);
 
   try {
-    await chat.deleteUsers([userId], { user: "hard", messages: "hard" });
+    const { task_id } = await chat.deleteUsers([userId], {
+      user: "hard",
+      messages: "hard",
+    });
+    return task_id ?? null;
   } catch (err) {
     if (!isExpectedStreamError(err)) throw err;
+    return null;
   }
 }
 
@@ -861,10 +874,17 @@ async function storedFilesOutcome(
   }
 }
 
+/** What the stored-file pass reads of the erased person's row. */
+type ErasedRow = {
+  image: string | null;
+  profileDisplayImage: string | null;
+  pseudonymousId: string | null;
+};
+
 async function retryErasedUserVendorCleanup(
   prisma: Db,
   userId: string,
-  images: { image: string | null; profileDisplayImage: string | null },
+  erased: ErasedRow,
 ): Promise<string[]> {
   const now = new Date();
   const vendorFailures = await offboardNotificationVendor(userId);
@@ -884,11 +904,14 @@ async function retryErasedUserVendorCleanup(
       outcomeOf(vendorFailures),
       now,
     );
-    let streamError: string | null = null;
+    let streamOutcome: VendorStepOutcome;
     try {
-      await eraseStreamPrincipalFootprint(userId);
+      const taskId = await eraseStreamPrincipalFootprint(userId);
+      streamOutcome = issuedDeletionOutcome(taskId, now);
     } catch (error_) {
-      streamError = error_ instanceof Error ? error_.message : String(error_);
+      streamOutcome = outcomeOf([
+        error_ instanceof Error ? error_.message : String(error_),
+      ]);
       vendorFailures.push(
         "stream: principal deletion not confirmed — re-run required",
       );
@@ -898,12 +921,12 @@ async function retryErasedUserVendorCleanup(
       activeRequest.id,
       "STREAM",
       userId,
-      outcomeOf(streamError === null ? [] : [streamError]),
+      streamOutcome,
       now,
     );
   }
   const filesStartedAt = new Date();
-  const fileFailures = await retryErasedUserStoredFiles(prisma, userId, images);
+  const fileFailures = await retryErasedUserStoredFiles(prisma, userId, erased);
   if (activeRequest?.id) {
     await settleVendorErasureOutbox(
       prisma,
@@ -924,21 +947,22 @@ export async function redriveErasedUserStoredFiles(
   userId: string,
 ): Promise<VendorStepOutcome> {
   const startedAt = new Date();
-  const images = await prisma.user.findUnique({
+  const erased = await prisma.user.findUnique({
     where: { id: userId },
-    select: { image: true, profileDisplayImage: true },
+    select: { image: true, profileDisplayImage: true, pseudonymousId: true },
   });
   const failures = await retryErasedUserStoredFiles(
     prisma,
     userId,
-    images ?? { image: null, profileDisplayImage: null },
+    erased ?? { image: null, profileDisplayImage: null, pseudonymousId: null },
   );
   return storedFilesOutcome(prisma, userId, failures, startedAt);
 }
 
 /**
  * Deletes an erased user's remaining stored files (recordings, session documents,
- * product files, profile files, staged uploads) and their words on bookings; the
+ * product files, profile files, staged uploads) and their words on bookings, and
+ * takes their id off presence rows a late attendance settlement wrote; the
  * failures feed the STORAGE erasure step's outcome. A file on a support case is
  * evidence: the evidence purge deletes it once the case is past retention. Safe
  * to repeat: each pass re-reads what is left, and an object already gone counts
@@ -947,9 +971,17 @@ export async function redriveErasedUserStoredFiles(
 async function retryErasedUserStoredFiles(
   prisma: Db,
   userId: string,
-  images: { image: string | null; profileDisplayImage: string | null },
+  { pseudonymousId, ...images }: ErasedRow,
 ): Promise<string[]> {
   const now = new Date();
+  const presenceFailures = await scrubPresenceTx(
+    prisma,
+    userId,
+    pseudonymousId ?? derivePseudonym(userId),
+  ).then(
+    () => [],
+    () => ["presence: call presence rows not all re-keyed — re-run required"],
+  );
   const recordingFailures = await cleanupUserRecordingsOnErasure(
     prisma,
     userId,
@@ -965,6 +997,7 @@ async function retryErasedUserStoredFiles(
   const profileFileFailures = await retryProfileFiles(prisma, userId, images);
   const uploadFailures = await retryErasedUserUploads(prisma, userId);
   return [
+    ...presenceFailures,
     ...recordingFailures,
     ...documentFailures,
     ...wordFailures,
@@ -1019,8 +1052,9 @@ async function settlePrincipalStreamErasure(
 
   const principalPlanId = principalStreamPlanId(userId);
   let principalError: string | null = null;
+  let taskId: string | null = null;
   try {
-    await eraseStreamPrincipalFootprint(userId);
+    taskId = await eraseStreamPrincipalFootprint(userId);
   } catch (error_) {
     principalError = error_ instanceof Error ? error_.message : String(error_);
   }
@@ -1037,12 +1071,15 @@ async function settlePrincipalStreamErasure(
     principalError,
     now,
   );
+  // The revocation is done once Stream accepts the delete; the STREAM step waits for its task.
   await settleVendorErasureOutbox(
     prisma,
     erasureRequestId,
     "STREAM",
     userId,
-    outcomeOf(principalError === null ? [] : [principalError]),
+    principalError === null
+      ? issuedDeletionOutcome(taskId, now)
+      : outcomeOf([principalError]),
     now,
   );
   if (principalError) {
@@ -1254,6 +1291,7 @@ export async function scrubUser(
     const vendorFailures = await retryErasedUserVendorCleanup(prisma, userId, {
       image: existing.image,
       profileDisplayImage: existing.profileDisplayImage,
+      pseudonymousId: existing.pseudonymousId,
     });
     return {
       scrubbed: false,
@@ -1438,6 +1476,8 @@ export async function scrubUser(
     });
     // Matched by the pre-erasure address, which the user update above replaces.
     await scrubMailFootprintTx(tx, { userId, email: existing.email });
+    await scrubPresenceTx(tx, userId, pseudonymousId);
+    await anonymiseOwnReviewsTx(tx, userId);
     // Users are scrubbed, not deleted, so the cascade on these never fires.
     await tx.appointmentWaitlist.deleteMany({ where: { userId } });
     await tx.windowBackupInterest.deleteMany({ where: { userId } });
@@ -1455,6 +1495,8 @@ export async function scrubUser(
       ? await openSelfServiceRequestTx(tx, userId, pseudonymousId)
       : await claimOpenRequestTx(tx, userId, requestId);
     erasureRequestId = request?.id ?? null;
+    // The account's address is scrubbed above; the completion notice goes to the one read before.
+    if (request) await noteNoticeAddressTx(tx, request.id, existing.email);
     const ownsRevocationOutbox = Boolean(
       erasureRequestId && tx.streamRevocationOutbox?.createMany,
     );

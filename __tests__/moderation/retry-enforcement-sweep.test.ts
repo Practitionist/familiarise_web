@@ -34,9 +34,8 @@ jest.mock("../../lib/observability/standing-finding", () => ({
     mockReportStandingFinding(args, report),
 }));
 
-jest.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: {
+jest.mock("../../lib/prisma", () => {
+  const db = {
     moderationAction: {
       findMany: jest.fn(async () => []),
       update: jest.fn(async () => ({})),
@@ -59,11 +58,17 @@ jest.mock("../../lib/prisma", () => ({
     },
     erasureRequest: {
       findMany: jest.fn(async () => []),
+      findUnique: jest.fn(async () => ({ noticeEmail: null })),
       updateMany: jest.fn(async () => ({ count: 1 })),
     },
     $disconnect: jest.fn(async () => undefined),
-  },
-}));
+  };
+  // A completion is one transaction on the same double.
+  const $transaction = jest.fn(async (fn: (tx: typeof db) => unknown) =>
+    fn(db),
+  );
+  return { __esModule: true, default: { ...db, $transaction } };
+});
 
 jest.mock("../../lib/cron/with-cron-lock", () => ({
   __esModule: true,
@@ -182,10 +187,15 @@ const completes = (id: string) => ({
   where: {
     id,
     status: "IN_PROGRESS",
+    noticeEmail: null,
     streamRevocationRetries: { none: { status: { in: OWED } } },
     vendorErasureRetries: { none: { status: { in: OWED } } },
   },
-  data: { status: "COMPLETED", completedAt: expect.any(Date) },
+  data: {
+    status: "COMPLETED",
+    completedAt: expect.any(Date),
+    noticeEmail: null,
+  },
 });
 
 beforeEach(() => {
