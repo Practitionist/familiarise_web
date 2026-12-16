@@ -158,6 +158,7 @@ export async function notifyRescheduleRestored(
       userIds,
       {
         ...notificationScope(appt.organizationId),
+        appointmentId: appt.id,
         appointmentType: appt.appointmentType,
         consultantName: consultantUser.name || "Consultant",
         consulteeName: consulteeUser.name || "Consultee",

@@ -74,6 +74,7 @@ export async function stageNewRequestNotices(
     tx,
     prepared.bells.map((bell) => ({
       ...bell,
+      payload: { ...bell.payload, requestId: consultationId },
       dedupeKey: `booking-request:${consultationId}`,
     })),
   );
