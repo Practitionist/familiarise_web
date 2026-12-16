@@ -8,50 +8,30 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useListParams } from "@/hooks/useListParams";
 import { replaceUrl } from "@/lib/navigation/history";
 
-import { ApprovalsTab } from "./ApprovalsTab";
 import { EarningsTab } from "./EarningsTab";
 import { OrgPayoutsTab } from "./OrgPayoutsTab";
 import { PayoutsList } from "./PayoutsList";
 
 const TAB_KEYS = ["tab"] as const;
 
-const PAYOUT_PAGE_TABS = [
-  "payouts",
-  "earnings",
-  "organisations",
-  "approvals",
-] as const;
+const PAYOUT_PAGE_TABS = ["payouts", "earnings", "organisations"] as const;
 type PayoutPageTab = (typeof PAYOUT_PAGE_TABS)[number];
 
 const TAB_LABEL: Record<PayoutPageTab, string> = {
   payouts: "Payouts",
   earnings: "Earnings",
   organisations: "Organisations",
-  approvals: "Approvals",
 };
 
 /**
  * The tabs a viewer is shown. Earnings and Organisations are their hold,
- * release and approve actions, so they follow `payouts.manage`; Approvals
- * shows only while it has a use for this viewer.
+ * release and approve actions, so they follow `payouts.manage`.
  */
-function payoutPageTabs(args: {
-  canManagePayouts: boolean;
-  showApprovals: boolean;
-}): PayoutPageTab[] {
-  const shown: Record<PayoutPageTab, boolean> = {
-    payouts: true,
-    earnings: args.canManagePayouts,
-    organisations: args.canManagePayouts,
-    approvals: args.showApprovals,
-  };
-  return PAYOUT_PAGE_TABS.filter((tab) => shown[tab]);
+function payoutPageTabs(canManagePayouts: boolean): PayoutPageTab[] {
+  return canManagePayouts ? [...PAYOUT_PAGE_TABS] : ["payouts"];
 }
 
-function TabBody({
-  tab,
-  viewerId,
-}: Readonly<{ tab: PayoutPageTab; viewerId: string }>) {
+function TabBody({ tab }: Readonly<{ tab: PayoutPageTab }>) {
   switch (tab) {
     case "payouts":
       return <PayoutsList />;
@@ -59,31 +39,18 @@ function TabBody({
       return <EarningsTab />;
     case "organisations":
       return <OrgPayoutsTab />;
-    case "approvals":
-      return <ApprovalsTab viewerId={viewerId} />;
   }
 }
 
 /**
  * Payouts: expert payouts, and for a viewer who may act on them the earnings
- * behind them, organisation payouts and second approvals, one tab each in the
- * URL (`?tab=`).
+ * behind them and organisation payouts, one tab each in the URL (`?tab=`).
  */
-export function PayoutsPage({
-  viewerId,
-  showApprovals,
-}: Readonly<{
-  viewerId: string;
-  /** Whether Approvals has a use for this viewer, read by the server page. */
-  showApprovals: boolean;
-}>) {
+export function PayoutsPage() {
   const pathname = usePathname();
   const { can } = useBackofficeCapability();
   const { filters } = useListParams({ filterKeys: TAB_KEYS });
-  const tabs = payoutPageTabs({
-    canManagePayouts: can("payouts.manage"),
-    showApprovals,
-  });
+  const tabs = payoutPageTabs(can("payouts.manage"));
   // A tab the viewer is not shown opens the Payouts tab.
   const tab = tabs.find((key) => key === filters.tab) ?? "payouts";
 
@@ -112,7 +79,7 @@ export function PayoutsPage({
           ))}
         </TabsList>
         <TabsContent value={tab} className="space-y-4">
-          <TabBody tab={tab} viewerId={viewerId} />
+          <TabBody tab={tab} />
         </TabsContent>
       </Tabs>
     </div>

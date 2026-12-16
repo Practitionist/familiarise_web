@@ -14,10 +14,9 @@ import {
 import { canCorrespondOnCase } from "./case-access";
 import { lockStaffRefunds } from "./money-policy";
 import {
-  assertIndependentReviewer,
+  assertCaseRefundReviewable,
   CaseActionError,
   performCaseAction,
-  priceCaseRefundReview,
 } from "./case-actions";
 
 const Params = z.object({ caseId: z.string().min(1).max(64) });
@@ -47,9 +46,8 @@ const ReviewOutcome = z.object({
 });
 
 /**
- * Case refunds share the admin money doors' approval, audit and budget. STAFF
- * execute within the bounded limits; above them the door asks for an ADMIN,
- * and above ₹25,000 per payment for a second one.
+ * Case refunds share the admin money doors' step-up, audit and budget. STAFF
+ * execute within the bounded limits; above them the door asks for an ADMIN.
  */
 export const reviewSupportRefundDoor = withOpsAction(
   "supportRefunds.executeBounded",
@@ -107,39 +105,28 @@ export const reviewSupportRefundDoor = withOpsAction(
   },
   {
     stepUp: true,
-    secondApprover: {
-      route: "/api/support/cases/[caseId]/actions",
-      target: ({ body }) => ({
-        kind: "SupportFinancialRecommendation",
-        id: body.recommendationId,
-      }),
-      amountPaise: (body, { actor, params }) => {
-        if (!hasRefundablePreview(body))
-          throw new OpsRefusal(
-            "INVALID_BODY",
-            REFUNDABLE_PREVIEW_REQUIRED,
-            400,
-          );
-        const { caseId } = Params.parse(params);
-        return prisma
-          .$transaction(async (tx) => {
-            const supportCase = await tx.supportCase.findFirst({
-              where: { id: caseId, deletedAt: null },
-            });
-            const reviewer = {
-              userId: actor.userId,
-              role: UserRoleEnum.parse(actor.role),
-            };
-            if (
-              !supportCase ||
-              !(await canCorrespondOnCase(supportCase, reviewer, tx))
-            )
-              throw new OpsRefusal("NOT_FOUND", "Support case not found.", 404);
-            await assertIndependentReviewer(tx, supportCase, actor.userId);
-            return priceCaseRefundReview(tx, caseId, reviewer, body);
-          })
-          .catch(rethrowCaseRefusal);
-      },
+    // A review the run would refuse is refused before any audit row, budget or lock.
+    precheck: async ({ body, actor, params }) => {
+      if (!hasRefundablePreview(body))
+        throw new OpsRefusal("INVALID_BODY", REFUNDABLE_PREVIEW_REQUIRED, 400);
+      const { caseId } = Params.parse(params);
+      await prisma
+        .$transaction(async (tx) => {
+          const supportCase = await tx.supportCase.findFirst({
+            where: { id: caseId, deletedAt: null },
+          });
+          const reviewer = {
+            userId: actor.userId,
+            role: UserRoleEnum.parse(actor.role),
+          };
+          if (
+            !supportCase ||
+            !(await canCorrespondOnCase(supportCase, reviewer, tx))
+          )
+            throw new OpsRefusal("NOT_FOUND", "Support case not found.", 404);
+          await assertCaseRefundReviewable(tx, caseId, reviewer, body);
+        })
+        .catch(rethrowCaseRefusal);
     },
   },
 );

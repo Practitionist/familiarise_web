@@ -6,6 +6,10 @@
 
 import { planTypeWord } from "@/lib/labels/plan-labels";
 import { refundNoticeText } from "@/lib/notifications/refund-wording";
+import {
+  appointmentReminderEntityRef,
+  type ReminderWindowLabel,
+} from "@/lib/notifications/reminder-key";
 import { serviceMailRequiredFor } from "@/lib/notifications/required-notices";
 import UnplacedWeeksEmail from "@/emails/booking/UnplacedWeeksEmail";
 import * as React from "react";
@@ -193,8 +197,7 @@ export function stageAppointmentBookedEmail(
 
 // ── Cancelled ───────────────────────────────────────────────────────────────
 
-export interface AppointmentCancelledEmailArgs {
-  appointmentId: string;
+interface CancelledEmailFields {
   userIds: string[];
   startsAt?: Date | null;
   cancelledBy: string;
@@ -210,6 +213,29 @@ export interface AppointmentCancelledEmailArgs {
   dashboardUrl: string;
 }
 
+/** A cancelled booking names its appointment; a declined request names itself, as it may hold none yet. */
+export type AppointmentCancelledEmailArgs = CancelledEmailFields &
+  (
+    | { appointmentId: string; declinedRequestId?: undefined }
+    | { declinedRequestId: string; appointmentId?: undefined }
+  );
+
+function cancelledSubject(
+  args: AppointmentCancelledEmailArgs,
+  zone: EmailRecipient["zone"],
+): string {
+  if (args.removedFrom) {
+    return `You were removed from ${args.removedFrom.planTitle}`;
+  }
+  if (args.declinedRequestId !== undefined) {
+    return "Your booking request was declined";
+  }
+  if (args.startsAt) {
+    return `Your session on ${whenText(args.startsAt, zone)} was cancelled`;
+  }
+  return "Your session was cancelled";
+}
+
 function buildCancelledEmail(args: AppointmentCancelledEmailArgs): {
   userIds: string[];
   spec: RecipientEmailSpec;
@@ -223,13 +249,11 @@ function buildCancelledEmail(args: AppointmentCancelledEmailArgs): {
       emailType: "APPOINTMENT_CANCELLED",
       category: "APPOINTMENTS",
       ...serviceSpec(args.attendeeUserIds, args.requiredFor),
-      entityRef: `appointment:${args.appointmentId}`,
-      subject: (r) =>
-        args.removedFrom
-          ? `You were removed from ${args.removedFrom.planTitle}`
-          : args.startsAt
-            ? `Your session on ${whenText(args.startsAt, r.zone)} was cancelled`
-            : "Your session was cancelled",
+      entityRef:
+        args.declinedRequestId === undefined
+          ? `appointment:${args.appointmentId}`
+          : `request:${args.declinedRequestId}`,
+      subject: (r) => cancelledSubject(args, r.zone),
       render: (r) =>
         React.createElement(AppointmentCancelledEmail, {
           recipientName: greet(r),
@@ -240,6 +264,7 @@ function buildCancelledEmail(args: AppointmentCancelledEmailArgs): {
           reason: args.reason ?? undefined,
           refundText: showRefund(r) ? args.refundText : undefined,
           removedFrom: args.removedFrom,
+          declined: args.declinedRequestId !== undefined,
           dashboardUrl: absolute(args.dashboardUrl),
           unsubscribeUrl: r.unsubscribeUrl,
         }),
@@ -252,6 +277,9 @@ export const sendAppointmentCancelledEmail =
 
 export const stageAppointmentCancelledEmail =
   defineLifecycleStager<AppointmentCancelledEmailArgs>(buildCancelledEmail);
+
+export const prepareAppointmentCancelledEmail =
+  defineLifecyclePreparer<AppointmentCancelledEmailArgs>(buildCancelledEmail);
 
 // ── Rescheduled ─────────────────────────────────────────────────────────────
 
@@ -350,32 +378,12 @@ export const stageAppointmentRescheduledEmail =
 
 // ── Reminder ────────────────────────────────────────────────────────────────
 
-export type ReminderWindowLabel = "24h" | "1h" | "15m";
-
 /**
- * The `EmailOutbox.emailType` the reminder twin stages under, and
- * the `entityRef` builder beside it. The reminder sweep reads BOTH back to
- * decide which slots still owe a notice, so a literal duplicated at the reader
- * would drift from the writer and silently turn the reader's guard into a
- * no-op. Same shape as SUBSCRIPTION_UNSCHEDULED_NUDGE_EMAIL_TYPE below.
+ * The `EmailOutbox.emailType` the reminder twin stages under. The reminder
+ * sweep reads it back with the ref from `lib/notifications/reminder-key.ts`
+ * to decide which sessions still owe a notice.
  */
 export const APPOINTMENT_REMINDER_EMAIL_TYPE = "APPOINTMENT_REMINDER";
-
-/** The `EmailOutbox.entityRef` for one occurrence+window's reminder email. */
-export function appointmentReminderEntityRef(
-  occurrenceId: string,
-  windowLabel: ReminderWindowLabel,
-): string {
-  return `occurrence:${occurrenceId}:${windowLabel}`;
-}
-
-/** Legacy appointment-scoped reminder entityRef retained for single-slot transition checks. */
-export function legacyAppointmentReminderEntityRef(
-  appointmentId: string,
-  windowLabel: ReminderWindowLabel,
-): string {
-  return `appointment:${appointmentId}:${windowLabel}`;
-}
 
 const WINDOW_WORDS: Record<ReminderWindowLabel, string> = {
   "24h": "tomorrow",
@@ -385,7 +393,7 @@ const WINDOW_WORDS: Record<ReminderWindowLabel, string> = {
 
 export interface AppointmentReminderEmailArgs {
   appointmentId: string;
-  occurrenceId?: string;
+  occurrenceId: string;
   userIds: string[];
   collaboratorUserIds?: string[];
   windowLabel: ReminderWindowLabel;
@@ -417,12 +425,11 @@ export function reminderSpec(
     emailType: APPOINTMENT_REMINDER_EMAIL_TYPE,
     category: "APPOINTMENTS",
     ...serviceSpec(attendees),
-    entityRef: args.occurrenceId
-      ? appointmentReminderEntityRef(args.occurrenceId, args.windowLabel)
-      : legacyAppointmentReminderEntityRef(
-          args.appointmentId,
-          args.windowLabel,
-        ),
+    entityRef: appointmentReminderEntityRef(
+      args.occurrenceId,
+      args.startsAt,
+      args.windowLabel,
+    ),
     subject: () => `Reminder: your ${type} is coming up`,
     render: (r) => {
       const startsAtText = whenText(args.startsAt, r.zone);

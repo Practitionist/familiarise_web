@@ -1,7 +1,7 @@
 import { PricingReferralsPage } from "@/components/dashboard/backoffice/pricing/PricingReferralsPage";
 import { requireBackofficePage } from "@/lib/auth-guard";
 import { can } from "@/lib/backoffice/capability";
-import { countActiveAdmins } from "@/lib/backoffice/ops-proposals";
+import { countActiveAdmins } from "@/lib/backoffice/active-admins";
 import { opensPricingReferrals } from "@/lib/backoffice/pricing-referral-tabs";
 import prisma from "@/lib/prisma";
 

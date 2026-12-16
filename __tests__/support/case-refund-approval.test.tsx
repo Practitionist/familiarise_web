@@ -34,7 +34,6 @@ const recommendation: CaseResolution["recommendations"][number] = {
   voidedAt: null,
   voidedById: null,
   refund: null,
-  pendingApprovalExpiresAt: null,
 };
 const base: CaseResolution = {
   decisions: [],
@@ -115,11 +114,7 @@ function renderPanel(resolution: CaseResolution, paymentId?: string) {
   });
   render(
     <QueryClientProvider client={client}>
-      <StaffCaseResolution
-        caseId="case_1"
-        paymentId={paymentId}
-        basePath="/dashboard/admin"
-      />
+      <StaffCaseResolution caseId="case_1" paymentId={paymentId} />
     </QueryClientProvider>,
   );
   return client;
@@ -129,48 +124,6 @@ function sentBody() {
   const init = mockPost.mock.calls[0][1] as { body: string };
   return JSON.parse(init.body) as Record<string, unknown>;
 }
-
-const awaitingApproval = {
-  ...base,
-  recommendations: [
-    { ...recommendation, pendingApprovalExpiresAt: "2026-10-21T12:00:00.000Z" },
-  ],
-};
-
-it("reads the second-admin wait from the resolution, not local state", async () => {
-  const client = renderPanel(awaitingApproval);
-  const pending = await screen.findByRole("status");
-  expect(pending).toHaveTextContent("Waiting for another admin’s approval");
-  expect(
-    screen.getByRole("link", { name: "View money approvals" }),
-  ).toHaveAttribute("href", "/dashboard/admin/money/payouts?tab=approvals");
-  expect(
-    screen.queryByRole("button", { name: "Review refund" }),
-  ).not.toBeInTheDocument();
-  expect(global.fetch).not.toHaveBeenCalledWith(
-    expect.stringContaining("/ops-proposals"),
-  );
-  client.clear();
-});
-
-it("hides Review and Decline from staff while an approval is open, without the admin link", async () => {
-  const client = renderPanel({
-    ...awaitingApproval,
-    canVoidRecommendations: false,
-    refundLimitPaise: 500_000,
-  });
-  await screen.findByRole("status");
-  expect(
-    screen.queryByRole("button", { name: "Review refund" }),
-  ).not.toBeInTheDocument();
-  expect(
-    screen.queryByRole("button", { name: "Decline" }),
-  ).not.toBeInTheDocument();
-  expect(
-    screen.queryByRole("link", { name: "View money approvals" }),
-  ).not.toBeInTheDocument();
-  client.clear();
-});
 
 it("shows a chargeback block from the preview and refuses to confirm", async () => {
   preview.blockedReason = "A gateway chargeback is active";

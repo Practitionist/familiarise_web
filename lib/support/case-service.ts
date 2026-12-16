@@ -1683,39 +1683,6 @@ async function validatePatchLifecyclePreconditionsTx(
   return null;
 }
 
-async function hasConflictingAppealReviewerTx(
-  tx: Tx,
-  existing: Pick<
-    SupportCase,
-    "appealOfDecisionId" | "appealOfModerationActionId"
-  >,
-  input: Pick<PatchSupportCaseInput, "actorId" | "assignedToId">,
-): Promise<boolean> {
-  if (!existing.appealOfDecisionId && !existing.appealOfModerationActionId)
-    return false;
-  const reviewerIds = new Set(
-    [input.actorId, input.assignedToId].filter((id): id is string =>
-      Boolean(id),
-    ),
-  );
-  const decision = existing.appealOfDecisionId
-    ? await tx.supportCaseDecision.findUnique({
-        where: { id: existing.appealOfDecisionId },
-        select: { decidedById: true },
-      })
-    : null;
-  const action = existing.appealOfModerationActionId
-    ? await tx.moderationAction.findUnique({
-        where: { id: existing.appealOfModerationActionId },
-        select: { takenById: true },
-      })
-    : null;
-  return Boolean(
-    (decision?.decidedById && reviewerIds.has(decision.decidedById)) ||
-    (action?.takenById && reviewerIds.has(action.takenById)),
-  );
-}
-
 /** The mover of a lifecycle change that may release payout holds: their role and step-up freshness. */
 export interface HoldReleaseGrant {
   actorRole: string;
@@ -1850,14 +1817,6 @@ export async function executePatchLifecycleTx(
     };
   }
 
-  if (await hasConflictingAppealReviewerTx(tx, existing, input))
-    return {
-      ok: false as const,
-      status: 403 as const,
-      code: "INDEPENDENT_REVIEW_REQUIRED" as const,
-      error: "A different eligible reviewer must handle this appeal.",
-    };
-
   const preconditionFailure = await validatePatchLifecyclePreconditionsTx(
     tx,
     input,
@@ -1866,6 +1825,8 @@ export async function executePatchLifecycleTx(
   if (preconditionFailure) return preconditionFailure;
   const transitionFailure = await patchTransitionRefusalTx(tx, input, existing);
   if (transitionFailure) return transitionFailure;
+  const appealFailure = await undecidedAppealRefusalTx(tx, input, existing);
+  if (appealFailure) return appealFailure;
   const holdFailure = await holdReleaseRefusalTx(tx, input, existing, grant);
   if (holdFailure) return holdFailure;
 
@@ -1875,9 +1836,7 @@ export async function executePatchLifecycleTx(
     where: {
       id: input.caseId,
       updatedAt: new Date(input.expectedUpdatedAt),
-      ...(input.status || isLegalHoldOnlyPatch(input)
-        ? {}
-        : { status: { not: "CLOSED" } }),
+      ...lifecycleStatusGuard(input, existing.status),
     },
     data: buildLifecycleUpdateData(existing, input, noteTrimmed, now),
   });
@@ -1949,6 +1908,52 @@ export async function executePatchLifecycleTx(
     ok: true as const,
     previousStatus: existing.status,
     supportCase: refreshed,
+  };
+}
+
+/** The status a lifecycle write expects: the one it moves from, any but CLOSED for a plain edit, none for a legal-hold toggle. */
+function lifecycleStatusGuard(
+  input: PatchSupportCaseInput,
+  current: SupportCaseStatus,
+): Prisma.SupportCaseWhereInput {
+  if (input.status) return { status: current };
+  if (isLegalHoldOnlyPatch(input)) return {};
+  return { status: { not: "CLOSED" } };
+}
+
+/** Excludes an appeal still waiting for its decision; every bulk writer that resolves or closes cases filters on it. */
+export const NOT_UNDECIDED_APPEAL: Prisma.SupportCaseWhereInput = {
+  NOT: {
+    OR: [
+      { appealOfDecisionId: { not: null } },
+      { appealOfModerationActionId: { not: null } },
+    ],
+    decisions: { none: {} },
+  },
+};
+
+/** An appeal leaves review only with its decision, which resolves it in the decision's own transaction. */
+async function undecidedAppealRefusalTx(
+  tx: Tx,
+  input: PatchSupportCaseInput,
+  existing: Pick<
+    SupportCase,
+    "id" | "status" | "appealOfDecisionId" | "appealOfModerationActionId"
+  >,
+) {
+  if (
+    (input.status !== "RESOLVED" && input.status !== "CLOSED") ||
+    input.status === existing.status ||
+    (!existing.appealOfDecisionId && !existing.appealOfModerationActionId) ||
+    (await latestCaseDecisionTx(tx, existing.id))
+  )
+    return null;
+  return {
+    ok: false as const,
+    status: 409 as const,
+    code: "APPEAL_DECISION_REQUIRED" as const,
+    error:
+      "An appeal ends with its decision. Record the decision, which resolves the appeal.",
   };
 }
 

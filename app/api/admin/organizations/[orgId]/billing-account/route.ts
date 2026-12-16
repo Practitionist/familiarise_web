@@ -11,7 +11,6 @@
 import { z } from "zod";
 
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
-import { creditLimitRaisePaise } from "@/lib/backoffice/ops-proposal-amounts";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { assertWalletFundingSwitchable } from "@/lib/api/organizations/wallet";
 import { recordBillingAccountUpdate } from "@/lib/enterprise/billing-account-audit";
@@ -117,13 +116,5 @@ export const PATCH = withOpsAction(
   },
   {
     stepUp: true,
-    // A proposal held under the old key replays its limit; null (unlimited) and absence carry over.
-    renamedBodyKeys: { creditLimit: "creditLimitPaise" },
-    secondApprover: {
-      route: "/api/admin/organizations/[orgId]/billing-account",
-      target: ({ params }) => ({ kind: "Organization", id: params.orgId }),
-      amountPaise: (body, { params }) =>
-        creditLimitRaisePaise(params.orgId, body),
-    },
   },
 );
