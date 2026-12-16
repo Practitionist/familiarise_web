@@ -60,6 +60,7 @@ import {
   type CheckoutPaymentError,
 } from "../utils";
 import { CheckoutTotals } from "./CheckoutTotals";
+import { PlanIncludes } from "./PlanIncludes";
 import {
   DiscountCodeField,
   isDiscountRefusal,
@@ -842,20 +843,7 @@ export function PlanCheckoutShell({
                 <div>{adapter.feeLabel}</div>
                 <div>{formatInr(adapter.basePricePaise)}</div>
               </div>
-              {adapter.includes.length > 0 && (
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center">
-                    <span className="font-semibold">Includes</span>
-                  </div>
-                  <div className="font-semibold">
-                    <ul className="list-disc">
-                      {adapter.includes.map((line) => (
-                        <li key={line}>{line}</li>
-                      ))}
-                    </ul>
-                  </div>
-                </div>
-              )}
+              <PlanIncludes lines={adapter.includes} />
             </div>
             <Separator className="bg-border" />
             <div className="grid gap-2">

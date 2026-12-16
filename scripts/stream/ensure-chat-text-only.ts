@@ -13,8 +13,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { getStreamChatClient, isStreamConfigured } from "@/lib/stream-client";
 
 const CHANNEL_TYPES = ["messaging", "team"] as const;
-// The `-owner` / `-any-team` attachment grants and the giphy command stay: GIFs
-// are attachments, and `uploads: false` is what blocks files (those go through documents).
+// Base grants only: `intendedChatTypeGrants` decides the `-owner` ones, the giphy
+// command stays, and `uploads: false` is what blocks files (those go through documents).
 const ATTACHMENT_ACTIONS = new Set([
   "upload-file",
   "upload-attachment",

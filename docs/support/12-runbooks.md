@@ -279,7 +279,7 @@ ORDER BY "startedAt" DESC LIMIT 50;
 4. **Apply the sidecar** (the replay of `prisma/sql/*.sql` that existed then): the support constraints, indexes and triggers in [the schema reference](11-schema-and-invariants.md#sidecar-objects).
 5. **Verify the sidecar.** `npx tsx scripts/ci/check-db-sidecars.ts` with `DATABASE_URL` pointing at the target (it checks that every named sidecar object is in the live catalog), then rerun the drift check and expect no support statements.
 6. **Bucket check.** The private `support-attachments` bucket exists with the 20 MiB limit and the allowed types (`ensureSupportEvidenceBucket()` in `lib/support/case-attachments.ts` re-applies them).
-7. **Smoke on preview.** A Razorpay test-mode support refund at or below ₹5,000 as STAFF; one above ₹25,000 with a second admin; a payout hold that blocks a payout and releases at resolution; one sweep run returning 200.
+7. **Smoke on preview.** A Razorpay test-mode support refund at or below ₹5,000 as STAFF; one above ₹25,000 sent at once by an admin; a payout hold that blocks a payout and releases at resolution; one sweep run returning 200.
 8. **Stream.** Re-upsert existing operator Stream users so none keeps the old global `admin` role.
 
 Steps 7 and 8 are owner launch gates; the scorecard lives in #2293.

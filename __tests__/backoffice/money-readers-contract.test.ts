@@ -14,7 +14,6 @@ import {
   disputeListPageSchema,
   earningListPageSchema,
   orgPayoutListPageSchema,
-  proposalPageSchema,
 } from "@/lib/backoffice/money-list-schemas";
 
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
@@ -162,27 +161,6 @@ jest.mock("../../lib/prisma", () => ({
       count: async () => 0,
       findMany: mockSpy("consultantPayout", () => []),
     },
-    opsActionProposal: {
-      count: async () => 1,
-      findMany: mockSpy("opsActionProposal", () => [
-        {
-          id: "prop-1",
-          action: "refund.issue",
-          surface: "refunds.manage",
-          targetKind: "Payment",
-          targetId: "0190a000-0000-7000-8000-000000000001",
-          amountPaise: 3_000_000,
-          reason: "Host never joined",
-          status: "PROPOSED",
-          decidedAt: null,
-          decisionReason: null,
-          expiresAt: new Date("2999-01-01T00:00:00Z"),
-          createdAt: mockAt,
-          proposedBy: { id: "admin-1", name: "Olivia Brown" },
-          decidedBy: null,
-        },
-      ]),
-    },
     payment: {
       findMany: mockSpy("payment", () => [
         {
@@ -224,7 +202,6 @@ jest.mock("../../lib/prisma", () => ({
 import { GET as disputesGet } from "../../app/api/admin/disputes/route";
 import { GET as orgPayoutsGet } from "../../app/api/admin/org-payouts/route";
 import { GET as earningsGet } from "../../app/api/admin/earnings/route";
-import { listProposals } from "../../lib/backoffice/ops-proposals";
 import { resolveTargets, targetKey } from "../../lib/backoffice/target-refs";
 import { GET as tdsGet } from "../../app/api/admin/tds/route";
 import { getOperatorPayouts } from "../../lib/api/operators/payouts";
@@ -399,19 +376,6 @@ it("disputes order each page with an id tie-break", async () => {
   ]);
 });
 
-it("proposals page, and resolve their target in one read per kind", async () => {
-  const page = proposalPageSchema.parse(
-    await listProposals("PROPOSED", new Date("2026-11-17T00:00:00Z"), 2),
-  );
-  expect(mockCalls.opsActionProposal[0]).toMatchObject({ skip: 20, take: 20 });
-  // The payment target rides the one batched user read.
-  expect(mockCalls.user).toHaveLength(1);
-  expect(page.proposals[0].target).toMatchObject({
-    person: { name: "Priya Anderson" },
-    booking: { title: "Career coaching" },
-  });
-});
-
 describe("TDS consultants view", () => {
   it("pages by the largest withholding after the filing filter", async () => {
     mockViewer.role = "ADMIN";
@@ -467,14 +431,6 @@ it("a malformed body fails each list schema", () => {
   expect(earningListPageSchema.safeParse({ earnings: null }).success).toBe(
     false,
   );
-  expect(
-    proposalPageSchema.safeParse({
-      proposals: [],
-      total: -1,
-      page: 1,
-      pageSize: 20,
-    }).success,
-  ).toBe(false);
   expect(
     disputeListPageSchema.safeParse({ disputes: [{ status: "MAYBE" }] })
       .success,

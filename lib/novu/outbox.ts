@@ -22,6 +22,10 @@ import { nextRetryAt } from "@/lib/retry/backoff";
 import { captureThrottled } from "@/lib/observability/throttled-capture";
 import { getNovuClient, isNovuConfigured } from "./client";
 import { requiredNoticeOf } from "@/lib/notifications/required-notices";
+import {
+  REMINDER_SUPERSEDED,
+  reminderSuperseded,
+} from "@/lib/notifications/reminder-due";
 import { currentBellRecipients, unerasedRecipients } from "./policy";
 import { toWire } from "./templates";
 import type { NovuWorkflowId } from "./templates/types";
@@ -916,6 +920,14 @@ export async function attemptTrigger(
   // A bell past its moment is never sent, so its replay window no longer matters.
   const expired = expiredBellReason(row.workflowId, payload.data, now);
   if (expired) return deadLetter(expired, row.attempts);
+  try {
+    if (await reminderSuperseded(row.entityRef)) {
+      return deadLetter(REMINDER_SUPERSEDED, row.attempts);
+    }
+  } catch (error) {
+    return { success: false, error: asError(error), outcome: "PENDING" };
+  }
+
   const pastReplayWindow = (at: Date | null | undefined) =>
     providerWindowRefusal(at ? new Date(at) : null, now) !== null;
   if (pastReplayWindow(row.firstAttemptAt)) {

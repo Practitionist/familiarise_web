@@ -91,7 +91,6 @@ export async function createOrgCatalog() {
           pricePaise: 150000 + i * 50000,
           durationInHours: 1.5,
           maxParticipants: 100,
-          certificateProvided: i === 0,
         },
       });
       created += 1;
@@ -110,7 +109,6 @@ export async function createOrgCatalog() {
         sessionDurationInHours: 1.5,
         totalSessions: 16,
         maxParticipants: 20,
-        certificateProvided: true,
         classContents: {
           create: CLASS_CURRICULUM.map((item, index) => ({
             ...item,

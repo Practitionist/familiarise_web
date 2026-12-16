@@ -47,7 +47,6 @@ const SHARED: Array<[string, string]> = [
   ["REPORTED_PRODUCT_WHERE", "lib/backoffice/products-read.ts"],
   ["HELD_REFERRAL_WHERE", "app/api/admin/referrals/held/route.ts"],
   ["needsHumanWhere", "lib/backoffice/session-outcomes.ts"],
-  ["proposalStatusWhere", "lib/backoffice/ops-proposals.ts"],
   ["inboxViewQueueRead", "lib/support/case-read.ts"],
 ];
 

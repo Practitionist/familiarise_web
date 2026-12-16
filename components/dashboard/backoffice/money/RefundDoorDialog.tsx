@@ -15,7 +15,7 @@ import { needsTypedConfirm } from "@/lib/ui/typed-confirm";
 import type { PaymentDetail } from "@/types/payments";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { useToast } from "@/hooks/use-toast";
-import { callOpsDoor, isProposed, PROPOSED_TOAST } from "./ops-door";
+import { callOpsDoor } from "./ops-door";
 import { DownloadEvidence } from "./DownloadEvidence";
 
 export type RefundDoor = "issue" | "override" | "credits";
@@ -206,9 +206,7 @@ export function RefundDoorDialog({
         );
         const settled = settledOwedAnswer.safeParse(result);
         toast({
-          title: isProposed(result)
-            ? PROPOSED_TOAST
-            : "Done — the refund is on its way",
+          title: "Done — the refund is on its way",
           ...(settled.success && {
             description: settled.data.result.settledOwed.note,
           }),

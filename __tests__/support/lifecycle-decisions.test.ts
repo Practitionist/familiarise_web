@@ -43,6 +43,10 @@ jest.mock("../../lib/prisma", () => {
     payment: { findFirst: jest.fn() },
     moderationAction: { findUnique: jest.fn() },
     supportCaseEvent: { create: jest.fn() },
+    opsActionLog: {
+      create: jest.fn(async () => ({ id: "log-1" })),
+      findFirst: jest.fn(async () => null),
+    },
     $transaction: jest.fn(),
   };
   db.$transaction.mockImplementation((callback: (tx: typeof db) => unknown) =>
@@ -56,11 +60,16 @@ jest.mock("../../lib/prisma", () => {
 });
 
 import prisma from "../../lib/prisma";
+import { stageBell } from "../../lib/novu/stage-bell";
 import {
   executePatchLifecycleTx,
   latestCaseDecisionTx,
 } from "../../lib/support/case-service";
-import { performCaseAction } from "../../lib/support/case-actions";
+import {
+  CaseActionRequestSchema,
+  performCaseAction,
+} from "../../lib/support/case-actions";
+import { SELF_REVIEW_APPEAL_NOTICE } from "../../lib/support/case-notice";
 
 const db = jest.mocked(prisma, { shallow: false });
 const updatedAt = new Date("2026-10-20T10:00:00Z");
@@ -520,5 +529,169 @@ describe("replay fingerprint", () => {
         prompt: "Share the session notes",
       }),
     ).rejects.toMatchObject({ code: "IDEMPOTENCY_KEY_REUSED" });
+  });
+});
+
+describe("an appeal decided by the operator who made the original decision", () => {
+  const REASON = "I am the only admin; I re-read the session record in full.";
+  /** The original decision under appeal was made by `deciderId`. */
+  const appealedBy = (deciderId: string) =>
+    db.supportCaseDecision.findUnique.mockImplementation((async (args: {
+      where: { id?: string };
+    }) =>
+      args.where.id === "original-decision"
+        ? { decidedById: deciderId }
+        : null) as never);
+  const noticeStatuses = () =>
+    jest
+      .mocked(stageBell)
+      .mock.calls.map(
+        ([, input]) => (input.payload as { status: string }).status,
+      );
+  const upheld = (overrides: Record<string, unknown> = {}) =>
+    decide({ outcome: "UPHELD", ...overrides });
+
+  beforeEach(() => {
+    db.supportCase.findFirst.mockResolvedValue(appeal as never);
+  });
+
+  it("is refused without a self-review reason, recording nothing", async () => {
+    appealedBy(admin.userId);
+    await expect(
+      performCaseAction("case-1", admin, upheld()),
+    ).rejects.toMatchObject({
+      code: "SELF_REVIEW_REASON_REQUIRED",
+      status: 403,
+    });
+    expect(db.supportCaseDecision.create).not.toHaveBeenCalled();
+    expect(db.opsActionLog.create).not.toHaveBeenCalled();
+  });
+
+  it("is refused without a reason when the appeal is of their own moderation action", async () => {
+    db.supportCase.findFirst.mockResolvedValue({
+      ...incident,
+      appealOfModerationActionId: "moderation-1",
+    } as never);
+    db.moderationAction.findUnique.mockResolvedValue({
+      takenById: admin.userId,
+    } as never);
+    await expect(
+      performCaseAction("case-1", admin, upheld()),
+    ).rejects.toMatchObject({ code: "SELF_REVIEW_REASON_REQUIRED" });
+  });
+
+  it("with a reason records the decision, marks it self-review in the ops log, and tells the appellant", async () => {
+    appealedBy(admin.userId);
+    await performCaseAction(
+      "case-1",
+      admin,
+      upheld({ selfReviewReason: REASON }),
+    );
+    expect(db.supportCaseDecision.create).toHaveBeenCalledTimes(1);
+    expect(db.opsActionLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          actorUserId: admin.userId,
+          action: "support.appeal.self-review",
+          targetKind: "SupportCaseDecision",
+          targetId: "decision-new",
+          reason: REASON,
+          after: expect.objectContaining({
+            caseId: "case-1",
+            appealOfDecisionId: "original-decision",
+            outcome: "UPHELD",
+          }),
+        }),
+      }),
+    );
+    const [status] = noticeStatuses();
+    expect(status).toContain(SELF_REVIEW_APPEAL_NOTICE);
+    expect(SELF_REVIEW_APPEAL_NOTICE).toMatch(
+      /same officer who made the original decision/,
+    );
+    expect(SELF_REVIEW_APPEAL_NOTICE).toMatch(/National Consumer Helpline/);
+    expect(SELF_REVIEW_APPEAL_NOTICE).toMatch(/consumer commission/);
+    expect(SELF_REVIEW_APPEAL_NOTICE).toMatch(/Grievance Appellate Committee/);
+  });
+
+  it("a different operator decides as before: no reason, no self-review row, the plain notice", async () => {
+    appealedBy("someone-else");
+    await performCaseAction("case-1", admin, upheld());
+    expect(db.supportCaseDecision.create).toHaveBeenCalledTimes(1);
+    expect(db.opsActionLog.create).not.toHaveBeenCalled();
+    expect(noticeStatuses()).toEqual(["A decision is ready"]);
+  });
+
+  describe("a retried self-review", () => {
+    const stored = {
+      id: "decision-new",
+      caseId: "case-1",
+      decidedById: admin.userId,
+      clientActionId: "decide-1",
+      outcome: "UPHELD",
+      explanation: "We reviewed the session record.",
+      privateRationale: null,
+      supersedesDecisionId: null,
+      appealUntil: new Date(Date.now() + 3 * DAY),
+      createdAt: updatedAt,
+    };
+    beforeEach(() => {
+      db.supportCaseDecision.findUnique.mockImplementation((async (args: {
+        where: { id?: string; caseId_clientActionId?: unknown };
+      }) => {
+        if (args.where.caseId_clientActionId) return stored;
+        return args.where.id === "original-decision"
+          ? { decidedById: admin.userId }
+          : null;
+      }) as never);
+      db.opsActionLog.findFirst.mockResolvedValue({ reason: REASON } as never);
+    });
+
+    it("replays the stored decision for the same key and reason", async () => {
+      await expect(
+        performCaseAction(
+          "case-1",
+          admin,
+          upheld({ selfReviewReason: REASON }),
+        ),
+      ).resolves.toMatchObject({ id: "decision-new" });
+      expect(db.opsActionLog.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            action: "support.appeal.self-review",
+            targetKind: "SupportCaseDecision",
+            targetId: "decision-new",
+          }),
+        }),
+      );
+      expect(db.supportCaseDecision.create).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["another reason", "A different account of why I reviewed my own call."],
+      ["no reason", undefined],
+    ])("refuses the same key with %s", async (_label, selfReviewReason) => {
+      await expect(
+        performCaseAction(
+          "case-1",
+          admin,
+          upheld(selfReviewReason ? { selfReviewReason } : {}),
+        ),
+      ).rejects.toMatchObject({ code: "IDEMPOTENCY_KEY_REUSED", status: 409 });
+      expect(db.supportCaseDecision.create).not.toHaveBeenCalled();
+    });
+  });
+
+  it("the route's schema takes the reason only on a decision, and refuses a short one", () => {
+    const body = upheld({ selfReviewReason: `  ${REASON}  ` });
+    const parsed = CaseActionRequestSchema.safeParse(body);
+    expect(parsed.success && parsed.data).toMatchObject({
+      selfReviewReason: REASON,
+    });
+    expect(
+      CaseActionRequestSchema.safeParse(
+        upheld({ selfReviewReason: "I decided" }),
+      ).success,
+    ).toBe(false);
   });
 });

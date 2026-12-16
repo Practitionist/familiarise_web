@@ -26,7 +26,6 @@ export interface CreateWebinarPayload {
   pricePaise: number;
   durationInHours: number;
   maxParticipants: number;
-  certificateProvided?: boolean;
   recordingEnabled?: boolean;
   shareRecordingsWithAllAttendees?: boolean;
   language?: string;
@@ -51,7 +50,6 @@ export interface CreateClassPayload {
   durationInMonths: number;
   sessionsPerWeek: number;
   maxParticipants: number;
-  certificateProvided?: boolean;
   recordingEnabled?: boolean;
   emailSupport?: PlanEmailSupport;
   language?: string;

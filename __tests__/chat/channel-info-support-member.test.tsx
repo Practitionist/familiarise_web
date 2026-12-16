@@ -188,3 +188,33 @@ describe("DM with support present", () => {
     ).not.toBeInTheDocument();
   });
 });
+
+describe("Clear Chat", () => {
+  // No end-user role holds a truncate grant on `messaging` or `team`, so the control could never succeed.
+  it.each([
+    ["1:1", [{ id: "them", name: "Them" }]],
+    [
+      "group",
+      [
+        { id: "them", name: "Them" },
+        { id: "other", name: "Other" },
+      ],
+    ],
+  ])(
+    "is not offered to the creator of an unmanaged %s conversation",
+    (_label, others) => {
+      viewerId = "me";
+      const channel = fakeChannel(
+        "messaging",
+        "legacy-me-them",
+        [{ id: "me", name: "Me" }, ...others],
+        "me",
+      );
+      render(<ChannelInfoAndManageDialog channel={channel} />);
+      openDialog();
+      expect(
+        screen.queryByRole("button", { name: /Clear Chat/ }),
+      ).not.toBeInTheDocument();
+    },
+  );
+});

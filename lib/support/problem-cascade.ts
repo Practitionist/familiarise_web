@@ -21,6 +21,7 @@ import { endCaseChatAccessTx } from "./chat-access-end";
 import { caseKeyOf } from "./case-key";
 import {
   moneyDoorsRefusal,
+  NOT_UNDECIDED_APPEAL,
   openRecommendationTx,
   recordLifecycleHoldReleaseTx,
   stageCaseResolutionCsatPromptTx,
@@ -182,6 +183,7 @@ async function resolveIncidentTx(
       pausedSeconds: inc.pausedSeconds,
       problemCaseId: inc.problemCaseId,
       problemCase: { status: "RESOLVED", deletedAt: null },
+      ...NOT_UNDECIDED_APPEAL,
     },
     data: {
       status: "RESOLVED",
@@ -252,12 +254,13 @@ async function resolveIncidentTx(
   return true;
 }
 
-/** Open incidents whose problem is RESOLVED; shared with the SLA sweep's idle probe. */
+/** Open incidents whose problem is RESOLVED, except an appeal awaiting its decision, which stays open and linked; shared with the SLA sweep's idle probe. */
 export const CASCADE_INCIDENT_WHERE: Prisma.SupportCaseWhereInput = {
   caseKind: "INCIDENT",
   status: { notIn: ["RESOLVED", "CLOSED"] },
   deletedAt: null,
   problemCase: { status: "RESOLVED", deletedAt: null },
+  ...NOT_UNDECIDED_APPEAL,
 };
 
 /**

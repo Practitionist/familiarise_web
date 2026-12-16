@@ -76,8 +76,7 @@ jest.mock("../../lib/support/case-actions", () => {
   };
   return {
     CaseActionError,
-    assertIndependentReviewer: async () => undefined,
-    priceCaseRefundReview: async () => 100_000,
+    assertCaseRefundReviewable: async () => undefined,
     performCaseAction: (...args: unknown[]) => mockPerformCaseAction(...args),
     performCaseActionTx: (...args: unknown[]) =>
       mockPerformCaseActionTx(...args),

@@ -17,10 +17,7 @@ import {
   isWalletFrozen,
   unfreezeWalletSpend,
 } from "@/lib/payments/wallet-freeze";
-import {
-  grantedWalletCreditPaise,
-  refundRemainingWalletBalance,
-} from "@/lib/payments/operations/wallet-refund";
+import { refundRemainingWalletBalance } from "@/lib/payments/operations/wallet-refund";
 import { walletDriftFindings } from "@/scripts/reconcile/reconcile-ledgers";
 
 export const POST = withOpsAction(
@@ -100,25 +97,5 @@ export const POST = withOpsAction(
   },
   {
     stepUp: true,
-    secondApprover: {
-      route: "/api/admin/billing-accounts/[billingAccountId]/refund-remaining",
-      target: ({ params }) => ({
-        kind: "BillingAccount",
-        id: params.billingAccountId,
-      }),
-      // What the run would return: the cached balance less operator-granted credit.
-      amountPaise: async (_body, { params }) => {
-        const account = await prisma.billingAccount.findUnique({
-          where: { id: params.billingAccountId },
-          select: { walletBalancePaise: true, ownerOrgId: true },
-        });
-        if (!account) return 0;
-        const granted = await grantedWalletCreditPaise(
-          prisma,
-          account.ownerOrgId,
-        );
-        return Math.max(0, (account.walletBalancePaise ?? 0) - granted);
-      },
-    },
   },
 );

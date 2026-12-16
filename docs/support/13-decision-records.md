@@ -4,7 +4,7 @@ type: explanation
 band: domain
 audience: sde2
 status: live
-last-reviewed: 2026-11-24
+last-reviewed: 2026-12-15
 ---
 
 # Support decision records
@@ -29,12 +29,12 @@ These are short records of the owner decisions that shaped the support system: t
 - **Planned (P2).** A `CaseAction` registry and `SupportRemedy` rows with an execution intent.
 - **See** [money remedies](05-money-remedies.md).
 
-## SD-3: Staff execute bounded refunds; admins and a second admin above the bounds
+## SD-3: Staff execute bounded refunds; one admin above the bounds
 
 - **Status:** Accepted, implemented.
 - **Context.** Admin-only execution made every small goodwill refund a queue for admins, while the ₹25,000 second-admin rule could be split across recommendations and the author could approve their own.
-- **Decision.** STAFF may send up to ₹5,000 per payment, counted across every live refund and approved remedy on it, and up to ₹50,000 in any rolling 24 hours, summed from their own ops-log rows and serialized by a per-staff lock. ADMIN goes above that. Above ₹25,000 per payment, priced cumulatively, a second admin approves when two or more admins exist. The author of a recommendation cannot approve it. Platform cancels by staff count toward the same caps.
-- **Consequences.** Most refunds need no admin. The caps are app-enforced; a gateway door whose ops-log write fails after money moved is reported to Sentry but not counted. The platform cancel door has no second approver. Since 2026-11-12 a credit restoration counts at its credit value and the refund door keeps the staff lock on an unknown outcome; see [the money doors decision record](../decisions/2026-11-12-bug-hunt-money-doors.md).
+- **Decision.** STAFF may send up to ₹5,000 per payment, counted across every live refund and approved remedy on it, and up to ₹50,000 in any rolling 24 hours, summed from their own ops-log rows and serialized by a per-staff lock. ADMIN goes above that, alone: no second admin approves, and an admin may approve a remedy they recommended ([one admin decides](../decisions/2026-12-15-one-admin-decides.md), 2026-12-15). Platform cancels by staff count toward the same caps.
+- **Consequences.** Most refunds need no admin. The caps are app-enforced; a gateway door whose ops-log write fails after money moved is reported to Sentry but not counted. Since 2026-11-12 a credit restoration counts at its credit value and the refund door keeps the staff lock on an unknown outcome; see [the money doors decision record](../decisions/2026-11-12-bug-hunt-money-doors.md).
 - **See** [money remedies](05-money-remedies.md#staff-caps-across-every-refund-door).
 
 ## SD-4: Payout holds use the shared `EarningsHold`, not a support table
@@ -45,11 +45,11 @@ These are short records of the owner decisions that shaped the support system: t
 - **Consequences.** Payout batching ignores held earnings with no support-specific code. Releasing a support hold never releases a chargeback hold. A hold applied after resolution is released by the 28-day auto-close, as the system.
 - **See** [money remedies](05-money-remedies.md#payout-holds).
 
-## SD-5: Decisions are terminal; corrections supersede; appeals are independent
+## SD-5: Decisions are terminal; corrections supersede; an appeal of one's own decision is a logged self-review
 
 - **Status:** Accepted, implemented (owner decision, 2026-10-22).
 - **Context.** Decided cases reopened on any reply, which bypassed the appeal; repeating DECIDE reset the seven-day appeal clock.
-- **Decision.** The first decision resolves the case and opens a seven-day appeal window. A second plain decision is refused. An admin may supersede the decision in force only before its deadline and before anyone appeals; the new row keeps the original deadline. An appeal is a separate case reviewed by someone other than the original decider. Staff cannot reopen a decided case.
+- **Decision.** The first decision resolves the case and opens a seven-day appeal window. A second plain decision is refused. An admin may supersede the decision in force only before its deadline and before anyone appeals; the new row keeps the original deadline. An appeal is a separate case. Its original decider may decide it only with a self-review reason, logged on the decision, and the appellant is told so with the outside routes ([one admin decides](../decisions/2026-12-15-one-admin-decides.md), 2026-12-15). Staff cannot reopen a decided case.
 - **Consequences.** The database guards it: decisions are immutable and a case has one original decision. After the window, the only correction is an internal note.
 - **See** [decisions](03-decisions-appeals-and-supersede.md).
 

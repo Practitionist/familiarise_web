@@ -190,7 +190,7 @@ function groupSpecs(): NavGroupSpec[] {
         moneyItem("payments"),
         moneyItem("refunds"),
         moneyItem("disputes"),
-        // Expert payouts, earnings holds, organisation payouts and second approvals, one tab each.
+        // Expert payouts, earnings holds and organisation payouts, one tab each.
         moneyItem("payouts"),
         // Learner and organisation invoices, the GST register and TDS, one tab each.
         {

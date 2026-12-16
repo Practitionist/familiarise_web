@@ -262,6 +262,10 @@ export type AppointmentCancelledPayload = AppointmentPayload & {
   seatRemoved?: boolean;
   /** A conduct removal's reason and support case, shown after the removal line. */
   removalNote?: string;
+  /** The request was declined before it was ever confirmed. */
+  declined?: boolean;
+  /** A decline's money line, from `lib/notifications/refund-wording.ts`. */
+  moneyText?: string;
 };
 
 export type AppointmentCancelledInput = AppointmentPayloadInput & {
@@ -269,6 +273,8 @@ export type AppointmentCancelledInput = AppointmentPayloadInput & {
   cancelledBy: "consultant" | "consultee" | "system";
   seatRemoved?: boolean;
   removalNote?: string;
+  declined?: boolean;
+  moneyText?: string;
 };
 
 export type RescheduleOutcomeFields =
