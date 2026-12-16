@@ -1205,32 +1205,6 @@ describe("refund intent keyed by the Refund row", () => {
   });
 });
 
-// An openable webinar whose live seats are attendee-keep and attendee-2.
-const openableWebinar = ({ where }: { where: { id: string } }) =>
-  Promise.resolve({
-    webinarPlan: {
-      organization: null,
-      expertProfile: {
-        userId: "0190a000-0000-7000-8000-000000000001",
-        deletedAt: null,
-      },
-      collaborators: [],
-    },
-    appointment: {
-      deletedAt: null,
-      organization: null,
-      occurrences: [{ endsAt: new Date(Date.now() + 86_400_000) }],
-      _count: { occurrences: 1 },
-      participants: (where.id === "0190a000-0000-7000-8000-000000000011"
-        ? [
-            "0190a000-0000-7000-8000-000000000002",
-            "0190a000-0000-7000-8000-000000000003",
-          ]
-        : []
-      ).map((userId) => ({ userId })),
-    },
-  });
-
 describe("a writer settles only the intent generation it wrote", () => {
   const writtenGenerations = () =>
     mockRevocationPrisma.streamRevocationOutbox.createMany.mock.calls.map(
