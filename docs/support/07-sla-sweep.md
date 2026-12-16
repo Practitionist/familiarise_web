@@ -62,7 +62,7 @@ Each notice has its own identity, used as the bell's dedupe key and outbox `enti
 
 ### 2. Auto-close
 
-RESOLVED cases with `resolvedAt` at least 28 days old move to CLOSED with `closedAt = now`, each through its own compare-and-set and AUTO_CLOSED event. In the same transaction, `releaseAutoClosedCaseTx()` releases permitted payout holds and ends live chat-access grants. A case with an open recommendation or closed money doors stays RESOLVED. No customer notice is sent. The closed timestamp starts the existing 180-day evidence-purge clock; polling progress does not shorten it.
+RESOLVED cases with `resolvedAt` at least 28 days old move to CLOSED with `closedAt = now`, each through its own compare-and-set and AUTO_CLOSED event. In the same transaction, `releaseAutoClosedCaseTx()` releases permitted payout holds and ends live chat-access grants. A case with an open recommendation or closed money doors stays RESOLVED, and so does an appeal with no recorded decision (`NOT_UNDECIDED_APPEAL`, in the scan and in the closing write): staff reopen and decide it. No customer notice is sent. The closed timestamp starts the existing 180-day evidence-purge clock; polling progress does not shorten it.
 
 The auto-close arm examines at most `limit * HELD_OPEN_SCAN_FACTOR` candidates and
 closes at most `limit` cases. It selects never-attempted cases first, then the
@@ -108,7 +108,7 @@ The reviewed B-tree uses default ascending nulls-last ordering, while the pollin
 
 ### 3. Problem-to-incident cascade
 
-A **problem** case (`caseKind = PROBLEM`) groups many customers' **incident** cases about one platform failure. Resolving the problem does not touch its incidents in the same transaction. This arm (`cascadeResolvedProblems()` in `lib/support/problem-cascade.ts`) then resolves up to 10 open incidents per run, oldest first, each in its own transaction.
+A **problem** case (`caseKind = PROBLEM`) groups many customers' **incident** cases about one platform failure. Resolving the problem does not touch its incidents in the same transaction. This arm (`cascadeResolvedProblems()` in `lib/support/problem-cascade.ts`) then resolves up to 10 open incidents per run, oldest first, each in its own transaction. An appeal linked to the problem that has no decision is left open and linked (`NOT_UNDECIDED_APPEAL` in `CASCADE_INCIDENT_WHERE` and in the resolving write): an appeal ends only with its decision.
 
 ```mermaid
 sequenceDiagram

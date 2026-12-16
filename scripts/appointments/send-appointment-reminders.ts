@@ -27,17 +27,27 @@ import { notificationHref } from "../../lib/novu/resolve-href";
 import { planTitleOrSessionLabel } from "../../lib/novu/humanize";
 import {
   APPOINTMENT_REMINDER_EMAIL_TYPE,
-  appointmentReminderEntityRef,
   attemptStaged,
   EMAIL_BUDGET_MS,
   reminderSpec,
   sendAppointmentReminderEmail,
-  type ReminderWindowLabel,
 } from "../../lib/email";
 import {
-  stageSpecGuarded,
+  appointmentReminderEntityRef,
+  parseReminderEntityRef,
+  reminderEntityRefBounds,
+  reminderKey,
+  type ReminderWindowLabel,
+} from "../../lib/notifications/reminder-key";
+import {
+  prepareSpecEmails,
   type StagingTx,
 } from "../../lib/email/senders/shared";
+import {
+  screenPreparedEmails,
+  stageScreenedEmails,
+} from "../../lib/email/send-to-recipients";
+import { reminderStillDue } from "../../lib/notifications/reminder-due";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 
 // Reminder windows (in milliseconds)
@@ -74,11 +84,6 @@ export interface ReminderResult {
 
 const MAX_SESSIONS_PER_WINDOW_PER_RUN = 25;
 
-/** The `EmailOutbox.entityRef` the email twin stages under. */
-function reminderEntityRef(appointmentId: string, window: ReminderWindowLabel) {
-  return appointmentReminderEntityRef(appointmentId, window);
-}
-
 const USER_BATCH_SELECT = {
   id: true,
   erasedAt: true,
@@ -112,7 +117,6 @@ interface PreparedSlotReminder {
   startsAt: Date;
   appointmentId: string;
   organizationId: string | null;
-  isMultiSession: boolean;
   appointmentType: string;
   planTitle: string;
   consultantName: string;
@@ -133,19 +137,14 @@ interface PreloadedWindowContext {
 const STAGED_LOOKBACK_MARGIN_MS = 20 * 60 * 1000;
 
 /**
- * Slot ids whose reminder for this window is already staged, so the bounded
- * cohort read skips them. A slot still in the window was staged at most one
- * window-width ago, which bounds the read by `createdAt`.
+ * Sessions whose reminder for this window and start time is already staged,
+ * so the bounded cohort read skips them. A session still in the window was
+ * staged at most one window-width ago, which bounds the read by `createdAt`.
  */
-async function stagedReminderSlotIds(
+async function stagedReminderSessions(
   window: { label: ReminderWindowLabel; minMs: number; maxMs: number },
   now: number,
-): Promise<string[]> {
-  // Split the writer's own builder output so the reader cannot drift from it.
-  const [prefix, suffix] = appointmentReminderEntityRef(
-    "|",
-    window.label,
-  ).split("|");
+): Promise<Array<{ id: string; startsAtSeconds: number }>> {
   const rows = await prisma.emailOutbox.findMany({
     where: {
       emailType: APPOINTMENT_REMINDER_EMAIL_TYPE,
@@ -154,18 +153,22 @@ async function stagedReminderSlotIds(
           now - (window.maxMs - window.minMs) - STAGED_LOOKBACK_MARGIN_MS,
         ),
       },
-      entityRef: { startsWith: prefix, endsWith: suffix },
+      entityRef: reminderEntityRefBounds(window.label),
     },
     select: { entityRef: true },
   });
-  // One row is staged per recipient, so a slot's ref repeats; the WHERE needs it once.
-  const ids = new Set<string>();
+  // One row is staged per recipient, so a session's ref repeats; the WHERE needs it once.
+  const sessions = new Map<string, { id: string; startsAtSeconds: number }>();
   for (const { entityRef } of rows) {
-    if (entityRef) {
-      ids.add(entityRef.slice(prefix.length, entityRef.length - suffix.length));
+    const parsed = entityRef && parseReminderEntityRef(entityRef, window.label);
+    if (entityRef && parsed) {
+      sessions.set(entityRef, {
+        id: parsed.occurrenceId,
+        startsAtSeconds: parsed.startsAtSeconds,
+      });
     }
   }
-  return [...ids];
+  return [...sessions.values()];
 }
 
 // Shared by the window read, the run's early return and the ticker's idle probe.
@@ -181,11 +184,22 @@ function queryUpcomingOccurrences(
   windowStart: Date,
   windowEnd: Date,
   maxPerRun: number,
-  stagedSlotIds: string[],
+  staged: Array<{ id: string; startsAtSeconds: number }>,
 ) {
   return prisma.appointmentOccurrence.findMany({
     where: {
-      ...(stagedSlotIds.length > 0 ? { id: { notIn: stagedSlotIds } } : {}),
+      // A staged session that has since moved is not skipped: its new time is owed.
+      ...(staged.length > 0
+        ? {
+            NOT: staged.map((s) => ({
+              id: s.id,
+              startsAt: {
+                gte: new Date(s.startsAtSeconds * 1000),
+                lt: new Date((s.startsAtSeconds + 1) * 1000),
+              },
+            })),
+          }
+        : {}),
       ...reminderWindowWhere(windowStart, windowEnd),
     },
     orderBy: { startsAt: "asc" },
@@ -434,7 +448,6 @@ function prepareSlotReminder(
     startsAt: slot.startsAt,
     appointmentId: apt.id,
     organizationId: apt.organizationId,
-    isMultiSession: Boolean(apt.class || apt.mentorship),
     appointmentType,
     planTitle,
     consultantName,
@@ -450,18 +463,10 @@ async function preloadWindowContext(
   upcomingOccurrences: UpcomingOccurrence[],
   preparedSlots: PreparedSlotReminder[],
   windowLabel: ReminderWindowLabel,
-  legacyReminderEntityRef: (
-    appointmentId: string,
-    label: ReminderWindowLabel,
-  ) => string,
 ): Promise<PreloadedWindowContext> {
-  const entityRefs = upcomingOccurrences.flatMap((slot) => {
-    const refs = [appointmentReminderEntityRef(slot.id, windowLabel)];
-    if (slot.appointment?.id) {
-      refs.push(legacyReminderEntityRef(slot.appointment.id, windowLabel));
-    }
-    return refs;
-  });
+  const entityRefs = upcomingOccurrences.map((slot) =>
+    appointmentReminderEntityRef(slot.id, slot.startsAt, windowLabel),
+  );
 
   const allUserIds = Array.from(
     new Set(preparedSlots.flatMap((item) => item.uniqueUserIds)),
@@ -586,7 +591,7 @@ async function sendRemindersForWindow(
     windowStart,
     windowEnd,
     maxPerRun,
-    await stagedReminderSlotIds(window, now),
+    await stagedReminderSessions(window, now),
   );
 
   console.log(
@@ -595,11 +600,6 @@ async function sendRemindersForWindow(
 
   const capped = upcomingOccurrences.length >= maxPerRun;
   if (capped) warnIfWindowCapped(window.label, maxPerRun);
-
-  const legacyReminderEntityRef = (
-    appointmentId: string,
-    windowLabel: ReminderWindowLabel,
-  ) => `appointment:${appointmentId}:${windowLabel}`;
 
   const collaboratorsByPlan = await batchLoadCollaborators(upcomingOccurrences);
   const preparedSlots = upcomingOccurrences
@@ -610,21 +610,19 @@ async function sendRemindersForWindow(
     upcomingOccurrences,
     preparedSlots,
     window.label,
-    legacyReminderEntityRef,
   );
 
   // The required job lease serializes email staging; staged rows suppress replay
   // after a completed or interrupted run, and the bell has its own unique outbox key.
   for (const item of preparedSlots) {
-    if (
-      alreadyStaged.has(reminderEntityRef(item.slotId, window.label)) ||
-      (!item.isMultiSession &&
-        alreadyStaged.has(
-          legacyReminderEntityRef(item.appointmentId, window.label),
-        ))
-    ) {
-      continue;
-    }
+    const key = reminderKey(item.slotId, item.startsAt, window.label);
+    const entityRef = appointmentReminderEntityRef(
+      item.slotId,
+      item.startsAt,
+      window.label,
+    );
+    if (alreadyStaged.has(entityRef)) continue;
+    const startsAtSeconds = Math.floor(item.startsAt.getTime() / 1000);
 
     try {
       const formattedPlanTitle = planTitleOrSessionLabel(
@@ -645,30 +643,6 @@ async function sendRemindersForWindow(
         dashboardUrl,
       };
 
-      if (bellTx) {
-        const bellResults = await notifyAppointmentReminder(
-          item.uniqueUserIds,
-          bellPayload,
-          `${item.slotId}:${window.label}`,
-          { tx: bellTx },
-        );
-        const stagedRows = new Map(
-          bellResults
-            .map((result) => result.staged)
-            .filter((row): row is NonNullable<typeof row> => Boolean(row))
-            .map((row) => [row.id, row] as const),
-        );
-        await Promise.all(
-          [...stagedRows.values()].map((row) => attemptTrigger(row)),
-        );
-      } else {
-        await notifyAppointmentReminder(
-          item.uniqueUserIds,
-          bellPayload,
-          `${item.slotId}:${window.label}`,
-        );
-      }
-
       const emailArgs = {
         appointmentId: item.appointmentId,
         occurrenceId: item.slotId,
@@ -684,18 +658,59 @@ async function sendRemindersForWindow(
         dashboardUrl,
       };
 
-      if (emailTx && reminderSpec) {
-        const staged = await stageSpecGuarded(
-          reminderSpec(emailArgs),
-          item.uniqueUserIds,
-          emailTx,
+      if (bellTx && emailTx && reminderSpec) {
+        const emails = await screenPreparedEmails(
+          await prepareSpecEmails(
+            reminderSpec(emailArgs),
+            item.uniqueUserIds,
+            emailTx,
+          ),
+        );
+        const staged = await prisma.$transaction(async (tx) => {
+          // A move or cancel that committed after the cohort read leaves this start unowed.
+          if (!(await reminderStillDue(tx, item.slotId, startsAtSeconds))) {
+            return null;
+          }
+          const bells = await notifyAppointmentReminder(
+            item.uniqueUserIds,
+            bellPayload,
+            key,
+            {
+              tx: {
+                user: bellTx.user,
+                orgMembership: tx.orgMembership,
+                notificationOutbox: tx.notificationOutbox,
+              },
+              entityRef,
+            },
+          );
+          return {
+            bells,
+            emails: await stageScreenedEmails(tx, emails, entityRef),
+          };
+        });
+        if (!staged) continue;
+        const stagedRows = new Map(
+          staged.bells
+            .map((result) => result.staged)
+            .filter((row): row is NonNullable<typeof row> => Boolean(row))
+            .map((row) => [row.id, row] as const),
+        );
+        await Promise.all(
+          [...stagedRows.values()].map((row) => attemptTrigger(row)),
         );
         await attemptStaged(
-          staged,
+          staged.emails,
           APPOINTMENT_REMINDER_EMAIL_TYPE,
           EMAIL_BUDGET_MS.JOB,
         );
       } else {
+        if (!(await reminderStillDue(prisma, item.slotId, startsAtSeconds))) {
+          continue;
+        }
+        await notifyAppointmentReminder(item.uniqueUserIds, bellPayload, key, {
+          entityRef,
+        });
         await sendAppointmentReminderEmail(emailArgs, EMAIL_BUDGET_MS.JOB);
       }
 

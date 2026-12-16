@@ -294,17 +294,11 @@ const sessionDurationField = (description: string): FieldSpec => ({
   span: 2,
 });
 
-/**
- * Recording and certification promises. Every type can record; only webinar
- * and class can issue a certificate, so the toggle is opt-in per type.
- */
-const extrasSection = (
-  withCertificate: boolean,
-  recordingFields: FieldSpec[] = [],
-): SectionSpec => ({
+/** Recording promises. No certificate is offered: none is ever issued. */
+const extrasSection = (recordingFields: FieldSpec[] = []): SectionSpec => ({
   id: "extras",
   title: "Extras",
-  description: "Recordings and certificates.",
+  description: "Recordings.",
   icon: Video,
   fields: [
     {
@@ -316,17 +310,6 @@ const extrasSection = (
       span: 3,
     },
     ...recordingFields,
-    ...(withCertificate
-      ? [
-          {
-            name: "certificateProvided",
-            kind: "switch" as const,
-            label: "Provide a certificate",
-            description: "Attendees receive a completion certificate.",
-            span: 3 as const,
-          },
-        ]
-      : []),
   ],
 });
 
@@ -385,7 +368,7 @@ export const CONSULTATION_MANIFEST: OfferingManifest = {
       fields: [priceField(3), durationHoursField(3)],
     },
     contentSection("consultation"),
-    extrasSection(false),
+    extrasSection(),
     materialsSection,
     faqSection,
   ],
@@ -410,7 +393,7 @@ export const SUBSCRIPTION_MANIFEST: OfferingManifest = {
     },
     trialSection,
     contentSection("subscription"),
-    extrasSection(false),
+    extrasSection(),
     {
       id: "roadmap",
       title: "Session roadmap",
@@ -442,7 +425,7 @@ export const WEBINAR_MANIFEST: OfferingManifest = {
       ],
     },
     contentSection("webinar"),
-    extrasSection(true, [
+    extrasSection([
       {
         name: "shareRecordingsWithAllAttendees",
         kind: "switch",
@@ -501,7 +484,7 @@ export const CLASS_MANIFEST: OfferingManifest = {
       ],
     },
     contentSection("class"),
-    extrasSection(true),
+    extrasSection(),
     {
       id: "sessions",
       title: "Sessions",

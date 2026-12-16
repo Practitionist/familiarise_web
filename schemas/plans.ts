@@ -477,7 +477,6 @@ const waitlistShape = {
 
 // Webinar specific schema
 export const WebinarPlanSchema = BaseEventPlanSchema.extend({
-  certificateProvided: z.boolean().default(false),
   ...waitlistShape,
   ...recordingShape,
   shareRecordingsWithAllAttendees: z.boolean().default(false),
@@ -514,7 +513,6 @@ export const ClassPlanSchema = BaseEventPlanSchema.extend({
       "Session duration must be in 30-minute increments",
     )
     .default(1),
-  certificateProvided: z.boolean().default(false),
   ...waitlistShape,
   ...recordingShape,
   sessionsPerWeek: sessionsPerWeekSchema,
@@ -557,13 +555,26 @@ export const SubscriptionPlanBodySchema = SubscriptionPlanSchema.omit({
   trialPrice: true,
 }).extend({ pricePaise: priceSchema, trialPricePaise: trialPriceSchema });
 
+// No certificate is ever issued, so a client cannot switch the stored flag on:
+// any sent value parses to false, and an omitted one stays omitted.
+const certificateNotOffered = z
+  .boolean()
+  .optional()
+  .transform((sent) => (sent === undefined ? undefined : false));
+
 export const WebinarPlanBodySchema = WebinarPlanSchema.omit({
   price: true,
-}).extend({ pricePaise: priceSchema });
+}).extend({
+  pricePaise: priceSchema,
+  certificateProvided: certificateNotOffered,
+});
 
 export const ClassPlanBodySchema = ClassPlanSchema.omit({
   price: true,
-}).extend({ pricePaise: priceSchema });
+}).extend({
+  pricePaise: priceSchema,
+  certificateProvided: certificateNotOffered,
+});
 
 // Add ConsultantPlans schema
 export const ConsultantPlansSchema = z.object({

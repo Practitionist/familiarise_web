@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useId, useState } from "react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
@@ -253,10 +252,6 @@ function ReviewDialog({
             counts the last 24 hours.
           </p>
         )}
-        <p className="text-xs text-muted-foreground">
-          If another admin’s approval is required, this creates an approval
-          request and the refund waits for their decision.
-        </p>
         {preview?.blockedReason && (
           <p role="alert" className="text-sm text-destructive">
             This refund can’t be sent. {preview.blockedReason}.
@@ -460,7 +455,6 @@ export function RefundPanel({
   caseId,
   paymentId,
   paymentRail,
-  basePath,
   data,
   busy,
   run,
@@ -468,7 +462,6 @@ export function RefundPanel({
   caseId: string;
   paymentId?: string;
   paymentRail?: FundingRail;
-  basePath: string;
   data: CaseResolution;
   busy: boolean;
   run: RunCaseAction;
@@ -504,7 +497,6 @@ export function RefundPanel({
     <>
       <div className="space-y-3">
         {data.recommendations.map((rec) => {
-          const awaiting = rec.decidedAt ? null : rec.pendingApprovalExpiresAt;
           const unsent = unsentRefund(rec, now);
           return (
             <div
@@ -519,27 +511,8 @@ export function RefundPanel({
                 {rec.releasesSeat ? " · Releases the seat" : ""}
                 {removesLabel(rec.sessionsRemoved)}
               </p>
-              {awaiting && (
-                <output className="block space-y-1 rounded border border-border p-2">
-                  <span className="block font-medium">
-                    Waiting for another admin’s approval
-                  </span>
-                  <span className="block text-muted-foreground">
-                    The refund has not been sent. This request expires{" "}
-                    {when(awaiting)}.
-                  </span>
-                  {data.canVoidRecommendations && (
-                    <Link
-                      className="underline"
-                      href={`${basePath}/money/payouts?tab=approvals`}
-                    >
-                      View money approvals
-                    </Link>
-                  )}
-                </output>
-              )}
               <div className="flex flex-wrap gap-2">
-                {canMoney && !rec.decidedAt && !awaiting && (
+                {canMoney && !rec.decidedAt && (
                   <Button
                     size="sm"
                     variant="outline"
@@ -569,7 +542,7 @@ export function RefundPanel({
                     Void
                   </Button>
                 )}
-                {canMoney && !rec.decidedAt && !awaiting && (
+                {canMoney && !rec.decidedAt && (
                   <ReasonAction
                     label="Decline"
                     confirmLabel="Decline recommendation"
@@ -607,9 +580,8 @@ export function RefundPanel({
         {canMoney && (
           <p className="text-xs text-muted-foreground">
             Reviewing a refund needs a reason of at least 5 characters.
-            {data.refundLimitPaise === null
-              ? " Refunds over ₹25,000 need another admin’s approval when at least two admins are active."
-              : ` You can approve up to ${inr(data.refundLimitPaise)} per payment; an admin sends anything larger.`}
+            {data.refundLimitPaise !== null &&
+              ` You can approve up to ${inr(data.refundLimitPaise)} per payment; an admin sends anything larger.`}
           </p>
         )}
       </div>

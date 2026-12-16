@@ -49,10 +49,17 @@ import {
   publicRequester,
 } from "@/lib/booking/list-selects";
 import { applyRateLimit, eventMutationLimiter } from "@/lib/rate-limit";
+import { refundRejectedRequest } from "@/lib/booking/rejection-refund";
 import {
-  refundRejectedRequest,
-  stampRejectionRefundOwed,
-} from "@/lib/booking/rejection-refund";
+  NO_DECLINE,
+  prepareDeclineNotice,
+  stageDeclineTx,
+} from "@/lib/booking/decline-notice";
+import {
+  prepareApprovedRequestNotice,
+  stageApprovedRequestNoticeTx,
+} from "@/lib/payments/checkout/booked-notice";
+import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import { platformCancelDoorRefusal } from "@/lib/booking/platform-cancel";
 import {
@@ -310,6 +317,22 @@ export async function PATCH(
     if (patchError) return patchError;
 
     // LAYER 1: Distributed lock (only for APPROVED status changes)
+    const actor = isConsultant ? "EXPERT" : "PLATFORM";
+    // Notices commit with the decision, so their reads and renders run before it opens.
+    const preparedDecline =
+      status === AppointmentStatus.REJECTED
+        ? await prepareDeclineNotice({
+            kind: "consultation",
+            requestId: consultationId,
+            actor,
+          })
+        : null;
+    const preparedApproval =
+      status === AppointmentStatus.APPROVED &&
+      agreedConsultationPricePaise(existingConsultation) === 0
+        ? await prepareApprovedRequestNotice(consultationId)
+        : null;
+
     let lock: ApprovalLock | null = null;
     if (status === AppointmentStatus.APPROVED) {
       try {
@@ -392,12 +415,12 @@ export async function PATCH(
                 consultationId,
               );
               await assertNotBeingMoved(tx, { consultationId }, "approve");
-              const hasPayment = await checkConsultationPayment(
+              const funding = await checkConsultationPayment(
                 tx,
                 consultationId,
               );
 
-              if (hasPayment) {
+              if (funding !== "UNPAID") {
                 await transitionConsultationRequest(tx, {
                   where: { id: consultationId, ...NOT_BEING_MOVED },
                   to: AppointmentStatus.APPROVED,
@@ -451,7 +474,17 @@ export async function PATCH(
                   // exact state, after which approval succeeds normally.
                   throw new PaidWithoutAppointmentError(consultation.id);
                 }
-                return { data: consultation, duplicate: false };
+                // No capture or checkout follows a free approval, so it confirms the booking.
+                const approvalNotice =
+                  funding === "FREE" && consultation.requestedBy
+                    ? await stageApprovedRequestNoticeTx(tx, {
+                        consultationId,
+                        appointmentId: consultation.appointment.id,
+                        booker: consultation.requestedBy,
+                        prepared: preparedApproval,
+                      })
+                    : null;
+                return { data: consultation, duplicate: false, approvalNotice };
               } else {
                 // No payment — record the approval now; the pay-link is minted
                 // AFTER commit (#1169 PR 2). Transition directly to
@@ -542,15 +575,16 @@ export async function PATCH(
                     session.user.id,
                   )
                 : null;
-            // The refund a paid rejection owes commits with the rejection.
-            const rejectionPlan =
+            // The refund a paid rejection owes and the buyer's notice commit with the rejection.
+            const { rejectionPlan, declineNotice } =
               status === AppointmentStatus.REJECTED
-                ? await stampRejectionRefundOwed(tx, {
+                ? await stageDeclineTx(tx, {
                     kind: "consultation",
                     requestId: consultationId,
-                    actor: isConsultant ? "EXPERT" : "PLATFORM",
+                    actor,
+                    prepared: preparedDecline,
                   })
-                : null;
+                : NO_DECLINE;
             const consultation = await tx.consultation.findUniqueOrThrow({
               where: { id: consultationId },
               include: {
@@ -577,6 +611,7 @@ export async function PATCH(
               duplicate: false,
               holdNotices,
               rejectionPlan,
+              declineNotice,
             };
           },
           {
@@ -589,6 +624,13 @@ export async function PATCH(
       await flushBackupInterestNotices(
         "holdNotices" in result ? result.holdNotices : null,
       );
+      const decisionNotice =
+        ("declineNotice" in result && result.declineNotice) ||
+        ("approvalNotice" in result && result.approvalNotice) ||
+        null;
+      if (decisionNotice) {
+        await flushNotificationsAfter(decisionNotice, "consultations.decision");
+      }
 
       // If duplicate, return early — EXCEPT an APPROVED_PENDING_PAYMENT whose
       // pay-link mint previously failed (#1169 PR 2): fall through so a
@@ -617,7 +659,7 @@ export async function PATCH(
               kind: "consultation",
               requestId: consultationId,
               initiatedByUserId: session.user.id,
-              actor: isConsultant ? "EXPERT" : "PLATFORM",
+              actor,
               plan: ("rejectionPlan" in result && result.rejectionPlan) || null,
             })
           : null;
@@ -845,7 +887,7 @@ class PaidWithoutAppointmentError extends Error {
 async function checkConsultationPayment(
   tx: Tx,
   consultationId: string,
-): Promise<boolean> {
+): Promise<"PAID" | "FREE" | "UNPAID"> {
   const consultation = await tx.consultation.findUnique({
     where: { id: consultationId },
     include: {
@@ -869,10 +911,12 @@ async function checkConsultationPayment(
     agreedConsultationPricePaise(consultation) === 0 &&
     Boolean(consultation.appointment)
   ) {
-    return true;
+    return "FREE";
   }
 
-  return (consultation?.appointment?.payments?.length ?? 0) > 0;
+  return (consultation?.appointment?.payments?.length ?? 0) > 0
+    ? "PAID"
+    : "UNPAID";
 }
 
 // (removed) createAppointmentForConsultation — #1169 PR 2 / CORE-3.

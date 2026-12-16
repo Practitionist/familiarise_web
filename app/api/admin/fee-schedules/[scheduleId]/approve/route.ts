@@ -5,7 +5,7 @@
  */
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal";
-import { countActiveAdmins } from "@/lib/backoffice/ops-proposals";
+import { countActiveAdmins } from "@/lib/backoffice/active-admins";
 import {
   feeScheduleApprovalRefusal,
   SELF_APPROVAL_WAIT_MS,

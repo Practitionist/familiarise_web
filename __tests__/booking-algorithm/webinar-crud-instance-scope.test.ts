@@ -3,8 +3,9 @@
  */
 
 /**
- * A PATCH's webinarId must name an instance of the plan being edited, and an
- * organisation's plan is edited only by an ACTIVE EXPERT member of it.
+ * A PATCH's webinarId must name an instance of the plan being edited, an
+ * organisation's plan is edited only by an ACTIVE EXPERT member of it, and a
+ * sent certificateProvided is stored as false because no certificate is issued.
  */
 
 const mockTx = {
@@ -211,6 +212,30 @@ describe("webinar PATCH moves status only along the publish edge", () => {
   });
 });
 
+describe("webinar PATCH never stores a certificate as offered", () => {
+  beforeEach(() => {
+    base.webinar.findFirst.mockResolvedValue(WEBINAR);
+  });
+
+  it("stores false when PATCH is sent true", async () => {
+    const response = await PATCH(
+      request({ id: "plan-1", webinarId: "web-1", certificateProvided: true }),
+    );
+    expect(response.status).toBe(200);
+    const data = mockTx.webinarPlan.update.mock.calls[0][0].data;
+    expect(data.certificateProvided).toBe(false);
+  });
+
+  it("does not write the flag when PATCH omits it", async () => {
+    const response = await PATCH(
+      request({ id: "plan-1", webinarId: "web-1", title: "Renamed" }),
+    );
+    expect(response.status).toBe(200);
+    const data = mockTx.webinarPlan.update.mock.calls[0][0].data;
+    expect("certificateProvided" in data).toBe(false);
+  });
+});
+
 describe("webinar PATCH on an organisation's plan", () => {
   const member = (status: string) => ({
     organizationId: "org-1",
@@ -246,6 +271,16 @@ describe("webinar PATCH on an organisation's plan", () => {
     memberships.push(member("ACTIVE"));
     const response = await PATCH(request({ id: "plan-1", title: "Renamed" }));
     expect(response.status).toBe(200);
+  });
+
+  it("stores a sent certificate flag as false for an active expert member", async () => {
+    memberships.push(member("ACTIVE"));
+    const response = await PATCH(
+      request({ id: "plan-1", webinarId: "web-1", certificateProvided: true }),
+    );
+    expect(response.status).toBe(200);
+    const data = mockTx.webinarPlan.update.mock.calls[0][0].data;
+    expect(data.certificateProvided).toBe(false);
   });
 
   it("leaves a personal plan to its expert with no membership read", async () => {

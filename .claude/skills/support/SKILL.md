@@ -23,7 +23,7 @@ Terse rules for agents. The human explanation is in `docs/support/` (start at `d
 - Conduct removals: a `CONDUCT_REMOVAL` case is decided `UPHELD` or `OVERTURNED` like an appeal. An overturn is refused (`REFUND_FIRST`) until the seat's unrefunded balance is sent through `RECOMMEND_REFUND` and the bounded `REVIEW_REFUND` (an admin approves above the staff limits); it then writes the unblock intent (`conductRemovalDecidedTx`) and `settleDecidedRemoval` drives it. The 72-hour lapse, also owed after a late decision, stamps a marker keyed `conduct-removal:<caseId>` for the sessions the seat was not delivered, measured at the removal (`releasedSeatRefundPaise`; a session under way then is not delivered), and writes no unblock: the block stays until support overturns. An upheld removal refunds nothing automatically. Record: `docs/decisions/2026-11-15-conduct-removal.md`.
 - Privacy: `lib/support/privacy-export.ts`, `lib/support/erasure.ts`.
 - Chat access: `lib/support/chat-access.ts`, `lib/support/chat-doors.ts`, `lib/support/chat-access-end.ts`, `lib/support/chat-sweep.ts`, `lib/support/chat-transcript.ts`, `lib/stream/support-intervention.ts`.
-- Sidecar: `prisma/sql/check-constraints.sql` (search `support_`, `earnings_hold_`, `ops_action_proposal_one_open_key`).
+- Sidecar: `prisma/sql/check-constraints.sql` (search `support_`, `earnings_hold_`).
 
 ## Do
 
@@ -31,6 +31,8 @@ Terse rules for agents. The human explanation is in `docs/support/` (start at `d
 - Create or reuse cases only through `createOrReuseSupportCase()` (directly or via `createSupportTicket()` / `runSupportTurn()`). It owns dedupe, the FAM reference and intake notifications.
 - Move status only through code that calls `assertCaseTransition()` with the right actor, plus your own compare-and-set (`updateMany` with the expected prior state). PATCH status goes through `executePatchLifecycleTx()`.
 - Route every money or hold action through its door: `REVIEW_REFUND` → `reviewSupportRefundDoor`, `VOID_RECOMMENDATION` → `voidSupportRecommendationDoor`, `APPLY_HOLD`/`RELEASE_HOLD` → `applySupportHoldDoor`/`releaseSupportHoldDoor`. Non-party booking cancels go through `app/api/staff/appointments/[appointmentId]/cancel/route.ts`; the request decline routes and the trial routes refuse a non-party operator with `PLATFORM_CANCEL_DOOR_REQUIRED` (`platformCancelDoorRefusal`), and there is no staff door for a trial.
+- One admin decides: no support money door waits for a second admin or branches on the number of ADMIN rows, and an ADMIN may approve a remedy they recommended; STAFF stay within the caps and escalate above them (`docs/decisions/2026-12-15-one-admin-decides.md`).
+- An appeal's original decider (the decider of the appealed decision, or the moderator of the appealed action, `reviewsOwnDecisionTx()`) may work the appeal like anyone, and may DECIDE it only with `selfReviewReason` (`SelfReviewReasonSchema`, 20 to 2,000 characters; 403 `SELF_REVIEW_REASON_REQUIRED` otherwise). `recordSelfReviewTx()` writes the `support.appeal.self-review` ops-log row on the decision in its transaction, and the notice adds `SELF_REVIEW_APPEAL_NOTICE` (`lib/support/case-notice.ts`). A retried DECIDE replays only with the reason stored on that row. An undecided appeal never moves to RESOLVED or CLOSED: PATCH refuses (409 `APPEAL_DECISION_REQUIRED`, `undecidedAppealRefusalTx()`), and the problem cascade and the auto-close filter on `NOT_UNDECIDED_APPEAL` in their scan and their write, as must any new bulk writer; DECIDE writes the decision before its move so the move sees it. Never re-add a check that refuses the original decider an action or a status move on a decided appeal.
 - Pass `tx` to every helper inside `$transaction` (`PG_POOL_MAX=1`, AGENTS.md §2.1). `evidenceRecipientsByAppointment()` and friends take a db argument for this reason.
 - Stage notifications inside the business transaction with `stageBell()` / `deliver()` and a stable `entityRef`; flush with `flushNotificationsAfter()`.
 - Give every action a `clientActionId` and every turn a `clientTurnId`; replays must compare stored columns (`replayCaseActionTx()`), never trust the key alone.
@@ -79,7 +81,7 @@ The code still has the rules described above until these land; don't build again
 - Auto-cases only for customer-impacting events that need a human: half a class missed, a refund still failing after 72 h, a disputed plan-end choice. Internal signals stay on the ops list (#2563).
 - A no-money make-up remedy from a case ("add N sessions" / "add up to 4 weeks"), logged and visible to both sides (#2563, #2561).
 - A half-missed class holds only that class's unpaid host earnings (`SUPPORT_CASE` hold) until the case closes (#2563).
-- Lean team (#2572): second-admin proposals, `assertNotOwnRemedy` and the payout maker-checker go; STAFF caps become ₹5,000 per payment and ₹30,000 per rolling 24 h. Multi-admin design: #2573.
+- Lean team (#2572): the payout maker-checker goes; STAFF caps become ₹5,000 per payment and ₹30,000 per rolling 24 h. Multi-admin design: #2573.
 
 ## Gotchas
 
@@ -97,7 +99,6 @@ The code still has the rules described above until these land; don't build again
 - The hold and void doors run at default isolation inside `withOpsAction`; `performCaseAction()` (decisions, evidence, recommendations, review) runs Serializable with `withSerializableRetry()`.
 - `applyHoldTx()` has no case-status check; a hold applied after resolution is released by the auto-close.
 - `support-sla-sweep` is not in `/api/admin/system-jobs/run`; re-run via `POST /api/cleanup/support-sla-sweep` with `CRON_SECRET`.
-- The platform cancel door has no `secondApprover`; support refunds do.
 - `familiarise-support` is a Stream-only user (no `User` row); keep it in `getExcludedUserIds()` in `scripts/stream/stream-sync.ts`.
 - `releasesSeat` only marks the funded participant `REFUNDED` (no session, recording or document access; group seats resell). It never cancels the booking; that is the platform cancel door. The credits rail always releases the seat, so a credit-funded recommendation must set `releasesSeat` (400 `SEAT_RELEASE_REQUIRED` otherwise). A recommendation is refused on the same blockers as its preview (`supportRefundBlocker`: door refusal, then a live chargeback).
 - Customer copy must never promise that a reply reopens a case.

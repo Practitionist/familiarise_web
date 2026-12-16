@@ -8,12 +8,7 @@ import { useToast } from "@/hooks/use-toast";
 import type { ParkedCaptureRefundAction } from "@/lib/backoffice/needs-attention";
 import { capturedAmountText } from "@/lib/payments/captured-amount";
 import { ReasonDialog } from "./money/ReasonDialog";
-import {
-  callOpsDoor,
-  isProposed,
-  OpsDoorError,
-  PROPOSED_TOAST,
-} from "./money/ops-door";
+import { callOpsDoor, OpsDoorError } from "./money/ops-door";
 
 export const PARKED_CAPTURE_REFUND_URL = "/api/admin/refunds/parked-capture";
 
@@ -29,7 +24,6 @@ const refundAnswer = z.object({
 
 /** The toast after the door answers, naming what the server asked the gateway for. */
 export function refundSentToast(data: Record<string, unknown>): string {
-  if (isProposed(data)) return PROPOSED_TOAST;
   const result = refundAnswer.safeParse(data).data?.result;
   if (result?.amountMinor !== undefined && result.currency) {
     return `Refund of ${capturedAmountText(result.amountMinor, result.currency)} sent to the gateway`;

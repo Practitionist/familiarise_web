@@ -3618,8 +3618,8 @@ model OpsActionLog {
   @@index([actorUserId, createdAt])
 }
 
-/// A money door above the second-approval threshold, held until a different ADMIN
-/// approves it; one PROPOSED row per (action, target) via the prisma/sql sidecar.
+/// Deprecated: no code writes or reads it; every money door runs on one admin's call.
+/// Kept, with its one-open-row sidecar index, until the next schema reset drops it.
 model OpsActionProposal {
   id                     String                  @id @default(uuid(7)) @db.Uuid
   /// The door's withOpsAction action slug.
