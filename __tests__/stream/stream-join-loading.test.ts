@@ -3,7 +3,7 @@
  */
 
 /**
- * Batch D of #3215: stream and meeting request-path reads load their
+ * Stream and meeting request-path reads load their
  * relation trees in one statement. Each case runs the real reader or route
  * against a recording Prisma stub; handlers that need richer rows than the
  * stub seeds may error after the target read, so only recorded calls are
