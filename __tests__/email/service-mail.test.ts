@@ -18,21 +18,6 @@ type Row = {
   prefs: Prefs | null;
 };
 
-const DEFAULT_PREFS: Prefs = {
-  allNotifications: true,
-  emailEnabled: true,
-  inAppEnabled: true,
-  appointmentReminders: true,
-  paymentNotifications: true,
-  mentorshipAlerts: true,
-  trialNotifications: true,
-  supportUpdates: true,
-  feedbackAlerts: true,
-  orgBillingAlerts: true,
-  orgMembershipAlerts: true,
-  orgProgramAlerts: true,
-};
-
 const store = new Map<string, Row>();
 const mockUpsert = jest.fn(
   async (args: {
@@ -119,6 +104,7 @@ jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 import { NextRequest } from "next/server";
 import { signToken } from "@/lib/auth/link-signing";
 import { renderPaymentSuccessEmail, sendPaymentLinkEmail } from "@/lib/email";
+import { EMAIL_PREFERENCE_SELECT } from "@/lib/email/preferences";
 import {
   sendAppointmentReminderEmail,
   stageAppointmentCancelledEmail,
@@ -132,6 +118,11 @@ import {
 } from "@/lib/payments/webhooks/staged-emails";
 import { POST as unsubscribe } from "@/app/api/notifications/unsubscribe/route";
 import { POST as resubscribe } from "@/app/api/notifications/resubscribe/route";
+
+/** Every switch the email gate reads, on: a user who never changed anything. */
+const DEFAULT_PREFS: Prefs = Object.fromEntries(
+  Object.keys(EMAIL_PREFERENCE_SELECT).map((key) => [key, true]),
+);
 
 const LEARNER = "learner";
 const HOST = "host";
@@ -218,6 +209,20 @@ const paymentLink = (id: string) =>
     paymentId: "pay_1",
   });
 
+const refund = (id: string) =>
+  stageRefundProcessedEmail(tx, {
+    userId: id,
+    paymentId: "pay_2",
+    amountPaise: 50_000,
+    currency: "INR",
+  });
+
+/** The class's host and co-host, with every switch on unless `cohost` says otherwise. */
+function addHosts(cohost: Prefs | null = null) {
+  addUser(HOST);
+  addUser(COHOST, cohost);
+}
+
 function linkOf(id: string, ref: string): string {
   const sent = outbox.find((m) => m.to === email(id) && m.ref === ref);
   const header = sent?.headers?.["List-Unsubscribe"];
@@ -237,8 +242,7 @@ beforeEach(() => {
 
 it("a learner who one-click unsubscribes from the 1-hour reminder still gets the payment link, the confirmation and the 24-hour reminder", async () => {
   addUser(LEARNER);
-  addUser(HOST);
-  addUser(COHOST);
+  addHosts();
   await reminder("1h");
   const res = await post(linkOf(LEARNER, "occurrence:occ_1:1h"));
   expect(res.status).toBe(200);
@@ -264,8 +268,7 @@ it("a learner who one-click unsubscribes from the 1-hour reminder still gets the
 
 it("service emails to the buyer carry no unsubscribe header and no category", async () => {
   addUser(LEARNER);
-  addUser(HOST);
-  addUser(COHOST);
+  addHosts();
   await paymentLink(LEARNER);
   await booked(LEARNER);
   await reminder("24h");
@@ -276,12 +279,7 @@ it("service emails to the buyer carry no unsubscribe header and no category", as
     cancelledBy: "Priya",
     dashboardUrl: "/dashboard",
   });
-  await stageRefundProcessedEmail(tx, {
-    userId: LEARNER,
-    paymentId: "pay_2",
-    amountPaise: 50_000,
-    currency: "INR",
-  });
+  await refund(LEARNER);
   const receipt = await renderPaymentSuccessEmail({
     email: email(LEARNER),
     name: LEARNER,
@@ -317,8 +315,7 @@ it("service emails to the buyer carry no unsubscribe header and no category", as
 
 it("the 1-hour and 15-minute reminders stay optional for the attendee", async () => {
   addUser(LEARNER, { appointmentReminders: false });
-  addUser(HOST);
-  addUser(COHOST);
+  addHosts();
   await reminder("1h");
   await reminder("15m");
   await reminder("24h");
@@ -327,8 +324,7 @@ it("the 1-hour and 15-minute reminders stay optional for the attendee", async ()
 
 it("a host's and a co-host's copies of the booked notice and the 24-hour reminder keep their link and obey their category", async () => {
   addUser(LEARNER);
-  addUser(HOST);
-  addUser(COHOST, { appointmentReminders: false });
+  addHosts({ appointmentReminders: false });
   await booked(LEARNER);
   await reminder("24h");
 
@@ -359,8 +355,7 @@ it("an organisation-funded booking: the attending member always gets the confirm
 
 it("a token for one category cannot switch off another", async () => {
   addUser(LEARNER);
-  addUser(HOST);
-  addUser(COHOST);
+  addHosts();
   await reminder("1h");
   const url = new URL(linkOf(LEARNER, "occurrence:occ_1:1h"));
   url.searchParams.set("c", "PAYMENTS");
@@ -386,18 +381,12 @@ it("a link without a category, sent before this change, changes nothing", async 
 
 it("an erased user still receives nothing, service mail included", async () => {
   addUser(LEARNER, null, new Date());
-  addUser(HOST);
-  addUser(COHOST);
+  addHosts();
   await paymentLink(LEARNER);
   outbox.length = 0;
   await booked(LEARNER);
   await reminder("24h");
-  await stageRefundProcessedEmail(tx, {
-    userId: LEARNER,
-    paymentId: "pay_2",
-    amountPaise: 50_000,
-    currency: "INR",
-  });
+  await refund(LEARNER);
   expect(received(LEARNER)).toEqual([]);
 });
 
@@ -406,8 +395,7 @@ it("resubscribe restores only that category", async () => {
     appointmentReminders: false,
     paymentNotifications: false,
   });
-  addUser(HOST);
-  addUser(COHOST);
+  addHosts();
   store.get(LEARNER)!.prefs!.appointmentReminders = true;
   await reminder("1h");
   store.get(LEARNER)!.prefs!.appointmentReminders = false;
