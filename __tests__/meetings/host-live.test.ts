@@ -27,7 +27,9 @@ import { stageHostLiveBell } from "../../lib/meetings/host-live";
 import { paidParticipant } from "../../lib/booking/participants";
 
 const seats = Array.from({ length: 150 }, (_, i) => ({ userId: `seat-${i}` }));
+const ENDS_AT = new Date("2026-12-20T10:00:00Z");
 findUnique.mockResolvedValue({
+  endsAt: ENDS_AT,
   appointment: {
     id: "appt-1",
     organizationId: null,
@@ -64,6 +66,11 @@ it("rings all paid seats in attempt-sized pages on the first claim, and nothing 
     seats.map((s) => s.userId),
   );
   expect(pages[0].workflowId).toBe("session-host-live");
+  // The relay discards the bell once this session has ended.
+  expect(findUnique.mock.calls[0][0].select.endsAt).toBe(true);
+  expect(pages[0]).toMatchObject({
+    payload: { endsAtIso: ENDS_AT.toISOString() },
+  });
   expect(first).toHaveLength(2);
 
   createMany.mockResolvedValueOnce({ count: 0 });
@@ -75,6 +82,7 @@ describe("each bell carries its recipient's own scope", () => {
   const stage = async (appointment: Record<string, unknown>) => {
     createMany.mockResolvedValueOnce({ count: 1 });
     findUnique.mockResolvedValueOnce({
+      endsAt: ENDS_AT,
       appointment: {
         id: "appt-2",
         appointmentType: "WEBINAR",
