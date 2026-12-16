@@ -1,5 +1,6 @@
 /** A privacy complaint from Settings › Account is a support case of its own, on real Postgres. */
 import { Prisma } from "@prisma/client";
+import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import {
   canCorrespondOnCase,
@@ -36,10 +37,10 @@ const COMPLAINT = {
 async function fileAs(userId: string) {
   caller.id = userId;
   const res = await POST(
-    new Request("http://localhost/api/compliance/grievances", {
+    new NextRequest("http://localhost/api/compliance/grievances", {
       method: "POST",
       body: JSON.stringify(COMPLAINT),
-    }) as never,
+    }),
   );
   return { status: res.status, body: await res.json() };
 }

@@ -155,6 +155,8 @@ The privacy complaint form in Settings › Account (`GrievanceSection` in `compo
 - **The notices.** `stageSupportCaseIntakeTx()` stages, on the same transaction, the staff bell (`SUPPORT_TICKET_CREATED` to every non-banned STAFF and ADMIN user) and the filer's receipt (the "Request received" bell and the `SUPPORT_TICKET_RECEIVED` email with the reference), all with the entity reference `case-created:<caseId>`; the relays send them after commit.
 - **The answer.** 201 `{ referenceNumber }`. The form shows the reference and links to the filer's support cases list (`/dashboard/go/auto/support`), where the case and its replies are followed.
 
+The generic intake cannot create either statutory category: `refineCreateSupportCaseInput()` (`lib/support/case-service.ts`) refuses `GRIEVANCE` and `PRIVACY_COMPLAINT`, so `POST /api/support/cases` answers 400 `VALIDATION_FAILED` to staff naming one, and `createOrReuseSupportCase()` throws for an internal caller. Only `createGrievanceCaseTx()` files them, with their own scope, deadline and receipt.
+
 The staff queue labels the case "Privacy complaint" and filters it by the `privacy` topic (`PRIVACY_COMPLAINT_CATEGORY` in `lib/support/case-topic.ts`). The monthly compliance report counts it among grievances (`isGrievanceCategory()` in `lib/support/deadline-policy.ts`), and the data export lists it under `supportGrievances`. It is in `ORG_SENSITIVE_PERSONAL_CATEGORIES`, so no presenter and no organisation feed ever shows it; with no organisation and no booking, only staff and the filer can read it.
 
 ## Where in code

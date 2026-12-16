@@ -15,8 +15,10 @@ export const DEADLINE_HOURS = {
 const GRIEVANCE_CATEGORIES = ["GRIEVANCE", PRIVACY_COMPLAINT_CATEGORY] as const;
 export type GrievanceCategory = (typeof GRIEVANCE_CATEGORIES)[number];
 
+const GRIEVANCE_CATEGORY_NAMES: readonly string[] = GRIEVANCE_CATEGORIES;
+
 export function isGrievanceCategory(category: string | null): boolean {
-  return GRIEVANCE_CATEGORIES.some((grievance) => grievance === category);
+  return category !== null && GRIEVANCE_CATEGORY_NAMES.includes(category);
 }
 
 /** How long after resolution the customer may say "This didn't fix it" on an undecided case. */

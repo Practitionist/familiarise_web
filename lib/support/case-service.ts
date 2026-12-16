@@ -174,6 +174,15 @@ export function refineCreateSupportCaseInput<
       message: "Either category or flowKey must be provided.",
     });
   }
+  // A statutory complaint is its own case on its deadline, so only createGrievanceCaseTx files one.
+  if (isGrievanceCategory(data.category ?? null)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["category"],
+      message:
+        "A grievance or privacy complaint is filed through its own form.",
+    });
+  }
   if (
     data.appointmentOccurrenceId !== undefined &&
     data.appointmentOccurrenceId !== null &&

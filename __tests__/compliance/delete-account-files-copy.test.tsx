@@ -69,10 +69,13 @@ it("says class and webinar recordings are kept, and the dialog names the excepti
 });
 
 it("sends a complaint the route accepts and shows its reference and where to follow it", async () => {
-  const send = jest.fn(async () => ({
-    ok: true,
-    json: async () => ({ referenceNumber: "FAM-2026-000042" }),
-  }));
+  const send = jest.fn(
+    async (_url: RequestInfo | URL, _init?: RequestInit) => ({
+      ok: true,
+      json: async () => ({ referenceNumber: "FAM-2026-000042" }),
+    }),
+  );
+  // jsdom has no Response; the form reads only `ok` and `json()`.
   globalThis.fetch = send as unknown as typeof fetch;
   render(<GrievanceSection />);
   fireEvent.change(screen.getByLabelText("Subject"), {
@@ -87,9 +90,9 @@ it("sends a complaint the route accepts and shows its reference and where to fol
   expect(
     screen.getByRole("link", { name: "your support cases" }),
   ).toHaveAttribute("href", "/dashboard/go/auto/support");
-  const [url, init] = send.mock.calls[0] as unknown as [string, RequestInit];
+  const [url, init] = send.mock.calls[0];
   expect(url).toBe("/api/compliance/grievances");
-  expect(PrivacyComplaintSchema.parse(JSON.parse(String(init.body)))).toEqual({
+  expect(PrivacyComplaintSchema.parse(JSON.parse(String(init?.body)))).toEqual({
     subject: "My data was shared",
     description: "My phone number was shown to another learner.",
   });
