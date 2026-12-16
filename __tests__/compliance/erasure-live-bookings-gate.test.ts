@@ -81,7 +81,7 @@ jest.mock("../../lib/prisma", () => {
     __esModule: true,
     default: {
       // A completion is one transaction on the same double.
-      $transaction: (fn: (tx: unknown) => unknown) => fn(db.default),
+      $transaction: (fn: (tx: unknown) => unknown): unknown => fn(db.default),
       erasureRequest: {
         findUnique: jest.fn(async () => ({
           id: "er_1",
