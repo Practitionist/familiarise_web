@@ -19,15 +19,17 @@ import { useToast } from "@/components/ui/use-toast";
 import { broadcastSendBody } from "@/lib/backoffice/people-door-bodies";
 import {
   audiencePreviewSchema,
-  broadcastResultSchema,
+  campaignQueuedSchema,
+  testSendResultSchema,
   type AudiencePreview,
 } from "@/lib/backoffice/people-list-schemas";
-import {
-  BROADCAST_AUDIENCE_LIMIT,
-  settledSendable,
-} from "@/lib/newsletter/broadcast-audience";
+import { settledSendable } from "@/lib/newsletter/broadcast-audience";
 
 import { EVERYONE, NewsletterAudience } from "./NewsletterAudience";
+import {
+  CAMPAIGNS_QUERY_KEY,
+  NewsletterCampaigns,
+} from "./NewsletterCampaigns";
 import { NewsletterPreview } from "./NewsletterPreview";
 import {
   describeAudience,
@@ -67,27 +69,41 @@ export function NewsletterCompose() {
   });
 
   const broadcast = useMutation({
-    mutationFn: ({ mode, reason }: { mode: SendMode; reason?: string }) =>
-      postBroadcast(
-        broadcastSendBody({
-          mode,
-          subject,
-          htmlBody,
-          reason,
-          audience,
-          warmupLimit,
-        }),
-        broadcastResultSchema,
-      ),
-    onSuccess: (result, { mode }) => {
-      toast({
-        title: mode === "test" ? "Test sent to you" : "Newsletter sent",
-        description: `${result.sent} sent, ${result.failed} failed, ${result.total} addressed.`,
+    mutationFn: async ({
+      mode,
+      reason,
+    }: {
+      mode: SendMode;
+      reason?: string;
+    }): Promise<{ title: string; description: string }> => {
+      const body = broadcastSendBody({
+        mode,
+        subject,
+        htmlBody,
+        reason,
+        audience,
+        warmupLimit,
       });
+      if (mode === "test") {
+        const result = await postBroadcast(body, testSendResultSchema);
+        return {
+          title: "Test sent to you",
+          description: `${result.sent} sent, ${result.failed} failed.`,
+        };
+      }
+      const result = await postBroadcast(body, campaignQueuedSchema);
+      return {
+        title: "Newsletter queued",
+        description: `${people(result.queued)} queued. The email job sends it over its next runs; progress shows under Campaigns.`,
+      };
+    },
+    onSuccess: (toastCopy, { mode }) => {
+      toast(toastCopy);
       if (mode === "test") return;
       setSubject("");
       setHtmlBody("");
       void queryClient.invalidateQueries({ queryKey: ["admin-newsletter"] });
+      void queryClient.invalidateQueries({ queryKey: CAMPAIGNS_QUERY_KEY });
     },
   });
 
@@ -95,7 +111,6 @@ export function NewsletterCompose() {
   const settled = settledSendable(counted);
   const sendable = settled ?? 0;
   const countReady = settled !== null;
-  const overLimit = sendable > BROADCAST_AUDIENCE_LIMIT;
   const warmupCount = Math.min(warmupLimit, sendable);
   const messageReady = subject.trim() !== "" && htmlBody.trim() !== "";
   const listSendOff =
@@ -136,12 +151,6 @@ export function NewsletterCompose() {
         </p>
         {countReady && counted.data && (
           <p className="text-muted-foreground">{skippedLine(counted.data)}</p>
-        )}
-        {overLimit && (
-          <p className="text-destructive">
-            This audience is above {BROADCAST_AUDIENCE_LIMIT} recipients, the
-            most one send reaches. Narrow it or use a warm-up send.
-          </p>
         )}
         {counted.isError && (
           <p className="text-destructive">
@@ -198,15 +207,9 @@ export function NewsletterCompose() {
               id="newsletter-warmup"
               type="number"
               min={1}
-              max={BROADCAST_AUDIENCE_LIMIT}
               value={warmupLimit}
               onChange={(event) =>
-                setWarmupLimit(
-                  Math.min(
-                    BROADCAST_AUDIENCE_LIMIT,
-                    Math.max(1, Number(event.target.value) || 1),
-                  ),
-                )
+                setWarmupLimit(Math.max(1, Number(event.target.value) || 1))
               }
               className="w-24"
             />
@@ -218,7 +221,7 @@ export function NewsletterCompose() {
               </Button>
             }
             title={`Send to ${people(warmupCount)}?`}
-            description={`"${subject.trim()}" goes out now to the ${people(warmupCount)} in this audience who confirmed most recently. An email cannot be recalled.`}
+            description={`"${subject.trim()}" is queued now for the ${people(warmupCount)} in this audience who confirmed most recently, and the email job sends it within minutes. A later full send of the same message skips them. An email cannot be recalled.`}
             confirmLabel="Send warm-up"
             requireReason={{ label: "Reason" }}
             onConfirm={async ({ reason }) => {
@@ -229,13 +232,13 @@ export function NewsletterCompose() {
 
         <ConfirmDialog
           trigger={
-            <Button disabled={listSendOff || overLimit}>
+            <Button disabled={listSendOff}>
               <Send className="mr-2 h-4 w-4" />
-              {broadcast.isPending ? "Sending…" : "Send newsletter"}
+              {broadcast.isPending ? "Queueing…" : "Send newsletter"}
             </Button>
           }
           title={`Send to ${people(sendable)}?`}
-          description={`"${subject.trim()}" goes out now to: ${describeAudience(audience)}. An email cannot be recalled.`}
+          description={`"${subject.trim()}" is queued now for: ${describeAudience(audience)}, and the email job sends it over its next runs. Anyone it already reached is skipped. An email cannot be recalled.`}
           confirmLabel="Send newsletter"
           requireReason={{ label: "Reason" }}
           onConfirm={async ({ reason }) => {
@@ -243,6 +246,8 @@ export function NewsletterCompose() {
           }}
         />
       </div>
+
+      <NewsletterCampaigns />
     </div>
   );
 }

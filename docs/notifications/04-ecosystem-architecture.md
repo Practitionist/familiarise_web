@@ -72,9 +72,9 @@ flowchart TB
     subgraph PIPE3["PIPELINE 3: Newsletter — LIVE (interim)"]
         direction TB
         P3_SUB["POST /api/newsletter\nUpserts a PENDING row, sends the confirm email"]
-        P3_CONFIRM["GET /api/newsletter/confirm\nHMAC-signed, 48h link\nPENDING → SUBSCRIBED + consent artifact, sends welcome"]
+        P3_CONFIRM["GET /api/newsletter/confirm: a Confirm button, no write\nPOST: HMAC-signed, 48h link\nPENDING → SUBSCRIBED + consent artifact, sends welcome"]
         P3_UNSUB["GET|POST /api/newsletter/unsubscribe\nHMAC-signed, timeless token\nRFC 8058 one-click, withdraws consent"]
-        P3_SEND["POST /api/admin/newsletter/broadcast\nAdmin-only, audience filter, preview,\ntest and warm-up modes, 2,000 cap\n100/call, auto-appends\nunsubscribe footer + headers"]
+        P3_SEND["POST /api/admin/newsletter/broadcast\nAdmin-only, audience filter, preview,\ntest and warm-up modes; records a Campaign\nwith one CampaignRecipient row per member;\ndrain-email-outbox sends one EmailOutbox row each"]
         P3_DB[("NewsletterMailingListMember model\nemail, name, status, source, tags\nconfirmedAt, unsubscribedAt")]
     end
 
@@ -257,6 +257,8 @@ Subscribe (double opt-in, see lib/newsletter/service.ts):
 
 Confirm:
   User clicks link → GET /api/newsletter/confirm?email=...&token=...&issued=...
+    → confirmLinkState(): reads only, shows a "Confirm subscription" button
+  User presses it → POST /api/newsletter/confirm (the same link)
     → verifyConfirmToken() (signature + TTL)
     → one transaction: status PENDING → SUBSCRIBED, confirmedAt = now(), the
       matching account linked, and a MARKETING_COMMS ConsentArtifact written
@@ -267,17 +269,23 @@ Send:
   Admin calls POST /api/admin/newsletter/broadcast
       {mode: preview | test | warmup | all, audience?, limit?, subject, htmlBody, textBody?, reason}
     → Auth check (newsletter.send, ADMIN only; a send needs a reason and writes an OpsActionLog row)
-    → test: the admin's own address; otherwise listSendableMailingListMembers(audience)
-      from lib/newsletter/service.ts, most recently confirmed first
-    → findSuppressed() drops every address on EmailSuppression and
-      heldRecipientDomain() drops every address the pre-launch guard holds
-    → preview returns the counts; warmup keeps the first `limit`; more than
-      2,000 sendable recipients answers 422 AUDIENCE_TOO_LARGE
-    → For each batch of 100: a EmailBatchOutbox row is upserted under the
-      batch's idempotency key, then resend.batch.send() via getResendClient()
-      from lib/email; a failed send leaves the row PENDING for the relay
-    → Each email gets: unsubscribe footer + List-Unsubscribe header
-    → Returns {sent, failed, total, skippedSuppressed, skippedHeld}
+    → test: deliver() to the admin's own address, one EmailOutbox row
+    → preview: screenAudience() counts; nothing is written
+    → warmup | all: in the audited transaction, recordCampaign() upserts the
+      Campaign for this subject and body, screens the audience (live consent,
+      EmailSuppression, the pre-launch hold), leaves out members already in
+      the campaign, and inserts one QUEUED CampaignRecipient per member
+      (warmup keeps the `limit` most recently confirmed); no send, no cap
+    → Returns {campaignId, queued, matching, sendable, skipped...}
+
+  drain-email-outbox (every 15 minutes, after the relay, same lock)
+    → runCampaignTick(): claims QUEUED recipients of due SENDING campaigns,
+      rechecks subscription, consent, suppression and the hold (SKIPPED with
+      a reason), then per recipient one transaction: QUEUED → STAGED and an
+      EmailOutbox row whose id is the recipient's; attempt() sends it with
+      Reply-To support, the footer and the RFC 8058 headers
+    → settled outbox rows are copied back (SENT / SKIPPED / FAILED); no
+      QUEUED or STAGED left → Campaign FINISHED
 
 Unsubscribe:
   User clicks link → GET /api/newsletter/unsubscribe?email=...&token=...
@@ -416,14 +424,14 @@ The two relays are the outbox halves of the design: every email and every Novu t
 
 ## Dashboard & Admin Features
 
-| Feature                      | Route                                | Who                                 | What It Does                                                         |
-| ---------------------------- | ------------------------------------ | ----------------------------------- | -------------------------------------------------------------------- |
-| **Notification Preferences** | Settings page                        | Admin, Staff, Consultant, Consultee | Channel and category switches + email quiet hours                    |
-| **Bell Icon / Inbox**        | All dashboards                       | All roles                           | Novu in-app notifications, unread count, click-to-redirect           |
-| **Announcements**            | POST /api/announcements              | Admin                               | Create announcement; optional confirmed inbox fan-out                |
-| **Newsletter Send**          | POST /api/admin/newsletter/broadcast | Admin only                          | Send HTML email to a filtered audience of SUBSCRIBED rows via Resend |
-| **Newsletter Stats**         | (not built)                          | —                                   | Would show subscriber count, open rates                              |
-| **Verification Review**      | /dashboard/admin/verification        | Admin, Staff                        | Review applications → triggers verificationStatusChanged             |
+| Feature                      | Route                                | Who                                 | What It Does                                                      |
+| ---------------------------- | ------------------------------------ | ----------------------------------- | ----------------------------------------------------------------- |
+| **Notification Preferences** | Settings page                        | Admin, Staff, Consultant, Consultee | Channel and category switches + email quiet hours                 |
+| **Bell Icon / Inbox**        | All dashboards                       | All roles                           | Novu in-app notifications, unread count, click-to-redirect        |
+| **Announcements**            | POST /api/announcements              | Admin                               | Create announcement; optional confirmed inbox fan-out             |
+| **Newsletter Send**          | POST /api/admin/newsletter/broadcast | Admin only                          | Record a campaign for a filtered audience; the email job sends it |
+| **Newsletter Stats**         | (not built)                          | —                                   | Would show subscriber count, open rates                           |
+| **Verification Review**      | /dashboard/admin/verification        | Admin, Staff                        | Review applications → triggers verificationStatusChanged          |
 
 ---
 

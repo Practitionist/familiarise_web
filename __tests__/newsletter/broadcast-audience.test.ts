@@ -4,32 +4,39 @@
 
 /**
  * The broadcast audience: filters compose on the confirmed list, only a live
- * MARKETING_COMMS consent is mailable, a preview only counts, a test goes to the calling admin alone, a warm-up takes the most
- * recently confirmed N, and an audience above the limit is refused.
+ * MARKETING_COMMS consent is mailable, a preview only counts, and a warm-up or
+ * full send records one campaign with a row per recipient and mails no one in
+ * the request; the email job sends it. A warm-up takes the most recently
+ * confirmed N, and a later step of the same message adds only the rest.
  */
 
 const mockFindMany = jest.fn();
 const mockArtifacts = jest.fn();
-const mockBatchUpsert = jest.fn();
 const mockBatchSend = jest.fn();
+const mockDeliver = jest.fn();
 const mockFindSuppressed = jest.fn();
 const mockHeld = jest.fn();
+const mockCampaignUpsert = jest.fn();
+const mockCampaignReopen = jest.fn();
+const mockRecipients = jest.fn();
 const mockOpsLog = jest.fn(
   async (_args: { data: Record<string, unknown> }) => ({ id: "ops_1" }),
 );
 
-jest.mock("@/lib/prisma", () => ({
-  __esModule: true,
-  default: {
+jest.mock("@/lib/prisma", () => {
+  const db = {
     newsletterMailingListMember: {
       findMany: (...args: unknown[]) => mockFindMany(...args),
     },
     consentArtifact: {
       findMany: (...args: unknown[]) => mockArtifacts(...args),
     },
-    emailBatchOutbox: {
-      upsert: (...args: unknown[]) => mockBatchUpsert(...args),
-      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+    campaign: {
+      upsert: (...args: unknown[]) => mockCampaignUpsert(...args),
+      updateMany: (...args: unknown[]) => mockCampaignReopen(...args),
+    },
+    campaignRecipient: {
+      createMany: (...args: unknown[]) => mockRecipients(...args),
     },
     user: {
       findUnique: async () => ({ email: "Admin@Familiarise.test" }),
@@ -37,8 +44,12 @@ jest.mock("@/lib/prisma", () => ({
     opsActionLog: {
       create: (args: { data: Record<string, unknown> }) => mockOpsLog(args),
     },
-  },
-}));
+  };
+  return {
+    __esModule: true,
+    default: { ...db, $transaction: (fn: (tx: unknown) => unknown) => fn(db) },
+  };
+});
 jest.mock("@/lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({
     session: {
@@ -58,6 +69,9 @@ jest.mock("@/lib/email", () => ({
     },
   }),
 }));
+jest.mock("@/lib/email/deliver", () => ({
+  deliver: (...args: unknown[]) => mockDeliver(...args),
+}));
 jest.mock("@/lib/email/suppression", () => ({
   ...jest.requireActual("@/lib/email/suppression"),
   findSuppressed: (...args: unknown[]) => mockFindSuppressed(...args),
@@ -65,18 +79,11 @@ jest.mock("@/lib/email/suppression", () => ({
 jest.mock("@/lib/email/delivery-guard", () => ({
   heldRecipientDomain: (...args: unknown[]) => mockHeld(...args),
 }));
-jest.mock("@/lib/retry/provider-window", () => ({
-  UNSETTLED: { in: ["PENDING", "RETRY"] },
-  stampFirstAttempt: jest.fn(),
-}));
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 
 import { NextRequest } from "next/server";
 import { POST } from "@/app/api/admin/newsletter/broadcast/route";
-import {
-  BROADCAST_AUDIENCE_LIMIT,
-  settledSendable,
-} from "@/lib/newsletter/broadcast-audience";
+import { settledSendable } from "@/lib/newsletter/broadcast-audience";
 import { audienceWhere } from "@/lib/newsletter/service";
 import { broadcastSendBody } from "@/lib/backoffice/people-door-bodies";
 
@@ -99,6 +106,7 @@ function post(body: unknown) {
 /** Even rows are accounts, odd rows guests with a pseudonymous consent subject. */
 function members(count: number) {
   return Array.from({ length: count }, (_, i) => ({
+    id: `m${i}`,
     email: `s${i}@example.com`,
     userId: i % 2 === 0 ? `u${i}` : null,
     consentSubjectId: i % 2 === 0 ? null : `subj${i}`,
@@ -131,22 +139,41 @@ function liveConsent(except: string[] = []) {
   );
 }
 
-const sentTo = () =>
-  mockBatchSend.mock.calls.flatMap(([emails]: [Array<{ to: string }>]) =>
-    emails.map((e) => e.to),
+/** Member ids each createMany call queued, in order. */
+const queued = () =>
+  mockRecipients.mock.calls.flatMap(
+    ([args]: [{ data: Array<{ memberId: string }> }]) =>
+      args.data.map((row) => row.memberId),
   );
+
+const nothingMailed = () => {
+  expect(mockBatchSend).not.toHaveBeenCalled();
+  expect(mockDeliver).not.toHaveBeenCalled();
+};
 
 describe("newsletter broadcast audience", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.spyOn(console, "log").mockImplementation(() => {});
     jest.spyOn(console, "info").mockImplementation(() => {});
-    mockBatchUpsert.mockResolvedValue({ id: "batch_1" });
     liveConsent();
-    mockFindSuppressed.mockResolvedValue(new Set(["s1@example.com"]));
+    mockFindSuppressed.mockResolvedValue(
+      new Map([["s1@example.com", "COMPLAINT"]]),
+    );
     mockHeld.mockImplementation((email: string) =>
       email === "s2@example.com" ? "example.com" : null,
     );
+    mockCampaignUpsert.mockImplementation(
+      async (args: { create: { audience: unknown } }) => ({
+        id: "camp_1",
+        audience: args.create.audience,
+      }),
+    );
+    mockCampaignReopen.mockResolvedValue({ count: 0 });
+    mockRecipients.mockImplementation(async (args: { data: unknown[] }) => ({
+      count: args.data.length,
+    }));
+    mockDeliver.mockResolvedValue({ success: true, staged: true });
   });
 
   it("composes sources, tags and role on the confirmed list", () => {
@@ -171,7 +198,7 @@ describe("newsletter broadcast audience", () => {
     });
   });
 
-  it("previews the count after suppression and the pre-launch hold, sending nothing", async () => {
+  it("previews the count after suppression and the pre-launch hold, recording nothing", async () => {
     mockFindMany.mockResolvedValue(members(5));
 
     const res = await post({ mode: "preview", audience: { tags: ["beta"] } });
@@ -182,7 +209,8 @@ describe("newsletter broadcast audience", () => {
       skippedSuppressed: 1,
       skippedHeld: 1,
     });
-    expect(mockBatchSend).not.toHaveBeenCalled();
+    expect(mockCampaignUpsert).not.toHaveBeenCalled();
+    nothingMailed();
   });
 
   it("excludes and counts members without a live MARKETING_COMMS artifact", async () => {
@@ -202,69 +230,98 @@ describe("newsletter broadcast audience", () => {
     });
   });
 
-  it("sends a test only to the calling admin", async () => {
+  it("sends a test only to the calling admin and records no campaign", async () => {
     mockFindMany.mockResolvedValue(members(5));
 
     const res = await post({ mode: "test", ...message });
 
     expect(res.status).toBe(200);
     expect(mockFindMany).not.toHaveBeenCalled();
-    expect(sentTo()).toEqual(["admin@familiarise.test"]);
+    expect(mockCampaignUpsert).not.toHaveBeenCalled();
+    expect(mockDeliver).toHaveBeenCalledTimes(1);
+    expect(mockDeliver.mock.calls[0][0]).toMatchObject({
+      to: "admin@familiarise.test",
+    });
   });
 
-  it("gives every test send its own batch key so a repeat test really sends", async () => {
-    const keys = () =>
-      mockBatchUpsert.mock.calls.map(([args]) => args.where.idempotencyKey);
+  it("records a warm-up of the most recently confirmed sendable members and mails no one", async () => {
+    mockFindMany.mockResolvedValue(members(6));
 
-    await post({ mode: "test", ...message });
-    await post({ mode: "test", ...message });
+    const res = await post({ mode: "warmup", limit: 2, ...message });
 
-    const [first, second] = keys();
-    expect(first).toBeDefined();
-    expect(second).not.toBe(first);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      campaignId: "camp_1",
+      queued: 2,
+    });
+    const read = mockFindMany.mock.calls[0][0];
+    expect(read.orderBy[0]).toEqual({
+      confirmedAt: { sort: "desc", nulls: "last" },
+    });
+    expect(read.where.campaignRecipients).toEqual({
+      none: { campaignId: "camp_1" },
+    });
+    expect(queued()).toEqual(["m0", "m3"]);
+    nothingMailed();
   });
 
-  it("warms up with the most recently confirmed sendable members", async () => {
+  it("joins a full send to the warm-up's campaign and adds only who it has not queued", async () => {
     mockFindMany.mockResolvedValue(members(6));
 
     await post({ mode: "warmup", limit: 2, ...message });
+    await post({ mode: "all", ...message });
 
-    expect(mockFindMany.mock.calls[0][0].orderBy[0]).toEqual({
-      confirmedAt: { sort: "desc", nulls: "last" },
+    const [warmup, all] = mockCampaignUpsert.mock.calls.map(
+      ([args]) => args.where.contentKey,
+    );
+    expect(all).toBe(warmup);
+    for (const [args] of mockFindMany.mock.calls) {
+      expect(args.where.campaignRecipients).toEqual({
+        none: { campaignId: "camp_1" },
+      });
+    }
+    for (const [args] of mockRecipients.mock.calls) {
+      expect(args.skipDuplicates).toBe(true);
+      expect(args.data[0]).toMatchObject({ campaignId: "camp_1" });
+    }
+    expect(mockCampaignReopen).toHaveBeenCalledWith({
+      where: { id: "camp_1", status: "FINISHED" },
+      data: { status: "SENDING", finishedAt: null },
     });
-    expect(sentTo()).toEqual(["s0@example.com", "s3@example.com"]);
+    nothingMailed();
   });
 
-  it("keeps earlier batch keys when a retried send gains a new confirmation", async () => {
-    mockFindSuppressed.mockResolvedValue(new Set());
+  it("queues an audience of any size in the request", async () => {
+    mockFindSuppressed.mockResolvedValue(new Map());
     mockHeld.mockReturnValue(null);
-    const keys = () =>
-      mockBatchUpsert.mock.calls.map(([args]) => args.where.idempotencyKey);
-
-    mockFindMany.mockResolvedValue(members(150));
-    await post({ mode: "all", ...message });
-    const first = keys();
-    mockBatchUpsert.mockClear();
-    mockFindMany.mockResolvedValue(members(151));
-    await post({ mode: "all", ...message });
-
-    expect(mockFindMany.mock.calls[0][0].orderBy).toEqual([
-      { createdAt: "asc" },
-      { id: "asc" },
-    ]);
-    expect(keys()[0]).toBe(first[0]);
-  });
-
-  it("refuses an audience above the limit with a 422", async () => {
-    mockFindSuppressed.mockResolvedValue(new Set());
-    mockHeld.mockReturnValue(null);
-    mockFindMany.mockResolvedValue(members(BROADCAST_AUDIENCE_LIMIT + 1));
+    mockFindMany.mockResolvedValue(members(2_001));
 
     const res = await post({ mode: "all", ...message });
 
-    expect(res.status).toBe(422);
-    expect(await res.json()).toMatchObject({ code: "AUDIENCE_TOO_LARGE" });
-    expect(mockBatchSend).not.toHaveBeenCalled();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ queued: 2_001 });
+    expect(queued()).toHaveLength(2_001);
+    nothingMailed();
+  });
+
+  it("refuses the same message to a different audience", async () => {
+    mockCampaignUpsert.mockResolvedValue({
+      id: "camp_1",
+      audience: { tags: ["beta"] },
+    });
+    mockFindMany.mockResolvedValue(members(5));
+
+    const res = await post({
+      mode: "all",
+      ...message,
+      audience: { tags: ["india"] },
+    });
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({
+      code: "CAMPAIGN_AUDIENCE_CHANGED",
+    });
+    expect(mockRecipients).not.toHaveBeenCalled();
   });
 
   it("refuses a send without a reason before reading the audience", async () => {
@@ -277,7 +334,7 @@ describe("newsletter broadcast audience", () => {
     expect(mockOpsLog).not.toHaveBeenCalled();
   });
 
-  it("audits a send with the admin, the reason and what went out; a preview writes no row", async () => {
+  it("audits a send with the admin, the reason and what was queued; a preview writes no row", async () => {
     mockFindMany.mockResolvedValue(members(5));
 
     await post({ mode: "preview" });
@@ -291,10 +348,11 @@ describe("newsletter broadcast audience", () => {
       actorRole: "ADMIN",
       surface: "newsletter.send",
       action: "newsletter.broadcast",
-      targetKind: "NewsletterMessage",
+      targetKind: "Campaign",
+      targetId: "camp_1",
       reason: message.reason,
       before: { matching: 5, sendable: 3 },
-      after: { status: "SUCCEEDED", mode: "all", sent: 3, subject: "Launch" },
+      after: { mode: "all", queued: 3, subject: "Launch" },
     });
   });
 
@@ -316,16 +374,14 @@ describe("newsletter broadcast audience", () => {
     },
   );
 
-  it("audits a refused send as FAILED with its code", async () => {
+  it("refuses a send that would queue no one, writing no campaign", async () => {
     mockFindMany.mockResolvedValue([]);
 
     const res = await post({ mode: "all", ...message });
 
     expect(res.status).toBe(404);
-    expect(mockOpsLog.mock.calls[0]?.[0].data.after).toEqual({
-      status: "FAILED",
-      code: "NO_RECIPIENTS",
-    });
+    expect(await res.json()).toMatchObject({ code: "NO_RECIPIENTS" });
+    expect(mockRecipients).not.toHaveBeenCalled();
   });
 });
 

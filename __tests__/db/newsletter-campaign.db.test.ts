@@ -1,0 +1,356 @@
+/**
+ * Newsletter campaigns on real Postgres, with the provider stubbed:
+ *  - one recipient row per member and campaign (the unique key), claimed
+ *    QUEUED -> STAGED by compare-and-set, with one outbox row keyed by its id;
+ *  - a warm-up then a full send of one message mails each member once;
+ *  - a lost send outcome and a re-run never stage or key a second message;
+ *  - consent is read at send time, in the job and in the relay's retry;
+ *  - the pre-launch hold and the signup cooldown hold on real rows.
+ */
+import { randomUUID } from "node:crypto";
+
+import type { CreateEmailOptions, CreateEmailRequestOptions } from "resend";
+
+const mockSend = jest.fn();
+const mockConfirmSend = jest.fn();
+
+jest.mock("resend", () => ({
+  Resend: jest.fn().mockImplementation(() => ({
+    emails: { send: (...args: unknown[]) => mockSend(...args) },
+  })),
+}));
+jest.mock("../../lib/email", () => ({
+  ...jest.requireActual<typeof import("../../lib/email")>("../../lib/email"),
+  sendNewsletterConfirmEmail: (...args: unknown[]) => mockConfirmSend(...args),
+}));
+
+import prisma from "../../lib/prisma";
+import {
+  runEmailRetryTick,
+  type FailedEmailStore,
+} from "../../jobs/email/retry-failed-emails";
+import { HELD_PRE_LAUNCH } from "../../lib/email/held";
+import { runCampaignTick } from "../../lib/newsletter/campaign-send";
+import { recordCampaign } from "../../lib/newsletter/campaigns";
+import { recordNewsletterConsent } from "../../lib/newsletter/consent-link";
+import { subscribe, unsubscribe } from "../../lib/newsletter/service";
+import { generateUnsubscribeToken } from "../../lib/newsletter/tokens";
+
+type Sent = [CreateEmailOptions, CreateEmailRequestOptions];
+
+const ACTOR = randomUUID();
+const OLD_KEY = process.env.RESEND_API_KEY;
+const OLD_MODE = process.env.EMAIL_DELIVERY_MODE;
+
+/** A confirmed member with a live pseudonymous MARKETING_COMMS artifact, tagged for this test only. */
+async function subscribed(tag: string, domain = "db-tier.example.invalid") {
+  const email = `${randomUUID()}@${domain}`;
+  const subjectId = `db-tier-subject-${randomUUID()}`;
+  const now = new Date();
+  const member = await prisma.newsletterMailingListMember.create({
+    data: {
+      email,
+      status: "SUBSCRIBED",
+      confirmedAt: now,
+      consentSubjectId: subjectId,
+      tags: [tag],
+    },
+    select: { id: true, email: true },
+  });
+  await prisma.$transaction((tx) =>
+    recordNewsletterConsent(tx, { email, userId: null, subjectId, now }),
+  );
+  return member;
+}
+
+function record(
+  tag: string,
+  step: { mode: "warmup" | "all"; limit?: number },
+  subject = `Campaign ${tag}`,
+) {
+  return prisma.$transaction((tx) =>
+    recordCampaign(tx, {
+      ...step,
+      audience: { tags: [tag] },
+      subject,
+      htmlBody: "<p>News</p>",
+      actorUserId: ACTOR,
+      now: new Date(),
+    }),
+  );
+}
+
+async function queued(
+  tag: string,
+  step: { mode: "warmup" | "all"; limit?: number },
+) {
+  const result = await record(tag, step);
+  if (result.outcome !== "QUEUED") throw new Error(result.outcome);
+  return result.campaignId;
+}
+
+const sendsTo = (email: string) =>
+  (mockSend.mock.calls as Sent[]).filter(([payload]) => payload.to === email);
+
+const keysFor = (email: string) =>
+  new Set(sendsTo(email).map(([, options]) => options.idempotencyKey));
+
+/** The relay, limited to one campaign's outbox rows so other suites' rows stay out of it. */
+function relayFor(campaignId: string, minutesAhead: number) {
+  const entityRef = `campaign:${campaignId}`;
+  const store: FailedEmailStore = {
+    user: prisma.user,
+    emailSuppression: prisma.emailSuppression,
+    emailOutbox: {
+      findMany: (args) =>
+        prisma.emailOutbox.findMany({
+          ...args,
+          where: { AND: [args.where ?? {}, { entityRef }] },
+        }),
+      updateMany: (args) => prisma.emailOutbox.updateMany(args),
+    },
+    emailBatchOutbox: {
+      findMany: async () => [],
+      updateMany: (args) => prisma.emailBatchOutbox.updateMany(args),
+    },
+  };
+  return runEmailRetryTick({
+    prisma: store,
+    resend: {
+      emails: { send: (...args) => mockSend(...args) },
+      batch: { send: jest.fn() },
+    },
+    now: () => Date.now() + minutesAhead * 60_000,
+  });
+}
+
+const recipients = (campaignId: string) =>
+  prisma.campaignRecipient.findMany({
+    where: { campaignId },
+    select: {
+      id: true,
+      email: true,
+      status: true,
+      skipReason: true,
+      providerMessageId: true,
+    },
+  });
+
+beforeAll(() => {
+  process.env.RESEND_API_KEY = "re_db_tier_fake";
+});
+afterAll(() => {
+  if (OLD_KEY === undefined) delete process.env.RESEND_API_KEY;
+  else process.env.RESEND_API_KEY = OLD_KEY;
+});
+beforeEach(() => {
+  mockSend.mockReset();
+  mockSend.mockImplementation(async () => ({
+    data: { id: `re_${randomUUID()}` },
+    error: null,
+  }));
+  mockConfirmSend.mockReset();
+  mockConfirmSend.mockResolvedValue({ success: true, staged: true });
+});
+afterEach(() => {
+  process.env.EMAIL_DELIVERY_MODE = OLD_MODE;
+});
+
+describe("the recipient key and the claim", () => {
+  it("refuses a second row for one member in one campaign", async () => {
+    const tag = randomUUID();
+    const member = await subscribed(tag);
+    const campaignId = await queued(tag, { mode: "all" });
+
+    await expect(
+      prisma.campaignRecipient.create({
+        data: { campaignId, memberId: member.id, email: member.email },
+      }),
+    ).rejects.toMatchObject({ code: "P2002" });
+  });
+
+  it("lets two overlapping runs stage and send each recipient once", async () => {
+    const tag = randomUUID();
+    const members = await Promise.all([1, 2, 3].map(() => subscribed(tag)));
+    const campaignId = await queued(tag, { mode: "all" });
+
+    await Promise.all([runCampaignTick(), runCampaignTick()]);
+
+    for (const member of members) {
+      expect(sendsTo(member.email)).toHaveLength(1);
+    }
+    const rows = await recipients(campaignId);
+    expect(
+      await prisma.emailOutbox.count({
+        where: { id: { in: rows.map((row) => row.id) } },
+      }),
+    ).toBe(3);
+  });
+});
+
+describe("one message per member", () => {
+  it("mails the warm-up group once across the warm-up and the full send", async () => {
+    const tag = randomUUID();
+    const members = await Promise.all([1, 2, 3].map(() => subscribed(tag)));
+
+    const warmup = await queued(tag, { mode: "warmup", limit: 1 });
+    await runCampaignTick();
+    const full = await record(tag, { mode: "all" });
+    await runCampaignTick();
+
+    expect(full).toMatchObject({ campaignId: warmup, queued: 2 });
+    for (const member of members) {
+      expect(sendsTo(member.email)).toHaveLength(1);
+    }
+    expect(await recipients(warmup)).toEqual(
+      expect.arrayContaining(
+        members.map((member) =>
+          expect.objectContaining({
+            email: member.email,
+            status: "SENT",
+            providerMessageId: expect.stringMatching(/^re_/),
+          }),
+        ),
+      ),
+    );
+    expect(
+      await prisma.campaign.findUniqueOrThrow({
+        where: { id: warmup },
+        select: { status: true },
+      }),
+    ).toEqual({ status: "FINISHED" });
+  });
+
+  it("keeps one outbox row and one key per member across a lost outcome and a re-run", async () => {
+    const tag = randomUUID();
+    const [lost, sent] = await Promise.all([subscribed(tag), subscribed(tag)]);
+    mockSend.mockImplementation(async (payload: CreateEmailOptions) => {
+      if (payload.to === lost.email && sendsTo(lost.email).length === 1) {
+        throw new DOMException("no answer in time", "TimeoutError");
+      }
+      return { data: { id: `re_${randomUUID()}` }, error: null };
+    });
+    const campaignId = await queued(tag, { mode: "all" });
+
+    await runCampaignTick();
+    await runCampaignTick();
+    expect(sendsTo(lost.email)).toHaveLength(1);
+    await relayFor(campaignId, 2);
+    await runCampaignTick();
+
+    // The relay's retry reuses the inline attempt's key, so the provider sends it once.
+    expect(sendsTo(lost.email)).toHaveLength(2);
+    expect(keysFor(lost.email).size).toBe(1);
+    expect(sendsTo(sent.email)).toHaveLength(1);
+    const rows = await recipients(campaignId);
+    expect(
+      await prisma.emailOutbox.findMany({
+        where: { entityRef: `campaign:${campaignId}` },
+        select: { id: true, status: true },
+        orderBy: { id: "asc" },
+      }),
+    ).toEqual(
+      rows
+        .map((row) => ({ id: row.id, status: "SENT" }))
+        .sort((a, b) => a.id.localeCompare(b.id)),
+    );
+    expect(rows.every((row) => row.status === "SENT")).toBe(true);
+  });
+});
+
+describe("consent at send time", () => {
+  it("skips a member who unsubscribed after the campaign was queued", async () => {
+    const tag = randomUUID();
+    const [leaving, staying] = await Promise.all([
+      subscribed(tag),
+      subscribed(tag),
+    ]);
+    const campaignId = await queued(tag, { mode: "all" });
+
+    await unsubscribe({
+      email: leaving.email,
+      token: generateUnsubscribeToken(leaving.email),
+    });
+    await runCampaignTick();
+
+    expect(sendsTo(leaving.email)).toHaveLength(0);
+    expect(sendsTo(staying.email)).toHaveLength(1);
+    expect(await recipients(campaignId)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          email: leaving.email,
+          status: "SKIPPED",
+          skipReason: "not_subscribed:UNSUBSCRIBED",
+        }),
+      ]),
+    );
+  });
+
+  it("refuses the relay's retry once the member has withdrawn", async () => {
+    const tag = randomUUID();
+    const member = await subscribed(tag);
+    mockSend.mockResolvedValueOnce({
+      data: null,
+      error: { name: "application_error", message: "upstream 500" },
+    });
+    const campaignId = await queued(tag, { mode: "all" });
+
+    await runCampaignTick();
+    await unsubscribe({
+      email: member.email,
+      token: generateUnsubscribeToken(member.email),
+    });
+    await relayFor(campaignId, 2);
+    await runCampaignTick();
+
+    expect(sendsTo(member.email)).toHaveLength(1);
+    expect(await recipients(campaignId)).toEqual([
+      expect.objectContaining({
+        status: "SKIPPED",
+        skipReason: "policy:newsletter_consent_withdrawn",
+      }),
+    ]);
+  });
+
+  it("holds a recipient outside the pre-launch allowlist and sends the rest", async () => {
+    process.env.EMAIL_DELIVERY_MODE = "allowlist";
+    const tag = randomUUID();
+    const [outside, own] = await Promise.all([
+      subscribed(tag),
+      subscribed(tag, "familiarisenow.com"),
+    ]);
+    const campaignId = await queued(tag, { mode: "all" });
+
+    await runCampaignTick();
+
+    expect(sendsTo(outside.email)).toHaveLength(0);
+    expect(sendsTo(own.email)).toHaveLength(1);
+    expect(await recipients(campaignId)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          email: outside.email,
+          status: "SKIPPED",
+          skipReason: HELD_PRE_LAUNCH,
+        }),
+      ]),
+    );
+  });
+});
+
+describe("the signup cooldown", () => {
+  it("sends one confirmation for repeat signups, and another once a failed send frees it", async () => {
+    const email = `${randomUUID()}@db-tier.example.invalid`;
+
+    await subscribe({ email });
+    await subscribe({ email });
+    expect(mockConfirmSend).toHaveBeenCalledTimes(1);
+
+    const failing = `${randomUUID()}@db-tier.example.invalid`;
+    mockConfirmSend.mockResolvedValueOnce({ success: false, error: "down" });
+    await subscribe({ email: failing });
+    await subscribe({ email: failing });
+    expect(
+      mockConfirmSend.mock.calls.filter(([args]) => args.email === failing),
+    ).toHaveLength(2);
+  });
+});
