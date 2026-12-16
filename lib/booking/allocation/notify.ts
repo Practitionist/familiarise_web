@@ -15,7 +15,6 @@ import { notificationScope } from "@/lib/novu/workflows";
 import { buyerBookingsHref, notificationHref } from "@/lib/novu/resolve-href";
 import type { StagedNotificationBundle } from "@/lib/novu/stage-then-attempt";
 import { LIVE_SLOT_WHERE } from "@/lib/booking/cancellation-scope";
-import { stageAppointmentBookedEmail } from "@/lib/email/senders/booking";
 
 /** The booked notice's recipients: the host and learners, then the plan's team, each once. */
 const withTeam = (userIds: string[], team: string[]): string[] => [
@@ -375,6 +374,9 @@ async function firstPlacementConfirmation(
     },
   });
   if (confirmations > 0) return [];
+  // Loaded on demand: only a first placement needs the email stack.
+  const { stageAppointmentBookedEmail } =
+    await import("@/lib/email/senders/booking");
   const rows = await stageAppointmentBookedEmail(tx, {
     appointmentId,
     consulteeUserId: buyer,
