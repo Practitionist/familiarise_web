@@ -163,6 +163,15 @@ describe("what counts as an unconfirmed hold", () => {
     expect(isHeldOnly(buckets, T + 2 * ATOM, T + 3 * ATOM)).toBe(false);
   });
 
+  it("lets go of a held half-hour another party's row covers, hold or not", () => {
+    const buckets = buildHeldBuckets(
+      [appointment("PENDING", [occurrence({ isTentative: true })], "hold")],
+      [{ startsAt: new Date(T + ATOM), endsAt: new Date(T + 2 * ATOM) }],
+    );
+    expect(isHeldOnly(buckets, T, T + ATOM)).toBe(true);
+    expect(isHeldOnly(buckets, T + ATOM, T + 2 * ATOM)).toBe(false);
+  });
+
   it("covers a hold that starts off the half-hour", () => {
     const buckets = buildHeldBuckets([
       appointment("PENDING", [

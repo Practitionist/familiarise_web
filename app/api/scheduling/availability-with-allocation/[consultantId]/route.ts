@@ -818,7 +818,6 @@ export async function GET(
     // browsing) never pays for the extra plan-title/participant-name joins.
     let rawSlotsOfAppointment: { id: string; startsAt: Date; endsAt: Date }[];
     let overlapMetaIndex: Map<number, OverlapAppointmentMeta[]> = new Map();
-    let heldBuckets: ReadonlySet<number> = new Set();
     let detailAppointments: AppointmentForOverlapMeta[] = [];
     const occupancyNow = now;
 
@@ -933,7 +932,6 @@ export async function GET(
         (appt) => appt.occurrences,
       );
       overlapMetaIndex = buildOverlapMetaIndex(detailAppointments);
-      heldBuckets = buildHeldBuckets(detailAppointments);
     } else {
       const [appointments] = await Promise.all([
         prisma.appointment.findMany({
@@ -956,6 +954,7 @@ export async function GET(
     // No overlap metadata is attached to these: the consultant may see that the
     // time is taken, not what it is taken by (ADR 20). Already resolved by the
     // Promise.all above — this await does not add a round-trip.
+    const otherPartySlots: { startsAt: Date; endsAt: Date }[] = [];
     if (consulteeUserId || coHostProfiles.length > 0) {
       const [consulteeAppointments, coHostAppointments] = await Promise.all([
         consulteeOccupancy,
@@ -969,10 +968,15 @@ export async function GET(
           if (!seen.has(slot.id)) {
             seen.add(slot.id);
             rawSlotsOfAppointment.push(slot);
+            otherPartySlots.push(slot);
           }
         }
       }
     }
+    // Another party's busy time over a host hold leaves the cell booked.
+    const heldBuckets = includeAppointmentDetails
+      ? buildHeldBuckets(detailAppointments, otherPartySlots)
+      : new Set<number>();
 
     // Occupied time clipped to the window; an impossible row is dropped and
     // reported once per row per day, never once per poll.

@@ -361,6 +361,97 @@ describe("time held for a booking that is not confirmed yet", () => {
     expect(at(cells, "11:00")).not.toHaveProperty("onHold");
   });
 
+  describe("where someone else in the booking is busy too", () => {
+    /** Another party's own row over the first half-hour of the host's hold. */
+    const elsewhere = (shape: Hold) => {
+      const row = heldSession("elsewhere", shape);
+      row.occurrences[0].endsAt = new Date("2026-09-07T11:00:00.000Z");
+      return row;
+    };
+    const hold = () => heldSession("held", HOLDS[0][1]);
+
+    /** The host's list holds the hold; the other party's list is `theirs`. */
+    function otherParty(
+      who: "learner" | "co-host",
+      theirs: ReturnType<typeof heldSession>[],
+    ): string {
+      mockedSession.mockResolvedValue(OWNER);
+      mockedAppointments.mockImplementation(
+        async ({
+          include,
+          where,
+        }: {
+          include: Record<string, unknown>;
+          where: unknown;
+        }) => {
+          if ("trial" in include) return [hold()];
+          const coHostRead = JSON.stringify(where).includes("cohost-1");
+          return coHostRead === (who === "co-host") ? theirs : [];
+        },
+      );
+      if (who === "learner") {
+        return `${DETAIL_QUERY}&consulteeUserId=user-learner`;
+      }
+      (prisma.class.findFirst as jest.Mock).mockResolvedValue({
+        appointment: { id: "appt-class" },
+        classPlan: {
+          collaborators: [
+            {
+              expertProfileId: "cohost-1",
+              expertProfile: { id: "cohost-1", userId: "user-cohost" },
+            },
+          ],
+        },
+      });
+      return `${DETAIL_QUERY}&classId=class-1`;
+    }
+
+    it.each([
+      [
+        "the learner's confirmed session",
+        "learner",
+        { isTentative: false, status: "APPROVED" },
+      ],
+      [
+        "a co-host's confirmed session",
+        "co-host",
+        { isTentative: false, status: "APPROVED" },
+      ],
+      // Another party's row is busy time and nothing more, hold or not.
+      ["the learner's own hold elsewhere", "learner", { isTentative: true }],
+    ] as ["string", "learner" | "co-host", Hold][])(
+      "%s over the hold reads booked, and the rest of the hold stays on hold",
+      async (_what, who, shape) => {
+        const { cells } = await read(otherParty(who, [elsewhere(shape)]));
+
+        expect(at(cells, "10:30")).toMatchObject({
+          bookingStatus: "fully-booked",
+        });
+        expect(at(cells, "10:30")).not.toHaveProperty("onHold");
+        expect(at(cells, "11:00")).toMatchObject({ onHold: true });
+      },
+    );
+
+    it("stays on hold when the other party's list only repeats the hold itself", async () => {
+      const { cells } = await read(otherParty("learner", [hold()]));
+
+      expect(at(cells, "10:30")).toMatchObject({ onHold: true });
+      expect(at(cells, "11:00")).toMatchObject({ onHold: true });
+    });
+
+    it("tells the detail viewer nothing more about the other party's row", async () => {
+      const { cells } = await read(
+        otherParty("learner", [
+          elsewhere({ isTentative: false, status: "APPROVED" }),
+        ]),
+      );
+
+      expect(at(cells, "10:30")?.overlappingAppointments).toEqual([
+        expect.objectContaining({ id: "held" }),
+      ]);
+    });
+  });
+
   it("carries both facts for a hold outside the published hours", async () => {
     mockedSession.mockResolvedValue(OWNER);
     const held = heldSession("held", HOLDS[0][1]);

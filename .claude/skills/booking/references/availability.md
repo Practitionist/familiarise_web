@@ -192,7 +192,10 @@ unconfirmed hold (`isUnconfirmedHold` and `buildHeldBuckets` in
 `lib/booking/overlap-meta.ts`): a tentative `SCHEDULED` row (an unpaid checkout,
 a request awaiting an answer, an unpaid trial) or any row of an
 `APPROVED_PENDING_PAYMENT` request. A row released for a reschedule and a
-confirmed row of a booking being moved are not holds. For every other viewer
+confirmed row of a booking being moved are not holds, and a half-hour that the
+learner being booked for or a co-host also occupies stays "Booked": their rows
+are busy time and nothing more, so the route never reads whether they are
+holds. For every other viewer
 (the public, a learner, an organisation operator, who gets the busy/free grid
 without detail) the body carries neither key, pinned in
 `__tests__/scheduling/grid-route-host-states.test.ts`. Adding a field to the

@@ -70,6 +70,20 @@ export function extractOverlapTitleAndParticipant(
   }
 }
 
+/** Every 30-min epoch bucket a row touches; none for a missing, invalid or empty interval. */
+function bucketsOf(slot: { startsAt: Date; endsAt: Date }): number[] {
+  if (!slot.startsAt || !slot.endsAt) return [];
+  const startMs = new Date(slot.startsAt).getTime();
+  const endMs = new Date(slot.endsAt).getTime();
+  if (isNaN(startMs) || isNaN(endMs) || endMs <= startMs) return [];
+  const buckets: number[] = [];
+  const lastBucket = Math.floor((endMs - 1) / THIRTY_MIN_MS);
+  for (let b = Math.floor(startMs / THIRTY_MIN_MS); b <= lastBucket; b++) {
+    buckets.push(b);
+  }
+  return buckets;
+}
+
 /** Buckets each appointment's display metadata by every 30-min epoch bucket
  * its slot spans — mirrors buildAppointmentIndex's alignment so a lookup with
  * {@link overlapMetaCandidatesFor} finds the same overlaps getSlotBookingStatus
@@ -150,28 +164,26 @@ export function isUnconfirmedHold(
 }
 
 /**
- * The 30-min epoch buckets where every one of the host's bookings is an
- * unconfirmed hold; a confirmed session sharing the bucket keeps it booked.
- * Aligned like {@link buildOverlapMetaIndex}.
+ * The 30-min epoch buckets held only by the host's unconfirmed bookings. A
+ * confirmed host session clears a bucket, and so does any time in
+ * `otherOccupied`: another party's row is busy time and nothing more.
  */
 export function buildHeldBuckets(
   appointments: AppointmentForOverlapMeta[],
+  otherOccupied: Iterable<{ startsAt: Date; endsAt: Date }> = [],
 ): Set<number> {
   const held = new Set<number>();
-  const confirmed = new Set<number>();
+  const cleared = new Set<number>();
   for (const appt of appointments) {
     for (const slot of appt.occurrences) {
-      if (!slot.startsAt || !slot.endsAt) continue;
-      const startMs = new Date(slot.startsAt).getTime();
-      const endMs = new Date(slot.endsAt).getTime();
-      if (isNaN(startMs) || isNaN(endMs) || endMs <= startMs) continue;
-      const target = isUnconfirmedHold(appt, slot) ? held : confirmed;
-      const firstBucket = Math.floor(startMs / THIRTY_MIN_MS);
-      const lastBucket = Math.floor((endMs - 1) / THIRTY_MIN_MS);
-      for (let b = firstBucket; b <= lastBucket; b++) target.add(b);
+      const target = isUnconfirmedHold(appt, slot) ? held : cleared;
+      for (const bucket of bucketsOf(slot)) target.add(bucket);
     }
   }
-  for (const bucket of confirmed) held.delete(bucket);
+  for (const slot of otherOccupied) {
+    for (const bucket of bucketsOf(slot)) cleared.add(bucket);
+  }
+  for (const bucket of cleared) held.delete(bucket);
   return held;
 }
 
