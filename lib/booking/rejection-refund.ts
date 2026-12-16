@@ -29,24 +29,24 @@
 
 import * as Sentry from "@sentry/nextjs";
 
-import prisma, { type Tx } from "@/lib/prisma";
-import { getAppUrl } from "@/lib/url";
+import type { Tx } from "@/lib/prisma";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
-import { notifyRefundProcessed } from "@/lib/novu";
 import { rejectionRefundReason } from "@/lib/payments/operations/refund-cause";
-import { notificationScope } from "@/lib/novu/workflows";
-import { goHref } from "@/lib/dashboard/go";
-import { EMAIL_BUDGET_MS, sendRefundProcessedEmail } from "@/lib/email";
 import { computeRefundPct } from "@/lib/payments/operations/cancellation-policy";
+import type { DeclinedRequestFunding } from "@/lib/notifications/refund-wording";
 import {
   driveRefundOwed,
   stampOwedOrHeld,
   type OwedRefundAlreadyHeld,
   type RefundOwedMarker,
 } from "@/lib/payments/operations/refund-owed";
-import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
+import {
+  fundingRailForIntent,
+  isFreeCreditIntent,
+  isPriceFreePayment,
+  type FundingRail,
+} from "@/lib/payments/funding-rail";
 import { resolveBookingRefundContext } from "./cancellation-scope";
-import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export type RejectionRefundOutcome = {
   refundPct: number;
@@ -62,7 +62,23 @@ export type RejectionRefundPlan = {
   refundPct: number;
   owed: RefundOwedMarker | null;
   alreadyOwed?: OwedRefundAlreadyHeld;
+  /** The rail the paid payment refunds on. */
+  rail: FundingRail;
+  /** Nothing was paid and no credits were spent. */
+  priceFree: boolean;
 };
+
+/** What the decline notice's money line reads from the reject commit's plan. */
+export function declinedFunding(
+  plan: RejectionRefundPlan | null,
+): DeclinedRequestFunding {
+  if (!plan) return null;
+  return {
+    rail: plan.rail,
+    priceFree: plan.priceFree,
+    refundDue: Boolean(plan.owed || plan.alreadyOwed),
+  };
+}
 
 type RejectionArgs = {
   kind: "consultation" | "subscription";
@@ -119,15 +135,20 @@ export async function stampRejectionRefundOwed(
       ? { paymentId: paid.id, amountPaise, key, reason }
       : null;
   const alreadyOwed = owed ? await stampOwedOrHeld(tx, owed) : null;
+  const funding = {
+    rail: fundingRailForIntent(paid.paymentIntent),
+    priceFree: isPriceFreePayment(paid),
+  };
   // First writer wins: the owed refund already on the payment is the one driven.
-  if (alreadyOwed) return { refundPct, owed: null, alreadyOwed };
-  return { refundPct, owed };
+  if (alreadyOwed) return { refundPct, owed: null, alreadyOwed, ...funding };
+  return { refundPct, owed, ...funding };
 }
 
 /**
  * Refund a declined paid request after the reject commit, by driving the
  * marker it stamped. Never throws: a failure is reported and left on the
- * marker for the retry sweep.
+ * marker for the retry sweep. The buyer is told by the decline notice the
+ * reject commit staged and by the refund's own receipt, never from here.
  */
 export async function refundRejectedRequest(
   args: RejectionArgs & {
@@ -162,14 +183,6 @@ export async function refundRejectedRequest(
     initiatedByUserId: args.initiatedByUserId,
   });
   if (outcome.kind === "refunded" || outcome.kind === "replayed") {
-    // Only the gateway rail returns money the payer can see, and the notice
-    // quotes the CONFIRMED amount, never the requested one.
-    if (outcome.kind === "refunded" && outcome.refund.rail === "GATEWAY") {
-      await notifyRejectedRequestPayer(
-        plan.owed.paymentId,
-        outcome.refund.amountRefundedPaise,
-      );
-    }
     return {
       refundPct: plan.refundPct,
       amountRefundedPaise: outcome.refund.amountRefundedPaise,
@@ -190,49 +203,4 @@ export async function refundRejectedRequest(
     );
   }
   return { refundPct: 0, amountRefundedPaise: 0, failed: true };
-}
-
-async function notifyRejectedRequestPayer(
-  paymentId: string,
-  amountPaise: number,
-): Promise<void> {
-  try {
-    const payment = await prisma.payment.findUnique({
-      where: { id: paymentId },
-      select: { userId: true, organizationId: true },
-    });
-    if (!payment) return;
-    // The expert declined the payer's request: required whatever their switches say.
-    await notifyRefundProcessed(
-      payment.userId,
-      {
-        ...notificationScope(payment.organizationId),
-        amount: amountPaise,
-        currency: SETTLEMENT_CURRENCY,
-        reason: "Your booking request was declined by the consultant.",
-        // The recipient is always the payer.
-        dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
-      },
-      {
-        required: { kind: "REQUEST_DECLINED", recipients: [payment.userId] },
-      },
-    );
-    // #1653 — the email twin; the sender never throws.
-    await sendRefundProcessedEmail(
-      {
-        userId: payment.userId,
-        paymentId,
-        amountPaise,
-        currency: SETTLEMENT_CURRENCY,
-        required: true,
-      },
-      { budgetMs: EMAIL_BUDGET_MS.REQUEST },
-    );
-  } catch (error) {
-    // A missed notification must never fail a settled refund.
-    Sentry.captureException(
-      error instanceof Error ? error : new Error(String(error)),
-      { tags: { subsystem: "bookings" } },
-    );
-  }
 }
