@@ -22,12 +22,21 @@ export async function scrubPresenceTx(
   return count;
 }
 
+type ReviewTx = Pick<
+  Tx,
+  | "expertReview"
+  | "expertReviewRevision"
+  | "digitalProductReview"
+  | "digitalProductReviewRevision"
+>;
+
 /**
- * Erases the text of every review the person wrote, and of its past versions, and shows the
- * review as anonymous. The rating stays, so no expert's score moves.
+ * Erases the text of every review the person wrote of an expert or a product, and of its past
+ * versions, and of every reply they wrote as the expert or the seller. The ratings stay, so no
+ * score moves; an expert review shows as anonymous, a product review as from a deleted user.
  */
 export async function anonymiseOwnReviewsTx(
-  tx: Pick<Tx, "expertReview" | "expertReviewRevision">,
+  tx: ReviewTx,
   userId: string,
 ): Promise<void> {
   const theirs = { learnerProfile: { userId } };
@@ -38,5 +47,38 @@ export async function anonymiseOwnReviewsTx(
   await tx.expertReview.updateMany({
     where: theirs,
     data: { reviewDescription: null, isAnonymous: true },
+  });
+  await tx.digitalProductReviewRevision.updateMany({
+    where: { review: { buyerId: userId }, body: { not: null } },
+    data: { body: null },
+  });
+  await tx.digitalProductReview.updateMany({
+    where: { buyerId: userId, body: { not: null } },
+    data: { body: null },
+  });
+  await clearOwnRepliesTx(tx, userId);
+}
+
+/** The reviews they answered stay whole; a reply staff removed keeps the removal and when it was written. */
+async function clearOwnRepliesTx(tx: ReviewTx, userId: string): Promise<void> {
+  await tx.expertReview.updateMany({
+    where: {
+      expertProfile: { userId },
+      OR: [{ replyBody: { not: null } }, { repliedAt: { not: null } }],
+    },
+    data: { replyBody: null, repliedAt: null },
+  });
+  const theirProduct = { product: { expertProfile: { userId } } };
+  await tx.digitalProductReview.updateMany({
+    where: { ...theirProduct, replyRemovedAt: null, replyBody: { not: null } },
+    data: { replyBody: null, repliedAt: null },
+  });
+  await tx.digitalProductReview.updateMany({
+    where: {
+      ...theirProduct,
+      replyRemovedAt: { not: null },
+      replyBody: { not: null },
+    },
+    data: { replyBody: null },
   });
 }

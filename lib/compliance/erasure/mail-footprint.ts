@@ -148,7 +148,7 @@ export async function scrubMailFootprintTx(
  * Rewrites the delivery events sent to `email` or about the given messages: the recipient becomes
  * the marker and the provider's payload keeps only its event type, ids, times and bounce class.
  */
-export async function scrubDeliveryEventsTx(
+export function scrubDeliveryEventsTx(
   tx: Pick<Tx, "$executeRaw">,
   target: { email: string | null; resendIds: string[]; marker: string },
 ): Promise<number> {

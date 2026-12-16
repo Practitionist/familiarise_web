@@ -62,7 +62,11 @@ const mockSeatOrderCount = jest.fn(
   async (_args: { where: unknown }) => live.seatOrders,
 );
 type Bound = Partial<Record<"lt" | "lte" | "gt" | "gte", Date>>;
-type UnderWayWhere = { startsAt?: Bound; OR?: { startsAt: Bound }[] };
+type UnderWayWhere = {
+  startsAt?: Bound;
+  OR?: { startsAt: Bound }[];
+  completionStatus?: unknown;
+};
 type OccurrencesSome = { occurrences: { some: { startsAt: Bound } } };
 type WebinarWhere = { appointment: OccurrencesSome };
 type CollaboratorWhere = {
@@ -138,7 +142,11 @@ jest.mock("../../lib/prisma", () => {
             : mockSeatOrderCount(args),
       },
       appointmentOccurrence: {
-        count: (args: { where: UnderWayWhere }) => mockUnderWayCount(args),
+        // An ended session awaiting its attendance check has its own database suite.
+        count: async (args: { where: UnderWayWhere }) =>
+          args.where.completionStatus === "SCHEDULED"
+            ? 0
+            : mockUnderWayCount(args),
       },
     },
   };

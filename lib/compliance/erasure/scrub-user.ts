@@ -33,8 +33,9 @@
  *   AppointmentWaitlist and WindowBackupInterest rows → deleted.
  *   MeetingPresence.userId → an `erased:` pseudonym prefix; the intervals stay
  *   three years for no-show and refund disputes.
- *   ExpertReview text and its revisions' text → NULL, shown as anonymous; the
- *   rating stays, so no expert's score moves.
+ *   ExpertReview and DigitalProductReview text and their revisions' text → NULL,
+ *   shown without a name; the rating stays, so no score moves. Their replies as
+ *   the expert or seller → NULL.
  *   Referral.ipHash and userAgent of the referred user → NULL.
  *
  *   PayoutAccount holder name, bank name, last-4, IFSC, UPI id and the bank's
@@ -349,8 +350,16 @@ export type HostedBookings = ActiveAppointmentsResult & {
   breakdown: ActiveAppointmentsResult["breakdown"] & {
     /** Live sessions that have started and not ended, on a webinar the user hosts or a webinar or class they co-host. */
     sessionsUnderWay: number;
+    /** Ended webinar or class sessions they host or co-host whose attendance the outcome sweep has not classified. */
+    sessionsAwaitingOutcome: number;
   };
 };
+
+/** "1 session under way", "2 sessions under way"; null for none. */
+const sessionPhrase = (count: number, state: string) =>
+  count > 0
+    ? `${count} ${count === 1 ? "session" : "sessions"} ${state}`
+    : null;
 
 /**
  * Bookings the user still hosts or co-hosts as an expert; null with no expert
@@ -372,7 +381,10 @@ export async function hostedBookingsForUser(
       some: { expertProfileId: profile.id, status: "ACCEPTED" as const },
     },
   };
-  const [open, sessionsUnderWay] = await Promise.all([
+  const hostsOrCoHosts = {
+    OR: [{ expertProfileId: profile.id }, acceptedCoHost],
+  };
+  const [open, sessionsUnderWay, sessionsAwaitingOutcome] = await Promise.all([
     checkActiveAppointments(profile.id, db, "removal", now),
     // The removal rule counts a hosted webinar while `startsAt >= now` and a
     // co-hosted session while `startsAt > now`. Each arm here starts where that
@@ -402,16 +414,38 @@ export async function hostedBookingsForUser(
         ],
       },
     }),
+    // Classified means moved off SCHEDULED by the outcome sweep, about an hour after the end; until
+    // then the verdict reads the hosts' presence, which the scrub would take their id off.
+    db.appointmentOccurrence.count({
+      where: {
+        deletedAt: null,
+        isTentative: false,
+        completionStatus: "SCHEDULED",
+        endsAt: { lte: now },
+        appointment: {
+          deletedAt: null,
+          OR: [
+            { webinar: { webinarPlan: hostsOrCoHosts } },
+            { class: { classPlan: hostsOrCoHosts } },
+          ],
+        },
+      },
+    }),
   ]);
-  const underWay =
-    sessionsUnderWay > 0
-      ? `${sessionsUnderWay} ${sessionsUnderWay === 1 ? "session" : "sessions"} under way`
-      : null;
+  const held = sessionsUnderWay + sessionsAwaitingOutcome;
+  const details = [
+    open.details,
+    sessionPhrase(sessionsUnderWay, "under way"),
+    sessionPhrase(
+      sessionsAwaitingOutcome,
+      "ended and awaiting the attendance check",
+    ),
+  ];
   return {
-    hasActive: open.hasActive || sessionsUnderWay > 0,
-    total: open.total + sessionsUnderWay,
-    breakdown: { ...open.breakdown, sessionsUnderWay },
-    details: [open.details, underWay].filter(Boolean).join(", ") || undefined,
+    hasActive: open.hasActive || held > 0,
+    total: open.total + held,
+    breakdown: { ...open.breakdown, sessionsUnderWay, sessionsAwaitingOutcome },
+    details: details.filter(Boolean).join(", ") || undefined,
   };
 }
 
