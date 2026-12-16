@@ -1,13 +1,10 @@
 /**
- * The week grid's layout end to end: open hours instead of folded strips
- * (the window runs from the week's earliest to its latest live row with an
- * hour of padding, closed gaps inside stay visible, "Full day" shows every
- * row), and busy runs drawn as one labelled block over cells that keep
- * their names.
+ * The week grid end to end: the open-hours window, busy runs as labelled
+ * blocks over named cells, the host-only states and the learner's one look.
  */
 
 jest.mock("../../hooks/use-toast", () => ({
-  useToast: () => ({ toast: jest.fn() }),
+  useToast: () => ({ toast: toastMock }),
 }));
 
 jest.mock("../../hooks/scheduling/useCalendarData", () => ({
@@ -22,13 +19,18 @@ jest.mock("../../hooks/scheduling/useScheduling", () => ({
 import React from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 
-import { UnifiedCalendar } from "@/components/scheduling/UnifiedCalendar";
+import {
+  UnifiedCalendar,
+  type UnifiedCalendarProps,
+} from "@/components/scheduling/UnifiedCalendar";
+import { SLOT_STATUS_TOKENS } from "@/lib/scheduling/interval-status-tokens";
 import {
   OPEN_HOURS_PAD_ROWS,
   openHoursWindow,
   type ServerCell,
 } from "@/lib/scheduling/week-grid-model";
 import { cellInstant } from "@/lib/time/grid-zone";
+import { cellMap, serverCell } from "../fixtures/grid-cells";
 
 const ATOM = 30 * 60 * 1000;
 const ZONE = "America/New_York";
@@ -70,10 +72,12 @@ function openDays(): Map<number, ServerCell> {
   return map;
 }
 
+const toastMock = jest.fn();
 let calendarData: Record<string, unknown>;
 let allocation: Record<string, unknown>;
 
 beforeEach(() => {
+  toastMock.mockClear();
   calendarData = {
     consultantDetails: { id: "consultant-1", name: "Ada" },
     serverCells: openDays(),
@@ -111,7 +115,7 @@ beforeEach(() => {
   };
 });
 
-function renderGrid() {
+function renderGrid(overrides: Partial<UnifiedCalendarProps> = {}) {
   return render(
     <UnifiedCalendar
       consultantId="consultant-1"
@@ -121,6 +125,7 @@ function renderGrid() {
       durationInHours={1}
       viewerZone={ZONE}
       focus={{ at: FOCUS_AT, precision: "session" }}
+      {...overrides}
     />,
   );
 }
@@ -463,5 +468,221 @@ describe("UnifiedCalendar context row", () => {
     expect(screen.getByTestId("session-tray").textContent).toContain(
       "At most 2 sessions",
     );
+  });
+});
+
+/** Open half-hours on Wed 12 Jun from `fromHour` up to `toHour`. */
+function openHalfHours(fromHour: number, toHour: number): ServerCell[] {
+  const cells: ServerCell[] = [];
+  for (let start = at(12, fromHour); start < at(12, toHour); start += ATOM) {
+    cells.push(serverCell(start));
+  }
+  return cells;
+}
+
+describe("UnifiedCalendar host-only states", () => {
+  const BOOKING = {
+    id: "appt-1",
+    type: "CONSULTATION",
+    title: "Spanish B1",
+    with: "Charlotte Reid",
+  };
+
+  describe.each([
+    {
+      key: "needsAttention",
+      cellFlag: "outsidePublishedHours",
+      fill: "bg-slot-alert-fill",
+      icon: "warning",
+    },
+    {
+      key: "onHold",
+      cellFlag: "onHold",
+      fill: "bg-slot-flux-fill",
+      icon: "hourglass",
+    },
+  ] as const)("$key", ({ key, cellFlag, fill, icon }) => {
+    const label = SLOT_STATUS_TOKENS[key].label;
+
+    /** An open morning and one flagged hour, 13:00 to 14:00. */
+    function renderFlagged(): Element[] {
+      calendarData.serverCells = cellMap([
+        ...openHalfHours(9, 12),
+        ...[at(12, 13), at(12, 13, 30)].map((start) =>
+          serverCell(start, {
+            bookingStatus: "fully-booked",
+            overlappingAppointments: [BOOKING],
+            [cellFlag]: true,
+          }),
+        ),
+      ]);
+      renderGrid();
+      return Array.from(
+        screen.getByRole("grid").querySelectorAll(`[data-slot-state='${key}']`),
+      );
+    }
+
+    it("names the cells and draws one block in its family, with its glyph and the booking's title", () => {
+      const cells = renderFlagged();
+      expect(cells).toHaveLength(2);
+      for (const cell of cells) {
+        expect(cell.getAttribute("aria-label")).toMatch(
+          new RegExp(`^${label} · Wed`),
+        );
+        expect(cell).toHaveAttribute("aria-disabled", "true");
+      }
+      const blocks = screen
+        .getByTestId("grid-blocks")
+        .querySelectorAll(`[data-block-state='${key}']`);
+      expect(blocks).toHaveLength(1);
+      expect(blocks[0].textContent).toContain("Spanish B1");
+      expect(blocks[0].className).toContain(fill);
+      expect(
+        blocks[0].querySelector(`[data-slot-icon='${icon}']`),
+      ).not.toBeNull();
+    });
+
+    it("cannot be picked: a click places nothing and says the time is booked", () => {
+      fireEvent.click(renderFlagged()[0]);
+      expect(allocation.toggleSlot).not.toHaveBeenCalled();
+      expect(toastMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          description: "This slot is already booked. Try another time.",
+        }),
+      );
+    });
+  });
+});
+
+describe("UnifiedCalendar learner's grid", () => {
+  const onPainted = jest.fn();
+  // 09:00–10:00 open, 10:00–11:00 booked, 11:00 too soon, 11:30 limit reached.
+  const RUN = [at(12, 10), at(12, 10, 30), at(12, 11), at(12, 11, 30)];
+
+  function renderFor(surface: "learner" | "host"): void {
+    onPainted.mockClear();
+    calendarData.serverCells = cellMap([
+      ...openHalfHours(9, 10),
+      serverCell(RUN[0], { bookingStatus: "fully-booked" }),
+      serverCell(RUN[1], { bookingStatus: "fully-booked" }),
+      serverCell(RUN[2], { tooSoon: true }),
+      serverCell(RUN[3], { limitReached: true }),
+    ]);
+    renderGrid({
+      mode: surface === "host" ? "allocate" : "select",
+      onPaintedKeysChange: onPainted,
+    });
+  }
+
+  const attributeOf = (name: string, starts: number[]) =>
+    starts.map((start) => cellButton(start).getAttribute(name));
+  const lastPainted = () =>
+    onPainted.mock.calls[onPainted.mock.calls.length - 1];
+
+  it("paints a learner one not-available run across booked, too soon and limit reached", () => {
+    renderFor("learner");
+    const run = RUN.map(cellButton);
+
+    for (const cell of run) {
+      expect(cell).toHaveAttribute("data-slot-paint", "notAvailable");
+      expect(cell.className).toContain("bg-slot-not-available-fill");
+      expect(cell).toHaveAttribute("aria-disabled", "true");
+    }
+    // One look, so one run: a single glyph, and no border between its cells.
+    expect(
+      run.map((cell) => cell.querySelectorAll("[data-slot-icon]").length),
+    ).toEqual([1, 0, 0, 0]);
+    expect(
+      run[0].querySelector("[data-slot-icon]")?.getAttribute("data-slot-icon"),
+    ).toBe("minus");
+    for (const cell of run.slice(1)) {
+      expect(cell.className).toContain("border-t-0");
+    }
+    expect(
+      screen.getByTestId("grid-blocks").querySelectorAll("[data-block-state]"),
+    ).toHaveLength(0);
+  });
+
+  it("keeps each cell's own state, name and reason for the learner", () => {
+    renderFor("learner");
+
+    expect(attributeOf("data-slot-state", [RUN[0], RUN[2], RUN[3]])).toEqual([
+      "fullyBooked",
+      "tooSoon",
+      "limitReached",
+    ]);
+    expect(cellButton(RUN[0]).getAttribute("aria-label")).toMatch(
+      /^Booked · Wed/,
+    );
+    expect(cellButton(RUN[2]).getAttribute("aria-label")).toMatch(
+      /^Too soon · Wed/,
+    );
+    expect(cellButton(RUN[2]).getAttribute("title")).toContain(
+      SLOT_STATUS_TOKENS.tooSoon.hint,
+    );
+    expect(cellButton(RUN[3]).getAttribute("title")).toContain(
+      SLOT_STATUS_TOKENS.limitReached.hint,
+    );
+  });
+
+  it("leaves open time open and pickable for the learner", () => {
+    renderFor("learner");
+    const open = cellButton(at(12, 9));
+
+    expect(open).toHaveAttribute("data-slot-paint", "available");
+    expect(open.className).toContain("bg-slot-open-fill");
+    expect(open).not.toHaveAttribute("aria-disabled");
+    fireEvent.click(open);
+    expect(allocation.toggleSlot).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers a learner's click on a collapsed cell with that cell's own reason", () => {
+    renderFor("learner");
+
+    fireEvent.click(cellButton(RUN[2]));
+    expect(toastMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ title: "Too soon" }),
+    );
+    fireEvent.click(cellButton(RUN[3]));
+    expect(toastMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ title: "Limit reached" }),
+    );
+    expect(allocation.toggleSlot).not.toHaveBeenCalled();
+  });
+
+  it("reports the looks painted, so the learner's legend lists Not available once", () => {
+    renderFor("learner");
+    const [keys, counts] = lastPainted();
+
+    expect(keys.has("notAvailable")).toBe(true);
+    for (const key of ["fullyBooked", "tooSoon", "limitReached"]) {
+      expect(keys.has(key)).toBe(false);
+    }
+    expect(counts.get("notAvailable")).toBe(4);
+    expect(counts.get("available")).toBe(2);
+  });
+
+  it("paints a host every state apart, as resolved", () => {
+    renderFor("host");
+
+    expect(attributeOf("data-slot-paint", [RUN[0], RUN[2], RUN[3]])).toEqual([
+      "fullyBooked",
+      "tooSoon",
+      "limitReached",
+    ]);
+    expect(
+      cellButton(RUN[2]).querySelector("[data-slot-icon='clock']"),
+    ).not.toBeNull();
+    expect(
+      cellButton(RUN[3]).querySelector("[data-slot-icon='ban']"),
+    ).not.toBeNull();
+    expect(
+      screen
+        .getByTestId("grid-blocks")
+        .querySelectorAll("[data-block-state='fullyBooked']"),
+    ).toHaveLength(1);
+    const [keys] = lastPainted();
+    expect(keys.has("fullyBooked")).toBe(true);
+    expect(keys.has("notAvailable")).toBe(false);
   });
 });
