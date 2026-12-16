@@ -25,9 +25,9 @@ import { STREAM_CALL_TYPE } from "../../lib/stream/call-cid";
 import {
   UNUSED_CALL_TYPES,
   UNUSED_CHAT_TYPES,
-  END_USER_ROLES,
-  REACH_PERMISSIONS,
+  STAFF_ROLES,
   BILLABLE_PERMISSIONS,
+  hardenedUnusedTypeGrants,
   matchesPermissionWithScope,
 } from "../../lib/stream/control-plane-contract";
 import { hardenUnusedTypes } from "../../scripts/stream/harden-unused-types";
@@ -41,19 +41,7 @@ describe("harden-unused-types", () => {
 
   it("leaves platform-staff roles alone", () => {
     for (const role of ["admin", "global_admin", "global_read_only"]) {
-      expect(END_USER_ROLES).not.toContain(role);
-    }
-  });
-
-  it("strips every way of reaching a call, including the -any-team variants", () => {
-    for (const base of [
-      "create-call",
-      "join-call",
-      "join-backstage",
-      "join-ended-call",
-    ]) {
-      expect(REACH_PERMISSIONS).toContain(base);
-      expect(REACH_PERMISSIONS).toContain(`${base}-any-team`);
+      expect(STAFF_ROLES).toContain(role);
     }
   });
 
@@ -109,10 +97,12 @@ describe("harden-unused-types", () => {
     );
   });
 
-  it("covers the roles an end user can actually hold", () => {
-    for (const role of ["user", "guest", "anonymous", "call_member"]) {
-      expect(END_USER_ROLES).toContain(role);
-    }
+  it("empties every role an end user can hold", () => {
+    const roles = ["user", "guest", "anonymous", "call_member", "speaker"];
+    const hardened = hardenedUnusedTypeGrants(
+      Object.fromEntries(roles.map((r) => [r, ["read-call"]])),
+    );
+    for (const role of roles) expect(hardened[role]).toEqual([]);
   });
 });
 
@@ -166,7 +156,7 @@ describe("hardenUnusedTypes", () => {
   it("hardens every unused call and chat type and verifies the read-back", async () => {
     expect(await hardenUnusedTypes({ apply: true })).toBe(0);
     for (const t of UNUSED_CALL_TYPES) {
-      expect(calls[t]).toEqual({ user: ["read-call"], admin: ["create-call"] });
+      expect(calls[t]).toEqual({ user: [], admin: ["create-call"] });
     }
     for (const t of UNUSED_CHAT_TYPES) {
       expect(chats[t]).toEqual({

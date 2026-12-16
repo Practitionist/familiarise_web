@@ -18,15 +18,12 @@ import {
   CHANNEL_MODERATOR_REVOKED_GRANTS,
 } from "../../lib/stream/control-plane-contract";
 import { ensureChatTypeGrants } from "../../scripts/stream/ensure-chat-type-grants";
+import {
+  CHANNEL_MODERATOR_KEPT as MODERATOR_KEPT,
+  INTENDED_CHAT_USER as USER_KEPT,
+} from "../fixtures/stream-live-grants";
 
 type Grants = Record<string, string[]>;
-
-const USER_KEPT = [
-  "read-channel-owner",
-  "remove-own-channel-membership-owner",
-  "mute-channel-owner",
-];
-const MODERATOR_KEPT = ["ban-channel-member", "delete-message", "pin-message"];
 const ADMIN = ["create-channel", "truncate-channel", "update-channel-members"];
 
 const live = (): Grants => ({

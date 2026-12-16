@@ -3,11 +3,11 @@
  *
  * Runs:
  *   1. ensureAppSettings (`guest_user_creation_disabled: true`, `enable_hook_payload_compression: false`)
- *   2. ensureCallTypeGrants (`default` role grant hardening)
- *   3. hardenUnusedTypes (unused call types lose reach & billable grants; unused chat types grant end users nothing)
+ *   2. ensureCallTypeGrants (`default`: `user` and `guest` hold nothing; admitted roles hold no structural, billable or transcript grant)
+ *   3. hardenUnusedTypes (unused call and chat types grant end users nothing)
  *   4. ensureDefaultCallTypeSettings (`session.inactivity_timeout_seconds: 300` on `default`)
  *   5. ensureCoPresenterRole (custom `co_presenter` role and its grants on `default`)
- *   6. ensureChatTypeGrants (`messaging`, `team`: `user` creates no channel and holds no creator grant; `channel_moderator` loses settings, freeze and member grants)
+ *   6. ensureChatTypeGrants (`messaging`, `team`: `user` creates no channel and holds no channel-owner grant; `channel_moderator` loses ban, slow mode, settings, freeze and member grants)
  *   7. ensureChatReminders (`reminders` + `read_events` on `messaging`, app `reminders_interval: 1800`)
  *
  * Usage:

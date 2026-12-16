@@ -1,7 +1,7 @@
 /**
- * Hardens the built-in Stream types the app never uses: end-user roles lose reach
- * and billable permissions on the unused call types, and hold no grant at all on
- * the unused chat types. Each write saves the type's pre-image first.
+ * Hardens the built-in Stream types the app never uses: on the unused call types
+ * every role but platform staff holds no grant, and on the unused chat types the
+ * end-user roles hold none. Each write saves the type's pre-image first.
  *
  *   npx tsx scripts/stream/harden-unused-types.ts
  *   npx tsx scripts/stream/harden-unused-types.ts --apply

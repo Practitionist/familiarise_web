@@ -1,10 +1,11 @@
 /**
  * Brings the grants of the chat types the app uses (`messaging`, `team`) to the
- * contract: `user` loses `create-channel` and the owner-scoped truncate, delete,
- * recreate, update and member-update grants; `channel_moderator` loses
- * `update-channel`, `update-channel-frozen` and `update-channel-members`. Grants
- * replace per role, so it derives each role from the live list and writes only
- * the roles that change.
+ * contract (`intendedChatTypeGrants`): `user` loses `create-channel` and every grant
+ * Stream scopes to the channel's owner, keeping those scoped to the person's own
+ * message, attachment or thread; `channel_moderator` loses ban, slow mode, settings,
+ * freeze and member grants in every scope. Grants replace per role, so it derives
+ * each role from the live list, writes only the roles that change, and passes only
+ * when the whole map Stream reads back equals the intended one.
  *
  *   npx tsx scripts/stream/ensure-chat-type-grants.ts
  *   npx tsx scripts/stream/ensure-chat-type-grants.ts --apply

@@ -3,9 +3,9 @@
  */
 
 /**
- * The intended Stream grants, pinned against the shape of the live app's grant maps
- * (read on 2026-12-15): a signed-in user, a channel or call creator and a channel
- * moderator hold no structural power; the server does it as admin.
+ * The intended Stream grants, pinned against the shape of the live app's grant maps:
+ * a signed-in user, a channel or call creator and a channel moderator hold no
+ * structural power; the server does it as admin.
  */
 
 import {
@@ -18,62 +18,40 @@ import {
   intendedDefaultCallTypeGrants,
 } from "../../lib/stream/control-plane-contract";
 import { getChannelTypeFromId } from "../../lib/stream-channel-ids";
+import {
+  CHANNEL_MODERATOR_KEPT,
+  INTENDED_CHAT_USER,
+  LIVE_CHANNEL_MEMBER,
+  liveAudioCallType,
+  liveChatType,
+  liveDefaultCallType,
+} from "../fixtures/stream-live-grants";
 
 type Grants = Record<string, string[]>;
 
-/** The live `team` grants for the end-user roles, trimmed to what the contract touches. */
+/** The `team` grants before the first apply: `user` also held create-channel and the structural creator grants. */
 const LIVE_TEAM = (): Grants => ({
+  ...liveChatType(),
   user: [
+    ...liveChatType().user,
     "create-channel",
     "delete-channel-owner",
-    "mute-channel-owner",
-    "read-channel-owner",
     "recreate-channel-owner",
-    "remove-own-channel-membership-owner",
     "truncate-channel-owner",
     "update-channel-members-owner",
     "update-channel-owner",
   ],
-  channel_member: ["read-channel", "create-message", "mute-channel"],
   channel_moderator: [
-    "ban-channel-member",
-    "delete-message",
-    "pin-message",
-    "read-message-flags",
+    ...liveChatType().channel_moderator,
     "update-channel",
-    "update-channel-cooldown",
     "update-channel-frozen",
     "update-channel-members",
   ],
-  admin: ["create-channel", "truncate-channel", "update-channel-members"],
 });
 
-/** The live `messaging` grants: the five creator grants are already gone there. */
-const LIVE_MESSAGING = (): Grants => ({
-  ...LIVE_TEAM(),
-  user: [
-    "create-channel",
-    "mute-channel-owner",
-    "read-channel-owner",
-    "remove-own-channel-membership-owner",
-  ],
-});
-
-const STRUCTURAL_CHANNEL_GRANTS = [
-  "create-channel",
-  "truncate-channel",
-  "delete-channel",
-  "recreate-channel",
-  "update-channel",
-  "update-channel-members",
-  "update-channel-frozen",
-];
-const holdsStructural = (perms: string[] = []) =>
-  perms.filter((p) =>
-    STRUCTURAL_CHANNEL_GRANTS.some(
-      (base) => p === base || p === `${base}-owner` || p === `${base}-any-team`,
-    ),
-  );
+/** A grant on any of these lets its holder read or post in a channel. */
+const CHANNEL_ACCESS =
+  /^(read-channel|read-channel-members|create-message|create-reply|create-reaction|create-attachment|upload-attachment|send-custom-event)(-owner)?(-any-team)?$/;
 
 describe("chat types in use", () => {
   it("are messaging and team", () => {
@@ -81,43 +59,42 @@ describe("chat types in use", () => {
   });
 
   it.each([
-    ["messaging", LIVE_MESSAGING],
-    ["team", LIVE_TEAM],
+    ["live today", liveChatType],
+    ["before the first apply", LIVE_TEAM],
   ])(
-    "%s: a user creates no channel and a creator holds no structural grant",
-    (_type, live) => {
-      const intended = intendedChatTypeGrants(live());
-      expect(holdsStructural(intended.user)).toEqual([]);
-      expect(intended.user).toEqual([
-        "mute-channel-owner",
-        "read-channel-owner",
-        "remove-own-channel-membership-owner",
-      ]);
+    "%s: user keeps only its own-message, attachment and thread grants",
+    (_when, live) => {
+      expect(intendedChatTypeGrants(live()).user).toEqual(INTENDED_CHAT_USER);
     },
   );
 
-  it("strips a scoped create-channel too", () => {
+  it("strips a scoped create-channel and a team-scoped channel-owner grant too", () => {
     const intended = intendedChatTypeGrants({
-      user: ["create-channel-any-team", "read-channel"],
+      user: [
+        "create-channel-any-team",
+        "read-channel-owner-any-team",
+        "update-message-owner",
+      ],
     });
-    expect(intended.user).toEqual(["read-channel"]);
+    expect(intended.user).toEqual(["update-message-owner"]);
   });
 
-  it("channel_moderator keeps message moderation and loses the three structural grants", () => {
-    const intended = intendedChatTypeGrants(LIVE_TEAM());
-    expect(intended.channel_moderator).toEqual([
-      "ban-channel-member",
-      "delete-message",
-      "pin-message",
-      "read-message-flags",
-      "update-channel-cooldown",
-    ]);
+  it("channel_moderator keeps message moderation and loses ban, slow mode and the structural grants in every scope", () => {
+    const intended = intendedChatTypeGrants({
+      ...LIVE_TEAM(),
+      channel_moderator: [
+        ...LIVE_TEAM().channel_moderator,
+        "ban-channel-member-owner",
+        "update-channel-cooldown-any-team",
+      ],
+    });
+    expect(intended.channel_moderator).toEqual(CHANNEL_MODERATOR_KEPT);
   });
 
   it("keeps every other role as it is", () => {
     const live = LIVE_TEAM();
     const intended = intendedChatTypeGrants(live);
-    expect(intended.channel_member).toEqual(live.channel_member);
+    expect(intended.channel_member).toEqual(LIVE_CHANNEL_MEMBER);
     expect(intended.admin).toEqual(live.admin);
   });
 
@@ -132,10 +109,40 @@ describe("chat types in use", () => {
     expect(intendedChatTypeGrants).toHaveLength(1);
   });
 
-  it("a moderator collaborator (channel_moderator) cannot change members, settings or freeze a session chat", () => {
-    const moderator = intendedChatTypeGrants(LIVE_TEAM()).channel_moderator;
-    expect(moderator).toContain("delete-message");
+  // Once removed, a person holds only the app-wide `user` role on the channel they created.
+  it.each([
+    ["a removed collaborator who created a session chat", "team"],
+    ["a DM party removed from a DM they created", "messaging"],
+    [
+      "an organisation host removed from the organisation, on the event channel they created",
+      "team",
+    ],
+  ])("%s holds nothing that reads or posts in it", (_who, type) => {
+    expect(CHAT_TYPES_IN_USE as readonly string[]).toContain(type);
+    const user = intendedChatTypeGrants(liveChatType()).user;
+    expect(user.filter((p) => CHANNEL_ACCESS.test(p))).toEqual([]);
+  });
+
+  it("a member's read, post, react, flag, mute and leave come from channel_member", () => {
+    const member = intendedChatTypeGrants(liveChatType()).channel_member;
     for (const perm of [
+      "read-channel",
+      "create-message",
+      "create-reaction",
+      "flag-message",
+      "mute-channel",
+      "remove-own-channel-membership",
+    ]) {
+      expect(member).toContain(perm);
+    }
+  });
+
+  it("an accepted moderator collaborator keeps message moderation and cannot ban, set slow mode, change members or freeze", () => {
+    const moderator = intendedChatTypeGrants(LIVE_TEAM()).channel_moderator;
+    expect(moderator).toEqual(expect.arrayContaining(CHANNEL_MODERATOR_KEPT));
+    for (const perm of [
+      "ban-channel-member",
+      "update-channel-cooldown",
       "update-channel-members",
       "update-channel",
       "update-channel-frozen",
@@ -176,84 +183,61 @@ describe("unused call types", () => {
     expect(UNUSED_CALL_TYPES as readonly string[]).not.toContain("default");
   });
 
-  it("audio_call and agent lose reach and billable grants", () => {
-    const hardened = hardenedUnusedTypeGrants({
-      user: [
-        "create-call",
-        "join-call",
-        "start-recording",
-        "start-transcription",
-        "start-broadcasting",
-        "update-call-owner",
-        "read-call",
-      ],
-      call_member: ["join-call-any-team", "end-call", "read-call"],
-    });
-    expect(hardened.user).toEqual(["update-call-owner", "read-call"]);
-    expect(hardened.call_member).toEqual(["end-call", "read-call"]);
+  it("hold no end-user grant at all and leave staff roles alone", () => {
+    const live = liveAudioCallType();
+    const hardened = hardenedUnusedTypeGrants({ ...live, host: ["end-call"] });
+    for (const role of ["user", "call_member", "guest", "host"]) {
+      expect(hardened[role]).toEqual([]);
+    }
+    expect(hardened.admin).toEqual(live.admin);
+    expect(hardened.global_read_only).toEqual(live.global_read_only);
   });
 });
 
 describe("the default call type", () => {
-  /** The live `default` grants for `user` and `call_member`. */
-  const LIVE_DEFAULT = (): Grants => ({
-    user: [
-      "create-call-reaction",
-      "mute-users-owner",
-      "pin-call-track-owner",
-      "read-call",
-      "remove-call-member-owner",
-      "send-audio",
-      "update-call-member-owner",
-      "update-call-owner",
-      "update-call-settings-owner",
-    ],
-    call_member: [
-      "join-call",
-      "join-call-any-team",
-      "mute-users-owner",
-      "pin-call-track-owner",
-      "remove-call-member-owner",
-      "update-call-member-owner",
-      "update-call-owner",
-      "update-call-permissions-owner",
-      "update-call-settings-owner",
-    ],
+  const STRUCTURE =
+    /^(update-call|update-call-settings|update-call-permissions|update-call-member|update-call-member-role|remove-call-member)(-owner|-any-team)?$/;
+
+  it("a user or guest who is not a member holds nothing: no read-call, no transcripts", () => {
+    const intended = intendedDefaultCallTypeGrants(liveDefaultCallType());
+    expect(intended.user).toEqual([]);
+    expect(intended.guest).toEqual([]);
   });
 
-  const STRUCTURE =
-    /^(update-call|update-call-settings|update-call-permissions|update-call-member|remove-call-member)(-owner|-any-team)?$/;
-
-  it("user and call_member hold no update-call or member grant in any scope", () => {
+  it("call_member holds no structural grant in any scope, and no transcripts", () => {
+    const live = liveDefaultCallType();
     const intended = intendedDefaultCallTypeGrants({
-      ...LIVE_DEFAULT(),
-      user: [
-        ...LIVE_DEFAULT().user,
-        "update-call",
+      ...live,
+      call_member: [
+        ...live.call_member,
+        "update-call-owner",
+        "update-call-member-role-owner",
         "update-call-permissions-any-team",
         "remove-call-member",
       ],
     });
-    for (const role of ["user", "call_member"]) {
-      expect(intended[role].filter((p) => STRUCTURE.test(p))).toEqual([]);
-    }
+    expect(intended.call_member.filter((p) => STRUCTURE.test(p))).toEqual([]);
+    expect(intended.call_member).not.toContain("list-transcriptions");
   });
 
-  it("the creator keeps mute and pin, which the host's client uses", () => {
-    const intended = intendedDefaultCallTypeGrants(LIVE_DEFAULT());
-    for (const role of ["user", "call_member"]) {
-      expect(intended[role]).toContain("mute-users-owner");
-      expect(intended[role]).toContain("pin-call-track-owner");
-    }
-    expect(intended.call_member).toContain("join-call");
+  it("the creator, a member, keeps mute and pin through call_member, which the host's Mute all uses", () => {
+    const intended = intendedDefaultCallTypeGrants(liveDefaultCallType());
+    expect(intended.call_member).toEqual(
+      expect.arrayContaining([
+        "join-call",
+        "read-call",
+        "mute-users-owner",
+        "pin-call-track-owner",
+      ]),
+    );
   });
 
-  it("leaves co_presenter as it is", () => {
+  it("co_presenter keeps publish, mute and pin and loses transcripts", () => {
     const coPresenter = ["join-call", "mute-users", "pin-call-track"];
     expect(
       intendedDefaultCallTypeGrants({
-        ...LIVE_DEFAULT(),
-        co_presenter: coPresenter,
+        ...liveDefaultCallType(),
+        co_presenter: [...coPresenter, "list-transcriptions"],
       }).co_presenter,
     ).toEqual(coPresenter);
   });
