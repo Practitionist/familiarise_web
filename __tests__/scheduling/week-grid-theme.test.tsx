@@ -8,6 +8,7 @@ import { render, screen, within } from "@testing-library/react";
 
 import { CalendarGridSkeleton } from "@/components/scheduling/CalendarSkeletons";
 import { WeekGrid, type GhostPiece } from "@/components/scheduling/WeekGrid";
+import { FIT_COUNT_TEXT_CLASS } from "@/lib/scheduling/interval-status-tokens";
 import { buildWeekCells } from "@/lib/scheduling/week-grid-model";
 import { weekRowModel } from "@/lib/time/grid-zone";
 
@@ -49,7 +50,7 @@ function renderGrid() {
       dayFits={[2, 0, 0, 0, 0, 0, 0]}
       ghost={[ghostPiece("fits", true), ghostPiece("blocked", false)]}
       onPreview={() => {}}
-      todayIndex={-1}
+      todayIndex={5}
       inPeriodDays={days.map((_, index) => index === 3)}
       nowAtomStartMs={0}
       nowFraction={0}
@@ -113,15 +114,16 @@ describe("WeekGrid canvas colours", () => {
     );
     const columns = within(header).getAllByRole("columnheader").slice(1);
     expect(classesOf(columns[0])).toContain("border-border");
-    // A day inside the booking's dates is tinted with the neutral surface.
+    // A day inside the booking's dates is tinted with the neutral surface, today with 10% primary.
     expect(classesOf(columns[3])).toContain("bg-muted");
     expect(classesOf(columns[0])).not.toContain("bg-muted");
+    expect(classesOf(columns[5])).toContain("bg-primary/10");
   });
 
-  it("prints a day's fit count in the open family's strong tone", () => {
+  it("prints a day's fit count in the one colour measured against every header tint", () => {
     const grid = renderGrid();
     const [fits, none] = Array.from(grid.querySelectorAll("[data-day-fit]"));
-    expect(classesOf(fits)).toContain("text-slot-open-border");
+    expect(classesOf(fits)).toContain(FIT_COUNT_TEXT_CLASS);
     expect(classesOf(none)).toContain("text-muted-foreground");
   });
 

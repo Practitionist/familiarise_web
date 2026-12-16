@@ -17,6 +17,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import {
+  FIT_COUNT_TEXT_CLASS,
   paintKeyFor,
   REQUESTED_OUTLINE,
   SLOT_STATUS_TOKENS,
@@ -734,7 +735,7 @@ export function WeekGrid({
                     className={cn(
                       "text-[11px] leading-4",
                       dayFits[index] > 0
-                        ? "font-medium text-slot-open-border"
+                        ? cn("font-medium", FIT_COUNT_TEXT_CLASS)
                         : "text-muted-foreground",
                     )}
                   >

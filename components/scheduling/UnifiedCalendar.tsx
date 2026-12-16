@@ -76,6 +76,7 @@ import {
 } from "@/lib/scheduling/allocationMessages";
 import { useToast } from "@/hooks/use-toast";
 import {
+  FIT_COUNT_TEXT_CLASS,
   isFreeStatusKey,
   isOccupiedStatusKey,
   paintKeyFor,
@@ -1514,7 +1515,7 @@ export function UnifiedCalendar({
                     className={cn(
                       "text-xs",
                       fits > 0
-                        ? "font-medium text-slot-open-border"
+                        ? cn("font-medium", FIT_COUNT_TEXT_CLASS)
                         : "text-muted-foreground",
                     )}
                   >

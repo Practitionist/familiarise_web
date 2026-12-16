@@ -3,9 +3,6 @@
  * states, computed from the token table and the palette module it paints
  * from, in both themes, plus the vocabulary itself: labels, families, cues.
  */
-import { readFileSync } from "node:fs";
-import path from "node:path";
-
 import {
   NOT_AVAILABLE_REASON_KEYS,
   SLOT_STATUS_KEYS,
@@ -19,16 +16,7 @@ import {
   type SlotFamily,
   type SlotTheme,
 } from "@/lib/scheduling/slot-palette";
-import { cardHexOf, contrast } from "../fixtures/slot-contrast";
-
-const globalsCss = readFileSync(
-  path.join(process.cwd(), "app", "globals.css"),
-  "utf8",
-);
-const CARD: Record<SlotTheme, string> = {
-  light: cardHexOf(globalsCss, "light"),
-  dark: cardHexOf(globalsCss, "dark"),
-};
+import { CARD, contrast } from "../fixtures/slot-contrast";
 
 const ACTIVE = SLOT_STATUS_KEYS.filter(
   (key) => !SLOT_STATUS_TOKENS[key].contrastExempt,

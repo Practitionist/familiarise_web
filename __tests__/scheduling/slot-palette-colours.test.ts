@@ -14,6 +14,7 @@ import postcss from "postcss";
 import tailwindcss from "tailwindcss";
 
 import {
+  FIT_COUNT_TEXT_CLASS,
   REQUESTED_OUTLINE,
   SLOT_CELL_BASE_CLASS,
   SLOT_STATUS_KEYS,
@@ -31,20 +32,12 @@ import {
 } from "@/lib/scheduling/slot-palette";
 import tailwindConfig from "@/tailwind.config";
 import {
-  cardHexOf,
+  CARD,
   contrast,
-  darkScopeSelectorOf,
+  darkScopeSelector,
+  over,
+  themeGrey,
 } from "../fixtures/slot-contrast";
-
-const globalsCss = readFileSync(
-  path.join(process.cwd(), "app", "globals.css"),
-  "utf8",
-);
-
-const CARD: Record<SlotTheme, string> = {
-  light: cardHexOf(globalsCss, "light"),
-  dark: cardHexOf(globalsCss, "dark"),
-};
 
 const CASES = SLOT_THEMES.flatMap((theme) =>
   SLOT_FAMILIES.map((family) => [theme, family] as [SlotTheme, SlotFamily]),
@@ -100,14 +93,28 @@ describe("slot palette: contrast in both themes", () => {
     },
   );
 
-  it.each(SLOT_THEMES)(
-    "%s: the open border is strong enough to read as the header's fit count",
-    (theme) => {
-      expect(
-        contrast(SLOT_PALETTE[theme].open.border as string, CARD[theme]),
-      ).toBeGreaterThanOrEqual(4.5);
-    },
-  );
+  // The "N fit" count is 11px text on the header: the page's background, the
+  // muted tint of a day inside the booking's dates, today's 10% primary tint.
+  describe.each(SLOT_THEMES)("%s: the fit count", (theme) => {
+    // `text-slot-open-text` names the family and which of its colours.
+    const [, family, part] =
+      /^text-slot-(open)-(border|text)$/.exec(FIT_COUNT_TEXT_CLASS) ?? [];
+    const colour =
+      part === "border" || part === "text"
+        ? SLOT_PALETTE[theme].open[part]
+        : null;
+    const background = themeGrey(theme, "background");
+
+    it.each([
+      ["the header", background],
+      ["a day inside the booking's dates", themeGrey(theme, "muted")],
+      ["today's column", over(themeGrey(theme, "primary"), background, 0.1)],
+      ["a month cell", CARD[theme]],
+    ])("clears 4.5:1 on %s", (_where, surface) => {
+      expect(family).toBe("open");
+      expect(contrast(colour as string, surface)).toBeGreaterThanOrEqual(4.5);
+    });
+  });
 
   it.each(SLOT_THEMES)(
     "%s: the closed hatch is decorative, fainter than any border",
@@ -139,7 +146,7 @@ describe("slot palette: variables", () => {
   });
 
   it("switches to dark under the selector globals.css declares its dark card on", () => {
-    expect(SLOT_DARK_SCOPE).toBe(darkScopeSelectorOf(globalsCss));
+    expect(SLOT_DARK_SCOPE).toBe(darkScopeSelector());
   });
 });
 

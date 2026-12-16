@@ -405,6 +405,9 @@ export const REQUESTED_OUTLINE = {
     "border-2 border-slot-this-booking-border bg-slot-this-booking-fill",
 } as const;
 
+/** The "N fit" count's text: the open family's tone that clears 4.5:1 on every header tint, in both themes. */
+export const FIT_COUNT_TEXT_CLASS = "text-slot-open-text";
+
 /**
  * Everything a cell needs except its state. Width only, no border colour:
  * Tailwind resolves two same-specificity colour utilities by stylesheet
