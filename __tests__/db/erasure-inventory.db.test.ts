@@ -152,6 +152,7 @@ it("clears every column the list says it clears", async () => {
     report: randomUUID(),
     booking: randomUUID(),
     review: randomUUID(),
+    productReview: randomUUID(),
     stranger: (await seedUser()).userId,
     classPlan: randomUUID(),
   };

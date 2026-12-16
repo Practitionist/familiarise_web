@@ -15,8 +15,10 @@ export interface Subject {
   product: string;
   report: string;
   booking: string;
-  /** A review they wrote. */
+  /** A review they wrote of their own profile, and replied to. */
   review: string;
+  /** A review they wrote of their own product, and replied to. */
+  productReview: string;
   /** Somebody else. */
   stranger: string;
 }
@@ -371,7 +373,7 @@ export const COLUMNS: Record<string, Columns> = {
     row: (s) => ({ ...byExpert(s), id: s.classPlan }),
   },
   DigitalProduct: {
-    row: byExpert,
+    row: (s) => ({ ...byExpert(s), id: s.product }),
     cleared: "coverImagePath",
     kept: { takedownReason: "Our decision" },
     undecided: {
@@ -422,26 +424,32 @@ export const COLUMNS: Record<string, Columns> = {
     "The complaint is its own evidence",
   ),
   ExpertReview: {
-    row: (s) => ({ id: s.review, learnerProfileId: s.learner }),
-    cleared: "reviewDescription",
+    row: (s) => ({
+      id: s.review,
+      learnerProfileId: s.learner,
+      expertProfileId: s.expert,
+    }),
+    cleared: "reviewDescription replyBody",
     kept: { ratingUnitId: "A star stays, shown as anonymous" },
-    undecided: { replyBody: "The expert's own words" },
   },
   ExpertReviewRevision: {
     row: (s) => ({ reviewId: s.review }),
     cleared: "reviewDescription",
   },
   DigitalProductReview: {
-    kept: {
-      body: "A review stays, without its author",
-      removalReason: "Our decision",
-    },
-    undecided: { "replyBody reportReason": "The expert's own words" },
+    row: (s) => ({
+      id: s.productReview,
+      buyerId: s.user,
+      productId: s.product,
+    }),
+    cleared: "body replyBody",
+    kept: { removalReason: "Our decision" },
+    undecided: { reportReason: "The expert's own words" },
   },
-  DigitalProductReviewRevision: othersRecord(
-    "body",
-    "A review stays, without its author",
-  ),
+  DigitalProductReviewRevision: {
+    row: (s) => ({ reviewId: s.productReview }),
+    cleared: "body",
+  },
   AppointmentFeedback: {
     row: (s) => ({ userId: s.user, appointmentId: s.booking }),
     cleared: "comment",

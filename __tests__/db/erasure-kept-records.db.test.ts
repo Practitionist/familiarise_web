@@ -1,7 +1,8 @@
 /**
  * What an erasure keeps without the person, on real Postgres: call presence keeps its intervals
- * under a pseudonym, delivery events keep what deliverability needs and lose the address, and a
- * review keeps its star while its text, its past versions and the reviewer's name go.
+ * under a pseudonym, delivery events keep what deliverability needs and lose the address, a
+ * review of an expert or a product keeps its star while its text, its past versions and the
+ * reviewer's name go, and the person's own replies to reviews lose their text.
  */
 import { randomUUID } from "node:crypto";
 import "../fixtures/erasure-vendors-succeed";
@@ -11,6 +12,7 @@ import {
   sanitisePublicReview,
 } from "../../lib/data/review-public";
 import { scrubUser } from "../../lib/compliance/erasure/scrub-user";
+import { reviewerDisplayName } from "../../lib/digital-products/review-display";
 import { clientOf, seedSubject } from "./erasure-harness";
 import { relaxedInsert } from "./relaxed-insert-harness";
 import { inRolledBackTransaction } from "./rollback-harness";
@@ -73,6 +75,66 @@ async function review(
     reviewDescription: "Asha's first draft",
   });
   return id;
+}
+
+type Seeded = Awaited<ReturnType<typeof seedSubject>>;
+type Host = Awaited<ReturnType<typeof seedHost>>;
+
+/**
+ * The person's review of somebody's product with a past version, and, as the expert and seller,
+ * their reply to a learner's review and to two buyers' reviews of their product, one reply
+ * removed by staff.
+ */
+async function seedProductReviewsAndReplies(
+  tx: Tx,
+  subject: Seeded,
+  [host, coHost]: [Host, Host],
+) {
+  const product = await tx.digitalProduct.create({
+    data: {
+      title: "Host's guide",
+      pricePaise: BigInt(0),
+      slug: `db-tier-${randomUUID()}`,
+      description: "A guide",
+      category: "DOCUMENT",
+      expertProfileId: host.expertProfileId,
+    },
+    select: { id: true },
+  });
+  const select = { id: true } as const;
+  const own = await tx.digitalProductReview.create({
+    data: {
+      productId: product.id,
+      buyerId: subject.user,
+      rating: 4,
+      body: "Asha: worth it",
+      revisionNo: 2,
+      revisions: { create: { revisionNo: 1, rating: 5, body: "Asha's take" } },
+    },
+    select,
+  });
+  const learner = await tx.learnerProfile.create({
+    data: { userId: host.userId },
+    select,
+  });
+  const repliedTo = await review(tx, learner.id, subject.expert, "ONE_TO_ONE");
+  const reply = { replyBody: "Thank you, from Asha", repliedAt: JOINED };
+  await tx.expertReview.update({ where: { id: repliedTo }, data: reply });
+  const buyerReview = { body: "A buyer's words", rating: 3, ...reply };
+  const live = await tx.digitalProductReview.create({
+    data: { ...buyerReview, productId: subject.product, buyerId: host.userId },
+    select,
+  });
+  const removed = await tx.digitalProductReview.create({
+    data: {
+      ...buyerReview,
+      productId: subject.product,
+      buyerId: coHost.userId,
+      replyRemovedAt: LEFT,
+    },
+    select,
+  });
+  return { own: own.id, repliedTo, live: live.id, removed: removed.id };
 }
 
 /** A delivery event as the Resend webhook stores it. */
@@ -152,6 +214,10 @@ async function eraseAmidEverything() {
       coHost.expertProfileId,
       "GROUP",
     );
+    const replies = await seedProductReviewsAndReplies(tx, subject, [
+      host,
+      coHost,
+    ]);
     await tx.$executeRawUnsafe(`SET LOCAL session_replication_role = origin`);
 
     await scrubUser(clientOf(tx), subject.user, { selfService: true });
@@ -169,6 +235,29 @@ async function eraseAmidEverything() {
         select: { userId: true, meetingId: true, leftAt: true },
       }),
       orgMeetingId: orgMeeting.meetingId,
+      replies,
+      productReviews: await tx.digitalProductReview.findMany({
+        where: { id: { in: [replies.own, replies.live, replies.removed] } },
+        select: {
+          id: true,
+          rating: true,
+          body: true,
+          replyBody: true,
+          repliedAt: true,
+          replyRemovedAt: true,
+          buyer: { select: { name: true, erasedAt: true } },
+          revisions: { select: { rating: true, body: true } },
+        },
+      }),
+      repliedTo: await tx.expertReview.findUniqueOrThrow({
+        where: { id: replies.repliedTo },
+        select: {
+          rating: true,
+          reviewDescription: true,
+          replyBody: true,
+          repliedAt: true,
+        },
+      }),
       addressHits: addressHits[0].count,
       bounced: await tx.emailEvent.findUniqueOrThrow({
         where: { id: bounced.id },
@@ -247,4 +336,43 @@ it("keeps a review's star; its text, past versions and reviewer go from the publ
       ratingUnitId: null,
     });
   }
+});
+
+/** One of the product reviews the case read back. */
+function productReview(id: string) {
+  const row = outcome.productReviews.find((r) => r.id === id);
+  if (!row) throw new Error(`product review ${id} was not read`);
+  return row;
+}
+
+it("keeps a product review's star; its text and past versions go, and it reads as from a deleted user", () => {
+  const own = productReview(outcome.replies.own);
+  expect(own).toMatchObject({
+    rating: 4,
+    body: null,
+    revisions: [{ rating: 5, body: null }],
+  });
+  expect(reviewerDisplayName(own.buyer)).toBe("Deleted user");
+});
+
+it("clears the text of the person's own replies and leaves the reviews they answered whole", () => {
+  expect(outcome.repliedTo).toEqual({
+    rating: 4,
+    reviewDescription: "Asha here: it changed my career",
+    replyBody: null,
+    repliedAt: null,
+  });
+  expect(productReview(outcome.replies.live)).toMatchObject({
+    rating: 3,
+    body: "A buyer's words",
+    replyBody: null,
+    repliedAt: null,
+  });
+  // A reply staff removed keeps the removal and when it was written, without its words.
+  expect(productReview(outcome.replies.removed)).toMatchObject({
+    body: "A buyer's words",
+    replyBody: null,
+    repliedAt: JOINED,
+    replyRemovedAt: LEFT,
+  });
 });

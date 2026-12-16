@@ -10,7 +10,8 @@ import { NextRequest } from "next/server";
 import prisma, { type Tx } from "../../lib/prisma";
 import { fakeStorage, PDF_BYTES } from "../fixtures/fake-object-storage";
 import { retryModerationEnforcement } from "../../scripts/cleanup/retry-moderation-enforcement";
-import { seedHost } from "./booking/harness";
+import { HOUR_MS, seedHost } from "./booking/harness";
+import { seedWebinar } from "./booking/harness-seats";
 import { holdOpen, someoneWaits } from "./erasure-harness";
 import { seedConsultationRoom } from "./stream/harness-rooms";
 import { publicObjectUrl } from "../../lib/storage/public-object-url";
@@ -448,6 +449,40 @@ it("mails a receipt when the request is filed and one notice when it completes, 
 
   expect(await noticesOf(id)).toHaveLength(2);
   expect(await addressLeft(email)).toBe(0);
+});
+
+it("holds a host's deletion, at either door, while an ended free webinar waits for its attendance check", async () => {
+  const webinar = await seedWebinar({
+    capacity: 10,
+    startsAt: new Date(Date.now() - 2 * HOUR_MS),
+    price: 0,
+  });
+  const { userId } = webinar.host;
+  const { id } = await prisma.erasureRequest.create({ data: { userId } });
+  const params = { params: Promise.resolve({ id }) };
+  const held = {
+    code: "ERASURE_BLOCKED_ACTIVE_APPOINTMENTS",
+    breakdown: expect.objectContaining({ sessionsAwaitingOutcome: 1 }),
+  };
+
+  const own = await deleteOwnAccount(userId);
+  expect(own.status).toBe(409);
+  expect(await own.json()).toMatchObject(held);
+  const operator = await process({} as never, params);
+  expect(operator.status).toBe(409);
+  expect(await operator.json()).toMatchObject(held);
+
+  await prisma.appointmentOccurrence.updateMany({
+    where: { appointmentId: webinar.appointmentId },
+    data: {
+      completionStatus: "COMPLETED",
+      outcome: "HELD",
+      outcomeAt: new Date(),
+    },
+  });
+
+  expect((await deleteOwnAccount(userId)).status).toBe(202);
+  expect(await requestOf(userId)).toMatchObject({ id, status: "IN_PROGRESS" });
 });
 
 it("leaves no request behind when a live booking refuses the deletion", async () => {
