@@ -77,6 +77,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import {
   isFreeStatusKey,
+  isOccupiedStatusKey,
   SLOT_STATUS_TOKENS,
   type SlotStatusKey,
 } from "@/lib/scheduling/interval-status-tokens";
@@ -143,7 +144,7 @@ import {
 } from "@/components/scheduling/SessionTray";
 import { maxSessionsPerDayFor } from "@/utils/scheduling-engine/sessionCaps";
 import {
-  overlapTooltip,
+  busyTooltip,
   WeekGrid,
   type CellTooltip,
   type GhostPiece,
@@ -1349,7 +1350,7 @@ export function UnifiedCalendar({
         return;
       }
       if (!cell.isThisEvent && (!cell.isAvailable || cell.isBooked)) {
-        toast(slotUnavailable(cell.statusKey === "fullyBooked"));
+        toast(slotUnavailable(isOccupiedStatusKey(cell.statusKey)));
         return;
       }
 
@@ -1399,10 +1400,10 @@ export function UnifiedCalendar({
         };
       }
       if (
-        cell.statusKey === "fullyBooked" ||
+        isOccupiedStatusKey(cell.statusKey) ||
         cell.statusKey === "partiallyBooked"
       ) {
-        return overlapTooltip(cell.overlapping);
+        return busyTooltip(cell);
       }
       return null;
     },

@@ -33,6 +33,8 @@ export interface ServerCell {
   outsideCoHostHoursOf?: readonly string[];
   /** Starts later than a 1:1 booking may be placed. */
   beyondHorizon?: boolean;
+  /** A booked session of the host's own that no published window covers; sent only to a viewer who sees booking details. */
+  outsidePublishedHours?: boolean;
 }
 
 export interface AtomContext {
@@ -137,6 +139,8 @@ export function describeAtom(
     isThisEventSlot: isThisEvent,
     isRescheduling: isTentative,
     isBookedForDisplay: isFullyBooked,
+    // A session that has ended leaves nothing to act on, so it stays booked.
+    isNeedsAttention: server?.outsidePublishedHours === true && !isInPast,
     isPartiallyBooked,
     isAvailable,
     isOutsidePeriod,

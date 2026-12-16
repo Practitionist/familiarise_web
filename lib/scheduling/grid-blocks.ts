@@ -4,7 +4,10 @@
  * instead of a pill per half-hour. Pure, so the overlay, its tests and any
  * reader agree on where a run starts and ends.
  */
-import type { SlotStatusKey } from "@/lib/scheduling/interval-status-tokens";
+import {
+  isOccupiedStatusKey,
+  type SlotStatusKey,
+} from "@/lib/scheduling/interval-status-tokens";
 import type { CellView } from "@/lib/scheduling/week-grid-model";
 import { formatClockTime } from "@/lib/time/display";
 import { ScheduleCalculationService } from "@/utils/scheduling-engine/ScheduleCalculationService";
@@ -12,6 +15,7 @@ import { ScheduleCalculationService } from "@/utils/scheduling-engine/ScheduleCa
 /** The states drawn as blocks; every other state stays a per-cell fill. */
 export const BLOCK_STATES: ReadonlySet<SlotStatusKey> = new Set<SlotStatusKey>([
   "fullyBooked",
+  "needsAttention",
   "partiallyBooked",
   "thisEvent",
   "selected",
@@ -56,7 +60,7 @@ function ownerOf(cell: BlockCell): string {
 
 function blockLabel(cell: BlockCell): string {
   const title =
-    cell.statusKey === "fullyBooked" || cell.statusKey === "partiallyBooked"
+    isOccupiedStatusKey(cell.statusKey) || cell.statusKey === "partiallyBooked"
       ? cell.overlapping[0]?.title
       : undefined;
   return title || cell.stateLabel;

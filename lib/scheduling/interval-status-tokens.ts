@@ -186,7 +186,7 @@ const SLOT_STATUS_PAINT: Record<SlotStatusKey, SlotStatusPaint> = {
   },
   needsAttention: {
     label: "Needs attention",
-    hint: "A booked session outside your published hours.",
+    hint: "A booked session outside the published hours.",
     family: "alert",
     icon: "warning",
     interactive: false,
@@ -329,6 +329,11 @@ export const NOT_AVAILABLE_REASON_KEYS: readonly SlotStatusKey[] = [
 /** The legend's heading over `NOT_AVAILABLE_REASON_KEYS`. */
 export const NOT_AVAILABLE_LABEL = "Not available";
 
+/** Time a booking wholly occupies, whichever of its states it paints. */
+export function isOccupiedStatusKey(key: SlotStatusKey): boolean {
+  return key === "fullyBooked" || key === "needsAttention";
+}
+
 /** The free state: a click may place a session on it. */
 export function isFreeStatusKey(key: SlotStatusKey): boolean {
   return key === "available";
@@ -383,6 +388,8 @@ export interface SlotVisualFlags {
   isThisEventSlot: boolean;
   isRescheduling: boolean;
   isBookedForDisplay: boolean;
+  /** Booked, but no published window covers the session. */
+  isNeedsAttention?: boolean;
   isPartiallyBooked: boolean;
   isAvailable: boolean;
   /** Published, but outside the booking's scheduling period. */
@@ -402,13 +409,16 @@ export interface SlotVisualFlags {
  * Which token a cell paints from — the one place that decision is made.
  * "Just taken" outranks "Picked" so a conflicted pick is visible for the
  * render before it is dropped; gone outranks every not-bookable reason.
+ * "Needs attention" is a kind of booked time, so it only refines a booked cell.
  */
 export function resolveSlotStatusKey(flags: SlotVisualFlags): SlotStatusKey {
   if (flags.isJustTaken) return "justTaken";
   if (flags.isSelected) return "selected";
   if (flags.isThisEventSlot) return "thisEvent";
   if (flags.isRescheduling) return "rescheduling";
-  if (flags.isBookedForDisplay) return "fullyBooked";
+  if (flags.isBookedForDisplay) {
+    return flags.isNeedsAttention ? "needsAttention" : "fullyBooked";
+  }
   if (flags.isPartiallyBooked) return "partiallyBooked";
   if (!flags.isAvailable) return "unavailable";
   if (flags.isInPast) return "past";

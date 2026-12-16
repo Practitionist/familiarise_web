@@ -81,6 +81,8 @@ type SlotTimingWithOverlap = TIntervalTiming & {
   outsideCoHostHoursOf?: string[];
   /** Starts later than a 1:1 booking may be placed. */
   beyondHorizon?: true;
+  /** A booked session of the host's own that no published window covers; only for a viewer who sees booking details. */
+  outsidePublishedHours?: true;
 };
 
 // #1164 — browser-only cache for the polling grid. `private`, not the sibling's
@@ -1156,6 +1158,9 @@ export async function GET(
       timezone,
       type: consultant.scheduleType === "WEEKLY" ? "WEEKLY" : "CUSTOM",
     });
+    const uncoveredStarts = new Set(
+      orphanCells.map((cell) => new Date(cell.startsAt).getTime()),
+    );
     if (orphanCells.length > 0) {
       const loc = makeLocalizer(timezone);
       for (const cell of orphanCells) {
@@ -1230,6 +1235,14 @@ export async function GET(
             startMs,
             endMs,
           );
+          // The index holds the host's own bookings only, so a learner's or a
+          // co-host's busy time outside the hours is never flagged.
+          if (
+            uncoveredStarts.has(startMs) &&
+            slot.overlappingAppointments.length > 0
+          ) {
+            slot.outsidePublishedHours = true;
+          }
         }
         // The writers refuse a start at or before the cutoff.
         if (endMs > nowMs && startMs <= leadCutoffMs) slot.tooSoon = true;

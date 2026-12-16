@@ -427,9 +427,7 @@ export interface WeekGridProps {
 }
 
 /** Overlap detail as tooltip lines, without party identity beyond what the route allowed. */
-export function overlapTooltip(
-  overlapping: OverlapDetail[],
-): CellTooltip | null {
+function overlapTooltip(overlapping: OverlapDetail[]): CellTooltip | null {
   if (overlapping.length === 0) return null;
   return {
     title: overlapping[0].title,
@@ -440,6 +438,24 @@ export function overlapTooltip(
         appointment.with ? `with ${appointment.with}` : null,
       ].filter((line): line is string => Boolean(line)),
     ),
+  };
+}
+
+const OUTSIDE_PUBLISHED_HOURS_NOTE =
+  "This session is outside the published hours.";
+
+/**
+ * A busy cell's tooltip: the booking's detail, led by why the host should look
+ * when the session sits outside the published hours.
+ */
+export function busyTooltip(
+  cell: Pick<CellView, "statusKey" | "overlapping">,
+): CellTooltip | null {
+  const detail = overlapTooltip(cell.overlapping);
+  if (cell.statusKey !== "needsAttention") return detail;
+  return {
+    title: detail?.title ?? SLOT_STATUS_TOKENS.needsAttention.label,
+    lines: [OUTSIDE_PUBLISHED_HOURS_NOTE, ...(detail?.lines ?? [])],
   };
 }
 
