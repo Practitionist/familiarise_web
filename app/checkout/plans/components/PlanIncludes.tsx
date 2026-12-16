@@ -1,5 +1,7 @@
 /** The plan's "Includes" lines, attributed to the expert who set them; an empty list renders nothing. */
-export function PlanIncludes({ lines }: { lines: readonly string[] }) {
+export function PlanIncludes({
+  lines,
+}: Readonly<{ lines: readonly string[] }>) {
   if (lines.length === 0) return null;
   return (
     <div className="flex items-center justify-between">
