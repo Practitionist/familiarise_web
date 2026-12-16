@@ -198,7 +198,7 @@ are busy time and nothing more, so the route never reads whether they are
 holds. For every other viewer
 (the public, a learner, an organisation operator, who gets the busy/free grid
 without detail) the body carries neither key, pinned in
-`__tests__/scheduling/grid-route-host-states.test.ts`. Adding a field to the
+`__tests__/scheduling/grid-route-flags.test.ts`. Adding a field to the
 body moves `MARKER_VERSION`, so a cached body of the older shape is never
 revalidated into place. A free cell outside an accepted co-host's published hours is flagged
 `outsideCoHostHours` (with `outsideCoHostHoursOf`, first names, for a viewer who
