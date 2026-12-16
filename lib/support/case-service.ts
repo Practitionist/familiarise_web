@@ -1836,11 +1836,7 @@ export async function executePatchLifecycleTx(
     where: {
       id: input.caseId,
       updatedAt: new Date(input.expectedUpdatedAt),
-      ...(input.status
-        ? { status: existing.status }
-        : isLegalHoldOnlyPatch(input)
-          ? {}
-          : { status: { not: "CLOSED" } }),
+      ...lifecycleStatusGuard(input, existing.status),
     },
     data: buildLifecycleUpdateData(existing, input, noteTrimmed, now),
   });
@@ -1914,6 +1910,27 @@ export async function executePatchLifecycleTx(
     supportCase: refreshed,
   };
 }
+
+/** The status a lifecycle write expects: the one it moves from, any but CLOSED for a plain edit, none for a legal-hold toggle. */
+function lifecycleStatusGuard(
+  input: PatchSupportCaseInput,
+  current: SupportCaseStatus,
+): Prisma.SupportCaseWhereInput {
+  if (input.status) return { status: current };
+  if (isLegalHoldOnlyPatch(input)) return {};
+  return { status: { not: "CLOSED" } };
+}
+
+/** Excludes an appeal still waiting for its decision; every bulk writer that resolves or closes cases filters on it. */
+export const NOT_UNDECIDED_APPEAL: Prisma.SupportCaseWhereInput = {
+  NOT: {
+    OR: [
+      { appealOfDecisionId: { not: null } },
+      { appealOfModerationActionId: { not: null } },
+    ],
+    decisions: { none: {} },
+  },
+};
 
 /** An appeal leaves review only with its decision, which resolves it in the decision's own transaction. */
 async function undecidedAppealRefusalTx(

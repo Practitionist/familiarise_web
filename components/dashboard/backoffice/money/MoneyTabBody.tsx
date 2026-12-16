@@ -43,7 +43,7 @@ async function AuditLogBody({
 }
 
 /** One money section's body. Detail links read the tree from the capability context. */
-export async function MoneyTabBody({
+export function MoneyTabBody({
   tabKey,
   cap,
   viewerId,

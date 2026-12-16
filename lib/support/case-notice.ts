@@ -46,5 +46,6 @@ export const SELF_REVIEW_APPEAL_NOTICE =
 /** A decision notice's text, with the self-review notice when the appeal's own decider decided it. */
 export function decisionNoticeText(message: string, selfReview: boolean) {
   if (!selfReview) return message;
-  return `${message.endsWith(".") ? message : `${message}.`} ${SELF_REVIEW_APPEAL_NOTICE}`;
+  const sentence = message.endsWith(".") ? message : `${message}.`;
+  return `${sentence} ${SELF_REVIEW_APPEAL_NOTICE}`;
 }
