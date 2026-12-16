@@ -54,8 +54,8 @@ function replayAmount(body: {
 }
 
 /**
- * What a non-replay run sends: the figure its second-approver check cleared, refused when the
- * same rule prices it differently now. An explicit amount is the writer's to check against the balance.
+ * What a non-replay run sends: the figure its pricing cleared, refused when the same rule
+ * prices it differently now. An explicit amount is the writer's to check against the balance.
  */
 async function clearedIssueAmount(
   body: { paymentId: string; amountPaise?: number; tierOverridePct?: number },
@@ -64,7 +64,7 @@ async function clearedIssueAmount(
   if (body.amountPaise !== undefined) return body.amountPaise;
   const cleared = clearedRefundPaise(priced);
   if (body.tierOverridePct !== undefined) {
-    // An approved override whose ladder quote has moved is refused, never re-priced or capped.
+    // An override whose ladder quote has moved since pricing is refused, never re-priced or capped.
     const today = await ladderOverrideAmount(
       body.paymentId,
       body.tierOverridePct,
@@ -188,27 +188,22 @@ export const POST = withOpsAction(
   },
   {
     stepUp: true,
-    secondApprover: {
-      route: "/api/admin/refunds/issue",
-      target: ({ body }) => ({ kind: "Payment", id: body.paymentId }),
-      // A body naming both runs straight into the door's own refusal.
-      amountPaise: async (body) => {
-        // A refund the door would refuse is never held for a second admin.
-        const replay = await assertRefundDoorOpen(
-          body.paymentId,
-          issueDedupeKey(body),
-          replayAmount(body),
-        );
-        // A matching replay moves no money: the door answers the stored refund, unheld.
-        if (replay) return { amountPaise: 0, replay: true };
-        if (body.tierOverridePct === undefined) {
-          return body.amountPaise ?? refundablePaymentPaise(body.paymentId);
-        }
-        if (body.amountPaise !== undefined) return 0;
-        return (
-          await ladderOverrideAmount(body.paymentId, body.tierOverridePct)
-        ).amountPaise;
-      },
+    // A body naming both an amount and an override runs straight into the door's own refusal.
+    price: async (body) => {
+      // A refund the door would refuse is refused before it is priced.
+      const replay = await assertRefundDoorOpen(
+        body.paymentId,
+        issueDedupeKey(body),
+        replayAmount(body),
+      );
+      // A matching replay moves no money: the door answers the stored refund.
+      if (replay) return { amountPaise: 0, replay: true };
+      if (body.tierOverridePct === undefined) {
+        return body.amountPaise ?? refundablePaymentPaise(body.paymentId);
+      }
+      if (body.amountPaise !== undefined) return 0;
+      return (await ladderOverrideAmount(body.paymentId, body.tierOverridePct))
+        .amountPaise;
     },
   },
 );

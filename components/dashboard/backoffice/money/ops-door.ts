@@ -36,13 +36,6 @@ export async function callOpsDoor(
   return json;
 }
 
-/** Above ₹25,000 with two admins, a money door answers 202 and waits for another admin. */
-export const PROPOSED_TOAST = "Sent to another admin for approval";
-
-export function isProposed(data: Record<string, unknown>): boolean {
-  return data.status === "PROPOSED";
-}
-
 /** A door as a mutation: toasts the outcome and refreshes the given reads. */
 export function useOpsDoor(opts: {
   /** The success toast, or how to word it from the route's answer. */
@@ -70,7 +63,7 @@ export function useOpsDoor(opts: {
     onSuccess: (data) => {
       const done =
         typeof opts.success === "string" ? opts.success : opts.success(data);
-      toast({ title: isProposed(data) ? PROPOSED_TOAST : done });
+      toast({ title: done });
       opts.onDone?.(data);
     },
     onError: (err: Error) => {
@@ -83,7 +76,7 @@ export function useOpsDoor(opts: {
       });
       opts.onFailed?.();
     },
-    // A refused door can still have moved state (a failed approval stays APPROVED).
+    // A refused gateway door can still have moved state before it failed.
     onSettled: () => {
       for (const key of opts.invalidate)
         void queryClient.invalidateQueries({ queryKey: [...key] });

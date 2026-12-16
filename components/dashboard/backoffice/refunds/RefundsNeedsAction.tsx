@@ -6,11 +6,7 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
-import {
-  callOpsDoor,
-  isProposed,
-  PROPOSED_TOAST,
-} from "@/components/dashboard/backoffice/money/ops-door";
+import { callOpsDoor } from "@/components/dashboard/backoffice/money/ops-door";
 import { TargetCell } from "@/components/dashboard/backoffice/money/TargetCell";
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import { AllCaughtUp } from "@/components/dashboard/EmptyState";
@@ -243,13 +239,11 @@ export function RefundsNeedsAction({
               reason: reason ?? "",
             });
             if ("error" in body) throw new Error(body.error);
-            const res = await callOpsDoor(
+            await callOpsDoor(
               `/api/admin/disputes/${recording}/deduction`,
               body,
             );
-            toast({
-              title: isProposed(res) ? PROPOSED_TOAST : "Amount recorded",
-            });
+            toast({ title: "Amount recorded" });
             refresh();
             setRecording(null);
           }}

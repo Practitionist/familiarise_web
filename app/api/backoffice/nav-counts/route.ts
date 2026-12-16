@@ -31,7 +31,6 @@ import {
 } from "@/lib/backoffice/capability";
 import { backlogCountReads } from "@/lib/backoffice/needs-attention";
 import { readRefundNeedsHuman } from "@/lib/backoffice/needs-human";
-import { proposalStatusWhere } from "@/lib/backoffice/ops-proposals";
 import {
   HELD_REFERRAL_WHERE,
   OPEN_BREACH_WHERE,
@@ -139,7 +138,6 @@ function queueReads(
   viewerId: string,
   now: Date,
 ): Record<SingleReadQueue, QueueRead> {
-  const proposed = proposalStatusWhere("PROPOSED", now);
   const waiting = needsHumanWhere(now);
   const pendingPayouts = payoutListWhere({ status: "PENDING" });
   return {
@@ -219,14 +217,6 @@ function queueReads(
       detail: () =>
         prisma.expertPayout.aggregate({
           where: pendingPayouts,
-          ...COUNT_ALL,
-          _min: { createdAt: true },
-        }),
-    },
-    approvals: {
-      detail: () =>
-        prisma.opsActionProposal.aggregate({
-          where: proposed,
           ...COUNT_ALL,
           _min: { createdAt: true },
         }),

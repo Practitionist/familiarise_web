@@ -37,7 +37,7 @@ import {
   releaseSystemClosedCaseTx,
   systemCloseHoldRefusalTx,
 } from "./system-case-close";
-import { moneyDoorsRefusal } from "./case-service";
+import { moneyDoorsRefusal, NOT_UNDECIDED_APPEAL } from "./case-service";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const HOUR_MS = 3_600_000;
@@ -575,6 +575,7 @@ async function attemptAutoCloseCase(
           status: "RESOLVED",
           resolvedAt: { lte: autoCloseCutoff },
           deletedAt: null,
+          ...NOT_UNDECIDED_APPEAL,
         },
         data: { status: "CLOSED", closedAt: now },
       });
@@ -615,12 +616,13 @@ function recordAutoCloseRefusal(
     result.autoCloseHolds.push({ caseId, reason });
 }
 
-/** RESOLVED cases past the auto-close window. */
+/** RESOLVED cases past the auto-close window, except an appeal with no decision, which stays RESOLVED for staff to reopen and decide. */
 function autoCloseWhere(now: Date): Prisma.SupportCaseWhereInput {
   return {
     status: "RESOLVED",
     resolvedAt: { lte: new Date(now.getTime() - AUTO_CLOSE_DAYS_MS) },
     deletedAt: null,
+    ...NOT_UNDECIDED_APPEAL,
   };
 }
 
