@@ -235,8 +235,12 @@ export const auth = betterAuth({
     // address cannot be auto-linked into on a later OAuth sign-in. This also
     // makes a duplicate sign-up answer exactly like a new one.
     requireEmailVerification: true,
+    // Scheduled like the code a new address gets, so both answers cost the same.
     onExistingUserSignUp: async ({ user }) => {
-      await notifyExistingAccountSignUp(user);
+      void scheduleAfter(
+        () => notifyExistingAccountSignUp(user),
+        "auth:existing-account",
+      );
     },
     password: {
       hash: (password) => bcrypt.hash(password, 12),

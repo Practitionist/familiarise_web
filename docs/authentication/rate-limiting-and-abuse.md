@@ -289,10 +289,12 @@ request at most 5 codes a day"), which reveals nothing about the address. See
   the "someone tried to sign up with your address" notice
   (`EXISTING_ACCOUNT_SIGN_UP`), which the per-recipient mail cap limits to 5
   per address per day.
-- **Timing does not leak.** The reset and code callbacks only schedule their
-  send with `scheduleAfter` (Netlify `waitUntil`), and other auth mail runs in
-  BetterAuth's `advanced.backgroundTasks`, whose handler is `scheduleAfter`,
-  so the response returns before any mail is rendered, read for or sent.
+- **Timing does not leak.** The reset, code and existing-account callbacks
+  only schedule their send with `scheduleAfter` (Netlify `waitUntil`), so a
+  sign-up for a known address costs the same as one for a new address. Other
+  auth mail runs in BetterAuth's `advanced.backgroundTasks`, whose handler is
+  `scheduleAfter`, so the response returns before any mail is rendered, read
+  for or sent.
 - **Codes go only to unverified accounts.** `sendVerificationCode`
   (`lib/auth/account-lifecycle.ts`) sends nothing for an unknown or already
   verified address, while the endpoint still answers `{ success: true }`.

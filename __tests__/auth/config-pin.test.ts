@@ -10,6 +10,7 @@
 const mockFindUser = jest.fn();
 const mockSendReset = jest.fn();
 const mockSendCode = jest.fn();
+const mockSendExisting = jest.fn();
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: { user: { findUnique: (...a: unknown[]) => mockFindUser(...a) } },
@@ -17,6 +18,7 @@ jest.mock("../../lib/prisma", () => ({
 jest.mock("../../lib/email", () => ({
   sendPasswordResetEmail: (...a: unknown[]) => mockSendReset(...a),
   sendVerificationEmail: (...a: unknown[]) => mockSendCode(...a),
+  sendExistingAccountEmail: (...a: unknown[]) => mockSendExisting(...a),
 }));
 jest.mock("../../lib/novu/subscriber", () => ({ deleteSubscriber: jest.fn() }));
 jest.mock("../../lib/api/after-safe", () => ({
@@ -111,7 +113,7 @@ describe("lib/auth.ts config pin", () => {
     );
   });
 
-  it("starts no reset or code work until the response is sent", async () => {
+  it("starts no reset, code or existing-account work until the response is sent", async () => {
     const after = jest.mocked(scheduleAfter);
     after.mockClear();
     mockFindUser.mockResolvedValue({ emailVerified: false });
@@ -124,6 +126,9 @@ describe("lib/auth.ts config pin", () => {
       url: "",
       token: "reset-token",
     });
+    await options.emailAndPassword?.onExistingUserSignUp?.({
+      user: { id: "u-2", email: "c@example.com" } as never,
+    });
     await otp.options.sendVerificationOTP({
       email: "b@example.com",
       otp: "123456",
@@ -133,6 +138,7 @@ describe("lib/auth.ts config pin", () => {
     expect(mockSendReset).not.toHaveBeenCalled();
     expect(mockFindUser).not.toHaveBeenCalled();
     expect(mockSendCode).not.toHaveBeenCalled();
+    expect(mockSendExisting).not.toHaveBeenCalled();
     for (const [task] of after.mock.calls) await task();
     expect(mockSendReset).toHaveBeenCalledWith(
       expect.objectContaining({ token: "reset-token", userId: "u-1" }),
@@ -140,6 +146,10 @@ describe("lib/auth.ts config pin", () => {
     expect(mockSendCode).toHaveBeenCalledWith(
       expect.objectContaining({ email: "b@example.com", otp: "123456" }),
     );
+    expect(mockSendExisting).toHaveBeenCalledWith({
+      email: "c@example.com",
+      userId: "u-2",
+    });
   });
 
   it.each([
