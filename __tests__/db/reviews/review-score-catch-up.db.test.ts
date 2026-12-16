@@ -294,6 +294,7 @@ describe("catch-up-review-scores", () => {
       const paymentId = await pay(tx, who.userId, event.appointmentId, paid);
       await groupReview(tx, hostId, event, who.id);
       await recomputeConsultantRating(tx, hostId, SCORED_AT);
+      await recomputeConsultantRating(tx, presenterId, SCORED_AT);
       await refundedLater(tx, paymentId);
       const run = await catchUpReviewScores({ now: RUN_AT });
       return {
@@ -304,6 +305,6 @@ describe("catch-up-review-scores", () => {
     });
     expect(out.run.found).toBe(1);
     expect(out.host.ratingAggregatedAt).toEqual(RUN_AT);
-    expect(out.presenter.ratingAggregatedAt).toBeNull();
+    expect(out.presenter.ratingAggregatedAt).toEqual(SCORED_AT);
   });
 });

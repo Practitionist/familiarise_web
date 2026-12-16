@@ -8,7 +8,6 @@ import { createRunFailureReporter } from "@/lib/observability/run-failures";
 import { RETURNED_DISPUTE_STATUSES } from "@/lib/payments/refundable-balance";
 import { recomputeConsultantRating } from "@/lib/reviews";
 
-const JOB = "catch-up-review-scores";
 /** A score stamped before this instant was computed under earlier scoring rules and is recomputed once. */
 const SCORING_RULES_CHANGED_AT = new Date("2026-12-20T00:00:00Z");
 /** A refund's transaction can commit after a recompute that began later than the refund's stamp. */
@@ -81,18 +80,60 @@ export async function catchUpReviewScores(
 ): Promise<CatchUpReviewScoresResult> {
   const limit = Math.min(Math.max(1, opts.limit ?? DEFAULT_LIMIT), MAX_LIMIT);
   const now = opts.now ?? new Date();
-  return withCronLock(JOB, { failMode: "open" }, async (lease) => {
-    const outOfTime = untilAborted(startDeadline(), lease.signal);
-    const failures = createRunFailureReporter("reviews");
-    let cursor = await readJobCheckpoint(JOB);
-    let found = 0;
-    let recomputed = 0;
-    let failed = 0;
-    try {
-      for (;;) {
-        const window = await nextWindow(cursor);
-        for (const { id, due } of window) {
-          if (due && (found >= limit || outOfTime())) {
+  return withCronLock(
+    "catch-up-review-scores",
+    { failMode: "open" },
+    async (lease) => {
+      const outOfTime = untilAborted(startDeadline(), lease.signal);
+      const failures = createRunFailureReporter("reviews");
+      let cursor = await readJobCheckpoint("catch-up-review-scores");
+      let found = 0;
+      let recomputed = 0;
+      let failed = 0;
+      try {
+        for (;;) {
+          const window = await nextWindow(cursor);
+          for (const { id, due } of window) {
+            if (due && (found >= limit || outOfTime())) {
+              return {
+                found,
+                recomputed,
+                failed,
+                hasMore: true,
+                checkpoint: cursor,
+              };
+            }
+            cursor = id;
+            if (!due) continue;
+            found += 1;
+            try {
+              await withSerializableRetry(() =>
+                prisma.$transaction(
+                  (tx) => recomputeConsultantRating(tx, id, now),
+                  {
+                    isolationLevel:
+                      Prisma.TransactionIsolationLevel.Serializable,
+                  },
+                ),
+              );
+              recomputed += 1;
+            } catch (error) {
+              failed += 1;
+              failures.add("catchUpReviewScore", error, {
+                expertProfileId: id,
+              });
+            }
+          }
+          if (window.length < SCAN_WINDOW) {
+            return {
+              found,
+              recomputed,
+              failed,
+              hasMore: false,
+              checkpoint: null,
+            };
+          }
+          if (outOfTime()) {
             return {
               found,
               recomputed,
@@ -101,45 +142,10 @@ export async function catchUpReviewScores(
               checkpoint: cursor,
             };
           }
-          cursor = id;
-          if (!due) continue;
-          found += 1;
-          try {
-            await withSerializableRetry(() =>
-              prisma.$transaction(
-                (tx) => recomputeConsultantRating(tx, id, now),
-                {
-                  isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-                },
-              ),
-            );
-            recomputed += 1;
-          } catch (error) {
-            failed += 1;
-            failures.add("catchUpReviewScore", error, { expertProfileId: id });
-          }
         }
-        if (window.length < SCAN_WINDOW) {
-          return {
-            found,
-            recomputed,
-            failed,
-            hasMore: false,
-            checkpoint: null,
-          };
-        }
-        if (outOfTime()) {
-          return {
-            found,
-            recomputed,
-            failed,
-            hasMore: true,
-            checkpoint: cursor,
-          };
-        }
+      } finally {
+        failures.flush();
       }
-    } finally {
-      failures.flush();
-    }
-  });
+    },
+  );
 }
