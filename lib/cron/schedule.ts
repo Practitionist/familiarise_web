@@ -635,7 +635,8 @@ const TARGET_TIMEOUTS_MS: Partial<Record<Target, number>> = {
   // No Novu page starts after 10 s and each request times out at 5 s.
   "novu-step-failure-probe": 20_000,
   "reconcile-orphaned-confirmations": 20_000,
-  "appointment-reminders": 20_000,
+  // A session started by the 16 s start deadline stages its bell and email inside this.
+  "appointment-reminders": 24_000,
   "expire-stale-requests": 20_000,
   "reschedule-proposals": 20_000,
   "settle-cancelled-sessions": 20_000,

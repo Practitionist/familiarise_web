@@ -55,8 +55,8 @@ export interface CleanupJobEntry {
 
 // Per-run defaults for the per-row booking sweeps the ticker drives. `?limit=`
 // overrides them (clamped to LIMIT_CAP); no caller gets an unbounded cohort.
-/** Sessions per reminder window; each costs a bell and an email. */
-const MAX_REMINDER_SESSIONS_PER_WINDOW = 25;
+/** Sessions per page of a reminder window; each costs a bell and an email, and a window pages until the drain deadline. */
+const REMINDER_SESSIONS_PER_PAGE = 25;
 /** Parents and slot outcomes per bite; one Stream report each, bites until the drain deadline. */
 const MAX_AUTO_COMPLETE_PER_PASS = 25;
 /** Candidates per bite; each is checked against a Stream call report. */
@@ -428,14 +428,12 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     build: () =>
       cleanupRoute({
         job: "appointment-reminders",
-        run: async (req) => {
+        run: async (req, { startedAt }) => {
           const { sendAppointmentReminders } =
             await import("@/scripts/appointments/send-appointment-reminders");
           return sendAppointmentReminders({
-            maxPerWindow: parseLimitParamOrDefault(
-              req,
-              MAX_REMINDER_SESSIONS_PER_WINDOW,
-            ),
+            pageSize: parseLimitParamOrDefault(req, REMINDER_SESSIONS_PER_PAGE),
+            startedAt,
           });
         },
         summarize: (r) => ({

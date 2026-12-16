@@ -95,6 +95,7 @@ import {
 } from "@/scripts/appointments/send-appointment-reminders";
 import { paidParticipant } from "@/lib/booking/participants";
 import { TARGET_EVERY_MINUTES } from "@/lib/cron/schedule";
+import { SWEEP_START_DEADLINE_MS } from "@/lib/cron/run-deadline";
 
 const bell = notifyAppointmentReminder as jest.Mock;
 const redisSet = (redis as unknown as { set: jest.Mock }).set;
@@ -183,6 +184,71 @@ it("skips staged sessions in the cohort read, so a full window still reaches its
   slotFindMany.mockImplementation(original);
 
   expect(bell).toHaveBeenCalledTimes(5);
+});
+
+/** A cohort read over `sessions` that honours the window, the id exclusion and the page size. */
+function servesWindow<T extends { id: string; startsAt: Date }>(sessions: T[]) {
+  return async (...args: unknown[]) => {
+    const { where, take } = args[0] as {
+      where: { id?: { notIn: string[] }; startsAt: { gte: Date; lte: Date } };
+      take: number;
+    };
+    return sessions
+      .filter((s) => s.startsAt >= where.startsAt.gte)
+      .filter((s) => s.startsAt <= where.startsAt.lte)
+      .filter((s) => !where.id?.notIn.includes(s.id))
+      .slice(0, take);
+  };
+}
+
+async function sessionsInOneHourWindow(count: number) {
+  const [template] = await slotFindMany();
+  return Array.from({ length: count }, (_, i) => ({
+    ...template,
+    id: `slot-${i}`,
+    appointment: { ...template.appointment, id: `appt-${i}` },
+  }));
+}
+
+it("pages a window holding more sessions than one page until every reminder is staged", async () => {
+  const original = slotFindMany.getMockImplementation();
+  // No session here stages an email row, so only the run's own id exclusion moves the page on.
+  slotFindMany.mockImplementation(
+    servesWindow(await sessionsInOneHourWindow(60)),
+  );
+  slotFindMany.mockClear();
+
+  const result = await sendAppointmentReminders({ pageSize: 25 });
+  slotFindMany.mockImplementation(original);
+
+  expect(result).toMatchObject({ success: true, reminders1h: 60 });
+  expect(bell).toHaveBeenCalledTimes(60);
+  const reminded = bell.mock.calls.map(([, , key]) => key);
+  expect(new Set(reminded).size).toBe(60);
+});
+
+it("starts no session once the start deadline has passed", async () => {
+  const original = slotFindMany.getMockImplementation();
+  slotFindMany.mockImplementation(
+    servesWindow(await sessionsInOneHourWindow(60)),
+  );
+  const startedAt = Date.now();
+  let clock = startedAt;
+  const now = jest.spyOn(Date, "now").mockImplementation(() => clock);
+  // The first session's bell outlasts the whole start budget.
+  bell.mockImplementationOnce(async () => {
+    clock += SWEEP_START_DEADLINE_MS;
+  });
+
+  const result = await sendAppointmentReminders({
+    pageSize: 25,
+    startedAt,
+  });
+  now.mockRestore();
+  slotFindMany.mockImplementation(original);
+
+  expect(bell).toHaveBeenCalledTimes(1);
+  expect(result.reminders1h).toBe(1);
 });
 
 it("refuses overlapping runs without a database lease and retries after recovery", async () => {
