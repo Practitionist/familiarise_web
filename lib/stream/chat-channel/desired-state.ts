@@ -403,7 +403,8 @@ const eventPlanSelect = {
   },
 };
 
-const eventAppointmentSelect = {
+// Built per call: the seat predicate comes from a module that reaches this one through the booking transitions.
+const eventAppointmentSelect = () => ({
   select: {
     id: true,
     deletedAt: true,
@@ -415,7 +416,7 @@ const eventAppointmentSelect = {
       select: { userId: true },
     },
   },
-};
+});
 
 function loadEvents(webinarIds: string[], classIds: string[]) {
   return Promise.all([
@@ -429,7 +430,7 @@ function loadEvents(webinarIds: string[], classIds: string[]) {
             status: true,
             deletedAt: true,
             webinarPlan: eventPlanSelect,
-            appointment: eventAppointmentSelect,
+            appointment: eventAppointmentSelect(),
           },
         }),
     classIds.length === 0
@@ -443,7 +444,7 @@ function loadEvents(webinarIds: string[], classIds: string[]) {
             deletedAt: true,
             schedulingPeriodEndsAt: true,
             classPlan: eventPlanSelect,
-            appointment: eventAppointmentSelect,
+            appointment: eventAppointmentSelect(),
           },
         }),
   ]);
@@ -469,7 +470,7 @@ type LoadedEvent = {
   deletedAt: Date | null;
   schedulingPeriodEndsAt?: Date | null;
   plan: Prisma.WebinarPlanGetPayload<typeof eventPlanSelect>;
-  appointment: Prisma.AppointmentGetPayload<typeof eventAppointmentSelect> | null;
+  appointment: Prisma.AppointmentGetPayload<ReturnType<typeof eventAppointmentSelect>> | null;
 };
 
 function fillEventDraft(

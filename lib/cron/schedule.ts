@@ -310,6 +310,8 @@ export const TARGET_EVERY_MINUTES: Partial<Record<Target, number>> = {
   "reconcile-orphaned-recordings": 60,
   "wind-down-deactivated-orgs": 60,
   "stream-sync": 60,
+  // Every tick at 5 to 60 minutes is full on some day; prompt chat work rides the after-commit pass and the open route.
+  "reconcile-chat-channels": 90,
 };
 
 /**
@@ -377,7 +379,7 @@ export const TARGET_OFFSET_MINUTES: Partial<Record<Target, number>> = {
   "reconcile-gateway-settlements": 55,
   "reconcile-ledgers": 55,
   "tds-return-draft": 55,
-  "reconcile-chat-channels": 0,
+  "reconcile-chat-channels": 65,
   "stream-control-plane-drift": 15,
   "transfer-recordings": 0,
   "reconcile-sessions": 10,

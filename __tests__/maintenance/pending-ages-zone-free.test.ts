@@ -18,6 +18,8 @@ const GAUGES = {
   webhookEvents: 0,
   emailRetries: 0,
   notificationRetries: 0,
+  chatMarks: 0,
+  chatDirty: 0,
 };
 
 it("binds the clock as epoch seconds and reads no column through a time zone", async () => {

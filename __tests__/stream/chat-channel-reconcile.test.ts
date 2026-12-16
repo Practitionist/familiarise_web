@@ -1,19 +1,19 @@
 /**
  * @jest-environment node
  */
-jest.mock("@/lib/prisma", () => jest.requireActual("./chat-channel-harness").prismaModule);
-jest.mock("@/lib/stream-client", () => jest.requireActual("./chat-channel-harness").streamClientModule);
+jest.mock("@/lib/prisma", () => jest.requireActual("../fixtures/chat-channel-harness").prismaModule);
+jest.mock("@/lib/stream-client", () => jest.requireActual("../fixtures/chat-channel-harness").streamClientModule);
 jest.mock("@/lib/stream/chat-channel/desired-state", () =>
-  jest.requireActual("./chat-channel-harness").desiredStateModule(),
+  jest.requireActual("../fixtures/chat-channel-harness").desiredStateModule(),
 );
-jest.mock("@/lib/stream/chat-channel/marks", () => jest.requireActual("./chat-channel-harness").marksModule());
-jest.mock("@/actions/stream/chat/user.action", () => jest.requireActual("./chat-channel-harness").sideModules.userAction);
-jest.mock("@/lib/stream/system-message", () => jest.requireActual("./chat-channel-harness").sideModules.systemMessage);
-jest.mock("@/lib/cron/with-cron-lock", () => jest.requireActual("./chat-channel-harness").sideModules.cronLock);
-jest.mock("@/lib/observability/standing-finding", () => jest.requireActual("./chat-channel-harness").sideModules.standing);
-jest.mock("@/lib/observability/report", () => jest.requireActual("./chat-channel-harness").sideModules.report);
-jest.mock("@/lib/observability/run-failures", () => jest.requireActual("./chat-channel-harness").sideModules.runFailures);
-jest.mock("@/lib/auth-helpers", () => jest.requireActual("./chat-channel-harness").sideModules.authHelpers);
+jest.mock("@/lib/stream/chat-channel/marks", () => jest.requireActual("../fixtures/chat-channel-harness").marksModule());
+jest.mock("@/actions/stream/chat/user.action", () => jest.requireActual("../fixtures/chat-channel-harness").sideModules.userAction);
+jest.mock("@/lib/stream/system-message", () => jest.requireActual("../fixtures/chat-channel-harness").sideModules.systemMessage);
+jest.mock("@/lib/cron/with-cron-lock", () => jest.requireActual("../fixtures/chat-channel-harness").sideModules.cronLock);
+jest.mock("@/lib/observability/standing-finding", () => jest.requireActual("../fixtures/chat-channel-harness").sideModules.standing);
+jest.mock("@/lib/observability/report", () => jest.requireActual("../fixtures/chat-channel-harness").sideModules.report);
+jest.mock("@/lib/observability/run-failures", () => jest.requireActual("../fixtures/chat-channel-harness").sideModules.runFailures);
+jest.mock("@/lib/auth-helpers", () => jest.requireActual("../fixtures/chat-channel-harness").sideModules.authHelpers);
 
 import {
   reconcileChatChannels,
@@ -31,7 +31,7 @@ import {
   record,
   resetFakes,
   world,
-} from "./chat-channel-harness";
+} from "../fixtures/chat-channel-harness";
 
 const mockStaff = fakes.staff;
 const mockUpdateMany = fakes.rows.updateMany;

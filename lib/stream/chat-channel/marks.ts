@@ -3,9 +3,8 @@ import type {
   ChatDirtyScope,
   Prisma,
 } from "@prisma/client";
-import prisma, { type Tx } from "@/lib/prisma";
+import prisma from "@/lib/prisma";
 import { newId } from "@/lib/ids/new-id";
-import { paidParticipant } from "@/lib/booking/participants";
 import { bookingOrgId, getDmChannelId } from "@/lib/stream-utils";
 import {
   CLASS_PREFIX,
@@ -13,29 +12,6 @@ import {
   WEBINAR_PREFIX,
 } from "@/lib/stream-channel-ids";
 import { DM_ELIGIBLE_STATUSES } from "@/lib/stream/dm-eligibility-statuses";
-
-export interface ChatDirtyMarkInput {
-  scope: ChatDirtyScope;
-  scopeId: string;
-  /** Narrows an appointment, plan or organisation mark to one person's channels. */
-  userId?: string | null;
-}
-
-/** Records that these chats may have changed, inside the caller's transaction; an insert never conflicts. */
-export async function markChatDirty(
-  tx: Tx,
-  marks: ChatDirtyMarkInput[],
-): Promise<void> {
-  if (marks.length === 0) return;
-  await tx.chatChannelDirtyMark.createMany({
-    data: marks.map((m) => ({
-      id: newId(),
-      scope: m.scope,
-      scopeId: m.scopeId,
-      userId: m.userId ?? null,
-    })),
-  });
-}
 
 /** A row the fold creates when it is missing, keyed by its Stream channel id. */
 export interface ChatChannelSeed {
@@ -227,6 +203,8 @@ async function resolveEventBooking(
   }
   const openable = event.status === "SCHEDULED" || event.status === "COMPLETED";
   if (host && openable && !appt.deletedAt) {
+    // Lazy: the booking transitions reach this module, and the seat rules reach them.
+    const { paidParticipant } = await import("@/lib/booking/participants");
     const paid = await prisma.appointmentParticipant.findMany({
       where: {
         appointmentId,

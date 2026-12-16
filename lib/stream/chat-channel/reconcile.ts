@@ -619,9 +619,12 @@ async function reportRun(ctx: RunContext): Promise<void> {
   }
 }
 
+/** A row due for a look: dirty, at a rule deadline, at its audit, or retrying. */
+const dueChatChannelWhere = (now: Date) => ({ dueAt: { lte: now } });
+
 const dueRowsQuery = (limit: number) =>
   prisma.chatChannel.findMany({
-    where: { dueAt: { lte: new Date() } },
+    where: dueChatChannelWhere(new Date()),
     orderBy: [{ dirtyAt: { sort: "asc", nulls: "last" } }, { dueAt: "asc" }],
     take: limit,
     select: CHAT_CHANNEL_RECORD_SELECT,
@@ -678,7 +681,7 @@ export async function hasChatChannelWork(
   if (mark) return true;
   if (outOfTime()) return true;
   const due = await db.chatChannel.findFirst({
-    where: { dueAt: { lte: now } },
+    where: dueChatChannelWhere(now),
     select: { id: true },
   });
   return due !== null;

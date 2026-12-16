@@ -82,6 +82,8 @@ const mockDb = {
           webhookEvents: 0,
           emailRetries: 0,
           notificationRetries: 0,
+          chatMarks: 0,
+          chatDirty: 0,
         },
       ];
     }
@@ -121,6 +123,7 @@ const mockDb = {
     aggregate: jest.fn(async () => ({ _sum: { amountPaise: 0 } })),
   },
   refund: { aggregate: jest.fn(async () => ({ _sum: { amountPaise: 0 } })) },
+  chatChannel: { count: jest.fn(async () => 0) },
   streamRevocationOutbox: {
     count: jest.fn(async (_args?: unknown) => 0),
     findMany: jest.fn(async (_args?: unknown) => [] as { id: string }[]),
