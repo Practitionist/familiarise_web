@@ -6332,7 +6332,7 @@ enum RefundStatus {
   CANCELLED // Refund cancelled
 }
 
-/// A gateway capture no booking can take, held until an operator refunds it to its source.
+/// A gateway capture no booking or organisation invoice can take, held until an operator refunds it to its source.
 /// One row per gateway payment; its currency and amount never change (prisma/sql/check-constraints.sql).
 model ParkedCapture {
   id               String              @id @default(uuid(7)) @db.Uuid
@@ -6385,6 +6385,7 @@ model ParkedCaptureRefund {
 enum ParkedCaptureReason {
   NO_MATCHING_ORDER
   NOT_INR
+  INVOICE_UNSETTLED // an org-invoice capture that settled no invoice; its finding says why
 }
 
 enum ParkedCaptureStatus {
