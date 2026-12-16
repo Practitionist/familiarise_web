@@ -85,7 +85,7 @@ describe("ChatChannel constraints", () => {
 
   it("keeps the row when its event is deleted, so its channel can still be removed", async () => {
     const plan = await prisma.webinarPlan.create({
-      data: { title: "Database tier plan", pricePaise: 100n },
+      data: { title: "Database tier plan", pricePaise: 100 },
     });
     const webinar = await prisma.webinar.create({
       data: { webinarPlanId: plan.id, status: "SCHEDULED" },

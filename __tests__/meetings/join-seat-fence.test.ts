@@ -190,7 +190,6 @@ describe("join when the post-grant seat check fails", () => {
         userId: "host-1",
         planId: "appt-1",
         planType: null,
-        counterpartUserId: null,
         createdAt: new Date(),
       }),
     ).resolves.toBeNull();
@@ -208,7 +207,6 @@ describe("join when the post-grant seat check fails", () => {
         userId: "attendee-1",
         planId: "appt-1",
         planType: null,
-        counterpartUserId: null,
         createdAt: new Date(),
       }),
     ).resolves.toBeNull();

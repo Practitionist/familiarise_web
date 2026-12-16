@@ -1,4 +1,7 @@
-import { getStreamChatClient, isExpectedStreamError } from "@/lib/stream-client";
+import {
+  getStreamChatClient,
+  isExpectedStreamError,
+} from "@/lib/stream-client";
 import { streamLogger } from "@/lib/stream-logger";
 import { forEachChunk } from "@/lib/stream/batch";
 import { CLASS_PREFIX, WEBINAR_PREFIX } from "@/lib/stream-channel-ids";
@@ -15,7 +18,9 @@ export async function removeUsersFromEventChannel(
 
   await forEachChunk(userIds, async (batch) => {
     try {
-      await getStreamChatClient().channel("team", channelId).removeMembers(batch);
+      await getStreamChatClient()
+        .channel("team", channelId)
+        .removeMembers(batch);
     } catch (error) {
       if (!isExpectedStreamError(error)) {
         failedUserIds.push(...batch);

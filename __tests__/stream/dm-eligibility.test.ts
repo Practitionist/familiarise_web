@@ -16,7 +16,6 @@ const mockSubscriptionFindMany = jest.fn();
 const mockWebinarFindMany = jest.fn();
 const mockClassFindMany = jest.fn();
 
-
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {

@@ -6,16 +6,39 @@ import { NextRequest } from "next/server";
 const mockSession = { user: { id: "", role: "USER" } };
 const mockContexts = jest.fn();
 
-jest.mock("@/lib/prisma", () => jest.requireActual("../fixtures/chat-channel-harness").prismaModule);
-jest.mock("@/lib/stream-client", () => jest.requireActual("../fixtures/chat-channel-harness").streamClientModule);
+jest.mock(
+  "@/lib/prisma",
+  () => jest.requireActual("../fixtures/chat-channel-harness").prismaModule,
+);
+jest.mock(
+  "@/lib/stream-client",
+  () =>
+    jest.requireActual("../fixtures/chat-channel-harness").streamClientModule,
+);
 jest.mock("@/lib/stream/chat-channel/desired-state", () =>
   jest.requireActual("../fixtures/chat-channel-harness").desiredStateModule(),
 );
-jest.mock("@/actions/stream/chat/user.action", () => jest.requireActual("../fixtures/chat-channel-harness").sideModules.userAction);
-jest.mock("@/lib/stream/system-message", () => jest.requireActual("../fixtures/chat-channel-harness").sideModules.systemMessage);
-jest.mock("@/lib/observability/run-failures", () => jest.requireActual("../fixtures/chat-channel-harness").sideModules.runFailures);
+jest.mock(
+  "@/actions/stream/chat/user.action",
+  () =>
+    jest.requireActual("../fixtures/chat-channel-harness").sideModules
+      .userAction,
+);
+jest.mock(
+  "@/lib/stream/system-message",
+  () =>
+    jest.requireActual("../fixtures/chat-channel-harness").sideModules
+      .systemMessage,
+);
+jest.mock(
+  "@/lib/observability/run-failures",
+  () =>
+    jest.requireActual("../fixtures/chat-channel-harness").sideModules
+      .runFailures,
+);
 jest.mock("@/lib/auth-helpers", () => ({
-  ...jest.requireActual("../fixtures/chat-channel-harness").sideModules.authHelpers,
+  ...jest.requireActual("../fixtures/chat-channel-harness").sideModules
+    .authHelpers,
   requireApiAuth: async () => ({ session: mockSession }),
 }));
 jest.mock("@/lib/rate-limit", () => ({
@@ -69,19 +92,35 @@ describe("POST /api/stream/channels/open", () => {
     const res = await post({ kind: "dm", counterpartyUserId: B });
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ channelType: "messaging", channelId: id });
+    expect(await res.json()).toEqual({
+      channelType: "messaging",
+      channelId: id,
+    });
     expect(empty.addMembers).toHaveBeenCalledWith([B]);
     expect(empty.show).toHaveBeenCalledWith(A);
   });
 
   it("refuses someone the channel no longer requires, such as a removed organisation member", async () => {
     as(B);
-    mockContexts.mockResolvedValue({ personalAllowed: false, organizations: ["org-1"] });
-    fakes.desired.mockImplementation(async (rows: { id: string }[]) =>
-      new Map(rows.map((r) => [r.id, desired({ required: new Map([[A, "member"]]) })])),
+    mockContexts.mockResolvedValue({
+      personalAllowed: false,
+      organizations: ["org-1"],
+    });
+    fakes.desired.mockImplementation(
+      async (rows: { id: string }[]) =>
+        new Map(
+          rows.map((r) => [
+            r.id,
+            desired({ required: new Map([[A, "member"]]) }),
+          ]),
+        ),
     );
 
-    const res = await post({ kind: "dm", counterpartyUserId: A, organizationId: "org-1" });
+    const res = await post({
+      kind: "dm",
+      counterpartyUserId: A,
+      organizationId: "org-1",
+    });
 
     expect(res.status).toBe(403);
     expect(fakes.rows.createMany).not.toHaveBeenCalled();
@@ -89,10 +128,27 @@ describe("POST /api/stream/channels/open", () => {
 
   it("answers 423 for a read-only team chat", async () => {
     as(A);
-    const team = record("collab-webinar-p1", { kind: "PLAN_TEAM", webinarPlanId: "p1" });
-    world([team], {}, [fakeChannel("messaging:collab-webinar-p1", { frozen: true, frozen_reason: "DORMANT" })]);
-    fakes.desired.mockImplementation(async (rows: { id: string }[]) =>
-      new Map(rows.map((r) => [r.id, desired({ required: new Map([[A, "moderator"]]), frozen: "DORMANT" })])),
+    const team = record("collab-webinar-p1", {
+      kind: "PLAN_TEAM",
+      webinarPlanId: "p1",
+    });
+    world([team], {}, [
+      fakeChannel("messaging:collab-webinar-p1", {
+        frozen: true,
+        frozen_reason: "DORMANT",
+      }),
+    ]);
+    fakes.desired.mockImplementation(
+      async (rows: { id: string }[]) =>
+        new Map(
+          rows.map((r) => [
+            r.id,
+            desired({
+              required: new Map([[A, "moderator"]]),
+              frozen: "DORMANT",
+            }),
+          ]),
+        ),
     );
 
     const res = await post({ kind: "collab", webinarPlanId: "p1" });
@@ -106,10 +162,24 @@ describe("POST /api/stream/channels/open", () => {
     ["an organisation operator", "USER", new Set([C])],
   ])("adds %s to a team chat they may read", async (_who, role, permitted) => {
     as(C, role);
-    const channel = fakeChannel("messaging:collab-webinar-p1", {}, { [A]: "channel_moderator" });
-    world([record("collab-webinar-p1", { kind: "PLAN_TEAM", webinarPlanId: "p1" })], {}, [channel]);
-    fakes.desired.mockImplementation(async (rows: { id: string }[]) =>
-      new Map(rows.map((r) => [r.id, desired({ required: new Map([[A, "moderator"]]), permitted })])),
+    const channel = fakeChannel(
+      "messaging:collab-webinar-p1",
+      {},
+      { [A]: "channel_moderator" },
+    );
+    world(
+      [record("collab-webinar-p1", { kind: "PLAN_TEAM", webinarPlanId: "p1" })],
+      {},
+      [channel],
+    );
+    fakes.desired.mockImplementation(
+      async (rows: { id: string }[]) =>
+        new Map(
+          rows.map((r) => [
+            r.id,
+            desired({ required: new Map([[A, "moderator"]]), permitted }),
+          ]),
+        ),
     );
 
     const res = await post({ kind: "collab", webinarPlanId: "p1" });
@@ -120,11 +190,21 @@ describe("POST /api/stream/channels/open", () => {
 
   it("does not open an event chat to staff who hold no seat", async () => {
     as(C, "STAFF");
-    fakes.desired.mockImplementation(async (rows: { id: string }[]) =>
-      new Map(rows.map((r) => [r.id, desired({ required: new Map([[A, "moderator"]]) })])),
+    fakes.desired.mockImplementation(
+      async (rows: { id: string }[]) =>
+        new Map(
+          rows.map((r) => [
+            r.id,
+            desired({ required: new Map([[A, "moderator"]]) }),
+          ]),
+        ),
     );
 
-    const res = await post({ kind: "event", eventType: "webinar", eventId: "w1" });
+    const res = await post({
+      kind: "event",
+      eventType: "webinar",
+      eventId: "w1",
+    });
 
     expect(res.status).toBe(403);
   });

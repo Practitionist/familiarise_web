@@ -54,9 +54,10 @@ describe("chat ledgers awaiting the contract migration", () => {
     ["Organization", "chatRetentionDays"],
     ["StreamRevocationOutbox", "counterpartUserId"],
   ])("%s.%s is still declared", (model, field) => {
-    const body = new RegExp(`^model ${model} \\{\\n([\\s\\S]*?)\\n\\}`, "m").exec(
-      SCHEMA,
-    )?.[1];
+    const body = new RegExp(
+      `^model ${model} \\{\\n([\\s\\S]*?)\\n\\}`,
+      "m",
+    ).exec(SCHEMA)?.[1];
     expect(body).toMatch(new RegExp(`^\\s{2}${field}\\s`, "m"));
   });
 
@@ -73,8 +74,9 @@ describe("chat ledgers awaiting the contract migration", () => {
     const hits = SOURCE.filter((file) => {
       const text = read(file);
       return (
-        /streamRevocationOutbox|StreamRevocationOutbox|AccessRevocationRow/.test(text) &&
-        text.includes("counterpartUserId")
+        /streamRevocationOutbox|StreamRevocationOutbox|AccessRevocationRow/.test(
+          text,
+        ) && text.includes("counterpartUserId")
       );
     }).map((file) => path.relative(ROOT, file));
     expect(hits).toEqual([]);

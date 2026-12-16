@@ -1,19 +1,60 @@
 /**
  * @jest-environment node
  */
-jest.mock("@/lib/prisma", () => jest.requireActual("../fixtures/chat-channel-harness").prismaModule);
-jest.mock("@/lib/stream-client", () => jest.requireActual("../fixtures/chat-channel-harness").streamClientModule);
+jest.mock(
+  "@/lib/prisma",
+  () => jest.requireActual("../fixtures/chat-channel-harness").prismaModule,
+);
+jest.mock(
+  "@/lib/stream-client",
+  () =>
+    jest.requireActual("../fixtures/chat-channel-harness").streamClientModule,
+);
 jest.mock("@/lib/stream/chat-channel/desired-state", () =>
   jest.requireActual("../fixtures/chat-channel-harness").desiredStateModule(),
 );
-jest.mock("@/lib/stream/chat-channel/marks", () => jest.requireActual("../fixtures/chat-channel-harness").marksModule());
-jest.mock("@/actions/stream/chat/user.action", () => jest.requireActual("../fixtures/chat-channel-harness").sideModules.userAction);
-jest.mock("@/lib/stream/system-message", () => jest.requireActual("../fixtures/chat-channel-harness").sideModules.systemMessage);
-jest.mock("@/lib/cron/with-cron-lock", () => jest.requireActual("../fixtures/chat-channel-harness").sideModules.cronLock);
-jest.mock("@/lib/observability/standing-finding", () => jest.requireActual("../fixtures/chat-channel-harness").sideModules.standing);
-jest.mock("@/lib/observability/report", () => jest.requireActual("../fixtures/chat-channel-harness").sideModules.report);
-jest.mock("@/lib/observability/run-failures", () => jest.requireActual("../fixtures/chat-channel-harness").sideModules.runFailures);
-jest.mock("@/lib/auth-helpers", () => jest.requireActual("../fixtures/chat-channel-harness").sideModules.authHelpers);
+jest.mock("@/lib/stream/chat-channel/marks", () =>
+  jest.requireActual("../fixtures/chat-channel-harness").marksModule(),
+);
+jest.mock(
+  "@/actions/stream/chat/user.action",
+  () =>
+    jest.requireActual("../fixtures/chat-channel-harness").sideModules
+      .userAction,
+);
+jest.mock(
+  "@/lib/stream/system-message",
+  () =>
+    jest.requireActual("../fixtures/chat-channel-harness").sideModules
+      .systemMessage,
+);
+jest.mock(
+  "@/lib/cron/with-cron-lock",
+  () =>
+    jest.requireActual("../fixtures/chat-channel-harness").sideModules.cronLock,
+);
+jest.mock(
+  "@/lib/observability/standing-finding",
+  () =>
+    jest.requireActual("../fixtures/chat-channel-harness").sideModules.standing,
+);
+jest.mock(
+  "@/lib/observability/report",
+  () =>
+    jest.requireActual("../fixtures/chat-channel-harness").sideModules.report,
+);
+jest.mock(
+  "@/lib/observability/run-failures",
+  () =>
+    jest.requireActual("../fixtures/chat-channel-harness").sideModules
+      .runFailures,
+);
+jest.mock(
+  "@/lib/auth-helpers",
+  () =>
+    jest.requireActual("../fixtures/chat-channel-harness").sideModules
+      .authHelpers,
+);
 
 import {
   reconcileChatChannels,
@@ -65,13 +106,17 @@ describe("reconcileChatChannels", () => {
 
   it("removes an unjustified member and keeps a permitted one and staff", async () => {
     const STAFF = "00000000-0000-7000-8000-0000000000ee";
-    const ch = fakeChannel("messaging:collab-1", {}, {
-      [A]: "channel_moderator",
-      [B]: "channel_member",
-      [C]: "channel_member",
-      [STAFF]: "channel_member",
-      "system-booking-context": "channel_member",
-    });
+    const ch = fakeChannel(
+      "messaging:collab-1",
+      {},
+      {
+        [A]: "channel_moderator",
+        [B]: "channel_member",
+        [C]: "channel_member",
+        [STAFF]: "channel_member",
+        "system-booking-context": "channel_member",
+      },
+    );
     mockStaff.mockResolvedValueOnce([{ id: STAFF }]);
     world(
       [record("collab-1", { kind: "PLAN_TEAM" })],
@@ -91,8 +136,16 @@ describe("reconcileChatChannels", () => {
   });
 
   it("brakes an audit that would remove most people, but not a dirty row", async () => {
-    const audited = fakeChannel("messaging:dm-audit", {}, { [A]: "channel_member", [B]: "channel_member" });
-    const dirty = fakeChannel("messaging:dm-dirty", {}, { [A]: "channel_member", [B]: "channel_member" });
+    const audited = fakeChannel(
+      "messaging:dm-audit",
+      {},
+      { [A]: "channel_member", [B]: "channel_member" },
+    );
+    const dirty = fakeChannel(
+      "messaging:dm-dirty",
+      {},
+      { [A]: "channel_member", [B]: "channel_member" },
+    );
     world(
       [record("dm-audit", { dirtyAt: null }), record("dm-dirty")],
       {
@@ -108,13 +161,24 @@ describe("reconcileChatChannels", () => {
     expect(dirty.removeMembers).toHaveBeenCalledWith([A, B]);
     expect(result.rowsBraked).toBe(1);
     expect(mockStanding).toHaveBeenCalledWith(
-      expect.objectContaining({ key: "chat-channel-braked", ids: ["dm-audit"] }),
+      expect.objectContaining({
+        key: "chat-channel-braked",
+        ids: ["dm-audit"],
+      }),
     );
   });
 
   it("runs a row again when a mark moved its revision during the run", async () => {
-    world([record("dm1")], { dm1: desired() }, [fakeChannel("messaging:dm1", {}, { [A]: "channel_member", [B]: "channel_member" })]);
-    mockUpdateMany.mockResolvedValueOnce({ count: 0 }).mockResolvedValueOnce({ count: 1 });
+    world([record("dm1")], { dm1: desired() }, [
+      fakeChannel(
+        "messaging:dm1",
+        {},
+        { [A]: "channel_member", [B]: "channel_member" },
+      ),
+    ]);
+    mockUpdateMany
+      .mockResolvedValueOnce({ count: 0 })
+      .mockResolvedValueOnce({ count: 1 });
 
     const result = await reconcileChatChannels();
 
@@ -124,9 +188,14 @@ describe("reconcileChatChannels", () => {
 
   it("ends the run on a 429 without counting an attempt", async () => {
     const first = fakeChannel("messaging:dm1", {}, {});
-    first.addMembers.mockRejectedValue(Object.assign(new Error("slow down"), { status: 429 }));
+    first.addMembers.mockRejectedValue(
+      Object.assign(new Error("slow down"), { status: 429 }),
+    );
     const second = fakeChannel("messaging:dm2", {}, {});
-    world([record("dm1"), record("dm2")], { dm1: desired(), dm2: desired() }, [first, second]);
+    world([record("dm1"), record("dm2")], { dm1: desired(), dm2: desired() }, [
+      first,
+      second,
+    ]);
 
     const result = await reconcileChatChannels();
 
@@ -147,14 +216,22 @@ describe("reconcileChatChannels", () => {
   });
 
   it("announces a dormant direct message before making it read-only", async () => {
-    const ch = fakeChannel("messaging:dm1", { frozen: false }, { [A]: "channel_member", [B]: "channel_member" });
+    const ch = fakeChannel(
+      "messaging:dm1",
+      { frozen: false },
+      { [A]: "channel_member", [B]: "channel_member" },
+    );
     world([record("dm1")], { dm1: desired({ frozen: "DORMANT" }) }, [ch]);
 
     const result = await reconcileChatChannels();
 
-    expect(mockSystemMessage).toHaveBeenCalledWith("dm1", expect.stringContaining("30 days"), {
-      event: "chat_frozen_dormant",
-    });
+    expect(mockSystemMessage).toHaveBeenCalledWith(
+      "dm1",
+      expect.stringContaining("30 days"),
+      {
+        event: "chat_frozen_dormant",
+      },
+    );
     expect(ch.updatePartial).toHaveBeenCalledWith({
       set: { frozen: true, frozen_reason: "DORMANT" },
     });
@@ -162,29 +239,52 @@ describe("reconcileChatChannels", () => {
   });
 
   it("reopens a read-only channel before adding anyone", async () => {
-    const ch = fakeChannel("messaging:dm1", { frozen: true, frozen_reason: "DORMANT" }, { [A]: "channel_member" });
-    world([record("dm1", { frozenReason: "DORMANT", frozenAt: new Date(NOW) })], { dm1: desired() }, [ch]);
+    const ch = fakeChannel(
+      "messaging:dm1",
+      { frozen: true, frozen_reason: "DORMANT" },
+      { [A]: "channel_member" },
+    );
+    world(
+      [record("dm1", { frozenReason: "DORMANT", frozenAt: new Date(NOW) })],
+      { dm1: desired() },
+      [ch],
+    );
 
     await reconcileChatChannels();
 
-    expect(ch.updatePartial).toHaveBeenCalledWith({ set: { frozen: false }, unset: ["frozen_reason"] });
+    expect(ch.updatePartial).toHaveBeenCalledWith({
+      set: { frozen: false },
+      unset: ["frozen_reason"],
+    });
     expect(ch.updatePartial.mock.invocationCallOrder[0]).toBeLessThan(
       ch.addMembers.mock.invocationCallOrder[0],
     );
   });
 
   it("deletes only once the newest message is also past 180 days", async () => {
-    const recent = fakeChannel("messaging:dm-young", { last_message_at: new Date(NOW - DAY).toISOString() });
-    const old = fakeChannel("messaging:dm-old", { last_message_at: new Date(NOW - 200 * DAY).toISOString() });
+    const recent = fakeChannel("messaging:dm-young", {
+      last_message_at: new Date(NOW - DAY).toISOString(),
+    });
+    const old = fakeChannel("messaging:dm-old", {
+      last_message_at: new Date(NOW - 200 * DAY).toISOString(),
+    });
     const due = desired({ purgeAt: new Date(NOW - 1), exists: false });
-    world([record("dm-young"), record("dm-old")], { "dm-young": due, "dm-old": due }, [recent, old]);
+    world(
+      [record("dm-young"), record("dm-old")],
+      { "dm-young": due, "dm-old": due },
+      [recent, old],
+    );
 
     const result = await reconcileChatChannels();
 
     expect(mockDeleteChannels).toHaveBeenCalledTimes(1);
-    expect(mockDeleteChannels).toHaveBeenCalledWith(["messaging:dm-old"], { hard_delete: true });
+    expect(mockDeleteChannels).toHaveBeenCalledWith(["messaging:dm-old"], {
+      hard_delete: true,
+    });
     expect(result.channelsPurged).toBe(1);
-    const youngSettle = mockUpdateMany.mock.calls.find(([a]) => a.where.id === "dm-young")![0];
+    const youngSettle = mockUpdateMany.mock.calls.find(
+      ([a]) => a.where.id === "dm-young",
+    )![0];
     expect(youngSettle.data.purgedAt).toBeNull();
     expect(youngSettle.data.dueAt.getTime()).toBeGreaterThan(NOW + 178 * DAY);
   });
@@ -192,9 +292,13 @@ describe("reconcileChatChannels", () => {
 
 describe("reconcileChatScopeNow", () => {
   it("leaves a pool timeout to the ticker without a Sentry event", async () => {
-    mockFold.mockRejectedValue(new Error("pool timeout: no connection in 3000ms"));
+    mockFold.mockRejectedValue(
+      new Error("pool timeout: no connection in 3000ms"),
+    );
 
-    await expect(reconcileChatScopeNow("APPOINTMENT", "appt-1")).resolves.toBeUndefined();
+    await expect(
+      reconcileChatScopeNow("APPOINTMENT", "appt-1"),
+    ).resolves.toBeUndefined();
 
     expect(mockSentry).not.toHaveBeenCalled();
   });
@@ -202,12 +306,18 @@ describe("reconcileChatScopeNow", () => {
   it("reconciles the rows its scope's marks dirtied", async () => {
     const empty = fakeChannel("messaging:dm1", {}, {});
     world([record("dm1")], { dm1: desired() }, [empty]);
-    mockFold.mockResolvedValue({ marksFolded: 1, rowsCreated: 1, dirtied: ["dm1"] });
+    mockFold.mockResolvedValue({
+      marksFolded: 1,
+      rowsCreated: 1,
+      dirtied: ["dm1"],
+    });
 
     await reconcileChatScopeNow("APPOINTMENT", "appt-1");
 
     expect(mockFold).toHaveBeenCalledWith(
-      expect.objectContaining({ only: { scope: "APPOINTMENT", scopeId: "appt-1" } }),
+      expect.objectContaining({
+        only: { scope: "APPOINTMENT", scopeId: "appt-1" },
+      }),
     );
     expect(empty.addMembers).toHaveBeenCalledWith([A, B]);
   });

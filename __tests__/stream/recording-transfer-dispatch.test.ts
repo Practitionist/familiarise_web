@@ -101,9 +101,7 @@ it("refuses off production with the typed code and never calls the worker", asyn
     Parameters<typeof fetch>
   >();
   global.fetch = fetchMock;
-  await expect(
-    dispatchBackgroundJob("stream-sync"),
-  ).rejects.toMatchObject({
+  await expect(dispatchBackgroundJob("stream-sync")).rejects.toMatchObject({
     code: "BACKGROUND_DISPATCH_PRODUCTION_ONLY",
     httpStatus: 409,
   });

@@ -69,14 +69,27 @@ async function stateOf(row: ChatChannelRecord) {
   return states.get(row.id)!;
 }
 
-const pairRow = (a: string, b: string, organizationId: string | null = null) => {
+const pairRow = (
+  a: string,
+  b: string,
+  organizationId: string | null = null,
+) => {
   const [low, high] = a < b ? [a, b] : [b, a];
-  return record({ kind: "DIRECT", userLowId: low, userHighId: high, organizationId });
+  return record({
+    kind: "DIRECT",
+    userLowId: low,
+    userHighId: high,
+    organizationId,
+  });
 };
 
 async function seedOrg(status: "ACTIVE" | "DEACTIVATED" = "ACTIVE") {
   return prisma.organization.create({
-    data: { name: "Database tier org", slug: `db-tier-${randomUUID()}`, status },
+    data: {
+      name: "Database tier org",
+      slug: `db-tier-${randomUUID()}`,
+      status,
+    },
     select: { id: true },
   });
 }
@@ -159,7 +172,9 @@ describe("an event chat requires paid seats only", () => {
       refunded: await seat(webinar, "REFUNDED", { status: "SUCCEEDED" }),
     };
 
-    const state = await stateOf(record({ kind: "EVENT", webinarId: webinar.webinarId }));
+    const state = await stateOf(
+      record({ kind: "EVENT", webinarId: webinar.webinarId }),
+    );
 
     for (const userId of Object.values(required)) {
       expect(state.required.get(userId)).toBe("member");
@@ -195,7 +210,10 @@ describe("a direct message's last session", () => {
     await pastConsultation(host, learner, 1, org.id);
 
     const personal = await stateOf(pairRow(host.userId, learner.userId));
-    expect(personal.lastSessionEndsAt?.getTime()).toBeCloseTo(daysAgo(40).getTime(), -5);
+    expect(personal.lastSessionEndsAt?.getTime()).toBeCloseTo(
+      daysAgo(40).getTime(),
+      -5,
+    );
     expect(personal.frozen).toBe("DORMANT");
     const scoped = await stateOf(pairRow(host.userId, learner.userId, org.id));
     expect(scoped.frozen).toBeNull();
@@ -205,7 +223,10 @@ describe("a direct message's last session", () => {
       "subscription",
       host,
       subscriber,
-      { startsAt: daysAgo(60), endsAt: new Date(daysAgo(60).getTime() + HOUR_MS) },
+      {
+        startsAt: daysAgo(60),
+        endsAt: new Date(daysAgo(60).getTime() + HOUR_MS),
+      },
       { status: "APPROVED", isTentative: false, completionStatus: "COMPLETED" },
     );
     const planEndsAt = new Date(Date.now() + 10 * DAY_MS);
@@ -295,7 +316,11 @@ describe("organisation and collaborator rules", () => {
     });
 
     const state = await stateOf(
-      record({ kind: "PLAN_TEAM", webinarPlanId: plan.id, organizationId: org.id }),
+      record({
+        kind: "PLAN_TEAM",
+        webinarPlanId: plan.id,
+        organizationId: org.id,
+      }),
     );
     expect(state.required.has(coHost.userId)).toBe(false);
     expect(state.permitted.has(coHost.userId)).toBe(true);
@@ -335,7 +360,9 @@ describe("folding marks into rows", () => {
       }),
     ).resolves.toBe(1);
 
-    await foldChatDirtyMarks({ only: { scope: "APPOINTMENT", scopeId: appointmentId } });
+    await foldChatDirtyMarks({
+      only: { scope: "APPOINTMENT", scopeId: appointmentId },
+    });
     await expect(
       prisma.chatChannel.findUniqueOrThrow({ where: { streamChannelId } }),
     ).resolves.toMatchObject({ revision: 2 });

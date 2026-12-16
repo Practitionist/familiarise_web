@@ -71,7 +71,6 @@ jest.mock("../../lib/payments/operations/event-refunds", () => ({
     mockRefundRemovedAttendeeSeat(...a),
 }));
 
-
 jest.mock("../../lib/appointments/live-event-slot", () => ({
   __esModule: true,
   findLiveEventSlot: (...a: unknown[]) => mockFindLiveEventSlot(...a),

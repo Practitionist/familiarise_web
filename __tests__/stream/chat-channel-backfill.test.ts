@@ -23,7 +23,9 @@ import {
 } from "../../scripts/stream/backfill-chat-channel-marks";
 
 const ids = (prefix: string, n: number) =>
-  Array.from({ length: n }, (_, i) => ({ id: `${prefix}-${String(i).padStart(4, "0")}` }));
+  Array.from({ length: n }, (_, i) => ({
+    id: `${prefix}-${String(i).padStart(4, "0")}`,
+  }));
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -60,7 +62,10 @@ it("writes one mark per appointment and plan, a batch at a time by id", async ()
     ([args]: [{ data: { scope: string; scopeId: string }[] }]) => args.data,
   );
   expect(written).toHaveLength(BACKFILL_BATCH + 3);
-  expect(written.at(-1)).toMatchObject({ scope: "CLASS_PLAN", scopeId: "cp-0000" });
+  expect(written.at(-1)).toMatchObject({
+    scope: "CLASS_PLAN",
+    scopeId: "cp-0000",
+  });
   expect(new Set(written.map((m) => m.scope))).toEqual(
     new Set(["APPOINTMENT", "CLASS_PLAN"]),
   );

@@ -144,7 +144,6 @@ describe("a collaborator's revocation intent", () => {
     expect(mockCallUpdate).toHaveBeenCalledTimes(1);
     expect(intent?.status).toBe("PENDING");
   });
-
 });
 
 describe("a collaboration accepted again", () => {
@@ -245,7 +244,6 @@ describe("the drive's time budget", () => {
       "1 of 2 calls not left; 1 of 2 calls not finished within the time budget",
     );
   });
-
 });
 
 describe("the grant fence", () => {

@@ -49,7 +49,8 @@ export const FrozenChannelNotice = ({
   reason?: unknown;
 }) => {
   const parsed = frozenReasonSchema.safeParse(reason);
-  const reasons = channelType === "messaging" ? DIRECT_REASONS : CHANNEL_REASONS;
+  const reasons =
+    channelType === "messaging" ? DIRECT_REASONS : CHANNEL_REASONS;
   const fallback =
     channelType === "messaging"
       ? "This conversation is read-only. It reopens when you book a session together again."

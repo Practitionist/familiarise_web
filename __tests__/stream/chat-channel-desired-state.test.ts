@@ -4,7 +4,11 @@
 import type { ChatChannelKind } from "@prisma/client";
 
 const db = {
-  people: [] as { id: string; expertProfile: { id: string } | null; learnerProfile: { id: string } | null }[],
+  people: [] as {
+    id: string;
+    expertProfile: { id: string } | null;
+    learnerProfile: { id: string } | null;
+  }[],
   erased: [] as string[],
   consultations: [] as unknown[],
   mentorships: [] as unknown[],
@@ -17,16 +21,17 @@ const db = {
   orgs: [] as { id: string; status: string; deletedAt: Date | null }[],
 };
 
-type Args = { where?: Record<string, unknown>; select?: Record<string, unknown> };
+type Args = {
+  where?: Record<string, unknown>;
+  select?: Record<string, unknown>;
+};
 
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     user: {
       findMany: async (args: Args) =>
-        args.where?.erasedAt
-          ? db.erased.map((id) => ({ id }))
-          : db.people,
+        args.where?.erasedAt ? db.erased.map((id) => ({ id })) : db.people,
     },
     consultation: { findMany: async () => db.consultations },
     mentorship: { findMany: async () => db.mentorships },
@@ -37,7 +42,9 @@ jest.mock("@/lib/prisma", () => ({
     class: { findMany: async () => [] },
     meeting: {
       findMany: async () =>
-        db.maintenance.map((appointmentId) => ({ occurrence: { appointmentId } })),
+        db.maintenance.map((appointmentId) => ({
+          occurrence: { appointmentId },
+        })),
     },
     webinarPlan: { findMany: async () => db.plans },
     classPlan: { findMany: async () => [] },
@@ -97,7 +104,10 @@ const pairRow = (organizationId: string | null = null) =>
     streamChannelId: organizationId ? "dmo-org-pair" : "dmh-pair",
   });
 
-function consultation(endedDaysAgo: number, organizationId: string | null = null) {
+function consultation(
+  endedDaysAgo: number,
+  organizationId: string | null = null,
+) {
   return {
     requestedById: "lp-b",
     requestedAt: daysAgo(endedDaysAgo + 1),
@@ -128,35 +138,54 @@ describe("rules", () => {
   it("orders read-only reasons strongest first", () => {
     const readOnlyAt = daysAgo(1);
     expect(
-      frozenReason({ memberErased: true, orgDeactivated: true, readOnlyAt }, NOW),
+      frozenReason(
+        { memberErased: true, orgDeactivated: true, readOnlyAt },
+        NOW,
+      ),
     ).toBe("MEMBER_ERASED");
-    expect(frozenReason({ orgDeactivated: true, maintenance: true, readOnlyAt }, NOW)).toBe(
-      "ORG_DEACTIVATED",
+    expect(
+      frozenReason(
+        { orgDeactivated: true, maintenance: true, readOnlyAt },
+        NOW,
+      ),
+    ).toBe("ORG_DEACTIVATED");
+    expect(
+      frozenReason(
+        { maintenance: true, eventCancelled: true, readOnlyAt },
+        NOW,
+      ),
+    ).toBe("MAINTENANCE");
+    expect(frozenReason({ eventCancelled: true, readOnlyAt }, NOW)).toBe(
+      "EVENT_CANCELLED",
     );
-    expect(frozenReason({ maintenance: true, eventCancelled: true, readOnlyAt }, NOW)).toBe(
-      "MAINTENANCE",
-    );
-    expect(frozenReason({ eventCancelled: true, readOnlyAt }, NOW)).toBe("EVENT_CANCELLED");
     expect(frozenReason({ readOnlyAt }, NOW)).toBe("DORMANT");
-    expect(frozenReason({ readOnlyAt: new Date(NOW.getTime() + 1) }, NOW)).toBeNull();
+    expect(
+      frozenReason({ readOnlyAt: new Date(NOW.getTime() + 1) }, NOW),
+    ).toBeNull();
   });
 
   it("waits for the newest message to age past 180 days before a purge", () => {
-    const young = new Date(NOW.getTime() - CHAT_HISTORY_RETENTION_DAYS * DAY_MS + 1);
+    const young = new Date(
+      NOW.getTime() - CHAT_HISTORY_RETENTION_DAYS * DAY_MS + 1,
+    );
     expect(purgeBlockedUntil(young, NOW)?.getTime()).toBe(NOW.getTime() + 1);
-    expect(purgeBlockedUntil(daysAgo(CHAT_HISTORY_RETENTION_DAYS), NOW)).toBeNull();
+    expect(
+      purgeBlockedUntil(daysAgo(CHAT_HISTORY_RETENTION_DAYS), NOW),
+    ).toBeNull();
     expect(purgeBlockedUntil(null, NOW)).toBeNull();
   });
 
   it("comes due at the earliest of the deadline, the purge and the audit", () => {
     const soon = new Date(NOW.getTime() + 60_000);
-    expect(nextDueAt({ readOnlyAt: soon, purgeAt: null, frozen: null }, NOW)).toEqual(soon);
-    expect(nextDueAt({ readOnlyAt: null, purgeAt: null, frozen: null }, NOW)).toEqual(
-      new Date(NOW.getTime() + DAY_MS),
-    );
-    expect(nextDueAt({ readOnlyAt: null, purgeAt: null, frozen: "DORMANT" }, NOW)).toEqual(
-      new Date(NOW.getTime() + 30 * DAY_MS),
-    );
+    expect(
+      nextDueAt({ readOnlyAt: soon, purgeAt: null, frozen: null }, NOW),
+    ).toEqual(soon);
+    expect(
+      nextDueAt({ readOnlyAt: null, purgeAt: null, frozen: null }, NOW),
+    ).toEqual(new Date(NOW.getTime() + DAY_MS));
+    expect(
+      nextDueAt({ readOnlyAt: null, purgeAt: null, frozen: "DORMANT" }, NOW),
+    ).toEqual(new Date(NOW.getTime() + 30 * DAY_MS));
   });
 });
 
@@ -167,7 +196,9 @@ describe("a direct message", () => {
     expect([...state.required.keys()].sort()).toEqual([EXPERT, LEARNER].sort());
     expect(state.frozen).toBeNull();
     expect(state.exists).toBe(true);
-    expect(state.nextDueAt).toEqual(new Date(daysAgo(29).getTime() + 30 * DAY_MS));
+    expect(state.nextDueAt).toEqual(
+      new Date(daysAgo(29).getTime() + 30 * DAY_MS),
+    );
   });
 
   it("goes read-only at 30 days and is deleted at 180", async () => {
@@ -188,8 +219,15 @@ describe("a direct message", () => {
         planEndsAt: daysAgo(5),
         schedulingPeriodStartsAt: daysAgo(90),
         schedulingTimezone: "Asia/Kolkata",
-        mentorshipPlan: { expertProfileId: "ep-a", organizationId: null, durationInMonths: 3 },
-        appointment: { organizationId: null, occurrences: [{ endsAt: daysAgo(60) }] },
+        mentorshipPlan: {
+          expertProfileId: "ep-a",
+          organizationId: null,
+          durationInMonths: 3,
+        },
+        appointment: {
+          organizationId: null,
+          occurrences: [{ endsAt: daysAgo(60) }],
+        },
       },
     ];
     const state = await stateOf(pairRow());
@@ -277,7 +315,10 @@ describe("an event chat", () => {
   it("goes read-only 7 days after its last session", async () => {
     db.events = [
       webinarEvent({
-        appointment: { ...webinarEvent().appointment, occurrences: [{ endsAt: daysAgo(7) }] },
+        appointment: {
+          ...webinarEvent().appointment,
+          occurrences: [{ endsAt: daysAgo(7) }],
+        },
       }),
     ];
     expect((await stateOf(eventRow())).frozen).toBe("DORMANT");
@@ -293,7 +334,11 @@ describe("an event chat", () => {
 
 describe("a plan's team chat", () => {
   const MANAGER = "00000000-0000-7000-8000-0000000000d1";
-  const teamRow = () => row("PLAN_TEAM", { webinarPlanId: "p1", streamChannelId: "collab-webinar-p1" });
+  const teamRow = () =>
+    row("PLAN_TEAM", {
+      webinarPlanId: "p1",
+      streamChannelId: "collab-webinar-p1",
+    });
 
   it("keeps a removed co-host who is still an organisation manager, by the operator rule", async () => {
     db.plans = [
@@ -311,7 +356,10 @@ describe("a plan's team chat", () => {
     const state = await stateOf(teamRow());
     expect(state.required.has(MANAGER)).toBe(false);
     expect(state.permitted.has(MANAGER)).toBe(true);
-    expect(state.custom).toMatchObject({ is_collaborator_channel: true, webinar_plan_id: "p1" });
+    expect(state.custom).toMatchObject({
+      is_collaborator_channel: true,
+      webinar_plan_id: "p1",
+    });
   });
 
   it("reopens when the plan schedules a new session", async () => {
@@ -324,7 +372,11 @@ describe("a plan's team chat", () => {
         collaborators: [{ expertProfile: { userId: "co-host" } }],
         webinars: [
           { appointment: { occurrences: [{ endsAt: daysAgo(40) }] } },
-          { appointment: { occurrences: [{ endsAt: new Date(NOW.getTime() + DAY_MS) }] } },
+          {
+            appointment: {
+              occurrences: [{ endsAt: new Date(NOW.getTime() + DAY_MS) }],
+            },
+          },
         ],
       },
     ];

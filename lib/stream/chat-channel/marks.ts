@@ -1,8 +1,4 @@
-import type {
-  ChatChannelKind,
-  ChatDirtyScope,
-  Prisma,
-} from "@prisma/client";
+import type { ChatChannelKind, ChatDirtyScope, Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { newId } from "@/lib/ids/new-id";
 import { bookingOrgId, getDmChannelId } from "@/lib/stream-utils";
@@ -86,7 +82,11 @@ const eventPlanSelect = {
     organizationId: true,
     expertProfile: { select: { userId: true } },
     collaborators: {
-      where: { status: "ACCEPTED", tier: "PRESENTER", expertProfile: { deletedAt: null } },
+      where: {
+        status: "ACCEPTED",
+        tier: "PRESENTER",
+        expertProfile: { deletedAt: null },
+      },
       select: { expertProfile: { select: { userId: true } } },
     },
   },
@@ -172,7 +172,11 @@ async function resolveEventBooking(
   narrowTo: string | null,
 ): Promise<Resolution> {
   const event = appt.webinar
-    ? { type: "webinar" as const, ...appt.webinar, plan: appt.webinar.webinarPlan }
+    ? {
+        type: "webinar" as const,
+        ...appt.webinar,
+        plan: appt.webinar.webinarPlan,
+      }
     : appt.class
       ? { type: "class" as const, ...appt.class, plan: appt.class.classPlan }
       : null;
@@ -188,9 +192,10 @@ async function resolveEventBooking(
 
   const host = event.plan.expertProfile?.userId ?? null;
   const presenters = new Set(
-    [host, ...event.plan.collaborators.map((c) => c.expertProfile.userId)].filter(
-      (id): id is string => Boolean(id),
-    ),
+    [
+      host,
+      ...event.plan.collaborators.map((c) => c.expertProfile.userId),
+    ].filter((id): id is string => Boolean(id)),
   );
   const people = appt.participants
     .map((p) => p.userId)
@@ -256,7 +261,9 @@ async function resolvePlan(
 ): Promise<Resolution> {
   const select = {
     organizationId: true,
-    _count: { select: { collaborators: { where: { status: "ACCEPTED" as const } } } },
+    _count: {
+      select: { collaborators: { where: { status: "ACCEPTED" as const } } },
+    },
   };
   const plan =
     planType === "webinar"
@@ -309,7 +316,9 @@ async function resolveOrganization(
   if (!narrowTo) {
     return { creates: [], dirty: await streamIdsWhere({ organizationId }) };
   }
-  const seatOf = { appointment: { participants: { some: { userId: narrowTo } } } };
+  const seatOf = {
+    appointment: { participants: { some: { userId: narrowTo } } },
+  };
   return {
     creates: [],
     dirty: await streamIdsWhere({
@@ -407,8 +416,13 @@ export async function foldChatDirtyMarks(
   for (const group of groups.values()) {
     if (opts.pastDeadline?.()) break;
     const [first] = group;
-    const resolved = await resolveChatScope(first.scope, first.scopeId, first.userId);
-    for (const seed of resolved.creates) creates.set(seed.streamChannelId, seed);
+    const resolved = await resolveChatScope(
+      first.scope,
+      first.scopeId,
+      first.userId,
+    );
+    for (const seed of resolved.creates)
+      creates.set(seed.streamChannelId, seed);
     for (const id of resolved.dirty) dirty.add(id);
     for (const mark of group) {
       folded.push(mark.id);
@@ -425,7 +439,10 @@ export async function foldChatDirtyMarks(
       creates.size === 0
         ? { count: 0 }
         : await tx.chatChannel.createMany({
-            data: [...creates.values()].map((seed) => ({ id: newId(), ...seed })),
+            data: [...creates.values()].map((seed) => ({
+              id: newId(),
+              ...seed,
+            })),
             skipDuplicates: true,
           });
     if (dirtied.length > 0) {

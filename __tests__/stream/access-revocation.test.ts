@@ -694,7 +694,6 @@ describe("sweep redrive", () => {
     userId: kind === "SEAT_ACCESS_REVOKE" ? "attendee-1" : "payer-1",
     planId: kind === "SEAT_ACCESS_REVOKE" ? "appt-1" : "refund-1",
     planType: null,
-    counterpartUserId: null,
     createdAt: new Date(),
   });
 
@@ -903,7 +902,6 @@ describe("grant fence when the seat check cannot be read", () => {
           userId,
           planId: "appt-1",
           planType: null,
-          counterpartUserId: null,
           createdAt: new Date(),
         }),
       ).resolves.toBeNull();
@@ -919,7 +917,6 @@ describe("room progress across sweep attempts", () => {
     userId: "attendee-1",
     planId: "appt-1",
     planType: null,
-    counterpartUserId: null,
     createdAt: new Date(),
   };
   const openIntent = (resumeAfter: string | null): RetryRow => ({
@@ -1153,7 +1150,6 @@ describe("refund intent keyed by the Refund row", () => {
         userId: "payer-1",
         planId: "refund-1",
         planType: null,
-        counterpartUserId: null,
         createdAt: new Date(),
       }),
     ).resolves.toBeNull();
@@ -1200,7 +1196,6 @@ describe("refund intent keyed by the Refund row", () => {
         userId: "payer-1",
         planId: "refund-1",
         planType: null,
-        counterpartUserId: null,
         createdAt: new Date(),
       }),
     ).resolves.toBe("Refund row not found");
@@ -1416,7 +1411,6 @@ describe("Stream keys missing or refused", () => {
       userId: "attendee-1",
       planId: "appt-1",
       planType: null,
-      counterpartUserId: null,
       createdAt: new Date(),
     };
     mockStreamConfigured = false;
@@ -1496,7 +1490,6 @@ describe("an earlier revocation generation and a later valid booking", () => {
         userId: "attendee-1",
         planId: "appt-1",
         planType: null,
-        counterpartUserId: null,
         createdAt: new Date(0),
       }),
     ).resolves.toBeNull();

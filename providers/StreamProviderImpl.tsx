@@ -644,12 +644,7 @@ const StreamProviderImpl = ({
         throw error;
       }
     });
-  }, [
-    enableChat,
-    userDetails,
-    sdkTokenProvider,
-    adoptOrReopenChatSingleton,
-  ]);
+  }, [enableChat, userDetails, sdkTokenProvider, adoptOrReopenChatSingleton]);
 
   const connectVideo =
     useCallback(async (): Promise<StreamVideoClient | null> => {

@@ -137,7 +137,9 @@ it("withholds the wound-down marker until every organisation chat reads read-onl
   mockOpenChats.mockResolvedValueOnce(2);
   const first = await windDownDeactivatedOrgs();
   expect(first.success).toBe(false);
-  expect(first.errors).toEqual([expect.stringContaining("chats not yet read-only")]);
+  expect(first.errors).toEqual([
+    expect.stringContaining("chats not yet read-only"),
+  ]);
   expect(mockAudit).not.toHaveBeenCalled();
   expect(mockOpenChats).toHaveBeenCalledWith({
     where: {

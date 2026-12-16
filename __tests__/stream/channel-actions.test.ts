@@ -33,7 +33,6 @@ jest.mock("../../lib/stream-logger", () => ({
   streamLogger: mockLogger,
 }));
 
-
 jest.mock("../../actions/stream/chat/user.action", () => ({
   upsertUserToStream: jest.fn().mockResolvedValue({}),
   upsertUsersToStream: jest.fn().mockResolvedValue({ users: {} }),
@@ -574,5 +573,4 @@ describe("droppedIds filtering and collaborator channel sync", () => {
     };
     expect(largePayload.cooldown).toBe(3);
   });
-
 });

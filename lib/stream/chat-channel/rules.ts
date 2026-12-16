@@ -1,8 +1,4 @@
-import type {
-  ChatChannelKind,
-  ChatFrozenReason,
-  Prisma,
-} from "@prisma/client";
+import type { ChatChannelKind, ChatFrozenReason, Prisma } from "@prisma/client";
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -48,10 +44,13 @@ export interface FrozenFacts {
 }
 
 export function readOnlyAfterDays(kind: ChatChannelKind): number {
-  return kind === "DIRECT" ? DM_READ_ONLY_AFTER_DAYS : EVENT_READ_ONLY_AFTER_DAYS;
+  return kind === "DIRECT"
+    ? DM_READ_ONLY_AFTER_DAYS
+    : EVENT_READ_ONLY_AFTER_DAYS;
 }
 
-const addDays = (at: Date, days: number) => new Date(at.getTime() + days * DAY_MS);
+const addDays = (at: Date, days: number) =>
+  new Date(at.getTime() + days * DAY_MS);
 
 /** When the channel goes read-only for dormancy; null when nothing dates it yet. */
 export function readOnlyAt(

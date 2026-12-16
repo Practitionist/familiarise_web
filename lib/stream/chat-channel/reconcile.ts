@@ -49,11 +49,7 @@ import {
   planTeamSeed,
   type ChatChannelSeed,
 } from "./marks";
-import {
-  DM_READ_ONLY_AFTER_DAYS,
-  purgeBlockedUntil,
-  retryAt,
-} from "./rules";
+import { DM_READ_ONLY_AFTER_DAYS, purgeBlockedUntil, retryAt } from "./rules";
 
 const RECONCILE_CHAT_CHANNELS_JOB = "reconcile-chat-channels";
 /** Rows reconciled per run; each costs a share of three Postgres reads and one Stream read. */
@@ -276,7 +272,9 @@ async function createStreamChannel(
       ...state.custom,
       created_by_id: creator,
       members: createMemberChunk(roster),
-      ...(state.organizationId ? { organization_id: state.organizationId } : {}),
+      ...(state.organizationId
+        ? { organization_id: state.organizationId }
+        : {}),
       ...(state.channelType === "team" && roster.length >= 100
         ? { cooldown: 3 }
         : {}),
@@ -318,8 +316,10 @@ function planMembers(
       if (!state.permitted.has(id) && !keep.has(id)) remove.push(id);
       continue;
     }
-    const wantedRole = wanted === "moderator" ? CHANNEL_MODERATOR : CHANNEL_MEMBER;
-    if (role !== wantedRole) roles.push({ user_id: id, channel_role: wantedRole });
+    const wantedRole =
+      wanted === "moderator" ? CHANNEL_MODERATOR : CHANNEL_MEMBER;
+    if (role !== wantedRole)
+      roles.push({ user_id: id, channel_role: wantedRole });
   }
   return { add, remove, roles, humans };
 }
@@ -332,8 +332,13 @@ async function applyMembers(
 ): Promise<void> {
   const synced = await syncableMembers(plan.add);
   const add = plan.add.filter((id) => synced.has(id));
-  await forEachChunk(add, (batch) => stream(() => channel.addMembers(batch)));
-  await assignRoles(channel, [...moderatorIds(state, new Set(add)), ...plan.roles]);
+  await forEachChunk(add, async (batch) => {
+    await stream(() => channel.addMembers(batch));
+  });
+  await assignRoles(channel, [
+    ...moderatorIds(state, new Set(add)),
+    ...plan.roles,
+  ]);
   await forEachChunk(plan.remove, async (batch) => {
     try {
       await stream(() => channel.removeMembers(batch));
@@ -408,7 +413,9 @@ async function purge(
   if (channel) {
     try {
       await stream(() =>
-        getStreamChatClient().deleteChannels([cidOf(row)], { hard_delete: true }),
+        getStreamChatClient().deleteChannels([cidOf(row)], {
+          hard_delete: true,
+        }),
       );
       ctx.result.channelsPurged++;
     } catch (error) {
@@ -451,7 +458,8 @@ async function reconcileLive(
     if (!state.frozen) await applyFrozen(row, channel, null, ctx);
     await applyMembers(channel, plan, state, ctx);
   }
-  if (channel && state.frozen) await applyFrozen(row, channel, state.frozen, ctx);
+  if (channel && state.frozen)
+    await applyFrozen(row, channel, state.frozen, ctx);
   return {
     streamCreatedAt: channel ? (row.streamCreatedAt ?? ctx.now) : null,
     purgedAt: channel ? null : row.purgedAt,
@@ -489,7 +497,9 @@ async function settle(
       frozenAt: frozenSince(row, outcome.frozen, ctx.now),
       purgedAt: outcome.purgedAt,
       dueAt: outcome.dueAt,
-      ...(row.kind === "DIRECT" ? {} : { organizationId: state.organizationId }),
+      ...(row.kind === "DIRECT"
+        ? {}
+        : { organizationId: state.organizationId }),
     },
   });
   return count === 1;
@@ -543,7 +553,10 @@ async function keptByRow(
   );
   const [staff, supported] = await Promise.all([
     staffAmong([...new Set(memberIds)].filter(isId)),
-    supportHeldChannels(rows.map((r) => r.streamChannelId), now),
+    supportHeldChannels(
+      rows.map((r) => r.streamChannelId),
+      now,
+    ),
   ]);
   return new Map(
     rows.map((row) => {
@@ -644,7 +657,8 @@ async function reconcileUnlocked(opts: {
     await reportStandingFinding({
       key: "chat-channel-stream-unconfigured",
       ids: [RECONCILE_CHAT_CHANNELS_JOB],
-      message: "Chat reconcile attempted nothing: Stream is not configured, so every channel stays due",
+      message:
+        "Chat reconcile attempted nothing: Stream is not configured, so every channel stays due",
     });
     return ctx.result;
   }
@@ -663,10 +677,8 @@ async function reconcileUnlocked(opts: {
 export function reconcileChatChannels(
   opts: { limit?: number; startedAt?: number } = {},
 ): Promise<ChatReconcileResult> {
-  return withCronLock(
-    "reconcile-chat-channels",
-    { failMode: "closed" },
-    () => reconcileUnlocked(opts),
+  return withCronLock("reconcile-chat-channels", { failMode: "closed" }, () =>
+    reconcileUnlocked(opts),
   );
 }
 
@@ -677,7 +689,9 @@ export async function hasChatChannelWork(
   outOfTime: () => boolean,
 ): Promise<boolean> {
   if (outOfTime()) return true;
-  const mark = await db.chatChannelDirtyMark.findFirst({ select: { id: true } });
+  const mark = await db.chatChannelDirtyMark.findFirst({
+    select: { id: true },
+  });
   if (mark) return true;
   if (outOfTime()) return true;
   const due = await db.chatChannel.findFirst({
@@ -775,7 +789,9 @@ async function seedFor(
           where: { id: target.planId },
           select: { organizationId: true },
         });
-  return plan ? planTeamSeed(target.planType, target.planId, plan.organizationId) : null;
+  return plan
+    ? planTeamSeed(target.planType, target.planId, plan.organizationId)
+    : null;
 }
 
 function pendingRecord(seed: ChatChannelSeed): ChatChannelRecord {
@@ -841,11 +857,15 @@ export async function openChatChannel(
   const seed = await seedFor(userId, target);
   if (!seed) return { ok: false, status: 404, code: "NOT_FOUND" };
   const now = new Date();
-  const preview = (await desiredChatChannelStates([pendingRecord(seed)], now)).get(
-    seed.streamChannelId,
-  );
+  const preview = (
+    await desiredChatChannelStates([pendingRecord(seed)], now)
+  ).get(seed.streamChannelId);
   if (!preview) return { ok: false, status: 404, code: "NOT_FOUND" };
-  if (seed.kind === "PLAN_TEAM" && preview.frozen === "ORG_DEACTIVATED" && !isPrivileged(userRole)) {
+  if (
+    seed.kind === "PLAN_TEAM" &&
+    preview.frozen === "ORG_DEACTIVATED" &&
+    !isPrivileged(userRole)
+  ) {
     return { ok: false, status: 403, code: "ORG_DEACTIVATED" };
   }
   const admission = admits(seed, preview, userId, userRole);

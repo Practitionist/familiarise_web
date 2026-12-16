@@ -860,7 +860,10 @@ export async function handleCheckout(
           await scheduleAfter(async () => {
             const { reconcileChatScopeNow } =
               await import("@/lib/stream/chat-channel/reconcile");
-            await reconcileChatScopeNow("APPOINTMENT", appointmentIdForChannels);
+            await reconcileChatScopeNow(
+              "APPOINTMENT",
+              appointmentIdForChannels,
+            );
             const { addPaidSeatsToOpenCalls } =
               await import("@/lib/meetings/seat-call-members");
             await addPaidSeatsToOpenCalls(appointmentIdForChannels);

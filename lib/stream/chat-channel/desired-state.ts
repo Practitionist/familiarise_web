@@ -150,7 +150,10 @@ function loadDirectBookings(experts: string[], learners: string[]) {
   };
   return Promise.all([
     prisma.consultation.findMany({
-      where: { ...where, consultationPlan: { expertProfileId: { in: experts } } },
+      where: {
+        ...where,
+        consultationPlan: { expertProfileId: { in: experts } },
+      },
       relationLoadStrategy: "join",
       select: {
         requestedById: true,
@@ -203,7 +206,11 @@ function eventPresenterPlanWhere(experts: string[]) {
 }
 
 function loadEventBookings(experts: string[], people: string[]) {
-  const paidSeat = { role: "LEARNER" as const, ...paidParticipant(), userId: { in: people } };
+  const paidSeat = {
+    role: "LEARNER" as const,
+    ...paidParticipant(),
+    userId: { in: people },
+  };
   const where = {
     status: { in: [...OPENABLE_EVENT_STATUSES] },
     deletedAt: null,
@@ -266,8 +273,7 @@ function directLinks([consultations, mentorships]: DirectBookings): PairLink[] {
       consultationPlan: c.consultationPlan,
       appointment: c.appointment,
     }),
-    lastSessionEndsAt:
-      c.appointment?.occurrences[0]?.endsAt ?? c.requestedAt,
+    lastSessionEndsAt: c.appointment?.occurrences[0]?.endsAt ?? c.requestedAt,
   }));
   for (const m of mentorships) {
     // A paid subscription keeps the conversation open through its paid period.
@@ -290,7 +296,10 @@ function directLinks([consultations, mentorships]: DirectBookings): PairLink[] {
 
 function eventLinks([webinars, classes]: EventBookings): PairLink[] {
   const events = [
-    ...webinars.map((w) => ({ plan: w.webinarPlan, appointment: w.appointment })),
+    ...webinars.map((w) => ({
+      plan: w.webinarPlan,
+      appointment: w.appointment,
+    })),
     ...classes.map((c) => ({ plan: c.classPlan, appointment: c.appointment })),
   ];
   const links: PairLink[] = [];
@@ -358,7 +367,9 @@ async function draftDirect(
     ]),
   );
   const experts = [...people.values()].flatMap((p) => p.expertProfileId ?? []);
-  const learners = [...people.values()].flatMap((p) => p.learnerProfileId ?? []);
+  const learners = [...people.values()].flatMap(
+    (p) => p.learnerProfileId ?? [],
+  );
   const links =
     experts.length === 0
       ? []
@@ -397,7 +408,10 @@ const eventPlanSelect = {
     organizationId: true,
     expertProfile: { select: { userId: true, deletedAt: true } },
     collaborators: {
-      where: { status: "ACCEPTED" as const, expertProfile: { deletedAt: null } },
+      where: {
+        status: "ACCEPTED" as const,
+        expertProfile: { deletedAt: null },
+      },
       select: { role: true, expertProfile: { select: { userId: true } } },
     },
   },
@@ -470,7 +484,9 @@ type LoadedEvent = {
   deletedAt: Date | null;
   schedulingPeriodEndsAt?: Date | null;
   plan: Prisma.WebinarPlanGetPayload<typeof eventPlanSelect>;
-  appointment: Prisma.AppointmentGetPayload<ReturnType<typeof eventAppointmentSelect>> | null;
+  appointment: Prisma.AppointmentGetPayload<
+    ReturnType<typeof eventAppointmentSelect>
+  > | null;
 };
 
 function fillEventDraft(
@@ -481,7 +497,8 @@ function fillEventDraft(
 ): void {
   const { plan, appointment } = event;
   draft.organizationId = bookingOrgId({ webinarPlan: plan, appointment });
-  draft.eventCancelled = event.status === "CANCELLED" || event.deletedAt !== null;
+  draft.eventCancelled =
+    event.status === "CANCELLED" || event.deletedAt !== null;
   draft.maintenance = appointment ? maintenance.has(appointment.id) : false;
   draft.lastSessionEndsAt =
     appointment?.occurrences[0]?.endsAt ?? event.schedulingPeriodEndsAt ?? null;
@@ -530,7 +547,12 @@ async function draftEvents(
       draft.parentGone = true;
       continue;
     }
-    fillEventDraft(draft, event, row.webinarId ? "webinar" : "class", maintenance);
+    fillEventDraft(
+      draft,
+      event,
+      row.webinarId ? "webinar" : "class",
+      maintenance,
+    );
   }
 }
 
@@ -571,6 +593,12 @@ function loadPlans(webinarPlanIds: string[], classPlanIds: string[]) {
   ]);
 }
 
+type LoadedWebinarPlan = Awaited<ReturnType<typeof loadPlans>>[0][number];
+type TeamPlan = Omit<LoadedWebinarPlan, "webinars"> & {
+  events: LoadedWebinarPlan["webinars"];
+  type: "webinar" | "class";
+};
+
 /** The organisation roles that may read a plan's team chat. */
 const TEAM_CHAT_READER_ROLES = [
   ...new Set([
@@ -592,7 +620,10 @@ async function orgOperators(orgIds: string[]): Promise<Map<string, string[]>> {
     select: { organizationId: true, userId: true },
   });
   for (const m of memberships) {
-    byOrg.set(m.organizationId, [...(byOrg.get(m.organizationId) ?? []), m.userId]);
+    byOrg.set(m.organizationId, [
+      ...(byOrg.get(m.organizationId) ?? []),
+      m.userId,
+    ]);
   }
   return byOrg;
 }
@@ -605,10 +636,11 @@ async function draftTeams(
     rows.flatMap((r) => r.webinarPlanId ?? []),
     rows.flatMap((r) => r.classPlanId ?? []),
   );
-  const plans = new Map([
-    ...webinarPlans.map((p) => [p.id, { ...p, events: p.webinars, type: "webinar" }] as const),
-    ...classPlans.map((p) => [p.id, { ...p, events: p.classes, type: "class" }] as const),
-  ]);
+  const plans = new Map<string, TeamPlan>();
+  for (const p of webinarPlans)
+    plans.set(p.id, { ...p, events: p.webinars, type: "webinar" });
+  for (const p of classPlans)
+    plans.set(p.id, { ...p, events: p.classes, type: "class" });
   const operators = await orgOperators(
     [...plans.values()].flatMap((p) => p.organizationId ?? []),
   );
@@ -651,9 +683,7 @@ async function applyPeopleAndOrgs(drafts: Draft[]): Promise<void> {
   const people = [
     ...new Set(drafts.flatMap((d) => [...d.candidates.keys(), ...d.permitted])),
   ];
-  const orgIds = [
-    ...new Set(drafts.flatMap((d) => d.organizationId ?? [])),
-  ];
+  const orgIds = [...new Set(drafts.flatMap((d) => d.organizationId ?? []))];
   const [erased, orgs, departures] = await Promise.all([
     people.length === 0
       ? []
@@ -680,10 +710,17 @@ async function applyPeopleAndOrgs(drafts: Draft[]): Promise<void> {
   ]);
   const erasedIds = new Set(erased.map((u) => u.id));
   const liveOrgs = new Map(orgs.map((o) => [o.id, o]));
-  const left = new Set(departures.map((m) => `${m.organizationId}:${m.userId}`));
+  const left = new Set(
+    departures.map((m) => `${m.organizationId}:${m.userId}`),
+  );
   for (const draft of drafts) {
-    const org = draft.organizationId ? liveOrgs.get(draft.organizationId) : null;
-    if (draft.organizationId && (!org || org.status === "DEACTIVATED" || org.deletedAt)) {
+    const org = draft.organizationId
+      ? liveOrgs.get(draft.organizationId)
+      : null;
+    if (
+      draft.organizationId &&
+      (!org || org.status === "DEACTIVATED" || org.deletedAt)
+    ) {
       draft.orgDeactivated = true;
     }
     const outOfScope = (id: string) =>
@@ -753,7 +790,9 @@ export async function desiredChatChannelStates(
   await Promise.all([
     ofKind("DIRECT").length > 0 ? draftDirect(ofKind("DIRECT"), drafts) : null,
     ofKind("EVENT").length > 0 ? draftEvents(ofKind("EVENT"), drafts) : null,
-    ofKind("PLAN_TEAM").length > 0 ? draftTeams(ofKind("PLAN_TEAM"), drafts) : null,
+    ofKind("PLAN_TEAM").length > 0
+      ? draftTeams(ofKind("PLAN_TEAM"), drafts)
+      : null,
   ]);
   await applyPeopleAndOrgs([...drafts.values()]);
   const states = new Map<string, DesiredChatChannelState>();

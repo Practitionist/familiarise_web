@@ -17,8 +17,8 @@ export const fakes = {
   configured: jest.fn(() => true),
   queryChannels: jest.fn(),
   deleteChannels: jest.fn(),
-  systemMessage: jest.fn(async () => true),
-  standing: jest.fn(async () => true),
+  systemMessage: jest.fn(async (..._a: unknown[]) => true),
+  standing: jest.fn(async (..._a: unknown[]) => true),
   sentry: jest.fn(),
   rows: {
     findMany: jest.fn(),
@@ -114,8 +114,9 @@ export function world(
   for (const c of found) fakes.channels.set(c.cid, c);
   fakes.rows.findMany.mockResolvedValue(rows);
   fakes.rows.findUnique.mockResolvedValue(rows[0] ?? null);
-  fakes.desired.mockImplementation(async (rs: { id: string }[]) =>
-    new Map(rs.map((r) => [r.id, states[r.id]])),
+  fakes.desired.mockImplementation(
+    async (rs: { id: string }[]) =>
+      new Map(rs.map((r) => [r.id, states[r.id]])),
   );
   fakes.queryChannels.mockResolvedValue(found);
 }
@@ -133,8 +134,16 @@ export const prismaModule = {
     chatChannel: fakes.rows,
     user: { findMany: () => fakes.staff() },
     supportCaseChatAccess: { findMany: async () => [] },
-    webinar: { findFirst: async ({ where }: { where: { id: string } }) => ({ id: where.id }) },
-    class: { findFirst: async ({ where }: { where: { id: string } }) => ({ id: where.id }) },
+    webinar: {
+      findFirst: async ({ where }: { where: { id: string } }) => ({
+        id: where.id,
+      }),
+    },
+    class: {
+      findFirst: async ({ where }: { where: { id: string } }) => ({
+        id: where.id,
+      }),
+    },
     webinarPlan: { findUnique: async () => ({ organizationId: null }) },
     classPlan: { findUnique: async () => ({ organizationId: null }) },
   },
@@ -174,7 +183,9 @@ export const sideModules = {
     isDbConnectionOrPoolError: (e: unknown) =>
       e instanceof Error && /pool timeout/i.test(e.message),
   },
-  standing: { reportStandingFinding: (...a: unknown[]) => fakes.standing(...a) },
+  standing: {
+    reportStandingFinding: (...a: unknown[]) => fakes.standing(...a),
+  },
   report: { reportSentryError: (...a: unknown[]) => fakes.sentry(...a) },
   runFailures: {
     createRunFailureReporter: () => ({ add: jest.fn(), flush: jest.fn() }),

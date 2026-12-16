@@ -10,7 +10,10 @@ import {
   type CollaboratorNotices,
 } from "./notifications";
 import type { PlanRef } from "./team";
-import { markChatDirty, planChatMark } from "@/lib/stream/chat-channel/dirty-mark";
+import {
+  markChatDirty,
+  planChatMark,
+} from "@/lib/stream/chat-channel/dirty-mark";
 import { scheduleChatPass } from "@/lib/stream/chat-channel/after-commit";
 
 // Loaded on first use: ban, erasure and member removal import this module and
