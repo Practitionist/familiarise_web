@@ -64,7 +64,34 @@ export function appointmentRecordingsHref(
   appointmentId: string,
 ): string {
   if (organizationId) return notificationHref(organizationId, "recordings");
-  return `${getAppUrl()}/dashboard/go/auto/appointments/${appointmentId}/recordings`;
+  return appointmentItemHref(appointmentId, "/recordings");
+}
+
+/**
+ * One booking, multi-recipient safe, org-funded included: the go resolver
+ * sends a member of the booking's organisation to its organisation view and
+ * everyone else to their own side, so one payload is right for all of them.
+ */
+export function appointmentItemHref(
+  appointmentId: string,
+  page: "" | "/recordings" = "",
+): string {
+  return `${getAppUrl()}/dashboard/go/auto/appointments/${encodeURIComponent(appointmentId)}${page}`;
+}
+
+/** One booking request in the expert's inbox; the expert side only. */
+export function requestItemHref(requestId: string): string {
+  return `${getAppUrl()}/dashboard/go/auto/requests/${encodeURIComponent(requestId)}`;
+}
+
+/** One request in an organisation's inbox, which has no item page: the list opens on the row. */
+export function orgRequestHref(
+  organizationId: string,
+  requestId: string,
+  type: "consultation" | "subscription",
+): string {
+  const query = new URLSearchParams({ type, focus: requestId });
+  return `${getAppUrl()}/dashboard/organization/${organizationId}/requests?${query}`;
 }
 
 /**

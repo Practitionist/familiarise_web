@@ -144,3 +144,34 @@ it("skips a pending reminder whose session has since moved, by bell and by email
     ),
   ).toEqual([]);
 });
+
+it("drops a pending reminder once its session has started, moved or not, and still skips a moved one before then", async () => {
+  const unchanged = await sessionIn(60);
+  const moved = await sessionIn(60);
+  await sweep();
+  await moveTo(moved.occurrenceId, 66);
+  const pending = async (occurrenceId: string) => {
+    const { bells } = await remindersOf(occurrenceId);
+    const [row] = await prisma.notificationOutbox.updateManyAndReturn({
+      where: { id: bells[0].id },
+      data: { status: "PENDING", firstAttemptAt: null, sentAt: null },
+    });
+    return row;
+  };
+  novuTrigger.mockClear();
+  const afterStart = () => Date.now() + 61 * MINUTE;
+
+  expect(
+    await attemptTrigger(await pending(unchanged.occurrenceId), {
+      relay: true,
+      now: afterStart,
+    }),
+  ).toMatchObject({
+    deadLetterReason: "expired:session_started",
+  });
+  const movedBell = await pending(moved.occurrenceId);
+  expect(await attemptTrigger(movedBell, { relay: true })).toMatchObject({
+    deadLetterReason: "policy:reminder_superseded",
+  });
+  expect(novuTrigger).not.toHaveBeenCalled();
+});
