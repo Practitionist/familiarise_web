@@ -10,6 +10,7 @@ jest.mock("@/lib/data/consultant-detail", () => ({
 }));
 
 import { toOwnReviewRow } from "@/lib/reviews-inbox";
+import { engagementPayment } from "../fixtures/review-engagement";
 
 type Record = Parameters<typeof toOwnReviewRow>[0];
 
@@ -17,13 +18,7 @@ type Appointment = NonNullable<Record["appointment"]>;
 
 const paid: Appointment["payments"][number] = {
   organizationId: null,
-  appointmentId: "appt-1",
-  paymentStatus: "SUCCEEDED",
-  deletedAt: null,
-  amountPaise: BigInt(50_000),
-  originalAmountPaise: BigInt(50_000),
-  legs: [],
-  refunds: [],
+  ...engagementPayment("appt-1", BigInt(50_000)),
 };
 
 const booking = (payments: Appointment["payments"]): Appointment => ({
@@ -67,5 +62,9 @@ describe("toOwnReviewRow", () => {
     expect(
       toOwnReviewRow({ ...row, appointment: booking([paid]) }).engagement,
     ).toBeNull();
+  });
+
+  it("carries no tag on an anonymous review, whose tag would name its author to the expert", () => {
+    expect(toOwnReviewRow({ ...row, isAnonymous: true }).engagement).toBeNull();
   });
 });

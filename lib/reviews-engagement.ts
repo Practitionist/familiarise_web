@@ -1,4 +1,5 @@
 import type {
+  DisputeStatus,
   PaymentLegSource,
   PaymentStatus,
   Prisma,
@@ -6,7 +7,10 @@ import type {
   ReviewTrack,
 } from "@prisma/client";
 
-import { refundableBalancePaise } from "@/lib/payments/refundable-balance";
+import {
+  REFUNDABLE_BALANCE_SELECT,
+  refundableBalancePaise,
+} from "@/lib/payments/refundable-balance";
 
 /**
  * Why a review does not count toward its expert's score. It stays published and
@@ -40,6 +44,9 @@ export const engagementPaymentSelect = {
     where: { status: "SUCCEEDED", deletedAt: null },
     select: { amountPaise: true, status: true },
   },
+  disputes: REFUNDABLE_BALANCE_SELECT.disputes,
+  /** What each credit usage still holds; a credit given back is decremented to zero or deleted. */
+  creditUsages: { select: { amountPaise: true } },
 } satisfies Prisma.PaymentSelect;
 
 /** A 1:1 booking is the reviewer's whole engagement, so every settled payment on it speaks for it, whoever paid. */
@@ -83,6 +90,12 @@ interface EngagementPayment {
   originalAmountPaise: Paise;
   legs: { source: PaymentLegSource; amountPaise: Paise }[];
   refunds: { amountPaise: Paise; status: RefundStatus }[];
+  disputes: {
+    amountPaise: Paise;
+    status: DisputeStatus;
+    deductedAmountPaise: Paise | null;
+  }[];
+  creditUsages: { amountPaise: Paise }[];
 }
 
 /** A review row carrying {@link reviewEngagementSelect}, alone or merged into a wider select. */
@@ -103,19 +116,48 @@ function chargedPaise(p: EngagementPayment): number {
   return charged;
 }
 
-/** Money charged and all of it returned by SUCCEEDED refunds; a credit or licence funding is never read as refunded. */
-function fullyRefunded(p: EngagementPayment): boolean {
+function creditsCharged(p: EngagementPayment): number {
+  return p.legs
+    .filter((leg) => leg.source === "REFERRAL_CREDIT")
+    .reduce((sum, leg) => sum + Number(leg.amountPaise), 0);
+}
+
+/** Money returned by SUCCEEDED refunds and lost chargebacks, as the refundable balance counts them. */
+function moneyReturned(p: EngagementPayment): boolean {
   const gross = Number(p.amountPaise);
-  if (gross <= 0) return false;
-  const refunds = p.refunds
-    .filter((r) => r.status === "SUCCEEDED")
-    .map((r) => ({ amountPaise: Number(r.amountPaise), status: r.status }));
-  return refundableBalancePaise(gross, { refunds, disputes: [] }) === 0;
+  if (gross <= 0) return true;
+  return (
+    refundableBalancePaise(gross, {
+      refunds: p.refunds
+        .filter((r) => r.status === "SUCCEEDED")
+        .map((r) => ({ amountPaise: Number(r.amountPaise), status: r.status })),
+      disputes: p.disputes.map((d) => ({
+        amountPaise: Number(d.amountPaise),
+        status: d.status,
+        deductedAmountPaise:
+          d.deductedAmountPaise === null ? null : Number(d.deductedAmountPaise),
+      })),
+    }) === 0
+  );
+}
+
+/**
+ * Everything charged came back: the money in full, and every credit usage behind
+ * the payment given back. A licence seat is never read as refunded.
+ */
+function fullyRefunded(p: EngagementPayment): boolean {
+  const credits = creditsCharged(p);
+  if (Number(p.amountPaise) <= 0 && credits <= 0) return false;
+  const creditsReturned =
+    credits <= 0 ||
+    p.creditUsages.every((usage) => Number(usage.amountPaise) <= 0);
+  return creditsReturned && moneyReturned(p);
 }
 
 /**
  * A review counts toward a score only when value above zero was charged for the
- * reviewer's engagement and the SUCCEEDED refunds for it do not cover all of it.
+ * reviewer's engagement and not all of it came back (refunds, a lost chargeback,
+ * credits given back).
  * A review with no booking on record keeps counting, as it always has.
  */
 export function reviewEngagementTag(

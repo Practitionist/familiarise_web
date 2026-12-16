@@ -38,7 +38,7 @@ export interface OwnReviewRow {
   editCount: number;
   isOrgSponsored: boolean;
   track: ReviewTrack | null;
-  /** "FREE" or "REFUNDED" when the engagement does not count toward the score. */
+  /** "FREE" or "REFUNDED" when the engagement does not count toward the score; null on an anonymous row. */
   engagement: ReviewEngagementTag | null;
   reviewer: { name: string | null; image: string | null } | null;
   offeringTitle: string | null;
@@ -129,7 +129,8 @@ export function toOwnReviewRow(r: ReviewRecord): OwnReviewRow {
     editCount: Math.max(0, (r.revisionNo ?? 1) - 1),
     isOrgSponsored,
     track: r.track,
-    engagement: reviewEngagementTag(r),
+    // The tag would tell the expert which booking an anonymous review is about.
+    engagement: r.isAnonymous ? null : reviewEngagementTag(r),
     reviewer: r.isAnonymous
       ? null
       : {

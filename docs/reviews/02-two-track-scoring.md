@@ -12,24 +12,32 @@ A review with a `NULL` track is legacy and unclassifiable, and it is **not** pre
 
 ## What counts
 
-A review counts toward a score when value above zero was charged for the reviewer's engagement and the refunds that have `SUCCEEDED` for it do not cover all of it, and staff have not excluded it. `reviewEngagementTag` in `lib/reviews-engagement.ts` states the rule once, and `countsTowardScore` in `lib/reviews.ts` joins it to the staff exclusion; the recompute, the moderation dialog's "would this unpublish the score" check (`readExclusionDropsBelowGate`), the public cards and the expert's inbox all read it. Value charged means money paid by the learner or their organisation, credits the learner held, or a licensed organisation seat at its list price. "Fully refunded" is `refundableBalancePaise` from `lib/payments/refundable-balance.ts`, fed only the payment's `SUCCEEDED` refunds.
+A review counts toward a score when value above zero was charged for the reviewer's engagement and not all of it came back, and staff have not excluded it. `reviewEngagementTag` in `lib/reviews-engagement.ts` states the rule once, and `countsTowardScore` in `lib/reviews.ts` joins it to the staff exclusion; the recompute, the moderation dialog's "would this unpublish the score" check (`readExclusionDropsBelowGate`), the public cards and the expert's inbox all read it. Value charged means money paid by the learner or their organisation, credits the learner held, or a licensed organisation seat at its list price. "Fully refunded" means everything charged came back: the money, read by `refundableBalancePaise` from `lib/payments/refundable-balance.ts` fed the payment's `SUCCEEDED` refunds and its disputes (a dispute counts as the helper's `disputeReturnedPaise` says, so a lost chargeback is money returned and an open or won one is not), and the credits, read from the payment's `ReferralCreditUsage` rows, whose `amountPaise` a credit return decrements to zero or deletes. A payment of money and credits is refunded only when both came back.
 
 Which payments speak for an engagement depends on the track. A 1:1 booking is the reviewer's whole engagement, so every settled payment on it counts, whoever paid. A group event is shared by every seat, so only the reviewer's own settled seat payment counts, and a seat refunded while the other seats are not tags only that reviewer's review.
 
-| Funding shape                                                                | Counts | Tag            |
-| ---------------------------------------------------------------------------- | ------ | -------------- |
-| Gateway payment above zero, unrefunded or partly refunded                    | yes    | none           |
-| Organisation-funded booking (wallet or invoice)                              | yes    | none           |
-| Booking covered by the learner's credits                                     | yes    | none           |
-| Licensed organisation seat (zero-value `LICENSE` leg, list price above zero) | yes    | none           |
-| 100 percent promo, zero-priced plan, free trial, or no settled payment       | no     | "Free session" |
-| Payment whose `SUCCEEDED` refunds cover its whole amount                     | no     | "Refunded"     |
-| A credit-funded booking whose credits came back                              | yes    | none           |
-| A review with no booking on record (`appointmentId` is `NULL`)               | yes    | none           |
+| Funding shape                                                                  | Counts | Tag            |
+| ------------------------------------------------------------------------------ | ------ | -------------- |
+| Gateway payment above zero, unrefunded or partly refunded                      | yes    | none           |
+| Organisation-funded booking (wallet or invoice)                                | yes    | none           |
+| Booking covered by the learner's credits                                       | yes    | none           |
+| Licensed organisation seat (zero-value `LICENSE` leg, list price above zero)   | yes    | none           |
+| 100 percent promo, zero-priced plan, free trial, or no settled payment         | no     | "Free session" |
+| Payment whose `SUCCEEDED` refunds cover its whole amount                       | no     | "Refunded"     |
+| Payment lost to a chargeback, alone or with refunds covering the rest          | no     | "Refunded"     |
+| Payment with an open or won dispute                                            | yes    | none           |
+| Credit-funded booking whose credits were all given back                        | no     | "Refunded"     |
+| Credit-funded booking whose credits were partly given back                     | yes    | none           |
+| Money and credits, refunded only when the money and the credits both came back | no     | "Refunded"     |
+| A review with no booking on record (`appointmentId` is `NULL`)                 | yes    | none           |
 
 A review that does not count stays published and keeps its place in every list; the card says why it is not in the number. The tag is derived on every read and never stored: the public projection and the inbox select the payments in the same joined statement as the review, and the sanitiser replaces them with the tag. The staff exclusion (`excludedFromAggregateAt`, [04](04-rating-cause-and-aggregate-exclusion.md)) is a separate axis with its own notices, and both remove a review from the arithmetic.
 
-A refund reaching `SUCCEEDED` does not recompute the expert: several code paths settle a refund, so the score catches up at the expert's next review mutation or at `npm run db:recompute-ratings`.
+An anonymous review never carries a tag, because the expert knows which of their bookings were free or refunded; it still does not count when its engagement does not.
+
+### When a score catches up
+
+A refund, a lost chargeback or a credit return changes no score when it settles; no refund writer calls the recompute. The nightly `catch-up-review-scores` job (`lib/reviews-score-catch-up.ts`, 18:55 UTC) finds each expert with a live review of a booking whose payment had a refund reach `SUCCEEDED`, or a dispute reach a returned ending, in the last 48 hours and after the expert's `ratingAggregatedAt`, and recomputes each in its own Serializable transaction. A credit return always writes or settles a `SUCCEEDED` refund row in the same transaction, so the refund arm finds it. Only the expert a review names is recomputed. A review mutation recomputes at once as before.
 
 ## The data points, per track
 

@@ -18,8 +18,8 @@ const FRESHNESS_FLOOR_MINUTES = 30;
 export type SloTier = "paging" | "watched";
 
 /**
- * Housekeeping, where a late run only delays cleanup, and the Novu probe, where it only delays a
- * review row. Every other target is money, compliance or user-facing and pages.
+ * Housekeeping, where a late run only delays cleanup, the Novu probe, where it only delays a
+ * review row, and the score catch-up, where it only delays a score. Every other target pages.
  */
 const WATCHED_TARGETS: ReadonlySet<Target> = new Set<Target>([
   "novu-step-failure-probe",
@@ -34,6 +34,7 @@ const WATCHED_TARGETS: ReadonlySet<Target> = new Set<Target>([
   "reconcile-document-storage",
   "reconcile-digital-product-storage",
   "remind-product-reviews",
+  "catch-up-review-scores",
   "drain-admin-run-requests",
 ]);
 

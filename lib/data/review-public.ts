@@ -95,7 +95,7 @@ export type PublicReview<T extends PublicReviewShape> = Omit<
 > & {
   learnerProfile: PublicReviewer | null;
   notCounted?: boolean;
-  /** "FREE" or "REFUNDED" when the engagement does not count toward the score; never payment data. */
+  /** "FREE" or "REFUNDED" when the engagement does not count toward the score; null on an anonymous row; never payment data. */
   engagement: ReviewEngagementTag | null;
 };
 
@@ -125,7 +125,8 @@ interface PublicReviewShape extends Omit<
 export function sanitisePublicReview<T extends PublicReviewShape>(
   review: T,
 ): PublicReview<T> {
-  const engagement = reviewEngagementTag(review);
+  // The expert knows which of their bookings were free or refunded, so an anonymous row carries no tag.
+  const engagement = review.isAnonymous ? null : reviewEngagementTag(review);
   const stripped = stripAnonymousReviewer(review);
   const {
     replyDeletedAt,

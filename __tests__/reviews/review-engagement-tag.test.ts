@@ -5,7 +5,8 @@
 /**
  * The funding shapes a reviewed engagement can have, and whether each counts
  * toward the expert's score: only value above zero charged for the reviewer's
- * engagement, not covered by SUCCEEDED refunds, counts. The rows are the shape
+ * engagement, not all of it returned (SUCCEEDED refunds, a chargeback lost, credits
+ * given back), counts. The rows are the shape
  * `reviewEngagementSelect` reads.
  */
 import type { Prisma } from "@prisma/client";
@@ -14,6 +15,7 @@ import {
   reviewEngagementTag,
   type reviewEngagementSelect,
 } from "@/lib/reviews-engagement";
+import { engagementPayment } from "../fixtures/review-engagement";
 
 type Row = Prisma.ExpertReviewGetPayload<{
   select: typeof reviewEngagementSelect;
@@ -27,16 +29,7 @@ type Payment = Row["appointment"] extends infer A
 const APPT = "appt-1";
 
 function payment(over: Partial<Payment> = {}): Payment {
-  return {
-    appointmentId: APPT,
-    paymentStatus: "SUCCEEDED",
-    deletedAt: null,
-    amountPaise: BigInt(100_000),
-    originalAmountPaise: BigInt(100_000),
-    legs: [],
-    refunds: [],
-    ...over,
-  };
+  return { ...engagementPayment(APPT, BigInt(100_000)), ...over };
 }
 
 const refund = (
@@ -45,6 +38,21 @@ const refund = (
 ) => ({
   amountPaise: BigInt(paise),
   status,
+});
+
+const dispute = (
+  status: "LOST" | "WON" | "UNDER_REVIEW",
+  deducted: number | null,
+) => ({
+  amountPaise: BigInt(100_000),
+  status,
+  deductedAmountPaise: deducted === null ? null : BigInt(deducted),
+});
+
+/** Credits charged on a payment; `stillUsed` is what has not been given back. */
+const credits = (charged: number, stillUsed: number[]) => ({
+  legs: [{ source: "REFERRAL_CREDIT" as const, amountPaise: BigInt(charged) }],
+  creditUsages: stillUsed.map((paise) => ({ amountPaise: BigInt(paise) })),
 });
 
 function oneToOne(payments: Payment[]): Row {
@@ -76,10 +84,7 @@ describe("which funding shapes count toward the score", () => {
     [
       "a booking covered by credits the learner held",
       oneToOne([
-        payment({
-          amountPaise: BigInt(0),
-          legs: [{ source: "REFERRAL_CREDIT", amountPaise: BigInt(100_000) }],
-        }),
+        payment({ amountPaise: BigInt(0), ...credits(100_000, [100_000]) }),
       ]),
       null,
     ],
@@ -136,6 +141,79 @@ describe("which funding shapes count toward the score", () => {
       "a seat payment for another event",
       seat([payment({ appointmentId: "appt-2" })]),
       "FREE",
+    ],
+    [
+      "a payment lost to a chargeback for the whole amount",
+      oneToOne([payment({ disputes: [dispute("LOST", 100_000)] })]),
+      "REFUNDED",
+    ],
+    [
+      "a partial chargeback lost plus a refund that together cover the amount",
+      oneToOne([
+        payment({
+          disputes: [dispute("LOST", 60_000)],
+          refunds: [refund(40_000)],
+        }),
+      ]),
+      "REFUNDED",
+    ],
+    [
+      "an open dispute",
+      oneToOne([payment({ disputes: [dispute("UNDER_REVIEW", null)] })]),
+      null,
+    ],
+    [
+      "a won dispute",
+      oneToOne([payment({ disputes: [dispute("WON", 0)] })]),
+      null,
+    ],
+    [
+      "a credit-funded booking whose credits were all given back",
+      oneToOne([payment({ amountPaise: BigInt(0), ...credits(100_000, []) })]),
+      "REFUNDED",
+    ],
+    [
+      "a credit-funded booking whose usage row is kept at zero once given back",
+      oneToOne([
+        payment({ amountPaise: BigInt(0), ...credits(100_000, [0, 0]) }),
+      ]),
+      "REFUNDED",
+    ],
+    [
+      "a credit-funded booking whose credits were partly given back",
+      oneToOne([
+        payment({ amountPaise: BigInt(0), ...credits(100_000, [0, 40_000]) }),
+      ]),
+      null,
+    ],
+    [
+      "money and credits, the money refunded but the credits still used",
+      oneToOne([
+        payment({
+          amountPaise: BigInt(60_000),
+          ...credits(40_000, [40_000]),
+          refunds: [refund(60_000)],
+        }),
+      ]),
+      null,
+    ],
+    [
+      "money and credits, the credits given back but the money not refunded",
+      oneToOne([
+        payment({ amountPaise: BigInt(60_000), ...credits(40_000, []) }),
+      ]),
+      null,
+    ],
+    [
+      "money and credits, both returned in full",
+      oneToOne([
+        payment({
+          amountPaise: BigInt(60_000),
+          ...credits(40_000, []),
+          refunds: [refund(60_000)],
+        }),
+      ]),
+      "REFUNDED",
     ],
     [
       "a review with no booking on record",

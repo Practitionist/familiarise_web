@@ -24,6 +24,7 @@ import {
   MIN_RATED_CLIENTS_ONE_TO_ONE,
   exclusionUnpublishesScore,
 } from "@/lib/reviews";
+import { engagementPayment } from "../fixtures/review-engagement";
 
 const oneToOne = (n: number) =>
   Array.from({ length: n }, (_, i) => ({
@@ -73,17 +74,7 @@ describe("readExclusionDropsBelowGate", () => {
       excludedFromAggregateAt: null,
       appointmentId: `appt-${id}`,
       appointment: {
-        payments: [
-          {
-            appointmentId: `appt-${id}`,
-            paymentStatus: "SUCCEEDED" as const,
-            deletedAt: null,
-            amountPaise,
-            originalAmountPaise: amountPaise,
-            legs: [],
-            refunds: [],
-          },
-        ],
+        payments: [engagementPayment(`appt-${id}`, amountPaise)],
       },
       learnerProfile: { user: { payments: [] } },
     });

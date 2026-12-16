@@ -26,6 +26,7 @@ import {
   publicReviewSelect,
   sanitisePublicReview,
 } from "@/lib/data/review-public";
+import { engagementPayment } from "../fixtures/review-engagement";
 
 /**
  * Columns that must never reach a public surface, and why.
@@ -91,17 +92,7 @@ describe("sanitisePublicReview", () => {
     replyDeletedAt: null as Date | null,
     track: "ONE_TO_ONE" as const,
     appointment: {
-      payments: [
-        {
-          appointmentId: "appt-1",
-          paymentStatus: "SUCCEEDED" as const,
-          deletedAt: null,
-          amountPaise: 100_000,
-          originalAmountPaise: 100_000,
-          legs: [],
-          refunds: [],
-        },
-      ],
+      payments: [engagementPayment("appt-1", 100_000)],
     },
     learnerProfile: { user: { name: "Priya S.", image: null, payments: [] } },
   };
@@ -124,7 +115,8 @@ describe("sanitisePublicReview", () => {
       isAnonymous: true,
       appointment: { payments: [] },
     });
-    expect(anonymous.engagement).toBe("FREE");
+    // The expert knows which of their bookings were free or refunded, so a tag would name the author.
+    expect(anonymous.engagement).toBeNull();
     expect(JSON.stringify([paid, free, anonymous])).not.toMatch(
       /amountPaise|payments/,
     );

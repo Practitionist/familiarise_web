@@ -16,6 +16,14 @@ import {
 } from "../../../lib/data/review-public";
 import { inRolledBackTransaction } from "../rollback-harness";
 import { relaxedInsert } from "../relaxed-insert-harness";
+import {
+  expert,
+  groupReview,
+  learner,
+  oneToOne,
+  pay,
+  webinarWithCoHost,
+} from "./review-harness";
 
 const NOW = new Date("2026-12-15T00:00:00Z");
 
@@ -26,83 +34,6 @@ const MIGRATION = readFileSync(
   ),
   "utf8",
 );
-
-async function expert(tx: Tx): Promise<string> {
-  const userId = randomUUID();
-  const id = randomUUID();
-  await relaxedInsert(tx, "User", { id: userId });
-  await relaxedInsert(tx, "ExpertProfile", { id, userId });
-  return id;
-}
-
-async function learner(tx: Tx): Promise<{ userId: string; id: string }> {
-  const userId = randomUUID();
-  const id = randomUUID();
-  await relaxedInsert(tx, "User", { id: userId, name: "Reviewer" });
-  await relaxedInsert(tx, "LearnerProfile", { id, userId });
-  return { userId, id };
-}
-
-type Funding = {
-  amountPaise?: number;
-  listPaise?: number;
-  intent?: string;
-  legs?: { source: string; amountPaise: number }[];
-  refundsPaise?: number[];
-};
-
-async function pay(
-  tx: Tx,
-  userId: string,
-  appointmentId: string,
-  f: Funding,
-): Promise<void> {
-  const id = randomUUID();
-  const amount = f.amountPaise ?? 0;
-  await relaxedInsert(tx, "Payment", {
-    id,
-    userId,
-    appointmentId,
-    amountPaise: amount,
-    originalAmountPaise: f.listPaise ?? amount,
-    paymentStatus: "SUCCEEDED",
-    paymentIntent: f.intent ?? `order_${id}`,
-  });
-  for (const leg of f.legs ?? []) {
-    await relaxedInsert(tx, "PaymentLeg", { paymentId: id, ...leg });
-  }
-  for (const refunded of f.refundsPaise ?? []) {
-    await relaxedInsert(tx, "Refund", {
-      paymentId: id,
-      amountPaise: refunded,
-      status: "SUCCEEDED",
-      refundId: `rfnd_${randomUUID()}`,
-    });
-  }
-}
-
-/** A held 1:1 consultation for a new learner, its funding, and their review of `expertId`. */
-async function oneToOne(
-  tx: Tx,
-  expertId: string,
-  rating: number,
-  funding: Funding | null,
-): Promise<string> {
-  const who = await learner(tx);
-  const appointmentId = randomUUID();
-  await relaxedInsert(tx, "Appointment", { id: appointmentId });
-  if (funding) await pay(tx, who.userId, appointmentId, funding);
-  const reviewId = randomUUID();
-  await relaxedInsert(tx, "ExpertReview", {
-    id: reviewId,
-    rating,
-    expertProfileId: expertId,
-    learnerProfileId: who.id,
-    appointmentId,
-    track: "ONE_TO_ONE",
-  });
-  return reviewId;
-}
 
 async function scoreOf(tx: Tx, expertId: string) {
   await recomputeConsultantRating(tx, expertId, NOW);
@@ -119,7 +50,7 @@ describe("only a paid, not fully refunded engagement counts toward the score", (
     const out = await inRolledBackTransaction(async (tx) => {
       const expertId = await expert(tx);
       for (let i = 0; i < 5; i++) await oneToOne(tx, expertId, 5, paid);
-      const freeId = await oneToOne(tx, expertId, 1, {
+      const { reviewId: freeId } = await oneToOne(tx, expertId, 1, {
         amountPaise: 0,
         listPaise: 100_000,
         intent: `free_${randomUUID()}`,
@@ -175,7 +106,7 @@ describe("only a paid, not fully refunded engagement counts toward the score", (
         intent: `org_${randomUUID()}`,
         legs: [{ source: "LICENSE", amountPaise: 0 }],
       });
-      const refundedId = await oneToOne(tx, expertId, 1, {
+      const { reviewId: refundedId } = await oneToOne(tx, expertId, 1, {
         ...paid,
         refundsPaise: [60_000, 40_000],
       });
@@ -195,47 +126,50 @@ describe("only a paid, not fully refunded engagement counts toward the score", (
   });
 });
 
-/** A webinar hosted by `hostId` with `presenterId` as an ACCEPTED co-host. */
-async function webinarWithCoHost(tx: Tx, hostId: string, presenterId: string) {
-  const planId = randomUUID();
-  const webinarId = randomUUID();
-  const appointmentId = randomUUID();
-  await relaxedInsert(tx, "WebinarPlan", {
-    id: planId,
-    expertProfileId: hostId,
+describe("a chargeback lost or credits given back read as refunded", () => {
+  it("tags both through the public select and leaves them out of the score", async () => {
+    const out = await inRolledBackTransaction(async (tx) => {
+      const expertId = await expert(tx);
+      for (let i = 0; i < 5; i++) await oneToOne(tx, expertId, 4, paid);
+      const { reviewId: chargebackId } = await oneToOne(tx, expertId, 1, {
+        ...paid,
+        lostDisputePaise: 100_000,
+      });
+      const { reviewId: creditsBackId } = await oneToOne(tx, expertId, 1, {
+        amountPaise: 0,
+        listPaise: 100_000,
+        intent: `free_${randomUUID()}`,
+        legs: [{ source: "REFERRAL_CREDIT", amountPaise: 100_000 }],
+        creditsStillUsedPaise: 0,
+      });
+      const { reviewId: partlyBackId } = await oneToOne(tx, expertId, 4, {
+        amountPaise: 0,
+        listPaise: 100_000,
+        intent: `free_${randomUUID()}`,
+        legs: [{ source: "REFERRAL_CREDIT", amountPaise: 100_000 }],
+        creditsStillUsedPaise: 40_000,
+      });
+      const score = await scoreOf(tx, expertId);
+      const rows = await tx.expertReview.findMany({
+        relationLoadStrategy: "join",
+        where: { id: { in: [chargebackId, creditsBackId, partlyBackId] } },
+        select: publicReviewSelect,
+      });
+      const tags = Object.fromEntries(
+        sanitisePublicReviews(rows).map((r) => [r.id, r.engagement]),
+      );
+      return {
+        score,
+        tags: [tags[chargebackId], tags[creditsBackId], tags[partlyBackId]],
+      };
+    });
+    expect(out.score).toEqual({
+      publishedRatingOneToOne: 4,
+      ratedClientsOneToOne: 6,
+    });
+    expect(out.tags).toEqual(["REFUNDED", "REFUNDED", null]);
   });
-  await relaxedInsert(tx, "Webinar", { id: webinarId, webinarPlanId: planId });
-  await relaxedInsert(tx, "Collaborator", {
-    expertProfileId: presenterId,
-    webinarPlanId: planId,
-    collaboratorType: "WEBINAR",
-    role: "CO_HOST",
-    tier: "PRESENTER",
-    status: "ACCEPTED",
-    revenueShareBps: 0,
-  });
-  await relaxedInsert(tx, "Appointment", { id: appointmentId, webinarId });
-  return { appointmentId, unit: `webinar:${webinarId}` };
-}
-
-async function groupReview(
-  tx: Tx,
-  expertId: string,
-  event: { appointmentId: string; unit: string },
-  learnerProfileId: string,
-): Promise<string> {
-  const id = randomUUID();
-  await relaxedInsert(tx, "ExpertReview", {
-    id,
-    rating: 5,
-    expertProfileId: expertId,
-    learnerProfileId,
-    appointmentId: event.appointmentId,
-    track: "GROUP",
-    ratingUnitId: event.unit,
-  });
-  return id;
-}
+});
 
 describe("a group review rates the event and its host only", () => {
   it("a host's group review creates nothing on a co-presenter's profile", async () => {
