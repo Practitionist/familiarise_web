@@ -427,45 +427,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (availabilityWindowWeeklyId) {
-      const weeklyWindow = await prisma.availabilityWindowWeekly.findFirst({
-        where: {
-          id: availabilityWindowWeeklyId,
-          expertProfileId: consultantProfileId,
-        },
-        select: { id: true },
-      });
-      if (!weeklyWindow) {
-        return NextResponse.json(
-          {
-            error: "Availability window not found for this consultant",
-            code: "INVALID_AVAILABILITY_WINDOW",
-          },
-          { status: 400 },
-        );
-      }
-    }
-
-    if (availabilityWindowCustomId) {
-      const customWindow = await prisma.availabilityWindowCustom.findFirst({
-        where: {
-          id: availabilityWindowCustomId,
-          expertProfileId: consultantProfileId,
-        },
-        select: { id: true },
-      });
-      if (!customWindow) {
-        return NextResponse.json(
-          {
-            error: "Availability window not found for this consultant",
-            code: "INVALID_AVAILABILITY_WINDOW",
-          },
-          { status: 400 },
-        );
-      }
-    }
-
-    // Create request notes with availability slot information
+    // The named row is not looked up: an Availability save gives every row a
+    // new id, and the picked time is checked against the published hours below.
     const requestNotes =
       `Request for approval - Slot: ${startTime.toISOString()} to ${endTime.toISOString()}. ` +
       `Availability slot: ${availabilityWindowWeeklyId ? `Weekly ID: ${availabilityWindowWeeklyId}` : `Custom ID: ${availabilityWindowCustomId}`}`;
