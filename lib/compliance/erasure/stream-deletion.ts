@@ -1,16 +1,29 @@
-import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import type { VendorStepOutcome } from "./vendor-step";
 
 /** How long Stream's delete task runs before it is asked again. */
 export const STREAM_TASK_POLL_MS = 5 * 60_000;
 
-const streamTaskPayload = z.object({ streamTaskId: z.string().min(1) });
+/**
+ * What a STREAM step keeps: the delete task it waits on, or the task that failed. A "not found"
+ * on a repeated delete proves nothing about an earlier task, so only a completed task settles it.
+ */
+const streamTaskPayload = z.object({
+  streamTaskId: z.string().min(1).optional(),
+  failedStreamTaskId: z.string().min(1).optional(),
+});
 
-/** The Stream delete task a STREAM step waits on, when it has one. */
-export function streamTaskOf(payload: unknown): string | null {
+/** The delete task a STREAM step waits on, and the one that failed, when it has them. */
+export function streamTaskOf(payload: unknown): {
+  waiting: string | null;
+  failed: string | null;
+} {
   const parsed = streamTaskPayload.safeParse(payload);
-  return parsed.success ? parsed.data.streamTaskId : null;
+  if (!parsed.success) return { waiting: null, failed: null };
+  return {
+    waiting: parsed.data.streamTaskId ?? null,
+    failed: parsed.data.failedStreamTaskId ?? null,
+  };
 }
 
 function waitingFor(
@@ -26,15 +39,31 @@ function waitingFor(
   };
 }
 
-/** A delete Stream accepted is owed until its task is done; no task means Stream held nothing to delete. */
+/**
+ * The outcome of a delete just issued. A new task is waited on. No task means Stream held nothing
+ * to delete, which settles the step only when no earlier task is unconfirmed.
+ */
 export function issuedDeletionOutcome(
   taskId: string | null,
+  prior: unknown,
   now: Date,
 ): VendorStepOutcome {
-  return taskId ? waitingFor(taskId, "accepted", now) : { kind: "sent" };
+  if (taskId) return waitingFor(taskId, "accepted", now);
+  const { waiting, failed } = streamTaskOf(prior);
+  if (waiting) return waitingFor(waiting, "not yet confirmed", now);
+  if (failed) {
+    return {
+      kind: "failed",
+      error: `Stream's delete task ${failed} failed and a repeated delete found no user; confirm at Stream that the user and messages are gone`,
+    };
+  }
+  return { kind: "sent" };
 }
 
-/** Asks Stream how its delete task went; a failed or unreadable task re-issues the delete on the next attempt. */
+/**
+ * Asks Stream how its delete task went. A read failure keeps the task for the next attempt; a
+ * failed task is kept as failed, so the next attempt issues the delete again.
+ */
 export async function polledDeletionOutcome(
   taskId: string,
   now: Date,
@@ -48,7 +77,6 @@ export async function polledDeletionOutcome(
     return {
       kind: "failed",
       error: `Stream's delete task ${taskId} could not be read: ${cause}`,
-      payload: Prisma.DbNull,
     };
   }
   if (task.status === "completed") return { kind: "sent" };
@@ -57,7 +85,7 @@ export async function polledDeletionOutcome(
   return {
     kind: "failed",
     error: `Stream's delete task ${taskId} failed: ${cause}`,
-    payload: Prisma.DbNull,
+    payload: { failedStreamTaskId: taskId },
   };
 }
 
@@ -68,7 +96,7 @@ export async function streamDeletionStep(
   now: Date,
   erase: (userId: string) => Promise<string | null>,
 ): Promise<VendorStepOutcome> {
-  const taskId = streamTaskOf(payload);
-  if (taskId) return polledDeletionOutcome(taskId, now);
-  return issuedDeletionOutcome(await erase(userId), now);
+  const { waiting } = streamTaskOf(payload);
+  if (waiting) return polledDeletionOutcome(waiting, now);
+  return issuedDeletionOutcome(await erase(userId), payload, now);
 }

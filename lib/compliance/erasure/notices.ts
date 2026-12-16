@@ -11,8 +11,11 @@ import {
 } from "@/lib/email/deliver";
 import { REDACTED_ERASED_BODY } from "@/lib/email/classify";
 import { EMAIL_BUDGET_MS, SENDERS, supportEmail } from "@/lib/email/config";
-import { isErasedRecipient } from "@/lib/email/erased-recipient";
-import type { Tx } from "@/lib/prisma";
+import {
+  ERASED_RECIPIENT_PREFIX,
+  isErasedRecipient,
+} from "@/lib/email/erased-recipient";
+import type { Db, PrismaLike, Tx } from "@/lib/prisma";
 import { erasedRecipientMarker, scrubDeliveryEventsTx } from "./mail-footprint";
 
 export const ERASURE_RECEIVED_EMAIL = "ERASURE_REQUEST_RECEIVED";
@@ -115,16 +118,23 @@ export async function sendNotice(notice: StagedNotice | null): Promise<void> {
 }
 
 /**
- * In the delivery webhook's transaction: once the provider reports on a completion notice, its row
- * and every event about it lose the address. False when the message is not one.
+ * In the delivery webhook's transaction: a report on a completion notice, or on any message whose
+ * row an erasure already scrubbed, is kept without the address, and so is every earlier report on
+ * it; a completion notice's row loses the address too. False when the message is neither.
  */
-export async function scrubCompletionNoticeTx(
+export async function scrubErasedMessageEventsTx(
   tx: Pick<Tx, "emailOutbox" | "$executeRaw">,
   resendId: string,
 ): Promise<boolean> {
   if (!resendId) return false;
   const row = await tx.emailOutbox.findFirst({
-    where: { resendId, emailType: ERASURE_COMPLETED_EMAIL },
+    where: {
+      resendId,
+      OR: [
+        { emailType: ERASURE_COMPLETED_EMAIL },
+        { recipient: { startsWith: ERASED_RECIPIENT_PREFIX } },
+      ],
+    },
     select: { recipient: true },
   });
   if (!row) return false;
@@ -139,4 +149,40 @@ export async function scrubCompletionNoticeTx(
     marker: redacted.recipient,
   });
   return true;
+}
+
+/** A sent completion notice that still holds its address: its id was stored after its reports arrived. */
+const UNSCRUBBED_SENT_NOTICE = {
+  emailType: ERASURE_COMPLETED_EMAIL,
+  resendId: { not: null },
+  NOT: { recipient: { startsWith: ERASED_RECIPIENT_PREFIX } },
+} as const;
+
+/** The erasure sweep's idle probe: a sent completion notice is still to be scrubbed. */
+export async function hasUnscrubbedSentNotice(
+  db: PrismaLike,
+): Promise<boolean> {
+  const row = await db.emailOutbox.findFirst({
+    where: UNSCRUBBED_SENT_NOTICE,
+    select: { id: true },
+  });
+  return row !== null;
+}
+
+/** Each pass of the erasure sweep: scrubs sent completion notices whose reports came before their id. */
+export async function scrubSentCompletionNotices(
+  db: Db,
+  limit: number,
+): Promise<number> {
+  const rows = await db.emailOutbox.findMany({
+    where: UNSCRUBBED_SENT_NOTICE,
+    select: { resendId: true },
+    orderBy: { createdAt: "asc" },
+    take: limit,
+  });
+  for (const { resendId } of rows) {
+    if (!resendId) continue;
+    await db.$transaction((tx) => scrubErasedMessageEventsTx(tx, resendId));
+  }
+  return rows.length;
 }

@@ -48,6 +48,10 @@ import { OUTBOX_DRAINABLE } from "@/lib/outbox/status";
 import { removeErasedAccount } from "@/lib/compliance/erasure/account-removal";
 import { streamDeletionStep } from "@/lib/compliance/erasure/stream-deletion";
 import {
+  hasUnscrubbedSentNotice,
+  scrubSentCompletionNotices,
+} from "@/lib/compliance/erasure/notices";
+import {
   completeErasureRequestIfSettled,
   SETTLED_ERASURE_WHERE,
 } from "@/lib/compliance/erasure/request-completion";
@@ -188,7 +192,7 @@ function vendorErasureDueWhere(
   };
 }
 
-/** Ticker idle probe: a failed enforcement, an owed revocation, a vendor erasure due now, or an erasure request left to complete. */
+/** Ticker idle probe: a failed enforcement, an owed revocation, a vendor erasure due now, an erasure request left to complete, or a sent completion notice to scrub. */
 export async function hasModerationRetryWork(
   db: PrismaLike,
   now: Date,
@@ -217,7 +221,9 @@ export async function hasModerationRetryWork(
     where: SETTLED_ERASURE_WHERE,
     select: { id: true },
   });
-  return settled !== null;
+  if (settled) return true;
+  if (outOfTime()) return true;
+  return hasUnscrubbedSentNotice(db);
 }
 
 type ActionRow = {
@@ -436,6 +442,10 @@ async function retryModerationEnforcementUnlocked(
     );
   } finally {
     await finalizeCompletedErasureRequests(settledRequestIds, limit);
+    // After the completions, so a notice one of them staged and sent inline is scrubbed this run.
+    await attempt("completion notices", async () => {
+      await scrubSentCompletionNotices(prisma, limit);
+    });
   }
   if (result.streamUnconfigured > 0) await reportStreamUnconfigured(result);
 

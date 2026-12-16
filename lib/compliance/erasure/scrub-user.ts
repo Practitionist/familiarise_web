@@ -941,7 +941,11 @@ async function retryErasedUserVendorCleanup(
     let streamOutcome: VendorStepOutcome;
     try {
       const taskId = await eraseStreamPrincipalFootprint(userId);
-      streamOutcome = issuedDeletionOutcome(taskId, now);
+      streamOutcome = issuedDeletionOutcome(
+        taskId,
+        await streamStepPayload(prisma, activeRequest.id, userId),
+        now,
+      );
     } catch (error_) {
       streamOutcome = outcomeOf([
         error_ instanceof Error ? error_.message : String(error_),
@@ -1075,6 +1079,26 @@ async function settleErasureRevocation(
     );
 }
 
+/** The STREAM step's stored payload, so a repeated delete never settles it over an unconfirmed task. */
+async function streamStepPayload(
+  prisma: Db,
+  erasureRequestId: string,
+  userId: string,
+): Promise<unknown> {
+  if (!prisma.vendorErasureOutbox?.findUnique) return null;
+  const step = await prisma.vendorErasureOutbox.findUnique({
+    where: {
+      erasureRequestId_vendor_vendorRef: {
+        erasureRequestId,
+        vendor: "STREAM",
+        vendorRef: userId,
+      },
+    },
+    select: { payload: true },
+  });
+  return step?.payload ?? null;
+}
+
 async function settlePrincipalStreamErasure(
   prisma: Db,
   userId: string,
@@ -1112,7 +1136,11 @@ async function settlePrincipalStreamErasure(
     "STREAM",
     userId,
     principalError === null
-      ? issuedDeletionOutcome(taskId, now)
+      ? issuedDeletionOutcome(
+          taskId,
+          await streamStepPayload(prisma, erasureRequestId, userId),
+          now,
+        )
       : outcomeOf([principalError]),
     now,
   );

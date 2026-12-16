@@ -56,6 +56,11 @@ jest.mock("../../lib/prisma", () => {
       updateMany: jest.fn(async () => ({ count: 1 })),
       count: jest.fn(async () => 0),
     },
+    // No completion notice is left to scrub.
+    emailOutbox: {
+      findFirst: jest.fn(async () => null),
+      findMany: jest.fn(async () => []),
+    },
     erasureRequest: {
       findMany: jest.fn(async () => []),
       findUnique: jest.fn(async () => ({ noticeEmail: null })),
@@ -1205,6 +1210,7 @@ it.each([
       streamRevocationOutbox: none,
       vendorErasureOutbox: none,
       erasureRequest: { findFirst: async () => settled },
+      emailOutbox: none,
     };
 
     await expect(
