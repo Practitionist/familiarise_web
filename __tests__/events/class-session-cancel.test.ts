@@ -464,6 +464,8 @@ it("a void awaiting its confirmation promises seat holders no make-up date; the 
       recipients: ["u-1"],
       payload: expect.objectContaining({
         voided: true,
+        // The bell opens the class booking itself.
+        appointmentId: "apt-1",
         // 21 Nov plus 14 days.
         makeUpBy: expect.stringContaining("5 Dec"),
       }),

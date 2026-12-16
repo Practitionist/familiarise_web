@@ -483,6 +483,7 @@ export async function stageAndSendRecordingReadyNotifications(
       userIds,
       {
         ...notificationScope(appointment.organizationId),
+        appointmentId: appointment.id,
         appointmentType,
         consultantName,
         dashboardUrl,

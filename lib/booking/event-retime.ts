@@ -239,6 +239,7 @@ export async function retimeWebinar(args: {
               );
               const movedNotice = {
                 ...notificationScope(pre.organizationId),
+                appointmentId,
                 outcome: "MOVED" as const,
                 oldDateTime: session.startsAt.toISOString(),
                 newDateTime: startsAt.toISOString(),

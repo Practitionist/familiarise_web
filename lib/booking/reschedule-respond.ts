@@ -224,6 +224,7 @@ export async function acceptProposal(args: {
       );
       await notifyAppointmentRescheduled([recipient, ...userIds], {
         ...notificationScope(appt.organizationId),
+        appointmentId: appt.id,
         appointmentType: appt.appointmentType,
         consultantName: consultantUser.name || "Consultant",
         consulteeName: consulteeUser.name || "Consultee",
@@ -534,6 +535,7 @@ export async function declineProposal(args: {
         declinedUserIds,
         {
           ...notificationScope(appt.organizationId),
+          appointmentId: appt.id,
           appointmentType: appt.appointmentType,
           consultantName: consultantUser.name || "Consultant",
           consulteeName: consulteeUser.name || "Consultee",

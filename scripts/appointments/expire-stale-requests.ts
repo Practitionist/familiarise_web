@@ -1077,6 +1077,7 @@ async function releaseStaleRescheduledSlots(
                 workflowId: NOVU_WORKFLOWS.APPOINTMENT_CANCELLED,
                 recipients: [userId],
                 payload: {
+                  appointmentId,
                   appointmentType: "subscription session",
                   planTitle: sub.mentorshipPlan.title,
                   consultantName: expert.name ?? "Consultant",
