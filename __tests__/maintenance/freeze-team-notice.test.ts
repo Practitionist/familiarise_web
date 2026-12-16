@@ -131,8 +131,11 @@ it.each([
       dedupeKey: "maintenance-cancel:apt-1:team",
     });
     expect(mockEmail).toHaveBeenCalledTimes(1);
+    // The bell above stays required for the host; the email is required only for the seat.
     expect(mockEmail.mock.calls[0][1]).toMatchObject({
       userIds: ["u-seat", "u-host"],
+      attendeeUserIds: ["u-seat"],
+      requiredFor: ["u-seat"],
     });
   },
 );

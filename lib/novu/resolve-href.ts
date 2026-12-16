@@ -1,4 +1,5 @@
 import { getAppUrl } from "@/lib/url";
+import { goHref } from "@/lib/dashboard/go";
 
 /**
  * Where a notification should land.
@@ -36,6 +37,13 @@ function libraryAwarePath(surface: Surface): string {
   return surface === "recordings" || surface === "documents"
     ? `library?tab=${surface}`
     : surface;
+}
+
+/** The buyer's own bookings: `auto` would open a buyer who is also an expert on their hosted side. */
+export function buyerBookingsHref(organizationId: string | null): string {
+  return organizationId
+    ? notificationHref(organizationId, "appointments")
+    : `${getAppUrl()}${goHref("client", "appointments")}`;
 }
 
 /**

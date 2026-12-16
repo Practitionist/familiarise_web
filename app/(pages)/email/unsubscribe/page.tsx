@@ -34,6 +34,23 @@ type SearchParams = Promise<{
 
 const STILL_SENT = `${capitalise(SERVICE_EMAILS_PHRASE)} for your own bookings still arrive by email, as do account, security and other required notices.`;
 
+function pageTitle(state: {
+  label: string | null;
+  old: boolean;
+  done: boolean;
+  resubscribed: boolean;
+}): string {
+  const { label, old, done, resubscribed } = state;
+  if (!label) {
+    return old
+      ? "This link no longer turns off email"
+      : "This link is not valid";
+  }
+  if (resubscribed) return `${label} notifications are back on`;
+  if (done) return `${label} notifications are off`;
+  return `Turn off ${label} notifications`;
+}
+
 function first(value: string | string[] | undefined): string {
   return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
 }
@@ -61,15 +78,7 @@ export default async function EmailUnsubscribePage({
     ? `“${CATEGORY_SWITCH[EMAIL_CATEGORY_COLUMN[link.category]].label}”`
     : null;
   const query = link ? `?${signedLinkQuery(link)}` : "";
-  const title = !label
-    ? old
-      ? "This link no longer turns off email"
-      : "This link is not valid"
-    : resubscribed
-      ? `${label} notifications are back on`
-      : done
-        ? `${label} notifications are off`
-        : `Turn off ${label} notifications`;
+  const title = pageTitle({ label, old, done, resubscribed });
 
   return (
     <section className="w-full">

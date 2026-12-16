@@ -28,7 +28,7 @@ import {
   type StageOptions,
 } from "./deliver";
 import { renderEmail } from "./render";
-import { absolute, stageSpecGuarded, type StagingTx } from "./senders/shared";
+import { absolute } from "./senders/shared";
 
 export { DEFAULT_FROM_ADDRESS, EMAIL_BUDGET_MS, SENDERS } from "./config";
 export {
@@ -53,7 +53,7 @@ export * from "./senders/onboarding";
 export * from "./senders/people";
 export * from "./senders/security";
 export * from "./senders/sso";
-export { absolute, stageSpecGuarded, type StagingTx };
+export { absolute, stageSpecGuarded, type StagingTx } from "./senders/shared";
 
 type AppointmentType = "consultation" | "subscription" | "webinar" | "class";
 

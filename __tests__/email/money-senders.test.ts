@@ -101,6 +101,25 @@ it("stageRefundProcessedEmail reads and stages through tx, and never attempts", 
   expect(staged).toHaveLength(1);
 });
 
+it("an organisation-funded refund's subject names the organisation's balance", async () => {
+  const tx = {
+    user: { findMany: jest.fn().mockResolvedValue([user("payer_1")]) },
+    emailOutbox: {},
+  };
+  mockStage.mockClear();
+  mockStage.mockResolvedValue({ id: "fe_2", idempotencyKey: "k" });
+  await stageRefundProcessedEmail(tx as never, {
+    userId: "payer_1",
+    paymentId: "pay_2",
+    amountPaise: BigInt(120000),
+    currency: "INR",
+    rail: "INTERNAL",
+  });
+  expect(mockStage.mock.calls[0][0]).toMatchObject({
+    subject: "₹1,200.00 went back to your organisation's balance",
+  });
+});
+
 it("sendOrgWalletLowEmail delivers once when one of two roster members opted out", async () => {
   mockGlobalFindMany.mockResolvedValue([
     user("owner_1"),

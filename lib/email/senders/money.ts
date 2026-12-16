@@ -48,6 +48,7 @@ import type { Tx } from "@/lib/prisma";
 import { getAppUrl } from "@/lib/url";
 import { goHref } from "@/lib/dashboard/go";
 import { serviceMailRequiredFor } from "@/lib/notifications/required-notices";
+import type { FundingRail } from "@/lib/payments/funding-rail";
 import { formatInvoiceDateWithZone } from "@/lib/time/invoice-date";
 import { EMAIL_BUDGET_MS, SENDERS, supportEmail } from "../config";
 import type { EmailRecipient } from "../preferences";
@@ -106,6 +107,8 @@ export interface RefundProcessedEmailArgs {
   currency: string;
   planTitle?: string;
   creditNoteNumber?: string;
+  /** The rail that returned the money; `INTERNAL` went back to the organisation's balance. */
+  rail?: FundingRail;
 }
 
 function refundProcessedSpec(
@@ -113,6 +116,7 @@ function refundProcessedSpec(
 ): RecipientEmailSpec {
   const amountText = money(args.amountPaise, args.currency);
   const appUrl = getAppUrl();
+  const toOrganisationBalance = args.rail === "INTERNAL";
   return {
     emailType: MONEY_EMAIL_TYPES.REFUND_PROCESSED,
     category: "PAYMENTS",
@@ -120,11 +124,15 @@ function refundProcessedSpec(
     from: SENDERS.payments,
     entityRef: `payment:${args.paymentId}`,
     traceRenderFailure: true,
-    subject: () => `Your refund of ${amountText} is on its way`,
+    subject: () =>
+      toOrganisationBalance
+        ? `${amountText} went back to your organisation's balance`
+        : `Your refund of ${amountText} is on its way`,
     render: (r: EmailRecipient): ReactElement =>
       RefundProcessedEmail({
         recipientName: greet(r),
         amountText,
+        toOrganisationBalance,
         planTitle: args.planTitle,
         creditNoteNumber: args.creditNoteNumber,
         refundPolicyUrl: absolute(`${appUrl}/refund`),

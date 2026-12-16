@@ -48,6 +48,24 @@ it("refund processed: amount, credit note, receipt CTA and the /refund link", as
   expect(html).toContain(`href="${unsubscribeUrl}"`);
 });
 
+it("refund processed to an organisation's balance: says so, and promises nothing from a bank", async () => {
+  const { text } = await renderEmail(
+    <RefundProcessedEmail
+      recipientName="Asha"
+      amountText="₹1,200.00"
+      planTitle="Weekly Class"
+      toOrganisationBalance
+      refundPolicyUrl="https://app.test/refund"
+      dashboardUrl="https://app.test/dashboard"
+    />,
+  );
+  expect(text).toContain(
+    "went back to your organisation&#x27;s balance. You were not charged",
+  );
+  expect(text).not.toContain("on its way");
+  expect(text).not.toContain("5–7 working days");
+});
+
 it("refund failed: amount and a mailto CTA to the support inbox", async () => {
   const { html, text } = await renderEmail(
     <RefundFailedEmail

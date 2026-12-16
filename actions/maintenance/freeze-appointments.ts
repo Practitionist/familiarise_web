@@ -578,7 +578,8 @@ async function freezeOneAppointment(tx: Tx, ctx: FreezeContext) {
       appointmentId: ctx.appointment.id,
       userIds,
       attendeeUserIds: attendeeIds,
-      requiredFor: userIds,
+      // The bell above is required for every party; the email only for the participants.
+      requiredFor: attendeeIds,
       startsAt: data.dateTime ? new Date(data.dateTime) : undefined,
       cancelledBy: "Familiarise",
       reason: data.reason,

@@ -137,7 +137,7 @@ export type ServiceEmailType = keyof typeof SERVICE_EMAIL_LABEL;
 export function joinWithAnd(items: readonly string[]): string {
   return items.length < 2
     ? items.join("")
-    : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+    : `${items.slice(0, -1).join(", ")} and ${items.at(-1) ?? ""}`;
 }
 
 /** The service set in one phrase, for Settings and the unsubscribe page. */

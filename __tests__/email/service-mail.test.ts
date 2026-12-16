@@ -114,8 +114,11 @@ import {
   stageSessionOutcomeEmails,
   stageSubscriptionLifecycleEmail,
   stageTrialLifecycleEmail,
-  type ReminderWindowLabel,
 } from "@/lib/email/senders/booking";
+import {
+  appointmentReminderEntityRef,
+  type ReminderWindowLabel,
+} from "@/lib/notifications/reminder-key";
 import {
   stageRefundFailedEmail,
   stageRefundProcessedEmail,
@@ -186,6 +189,9 @@ const booked = (buyer: string, organizationId: string | null = null) =>
     "CLASS",
   );
 
+const ref = (windowLabel: ReminderWindowLabel) =>
+  appointmentReminderEntityRef("occ_1", startsAt, windowLabel);
+
 const reminder = (windowLabel: ReminderWindowLabel, attendee = LEARNER) =>
   sendAppointmentReminderEmail(
     {
@@ -253,7 +259,7 @@ it("a learner who one-click unsubscribes from the 1-hour reminder still gets the
   addUser(LEARNER);
   addHosts();
   await reminder("1h");
-  const res = await post(linkOf(LEARNER, "occurrence:occ_1:1h"));
+  const res = await post(linkOf(LEARNER, ref("1h")));
   expect(res.status).toBe(200);
   expect(store.get(LEARNER)?.prefs).toMatchObject({
     emailEnabled: true,
@@ -271,7 +277,7 @@ it("a learner who one-click unsubscribes from the 1-hour reminder still gets the
   expect(received(LEARNER)).toEqual([
     "payment:pay_1",
     "appointment:apt_1",
-    "occurrence:occ_1:24h",
+    ref("24h"),
   ]);
 });
 
@@ -328,7 +334,7 @@ it("the 1-hour and 15-minute reminders stay optional for the attendee", async ()
   await reminder("1h");
   await reminder("15m");
   await reminder("24h");
-  expect(received(LEARNER)).toEqual(["occurrence:occ_1:24h"]);
+  expect(received(LEARNER)).toEqual([ref("24h")]);
 });
 
 it("a host's and a co-host's copies of the booked notice and the 24-hour reminder keep their link and obey their category", async () => {
@@ -355,10 +361,7 @@ it("an organisation-funded booking: the attending member always gets the confirm
   addUser(COHOST);
   await booked(ORG_MEMBER, "org_1");
   await reminder("24h", ORG_MEMBER);
-  expect(received(ORG_MEMBER)).toEqual([
-    "appointment:apt_1",
-    "occurrence:occ_1:24h",
-  ]);
+  expect(received(ORG_MEMBER)).toEqual(["appointment:apt_1", ref("24h")]);
   expect(received(HOST)).toEqual([]);
 });
 
@@ -366,7 +369,7 @@ it("a token for one category cannot switch off another", async () => {
   addUser(LEARNER);
   addHosts();
   await reminder("1h");
-  const url = new URL(linkOf(LEARNER, "occurrence:occ_1:1h"));
+  const url = new URL(linkOf(LEARNER, ref("1h")));
   url.searchParams.set("c", "PAYMENTS");
   const res = await post(url.toString());
   expect(res.status).toBe(400);
@@ -408,7 +411,7 @@ it("resubscribe restores only that category", async () => {
   store.get(LEARNER)!.prefs!.appointmentReminders = true;
   await reminder("1h");
   store.get(LEARNER)!.prefs!.appointmentReminders = false;
-  const url = linkOf(LEARNER, "occurrence:occ_1:1h").replace(
+  const url = linkOf(LEARNER, ref("1h")).replace(
     "/unsubscribe?",
     "/resubscribe?",
   );
