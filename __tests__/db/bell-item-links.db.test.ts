@@ -249,7 +249,7 @@ describe("a recording-ready bell on an organisation-hosted webinar", () => {
     );
 
     const recordings = `/appointments/${appointmentId}/recordings`;
-    const expected = new Map([
+    const expected = new Map<string, [string, string]>([
       [webinar.host.userId, ["consultant", "host"]],
       [individual.userId, ["consultee", "learner"]],
       [member.userId, ["organization", "learner"]],
