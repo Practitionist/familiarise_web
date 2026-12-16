@@ -466,7 +466,7 @@ export interface UnifiedCalendarProps {
   /** The client's requested times, outlined on the allocate grid. */
   requestedSlots?: { startsAt: Date | string; endsAt?: Date | string | null }[];
   className?: string;
-  /** Selectable window; cells outside paint "Outside period". */
+  /** Selectable window; cells outside paint "Outside this booking's dates". */
   allowedStart?: Date;
   allowedEnd?: Date;
   /** Authoritative session count from the plan. */
@@ -1343,8 +1343,8 @@ export function UnifiedCalendar({
       }
       if (cell.statusKey === "partiallyBooked") {
         toast({
-          title: "Partly booked",
-          description: "Part of this half-hour is taken — choose another time.",
+          title: SLOT_STATUS_TOKENS.partiallyBooked.label,
+          description: SLOT_STATUS_TOKENS.partiallyBooked.hint,
         });
         return;
       }
@@ -1391,7 +1391,7 @@ export function UnifiedCalendar({
           ? "Not being moved"
           : "Click to change this time";
         return {
-          title: "This booking",
+          title: SLOT_STATUS_TOKENS.thisEvent.label,
           lines: [
             eventTypeLabel(eventType),
             cell.isInPast ? "Past session" : action,

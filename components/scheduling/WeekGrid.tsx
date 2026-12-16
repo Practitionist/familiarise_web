@@ -110,7 +110,7 @@ interface SlotCellProps {
   zone: string;
   /** The row ends on the hour, so its rule is solid. */
   endsHour: boolean;
-  /** The cell above / below paints the same state: drop the shared border so the run reads as one. */
+  /** The cell above / below paints the same state: drop the shared border, and the repeated glyph, so the run reads as one. */
   joinTop: boolean;
   joinBottom: boolean;
   isFocusTarget: boolean;
@@ -232,7 +232,8 @@ const SlotCell = memo(function SlotCell({
       }}
       onMouseEnter={() => onPreview(cell.startMs)}
     >
-      <SlotStatusIcon name={token.icon} />
+      {/* One glyph per run: a cell joined to the one above repeats nothing. */}
+      <SlotStatusIcon name={joinTop ? undefined : token.icon} />
     </button>
   );
   return (

@@ -14,6 +14,12 @@ import postcss from "postcss";
 import tailwindcss from "tailwindcss";
 
 import {
+  REQUESTED_OUTLINE,
+  SLOT_CELL_BASE_CLASS,
+  SLOT_STATUS_KEYS,
+  SLOT_STATUS_TOKENS,
+} from "@/lib/scheduling/interval-status-tokens";
+import {
   SLOT_CLOSED_HATCH,
   SLOT_DARK_SCOPE,
   SLOT_FAMILIES,
@@ -188,5 +194,52 @@ describe("slot palette: Tailwind emits it from the one module", () => {
 
   it("scans lib/, where the token classes are written", () => {
     expect(tailwindConfig.content).toContain("./lib/**/*.{js,ts,jsx,tsx,mdx}");
+  });
+});
+
+describe("slot palette: every class the token table writes is a real utility", () => {
+  const written = [
+    SLOT_CELL_BASE_CLASS,
+    REQUESTED_OUTLINE.className,
+    REQUESTED_OUTLINE.swatchClassName,
+    ...SLOT_STATUS_KEYS.flatMap((key) => [
+      SLOT_STATUS_TOKENS[key].className,
+      SLOT_STATUS_TOKENS[key].swatchClassName,
+    ]),
+  ].join(" ");
+  const classes = [...new Set(written.split(/\s+/).filter(Boolean))];
+
+  // A selector with its CSS escapes removed starts with the class it styles:
+  // `\2c ` is a comma, any other backslash escapes the character after it.
+  const unescape = (selector: string) =>
+    selector
+      .replace(/\\([0-9a-f]{1,6}) /g, (_, hex: string) =>
+        String.fromCodePoint(parseInt(hex, 16)),
+      )
+      .replace(/\\(.)/g, "$1");
+  let selectors: string[] = [];
+  beforeAll(async () => {
+    const result = await postcss([
+      tailwindcss({ ...tailwindConfig, content: [{ raw: written }] }),
+    ]).process("@tailwind utilities;", { from: undefined });
+    selectors = [];
+    result.root.walkRules((rule) => {
+      selectors.push(unescape(rule.selector));
+    });
+  }, 60_000);
+
+  it("names slot utilities at all", () => {
+    expect(
+      classes.filter((name) => name.includes("slot-")).length,
+    ).toBeGreaterThan(20);
+  });
+
+  it.each(classes)("%s", (name) => {
+    expect(
+      selectors.some(
+        (selector) =>
+          selector === `.${name}` || selector.startsWith(`.${name}:`),
+      ),
+    ).toBe(true);
   });
 });

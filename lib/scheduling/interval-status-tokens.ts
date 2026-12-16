@@ -1,68 +1,129 @@
 /**
  * One status vocabulary for every time grid: the dashboard heat map, the
- * mobile day list, the trial picker and the legend all read this table.
+ * mobile day list and the legend all read this table.
  *
- * Each state carries a colour AND a non-colour cue (pattern, border style or
- * icon), so no two states are told apart by hue alone, and every identifying
- * border clears 3:1 against the white card the grids sit on. Cells and legend
- * swatches derive from the same `fill`/`border`/`pattern`, so a swatch can
- * never document a paint the grid does not use.
+ * A state's colour comes from its family (`slot-palette.ts`): green is
+ * bookable, ink is yours, amber is in flux, red is act now, neutral is not
+ * available. Each state also carries a non-colour cue (a glyph, a border style
+ * or a pattern), so no two states are told apart by hue alone. Cells and
+ * legend swatches derive from the same `fill`/`border`/`pattern`, so a swatch
+ * can never document a paint the grid does not use.
  */
 
 import { MAX_BOOKING_HORIZON_DAYS } from "@/lib/booking/lead-time";
+import type { SlotFamily } from "@/lib/scheduling/slot-palette";
 import { cn } from "@/utils/tailwind";
 
 export type SlotStatusKey =
   | "available"
-  | "outsideCoHostHours"
-  | "partiallyBooked"
-  | "fullyBooked"
   | "selected"
   | "thisEvent"
+  | "fullyBooked"
+  | "needsAttention"
+  | "onHold"
+  | "partiallyBooked"
   | "rescheduling"
-  | "limitReached"
+  | "justTaken"
   | "tooSoon"
   | "beyondHorizon"
-  | "justTaken"
+  | "limitReached"
   | "outsidePeriod"
+  | "outsideCoHostHours"
   | "past"
   | "unavailable";
 
-/** The glyph a state draws inside its cell; rendered by `SlotStatusIcon`. */
+/** The glyph a state draws at the start of its run; rendered by `SlotStatusIcon`. */
 export type SlotStatusIconName =
-  "lock" | "person" | "people" | "check" | "move";
+  | "lock"
+  | "person"
+  | "people"
+  | "check"
+  | "move"
+  | "hourglass"
+  | "warning"
+  | "clock"
+  | "chevrons"
+  | "ban"
+  | "calendar";
 
 /** Diagonal hatch for "partly taken". */
-const HATCH_AMBER =
-  "bg-[repeating-linear-gradient(45deg,theme(colors.amber.500)_0_1.5px,transparent_1.5px_6px)]";
-/** Cross-hatch for "plan limit used up". */
-const CROSS_HATCH_SLATE =
-  "bg-[repeating-linear-gradient(45deg,theme(colors.slate.400)_0_1px,transparent_1px_6px),repeating-linear-gradient(-45deg,theme(colors.slate.400)_0_1px,transparent_1px_6px)]";
-/** Wide 45° stripe for "outside this booking's period". */
-const HATCH_SLATE =
-  "bg-[repeating-linear-gradient(45deg,theme(colors.slate.300)_0_2px,transparent_2px_7px)]";
-/** Horizontal rules for "later than bookings open". */
-const RULED_SLATE =
-  "bg-[repeating-linear-gradient(0deg,theme(colors.slate.400)_0_1px,transparent_1px_5px)]";
+const HATCH_FLUX =
+  "bg-[repeating-linear-gradient(45deg,rgb(var(--slot-flux-border))_0_1.5px,transparent_1.5px_6px)]";
 /** One diagonal rule across the cell: the strike-through of "just taken". */
-const STRIKE_ROSE =
-  "bg-[linear-gradient(to_top_right,transparent_calc(50%-1px),theme(colors.rose.600)_calc(50%-1px),theme(colors.rose.600)_calc(50%+1px),transparent_calc(50%+1px))]";
+const STRIKE_ALERT =
+  "bg-[linear-gradient(to_top_right,transparent_calc(50%-1px),rgb(var(--slot-alert-border))_calc(50%-1px),rgb(var(--slot-alert-border))_calc(50%+1px),transparent_calc(50%+1px))]";
 
-/** The hand-authored half of a token: one colour per state, written once. */
+/** A family's utilities, written out because Tailwind only emits a class it has read. */
+interface FamilyPaint {
+  fill: string;
+  border: string;
+  text: string;
+  /** Set for the families a pickable state uses. */
+  hover?: string;
+}
+
+const FAMILY_PAINT: Record<SlotFamily, FamilyPaint> = {
+  open: {
+    fill: "bg-slot-open-fill",
+    border: "border-slot-open-border",
+    text: "text-slot-open-text",
+    hover: "hover:bg-slot-open-fill/80",
+  },
+  flux: {
+    fill: "bg-slot-flux-fill",
+    border: "border-slot-flux-border",
+    text: "text-slot-flux-text",
+  },
+  alert: {
+    fill: "bg-slot-alert-fill",
+    border: "border-slot-alert-border",
+    text: "text-slot-alert-text",
+  },
+  booked: {
+    fill: "bg-slot-booked-fill",
+    border: "border-slot-booked-border",
+    text: "text-slot-booked-text",
+  },
+  notAvailable: {
+    fill: "bg-slot-not-available-fill",
+    border: "border-slot-not-available-border",
+    text: "text-slot-not-available-text",
+  },
+  past: {
+    fill: "bg-slot-past-fill",
+    border: "border-transparent",
+    text: "text-slot-past-text",
+  },
+  picked: {
+    fill: "bg-slot-picked-fill",
+    border: "border-slot-picked-border",
+    text: "text-slot-picked-text",
+    hover: "hover:bg-slot-picked-fill/90",
+  },
+  thisBooking: {
+    fill: "bg-slot-this-booking-fill",
+    border: "border-slot-this-booking-border",
+    text: "text-slot-this-booking-text",
+    hover: "hover:bg-slot-this-booking-border/10",
+  },
+};
+
+/** Closed time paints nothing; the grid hatches the canvas under it. */
+const CLOSED_PAINT = {
+  fill: "bg-transparent",
+  border: "border-transparent",
+  text: "text-muted-foreground",
+} as const;
+
+/** The hand-authored half of a token: what a state means and how it is told apart. */
 interface SlotStatusPaint {
   label: string;
   hint: string;
-  /** Background colour. Shared by the cell and its legend swatch. */
-  fill: string;
-  /** Border colour. Shared likewise; the base string owns only the width. */
-  border: string;
-  /** Cell label colour. Swatches carry no text. */
-  text: string;
-  /** Cells only, and only where the cell does something when clicked. */
-  hover?: string;
-  /** The non-colour cue shared by cell and swatch: a texture or border style. */
+  /** Where the colours come from; null paints nothing. */
+  family: SlotFamily | null;
+  /** The non-colour cue shared by cell and swatch: a texture, or a border style or width. */
   pattern?: string;
-  /** A glyph drawn in every cell of the state (and in its swatch). */
+  /** A glyph drawn at the start of each run of the state (and in its swatch). */
   icon?: SlotStatusIconName;
   /** Extra text decoration for the cell label. */
   decoration?: string;
@@ -80,6 +141,7 @@ export interface SlotStatusToken {
   label: string;
   /** What the state means, for the legend's title and screen readers. */
   hint: string;
+  family: SlotFamily | null;
   fill: string;
   border: string;
   text: string;
@@ -87,7 +149,7 @@ export interface SlotStatusToken {
   icon?: SlotStatusIconName;
   interactive: boolean;
   contrastExempt?: true;
-  /** Cell classes on a light surface. */
+  /** Cell classes; the colours follow the theme through the palette's variables. */
   className: string;
   /** Legend swatch: the cell's own fill, border and pattern. */
   swatchClassName: string;
@@ -95,133 +157,116 @@ export interface SlotStatusToken {
 
 const SLOT_STATUS_PAINT: Record<SlotStatusKey, SlotStatusPaint> = {
   available: {
-    label: "Free",
-    hint: "Free to book.",
-    fill: "bg-emerald-100",
-    border: "border-emerald-600",
-    text: "text-emerald-900",
-    hover: "hover:bg-emerald-200",
+    label: "Open",
+    hint: "Open to book.",
+    family: "open",
     interactive: true,
   },
-  outsideCoHostHours: {
-    label: "Outside a co-host's hours",
-    hint: "Free for the host, but a co-host's available hours don't cover this time.",
-    fill: "bg-slate-100",
-    border: "border-slate-500",
-    text: "text-slate-700",
-    icon: "people",
-    interactive: false,
-  },
-  partiallyBooked: {
-    label: "Partly booked",
-    hint: "Part of this half-hour is taken — choose another time.",
-    fill: "bg-amber-100",
-    border: "border-amber-600",
-    text: "text-amber-950",
-    pattern: HATCH_AMBER,
-    interactive: false,
-  },
-  fullyBooked: {
-    label: "Booked",
-    hint: "Already taken.",
-    fill: "bg-slate-300",
-    border: "border-slate-500",
-    text: "text-slate-800",
-    icon: "lock",
-    interactive: false,
-  },
   selected: {
-    label: "Selected",
-    hint: "You have chosen this time.",
-    fill: "bg-emerald-700",
-    border: "border-emerald-900",
-    text: "text-white",
-    hover: "hover:bg-emerald-800",
+    label: "Picked",
+    hint: "You have picked this time.",
+    family: "picked",
     icon: "check",
     interactive: true,
   },
   thisEvent: {
     label: "This booking",
     hint: "Belongs to the booking you are working on.",
-    fill: "bg-indigo-200",
-    border: "border-indigo-600",
-    text: "text-indigo-950",
-    hover: "hover:bg-indigo-300",
+    family: "thisBooking",
+    pattern: "border-2",
     icon: "person",
     interactive: true,
+  },
+  fullyBooked: {
+    label: "Booked",
+    hint: "Already taken.",
+    family: "booked",
+    icon: "lock",
+    interactive: false,
+  },
+  needsAttention: {
+    label: "Needs attention",
+    hint: "A booked session outside your published hours.",
+    family: "alert",
+    icon: "warning",
+    interactive: false,
+  },
+  onHold: {
+    label: "On hold",
+    hint: "Held for a booking that is not confirmed yet: a checkout in progress, a request awaiting an answer or payment, or an unpaid trial.",
+    family: "flux",
+    icon: "hourglass",
+    interactive: false,
+  },
+  partiallyBooked: {
+    label: "Partly taken",
+    hint: "Part of this half-hour is taken — choose another time.",
+    family: "flux",
+    pattern: HATCH_FLUX,
+    interactive: false,
   },
   rescheduling: {
     label: "Being moved",
     hint: "Released by a reschedule and waiting for a new time.",
-    fill: "bg-orange-100",
-    border: "border-orange-700",
-    text: "text-orange-950",
+    family: "flux",
     pattern: "border-dashed",
     icon: "move",
-    interactive: false,
-  },
-  limitReached: {
-    label: "Limit reached",
-    hint: "This plan's sessions for that week or day are already used.",
-    fill: "bg-slate-100",
-    border: "border-slate-500",
-    text: "text-slate-700",
-    pattern: CROSS_HATCH_SLATE,
-    interactive: false,
-  },
-  tooSoon: {
-    label: "Too soon",
-    hint: "Too close to its start for this booking — pick a later time.",
-    fill: "bg-slate-100",
-    border: "border-slate-500",
-    text: "text-slate-700",
-    pattern: "border-2 border-dotted",
-    interactive: false,
-  },
-  beyondHorizon: {
-    label: "Too far ahead",
-    hint: `Bookings open up to ${MAX_BOOKING_HORIZON_DAYS} days ahead.`,
-    fill: "bg-slate-50",
-    border: "border-slate-500",
-    text: "text-slate-700",
-    pattern: RULED_SLATE,
     interactive: false,
   },
   justTaken: {
     label: "Just taken",
     hint: "Someone booked this a moment ago.",
-    fill: "bg-rose-100",
-    border: "border-rose-600",
-    text: "text-rose-900",
-    pattern: STRIKE_ROSE,
+    family: "alert",
+    pattern: STRIKE_ALERT,
     decoration: "line-through",
     interactive: false,
   },
+  tooSoon: {
+    label: "Too soon",
+    hint: "Too close to its start for this booking — pick a later time.",
+    family: "notAvailable",
+    icon: "clock",
+    interactive: false,
+  },
+  beyondHorizon: {
+    label: "Too far ahead",
+    hint: `Bookings open up to ${MAX_BOOKING_HORIZON_DAYS} days ahead.`,
+    family: "notAvailable",
+    icon: "chevrons",
+    interactive: false,
+  },
+  limitReached: {
+    label: "Limit reached",
+    hint: "This plan's sessions for that week or day are already used.",
+    family: "notAvailable",
+    icon: "ban",
+    interactive: false,
+  },
   outsidePeriod: {
-    label: "Outside period",
+    label: "Outside this booking's dates",
     hint: "Inside the published hours but outside this booking's dates.",
-    fill: "bg-white",
-    border: "border-slate-500",
-    text: "text-slate-700",
-    pattern: HATCH_SLATE,
+    family: "notAvailable",
+    icon: "calendar",
+    interactive: false,
+  },
+  outsideCoHostHours: {
+    label: "Outside a co-host's hours",
+    hint: "Free for the host, but a co-host's available hours don't cover this time.",
+    family: "notAvailable",
+    icon: "people",
     interactive: false,
   },
   past: {
     label: "Past",
     hint: "Already gone; shown so the day reads whole.",
-    fill: "bg-slate-50",
-    border: "border-transparent",
-    text: "text-slate-600",
-    pattern: "opacity-50",
+    family: "past",
     interactive: false,
     contrastExempt: true,
   },
   unavailable: {
-    label: "Unavailable",
+    label: "Closed",
     hint: "Outside the published hours.",
-    fill: "bg-transparent",
-    border: "border-transparent",
-    text: "text-slate-500",
+    family: null,
     interactive: false,
     contrastExempt: true,
   },
@@ -234,34 +279,55 @@ export const SLOT_STATUS_KEYS = Object.keys(
 export const SLOT_STATUS_TOKENS = Object.fromEntries(
   SLOT_STATUS_KEYS.map((key) => {
     const paint = SLOT_STATUS_PAINT[key];
+    const colours = paint.family ? FAMILY_PAINT[paint.family] : CLOSED_PAINT;
+    const hover =
+      paint.interactive && paint.family
+        ? FAMILY_PAINT[paint.family].hover
+        : undefined;
     const token: SlotStatusToken = {
       label: paint.label,
       hint: paint.hint,
-      fill: paint.fill,
-      border: paint.border,
-      text: paint.text,
+      family: paint.family,
+      fill: colours.fill,
+      border: colours.border,
+      text: colours.text,
       pattern: paint.pattern,
       icon: paint.icon,
       interactive: paint.interactive,
       contrastExempt: paint.contrastExempt,
       className: [
-        paint.fill,
-        paint.text,
-        paint.border,
-        paint.hover,
+        colours.fill,
+        colours.text,
+        colours.border,
+        hover,
         paint.pattern,
         paint.decoration,
       ]
         .filter(Boolean)
         .join(" "),
       // No text colour and no hover: a swatch is a 14px block, not a control.
-      swatchClassName: [paint.fill, paint.border, paint.pattern]
+      swatchClassName: [colours.fill, colours.border, paint.pattern]
         .filter(Boolean)
         .join(" "),
     };
     return [key, token];
   }),
 ) as Record<SlotStatusKey, SlotStatusToken>;
+
+/**
+ * The reasons a published, unbooked time cannot be picked. They share one
+ * look and differ by glyph and words; the legend lists them under one heading.
+ */
+export const NOT_AVAILABLE_REASON_KEYS: readonly SlotStatusKey[] = [
+  "tooSoon",
+  "beyondHorizon",
+  "limitReached",
+  "outsidePeriod",
+  "outsideCoHostHours",
+];
+
+/** The legend's heading over `NOT_AVAILABLE_REASON_KEYS`. */
+export const NOT_AVAILABLE_LABEL = "Not available";
 
 /** The free state: a click may place a session on it. */
 export function isFreeStatusKey(key: SlotStatusKey): boolean {
@@ -282,8 +348,9 @@ export function outsideCoHostHoursLabel(firstNames: readonly string[]): string {
 export const REQUESTED_OUTLINE = {
   label: "Requested",
   hint: "A time the client asked for.",
-  className: "ring-2 ring-inset ring-sky-700",
-  swatchClassName: "border-2 border-sky-700 bg-white",
+  className: "ring-2 ring-inset ring-slot-this-booking-border",
+  swatchClassName:
+    "border-2 border-slot-this-booking-border bg-slot-this-booking-fill",
 } as const;
 
 /**
@@ -297,14 +364,13 @@ export const SLOT_CELL_BASE_CLASS =
 /** The full class string for one grid cell; callers pass a state, never a colour. */
 export function slotCellClassName(
   key: SlotStatusKey,
-  options?: { faded?: boolean; className?: string },
+  options?: { className?: string },
 ): string {
   const token = SLOT_STATUS_TOKENS[key];
   return cn(
     SLOT_CELL_BASE_CLASS,
     token.className,
     token.interactive ? "cursor-pointer" : "cursor-not-allowed",
-    options?.faded && "opacity-60",
     options?.className,
   );
 }
@@ -334,7 +400,7 @@ export interface SlotVisualFlags {
 
 /**
  * Which token a cell paints from — the one place that decision is made.
- * "Just taken" outranks "Selected" so a conflicted pick is visible for the
+ * "Just taken" outranks "Picked" so a conflicted pick is visible for the
  * render before it is dropped; gone outranks every not-bookable reason.
  */
 export function resolveSlotStatusKey(flags: SlotVisualFlags): SlotStatusKey {
@@ -366,17 +432,15 @@ export const BUYER_LEGEND_KEYS: SlotStatusKey[] = [
 /** Everything the dashboard grid can show, in legend order. */
 export const CONSULTANT_LEGEND_KEYS: SlotStatusKey[] = [
   "available",
-  "outsideCoHostHours",
   "selected",
   "justTaken",
-  "partiallyBooked",
-  "fullyBooked",
   "thisEvent",
+  "fullyBooked",
+  "needsAttention",
+  "onHold",
+  "partiallyBooked",
   "rescheduling",
-  "limitReached",
-  "tooSoon",
-  "beyondHorizon",
-  "outsidePeriod",
+  ...NOT_AVAILABLE_REASON_KEYS,
   "past",
 ];
 

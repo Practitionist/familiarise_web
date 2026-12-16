@@ -164,7 +164,7 @@ describe("UnifiedCalendar open-hours window", () => {
 
   it("renders no folded band strips", () => {
     renderGrid();
-    expect(document.body.textContent ?? "").not.toMatch(/Unavailable ·/);
+    expect(document.body.textContent ?? "").not.toMatch(/Closed ·/);
     expect(
       within(screen.getByRole("grid")).queryAllByRole("button", {
         expanded: false,

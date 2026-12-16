@@ -255,7 +255,7 @@ describe("UnifiedCalendar focus effect", () => {
 
 // #1764/#1766 — the allocate page's three consultant-facing fixes: a
 // skeleton before the empty state, one band instead of scattered
-// "Outside period" cells, and a cycle-honest subscription heading.
+// Outside-the-dates cells, and a cycle-honest subscription heading.
 describe("UnifiedCalendar allocate-page states (#1764, #1766)", () => {
   let host: HTMLElement;
   let root: Root;
@@ -331,11 +331,11 @@ describe("UnifiedCalendar allocate-page states (#1764, #1766)", () => {
       "Nothing this week falls inside this booking's dates",
     );
     expect(host.querySelectorAll("[role='row'][data-row]")).toHaveLength(48);
-    expect(host.textContent).not.toMatch(/Unavailable ·|· show|· hide/);
+    expect(host.textContent).not.toMatch(/Closed ·|· show|· hide/);
 
     const exactMatches = Array.from(
       host.querySelectorAll("button, div"),
-    ).filter((el) => el.textContent?.trim() === "Outside period");
+    ).filter((el) => el.textContent?.trim() === "Outside this booking's dates");
     expect(exactMatches).toHaveLength(0);
   });
 
