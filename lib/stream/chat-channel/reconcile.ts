@@ -1,6 +1,6 @@
 import type { Channel } from "stream-chat";
 import type { ChatDirtyScope, ChatFrozenReason } from "@prisma/client";
-import prisma from "@/lib/prisma";
+import prisma, { type Tx } from "@/lib/prisma";
 import { isPrivileged } from "@/lib/auth-helpers";
 import {
   isDbConnectionOrPoolError,
@@ -53,10 +53,9 @@ import {
   DM_READ_ONLY_AFTER_DAYS,
   purgeBlockedUntil,
   retryAt,
-  STUCK_ATTEMPTS,
 } from "./rules";
 
-export const RECONCILE_CHAT_CHANNELS_JOB = "reconcile-chat-channels";
+const RECONCILE_CHAT_CHANNELS_JOB = "reconcile-chat-channels";
 /** Rows reconciled per run; each costs a share of three Postgres reads and one Stream read. */
 export const DEFAULT_CHAT_CHANNELS_PER_RUN = 30;
 /** `UpdateChannelPartial` shares an app-wide 300 a minute; a 5-minute run spends at most this many. */
@@ -662,29 +661,27 @@ export function reconcileChatChannels(
   opts: { limit?: number; startedAt?: number } = {},
 ): Promise<ChatReconcileResult> {
   return withCronLock(
-    RECONCILE_CHAT_CHANNELS_JOB,
+    "reconcile-chat-channels",
     { failMode: "closed" },
     () => reconcileUnlocked(opts),
   );
 }
 
 /** Work for the idle probe: a mark to fold or a row due now. */
-export async function hasChatChannelWork(): Promise<boolean> {
-  const [mark, due] = await Promise.all([
-    prisma.chatChannelDirtyMark.findFirst({ select: { id: true } }),
-    prisma.chatChannel.findFirst({
-      where: { dueAt: { lte: new Date() } },
-      select: { id: true },
-    }),
-  ]);
-  return Boolean(mark || due);
-}
-
-/** Rows that keep failing, for the ops digest. */
-export function countStuckChatChannels(): Promise<number> {
-  return prisma.chatChannel.count({
-    where: { attempts: { gte: STUCK_ATTEMPTS } },
+export async function hasChatChannelWork(
+  db: Tx,
+  now: Date,
+  outOfTime: () => boolean,
+): Promise<boolean> {
+  if (outOfTime()) return true;
+  const mark = await db.chatChannelDirtyMark.findFirst({ select: { id: true } });
+  if (mark) return true;
+  if (outOfTime()) return true;
+  const due = await db.chatChannel.findFirst({
+    where: { dueAt: { lte: now } },
+    select: { id: true },
   });
+  return due !== null;
 }
 
 /**

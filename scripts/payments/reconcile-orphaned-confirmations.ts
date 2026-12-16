@@ -14,23 +14,13 @@
  * double-booking loser is NOT force-confirmed — it stays tentative with its
  * CONFIRMATION_BLOCKED_DOUBLE_BOOKING system event, and this sweep reports
  * it for the refund path instead of fighting the guard.
- *
- * #1356 — a second pass rides the same sweep, for the other half of a capture
- * that only half-happened. The Stream chat channel is created after the
- * confirmation commits, fire-and-forget, so the same crash window that strands
- * a tentative slot also strands the buyer's conversation. That leg now stamps
- * `Appointment.chatChannelEnsuredAt` when it succeeds, which turns "confirmed,
- * paid, still NULL" into an exact work queue — state-as-outbox, no queue table.
- * See ADR 27.
  */
 import prisma, { type PrismaLike } from "@/lib/prisma";
 import { PaymentStatus, Prisma, RefundStatus } from "@prisma/client";
 import { confirmExistingAppointment } from "@/lib/payments/webhooks/handlers";
 import { liveOccurrenceWhere } from "@/lib/appointments/occurrences";
-import { ensureChannelsForAppointment } from "@/lib/payments/webhooks/ensure-channels";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
-import { DmNotPermittedError } from "@/lib/stream/dm-eligibility";
 import { refundBookingPayment } from "@/lib/payments/operations/booking-refund";
 import {
   isFreeCreditIntent,
@@ -52,108 +42,9 @@ export interface OrphanedConfirmationResult {
   scanned: number;
   confirmed: number;
   stillBlocked: number;
-  /** #1356 — appointments whose chat channel this run created and stamped. */
-  channelsEnsured: number;
-  /** #1356 — appointments still without a channel; retried next run. */
-  channelsFailed: number;
-  /** #1708 — appointments whose channel can never be ensured; stamped out of the queue. */
-  channelsSkipped: number;
-  /** #1391 — buyer-level Stream operations the channel pass spent this run. */
-  channelBuyerOps: number;
-  /** #1391 — selected appointments the buyer-operation budget left for the next run. */
-  channelsDeferred: number;
-}
-
-// #1391 — the channel pass needs a ceiling of its own, in the unit it actually
-// spends: one outbound Stream round trip per paid buyer, at Stream's latency,
-// against the Netlify ticker's 26 s function ceiling. The operator's `limit`
-// governs the confirmation pass, but it reaches 500 and a webinar appointment
-// can carry hundreds of buyers, so `limit` alone bounds nothing here. #1356
-const CHANNEL_PASS_MAX_APPOINTMENTS = 100;
-const CHANNEL_PASS_MAX_BUYER_OPS = 500;
-
-// #1439 — pulled out of the channel pass's loop body to keep that loop's
-// cognitive complexity readable; the budget accounting and the
-// ensured/failed counters stay with the caller since they govern the loop's
-// own control flow (the deferred-budget break), not this one appointment's
-// outcome.
-type OrphanChannelOutcome =
-  | { kind: "ensured" }
-  | { kind: "skipped"; reason: string }
-  | { kind: "failed" };
-
-// No retry can create this pair's channel; the run stamps it out of the queue afterwards.
-function terminalReason(appointmentId: string, reason: string): string {
-  console.warn(
-    `💬 Chat channel for appointment ${appointmentId} is terminal: ${reason}`,
-  );
-  return reason;
-}
-
-type TerminalSkip = {
-  appointmentId: string;
-  appointmentType: string;
-  reason: string;
-};
-
-// The stamp and its finding commit together, so a failed insert leaves the rows queued for the next run.
-async function stampChannelsTerminal(skipped: TerminalSkip[]): Promise<void> {
-  await prisma.$transaction(async (tx) => {
-    await tx.appointment.updateMany({
-      where: {
-        id: { in: skipped.map((s) => s.appointmentId) },
-        chatChannelEnsuredAt: null,
-      },
-      data: { chatChannelEnsuredAt: new Date() },
-    });
-    await recordSystemEvent({
-      db: tx,
-      strict: true,
-      category: "BOOKING",
-      severity: "WARN",
-      message: `reconcile-orphaned-confirmations: ${skipped.length} appointment(s) marked terminal — no retry can create their chat channel`,
-      context: { skipped },
-      correlationId: "reconcile-orphaned-confirmations:channel-terminal",
-    });
-  });
-}
-
-async function ensureChannelForOrphan(
-  appointmentId: string,
-): Promise<OrphanChannelOutcome> {
-  try {
-    const result = await ensureChannelsForAppointment(appointmentId);
-    if (result.ensured) {
-      console.log(`💬 Ensured chat channel for appointment ${appointmentId}`);
-      return { kind: "ensured" };
-    }
-    if (result.reason === "no_channel_branch_for_appointment") {
-      return {
-        kind: "skipped",
-        reason: terminalReason(appointmentId, result.reason),
-      };
-    }
-    console.warn(
-      `💬 Could not ensure chat channel for appointment ${appointmentId}: ${result.reason}`,
-    );
-    return { kind: "failed" };
-  } catch (err) {
-    if (err instanceof DmNotPermittedError) {
-      return {
-        kind: "skipped",
-        reason: terminalReason(appointmentId, "dm_not_permitted"),
-      };
-    }
-    console.error(
-      `❌ Chat-channel ensure failed for appointment ${appointmentId}:`,
-      err,
-    );
-    return { kind: "failed" };
-  }
 }
 
 const DEFAULT_CONFIRMATION_GRACE_MINUTES = 15;
-const CHANNEL_PASS_WINDOW_MS = 7 * 24 * 3_600_000;
 
 /** A SUCCEEDED payment whose appointment still holds a live tentative slot. */
 function orphanedConfirmationWhere(
@@ -171,20 +62,7 @@ function orphanedConfirmationWhere(
   };
 }
 
-/** A confirmed, paid appointment whose chat channel was never stamped ensured. */
-function unchanneledAppointmentWhere(
-  createdSince: Date,
-): Prisma.AppointmentWhereInput {
-  return {
-    chatChannelEnsuredAt: null,
-    deletedAt: null,
-    createdAt: { gte: createdSince },
-    payments: { some: { paymentStatus: "SUCCEEDED", deletedAt: null } },
-    occurrences: { none: { isTentative: true, ...liveOccurrenceWhere } },
-  };
-}
-
-/** True when the confirmation pass or the chat-channel pass has a row. */
+/** True when a captured payment still waits for its confirmation. */
 export async function hasOrphanedConfirmationWork(
   db: PrismaLike,
   now: Date,
@@ -198,13 +76,7 @@ export async function hasOrphanedConfirmationWork(
     ),
     select: { id: true },
   });
-  if (payment) return true;
-  if (outOfTime()) return true;
-  const appointment = await db.appointment.findFirst({
-    where: unchanneledAppointmentWhere(new Date(t - CHANNEL_PASS_WINDOW_MS)),
-    select: { id: true },
-  });
-  return appointment !== null;
+  return payment !== null;
 }
 
 // #476 — fail-closed: re-driving a confirmation twice is guarded by the
@@ -225,15 +97,6 @@ async function reconcileOrphanedConfirmationsUnlocked(
 ): Promise<OrphanedConfirmationResult> {
   const graceMinutes = opts.graceMinutes ?? DEFAULT_CONFIRMATION_GRACE_MINUTES;
   const limit = opts.limit ?? 200;
-  // #1356 — the channel pass is bounded separately and much lower: each entry
-  // is an outbound Stream round trip, and the caller that matters is a Netlify
-  // ticker with a function ceiling, not a GitHub Actions job with minutes to
-  // spend. An explicit `limit` from that caller lowers this pass too, but can
-  // never raise it past the ceiling above.
-  const channelLimit = Math.min(
-    opts.limit ?? 50,
-    CHANNEL_PASS_MAX_APPOINTMENTS,
-  );
   const cutoff = new Date(Date.now() - graceMinutes * 60_000);
 
   const orphans = await prisma.payment.findMany({
@@ -310,108 +173,14 @@ async function reconcileOrphanedConfirmationsUnlocked(
     }
   }
 
-  // #1356 — second pass: the chat leg. Deliberately separate from the loop
-  // above, because the two failures are independent — an appointment can be
-  // perfectly confirmed and still have no conversation, which is precisely the
-  // case nothing used to look for.
-  //
-  // Bounded to the last seven days because this is a repair for a recent crash
-  // window, not a backfill: an older appointment has either been through
-  // syncUserEventChannels on a dashboard load or is past caring. Oldest first,
-  // so a backlog drains in arrival order rather than starving its head.
-  const unchanneled = await prisma.appointment.findMany({
-    where: unchanneledAppointmentWhere(
-      new Date(Date.now() - CHANNEL_PASS_WINDOW_MS),
-    ),
-    select: {
-      id: true,
-      appointmentType: true,
-      // The unit the budget is spent in. `ensureChannelsForAppointment` makes
-      // one Stream call per SUCCEEDED payment, so this count — the same
-      // predicate it loads buyers with — is what a row costs to drive.
-      _count: {
-        select: {
-          payments: { where: { paymentStatus: "SUCCEEDED", deletedAt: null } },
-        },
-      },
-    },
-    orderBy: { createdAt: "asc" },
-    take: channelLimit,
-  });
-
-  let channelsEnsured = 0;
-  let channelsFailed = 0;
-  const skipped: TerminalSkip[] = [];
-  let channelBuyerOps = 0;
-  let channelsDeferred = 0;
-  for (const [index, appointment] of unchanneled.entries()) {
-    if (signal.aborted) {
-      channelsDeferred = unchanneled.length - index;
-      break;
-    }
-    const outcome = await ensureChannelForOrphan(appointment.id);
-    if (outcome.kind === "ensured") {
-      channelsEnsured += 1;
-    } else if (outcome.kind === "skipped") {
-      skipped.push({
-        appointmentId: appointment.id,
-        appointmentType: appointment.appointmentType,
-        reason: outcome.reason,
-      });
-    } else {
-      channelsFailed += 1;
-    }
-
-    // Charged after the attempt, and a failed attempt still costs its calls.
-    // Charging afterwards also means the head of the queue always moves: an
-    // appointment whose buyer count exceeds the whole budget is driven once
-    // rather than starved forever. Rows past this point keep
-    // `chatChannelEnsuredAt: null`, and the next run picks them up oldest-first
-    // exactly where this one stopped — no cursor to persist.
-    channelBuyerOps += appointment._count.payments;
-    if (channelBuyerOps >= CHANNEL_PASS_MAX_BUYER_OPS) {
-      channelsDeferred = unchanneled.length - (index + 1);
-      if (channelsDeferred > 0) {
-        console.log(
-          `💬 Buyer-operation budget spent (${channelBuyerOps}/${CHANNEL_PASS_MAX_BUYER_OPS}); ` +
-            `${channelsDeferred} appointment(s) deferred to the next run`,
-        );
-      }
-      break;
-    }
-  }
-
-  // One console finding per run; if it cannot be saved the rows stay queued and Sentry hears once.
-  let channelsSkipped = 0;
-  if (skipped.length > 0) {
-    try {
-      await stampChannelsTerminal(skipped);
-      channelsSkipped = skipped.length;
-    } catch (err) {
-      channelsFailed += skipped.length;
-      reportSentryError(err, {
-        subsystem: "payments",
-        op: "reconcile-orphaned-confirmations:channel-terminal",
-        extra: { appointmentIds: skipped.map((s) => s.appointmentId) },
-      });
-    }
-  }
-
   console.log(
-    `🩹 Orphaned confirmations: scanned=${orphans.length} confirmed=${confirmed} stillBlocked=${stillBlocked} ` +
-      `channelsEnsured=${channelsEnsured} channelsFailed=${channelsFailed} channelsSkipped=${channelsSkipped} ` +
-      `channelBuyerOps=${channelBuyerOps} channelsDeferred=${channelsDeferred}`,
+    `🩹 Orphaned confirmations: scanned=${orphans.length} confirmed=${confirmed} stillBlocked=${stillBlocked}`,
   );
   return {
     success: true,
     scanned: orphans.length,
     confirmed,
     stillBlocked,
-    channelsEnsured,
-    channelsFailed,
-    channelsSkipped,
-    channelBuyerOps,
-    channelsDeferred,
   };
 }
 

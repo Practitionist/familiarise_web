@@ -32,6 +32,9 @@ export const PENDING_AGE_LIMITS_MS: Readonly<
   notificationRetries: HOUR_MS,
   // No sweep clears a parked capture, so every one is past due.
   parkedCaptures: 0,
+  // The chat job folds marks every five minutes; a dirty row waits at most a few runs.
+  chatMarks: HOUR_MS / 4,
+  chatDirty: HOUR_MS,
 };
 
 /** A dispute is due for attention this long before its evidence deadline. */
@@ -81,6 +84,8 @@ export async function readPendingAges(
     notification: epochOf(
       Prisma.sql`min(GREATEST(COALESCE("nextRetryAt", "createdAt"), COALESCE("notBeforeAt", "createdAt")))`,
     ),
+    chatMark: epochOf(Prisma.sql`min("createdAt")`),
+    chatDirty: epochOf(Prisma.sql`min("dirtyAt")`),
   };
   const rows = await tx.$queryRaw(Prisma.sql`
     SELECT
@@ -137,7 +142,16 @@ export async function readPendingAges(
           FROM "NotificationOutbox"
           WHERE status IN ('PENDING', 'RETRY')`,
         now,
-      )} AS "notificationRetries"
+      )} AS "notificationRetries",
+      ${ageOf(
+        Prisma.sql`SELECT ${due.chatMark} FROM "ChatChannelDirtyMark"`,
+        now,
+      )} AS "chatMarks",
+      ${ageOf(
+        Prisma.sql`SELECT ${due.chatDirty} FROM "ChatChannel"
+          WHERE "dirtyAt" IS NOT NULL`,
+        now,
+      )} AS "chatDirty"
   `);
   const [ages] = z.tuple([sqlGaugesSchema]).parse(rows);
   if (outOfTime()) return null;

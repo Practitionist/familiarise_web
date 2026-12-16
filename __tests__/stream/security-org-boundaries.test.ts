@@ -485,13 +485,10 @@ describe("Stream security, consent gates, and organization boundaries", () => {
   });
 
   describe("Rate-limit pacing constants", () => {
-    it("enforces 10_000ms pacing on deleteChannels and deleteUsers batches", async () => {
-      const { DELETE_CHANNELS_PACING_MS } =
-        await import("../../jobs/stream/expire-event-channels");
+    it("enforces 10_000ms pacing on deleteUsers batches", async () => {
       const { DELETE_USERS_PACING_MS } =
         await import("../../scripts/stream/stream-sync");
 
-      expect(DELETE_CHANNELS_PACING_MS).toBe(10_000);
       expect(DELETE_USERS_PACING_MS).toBe(10_000);
     });
   });

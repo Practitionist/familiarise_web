@@ -49,6 +49,7 @@ import {
   PAST_CAP_REVOCATION_WHERE,
   REVOCATION_ATTEMPT_CAP,
 } from "@/lib/stream/revocation-retry-policy";
+import { STUCK_ATTEMPTS } from "@/lib/stream/chat-channel/rules";
 import {
   checkGstRegistrationTurnover,
   GST_TURNOVER_ALARM_PAISE,
@@ -328,6 +329,8 @@ const QUEUES: readonly { key: keyof PendingAges; label: string }[] = [
   { key: "emailRetries", label: "Email retries" },
   { key: "notificationRetries", label: "Notification retries" },
   { key: "parkedCaptures", label: "Captures parked for manual recovery" },
+  { key: "chatMarks", label: "Chat changes waiting to be folded" },
+  { key: "chatDirty", label: "Chat channels waiting to be reconciled" },
 ];
 
 async function queueSection(db: Db, now: Date): Promise<SectionBody> {
@@ -367,6 +370,15 @@ async function revocationSection(db: Db, now: Date): Promise<SectionBody> {
     items.push({
       text: `${collaborators._count._all} collaborator access revocations still owed (oldest ${formatAge(ageMs)})`,
       isNew: ageMs < DAY_MS,
+    });
+  }
+  const stuckChats = await db.chatChannel.count({
+    where: { attempts: { gte: STUCK_ATTEMPTS } },
+  });
+  if (stuckChats > 0) {
+    items.push({
+      text: `${stuckChats} chat channels failed to reconcile ${STUCK_ATTEMPTS} times or more`,
+      isNew: false,
     });
   }
   const total = await db.streamRevocationOutbox.count({
