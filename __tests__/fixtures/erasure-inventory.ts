@@ -475,7 +475,8 @@ export const COLUMNS: Record<string, Columns> = {
   ErasureRequest: {
     kept: {
       notes: "Our evidence of the erasure",
-      noticeEmail: "Where the completion notice goes; cleared when it is staged",
+      noticeEmail:
+        "Where the completion notice goes; cleared when it is staged",
     },
     undecided: { reason: "Their own words on why they asked" },
   },
