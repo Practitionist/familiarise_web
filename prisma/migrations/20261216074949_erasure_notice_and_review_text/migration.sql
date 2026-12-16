@@ -1,13 +1,11 @@
--- An erasure request holds the address its completion notice goes to until that notice is staged;
--- the delivery webhook finds a message's outbox row by its provider id; and erasure may clear the
--- text of a review's past version, the one change a revision row accepts. Additive.
+-- An erasure request holds the address its completion notice goes to until that notice is staged,
+-- and erasure may clear the text of a review's past version, the one change a revision row accepts.
+-- Additive. The outbox index the delivery webhook reads is built concurrently in the next folder.
 
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 
 ALTER TABLE "ErasureRequest" ADD COLUMN "noticeEmail" TEXT;
-
-CREATE INDEX "EmailOutbox_resendId_idx" ON "EmailOutbox"("resendId");
 
 CREATE OR REPLACE FUNCTION assert_review_revision_immutable() RETURNS trigger AS $$
 BEGIN
