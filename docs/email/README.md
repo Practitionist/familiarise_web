@@ -2,7 +2,7 @@
 
 > Canonical architecture reference for outbound email delivery (`lib/email/`), pre-launch recipient gating (`EMAIL_DELIVERY_MODE`), outbox lease protection, row-scoped idempotency, stateless RFC 8058 one-click unsubscribes, Svix-signed Resend webhook ingestion (`POST /api/webhooks/resend`), ops alert routing, and DNS authentication records.
 
-**Last Updated**: 2026-11-07
+**Last Updated**: 2026-12-16
 
 ---
 
@@ -163,7 +163,20 @@ stateDiagram-v2
 
 ### Single-Use Credentials Are Never Stored or Replayed
 
-`EMAIL_VERIFICATION` (the 6-digit code), `PASSWORD_RESET` (the reset link) and `STAFF_INVITE` (a new operator's set-your-password link) are credential email types (`carriesCredential` in `lib/email/classify.ts`). `deliver()` stages their outbox row with `htmlBody: REDACTED_CREDENTIAL_BODY` and `textBody: null`, so a live code or link never reaches the `EmailOutbox` table. If the first delivery attempt fails, the retry relay dead-letters the row without sending (`lastError = "not replayed: <type> carried a single-use credential"`); the user requests a fresh code or link directly from the auth page.
+`EMAIL_VERIFICATION` (the 6-digit code), `PASSWORD_RESET` (the reset link) and `STAFF_INVITE` (a new operator's set-your-password link) are credential email types (`carriesCredential` in `lib/email/classify.ts`). `deliver()` stages their outbox row with `htmlBody: REDACTED_CREDENTIAL_BODY` and `textBody: null`, so a live code or link never reaches the `EmailOutbox` table.
+
+They are sent after the HTTP response (BetterAuth's `advanced.backgroundTasks` handler in `lib/auth.ts` runs them through `scheduleAfter`), so response time never reveals whether an address has an account. Inside that background task `attempt()` gives a credential send **one** in-process retry when the first try fails with something a retry can fix:
+
+| First failure                                                               | Retried?        | Wait before the retry                                         |
+| --------------------------------------------------------------------------- | --------------- | ------------------------------------------------------------- |
+| Rate-limit 429 (`rate_limit_exceeded`)                                      | Yes             | Resend's `retry-after`, capped at 3 s (1 s when it is absent) |
+| 5xx, timeout, connection error (`application_error` with no status)         | Yes             | 1 s                                                           |
+| Quota 429 (`daily_quota_exceeded`, `monthly_quota_exceeded`), any other 4xx | No              | —                                                             |
+| Suppressed address or pre-launch hold                                       | No (never sent) | —                                                             |
+
+The retry carries the same `Idempotency-Key` as the first try (`<emailType>/failed-email/<rowId>` from `idempotencyKeyFor`), so a first try that Resend did accept cannot become a second email. The cap keeps the task inside the host's budget: two 8 s auth attempts (`EMAIL_BUDGET_MS.AUTH`) plus a 3 s wait is 19 s, well under Netlify's 60 s function limit that after-response work shares with the request. Nothing new is stored: the row stays redacted, the outcome is written to it once (`SENT`, or `PENDING` with `lastError`), and a send that failed twice reports to Sentry once. Ordinary mail keeps its single inline attempt and is replayed by the relay instead.
+
+If the retry also fails, the retry relay dead-letters the row without sending (`lastError = "not replayed: <type> carried a single-use credential"`); the user requests a fresh code or link: **Resend code** on `/auth/verify-email`, the form on `/auth/forgot-password` (which an expired reset link sends the user back to), and **Resend setup link** on the admin team page for a staff invite.
 
 ### Per-Recipient Daily Cap on Mail a Stranger Can Aim
 

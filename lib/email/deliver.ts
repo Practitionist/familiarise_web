@@ -469,12 +469,85 @@ async function recheckRecipient(
   return { success: false, error: refusal, staged: staged !== null };
 }
 
+// The relay never replays a credential email, so its send gets one in-process
+// retry. Two 8 s auth attempts plus this wait stay well inside the host's 60 s limit.
+export const CREDENTIAL_RETRY_MAX_WAIT_MS = 3_000;
+const CREDENTIAL_RETRY_WAIT_MS = 1_000;
+const QUOTA_ERRORS: ReadonlySet<string> = new Set([
+  "daily_quota_exceeded",
+  "monthly_quota_exceeded",
+]);
+
+type SendOutcome =
+  | { ok: true; data: CreateEmailResponse }
+  | { ok: false; error: unknown; retryWaitMs: number | null };
+
+/** How long to wait before a retry may help, or null when it cannot (quota, 4xx). */
+function retryWaitMs(
+  error: { name?: string | null; statusCode?: number | null },
+  headers: Record<string, string> | null,
+): number | null {
+  const status = error.statusCode ?? null;
+  if (status === 429) {
+    if (QUOTA_ERRORS.has(error.name ?? "")) return null;
+    const seconds = Number(headers?.["retry-after"]);
+    return Number.isFinite(seconds) && seconds >= 0
+      ? Math.min(seconds * 1_000, CREDENTIAL_RETRY_MAX_WAIT_MS)
+      : CREDENTIAL_RETRY_WAIT_MS;
+  }
+  // A null status with application_error is the SDK's unreachable-host answer.
+  if (status === null) {
+    return error.name === "application_error" ? CREDENTIAL_RETRY_WAIT_MS : null;
+  }
+  return status >= 500 ? CREDENTIAL_RETRY_WAIT_MS : null;
+}
+
+async function sendOnce(
+  client: Resend,
+  wirePayload: Omit<RenderedEmail, "deliveryPolicy">,
+  idempotencyKey: string,
+  budgetMs: number,
+): Promise<SendOutcome> {
+  // Created here, not inline, so a send the SDK swallowed into a generic
+  // "could not be resolved" error can still be recognised as our own abort.
+  const signal = AbortSignal.timeout(budgetMs);
+  try {
+    // The SDK's post() spreads these options into fetch, so the signal really
+    // aborts a slow call; its option type just does not declare it.
+    const data = await client.emails.send(wirePayload, {
+      idempotencyKey,
+      signal,
+    } as CreateEmailRequestOptions);
+    // Resend resolves (does not throw) on API-level errors; Resend's error
+    // name stays in the text because classify.ts keys on it.
+    if (!data.error) return { ok: true, data };
+    if (signal.aborted) {
+      throw new DOMException(
+        `send exceeded its ${budgetMs} ms budget`,
+        "TimeoutError",
+      );
+    }
+    return {
+      ok: false,
+      error: new Error(resendErrorText(data.error)),
+      retryWaitMs: retryWaitMs(data.error, data.headers),
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      error,
+      retryWaitMs: isAbort(error) ? CREDENTIAL_RETRY_WAIT_MS : null,
+    };
+  }
+}
+
 /**
- * #1654 — phase two: one inline send under a time budget. Success marks the
- * row SENT with the Resend id; a terminal error dead-letters it; a transient
- * error leaves it PENDING with `lastError`; a timeout leaves it PENDING and
- * untouched (the relay finishes the job and the idempotency key makes a late
- * duplicate harmless). Never throws.
+ * Phase two: one inline send under a time budget, plus one retry for a
+ * credential email after a 429, 5xx, timeout or connection error. Success
+ * marks the row SENT with the Resend id; a terminal error dead-letters it; a
+ * transient error leaves it PENDING with `lastError`; a timeout leaves it
+ * PENDING and untouched (the relay finishes the job and the idempotency key
+ * makes a late duplicate harmless). Never throws.
  */
 export async function attempt(
   staged: StagedEmail | null,
@@ -510,9 +583,6 @@ export async function attempt(
   const { deliveryPolicy: _policy, ...wirePayload } = payload;
   const idempotencyKey =
     staged?.idempotencyKey ?? idempotencyKeyFor(payload, emailType);
-  // Created here, not inline, so a send the SDK swallowed into a generic
-  // "could not be resolved" error can still be recognised as our own abort.
-  const signal = AbortSignal.timeout(opts.budgetMs);
   try {
     const client = getResendClient();
     if (!client) throw new EmailNotConfiguredError();
@@ -521,25 +591,32 @@ export async function attempt(
       await stampFirstAttempt(prisma.emailOutbox, staged.id, new Date());
     }
 
-    // #1654 — the SDK's post() spreads these options into fetch, so the signal
-    // really aborts a slow call; its option type just does not declare it.
-    const data = await client.emails.send(wirePayload, {
+    let outcome = await sendOnce(
+      client,
+      wirePayload,
       idempotencyKey,
-      signal,
-    } as CreateEmailRequestOptions);
-    // Resend resolves (does not throw) on API-level errors — a non-null
-    // `error` must dead-letter, not report a false success.
-    // #1298 — keep Resend's error name in the text: `validation_error` is what
-    // classify.ts keys on, and a 4xx body rejection never succeeds on replay.
-    if (data.error) {
-      if (signal.aborted) {
-        throw new DOMException(
-          `send exceeded its ${opts.budgetMs} ms budget`,
-          "TimeoutError",
-        );
-      }
-      throw new Error(resendErrorText(data.error));
+      opts.budgetMs,
+    );
+    if (
+      !outcome.ok &&
+      outcome.retryWaitMs !== null &&
+      carriesCredential(emailType)
+    ) {
+      const waitMs = outcome.retryWaitMs;
+      console.warn(
+        `[email] ${emailType} send failed; retrying in ${waitMs} ms`,
+      );
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+      // The same key: a first attempt Resend did accept is not a second email.
+      outcome = await sendOnce(
+        client,
+        wirePayload,
+        idempotencyKey,
+        opts.budgetMs,
+      );
     }
+    if (!outcome.ok) throw outcome.error;
+    const { data } = outcome;
 
     const resendId = data.data?.id ?? null;
     console.log(`[email] ${emailType} sent id=${resendId ?? "unknown"}`);

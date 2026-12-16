@@ -10,6 +10,9 @@
 jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 jest.mock("../../lib/email", () => ({}));
 jest.mock("../../lib/novu/subscriber", () => ({ deleteSubscriber: jest.fn() }));
+jest.mock("../../lib/api/after-safe", () => ({
+  scheduleAfter: jest.fn(() => Promise.resolve()),
+}));
 jest.mock("@sentry/nextjs", () => {
   const actual = jest.requireActual("@sentry/nextjs");
   return {
@@ -23,6 +26,7 @@ jest.mock("@sentry/nextjs", () => {
 import * as Sentry from "@sentry/nextjs";
 import type { BetterAuthOptions } from "better-auth";
 import { auth } from "../../lib/auth";
+import { scheduleAfter } from "../../lib/api/after-safe";
 import {
   CAPTCHA_PROTECTED_PATHS,
   turnstileCaptcha,
@@ -84,6 +88,18 @@ describe("lib/auth.ts config pin", () => {
     expect(options.verification?.storeIdentifier).toBe("hashed");
     expect(options.advanced?.backgroundTasks?.handler).toBeInstanceOf(Function);
     expect(options.advanced?.useSecureCookies).toBe(true);
+  });
+
+  it("hands auth mail to scheduleAfter, so the response never waits for it", async () => {
+    const neverSettles = new Promise<void>(() => {});
+    const ctx = await auth.$context;
+
+    await ctx.runInBackgroundOrAwait(neverSettles);
+
+    expect(scheduleAfter).toHaveBeenCalledWith(
+      expect.any(Function),
+      "auth:background",
+    );
   });
 
   it.each([
