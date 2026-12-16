@@ -78,7 +78,11 @@ import type { NextRequest } from "next/server";
 import type { Session } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
-import { authorizeEventAccess, isPrivileged } from "@/lib/auth-helpers";
+import {
+  authorizeEventAccess,
+  isPrivileged,
+  resolveEventHostActor,
+} from "@/lib/auth-helpers";
 import { POST as rescheduleHandler } from "@/app/api/appointments/[appointmentId]/reschedule/route";
 import { POST as cancelHandler } from "@/app/api/appointments/[appointmentId]/cancel/route";
 import { grantPlatformCancel } from "@/lib/booking/platform-cancel";
@@ -642,6 +646,100 @@ describe("authorizeEventAccess", () => {
       expect(prisma.mentorship.findUnique).not.toHaveBeenCalled();
       expect(prisma.class.findUnique).not.toHaveBeenCalled();
     });
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// Unit Tests: resolveEventHostActor shares the named-expert rule
+// ═══════════════════════════════════════════════════════════════════════════════
+
+describe("resolveEventHostActor on a webinar or class plan", () => {
+  const activeExpertCount = prisma.orgMembership.count as jest.Mock;
+  const membership = prisma.orgMembership.findUnique as jest.Mock;
+  const consultationPlan = prisma.consultation.findUnique as jest.Mock;
+  const ORG_PLAN = {
+    id: "plan-1",
+    expertProfileId: "cp-001",
+    organizationId: "org-1",
+  };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    activeExpertCount.mockResolvedValue(0);
+    membership.mockResolvedValue(null);
+  });
+
+  describe.each(["webinar", "class"] as const)("%s", (eventType) => {
+    const planIs = (plan: typeof ORG_PLAN | { expertProfileId: string }) =>
+      eventType === "webinar"
+        ? (prisma.webinar.findUnique as jest.Mock).mockResolvedValue({
+            webinarPlan: { organizationId: null, ...plan },
+          })
+        : (prisma.class.findUnique as jest.Mock).mockResolvedValue({
+            classPlan: { organizationId: null, ...plan },
+          });
+    const hostActor = (session = consultantSession()) =>
+      resolveEventHostActor(session, eventType, "event-1");
+    const editGate = () =>
+      authorizeEventAccess(consultantSession(), eventType, "event-1", "PATCH");
+
+    it("answers the named expert of an organisation's plan as the event edit gate does", async () => {
+      planIs(ORG_PLAN);
+
+      activeExpertCount.mockResolvedValue(1);
+      expect(await hostActor()).toBe("consultant");
+      expect(await editGate()).toBeNull();
+      expect(activeExpertCount).toHaveBeenLastCalledWith({
+        where: {
+          organizationId: "org-1",
+          expertProfileId: "cp-001",
+          status: "ACTIVE",
+          persona: "EXPERT",
+        },
+      });
+
+      activeExpertCount.mockResolvedValue(0);
+      expect(await hostActor()).toBeNull();
+      expect((await editGate())?.status).toBe(403);
+    });
+
+    it("keeps the host-org answer for a named expert who is separately an operator", async () => {
+      planIs(ORG_PLAN);
+      membership.mockResolvedValue({
+        status: "ACTIVE",
+        role: "MANAGER",
+        persona: null,
+        organization: { status: "ACTIVE" },
+      });
+
+      expect(await hostActor()).toBe("host-org");
+    });
+
+    it("reads no membership for an independent expert's own plan", async () => {
+      planIs({ expertProfileId: "cp-001" });
+
+      expect(await hostActor()).toBe("consultant");
+      expect(activeExpertCount).not.toHaveBeenCalled();
+      expect(membership).not.toHaveBeenCalled();
+    });
+
+    it("answers staff before any read", async () => {
+      expect(await hostActor(staffSession())).toBe("staff");
+      expect(prisma.webinar.findUnique).not.toHaveBeenCalled();
+      expect(prisma.class.findUnique).not.toHaveBeenCalled();
+      expect(activeExpertCount).not.toHaveBeenCalled();
+    });
+  });
+
+  it("judges a 1:1 booking's expert by the plan alone", async () => {
+    consultationPlan.mockResolvedValue({
+      consultationPlan: { expertProfileId: "cp-001", organizationId: "org-1" },
+    });
+
+    expect(
+      await resolveEventHostActor(consultantSession(), "consultation", "c-1"),
+    ).toBe("consultant");
+    expect(activeExpertCount).not.toHaveBeenCalled();
   });
 });
 
