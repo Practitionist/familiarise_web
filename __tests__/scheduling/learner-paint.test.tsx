@@ -108,29 +108,28 @@ describe("the paint collapse", () => {
   });
 
   it("is a look, never a state: no combination of facts resolves to it", () => {
-    const names = [
-      "isSelected",
-      "isJustTaken",
-      "isThisEventSlot",
-      "isRescheduling",
-      "isBookedForDisplay",
-      "isNeedsAttention",
-      "isOnHold",
-      "isPartiallyBooked",
-      "isAvailable",
-      "isOutsidePeriod",
-      "isTooSoon",
-      "isBeyondHorizon",
-      "isLimitReached",
-      "isOutsideCoHostHours",
-      "isInPast",
-    ] as const;
+    const bit = (bits: number, index: number) => Boolean(bits & (1 << index));
+    // `Required`, so a flag added to the resolver has to be added here too.
+    const flagsOf = (bits: number): Required<SlotVisualFlags> => ({
+      isSelected: bit(bits, 0),
+      isJustTaken: bit(bits, 1),
+      isThisEventSlot: bit(bits, 2),
+      isRescheduling: bit(bits, 3),
+      isBookedForDisplay: bit(bits, 4),
+      isNeedsAttention: bit(bits, 5),
+      isOnHold: bit(bits, 6),
+      isPartiallyBooked: bit(bits, 7),
+      isAvailable: bit(bits, 8),
+      isOutsidePeriod: bit(bits, 9),
+      isTooSoon: bit(bits, 10),
+      isBeyondHorizon: bit(bits, 11),
+      isLimitReached: bit(bits, 12),
+      isOutsideCoHostHours: bit(bits, 13),
+      isInPast: bit(bits, 14),
+    });
     const seen = new Set<SlotStatusKey>();
-    for (let bits = 0; bits < 1 << names.length; bits += 1) {
-      const flags = Object.fromEntries(
-        names.map((name, index) => [name, Boolean(bits & (1 << index))]),
-      ) as unknown as SlotVisualFlags;
-      seen.add(resolveSlotStatusKey(flags));
+    for (let bits = 0; bits < 1 << Object.keys(flagsOf(0)).length; bits += 1) {
+      seen.add(resolveSlotStatusKey(flagsOf(bits)));
     }
     expect(seen.has("notAvailable")).toBe(false);
     expect([...seen].sort()).toEqual(
