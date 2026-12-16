@@ -200,6 +200,7 @@ export interface RawSlotData {
   outsideCoHostHoursOf?: string[];
   beyondHorizon?: boolean;
   outsidePublishedHours?: boolean;
+  onHold?: boolean;
 }
 
 const NO_OVERLAPS: OverlapDetail[] = [];
@@ -362,6 +363,7 @@ export function useCalendarData(
         outsideCoHostHoursOf: slot.outsideCoHostHoursOf,
         beyondHorizon: slot.beyondHorizon === true,
         outsidePublishedHours: slot.outsidePublishedHours === true,
+        onHold: slot.onHold === true,
       });
     }
     return map;

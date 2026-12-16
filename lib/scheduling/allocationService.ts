@@ -79,8 +79,9 @@ interface RawAvailabilityApiSlot {
   outsideCoHostHours?: boolean;
   outsideCoHostHoursOf?: string[];
   beyondHorizon?: boolean;
-  /** Set only when the calendar asked for, and may see, booking details. */
+  /** Both set only when the calendar asked for, and may see, booking details. */
   outsidePublishedHours?: boolean;
+  onHold?: boolean;
   dayOfWeek?: string;
   localStartTime?: string;
   localEndTime?: string;

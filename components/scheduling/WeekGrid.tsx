@@ -441,21 +441,25 @@ function overlapTooltip(overlapping: OverlapDetail[]): CellTooltip | null {
   };
 }
 
-const OUTSIDE_PUBLISHED_HOURS_NOTE =
-  "This session is outside the published hours.";
+/** What a host-only state adds ahead of the booking's detail. */
+const BUSY_NOTES: Partial<Record<SlotStatusKey, string>> = {
+  needsAttention: "This session is outside the published hours.",
+  onHold: "On hold: this booking is not confirmed yet.",
+};
 
 /**
- * A busy cell's tooltip: the booking's detail, led by why the host should look
- * when the session sits outside the published hours.
+ * A busy cell's tooltip: the booking's detail, led by the state's own note
+ * when the session is outside the published hours or not confirmed yet.
  */
 export function busyTooltip(
   cell: Pick<CellView, "statusKey" | "overlapping">,
 ): CellTooltip | null {
   const detail = overlapTooltip(cell.overlapping);
-  if (cell.statusKey !== "needsAttention") return detail;
+  const note = BUSY_NOTES[cell.statusKey];
+  if (!note) return detail;
   return {
-    title: detail?.title ?? SLOT_STATUS_TOKENS.needsAttention.label,
-    lines: [OUTSIDE_PUBLISHED_HOURS_NOTE, ...(detail?.lines ?? [])],
+    title: detail?.title ?? SLOT_STATUS_TOKENS[cell.statusKey].label,
+    lines: [note, ...(detail?.lines ?? [])],
   };
 }
 

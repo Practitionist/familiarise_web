@@ -16,6 +16,7 @@ import { ScheduleCalculationService } from "@/utils/scheduling-engine/ScheduleCa
 export const BLOCK_STATES: ReadonlySet<SlotStatusKey> = new Set<SlotStatusKey>([
   "fullyBooked",
   "needsAttention",
+  "onHold",
   "partiallyBooked",
   "thisEvent",
   "selected",

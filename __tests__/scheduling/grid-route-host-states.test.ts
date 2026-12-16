@@ -4,9 +4,10 @@
 
 /**
  * The availability grid route's host-only cell facts: a booked session the
- * published hours do not cover is flagged for the viewers who already receive
- * booking details (the owning expert and staff), and for every other viewer
- * the body is what it was without the flag.
+ * published hours do not cover, and time held for a booking that is not
+ * confirmed yet, are flagged for the viewers who already receive booking
+ * details (the owning expert and staff). For every other viewer the body is
+ * what it was without the flags.
  */
 
 import "../fixtures/availability-grid-edges";
@@ -233,6 +234,193 @@ describe("a booked session outside the published hours", () => {
   });
 });
 
+describe("time held for a booking that is not confirmed yet", () => {
+  type Hold = Parameters<typeof heldSession>[1];
+
+  /** A host booking 10:30–11:30, inside the published hours. */
+  function heldSession(
+    id: string,
+    shape: {
+      appointmentType?: string;
+      status?: string;
+      bookingSource?: string;
+      isTentative: boolean;
+      completionStatus?: string;
+      payments?: { expiresAt: Date; paymentStatus: string }[];
+    },
+  ) {
+    const request = {
+      status: shape.status ?? "PENDING",
+      bookingSource: shape.bookingSource ?? "DIRECT_CHECKOUT",
+      consultationPlan: { title: "Spanish B1" },
+      requestedBy: { user: { name: "Charlotte Reid" } },
+    };
+    const isTrial = shape.appointmentType === "TRIAL";
+    return {
+      id,
+      appointmentType: shape.appointmentType ?? "CONSULTATION",
+      consultation: isTrial ? null : request,
+      mentorship: null,
+      trial: isTrial
+        ? { learnerProfile: { user: { name: "Charlotte Reid" } } }
+        : null,
+      payments: shape.payments ?? [],
+      occurrences: [
+        {
+          id: `occ-${id}`,
+          startsAt: new Date("2026-09-07T10:30:00.000Z"),
+          endsAt: new Date("2026-09-07T11:30:00.000Z"),
+          isTentative: shape.isTentative,
+          completionStatus: shape.completionStatus ?? "SCHEDULED",
+        },
+      ],
+    };
+  }
+
+  const LIVE_PAYMENT = [
+    {
+      expiresAt: new Date("2026-09-07T10:20:00.000Z"),
+      paymentStatus: "PENDING",
+    },
+  ];
+
+  const HOLDS: [string, Hold][] = [
+    ["an unpaid checkout hold", { isTentative: true, payments: LIVE_PAYMENT }],
+    [
+      "a request awaiting the expert's answer",
+      { isTentative: true, bookingSource: "REQUEST_SUBMITTED" },
+    ],
+    [
+      "an approved request awaiting payment, whose rows the allocator wrote",
+      {
+        isTentative: false,
+        status: "APPROVED_PENDING_PAYMENT",
+        bookingSource: "REQUEST_SUBMITTED",
+        payments: LIVE_PAYMENT,
+      },
+    ],
+    ["an unpaid trial", { isTentative: true, appointmentType: "TRIAL" }],
+  ];
+
+  it.each(HOLDS)("flags %s for the owning expert", async (_what, shape) => {
+    mockedSession.mockResolvedValue(OWNER);
+    mockedAppointments.mockResolvedValue([heldSession("held", shape)]);
+    const { cells } = await read(DETAIL_QUERY);
+
+    for (const time of ["10:30", "11:00"]) {
+      expect(at(cells, time)).toMatchObject({
+        bookingStatus: "fully-booked",
+        onHold: true,
+      });
+      expect(at(cells, time)).not.toHaveProperty("outsidePublishedHours");
+    }
+    expect(at(cells, "10:00")).not.toHaveProperty("onHold");
+  });
+
+  it("flags it for staff too", async () => {
+    mockedSession.mockResolvedValue(STAFF);
+    mockedAppointments.mockResolvedValue([heldSession("held", HOLDS[0][1])]);
+    const { cells } = await read(DETAIL_QUERY);
+
+    expect(at(cells, "10:30")).toMatchObject({ onHold: true });
+  });
+
+  it.each<[string, Hold]>([
+    ["a confirmed session", { isTentative: false, status: "APPROVED" }],
+    [
+      // A reschedule puts the parent back to PENDING; its other sessions stay confirmed.
+      "a confirmed session of a booking being moved",
+      { isTentative: false, status: "PENDING" },
+    ],
+    [
+      "a session released for a reschedule",
+      { isTentative: true, status: "PENDING", completionStatus: "RESCHEDULED" },
+    ],
+  ])("does not flag %s", async (_what, shape) => {
+    mockedSession.mockResolvedValue(OWNER);
+    mockedAppointments.mockResolvedValue([heldSession("held", shape)]);
+    const { cells } = await read(DETAIL_QUERY);
+
+    expect(at(cells, "10:30")).toMatchObject({ bookingStatus: "fully-booked" });
+    expect(at(cells, "10:30")).not.toHaveProperty("onHold");
+  });
+
+  it("is booked, not on hold, where a confirmed session shares the half-hour", async () => {
+    mockedSession.mockResolvedValue(OWNER);
+    mockedAppointments.mockResolvedValue([
+      heldSession("held", HOLDS[0][1]),
+      hostSession(
+        "confirmed",
+        "2026-09-07T11:00:00.000Z",
+        "2026-09-07T11:30:00.000Z",
+      ),
+    ]);
+    const { cells } = await read(DETAIL_QUERY);
+
+    expect(at(cells, "10:30")).toMatchObject({ onHold: true });
+    expect(at(cells, "11:00")).not.toHaveProperty("onHold");
+  });
+
+  it("carries both facts for a hold outside the published hours", async () => {
+    mockedSession.mockResolvedValue(OWNER);
+    const held = heldSession("held", HOLDS[0][1]);
+    held.occurrences[0].startsAt = new Date("2026-09-07T13:00:00.000Z");
+    held.occurrences[0].endsAt = new Date("2026-09-07T13:30:00.000Z");
+    mockedAppointments.mockResolvedValue([held]);
+    const { cells } = await read(DETAIL_QUERY);
+
+    expect(at(cells, "13:00")).toMatchObject({
+      onHold: true,
+      outsidePublishedHours: true,
+    });
+  });
+
+  it("adds no read: the detail viewer's grid still asks for one appointment list", async () => {
+    mockedSession.mockResolvedValue(OWNER);
+    mockedAppointments.mockResolvedValue([heldSession("held", HOLDS[0][1])]);
+    await read(DETAIL_QUERY);
+
+    expect(mockedAppointments).toHaveBeenCalledTimes(1);
+    expect(mockedProfile).toHaveBeenCalledTimes(1);
+    const [{ include }] = mockedAppointments.mock.calls[0];
+    expect(Object.keys(include).sort()).toEqual([
+      "class",
+      "consultation",
+      "mentorship",
+      "occurrences",
+      "payments",
+      "trial",
+      "webinar",
+    ]);
+    expect(include.trial).toEqual({
+      select: {
+        learnerProfile: { select: { user: { select: { name: true } } } },
+      },
+    });
+  });
+
+  it("leaves the public body untouched by a hold", async () => {
+    mockedAppointments.mockResolvedValue([heldSession("held", HOLDS[0][1])]);
+    const { body, cells } = await read(DAY_QUERY);
+
+    expect(at(cells, "10:30")).toEqual({
+      slotId: "custom-1-1788777000000",
+      dateInISO: "2026-09-07T10:30:00.000Z",
+      dayOfWeek: "MONDAY",
+      startsAt: "2026-09-07T10:30:00.000Z",
+      endsAt: "2026-09-07T11:00:00.000Z",
+      availabilityWindowId: "custom-1",
+      appointmentOccurrenceId: "",
+      localStartTime: "10:30 AM",
+      localEndTime: "11:00 AM",
+      type: "CUSTOM",
+      isAllocated: true,
+      bookingStatus: "fully-booked",
+    });
+    expect(JSON.stringify(body)).not.toContain("onHold");
+  });
+});
+
 describe("every other viewer", () => {
   /** The cell a session outside the hours has always produced, key for key. */
   const PUBLIC_UNCOVERED_CELL = {
@@ -249,7 +437,11 @@ describe("every other viewer", () => {
     isAllocated: true,
     bookingStatus: "fully-booked",
   };
-  const HOST_ONLY_KEYS = ["outsidePublishedHours", "overlappingAppointments"];
+  const HOST_ONLY_KEYS = [
+    "outsidePublishedHours",
+    "onHold",
+    "overlappingAppointments",
+  ];
 
   async function publicBody(): Promise<Body> {
     mockedSession.mockResolvedValue(null);

@@ -331,7 +331,7 @@ export const NOT_AVAILABLE_LABEL = "Not available";
 
 /** Time a booking wholly occupies, whichever of its states it paints. */
 export function isOccupiedStatusKey(key: SlotStatusKey): boolean {
-  return key === "fullyBooked" || key === "needsAttention";
+  return key === "fullyBooked" || key === "needsAttention" || key === "onHold";
 }
 
 /** The free state: a click may place a session on it. */
@@ -390,6 +390,8 @@ export interface SlotVisualFlags {
   isBookedForDisplay: boolean;
   /** Booked, but no published window covers the session. */
   isNeedsAttention?: boolean;
+  /** Booked only by a hold: a booking that is not confirmed yet. */
+  isOnHold?: boolean;
   isPartiallyBooked: boolean;
   isAvailable: boolean;
   /** Published, but outside the booking's scheduling period. */
@@ -409,7 +411,8 @@ export interface SlotVisualFlags {
  * Which token a cell paints from — the one place that decision is made.
  * "Just taken" outranks "Picked" so a conflicted pick is visible for the
  * render before it is dropped; gone outranks every not-bookable reason.
- * "Needs attention" is a kind of booked time, so it only refines a booked cell.
+ * "Needs attention" and "On hold" are kinds of booked time, so they only
+ * refine a booked cell: attention over hold over booked.
  */
 export function resolveSlotStatusKey(flags: SlotVisualFlags): SlotStatusKey {
   if (flags.isJustTaken) return "justTaken";
@@ -417,7 +420,9 @@ export function resolveSlotStatusKey(flags: SlotVisualFlags): SlotStatusKey {
   if (flags.isThisEventSlot) return "thisEvent";
   if (flags.isRescheduling) return "rescheduling";
   if (flags.isBookedForDisplay) {
-    return flags.isNeedsAttention ? "needsAttention" : "fullyBooked";
+    if (flags.isNeedsAttention) return "needsAttention";
+    if (flags.isOnHold) return "onHold";
+    return "fullyBooked";
   }
   if (flags.isPartiallyBooked) return "partiallyBooked";
   if (!flags.isAvailable) return "unavailable";

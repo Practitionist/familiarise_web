@@ -63,10 +63,14 @@ afterEach(() => {
 });
 
 describe("host-only cell flags", () => {
-  it("carries outsidePublishedHours onto the cell, and only where the route set it", async () => {
+  it("carries outsidePublishedHours and onHold onto the cell, and only where the route set them", async () => {
     fetchAvailabilitySlots.mockResolvedValue({
       weekly: [],
-      custom: [slot(T, { outsidePublishedHours: true }), slot(T + ATOM)],
+      custom: [
+        slot(T, { outsidePublishedHours: true }),
+        slot(T + ATOM),
+        slot(T + 2 * ATOM, { onHold: true }),
+      ],
     });
     await act(async () => {
       root.render(
@@ -83,9 +87,17 @@ describe("host-only cell flags", () => {
     });
 
     const cells = (latest as UseCalendarDataReturn | null)?.serverCells;
-    expect(cells?.get(T)).toMatchObject({ outsidePublishedHours: true });
+    expect(cells?.get(T)).toMatchObject({
+      outsidePublishedHours: true,
+      onHold: false,
+    });
     expect(cells?.get(T + ATOM)).toMatchObject({
       outsidePublishedHours: false,
+      onHold: false,
+    });
+    expect(cells?.get(T + 2 * ATOM)).toMatchObject({
+      outsidePublishedHours: false,
+      onHold: true,
     });
   });
 });

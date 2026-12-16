@@ -35,6 +35,8 @@ export interface ServerCell {
   beyondHorizon?: boolean;
   /** A booked session of the host's own that no published window covers; sent only to a viewer who sees booking details. */
   outsidePublishedHours?: boolean;
+  /** Wholly held for a host booking that is not confirmed yet; sent only to a viewer who sees booking details. */
+  onHold?: boolean;
 }
 
 export interface AtomContext {
@@ -139,8 +141,9 @@ export function describeAtom(
     isThisEventSlot: isThisEvent,
     isRescheduling: isTentative,
     isBookedForDisplay: isFullyBooked,
-    // A session that has ended leaves nothing to act on, so it stays booked.
+    // Time that has ended leaves nothing to act on or wait for, so it stays booked.
     isNeedsAttention: server?.outsidePublishedHours === true && !isInPast,
+    isOnHold: server?.onHold === true && !isInPast,
     isPartiallyBooked,
     isAvailable,
     isOutsidePeriod,

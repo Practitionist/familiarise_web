@@ -3,6 +3,7 @@ import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
 import {
   AppointmentSlot,
+  BOOKING_STATUS,
   CustomSlot,
   isValidOvernightSlot,
   makeLocalizer,
@@ -19,7 +20,9 @@ import {
 import { isOccupiedByLiveAppointment } from "@/utils/scheduling-engine/ScheduleValidationService";
 import { getSession } from "@/lib/auth-server";
 import {
+  buildHeldBuckets,
   buildOverlapMetaIndex,
+  isHeldOnly,
   overlapMetaCandidatesFor,
   type OverlapAppointmentMeta,
   type AppointmentForOverlapMeta,
@@ -83,6 +86,8 @@ type SlotTimingWithOverlap = TIntervalTiming & {
   beyondHorizon?: true;
   /** A booked session of the host's own that no published window covers; only for a viewer who sees booking details. */
   outsidePublishedHours?: true;
+  /** Wholly held for a host booking that is not confirmed yet; only for a viewer who sees booking details. */
+  onHold?: true;
 };
 
 // #1164 — browser-only cache for the polling grid. `private`, not the sibling's
@@ -813,6 +818,7 @@ export async function GET(
     // browsing) never pays for the extra plan-title/participant-name joins.
     let rawSlotsOfAppointment: { id: string; startsAt: Date; endsAt: Date }[];
     let overlapMetaIndex: Map<number, OverlapAppointmentMeta[]> = new Map();
+    let heldBuckets: ReadonlySet<number> = new Set();
     let detailAppointments: AppointmentForOverlapMeta[] = [];
     const occupancyNow = now;
 
@@ -927,6 +933,7 @@ export async function GET(
         (appt) => appt.occurrences,
       );
       overlapMetaIndex = buildOverlapMetaIndex(detailAppointments);
+      heldBuckets = buildHeldBuckets(detailAppointments);
     } else {
       const [appointments] = await Promise.all([
         prisma.appointment.findMany({
@@ -1242,6 +1249,12 @@ export async function GET(
             slot.overlappingAppointments.length > 0
           ) {
             slot.outsidePublishedHours = true;
+          }
+          if (
+            slot.bookingStatus === BOOKING_STATUS.FULLY_BOOKED &&
+            isHeldOnly(heldBuckets, startMs, endMs)
+          ) {
+            slot.onHold = true;
           }
         }
         // The writers refuse a start at or before the cutoff.
