@@ -13,12 +13,12 @@ export const NO_SCHEDULING_AGES: SchedulingAges = {
   sessionOutcomes: 0,
 };
 
-/** Settable per test, so a suite can say what the scheduling reads found; null is an unfinished sample. */
-export const schedulingAgesFound: { current: SchedulingAges | null } = {
+/** Settable per test, so a suite can say which scheduling gauges were read and what they found. */
+export const schedulingAgesFound: { current: Partial<SchedulingAges> } = {
   current: NO_SCHEDULING_AGES,
 };
 
 export const readSchedulingAges = jest.fn(
   async (_tx: unknown, _now: Date, outOfTime: () => boolean) =>
-    outOfTime() ? null : schedulingAgesFound.current,
+    outOfTime() ? {} : schedulingAgesFound.current,
 );

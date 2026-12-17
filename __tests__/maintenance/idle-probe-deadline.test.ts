@@ -212,17 +212,72 @@ describe("pending-age gauges", () => {
     ]);
   });
 
-  it("starts no further scheduling read once one spends the budget, and reports unknown", async () => {
+  const MONEY = { ...ages, parkedCaptures: 0 };
+
+  it("returns the money gauges when the budget is spent before the scheduling reads start", async () => {
     gaugeRows = () => [ages];
+    // The parked-capture read ends with less than one statement timeout of budget left.
     const pendingAges = await samplePendingAges(
       fakeDb((model) =>
-        model === "trial" ? IDLE_PROBE_BUDGET_MS : 10,
+        model === "payment"
+          ? IDLE_PROBE_BUDGET_MS - IDLE_PROBE_STATEMENT_TIMEOUT_MS
+          : 10,
       ) as never,
       new Date(),
     );
 
-    expect(starts.map((s) => s.model)).toEqual(["payment", "trial"]);
-    expect(pendingAges).toBeNull();
+    expect(pendingAges).toStrictEqual(MONEY);
+    expect(starts.map((s) => s.model)).toEqual(["payment"]);
+  });
+
+  it("returns the money gauges and the scheduling gauges already read when the budget is spent part-way", async () => {
+    gaugeRows = () => [ages];
+    const pendingAges = await samplePendingAges(
+      fakeDb((model) =>
+        model === "rescheduleRequest" ? IDLE_PROBE_BUDGET_MS : 10,
+      ) as never,
+      new Date(),
+    );
+
+    expect(pendingAges).toStrictEqual({
+      ...MONEY,
+      unpaidTrialHolds: 0,
+      rescheduleProposals: 0,
+    });
+    expect(starts.map((s) => s.model)).toEqual([
+      "payment",
+      "trial",
+      "rescheduleRequest",
+    ]);
+  });
+
+  it("returns the money gauges when a scheduling read throws, and when the transaction then fails to commit", async () => {
+    gaugeRows = () => [ages];
+    const failing = () =>
+      fakeDb((model) =>
+        model === "rescheduleRequest" ? new Error("statement timeout") : 10,
+      );
+    const read = { ...MONEY, unpaidTrialHolds: 0 };
+
+    expect(
+      await samplePendingAges(failing() as never, new Date()),
+    ).toStrictEqual(read);
+    expect(starts.map((s) => s.model)).toEqual([
+      "payment",
+      "trial",
+      "rescheduleRequest",
+    ]);
+
+    const { $transaction } = failing();
+    const uncommitted = {
+      $transaction: async (...args: Parameters<typeof $transaction>) => {
+        await $transaction(...args);
+        throw new Error("current transaction is aborted");
+      },
+    };
+    expect(
+      await samplePendingAges(uncommitted as never, new Date()),
+    ).toStrictEqual(read);
   });
 
   it("starts no parked-capture read once the gauge statement spends the budget", async () => {

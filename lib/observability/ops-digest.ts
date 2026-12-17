@@ -353,20 +353,33 @@ const SCHEDULING_QUEUES: readonly (GaugeLine & {
   { key: "sessionOutcomes", label: "Ended sessions without an outcome" },
 ];
 
-/** The gauges of `queues` past their limit, from one sample. */
+/** The gauges of `queues` past their limit, from one sample, and the ones the sample did not read. */
 function agesSection(
   ages: PendingAges,
   queues: readonly GaugeLine[],
   allClear: string,
 ): SectionBody {
   const items: DigestItem[] = [];
+  const notRead: string[] = [];
   for (const { key, label } of queues) {
-    const ageMs = ages[key] * 1000;
+    const age = ages[key];
+    if (age === undefined) {
+      notRead.push(label);
+      continue;
+    }
+    const ageMs = age * 1000;
     const limit = PENDING_AGE_LIMITS_MS[key];
     if (ageMs === 0 || ageMs <= limit) continue;
     items.push({
       text: `${label}: oldest ${formatAge(ageMs)} past due (limit ${formatAge(limit)})`,
       isNew: ageMs - limit < DAY_MS,
+    });
+  }
+  // Unknown, so listed as an item: never counted as within limit.
+  if (notRead.length > 0) {
+    items.push({
+      text: `not read this run: ${notRead.join(", ")}`,
+      isNew: false,
     });
   }
   return { items, notes: items.length === 0 ? [allClear] : [] };

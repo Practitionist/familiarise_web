@@ -356,6 +356,28 @@ describe("daily ops digest", () => {
     );
   });
 
+  it("says which scheduling gauges were not read this run instead of printing them as within limit", async () => {
+    schedulingAgesFound.current = {
+      unpaidTrialHolds: 0,
+      checkoutHolds: 3 * 3600,
+    };
+    const result = await run();
+    const { text } = sentEmail();
+
+    expect(result.headline).toBe("1 new, 1 standing");
+    expect(result.unavailableSections).toEqual([]);
+    expect(text).toContain(
+      "Scheduling ages: Lapsed checkout and pay-link holds: oldest 3 h past due (limit 1 h)",
+    );
+    expect(text).toContain(
+      "Scheduling ages: not read this run: Unanswered reschedule proposals, Unanswered booking requests, Stream access revocations, Ended sessions without an outcome",
+    );
+    expect(text).not.toContain("Every scheduling sweep's oldest item");
+    expect(text).toContain(
+      "Queue ages: Every queue's oldest item is within limit.",
+    );
+  });
+
   it("counts this UTC month's sent bell recipients against the plan's runs, and warns from 80 percent", async () => {
     novuRunsThisMonth = 1_234;
     expect((await run()).headline).toBe("All clear");

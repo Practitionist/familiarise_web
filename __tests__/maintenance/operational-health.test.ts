@@ -314,6 +314,7 @@ describe("operational absence checks", () => {
       sampledAt: now.toISOString(),
       ages: { ...ages, parkedCaptures: 0, ...NO_SCHEDULING_AGES },
       overLimit: ["refundsOwed"],
+      notRead: [],
     });
   });
 
@@ -339,6 +340,38 @@ describe("operational absence checks", () => {
     expect(backlog.ages).toMatchObject(scheduling);
     // Two hours is past the one-hour limit of a 15-minute sweep, and at the limit of a half-hourly one.
     expect(backlog.overLimit).toEqual(["unpaidTrialHolds"]);
+  });
+
+  it("names a scheduling gauge that was not read as unknown: neither a zero nor over its limit", async () => {
+    groupBy.mockResolvedValue(groupRows());
+    schedulingAgesFound.current = { unpaidTrialHolds: 2 * 60 * 60 };
+    mockTransaction.mockImplementationOnce(async (...args: unknown[]) => {
+      const fn = args[0] as (tx: unknown) => Promise<unknown>;
+      return fn({
+        $queryRaw: async (sql: unknown) =>
+          Array.isArray(sql) ? [] : [SQL_GAUGES_IDLE],
+        payment: { findFirst: async () => null },
+      });
+    });
+    const response = await GET(request());
+    const { backlog } = await response.json();
+    schedulingAgesFound.current = NO_SCHEDULING_AGES;
+
+    expect(response.status).toBe(200);
+    expect(backlog.status).toBe("sampled");
+    expect(backlog.ages).toStrictEqual({
+      ...SQL_GAUGES_IDLE,
+      parkedCaptures: 0,
+      unpaidTrialHolds: 2 * 60 * 60,
+    });
+    expect(backlog.overLimit).toEqual(["unpaidTrialHolds"]);
+    expect(backlog.notRead).toEqual([
+      "rescheduleProposals",
+      "checkoutHolds",
+      "staleRequests",
+      "accessRevocations",
+      "sessionOutcomes",
+    ]);
   });
 
   it("uses the server environment when the public environment is absent", async () => {

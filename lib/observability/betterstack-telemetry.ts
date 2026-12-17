@@ -24,7 +24,7 @@ const id = z.string().regex(ENTITY_ID_PATTERN);
 const count = z.number().int().nonnegative();
 const targetNames = z.array(z.string().max(64)).max(100);
 
-/** The scheduling gauges: each one's oldest item is cleared by its own sweep's next run. */
+/** The scheduling gauges: each one's oldest item is cleared by its own sweep's next run. A sample carries only the ones it read. */
 const schedulingAgesSchema = z
   .object({
     unpaidTrialHolds: count,
@@ -37,7 +37,10 @@ const schedulingAgesSchema = z
   .strict();
 export type SchedulingAges = z.infer<typeof schedulingAgesSchema>;
 
-/** Seconds the oldest item in each queue has waited past its due point; 0 means none is waiting. */
+/**
+ * Seconds the oldest item in each queue has waited past its due point; 0 means
+ * none is waiting. A scheduling gauge the sample did not read is absent, never 0.
+ */
 export const pendingAgesSchema = z
   .object({
     refundsOwed: count,
@@ -48,7 +51,7 @@ export const pendingAgesSchema = z
     emailRetries: count,
     notificationRetries: count,
     parkedCaptures: count,
-    ...schedulingAgesSchema.shape,
+    ...schedulingAgesSchema.partial().shape,
   })
   .strict();
 export type PendingAges = z.infer<typeof pendingAgesSchema>;

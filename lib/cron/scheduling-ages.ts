@@ -159,31 +159,40 @@ const READS: readonly {
   },
 ];
 
+const GAUGES = [...new Set(READS.map((read) => read.gauge))];
+
 /**
- * The scheduling gauges: seconds the oldest row each sweep still owes is past
- * its due point, 0 when its cohort is empty. One statement per read, each
- * started only while `outOfTime` is false; null when any was not started, so a
- * partial sample never reads as zero.
+ * The scheduling gauges that were read: seconds the oldest row each sweep still
+ * owes is past its due point, 0 when its cohort is empty. One statement per
+ * read, each started only while `outOfTime` is false. A gauge whose reads did
+ * not all run is left out, never reported as 0, and the first read that throws
+ * ends the reads with one log line: it has aborted their transaction.
  */
 export async function readSchedulingAges(
   tx: Tx,
   now: Date,
   outOfTime: () => boolean,
-): Promise<SchedulingAges | null> {
-  const ages: SchedulingAges = {
-    unpaidTrialHolds: 0,
-    rescheduleProposals: 0,
-    checkoutHolds: 0,
-    staleRequests: 0,
-    accessRevocations: 0,
-    sessionOutcomes: 0,
-  };
-  for (const { gauge, oldestDue } of READS) {
-    if (outOfTime()) return null;
-    const due = await oldestDue(tx, now);
-    if (!due) continue;
-    const seconds = Math.round((now.getTime() - due.getTime()) / 1000);
-    ages[gauge] = Math.max(ages[gauge], seconds);
+): Promise<Partial<SchedulingAges>> {
+  const ages: Partial<SchedulingAges> = {};
+  for (const gauge of GAUGES) {
+    let seconds = 0;
+    for (const read of READS) {
+      if (read.gauge !== gauge) continue;
+      if (outOfTime()) return ages;
+      let due: Date | null;
+      try {
+        due = await read.oldestDue(tx, now);
+      } catch {
+        console.warn(
+          JSON.stringify({ event: "scheduling-ages-failed", gauge }),
+        );
+        return ages;
+      }
+      if (!due) continue;
+      const late = Math.round((now.getTime() - due.getTime()) / 1000);
+      seconds = Math.max(seconds, late);
+    }
+    ages[gauge] = seconds;
   }
   return ages;
 }

@@ -238,6 +238,27 @@ describe("ticker execution outcomes", () => {
       ).default(new Request("https://tick.test"))
     ).json();
     expect(unknown.oldestPendingAgeS).toBeUndefined();
+
+    // A sample whose scheduling reads did not run still carries its money gauges.
+    const {
+      unpaidTrialHolds: _read,
+      rescheduleProposals: _unread,
+      ...withoutTwo
+    } = ages;
+    const partial = await (
+      await ticker(
+        () =>
+          new Response(
+            JSON.stringify({
+              recorded: true,
+              pendingAges: withoutTwo,
+              sampledAt: "2026-10-22T06:00:03.000Z",
+            }),
+          ),
+      ).default(new Request("https://tick.test"))
+    ).json();
+    expect(partial.oldestPendingAgeS).toStrictEqual(withoutTwo);
+    expect(partial.pendingAgesSampledAt).toBe("2026-10-22T06:00:03.000Z");
   });
 
   it("sends its finish report before waiting on the background history, so a slow history read cannot lose the idle evidence", async () => {

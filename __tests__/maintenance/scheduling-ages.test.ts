@@ -31,7 +31,7 @@ interface Read {
   select?: Record<string, boolean>;
 }
 
-/** A client that records each read; `findFirst` answers the model's row in `rows`, every other read finds nothing. */
+/** A client that records each read; `findFirst` answers the model's row in `rows` (or throws its Error), every other read finds nothing. */
 function recordingDb(rows: Record<string, object> = {}) {
   const reads: Read[] = [];
   const model = (name: string) =>
@@ -42,6 +42,7 @@ function recordingDb(rows: Record<string, object> = {}) {
           (_target, method: string) =>
           async (args: Omit<Read, "model" | "method">) => {
             reads.push({ ...args, model: name, method });
+            if (rows[name] instanceof Error) throw rows[name];
             if (method === "findFirst") return rows[name] ?? null;
             return method === "count" ? 0 : [];
           },
@@ -197,19 +198,69 @@ describe("readSchedulingAges", () => {
 
     const ages = await readSchedulingAges(db, NOW, never);
 
-    expect(ages?.staleRequests).toBe(5 * HOUR);
+    expect(ages.staleRequests).toBe(5 * HOUR);
   });
 
-  it("starts no read once the budget is spent, and reports nothing rather than a partial sample", async () => {
+  it("keeps the gauges read before the budget ran out and leaves the rest out, never as zero", async () => {
     const { db, reads } = recordingDb();
 
-    expect(
-      await readSchedulingAges(db, NOW, () => reads.length >= 2),
-    ).toBeNull();
+    const ages = await readSchedulingAges(db, NOW, () => reads.length >= 2);
+
+    expect(ages).toStrictEqual({ unpaidTrialHolds: 0, rescheduleProposals: 0 });
     expect(reads.map((read) => read.model)).toEqual([
       "trial",
       "rescheduleRequest",
     ]);
+  });
+
+  it("reads nothing, and reports no gauge, when the budget is already spent", async () => {
+    const { db, reads } = recordingDb();
+
+    expect(await readSchedulingAges(db, NOW, () => true)).toStrictEqual({});
+    expect(reads).toEqual([]);
+  });
+
+  it("leaves staleRequests out when only one of its two reads ran", async () => {
+    const { db, reads } = recordingDb({
+      consultation: { requestedAt: secondsAgo(50 * HOUR) },
+    });
+
+    const ages = await readSchedulingAges(db, NOW, () => reads.length >= 4);
+
+    expect(Object.keys(ages)).toEqual([
+      "unpaidTrialHolds",
+      "rescheduleProposals",
+      "checkoutHolds",
+    ]);
+  });
+
+  it("stops at a read that throws, keeps what it had read, and logs one line", async () => {
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const { db, reads } = recordingDb({
+      trial: { paymentDueAt: secondsAgo(2 * HOUR), createdAt: secondsAgo(DAY) },
+      payment: new Error("canceling statement due to statement timeout"),
+    });
+
+    const ages = await readSchedulingAges(db, NOW, never);
+
+    expect(ages).toStrictEqual({
+      unpaidTrialHolds: 2 * HOUR,
+      rescheduleProposals: 0,
+    });
+    expect(reads.map((read) => read.model)).toEqual([
+      "trial",
+      "rescheduleRequest",
+      "payment",
+    ]);
+    expect(warn.mock.calls).toEqual([
+      [
+        JSON.stringify({
+          event: "scheduling-ages-failed",
+          gauge: "checkoutHolds",
+        }),
+      ],
+    ]);
+    warn.mockRestore();
   });
 });
 
