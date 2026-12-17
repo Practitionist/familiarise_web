@@ -18,7 +18,7 @@ import { deriveTransactionId } from "@/lib/novu/outbox";
 import { scopedHref } from "@/lib/novu/resolve-href";
 import { stageBell } from "@/lib/novu/stage-bell";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
-import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
+import { NOVU_WORKFLOWS, notificationScope } from "@/lib/novu/workflows";
 import { applyRateLimit, eventMutationLimiter } from "@/lib/rate-limit";
 
 const DETAIL_ROUTE = "appointments.detail";
@@ -138,6 +138,8 @@ export async function PATCH(
         if (res.count > 0 && consultantUserId) {
           const dedupeKey = `request-notes-updated:${appointmentId}:${bucket}`;
           const payload = {
+            ...notificationScope(appointment.organizationId),
+            requestId: consultation.id,
             consulteeName: consultation.requestedBy.user.name ?? "A consultee",
             planTitle: consultation.consultationPlan.title,
             appointmentType: "Consultation",
@@ -237,6 +239,8 @@ export async function PATCH(
         if (res.count > 0 && consultantUserId) {
           const dedupeKey = `request-notes-updated:${appointmentId}:${bucket}`;
           const payload = {
+            ...notificationScope(appointment.organizationId),
+            requestId: subscription.id,
             consulteeName: subscription.requestedBy.user.name ?? "A consultee",
             planTitle: subscription.mentorshipPlan.title,
             appointmentType: "Subscription",

@@ -671,6 +671,7 @@ async function remindPage(
       );
       const bellPayload = {
         ...notificationScope(item.organizationId),
+        appointmentId: item.appointmentId,
         appointmentType: item.appointmentType,
         consultantName: item.consultantName,
         consulteeName: item.consulteeName,

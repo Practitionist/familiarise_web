@@ -23,8 +23,7 @@ import type { StagedTrigger } from "@/lib/novu/outbox";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { stageAppointmentRescheduledEmail } from "@/lib/email/senders/booking";
 import { notificationScope } from "@/lib/novu/workflows";
-import { notificationHref } from "@/lib/novu/resolve-href";
-import { appointmentDashboardUrl } from "@/lib/appointments/calendar-links";
+import { appointmentItemHref, notificationHref } from "@/lib/novu/resolve-href";
 import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
 import { seatHoldingParticipant } from "@/utils/scheduling-engine/occupancyPolicy";
 import { MAX_CLASS_SESSIONS_PER_DAY } from "@/utils/scheduling-engine/sessionCaps";
@@ -291,7 +290,7 @@ export async function retimeClassSeries(args: {
     "appointments",
   );
   // The seat holders' notice links to the booking itself.
-  const bookingUrl = appointmentDashboardUrl(appointmentId);
+  const bookingUrl = appointmentItemHref(appointmentId);
   const moves = windows.map((w) => ({
     from: w.session.startsAt,
     to: w.startsAt,
@@ -382,6 +381,7 @@ export async function retimeClassSeries(args: {
               );
               const moved = {
                 ...notificationScope(hosted.appointment.organizationId),
+                appointmentId,
                 outcome: "MOVED" as const,
                 oldDateTime: firstOld.toISOString(),
                 newDateTime: firstNew.toISOString(),

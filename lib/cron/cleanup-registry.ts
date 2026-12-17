@@ -796,6 +796,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           sent: r.sent,
           retried: r.retried,
           deadLettered: r.deadLettered,
+          expired: r.expired,
           errors: r.errors.length,
         }),
         status: (r) => (r.errors.length > 0 ? 500 : 200),

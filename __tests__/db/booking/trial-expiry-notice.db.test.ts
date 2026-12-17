@@ -19,6 +19,9 @@ jest.mock("../../../lib/cron/with-cron-lock", () =>
 jest.mock("../../../lib/novu/stage-then-attempt", () =>
   jest.requireActual("./harness-edges").noFlushMock(),
 );
+jest.mock("../../../lib/email/render", () =>
+  jest.requireActual("./harness-edges").renderedEmailMock(),
+);
 
 /** Set by a case to fail one step: the email staging inside the cancel's transaction, or the tombstone after it. */
 const mockFails = { staging: false, tombstone: false };

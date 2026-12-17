@@ -96,23 +96,52 @@ describe("resolveGoHref", () => {
 
   it("auto resolves an appointment by the viewer's side of it", () => {
     const path = ["appointments", "a1"];
-    const side = (asConsultant: boolean, asConsultee: boolean) => ({
-      asConsultant,
-      asConsultee,
-      organizationId: "o1",
-    });
+    const side = (
+      asConsultant: boolean,
+      asConsultee: boolean,
+      organizationId: string | null = "o2",
+    ) => ({ asConsultant, asConsultee, organizationId });
     expect(resolveGoHref("auto", path, dual, side(false, true))).toBe(
       "/dashboard/consultee/ce-1/appointments/a1",
     );
     expect(resolveGoHref("auto", path, dual, side(true, false))).toBe(
       "/dashboard/consultant/cp-1/appointments/a1",
     );
+    expect(resolveGoHref("auto", path, dual, side(true, false, null))).toBe(
+      "/dashboard/consultant/cp-1/appointments/a1",
+    );
+  });
+
+  it("auto opens a booking of the viewer's organisation there, whichever side they are on", () => {
+    const side = (asConsultant: boolean, asConsultee: boolean) => ({
+      asConsultant,
+      asConsultee,
+      organizationId: "o1",
+    });
+    for (const sides of [
+      side(false, true),
+      side(true, false),
+      side(false, false),
+    ]) {
+      expect(resolveGoHref("auto", ["appointments", "a1"], dual, sides)).toBe(
+        "/dashboard/organization/o1/appointments/a1",
+      );
+    }
     expect(
       resolveGoHref(
         "auto",
-        path,
+        ["appointments", "a1", "recordings"],
         { role: "LEARNER", organizationIds: ["o1"] },
         side(false, false),
+      ),
+    ).toBe("/dashboard/organization/o1/appointments/a1/recordings");
+    // A page the organisation tree lacks opens the booking itself.
+    expect(
+      resolveGoHref(
+        "auto",
+        ["appointments", "a1", "rebook"],
+        dual,
+        side(false, true),
       ),
     ).toBe("/dashboard/organization/o1/appointments/a1");
   });
