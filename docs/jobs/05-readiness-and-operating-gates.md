@@ -85,7 +85,9 @@ their limit, or `status: "unknown"` when the sample fails. Six of them are the
 scheduling gauges: the oldest unpaid trial hold, unanswered reschedule proposal,
 lapsed checkout hold, unanswered request, Stream access revocation and ended
 session without an outcome that a sweep still owes, so a sweep that has fallen
-behind or is not running shows here and on the daily digest. Backlog does not change
+behind or is not running shows here and on the daily digest. They are best
+effort: one the sample did not read is named in `backlog.notRead` and is
+unknown, neither healthy nor over its limit. Backlog does not change
 the probe's status; it pages through the Better Stack gauge alerts on the tick
 summary, which now marks a missing sample `pendingAgesUnknown`. Every budget is derived from the job's schedule
 (`lib/cron/operational-health.ts`): export processing has 50 minutes for its
