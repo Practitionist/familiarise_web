@@ -240,12 +240,21 @@ it("starts no session once the start deadline has passed", async () => {
     clock += SWEEP_START_DEADLINE_MS;
   });
 
+  const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+
   const result = await sendAppointmentReminders({ pageSize: 25, startedAt });
   now.mockRestore();
   slotFindMany.mockImplementation(original);
+  const unfinished = warn.mock.calls
+    .map(([line]) => String(line))
+    .filter((line) => line.includes("appointment_reminders_window_unfinished"));
+  warn.mockRestore();
 
   expect(bell).toHaveBeenCalledTimes(1);
   expect(result.reminders1h).toBe(1);
+  // The 1h window is the one left unfinished, and it says so once.
+  expect(unfinished).toHaveLength(1);
+  expect(unfinished[0]).toContain('"window":"1h"');
 });
 
 it("refuses overlapping runs without a database lease and retries after recovery", async () => {

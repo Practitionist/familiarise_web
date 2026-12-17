@@ -270,6 +270,14 @@ describe("lapsed pay-links", () => {
     });
   });
 
+  it("reads nothing when its share of the bite is zero", async () => {
+    const result = await cleanupExpiredApprovalPendingPayments({ limit: 0 });
+
+    expect(result).toMatchObject({ success: true, totalProcessed: 0 });
+    expect(db.consultation.findMany).not.toHaveBeenCalled();
+    expect(db.mentorship.findMany).not.toHaveBeenCalled();
+  });
+
   it("never retries a failed unit in the same run", async () => {
     db.consultation.findMany.mockImplementation(
       servesCohort(range(3).map(lapsedLink)),

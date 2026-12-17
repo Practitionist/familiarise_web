@@ -200,8 +200,8 @@ async function expireOneTrial(trial: LapsedTrial, now: Date): Promise<boolean> {
         },
         reason: "Trial pay-link lapsed without payment",
       });
-      // The learner's notice commits with the cancel: a trial that has left
-      // the cohort always has its bell and email rows staged.
+      // The learner's notice commits with the cancel: the bell always, and the
+      // email unless it cannot be rendered, which never keeps the hold alive.
       const bells = await notifyTrialCancelled(
         [learnerUserId],
         cancelBellInput,

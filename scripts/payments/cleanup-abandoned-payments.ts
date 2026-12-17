@@ -983,7 +983,7 @@ async function cleanupAbandonedPaymentsUnlocked(
   try {
     const liveSkips: string[] = [];
     const seen: string[] = [];
-    while (!pastDeadline()) {
+    while (opts.limit !== 0 && !pastDeadline()) {
       const bite = await findAbandonedAppointments(opts.limit, seen);
       console.log(`📊 Found ${bite.length} abandoned appointments to clean up`);
 
@@ -1113,7 +1113,8 @@ async function cleanupExpiredApprovalPendingPaymentsUnlocked(
       opts.limit === undefined ? undefined : Math.ceil(opts.limit / 2);
     const seenConsultations: string[] = [];
     const seenSubscriptions: string[] = [];
-    while (!pastDeadline()) {
+    // A zero share of the bite reads nothing; an empty page could never end the loop.
+    while (perKind !== 0 && !pastDeadline()) {
       const lapsedWhere = lapsedApprovalRequestWhere(new Date());
       const [expiredConsultations, expiredSubscriptions] = await Promise.all([
         prisma.consultation.findMany({
