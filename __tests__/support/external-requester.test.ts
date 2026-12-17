@@ -63,6 +63,35 @@ it("stages the intake receipt under its own capped type", async () => {
   );
 });
 
+it("acknowledges the grievance at intake with the reference, the timelines and the confirm link, and no complaint text", async () => {
+  await stageExternalIntakeReceiptTx(prisma as never, {
+    caseId: "case-1",
+    reference: "FAM-000123",
+    to: "outside@example.com",
+  });
+  expect(stageMock).toHaveBeenCalledTimes(1);
+  const [message, , options] = stageMock.mock.calls[0];
+  expect(message.to).toBe("outside@example.com");
+  expect(options).toEqual(
+    expect.objectContaining({ entityRef: "case-created:case-1" }),
+  );
+  for (const part of [
+    "Reference: FAM-000123",
+    "recorded",
+    "acknowledg",
+    "within 24 hours",
+    "within 7 days",
+    "48 hours",
+    "one month",
+    "/api/support/external-verify?case=case-1",
+  ])
+    expect(message.text).toContain(part);
+  for (const typed of ["Submitted via public form", "Asha", "My refund"]) {
+    expect(message.text).not.toContain(typed);
+    expect(message.html).not.toContain(typed);
+  }
+});
+
 describe("external email verification token", () => {
   const now = Date.UTC(2026, 9, 21);
   const token = externalEmailToken("case-1", "Outside@Example.com", now);

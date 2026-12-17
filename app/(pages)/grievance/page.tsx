@@ -8,7 +8,9 @@ import {
   ANTI_SCAM_NOTICE,
   GRIEVANCE_OFFICER,
   POLICY_DATES,
+  contactNumberRows,
   getMailtoLink,
+  getTelLink,
 } from "../constants";
 import { DEADLINE_HOURS } from "@/lib/support/deadline-policy";
 
@@ -32,8 +34,8 @@ export default function GrievanceRedressalPage() {
           <p className="text-muted-foreground max-w-3xl mx-auto">
             Published in accordance with the Information Technology
             (Intermediary Guidelines and Digital Media Ethics Code) Rules, 2021,
-            the Consumer Protection (E-Commerce) Rules, 2020, and the Digital
-            Personal Data Protection Act, 2023.
+            the Consumer Protection (E-Commerce) Rules, 2020 as amended in 2026,
+            and the Digital Personal Data Protection Act, 2023.
           </p>
         </div>
 
@@ -54,9 +56,12 @@ export default function GrievanceRedressalPage() {
                     <strong>Officer:</strong> {GRIEVANCE_OFFICER.name}
                   </p>
                 ) : null}
-                <p>
-                  <strong>Designation:</strong> {GRIEVANCE_OFFICER.designation}
-                </p>
+                {GRIEVANCE_OFFICER.designation ? (
+                  <p>
+                    <strong>Designation:</strong>{" "}
+                    {GRIEVANCE_OFFICER.designation}
+                  </p>
+                ) : null}
                 <p>
                   <strong>Company:</strong> {COMPANY_INFO.name} (CIN{" "}
                   {COMPANY_INFO.cin})
@@ -74,11 +79,17 @@ export default function GrievanceRedressalPage() {
                     {GRIEVANCE_OFFICER.email}
                   </a>
                 </p>
-                {GRIEVANCE_OFFICER.phone ? (
-                  <p>
-                    <strong>Phone:</strong> {GRIEVANCE_OFFICER.phone}
+                {contactNumberRows(GRIEVANCE_OFFICER).map((row) => (
+                  <p key={row.label}>
+                    <strong>{row.label}:</strong>{" "}
+                    <a
+                      href={getTelLink(row.value)}
+                      className="font-medium underline underline-offset-4"
+                    >
+                      {row.value}
+                    </a>
                   </p>
-                ) : null}
+                ))}
                 <p>
                   <strong>Jurisdiction:</strong> {COMPANY_INFO.jurisdiction}
                 </p>
@@ -118,6 +129,16 @@ export default function GrievanceRedressalPage() {
                 {" reports)"} so you can monitor progress end to end.
               </p>
               <ul>
+                <li>
+                  <strong>
+                    Consumer Protection (E-Commerce) (Amendment) Rules, 2026
+                    (from 1 January 2027):
+                  </strong>{" "}
+                  We acknowledge your complaint within 48 hours and give you a
+                  copy of it as we recorded it, together with its reference
+                  number. We resolve it within one month. Our own clocks above
+                  are shorter.
+                </li>
                 <li>
                   <strong>
                     Information Technology (Intermediary Guidelines) Rules, 2021

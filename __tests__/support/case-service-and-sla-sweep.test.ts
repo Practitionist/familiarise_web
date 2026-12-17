@@ -54,8 +54,10 @@ import {
   readSupportCaseForViewer,
   submitSupportCaseCsat,
   supportMonthlyComplianceReport,
+  stageComplaintReceiptEmailsTx,
   stageSupportCaseIntakeTx,
 } from "../../lib/support/case-service";
+import { getAppUrl } from "../../lib/url";
 import { supportDeadline } from "../../lib/support/deadline-policy";
 import { slaStateOf } from "../../lib/support/sla";
 import { stageBell } from "../../lib/novu/stage-bell";
@@ -718,31 +720,136 @@ it("uses the canonical absolute case link in intake emails", async () => {
   expect(email.text.split("\n").at(-1)).toBe(supportRequestHref("c_case"));
 });
 
-it("keeps an organization case's intake email to the reference only", async () => {
+const intakeCase = (overrides: Record<string, unknown> = {}) => ({
+  id: "case",
+  referenceNumber: "FAM-2026-000003",
+  title: "Refund",
+  description: "The session never started",
+  activeChannel: "HUMAN" as const,
+  submitterUserId: "customer",
+  organizationId: null,
+  ownershipScope: "PERSONAL" as const,
+  externalRequesterEmail: null,
+  appointmentId: null,
+  category: "GENERAL" as const,
+  issueType: null,
+  ...overrides,
+});
+const receiptUrl = (caseId: string) =>
+  `${getAppUrl()}/api/support/cases/${caseId}/receipt`;
+const receiptRecipientIds = () =>
+  (prisma.user.findMany as jest.Mock).mock.calls
+    .map(([args]) => args.where?.id?.in)
+    .filter((ids): ids is string[] => Array.isArray(ids))
+    .flat();
+
+it("keeps an organization case's intake email to the reference and a link to the recorded copy", async () => {
   (prisma.user.findMany as jest.Mock).mockResolvedValue([
     { id: "member", email: "member@example.com" },
+  ]);
+  (prisma.orgMembership.findMany as jest.Mock).mockResolvedValue([
+    { userId: "member", role: "BILLING_ADMIN" },
   ]);
   await prisma.$transaction((tx) =>
     stageSupportCaseIntakeTx(
       tx,
-      {
-        id: "case",
+      intakeCase({
         referenceNumber: "FAM-2026-000002",
         title: "Billing",
         description: "Our invoice total is wrong",
-        activeChannel: "HUMAN",
         submitterUserId: "member",
         organizationId: "org-1",
         ownershipScope: "ORG_BILLING",
-        externalRequesterEmail: null,
-        appointmentId: null,
-        category: "GENERAL",
-        issueType: null,
-      },
+      }),
       "USER",
     ),
   );
   const [email] = (stageEmail as jest.Mock).mock.calls[0];
   expect(email.text).not.toContain("Our invoice total is wrong");
   expect(email.text).toContain("An organization support case was received.");
+  expect(email.text).toContain(receiptUrl("case"));
+});
+
+it("emails a personal complainant the reference, the recorded text and a link to the recorded copy", async () => {
+  (prisma.user.findMany as jest.Mock).mockResolvedValue([
+    { id: "customer", email: "customer@example.com" },
+  ]);
+  await prisma.$transaction((tx) =>
+    stageSupportCaseIntakeTx(tx, intakeCase(), "USER"),
+  );
+  const [email, type, opts] = (stageEmail as jest.Mock).mock.calls[0];
+  expect(type).toBe("SUPPORT_TICKET_RECEIVED");
+  expect(opts.entityRef).toBe("case-created:case");
+  expect(email.to).toBe("customer@example.com");
+  expect(email.text).toContain("Reference: FAM-2026-000003");
+  expect(email.text).toContain("copy of your complaint as we recorded it");
+  expect(email.text).toContain("The session never started");
+  expect(email.text).toContain(receiptUrl("case"));
+});
+
+it("sends the complaint copy to the filer only, not to a presenter or to an organization admin", async () => {
+  mockPresenter();
+  (prisma.orgMembership.findMany as jest.Mock).mockResolvedValue([
+    { userId: "org-admin", role: "OWNER" },
+  ]);
+  (prisma.user.findMany as jest.Mock).mockResolvedValue([
+    { id: "member", email: "member@example.com" },
+  ]);
+  await prisma.$transaction((tx) =>
+    stageSupportCaseIntakeTx(
+      tx,
+      intakeCase({
+        submitterUserId: "member",
+        organizationId: "org-1",
+        appointmentId: "appt-1",
+      }),
+      "USER",
+    ),
+  );
+  expect(receiptRecipientIds()).toEqual(["member"]);
+  expect(prisma.orgMembership.findMany).not.toHaveBeenCalled();
+  expect(
+    (stageEmail as jest.Mock).mock.calls.map((call) => call[0].to),
+  ).toEqual(["member@example.com"]);
+});
+
+it("gives a staff-opened case the case link without a complaint copy", async () => {
+  (prisma.user.findMany as jest.Mock).mockResolvedValue([
+    { id: "customer", email: "customer@example.com" },
+  ]);
+  await prisma.$transaction((tx) =>
+    stageSupportCaseIntakeTx(tx, intakeCase(), "AGENT"),
+  );
+  const [email] = (stageEmail as jest.Mock).mock.calls[0];
+  expect(email.text).not.toContain("copy of your complaint");
+  expect(email.text).not.toContain("/receipt");
+});
+
+it("stages an appeal's receipt for the appellant only, with the recorded text and copy link", async () => {
+  (prisma.user.findMany as jest.Mock).mockResolvedValue([
+    { id: "appellant", email: "appellant@example.com" },
+  ]);
+  await prisma.$transaction((tx) =>
+    stageComplaintReceiptEmailsTx(
+      tx,
+      intakeCase({
+        id: "appeal",
+        description: "The decision ignored my proof",
+      }),
+      ["appellant"],
+      "USER",
+    ),
+  );
+  expect(receiptRecipientIds()).toEqual(["appellant"]);
+  const [email] = (stageEmail as jest.Mock).mock.calls[0];
+  expect(email.text).toContain("The decision ignored my proof");
+  expect(email.text).toContain(receiptUrl("appeal"));
+});
+
+it("stages no receipt when nobody may correspond on the case", async () => {
+  await prisma.$transaction((tx) =>
+    stageComplaintReceiptEmailsTx(tx, intakeCase(), [], "USER"),
+  );
+  expect(prisma.user.findMany).not.toHaveBeenCalled();
+  expect(stageEmail).not.toHaveBeenCalled();
 });
