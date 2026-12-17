@@ -4,6 +4,10 @@
  * own switches. The bell override for the host side is unchanged.
  */
 import "./harness-cancel-route";
+// The database tier cannot render React email; a stub body lets a switchable copy stage a row.
+jest.mock("../../../lib/email/render", () => ({
+  renderEmail: async () => ({ html: "<p>notice</p>", text: "notice" }),
+}));
 import prisma from "../../../lib/prisma";
 import { seedConsultee, seedHost } from "./harness";
 import {
