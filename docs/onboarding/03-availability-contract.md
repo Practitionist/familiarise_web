@@ -3,37 +3,37 @@ title: Availability contract
 band: onboarding
 audience: sde1
 status: live
-last-reviewed: 2026-09-18
+last-reviewed: 2026-12-17
 ---
 
 # Availability contract
 
-A consultant publishes the hours they offer either as a weekly pattern (`ScheduleType.WEEKLY`, rows in `AvailabilityWindowWeekly`) or as concrete dates (`ScheduleType.CUSTOM`, rows in `AvailabilityWindowCustom`). The two are exclusive: the booking engine reads only the arm the profile's `scheduleType` names, so the dormant arm must hold nothing. Until 2026-09-18 three independent copies of "validate and replace" existed — the onboarding sync, the per-row routes and the settings PUT — and they had drifted: only onboarding enforced the window-length bound, nothing on the server refused an empty set, and the settings PUT flipped the schedule type in a separate write from the rows it replaced. This document is the single rule set they now share, and where each rule is enforced.
+A consultant publishes the hours they offer either as a weekly pattern (`ScheduleType.WEEKLY`, rows in `AvailabilityWindowWeekly`) or as concrete dates (`ScheduleType.CUSTOM`, rows in `AvailabilityWindowCustom`). The two are exclusive: the booking engine reads only the arm the profile's `scheduleType` names, so the dormant arm must hold nothing. Hours are written by three doors: the Availability page's save (the settings PUT), the onboarding sync and the weekly zone conversion. No route writes one row at a time; the routes under `app/api/scheduling/availability/{weekly,custom}` only read. This document is the single rule set the writers share, and where each rule is enforced.
 
 ## The rules
 
-Every write path validates through `lib/scheduling/availability-contract.ts` before it touches the database. The table below lists each rule with the refusal code a route answers with; all of them are the caller's fault and answer 400.
+Every path that writes a schedule validates through `lib/scheduling/availability-contract.ts` before it touches the database. The table below lists each rule with the refusal code a route answers with; all of them are the caller's fault and answer 400.
 
-| Code       | Rule                                                                                                                                                                                   | Applies to                                                                                               |
-| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `EMPTY`    | The chosen schedule type must carry at least one window. A consultant with a type and no rows is unbookable and no guard would notice.                                                 | Whole-set writes (onboarding, settings PUT). Per-row routes validate one row, so they pass `allowEmpty`. |
-| `RANGE`    | Weekly minutes are whole numbers from 0 to 1439; custom instants must parse.                                                                                                           | Both                                                                                                     |
-| `ORDER`    | A same-day weekly window starts before it ends; an overnight one ends on the next weekday and crosses midnight (`validateWeeklySlotTimeOrder`). A custom window starts before it ends. | Both                                                                                                     |
-| `DURATION` | A window lasts between 30 minutes and 12 hours, measured across midnight for overnight rows.                                                                                           | Both                                                                                                     |
-| `OVERLAP`  | No two windows in the submitted set overlap; back-to-back is allowed and folded into one row on save (#1320).                                                                          | Whole-set writes. Per-row routes check overlap against the stored rows inside their transaction instead. |
-| `PAST`     | A custom window that has already ended is refused; one still in progress is kept so a mid-window edit does not erase today.                                                            | Custom only                                                                                              |
+| Code       | Rule                                                                                                                                                                                   | Applies to  |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| `EMPTY`    | The chosen schedule type must carry at least one window. A consultant with a type and no rows is unbookable and no guard would notice.                                                 | Both        |
+| `RANGE`    | Weekly minutes are whole numbers from 0 to 1439; custom instants must parse.                                                                                                           | Both        |
+| `ORDER`    | A same-day weekly window starts before it ends; an overnight one ends on the next weekday and crosses midnight (`validateWeeklySlotTimeOrder`). A custom window starts before it ends. | Both        |
+| `DURATION` | A window lasts between 30 minutes and 12 hours, measured across midnight for overnight rows.                                                                                           | Both        |
+| `OVERLAP`  | No two windows in the submitted set overlap; back-to-back is allowed and folded into one row on save (#1320).                                                                          | Both        |
+| `PAST`     | A custom window that has already ended is refused; one still in progress is kept so a mid-window edit does not erase today.                                                            | Custom only |
 
-The wizard enforces the same bounds on the client (`utils/scheduling-engine/interval-validation.ts`) plus 15-minute increments for the pickers; the increments are a UI nicety, not a contract rule, so a per-row API caller may submit any whole minute.
+The wizard enforces the same bounds on the client (`utils/scheduling-engine/interval-validation.ts`) plus 15-minute increments for the pickers; the increments are a UI nicety, not a contract rule.
 
 ## Where each write path enforces it
 
-The table below names every path that writes availability and what it does after validating.
+The table below names every path that writes availability and what it does after validating. A write verb sent to one of the read routes gets the framework's 405; a new kind of edit goes through the settings PUT, which carries the digest described below.
 
-| Path                                                                                                                                                   | Validation                                                                                                         | Write                                                                                                                                                                          | Settlement                                                                          |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
-| Onboarding sync (`utils/onboarding-server.ts::syncAvailabilitySlots`) and its wire schema (`utils/onboarding.ts::ConsultantProfileCreateObjectSchema`) | `assertWeeklyWindows` / `assertCustomWindows`; the Zod schema refuses the empty set before the transaction starts. | Deletes both tables, creates the chosen arm inside the onboarding transaction.                                                                                                 | `recomputeProfileCompletion` inside the same transaction.                           |
-| Settings PUT (`app/api/user/consultants/[id]/route.ts`), only when the body carries `availability`                                                     | `validateWeeklyWindows` / `validateCustomWindows` on the submitted set, answered as `{ error, code, index }`.      | One Serializable transaction: schedule-type guard re-read through `tx`, CAS flip of `scheduleType`, the availability digest re-checked, profile scalars, both tables replaced. | `settleAvailabilityWrite(tx, id)` — the shrink notice and the completion recompute. |
-| Per-row routes (`app/api/scheduling/availability/{weekly,custom}` and `[id]`)                                                                          | `validateWeeklyWindow` / `validateCustomWindow` on the one row, after the route's own field checks.                | The existing Serializable transaction with the overlap read and the coalesce (#1320).                                                                                          | `settleAvailabilityWrite` inside the transaction (delete runs it after the delete). |
+| Path                                                                                                                                                   | Validation                                                                                                               | Write                                                                                                                                                                              | Settlement                                                                          |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| Onboarding sync (`utils/onboarding-server.ts::syncAvailabilitySlots`) and its wire schema (`utils/onboarding.ts::ConsultantProfileCreateObjectSchema`) | `assertWeeklyWindows` / `assertCustomWindows`; the Zod schema refuses the empty set before the transaction starts.       | Deletes both tables, creates the chosen arm inside the onboarding transaction.                                                                                                     | `recomputeProfileCompletion` inside the same transaction.                           |
+| Settings PUT (`app/api/user/consultants/[id]/route.ts`), only when the body carries `availability`                                                     | `validateWeeklyWindows` / `validateCustomWindows` on the submitted set, answered as `{ error, code, index }`.            | One Serializable transaction: schedule-type guard re-read through `tx`, CAS flip of `scheduleType`, the availability digest re-checked, profile scalars, both tables replaced.     | `settleAvailabilityWrite(tx, id)` — the shrink notice and the completion recompute. |
+| Weekly zone conversion (`app/api/scheduling/availability/weekly/zone/route.ts`)                                                                        | `weeklyZoneRefusal` on the target zone, which must equal the saved profile zone (409 `ZONE_NOT_PROFILE_ZONE` otherwise). | One Serializable transaction: the profile zone re-read through `tx`, then each weekly row's `timezone` and UTC columns rewritten in place. Local clock times and row ids are kept. | `settleAvailabilityWrite(tx, id)`.                                                  |
 
 ## Switching schedule type
 
@@ -47,7 +47,7 @@ The Availability page sends its hours inside `availability` with a digest: a SHA
 
 Example: an expert has Tuesday 10:00–12:00 and 18:00–20:00 and removes the evening in one tab. A second tab, opened before that, saves with an unrelated edit. Without the digest it would put 18:00–20:00 back, a learner could book Tuesday 18:00 for ₹1,500, and the expert's cancellation would cost a full refund and a strike. With it the second save is refused and only 10:00–12:00 stays published.
 
-Because the digest is computed from the stored rows rather than kept as a counter, every writer changes it without knowing about it: the per-row routes, the zone conversion and the onboarding sync. Inside the write transaction the schedule-type compare-and-set still answers first, with its own code.
+Because the digest is computed from the stored rows rather than kept as a counter, every writer changes it without knowing about it: the zone conversion and the onboarding sync as much as the save itself. Inside the write transaction the schedule-type compare-and-set still answers first, with its own code.
 
 ## Shrinking availability within a type
 
@@ -60,3 +60,7 @@ Narrowing or deleting a window that a future SCHEDULED occurrence sits inside is
 ## Tests
 
 `__tests__/scheduling/availability-contract.test.ts` pins every refusal code and both boundaries; `__tests__/scheduling/active-appointments-guard.test.ts` pins the trial and reschedule buckets of the switch guard; `__tests__/profiles/profile-completion.test.ts` pins the weights.
+
+## Deprecated & Superseded Approaches
+
+- **Per-row write routes.** `POST`, `PUT`, `PATCH` and `DELETE` under `app/api/scheduling/availability/{weekly,custom}` wrote one row with no stale-copy digest, schedule-type compare-and-set, empty-set refusal or booking preview, and no screen called them. Deleted, with the custom list `GET` and the `allowEmpty` option nothing passed.
