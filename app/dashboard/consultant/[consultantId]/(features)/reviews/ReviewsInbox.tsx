@@ -41,6 +41,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useExpertShareHref } from "@/hooks/useExpertShareHref";
 import { useListParams } from "@/hooks/useListParams";
 import type { OwnReviewRow, OwnReviewsPage } from "@/lib/reviews-inbox";
+import { REVIEW_ENGAGEMENT_LABEL } from "@/lib/reviews-engagement";
 import { requireJsonResponse } from "@/lib/fetch-helpers";
 import { REVIEW_REPORT_REASONS } from "@/lib/labels/report-reasons";
 import { cn } from "@/utils/tailwind";
@@ -369,6 +370,13 @@ function ReviewCard({
         {review.track && (
           <StatusBadge
             label={review.track === "GROUP" ? "Group session" : "1:1"}
+            tone="neutral"
+            size="sm"
+          />
+        )}
+        {review.engagement && (
+          <StatusBadge
+            label={REVIEW_ENGAGEMENT_LABEL[review.engagement]}
             tone="neutral"
             size="sm"
           />
