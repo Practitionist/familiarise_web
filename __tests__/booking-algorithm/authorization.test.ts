@@ -58,6 +58,7 @@ jest.mock("../../lib/prisma", () => ({
 }));
 
 jest.mock("../../lib/payments/operations/event-refunds", () => ({
+  classSeriesLedgers: jest.fn().mockResolvedValue(new Map()),
   stampWholeEventRefundsOwed: jest.fn().mockResolvedValue(new Map()),
   refundWholeEventPayments: jest.fn().mockResolvedValue({
     refundsIssued: 0,
@@ -1069,6 +1070,53 @@ describe("Cancel Route — Authorization", () => {
 
     expect(res.status).toBe(200);
   });
+
+  describe.each(["webinar", "class"] as const)(
+    "the named expert of an organisation's %s",
+    (kind) => {
+      const plan = { expertProfileId: "cp-001", organizationId: "org-1" };
+      const organisationEvent = () =>
+        kind === "webinar"
+          ? {
+              ...makeWebinarAppointment(),
+              webinar: { id: "web-1", status: "SCHEDULED", webinarPlan: plan },
+            }
+          : {
+              ...makeClassAppointment(),
+              class: { id: "cls-1", status: "SCHEDULED", classPlan: plan },
+            };
+      const cancelAs = async (activeExpertMemberships: number) => {
+        (getSession as jest.Mock).mockResolvedValue(consultantSession());
+        (prisma.appointment.findUnique as jest.Mock).mockResolvedValue(
+          organisationEvent(),
+        );
+        (prisma.orgMembership.findUnique as jest.Mock).mockResolvedValue(null);
+        (prisma.orgMembership.count as jest.Mock).mockResolvedValue(
+          activeExpertMemberships,
+        );
+        return cancelHandler(makeCancelRequest("apt-1"), makeParams("apt-1"));
+      };
+
+      it("should return 403 once they are no longer its active expert", async () => {
+        const res = await cancelAs(0);
+
+        expect(res.status).toBe(403);
+        const body = await res.json();
+        expect(body.code).toBe("FORBIDDEN");
+        expect(body.error).toContain("not authorized");
+        expect(prisma.$transaction).not.toHaveBeenCalled();
+      });
+
+      it("should allow the cancel while they are its active expert", async () => {
+        const mockTx = makeMockTx();
+        (prisma.$transaction as jest.Mock).mockImplementation(
+          async (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
+        );
+
+        expect((await cancelAs(1)).status).toBe(200);
+      });
+    },
+  );
 
   it("should allow consultee to cancel own consultation", async () => {
     (getSession as jest.Mock).mockResolvedValue(consulteeSession());

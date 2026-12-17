@@ -4,7 +4,8 @@
 
 // Invariant: the expert named on an organisation's webinar or class plan hosts
 // it only while an active expert of that organisation. An operator of the host
-// organisation and an independent expert on their own plan still host.
+// organisation and an independent expert on their own plan still host, and
+// anyone still quotes leaving their own seat.
 
 type PlanOwner = { expertProfileId: string; organizationId: string | null };
 const ORG_PLAN: PlanOwner = {
@@ -25,7 +26,19 @@ const hosted = jest.fn(async (..._args: unknown[]) => ({ done: true }));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    appointment: { findUnique: async () => ({ webinarId: "web-1" }) },
+    appointment: {
+      findUnique: async () => ({
+        id: "apt-1",
+        organizationId: plan.organizationId,
+        webinarId: "web-1",
+        consultation: null,
+        mentorship: null,
+        webinar: {
+          webinarPlan: { ...plan, expertProfile: { user: { id: "u-expert" } } },
+        },
+        class: null,
+      }),
+    },
     webinar: { findUnique: async () => ({ webinarPlan: plan }) },
     class: { findUnique: async () => ({ classPlan: plan }) },
     orgMembership: {
@@ -49,6 +62,16 @@ jest.mock("../../lib/time/viewer-zone-server", () => ({
 jest.mock("../../lib/booking/event-retime", () => ({
   retimeWebinar: (...a: unknown[]) => hosted(...a),
 }));
+jest.mock("../../lib/booking/cancellation-scope", () => ({
+  readCancelWindowState: async () => "BEFORE",
+}));
+jest.mock("../../lib/payments/operations/event-refunds", () => ({
+  quoteWholeEventRefunds: (...a: unknown[]) => hosted(...a),
+}));
+const seatQuote = jest.fn(async (..._args: unknown[]) => ({ seat: true }));
+jest.mock("../../lib/booking/seat-leave", () => ({
+  quoteSeatLeave: (...a: unknown[]) => seatQuote(...a),
+}));
 jest.mock("../../lib/booking/class-retime", () => ({
   retimeClassSeries: (...a: unknown[]) => hosted(...a),
 }));
@@ -67,6 +90,7 @@ import { POST as retimeWebinar } from "@/app/api/appointments/[appointmentId]/re
 import { POST as retimeSeries } from "@/app/api/appointments/[appointmentId]/retime-series/route";
 import { POST as cancelSession } from "@/app/api/appointments/[appointmentId]/occurrences/[occurrenceId]/cancel/route";
 import { POST as makeUp } from "@/app/api/appointments/[appointmentId]/occurrences/[occurrenceId]/make-up/route";
+import { GET as cancelPreview } from "@/app/api/appointments/[appointmentId]/cancel/preview/route";
 
 const START = "2027-01-12T10:00:00.000Z";
 const context = {
@@ -161,5 +185,57 @@ describe.each(DOORS)("$door", ({ call, refusal }) => {
     expect(hosted).toHaveBeenCalledTimes(1);
     expect(activeExpertCount).not.toHaveBeenCalled();
     expect(membershipOf).not.toHaveBeenCalled();
+  });
+});
+
+describe("whole-event cancel quote", () => {
+  const preview = (query = "") =>
+    cancelPreview(
+      new Request(
+        `http://localhost/api/appointments/apt-1/cancel/preview${query}`,
+      ),
+      context,
+    );
+
+  it("refuses the named expert whose organisation membership is no longer active", async () => {
+    membershipOf.mockResolvedValue({
+      status: "SUSPENDED",
+      role: "MEMBER",
+      persona: "EXPERT",
+      organization: { status: "ACTIVE" },
+    });
+
+    const res = await preview();
+
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe("FORBIDDEN");
+    expect(hosted).not.toHaveBeenCalled();
+  });
+
+  it("quotes the event for the named expert while an active expert of the organisation", async () => {
+    activeExpertCount.mockResolvedValue(1);
+
+    expect((await preview()).status).toBe(200);
+    expect(hosted).toHaveBeenCalledTimes(1);
+    expect(activeExpertCount).toHaveBeenCalledTimes(1);
+  });
+
+  it("quotes the event for an independent expert on their own plan without a membership read", async () => {
+    plan = OWN_PLAN;
+
+    expect((await preview()).status).toBe(200);
+    expect(activeExpertCount).not.toHaveBeenCalled();
+    expect(membershipOf).not.toHaveBeenCalled();
+  });
+
+  it("still quotes a former expert's own seat, which the host check never reads", async () => {
+    const res = await preview("?scope=seat");
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ seat: true });
+    expect(seatQuote).toHaveBeenCalledWith("webinar", "web-1", "u-expert", {
+      exit: false,
+    });
+    expect(activeExpertCount).not.toHaveBeenCalled();
   });
 });
