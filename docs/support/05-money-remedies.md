@@ -109,7 +109,7 @@ sequenceDiagram
 
 ## Staff caps across every refund door
 
-The caps are defined once in `lib/support/staff-refund-limits.ts` (`STAFF_REFUND_PER_PAYMENT_PAISE = 500_000`, `STAFF_REFUND_ROLLING_PAISE = 5_000_000`), a client-safe module so the dialogs can quote them, and enforced in `lib/support/money-policy.ts`.
+The caps are defined once in `lib/support/staff-refund-limits.ts` (`STAFF_REFUND_PER_PAYMENT_PAISE = 500_000`, `STAFF_REFUND_ROLLING_PAISE = 3_000_000`), a client-safe module so the dialogs can quote them, and enforced in `lib/support/money-policy.ts`.
 
 - **Per payment.** `assertBoundedRefund()` refuses a STAFF refund when `priorPaise + newPaise` exceeds ₹5,000. `priorPaise` comes from `committedSupportPaiseByPayment()`: every live (PENDING or SUCCEEDED) refund on the payment that no remedy owns, plus every approved, unvoided remedy. A remedy's own refund is counted once, as the remedy. The new amount is the remedy's value: its cash amount, or, on a credit-funded payment, the referral credit it restores (`remedyValuePaise` in `lib/support/case-actions.ts`, using `creditStillUsedPaise`). A credit-funded payment carries no card money, so counting its cash amount would let staff restore credit without limit.
 - **Rolling 24 hours.** The same check sums `after.movedPaise` across the staff member's ops-log rows for `support.refund.review` and `appointment.cancel.platform` (`BOUNDED_REFUND_ACTIONS`).
@@ -123,7 +123,7 @@ The refund review dialog tells a STAFF reviewer what they can still refund: `sta
 
 Priya Anderson's consultation payment is ₹1,180 (118,000 paise). Earlier a platform cancel by an admin refunded ₹590 (59,000 paise).
 
-- Staff member Asha recommends ₹400 (40,000 paise) of goodwill. `priorPaise` is 59,000 and `newPaise` is 40,000, a total of 99,000 paise, under the 500,000 cap. If Asha has already moved ₹49,800 (4,980,000 paise) today, the rolling check fails: 4,980,000 + 40,000 = 5,020,000 is above 5,000,000, so the door answers 403 `STAFF_DAILY_LIMIT` and an admin must send it.
+- Staff member Asha recommends ₹400 (40,000 paise) of goodwill. `priorPaise` is 59,000 and `newPaise` is 40,000, a total of 99,000 paise, under the 500,000 cap. If Asha has already moved ₹29,800 (2,980,000 paise) today, the rolling check fails: 2,980,000 + 40,000 = 3,020,000 is above 3,000,000, so the door answers 403 `STAFF_DAILY_LIMIT` and an admin must send it.
 - For a webinar with a ₹30,000 (3,000,000 paise) seat, a staff approval of the whole seat fails the per-payment check (403 `ADMIN_REQUIRED`). An admin approves and sends it at once, with step-up and the typed confirm, whatever the number of ADMIN rows.
 
 ## Payout holds

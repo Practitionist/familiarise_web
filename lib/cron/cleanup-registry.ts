@@ -1381,7 +1381,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       description:
         "Email the admins the previous IST day's large money actions from the ops log, once per admin and day",
       operatorDescription:
-        "Emails the admins yesterday's large refunds, payouts and other money actions",
+        "Emails the admins yesterday's large money actions; rerun a failed run the same day, as the next run covers only the next day",
       category: "Alerts",
       manualRun: "inline",
     },

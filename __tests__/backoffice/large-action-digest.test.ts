@@ -5,7 +5,7 @@
 /**
  * The daily large-action digest: the previous IST day's money actions of
  * ₹10,000 or more and refunds above ₹5,000, read from the ops log and mailed
- * once per admin and day through deliver().
+ * once per admin and day: every admin's outbox row is staged before any send.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -13,7 +13,7 @@ import path from "node:path";
 type Row = Record<string, unknown>;
 const mockOps: Row[] = [];
 const mockOutbox: Row[] = [];
-const mockAdmins = ["admin-1"];
+let mockAdmins = ["admin-1"];
 
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -22,18 +22,22 @@ jest.mock("../../lib/prisma", () => ({
       findMany: jest.fn(
         async ({
           where,
+          take,
         }: {
           where: {
             action: { in: string[] };
             createdAt: { gte: Date; lt: Date };
           };
+          take: number;
         }) =>
-          mockOps.filter(
-            (r) =>
-              where.action.in.includes(r.action as string) &&
-              (r.createdAt as Date) >= where.createdAt.gte &&
-              (r.createdAt as Date) < where.createdAt.lt,
-          ),
+          mockOps
+            .filter(
+              (r) =>
+                where.action.in.includes(r.action as string) &&
+                (r.createdAt as Date) >= where.createdAt.gte &&
+                (r.createdAt as Date) < where.createdAt.lt,
+            )
+            .slice(0, take),
       ),
     },
     user: {
@@ -70,22 +74,29 @@ jest.mock("../../lib/email/render", () => ({
     return { html: renderToStaticMarkup(element), text: "" };
   },
 }));
-const mockDeliver = jest.fn(
-  async (
-    message: { to: string; deliveryPolicy?: { userId: string } },
-    emailType: string,
-    opts: { entityRef: string },
-  ) => {
+type Message = { to: string; deliveryPolicy?: { userId: string } };
+/** Staging writes the outbox row, the day's record for that admin. */
+const mockStage = jest.fn(
+  async (message: Message, emailType: string, opts: { entityRef: string }) => {
     mockOutbox.push({
       emailType,
       entityRef: opts.entityRef,
       deliveryUserId: message.deliveryPolicy?.userId,
     });
-    return { success: true, staged: true };
+    return { id: `row-${mockOutbox.length}`, idempotencyKey: "k" };
   },
 );
+/** The provider call; a test makes one hang to stand for a slow provider. */
+const mockAttempt = jest.fn(async (..._a: unknown[]) => ({
+  success: true,
+  staged: true,
+}));
 jest.mock("../../lib/email/deliver", () => ({
-  deliver: (...a: Parameters<typeof mockDeliver>) => mockDeliver(...a),
+  stage: (...a: Parameters<typeof mockStage>) => mockStage(...a),
+  attempt: (...a: unknown[]) => mockAttempt(...a),
+  // The two halves, staged then attempted, as the real deliver() runs them.
+  deliver: async (...a: Parameters<typeof mockStage>) =>
+    mockAttempt(await mockStage(...a), a[0], a[1]),
 }));
 const mockReport = jest.fn();
 jest.mock("../../lib/observability/report", () => ({
@@ -142,8 +153,8 @@ it("lists yesterday's money actions of ₹10,000 or more and refunds above ₹5,
   const run = await runLargeActionDigest(NOW);
 
   expect(run).toMatchObject({ day: "2026-12-15", actions: 3, sent: 1 });
-  expect(mockDeliver).toHaveBeenCalledTimes(1);
-  const [message, emailType, opts] = mockDeliver.mock.calls[0];
+  expect(mockStage).toHaveBeenCalledTimes(1);
+  const [message, emailType, opts] = mockStage.mock.calls[0];
   expect(emailType).toBe("LARGE_ACTION_DIGEST");
   expect(opts.entityRef).toBe("large-action-digest:2026-12-15");
   const sent = message as unknown as {
@@ -168,7 +179,7 @@ it("sends nothing on a day with no qualifying action", async () => {
   const run = await runLargeActionDigest(NOW);
 
   expect(run).toMatchObject({ actions: 0, sent: 0 });
-  expect(mockDeliver).not.toHaveBeenCalled();
+  expect(mockStage).not.toHaveBeenCalled();
   expect(mockOutbox).toEqual([]);
 });
 
@@ -180,8 +191,40 @@ it("does not send twice for one day", async () => {
     sent: 0,
     alreadySent: 1,
   });
-  expect(mockDeliver).toHaveBeenCalledTimes(1);
+  expect(mockStage).toHaveBeenCalledTimes(1);
   expect(mockOutbox).toHaveLength(1);
+});
+
+it("stages every admin's row before the first send, so a slow provider costs only delivery", async () => {
+  mockAdmins = ["admin-1", "admin-2"];
+  mockOps.push(refund(1_500_000));
+  mockAttempt.mockImplementationOnce(() => new Promise(() => undefined));
+
+  void runLargeActionDigest(NOW);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+
+  expect(mockOutbox.map((row) => row.deliveryUserId)).toEqual([
+    "admin-1",
+    "admin-2",
+  ]);
+  mockAdmins = ["admin-1"];
+});
+
+it("still mails an incomplete digest when the bounded read was cut and nothing it read qualified", async () => {
+  // 1,001 small refunds: the read stops at 1,000, so a large action past them is unseen.
+  for (let i = 0; i < 1_001; i += 1) mockOps.push(refund(100_000));
+
+  const run = await runLargeActionDigest(NOW);
+
+  expect(run).toMatchObject({ actions: 0, sent: 1 });
+  const sent = mockStage.mock.calls[0][0] as unknown as {
+    subject: string;
+    html: string;
+  };
+  expect(sent.subject).toBe(
+    "Large money actions on 2026-12-15: list incomplete",
+  );
+  expect(sent.html).toContain("the audit log has the rest");
 });
 
 it("reads only actions some ops door writes", () => {

@@ -41,8 +41,10 @@ import {
   type FeeSchedule,
 } from "@/lib/backoffice/people-list-schemas";
 import { OperatorTime } from "@/lib/time/operator-time";
-import { formatOperatorInstant } from "@/lib/time/operator-zone";
-import { fromOperatorWallTime } from "@/lib/time/operator-zone";
+import {
+  formatOperatorInstant,
+  fromOperatorWallTime,
+} from "@/lib/time/operator-zone";
 import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
 import type { z } from "zod";
 

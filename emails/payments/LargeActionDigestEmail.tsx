@@ -25,6 +25,8 @@ export interface LargeActionLine {
 
 export interface LargeActionDigestEmailProps {
   recipientName: string;
+  /** The subject line, also the heading. */
+  title: string;
   /** The IST day, `YYYY-MM-DD`. */
   dayKey: string;
   /** Which actions the list holds, in words, with their thresholds. */
@@ -38,13 +40,13 @@ export interface LargeActionDigestEmailProps {
 /** The daily list of large money actions from the ops log, for the admins. */
 export default function LargeActionDigestEmail({
   recipientName,
+  title,
   dayKey,
   scope,
   lines,
   truncated,
   auditUrl,
-}: LargeActionDigestEmailProps) {
-  const title = `${lines.length} large money ${lines.length === 1 ? "action" : "actions"} on ${dayKey}`;
+}: Readonly<LargeActionDigestEmailProps>) {
   return (
     <EmailLayout preview={title} requiredNotice>
       <Text style={heading}>{title}</Text>

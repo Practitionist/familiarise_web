@@ -7,7 +7,12 @@ import LargeActionDigestEmail, {
 import { istDateKey, istDayStart } from "@/lib/compliance/ist-period";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { EMAIL_BUDGET_MS, SENDERS } from "@/lib/email/config";
-import { deliver } from "@/lib/email/deliver";
+import {
+  attempt,
+  stage,
+  type RenderedEmail,
+  type StagedEmail,
+} from "@/lib/email/deliver";
 import { loadEmailRecipients } from "@/lib/email/preferences";
 import { prepareRecipientEmails } from "@/lib/email/send-to-recipients";
 import { reportSentryError } from "@/lib/observability/report";
@@ -270,7 +275,7 @@ export interface LargeActionDigestResult {
   sent: number;
   /** Admins whose digest for the day already has an outbox row. */
   alreadySent: number;
-  /** Admins left for the next run: a render or a send that left no outbox row. */
+  /** Admins left for a run by hand that day: a render or a staging that left no outbox row. */
   failed: number;
 }
 
@@ -281,7 +286,8 @@ export function largeActionDigestRef(dayKey: string): string {
 
 /**
  * Emails every active ADMIN the previous IST day's large money actions, once per
- * admin and day: an admin whose digest row exists is skipped, and an empty day sends nothing.
+ * admin and day: an admin whose digest row exists is skipped, and a day with nothing
+ * to list and nothing unread sends nothing.
  */
 export function runLargeActionDigest(
   now: Date = new Date(),
@@ -304,7 +310,8 @@ async function sendLargeActionDigest(
   };
   const { lines, truncated } = await readLargeActions(day);
   result.actions = lines.length;
-  if (lines.length === 0) return result;
+  // A read cut at its bound may have missed a large action, so it is still mailed, as incomplete.
+  if (lines.length === 0 && !truncated) return result;
 
   const entityRef = largeActionDigestRef(day.key);
   const [admins, staged] = await Promise.all([
@@ -322,7 +329,10 @@ async function sendLargeActionDigest(
   result.alreadySent = admins.length - owed.length;
 
   const auditUrl = `${getAppUrl()}/dashboard/admin/money/audit?since=${day.key}&until=${day.key}`;
-  const subject = `${lines.length} large money ${lines.length === 1 ? "action" : "actions"} on ${day.key}`;
+  const subject =
+    lines.length > 0
+      ? `${lines.length} large money ${lines.length === 1 ? "action" : "actions"} on ${day.key}`
+      : `Large money actions on ${day.key}: list incomplete`;
   const prepared = await prepareRecipientEmails(
     {
       recipients: await loadEmailRecipients(owed, null),
@@ -333,6 +343,7 @@ async function sendLargeActionDigest(
       render: (r) =>
         React.createElement(LargeActionDigestEmail, {
           recipientName: r.name?.trim() || "there",
+          title: subject,
           dayKey: day.key,
           scope: LARGE_ACTION_SCOPE,
           lines,
@@ -343,18 +354,30 @@ async function sendLargeActionDigest(
     { reportToSentry: false },
   );
   result.failed = prepared.failed;
+  // Every admin's row is staged before the first provider call: the row is the day's
+  // record, so a slow provider or a stopped worker leaves only sends, which the relay makes.
   let firstError: unknown = null;
+  const owedRows: { row: StagedEmail; message: RenderedEmail }[] = [];
   for (const message of prepared.messages) {
-    const outcome = await deliver(message, LARGE_ACTION_DIGEST_EMAIL_TYPE, {
+    const row = await stage(message, LARGE_ACTION_DIGEST_EMAIL_TYPE, {
       entityRef,
-      budgetMs: EMAIL_BUDGET_MS.JOB,
     });
-    if (outcome.success) result.sent += 1;
-    // A staged row is the day's record for this admin; the relay sends it.
-    else if (!outcome.staged) {
+    if (row) owedRows.push({ row, message });
+    else {
       result.failed += 1;
-      firstError ??= outcome.error;
+      firstError ??= new Error("Large-action digest could not be staged");
     }
+  }
+  for (const { row, message } of owedRows) {
+    const outcome = await attempt(
+      row,
+      message,
+      LARGE_ACTION_DIGEST_EMAIL_TYPE,
+      {
+        budgetMs: EMAIL_BUDGET_MS.JOB,
+      },
+    );
+    if (outcome.success) result.sent += 1;
   }
   if (result.failed > 0) {
     reportSentryError(
