@@ -126,6 +126,13 @@ const DOORS = [
   },
 ];
 
+/** The door's response; a handler that returned nothing fails the test. */
+const answered = async (call: () => Promise<Response | undefined>) => {
+  const res = await call();
+  if (!res) throw new Error("the door returned no response");
+  return res;
+};
+
 const NAMED_EXPERT = {
   id: "u-expert",
   role: "USER",
@@ -148,7 +155,7 @@ describe.each(DOORS)("$door", ({ call, refusal }) => {
       organization: { status: "ACTIVE" },
     });
 
-    const res = await call();
+    const res = await answered(call);
 
     expect(res.status).toBe(refusal.status);
     expect((await res.json()).code).toBe(refusal.code);
@@ -158,7 +165,7 @@ describe.each(DOORS)("$door", ({ call, refusal }) => {
   it("admits the named expert while an active expert of the organisation, on one membership read", async () => {
     activeExpertCount.mockResolvedValue(1);
 
-    expect((await call()).status).toBe(200);
+    expect((await answered(call)).status).toBe(200);
     expect(hosted).toHaveBeenCalledTimes(1);
     expect(activeExpertCount).toHaveBeenCalledTimes(1);
     expect(membershipOf).not.toHaveBeenCalled();
@@ -173,7 +180,7 @@ describe.each(DOORS)("$door", ({ call, refusal }) => {
       organization: { status: "ACTIVE" },
     });
 
-    expect((await call()).status).toBe(200);
+    expect((await answered(call)).status).toBe(200);
     expect(hosted).toHaveBeenCalledTimes(1);
     expect(activeExpertCount).not.toHaveBeenCalled();
   });
@@ -181,7 +188,7 @@ describe.each(DOORS)("$door", ({ call, refusal }) => {
   it("admits an independent expert on their own plan without a membership read", async () => {
     plan = OWN_PLAN;
 
-    expect((await call()).status).toBe(200);
+    expect((await answered(call)).status).toBe(200);
     expect(hosted).toHaveBeenCalledTimes(1);
     expect(activeExpertCount).not.toHaveBeenCalled();
     expect(membershipOf).not.toHaveBeenCalled();
