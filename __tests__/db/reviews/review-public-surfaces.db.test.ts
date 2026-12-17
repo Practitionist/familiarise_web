@@ -15,6 +15,10 @@ jest.mock("../../../lib/novu/client", () => ({
   },
 }));
 
+jest.mock("../../../lib/email/render", () =>
+  jest.requireActual("../booking/harness-edges").renderedEmailMock(),
+);
+
 import type { Tx } from "../../../lib/prisma";
 import { NOVU_WORKFLOWS } from "../../../lib/novu/workflows";
 import {
@@ -160,12 +164,19 @@ describe("a staff takedown", () => {
       const { reviewId } = await oneToOne(tx, expertId, 1, paid);
       const author = await tx.expertReview.findUniqueOrThrow({
         where: { id: reviewId },
-        select: { learnerProfile: { select: { userId: true } } },
+        select: {
+          learnerProfile: { select: { userId: true } },
+          expertProfile: { select: { userId: true } },
+        },
       });
       const reviewerId = author.learnerProfile.userId;
       await tx.user.update({
+        where: { id: author.expertProfile.userId },
+        data: { name: "Asha Rao" },
+      });
+      await tx.user.update({
         where: { id: reviewerId },
-        data: { email: `reviewer-${reviewerId}@example.test` },
+        data: { email: `${reviewerId}@db-tier.example.invalid` },
       });
       const result = await takeReviewDown(tx, {
         reviewId,
@@ -177,17 +188,22 @@ describe("a staff takedown", () => {
         select: { workflowId: true, payload: true },
       });
       const emails = await tx.emailOutbox.findMany({
-        where: { deliveryUserId: reviewerId },
-        select: { emailType: true, subject: true },
+        where: { recipient: `${reviewerId}@db-tier.example.invalid` },
+        select: { emailType: true },
       });
       return { result, bells, emails };
     });
     expect(out.bells).toHaveLength(1);
     expect(out.bells[0].workflowId).toBe(NOVU_WORKFLOWS.CONTENT_REMOVED_NOTICE);
+    expect(
+      out.result.notices.emails.flatMap((e) => ("rows" in e ? e.rows : e.list)),
+    ).toHaveLength(1);
     expect(out.emails).toEqual([
       expect.objectContaining({ emailType: "CONTENT_REMOVED_NOTICE" }),
     ]);
-    expect(out.result.notices.bells).toHaveLength(1);
+    expect(out.bells[0].payload).toMatchObject({
+      what: "Your review of Asha Rao",
+    });
   });
 
   it("refuses a review moderation already removed and stages nothing", async () => {

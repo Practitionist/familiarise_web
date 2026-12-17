@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { MoreHorizontal } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -19,8 +20,9 @@ export function ReviewReportMenu({
   signedIn,
 }: Readonly<{ reviewId: string; signedIn: boolean }>) {
   const [open, setOpen] = useState(false);
+  const pathname = usePathname() ?? "/";
   const signInHref = `/auth/signin?callbackUrl=${encodeURIComponent(
-    typeof window === "undefined" ? "/" : `${window.location.pathname}#reviews`,
+    `${pathname}#reviews`,
   )}`;
   return (
     <>
