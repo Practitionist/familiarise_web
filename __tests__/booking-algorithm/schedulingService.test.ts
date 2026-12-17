@@ -3281,7 +3281,11 @@ describe("Manual allocation - distributed lock", () => {
     });
 
     // One consultant-wide key for every mode; the slot batch serialises times.
-    expect(lockAutoAllocate).toHaveBeenCalledWith("consultant-profile-1");
+    expect(lockAutoAllocate).toHaveBeenCalledWith(
+      "consultant-profile-1",
+      expect.any(Number),
+      expect.anything(),
+    );
     // Lock should have been released in finally block
     expect(unlockAutoAllocate).toHaveBeenCalled();
   });
@@ -3297,7 +3301,11 @@ describe("Manual allocation - distributed lock", () => {
       slots: ["2025-01-06T10:00:00Z", "2025-01-06T10:30:00Z"],
     });
 
-    expect(mockLockAutoAllocate).toHaveBeenCalledWith("consultant-profile-1");
+    expect(mockLockAutoAllocate).toHaveBeenCalledWith(
+      "consultant-profile-1",
+      expect.any(Number),
+      expect.anything(),
+    );
   });
 
   it("should release lock even when transaction fails", async () => {

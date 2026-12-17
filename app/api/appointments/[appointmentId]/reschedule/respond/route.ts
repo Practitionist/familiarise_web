@@ -1,5 +1,6 @@
 import { readJsonBody } from "@/lib/api/parse";
 import { NextRequest, NextResponse } from "next/server";
+import { requestDeadline } from "@/lib/api/request-budget";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import {
   applyRateLimit,
@@ -67,6 +68,8 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ appointmentId: string }> },
 ) {
+  // The accept's allocation runs on a budget from the instant the request started.
+  const deadline = requestDeadline();
   try {
     const { appointmentId } = await params;
     // #1583 D-P0-02 — fresh, ban-aware read; 401 / 403 / 503 shapes are the helper's.
@@ -241,6 +244,7 @@ export async function POST(
         eventId,
         resolvedById: session.user.id,
         heldAppointmentLock: lock,
+        deadline,
       }),
     );
     if (!result.done) {

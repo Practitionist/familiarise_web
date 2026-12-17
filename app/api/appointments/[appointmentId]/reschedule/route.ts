@@ -1138,6 +1138,7 @@ async function requestReschedule(
             result.rescheduleRequestId,
             proposalTarget.type,
             proposalTarget.id,
+            deadline,
           );
           autoConfirmed = outcome.confirmed;
           autoConfirmReason = outcome.confirmed ? null : outcome.reason;
@@ -1148,6 +1149,7 @@ async function requestReschedule(
               result.rescheduleRequestId,
               proposalTarget.type,
               proposalTarget.id,
+              deadline,
             );
             const taken =
               !check.placeable && autoConfirmTimesTaken(check.reason);

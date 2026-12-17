@@ -22,8 +22,14 @@ import { AllocationConflictError } from "@/utils/scheduling-engine/errors";
 import {
   AppointmentBusyError,
   BookingLockUnavailableError,
+  requestLockTiers,
   withAppointmentLock,
 } from "@/utils/appointmentlock";
+import {
+  lockWaitUntil,
+  RequestBudgetSpentError,
+  type RequestDeadline,
+} from "@/lib/api/request-budget";
 
 export type AutoConfirmOutcome =
   | { confirmed: true }
@@ -33,11 +39,13 @@ export type AutoConfirmOutcome =
  * @param rescheduleRequestId the proposal to try
  * @param eventType which allocation flow owns the appointment
  * @param eventId the consultation/subscription id, not the appointment id
+ * @param deadline the caller's request deadline; the lock wait and the allocation end by it
  */
 export async function tryAutoConfirmProposal(
   rescheduleRequestId: string,
   eventType: EventType,
   eventId: string,
+  deadline?: RequestDeadline,
 ): Promise<AutoConfirmOutcome> {
   const request = await prisma.rescheduleRequest.findUnique({
     where: { id: rescheduleRequestId },
@@ -86,11 +94,17 @@ export async function tryAutoConfirmProposal(
   // booking. The route calls this helper after releasing its own grant, so
   // this is the only holder — no nesting, same lock order as accept.
   try {
-    return await withAppointmentLock(request.appointmentId, async (lock) => {
+    // Under a request deadline the lock wait ends in time for the write to start.
+    const underLock = deadline
+      ? requestLockTiers(lockWaitUntil(deadline, "the auto-confirm"))
+          .withAppointmentLock
+      : withAppointmentLock;
+    return await underLock(request.appointmentId, async (lock) => {
       const result = await allocate({
         eventType,
         eventId,
         heldAppointmentLock: lock,
+        deadline,
         // The proposed times go straight to the allocator, and nothing is written
         // unless it commits. On a reschedule, deleteExistingAppointments removes
         // only the tentative (released) slots, so confirmed sessions survive.
@@ -147,10 +161,14 @@ export async function tryAutoConfirmProposal(
       return { confirmed: true };
     });
   } catch (err) {
-    // Auto-confirm is best effort: a busy appointment or an unreachable lock
-    // service leaves the proposal PENDING_REVIEW for the consultant, exactly
-    // like a validation refusal, rather than failing the reschedule request.
-    if (err instanceof AppointmentBusyError) {
+    // Auto-confirm is best effort: a busy appointment, a spent request budget
+    // or an unreachable lock service leaves the proposal PENDING_REVIEW for the
+    // consultant, exactly like a validation refusal, rather than failing the
+    // reschedule request.
+    if (
+      err instanceof AppointmentBusyError ||
+      err instanceof RequestBudgetSpentError
+    ) {
       return { confirmed: false, reason: "APPOINTMENT_BUSY" };
     }
     if (err instanceof BookingLockUnavailableError) {
@@ -168,6 +186,7 @@ export async function checkProposalPlaceable(
   rescheduleRequestId: string,
   eventType: EventType,
   eventId: string,
+  deadline?: RequestDeadline,
 ): Promise<
   | { placeable: true }
   | {
@@ -197,6 +216,7 @@ export async function checkProposalPlaceable(
     slots: request.proposedTimes.map((p) => p.startsAt.toISOString()),
     excludeRescheduleRequestId: request.id,
     checkOnly: true,
+    deadline,
   });
   if (result.success) return { placeable: true };
   return {

@@ -34,19 +34,26 @@ import { isUniqueViolationOn } from "@/lib/db/unique-violation";
 import prisma from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import {
-  ALLOCATOR_LOCK_RETRY_CONFIG,
   renewAppointmentLock,
   withAppointmentLock,
   withEventCheckoutLock,
 } from "@/utils/appointmentlock";
+import { ranOutOfTime, type RequestDeadline } from "@/lib/api/request-budget";
+import {
+  allocationDeadline,
+  allocatorLockWait,
+  eventTierLockWait,
+} from "@/lib/booking/allocation/budget";
 
 /**
  * Main entry point for slot allocation
  * Routes to appropriate allocation method based on mode
  */
 export async function allocate(
-  request: AllocationRequest,
+  given: AllocationRequest,
 ): Promise<AllocationResult> {
+  // One deadline for the lock tiers, the search and the write.
+  const request = { ...given, deadline: allocationDeadline(given.deadline) };
   try {
     const { stagedNotices, overageNotice, ...result } =
       await underAppointmentLock(request, () => dispatch(request));
@@ -94,7 +101,8 @@ export async function allocate(
     const modeled = isModeledOutcome(error);
     const outage =
       errorCode === "BOOKING_LOCK_UNAVAILABLE" ||
-      errorCode === "SEARCH_TIMEOUT";
+      errorCode === "SEARCH_TIMEOUT" ||
+      ranOutOfTime(error);
     reportSentryError(error, {
       subsystem: "scheduling",
       op: "scheduling",
@@ -102,7 +110,10 @@ export async function allocate(
       ...(outage
         ? {
             level: "warning" as const,
-            fingerprint: ["allocator", errorCode],
+            fingerprint: [
+              "allocator",
+              ranOutOfTime(error) ? "OUT_OF_TIME" : errorCode,
+            ],
           }
         : {}),
       extra: {
@@ -177,6 +188,9 @@ function allocationFailureCopy(
   errorCode: AllocationErrorCode,
   httpStatus: number,
 ): string {
+  if (ranOutOfTime(error)) {
+    return "We ran out of time before saving these times, so nothing was changed. Please try again in a moment.";
+  }
   switch (errorCode) {
     case "LOCK_CONTENTION":
       return "Another change to this booking is in progress. Please try again in a moment.";
@@ -207,7 +221,7 @@ function allocationFailureCopy(
  * re-acquired.
  */
 async function underAppointmentLock<T>(
-  request: AllocationRequest,
+  request: AllocationRequest & { deadline: RequestDeadline },
   run: () => Promise<T>,
 ): Promise<T> {
   if (request.heldAppointmentLock) {
@@ -223,7 +237,11 @@ async function underAppointmentLock<T>(
       select: { id: true },
     });
     return wrapper
-      ? withAppointmentLock(wrapper.id, run, ALLOCATOR_LOCK_RETRY_CONFIG)
+      ? withAppointmentLock(
+          wrapper.id,
+          run,
+          allocatorLockWait(request.deadline),
+        )
       : run();
   };
   return request.eventType === "webinar" || request.eventType === "class"
@@ -233,6 +251,7 @@ async function underAppointmentLock<T>(
           eventId: request.eventId,
         },
         underWrapper,
+        eventTierLockWait(request.deadline),
       )
     : underWrapper();
 }
@@ -271,6 +290,7 @@ export async function dispatch(
     inTx: request.inTx,
     actorUserId: request.actorUserId,
     checkOnly: request.checkOnly,
+    deadline: request.deadline,
     historyReason: scheduleReason({
       mode:
         request.mode === "auto" || request.mode === "manual"

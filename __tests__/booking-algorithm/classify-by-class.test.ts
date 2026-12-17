@@ -43,6 +43,23 @@ import {
   LockContentionError,
 } from "@/utils/appointmentlock";
 import { SearchTimeoutError } from "@/utils/scheduling-engine/errors";
+import { RequestBudgetSpentError } from "@/lib/api/request-budget";
+
+/** Prisma's P2028 for an interactive transaction, with its own wording. */
+const p2028 = (text: string) =>
+  Object.assign(new Error(`Transaction API error: ${text}`), { code: "P2028" });
+/** A write that certainly did not commit for want of time. */
+const OUT_OF_TIME: ReadonlyArray<[what: string, error: Error]> = [
+  [
+    "the request budget spent before the write",
+    new RequestBudgetSpentError("the allocation"),
+  ],
+  ["a transaction rolled back past its timeout", p2028("expired transaction")],
+  [
+    "a transaction never given a connection",
+    p2028("Unable to start a transaction in the given time"),
+  ],
+];
 
 describe("classifyError — by class, not substring", () => {
   it("maps a locking-service outage to 503 BOOKING_LOCK_UNAVAILABLE", () => {
@@ -70,6 +87,13 @@ describe("classifyError — by class, not substring", () => {
     expect(classifyError(new Error("Lock contention: in progress"))).toEqual({
       errorCode: "UNKNOWN_ERROR",
       httpStatus: 500,
+    });
+  });
+
+  it.each(OUT_OF_TIME)("maps %s to the 409 busy answer, not a 500", (_w, e) => {
+    expect(classifyError(e)).toEqual({
+      errorCode: "LOCK_CONTENTION",
+      httpStatus: 409,
     });
   });
 
@@ -107,6 +131,29 @@ describe("allocate() — outage reporting and copy", () => {
       expect.objectContaining({ expected: false, level: "warning" }),
     );
   });
+
+  it.each(OUT_OF_TIME)(
+    "answers %s as nothing changed and retryable, reported as a warning",
+    async (_what, error) => {
+      mockAutoAllocate.mockRejectedValue(error);
+      const result = await allocate({
+        eventType: "consultation",
+        eventId: "c-1",
+        mode: "auto",
+      });
+      expect(result).toMatchObject({
+        success: false,
+        errorCode: "LOCK_CONTENTION",
+        httpStatus: 409,
+        error:
+          "We ran out of time before saving these times, so nothing was changed. Please try again in a moment.",
+      });
+      expect(mockReportSentryError).toHaveBeenCalledWith(
+        error,
+        expect.objectContaining({ expected: false, level: "warning" }),
+      );
+    },
+  );
 
   it("never tells the expert about 'your account' when the client's key is busy", async () => {
     mockAutoAllocate.mockRejectedValue(new ConsulteeBookingBusyError());

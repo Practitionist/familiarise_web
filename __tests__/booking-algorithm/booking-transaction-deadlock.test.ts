@@ -30,22 +30,29 @@ const deadlock = () => new Error("40P01: deadlock detected");
 beforeEach(() => mockTransaction.mockReset());
 afterEach(() => jest.restoreAllMocks());
 
-it("replays a deadlock victim once with the same callback and options", async () => {
-  const fn = jest.fn();
+/** A request that has only just started: every attempt has its full share. */
+const fresh = () => ({ deadline: requestDeadline(), stage: "the write" });
+/** Runs the callback as Prisma would, on a transaction client. */
+const runsCallback = async (cb: (tx: unknown) => Promise<unknown>) => cb({});
+
+it("replays a deadlock victim once with the same callback", async () => {
+  const fn = jest.fn(async () => "committed");
   mockTransaction
     .mockRejectedValueOnce(deadlock())
-    .mockResolvedValueOnce("committed");
+    .mockImplementationOnce(runsCallback);
 
-  await expect(bookingTransaction(fn, { timeout: 30_000 })).resolves.toBe(
+  await expect(bookingTransaction(fn, { budget: fresh() })).resolves.toBe(
     "committed",
   );
   expect(mockTransaction).toHaveBeenCalledTimes(2);
-  expect(mockTransaction).toHaveBeenNthCalledWith(2, fn, { timeout: 30_000 });
+  expect(fn).toHaveBeenCalledTimes(1);
 });
 
 it("gives up after one replay", async () => {
   mockTransaction.mockRejectedValue(deadlock());
-  await expect(bookingTransaction(jest.fn())).rejects.toThrow(/deadlock/);
+  await expect(
+    bookingTransaction(jest.fn(), { budget: fresh() }),
+  ).rejects.toThrow(/deadlock/);
   expect(mockTransaction).toHaveBeenCalledTimes(2);
 });
 
@@ -53,9 +60,9 @@ it("never replays a business refusal", async () => {
   mockTransaction.mockRejectedValue(
     Object.assign(new Error("not cancellable"), { httpStatus: 409 }),
   );
-  await expect(bookingTransaction(jest.fn())).rejects.toThrow(
-    /not cancellable/,
-  );
+  await expect(
+    bookingTransaction(jest.fn(), { budget: fresh() }),
+  ).rejects.toThrow(/not cancellable/);
   expect(mockTransaction).toHaveBeenCalledTimes(1);
 });
 
@@ -74,21 +81,24 @@ describe("the before-attempt hook", () => {
         order.push("attempt");
         return "committed";
       });
-    const fn = jest.fn();
 
     await expect(
-      bookingTransaction(fn, { timeout: 30_000, beforeAttempt }),
+      bookingTransaction(jest.fn(), { budget: fresh(), beforeAttempt }),
     ).resolves.toBe("committed");
     expect(beforeAttempt).toHaveBeenCalledTimes(2);
     expect(order).toEqual(["renew", "attempt", "renew", "attempt"]);
-    // The hook is the caller's; Prisma gets only its own options.
-    expect(mockTransaction).toHaveBeenNthCalledWith(2, fn, { timeout: 30_000 });
+    // The hook is the caller's; Prisma gets only the attempt's own limits.
+    expect(Object.keys(mockTransaction.mock.calls[1][1]).sort()).toEqual([
+      "maxWait",
+      "timeout",
+    ]);
   });
 
   it("a hook that throws stops the attempt before a transaction opens", async () => {
     const lost = Object.assign(new Error("lock lost"), { httpStatus: 409 });
     await expect(
       bookingTransaction(jest.fn(), {
+        budget: fresh(),
         beforeAttempt: async () => {
           throw lost;
         },
@@ -105,9 +115,6 @@ describe("under a request budget", () => {
     deadline: requestDeadline(T0),
     stage: "the cancel",
   });
-  /** Runs the callback as Prisma would, on a transaction client. */
-  const runsCallback = async (cb: (tx: unknown) => Promise<unknown>) => cb({});
-
   beforeEach(() => {
     clock.now = T0;
     jest.spyOn(Date, "now").mockImplementation(() => clock.now);

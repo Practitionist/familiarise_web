@@ -1246,16 +1246,12 @@ export class AutoAllocateBusyError extends Error {
 
 export async function lockAutoAllocate(
   consultantProfileId: string,
-  ttl: number = 150000,
+  ttl: number,
+  retryConfig: LockRetryConfig = ALLOCATOR_LOCK_RETRY_CONFIG,
 ): Promise<ApprovalLock> {
   const key = `auto-allocate:${consultantProfileId}`;
   try {
-    return await acquireGuarded(
-      key,
-      ttl,
-      "auto-allocate",
-      ALLOCATOR_LOCK_RETRY_CONFIG,
-    );
+    return await acquireGuarded(key, ttl, "auto-allocate", retryConfig);
   } catch (error) {
     if (error instanceof BookingLockUnavailableError) throw error;
     throw new AutoAllocateBusyError();
