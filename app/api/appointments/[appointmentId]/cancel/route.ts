@@ -1418,8 +1418,8 @@ export async function POST(
       seatRevocation,
       ...result
     } = committed;
-    // The cancel is committed. From here a spent budget fails nothing: each
-    // step below is durable and stops at the deadline, leaving the rest to its sweep.
+    // The cancel is committed. From here a spent budget fails nothing: the refund
+    // and revocation steps stop at the deadline and their sweeps finish them.
     await flushBackupInterestNotices(holdNotices);
     await cancelGatewayOrders(
       gatewayCancels,
