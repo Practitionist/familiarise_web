@@ -192,7 +192,8 @@ export async function POST(
   const { session } = authResult;
   const { appointmentId } = await params;
   // A repeated `Idempotency-Key` replays the committed answer instead of
-  // releasing the booking a second time.
+  // releasing the booking a second time. Not rerun-safe: once the first
+  // release's request is closed, a second run would release the booking again.
   return await withIdempotency(
     request,
     {
