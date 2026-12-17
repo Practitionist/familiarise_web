@@ -4,6 +4,7 @@ import path from "node:path";
 import vm from "node:vm";
 import ts from "typescript";
 import { dueTargets, isFirstDueTickOfHour } from "../../lib/cron/schedule";
+import { NO_SCHEDULING_AGES } from "../fixtures/scheduling-ages-idle";
 
 type Ticker = typeof import("../../netlify/functions/cron-tick.mjs");
 
@@ -182,6 +183,8 @@ describe("ticker execution outcomes", () => {
       emailRetries: 0,
       notificationRetries: 0,
       parkedCaptures: 0,
+      ...NO_SCHEDULING_AGES,
+      unpaidTrialHolds: 5_400,
     };
     const reports: unknown[] = [];
     const ticker = (finish: () => Response) =>

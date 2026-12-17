@@ -26,7 +26,10 @@ import { SUPPORT_EMAIL } from "@/lib/company";
 import { EMAIL_BUDGET_MS, SENDERS } from "@/lib/email/config";
 import { deliver } from "@/lib/email/deliver";
 import { HELD_PRE_LAUNCH } from "@/lib/email/held";
-import type { PendingAges } from "@/lib/observability/betterstack-telemetry";
+import type {
+  PendingAges,
+  SchedulingAges,
+} from "@/lib/observability/betterstack-telemetry";
 import { pingBetterStackHeartbeat } from "@/lib/observability/heartbeat";
 import {
   canaryAlertRecipient,
@@ -322,7 +325,12 @@ async function deadLetterSection(db: Db, now: Date): Promise<SectionBody> {
   };
 }
 
-const QUEUES: readonly { key: keyof PendingAges; label: string }[] = [
+interface GaugeLine {
+  key: keyof PendingAges;
+  label: string;
+}
+
+const QUEUES: readonly GaugeLine[] = [
   { key: "refundsOwed", label: "Refunds owed" },
   { key: "payoutsStuck", label: "Payouts stuck" },
   { key: "dunningNotices", label: "Dunning notices" },
@@ -333,10 +341,26 @@ const QUEUES: readonly { key: keyof PendingAges; label: string }[] = [
   { key: "parkedCaptures", label: "Captures parked for manual recovery" },
 ];
 
-async function queueSection(db: Db, now: Date): Promise<SectionBody> {
-  const ages = await readPendingAges(db, now);
+/** Each is cleared by its own sweep, so an age past the limit means that sweep is behind or not running. */
+const SCHEDULING_QUEUES: readonly (GaugeLine & {
+  key: keyof SchedulingAges;
+})[] = [
+  { key: "unpaidTrialHolds", label: "Unpaid trials still holding time" },
+  { key: "rescheduleProposals", label: "Unanswered reschedule proposals" },
+  { key: "checkoutHolds", label: "Lapsed checkout and pay-link holds" },
+  { key: "staleRequests", label: "Unanswered booking requests" },
+  { key: "accessRevocations", label: "Stream access revocations" },
+  { key: "sessionOutcomes", label: "Ended sessions without an outcome" },
+];
+
+/** The gauges of `queues` past their limit, from one sample. */
+function agesSection(
+  ages: PendingAges,
+  queues: readonly GaugeLine[],
+  allClear: string,
+): SectionBody {
   const items: DigestItem[] = [];
-  for (const { key, label } of QUEUES) {
+  for (const { key, label } of queues) {
     const ageMs = ages[key] * 1000;
     const limit = PENDING_AGE_LIMITS_MS[key];
     if (ageMs === 0 || ageMs <= limit) continue;
@@ -345,11 +369,7 @@ async function queueSection(db: Db, now: Date): Promise<SectionBody> {
       isNew: ageMs - limit < DAY_MS,
     });
   }
-  return {
-    items,
-    notes:
-      items.length === 0 ? ["Every queue's oldest item is within limit."] : [],
-  };
+  return { items, notes: items.length === 0 ? [allClear] : [] };
 }
 
 /**
@@ -913,7 +933,23 @@ export async function runOpsDigest(
     });
     await read("Held email", () => heldEmailSection(db, now));
     await read("Dead letters", () => deadLetterSection(db, now));
-    await read("Queue ages", () => queueSection(db, now));
+    // One sample feeds both gauge sections; a failed read marks both unavailable.
+    let sampled: Promise<PendingAges> | undefined;
+    const ages = () => (sampled ??= readPendingAges(db, now));
+    await read("Queue ages", async () =>
+      agesSection(
+        await ages(),
+        QUEUES,
+        "Every queue's oldest item is within limit.",
+      ),
+    );
+    await read("Scheduling ages", async () =>
+      agesSection(
+        await ages(),
+        SCHEDULING_QUEUES,
+        "Every scheduling sweep's oldest item is within limit.",
+      ),
+    );
     await read("Access revocations", () => revocationSection(db, now));
     await read("Inbound webhooks", () => webhookSection(db, now));
     await read("Telemetry", () => telemetrySection(db, environment, now));

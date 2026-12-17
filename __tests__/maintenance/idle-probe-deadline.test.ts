@@ -48,6 +48,7 @@ import {
   probeTick,
 } from "../../lib/cron/idle-probe";
 import { samplePendingAges } from "../../lib/cron/pending-ages";
+import { NO_SCHEDULING_AGES } from "../fixtures/scheduling-ages-idle";
 
 const TICK_CLAIM_TIMEOUT_MS = 5_000;
 const due = [
@@ -190,11 +191,38 @@ describe("pending-age gauges", () => {
       new Date(),
     );
 
-    // No parked capture: the fake finds no payment.
-    expect(pendingAges).toEqual({ ...ages, parkedCaptures: 0 });
+    // No parked capture and no scheduling cohort: the fake finds no row.
+    expect(pendingAges).toEqual({
+      ...ages,
+      parkedCaptures: 0,
+      ...NO_SCHEDULING_AGES,
+    });
     expect(gaugeReads).toBe(1);
     expect(settings).toEqual([String(IDLE_PROBE_STATEMENT_TIMEOUT_MS)]);
-    expect(starts.filter((s) => s.model === "payment")).toHaveLength(1);
+    // The parked-capture read, then one read per scheduling cohort.
+    expect(starts.map((s) => s.model)).toEqual([
+      "payment",
+      "trial",
+      "rescheduleRequest",
+      "payment",
+      "consultation",
+      "mentorship",
+      "streamRevocationOutbox",
+      "appointmentOccurrence",
+    ]);
+  });
+
+  it("starts no further scheduling read once one spends the budget, and reports unknown", async () => {
+    gaugeRows = () => [ages];
+    const pendingAges = await samplePendingAges(
+      fakeDb((model) =>
+        model === "trial" ? IDLE_PROBE_BUDGET_MS : 10,
+      ) as never,
+      new Date(),
+    );
+
+    expect(starts.map((s) => s.model)).toEqual(["payment", "trial"]);
+    expect(pendingAges).toBeNull();
   });
 
   it("starts no parked-capture read once the gauge statement spends the budget", async () => {

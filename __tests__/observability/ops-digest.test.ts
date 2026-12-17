@@ -142,12 +142,19 @@ jest.mock("@/lib/prisma", () => ({
     return mockDb;
   },
 }));
+jest.mock("@/lib/cron/scheduling-ages", () =>
+  jest.requireActual("../fixtures/scheduling-ages-idle"),
+);
 
 import * as SentryCore from "@sentry/core";
 import * as SentryNext from "@sentry/nextjs";
 import { deliver } from "@/lib/email/deliver";
 import { runOpsDigest } from "@/lib/observability/ops-digest";
 import { reportSentryError } from "@/lib/observability/report";
+import {
+  NO_SCHEDULING_AGES,
+  schedulingAgesFound,
+} from "../fixtures/scheduling-ages-idle";
 
 const deliverMock = jest.mocked(deliver);
 const fetchMock = jest.fn(async () => new Response(null, { status: 200 }));
@@ -160,6 +167,7 @@ beforeEach(() => {
   mockDb.streamRevocationOutbox.findMany.mockResolvedValue([]);
   standingSkip = null;
   novuRunsThisMonth = 0;
+  schedulingAgesFound.current = NO_SCHEDULING_AGES;
   process.env = {
     ...originalEnv,
     BETTERSTACK_DIGEST_HEARTBEAT_URL: HEARTBEAT,
@@ -315,6 +323,36 @@ describe("daily ops digest", () => {
     expect(result.headline).toBe("0 new, 1 standing");
     expect(sentEmail().text).toContain(
       "2 collaborator access revocations still owed (oldest 3 days)",
+    );
+  });
+
+  it("lists a scheduling gauge past its limit under its own heading, and says so when every sweep is within limit", async () => {
+    await run();
+    expect(sentEmail().text).toContain(
+      "Scheduling ages: Every scheduling sweep's oldest item is within limit.",
+    );
+
+    deliverMock.mockClear();
+    schedulingAgesFound.current = {
+      ...NO_SCHEDULING_AGES,
+      unpaidTrialHolds: 3 * 3600,
+      // At its two-hour limit, so not listed.
+      accessRevocations: 2 * 3600,
+      sessionOutcomes: 3 * 86_400,
+    };
+    const result = await run();
+    const { text } = sentEmail();
+
+    expect(result.headline).toBe("1 new, 1 standing");
+    expect(text).toContain(
+      "Scheduling ages: Unpaid trials still holding time: oldest 3 h past due (limit 1 h)",
+    );
+    expect(text).toContain(
+      "Scheduling ages: Ended sessions without an outcome: oldest 3 days past due (limit 2 h)",
+    );
+    expect(text).not.toContain("Stream access revocations");
+    expect(text).toContain(
+      "Queue ages: Every queue's oldest item is within limit.",
     );
   });
 

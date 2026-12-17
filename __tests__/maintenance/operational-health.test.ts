@@ -38,11 +38,28 @@ jest.mock("../../lib/prisma", () => ({
 const mockTransaction = jest.fn<Promise<unknown>, unknown[]>(async () => {
   throw new Error("pool timeout");
 });
+jest.mock("@/lib/cron/scheduling-ages", () =>
+  jest.requireActual("../fixtures/scheduling-ages-idle"),
+);
+import {
+  NO_SCHEDULING_AGES,
+  schedulingAgesFound,
+} from "../fixtures/scheduling-ages-idle";
 import prisma from "../../lib/prisma";
 const groupBy = jest.mocked(prisma.systemJobExecution.groupBy);
 const queryRaw = jest.mocked(prisma.$queryRaw);
 const now = new Date("2026-10-22T12:00:00Z");
 const MINUTE_MS = 60_000;
+/** The raw gauge statement's row when no money or delivery queue owes anything. */
+const SQL_GAUGES_IDLE = {
+  refundsOwed: 0,
+  payoutsStuck: 0,
+  dunningNotices: 0,
+  disputesDue: 0,
+  webhookEvents: 0,
+  emailRetries: 0,
+  notificationRetries: 0,
+};
 const originalEnvironment = process.env;
 
 beforeEach(() => {
@@ -295,9 +312,33 @@ describe("operational absence checks", () => {
     expect((await response.json()).backlog).toEqual({
       status: "sampled",
       sampledAt: now.toISOString(),
-      ages: { ...ages, parkedCaptures: 0 },
+      ages: { ...ages, parkedCaptures: 0, ...NO_SCHEDULING_AGES },
       overLimit: ["refundsOwed"],
     });
+  });
+
+  it("lists a scheduling gauge past its limit beside the money gauges", async () => {
+    groupBy.mockResolvedValue(groupRows());
+    const scheduling = {
+      ...NO_SCHEDULING_AGES,
+      unpaidTrialHolds: 2 * 60 * 60,
+      accessRevocations: 2 * 60 * 60,
+    };
+    schedulingAgesFound.current = scheduling;
+    mockTransaction.mockImplementationOnce(async (...args: unknown[]) => {
+      const fn = args[0] as (tx: unknown) => Promise<unknown>;
+      return fn({
+        $queryRaw: async (sql: unknown) =>
+          Array.isArray(sql) ? [] : [SQL_GAUGES_IDLE],
+        payment: { findFirst: async () => null },
+      });
+    });
+    const { backlog } = await (await GET(request())).json();
+    schedulingAgesFound.current = NO_SCHEDULING_AGES;
+
+    expect(backlog.ages).toMatchObject(scheduling);
+    // Two hours is past the one-hour limit of a 15-minute sweep, and at the limit of a half-hourly one.
+    expect(backlog.overLimit).toEqual(["unpaidTrialHolds"]);
   });
 
   it("uses the server environment when the public environment is absent", async () => {

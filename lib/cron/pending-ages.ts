@@ -32,6 +32,13 @@ export const PENDING_AGE_LIMITS_MS: Readonly<
   notificationRetries: HOUR_MS,
   // No sweep clears a parked capture, so every one is past due.
   parkedCaptures: 0,
+  // Four runs of the sweep that clears each: 15-minute sweeps, then the two half-hourly ones.
+  unpaidTrialHolds: HOUR_MS,
+  rescheduleProposals: HOUR_MS,
+  checkoutHolds: HOUR_MS,
+  staleRequests: HOUR_MS,
+  accessRevocations: 2 * HOUR_MS,
+  sessionOutcomes: 2 * HOUR_MS,
 };
 
 /** A dispute is due for attention this long before its evidence deadline. */
@@ -44,14 +51,28 @@ export const WEBHOOK_GIVE_UP_MS = 168 * HOUR_MS;
 const ageOf = (oldestDueEpoch: Prisma.Sql, now: Date) =>
   Prisma.sql`GREATEST(0, COALESCE(${epochParam(now)} - (${oldestDueEpoch}), 0))::int`;
 
-const sqlGaugesSchema = pendingAgesSchema.omit({ parkedCaptures: true });
+/** The gauges the one raw statement reads. */
+const sqlGaugesSchema = pendingAgesSchema.pick({
+  refundsOwed: true,
+  payoutsStuck: true,
+  dunningNotices: true,
+  disputesDue: true,
+  webhookEvents: true,
+  emailRetries: true,
+  notificationRetries: true,
+});
+
+/** The scheduling reads import their sweeps, so they load on first use, not with this module. */
+const loadSchedulingAges = () => import("@/lib/cron/scheduling-ages");
 
 /**
  * Every watched queue's oldest-pending age, 0 when nothing is past its due point:
  * one statement, then the parked-capture queue's first row through the page's own
- * `where`. The statement compares epoch seconds, so it is right for a plain or a
- * timestamptz column on any session zone. With `outOfTime`, the second statement
- * starts only while it is false, and the result is null otherwise.
+ * `where`, then one read per scheduling cohort through its sweep's `where`. The
+ * raw statement compares epoch seconds, so it is right for a plain or a
+ * timestamptz column on any session zone; the scheduling reads bind `now` as
+ * their sweeps do. With `outOfTime`, each later statement starts only while it
+ * is false, and the result is null otherwise.
  */
 export async function readPendingAges(tx: Tx, now: Date): Promise<PendingAges>;
 export async function readPendingAges(
@@ -146,6 +167,9 @@ export async function readPendingAges(
     orderBy: parkedCaptureOrder("asc"),
     select: { capturedAt: true, createdAt: true },
   });
+  const { readSchedulingAges } = await loadSchedulingAges();
+  const scheduling = await readSchedulingAges(tx, now, outOfTime);
+  if (!scheduling) return null;
   return {
     ...ages,
     parkedCaptures: parked
@@ -156,6 +180,7 @@ export async function readPendingAges(
           ),
         )
       : 0,
+    ...scheduling,
   };
 }
 
@@ -192,15 +217,17 @@ export async function withStatementBudget<T>(
 export async function samplePendingAges(
   db: Db,
   now = new Date(),
-  deadline = Date.now() + GAUGE_BUDGET_MS,
+  deadline?: number,
 ): Promise<PendingAges | null> {
-  const outOfTime = () => Date.now() >= deadline;
   try {
+    // Loaded before the budget starts, so a cold load neither spends it nor holds the connection.
+    await loadSchedulingAges();
+    const until = deadline ?? Date.now() + GAUGE_BUDGET_MS;
     return await withStatementBudget(
       db,
-      deadline,
+      until,
       GAUGE_STATEMENT_TIMEOUT_MS,
-      (tx) => readPendingAges(tx, now, outOfTime),
+      (tx) => readPendingAges(tx, now, () => Date.now() >= until),
     );
   } catch {
     console.warn(JSON.stringify({ event: "pending-ages-failed" }));
