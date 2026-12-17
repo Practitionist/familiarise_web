@@ -3,8 +3,8 @@
  */
 
 /**
- * A review PUT and DELETE open through one gate: the auth refusal, then the
- * review write limit, each answered as is, before the review is read.
+ * A review DELETE opens through one gate: the auth refusal, then the review
+ * write limit, each answered as is, before the review is read.
  */
 
 const mockRequireApiAuth = jest.fn();
@@ -27,8 +27,6 @@ jest.mock("@/lib/prisma", () => ({
 }));
 jest.mock("@/lib/reviews", () => ({
   recomputeConsultantRating: jest.fn(),
-  ModeratedReviewError: class extends Error {},
-  resolveRatingCausePatch: jest.fn(),
 }));
 jest.mock("@/lib/data/public-cache", () => ({
   purgeReviewSurfaces: jest.fn(),
@@ -36,14 +34,11 @@ jest.mock("@/lib/data/public-cache", () => ({
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 
 import { NextRequest, NextResponse } from "next/server";
-import { DELETE, PUT } from "@/app/api/user/reviews/[id]/route";
+import { DELETE } from "@/app/api/user/reviews/[id]/route";
 
 const params = { params: Promise.resolve({ id: "rv-1" }) };
 const request = (method: string) =>
-  new NextRequest("http://localhost/api/user/reviews/rv-1", {
-    method,
-    body: method === "PUT" ? JSON.stringify({}) : undefined,
-  });
+  new NextRequest("http://localhost/api/user/reviews/rv-1", { method });
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -52,41 +47,41 @@ beforeEach(() => {
   mockFindReview.mockResolvedValue(null);
 });
 
-describe.each([
-  ["PUT", () => PUT(request("PUT"), params)],
-  ["DELETE", () => DELETE(request("DELETE"), params)],
-])("%s a review", (_name, call) => {
-  it("answers the auth refusal as is and applies no limit", async () => {
-    mockRequireApiAuth.mockResolvedValue({
-      error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
+describe.each([["DELETE", () => DELETE(request("DELETE"), params)]])(
+  "%s a review",
+  (_name, call) => {
+    it("answers the auth refusal as is and applies no limit", async () => {
+      mockRequireApiAuth.mockResolvedValue({
+        error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
+      });
+
+      const res = await call();
+
+      expect(res.status).toBe(401);
+      expect(mockApplyRateLimit).not.toHaveBeenCalled();
+      expect(mockFindReview).not.toHaveBeenCalled();
     });
 
-    const res = await call();
+    it("limits per user under the review write limiter and answers the limit as is", async () => {
+      mockApplyRateLimit.mockResolvedValue(
+        NextResponse.json({ error: "Slow down" }, { status: 429 }),
+      );
 
-    expect(res.status).toBe(401);
-    expect(mockApplyRateLimit).not.toHaveBeenCalled();
-    expect(mockFindReview).not.toHaveBeenCalled();
-  });
+      const res = await call();
 
-  it("limits per user under the review write limiter and answers the limit as is", async () => {
-    mockApplyRateLimit.mockResolvedValue(
-      NextResponse.json({ error: "Slow down" }, { status: 429 }),
-    );
+      expect(res.status).toBe(429);
+      expect(mockApplyRateLimit).toHaveBeenCalledWith(
+        { name: "reviewWrite" },
+        "reviews:u1",
+      );
+      expect(mockFindReview).not.toHaveBeenCalled();
+    });
 
-    const res = await call();
+    it("reads the review named in the route and answers 404 when it is gone", async () => {
+      const res = await call();
 
-    expect(res.status).toBe(429);
-    expect(mockApplyRateLimit).toHaveBeenCalledWith(
-      { name: "reviewWrite" },
-      "reviews:u1",
-    );
-    expect(mockFindReview).not.toHaveBeenCalled();
-  });
-
-  it("reads the review named in the route and answers 404 when it is gone", async () => {
-    const res = await call();
-
-    expect(res.status).toBe(404);
-    expect(mockFindReview.mock.calls[0][0].where).toEqual({ id: "rv-1" });
-  });
-});
+      expect(res.status).toBe(404);
+      expect(mockFindReview.mock.calls[0][0].where).toEqual({ id: "rv-1" });
+    });
+  },
+);
