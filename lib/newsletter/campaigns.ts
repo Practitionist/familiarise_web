@@ -44,8 +44,8 @@ export function campaignContentKey(
 /** The audience with its lists sorted, so the same filters compare equal. */
 function audienceKey(audience: BroadcastAudience): string {
   return JSON.stringify([
-    [...(audience.sources ?? [])].sort(compareStringsByCodeUnit),
-    [...(audience.tags ?? [])].sort(compareStringsByCodeUnit),
+    [...new Set(audience.sources ?? [])].sort(compareStringsByCodeUnit),
+    [...new Set(audience.tags ?? [])].sort(compareStringsByCodeUnit),
     audience.role ?? null,
   ]);
 }
@@ -122,6 +122,8 @@ export type RecordCampaignResult =
       counts: StepCounts;
     }
   | { outcome: "AUDIENCE_CHANGED"; campaignId: string }
+  /** A warm-up for a campaign that already has recipients adds nobody. */
+  | { outcome: "ALREADY_WARMED_UP"; campaignId: string; alreadyQueued: number }
   | { outcome: "NO_RECIPIENTS"; campaignId: string; counts: StepCounts };
 
 const INSERT_CHUNK = 1_000;
@@ -166,6 +168,19 @@ export async function recordCampaign(
     audienceKey(stored.data) !== audienceKey(step.audience)
   ) {
     return { outcome: "AUDIENCE_CHANGED", campaignId: campaign.id };
+  }
+  // A campaign has one warm-up, its first step, so a repeated request cannot grow it.
+  if (step.mode === "warmup") {
+    const alreadyQueued = await tx.campaignRecipient.count({
+      where: { campaignId: campaign.id },
+    });
+    if (alreadyQueued > 0) {
+      return {
+        outcome: "ALREADY_WARMED_UP",
+        campaignId: campaign.id,
+        alreadyQueued,
+      };
+    }
   }
 
   const { members, ...screened } = await screenAudience(

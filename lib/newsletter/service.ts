@@ -117,10 +117,6 @@ export async function subscribe(
       status: NewsletterMailingListMemberStatus.PENDING,
       unsubscribedAt: null,
       confirmedAt: null,
-      // Only a confirmation still pending holds the cooldown.
-      ...(existing?.status === NewsletterMailingListMemberStatus.PENDING
-        ? {}
-        : { confirmationSentAt: null }),
       // A re-signup from a different surface retags the row; the original
       // source is not worth preserving once someone opts in again.
       ...(input.source ? { source: input.source } : {}),
@@ -130,7 +126,7 @@ export async function subscribe(
     },
   });
 
-  // Claimed before the send, so concurrent signups mail once; the answer is the same either way.
+  // Only this compare-and-set writes the claim (confirming clears it), so concurrent signups mail once.
   const { count: claimed } =
     await prisma.newsletterMailingListMember.updateMany({
       where: {
@@ -255,6 +251,8 @@ export async function confirmSubscription(params: {
         unsubscribedAt: null,
         userId,
         consentSubjectId: subjectId,
+        // Leaving PENDING ends the signup cooldown, so a later re-signup is mailed.
+        confirmationSentAt: null,
       },
     });
     if (count === 0) return { outcome: "ALREADY_CONFIRMED" } as const;

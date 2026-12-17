@@ -66,6 +66,21 @@ describe("GET /api/newsletter/confirm", () => {
   });
 });
 
+describe("a malformed confirm link", () => {
+  const malformed =
+    "http://localhost/api/newsletter/confirm?email=reader%40example.com&issued=invalid&token=abc";
+
+  it("answers the incomplete-link page and reads nothing", async () => {
+    const got = await GET(new NextRequest(malformed));
+    const posted = await POST(new NextRequest(malformed, { method: "POST" }));
+
+    expect([got.status, posted.status]).toEqual([400, 400]);
+    expect(await got.text()).toContain("Link incomplete");
+    expect(mockLinkState).not.toHaveBeenCalled();
+    expect(mockConfirm).not.toHaveBeenCalled();
+  });
+});
+
 describe("POST /api/newsletter/confirm", () => {
   it("subscribes through the link the button posts", async () => {
     const page = await (await GET(new NextRequest(link))).text();

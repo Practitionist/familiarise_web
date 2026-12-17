@@ -19,6 +19,7 @@ const mockHeld = jest.fn();
 const mockCampaignUpsert = jest.fn();
 const mockCampaignReopen = jest.fn();
 const mockRecipients = jest.fn();
+const mockAlreadyQueued = jest.fn();
 const mockOpsLog = jest.fn(
   async (_args: { data: Record<string, unknown> }) => ({ id: "ops_1" }),
 );
@@ -37,6 +38,7 @@ jest.mock("@/lib/prisma", () => {
     },
     campaignRecipient: {
       createMany: (...args: unknown[]) => mockRecipients(...args),
+      count: (...args: unknown[]) => mockAlreadyQueued(...args),
     },
     user: {
       findUnique: async () => ({ email: "Admin@Familiarise.test" }),
@@ -174,6 +176,7 @@ describe("newsletter broadcast audience", () => {
       count: args.data.length,
     }));
     mockDeliver.mockResolvedValue({ success: true, staged: true });
+    mockAlreadyQueued.mockResolvedValue(0);
   });
 
   it("composes sources, tags and role on the confirmed list", () => {
@@ -289,6 +292,39 @@ describe("newsletter broadcast audience", () => {
       data: { status: "SENDING", finishedAt: null },
     });
     nothingMailed();
+  });
+
+  it("answers a repeated warm-up with the campaign's count and records nobody more", async () => {
+    mockAlreadyQueued.mockResolvedValue(2);
+    mockFindMany.mockResolvedValue(members(6));
+
+    const res = await post({ mode: "warmup", limit: 2, ...message });
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      campaignId: "camp_1",
+      queued: 0,
+      alreadyQueued: 2,
+    });
+    expect(mockFindMany).not.toHaveBeenCalled();
+    expect(mockRecipients).not.toHaveBeenCalled();
+    nothingMailed();
+  });
+
+  it("reads a tag given twice as the same audience", async () => {
+    mockCampaignUpsert.mockResolvedValue({
+      id: "camp_1",
+      audience: { tags: ["launch"] },
+    });
+    mockFindMany.mockResolvedValue(members(5));
+
+    const res = await post({
+      mode: "all",
+      ...message,
+      audience: { tags: ["launch", "launch"] },
+    });
+
+    expect(res.status).toBe(200);
   });
 
   it("queues an audience of any size in the request", async () => {

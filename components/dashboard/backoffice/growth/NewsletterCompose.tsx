@@ -75,7 +75,11 @@ export function NewsletterCompose() {
     }: {
       mode: SendMode;
       reason?: string;
-    }): Promise<{ title: string; description: string }> => {
+    }): Promise<{
+      title: string;
+      description: string;
+      variant?: "destructive";
+    }> => {
       const body = broadcastSendBody({
         mode,
         subject,
@@ -86,12 +90,23 @@ export function NewsletterCompose() {
       });
       if (mode === "test") {
         const result = await postBroadcast(body, testSendResultSchema);
-        return {
-          title: "Test sent to you",
-          description: `${result.sent} sent, ${result.failed} failed.`,
-        };
+        if (result.sent === 0) {
+          return {
+            title: "The test was not sent",
+            description:
+              "Your address may be suppressed or held before launch, or the send failed.",
+            variant: "destructive",
+          };
+        }
+        return { title: "Test sent to you", description: "Check your inbox." };
       }
       const result = await postBroadcast(body, campaignQueuedSchema);
+      if (result.alreadyQueued !== undefined) {
+        return {
+          title: "Already warmed up",
+          description: `${people(result.alreadyQueued)} already have this message. Send it to everyone to reach the rest.`,
+        };
+      }
       return {
         title: "Newsletter queued",
         description: `${people(result.queued)} queued. The email job sends it over its next runs; progress shows under Campaigns.`,
@@ -100,10 +115,12 @@ export function NewsletterCompose() {
     onSuccess: (toastCopy, { mode }) => {
       toast(toastCopy);
       if (mode === "test") return;
-      setSubject("");
-      setHtmlBody("");
       void queryClient.invalidateQueries({ queryKey: ["admin-newsletter"] });
       void queryClient.invalidateQueries({ queryKey: CAMPAIGNS_QUERY_KEY });
+      // The full send that follows a warm-up needs the same message.
+      if (mode === "warmup") return;
+      setSubject("");
+      setHtmlBody("");
     },
   });
 

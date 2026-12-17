@@ -216,6 +216,8 @@ export const testSendResultSchema = z.object({
 export const campaignQueuedSchema = z.object({
   campaignId: z.string(),
   queued: z.number(),
+  /** Set when a repeated warm-up added nobody: how many the campaign already holds. */
+  alreadyQueued: z.number().optional(),
 });
 
 /** `GET /api/admin/newsletter/broadcast`: the latest campaigns and their recipients by status. */

@@ -198,6 +198,21 @@ const campaignDoor = withOpsAction(
           409,
         );
       }
+      if (recorded.outcome === "ALREADY_WARMED_UP") {
+        const { campaignId, alreadyQueued } = recorded;
+        return {
+          target: { kind: "Campaign", id: campaignId },
+          before: { alreadyQueued },
+          after: { mode: input.mode, queued: 0, subject: input.subject },
+          response: {
+            success: true,
+            mode: input.mode,
+            campaignId,
+            queued: 0,
+            alreadyQueued,
+          },
+        };
+      }
       if (recorded.outcome === "NO_RECIPIENTS") {
         throw new OpsRefusal(
           "NO_RECIPIENTS",

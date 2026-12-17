@@ -13,6 +13,7 @@ import {
   confirmLinkState,
   confirmSubscription,
 } from "@/lib/newsletter/service";
+import { confirmLinkSchema } from "@/lib/newsletter/tokens";
 import { getAppUrl } from "@/lib/url";
 
 function page(
@@ -61,11 +62,10 @@ const show = (key: keyof typeof PAGES) => {
 };
 
 function linkOf(request: NextRequest) {
-  const { searchParams } = new URL(request.url);
-  const email = searchParams.get("email");
-  const token = searchParams.get("token");
-  const issuedAt = Number(searchParams.get("issued"));
-  return email && token ? { email, token, issuedAt } : null;
+  const parsed = confirmLinkSchema.safeParse(
+    Object.fromEntries(new URL(request.url).searchParams),
+  );
+  return parsed.success ? parsed.data : null;
 }
 
 function failed(error: unknown, op: string): Response {

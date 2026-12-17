@@ -286,6 +286,38 @@ describe("consent at send time", () => {
     );
   });
 
+  it("skips a member who unsubscribes while the run is sending to the one before", async () => {
+    const tag = randomUUID();
+    const members = await Promise.all([subscribed(tag), subscribed(tag)]);
+    const campaignId = await queued(tag, { mode: "all" });
+    const [first, second] = (await recipients(campaignId)).sort((a, b) =>
+      a.id.localeCompare(b.id),
+    );
+    mockSend.mockImplementation(async (payload: CreateEmailOptions) => {
+      if (payload.to === first.email) {
+        await unsubscribe({
+          email: second.email,
+          token: generateUnsubscribeToken(second.email),
+        });
+      }
+      return { data: { id: `re_${randomUUID()}` }, error: null };
+    });
+
+    await runCampaignTick();
+
+    expect(members.map((m) => sendsTo(m.email).length).sort()).toEqual([0, 1]);
+    expect(sendsTo(second.email)).toHaveLength(0);
+    expect(await recipients(campaignId)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: second.id,
+          status: "SKIPPED",
+          skipReason: "not_subscribed:UNSUBSCRIBED",
+        }),
+      ]),
+    );
+  });
+
   it("refuses the relay's retry once the member has withdrawn", async () => {
     const tag = randomUUID();
     const member = await subscribed(tag);
@@ -338,6 +370,14 @@ describe("consent at send time", () => {
 });
 
 describe("the signup cooldown", () => {
+  it("sends one confirmation when the first signups for an address arrive together", async () => {
+    const email = `${randomUUID()}@db-tier.example.invalid`;
+
+    await Promise.all([1, 2, 3].map(() => subscribe({ email })));
+
+    expect(mockConfirmSend).toHaveBeenCalledTimes(1);
+  });
+
   it("sends one confirmation for repeat signups, and another once a failed send frees it", async () => {
     const email = `${randomUUID()}@db-tier.example.invalid`;
 

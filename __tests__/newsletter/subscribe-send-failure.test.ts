@@ -214,14 +214,13 @@ describe("subscribe — the signup cooldown", () => {
     });
   });
 
-  it("starts a fresh cooldown when an address that left the list signs up again", async () => {
+  it("leaves the claim to the compare-and-set alone, so a concurrent signup cannot reopen it", async () => {
     mockFindUnique.mockResolvedValue({ status: "UNSUBSCRIBED" });
 
     await subscribe(input);
 
-    expect(mockUpsert.mock.calls[0][0].update).toMatchObject({
-      status: "PENDING",
-      confirmationSentAt: null,
-    });
+    const { create, update } = mockUpsert.mock.calls[0][0];
+    expect(update).not.toHaveProperty("confirmationSentAt");
+    expect(create).not.toHaveProperty("confirmationSentAt");
   });
 });

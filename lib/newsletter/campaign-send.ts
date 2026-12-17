@@ -154,7 +154,12 @@ async function skip(id: string, reason: string): Promise<boolean> {
   return count > 0;
 }
 
-/** Claims, stages and attempts one recipient; a recipient another run claimed first is left to it. */
+/**
+ * Claims, stages and attempts one recipient; a recipient another run claimed
+ * first is left to it. Every consent withdrawal moves the member row off
+ * SUBSCRIBED in its own transaction, so the member row is read again here,
+ * locked against a withdrawal in flight, right before staging.
+ */
 async function sendOne(
   campaignId: string,
   content: CampaignContent,
@@ -162,7 +167,23 @@ async function sendOne(
   run: Run,
 ): Promise<void> {
   const message = campaignMessage(recipient.email, content);
-  const staged = await prisma.$transaction(async (tx) => {
+  const outcome = await prisma.$transaction(async (tx) => {
+    const [member] = await tx.$queryRaw<{ status: string }[]>`
+      SELECT m."status" FROM "CampaignRecipient" AS r
+        JOIN "NewsletterMailingListMember" AS m ON m."id" = r."memberId"
+       WHERE r."id" = ${recipient.id}
+         FOR SHARE OF m`;
+    if (!member) return null;
+    if (member.status !== "SUBSCRIBED") {
+      const { count } = await tx.campaignRecipient.updateMany({
+        where: { id: recipient.id, status: "QUEUED" },
+        data: {
+          status: "SKIPPED",
+          skipReason: `not_subscribed:${member.status}`,
+        },
+      });
+      return count > 0 ? ("skipped" as const) : null;
+    }
     const { count } = await tx.campaignRecipient.updateMany({
       where: { id: recipient.id, status: "QUEUED" },
       data: { status: "STAGED" },
@@ -174,12 +195,14 @@ async function sendOne(
       id: recipient.id,
     });
   });
-  if (!staged) return;
+  if (outcome === "skipped") run.result.skipped += 1;
+  if (!outcome || outcome === "skipped") return;
+  const staged = outcome;
   run.result.staged += 1;
-  const outcome = await attempt(staged, message, CAMPAIGN_EMAIL_TYPE, {
+  const sent = await attempt(staged, message, CAMPAIGN_EMAIL_TYPE, {
     budgetMs: EMAIL_BUDGET_MS.CONTACT_AND_NEWSLETTER,
   });
-  if (outcome.success) run.result.sent += 1;
+  if (sent.success) run.result.sent += 1;
 }
 
 /** Sends or skips one claimed batch, paced; false when the run's time ran out part-way. */

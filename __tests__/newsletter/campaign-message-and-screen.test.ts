@@ -43,9 +43,15 @@ describe("campaignSkipReason", () => {
     consentLive: true,
     suppression: undefined,
   };
-  const before = process.env.EMAIL_DELIVERY_MODE;
+  const before = {
+    EMAIL_DELIVERY_MODE: process.env.EMAIL_DELIVERY_MODE,
+    EMAIL_ALLOWLIST: process.env.EMAIL_ALLOWLIST,
+  };
   afterEach(() => {
-    process.env.EMAIL_DELIVERY_MODE = before;
+    for (const [name, value] of Object.entries(before)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
   });
 
   it("sends to a subscribed member with live consent", () => {
@@ -62,6 +68,7 @@ describe("campaignSkipReason", () => {
 
   it("holds an address outside the pre-launch allowlist", () => {
     process.env.EMAIL_DELIVERY_MODE = "allowlist";
+    process.env.EMAIL_ALLOWLIST = "";
 
     expect(campaignSkipReason(sendable)).toBeNull();
     expect(
