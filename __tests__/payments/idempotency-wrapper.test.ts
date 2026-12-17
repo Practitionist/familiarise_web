@@ -96,7 +96,11 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { NextRequest, NextResponse } from "next/server";
-import { IN_FLIGHT_LEASE_MS, withIdempotency } from "../../lib/api/idempotency";
+import {
+  IN_FLIGHT_LEASE_MS,
+  withIdempotency,
+  type IdempotencyOptions,
+} from "../../lib/api/idempotency";
 import { REQUEST_DEADLINE_MS } from "../../lib/api/request-budget";
 
 function req(body: unknown, key?: string): NextRequest {
@@ -347,7 +351,7 @@ describe("an unsettled claim is in flight only for its lease", () => {
   const send = (
     handler: () => Promise<NextResponse>,
     body: unknown = { a: 1 },
-    opts = RERUN_SAFE,
+    opts: IdempotencyOptions = RERUN_SAFE,
   ) => withIdempotency(req(body, KEY), opts, handler);
   const answers = (from: string) => async () => NextResponse.json({ from });
   /** A handler whose process died: it never returns, so its claim is never settled. */

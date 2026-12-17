@@ -95,7 +95,9 @@ export async function tryAutoConfirmProposal(
   // this is the only holder — no nesting, same lock order as accept.
   try {
     // Under a request deadline the lock wait ends in time for the write to start.
-    const underLock = deadline
+    const underLock: ReturnType<
+      typeof requestLockTiers
+    >["withAppointmentLock"] = deadline
       ? requestLockTiers(lockWaitUntil(deadline, "the auto-confirm"))
           .withAppointmentLock
       : withAppointmentLock;
