@@ -11,6 +11,7 @@ import { heldRecipientDomain } from "@/lib/email/delivery-guard";
 import { findSuppressed } from "@/lib/email/suppression";
 import { newId } from "@/lib/ids/new-id";
 import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
+import { compareStringsByCodeUnit } from "@/lib/stream/config-fingerprint";
 import {
   broadcastAudienceSchema,
   type BroadcastAudience,
@@ -43,8 +44,8 @@ export function campaignContentKey(
 /** The audience with its lists sorted, so the same filters compare equal. */
 function audienceKey(audience: BroadcastAudience): string {
   return JSON.stringify([
-    [...(audience.sources ?? [])].sort(),
-    [...(audience.tags ?? [])].sort(),
+    [...(audience.sources ?? [])].sort(compareStringsByCodeUnit),
+    [...(audience.tags ?? [])].sort(compareStringsByCodeUnit),
     audience.role ?? null,
   ]);
 }

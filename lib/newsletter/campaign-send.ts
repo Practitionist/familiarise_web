@@ -182,11 +182,33 @@ async function sendOne(
   if (outcome.success) run.result.sent += 1;
 }
 
+/** Sends or skips one claimed batch, paced; false when the run's time ran out part-way. */
+async function sendBatch(
+  campaign: CampaignContent & { id: string },
+  claimed: Claimed[],
+  run: Run,
+  pace: { started: boolean },
+): Promise<boolean> {
+  const reasons = await skipReasons(claimed, new Date());
+  for (const recipient of claimed) {
+    if (run.outOfTime()) return false;
+    const reason = reasons.get(recipient.id);
+    if (reason) {
+      if (await skip(recipient.id, reason)) run.result.skipped += 1;
+      continue;
+    }
+    if (pace.started) await sleep(SEND_GAP_MS);
+    pace.started = true;
+    await sendOne(campaign.id, campaign, recipient, run);
+  }
+  return true;
+}
+
 async function sendQueued(
   campaign: CampaignContent & { id: string },
   run: Run,
 ): Promise<void> {
-  let paced = false;
+  const pace = { started: false };
   while (!run.outOfTime()) {
     const claimed = await prisma.campaignRecipient.findMany({
       where: { campaignId: campaign.id, status: "QUEUED" },
@@ -195,18 +217,7 @@ async function sendQueued(
       select: { id: true, email: true, member: { select: MEMBER_SELECT } },
     });
     if (claimed.length === 0) return;
-    const reasons = await skipReasons(claimed, new Date());
-    for (const recipient of claimed) {
-      if (run.outOfTime()) return;
-      const reason = reasons.get(recipient.id);
-      if (reason) {
-        if (await skip(recipient.id, reason)) run.result.skipped += 1;
-        continue;
-      }
-      if (paced) await sleep(SEND_GAP_MS);
-      paced = true;
-      await sendOne(campaign.id, campaign, recipient, run);
-    }
+    if (!(await sendBatch(campaign, claimed, run, pace))) return;
   }
 }
 
