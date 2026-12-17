@@ -1,6 +1,6 @@
 ---
 name: booking-concurrency
-description: How this repo serializes concurrent booking writes — the Redis lock atoms and their exact key shapes, the global lock order, fail-closed acquisition, retry budgets against the function ceiling, TTL versus transaction timeout, CAS-in-WHERE as the optimistic lock, the SQL sidecar constraints, and Serializable retries. Load when touching utils/appointmentlock.ts, lib/db/serializable-retry.ts, lib/db/pg-errors.ts, prisma/sql/, or any booking write that races another writer — checkout, allocation, approval, reschedule, cancel, or a capture webhook.
+description: How this repo serializes concurrent booking writes — the Redis lock atoms and their exact key shapes, the global lock order, fail-closed acquisition, retry budgets against the function ceiling, the per-request budget every lock wait and write is cut from, TTL versus transaction timeout, CAS-in-WHERE as the optimistic lock, the SQL sidecar constraints, Serializable retries, and the idempotency lease. Load when touching utils/appointmentlock.ts, lib/api/request-budget.ts, lib/api/idempotency.ts, lib/db/booking-transaction.ts, lib/db/serializable-retry.ts, lib/db/pg-errors.ts, prisma/sql/, or any booking write that races another writer — checkout, allocation, approval, reschedule, cancel, or a capture webhook.
 ---
 
 # Booking Concurrency
@@ -201,13 +201,53 @@ Treat the ceiling as an observed figure, not a configured one: there is no
 `26000` constant and no `[functions]` timeout block in `netlify.toml`, only
 comments, and `lib/prisma.ts` explicitly disowns the old arithmetic around it.
 
+**One request budget per door.** Lock waits are only part of a request. Every
+door that writes under these locks finishes or refuses inside
+`REQUEST_DEADLINE_MS` (22 s) from the instant the request started
+(`requestDeadline()` in `lib/api/request-budget.ts`; checkout's
+`checkoutDeadline` is cut from the same module), because a function the host
+cuts never runs its `finally` and its grants stay until their TTL.
+
+- **Sizing.** `writeTxOptions(deadline, stage, attempt)` gives a write what is
+  left: refused under 2 s (3 s for a replay), a connection wait between 500 ms
+  and 2 s, the run the rest. `bookingTransaction` takes
+  `budget: { deadline, stage }`, cuts the limits per attempt after
+  `beforeAttempt`, and refuses as its first statement when the connection
+  arrived past the deadline. Never pass a fixed `maxWait` or `timeout` to a
+  request-path booking write.
+- **Lock waits.** `lockWaitUntil(deadline, stage)` ends a wait 2 s before the
+  deadline. Cancel and reschedule pass it to `requestLockTiers(until)`; the
+  allocator builds each tier's config with `allocatorLockWait` and
+  `eventTierLockWait` (`lib/booking/allocation/budget.ts`).
+- **Commit deadlines.** Cancel and the reschedule release commit by 16 s
+  (`endingEarlier(deadline, 6 s)`), keeping 6 s for what follows the commit;
+  the allocator's write may use the whole 22 s. Auto mode's search keeps its
+  10 s ceiling, lowered to what is left less 6 s (`searchBudgetMs`).
+- **The answer.** `ranOutOfTime(error)` is true for `RequestBudgetSpentError`
+  and for Prisma's P2028 when the transaction never started or was rolled back
+  at its timeout: nothing committed. Cancel and reschedule convert it with
+  `asOutOfTime` (`lib/booking/out-of-time.ts`) into the appointment lock's own
+  423 `APPOINTMENT_BUSY`, saying nothing was changed; the allocator's
+  `classifyError` answers 409 `LOCK_CONTENTION`. Convert only around the
+  pre-commit phase, never in a route's outer catch, so a failure after the
+  commit is never told "nothing was changed".
+- **After the commit.** Nothing is rolled back or failed for time. Bound every
+  post-commit loop by the request deadline (`deadline()` or `deadline.until`)
+  and skip a durable step once it has passed: the cancel's gateway cancels,
+  its refund drive (answers `PENDING`; the owed marker is the sweep's), its
+  whole-event refund bite (`until`) and its seat revocation (`until`). The
+  cancel's notices are staged after the commit and are not durable before
+  that, so they always run. The reschedule route starts no auto-confirm past
+  the deadline.
+
 ## 5. TTL must outlive the transaction, and be renewed per attempt
 
 A lock TTL is sized above the transaction it protects, then reduced by the drift
 factor (`effectiveTTL = floor(ttl * (1 - driftFactor))`). `APPROVAL_LOCK_TTL_MS`
 is 45 s against a 30 s Serializable transaction; `APPOINTMENT_LOCK_TTL_MS` is
-75 s against a 60 s reschedule transaction plus its maxWait; `lockAutoAllocate`
-defaults to 150 s. The consultee key lives one attempt plus slack
+75 s, shared by the budgeted doors (which finish inside 22 s) and by unbudgeted
+holders such as the re-time doors, the sweeps and the incident rebook, so it is
+not shortened. The consultee key lives one attempt plus slack
 (`CONSULTEE_LOCK_TTL_MS`, 60 s) and is re-armed ahead of each write attempt
 with `renewConsulteeBooking`, so a crashed request blocks its user for at most
 a minute. Per checkout type,
@@ -215,9 +255,12 @@ a minute. Per checkout type,
 `CLASS` 45 s each: one checkout attempt plus slack, renewed per attempt, because
 seat checkout holds the event key only around its commit (§11). Lifecycle doors
 under the event key (`withEventCheckoutLock`) use `EVENT_LIFECYCLE_LOCK_TTL_MS`,
-75 s. The allocator's slot batch lives `ALLOCATION_TX_MAX_WAIT_MS` plus
-`ALLOCATION_TX_TIMEOUT_MS` plus 15 s (`ALLOCATION_SLOT_BATCH_TTL_MS`), a
-host-time batch 60 s (`HOST_SLOT_BATCH_TTL_MS`), and `request-cap:` 60 s.
+75 s. Every grant the allocator takes itself (the `auto-allocate:` key, the
+`consultee-booking:` key and its renewals, the slot batch) lives `ALLOCATION_GRANT_TTL_MS`
+(`lib/booking/allocation/budget.ts`): the 22 s request budget plus 8 s, so a
+grant outlives any write it protects and a cut allocation frees its expert
+within 30 s. A host-time batch lives 60 s (`HOST_SLOT_BATCH_TTL_MS`), and
+`request-cap:` 60 s.
 
 Retries multiply the exposure: four Serializable attempts of up to 40 s each
 outlive a fixed 45 s grant. As of wave 5 (#1319) the approval path therefore
@@ -421,6 +464,32 @@ seat move writes its SEAT history row on the same `tx` as the move
 (`lib/booking/seat-history.ts`); a caller whose CAS pins one from-status skips
 the pre-read.
 
+## 12. An idempotency claim is in flight for a lease
+
+`withIdempotency` (`lib/api/idempotency.ts`) claims a key with one insert and
+stamps `IdempotencyRecord.lockedUntilAt`. A settled claim (2xx) replays its
+receipt for 24 hours; a non-2xx or a throw frees the key; settle and free
+writes repeat the claim's creation instant, so an attempt that lost its claim
+never overwrites or deletes the winner's receipt.
+
+A claim its holder never settled (the process died) is in flight until
+`lockedUntilAt`. For a door that passes `rerunSafe: true` that is
+`IN_FLIGHT_LEASE_MS`, 44 s: twice the request budget, so longer than a budgeted
+handler runs. After it a retry with the same key and body takes the claim over
+with one conditional write that repeats the lease it read (of two retries one
+runs) and the handler runs again. For any other door the lease is the key's
+24-hour expiry, and a claim with no lease reads the same way.
+
+Declare `rerunSafe` only when a second run after the first one committed
+refuses or replays through the door's own state check. Today: the plan-session
+return and drop doors (the session is no longer SCHEDULED) and the incident
+rebook (the remedy is claimed by compare-and-set). Not the reschedule door
+(once the first release's request is closed, the same body releases the
+booking again) and not the class series move (it re-moves the sessions onto
+the times they hold and renews the free-leave window). A new caller must be
+added to the door list in `__tests__/payments/idempotency-wrapper.test.ts`,
+which fails on an unlisted one.
+
 ## Deprecated & Superseded Approaches
 
 - **Per-atom sequential slot locks.** `lockSlotInterval` used to take atoms one
@@ -437,3 +506,9 @@ the pre-read.
 - **The `trial-slot-booking:` namespace.** Nothing else read it, so a trial and
   a checkout for the same consultant-minute never contended. Trials take the
   shared `slot-booking:` atoms; the namespace must not come back.
+- **Fixed lifecycle timeouts.** The reschedule transaction ran up to 60 s, the
+  cancel 10 s plus 30 s and the allocation 8 s plus 30 s, under a 150 s
+  `auto-allocate:` key and a 53 s slot batch; the request budget replaced them.
+- **A 24-hour in-flight lock on every idempotency key.** A crashed handler
+  blocked its key for a day on every door; `rerunSafe` doors now free it after
+  the 44 s lease.

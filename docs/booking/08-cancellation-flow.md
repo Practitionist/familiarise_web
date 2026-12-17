@@ -60,7 +60,7 @@ flowchart TD
     DISP -->|No| M["Extract notification data\n(user IDs, names, plan title, dateTime)"]
     M --> CTX["resolveBookingRefundContext()\nfor consultation/subscription\n(MUST precede the cancel)"]
     CTX --> N[Build cancellationData payload]
-    N --> O["Begin $transaction\n(30s timeout, 10s maxWait)"]
+    N --> O["Begin $transaction\n(limits cut from the request budget:\ncommit by 16 s)"]
     O --> P{Event type?}
     P -->|Consultation| Q["CAS updateMany Consultation:\nstatus, reason, notes,\ncancelledAt, cancelledBy"]
     P -->|Subscription| R["CAS updateMany Subscription:\nstatus, reason, notes,\ncancelledAt, cancelledBy"]
@@ -245,7 +245,8 @@ A credit-funded booking reports `REFUNDED` with an `amountRefundedPaise` of zero
 | 404    | Appointment not found in database         | `{ "error": "Appointment not found" }`                             | ID does not match any appointment row                                      |
 | 409    | Open payment dispute                      | `{ "error": "...", "code": "DISPUTE_ACTIVE" }`                     | A dispute is live on this consultation or plan                             |
 | 409    | Booking is no longer cancellable          | `{ "error": "...", "code": "NOT_CANCELLABLE" }`                    | The CAS update matched zero rows — already cancelled, completed or expired |
-| 500    | Transaction failure or unexpected error   | `{ "error": "Failed to cancel appointment" }`                      | Database error, connection timeout, or other                               |
+| 423    | Lock held, or out of the request budget   | `{ "error": "...", "code": "APPOINTMENT_BUSY" }`                   | Another writer holds the booking, or the cancel could not commit by 16 s   |
+| 500    | Transaction failure or unexpected error   | `{ "error": "Failed to cancel appointment" }`                      | Database error or other                                                    |
 
 The two 409s are told apart by their `code`, not their message, and both are terminal for that request rather than retryable. `DISPUTE_ACTIVE` is checked before the transaction opens, because refunding while a chargeback is contested would pay the customer twice. Nothing is written on either path, so a refused cancellation leaves the booking exactly as it was. The refusal covers a 1:1 booking only. A class or a webinar is one appointment carrying every seat's payment, so one seat's dispute does not stop the host or staff cancelling it (or the host re-timing a webinar): every other seat is refunded as usual and the disputed seat's owed refund is stamped and waits for its dispute ([Chargebacks](../finance/30-refunds-disputes/02-chargebacks.md), section 2).
 
@@ -514,7 +515,7 @@ const cancellationData = {
 
 ### Step 6: Transaction
 
-Three operations execute atomically within a 30-second timeout. None of them deletes anything.
+Three operations execute atomically inside one transaction whose limits are cut from the request budget. None of them deletes anything.
 
 **Operation 1** -- Compare-and-set the consultation record:
 
@@ -978,21 +979,29 @@ The same reasoning extends to the slots. `Meeting` and `Recording` rows from Str
 ### Transaction Configuration
 
 ```typescript
-const result = await prisma.$transaction(
+const committed = await bookingTransaction(
   async (tx) => {
     /* ... */
   },
   {
-    maxWait: 10000, // 10 seconds: max time waiting for a DB connection from the pool
-    timeout: 30000, // 30 seconds: max duration of the transaction itself
+    // Each attempt's maxWait and timeout are cut from what is left before the commit deadline.
+    budget: { deadline: commitBy, stage: "the cancel" },
+    beforeAttempt: async () => {
+      await renewEventLock();
+      await renewAppointmentLock(lock);
+    },
   },
 );
 ```
 
-| Parameter | Value     | Default  | Why It Is Changed                                                                                                                       |
-| --------- | --------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `maxWait` | 10,000 ms | 2,000 ms | Under high load, the connection pool can be saturated. 10 seconds gives more time to acquire a connection before failing.               |
-| `timeout` | 30,000 ms | 5,000 ms | Although the transaction only runs fast indexed writes, the increased timeout provides safety margin under extreme database contention. |
+The request has one budget, 22 s from the instant it started (`requestDeadline()` in `lib/api/request-budget.ts`), and the cancel must commit by 16 s (`commitBy`), which keeps 6 s for the refund drive and the notices. `writeTxOptions` sizes each attempt:
+
+| Parameter | Value                                         | Why                                                                                                   |
+| --------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `maxWait` | what is left less 4 s, between 500 ms and 2 s | A saturated pool is waited for only while the run after it can still finish.                          |
+| `timeout` | what is left after the connection wait        | The transaction never runs past the commit deadline, so the host never cuts it and strands its locks. |
+
+An attempt left under 2 s (3 s for a deadlock replay) is not started. Out of time before the commit, the route answers 423 `APPOINTMENT_BUSY`, "We couldn't finish this in time, so nothing was changed. Please try again in a moment." After the commit nothing fails for time: each durable step stops at 22 s and is left to its sweep ([Request budgets](./12-concurrency-and-locking.md#request-budgets)).
 
 ### Operation Order Within the Transaction
 
@@ -1369,7 +1378,7 @@ sequenceDiagram
     end
 
     rect rgb(255, 243, 224)
-        Note over API,DB: Phase 2: Transaction (30s timeout)
+        Note over API,DB: Phase 2: Transaction (commits by 16 s)
         API->>DB: BEGIN TRANSACTION
         API->>DB: updateMany consultation/subscription/webinar/class<br/>SET status = CANCELLED (+ audit fields)<br/>WHERE status IN (allowed-from)
         Note over API,DB: 0 rows matched -> throw 409 NOT_CANCELLABLE<br/>(rolls back, no refund attempted)
