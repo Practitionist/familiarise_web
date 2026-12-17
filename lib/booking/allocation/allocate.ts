@@ -19,7 +19,8 @@ import {
   AllocationRaceError,
   SlotsTakenError,
 } from "@/lib/booking/allocation/slot-batch";
-import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
+import { attemptTrigger, type StagedTrigger } from "@/lib/novu";
+import { scheduleAfter } from "@/lib/api/after-safe";
 import {
   classifyError,
   isModeledOutcome,
@@ -51,9 +52,20 @@ export async function allocate(
       await underAppointmentLock(request, () => dispatch(request));
     // The bells and any first-placement confirmation were staged in the write
     // transaction; only the attempt runs after commit, and the relay delivers a miss.
-    if (stagedNotices) {
+    const bells = (stagedNotices?.bells ?? []).filter(
+      (row): row is StagedTrigger => Boolean(row),
+    );
+    if (bells.length > 0) {
+      void scheduleAfter(async () => {
+        for (const staged of bells) await attemptTrigger(staged);
+      }, "scheduling.allocate.post-commit");
+    }
+    if (stagedNotices?.emails?.length) {
+      // Loaded on demand: only a first placement stages an email.
+      const { flushNotificationsAfter } =
+        await import("@/lib/novu/stage-then-attempt");
       await flushNotificationsAfter(
-        stagedNotices,
+        { emails: stagedNotices.emails },
         "scheduling.allocate.post-commit",
       );
     }
