@@ -11,9 +11,14 @@ import {
   isPublicExpertProfile,
   publicProfileFacts,
 } from "@/lib/profiles/public-profile";
+import {
+  reviewEngagementSelect,
+  reviewEngagementTag,
+  type ReviewEngagementFacts,
+} from "@/lib/reviews-engagement";
 import type {
   AppointmentsType,
-  ReviewActor,
+  Prisma,
   RatingCause,
   ReviewTrack,
   OccurrenceCompletionStatus,
@@ -198,6 +203,29 @@ interface ScorableReview {
   ratingUnitId: string | null;
 }
 
+/** What a score read selects: the rating, its track and event, the staff exclusion, and the engagement facts. */
+export const scorableReviewSelect = {
+  ...reviewEngagementSelect,
+  id: true,
+  rating: true,
+  ratingUnitId: true,
+  excludedFromAggregateAt: true,
+} satisfies Prisma.ExpertReviewSelect;
+
+/**
+ * A review counts toward a score when it names a booking, staff have not
+ * excluded it, and its engagement was charged and not fully refunded.
+ */
+export function countsTowardScore(
+  review: ReviewEngagementFacts & { excludedFromAggregateAt: Date | null },
+): boolean {
+  return (
+    review.appointmentId !== null &&
+    review.excludedFromAggregateAt === null &&
+    reviewEngagementTag(review) === null
+  );
+}
+
 /** One track's answer. */
 interface TrackScore {
   /** The plain arithmetic mean of the data points; NULL below the publication gate. */
@@ -290,31 +318,28 @@ export type ScoringTx = {
  * tells a buyer of either one nothing. Airbnb shows a listing rating beside a
  * host rating for the same reason.
  *
+ * Only reviews that `countsTowardScore` enter either track, so the distinct-client
+ * and response gates count the same set as the averages.
+ *
  * Every create/update/delete must call this inside a Serializable transaction
  * with retry — it is a read-then-write over rows two concurrent reviewers both
  * touch, so at READ COMMITTED the second write overwrites an average computed
  * without the first review and the published score stays wrong.
  */
-async function recomputeSingleConsultantRating(
+export async function recomputeConsultantRating(
   tx: ScoringTx,
   consultantProfileId: string,
-  now: Date,
+  now: Date = new Date(),
 ): Promise<void> {
-  const liveRows = await tx.expertReview.findMany({
+  const rows = await tx.expertReview.findMany({
+    relationLoadStrategy: "join",
     where: { expertProfileId: consultantProfileId, deletedAt: null },
-    select: {
-      rating: true,
-      track: true,
-      ratingUnitId: true,
-      excludedFromAggregateAt: true,
-    },
+    select: scorableReviewSelect,
   });
-  const rows: ScorableReview[] = liveRows.filter(
-    (r) => r.excludedFromAggregateAt === null,
-  );
+  const counted: ScorableReview[] = rows.filter(countsTowardScore);
 
-  const one = scoreTrack(oneToOnePoints(rows), MIN_RATED_CLIENTS_ONE_TO_ONE);
-  const group = scoreTrack(groupPoints(rows), MIN_RATED_EVENTS_GROUP);
+  const one = scoreTrack(oneToOnePoints(counted), MIN_RATED_CLIENTS_ONE_TO_ONE);
+  const group = scoreTrack(groupPoints(counted), MIN_RATED_EVENTS_GROUP);
 
   await tx.expertProfile.update({
     where: { id: consultantProfileId },
@@ -326,301 +351,6 @@ async function recomputeSingleConsultantRating(
       ratingAggregatedAt: now,
     },
   });
-}
-
-function isFullTx(tx: ScoringTx | Tx): tx is Tx {
-  return (
-    "appointment" in tx &&
-    "create" in tx.expertReview &&
-    "update" in tx.expertReview
-  );
-}
-
-function collectPresentersByAppointment(
-  appointments: Array<{
-    id: string;
-    webinar: {
-      webinarPlan: {
-        expertProfileId: string | null;
-        collaborators: Array<{ expertProfileId: string }>;
-      };
-    } | null;
-    class: {
-      classPlan: {
-        expertProfileId: string | null;
-        collaborators: Array<{ expertProfileId: string }>;
-      };
-    } | null;
-  }>,
-  primaryConsultantProfileId: string,
-): {
-  presentersByAppointment: Map<string, string[]>;
-  targetPresenterIds: string[];
-} {
-  const presentersByAppointment = new Map<string, string[]>();
-  const allPresenterIds = new Set<string>();
-
-  for (const appt of appointments) {
-    const plan = appt.webinar?.webinarPlan ?? appt.class?.classPlan;
-    if (plan?.expertProfileId !== primaryConsultantProfileId) {
-      continue;
-    }
-    const presenterIds = [
-      ...new Set(
-        plan.collaborators
-          .map((c) => c.expertProfileId)
-          .filter((id) => id !== primaryConsultantProfileId),
-      ),
-    ];
-    if (presenterIds.length > 0) {
-      presentersByAppointment.set(appt.id, presenterIds);
-      for (const id of presenterIds) allPresenterIds.add(id);
-    }
-  }
-
-  return {
-    presentersByAppointment,
-    targetPresenterIds: [...allPresenterIds],
-  };
-}
-
-async function syncPresenterReviewCopy(
-  tx: Tx,
-  presenterId: string,
-  source: {
-    appointmentId: string;
-    learnerProfileId: string;
-    ratingUnitId: string;
-    rating: number;
-    reviewDescription: string | null;
-    isAnonymous: boolean;
-    ratedOccurrenceAt: Date | null;
-    deletedAt: Date | null;
-    removedBy: ReviewActor | null;
-    excludedFromAggregateAt: Date | null;
-  },
-  existing:
-    | {
-        id: string;
-        rating: number;
-        reviewDescription: string | null;
-        isAnonymous: boolean;
-        deletedAt: Date | null;
-        removedBy: ReviewActor | null;
-        excludedFromAggregateAt: Date | null;
-      }
-    | undefined,
-): Promise<boolean> {
-  if (!existing) {
-    if (source.deletedAt !== null) return false;
-    await tx.expertReview.create({
-      data: {
-        rating: source.rating,
-        reviewDescription: source.reviewDescription,
-        expertProfileId: presenterId,
-        learnerProfileId: source.learnerProfileId,
-        appointmentId: source.appointmentId,
-        isAnonymous: source.isAnonymous,
-        track: "GROUP",
-        ratingUnitId: source.ratingUnitId,
-        ratedOccurrenceAt: source.ratedOccurrenceAt,
-        excludedFromAggregateAt: source.excludedFromAggregateAt,
-      },
-    });
-    return true;
-  }
-
-  const copyModeratedIndependently =
-    existing.removedBy !== null && existing.removedBy !== source.removedBy;
-  if (copyModeratedIndependently) return false;
-
-  const contentChanged =
-    existing.rating !== source.rating ||
-    existing.reviewDescription !== source.reviewDescription ||
-    existing.isAnonymous !== source.isAnonymous;
-  const moderationChanged =
-    existing.deletedAt?.getTime() !== source.deletedAt?.getTime() ||
-    existing.removedBy !== source.removedBy ||
-    existing.excludedFromAggregateAt?.getTime() !==
-      source.excludedFromAggregateAt?.getTime();
-
-  if (!contentChanged && !moderationChanged) return false;
-
-  await tx.expertReview.update({
-    where: { id: existing.id },
-    data: {
-      rating: source.rating,
-      reviewDescription: source.reviewDescription,
-      isAnonymous: source.isAnonymous,
-      deletedAt: source.deletedAt,
-      removedBy: source.removedBy,
-      excludedFromAggregateAt: source.excludedFromAggregateAt,
-    },
-  });
-  return true;
-}
-
-/**
- * Attribute GROUP session reviews (and any subsequent edits, withdrawals, or
- * moderation changes) on a primary host's profile to accepted PRESENTER
- * collaborators (`CO_HOST` / `CO_INSTRUCTOR`), preserving unique and removal
- * check constraints on `ConsultantReview`, and recompute each presenter's score.
- */
-async function fanOutGroupSessionReviews(
-  tx: Tx,
-  primaryConsultantProfileId: string,
-  now: Date,
-): Promise<void> {
-  const groupReviews = await tx.expertReview.findMany({
-    where: {
-      expertProfileId: primaryConsultantProfileId,
-      track: "GROUP",
-      appointmentId: { not: null },
-      ratingUnitId: { not: null },
-    },
-    select: {
-      appointmentId: true,
-      learnerProfileId: true,
-      ratingUnitId: true,
-      rating: true,
-      reviewDescription: true,
-      isAnonymous: true,
-      ratedOccurrenceAt: true,
-      deletedAt: true,
-      removedBy: true,
-      excludedFromAggregateAt: true,
-    },
-  });
-  if (groupReviews.length === 0) return;
-
-  const appointmentIds = [
-    ...new Set(
-      groupReviews
-        .map((r) => r.appointmentId)
-        .filter((id): id is string => id !== null),
-    ),
-  ];
-  const appointments = await tx.appointment.findMany({
-    where: { id: { in: appointmentIds } },
-    select: {
-      id: true,
-      webinar: {
-        select: {
-          webinarPlan: {
-            select: {
-              expertProfileId: true,
-              collaborators: {
-                where: { status: "ACCEPTED", tier: "PRESENTER" },
-                select: { expertProfileId: true },
-              },
-            },
-          },
-        },
-      },
-      class: {
-        select: {
-          classPlan: {
-            select: {
-              expertProfileId: true,
-              collaborators: {
-                where: { status: "ACCEPTED", tier: "PRESENTER" },
-                select: { expertProfileId: true },
-              },
-            },
-          },
-        },
-      },
-    },
-  });
-
-  const { presentersByAppointment, targetPresenterIds } =
-    collectPresentersByAppointment(appointments, primaryConsultantProfileId);
-  if (targetPresenterIds.length === 0) return;
-
-  const consulteeIds = [
-    ...new Set(groupReviews.map((r) => r.learnerProfileId)),
-  ];
-  const unitIds = [
-    ...new Set(
-      groupReviews
-        .map((r) => r.ratingUnitId)
-        .filter((id): id is string => id !== null),
-    ),
-  ];
-
-  // Query without `deletedAt: null` because `consultant_review_pair_track_event_key`
-  // enforces uniqueness across all non-null track rows regardless of soft deletion.
-  const existingRows = await tx.expertReview.findMany({
-    where: {
-      expertProfileId: { in: targetPresenterIds },
-      learnerProfileId: { in: consulteeIds },
-      track: "GROUP",
-      ratingUnitId: { in: unitIds },
-    },
-    select: {
-      id: true,
-      expertProfileId: true,
-      learnerProfileId: true,
-      ratingUnitId: true,
-      rating: true,
-      reviewDescription: true,
-      isAnonymous: true,
-      deletedAt: true,
-      removedBy: true,
-      excludedFromAggregateAt: true,
-    },
-  });
-  const keyOf = (
-    consultantId: string,
-    consulteeId: string,
-    unitId: string,
-  ): string => `${consultantId}|${consulteeId}|${unitId}`;
-  const existingMap = new Map(
-    existingRows.map((row) => [
-      keyOf(row.expertProfileId, row.learnerProfileId, row.ratingUnitId!),
-      row,
-    ]),
-  );
-
-  const dirtyPresenterIds = new Set<string>();
-  for (const source of groupReviews) {
-    if (!source.appointmentId || !source.ratingUnitId) continue;
-    const presenterIds =
-      presentersByAppointment.get(source.appointmentId) ?? [];
-    for (const presenterId of presenterIds) {
-      const existing = existingMap.get(
-        keyOf(presenterId, source.learnerProfileId, source.ratingUnitId),
-      );
-      const updated = await syncPresenterReviewCopy(
-        tx,
-        presenterId,
-        {
-          ...source,
-          appointmentId: source.appointmentId,
-          ratingUnitId: source.ratingUnitId,
-        },
-        existing,
-      );
-      if (updated) {
-        dirtyPresenterIds.add(presenterId);
-      }
-    }
-  }
-
-  for (const presenterId of dirtyPresenterIds) {
-    await recomputeSingleConsultantRating(tx, presenterId, now);
-  }
-}
-
-export async function recomputeConsultantRating(
-  tx: ScoringTx,
-  consultantProfileId: string,
-  now: Date = new Date(),
-): Promise<void> {
-  await recomputeSingleConsultantRating(tx, consultantProfileId, now);
-  if (isFullTx(tx)) {
-    await fanOutGroupSessionReviews(tx, consultantProfileId, now);
-  }
 }
 
 /** One session a consultee is entitled to review. */
