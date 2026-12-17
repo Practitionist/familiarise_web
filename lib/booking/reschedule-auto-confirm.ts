@@ -163,7 +163,7 @@ export async function tryAutoConfirmProposal(
   } catch (err) {
     // Auto-confirm is best effort: a busy appointment, a spent request budget
     // or an unreachable lock service leaves the proposal PENDING_REVIEW for the
-    // consultant, exactly like a validation refusal, rather than failing the
+    // expert, exactly like a validation refusal, rather than failing the
     // reschedule request.
     if (
       err instanceof AppointmentBusyError ||

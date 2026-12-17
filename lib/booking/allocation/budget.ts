@@ -25,7 +25,7 @@ export const ALLOCATION_WRITE = "the allocation";
 const AFTER_SEARCH_RESERVE_MS = WRITE_FLOOR_MS + WRITE_RUN_RESERVE_MS;
 
 /**
- * How long every grant the allocator takes lives (expert, consultee, slot
+ * How long every grant the allocator takes lives (expert, learner, slot
  * batch): the whole request budget plus the two write reserves, so a grant
  * outlives any write it protects and a cut request frees it within 30 s.
  */
@@ -37,7 +37,7 @@ export function allocationDeadline(given?: RequestDeadline): RequestDeadline {
   return given ?? requestDeadline();
 }
 
-/** One lock tier's wait (appointment, expert, consultee), ending in time for the write to start. */
+/** One lock tier's wait (appointment, expert, learner), ending in time for the write to start. */
 export function allocatorLockWait(deadline: RequestDeadline): LockRetryConfig {
   return {
     ...ALLOCATOR_LOCK_RETRY_CONFIG,
