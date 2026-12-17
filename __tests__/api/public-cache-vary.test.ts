@@ -66,7 +66,7 @@ describe("GET /api/user/reviews", () => {
       "public, s-maxage=120, stale-while-revalidate=300",
     );
     expect(res.headers.get("netlify-vary")).toBe(
-      "query=rating|consultantId|search",
+      "query=rating|consultantId|search|cursor",
     );
   });
 
