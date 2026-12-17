@@ -756,7 +756,7 @@ model AppointmentFeedback {
   // #1550 — the consultant on the rated call (or the plan's, for a whole-
   // appointment rating), so the org rollup groups without a join.
   expertProfileId      String? @db.Uuid
-  // #1580 — the PRESENTER collaborator on the rated call's plan, if any.
+  // Neither written nor read; a contract migration drops it once no deploy writes it.
   coPresenterProfileId String? @db.Uuid
 
   // Kept alongside the occurrence: the org quality aggregate and every appointment-
