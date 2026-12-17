@@ -396,6 +396,7 @@ describe("nothing irreversible starts once the checks' 12 s have passed", () => 
       .mockImplementationOnce(async (validatedData) => ({
         validatedData,
         organizationId: "org-1",
+        organizationName: "Acme Corp",
         programAssignmentId: "pa-1",
         fundingProgramId: "prog-1",
         callerMembershipId: "mem-1",
@@ -623,6 +624,7 @@ describe("a booking confirmed at checkout", () => {
           .mockImplementationOnce(async (validatedData) => ({
             validatedData,
             organizationId: "org-1",
+            organizationName: "Acme Corp",
             programAssignmentId: "pa-1",
             fundingProgramId: "prog-1",
             callerMembershipId: "mem-1",
@@ -645,6 +647,12 @@ describe("a booking confirmed at checkout", () => {
       const res = await POST(consultationCheckout());
 
       expect(res.status).toBe(200);
+      // Only an organisation's own rail names it to the learner as the payer.
+      expect(commitCheckout).toHaveBeenCalledWith(
+        expect.objectContaining({
+          paidBy: fundingSource ? "Acme Corp" : null,
+        }),
+      );
       expect(flushNotificationsAfter).toHaveBeenCalledWith(
         committed.bookedNotice,
         "checkout.booked",

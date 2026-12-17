@@ -29,7 +29,7 @@ import type { CheckoutCommitInput } from "@/lib/payments/checkout/commit/types";
 import type { PriorSeatPayment } from "@/lib/payments/checkout/seats";
 import {
   readSeatJoin,
-  stageConsultationNoticeTx,
+  stageOneToOneNoticeTx,
   stageSeatNoticeTx,
 } from "@/lib/payments/checkout/booked-notice";
 import { stageCreditsApplied } from "@/lib/referrals/referral-notify";
@@ -60,6 +60,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
     isOrgSponsoredPayment,
     isZeroAmountPayment,
     preparedSeatNotice,
+    paidBy,
   } = input;
   const {
     amount,
@@ -308,6 +309,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
                 userId,
                 join,
                 prepared: preparedSeatNotice,
+                paidBy,
               })
             : null;
         };
@@ -350,16 +352,19 @@ export async function commitCheckout(input: CheckoutCommitInput) {
         await recordSynchronousEarnings(tx, input, { payment, skipPayment });
         // Every notice is staged after the commit's last refusal.
         const seatNotice = await stageConfirmedSeatNotice();
-        // A consultation confirmed here never sees a capture; a subscription is announced when placed.
-        const consultationNotice =
+        // A consultation or subscription confirmed here never sees a capture.
+        const oneToOneType = validatedData.appointmentType;
+        const oneToOneNotice =
           skipPayment &&
           createdAppointment &&
-          validatedData.appointmentType === "CONSULTATION"
-            ? await stageConsultationNoticeTx(tx, {
+          (oneToOneType === "CONSULTATION" || oneToOneType === "MENTORSHIP")
+            ? await stageOneToOneNoticeTx(tx, {
                 appointmentId: createdAppointment.id,
+                appointmentType: oneToOneType,
                 userId,
                 buyerName: input.priced.buyerName,
                 paymentId: payment.id,
+                paidBy,
               })
             : null;
         // A gateway payment's notice waits for its capture; these rails never see one.
@@ -378,7 +383,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
           appointmentId: createdAppointment?.id,
           paymentId: payment.id,
           reusedPaymentIntent: null as string | null,
-          bookedNotice: seatNotice ?? consultationNotice,
+          bookedNotice: seatNotice ?? oneToOneNotice,
           holdExpiresAt: payment.expiresAt,
           creditsApplied: actualCreditsApplied,
           creditNotices,

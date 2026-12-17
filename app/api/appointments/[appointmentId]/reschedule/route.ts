@@ -57,7 +57,7 @@ import { notifyAppointmentRescheduled } from "@/lib/novu/service";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { stageAppointmentRescheduledEmail } from "@/lib/email/senders/booking";
 import { notificationScope } from "@/lib/novu/workflows";
-import { notificationHref } from "@/lib/novu/resolve-href";
+import { appointmentItemHref } from "@/lib/novu/resolve-href";
 import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
 import {
   checkProposalPlaceable,
@@ -1297,10 +1297,7 @@ async function requestReschedule(
             proposedAt,
             autoConfirmed,
           });
-          const dashboardUrl = notificationHref(
-            appointment.organizationId,
-            "appointments",
-          );
+          const dashboardUrl = appointmentItemHref(appointment.id);
           // A proposal, or a move that confirmed itself, reaches the party who
           // did not act whatever their switches say.
           const proposed = variant.outcome === "PROPOSED";

@@ -54,16 +54,8 @@ export function notificationHref(
   return `${base}/dashboard/organization/${organizationId}/${libraryAwarePath(surface)}`;
 }
 
-/**
- * One booking's recordings, multi-recipient safe. B2C goes through the go
- * resolver's participation read, so a host lands on their hosted side and an
- * attendee on theirs; org-hosted stays on the org Library.
- */
-export function appointmentRecordingsHref(
-  organizationId: string | null | undefined,
-  appointmentId: string,
-): string {
-  if (organizationId) return notificationHref(organizationId, "recordings");
+/** One booking's recordings, multi-recipient safe: each viewer opens them on their own side, an organisation member in its tree. */
+export function appointmentRecordingsHref(appointmentId: string): string {
   return appointmentItemHref(appointmentId, "/recordings");
 }
 

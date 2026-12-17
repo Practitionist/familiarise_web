@@ -1,6 +1,6 @@
 import { notifyAppointmentCancelled } from "@/lib/novu/service";
 import { notificationScope } from "@/lib/novu/workflows";
-import { notificationHref } from "@/lib/novu/resolve-href";
+import { appointmentItemHref } from "@/lib/novu/resolve-href";
 import { attemptTrigger, type StagedTrigger } from "@/lib/novu/outbox";
 import { EMAIL_BUDGET_MS, sendAppointmentCancelledEmail } from "@/lib/email";
 import { stageAppointmentCancelledEmail } from "@/lib/email/senders/booking";
@@ -43,7 +43,7 @@ export const UNSCHEDULED_SUBSCRIPTION_REASON =
 export async function notifyConsulteeRequestExpired(
   notice: RequestExpiredNotice,
 ): Promise<void> {
-  const dashboardUrl = notificationHref(notice.organizationId, "appointments");
+  const dashboardUrl = appointmentItemHref(notice.appointmentId);
   try {
     await notifyAppointmentCancelled(
       [notice.consulteeUserId],
@@ -90,7 +90,7 @@ export async function stageRequestEndedNotice(
   opts: { recipients: string[]; refundText?: string; refundUserIds?: string[] },
 ): Promise<StagedRequestExpiredNotice> {
   if (opts.recipients.length === 0) return { bells: [], emails: [] };
-  const dashboardUrl = notificationHref(notice.organizationId, "appointments");
+  const dashboardUrl = appointmentItemHref(notice.appointmentId);
   const bells = await notifyAppointmentCancelled(
     opts.recipients,
     bellPayload(notice, dashboardUrl),

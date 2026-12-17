@@ -52,7 +52,7 @@ import {
   formatNotificationDateTime,
   resolveRecipientTimezones,
 } from "@/lib/novu/humanize";
-import { notificationHref } from "@/lib/novu/resolve-href";
+import { appointmentItemHref, notificationHref } from "@/lib/novu/resolve-href";
 import { stageAppointmentCancelledEmail } from "@/lib/email/senders/booking";
 import type { StagedRecipientEmail } from "@/lib/email/send-to-recipients";
 
@@ -305,7 +305,7 @@ export async function freezePlanForDispute(
   const userIds = [expert?.id, learner?.id].filter(
     (id): id is string => typeof id === "string",
   );
-  const dashboardUrl = notificationHref(wrapper.organizationId, "appointments");
+  const dashboardUrl = appointmentItemHref(wrapper.id);
   const title = sub.mentorshipPlan.title;
   const bells = await stagePlanBells(tx, userIds, {
     key: `dispute-freeze:${args.disputeRowId}`,

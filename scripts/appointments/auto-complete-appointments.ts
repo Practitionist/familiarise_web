@@ -36,7 +36,10 @@ import { stageTrialCompletedNotices } from "@/lib/booking/trial-completed-notice
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { notifyAppointmentCompleted } from "../../lib/novu/service";
 import { notificationScope } from "../../lib/novu/workflows";
-import { notificationHref } from "../../lib/novu/resolve-href";
+import {
+  appointmentItemHref,
+  notificationHref,
+} from "../../lib/novu/resolve-href";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import {
   startDeadline,
@@ -722,10 +725,9 @@ async function completeConsultations(
         (id): id is string => !!id,
       );
       if (userIds.length > 0) {
-        const dashboardUrl = notificationHref(
-          consultation.appointment?.organizationId,
-          "appointments",
-        );
+        const dashboardUrl = consultation.appointment
+          ? appointmentItemHref(consultation.appointment.id)
+          : notificationHref(null, "appointments");
         const [bellResults, emailRows] = await Promise.all([
           notifyAppointmentCompleted(
             userIds,
@@ -909,10 +911,9 @@ async function completeSubscriptions(
         (id): id is string => !!id,
       );
       if (userIds.length > 0) {
-        const dashboardUrl = notificationHref(
-          subscription.appointment?.organizationId,
-          "appointments",
-        );
+        const dashboardUrl = subscription.appointment
+          ? appointmentItemHref(subscription.appointment.id)
+          : notificationHref(null, "appointments");
         const [bellResults, emailRows] = await Promise.all([
           notifyAppointmentCompleted(
             userIds,
@@ -1072,10 +1073,9 @@ async function completeTrials(
           planTitle: trial.mentorshipPlan.title,
           mentorshipPlanId: trial.mentorshipPlanId,
           startsAt: lastSlot?.startsAt ?? null,
-          dashboardUrl: notificationHref(
-            trial.appointment?.organizationId,
-            "appointments",
-          ),
+          dashboardUrl: trial.appointment
+            ? appointmentItemHref(trial.appointment.id)
+            : notificationHref(null, "appointments"),
         });
         await flushNotificationsAfter(
           {

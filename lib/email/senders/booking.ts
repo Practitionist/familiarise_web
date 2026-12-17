@@ -112,7 +112,12 @@ export interface AppointmentBookedEmailArgs {
   consultantName: string;
   planTitle: string;
   appointmentType: string;
-  startsAt: Date;
+  /** Null only for `subscribed`. */
+  startsAt: Date | null;
+  /** A subscription bought before any session: only its expert is told, to schedule them. */
+  subscribed?: boolean;
+  /** The organisation that paid, named to the learner alone. */
+  paidBy?: string;
   /** The next session ahead, which the attendee's calendar links name; none means no links. */
   calendarSession?: CalendarSession | null;
   dashboardUrl: string;
@@ -130,7 +135,9 @@ function bookedSpec(args: AppointmentBookedEmailArgs): RecipientEmailSpec {
     subject: (r) =>
       role(r) === "consultee"
         ? `Your ${type} with ${args.consultantName} is confirmed`
-        : `New booking: ${args.consulteeName} for ${args.planTitle}`,
+        : args.subscribed
+          ? `New subscriber: ${args.consulteeName} for ${args.planTitle}`
+          : `New booking: ${args.consulteeName} for ${args.planTitle}`,
     render: (r) =>
       React.createElement(AppointmentBookedEmail, {
         role: role(r),
@@ -139,7 +146,9 @@ function bookedSpec(args: AppointmentBookedEmailArgs): RecipientEmailSpec {
           role(r) === "consultee" ? args.consultantName : args.consulteeName,
         planTitle: args.planTitle,
         appointmentType: type,
-        startsAtText: whenText(args.startsAt, r.zone),
+        startsAtText: args.startsAt ? whenText(args.startsAt, r.zone) : null,
+        subscribed: args.subscribed,
+        paidBy: role(r) === "consultee" ? args.paidBy : undefined,
         dashboardUrl: absolute(args.dashboardUrl),
         cancellationWindowText: args.cancellationWindowText,
         calendar:
@@ -160,7 +169,7 @@ function buildBookedEmail(args: AppointmentBookedEmailArgs) {
   const userIds = Array.from(
     new Set(
       [
-        args.consulteeUserId,
+        args.subscribed ? null : args.consulteeUserId,
         args.consultantUserId,
         ...(args.collaboratorUserIds ?? []),
       ].filter((id): id is string => !!id),

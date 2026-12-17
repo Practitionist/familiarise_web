@@ -20,7 +20,7 @@ import {
   notifyRefundProcessed,
 } from "@/lib/novu/service";
 import { notificationScope } from "@/lib/novu/workflows";
-import { notificationHref } from "@/lib/novu/resolve-href";
+import { appointmentItemHref, notificationHref } from "@/lib/novu/resolve-href";
 import {
   EMAIL_BUDGET_MS,
   sendAppointmentCancelledEmail,
@@ -649,7 +649,7 @@ async function notifyNoShowParties(
   refund: NoShowRefundNotice,
 ): Promise<void> {
   const { refundedPaise } = refund;
-  const dashboardUrl = notificationHref(claim.organizationId, "appointments");
+  const dashboardUrl = appointmentItemHref(claim.appointmentId);
   const recipients = [claim.consultantUserId, claim.consulteeUserId];
   await notifyAppointmentCancelled(recipients, {
     ...notificationScope(claim.organizationId),
