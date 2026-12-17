@@ -108,6 +108,22 @@ export async function resolveCanonicalMeetingChannel(
 }
 
 /**
+ * The channel the mirror may post into: one the chat reconciler created and left open.
+ * Stream answers 201 to a send into a read-only channel and stores nothing.
+ */
+async function openMirrorTarget(
+  appointment: AppointmentForMirroring | null | undefined,
+): Promise<CanonicalMeetingChannel | null> {
+  const target = await resolveCanonicalMeetingChannel(appointment);
+  if (!target) return null;
+  const row = await prisma.chatChannel.findUnique({
+    where: { streamChannelId: target.channelId },
+    select: { frozenAt: true, purgedAt: true },
+  });
+  return row && !row.frozenAt && !row.purgedAt ? target : null;
+}
+
+/**
  * Mirrors an in-room chat message into the session's canonical Stream Chat channel
  * so pre-call, live in-room, and post-call messages share one history.
  */
@@ -121,11 +137,8 @@ export async function mirrorChatMessageToStreamChannel(args: {
   if (!isStreamConfigured()) return null;
 
   try {
-    const target = await resolveCanonicalMeetingChannel(args.appointment);
+    const target = await openMirrorTarget(args.appointment);
     if (!target) return null;
-
-    // Only the chat reconciler creates channels; a session with none yet skips the mirror.
-
     const chat = getStreamChatClient();
     const res = await chat
       .channel(target.channelType, target.channelId)
@@ -158,7 +171,7 @@ export async function mirrorAnsweredQuestionToStreamChannel(args: {
   if (!isStreamConfigured() || !args.question.answerText) return;
 
   try {
-    const target = await resolveCanonicalMeetingChannel(args.appointment);
+    const target = await openMirrorTarget(args.appointment);
     if (!target) return;
 
     const formatted = `Q (${args.question.authorName}): ${args.question.text}\nA: ${args.question.answerText}`;

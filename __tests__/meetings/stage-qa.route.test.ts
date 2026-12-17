@@ -32,6 +32,10 @@ jest.mock("../../lib/prisma", () => ({
     appointmentParticipant: {
       findFirst: (...args: unknown[]) => mockFindFirstParticipant(...args),
     },
+    // The mirror posts only into a chat the reconciler created and left open.
+    chatChannel: {
+      findUnique: async () => ({ frozenAt: null, purgedAt: null }),
+    },
   },
 }));
 
@@ -328,6 +332,8 @@ describe("GET & POST /api/meetings/[meetingId]/qa", () => {
       { params: Promise.resolve({ meetingId: "occurrence-consult-1" }) },
     );
     expect(res.status).toBe(200);
+    // The mirror runs after the response; let its reads settle.
+    await new Promise((resolve) => setTimeout(resolve, 0));
     // The mirror posts into the pair's DM and never creates a channel itself.
     expect(mockSendChatChannelMessage).toHaveBeenCalledWith(
       expect.objectContaining({ text: "Hello before screen share!" }),
