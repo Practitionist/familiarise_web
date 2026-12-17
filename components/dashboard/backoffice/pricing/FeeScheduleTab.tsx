@@ -41,6 +41,7 @@ import {
   type FeeSchedule,
 } from "@/lib/backoffice/people-list-schemas";
 import { OperatorTime } from "@/lib/time/operator-time";
+import { formatOperatorInstant } from "@/lib/time/operator-zone";
 import { fromOperatorWallTime } from "@/lib/time/operator-zone";
 import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
 import type { z } from "zod";
@@ -81,13 +82,8 @@ async function fetchSchedules(page: number) {
 const ratesLine = (rates: { marketplaceBps: number; ownLinkBps: number }) =>
   `${bpsAsPercent(rates.marketplaceBps)} marketplace, ${bpsAsPercent(rates.ownLinkBps)} own link`;
 
-/** The table's columns; the approval wording names a second admin only while one is active. */
-function feeColumns(
-  secondAdminActive: boolean,
-): ResponsiveColumn<FeeSchedule>[] {
-  const waiting = secondAdminActive
-    ? "Waiting for a second admin"
-    : "Not approved yet";
+/** The table's columns. */
+function feeColumns(): ResponsiveColumn<FeeSchedule>[] {
   return [
     {
       key: "rates",
@@ -110,7 +106,8 @@ function feeColumns(
     {
       key: "checker",
       header: "Approved by",
-      cell: (s) => (s.checker ? <PersonCell person={s.checker} /> : waiting),
+      cell: (s) =>
+        s.checker ? <PersonCell person={s.checker} /> : "Not approved yet",
     },
     {
       key: "status",
@@ -304,25 +301,19 @@ function ProposeSchedule({
   );
 }
 
+/** Columns built once, so the table never remounts them. */
+const FEE_COLUMNS = feeColumns();
+
 /**
  * The platform fee schedules: the fees in force with one session priced at
  * them, the history, and for an admin the propose and approve actions.
  */
-export function FeeScheduleTab({
-  secondAdminActive,
-}: Readonly<{
-  /** Whether two or more admins are active, read by the server page. */
-  secondAdminActive: boolean;
-}>) {
+export function FeeScheduleTab() {
   const { can } = useBackofficeCapability();
   const canManage = can("payments.manage");
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
   const [approveTarget, setApproveTarget] = useState<FeeSchedule | null>(null);
-  const columns = useMemo(
-    () => feeColumns(secondAdminActive),
-    [secondAdminActive],
-  );
   const rowActions = useMemo(() => approveAction(setApproveTarget), []);
 
   const list = useQuery({
@@ -341,9 +332,8 @@ export function FeeScheduleTab({
             Fees in force now: {active ? ratesLine(active) : "—"}
           </CardTitle>
           <CardDescription>
-            {secondAdminActive
-              ? "A proposed schedule takes effect once another admin approves it."
-              : "A proposed schedule takes effect once it is approved, at the earliest 24 hours after it was proposed."}
+            A proposed schedule takes effect from its date once an admin
+            approves it.
           </CardDescription>
           {example && <WorkedExample example={example} />}
         </CardHeader>
@@ -351,7 +341,7 @@ export function FeeScheduleTab({
           {canManage && <ProposeSchedule active={active} />}
 
           <ResponsiveTable<FeeSchedule>
-            columns={columns}
+            columns={FEE_COLUMNS}
             rows={list.data?.schedules ?? []}
             getRowId={(s) => s.id}
             isLoading={list.isLoading}
@@ -379,13 +369,10 @@ export function FeeScheduleTab({
           open
           onOpenChange={(open) => !open && setApproveTarget(null)}
           title="Approve this fee schedule?"
-          description={
-            secondAdminActive
-              ? `${ratesLine(approveTarget)}. An admin cannot approve a schedule they proposed.`
-              : `${ratesLine(approveTarget)}.`
-          }
+          description={`${ratesLine(approveTarget)}, from ${formatOperatorInstant(approveTarget.effectiveFrom)}.`}
           confirmLabel="Approve schedule"
           requireReason={{ label: "Why you are approving" }}
+          requireTyped="APPROVE"
           onConfirm={async ({ reason }) => {
             await callOpsDoor(
               `/api/admin/fee-schedules/${approveTarget.id}/approve`,

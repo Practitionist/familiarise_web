@@ -635,8 +635,9 @@ export async function createOrgPayoutBatch(
 
 /**
  * A Familiarise admin's co-approval of a payout the org has already approved:
- * PENDING with `platformApprovalRequiredAt` → APPROVED. The approver may be
- * neither the payout's creator nor the org member who approved it.
+ * PENDING with `platformApprovalRequiredAt` → APPROVED. The approver is never the
+ * organisation's approver nor a creator who is a member of the organisation; the
+ * admin who started the batch from the back office may approve it.
  */
 export async function approveOrgPayout(
   payoutId: string,
@@ -670,8 +671,15 @@ export async function approveOrgPayout(
     );
   }
   if (
-    platformUserId === existing.createdBy ||
-    platformUserId === existing.orgApprovedBy
+    platformUserId === existing.orgApprovedBy ||
+    (platformUserId === existing.createdBy &&
+      (await db.orgMembership.findFirst({
+        where: {
+          organizationId: existing.organizationId,
+          userId: platformUserId,
+        },
+        select: { id: true },
+      })))
   ) {
     throw new PayoutMakerCheckerError(
       "Maker-checker violation: whoever created or approved this payout for the organisation cannot also co-approve it.",

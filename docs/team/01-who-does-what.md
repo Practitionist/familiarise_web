@@ -89,21 +89,19 @@ The hourly `process-payouts` job then sends approved payouts. It sends nothing w
 
 **The roster.** Open **Team** and confirm every intern shows two-factor enrolled and recent activity, and that nobody who has left is still active.
 
-## 4. Money approvals that need two people
+## 4. The one money approval that needs two people
 
-The code keeps two two-person rules, and both need an `ADMIN` as the second person, so an intern can never be the checker there. There is no second-admin hold on money doors, no author-versus-approver rule on support remedies and no payout maker-checker: one admin decides ([one admin decides](../decisions/2026-12-15-one-admin-decides.md)). The founder approves a consultant payout they minted by hand, disburses payouts they approved and resolves a parked payout they created; the ops log names them at each step and the large-action digest lists the large ones. The table shows the two rules with the founder as the only `ADMIN`.
+The code keeps one two-person rule, and it separates the organisation's side from ours rather than two of our admins. There is no second-admin hold on money doors, no author-versus-approver rule on support remedies, no payout maker-checker and no fee-schedule wait: one admin decides ([one admin decides](../decisions/2026-12-15-one-admin-decides.md)), and no code counts the `ADMIN` rows. The founder approves a consultant payout they minted by hand, disburses payouts they approved, resolves a parked payout they created and approves a fee schedule they proposed at once after typing APPROVE; the ops log names them at each step and the large-action digest lists the large ones.
 
-| Rule                                     | Enforcer                                                                                                                                                           | With one active `ADMIN` (today)                                                                                                                                                                  | With two or more                                      |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------- |
-| Fee schedule: propose, then approve      | `feeScheduleApprovalRefusal` and the approve route (`app/api/admin/fee-schedules/[scheduleId]/approve/route.ts`); the database check `platform_fee_schedule_valid` | The founder proposes, then approves their own schedule only after 24 hours (`SELF_APPROVAL_WAIT_MS`), with a reason. Earlier: 409 `SELF_APPROVAL_TOO_SOON`.                                      | A different `ADMIN` must approve (409 `SAME_PERSON`). |
-| Organisation payout platform co-approval | `approveOrgPayout` in `lib/payments/payouts/org-payout-service.ts`                                                                                                 | **No solo exemption.** The founder may co-approve only a payout they neither created nor approved on the organisation's side, so the scheduled batch (`SYSTEM_CRON`) is the one they co-approve. | Same.                                                 |
+| Rule                                     | Enforcer                                                           | Effect                                                                                                                                                                                                                                  |
+| ---------------------------------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Organisation payout platform co-approval | `approveOrgPayout` in `lib/payments/payouts/org-payout-service.ts` | The founder co-approves a payout unless they approved it on the organisation's side or created it as a member of that organisation. A batch the founder started from the back office is theirs to co-approve, ₹50,000 or more included. |
 
-**How the founder and the interns satisfy them in practice.**
+**How the founder and the interns work with it.**
 
 - Interns recommend and propose. They never approve their own work (section 7). A second person decides: another intern inside the staff limits, or the founder for anything above them or for any dispute.
-- The founder's fee-schedule rule is met by the wait and the audit trail, because the code accepts a self-approval after 24 hours while one `ADMIN` is active. The founder writes a real reason each time, since the reason is what the weekly audit read in section 3 and the large-action digest show.
-- A true second pair of eyes on founder-level money needs a second `ADMIN`. That is an owner decision with consequences: the fee-schedule rule in the right-hand column then switches on, and a founder acting alone could be refused by their own account.
-- The second-admin hold on money doors, the author-versus-approver rule on support remedies and the payout maker-checker are removed. The owner's choice of approving a fee schedule at once with a typed confirm waits for a migration that replaces `platform_fee_schedule_valid` **(planned: not built)**.
+- The founder writes a real reason on every money action, since the reason is what the weekly audit read in section 3 and the large-action digest show.
+- A true second pair of eyes on founder-level money needs a second `ADMIN` and a multi-admin design; until then no rule changes when a second `ADMIN` row exists.
 
 ## 5. When something pages
 
@@ -158,7 +156,7 @@ If the only `ADMIN` loses both authenticator and backup codes and has no registe
 - Home and badges: `app/dashboard/(backoffice)/[tree]/home/AdminHomePageClient.tsx`, `app/api/backoffice/nav-counts/route.ts`, `lib/backoffice/queues.ts`, `lib/backoffice/queue-predicates.ts`.
 - The Backlog tab of System health: `lib/backoffice/needs-attention.ts`, `components/dashboard/backoffice/system-health/SystemBacklog.tsx`.
 - Money tabs and their permissions: `lib/backoffice/money-tabs.ts`.
-- Two-person rules: `lib/backoffice/active-admins.ts`, `lib/payments/pricing/platform-fee.ts`, `lib/payments/payouts/org-payout-service.ts`; the large-action digest: `lib/backoffice/large-action-digest.ts`.
+- The organisation co-approval rule: `lib/payments/payouts/org-payout-service.ts`; the fee-schedule approve door: `app/api/admin/fee-schedules/[scheduleId]/approve/route.ts`; the large-action digest: `lib/backoffice/large-action-digest.ts`.
 - The digest and the probe: `lib/observability/ops-digest.ts`, `app/api/health/jobs/route.ts`, `netlify/functions/cron-tick.mts`.
 - Team actions: `app/api/admin/team/members/route.ts` and the routes beside it, `lib/auth/operators.ts`.
 
@@ -172,6 +170,7 @@ These are the older ways of running the back office. Delete any page, script or 
 - **Trusted devices and self-service two-factor removal for staff.** Both are refused, because a stolen password would otherwise skip the authenticator. Recovery is a backup code, a passkey sign-in, or the founder's Reset 2FA.
 - **Staff cancelling bookings through the customer's own cancel and reschedule routes.** Those routes now refuse an operator who is not a party to the booking, and the platform cancel doors apply the staff refund limits and the audit row ([support system design](../start-here/05-support-system-design.md)).
 - **Housekeeping jobs scheduled only on GitHub Actions.** They stopped silently when the Actions budget ran out. Every job now runs on the one ticker, and the digest and the probe watch for absence ([how we know a job did not run](../start-here/08-how-we-know-a-job-did-not-run.md)).
+- **A 24-hour fee-schedule wait.** A fee schedule needed another `ADMIN`, or its sole-admin author waited 24 hours. The author approves at once after a typed confirm now.
 - **A payout maker-checker.** While two or more `ADMIN` rows existed, the creator of a consultant payout could not approve it, a run skipped payouts its administrator had approved, and the creator of a parked payout could not resolve it; with one row a self-approval wrote a `PAYOUT_SOLO_ADMIN_SELF_APPROVAL` warning. One admin decides now, and the large-action digest is the daily check.
 - **Unpausing every monitor in one step at launch.** A monitor unpaused before the fleet has run pages on the silence it was paused to ignore. Use the order in the [go-live alerting runbook](../observability/03-go-live-alerting-runbook.md#4-the-unpause-order).
 - **Reading a missing backlog gauge as zero.** A failed gauge sample is now its own state (`pendingAgesUnknown`) and opens an incident instead of looking like an empty queue.

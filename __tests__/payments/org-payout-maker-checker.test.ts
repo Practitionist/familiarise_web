@@ -3,9 +3,10 @@
  */
 
 /**
- * The organisation rail keeps its platform co-approval apart from the payout's
- * creator and the organisation's approver; disbursement sends every pending
- * payout, whoever approved it, and never counts the administrators.
+ * The organisation rail keeps its platform co-approval apart from the
+ * organisation's side (its approver, or a member who created the batch); the
+ * admin who started a batch by hand co-approves it. Disbursement sends every
+ * pending payout, whoever approved it, and never counts the administrators.
  */
 const WINDOW = new Date("2026-11-02T20:00:00.000Z");
 const OLD = new Date(WINDOW.getTime() - 3 * 24 * 60 * 60 * 1000);
@@ -22,6 +23,8 @@ const earning = {
 let pending: Record<string, unknown>[] = [];
 let stale: Record<string, unknown>[] = [];
 let approvalRow: Record<string, unknown> | null = null;
+/** Users with an OrgMembership row in the payout's organisation. */
+let mockMembers: string[] = [];
 const recordEvent = jest.fn(async (..._args: unknown[]) => undefined);
 
 jest.mock("../../lib/payments/payouts/payout-controls", () =>
@@ -66,6 +69,11 @@ jest.mock("../../lib/prisma", () => {
       updateMany: jest.fn(async () => ({ count: 1 })),
     },
     organization: { findUnique: jest.fn(async () => null) },
+    orgMembership: {
+      findFirst: jest.fn(async ({ where }: { where: { userId: string } }) =>
+        mockMembers.includes(where.userId) ? { id: "membership" } : null,
+      ),
+    },
     orgAuditLog: { create: jest.fn(async () => ({})) },
     $transaction: jest.fn(
       async (fn: (tx: unknown) => unknown): Promise<unknown> => fn(client),
@@ -116,9 +124,10 @@ beforeEach(() => {
   pending = [];
   stale = [];
   approvalRow = null;
+  mockMembers = ["member_1", "member_2"];
 });
 
-it("mints a manual batch as its admin, who then cannot co-approve it; cron mints as SYSTEM_CRON", async () => {
+it("lets a sole admin who started the batch by hand co-approve its payout above ₹50,000; cron mints as SYSTEM_CRON", async () => {
   await createOrgPayoutBatches({
     periodEnd: WINDOW,
     limit: 10,
@@ -132,17 +141,43 @@ it("mints a manual batch as its admin, who then cannot co-approve it; cron mints
     createdBy: "admin_1",
     orgApprovedBy: "member_1",
     organizationId: "org-a",
-    amountPaise: 90_000,
+    amountPaise: 6_000_000,
     platformApprovalRequiredAt: new Date(),
   };
-  await expect(approveOrgPayout("op-1", "admin_1")).rejects.toBeInstanceOf(
-    PayoutMakerCheckerError,
-  );
+  await expect(approveOrgPayout("op-1", "admin_1")).resolves.toEqual({
+    organizationId: "org-a",
+    amountPaise: 6_000_000,
+  });
   approvalRow = null;
 
   await createOrgPayoutBatches({ periodEnd: WINDOW, limit: 10 });
   expect(payouts.create.mock.calls[1][0].data.createdBy).toBe("SYSTEM_CRON");
 });
+
+it.each([
+  ["the organisation's own approver", "admin_2", "member_1"],
+  [
+    "a member of the organisation who created the batch",
+    "member_2",
+    "member_2",
+  ],
+])(
+  "never lets %s co-approve at the platform",
+  async (_label, createdBy, platformUserId) => {
+    approvalRow = {
+      status: "PENDING",
+      createdBy,
+      orgApprovedBy: "member_1",
+      organizationId: "org-a",
+      amountPaise: 6_000_000,
+      platformApprovalRequiredAt: new Date(),
+    };
+    await expect(
+      approveOrgPayout("op-1", platformUserId),
+    ).rejects.toBeInstanceOf(PayoutMakerCheckerError);
+    expect(payouts.updateMany).not.toHaveBeenCalled();
+  },
+);
 
 it("disburses every pending payout, whoever approved it, and records no maker-checker event", async () => {
   pending = [

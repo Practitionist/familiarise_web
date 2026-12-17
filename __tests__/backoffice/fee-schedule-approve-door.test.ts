@@ -1,0 +1,84 @@
+/** @jest-environment node */
+
+/**
+ * POST /api/admin/fee-schedules/[scheduleId]/approve: any ADMIN, the schedule's
+ * author included, approves it at once, by compare-and-set on `approvedAt`,
+ * and the door never counts the ADMIN rows.
+ */
+
+jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+jest.mock("../../lib/auth-helpers", () => ({
+  requireBackofficeSurface: jest.fn(async () => ({
+    session: { user: { id: "admin-1", role: "ADMIN" } },
+  })),
+}));
+
+const proposed = new Date();
+const schedule = {
+  id: "sched-1",
+  marketplaceBps: 1250,
+  ownLinkBps: 500,
+  effectiveFrom: new Date("2027-01-01T00:00:00Z"),
+  makerUserId: "admin-1",
+  checkerUserId: null,
+  approvedAt: null,
+  reason: "New rates",
+  createdAt: proposed,
+};
+const findUnique = jest.fn(async () => schedule);
+const updateMany = jest.fn(async (_a: unknown) => ({ count: 1 }));
+const count = jest.fn(async () => 2);
+const create = jest.fn(async (_a: unknown) => ({ id: "row" }));
+jest.mock("../../lib/prisma", () => {
+  const tx = {
+    platformFeeSchedule: {
+      findUnique: () => findUnique(),
+      updateMany: (a: unknown) => updateMany(a),
+    },
+    user: { count: () => count() },
+    opsActionLog: { create: (a: unknown) => create(a) },
+  };
+  return {
+    __esModule: true,
+    default: { ...tx, $transaction: (fn: (t: unknown) => unknown) => fn(tx) },
+  };
+});
+
+import { NextRequest } from "next/server";
+import { POST } from "../../app/api/admin/fee-schedules/[scheduleId]/approve/route";
+
+const approve = () =>
+  POST(
+    new NextRequest("https://x.test/api/admin/fee-schedules/sched-1/approve", {
+      method: "POST",
+      body: JSON.stringify({ reason: "Checked the new rates" }),
+    }),
+    { params: Promise.resolve({ scheduleId: "sched-1" } as never) },
+  );
+
+beforeEach(() => jest.clearAllMocks());
+
+it("lets the author approve the schedule a moment after proposing it, with two ADMIN rows", async () => {
+  const res = await approve();
+  expect(res.status).toBe(200);
+  expect(updateMany).toHaveBeenCalledWith({
+    where: { id: "sched-1", approvedAt: null },
+    data: { approvedAt: expect.any(Date), checkerUserId: "admin-1" },
+  });
+  expect(count).not.toHaveBeenCalled();
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      data: expect.objectContaining({
+        action: "feeSchedule.approve",
+        targetId: "sched-1",
+      }),
+    }),
+  );
+});
+
+it("answers 409 when the schedule is already approved", async () => {
+  updateMany.mockResolvedValueOnce({ count: 0 });
+  const res = await approve();
+  expect(res.status).toBe(409);
+  expect((await res.json()).code).toBe("ALREADY_APPROVED");
+});
