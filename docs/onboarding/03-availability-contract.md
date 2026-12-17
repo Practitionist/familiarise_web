@@ -8,7 +8,7 @@ last-reviewed: 2026-12-17
 
 # Availability contract
 
-A consultant publishes the hours they offer either as a weekly pattern (`ScheduleType.WEEKLY`, rows in `AvailabilityWindowWeekly`) or as concrete dates (`ScheduleType.CUSTOM`, rows in `AvailabilityWindowCustom`). The two are exclusive: the booking engine reads only the arm the profile's `scheduleType` names, so the dormant arm must hold nothing. Hours are written by three doors: the Availability page's save (the settings PUT), the onboarding sync and the weekly zone conversion. No route writes one row at a time; the routes under `app/api/scheduling/availability/{weekly,custom}` only read. This document is the single rule set the writers share, and where each rule is enforced.
+A consultant publishes the hours they offer either as a weekly pattern (`ScheduleType.WEEKLY`, rows in `AvailabilityWindowWeekly`) or as concrete dates (`ScheduleType.CUSTOM`, rows in `AvailabilityWindowCustom`). The two are exclusive: the booking engine reads only the arm the profile's `scheduleType` names, so the dormant arm must hold nothing. Hours are written by three doors: the Availability page's save (the settings PUT), the onboarding sync and the weekly zone conversion. No route creates, edits or deletes a single row: beside the zone conversion (`POST weekly/zone`), the routes under `app/api/scheduling/availability/` are reads (`GET weekly`, `GET weekly/[id]`, `GET custom/[id]`). This document is the single rule set the writers share, and where each rule is enforced.
 
 ## The rules
 

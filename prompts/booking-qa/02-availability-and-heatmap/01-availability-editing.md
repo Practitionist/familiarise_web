@@ -7,7 +7,7 @@
 Rules for this file:
 
 - **Restore after every case.** H3 ends each case with exactly F-AV3 (Mon–Fri 09:00–17:00 New York); H4 with its S-05 custom rows; H1 with F-AV1. Run R-02 at the end of each case and paste it.
-- The availability page saves the whole form with `PUT /api/user/consultants/[cid]`, and nothing else edits hours. The row routes (`GET /api/scheduling/availability/weekly`, `…/weekly/[id]`, `…/custom/[id]`) only read; HM-07 checks that they refuse a write.
+- Hours have three writers: the availability page, which saves the whole form with `PUT /api/user/consultants/[cid]`; onboarding; and the profile-zone conversion, `POST /api/scheduling/availability/weekly/zone` (HM-09). The other routes under that prefix (`GET /api/scheduling/availability/weekly`, `…/weekly/[id]`, `…/custom/[id]`) only read; HM-07 checks that they refuse a write.
 - The editor validates on every keystroke and marks a bad row red with an inline message. It also **snaps** a typed time forward onto the UTC half-hour (both ends by the same amount) before validating. In IST and New York every :00/:30 is already on the grid; :15/:45 typed values move.
 - Check the buyer side after each saved change: as B1 open `/explore/experts/[cid]` → Book Now on the affected day.
 
@@ -130,7 +130,7 @@ Rules for this file:
 
 ## HM-07 — The row routes only read: a write verb is refused and nothing changes
 
-**Why it matters:** hours are edited only by the page's whole-schedule save, which carries the stale-tab check (HM-12), the schedule-type lock (HM-08) and the empty-set refusal (HM-05). A write to one row would skip all three.
+**Why it matters:** an expert edits their hours through the page's whole-schedule save, which carries the stale-tab check (HM-12), the schedule-type lock (HM-08) and the empty-set refusal (HM-05). A write to one row would skip all three.
 
 **Setup:** H3 on F-AV3, H4 on its S-05 custom rows. From R-02 take one weekly row id of H3 as W and one custom row id of H4 as C.
 
