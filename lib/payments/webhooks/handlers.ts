@@ -1765,19 +1765,22 @@ export async function handlePaymentSuccess(
 
   // The mark committed with the payment; chat is best effort now and the chat job's otherwise.
   void (async () => {
-    const { reconcileChatScopeNow } =
-      await import("@/lib/stream/chat-channel/reconcile");
-    await reconcileChatScopeNow("APPOINTMENT", appointmentId);
-    const { addPaidSeatsToOpenCalls } =
-      await import("@/lib/meetings/seat-call-members");
-    await addPaidSeatsToOpenCalls(appointmentId).catch((error: unknown) => {
+    try {
+      const { reconcileChatScopeNow } =
+        await import("@/lib/stream/chat-channel/reconcile");
+      await reconcileChatScopeNow("APPOINTMENT", appointmentId);
+      const { addPaidSeatsToOpenCalls } =
+        await import("@/lib/meetings/seat-call-members");
+      await addPaidSeatsToOpenCalls(appointmentId);
+    } catch (error) {
+      // Detached from the response: a rejection here would be unhandled.
       reportSentryError(error, {
         subsystem: "stream",
         op: "handlePaymentSuccess.seatCallMembers",
         level: "warning",
         extra: { appointmentId },
       });
-    });
+    }
   })();
   return txResult.outcome;
 }

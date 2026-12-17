@@ -127,8 +127,8 @@ async function seat(
   const paid = payment
     ? await prisma.payment.create({
         data: {
-          amountPaise: 50_000n,
-          originalAmountPaise: 50_000n,
+          amountPaise: 50_000,
+          originalAmountPaise: 50_000,
           paymentMethod: "CARD",
           paymentIntent: `order_dbtier_${randomUUID()}`,
           paymentGateway: "RAZORPAY",
@@ -137,7 +137,7 @@ async function seat(
           appointmentId: webinar.appointmentId,
           isMockPayment: true,
           refundOwedKey: payment.refundOwed ? `owed-${randomUUID()}` : null,
-          legs: { create: [{ source: "CARD", amountPaise: 50_000n }] },
+          legs: { create: [{ source: "CARD", amountPaise: 50_000 }] },
         },
       })
     : null;
@@ -290,12 +290,12 @@ describe("organisation and collaborator rules", () => {
     const plan = await prisma.webinarPlan.create({
       data: {
         title: "Database tier team plan",
-        pricePaise: 100n,
+        pricePaise: 100,
         expertProfileId: host.expertProfileId,
         organizationId: org.id,
       },
     });
-    await prisma.collaborator.create({
+    const collaborator = await prisma.collaborator.create({
       data: {
         expertProfileId: coHost.expertProfileId,
         collaboratorType: "WEBINAR",
@@ -303,9 +303,17 @@ describe("organisation and collaborator rules", () => {
         role: "CO_HOST",
         tier: "PRESENTER",
         revenueShareBps: 1000,
-        status: "REMOVED",
       },
     });
+    for (const status of ["ACCEPTED", "REMOVED"] as const) {
+      await prisma.collaborator.update({
+        where: { id: collaborator.id },
+        data: {
+          status,
+          ...(status === "REMOVED" ? { endedByUserId: host.userId } : {}),
+        },
+      });
+    }
     await prisma.orgMembership.create({
       data: {
         organizationId: org.id,
