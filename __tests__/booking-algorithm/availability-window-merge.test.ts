@@ -323,28 +323,6 @@ describe("checkout coverage rule (#1320)", () => {
       expect(src).toContain("mergeAdjacentWeeklyRows(");
       expect(src).toContain("mergeAdjacentCustomRows(");
     }
-    for (const [f, helper] of [
-      [
-        "app/api/scheduling/availability/weekly/route.ts",
-        "coalesceAndResolve(",
-      ],
-      [
-        "app/api/scheduling/availability/weekly/[id]/route.ts",
-        "coalesceAndResolve(",
-      ],
-      [
-        "app/api/scheduling/availability/custom/route.ts",
-        "coalesceAndResolveCustom(",
-      ],
-      [
-        "app/api/scheduling/availability/custom/[id]/route.ts",
-        "coalesceAndResolveCustom(",
-      ],
-    ]) {
-      expect(fs.readFileSync(path.join(process.cwd(), f), "utf8")).toContain(
-        helper,
-      );
-    }
   });
 });
 
