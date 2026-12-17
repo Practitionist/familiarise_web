@@ -132,12 +132,14 @@ export const REQUEST_LOCK_BUDGET_MS = 8_000;
 /**
  * One deadline for a request's lock tiers: pass the same value to each tier, so
  * a wait spent on one tier is not available to the next. Out of time reads as
- * contention, the tier's own busy answer.
+ * contention, the tier's own busy answer. `until` (ms epoch) ends the wait
+ * sooner when the request's own budget leaves less.
  */
-export function requestLockBudget(): LockRetryConfig {
+export function requestLockBudget(until?: number): LockRetryConfig {
+  const deadlineAt = Date.now() + REQUEST_LOCK_BUDGET_MS;
   return {
     ...REQUEST_PATH_RETRY_CONFIG,
-    deadlineAt: Date.now() + REQUEST_LOCK_BUDGET_MS,
+    deadlineAt: until === undefined ? deadlineAt : Math.min(deadlineAt, until),
   };
 }
 
@@ -1173,9 +1175,10 @@ export async function withAppointmentLock<T>(
  * The event and appointment tiers of one lifecycle door, sharing one request
  * deadline: the outermost tier mints it when the door starts acquiring, and
  * the appointment tier under it waits only for what is left. A door with no
- * event tier gets a fresh deadline for its appointment tier.
+ * event tier gets a fresh deadline for its appointment tier. A budgeted door
+ * passes `until` (ms epoch), which ends every tier's wait no later.
  */
-export function requestLockTiers(): {
+export function requestLockTiers(until?: number): {
   withEventCheckoutLock: <T>(
     key: { appointmentType: string; eventId: string } | null,
     fn: (renew: () => Promise<void>) => Promise<T>,
@@ -1188,11 +1191,15 @@ export function requestLockTiers(): {
   let budget: LockRetryConfig | null = null;
   return {
     withEventCheckoutLock: (key, fn) => {
-      budget = requestLockBudget();
+      budget = requestLockBudget(until);
       return withEventCheckoutLock(key, fn, budget);
     },
     withAppointmentLock: (appointmentId, fn) =>
-      withAppointmentLock(appointmentId, fn, budget ?? requestLockBudget()),
+      withAppointmentLock(
+        appointmentId,
+        fn,
+        budget ?? requestLockBudget(until),
+      ),
   };
 }
 

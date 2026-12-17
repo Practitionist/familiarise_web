@@ -2,6 +2,10 @@
 // every write is cut from what is left, so a slow door refuses before the host cuts it.
 
 import type { RunDeadline } from "@/lib/cron/run-deadline";
+import {
+  isTransactionExpired,
+  isTransactionStartTimeout,
+} from "@/lib/db/pg-errors";
 
 /** The whole request, under the ~26 s edge 504 measured on this host. */
 export const REQUEST_DEADLINE_MS = 22_000;
@@ -67,6 +71,18 @@ export class RequestBudgetSpentError extends Error {
     super(`The request ran out of time before ${stage}`);
     this.name = "RequestBudgetSpentError";
   }
+}
+
+/**
+ * True when a write certainly did not commit for want of time: the budget
+ * refused it, or Prisma never started it or rolled it back past its limits.
+ */
+export function ranOutOfTime(error: unknown): boolean {
+  return (
+    error instanceof RequestBudgetSpentError ||
+    isTransactionExpired(error) ||
+    isTransactionStartTimeout(error)
+  );
 }
 
 /** A write's limits for its `attempt`th try (0 first), ending by the deadline; a replay needs 3 s of it. */

@@ -106,7 +106,7 @@ export type WholeEventRefundSummary = {
   nothingToRefund: boolean;
 };
 
-/** The stamp's own transaction, as long as the cancel route's: its reads are a fixed number whatever the roster. */
+/** The stamp's own transaction: its reads are a fixed number whatever the roster. */
 const STAMP_TX_TIMEOUT_MS = 30_000;
 
 /** Seats refunded inline before the rest is left to the retry sweep. */
@@ -520,6 +520,8 @@ export async function refundWholeEventPayments(
          * seat, so a fresh plan would read them all as already settled.
          */
         plans: ReadonlyMap<string, EventSeatPlan>;
+        /** When the caller's request budget ends (ms epoch): no seat is driven inline past it. */
+        until?: number;
       }
     | ({
         ledgers?: ReadonlyMap<string, SeatLedger>;
@@ -609,7 +611,11 @@ export async function refundWholeEventPayments(
   // A seat planned owed whose own marker is already gone was settled by a racing drive.
   summary.skippedAlreadyRefunded += owing.length - markers.length;
 
-  const deadline = Date.now() + INLINE_BUDGET_MS;
+  const inlineUntil = Date.now() + INLINE_BUDGET_MS;
+  const deadline =
+    "until" in opts && opts.until !== undefined
+      ? Math.min(inlineUntil, opts.until)
+      : inlineUntil;
   let driven = 0;
   let firstError: unknown;
   for (const marker of markers) {
