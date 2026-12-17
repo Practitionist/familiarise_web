@@ -32,9 +32,9 @@ export const PENDING_AGE_LIMITS_MS: Readonly<
   notificationRetries: HOUR_MS,
   // No sweep clears a parked capture, so every one is past due.
   parkedCaptures: 0,
-  // The chat job folds marks every five minutes; a dirty row waits at most a few runs.
-  chatMarks: HOUR_MS / 4,
-  chatDirty: HOUR_MS,
+  // Two runs of the 90-minute chat job; a scope pass usually clears both at once.
+  chatMarks: 3 * HOUR_MS,
+  chatDirty: 3 * HOUR_MS,
 };
 
 /** A dispute is due for attention this long before its evidence deadline. */

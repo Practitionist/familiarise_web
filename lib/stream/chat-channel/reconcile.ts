@@ -54,7 +54,7 @@ import { DM_READ_ONLY_AFTER_DAYS, purgeBlockedUntil, retryAt } from "./rules";
 const RECONCILE_CHAT_CHANNELS_JOB = "reconcile-chat-channels";
 /** Rows reconciled per run; each costs a share of three Postgres reads and one Stream read. */
 export const DEFAULT_CHAT_CHANNELS_PER_RUN = 30;
-/** `UpdateChannelPartial` shares an app-wide 300 a minute; a 5-minute run spends at most this many. */
+/** `UpdateChannelPartial` shares an app-wide 300 a minute; one run spends at most this many. */
 const FREEZE_WRITES_PER_RUN = 100;
 /** A request's own slice after its commit; the ticker does the rest. */
 const SCOPE_NOW_BUDGET_MS = 5_000;
