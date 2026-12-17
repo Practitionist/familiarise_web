@@ -5,10 +5,7 @@ import type {
   Prisma,
 } from "@prisma/client";
 import prisma from "@/lib/prisma";
-import {
-  NOT_COLLABORATOR_ROW,
-  paidParticipant,
-} from "@/lib/booking/participants";
+import { paidParticipant } from "@/lib/booking/participants";
 import { subscriptionPlanEnd } from "@/lib/booking/entitlement";
 import { rolesWithOrgPermission } from "@/lib/auth/org-permissions";
 import { bookingOrgId } from "@/lib/stream-utils";
@@ -426,7 +423,7 @@ const eventAppointmentSelect = () => ({
     occurrences: lastLiveSession,
     _count: { select: { occurrences: { where: { deletedAt: null } } } },
     participants: {
-      where: { role: "LEARNER", ...paidParticipant(), ...NOT_COLLABORATOR_ROW },
+      where: { role: "LEARNER", ...paidParticipant() },
       select: { userId: true },
     },
   },

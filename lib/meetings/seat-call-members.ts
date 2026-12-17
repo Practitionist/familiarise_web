@@ -2,6 +2,7 @@ import prisma from "@/lib/prisma";
 import { paidParticipant } from "@/lib/booking/participants";
 import {
   getStreamVideoClient,
+  isStreamConfigured,
   streamErrorCode,
   streamHttpStatus,
   withStreamCircuitBreaker,
@@ -70,6 +71,8 @@ export async function addSeatHoldersToOpenCalls(
 export async function addPaidSeatsToOpenCalls(
   appointmentId: string,
 ): Promise<void> {
+  // Without Stream no room is granted, so there is nothing to add or fence.
+  if (!isStreamConfigured()) return;
   const seats = await prisma.appointmentParticipant.findMany({
     where: {
       appointmentId,
