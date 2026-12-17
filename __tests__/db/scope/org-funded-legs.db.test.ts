@@ -182,19 +182,26 @@ describe("org-funded readers read the legs", () => {
       { currency: "INR", paise: OWN_CARD.amountPaise + MOCK_CARD.amountPaise },
     ]);
 
-    // GST turnover: a checkout-confirmed rail counts though flagged mock; a licensed seat
-    // (billed by its licence invoice) and a mock card do not.
+    // GST turnover: a checkout-confirmed rail counts, flagged as older rows are or not; a
+    // licensed seat (billed by its licence invoice) and a mock card do not.
+    const walletNow = await seed({ ...WALLET, isMock: false });
+    const licenceNow = await seed({ ...LICENSE, isMock: false });
+    const turnoverIds = [
+      ...paymentIds,
+      walletNow.paymentId,
+      licenceNow.paymentId,
+    ];
     const turnover = await prisma.payment.findMany({
       where: {
         AND: [
           financialYearPaymentWhere(istFinancialYearStart(new Date())),
-          { id: { in: paymentIds } },
+          { id: { in: turnoverIds } },
         ],
       },
       select: { id: true },
     });
     expect(turnover.map((p) => p.id).sort()).toEqual(
-      sorted(wallet.paymentId, ownCard.paymentId),
+      sorted(wallet.paymentId, walletNow.paymentId, ownCard.paymentId),
     );
   });
 });
