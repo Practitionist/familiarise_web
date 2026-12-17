@@ -101,6 +101,7 @@ import {
   type NotificationOutboxStore,
 } from "@/jobs/notifications/drain-notification-outbox";
 import { notifyPayoutFailed } from "@/lib/novu/service";
+import { resetThrottledCaptureForTesting } from "@/lib/observability/throttled-capture";
 
 const payload = {
   appointmentId: "appt-1",
@@ -1001,6 +1002,7 @@ describe("auth rejections and workflow_not_found", () => {
   it.each([
     [401, "API Key not found", null],
     [403, "Forbidden", null],
+    [402, "Monthly workflow run limit reached", null],
     [422, "workflow_not_found", "workflow_not_found"],
     [404, "Subscriber not found", "http_404"],
     [400, "Bad Request", "http_400"],
@@ -1111,6 +1113,253 @@ describe("auth rejections and workflow_not_found", () => {
       recipients: ["u1", "u2"],
     });
     expect(insertedRows()).toEqual([]);
+  });
+});
+
+describe("run quota refusals (402)", () => {
+  const quotaRefused = () =>
+    Object.assign(new Error("Payment Required"), {
+      statusCode: 402,
+      body: '{"message":"Monthly workflow run limit reached"}',
+    });
+
+  beforeEach(() => resetThrottledCaptureForTesting());
+
+  it("keeps a first-attempt 402 retryable under the quota reason, as a fresh generation", async () => {
+    const now = Date.now();
+    mockTrigger.mockRejectedValue(quotaRefused());
+
+    const result = await attemptTrigger(row(), { relay: true, now: () => now });
+
+    expect(result).toMatchObject({ outcome: "RETRY", quotaRefused: true });
+    expect(settleData()).toMatchObject({
+      status: "RETRY",
+      attempts: 1,
+      nextRetryAt: new Date(now + 5 * 60_000),
+      recipients: ["u1"],
+      firstAttemptAt: null,
+      lastError: expect.stringMatching(/^review:novu_quota_refused: HTTP 402/),
+    });
+  });
+
+  it("dead-letters under the quota reason once the ladder runs out", async () => {
+    mockTrigger.mockRejectedValue(quotaRefused());
+
+    const result = await attemptTrigger(row({ status: "RETRY", attempts: 4 }), {
+      relay: true,
+      suppressSentry: true,
+    });
+
+    expect(result).toMatchObject({ outcome: "DEAD_LETTER" });
+    expect(settleData()).toMatchObject({
+      status: "DEAD_LETTER",
+      attempts: 5,
+      lastError: expect.stringMatching(/^review:novu_quota_refused/),
+    });
+  });
+
+  it("reports one quota event for a relay run in which many rows were refused", async () => {
+    mockTrigger.mockRejectedValue(quotaRefused());
+    mockFindMany
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce(
+        Array.from({ length: 7 }, (_, i) => row({ id: `q${i}` })),
+      );
+
+    const result = await drainNotificationOutbox();
+
+    // The first refusal stops the run: every further trigger would be refused alike.
+    expect(result).toMatchObject({ scanned: 1, retried: 1, deadLettered: 0 });
+    expect(mockCaptureException).toHaveBeenCalledTimes(1);
+    expect(mockCaptureException.mock.calls[0][1]).toMatchObject({
+      level: "error",
+      fingerprint: ["novu-quota-refused"],
+    });
+    expect(mockPostOpsChat).not.toHaveBeenCalled();
+  });
+
+  it("reports the 402 that exhausts the ladder once, as exhausted, and posts it to ops chat", async () => {
+    mockTrigger.mockRejectedValue(quotaRefused());
+    mockFindMany
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([row({ status: "RETRY", attempts: 4 })]);
+
+    const result = await drainNotificationOutbox();
+
+    expect(result).toMatchObject({ scanned: 1, deadLettered: 1 });
+    expect(mockCaptureException).toHaveBeenCalledTimes(1);
+    const [error, context] = mockCaptureException.mock.calls[0];
+    expect(error.message).toMatch(/0 retrying, 1 exhausted/);
+    expect(context).toMatchObject({ fingerprint: ["novu-quota-refused"] });
+    expect(mockPostOpsChat).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports inline 402s at most once a minute, never per row", async () => {
+    mockTrigger.mockRejectedValue(quotaRefused());
+
+    for (const id of ["a", "b", "c"]) {
+      const result = await attemptTrigger(row({ id }));
+      expect(result).toMatchObject({ outcome: "PENDING" });
+    }
+
+    expect(mockCaptureException).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("time-bound bells", () => {
+  const HOUR = 60 * 60_000;
+  const at = (offsetMs: number) =>
+    new Date(Date.now() + offsetMs).toISOString();
+  const reminder = (startsAt: string, overrides: Partial<StagedTrigger> = {}) =>
+    row({
+      workflowId: "appointment-reminder",
+      payload: { ...payload, dateTime: "in a while", dateTimeIso: startsAt },
+      ...overrides,
+    });
+
+  it("discards a reminder whose session has started, with the reason and no trigger", async () => {
+    const result = await attemptTrigger(reminder(at(-60_000)));
+
+    expect(result).toMatchObject({
+      success: true,
+      outcome: "DEAD_LETTER",
+      deadLetterReason: "expired:session_started",
+    });
+    expect(updateCalls()[0]).toMatchObject({
+      where: { id: "nx-1", status: ACTIVE },
+      data: { status: "DEAD_LETTER", lastError: "expired:session_started" },
+    });
+    expect(requests()).toHaveLength(0);
+    expect(mockCaptureException).not.toHaveBeenCalled();
+  });
+
+  it("sends a reminder before its session starts", async () => {
+    const result = await attemptTrigger(reminder(at(HOUR)), { relay: true });
+    expect(result).toMatchObject({ outcome: "SENT" });
+    expect(requests()).toHaveLength(1);
+  });
+
+  it("still sends a booked bell for a session that has passed", async () => {
+    const result = await attemptTrigger(
+      row({ payload: { ...payload, dateTimeIso: at(-2 * HOUR) } }),
+      { relay: true },
+    );
+    expect(result).toMatchObject({ outcome: "SENT" });
+  });
+
+  it("expires an overdue reminder before the replay-window guard would hold it for review", async () => {
+    const result = await attemptTrigger(
+      reminder(at(-HOUR), {
+        status: "RETRY",
+        attempts: 3,
+        firstAttemptAt: new Date(Date.now() - PROVIDER_REPLAY_WINDOW_MS - HOUR),
+      }),
+      { relay: true },
+    );
+    expect(result).toMatchObject({
+      success: true,
+      deadLetterReason: "expired:session_started",
+    });
+    expect(requests()).toHaveLength(0);
+  });
+
+  it("discards a quota-stalled reminder that outlived its session on the next attempt", async () => {
+    const result = await attemptTrigger(
+      reminder(at(-HOUR), {
+        status: "RETRY",
+        attempts: 2,
+        lastError: "review:novu_quota_refused: HTTP 402: limit reached",
+      }),
+      { relay: true },
+    );
+    expect(result).toMatchObject({
+      outcome: "DEAD_LETTER",
+      deadLetterReason: "expired:session_started",
+    });
+    expect(requests()).toHaveLength(0);
+  });
+
+  it("sends the host-live bell after the start and discards it once the session has ended", async () => {
+    const hostLive = (endsAt: string) =>
+      row({
+        workflowId: "session-host-live",
+        payload: { ...payload, endsAtIso: endsAt },
+      });
+
+    expect(await attemptTrigger(hostLive(at(HOUR)))).toMatchObject({
+      outcome: "SENT",
+    });
+    expect(await attemptTrigger(hostLive(at(-60_000)))).toMatchObject({
+      outcome: "DEAD_LETTER",
+      deadLetterReason: "expired:session_ended",
+    });
+    expect(requests()).toHaveLength(1);
+  });
+
+  it("checks again just before sending, after the recipient reads", async () => {
+    const endsAt = Date.now();
+    const clock = jest
+      .fn()
+      .mockReturnValueOnce(endsAt - 1000)
+      .mockReturnValue(endsAt + 1000);
+    const result = await attemptTrigger(
+      row({
+        workflowId: "session-host-live",
+        payload: { ...payload, endsAtIso: new Date(endsAt).toISOString() },
+      }),
+      { now: clock },
+    );
+    expect(result).toMatchObject({
+      deadLetterReason: "expired:session_ended",
+    });
+    expect(requests()).toHaveLength(0);
+  });
+
+  it("reads the end of an older host-live row's session, once per run", async () => {
+    const occurrences = jest
+      .fn()
+      .mockResolvedValue([
+        { id: "occ-9", endsAt: new Date(Date.now() - HOUR) },
+      ]);
+    const legacy = row({
+      workflowId: "session-host-live",
+      entityRef: "occurrence:occ-9",
+    });
+    const findMany = jest
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([legacy, { ...legacy, id: "nx-2" }]);
+
+    const result = await runNotificationDrainTick({
+      prisma: {
+        notificationOutbox: { findMany },
+        appointmentOccurrence: { findMany: occurrences },
+      },
+    });
+
+    expect(result).toMatchObject({ scanned: 2, expired: 2 });
+    expect(occurrences).toHaveBeenCalledTimes(1);
+    expect(occurrences.mock.calls[0][0]).toMatchObject({
+      where: { id: { in: ["occ-9"] } },
+    });
+    expect(requests()).toHaveLength(0);
+  });
+
+  it("discards every recipient's copy alike and counts it in the run without alerting", async () => {
+    // The host, a co-host and a member of the booking's organisation share one page.
+    mockFindMany.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      reminder(at(-60_000), {
+        kind: "MULTI",
+        recipients: ["host", "cohost", "org-member"],
+      }),
+    ]);
+
+    const result = await drainNotificationOutbox();
+
+    expect(result).toMatchObject({ scanned: 1, expired: 1, deadLettered: 0 });
+    expect(requests()).toHaveLength(0);
+    expect(mockCaptureException).not.toHaveBeenCalled();
+    expect(mockPostOpsChat).not.toHaveBeenCalled();
   });
 });
 

@@ -516,7 +516,7 @@ Email and in-app notifications do not move money, but a wrong cutover silently d
 5. "Security HMAC encryption" is on for the Novu In-App integration in Production (Novu dashboard, Production, Integrations, Novu In-App), verified by behaviour: an inbox session with no `subscriberHash` or a wrong one gets 400 "Please provide a valid HMAC hash", and the correct hash gets 201.
 6. `novu-step-failure-probe` ran once and completed with 0 failed steps. It reads Production's activity feed with `NOVU_PRODUCTION_KEY`; there is no Novu webhook endpoint or `NOVU_WEBHOOK_SECRET` (decision 16 of the decision record). Until the production job fleet is resumed, only a manual run exercises it: the All jobs tab of System health, or `curl -X POST -H "Authorization: Bearer $CRON_SECRET" https://familiarisenow.com/api/cleanup/novu-step-failure-probe`. A `skipped` run with `NOVU_PRODUCTION_KEY not configured` or a `401` from Novu means the key is missing or wrong.
 
-**Proof:** `npm run novu:check -- --env production` exits `0`, and a test booking rings one bell for each recipient who has not opted out. Novu Free allows 10,000 workflow runs a month across Development and Production together, so keep Development testing small ([Novu billing reference](../../../.claude/skills/billing-guardrails/references/novu.md)).
+**Proof:** `npm run novu:check -- --env production` exits `0`, and a test booking rings one bell for each recipient who has not opted out. Development and Production share the plan's monthly workflow runs, so keep Development testing small ([Novu billing reference](../../../.claude/skills/billing-guardrails/references/novu.md)).
 
 ### 4.3 Outbox recount and legacy-guard cleanup
 
@@ -618,11 +618,10 @@ R2 (one bucket pair per environment), Upstash (one database per environment) and
 
 1. **Supabase dev project.** Keep it in the same Pro organisation, which never pauses and adds a compute line, or move it to a separate free organisation, which costs nothing and pauses after a week idle? The current figures are on the vendor's [compute](https://supabase.com/docs/guides/platform/manage-your-usage/compute) and [pricing](https://supabase.com/pricing) pages; the owner's budget line is kept in Notion (Familiarise / Finance and Pricing / Vendors & Spend).
 2. **Does a second Stream app cost extra?** The pricing page does not say; confirm in the dashboard before creating it.
-3. **Novu plan.** The pricing page lists 5 workflows on Free and 20 on Pro, yet each environment holds 16. Which plan is the account on?
-4. **Do previews need Google sign-in?** Answering yes makes optional item 2 worth doing.
-5. **Razorpay webhook secrets.** The vendor page confirms separate Live and Test webhook URLs but not separate secrets; confirm when the live webhook is created.
-6. **A laptop running background jobs.** `jobsMayRunHere()` (`lib/cron/dispatch-refusal.ts`) is true for a local `next dev` process, so a laptop holding production credentials could run the sweeps. With only non-production credentials in every `.env` this is safe. Recommended: add no code for it.
-7. **Non-production Resend key and the production domains.** `practitionist` can send from both verified domains, and a leaked copy on a laptop or a preview build can too. A non-production deploy cannot send outside the allowlist because `EMAIL_DELIVERY_MODE` is not `live` there, but a stolen key bypasses that guard. Removing the exposure needs a non-production sending domain and a key restricted to it, which is new vendor setup. Recommended: accept the exposure until launch and revisit with the newsletter.
+3. **Do previews need Google sign-in?** Answering yes makes optional item 2 worth doing.
+4. **Razorpay webhook secrets.** The vendor page confirms separate Live and Test webhook URLs but not separate secrets; confirm when the live webhook is created.
+5. **A laptop running background jobs.** `jobsMayRunHere()` (`lib/cron/dispatch-refusal.ts`) is true for a local `next dev` process, so a laptop holding production credentials could run the sweeps. With only non-production credentials in every `.env` this is safe. Recommended: add no code for it.
+6. **Non-production Resend key and the production domains.** `practitionist` can send from both verified domains, and a leaked copy on a laptop or a preview build can too. A non-production deploy cannot send outside the allowlist because `EMAIL_DELIVERY_MODE` is not `live` there, but a stolen key bypasses that guard. Removing the exposure needs a non-production sending domain and a key restricted to it, which is new vendor setup. Recommended: accept the exposure until launch and revisit with the newsletter.
 
 Related issues: #3438 (the Stream app's orphaned data and the unhardened `audio_call` and `agent` call types), #3477 (the digital-products orphan sweep has no majority guard).
 
