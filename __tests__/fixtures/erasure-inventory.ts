@@ -442,9 +442,8 @@ export const COLUMNS: Record<string, Columns> = {
       buyerId: s.user,
       productId: s.product,
     }),
-    cleared: "body replyBody",
+    cleared: "body replyBody reportReason",
     kept: { removalReason: "Our decision" },
-    undecided: { reportReason: "The expert's own words" },
   },
   DigitalProductReviewRevision: {
     row: (s) => ({ reviewId: s.productReview }),

@@ -122,8 +122,16 @@ async function seedProductReviewsAndReplies(
   const reply = { replyBody: "Thank you, from Asha", repliedAt: JOINED };
   await tx.expertReview.update({ where: { id: repliedTo }, data: reply });
   const buyerReview = { body: "A buyer's words", rating: 3, ...reply };
+  // The seller also reported this review, and staff settled the report.
   const live = await tx.digitalProductReview.create({
-    data: { ...buyerReview, productId: subject.product, buyerId: host.userId },
+    data: {
+      ...buyerReview,
+      productId: subject.product,
+      buyerId: host.userId,
+      reportReason: "Asha says this buyer never opened the guide",
+      reportedAt: JOINED,
+      reportResolvedAt: LEFT,
+    },
     select,
   });
   const removed = await tx.digitalProductReview.create({
@@ -246,6 +254,9 @@ async function eraseAmidEverything() {
           replyBody: true,
           repliedAt: true,
           replyRemovedAt: true,
+          reportReason: true,
+          reportedAt: true,
+          reportResolvedAt: true,
           buyer: { select: { name: true, erasedAt: true } },
           revisions: { select: { rating: true, body: true } },
         },
@@ -379,5 +390,15 @@ it("clears the text of the person's own replies and leaves the reviews they answ
     replyBody: null,
     repliedAt: JOINED,
     replyRemovedAt: LEFT,
+  });
+});
+
+it("erases the words of the seller's report on a review, and keeps that a report was made and settled", () => {
+  expect(productReview(outcome.replies.live)).toMatchObject({
+    rating: 3,
+    body: "A buyer's words",
+    reportReason: "[erased]",
+    reportedAt: JOINED,
+    reportResolvedAt: LEFT,
   });
 });
