@@ -20,10 +20,15 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { bookingTransaction } from "@/lib/db/booking-transaction";
+import {
+  RequestBudgetSpentError,
+  requestDeadline,
+} from "@/lib/api/request-budget";
 
 const deadlock = () => new Error("40P01: deadlock detected");
 
 beforeEach(() => mockTransaction.mockReset());
+afterEach(() => jest.restoreAllMocks());
 
 it("replays a deadlock victim once with the same callback and options", async () => {
   const fn = jest.fn();
@@ -90,6 +95,94 @@ describe("the before-attempt hook", () => {
       }),
     ).rejects.toBe(lost);
     expect(mockTransaction).not.toHaveBeenCalled();
+  });
+});
+
+describe("under a request budget", () => {
+  const T0 = Date.UTC(2026, 11, 17, 9);
+  const clock = { now: T0 };
+  const budget = () => ({
+    deadline: requestDeadline(T0),
+    stage: "the cancel",
+  });
+  /** Runs the callback as Prisma would, on a transaction client. */
+  const runsCallback = async (cb: (tx: unknown) => Promise<unknown>) => cb({});
+
+  beforeEach(() => {
+    clock.now = T0;
+    jest.spyOn(Date, "now").mockImplementation(() => clock.now);
+  });
+
+  it("each attempt gets only what is left: a replay at 18.4 s runs 3.1 s, not the first attempt's 15 s", async () => {
+    clock.now = T0 + 5_000;
+    mockTransaction
+      .mockImplementationOnce(async () => {
+        clock.now = T0 + 18_400;
+        throw deadlock();
+      })
+      .mockImplementationOnce(runsCallback);
+    const fn = jest.fn(async () => "committed");
+
+    await expect(bookingTransaction(fn, { budget: budget() })).resolves.toBe(
+      "committed",
+    );
+    expect(mockTransaction.mock.calls[0][1]).toEqual({
+      maxWait: 2_000,
+      timeout: 15_000,
+    });
+    expect(mockTransaction.mock.calls[1][1]).toEqual({
+      maxWait: 500,
+      timeout: 3_100,
+    });
+  });
+
+  it("no replay starts with under 3 s left: the door gets the budget's refusal, not a second attempt", async () => {
+    mockTransaction.mockImplementationOnce(async () => {
+      clock.now = T0 + 19_500;
+      throw deadlock();
+    });
+
+    await expect(
+      bookingTransaction(jest.fn(), { budget: budget() }),
+    ).rejects.toBeInstanceOf(RequestBudgetSpentError);
+    expect(mockTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it("no first attempt starts with under 2 s left", async () => {
+    clock.now = T0 + 20_001;
+    await expect(
+      bookingTransaction(jest.fn(), { budget: budget() }),
+    ).rejects.toBeInstanceOf(RequestBudgetSpentError);
+    expect(mockTransaction).not.toHaveBeenCalled();
+  });
+
+  it("the limits are cut after the renewals, so a slow renewal comes off the run", async () => {
+    mockTransaction.mockImplementationOnce(runsCallback);
+    await bookingTransaction(async () => "committed", {
+      budget: budget(),
+      beforeAttempt: async () => {
+        clock.now = T0 + 17_000;
+      },
+    });
+    expect(mockTransaction.mock.calls[0][1]).toEqual({
+      maxWait: 1_000,
+      timeout: 4_000,
+    });
+  });
+
+  it("an attempt whose connection arrived past the deadline writes nothing", async () => {
+    mockTransaction.mockImplementationOnce(
+      async (cb: (tx: unknown) => Promise<unknown>) => {
+        clock.now = T0 + 22_000;
+        return cb({});
+      },
+    );
+    const fn = jest.fn();
+
+    await expect(
+      bookingTransaction(fn, { budget: budget() }),
+    ).rejects.toBeInstanceOf(RequestBudgetSpentError);
+    expect(fn).not.toHaveBeenCalled();
   });
 });
 
