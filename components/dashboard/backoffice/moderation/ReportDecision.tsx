@@ -46,6 +46,7 @@ import {
   reportReasonLabel,
 } from "@/lib/labels/report-reasons";
 import { formatReportReference } from "@/lib/moderation/report-reference";
+import { REPORTER_RELATION_LABEL } from "@/lib/moderation/review-relation-label";
 import { humanizeEnum } from "@/lib/ui/tone";
 
 import {
@@ -778,7 +779,13 @@ export function ReportDecision({ reportId }: Readonly<{ reportId: string }>) {
                 {
                   label: "Reported by",
                   value: <PersonCell person={report.reportedBy} />,
-                  hint: userRoleLabel(report.reportedBy.role),
+                  hint: [
+                    userRoleLabel(report.reportedBy.role),
+                    report.reporterRelation &&
+                      REPORTER_RELATION_LABEL[report.reporterRelation],
+                  ]
+                    .filter(Boolean)
+                    .join(", "),
                 },
                 {
                   label: "Reported account",

@@ -172,7 +172,6 @@ export async function POST(req: NextRequest) {
         where: { id: reviewId, deletedAt: null },
         select: {
           reviewDescription: true,
-          expertProfile: { select: { userId: true } },
           learnerProfile: { select: { userId: true } },
           appointment: { select: { organizationId: true } },
         },
@@ -183,32 +182,8 @@ export async function POST(req: NextRequest) {
           { status: 404 },
         );
       }
-      const consultantUserId = reported.expertProfile?.userId;
+      // Any signed-in person may report a review; its author is refused below as a self-report.
       const hostOrgId = reported.appointment?.organizationId ?? null;
-      if (consultantUserId !== session.user.id) {
-        const isHostOrgAdmin = hostOrgId
-          ? Boolean(
-              await prisma.orgMembership.findFirst({
-                where: {
-                  organizationId: hostOrgId,
-                  userId: session.user.id,
-                  status: "ACTIVE",
-                  role: { in: ["OWNER", "MAINTAINER"] },
-                },
-                select: { id: true },
-              }),
-            )
-          : false;
-        if (!isHostOrgAdmin) {
-          return NextResponse.json(
-            {
-              error:
-                "Only the reviewed consultant or an active host organization admin can report this review",
-            },
-            { status: 403 },
-          );
-        }
-      }
       target = reported.learnerProfile.userId;
       reportedReviewId = reviewId;
       resolvedOrganizationId = hostOrgId;

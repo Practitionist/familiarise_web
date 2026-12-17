@@ -63,3 +63,10 @@ export function displayedScoreCount(
     ? profile.ratedEventsGroup
     : profile.ratedClientsOneToOne;
 }
+
+/** Star ratings, highest first: the order the profile's breakdown lists them in. */
+export const STAR_VALUES = [5, 4, 3, 2, 1] as const;
+export type StarValue = (typeof STAR_VALUES)[number];
+
+/** How many live reviews hold each star rating. */
+export type StarBreakdown = Record<StarValue, number>;

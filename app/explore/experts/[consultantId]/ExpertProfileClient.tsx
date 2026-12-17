@@ -4,9 +4,9 @@ import { useToast } from "@/components/ui/use-toast";
 import type { ConsultantDetailData } from "./types";
 import type { SingleTimeValue } from "@/components/scheduling/SingleTimePicker";
 import type {
-  TPublicConsultantReview,
-  TReviewTrackPresence,
-} from "@/types/review";
+  ExpertReviewSummary,
+  PublicReviewsPage,
+} from "@/lib/data/expert-reviews";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -46,8 +46,8 @@ import { cn } from "@/utils/tailwind";
 interface ExpertProfileClientProps {
   consultantDetails: ConsultantDetailData;
   userDetails: ConsultantDetailData["user"];
-  reviews: TPublicConsultantReview[];
-  reviewTracks: TReviewTrackPresence;
+  reviews: PublicReviewsPage;
+  reviewSummary: ExpertReviewSummary;
   digitalProducts: PublicProductCard[];
 }
 
@@ -55,7 +55,7 @@ export function ExpertProfileClient({
   consultantDetails,
   userDetails,
   reviews,
-  reviewTracks,
+  reviewSummary,
   digitalProducts,
 }: ExpertProfileClientProps) {
   const searchParams = useSearchParams();
@@ -410,8 +410,10 @@ export function ExpertProfileClient({
             transition={{ duration: 0.5, delay: 0.3 }}
           >
             <ReviewsSection
-              reviews={reviews}
-              reviewTracks={reviewTracks}
+              consultantId={consultantDetails.id}
+              firstPage={reviews}
+              summary={reviewSummary}
+              viewerSignedIn={Boolean(session?.user)}
               reviewCount={consultantDetails._count.reviews}
               publishedRatingOneToOne={
                 consultantDetails.publishedRatingOneToOne

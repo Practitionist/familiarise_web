@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { motion } from "framer-motion";
 import { Star } from "lucide-react";
 
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import type { TPublicConsultantReview } from "@/types/review";
@@ -29,10 +29,6 @@ function TestimonialCard({ review }: { review: TPublicConsultantReview }) {
         </p>
         <div className="flex items-center gap-3">
           <Avatar className="w-10 h-10 border border-zinc-700">
-            <AvatarImage
-              src={review.learnerProfile?.user?.image ?? ""}
-              alt={review.learnerProfile?.user?.name || "Consultee"}
-            />
             <AvatarFallback className="bg-zinc-800 text-zinc-300 text-sm">
               {review.learnerProfile?.user?.name?.charAt(0) ?? "U"}
             </AvatarFallback>

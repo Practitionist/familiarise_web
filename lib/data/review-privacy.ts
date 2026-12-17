@@ -82,3 +82,15 @@ export function stripAnonymousReviewers<T extends AnonymisableReview>(
 ): SanitisedReview<T>[] {
   return reviews.map(stripAnonymousReviewer);
 }
+
+/** What a public review shows for an author who erased their account. */
+export const ERASED_REVIEWER_NAME = "Deleted user";
+
+/** A stored name in its public form: the first word, then the last word's first letter and a full stop. */
+export function publicReviewerName(name: string): string {
+  const words = name.trim().split(/\s+/u).filter(Boolean);
+  if (words.length < 2) return words[0] ?? "";
+  // By code point, so a letter outside the Basic Multilingual Plane is never split.
+  const [initial] = Array.from(words[words.length - 1]);
+  return `${words[0]} ${initial.toUpperCase()}.`;
+}

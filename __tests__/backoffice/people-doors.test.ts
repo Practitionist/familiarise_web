@@ -96,6 +96,7 @@ jest.mock("../../lib/data/public-cache", () => ({
 jest.mock("../../lib/reviews", () => ({
   recomputeConsultantRating: jest.fn(),
 }));
+jest.mock("../../lib/novu/stage-bell", () => ({ stageBell: async () => null }));
 jest.mock("../../lib/novu/stage-then-attempt", () => ({
   flushNotificationsAfter: jest.fn(),
 }));
@@ -180,6 +181,8 @@ beforeEach(() => {
     expertProfileId: "cp-1",
     deletedAt: null,
     removedBy: null,
+    learnerProfile: { userId: "u-4" },
+    expertProfile: { user: { name: "Asha Rao" } },
   });
   mockDb.expertReview.updateMany.mockResolvedValue({ count: 1 });
 });

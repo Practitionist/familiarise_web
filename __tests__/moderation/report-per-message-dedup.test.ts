@@ -277,3 +277,36 @@ it("handles a concurrent duplicate enforced by the database without a server err
   mockCreate.mockRejectedValueOnce({ code: "P2002" });
   expect((await post()).status).toBe(409);
 });
+
+describe("any signed-in person may report a review they did not write", () => {
+  const reportReview = () =>
+    post({ type: "REVIEW", reason: "OFF_TOPIC", reviewId: "review" });
+
+  beforeEach(() => {
+    mockSession.mockResolvedValue({ user: { id: "stranger" } });
+    mockReview.mockResolvedValue({
+      reviewDescription: "Review snapshot",
+      expertProfile: { userId: "expert" },
+      learnerProfile: { userId: "target" },
+      appointment: { organizationId: "org-1" },
+    });
+  });
+
+  it("files a stranger's report once and refuses their second while it is open", async () => {
+    expect((await reportReview()).status).toBe(201);
+    expect(rows[0]).toMatchObject({
+      reportedById: "stranger",
+      targetUserId: "target",
+      reviewId: "review",
+      organizationId: "org-1",
+    });
+    expect((await reportReview()).status).toBe(409);
+    expect(rows).toHaveLength(1);
+  });
+
+  it("refuses the review's own author", async () => {
+    mockSession.mockResolvedValue({ user: { id: "target" } });
+    expect((await reportReview()).status).toBe(400);
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
+});
