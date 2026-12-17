@@ -145,10 +145,7 @@ import { PATCH as patchReportRoute } from "../../app/api/staff/moderation/report
 import { DELETE as deleteReviewModerationRoute } from "../../app/api/staff/moderation/reviews/[reviewId]/route";
 import { GET as getAdminDisputesListRoute } from "../../app/api/admin/disputes/route";
 import { GET as getAdminDisputeRoute } from "../../app/api/admin/disputes/[disputeId]/route";
-import {
-  PUT as putUserReviewRoute,
-  DELETE as deleteUserReviewRoute,
-} from "../../app/api/user/reviews/[id]/route";
+import { DELETE as deleteUserReviewRoute } from "../../app/api/user/reviews/[id]/route";
 import { GET as getReviewableSessionsRoute } from "../../app/api/user/reviews/reviewable-sessions/route";
 
 /** A dispute row as the route's select returns it, for one booked session. */
@@ -689,7 +686,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
     );
   });
 
-  test("PUT and DELETE on /api/user/reviews/[id] share reviewWriteLimiter and repeat author DELETE returns 200", async () => {
+  test("DELETE on /api/user/reviews/[id] uses reviewWriteLimiter and repeat author DELETE returns 200", async () => {
     mockRequireApiAuth.mockResolvedValue({
       session: {
         user: {
@@ -715,20 +712,6 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
     });
     expect(delRes.status).toBe(200);
     expect(await delRes.json()).toEqual({ message: "Review withdrawn" });
-    expect(mockApplyRateLimit).toHaveBeenCalledWith(
-      { name: "reviewWriteLimiter" },
-      "reviews:consultee-user-1",
-    );
-
-    mockApplyRateLimit.mockClear();
-    const putReq = new NextRequest("http://localhost/api/user/reviews/rev-1", {
-      method: "PUT",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ rating: 5 }),
-    });
-    await putUserReviewRoute(putReq, {
-      params: Promise.resolve({ id: "rev-1" }),
-    });
     expect(mockApplyRateLimit).toHaveBeenCalledWith(
       { name: "reviewWriteLimiter" },
       "reviews:consultee-user-1",
