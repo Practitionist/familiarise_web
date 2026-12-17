@@ -80,8 +80,12 @@ publishes its kinds apart: `lastActivityAt` (the verdict's input: a completed ru
 a partial run or an idle skip), `lastCompletedAt` (completed runs only),
 `lastPartialAt`, `lastIdleAt` and `lastConfigSkipAt`. Repeated partial runs keep a
 job active, so backlog age is what escalates: the same response carries `backlog`,
-the eight queue gauges sampled uncached with their `sampledAt` and the gauges past
-their limit, or `status: "unknown"` when the sample fails. Backlog does not change
+the fourteen queue gauges sampled uncached with their `sampledAt` and the gauges past
+their limit, or `status: "unknown"` when the sample fails. Six of them are the
+scheduling gauges: the oldest unpaid trial hold, unanswered reschedule proposal,
+lapsed checkout hold, unanswered request, Stream access revocation and ended
+session without an outcome that a sweep still owes, so a sweep that has fallen
+behind or is not running shows here and on the daily digest. Backlog does not change
 the probe's status; it pages through the Better Stack gauge alerts on the tick
 summary, which now marks a missing sample `pendingAgesUnknown`. Every budget is derived from the job's schedule
 (`lib/cron/operational-health.ts`): export processing has 50 minutes for its
