@@ -323,7 +323,9 @@ it("service emails to the buyer carry no unsubscribe header and no category", as
     null,
   ]);
   // The host's copy of the cancellation keeps its category and its link.
-  const hostCopy = outbox.find((m) => m.to === email(HOST));
+  const hostCopy = outbox.find(
+    (m) => m.to === email(HOST) && m.emailType === "APPOINTMENT_CANCELLED",
+  );
   expect(hostCopy?.category).toBe("APPOINTMENTS");
   expect(hostCopy?.headers?.["List-Unsubscribe"]).toContain("c=APPOINTMENTS");
 });

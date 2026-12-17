@@ -47,7 +47,7 @@ export const CATEGORY_SWITCH: Record<EmailCategoryColumn, SwitchCopy> = {
   feedbackAlerts: {
     label: "Feedback & reviews",
     description:
-      "Turns off notices about reviews, product feedback replies and moderation outcomes",
+      "Turns off notices about reviews and product feedback replies, and in-app alerts about moderation outcomes. Moderation decision emails always arrive",
   },
   trialNotifications: {
     label: "Trial sessions",
@@ -68,7 +68,8 @@ export const CATEGORY_SWITCH: Record<EmailCategoryColumn, SwitchCopy> = {
   },
   orgMembershipAlerts: {
     label: "Membership",
-    description: "Turns off invitations, roster changes, and role updates",
+    description:
+      "Turns off in-app alerts about invitations, roster changes, and role updates. Invitation and membership-change emails always arrive",
   },
   orgProgramAlerts: {
     label: "Programs",

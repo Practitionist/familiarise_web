@@ -66,7 +66,11 @@ const END = new Date("2026-12-01T12:00:00Z");
 const group = (event: Record<string, unknown>) => ({
   id: "apt-1",
   organizationId: null,
-  participants: [{ userId: "u-seat" }],
+  // The host's own EXPERT row is a live participant too.
+  participants: [
+    { userId: "u-seat", role: "LEARNER" },
+    { userId: "u-host", role: "EXPERT" },
+  ],
   payments: [],
   consultation: null,
   mentorship: null,

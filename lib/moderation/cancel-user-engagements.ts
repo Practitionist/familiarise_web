@@ -1047,7 +1047,8 @@ async function cancelGroupEvent(
         {
           appointmentId: eventAppointment.id,
           userIds: attendeeIds,
-          attendeeUserIds: attendeeIds,
+          // Seat holders only: the collaborators' copies keep their category.
+          attendeeUserIds: attendees.map((p) => p.userId),
           requiredFor: attendeeIds,
           cancelledBy: "Familiarise",
           reason: "Account moderation",

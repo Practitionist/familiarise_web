@@ -242,6 +242,7 @@ export function NotificationPreferencesPanel() {
   const viewer = {
     role: user?.role,
     expertProfileId: user?.expertProfileId,
+    learnerProfileId: user?.learnerProfileId,
     email: user?.email,
     hasOrgMembership: memberships.length > 0,
   };

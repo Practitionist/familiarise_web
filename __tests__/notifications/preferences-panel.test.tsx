@@ -227,3 +227,37 @@ it("every category switch says its in-app alerts stop with its emails", async ()
     ).toContain(sentence);
   }
 });
+
+it("a learner on a staff account sees the always-emailed booking line", async () => {
+  mockUser = { id: "u1", role: "STAFF", learnerProfileId: "ce1" };
+  renderPanel();
+  await screen.findByRole("switch", { name: "Optional notifications" });
+  const items = within(screen.getByTestId("notification-always-sent"))
+    .getAllByRole("listitem")
+    .map((li) => li.textContent);
+  expect(items).toContainEqual(
+    expect.stringMatching(/^For your own bookings, by email: /),
+  );
+});
+
+it("the membership and feedback switches say which emails always arrive", async () => {
+  mockUser = {
+    id: "u1",
+    role: "USER",
+    expertProfileId: "cp1",
+    organizationMemberships: [{ organizationName: "Acme" }],
+  };
+  renderPanel();
+  const described = async (name: string) => {
+    const control = await screen.findByRole("switch", { name });
+    return document.getElementById(
+      control.getAttribute("aria-describedby") ?? "",
+    )?.textContent;
+  };
+  expect(await described("Membership")).toContain(
+    "Invitation and membership-change emails always arrive",
+  );
+  expect(await described("Feedback & reviews")).toContain(
+    "Moderation decision emails always arrive",
+  );
+});
