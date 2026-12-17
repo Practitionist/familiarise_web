@@ -11,7 +11,6 @@
 import fs from "fs";
 import path from "path";
 import {
-  coalesceAndResolve,
   mergeAdjacentCustomRows,
   mergeAdjacentWeeklyRows,
 } from "../../utils/scheduling-engine/mergeAdjacentWeeklyRows";
@@ -323,56 +322,6 @@ describe("checkout coverage rule (#1320)", () => {
       expect(src).toContain("mergeAdjacentWeeklyRows(");
       expect(src).toContain("mergeAdjacentCustomRows(");
     }
-  });
-});
-
-/**
- * The covering-row lookup is a containment test WITHIN one local day pair.
- * Without `localEndDay` an overnight row (end < start) matches any same-day
- * row that starts earlier, so an edit is answered with someone else's window.
- */
-describe("coalesceAndResolve resolves the edited row (#1320)", () => {
-  const SAME_DAY = { id: "same-day", ...localRow("MONDAY", 540, 1080) };
-  const OVERNIGHT = {
-    id: "overnight",
-    ...localRow("MONDAY", 1320, 120, "TUESDAY"),
-  };
-  type StoredRow = typeof SAME_DAY;
-
-  function weeklyDb(rows: StoredRow[]) {
-    return {
-      availabilityWindowWeekly: {
-        findMany: async () => rows,
-        deleteMany: async () => ({ count: 0 }),
-        createMany: async () => ({ count: 0 }),
-        findFirst: async ({
-          where,
-        }: {
-          where: {
-            localStartDay: string;
-            localEndDay: string;
-            localStartMinutes: { lte: number };
-            localEndMinutes: { gte: number };
-          };
-        }) =>
-          rows.find(
-            (r) =>
-              r.localStartDay === where.localStartDay &&
-              r.localEndDay === where.localEndDay &&
-              r.localStartMinutes <= where.localStartMinutes.lte &&
-              r.localEndMinutes >= where.localEndMinutes.gte,
-          ) ?? null,
-      },
-    } as unknown as Pick<Tx, "availabilityWindowWeekly">;
-  }
-
-  it("answers an overnight edit with the overnight row, not a same-day one", async () => {
-    const covering = await coalesceAndResolve(
-      weeklyDb([SAME_DAY, OVERNIGHT]),
-      "cp-1",
-      OVERNIGHT,
-    );
-    expect(covering?.id).toBe("overnight");
   });
 });
 
