@@ -85,6 +85,7 @@ export const TARGETS = [
   "archive-webhook-events",
   "consent-retention-sweeper",
   "expire-onboarding-drafts",
+  "catch-up-review-scores",
   "drain-admin-run-requests",
   "large-action-digest",
   "ops-digest",
@@ -308,6 +309,8 @@ export const TARGET_EVERY_MINUTES: Partial<Record<Target, number>> = {
   "archive-webhook-events": 1440,
   "consent-retention-sweeper": 1440,
   "expire-onboarding-drafts": 1440,
+  // Nightly at 18:55 UTC (00:25 IST), a tick with two free slots.
+  "catch-up-review-scores": 1440,
   // Backstop only: the admin route dispatches at once; every shorter cadence breaks the tick cap.
   "drain-admin-run-requests": 60,
   // Daily at 02:35 UTC (08:05 IST), after the IST day it reports on has ended.
@@ -403,6 +406,7 @@ export const TARGET_OFFSET_MINUTES: Partial<Record<Target, number>> = {
   "archive-webhook-events": 20,
   "consent-retention-sweeper": 25,
   "expire-onboarding-drafts": 35,
+  "catch-up-review-scores": 1135,
   "drain-admin-run-requests": 40,
   "large-action-digest": 155,
   "ops-digest": 230,
@@ -696,6 +700,7 @@ const TARGET_TIMEOUTS_MS: Partial<Record<Target, number>> = {
   "archive-webhook-events": 20_000,
   "consent-retention-sweeper": 20_000,
   "expire-onboarding-drafts": 20_000,
+  "catch-up-review-scores": 20_000,
   "drain-admin-run-requests": 24_000,
   "large-action-digest": 20_000,
   "ops-digest": 24_000,

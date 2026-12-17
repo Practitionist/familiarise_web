@@ -21,10 +21,7 @@ export const CreateFeedbackSchema = z.object({
 
 export const CreateReviewSchema = z.object({
   rating: z.number().int().min(1, "Rating is required").max(5),
-  // Nullable, not just optional: on the PUT (which is `.partial()`) undefined
-  // means "leave it alone", so a consultee clearing their written review needs
-  // an explicit null to say "remove it" rather than an empty string, which
-  // would be a second way of storing "no text".
+  // Nullable: a consultee clearing their written review sends null to remove it.
   reviewDescription: z.string().max(MAX_TEXT_LENGTH).nullable().optional(),
   /**
    * #705 — the session being reviewed. The consultant and the consultee are
@@ -42,10 +39,3 @@ export const CreateReviewSchema = z.object({
   isAnonymous: z.boolean().optional(),
   ratingCause: RatingCauseSchema.nullable().optional(),
 });
-
-export const UpdateReviewSchema = CreateReviewSchema.pick({
-  rating: true,
-  reviewDescription: true,
-  isAnonymous: true,
-  ratingCause: true,
-}).partial();
