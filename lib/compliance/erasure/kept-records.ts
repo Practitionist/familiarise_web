@@ -1,5 +1,6 @@
 import type { Db, Tx } from "@/lib/prisma";
 import { ERASED_RECIPIENT_PREFIX } from "@/lib/email/erased-recipient";
+import { ERASED_SUPPORT_TEXT } from "@/lib/support/erasure";
 
 /**
  * What an erased person's presence rows carry instead of their id: a pseudonym prefix, so the
@@ -59,7 +60,10 @@ export async function anonymiseOwnReviewsTx(
   await clearOwnRepliesTx(tx, userId);
 }
 
-/** The reviews they answered stay whole; a reply staff removed keeps the removal and when it was written. */
+/**
+ * The reviews they answered stay whole; a reply staff removed keeps the removal and when it was
+ * written, and a report they made of a review keeps its dates without their words.
+ */
 async function clearOwnRepliesTx(tx: ReviewTx, userId: string): Promise<void> {
   await tx.expertReview.updateMany({
     where: {
@@ -80,5 +84,10 @@ async function clearOwnRepliesTx(tx: ReviewTx, userId: string): Promise<void> {
       replyBody: { not: null },
     },
     data: { replyBody: null },
+  });
+  // The row's check pairs a reason with its report, so the words are replaced and the report stays.
+  await tx.digitalProductReview.updateMany({
+    where: { ...theirProduct, reportReason: { not: null } },
+    data: { reportReason: ERASED_SUPPORT_TEXT },
   });
 }
