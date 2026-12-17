@@ -423,7 +423,7 @@ const eventAppointmentSelect = () => ({
     occurrences: lastLiveSession,
     _count: { select: { occurrences: { where: { deletedAt: null } } } },
     participants: {
-      where: { role: "LEARNER", ...paidParticipant() },
+      where: { role: "LEARNER" as const, ...paidParticipant() },
       select: { userId: true },
     },
   },

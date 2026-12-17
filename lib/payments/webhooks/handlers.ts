@@ -150,6 +150,7 @@ import {
   isInternalFundedIntent,
 } from "@/lib/payments/funding-rail";
 import { markChatDirty } from "@/lib/stream/chat-channel/dirty-mark";
+import { isStreamConfigured } from "@/lib/stream-client";
 import { getAppUrl } from "@/lib/url";
 import {
   createAppointmentFromWebhook,
@@ -1766,6 +1767,8 @@ export async function handlePaymentSuccess(
   // The mark committed with the payment; chat is best effort now and the chat job's otherwise.
   void (async () => {
     try {
+      // Without Stream's keys the chat job folds the mark; nothing here would reach Stream.
+      if (!isStreamConfigured()) return;
       const { reconcileChatScopeNow } =
         await import("@/lib/stream/chat-channel/reconcile");
       await reconcileChatScopeNow("APPOINTMENT", appointmentId);

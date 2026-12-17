@@ -145,6 +145,11 @@ jest.mock("../../lib/meetings/seat-call-members", () => ({
   __esModule: true,
   addPaidSeatsToOpenCalls: jest.fn(async () => undefined),
 }));
+// The after-commit chat step runs only with Stream's keys.
+jest.mock("../../lib/stream-client", () => ({
+  ...jest.requireActual("../../lib/stream-client"),
+  isStreamConfigured: () => true,
+}));
 
 const streamWarn = jest.fn();
 jest.mock("../../lib/stream-logger", () => ({
