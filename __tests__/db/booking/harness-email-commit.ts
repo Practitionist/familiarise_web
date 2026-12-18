@@ -23,6 +23,8 @@ export interface EmailCommitCase {
   bells?: () => Promise<number>;
   /** How a run answers when the write failed; by default it rejects with the fault. */
   failed?: (outcome: Promise<unknown>) => Promise<void>;
+  /** What else the retry must have left, read after it. */
+  afterRetry?: () => Promise<void>;
   /** What the retry answers, when the case pins it. */
   retried?: (outcome: unknown) => void;
   /** How a run answers once the change has committed. */
@@ -50,6 +52,7 @@ export async function expectEmailCommitsWithChange(
   expect(await c.status()).toBe(c.after);
   expect(await c.rows()).toEqual(c.expected);
   if (c.bells) expect(await c.bells()).toBeGreaterThan(0);
+  await c.afterRetry?.();
 
   await c.again(c.run());
   expect(await c.rows()).toEqual(c.expected);

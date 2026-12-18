@@ -8,7 +8,7 @@
  */
 import "./harness-cancel-route";
 jest.mock("../../../lib/email/render", () =>
-  jest.requireActual("./harness-edges").renderedEmailMock(),
+  jest.requireActual("./harness-edges").markupEmailMock(),
 );
 jest.mock("../../../lib/email/deliver", () =>
   jest.requireActual("./harness-edges").stageFaultMock(),
@@ -22,6 +22,7 @@ import {
   decideSlotOutcome,
   OUTCOME_SLOT_SELECT,
 } from "../../../lib/booking/session-outcome-sweep";
+import { confirmSessionOutcome } from "../../../lib/backoffice/session-outcomes";
 import type { OutageWindow } from "../../../lib/booking/session-outcome";
 import { HOUR_MS, seedHost } from "./harness";
 import {
@@ -38,6 +39,7 @@ import {
   seedFundingOrg,
   type EmailCommitCase,
 } from "./harness-email-commit";
+import { statementsOf } from "./harness-statements";
 
 /** A class under way with a paying seat, an organisation-funded seat and an accepted co-presenter. */
 async function seedClassWithTeam() {
@@ -186,17 +188,35 @@ const CASES: {
         endsAt: null,
       };
       return {
-        emailType: "APPOINTMENT_CANCELLED",
+        emailType: "CLASS_SESSION_CANCELLED",
         run: sweep(team.occurrenceId, [incident]),
         status: statusOf(team.occurrenceId),
         before: "SCHEDULED",
         after: "VOIDED",
-        rows: seatRows("APPOINTMENT_CANCELLED", team),
+        rows: seatRows("CLASS_SESSION_CANCELLED", team),
         bells: bellRows("class-session-cancelled", [
           ...team.seats,
           team.cohost.userId,
         ]),
         expected: requiredFor(team.seats),
+        // An outage is nobody's cancel: the seats read that the session did not count, and the make-up deadline the bell names.
+        afterRetry: async () => {
+          const email = await prisma.emailOutbox.findFirstOrThrow({
+            where: {
+              emailType: "CLASS_SESSION_CANCELLED",
+              entityRef: `appointment:${team.cls.appointmentId}`,
+            },
+            select: { subject: true, htmlBody: true },
+          });
+          expect(email.subject).toMatch(/^Session did not count: /);
+          expect(email.htmlBody).toContain(
+            "did not run long enough to count as held",
+          );
+          expect(email.htmlBody).toMatch(
+            /has until .+ to schedule a make-up session/,
+          );
+          expect(email.htmlBody).not.toMatch(/cancel/i);
+        },
         retried: movedOnce,
         again: movesNothing,
       };
@@ -207,6 +227,8 @@ const CASES: {
     cohostBell: { workflowId: "session-missed-recording", count: 0 },
     arrange: async (team) => {
       const present = await seatClassBuyer(team.cls, SHAPE);
+      // Mid-checkout and absent: no entitlement to the session, so nothing at all.
+      const unpaid = await seatClassBuyer(team.cls, SHAPE, { unpaid: true });
       await heldRecordedSession(team, present.userId);
       return {
         emailType: "CLASS_SESSION_MISSED_RECORDING",
@@ -218,6 +240,10 @@ const CASES: {
         bells: bellRows("session-missed-recording", team.seats),
         // The seat that attended is not told of a recording of what it saw.
         expected: requiredFor(team.seats),
+        afterRetry: async () =>
+          expect(
+            await bellRows("session-missed-recording", [unpaid.userId])(),
+          ).toBe(0),
         retried: movedOnce,
         again: movesNothing,
       };
@@ -239,4 +265,64 @@ it.each(CASES)(
       }),
     ).toBe(cohostBell.count);
   },
+);
+
+/** A class with `seats` paying seats and its first undelivered session, ready for `door` to change. */
+async function classWithSeats(seats: number) {
+  const host = await seedHost();
+  const cls = await seedClassUnderWay(host, SHAPE);
+  for (let i = 0; i < seats; i += 1) await seatClassBuyer(cls, SHAPE);
+  return { host, cls, occurrenceId: cls.occurrenceIds[SHAPE.delivered] };
+}
+type SeatedClass = Awaited<ReturnType<typeof classWithSeats>>;
+
+/** The fewest statements either door sends for one seat, so a counter that sees nothing fails. */
+const ONE_SEAT_FLOOR = 10;
+
+const DOORS: [string, (c: SeatedClass) => Promise<() => Promise<unknown>>][] = [
+  [
+    "the host's cancel of one session",
+    async (c) => {
+      const lookup = await readHostedClass(c.cls.appointmentId);
+      if (!lookup.found) throw new Error("seeded class not found");
+      return () => cancelClassSession(lookup, c.occurrenceId, c.host.userId);
+    },
+  ],
+  [
+    "the ops confirm of a void's proposed verdict",
+    async (c) => {
+      const at = new Date();
+      await prisma.appointmentOccurrence.update({
+        where: { id: c.occurrenceId },
+        data: {
+          completionStatus: "VOIDED",
+          voidedAt: at,
+          outcome: "HOST_ABSENT",
+          outcomeAt: at,
+          outcomeConfirmedAt: null,
+        },
+      });
+      return () =>
+        prisma.$transaction((tx) =>
+          confirmSessionOutcome(tx, {
+            occurrenceId: c.occurrenceId,
+            outcome: "HOST_ABSENT",
+          }),
+        );
+    },
+  ],
+];
+
+it.each(DOORS)(
+  "%s: the seats' email is screened and written in a fixed number of statements, for 1 seat or 200",
+  async (name, door) => {
+    const one = await statementsOf(await door(await classWithSeats(1)));
+    const many = await statementsOf(await door(await classWithSeats(200)));
+    process.stderr.write(
+      `${name} statements: 1 seat ${one}, 200 seats ${many}\n`,
+    );
+    expect(one).toBeGreaterThanOrEqual(ONE_SEAT_FLOOR);
+    expect(many - one).toBeLessThanOrEqual(2);
+  },
+  180_000,
 );

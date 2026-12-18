@@ -159,6 +159,19 @@ export function stageFaultMock(): object {
   };
 }
 
+/** Emails render to their real markup without React Email's ESM renderer, so a suite can read the copy it stages. */
+export function markupEmailMock(): object {
+  const { renderToStaticMarkup } =
+    jest.requireActual<typeof import("react-dom/server")>("react-dom/server");
+  return {
+    __esModule: true,
+    renderEmail: async (element: import("react").ReactElement) => {
+      const html = renderToStaticMarkup(element);
+      return { html, text: html };
+    },
+  };
+}
+
 /** Holds the checkout at its last read before the seat write until `release` resolves; pricing's earlier reads are `skip`ped. */
 export const priorSeatRead = {
   skip: 0,

@@ -94,10 +94,14 @@ export async function acceptedCoInstructor(classId: string) {
   return cohost;
 }
 
-/** A buyer who paid for the whole class by card twenty days ago and holds a confirmed seat. */
+/**
+ * A buyer who paid for the whole class by card twenty days ago and holds a confirmed seat;
+ * `unpaid` leaves them mid-checkout instead: a HELD seat on a PENDING payment.
+ */
 export async function seatClassBuyer(
   cls: { appointmentId: string },
   shape: Pick<ClassShape, "price" | "sessions">,
+  { unpaid = false }: { unpaid?: boolean } = {},
 ) {
   const buyer = await seedSeatBuyer();
   const boughtAt = new Date(Date.now() - 20 * DAY_MS);
@@ -108,7 +112,7 @@ export async function seatClassBuyer(
       paymentMethod: "CARD",
       paymentIntent: `order_dbtier_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
-      paymentStatus: "SUCCEEDED",
+      paymentStatus: unpaid ? "PENDING" : "SUCCEEDED",
       userId: buyer.userId,
       appointmentId: cls.appointmentId,
       isMockPayment: true,
@@ -121,7 +125,7 @@ export async function seatClassBuyer(
       appointmentId: cls.appointmentId,
       userId: buyer.userId,
       role: "LEARNER",
-      status: "CONFIRMED",
+      status: unpaid ? "HELD" : "CONFIRMED",
       paymentId: payment.id,
       ...soldSessions(shape.sessions),
       createdAt: boughtAt,
