@@ -19,6 +19,7 @@ export const GRIEVANCE_OFFICER = {
 export const CONTACT_CAPTCHA_COPY = {
   missing: `Wait for the security check above the button to finish, then send again. If it never appears, a privacy extension or network filter may be blocking challenges.cloudflare.com; try another browser or email ${GRIEVANCE_OFFICER.email}.`,
   failed: `The security check didn't pass. Please send again. If it keeps failing, try another browser or email ${GRIEVANCE_OFFICER.email}.`,
+  unavailable: `We couldn't complete the security check just now, so nothing was sent. Please try again in a minute. If it keeps failing, email ${GRIEVANCE_OFFICER.email}.`,
 } as const;
 
 export const POLICY_DATES = {

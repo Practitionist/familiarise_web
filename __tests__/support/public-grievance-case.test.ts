@@ -238,12 +238,16 @@ describe("Turnstile on POST /api/contact", () => {
     expect(prisma.supportCase.create).toHaveBeenCalledTimes(1);
   });
 
-  it("lets the grievance through when siteverify is down, with one throttled warning", async () => {
+  it("refuses with a retry message when siteverify is down, with one throttled warning", async () => {
     const outage = new Error("Turnstile siteverify: 503");
     verify.mockResolvedValueOnce({ outcome: "UNAVAILABLE", error: outage });
     const res = await post(grievance, "good-token");
-    expect(res.status).toBe(202);
-    expect(prisma.supportCase.create).toHaveBeenCalledTimes(1);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({
+      code: "VERIFICATION_UNAVAILABLE",
+      error: expect.stringContaining("try again"),
+    });
+    expectNothingWritten();
     expect(captureThrottled).toHaveBeenCalledWith("contact:turnstile", outage, {
       subsystem: "contact",
       op: "turnstile-siteverify",
@@ -251,11 +255,26 @@ describe("Turnstile on POST /api/contact", () => {
     });
   });
 
-  it("checks nothing when either key is unset", async () => {
+  it("checks nothing when either key is unset outside production", async () => {
     delete process.env.TURNSTILE_SECRET_KEY;
     const res = await post(grievance);
     expect(res.status).toBe(202);
     expect(verify).not.toHaveBeenCalled();
+  });
+
+  it("refuses in production when either key is unset", async () => {
+    delete process.env.TURNSTILE_SECRET_KEY;
+    process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT = "production";
+    try {
+      const res = await post(grievance);
+      expect(res.status).toBe(503);
+      expect(await res.json()).toMatchObject({
+        code: "VERIFICATION_UNAVAILABLE",
+      });
+      expectNothingWritten();
+    } finally {
+      delete process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT;
+    }
   });
 
   it("answers a honeypot hit and a rate-limited caller before the check", async () => {

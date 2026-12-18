@@ -198,10 +198,17 @@ async function recordPublicGrievanceTicket(
   });
 }
 
-/**
- * Null when the token passes or Turnstile is off. A siteverify outage lets the
- * form through: a grievance must reach the officer within the statutory window.
- */
+/** A check that could not run refuses with a retry message; the grievance officer's address stays open. */
+const unverifiedRefusal = () =>
+  NextResponse.json(
+    {
+      error: CONTACT_CAPTCHA_COPY.unavailable,
+      code: "VERIFICATION_UNAVAILABLE",
+    },
+    { status: 503 },
+  );
+
+/** Null when the token passes, or when keys are unset outside production; never accepts unverified otherwise. */
 async function turnstileRefusal(
   req: NextRequest,
   ip: string,
@@ -212,7 +219,8 @@ async function turnstileRefusal(
     siteKey: process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY,
     sentryEnvironment,
   });
-  if (!secretKey) return null;
+  if (!secretKey)
+    return sentryEnvironment === "production" ? unverifiedRefusal() : null;
   const verdict = await verifyTurnstileToken(
     req.headers.get("x-captcha-response"),
     {
@@ -243,7 +251,7 @@ async function turnstileRefusal(
         op: "turnstile-siteverify",
         level: "warning",
       });
-      return null;
+      return unverifiedRefusal();
   }
 }
 
