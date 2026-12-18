@@ -47,11 +47,16 @@ jest.mock("../../lib/prisma", () => {
 import { NextRequest } from "next/server";
 import { POST } from "../../app/api/admin/fee-schedules/[scheduleId]/approve/route";
 
-const approve = () =>
+const approve = (
+  body: Record<string, unknown> = {
+    reason: "Checked the new rates",
+    confirm: "APPROVE",
+  },
+) =>
   POST(
     new NextRequest("https://x.test/api/admin/fee-schedules/sched-1/approve", {
       method: "POST",
-      body: JSON.stringify({ reason: "Checked the new rates" }),
+      body: JSON.stringify(body),
     }),
     { params: Promise.resolve({ scheduleId: "sched-1" } as never) },
   );
@@ -81,4 +86,17 @@ it("answers 409 when the schedule is already approved", async () => {
   const res = await approve();
   expect(res.status).toBe(409);
   expect((await res.json()).code).toBe("ALREADY_APPROVED");
+});
+
+it.each([
+  ["no typed word", { reason: "Checked the new rates" }],
+  [
+    "a wrong typed word",
+    { reason: "Checked the new rates", confirm: "approve" },
+  ],
+])("refuses an approval with %s and writes nothing", async (_label, body) => {
+  const res = await approve(body);
+  expect(res.status).toBe(400);
+  expect(updateMany).not.toHaveBeenCalled();
+  expect(create).not.toHaveBeenCalled();
 });

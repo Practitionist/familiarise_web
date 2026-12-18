@@ -55,6 +55,7 @@ import { FeeScheduleTab } from "../../components/dashboard/backoffice/pricing/Fe
 import { TrialPricingTab } from "../../components/dashboard/backoffice/pricing/TrialPricingTab";
 import type { DiscountCodeRow } from "../../lib/backoffice/discount-codes";
 import { opsReasonSchema } from "../../lib/backoffice/ops-reason";
+import { FEE_SCHEDULE_APPROVE_SHAPE } from "../../lib/backoffice/fee-schedule-approval";
 import { z } from "zod";
 
 interface Reply {
@@ -221,8 +222,13 @@ describe("Fee schedule", () => {
     await waitFor(() => expect(sent("POST")).toHaveLength(1));
     const [{ url, body }] = sent("POST");
     expect(url).toBe("/api/admin/fee-schedules/sched-1/approve");
+    expect(body).toMatchObject({ confirm: "APPROVE" });
     expect(
-      z.object({ reason: opsReasonSchema }).strict().safeParse(body).success,
+      z
+        .object(FEE_SCHEDULE_APPROVE_SHAPE)
+        .extend({ reason: opsReasonSchema })
+        .strict()
+        .safeParse(body).success,
     ).toBe(true);
   });
 

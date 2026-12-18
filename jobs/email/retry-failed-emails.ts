@@ -216,6 +216,7 @@ async function recipientRefusal(
     deliveryPolicyOf(row),
     row.recipient,
     db,
+    row.emailType,
   );
   if (policy) return `policy:${policy}`;
   const suppression = await db.emailSuppression.findUnique({

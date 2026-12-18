@@ -728,6 +728,33 @@ describe("runEmailRetryTick — attempt-time recipient recheck", () => {
     expect(mockPostOpsChat).not.toHaveBeenCalled();
   });
 
+  it("dead-letters an admin digest whose recipient is no longer an active ADMIN, and never retries it", async () => {
+    const stub = makePrismaStub(
+      makeRow({
+        emailType: "LARGE_ACTION_DIGEST",
+        deliveryUserId: "u1",
+        deliveryCategory: null,
+      }),
+    );
+    jest
+      .mocked(stub.prisma.user.findUnique)
+      .mockResolvedValue(account({ role: "STAFF", banned: false }));
+    const resend = mockResend(sent);
+
+    const result = await runEmailRetryTick({
+      prisma: stub.prisma,
+      resend,
+      now: () => FROZEN_NOW_MS,
+    });
+
+    expect(resend.send).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ refused: 1 });
+    expect(stub.updates[0].data).toEqual({
+      status: "DEAD_LETTER",
+      lastError: "policy:recipient_not_admin",
+    });
+  });
+
   it("sends a required notice whatever the optional switches say", async () => {
     const stub = makePrismaStub(
       makeRow({ deliveryUserId: "u1", deliveryCategory: null }),

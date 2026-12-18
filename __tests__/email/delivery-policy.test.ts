@@ -55,10 +55,22 @@ it("round-trips the policy through the typed columns", () => {
 });
 
 it("keeps direct-address mail free of account policy but refuses an erased marker", async () => {
-  expect(await emailPolicyRefusal(null, "reader@example.com", db)).toBeNull();
-  expect(await emailPolicyRefusal(null, "erased:0123456789abcdef", db)).toBe(
-    "recipient_erased",
-  );
+  expect(
+    await emailPolicyRefusal(
+      null,
+      "reader@example.com",
+      db,
+      "APPOINTMENT_BOOKED",
+    ),
+  ).toBeNull();
+  expect(
+    await emailPolicyRefusal(
+      null,
+      "erased:0123456789abcdef",
+      db,
+      "APPOINTMENT_BOOKED",
+    ),
+  ).toBe("recipient_erased");
   expect(findUnique).not.toHaveBeenCalled();
 });
 
@@ -68,9 +80,14 @@ it.each(["allNotifications", "emailEnabled", "appointmentReminders"] as const)(
     const user = recipient();
     user.notificationPreferences[key] = false;
     findUnique.mockResolvedValue(user);
-    expect(await emailPolicyRefusal(policy, "reader@example.com", db)).toBe(
-      "preference_changed",
-    );
+    expect(
+      await emailPolicyRefusal(
+        policy,
+        "reader@example.com",
+        db,
+        "APPOINTMENT_BOOKED",
+      ),
+    ).toBe("preference_changed");
   },
 );
 
@@ -83,6 +100,7 @@ it("sends a required notice despite optional switches", async () => {
       { ...policy, category: null },
       "reader@example.com",
       db,
+      "APPOINTMENT_BOOKED",
     ),
   ).toBeNull();
 });
@@ -93,7 +111,12 @@ it("allows defaults when the recipient has no preference row", async () => {
     notificationPreferences: null,
   });
   expect(
-    await emailPolicyRefusal(policy, " Reader@Example.com ", db),
+    await emailPolicyRefusal(
+      policy,
+      " Reader@Example.com ",
+      db,
+      "APPOINTMENT_BOOKED",
+    ),
   ).toBeNull();
 });
 
@@ -111,6 +134,7 @@ it.each([
         { ...policy, category: null },
         "reader@example.com",
         db,
+        "APPOINTMENT_BOOKED",
       ),
     ).toBe(reason);
   },
@@ -119,6 +143,41 @@ it.each([
 it("propagates read failures so the caller leaves the row pending", async () => {
   findUnique.mockRejectedValue(new Error("pool unavailable"));
   await expect(
-    emailPolicyRefusal(policy, "reader@example.com", db),
+    emailPolicyRefusal(policy, "reader@example.com", db, "APPOINTMENT_BOOKED"),
   ).rejects.toThrow("pool unavailable");
+});
+
+describe("an admin-only email type", () => {
+  const admin = { ...recipient(), role: "ADMIN", banned: false };
+  it.each<[string, Record<string, unknown>, string | null]>([
+    ["an active ADMIN", admin, null],
+    [
+      "an account demoted to STAFF",
+      { ...admin, role: "STAFF" },
+      "recipient_not_admin",
+    ],
+    ["a banned ADMIN", { ...admin, banned: true }, "recipient_not_admin"],
+  ])("decides %s at send time", async (_label, user, reason) => {
+    findUnique.mockResolvedValue(user);
+    expect(
+      await emailPolicyRefusal(
+        { userId: "user", category: null },
+        "reader@example.com",
+        db,
+        "LARGE_ACTION_DIGEST",
+      ),
+    ).toBe(reason);
+  });
+
+  it("leaves every other email type to the account's role", async () => {
+    findUnique.mockResolvedValue({ ...admin, role: "STAFF" });
+    expect(
+      await emailPolicyRefusal(
+        { userId: "user", category: null },
+        "reader@example.com",
+        db,
+        "APPOINTMENT_BOOKED",
+      ),
+    ).toBeNull();
+  });
 });

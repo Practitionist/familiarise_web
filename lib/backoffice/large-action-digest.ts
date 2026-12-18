@@ -13,6 +13,7 @@ import {
   type RenderedEmail,
   type StagedEmail,
 } from "@/lib/email/deliver";
+import { LARGE_ACTION_DIGEST_EMAIL_TYPE } from "@/lib/email/delivery-policy";
 import { loadEmailRecipients } from "@/lib/email/preferences";
 import { prepareRecipientEmails } from "@/lib/email/send-to-recipients";
 import { reportSentryError } from "@/lib/observability/report";
@@ -30,7 +31,6 @@ import {
 } from "@/utils/formatting";
 
 export const LARGE_ACTION_DIGEST_JOB = "large-action-digest";
-export const LARGE_ACTION_DIGEST_EMAIL_TYPE = "LARGE_ACTION_DIGEST";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** A day's money doors write far fewer rows; past this the email says the list is cut. */
@@ -90,6 +90,24 @@ const MONEY_DOORS: Record<string, MoneyDoor> = {
       return after && typeof after === "object" && !Array.isArray(after)
         ? paiseAt(after.eventRefund ?? null, "refundedPaise")
         : null;
+    },
+  },
+  "refund.event": {
+    label: "Whole class or webinar refunded",
+    refund: true,
+    amount: afterKey("refundedPaise"),
+  },
+  "refund.parked-capture": {
+    label: "Parked capture refunded to source",
+    refund: true,
+    // The digest counts INR only; a capture in another currency is in the audit log.
+    amount: (row) => {
+      const after = row.after;
+      const inr =
+        after && typeof after === "object" && !Array.isArray(after)
+          ? after.currency === "INR"
+          : false;
+      return inr ? paiseAt(after, "amountMinor") : null;
     },
   },
   "wallet.refund_remaining": {

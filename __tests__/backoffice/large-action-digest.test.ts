@@ -173,6 +173,30 @@ it("lists yesterday's money actions of ₹10,000 or more and refunds above ₹5,
   expect(mockReport).not.toHaveBeenCalled();
 });
 
+it.each<[string, Row]>([
+  [
+    "a whole-event refund",
+    {
+      action: "refund.event",
+      after: { status: "SUCCEEDED", refundedPaise: 1_500_000 },
+    },
+  ],
+  [
+    "a parked-capture refund",
+    {
+      action: "refund.parked-capture",
+      after: { status: "SUCCEEDED", currency: "INR", amountMinor: 1_200_000 },
+    },
+  ],
+])("lists a day whose only large action is %s", async (_label, row) => {
+  mockOps.push(op(row.action as string, { after: row.after }));
+
+  expect(await runLargeActionDigest(NOW)).toMatchObject({
+    actions: 1,
+    sent: 1,
+  });
+});
+
 it("sends nothing on a day with no qualifying action", async () => {
   mockOps.push(refund(400_000), refund(3_000_000, NOW));
 

@@ -35,6 +35,7 @@ import {
   bpsAsPercentInput,
   percentToBps,
 } from "@/lib/backoffice/fee-percent";
+import { FEE_SCHEDULE_APPROVE_WORD } from "@/lib/backoffice/fee-schedule-approval";
 import { readListBody } from "@/lib/backoffice/money-list-schemas";
 import {
   feeSchedulePageSchema,
@@ -374,11 +375,11 @@ export function FeeScheduleTab() {
           description={`${ratesLine(approveTarget)}, from ${formatOperatorInstant(approveTarget.effectiveFrom)}.`}
           confirmLabel="Approve schedule"
           requireReason={{ label: "Why you are approving" }}
-          requireTyped="APPROVE"
+          requireTyped={FEE_SCHEDULE_APPROVE_WORD}
           onConfirm={async ({ reason }) => {
             await callOpsDoor(
               `/api/admin/fee-schedules/${approveTarget.id}/approve`,
-              { reason },
+              { reason, confirm: FEE_SCHEDULE_APPROVE_WORD },
             );
             await queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
             setApproveTarget(null);

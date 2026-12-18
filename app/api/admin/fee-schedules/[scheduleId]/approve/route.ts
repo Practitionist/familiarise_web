@@ -3,12 +3,13 @@
  * once, its author included, after the typed confirm; compare-and-set on `approvedAt`.
  */
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
+import { FEE_SCHEDULE_APPROVE_SHAPE } from "@/lib/backoffice/fee-schedule-approval";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal";
 
 export const POST = withOpsAction(
   "payments.manage",
   "feeSchedule.approve",
-  {},
+  FEE_SCHEDULE_APPROVE_SHAPE,
   {
     mode: "tx",
     run: async (tx, ctx) => {

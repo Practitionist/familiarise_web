@@ -438,6 +438,7 @@ async function recheckRecipient(
       payload.deliveryPolicy ?? null,
       payload.to,
       prisma,
+      emailType,
     );
     if (policy) {
       refusal = new EmailPolicyRefusedError(policy);
