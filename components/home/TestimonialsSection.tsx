@@ -4,10 +4,11 @@ import { useMemo } from "react";
 import { motion } from "framer-motion";
 import { Star } from "lucide-react";
 
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import type { TPublicConsultantReview } from "@/types/review";
+import { avatarInitial } from "@/lib/data/review-privacy";
 
 function TestimonialCard({ review }: { review: TPublicConsultantReview }) {
   return (
@@ -29,12 +30,8 @@ function TestimonialCard({ review }: { review: TPublicConsultantReview }) {
         </p>
         <div className="flex items-center gap-3">
           <Avatar className="w-10 h-10 border border-zinc-700">
-            <AvatarImage
-              src={review.learnerProfile?.user?.image ?? ""}
-              alt={review.learnerProfile?.user?.name || "Consultee"}
-            />
             <AvatarFallback className="bg-zinc-800 text-zinc-300 text-sm">
-              {review.learnerProfile?.user?.name?.charAt(0) ?? "U"}
+              {avatarInitial(review.learnerProfile?.user?.name ?? "") || "U"}
             </AvatarFallback>
           </Avatar>
           <div>
@@ -72,7 +69,10 @@ export function TestimonialsSection({
   const marqueeReviews = useMemo(() => [...reviews, ...reviews], [reviews]);
 
   return (
-    <section className="py-20 md:py-32 bg-gradient-to-b from-zinc-900 via-zinc-950 to-black overflow-hidden relative">
+    <section
+      aria-labelledby="selected-reviews-heading"
+      className="py-20 md:py-32 bg-gradient-to-b from-zinc-900 via-zinc-950 to-black overflow-hidden relative"
+    >
       <div className="absolute inset-0 grid-pattern opacity-20" />
 
       {/* Glow accents */}
@@ -93,11 +93,15 @@ export function TestimonialsSection({
           >
             Reviews
           </Badge>
-          <h2 className="text-fluid-4xl font-bold text-white mb-4 tracking-tight">
-            What <span className="text-zinc-400">learners say</span>
+          <h2
+            id="selected-reviews-heading"
+            className="text-fluid-4xl font-bold text-white mb-4 tracking-tight"
+          >
+            Selected reviews
           </h2>
           <p className="text-lg text-zinc-400 max-w-2xl mx-auto">
-            Reviews from learners who attended a session on Familiarise
+            The newest reviews of 4 stars and up from learners who attended a
+            session. Every review is on the expert&apos;s profile.
           </p>
         </motion.div>
       </div>

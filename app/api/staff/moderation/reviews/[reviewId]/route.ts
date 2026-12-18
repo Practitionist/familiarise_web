@@ -1,66 +1,48 @@
 /**
  * DELETE /api/staff/moderation/reviews/[reviewId] — take a public review down.
  *
- * An audited door on `users.moderate` (ADMIN): a reason, then a soft removal
- * compare-and-set in the WHERE, the moderation row, the rating recompute and
- * the audit row on one Serializable transaction. A takedown also lands on an
- * author-withdrawn row (moderation wins; the author could otherwise revive
- * it); a row moderation already removed answers 409.
+ * An audited door on `users.moderate` (ADMIN): a reason and, from a report's
+ * page, that report's id, then `takeReviewDown` on one Serializable
+ * transaction, which also stages the author's notice; a row moderation already
+ * removed answers 409.
  */
 
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
-import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
-import { recomputeConsultantRating } from "@/lib/reviews";
+import { takeReviewDown } from "@/lib/moderation/review-takedown";
+import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { purgeReviewSurfaces } from "@/lib/data/public-cache";
+import { idSchema } from "@/schemas/common/id";
 
 export const DELETE = withOpsAction(
   "users.moderate",
   "moderation.review.remove",
-  {},
+  // The report whose page the removal was made from; its ground goes into the author's notice.
+  { reportId: idSchema.optional() },
   {
     mode: "tx",
     run: async (tx, { body, actor, params }) => {
       const reviewId = params.reviewId ?? "";
-      const review = await tx.expertReview.findUnique({
-        where: { id: reviewId },
-        select: { expertProfileId: true, deletedAt: true, removedBy: true },
+      const taken = await takeReviewDown(tx, {
+        reviewId,
+        actorUserId: actor.userId,
+        reason: body.reason,
+        reportId: body.reportId,
       });
-      if (!review) throw new OpsRefusal("NOT_FOUND", "Review not found", 404);
-
-      const removed = await tx.expertReview.updateMany({
-        where: {
-          id: reviewId,
-          OR: [{ deletedAt: null }, { removedBy: "AUTHOR" }],
-        },
-        data: { deletedAt: new Date(), removedBy: "MODERATION" },
-      });
-      if (removed.count === 0) {
-        throw new OpsRefusal(
-          "REVIEW_ALREADY_REMOVED",
-          "This review was already removed",
-        );
-      }
-      await tx.moderationAction.create({
-        data: {
-          actionType: "REVIEW_REMOVED",
-          reviewId,
-          takenById: actor.userId,
-          notes: body.reason,
-        },
-      });
-      await recomputeConsultantRating(tx, review.expertProfileId);
       return {
         target: { kind: "ConsultantReview", id: reviewId },
-        before: {
-          deletedAt: review.deletedAt?.toISOString() ?? null,
-          removedBy: review.removedBy,
-        },
+        before: taken.before,
         after: { removedBy: "MODERATION" },
         response: {
           success: true,
           message: "Review removed and consultant rating recalculated",
         },
-        afterCommit: () => purgeReviewSurfaces(review.expertProfileId),
+        afterCommit: () => {
+          purgeReviewSurfaces(taken.expertProfileId);
+          return flushNotificationsAfter(
+            taken.notices,
+            "moderation.review.remove",
+          );
+        },
       };
     },
   },
