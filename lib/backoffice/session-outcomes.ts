@@ -20,7 +20,9 @@ import {
   cancelUnstartedMakeUp,
   onClassSessionVoided,
   onClassVoidConfirmed,
+  prepareClassVoidEmail,
 } from "@/lib/booking/class-sessions";
+import type { PreparedSpecEmails } from "@/lib/email/senders/shared";
 import { isCompletedOccurrence } from "@/lib/booking/entitlement";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import {
@@ -187,6 +189,8 @@ type OverturnArgs = {
     from: OccurrenceOutcome | null;
     notices: PreparedOutcomeNotices | null;
   };
+  /** A class void's seat email, rendered by the door before its lock. */
+  seatEmail?: PreparedSpecEmails | null;
 };
 
 /** Ops changing a negative verdict to anything else: both sides were told of it, so both hear the result. */
@@ -309,6 +313,7 @@ async function relabel(
       voidedAt: now,
       hostAttributed: nowHostAttributed,
       relabelled: !wasPending,
+      seatEmail: args.seatEmail,
     });
   }
   return null;
@@ -365,6 +370,7 @@ async function moveStatus(
       startsAt: occ.startsAt,
       voidedAt: now,
       hostAttributed: HOST_ATTRIBUTED_OUTCOMES.includes(args.outcome),
+      seatEmail: args.seatEmail,
     });
   }
   return null;
@@ -810,11 +816,17 @@ export async function overturnSessionOutcome(args: {
       startsAt: true,
       endsAt: true,
       outcome: true,
+      appointment: { select: { classId: true } },
     },
   });
   if (!occ) {
     throw new OpsRefusal("SESSION_NOT_FOUND", "No such session.", 404);
   }
+  const seatEmail =
+    occ.appointment.classId &&
+    COMPLETION_FOR_OUTCOME[args.outcome] === OccurrenceCompletionStatus.VOIDED
+      ? await prepareClassVoidEmail(occ.appointmentId, args.occurrenceId)
+      : null;
   // Keys the reviewed notice only; the overturn reads its own clock under the lock.
   const reviewedAt = new Date();
   const from = occ.outcome;
@@ -847,6 +859,7 @@ export async function overturnSessionOutcome(args: {
         setSessionOutcome(tx, {
           ...args,
           review: { from, notices },
+          seatEmail,
         }),
       ),
   );

@@ -17,11 +17,10 @@ import { readJobCheckpoint } from "@/lib/cron/with-cron-lock";
 
 import prisma, { type Tx } from "@/lib/prisma";
 import {
-  stageAppointmentCancelledEmail,
-  stageClassExitAvailableEmails,
   stageSessionOutcomeEmails,
   type SessionOutcomeEmailArgs,
 } from "@/lib/email/senders/booking";
+import type { PreparedSpecEmails } from "@/lib/email/senders/shared";
 import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
 import {
   formatNotificationDateTime,
@@ -86,7 +85,12 @@ import {
 import { reportStandingFinding } from "@/lib/observability/standing-finding";
 import { reportSentryMessage } from "@/lib/observability/report";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
-import { onClassSessionVoided, onClassVoidConfirmed } from "./class-sessions";
+import {
+  onClassSessionVoided,
+  onClassVoidConfirmed,
+  prepareClassVoidEmail,
+  type ClassSessionNotices,
+} from "./class-sessions";
 import {
   OUTAGE_SELECTS,
   readOverlappingOutages,
@@ -341,6 +345,8 @@ async function writeSlotOutcomeTransaction(
   fence: { room: RoomFence | null; requireUnsettled: boolean },
   /** A negative verdict's notices, rendered before the transaction and staged only if this write moves the row. */
   proposal: PreparedOutcomeNotices | null,
+  /** A class void's seat email, rendered before the transaction and staged only if this write moves the row. */
+  seatEmail: PreparedSpecEmails | null,
 ): Promise<boolean> {
   const { requireUnsettled } = fence;
   const txResult = await prisma.$transaction(
@@ -417,27 +423,25 @@ async function writeSlotOutcomeTransaction(
               startsAt: slot.startsAt,
               voidedAt: now,
               hostAttributed: verdict.hostAttributed,
+              seatEmail,
             })
           : null;
       return { applied: count > 0, proposed, missedRecording, voided };
     },
     { timeout: 15_000 },
   );
-  const [missedRecordingEmails, voidedEmails] = await Promise.all([
-    txResult.missedRecording?.emailArgs
-      ? stageSessionOutcomeEmails(
-          prisma,
-          txResult.missedRecording.emailArgs,
-        ).catch((err) => {
-          console.error(
-            "[session-outcome-sweep] Failed to stage MISSED_RECORDING emails:",
-            err,
-          );
-          return [];
-        })
-      : Promise.resolve([]),
-    stageClassVoidEmails(txResult.voided),
-  ]);
+  const missedRecordingEmails = txResult.missedRecording?.emailArgs
+    ? await stageSessionOutcomeEmails(
+        prisma,
+        txResult.missedRecording.emailArgs,
+      ).catch((err) => {
+        console.error(
+          "[session-outcome-sweep] Failed to stage MISSED_RECORDING emails:",
+          err,
+        );
+        return [];
+      })
+    : [];
   await flushNotificationsAfter(
     {
       bells: [
@@ -454,7 +458,7 @@ async function writeSlotOutcomeTransaction(
           rows: missedRecordingEmails,
           emailType: "CLASS_SESSION_MISSED_RECORDING",
         },
-        ...voidedEmails,
+        ...(txResult.voided?.emails ?? []),
       ],
     },
     "class-sessions.voided",
@@ -462,49 +466,12 @@ async function writeSlotOutcomeTransaction(
   return txResult.applied;
 }
 
-type ClassVoidNotices = Awaited<ReturnType<typeof onClassSessionVoided>>;
-
-/** Stages a class void's cancel and exit emails after its commit; a failed stage is logged, never thrown. */
-async function stageClassVoidEmails(voided: ClassVoidNotices | null) {
-  const [cancelRows, exitRows] = await Promise.all([
-    voided?.cancelEmailArgs
-      ? stageAppointmentCancelledEmail(prisma, voided.cancelEmailArgs).catch(
-          (err) => {
-            console.error(
-              "[session-outcome-sweep] Failed to stage VOIDED cancel emails:",
-              err,
-            );
-            return [];
-          },
-        )
-      : Promise.resolve([]),
-    voided?.exitEmailArgs
-      ? stageClassExitAvailableEmails(prisma, voided.exitEmailArgs).catch(
-          (err) => {
-            console.error(
-              "[session-outcome-sweep] Failed to stage VOIDED exit emails:",
-              err,
-            );
-            return [];
-          },
-        )
-      : Promise.resolve([]),
-  ]);
-  return [
-    { rows: cancelRows, emailType: "APPOINTMENT_CANCELLED" },
-    { rows: exitRows, emailType: "CLASS_SESSION_EXIT_AVAILABLE" },
-  ];
-}
-
 /** The bells and emails a class void staged in its transaction, sent once it committed. */
 export async function flushClassVoidNotices(
-  voided: ClassVoidNotices | null,
+  voided: ClassSessionNotices | null,
 ): Promise<void> {
   if (!voided) return;
-  await flushNotificationsAfter(
-    { bells: voided.bells, emails: await stageClassVoidEmails(voided) },
-    "class-sessions.voided",
-  );
+  await flushNotificationsAfter(voided, "class-sessions.voided");
 }
 
 /** Classify one past session and write its outcome, or defer it. */
@@ -587,6 +554,13 @@ export async function decideSlotOutcome(
       return { kind: "deferred", reason: "notices-unprepared" };
     }
   }
+  // A void the seats hear of now is rendered before its lock and transaction.
+  const seatEmail =
+    to === OccurrenceCompletionStatus.VOIDED &&
+    slot.appointment.classId &&
+    !isNegativeMoneyOutcome(verdict.outcome)
+      ? await prepareClassVoidEmail(slot.appointmentId, slot.id)
+      : null;
   const write = () =>
     writeSlotOutcomeTransaction(
       slot,
@@ -602,6 +576,7 @@ export async function decideSlotOutcome(
         requireUnsettled: evidence.kind === "unreadable",
       },
       proposal,
+      seatEmail,
     );
   // A void is a miss the booking's doors price or wait on, so it takes turns with them.
   const written =
@@ -1216,12 +1191,13 @@ const isNoShowProposal = (row: ConfirmRow) =>
 const isClassVoid = (row: ConfirmRow) =>
   row.completionStatus === "VOIDED" && !!row.appointment.classId;
 
-/** Stamps a class void and re-checks its series in the same transaction; the notices go after the commit. */
+/** Stamps a class void, re-checks its series and stages its notices in one transaction; they are sent after the commit. */
 async function confirmClassVoid(
   where: Prisma.AppointmentOccurrenceWhereInput,
   row: JudgedVerdict,
   now: Date,
 ): Promise<boolean> {
+  const seatEmail = await prepareClassVoidEmail(row.appointmentId, row.id);
   const voided = await prisma.$transaction(async (tx) => {
     const { count } = await tx.appointmentOccurrence.updateMany({
       where: confirmGuard(where, row),
@@ -1232,6 +1208,7 @@ async function confirmClassVoid(
       appointmentId: row.appointmentId,
       occurrenceId: row.id,
       confirmedAt: now,
+      seatEmail,
     });
   });
   if (!voided) return false;

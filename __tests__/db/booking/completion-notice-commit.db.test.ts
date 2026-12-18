@@ -194,8 +194,7 @@ describe("auto-complete writes the completion email in the completing transactio
   it("a trial: a failed write keeps it SCHEDULED; the next run completes it with the learner's one email", async () => {
     const { learner, trialId } = await deliveredTrial();
     const status = async () =>
-      (await prisma.trial.findUniqueOrThrow({ where: { id: trialId } }))
-        .status;
+      (await prisma.trial.findUniqueOrThrow({ where: { id: trialId } })).status;
     const rows = () => emailRows("TRIAL_COMPLETED", `trial:${trialId}`);
 
     stageFault.emailType = "TRIAL_COMPLETED";

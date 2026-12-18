@@ -79,8 +79,10 @@ jest.mock("../../../lib/booking/session-outcome-sweep", () => ({
 }));
 jest.mock("../../../lib/email/senders/booking", () => ({
   __esModule: true,
+  prepareAppointmentCompletedEmails: jest.fn(async () => null),
   stageAppointmentCompletedEmails: jest.fn(async () => []),
   stageSubscriptionLifecycleEmail: jest.fn(async () => []),
+  prepareTrialLifecycleEmail: jest.fn(async () => null),
   stageTrialLifecycleEmail: jest.fn(async () => []),
 }));
 jest.mock("../../../lib/novu/service", () => ({

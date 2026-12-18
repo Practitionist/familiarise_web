@@ -31,16 +31,17 @@ const mockCancelledBell = jest.fn(async (..._a: unknown[]) => [
 const mockRescheduledBell = jest.fn(async (..._a: unknown[]) => [
   { success: true },
 ]);
-const mockTrialBell = jest.fn(async (ids: string[], _payload: unknown) =>
-  ids.map((id) => ({ success: true, staged: { id } })),
+const mockTrialBell = jest.fn(
+  async (ids: string[], _payload: unknown, ..._rest: unknown[]) =>
+    ids.map((id) => ({ success: true, staged: { id } })),
 );
 jest.mock("../../lib/novu", () => ({
   notifyAppointmentCancelled: (...a: unknown[]) => mockCancelledBell(...a),
   notifyAppointmentRescheduled: (...a: unknown[]) => mockRescheduledBell(...a),
 }));
 jest.mock("../../lib/novu/service", () => ({
-  notifyTrialCompleted: (ids: string[], payload: unknown) =>
-    mockTrialBell(ids, payload),
+  notifyTrialCompleted: (ids: string[], payload: unknown, ...rest: unknown[]) =>
+    mockTrialBell(ids, payload, ...rest),
 }));
 const mockCancelledEmail = jest.fn(async (..._a: unknown[]) => []);
 const mockTrialEmail = jest.fn(async (..._a: unknown[]) => [{ id: "email" }]);
@@ -64,6 +65,7 @@ jest.mock("../../lib/novu/stage-then-attempt", () => ({
 import { notifySeatRemoved } from "@/lib/booking/seat-removed-notice";
 import { notifyRescheduleRestored } from "@/lib/booking/reschedule-outcome-notice";
 import { stageTrialCompletedNotices } from "@/lib/booking/trial-completed-notice";
+import type { Tx } from "@/lib/prisma";
 
 const party = (id: string) => ({ user: { id, name: id } });
 
@@ -169,19 +171,29 @@ it.each([
   },
 );
 
-it("a completed trial: the learner's bell and email open the plan, the expert gets a bell only", async () => {
-  const staged = await stageTrialCompletedNotices({
-    trialId: "t1",
-    consultantUserId: "e",
-    consulteeUserId: "c",
-    consultantName: "Asha",
-    consulteeName: "Ravi",
-    planTitle: "Coaching",
-    mentorshipPlanId: "plan-1",
-    dashboardUrl: "/dashboard/go/auto/appointments",
-  });
+const completingTx = {} as Tx;
+const trialParties = {
+  trialId: "t1",
+  consultantUserId: "e",
+  consulteeUserId: "c",
+  consultantName: "Asha",
+  consulteeName: "Ravi",
+  planTitle: "Coaching",
+  mentorshipPlanId: "plan-1",
+  dashboardUrl: "/dashboard/go/auto/appointments",
+};
+
+it("a completed trial: the learner's bell and email open the plan, the expert gets a bell only, all in the completing transaction", async () => {
+  const staged = await stageTrialCompletedNotices(
+    completingTx,
+    trialParties,
+    null,
+  );
 
   const [learner, expert] = mockTrialBell.mock.calls;
+  expect(learner[3]).toEqual({ tx: completingTx, deferAttempt: true });
+  expect(expert[3]).toEqual({ tx: completingTx, deferAttempt: true });
+  expect(mockTrialEmail.mock.calls[0][0]).toBe(completingTx);
   expect(learner[0]).toEqual(["c"]);
   expect(learner[1]).toMatchObject({
     continueWith: "Asha",
@@ -219,27 +231,12 @@ it("a seat-removal email says the learner was removed, never that the class was 
   expect(html).not.toMatch(/cancel/i);
 });
 
-it("a staging failure is logged as a scrubbed summary, never the error object", async () => {
-  const log = jest.spyOn(console, "error").mockImplementation(() => undefined);
-  mockTrialEmail.mockRejectedValueOnce(
-    new Error("insert failed for ravi@example.test"),
-  );
+it("a completed trial's failed email write rejects, so the completion rolls back with it", async () => {
+  mockTrialEmail.mockRejectedValueOnce(new Error("insert failed"));
 
-  await stageTrialCompletedNotices({
-    trialId: "t1",
-    consultantUserId: "e",
-    consulteeUserId: "c",
-    consultantName: "Asha",
-    consulteeName: "Ravi",
-    planTitle: "Coaching",
-    mentorshipPlanId: "plan-1",
-    dashboardUrl: "/d",
-  });
-
-  expect(log).toHaveBeenCalledTimes(1);
-  expect(log.mock.calls[0]).toHaveLength(1);
-  expect(String(log.mock.calls[0][0])).not.toContain("ravi@example.test");
-  log.mockRestore();
+  await expect(
+    stageTrialCompletedNotices(completingTx, trialParties, null),
+  ).rejects.toThrow("insert failed");
 });
 
 it("a conduct removal's note names the reason, the host's words, the case and the 72 hours", () => {

@@ -1137,6 +1137,12 @@ export const stageAppointmentCompletedEmails =
     buildAppointmentCompletedEmail,
   );
 
+/** Renders a completion email before the completing transaction stages it. */
+export const prepareAppointmentCompletedEmails =
+  defineLifecyclePreparer<AppointmentCompletedEmailArgs>(
+    buildAppointmentCompletedEmail,
+  );
+
 // ── Trial & Subscription lifecycle ──────────────────────────────────────────
 
 export interface TrialLifecycleEmailArgs {
