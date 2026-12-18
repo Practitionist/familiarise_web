@@ -944,6 +944,15 @@ function buildClassSessionEmail(args: ClassSessionLifecycleEmailArgs): {
   };
 }
 
+export const stageClassSessionEmails =
+  defineLifecycleStager<ClassSessionLifecycleEmailArgs>(buildClassSessionEmail);
+
+/** Renders a class session email before the transaction that stages it. */
+export const prepareClassSessionEmails =
+  defineLifecyclePreparer<ClassSessionLifecycleEmailArgs>(
+    buildClassSessionEmail,
+  );
+
 export interface ClassExitAvailableEmailArgs {
   appointmentId: string;
   userIds: string[];

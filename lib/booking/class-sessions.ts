@@ -47,11 +47,14 @@ import type { NovuPayload, StagedTrigger } from "@/lib/novu/outbox";
 import type { NovuWorkflowId } from "@/lib/novu/templates/types";
 import {
   prepareAppointmentCancelledEmail,
+  prepareClassSessionEmails,
   stageAppointmentCancelledEmail,
+  stageClassSessionEmails,
   stageAppointmentRescheduledEmail,
   stageClassExitAvailableEmails,
   type AppointmentCancelledEmailArgs,
   type AppointmentRescheduledEmailArgs,
+  type ClassSessionLifecycleEmailArgs,
 } from "@/lib/email/senders/booking";
 import type { PreparedSpecEmails } from "@/lib/email/senders/shared";
 import { goHref } from "@/lib/dashboard/go";
@@ -325,7 +328,7 @@ export async function cancelClassSession(
     appointmentId,
     occurrenceId,
     hostName,
-    cancelledBy: { actorUserId },
+    actorUserId,
   });
   const result = await withAppointmentLock(appointmentId, () =>
     prisma.$transaction(async (tx) => {
@@ -474,62 +477,92 @@ function hostNameOf(cls: HostedClass["cls"]): string {
   return cls.classPlan.expertProfile?.user.name ?? "Your host";
 }
 
+const byId = (a: string, b: string) => a.localeCompare(b);
+
+/** The make-up deadline a void's notices name: 14 days from its window's start. */
+const makeUpDeadline = (windowStart: Date) =>
+  new Date(windowStart.getTime() + MAKEUP_WINDOW_DAYS * DAY_MS);
+
 /** The seats' cancellation email for one session; the same inputs give the same args before and inside the transaction. */
 function seatCancelEmailArgs(args: {
   appointmentId: string;
   seatUserIds: readonly string[];
   startsAt: Date;
   hostName: string;
-  /** The seats a host's cancel makes it a required notice for; a void names none. */
-  requiredFor?: readonly string[];
+  /** The seats the host's cancel makes it a required notice for. */
+  requiredFor: readonly string[];
 }): AppointmentCancelledEmailArgs {
-  const byId = (a: string, b: string) => a.localeCompare(b);
   const seats = [...args.seatUserIds].sort(byId);
   return {
     appointmentId: args.appointmentId,
     userIds: seats,
     attendeeUserIds: seats,
-    ...(args.requiredFor
-      ? { requiredFor: [...args.requiredFor].sort(byId) }
-      : {}),
+    requiredFor: [...args.requiredFor].sort(byId),
     startsAt: args.startsAt,
     cancelledBy: args.hostName,
     dashboardUrl: goHref("client", "appointments"),
   };
 }
 
+/** The seats' void email, saying what the bell says: the session did not count, and the make-up deadline. */
+function seatVoidEmailArgs(args: {
+  appointmentId: string;
+  seatUserIds: readonly string[];
+  startsAt: Date;
+  windowStart: Date;
+  planTitle: string;
+  hostName: string;
+}): ClassSessionLifecycleEmailArgs {
+  const seats = [...args.seatUserIds].sort(byId);
+  return {
+    appointmentId: args.appointmentId,
+    userIds: seats,
+    attendeeUserIds: seats,
+    kind: "CANCELLED",
+    voided: true,
+    planTitle: args.planTitle,
+    consultantName: args.hostName,
+    startsAt: args.startsAt,
+    makeUpBy: makeUpDeadline(args.windowStart),
+    dashboardUrl: goHref("client", "appointments"),
+  };
+}
+
+/** The seats and the session's start, read before the transaction that stages their email; null when there is none to send. */
+async function readSeatsBefore(appointmentId: string, occurrenceId: string) {
+  const seats = await prisma.appointmentParticipant.findMany({
+    where: { appointmentId, ...SEATED },
+    select: { userId: true },
+  });
+  const session = await prisma.appointmentOccurrence.findUnique({
+    where: { id: occurrenceId },
+    select: { startsAt: true },
+  });
+  const seatUserIds = seats.map((seat) => seat.userId);
+  return session && seatUserIds.length > 0
+    ? { seatUserIds, startsAt: session.startsAt }
+    : null;
+}
+
 /**
- * Renders the seats' cancellation email before the transaction that stages it, from a read of
+ * Renders the seats' cancellation email before the cancel's transaction, from a read of
  * the same rows; null when that failed, and the transaction renders it itself.
  */
 async function prepareSeatCancelEmail(args: {
   appointmentId: string;
   occurrenceId: string;
   hostName: string;
-  /** Set for a host's cancel; absent for a void. */
-  cancelledBy?: { actorUserId: string | null };
+  actorUserId: string | null;
 }): Promise<PreparedSpecEmails | null> {
   try {
-    const seats = await prisma.appointmentParticipant.findMany({
-      where: { appointmentId: args.appointmentId, ...SEATED },
-      select: { userId: true },
-    });
-    const session = await prisma.appointmentOccurrence.findUnique({
-      where: { id: args.occurrenceId },
-      select: { startsAt: true },
-    });
-    const seatUserIds = seats.map((seat) => seat.userId);
-    if (!session || seatUserIds.length === 0) return null;
-    const actor = args.cancelledBy?.actorUserId;
+    const before = await readSeatsBefore(args.appointmentId, args.occurrenceId);
+    if (!before) return null;
     return await prepareAppointmentCancelledEmail(
       seatCancelEmailArgs({
         appointmentId: args.appointmentId,
-        seatUserIds,
-        startsAt: session.startsAt,
+        ...before,
         hostName: args.hostName,
-        requiredFor: args.cancelledBy
-          ? seatUserIds.filter((id) => id !== actor)
-          : undefined,
+        requiredFor: before.seatUserIds.filter((id) => id !== args.actorUserId),
       }),
     );
   } catch {
@@ -537,23 +570,37 @@ async function prepareSeatCancelEmail(args: {
   }
 }
 
-/** The seats' email for a void of one class session, rendered before the voiding transaction. */
+/**
+ * The seats' email for a void of one class session whose make-up window starts at
+ * `windowStart`, rendered before the voiding or confirming transaction; null when that
+ * failed, and the transaction renders it itself.
+ */
 export async function prepareClassVoidEmail(
   appointmentId: string,
   occurrenceId: string,
+  windowStart: Date,
 ): Promise<PreparedSpecEmails | null> {
-  const hosted = await readHostedClass(appointmentId).catch(() => null);
-  if (!hosted?.found) return null;
-  return prepareSeatCancelEmail({
-    appointmentId,
-    occurrenceId,
-    hostName: hostNameOf(hosted.cls),
-  });
+  try {
+    const hosted = await readHostedClass(appointmentId);
+    const before = await readSeatsBefore(appointmentId, occurrenceId);
+    if (!hosted.found || !before) return null;
+    return await prepareClassSessionEmails(
+      seatVoidEmailArgs({
+        appointmentId,
+        ...before,
+        windowStart,
+        planTitle: hosted.cls.classPlan.title,
+        hostName: hostNameOf(hosted.cls),
+      }),
+    );
+  } catch {
+    return null;
+  }
 }
 
 /**
  * The seat holders' notice of a void's make-up window (the cancel bell's voided
- * variant and its email), naming 14 days from `windowStart`, staged in `tx`.
+ * variant and the class session email), naming 14 days from `windowStart`, staged in `tx`.
  */
 async function stageVoidMakeUpNotice(
   tx: Tx,
@@ -580,26 +627,18 @@ async function stageVoidMakeUpNotice(
       planTitle: args.planTitle,
       consultantName: args.hostName,
       dateTime: zoned(args.startsAt, zone),
-      makeUpBy: zoned(
-        new Date(args.windowStart.getTime() + MAKEUP_WINDOW_DAYS * DAY_MS),
-        zone,
-      ),
+      makeUpBy: zoned(makeUpDeadline(args.windowStart), zone),
       // Every seat holder here is a consultee.
       dashboardUrl,
     }),
     `occ-void:${args.occurrenceId}`,
   );
-  const rows = await stageAppointmentCancelledEmail(
+  const rows = await stageClassSessionEmails(
     tx,
-    seatCancelEmailArgs({
-      appointmentId: args.appointmentId,
-      seatUserIds: args.seatUserIds,
-      startsAt: args.startsAt,
-      hostName: args.hostName,
-    }),
+    seatVoidEmailArgs(args),
     args.seatEmail,
   );
-  return { bells, emails: [{ rows, emailType: "APPOINTMENT_CANCELLED" }] };
+  return { bells, emails: [{ rows, emailType: "CLASS_SESSION_CANCELLED" }] };
 }
 
 /**

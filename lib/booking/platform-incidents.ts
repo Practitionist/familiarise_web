@@ -506,7 +506,7 @@ async function commitIncidentVoid(
     occ.appointment.classId &&
     !settled &&
     VOIDABLE_FROM.has(occ.completionStatus)
-      ? await prepareClassVoidEmail(occ.appointmentId, occ.id)
+      ? await prepareClassVoidEmail(occ.appointmentId, occ.id, now)
       : null;
   const committed = await prisma.$transaction(
     async (tx) => {

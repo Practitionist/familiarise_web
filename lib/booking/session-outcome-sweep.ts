@@ -63,7 +63,7 @@ import { SESSION_HOSTS_SELECT, sessionHostUserIds } from "./session-hosts";
 import { transitionOccurrenceCompletion } from "./transitions";
 import {
   liveLearnerSeat,
-  liveParticipant,
+  paidParticipant,
   transitionParticipant,
 } from "./participants";
 import {
@@ -121,6 +121,7 @@ import { isId } from "@/schemas/common/id";
 export const OUTCOME_SLOT_SELECT = {
   id: true,
   appointmentId: true,
+  ordinal: true,
   startsAt: true,
   endsAt: true,
   meeting: {
@@ -556,7 +557,7 @@ export async function decideSlotOutcome(
     to === OccurrenceCompletionStatus.VOIDED &&
     slot.appointment.classId &&
     !isNegativeMoneyOutcome(verdict.outcome)
-      ? await prepareClassVoidEmail(slot.appointmentId, slot.id)
+      ? await prepareClassVoidEmail(slot.appointmentId, slot.id, ctx.now)
       : null;
   const missedRecording =
     verdict.outcome === "HELD" &&
@@ -631,7 +632,10 @@ async function underAppointmentLock(
 const PLAN_BELL = { select: { title: true, recordingEnabled: true } } as const;
 
 /** The slot fields a missed-recording bell reads; `presences` is who was in the call. */
-type BellSlot = Pick<OutcomeSlot, "id" | "appointmentId" | "startsAt"> & {
+type BellSlot = Pick<
+  OutcomeSlot,
+  "id" | "appointmentId" | "ordinal" | "startsAt" | "appointment"
+> & {
   presences: readonly { userId: string }[];
 };
 
@@ -664,7 +668,7 @@ async function buildSeatMissedRecordingBell(
   });
 }
 
-/** The live seats of a held group session that has a recording to watch, and who of them was absent, read on `db`. */
+/** The paid seats that held a recorded group session, and who of them was absent, read on `db`. */
 async function missedRecordingAudience(
   db: Pick<Tx, "appointment" | "recording">,
   slot: BellSlot,
@@ -675,8 +679,19 @@ async function missedRecordingAudience(
     select: {
       webinar: { select: { webinarPlan: PLAN_BELL } },
       class: { select: { classPlan: PLAN_BELL } },
+      // A seat mid-checkout, or one that joined after this session, holds no right to its recording.
       participants: {
-        where: { role: "LEARNER", ...liveParticipant() },
+        where: {
+          role: "LEARNER",
+          AND: [
+            paidParticipant(),
+            seatHeldSessionWhere({
+              isClass: !!slot.appointment.classId,
+              ordinal: slot.ordinal,
+              startsAt: slot.startsAt,
+            }),
+          ],
+        },
         select: {
           userId: true,
           user: { select: { learnerProfile: { select: { id: true } } } },
@@ -1246,7 +1261,7 @@ async function confirmClassVoid(
   row: JudgedVerdict,
   now: Date,
 ): Promise<boolean> {
-  const seatEmail = await prepareClassVoidEmail(row.appointmentId, row.id);
+  const seatEmail = await prepareClassVoidEmail(row.appointmentId, row.id, now);
   const voided = await prisma.$transaction(async (tx) => {
     const { count } = await tx.appointmentOccurrence.updateMany({
       where: confirmGuard(where, row),

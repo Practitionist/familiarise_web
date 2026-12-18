@@ -28,6 +28,7 @@ jest.mock("../../lib/email/senders/booking", () => ({
   ...jest.requireActual("../../lib/email/senders/booking"),
   stageAppointmentCancelledEmail: jest.fn(async () => []),
   stageClassExitAvailableEmails: jest.fn(async () => []),
+  stageClassSessionEmails: jest.fn(async () => []),
 }));
 jest.mock("../../lib/payments/payouts/earnings-hold", () => ({
   recomputeEarningsHold: jest.fn(),
@@ -242,12 +243,13 @@ const exitBells = () =>
 const senders = jest.requireMock("../../lib/email/senders/booking") as {
   stageAppointmentCancelledEmail: jest.Mock;
   stageClassExitAvailableEmails: jest.Mock;
+  stageClassSessionEmails: jest.Mock;
 };
 /** The args each email stager was asked to stage, in order. */
 const exitEmails = () =>
   senders.stageClassExitAvailableEmails.mock.calls.map(([, args]) => args);
-const seatEmails = () =>
-  senders.stageAppointmentCancelledEmail.mock.calls.map(([, args]) => args);
+const voidEmails = () =>
+  senders.stageClassSessionEmails.mock.calls.map(([, args]) => args);
 
 it("tells the learners once: on the miss that first trips the exit right", async () => {
   transition.mockResolvedValue(1);
@@ -469,7 +471,7 @@ it("a void awaiting its confirmation promises seat holders no make-up date; the 
     }),
   );
   expect(toSeats()).toEqual([]);
-  expect(seatEmails()).toEqual([]);
+  expect(voidEmails()).toEqual([]);
 
   await prisma.$transaction((tx) =>
     onClassVoidConfirmed(tx, {
@@ -491,8 +493,15 @@ it("a void awaiting its confirmation promises seat holders no make-up date; the 
       }),
     }),
   ]);
-  expect(seatEmails()).toEqual([
-    expect.objectContaining({ appointmentId: "apt-1", userIds: ["u-1"] }),
+  // The email says what the bell says: the session did not count, and the same make-up deadline.
+  expect(voidEmails()).toEqual([
+    expect.objectContaining({
+      appointmentId: "apt-1",
+      userIds: ["u-1"],
+      kind: "CANCELLED",
+      voided: true,
+      makeUpBy: new Date("2026-12-05T04:30:00Z"),
+    }),
   ]);
 });
 
