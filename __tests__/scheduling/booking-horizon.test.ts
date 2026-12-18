@@ -14,6 +14,7 @@ import { buildDayList } from "@/lib/scheduling/day-list";
 import {
   BUYER_LEGEND_KEYS,
   CONSULTANT_LEGEND_KEYS,
+  paintKeyFor,
   SLOT_STATUS_TOKENS,
 } from "@/lib/scheduling/interval-status-tokens";
 import {
@@ -43,7 +44,9 @@ describe("the booking horizon", () => {
     expect(token.interactive).toBe(false);
     expect(token.hint).toBe("Bookings open up to 90 days ahead.");
     expect(token.pattern ?? token.icon).toBeTruthy();
-    expect(BUYER_LEGEND_KEYS).toContain("beyondHorizon");
+    // A learner's grid paints it as "Not available"; the reason stays in the cell's name.
+    expect(paintKeyFor("beyondHorizon", "learner")).toBe("notAvailable");
+    expect(BUYER_LEGEND_KEYS).toContain("notAvailable");
     expect(CONSULTANT_LEGEND_KEYS).toContain("beyondHorizon");
   });
 

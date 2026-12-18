@@ -20,4 +20,16 @@ describe("CalendarGridSkeleton", () => {
     expect(columns[1].querySelector(".h-6")).not.toBeNull();
     expect(container.querySelector(".xl\\:w-80")).not.toBeNull();
   });
+
+  it("rules its rows with the grid's theme-aware colours", () => {
+    const { container } = render(<CalendarGridSkeleton />);
+    const cells = Array.from(container.querySelectorAll("div"));
+    const withClass = (name: string) =>
+      cells.filter((element) => element.className.split(/\s+/).includes(name));
+    expect(withClass("border-b-border").length).toBeGreaterThan(0);
+    expect(withClass("border-b-foreground/20").length).toBeGreaterThan(0);
+    expect(cells.filter((element) => /slate-/.test(element.className))).toEqual(
+      [],
+    );
+  });
 });

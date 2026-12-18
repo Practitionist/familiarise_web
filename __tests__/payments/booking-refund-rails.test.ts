@@ -362,6 +362,12 @@ describe("refundBookingPayment", () => {
     );
     expect(result.rail).toBe("INTERNAL");
     expect(result.amountRefundedPaise).toBe(100_000);
+    // The member was not charged: the receipt says the organisation's balance got it back.
+    expect(mockStageRefundProcessedEmail).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ paymentId: PAYMENT_ID, rail: "INTERNAL" }),
+      null,
+    );
   });
 
   it("mints its own Refund row and settles it SUCCEEDED", async () => {

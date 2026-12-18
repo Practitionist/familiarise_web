@@ -29,12 +29,14 @@ export function CalendarGridSkeleton({
             <Skeleton className="h-7 w-40" />
           </div>
           <div className="min-h-0 flex-1 overflow-hidden">
-            <div className={cn(GRID_COLS, "h-16 border-b-2 border-slate-300")}>
+            <div
+              className={cn(GRID_COLS, "h-16 border-b-2 border-foreground/20")}
+            >
               <div />
               {Array.from({ length: 7 }).map((_, i) => (
                 <div
                   key={`h-${i}`}
-                  className="flex flex-col items-center justify-center gap-1 border-l border-slate-200"
+                  className="flex flex-col items-center justify-center gap-1 border-l border-border"
                 >
                   <Skeleton className="h-3 w-8" />
                   <Skeleton className="h-5 w-6" />
@@ -50,10 +52,10 @@ export function CalendarGridSkeleton({
                   <div
                     key={`c-${row}-${col}`}
                     className={cn(
-                      "h-6 border-l border-slate-200 border-b",
+                      "h-6 border-l border-border border-b",
                       row % 2 === 0
-                        ? "border-dashed border-b-slate-200"
-                        : "border-b-slate-300",
+                        ? "border-dashed border-b-border"
+                        : "border-b-foreground/20",
                     )}
                   />
                 ))}

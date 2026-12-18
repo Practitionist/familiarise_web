@@ -10,6 +10,7 @@ import {
   BUYER_LEGEND_KEYS,
   CONSULTANT_LEGEND_KEYS,
   legendKeysFor,
+  slotAudienceFor,
   type SlotStatusKey,
 } from "@/lib/scheduling/interval-status-tokens";
 import { cn } from "@/utils/tailwind";
@@ -46,7 +47,7 @@ export function SafeUnifiedCalendar({
     [],
   );
   const order =
-    (props.showConsultantLegend ?? props.mode === "allocate")
+    slotAudienceFor(props.showConsultantLegend, props.mode) === "host"
       ? CONSULTANT_LEGEND_KEYS
       : BUYER_LEGEND_KEYS;
   const legend = (

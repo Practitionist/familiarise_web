@@ -144,7 +144,12 @@ describe("#788 → #1320 — mergeConsecutiveSlots merges across rows and keeps 
 // #827 — confirm-time double-booking guard
 // ---------------------------------------------------------------------------
 describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
-  function mockTx(opts: { conflict: boolean; alreadyRecorded?: boolean }) {
+  function mockTx(opts: {
+    conflict: boolean;
+    alreadyRecorded?: boolean;
+    /** A trial's appointment hangs off neither a consultation nor a mentorship. */
+    trial?: boolean;
+  }) {
     const slotUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
     const slotFindMany = jest.fn().mockResolvedValue([
       {
@@ -178,7 +183,7 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
         appointment: {
           findUnique: jest.fn().mockResolvedValue({
             id: "appt-1",
-            consultation: { id: "c1" },
+            consultation: opts.trial ? null : { id: "c1" },
             mentorship: null,
             webinar: null,
             class: null,
@@ -409,6 +414,26 @@ describe("#827 — confirmExistingAppointment first-confirmed-wins", () => {
     });
     expect(free.slotUpdateMany).toHaveBeenCalledWith(
       expect.objectContaining({ data: { isTentative: false } }),
+    );
+  });
+
+  // The overlap re-check covers consultations and mentorships only. A trial's
+  // hold must therefore keep occupying until its order is EXPIRED: no dead-hold arm frees it by the clock.
+  it("confirms a trial hold without the overlap re-check, even past its pay window with the time taken", async () => {
+    const m = mockTx({ conflict: true, trial: true });
+    await expect(
+      confirmExistingAppointment(m.tx, "appt-1", "booker", {
+        holdExpired: true,
+        now: new Date("2036-06-26T14:50:00Z"),
+      }),
+    ).resolves.toEqual({ capturedAfterTerminal: false });
+    expect(m.conflictFindFirst).not.toHaveBeenCalled();
+    expect(m.slotUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { isTentative: false } }),
+    );
+    expect(mockSystemError).not.toHaveBeenCalled();
+    expect(JSON.stringify(buildDeadHoldFilter(new Date()))).not.toContain(
+      "trial",
     );
   });
 });
