@@ -25,7 +25,7 @@ import {
 } from "./problem-cascade";
 import {
   LIVE_DISPUTE_WHERE,
-  purgeEligibleWhere,
+  anyPurgeEligibleWhere,
   purgeExpiredSupportEvidence,
 } from "./evidence-retention";
 import { hasChatAccessWork, sweepSupportChatAccess } from "./chat-sweep";
@@ -988,7 +988,7 @@ export async function hasSupportSlaSweepWork(
         slaNoticeCaseWhere(now),
         autoCloseCandidateWhere(now),
         CASCADE_INCIDENT_WHERE,
-        purgeEligibleWhere(now),
+        anyPurgeEligibleWhere(now),
       ],
     },
     select: { id: true },
@@ -1020,7 +1020,7 @@ export async function hasSupportSlaSweepWork(
 
 /**
  * Single background sweep for support SLA warnings/breaches, 28-day RESOLVED auto-close,
- * resolved-problem incident cascade, 180-day evidence purge, chat-access expiry,
+ * resolved-problem incident cascade, the evidence purge (files 1 year, text 3 years after closing), chat-access expiry,
  * the 72-hour conduct removal review deadline,
  * Stream join/leave retries and post-decision review notices,
  * T-72h / T-24h dispute deadlines and one page for disputes due within 12 h or past due.
