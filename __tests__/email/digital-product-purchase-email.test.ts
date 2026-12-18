@@ -16,6 +16,9 @@ const mockPreferences: { row: object | null } = { row: null };
 jest.mock("../../lib/email/deliver", () => ({
   deliver: jest.fn(),
   stage: (...args: unknown[]) => mockStage(...args),
+  ...jest
+    .requireActual("../fixtures/bulk-staging")
+    .bulkStagingVia((...args: unknown[]) => mockStage(...args)),
   attempt: jest.fn(),
 }));
 // react-email's node render needs a dynamic import jest cannot service.

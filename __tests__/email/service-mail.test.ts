@@ -101,6 +101,12 @@ jest.mock("../../lib/email/deliver", () => ({
     record(message, emailType, opts);
     return { id: `row_${outbox.length}`, idempotencyKey: "k" };
   },
+  ...jest
+    .requireActual("../fixtures/bulk-staging")
+    .bulkStagingVia(async (message: never, emailType: string, opts: never) => {
+      record(message, emailType, opts);
+      return { id: `row_${outbox.length}`, idempotencyKey: "k" };
+    }),
   attempt: jest.fn(),
   stageRenderFailure: jest.fn(),
 }));

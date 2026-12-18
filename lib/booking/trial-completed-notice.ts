@@ -1,8 +1,12 @@
-import prisma from "@/lib/prisma";
-import { scrubStringValue } from "@/lib/observability/sentry-scrubber";
+import type { Tx } from "@/lib/prisma";
 import { notifyTrialCompleted } from "@/lib/novu/service";
 import type { StagedTrigger } from "@/lib/novu/outbox";
-import { stageTrialLifecycleEmail } from "@/lib/email/senders/booking";
+import {
+  prepareTrialLifecycleEmail,
+  stageTrialLifecycleEmailOrAbort,
+  type TrialLifecycleEmailArgs,
+} from "@/lib/email/senders/booking";
+import type { PreparedSpecEmails } from "@/lib/email/senders/shared";
 import type { StagedRecipientEmail } from "@/lib/email/send-to-recipients";
 import { getAppUrl } from "@/lib/url";
 
@@ -24,20 +28,54 @@ export function trialContinueUrl(subscriptionPlanId: string): string {
   return `${getAppUrl()}/checkout/plans/subscription/${encodeURIComponent(subscriptionPlanId)}`;
 }
 
-function scrubbedSummary(error: unknown): string {
-  return error instanceof Error
-    ? `${error.name}: ${scrubStringValue(error.message)}`
-    : "unknown error";
+/** The learner's "Continue with {expert}" email; none when the trial has no learner. */
+function learnerEmailArgs(
+  args: TrialCompletedParties,
+): TrialLifecycleEmailArgs | null {
+  const learner = args.consulteeUserId;
+  if (!learner) return null;
+  return {
+    trialId: args.trialId,
+    userIds: [learner],
+    attendeeUserIds: [learner],
+    kind: "TRIAL_COMPLETED",
+    planTitle: args.planTitle,
+    consultantName: args.consultantName,
+    consulteeName: args.consulteeName,
+    consulteeUserId: learner,
+    ...(args.consultantUserId
+      ? { consultantUserId: args.consultantUserId }
+      : {}),
+    startsAt: args.startsAt ?? null,
+    dashboardUrl: trialContinueUrl(args.mentorshipPlanId),
+  };
 }
 
-/** The learner gets "Continue with {expert}" by bell and email, the expert a bell; staged only, never throws. */
-export async function stageTrialCompletedNotices(
+/** Renders the learner's email before the completing transaction; null when that failed, and the transaction renders it itself. */
+export async function prepareTrialCompletedNotice(
   args: TrialCompletedParties,
+): Promise<PreparedSpecEmails | null> {
+  const email = learnerEmailArgs(args);
+  if (!email) return null;
+  try {
+    return await prepareTrialLifecycleEmail(email);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The learner gets "Continue with {expert}" by bell and email, the expert a bell,
+ * staged in the completing transaction so a failed write or render rolls the completion back.
+ */
+export async function stageTrialCompletedNotices(
+  tx: Tx,
+  args: TrialCompletedParties,
+  pre: PreparedSpecEmails | null,
 ): Promise<{
   bells: Array<StagedTrigger | undefined>;
   emails: StagedRecipientEmail[];
 }> {
-  const continueUrl = trialContinueUrl(args.mentorshipPlanId);
   // One key for the route and the sweep, so a trial completed by both rings once.
   const completedKey = `trial-completed:${args.trialId}`;
   const dateTime = args.startsAt?.toISOString();
@@ -48,54 +86,33 @@ export async function stageTrialCompletedNotices(
     status: "COMPLETED",
     ...(dateTime ? { dateTime } : {}),
   };
-  // console.* bypasses the Sentry scrubber: log a scrubbed name and message, never the error object.
-  const fail = (what: string) => (error: unknown) => {
-    console.error(
-      `[trial-completed] Failed to stage the ${what}: ${scrubbedSummary(error)}`,
-    );
-    return [];
-  };
+  const opts = { tx, deferAttempt: true };
   const learner = args.consulteeUserId;
   const expert = args.consultantUserId;
-  const [learnerBells, expertBells, emails] = await Promise.all([
-    learner
-      ? notifyTrialCompleted(
-          [learner],
-          {
-            ...base,
-            continueWith: args.consultantName,
-            dashboardUrl: continueUrl,
-          },
-          completedKey,
-          { deferAttempt: true },
-        ).catch(fail("learner bell"))
-      : [],
+  const learnerBells = learner
+    ? await notifyTrialCompleted(
+        [learner],
+        {
+          ...base,
+          continueWith: args.consultantName,
+          dashboardUrl: trialContinueUrl(args.mentorshipPlanId),
+        },
+        completedKey,
+        opts,
+      )
+    : [];
+  const expertBells =
     expert && expert !== learner
-      ? notifyTrialCompleted(
+      ? await notifyTrialCompleted(
           [expert],
           { ...base, dashboardUrl: args.dashboardUrl },
           completedKey,
-          { deferAttempt: true },
-        ).catch(fail("expert bell"))
-      : [],
-    learner
-      ? stageTrialLifecycleEmail(prisma, {
-          trialId: args.trialId,
-          userIds: [learner],
-          attendeeUserIds: [learner],
-          kind: "TRIAL_COMPLETED",
-          planTitle: args.planTitle,
-          consultantName: args.consultantName,
-          consulteeName: args.consulteeName,
-          consulteeUserId: learner,
-          ...(expert ? { consultantUserId: expert } : {}),
-          startsAt: args.startsAt ?? null,
-          dashboardUrl: continueUrl,
-        }).catch(fail("learner email"))
-      : [],
-  ]);
+          opts,
+        )
+      : [];
+  const email = learnerEmailArgs(args);
   return {
     bells: [...learnerBells, ...expertBells].map((r) => r.staged),
-    emails,
+    emails: email ? await stageTrialLifecycleEmailOrAbort(tx, email, pre) : [],
   };
 }
