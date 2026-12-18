@@ -151,9 +151,7 @@ describe("BookingOpsPanel platform cancel", () => {
     expect(
       screen.getByText(/whole booking for everyone on it, not one session/),
     ).toBeInTheDocument();
-    expect(screen.getByRole("note").textContent).toMatch(
-      /cannot be undone/,
-    );
+    expect(screen.getByRole("note").textContent).toMatch(/cannot be undone/);
     expect(confirmButton()).toBeDisabled();
     fireEvent.change(screen.getByLabelText(/to confirm/), {
       target: { value: "CANCEL" },

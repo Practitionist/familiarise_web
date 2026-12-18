@@ -35,8 +35,7 @@ export function TypedConfirmField({
   return (
     <div className="space-y-1.5">
       <Label htmlFor={id}>
-        Type <span className="font-mono font-semibold">{word}</span> to
-        confirm
+        Type <span className="font-mono font-semibold">{word}</span> to confirm
       </Label>
       <Input
         id={id}
