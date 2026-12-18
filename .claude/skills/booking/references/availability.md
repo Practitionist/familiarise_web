@@ -16,9 +16,9 @@ disagreement between two of those four stages.
 CUSTOM }` with no default, so an expert publishes in exactly one mode. Both
 relations exist side by side. The Availability save
 (`PUT /api/user/consultants/[id]`) and the onboarding sync replace both tables,
-so rows of the dormant mode do not persist through either. The per-row routes
-do not check the mode, so every reader still gates on the discriminator rather
-than unioning both tables.
+so rows of the dormant mode do not persist through either. Every reader still
+gates on the discriminator rather than unioning both tables, so a stray row of
+the dormant mode is never offered.
 
 `AvailabilityWindowWeekly` rows mean "this local wall-clock window, every week,
 in this IANA zone", and every reader projects them from their five local columns
@@ -38,10 +38,10 @@ whose offset is off the 30-minute grid (UTC+05:45) is refused with `ZONE`. See
 `AvailabilityWindowCustom` holds date-specific rows as `startsAt`/`endsAt` and
 has no `isAvailable`, so a custom row is purely additive and can never express a
 blackout. Neither model has a `deletedAt` column: removing a weekly or custom
-row is a hard delete (the per-row DELETE routes and the coalescing pass in
-`mergeAdjacentWeeklyRows.ts`), so a reader never has to filter a tombstone and
-history lives in `Appointment` and `AppointmentOccurrence`, not in availability
-rows.
+row is a hard delete (the Availability page's save and the onboarding sync
+replace both tables, and deleting the profile empties them), so a reader never
+has to filter a tombstone and history lives in `Appointment` and
+`AppointmentOccurrence`, not in availability rows.
 
 **When a custom row ends.** A weekly row never expires; a custom row ends at its
 `endsAt`. "Ended" is the instant comparison `endsAt <= now`, so it needs no time
@@ -82,26 +82,39 @@ door does not look it up.
 
 ## 2. Rows coalesce on save
 
-As of wave 5 (#1323), `utils/scheduling-engine/mergeAdjacentWeeklyRows.ts` folds
-adjacent rows on every availability write, across all four write routes under
-`app/api/scheduling/availability/` (`weekly`, `weekly/[id]`, `custom`,
-`custom/[id]`). Each of those routes runs its overlap check, its write and the
-coalescing pass inside **one** Serializable transaction under
-`withSerializableRetry`, so the check-then-act window is closed and the row ids
-the response returns are the post-merge ones. Despite the file name the module
-covers both modes, and the two rules differ because the row shapes do.
+An expert's hours have three writers, and none of them writes one row at a
+time. The Availability page saves the whole schedule through
+`PUT /api/user/consultants/[id]` (`app/api/user/consultants/[id]/route.ts`):
+one Serializable transaction under `withSerializableRetry` that carries the
+stale-copy digest, the compare-and-set on `scheduleType`, the refusal of an
+empty schedule (`EMPTY`) and the preview of bookings left outside
+(`docs/onboarding/03-availability-contract.md`). Onboarding writes through
+`syncAvailabilitySlots` (`utils/onboarding-server.ts`), and
+`POST /api/scheduling/availability/weekly/zone` moves the weekly rows into the
+profile zone in place. Every other route under
+`app/api/scheduling/availability/` only reads: `GET weekly` lists an expert's
+weekly rows for the account page's zone prompt, and `GET weekly/[id]` and
+`GET custom/[id]` return the window checkout was sent with.
+`__tests__/scheduling/availability-routes-read-only.test.ts` pins the verbs
+each of those modules exports. Send a new kind of edit through the page's save;
+never add a write verb beside the reads.
 
-Weekly rows merge on their local columns: only on exact adjacency, only within
-one zone and one local day, and never when either row crosses local midnight; a
-row without local columns is left alone. `coalesceConsultantWeeklyRows` deletes
-and recreates, so every weekly row id changes, and it carries every column
-across, local ones included.
+The page's save and onboarding fold the submitted set with the pure helpers in
+`utils/scheduling-engine/mergeAdjacentWeeklyRows.ts`, then delete both tables
+and create the folded rows, so every row id, weekly or custom, changes on every
+save. Nothing may rely on an availability row id surviving a save: checkout
+treats a named row that has vanished as normal and validates against the union
+of rows (§3). Despite the file name the module covers both modes, and the two
+rules differ because the row shapes do.
 
-Custom rows merge on adjacency **or overlap**, keeping the later `endsAt`, and
-`coalesceConsultantCustomRows` preserves the surviving row's id, deleting only
-the folded rows. So a per-row write keeps the id of a row it did not fold, while
-the weekly fold and the Availability save recreate every id. No booking stores a
-row id (section 1), so nothing may require a named id to still exist.
+Weekly rows merge on their local columns (`mergeAdjacentWeeklyRows`): only on
+exact adjacency, only within one zone and one local day, and never when either
+row crosses local midnight; a row without local columns is left alone.
+
+Custom rows merge on adjacency **or overlap** (`mergeAdjacentCustomRows`),
+keeping the later `endsAt`. Every save recreates the rows, so every id changes on
+each save; no booking references a row (section 1), so nothing may require a
+named id to still exist.
 
 Both folds stop at `MAX_DURATION_MINUTES` (`utils/scheduling-engine/interval-validation.ts`, twelve
 hours). A merge that would cross that bound starts a new row instead, because
@@ -658,3 +671,7 @@ auto-mode allocation of a consultation or subscription, with `topUp` (and
 - **The expert page's slot list and day marks** (`SlotList`, `slot-list-policy`,
   `day-state`) and the trial day strip (`TrialSlotPicker`). Replaced by the
   single-time picker and `monthSummary`.
+- **Row-by-row availability writes.** The write verbs on `weekly`,
+  `weekly/[id]`, `custom` and `custom/[id]`, the custom list `GET` and their
+  database coalescers (`coalesceConsultant*Rows`, `coalesceAndResolve*`) had no
+  caller and skipped the save's digest and schedule-type check. Deleted (§2).
