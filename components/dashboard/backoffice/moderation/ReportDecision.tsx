@@ -356,10 +356,13 @@ function DecisionForm({
 /** The reported review as staff see it: its author, its state and what was already done to it. */
 function ReportedReviewSection({
   review,
+  reportId,
   canRemove,
   onRemoved,
 }: Readonly<{
   review: ReportedReview;
+  /** The report this page shows; the removal carries it so the author is told its ground. */
+  reportId: string;
   /** The report is closed and the viewer may take reviews down. */
   canRemove: boolean;
   onRemoved: () => void;
@@ -373,7 +376,7 @@ function ReportedReviewSection({
     const response = await fetch(`/api/staff/moderation/reviews/${review.id}`, {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(reviewRemovalBody(reason)),
+      body: JSON.stringify(reviewRemovalBody(reason, reportId)),
     });
     await readDecisionResult(response, "The review was not removed.");
     toast({ title: "Review removed" });
@@ -748,6 +751,7 @@ export function ReportDecision({ reportId }: Readonly<{ reportId: string }>) {
           {report.review && (
             <ReportedReviewSection
               review={report.review}
+              reportId={report.id}
               canRemove={canModerateUsers && !open}
               onRemoved={refresh}
             />

@@ -129,6 +129,11 @@ export default function ReviewsPolicyPage() {
                     at a time. A low rating is listed exactly like a high one.
                   </li>
                   <li>
+                    The home page shows selected reviews of 4 stars and up,
+                    newest first. Every review is on the expert&apos;s profile,
+                    newest first.
+                  </li>
+                  <li>
                     A named reviewer is shown by first name and the first letter
                     of their last name, such as &ldquo;Priya S.&rdquo;, with no
                     photo.

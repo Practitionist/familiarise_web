@@ -25,8 +25,8 @@ export interface PublicReviewsPage {
   nextCursor: string | null;
 }
 
-const isStar = (rating: number): rating is StarValue =>
-  STAR_VALUES.some((stars) => stars === rating);
+const STARS: ReadonlySet<number> = new Set(STAR_VALUES);
+const isStar = (rating: number): rating is StarValue => STARS.has(rating);
 
 export interface ExpertReviewSummary {
   breakdown: StarBreakdown;

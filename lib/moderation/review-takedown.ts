@@ -8,11 +8,8 @@ import type { StagedEmailBundleEntry } from "@/lib/novu/stage-then-attempt";
 import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { formatReportReference } from "./report-reference";
-
-/** "Your review of Asha Rao": the words that tell the author which review a notice is about. */
-export function reviewSubject(expertName: string | null | undefined): string {
-  return expertName ? `Your review of ${expertName}` : "Your review";
-}
+import { reviewSubject } from "./review-subject";
+import { moderationStatementOfReasons } from "./side-effects";
 
 export interface StagedNotices {
   bells: StagedTrigger[];
@@ -50,20 +47,48 @@ export async function stageReviewTakedownNotice(
   };
 }
 
-/** A removal decided outside a report names no report ground; the reference is the decision's own. */
+/** A removal with no report names no ground; the reference is the decision's own. */
 export function directRemovalStatement(actionId: string): string {
   return `Removed by our moderation team. A human moderator reviewed it; no automated decision was used. If you disagree with this decision, open a request from Support and quote ${formatReportReference(actionId)}.`;
+}
+
+/** The REVIEW report of this same review the removal was decided under; anything else is refused. */
+async function reportGround(
+  tx: Tx,
+  reportId: string,
+  reviewId: string,
+): Promise<string> {
+  const report = await tx.moderationReport.findUnique({
+    where: { id: reportId },
+    select: { type: true, reviewId: true, reason: true },
+  });
+  if (report?.type !== "REVIEW" || report.reviewId !== reviewId) {
+    throw new OpsRefusal(
+      "REPORT_NOT_FOR_REVIEW",
+      "That report is not a report of this review",
+    );
+  }
+  return report.reason;
 }
 
 /**
  * Takes a review down for staff: the removal CAS'd in the WHERE (it lands on an
  * author's withdrawal, never on an earlier takedown), the action row, the score
- * recompute and the author's notice, all on `tx`.
+ * recompute and the author's notice, all on `tx`. With `reportId`, the notice
+ * names that report's ground.
  */
 export async function takeReviewDown(
   tx: Tx,
-  args: { reviewId: string; actorUserId: string; reason: string },
+  args: {
+    reviewId: string;
+    actorUserId: string;
+    reason: string;
+    reportId?: string;
+  },
 ) {
+  const ground = args.reportId
+    ? await reportGround(tx, args.reportId, args.reviewId)
+    : null;
   const review = await tx.expertReview.findUnique({
     where: { id: args.reviewId },
     select: {
@@ -102,7 +127,14 @@ export async function takeReviewDown(
   const notices = await stageReviewTakedownNotice(tx, {
     authorUserId: review.learnerProfile.userId,
     expertName: review.expertProfile.user.name,
-    reason: directRemovalStatement(action.id),
+    reason:
+      ground === null
+        ? directRemovalStatement(action.id)
+        : moderationStatementOfReasons({
+            actionType: "REVIEW_REMOVED",
+            reportId: action.id,
+            reportReason: ground,
+          }),
     dedupeKey: `content-removed:${action.id}`,
   });
   return {

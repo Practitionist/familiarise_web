@@ -65,7 +65,7 @@ import {
   type BulkCancelSummary,
 } from "./cancel-user-engagements";
 import { formatReportReference } from "./report-reference";
-import { reviewSubject } from "./review-takedown";
+import { reviewSubject } from "./review-subject";
 import { reportReasonLabel } from "@/lib/labels/report-reasons";
 import { stageBell } from "@/lib/novu/stage-bell";
 import type { StagedEmailBundleEntry } from "@/lib/novu/stage-then-attempt";

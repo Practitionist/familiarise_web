@@ -154,43 +154,66 @@ describe("My reviews", () => {
   });
 });
 
+/** A named expert's review by a reviewer with an address, a staff user, and an optional REVIEW report of it. */
+async function takedownCase(tx: Tx) {
+  const expertId = await expert(tx);
+  const staff = randomUUID();
+  await relaxedInsert(tx, "User", { id: staff });
+  const { reviewId } = await oneToOne(tx, expertId, 1, paid);
+  const row = await tx.expertReview.findUniqueOrThrow({
+    where: { id: reviewId },
+    select: {
+      learnerProfile: { select: { userId: true } },
+      expertProfile: { select: { userId: true } },
+    },
+  });
+  const reviewerId = row.learnerProfile.userId;
+  await tx.user.update({
+    where: { id: row.expertProfile.userId },
+    data: { name: "Asha Rao" },
+  });
+  await tx.user.update({
+    where: { id: reviewerId },
+    data: { email: `${reviewerId}@db-tier.example.invalid` },
+  });
+  const reportOf = async (id: string) => {
+    const reportId = randomUUID();
+    await relaxedInsert(tx, "ModerationReport", {
+      id: reportId,
+      type: "REVIEW",
+      reason: "HARASSMENT_OR_ABUSE",
+      reviewId: id,
+      reportedById: staff,
+      targetUserId: reviewerId,
+    });
+    return reportId;
+  };
+  const notices = async () => ({
+    bells: await tx.notificationOutbox.findMany({
+      where: { recipients: { has: reviewerId } },
+      select: { workflowId: true, payload: true },
+    }),
+    emails: await tx.emailOutbox.findMany({
+      where: { recipient: `${reviewerId}@db-tier.example.invalid` },
+      select: { emailType: true },
+    }),
+  });
+  const takeDown = (reportId?: string) =>
+    takeReviewDown(tx, {
+      reviewId,
+      actorUserId: staff,
+      reason: "Abusive language",
+      reportId,
+    });
+  return { expertId, reviewId, reportOf, notices, takeDown };
+}
+
 describe("a staff takedown", () => {
-  it("stages exactly one bell and one email for the reviewer in the takedown's transaction", async () => {
+  it("stages exactly one bell and one email for the reviewer in the takedown's transaction, with the generic statement when no report is named", async () => {
     const out = await inRolledBackTransaction(async (tx) => {
-      const expertId = await expert(tx);
-      const staff = randomUUID();
-      await relaxedInsert(tx, "User", { id: staff });
-      const { reviewId } = await oneToOne(tx, expertId, 1, paid);
-      const author = await tx.expertReview.findUniqueOrThrow({
-        where: { id: reviewId },
-        select: {
-          learnerProfile: { select: { userId: true } },
-          expertProfile: { select: { userId: true } },
-        },
-      });
-      const reviewerId = author.learnerProfile.userId;
-      await tx.user.update({
-        where: { id: author.expertProfile.userId },
-        data: { name: "Asha Rao" },
-      });
-      await tx.user.update({
-        where: { id: reviewerId },
-        data: { email: `${reviewerId}@db-tier.example.invalid` },
-      });
-      const result = await takeReviewDown(tx, {
-        reviewId,
-        actorUserId: staff,
-        reason: "Abusive language",
-      });
-      const bells = await tx.notificationOutbox.findMany({
-        where: { recipients: { has: reviewerId } },
-        select: { workflowId: true, payload: true },
-      });
-      const emails = await tx.emailOutbox.findMany({
-        where: { recipient: `${reviewerId}@db-tier.example.invalid` },
-        select: { emailType: true },
-      });
-      return { result, bells, emails };
+      const c = await takedownCase(tx);
+      const result = await c.takeDown();
+      return { result, ...(await c.notices()) };
     });
     expect(out.bells).toHaveLength(1);
     expect(out.bells[0].workflowId).toBe(NOVU_WORKFLOWS.CONTENT_REMOVED_NOTICE);
@@ -202,28 +225,49 @@ describe("a staff takedown", () => {
     ]);
     expect(out.bells[0].payload).toMatchObject({
       what: "Your review of Asha Rao",
+      reason: expect.stringMatching(/^Removed by our moderation team\./),
     });
+  });
+
+  it("names the ground of the report it was made from", async () => {
+    const out = await inRolledBackTransaction(async (tx) => {
+      const c = await takedownCase(tx);
+      await c.takeDown(await c.reportOf(c.reviewId));
+      return c.notices();
+    });
+    expect(out.bells[0].payload).toMatchObject({
+      reason: expect.stringContaining(
+        'policy ground "Harassment or abusive language"',
+      ),
+    });
+  });
+
+  it("refuses a report of another review and stages nothing", async () => {
+    const out = await inRolledBackTransaction(async (tx) => {
+      const c = await takedownCase(tx);
+      const other = await oneToOne(tx, c.expertId, 2, paid);
+      const refused = await c
+        .takeDown(await c.reportOf(other.reviewId))
+        .catch((error: Error) => error.message);
+      const live = await tx.expertReview.count({
+        where: { id: c.reviewId, deletedAt: null },
+      });
+      return { refused, live, ...(await c.notices()) };
+    });
+    expect(out.refused).toBe("That report is not a report of this review");
+    expect(out.live).toBe(1);
+    expect(out.bells).toHaveLength(0);
   });
 
   it("refuses a review moderation already removed and stages nothing", async () => {
     const out = await inRolledBackTransaction(async (tx) => {
-      const expertId = await expert(tx);
-      const staff = randomUUID();
-      await relaxedInsert(tx, "User", { id: staff });
-      const { reviewId } = await oneToOne(tx, expertId, 1, paid);
-      await removeByModeration(tx, reviewId);
-      const refused = await takeReviewDown(tx, {
-        reviewId,
-        actorUserId: staff,
-        reason: "Abusive language",
-      }).catch((error: Error) => error.message);
-      const bells = await tx.notificationOutbox.count({
-        where: { workflowId: NOVU_WORKFLOWS.CONTENT_REMOVED_NOTICE },
-      });
-      return { refused, bells };
+      const c = await takedownCase(tx);
+      await removeByModeration(tx, c.reviewId);
+      const refused = await c.takeDown().catch((error: Error) => error.message);
+      return { refused, ...(await c.notices()) };
     });
     expect(out.refused).toBe("This review was already removed");
-    expect(out.bells).toBe(0);
+    expect(out.bells).toHaveLength(0);
   });
 });
 
