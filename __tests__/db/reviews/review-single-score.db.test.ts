@@ -2,7 +2,8 @@
  * The single expert score and the per-plan score on real rows: one recompute
  * writes the expert and every plan their reviews touch, a plan counts each
  * attendee once across its runs, a withdrawn last review resets its plan, two
- * concurrent reviews both land, an erased reviewer still votes, a co-presenter
+ * concurrent reviews both land, a plan below the floor is written back to NULL,
+ * an erased reviewer still votes, a co-presenter
  * is not scored, and the range CHECKs refuse 0 and 6.
  */
 import { Prisma } from "@prisma/client";
@@ -11,6 +12,7 @@ import prisma, { type Tx } from "../../../lib/prisma";
 import { isCheckViolation } from "../../../lib/db/pg-errors";
 import { withSerializableRetry } from "../../../lib/db/serializable-retry";
 import { recomputeConsultantRating } from "../../../lib/reviews";
+import { anonymiseOwnReviewsTx } from "../../../lib/compliance/erasure/kept-records";
 import { inRolledBackTransaction } from "../rollback-harness";
 import { relaxedInsert } from "../relaxed-insert-harness";
 import {
@@ -106,28 +108,81 @@ describe("one recompute writes the expert and the plans their reviews touch", ()
     expect(out.after).toEqual({ publishedRating: null, ratedReviewerCount: 0 });
   });
 
-  it("an erased reviewer's anonymous star still counts as one distinct vote", async () => {
-    const person = await inRolledBackTransaction(async (tx) => {
+  it("erasure's review step leaves the star and the learner profile, so the reviewer still counts once", async () => {
+    const out = await inRolledBackTransaction(async (tx) => {
       const expertId = await expert(tx);
       const reviews = [];
       for (let i = 0; i < 5; i++)
         reviews.push(await oneToOne(tx, expertId, 4, paid));
-      const erased = await tx.expertReview.findUniqueOrThrow({
+      const before = await tx.expertReview.findUniqueOrThrow({
         where: { id: reviews[0].reviewId },
-        select: { learnerProfile: { select: { userId: true } } },
+        select: {
+          learnerProfileId: true,
+          learnerProfile: { select: { userId: true } },
+        },
       });
       await tx.user.update({
-        where: { id: erased.learnerProfile.userId },
-        data: { erasedAt: NOW, name: "Deleted user" },
+        where: { id: before.learnerProfile.userId },
+        data: { erasedAt: NOW },
       });
-      await tx.expertReview.update({
-        where: { id: reviews[0].reviewId },
-        data: { isAnonymous: true, reviewDescription: null },
-      });
+      await anonymiseOwnReviewsTx(tx, before.learnerProfile.userId);
       await recomputeConsultantRating(tx, expertId, NOW);
-      return personScore(tx, expertId);
+      return {
+        person: await personScore(tx, expertId),
+        review: await tx.expertReview.findUniqueOrThrow({
+          where: { id: reviews[0].reviewId },
+          select: {
+            learnerProfileId: true,
+            rating: true,
+            isAnonymous: true,
+            reviewDescription: true,
+          },
+        }),
+        learnerProfileId: before.learnerProfileId,
+      };
     });
-    expect(person).toEqual({ publishedRating: 4, ratedReviewerCount: 5 });
+    expect(out.review).toEqual({
+      learnerProfileId: out.learnerProfileId,
+      rating: 4,
+      isAnonymous: true,
+      reviewDescription: null,
+    });
+    expect(out.person).toEqual({ publishedRating: 4, ratedReviewerCount: 5 });
+  });
+
+  it("writes a plan that drops below the floor back to NULL with its count, beside a plan that stays published", async () => {
+    const out = await inRolledBackTransaction(async (tx) => {
+      const hostId = await expert(tx);
+      const [kept] = await planRuns(tx, hostId, "webinar", 1);
+      const [dropped] = await planRuns(tx, hostId, "webinar", 1);
+      for (let i = 0; i < 5; i++)
+        await paidGroupReview(tx, hostId, kept, await learner(tx), 5);
+      const droppedReviews = [];
+      for (let i = 0; i < 5; i++)
+        droppedReviews.push(
+          await paidGroupReview(tx, hostId, dropped, await learner(tx), 3),
+        );
+      await recomputeConsultantRating(tx, hostId, NOW);
+      const plan = (id: string) =>
+        tx.webinarPlan.findUniqueOrThrow({ where: { id }, select: SCORE });
+      const before = await plan(dropped.planId);
+      await tx.expertReview.update({
+        where: { id: droppedReviews[0] },
+        data: { deletedAt: NOW, removedBy: "AUTHOR" },
+      });
+      await recomputeConsultantRating(tx, hostId, NOW);
+      return {
+        before,
+        dropped: await plan(dropped.planId),
+        kept: await plan(kept.planId),
+      };
+    });
+    expect(out.before).toEqual({ publishedRating: 3, ratedReviewerCount: 5 });
+    expect(out.dropped).toEqual({
+      publishedRating: null,
+      ratedReviewerCount: 4,
+    });
+    expect(out.kept).toEqual({ publishedRating: 5, ratedReviewerCount: 5 });
   });
 });
 

@@ -11,7 +11,7 @@ Every score is computed by two pure functions in `lib/reviews.ts`, so the recomp
 3. **One vote per reviewer.** `reviewerVotes` groups the counted reviews by `learnerProfileId`; a reviewer's vote is the unrounded mean of their counted reviews in the pool. A reviewer with a 5 for a consultation and a 3 and a 4 for two webinar runs votes 4.0. A two-run attendee of one plan votes once in that plan.
 4. **Equal weight.** Every vote weighs the same, a 1:1 client or one of 120 webinar attendees. Five clients averaging 4.8 and 120 attendees averaging 4.0 give (24 + 480) / 125 = 4.03, from 125 reviewers.
 5. **The gate.** `scoreVotes` publishes the mean of the votes, rounded to 2 decimals, once there are at least `MIN_DISTINCT_REVIEWERS` votes; below that the stored score is `NULL` and the count is still stored. A score is never 0.
-6. **Erasure.** The vote is keyed on `learnerProfileId`, never on the reviewer's name or `isAnonymous`, so an erased reviewer's anonymous star still counts as one distinct vote.
+6. **Erasure.** Erasure clears a reviewer's words and marks their expert reviews anonymous but keeps the row, its star and its `learnerProfileId` (`anonymiseOwnReviewsTx` in `lib/compliance/erasure/kept-records.ts`; a written review keeps the pseudonymous account row, `othersRecordCounts` in `account-removal.ts`), and the vote is keyed on `learnerProfileId`, never on the name or `isAnonymous`, so an erased reviewer's star still counts as one distinct reviewer.
 
 ```text
 vote(reviewer) = mean of that reviewer's counted ratings in the pool
@@ -53,11 +53,11 @@ A review that does not count stays published and keeps its place in every list; 
 1. **Read A**, joined: every review on the expert, removed ones included, with `scorableReviewSelect` (the engagement facts, the reviewer, removal, the exclusion, and the booking's webinar or class plan). The person score comes from the live counted rows; the touched plans are every plan any of those rows belongs to, so a plan whose last review was just withdrawn is still written back to `NULL` and 0.
 2. **Read B**, joined, only when plans are touched: the live reviews of those plans (`planReviewsWhere`), wherever filed.
 3. One `expertProfile.update` (`publishedRating`, `ratedReviewerCount`, `ratingAggregatedAt`).
-4. One `webinarPlan.update` or `classPlan.update` per touched plan (`publishedRating`, `ratedReviewerCount`).
+4. At most one `UPDATE … FROM unnest(ids, ratings, counts)` on `WebinarPlan` and one on `ClassPlan` (`writePlanScores`, through `$executeRaw`), writing `publishedRating` (NULL below the gate) and `ratedReviewerCount` for every touched plan of that kind.
 
-That is 1 or 2 reads and 1 + k writes, where k is the number of distinct webinar and class plans the expert's reviews belong to. Every caller runs it inside a Serializable transaction with `withSerializableRetry`: it reads rows a concurrent review also changes, so two reviews on one expert, or on one plan filed on two experts, abort one writer with 40001 and the retry sees the committed row.
+That is 1 or 2 reads and 1 to 3 writes, however many plans the expert's reviews belong to; every touched plan is recomputed each time, so the catch-up after a refund also corrects the plans. Every caller runs it inside a Serializable transaction with `withSerializableRetry`: it reads rows a concurrent review also changes, so two reviews on one expert, or on one plan filed on two experts, abort one writer with 40001 and the retry sees the committed row.
 
-`ScoringTx` names exactly the four delegate methods used. `lib/reviews-recompute.ts` runs the real function against a capturing transaction for `--dry-run`; it diffs the profile's `publishedRating` and `ratedReviewerCount` and swallows the plan writes.
+`ScoringTx` names exactly the three methods used (`expertReview.findMany`, `expertProfile.update`, `$executeRaw`). `lib/reviews-recompute.ts` runs the real function against a capturing transaction for `--dry-run`; it diffs the profile's `publishedRating` and `ratedReviewerCount` and stubs `$executeRaw`, so a dry run writes nothing.
 
 ### The moderation preview
 
