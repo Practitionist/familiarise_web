@@ -597,6 +597,7 @@ export function useConsultantSettingsForm(
     browserTimezone: timezone,
     profileTimezone,
     weeklyTimezone,
+    customTimezone,
     isSaving,
     isContentLoading,
     contentError,

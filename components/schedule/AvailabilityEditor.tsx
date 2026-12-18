@@ -38,6 +38,8 @@ export interface AvailabilityEditorProps {
   onDeleteSlot: (dayKey: string, index: number) => void;
   /** The zone the weekly hours are kept in. */
   weeklyTimezone: string;
+  /** The zone custom dates are shown and typed in. */
+  customTimezone: string;
   /** `User.timezone`, when set. */
   profileTimezone: string | null;
   /** The zone this browser reports. */
@@ -82,6 +84,41 @@ function WeeklyZoneNotice({
           <AlertDescription>
             You&apos;re viewing in {browserTimezone}; your schedule is in{" "}
             {weeklyTimezone}.
+          </AlertDescription>
+        </Alert>
+      )}
+    </div>
+  );
+}
+
+/**
+ * What zone the custom dates above are in. They are instants typed in the
+ * device's zone, so an account zone that differs can put a date on another day.
+ */
+function CustomZoneNotice({
+  customTimezone,
+  profileTimezone,
+  browserTimezone,
+}: Readonly<{
+  customTimezone: string;
+  profileTimezone: string | null;
+  browserTimezone: string | null;
+}>) {
+  const isDeviceZone =
+    browserTimezone !== null && sameTimeZone(browserTimezone, customTimezone);
+  return (
+    <div className="space-y-2">
+      <p className="flex items-center text-sm text-zinc-600">
+        <Globe className="w-4 h-4 mr-1 shrink-0" aria-hidden="true" />
+        Dates and times are in {customTimezone}
+        {isDeviceZone ? ", this device's time zone." : "."}
+      </p>
+      {profileTimezone && !sameTimeZone(profileTimezone, customTimezone) && (
+        <Alert>
+          <AlertDescription>
+            Your account&apos;s time zone is {profileTimezone}. Custom dates are
+            shown and typed in {customTimezone}, so a date here can fall on a
+            different day in {profileTimezone}.
           </AlertDescription>
         </Alert>
       )}
@@ -135,6 +172,7 @@ export function AvailabilityEditor({
   onUpdateSlot,
   onDeleteSlot,
   weeklyTimezone,
+  customTimezone,
   profileTimezone,
   browserTimezone,
 }: Readonly<AvailabilityEditorProps>) {
@@ -259,6 +297,11 @@ export function AvailabilityEditor({
             />
           ) : (
             <div className="space-y-4">
+              <CustomZoneNotice
+                customTimezone={customTimezone}
+                profileTimezone={profileTimezone}
+                browserTimezone={browserTimezone}
+              />
               <div className="calendar-container bg-card border p-4 rounded-lg">
                 <div className="flex justify-between items-center mb-4">
                   <button

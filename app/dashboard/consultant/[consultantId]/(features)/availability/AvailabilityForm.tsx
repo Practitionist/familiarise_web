@@ -8,10 +8,7 @@ import { SettingsFormActions } from "../settings/SettingsFormActions";
 import { AvailabilitySaveConfirm } from "../settings/AvailabilitySaveConfirm";
 import { useConsultantSettingsForm } from "../settings/use-consultant-settings-form";
 
-/**
- * The Availability page's form (#1785 L-1). The section component is the one
- * the settings tab mounted; only the page around it moved.
- */
+/** The Availability page's form: the hours section, the save bar and the save's confirm dialog. */
 export function AvailabilityForm({
   consultant,
 }: Readonly<{ consultant: TConsultantProfile }>) {
@@ -47,6 +44,7 @@ export function AvailabilityForm({
               onUpdateSlot={form.handleUpdateSlot}
               onDeleteSlot={form.handleDeleteSlot}
               weeklyTimezone={form.weeklyTimezone}
+              customTimezone={form.customTimezone}
               profileTimezone={form.profileTimezone}
               browserTimezone={form.browserTimezone}
             />
