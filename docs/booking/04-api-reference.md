@@ -19,11 +19,13 @@ All `/api/scheduling/` endpoints are covered by `AUTHENTICATED_API_PREFIXES` in 
 
 | Path                                            | Auth Required | Notes                                                                   |
 | ----------------------------------------------- | ------------- | ----------------------------------------------------------------------- |
-| `/api/scheduling/availability/`                 | No            | Public -- consultees can view consultant availability without auth      |
+| `/api/scheduling/availability/`                 | No            | Public -- read-only rows (see below); the zone conversion checks itself |
 | `/api/scheduling/availability-with-allocation/` | No            | Public -- includes allocation data for calendar display                 |
 | `/api/scheduling/appointments` (GET)            | Yes           | Non-privileged users are filtered to their own profile only             |
 | `/api/scheduling/appointments` (POST)           | Yes           | Admin/staff only                                                        |
 | `/api/scheduling/appointments/[id]` (GET)       | Yes           | Requires participant check (consultant or consultee on the appointment) |
+
+The public `/api/scheduling/availability/` prefix serves three reads and one write. `GET weekly?expertProfileId=` lists an expert's weekly rows (the account page's zone prompt), and `GET weekly/[id]` and `GET custom/[id]` return one row (checkout's picked window). `POST weekly/zone` converts the caller's weekly rows to their profile zone and checks the session itself. No route here creates or deletes a row, and only the zone conversion rewrites existing ones: an expert edits their hours through the Availability page's whole-schedule save, `PUT /api/user/consultants/[id]` with `availability`, which carries the stale-copy digest (409 `AVAILABILITY_CHANGED`), the schedule-type compare-and-set and the preview of bookings left outside. Any other verb on these routes gets the framework's 405, and `/api/scheduling/availability/custom` without an id is not a route, so it gets the API's JSON 404.
 
 **Removed (booking-journey audit B3 / #1193)**: the `[id]` route's `PATCH` (blind delete-all + slot recreate with no conflict validation and no `expertProfileId`, so recreated confirmed slots sat OUTSIDE the `occurrence_no_confirmed_overlap` guard), `PUT`, and `DELETE` (hard-delete bypassing the soft-cancel doctrine) handlers. No in-repo caller used them; slot mutations go through the allocator (`lib/booking/allocation`; allocate/reschedule/manage-timings), which carries locks, revalidation, and the GiST backstop.
 
@@ -421,3 +423,7 @@ Validates URL path parameter `{id}`. Accepts UUID (`xxxxxxxx-xxxx-xxxx-xxxx-xxxx
 | `ProgressInfo`             | `{scheduled, required, remaining, sessionDuration, displayText}`                                      |
 | `ConsultantAllocationData` | `{userId, scheduleType, slotsOfAvailabilityWeekly[], slotsOfAvailabilityCustom[]}`                    |
 | `EventConfig`              | `{durationInMonths?, durationInHours?, sessionDurationInHours?, sessionsPerWeek?, schedulingPeriod?}` |
+
+## Deprecated & Superseded Approaches
+
+- **Per-row availability writes.** `POST /api/scheduling/availability/{weekly,custom}`, `PUT`/`PATCH`/`DELETE` on `{weekly,custom}/[id]` and the custom list `GET` had no caller and none of the whole-schedule save's protections. Deleted; write hours through `PUT /api/user/consultants/[id]`.
