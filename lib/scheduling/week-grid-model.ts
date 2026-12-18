@@ -1,7 +1,7 @@
 /**
  * The dashboard heat map as data: one resolved cell per (row, day), built
  * once per data change so rendering is a lookup and every reader (paint,
- * open-hours window, legend, click guard, keyboard) agrees on what a cell is.
+ * hidden rows, legend, click guard, keyboard) agrees on what a cell is.
  */
 import {
   isFreeStatusKey,
@@ -219,7 +219,7 @@ export interface CellView extends AtomState {
 export interface WeekCells {
   /** `[axisIndex][dayIndex]`; null where a clock change skips that time. */
   matrix: (CellView | null)[][];
-  /** Rows with an in-period live or requested cell; they bound the open-hours window. */
+  /** Rows with an in-period live, requested or picked cell; a row without one is closed all week. */
   live: boolean[];
   /** Rows with an outside-period cell, so an empty window can say why. */
   outsidePeriod: boolean[];
@@ -234,6 +234,11 @@ export interface WeekCells {
 export interface CellPosition {
   row: number;
   day: number;
+}
+
+/** A pick keeps its row drawn even where nothing is published under it. */
+function isPickKey(key: SlotStatusKey): boolean {
+  return key === "selected" || key === "justTaken";
 }
 
 function stateLabelOf(atom: AtomState): string {
@@ -265,7 +270,9 @@ export function buildWeekCells(
       const cell: CellView = { ...atom, stateLabel: stateLabelOf(atom) };
       counts.set(cell.statusKey, (counts.get(cell.statusKey) ?? 0) + 1);
       if (cell.statusKey === "outsidePeriod") rowOutside = true;
-      else if (cell.isLive || cell.isRequested) rowLive = true;
+      else if (cell.isLive || cell.isRequested || isPickKey(cell.statusKey)) {
+        rowLive = true;
+      }
       byStart.set(cell.startMs, cell);
       positions.set(cell.startMs, { row: rowIndex, day: dayIndex });
       return cell;
