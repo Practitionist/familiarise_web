@@ -216,8 +216,10 @@ export async function POST(req: NextRequest) {
       Object.assign(verifiedMessage, resolved.data);
       resolvedOrganizationId = resolved.data.organizationId;
     }
-    // Organization attribution comes only from the reported review or canonical channel.
+    // Attribution comes only from the reported review or canonical channel. A review report
+    // ignores the caller's organisation, so the answer never reveals the booking's.
     if (
+      type !== "REVIEW" &&
       callerOrganizationId &&
       callerOrganizationId !== resolvedOrganizationId
     ) {

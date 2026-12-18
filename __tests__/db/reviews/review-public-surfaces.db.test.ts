@@ -165,6 +165,7 @@ async function takedownCase(tx: Tx) {
   const row = await tx.expertReview.findUniqueOrThrow({
     where: { id: reviewId },
     select: {
+      learnerProfileId: true,
       learnerProfile: { select: { userId: true } },
       expertProfile: { select: { userId: true } },
     },
@@ -207,7 +208,8 @@ async function takedownCase(tx: Tx) {
       reason: "Abusive language",
       reportId,
     });
-  return { expertId, reviewId, reportOf, notices, takeDown };
+  const ownRows = () => readOwnReviews(tx, row.learnerProfileId);
+  return { expertId, reviewId, reportOf, notices, takeDown, ownRows };
 }
 
 describe("a staff takedown", () => {
@@ -231,17 +233,23 @@ describe("a staff takedown", () => {
     });
   });
 
-  it("names the ground of the report it was made from", async () => {
+  it("names the ground of the report it was made from, in the notice and on the author's My reviews row", async () => {
     const out = await inRolledBackTransaction(async (tx) => {
       const c = await takedownCase(tx);
       await c.takeDown(await c.reportOf(c.reviewId));
-      return c.notices();
+      return { ...(await c.notices()), rows: await c.ownRows() };
     });
     expect(out.bells[0].payload).toMatchObject({
       reason: expect.stringContaining(
         'policy ground "Harassment or abusive language"',
       ),
     });
+    expect(out.rows).toEqual([
+      expect.objectContaining({
+        status: "REMOVED_BY_MODERATION",
+        removalReason: "Harassment or abusive language",
+      }),
+    ]);
   });
 
   it("refuses a report of another review and stages nothing", async () => {

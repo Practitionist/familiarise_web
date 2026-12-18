@@ -304,6 +304,29 @@ describe("any signed-in person may report a review they did not write", () => {
     expect(rows).toHaveLength(1);
   });
 
+  it("answers the same whatever organisation the caller names, and stores the booking's own", async () => {
+    const answers = [];
+    for (const [reporter, organizationId] of [
+      ["stranger-a", "org-1"],
+      ["stranger-b", "another-org"],
+      ["stranger-c", undefined],
+    ] as const) {
+      mockSession.mockResolvedValue({ user: { id: reporter } });
+      const res = await post({
+        type: "REVIEW",
+        reason: "OFF_TOPIC",
+        reviewId: "review",
+        organizationId,
+      });
+      answers.push([res.status, Object.keys(await res.json()).sort()]);
+    }
+    expect(new Set(answers.map((a) => JSON.stringify(a))).size).toBe(1);
+    expect(answers[0][0]).toBe(201);
+    expect(
+      rows.map((r) => (r as { organizationId?: string }).organizationId),
+    ).toEqual(["org-1", "org-1", "org-1"]);
+  });
+
   it("refuses the review's own author", async () => {
     mockSession.mockResolvedValue({ user: { id: "target" } });
     expect((await reportReview()).status).toBe(400);
