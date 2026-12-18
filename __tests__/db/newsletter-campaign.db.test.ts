@@ -52,6 +52,7 @@ import { recordCampaign } from "../../lib/newsletter/campaigns";
 import { recordNewsletterConsent } from "../../lib/newsletter/consent-link";
 import { subscribe, unsubscribe } from "../../lib/newsletter/service";
 import { generateUnsubscribeToken } from "../../lib/newsletter/tokens";
+import { pruneMessagingRetentionTables } from "../../scripts/cleanup/prune-system-job-executions";
 
 type Sent = [CreateEmailOptions, CreateEmailRequestOptions];
 
@@ -464,5 +465,48 @@ describe("the signup cooldown", () => {
     expect(
       mockConfirmSend.mock.calls.filter(([args]) => args.email === failing),
     ).toHaveLength(2);
+  });
+});
+
+describe("outbox retention", () => {
+  it("keeps a campaign send's outbox row until its recipient has copied the outcome", async () => {
+    const tag = randomUUID();
+    const member = await subscribed(tag);
+    const campaignId = await queued(tag, { mode: "all" });
+    const [recipient] = await recipients(campaignId);
+    // A send that settled 40 days ago while the campaign step never reached it.
+    await prisma.campaignRecipient.update({
+      where: { id: recipient.id },
+      data: { status: "STAGED" },
+    });
+    await prisma.emailOutbox.create({
+      data: {
+        id: recipient.id,
+        recipient: member.email,
+        subject: "News",
+        htmlBody: "<p>News</p>",
+        emailType: "NEWSLETTER_BROADCAST",
+        entityRef: `campaign:${campaignId}`,
+        status: "SENT",
+        sentAt: new Date(Date.now() - 40 * 86_400_000),
+        resendId: "re_settled_long_ago",
+      },
+    });
+    const outboxRow = () =>
+      prisma.emailOutbox.count({ where: { id: recipient.id } });
+
+    await pruneMessagingRetentionTables(new Date());
+    expect(await outboxRow()).toBe(1);
+
+    await runCampaignTick();
+    await pruneMessagingRetentionTables(new Date());
+
+    expect(await outboxRow()).toBe(0);
+    expect(await recipients(campaignId)).toEqual([
+      expect.objectContaining({
+        status: "SENT",
+        providerMessageId: "re_settled_long_ago",
+      }),
+    ]);
   });
 });
