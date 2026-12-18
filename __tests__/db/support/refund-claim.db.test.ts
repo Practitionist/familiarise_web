@@ -1,5 +1,9 @@
-/** Concurrent REVIEW_REFUND claims on one recommendation through performCaseAction on real Postgres. */
+/**
+ * REVIEW_REFUND on real Postgres: concurrent claims through performCaseAction, and a STAFF
+ * approval through the refund door, whose reservation the rolling limit counts once.
+ */
 import { randomUUID } from "node:crypto";
+import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { refundBookingPayment } from "../../../lib/payments/operations/booking-refund";
 import {
@@ -17,6 +21,26 @@ import {
   settledValues,
 } from "../seed";
 import { failOnQueuedPgQueries } from "../pg-queue-guard";
+import { opsAdmin } from "../booking/harness-edges";
+
+jest.mock("../../../lib/auth-helpers", () =>
+  jest.requireActual("../booking/harness-edges").opsAdminAuthMock(),
+);
+jest.mock("../../../lib/backoffice/money-limit", () =>
+  jest.requireActual("../booking/harness-edges").moneyBudgetMock(),
+);
+jest.mock("../../../lib/backoffice/maintenance-gate", () =>
+  jest.requireActual("../booking/harness-edges").moneyDoorsOpenMock(),
+);
+// The staff refund lock lives in Redis, which the database tier does not run.
+jest.mock("../../../lib/redis", () => ({
+  ...jest.requireActual("../../../lib/redis"),
+  acquireLock: async () => "token",
+  releaseLock: async () => undefined,
+}));
+
+import { reviewSupportRefundDoor } from "../../../lib/support/refund-door";
+import { rollingRefundPaise } from "../../../lib/support/money-policy";
 
 failOnQueuedPgQueries();
 
@@ -147,5 +171,57 @@ describe("concurrent refund reviews", () => {
       ),
     ).toEqual([approvedWon ? "APPROVED" : "DECLINED"]);
     expect(refundBookingPayment).toHaveBeenCalledTimes(approvedWon ? 1 : 0);
+  });
+});
+
+describe("a STAFF approval through the refund door", () => {
+  it("counts its own reservation once, so a refund that fits the rolling room is sent", async () => {
+    const { caseId, recommendationId } = await pendingRecommendation();
+    const reviewer = await seedUser("STAFF");
+    Object.assign(opsAdmin, { id: reviewer.userId, role: "STAFF" });
+    // ₹29,500 already today: the ₹400 remedy fits the ₹30,000 room once, not twice.
+    await prisma.opsActionLog.create({
+      data: {
+        actorUserId: reviewer.userId,
+        actorRole: "STAFF",
+        surface: "supportRefunds.executeBounded",
+        action: "support.refund.review",
+        targetKind: "SupportFinancialRecommendation",
+        targetId: randomUUID(),
+        reason: "An earlier remedy",
+        after: { status: "SUCCEEDED", movedPaise: 2_950_000 },
+      },
+    });
+
+    const response = await reviewSupportRefundDoor(
+      new NextRequest("https://db-tier.invalid/api", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "REVIEW_REFUND",
+          clientActionId: randomUUID(),
+          expectedUpdatedAt: await caseVersion(caseId),
+          recommendationId,
+          approve: true,
+          reason: "Checked the session log",
+          expectedRefundablePaise: PAYMENT_PAISE,
+        }),
+      }),
+      { params: Promise.resolve({ caseId }) },
+    );
+
+    expect(response.status).toBe(200);
+    const { opsActionId } = (await response.json()) as { opsActionId: string };
+    const row = await prisma.opsActionLog.findUniqueOrThrow({
+      where: { id: opsActionId },
+    });
+    expect(row.after).toMatchObject({
+      status: "SUCCEEDED",
+      movedPaise: 40_000,
+      reservedPaise: 0,
+    });
+    expect(refundBookingPayment).toHaveBeenCalledTimes(1);
+    expect(await rollingRefundPaise(prisma, reviewer.userId, new Date())).toBe(
+      2_990_000,
+    );
   });
 });

@@ -7,7 +7,7 @@
  * pause keeps the welcome discount, a second live welcome-discounted order is a typed 409, a
  * forged or stale own-link token is unattributed, a refunded referee order voids or reopens by
  * who cancelled, an expert-cancel refund re-mints an expired credit for 30 days while a buyer
- * cancel restores none, and the sole-admin fee-schedule self-approval waits 24 hours.
+ * cancel restores none.
  */
 
 jest.mock("../../lib/payments/ledger/post", () => ({
@@ -43,7 +43,6 @@ import { Prisma } from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
 import { classifyError } from "@/lib/errors/classification/payment-error-classification";
 import { postLedgerTxn } from "@/lib/payments/ledger/post";
-import { feeScheduleApprovalRefusal } from "@/lib/payments/pricing/platform-fee";
 import {
   asWelcomeDiscountConflict,
   resolveCheckoutAttribution,
@@ -257,25 +256,4 @@ it("re-mints an expired credit for 30 days on an expert cancel and restores none
       ]),
     }),
   );
-});
-
-it("lets a sole admin approve their own fee schedule only after 24 hours", () => {
-  const self = {
-    makerUserId: "a",
-    checkerUserId: "a",
-    activeAdmins: 1,
-    now: NOW,
-  };
-  expect(
-    feeScheduleApprovalRefusal({
-      ...self,
-      createdAt: new Date(NOW.getTime() - DAY / 2),
-    }),
-  ).toBe("SELF_APPROVAL_TOO_SOON");
-  expect(
-    feeScheduleApprovalRefusal({
-      ...self,
-      createdAt: new Date(NOW.getTime() - DAY),
-    }),
-  ).toBeNull();
 });

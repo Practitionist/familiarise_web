@@ -94,8 +94,11 @@ export const refundDoor = jest.requireMock(
   "../../../lib/payments/operations/booking-refund",
 ) as { refundBookingPayment: jest.Mock };
 
-/** The back-office admin an Ops door suite acts as; a suite seeds the user and sets `id`. */
-export const opsAdmin = { id: "" };
+/** The back-office operator an Ops door suite acts as; a suite seeds the user and sets `id` (and `role` for STAFF). */
+export const opsAdmin: { id: string; role: "ADMIN" | "STAFF" } = {
+  id: "",
+  role: "ADMIN",
+};
 
 /** Back-office auth answers `opsAdmin`, freshly signed in, so step-up passes. */
 export function opsAdminAuthMock(): object {
@@ -103,7 +106,7 @@ export function opsAdminAuthMock(): object {
     ...jest.requireActual("../../../lib/auth-helpers"),
     requireBackofficeSurface: async () => ({
       session: {
-        user: { id: opsAdmin.id, role: "ADMIN" },
+        user: { id: opsAdmin.id, role: opsAdmin.role },
         session: { createdAt: new Date() },
       },
     }),
