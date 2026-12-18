@@ -1,4 +1,4 @@
-# 02-b · The grid: canvas, open hours, blocks and the 12 states
+# 02-b · The grid: canvas, hidden rows, blocks and the 12 states
 
 **Needs:** 01 (F-AV1, F-PL1, F-BUSY), HM-15 fixtures. HM-15 is `[local]` (mock pay). HM-25 needs a booking with an open reschedule from 03-consultations (run it after 03's first consultee reschedule case).
 **Personas:** H1 (IST), B1 (IST), B2 (Europe/London), B3 (America/Los_Angeles).
@@ -42,34 +42,36 @@ Reading the grid with the DevTools MCP:
 
 **Expect:**
 
-- Day columns separated by vertical lines; a solid line on each hour, a lighter dashed line at each half hour; no gaps or rounded corners between cells; 24 px per half-hour row (48 px per hour); 11 px cell and row-label text; row labels print hours only.
+- Day columns separated by vertical lines; a solid line on each hour, a lighter dashed line at each half hour; no gaps or rounded corners between cells; every half-hour row the same height, between 24 and 40 px, with the drawn rows filling the frame when they fit (read `--grid-row` on the scroll frame and compare rows × height + 64 px header + 28 px per Earlier/Later/break control with the frame's height; at 24 px the grid scrolls instead); 11 px cell and row-label text; row labels print hours only.
 - The 13:00–17:00 gap on Mon D is drawn as hatched closed cells (a faint 135° hatch, named "Closed"), distinct from Past (borderless, the lightest fill) and from the 45° amber hatch of Partly taken.
 - Today's date in a filled pill in the sticky header; a now-line inside today's column only.
 - A run of free cells reads as one outlined region (shared borders dropped).
 
 **Probe further:** readability at 1280×720 and 1024×768 (02-d does the full sweep): are hour labels clipped? Do dashed half-hour rules disappear under coloured fills? Contrast of the hatch against white.
 
-## HM-17 — Open hours / Full day
+## HM-17 — The one hidden stretch: Earlier, Later and the break
 
-**Why it matters:** replaces dead-hour folding; the lunch gap must stay visible and nothing must hide.
+**Why it matters:** the grid hides only the single longest stretch that is closed all week, wherever it falls on the viewer's clock; the lunch gap must stay visible, and hours that wrap the viewer's midnight must not draw the whole day.
 
 **Steps:**
 
-1. On G-SUB's allocate page, read the toolbar group "Hours shown": **Open hours** (default) and **Full day**. Hover each for its title.
-2. With Open hours, note the first and last drawn row for the week of D.
-3. Click Full day; count the rows (48 on a normal day).
-4. Navigate to a week with nothing published (Next week until past the plan, or a week after `planEndsAt`).
+1. On G-SUB's allocate page (H1, IST), confirm the toolbar has no "Open hours" or "Full day" button. Note the first and last drawn row for the week of D and read the controls on the grid's top and bottom edges.
+2. Click **Earlier**; note the rows, where the focus lands and whether **Later** is still there. Click **Later**; count the rows (48 on a normal day). Go to the next week and back.
+3. Reload. Reach both controls with Tab alone and reveal one with Enter.
+4. As B3 (America/Los_Angeles) open F-BUSY's reschedule page for the same week. Read the row in the middle of the day.
+5. Back as H1, navigate to a week with nothing published (Next week until past the plan, or a week after `planEndsAt`).
 
 **Expect:**
 
-- Titles: "Show the hours this week has open, with an hour either side." and "Show all 24 hours."
-- Open hours spans from 08:00 (an hour before 09:00) to 22:00 (an hour after 21:00), with 13:00–17:00 drawn as hatched rows, not removed.
-- Full day draws 00:00–24:00.
-- An empty week disables Open hours (title "Nothing is open this week, so every hour is shown.") and shows one line: "Nothing is published this week. Every hour is shown so you can see where the days are." or, when published hours fall outside the booking's dates, "Nothing this week falls inside this booking's dates. Every hour is shown so you can see where the days are."
-- No "Closed · HH:MM–HH:MM" strips anywhere.
-- The toggle isn't persisted: reload → Open hours again.
+- 1: rows from 08:00 (an hour before 09:00) to 22:00 (an hour after 21:00), with 13:00–17:00 drawn as hatched rows, not removed and with no control of its own. "Earlier · 12:00 am to 8:00 am" under the header and "Later · 10:00 pm to 12:00 am" after the last row; each is named in full for a screen reader ("Earlier, 12:00 am to 8:00 am. Nothing open this week. Show these hours.").
+- 2: each control reveals only its own rows, in place; focus moves to the revealed row next to the rows that were already drawn; a polite status line says "Showing 12:00 am to 8:00 am."; revealed rows stay revealed across weeks; no way to hide them again short of a reload.
+- 3: a reload hides the stretch again (nothing is persisted). Each control is a Tab stop inside the grid and works with Enter and Space.
+- 4: H1's hours wrap B3's midnight, so both ends of B3's day are drawn and one break row stands in the middle: "<from> to <to>, nothing open this week · Show" (in winter, "8:30 am to 6:30 pm": the closed 7:30 am to 7:30 pm less an hour either side). Exactly one such row; the shorter closed stretch around B3's midnight stays drawn as hatched rows. "Show" draws the hidden rows in place.
+- 5: an empty week draws 00:00–24:00 with no control and one line: "Nothing is published this week. Every hour is shown so you can see where the days are." or, when published hours fall outside the booking's dates, "Nothing this week falls inside this booking's dates. Every hour is shown so you can see where the days are."
+- A row that holds a booking, a session of this booking, a "Needs attention" session or a pick is never hidden: F-BUSY's time and any session outside F-AV1 stay drawn.
+- No "Closed · HH:MM–HH:MM" strips anywhere, and never a second hidden stretch.
 
-**Probe further:** does the initial scroll land on the first free time? Does Saturday's 10:00–14:00 change the window (it shouldn't widen it past 08:00–22:00)?
+**Probe further:** does the initial scroll land on the first free time? Does Saturday's 10:00–14:00 change what is hidden (it shouldn't: 08:00–22:00 stays)? Shorten F-AV1 so the longest closed stretch pads down to under four hours, then restore it: nothing should be hidden. Arrow Down from the row above a break: it must land on the first row after it.
 
 ## HM-18 — Session blocks: F-BUSY and back-to-back bookings
 
@@ -96,12 +98,13 @@ Reading the grid with the DevTools MCP:
 
 **Steps:**
 
-1. On G-SUB's allocate page, week of D+1, open the legend in the tray ("What the colours and patterns mean").
+1. On G-SUB's allocate page, week of D+1, open the legend from the toolbar's **Key** button ("What the colours mean"): once with a click, once by tabbing to the button, then Enter. Close it with Escape, and with a click outside.
 2. Count the states painted (script above) and compare with the legend entries and their counts ("<Label> · N").
 3. Hover one cell of each painted state and read the tooltip.
 
 **Expect:**
 
+- The legend is not in the tray. A click opens the key and moves focus into it; tabbing to the button shows it while focus stays on the button, and Enter then keeps it open and moves focus in; Escape, a click outside and tabbing on all close it, and it does not reopen on its own. When the booking has dates it also explains the heavy boundary line.
 - Legend lists only painted states, each with its count; hints match the tokens: Open "Open to book.", Booked "Already taken.", Picked "You have picked this time.", This booking "Belongs to the booking you are working on.", Being moved "Released by a reschedule and waiting for a new time.", On hold "Held for a booking that is not confirmed yet: a checkout in progress, a request awaiting an answer or payment, or an unpaid trial.", Needs attention "A booked session outside the published hours.", Limit reached "This plan's sessions for that week or day are already used.", Too soon "Too close to its start for this booking — pick a later time.", Too far ahead "Bookings open up to 90 days ahead.", Just taken "Someone booked this a moment ago.", Outside this booking's dates "Inside the published hours but outside this booking's dates.", Past "Already gone; shown so the day reads whole.", Partly taken "Part of this half-hour is taken — choose another time." Closed ("Outside the published hours.") is the canvas hatch and has no legend row.
 - The five reasons a published time cannot be picked (Too soon, Too far ahead, Limit reached, Outside this booking's dates, Outside a co-host's hours) sit together under a "Not available" heading, share one neutral look and differ only by glyph (clock, double chevron, ban, calendar, people) and words.
 - Colour is meaning: green is bookable, ink is yours (Picked solid, This booking and Requested an outline), amber is in flux, red is act now, neutral is not available. Every state also has a non-colour cue (glyph, border style or pattern), and the glyph is drawn once at the start of each run, not in every half-hour. Take a greyscale screenshot (`emulate` vision deficiency if available) and say whether any two states look alike.
@@ -264,6 +267,6 @@ Reading the grid with the DevTools MCP:
 
 **Steps:** hard reload G-SUB's allocate page with network throttled (`emulate` slow 3G if available). Screenshot during load and after.
 
-**Expect:** the skeleton shows the context row, toolbar, a 64 px header over 24 px rows and the tray, in the same geometry as the loaded grid (no layout shift). Week navigation afterwards keeps the old grid while loading (no skeleton flash).
+**Expect:** the skeleton shows the context row, toolbar, a 64 px header over 24 px rows and the tray; the loaded grid's rows may then be taller (up to 40 px) when they fit the frame. Record any jump that moves the toolbar, the header or the tray. Week navigation afterwards keeps the old grid while loading (no skeleton flash).
 
 **Probe further:** any console warning during load (`act`, hydration, keys). Time to interactive > 3 s is PERF.
