@@ -23,7 +23,7 @@ jest.mock("@/lib/prisma", () => ({
 jest.mock("@/lib/data/consultant-detail", () => ({
   getConsultantDetail: jest.fn(),
   getConsultantReviews: jest.fn(),
-  getConsultantReviewTracks: jest.fn(),
+  getConsultantReviewSummary: jest.fn(),
 }));
 jest.mock("@/lib/data/digital-products-public", () => ({
   getConsultantDigitalProducts: jest.fn(),
@@ -51,7 +51,7 @@ const db = prisma as unknown as Record<string, Record<string, jest.Mock>>;
 const loaders = [
   detail.getConsultantDetail,
   detail.getConsultantReviews,
-  detail.getConsultantReviewTracks,
+  detail.getConsultantReviewSummary,
   products.getConsultantDigitalProducts,
 ] as unknown as jest.Mock[];
 

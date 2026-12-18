@@ -226,6 +226,11 @@ export const moderationReportDetailSchema = z.object({
       })
       .nullable(),
     exclusionDropsBelowGate: z.boolean(),
+    /** A review report's reporter against the reviewed expert; null on other reports. */
+    reporterRelation: z
+      .enum(["REVIEWED_EXPERT", "CO_PRESENTER", "ORG_MEMBER", "OTHER"])
+      .nullable()
+      .default(null),
   }),
   capabilities: capabilitiesSchema,
 });

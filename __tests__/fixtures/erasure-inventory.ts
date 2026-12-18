@@ -15,6 +15,10 @@ export interface Subject {
   product: string;
   report: string;
   booking: string;
+  /** A review they wrote of their own profile, and replied to. */
+  review: string;
+  /** A review they wrote of their own product, and replied to. */
+  productReview: string;
   /** Somebody else. */
   stranger: string;
 }
@@ -369,7 +373,7 @@ export const COLUMNS: Record<string, Columns> = {
     row: (s) => ({ ...byExpert(s), id: s.classPlan }),
   },
   DigitalProduct: {
-    row: byExpert,
+    row: (s) => ({ ...byExpert(s), id: s.product }),
     cleared: "coverImagePath",
     kept: { takedownReason: "Our decision" },
     undecided: {
@@ -420,26 +424,31 @@ export const COLUMNS: Record<string, Columns> = {
     "The complaint is its own evidence",
   ),
   ExpertReview: {
-    kept: {
-      "reviewDescription ratingUnitId": "A review stays, without its author",
-    },
-    undecided: { replyBody: "The expert's own words" },
+    row: (s) => ({
+      id: s.review,
+      learnerProfileId: s.learner,
+      expertProfileId: s.expert,
+    }),
+    cleared: "reviewDescription replyBody",
+    kept: { ratingUnitId: "A star stays, shown as anonymous" },
   },
-  ExpertReviewRevision: othersRecord(
-    "reviewDescription",
-    "A review stays, without its author",
-  ),
+  ExpertReviewRevision: {
+    row: (s) => ({ reviewId: s.review }),
+    cleared: "reviewDescription",
+  },
   DigitalProductReview: {
-    kept: {
-      body: "A review stays, without its author",
-      removalReason: "Our decision",
-    },
-    undecided: { "replyBody reportReason": "The expert's own words" },
+    row: (s) => ({
+      id: s.productReview,
+      buyerId: s.user,
+      productId: s.product,
+    }),
+    cleared: "body replyBody reportReason",
+    kept: { removalReason: "Our decision" },
   },
-  DigitalProductReviewRevision: othersRecord(
-    "body",
-    "A review stays, without its author",
-  ),
+  DigitalProductReviewRevision: {
+    row: (s) => ({ reviewId: s.productReview }),
+    cleared: "body",
+  },
   AppointmentFeedback: {
     row: (s) => ({ userId: s.user, appointmentId: s.booking }),
     cleared: "comment",
@@ -471,7 +480,11 @@ export const COLUMNS: Record<string, Columns> = {
     undecided: { departmentLabel: "The organisation's label for them" },
   },
   ErasureRequest: {
-    kept: { notes: "Our evidence of the erasure" },
+    kept: {
+      notes: "Our evidence of the erasure",
+      noticeEmail:
+        "Where the completion notice goes; cleared when it is staged",
+    },
     undecided: { reason: "Their own words on why they asked" },
   },
   ConsentArtifact: othersRecord(

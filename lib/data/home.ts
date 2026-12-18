@@ -106,6 +106,7 @@ export const getHomeExperts = unstable_cache(
   { revalidate: 3600, tags: ["experts", "home"] },
 );
 
+/** Selected reviews for the landing page: 4 stars and up, newest first; every review is on the expert's profile. */
 export const getHomeReviews = unstable_cache(
   async () => {
     const reviews = await prisma.expertReview.findMany({
@@ -122,15 +123,15 @@ export const getHomeReviews = unstable_cache(
       // hour and serialised into the landing page's RSC payload for every
       // anonymous visitor, which is the widest audience any review read has.
       select: publicReviewSelect,
-      orderBy: [{ rating: "desc" }, { createdAt: "desc" }],
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     });
     return toPlain(sanitisePublicReviews(reviews));
   },
-  ["home-reviews", "v2"],
+  ["home-reviews", "v3"],
   { revalidate: 3600, tags: ["reviews", "home"] },
 );
 
-/** The top-rated public reviews that have text, for the auth side panel. */
+/** Selected reviews for the auth side panel: 4 stars and up with text, newest first. */
 export const getFeaturedReviews = unstable_cache(
   async () => {
     const reviews = await prisma.expertReview.findMany({
@@ -146,11 +147,11 @@ export const getFeaturedReviews = unstable_cache(
       },
       take: 5,
       select: publicReviewSelect,
-      orderBy: [{ rating: "desc" }, { createdAt: "desc" }],
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     });
     return toPlain(sanitisePublicReviews(reviews));
   },
-  ["featured-reviews", "v2"],
+  ["featured-reviews", "v3"],
   { revalidate: 3600, tags: ["reviews"] },
 );
 

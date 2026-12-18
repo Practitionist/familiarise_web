@@ -45,6 +45,7 @@ function scoped(domain: string) {
         prisma.emailOutbox.findFirst({ ...args, where: scope(args.where) }),
     },
     emailBatchOutbox: { findFirst: async () => null },
+    campaign: { findFirst: async () => null },
   };
   const probe = (at: Date) => hasEmailRetryWork(probeDb, at, () => false);
   return { store, probe };

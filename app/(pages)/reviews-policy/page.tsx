@@ -3,15 +3,38 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { Scale } from "lucide-react";
 import { COMPANY_INFO } from "@/lib/company";
+import { REVIEW_REPORT_REASONS } from "@/lib/labels/report-reasons";
+import { REVIEW_ENGAGEMENT_LABEL } from "@/lib/reviews-engagement";
+import { PUBLIC_REVIEWS_PAGE_SIZE } from "@/lib/data/expert-reviews";
+import {
+  MIN_GROUP_RESPONSES_PER_EVENT,
+  MIN_RATED_CLIENTS_ONE_TO_ONE,
+  MIN_RATED_EVENTS_GROUP,
+} from "@/lib/reviews";
 import { POLICY_DATES } from "../constants";
 
 export const metadata = {
   title: `How Reviews & Ratings Work | ${COMPANY_INFO.name}`,
   description:
-    "Transparency policy covering reviews from attended sessions, BIS IS 19000:2022 standards, rating tracks, human moderation, and appeals.",
+    "Who can review, what counts toward a score, how reviews are shown, and how they are reported and removed.",
 };
 
+function Section({
+  title,
+  children,
+}: Readonly<{ title: string; children: React.ReactNode }>) {
+  return (
+    <>
+      <Separator className="my-6" />
+      <h2 className="text-2xl font-semibold mt-6 mb-4">{title}</h2>
+      {children}
+    </>
+  );
+}
+
 export default function ReviewsPolicyPage() {
+  const free = REVIEW_ENGAGEMENT_LABEL.FREE;
+  const refunded = REVIEW_ENGAGEMENT_LABEL.REFUNDED;
   return (
     <section className="w-full">
       <div className="container mx-auto px-4 sm:px-6 lg:px-8 py-8">
@@ -23,9 +46,8 @@ export default function ReviewsPolicyPage() {
             How Reviews &amp; Ratings Work
           </h1>
           <p className="text-muted-foreground max-w-3xl mx-auto">
-            Our commitments under BIS IS 19000:2022 (Online Consumer Reviews —
-            Principles and Requirements for their Collection, Moderation and
-            Publication).
+            How {COMPANY_INFO.name} collects, shows and moderates reviews of
+            experts.
           </p>
         </div>
 
@@ -41,144 +63,166 @@ export default function ReviewsPolicyPage() {
             </CardHeader>
             <CardContent className="prose prose-slate max-w-none">
               <h2 className="text-2xl font-semibold mt-6 mb-4">
-                1. Review Eligibility &amp; Authentic Experience
+                1. Who can write a review
               </h2>
               <p>
-                Only signed-in users who attended a completed session on{" "}
-                {COMPANY_INFO.name} may publish a public review or submit
-                session quality feedback. That includes 1:1 consultations,
-                subscriptions and completed trials, free or paid; for classes
-                and webinars a paid seat is also required. Unbooked visitors and
-                cancelled appointments cannot post public reviews, and
-                collaborators or host team members cannot review their own
-                sessions.
-              </p>
-
-              <Separator className="my-6" />
-
-              <h2 className="text-2xl font-semibold mt-6 mb-4">
-                2. BIS IS 19000:2022 Principles
-              </h2>
-              <ul>
-                <li>
-                  <strong>Integrity &amp; Equal Treatment:</strong> Positive and
-                  negative reviews undergo identical verification and
-                  publication rules. A low star rating is never suppressed,
-                  delayed, or treated differently from a high rating.
-                </li>
-                <li>
-                  <strong>No Arbitrary Editing:</strong> {COMPANY_INFO.name}{" "}
-                  never edits star scores or rewrites review prose submitted by
-                  an attendee.
-                </li>
-                <li>
-                  <strong>Author Withdrawal:</strong> Reviewers may edit or
-                  withdraw their own published review from their dashboard.
-                </li>
-              </ul>
-
-              <Separator className="my-6" />
-
-              <h2 className="text-2xl font-semibold mt-6 mb-4">
-                3. Two-Track Rating Aggregation
-              </h2>
-              <p>
-                Ratings are aggregated separately across two experience tracks
-                so one format never distorts the other:
-              </p>
-              <ul>
-                <li>
-                  <strong>
-                    1:1 Consultations &amp; Subscriptions{" "}
-                    <code>(ONE_TO_ONE)</code>:
-                  </strong>{" "}
-                  Reflects individual advisory and mentoring bookings.
-                </li>
-                <li>
-                  <strong>
-                    Group Programs <code>(GROUP)</code>:
-                  </strong>{" "}
-                  Reflects interactive cohorts and live webinars.
-                </li>
-              </ul>
-              <p>
-                A track shows an average only once it has at least five data
-                points, and the number shown beside it is that count. On the 1:1
-                track each review from a client is one data point. On the group
-                track each class or webinar is one data point, counted only once
-                at least five of its attendees have rated it, and scored as the
-                average of their ratings.
-              </p>
-
-              <Separator className="my-6" />
-
-              <h2 className="text-2xl font-semibold mt-6 mb-4">
-                4. Moderation Grounds &amp; Human Review Only
-              </h2>
-              <p>
-                Reviewed experts and active host-organization administrators may
-                flag a review under one of five policy grounds:
-              </p>
-              <ul>
-                <li>
-                  <strong>Coercion, extortion, or retaliatory pressure:</strong>{" "}
-                  Reviews tied to demands for outside-policy concessions, refund
-                  threats, or harassment prioritized at the top of our queue.
-                </li>
-                <li>
-                  <strong>Spam or unverified claim:</strong> Promotional links,
-                  fabricated factual claims contradicted by platform session
-                  records, or duplicate spam.
-                </li>
-                <li>
-                  <strong>Harassment or abusive language:</strong> Hate speech,
-                  threats, personal attacks, or disclosure of private personal
-                  data.
-                </li>
-                <li>
-                  <strong>Irrelevant or off-topic:</strong> Content unrelated to
-                  the booked engagement or platform experience.
-                </li>
-                <li>
-                  <strong>Other policy concern:</strong> Any other breach of
-                  community safety guidelines.
-                </li>
-              </ul>
-              <p>
-                <strong>Human Review Guarantee (DSA Art. 16 &amp; 17):</strong>{" "}
-                Every moderation report and appeal is evaluated solely by a
-                trained human moderator. No automated decision-making or AI
-                filtering removes, demotes, or suppresses public reviews.
-              </p>
-
-              <Separator className="my-6" />
-
-              <h2 className="text-2xl font-semibold mt-6 mb-4">
-                5. &ldquo;Not Counted in Rating&rdquo; Exclusions &amp; Redress
-              </h2>
-              <p>
-                When session records show an anomaly (such as an unresolved
-                platform outage or verified retaliatory timing) that warrants
-                excluding a score from aggregate averages without erasing
-                good-faith text, a human moderator may mark a review{" "}
-                <strong>Not counted in rating</strong>. Both parties receive a
-                written statement of reasons naming the specific policy ground,
-                confirming that no automated means were used, and providing a
-                report reference code {"("}
-                <code>RPT-XXXXXXXX</code>
-                {")."}
+                You can review an expert after a session with them that took
+                place: a one-to-one consultation, a session of a subscription,
+                or a completed trial, free or paid. For a class or a webinar you
+                also need a seat you booked through checkout.
               </p>
               <p>
-                If you disagree with any moderation decision, you have three
-                redress options: {"(1)"} submit an internal appeal for free
-                human reconsideration within 6 months via{" "}
-                <Link href="/support">Support</Link> or our{" "}
-                <Link href="/grievance">Grievance Redressal</Link> page quoting
-                your <code>RPT-XXXXXXXX</code> reference number; {"(2)"} refer
-                eligible disputes to a certified out-of-court dispute settlement
-                body where applicable {"(including EU DSA Art. 21 bodies)"}; or{" "}
-                {"(3)"} seek judicial redress before the competent courts.
+                A cancelled session cannot be reviewed. A co-presenter cannot
+                review an event they present. A session an organisation arranged
+                between its own expert and its own member is not reviewed in
+                public.
               </p>
+              <p>
+                You hold one review of each expert for one-to-one work, and you
+                update it as you go. For classes and webinars you hold one
+                review per event.
+              </p>
+
+              <Section title="2. What counts toward a score">
+                <p>
+                  A review counts toward the expert&apos;s score only when the
+                  session was paid for and not fully refunded. Every other
+                  review is still shown, with a &ldquo;{free}&rdquo; or &ldquo;
+                  {refunded}&rdquo; tag. A review shown without its
+                  author&apos;s name carries no tag, because the tag could tell
+                  the expert who wrote it; the same rule still decides whether
+                  it counts.
+                </p>
+                <p>
+                  Our moderators may mark a review &ldquo;Not counted in
+                  rating&rdquo;. It stays visible and leaves the score.
+                </p>
+              </Section>
+
+              <Section title="3. Two scores, not one">
+                <p>
+                  Each expert has two scores, shown side by side. Each is the
+                  plain average of its data points, and the number of data
+                  points is shown beside it.
+                </p>
+                <ul>
+                  <li>
+                    <strong>One-to-one</strong> covers consultations,
+                    subscriptions and trials. Each client&apos;s counted review
+                    is one data point. The score shows once{" "}
+                    {MIN_RATED_CLIENTS_ONE_TO_ONE} different clients have one.
+                  </li>
+                  <li>
+                    <strong>Group sessions</strong> covers classes and webinars.
+                    An event is one data point once at least{" "}
+                    {MIN_GROUP_RESPONSES_PER_EVENT} of its attendees have a
+                    counted review, scored as the average of their ratings. The
+                    score shows once {MIN_RATED_EVENTS_GROUP} events qualify.
+                  </li>
+                </ul>
+                <p>
+                  Below those numbers the profile says there are not enough
+                  rated sessions yet. The star breakdown on a profile counts
+                  every review shown there, including ones that do not count
+                  toward a score.
+                </p>
+              </Section>
+
+              <Section title="4. How reviews are shown">
+                <ul>
+                  <li>
+                    Reviews are listed newest first, {PUBLIC_REVIEWS_PAGE_SIZE}{" "}
+                    at a time. A low rating is listed exactly like a high one.
+                  </li>
+                  <li>
+                    The home page shows selected reviews of 4 stars and up,
+                    newest first. Every review is on the expert&apos;s profile,
+                    newest first.
+                  </li>
+                  <li>
+                    A named reviewer is shown by first name and the first letter
+                    of their last name, such as &ldquo;Priya S.&rdquo;, with no
+                    photo.
+                  </li>
+                  <li>
+                    You can choose to post without your name. Your review is
+                    then shown as from a &ldquo;Verified client&rdquo;. It
+                    counts the same way, and the expert is still told a review
+                    arrived.
+                  </li>
+                  <li>
+                    {COMPANY_INFO.name} never edits a review&apos;s stars or
+                    words.
+                  </li>
+                </ul>
+              </Section>
+
+              <Section title="5. Editing and deleting your review">
+                <p>
+                  You can edit your review from the session&apos;s page. When
+                  you change its stars or words, it shows an
+                  &ldquo;Edited&rdquo; mark, and we keep the earlier version for
+                  moderation. Under My reviews in your dashboard you can see
+                  every review you wrote, with the expert&apos;s reply, and edit
+                  or delete it. A review you deleted can be written again from
+                  the session.
+                </p>
+              </Section>
+
+              <Section title="6. The expert's reply">
+                <p>
+                  The expert can post one public reply under your review, and
+                  change or delete it. A reply cannot change your rating, hide
+                  your review or stop you editing it. Our moderators can remove
+                  a reply.
+                </p>
+              </Section>
+
+              <Section title="7. Reporting a review">
+                <p>
+                  Anyone signed in can report a review they did not write, from
+                  the menu on the review, on one of these grounds:
+                </p>
+                <ul>
+                  {REVIEW_REPORT_REASONS.map((reason) => (
+                    <li key={reason.value}>{reason.label}</li>
+                  ))}
+                </ul>
+                <p>
+                  You can have one open report on a review at a time. You get a
+                  reference such as <code>RPT-XXXXXXXX</code>, and we tell you
+                  in the app and by email when it is decided. A person decides
+                  every report; no automated decision removes or hides a review.
+                </p>
+              </Section>
+
+              <Section title="8. Removal">
+                <p>
+                  Only an administrator can remove a review. When one does, the
+                  author is told in the app and by email which review was
+                  removed and how to ask us to look again; when a report led to
+                  the removal, the notice also names the report&apos;s ground. A
+                  removed review leaves the profile and the score, and cannot be
+                  posted again.
+                </p>
+                <p>
+                  If you disagree with a decision, open a request from{" "}
+                  <Link href="/support">Support</Link> within 6 months and quote
+                  its reference. You can also use our{" "}
+                  <Link href="/grievance">Grievance Redressal</Link> page.
+                </p>
+              </Section>
+
+              <Section title="9. If you delete your account">
+                <p>
+                  Your reviews keep their stars, so no rating changes, but their
+                  words and earlier versions are deleted and your name comes off
+                  them: a review of an expert shows as anonymous, and a review
+                  of a product as from &ldquo;Deleted user&rdquo;. Replies you
+                  wrote to reviews of your own profile or your own products are
+                  deleted too.
+                </p>
+              </Section>
             </CardContent>
           </Card>
         </div>

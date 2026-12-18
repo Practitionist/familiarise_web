@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import prisma from "@/lib/prisma";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { supportError } from "@/lib/api/support-http";
 import { supportMonthlyComplianceReport } from "@/lib/support/case-service";
@@ -29,12 +30,13 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    const report = await supportMonthlyComplianceReport(
-      parsed.data.year,
-      parsed.data.month,
-    );
+    const [report, legacyGrievances] = await Promise.all([
+      supportMonthlyComplianceReport(parsed.data.year, parsed.data.month),
+      // Complaints from the old form are rows nothing answers; staff must see any that exist.
+      prisma.dpdpGrievance.count(),
+    ]);
 
-    return NextResponse.json({ data: report });
+    return NextResponse.json({ data: { ...report, legacyGrievances } });
   } catch (cause) {
     return supportError({
       status: 500,
