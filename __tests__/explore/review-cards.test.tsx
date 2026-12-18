@@ -135,7 +135,10 @@ describe("the reviews section", () => {
       search: url.searchParams.get("search"),
       cursor: url.searchParams.get("cursor"),
     });
-    expect(parsed.success && parsed.data.cursor).toBe(cursor);
+    expect(parsed.success && parsed.data).toMatchObject({
+      consultantId: "0190a000-0000-7000-8000-000000000001",
+      cursor,
+    });
     expect(
       screen.queryByRole("button", { name: "Show more reviews" }),
     ).toBeNull();
