@@ -27,6 +27,7 @@ import { useExpertShareHref } from "@/hooks/useExpertShareHref";
 import { useListParams } from "@/hooks/useListParams";
 import type { OwnReviewRow, OwnReviewsPage } from "@/lib/reviews-inbox";
 import { REVIEW_ENGAGEMENT_LABEL } from "@/lib/reviews-engagement";
+import { scoreProgressLabel } from "@/lib/reviews-display";
 import { publicReviewerName } from "@/lib/data/review-privacy";
 import { requireJsonResponse } from "@/lib/fetch-helpers";
 import { ReportReviewDialog } from "@/components/reviews/ReportReviewDialog";
@@ -170,27 +171,19 @@ const onDay = (iso: string) =>
 function ScoreRow({
   summary,
 }: Readonly<{ summary: NonNullable<OwnReviewsPage["summary"]> }>) {
-  const score = (value: number | null) =>
-    value === null ? "—" : value.toFixed(1);
   return (
-    <StatRow columns={3}>
+    <StatRow columns={2}>
       <Stat
-        label="1:1 rating"
-        value={score(summary.publishedRatingOneToOne)}
-        hint={
-          summary.publishedRatingOneToOne === null
-            ? "Shown once enough learners have rated you"
-            : `From ${summary.ratedClientsOneToOne} learners`
+        label="Rating"
+        value={
+          summary.publishedRating === null
+            ? "—"
+            : summary.publishedRating.toFixed(1)
         }
-      />
-      <Stat
-        label="Group sessions rating"
-        value={score(summary.publishedRatingGroup)}
-        hint={
-          summary.publishedRatingGroup === null
-            ? "Shown once enough group sessions are rated"
-            : `From ${summary.ratedEventsGroup} events`
-        }
+        hint={scoreProgressLabel(
+          summary.publishedRating,
+          summary.ratedReviewerCount,
+        )}
       />
       <Stat
         label="Needs reply"
@@ -543,7 +536,7 @@ function ReviewList({
   );
 }
 
-/** #1527 Q5 — All · Needs reply, rating + track filters, and the two scores. */
+/** All · Needs reply, rating and track filters, and the published score. */
 export function ReviewsInbox({
   consultantId,
 }: Readonly<{ consultantId: string }>) {
