@@ -5,7 +5,8 @@
  *  - a warm-up then a full send of one message mails each member once;
  *  - a lost send outcome and a re-run never stage or key a second message;
  *  - consent is read at send time, in the job and in the relay's retry;
- *  - the pre-launch hold and the signup cooldown hold on real rows.
+ *  - the pre-launch hold and the signup cooldown hold on real rows;
+ *  - a quota refusal holds the campaign until the reset and is reported once.
  */
 import { randomUUID } from "node:crypto";
 
@@ -13,6 +14,13 @@ import type { CreateEmailOptions, CreateEmailRequestOptions } from "resend";
 
 const mockSend = jest.fn();
 const mockConfirmSend = jest.fn();
+const mockCaptureMessage = jest.fn();
+
+jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
+jest.mock("@sentry/nextjs", () => ({
+  ...jest.requireActual<typeof import("@sentry/core")>("@sentry/core"),
+  captureMessage: (...args: unknown[]) => mockCaptureMessage(...args),
+}));
 
 jest.mock("resend", () => ({
   Resend: jest.fn().mockImplementation(() => ({
@@ -46,8 +54,12 @@ import {
   runEmailRetryTick,
   type FailedEmailStore,
 } from "../../jobs/email/retry-failed-emails";
+import { QUOTA_HOLD_PREFIX } from "../../lib/email/classify";
 import { HELD_PRE_LAUNCH } from "../../lib/email/held";
-import { runCampaignTick } from "../../lib/newsletter/campaign-send";
+import {
+  hasCampaignWork,
+  runCampaignTick,
+} from "../../lib/newsletter/campaign-send";
 import { recordCampaign } from "../../lib/newsletter/campaigns";
 import { recordNewsletterConsent } from "../../lib/newsletter/consent-link";
 import { subscribe, unsubscribe } from "../../lib/newsletter/service";
@@ -161,7 +173,20 @@ afterAll(() => {
   if (OLD_KEY === undefined) delete process.env.RESEND_API_KEY;
   else process.env.RESEND_API_KEY = OLD_KEY;
 });
-beforeEach(() => {
+/** One Resend account: a hold another case left would hold these campaigns too. */
+const releaseQuotaHolds = (keep?: string) =>
+  prisma.emailOutbox.updateMany({
+    where: {
+      status: { in: ["PENDING", "RETRY"] },
+      lastError: { startsWith: QUOTA_HOLD_PREFIX },
+      ...(keep ? { NOT: { entityRef: `campaign:${keep}` } } : {}),
+    },
+    data: { lastError: null },
+  });
+
+beforeEach(async () => {
+  await releaseQuotaHolds();
+  mockCaptureMessage.mockReset();
   mockAfterStage.hook = null;
   mockSend.mockReset();
   mockSend.mockImplementation(async () => ({
@@ -508,5 +533,138 @@ describe("outbox retention", () => {
         providerMessageId: "re_settled_long_ago",
       }),
     ]);
+  });
+});
+
+describe("the sending quota", () => {
+  const refusal = (name: string, statusCode: number) => ({
+    data: null,
+    error: { name, statusCode, message: `${name} refused` },
+    headers: null,
+  });
+  const nextMidnight = (at: Date) =>
+    new Date(
+      Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() + 1),
+    );
+  const outbox = (campaignId: string) =>
+    prisma.emailOutbox.findMany({
+      where: { entityRef: `campaign:${campaignId}` },
+      select: {
+        status: true,
+        attempts: true,
+        nextRetryAt: true,
+        lastError: true,
+      },
+    });
+  const campaignStatus = async (id: string) =>
+    (
+      await prisma.campaign.findUniqueOrThrow({
+        where: { id },
+        select: { status: true },
+      })
+    ).status;
+  const statuses = async (campaignId: string) =>
+    (await recipients(campaignId)).map((row) => row.status).sort();
+
+  it("holds the campaign at an inline refusal, sends nothing until the reset, then mails each member once", async () => {
+    const tag = randomUUID();
+    const members = await Promise.all([1, 2, 3].map(() => subscribed(tag)));
+    const campaignId = await queued(tag, { mode: "all" });
+    mockSend.mockResolvedValue(refusal("daily_quota_exceeded", 429));
+    const reset = nextMidnight(new Date());
+
+    await runCampaignTick();
+    await runCampaignTick();
+
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(await statuses(campaignId)).toEqual(["QUEUED", "QUEUED", "STAGED"]);
+    expect(await outbox(campaignId)).toEqual([
+      expect.objectContaining({
+        status: "RETRY",
+        attempts: 0,
+        nextRetryAt: reset,
+        lastError: expect.stringMatching(/^quota:/),
+      }),
+    ]);
+    expect(await campaignStatus(campaignId)).toBe("SENDING");
+    expect(await hasCampaignWork(prisma, new Date())).toBe(false);
+    expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
+    expect(mockCaptureMessage.mock.calls[0][1]).toMatchObject({
+      fingerprint: ["email-quota", "daily"],
+    });
+
+    mockSend.mockResolvedValue({
+      data: { id: `re_${randomUUID()}` },
+      error: null,
+    });
+    await relayFor(campaignId, (reset.getTime() - Date.now()) / 60_000 + 1);
+    // The relay sends the rest of the held backlog before the campaign resumes.
+    await releaseQuotaHolds(campaignId);
+    expect(await hasCampaignWork(prisma, new Date())).toBe(true);
+    await runCampaignTick();
+
+    for (const member of members) {
+      expect(keysFor(member.email).size).toBe(1);
+    }
+    expect(mockSend).toHaveBeenCalledTimes(4);
+    expect(await statuses(campaignId)).toEqual(["SENT", "SENT", "SENT"]);
+    expect(await campaignStatus(campaignId)).toBe("FINISHED");
+  });
+
+  it("sends nothing from the campaign step once the relay holds a campaign row", async () => {
+    const tag = randomUUID();
+    const member = await subscribed(tag);
+    await Promise.all([subscribed(tag), subscribed(tag)]);
+    const campaignId = await queued(tag, { mode: "all" });
+    const [staged] = (await recipients(campaignId)).filter(
+      (row) => row.email === member.email,
+    );
+    // An earlier inline send failed transiently and left the row to the relay.
+    await prisma.campaignRecipient.update({
+      where: { id: staged.id },
+      data: { status: "STAGED" },
+    });
+    await prisma.emailOutbox.create({
+      data: {
+        id: staged.id,
+        recipient: member.email,
+        subject: "News",
+        htmlBody: "<p>News</p>",
+        emailType: "NEWSLETTER_BROADCAST",
+        entityRef: `campaign:${campaignId}`,
+        status: "RETRY",
+        attempts: 1,
+        nextRetryAt: new Date(Date.now() - 60_000),
+      },
+    });
+    mockSend.mockResolvedValue(refusal("monthly_quota_exceeded", 429));
+
+    const relay = await relayFor(campaignId, 0);
+    await runCampaignTick();
+
+    expect(relay.stoppedBy).toBe("quota_monthly");
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(await statuses(campaignId)).toEqual(["QUEUED", "QUEUED", "STAGED"]);
+    expect(await outbox(campaignId)).toEqual([
+      expect.objectContaining({ status: "RETRY", attempts: 1 }),
+    ]);
+    expect(await campaignStatus(campaignId)).toBe("SENDING");
+  });
+
+  it("reports a run's terminal refusals once", async () => {
+    const tag = randomUUID();
+    await Promise.all([1, 2, 3].map(() => subscribed(tag)));
+    const campaignId = await queued(tag, { mode: "all" });
+    mockSend.mockResolvedValue(refusal("invalid_from_address", 422));
+
+    await runCampaignTick();
+
+    expect(mockSend).toHaveBeenCalledTimes(3);
+    expect(await statuses(campaignId)).toEqual(["FAILED", "FAILED", "FAILED"]);
+    expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
+    expect(mockCaptureMessage.mock.calls[0][1]).toMatchObject({
+      fingerprint: ["email-send-terminal", "invalid_from_address"],
+      extra: { counts: { "terminal:invalid_from_address": 3 } },
+    });
   });
 });

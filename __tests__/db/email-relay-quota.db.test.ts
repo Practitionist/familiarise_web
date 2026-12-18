@@ -1,7 +1,8 @@
 /**
  * The relay's quota hold against real Postgres: the held row keeps its
  * attempts, one statement defers every other due non-credential row to the
- * reset, the idle probe sleeps until then, and held mail goes out after it.
+ * reset, the idle probe sleeps until then even with a campaign due, and held
+ * mail goes out after it.
  */
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
@@ -45,7 +46,8 @@ function scoped(domain: string) {
         prisma.emailOutbox.findFirst({ ...args, where: scope(args.where) }),
     },
     emailBatchOutbox: { findFirst: async () => null },
-    campaign: { findFirst: async () => null },
+    // A newsletter campaign is due throughout: held mail must still put the probe to sleep.
+    campaign: { findFirst: async () => ({ id: "due-campaign" }) },
   };
   const probe = (at: Date) => hasEmailRetryWork(probeDb, at, () => false);
   return { store, probe };
@@ -222,6 +224,7 @@ describe("relay quota hold", () => {
     for (const id of [ids.orgbooking, ids.copresenter]) {
       expect(await read(id)).toMatchObject({ status: "SENT", lastError: null });
     }
+    expect(await probe(RESET)).toBe(true);
   });
 
   it("keeps a quota-only row replayable past 23 hours, and not one that once timed out", async () => {
