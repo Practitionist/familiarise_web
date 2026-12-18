@@ -76,7 +76,7 @@ export const reviewSupportRefundDoor = withOpsAction(
       kind: "SupportFinancialRecommendation",
       id: body.recommendationId,
     }),
-    run: async ({ body, actor, params }, recordIntent) => {
+    run: async ({ body, actor, params, opsActionId }, recordIntent) => {
       if (!hasRefundablePreview(body))
         throw new OpsRefusal("INVALID_BODY", REFUNDABLE_PREVIEW_REQUIRED, 400);
       await assertMoneyOpsBudget(actor.userId);
@@ -91,18 +91,27 @@ export const reviewSupportRefundDoor = withOpsAction(
         : () => Promise.resolve();
       // Under the lock and before money can move, a STAFF approval reserves its priced
       // value on its own audit row, so the rolling limit counts it whatever happens next.
-      if (body.approve && reviewer.role === "STAFF") {
-        await prisma
+      const reserves = body.approve && reviewer.role === "STAFF";
+      let reservedPaise = 0;
+      if (reserves) {
+        reservedPaise = await prisma
           .$transaction((tx) =>
             assertCaseRefundReviewable(tx, caseId, reviewer, body),
           )
-          .then((reservedPaise) => recordIntent({ reservedPaise }))
+          .then(async (paise) => {
+            await recordIntent({ reservedPaise: paise });
+            return paise;
+          })
           .catch(async (error: unknown) => {
             await release();
             return rethrowCaseRefusal(error);
           });
       }
-      const data = await performCaseAction(caseId, reviewer, body).catch(
+      // The run's own limit check counts this row once, as the reservation.
+      const runner = reserves
+        ? { ...reviewer, reservingOpsActionId: opsActionId }
+        : reviewer;
+      const data = await performCaseAction(caseId, runner, body).catch(
         async (error: unknown) => {
           // A typed 4xx refusal is decided before money moves and releases the lock and
           // the reservation; anything else keeps both, so an unknown refund stays counted.
@@ -125,7 +134,8 @@ export const reviewSupportRefundDoor = withOpsAction(
           paymentId: outcome?.paymentId ?? null,
           amountPaise: outcome?.amountPaise ?? null,
           movedPaise: outcome?.movedPaise ?? 0,
-          reservedPaise: 0,
+          // A success whose moved paise cannot be read keeps its reservation counted.
+          reservedPaise: outcome?.movedPaise === undefined ? reservedPaise : 0,
           refundId: outcome?.refund?.refundId ?? null,
           rail: outcome?.refund?.rail ?? null,
           refundStatus: outcome?.refund?.status ?? null,

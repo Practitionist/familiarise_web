@@ -169,6 +169,17 @@ describe("an admin-only email type", () => {
     ).toBe(reason);
   });
 
+  it("refuses one staged without an account, which no role check could clear", async () => {
+    expect(
+      await emailPolicyRefusal(
+        null,
+        "reader@example.com",
+        db,
+        "LARGE_ACTION_DIGEST",
+      ),
+    ).toBe("recipient_not_admin");
+  });
+
   it("leaves every other email type to the account's role", async () => {
     findUnique.mockResolvedValue({ ...admin, role: "STAFF" });
     expect(

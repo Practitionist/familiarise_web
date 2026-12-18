@@ -107,6 +107,7 @@ import {
   LARGE_ACTION_DOORS,
   runLargeActionDigest,
 } from "../../lib/backoffice/large-action-digest";
+import type { ParkedRefundAnswer } from "../../lib/payments/operations/parked-capture-refund";
 
 // 08:30 IST on 16 Dec: the digest covers 15 Dec, 2026-12-14T18:30Z to 2026-12-15T18:30Z.
 const NOW = new Date("2026-12-16T03:00:00.000Z");
@@ -173,27 +174,60 @@ it("lists yesterday's money actions of ₹10,000 or more and refunds above ₹5,
   expect(mockReport).not.toHaveBeenCalled();
 });
 
-it.each<[string, Row]>([
-  [
-    "a whole-event refund",
-    {
-      action: "refund.event",
-      after: { status: "SUCCEEDED", refundedPaise: 1_500_000 },
-    },
-  ],
+// Each door's settled row: the wrapper's status over the intent it recorded and the run's `after`.
+const parkedRefundAfter = {
+  status: "SUCCEEDED",
+  attempt: 1,
+  initiatedBy: "op-intent",
+  ...({
+    gatewayPaymentId: "pay_parked",
+    currency: "INR",
+    captureStatus: "REFUNDED",
+    gatewayRefundId: "rfnd_1",
+    refundStatus: "SUCCEEDED",
+    amountMinor: 1_200_000,
+  } satisfies ParkedRefundAnswer),
+};
+const eventRefundAfter = {
+  status: "SUCCEEDED",
+  refundsIssued: 3,
+  refundedPaise: 1_500_000,
+  alreadyRefunded: false,
+  nothingToRefund: false,
+};
+
+it.each([
+  ["a whole-event refund", "refund.event", eventRefundAfter, "₹15,000.00"],
   [
     "a parked-capture refund",
-    {
-      action: "refund.parked-capture",
-      after: { status: "SUCCEEDED", currency: "INR", amountMinor: 1_200_000 },
-    },
+    "refund.parked-capture",
+    parkedRefundAfter,
+    "₹12,000.00",
   ],
-])("lists a day whose only large action is %s", async (_label, row) => {
-  mockOps.push(op(row.action as string, { after: row.after }));
+])(
+  "lists a day whose only large action is %s",
+  async (_label, action, after, amount) => {
+    mockOps.push(op(action, { after }));
 
+    expect(await runLargeActionDigest(NOW)).toMatchObject({
+      actions: 1,
+      sent: 1,
+    });
+    expect((mockStage.mock.calls[0][0] as { html?: string }).html).toContain(
+      amount,
+    );
+  },
+);
+
+it("leaves out a parked-capture refund in another currency", async () => {
+  mockOps.push(
+    op("refund.parked-capture", {
+      after: { ...parkedRefundAfter, currency: "USD" },
+    }),
+  );
   expect(await runLargeActionDigest(NOW)).toMatchObject({
-    actions: 1,
-    sent: 1,
+    actions: 0,
+    sent: 0,
   });
 });
 

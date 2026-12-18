@@ -83,7 +83,10 @@ export async function emailPolicyRefusal(
   emailType: string,
 ): Promise<EmailPolicyRefusal | null> {
   if (isErasedRecipient(recipient)) return "recipient_erased";
-  if (!policy) return null;
+  // An admin-only message names its account; one without it has no role to check.
+  if (!policy) {
+    return ADMIN_ONLY_EMAIL_TYPES.has(emailType) ? "recipient_not_admin" : null;
+  }
   const user = await db.user.findUnique({
     where: { id: policy.userId },
     select: EMAIL_POLICY_USER_SELECT,

@@ -147,6 +147,8 @@ export type CaseActor = {
   role: PlatformRole | null;
   /** Re-authenticated within the step-up window; a decision that releases payout holds needs it. */
   freshSession?: boolean;
+  /** The refund door's audit row that already reserves this approval against the STAFF rolling limit. */
+  reservingOpsActionId?: string;
 };
 
 export class CaseActionError extends Error {
@@ -710,10 +712,9 @@ async function assertRefundExecutable(
 }
 
 /**
- * The refund door's precheck: an unknown or already decided recommendation, a
- * blocked payment or a staff limit refuses here, before any audit row or lock.
+ * The refund door's precheck and reservation: an unknown or already decided recommendation,
+ * a blocked payment or a staff limit refuses here; otherwise the paise an approval would move (0 for none).
  */
-/** Refuses a review the run would refuse; returns the paise an approval would move (0 for none). */
 export async function assertCaseRefundReviewable(
   tx: Tx,
   caseId: string,

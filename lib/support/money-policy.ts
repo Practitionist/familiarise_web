@@ -47,15 +47,20 @@ function countedPaiseOf(after: Prisma.JsonValue | null): number {
   );
 }
 
-/** Paise this actor moved through bounded refund doors in the trailing 24 hours. */
+/**
+ * Paise this actor moved or reserved through bounded refund doors in the trailing
+ * 24 hours, leaving out `exceptOpsActionId`: the row that reserves the refund being checked.
+ */
 export async function rollingRefundPaise(
   db: Pick<Tx, "opsActionLog">,
   actorUserId: string,
   now: Date,
+  exceptOpsActionId?: string,
 ): Promise<number> {
   const rows = await db.opsActionLog.findMany({
     where: {
       actorUserId,
+      ...(exceptOpsActionId ? { id: { not: exceptOpsActionId } } : {}),
       action: { in: [...BOUNDED_REFUND_ACTIONS] },
       createdAt: {
         gte: new Date(now.getTime() - STAFF_REFUND_ROLLING_WINDOW_MS),
@@ -75,8 +80,14 @@ export async function staffRefundRoomPaise(
   db: Pick<Tx, "opsActionLog">,
   actorUserId: string,
   now: Date,
+  exceptOpsActionId?: string,
 ): Promise<number> {
-  const rolling = await rollingRefundPaise(db, actorUserId, now);
+  const rolling = await rollingRefundPaise(
+    db,
+    actorUserId,
+    now,
+    exceptOpsActionId,
+  );
   return Math.max(0, STAFF_REFUND_ROLLING_PAISE - rolling);
 }
 
@@ -146,6 +157,8 @@ export interface RefundCharge {
 export interface MoneyActor {
   userId: string;
   role: PlatformRole | null;
+  /** The door's audit row that already reserves this refund, so the limit counts it once. */
+  reservingOpsActionId?: string;
 }
 
 /** Refuses a STAFF refund above the per-payment or rolling limit; ADMIN passes. */
@@ -178,7 +191,13 @@ export async function assertBoundedRefund(
     );
   }
   const total = moving.reduce((sum, charge) => sum + charge.newPaise, 0);
-  if (total > (await staffRefundRoomPaise(db, actor.userId, now))) {
+  const room = await staffRefundRoomPaise(
+    db,
+    actor.userId,
+    now,
+    actor.reservingOpsActionId,
+  );
+  if (total > room) {
     throw new OpsRefusal(
       "STAFF_DAILY_LIMIT",
       `You have reached the ${rupees(STAFF_REFUND_ROLLING_PAISE)} staff refund limit for the last 24 hours; an admin must send this refund.`,
