@@ -313,10 +313,9 @@ export function SupportInboxShell({
         open={composeOpen}
         onOpenChange={setComposeOpen}
       />
-      <RecordComplaintDialog
-        open={complaintOpen}
-        onOpenChange={setComplaintOpen}
-      />
+      {complaintOpen && (
+        <RecordComplaintDialog open onOpenChange={setComplaintOpen} />
+      )}
     </div>
   );
 }
