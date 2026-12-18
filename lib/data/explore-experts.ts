@@ -463,7 +463,7 @@ const getCachedRecentReviews = unstable_cache(
     });
     return sanitisePublicReviews(rows);
   },
-  ["recent-reviews", "v2"],
+  ["recent-reviews", "v3"],
   { revalidate: 120, tags: ["reviews"] },
 );
 

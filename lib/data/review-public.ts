@@ -18,6 +18,8 @@
  */
 import { consultantPublicScalars } from "@/lib/data/consultant-public";
 import {
+  ERASED_REVIEWER_NAME,
+  publicReviewerName,
   stripAnonymousReviewer,
   type SanitisedReview,
 } from "@/lib/data/review-privacy";
@@ -72,9 +74,10 @@ export const publicReviewSelect = {
     // Only what a review card renders. NOT the profile row: that is where the
     // reviewer's career goals live. `payments` feeds the engagement tag and is
     // dropped by the sanitiser.
+    // No photo: a public card shows the reviewer's initials.
     select: {
       user: {
-        select: { name: true, image: true, payments: seatPaymentsArgs },
+        select: { name: true, erasedAt: true, payments: seatPaymentsArgs },
       },
     },
   },
@@ -82,8 +85,8 @@ export const publicReviewSelect = {
   appointment: { select: { payments: bookingPaymentsArgs } },
 } as const;
 
-/** The reviewer as a public surface receives them: a name and an avatar. */
-export type PublicReviewer = { user: { name: string; image: string | null } };
+/** The reviewer as a public surface receives them: first name and last initial, no photo. */
+export type PublicReviewer = { user: { name: string } };
 
 /** A review as a public surface receives it. */
 export type PublicReview<T extends PublicReviewShape> = Omit<
@@ -113,14 +116,23 @@ interface PublicReviewShape extends Omit<
   repliedAt?: Date | null;
   replyDeletedAt?: Date | null;
   learnerProfile: {
-    user: { name: string; image: string | null; payments: EngagementPayments };
+    user: {
+      name: string;
+      erasedAt?: Date | null;
+      payments: EngagementPayments;
+    };
   } | null;
 }
 
+function publicName(user: { name: string; erasedAt?: Date | null }): string {
+  return user.erasedAt ? ERASED_REVIEWER_NAME : publicReviewerName(user.name);
+}
+
 /**
- * Strip the reviewer where they asked to be anonymous, drop a reply staff have
- * removed, replace `excludedFromAggregateAt` with boolean `notCounted`, and
- * replace the engagement's payments with its tag.
+ * Strip the reviewer where they asked to be anonymous, shorten a named one to
+ * first name and last initial, drop a reply staff have removed, replace
+ * `excludedFromAggregateAt` with boolean `notCounted`, and replace the
+ * engagement's payments with its tag.
  */
 export function sanitisePublicReview<T extends PublicReviewShape>(
   review: T,
@@ -136,12 +148,7 @@ export function sanitisePublicReview<T extends PublicReviewShape>(
     ...rest
   } = stripped;
   const reviewer: PublicReviewer | null = learnerProfile
-    ? {
-        user: {
-          name: learnerProfile.user.name,
-          image: learnerProfile.user.image,
-        },
-      }
+    ? { user: { name: publicName(learnerProfile.user) } }
     : null;
   const notCounted = Boolean(excludedFromAggregateAt);
   const out = { ...rest, learnerProfile: reviewer, notCounted, engagement };
