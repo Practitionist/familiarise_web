@@ -4,11 +4,17 @@
  * in, both sorted once on load.
  */
 import {
+  copyDayWindows,
   customDateKey,
   customWindowsToSlots,
   weeklyRowsToSlots,
   type WeeklyRowForEditor,
 } from "@/utils/schedule/editor-slots";
+import {
+  availabilitySaveBlocker,
+  validateAllSlotsDetailed,
+} from "@/utils/scheduling-engine/interval-validation";
+import type { SlotsType } from "@/utils/schedule/types";
 
 const weeklyRow = (
   day: WeeklyRowForEditor["localStartDay"],
@@ -162,5 +168,116 @@ describe("customDateKey", () => {
     expect(customDateKey(instant, "Asia/Kolkata")).toBe("2026-01-06");
     expect(customDateKey(instant, "America/Los_Angeles")).toBe("2026-01-05");
     expect(customDateKey(instant, "UTC")).toBe("2026-01-05");
+  });
+});
+
+describe("copyDayWindows", () => {
+  const valid = (startTime: string, endTime: string) => ({
+    startTime,
+    endTime,
+    isValid: true,
+  });
+  const times = (slots: SlotsType, day: string) =>
+    (slots[day] ?? []).map((slot) => `${slot.startTime}-${slot.endTime}`);
+
+  it("copies every window of a day with several, in the same order", () => {
+    const week = {
+      monday: [valid("09:00", "12:00"), valid("14:00", "17:30")],
+    };
+    const copied = copyDayWindows(week, "monday", ["tuesday", "friday"]);
+    expect(copied).toEqual({
+      monday: week.monday,
+      tuesday: [valid("09:00", "12:00"), valid("14:00", "17:30")],
+      friday: [valid("09:00", "12:00"), valid("14:00", "17:30")],
+    });
+    expect(copied.tuesday[0]).not.toBe(week.monday[0]);
+  });
+
+  it("replaces the hours a chosen day already has, and leaves other days alone", () => {
+    const week = {
+      monday: [valid("09:00", "12:00")],
+      tuesday: [valid("06:00", "07:00"), valid("20:00", "21:00")],
+      wednesday: [valid("10:00", "11:00")],
+    };
+    const copied = copyDayWindows(week, "monday", ["tuesday"]);
+    expect(times(copied, "tuesday")).toEqual(["09:00-12:00"]);
+    expect(copied.wednesday).toBe(week.wednesday);
+    expect(copied.monday).toBe(week.monday);
+  });
+
+  it("does not change the week it was given", () => {
+    const week = {
+      monday: [valid("09:00", "12:00")],
+      tuesday: [valid("06:00", "07:00")],
+    };
+    copyDayWindows(week, "monday", ["tuesday"]);
+    expect(times(week, "tuesday")).toEqual(["06:00-07:00"]);
+  });
+
+  it("copies an overnight window whole, onto the day it starts", () => {
+    const week = { friday: [valid("22:00", "02:00")] };
+    const copied = copyDayWindows(week, "friday", ["monday"]);
+    expect(copied.monday).toEqual([valid("22:00", "02:00")]);
+    expect(validateAllSlotsDetailed(copied)).toEqual({
+      isValid: true,
+      errors: [],
+    });
+  });
+
+  it("leaves an overnight tail that now overlaps the next day for the save to refuse", () => {
+    const week = {
+      monday: [valid("01:00", "03:00"), valid("22:00", "02:00")],
+    };
+    const copied = copyDayWindows(week, "monday", ["tuesday"]);
+    expect(times(copied, "tuesday")).toEqual(["01:00-03:00", "22:00-02:00"]);
+    const { isValid, errors } = validateAllSlotsDetailed(copied);
+    expect(isValid).toBe(false);
+    expect(errors.join(" ")).toContain("Overnight tail overlaps");
+    expect(availabilitySaveBlocker(copied)).toMatch(
+      /^Fix this before saving: /,
+    );
+  });
+
+  it("drops the typed-edit notes: the snap notice and the overnight hint", () => {
+    const week = {
+      monday: [
+        {
+          ...valid("09:15", "10:15"),
+          snapNotice: "Moved to 09:15–10:15.",
+          isOvernightUTC: true,
+        },
+      ],
+    };
+    expect(copyDayWindows(week, "monday", ["tuesday"]).tuesday).toEqual([
+      valid("09:15", "10:15"),
+    ]);
+  });
+
+  it("carries a row's problem with it instead of calling the copy valid", () => {
+    const week = {
+      monday: [valid("09:00", "11:00"), valid("10:00", "12:00")],
+    };
+    const copied = copyDayWindows(week, "monday", ["tuesday"]);
+    expect(copied.tuesday.map((slot) => slot.isValid)).toEqual([false, false]);
+  });
+
+  it("skips a half-typed row, and copies nothing when no row is complete", () => {
+    const blank = { startTime: "", endTime: "", isValid: false };
+    const week = {
+      monday: [valid("09:00", "10:00"), blank],
+      tuesday: [valid("06:00", "07:00")],
+    };
+    expect(
+      times(copyDayWindows(week, "monday", ["tuesday"]), "tuesday"),
+    ).toEqual(["09:00-10:00"]);
+    const empty = { monday: [blank], tuesday: [valid("06:00", "07:00")] };
+    expect(copyDayWindows(empty, "monday", ["tuesday"])).toBe(empty);
+    expect(copyDayWindows(empty, "sunday", ["tuesday"])).toBe(empty);
+  });
+
+  it("never copies a day onto itself, and no chosen day is no change", () => {
+    const week = { monday: [valid("09:00", "10:00")] };
+    expect(copyDayWindows(week, "monday", ["monday"])).toBe(week);
+    expect(copyDayWindows(week, "monday", [])).toBe(week);
   });
 });

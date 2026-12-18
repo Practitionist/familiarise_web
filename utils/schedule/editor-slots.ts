@@ -4,7 +4,10 @@ import {
   hasWeeklyRowLocalColumns,
   type NullableWeeklyRowLocalColumns,
 } from "@/utils/schedule/weekly-projection";
-import { isValidTimeRange } from "@/utils/scheduling-engine/interval-validation";
+import {
+  isValidTimeRange,
+  validateTimeSlot,
+} from "@/utils/scheduling-engine/interval-validation";
 import type { SlotsType } from "@/utils/schedule/types";
 
 /** A weekly row as the editor reads it: its local columns and its UTC day pair. */
@@ -118,3 +121,37 @@ export const customWindowsToSlots = (
   }
   return sortEachDay(slots);
 };
+
+/**
+ * `slots` with every complete window of `fromDay` copied onto each of `toDays`,
+ * replacing whatever those days held. Each copy is validated against its own
+ * day; a tail that now overlaps a neighbouring day is left for the whole-week
+ * check to report. Nothing changes when the source day has no complete window.
+ */
+export function copyDayWindows(
+  slots: SlotsType,
+  fromDay: string,
+  toDays: readonly string[],
+): SlotsType {
+  const source = (slots[fromDay] ?? []).filter(
+    (slot) => slot.startTime && slot.endTime,
+  );
+  const targets = toDays.filter((day) => day !== fromDay);
+  if (source.length === 0 || targets.length === 0) return slots;
+
+  const next = { ...slots };
+  for (const day of targets) {
+    const copies = source.map(({ startTime, endTime }) => ({
+      startTime,
+      endTime,
+      isValid: true,
+    }));
+    next[day] = copies.map((slot, index) =>
+      validateTimeSlot(
+        slot,
+        copies.filter((_, other) => other !== index),
+      ),
+    );
+  }
+  return next;
+}
