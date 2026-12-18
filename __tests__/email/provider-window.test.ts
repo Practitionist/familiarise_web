@@ -99,19 +99,27 @@ describe("emailBacklogNote", () => {
     ...row,
     status: "RETRY",
     lastError: "quota:daily_quota_exceeded: reached",
+    nextRetryAt: new Date(now.getTime() + HOUR),
   };
 
-  it("names a quota hold in plain words and offers no failure to act on", () => {
+  it("names a quota hold in plain words while its retry time is ahead, and offers no failure to act on", () => {
     expect(emailBacklogNote(held, now)).toBe(
       "Waiting for the sending quota to reset; it sends then.",
     );
     expect(emailReplayRefusal(held, now)).toBe("not_dead_letter");
   });
 
+  it("drops the quota note once the retry time has passed", () => {
+    expect(emailBacklogNote({ ...held, nextRetryAt: hoursAgo(1) }, now)).toBe(
+      null,
+    );
+  });
+
   it("explains a refused dead letter and says nothing for a replayable one", () => {
+    const dead = { ...row, nextRetryAt: null };
     expect(
-      emailBacklogNote({ ...row, emailType: "PASSWORD_RESET" }, now),
+      emailBacklogNote({ ...dead, emailType: "PASSWORD_RESET" }, now),
     ).toMatch(/fresh verification/);
-    expect(emailBacklogNote(row, now)).toBeNull();
+    expect(emailBacklogNote(dead, now)).toBeNull();
   });
 });

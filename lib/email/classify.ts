@@ -78,7 +78,10 @@ export function classifyResendError(error: ResendErrorBody): ResendErrorClass {
   }
   const status = error.statusCode ?? null;
   if (status === 429) return "rate_limited";
-  if (isDefiniteRefusal(error)) return `terminal:${name || `http_${status}`}`;
+  if (isDefiniteRefusal(error)) {
+    const slug = name || `http_${status}`;
+    return `terminal:${slug}`;
+  }
   return "transient";
 }
 

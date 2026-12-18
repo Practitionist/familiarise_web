@@ -598,14 +598,13 @@ async function settleUnconfirmed(
   staged: StagedEmail,
   emailType: string,
   error: unknown,
-): Promise<DeliverResult> {
-  const reason = error instanceof Error ? error.message : String(error);
+): Promise<void> {
+  const reason = errorText(error);
   console.warn(`[email] ${emailType} delivery unconfirmed: ${reason}`);
   await settleRow(staged, emailType, {
     status: "DEAD_LETTER",
     lastError: `${DELIVERY_UNCONFIRMED}: ${reason}`,
   });
-  return { success: false, error, staged: true };
 }
 
 type FailedSend = Extract<SendOutcome, { ok: false }>;
@@ -642,30 +641,24 @@ async function settleFailedSend(
   outcome: FailedSend,
   anchorSet: boolean,
   budgetMs: number,
-): Promise<DeliverResult> {
-  const message = errorText(outcome.error);
-  const failed = {
-    success: false as const,
-    error: outcome.error,
-    staged: staged !== null,
-    failure: { kind: outcome.kind, message },
-  };
+): Promise<void> {
   if (staged && outcome.mayHaveSent && carriesCredential(emailType)) {
     await settleUnconfirmed(staged, emailType, outcome.error);
-    return failed;
+    return;
   }
   if (isAbort(outcome.error)) {
     console.warn(
       `[email] ${emailType} inline send timed out after ${budgetMs} ms; left for the relay`,
     );
     if (!staged) await recordFailedEmail(payload, emailType, outcome.error);
-    return failed;
+    return;
   }
   console.error(`[email] ${emailType} failed:`, outcome.error);
   if (!staged) {
     await recordFailedEmail(payload, emailType, outcome.error);
-    return failed;
+    return;
   }
+  const message = errorText(outcome.error);
   await settleRow(staged, emailType, {
     ...(terminalReason(outcome.kind) ? { status: "DEAD_LETTER" as const } : {}),
     lastError: isQuotaClass(outcome.kind)
@@ -673,7 +666,6 @@ async function settleFailedSend(
       : message,
     ...(anchorSet && outcome.definite ? { firstAttemptAt: null } : {}),
   });
-  return failed;
 }
 
 /**
@@ -753,7 +745,7 @@ export async function attempt(
   });
   if (refusedRetry) return refusedRetry;
   if (!outcome.ok) {
-    return settleFailedSend(
+    await settleFailedSend(
       staged,
       payload,
       emailType,
@@ -761,6 +753,12 @@ export async function attempt(
       anchorSet,
       opts.budgetMs,
     );
+    return {
+      success: false,
+      error: outcome.error,
+      staged: staged !== null,
+      failure: { kind: outcome.kind, message: errorText(outcome.error) },
+    };
   }
   const { data } = outcome;
   const resendId = data.data?.id ?? null;

@@ -48,7 +48,7 @@
  * never throws into the cron wrapper.
  */
 
-import prisma, { type PrismaLike } from "@/lib/prisma";
+import prisma from "@/lib/prisma";
 import type {
   EmailSuppression,
   EmailOutbox,
@@ -131,9 +131,25 @@ function retryDueWhere(
   };
 }
 
+/** The two reads the idle probe makes; the Prisma client satisfies it. */
+export interface RetryWorkReader {
+  emailOutbox: {
+    findFirst(args: {
+      where: Prisma.EmailOutboxWhereInput;
+      select: { id: true };
+    }): Promise<{ id: string } | null>;
+  };
+  emailBatchOutbox: {
+    findFirst(args: {
+      where: Prisma.EmailBatchOutboxWhereInput;
+      select: { id: true };
+    }): Promise<{ id: string } | null>;
+  };
+}
+
 /** Ticker idle probe: a due email row or a due batch. */
 export async function hasEmailRetryWork(
-  db: PrismaLike,
+  db: RetryWorkReader,
   now: Date,
   outOfTime: () => boolean,
 ): Promise<boolean> {
@@ -337,7 +353,9 @@ async function holdForQuota(
   failure: RelayFailure & { kind: QuotaClass },
   clearAnchor: { firstAttemptAt?: null },
 ): Promise<RelayStop> {
-  const until = quotaRetryAt(failure.kind, ctx.nowDate);
+  // The refusal's own time, not the tick's start: a tick can cross midnight.
+  const refusedAt = new Date(ctx.now());
+  const until = quotaRetryAt(failure.kind, refusedAt);
   const period = failure.kind === "quota_daily" ? "daily" : "monthly";
   let held = 0;
   if (
@@ -355,7 +373,7 @@ async function holdForQuota(
     where: {
       status: UNSETTLED,
       emailType: { notIn: [...CREDENTIAL_EMAIL_TYPES] },
-      AND: [retryDueWhere(ctx.nowDate)],
+      AND: [retryDueWhere(refusedAt)],
     },
     data: {
       nextRetryAt: until,

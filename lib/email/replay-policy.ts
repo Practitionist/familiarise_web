@@ -72,9 +72,14 @@ export const QUOTA_HOLD_NOTE =
   "Waiting for the sending quota to reset; it sends then.";
 
 /** The backlog's plain-words note: why a dead letter cannot be replayed, or that a row waits for the quota. */
-export function emailBacklogNote(row: ReplayableRow, now: Date): string | null {
+export function emailBacklogNote(
+  row: ReplayableRow & { nextRetryAt: Date | null },
+  now: Date,
+): string | null {
   if (row.status !== "DEAD_LETTER") {
-    return isQuotaHold(row.lastError) ? QUOTA_HOLD_NOTE : null;
+    // Past its retry time a held row is simply overdue, not waiting.
+    const waiting = row.nextRetryAt !== null && row.nextRetryAt > now;
+    return waiting && isQuotaHold(row.lastError) ? QUOTA_HOLD_NOTE : null;
   }
   const refusal = emailReplayRefusal(row, now);
   return refusal ? EMAIL_REPLAY_EXPLANATIONS[refusal] : null;

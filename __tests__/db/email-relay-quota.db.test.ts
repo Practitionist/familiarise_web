@@ -12,6 +12,7 @@ import {
   runEmailRetryTick,
   type FailedEmailStore,
   type RelaySender,
+  type RetryWorkReader,
 } from "../../jobs/email/retry-failed-emails";
 import { emailReplayRefusal } from "../../lib/email/replay-policy";
 
@@ -38,13 +39,13 @@ function scoped(domain: string) {
       updateMany: (args) => prisma.emailBatchOutbox.updateMany(args),
     },
   };
-  const probeDb = {
+  const probeDb: RetryWorkReader = {
     emailOutbox: {
-      findFirst: (args: Prisma.EmailOutboxFindFirstArgs) =>
+      findFirst: (args) =>
         prisma.emailOutbox.findFirst({ ...args, where: scope(args.where) }),
     },
     emailBatchOutbox: { findFirst: async () => null },
-  } as never;
+  };
   const probe = (at: Date) => hasEmailRetryWork(probeDb, at, () => false);
   return { store, probe };
 }
@@ -91,8 +92,8 @@ const accepted = {
   headers: null,
 };
 
-function sender(send: jest.Mock): RelaySender {
-  return { emails: { send }, batch: { send: jest.fn() } } as never;
+function sender(send: RelaySender["emails"]["send"]): RelaySender {
+  return { emails: { send }, batch: { send: jest.fn() } };
 }
 
 const read = (id: string) =>

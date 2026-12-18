@@ -1140,6 +1140,37 @@ describe("runEmailRetryTick — quota and rate-limit refusals", () => {
     },
   );
 
+  it("holds to the midnight after the refusal, and defers rows due by then, when the tick began before midnight", async () => {
+    const refusedAt = new Date("2026-06-17T00:00:02Z");
+    const stub = makePrismaStub(makeRow(), { rows: dueRows() });
+    const now = jest
+      .fn()
+      .mockReturnValueOnce(Date.parse("2026-06-16T23:59:59Z"))
+      .mockReturnValue(refusedAt.getTime());
+
+    await runEmailRetryTick({
+      prisma: stub.prisma,
+      resend: mockResend(refusal("daily_quota_exceeded")),
+      now,
+    });
+
+    const [held, deferral] = stub.updates;
+    const nextReset = new Date("2026-06-18T00:00:00Z");
+    expect(held.data).toMatchObject({ nextRetryAt: nextReset });
+    expect(deferral.data).toMatchObject({ nextRetryAt: nextReset });
+    expect(deferral.where?.AND).toEqual([
+      {
+        OR: [
+          {
+            status: "PENDING",
+            OR: [{ nextRetryAt: null }, { nextRetryAt: { lte: refusedAt } }],
+          },
+          { status: "RETRY", nextRetryAt: { lte: refusedAt } },
+        ],
+      },
+    ]);
+  });
+
   it("spends no attempt on a rate limit, leaves the row due and stops the run", async () => {
     const stub = makePrismaStub(makeRow(), { rows: dueRows() });
     const resend = mockResend(refusal("rate_limit_exceeded"));
