@@ -220,9 +220,7 @@ export interface PublishedScore {
 }
 
 /** Creation time of the newest review in `counted`, or null; an edit keeps `createdAt`, so editing an old review does not move it. */
-function newestCountedReviewAt(
-  counted: { createdAt: Date }[],
-): Date | null {
+function newestCountedReviewAt(counted: { createdAt: Date }[]): Date | null {
   let newest: Date | null = null;
   for (const { createdAt } of counted)
     if (newest === null || createdAt > newest) newest = createdAt;

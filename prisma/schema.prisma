@@ -3150,7 +3150,7 @@ model ExpertProfile {
   description String?   @db.Text
   experience  Float?
 
-  // #1300 — stamped by every recompute; a drift audit, since a score only moves on a review mutation (#1566).
+  // When the score was last computed; the nightly catch-up compares it with later refunds and disputes.
   ratingAggregatedAt DateTime? @db.Timestamptz(3)
 
   // The published score: the mean of one vote per distinct counted reviewer, NULL below

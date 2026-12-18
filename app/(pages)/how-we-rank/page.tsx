@@ -99,10 +99,12 @@ export default function HowWeRankPage() {
                   number of distinct reviewers.
                 </li>
                 <li>
-                  <strong>Recently reviewed:</strong> (1) the time of the
-                  expert&apos;s most recent review activity, newest first;
-                  experts who have never been reviewed come last. (2) The number
-                  of distinct reviewers.
+                  <strong>Recently reviewed:</strong> (1) the date of the
+                  expert&apos;s newest review that counts toward their rating,
+                  newest first. The date is when the review was first written,
+                  so editing a review does not move the expert. Experts with no
+                  review that counts come last. (2) The number of distinct
+                  reviewers.
                 </li>
                 <li>
                   <strong>Most Reviews:</strong> (1) the number of distinct
