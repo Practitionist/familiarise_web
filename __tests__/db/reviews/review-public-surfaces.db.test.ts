@@ -125,7 +125,6 @@ describe("the star breakdown", () => {
       0,
     );
     expect(total).toBe(out.listed);
-    expect(out.summary.tracks).toEqual({ ONE_TO_ONE: true, GROUP: false });
   });
 });
 

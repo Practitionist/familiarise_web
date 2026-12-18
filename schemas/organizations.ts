@@ -158,9 +158,8 @@ export const MemberRowSchema = z.object({
   expertProfile: z
     .object({
       headline: z.string().nullable(),
-      publishedRatingOneToOne: z.number().nullable(),
-      publishedRatingGroup: z.number().nullable(),
-      ratedClientsOneToOne: z.number().int().nonnegative(),
+      publishedRating: z.number().nullable(),
+      ratedReviewerCount: z.number().int().nonnegative(),
       isVerified: z.boolean(),
     })
     .nullable()

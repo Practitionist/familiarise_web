@@ -1,48 +1,18 @@
 # Deployment, and what is deliberately deferred
 
-The review schema on this branch is additive-only, and that is a consequence of how this application deploys rather than a preference. This page sets out the constraint, the guard that enforces it, the order in which the push and the recompute have to run, the two frozen rating rails, and the work that was filed rather than half-done.
+A review schema change ships as an expand-only migration folder and reaches each database only through the approved migration workflow; the scores it adds fill themselves with no manual step. This page sets out that path, the two frozen rating rails, the review unique, and the work that was filed rather than half-done.
 
-## Why the schema is additive-only
+## How a review schema change reaches each database
 
-`next build` prerenders `/explore/experts`, `/explore/programs` and the landing page, and those reads hit the **live** database. So a column a prerendered read selects has to exist before the code builds; otherwise the build fails with `P2022: The column ConsultantProfile.publishedRatingOneToOne does not exist in the current database` while prerendering `/explore/experts`. `tsc` and every test suite are blind to it, and Netlify reports only `Build script returned non-zero exit code: 2`; the readable version is in the GitHub Actions log. "Schema in the PR, push at merge" only works when nothing prerendered reads the new columns, and #1268's CI was green only because its schema was already applied.
+Every schema change is a migration folder under `prisma/migrations` in the same pull request as the code that needs it. `.github/workflows/db-migrate.yml` applies it once the owner approves the run: to `familiarise-dev` after a push to `dev`, then to `familiarise-prod` after a push to `prod`. Nobody runs `prisma db push`, `migrate deploy` or a database-writing `npm run db:*` script against either project; the whole path is in [`docs/prisma/README.md`](../prisma/README.md).
 
-Pushing before deploying leaves a window where the new schema is live and the **old code is still serving**, so every DDL statement has to be backward compatible with what is deployed. Adding a nullable column, a defaulted column, a table or an index is; dropping or replacing anything is not. Keeping the whole plan additive is what makes its push safe to run ahead of its own deploy.
+A migration can be applied before the code that reads it deploys, and the code already serving keeps running against the new schema until its replacement is live. So a review migration is additive: a nullable or defaulted column, a table, a CHECK added `NOT VALID` and validated in the next folder, or an index built `CONCURRENTLY` in its own folder. A drop waits for a later `_contract` folder, after no deployed code reads the column; the four two-track score columns retired by the single score are `@ignore` in `schema.prisma` until that folder.
 
-## The push guard: `npm run db:preflight`
+## How the scores are filled
 
-One Postgres project serves development and production, and eleven worktrees symlink the same `.env`. Ten of them sit on schemas that predate the newest columns, so `npm run db:push` from any of those proposes to drop them, and it has already happened once: #1268's push was reverted by a sibling branch and had to be redone by hand.
+Nothing runs after the migration. Every review write recomputes its expert and the plans its reviews belong to, and the nightly `catch-up-review-scores` job recomputes, once, every expert whose `scoringRulesVersion` is below `SCORING_RULES_VERSION`, so the scores reach the current rule whenever the code deploys; [02-single-review-score.md](02-single-review-score.md) describes both. `npm run db:recompute-ratings` remains as a bootstrap and drift check; no deploy depends on it.
 
-Prisma's own data-loss prompt is not the guard it looks like. The engine counts non-null values, so dropping a column that is `NULL` on every row raises no warning and needs no `--accept-data-loss`. And neither `DROP INDEX` nor `ALTER INDEX … RENAME TO` warns under any circumstance; the second is how a hand-applied partial index's `WHERE` clause gets transplanted onto a unique the schema declares as total, which is the trap #1268 hit.
-
-`scripts/db/preflight-push.ts` reads the plan `prisma db push` is about to apply and exits non-zero on any statement that destroys or re-points an existing object. The table below lists what it refuses.
-
-It is a heuristic over Prisma's SQL text, not a proof, and it does not catch everything. A column type narrowing (`ALTER COLUMN … SET DATA TYPE`), a `SET NOT NULL`, a primary-key `DROP CONSTRAINT`, or the drop of a hand-applied partial index whose name does not end in `_key` all pass it silently, and running `npx prisma db push` directly, rather than through `npm run db:push`, never invokes it at all. Read the `--print` plan by hand when a change is not plainly additive.
-
-| Refused                                  | Why                                                                                                                                                           |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DROP COLUMN`, `DROP TABLE`, `DROP TYPE` | Destroys data or a type a running deploy may read.                                                                                                            |
-| `DROP CONSTRAINT` on a foreign key       | Keyed off Prisma's `DropForeignKey` operation marker, not the `_fkey` suffix, because `@relation(map:)` names a constraint whatever it likes.                 |
-| `ALTER INDEX … RENAME TO`                | Destroys nothing and earns its place anyway: it is how Prisma silently narrows a total unique onto a partial index it recognises by columns.                  |
-| `DROP INDEX` on a `*_key` index          | Dropping a unique is different in kind from replacing an ordinary `_idx`, which is routine; gating ordinary drops would get the guard disabled within a week. |
-
-The sidecar files legitimately drop and re-add their own `CHECK` constraints on every run, so `DROP CONSTRAINT` is matched only for foreign keys. Intended destructive statements go in `prisma/sql/known-drift.json` under `destructiveStatementsAllowed`, each with an owner, an issue and an expiry; an expired entry is not an entry. `db:push:schema` chains the guard ahead of the push, so the refusal happens before the connection is used for DDL, on whatever branch you are standing on. `__tests__/db/preflight-push.test.ts` feeds it the real eight-statement plan this repository produced on 2026-09-10, because the point is that Prisma was willing to run every statement in it without asking.
-
-Two related guards shipped with it. `feat/**` joined CI's branch filter, because a sub-PR based on a feature branch previously ran no checks at all until the integration PR. And `scripts/db/apply-check-constraints.ts` sets `lock_timeout = '3s'` on the session that runs the DDL, because a `DROP INDEX` queued behind one open transaction blocks every later query on that table in FIFO order, so a lock we cannot take in seconds is an outage rather than a slow script.
-
-## The order: preflight, push, recompute
-
-The runbook for landing this schema is four commands, and the order matters.
-
-```bash
-npm run db:preflight                    # "additive — safe to push", or every destructive statement listed as allowed
-npm run db:push                         # preflight, prisma db push, the sidecars, then the assertions
-npm run db:recompute-ratings -- --dry-run
-npm run db:recompute-ratings            # without it the new score columns stay NULL = suppressed
-```
-
-The recompute is the step that fills the new columns, and it is deliberately a script rather than a migration; [02-two-track-scoring.md](02-two-track-scoring.md) describes what it does. The legacy `rating`, `publishedRating`, `ratingUnitCount` and `reviewCount` columns are still written from the same rows, so every existing reader keeps working while the surfaces move over.
-
-One sidecar lesson belongs here because it is about the review unique. #1268 removed the `consultant_review_legacy_pair_key` partial index rather than adding it, because Prisma matches an index to the schema by its columns only and ignores its `WHERE` clause; left in place, `prisma db push` would have proposed renaming that partial index onto the real `(consultantProfileId, consulteeProfileId)` key, quietly narrowing the constraint to cover only the legacy rows it was written to protect. A sidecar index's column tuple must never appear in the schema.
+Rollout overlap, accepted: Netlify switches deploys atomically, but a request already running on the old instance can still finish. An expert the new code has scored and whose review is then edited through an old instance in those same seconds keeps a stale published score until their next review, refund or dispute refresh, because the old code updates only the retired columns and `ratingAggregatedAt` and leaves `scoringRulesVersion` at 1. The nightly pass still re-scores, at 50 a night, every expert the new code has not yet scored.
 
 ## The frozen rating rails on `Consultation` and `Subscription`
 
@@ -74,7 +44,7 @@ Each of the following is designed or diagnosed and tracked as an issue; none is 
 
 ## The `ConsultantReviewRevision` FK cascade (#1542)
 
-`ConsultantReviewRevision.review` is re-pointed from `onDelete: Restrict` to `onDelete: Cascade`, because `Restrict` sat beneath the `User` → `LearnerProfile` → `ConsultantReview` cascade and blocked erasing the account of anyone who had ever edited a review with a `P2003`. Prisma compiles the change as a `DROP CONSTRAINT` followed by an `ADD CONSTRAINT` of the same name with the new `ON DELETE` clause, so nothing between the two statements is actually lost; the drop is nonetheless exactly the shape `db:preflight` refuses, so it was allowlisted once in `prisma/sql/known-drift.json` under `trackedBy: "#1542"` and pushed by hand on 2026-09-11, before the code that depends on it deployed, per the order above. The entry was removed after the push. The next destructive push was the #1549 + #1566 + #1562 consolidation, described in the section below.
+`ConsultantReviewRevision.review` is re-pointed from `onDelete: Restrict` to `onDelete: Cascade`, because `Restrict` sat beneath the `User` → `LearnerProfile` → `ConsultantReview` cascade and blocked erasing the account of anyone who had ever edited a review with a `P2003`. Prisma compiles the change as a `DROP CONSTRAINT` followed by an `ADD CONSTRAINT` of the same name with the new `ON DELETE` clause, so nothing between the two statements is actually lost; the drop is nonetheless exactly the shape `db:preflight` refuses, so it was allowlisted once in `prisma/sql/known-drift.json` under `trackedBy: "#1542"` and pushed by hand on 2026-09-11, before the code that depends on it deployed. The entry was removed after the push. The next destructive push was the #1549 + #1566 + #1562 consolidation, described in the section below.
 
 ## The consolidation push (#1549, #1566, #1562)
 
@@ -87,4 +57,10 @@ If any step after the push fails — the stamp, a sidecar, the assertion, a depl
 ## Related
 
 - [`docs/prisma/README.md`](../prisma/README.md) — the repository's schema posture and the cutover to versioned migrations.
-- [02-two-track-scoring.md](02-two-track-scoring.md) — the recompute the runbook ends with.
+- [02-single-review-score.md](02-single-review-score.md) — the recompute and the nightly catch-up.
+
+## Deprecated & Superseded Approaches
+
+- **The push guard and `npm run db:push`.** Before versioned migrations, the schema was applied with `prisma db push` from a worktree, behind `npm run db:preflight` (`scripts/db/preflight-push.ts`), which refused a plan that dropped or re-pointed an existing object unless `prisma/sql/known-drift.json` allowed it. Both scripts and the allowlist are deleted; migrations through `db-migrate.yml` replaced them.
+- **The preflight, push, recompute runbook.** A review schema change landed as `npm run db:preflight`, `npm run db:push`, then `npm run db:recompute-ratings -- --dry-run` and `npm run db:recompute-ratings` by hand, because the new score columns stayed `NULL` until the recompute ran. The recompute on every review write and the versioned nightly catch-up replaced the manual step.
+- **Sidecar indexes kept out of the schema.** A partial index whose column tuple matched a schema index was renamed by the next `db push`, so sidecar index tuples never appeared in `schema.prisma`. Partial indexes now live in migration folders.

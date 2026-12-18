@@ -41,7 +41,7 @@ import { humanizeOrgError } from "@/lib/labels/org-errors";
 import { isBlockedPersonaTransition } from "@/lib/enterprise/role-transitions";
 import { useSession } from "@/lib/auth-client";
 import { useListParams } from "@/hooks/useListParams";
-import { displayedScore } from "@/lib/reviews-display";
+import { reviewerCountLabel } from "@/lib/reviews-display";
 import { PanelHeader } from "@/components/dashboard/PageScaffold";
 import { EmptyState } from "@/components/dashboard/EmptyState";
 import { FilterBar } from "@/components/dashboard/FilterBar";
@@ -121,13 +121,13 @@ const PAYOUT_LABEL = { SELF: "Paid to self", ORGANIZATION: "Paid to org" };
 /** What the retired Experts tab showed, under an expert member's name. */
 function ExpertLine({ member }: Readonly<{ member: MemberRow }>) {
   const profile = member.expertProfile;
-  // The published 1:1 score or nothing; null means not enough rated sessions.
-  const score = profile ? displayedScore(profile).score : null;
+  // The published score or nothing; null means too few distinct reviewers.
+  const score = profile?.publishedRating ?? null;
   const parts = [
     profile?.headline,
     score === null
       ? null
-      : `★ ${score.toFixed(1)} (${profile?.ratedClientsOneToOne ?? 0})`,
+      : `★ ${score.toFixed(1)} (${reviewerCountLabel(profile?.ratedReviewerCount ?? 0)})`,
     member.payoutRecipient && PAYOUT_LABEL[member.payoutRecipient],
   ].filter(Boolean);
   return (

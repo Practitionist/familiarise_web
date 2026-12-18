@@ -12,6 +12,7 @@ import { useExpertShareHref } from "@/hooks/useExpertShareHref";
 import { useSession } from "@/lib/auth-client";
 import { useOfferingsListed } from "@/hooks/useVerificationStatus";
 import { SocialShareDialog } from "../reviews/SocialShareDialog";
+import { scoreProgressLabel } from "@/lib/reviews-display";
 
 /** Round numbers worth a line of recognition; the next one ahead is shown. */
 const MILESTONES = [1, 10, 25, 50, 100, 250, 500, 1000];
@@ -25,38 +26,20 @@ export function milestoneLine(delivered: number): string | null {
   return next ? `${done} · ${next - delivered} to ${next}` : done;
 }
 
-function formatTrackHint(
-  score: number | null | undefined,
-  count: number | undefined,
-  singularNoun: string,
-  pluralNoun: string,
-  fallbackText: string,
-): string {
-  if (typeof score === "number" && (count ?? 0) > 0) {
-    const noun = count === 1 ? singularNoun : pluralNoun;
-    return `From ${count} ${noun}`;
-  }
-  return fallbackText;
-}
-
 export function ThisMonthCard({
   consultantId,
   sessionsThisMonth,
   sessionsDelivered,
   availablePaise,
-  publishedRatingOneToOne,
-  publishedRatingGroup,
-  ratedClientsOneToOne,
-  ratedEventsGroup,
+  publishedRating,
+  ratedReviewerCount,
 }: Readonly<{
   consultantId: string;
   sessionsThisMonth: number | null;
   sessionsDelivered: number | null;
   availablePaise: number;
-  publishedRatingOneToOne?: number | null;
-  publishedRatingGroup?: number | null;
-  ratedClientsOneToOne?: number;
-  ratedEventsGroup?: number;
+  publishedRating?: number | null;
+  ratedReviewerCount?: number;
 }>) {
   const base = `/dashboard/consultant/${consultantId}`;
   const shareHref = useExpertShareHref(consultantId);
@@ -79,29 +62,8 @@ export function ThisMonthCard({
     ? `I just crossed ${reachedMilestone} ${sessionWord} mentoring on Familiarise! Book a 1:1 session or join an upcoming cohort with me: ${fullShareUrl}`
     : "";
 
-  const oneToOneScore =
-    typeof publishedRatingOneToOne === "number"
-      ? publishedRatingOneToOne.toFixed(1)
-      : "—";
-  const oneToOneHint = formatTrackHint(
-    publishedRatingOneToOne,
-    ratedClientsOneToOne,
-    "learner",
-    "learners",
-    "1:1 consultations & plans",
-  );
-
-  const groupScore =
-    typeof publishedRatingGroup === "number"
-      ? publishedRatingGroup.toFixed(1)
-      : "—";
-  const groupHint = formatTrackHint(
-    publishedRatingGroup,
-    ratedEventsGroup,
-    "event",
-    "events",
-    "Webinars & classes",
-  );
+  const score = publishedRating ?? null;
+  const scoreHint = scoreProgressLabel(score, ratedReviewerCount ?? 0);
 
   return (
     <Section title="This month" variant="card">
@@ -119,15 +81,9 @@ export function ThisMonthCard({
           href={`${base}/earnings`}
         />
         <Stat
-          label="1:1 rating"
-          value={oneToOneScore}
-          hint={oneToOneHint}
-          href={`${base}/reviews`}
-        />
-        <Stat
-          label="Group rating"
-          value={groupScore}
-          hint={groupHint}
+          label="Rating"
+          value={score === null ? "—" : score.toFixed(1)}
+          hint={scoreHint}
           href={`${base}/reviews`}
         />
       </StatRow>
