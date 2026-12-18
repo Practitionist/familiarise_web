@@ -23,6 +23,26 @@ export async function scrubPresenceTx(
   return count;
 }
 
+/** The products whose pages show a review they wrote, or a reply or report they wrote as the seller. */
+export function productsShowingTheirWords(
+  db: Pick<Db, "digitalProduct">,
+  userId: string,
+) {
+  return db.digitalProduct.findMany({
+    where: {
+      OR: [
+        { reviews: { some: { buyerId: userId } } },
+        { expertProfile: { userId }, reviews: { some: {} } },
+      ],
+    },
+    select: {
+      expertProfileId: true,
+      slug: true,
+      organization: { select: { slug: true } },
+    },
+  });
+}
+
 type ReviewTx = Pick<
   Tx,
   | "expertReview"

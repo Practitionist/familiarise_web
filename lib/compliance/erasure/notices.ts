@@ -15,7 +15,9 @@ import {
   ERASED_RECIPIENT_PREFIX,
   isErasedRecipient,
 } from "@/lib/email/erased-recipient";
+import type { Prisma } from "@prisma/client";
 import type { Db, PrismaLike, Tx } from "@/lib/prisma";
+import { OUTBOX_PARKED } from "@/lib/outbox/status";
 import { erasedRecipientMarker, scrubDeliveryEventsTx } from "./mail-footprint";
 
 export const ERASURE_RECEIVED_EMAIL = "ERASURE_REQUEST_RECEIVED";
@@ -151,38 +153,52 @@ export async function scrubErasedMessageEventsTx(
   return true;
 }
 
-/** A sent completion notice that still holds its address: its id was stored after its reports arrived. */
-const UNSCRUBBED_SENT_NOTICE = {
+/**
+ * A completion notice that still holds its address and will not be sent again: sent, with its
+ * provider id stored after its reports arrived, or settled for good without one.
+ */
+const UNSCRUBBED_SETTLED_NOTICE = {
   emailType: ERASURE_COMPLETED_EMAIL,
-  resendId: { not: null },
   NOT: { recipient: { startsWith: ERASED_RECIPIENT_PREFIX } },
-} as const;
+  OR: [{ resendId: { not: null } }, { status: { in: [...OUTBOX_PARKED] } }],
+} satisfies Prisma.EmailOutboxWhereInput;
 
-/** The erasure sweep's idle probe: a sent completion notice is still to be scrubbed. */
+/** The erasure sweep's idle probe: a settled completion notice is still to be scrubbed. */
 export async function hasUnscrubbedSentNotice(
   db: PrismaLike,
 ): Promise<boolean> {
   const row = await db.emailOutbox.findFirst({
-    where: UNSCRUBBED_SENT_NOTICE,
+    where: UNSCRUBBED_SETTLED_NOTICE,
     select: { id: true },
   });
   return row !== null;
 }
 
-/** Each pass of the erasure sweep: scrubs sent completion notices whose reports came before their id. */
+/**
+ * Each pass of the erasure sweep: scrubs settled completion notices that still hold an address,
+ * with every report on a sent one.
+ */
 export async function scrubSentCompletionNotices(
   db: Db,
   limit: number,
 ): Promise<number> {
   const rows = await db.emailOutbox.findMany({
-    where: UNSCRUBBED_SENT_NOTICE,
-    select: { resendId: true },
+    where: UNSCRUBBED_SETTLED_NOTICE,
+    select: { id: true, resendId: true, recipient: true },
     orderBy: { createdAt: "asc" },
     take: limit,
   });
-  for (const { resendId } of rows) {
-    if (!resendId) continue;
-    await db.$transaction((tx) => scrubErasedMessageEventsTx(tx, resendId));
+  for (const { id, resendId, recipient } of rows) {
+    await db.$transaction(async (tx) => {
+      if (resendId) {
+        await scrubErasedMessageEventsTx(tx, resendId);
+        return;
+      }
+      await tx.emailOutbox.updateMany({
+        where: { id, resendId: null, status: { in: [...OUTBOX_PARKED] } },
+        data: redactedNotice(recipient),
+      });
+    });
   }
   return rows.length;
 }

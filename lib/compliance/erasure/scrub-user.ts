@@ -64,8 +64,9 @@
  *
  * Idempotency
  * -----------
- * If `User.erasedAt IS NOT NULL`, the function returns the existing
- * `pseudonymousId` without writing. Safe to call multiple times.
+ * If `User.erasedAt IS NOT NULL`, the function rewrites only what the
+ * review scrub owns (idempotent), retries the vendor legs and returns the
+ * existing `pseudonymousId`. Safe to call multiple times.
  *
  * Webhook fan-out
  * ---------------
@@ -118,7 +119,11 @@ import {
   purgeErasedCreatorFiles,
   scrubDigitalProductsTx,
 } from "@/lib/digital-products/erasure";
-import { anonymiseOwnReviewsTx, scrubPresenceTx } from "./kept-records";
+import {
+  anonymiseOwnReviewsTx,
+  productsShowingTheirWords,
+  scrubPresenceTx,
+} from "./kept-records";
 import { scrubMailFootprintTx } from "./mail-footprint";
 import { noteNoticeAddressTx } from "./notices";
 import {
@@ -136,7 +141,7 @@ import {
   openSelfServiceRequestTx,
 } from "./request-completion";
 import { LATE_WRITE_WINDOW_MS, storedFilesConfirmableAt } from "./storage-hold";
-import { issuedDeletionOutcome } from "./stream-deletion";
+import { runStreamDeletionStep } from "./stream-deletion";
 import { retireReferralCodeTx, scrubTaxIdentityTx } from "./tax-and-referral";
 import { recordVendorStep, type VendorStepOutcome } from "./vendor-step";
 import {
@@ -532,11 +537,6 @@ export async function offboardNotificationVendor(
   const { deleteSubscriber } = await import("@/lib/novu/subscriber");
   if (await deleteSubscriber(userId)) return [];
   return ["novu: subscriber deletion not confirmed — re-run required"];
-}
-
-export const STREAM_PRINCIPAL_PLAN_ID_PREFIX = "principal:";
-export function principalStreamPlanId(userId: string): string {
-  return `${STREAM_PRINCIPAL_PLAN_ID_PREFIX}${userId}`;
 }
 
 /** Revokes, freezes and asks Stream to delete the user; returns the delete task Stream runs, null when none. */
@@ -938,29 +938,8 @@ async function retryErasedUserVendorCleanup(
       outcomeOf(vendorFailures),
       now,
     );
-    let streamOutcome: VendorStepOutcome;
-    try {
-      const taskId = await eraseStreamPrincipalFootprint(userId);
-      streamOutcome = issuedDeletionOutcome(
-        taskId,
-        await streamStepPayload(prisma, activeRequest.id, userId),
-        now,
-      );
-    } catch (error_) {
-      streamOutcome = outcomeOf([
-        error_ instanceof Error ? error_.message : String(error_),
-      ]);
-      vendorFailures.push(
-        "stream: principal deletion not confirmed — re-run required",
-      );
-    }
-    await settleVendorErasureOutbox(
-      prisma,
-      activeRequest.id,
-      "STREAM",
-      userId,
-      streamOutcome,
-      now,
+    vendorFailures.push(
+      ...(await settleStreamDeletion(prisma, userId, activeRequest.id, now)),
     );
   }
   const filesStartedAt = new Date();
@@ -1079,75 +1058,42 @@ async function settleErasureRevocation(
     );
 }
 
-/** The STREAM step's stored payload, so a repeated delete never settles it over an unconfirmed task. */
-async function streamStepPayload(
-  prisma: Db,
-  erasureRequestId: string,
-  userId: string,
-): Promise<unknown> {
-  if (!prisma.vendorErasureOutbox?.findUnique) return null;
-  const step = await prisma.vendorErasureOutbox.findUnique({
-    where: {
-      erasureRequestId_vendor_vendorRef: {
-        erasureRequestId,
-        vendor: "STREAM",
-        vendorRef: userId,
-      },
-    },
-    select: { payload: true },
-  });
-  return step?.payload ?? null;
-}
-
-async function settlePrincipalStreamErasure(
+/** One attempt at the request's STREAM step, recorded on it; the failure line when it failed. */
+async function settleStreamDeletion(
   prisma: Db,
   userId: string,
   erasureRequestId: string | null,
-  _principalOutboxQueued: boolean,
   now: Date,
 ): Promise<string[]> {
-  if (!erasureRequestId) return [];
-
-  const principalPlanId = principalStreamPlanId(userId);
-  let principalError: string | null = null;
-  let taskId: string | null = null;
+  if (!erasureRequestId || !prisma.vendorErasureOutbox?.findUnique) return [];
+  let outcome: VendorStepOutcome;
   try {
-    taskId = await eraseStreamPrincipalFootprint(userId);
+    outcome = await runStreamDeletionStep(
+      prisma,
+      { erasureRequestId, userId },
+      now,
+      eraseStreamPrincipalFootprint,
+    );
   } catch (error_) {
-    principalError = error_ instanceof Error ? error_.message : String(error_);
-  }
-  if (principalError) {
-    reportSentryError(new Error(`${principalError} on erasure`), {
+    const cause = error_ instanceof Error ? error_.message : String(error_);
+    reportSentryError(new Error(`${cause} on erasure`), {
       subsystem: "compliance",
       op: "scrubUser.eraseStreamPrincipalFootprint",
       extra: { userId },
     });
+    outcome = outcomeOf([cause]);
   }
-  await settleErasureRevocation(
-    prisma,
-    { erasureRequestId, planType: "WEBINAR", planId: principalPlanId },
-    principalError,
-    now,
-  );
-  // The revocation is done once Stream accepts the delete; the STREAM step waits for its task.
   await settleVendorErasureOutbox(
     prisma,
     erasureRequestId,
     "STREAM",
     userId,
-    principalError === null
-      ? issuedDeletionOutcome(
-          taskId,
-          await streamStepPayload(prisma, erasureRequestId, userId),
-          now,
-        )
-      : outcomeOf([principalError]),
+    outcome,
     now,
   );
-  if (principalError) {
-    return ["stream: principal deletion not confirmed — re-run required"];
-  }
-  return [];
+  return outcome.kind === "failed"
+    ? ["stream: principal deletion not confirmed — re-run required"]
+    : [];
 }
 
 export interface SoleOwnerOrganization {
@@ -1350,11 +1296,17 @@ export async function scrubUser(
     if (selfService) {
       await stageAccountRemoval(prisma, userId, existing.pseudonymousId);
     }
+    // Idempotent: an erasure that ran before these rules left review text, replies and reasons.
+    await prisma.$transaction((tx) => anonymiseOwnReviewsTx(tx, userId));
     const vendorFailures = await retryErasedUserVendorCleanup(prisma, userId, {
       image: existing.image,
       profileDisplayImage: existing.profileDisplayImage,
       pseudonymousId: existing.pseudonymousId,
     });
+    purgePublicFootprint(await readPublicFootprint(prisma, userId));
+    for (const product of await productsShowingTheirWords(prisma, userId)) {
+      purgeDigitalProductSurfaces(product);
+    }
     return {
       scrubbed: false,
       pseudonymousId: existing.pseudonymousId,
@@ -1402,7 +1354,6 @@ export async function scrubUser(
   let abortedUploads: Awaited<ReturnType<typeof abortUserUploadsTx>> = [];
   let profileFiles: ErasedProfileFiles | undefined;
   let erasureRequestId: string | null = null;
-  let principalOutboxQueued = false;
   let endedSessions: EndedSessions[] = [];
   await prisma.$transaction(async (tx) => {
     await tx.user.update({
@@ -1585,22 +1536,14 @@ export async function scrubUser(
 
     if (erasureRequestId && ownsRevocationOutbox) {
       await tx.streamRevocationOutbox.createMany({
-        data: [
-          ...collaborationsRemoved.map(({ planType, planId }) => ({
-            erasureRequestId: erasureRequestId as string,
-            planType: (planType === "webinar" ? "WEBINAR" : "CLASS") as
-              "WEBINAR" | "CLASS",
-            planId,
-          })),
-          {
-            erasureRequestId: erasureRequestId as string,
-            planType: "WEBINAR" as const,
-            planId: principalStreamPlanId(userId),
-          },
-        ],
+        data: collaborationsRemoved.map(({ planType, planId }) => ({
+          erasureRequestId: erasureRequestId as string,
+          planType: (planType === "webinar" ? "WEBINAR" : "CLASS") as
+            "WEBINAR" | "CLASS",
+          planId,
+        })),
         skipDuplicates: true,
       });
-      principalOutboxQueued = true;
     }
 
     if (erasureRequestId && tx.vendorErasureOutbox?.createMany) {
@@ -1773,11 +1716,10 @@ export async function scrubUser(
     await sendOwedCohostEmails(owedCohostEmails, "scrubUser");
   }
 
-  const principalFailures = await settlePrincipalStreamErasure(
+  const principalFailures = await settleStreamDeletion(
     prisma,
     userId,
     erasureRequestId,
-    principalOutboxQueued,
     now,
   );
   const recordingFailures = await cleanupUserRecordingsOnErasure(

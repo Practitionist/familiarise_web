@@ -21,6 +21,10 @@ jest.mock("../../lib/digital-products/erasure", () => ({
   scrubDigitalProductsTx: jest.fn(async () => []),
   purgeErasedCreatorFiles: jest.fn(async () => []),
 }));
+// The kept-records legs have their own database suite.
+jest.mock("../../lib/compliance/erasure/kept-records", () =>
+  jest.requireActual("../fixtures/kept-records-stub"),
+);
 jest.mock("../../lib/compliance/erasure/own-words", () => ({
   clearBookingWords: jest.fn(async () => []),
 }));

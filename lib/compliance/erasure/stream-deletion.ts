@@ -1,28 +1,35 @@
 import { z } from "zod";
+import type { Db } from "@/lib/prisma";
 import type { VendorStepOutcome } from "./vendor-step";
 
 /** How long Stream's delete task runs before it is asked again. */
 export const STREAM_TASK_POLL_MS = 5 * 60_000;
 
 /**
- * What a STREAM step keeps: the delete task it waits on, or the task that failed. A "not found"
- * on a repeated delete proves nothing about an earlier task, so only a completed task settles it.
+ * What a STREAM step keeps: the delete task it waits on, the task that failed, or that a delete
+ * was issued whose task it never recorded. A "not found" on a repeated delete proves nothing about
+ * an earlier delete, so once one was issued only a completed task settles the step.
  */
 const streamTaskPayload = z.object({
   streamTaskId: z.string().min(1).optional(),
   failedStreamTaskId: z.string().min(1).optional(),
+  streamDeleteIssuedAt: z.string().min(1).optional(),
 });
 
-/** The delete task a STREAM step waits on, and the one that failed, when it has them. */
-export function streamTaskOf(payload: unknown): {
+/** What the STREAM step knows of its earlier deletes. */
+export interface StreamDeletes {
   waiting: string | null;
   failed: string | null;
-} {
+  issued: boolean;
+}
+
+export function streamTaskOf(payload: unknown): StreamDeletes {
   const parsed = streamTaskPayload.safeParse(payload);
-  if (!parsed.success) return { waiting: null, failed: null };
+  if (!parsed.success) return { waiting: null, failed: null, issued: false };
   return {
     waiting: parsed.data.streamTaskId ?? null,
     failed: parsed.data.failedStreamTaskId ?? null,
+    issued: Boolean(parsed.data.streamDeleteIssuedAt),
   };
 }
 
@@ -40,21 +47,23 @@ function waitingFor(
 }
 
 /**
- * The outcome of a delete just issued. A new task is waited on. No task means Stream held nothing
- * to delete, which settles the step only when no earlier task is unconfirmed.
+ * The outcome of a delete just issued. A new task is waited on. No task means Stream held no such
+ * user, which settles the step only for its first delete.
  */
 export function issuedDeletionOutcome(
   taskId: string | null,
-  prior: unknown,
+  prior: StreamDeletes,
   now: Date,
 ): VendorStepOutcome {
   if (taskId) return waitingFor(taskId, "accepted", now);
-  const { waiting, failed } = streamTaskOf(prior);
-  if (waiting) return waitingFor(waiting, "not yet confirmed", now);
-  if (failed) {
+  if (prior.waiting) return waitingFor(prior.waiting, "not yet confirmed", now);
+  if (prior.failed || prior.issued) {
+    const earlier = prior.failed
+      ? `delete task ${prior.failed} failed`
+      : "earlier delete's task was never recorded";
     return {
       kind: "failed",
-      error: `Stream's delete task ${failed} failed and a repeated delete found no user; confirm at Stream that the user and messages are gone`,
+      error: `Stream's ${earlier} and a repeated delete found no user; confirm at Stream that the user and messages are gone`,
     };
   }
   return { kind: "sent" };
@@ -89,14 +98,36 @@ export async function polledDeletionOutcome(
   };
 }
 
-/** One attempt at the STREAM step: polls the task it waits on, else issues the delete. */
-export async function streamDeletionStep(
-  userId: string,
-  payload: unknown,
+/**
+ * One attempt at the STREAM step, the only issuer of Stream's delete for the person: polls the
+ * task the step waits on, else marks the step and issues the delete. Throws what `erase` throws.
+ */
+export async function runStreamDeletionStep(
+  db: Pick<Db, "vendorErasureOutbox">,
+  step: { erasureRequestId: string; userId: string },
   now: Date,
   erase: (userId: string) => Promise<string | null>,
 ): Promise<VendorStepOutcome> {
-  const { waiting } = streamTaskOf(payload);
-  if (waiting) return polledDeletionOutcome(waiting, now);
-  return issuedDeletionOutcome(await erase(userId), payload, now);
+  const key = {
+    erasureRequestId: step.erasureRequestId,
+    vendor: "STREAM" as const,
+    vendorRef: step.userId,
+  };
+  const stored = await db.vendorErasureOutbox.findUnique({
+    where: { erasureRequestId_vendor_vendorRef: key },
+    select: { payload: true },
+  });
+  const prior = streamTaskOf(stored?.payload);
+  if (prior.waiting) return polledDeletionOutcome(prior.waiting, now);
+  // Written before the call: a task whose id is then lost is never taken for "no such user".
+  await db.vendorErasureOutbox.updateMany({
+    where: { ...key, status: { not: "SENT" } },
+    data: {
+      payload: {
+        ...(prior.failed ? { failedStreamTaskId: prior.failed } : {}),
+        streamDeleteIssuedAt: now.toISOString(),
+      },
+    },
+  });
+  return issuedDeletionOutcome(await erase(step.userId), prior, now);
 }

@@ -46,7 +46,7 @@ import {
 import { nextRetryAt } from "@/lib/retry/backoff";
 import { OUTBOX_DRAINABLE } from "@/lib/outbox/status";
 import { removeErasedAccount } from "@/lib/compliance/erasure/account-removal";
-import { streamDeletionStep } from "@/lib/compliance/erasure/stream-deletion";
+import { runStreamDeletionStep } from "@/lib/compliance/erasure/stream-deletion";
 import {
   hasUnscrubbedSentNotice,
   scrubSentCompletionNotices,
@@ -493,8 +493,6 @@ async function executeErasureRevocationRow(
     userId: string;
   },
   deps: {
-    principalPrefix: string;
-    eraseStreamPrincipalFootprint: (userId: string) => Promise<unknown>;
     driveCollaboratorRevocation: (
       ref: PlanRef,
       userId: string,
@@ -502,14 +500,6 @@ async function executeErasureRevocationRow(
     ) => Promise<string | null>;
   },
 ): Promise<string | null> {
-  if (row.planId.startsWith(deps.principalPrefix)) {
-    try {
-      await deps.eraseStreamPrincipalFootprint(row.userId);
-      return null;
-    } catch (error_) {
-      return errMsg(error_);
-    }
-  }
   if (!row.planType) return "Erasure retry has no plan type";
   const planType = row.planType === "WEBINAR" ? "webinar" : "class";
   try {
@@ -739,15 +729,11 @@ async function drainErasureRevocations(
   });
   if (rows.length === 0) return;
 
-  const { STREAM_PRINCIPAL_PLAN_ID_PREFIX, eraseStreamPrincipalFootprint } =
-    await import("@/lib/compliance/erasure/scrub-user");
   const { driveCollaboratorRevocation } =
     await import("@/lib/stream/collaborator-access");
   const { redriveAccessRevocation } =
     await import("@/lib/stream/access-revocation");
   const deps = {
-    principalPrefix: STREAM_PRINCIPAL_PLAN_ID_PREFIX,
-    eraseStreamPrincipalFootprint,
     driveCollaboratorRevocation,
     redriveAccessRevocation,
   };
@@ -851,9 +837,9 @@ async function drainVendorErasureRetries(
         });
       }
       if (row.vendor === "STREAM") {
-        outcome = await streamDeletionStep(
-          targetUserId,
-          row.payload,
+        outcome = await runStreamDeletionStep(
+          prisma,
+          { erasureRequestId: row.erasureRequestId, userId: targetUserId },
           now,
           eraseStreamPrincipalFootprint,
         );

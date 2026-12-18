@@ -59,7 +59,6 @@ import "../fixtures/erasure-side-legs-free";
 import "../fixtures/erasure-outbound-free";
 import {
   eraseStreamPrincipalFootprint,
-  principalStreamPlanId,
   scrubUser,
 } from "@/lib/compliance/erasure/scrub-user";
 import { supportScrubModels } from "../fixtures/support-erasure-models";
@@ -102,8 +101,27 @@ const db = {
   orgMembership: { findMany: jest.fn(async () => []) },
   payoutAccount: { findMany: jest.fn(async () => []) },
   streamRevocationOutbox: { updateMany: jest.fn(async () => ({ count: 1 })) },
+  // The request's STREAM step: not staged yet, so its first attempt creates it.
+  vendorErasureOutbox: {
+    findUnique: jest.fn(async () => null),
+    updateMany: jest.fn(async () => ({ count: 0 })),
+    createMany: jest.fn(async () => ({ count: 1 })),
+  },
   $transaction: jest.fn(async (fn: (t: unknown) => Promise<unknown>) => fn(tx)),
 };
+
+/** The STREAM step's first recorded attempt. */
+const streamStep = (data: Record<string, unknown>) => ({
+  data: [
+    {
+      erasureRequestId: "er-principal-1",
+      vendor: "STREAM",
+      vendorRef: "u-erased-1",
+      ...data,
+    },
+  ],
+  skipDuplicates: true,
+});
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -113,18 +131,13 @@ beforeEach(() => {
 });
 
 describe("DPDP erasure Stream principal leg", () => {
-  it("hard-deletes the Stream user and messages and settles the principal outbox row SENT", async () => {
+  it("hard-deletes the Stream user and messages from the STREAM step alone, which Stream holding no task settles", async () => {
     const result = await scrubUser(db as never, "u-erased-1");
 
     expect(result.scrubbed).toBe(true);
+    // No revocation row for the person themselves: the STREAM step owns their Stream account.
     expect(tx.streamRevocationOutbox.createMany).toHaveBeenCalledWith({
-      data: [
-        {
-          erasureRequestId: "er-principal-1",
-          planType: "WEBINAR",
-          planId: principalStreamPlanId("u-erased-1"),
-        },
-      ],
+      data: [],
       skipDuplicates: true,
     });
     expect(mockRevokeUserToken).toHaveBeenCalledWith(
@@ -135,39 +148,30 @@ describe("DPDP erasure Stream principal leg", () => {
       user: "hard",
       messages: "hard",
     });
-    expect(db.streamRevocationOutbox.updateMany).toHaveBeenCalledWith({
-      where: {
-        erasureRequestId: "er-principal-1",
-        planType: "WEBINAR",
-        planId: "principal:u-erased-1",
-      },
-      data: {
+    expect(db.vendorErasureOutbox.createMany).toHaveBeenCalledWith(
+      streamStep({
         status: "SENT",
         attempts: 1,
+        nextRetryAt: null,
+        lastError: null,
         completedAt: expect.any(Date),
-      },
-    });
+      }),
+    );
   });
 
-  it("schedules a retry backoff slot when Stream hard-delete fails during scrubUser", async () => {
+  it("schedules a retry backoff slot on the STREAM step when Stream's delete fails during scrubUser", async () => {
     mockDeleteUsers.mockRejectedValueOnce(new Error("Stream 429 rate limit"));
 
     await scrubUser(db as never, "u-erased-1");
 
-    expect(db.streamRevocationOutbox.updateMany).toHaveBeenCalledWith({
-      where: {
-        erasureRequestId: "er-principal-1",
-        planType: "WEBINAR",
-        planId: "principal:u-erased-1",
-        status: { not: "SENT" },
-      },
-      data: {
+    expect(db.vendorErasureOutbox.createMany).toHaveBeenCalledWith(
+      streamStep({
         status: "RETRY",
         attempts: 1,
         lastError: "Stream 429 rate limit",
         nextRetryAt: expect.any(Date),
-      },
-    });
+      }),
+    );
   });
 
   it("treats Stream code 16 (already deleted) as idempotent success in eraseStreamPrincipalFootprint", async () => {

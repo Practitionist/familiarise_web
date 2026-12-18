@@ -23,10 +23,9 @@ jest.mock("../../lib/compliance/erasure/tax-and-referral", () => ({
   scrubTaxIdentityTx: jest.fn(),
   retireReferralCodeTx: jest.fn(),
 }));
-jest.mock("../../lib/compliance/erasure/kept-records", () => ({
-  scrubPresenceTx: jest.fn(async () => 0),
-  anonymiseOwnReviewsTx: jest.fn(),
-}));
+jest.mock("../../lib/compliance/erasure/kept-records", () =>
+  jest.requireActual("../fixtures/kept-records-stub"),
+);
 jest.mock("../../lib/compliance/erasure/notices", () => ({
   ...jest.requireActual("../../lib/compliance/erasure/notices"),
   noteNoticeAddressTx: jest.fn(),
