@@ -224,6 +224,38 @@ it("blocks a staff review larger than what is left of the rolling limit, and nam
   client.clear();
 });
 
+it("asks for REFUND on a cash refund of ₹10,000 or more, says it cannot be undone, and sends the word", async () => {
+  preview = { ...preview, refundablePaise: 1_500_000, amountPaise: 1_500_000 };
+  const client = renderPanel({
+    ...base,
+    recommendations: [{ ...recommendation, amountPaise: 1_500_000 }],
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
+  const dialog = await screen.findByRole("alertdialog", {
+    name: "Review refund",
+  });
+  expect(within(dialog).getByRole("note")).toHaveTextContent(
+    "A refund cannot be undone.",
+  );
+  fireEvent.change(screen.getByLabelText("Refund review reason"), {
+    target: { value: "Session not delivered" },
+  });
+  const confirm = screen.getByRole("button", { name: "Confirm refund review" });
+  expect(confirm).toBeDisabled();
+  fireEvent.change(within(dialog).getByLabelText(/to confirm/), {
+    target: { value: "REFUND" },
+  });
+  expect(confirm).toBeEnabled();
+  fireEvent.click(confirm);
+  await waitFor(() => expect(mockPost).toHaveBeenCalled());
+  expect(sentBody()).toMatchObject({
+    action: "REVIEW_REFUND",
+    approve: true,
+    confirm: "REFUND",
+  });
+  client.clear();
+});
+
 it("shows an admin reviewer no room-left line, since no limit binds them", async () => {
   preview.roomLeftPaise = null;
   const client = renderPanel(base, "pay_1");

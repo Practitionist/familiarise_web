@@ -1,5 +1,6 @@
 "use client";
 
+import { TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
 import { Loader2 } from "lucide-react";
 
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
@@ -135,7 +136,8 @@ export default function MaintenanceControls() {
                   description={OFFLINE_EFFECT}
                   confirmLabel="Go offline"
                   tone="destructive"
-                  requireTyped="OFFLINE"
+                  requireTyped={TYPED_CONFIRM_WORDS.offline}
+                  warning={OFFLINE_EFFECT}
                   onConfirm={() => maintenance.update("OFFLINE")}
                 />
               )}
@@ -196,7 +198,8 @@ export default function MaintenanceControls() {
                 description={OFFLINE_EFFECT}
                 confirmLabel="Go offline"
                 tone="destructive"
-                requireTyped="OFFLINE"
+                requireTyped={TYPED_CONFIRM_WORDS.offline}
+                warning={OFFLINE_EFFECT}
                 onConfirm={() => maintenance.start("OFFLINE")}
               />
             </div>

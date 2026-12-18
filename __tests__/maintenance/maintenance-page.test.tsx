@@ -274,6 +274,37 @@ describe("the reason before a change", () => {
     );
   });
 
+  it("takes the site offline only after OFFLINE is typed, with a warning, and sends the word", async () => {
+    renderPage(live);
+    fireEvent.change(await screen.findByLabelText(/^Reason/), {
+      target: { value: "Database migration" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Start offline mode" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("note")).toHaveTextContent(
+      /until you end maintenance/,
+    );
+    const go = within(dialog).getByRole("button", { name: "Go offline" });
+    expect(go).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText(/to confirm/), {
+      target: { value: "OFFLINE" },
+    });
+    fireEvent.click(go);
+    await waitFor(() =>
+      expect(sent()).toEqual([
+        {
+          url: "/api/admin/maintenance",
+          method: "POST",
+          body: {
+            phase: "OFFLINE",
+            reason: "Database migration",
+            confirm: "OFFLINE",
+          },
+        },
+      ]),
+    );
+  });
+
   it("keeps End off until the reason is there, then sends it", async () => {
     const status = offline();
     status.state.reason = "";
