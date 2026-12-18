@@ -1204,11 +1204,11 @@ Notifications are sent via Novu workflows. All workflow IDs are defined in `lib/
 
 ### Subscription Notifications
 
-| Lifecycle Event         | Novu Workflow ID         | Recipients             | Trigger Point                                                               | Source                                                                                              |
-| ----------------------- | ------------------------ | ---------------------- | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Subscription started    | `subscription-started`   | Consultee              | Slot allocation completed                                                   | `lib/booking/allocation`                                                                            |
-| Subscription cancelled  | `subscription-cancelled` | Consultee + Consultant | Cancellation API                                                            | Cancellation routes                                                                                 |
-| Subscription cycle done | `subscription-renewed`   | Consultee              | The last live occurrence of a cycle completes with entitlement left (#1766) | `lib/booking/subscription-cycle.ts` from the Stream completion handlers and the auto-complete sweep |
+| Lifecycle Event         | Novu Workflow ID         | Recipients             | Trigger Point                                                              | Source                                                                                   |
+| ----------------------- | ------------------------ | ---------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Subscription started    | `subscription-started`   | Consultee              | Slot allocation completed                                                  | `lib/booking/allocation`                                                                 |
+| Subscription cancelled  | `subscription-cancelled` | Consultee + Consultant | Cancellation API                                                           | Cancellation routes                                                                      |
+| Subscription cycle done | `subscription-renewed`   | Consultee              | The outcome sweep's verdict leaves nothing scheduled with entitlement left | `lib/booking/subscription-cycle.ts` from the outcome sweep's verdict, in its transaction |
 
 ### Financial Notifications
 

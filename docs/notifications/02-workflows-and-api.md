@@ -205,7 +205,7 @@ A completed trial is announced by `stageTrialCompletedNotices` (`lib/booking/tri
 | `subscription-cancelled` | `notifySubscriptionCancelled(userIds[], payload)`               | Both parties | `SubscriptionPayload` |
 | `subscription-renewed`   | `notifySubscriptionRenewed(userId, payload, dedupeKey?, opts?)` | Consultee    | `SubscriptionPayload` |
 
-**SubscriptionPayload**: `subscriptionId?`, `planTitle`, `consultantName`, `consulteeName?`, `dashboardUrl`, and `cycleOrdinal?`, `remainingSessions?`, `nextBatch?`. The `subscription-renewed` event reads "Cycle N of <plan> is done — <consultant> will schedule your next M sessions (R left)"; it is staged inside the completing transaction by `settleSubscriptionCycle` with the dedupe key `sub:<subscriptionId>:cycle:<n>` and attempted after commit, so a second completion pass over the same state adds no row. `npm run novu:sync` must run after the step body ships.
+**SubscriptionPayload**: `subscriptionId?`, `planTitle`, `consultantName`, `consulteeName?`, `dashboardUrl`, and `cycleOrdinal?`, `remainingSessions?`, `nextBatch?`. The `subscription-renewed` event reads "Cycle N of <plan> is done — <consultant> will schedule your next M sessions (R left)"; it is staged by `settleSubscriptionCycle` in the transaction of the outcome sweep's verdict that closes the cycle, with the dedupe key `sub:<subscriptionId>:cycle:<n>`, together with the subscriber's required `SUBSCRIPTION_RENEWED` email, and both are attempted after commit. The email has no key of its own: it is once-only by the verdict's compare-and-set from `SCHEDULED`, and a second pass over the same state adds no bell row. `npm run novu:sync` must run after the step body ships.
 
 ---
 

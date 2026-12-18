@@ -51,8 +51,10 @@ retries, so a path that breaks the order times out; it never hangs.
 1. The cron lease (sweeps only).
 2. `event-checkout:` — seat checkout's commit, offering delete, whole-event
    cancel, webinar re-time and class make-up.
-3. `appointment-lock:` — every lifecycle door, seat leave, and the allocator on
-   an appointment that already exists.
+3. `appointment-lock:` — every lifecycle door, seat leave, the allocator on
+   an appointment that already exists, and the outcome sweep's write of a void
+   or of any verdict on a plan session (`decideSlotOutcome`), which settles the
+   plan's tranches the cancel, ban and ops doors also stamp.
 4. `consultation-approval:` / `subscription-approval:`, then
    `approval-payment-mint:` as a leaf under the approval key.
 5. One consultant tier, never two at once: `auto-allocate:` (allocation) or
@@ -154,8 +156,18 @@ design. Order inside a
 transaction: host-time try-locks, then waiting advisory locks (the per-event
 allocation lock, the per-plan tranche lock, the request and trial doors'
 per-expert `lockRequestCapInTx`), then row locks, then
-compare-and-set writes. Writer table, atom rules and limits:
-`docs/booking/12-concurrency-and-locking.md`, "Postgres arbitrates host time".
+compare-and-set writes. A plan session's verdict takes the per-plan tranche
+lock (`lockPlanTranches`) as its first statement, before the session and room
+rows, and settles the cycle after its compare-and-set in the same transaction.
+Two writers take that lock after their session compare-and-set instead: the
+ops outcome door and the incident void. Neither forms a cycle with the
+verdict. The ops door holds the appointment lock the verdict also needs, so
+the two never overlap on one plan. An incident on the session being decided
+takes no tranche lock (that session was not delivered), so the verdict only
+waits for the row and then matches nothing. An incident on another delivered
+session holds a row the verdict never asks for. Writer table, atom rules and
+limits: `docs/booking/12-concurrency-and-locking.md`, "Postgres arbitrates host
+time".
 
 ## 3. Acquisition fails closed
 
