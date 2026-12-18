@@ -8,7 +8,8 @@ Rules for this file:
 
 - **Restore after every case.** H3 ends each case with exactly F-AV3 (Mon–Fri 09:00–17:00 New York); H4 with its S-05 custom rows; H1 with F-AV1. Run R-02 at the end of each case and paste it.
 - Hours have three writers: the availability page, which saves the whole form with `PUT /api/user/consultants/[cid]`; onboarding; and the profile-zone conversion, `POST /api/scheduling/availability/weekly/zone` (HM-09). The other routes under that prefix (`GET /api/scheduling/availability/weekly`, `…/weekly/[id]`, `…/custom/[id]`) only read; HM-07 checks that they refuse a write.
-- The editor validates on every keystroke and marks a bad row red with an inline message. It also **snaps** a typed time forward onto the UTC half-hour (both ends by the same amount) before validating. In IST and New York every :00/:30 is already on the grid; :15/:45 typed values move.
+- The editor on the availability page is the same component the onboarding wizard's availability step mounts, so every editing behaviour here (named inputs, snap, validation, row order, copy) holds there too; only loading and saving differ. Weekly hours are typed in the zone the rows carry and custom dates in the browser's zone, and each schedule type prints its own zone line ("Times are in …" under Weekly Recurring, "Dates and times are in …, this device's time zone." under Custom Schedule).
+- The editor validates on every keystroke and marks a bad row red with an inline message. Rows stay in the order typed until the save. It also **snaps** a typed time forward onto the UTC half-hour (both ends by the same amount) before validating. In IST and New York every :00/:30 is already on the grid; :15/:45 typed values move.
 - Check the buyer side after each saved change: as B1 open `/explore/experts/[cid]` → Book Now on the affected day.
 
 ## HM-01 — An overnight weekly window (Fri 22:00 → Sat 02:00)
@@ -32,6 +33,8 @@ Rules for this file:
 - Buyer: H3's Friday 22:00 EST = Sat 08:30 IST. B1 sees starts from Sat 08:30 to Sat 11:30 IST (four 60-min starts: 22:00, 22:30 … 01:00 EST). Write the full list B1 sees.
 
 **Cross-check:** open any H3 grid that shows that week (manage timings of an H3 booking if one exists, or skip). The tail after midnight must be bookable on Saturday's column.
+
+**Copy:** before restoring, press "Copy these hours to other days" under Friday. Expect a panel "Copy Friday's hours to" listing the six other days as checkboxes; Monday to Thursday each read "Replaces the 1 slot on <day>". Cancel closes the panel with nothing copied. Open it again, tick Thursday and press "Copy hours": Thursday now shows 09:00–17:00 and 22:00–02:00 in place of its own row, and a line reads "Copied Friday's hours to Thursday." The summary still reads "Ready to proceed" (Thursday's tail ends at 02:00 on Friday, before Friday's 09:00 row). Reload without saving, then restore.
 
 **Probe further:** type 22:00 to 00:00 (ends exactly at midnight). Is it shown as overnight or as same-day? R-02 `localEndMinutes = 0` and `localEndDay = 'SATURDAY'` is the salvaged old-005 boundary case ("slot ending at endTimeUtc = 0"); report what's stored. Restore F-AV3.
 
@@ -126,7 +129,9 @@ Rules for this file:
 - Step 3: yesterday's row is refused: 400 `PAST` "Window N has already ended" (or the calendar won't let you pick a past date; record which). Nothing saved from this save if it was refused as a whole; say so.
 - Step 4: one custom row 04:30Z–08:30Z on D+6 (adjacent custom rows fold into one; the save recreates the rows, so their ids are new).
 
-**Probe further:** the month calendar header is Su–Sa while weekly rows read Mon–Sun. Note any confusion. Is there a way to copy a day's hours to other dates? (MISSED-OPPORTUNITY if 40 dates need 40 manual entries.) Restore S-05 rows.
+- Zone line: under Custom Schedule the editor reads "Dates and times are in <browser zone>, this device's time zone." If the browser is not in Asia/Kathmandu, an alert adds "Your account's time zone is Asia/Kathmandu. Custom dates are shown and typed in <browser zone>, so a date here can fall on a different day in Asia/Kathmandu.", and H4's 10:15 NPT rows show at the browser's clock time, on the browser's calendar day. Quote both lines and the times shown.
+
+**Probe further:** the month calendar header is Su–Sa while weekly rows read Mon–Sun. Note any confusion. "Copy these hours to other days" exists on weekly days only; is there a way to copy a date's hours to other dates? (MISSED-OPPORTUNITY if 40 dates need 40 manual entries.) Restore S-05 rows.
 
 ## HM-07 — The row routes only read: a write verb is refused and nothing changes
 

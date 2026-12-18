@@ -119,7 +119,7 @@ Conventions for the whole suite (from the old `wave0-shared-setup.md`, still val
 
 **Expect:**
 
-- UI: no "Weekly hours kept in …" alert once the rows are in New York. If the browser runs in IST, a second alert says "You're viewing in Asia/Calcutta (or Asia/Kolkata); your schedule is in America/New_York." That's correct.
+- UI: no "Weekly hours kept in …" alert once the rows are in New York. If the browser runs in IST, the zone line ends "This is your account's time zone." and a second alert says "You're viewing in Asia/Calcutta (or Asia/Kolkata); your schedule is in America/New_York." That's correct.
 - API: `POST /api/scheduling/availability/weekly/zone` → 200 with `data.converted` (only if step 3 ran); `PUT /api/user/consultants/[cid]` → 200.
 - DB (R-02): 5 rows, `timezone = 'America/New_York'`, `localStartMinutes = 540`, `localEndMinutes = 1020`. The UTC columns reflect the save probe date's offset (the editor's 1970-01-01 probe, so EST −300): `startTimeUtc = 840` (14:00Z). Readers ignore the UTC columns; record them anyway. `User.timezone = 'America/New_York'`.
 

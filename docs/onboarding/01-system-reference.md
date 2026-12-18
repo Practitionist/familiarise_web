@@ -161,7 +161,7 @@ onboarded LEARNER or invited operator never loops back into the wizard.
 | ---- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0    | `PersonalInfoAndRoleForm`                | Name, email, phone, DOB (18+), role=CONSULTANT, gender, city, country, bio, linkedinUrl                                                                                                                                                                                                              |
 | 1    | `ConsultantProfessionalStep`             | **Tab "Expertise":** field of expertise (`domain`), specialties (`subDomains`), skills (`tags`), description, headline, experience. **Tab "Experience & credentials (optional)":** work experiences, education, certifications, achievements, with a "Skip for now" exit. Field-level autosave (2 s) |
-| 2    | `ConsultantPreferredScheduleForm`        | The one place the schedule type is chosen (Weekly / Custom), then weekly windows (day + UTC minutes) or custom windows (datetime range)                                                                                                                                                              |
+| 2    | `ConsultantAvailabilityStep`             | The one place the schedule type is chosen (Weekly / Custom), then weekly windows (day + UTC minutes) or custom windows (datetime range)                                                                                                                                                              |
 | 3    | `ConsultantAgreementAndVerificationStep` | LinkedIn URL (optional), verification documents (optional, up to `MAX_VERIFICATION_DOCUMENTS` = 5), notes, terms + privacy, optional marketing. Field-level autosave (2 s)                                                                                                                           |
 | 4    | `ConsultantReviewForm`                   | Read-only review of all data → Submit                                                                                                                                                                                                                                                                |
 
@@ -325,22 +325,24 @@ Two-tab layout:
 - **CertificationsSection**: name, issuingOrganization, issueDate, expiryDate, credentialId, credentialUrl. The certificate file is attached later, from Settings › Experience, once the certification is saved (the wizard's modal says so); see [Certificate files and profile media](#certificate-files-and-profile-media).
 - **AchievementsSection**: title, achievementType (AchievementType enum), description, url
 
-### 3.4 Step 2 Consultant: `ConsultantPreferredScheduleForm`
+### 3.4 Step 2 Consultant: `ConsultantAvailabilityStep`
 
-The Weekly / Custom toggle at the top of this step is the only place the schedule type is chosen (it used to be asked on the Professional step as well, with the later answer silently winning), and only the active type's grid renders — the earlier layout showed both side by side with the inactive one dimmed (#494 §2.2).
+The step mounts the hours editor the Availability page uses (`AvailabilityEditor` with `useAvailabilityEditor`), around the wizard's own persistence; see [the availability contract](03-availability-contract.md#the-hours-editor) for the editor, the zone each arm is typed in and what the wizard keeps. The Weekly / Custom radios at the top are the only place the schedule type is chosen, and only the active type's editor renders; the other shows a one-line note.
 
 **WEEKLY mode:**
 
-- Day-by-day grid (7 days)
-- Time inputs per day (start/end, 15-minute steps)
-- Timezone display and conversion
-- Overlap validation between windows
+- Seven days, each with named start and end inputs (15-minute steps), a named delete button per row and "Add Slot"
+- "Copy these hours to other days" on a day whose hours are valid
+- A zone line: the account's zone when it has one, else the device's
+- Overlap validation between windows, and the half-hour snap notice
 
 **CUSTOM mode:**
 
-- Calendar month view (click to select dates)
+- Calendar month view (click to select dates; a day that is over cannot be added)
 - Time inputs per selected date
-- Date range validation
+- A zone line: the device's zone
+
+Continue is disabled until the active type has at least one window and none is marked wrong. Hours reach the wizard, and so its draft, on Continue.
 
 **Slot schemas:**
 
@@ -1153,7 +1155,7 @@ whole design.
 | `app/form/onboarding/components/PersonalInfoAndRoleForm.tsx`                | Step 0 — all roles                               |
 | `app/form/onboarding/components/ConsultantProfileForm.tsx`                  | Step 1 Tab 1 — expertise & domain                |
 | `app/form/onboarding/components/ConsultantProfessionalStep.tsx`             | Step 1 — two-tab wrapper                         |
-| `app/form/onboarding/components/ConsultantPreferredScheduleForm.tsx`        | Step 2 — schedule                                |
+| `app/form/onboarding/components/ConsultantAvailabilityStep.tsx`             | Step 2 — schedule                                |
 | `app/form/onboarding/components/ConsultantAgreementAndVerificationStep.tsx` | Step 3 — verification (deferrable) + terms       |
 | `app/form/onboarding/components/ConsultantReviewForm.tsx`                   | Step 4 — review                                  |
 | `app/form/onboarding/components/ConsulteeAgreementForm.tsx`                 | Step 1 — terms + submit (final consultee screen) |
