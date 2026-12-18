@@ -1,6 +1,6 @@
 "use client";
 
-import { leadLabel } from "@/lib/booking/lead-time";
+import { isBeyondBookingHorizon, leadLabel } from "@/lib/booking/lead-time";
 import type { GridLead } from "@/lib/scheduling/allocationService";
 import { captureClientException } from "@/lib/observability/client-capture";
 import {
@@ -14,6 +14,8 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
 import { TWENTY_FOUR_HOURS_IN_MS } from "@/utils/scheduling-engine/slotTimeUtils";
 import { isRecurringEventType } from "@/utils/scheduling-engine/types";
 import {
@@ -39,8 +41,16 @@ import {
   RotateCcw,
   CalendarCheck,
   AlertTriangle,
+  ExternalLink,
 } from "lucide-react";
-import { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import {
+  useState,
+  useEffect,
+  useId,
+  useMemo,
+  useCallback,
+  useRef,
+} from "react";
 import {
   CalendarInterval,
   calculateRequiredSlots,
@@ -70,6 +80,8 @@ import {
   sessionTooSoon,
   sessionBeingRescheduled,
   otherSessionOfBooking,
+  outsidePublishedHours,
+  savedPicksDropped,
   selectionDropped,
   slotUnavailable,
   notEnoughConsecutive,
@@ -84,7 +96,11 @@ import {
   SLOT_STATUS_TOKENS,
   type SlotStatusKey,
 } from "@/lib/scheduling/interval-status-tokens";
-import { quotaFooterText } from "@/lib/scheduling/grid-quota";
+import {
+  cellLimitReached,
+  quotaDayKey,
+  quotaFooterText,
+} from "@/lib/scheduling/grid-quota";
 import { MINIMUM_BOOKING_LEAD_TIME_MS } from "@/lib/payments/constants";
 import {
   FOCUS_LEAD_ROWS,
@@ -98,14 +114,22 @@ import {
 import { cn } from "@/utils/tailwind";
 import { buildGridBlocks } from "@/lib/scheduling/grid-blocks";
 import {
+  pickDraftKey,
+  readPickDraft,
+  recheckPickDraft,
+  writePickDraft,
+} from "@/lib/scheduling/pick-draft";
+import {
+  atomIsClosedStart,
   atomIsPlaceable,
   atomIsPlaceableAfterStart,
   buildWeekCells,
   describeAtom,
   expandToSession,
-  openHoursWindow,
+  ownSessionsNeedingAttention,
   fitLabel,
   sessionsThatFit,
+  sessionsThatFitByDay,
   weekDayFits,
   selectionConflicts,
   ownHoldStarts,
@@ -113,8 +137,12 @@ import {
   type AtomContext,
   type JustTakenReason,
   type CellView,
-  type RowWindow,
 } from "@/lib/scheduling/week-grid-model";
+import {
+  gridTracks,
+  hiddenRowStretch,
+  type HiddenPosition,
+} from "@/lib/scheduling/week-grid-rows";
 import {
   formatClockTime,
   formatDateLabel,
@@ -136,12 +164,14 @@ import {
   weekRowModel,
 } from "@/lib/time/grid-zone";
 import { ZoneSwitch } from "@/components/scheduling/ZoneSwitch";
+import { SlotKeyButton } from "@/components/scheduling/SlotKeyButton";
 import {
   SchedulingContextBar,
   type ContextChip,
 } from "@/components/scheduling/SchedulingContextBar";
 import {
   SessionTray,
+  type TrayAttention,
   type TrayMeter,
   type TrayPick,
 } from "@/components/scheduling/SessionTray";
@@ -281,11 +311,11 @@ export function weekStartFor(subject: {
     : 0;
 }
 
-/** What the window banner calls the range, per subject. */
-function windowBannerLabel(
+/** What the context row calls the booking's dates, per subject. */
+function bookingDatesLabel(
   eventType: UnifiedCalendarProps["eventType"],
 ): string {
-  if (eventType === "subscription") return "This cycle";
+  if (eventType === "subscription") return "Plan week";
   if (eventType === "consultation") return "Requested window";
   return "Scheduling period";
 }
@@ -459,7 +489,7 @@ export interface UnifiedCalendarProps {
   contextChips?: readonly ContextChip[];
   /** The host's zone line, shown at the end of the context row when the host owns the zone switch. */
   zoneSlot?: React.ReactNode;
-  /** The status legend: in the session tray while picking, above the grid when read-only. */
+  /** The status legend: behind the "Key" button while picking, above the grid when read-only. */
   legend?: React.ReactNode;
   /** Plan warnings for the session tray. */
   warnings?: string[];
@@ -492,6 +522,16 @@ export interface UnifiedCalendarProps {
   ) => void;
   /** True while the booking's own sessions failed to load; the host blocks its submit. */
   onBlockingIssueChange?: (blocked: boolean) => void;
+  /**
+   * Offers "Place outside my hours". Only for a booking with no co-host, placed
+   * by the expert or staff: the server waives every host's published hours.
+   */
+  outsideHoursAllowed?: boolean;
+  /**
+   * Whether the allocate grid holds picks that are not saved, so the host
+   * guards leaving, and whether those picks are stored for the browser tab.
+   */
+  onUnsavedPicksChange?: (unsaved: boolean, kept: boolean) => void;
 }
 
 /**
@@ -544,6 +584,15 @@ function resolvePastConfirmedSlotCount(
 
 const EMPTY_STARTS: ReadonlySet<number> = new Set();
 
+/** What is known of a pick that is not inside the published hours. */
+type OffHoursPick = "closed" | "unverified";
+const NO_OFF_HOURS_PICKS: ReadonlyMap<number, OffHoursPick> = new Map();
+
+/** A start later than a 1:1 may be placed today. */
+function startsPastBookingHorizon(startMs: number): boolean {
+  return isBeyondBookingHorizon(startMs, Date.now());
+}
+
 function startsOf(slots: readonly { startTime: Date }[]): Set<number> {
   return new Set(slots.map((slot) => slot.startTime.getTime()));
 }
@@ -592,9 +641,24 @@ export function UnifiedCalendar({
   showZoneSwitch = true,
   onPaintedKeysChange,
   onBlockingIssueChange,
+  outsideHoursAllowed = false,
+  onUnsavedPicksChange,
 }: UnifiedCalendarProps) {
   const audience = slotAudienceFor(showConsultantLegend, mode);
   const { toast } = useToast();
+  const outsideHoursId = useId();
+  // Asked for per visit, and only where the surface offers it.
+  const [outsideHoursOn, setOutsideHoursOn] = useState(false);
+  const placingOutside =
+    outsideHoursAllowed && mode === "allocate" && outsideHoursOn;
+  // The picked half-hours not known to be inside the published hours, as the
+  // loaded cells last showed them; a pick in a week not loaded keeps its entry.
+  const [offHoursPicks, setOffHoursPicks] =
+    useState<ReadonlyMap<number, OffHoursPick>>(NO_OFF_HOURS_PICKS);
+  // Restored picks whose week has not been loaded since, so nothing is known yet.
+  const unverifiedPicksRef = useRef<Set<number>>(new Set());
+  // The override goes out only while such a pick is selected.
+  const overrideNeeded = placingOutside && offHoursPicks.size > 0;
   // Client-only (SafeUnifiedCalendar loads it with ssr false), so the device
   // zone can be read once on mount.
   const [deviceZone] = useState(() => gridTimeZone());
@@ -643,6 +707,7 @@ export function UnifiedCalendar({
     error,
     refreshFailed,
     eventSlotsFailed,
+    eventSlotsLoaded,
     availabilityFreshness: freshness,
     refetch,
     refetchEventSlots,
@@ -746,11 +811,21 @@ export function UnifiedCalendar({
     );
   }, [refetchAvailability, refetchEventSlots]);
 
+  // The grid that owns its save keeps the unsaved picks for the browser tab.
+  const draftKey =
+    mode === "allocate" && eventId ? pickDraftKey(eventType, eventId) : null;
+  const discardDraft = useCallback(() => {
+    if (draftKey) writePickDraft(draftKey, { starts: [], outsideHours: false });
+  }, [draftKey]);
+
   const handleConflict = useCallback(() => {
     const close = onAllocationConflictRef.current;
-    if (close) close();
-    else refreshGridData();
-  }, [onAllocationConflictRef, refreshGridData]);
+    if (close) {
+      // The booking can no longer take these picks.
+      discardDraft();
+      close();
+    } else refreshGridData();
+  }, [onAllocationConflictRef, refreshGridData, discardDraft]);
 
   const handleRequestChanged = useCallback(() => {
     refreshGridData();
@@ -793,6 +868,7 @@ export function UnifiedCalendar({
       maxTotalCalls,
       pastConfirmedSlotCount,
       topUp,
+      allowOverride: overrideNeeded || undefined,
       initialAllocation,
       expectedTentativeSlotCount,
       schedulingTimezone: effectiveSchedulingTz ?? undefined,
@@ -815,6 +891,7 @@ export function UnifiedCalendar({
       maxTotalCalls,
       pastConfirmedSlotCount,
       topUp,
+      overrideNeeded,
       initialAllocation,
       expectedTentativeSlotCount,
       effectiveSchedulingTz,
@@ -828,6 +905,7 @@ export function UnifiedCalendar({
 
   const {
     selectedSlots,
+    setSelectedSlots,
     isAllocating,
     isValid,
     validationErrors,
@@ -894,6 +972,16 @@ export function UnifiedCalendar({
 
   const allowedStartMs = allowedStart?.getTime();
   const allowedEndMs = allowedEnd?.getTime();
+  // Closed time may be taken only where the plan's own limits leave room.
+  const closedHasRoom = useCallback(
+    (startMs: number, endMs: number) =>
+      !(quota && cellLimitReached(quota, startMs, endMs)),
+    [quota],
+  );
+  // Only a 1:1 is bound by the booking horizon, and only where it starts.
+  const closedBeyondHorizon =
+    eventType === "consultation" ? startsPastBookingHorizon : undefined;
+  const closedPickable = placingOutside ? closedHasRoom : undefined;
   const baseContext = useMemo<AtomContext>(
     () => ({
       serverCells,
@@ -907,6 +995,8 @@ export function UnifiedCalendar({
       allowedStartMs,
       allowedEndMs,
       leadMs,
+      closedPickable,
+      closedBeyondHorizon,
     }),
     [
       serverCells,
@@ -919,6 +1009,8 @@ export function UnifiedCalendar({
       allowedStartMs,
       allowedEndMs,
       leadMs,
+      closedPickable,
+      closedBeyondHorizon,
     ],
   );
 
@@ -966,6 +1058,130 @@ export function UnifiedCalendar({
     removeSlots,
     toast,
   ]);
+
+  // A pick inside the loaded weeks is judged by what is there now: closed when
+  // nothing is published or booked under it. Outside them it keeps what was
+  // last seen, or stays unverified if it was restored and never seen.
+  useEffect(() => {
+    const seen = new Map<number, boolean>();
+    const starts = selectedSlots.map((slot) => slot.startTime.getTime());
+    for (const startMs of starts) {
+      if (
+        cellsWindow === null ||
+        startMs < cellsWindow.startMs ||
+        startMs >= cellsWindow.endMs
+      ) {
+        continue;
+      }
+      seen.set(startMs, !serverCells.has(startMs) && !eventStarts.has(startMs));
+      unverifiedPicksRef.current.delete(startMs);
+    }
+    const unverified = new Set(unverifiedPicksRef.current);
+    setOffHoursPicks((known) => {
+      const next = new Map<number, OffHoursPick>();
+      for (const startMs of starts) {
+        const closedNow = seen.get(startMs);
+        const state =
+          closedNow === undefined
+            ? (known.get(startMs) ??
+              (unverified.has(startMs) ? "unverified" : undefined))
+            : closedNow
+              ? "closed"
+              : undefined;
+        if (state) next.set(startMs, state);
+      }
+      const unchanged =
+        next.size === known.size &&
+        [...next].every(([startMs, state]) => known.get(startMs) === state);
+      return unchanged ? known : next;
+    });
+  }, [selectedSlots, cellsWindow, serverCells, eventStarts]);
+
+  // The saved picks come back once, when the grid has this booking's own
+  // sessions and a loaded week to check them against. A pick in a week not
+  // loaded yet is checked when that week is shown.
+  const [draftRestored, setDraftRestored] = useState(false);
+  // The read happens once per mount, even when React runs the effect twice.
+  const draftReadRef = useRef(false);
+  useEffect(() => {
+    if (draftReadRef.current || draftKey === null) return;
+    if (loading || cellsWindow === null) return;
+    if (!eventSlotsLoaded || eventSlotsFailed) return;
+    draftReadRef.current = true;
+    setDraftRestored(true);
+    const draft = readPickDraft(draftKey);
+    // Picks made before the draft could be read are the newer ones.
+    if (!draft || selectedStarts.size > 0) return;
+    const outside = draft.outsideHours && outsideHoursAllowed;
+    const context: AtomContext = {
+      ...baseContext,
+      selectedStarts: EMPTY_STARTS,
+      closedPickable: outside ? closedHasRoom : undefined,
+    };
+    const { kept, droppedSessions } = recheckPickDraft(
+      draft.starts,
+      slotLimits.slotsPerSession,
+      (startMs, afterStart) => {
+        if (startMs < cellsWindow.startMs || startMs >= cellsWindow.endMs) {
+          return true;
+        }
+        const atom = describeAtom(startMs, startMs + ATOM_MS, context);
+        return afterStart
+          ? atomIsPlaceableAfterStart(atom)
+          : atomIsPlaceable(atom);
+      },
+    );
+    setOutsideHoursOn(outside);
+    // A pick restored with the switch on may sit on closed time until its week is seen.
+    if (outside) unverifiedPicksRef.current = new Set(kept);
+    setSelectedSlots(
+      kept.map((startMs) => ({
+        startTime: new Date(startMs),
+        endTime: new Date(startMs + ATOM_MS),
+        isAvailable: true,
+        isBooked: false,
+      })),
+    );
+    if (droppedSessions > 0) {
+      toast(
+        savedPicksDropped(
+          droppedSessions,
+          kept.length / Math.max(1, slotLimits.slotsPerSession),
+        ),
+      );
+    }
+  }, [
+    draftKey,
+    loading,
+    cellsWindow,
+    eventSlotsLoaded,
+    eventSlotsFailed,
+    selectedStarts,
+    outsideHoursAllowed,
+    baseContext,
+    closedHasRoom,
+    slotLimits.slotsPerSession,
+    setSelectedSlots,
+    toast,
+  ]);
+  // Every change after that is stored; an empty selection removes the draft.
+  // Storage may refuse, and then the picks would not survive leaving.
+  const [draftKept, setDraftKept] = useState(false);
+  useEffect(() => {
+    if (!draftRestored || draftKey === null) return;
+    const stored = writePickDraft(draftKey, {
+      starts: selectedSlots.map((slot) => slot.startTime.getTime()),
+      outsideHours: placingOutside,
+    });
+    setDraftKept(stored && selectedSlots.length > 0);
+  }, [draftRestored, draftKey, selectedSlots, placingOutside]);
+
+  const hasUnsavedPicks =
+    mode === "allocate" && selectedSlots.length > 0 && !isAllocating;
+  const onUnsavedPicksChangeRef = useLatest(onUnsavedPicksChange);
+  useEffect(() => {
+    onUnsavedPicksChangeRef.current?.(hasUnsavedPicks, draftKept);
+  }, [hasUnsavedPicks, draftKept, onUnsavedPicksChangeRef]);
 
   // Report the selection when it changes, not when the parent re-renders.
   const onSlotsSelectedRef = useLatest(onSlotsSelected);
@@ -1019,14 +1235,44 @@ export function UnifiedCalendar({
     () => weekDayFits(weekCells.matrix, slotLimits.slotsPerSession),
     [weekCells.matrix, slotLimits.slotsPerSession],
   );
+  // This booking's sessions in the shown week that the published hours do not cover.
+  const attention = useMemo(() => {
+    // Where each live session of this booking begins, so two back to back stay two.
+    const sessionStarts = new Set<number>();
+    for (const session of eventOccurrences) {
+      if (session.deletedAt || session.completionStatus === "CANCELLED") {
+        continue;
+      }
+      sessionStarts.add(
+        Math.floor(new Date(session.startsAt).getTime() / ATOM_MS) * ATOM_MS,
+      );
+    }
+    return ownSessionsNeedingAttention(
+      weekCells.byStart.values(),
+      sessionStarts,
+    );
+  }, [weekCells.byStart, eventOccurrences]);
 
-  // "Open hours" crops to the week's live rows; an all-dead week has no window.
-  const [hourRange, setHourRange] = useState<"open" | "full">("open");
-  const openWindow = useMemo(
-    () => openHoursWindow(weekCells.live),
-    [weekCells.live],
+  // The one stretch closed all week is hidden until the viewer reveals it;
+  // a week with nothing open shows the whole day.
+  const [revealed, setRevealed] = useState<ReadonlySet<HiddenPosition>>(
+    () => new Set(),
   );
-  const allDead = openWindow === null;
+  const revealRows = useCallback(
+    (position: HiddenPosition) =>
+      setRevealed((shown) => new Set(shown).add(position)),
+    [],
+  );
+  const tracks = useMemo(
+    () =>
+      gridTracks(
+        rowModel.axis.length,
+        hiddenRowStretch(weekCells.live),
+        revealed,
+      ),
+    [rowModel.axis.length, weekCells.live, revealed],
+  );
+  const allDead = !weekCells.live.includes(true);
   // The empty-week note waits for the visible week's own answer.
   const visibleWeek = dayRangeBounds(weekDates[0], weekDates[6], gridZone);
   const weekLoaded =
@@ -1034,16 +1280,6 @@ export function UnifiedCalendar({
     cellsWindow !== null &&
     cellsWindow.startMs <= visibleWeek.start.getTime() &&
     cellsWindow.endMs >= visibleWeek.end.getTime();
-  const axisLength = rowModel.axis.length;
-  const openFrom = openWindow?.from;
-  const openTo = openWindow?.to;
-  const rowWindow = useMemo<RowWindow>(
-    () =>
-      hourRange === "open" && openFrom !== undefined && openTo !== undefined
-        ? { from: openFrom, to: openTo }
-        : { from: 0, to: axisLength },
-    [hourRange, openFrom, openTo, axisLength],
-  );
 
   // The legend explains what is painted, so it is told looks, not states.
   const paintedCounts = useMemo(() => {
@@ -1105,7 +1341,30 @@ export function UnifiedCalendar({
       row.getBoundingClientRect().top -
       weekGridEl.getBoundingClientRect().top -
       row.getBoundingClientRect().height * FOCUS_LEAD_ROWS;
-  }, [weekGridEl, weekDates, rowWindow, selectedSlots]);
+  }, [weekGridEl, weekDates, tracks, selectedSlots]);
+
+  // A jump from the tray: the session's row goes under the header and its cell
+  // takes focus, once the week grid is drawn.
+  const [jumpTo, setJumpTo] = useState<string | null>(null);
+  useEffect(() => {
+    if (jumpTo === null || view !== "week" || !weekGridEl) return;
+    setJumpTo(null);
+    const cell = weekGridEl.querySelector<HTMLElement>(
+      `[data-slot-start="${jumpTo}"]`,
+    );
+    const row = cell?.closest("[data-row]");
+    if (!cell || !(row instanceof HTMLElement)) return;
+    const header = weekGridEl.querySelector("[role='row']");
+    const headerPx =
+      header instanceof HTMLElement ? header.getBoundingClientRect().height : 0;
+    const rowBox = row.getBoundingClientRect();
+    weekGridEl.scrollTop +=
+      rowBox.top -
+      weekGridEl.getBoundingClientRect().top -
+      headerPx -
+      rowBox.height;
+    cell.focus({ preventScroll: true });
+  }, [jumpTo, view, weekGridEl]);
 
   // Where to look on open, once; a user who already scrolled keeps their place.
   useEffect(() => {
@@ -1119,16 +1378,19 @@ export function UnifiedCalendar({
       rowModel.axis,
       focusTargetMinute(focus, availableSlots, gridZone),
     );
-    const scrollRow = Math.min(
-      Math.max(focusScrollRow(targetRow), rowWindow.from),
-      rowWindow.to - 1,
+    // The first drawn row at or after the target, else the last one drawn.
+    const wanted = focusScrollRow(targetRow);
+    const drawn = tracks.flatMap((track) =>
+      track.kind === "row" ? [track.axisIndex] : [],
     );
+    const scrollRow =
+      drawn.find((axisIndex) => axisIndex >= wanted) ?? drawn[drawn.length - 1];
     const row = weekGridEl.querySelector(`[data-row="${scrollRow}"]`);
     if (!(row instanceof HTMLElement)) return;
     focusAppliedRef.current = true;
     weekGridEl.scrollTop +=
       row.getBoundingClientRect().top - weekGridEl.getBoundingClientRect().top;
-  }, [focus, weekGridEl, availableSlots, rowWindow, gridZone, rowModel]);
+  }, [focus, weekGridEl, availableSlots, tracks, gridZone, rowModel]);
 
   /**
    * A free atom, or one of this booking's own upcoming ones: a session may
@@ -1200,7 +1462,14 @@ export function UnifiedCalendar({
   const ghost = useMemo<GhostPiece[]>(() => {
     if (mode === "view" || isAllocating || previewStart === null) return [];
     const previewCell = weekCells.byStart.get(previewStart);
-    if (!previewCell || !isFreeStatusKey(previewCell.statusKey)) return [];
+    if (
+      !previewCell ||
+      !(
+        isFreeStatusKey(previewCell.statusKey) || atomIsClosedStart(previewCell)
+      )
+    ) {
+      return [];
+    }
     const size = Math.max(1, slotLimits.slotsPerSession || 1);
     const previewSlot: CalendarInterval = {
       startTime: new Date(previewStart),
@@ -1336,7 +1605,11 @@ export function UnifiedCalendar({
         });
         return;
       }
-      if (!cell.isThisEvent && cell.statusKey === "beyondHorizon") {
+      if (
+        !cell.isThisEvent &&
+        (cell.statusKey === "beyondHorizon" ||
+          (cell.isClosedPickable && cell.isBeyondHorizon))
+      ) {
         toast({
           title: SLOT_STATUS_TOKENS.beyondHorizon.label,
           description: `${SLOT_STATUS_TOKENS.beyondHorizon.hint} Pick an earlier time.`,
@@ -1366,7 +1639,20 @@ export function UnifiedCalendar({
         });
         return;
       }
-      if (!cell.isThisEvent && (!cell.isAvailable || cell.isBooked)) {
+      // Closed time: placed on only when the expert asks, and says how to ask.
+      if (
+        cell.statusKey === "unavailable" &&
+        outsideHoursAllowed &&
+        !placingOutside
+      ) {
+        toast(outsidePublishedHours());
+        return;
+      }
+      if (
+        !cell.isThisEvent &&
+        !cell.isClosedPickable &&
+        (!cell.isAvailable || cell.isBooked)
+      ) {
         toast(slotUnavailable(isOccupiedStatusKey(cell.statusKey)));
         return;
       }
@@ -1399,8 +1685,92 @@ export function UnifiedCalendar({
       slotLimits.slotsPerSession,
       weekCells,
       holdStarts,
+      outsideHoursAllowed,
+      placingOutside,
     ],
   );
+
+  // Turning the switch off takes the picks known to sit on closed time with
+  // it: without it they cannot be saved. An unverified pick waits for its week.
+  const setPlacingOutside = (on: boolean) => {
+    if (!on) {
+      const stranded = new Set(
+        [...offHoursPicks]
+          .filter(([, state]) => state === "closed")
+          .map(([startMs]) => startMs),
+      );
+      if (stranded.size > 0) {
+        removeSlots(
+          atomsOfConflictedSessions(
+            selectedSlots,
+            slotLimits.slotsPerSession,
+            stranded,
+          ),
+        );
+      }
+    }
+    setOutsideHoursOn(on);
+  };
+
+  // What the open time inside the booking's dates can hold, counted only when
+  // the loaded cells cover every one of those dates. Picks do not change it.
+  const perDayCap =
+    quota?.perDayCap ??
+    (eventType === "class" || eventType === "subscription"
+      ? maxSessionsPerDayFor(eventType)
+      : undefined);
+  const capZone =
+    quota?.schedulingTimezone ?? effectiveSchedulingTz ?? gridZone;
+  const openHoursFit = useMemo(() => {
+    // This booking's own sessions are part of the count, so it waits for them.
+    if (
+      mode !== "allocate" ||
+      eventSlotsFailed ||
+      !eventSlotsLoaded ||
+      cellsWindow === null ||
+      allowedStartMs === undefined ||
+      allowedEndMs === undefined ||
+      cellsWindow.startMs > allowedStartMs ||
+      cellsWindow.endMs < allowedEndMs
+    ) {
+      return null;
+    }
+    const unpicked: AtomContext = {
+      ...baseContext,
+      selectedStarts: EMPTY_STARTS,
+      closedPickable: undefined,
+    };
+    // A top-up adds to the sessions already held, so only free time counts.
+    const holds = (startMs: number) => {
+      const atom = describeAtom(startMs, startMs + ATOM_MS, unpicked);
+      return topUp ? atom.statusKey === "available" : atomIsPlaceable(atom);
+    };
+    const starts = new Set<number>();
+    for (const startMs of [...serverCells.keys(), ...eventStarts]) {
+      if (holds(startMs)) starts.add(startMs);
+    }
+    return sessionsThatFitByDay(
+      starts,
+      slotLimits.slotsPerSession,
+      perDayCap
+        ? { cap: perDayCap, dayKeyOf: (ms) => quotaDayKey(ms, capZone) }
+        : null,
+    );
+  }, [
+    mode,
+    eventSlotsFailed,
+    eventSlotsLoaded,
+    cellsWindow,
+    allowedStartMs,
+    allowedEndMs,
+    baseContext,
+    topUp,
+    serverCells,
+    eventStarts,
+    slotLimits.slotsPerSession,
+    perDayCap,
+    capZone,
+  ]);
 
   const tooltipOf = useCallback(
     (cell: CellView): CellTooltip | null => {
@@ -1564,6 +1934,21 @@ export function UnifiedCalendar({
     1,
     Math.round(requiredSlots / slotsPerSession),
   );
+  const missingSessions = neededSessions - pickedSessions;
+  // The server places part of a mentorship's week and keeps the rest to be
+  // placed later, except while released sessions are being re-placed.
+  const savesPart =
+    mode === "allocate" &&
+    eventType === "subscription" &&
+    !hasReschedule &&
+    missingSessions > 0 &&
+    pickedSessions > 0 &&
+    selectedSlots.length === pickedSessions * slotsPerSession;
+  const owedSessions = Math.round(requiredSlots / slotsPerSession);
+  const shortage =
+    openHoursFit !== null && owedSessions > 0 && openHoursFit < owedSessions
+      ? `${openHoursFit} of ${owedSessions} fit in your open hours`
+      : null;
   const manualBlockedReason = (() => {
     if (isAllocating)
       return "Saving times — wait for the current attempt to finish.";
@@ -1572,8 +1957,8 @@ export function UnifiedCalendar({
     if (selectedSlots.length === 0) return "Pick the times first.";
     if (!isValid)
       return `This selection can't be saved: ${validationErrors.join(", ")}`;
-    if (selectedSlots.length !== requiredSlots) {
-      const missing = neededSessions - pickedSessions;
+    if (selectedSlots.length !== requiredSlots && !savesPart) {
+      const missing = missingSessions;
       return missing > 0
         ? `Pick ${sessionsPhrase(missing)} more.`
         : `Remove ${sessionsPhrase(-missing)} — ${sessionsPhrase(neededSessions)} needed.`;
@@ -1596,13 +1981,30 @@ export function UnifiedCalendar({
           value: `${sessionsPerWeek} a week · ${sessionLength} each`,
         }
       : { key: "cadence", label: "Session", value: sessionLength },
-    ...(quota
+    // The booking's own dates are the one emphasised chip; a plan names its week there.
+    ...(allowedStart && allowedEnd
       ? [
           {
-            key: "week",
-            label: quota.unit === "week" ? "Week" : "Month",
-            value: `${quota.weekNumber} of ${quota.weekCount}`,
+            key: "window",
+            label: quota
+              ? `${bookingDatesLabel(eventType)} ${quota.weekNumber} of ${quota.weekCount}`
+              : bookingDatesLabel(eventType),
+            value: formatAllowedRange(gridZone, allowedStart, allowedEnd),
+            emphasis: true,
           },
+        ]
+      : []),
+    ...(quota
+      ? [
+          ...(allowedStart && allowedEnd
+            ? []
+            : [
+                {
+                  key: "week",
+                  label: "Plan week",
+                  value: `${quota.weekNumber} of ${quota.weekCount}`,
+                },
+              ]),
           {
             key: "plan-end",
             label: "Plan ends",
@@ -1610,15 +2012,6 @@ export function UnifiedCalendar({
               lastInstantBefore(new Date(quota.planEndsAt)),
               { zone: gridZone },
             ),
-          },
-        ]
-      : []),
-    ...(allowedStart && allowedEnd
-      ? [
-          {
-            key: "window",
-            label: windowBannerLabel(eventType),
-            value: formatAllowedRange(gridZone, allowedStart, allowedEnd),
           },
         ]
       : []),
@@ -1635,16 +2028,22 @@ export function UnifiedCalendar({
         ]
       : []),
   ];
-  const perDayCap =
-    quota?.perDayCap ??
-    (eventType === "class" || eventType === "subscription"
-      ? maxSessionsPerDayFor(eventType)
-      : undefined);
+  /** "Thu 13 Nov · 6:30 pm–7:30 pm" in the grid's zone. */
+  const sessionLabel = (start: Date, end: Date) =>
+    `${formatDayLabel(start, { zone: gridZone })} · ${formatClockTime(start, { zone: gridZone })}–${formatClockTime(end, { zone: gridZone })}`;
+  const trayAttention: TrayAttention[] = attention.map((session) => ({
+    key: String(session.startMs),
+    label: sessionLabel(new Date(session.startMs), new Date(session.endMs)),
+    onJump: () => {
+      setView("week");
+      setJumpTo(new Date(session.startMs).toISOString());
+    },
+  }));
   const trayPicks: TrayPick[] = splitIntoSessions(
     selectedSlots,
     slotsPerSession,
   ).map((session) => {
-    const label = `${formatDayLabel(session.start, { zone: gridZone })} · ${formatClockTime(session.start, { zone: gridZone })}–${formatClockTime(session.end, { zone: gridZone })}`;
+    const label = sessionLabel(session.start, session.end);
     return {
       key: `${session.start.toISOString()}/${session.end.toISOString()}`,
       label,
@@ -1904,61 +2303,33 @@ export function UnifiedCalendar({
               </Button>
             </div>
 
-            {view === "week" && (
-              <div
-                role="group"
-                aria-label="Hours shown"
-                className="inline-flex overflow-hidden rounded-md border border-input"
-              >
-                <button
-                  type="button"
-                  aria-pressed={hourRange === "open" && !allDead}
-                  disabled={allDead}
-                  onClick={() => setHourRange("open")}
-                  title={
-                    allDead
-                      ? "Nothing is open this week, so every hour is shown."
-                      : "Show the hours this week has open, with an hour either side."
-                  }
-                  className={cn(
-                    "px-3 py-1 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50",
-                    hourRange === "open" && !allDead
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-background hover:bg-muted",
+            <div className="flex items-center gap-2">
+              {showTray && legend && view === "week" && (
+                <SlotKeyButton>
+                  {legend}
+                  {allowedStart && allowedEnd && (
+                    <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <span
+                        aria-hidden
+                        className="w-3.5 shrink-0 border-t-2 border-foreground"
+                      />
+                      Heavy line: where this booking&apos;s dates start and end
+                    </p>
                   )}
+                </SlotKeyButton>
+              )}
+              {mode === "allocate" && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={clearSlots}
+                  disabled={isAllocating || selectedSlots.length === 0}
                 >
-                  Open hours
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={hourRange === "full" || allDead}
-                  onClick={() => setHourRange("full")}
-                  title="Show all 24 hours."
-                  className={cn(
-                    "border-l border-input px-3 py-1 text-xs font-medium",
-                    hourRange === "full" || allDead
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-background hover:bg-muted",
-                  )}
-                >
-                  Full day
-                </button>
-              </div>
-            )}
-
-            {mode === "allocate" ? (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={clearSlots}
-                disabled={isAllocating || selectedSlots.length === 0}
-              >
-                <RotateCcw className="mr-2 h-4 w-4" />
-                Clear selection
-              </Button>
-            ) : (
-              <div className="hidden w-20 sm:block" />
-            )}
+                  <RotateCcw className="mr-2 h-4 w-4" />
+                  Clear selection
+                </Button>
+              )}
+            </div>
           </div>
 
           {view === "week" ? (
@@ -1977,7 +2348,8 @@ export function UnifiedCalendar({
                 days={weekDates}
                 axis={rowModel.axis}
                 matrix={weekCells.matrix}
-                rows={rowWindow}
+                tracks={tracks}
+                onReveal={revealRows}
                 blocks={blocks}
                 dayFits={mode === "view" ? undefined : dayFits}
                 ghost={ghost}
@@ -2031,7 +2403,58 @@ export function UnifiedCalendar({
             picks={trayPicks}
             meters={trayMeters}
             warnings={warnings}
-            legend={legend}
+            attention={trayAttention}
+            shortage={shortage}
+            waysForward={
+              mode === "allocate" ? (
+                <>
+                  {outsideHoursAllowed && (
+                    <div className="flex items-start gap-2">
+                      <Checkbox
+                        id={outsideHoursId}
+                        className="mt-0.5"
+                        checked={placingOutside}
+                        disabled={isAllocating}
+                        aria-describedby={`${outsideHoursId}-hint`}
+                        onCheckedChange={(checked) =>
+                          setPlacingOutside(checked === true)
+                        }
+                      />
+                      <div className="space-y-0.5">
+                        <Label
+                          htmlFor={outsideHoursId}
+                          className="text-xs font-semibold leading-tight"
+                        >
+                          Place outside my hours
+                        </Label>
+                        <p
+                          id={`${outsideHoursId}-hint`}
+                          className="text-muted-foreground"
+                        >
+                          For this booking only. Your published hours do not
+                          change.
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                  <a
+                    href={`/dashboard/consultant/${encodeURIComponent(consultantId)}/availability`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    Edit my hours
+                    <ExternalLink aria-hidden className="h-3 w-3" />
+                    <span className="sr-only"> (opens in a new tab)</span>
+                  </a>
+                </>
+              ) : undefined
+            }
+            actionsNote={
+              savesPart
+                ? `The other ${sessionsPhrase(missingSessions)} ${missingSessions === 1 ? "stays" : "stay"} to be placed later. Your learner is told now how many are booked.`
+                : null
+            }
             status={statusNotes}
             liveText={`${pickedSessions} of ${neededSessions} ${neededSessions === 1 ? "time" : "times"} picked`}
             actions={
@@ -2041,7 +2464,12 @@ export function UnifiedCalendar({
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={onClose}
+                      onClick={() => {
+                        // Cancelling gives the picks up, the saved ones included.
+                        discardDraft();
+                        clearSlots();
+                        onClose();
+                      }}
                       disabled={isAllocating}
                     >
                       Cancel
@@ -2066,12 +2494,20 @@ export function UnifiedCalendar({
                   <Button
                     variant="default"
                     size="sm"
-                    onClick={() => void manualAllocate()}
+                    onClick={() =>
+                      void manualAllocate(
+                        savesPart ? { allowPartial: true } : undefined,
+                      )
+                    }
                     disabled={manualBlockedReason !== null}
                     title={manualBlockedReason ?? "Save the picked times."}
                   >
                     <Users className="mr-2 h-4 w-4" />
-                    {isAllocating ? "Saving…" : "Save picked times"}
+                    {isAllocating
+                      ? "Saving…"
+                      : savesPart
+                        ? `Save ${pickedSessions} now`
+                        : "Save picked times"}
                   </Button>
                 </>
               ) : undefined
