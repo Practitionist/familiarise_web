@@ -157,7 +157,6 @@ function VoidDialog({
       onOpenChange={(open) => {
         if (!open) {
           setReason("");
-          setTyped("");
           onClose();
         }
       }}
@@ -242,6 +241,7 @@ function ReviewDialog({
       onOpenChange={(open) => {
         if (!open) {
           setReason("");
+          setTyped("");
           onClose();
         }
       }}
