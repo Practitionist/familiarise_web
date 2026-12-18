@@ -3155,17 +3155,16 @@ model ExpertProfile {
   // #1300 — stamped by every recompute; a drift audit, since a score only moves on a review mutation (#1566).
   ratingAggregatedAt DateTime? @db.Timestamptz(3)
 
-  // #1300 — TWO published scores, never blended. NULL = suppressed: fewer rated
-  // clients/events than the floor in lib/reviews.ts, so one review cannot define a
-  // new consultant. Public reads sort on these with `nulls: "last"`.
-  // See docs/reviews/02-two-track-scoring.md.
-  publishedRatingOneToOne Float?
-  publishedRatingGroup    Float?
+  // The published score: the mean of one vote per distinct counted reviewer, NULL below
+  // MIN_DISTINCT_REVIEWERS (lib/reviews.ts). See docs/reviews/02-single-review-score.md.
+  publishedRating    Float?
+  ratedReviewerCount Int    @default(0)
 
-  // The suppression denominators and the "based on N" display: distinct CLIENTS for
-  // 1:1, EVENTS with >= MIN_GROUP_RESPONSES_PER_EVENT responses for group.
-  ratedClientsOneToOne Int @default(0)
-  ratedEventsGroup     Int @default(0)
+  // No longer read or written; a later _contract migration drops them and their indexes.
+  publishedRatingOneToOne Float? @ignore
+  publishedRatingGroup    Float? @ignore
+  ratedClientsOneToOne    Int    @default(0) @ignore
+  ratedEventsGroup        Int    @default(0) @ignore
 
   // New fields for enhanced consultant profile
   headline                    String?                      @db.VarChar(120) // Professional headline, max 120 chars
@@ -3282,9 +3281,8 @@ model ExpertProfile {
   @@index([isVerified])
   @@index([isIndependent])
   @@index([verificationStatus, isIndependent])
-  // #705 — explore sorts and filters on the published score, not the raw mean.
-  // #1300 — for a per-track sort with nulls last; a composite cannot serve a sort on
-  // its trailing column, so two single-column indexes.
+  // Explore sorts and filters on the published score with nulls last.
+  @@index([publishedRating])
   @@index([publishedRatingOneToOne])
   @@index([publishedRatingGroup])
 }
@@ -4300,6 +4298,10 @@ model WebinarPlan {
   // discovery. Null means live; set means withdrawn, and it is reversible.
   archivedAt DateTime? @db.Timestamptz(3)
 
+  // This plan's score across all its runs, same rule as ExpertProfile.publishedRating.
+  publishedRating    Float?
+  ratedReviewerCount Int    @default(0)
+
   webinars      Webinar[]
   materials     PlanMaterial[]
   collaborators Collaborator[]
@@ -4438,6 +4440,10 @@ model ClassPlan {
   // keeps the history intact and only withdraws the plan from booking and
   // discovery. Null means live; set means withdrawn, and it is reversible.
   archivedAt DateTime? @db.Timestamptz(3)
+
+  // This plan's score across all its runs, same rule as ExpertProfile.publishedRating.
+  publishedRating    Float?
+  ratedReviewerCount Int    @default(0)
 
   classes       Class[]
   materials     PlanMaterial[]
