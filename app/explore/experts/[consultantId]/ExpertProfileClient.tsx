@@ -385,6 +385,7 @@ export function ExpertProfileClient({
                   <ClassesAndWebinars
                     classPlans={consultantDetails.classPlans}
                     webinarPlans={consultantDetails.webinarPlans}
+                    host={consultantDetails}
                   />
                 </div>
               )}
