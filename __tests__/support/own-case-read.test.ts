@@ -203,3 +203,37 @@ it("keeps requester summary access after an organization grant is lost", async (
   expect(payment).not.toHaveBeenCalled();
   expect(messages).not.toHaveBeenCalled();
 });
+
+it("tells the customer a reply is owed until a person replies, whatever the receipt acknowledged", async () => {
+  const receipt = new Date("2026-10-19T09:00:00Z");
+  cases.mockResolvedValue({
+    ...fixture,
+    status: "OPEN",
+    resolvedAt: null,
+    acknowledgedAt: receipt,
+    firstAgentReplyAt: null,
+  });
+  const view = await readOwnSupportCase("case-1", "user-1");
+  expect(view).toMatchObject({ firstReplyAt: null, followUpPending: false });
+  expect(view).not.toHaveProperty("acknowledgedAt");
+});
+
+it("shows a resolved case's unanswered follow-up as pending, and not once staff answer it", async () => {
+  const later = new Date(now.getTime() + 60_000);
+  cases.mockResolvedValue({
+    ...fixture,
+    lastMessageAt: later,
+    awaitingUserSinceAt: null,
+  });
+  expect(await readOwnSupportCase("case-1", "user-1")).toMatchObject({
+    followUpPending: true,
+  });
+  cases.mockResolvedValue({
+    ...fixture,
+    lastMessageAt: later,
+    awaitingUserSinceAt: later,
+  });
+  expect(await readOwnSupportCase("case-1", "user-1")).toMatchObject({
+    followUpPending: false,
+  });
+});

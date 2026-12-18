@@ -60,6 +60,27 @@ describe("inbox views", () => {
   });
 });
 
+describe("follow-ups stay in the queue", () => {
+  const followUp = { lastMessageAt: { gt: "resolvedAt" } };
+  it.each(["needs-reply", "mine", "unassigned"])(
+    "keeps a resolved case's unanswered follow-up in %s",
+    (view) => {
+      const json = JSON.stringify(
+        inboxCaseWhere(filters({ view }), new Date(), { followUp } as never),
+      );
+      expect(json).toContain('"status":"RESOLVED"');
+      expect(json).toContain('"lastMessageAt":{"gt":"resolvedAt"}');
+    },
+  );
+  it("keeps an approved refund that has not settled under the refund chip", () => {
+    const json = JSON.stringify(
+      inboxCaseWhere(filters({ view: "financial-pending" })),
+    );
+    expect(json).toContain('"isApproved":true');
+    expect(json).toContain('"status":{"in":["PENDING","FAILED"]}');
+  });
+});
+
 describe("averageFirstResponseMs", () => {
   it("averages reply minus creation and skips unanswered tickets", () => {
     const created = new Date("2026-09-01T00:00:00Z");

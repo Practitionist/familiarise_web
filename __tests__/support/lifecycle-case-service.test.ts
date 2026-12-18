@@ -564,6 +564,47 @@ describe("staff lifecycle patch", () => {
     });
   });
 
+  it("refuses a staff resolve that tells the customer nothing", async () => {
+    db.supportCaseDecision.findFirst.mockResolvedValueOnce(null);
+    expect(
+      await patchSupportCaseLifecycle(
+        patch({ status: "RESOLVED", closingMessage: "   " }),
+        now,
+      ),
+    ).toMatchObject({
+      ok: false,
+      status: 400,
+      code: "RESOLUTION_NOTE_REQUIRED",
+    });
+    expect(db.supportCase.updateMany).not.toHaveBeenCalled();
+    expect(db.supportCaseMessage.create).not.toHaveBeenCalled();
+  });
+
+  it("posts the resolution note to the customer in the resolve's own write", async () => {
+    db.supportCase.findUniqueOrThrow
+      .mockResolvedValueOnce({ messageSeq: 2 } as never)
+      .mockResolvedValueOnce(record({ status: "RESOLVED" }) as never);
+    const result = await patchSupportCaseLifecycle(
+      patch({ status: "RESOLVED", closingMessage: " Refunded in full. " }),
+      now,
+    );
+    expect(result).toMatchObject({ ok: true });
+    expect(db.supportCase.updateMany.mock.calls[0][0].data).toMatchObject({
+      status: "RESOLVED",
+      messageSeq: { increment: 1 },
+      lastMessageAt: now,
+    });
+    expect(db.supportCaseMessage.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        seq: 2,
+        sender: "AGENT",
+        body: "Refunded in full.",
+        isInternal: false,
+        authorUserId: "staff",
+      }),
+    });
+  });
+
   it("refuses to link an incident to a resolved problem", async () => {
     db.supportCase.findUnique
       .mockResolvedValueOnce(record() as never)
