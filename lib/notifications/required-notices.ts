@@ -125,6 +125,7 @@ export const SERVICE_EMAIL_LABEL = {
   TRIAL_COMPLETED: "trial updates",
   SUBSCRIPTION_STARTED: "subscription updates",
   SUBSCRIPTION_RENEWED: "subscription updates",
+  CLASS_SESSION_CANCELLED: "session updates",
   CLASS_SESSION_EXIT_AVAILABLE: "session updates",
   CLASS_SESSION_MISSED_RECORDING: "session updates",
   CLASS_SESSION_COMPLETED: "session updates",

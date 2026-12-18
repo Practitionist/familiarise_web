@@ -23,6 +23,13 @@ jest.mock("../../lib/enterprise/system-events", () => {
   };
 });
 jest.mock("../../lib/novu/stage-bell", () => ({ stageBell: jest.fn() }));
+// The seats' emails are staged in the change's own transaction; each records what it was asked.
+jest.mock("../../lib/email/senders/booking", () => ({
+  ...jest.requireActual("../../lib/email/senders/booking"),
+  stageAppointmentCancelledEmailOrAbort: jest.fn(async () => []),
+  stageClassExitAvailableEmails: jest.fn(async () => []),
+  stageClassSessionEmails: jest.fn(async () => []),
+}));
 jest.mock("../../lib/payments/payouts/earnings-hold", () => ({
   recomputeEarningsHold: jest.fn(),
 }));
@@ -233,18 +240,33 @@ const exitBells = () =>
     ([, bell]) => bell.workflowId === "class-exit-available",
   );
 
+const senders = jest.requireMock("../../lib/email/senders/booking") as {
+  stageAppointmentCancelledEmailOrAbort: jest.Mock;
+  stageClassExitAvailableEmails: jest.Mock;
+  stageClassSessionEmails: jest.Mock;
+};
+/** The args each email stager was asked to stage, in order. */
+const exitEmails = () =>
+  senders.stageClassExitAvailableEmails.mock.calls.map(([, args]) => args);
+const voidEmails = () =>
+  senders.stageClassSessionEmails.mock.calls.map(([, args]) => args);
+
 it("tells the learners once: on the miss that first trips the exit right", async () => {
   transition.mockResolvedValue(1);
   db.misses = 3;
   const tripped = await cancelClassSession(hosted, "occ-3", "u-host");
   expect(tripped).toMatchObject({ misses: 3, exitRight: true });
   expect(exitBells()).toHaveLength(1);
+  expect(exitEmails()).toEqual([
+    expect.objectContaining({ userIds: ["u-1"], missedCount: 3 }),
+  ]);
 
   jest.clearAllMocks();
   db.misses = 4;
   const later = await cancelClassSession(hosted, "occ-4", "u-host");
   expect(later).toMatchObject({ misses: 4, exitRight: true });
   expect(exitBells()).toHaveLength(0);
+  expect(exitEmails()).toHaveLength(0);
 });
 
 it("a 100-session class: 3 host misses a month apart give no exit right, 3 inside 30 days do", async () => {
@@ -305,8 +327,8 @@ it("an ops relabel that blames an existing void on the host trips the 30-day win
   db.misses = 3;
   db.missGapDays = 5;
   db.lastMissVoid = "HOST_ABSENT";
-  const tripped = await relabel("occ-3");
-  expect(tripped.exitEmailArgs).not.toBeNull();
+  await relabel("occ-3");
+  expect(exitEmails()).toHaveLength(1);
   expect(exitBells()).toHaveLength(1);
 });
 
@@ -315,8 +337,8 @@ it("a relabel on a class whose right already stood sends nothing", async () => {
   db.misses = 4;
   db.missGapDays = 5;
   db.lastMissVoid = "HOST_ABSENT";
-  const again = await relabel("occ-4");
-  expect(again.exitEmailArgs).toBeNull();
+  await relabel("occ-4");
+  expect(exitEmails()).toHaveLength(0);
   expect(exitBells()).toHaveLength(0);
 });
 
@@ -439,7 +461,7 @@ it("a void awaiting its confirmation promises seat holders no make-up date; the 
       .map(([, bell]) => bell)
       .filter((bell) => bell.dedupeKey === "occ-void:occ-3");
 
-  const atVoid = await prisma.$transaction((tx) =>
+  await prisma.$transaction((tx) =>
     onClassSessionVoided(tx, {
       appointmentId: "apt-1",
       occurrenceId: "occ-3",
@@ -449,9 +471,9 @@ it("a void awaiting its confirmation promises seat holders no make-up date; the 
     }),
   );
   expect(toSeats()).toEqual([]);
-  expect(atVoid.cancelEmailArgs).toBeNull();
+  expect(voidEmails()).toEqual([]);
 
-  const confirmed = await prisma.$transaction((tx) =>
+  await prisma.$transaction((tx) =>
     onClassVoidConfirmed(tx, {
       appointmentId: "apt-1",
       occurrenceId: "occ-3",
@@ -471,10 +493,16 @@ it("a void awaiting its confirmation promises seat holders no make-up date; the 
       }),
     }),
   ]);
-  expect(confirmed.cancelEmailArgs).toMatchObject({
-    appointmentId: "apt-1",
-    userIds: ["u-1"],
-  });
+  // The email says what the bell says: the session did not count, and the same make-up deadline.
+  expect(voidEmails()).toEqual([
+    expect.objectContaining({
+      appointmentId: "apt-1",
+      userIds: ["u-1"],
+      kind: "CANCELLED",
+      voided: true,
+      makeUpBy: new Date("2026-12-05T04:30:00Z"),
+    }),
+  ]);
 });
 
 it("a relabel of a void confirmed earlier names the make-up date its window already had, not 14 days from the relabel", async () => {
