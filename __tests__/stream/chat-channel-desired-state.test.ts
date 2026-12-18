@@ -31,7 +31,12 @@ jest.mock("@/lib/prisma", () => ({
   default: {
     user: {
       findMany: async (args: Args) =>
-        args.where?.erasedAt ? db.erased.map((id) => ({ id })) : db.people,
+        args.where?.erasedAt
+          ? db.erased.map((id) => ({ id }))
+          : db.people.map((p) => ({
+              ...p,
+              erasedAt: db.erased.includes(p.id) ? new Date() : null,
+            })),
     },
     consultation: { findMany: async () => db.consultations },
     mentorship: { findMany: async () => db.mentorships },

@@ -78,7 +78,6 @@ const MODERATOR_COLLABORATOR_ROLES = new Set<CollaboratorRole>([
 const LEFT_ORG_STATUSES = ["SUSPENDED", "REMOVED", "ERASED"] as const;
 
 interface Draft {
-  kind: ChatChannelKind;
   candidates: Map<string, ChatMemberRole>;
   permitted: Set<string>;
   /** A `DIRECT` side is erased or deleted; other kinds only drop the erased person. */
@@ -98,7 +97,6 @@ interface Draft {
 
 function emptyDraft(row: ChatChannelRecord): Draft {
   return {
-    kind: row.kind,
     candidates: new Map(),
     permitted: new Set(),
     memberErased: false,
@@ -136,6 +134,7 @@ function loadPairPeople(ids: string[]) {
     relationLoadStrategy: "join",
     select: {
       id: true,
+      erasedAt: true,
       expertProfile: { select: { id: true } },
       learnerProfile: { select: { id: true } },
     },
@@ -330,6 +329,7 @@ function eventLinks([webinars, classes]: EventBookings): PairLink[] {
 
 interface PairPerson {
   id: string;
+  erased: boolean;
   expertProfileId: string | null;
   learnerProfileId: string | null;
 }
@@ -375,9 +375,14 @@ async function departures(
   return new Set(left.map((m) => `${m.organizationId}:${m.userId}`));
 }
 
-/** Drops the links whose seat an organisation paid for once the learner has left it. */
-async function withoutDepartedSponsors(links: PairLink[]): Promise<PairLink[]> {
-  const sponsored = links.filter((l) => l.sponsorOrganizationId);
+/** Drops the links whose seat an organisation paid for once the learner has left it; an erased learner's pair is read-only instead. */
+async function withoutDepartedSponsors(
+  links: PairLink[],
+  erased: Set<string>,
+): Promise<PairLink[]> {
+  const sponsored = links.filter(
+    (l) => l.sponsorOrganizationId && !erased.has(l.learnerUserId ?? ""),
+  );
   const left = await departures(
     [...new Set(sponsored.flatMap((l) => l.sponsorOrganizationId ?? []))],
     [...new Set(sponsored.flatMap((l) => l.learnerUserId ?? []))],
@@ -387,6 +392,18 @@ async function withoutDepartedSponsors(links: PairLink[]): Promise<PairLink[]> {
       !l.sponsorOrganizationId ||
       !left.has(`${l.sponsorOrganizationId}:${l.learnerUserId}`),
   );
+}
+
+/** Both while a link stands; with an erased side the other one, unless every link was a seat whose sponsor they left. */
+function pairMembers(
+  a: PairPerson,
+  b: PairPerson,
+  links: number,
+  linksBeforeSponsorRule: number,
+): PairPerson[] {
+  if (!a.erased && !b.erased) return links > 0 ? [a, b] : [];
+  if (links === 0 && linksBeforeSponsorRule > 0) return [];
+  return [a, b].filter((p) => !p.erased);
 }
 
 async function draftDirect(
@@ -401,6 +418,7 @@ async function draftDirect(
       u.id,
       {
         id: u.id,
+        erased: u.erasedAt !== null,
         expertProfileId: u.expertProfile?.id ?? null,
         learnerProfileId: u.learnerProfile?.id ?? null,
       },
@@ -410,15 +428,17 @@ async function draftDirect(
   const learners = [...people.values()].flatMap(
     (p) => p.learnerProfileId ?? [],
   );
-  const links =
+  const booked =
     experts.length === 0
       ? []
       : [
           ...directLinks(await loadDirectBookings(experts, learners)),
-          ...(await withoutDepartedSponsors(
-            eventLinks(await loadEventBookings(experts, ids)),
-          )),
+          ...eventLinks(await loadEventBookings(experts, ids)),
         ];
+  const erased = new Set(
+    [...people.values()].filter((p) => p.erased).map((p) => p.id),
+  );
+  const links = await withoutDepartedSponsors(booked, erased);
   for (const row of rows) {
     const draft = emptyDraft(row);
     drafts.set(row.id, draft);
@@ -435,9 +455,11 @@ async function draftDirect(
     const joined = pairLinks(links, a, b, row.organizationId);
     draft.lastSessionEndsAt = latest(...joined.map((l) => l.lastSessionEndsAt));
     draft.createdById = a.id;
-    if (joined.length > 0 && !draft.orgDeactivated) {
-      draft.candidates.set(a.id, "member");
-      draft.candidates.set(b.id, "member");
+    draft.memberErased = a.erased || b.erased;
+    if (draft.orgDeactivated) continue;
+    const bookedLinks = pairLinks(booked, a, b, row.organizationId).length;
+    for (const p of pairMembers(a, b, joined.length, bookedLinks)) {
+      draft.candidates.set(p.id, "member");
     }
   }
 }
@@ -764,9 +786,6 @@ async function applyPeopleAndOrgs(drafts: Draft[]): Promise<void> {
       left.has(`${draft.organizationId}:${id}`) ||
       left.has(`${draft.seatSponsors.get(id)}:${id}`);
     for (const id of [...draft.candidates.keys()]) {
-      if (erasedIds.has(id) && draft.kind === "DIRECT") {
-        draft.memberErased = true;
-      }
       if (outOfScope(id)) draft.candidates.delete(id);
     }
     for (const id of [...draft.permitted]) {

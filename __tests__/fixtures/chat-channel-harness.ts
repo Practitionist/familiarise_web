@@ -33,6 +33,11 @@ export const fakes = {
   lock: jest.fn(async (..._a: unknown[]) => [
     { revision: 3, purgedAt: null as Date | null },
   ]),
+  /** A DM's two `User` rows a reopen or create shares; both unerased by default. */
+  pair: jest.fn(async (..._a: unknown[]) => [
+    { erasedAt: null as Date | null },
+    { erasedAt: null as Date | null },
+  ]),
   breakerReporters: [] as unknown[],
   /** Events the open route looks up, by id; an id not here is a live, scheduled event. */
   events: new Map<string, { status: string; deletedAt: Date | null }>(),
@@ -146,6 +151,10 @@ export function resetFakes() {
   fakes.queryChannels.mockReset();
   fakes.events.clear();
   fakes.lock.mockImplementation(async () => [{ revision: 3, purgedAt: null }]);
+  fakes.pair.mockImplementation(async () => [
+    { erasedAt: null },
+    { erasedAt: null },
+  ]);
   fakes.upsert.mockImplementation(async () => ({ droppedIds: [] }));
   fakes.configured.mockReturnValue(true);
   fakes.fold.mockResolvedValue({ marksFolded: 0, rowsCreated: 0, dirtied: [] });
@@ -174,7 +183,10 @@ async function findEvent({ where }: EventQuery) {
 
 const tx = {
   chatChannel: fakes.rows,
-  $queryRaw: (...a: unknown[]) => fakes.lock(...a),
+  $queryRaw: (sql: TemplateStringsArray, ...values: unknown[]) =>
+    sql.join("?").includes('FROM "User"')
+      ? fakes.pair(sql, ...values)
+      : fakes.lock(sql, ...values),
 };
 
 export const prismaModule = {

@@ -121,16 +121,34 @@ const minimumMembers = (kind: ChatChannelRecord["kind"]) =>
   kind === "DIRECT" ? 2 : 1;
 
 /**
+ * Shares both people's `User` rows until the transaction ends, so an erasure's
+ * write of either commits before this read or after the caller's Stream write.
+ */
+async function requirePairLive(tx: Tx, row: ChatChannelRecord): Promise<void> {
+  if (!row.userLowId || !row.userHighId) throw new Moved();
+  const people = await tx.$queryRaw<{ erasedAt: Date | null }[]>`
+    SELECT "erasedAt" FROM "User"
+    WHERE "id" IN (${row.userLowId}::uuid, ${row.userHighId}::uuid)
+    ORDER BY "id" FOR SHARE`;
+  if (people.length !== 2 || people.some((p) => p.erasedAt !== null)) {
+    throw new Moved();
+  }
+}
+
+/**
  * Runs `fn` holding the row's lock at the revision this run read. Reopening a
  * channel and the purge's final check and delete both take it, so neither runs
- * inside the other.
+ * inside the other. A DM made writable (`pairLive`) also needs both people
+ * unerased. Lock order: the pair's `User` rows by id, then the `ChatChannel` row.
  */
 async function underRowLock<T>(
   row: ChatChannelRecord,
   fn: (tx: Tx) => Promise<T>,
+  { pairLive = false } = {},
 ): Promise<T> {
   return prisma.$transaction(
     async (tx) => {
+      if (pairLive) await requirePairLive(tx, row);
       const [locked] = await tx.$queryRaw<
         { revision: number; purgedAt: Date | null }[]
       >`SELECT "revision", "purgedAt" FROM "ChatChannel" WHERE "id" = ${row.id} FOR UPDATE`;
@@ -350,7 +368,11 @@ async function createStreamChannel(
         : {}),
     } as Record<string, unknown>,
   );
-  await stream(ctx, () => channel.create());
+  const create = () => stream(ctx, () => channel.create());
+  // A new DM is writable at once, so it is created under the same check as a reopen.
+  await (row.kind === "DIRECT"
+    ? underRowLock(row, create, { pairLive: true })
+    : create());
   await stream(ctx, () => addRemainingMembers(channel, roster));
   await assignRoles(channel, moderatorIds(state, synced), ctx);
   ctx.result.channelsCreated++;
@@ -451,14 +473,17 @@ async function applyFrozen(
       channel.updatePartial({ set: { frozen: true, frozen_reason: frozen } }),
     );
   } else {
-    // Reopening is ordered with a purge by the row lock, so no message lands in a channel being deleted.
-    await underRowLock(row, () =>
-      stream(ctx, () =>
-        channel.updatePartial({
-          set: { frozen: false },
-          unset: ["frozen_reason"],
-        }),
-      ),
+    // Reopening is ordered with a purge by the row lock, and a DM's with an erasure by its people's rows.
+    await underRowLock(
+      row,
+      () =>
+        stream(ctx, () =>
+          channel.updatePartial({
+            set: { frozen: false },
+            unset: ["frozen_reason"],
+          }),
+        ),
+      { pairLive: row.kind === "DIRECT" },
     );
   }
   if (frozen && !isFrozen) ctx.result.channelsFrozen++;
