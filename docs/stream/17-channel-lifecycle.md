@@ -205,7 +205,7 @@ The ticker queues `wind-down-deactivated-orgs` (`jobs/stream/wind-down-deactivat
   RPC endpoints.
 - **Users create no channel and leave no managed channel.** Every managed channel is created by the reconciler; the channel info dialog offers no **Leave** on a managed channel (membership is derived, so a leave would be undone), and **Hide** stays.
 - **`actions/stream/chat/member.action.ts` (`addMemberToChannel`) refuses adds to managed channels.**
-  A non-staff caller adding to any managed (Postgres-derived) channel receives the typed refusal `DERIVED_CHANNEL_MEMBERSHIP` (403) as a value. A staff add is allowed and audited through `recordOpsAction` (`stream.channel.member.add`). DMs stay closed to everyone. The channel info dialog (`components/chat/ChannelInfoAndManageDialog.tsx`) hides **Add Members** and **Clear chat** on managed channels, because truncate wipes the thread for every member; before this, the consultant in a DM could wipe both sides.
+  Every caller adding to a managed (Postgres-derived) channel, staff included, receives the typed refusal `DERIVED_CHANNEL_MEMBERSHIP` (403) as a value, before any Stream call. Staff reach a team chat through the open route. DMs stay closed to everyone. The channel info dialog (`components/chat/ChannelInfoAndManageDialog.tsx`) hides **Add Members** and **Clear chat** on managed channels, because truncate wipes the thread for every member; before this, the consultant in a DM could wipe both sides.
 - **`actions/stream/chat/user.action.ts` enforces actor checks and PII stripping.**
   Browser-initiated calls require an authenticated session (`requireAuthenticatedStreamActor`),
   filter out users without `STREAM_DATA_PROCESSING` consent (`droppedIds`), and

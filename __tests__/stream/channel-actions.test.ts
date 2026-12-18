@@ -61,6 +61,11 @@ jest.mock("../../lib/stream/dm-eligibility", () => ({
     mockAssertCanDirectMessage(...args),
 }));
 
+const mockRecordOpsAction = jest.fn();
+jest.mock("../../lib/backoffice/ops-action-log", () => ({
+  recordOpsAction: (...args: unknown[]) => mockRecordOpsAction(...args),
+}));
+
 describe("Channel Actions", () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -394,15 +399,31 @@ describe("Channel Actions", () => {
       expect(mockChannel.addMembers).not.toHaveBeenCalled();
     });
 
+    it("refuses staff too on a managed channel, before any Stream call or audit", async () => {
+      const { addMemberToChannel } =
+        await import("../../actions/stream/chat/member.action");
+
+      const result = await addMemberToChannel("webinar-123", "stranger");
+
+      expect(result).toMatchObject({
+        success: false,
+        refusal: { code: "DERIVED_CHANNEL_MEMBERSHIP" },
+      });
+      expect(mockStreamClient.channel).not.toHaveBeenCalled();
+      expect(mockChannel.create).not.toHaveBeenCalled();
+      expect(mockChannel.addMembers).not.toHaveBeenCalled();
+      expect(mockRecordOpsAction).not.toHaveBeenCalled();
+    });
+
     it("should infer team type for other channels", async () => {
       const { addMemberToChannel } =
         await import("../../actions/stream/chat/member.action");
 
-      await addMemberToChannel("webinar-123", "user789");
+      await addMemberToChannel("staff-room-123", "user789");
 
       expect(mockStreamClient.channel).toHaveBeenCalledWith(
         "team",
-        "webinar-123",
+        "staff-room-123",
       );
     });
 
