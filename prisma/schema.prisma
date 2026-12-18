@@ -3118,10 +3118,8 @@ model DataBreach {
   @@index([detectedAt])
 }
 
-/// DPDP Rule 13 grievance intake (#701, minimal). A data principal files a
-/// grievance; ops sees it via a recorded system event and works it manually.
-/// The redressal SLA workflow (assignment, response deadlines, closure audit)
-/// is deferred — this row is the durable intake record.
+/// No longer written: a privacy complaint is a PRIVACY_COMPLAINT SupportCase.
+/// Existing rows stay readable (data export, erasure) until a contract migration drops the table.
 model DpdpGrievance {
   id          String          @id @default(uuid(7)) @db.Uuid
   userId      String @db.Uuid
