@@ -58,9 +58,11 @@ jest.mock("../../lib/stream-client", () => ({
 import "../fixtures/erasure-side-legs-free";
 import "../fixtures/erasure-outbound-free";
 import {
-  eraseStreamPrincipalFootprint,
+  deleteStreamPrincipal,
   scrubUser,
+  streamPrincipalCalls,
 } from "@/lib/compliance/erasure/scrub-user";
+import { runStreamDeletionStep } from "@/lib/compliance/erasure/stream-deletion";
 import { supportScrubModels } from "../fixtures/support-erasure-models";
 import { quietBookingModels } from "../fixtures/erasure-scrub-models";
 
@@ -174,17 +176,22 @@ describe("DPDP erasure Stream principal leg", () => {
     );
   });
 
-  it("treats Stream code 16 (already deleted) as idempotent success in eraseStreamPrincipalFootprint", async () => {
+  it("treats Stream code 16 (already deleted) as no task in deleteStreamPrincipal", async () => {
     mockDeleteUsers.mockRejectedValueOnce(
       Object.assign(new Error("User not found"), { code: 16 }),
     );
 
-    await expect(
-      eraseStreamPrincipalFootprint("u-erased-1"),
-    ).resolves.toBeNull();
+    await expect(deleteStreamPrincipal("u-erased-1")).resolves.toBeNull();
   });
 
   describe("the other person's access to the one-to-one chats", () => {
+    const streamStepAttempt = () =>
+      runStreamDeletionStep(
+        db as never,
+        { erasureRequestId: "er-principal-1", userId: "u-erased-1" },
+        new Date(),
+        streamPrincipalCalls,
+      );
     const chat = (id: string) => ({
       id,
       updatePartial: jest.fn(async (_update: unknown) => ({})),
@@ -196,7 +203,7 @@ describe("DPDP erasure Stream principal leg", () => {
       const team = chat("collab-webinar-plan-1");
       mockQueryChannels.mockResolvedValueOnce([...chats, team]);
 
-      await eraseStreamPrincipalFootprint("u-erased-1");
+      await streamStepAttempt();
 
       expect(mockQueryChannels.mock.calls[0][0]).toEqual({
         type: "messaging",
@@ -217,10 +224,10 @@ describe("DPDP erasure Stream principal leg", () => {
       stuck.updatePartial.mockRejectedValueOnce(new Error("Stream 503"));
       mockQueryChannels.mockResolvedValueOnce([stuck]);
 
-      await expect(eraseStreamPrincipalFootprint("u-erased-1")).rejects.toThrow(
-        "Stream 503",
-      );
+      await expect(streamStepAttempt()).rejects.toThrow("Stream 503");
       expect(mockDeleteUsers).not.toHaveBeenCalled();
+      // No delete was issued, so a later "no such user" may settle the step.
+      expect(db.vendorErasureOutbox.createMany).not.toHaveBeenCalled();
     });
   });
 

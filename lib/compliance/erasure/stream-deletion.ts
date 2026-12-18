@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import type { Db } from "@/lib/prisma";
 import type { VendorStepOutcome } from "./vendor-step";
@@ -98,16 +99,60 @@ export async function polledDeletionOutcome(
   };
 }
 
+/** The calls that erase the person at Stream, in order. */
+export interface StreamPrincipalCalls {
+  /** Revokes their tokens and freezes their one-to-one chats. */
+  prepare: (userId: string) => Promise<void>;
+  /** Asks Stream to delete them; the task it runs, null when it holds no such user. */
+  remove: (userId: string) => Promise<string | null>;
+}
+
+/**
+ * Records that a delete is being issued, over the payload this attempt read. False when another
+ * attempt changed it first, which then owns the delete.
+ */
+async function markDeleteIssued(
+  db: Pick<Db, "vendorErasureOutbox">,
+  key: { erasureRequestId: string; vendor: "STREAM"; vendorRef: string },
+  stored: { payload: Prisma.JsonValue } | null,
+  prior: StreamDeletes,
+  now: Date,
+): Promise<boolean> {
+  const payload = {
+    ...(prior.failed ? { failedStreamTaskId: prior.failed } : {}),
+    streamDeleteIssuedAt: now.toISOString(),
+  };
+  if (!stored) {
+    const { count } = await db.vendorErasureOutbox.createMany({
+      data: [{ ...key, payload }],
+      skipDuplicates: true,
+    });
+    return count > 0;
+  }
+  const { count } = await db.vendorErasureOutbox.updateMany({
+    where: {
+      ...key,
+      status: { not: "SENT" },
+      payload:
+        stored.payload === null
+          ? { equals: Prisma.AnyNull }
+          : { equals: stored.payload },
+    },
+    data: { payload },
+  });
+  return count > 0;
+}
+
 /**
  * One attempt at the STREAM step, the only issuer of Stream's delete for the person: nothing once
- * the step is SENT, else polls the task it waits on, else marks the step and issues the delete.
- * Throws what `erase` throws.
+ * the step is SENT, else polls the task it waits on, else prepares, marks the step and deletes.
+ * Throws what the calls throw.
  */
 export async function runStreamDeletionStep(
   db: Pick<Db, "vendorErasureOutbox">,
   step: { erasureRequestId: string; userId: string },
   now: Date,
-  erase: (userId: string) => Promise<string | null>,
+  stream: StreamPrincipalCalls,
 ): Promise<VendorStepOutcome> {
   const key = {
     erasureRequestId: step.erasureRequestId,
@@ -121,15 +166,14 @@ export async function runStreamDeletionStep(
   if (stored?.status === "SENT") return { kind: "sent" };
   const prior = streamTaskOf(stored?.payload);
   if (prior.waiting) return polledDeletionOutcome(prior.waiting, now);
-  // Written before the call: a task whose id is then lost is never taken for "no such user".
-  await db.vendorErasureOutbox.updateMany({
-    where: { ...key, status: { not: "SENT" } },
-    data: {
-      payload: {
-        ...(prior.failed ? { failedStreamTaskId: prior.failed } : {}),
-        streamDeleteIssuedAt: now.toISOString(),
-      },
-    },
-  });
-  return issuedDeletionOutcome(await erase(step.userId), prior, now);
+  await stream.prepare(step.userId);
+  // Written before the delete: a task whose id is then lost is never taken for "no such user".
+  if (!(await markDeleteIssued(db, key, stored, prior, now))) {
+    return {
+      kind: "held",
+      until: new Date(now.getTime() + STREAM_TASK_POLL_MS),
+      reason: "Another attempt is issuing Stream's delete",
+    };
+  }
+  return issuedDeletionOutcome(await stream.remove(step.userId), prior, now);
 }

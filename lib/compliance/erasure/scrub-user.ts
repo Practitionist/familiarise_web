@@ -141,7 +141,10 @@ import {
   openSelfServiceRequestTx,
 } from "./request-completion";
 import { LATE_WRITE_WINDOW_MS, storedFilesConfirmableAt } from "./storage-hold";
-import { runStreamDeletionStep } from "./stream-deletion";
+import {
+  runStreamDeletionStep,
+  type StreamPrincipalCalls,
+} from "./stream-deletion";
 import { retireReferralCodeTx, scrubTaxIdentityTx } from "./tax-and-referral";
 import { recordVendorStep, type VendorStepOutcome } from "./vendor-step";
 import {
@@ -539,10 +542,8 @@ export async function offboardNotificationVendor(
   return ["novu: subscriber deletion not confirmed — re-run required"];
 }
 
-/** Revokes, freezes and asks Stream to delete the user; returns the delete task Stream runs, null when none. */
-export async function eraseStreamPrincipalFootprint(
-  userId: string,
-): Promise<string | null> {
+/** Revokes the person's Stream tokens and freezes their one-to-one chats, before Stream deletes them. */
+async function prepareStreamPrincipalDeletion(userId: string): Promise<void> {
   const { getStreamChatClient, isExpectedStreamError, isStreamConfigured } =
     await import("@/lib/stream-client");
   if (!isStreamConfigured()) {
@@ -550,20 +551,24 @@ export async function eraseStreamPrincipalFootprint(
       "Stream is not configured — cannot confirm principal deletion",
     );
   }
-
-  const chat = getStreamChatClient();
   try {
-    await chat.revokeUserToken(userId, new Date());
+    await getStreamChatClient().revokeUserToken(userId, new Date());
   } catch (err) {
     if (!isExpectedStreamError(err)) throw err;
   }
-
   const { freezeOneToOneChats } =
     await import("@/lib/stream/erased-user-chats");
   await freezeOneToOneChats(userId);
+}
 
+/** Asks Stream to hard-delete the user and their messages; the task Stream runs, null when it holds no such user. */
+export async function deleteStreamPrincipal(
+  userId: string,
+): Promise<string | null> {
+  const { getStreamChatClient, isExpectedStreamError } =
+    await import("@/lib/stream-client");
   try {
-    const { task_id } = await chat.deleteUsers([userId], {
+    const { task_id } = await getStreamChatClient().deleteUsers([userId], {
       user: "hard",
       messages: "hard",
     });
@@ -573,6 +578,12 @@ export async function eraseStreamPrincipalFootprint(
     return null;
   }
 }
+
+/** The STREAM step's calls: revoke and freeze, then delete. */
+export const streamPrincipalCalls: StreamPrincipalCalls = {
+  prepare: prepareStreamPrincipalDeletion,
+  remove: deleteStreamPrincipal,
+};
 
 async function deleteStreamRecordingCopy(rec: {
   streamCallId: string | null;
@@ -1072,13 +1083,13 @@ async function settleStreamDeletion(
       prisma,
       { erasureRequestId, userId },
       now,
-      eraseStreamPrincipalFootprint,
+      streamPrincipalCalls,
     );
   } catch (error_) {
     const cause = error_ instanceof Error ? error_.message : String(error_);
     reportSentryError(new Error(`${cause} on erasure`), {
       subsystem: "compliance",
-      op: "scrubUser.eraseStreamPrincipalFootprint",
+      op: "scrubUser.streamPrincipalDeletion",
       extra: { userId },
     });
     outcome = outcomeOf([cause]);

@@ -808,10 +808,10 @@ async function drainVendorErasureRetries(
   const now = new Date();
 
   const {
-    eraseStreamPrincipalFootprint,
     offboardNotificationVendor,
     offboardPaymentVendors,
     redriveErasedUserStoredFiles,
+    streamPrincipalCalls,
   } = await import("@/lib/compliance/erasure/scrub-user");
 
   for (const row of rows) {
@@ -841,7 +841,7 @@ async function drainVendorErasureRetries(
           prisma,
           { erasureRequestId: row.erasureRequestId, userId: targetUserId },
           now,
-          eraseStreamPrincipalFootprint,
+          streamPrincipalCalls,
         );
       } else if (row.vendor === "STORAGE") {
         outcome = await redriveErasedUserStoredFiles(prisma, targetUserId);
