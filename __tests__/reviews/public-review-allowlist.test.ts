@@ -166,8 +166,7 @@ describe("sanitisePublicReview", () => {
   });
 
   it("shows an erased reviewer as Deleted user", () => {
-    const out = sanitisePublicReview({
-      ...base,
+    const erased = {
       learnerProfile: {
         user: {
           name: "Erased User 1a2b3c",
@@ -175,8 +174,16 @@ describe("sanitisePublicReview", () => {
           payments: [],
         },
       },
-    });
+    };
+    const out = sanitisePublicReview({ ...base, ...erased });
     expect(out.learnerProfile).toEqual({ user: { name: "Deleted user" } });
+    // An erased author's review marked anonymous is simply anonymous.
+    const anonymous = sanitisePublicReview({
+      ...base,
+      ...erased,
+      isAnonymous: true,
+    });
+    expect(anonymous.learnerProfile).toBeNull();
   });
 
   it("still strips the anonymous reviewer, reply or no reply", () => {

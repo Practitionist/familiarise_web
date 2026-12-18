@@ -91,6 +91,6 @@ export function publicReviewerName(name: string): string {
   const words = name.trim().split(/\s+/u).filter(Boolean);
   if (words.length < 2) return words[0] ?? "";
   // By code point, so a letter outside the Basic Multilingual Plane is never split.
-  const [initial] = Array.from(words[words.length - 1]);
+  const [initial] = Array.from(words.at(-1) ?? "");
   return `${words[0]} ${initial.toUpperCase()}.`;
 }

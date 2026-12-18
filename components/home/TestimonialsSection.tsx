@@ -68,7 +68,10 @@ export function TestimonialsSection({
   const marqueeReviews = useMemo(() => [...reviews, ...reviews], [reviews]);
 
   return (
-    <section className="py-20 md:py-32 bg-gradient-to-b from-zinc-900 via-zinc-950 to-black overflow-hidden relative">
+    <section
+      aria-labelledby="selected-reviews-heading"
+      className="py-20 md:py-32 bg-gradient-to-b from-zinc-900 via-zinc-950 to-black overflow-hidden relative"
+    >
       <div className="absolute inset-0 grid-pattern opacity-20" />
 
       {/* Glow accents */}
@@ -89,11 +92,15 @@ export function TestimonialsSection({
           >
             Reviews
           </Badge>
-          <h2 className="text-fluid-4xl font-bold text-white mb-4 tracking-tight">
-            What <span className="text-zinc-400">learners say</span>
+          <h2
+            id="selected-reviews-heading"
+            className="text-fluid-4xl font-bold text-white mb-4 tracking-tight"
+          >
+            Selected reviews
           </h2>
           <p className="text-lg text-zinc-400 max-w-2xl mx-auto">
-            Reviews from learners who attended a session on Familiarise
+            The newest reviews of 4 stars and up from learners who attended a
+            session. Every review is on the expert&apos;s profile.
           </p>
         </motion.div>
       </div>

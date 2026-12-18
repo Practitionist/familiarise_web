@@ -103,6 +103,7 @@ jest.mock("../../lib/novu/stage-then-attempt", () => ({
 const mockRestore = jest.fn();
 const mockStageEmail = jest.fn(async (..._args: unknown[]) => [] as unknown[]);
 jest.mock("../../lib/moderation/side-effects", () => ({
+  moderationStatementOfReasons: () => "Statement of reasons",
   prepareModerationNotices: async () => ({}),
   applyTransactionalEffects: async () => ({}),
   applyBestEffortEffects: async () => ({}),
@@ -426,6 +427,27 @@ describe("what the controls send is what the doors accept", () => {
       params("reviewId"),
     );
     expect(res.status).toBe(200);
+  });
+
+  it("removing a review from its report's page, and refusing another review's report", async () => {
+    const reviewId = "0193a8b2-0000-7000-8000-0000000000c1";
+    const reportId = "0193a8b2-0000-7000-8000-0000000000d4";
+    mockDb.moderationReport.findUnique.mockResolvedValue({
+      type: "REVIEW",
+      reviewId,
+      reason: "OFF_TOPIC",
+    });
+    const sent = (id: string) =>
+      reviewDelete(
+        req("DELETE", reviewRemovalBody(REASON, reportId)),
+        params("reviewId", id),
+      );
+    expect((await sent(reviewId)).status).toBe(200);
+    const refused = await sent("0193a8b2-0000-7000-8000-0000000000e5");
+    expect(refused.status).toBe(409);
+    await expect(refused.json()).resolves.toMatchObject({
+      code: "REPORT_NOT_FOR_REVIEW",
+    });
   });
 
   it("a verification decision with applicant feedback", async () => {
