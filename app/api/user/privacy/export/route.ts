@@ -36,6 +36,10 @@ import {
   PURPOSE_CODE_META,
 } from "@/lib/compliance/purpose-codes";
 import { readSupportExport } from "@/lib/support/privacy-export";
+import {
+  STATUTORY_ACK_HOURS,
+  STATUTORY_RESOLUTION_DAYS,
+} from "@/lib/support/sla";
 import { readFilesExport } from "@/lib/compliance/privacy-files-export";
 import { readSessionAccessLog } from "@/lib/auth/session-access-log";
 import {
@@ -492,8 +496,7 @@ export async function GET() {
           "We keep security and processing logs, with no direct identifiers, for at least 1 year.",
         sessionAccessLogRetention:
           "For 180 days after each sign-in session ends, we keep its IP address, device, start time and end time, because Indian cyber-security rules require it. Closing your account unlinks these rows from you, and they are deleted when the 180 days pass. This file lists your newest 500 sessions; sessionAccessLogTruncated is true when older ones exist.",
-        grievanceAndBoardAppeal:
-          "You can raise a complaint in Settings, then Account, then Data protection grievance, and we will resolve it within 90 days. If it is still unresolved, you can take it to the Data Protection Board of India.",
+        grievanceAndBoardAppeal: `You can raise a complaint in Settings, then Account, then Privacy complaint. It becomes a support case with a reference number, which you can follow in your support cases; we acknowledge it within ${STATUTORY_ACK_HOURS} hours and resolve it within ${STATUTORY_RESOLUTION_DAYS} days, inside the 90 days the DPDP Rules allow. If it is still unresolved, you can take it to the Data Protection Board of India.`,
         legalBasis: RETENTION_LEGAL_BASIS,
       },
     };

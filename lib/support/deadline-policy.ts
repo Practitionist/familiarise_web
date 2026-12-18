@@ -1,3 +1,5 @@
+import { PRIVACY_COMPLAINT_CATEGORY } from "./case-topic";
+
 const HOUR = 3_600_000;
 
 export const DEADLINE_HOURS = {
@@ -8,6 +10,16 @@ export const DEADLINE_HOURS = {
   LEGAL_TAKEDOWN: 3,
   CONDUCT_REMOVAL: 72,
 } as const;
+
+/** Statutory complaints: each is a case of its own on the GRIEVANCE deadline, and reports count it as a grievance. */
+const GRIEVANCE_CATEGORIES = ["GRIEVANCE", PRIVACY_COMPLAINT_CATEGORY] as const;
+export type GrievanceCategory = (typeof GRIEVANCE_CATEGORIES)[number];
+
+const GRIEVANCE_CATEGORY_NAMES: readonly string[] = GRIEVANCE_CATEGORIES;
+
+export function isGrievanceCategory(category: string | null): boolean {
+  return category !== null && GRIEVANCE_CATEGORY_NAMES.includes(category);
+}
 
 /** How long after resolution the customer may say "This didn't fix it" on an undecided case. */
 export const REOPEN_WINDOW_MS = 14 * 24 * HOUR;
