@@ -1299,6 +1299,7 @@ Use these checklists to systematically test every feature. Check off each item a
 - [ ] View all platform payments
 - [ ] Approve a support refund of ₹5,000 or less on a case, and check that its audit row (`support.refund.review`) names you
 - [ ] On a case, review a cash refund larger than what the dialog says is left of your ₹30,000 rolling limit: the dialog says an admin sends it and its confirm button stays off
+- [ ] Cancel a booking for the platform within your limits: the dialog asks you to type CANCEL before it cancels
 - [ ] View dispute details
 - [ ] On Payouts, check that no Approve, Reject, Earnings or Organisations is offered
 - [ ] View moderation reports
@@ -1348,8 +1349,9 @@ Use these checklists to systematically test every feature. Check off each item a
 - [ ] On the TDS tab of Invoices & tax, check that the financial year selected on load is the one open in India, record a filing dated today and check that it is stored as that calendar day at 00:00 UTC
 - [ ] Check that a refund above ₹25,000 runs at once for an admin, with the typed confirm, and that Payouts has no Approvals tab
 - [ ] Submit dispute evidence
-- [ ] Approve a consultant payout you created yourself; at ₹10,000 or more the dialog asks you to type APPROVE, and nothing on the page mentions a second admin
-- [ ] On the Organisations tab of Payouts, check the line on which payouts need your approval names the amount and the days, and that the Approve dialog says only who approved it for the organisation, or created it as a member, cannot approve it; co-approve a payout you started from the back office
+- [ ] Approve a consultant payout you created yourself; at ₹10,000 or more the dialog shows a red banner and keeps Approve off until you type APPROVE, and nothing on the page mentions a second admin
+- [ ] Check each typed word holds its confirm off until typed: REFUND on a refund or support refund approval of ₹10,000 or more and on a large parked capture's "Refund to source", CANCEL on Cancel booking and Cancel whole series, OFFLINE on Start offline mode, APPROVE on a fee schedule; each dialog's banner says what happens and whether it can be undone
+- [ ] On the Organisations tab of Payouts, check the line on which payouts need your approval names the amount and the days, and that the Approve dialog says only who approved it for the organisation, or created it as a member, cannot approve it; co-approve a payout you started from the back office after typing APPROVE
 - [ ] On Organizations, check that dates read as IST dates (not `9/14/2026`) and that the SSO approvals and the verification queue page past their first page
 - [ ] On the Fee schedule tab of Pricing & referrals, propose a schedule as a percentage with an IST effective-from time, then approve it yourself at once by typing APPROVE (any ADMIN may, its author included); check the worked example against a real ₹1,000 booking
 - [ ] Send a newsletter test with a reason and find its audit row (`newsletter.broadcast`)

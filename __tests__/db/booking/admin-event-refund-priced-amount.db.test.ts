@@ -113,6 +113,7 @@ async function partialRefund(paymentId: string, amountPaise: number) {
         amountPaise,
         idempotencyKey: randomUUID(),
         reason: "goodwill for a late start",
+        confirm: "REFUND",
       }),
     }),
     { params: Promise.resolve({}) },

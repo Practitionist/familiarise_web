@@ -63,6 +63,7 @@ const issue = (paymentId: string, idempotencyKey: string = randomUUID()) =>
         paymentId,
         idempotencyKey,
         reason: "learner asked for a refund",
+        confirm: "REFUND",
       }),
     }),
     { params: Promise.resolve({}) },

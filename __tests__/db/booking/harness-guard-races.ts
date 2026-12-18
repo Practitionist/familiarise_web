@@ -90,6 +90,7 @@ export async function issue(body: {
         ...body,
         idempotencyKey: randomUUID(),
         reason: "operator refund",
+        confirm: "REFUND",
       }),
     }),
     { params: Promise.resolve({}) },
