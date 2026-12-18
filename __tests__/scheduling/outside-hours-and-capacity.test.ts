@@ -5,6 +5,7 @@
 import {
   atomIsFree,
   atomIsPlaceable,
+  atomIsPlaceableAfterStart,
   describeAtom,
   selectionConflicts,
   sessionsThatFit,
@@ -36,6 +37,16 @@ describe("sessionsThatFitByDay", () => {
     expect(sessionsThatFitByDay(starts, 2, { cap: 2, dayKeyOf: utcDay })).toBe(
       3,
     );
+  });
+
+  it("moves on to the next day's start when a day is at its cap, instead of spending the time", () => {
+    // 10:00 to 11:00 on the 12th, then 23:30 to 01:00 across midnight.
+    const starts = [0, 1, 27, 28, 29].map(at);
+    // The 12th takes 10:00; 23:30 would be its second start, so 00:00 on the 13th fits.
+    expect(sessionsThatFitByDay(starts, 2, { cap: 1, dayKeyOf: utcDay })).toBe(
+      2,
+    );
+    expect(sessionsThatFitByDay(starts, 2, null)).toBe(2);
   });
 
   it("counts a session that runs past midnight on the day it starts", () => {
@@ -82,6 +93,27 @@ describe("closed time while placing outside the published hours", () => {
     expect(atomIsPlaceable(atom)).toBe(false);
   });
 
+  describe("the booking horizon", () => {
+    // The last half-hour a session may start in is `at(0)`.
+    const pastHorizon = (startMs: number) => startMs > at(0);
+    const closed = (startMs: number) =>
+      closedAt(startMs, {
+        closedPickable: always,
+        closedBeyondHorizon: pastHorizon,
+      });
+
+    it("refuses a session that would start on closed time past it", () => {
+      const atom = closed(at(1));
+      expect(atom.isBeyondHorizon).toBe(true);
+      expect(atomIsPlaceable(atom)).toBe(false);
+    });
+
+    it("lets a session that starts inside it run over closed time past it, as over published time", () => {
+      expect(atomIsPlaceable(closed(at(0)))).toBe(true);
+      expect(atomIsPlaceableAfterStart(closed(at(1)))).toBe(true);
+    });
+  });
+
   it("never turns booked time into a pick", () => {
     const booked = describeAtom(
       at(0),
@@ -112,6 +144,16 @@ describe("closed time while placing outside the published hours", () => {
           window,
         ).size,
       ).toBe(0);
+    });
+
+    it("ends it when the booking's dates no longer hold it", () => {
+      const moved = atomContext([], NOW, {
+        closedPickable: always,
+        allowedStartMs: at(1),
+      });
+      expect(selectionConflicts(picked, moved, window).get(at(0))).toBe(
+        "expired",
+      );
     });
 
     it("ends it by the clock or the plan's limits, never as taken", () => {

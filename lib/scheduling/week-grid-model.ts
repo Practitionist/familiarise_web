@@ -62,6 +62,8 @@ export interface AtomContext {
    * plan's own limits leave a closed atom free to take.
    */
   closedPickable?: (startMs: number, endMs: number) => boolean;
+  /** Whether closed time starts later than a 1:1 may be placed; published time carries the server's flag. */
+  closedBeyondHorizon?: (startMs: number) => boolean;
 }
 
 /** Too soon for this grid's writer: the server said so, or the clock has since moved. */
@@ -98,7 +100,7 @@ export interface AtomState {
   isStaying: boolean;
   isTentative: boolean;
   isRequested: boolean;
-  /** Closed time the expert may place a session on, for this booking alone. */
+  /** Closed time a session of this booking may run over; whether one may start there is `atomIsClosedStart`. */
   isClosedPickable: boolean;
   /** Booked time the published hours do not cover, that has not ended; the server says so only to the host. */
   isOutsidePublishedHours: boolean;
@@ -142,7 +144,9 @@ export function describeAtom(
   );
   const isTooSoon = isTooSoonAt(startMs, endMs, server, ctx);
   const isLimitReached = server?.limitReached === true;
-  const isBeyondHorizon = server?.beyondHorizon === true;
+  const isBeyondHorizon =
+    server?.beyondHorizon === true ||
+    (!server && ctx.closedBeyondHorizon?.(startMs) === true);
   const isOutsideCoHostHours = server?.outsideCoHostHours === true;
   // Time that has ended leaves nothing to act on or wait for, so it stays booked.
   const isOutsidePublishedHours =
@@ -197,8 +201,10 @@ export function describeAtom(
 
 /**
  * This booking's sessions that sit outside the published hours, in time order:
- * each unbroken run of its atoms with at least one uncovered atom, whole. The
- * grid paints them "This booking", so the tray is where they are named.
+ * each session with at least one uncovered atom, whole. A session is an
+ * unbroken run of the booking's atoms, cut where `sessionStarts` says the next
+ * one begins, so back-to-back sessions are judged apart. The grid paints them
+ * "This booking", so the tray is where they are named.
  */
 export function ownSessionsNeedingAttention(
   cells: Iterable<
@@ -207,6 +213,7 @@ export function ownSessionsNeedingAttention(
       "startMs" | "endMs" | "isThisEvent" | "isOutsidePublishedHours"
     >
   >,
+  sessionStarts: ReadonlySet<number> = new Set(),
 ): { startMs: number; endMs: number }[] {
   const own = [...cells]
     .filter((cell) => cell.isThisEvent)
@@ -214,7 +221,11 @@ export function ownSessionsNeedingAttention(
   const runs: { startMs: number; endMs: number; uncovered: boolean }[] = [];
   for (const cell of own) {
     const last = runs[runs.length - 1];
-    if (last && last.endMs === cell.startMs) {
+    if (
+      last &&
+      last.endMs === cell.startMs &&
+      !sessionStarts.has(cell.startMs)
+    ) {
       last.endMs = cell.endMs;
       last.uncovered ||= cell.isOutsidePublishedHours;
     } else {
@@ -244,6 +255,13 @@ export function atomIsFree(atom: AtomState): boolean {
   );
 }
 
+/** Closed time a session may start on: the booking horizon binds the start, as on published time. */
+export function atomIsClosedStart(
+  atom: Pick<AtomState, "isClosedPickable" | "isBeyondHorizon">,
+): boolean {
+  return atom.isClosedPickable && !atom.isBeyondHorizon;
+}
+
 /**
  * A free atom, closed time the expert asked to place on, or an upcoming atom of
  * this booking's own that is being moved: a session may take any of them.
@@ -251,7 +269,7 @@ export function atomIsFree(atom: AtomState): boolean {
 export function atomIsPlaceable(atom: AtomState): boolean {
   return (
     atomIsFree(atom) ||
-    atom.isClosedPickable ||
+    atomIsClosedStart(atom) ||
     (atom.isThisEvent &&
       !atom.isStaying &&
       !atom.isInPast &&
@@ -378,25 +396,35 @@ export function sessionsThatFit(
 
 /**
  * The whole sessions `starts` hold when no day may start more than `perDay.cap`
- * of them: what a booking can place in that time. A session that runs past
- * midnight counts on the day it starts.
+ * of them: what a booking can place in that time. Sessions are taken earliest
+ * first; a start on a day already at its cap is passed over without spending
+ * its time, so the next day may start there. A session that runs past midnight
+ * counts on the day it starts.
  */
 export function sessionsThatFitByDay(
   starts: Iterable<number>,
   size: number,
   perDay: { cap: number; dayKeyOf: (startMs: number) => string } | null,
 ): number {
-  const sessions = wholeSessionStarts(starts, size);
-  if (!perDay) return sessions.length;
-  const byDay = new Map<string, number>();
-  for (const startMs of sessions) {
-    const key = perDay.dayKeyOf(startMs);
-    byDay.set(key, (byDay.get(key) ?? 0) + 1);
-  }
+  if (!perDay) return wholeSessionStarts(starts, size).length;
+  const sorted = [...new Set(starts)].sort((a, b) => a - b);
+  const per = Math.max(1, size);
+  const startedOn = new Map<string, number>();
   let fits = 0;
-  byDay.forEach((count) => {
-    fits += Math.min(count, perDay.cap);
-  });
+  let index = 0;
+  while (index + per <= sorted.length) {
+    const startMs = sorted[index];
+    const unbroken = sorted[index + per - 1] === startMs + (per - 1) * ATOM_MS;
+    const day = perDay.dayKeyOf(startMs);
+    const started = startedOn.get(day) ?? 0;
+    if (unbroken && started < perDay.cap) {
+      startedOn.set(day, started + 1);
+      fits += 1;
+      index += per;
+    } else {
+      index += 1;
+    }
+  }
   return fits;
 }
 
@@ -494,10 +522,16 @@ export function selectionConflicts(
     const server = ctx.serverCells.get(startMs);
     if (!server && ctx.closedPickable) {
       // A pick outside the published hours has no cell to be taken: only the
-      // clock and the plan's limits end it.
+      // clock, the booking's dates and the plan's limits end it.
       const endMs = startMs + ATOM_MS;
       if (
         endMs < ctx.nowMs ||
+        isOutsideAllowedRange(
+          startMs,
+          endMs,
+          ctx.allowedStartMs,
+          ctx.allowedEndMs,
+        ) ||
         isTooSoonAt(startMs, endMs, undefined, ctx) ||
         !ctx.closedPickable(startMs, endMs)
       ) {

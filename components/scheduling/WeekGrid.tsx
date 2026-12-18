@@ -30,6 +30,7 @@ import {
 import type { GridBlock } from "@/lib/scheduling/grid-blocks";
 import { GRID_COLS } from "@/lib/scheduling/week-grid-geometry";
 import {
+  atomIsClosedStart,
   fitLabel,
   type CellView,
   type OverlapDetail,
@@ -214,7 +215,7 @@ function sameCellProps(
     a.paintKey === b.paintKey &&
     a.cell.stateLabel === b.cell.stateLabel &&
     a.cell.isStaying === b.cell.isStaying &&
-    a.cell.isClosedPickable === b.cell.isClosedPickable &&
+    atomIsClosedStart(a.cell) === atomIsClosedStart(b.cell) &&
     a.cell.isRequested === b.cell.isRequested &&
     a.dayIndex === b.dayIndex &&
     a.rowKey === b.rowKey &&
@@ -256,10 +257,9 @@ const SlotCell = memo(function SlotCell({
   const token = SLOT_STATUS_TOKENS[cell.statusKey];
   const paint = SLOT_STATUS_TOKENS[paintKey];
   // Closed time is a pick only while the expert places outside their hours.
+  const closedStart = atomIsClosedStart(cell);
   const interactive =
-    !readOnly &&
-    (token.interactive || cell.isClosedPickable) &&
-    !cell.isStaying;
+    !readOnly && (token.interactive || closedStart) && !cell.isStaying;
   const label = [
     cell.stateLabel,
     cell.isRequested ? REQUESTED_OUTLINE.label : null,
@@ -276,7 +276,7 @@ const SlotCell = memo(function SlotCell({
       title={
         tooltip
           ? undefined
-          : `${label}. ${cell.isClosedPickable ? "Click to place a session here, for this booking only." : token.hint}`
+          : `${label}. ${closedStart ? "Click to place a session here, for this booking only." : token.hint}`
       }
       data-day-index={dayIndex}
       data-row-key={rowKey}
@@ -291,7 +291,7 @@ const SlotCell = memo(function SlotCell({
           joinBottom && "border-b-0",
           readOnly && "cursor-default",
           cell.isStaying && "cursor-not-allowed",
-          cell.isClosedPickable &&
+          closedStart &&
             "cursor-pointer outline-dotted outline-1 -outline-offset-[3px] outline-foreground/50",
           cell.isRequested && REQUESTED_OUTLINE.className,
         ),

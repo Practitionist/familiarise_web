@@ -110,6 +110,20 @@ describe("recheckPickDraft", () => {
     });
   });
 
+  it("asks about a session's start and its later half-hours apart", () => {
+    // The start must be a time a session may start at; the rest only run over.
+    const startsOnly = (start: number, afterStart: boolean) =>
+      afterStart || start === at(0);
+    expect(recheckPickDraft([at(0), at(1)], 2, startsOnly)).toEqual({
+      kept: [at(0), at(1)],
+      droppedSessions: 0,
+    });
+    expect(recheckPickDraft([at(6), at(7)], 2, startsOnly)).toEqual({
+      kept: [],
+      droppedSessions: 1,
+    });
+  });
+
   it("drops a piece that is not a whole session", () => {
     expect(recheckPickDraft([at(0), at(1), at(2)], 2, all)).toEqual({
       kept: [at(0), at(1)],

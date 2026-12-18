@@ -25,10 +25,12 @@ function sessions(
   cells: ReturnType<typeof serverCell>[],
   own: number[],
   nowMs = NOW,
+  sessionStarts: number[] = [],
 ) {
   const context = atomContext(cells, nowMs, { eventStarts: new Set(own) });
   return ownSessionsNeedingAttention(
     cells.map((cell) => describeAtom(cell.startMs, cell.endMs, context)),
+    new Set(sessionStarts),
   );
 }
 
@@ -53,6 +55,19 @@ describe("ownSessionsNeedingAttention", () => {
         [at(0), at(1), at(6), at(7)],
       ),
     ).toEqual([{ startMs: at(6), endMs: at(8) }]);
+  });
+
+  it("lists only the uncovered one of two back-to-back sessions", () => {
+    // 10:00 to 11:00 is inside the hours; 11:00 to 12:00 is not.
+    const own = [at(0), at(1), at(2), at(3)];
+    expect(
+      sessions(
+        [booked(at(0)), booked(at(1)), uncovered(at(2)), uncovered(at(3))],
+        own,
+        NOW,
+        [at(0), at(2)],
+      ),
+    ).toEqual([{ startMs: at(2), endMs: at(4) }]);
   });
 
   it("never lists another booking's session, which the grid paints instead", () => {

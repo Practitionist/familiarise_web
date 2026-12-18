@@ -74,11 +74,13 @@ export function writePickDraft(key: string, draft: PickDraft): void {
  * A restored draft against the grid's current data. The picks are read as
  * sessions of `sessionAtoms` half-hours, cut from the start of each unbroken
  * run; a session is kept only when every half-hour of it is still pickable.
+ * `afterStart` tells a half-hour the session runs over from the one it starts
+ * on, because a rule such as the booking horizon binds the start alone.
  */
 export function recheckPickDraft(
   starts: readonly number[],
   sessionAtoms: number,
-  isPickable: (startMs: number) => boolean,
+  isPickable: (startMs: number, afterStart: boolean) => boolean,
 ): { kept: number[]; droppedSessions: number } {
   const size = Math.max(1, sessionAtoms);
   const sorted = [...new Set(starts)].sort((a, b) => a - b);
@@ -87,7 +89,10 @@ export function recheckPickDraft(
   let session: number[] = [];
   const close = () => {
     if (session.length === 0) return;
-    if (session.length === size && session.every(isPickable)) {
+    if (
+      session.length === size &&
+      session.every((startMs, index) => isPickable(startMs, index > 0))
+    ) {
       kept.push(...session);
     } else {
       droppedSessions += 1;

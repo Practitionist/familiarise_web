@@ -120,6 +120,7 @@ import {
   writePickDraft,
 } from "@/lib/scheduling/pick-draft";
 import {
+  atomIsClosedStart,
   atomIsPlaceable,
   atomIsPlaceableAfterStart,
   buildWeekCells,
@@ -584,6 +585,11 @@ const EMPTY_STARTS: ReadonlySet<number> = new Set();
 type OffHoursPick = "closed" | "unverified";
 const NO_OFF_HOURS_PICKS: ReadonlyMap<number, OffHoursPick> = new Map();
 
+/** A start later than a 1:1 may be placed today. */
+function startsPastBookingHorizon(startMs: number): boolean {
+  return isBeyondBookingHorizon(startMs, Date.now());
+}
+
 function startsOf(slots: readonly { startTime: Date }[]): Set<number> {
   return new Set(slots.map((slot) => slot.startTime.getTime()));
 }
@@ -966,13 +972,12 @@ export function UnifiedCalendar({
   // Closed time may be taken only where the plan's own limits leave room.
   const closedHasRoom = useCallback(
     (startMs: number, endMs: number) =>
-      !(quota && cellLimitReached(quota, startMs, endMs)) &&
-      !(
-        eventType === "consultation" &&
-        isBeyondBookingHorizon(startMs, Date.now())
-      ),
-    [quota, eventType],
+      !(quota && cellLimitReached(quota, startMs, endMs)),
+    [quota],
   );
+  // Only a 1:1 is bound by the booking horizon, and only where it starts.
+  const closedBeyondHorizon =
+    eventType === "consultation" ? startsPastBookingHorizon : undefined;
   const closedPickable = placingOutside ? closedHasRoom : undefined;
   const baseContext = useMemo<AtomContext>(
     () => ({
@@ -988,6 +993,7 @@ export function UnifiedCalendar({
       allowedEndMs,
       leadMs,
       closedPickable,
+      closedBeyondHorizon,
     }),
     [
       serverCells,
@@ -1001,6 +1007,7 @@ export function UnifiedCalendar({
       allowedEndMs,
       leadMs,
       closedPickable,
+      closedBeyondHorizon,
     ],
   );
 
@@ -1111,10 +1118,15 @@ export function UnifiedCalendar({
     const { kept, droppedSessions } = recheckPickDraft(
       draft.starts,
       slotLimits.slotsPerSession,
-      (startMs) =>
-        startMs < cellsWindow.startMs ||
-        startMs >= cellsWindow.endMs ||
-        atomIsPlaceable(describeAtom(startMs, startMs + ATOM_MS, context)),
+      (startMs, afterStart) => {
+        if (startMs < cellsWindow.startMs || startMs >= cellsWindow.endMs) {
+          return true;
+        }
+        const atom = describeAtom(startMs, startMs + ATOM_MS, context);
+        return afterStart
+          ? atomIsPlaceableAfterStart(atom)
+          : atomIsPlaceable(atom);
+      },
     );
     setOutsideHoursOn(outside);
     // A pick restored with the switch on may sit on closed time until its week is seen.
@@ -1434,7 +1446,9 @@ export function UnifiedCalendar({
     const previewCell = weekCells.byStart.get(previewStart);
     if (
       !previewCell ||
-      !(isFreeStatusKey(previewCell.statusKey) || previewCell.isClosedPickable)
+      !(
+        isFreeStatusKey(previewCell.statusKey) || atomIsClosedStart(previewCell)
+      )
     ) {
       return [];
     }
@@ -1573,7 +1587,11 @@ export function UnifiedCalendar({
         });
         return;
       }
-      if (!cell.isThisEvent && cell.statusKey === "beyondHorizon") {
+      if (
+        !cell.isThisEvent &&
+        (cell.statusKey === "beyondHorizon" ||
+          (cell.isClosedPickable && cell.isBeyondHorizon))
+      ) {
         toast({
           title: SLOT_STATUS_TOKENS.beyondHorizon.label,
           description: `${SLOT_STATUS_TOKENS.beyondHorizon.hint} Pick an earlier time.`,
