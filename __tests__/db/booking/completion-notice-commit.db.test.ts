@@ -207,7 +207,10 @@ const SWEPT: {
 it.each(SWEPT)(
   "auto-complete, $name: a failed email write keeps it open; the next run completes it with one email per recipient",
   async ({ arrange }) => {
-    await expectEmailCommitsWithChange(await arrange());
+    const change = await arrange();
+    await expectEmailCommitsWithChange(change);
+    // The run after the completion leaves it completed.
+    expect(await change.status()).toBe(change.after);
   },
 );
 
