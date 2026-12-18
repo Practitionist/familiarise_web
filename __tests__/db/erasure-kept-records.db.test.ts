@@ -2,7 +2,8 @@
  * What an erasure keeps without the person, on real Postgres: call presence keeps its intervals
  * under a pseudonym, delivery events keep what deliverability needs and lose the address, a
  * review of an expert or a product keeps its star while its text, its past versions and the
- * reviewer's name go, and the person's own replies to reviews lose their text.
+ * reviewer's name go, and the person's own replies to reviews lose their text, also for a person
+ * erased before these rules, whose pages are purged.
  */
 import { randomUUID } from "node:crypto";
 import "../fixtures/erasure-vendors-succeed";
@@ -13,12 +14,22 @@ import {
   sanitisePublicReview,
 } from "../../lib/data/review-public";
 import { scrubUser } from "../../lib/compliance/erasure/scrub-user";
+import {
+  purgeDigitalProductSurfaces,
+  purgeReviewSurfaces,
+} from "../../lib/data/public-cache";
 import { reviewerDisplayName } from "../../lib/digital-products/review-display";
 import { clientOf, seedSubject } from "./erasure-harness";
 import { relaxedInsert } from "./relaxed-insert-harness";
 import { inRolledBackTransaction } from "./rollback-harness";
 import { seedHost } from "./booking/harness";
 import { seedConsultationRoom, type Room } from "./stream/harness-rooms";
+
+jest.mock("../../lib/data/public-cache", () => ({
+  ...jest.requireActual("../../lib/data/public-cache"),
+  purgeReviewSurfaces: jest.fn(),
+  purgeDigitalProductSurfaces: jest.fn(),
+}));
 
 const JOINED = new Date("2026-11-02T10:00:00Z");
 const LEFT = new Date("2026-11-02T10:45:00Z");
@@ -401,4 +412,69 @@ it("erases the words of the seller's report on a review, and keeps that a report
     reportedAt: JOINED,
     reportResolvedAt: LEFT,
   });
+});
+
+it("scrubs the reviews and replies of a person erased before these rules, and purges the pages that show them", async () => {
+  const [host, coHost] = [await seedHost(), await seedHost()];
+  jest.mocked(purgeReviewSurfaces).mockClear();
+  jest.mocked(purgeDigitalProductSurfaces).mockClear();
+  const left = await inRolledBackTransaction(async (tx) => {
+    const subject = await seedSubject(tx);
+    const written = await review(
+      tx,
+      subject.learner,
+      host.expertProfileId,
+      "ONE_TO_ONE",
+    );
+    const replies = await seedProductReviewsAndReplies(tx, subject, [
+      host,
+      coHost,
+    ]);
+    await tx.$executeRawUnsafe(`SET LOCAL session_replication_role = origin`);
+    // An erasure that ran before review text, replies and report reasons were scrubbed.
+    await tx.user.update({
+      where: { id: subject.user },
+      data: {
+        name: "Erased User legacy",
+        erasedAt: JOINED,
+        pseudonymousId: `legacy-${newId()}`,
+      },
+    });
+
+    await scrubUser(clientOf(tx), subject.user);
+
+    const [expertText, productTexts] = await Promise.all([
+      tx.expertReview.findMany({
+        where: { id: { in: [written, replies.repliedTo] } },
+        select: { reviewDescription: true, replyBody: true, isAnonymous: true },
+      }),
+      tx.digitalProductReview.findMany({
+        where: { id: { in: [replies.own, replies.live, replies.removed] } },
+        select: { body: true, replyBody: true, reportReason: true },
+      }),
+    ]);
+    return { written, expertText, productTexts };
+  });
+
+  expect(left.expertText).toEqual(
+    expect.arrayContaining([
+      { reviewDescription: null, replyBody: null, isAnonymous: true },
+      {
+        reviewDescription: "Asha here: it changed my career",
+        replyBody: null,
+        isAnonymous: false,
+      },
+    ]),
+  );
+  expect(left.productTexts).toEqual(
+    expect.arrayContaining([
+      { body: null, replyBody: null, reportReason: null },
+      { body: "A buyer's words", replyBody: null, reportReason: "[erased]" },
+      { body: "A buyer's words", replyBody: null, reportReason: null },
+    ]),
+  );
+  expect(purgeReviewSurfaces).toHaveBeenCalled();
+  expect(purgeDigitalProductSurfaces).toHaveBeenCalledWith(
+    expect.objectContaining({ expertProfileId: host.expertProfileId }),
+  );
 });
