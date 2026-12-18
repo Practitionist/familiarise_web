@@ -14,7 +14,10 @@ jest.mock("../../hooks/scheduling/useCalendarData", () => ({
 
 jest.mock("../../hooks/scheduling/useScheduling", () => ({
   earliestSelectedSlot: () => null,
-  useEventSlotAllocation: () => allocation,
+  useEventSlotAllocation: (options: Record<string, unknown>) => {
+    allocationOptions = options;
+    return allocation;
+  },
 }));
 
 import React from "react";
@@ -73,9 +76,12 @@ function openDays(): Map<number, ServerCell> {
 const toastMock = jest.fn();
 let calendarData: Record<string, unknown>;
 let allocation: Record<string, unknown>;
+/** What the grid last handed the allocation hook. */
+let allocationOptions: Record<string, unknown> = {};
 
 beforeEach(() => {
   toastMock.mockClear();
+  window.sessionStorage.clear();
   calendarData = {
     consultantDetails: { id: "consultant-1", name: "Ada" },
     serverCells: openDays(),
@@ -104,6 +110,7 @@ beforeEach(() => {
     toggleSlot: jest.fn(),
     clearSlots: jest.fn(),
     removeSlots: jest.fn(),
+    setSelectedSlots: jest.fn(),
     manualAllocate: jest.fn(),
     autoAllocate: jest.fn(),
     partialOffer: null,
@@ -686,6 +693,389 @@ describe("UnifiedCalendar booking dates", () => {
     expect(screen.getByRole("dialog").textContent).toContain(
       "Heavy line: where this booking's dates start and end",
     );
+  });
+});
+
+describe("UnifiedCalendar ways forward", () => {
+  const tray = () => screen.getByTestId("session-tray");
+  /** A mentorship whose plan week is Mon 10 to Sun 16 Jun, all of it loaded. */
+  const PLAN_WEEK: Partial<UnifiedCalendarProps> = {
+    eventType: "subscription",
+    eventId: "subscription-1",
+    sessionDurationInHours: 1,
+    sessionsPerWeek: 3,
+    allowedStart: new Date(at(10, 0)),
+    allowedEnd: new Date(at(17, 0)),
+    showAllocationButtons: true,
+  };
+  /** `count` one-hour picks from 9:00 on Tue 11 Jun, then Wed 12 Jun. */
+  function pick(count: number): void {
+    allocation.selectedSlots = [11, 12].slice(0, count).flatMap((date) =>
+      [at(date, 9), at(date, 9, 30)].map((start) => ({
+        startTime: new Date(start),
+        endTime: new Date(start + ATOM),
+        isAvailable: true,
+        isBooked: false,
+      })),
+    );
+  }
+
+  beforeEach(() => {
+    calendarData.cellsWindow = { startMs: at(10, 0), endMs: at(17, 0) };
+    allocation.requiredSlots = 6;
+  });
+
+  describe("the shortage", () => {
+    it("says before any pick that fewer sessions fit in the open hours than the week needs", () => {
+      // Two open days and one session a day: two of the three fit.
+      renderGrid(PLAN_WEEK);
+      expect(screen.getByTestId("tray-shortage").textContent).toBe(
+        "2 of 3 fit in your open hours",
+      );
+    });
+
+    it("stays the same as the expert picks", () => {
+      pick(2);
+      renderGrid(PLAN_WEEK);
+      expect(screen.getByTestId("tray-shortage").textContent).toBe(
+        "2 of 3 fit in your open hours",
+      );
+    });
+
+    it("says nothing when the open hours hold what is needed", () => {
+      allocation.requiredSlots = 4;
+      renderGrid(PLAN_WEEK);
+      expect(screen.queryByTestId("tray-shortage")).toBeNull();
+    });
+
+    it("says nothing unless the loaded times cover the booking's whole dates", () => {
+      // A class's period runs past the one week the grid has loaded.
+      renderGrid({
+        ...PLAN_WEEK,
+        eventType: "class",
+        eventId: "class-1",
+        allowedEnd: new Date(at(30, 0)),
+      });
+      expect(screen.queryByTestId("tray-shortage")).toBeNull();
+    });
+  });
+
+  describe("Save N now", () => {
+    it("saves part of a mentorship's week and says what happens to the rest", () => {
+      pick(2);
+      renderGrid(PLAN_WEEK);
+      const save = within(tray()).getByRole("button", { name: "Save 2 now" });
+      expect(save).toBeEnabled();
+      expect(tray().textContent).toContain(
+        "The other 1 session stays to be placed later. Your learner is told now how many are booked.",
+      );
+      fireEvent.click(save);
+      expect(allocation.manualAllocate).toHaveBeenCalledWith({
+        allowPartial: true,
+      });
+    });
+
+    it("saves a full week as before, with no partial flag", () => {
+      pick(2);
+      allocation.requiredSlots = 4;
+      renderGrid(PLAN_WEEK);
+      fireEvent.click(
+        within(tray()).getByRole("button", { name: "Save picked times" }),
+      );
+      expect(allocation.manualAllocate).toHaveBeenCalledWith(undefined);
+    });
+
+    it.each([
+      ["a class", { eventType: "class", eventId: "class-1" } as const],
+      ["a 1:1", { eventType: "consultation", durationInHours: 1 } as const],
+    ])("is not offered for %s", (_kind, subject) => {
+      pick(2);
+      renderGrid({ ...PLAN_WEEK, ...subject });
+      expect(
+        within(tray()).queryByRole("button", { name: /^Save \d+ now$/ }),
+      ).toBeNull();
+      expect(
+        within(tray()).getByRole("button", { name: "Save picked times" }),
+      ).toBeDisabled();
+    });
+
+    it("is not offered while released sessions are being re-placed", () => {
+      pick(2);
+      calendarData.eventTentativeSlots = [
+        {
+          startTime: new Date(at(13, 9)),
+          endTime: new Date(at(13, 9, 30)),
+          isAvailable: false,
+          isBooked: true,
+        },
+      ];
+      renderGrid(PLAN_WEEK);
+      expect(
+        within(tray()).getByRole("button", { name: "Save picked times" }),
+      ).toBeDisabled();
+    });
+  });
+
+  describe("Place outside my hours", () => {
+    const outside = () =>
+      within(tray()).queryByRole("checkbox", {
+        name: "Place outside my hours",
+      });
+    // 12:00 on Wed 12 Jun: the closed lunch hour, inside the drawn rows.
+    const LUNCH = at(12, 12);
+
+    it("is off until asked, and a click on closed time says how to ask", () => {
+      renderGrid({ ...PLAN_WEEK, outsideHoursAllowed: true });
+      expect(outside()).not.toBeChecked();
+      expect(allocationOptions.allowOverride).toBeUndefined();
+      expect(cellButton(LUNCH)).toHaveAttribute("aria-disabled", "true");
+
+      fireEvent.click(cellButton(LUNCH));
+      expect(allocation.toggleSlot).not.toHaveBeenCalled();
+      expect(toastMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ title: "Outside your hours" }),
+      );
+    });
+
+    it("lets closed time be picked, and sends the override, once switched on", () => {
+      renderGrid({ ...PLAN_WEEK, outsideHoursAllowed: true });
+      fireEvent.click(outside() as HTMLElement);
+
+      expect(outside()).toBeChecked();
+      expect(allocationOptions.allowOverride).toBe(true);
+      const lunch = cellButton(LUNCH);
+      expect(lunch).not.toHaveAttribute("aria-disabled");
+      expect(lunch).toHaveAttribute("data-slot-state", "unavailable");
+      expect(lunch.getAttribute("title")).toContain(
+        "Click to place a session here, for this booking only.",
+      );
+
+      fireEvent.click(lunch);
+      const [, group] = (allocation.toggleSlot as jest.Mock).mock.calls[0] as [
+        unknown,
+        { startTime: Date }[],
+      ];
+      expect(group.map((slot) => slot.startTime.getTime())).toEqual([
+        LUNCH,
+        LUNCH + ATOM,
+      ]);
+    });
+
+    it("never offers time outside the booking's dates, even switched on", () => {
+      // The dates end at noon on Wed 12 Jun, so the lunch hour is outside them.
+      renderGrid({
+        ...PLAN_WEEK,
+        allowedEnd: new Date(at(12, 12)),
+        outsideHoursAllowed: true,
+      });
+      fireEvent.click(outside() as HTMLElement);
+      expect(cellButton(LUNCH)).toHaveAttribute("aria-disabled", "true");
+    });
+
+    it("is neither shown nor sent where the surface does not offer it", () => {
+      renderGrid({ ...PLAN_WEEK, eventType: "class", eventId: "class-1" });
+      expect(outside()).toBeNull();
+      expect(allocationOptions.allowOverride).toBeUndefined();
+
+      fireEvent.click(cellButton(LUNCH));
+      expect(allocation.toggleSlot).not.toHaveBeenCalled();
+      expect(toastMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ title: "Slot unavailable" }),
+      );
+    });
+  });
+
+  describe("Edit my hours", () => {
+    it("opens the expert's Availability page in a new tab", () => {
+      renderGrid(PLAN_WEEK);
+      const link = within(tray()).getByRole("link", { name: /^Edit my hours/ });
+      expect(link).toHaveAttribute(
+        "href",
+        "/dashboard/consultant/consultant-1/availability",
+      );
+      expect(link).toHaveAttribute("target", "_blank");
+      expect(link.getAttribute("rel")).toContain("noopener");
+      expect(link).toHaveAccessibleName("Edit my hours (opens in a new tab)");
+    });
+
+    it("is not shown where the grid does not own the save", () => {
+      renderGrid({ ...PLAN_WEEK, mode: "select" });
+      expect(within(tray()).queryByRole("link")).toBeNull();
+    });
+  });
+});
+
+describe("UnifiedCalendar saved picks", () => {
+  const KEY = "scheduling-picks:consultation:consultation-1";
+  const atoms = (...starts: number[]) =>
+    starts.map((start) => ({
+      startTime: new Date(start),
+      endTime: new Date(start + ATOM),
+      isAvailable: true,
+      isBooked: false,
+    }));
+  const stored = () => {
+    const raw = window.sessionStorage.getItem(KEY);
+    return raw === null ? null : (JSON.parse(raw) as unknown);
+  };
+  const store = (starts: number[]) =>
+    window.sessionStorage.setItem(
+      KEY,
+      JSON.stringify({
+        starts: starts.map((start) => new Date(start).toISOString()),
+        outsideHours: false,
+      }),
+    );
+  const restored = () =>
+    (
+      (allocation.setSelectedSlots as jest.Mock).mock.calls[0]?.[0] as
+        { startTime: Date }[] | undefined
+    )?.map((slot) => slot.startTime.getTime());
+
+  beforeEach(() => {
+    // The week Sun 9 to Sat 15 Jun is loaded, with this booking's own sessions.
+    calendarData.cellsWindow = { startMs: at(9, 0), endMs: at(16, 0) };
+    calendarData.eventSlotsLoaded = true;
+  });
+
+  it("keeps the picks for the tab as ISO UTC instants, keyed by the booking", () => {
+    allocation.selectedSlots = atoms(at(12, 10), at(12, 10, 30));
+    renderGrid();
+    expect(stored()).toEqual({
+      starts: [
+        new Date(at(12, 10)).toISOString(),
+        new Date(at(12, 10, 30)).toISOString(),
+      ],
+      outsideHours: false,
+    });
+  });
+
+  it("clears the draft once nothing is picked, as after a save or Clear", () => {
+    allocation.selectedSlots = atoms(at(12, 10), at(12, 10, 30));
+    const view = renderGrid();
+    expect(stored()).not.toBeNull();
+
+    allocation = { ...allocation, selectedSlots: [] };
+    view.rerender(
+      <UnifiedCalendar
+        consultantId="consultant-1"
+        eventType="consultation"
+        eventId="consultation-1"
+        mode="allocate"
+        durationInHours={1}
+        viewerZone={ZONE}
+        focus={{ at: FOCUS_AT, precision: "session" }}
+      />,
+    );
+    expect(stored()).toBeNull();
+  });
+
+  it("clears the draft and the picks on Cancel", () => {
+    allocation.selectedSlots = atoms(at(12, 10), at(12, 10, 30));
+    const onClose = jest.fn();
+    renderGrid({ showAllocationButtons: true, onClose });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(stored()).toBeNull();
+    expect(allocation.clearSlots).toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("restores the picks that are still free and says how many were dropped", () => {
+    // 10:00 to 11:00 is still open; 13:00 to 14:00 was booked meanwhile.
+    const cells = openDays();
+    cells.set(at(12, 13, 30), {
+      ...(cells.get(at(12, 13, 30)) as ServerCell),
+      bookingStatus: "fully-booked",
+    });
+    calendarData.serverCells = cells;
+    store([at(12, 10), at(12, 10, 30), at(12, 13), at(12, 13, 30)]);
+    renderGrid();
+
+    expect(restored()).toEqual([at(12, 10), at(12, 10, 30)]);
+    expect(toastMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "1 saved pick was dropped",
+        description:
+          "That time is no longer free. Your other pick is back on the grid.",
+      }),
+    );
+  });
+
+  it("restores quietly when every pick is still free", () => {
+    store([at(12, 10), at(12, 10, 30)]);
+    renderGrid();
+    expect(restored()).toEqual([at(12, 10), at(12, 10, 30)]);
+    expect(toastMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps a pick in a week that is not loaded yet, to be checked when it is shown", () => {
+    store([at(19, 10), at(19, 10, 30)]);
+    renderGrid();
+    expect(restored()).toEqual([at(19, 10), at(19, 10, 30)]);
+  });
+
+  it("waits for this booking's own sessions before judging the draft", () => {
+    calendarData.eventSlotsLoaded = false;
+    store([at(12, 10), at(12, 10, 30)]);
+    renderGrid();
+    expect(allocation.setSelectedSlots).not.toHaveBeenCalled();
+    // And the stored draft is not overwritten by the empty selection.
+    expect(stored()).not.toBeNull();
+  });
+
+  it("brings back picks placed outside the hours with the switch on, only where it is offered", () => {
+    // A mentorship: a 1:1 this far ahead is past its booking horizon.
+    const plan: Partial<UnifiedCalendarProps> = {
+      eventType: "subscription",
+      eventId: "subscription-1",
+      sessionDurationInHours: 1,
+    };
+    // 12:00 to 13:00 on Wed 12 Jun is the closed lunch hour.
+    const storeOutside = () =>
+      window.sessionStorage.setItem(
+        "scheduling-picks:subscription:subscription-1",
+        JSON.stringify({
+          starts: [at(12, 12), at(12, 12, 30)].map((start) =>
+            new Date(start).toISOString(),
+          ),
+          outsideHours: true,
+        }),
+      );
+
+    storeOutside();
+    const view = renderGrid({ ...plan, outsideHoursAllowed: true });
+    expect(restored()).toEqual([at(12, 12), at(12, 12, 30)]);
+    expect(allocationOptions.allowOverride).toBe(true);
+    view.unmount();
+
+    (allocation.setSelectedSlots as jest.Mock).mockClear();
+    storeOutside();
+    renderGrid(plan);
+    expect(restored()).toEqual([]);
+    expect(allocationOptions.allowOverride).toBeUndefined();
+    expect(toastMock).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "1 saved pick was dropped" }),
+    );
+  });
+
+  it("keeps no draft where the grid does not own the save", () => {
+    allocation.selectedSlots = atoms(at(12, 10), at(12, 10, 30));
+    renderGrid({ mode: "select" });
+    expect(window.sessionStorage).toHaveLength(0);
+  });
+
+  it("tells the host while there are unsaved picks, and not during a save", () => {
+    const onUnsavedPicksChange = jest.fn();
+    renderGrid({ onUnsavedPicksChange });
+    expect(onUnsavedPicksChange).toHaveBeenLastCalledWith(false);
+
+    allocation.selectedSlots = atoms(at(12, 10), at(12, 10, 30));
+    renderGrid({ onUnsavedPicksChange });
+    expect(onUnsavedPicksChange).toHaveBeenLastCalledWith(true);
+
+    allocation.isAllocating = true;
+    renderGrid({ onUnsavedPicksChange });
+    expect(onUnsavedPicksChange).toHaveBeenLastCalledWith(false);
   });
 });
 

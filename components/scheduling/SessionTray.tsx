@@ -29,8 +29,14 @@ export interface SessionTrayProps {
   needed: number;
   picks: readonly TrayPick[];
   meters?: readonly TrayMeter[];
+  /** Said before any pick when the open time holds fewer sessions than the booking needs. */
+  shortage?: string | null;
   /** Plan-level warnings (feasibility), shown under the picks. */
   warnings?: string[];
+  /** What to do when open time runs out: place outside the hours, or edit them. */
+  waysForward?: ReactNode;
+  /** One line above the buttons saying what the save will do. */
+  actionsNote?: string | null;
   /** Freshness and zone notes, small print under the warnings. */
   status?: ReactNode;
   /** The screen-reader progress line, announced politely. */
@@ -52,8 +58,9 @@ function Meter({ fraction }: Readonly<{ fraction: number }>) {
 }
 
 /**
- * The scheduling grid's side panel: numbered picks with remove buttons, the
- * plan meters, warnings and the actions. Docked right of the grid
+ * The scheduling grid's side panel: the shortage (if any), numbered picks with
+ * remove buttons, the plan meters, warnings, the ways forward and the actions.
+ * Docked right of the grid
  * from 1280px, under it below that, so the grid keeps the height.
  */
 export function SessionTray({
@@ -62,7 +69,10 @@ export function SessionTray({
   needed,
   picks,
   meters = [],
+  shortage,
   warnings = [],
+  waysForward,
+  actionsNote,
   status,
   liveText,
   actions,
@@ -80,6 +90,14 @@ export function SessionTray({
       <div className="space-y-2">
         <div className="text-sm font-semibold">{heading}</div>
         {needed > 0 && <Meter fraction={picked / needed} />}
+        {shortage && (
+          <p
+            data-testid="tray-shortage"
+            className="rounded-md border border-slot-flux-border bg-slot-flux-fill px-2.5 py-1.5 text-xs font-medium text-slot-flux-text"
+          >
+            {shortage}
+          </p>
+        )}
       </div>
 
       {meters.length > 0 && (
@@ -147,9 +165,21 @@ export function SessionTray({
         {liveText}
       </div>
 
+      {waysForward && (
+        <div
+          data-testid="tray-ways-forward"
+          className="space-y-2 border-t border-border pt-3 text-xs"
+        >
+          {waysForward}
+        </div>
+      )}
+
       {actions && (
-        <div className="sticky bottom-0 mt-auto flex flex-wrap justify-end gap-2 border-t border-border bg-card pt-3">
-          {actions}
+        <div className="sticky bottom-0 mt-auto space-y-2 border-t border-border bg-card pt-3">
+          {actionsNote && (
+            <p className="text-xs text-muted-foreground">{actionsNote}</p>
+          )}
+          <div className="flex flex-wrap justify-end gap-2">{actions}</div>
         </div>
       )}
     </aside>

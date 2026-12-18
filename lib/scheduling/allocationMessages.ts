@@ -257,6 +257,31 @@ export function selectionDropped(
   };
 }
 
+/** Saved picks came back to the grid, less the sessions that are no longer pickable. */
+export const savedPicksDropped = (
+  dropped: number,
+  kept: number,
+): AllocationToast => {
+  const others =
+    kept === 1 ? "Your other pick is" : `Your other ${kept} picks are`;
+  return {
+    variant: "default",
+    title:
+      dropped === 1
+        ? "1 saved pick was dropped"
+        : `${dropped} saved picks were dropped`,
+    description: `${dropped === 1 ? "That time is" : "Those times are"} no longer free. ${kept > 0 ? `${others} back on the grid.` : "Pick other times."}`,
+  };
+};
+
+/** A click on closed time where the expert may place outside their hours, but has not asked to. */
+export const outsidePublishedHours = (): AllocationToast => ({
+  variant: "default",
+  title: "Outside your hours",
+  description:
+    'Turn on "Place outside my hours" to place a session here, for this booking only.',
+});
+
 export const slotUnavailable = (isBooked: boolean): AllocationToast => ({
   variant: "destructive",
   title: "Slot unavailable",

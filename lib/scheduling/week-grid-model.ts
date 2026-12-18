@@ -57,6 +57,11 @@ export interface AtomContext {
   allowedEndMs?: number;
   /** The server's lead time for this grid's purpose, re-applied between polls. */
   leadMs?: number | null;
+  /**
+   * Set while the expert places outside their published hours: whether the
+   * plan's own limits leave a closed atom free to take.
+   */
+  closedPickable?: (startMs: number, endMs: number) => boolean;
 }
 
 /** Too soon for this grid's writer: the server said so, or the clock has since moved. */
@@ -93,6 +98,8 @@ export interface AtomState {
   isStaying: boolean;
   isTentative: boolean;
   isRequested: boolean;
+  /** Closed time the expert may place a session on, for this booking alone. */
+  isClosedPickable: boolean;
   overlapping: OverlapDetail[];
   /** First names of the co-hosts who have not published this atom, when known. */
   outsideCoHostHoursOf: readonly string[];
@@ -170,6 +177,14 @@ export function describeAtom(
     isStaying: isThisEvent && ctx.stayingStarts?.has(startMs) === true,
     isTentative,
     isRequested: ctx.requestedStarts.has(startMs),
+    isClosedPickable:
+      !server &&
+      !isThisEvent &&
+      !isTentative &&
+      !isInPast &&
+      !isOutsidePeriod &&
+      !isTooSoon &&
+      ctx.closedPickable?.(startMs, endMs) === true,
     overlapping: server?.overlappingAppointments ?? NONE,
     outsideCoHostHoursOf: server?.outsideCoHostHoursOf ?? NO_NAMES,
   };
@@ -189,10 +204,14 @@ export function atomIsFree(atom: AtomState): boolean {
   );
 }
 
-/** A free atom, or an upcoming one of this booking's own that is being moved: a session may take either. */
+/**
+ * A free atom, closed time the expert asked to place on, or an upcoming atom of
+ * this booking's own that is being moved: a session may take any of them.
+ */
 export function atomIsPlaceable(atom: AtomState): boolean {
   return (
     atomIsFree(atom) ||
+    atom.isClosedPickable ||
     (atom.isThisEvent &&
       !atom.isStaying &&
       !atom.isInPast &&
@@ -293,21 +312,50 @@ export function buildWeekCells(
 }
 
 /**
- * How many whole sessions of `size` atoms the free atoms in `starts` hold:
- * each unbroken run holds `floor(run / size)`. Session-length aware, so two
+ * Where each whole session of `size` atoms starts in `starts`: an unbroken run
+ * holds `floor(run / size)`, cut from its start. Session-length aware, so two
  * free half-hours on either side of a booking hold no 1-hour session.
  */
+function wholeSessionStarts(starts: Iterable<number>, size: number): number[] {
+  const sorted = [...starts].sort((a, b) => a - b);
+  const per = Math.max(1, size);
+  const sessions: number[] = [];
+  let run = 0;
+  sorted.forEach((startMs, index) => {
+    run = index > 0 && sorted[index - 1] + ATOM_MS === startMs ? run + 1 : 1;
+    if (run % per === 0) sessions.push(startMs - (per - 1) * ATOM_MS);
+  });
+  return sessions;
+}
+
+/** How many whole sessions of `size` atoms the free atoms in `starts` hold. */
 export function sessionsThatFit(
   starts: Iterable<number>,
   size: number,
 ): number {
-  const sorted = [...starts].sort((a, b) => a - b);
-  const per = Math.max(1, size);
+  return wholeSessionStarts(starts, size).length;
+}
+
+/**
+ * The whole sessions `starts` hold when no day may start more than `perDay.cap`
+ * of them: what a booking can place in that time. A session that runs past
+ * midnight counts on the day it starts.
+ */
+export function sessionsThatFitByDay(
+  starts: Iterable<number>,
+  size: number,
+  perDay: { cap: number; dayKeyOf: (startMs: number) => string } | null,
+): number {
+  const sessions = wholeSessionStarts(starts, size);
+  if (!perDay) return sessions.length;
+  const byDay = new Map<string, number>();
+  for (const startMs of sessions) {
+    const key = perDay.dayKeyOf(startMs);
+    byDay.set(key, (byDay.get(key) ?? 0) + 1);
+  }
   let fits = 0;
-  let run = 0;
-  sorted.forEach((startMs, index) => {
-    run = index > 0 && sorted[index - 1] + ATOM_MS === startMs ? run + 1 : 1;
-    if (run % per === 0) fits += 1;
+  byDay.forEach((count) => {
+    fits += Math.min(count, perDay.cap);
   });
   return fits;
 }
@@ -338,16 +386,11 @@ export function weekDayFits(
       }
     }),
   );
-  const per = Math.max(1, size);
   const fits = Array.from({ length: days }, () => 0);
-  const sorted = [...dayOf.keys()].sort((a, b) => a - b);
-  let run = 0;
-  sorted.forEach((startMs, index) => {
-    run = index > 0 && sorted[index - 1] + ATOM_MS === startMs ? run + 1 : 1;
-    if (run % per !== 0) return;
-    const day = dayOf.get(startMs - (per - 1) * ATOM_MS);
+  for (const startMs of wholeSessionStarts(dayOf.keys(), size)) {
+    const day = dayOf.get(startMs);
     if (day !== undefined) fits[day] += 1;
-  });
+  }
   return fits;
 }
 
@@ -392,7 +435,8 @@ export type JustTakenReason = "taken" | "expired" | "ownSession";
  * covers. "taken" when someone else now holds it or it is no longer
  * published, by the host or by a co-host; "expired" when it slid into the past, the notice period or a
  * used-up limit; "ownSession" when it sits on a session of this booking that
- * is not being moved. The sessions being moved are never conflicts.
+ * is not being moved. The sessions being moved are never conflicts, and a pick
+ * the expert placed outside their published hours is never "taken".
  */
 export function selectionConflicts(
   selectedStarts: Iterable<number>,
@@ -408,6 +452,19 @@ export function selectionConflicts(
       continue;
     }
     const server = ctx.serverCells.get(startMs);
+    if (!server && ctx.closedPickable) {
+      // A pick outside the published hours has no cell to be taken: only the
+      // clock and the plan's limits end it.
+      const endMs = startMs + ATOM_MS;
+      if (
+        endMs < ctx.nowMs ||
+        isTooSoonAt(startMs, endMs, undefined, ctx) ||
+        !ctx.closedPickable(startMs, endMs)
+      ) {
+        conflicts.set(startMs, "expired");
+      }
+      continue;
+    }
     if (
       server?.bookingStatus !== "available" ||
       server.outsideCoHostHours === true

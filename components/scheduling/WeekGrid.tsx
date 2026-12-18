@@ -214,6 +214,7 @@ function sameCellProps(
     a.paintKey === b.paintKey &&
     a.cell.stateLabel === b.cell.stateLabel &&
     a.cell.isStaying === b.cell.isStaying &&
+    a.cell.isClosedPickable === b.cell.isClosedPickable &&
     a.cell.isRequested === b.cell.isRequested &&
     a.dayIndex === b.dayIndex &&
     a.rowKey === b.rowKey &&
@@ -254,7 +255,11 @@ const SlotCell = memo(function SlotCell({
 }: Readonly<SlotCellProps>) {
   const token = SLOT_STATUS_TOKENS[cell.statusKey];
   const paint = SLOT_STATUS_TOKENS[paintKey];
-  const interactive = !readOnly && token.interactive && !cell.isStaying;
+  // Closed time is a pick only while the expert places outside their hours.
+  const interactive =
+    !readOnly &&
+    (token.interactive || cell.isClosedPickable) &&
+    !cell.isStaying;
   const label = [
     cell.stateLabel,
     cell.isRequested ? REQUESTED_OUTLINE.label : null,
@@ -268,7 +273,11 @@ const SlotCell = memo(function SlotCell({
       tabIndex={isFocusTarget ? 0 : -1}
       aria-label={label}
       aria-disabled={interactive ? undefined : true}
-      title={tooltip ? undefined : `${label}. ${token.hint}`}
+      title={
+        tooltip
+          ? undefined
+          : `${label}. ${cell.isClosedPickable ? "Click to place a session here, for this booking only." : token.hint}`
+      }
       data-day-index={dayIndex}
       data-row-key={rowKey}
       data-slot-start={new Date(cell.startMs).toISOString()}
@@ -282,6 +291,8 @@ const SlotCell = memo(function SlotCell({
           joinBottom && "border-b-0",
           readOnly && "cursor-default",
           cell.isStaying && "cursor-not-allowed",
+          cell.isClosedPickable &&
+            "cursor-pointer outline-dotted outline-1 -outline-offset-[3px] outline-foreground/50",
           cell.isRequested && REQUESTED_OUTLINE.className,
         ),
       })}
