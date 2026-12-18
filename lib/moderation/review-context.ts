@@ -239,3 +239,41 @@ export async function readReporterRelation(
   if (coPresenter) return "CO_PRESENTER";
   return member ? "ORG_MEMBER" : "OTHER";
 }
+
+/** The reporter's relation to the expert a reported review is about: an accepted collaborator on their plans, or an active member of an organisation the expert is active in. */
+export async function readReporterRelation(
+  db: PrismaLike,
+  reporterId: string,
+  expertProfileId: string,
+): Promise<ReporterRelation> {
+  const expert = await db.expertProfile.findUnique({
+    where: { id: expertProfileId },
+    select: { userId: true },
+  });
+  if (expert?.userId === reporterId) return "REVIEWED_EXPERT";
+  const [coPresenter, member] = await Promise.all([
+    db.collaborator.findFirst({
+      where: {
+        status: "ACCEPTED",
+        expertProfile: { userId: reporterId },
+        OR: [
+          { webinarPlan: { expertProfileId } },
+          { classPlan: { expertProfileId } },
+        ],
+      },
+      select: { id: true },
+    }),
+    db.orgMembership.findFirst({
+      where: {
+        userId: reporterId,
+        status: "ACTIVE",
+        organization: {
+          orgMemberships: { some: { expertProfileId, status: "ACTIVE" } },
+        },
+      },
+      select: { id: true },
+    }),
+  ]);
+  if (coPresenter) return "CO_PRESENTER";
+  return member ? "ORG_MEMBER" : "OTHER";
+}
