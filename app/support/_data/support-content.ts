@@ -1853,6 +1853,11 @@ const TOPIC_ARTICLES: Record<CaseTopic, readonly string[]> = {
     "booking/picking-slots",
   ],
   removal: ["booking/cancel-and-no-show", "payments/refunds-explained"],
+  privacy: [
+    "help/privacy-cookies-safety",
+    "getting-started/age-consent-delete-data",
+    "help/tickets-and-contact",
+  ],
   session: [
     "booking/cancel-and-no-show",
     "video/dropped-call",

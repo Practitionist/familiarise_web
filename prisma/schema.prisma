@@ -3118,10 +3118,8 @@ model DataBreach {
   @@index([detectedAt])
 }
 
-/// DPDP Rule 13 grievance intake (#701, minimal). A data principal files a
-/// grievance; ops sees it via a recorded system event and works it manually.
-/// The redressal SLA workflow (assignment, response deadlines, closure audit)
-/// is deferred — this row is the durable intake record.
+/// No longer written: a privacy complaint is a PRIVACY_COMPLAINT SupportCase.
+/// Existing rows stay readable (data export, erasure) until a contract migration drops the table.
 model DpdpGrievance {
   id          String          @id @default(uuid(7)) @db.Uuid
   userId      String @db.Uuid
@@ -3462,7 +3460,7 @@ model ExpertReviewRevision {
   /// The version this snapshot WAS, allocated from ConsultantReview.revisionNo in the same transaction.
   revisionNo Int
 
-  /// The superseded values. `rating` is not nullable — a review always had one.
+  /// The superseded values. `rating` is not nullable — a review always had one; erasure clears the text only.
   rating            Int     @db.SmallInt
   reviewDescription String? @db.Text
 
@@ -8426,6 +8424,8 @@ model EmailOutbox {
   @@index([status, nextRetryAt])
   @@index([status, updatedAt])
   @@index([entityRef])
+  // The delivery webhook finds a message's row by its provider id.
+  @@index([resendId])
 }
 
 /// #1647 — outbox row for one Resend batch request (up to 100 messages); the relay
@@ -8604,6 +8604,8 @@ model ErasureRequest {
   processedByAdminId      String? @db.Uuid
   processedByAdmin        User?                   @relation("ErasureRequestProcessor", fields: [processedByAdminId], references: [id], onDelete: SetNull)
   notes                   String?                 @db.Text
+  /// The address captured before the scrub that the completion notice goes to; cleared by the write that stages it.
+  noticeEmail             String?                 @db.Text
   /// #1593 — the Stream revocations the scrub still owes, one outbox row each.
   streamRevocationRetries StreamRevocationOutbox[]
   vendorErasureRetries    VendorErasureOutbox[]

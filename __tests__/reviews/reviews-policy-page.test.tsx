@@ -31,3 +31,11 @@ it("renders the thresholds and the page size from the code's constants", () => {
     screen.getByText(/when a report led to the removal, the notice also names/),
   ).toBeVisible();
 });
+
+it("says an account's deletion keeps the stars of its reviews and deletes their words", () => {
+  render(<ReviewsPolicyPage />);
+  expect(
+    screen.getByText(/keep their stars, so no rating changes/),
+  ).toBeVisible();
+  expect(screen.getByText(/their words and earlier versions/)).toBeVisible();
+});
