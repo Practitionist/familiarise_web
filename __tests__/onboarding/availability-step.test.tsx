@@ -30,6 +30,7 @@ import {
 import {
   addSlot,
   chooseScheduleType,
+  copyHours,
   freezeNow,
   shownTimes,
   stubResizeObserver,
@@ -175,15 +176,7 @@ describe("the weekly arm in the wizard", () => {
     addSlot("Tuesday");
     typeSlot("Tuesday", 1, "20:00", "21:00");
 
-    fireEvent.click(
-      screen.getByRole("button", {
-        name: "Copy these hours to other days (Monday)",
-      }),
-    );
-    const panel = screen.getByRole("group", { name: "Copy Monday's hours to" });
-    fireEvent.click(within(panel).getByRole("checkbox", { name: "Tuesday" }));
-    fireEvent.click(within(panel).getByRole("checkbox", { name: "Thursday" }));
-    fireEvent.click(within(panel).getByRole("button", { name: "Copy hours" }));
+    copyHours("Monday", ["Tuesday", "Thursday"]);
 
     expect(shownTimes("Tuesday")).toEqual(["09:00-10:00"]);
     expect(shownTimes("Thursday")).toEqual(["09:00-10:00"]);

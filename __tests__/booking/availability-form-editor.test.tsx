@@ -4,7 +4,7 @@
  * kept in, custom dates in the device's zone, and each arm saying which.
  */
 import * as React from "react";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 // An expert whose account and hours are Asia/Kolkata, on a laptop in Los Angeles.
@@ -33,6 +33,7 @@ import { consultantSettingsSaveSchema } from "@/schemas/consultant-settings";
 import {
   addSlot,
   chooseScheduleType,
+  copyHours,
   shownTimes,
   stubResizeObserver,
   tabStops,
@@ -150,16 +151,7 @@ describe("weekly hours on the Availability page", () => {
 
   it("copies a day's hours to the ticked days, and the save carries them", async () => {
     await renderPage(weeklyProfile);
-    fireEvent.click(
-      screen.getByRole("button", {
-        name: "Copy these hours to other days (Tuesday)",
-      }),
-    );
-    const panel = screen.getByRole("group", {
-      name: "Copy Tuesday's hours to",
-    });
-    fireEvent.click(within(panel).getByRole("checkbox", { name: "Thursday" }));
-    fireEvent.click(within(panel).getByRole("button", { name: "Copy hours" }));
+    copyHours("Tuesday", ["Thursday"]);
     expect(shownTimes("Thursday")).toEqual(["10:00-12:00"]);
 
     const hours = await savedHours();

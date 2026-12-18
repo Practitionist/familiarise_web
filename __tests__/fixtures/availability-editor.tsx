@@ -2,7 +2,7 @@
  * What the hours editor's component tests share, in either mount: its props
  * with every handler a mock, and the ways a test types, reads and checks rows.
  */
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import type { AvailabilityEditorProps } from "@/components/schedule/AvailabilityEditor";
 
 export const editorHandlers = () => ({
@@ -66,6 +66,20 @@ export const shownTimes = (day: string): string[] =>
 
 const inputValue = (element: HTMLElement) =>
   element instanceof HTMLInputElement ? element.value : "";
+
+/** Copies one weekly day's hours to the named days through its copy panel. */
+export function copyHours(day: string, toDays: string[]) {
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: `Copy these hours to other days (${day})`,
+    }),
+  );
+  const panel = screen.getByRole("group", { name: `Copy ${day}'s hours to` });
+  for (const name of toDays) {
+    fireEvent.click(within(panel).getByRole("checkbox", { name }));
+  }
+  fireEvent.click(within(panel).getByRole("button", { name: "Copy hours" }));
+}
 
 /** Chooses a schedule type by its radio. */
 export const chooseScheduleType = (
