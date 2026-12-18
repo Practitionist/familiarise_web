@@ -253,6 +253,10 @@ jest.mock("../../lib/support/create-ticket", () => ({
   findRecentOpenEscalation: jest.fn(async () => null),
   raiseReusedTicketToHigh: jest.fn(async () => undefined),
   createOutboundStaffSupportTicket: jest.fn(async () => ({ id: "ticket-2" })),
+  createGrievanceCaseTx: jest.fn(async () => ({
+    id: "ticket-3",
+    referenceNumber: "FAM-2026-000101",
+  })),
 }));
 
 import { NextRequest } from "next/server";

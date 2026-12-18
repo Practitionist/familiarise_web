@@ -32,6 +32,7 @@ import { inboxCountsResponseSchema } from "@/schemas/backoffice/support-inbox";
 import { cn } from "@/utils/tailwind";
 
 import { CaseList } from "./CaseList";
+import { RecordComplaintDialog } from "./RecordComplaintDialog";
 import { StaffSupportComposeDialog } from "./StaffSupportComposeDialog";
 import styles from "./support-layout.module.css";
 
@@ -75,6 +76,7 @@ export function SupportInboxShell({
   const pick = (key: InboxFilterKey) => (value: string) =>
     list.setFilter(key, value === ANY ? null : value);
   const [composeOpen, setComposeOpen] = useState(false);
+  const [complaintOpen, setComplaintOpen] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [searchReset, setSearchReset] = useState(0);
   const tools = useRef<HTMLDivElement | null>(null);
@@ -108,13 +110,22 @@ export function SupportInboxShell({
         title="Support inbox"
         className={cn(styles.header, "mb-0")}
         actions={
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setComposeOpen(true)}
-          >
-            <Plus className="mr-1 h-4 w-4" /> New outbound request
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setComplaintOpen(true)}
+            >
+              Record a complaint
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setComposeOpen(true)}
+            >
+              <Plus className="mr-1 h-4 w-4" /> New outbound request
+            </Button>
+          </div>
         }
       />
       <div ref={tools} className={cn(styles.browseTools, "space-y-3")}>
@@ -301,6 +312,10 @@ export function SupportInboxShell({
       <StaffSupportComposeDialog
         open={composeOpen}
         onOpenChange={setComposeOpen}
+      />
+      <RecordComplaintDialog
+        open={complaintOpen}
+        onOpenChange={setComplaintOpen}
       />
     </div>
   );

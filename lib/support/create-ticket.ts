@@ -108,6 +108,8 @@ export interface GrievanceCaseInput {
   };
   /** The stated name and address of a filer without an account, and whether their receipt is staged. */
   external?: { email: string; name: string; receipt: boolean };
+  /** The staff member who entered a complaint taken by phone or email, and their retry key. */
+  recordedBy?: { userId: string; clientIntakeId: string };
 }
 
 /**
@@ -125,6 +127,7 @@ export async function createGrievanceCaseTx(
     data: {
       id: caseId,
       scopeKey: `${input.category}:${caseId}`,
+      clientIntakeId: input.recordedBy?.clientIntakeId ?? null,
       referenceNumber: await allocateTicketReference(tx, now),
       title: input.title,
       description: input.description,
@@ -142,7 +145,7 @@ export async function createGrievanceCaseTx(
         create: {
           kind: "CREATED",
           toValue: "OPEN",
-          actorId: input.message.authorUserId,
+          actorId: input.recordedBy?.userId ?? input.message.authorUserId,
         },
       },
       lastMessageAt: now,
