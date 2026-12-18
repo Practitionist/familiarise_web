@@ -2,6 +2,7 @@ import prisma from "@/lib/prisma";
 import { isPrivileged } from "@/lib/auth-helpers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { resolveOrgActor, type OrgActor } from "@/lib/booking/org-actor";
+import { orgPlanEditRefusal } from "@/lib/enterprise/membership-guards";
 
 type CancelActorPlan = {
   expertProfileId: string | null;
@@ -87,6 +88,22 @@ async function isHostOrgOperatorOf(
 }
 
 /**
+ * Whether the caller is the expert the plan names. On an organisation's webinar
+ * or class plan that holds only while they are its active expert.
+ */
+async function isPlanConsultantOf(
+  appointment: CancelActorAppointment,
+  plan: CancelActorPlan,
+  expertProfileId: string | null | undefined,
+): Promise<boolean> {
+  if (!plan || !expertProfileId || expertProfileId !== plan.expertProfileId) {
+    return false;
+  }
+  if (!appointment.webinar && !appointment.class) return true;
+  return !(await orgPlanEditRefusal(prisma, plan, expertProfileId));
+}
+
+/**
  * The one actor derivation the cancel preview and the cancel POST share, so the
  * preview never quotes a tier (or refuses a viewer) the POST would not.
  */
@@ -104,8 +121,11 @@ export async function resolveCancelActor(
     user.id,
     plan?.organizationId ?? null,
   );
-  const isPlanConsultant =
-    !!user.expertProfileId && user.expertProfileId === hostProfileId;
+  const isPlanConsultant = await isPlanConsultantOf(
+    appointment,
+    plan,
+    user.expertProfileId,
+  );
   // Attendees of a class or webinar leave through the roster route; this door
   // is the organiser's whole-event cancel.
   const isLearner =

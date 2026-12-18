@@ -332,6 +332,29 @@ describe("consultant request gate", () => {
     expect(mockedPrisma.consultation.create).not.toHaveBeenCalled();
   });
 
+  // An Availability save gives every row a new id, so a time picked just
+  // before one names a row that is gone. The fixture database has no
+  // availability tables: a lookup of the named row would fail the request.
+  it.each([
+    ["weekly", { availabilityWindowWeeklyId: "row_before_save" }],
+    [
+      "custom",
+      {
+        availabilityWindowWeeklyId: undefined,
+        availabilityWindowCustomId: "row_before_save",
+      },
+    ],
+  ])(
+    "a published time sent with a %s row id the latest save replaced → 201",
+    async (_kind, ids) => {
+      expect(prisma).not.toHaveProperty("availabilityWindowWeekly");
+      expect(prisma).not.toHaveProperty("availabilityWindowCustom");
+      const res = await POST(request(undefined, {}, ids));
+      expect(res.status).toBe(201);
+      expect(mockedPrisma.consultation.create).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it("below cap → 201", async () => {
     mockProfile.maxOpenRequests = 3;
     mockConsultationCount.mockResolvedValueOnce(0).mockResolvedValueOnce(1);
