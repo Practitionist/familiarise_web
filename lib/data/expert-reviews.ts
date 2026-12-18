@@ -15,10 +15,7 @@ import {
   type StarBreakdown,
   type StarValue,
 } from "@/lib/reviews-display";
-import type {
-  TPublicConsultantReview,
-  TReviewTrackPresence,
-} from "@/types/review";
+import type { TPublicConsultantReview } from "@/types/review";
 
 export const PUBLIC_REVIEWS_PAGE_SIZE = 20;
 
@@ -32,7 +29,6 @@ const isStar = (rating: number): rating is StarValue =>
   STAR_VALUES.some((stars) => stars === rating);
 
 export interface ExpertReviewSummary {
-  tracks: TReviewTrackPresence;
   breakdown: StarBreakdown;
 }
 
@@ -70,26 +66,19 @@ export async function readPublicReviewsPage(
   };
 }
 
-/** Which tracks hold a live review, and the live reviews by stars, from one grouped read. */
+/** The live reviews by stars, from one grouped read. */
 export async function readExpertReviewSummary(
   db: PrismaLike,
   expertProfileId: string,
 ): Promise<ExpertReviewSummary> {
   const groups = await db.expertReview.groupBy({
-    by: ["track", "rating"],
+    by: ["rating"],
     where: { expertProfileId, deletedAt: null },
     _count: { _all: true },
   });
   const breakdown: StarBreakdown = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
-  const present = new Set(groups.map((g) => g.track));
   for (const group of groups) {
     if (isStar(group.rating)) breakdown[group.rating] += group._count._all;
   }
-  return {
-    tracks: {
-      ONE_TO_ONE: present.has("ONE_TO_ONE"),
-      GROUP: present.has("GROUP"),
-    },
-    breakdown,
-  };
+  return { breakdown };
 }

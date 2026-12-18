@@ -9,11 +9,7 @@ import {
 } from "@/lib/data/review-public";
 import { deriveDirectoryRating } from "@/lib/data/public-stats";
 import { oneOnOnePlanDiscoverableWhere } from "@/lib/api/plans/visibility";
-import {
-  displayedScore,
-  displayedScoreCount,
-  PERSON_SCORE_ORDER,
-} from "@/lib/reviews-display";
+import { PERSON_SCORE_ORDER } from "@/lib/reviews-display";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /**
@@ -168,13 +164,11 @@ type ConsultantCardRow = Prisma.Result<
 export function toConsultantCard(row: ConsultantCardRow): IConsultantCardData {
   const { orgMemberships: memberships, ...c } = row;
   const firstOrg = memberships[0]?.organization ?? null;
-  // #1300 — a person card shows the 1:1 score, no fallback (#1566), and the
-  // count beside it is the same track's denominator. Null renders as "not
-  // enough reviews yet", never 0.0.
+  // The published score and its distinct reviewers; NULL renders as "not enough ratings yet", never 0.0.
   return {
     id: c.id,
-    rating: displayedScore(c).score,
-    reviewCount: displayedScoreCount(c, "ONE_TO_ONE"),
+    rating: c.publishedRating,
+    reviewCount: c.ratedReviewerCount,
     headline: c.headline,
     experience: c.experience,
     description: c.description,
@@ -236,11 +230,8 @@ export function orderByForSort(
     case "nameDesc":
       return { user: { name: "desc" } };
     case "reviewCount":
-      // The number the card prints is the 1:1 client count, so "Most Reviews"
-      // orders on it — the order and the number shown agree — with rated
-      // events as the tie-break so a group-only expert ranks by their events
-      // rather than sinking with every other zero (#1554).
-      return [{ ratedClientsOneToOne: "desc" }, { ratedEventsGroup: "desc" }];
+      // The number the card prints is the distinct reviewer count, so the order and the number agree.
+      return [{ ratedReviewerCount: "desc" }, { createdAt: "desc" }];
     case "trending":
       // #1554 — "trending" is recent review ACTIVITY: `ratingAggregatedAt` is
       // stamped by every recompute, i.e. every review mutation, and excludes
@@ -249,12 +240,10 @@ export function orderByForSort(
       // Reviews", which is volume.
       return [
         { ratingAggregatedAt: { sort: "desc", nulls: "last" } },
-        { ratedClientsOneToOne: "desc" },
+        { ratedReviewerCount: "desc" },
       ];
     case "rating":
-      // The same two-track policy as the card's star, so the order and the
-      // number shown agree. Sorting on the raw mean let a 5.0 from a single
-      // session outrank a 4.8 from two hundred.
+      // The card's own score, nulls last, then its reviewer count.
       return [...PERSON_SCORE_ORDER];
     case "newest":
       return { createdAt: "desc" };
@@ -262,13 +251,8 @@ export function orderByForSort(
       return { user: { name: "asc" } };
     case "recommended":
     default:
-      // Best-rated first, then the experts with the most rated clients, then
-      // the newest, so unrated experts do not sink in arbitrary order.
-      return [
-        ...PERSON_SCORE_ORDER,
-        { ratedClientsOneToOne: "desc" },
-        { createdAt: "desc" },
-      ];
+      // Best-rated first, then the most reviewers, then the newest, so unrated experts do not sink in arbitrary order.
+      return [...PERSON_SCORE_ORDER, { createdAt: "desc" }];
   }
 }
 
@@ -328,20 +312,15 @@ export async function fetchExpertsMetadata() {
           isIndependent: false,
         },
       }),
-    // The PUBLISHED 1:1 score, never the raw `rating` mean (0 on every
-    // unreviewed profile). NULL below the publication gate, so filtering it
-    // out leaves publishable scores only; `deriveDirectoryRating` weights them.
+    // The published scores only (NULL below the gate); `deriveDirectoryRating` weights them.
     () =>
       prisma.expertProfile.findMany({
         where: {
           verificationStatus: "VERIFIED",
           deletedAt: null,
-          publishedRatingOneToOne: { not: null },
+          publishedRating: { not: null },
         },
-        select: {
-          publishedRatingOneToOne: true,
-          ratedClientsOneToOne: true,
-        },
+        select: { publishedRating: true, ratedReviewerCount: true },
       }),
     // Meetings actually held. The unit is the SLOT: an Appointment carries no
     // status of its own and a subscription spans many meetings. UNVERIFIED
@@ -397,8 +376,8 @@ export async function fetchExpertsMetadata() {
     })),
     ...deriveDirectoryRating(
       ratedProfiles.map((p) => ({
-        publishedRating: p.publishedRatingOneToOne,
-        reviewCount: p.ratedClientsOneToOne,
+        publishedRating: p.publishedRating,
+        reviewCount: p.ratedReviewerCount,
       })),
     ),
     completedSessions,

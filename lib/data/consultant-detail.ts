@@ -6,7 +6,6 @@ import {
   oneOnOnePlanDiscoverableWhere,
 } from "@/lib/api/plans/visibility";
 import { planClientsFull } from "@/lib/booking/plan-demand";
-import type { TReviewTrackPresence } from "@/types/review";
 import {
   readExpertReviewSummary,
   readPublicReviewsPage,
@@ -41,14 +40,9 @@ export const getConsultantDetail = cache(async (consultantId: string) => {
       // #1554 — the visible review count, live rows only; the blended
       // `reviewCount` column is gone with the reset.
       _count: { select: { reviews: { where: { deletedAt: null } } } },
-      // #1300 (ADR 29) — the two tracks the profile shows side by side. A
-      // twelve-session 1:1 engagement and a 200-seat webinar are different
-      // products, and one blended number tells a buyer of either one nothing.
-      // NULL on either means SUPPRESSED, never zero.
-      publishedRatingOneToOne: true,
-      publishedRatingGroup: true,
-      ratedClientsOneToOne: true,
-      ratedEventsGroup: true,
+      // The published score (NULL below the reviewer gate) and its distinct reviewers.
+      publishedRating: true,
+      ratedReviewerCount: true,
       headline: true,
       websiteUrl: true,
       twitterUrl: true,
@@ -190,17 +184,8 @@ export const getConsultantReviews = cache((consultantProfileId: string) =>
   readPublicReviewsPage(prisma, { expertProfileId: consultantProfileId }),
 );
 
-/** The tracks with a live review and the star breakdown, from one grouped read over every live review. */
+/** The star breakdown, from one grouped read over every live review. */
 export const getConsultantReviewSummary = cache(
   (consultantProfileId: string): Promise<ExpertReviewSummary> =>
     readExpertReviewSummary(prisma, consultantProfileId),
-);
-
-/**
- * Which tracks this consultant has any live review in, read over every live
- * review rather than the first page, so a track outside the page still shows.
- */
-export const getConsultantReviewTracks = cache(
-  async (consultantProfileId: string): Promise<TReviewTrackPresence> =>
-    (await getConsultantReviewSummary(consultantProfileId)).tracks,
 );

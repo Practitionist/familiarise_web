@@ -31,6 +31,7 @@ import {
   useBuyerPrice,
 } from "@/components/pricing/BuyerPriceProvider";
 import type { IConsultantCardData } from "@/types/consultant";
+import { reviewerCountLabel } from "@/lib/reviews-display";
 
 interface ExpertDetailsSheetProps {
   consultant: IConsultantCardData | null;
@@ -149,10 +150,7 @@ export default function ExpertDetailsSheet({
                       <span className="text-muted-foreground">New expert</span>
                     )}
                     <span className="text-muted-foreground">
-                      {consultant.reviewCount ??
-                        consultant.reviews?.length ??
-                        0}{" "}
-                      reviews
+                      {reviewerCountLabel(consultant.reviewCount ?? 0)}
                     </span>
                     {consultant.organizationBadge && (
                       <Link

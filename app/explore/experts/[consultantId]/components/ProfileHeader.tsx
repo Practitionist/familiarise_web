@@ -16,7 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { User } from "@prisma/client";
 import type { ConsultantDetailData } from "../types";
-import { displayedScore, displayedScoreCount } from "@/lib/reviews-display";
+import { scoreCountsLabel } from "@/lib/reviews-display";
 
 interface ProfileHeaderProps {
   userDetails: Pick<
@@ -32,10 +32,7 @@ export function ProfileHeader({
   consultantDetails,
   reviewCount,
 }: ProfileHeaderProps) {
-  const headlineScore = displayedScore(consultantDetails);
-  // #1566 — a published score is always shown with its own denominator; the total
-  // review count is the wrong number beside a per-track mean.
-  const headlineCount = displayedScoreCount(consultantDetails, "ONE_TO_ONE");
+  const score = consultantDetails.publishedRating;
   const cover = consultantDetails.coverImagePath;
   return (
     <div className="bg-card rounded-2xl border border-border overflow-hidden">
@@ -104,18 +101,16 @@ export function ProfileHeader({
             )}
           </div>
 
-          {/* Rating. #1300 — the published 1:1 score, no fallback (#1566), with
-              "based on N clients"; the reviews section below lists both tracks.
-              Null until five distinct clients have rated. */}
+          {/* The published score with its reviewer and review counts; NULL until enough distinct reviewers count. */}
           <div className="flex items-center gap-3 mb-4">
-            {headlineScore.score !== null && (
+            {score !== null && (
               <>
                 <div className="flex items-center gap-1">
                   {[...Array(5)].map((_, i) => (
                     <Star
                       key={i}
                       className={`w-5 h-5 ${
-                        i < Math.floor(headlineScore.score!)
+                        i < Math.floor(score)
                           ? "fill-amber-400 text-amber-400"
                           : "fill-muted text-muted"
                       }`}
@@ -123,15 +118,18 @@ export function ProfileHeader({
                   ))}
                 </div>
                 <span className="font-semibold text-foreground">
-                  {headlineScore.score.toFixed(1)}
+                  {score.toFixed(1)}
                 </span>
                 <span className="text-muted-foreground/70">•</span>
               </>
             )}
             <span className="text-muted-foreground">
-              {headlineScore.score !== null
-                ? `based on ${headlineCount} client${headlineCount === 1 ? "" : "s"}`
-                : `${reviewCount} reviews`}
+              {score !== null
+                ? scoreCountsLabel(
+                    consultantDetails.ratedReviewerCount,
+                    reviewCount,
+                  )
+                : "Not enough ratings yet"}
             </span>
           </div>
 

@@ -415,12 +415,8 @@ export function ExpertProfileClient({
               summary={reviewSummary}
               viewerSignedIn={Boolean(session?.user)}
               reviewCount={consultantDetails._count.reviews}
-              publishedRatingOneToOne={
-                consultantDetails.publishedRatingOneToOne
-              }
-              publishedRatingGroup={consultantDetails.publishedRatingGroup}
-              ratedClientsOneToOne={consultantDetails.ratedClientsOneToOne}
-              ratedEventsGroup={consultantDetails.ratedEventsGroup}
+              publishedRating={consultantDetails.publishedRating}
+              ratedReviewerCount={consultantDetails.ratedReviewerCount}
               // #1300 — a review is about the CONSULTANT, so it is written on
               // their profile. It was only ever writable from the appointment
               // detail page, which contradicted the model. A client island
