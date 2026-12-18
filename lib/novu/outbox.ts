@@ -19,6 +19,7 @@ import {
 } from "@/lib/retry/provider-window";
 import { isExpectedBellDeadLetter } from "@/lib/backoffice/queue-predicates";
 import { nextRetryAt } from "@/lib/retry/backoff";
+import { captureThrottled } from "@/lib/observability/throttled-capture";
 import { getNovuClient, isNovuConfigured } from "./client";
 import { requiredNoticeOf } from "@/lib/notifications/required-notices";
 import {
@@ -44,6 +45,54 @@ const novuPayloadSchema = z.record(
 /** The dead-letter reason for a row whose stored payload does not parse. */
 const INVALID_PAYLOAD = "payload:invalid";
 
+/** A reminder is true only until its session starts. */
+export const SESSION_STARTED = "expired:session_started";
+/** "Your host is live" is sent after the start by design, so it holds until the session ends. */
+export const SESSION_ENDED = "expired:session_ended";
+
+/** Bells true only before a moment, named by a payload field the producer stamps. */
+const TIME_BOUND_BELLS: Readonly<
+  Record<string, { field: string; reason: string }>
+> = {
+  "appointment-reminder": { field: "dateTimeIso", reason: SESSION_STARTED },
+  "session-host-live": { field: "endsAtIso", reason: SESSION_ENDED },
+};
+
+/**
+ * Why a time-bound bell is no longer true at `now`, or null when it may still
+ * be sent. `fallback` stands in for a moment an older row's payload lacks.
+ */
+export function expiredBellReason(
+  workflowId: string,
+  payload: NovuPayload,
+  now: Date,
+  fallback?: Date,
+): string | null {
+  const rule = TIME_BOUND_BELLS[workflowId];
+  if (!rule) return null;
+  const at = payload[rule.field];
+  const moment = typeof at === "string" ? Date.parse(at) : fallback?.getTime();
+  return moment !== undefined &&
+    Number.isFinite(moment) &&
+    moment <= now.getTime()
+    ? rule.reason
+    : null;
+}
+
+const SESSION_REF = /^occurrence:([^:]+)$/;
+
+/** The session a host-live row without `endsAtIso` names in its `entityRef`; null for any other row. */
+export function legacyHostLiveOccurrence(
+  row: Pick<StagedTrigger, "workflowId" | "payload" | "entityRef">,
+): string | null {
+  if (row.workflowId !== "session-host-live") return null;
+  const payload = novuPayloadSchema.safeParse(row.payload);
+  if (!payload.success || typeof payload.data.endsAtIso === "string") {
+    return null;
+  }
+  return SESSION_REF.exec(row.entityRef ?? "")?.[1] ?? null;
+}
+
 export interface TriggerResult {
   success: boolean;
   error?: Error | string;
@@ -57,6 +106,8 @@ export interface TriggerResult {
   terminalSplit?: string;
   /** Set when Novu answered 429; the relay starts no further wave this tick. */
   retryAfterMs?: number;
+  /** Set when Novu refused the trigger for the plan's run quota (402). */
+  quotaRefused?: boolean;
 }
 
 /** #1654 — the outbox row as `attemptTrigger` needs it. */
@@ -380,6 +431,37 @@ function isAuthRejection(statusCode: number | undefined): boolean {
   return statusCode === 401 || statusCode === 403;
 }
 
+/** Novu answers 402 once the plan's monthly workflow runs are used up. */
+function isQuotaRefusal(statusCode: number | undefined): boolean {
+  return statusCode === 402;
+}
+
+/** The `lastError` prefix of a bell Novu refused for the run quota; it retries, then dead-letters with it. */
+export const NOVU_QUOTA_REFUSED = "review:novu_quota_refused";
+
+/** The throttle key and fingerprint of the one quota report per run (or per minute inline). */
+export const NOVU_QUOTA_REPORT_KEY = "novu-quota-refused";
+
+/** One Sentry report for any number of quota refusals: those still on the ladder and those it ran out for. */
+export function reportQuotaRefusal(
+  rows: { retrying: number; exhausted: number },
+  context: "relay" | "inline",
+): void {
+  captureThrottled(
+    NOVU_QUOTA_REPORT_KEY,
+    new Error(
+      `Novu refused ${rows.retrying + rows.exhausted} bell trigger(s) for the plan's monthly run quota (HTTP 402): ${rows.retrying} retrying, ${rows.exhausted} exhausted`,
+    ),
+    {
+      subsystem: "novu",
+      op: context === "relay" ? "drain-outbox" : "trigger",
+      level: "error",
+      fingerprint: [NOVU_QUOTA_REPORT_KEY],
+      extra: rows,
+    },
+  );
+}
+
 /**
  * The slug a terminal failure is fingerprinted on, or null when a retry may
  * help. Terminal is a 4xx Novu will answer the same way every time: an
@@ -396,8 +478,9 @@ export function terminalTriggerReason(
   if (statusCode === 408 || statusCode === 409 || statusCode === 429) {
     return null;
   }
-  // A missing or revoked key is fixed by an operator, so the row waits instead of dead-lettering.
-  if (isAuthRejection(statusCode)) return null;
+  // A missing or revoked key, or a used-up run quota, is fixed by an
+  // operator, so the row waits on the ladder instead of dead-lettering.
+  if (isAuthRejection(statusCode) || isQuotaRefusal(statusCode)) return null;
   if (novuMessage && isWorkflowNotFound(novuMessage)) {
     return "workflow_not_found";
   }
@@ -461,6 +544,13 @@ function reportTriggerFailure(
     recipientCount,
     accepted,
   });
+  if (isQuotaRefusal(statusCode)) {
+    if (!opts?.suppressSentry) {
+      const exhausted = opts?.exhaustedRetries ? 1 : 0;
+      reportQuotaRefusal({ retrying: 1 - exhausted, exhausted }, "inline");
+    }
+    return { accepted, reason };
+  }
   // An inline auth rejection leaves the row PENDING; the relay's exhausted dead letter reports it once.
   const quietAuth = !opts?.relay && isAuthRejection(statusCode);
   if (!opts?.suppressSentry && !quietAuth) {
@@ -798,7 +888,13 @@ function terminalSplitRow(
  */
 export async function attemptTrigger(
   row: StagedTrigger,
-  opts: { relay?: boolean; now?: () => number; suppressSentry?: boolean } = {},
+  opts: {
+    relay?: boolean;
+    now?: () => number;
+    suppressSentry?: boolean;
+    /** The session end of a host-live row whose payload predates `endsAtIso`. */
+    sessionEnd?: Date;
+  } = {},
 ): Promise<TriggerResult> {
   if (row.status === "SENT") return { success: true, outcome: "SENT" };
   if (row.status === "DEAD_LETTER") {
@@ -848,6 +944,13 @@ export async function attemptTrigger(
     };
   };
 
+  const payload = novuPayloadSchema.safeParse(row.payload);
+  if (!payload.success) return deadLetter(INVALID_PAYLOAD, row.attempts);
+  // A bell past its moment is never sent, so its replay window no longer matters.
+  const expiredAt = (at: Date) =>
+    expiredBellReason(row.workflowId, payload.data, at, opts.sessionEnd);
+  const expired = expiredAt(now);
+  if (expired) return deadLetter(expired, row.attempts);
   try {
     if (await reminderSuperseded(row.entityRef)) {
       return deadLetter(REMINDER_SUPERSEDED, row.attempts);
@@ -861,8 +964,6 @@ export async function attemptTrigger(
   if (pastReplayWindow(row.firstAttemptAt)) {
     return deadLetter(PROVIDER_WINDOW_EXPIRED, row.attempts);
   }
-  const payload = novuPayloadSchema.safeParse(row.payload);
-  if (!payload.success) return deadLetter(INVALID_PAYLOAD, row.attempts);
 
   let recipients = row.recipients;
   let anchor = row.firstAttemptAt ? new Date(row.firstAttemptAt) : null;
@@ -967,9 +1068,11 @@ export async function attemptTrigger(
       keep?: string[];
       terminal?: Array<{ recipient: string; reason: string }>;
       retryAfterMs?: number;
+      /** A named reason that replaces the provider's text in `lastError`. */
+      lastError?: string;
     },
   ): Promise<TriggerResult> => {
-    const lastError = errorText(failure);
+    const lastError = settle.lastError ?? errorText(failure);
     const split =
       settle.terminal && settle.terminal.length > 0
         ? terminalSplitRow(row, settle.terminal, attempts, sentAnchor)
@@ -987,7 +1090,12 @@ export async function attemptTrigger(
       return { ...dead, success: false, error: failure };
     }
     const guard = settle.keep ? sentAnchor : undefined;
-    const progress = settle.keep ? freshGeneration(settle.keep) : { lastError };
+    const progress = settle.keep
+      ? {
+          ...freshGeneration(settle.keep),
+          ...(settle.lastError ? { lastError } : {}),
+        }
+      : { lastError };
     if (opts.relay) {
       const backoff = nextRetryAt(attempts + 1, now);
       const retryAt =
@@ -1024,6 +1132,10 @@ export async function attemptTrigger(
     };
   };
 
+  // The recipient reads took time: a bell whose moment passed meanwhile is not sent.
+  const expiredBySend = expiredAt(new Date(opts.now?.() ?? Date.now()));
+  if (expiredBySend) return deadLetter(expiredBySend, row.attempts);
+
   // One request per attempt keeps an attempt inside the drain's wave budget;
   // a row over the bulk limit sends its next chunk on the following attempt.
   const chunk = recipients.slice(0, NOVU_BULK_LIMIT);
@@ -1039,6 +1151,16 @@ export async function attemptTrigger(
       chunk.length,
       reportOpts,
     );
+    if (isQuotaRefusal(describeNovuFailure(error).statusCode)) {
+      // Nothing was accepted, and Novu caches a refusal under its key for
+      // 24 h, so the next attempt is a fresh generation under a new key.
+      const settled = await settleFailure(asError(error), {
+        reason: null,
+        keep: recipients,
+        lastError: `${NOVU_QUOTA_REFUSED}: ${errorText(error)}`.slice(0, 500),
+      });
+      return { ...settled, quotaRefused: true };
+    }
     return settleFailure(asError(error), {
       reason: reported.reason,
       retryAfterMs: rateLimitDelayMs(error),

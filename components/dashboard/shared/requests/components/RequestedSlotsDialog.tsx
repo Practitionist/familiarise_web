@@ -156,7 +156,7 @@ const CHIP: Record<
     className: "bg-red-100 text-red-900 dark:bg-red-900/40 dark:text-red-200",
   },
   outsidePeriod: {
-    label: "Outside period",
+    label: "Outside this booking's dates",
     icon: CalendarRange,
     className:
       "bg-slate-200 text-slate-800 dark:bg-slate-800 dark:text-slate-200",

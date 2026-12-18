@@ -731,6 +731,7 @@ async function completeConsultations(
             userIds,
             {
               ...notificationScope(consultation.appointment?.organizationId),
+              appointmentId: consultation.appointment?.id,
               appointmentType: "consultation",
               consultantName:
                 consultation.consultationPlan?.expertProfile?.user?.name ??
@@ -751,6 +752,7 @@ async function completeConsultations(
           stageAppointmentCompletedEmails(prisma, {
             appointmentId: consultation.appointment?.id ?? consultation.id,
             userIds,
+            attendeeUserIds: [consulteeUserId],
             planTitle: consultation.consultationPlan.title,
             appointmentType: "Consultation",
             dashboardUrl,
@@ -917,6 +919,7 @@ async function completeSubscriptions(
             userIds,
             {
               ...notificationScope(subscription.appointment?.organizationId),
+              appointmentId: subscription.appointment?.id,
               appointmentType: "MENTORSHIP",
               consultantName:
                 subscription.mentorshipPlan?.expertProfile?.user?.name ??
@@ -937,6 +940,7 @@ async function completeSubscriptions(
           stageAppointmentCompletedEmails(prisma, {
             appointmentId: subscription.appointment?.id ?? subscription.id,
             userIds,
+            attendeeUserIds: [consulteeUserId],
             planTitle: subscription.mentorshipPlan.title,
             appointmentType: "Subscription",
             dashboardUrl,

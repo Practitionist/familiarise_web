@@ -290,13 +290,11 @@ describe("slot status tokens", () => {
   it("explains every state the consultant grid can render", async () => {
     const { SLOT_STATUS_TOKENS, CONSULTANT_LEGEND_KEYS } =
       await import("@/lib/scheduling/interval-status-tokens");
-    // The allocate calendar can show all of them, so its legend must too — a
-    // state with no legend entry is a colour nobody can interpret. The one
-    // exception is `unavailable`, which paints nothing (#1703 F1) and is
-    // named by the folded band strip instead.
+    // A state with no legend row is a colour nobody can interpret. `unavailable`
+    // paints nothing and `notAvailable` is the learner-only look: neither needs one.
     expect([...CONSULTANT_LEGEND_KEYS].sort()).toEqual(
       Object.keys(SLOT_STATUS_TOKENS)
-        .filter((key) => key !== "unavailable")
+        .filter((key) => key !== "unavailable" && key !== "notAvailable")
         .sort(),
     );
   });

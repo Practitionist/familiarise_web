@@ -1,7 +1,7 @@
 // "Host is live": one optional bell to a session's paid seats, staged when the host's client
 // reports its first successful call join (`POST /api/meetings/[meetingId]/host-live`).
 
-import { appointmentDashboardUrl } from "@/lib/appointments/calendar-links";
+import { appointmentItemHref } from "@/lib/novu/resolve-href";
 import { paidParticipant } from "@/lib/booking/participants";
 import {
   appointmentTypeLabel,
@@ -50,6 +50,7 @@ export async function stageHostLiveBell(
     const occurrence = await tx.appointmentOccurrence.findUnique({
       where: { id: occurrenceId },
       select: {
+        endsAt: true,
         appointment: {
           select: {
             id: true,
@@ -105,7 +106,8 @@ export async function stageHostLiveBell(
           appointment.appointmentType,
         ),
         consultantName: plan?.expertProfile?.user?.name || "Your host",
-        dashboardUrl: appointmentDashboardUrl(appointment.id),
+        dashboardUrl: appointmentItemHref(appointment.id),
+        endsAtIso: occurrence.endsAt.toISOString(),
       },
       dedupeKey: `host-live:${occurrenceId}`,
       entityRef: `occurrence:${occurrenceId}`,
