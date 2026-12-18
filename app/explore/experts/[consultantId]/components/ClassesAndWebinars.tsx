@@ -24,6 +24,8 @@ type WebinarPlanRow = Omit<WebinarPlan, "pricePaise"> & { pricePaise: number };
 interface ClassesAndWebinarsProps {
   classPlans: ClassPlanRow[];
   webinarPlans: WebinarPlanRow[];
+  /** This profile's person score, shown as the instructor's on a plan below the gate. */
+  host: { publishedRating: number | null; ratedReviewerCount: number };
   enrolledClassPlanIds?: Set<string>;
   registeredWebinarPlanIds?: Set<string>;
 }
@@ -31,6 +33,7 @@ interface ClassesAndWebinarsProps {
 export const ClassesAndWebinars: React.FC<ClassesAndWebinarsProps> = ({
   classPlans,
   webinarPlans,
+  host,
   enrolledClassPlanIds = new Set(),
   registeredWebinarPlanIds = new Set(),
 }) => {
@@ -56,8 +59,9 @@ export const ClassesAndWebinars: React.FC<ClassesAndWebinarsProps> = ({
         classes: plan.classes,
         imageUrl: generateProgramImageUrl(plan.imageUrl),
         isRegistered: enrolledClassPlanIds.has(plan.id),
+        expertProfile: host,
       })),
-    [classPlans, enrolledClassPlanIds],
+    [classPlans, enrolledClassPlanIds, host],
   );
 
   const webinarPrograms = useMemo<WebinarPlanProgram[]>(
@@ -68,8 +72,9 @@ export const ClassesAndWebinars: React.FC<ClassesAndWebinarsProps> = ({
         webinars: [],
         imageUrl: generateProgramImageUrl(plan.imageUrl),
         isRegistered: registeredWebinarPlanIds.has(plan.id),
+        expertProfile: host,
       })),
-    [webinarPlans, registeredWebinarPlanIds],
+    [webinarPlans, registeredWebinarPlanIds, host],
   );
 
   // Auto-select webinars if no classes

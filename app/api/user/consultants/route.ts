@@ -161,8 +161,7 @@ export async function GET(request: NextRequest) {
       });
     }
     if (minRating !== undefined && !isNaN(minRating)) {
-      // The score the card SHOWS (1:1, else group), so a filter never surfaces
-      // a consultant under a number the card then refuses to display.
+      // The score the card shows, so a filter never surfaces a consultant under a number the card hides.
       conditions.push(personScoreAtLeast(minRating));
     }
     if (companies.length > 0) {

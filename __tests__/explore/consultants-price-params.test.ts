@@ -56,3 +56,14 @@ it.each([
   expect(filters.minPrice).toBe(bound);
   expect(filters.maxPrice).toBe(bound);
 });
+
+it("the minimum-rating filter reads the published score the card shows", async () => {
+  const res = await GET(
+    new NextRequest("http://x/api/user/consultants?search=yoga&minRating=4"),
+  );
+  expect(res.status).toBe(200);
+  const where = JSON.stringify(
+    (findMany.mock.calls.at(-1)?.[0] as { where: unknown }).where,
+  );
+  expect(where).toContain('{"publishedRating":{"gte":4}}');
+});
