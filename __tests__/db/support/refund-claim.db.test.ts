@@ -34,6 +34,7 @@ jest.mock("../../../lib/backoffice/maintenance-gate", () =>
 );
 // The staff refund lock lives in Redis, which the database tier does not run.
 jest.mock("../../../lib/redis", () => ({
+  ...jest.requireActual("../../../lib/redis"),
   acquireLock: async () => "token",
   releaseLock: async () => undefined,
 }));
