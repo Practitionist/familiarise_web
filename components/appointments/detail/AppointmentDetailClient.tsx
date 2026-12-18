@@ -134,7 +134,10 @@ import {
 } from "./ResourceSnapshot";
 import { cn } from "@/utils/tailwind";
 import { SeatTrailNote } from "./SeatTrailNote";
-import { useAppointmentDetailQuery } from "./use-appointment-detail-query";
+import {
+  detailAccessLost,
+  useAppointmentDetailQuery,
+} from "./use-appointment-detail-query";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const PARTICIPANTS_PREVIEW = 5;
@@ -351,6 +354,8 @@ export function AppointmentDetailClient({
   const {
     data: detail,
     isLoading,
+    isFetching,
+    isRefetchError,
     error,
     refetch,
   } = useAppointmentDetailQuery(appointmentId, role, session?.user?.id ?? null);
@@ -468,7 +473,8 @@ export function AppointmentDetailClient({
     return <AppointmentDetailSkeleton />;
   }
 
-  if (error || !detail || !mapped) {
+  // A failed refresh keeps the last read on screen; only an access answer replaces it.
+  if (!detail || !mapped || detailAccessLost(error)) {
     return (
       <EmptyState
         icon={CalendarX}
@@ -1331,6 +1337,24 @@ export function AppointmentDetailClient({
             All appointments
           </Link>
         </Button>
+
+        {isRefetchError && (
+          <p
+            role="alert"
+            className="flex flex-wrap items-center gap-2 text-sm text-amber-700"
+          >
+            Couldn&apos;t refresh this appointment; showing what was last
+            loaded.
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={isFetching}
+              onClick={() => void refetch()}
+            >
+              Retry
+            </Button>
+          </p>
+        )}
 
         {/* The one banner: shown whenever this viewer must act. */}
         <NeedsYouCallout

@@ -11,7 +11,6 @@ import type {
   TDetailAppointment,
 } from "@/lib/data/appointment-detail";
 import type { TAppointment } from "@/types/appointment";
-import { detailEntitlement } from "./presentation-input";
 import { deriveBucket } from "./bucket";
 import { normalizeOccurrences } from "./normalize";
 import {
@@ -24,6 +23,7 @@ import {
   occurrencesOfAppointment,
 } from "./occurrences";
 import { normalizeStatus } from "./status";
+import { planProgressOf } from "./subscription-progress";
 import { trialMeta } from "./trial-labels";
 import { payablePaymentId } from "@/lib/payments/pay-link-href";
 import {
@@ -141,19 +141,22 @@ export function mapAppointmentDetail(
   const isGroup =
     appointment.appointmentType === "MENTORSHIP" ||
     appointment.appointmentType === "CLASS";
-  // #1554 — progress counts LIVE rows, exactly as map-consultee's
-  // groupProgress does, so "2 of 10" reads the same on the list and here.
+  // Progress counts live rows, by the same rules as the list rows.
   const live = liveOccurrences(occurrences);
-  // A parked session is over but not done; a subscription's count is its entitlement below.
-  const completed = live.filter(
-    (s) => isOccurrenceOver(s, now) && !s.parked,
-  ).length;
-  // #1766 — a subscription's programme is its frozen entitlement, so the
-  // count reads "0 of T" before allocation instead of vanishing at 0 rows.
-  const entitlement = detailEntitlement(appointment, now);
-  const subscriptionGroup = entitlement
-    ? { total: entitlement.total, completed: entitlement.completed }
-    : null;
+  const progress =
+    appointment.appointmentType === "MENTORSHIP"
+      ? planProgressOf({
+          subscription: appointment.mentorship,
+          status: facts.status,
+          appointments: all,
+          live,
+        })
+      : {
+          total: live.length,
+          // A parked session is over but not done: it waits on ops.
+          completed: live.filter((s) => isOccurrenceOver(s, now) && !s.parked)
+            .length,
+        };
 
   const isCollaboratorViewer =
     role === "consultant" &&
@@ -247,9 +250,7 @@ export function mapAppointmentDetail(
     ),
     nextAt: getAnchorTime(occurrences, now),
     occurrences,
-    group: isGroup
-      ? (subscriptionGroup ?? { total: live.length, completed })
-      : null,
+    group: isGroup ? progress : null,
     meta: appointment.trial
       ? trialMeta(
           appointment.trial.mentorshipPlan?.trialPricePaise ?? null,

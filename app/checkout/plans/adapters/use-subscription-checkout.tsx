@@ -173,8 +173,10 @@ export function useSubscriptionCheckout(
   });
   const feasibility = feasibilityQuery.data ?? null;
   const isRenewal = !!effectiveSearchParams?.renewsSubscriptionId;
-  // A renewal's first week starts at the old plan's end, which this read does not check.
-  const firstWeekBlocked = !isRenewal && feasibility?.firstWeekPlaceable === 0;
+  // The read judged a renewal's own weeks only when it returned the renewal's start.
+  const unjudgedRenewal = isRenewal && !feasibility?.renewalStartsAt;
+  const firstWeekBlocked =
+    !unjudgedRenewal && feasibility?.firstWeekPlaceable === 0;
 
   // The first cycle in the zone the server cuts it in (the expert's scheduling
   // zone, from the feasibility read), so the buyer reads the dates it stores.
@@ -406,7 +408,9 @@ export function useSubscriptionCheckout(
     ),
     checkoutPlanFields,
     // The server's per-viewer answer: an existing client is never fully booked.
-    soldOut: subscriptionCheckoutBlocked(feasibility, { renewal: isRenewal }),
+    soldOut: subscriptionCheckoutBlocked(feasibility, {
+      renewal: unjudgedRenewal,
+    }),
     soldOutLabel: subscriptionCheckoutBlockedLabel(feasibility),
     mockFlow: {
       kind: "direct",
