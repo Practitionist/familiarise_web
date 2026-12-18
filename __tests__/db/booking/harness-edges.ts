@@ -135,27 +135,42 @@ export function consentGrantedMock(): object {
   return { __esModule: true, checkConsent: jest.fn(async () => true) };
 }
 
+/** While on, every email's template throws, as a broken template would. */
+export const renderFault = { on: false };
+
+const failIfRenderFault = () => {
+  if (renderFault.on) throw new Error("template threw");
+};
+
 /** Emails render to a fixed body, so staging never loads the templates. */
 export function renderedEmailMock(): object {
   return {
     __esModule: true,
-    renderEmail: async () => ({ html: "<p>rendered</p>", text: "rendered" }),
+    renderEmail: async () => {
+      failIfRenderFault();
+      return { html: "<p>rendered</p>", text: "rendered" };
+    },
   };
 }
 
 /** While set, the outbox write of this email type throws, as a dropped connection would. */
 export const stageFault = { emailType: null as string | null };
 
-/** `lib/email/deliver` whose `stage` throws for `stageFault.emailType`. */
+const writeFault = (emailType: string) =>
+  emailType === stageFault.emailType
+    ? Promise.reject(new Error(`outbox write failed: ${emailType}`))
+    : null;
+
+/** `lib/email/deliver` whose outbox writes, one at a time or in bulk, throw for `stageFault.emailType`. */
 export function stageFaultMock(): object {
   const actual: typeof import("../../../lib/email/deliver") =
     jest.requireActual("../../../lib/email/deliver");
   return {
     ...actual,
     stage: (...args: Parameters<typeof actual.stage>) =>
-      args[1] === stageFault.emailType
-        ? Promise.reject(new Error(`outbox write failed: ${args[1]}`))
-        : actual.stage(...args),
+      writeFault(args[1]) ?? actual.stage(...args),
+    stageScreened: (...args: Parameters<typeof actual.stageScreened>) =>
+      writeFault(args[2]) ?? actual.stageScreened(...args),
   };
 }
 
@@ -166,6 +181,7 @@ export function markupEmailMock(): object {
   return {
     __esModule: true,
     renderEmail: async (element: import("react").ReactElement) => {
+      failIfRenderFault();
       const html = renderToStaticMarkup(element);
       return { html, text: html };
     },

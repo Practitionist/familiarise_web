@@ -1,12 +1,13 @@
 /**
  * The shared shape of a database-tier case whose required email must commit
- * with the change it reports: with the outbox write failing, the change does
- * not commit and no row is written; the retry commits both; a later run writes
- * nothing more. A suite mocks `lib/email/deliver` with `stageFaultMock`.
+ * with the change it reports: with the outbox write failing, or the template
+ * throwing, the change does not commit and no row is written; the retry commits
+ * both; a later run writes nothing more. A suite mocks `lib/email/deliver` with
+ * `stageFaultMock` and `lib/email/render` with a render mock from `harness-edges`.
  */
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
-import { stageFault } from "./harness-edges";
+import { renderFault, stageFault } from "./harness-edges";
 
 export interface EmailCommitCase {
   emailType: string;
@@ -21,7 +22,7 @@ export interface EmailCommitCase {
   expected: unknown[][];
   /** This change's bell rows, for a change that stages its bells in the same transaction. */
   bells?: () => Promise<number>;
-  /** How a run answers when the write failed; by default it rejects with the fault. */
+  /** How a run answers when the email failed; by default it rejects with the fault. */
   failed?: (outcome: Promise<unknown>) => Promise<void>;
   /** What else the retry must have left, read after it. */
   afterRetry?: () => Promise<void>;
@@ -31,17 +32,33 @@ export interface EmailCommitCase {
   again: (outcome: Promise<unknown>) => Promise<void>;
 }
 
-const rejectsWithFault = (outcome: Promise<unknown>) =>
-  expect(outcome).rejects.toThrow("outbox write failed");
+/** How the required email fails on the first run: its outbox write, or its template. */
+export const EMAIL_FAULTS = ["write", "render"] as const;
+export type EmailFault = (typeof EMAIL_FAULTS)[number];
+
+const FAULT_ERROR: Record<EmailFault, string> = {
+  write: "outbox write failed",
+  render: "could not be rendered",
+};
+
+function setFault(fault: EmailFault, emailType: string | null): void {
+  if (fault === "write") stageFault.emailType = emailType;
+  else renderFault.on = emailType !== null;
+}
 
 export async function expectEmailCommitsWithChange(
   c: EmailCommitCase,
+  fault: EmailFault = "write",
 ): Promise<void> {
-  stageFault.emailType = c.emailType;
+  setFault(fault, c.emailType);
   try {
-    await (c.failed ?? rejectsWithFault)(c.run());
+    await (
+      c.failed ??
+      ((outcome: Promise<unknown>) =>
+        expect(outcome).rejects.toThrow(FAULT_ERROR[fault]))
+    )(c.run());
   } finally {
-    stageFault.emailType = null;
+    setFault(fault, null);
   }
   expect(await c.status()).toBe(c.before);
   expect(await c.rows()).toEqual([]);

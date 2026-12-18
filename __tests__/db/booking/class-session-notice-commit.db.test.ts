@@ -1,9 +1,9 @@
 /**
  * A class session's seat email commits with the change it reports, on real
  * Postgres: the host's cancel, the outcome sweep's void and the sweep's held
- * verdict write it in their own transaction, so a failed write rolls the change
- * back for a retry, the retry writes it once, and a later run writes nothing
- * more. Every seat it is for, one funded by an organisation included, gets it
+ * verdict write it in their own transaction, so a failed write or a template
+ * that throws rolls the change back for a retry, the retry writes it once, and
+ * a later run writes nothing more. Every seat it is for, one funded by an organisation included, gets it
  * as required mail; an accepted co-presenter is never emailed.
  */
 import "./harness-cancel-route";
@@ -33,6 +33,7 @@ import {
 } from "./harness-class-series";
 import {
   bellRows,
+  EMAIL_FAULTS,
   emailRows,
   expectEmailCommitsWithChange,
   requiredFor,
@@ -319,11 +320,11 @@ const CASES: {
   },
 ];
 
-it.each(CASES)(
-  "$name: a failed email write keeps the session; the retry changes it with one required email per seat it is for",
-  async ({ arrange, cohostBell }) => {
+it.each(CASES.flatMap((c) => EMAIL_FAULTS.map((fault) => ({ ...c, fault }))))(
+  "$name: a failed email $fault keeps the session; the retry changes it with one required email per seat it is for",
+  async ({ arrange, cohostBell, fault }) => {
     const team = await seedClassWithTeam();
-    await expectEmailCommitsWithChange(await arrange(team));
+    await expectEmailCommitsWithChange(await arrange(team), fault);
     expect(
       await prisma.notificationOutbox.count({
         where: {

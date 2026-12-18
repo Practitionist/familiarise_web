@@ -1,8 +1,8 @@
 /**
  * A completion's email commits with the completion, on real Postgres:
  * auto-complete's consultation, subscription and trial passes and the trial
- * PATCH write it in the completing transaction, so a failed write leaves the
- * booking open for the next run, the next run completes it with one email, and
+ * PATCH write it in the completing transaction, so a failed write or a template
+ * that throws leaves the booking open for the next run, the next run completes it with one email, and
  * a run after that writes nothing more. The learner's copy is required mail,
  * on an organisation-funded booking too; the expert's follows their switch.
  */
@@ -12,6 +12,7 @@ import { HOUR_MS, seedConsultee, seedHost, seedOneToOne } from "./harness";
 import { sessionUser } from "./harness-edges";
 import {
   bellRows,
+  EMAIL_FAULTS,
   emailRows,
   expectEmailCommitsWithChange,
   expectedRows,
@@ -206,45 +207,51 @@ const SWEPT: {
   },
 ];
 
-it.each(SWEPT)(
-  "auto-complete, $name: a failed email write keeps it open; the next run completes it with one email per recipient",
-  async ({ arrange }) => {
+it.each(SWEPT.flatMap((c) => EMAIL_FAULTS.map((fault) => ({ ...c, fault }))))(
+  "auto-complete, $name: a failed email $fault keeps it open; the next run completes it with one email per recipient",
+  async ({ arrange, fault }) => {
     const change = await arrange();
-    await expectEmailCommitsWithChange(change);
+    await expectEmailCommitsWithChange(change, fault);
     // The run after the completion leaves it completed.
     expect(await change.status()).toBe(change.after);
   },
 );
 
-it("the trial PATCH: a failed email write answers 500 and keeps the trial; the retry completes it with the learner's one email", async () => {
-  const trial = await deliveredTrial();
-  sessionUser.current = {
-    id: trial.host.userId,
-    role: "CONSULTANT",
-    expertProfileId: trial.host.expertProfileId,
-    learnerProfileId: null,
-    name: "Expert",
-  };
-  const complete = async () =>
-    (
-      await PATCH(
-        new NextRequest(`http://localhost/api/trials/${trial.trialId}`, {
-          method: "PATCH",
-          body: JSON.stringify({ status: "COMPLETED" }),
-          headers: { "Content-Type": "application/json" },
-        }),
-        { params: Promise.resolve({ trialId: trial.trialId }) },
-      )
-    ).status;
-  await expectEmailCommitsWithChange({
-    ...trial,
-    emailType: "TRIAL_COMPLETED",
-    run: complete,
-    before: "SCHEDULED",
-    after: "COMPLETED",
-    failed: async (outcome) => expect(await outcome).toBe(500),
-    retried: (outcome) => expect(outcome).toBe(200),
-    // A completed trial is refused another completion.
-    again: async (outcome) => expect(await outcome).toBe(400),
-  });
-});
+it.each(EMAIL_FAULTS)(
+  "the trial PATCH: a failed email %s answers 500 and keeps the trial; the retry completes it with the learner's one email",
+  async (fault) => {
+    const trial = await deliveredTrial();
+    sessionUser.current = {
+      id: trial.host.userId,
+      role: "CONSULTANT",
+      expertProfileId: trial.host.expertProfileId,
+      learnerProfileId: null,
+      name: "Expert",
+    };
+    const complete = async () =>
+      (
+        await PATCH(
+          new NextRequest(`http://localhost/api/trials/${trial.trialId}`, {
+            method: "PATCH",
+            body: JSON.stringify({ status: "COMPLETED" }),
+            headers: { "Content-Type": "application/json" },
+          }),
+          { params: Promise.resolve({ trialId: trial.trialId }) },
+        )
+      ).status;
+    await expectEmailCommitsWithChange(
+      {
+        ...trial,
+        emailType: "TRIAL_COMPLETED",
+        run: complete,
+        before: "SCHEDULED",
+        after: "COMPLETED",
+        failed: async (outcome) => expect(await outcome).toBe(500),
+        retried: (outcome) => expect(outcome).toBe(200),
+        // A completed trial is refused another completion.
+        again: async (outcome) => expect(await outcome).toBe(400),
+      },
+      fault,
+    );
+  },
+);
