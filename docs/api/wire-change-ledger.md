@@ -3,7 +3,7 @@ title: Mobile wire-change ledger
 type: reference
 audience: the mobile team updating its schema copy and the JSON it reads or serves; engineers adding a wire change
 status: live
-last-reviewed: 2026-12-15
+last-reviewed: 2026-12-17
 ---
 
 # Mobile wire-change ledger
@@ -868,6 +868,20 @@ One enum value is removed and keys are added. The rules are in `docs/finance/40-
 | Novu `payout-failed` and `payout-clawback` payloads                                                                           | res | absent                    | `message`: the approved sentence the bell shows; `payout-clawback` also takes `eventKind` `REPAID` and `WRITTEN_OFF`, and its `payoutId` is absent on those two                                                                                         |
 | `GET /api/admin/experts/[expertProfileId]/debt`; `POST .../debt/repayments`, `POST .../debt/write-offs`                       | new | absent                    | New routes                                                                                                                                                                                                                                              |
 | Database: `ExpertPayout`                                                                                                      | db  | absent                    | `failureCode`, `failureSource`, `failureClass` (`PayoutFailureClass`: `BAD_ACCOUNT`, `TRANSIENT`, `OTHER`), `failedAt`, `attempt` (default 1), `retryOfPayoutId`; `LedgerAccountKind` `EXPERT_DEBT_WRITE_OFF` and `LedgerTransactionKind` `EXPERT_DEBT` |
+
+### 6.27 The per-row availability routes only read (`chore/availability-row-routes-read-only`)
+
+Nothing is renamed. The verbs that wrote one availability row at a time are removed, with the custom list read that nothing called. An expert's hours are edited by sending the whole schedule to `PUT /api/user/consultants/[id]` with `availability` and the `availabilityDigest` the owner's `GET` returned. That save is the only one that refuses a stale copy (409 `AVAILABILITY_CHANGED`), compares the schedule type before replacing rows and reports the bookings left outside the new hours, so a client that edits availability must use it rather than a per-row call. The rules are in `docs/onboarding/03-availability-contract.md`.
+
+| Route or reader                                                   | Dir | Old                             | New                                                                                                      |
+| ----------------------------------------------------------------- | --- | ------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `POST /api/scheduling/availability/weekly`                        | req | creates one weekly row          | 405; the route keeps `GET ?expertProfileId=`                                                             |
+| `PUT`, `PATCH`, `DELETE /api/scheduling/availability/weekly/[id]` | req | edits or deletes one weekly row | 405; the route keeps `GET`                                                                               |
+| `PUT`, `PATCH`, `DELETE /api/scheduling/availability/custom/[id]` | req | edits or deletes one custom row | 405; the route keeps `GET`                                                                               |
+| `GET`, `POST /api/scheduling/availability/custom`                 | req | lists or creates custom rows    | 404: the route is gone; `GET /api/user/consultants/[id]` returns the rows as `availabilityWindowsCustom` |
+| `POST /api/scheduling/availability/weekly/zone`                   | req | unchanged                       | unchanged                                                                                                |
+
+The `?expertProfileId=` row of section 5.4 part 3 still holds for `GET /api/scheduling/availability/weekly`; its `availability/custom` entry and the `PATCH /api/scheduling/availability/{weekly,custom}/[id]` entry of the request-body row name routes this section removes.
 
 ## 7. Pending: not on `dev` yet
 

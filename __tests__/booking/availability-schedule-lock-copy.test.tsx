@@ -16,6 +16,7 @@ const section = (reason: string | null) => (
     onScheduleTypeChange={noop}
     weeklySlots={{}}
     customSlots={{}}
+    customTodayKey="2026-11-19"
     currentDate={new Date("2026-11-19T00:00:00Z")}
     onPrevMonth={noop}
     onNextMonth={noop}

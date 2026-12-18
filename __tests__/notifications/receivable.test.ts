@@ -192,7 +192,7 @@ describe("alwaysSentNotices", () => {
     });
     expect(list).toEqual([
       "Account and security notices and moderation decisions",
-      "Payment receipts and invitations you must answer, by email",
+      "Invitations you must answer, by email",
     ]);
   });
 });

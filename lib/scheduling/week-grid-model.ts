@@ -33,6 +33,10 @@ export interface ServerCell {
   outsideCoHostHoursOf?: readonly string[];
   /** Starts later than a 1:1 booking may be placed. */
   beyondHorizon?: boolean;
+  /** A booked session of the host's own that no published window covers; sent only to a viewer who sees booking details. */
+  outsidePublishedHours?: boolean;
+  /** Wholly held for a host booking that is not confirmed yet; sent only to a viewer who sees booking details. */
+  onHold?: boolean;
 }
 
 export interface AtomContext {
@@ -137,6 +141,9 @@ export function describeAtom(
     isThisEventSlot: isThisEvent,
     isRescheduling: isTentative,
     isBookedForDisplay: isFullyBooked,
+    // Time that has ended leaves nothing to act on or wait for, so it stays booked.
+    isNeedsAttention: server?.outsidePublishedHours === true && !isInPast,
+    isOnHold: server?.onHold === true && !isInPast,
     isPartiallyBooked,
     isAvailable,
     isOutsidePeriod,
@@ -216,7 +223,7 @@ export interface WeekCells {
   live: boolean[];
   /** Rows with an outside-period cell, so an empty window can say why. */
   outsidePeriod: boolean[];
-  paintedKeys: ReadonlySet<SlotStatusKey>;
+  /** How many cells resolved to each state this week. */
   paintedCounts: ReadonlyMap<SlotStatusKey, number>;
   /** Atom start → cell, for the visible week. */
   byStart: ReadonlyMap<number, CellView>;
@@ -237,12 +244,11 @@ function stateLabelOf(atom: AtomState): string {
   return SLOT_STATUS_TOKENS[atom.statusKey].label;
 }
 
-/** One pass over the week: cells, the fold vectors and the legend's painted set. */
+/** One pass over the week: cells, the fold vectors and the legend's state counts. */
 export function buildWeekCells(
   rows: WeekRowModel,
   ctx: AtomContext,
 ): WeekCells {
-  const painted = new Set<SlotStatusKey>();
   const counts = new Map<SlotStatusKey, number>();
   const byStart = new Map<number, CellView>();
   const positions = new Map<number, CellPosition>();
@@ -257,7 +263,6 @@ export function buildWeekCells(
       if (!row) return null;
       const atom = describeAtom(row.start.getTime(), row.end.getTime(), ctx);
       const cell: CellView = { ...atom, stateLabel: stateLabelOf(atom) };
-      painted.add(cell.statusKey);
       counts.set(cell.statusKey, (counts.get(cell.statusKey) ?? 0) + 1);
       if (cell.statusKey === "outsidePeriod") rowOutside = true;
       else if (cell.isLive || cell.isRequested) rowLive = true;
@@ -274,7 +279,6 @@ export function buildWeekCells(
     matrix,
     live,
     outsidePeriod,
-    paintedKeys: painted,
     paintedCounts: counts,
     byStart,
     positions,

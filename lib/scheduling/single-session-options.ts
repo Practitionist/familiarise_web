@@ -48,7 +48,7 @@ export interface SingleSessionOption {
 
 /** How a host reads each state. */
 export const SINGLE_SESSION_STATE_LABEL: Record<SingleSessionState, string> = {
-  free: "Free",
+  free: "Open",
   taken: "Booked",
   contended: "Taken",
   "outside-hours": "Outside your hours",

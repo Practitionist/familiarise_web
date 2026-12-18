@@ -19,7 +19,7 @@ import {
   AllocationRaceError,
   SlotsTakenError,
 } from "@/lib/booking/allocation/slot-batch";
-import { attemptTrigger } from "@/lib/novu";
+import { attemptTrigger, type StagedTrigger } from "@/lib/novu";
 import { scheduleAfter } from "@/lib/api/after-safe";
 import {
   classifyError,
@@ -50,21 +50,24 @@ export async function allocate(
   try {
     const { stagedNotices, overageNotice, ...result } =
       await underAppointmentLock(request, () => dispatch(request));
-    // PR 2c — the allocation-time notification (audit G1 / B9's promised
-    // completion): APPOINTMENT_BOOKED was deliberately skipped at payment
-    // when no slots existed; THIS is where the times finally exist, so both
-    // parties hear about them from every caller path (routes, auto-confirm,
-    // accept-proposal).
-    // #1697 item 5 — the outbox rows were STAGED inside the write
-    // transaction (ADR 27), so a rollback takes them and an instance freeze
-    // after the response cannot lose them: the relay delivers what this
-    // attempt does not. Only the attempt is post-commit and best-effort.
-    // #1206 — a top-up that placed nothing stages nothing (see the
-    // suppressor at the staging site), so nothing is attempted here.
-    if (stagedNotices && stagedNotices.length > 0) {
+    // The bells and any first-placement confirmation were staged in the write
+    // transaction; only the attempt runs after commit, and the relay delivers a miss.
+    const bells = (stagedNotices?.bells ?? []).filter(
+      (row): row is StagedTrigger => Boolean(row),
+    );
+    if (bells.length > 0) {
       void scheduleAfter(async () => {
-        for (const staged of stagedNotices) await attemptTrigger(staged);
+        for (const staged of bells) await attemptTrigger(staged);
       }, "scheduling.allocate.post-commit");
+    }
+    if (stagedNotices?.emails?.length) {
+      // Loaded on demand: only a first placement stages an email.
+      const { flushNotificationsAfter } =
+        await import("@/lib/novu/stage-then-attempt");
+      await flushNotificationsAfter(
+        { emails: stagedNotices.emails },
+        "scheduling.allocate.post-commit",
+      );
     }
     // The allocation transaction has committed, so the overage it settled is real.
     if (overageNotice) {
