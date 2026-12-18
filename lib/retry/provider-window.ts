@@ -30,14 +30,18 @@ export interface FirstAttemptTable {
   }): Promise<{ count: number }>;
 }
 
-/** Call immediately before the provider request; only the first call sets the anchor. */
+/**
+ * Call immediately before the provider request; only the first call sets the
+ * anchor. True when this call set it, so a definite refusal can clear it again.
+ */
 export async function stampFirstAttempt(
   table: FirstAttemptTable,
   id: string,
   at: Date,
-): Promise<void> {
-  await table.updateMany({
+): Promise<boolean> {
+  const { count } = await table.updateMany({
     where: { id, firstAttemptAt: null },
     data: { firstAttemptAt: at },
   });
+  return count > 0;
 }

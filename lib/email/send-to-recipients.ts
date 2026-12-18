@@ -8,9 +8,11 @@
 import * as Sentry from "@sentry/nextjs";
 import type { ReactElement } from "react";
 import prisma, { type Tx } from "@/lib/prisma";
+import { isQuotaClass } from "./classify";
 import {
   attempt,
-  deliver,
+  deliverUnreported,
+  recordFailedEmail,
   screenForStaging,
   stage,
   stageRenderFailure,
@@ -22,6 +24,7 @@ import {
 } from "./deliver";
 import type { EmailRecipient } from "./preferences";
 import { renderEmail } from "./render";
+import { reportSendFailures, type SendFailure } from "./send-report";
 import { listUnsubscribeHeaders } from "./unsubscribe";
 
 export interface SendToRecipientsArgs {
@@ -246,11 +249,13 @@ async function traceSendRenderFailure(
   }
 }
 
+/** Sends each recipient's message and reports the failures once for the whole call. */
 export async function sendToRecipients(
   args: SendToRecipientsArgs,
 ): Promise<SendToRecipientsResult> {
   const result: SendToRecipientsResult = { sent: 0, skipped: 0, failed: 0 };
   const stagedEmails: StagedRecipientEmail[] = [];
+  const failures: SendFailure[] = [];
   for (const recipient of args.recipients) {
     const outcome = await prepare(recipient, args, !args.traceFailures);
     if (outcome.kind === "failed" && args.traceFailures) {
@@ -260,11 +265,14 @@ export async function sendToRecipients(
       result[outcome.kind] += 1;
       continue;
     }
-    const delivered = await deliver(outcome.message, args.emailType, {
+    const delivered = await deliverUnreported(outcome.message, args.emailType, {
       entityRef: args.entityRef,
       budgetMs: args.budgetMs,
       ...(args.deferAttempt ? { deferAttempt: true } : {}),
     });
+    if (!delivered.success && delivered.failure) {
+      failures.push(delivered.failure);
+    }
     if (args.deferAttempt && (delivered.stagedRow ?? delivered.stagedEmail)) {
       stagedEmails.push({
         staged: delivered.stagedRow ?? delivered.stagedEmail ?? null,
@@ -279,7 +287,40 @@ export async function sendToRecipients(
       `[email] skipped ${args.emailType} for ${result.skipped} recipient(s): preference`,
     );
   }
+  reportSendFailures(args.emailType, failures);
   return args.deferAttempt ? { ...result, stagedEmails } : result;
+}
+
+/** One staged message of a fan-out with its own email type. */
+export interface StagedAttempt extends StagedRecipientEmail {
+  emailType: string;
+}
+
+/**
+ * Attempts each staged message in order and reports once for the call. After
+ * a quota refusal no further message is attempted: staged rows stay PENDING
+ * for the relay, and an unstaged message is recorded for it.
+ */
+export async function attemptEach(
+  list: readonly StagedAttempt[],
+  reportAs: string,
+  budgetMs: number,
+): Promise<void> {
+  const failures: SendFailure[] = [];
+  let quota: SendFailure | null = null;
+  let notAttempted = 0;
+  for (const { staged, message, emailType } of list) {
+    if (quota) {
+      notAttempted += 1;
+      if (!staged) await recordFailedEmail(message, emailType, quota.message);
+      continue;
+    }
+    const result = await attempt(staged, message, emailType, { budgetMs });
+    if (result.success || !result.failure) continue;
+    failures.push(result.failure);
+    if (isQuotaClass(result.failure.kind)) quota = result.failure;
+  }
+  reportSendFailures(reportAs, failures, notAttempted);
 }
 
 export async function attemptStaged(
@@ -287,7 +328,9 @@ export async function attemptStaged(
   emailType: string,
   budgetMs: number,
 ): Promise<void> {
-  for (const { staged, message } of list) {
-    await attempt(staged, message, emailType, { budgetMs });
-  }
+  await attemptEach(
+    list.map((entry) => ({ ...entry, emailType })),
+    emailType,
+    budgetMs,
+  );
 }

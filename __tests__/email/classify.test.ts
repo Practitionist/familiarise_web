@@ -47,14 +47,16 @@ const DOCUMENTED: Array<[name: string, status: number | null, kind: string]> = [
 
 describe("classifyResendError", () => {
   it.each(DOCUMENTED)("%s (%s) is %s", (name, statusCode, kind) => {
-    expect(classifyResendError({ name, statusCode, message: name })).toBe(
-      kind,
-    );
+    expect(classifyResendError({ name, statusCode, message: name })).toBe(kind);
   });
 
   it("reads the name, not the text, and keeps the key and domain fingerprints apart", () => {
     const validation = (message: string) =>
-      classifyResendError({ name: "validation_error", statusCode: 403, message });
+      classifyResendError({
+        name: "validation_error",
+        statusCode: 403,
+        message,
+      });
     expect(validation("API key is invalid")).toBe("terminal:invalid_api_key");
     expect(validation("The mail.x.com domain is not verified")).toBe(
       "terminal:domain_not_verified",

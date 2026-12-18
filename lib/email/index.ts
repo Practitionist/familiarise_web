@@ -18,7 +18,6 @@ import { getAppUrl } from "@/lib/url";
 import { payLinkHref } from "@/lib/payments/pay-link-href";
 import { EMAIL_BUDGET_MS, SENDERS, contactInboxAddress } from "./config";
 import {
-  attempt,
   deliver,
   stage,
   type DeliverOptions,
@@ -28,6 +27,7 @@ import {
   type StageOptions,
 } from "./deliver";
 import { renderEmail } from "./render";
+import { attemptEach } from "./send-to-recipients";
 import { absolute } from "./senders/shared";
 
 export { DEFAULT_FROM_ADDRESS, EMAIL_BUDGET_MS, SENDERS } from "./config";
@@ -106,18 +106,24 @@ async function stageSend(
   return { emailType, staged, message };
 }
 
+/** Attempts staged sends in order and reports once for the whole list; it stops at a quota refusal. */
+export async function attemptStagedEmails(
+  list: readonly StagedSend[],
+  budgetMs: number,
+): Promise<void> {
+  if (list.length === 0) return;
+  try {
+    await attemptEach(list, list[0].emailType, budgetMs);
+  } catch (error) {
+    console.error(`[email] ${list[0].emailType} attempt failed:`, error);
+  }
+}
+
 export async function attemptStagedEmail(
   staged: StagedSend | null,
   budgetMs: number,
 ): Promise<void> {
-  if (!staged) return;
-  try {
-    await attempt(staged.staged, staged.message, staged.emailType, {
-      budgetMs,
-    });
-  } catch (error) {
-    console.error(`[email] ${staged.emailType} attempt failed:`, error);
-  }
+  await attemptStagedEmails(staged ? [staged] : [], budgetMs);
 }
 
 function defineDirectEmailSender<TArgs>(

@@ -84,11 +84,19 @@ const record = (
       : undefined,
   });
 
+const mockDelivered = async (
+  message: never,
+  emailType: string,
+  opts: never,
+) => {
+  record(message, emailType, opts);
+  return { success: true, staged: true };
+};
+
 jest.mock("../../lib/email/deliver", () => ({
-  deliver: async (message: never, emailType: string, opts: never) => {
-    record(message, emailType, opts);
-    return { success: true, staged: true };
-  },
+  deliver: (...args: [never, string, never]) => mockDelivered(...args),
+  deliverUnreported: (...args: [never, string, never]) =>
+    mockDelivered(...args),
   stage: async (message: never, emailType: string, opts: never) => {
     record(message, emailType, opts);
     return { id: `row_${outbox.length}`, idempotencyKey: "k" };

@@ -8,7 +8,7 @@ import {
 import { BOOKING_TITLE_SELECT, bookingTitleOf } from "@/lib/data/booking-title";
 import type { PendingAges } from "@/lib/observability/betterstack-telemetry";
 import {
-  EMAIL_REPLAY_EXPLANATIONS,
+  emailBacklogNote,
   emailReplayRefusal,
 } from "@/lib/email/replay-policy";
 import { scrubStringValue } from "@/lib/observability/sentry-scrubber";
@@ -885,6 +885,7 @@ const SOURCES: readonly AttentionSource[] = [
       item: (e, now) => {
         const refusal = emailReplayRefusal(e, now);
         const gaveUp = e.status === "DEAD_LETTER";
+        const note = emailBacklogNote(e, now);
         return {
           id: e.id,
           state: sentence(
@@ -896,10 +897,8 @@ const SOURCES: readonly AttentionSource[] = [
           attempts: e.attempts,
           lastError: lastError(e.lastError),
           links: [{ label: "All jobs", path: "system-jobs?tab=jobs" }],
-          // The replay route refuses the rest; a message that gave up says why.
-          ...(gaveUp && refusal
-            ? { note: EMAIL_REPLAY_EXPLANATIONS[refusal] }
-            : {}),
+          // A message that gave up says why replay refuses it; a quota hold says it waits.
+          ...(note ? { note } : {}),
           action:
             refusal === null
               ? { kind: "emailRetry", emailId: e.id }

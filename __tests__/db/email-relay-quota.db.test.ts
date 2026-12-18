@@ -85,7 +85,11 @@ const refused = (name: string, statusCode = 429) => ({
   error: { name, statusCode, message: `${name} refused` },
   headers: null,
 });
-const accepted = { data: { id: `re-${randomUUID()}` }, error: null, headers: null };
+const accepted = {
+  data: { id: `re-${randomUUID()}` },
+  error: null,
+  headers: null,
+};
 
 function sender(send: jest.Mock): RelaySender {
   return { emails: { send }, batch: { send: jest.fn() } } as never;
@@ -161,7 +165,8 @@ describe("relay quota hold", () => {
       status: "PENDING",
       attempts: 0,
       nextRetryAt: RESET,
-      lastError: "quota:daily_quota_exceeded: held until the sending quota resets",
+      lastError:
+        "quota:daily_quota_exceeded: held until the sending quota resets",
     });
     expect(await read(ids.credential)).toMatchObject({
       status: "PENDING",
@@ -241,7 +246,10 @@ describe("relay quota hold", () => {
         now: () => at.getTime(),
       });
 
-    await run(jest.fn().mockResolvedValue(refused("daily_quota_exceeded")), NOW);
+    await run(
+      jest.fn().mockResolvedValue(refused("daily_quota_exceeded")),
+      NOW,
+    );
     await prisma.emailOutbox.update({
       where: { id: ids.timedout },
       data: { nextRetryAt: NOW },
@@ -256,7 +264,10 @@ describe("relay quota hold", () => {
     const later = new Date(RESET.getTime() + 30 * 60 * MINUTE);
     const quotaOnly = await read(ids.quotaonly);
     const timedOut = await read(ids.timedout);
-    expect(quotaOnly).toMatchObject({ status: "DEAD_LETTER", firstAttemptAt: null });
+    expect(quotaOnly).toMatchObject({
+      status: "DEAD_LETTER",
+      firstAttemptAt: null,
+    });
     expect(timedOut.status).toBe("DEAD_LETTER");
     expect(timedOut.firstAttemptAt).toEqual(NOW);
     expect(emailReplayRefusal(quotaOnly, later)).toBeNull();

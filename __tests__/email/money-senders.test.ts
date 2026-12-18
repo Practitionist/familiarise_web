@@ -16,6 +16,7 @@ const mockGlobalFindMany = jest.fn();
 
 jest.mock("../../lib/email/deliver", () => ({
   deliver: (...args: unknown[]) => mockDeliver(...args),
+  deliverUnreported: (...args: unknown[]) => mockDeliver(...args),
   stage: (...args: unknown[]) => mockStage(...args),
   attempt: (...args: unknown[]) => mockAttempt(...args),
   stageRenderFailure: (...args: unknown[]) => mockStageRenderFailure(...args),

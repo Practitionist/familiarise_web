@@ -36,7 +36,7 @@ import {
 import { MembershipGuardError } from "@/lib/enterprise/membership-guards";
 import { attemptTrigger, type StagedTrigger } from "@/lib/novu";
 import {
-  attemptStagedEmail,
+  attemptStagedEmails,
   EMAIL_BUDGET_MS,
   type StagedSend,
 } from "@/lib/email";
@@ -138,9 +138,7 @@ export async function POST(
   // provider budgets do not multiply by the batch size (up to 200).
   scheduleAfter(async () => {
     for (const row of stagedBells) await attemptTrigger(row);
-    for (const staged of stagedEmails) {
-      await attemptStagedEmail(staged, EMAIL_BUDGET_MS.AUTH);
-    }
+    await attemptStagedEmails(stagedEmails, EMAIL_BUDGET_MS.AUTH);
   }, "org.bulk-import.post-commit");
 
   const invited = results.filter((r) => r.ok).length;

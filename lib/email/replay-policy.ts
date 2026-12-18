@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { carriesCredential } from "./classify";
+import { carriesCredential, isQuotaHold } from "./classify";
 import { isErasedRecipient } from "./erased-recipient";
 import { HELD_PRE_LAUNCH } from "./held";
 import { providerWindowRefusal } from "@/lib/retry/provider-window";
@@ -39,17 +39,20 @@ export const RENDER_FAILED = "review:render_failed";
 /** Expected outcomes, not failures: they never page and never count as dead letters. */
 export const EXPECTED_REFUSAL_PREFIXES = ["policy:", "suppressed:"] as const;
 
+/** The outbox columns replay and the backlog read. */
+export interface ReplayableRow {
+  recipient: string;
+  status: string;
+  emailType: string;
+  lastError: string | null;
+  resendId: string | null;
+  sentAt: Date | null;
+  firstAttemptAt: Date | null;
+}
+
 /** Why an operator may not requeue this row as-is; null when a replay is safe. */
 export function emailReplayRefusal(
-  row: {
-    recipient: string;
-    status: string;
-    emailType: string;
-    lastError: string | null;
-    resendId: string | null;
-    sentAt: Date | null;
-    firstAttemptAt: Date | null;
-  },
+  row: ReplayableRow,
   now: Date,
 ): EmailReplayRefusal | null {
   if (row.resendId || row.sentAt) return "already_accepted";
@@ -62,4 +65,17 @@ export function emailReplayRefusal(
     return "recipient_policy";
   if (providerWindowRefusal(row.firstAttemptAt, now)) return "provider_review";
   return null;
+}
+
+/** Shown on a quota-held row: it is waiting, not failed. */
+export const QUOTA_HOLD_NOTE =
+  "Waiting for the sending quota to reset; it sends then.";
+
+/** The backlog's plain-words note: why a dead letter cannot be replayed, or that a row waits for the quota. */
+export function emailBacklogNote(row: ReplayableRow, now: Date): string | null {
+  if (row.status !== "DEAD_LETTER") {
+    return isQuotaHold(row.lastError) ? QUOTA_HOLD_NOTE : null;
+  }
+  const refusal = emailReplayRefusal(row, now);
+  return refusal ? EMAIL_REPLAY_EXPLANATIONS[refusal] : null;
 }
