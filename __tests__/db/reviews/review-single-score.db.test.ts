@@ -63,7 +63,10 @@ describe("one recompute writes the expert and the plans their reviews touch", ()
       };
     });
     // Webinar votes: 3 (mean of 2 and 4) and four 5s → 23 / 5.
-    expect(out.webinar).toEqual({ publishedRating: 4.6, ratedReviewerCount: 5 });
+    expect(out.webinar).toEqual({
+      publishedRating: 4.6,
+      ratedReviewerCount: 5,
+    });
     expect(out.class).toEqual({ publishedRating: null, ratedReviewerCount: 1 });
     // Person votes: the same five plus the class reviewer's 1 → 24 / 6.
     expect(out.person).toEqual({ publishedRating: 4, ratedReviewerCount: 6 });
@@ -96,7 +99,10 @@ describe("one recompute writes the expert and the plans their reviews touch", ()
       });
       return { before, after };
     });
-    expect(out.before).toEqual({ publishedRating: null, ratedReviewerCount: 1 });
+    expect(out.before).toEqual({
+      publishedRating: null,
+      ratedReviewerCount: 1,
+    });
     expect(out.after).toEqual({ publishedRating: null, ratedReviewerCount: 0 });
   });
 
@@ -162,12 +168,15 @@ describe("the range CHECKs", () => {
     ["ClassPlan", "class_plan_published_rating_range", 6],
   ] as const;
 
-  it.each(cases)("%s refuses a published rating of %s", async (table, check, value) => {
-    const error = await inRolledBackTransaction((tx) =>
-      relaxedInsert(tx, table, { publishedRating: value }, check),
-    ).catch((e: unknown) => e);
-    expect(isCheckViolation(error)).toBe(true);
-  });
+  it.each(cases)(
+    "%s refuses a published rating of %s",
+    async (table, check, value) => {
+      const error = await inRolledBackTransaction((tx) =>
+        relaxedInsert(tx, table, { publishedRating: value }, check),
+      ).catch((e: unknown) => e);
+      expect(isCheckViolation(error)).toBe(true);
+    },
+  );
 });
 
 /** A host with `n` committed, paid consultations, each by a different client. */

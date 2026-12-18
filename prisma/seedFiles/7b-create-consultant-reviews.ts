@@ -218,7 +218,11 @@ async function payForSeat(h: HeldSlot): Promise<void> {
     select: { id: true },
   });
   await prisma.appointmentParticipant.updateMany({
-    where: { appointmentId: h.appointmentId, userId: h.userId, paymentId: null },
+    where: {
+      appointmentId: h.appointmentId,
+      userId: h.userId,
+      paymentId: null,
+    },
     data: { paymentId: payment.id },
   });
 }

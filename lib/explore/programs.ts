@@ -137,14 +137,14 @@ export interface ProgramScore {
 
 /** The plan's own score, else the host's person score labelled as the instructor's, else nothing. */
 export function programScore(program: Program): ProgramScore | null {
-  if (program.publishedRating != null)
+  if (typeof program.publishedRating === "number")
     return {
       score: program.publishedRating,
       reviewers: program.ratedReviewerCount,
       instructor: false,
     };
   const host = program.expertProfile;
-  if (host?.publishedRating != null)
+  if (typeof host?.publishedRating === "number")
     return {
       score: host.publishedRating,
       reviewers: host.ratedReviewerCount ?? 0,

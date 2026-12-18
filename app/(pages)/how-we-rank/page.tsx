@@ -90,10 +90,10 @@ export default function HowWeRankPage() {
                 </li>
                 <li>
                   <strong>Highest Rating:</strong> (1) the expert&apos;s
-                  published rating, highest first, which is the same score
-                  shown on their card. That score gives each paying reviewer
-                  one vote across all the expert&apos;s sessions, classes and
-                  webinars, and it is published only once at least{" "}
+                  published rating, highest first, which is the same score shown
+                  on their card. That score gives each paying reviewer one vote
+                  across all the expert&apos;s sessions, classes and webinars,
+                  and it is published only once at least{" "}
                   {MIN_DISTINCT_REVIEWERS} different people count toward it.
                   Experts without a published rating yet come last. (2) The
                   number of distinct reviewers.
@@ -106,8 +106,8 @@ export default function HowWeRankPage() {
                 </li>
                 <li>
                   <strong>Most Reviews:</strong> (1) the number of distinct
-                  reviewers counted toward the expert&apos;s rating, which is the
-                  count shown on their card. (2) The date the profile was
+                  reviewers counted toward the expert&apos;s rating, which is
+                  the count shown on their card. (2) The date the profile was
                   created, newest first.
                 </li>
                 <li>

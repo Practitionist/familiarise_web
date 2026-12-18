@@ -109,16 +109,16 @@ export default function ReviewsPolicyPage() {
                   Each class and each webinar also has its own score, from its
                   attendees&apos; counted reviews across all its runs, by the
                   same rule: one vote per person, shown once{" "}
-                  {MIN_DISTINCT_REVIEWERS} different people have one. Until
-                  then its card shows the instructor&apos;s own score, labelled
+                  {MIN_DISTINCT_REVIEWERS} different people have one. Until then
+                  its card shows the instructor&apos;s own score, labelled
                   &ldquo;Instructor&rdquo;.
                 </p>
                 <p>
-                  Below those numbers the page says there are not enough
-                  ratings yet. The star breakdown on a profile counts every
-                  review shown there, including ones that do not count toward a
-                  score, so the number of reviews and the number of reviewers
-                  are labelled separately.
+                  Below those numbers the page says there are not enough ratings
+                  yet. The star breakdown on a profile counts every review shown
+                  there, including ones that do not count toward a score, so the
+                  number of reviews and the number of reviewers are labelled
+                  separately.
                 </p>
               </Section>
 

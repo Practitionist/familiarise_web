@@ -69,24 +69,24 @@ A refund, a lost chargeback or a credit return changes no score when it settles.
 
 ## The columns
 
-| Model           | Columns                                                       | Meaning                                                                                                                       |
-| --------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `ExpertProfile` | `publishedRating`, `ratedReviewerCount`, `ratingAggregatedAt` | The person score (`NULL` below the gate), its distinct reviewers, and when it was last computed.                              |
-| `WebinarPlan`   | `publishedRating`, `ratedReviewerCount`                       | The plan's score across all its runs and its distinct reviewers.                                                              |
-| `ClassPlan`     | `publishedRating`, `ratedReviewerCount`                       | The same for a class plan.                                                                                                    |
+| Model           | Columns                                                       | Meaning                                                                                          |
+| --------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `ExpertProfile` | `publishedRating`, `ratedReviewerCount`, `ratingAggregatedAt` | The person score (`NULL` below the gate), its distinct reviewers, and when it was last computed. |
+| `WebinarPlan`   | `publishedRating`, `ratedReviewerCount`                       | The plan's score across all its runs and its distinct reviewers.                                 |
+| `ClassPlan`     | `publishedRating`, `ratedReviewerCount`                       | The same for a class plan.                                                                       |
 
 CHECKs on all three tables hold `publishedRating` to `NULL` or 1 to 5 and `ratedReviewerCount` to zero or more. `ExpertProfile_publishedRating_idx` serves the directory sort and the minimum-rating filter; no list sorts programs by rating, so the plan columns have no index. Consultation, subscription and trial plans have no plan score: a 1:1 review is one per expert and client, and its `appointmentId` moves to the latest booking on each edit, so its plan is not a stable fact.
 
 ## Where the scores are shown
 
-| Surface                                                    | Shows                                                                                                                |
-| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| Profile header and reviews section                         | The person score with "from N reviewers · M reviews", or "Not enough ratings yet".                                  |
-| Directory card, details sheet, home featured experts       | The person score and "N reviewers"; the card says "Not enough ratings yet" below the gate.                          |
-| Directory sorts and filter                                  | `PERSON_SCORE_ORDER` (`publishedRating` desc nulls last, then `ratedReviewerCount`) and `personScoreAtLeast`.      |
-| Program card (explore, the expert's profile)               | The plan's own score and reviewers; below the gate the host's person score labelled "Instructor" (`programScore`). |
-| Organisation public page and members list                  | Each member expert's person score and reviewers.                                                                    |
-| Expert dashboard (home "This month", reviews inbox)        | The person score with "From N reviewers", or "N of 5 reviewers".                                                    |
+| Surface                                              | Shows                                                                                                              |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Profile header and reviews section                   | The person score with "from N reviewers · M reviews", or "Not enough ratings yet".                                 |
+| Directory card, details sheet, home featured experts | The person score and "N reviewers"; the card says "Not enough ratings yet" below the gate.                         |
+| Directory sorts and filter                           | `PERSON_SCORE_ORDER` (`publishedRating` desc nulls last, then `ratedReviewerCount`) and `personScoreAtLeast`.      |
+| Program card (explore, the expert's profile)         | The plan's own score and reviewers; below the gate the host's person score labelled "Instructor" (`programScore`). |
+| Organisation public page and members list            | Each member expert's person score and reviewers.                                                                   |
+| Expert dashboard (home "This month", reviews inbox)  | The person score with "From N reviewers", or "N of 5 reviewers".                                                   |
 
 The organisation quality number is unchanged: it reads private `AppointmentFeedback` with its own cohort floor. No page emits `aggregateRating`.
 

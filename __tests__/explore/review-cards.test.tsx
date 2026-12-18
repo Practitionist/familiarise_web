@@ -109,7 +109,9 @@ describe("the reviews section", () => {
       ratedReviewerCount: 6,
     });
     expect(screen.getByText("4.6")).toBeInTheDocument();
-    expect(screen.getByText("from 6 reviewers · 3 reviews")).toBeInTheDocument();
+    expect(
+      screen.getByText("from 6 reviewers · 3 reviews"),
+    ).toBeInTheDocument();
   });
 
   it("says there are not enough ratings yet below the gate, never 0.0", () => {

@@ -18,41 +18,41 @@ This folder is the reference: how the subsystem works, what every column means, 
 
 The table below lists the files the reviews subsystem is built from.
 
-| File                                                       | Purpose                                                                                                                           |
-| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `lib/reviews.ts`                                           | `heldOccurrence`, `trackForAppointment`, `reviewerVotes`, `scoreVotes`, `recomputeConsultantRating`, eligibility                  |
-| `lib/reviews-display.ts`                                   | `MIN_DISTINCT_REVIEWERS`, the person sort and filter, and the count labels, safe to import from a client component               |
-| `lib/reviews-engagement.ts`                                | `reviewEngagementTag`, the one rule for whether an engagement counts, and the selects it reads                                    |
-| `lib/data/review-public.ts`                                | `publicReviewSelect`, the one projection every public read uses, and `sanitisePublicReview`                                       |
-| `lib/data/review-privacy.ts`                               | `stripAnonymousReviewer`, and `publicReviewerName`, the public name form ("Priya S.")                                             |
-| `lib/data/expert-reviews.ts`                               | `readPublicReviewsPage`, the newest-first keyset page, and `readExpertReviewSummary`, the star breakdown                           |
-| `lib/data/review-cursor.ts`                                | The `<epoch ms>~<id>` cursor shared with the product review list                                                                  |
-| `lib/own-reviews.ts`                                       | `readOwnReviews`, the author's "My reviews" read                                                                                  |
-| `lib/moderation/review-takedown.ts`                        | `takeReviewDown`, the direct staff removal, and `stageReviewTakedownNotice`, the author's notice                                  |
-| `lib/data/public-cache.ts`                                 | `purgeReviewSurfaces`, the cache purge every review mutation ends with                                                            |
-| `lib/moderation/side-effects.ts`                           | `softDeleteReview`, the `CONTENT_REMOVED` path                                                                                    |
-| `app/api/user/reviews/route.ts`                            | `GET` the public list in keyset pages, `POST` create-or-edit                                                                      |
-| `app/api/user/reviews/[id]/route.ts`                       | `GET` one review (public), `DELETE` soft-remove (OWNER-ONLY); staff act only through `/api/staff/moderation/*`                    |
-| `app/api/user/reviews/[id]/reply/route.ts`                 | `PUT` and `DELETE` the consultant's reply                                                                                         |
-| `app/api/staff/moderation/reports/[reportId]/route.ts`     | A report with its reported review, the review's state and its earlier moderation actions                                          |
-| `app/api/staff/moderation/reviews/[reviewId]/route.ts`     | The ADMIN-only soft delete                                                                                                        |
-| `app/api/report/route.ts`                                  | `POST` a moderation report, including the `REVIEW` type                                                                           |
-| `lib/reviews-recompute.ts`                                 | `recomputeAllConsultantRatings`, the full recompute; shared by the script and the seed                                            |
-| `scripts/db/recompute-consultant-ratings.ts`               | `npm run db:recompute-ratings`, the command over it                                                                               |
-| `prisma/seedFiles/7b-create-consultant-reviews.ts`         | Seeds reviews per track and per-call feedback, then runs the recompute                                                            |
-| `scripts/db/preflight-push.ts`                             | `npm run db:preflight`, the destructive-push guard                                                                                |
-| `components/reviews/ProfileReviewComposer.tsx`             | The composer, a client island on the expert's profile                                                                             |
-| `components/reviews/ReviewComposer.tsx`                    | The form the island wraps; always `POST`s, edit or not                                                                            |
-| `components/reviews/SessionReviewCard.tsx`                 | The same form on a booking's detail page, the target of Home's "Rate" prompt                                                      |
-| `components/reviews/ReportReviewDialog.tsx`                | The report form, shared by the public card's menu and the expert's inbox                                                          |
-| `app/dashboard/consultee/[consulteeId]/(features)/reviews` | "My reviews": the author's reviews, their state, the reply, and edit and delete                                                   |
-| `__tests__/reviews/rating-aggregation.test.ts`             | The single-score rules                                                                                                            |
-| `__tests__/reviews/review-engagement-tag.test.ts`          | Pins which funding shapes count                                                                                                   |
-| `__tests__/db/reviews/review-engagement-counts.db.test.ts` | The rule through the real selects on real rows, no co-presenter copy, and the copy-removal migration                              |
-| `__tests__/reviews/public-review-allowlist.test.ts`        | Pins the public projection against leakage                                                                                        |
-| `__tests__/reviews/review-privacy.test.ts`                 | Pins the anonymity strip and the public name form                                                                                 |
-| `__tests__/db/reviews/review-public-surfaces.db.test.ts`   | Paging, the breakdown, "My reviews", the takedown notice and the reporter's relation, on real rows                                |
-| `__tests__/db/preflight-push.test.ts`                      | Feeds the guard the real reverting plan                                                                                           |
+| File                                                       | Purpose                                                                                                            |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `lib/reviews.ts`                                           | `heldOccurrence`, `trackForAppointment`, `reviewerVotes`, `scoreVotes`, `recomputeConsultantRating`, eligibility   |
+| `lib/reviews-display.ts`                                   | `MIN_DISTINCT_REVIEWERS`, the person sort and filter, and the count labels, safe to import from a client component |
+| `lib/reviews-engagement.ts`                                | `reviewEngagementTag`, the one rule for whether an engagement counts, and the selects it reads                     |
+| `lib/data/review-public.ts`                                | `publicReviewSelect`, the one projection every public read uses, and `sanitisePublicReview`                        |
+| `lib/data/review-privacy.ts`                               | `stripAnonymousReviewer`, and `publicReviewerName`, the public name form ("Priya S.")                              |
+| `lib/data/expert-reviews.ts`                               | `readPublicReviewsPage`, the newest-first keyset page, and `readExpertReviewSummary`, the star breakdown           |
+| `lib/data/review-cursor.ts`                                | The `<epoch ms>~<id>` cursor shared with the product review list                                                   |
+| `lib/own-reviews.ts`                                       | `readOwnReviews`, the author's "My reviews" read                                                                   |
+| `lib/moderation/review-takedown.ts`                        | `takeReviewDown`, the direct staff removal, and `stageReviewTakedownNotice`, the author's notice                   |
+| `lib/data/public-cache.ts`                                 | `purgeReviewSurfaces`, the cache purge every review mutation ends with                                             |
+| `lib/moderation/side-effects.ts`                           | `softDeleteReview`, the `CONTENT_REMOVED` path                                                                     |
+| `app/api/user/reviews/route.ts`                            | `GET` the public list in keyset pages, `POST` create-or-edit                                                       |
+| `app/api/user/reviews/[id]/route.ts`                       | `GET` one review (public), `DELETE` soft-remove (OWNER-ONLY); staff act only through `/api/staff/moderation/*`     |
+| `app/api/user/reviews/[id]/reply/route.ts`                 | `PUT` and `DELETE` the consultant's reply                                                                          |
+| `app/api/staff/moderation/reports/[reportId]/route.ts`     | A report with its reported review, the review's state and its earlier moderation actions                           |
+| `app/api/staff/moderation/reviews/[reviewId]/route.ts`     | The ADMIN-only soft delete                                                                                         |
+| `app/api/report/route.ts`                                  | `POST` a moderation report, including the `REVIEW` type                                                            |
+| `lib/reviews-recompute.ts`                                 | `recomputeAllConsultantRatings`, the full recompute; shared by the script and the seed                             |
+| `scripts/db/recompute-consultant-ratings.ts`               | `npm run db:recompute-ratings`, the command over it                                                                |
+| `prisma/seedFiles/7b-create-consultant-reviews.ts`         | Seeds reviews per track and per-call feedback, then runs the recompute                                             |
+| `scripts/db/preflight-push.ts`                             | `npm run db:preflight`, the destructive-push guard                                                                 |
+| `components/reviews/ProfileReviewComposer.tsx`             | The composer, a client island on the expert's profile                                                              |
+| `components/reviews/ReviewComposer.tsx`                    | The form the island wraps; always `POST`s, edit or not                                                             |
+| `components/reviews/SessionReviewCard.tsx`                 | The same form on a booking's detail page, the target of Home's "Rate" prompt                                       |
+| `components/reviews/ReportReviewDialog.tsx`                | The report form, shared by the public card's menu and the expert's inbox                                           |
+| `app/dashboard/consultee/[consulteeId]/(features)/reviews` | "My reviews": the author's reviews, their state, the reply, and edit and delete                                    |
+| `__tests__/reviews/rating-aggregation.test.ts`             | The single-score rules                                                                                             |
+| `__tests__/reviews/review-engagement-tag.test.ts`          | Pins which funding shapes count                                                                                    |
+| `__tests__/db/reviews/review-engagement-counts.db.test.ts` | The rule through the real selects on real rows, no co-presenter copy, and the copy-removal migration               |
+| `__tests__/reviews/public-review-allowlist.test.ts`        | Pins the public projection against leakage                                                                         |
+| `__tests__/reviews/review-privacy.test.ts`                 | Pins the anonymity strip and the public name form                                                                  |
+| `__tests__/db/reviews/review-public-surfaces.db.test.ts`   | Paging, the breakdown, "My reviews", the takedown notice and the reporter's relation, on real rows                 |
+| `__tests__/db/preflight-push.test.ts`                      | Feeds the guard the real reverting plan                                                                            |
 
 ## Related decisions
 

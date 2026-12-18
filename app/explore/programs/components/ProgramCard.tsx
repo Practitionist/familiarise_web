@@ -7,11 +7,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { BuyerPrice } from "@/components/pricing/BuyerPriceProvider";
 import { CompanyLogo } from "@/components/ui/company-logo";
-import {
-  isClassProgram,
-  Program,
-  programScore,
-} from "@/lib/explore/programs";
+import { isClassProgram, Program, programScore } from "@/lib/explore/programs";
 import { programFacts } from "@/lib/explore/program-facts";
 import { reviewerCountLabel } from "@/lib/reviews-display";
 

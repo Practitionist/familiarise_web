@@ -7,7 +7,10 @@ import { render, screen } from "@testing-library/react";
 import { ExpertMiniCard } from "@/app/explore/enterprise/organisations/[orgSlug]/ExpertMiniCard";
 
 /** A member expert as `fetchOrgBySlug` selects it. */
-const member = (publishedRating: number | null, ratedReviewerCount: number) => ({
+const member = (
+  publishedRating: number | null,
+  ratedReviewerCount: number,
+) => ({
   id: "0190a000-0000-7000-8000-0000000000e1",
   headline: "Career coach",
   publishedRating,

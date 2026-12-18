@@ -21,4 +21,3 @@ export type TConsultantReview = Prisma.ExpertReviewGetPayload<{
  * absent rather than be typed as though they are always there.
  */
 export type TPublicConsultantReview = PublicReview<TConsultantReview>;
-
