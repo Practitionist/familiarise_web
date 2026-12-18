@@ -13,13 +13,6 @@ export const DAYS_OF_WEEK = [
 
 export type DayOfWeek = (typeof DAYS_OF_WEEK)[number];
 
-export const getLocalDateString = (date: Date): string => {
-  const year = date.getFullYear();
-  const month = (date.getMonth() + 1).toString().padStart(2, "0");
-  const day = date.getDate().toString().padStart(2, "0");
-  return `${year}-${month}-${day}`;
-};
-
 // #503 item 2 — canonical rule lives in utils/schedule/overnight.ts.
 export const isOvernight = (startTime: string, endTime: string): boolean =>
   localTimesCrossMidnight(startTime, endTime);
@@ -32,13 +25,11 @@ export const getDaysInMonth = (date: Date): number => {
   return new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
 };
 
-export const getFirstDayOfMonth = (date: Date): number => {
-  return new Date(date.getFullYear(), date.getMonth(), 1).getDay();
-};
-
+/** `timeZone` is the zone to print in; left out, it is the zone of the device. */
 export const formatTime = (
   utcTimeString: string,
   format: "12h" | "24h" = "12h",
+  timeZone?: string,
 ): string => {
   try {
     // Handle empty string
@@ -55,6 +46,7 @@ export const formatTime = (
       hour12: format === "12h",
       hour: "2-digit",
       minute: "2-digit",
+      timeZone,
     });
   } catch (error) {
     console.error("Error formatting time:", error);
@@ -62,9 +54,11 @@ export const formatTime = (
   }
 };
 
+/** `timeZone` is the zone to print in; left out, it is the zone of the device. */
 export const formatDate = (
   utcTimeString: string,
   includeWeekday: boolean = true,
+  timeZone?: string,
 ): string => {
   try {
     // Handle empty string
@@ -82,6 +76,7 @@ export const formatDate = (
       year: "numeric",
       month: "long",
       day: "numeric",
+      timeZone,
     });
   } catch (error) {
     console.error("Error formatting date:", error);

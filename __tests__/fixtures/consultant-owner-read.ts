@@ -49,13 +49,16 @@ export function ownerRead(
   return JSON.parse(JSON.stringify(consultantPublicApiSchema.parse(row)));
 }
 
-/** The same profile on custom dates, holding the given windows. */
+/** The same profile on custom dates, holding the given windows, with the account in `accountZone`. */
 export function ownerReadCustom(
   digest: string,
   windows: { startsAt: string; endsAt: string }[],
+  accountZone = "Asia/Kolkata",
 ): TConsultantProfile {
+  const weekly = ownerRead(digest, { start: 600, end: 720 });
   return {
-    ...ownerRead(digest, { start: 600, end: 720 }),
+    ...weekly,
+    user: { ...weekly.user, timezone: accountZone },
     scheduleType: "CUSTOM",
     availabilityWindowsWeekly: [],
     availabilityWindowsCustom: JSON.parse(

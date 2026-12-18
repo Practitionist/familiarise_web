@@ -107,10 +107,11 @@ export const settingsSavePayload = (
 });
 
 /**
- * The zone a consultant's weekly hours are kept in: the zone their rows carry,
- * else `fallback` (the profile zone) for a schedule with no rows yet.
+ * The zone a consultant's schedule is shown and typed in, weekly hours and
+ * custom dates alike: the zone their weekly rows carry, else `fallback` (the
+ * account's zone, then the device's) for a schedule with no weekly rows.
  */
-export const weeklyScheduleZone = (
+export const scheduleTimeZone = (
   consultant: TConsultantProfile,
   fallback: string,
 ): string =>

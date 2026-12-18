@@ -26,7 +26,7 @@ const mondayNineToFive = (zone: string) =>
       },
       customSlots: {},
     },
-    { weeklyTimezone: zone, customTimezone: zone },
+    zone,
   );
 
 const renderReview = (formData: Partial<OnboardingFormData>) =>
@@ -60,19 +60,20 @@ it("shows weekly hours in the account's zone when the device is in another", () 
   expect(screen.getByText("Times are in Asia/Kolkata.")).toBeTruthy();
 });
 
-it("names the device zone custom dates are shown in", () => {
+it("shows custom dates in the same zone as the editor, the account's, and names it", () => {
   mockDeviceZone = "America/Los_Angeles";
   renderReview({
     timezone: "Asia/Kolkata",
     scheduleType: "CUSTOM",
     customSlots: [
       {
-        startsAt: "2026-01-06T18:00:00.000Z",
-        endsAt: "2026-01-06T20:00:00.000Z",
+        startsAt: "2026-01-06T04:30:00.000Z",
+        endsAt: "2026-01-06T06:30:00.000Z",
       },
     ],
   });
-  expect(
-    screen.getByText("Dates and times are in America/Los_Angeles."),
-  ).toBeTruthy();
+  expect(screen.getByText("Dates and times are in Asia/Kolkata.")).toBeTruthy();
+  expect(screen.getByText("Tuesday, January 6, 2026")).toBeTruthy();
+  expect(screen.getByText("10:00 AM")).toBeTruthy();
+  expect(screen.getByText("12:00 PM")).toBeTruthy();
 });

@@ -36,7 +36,7 @@ export function AvailabilityForm({
               weeklySlots={form.weeklySlots}
               customSlots={form.customSlots}
               customTodayKey={form.customTodayKey}
-              currentDate={form.currentDate}
+              calendarMonth={form.calendarMonth}
               onPrevMonth={form.handlePrevMonth}
               onNextMonth={form.handleNextMonth}
               onToggleCustomDate={form.handleToggleCustomDate}
@@ -44,8 +44,7 @@ export function AvailabilityForm({
               onUpdateSlot={form.handleUpdateSlot}
               onDeleteSlot={form.handleDeleteSlot}
               onCopyDay={form.handleCopyDay}
-              weeklyTimezone={form.weeklyTimezone}
-              customTimezone={form.customTimezone}
+              timezone={form.scheduleTimezone}
               profileTimezone={form.profileTimezone}
               browserTimezone={form.browserTimezone}
             />

@@ -23,10 +23,10 @@ export interface AvailabilityEditorHours {
   customSlots: SlotsType;
 }
 
-/** The zone each arm's clock times are typed and snapped in. */
-export interface AvailabilityEditorZones {
-  weeklyTimezone: string;
-  customTimezone: string;
+/** A calendar month as plain numbers, in no zone; `month` is 1 to 12. */
+export interface CalendarMonth {
+  year: number;
+  month: number;
 }
 
 /** Weekly slot in UTC-minute format — consumed by the onboarding server action. */

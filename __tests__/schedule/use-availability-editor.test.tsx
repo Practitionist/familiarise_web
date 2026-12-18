@@ -14,13 +14,10 @@ const row = (startTime: string, endTime: string) => ({
   isValid: true,
 });
 
-function renderEditor(
-  zones = { weeklyTimezone: "Asia/Kolkata", customTimezone: "Asia/Kolkata" },
-) {
-  return renderHook(
-    (props: typeof zones) => useAvailabilityEditor("WEEKLY", props),
-    { initialProps: zones },
-  );
+function renderEditor(timezone = "Asia/Kolkata") {
+  return renderHook((zone: string) => useAvailabilityEditor("WEEKLY", zone), {
+    initialProps: timezone,
+  });
 }
 
 type Editor = ReturnType<typeof renderEditor>;
@@ -112,10 +109,7 @@ describe("useAvailabilityEditor", () => {
 
   // Eucla is +08:45 in every era; Kathmandu was +05:30 on the 1970 probe date.
   it("snaps a weekly time in a quarter-hour-offset zone and says so", () => {
-    const editor = renderEditor({
-      weeklyTimezone: "Australia/Eucla",
-      customTimezone: "America/Los_Angeles",
-    });
+    const editor = renderEditor("Australia/Eucla");
     act(() => editor.result.current.handleAddSlot("monday"));
     type(editor, "monday", 0, "09:00", "10:00");
 
@@ -128,17 +122,8 @@ describe("useAvailabilityEditor", () => {
     });
   });
 
-  it("snaps each arm in its own zone", () => {
-    const editor = renderEditor({
-      weeklyTimezone: "Asia/Kolkata",
-      customTimezone: "Australia/Eucla",
-    });
-    act(() => editor.result.current.handleAddSlot("monday"));
-    type(editor, "monday", 0, "09:00", "10:00");
-    expect(editor.result.current.weeklySlots.monday[0].snapNotice).toBe(
-      undefined,
-    );
-
+  it("snaps a custom date's time in the same zone as the weekly hours", () => {
+    const editor = renderEditor("Australia/Eucla");
     act(() => editor.result.current.changeScheduleType("CUSTOM"));
     act(() =>
       editor.result.current.handleToggleCustomDate("2026-03-10", false),
@@ -245,21 +230,44 @@ describe("useAvailabilityEditor", () => {
     expect(editor.result.current.hasEdits()).toBe(false);
   });
 
-  it("names today in the zone custom dates are edited in", () => {
-    jest.useFakeTimers().setSystemTime(new Date("2026-01-05T20:00:00.000Z"));
-    try {
-      const kolkata = renderEditor({
-        weeklyTimezone: "Asia/Kolkata",
-        customTimezone: "Asia/Kolkata",
+  describe("today and the calendar month, in the schedule's zone", () => {
+    afterEach(() => jest.useRealTimers());
+
+    it("names today in the zone it is given, not this process's", () => {
+      jest.useFakeTimers().setSystemTime(new Date("2026-01-05T20:00:00.000Z"));
+      expect(renderEditor("Asia/Kolkata").result.current.customTodayKey).toBe(
+        "2026-01-06",
+      );
+      expect(
+        renderEditor("America/Los_Angeles").result.current.customTodayKey,
+      ).toBe("2026-01-05");
+    });
+
+    it("opens the calendar on the zone's month when the zones are either side of a month end", () => {
+      // 00:30 on 1 February in Kolkata; 11:00 on 31 January in Los Angeles.
+      jest.useFakeTimers().setSystemTime(new Date("2026-01-31T19:00:00.000Z"));
+      expect(renderEditor("Asia/Kolkata").result.current.calendarMonth).toEqual(
+        { year: 2026, month: 2 },
+      );
+      expect(
+        renderEditor("America/Los_Angeles").result.current.calendarMonth,
+      ).toEqual({ year: 2026, month: 1 });
+    });
+
+    it("steps the month back and forward across a year end", () => {
+      jest.useFakeTimers().setSystemTime(new Date("2026-01-15T06:00:00.000Z"));
+      const editor = renderEditor();
+      act(() => editor.result.current.handlePrevMonth());
+      expect(editor.result.current.calendarMonth).toEqual({
+        year: 2025,
+        month: 12,
       });
-      const losAngeles = renderEditor({
-        weeklyTimezone: "Asia/Kolkata",
-        customTimezone: "America/Los_Angeles",
+      act(() => editor.result.current.handleNextMonth());
+      act(() => editor.result.current.handleNextMonth());
+      expect(editor.result.current.calendarMonth).toEqual({
+        year: 2026,
+        month: 2,
       });
-      expect(kolkata.result.current.customTodayKey).toBe("2026-01-06");
-      expect(losAngeles.result.current.customTodayKey).toBe("2026-01-05");
-    } finally {
-      jest.useRealTimers();
-    }
+    });
   });
 });

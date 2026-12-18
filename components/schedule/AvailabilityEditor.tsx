@@ -6,14 +6,9 @@ import { Label } from "components/ui/label";
 import { RadioGroup, RadioGroupItem } from "components/ui/radio-group";
 import { Calendar, CalendarDays, Globe } from "lucide-react";
 import { SlotValidationFeedback } from "@/components/schedule/SlotValidationFeedback";
-import type { SlotsType } from "@/utils/schedule/types";
-import {
-  DAYS_OF_WEEK,
-  formatDayDisplay,
-  getDaysInMonth,
-  getFirstDayOfMonth,
-  getLocalDateString,
-} from "@/utils/dateTimeUtils";
+import type { CalendarMonth, SlotsType } from "@/utils/schedule/types";
+import { DAYS_OF_WEEK, formatDayDisplay } from "@/utils/dateTimeUtils";
+import { calendarMonthDayKeys, plainDate } from "@/utils/schedule/editor-slots";
 import { AvailabilityGrid } from "./AvailabilityGrid";
 import { CopyDayHours } from "./CopyDayHours";
 import { sameTimeZone } from "@/utils/schedule/weekly-projection";
@@ -23,9 +18,10 @@ export interface AvailabilityEditorProps {
   onScheduleTypeChange: (value: string) => void;
   weeklySlots: SlotsType;
   customSlots: SlotsType;
-  /** Today's YYYY-MM-DD in the zone custom dates are edited in. */
+  /** Today's YYYY-MM-DD in the schedule's zone. */
   customTodayKey: string;
-  currentDate: Date;
+  /** The month the custom-date calendar shows. */
+  calendarMonth: CalendarMonth;
   onPrevMonth: () => void;
   onNextMonth: () => void;
   onToggleCustomDate: (dateString: string, isSelected: boolean) => void;
@@ -39,96 +35,78 @@ export interface AvailabilityEditorProps {
   onDeleteSlot: (dayKey: string, index: number) => void;
   /** Replaces each of `toDays`' weekly hours with a copy of `fromDay`'s. */
   onCopyDay: (fromDay: string, toDays: string[]) => void;
-  /** The zone the weekly hours are kept in. */
-  weeklyTimezone: string;
-  /** The zone custom dates are shown and typed in. */
-  customTimezone: string;
+  /** The schedule's zone: weekly hours and custom dates are both shown and typed in it. */
+  timezone: string;
   /** `User.timezone`, when set. */
   profileTimezone: string | null;
   /** The zone this browser reports. */
   browserTimezone: string | null;
 }
 
-/** "January 2025", the custom-date calendar's heading. */
-const monthYear = (date: Date) =>
-  date.toLocaleString("default", { month: "long", year: "numeric" });
+/** A plain date printed as itself, in no zone. */
+const printPlainDate = (dateKey: string, parts: Intl.DateTimeFormatOptions) =>
+  plainDate(dateKey).toLocaleDateString("en-US", { ...parts, timeZone: "UTC" });
 
 /**
- * What zone the weekly hours above are in, and the two ways it can differ
- * from what the consultant expects: their profile zone, or this browser's.
+ * Which zone the selected arm's times are in, and how that can differ from
+ * what the expert expects: their account's zone, or this device's.
  */
-function WeeklyZoneNotice({
-  weeklyTimezone,
+function ScheduleZoneNotice({
+  arm,
+  timezone,
   profileTimezone,
   browserTimezone,
 }: Readonly<{
-  weeklyTimezone: string;
+  arm: ScheduleType;
+  timezone: string;
   profileTimezone: string | null;
   browserTimezone: string | null;
 }>) {
+  const isWeekly = arm === ScheduleType.WEEKLY;
+  const deviceIsElsewhere =
+    browserTimezone !== null && !sameTimeZone(browserTimezone, timezone);
+  const keptOutsideAccountZone =
+    profileTimezone !== null && !sameTimeZone(profileTimezone, timezone);
   // Worth saying only when this device would suggest another zone.
   const isAccountZoneElsewhere =
-    profileTimezone !== null &&
-    browserTimezone !== null &&
-    sameTimeZone(profileTimezone, weeklyTimezone) &&
-    !sameTimeZone(browserTimezone, weeklyTimezone);
+    profileTimezone !== null && !keptOutsideAccountZone && deviceIsElsewhere;
+  // A custom save removes the weekly rows whose zone this is; the dates then show in this one.
+  const zoneAfterCustomSave = profileTimezone ?? browserTimezone;
   return (
     <div className="space-y-2">
       <p className="flex items-center text-sm text-muted-foreground">
         <Globe className="w-4 h-4 mr-1 shrink-0" aria-hidden="true" />
-        Times are in {weeklyTimezone} and follow daylight saving automatically.
+        {isWeekly
+          ? `Times are in ${timezone} and follow daylight saving automatically.`
+          : `Dates and times are in ${timezone}.`}
         {isAccountZoneElsewhere && " This is your account's time zone."}
       </p>
-      {profileTimezone && !sameTimeZone(profileTimezone, weeklyTimezone) && (
+      {isWeekly && keptOutsideAccountZone && (
         <Alert>
-          <AlertTitle>Weekly hours kept in {weeklyTimezone}</AlertTitle>
+          <AlertTitle>Weekly hours kept in {timezone}</AlertTitle>
           <AlertDescription>
             Your profile timezone is {profileTimezone}, but your weekly hours
-            stay in {weeklyTimezone}. Learners are offered them at those clock
-            times in {weeklyTimezone}.
+            stay in {timezone}. Learners are offered them at those clock times
+            in {timezone}.
           </AlertDescription>
         </Alert>
       )}
-      {browserTimezone && !sameTimeZone(browserTimezone, weeklyTimezone) && (
+      {!isWeekly &&
+        zoneAfterCustomSave !== null &&
+        !sameTimeZone(zoneAfterCustomSave, timezone) && (
+          <Alert>
+            <AlertDescription>
+              These dates are typed in {timezone}, the zone your weekly hours
+              are kept in; once you save a custom schedule they will show in{" "}
+              {zoneAfterCustomSave}, at the same moments.
+            </AlertDescription>
+          </Alert>
+        )}
+      {deviceIsElsewhere && (
         <Alert>
           <AlertDescription>
             You&apos;re viewing in {browserTimezone}; your schedule is in{" "}
-            {weeklyTimezone}.
-          </AlertDescription>
-        </Alert>
-      )}
-    </div>
-  );
-}
-
-/**
- * What zone the custom dates above are in. They are instants typed in the
- * device's zone, so an account zone that differs can put a date on another day.
- */
-function CustomZoneNotice({
-  customTimezone,
-  profileTimezone,
-  browserTimezone,
-}: Readonly<{
-  customTimezone: string;
-  profileTimezone: string | null;
-  browserTimezone: string | null;
-}>) {
-  const isDeviceZone =
-    browserTimezone !== null && sameTimeZone(browserTimezone, customTimezone);
-  return (
-    <div className="space-y-2">
-      <p className="flex items-center text-sm text-muted-foreground">
-        <Globe className="w-4 h-4 mr-1 shrink-0" aria-hidden="true" />
-        Dates and times are in {customTimezone}
-        {isDeviceZone ? ", this device's time zone." : "."}
-      </p>
-      {profileTimezone && !sameTimeZone(profileTimezone, customTimezone) && (
-        <Alert>
-          <AlertDescription>
-            Your account&apos;s time zone is {profileTimezone}. Custom dates are
-            shown and typed in {customTimezone}, so a date here can fall on a
-            different day in {profileTimezone}.
+            {timezone}.
           </AlertDescription>
         </Alert>
       )}
@@ -169,7 +147,7 @@ export function AvailabilityEditor({
   weeklySlots,
   customSlots,
   customTodayKey,
-  currentDate,
+  calendarMonth,
   onPrevMonth,
   onNextMonth,
   onToggleCustomDate,
@@ -177,31 +155,26 @@ export function AvailabilityEditor({
   onUpdateSlot,
   onDeleteSlot,
   onCopyDay,
-  weeklyTimezone,
-  customTimezone,
+  timezone,
   profileTimezone,
   browserTimezone,
 }: Readonly<AvailabilityEditorProps>) {
+  const monthDayKeys = calendarMonthDayKeys(calendarMonth);
+
   const renderCalendarDays = () => {
-    const daysInMonth = getDaysInMonth(currentDate);
-    const firstDayOfMonth = getFirstDayOfMonth(currentDate);
+    const firstDayOfMonth = plainDate(monthDayKeys[0]).getUTCDay();
     const days = [];
 
     for (let i = 0; i < firstDayOfMonth; i++) {
       days.push(<div key={`empty-${i}`} className="p-2"></div>);
     }
 
-    for (let i = 1; i <= daysInMonth; i++) {
-      const date = new Date(
-        currentDate.getFullYear(),
-        currentDate.getMonth(),
-        i,
-      );
-      const dateString = getLocalDateString(date);
+    for (const [index, dateString] of monthDayKeys.entries()) {
+      const i = index + 1;
       const isSelected = customSlots[dateString] !== undefined;
       // A day that is wholly over cannot be added; one already chosen can still be removed.
       const isOver = dateString < customTodayKey && !isSelected;
-      const fullDate = date.toLocaleDateString("en-US", {
+      const fullDate = printPlainDate(dateString, {
         weekday: "long",
         month: "long",
         day: "numeric",
@@ -254,8 +227,9 @@ export function AvailabilityEditor({
           </div>
           {scheduleType === ScheduleType.WEEKLY ? (
             <div className="space-y-4">
-              <WeeklyZoneNotice
-                weeklyTimezone={weeklyTimezone}
+              <ScheduleZoneNotice
+                arm={ScheduleType.WEEKLY}
+                timezone={timezone}
                 profileTimezone={profileTimezone}
                 browserTimezone={browserTimezone}
               />
@@ -311,8 +285,9 @@ export function AvailabilityEditor({
             />
           ) : (
             <div className="space-y-4">
-              <CustomZoneNotice
-                customTimezone={customTimezone}
+              <ScheduleZoneNotice
+                arm={ScheduleType.CUSTOM}
+                timezone={timezone}
                 profileTimezone={profileTimezone}
                 browserTimezone={browserTimezone}
               />
@@ -326,7 +301,13 @@ export function AvailabilityEditor({
                   >
                     &larr;
                   </button>
-                  <span className="font-medium">{monthYear(currentDate)}</span>
+                  <span className="font-medium">
+                    {plainDate(monthDayKeys[0]).toLocaleString("default", {
+                      month: "long",
+                      year: "numeric",
+                      timeZone: "UTC",
+                    })}
+                  </span>
                   <button
                     type="button"
                     className="text-foreground hover:bg-accent p-2 rounded-full"
@@ -364,30 +345,21 @@ export function AvailabilityEditor({
               <div className="max-h-[560px] overflow-y-auto pr-2 space-y-4">
                 {Object.keys(customSlots)
                   .sort((a, b) => a.localeCompare(b))
-                  .map((dateString) => {
-                    // Parse YYYY-MM-DD as a LOCAL date — new Date("YYYY-MM-DD")
-                    // is UTC midnight, which renders as the PREVIOUS day for
-                    // users in timezones behind UTC.
-                    const [year, month, day] = dateString
-                      .split("-")
-                      .map(Number);
-                    const date = new Date(year, month - 1, day);
-                    return (
-                      <AvailabilityGrid
-                        key={dateString}
-                        dayKey={dateString}
-                        label={date.toLocaleDateString("en-US", {
-                          weekday: "long",
-                          month: "long",
-                          day: "numeric",
-                        })}
-                        slots={customSlots[dateString]}
-                        onAddSlot={onAddSlot}
-                        onUpdateSlot={onUpdateSlot}
-                        onDeleteSlot={onDeleteSlot}
-                      />
-                    );
-                  })}
+                  .map((dateString) => (
+                    <AvailabilityGrid
+                      key={dateString}
+                      dayKey={dateString}
+                      label={printPlainDate(dateString, {
+                        weekday: "long",
+                        month: "long",
+                        day: "numeric",
+                      })}
+                      slots={customSlots[dateString]}
+                      onAddSlot={onAddSlot}
+                      onUpdateSlot={onUpdateSlot}
+                      onDeleteSlot={onDeleteSlot}
+                    />
+                  ))}
               </div>
             </div>
           )}

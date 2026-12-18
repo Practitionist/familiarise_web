@@ -7,7 +7,7 @@
 import {
   onboardingHoursFromEditor,
   onboardingHoursToEditor,
-  onboardingHoursZones,
+  onboardingHoursZone,
 } from "@/utils/schedule/onboarding-hours";
 import type { SlotsType } from "@/utils/schedule/types";
 
@@ -16,19 +16,18 @@ const valid = (startTime: string, endTime: string) => ({
   endTime,
   isValid: true,
 });
-const both = (zone: string) => ({ weeklyTimezone: zone, customTimezone: zone });
 const LA = "America/Los_Angeles";
 
 const weeklyOut = (weeklySlots: SlotsType, zone: string) =>
   onboardingHoursFromEditor(
     { scheduleType: "WEEKLY", weeklySlots, customSlots: {} },
-    both(zone),
+    zone,
   ).weeklySlots;
 
 const customOut = (customSlots: SlotsType, zone: string) =>
   onboardingHoursFromEditor(
     { scheduleType: "CUSTOM", weeklySlots: {}, customSlots },
-    both(zone),
+    zone,
   ).customSlots;
 
 describe("weekly hours out of the editor", () => {
@@ -163,9 +162,9 @@ describe("a round trip through the wizard's stored hours", () => {
     (zone) => {
       const stored = onboardingHoursFromEditor(
         { scheduleType: "WEEKLY", weeklySlots: week, customSlots: {} },
-        both(zone),
+        zone,
       );
-      const read = onboardingHoursToEditor(stored, both(zone));
+      const read = onboardingHoursToEditor(stored, zone);
       expect(typedTimes(read.weeklySlots)).toEqual(week);
       expect(read.scheduleType).toBe("WEEKLY");
       expect(read.customSlots).toEqual({});
@@ -177,9 +176,9 @@ describe("a round trip through the wizard's stored hours", () => {
     (zone) => {
       const stored = onboardingHoursFromEditor(
         { scheduleType: "CUSTOM", weeklySlots: {}, customSlots: dates },
-        both(zone),
+        zone,
       );
-      expect(onboardingHoursToEditor(stored, both(zone))).toEqual({
+      expect(onboardingHoursToEditor(stored, zone)).toEqual({
         scheduleType: "CUSTOM",
         weeklySlots: {},
         customSlots: dates,
@@ -190,60 +189,56 @@ describe("a round trip through the wizard's stored hours", () => {
   it("keeps both arms' rows whichever type is chosen", () => {
     const stored = onboardingHoursFromEditor(
       { scheduleType: "CUSTOM", weeklySlots: week, customSlots: dates },
-      both("Asia/Kolkata"),
+      "Asia/Kolkata",
     );
     expect(stored.weeklySlots).toHaveLength(4);
     expect(stored.customSlots).toHaveLength(3);
   });
 
   it("reads nothing stored as an empty weekly schedule", () => {
-    expect(onboardingHoursToEditor({}, both("Asia/Kolkata"))).toEqual({
+    expect(onboardingHoursToEditor({}, "Asia/Kolkata")).toEqual({
       scheduleType: "WEEKLY",
       weeklySlots: {},
       customSlots: {},
     });
   });
-
-  it("reads each arm in its own zone", () => {
-    const stored = {
-      scheduleType: "CUSTOM" as const,
-      weeklySlots: weeklyOut(
-        { monday: [valid("09:00", "10:00")] },
-        "Asia/Kolkata",
-      ),
-      customSlots: customOut({ "2026-01-06": [valid("10:00", "12:00")] }, LA),
-    };
-    expect(
-      onboardingHoursToEditor(stored, {
-        weeklyTimezone: "Asia/Kolkata",
-        customTimezone: LA,
-      }),
-    ).toEqual({
-      scheduleType: "CUSTOM",
-      weeklySlots: { monday: [valid("09:00", "10:00")] },
-      customSlots: { "2026-01-06": [valid("10:00", "12:00")] },
-    });
-  });
 });
 
-describe("the zones the wizard's step edits in", () => {
-  it("is the device's zone for both arms when the account has no zone yet", () => {
-    expect(onboardingHoursZones(undefined, LA)).toEqual(both(LA));
-    expect(onboardingHoursZones(null, LA)).toEqual(both(LA));
-    expect(onboardingHoursZones("", LA)).toEqual(both(LA));
+describe("the zone the wizard's step edits in, for both arms", () => {
+  it("is the device's zone when the account has no zone yet", () => {
+    expect(onboardingHoursZone(undefined, LA)).toBe(LA);
+    expect(onboardingHoursZone(null, LA)).toBe(LA);
+    expect(onboardingHoursZone("", LA)).toBe(LA);
   });
 
-  it("is the account's zone for weekly hours and the device's for custom dates", () => {
-    expect(onboardingHoursZones("Asia/Kolkata", LA)).toEqual({
-      weeklyTimezone: "Asia/Kolkata",
-      customTimezone: LA,
-    });
+  it("is the account's zone when it has one, whatever the device's", () => {
+    expect(onboardingHoursZone("Asia/Kolkata", LA)).toBe("Asia/Kolkata");
   });
 
-  it("names the weekly zone as the sync stores it", () => {
-    expect(onboardingHoursZones(undefined, "Asia/Calcutta")).toEqual({
-      weeklyTimezone: "Asia/Kolkata",
-      customTimezone: "Asia/Calcutta",
+  it("is named as the sync stores it", () => {
+    expect(onboardingHoursZone(undefined, "Asia/Calcutta")).toBe(
+      "Asia/Kolkata",
+    );
+  });
+
+  it("a custom date typed in the account's zone is that zone's clock time, and reads back under its day", () => {
+    const zone = onboardingHoursZone("Asia/Kolkata", LA);
+    const stored = onboardingHoursFromEditor(
+      {
+        scheduleType: "CUSTOM",
+        weeklySlots: {},
+        customSlots: { "2026-01-06": [valid("10:00", "12:00")] },
+      },
+      zone,
+    );
+    expect(stored.customSlots).toEqual([
+      {
+        startsAt: "2026-01-06T04:30:00.000Z",
+        endsAt: "2026-01-06T06:30:00.000Z",
+      },
+    ]);
+    expect(onboardingHoursToEditor(stored, zone).customSlots).toEqual({
+      "2026-01-06": [valid("10:00", "12:00")],
     });
   });
 });

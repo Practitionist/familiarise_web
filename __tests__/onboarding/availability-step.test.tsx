@@ -282,11 +282,11 @@ describe("the custom-dates arm in the wizard", () => {
   const pickDate = (name: string) =>
     fireEvent.click(screen.getByRole("button", { name }));
 
-  it("names the device zone, and hands the wizard instants of the typed date and time", () => {
+  it("names the zone, and hands the wizard instants of the typed date and time", () => {
     const { onNext } = renderStep();
     chooseScheduleType("Custom Schedule");
     expect(screen.getByText(/^Dates and times are in /).textContent).toBe(
-      "Dates and times are in America/Los_Angeles, this device's time zone.",
+      "Dates and times are in America/Los_Angeles.",
     );
 
     pickDate("Tuesday, January 6, 2026");
@@ -386,26 +386,105 @@ describe("an account that already has a time zone, on a device in another", () =
     expect(shownTimes("Monday")).toEqual(["20:00-21:00"]);
   });
 
-  it("keeps custom dates in the device's zone, and says the account's zone is another", () => {
-    freezeNow("2026-01-02T20:00:00.000Z");
-    try {
+  describe("custom dates", () => {
+    afterEach(() => jest.useRealTimers());
+
+    it("are typed in the account's zone too, under the same kind of line", () => {
+      freezeNow("2026-01-02T20:00:00.000Z");
       const { onNext } = renderStep(ACCOUNT);
       chooseScheduleType("Custom Schedule");
       expect(screen.getByText(/^Dates and times are in /).textContent).toBe(
-        "Dates and times are in America/Los_Angeles, this device's time zone.",
+        "Dates and times are in Asia/Kolkata. This is your account's time zone.",
       );
-      expect(screen.getByRole("alert").textContent).toBe(
-        "Your account's time zone is Asia/Kolkata. Custom dates are shown and typed in America/Los_Angeles, so a date here can fall on a different day in Asia/Kolkata.",
-      );
+      expect(
+        screen.getAllByRole("alert").map((alert) => alert.textContent),
+      ).toEqual([
+        "You're viewing in America/Los_Angeles; your schedule is in Asia/Kolkata.",
+      ]);
 
       fireEvent.click(
         screen.getByRole("button", { name: "Tuesday, January 6, 2026" }),
       );
       typeSlot("Tuesday, January 6", 1, "10:00", "12:00");
-      expect(continued(onNext).customSlots).toEqual([
+      // 10:00 on 6 January in Kolkata.
+      const stored = continued(onNext);
+      expect(stored.customSlots).toEqual([
         {
-          startsAt: "2026-01-06T18:00:00.000Z",
-          endsAt: "2026-01-06T20:00:00.000Z",
+          startsAt: "2026-01-06T04:30:00.000Z",
+          endsAt: "2026-01-06T06:30:00.000Z",
+        },
+      ]);
+    });
+
+    it("show again under the account zone's day and clock", () => {
+      freezeNow("2026-01-02T20:00:00.000Z");
+      renderStep({
+        ...ACCOUNT,
+        scheduleType: "CUSTOM",
+        customSlots: [
+          {
+            startsAt: "2026-01-06T04:30:00.000Z",
+            endsAt: "2026-01-06T06:30:00.000Z",
+          },
+        ],
+      });
+      expect(shownTimes("Tuesday, January 6")).toEqual(["10:00-12:00"]);
+      expect(screen.queryByLabelText(/^Monday, January 5 start/)).toBeNull();
+    });
+
+    it("today is the account zone's today: a day already begun there can be added, the day before cannot", () => {
+      // 01:30 on Tuesday 6 January in Kolkata; still midday Monday in Los Angeles.
+      freezeNow("2026-01-05T20:00:00.000Z");
+      renderStep(ACCOUNT);
+      chooseScheduleType("Custom Schedule");
+      expect(
+        screen
+          .getByRole("button", { name: /^Monday, January 5, 2026/ })
+          .getAttribute("aria-label"),
+      ).toBe("Monday, January 5, 2026, in the past");
+      expect(
+        screen
+          .getByRole("button", { name: /^Tuesday, January 6, 2026/ })
+          .getAttribute("aria-disabled"),
+      ).toBeNull();
+    });
+
+    it("the calendar opens on the account zone's month at a month end", () => {
+      // 00:30 on 1 February in Kolkata; 11:00 on 31 January in Los Angeles.
+      freezeNow("2026-01-31T19:00:00.000Z");
+      renderStep(ACCOUNT);
+      chooseScheduleType("Custom Schedule");
+      expect(screen.getByText("February 2026")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Previous month" }));
+      expect(screen.getByText("January 2026")).toBeTruthy();
+      expect(
+        screen.getByRole("button", {
+          name: "Saturday, January 31, 2026, in the past",
+        }),
+      ).toBeTruthy();
+    });
+  });
+
+  it("types a date either side of a clock change in the account zone's time, from a device with no clock change", () => {
+    mockDeviceZone = "Asia/Kolkata";
+    // Monday 2 March 2026; Los Angeles springs forward on Sunday 8 March.
+    freezeNow("2026-03-02T18:00:00.000Z");
+    try {
+      const { onNext } = renderStep({ timezone: "America/Los_Angeles" });
+      chooseScheduleType("Custom Schedule");
+      for (const day of ["Saturday, March 7", "Sunday, March 8"]) {
+        fireEvent.click(screen.getByRole("button", { name: `${day}, 2026` }));
+        typeSlot(day, 1, "09:00", "11:00");
+      }
+      const stored = continued(onNext);
+      expect(stored.customSlots).toEqual([
+        {
+          startsAt: "2026-03-07T17:00:00.000Z",
+          endsAt: "2026-03-07T19:00:00.000Z",
+        },
+        {
+          startsAt: "2026-03-08T16:00:00.000Z",
+          endsAt: "2026-03-08T18:00:00.000Z",
         },
       ]);
     } finally {

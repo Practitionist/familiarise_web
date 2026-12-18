@@ -17,7 +17,7 @@ export default function AvailabilityPage({
     <>
       <DashboardHeader
         title="Availability"
-        subtitle="The hours people can book you for. Each schedule type says which time zone its times are in."
+        subtitle="The hours people can book you for, in your schedule's time zone"
       />
       <ConsultantSettingsSectionPage params={params}>
         {(consultant) => <AvailabilityForm consultant={consultant} />}

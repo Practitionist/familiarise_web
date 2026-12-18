@@ -17,7 +17,7 @@ const section = (reason: string | null) => (
     weeklySlots={{}}
     customSlots={{}}
     customTodayKey="2026-11-19"
-    currentDate={new Date("2026-11-19T00:00:00Z")}
+    calendarMonth={{ year: 2026, month: 11 }}
     onPrevMonth={noop}
     onNextMonth={noop}
     onToggleCustomDate={noop}
@@ -25,8 +25,7 @@ const section = (reason: string | null) => (
     onUpdateSlot={noop}
     onDeleteSlot={noop}
     onCopyDay={noop}
-    weeklyTimezone="Asia/Kolkata"
-    customTimezone="Asia/Kolkata"
+    timezone="Asia/Kolkata"
     profileTimezone="Asia/Kolkata"
     browserTimezone="Asia/Kolkata"
   />

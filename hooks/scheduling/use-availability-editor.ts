@@ -7,10 +7,13 @@ import {
   gridSnapNotice,
   normaliseSlotToSchedulingGrid,
 } from "@/utils/schedule/formatting";
-import { copyDayWindows, customDateKey } from "@/utils/schedule/editor-slots";
+import {
+  calendarMonthAt,
+  copyDayWindows,
+  customDateKey,
+} from "@/utils/schedule/editor-slots";
 import type {
   AvailabilityEditorHours,
-  AvailabilityEditorZones,
   SlotsType,
 } from "@/utils/schedule/types";
 
@@ -18,17 +21,19 @@ const EMPTY_SLOT = { startTime: "", endTime: "", isValid: false };
 
 /**
  * The hours editor's state: both arms' rows, the schedule type and the
- * custom-date month on screen. It knows nothing about where hours are loaded
- * from or saved to; the Availability page and the onboarding wizard each wire
- * their own persistence around it.
+ * custom-date month on screen. `timezone` is the schedule's zone: weekly hours
+ * and custom dates alike are typed, snapped and dated in it. The hook knows
+ * nothing about where hours are loaded from or saved to; the Availability page
+ * and the onboarding wizard each wire their own persistence around it.
  */
 export function useAvailabilityEditor(
   initialScheduleType: ScheduleType,
-  { weeklyTimezone, customTimezone }: AvailabilityEditorZones,
+  timezone: string,
 ) {
   const [weeklySlots, setWeeklySlots] = useState<SlotsType>({});
   const [customSlots, setCustomSlots] = useState<SlotsType>({});
-  const [currentDate, setCurrentDate] = useState(new Date());
+  // Months away from the month today falls in, in the schedule's zone.
+  const [monthOffset, setMonthOffset] = useState(0);
   const [scheduleType, setScheduleType] =
     useState<ScheduleType>(initialScheduleType);
 
@@ -99,12 +104,7 @@ export function useAvailabilityEditor(
           [field]: value,
           isOvernightUTC: undefined,
         };
-        const snappedSlot = normaliseSlotToSchedulingGrid(
-          typedSlot,
-          scheduleType === ScheduleType.WEEKLY
-            ? weeklyTimezone
-            : customTimezone,
-        );
+        const snappedSlot = normaliseSlotToSchedulingGrid(typedSlot, timezone);
         const editedSlot = {
           ...snappedSlot,
           snapNotice: gridSnapNotice(typedSlot, snappedSlot),
@@ -123,7 +123,7 @@ export function useAvailabilityEditor(
         }));
       });
     },
-    [scheduleType, weeklySlots, customSlots, customTimezone, weeklyTimezone],
+    [scheduleType, weeklySlots, customSlots, timezone],
   );
 
   const handleDeleteSlot = useCallback(
@@ -157,15 +157,11 @@ export function useAvailabilityEditor(
   }, []);
 
   const handlePrevMonth = useCallback(() => {
-    setCurrentDate(
-      (prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1),
-    );
+    setMonthOffset((offset) => offset - 1);
   }, []);
 
   const handleNextMonth = useCallback(() => {
-    setCurrentDate(
-      (prev) => new Date(prev.getFullYear(), prev.getMonth() + 1, 1),
-    );
+    setMonthOffset((offset) => offset + 1);
   }, []);
 
   const handleToggleCustomDate = useCallback(
@@ -186,6 +182,9 @@ export function useAvailabilityEditor(
     [],
   );
 
+  // Today in the schedule's zone; an earlier day is wholly over.
+  const customTodayKey = customDateKey(new Date(), timezone);
+
   return {
     scheduleType,
     weeklySlots,
@@ -193,9 +192,8 @@ export function useAvailabilityEditor(
     /** The rows of the arm the schedule type names. */
     activeSlots:
       scheduleType === ScheduleType.WEEKLY ? weeklySlots : customSlots,
-    currentDate,
-    // Today in the zone custom dates are edited in; an earlier day is wholly over.
-    customTodayKey: customDateKey(new Date(), customTimezone),
+    calendarMonth: calendarMonthAt(customTodayKey, monthOffset),
+    customTodayKey,
     hasEdits,
     install,
     changeScheduleType,

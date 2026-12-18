@@ -30,7 +30,7 @@ import {
   customWindowRefusalMessage,
   getInitialFormData,
   settingsSavePayload,
-  weeklyScheduleZone,
+  scheduleTimeZone,
   type HoursOnTheWire,
   type SettingsSaveBody,
   type Domain,
@@ -103,14 +103,17 @@ export function useConsultantSettingsForm(
 ) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  // Custom rows are instants shown and edited in the browser zone (UTC until it
-  // is known); weekly rows are wall-clock hours edited in the zone they are kept in.
   const { timezone, isLoading: timezoneLoading } = useTimezone();
-  const customTimezone = timezone || "UTC";
   const profileTimezone = consultant.user?.timezone || null;
-  const weeklyTimezone = weeklyScheduleZone(
-    consultant,
-    profileTimezone ?? timezone ?? "UTC",
+  /** The one zone a profile's hours are shown and typed in (UTC until the device's is known). */
+  const zoneOf = useCallback(
+    (profile: TConsultantProfile) =>
+      scheduleTimeZone(profile, profile.user?.timezone || timezone || "UTC"),
+    [timezone],
+  );
+  // Installed with the rows, so the zone they were read in is the zone they are saved in.
+  const [scheduleTimezone, setScheduleTimezone] = useState(() =>
+    zoneOf(consultant),
   );
   const [isSaving, setIsSaving] = useState(false);
   const [pendingSave, setPendingSave] = useState<{
@@ -121,10 +124,10 @@ export function useConsultantSettingsForm(
   } | null>(null);
   const [isContentLoading, setIsContentLoading] = useState(content);
   const [contentError, setContentError] = useState(false);
-  const editor = useAvailabilityEditor(consultant.scheduleType, {
-    weeklyTimezone,
-    customTimezone,
-  });
+  const editor = useAvailabilityEditor(
+    consultant.scheduleType,
+    scheduleTimezone,
+  );
   const { scheduleType, weeklySlots, customSlots, activeSlots } = editor;
   const { install, hasEdits, changeScheduleType, clearArm } = editor;
   const [formData, setFormData] = useState<FormData>(
@@ -146,9 +149,11 @@ export function useConsultantSettingsForm(
   >(null);
   useEffect(() => () => dismissReloadFailed?.(), [dismissReloadFailed]);
 
-  /** Puts one profile's rows, schedule type and digest in the form together. */
+  /** Puts one profile's rows, their zone, schedule type and digest in the form together. */
   const installHours = useCallback(
-    (profile: TConsultantProfile, zone: string) => {
+    (profile: TConsultantProfile) => {
+      const zone = zoneOf(profile);
+      setScheduleTimezone(zone);
       install({
         scheduleType: profile.scheduleType,
         weeklySlots: weeklyRowsToSlots(profile?.availabilityWindowsWeekly),
@@ -164,14 +169,14 @@ export function useConsultantSettingsForm(
       );
       setAvailabilityDigest(profile.availabilityDigest);
     },
-    [install],
+    [install, zoneOf],
   );
 
   // An untouched form takes a refetched profile's hours whole; an edited one
   // keeps its draft and the digest it was made from until it is reloaded or reset.
   useEffect(() => {
     if (timezoneLoading || !timezone || hasEdits()) return;
-    installHours(consultant, timezone);
+    installHours(consultant);
   }, [consultant, timezone, timezoneLoading, installHours, hasEdits]);
 
   useEffect(() => {
@@ -334,9 +339,9 @@ export function useConsultantSettingsForm(
   const reset = useCallback(() => {
     React.startTransition(() => {
       setFormData(getInitialFormData(consultant));
-      installHours(consultant, customTimezone);
+      installHours(consultant);
     });
-  }, [consultant, customTimezone, installHours]);
+  }, [consultant, installHours]);
 
   /** Why the form cannot be sent as it stands, or null. */
   const submitRefusal = (): string | null => {
@@ -354,18 +359,18 @@ export function useConsultantSettingsForm(
     scheduleType,
     ...(scheduleType === ScheduleType.WEEKLY
       ? {
-          weeklyTimezone,
+          weeklyTimezone: scheduleTimezone,
           availabilityWindowsWeekly: formatSlotsForApi(
             weeklySlots,
             true,
-            weeklyTimezone,
+            scheduleTimezone,
           ),
         }
       : {
           availabilityWindowsCustom: formatSlotsForApi(
             customSlots,
             false,
-            customTimezone,
+            scheduleTimezone,
           ),
         }),
   });
@@ -462,7 +467,7 @@ export function useConsultantSettingsForm(
     } catch {
       return false;
     }
-    installHours(updatedConsultant, customTimezone);
+    installHours(updatedConsultant);
     setFormData(getInitialFormData(updatedConsultant));
     queryClient.setQueryData(
       consultantSettingsQueryKey(consultant.id),
@@ -572,7 +577,7 @@ export function useConsultantSettingsForm(
       ? (customWindowRefusalMessage(
           error,
           sent?.availability?.availabilityWindowsCustom,
-          customTimezone,
+          scheduleTimezone,
         ) ?? userMessageFrom(error))
       : "Failed to update settings. Please try again.";
     toast({
@@ -596,8 +601,7 @@ export function useConsultantSettingsForm(
     timezoneLoading,
     browserTimezone: timezone,
     profileTimezone,
-    weeklyTimezone,
-    customTimezone,
+    scheduleTimezone,
     isSaving,
     isContentLoading,
     contentError,
@@ -613,7 +617,7 @@ export function useConsultantSettingsForm(
     weeklySlots,
     customSlots,
     customTodayKey: editor.customTodayKey,
-    currentDate: editor.currentDate,
+    calendarMonth: editor.calendarMonth,
     handleInputChange,
     handleDomainChange,
     handleSubDomainChange,

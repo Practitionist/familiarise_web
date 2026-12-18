@@ -14,7 +14,7 @@ import {
   onboardingHoursToEditor,
 } from "@/utils/schedule/onboarding-hours";
 import { availabilitySaveBlocker } from "@/utils/scheduling-engine/interval-validation";
-import { useOnboardingHoursZones } from "../use-onboarding-hours-zones";
+import { useOnboardingHoursZone } from "../use-onboarding-hours-zone";
 
 interface Props {
   onNext: (data: Partial<OnboardingFormData>) => void;
@@ -36,13 +36,13 @@ const ConsultantAvailabilityStep: React.FC<Props> = ({
 }) => {
   const accountZone = initialData.timezone || null;
   const {
-    zones,
+    zone,
     deviceZone,
     isLoading: timezoneLoading,
-  } = useOnboardingHoursZones(accountZone);
+  } = useOnboardingHoursZone(accountZone);
   const editor = useAvailabilityEditor(
     initialData.scheduleType ?? ScheduleType.WEEKLY,
-    zones,
+    zone,
   );
   const { install, hasEdits } = editor;
   const emptyHintId = useId();
@@ -50,8 +50,8 @@ const ConsultantAvailabilityStep: React.FC<Props> = ({
   // An untouched step shows the hours the wizard holds; an edited one keeps its rows.
   useEffect(() => {
     if (timezoneLoading || !deviceZone || hasEdits()) return;
-    install(onboardingHoursToEditor(initialData, zones));
-  }, [initialData, zones, deviceZone, timezoneLoading, install, hasEdits]);
+    install(onboardingHoursToEditor(initialData, zone));
+  }, [initialData, zone, deviceZone, timezoneLoading, install, hasEdits]);
 
   const hasRows = Object.keys(editor.activeSlots).length > 0;
   const blocked = availabilitySaveBlocker(editor.activeSlots) !== null;
@@ -60,7 +60,7 @@ const ConsultantAvailabilityStep: React.FC<Props> = ({
     event.preventDefault();
     if (blocked) return;
     const hours = PreferredScheduleFormSchema.safeParse(
-      onboardingHoursFromEditor(editor, zones),
+      onboardingHoursFromEditor(editor, zone),
     );
     if (!hours.success) {
       scrollToFirstErrorSoon();
@@ -100,7 +100,7 @@ const ConsultantAvailabilityStep: React.FC<Props> = ({
         weeklySlots={editor.weeklySlots}
         customSlots={editor.customSlots}
         customTodayKey={editor.customTodayKey}
-        currentDate={editor.currentDate}
+        calendarMonth={editor.calendarMonth}
         onPrevMonth={editor.handlePrevMonth}
         onNextMonth={editor.handleNextMonth}
         onToggleCustomDate={editor.handleToggleCustomDate}
@@ -108,8 +108,7 @@ const ConsultantAvailabilityStep: React.FC<Props> = ({
         onUpdateSlot={editor.handleUpdateSlot}
         onDeleteSlot={editor.handleDeleteSlot}
         onCopyDay={editor.handleCopyDay}
-        weeklyTimezone={zones.weeklyTimezone}
-        customTimezone={zones.customTimezone}
+        timezone={zone}
         profileTimezone={accountZone}
         browserTimezone={deviceZone}
       />

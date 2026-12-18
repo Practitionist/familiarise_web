@@ -1,7 +1,7 @@
 /**
  * The Availability page mounts the shared hours editor: named controls, typed
- * order and copy as in the wizard, weekly hours in the zone their rows are
- * kept in, custom dates in the device's zone, and each arm saying which.
+ * order and copy as in the wizard, and both arms shown and typed in the
+ * schedule's zone, whatever zone the device is in.
  */
 import * as React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
@@ -34,6 +34,7 @@ import {
   addSlot,
   chooseScheduleType,
   copyHours,
+  freezeNow,
   shownTimes,
   stubResizeObserver,
   tabStops,
@@ -56,18 +57,23 @@ const CUSTOM_WINDOW = {
 const customProfile = ownerReadCustom(DIGEST, [CUSTOM_WINDOW]);
 
 let saves: unknown[] = [];
+/** What the owner read answers after a save. */
+let reloaded: TConsultantProfile = weeklyProfile;
+const alerts = () =>
+  screen.queryAllByRole("alert").map((alert) => alert.textContent);
 
 beforeAll(stubResizeObserver);
 
 beforeEach(() => {
   saves = [];
+  reloaded = weeklyProfile;
   globalThis.fetch = jest.fn(async (input: RequestInfo | URL, init) => {
     const url = String(input);
     if (url.endsWith("/can-switch-schedule")) {
       return jsonResponse(200, { canSwitch: true });
     }
     if ((init?.method ?? "GET") === "GET") {
-      return jsonResponse(200, { data: weeklyProfile });
+      return jsonResponse(200, { data: reloaded });
     }
     if (url.endsWith("?preview=availability")) {
       return jsonResponse(200, {
@@ -174,17 +180,16 @@ describe("weekly hours on the Availability page", () => {
 });
 
 describe("custom dates on the Availability page, on a device outside the account's zone", () => {
-  it("shows a date on the device's calendar day and clock, and says which zone and why it can differ", async () => {
+  it("shows a stored date under the account zone's day and clock, under the same kind of line as weekly hours", async () => {
     await renderPage(customProfile);
-    // Tuesday 10:00 in Kolkata is Monday 20:30 in Los Angeles.
-    expect(shownTimes("Monday, January 5")).toEqual(["20:30-22:30"]);
-    expect(screen.queryByLabelText(/^Tuesday, January 6 start/)).toBeNull();
+    expect(shownTimes("Tuesday, January 6")).toEqual(["10:00-12:00"]);
+    expect(screen.queryByLabelText(/^Monday, January 5 start/)).toBeNull();
     expect(screen.getByText(/^Dates and times are in /).textContent).toBe(
-      "Dates and times are in America/Los_Angeles, this device's time zone.",
+      "Dates and times are in Asia/Kolkata. This is your account's time zone.",
     );
-    expect(screen.getByRole("alert").textContent).toBe(
-      "Your account's time zone is Asia/Kolkata. Custom dates are shown and typed in America/Los_Angeles, so a date here can fall on a different day in Asia/Kolkata.",
-    );
+    expect(alerts()).toEqual([
+      "You're viewing in America/Los_Angeles; your schedule is in Asia/Kolkata.",
+    ]);
   });
 
   it("saves an untouched date as the instant it was", async () => {
@@ -193,16 +198,90 @@ describe("custom dates on the Availability page, on a device outside the account
     expect(hours?.availabilityWindowsCustom).toEqual([CUSTOM_WINDOW]);
   });
 
-  it("a time typed here is the device's clock time on that date", async () => {
+  it("a time typed here is the account zone's clock time on that date", async () => {
     await renderPage(customProfile);
-    typeSlot("Monday, January 5", 1, "09:00", "10:00");
+    typeSlot("Tuesday, January 6", 1, "09:00", "10:00");
     const hours = await savedHours();
-    // 09:00 on 5 January 2099 in Los Angeles.
+    // 09:00 on 6 January 2099 in Kolkata.
     expect(hours?.availabilityWindowsCustom).toEqual([
       {
-        startsAt: "2099-01-05T17:00:00.000Z",
-        endsAt: "2099-01-05T18:00:00.000Z",
+        startsAt: "2099-01-06T03:30:00.000Z",
+        endsAt: "2099-01-06T04:30:00.000Z",
       },
+    ]);
+  });
+
+  it("a Kathmandu account's dates are shown in Kathmandu time, whatever the device", async () => {
+    await renderPage(
+      ownerReadCustom(DIGEST, [CUSTOM_WINDOW], "Asia/Kathmandu"),
+    );
+    // 04:30 UTC is 10:15 in Kathmandu.
+    expect(shownTimes("Tuesday, January 6")).toEqual(["10:15-12:15"]);
+    expect(screen.getByText(/^Dates and times are in /).textContent).toBe(
+      "Dates and times are in Asia/Kathmandu. This is your account's time zone.",
+    );
+    const hours = await savedHours();
+    expect(hours?.availabilityWindowsCustom).toEqual([CUSTOM_WINDOW]);
+  });
+
+  it("a Kathmandu time off the half-hour grid stays as typed in the editor and is moved by the save, with no notice", async () => {
+    await renderPage(
+      ownerReadCustom(DIGEST, [CUSTOM_WINDOW], "Asia/Kathmandu"),
+    );
+    typeSlot("Tuesday, January 6", 1, "10:00", "12:00");
+    expect(shownTimes("Tuesday, January 6")).toEqual(["10:00-12:00"]);
+    expect(screen.queryByText(/^Moved to /)).toBeNull();
+    // 10:00 in Kathmandu is 04:15 UTC; the save stores 04:30.
+    const hours = await savedHours();
+    expect(hours?.availabilityWindowsCustom).toEqual([CUSTOM_WINDOW]);
+  });
+});
+
+describe("dates typed while the weekly hours are kept in an older zone", () => {
+  // Weekly rows kept in New York, account in Kolkata. Only the rows' zone matters to the editor.
+  const keptInNewYork: TConsultantProfile = {
+    ...weeklyProfile,
+    availabilityWindowsWeekly: weeklyProfile.availabilityWindowsWeekly.map(
+      (row) => ({ ...row, timezone: "America/New_York" }),
+    ),
+  };
+
+  beforeEach(() => freezeNow("2026-01-02T20:00:00.000Z"));
+  afterEach(() => jest.useRealTimers());
+
+  it("the custom line names both zones before the save; after it the same instants show at the account zone's clock times", async () => {
+    await renderPage(keptInNewYork);
+    chooseScheduleType("Custom Schedule");
+    expect(screen.getByText(/^Dates and times are in /).textContent).toBe(
+      "Dates and times are in America/New_York.",
+    );
+    expect(alerts()).toEqual([
+      "These dates are typed in America/New_York, the zone your weekly hours are kept in; once you save a custom schedule they will show in Asia/Kolkata, at the same moments.",
+      "You're viewing in America/Los_Angeles; your schedule is in America/New_York.",
+    ]);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Tuesday, January 6, 2026" }),
+    );
+    typeSlot("Tuesday, January 6", 1, "10:00", "12:00");
+    // 10:00 on 6 January in New York.
+    const typed = {
+      startsAt: "2026-01-06T15:00:00.000Z",
+      endsAt: "2026-01-06T17:00:00.000Z",
+    };
+    reloaded = ownerReadCustom("b".repeat(64), [typed]);
+
+    const hours = await savedHours();
+    expect(hours?.scheduleType).toBe("CUSTOM");
+    expect(hours?.availabilityWindowsCustom).toEqual([typed]);
+
+    // Reloaded: no weekly rows are left, so the schedule's zone is the account's.
+    expect(shownTimes("Tuesday, January 6")).toEqual(["20:30-22:30"]);
+    expect(screen.getByText(/^Dates and times are in /).textContent).toBe(
+      "Dates and times are in Asia/Kolkata. This is your account's time zone.",
+    );
+    expect(alerts()).toEqual([
+      "You're viewing in America/Los_Angeles; your schedule is in Asia/Kolkata.",
     ]);
   });
 });

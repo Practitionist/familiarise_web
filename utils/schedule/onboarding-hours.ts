@@ -13,7 +13,6 @@ import {
 } from "@/utils/schedule/formatting";
 import type {
   AvailabilityEditorHours,
-  AvailabilityEditorZones,
   CustomSlot,
   WeeklySlot,
 } from "@/utils/schedule/types";
@@ -28,48 +27,45 @@ export interface OnboardingHours {
 }
 
 /**
- * The zones the wizard's availability step edits in. Weekly hours use the zone
- * the onboarding sync keeps them in: the account's when it has one, else the
- * device's. Custom dates are instants typed in the device's zone.
+ * The zone the wizard's availability step edits both arms in: the zone the
+ * onboarding sync stamps weekly rows with, which is the account's when it has
+ * one and the device's otherwise.
  */
-export function onboardingHoursZones(
+export function onboardingHoursZone(
   accountZone: string | null | undefined,
   deviceZone: string,
-): AvailabilityEditorZones {
-  return {
-    weeklyTimezone: resolveWeeklyTimezone(accountZone || deviceZone),
-    customTimezone: deviceZone,
-  };
+): string {
+  return resolveWeeklyTimezone(accountZone || deviceZone);
 }
 
-/** The wizard's stored hours as the editor's rows, each arm read in its own zone. */
+/** The wizard's stored hours as the editor's rows, read in `zone`. */
 export function onboardingHoursToEditor(
   stored: OnboardingHours,
-  { weeklyTimezone, customTimezone }: AvailabilityEditorZones,
+  zone: string,
 ): AvailabilityEditorHours {
   return {
     scheduleType: stored.scheduleType ?? ScheduleType.WEEKLY,
     weeklySlots: weeklyRowsToSlots(
       (stored.weeklySlots ?? []).map((row) => ({
         ...row,
-        ...weeklyLocalColumnsForSave(row, weeklyTimezone),
+        ...weeklyLocalColumnsForSave(row, zone),
       })),
     ),
-    customSlots: customWindowsToSlots(stored.customSlots, customTimezone),
+    customSlots: customWindowsToSlots(stored.customSlots, zone),
   };
 }
 
 /**
- * The editor's rows as the wizard stores them. Both arms are written whichever
- * type is chosen, and only rows that are complete and valid.
+ * The editor's rows, typed in `zone`, as the wizard stores them. Both arms are
+ * written whichever type is chosen, and only rows that are complete and valid.
  */
 export function onboardingHoursFromEditor(
   hours: AvailabilityEditorHours,
-  { weeklyTimezone, customTimezone }: AvailabilityEditorZones,
+  zone: string,
 ) {
   return {
     scheduleType: hours.scheduleType,
-    weeklySlots: buildWeeklySlotsForSave(hours.weeklySlots, weeklyTimezone),
-    customSlots: buildCustomSlotsForSave(hours.customSlots, customTimezone),
+    weeklySlots: buildWeeklySlotsForSave(hours.weeklySlots, zone),
+    customSlots: buildCustomSlotsForSave(hours.customSlots, zone),
   };
 }

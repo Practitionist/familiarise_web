@@ -8,7 +8,7 @@ import {
   isValidTimeRange,
   validateTimeSlot,
 } from "@/utils/scheduling-engine/interval-validation";
-import type { SlotsType } from "@/utils/schedule/types";
+import type { CalendarMonth, SlotsType } from "@/utils/schedule/types";
 
 /** A weekly row as the editor reads it: its local columns and its UTC day pair. */
 export type WeeklyRowForEditor = NullableWeeklyRowLocalColumns & {
@@ -73,6 +73,39 @@ export const weeklyRowsToSlots = (
 /** The calendar day `instant` falls on in `zone`: the YYYY-MM-DD key custom dates are grouped under. */
 export const customDateKey = (instant: Date, zone: string): string =>
   instant.toLocaleDateString("en-CA", { timeZone: zone });
+
+/** The month `offset` months after the one the YYYY-MM-DD `dateKey` falls in. */
+export function calendarMonthAt(
+  dateKey: string,
+  offset: number,
+): CalendarMonth {
+  const [year, month] = dateKey.split("-").map(Number);
+  const index = year * 12 + (month - 1) + offset;
+  return {
+    year: Math.floor(index / 12),
+    month: (((index % 12) + 12) % 12) + 1,
+  };
+}
+
+/**
+ * A YYYY-MM-DD key as that date at UTC midnight. Calendar cells and their
+ * labels are computed and printed from it in UTC, so they never depend on the
+ * zone of the device drawing them.
+ */
+export function plainDate(dateKey: string): Date {
+  const [year, month, day] = dateKey.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day));
+}
+
+/** Every day of a calendar month as its YYYY-MM-DD key, in order. */
+export function calendarMonthDayKeys({ year, month }: CalendarMonth): string[] {
+  const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const prefix = `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}`;
+  return Array.from(
+    { length: days },
+    (_, index) => `${prefix}-${String(index + 1).padStart(2, "0")}`,
+  );
+}
 
 /**
  * Custom windows as editable slots in `zone`, grouped by the YYYY-MM-DD day
