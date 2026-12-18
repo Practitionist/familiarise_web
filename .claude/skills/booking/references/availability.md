@@ -210,7 +210,7 @@ live hold's `expiresAt` (`nextHoldExpiry`), so a hold that lapses by the clock
 changes the tag; the lead time and its bucket (`leadMs`, `leadTimeBucket`), so a
 cell that enters the lead time, or a grid drawn for another purpose, changes it;
 and, when the overlay is asked for, the subscription quota fold. The change
-marker (`MARKER_VERSION` `av5`) also reads the newest seat row
+marker (`MARKER_VERSION` `av6`) also reads the newest seat row
 (`AppointmentParticipant.updatedAt`) of the consultant and the consultee on the
 window's appointments, because a free seat given up or taken back writes no
 other row, and the horizon bucket (`horizonBucket`) when the window reaches past
@@ -220,7 +220,27 @@ viewer. When a poll returns a changed body the calendar re-reads this booking's
 own sessions (`hooks/scheduling/useCalendarData.ts`).
 
 The route also returns per-cell flags the client paints as their own
-states. A free cell outside an accepted co-host's published hours is flagged
+states. Two of them go only to a viewer who already receives booking detail
+(`includeAppointmentDetails` resolved true: the owning expert and staff), and
+both are computed from the detail read the route already makes, with no extra
+query or include. `outsidePublishedHours` marks a fully booked cell that
+`synthesizeOrphanCells` produced and that one of the host's own bookings
+overlaps: a booked session the published hours do not cover ("Needs
+attention"); a learner's or a co-host's busy time out there is never flagged.
+`onHold` marks a fully booked cell where every one of the host's bookings is an
+unconfirmed hold (`isUnconfirmedHold` and `buildHeldBuckets` in
+`lib/booking/overlap-meta.ts`): a tentative `SCHEDULED` row (an unpaid checkout,
+a request awaiting an answer, an unpaid trial) or any row of an
+`APPROVED_PENDING_PAYMENT` request. A row released for a reschedule and a
+confirmed row of a booking being moved are not holds, and a half-hour that the
+learner being booked for or a co-host also occupies stays "Booked": their rows
+are busy time and nothing more, so the route never reads whether they are
+holds. For every other viewer
+(the public, a learner, an organisation operator, who gets the busy/free grid
+without detail) the body carries neither key, pinned in
+`__tests__/scheduling/grid-route-flags.test.ts`. Adding a field to the
+body moves `MARKER_VERSION`, so a cached body of the older shape is never
+revalidated into place. A free cell outside an accepted co-host's published hours is flagged
 `outsideCoHostHours` (with `outsideCoHostHoursOf`, first names, for a viewer who
 may see names): it is labelled and not selectable, because the allocator
 refuses a webinar or class time a co-host has not published
@@ -454,42 +474,82 @@ already busy (AE-2, #784).
 `lib/scheduling/interval-status-tokens.ts` is the single status vocabulary the
 dashboard heat map, the mobile day list and the legend
 (`components/scheduling/SlotStatusLegend.tsx`) all read, so a swatch can never
-document a paint the cells do not use. Every state carries a colour **and** a
-non-colour cue (a pattern, a border style or an icon), so no two states differ
-by hue alone, and every identifying border clears 3:1 against the white card.
+document a paint the cells do not use.
+
+**Colour is meaning, by family.** Green is bookable, ink (the brand's
+near-black) is yours, amber is in flux, red is act now, neutral is not
+available. The hex values live in one place, `lib/scheduling/slot-palette.ts`
+(`SLOT_PALETTE`, a fill, border and text per family, for light and for dark).
+`tailwind.config.ts` turns them into `--slot-*` variables through a plugin's
+`addBase` (light on `:root`, dark under `SLOT_DARK_SCOPE`, the selector
+`app/globals.css` declares its dark tokens on) and into `slot-*` colour
+utilities (`bg-slot-open-fill`, `border-slot-flux-border`,
+`text-slot-not-available-text`). A token names its family and the module writes
+the utilities out; no component names a hue or a `dark:` variant.
+`__tests__/scheduling/slot-palette-colours.test.ts` and
+`status-tokens-contrast.test.ts` read the palette for both themes: every
+identifying border clears 3:1 against the theme's `--card` and every text 4.5:1
+against its fill (past has no border and closed paints nothing; both are exempt
+as inactive), and every class the table writes compiles to a real utility.
+
+**Every state also carries a non-colour cue** (a glyph, a border style or a
+pattern), so no two states differ by hue alone, and no two states share a glyph.
 `resolveSlotStatusKey` is the one place a cell's state is decided, in this
 precedence order:
 
-| Key                  | Label                     | Fill        | Non-colour cue                   |
-| -------------------- | ------------------------- | ----------- | -------------------------------- |
-| `justTaken`          | Just taken                | rose-100    | strike-through                   |
-| `selected`           | Selected                  | emerald-700 | check icon                       |
-| `thisEvent`          | This booking              | indigo-200  | person icon                      |
-| `rescheduling`       | Being moved               | orange-100  | dashed border, move icon         |
-| `fullyBooked`        | Booked                    | slate-300   | lock icon                        |
-| `partiallyBooked`    | Partly booked             | amber-100   | amber hatch; not selectable      |
-| `unavailable`        | Unavailable               | transparent | closed hatch on the gridcell     |
-| `past`               | Past                      | slate-50    | 50 % opacity                     |
-| `outsidePeriod`      | Outside period            | white       | slate hatch                      |
-| `tooSoon`            | Too soon                  | slate-100   | dotted border                    |
-| `beyondHorizon`      | Too far ahead             | slate-50    | horizontal rules; not selectable |
-| `limitReached`       | Limit reached             | slate-100   | cross-hatch                      |
-| `outsideCoHostHours` | Outside a co-host's hours | slate-100   | people icon; not selectable      |
-| `available`          | Free                      | emerald-100 | solid border                     |
+| Key                  | Label                        | Family        | Non-colour cue                  |
+| -------------------- | ---------------------------- | ------------- | ------------------------------- |
+| `justTaken`          | Just taken                   | alert         | strike-through                  |
+| `selected`           | Picked                       | picked        | check glyph                     |
+| `thisEvent`          | This booking                 | this booking  | person glyph, 2 px border       |
+| `rescheduling`       | Being moved                  | flux          | dashed border, move glyph       |
+| `needsAttention`     | Needs attention              | alert         | warning glyph; host only        |
+| `onHold`             | On hold                      | flux          | hourglass glyph; host only      |
+| `fullyBooked`        | Booked                       | booked        | lock glyph                      |
+| `partiallyBooked`    | Partly taken                 | flux          | hatch; not selectable           |
+| `unavailable`        | Closed                       | none          | closed hatch on the gridcell    |
+| `past`               | Past                         | past          | no border, the lightest fill    |
+| `outsidePeriod`      | Outside this booking's dates | not available | calendar glyph                  |
+| `tooSoon`            | Too soon                     | not available | clock glyph                     |
+| `beyondHorizon`      | Too far ahead                | not available | double-chevron glyph            |
+| `limitReached`       | Limit reached                | not available | ban glyph                       |
+| `outsideCoHostHours` | Outside a co-host's hours    | not available | people glyph; names the co-host |
+| `available`          | Open                         | open          | solid border, no glyph          |
 
-"Just taken" outranks "Selected": a pick that the latest poll proves gone paints
+"Just taken" outranks "Picked": a pick that the latest poll proves gone paints
 "Just taken" for exactly one committed render, then is deselected and announced
-(`useJustTaken` in `lib/scheduling/use-just-taken.ts`). The legend shows only
-the states the grid painted this render (`legendKeysFor`); a buyer grid explains
-four (`BUYER_LEGEND_KEYS`). Requested times are painted on the allocate grid as a
-"Requested" outline (`REQUESTED_OUTLINE`), not as a state.
+(`useJustTaken` in `lib/scheduling/use-just-taken.ts`). "Needs attention" and
+"On hold" are kinds of booked time: they only refine a fully booked cell
+(attention over hold over booked), come from the route's host-only flags (§4),
+apply only to time that has not ended, and are never selectable
+(`isOccupiedStatusKey` groups the three). The five not-available reasons
+(`NOT_AVAILABLE_REASON_KEYS`) share one look and differ only by glyph and
+words; the legend lists them together under a "Not available" heading. A glyph
+is drawn once, at the start of each same-look run in a column, not in every
+half-hour cell.
+
+**A learner sees a near-binary grid.** `slotAudienceFor` reads the surface (a
+host's when `showConsultantLegend` says so, else when the mode is `allocate`),
+and `paintKeyFor(key, "learner")` maps every state except Open, Picked, Just
+taken, This booking, Past and Closed to one look, `notAvailable` ("Not
+available", a minus glyph). It is paint only: `WeekGrid` paints the look and
+joins runs by it, `buildGridBlocks` draws no block for it, and the legend is
+told looks (`BUYER_LEGEND_KEYS` is Open, Picked, Just taken, Not available),
+while the cell keeps its own state in `data-slot-state`, its accessible name,
+its tooltip and what a click answers. `notAvailable` is a look, never a state:
+no combination of facts resolves to it. The legend shows only what the grid
+painted this render (`legendKeysFor`). Requested times are painted on the
+allocate grid as a "Requested" ink outline (`REQUESTED_OUTLINE`), not as a
+state.
 
 The week grid's layout is structure, not palette; `docs/calendar/allocate-heatmap-ux.md`
 owns it. Rules an agent must keep:
 
 - The grid is a continuous ruled canvas of 24 px half-hour rows (`WeekGrid.tsx`).
   Closed time is a hatch on the gridcell (`CLOSED_CANVAS`); the `unavailable`
-  token itself stays paint-free.
+  token itself stays paint-free. The canvas lines, rules and header use the
+  app's semantic colours (`border`, `foreground`, `background`, `muted`), so
+  they follow the theme with the palette.
 - Rows are cropped by the "Open hours" window (`openHoursWindow` in
   `lib/scheduling/week-grid-model.ts`); never fold rows into strips.
 - Busy and picked runs render as `aria-hidden` blocks from `buildGridBlocks`
@@ -557,6 +617,16 @@ auto-mode allocation of a consultation or subscription, with `topUp` (and
   period" and "past" apart only by a 45° versus 135° stripe and gave
   "rescheduling" the "partly booked" amber with a dashed border. The token table
   in §7 replaced it with a distinct cue per state.
+- **Seven hues, four textures and light-only Tailwind steps.** The tokens were
+  fixed class strings (emerald, indigo, orange, amber, rose, sky, slate) with no
+  dark pair; the not-available reasons each had a texture (dotted border,
+  horizontal rules, cross-hatch, wide stripe), past was faded with opacity, and
+  the labels read Free, Selected, Partly booked, Outside period and Unavailable.
+  Replaced by the family palette in `slot-palette.ts` and the labels in §7.
+- **Every hold painted "Booked", and one grid for every viewer.** A hold and an
+  uncovered session read as an ordinary booking, and a learner saw each
+  not-pickable reason as its own state. See the host-only flags (§4) and the
+  learner's look (§7).
 - **Browser-local grid rows.** Cells were once built from the browser's local
   `Date`, which dropped or doubled an hour on DST days and could not draw
   :30/:45 offsets. Use `dayRows` and `cellInstant`.
