@@ -12,8 +12,8 @@ import {
 
 /**
  * The "Key" button: the status legend in a popover, so it costs the grid no
- * height. A click or Enter opens it and moves focus into it; keyboard focus
- * alone shows it while focus stays on the button. Escape, a press outside and
+ * height. A click or Enter opens it and moves focus into it; tabbing onto the
+ * button shows it while focus stays on the button. Escape, a press outside and
  * focus moving on close it.
  */
 export function SlotKeyButton({ children }: Readonly<{ children: ReactNode }>) {
@@ -21,30 +21,24 @@ export function SlotKeyButton({ children }: Readonly<{ children: ReactNode }>) {
   // Shown by focus alone: the next press keeps it open and moves focus in.
   const [peeking, setPeeking] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
-  // Focus that follows a pointer press, or returns from the closed popover, opens nothing.
-  const skipFocusRef = useRef(false);
 
   return (
     <Popover
       open={open}
       onOpenChange={(next) => {
-        if (!next) skipFocusRef.current = true;
         setOpen(next);
         setPeeking(false);
       }}
     >
       <PopoverTrigger
         asChild
-        onPointerDown={() => {
-          skipFocusRef.current = true;
-        }}
-        onFocus={() => {
-          if (skipFocusRef.current) return;
+        // The Tab key is released on the element it moved focus to, so this is
+        // keyboard focus arriving: never a pointer press, nor focus handed back
+        // by the closing popover.
+        onKeyUp={(event) => {
+          if (event.key !== "Tab" || open) return;
           setOpen(true);
           setPeeking(true);
-        }}
-        onBlur={() => {
-          skipFocusRef.current = false;
         }}
         onClick={(event) => {
           // This handler owns the toggle, so a press while peeking keeps the key open.
