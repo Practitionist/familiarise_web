@@ -1,7 +1,8 @@
 /**
  * Deleting one's own account on real Postgres. Every vendor is down at that
  * moment, and the sweep later finishes each step: for a person with history
- * that must be kept, and for one whose account row goes too.
+ * that must be kept, and for one whose account row goes too. Stream's delete
+ * runs as a task, and a request completes only once that task is done.
  */
 import { randomUUID } from "node:crypto";
 import type { ModerationReportStatus } from "@prisma/client";
@@ -9,7 +10,8 @@ import { NextRequest } from "next/server";
 import prisma, { type Tx } from "../../lib/prisma";
 import { fakeStorage, PDF_BYTES } from "../fixtures/fake-object-storage";
 import { retryModerationEnforcement } from "../../scripts/cleanup/retry-moderation-enforcement";
-import { seedHost } from "./booking/harness";
+import { HOUR_MS, seedHost } from "./booking/harness";
+import { seedWebinar } from "./booking/harness-seats";
 import { holdOpen, someoneWaits } from "./erasure-harness";
 import { seedConsultationRoom } from "./stream/harness-rooms";
 import { publicObjectUrl } from "../../lib/storage/public-object-url";
@@ -18,9 +20,25 @@ import { seedUser } from "./seed";
 const SUPABASE_URL = "https://db-tier.supabase.test";
 globalThis.process.env.NEXT_PUBLIC_SUPABASE_URL = SUPABASE_URL;
 globalThis.process.env.R2_DIGITAL_PRODUCTS_BUCKET = "db-tier-products";
+globalThis.process.env.RESEND_WEBHOOK_SECRET = "whsec_db_tier";
 
-/** Every vendor at once, and what each was asked to erase. */
-const mockVendors = { down: false, erased: [] as string[] };
+/**
+ * Every vendor at once, what each was asked to erase, how Stream's delete task stands
+ * ("unreadable" when Stream cannot be asked), and whether Stream already lost the user.
+ */
+const mockVendors = {
+  down: false,
+  erased: [] as string[],
+  task: "completed",
+  userGone: false,
+  /** Stream loses the user as soon as it accepts a delete. */
+  goneAfterDelete: false,
+  /** Runs once, inside the next revocation of a Stream user's tokens. */
+  onRevoke: null as null | (() => Promise<void>),
+};
+/** Stream's answer for a user it no longer has. */
+const mockNotFound = () =>
+  Object.assign(new Error("user does not exist"), { code: 16 });
 const mockAsk = (what: string) => {
   if (mockVendors.down) throw new Error("vendor 503");
   mockVendors.erased.push(what);
@@ -39,9 +57,25 @@ jest.mock("../../lib/storage/r2-client", () => ({
 jest.mock("../../lib/stream-client", () => ({
   ...jest.requireActual("../fixtures/erasure-stream-client-stub"),
   withStreamCircuitBreaker: (run: () => unknown) => run(),
+  isExpectedStreamError: (error: unknown) =>
+    error instanceof Error && "code" in error && error.code === 16,
   getStreamChatClient: () => ({
-    revokeUserToken: async () => ({}),
-    deleteUsers: async ([id]: string[]) => mockAsk(`stream:${id}`),
+    revokeUserToken: async () => {
+      const run = mockVendors.onRevoke;
+      mockVendors.onRevoke = null;
+      await run?.();
+      return {};
+    },
+    deleteUsers: async ([id]: string[]) => {
+      if (mockVendors.userGone) throw mockNotFound();
+      mockAsk(`stream:${id}`);
+      if (mockVendors.goneAfterDelete) mockVendors.userGone = true;
+      return { task_id: `task-${id}` };
+    },
+    getTask: async (taskId: string) => {
+      if (mockVendors.task === "unreadable") throw new Error("Stream 503");
+      return { task_id: taskId, status: mockVendors.task };
+    },
     queryChannels: async () => [],
   }),
   getStreamVideoClient: () => ({
@@ -72,6 +106,19 @@ jest.mock("../../lib/cron/with-cron-lock", () => ({
   ...jest.requireActual("../../lib/cron/with-cron-lock"),
   withCronLock: (_job: string, _opts: unknown, fn: () => unknown) => fn(),
 }));
+// The delivery webhook's signature is the provider's to check.
+jest.mock("resend", () => ({
+  Resend: jest.fn(() => ({
+    webhooks: {
+      verify: ({ payload }: { payload: string }) => JSON.parse(payload),
+    },
+  })),
+}));
+// An inline send that timed out leaves the row for the relay; the relay is simulated below.
+jest.mock("../../lib/email/deliver", () => ({
+  ...jest.requireActual("../../lib/email/deliver"),
+  attempt: async () => ({ success: false, error: new Error("timed out") }),
+}));
 jest.mock("../../lib/auth/step-up", () => ({
   requireFreshSession: () => null,
 }));
@@ -86,6 +133,8 @@ import { DELETE } from "../../app/api/user/[id]/route";
 import { GET as listRequests } from "../../app/api/admin/erasure-requests/route";
 import { POST as reject } from "../../app/api/admin/erasure-requests/[id]/reject/route";
 import { POST as process } from "../../app/api/admin/erasure-requests/[id]/process/route";
+import { POST as fileRequest } from "../../app/api/users/me/erasure-requests/route";
+import { POST as resendWebhook } from "../../app/api/webhooks/resend/route";
 import { POST as decideReport } from "../../app/api/staff/moderation/reports/[reportId]/action/route";
 import { POST as takeDown } from "../../app/api/admin/digital-products/[id]/takedown/route";
 import {
@@ -97,6 +146,10 @@ beforeEach(() => {
   fakeStorage.reset();
   mockVendors.down = false;
   mockVendors.erased = [];
+  mockVendors.task = "completed";
+  mockVendors.userGone = false;
+  mockVendors.goneAfterDelete = false;
+  mockVendors.onRevoke = null;
 });
 
 function deleteOwnAccount(userId: string) {
@@ -205,7 +258,21 @@ describe.each([
       }),
     ).toEqual({ name: expect.stringMatching(/^Erased User /) });
 
+    // Stream accepts the delete, and its task is still running.
     mockVendors.down = false;
+    mockVendors.task = "running";
+    for (let pass = 0; pass < 2; pass++) {
+      await fourHoursLater(userId);
+      await retryModerationEnforcement();
+    }
+
+    expect(await steps(userId)).toMatchObject({
+      STREAM: "PENDING",
+      ACCOUNT: "PENDING",
+    });
+    expect(await requestOf(userId)).toMatchObject({ status: "IN_PROGRESS" });
+
+    mockVendors.task = "completed";
     await fourHoursLater(userId);
     await retryModerationEnforcement();
 
@@ -266,6 +333,8 @@ it("keeps the account row while a file is still owed, and removes it once that i
 
 it("a second click repeats nothing: one request, the same answer", async () => {
   const { userId } = await seedUser();
+  // Stream is still deleting between the clicks.
+  mockVendors.task = "running";
 
   const [first, second] = [
     await deleteOwnAccount(userId),
@@ -312,6 +381,348 @@ it("erases in place an expert whose payout account must be kept", async () => {
     status: "COMPLETED",
     userId,
   });
+});
+
+it("never settles Stream's step on a repeated delete Stream answers not found while an earlier task is unconfirmed", async () => {
+  const { userId } = await seedUser();
+  mockVendors.task = "running";
+  await deleteOwnAccount(userId);
+  const stream = () =>
+    prisma.vendorErasureOutbox.findFirstOrThrow({
+      where: { vendorRef: userId, vendor: "STREAM" },
+      select: { status: true, payload: true },
+    });
+  const drain = async () => {
+    await fourHoursLater(userId);
+    await retryModerationEnforcement();
+  };
+  expect(await stream()).toMatchObject({
+    status: "PENDING",
+    payload: { streamTaskId: `task-${userId}` },
+  });
+
+  // Stream cannot be asked about the task, and has already lost the user record.
+  mockVendors.task = "unreadable";
+  mockVendors.userGone = true;
+  await drain();
+  await drain();
+  expect(await stream()).toMatchObject({
+    status: "RETRY",
+    payload: { streamTaskId: `task-${userId}` },
+  });
+
+  // The task failed: a repeated delete that finds no user proves nothing either.
+  mockVendors.task = "failed";
+  await drain();
+  await drain();
+  expect((await stream()).status).not.toBe("SENT");
+  expect(await requestOf(userId)).toMatchObject({ status: "IN_PROGRESS" });
+
+  // A new delete Stream accepts and completes settles it.
+  mockVendors.userGone = false;
+  mockVendors.task = "completed";
+  await drain();
+  await drain();
+  expect((await stream()).status).toBe("SENT");
+  expect(await requestOf(userId)).toMatchObject({ status: "COMPLETED" });
+});
+
+/** The person's Stream erasure step as it stands. */
+const streamStepOf = (userId: string) =>
+  prisma.vendorErasureOutbox.findFirstOrThrow({
+    where: { vendorRef: userId, vendor: "STREAM" },
+    select: { status: true, payload: true },
+  });
+
+it("issues Stream's delete only from its own step, which waits on the task it recorded", async () => {
+  const { userId } = await seedUser();
+  mockVendors.down = true;
+  await deleteOwnAccount(userId);
+  mockVendors.down = false;
+  mockVendors.task = "running";
+  mockVendors.goneAfterDelete = true;
+
+  // Everything else is drained while the Stream step is not yet due.
+  await fourHoursLater(userId);
+  await prisma.vendorErasureOutbox.updateMany({
+    where: { vendorRef: userId, vendor: "STREAM" },
+    data: { nextRetryAt: new Date(Date.now() + 60_000) },
+  });
+  await retryModerationEnforcement();
+  await fourHoursLater(userId);
+  await retryModerationEnforcement();
+
+  expect(
+    mockVendors.erased.filter((what) => what === `stream:${userId}`),
+  ).toHaveLength(1);
+  expect(await streamStepOf(userId)).toMatchObject({
+    status: "PENDING",
+    payload: { streamTaskId: `task-${userId}` },
+  });
+});
+
+it("does not settle Stream's step on a not found after a delete whose task never reached the step", async () => {
+  const { userId } = await seedUser();
+  mockVendors.task = "running";
+  await deleteOwnAccount(userId);
+  await prisma.vendorErasureOutbox.updateMany({
+    where: { vendorRef: userId, vendor: "STREAM" },
+    data: { payload: { streamDeleteIssuedAt: new Date().toISOString() } },
+  });
+  mockVendors.userGone = true;
+
+  await fourHoursLater(userId);
+  await retryModerationEnforcement();
+
+  expect((await streamStepOf(userId)).status).not.toBe("SENT");
+  expect(await requestOf(userId)).toMatchObject({ status: "IN_PROGRESS" });
+});
+
+it("issues one delete when the sweep reaches Stream's step while the erasure's own attempt is under way", async () => {
+  const { userId } = await seedUser();
+  mockVendors.task = "running";
+  mockVendors.goneAfterDelete = true;
+  // The sweep runs after the erasure commits, inside its own attempt at Stream.
+  mockVendors.onRevoke = async () => {
+    await fourHoursLater(userId);
+    await retryModerationEnforcement();
+  };
+
+  await deleteOwnAccount(userId);
+
+  expect(
+    mockVendors.erased.filter((what) => what === `stream:${userId}`),
+  ).toHaveLength(1);
+  expect(await streamStepOf(userId)).toMatchObject({
+    status: "PENDING",
+    payload: { streamTaskId: `task-${userId}` },
+  });
+});
+
+it("settles Stream's step on a not found when the earlier attempt stopped before it asked Stream to delete", async () => {
+  const { userId } = await seedUser();
+  mockVendors.onRevoke = async () => {
+    throw new Error("Stream 503");
+  };
+  await deleteOwnAccount(userId);
+  mockVendors.userGone = true;
+
+  await fourHoursLater(userId);
+  await retryModerationEnforcement();
+
+  expect((await streamStepOf(userId)).status).toBe("SENT");
+});
+
+it("takes the address off a completion notice that failed for good before the provider gave it an id", async () => {
+  const email = `${randomUUID()}@db-tier.example.invalid`;
+  const { id } = await prisma.emailOutbox.create({
+    data: {
+      recipient: email,
+      subject: "Your account has been erased",
+      htmlBody: "<p>Your account has been erased</p>",
+      textBody: "Your account has been erased",
+      emailType: "ERASURE_COMPLETED",
+      entityRef: `erasure:${randomUUID()}`,
+      status: "DEAD_LETTER",
+      lastError: "validation_error",
+    },
+    select: { id: true },
+  });
+
+  await retryModerationEnforcement();
+
+  expect(
+    await prisma.emailOutbox.findUniqueOrThrow({
+      where: { id },
+      select: {
+        recipient: true,
+        subject: true,
+        htmlBody: true,
+        textBody: true,
+      },
+    }),
+  ).toEqual({
+    recipient: expect.stringMatching(/^erased:/),
+    subject: expect.stringMatching(/^\[redacted/),
+    htmlBody: expect.stringMatching(/^\[redacted/),
+    textBody: null,
+  });
+});
+
+/** The erasure notices staged for one request, with what each still holds. */
+const noticesOf = (requestId: string) =>
+  prisma.emailOutbox.findMany({
+    where: { entityRef: `erasure:${requestId}` },
+    select: { emailType: true, recipient: true, resendId: true },
+    orderBy: { createdAt: "asc" },
+  });
+
+/** Where the address still appears among the mail rows and delivery events. */
+async function addressLeft(email: string) {
+  const [{ rows }] = await prisma.$queryRaw<{ rows: number }[]>`
+    SELECT (SELECT count(*) FROM "EmailOutbox" WHERE "recipient" = ${email})
+         + (SELECT count(*) FROM "EmailEvent"
+             WHERE "recipient" = ${email} OR "payload"::text LIKE ${`%${email}%`})
+      AS rows`;
+  return Number(rows);
+}
+
+/** The provider's report on a message, as the delivery webhook receives it. */
+function delivered(resendId: string, to: string, type = "email.delivered") {
+  return resendWebhook(
+    new NextRequest("http://localhost/api/webhooks/resend", {
+      method: "POST",
+      body: JSON.stringify({
+        type,
+        created_at: new Date().toISOString(),
+        data: { email_id: resendId, to: [to], subject: "Erased" },
+      }),
+      headers: {
+        "svix-id": `msg_${randomUUID()}`,
+        "svix-timestamp": `${Math.floor(Date.now() / 1000)}`,
+        "svix-signature": "v1,db-tier",
+      },
+    }),
+  );
+}
+
+it("stores a report on their mail that arrives after the erasure without the address", async () => {
+  const { userId } = await seedUser();
+  const email = `${userId}@db-tier.example.invalid`;
+  const resendId = `re_${randomUUID()}`;
+  await prisma.emailOutbox.create({
+    data: {
+      recipient: email,
+      deliveryUserId: userId,
+      subject: "Your booking",
+      htmlBody: "<p>Your booking</p>",
+      emailType: "DB_TIER_TEST",
+      status: "SENT",
+      resendId,
+    },
+  });
+
+  await deleteOwnAccount(userId);
+  expect((await delivered(resendId, email)).status).toBe(200);
+
+  expect(await addressLeft(email)).toBe(0);
+  expect(
+    await prisma.emailEvent.findFirstOrThrow({
+      where: { resendId },
+      select: { recipient: true, payload: true },
+    }),
+  ).toEqual({
+    recipient: expect.stringMatching(/^erased:/),
+    payload: {
+      type: "email.delivered",
+      created_at: expect.any(String),
+      data: { email_id: resendId },
+    },
+  });
+});
+
+it("mails a receipt when the request is filed and one notice when it completes, to the address read before the scrub", async () => {
+  const { userId } = await seedHost();
+  const { email } = await prisma.user.findUniqueOrThrow({
+    where: { id: userId },
+    select: { email: true },
+  });
+  mockActor.id = userId;
+  const file = () =>
+    fileRequest(
+      new Request("http://localhost/api/users/me/erasure-requests", {
+        method: "POST",
+        body: "{}",
+      }),
+    );
+
+  expect((await file()).status).toBe(201);
+  expect((await file()).status).toBe(200);
+  const { id } = await requestOf(userId);
+  expect(await noticesOf(id)).toEqual([
+    {
+      emailType: "ERASURE_REQUEST_RECEIVED",
+      recipient: email,
+      resendId: null,
+    },
+  ]);
+
+  mockVendors.task = "running";
+  const params = { params: Promise.resolve({ id }) };
+  expect((await process({} as never, params)).status).toBe(202);
+  await fourHoursLater(userId, id);
+  await retryModerationEnforcement();
+  expect(await requestOf(userId)).toMatchObject({ status: "IN_PROGRESS" });
+  expect(await noticesOf(id)).toHaveLength(1);
+
+  mockVendors.task = "completed";
+  await fourHoursLater(userId, id);
+  await retryModerationEnforcement();
+  await retryModerationEnforcement();
+
+  expect(await requestOf(userId)).toMatchObject({ status: "COMPLETED" });
+  const [receipt, completion] = await noticesOf(id);
+  expect(receipt.recipient).toMatch(/^erased:/);
+  expect(completion).toMatchObject({
+    emailType: "ERASURE_COMPLETED",
+    recipient: email,
+  });
+  expect(
+    await prisma.erasureRequest.findUniqueOrThrow({
+      where: { id },
+      select: { noticeEmail: true },
+    }),
+  ).toEqual({ noticeEmail: null });
+
+  // The provider reports before the relay stores the id; the sweep's next pass scrubs both.
+  const resendId = `re_${randomUUID()}`;
+  expect((await delivered(resendId, email, "email.sent")).status).toBe(200);
+  await prisma.emailOutbox.updateMany({
+    where: { entityRef: `erasure:${id}`, emailType: "ERASURE_COMPLETED" },
+    data: { status: "SENT", resendId },
+  });
+  await retryModerationEnforcement();
+  expect(await addressLeft(email)).toBe(0);
+
+  // A later report is scrubbed as it is stored.
+  expect((await delivered(resendId, email)).status).toBe(200);
+
+  expect(await noticesOf(id)).toHaveLength(2);
+  expect(await addressLeft(email)).toBe(0);
+});
+
+it("holds a host's deletion, at either door, while an ended free webinar waits for its attendance check", async () => {
+  const webinar = await seedWebinar({
+    capacity: 10,
+    startsAt: new Date(Date.now() - 2 * HOUR_MS),
+    price: 0,
+  });
+  const { userId } = webinar.host;
+  const { id } = await prisma.erasureRequest.create({ data: { userId } });
+  const params = { params: Promise.resolve({ id }) };
+  const held = {
+    code: "ERASURE_BLOCKED_ACTIVE_APPOINTMENTS",
+    breakdown: expect.objectContaining({ sessionsAwaitingOutcome: 1 }),
+  };
+
+  const own = await deleteOwnAccount(userId);
+  expect(own.status).toBe(409);
+  expect(await own.json()).toMatchObject(held);
+  const operator = await process({} as never, params);
+  expect(operator.status).toBe(409);
+  expect(await operator.json()).toMatchObject(held);
+
+  await prisma.appointmentOccurrence.updateMany({
+    where: { appointmentId: webinar.appointmentId },
+    data: {
+      completionStatus: "COMPLETED",
+      outcome: "HELD",
+      outcomeAt: new Date(),
+    },
+  });
+
+  expect((await deleteOwnAccount(userId)).status).toBe(202);
+  expect(await requestOf(userId)).toMatchObject({ id, status: "IN_PROGRESS" });
 });
 
 it("leaves no request behind when a live booking refuses the deletion", async () => {

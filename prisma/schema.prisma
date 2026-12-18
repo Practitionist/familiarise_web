@@ -3464,7 +3464,7 @@ model ExpertReviewRevision {
   /// The version this snapshot WAS, allocated from ConsultantReview.revisionNo in the same transaction.
   revisionNo Int
 
-  /// The superseded values. `rating` is not nullable — a review always had one.
+  /// The superseded values. `rating` is not nullable — a review always had one; erasure clears the text only.
   rating            Int     @db.SmallInt
   reviewDescription String? @db.Text
 
@@ -4593,10 +4593,14 @@ model NewsletterMailingListMember {
   consentIpHash    String?
   consentUserAgent String?
   // Pseudonymous ConsentArtifact subject written at confirm; read back so a key rotation cannot orphan it.
-  consentSubjectId String?
+  consentSubjectId   String?
+  /// When the pending confirmation was last mailed; a repeat signup inside the cooldown sends none.
+  confirmationSentAt DateTime? @db.Timestamptz(3)
 
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  campaignRecipients CampaignRecipient[]
 
   // Broadcast hot path: SUBSCRIBED rows ordered by signup.
   @@index([status, createdAt])
@@ -4616,6 +4620,69 @@ enum NewsletterMailingListMemberSource {
   FOOTER
   USE_CASE_PAGE
 
+}
+
+/// One newsletter message; the email job sends it to its recipients once `scheduledAt` is due.
+model Campaign {
+  id          String         @id @default(uuid(7)) @db.Uuid
+  /// Digest of subject and bodies: one message is one campaign, so a later step never re-mails a recipient.
+  contentKey  String         @unique
+  subject     String
+  htmlBody    String         @db.Text
+  textBody    String?        @db.Text
+  /// The broadcast audience filter (`broadcastAudienceSchema`) every step of the campaign uses.
+  audience    Json
+  scheduledAt DateTime       @db.Timestamptz(3)
+  status      CampaignStatus @default(SENDING)
+  finishedAt  DateTime?      @db.Timestamptz(3)
+  /// Actor stamp: the admin who recorded the first step.
+  createdById String         @db.Uuid
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  recipients CampaignRecipient[]
+
+  @@index([status, scheduledAt])
+}
+
+enum CampaignStatus {
+  SENDING
+  FINISHED
+}
+
+/// One member's copy of a campaign; its id is also the id of the `EmailOutbox` row that sends it.
+model CampaignRecipient {
+  id                String                      @id @default(uuid(7)) @db.Uuid
+  campaign          Campaign                    @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  campaignId        String                      @db.Uuid
+  // Erasure deletes the member row, and with it the address this row holds.
+  member            NewsletterMailingListMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  memberId          String                      @db.Uuid
+  /// The address at enqueue time.
+  email             String                      @db.VarChar(320)
+  status            CampaignRecipientStatus     @default(QUEUED)
+  skipReason        String?
+  /// The provider's message id, copied from the outbox row once it is sent.
+  providerMessageId String?
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@unique([campaignId, memberId])
+  @@index([campaignId, status])
+  @@index([memberId])
+  // Retention looks up the few STAGED rows across campaigns.
+  @@index([status])
+}
+
+enum CampaignRecipientStatus {
+  QUEUED
+  /// Its EmailOutbox row exists; the job or the relay sends it.
+  STAGED
+  SENT
+  SKIPPED
+  FAILED
 }
 
 // #1778 — "Notify me if this time opens": a learner's interest in a 1:1 window
@@ -8365,6 +8432,8 @@ model EmailOutbox {
   @@index([status, nextRetryAt])
   @@index([status, updatedAt])
   @@index([entityRef])
+  // The delivery webhook finds a message's row by its provider id.
+  @@index([resendId])
 }
 
 /// #1647 — outbox row for one Resend batch request (up to 100 messages); the relay
@@ -8543,6 +8612,8 @@ model ErasureRequest {
   processedByAdminId      String? @db.Uuid
   processedByAdmin        User?                   @relation("ErasureRequestProcessor", fields: [processedByAdminId], references: [id], onDelete: SetNull)
   notes                   String?                 @db.Text
+  /// The address captured before the scrub that the completion notice goes to; cleared by the write that stages it.
+  noticeEmail             String?                 @db.Text
   /// #1593 — the Stream revocations the scrub still owes, one outbox row each.
   streamRevocationRetries StreamRevocationOutbox[]
   vendorErasureRetries    VendorErasureOutbox[]

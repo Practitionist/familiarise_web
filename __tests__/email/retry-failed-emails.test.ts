@@ -32,10 +32,10 @@ jest.mock("@sentry/nextjs", () => ({
 import {
   runEmailRetryTick,
   BACKOFF_MS,
-  SEND_GAP_MS,
   type FailedEmailStore,
   type RelaySender,
 } from "@/jobs/email/retry-failed-emails";
+import { SEND_GAP_MS } from "@/lib/email/config";
 import { idempotencyKeyFor } from "@/lib/email/idempotency";
 import type {
   EmailSuppression,

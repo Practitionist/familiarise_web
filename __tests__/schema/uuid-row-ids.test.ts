@@ -127,6 +127,7 @@ const TEXT_ID_COLUMNS: Record<string, string> = {
   "StreamRevocationOutbox.planId": LABEL,
   "ChatChannel.streamChannelId": VENDOR,
   "EmailEvent.resendId": VENDOR,
+  "CampaignRecipient.providerMessageId": VENDOR,
   "Passkey.credentialID": VENDOR,
   "LedgerEntry.accountId": "the deterministic LedgerAccount key",
 };
