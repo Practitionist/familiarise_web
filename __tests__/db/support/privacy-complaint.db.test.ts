@@ -175,6 +175,7 @@ async function receiptTerms(
       deliveryPolicyOf(receipt),
       receipt.recipient,
       prisma,
+      receipt.emailType,
     ),
   };
 }
