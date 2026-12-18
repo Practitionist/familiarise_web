@@ -38,6 +38,7 @@ export function AvailabilityForm({
               onScheduleTypeChange={form.handleScheduleTypeChange}
               weeklySlots={form.weeklySlots}
               customSlots={form.customSlots}
+              customTodayKey={form.customTodayKey}
               currentDate={form.currentDate}
               onPrevMonth={form.handlePrevMonth}
               onNextMonth={form.handleNextMonth}
