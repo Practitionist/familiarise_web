@@ -26,4 +26,8 @@ it("renders the thresholds and the page size from the code's constants", () => {
   expect(
     screen.getByText(/Anyone signed in can report a review/),
   ).toBeVisible();
+  // A removal names a ground only when a report led to it.
+  expect(
+    screen.getByText(/when a report led to the removal, the notice also names/),
+  ).toBeVisible();
 });

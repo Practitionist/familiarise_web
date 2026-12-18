@@ -56,30 +56,28 @@ describe("the profile's review list", () => {
     const out = await inRolledBackTransaction(async (tx) => {
       const expertId = await expert(tx);
       const ids: string[] = [];
-      // 22 live reviews, the newest three sharing one millisecond, plus one removed.
+      // 22 live reviews: nineteen newer, then three sharing one millisecond across
+      // the page boundary (the 20th row and the two after it), plus one removed.
       for (let i = 0; i < 19; i++) {
         ids.push(
           await reviewAt(
             tx,
             expertId,
             1 + (i % 5),
-            new Date(SAME_MS.getTime() - (i + 1) * 60_000),
+            new Date(SAME_MS.getTime() + (i + 1) * 60_000),
           ),
         );
       }
+      const tied: string[] = [];
       for (let i = 0; i < 3; i++)
-        ids.push(await reviewAt(tx, expertId, 5, SAME_MS));
-      const removed = await reviewAt(
-        tx,
-        expertId,
-        5,
-        new Date(SAME_MS.getTime() + 60_000),
-      );
+        tied.push(await reviewAt(tx, expertId, 5, SAME_MS));
+      ids.push(...tied);
+      const removed = await reviewAt(tx, expertId, 5, SAME_MS);
       await removeByModeration(tx, removed);
       const where = { expertProfileId: expertId };
       const first = await readPublicReviewsPage(tx, where);
       const second = await readPublicReviewsPage(tx, where, first.nextCursor);
-      return { ids, removed, first, second };
+      return { ids, tied, removed, first, second };
     });
     const firstIds = out.first.reviews.map((r) => r.id);
     const secondIds = out.second.reviews.map((r) => r.id);
@@ -95,6 +93,9 @@ describe("the profile's review list", () => {
       new Date(r.createdAt).getTime(),
     );
     expect(times).toEqual([...times].sort((a, b) => b - a));
+    // The tie straddles the pages and is split by id, highest first.
+    expect(firstIds.at(-1)).toBe(out.first.nextCursor?.split("~")[1]);
+    expect(all.slice(19)).toEqual([...out.tied].sort().reverse());
   });
 });
 

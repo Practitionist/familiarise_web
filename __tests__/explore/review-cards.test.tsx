@@ -162,3 +162,10 @@ it("sends a review report the report route's schema accepts", () => {
     reason: "OFF_TOPIC",
   });
 });
+
+it("takes the avatar initial by code point, so a letter outside the BMP stays whole", () => {
+  render(
+    <Review {...review({ learnerProfile: { user: { name: "𠮷野 S." } } })} />,
+  );
+  expect(screen.getByText("𠮷")).toBeInTheDocument();
+});

@@ -1,6 +1,7 @@
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { REVIEW_ENGAGEMENT_LABEL } from "@/lib/reviews-engagement";
 import type { PublicReviewCard } from "@/schemas/public-reviews";
+import { avatarInitial } from "@/lib/data/review-privacy";
 
 import { StarIcon } from "lucide-react";
 import React from "react";
@@ -37,7 +38,7 @@ const Review: React.FC<Readonly<ReviewProps>> = ({
   return (
     <div className="flex items-start gap-4 py-4">
       <Avatar className="w-10 h-10">
-        <AvatarFallback>{reviewerName.charAt(0).toUpperCase()}</AvatarFallback>
+        <AvatarFallback>{avatarInitial(reviewerName)}</AvatarFallback>
       </Avatar>
       <div className="flex-1 min-w-0">
         <div className="flex items-center justify-between mb-2">

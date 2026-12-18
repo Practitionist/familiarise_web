@@ -200,9 +200,10 @@ export default function ReviewsPolicyPage() {
                 <p>
                   Only an administrator can remove a review. When one does, the
                   author is told in the app and by email which review was
-                  removed, why, and how to ask us to look again. A removed
-                  review leaves the profile and the score, and cannot be posted
-                  again.
+                  removed and how to ask us to look again; when a report led to
+                  the removal, the notice also names the report&apos;s ground. A
+                  removed review leaves the profile and the score, and cannot be
+                  posted again.
                 </p>
                 <p>
                   If you disagree with a decision, open a request from{" "}

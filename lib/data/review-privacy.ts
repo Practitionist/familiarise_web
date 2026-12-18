@@ -94,3 +94,9 @@ export function publicReviewerName(name: string): string {
   const [initial] = Array.from(words.at(-1) ?? "");
   return `${words[0]} ${initial.toUpperCase()}.`;
 }
+
+/** The first letter of a shown name for an avatar, by code point. */
+export function avatarInitial(name: string): string {
+  const [first = ""] = Array.from(name.trim());
+  return first.toUpperCase();
+}
