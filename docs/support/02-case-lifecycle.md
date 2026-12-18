@@ -88,7 +88,7 @@ A unique violation on a `clientTurnId` (two tabs sending the same draft) is retr
 
 **Customer turn.** The compare-and-set matches the status, `awaitingUserSinceAt` and `pausedSeconds`. It closes the open customer wait and adds it to `pausedSeconds` (`userRepliedPatch()` in `lib/support/sla.ts`).
 
-**Staff public reply.** The compare-and-set also matches `updatedAt` and `lastMessageAt <= expectedLastMessageAt`, the newest message the agent saw. If the customer wrote since, the reply fails with 409 `NEW_CUSTOMER_MESSAGE` ("Customer replied since you opened this case."). On success it sets `acknowledgedAt` and `firstAgentReplyAt` if empty, starts a customer wait (`awaitingUserSinceAt = now`), moves OPEN to IN_PROGRESS, and assigns the author if the case is unassigned.
+**Staff public reply.** The compare-and-set also matches `updatedAt` and `lastMessageAt <= expectedLastMessageAt`, the newest message the agent saw. If the customer wrote since, the reply fails with 409 `NEW_CUSTOMER_MESSAGE` ("Customer replied since you opened this case."). On success it sets `firstAgentReplyAt` (and `acknowledgedAt`, for a case the system filed without a receipt) if empty, starts a customer wait (`awaitingUserSinceAt = now`), moves OPEN to IN_PROGRESS, and assigns the author if the case is unassigned.
 
 **Presenter reply.** An ACCEPTED PRESENTER on the linked booking replies through the same route and is stored as `sender: AGENT` with `metadata: { actorKind: "PRESENTER" }`; the database has no presenter sender value. Reads expose that marker as `actorKind`, so the UI labels the bubble Presenter rather than Familiarise support, and the external-requester digest skips it. Its state update only increments `messageSeq` and sets `lastMessageAt`. It does not reopen a resolved case, assign the presenter, set `firstAgentReplyAt` or `acknowledgedAt`, start a customer wait, or count as the first staff response. A presenter cannot write an internal note and cannot reply on a CLOSED case, an anonymous grievance, or a sensitive complaint about delivery or safety (`isSensitivePresenterCase()`).
 
@@ -115,19 +115,20 @@ sequenceDiagram
 
 ## Staff edits (PATCH)
 
-`PATCH /api/support/cases/[caseId]` needs `tickets.manage` and an `expectedUpdatedAt`. It can change status, priority, assignee, problem link and legal hold, and can add an internal note or a closing message. It cannot change the channel or the case kind. `executePatchLifecycleTx()` runs the checks in this order inside one transaction:
+`PATCH /api/support/cases/[caseId]` needs `tickets.manage` and an `expectedUpdatedAt`. It can change status, priority, assignee, problem link and legal hold, and can add an internal note or a closing message. The body is `PatchSupportCaseBodySchema` (`lib/support/case-service.ts`). It cannot change the channel or the case kind. `executePatchLifecycleTx()` runs the checks in this order inside one transaction:
 
 1. 404 `NOT_FOUND`;
 2. 400 `CASE_CLOSED` for any change to a CLOSED case other than a status move or a legal-hold toggle;
 3. 400 `VALIDATION_FAILED` for a bad problem link or an assignee who is not STAFF or ADMIN;
 4. the transition table, as STAFF;
 5. 409 `APPEAL_DECISION_REQUIRED` for a move of an appeal case to RESOLVED or CLOSED while no decision is recorded on it (`undecidedAppealRefusalTx()`);
-6. the payout-hold gate: 409 `RECOMMENDATION_OPEN`, then 403 `REAUTH_REQUIRED`, then 503 `MAINTENANCE` (see [money remedies](05-money-remedies.md#payout-holds));
-7. the compare-and-set on `updatedAt`, and on the prior status for a status move (409 `CONFLICT`).
+6. 400 `RESOLUTION_NOTE_REQUIRED` for a move to RESOLVED with no `closingMessage` the customer can read, unless a decision is in force on the case, whose explanation the customer reads (`resolutionNoteRefusalTx()`);
+7. the payout-hold gate: 409 `RECOMMENDATION_OPEN`, then 403 `REAUTH_REQUIRED`, then 503 `MAINTENANCE` (see [money remedies](05-money-remedies.md#payout-holds));
+8. the compare-and-set on `updatedAt`, and on the prior status for a status move (409 `CONFLICT`).
 
 An appeal leaves review only through its decision: DECIDE writes the decision and moves the case to RESOLVED in one transaction, and nothing else may resolve or close an undecided appeal. The problem cascade leaves a linked undecided appeal open, and the auto-close leaves an undecided RESOLVED appeal (resolved before this rule) for staff to reopen and decide (`NOT_UNDECIDED_APPEAL`). No route lets the appellant withdraw one. On an appeal case the operator who made the appealed decision or moderation action passes these checks like anyone: they may be assigned it and, once it is decided, close it. Only their DECIDE needs a self-review reason ([decisions and appeals](03-decisions-appeals-and-supersede.md)).
 
-Only an ADMIN may send `legalHold` (403 `FORBIDDEN` otherwise). Raising the priority tightens unacknowledged and unresolved targets and never extends them (`tightenDeadlinesForPriorityRaise()`). Audit rows are written in a fixed order: the status row (REOPENED when leaving RESOLVED or CLOSED for an active status, STATUS_CHANGED otherwise), LEGAL_HOLD_CHANGED, PRIORITY_CHANGED, ASSIGNED or UNASSIGNED, and LINKED_PROBLEM. A closing message is stored as the note on the RESOLVED status row; the problem cascade later reuses it.
+Only an ADMIN may send `legalHold` (403 `FORBIDDEN` otherwise). Raising the priority tightens unacknowledged and unresolved targets and never extends them (`tightenDeadlinesForPriorityRaise()`). Audit rows are written in a fixed order: the status row (REOPENED when leaving RESOLVED or CLOSED for an active status, STATUS_CHANGED otherwise), LEGAL_HOLD_CHANGED, PRIORITY_CHANGED, ASSIGNED or UNASSIGNED, and LINKED_PROBLEM. A closing message on a move to RESOLVED is written as a public AGENT message, the last message of the case, in the same compare-and-set write (`messageSeq`, `lastMessageAt`, and `firstAgentReplyAt` if empty), and is also stored as the note on the RESOLVED status row, which the problem cascade reuses for its incidents. Every staff resolve control asks for it: "Resolve and next" and the Details "Resolve" open `ResolveCaseDialog`, whose required note is sent with the move in one PATCH (`resolveCaseBody()` in `lib/support/resolve-body.ts`), and a saved reply marked "Send + Resolve" is sent as that note. A customer's own resolve in a guided flow and the system's moves need none.
 
 A staff reopen that collides with a newer open case on the same scope violates `support_case_open_scope_key`. The service maps that to 409 `OPEN_CASE_EXISTS` with the other case's id, reference and key (`openCaseConflict()`).
 
@@ -137,7 +138,7 @@ Status notifications for a PATCH are staged after the transaction commits, unlik
 
 **Resolving** (by PATCH or by a DECIDE action) sets `resolvedAt`, releases every payout hold on the case with one `support.case.release-holds` ops-log row, ends every live chat-access grant as `CASE_RESOLVED`, and stages a CSAT bell keyed `csat:<caseId>:<resolvedAt>` that is delivered no earlier than 24 hours later. Anonymous grievance cases get no CSAT prompt, and the prompt goes only to case correspondents, never to presenters.
 
-**A customer reply on a RESOLVED case** is a follow-up: it is stored and the status does not change. A presenter reply is also a follow-up: it is stored as a provider turn and neither reopens nor moves the status. To reopen, the customer must ask explicitly ("This didn't fix it" in the UI, `reopen: true` on the API). The reopen is refused, in order:
+**A customer reply on a RESOLVED case** is a follow-up: it is stored and the status does not change. A presenter reply is also a follow-up: it is stored as a provider turn and neither reopens nor moves the status. A follow-up staff have not answered keeps the case in view: while `lastMessageAt` is later than `resolvedAt` and no customer wait is open, the case is in Needs reply, Mine and Unassigned (`followUpPendingWhere()` in `lib/support/inbox-query.ts`, bound by the server reader in `lib/support/case-read.ts`), the auto-close skips it, and the customer's case page says "We have your follow-up and will reply here." (`followUpPending` from `readOwnSupportCase()`). A staff reply opens a customer wait and ends that. An approved refund that has not settled (no refund yet, or one PENDING or FAILED, and not voided) keeps the case under the "Refund waiting or in flight" chip, resolved or not. To reopen, the customer must ask explicitly ("This didn't fix it" in the UI, `reopen: true` on the API). The reopen is refused, in order:
 
 1. 403 `REOPEN_NOT_ALLOWED` when the author is neither the requester nor the submitter;
 2. 409 `CASE_DECIDED` (with `appealUntil` and `decisionId`) when the case has a decision; the only path is an appeal;
@@ -172,6 +173,9 @@ Case actions, appeals, external-requester intake and attachments run Serializabl
 - `app/api/support/cases/[caseId]/route.ts`, `.../messages/route.ts`, `.../csat/route.ts`.
 
 ## Deprecated & Superseded Approaches
+
+- **Resolving with nothing said.** A staff move to RESOLVED needed no message, so a customer could be told only "resolved". It now needs a closing message, posted to the customer in the same write, or a decision in force.
+- **Follow-ups that dropped out of the queue.** A reply on a resolved case left every working view, which listed open cases only, and the auto-close closed it 28 days after the resolution; an approved refund still in flight left the refund chip once approved. Both now stay in view until staff answer or the refund settles.
 
 - **Separate tickets and appointment threads.** `SupportTicket`, `SupportResponse`, `AppointmentSupportThread` and `SupportMessage` were replaced by one `SupportCase` with its messages. Names survive in identifiers only: `createSupportTicket()`, the `support-ticket-update` Novu workflow, `SupportThreadCategory`, `supportKeys.threads`. They all act on `SupportCase`. `app/api/support/tickets/route.ts` remains as a staff-only outbound intake that creates a case; nothing in the UI calls it.
 - **Resuming the original clock on reopen.** The resolution deadline used to stay as it was at receipt, so a reopened case could be born already breached. A reopen now starts a fresh target from the reopen time; the statutory deadline still keeps its date.
