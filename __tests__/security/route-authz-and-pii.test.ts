@@ -115,7 +115,11 @@ describe("consultant statutory PII is never returned by a bare include", () => {
     // middleware.ts marks this route public and the response is CDN-cached,
     // so a leak here is world-readable and persisted at the edge.
     expect(src).toContain("publicCacheHeaders(");
-    expect(src).toContain("select: publicReviewSelect");
+    // The list reads through the shared page reader, which projects the allowlist.
+    expect(src).toContain("readPublicReviewsPage(");
+    expect(read("lib/data/expert-reviews.ts")).toContain(
+      "select: publicReviewSelect",
+    );
     // The write paths too: `include` returns every scalar on the row.
     expect(src).not.toMatch(/\binclude\s*(?::|,)/);
   });

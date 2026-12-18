@@ -320,3 +320,69 @@ it("handles a concurrent duplicate enforced by the database without a server err
   mockCreate.mockRejectedValueOnce({ code: "P2002" });
   expect((await post()).status).toBe(409);
 });
+
+describe("any signed-in person may report a review they did not write", () => {
+  const reportReview = () =>
+    post({ type: "REVIEW", reason: "OFF_TOPIC", reviewId: "review" });
+
+  beforeEach(() => {
+    mockSession.mockResolvedValue({ user: { id: "stranger" } });
+    mockReview.mockResolvedValue({
+      reviewDescription: "Review snapshot",
+      expertProfile: { userId: "expert" },
+      learnerProfile: { userId: "target" },
+      appointment: { organizationId: "org-1" },
+    });
+  });
+
+  it("files a stranger's report once and refuses their second while it is open", async () => {
+    expect((await reportReview()).status).toBe(201);
+    expect(rows[0]).toMatchObject({
+      reportedById: "stranger",
+      targetUserId: "target",
+      reviewId: "review",
+      organizationId: "org-1",
+    });
+    expect((await reportReview()).status).toBe(409);
+    expect(rows).toHaveLength(1);
+  });
+
+  it("answers an anonymous review's report the same whether its booking is funded or personal and whatever organisation the caller names, and stores the booking's own", async () => {
+    const answers = [];
+    for (const bookingOrg of ["org-1", null]) {
+      // The route's own select; an anonymous review differs only in fields it never reads.
+      mockReview.mockResolvedValue({
+        reviewDescription: "Review snapshot",
+        learnerProfile: { userId: "target" },
+        appointment: { organizationId: bookingOrg },
+      });
+      for (const callerOrg of ["org-1", "another-org", undefined]) {
+        mockSession.mockResolvedValue({
+          user: { id: `stranger-${bookingOrg}-${callerOrg}` },
+        });
+        const res = await post({
+          type: "REVIEW",
+          reason: "OFF_TOPIC",
+          reviewId: "review",
+          organizationId: callerOrg,
+        });
+        const body = await res.json();
+        answers.push({
+          status: res.status,
+          body: { ...body, reportId: 1, reportReference: 1 },
+        });
+      }
+    }
+    expect(new Set(answers.map((a) => JSON.stringify(a))).size).toBe(1);
+    expect(answers[0].status).toBe(201);
+    expect(
+      rows.map((r) => (r as { organizationId?: string }).organizationId),
+    ).toEqual(["org-1", "org-1", "org-1", null, null, null]);
+  });
+
+  it("refuses the review's own author", async () => {
+    mockSession.mockResolvedValue({ user: { id: "target" } });
+    expect((await reportReview()).status).toBe(400);
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
+});
