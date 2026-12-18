@@ -31,6 +31,7 @@ import {
 import type { StagedTrigger } from "@/lib/novu/outbox";
 import { stageBell } from "@/lib/novu/stage-bell";
 import { personalHref } from "@/lib/novu/resolve-href";
+import { goHref } from "@/lib/dashboard/go";
 import { getAppUrl } from "@/lib/url";
 import { REJOIN_GRACE_MS } from "@/lib/appointments/occurrences";
 import { resolveRoomEndsAt } from "@/lib/meetings/duration-cap";
@@ -668,7 +669,7 @@ async function buildSeatMissedRecordingBell(
   });
 }
 
-/** The paid seats that held a recorded group session, and who of them was absent, read on `db`. */
+/** The paid seats that held a group session whose plan records, who of them was absent, and whether its recording is ready, read on `db`. */
 async function missedRecordingAudience(
   db: Pick<Tx, "appointment" | "recording">,
   slot: BellSlot,
@@ -708,11 +709,11 @@ async function missedRecordingAudience(
     },
     select: { id: true },
   });
-  if (!recording) return null;
   const present = new Set(slot.presences.map((p) => p.userId));
   return {
     planTitle: plan.title,
     absent: row.participants.filter((seat) => !present.has(seat.userId)),
+    recordingReady: recording !== null,
   };
 }
 
@@ -728,7 +729,7 @@ function missedRecordingEmailArgs(
     outcome: "MISSED_RECORDING",
     planTitle,
     startsAt: slot.startsAt,
-    dashboardUrl: `${getAppUrl()}/dashboard`,
+    dashboardUrl: goHref("client", "appointments"),
   };
 }
 
@@ -752,8 +753,9 @@ async function prepareMissedRecordingEmail(
 }
 
 /**
- * A class or webinar seat with no presence in a held, recorded session gets one
- * bell and one email naming the recording, staged in the held session's write. No money moves.
+ * A paid seat absent from a held session whose plan records gets one required email at the
+ * verdict, recording ready or not, and a bell naming the recording once it is ready; staged
+ * in the held session's write. No money moves.
  */
 async function stageMissedRecordingNotices(
   tx: Tx,
@@ -762,13 +764,14 @@ async function stageMissedRecordingNotices(
 ): Promise<{ bells: StagedTrigger[]; emails: StagedRecipientEmail[] }> {
   const audience = await missedRecordingAudience(tx, slot);
   if (!audience) return { bells: [], emails: [] };
-  const { absent, planTitle } = audience;
+  const { absent, planTitle, recordingReady } = audience;
   const zones = await resolveRecipientTimezones(
     absent.map((seat) => seat.userId),
     tx,
   );
   const bells: StagedTrigger[] = [];
-  for (const seat of absent) {
+  // The bell's copy hands over the recording, so it waits for one; the ready handler tells everyone later.
+  for (const seat of recordingReady ? absent : []) {
     const bell = await buildSeatMissedRecordingBell(tx, {
       slot,
       seat,

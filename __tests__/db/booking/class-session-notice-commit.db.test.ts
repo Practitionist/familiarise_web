@@ -40,6 +40,7 @@ import {
   type EmailCommitCase,
 } from "./harness-email-commit";
 import { statementsOf } from "./harness-statements";
+import { stageAndSendRecordingReadyNotifications } from "../../../lib/stream/recording-handlers";
 
 /** A class under way with a paying seat, an organisation-funded seat and an accepted co-presenter. */
 async function seedClassWithTeam() {
@@ -74,11 +75,26 @@ async function sessionInThePast(occurrenceId: string) {
   return { startsAt, endsAt };
 }
 
-/** A recorded session the host and `present` attended in full, settled from the room's own record. */
+/** The session's recording, ready to watch. */
+const recordingOf = (meetingId: string, recordedAt: Date) =>
+  prisma.recording.create({
+    data: {
+      title: "Session recording",
+      durationInMinutes: 60,
+      recordedAt,
+      meetingId,
+    },
+  });
+
+/**
+ * A session of a recording plan the host and `present` attended in full, settled from the
+ * room's own record; its recording is ready unless `recorded` is false.
+ */
 async function heldRecordedSession(
   team: ClassWithTeam,
   present: string,
-): Promise<void> {
+  { recorded = true }: { recorded?: boolean } = {},
+): Promise<{ meetingId: string; endsAt: Date }> {
   const { startsAt, endsAt } = await sessionInThePast(team.occurrenceId);
   const { classPlanId } = await prisma.class.findUniqueOrThrow({
     where: { id: team.cls.classId },
@@ -109,14 +125,8 @@ async function heldRecordedSession(
       leftAt: endsAt,
     })),
   });
-  await prisma.recording.create({
-    data: {
-      title: "Session recording",
-      durationInMinutes: 60,
-      recordedAt: endsAt,
-      meetingId: meeting.id,
-    },
-  });
+  if (recorded) await recordingOf(meeting.id, endsAt);
+  return { meetingId: meeting.id, endsAt };
 }
 
 /** The outcome sweep deciding the session, from a fresh read of its row each run. */
@@ -246,6 +256,64 @@ const CASES: {
           ).toBe(0),
         retried: movedOnce,
         again: movesNothing,
+      };
+    },
+  },
+  {
+    name: "the outcome sweep's held verdict before the session's recording is ready",
+    cohostBell: { workflowId: "session-missed-recording", count: 0 },
+    arrange: async (team) => {
+      const present = await seatClassBuyer(team.cls, SHAPE);
+      const room = await heldRecordedSession(team, present.userId, {
+        recorded: false,
+      });
+      return {
+        emailType: "CLASS_SESSION_MISSED_RECORDING",
+        run: sweep(team.occurrenceId),
+        status: statusOf(team.occurrenceId),
+        before: "SCHEDULED",
+        after: "COMPLETED",
+        rows: seatRows("CLASS_SESSION_MISSED_RECORDING", team),
+        // One required absence email at the verdict, recording or not.
+        expected: requiredFor(team.seats),
+        afterRetry: async () => {
+          const email = await prisma.emailOutbox.findFirstOrThrow({
+            where: {
+              emailType: "CLASS_SESSION_MISSED_RECORDING",
+              entityRef: `appointment:${team.cls.appointmentId}`,
+            },
+            select: { subject: true, htmlBody: true },
+          });
+          expect(email.subject).toMatch(/^You missed your session: /);
+          expect(email.htmlBody).toContain("you were marked absent");
+          expect(email.htmlBody).not.toMatch(/is ready/);
+          // The bell hands over a recording, so none rings before there is one.
+          expect(await bellRows("session-missed-recording", team.seats)()).toBe(
+            0,
+          );
+        },
+        retried: movedOnce,
+        // The recording that turns up later brings only the ready handler's own notice.
+        again: async (outcome) => {
+          await movesNothing(outcome);
+          const recording = await recordingOf(room.meetingId, room.endsAt);
+          await stageAndSendRecordingReadyNotifications(
+            {
+              id: team.cls.appointmentId,
+              class: { id: team.cls.classId },
+              organizationId: null,
+            },
+            recording.id,
+          );
+          expect(
+            await prisma.emailOutbox.count({
+              where: {
+                emailType: "RECORDING_READY",
+                deliveryUserId: { in: team.seats },
+              },
+            }),
+          ).toBe(team.seats.length);
+        },
       };
     },
   },
