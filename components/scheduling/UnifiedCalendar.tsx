@@ -103,7 +103,6 @@ import {
   buildWeekCells,
   describeAtom,
   expandToSession,
-  openHoursWindow,
   fitLabel,
   sessionsThatFit,
   weekDayFits,
@@ -113,8 +112,12 @@ import {
   type AtomContext,
   type JustTakenReason,
   type CellView,
-  type RowWindow,
 } from "@/lib/scheduling/week-grid-model";
+import {
+  gridTracks,
+  hiddenRowStretch,
+  type HiddenPosition,
+} from "@/lib/scheduling/week-grid-rows";
 import {
   formatClockTime,
   formatDateLabel,
@@ -136,6 +139,7 @@ import {
   weekRowModel,
 } from "@/lib/time/grid-zone";
 import { ZoneSwitch } from "@/components/scheduling/ZoneSwitch";
+import { SlotKeyButton } from "@/components/scheduling/SlotKeyButton";
 import {
   SchedulingContextBar,
   type ContextChip,
@@ -459,7 +463,7 @@ export interface UnifiedCalendarProps {
   contextChips?: readonly ContextChip[];
   /** The host's zone line, shown at the end of the context row when the host owns the zone switch. */
   zoneSlot?: React.ReactNode;
-  /** The status legend: in the session tray while picking, above the grid when read-only. */
+  /** The status legend: behind the "Key" button while picking, above the grid when read-only. */
   legend?: React.ReactNode;
   /** Plan warnings for the session tray. */
   warnings?: string[];
@@ -1020,13 +1024,26 @@ export function UnifiedCalendar({
     [weekCells.matrix, slotLimits.slotsPerSession],
   );
 
-  // "Open hours" crops to the week's live rows; an all-dead week has no window.
-  const [hourRange, setHourRange] = useState<"open" | "full">("open");
-  const openWindow = useMemo(
-    () => openHoursWindow(weekCells.live),
-    [weekCells.live],
+  // The one stretch closed all week is hidden until the viewer reveals it;
+  // a week with nothing open shows the whole day.
+  const [revealed, setRevealed] = useState<ReadonlySet<HiddenPosition>>(
+    () => new Set(),
   );
-  const allDead = openWindow === null;
+  const revealRows = useCallback(
+    (position: HiddenPosition) =>
+      setRevealed((shown) => new Set(shown).add(position)),
+    [],
+  );
+  const tracks = useMemo(
+    () =>
+      gridTracks(
+        rowModel.axis.length,
+        hiddenRowStretch(weekCells.live),
+        revealed,
+      ),
+    [rowModel.axis.length, weekCells.live, revealed],
+  );
+  const allDead = !weekCells.live.includes(true);
   // The empty-week note waits for the visible week's own answer.
   const visibleWeek = dayRangeBounds(weekDates[0], weekDates[6], gridZone);
   const weekLoaded =
@@ -1034,16 +1051,6 @@ export function UnifiedCalendar({
     cellsWindow !== null &&
     cellsWindow.startMs <= visibleWeek.start.getTime() &&
     cellsWindow.endMs >= visibleWeek.end.getTime();
-  const axisLength = rowModel.axis.length;
-  const openFrom = openWindow?.from;
-  const openTo = openWindow?.to;
-  const rowWindow = useMemo<RowWindow>(
-    () =>
-      hourRange === "open" && openFrom !== undefined && openTo !== undefined
-        ? { from: openFrom, to: openTo }
-        : { from: 0, to: axisLength },
-    [hourRange, openFrom, openTo, axisLength],
-  );
 
   // The legend explains what is painted, so it is told looks, not states.
   const paintedCounts = useMemo(() => {
@@ -1105,7 +1112,7 @@ export function UnifiedCalendar({
       row.getBoundingClientRect().top -
       weekGridEl.getBoundingClientRect().top -
       row.getBoundingClientRect().height * FOCUS_LEAD_ROWS;
-  }, [weekGridEl, weekDates, rowWindow, selectedSlots]);
+  }, [weekGridEl, weekDates, tracks, selectedSlots]);
 
   // Where to look on open, once; a user who already scrolled keeps their place.
   useEffect(() => {
@@ -1119,16 +1126,19 @@ export function UnifiedCalendar({
       rowModel.axis,
       focusTargetMinute(focus, availableSlots, gridZone),
     );
-    const scrollRow = Math.min(
-      Math.max(focusScrollRow(targetRow), rowWindow.from),
-      rowWindow.to - 1,
+    // The first drawn row at or after the target, else the last one drawn.
+    const wanted = focusScrollRow(targetRow);
+    const drawn = tracks.flatMap((track) =>
+      track.kind === "row" ? [track.axisIndex] : [],
     );
+    const scrollRow =
+      drawn.find((axisIndex) => axisIndex >= wanted) ?? drawn[drawn.length - 1];
     const row = weekGridEl.querySelector(`[data-row="${scrollRow}"]`);
     if (!(row instanceof HTMLElement)) return;
     focusAppliedRef.current = true;
     weekGridEl.scrollTop +=
       row.getBoundingClientRect().top - weekGridEl.getBoundingClientRect().top;
-  }, [focus, weekGridEl, availableSlots, rowWindow, gridZone, rowModel]);
+  }, [focus, weekGridEl, availableSlots, tracks, gridZone, rowModel]);
 
   /**
    * A free atom, or one of this booking's own upcoming ones: a session may
@@ -1613,15 +1623,6 @@ export function UnifiedCalendar({
           },
         ]
       : []),
-    ...(allowedStart && allowedEnd
-      ? [
-          {
-            key: "window",
-            label: windowBannerLabel(eventType),
-            value: formatAllowedRange(gridZone, allowedStart, allowedEnd),
-          },
-        ]
-      : []),
     ...(leadMs
       ? [
           {
@@ -1904,61 +1905,22 @@ export function UnifiedCalendar({
               </Button>
             </div>
 
-            {view === "week" && (
-              <div
-                role="group"
-                aria-label="Hours shown"
-                className="inline-flex overflow-hidden rounded-md border border-input"
-              >
-                <button
-                  type="button"
-                  aria-pressed={hourRange === "open" && !allDead}
-                  disabled={allDead}
-                  onClick={() => setHourRange("open")}
-                  title={
-                    allDead
-                      ? "Nothing is open this week, so every hour is shown."
-                      : "Show the hours this week has open, with an hour either side."
-                  }
-                  className={cn(
-                    "px-3 py-1 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50",
-                    hourRange === "open" && !allDead
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-background hover:bg-muted",
-                  )}
+            <div className="flex items-center gap-2">
+              {showTray && legend && view === "week" && (
+                <SlotKeyButton>{legend}</SlotKeyButton>
+              )}
+              {mode === "allocate" && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={clearSlots}
+                  disabled={isAllocating || selectedSlots.length === 0}
                 >
-                  Open hours
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={hourRange === "full" || allDead}
-                  onClick={() => setHourRange("full")}
-                  title="Show all 24 hours."
-                  className={cn(
-                    "border-l border-input px-3 py-1 text-xs font-medium",
-                    hourRange === "full" || allDead
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-background hover:bg-muted",
-                  )}
-                >
-                  Full day
-                </button>
-              </div>
-            )}
-
-            {mode === "allocate" ? (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={clearSlots}
-                disabled={isAllocating || selectedSlots.length === 0}
-              >
-                <RotateCcw className="mr-2 h-4 w-4" />
-                Clear selection
-              </Button>
-            ) : (
-              <div className="hidden w-20 sm:block" />
-            )}
+                  <RotateCcw className="mr-2 h-4 w-4" />
+                  Clear selection
+                </Button>
+              )}
+            </div>
           </div>
 
           {view === "week" ? (
@@ -1977,7 +1939,8 @@ export function UnifiedCalendar({
                 days={weekDates}
                 axis={rowModel.axis}
                 matrix={weekCells.matrix}
-                rows={rowWindow}
+                tracks={tracks}
+                onReveal={revealRows}
                 blocks={blocks}
                 dayFits={mode === "view" ? undefined : dayFits}
                 ghost={ghost}
@@ -2031,7 +1994,6 @@ export function UnifiedCalendar({
             picks={trayPicks}
             meters={trayMeters}
             warnings={warnings}
-            legend={legend}
             status={statusNotes}
             liveText={`${pickedSessions} of ${neededSessions} ${neededSessions === 1 ? "time" : "times"} picked`}
             actions={

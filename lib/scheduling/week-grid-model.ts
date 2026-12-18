@@ -379,31 +379,10 @@ export function expandToSession(
   return [clickedMs];
 }
 
-/** Rows of padding the open-hours window keeps above and below the live rows: one hour. */
-export const OPEN_HOURS_PAD_ROWS = 2;
-
 /** A contiguous run of axis rows, `from` inclusive to `to` exclusive. */
 export interface RowWindow {
   from: number;
   to: number;
-}
-
-/**
- * The "Open hours" view: the earliest to the latest live row of the week,
- * padded by an hour each side and clamped to the day. Closed rows inside it
- * stay visible. Null when nothing in the week is live.
- */
-export function openHoursWindow(
-  live: readonly boolean[],
-  padRows: number = OPEN_HOURS_PAD_ROWS,
-): RowWindow | null {
-  const first = live.indexOf(true);
-  if (first === -1) return null;
-  const last = live.lastIndexOf(true);
-  return {
-    from: Math.max(0, first - padRows),
-    to: Math.min(live.length, last + 1 + padRows),
-  };
 }
 
 export type JustTakenReason = "taken" | "expired" | "ownSession";

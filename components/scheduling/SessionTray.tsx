@@ -29,10 +29,9 @@ export interface SessionTrayProps {
   needed: number;
   picks: readonly TrayPick[];
   meters?: readonly TrayMeter[];
-  /** Plan-level warnings (feasibility), shown above the legend. */
+  /** Plan-level warnings (feasibility), shown under the picks. */
   warnings?: string[];
-  legend?: ReactNode;
-  /** Freshness and zone notes, small print under the legend. */
+  /** Freshness and zone notes, small print under the warnings. */
   status?: ReactNode;
   /** The screen-reader progress line, announced politely. */
   liveText: string;
@@ -54,7 +53,7 @@ function Meter({ fraction }: Readonly<{ fraction: number }>) {
 
 /**
  * The scheduling grid's side panel: numbered picks with remove buttons, the
- * plan meters, warnings, the legend and the actions. Docked right of the grid
+ * plan meters, warnings and the actions. Docked right of the grid
  * from 1280px, under it below that, so the grid keeps the height.
  */
 export function SessionTray({
@@ -64,7 +63,6 @@ export function SessionTray({
   picks,
   meters = [],
   warnings = [],
-  legend,
   status,
   liveText,
   actions,
@@ -138,8 +136,6 @@ export function SessionTray({
           ))}
         </ul>
       )}
-
-      {legend}
 
       {status && (
         <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">

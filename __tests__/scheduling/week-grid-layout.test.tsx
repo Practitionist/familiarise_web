@@ -1,6 +1,7 @@
 /**
- * The week grid end to end: the open-hours window, busy runs as labelled
- * blocks over named cells, the host-only states and the learner's one look.
+ * The week grid end to end: the one hidden stretch and its controls, rows that
+ * share the frame, busy runs as labelled blocks over named cells, the
+ * host-only states and the learner's one look.
  */
 
 jest.mock("../../hooks/use-toast", () => ({
@@ -17,18 +18,15 @@ jest.mock("../../hooks/scheduling/useScheduling", () => ({
 }));
 
 import React from "react";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 
 import {
   UnifiedCalendar,
   type UnifiedCalendarProps,
 } from "@/components/scheduling/UnifiedCalendar";
 import { SLOT_STATUS_TOKENS } from "@/lib/scheduling/interval-status-tokens";
-import {
-  OPEN_HOURS_PAD_ROWS,
-  openHoursWindow,
-  type ServerCell,
-} from "@/lib/scheduling/week-grid-model";
+import type { ServerCell } from "@/lib/scheduling/week-grid-model";
+import { HIDDEN_CONTROL_PX } from "@/lib/scheduling/week-grid-rows";
 import { cellInstant } from "@/lib/time/grid-zone";
 import { cellMap, serverCell } from "../fixtures/grid-cells";
 
@@ -137,27 +135,20 @@ function rowHeaders(): string[] {
     .map((header) => header.textContent ?? "");
 }
 
-describe("openHoursWindow", () => {
-  it("pads the earliest and latest live rows by an hour and clamps to the day", () => {
-    const live = Array.from({ length: 48 }, (_, i) => i >= 18 && i < 34);
-    expect(openHoursWindow(live)).toEqual({
-      from: 18 - OPEN_HOURS_PAD_ROWS,
-      to: 34 + OPEN_HOURS_PAD_ROWS,
-    });
-    const edges = Array.from({ length: 48 }, (_, i) => i === 0 || i === 47);
-    expect(openHoursWindow(edges)).toEqual({ from: 0, to: 48 });
-  });
+/** The control standing in for a hidden run of rows. */
+function hiddenControl(position: "top" | "middle" | "bottom"): HTMLElement {
+  const control = screen
+    .getByRole("grid")
+    .querySelector<HTMLElement>(`[data-hidden-rows="${position}"]`);
+  if (!control) throw new Error(`no ${position} control`);
+  return control;
+}
 
-  it("is null for a week with nothing live", () => {
-    expect(openHoursWindow(Array.from({ length: 48 }, () => false))).toBe(null);
-  });
-});
-
-describe("UnifiedCalendar open-hours window", () => {
+describe("UnifiedCalendar hidden rows", () => {
   it("draws 08:00 to 18:00 by default, with lunch still visible as closed cells", () => {
     renderGrid();
     const headers = rowHeaders();
-    // 09:00–17:00 live, padded an hour each side: 08:00 … 17:30, 20 rows.
+    // 09:00–17:00 open, an hour kept either side: 08:00 … 17:30, 20 rows.
     expect(headers).toHaveLength(20);
     expect(headers[0]).toMatch(/^8:00/);
     expect(headers[headers.length - 1]).toMatch(/^5:30/);
@@ -167,22 +158,154 @@ describe("UnifiedCalendar open-hours window", () => {
     expect(lunch).toHaveAttribute("data-slot-state", "unavailable");
   });
 
-  it("renders no folded band strips", () => {
+  it("has no Open hours | Full day toggle", () => {
     renderGrid();
-    expect(document.body.textContent ?? "").not.toMatch(/Closed ·/);
-    expect(
-      within(screen.getByRole("grid")).queryAllByRole("button", {
-        expanded: false,
-      }),
-    ).toEqual([]);
+    for (const name of ["Open hours", "Full day"]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
   });
 
-  it("shows every row under Full day", () => {
+  it("names the closed ends of the day on the grid's own edges", () => {
     renderGrid();
-    fireEvent.click(screen.getByRole("button", { name: "Full day" }));
+    expect(
+      within(screen.getByRole("grid")).getByRole("button", {
+        name: "Earlier, 12:00 am to 8:00 am. Nothing open this week. Show these hours.",
+      }),
+    ).toBe(hiddenControl("top"));
+    expect(
+      within(screen.getByRole("grid")).getByRole("button", {
+        name: "Later, 6:00 pm to 12:00 am. Nothing open this week. Show these hours.",
+      }),
+    ).toBe(hiddenControl("bottom"));
+  });
+
+  it("reveals Earlier in place, moves focus into it and leaves Later alone", () => {
+    renderGrid();
+    fireEvent.click(hiddenControl("top"));
+
+    const headers = rowHeaders();
+    expect(headers).toHaveLength(36);
+    expect(headers[0]).toMatch(/^12:00/);
+    expect(
+      screen.getByRole("grid").querySelector('[data-hidden-rows="top"]'),
+    ).toBeNull();
+    expect(hiddenControl("bottom")).toBeInTheDocument();
+    // 7:30 am, the revealed row beside the rows already drawn.
+    expect(document.activeElement?.getAttribute("aria-label")).toMatch(
+      /7:30 am$/,
+    );
+    expect(screen.getByText("Showing 12:00 am to 8:00 am.")).toHaveAttribute(
+      "role",
+      "status",
+    );
+
+    fireEvent.click(hiddenControl("bottom"));
     expect(rowHeaders()).toHaveLength(48);
-    fireEvent.click(screen.getByRole("button", { name: "Open hours" }));
-    expect(rowHeaders()).toHaveLength(20);
+  });
+
+  it("shows one labelled break when open time wraps the viewer's midnight", () => {
+    // Open 19:30 to 04:30 on the viewer's clock, every night of the week.
+    const cells: ServerCell[] = [];
+    for (let date = 8; date <= 15; date += 1) {
+      for (let start = at(date, 19, 30); start < at(date + 1, 4, 30);) {
+        cells.push(serverCell(start));
+        start += ATOM;
+      }
+    }
+    calendarData.serverCells = cellMap(cells);
+    renderGrid();
+
+    // 12:00 am … 5:00 am and 6:30 pm … 11:30 pm: 11 + 11 rows around the break.
+    expect(rowHeaders()).toHaveLength(22);
+    const control = hiddenControl("middle");
+    expect(control.textContent).toBe(
+      "5:30 am to 6:30 pm, nothing open this week·Show",
+    );
+    expect(control).toHaveAccessibleName(
+      "5:30 am to 6:30 pm, nothing open this week. Show these hours.",
+    );
+    expect(
+      screen.getByRole("grid").querySelectorAll("[data-hidden-rows]"),
+    ).toHaveLength(1);
+
+    fireEvent.click(control);
+    expect(rowHeaders()).toHaveLength(48);
+  });
+
+  it("shows the whole day, with no control, for a week with nothing open", () => {
+    calendarData.serverCells = new Map();
+    renderGrid();
+    expect(rowHeaders()).toHaveLength(48);
+    expect(
+      screen.getByRole("grid").querySelectorAll("[data-hidden-rows]"),
+    ).toHaveLength(0);
+  });
+
+  it("keeps a block on its own rows below a control", () => {
+    const cells = openDays();
+    cells.set(at(12, 10), {
+      ...(cells.get(at(12, 10)) as ServerCell),
+      bookingStatus: "fully-booked",
+    });
+    calendarData.serverCells = cells;
+    renderGrid();
+    const block = screen
+      .getByTestId("grid-blocks")
+      .querySelector<HTMLElement>("[data-block-state='fullyBooked']");
+    // Track 1 is Earlier; 08:00 is track 2, so 10:00 is track 6.
+    expect(block?.style.gridRow).toBe("6 / span 1");
+    expect(screen.getByTestId("grid-blocks").style.gridTemplateRows).toMatch(
+      new RegExp(`^${HIDDEN_CONTROL_PX}px var\\(--grid-row\\)`),
+    );
+  });
+});
+
+describe("UnifiedCalendar fitted rows", () => {
+  const original = globalThis.ResizeObserver;
+  let resize: ((height: number) => void) | null = null;
+
+  beforeEach(() => {
+    resize = null;
+    globalThis.ResizeObserver = class {
+      constructor(private readonly callback: ResizeObserverCallback) {}
+      observe(): void {
+        resize = (height) =>
+          this.callback(
+            [{ contentRect: { height } } as ResizeObserverEntry],
+            this as unknown as ResizeObserver,
+          );
+      }
+      unobserve(): void {}
+      disconnect(): void {}
+    };
+  });
+  afterEach(() => {
+    globalThis.ResizeObserver = original;
+  });
+
+  const rowHeight = () =>
+    (
+      screen.getByRole("grid").parentElement as HTMLElement
+    ).style.getPropertyValue("--grid-row");
+
+  it("draws 24 px rows until the frame is measured", () => {
+    renderGrid();
+    expect(rowHeight()).toBe("24px");
+  });
+
+  it("shares a tall frame between the rows, up to 40 px", () => {
+    renderGrid();
+    // 20 rows, two controls and the 64 px header in a 784 px frame.
+    act(() => resize?.(64 + 2 * HIDDEN_CONTROL_PX + 20 * 33));
+    expect(rowHeight()).toBe("33px");
+    act(() => resize?.(4000));
+    expect(rowHeight()).toBe("40px");
+  });
+
+  it("keeps 24 px rows and scrolls when the rows outgrow the frame", () => {
+    renderGrid();
+    act(() => resize?.(300));
+    expect(rowHeight()).toBe("24px");
   });
 });
 
@@ -412,7 +535,7 @@ describe("UnifiedCalendar session tray", () => {
     expect(removed).toEqual([at(12, 14), at(12, 14, 30)]);
   });
 
-  it("holds the save actions and the legend slot", () => {
+  it("holds the save actions, and leaves the legend to the Key button", () => {
     render(
       <UnifiedCalendar
         consultantId="consultant-1"
@@ -431,8 +554,13 @@ describe("UnifiedCalendar session tray", () => {
     for (const name of ["Cancel", "Auto-schedule", "Save picked times"]) {
       expect(within(tray).getByRole("button", { name })).toBeInTheDocument();
     }
-    expect(tray.textContent).toContain("Legend here");
+    expect(tray.textContent).not.toContain("Legend here");
     expect(tray.textContent).toContain("Only 7 of 9 weeks have room.");
+    expect(document.body.textContent).not.toContain("Legend here");
+    fireEvent.click(screen.getByRole("button", { name: "Key" }));
+    expect(
+      screen.getByRole("dialog", { name: "What the colours mean" }).textContent,
+    ).toContain("Legend here");
   });
 });
 

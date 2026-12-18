@@ -1,5 +1,6 @@
 "use client";
 
+import { ChevronDown, ChevronUp } from "lucide-react";
 import React, {
   memo,
   useCallback,
@@ -7,6 +8,7 @@ import React, {
   useId,
   useMemo,
   useRef,
+  useState,
 } from "react";
 
 import { SlotStatusIcon } from "@/components/scheduling/SlotStatusIcon";
@@ -31,8 +33,15 @@ import {
   fitLabel,
   type CellView,
   type OverlapDetail,
-  type RowWindow,
 } from "@/lib/scheduling/week-grid-model";
+import {
+  fittedRowPx,
+  HIDDEN_CONTROL_PX,
+  stretchLabels,
+  type GridTrack,
+  type HiddenPosition,
+  type HiddenRows,
+} from "@/lib/scheduling/week-grid-rows";
 import {
   formatDateTimeLabel,
   formatDayOfMonth,
@@ -49,15 +58,16 @@ import { cn } from "@/utils/tailwind";
  * re-renders a handful of cells rather than all of them.
  */
 
-/** One half-hour row: 24px, so an hour is 48px. Blocks are placed on this pitch. */
-export const GRID_ROW_PX = 24;
-
 /** The sticky header's height, and the matching offset that puts the block layer under it. */
 const HEADER_HEIGHT = "h-16";
 const HEADER_OFFSET = "top-16";
+const HEADER_PX = 64;
+
+/** One half-hour row's height: the frame's share, set on the scroll frame as `--grid-row`. */
+const ROW_HEIGHT = "h-[var(--grid-row)]";
 
 /** A cell fills its slot on the ruled canvas: no radius, no gap, 11px text. */
-const CELL_GEOMETRY = "h-6 rounded-none text-[11px]";
+const CELL_GEOMETRY = cn(ROW_HEIGHT, "rounded-none text-[11px]");
 
 /**
  * The rule under a row: solid and stronger where the next hour starts, dashed
@@ -75,7 +85,8 @@ const CLOSED_CANVAS =
 /** The canvas classes of one gridcell: the day-column line, the row rule and, when closed, the hatch. */
 function canvasCellClass(endsHour: boolean, closed: boolean): string {
   return cn(
-    "relative h-6 min-w-0 border-l border-border",
+    "relative min-w-0 border-l border-border",
+    ROW_HEIGHT,
     endsHour ? HOUR_RULE : HALF_HOUR_RULE,
     closed && CLOSED_CANVAS,
   );
@@ -309,7 +320,7 @@ const SkippedCell = memo(function SkippedCell({
         }
         data-day-index={dayIndex}
         data-row-key={rowKey}
-        className="h-6 w-full cursor-not-allowed"
+        className={cn(ROW_HEIGHT, "w-full cursor-not-allowed")}
         onKeyDown={(event) => onKeyDown(event, rowKey, dayIndex)}
         onFocus={() => onFocusCell(rowKey, dayIndex)}
       />
@@ -317,29 +328,48 @@ const SkippedCell = memo(function SkippedCell({
   );
 });
 
+/** The axis rows `[fromRow, toRow)` as drawn tracks: the first drawn row and the unbroken run after it. */
+function trackSpan(
+  trackOf: ReadonlyMap<number, number>,
+  fromRow: number,
+  toRow: number,
+): { first: number; span: number } | null {
+  let row = fromRow;
+  while (row < toRow && !trackOf.has(row)) row += 1;
+  const first = trackOf.get(row);
+  if (first === undefined) return null;
+  let span = 1;
+  while (row + span < toRow && trackOf.get(row + span) === first + span) {
+    span += 1;
+  }
+  return { first, span };
+}
+
 /**
- * The overlay of session blocks, laid on the same columns and 24px row pitch
- * as the cells beneath. Decorative: the cells keep focus, clicks and names.
+ * The overlay of session blocks, laid on the same columns and tracks as the
+ * cells beneath. Decorative: the cells keep focus, clicks and names.
  */
 function BlockLayer({
   blocks,
   ghost,
-  rows,
+  tracks,
 }: Readonly<{
   blocks: readonly GridBlock[];
   ghost: readonly GhostPiece[];
-  rows: RowWindow;
+  tracks: readonly GridTrack[];
 }>) {
-  const count = rows.to - rows.from;
+  const trackOf = new Map<number, number>();
+  tracks.forEach((track, index) => {
+    if (track.kind === "row") trackOf.set(track.axisIndex, index);
+  });
   const place = (dayIndex: number, fromRow: number, toRow: number) => {
-    const from = Math.max(fromRow, rows.from);
-    const to = Math.min(toRow, rows.to);
-    return to <= from
-      ? null
-      : {
+    const run = trackSpan(trackOf, fromRow, toRow);
+    return run
+      ? {
           gridColumn: dayIndex + 2,
-          gridRow: `${from - rows.from + 1} / span ${to - from}`,
-        };
+          gridRow: `${run.first + 1} / span ${run.span}`,
+        }
+      : null;
   };
   return (
     <div
@@ -350,7 +380,13 @@ function BlockLayer({
         "pointer-events-none absolute inset-x-0 z-10",
         HEADER_OFFSET,
       )}
-      style={{ gridTemplateRows: `repeat(${count}, ${GRID_ROW_PX}px)` }}
+      style={{
+        gridTemplateRows: tracks
+          .map((track) =>
+            track.kind === "row" ? "var(--grid-row)" : `${HIDDEN_CONTROL_PX}px`,
+          )
+          .join(" "),
+      }}
     >
       {blocks.map((block) => {
         const style = place(block.dayIndex, block.fromRow, block.toRow);
@@ -403,12 +439,86 @@ function BlockLayer({
   );
 }
 
+/** The scroll frame's height in px; 0 until measured, and where ResizeObserver is absent. */
+function useFrameHeight(frame: HTMLElement | null): number {
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    if (!frame || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) =>
+      setHeight(Math.floor(entry.contentRect.height)),
+    );
+    observer.observe(frame);
+    return () => observer.disconnect();
+  }, [frame]);
+  return height;
+}
+
+/**
+ * The control standing in for a hidden run: "Earlier" and "Later" on the
+ * grid's own edges, one labelled break when the run falls mid-day. A grid row
+ * of its own, so it is read in place and reached with Tab.
+ */
+function HiddenRowsControl({
+  stretch,
+  range,
+  onReveal,
+}: Readonly<{
+  stretch: HiddenRows;
+  range: { from: string; to: string };
+  onReveal: (stretch: HiddenRows) => void;
+}>) {
+  const hours = `${range.from} to ${range.to}`;
+  const edge =
+    stretch.position === "top"
+      ? "Earlier"
+      : stretch.position === "bottom"
+        ? "Later"
+        : null;
+  return (
+    <div role="row" className={GRID_COLS}>
+      <div role="gridcell" aria-colspan={8} className="col-span-full">
+        <button
+          type="button"
+          data-hidden-rows={stretch.position}
+          aria-label={`${edge ? `${edge}, ${hours}. Nothing` : `${hours}, nothing`} open this week. Show these hours.`}
+          onClick={() => onReveal(stretch)}
+          style={{ height: HIDDEN_CONTROL_PX }}
+          className="flex w-full items-center justify-center gap-1.5 border-y border-dashed border-foreground/30 bg-muted px-2 text-xs text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        >
+          {edge ? (
+            <>
+              {stretch.position === "top" ? (
+                <ChevronUp aria-hidden className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronDown aria-hidden className="h-3.5 w-3.5" />
+              )}
+              <span className="font-semibold">{edge}</span>
+              <span>·</span>
+              <span>{hours}</span>
+            </>
+          ) : (
+            <>
+              <span>{hours}, nothing open this week</span>
+              <span>·</span>
+              <span className="font-semibold underline underline-offset-2">
+                Show
+              </span>
+            </>
+          )}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export interface WeekGridProps {
   days: Date[];
   axis: AxisRow[];
   matrix: (CellView | null)[][];
-  /** The axis rows drawn: the open-hours window or the full day. */
-  rows: RowWindow;
+  /** What is drawn top to bottom: a row of cells, or the control standing in for a hidden run. */
+  tracks: readonly GridTrack[];
+  /** Draws a hidden run's rows in place. */
+  onReveal: (position: HiddenPosition) => void;
   /** Busy and picked runs, drawn as one labelled overlay each. */
   blocks: readonly GridBlock[];
   /** Per day, the whole sessions its free time holds ("N fit"). Absent on a read-only grid. */
@@ -478,7 +588,8 @@ export function WeekGrid({
   days,
   axis,
   matrix,
-  rows,
+  tracks,
+  onReveal,
   blocks,
   dayFits,
   ghost,
@@ -502,15 +613,29 @@ export function WeekGrid({
   const helpId = useId();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const pendingFocusRef = useRef<GridFocus | null>(null);
+  const [frame, setFrame] = useState<HTMLDivElement | null>(null);
+  const frameHeight = useFrameHeight(frame);
+  const [revealedNote, setRevealedNote] = useState("");
 
   // One keyboard stop per drawn row, top to bottom.
   const navRows = useMemo(
     () =>
-      axis.slice(rows.from, rows.to).map((axisRow, offset) => ({
-        key: rowKeyOf(axisRow),
-        axisIndex: rows.from + offset,
-      })),
-    [axis, rows.from, rows.to],
+      tracks.flatMap((track) =>
+        track.kind === "row"
+          ? [
+              {
+                key: rowKeyOf(axis[track.axisIndex]),
+                axisIndex: track.axisIndex,
+              },
+            ]
+          : [],
+      ),
+    [axis, tracks],
+  );
+  const rowPx = fittedRowPx(
+    frameHeight - HEADER_PX,
+    navRows.length,
+    tracks.length - navRows.length,
   );
   const navIndexOf = useMemo(() => {
     const map = new Map<string, number>();
@@ -651,10 +776,30 @@ export function WeekGrid({
   const setContainer = useCallback(
     (element: HTMLDivElement | null) => {
       containerRef.current = element;
+      setFrame(element);
       gridRef(element);
     },
     [gridRef],
   );
+
+  // The revealed rows take the focus the control held: the row beside the
+  // rows already drawn, in the day the grid was last on.
+  const reveal = (stretch: HiddenRows) => {
+    const range = stretchLabels(axis, stretch);
+    const landing =
+      axis[stretch.position === "top" ? stretch.to - 1 : stretch.from];
+    const target = {
+      rowKey: rowKeyOf(landing),
+      dayIndex: activeFocus.dayIndex,
+    };
+    pendingFocusRef.current = target;
+    onFocusChange(target);
+    setRevealedNote(`Showing ${range.from} to ${range.to}.`);
+    onReveal(stretch.position);
+  };
+  const frameStyle: React.CSSProperties & Record<"--grid-row", string> = {
+    "--grid-row": `${rowPx}px`,
+  };
 
   return (
     <TooltipProvider delayDuration={200}>
@@ -669,9 +814,13 @@ export function WeekGrid({
         first or last day, Enter to choose a time, and Page Up or Page Down to
         change week.
       </p>
+      <p role="status" className="sr-only">
+        {revealedNote}
+      </p>
       <div
         ref={setContainer}
         className="relative min-h-0 flex-1 overflow-y-auto scrollbar-thin"
+        style={frameStyle}
         onMouseLeave={() => onPreview(null)}
         onBlur={(event) => {
           if (
@@ -745,18 +894,33 @@ export function WeekGrid({
               </div>
             ))}
           </div>
-          {navRows.map((navRow) => {
+          {tracks.map((track, trackIndex) => {
+            if (track.kind === "hidden") {
+              return (
+                <HiddenRowsControl
+                  key={`hidden:${track.stretch.position}`}
+                  stretch={track.stretch}
+                  range={stretchLabels(axis, track.stretch)}
+                  onReveal={reveal}
+                />
+              );
+            }
+            const navRow = {
+              key: rowKeyOf(axis[track.axisIndex]),
+              axisIndex: track.axisIndex,
+            };
             const axisRow = axis[navRow.axisIndex];
             const line = matrix[navRow.axisIndex] ?? [];
-            // Neighbours outside the drawn rows never join: their border closes the run.
-            const above =
-              navRow.axisIndex > rows.from
-                ? matrix[navRow.axisIndex - 1]
+            // A neighbour that is not drawn never joins: its border closes the run.
+            const drawnBeside = (offset: -1 | 1) => {
+              const beside = tracks[trackIndex + offset];
+              return beside?.kind === "row" &&
+                beside.axisIndex === navRow.axisIndex + offset
+                ? matrix[beside.axisIndex]
                 : undefined;
-            const below =
-              navRow.axisIndex + 1 < rows.to
-                ? matrix[navRow.axisIndex + 1]
-                : undefined;
+            };
+            const above = drawnBeside(-1);
+            const below = drawnBeside(1);
             const minuteOfHour = axisRow.minuteOfDay % 60;
             const endsHour = minuteOfHour >= 30;
             return (
@@ -769,7 +933,10 @@ export function WeekGrid({
               >
                 <div
                   role="rowheader"
-                  className="flex h-6 min-w-0 items-start justify-end whitespace-nowrap pr-1 text-[11px] leading-none tabular-nums text-muted-foreground md:pr-2"
+                  className={cn(
+                    ROW_HEIGHT,
+                    "flex min-w-0 items-start justify-end whitespace-nowrap pr-1 text-[11px] leading-none tabular-nums text-muted-foreground md:pr-2",
+                  )}
                 >
                   {/* The first row of each local hour prints the hour; every row keeps its full name for screen readers. */}
                   {minuteOfHour === 0 ? (
@@ -840,7 +1007,7 @@ export function WeekGrid({
             );
           })}
         </div>
-        <BlockLayer blocks={blocks} ghost={ghost} rows={rows} />
+        <BlockLayer blocks={blocks} ghost={ghost} tracks={tracks} />
       </div>
     </TooltipProvider>
   );
