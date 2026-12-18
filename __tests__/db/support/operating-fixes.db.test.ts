@@ -94,6 +94,32 @@ describe("the automatic receipt is the acknowledgement", () => {
     expect(row.firstAgentReplyAt).toBeNull();
   });
 
+  it("acknowledges an organisation case at the receipt its operators get", async () => {
+    const owner = await seedUser("USER", "organisation owner");
+    const org = await prisma.organization.create({
+      data: { name: "Receipt org", slug: `db-tier-${owner.userId}` },
+    });
+    await prisma.orgMembership.create({
+      data: { userId: owner.userId, organizationId: org.id, role: "OWNER" },
+    });
+    const filed = await createSupportTicket({
+      userId: owner.userId,
+      title: "Seat billing question",
+      description: "Our invoice lists one seat too many.",
+      organizationId: org.id,
+      ownershipScope: "ORG_BILLING",
+      filedBy: "requester",
+    });
+    const row = await prisma.supportCase.findUniqueOrThrow({
+      where: { id: filed.id },
+    });
+    expect(row.ownershipScope).toBe("ORG_BILLING");
+    expect(await receiptOf(filed.id)).toBe(1);
+    expect(row.acknowledgedAt?.toISOString()).toBe(
+      row.receivedAt?.toISOString(),
+    );
+  });
+
   it("acknowledges a guided case when it is handed to a person, and never a system-filed case", async () => {
     const filer = await seedUser();
     const guided = await seedCase(filer.userId, {
