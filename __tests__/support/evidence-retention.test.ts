@@ -41,7 +41,6 @@ const db = prisma as unknown as {
     supportCaseEvent: { create: jest.Mock; updateMany: jest.Mock };
   };
 };
-const DAY = 24 * 3_600_000;
 const now = new Date("2026-10-22T00:00:00Z");
 // Case text is kept 3 years and files 1 year after the last close.
 const textCutoff = new Date("2023-10-22T00:00:00Z");
