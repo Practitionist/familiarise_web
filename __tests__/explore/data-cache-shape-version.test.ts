@@ -139,3 +139,34 @@ describe("Data Cache keys after the plan price rename", () => {
     );
   });
 });
+
+describe("Data Cache keys after the single review score", () => {
+  beforeEach(() => {
+    mockStore.clear();
+    jest.clearAllMocks();
+  });
+
+  it.each([
+    ["home experts", "home-experts", "v3", [], () => getHomeExperts()],
+    [
+      "newest programs",
+      "curated-programs-newest",
+      "v2",
+      ["class", "newest", 8],
+      () => getCuratedPrograms("class", "newest", 8),
+    ],
+    [
+      "trending programs",
+      "curated-programs",
+      "v2",
+      ["class", "trending", 8],
+      () => getCuratedPrograms("class", "trending", 8),
+    ],
+  ] as const)(
+    "%s never serves an entry written before the score fields changed",
+    async (_name, key, version, args, read) => {
+      mockStore.set(cacheKey([key, version], [...args]), OLD_SHAPE);
+      expect(await read()).not.toBe(OLD_SHAPE);
+    },
+  );
+});
