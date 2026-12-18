@@ -16,6 +16,7 @@ import {
   directSeed,
   eventSeed,
   foldChatDirtyMarks,
+  planTeamSeed,
 } from "../../../lib/stream/chat-channel/marks";
 import { markChatDirty } from "../../../lib/stream/chat-channel/dirty-mark";
 import { openChatChannel } from "../../../lib/stream/chat-channel/reconcile";
@@ -431,7 +432,7 @@ describe("a seat an organisation paid for", () => {
 });
 
 describe("a host or co-presenter leaving the organisation", () => {
-  it("dirties the organisation's event chats they host or present, with no seat of their own", async () => {
+  it("dirties the organisation's event and team chats they host or present, with no seat of their own", async () => {
     const webinar = await seedWebinar({ capacity: 20 });
     const coHost = await seedHost();
     const org = await seedOrg();
@@ -454,7 +455,10 @@ describe("a host or co-presenter leaving the organisation", () => {
       data: { status: "ACCEPTED" },
     });
     const event = eventSeed("webinar", webinar.webinarId, org.id);
-    await prisma.chatChannel.create({ data: { ...event, id: newId() } });
+    const team = planTeamSeed("webinar", webinar.planId, org.id);
+    await prisma.chatChannel.createMany({
+      data: [event, team].map((seed) => ({ ...seed, id: newId() })),
+    });
 
     for (const userId of [webinar.host.userId, coHost.userId]) {
       await prisma.$transaction((tx) =>
@@ -463,7 +467,9 @@ describe("a host or co-presenter leaving the organisation", () => {
       const fold = await foldChatDirtyMarks({
         only: { scope: "ORGANIZATION", scopeId: org.id },
       });
-      expect(fold.dirtied).toContain(event.streamChannelId);
+      expect(fold.dirtied).toEqual(
+        expect.arrayContaining([event.streamChannelId, team.streamChannelId]),
+      );
     }
   });
 });
