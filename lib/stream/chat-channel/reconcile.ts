@@ -50,6 +50,7 @@ import {
   type ChatChannelSeed,
 } from "./marks";
 import { DM_READ_ONLY_AFTER_DAYS, purgeBlockedUntil, retryAt } from "./rules";
+import { OPENABLE_EVENT_STATUSES } from "@/lib/stream/dm-eligibility-statuses";
 
 const RECONCILE_CHAT_CHANNELS_JOB = "reconcile-chat-channels";
 /** Rows reconciled per run; each costs a share of three Postgres reads and one Stream read. */
@@ -110,6 +111,54 @@ class StopRun extends Error {
 /** The run's write budget for read-only changes is spent; the row stays due. */
 class Deferred extends Error {}
 
+/** The row changed after this run read it; the run reads it again. */
+class Moved extends Error {}
+
+const ROW_LOCK_TIMEOUT_MS = 15_000;
+
+/** Two people for a direct message; one is enough for an event or a plan's team. */
+const minimumMembers = (kind: ChatChannelRecord["kind"]) =>
+  kind === "DIRECT" ? 2 : 1;
+
+/**
+ * Runs `fn` holding the row's lock at the revision this run read. Reopening a
+ * channel and the purge's final check and delete both take it, so neither runs
+ * inside the other.
+ */
+async function underRowLock<T>(
+  row: ChatChannelRecord,
+  fn: (tx: Tx) => Promise<T>,
+): Promise<T> {
+  return prisma.$transaction(
+    async (tx) => {
+      const [locked] = await tx.$queryRaw<
+        { revision: number; purgedAt: Date | null }[]
+      >`SELECT "revision", "purgedAt" FROM "ChatChannel" WHERE "id" = ${row.id} FOR UPDATE`;
+      if (
+        !locked ||
+        locked.revision !== row.revision ||
+        locked.purgedAt !== null
+      ) {
+        throw new Moved();
+      }
+      return fn(tx);
+    },
+    { timeout: ROW_LOCK_TIMEOUT_MS },
+  );
+}
+
+/** The open route's caller, admitted against the state the write itself reads. */
+interface Opener {
+  rowId: string;
+  userId: string;
+  privileged: boolean;
+  /** Set when the row was reconciled; the rest describe that last pass. */
+  reconciled: boolean;
+  admitted: boolean;
+  exists: boolean;
+  frozen: ChatFrozenReason | null;
+}
+
 interface RunContext {
   now: Date;
   result: ChatReconcileResult;
@@ -117,6 +166,7 @@ interface RunContext {
   freezeWritesLeft: number;
   braked: string[];
   pastDeadline: () => boolean;
+  open?: Opener;
 }
 
 function newContext(pastDeadline: () => boolean): RunContext {
@@ -130,9 +180,13 @@ function newContext(pastDeadline: () => boolean): RunContext {
   };
 }
 
-async function stream<T>(op: () => Promise<T>): Promise<T> {
+/** One Stream call under the breaker; a failure is reported once, through the run's reporter. */
+async function stream<T>(
+  ctx: Pick<RunContext, "failures">,
+  op: () => Promise<T>,
+): Promise<T> {
   try {
-    return await withStreamCircuitBreaker(op);
+    return await withStreamCircuitBreaker(op, undefined, ctx.failures);
   } catch (error) {
     if (isRateLimitError(error)) throw new StopRun("rate_limited");
     if (error instanceof StreamUnavailableError) {
@@ -147,10 +201,11 @@ const cidOf = (row: ChatChannelRecord) =>
 
 async function readStreamChannels(
   rows: ChatChannelRecord[],
+  ctx: RunContext,
 ): Promise<Map<string, Channel>> {
   const found = new Map<string, Channel>();
   for (const batch of chunk(rows, STREAM_QUERY_CHANNELS_LIMIT)) {
-    const channels = await stream(() =>
+    const channels = await stream(ctx, () =>
       getStreamChatClient().queryChannels(
         { cid: { $in: batch.map(cidOf) } },
         {},
@@ -169,7 +224,10 @@ async function readStreamChannels(
 }
 
 /** Every member of the channel with their channel role, paging past the members the query returned. */
-async function channelMembers(channel: Channel): Promise<Map<string, string>> {
+async function channelMembers(
+  channel: Channel,
+  ctx: RunContext,
+): Promise<Map<string, string>> {
   const members = new Map<string, string>();
   for (const [id, m] of Object.entries(channel.state?.members ?? {})) {
     members.set(id, m.channel_role ?? CHANNEL_MEMBER);
@@ -179,7 +237,7 @@ async function channelMembers(channel: Channel): Promise<Map<string, string>> {
   members.clear();
   let after: string | undefined;
   for (;;) {
-    const page = await stream(() =>
+    const page = await stream(ctx, () =>
       channel.queryMembers(
         {},
         { user_id: 1 },
@@ -239,9 +297,10 @@ async function syncableMembers(ids: string[]): Promise<Set<string>> {
 async function assignRoles(
   channel: Channel,
   changes: { user_id: string; channel_role: string }[],
+  ctx: RunContext,
 ): Promise<void> {
   for (const batch of chunk(changes, STREAM_BATCH_LIMIT)) {
-    await stream(() => channel.assignRoles(batch));
+    await stream(ctx, () => channel.assignRoles(batch));
   }
 }
 
@@ -255,11 +314,13 @@ function moderatorIds(state: DesiredChatChannelState, among: Set<string>) {
 async function createStreamChannel(
   row: ChatChannelRecord,
   state: DesiredChatChannelState,
+  opener: string | null,
   ctx: RunContext,
 ): Promise<Channel | null> {
-  const synced = await syncableMembers([...state.required.keys()]);
-  const minimum = state.channelType === "messaging" ? 2 : 1;
-  if (synced.size < minimum) return null;
+  const wanted = [...state.required.keys()];
+  if (opener && !state.required.has(opener)) wanted.push(opener);
+  const synced = await syncableMembers(wanted);
+  if (synced.size < minimumMembers(row.kind)) return null;
   const creator =
     state.createdById && synced.has(state.createdById)
       ? state.createdById
@@ -280,9 +341,9 @@ async function createStreamChannel(
         : {}),
     } as Record<string, unknown>,
   );
-  await stream(() => channel.create());
-  await stream(() => addRemainingMembers(channel, roster));
-  await assignRoles(channel, moderatorIds(state, synced));
+  await stream(ctx, () => channel.create());
+  await stream(ctx, () => addRemainingMembers(channel, roster));
+  await assignRoles(channel, moderatorIds(state, synced), ctx);
   ctx.result.channelsCreated++;
   ctx.result.membersAdded += roster.length;
   return channel;
@@ -299,8 +360,10 @@ function planMembers(
   actual: Map<string, string>,
   state: DesiredChatChannelState,
   keep: Set<string>,
+  opener: string | null,
 ): MemberPlan {
   const add = [...state.required.keys()].filter((id) => !actual.has(id));
+  if (opener && !actual.has(opener) && !add.includes(opener)) add.push(opener);
   const remove: string[] = [];
   const roles: MemberPlan["roles"] = [];
   let humans = 0;
@@ -333,15 +396,16 @@ async function applyMembers(
   const synced = await syncableMembers(plan.add);
   const add = plan.add.filter((id) => synced.has(id));
   await forEachChunk(add, async (batch) => {
-    await stream(() => channel.addMembers(batch));
+    await stream(ctx, () => channel.addMembers(batch));
   });
-  await assignRoles(channel, [
-    ...moderatorIds(state, new Set(add)),
-    ...plan.roles,
-  ]);
+  await assignRoles(
+    channel,
+    [...moderatorIds(state, new Set(add)), ...plan.roles],
+    ctx,
+  );
   await forEachChunk(plan.remove, async (batch) => {
     try {
-      await stream(() => channel.removeMembers(batch));
+      await stream(ctx, () => channel.removeMembers(batch));
     } catch (error) {
       // A person Stream no longer knows is already out.
       if (!isExpectedStreamError(error)) throw error;
@@ -368,18 +432,26 @@ async function applyFrozen(
   if (ctx.freezeWritesLeft <= 0) throw new Deferred("read-only budget spent");
   ctx.freezeWritesLeft--;
   if (frozen === "DORMANT" && row.kind === "DIRECT" && !isFrozen) {
-    // Before the freeze: a read-only channel refuses every message, this one included.
+    // Before the freeze: Stream accepts a send into a read-only channel and stores nothing.
     await sendSystemMessage(row.streamChannelId, dormancyNotice(), {
       event: "chat_frozen_dormant",
     });
   }
-  await stream(() =>
-    channel.updatePartial(
-      frozen
-        ? { set: { frozen: true, frozen_reason: frozen } }
-        : { set: { frozen: false }, unset: ["frozen_reason"] },
-    ),
-  );
+  if (frozen) {
+    await stream(ctx, () =>
+      channel.updatePartial({ set: { frozen: true, frozen_reason: frozen } }),
+    );
+  } else {
+    // Reopening is ordered with a purge by the row lock, so no message lands in a channel being deleted.
+    await underRowLock(row, () =>
+      stream(ctx, () =>
+        channel.updatePartial({
+          set: { frozen: false },
+          unset: ["frozen_reason"],
+        }),
+      ),
+    );
+  }
   if (frozen && !isFrozen) ctx.result.channelsFrozen++;
   if (!frozen && isFrozen) ctx.result.channelsUnfrozen++;
 }
@@ -392,42 +464,85 @@ interface Outcome {
   lastError?: string;
 }
 
-async function purge(
-  row: ChatChannelRecord,
-  channel: Channel | undefined,
-  ctx: RunContext,
-): Promise<Outcome> {
-  const lastMessage = channel?.data?.last_message_at;
-  const blockedUntil = purgeBlockedUntil(
-    lastMessage ? new Date(String(lastMessage)) : null,
-    ctx.now,
-  );
-  if (channel && blockedUntil) {
-    return {
-      streamCreatedAt: row.streamCreatedAt,
-      purgedAt: null,
-      dueAt: blockedUntil,
-      frozen: row.frozenReason,
-    };
-  }
-  if (channel) {
-    try {
-      await stream(() =>
-        getStreamChatClient().deleteChannels([cidOf(row)], {
-          hard_delete: true,
-        }),
-      );
-      ctx.result.channelsPurged++;
-    } catch (error) {
-      if (!isExpectedStreamError(error)) throw error;
-    }
-  }
+const lastMessageAt = (channel: Channel): Date | null => {
+  const at = channel.data?.last_message_at;
+  return at ? new Date(String(at)) : null;
+};
+
+/** The settle of a row whose channel is gone. */
+function purgedOutcome(row: ChatChannelRecord, ctx: RunContext): Outcome {
   return {
     streamCreatedAt: null,
     purgedAt: row.purgedAt ?? ctx.now,
     dueAt: null,
     frozen: null,
   };
+}
+
+/**
+ * Deletes a read-only channel past its retention date. Eligibility is read
+ * fresh from Postgres, then the channel's state is read fresh from Stream
+ * under the row lock, so a reopen or a newer message stops the delete.
+ */
+async function purgeUnderLock(
+  row: ChatChannelRecord,
+  ctx: RunContext,
+): Promise<{ purged: true } | { purged: false; blockedUntil: Date | null }> {
+  const now = new Date();
+  const fresh = (await desiredChatChannelStates([row], now)).get(row.id);
+  if (!fresh?.purgeAt || now < fresh.purgeAt) throw new Moved();
+  return underRowLock(row, async (tx) => {
+    const current = (await readStreamChannels([row], ctx)).get(cidOf(row));
+    if (current) {
+      if (current.data?.frozen !== true) throw new Moved();
+      const blockedUntil = purgeBlockedUntil(lastMessageAt(current), now);
+      if (blockedUntil) return { purged: false as const, blockedUntil };
+      try {
+        await stream(ctx, () =>
+          getStreamChatClient().deleteChannels([cidOf(row)], {
+            hard_delete: true,
+          }),
+        );
+        ctx.result.channelsPurged++;
+      } catch (error) {
+        if (!isExpectedStreamError(error)) throw error;
+      }
+    }
+    await settle(row, fresh, purgedOutcome(row, ctx), ctx, tx);
+    return { purged: true as const };
+  });
+}
+
+/** Required, or permitted where the kind lets a permitted person in: never an event, staff on a team. */
+function mayEnter(
+  kind: ChatChannelRecord["kind"],
+  state: DesiredChatChannelState,
+  userId: string,
+  privileged: boolean,
+): boolean {
+  return (
+    state.required.has(userId) ||
+    (kind !== "EVENT" && state.permitted.has(userId)) ||
+    (kind === "PLAN_TEAM" && privileged)
+  );
+}
+
+/** Which opener this write adds: admitted from the state it reads, and only to an open team chat. */
+function admitOpener(
+  row: ChatChannelRecord,
+  state: DesiredChatChannelState,
+  ctx: RunContext,
+): string | null {
+  const open = ctx.open;
+  if (open?.rowId !== row.id) return null;
+  open.frozen = state.frozen;
+  open.admitted = mayEnter(row.kind, state, open.userId, open.privileged);
+  const joins =
+    open.admitted &&
+    row.kind === "PLAN_TEAM" &&
+    !state.required.has(open.userId) &&
+    !state.frozen;
+  return joins ? open.userId : null;
 }
 
 async function reconcileLive(
@@ -437,11 +552,17 @@ async function reconcileLive(
   keep: Set<string>,
   ctx: RunContext,
 ): Promise<Outcome> {
+  const opener = admitOpener(row, state, ctx);
   let channel = found;
   if (!channel && state.exists) {
-    channel = (await createStreamChannel(row, state, ctx)) ?? undefined;
+    channel = (await createStreamChannel(row, state, opener, ctx)) ?? undefined;
   } else if (channel) {
-    const plan = planMembers(await channelMembers(channel), state, keep);
+    const plan = planMembers(
+      await channelMembers(channel, ctx),
+      state,
+      keep,
+      opener,
+    );
     // On an audit, a verdict that empties most of a channel is more likely a bad read.
     if (!row.dirtyAt && plan.remove.length * 2 > plan.humans) {
       ctx.braked.push(row.streamChannelId);
@@ -460,6 +581,10 @@ async function reconcileLive(
   }
   if (channel && state.frozen)
     await applyFrozen(row, channel, state.frozen, ctx);
+  if (ctx.open?.rowId === row.id) {
+    ctx.open.exists = Boolean(channel);
+    ctx.open.reconciled = true;
+  }
   return {
     streamCreatedAt: channel ? (row.streamCreatedAt ?? ctx.now) : null,
     purgedAt: channel ? null : row.purgedAt,
@@ -483,8 +608,9 @@ async function settle(
   state: DesiredChatChannelState,
   outcome: Outcome,
   ctx: RunContext,
+  db: Pick<Tx, "chatChannel"> = prisma,
 ): Promise<boolean> {
-  const { count } = await prisma.chatChannel.updateMany({
+  const { count } = await db.chatChannel.updateMany({
     where: { id: row.id, revision: row.revision },
     data: {
       dirtyAt: null,
@@ -536,11 +662,18 @@ async function reconcileOne(
   keep: Set<string>,
   ctx: RunContext,
 ): Promise<boolean> {
-  const outcome =
-    state.purgeAt && ctx.now >= state.purgeAt
-      ? await purge(row, channel, ctx)
-      : await reconcileLive(row, channel, state, keep, ctx);
-  return settle(row, state, outcome, ctx);
+  const due = state.purgeAt !== null && ctx.now >= state.purgeAt;
+  // Past retention the channel is read-only whatever else holds, and its roster still applies now.
+  const target: DesiredChatChannelState = due
+    ? { ...state, frozen: state.frozen ?? "DORMANT" }
+    : state;
+  const live = await reconcileLive(row, channel, target, keep, ctx);
+  if (!due || live.lastError) return settle(row, target, live, ctx);
+  if (!channel) return settle(row, target, purgedOutcome(row, ctx), ctx);
+  const purge = await purgeUnderLock(row, ctx);
+  if (purge.purged) return true;
+  // Only the delete waits for the newest message; the roster and the freeze are applied.
+  return settle(row, target, { ...live, dueAt: purge.blockedUntil }, ctx);
 }
 
 async function keptByRow(
@@ -577,7 +710,7 @@ async function reconcileRows(
 ): Promise<void> {
   if (rows.length === 0) return;
   const states = await desiredChatChannelStates(rows, ctx.now);
-  const channels = await readStreamChannels(rows);
+  const channels = await readStreamChannels(rows, ctx);
   const keep = await keptByRow(rows, channels, ctx.now);
   const moved: string[] = [];
   for (const row of rows) {
@@ -597,6 +730,10 @@ async function reconcileRows(
     } catch (error) {
       if (error instanceof StopRun) throw error;
       if (error instanceof Deferred) continue;
+      if (error instanceof Moved) {
+        moved.push(row.id);
+        continue;
+      }
       await recordFailure(row, error, ctx);
     }
   }
@@ -772,7 +909,12 @@ async function seedFor(
     return directSeed(userId, target.counterpartyUserId, target.organizationId);
   }
   if (target.kind === "event") {
-    const where = { id: target.eventId, status: { not: "DRAFT" as const } };
+    // The reconciler alone tidies a cancelled or deleted event's old channel.
+    const where = {
+      id: target.eventId,
+      status: { in: [...OPENABLE_EVENT_STATUSES] },
+      deletedAt: null,
+    };
     const found =
       target.eventType === "webinar"
         ? await prisma.webinar.findFirst({ where, select: { id: true } })
@@ -818,36 +960,12 @@ function pendingRecord(seed: ChatChannelSeed): ChatChannelRecord {
   };
 }
 
-function admits(
-  seed: ChatChannelSeed,
-  state: DesiredChatChannelState,
-  userId: string,
-  userRole: string | null | undefined,
-): "required" | "permitted" | null {
-  if (state.required.has(userId)) return "required";
-  const team = seed.kind === "PLAN_TEAM";
-  if (state.permitted.has(userId) && seed.kind !== "EVENT") return "permitted";
-  if (team && isPrivileged(userRole)) return "permitted";
-  return null;
-}
-
-async function addPermittedCaller(
-  seed: ChatChannelSeed,
-  userId: string,
-): Promise<void> {
-  const synced = await syncableMembers([userId]);
-  if (!synced.has(userId)) return;
-  await withStreamCircuitBreaker(() =>
-    getStreamChatClient()
-      .channel(channelTypeOf(seed.kind), seed.streamChannelId)
-      .addMembers([userId]),
-  );
-}
-
 /**
  * The open route's one path: refuses anyone the channel neither requires nor
- * permits, records the row, reconciles it inline, and adds a permitted caller
- * to a team chat. A read-only team chat answers 423 as before.
+ * permits, records the row, and reconciles it inline. The caller is admitted
+ * again against the state that write reads, a permitted caller joins a team
+ * chat in that same write, and success means the channel exists. A read-only
+ * team chat answers 423.
  */
 export async function openChatChannel(
   userId: string,
@@ -868,8 +986,10 @@ export async function openChatChannel(
   ) {
     return { ok: false, status: 403, code: "ORG_DEACTIVATED" };
   }
-  const admission = admits(seed, preview, userId, userRole);
-  if (!admission) return { ok: false, status: 403, code: "FORBIDDEN" };
+  // A first gate before any row is written; the write admits again from its own read.
+  if (!mayEnter(seed.kind, preview, userId, isPrivileged(userRole))) {
+    return { ok: false, status: 403, code: "FORBIDDEN" };
+  }
 
   await prisma.chatChannel.createMany({
     data: [
@@ -887,17 +1007,26 @@ export async function openChatChannel(
   });
   if (!row) return { ok: false, status: 503, code: "CHAT_UNAVAILABLE" };
   const ctx = newContext(() => false);
+  const open: Opener = {
+    rowId: row.id,
+    userId,
+    privileged: isPrivileged(userRole),
+    reconciled: false,
+    admitted: false,
+    exists: false,
+    frozen: null,
+  };
+  ctx.open = open;
   await runReconcile([row], ctx);
   ctx.failures.flush();
-  if (ctx.result.stopped || ctx.result.rowsFailed > 0) {
+  if (ctx.result.stopped || ctx.result.rowsFailed > 0 || !open.reconciled) {
     return { ok: false, status: 503, code: "CHAT_UNAVAILABLE" };
   }
-  if (seed.kind === "PLAN_TEAM" && preview.frozen) {
+  if (!open.admitted) return { ok: false, status: 403, code: "FORBIDDEN" };
+  if (seed.kind === "PLAN_TEAM" && open.frozen) {
     return { ok: false, status: 423, code: "CHANNEL_FROZEN" };
   }
-  if (admission === "permitted" && seed.kind === "PLAN_TEAM") {
-    await addPermittedCaller(seed, userId);
-  }
+  if (!open.exists) return { ok: false, status: 404, code: "NOT_FOUND" };
   return {
     ok: true,
     channelType: channelTypeOf(seed.kind),

@@ -3,7 +3,7 @@ import prisma, { type Tx } from "@/lib/prisma";
 import { CLASS_PREFIX, WEBINAR_PREFIX } from "@/lib/stream-channel-ids";
 import { getStreamChatClient, isStreamConfigured } from "@/lib/stream-client";
 import { streamLogger } from "@/lib/stream-logger";
-import { getDmChannelId } from "@/lib/stream-utils";
+import { bookingOrgId, getDmChannelId } from "@/lib/stream-utils";
 import type { StageQuestion } from "@/lib/meetings/stage-qa";
 
 export interface CanonicalMeetingChannel {
@@ -17,6 +17,8 @@ export interface CanonicalMeetingChannel {
 type AppointmentForMirroring = {
   id?: string;
   appointmentType?: string | null;
+  /** The organisation that funded a booking on a personal plan. */
+  organizationId?: string | null;
   consultation?: {
     consultationPlan?: {
       organizationId?: string | null;
@@ -33,6 +35,10 @@ type AppointmentForMirroring = {
   class?: { id?: string | null } | null;
   trial?: unknown;
 };
+
+const planScope = (
+  plan: { organizationId?: string | null } | null | undefined,
+) => (plan ? { organizationId: plan.organizationId ?? null } : null);
 
 function resolveAppointmentKind(
   appointment: AppointmentForMirroring,
@@ -76,10 +82,12 @@ export async function resolveCanonicalMeetingChannel(
     appointment.consultation?.consultationPlan?.expertProfile?.userId ??
     appointment.mentorship?.mentorshipPlan?.expertProfile?.userId ??
     null;
-  const organizationId =
-    appointment.consultation?.consultationPlan?.organizationId ??
-    appointment.mentorship?.mentorshipPlan?.organizationId ??
-    null;
+  // The ledger's own scope rule: the plan's organisation, else the one that funded the booking.
+  const organizationId = bookingOrgId({
+    consultationPlan: planScope(appointment.consultation?.consultationPlan),
+    mentorshipPlan: planScope(appointment.mentorship?.mentorshipPlan),
+    appointment: { organizationId: appointment.organizationId ?? null },
+  });
 
   if (!consultantUserId || !appointment.id) return null;
 

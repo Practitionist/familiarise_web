@@ -119,6 +119,8 @@ export function bookingOrgId(booking: {
   // and the reconciler in the first place.
   webinarPlan?: { organizationId: string | null } | null;
   classPlan?: { organizationId: string | null } | null;
+  /** A group seat's own sponsor, set when an organisation paid for that one seat. */
+  seat?: { organizationId: string | null } | null;
   appointment?: { organizationId: string | null } | null;
 }): string | null {
   return (
@@ -126,6 +128,7 @@ export function bookingOrgId(booking: {
     booking.mentorshipPlan?.organizationId ??
     booking.webinarPlan?.organizationId ??
     booking.classPlan?.organizationId ??
+    booking.seat?.organizationId ??
     booking.appointment?.organizationId ??
     null
   );

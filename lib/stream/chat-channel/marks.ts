@@ -107,7 +107,14 @@ function loadMarkedAppointment(appointmentId: string) {
       appointmentType: true,
       organizationId: true,
       deletedAt: true,
-      participants: { select: { userId: true, role: true, status: true } },
+      participants: {
+        select: {
+          userId: true,
+          role: true,
+          status: true,
+          organizationId: true,
+        },
+      },
       consultation: {
         select: {
           status: true,
@@ -197,13 +204,18 @@ async function resolveEventBooking(
       ...event.plan.collaborators.map((c) => c.expertProfile.userId),
     ].filter((id): id is string => Boolean(id)),
   );
-  const people = appt.participants
-    .map((p) => p.userId)
-    .filter((id) => !narrowTo || id === narrowTo);
+  // A seat an organisation paid for has that organisation's DM when the plan has none.
+  const dmScopeOf = (seat: { organizationId: string | null }) =>
+    bookingOrgId({ webinarPlan: event.plan, seat, appointment: appt });
+  const people = appt.participants.filter(
+    (p) => !narrowTo || p.userId === narrowTo,
+  );
   for (const presenter of presenters) {
     for (const person of people) {
-      if (person === presenter) continue;
-      dirty.push(directSeed(presenter, person, organizationId).streamChannelId);
+      if (person.userId === presenter) continue;
+      dirty.push(
+        directSeed(presenter, person.userId, dmScopeOf(person)).streamChannelId,
+      );
     }
   }
   const openable = event.status === "SCHEDULED" || event.status === "COMPLETED";
@@ -217,11 +229,11 @@ async function resolveEventBooking(
         ...paidParticipant(),
         ...(narrowTo ? { userId: narrowTo } : {}),
       },
-      select: { userId: true },
+      select: { userId: true, organizationId: true },
     });
     for (const seat of paid) {
       if (seat.userId !== host) {
-        creates.push(directSeed(host, seat.userId, organizationId));
+        creates.push(directSeed(host, seat.userId, dmScopeOf(seat)));
       }
     }
   }
@@ -319,14 +331,28 @@ async function resolveOrganization(
   const seatOf = {
     appointment: { participants: { some: { userId: narrowTo } } },
   };
+  // A seat this organisation paid for sits in another scope's event chat and DM.
+  const sponsoredSeatOf = {
+    appointment: {
+      participants: { some: { userId: narrowTo, organizationId } },
+    },
+  };
   return {
     creates: [],
     dirty: await streamIdsWhere({
-      organizationId,
       OR: [
+        {
+          organizationId,
+          OR: [
+            { kind: "EVENT", OR: [{ webinar: seatOf }, { class: seatOf }] },
+            { kind: "PLAN_TEAM" },
+          ],
+        },
         { kind: "DIRECT", ...ofUser(narrowTo) },
-        { kind: "EVENT", OR: [{ webinar: seatOf }, { class: seatOf }] },
-        { kind: "PLAN_TEAM" },
+        {
+          kind: "EVENT",
+          OR: [{ webinar: sponsoredSeatOf }, { class: sponsoredSeatOf }],
+        },
       ],
     }),
   };

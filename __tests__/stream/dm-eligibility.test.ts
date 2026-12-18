@@ -88,13 +88,19 @@ describe("DM eligibility rules", () => {
     mockWebinarFindMany.mockResolvedValueOnce([
       {
         webinarPlan: { organizationId: "org-web-1" },
-        appointment: { organizationId: null },
+        appointment: {
+          organizationId: null,
+          participants: [{ organizationId: null }],
+        },
       },
     ]);
     mockClassFindMany.mockResolvedValueOnce([
       {
         classPlan: { organizationId: null },
-        appointment: { organizationId: null },
+        appointment: {
+          organizationId: null,
+          participants: [{ organizationId: null }],
+        },
       },
     ]);
 
@@ -102,6 +108,27 @@ describe("DM eligibility rules", () => {
     expect(contexts).toEqual({
       personalAllowed: true,
       organizations: ["org-web-1"],
+    });
+  });
+
+  it("scopes a seat an organisation paid for on a personal webinar to that organisation", async () => {
+    const { pairBookingContexts } =
+      await import("../../lib/stream/dm-eligibility");
+    mockWebinarFindMany.mockResolvedValueOnce([
+      {
+        webinarPlan: { organizationId: null },
+        appointment: {
+          organizationId: null,
+          participants: [{ organizationId: "org-sponsor" }],
+        },
+      },
+    ]);
+    mockClassFindMany.mockResolvedValueOnce([]);
+
+    const contexts = await pairBookingContexts("consultant-u1", "attendee-u2");
+    expect(contexts).toEqual({
+      personalAllowed: false,
+      organizations: ["org-sponsor"],
     });
   });
 

@@ -156,6 +156,22 @@ function fetchGroupBookings(eventDirections: EventDirection[]) {
       },
     },
   });
+  // Each paid seat of the pair, with the organisation that paid for it.
+  const appointmentSelect = {
+    select: {
+      organizationId: true,
+      participants: {
+        where: {
+          role: "LEARNER" as const,
+          userId: {
+            in: [...new Set(eventDirections.map((d) => d.participantUserId))],
+          },
+          ...paidParticipant(),
+        },
+        select: { organizationId: true },
+      },
+    },
+  };
   return Promise.all([
     prisma.webinar.findMany({
       where: {
@@ -167,7 +183,7 @@ function fetchGroupBookings(eventDirections: EventDirection[]) {
       },
       select: {
         webinarPlan: { select: { organizationId: true } },
-        appointment: { select: { organizationId: true } },
+        appointment: appointmentSelect,
       },
     }),
     prisma.class.findMany({
@@ -180,7 +196,7 @@ function fetchGroupBookings(eventDirections: EventDirection[]) {
       },
       select: {
         classPlan: { select: { organizationId: true } },
-        appointment: { select: { organizationId: true } },
+        appointment: appointmentSelect,
       },
     }),
   ]);
@@ -235,20 +251,26 @@ export async function pairBookingContexts(
     recordOrg(bookingOrgId(row));
   }
   for (const w of webinars ?? []) {
-    recordOrg(
-      bookingOrgId({
-        webinarPlan: w.webinarPlan,
-        appointment: w.appointment,
-      }),
-    );
+    for (const seat of w.appointment?.participants ?? []) {
+      recordOrg(
+        bookingOrgId({
+          webinarPlan: w.webinarPlan,
+          seat,
+          appointment: w.appointment,
+        }),
+      );
+    }
   }
   for (const c of classes ?? []) {
-    recordOrg(
-      bookingOrgId({
-        classPlan: c.classPlan,
-        appointment: c.appointment,
-      }),
-    );
+    for (const seat of c.appointment?.participants ?? []) {
+      recordOrg(
+        bookingOrgId({
+          classPlan: c.classPlan,
+          seat,
+          appointment: c.appointment,
+        }),
+      );
+    }
   }
 
   return { personalAllowed, organizations: Array.from(organizations) };

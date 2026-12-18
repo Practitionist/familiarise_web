@@ -88,6 +88,8 @@ interface Draft {
   /** The owner row is gone, so the stored date still dates the purge. */
   parentGone: boolean;
   organizationId: string | null;
+  /** Candidates who are in only through a seat an organisation paid for, and that organisation. */
+  seatSponsors: Map<string, string>;
   createdById: string | null;
   custom: Record<string, unknown>;
 }
@@ -103,6 +105,7 @@ function emptyDraft(row: ChatChannelRecord): Draft {
     lastSessionEndsAt: null,
     parentGone: false,
     organizationId: row.organizationId,
+    seatSponsors: new Map(),
     createdById: null,
     custom: {},
   };
@@ -232,7 +235,10 @@ function loadEventBookings(experts: string[], people: string[]) {
       organizationId: true,
       createdAt: true,
       occurrences: lastLiveSession,
-      participants: { where: paidSeat, select: { userId: true } },
+      participants: {
+        where: paidSeat,
+        select: { userId: true, organizationId: true },
+      },
     },
   };
   return Promise.all([
@@ -256,6 +262,8 @@ interface PairLink {
   learnerUserId?: string;
   presenterProfileIds?: string[];
   organizationId: string | null;
+  /** The organisation that paid for the learner's seat; the link holds only while they stay in it. */
+  sponsorOrganizationId?: string | null;
   lastSessionEndsAt: Date | null;
 }
 
@@ -307,7 +315,8 @@ function eventLinks([webinars, classes]: EventBookings): PairLink[] {
         expertProfileId: plan.expertProfileId,
         presenterProfileIds: plan.collaborators.map((c) => c.expertProfileId),
         learnerUserId: seat.userId,
-        organizationId: bookingOrgId({ webinarPlan: plan, appointment }),
+        organizationId: bookingOrgId({ webinarPlan: plan, seat, appointment }),
+        sponsorOrganizationId: seat.organizationId,
         lastSessionEndsAt:
           appointment.occurrences[0]?.endsAt ?? appointment.createdAt,
       });
@@ -346,6 +355,37 @@ function pairLinks(
   );
 }
 
+/** Who has left which organisation, among these people and organisations. */
+async function departures(
+  orgIds: string[],
+  userIds: string[],
+): Promise<Set<string>> {
+  if (orgIds.length === 0 || userIds.length === 0) return new Set();
+  const left = await prisma.orgMembership.findMany({
+    where: {
+      organizationId: { in: orgIds },
+      userId: { in: userIds },
+      status: { in: [...LEFT_ORG_STATUSES] },
+    },
+    select: { organizationId: true, userId: true },
+  });
+  return new Set(left.map((m) => `${m.organizationId}:${m.userId}`));
+}
+
+/** Drops the links whose seat an organisation paid for once the learner has left it. */
+async function withoutDepartedSponsors(links: PairLink[]): Promise<PairLink[]> {
+  const sponsored = links.filter((l) => l.sponsorOrganizationId);
+  const left = await departures(
+    [...new Set(sponsored.flatMap((l) => l.sponsorOrganizationId ?? []))],
+    [...new Set(sponsored.flatMap((l) => l.learnerUserId ?? []))],
+  );
+  return links.filter(
+    (l) =>
+      !l.sponsorOrganizationId ||
+      !left.has(`${l.sponsorOrganizationId}:${l.learnerUserId}`),
+  );
+}
+
 async function draftDirect(
   rows: ChatChannelRecord[],
   drafts: Map<string, Draft>,
@@ -372,7 +412,9 @@ async function draftDirect(
       ? []
       : [
           ...directLinks(await loadDirectBookings(experts, learners)),
-          ...eventLinks(await loadEventBookings(experts, ids)),
+          ...(await withoutDepartedSponsors(
+            eventLinks(await loadEventBookings(experts, ids)),
+          )),
         ];
   for (const row of rows) {
     const draft = emptyDraft(row);
@@ -424,7 +466,7 @@ const eventAppointmentSelect = () => ({
     _count: { select: { occurrences: { where: { deletedAt: null } } } },
     participants: {
       where: { role: "LEARNER" as const, ...paidParticipant() },
-      select: { userId: true },
+      select: { userId: true, organizationId: true },
     },
   },
 });
@@ -508,9 +550,14 @@ function fillEventDraft(
   const seatsCount =
     appointment && !appointment.deletedAt && appointment._count.occurrences > 0;
   for (const seat of seatsCount ? appointment.participants : []) {
+    if (draft.candidates.has(seat.userId)) continue;
     draft.candidates.set(seat.userId, "member");
+    if (seat.organizationId) {
+      draft.seatSponsors.set(seat.userId, seat.organizationId);
+    }
   }
   for (const c of plan.collaborators) {
+    draft.seatSponsors.delete(c.expertProfile.userId);
     draft.candidates.set(
       c.expertProfile.userId,
       MODERATOR_COLLABORATOR_ROLES.has(c.role) ? "moderator" : "member",
@@ -681,7 +728,8 @@ async function applyPeopleAndOrgs(drafts: Draft[]): Promise<void> {
     ...new Set(drafts.flatMap((d) => [...d.candidates.keys(), ...d.permitted])),
   ];
   const orgIds = [...new Set(drafts.flatMap((d) => d.organizationId ?? []))];
-  const [erased, orgs, departures] = await Promise.all([
+  const sponsorIds = drafts.flatMap((d) => [...d.seatSponsors.values()]);
+  const [erased, orgs, left] = await Promise.all([
     people.length === 0
       ? []
       : prisma.user.findMany({
@@ -694,22 +742,10 @@ async function applyPeopleAndOrgs(drafts: Draft[]): Promise<void> {
           where: { id: { in: orgIds } },
           select: { id: true, status: true, deletedAt: true },
         }),
-    orgIds.length === 0 || people.length === 0
-      ? []
-      : prisma.orgMembership.findMany({
-          where: {
-            organizationId: { in: orgIds },
-            userId: { in: people },
-            status: { in: [...LEFT_ORG_STATUSES] },
-          },
-          select: { organizationId: true, userId: true },
-        }),
+    departures([...new Set([...orgIds, ...sponsorIds])], people),
   ]);
   const erasedIds = new Set(erased.map((u) => u.id));
   const liveOrgs = new Map(orgs.map((o) => [o.id, o]));
-  const left = new Set(
-    departures.map((m) => `${m.organizationId}:${m.userId}`),
-  );
   for (const draft of drafts) {
     const org = draft.organizationId
       ? liveOrgs.get(draft.organizationId)
@@ -721,7 +757,9 @@ async function applyPeopleAndOrgs(drafts: Draft[]): Promise<void> {
       draft.orgDeactivated = true;
     }
     const outOfScope = (id: string) =>
-      erasedIds.has(id) || left.has(`${draft.organizationId}:${id}`);
+      erasedIds.has(id) ||
+      left.has(`${draft.organizationId}:${id}`) ||
+      left.has(`${draft.seatSponsors.get(id)}:${id}`);
     for (const id of [...draft.candidates.keys()]) {
       if (erasedIds.has(id)) draft.memberErased = true;
       if (outOfScope(id)) draft.candidates.delete(id);
@@ -753,7 +791,7 @@ function finish(
     required.clear();
   }
   const purged = purgeAt !== null && now >= purgeAt;
-  const minimum = channelTypeOf(row.kind) === "messaging" ? 2 : 1;
+  const minimum = row.kind === "DIRECT" ? 2 : 1;
   return {
     required,
     permitted,
