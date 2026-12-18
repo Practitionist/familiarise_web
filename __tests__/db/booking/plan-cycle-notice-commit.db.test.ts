@@ -32,6 +32,7 @@ jest.mock("../../../lib/booking/session-outcome-sweep", () => ({
   alertStaleNeedsHuman: jest.fn(async () => undefined),
 }));
 import prisma from "../../../lib/prisma";
+import { deriveTransactionId } from "../../../lib/novu/outbox";
 import { autoCompleteAppointments } from "../../../scripts/appointments/auto-complete-appointments";
 import {
   gate,
@@ -42,7 +43,7 @@ import {
   seedOneToOne,
   untilLockWaiter,
 } from "./harness";
-import { occurrenceWritePause } from "./harness-edges";
+import { occurrenceWritePauses } from "./harness-edges";
 import {
   bellRows,
   EMAIL_FAULTS,
@@ -62,8 +63,8 @@ const sweepModule = jest.requireActual<
 const DAY_MS = 24 * HOUR_MS;
 
 afterEach(() => {
-  occurrenceWritePause.to = null;
-  occurrenceWritePause.pause = null;
+  occurrenceWritePauses.before = { to: null, pause: null };
+  occurrenceWritePauses.after = { to: null, pause: null };
 });
 
 /**
@@ -190,7 +191,16 @@ it("a verdict that closes the cycle commits the week's date, the learner's bell 
       },
       select: { transactionId: true },
     }),
-  ).toEqual([{ transactionId: `sub:${plan.mentorshipId}:cycle:2` }]);
+  ).toEqual([
+    {
+      transactionId: deriveTransactionId(
+        "subscription-renewed",
+        plan.buyer.userId,
+        {},
+        `sub:${plan.mentorshipId}:cycle:2`,
+      ),
+    },
+  ]);
   expect(await verdictAndWeek(plan)()).toBe("COMPLETED dated");
 });
 
@@ -313,7 +323,7 @@ it("the verdict's transaction sends a pinned number of statements: closing a cyc
     consultation: await largestTransactionOf(sweep(consultation)),
   };
   process.stderr.write(`verdict statements: ${JSON.stringify(counts)}\n`);
-  expect(counts).toEqual({ closing: 0, open: 0, consultation: 0 });
+  expect(counts).toEqual({ closing: 23, open: 14, consultation: 8 });
 });
 
 /** A ladder that returns nothing at any notice, so the plan's cancel owes no refund and stamps its weeks itself. */
@@ -333,23 +343,38 @@ async function noRefundPolicy(appointmentId: string) {
   });
 }
 
+const pastLockWaitMs = 1_500;
+const waited = () =>
+  new Promise((resolve) => setTimeout(resolve, pastLockWaitMs));
+
 it.each([1, 2, 3])(
-  "round %i: a learner's cancel started while the closing verdict is mid-write takes its turn after it, with no deadlock",
+  "round %i: a learner's cancel racing the closing verdict waits for it on the appointment lock: no deadlock, the verdict lands first and the cancel after it",
   async () => {
     const plan = await seedClosingPlan();
     await noRefundPolicy(plan.appointmentId);
-    const parked = gate();
-    occurrenceWritePause.to = "COMPLETED";
-    occurrenceWritePause.pause = parked.park;
+    const verdictParked = gate();
+    const cancelParked = gate();
+    occurrenceWritePauses.after = {
+      to: "COMPLETED",
+      pause: verdictParked.park,
+    };
+    occurrenceWritePauses.before = {
+      to: "CANCELLED",
+      pause: cancelParked.park,
+    };
 
+    // The verdict holds its session row; the cancel then stamps the plan's weeks and parks before
+    // its session write, unless it is waiting for the appointment lock the verdict holds.
     const verdict = sweep(plan.occurrenceId)();
-    await parked.arrived;
+    await verdictParked.arrived;
     const cancelled = learnerCancels(plan.buyer, plan.appointmentId);
-    // The cancel queues behind the verdict's session row, or waits for the appointment lock the verdict holds.
-    await untilLockWaiter(1_500).catch(() => undefined);
-    parked.open();
+    await Promise.race([cancelParked.arrived, waited()]);
+    // Without the lock the verdict would now wait on the weeks the cancel stamped, and the cancel on
+    // the verdict's session row: a cycle in which the verdict, waiting first, is the victim.
+    verdictParked.open();
+    await untilLockWaiter(pastLockWaitMs).catch(() => undefined);
+    cancelParked.open();
     const [decision, response] = await Promise.all([verdict, cancelled]);
-
     const { status: mentorship } = await prisma.mentorship.findUniqueOrThrow({
       where: { id: plan.mentorshipId },
       select: { status: true },

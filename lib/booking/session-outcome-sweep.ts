@@ -597,21 +597,20 @@ export async function decideSlotOutcome(
     );
   // A void is a miss the booking's doors price or wait on, and a plan's verdict settles the tranches its
   // doors stamp, so either takes turns with them.
-  const locked =
-    to === OccurrenceCompletionStatus.VOIDED ||
-    slot.appointment.mentorshipId !== null;
+  const plan = slot.appointment.mentorshipId !== null;
   let written: { moved: boolean } | null;
   try {
-    written = locked
-      ? await underAppointmentLock(
-          slot.appointmentId,
-          ctx.settleDeadlineAt,
-          write,
-        )
-      : { moved: await write() };
+    written =
+      plan || to === OccurrenceCompletionStatus.VOIDED
+        ? await underAppointmentLock(
+            slot.appointmentId,
+            ctx.settleDeadlineAt,
+            write,
+          )
+        : { moved: await write() };
   } catch (error) {
-    // A required email that did not render rolled the verdict back with it.
-    if (!(error instanceof RequiredEmailRenderError)) throw error;
+    // The plan's cycle email that did not render rolled the verdict back with it.
+    if (!plan || !(error instanceof RequiredEmailRenderError)) throw error;
     return noticesUnprepared(slot, ctx, room, error);
   }
   if (!written) return { kind: "deferred", reason: "appointment-busy" };
