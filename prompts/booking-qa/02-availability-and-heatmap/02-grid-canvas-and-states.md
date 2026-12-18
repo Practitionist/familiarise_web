@@ -42,7 +42,7 @@ Reading the grid with the DevTools MCP:
 
 **Expect:**
 
-- Day columns separated by vertical lines; a solid line on each hour, a lighter dashed line at each half hour; no gaps or rounded corners between cells; every half-hour row the same height, between 24 and 40 px, with the drawn rows filling the frame when they fit (read `--grid-row` on the scroll frame and compare rows × height + 64 px header + 28 px per Earlier/Later/break control with the frame's height; at 24 px the grid scrolls instead); 11 px cell and row-label text; row labels print hours only.
+- Day columns separated by vertical lines; a solid line on each hour, a lighter dashed line at each half hour; no gaps or rounded corners between cells; every half-hour row the same height: read `--grid-row` on the scroll frame and expect floor((frame height − 64 px header − 28 px per Earlier/Later/break control) ÷ drawn rows), kept between 24 and 40 px (`fittedRowPx`). At 40 px the rows may leave room under them; the grid scrolls vertically only when rows × height + header + controls is taller than the frame, which can only happen at 24 px; 11 px cell and row-label text; row labels print hours only.
 - The 13:00–17:00 gap on Mon D is drawn as hatched closed cells (a faint 135° hatch, named "Closed"), distinct from Past (borderless, the lightest fill) and from the 45° amber hatch of Partly taken.
 - Today's date in a filled pill in the sticky header; a now-line inside today's column only.
 - A run of free cells reads as one outlined region (shared borders dropped).

@@ -594,8 +594,11 @@ owns it. Rules an agent must keep:
   facts about the plan live in `SchedulingContextBar`, never in stacked
   banners, with the booking's dates as the one emphasised chip.
 - The allocate grid keeps its unsaved picks for the tab
-  (`lib/scheduling/pick-draft.ts`) and re-checks them with `describeAtom` when
-  it restores them; never restore a pick without that check.
+  (`lib/scheduling/pick-draft.ts`). A restored pick inside the loaded weeks is
+  checked with `describeAtom` before it is picked again; one in a week not
+  loaded yet is restored as it was and checked when that week loads. Never
+  skip the check for a loaded pick, and never drop a pick only because its
+  week is not loaded.
 
 ## 8. Per-day rows in the display zone
 
@@ -650,11 +653,9 @@ auto-mode allocation of a consultation or subscription, with `topUp` (and
 
 ## Deprecated & Superseded Approaches
 
-- **The Open hours | Full day toggle, fixed 24 px rows and the legend in the
-  tray.** `openHoursWindow` cropped one window on the viewer's clock, which was
-  the whole day when open hours wrapped the viewer's midnight, and
-  `GRID_ROW_PX` left a tall frame half empty. See the one hidden stretch and
-  the fitted rows in §7 and `docs/calendar/allocate-heatmap-ux.md`.
+- **The Open hours | Full day toggle (`openHoursWindow`), fixed 24 px rows
+  (`GRID_ROW_PX`) and the legend in the tray.** Retired; the current rules are
+  in §7 and the record is in `docs/calendar/allocate-heatmap-ux.md`.
 - **The locked palette with stripe angles.** An earlier grid told "outside
   period" and "past" apart only by a 45° versus 135° stripe and gave
   "rescheduling" the "partly booked" amber with a dashed border. The token table
