@@ -17,9 +17,9 @@ import {
   type ReviewEngagementFacts,
 } from "@/lib/reviews-engagement";
 import { MIN_DISTINCT_REVIEWERS } from "@/lib/reviews-display";
+import { Prisma } from "@prisma/client";
 import type {
   AppointmentsType,
-  Prisma,
   RatingCause,
   ReviewTrack,
   OccurrenceCompletionStatus,
@@ -277,11 +277,11 @@ export function planReviewsWhere(
   };
 }
 
-/** The score of each plan, from its live counted reviews among `rows`. */
+/** Each plan with its score, from its live counted reviews among `rows`. */
 function planScores(
   plans: ReviewPlan[],
   rows: ScorableReview[],
-): Map<string, PublishedScore> {
+): { plan: ReviewPlan; score: PublishedScore }[] {
   const counted = new Map<string, ScorableReview[]>(
     plans.map((p) => [planKey(p), []]),
   );
@@ -289,12 +289,34 @@ function planScores(
     const plan = reviewPlan(row);
     if (plan && countedLive(row)) counted.get(planKey(plan))?.push(row);
   }
-  return new Map(
-    [...counted].map(([key, reviews]) => [
-      key,
-      scoreVotes(reviewerVotes(reviews)),
-    ]),
-  );
+  return plans.map((plan) => ({
+    plan,
+    score: scoreVotes(reviewerVotes(counted.get(planKey(plan)) ?? [])),
+  }));
+}
+
+const PLAN_TABLE: Record<ReviewPlan["kind"], Prisma.Sql> = {
+  webinar: Prisma.sql`"WebinarPlan"`,
+  class: Prisma.sql`"ClassPlan"`,
+};
+
+/** Writes every given plan's score of one kind in one statement; a NULL rating is written as NULL. */
+async function writePlanScores(
+  tx: ScoringTx,
+  kind: ReviewPlan["kind"],
+  scored: { plan: ReviewPlan; score: PublishedScore }[],
+): Promise<void> {
+  const ofKind = scored.filter((s) => s.plan.kind === kind);
+  if (ofKind.length === 0) return;
+  const ids = ofKind.map((s) => s.plan.id);
+  const ratings = ofKind.map((s) => s.score.published);
+  const counts = ofKind.map((s) => s.score.count);
+  await tx.$executeRaw(Prisma.sql`
+    UPDATE ${PLAN_TABLE[kind]} p
+    SET "publishedRating" = v.rating, "ratedReviewerCount" = v.n
+    FROM unnest(${ids}::uuid[], ${ratings}::float8[], ${counts}::int4[]) AS v(id, rating, n)
+    WHERE p.id = v.id
+  `);
 }
 
 /** Is a score published now, and lost once this review leaves `counted`? */
@@ -316,14 +338,13 @@ export function exclusionUnpublishesScore(
 export type ScoringTx = {
   expertReview: Pick<Tx["expertReview"], "findMany">;
   expertProfile: Pick<Tx["expertProfile"], "update">;
-  webinarPlan: Pick<Tx["webinarPlan"], "update">;
-  classPlan: Pick<Tx["classPlan"], "update">;
+  $executeRaw: Tx["$executeRaw"];
 };
 
 /**
  * Recompute the expert's score and the score of every webinar or class plan
  * any of their reviews (removed ones included) belongs to: 1 or 2 joined
- * reads, 1 profile write and 1 write per such plan.
+ * reads, 1 profile write and at most 1 write per plan kind, however many plans.
  *
  * Call it inside a Serializable transaction with retry: it reads rows a
  * concurrent review also changes, and a weaker level loses one of the two.
@@ -355,7 +376,7 @@ export async function recomputeConsultantRating(
         select: scorableReviewSelect,
       })
     : [];
-  const scores = planScores(plans, planRows);
+  const scored = planScores(plans, planRows);
 
   await tx.expertProfile.update({
     where: { id: consultantProfileId },
@@ -365,16 +386,8 @@ export async function recomputeConsultantRating(
       ratingAggregatedAt: now,
     },
   });
-  for (const plan of plans) {
-    const score = scores.get(planKey(plan))!;
-    const data = {
-      publishedRating: score.published,
-      ratedReviewerCount: score.count,
-    };
-    if (plan.kind === "webinar")
-      await tx.webinarPlan.update({ where: { id: plan.id }, data });
-    else await tx.classPlan.update({ where: { id: plan.id }, data });
-  }
+  await writePlanScores(tx, "webinar", scored);
+  await writePlanScores(tx, "class", scored);
 }
 
 /** One session a consultee is entitled to review. */

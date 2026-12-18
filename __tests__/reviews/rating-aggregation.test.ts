@@ -34,7 +34,26 @@ import { reviewers, scorable } from "../fixtures/scorable-review";
 const NOW = new Date("2026-12-28T00:00:00Z");
 const WEBINAR = { kind: "webinar" as const, id: "webinar-plan-1" };
 
-/** Runs the recompute over one expert's rows; read B answers the live rows of the touched plans. */
+type PlanWrite = [
+  id: string,
+  score: { publishedRating: number | null; ratedReviewerCount: number },
+];
+
+/** The plan scores one raw `UPDATE … FROM unnest(ids, ratings, counts)` statement writes. */
+function rawPlanWrites(sql: { sql: string; values: unknown[] }) {
+  const [ids, ratings, counts] = sql.values as [
+    string[],
+    (number | null)[],
+    number[],
+  ];
+  const rows: PlanWrite[] = ids.map((id, i) => [
+    id,
+    { publishedRating: ratings[i], ratedReviewerCount: counts[i] },
+  ]);
+  return { kind: sql.sql.includes('"ClassPlan"') ? "class" : "webinar", rows };
+}
+
+/** Runs the recompute over one expert's rows on a transaction that counts every statement; read B answers the live rows of the touched plans. */
 async function recompute(rows: ScorableReview[]) {
   const findMany = jest.fn(async (args: { where: object }) =>
     "expertProfileId" in args.where
@@ -44,21 +63,32 @@ async function recompute(rows: ScorableReview[]) {
   const profile = jest.fn().mockResolvedValue({});
   const webinarPlan = jest.fn().mockResolvedValue({});
   const classPlan = jest.fn().mockResolvedValue({});
+  const executeRaw = jest.fn().mockResolvedValue(0);
   await recomputeConsultantRating(
     {
       expertReview: { findMany },
       expertProfile: { update: profile },
       webinarPlan: { update: webinarPlan },
       classPlan: { update: classPlan },
+      $executeRaw: executeRaw,
     } as never,
     "expert-1",
     NOW,
   );
+  const raw = executeRaw.mock.calls.map((c) => rawPlanWrites(c[0]));
+  const planWrites = (kind: "webinar" | "class", updates: jest.Mock) => [
+    ...updates.mock.calls.map((c): PlanWrite => [c[0].where.id, c[0].data]),
+    ...raw.filter((w) => w.kind === kind).flatMap((w) => w.rows),
+  ];
   return {
     reads: findMany.mock.calls.length,
+    planStatements:
+      webinarPlan.mock.calls.length +
+      classPlan.mock.calls.length +
+      executeRaw.mock.calls.length,
     person: profile.mock.calls[0][0].data,
-    webinar: webinarPlan.mock.calls.map((c) => [c[0].where.id, c[0].data]),
-    class: classPlan.mock.calls.map((c) => [c[0].where.id, c[0].data]),
+    webinar: planWrites("webinar", webinarPlan),
+    class: planWrites("class", classPlan),
   };
 }
 
@@ -177,5 +207,25 @@ describe("the plan score", () => {
     expect(
       (await recompute(reviewers("attendee", 1, 4, { plan: WEBINAR }))).reads,
     ).toBe(2);
+  });
+});
+
+describe("the statement count", () => {
+  it("writes the scores of six reviewed plans in at most one statement per plan kind", async () => {
+    const plans = [1, 2, 3].flatMap((i) => [
+      { kind: "webinar" as const, id: `webinar-plan-${i}` },
+      { kind: "class" as const, id: `class-plan-${i}` },
+    ]);
+    const out = await recompute(
+      plans.flatMap((plan) => reviewers(plan.id, 5, 4, { plan })),
+    );
+    expect(out.planStatements).toBeLessThanOrEqual(2);
+    expect(out.webinar).toHaveLength(3);
+    expect(out.class).toEqual(
+      [1, 2, 3].map((i) => [
+        `class-plan-${i}`,
+        { publishedRating: 4, ratedReviewerCount: 5 },
+      ]),
+    );
   });
 });

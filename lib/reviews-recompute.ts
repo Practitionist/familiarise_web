@@ -31,7 +31,6 @@ async function previewConsultantRating(
   let captured: StoredScore | null = null;
   // Typed as ScoringTx so a delegate the scorer starts using is a compile error
   // here; only the swallowed writes are cast.
-  const swallow = (async () => ({})) as unknown;
   const capturingTx: ScoringTx = {
     expertReview: prisma.expertReview,
     expertProfile: {
@@ -40,8 +39,7 @@ async function previewConsultantRating(
         return {};
       }) as unknown as ScoringTx["expertProfile"]["update"],
     },
-    webinarPlan: { update: swallow as ScoringTx["webinarPlan"]["update"] },
-    classPlan: { update: swallow as ScoringTx["classPlan"]["update"] },
+    $executeRaw: (async () => 0) as unknown as ScoringTx["$executeRaw"],
   };
   await recomputeConsultantRating(capturingTx, consultantProfileId, now);
   if (!captured) throw new Error("preview captured no write");
