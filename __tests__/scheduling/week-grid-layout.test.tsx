@@ -823,6 +823,9 @@ describe("UnifiedCalendar ways forward", () => {
       ];
       renderGrid(PLAN_WEEK);
       expect(
+        within(tray()).queryByRole("button", { name: /^Save \d+ now$/ }),
+      ).toBeNull();
+      expect(
         within(tray()).getByRole("button", { name: "Save picked times" }),
       ).toBeDisabled();
     });
@@ -1348,18 +1351,46 @@ describe("UnifiedCalendar saved picks", () => {
     expect(window.sessionStorage).toHaveLength(0);
   });
 
-  it("tells the host while there are unsaved picks, and not during a save", () => {
+  describe("what the host is told", () => {
     const onUnsavedPicksChange = jest.fn();
-    renderGrid({ onUnsavedPicksChange });
-    expect(onUnsavedPicksChange).toHaveBeenLastCalledWith(false);
+    const told = () =>
+      onUnsavedPicksChange.mock.calls[
+        onUnsavedPicksChange.mock.calls.length - 1
+      ];
+    beforeEach(() => onUnsavedPicksChange.mockClear());
 
-    allocation.selectedSlots = atoms(at(12, 10), at(12, 10, 30));
-    renderGrid({ onUnsavedPicksChange });
-    expect(onUnsavedPicksChange).toHaveBeenLastCalledWith(true);
+    it("follows the picks on one mounted grid: unsaved once picked, not during a save, unsaved again if it fails", () => {
+      const view = renderGrid({ onUnsavedPicksChange });
+      expect(told()[0]).toBe(false);
 
-    allocation.isAllocating = true;
-    renderGrid({ onUnsavedPicksChange });
-    expect(onUnsavedPicksChange).toHaveBeenLastCalledWith(false);
+      allocation = {
+        ...allocation,
+        selectedSlots: atoms(at(12, 10), at(12, 10, 30)),
+      };
+      view.rerender(gridElement({ onUnsavedPicksChange }));
+      expect(told()).toEqual([true, true]);
+
+      allocation = { ...allocation, isAllocating: true };
+      view.rerender(gridElement({ onUnsavedPicksChange }));
+      expect(told()[0]).toBe(false);
+
+      // The save failed: the picks are still there, and still unsaved.
+      allocation = { ...allocation, isAllocating: false };
+      view.rerender(gridElement({ onUnsavedPicksChange }));
+      expect(told()).toEqual([true, true]);
+    });
+
+    it("says the picks are not kept when the browser refuses to store them", () => {
+      const refuse = jest
+        .spyOn(Storage.prototype, "setItem")
+        .mockImplementation(() => {
+          throw new Error("quota");
+        });
+      allocation.selectedSlots = atoms(at(12, 10), at(12, 10, 30));
+      renderGrid({ onUnsavedPicksChange });
+      expect(told()).toEqual([true, false]);
+      refuse.mockRestore();
+    });
   });
 });
 

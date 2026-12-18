@@ -60,13 +60,17 @@ export function readPickDraft(key: string): PickDraft | null {
   }
 }
 
-/** Stores the draft, or removes it once nothing is picked. */
-export function writePickDraft(key: string, draft: PickDraft): void {
+/**
+ * Stores the draft, or removes it once nothing is picked. False when storage
+ * refused: the picks then live only in memory for this visit.
+ */
+export function writePickDraft(key: string, draft: PickDraft): boolean {
   try {
     if (draft.starts.length === 0) window.sessionStorage.removeItem(key);
     else window.sessionStorage.setItem(key, serializePickDraft(draft));
+    return true;
   } catch {
-    // The picks stay in memory for this visit.
+    return false;
   }
 }
 

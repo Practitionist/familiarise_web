@@ -527,8 +527,11 @@ export interface UnifiedCalendarProps {
    * by the expert or staff: the server waives every host's published hours.
    */
   outsideHoursAllowed?: boolean;
-  /** True while the allocate grid holds picks that are not saved; the host guards leaving. */
-  onUnsavedPicksChange?: (unsaved: boolean) => void;
+  /**
+   * Whether the allocate grid holds picks that are not saved, so the host
+   * guards leaving, and whether those picks are stored for the browser tab.
+   */
+  onUnsavedPicksChange?: (unsaved: boolean, kept: boolean) => void;
 }
 
 /**
@@ -1162,20 +1165,23 @@ export function UnifiedCalendar({
     toast,
   ]);
   // Every change after that is stored; an empty selection removes the draft.
+  // Storage may refuse, and then the picks would not survive leaving.
+  const [draftKept, setDraftKept] = useState(false);
   useEffect(() => {
     if (!draftRestored || draftKey === null) return;
-    writePickDraft(draftKey, {
+    const stored = writePickDraft(draftKey, {
       starts: selectedSlots.map((slot) => slot.startTime.getTime()),
       outsideHours: placingOutside,
     });
+    setDraftKept(stored && selectedSlots.length > 0);
   }, [draftRestored, draftKey, selectedSlots, placingOutside]);
 
   const hasUnsavedPicks =
     mode === "allocate" && selectedSlots.length > 0 && !isAllocating;
   const onUnsavedPicksChangeRef = useLatest(onUnsavedPicksChange);
   useEffect(() => {
-    onUnsavedPicksChangeRef.current?.(hasUnsavedPicks);
-  }, [hasUnsavedPicks, onUnsavedPicksChangeRef]);
+    onUnsavedPicksChangeRef.current?.(hasUnsavedPicks, draftKept);
+  }, [hasUnsavedPicks, draftKept, onUnsavedPicksChangeRef]);
 
   // Report the selection when it changes, not when the parent re-renders.
   const onSlotsSelectedRef = useLatest(onSlotsSelected);

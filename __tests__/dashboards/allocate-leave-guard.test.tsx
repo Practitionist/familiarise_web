@@ -18,17 +18,20 @@ jest.mock("@/lib/time/use-viewer-zone", () => ({
 // The grid, reduced to what it tells its host: unsaved picks, then a save.
 jest.mock("@/components/scheduling/SafeUnifiedCalendar", () => ({
   SafeUnifiedCalendar: (props: {
-    onUnsavedPicksChange?: (unsaved: boolean) => void;
+    onUnsavedPicksChange?: (unsaved: boolean, kept: boolean) => void;
     onAllocationComplete?: (result: { success: boolean }) => void;
   }) => (
     <>
-      <button type="button" onClick={() => props.onUnsavedPicksChange?.(true)}>
+      <button
+        type="button"
+        onClick={() => props.onUnsavedPicksChange?.(true, true)}
+      >
         Pick a time
       </button>
       <button
         type="button"
         onClick={() => {
-          props.onUnsavedPicksChange?.(false);
+          props.onUnsavedPicksChange?.(false, false);
           props.onAllocationComplete?.({ success: true });
         }}
       >

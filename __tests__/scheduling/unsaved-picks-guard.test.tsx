@@ -14,10 +14,10 @@ import { UnsavedPicksGuard } from "@/components/scheduling/UnsavedPicksGuard";
 
 beforeEach(() => push.mockClear());
 
-function renderGuard(active: boolean) {
+function renderGuard(active: boolean, picksKept = true) {
   return render(
     <>
-      <UnsavedPicksGuard active={active} />
+      <UnsavedPicksGuard active={active} picksKept={picksKept} />
       <a href="/in-app/requests">Requests</a>
       <a href="/in-app/availability" target="_blank">
         Edit my hours
@@ -68,7 +68,7 @@ describe("UnsavedPicksGuard", () => {
 
   it("stops asking once the picks are saved or cleared", () => {
     const view = renderGuard(true);
-    view.rerender(<UnsavedPicksGuard active={false} />);
+    view.rerender(<UnsavedPicksGuard active={false} picksKept />);
     expect(unloadIsBlocked()).toBe(false);
   });
 
@@ -80,6 +80,23 @@ describe("UnsavedPicksGuard", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Leave" }));
     expect(push).toHaveBeenCalledWith("/in-app/requests");
+  });
+
+  it("says the picks are kept for the tab only when they were stored", () => {
+    renderGuard(true);
+    follows("Requests");
+    expect(dialog()?.textContent).toContain(
+      "They are kept in this browser tab, and checked again when you come back.",
+    );
+  });
+
+  it("warns that leaving loses the picks when the browser could not keep them", () => {
+    renderGuard(true, false);
+    follows("Requests");
+    expect(dialog()?.textContent).toContain(
+      "this browser could not keep them. If you leave, they are lost.",
+    );
+    expect(dialog()?.textContent).not.toContain("kept in this browser tab");
   });
 
   it("stays on the page when the expert chooses to", () => {

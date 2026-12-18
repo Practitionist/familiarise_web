@@ -68,15 +68,18 @@ describe("the draft in sessionStorage", () => {
     expect(readPickDraft(KEY)).toBeNull();
   });
 
-  it("never throws when storage refuses", () => {
+  it("says whether the draft was stored, and never throws when storage refuses", () => {
+    expect(writePickDraft(KEY, { starts: [at(0)], outsideHours: false })).toBe(
+      true,
+    );
     const refuse = jest
       .spyOn(Storage.prototype, "setItem")
       .mockImplementation(() => {
         throw new Error("quota");
       });
-    expect(() =>
-      writePickDraft(KEY, { starts: [at(0)], outsideHours: false }),
-    ).not.toThrow();
+    expect(writePickDraft(KEY, { starts: [at(0)], outsideHours: false })).toBe(
+      false,
+    );
     refuse.mockRestore();
   });
 });

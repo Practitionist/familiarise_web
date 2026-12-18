@@ -248,6 +248,14 @@ export function TimePicker({
   const [days, setDays] = React.useState<string>(NO_PREFERENCE);
   const [blocked, setBlocked] = React.useState(false);
   const [unsavedPicks, setUnsavedPicks] = React.useState(false);
+  const [picksKept, setPicksKept] = React.useState(false);
+  const handleUnsavedPicks = React.useCallback(
+    (unsaved: boolean, kept: boolean) => {
+      setUnsavedPicks(unsaved);
+      setPicksKept(kept);
+    },
+    [],
+  );
 
   const isSelectMode = policy.calendarMode === "select";
   const wide = useWideViewport();
@@ -480,7 +488,7 @@ export function TimePicker({
       onAllocationConflict={policy.onConflict}
       onRequestRefresh={onRequestRefresh}
       onBlockingIssueChange={setBlocked}
-      onUnsavedPicksChange={setUnsavedPicks}
+      onUnsavedPicksChange={handleUnsavedPicks}
       onClose={onCancel}
     />
   );
@@ -592,7 +600,7 @@ export function TimePicker({
 
       {picker}
       {/* Mounted only while the allocate grid holds picks that are not saved. */}
-      {unsavedPicks && <UnsavedPicksGuard active />}
+      {unsavedPicks && <UnsavedPicksGuard active picksKept={picksKept} />}
 
       {/* Only "select" needs a footer — the allocate grid renders its own. */}
       {isSelectMode && (
