@@ -558,9 +558,10 @@ describe("UnifiedCalendar session tray", () => {
     expect(tray.textContent).toContain("Only 7 of 9 weeks have room.");
     expect(document.body.textContent).not.toContain("Legend here");
     fireEvent.click(screen.getByRole("button", { name: "Key" }));
-    expect(
-      screen.getByRole("dialog", { name: "What the colours mean" }).textContent,
-    ).toContain("Legend here");
+    const key = screen.getByRole("dialog", { name: "What the colours mean" });
+    expect(key.textContent).toContain("Legend here");
+    // No dates on this booking, so no boundary line to explain.
+    expect(key.textContent).not.toContain("Heavy line");
   });
 });
 
@@ -590,11 +591,100 @@ describe("UnifiedCalendar context row", () => {
     expect(text).toMatch(/^Class Monthly/);
     expect(text).toContain("Plan 2 a week · 1 hour each");
     expect(text).toMatch(/Scheduling period 10 Jun 2030/);
+    // The booking's dates are the one emphasised chip.
+    expect(
+      Array.from(row.querySelectorAll("[data-emphasis]")).map((chip) =>
+        chip.getAttribute("data-chip"),
+      ),
+    ).toEqual(["window"]);
     expect(text).toContain("Earliest start");
     expect(text).toContain("Zone line");
     // The class daily cap reads from the one cap table, not the weekly count.
     expect(screen.getByTestId("session-tray").textContent).toContain(
       "At most 2 sessions",
+    );
+  });
+});
+
+describe("UnifiedCalendar booking dates", () => {
+  /** The boundary sides drawn on the cell starting at `startMs`. */
+  const edgeAt = (startMs: number) =>
+    cellButton(startMs)
+      .closest("[role='gridcell']")
+      ?.getAttribute("data-period-edge") ?? null;
+
+  it("names a mentorship's plan week on the emphasised chip", () => {
+    calendarData.quota = {
+      unit: "week",
+      capacity: 2,
+      weekNumber: 3,
+      weekCount: 12,
+      filled: 0,
+      remainingThisCycle: 2,
+      allBooked: false,
+      windowStart: new Date(at(10, 0)).toISOString(),
+      windowEnd: new Date(at(17, 0)).toISOString(),
+      planEndsAt: new Date(at(30, 0)).toISOString(),
+      perDayCap: 1,
+      fullDays: [],
+      schedulingTimezone: ZONE,
+    };
+    renderGrid({
+      eventType: "subscription",
+      eventId: "subscription-1",
+      sessionDurationInHours: 1,
+      sessionsPerWeek: 2,
+      allowedStart: new Date(at(10, 0)),
+      allowedEnd: new Date(at(17, 0)),
+    });
+    const chips = screen
+      .getByTestId("scheduling-context")
+      .querySelectorAll("[data-emphasis]");
+    expect(chips).toHaveLength(1);
+    expect(chips[0].textContent).toMatch(/^Plan week 3 of 12 10 Jun 2030/);
+    expect(screen.getByTestId("scheduling-context").textContent).not.toMatch(
+      /\bWeek 3 of 12\b.*\bWeek 3 of 12\b/,
+    );
+  });
+
+  it("draws the boundary where the dates start part-way through a day, stepping across the column", () => {
+    // The dates start Tue 11 Jun at 1:00 pm and run past the shown week.
+    renderGrid({
+      allowedStart: new Date(at(11, 13)),
+      allowedEnd: new Date(at(30, 0)),
+    });
+    // Tuesday's first in-dates row: the line above it and to its left.
+    expect(edgeAt(at(11, 13))).toBe("tl");
+    expect(edgeAt(at(11, 13, 30))).toBe("l");
+    // Tuesday morning is outside; Wednesday morning starts at the column line.
+    expect(edgeAt(at(11, 9))).toBeNull();
+    expect(edgeAt(at(12, 9))).toBe("l");
+    expect(edgeAt(at(12, 13))).toBeNull();
+  });
+
+  it("draws the boundary where the dates end inside the shown week", () => {
+    // The dates end Wed 12 Jun at 11:00 am.
+    renderGrid({
+      allowedStart: new Date(at(1, 0)),
+      allowedEnd: new Date(at(12, 11)),
+    });
+    // Wednesday's last in-dates row: the line under it and to its right.
+    expect(edgeAt(at(12, 10, 30))).toBe("rb");
+    expect(edgeAt(at(12, 10))).toBe("r");
+    // Tuesday afternoon is the last in-dates time on its rows; its morning is not.
+    expect(edgeAt(at(11, 13))).toBe("r");
+    expect(edgeAt(at(11, 9))).toBeNull();
+  });
+
+  it("explains the heavy line in the key", () => {
+    renderGrid({
+      legend: <p>Legend here</p>,
+      allowedStart: new Date(at(11, 13)),
+      allowedEnd: new Date(at(30, 0)),
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Key" }));
+    expect(screen.getByRole("dialog").textContent).toContain(
+      "Heavy line: where this booking's dates start and end",
     );
   });
 });

@@ -285,11 +285,11 @@ export function weekStartFor(subject: {
     : 0;
 }
 
-/** What the window banner calls the range, per subject. */
-function windowBannerLabel(
+/** What the context row calls the booking's dates, per subject. */
+function bookingDatesLabel(
   eventType: UnifiedCalendarProps["eventType"],
 ): string {
-  if (eventType === "subscription") return "This cycle";
+  if (eventType === "subscription") return "Plan week";
   if (eventType === "consultation") return "Requested window";
   return "Scheduling period";
 }
@@ -1606,13 +1606,30 @@ export function UnifiedCalendar({
           value: `${sessionsPerWeek} a week · ${sessionLength} each`,
         }
       : { key: "cadence", label: "Session", value: sessionLength },
-    ...(quota
+    // The booking's own dates are the one emphasised chip; a plan names its week there.
+    ...(allowedStart && allowedEnd
       ? [
           {
-            key: "week",
-            label: quota.unit === "week" ? "Week" : "Month",
-            value: `${quota.weekNumber} of ${quota.weekCount}`,
+            key: "window",
+            label: quota
+              ? `${bookingDatesLabel(eventType)} ${quota.weekNumber} of ${quota.weekCount}`
+              : bookingDatesLabel(eventType),
+            value: formatAllowedRange(gridZone, allowedStart, allowedEnd),
+            emphasis: true,
           },
+        ]
+      : []),
+    ...(quota
+      ? [
+          ...(allowedStart && allowedEnd
+            ? []
+            : [
+                {
+                  key: "week",
+                  label: "Plan week",
+                  value: `${quota.weekNumber} of ${quota.weekCount}`,
+                },
+              ]),
           {
             key: "plan-end",
             label: "Plan ends",
@@ -1907,7 +1924,18 @@ export function UnifiedCalendar({
 
             <div className="flex items-center gap-2">
               {showTray && legend && view === "week" && (
-                <SlotKeyButton>{legend}</SlotKeyButton>
+                <SlotKeyButton>
+                  {legend}
+                  {allowedStart && allowedEnd && (
+                    <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <span
+                        aria-hidden
+                        className="w-3.5 shrink-0 border-t-2 border-foreground"
+                      />
+                      Heavy line: where this booking&apos;s dates start and end
+                    </p>
+                  )}
+                </SlotKeyButton>
               )}
               {mode === "allocate" && (
                 <Button

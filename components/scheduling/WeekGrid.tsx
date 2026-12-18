@@ -37,10 +37,12 @@ import {
 import {
   fittedRowPx,
   HIDDEN_CONTROL_PX,
+  periodEdgesAt,
   stretchLabels,
   type GridTrack,
   type HiddenPosition,
   type HiddenRows,
+  type PeriodEdges,
 } from "@/lib/scheduling/week-grid-rows";
 import {
   formatDateTimeLabel,
@@ -82,13 +84,45 @@ const HALF_HOUR_RULE =
 const CLOSED_CANVAS =
   "bg-[repeating-linear-gradient(135deg,rgb(var(--slot-closed-hatch))_0_1.5px,transparent_1.5px_6px)]";
 
-/** The canvas classes of one gridcell: the day-column line, the row rule and, when closed, the hatch. */
-function canvasCellClass(endsHour: boolean, closed: boolean): string {
+/** The booking's boundary: a heavy line over the cell's fill and any block, on the sides where its dates start or end. */
+const PERIOD_EDGE =
+  "before:pointer-events-none before:absolute before:inset-0 before:z-20 before:border-foreground";
+const EDGE_SIDES = ["t", "r", "b", "l"] as const;
+type EdgeSide = (typeof EDGE_SIDES)[number];
+const EDGE_FIELD: Record<EdgeSide, keyof PeriodEdges> = {
+  t: "top",
+  r: "right",
+  b: "bottom",
+  l: "left",
+};
+const EDGE_CLASS: Record<EdgeSide, string> = {
+  t: "before:border-t-2",
+  r: "before:border-r-2",
+  b: "before:border-b-2",
+  l: "before:border-l-2",
+};
+
+/** The boundary's sides as letters ("tl"), so a memoised cell compares one string. */
+function edgeSidesOf(edges: PeriodEdges | null): string {
+  if (!edges) return "";
+  return EDGE_SIDES.filter((side) => edges[EDGE_FIELD[side]]).join("");
+}
+
+/** The canvas classes of one gridcell: the day-column line, the row rule, the booking's boundary and, when closed, the hatch. */
+function canvasCellClass(
+  endsHour: boolean,
+  closed: boolean,
+  edgeSides = "",
+): string {
   return cn(
     "relative min-w-0 border-l border-border",
     ROW_HEIGHT,
     endsHour ? HOUR_RULE : HALF_HOUR_RULE,
     closed && CLOSED_CANVAS,
+    edgeSides !== "" && PERIOD_EDGE,
+    EDGE_SIDES.filter((side) => edgeSides.includes(side)).map(
+      (side) => EDGE_CLASS[side],
+    ),
   );
 }
 
@@ -129,6 +163,8 @@ interface SlotCellProps {
   zone: string;
   /** The row ends on the hour, so its rule is solid. */
   endsHour: boolean;
+  /** The sides where the booking's dates start or end ("tl"), empty away from the boundary. */
+  edgeSides: string;
   /** The cell above / below paints the same look: drop the shared border, and the repeated glyph, so the run reads as one. */
   joinTop: boolean;
   joinBottom: boolean;
@@ -183,6 +219,7 @@ function sameCellProps(
     a.rowKey === b.rowKey &&
     a.zone === b.zone &&
     a.endsHour === b.endsHour &&
+    a.edgeSides === b.edgeSides &&
     a.joinTop === b.joinTop &&
     a.joinBottom === b.joinBottom &&
     a.isFocusTarget === b.isFocusTarget &&
@@ -203,6 +240,7 @@ const SlotCell = memo(function SlotCell({
   rowKey,
   zone,
   endsHour,
+  edgeSides,
   joinTop,
   joinBottom,
   isFocusTarget,
@@ -263,7 +301,12 @@ const SlotCell = memo(function SlotCell({
     <div
       role="gridcell"
       aria-selected={interactive ? cell.statusKey === "selected" : undefined}
-      className={canvasCellClass(endsHour, cell.statusKey === "unavailable")}
+      data-period-edge={edgeSides === "" ? undefined : edgeSides}
+      className={canvasCellClass(
+        endsHour,
+        cell.statusKey === "unavailable",
+        edgeSides,
+      )}
     >
       {tooltip ? (
         <Tooltip>
@@ -985,6 +1028,9 @@ export function WeekGrid({
                       rowKey={navRow.key}
                       zone={zone}
                       endsHour={endsHour}
+                      edgeSides={edgeSidesOf(
+                        periodEdgesAt(matrix, navRow.axisIndex, dayIndex),
+                      )}
                       joinTop={paintOf(above?.[dayIndex]) === paintKey}
                       joinBottom={paintOf(below?.[dayIndex]) === paintKey}
                       isFocusTarget={isFocusTarget}
