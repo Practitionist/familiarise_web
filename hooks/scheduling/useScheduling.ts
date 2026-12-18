@@ -1176,7 +1176,15 @@ export function useEventSlotAllocation(
           // Saved times are this booking's now; keeping them selected would let
           // the refetch judge them as someone else's.
           setSelectedSlots([]);
-          toast(timingsSaved(result, { zone: options.displayZone }));
+          // A partial save names the sessions still to be placed.
+          toast(
+            result.partial
+              ? partiallyScheduled(
+                  result.placedSessions ?? 0,
+                  result.requiredSessions ?? 0,
+                )
+              : timingsSaved(result, { zone: options.displayZone }),
+          );
           onSuccess?.(result);
         } else if (
           !allocateOptions?.allowPartial &&

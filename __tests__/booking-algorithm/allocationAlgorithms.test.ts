@@ -59,6 +59,28 @@ describe("AllocationAlgorithms.manualAllocate", () => {
     durationInHours: 1,
   };
 
+  it("passes a partial placement's counts through, so the caller can say what is left", async () => {
+    mockAllocateSlots.mockResolvedValue({
+      success: true,
+      partial: true,
+      placedSessions: 3,
+      requiredSessions: 4,
+      unplacedSessions: 1,
+    });
+    const slots = makeFutureConsecutiveSlots("2025-06-01T09:00:00Z", 2);
+    const result = await AllocationAlgorithms.manualAllocate(
+      slots as any,
+      baseOptions,
+    );
+    expect(result).toMatchObject({
+      success: true,
+      partial: true,
+      placedSessions: 3,
+      requiredSessions: 4,
+      unplacedSessions: 1,
+    });
+  });
+
   it("should reject when slot count doesn't match required", async () => {
     const slots = makeFutureConsecutiveSlots("2025-06-01T09:00:00Z", 1);
     const result = await AllocationAlgorithms.manualAllocate(
