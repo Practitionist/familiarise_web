@@ -120,8 +120,8 @@ Rules for this file:
 
 1. As H4, in "Custom Schedule", click D+1 in the month calendar to deselect it. Save.
 2. As B1 open H4's expert page → Book Now: D+1.
-3. Re-add D+1 10:15–12:15. Add yesterday's date (go back a month if needed) with 10:15–12:15. Save.
-4. Add D+6 with 10:15–12:15 and 12:15–14:15 (adjacent). Save. R-02 on `AvailabilityWindowCustom`.
+3. Re-add D+1 by typing 10:00–12:00. With the browser in IST or in Asia/Kathmandu this is stored as 04:30Z–06:30Z, H4's 10:15–12:15 NPT: 10:00 IST is 04:30Z, and a 10:00 typed in Kathmandu is moved to 10:15 by the save (HM-10). Add yesterday's date (go back a month if needed), also typed 10:00–12:00. Save.
+4. Add D+6 with two rows typed 10:00–12:00 and 12:00–14:00 (adjacent; stored as 04:30Z–06:30Z and 06:30Z–08:30Z). Save. R-02 on `AvailabilityWindowCustom`.
 
 **Expect:**
 
@@ -214,10 +214,10 @@ Rules for this file:
 
 **Expect:**
 
-- In IST, 15:15 = 09:45Z (on the grid), so no snap: the row saves as 15:15–16:15 (local 915–975). B1 sees a 15:15 start.
-- Then try 15:00–16:00 in H4's Kathmandu custom editor (or reuse S-05's observation): the inputs move to 15:15–16:15. Record whether any text explains the change.
+- In IST, 15:15 = 09:45Z, which is off the UTC half-hour grid. Once both times are typed the inputs move forward to 15:30–16:30 and a line under the row reads "Moved to 15:30–16:30 so it starts on the half-hour booking grid." The row saves as 15:30–16:30 (local 930–990). B1 sees a 15:30 start.
+- Then the same on custom dates in Kathmandu. Custom dates are typed in the browser's zone, not the account's, so first `emulate` the browser zone to `Asia/Kathmandu`; in an IST browser none of this shows. As H4, add a row on a future date and type 15:00–16:00. The inputs stay 15:00–16:00 and no "Moved to …" line appears, yet the save stores 09:30Z–10:30Z, and after a reload the row reads 15:15–16:15. Now type 15:15–16:15 on another date: the inputs move to 15:30–16:30 with the "Moved to …" line, and the save stores 10:00Z–11:00Z, which reloads as 15:45–16:45. The editor snaps on its 1970 probe date, when Nepal was UTC+05:30; the save snaps on the date itself, at UTC+05:45. So for a custom date typed in Kathmandu the editor never shows the time that is saved, and 15:15, which is on the grid, cannot be kept as typed. Record what you see as FALSE-INFO; it is a known gap, not a new finding. Remove both rows, reset the emulation and restore S-05.
 
-**Probe further:** IST windows at :15 are legal but look odd to buyers in other zones (B2 sees 09:45 GMT). Is that acceptable? Note only.
+**Probe further:** an IST expert cannot publish a :15 or :45 start: the editor moves it to the next :00 or :30 and says so in one line. Is that line enough, and does it stay visible until the save? Note only.
 
 ## HM-11 — Shrinking hours under a live booking keeps the booking and says so `[local]`
 
