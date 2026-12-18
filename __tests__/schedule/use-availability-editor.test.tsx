@@ -191,7 +191,7 @@ describe("useAvailabilityEditor", () => {
     expect(editor.result.current.customSlots).toEqual({});
   });
 
-  it("a schedule-type change keeps both arms' rows; emptying one is its own step", () => {
+  it("a schedule-type change keeps both arms' rows, there and back", () => {
     const editor = renderEditor();
     act(() =>
       editor.result.current.install({
@@ -205,8 +205,16 @@ describe("useAvailabilityEditor", () => {
     expect(editor.result.current.weeklySlots.monday).toHaveLength(1);
     expect(editor.result.current.hasEdits()).toBe(true);
 
-    act(() => editor.result.current.clearArm("WEEKLY"));
-    expect(editor.result.current.weeklySlots).toEqual({});
+    act(() =>
+      editor.result.current.handleToggleCustomDate("2026-03-10", false),
+    );
+    act(() => editor.result.current.changeScheduleType("WEEKLY"));
+    expect(editor.result.current.activeSlots).toEqual({
+      monday: [row("09:00", "10:00")],
+    });
+    expect(Object.keys(editor.result.current.customSlots)).toEqual([
+      "2026-03-10",
+    ]);
   });
 
   it("installing a whole schedule replaces the rows and forgets earlier edits", () => {

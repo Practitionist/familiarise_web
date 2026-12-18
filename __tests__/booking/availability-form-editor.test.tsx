@@ -171,11 +171,51 @@ describe("weekly hours on the Availability page", () => {
       ["THURSDAY", "1970-01-01T04:30:00.000Z"],
     ]);
   });
+});
 
-  it("switching to custom dates empties the weekly hours on this page", async () => {
+describe("switching schedule type on the Availability page", () => {
+  beforeEach(() => freezeNow("2026-01-02T20:00:00.000Z"));
+  afterEach(() => jest.useRealTimers());
+
+  const NOT_SAVED =
+    "Only the selected schedule type is saved. The 1 slot typed here is kept while you edit and discarded once your hours are saved.";
+
+  it("keeps the hours of the type being left, and says they will not be saved", async () => {
     await renderPage(weeklyProfile);
     chooseScheduleType("Custom Schedule");
-    expect(screen.getByText(/0 recurring slot\(s\) configured/)).toBeTruthy();
+    expect(screen.getByText(NOT_SAVED)).toBeTruthy();
+
+    chooseScheduleType("Weekly Recurring");
+    expect(shownTimes("Tuesday")).toEqual(["10:00-12:00"]);
+    expect(
+      screen.getByText("Only the selected schedule type is saved."),
+    ).toBeTruthy();
+  });
+
+  it("saves only the selected type; after the reload the other type's typed hours are gone", async () => {
+    await renderPage(weeklyProfile);
+    chooseScheduleType("Custom Schedule");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Tuesday, January 6, 2026" }),
+    );
+    typeSlot("Tuesday, January 6", 1, "10:00", "12:00");
+    expect(screen.getByText(NOT_SAVED)).toBeTruthy();
+    // 10:00 on 6 January in Kolkata.
+    const typed = {
+      startsAt: "2026-01-06T04:30:00.000Z",
+      endsAt: "2026-01-06T06:30:00.000Z",
+    };
+    reloaded = ownerReadCustom("b".repeat(64), [typed]);
+
+    const hours = await savedHours();
+    expect(hours?.scheduleType).toBe("CUSTOM");
+    expect(hours?.availabilityWindowsCustom).toEqual([typed]);
+    expect(hours?.availabilityWindowsWeekly).toBeUndefined();
+
+    expect(shownTimes("Tuesday, January 6")).toEqual(["10:00-12:00"]);
+    expect(screen.queryByText(NOT_SAVED)).toBeNull();
+    chooseScheduleType("Weekly Recurring");
+    expect(shownTimes("Tuesday")).toEqual([]);
   });
 });
 

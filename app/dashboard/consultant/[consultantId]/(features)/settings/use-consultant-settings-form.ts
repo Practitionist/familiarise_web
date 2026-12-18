@@ -129,7 +129,7 @@ export function useConsultantSettingsForm(
     scheduleTimezone,
   );
   const { scheduleType, weeklySlots, customSlots, activeSlots } = editor;
-  const { install, hasEdits, changeScheduleType, clearArm } = editor;
+  const { install, hasEdits, changeScheduleType } = editor;
   const [formData, setFormData] = useState<FormData>(
     getInitialFormData(consultant),
   );
@@ -316,12 +316,6 @@ export function useConsultantSettingsForm(
         return;
       }
       changeScheduleType(scheduleTypeValue);
-      // On this page a switch empties the type being left.
-      clearArm(
-        scheduleTypeValue === ScheduleType.WEEKLY
-          ? ScheduleType.CUSTOM
-          : ScheduleType.WEEKLY,
-      );
       React.startTransition(() => {
         setFormData((prev) => ({ ...prev, scheduleType: scheduleTypeValue }));
       });
@@ -332,7 +326,6 @@ export function useConsultantSettingsForm(
       scheduleSwitchBlockedReason,
       toast,
       changeScheduleType,
-      clearArm,
     ],
   );
 
@@ -353,7 +346,7 @@ export function useConsultantSettingsForm(
     return formData.domainId ? null : "Please select a domain before saving.";
   };
 
-  /** The hours on screen, with the digest of the schedule they were loaded from. */
+  /** The selected schedule type's hours, with the digest of the schedule they were loaded from. */
   const hoursOnTheWire = (): HoursOnTheWire => ({
     digest: availabilityDigest ?? "",
     scheduleType,

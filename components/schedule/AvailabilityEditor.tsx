@@ -114,22 +114,30 @@ function ScheduleZoneNotice({
   );
 }
 
-/** One-line stand-in for the schedule type that is not selected; only the selected type's editor renders. */
-function InactiveScheduleNote({
+/**
+ * Stands in for the schedule type that is not selected. Its rows stay in the
+ * editor until the hours are saved, and a save stores the selected type only.
+ */
+function UnselectedScheduleNote({
   label,
-  summary,
-}: {
+  count,
+  noun,
+}: Readonly<{
   label: string;
-  summary: string;
-}) {
+  /** How many of `noun` are typed under this type. */
+  count: number;
+  noun: "slot" | "date";
+}>) {
   return (
     <div
       aria-live="polite"
       className="rounded-lg border border-dashed border-muted-foreground/30 bg-muted/50 p-4 text-sm text-muted-foreground"
     >
-      <p className="font-medium">{label} is inactive</p>
+      <p className="font-medium">{label} is not selected</p>
       <p className="mt-1">
-        {summary}. Select this schedule type above to view and edit.
+        Only the selected schedule type is saved.
+        {count > 0 &&
+          ` The ${count} ${count === 1 ? `${noun} typed here is` : `${noun}s typed here are`} kept while you edit and discarded once your hours are saved.`}
       </p>
     </div>
   );
@@ -257,12 +265,13 @@ export function AvailabilityEditor({
               })}
             </div>
           ) : (
-            <InactiveScheduleNote
+            <UnselectedScheduleNote
               label="Weekly Recurring"
-              summary={`${Object.values(weeklySlots).reduce(
-                (n, s) => n + (s?.length ?? 0),
+              count={Object.values(weeklySlots).reduce(
+                (n, rows) => n + (rows?.length ?? 0),
                 0,
-              )} recurring slot(s) configured`}
+              )}
+              noun="slot"
             />
           )}
         </div>
@@ -279,9 +288,10 @@ export function AvailabilityEditor({
             <RadioGroupItem id="CUSTOM" value={ScheduleType.CUSTOM} />
           </div>
           {scheduleType !== ScheduleType.CUSTOM ? (
-            <InactiveScheduleNote
+            <UnselectedScheduleNote
               label="Custom Schedule"
-              summary={`${Object.keys(customSlots).length} date(s) configured`}
+              count={Object.keys(customSlots).length}
+              noun="date"
             />
           ) : (
             <div className="space-y-4">

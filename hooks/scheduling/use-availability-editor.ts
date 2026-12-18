@@ -49,18 +49,10 @@ export function useAvailabilityEditor(
     setScheduleType(hours.scheduleType);
   }, []);
 
+  /** Selects a schedule type. Both arms keep their rows; the caller saves the selected one. */
   const changeScheduleType = useCallback((next: ScheduleType) => {
     edited.current = true;
     startTransition(() => setScheduleType(next));
-  }, []);
-
-  /** Empties one arm's rows. */
-  const clearArm = useCallback((arm: ScheduleType) => {
-    edited.current = true;
-    startTransition(() => {
-      if (arm === ScheduleType.WEEKLY) setWeeklySlots({});
-      else setCustomSlots({});
-    });
   }, []);
 
   const handleAddSlot = useCallback(
@@ -197,7 +189,6 @@ export function useAvailabilityEditor(
     hasEdits,
     install,
     changeScheduleType,
-    clearArm,
     handleAddSlot,
     handleUpdateSlot,
     handleDeleteSlot,

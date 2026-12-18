@@ -261,7 +261,11 @@ describe("the wizard's stored hours and the step", () => {
     typeSlot("Monday", 1, "09:00", "10:00");
 
     chooseScheduleType("Custom Schedule");
-    expect(screen.getByText(/1 recurring slot\(s\) configured/)).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Only the selected schedule type is saved. The 1 slot typed here is kept while you edit and discarded once your hours are saved.",
+      ),
+    ).toBeTruthy();
     chooseScheduleType("Weekly Recurring");
     expect(shownTimes("Monday")).toEqual(["09:00-10:00"]);
   });
