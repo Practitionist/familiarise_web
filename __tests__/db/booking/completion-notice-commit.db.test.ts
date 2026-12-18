@@ -6,11 +6,18 @@
  * a run after that writes nothing more. The learner's copy is required mail,
  * on an organisation-funded booking too; the expert's follows their switch.
  */
-import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { HOUR_MS, seedConsultee, seedHost, seedOneToOne } from "./harness";
-import { sessionUser, stageFault } from "./harness-edges";
+import { sessionUser } from "./harness-edges";
+import {
+  emailRows,
+  expectEmailCommitsWithChange,
+  expectedRows,
+  requiredFor,
+  seedFundingOrg,
+  type EmailCommitCase,
+} from "./harness-email-commit";
 
 jest.mock("../../../lib/auth-helpers", () =>
   jest.requireActual("./harness-edges").authHelpersMock(),
@@ -39,10 +46,6 @@ jest.mock("../../../lib/booking/session-outcome-sweep", () => ({
 
 import { autoCompleteAppointments } from "../../../scripts/appointments/auto-complete-appointments";
 import { PATCH } from "../../../app/api/trials/[trialId]/route";
-
-afterEach(() => {
-  stageFault.emailType = null;
-});
 
 /** Ended three hours ago: past the one-hour completion buffer. */
 const pastWindow = () => {
@@ -96,156 +99,155 @@ async function deliveredTrial() {
       completionStatus: "COMPLETED",
     },
   });
-  return { host, learner, trialId: trial.id };
+  const status = async () =>
+    (await prisma.trial.findUniqueOrThrow({ where: { id: trial.id } })).status;
+  return {
+    host,
+    trialId: trial.id,
+    status,
+    rows: () => emailRows("TRIAL_COMPLETED", `trial:${trial.id}`),
+    // The learner is emailed; the expert hears by bell only.
+    expected: requiredFor([learner.userId]),
+  };
 }
-
-/** Each `emailType` row on `entityRef` as [recipient, category]; a null category is required mail. */
-async function emailRows(emailType: string, entityRef: string) {
-  const rows = await prisma.emailOutbox.findMany({
-    where: { emailType, entityRef },
-    select: { deliveryUserId: true, deliveryCategory: true },
-  });
-  return rows
-    .map((row) => [row.deliveryUserId, row.deliveryCategory])
-    .sort(([a], [b]) => String(a).localeCompare(String(b)));
-}
-
-const sorted = (rows: unknown[][]) =>
-  [...rows].sort(([a], [b]) => String(a).localeCompare(String(b)));
 
 const sweep = () => autoCompleteAppointments({ startedAt: Date.now() });
+/** A run of the sweep answers once it has recorded a booking it could not complete. */
+const sweepAnswers = async (outcome: Promise<unknown>) => {
+  await outcome;
+};
 
-describe("auto-complete writes the completion email in the completing transaction", () => {
-  it("an organisation-funded consultation: a failed write keeps it APPROVED; the next run completes it once", async () => {
-    const { host, learner, booking } = await deliveredOneToOne("consultation");
-    const org = await prisma.organization.create({
-      data: { name: "Funding org", slug: `db-tier-${randomUUID()}` },
-    });
-    await prisma.appointment.update({
-      where: { id: booking.appointmentId },
-      data: { organizationId: org.id },
-    });
-    const status = async () =>
-      (
-        await prisma.consultation.findUniqueOrThrow({
-          where: { id: booking.consultationId! },
-        })
-      ).status;
-    const rows = () =>
+/** The learner's required copy and the expert's switchable one, on the booking. */
+async function completedOneToOne(
+  kind: "consultation" | "subscription",
+): Promise<{
+  seeded: Awaited<ReturnType<typeof deliveredOneToOne>>;
+  status: () => Promise<string>;
+  rows: () => Promise<unknown[][]>;
+  expected: unknown[][];
+}> {
+  const seeded = await deliveredOneToOne(kind);
+  const { booking, host, learner } = seeded;
+  const status = async () =>
+    kind === "consultation"
+      ? (
+          await prisma.consultation.findUniqueOrThrow({
+            where: { id: booking.consultationId! },
+          })
+        ).status
+      : (
+          await prisma.mentorship.findUniqueOrThrow({
+            where: { id: booking.mentorshipId! },
+          })
+        ).status;
+  return {
+    seeded,
+    status,
+    rows: () =>
       emailRows(
         "CLASS_SESSION_COMPLETED",
         `appointment:${booking.appointmentId}`,
-      );
-
-    stageFault.emailType = "CLASS_SESSION_COMPLETED";
-    await sweep();
-    expect(await status()).toBe("APPROVED");
-    expect(await rows()).toEqual([]);
-
-    stageFault.emailType = null;
-    await sweep();
-    expect(await status()).toBe("COMPLETED");
-    const once = sorted([
+      ),
+    expected: expectedRows([
       [learner.userId, null],
       [host.userId, "APPOINTMENTS"],
-    ]);
-    expect(await rows()).toEqual(once);
+    ]),
+  };
+}
 
-    await sweep();
-    expect(await rows()).toEqual(once);
-  });
+const SWEPT: {
+  name: string;
+  arrange: () => Promise<EmailCommitCase>;
+}[] = [
+  {
+    name: "an organisation-funded consultation",
+    arrange: async () => {
+      const done = await completedOneToOne("consultation");
+      const org = await seedFundingOrg();
+      await prisma.appointment.update({
+        where: { id: done.seeded.booking.appointmentId },
+        data: { organizationId: org.id },
+      });
+      return {
+        ...done,
+        emailType: "CLASS_SESSION_COMPLETED",
+        run: sweep,
+        before: "APPROVED",
+        after: "COMPLETED",
+        failed: sweepAnswers,
+        again: sweepAnswers,
+      };
+    },
+  },
+  {
+    name: "a subscription whose last session was delivered",
+    arrange: async () => {
+      const done = await completedOneToOne("subscription");
+      await prisma.mentorship.update({
+        where: { id: done.seeded.booking.mentorshipId! },
+        data: { sessionsTotal: 1, schedulingTimezone: "UTC" },
+      });
+      return {
+        ...done,
+        emailType: "CLASS_SESSION_COMPLETED",
+        run: sweep,
+        before: "APPROVED",
+        after: "COMPLETED",
+        failed: sweepAnswers,
+        again: sweepAnswers,
+      };
+    },
+  },
+  {
+    name: "a trial",
+    arrange: async () => ({
+      ...(await deliveredTrial()),
+      emailType: "TRIAL_COMPLETED",
+      run: sweep,
+      before: "SCHEDULED",
+      after: "COMPLETED",
+      failed: sweepAnswers,
+      again: sweepAnswers,
+    }),
+  },
+];
 
-  it("a subscription whose last session was delivered: a failed write keeps it APPROVED; the next run completes it once", async () => {
-    const { host, learner, booking } = await deliveredOneToOne("subscription");
-    await prisma.mentorship.update({
-      where: { id: booking.mentorshipId! },
-      data: { sessionsTotal: 1, schedulingTimezone: "UTC" },
-    });
-    const status = async () =>
-      (
-        await prisma.mentorship.findUniqueOrThrow({
-          where: { id: booking.mentorshipId! },
-        })
-      ).status;
-    const rows = () =>
-      emailRows(
-        "CLASS_SESSION_COMPLETED",
-        `appointment:${booking.appointmentId}`,
-      );
-
-    stageFault.emailType = "CLASS_SESSION_COMPLETED";
-    await sweep();
-    expect(await status()).toBe("APPROVED");
-    expect(await rows()).toEqual([]);
-
-    stageFault.emailType = null;
-    await sweep();
-    expect(await status()).toBe("COMPLETED");
-    const once = sorted([
-      [learner.userId, null],
-      [host.userId, "APPOINTMENTS"],
-    ]);
-    expect(await rows()).toEqual(once);
-
-    await sweep();
-    expect(await rows()).toEqual(once);
-  });
-
-  it("a trial: a failed write keeps it SCHEDULED; the next run completes it with the learner's one email", async () => {
-    const { learner, trialId } = await deliveredTrial();
-    const status = async () =>
-      (await prisma.trial.findUniqueOrThrow({ where: { id: trialId } })).status;
-    const rows = () => emailRows("TRIAL_COMPLETED", `trial:${trialId}`);
-
-    stageFault.emailType = "TRIAL_COMPLETED";
-    await sweep();
-    expect(await status()).toBe("SCHEDULED");
-    expect(await rows()).toEqual([]);
-
-    stageFault.emailType = null;
-    await sweep();
-    expect(await status()).toBe("COMPLETED");
-    expect(await rows()).toEqual([[learner.userId, null]]);
-
-    await sweep();
-    expect(await rows()).toEqual([[learner.userId, null]]);
-  });
-});
+it.each(SWEPT)(
+  "auto-complete, $name: a failed email write keeps it open; the next run completes it with one email per recipient",
+  async ({ arrange }) => {
+    await expectEmailCommitsWithChange(await arrange());
+  },
+);
 
 it("the trial PATCH: a failed email write answers 500 and keeps the trial; the retry completes it with the learner's one email", async () => {
-  const { host, learner, trialId } = await deliveredTrial();
+  const trial = await deliveredTrial();
   sessionUser.current = {
-    id: host.userId,
+    id: trial.host.userId,
     role: "CONSULTANT",
-    expertProfileId: host.expertProfileId,
+    expertProfileId: trial.host.expertProfileId,
     learnerProfileId: null,
     name: "Expert",
   };
   const complete = async () =>
     (
       await PATCH(
-        new NextRequest(`http://localhost/api/trials/${trialId}`, {
+        new NextRequest(`http://localhost/api/trials/${trial.trialId}`, {
           method: "PATCH",
           body: JSON.stringify({ status: "COMPLETED" }),
           headers: { "Content-Type": "application/json" },
         }),
-        { params: Promise.resolve({ trialId }) },
+        { params: Promise.resolve({ trialId: trial.trialId }) },
       )
     ).status;
-  const status = async () =>
-    (await prisma.trial.findUniqueOrThrow({ where: { id: trialId } })).status;
-  const rows = () => emailRows("TRIAL_COMPLETED", `trial:${trialId}`);
-
-  stageFault.emailType = "TRIAL_COMPLETED";
-  expect(await complete()).toBe(500);
-  expect(await status()).toBe("SCHEDULED");
-  expect(await rows()).toEqual([]);
-
-  stageFault.emailType = null;
-  expect(await complete()).toBe(200);
-  expect(await status()).toBe("COMPLETED");
-  expect(await rows()).toEqual([[learner.userId, null]]);
-
-  expect(await complete()).toBe(400);
-  expect(await rows()).toEqual([[learner.userId, null]]);
+  await expectEmailCommitsWithChange({
+    ...trial,
+    emailType: "TRIAL_COMPLETED",
+    run: complete,
+    before: "SCHEDULED",
+    after: "COMPLETED",
+    failed: async (outcome) => expect(await outcome).toBe(500),
+    retried: (outcome) => expect(outcome).toBe(200),
+    // A completed trial is refused another completion.
+    again: async (outcome) => expect(await outcome).toBe(400),
+  });
 });
