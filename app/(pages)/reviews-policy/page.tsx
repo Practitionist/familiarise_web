@@ -6,11 +6,7 @@ import { COMPANY_INFO } from "@/lib/company";
 import { REVIEW_REPORT_REASONS } from "@/lib/labels/report-reasons";
 import { REVIEW_ENGAGEMENT_LABEL } from "@/lib/reviews-engagement";
 import { PUBLIC_REVIEWS_PAGE_SIZE } from "@/lib/data/expert-reviews";
-import {
-  MIN_GROUP_RESPONSES_PER_EVENT,
-  MIN_RATED_CLIENTS_ONE_TO_ONE,
-  MIN_RATED_EVENTS_GROUP,
-} from "@/lib/reviews";
+import { MIN_DISTINCT_REVIEWERS } from "@/lib/reviews-display";
 import { POLICY_DATES } from "../constants";
 
 export const metadata = {
@@ -99,32 +95,30 @@ export default function ReviewsPolicyPage() {
                 </p>
               </Section>
 
-              <Section title="3. Two scores, not one">
+              <Section title="3. One score per expert, and one per class or webinar">
                 <p>
-                  Each expert has two scores, shown side by side. Each is the
-                  plain average of its data points, and the number of data
-                  points is shown beside it.
+                  Each expert has one score, from the counted reviews of all
+                  their consultations, subscriptions, trials, classes and
+                  webinars. Each person who reviewed them has one vote: the
+                  average of that person&apos;s counted reviews of the expert.
+                  The score is the plain average of those votes, and it shows
+                  once {MIN_DISTINCT_REVIEWERS} different people have a counted
+                  review. The number of reviewers is shown beside it.
                 </p>
-                <ul>
-                  <li>
-                    <strong>One-to-one</strong> covers consultations,
-                    subscriptions and trials. Each client&apos;s counted review
-                    is one data point. The score shows once{" "}
-                    {MIN_RATED_CLIENTS_ONE_TO_ONE} different clients have one.
-                  </li>
-                  <li>
-                    <strong>Group sessions</strong> covers classes and webinars.
-                    An event is one data point once at least{" "}
-                    {MIN_GROUP_RESPONSES_PER_EVENT} of its attendees have a
-                    counted review, scored as the average of their ratings. The
-                    score shows once {MIN_RATED_EVENTS_GROUP} events qualify.
-                  </li>
-                </ul>
                 <p>
-                  Below those numbers the profile says there are not enough
-                  rated sessions yet. The star breakdown on a profile counts
-                  every review shown there, including ones that do not count
-                  toward a score.
+                  Each class and each webinar also has its own score, from its
+                  attendees&apos; counted reviews across all its runs, by the
+                  same rule: one vote per person, shown once{" "}
+                  {MIN_DISTINCT_REVIEWERS} different people have one. Until
+                  then its card shows the instructor&apos;s own score, labelled
+                  &ldquo;Instructor&rdquo;.
+                </p>
+                <p>
+                  Below those numbers the page says there are not enough
+                  ratings yet. The star breakdown on a profile counts every
+                  review shown there, including ones that do not count toward a
+                  score, so the number of reviews and the number of reviewers
+                  are labelled separately.
                 </p>
               </Section>
 
