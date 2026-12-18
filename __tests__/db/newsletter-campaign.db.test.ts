@@ -649,6 +649,12 @@ describe("the sending quota", () => {
       expect.objectContaining({ status: "RETRY", attempts: 1 }),
     ]);
     expect(await campaignStatus(campaignId)).toBe("SENDING");
+
+    // Closed so a later case's run, with this hold released, does not send it.
+    await prisma.campaign.update({
+      where: { id: campaignId },
+      data: { status: "FINISHED", finishedAt: new Date() },
+    });
   });
 
   it("reports a run's terminal refusals once", async () => {
