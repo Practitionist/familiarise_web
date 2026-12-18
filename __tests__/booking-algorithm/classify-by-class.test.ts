@@ -20,6 +20,16 @@ const mockReportSentryError = jest.fn();
 jest.mock("../../lib/observability/report", () => ({
   reportSentryError: (...args: unknown[]) => mockReportSentryError(...args),
 }));
+const mockFlushNotificationsAfter = jest.fn();
+jest.mock("../../lib/novu/stage-then-attempt", () => ({
+  flushNotificationsAfter: (...args: unknown[]) =>
+    mockFlushNotificationsAfter(...args),
+}));
+const mockNotifyOverageDue = jest.fn();
+jest.mock("../../lib/payments/billing/overage-settlement", () => ({
+  notifyOverageDueAfterCommit: (...args: unknown[]) =>
+    mockNotifyOverageDue(...args),
+}));
 const mockAutoAllocate = jest.fn();
 jest.mock("../../lib/booking/allocation/modes/auto", () => ({
   autoAllocate: (...args: unknown[]) => mockAutoAllocate(...args),
@@ -168,6 +178,51 @@ describe("allocate() — outage reporting and copy", () => {
     expect(mockReportSentryError).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ expected: true }),
+    );
+  });
+});
+
+describe("allocate() — a step that fails after the commit", () => {
+  const cutForTime = p2028("expired transaction");
+  const committed = { success: true, appointmentIds: ["apt-1"] };
+  const allocateCommitted = () =>
+    allocate({ eventType: "consultation", eventId: "c-1", mode: "auto" });
+
+  beforeEach(() => {
+    mockReportSentryError.mockReset();
+    mockAutoAllocate.mockReset();
+    mockFlushNotificationsAfter.mockReset();
+    mockNotifyOverageDue.mockReset();
+  });
+
+  it("is never answered as out of time with nothing changed: the email flush's error leaves as it was thrown", async () => {
+    mockAutoAllocate.mockResolvedValue({
+      ...committed,
+      stagedNotices: { emails: [{ rows: [], emailType: "BOOKED" }] },
+    });
+    mockFlushNotificationsAfter.mockRejectedValue(cutForTime);
+
+    await expect(allocateCommitted()).rejects.toBe(cutForTime);
+    expect(mockReportSentryError).not.toHaveBeenCalled();
+  });
+
+  it("keeps the committed result when the overage notice throws, reported as a warning", async () => {
+    mockAutoAllocate.mockResolvedValue({
+      ...committed,
+      overageNotice: { overageEventId: "ov-1" },
+    });
+    mockNotifyOverageDue.mockImplementation(() => {
+      throw cutForTime;
+    });
+
+    await expect(allocateCommitted()).resolves.toEqual(committed);
+    expect(mockReportSentryError).toHaveBeenCalledTimes(1);
+    expect(mockReportSentryError).toHaveBeenCalledWith(
+      cutForTime,
+      expect.objectContaining({
+        op: "allocate.overage-notice",
+        level: "warning",
+      }),
     );
   });
 });

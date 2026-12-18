@@ -1,5 +1,5 @@
-// The allocator's one entry point: routes by mode, attempts the staged notices
-// after commit, and turns any failure into a classified AllocationResult.
+// The allocator's one entry point: routes by mode, turns a failure of the
+// write into a classified AllocationResult, and attempts the staged notices after commit.
 
 import { scheduleReason } from "@/lib/booking/allocation/schedule-choice";
 import { reportSentryError } from "@/lib/observability/report";
@@ -54,44 +54,9 @@ export async function allocate(
 ): Promise<AllocationResult> {
   // One deadline for the lock tiers, the search and the write.
   const request = { ...given, deadline: allocationDeadline(given.deadline) };
+  let placed: AllocationResult;
   try {
-    const { stagedNotices, overageNotice, ...result } =
-      await underAppointmentLock(request, () => dispatch(request));
-    // The bells and any first-placement confirmation were staged in the write
-    // transaction; only the attempt runs after commit, and the relay delivers a miss.
-    const bells = (stagedNotices?.bells ?? []).filter(
-      (row): row is StagedTrigger => Boolean(row),
-    );
-    if (bells.length > 0) {
-      void scheduleAfter(async () => {
-        for (const staged of bells) await attemptTrigger(staged);
-      }, "scheduling.allocate.post-commit");
-    }
-    if (stagedNotices?.emails?.length) {
-      // Loaded on demand: only a first placement stages an email.
-      const { flushNotificationsAfter } =
-        await import("@/lib/novu/stage-then-attempt");
-      await flushNotificationsAfter(
-        { emails: stagedNotices.emails },
-        "scheduling.allocate.post-commit",
-      );
-    }
-    // The allocation transaction has committed, so the overage it settled is real.
-    if (overageNotice) {
-      try {
-        const { notifyOverageDueAfterCommit } =
-          await import("@/lib/payments/billing/overage-settlement");
-        void notifyOverageDueAfterCommit(overageNotice);
-      } catch (notifyErr) {
-        // A lost notice never turns a committed allocation into a failure.
-        reportSentryError(notifyErr, {
-          subsystem: "scheduling",
-          op: "allocate.overage-notice",
-          level: "warning",
-        });
-      }
-    }
-    return result;
+    placed = await underAppointmentLock(request, () => dispatch(request));
   } catch (caught) {
     const replayed = await replayAfterKeyRace(request, caught);
     if (replayed && !(replayed instanceof Error)) return replayed;
@@ -150,6 +115,44 @@ export async function allocate(
         : {}),
     };
   }
+  // The mode committed or returned its own refusal: nothing below is classified
+  // as a failure, so a notice step is never answered "nothing was changed".
+  const { stagedNotices, overageNotice, ...result } = placed;
+  // The bells and any first-placement confirmation were staged in the write
+  // transaction; only the attempt runs after commit, and the relay delivers a miss.
+  const bells = (stagedNotices?.bells ?? []).filter(
+    (row): row is StagedTrigger => Boolean(row),
+  );
+  if (bells.length > 0) {
+    void scheduleAfter(async () => {
+      for (const staged of bells) await attemptTrigger(staged);
+    }, "scheduling.allocate.post-commit");
+  }
+  if (stagedNotices?.emails?.length) {
+    // Loaded on demand: only a first placement stages an email.
+    const { flushNotificationsAfter } =
+      await import("@/lib/novu/stage-then-attempt");
+    await flushNotificationsAfter(
+      { emails: stagedNotices.emails },
+      "scheduling.allocate.post-commit",
+    );
+  }
+  // The allocation transaction has committed, so the overage it settled is real.
+  if (overageNotice) {
+    try {
+      const { notifyOverageDueAfterCommit } =
+        await import("@/lib/payments/billing/overage-settlement");
+      void notifyOverageDueAfterCommit(overageNotice);
+    } catch (notifyErr) {
+      // A lost notice never turns a committed allocation into a failure.
+      reportSentryError(notifyErr, {
+        subsystem: "scheduling",
+        op: "allocate.overage-notice",
+        level: "warning",
+      });
+    }
+  }
+  return result;
 }
 
 /**
