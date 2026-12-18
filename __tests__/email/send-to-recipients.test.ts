@@ -34,6 +34,7 @@ import {
   sendToRecipients,
   type StagedRecipientEmail,
 } from "@/lib/email/send-to-recipients";
+import { sendNotice } from "@/lib/compliance/erasure/notices";
 
 const allowed: EmailRecipient = {
   userId: "user_1",
@@ -130,6 +131,19 @@ describe("attemptStaged", () => {
       expect(mockCaptureMessage).toHaveBeenCalledTimes(captures);
     },
   );
+
+  it("reports the erasure notice's terminal failure once", async () => {
+    mockAttempt.mockResolvedValue(failed("terminal:invalid_from_address"));
+
+    await sendNotice({ ...stagedRows(1)[0], emailType: "ERASURE_COMPLETED" });
+
+    expect(mockAttempt).toHaveBeenCalledTimes(1);
+    expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
+    expect(mockCaptureMessage.mock.calls[0][1]).toMatchObject({
+      fingerprint: ["email-send-terminal", "invalid_from_address"],
+      tags: { emailType: "ERASURE_COMPLETED" },
+    });
+  });
 
   it("reports a fan-out through sendToRecipients once, with counts by kind", async () => {
     mockDeliver
