@@ -378,6 +378,38 @@ describe("daily ops digest", () => {
     );
   });
 
+  it("starts no scheduling read once the money gauges have used the sample's budget, and still prints the money gauges", async () => {
+    const realNow = Date.now.bind(Date);
+    let spentMs = 0;
+    const clock = jest
+      .spyOn(Date, "now")
+      .mockImplementation(() => realNow() + spentMs);
+    // The parked-capture read, the last before the scheduling reads.
+    mockDb.payment.findFirst.mockImplementationOnce(async () => {
+      spentMs = 10_000;
+      return null;
+    });
+    schedulingAgesFound.current = {
+      ...NO_SCHEDULING_AGES,
+      checkoutHolds: 3 * 3600,
+    };
+    try {
+      const result = await run();
+      const { text } = sentEmail();
+
+      expect(result.unavailableSections).toEqual([]);
+      expect(text).toContain(
+        "Scheduling ages: not read this run: Unpaid trials still holding time, Unanswered reschedule proposals, Lapsed checkout and pay-link holds, Unanswered booking requests, Stream access revocations, Ended sessions without an outcome",
+      );
+      expect(text).not.toContain("oldest 3 h past due");
+      expect(text).toContain(
+        "Queue ages: Every queue's oldest item is within limit.",
+      );
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("counts this UTC month's sent bell recipients against the plan's runs, and warns from 80 percent", async () => {
     novuRunsThisMonth = 1_234;
     expect((await run()).headline).toBe("All clear");

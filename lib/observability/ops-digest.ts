@@ -67,6 +67,8 @@ const IDLE_ONLY_MS = 7 * DAY_MS;
 const RUN_HISTORY_MS = 180 * DAY_MS;
 /** Each vendor read; they run beside the database reads, inside the 24 s target timeout. */
 const HTTP_TIMEOUT_MS = 4_000;
+/** A scheduling read starts only this long into the gauge sample, so a slow database costs the digest those lines, not its send. */
+const SCHEDULING_READS_BUDGET_MS = 2_000;
 const VENDOR_PAGE_LIMIT = 5;
 const UPSTASH_WARN_PCT = 70;
 /** Novu Pro: workflow runs included a month; confirm in the Novu dashboard (billing-guardrails novu reference). */
@@ -383,6 +385,20 @@ function agesSection(
     });
   }
   return { items, notes: items.length === 0 ? [allClear] : [] };
+}
+
+/**
+ * The digest's gauge sample: the money and delivery gauges always, then the
+ * scheduling reads that start inside their budget; the rest print as not read.
+ */
+async function sampleAges(db: Db, now: Date): Promise<PendingAges> {
+  const until = Date.now() + SCHEDULING_READS_BUDGET_MS;
+  const ages = await readPendingAges(db, now, {
+    outOfTime: () => false,
+    schedulingOutOfTime: () => Date.now() >= until,
+  });
+  if (!ages) throw new Error("gauge sample not read");
+  return ages;
 }
 
 /**
@@ -948,7 +964,7 @@ export async function runOpsDigest(
     await read("Dead letters", () => deadLetterSection(db, now));
     // One sample feeds both gauge sections; a failed read marks both unavailable.
     let sampled: Promise<PendingAges> | undefined;
-    const ages = () => (sampled ??= readPendingAges(db, now));
+    const ages = () => (sampled ??= sampleAges(db, now));
     await read("Queue ages", async () =>
       agesSection(
         await ages(),
