@@ -24,9 +24,9 @@ export const MAX_CANDIDATE_STARTS_PER_ROW = 50;
  * O(window × rows) and runs outside the write transaction; `searchBudgetMs`
  * (lib/booking/allocation/budget.ts) lowers this ceiling to what the request
  * has left, so the validator read and the write keep their share. Past it the
- * walk stops and answers with the SLOT_SHORTAGE a full calendar produces, which
- * `allowPartial` turns into "place what fits". Mirrors `TOP_UP_TIME_BUDGET_MS`
- * (scripts/appointments/reconcile-occurrence-availability.ts).
+ * walk stops and throws `SearchTimeoutError` (503 `SEARCH_TIMEOUT`): it never
+ * saw the whole calendar, so neither a shortage nor a partial plan is answered.
+ * Mirrors `TOP_UP_TIME_BUDGET_MS` (scripts/appointments/reconcile-occurrence-availability.ts).
  */
 export const ALLOCATOR_SEARCH_TIME_BUDGET_MS = 10_000;
 
