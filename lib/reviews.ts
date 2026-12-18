@@ -157,7 +157,7 @@ export async function settleRecentAttendance(
   }
 }
 
-/** What a score read selects: the reviewer, the rating, the plan of a group booking, removal, staff exclusion and the engagement facts. */
+/** What a score read selects: the reviewer, the rating, when it was written, the plan of a group booking, removal, staff exclusion and the engagement facts. */
 export const scorableReviewSelect = {
   ...reviewEngagementSelect,
   id: true,
@@ -165,6 +165,7 @@ export const scorableReviewSelect = {
   learnerProfileId: true,
   excludedFromAggregateAt: true,
   deletedAt: true,
+  createdAt: true,
   appointment: {
     select: {
       ...reviewEngagementSelect.appointment.select,
@@ -184,6 +185,7 @@ export interface ScorableReview extends Omit<
   learnerProfileId: string;
   excludedFromAggregateAt: Date | null;
   deletedAt: Date | null;
+  createdAt: Date;
   appointment:
     | (NonNullable<ReviewEngagementFacts["appointment"]> & {
         webinar: { webinarPlanId: string } | null;
@@ -215,6 +217,16 @@ export interface PublishedScore {
   /** Mean of the votes rounded to 2 decimals; NULL below MIN_DISTINCT_REVIEWERS. */
   published: number | null;
   count: number;
+}
+
+/** Creation time of the newest review in `counted`, or null; an edit keeps `createdAt`, so editing an old review does not move it. */
+function newestCountedReviewAt(
+  counted: { createdAt: Date }[],
+): Date | null {
+  let newest: Date | null = null;
+  for (const { createdAt } of counted)
+    if (newest === null || createdAt > newest) newest = createdAt;
+  return newest;
 }
 
 /** Round to two decimals, the precision a score is stored at. */
@@ -332,12 +344,12 @@ export function exclusionUnpublishesScore(
   );
 }
 
-/** The exact delegate methods scoring touches. Narrow on purpose: the dry run
- *  in lib/reviews-recompute.ts stubs the writes against this type, so a new
- *  dependency here fails the build there. */
 /** The scoring rules a recompute applies; raise it when they change and the nightly catch-up recomputes every expert stored under a lower one, once. */
 export const SCORING_RULES_VERSION = 1;
 
+/** The exact delegate methods scoring touches. Narrow on purpose: the dry run
+ *  in lib/reviews-recompute.ts stubs the writes against this type, so a new
+ *  dependency here fails the build there. */
 export type ScoringTx = {
   expertReview: Pick<Tx["expertReview"], "findMany">;
   expertProfile: Pick<Tx["expertProfile"], "update">;
@@ -362,7 +374,8 @@ export async function recomputeConsultantRating(
     where: { expertProfileId: consultantProfileId },
     select: scorableReviewSelect,
   });
-  const person = scoreVotes(reviewerVotes(rows.filter(countedLive)));
+  const counted = rows.filter(countedLive);
+  const person = scoreVotes(reviewerVotes(counted));
 
   const plans = [
     ...new Map(
@@ -386,6 +399,7 @@ export async function recomputeConsultantRating(
     data: {
       publishedRating: person.published,
       ratedReviewerCount: person.count,
+      lastCountedReviewAt: newestCountedReviewAt(counted),
       ratingAggregatedAt: now,
       scoringRulesVersion: SCORING_RULES_VERSION,
     },

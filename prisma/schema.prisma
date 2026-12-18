@@ -3159,6 +3159,9 @@ model ExpertProfile {
   ratedReviewerCount  Int    @default(0)
   // The SCORING_RULES_VERSION (lib/reviews.ts) the stored score follows; the nightly catch-up recomputes a lower one once.
   scoringRulesVersion Int    @default(0)
+  // Creation time of the newest live review that counts toward publishedRating, NULL when none;
+  // written by every recompute and read by the "Recently reviewed" sort.
+  lastCountedReviewAt DateTime? @db.Timestamptz(3)
 
   // No longer read or written; a later _contract migration drops them and their indexes.
   publishedRatingOneToOne Float? @ignore

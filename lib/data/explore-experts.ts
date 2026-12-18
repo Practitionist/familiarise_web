@@ -233,13 +233,9 @@ export function orderByForSort(
       // The number the card prints is the distinct reviewer count, so the order and the number agree.
       return [{ ratedReviewerCount: "desc" }, { createdAt: "desc" }];
     case "trending":
-      // #1554 — "trending" is recent review ACTIVITY: `ratingAggregatedAt` is
-      // stamped by every recompute, i.e. every review mutation, and excludes
-      // moderated-away rows the same way the retired count did (Prisma cannot
-      // filter a relation _count inside orderBy). Distinct from "Most
-      // Reviews", which is volume.
+      // "Recently reviewed": the newest counted review's creation time, never the last recompute.
       return [
-        { ratingAggregatedAt: { sort: "desc", nulls: "last" } },
+        { lastCountedReviewAt: { sort: "desc", nulls: "last" } },
         { ratedReviewerCount: "desc" },
       ];
     case "rating":
