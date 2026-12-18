@@ -50,8 +50,11 @@ export function verificationReviewBody(input: {
   };
 }
 
-/** Taking a public review down. */
-export const reviewRemovalBody = (reason: string) => ({ reason });
+/** Taking a public review down from a report's page; the report's ground goes into the author's notice. */
+export const reviewRemovalBody = (reason: string, reportId?: string) => ({
+  reason,
+  ...(reportId ? { reportId } : {}),
+});
 
 /** A newsletter send: a test goes to the sender and needs no reason, a warm-up goes to the most recent N. */
 export function broadcastSendBody(input: {

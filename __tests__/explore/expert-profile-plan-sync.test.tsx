@@ -253,8 +253,11 @@ function renderProfile() {
     <ExpertProfileClient
       consultantDetails={details}
       userDetails={details.user}
-      reviews={[]}
-      reviewTracks={{ ONE_TO_ONE: false, GROUP: false }}
+      reviews={{ reviews: [], nextCursor: null }}
+      reviewSummary={{
+        tracks: { ONE_TO_ONE: false, GROUP: false },
+        breakdown: { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 },
+      }}
       digitalProducts={[]}
     />,
   );

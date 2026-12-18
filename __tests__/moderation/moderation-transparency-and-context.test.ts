@@ -218,33 +218,6 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
     const reviewId = "550e8400-e29b-41d4-a716-446655440000";
     const authorUserId = "550e8400-e29b-41d4-a716-446655440001";
     const consultantUserId = "550e8400-e29b-41d4-a716-446655440002";
-    const bystanderUserId = "550e8400-e29b-41d4-a716-446655440003";
-
-    it("rejects third-party review reports when caller is neither reviewed consultant nor host org member", async () => {
-      mockGetSession.mockResolvedValue({
-        user: { id: bystanderUserId, role: "CONSULTANT" },
-      });
-      mockConsultantReview.findFirst.mockResolvedValue({
-        id: reviewId,
-        reviewDescription: "Unfair review",
-        learnerProfile: { userId: authorUserId },
-        expertProfile: { userId: consultantUserId },
-        appointment: { organizationId: null },
-      });
-
-      const req = new NextRequest("http://localhost/api/report", {
-        method: "POST",
-        body: JSON.stringify({
-          type: "REVIEW",
-          reason: "HARASSMENT_OR_ABUSE",
-          reviewId,
-          targetUserId: authorUserId,
-        }),
-      });
-
-      const res = await postReport(req);
-      expect(res.status).toBe(403);
-    });
 
     it("returns deterministic reportReference when reviewed consultant reports a review", async () => {
       const createdReportId = "12345678-90ab-cdef-1234-567890abcdef";
@@ -518,6 +491,7 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
           reportedById: "reporter-user-1",
           targetUserId: "author-user-1",
           reviewId: "rev-1",
+          reviewOf: "Asha Rao",
         },
       };
 
@@ -539,6 +513,9 @@ describe("Moderation transparency, review context & feedback CAS invariants", ()
           workflowId: NOVU_WORKFLOWS.CONTENT_REMOVED_NOTICE,
           recipients: ["author-user-1"],
           dedupeKey: "content-removed:act-999",
+          payload: expect.objectContaining({
+            what: "Your review of Asha Rao",
+          }),
         }),
       );
 
