@@ -3,6 +3,7 @@ import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
 import {
   AppointmentSlot,
+  BOOKING_STATUS,
   CustomSlot,
   isValidOvernightSlot,
   makeLocalizer,
@@ -19,7 +20,9 @@ import {
 import { isOccupiedByLiveAppointment } from "@/utils/scheduling-engine/ScheduleValidationService";
 import { getSession } from "@/lib/auth-server";
 import {
+  buildHeldBuckets,
   buildOverlapMetaIndex,
+  isHeldOnly,
   overlapMetaCandidatesFor,
   type OverlapAppointmentMeta,
   type AppointmentForOverlapMeta,
@@ -81,6 +84,10 @@ type SlotTimingWithOverlap = TIntervalTiming & {
   outsideCoHostHoursOf?: string[];
   /** Starts later than a 1:1 booking may be placed. */
   beyondHorizon?: true;
+  /** A booked session of the host's own that no published window covers; only for a viewer who sees booking details. */
+  outsidePublishedHours?: true;
+  /** Wholly held for a host booking that is not confirmed yet; only for a viewer who sees booking details. */
+  onHold?: true;
 };
 
 // #1164 — browser-only cache for the polling grid. `private`, not the sibling's
@@ -947,6 +954,7 @@ export async function GET(
     // No overlap metadata is attached to these: the consultant may see that the
     // time is taken, not what it is taken by (ADR 20). Already resolved by the
     // Promise.all above — this await does not add a round-trip.
+    const otherPartySlots: { startsAt: Date; endsAt: Date }[] = [];
     if (consulteeUserId || coHostProfiles.length > 0) {
       const [consulteeAppointments, coHostAppointments] = await Promise.all([
         consulteeOccupancy,
@@ -960,10 +968,15 @@ export async function GET(
           if (!seen.has(slot.id)) {
             seen.add(slot.id);
             rawSlotsOfAppointment.push(slot);
+            otherPartySlots.push(slot);
           }
         }
       }
     }
+    // Another party's busy time over a host hold leaves the cell booked.
+    const heldBuckets = includeAppointmentDetails
+      ? buildHeldBuckets(detailAppointments, otherPartySlots)
+      : new Set<number>();
 
     // Occupied time clipped to the window; an impossible row is dropped and
     // reported once per row per day, never once per poll.
@@ -1156,6 +1169,9 @@ export async function GET(
       timezone,
       type: consultant.scheduleType === "WEEKLY" ? "WEEKLY" : "CUSTOM",
     });
+    const uncoveredStarts = new Set(
+      orphanCells.map((cell) => new Date(cell.startsAt).getTime()),
+    );
     if (orphanCells.length > 0) {
       const loc = makeLocalizer(timezone);
       for (const cell of orphanCells) {
@@ -1230,6 +1246,20 @@ export async function GET(
             startMs,
             endMs,
           );
+          // The index holds the host's own bookings only, so a learner's or a
+          // co-host's busy time outside the hours is never flagged.
+          if (
+            uncoveredStarts.has(startMs) &&
+            slot.overlappingAppointments.length > 0
+          ) {
+            slot.outsidePublishedHours = true;
+          }
+          if (
+            slot.bookingStatus === BOOKING_STATUS.FULLY_BOOKED &&
+            isHeldOnly(heldBuckets, startMs, endMs)
+          ) {
+            slot.onHold = true;
+          }
         }
         // The writers refuse a start at or before the cutoff.
         if (endMs > nowMs && startMs <= leadCutoffMs) slot.tooSoon = true;

@@ -58,8 +58,9 @@ minus the zone's offset on that date. `weeklyLocalColumnsForSave`
 (`lib/scheduling/weeklyUtcOffset.ts`) adds the same offset back, which recovers
 exactly what the consultant typed in every zone, including zones whose offset has
 changed since 1970. Every writer derives the five columns this way before it
-validates, merges and stores the row: the settings PUT, onboarding, the two
-per-row routes, the zone conversion route and the seed.
+validates, merges and stores the row: the settings PUT (the Availability page's
+save), onboarding, the zone conversion route and the seed. No route writes a
+single row.
 
 Coalescing (`mergeAdjacentWeeklyRows`) compares the local columns: two rows fold
 only when they share a zone and a local day, neither crosses local midnight, and
@@ -241,3 +242,6 @@ boundaries are pinned in `__tests__/dashboards/home-boundaries-clock-change.test
 - **Today's offset for the local columns.** The dual-write derived the local
   columns from the save-time offset, while the editor converted on 1970-01-01,
   which stored the wrong local hour for DST zones saved in summer.
+- **Per-row weekly writers.** `POST /api/scheduling/availability/weekly` and
+  `PUT`/`PATCH`/`DELETE` on `weekly/[id]` wrote one row outside the save's
+  stale-copy digest. Deleted; those routes only read.
