@@ -6,7 +6,7 @@ A review schema change ships as an expand-only migration folder and reaches each
 
 Every schema change is a migration folder under `prisma/migrations` in the same pull request as the code that needs it. `.github/workflows/db-migrate.yml` applies it once the owner approves the run: to `familiarise-dev` after a push to `dev`, then to `familiarise-prod` after a push to `prod`. Nobody runs `prisma db push`, `migrate deploy` or a database-writing `npm run db:*` script against either project; the whole path is in [`docs/prisma/README.md`](../prisma/README.md).
 
-A migration can be applied before the code that reads it deploys, and the code already serving keeps running against the new schema until its replacement is live. So a review migration is additive: a nullable or defaulted column, a table, a CHECK on new columns, or an index built `CONCURRENTLY` in its own folder. A drop waits for a later `_contract` folder, after no deployed code reads the column; the four two-track score columns retired by the single score are `@ignore` in `schema.prisma` until that folder.
+A migration can be applied before the code that reads it deploys, and the code already serving keeps running against the new schema until its replacement is live. So a review migration is additive: a nullable or defaulted column, a table, a CHECK added `NOT VALID` and validated in the next folder, or an index built `CONCURRENTLY` in its own folder. A drop waits for a later `_contract` folder, after no deployed code reads the column; the four two-track score columns retired by the single score are `@ignore` in `schema.prisma` until that folder.
 
 ## How the scores are filled
 
