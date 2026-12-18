@@ -74,7 +74,7 @@ function WeeklyZoneNotice({
     !sameTimeZone(browserTimezone, weeklyTimezone);
   return (
     <div className="space-y-2">
-      <p className="flex items-center text-sm text-zinc-600">
+      <p className="flex items-center text-sm text-muted-foreground">
         <Globe className="w-4 h-4 mr-1 shrink-0" aria-hidden="true" />
         Times are in {weeklyTimezone} and follow daylight saving automatically.
         {isAccountZoneElsewhere && " This is your account's time zone."}
@@ -118,7 +118,7 @@ function CustomZoneNotice({
     browserTimezone !== null && sameTimeZone(browserTimezone, customTimezone);
   return (
     <div className="space-y-2">
-      <p className="flex items-center text-sm text-zinc-600">
+      <p className="flex items-center text-sm text-muted-foreground">
         <Globe className="w-4 h-4 mr-1 shrink-0" aria-hidden="true" />
         Dates and times are in {customTimezone}
         {isDeviceZone ? ", this device's time zone." : "."}
@@ -147,9 +147,9 @@ function InactiveScheduleNote({
   return (
     <div
       aria-live="polite"
-      className="rounded-lg border border-dashed border-zinc-300 bg-zinc-50 p-4 text-sm text-zinc-500"
+      className="rounded-lg border border-dashed border-muted-foreground/30 bg-muted/50 p-4 text-sm text-muted-foreground"
     >
-      <p className="font-medium text-zinc-600">{label} is inactive</p>
+      <p className="font-medium">{label} is inactive</p>
       <p className="mt-1">
         {summary}. Select this schedule type above to view and edit.
       </p>
@@ -207,9 +207,11 @@ export function AvailabilityEditor({
         day: "numeric",
         year: "numeric",
       });
-      let dayClass = "hover:bg-zinc-200";
-      if (isSelected) dayClass = "hover:bg-zinc-200 bg-zinc-900 text-white";
-      if (isOver) dayClass = "text-zinc-400 cursor-not-allowed";
+      let dayClass = "hover:bg-muted-foreground/20";
+      if (isSelected) {
+        dayClass = "bg-primary text-primary-foreground hover:bg-primary/90";
+      }
+      if (isOver) dayClass = "text-muted-foreground/60 cursor-not-allowed";
 
       days.push(
         <button
@@ -244,7 +246,7 @@ export function AvailabilityEditor({
             <Label htmlFor="WEEKLY" className="font-medium flex items-center">
               <Calendar className="w-4 h-4 mr-1" />
               Weekly Recurring
-              <span className="ml-2 text-xs text-zinc-500">
+              <span className="ml-2 text-xs text-muted-foreground">
                 (Shows recurring slots)
               </span>
             </Label>
@@ -296,7 +298,7 @@ export function AvailabilityEditor({
             <Label htmlFor="CUSTOM" className="font-medium flex items-center">
               <CalendarDays className="w-4 h-4 mr-1" />
               Custom Schedule
-              <span className="ml-2 text-xs text-zinc-500">
+              <span className="ml-2 text-xs text-muted-foreground">
                 (Shows specific date slots)
               </span>
             </Label>
@@ -318,7 +320,7 @@ export function AvailabilityEditor({
                 <div className="flex justify-between items-center mb-4">
                   <button
                     type="button"
-                    className="text-zinc-900 hover:bg-zinc-100 p-2 rounded-full"
+                    className="text-foreground hover:bg-accent p-2 rounded-full"
                     onClick={onPrevMonth}
                     aria-label="Previous month"
                   >
@@ -327,7 +329,7 @@ export function AvailabilityEditor({
                   <span className="font-medium">{monthYear(currentDate)}</span>
                   <button
                     type="button"
-                    className="text-zinc-900 hover:bg-zinc-100 p-2 rounded-full"
+                    className="text-foreground hover:bg-accent p-2 rounded-full"
                     onClick={onNextMonth}
                     aria-label="Next month"
                   >
@@ -347,7 +349,7 @@ export function AvailabilityEditor({
               {!Object.keys(customSlots).some(
                 (dateString) => dateString >= customTodayKey,
               ) && (
-                <p className="text-sm text-zinc-600">
+                <p className="text-sm text-muted-foreground">
                   You have no upcoming dates. Add dates so learners can book
                   you.
                 </p>
@@ -355,7 +357,7 @@ export function AvailabilityEditor({
 
               {/* A season of custom dates can run past 40 entries; they scroll in their own region. */}
               {Object.keys(customSlots).length > 0 && (
-                <p className="text-xs text-zinc-500">
+                <p className="text-xs text-muted-foreground">
                   {Object.keys(customSlots).length} date(s) configured
                 </p>
               )}

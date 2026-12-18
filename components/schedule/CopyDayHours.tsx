@@ -92,7 +92,7 @@ export function CopyDayHours({
                   <input
                     id={`${baseId}-${day.key}`}
                     type="checkbox"
-                    className="h-4 w-4 rounded border-zinc-300"
+                    className="h-4 w-4 accent-primary"
                     aria-describedby={held > 0 ? noteId : undefined}
                     checked={chosen.includes(day.key)}
                     onChange={(e) =>
@@ -105,7 +105,7 @@ export function CopyDayHours({
                   />
                   <label htmlFor={`${baseId}-${day.key}`}>{day.name}</label>
                   {held > 0 && (
-                    <span id={noteId} className="text-xs text-zinc-500">
+                    <span id={noteId} className="text-xs text-muted-foreground">
                       Replaces the {held} {held === 1 ? "slot" : "slots"} on{" "}
                       {day.name}
                     </span>
@@ -130,7 +130,7 @@ export function CopyDayHours({
         </fieldset>
       )}
       {copiedTo && (
-        <p role="status" className="text-sm text-zinc-600">
+        <p role="status" className="text-sm text-muted-foreground">
           Copied {label}&apos;s hours to {copiedTo}.
         </p>
       )}

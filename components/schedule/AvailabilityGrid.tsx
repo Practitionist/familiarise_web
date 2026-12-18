@@ -66,7 +66,7 @@ export function AvailabilityGrid({
           [showError && errorId, slot.snapNotice && noticeId]
             .filter(Boolean)
             .join(" ") || undefined;
-        const inputClass = `min-w-0 ${!slot.isValid ? "border-red-500" : ""}`;
+        const inputClass = `min-w-0 ${!slot.isValid ? "border-destructive" : ""}`;
         return (
           <div key={`${dayKey}-${slotIndex}`} className="space-y-2">
             <div className="grid grid-cols-[1fr_auto_1fr_auto] items-center gap-2">
@@ -82,7 +82,9 @@ export function AvailabilityGrid({
                 className={inputClass}
                 step={PICKER_STEP_SECONDS}
               />
-              <span className="text-center text-sm text-zinc-500">to</span>
+              <span className="text-center text-sm text-muted-foreground">
+                to
+              </span>
               <Input
                 type="time"
                 aria-label={`${label} end, slot ${n}`}
@@ -98,14 +100,14 @@ export function AvailabilityGrid({
               <button
                 type="button"
                 onClick={() => onDeleteSlot(dayKey, slotIndex)}
-                className="rounded p-1 hover:bg-zinc-100 justify-self-center"
+                className="rounded p-1 hover:bg-accent justify-self-center"
                 aria-label={`Delete slot ${n} for ${label}`}
               >
                 <TrashIcon className="h-5 w-5" />
               </button>
             </div>
             {showError && (
-              <p id={errorId} className="text-sm text-red-600">
+              <p id={errorId} className="text-sm text-destructive">
                 {slot.errorMessage}
               </p>
             )}
