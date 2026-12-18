@@ -1555,7 +1555,6 @@ export async function refundRemovedAttendeeSeat(args: {
             paymentId: payment.id,
             amountPaise,
             currency: SETTLEMENT_CURRENCY,
-            required: isOrganiserInitiated,
           },
           { budgetMs: EMAIL_BUDGET_MS.REQUEST },
         ),

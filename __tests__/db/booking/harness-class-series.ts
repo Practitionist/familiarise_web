@@ -6,6 +6,7 @@ import { POST as cancel } from "../../../app/api/appointments/[appointmentId]/ca
 import { HOUR_MS, type SeededHost } from "./harness";
 import { seedSeatBuyer } from "./harness-seats";
 import { sessionUser } from "./harness-session";
+import { grantPlatformCancel } from "../../../lib/booking/platform-cancel";
 
 const DAY_MS = 24 * HOUR_MS;
 
@@ -105,27 +106,57 @@ export async function seatClassBuyer(
   return { userId: buyer.userId, paymentId: payment.id };
 }
 
-/** The host cancels the whole class through the real cancel route. */
-export async function hostCancels(host: SeededHost, appointmentId: string) {
-  sessionUser.current = {
-    id: host.userId,
-    role: "CONSULTANT",
-    expertProfileId: host.expertProfileId,
-    learnerProfileId: null,
-    name: "Host",
-  };
-  const res = await cancel(
-    new NextRequest(
-      `http://localhost/api/appointments/${appointmentId}/cancel`,
-      {
-        method: "POST",
-        body: JSON.stringify({ reason: "SCHEDULE_CONFLICT" }),
-        headers: { "Content-Type": "application/json" },
-      },
-    ),
-    { params: Promise.resolve({ appointmentId }) },
+/** Cancels the whole class through the real cancel route as `session`. */
+async function cancelAs(
+  session: Record<string, unknown>,
+  appointmentId: string,
+  door?: (request: NextRequest) => void,
+) {
+  sessionUser.current = session;
+  sessionUser.privileged = door !== undefined;
+  const request = new NextRequest(
+    `http://localhost/api/appointments/${appointmentId}/cancel`,
+    {
+      method: "POST",
+      body: JSON.stringify({ reason: "SCHEDULE_CONFLICT" }),
+      headers: { "Content-Type": "application/json" },
+    },
   );
+  door?.(request);
+  const res = await cancel(request, {
+    params: Promise.resolve({ appointmentId }),
+  });
   return { status: res.status, body: (await res.json()) as unknown };
+}
+
+/** The host cancels the whole class through the real cancel route. */
+export function hostCancels(host: SeededHost, appointmentId: string) {
+  return cancelAs(
+    {
+      id: host.userId,
+      role: "CONSULTANT",
+      expertProfileId: host.expertProfileId,
+      learnerProfileId: null,
+      name: "Host",
+    },
+    appointmentId,
+  );
+}
+
+/** An admin who is not a party cancels the whole class through the audited platform door. */
+export function staffCancels(staffUserId: string, appointmentId: string) {
+  return cancelAs(
+    {
+      id: staffUserId,
+      role: "ADMIN",
+      twoFactorEnabled: true,
+      expertProfileId: null,
+      learnerProfileId: null,
+      name: "Ops",
+    },
+    appointmentId,
+    (request) => grantPlatformCancel(request, `ops-${randomUUID()}`),
+  );
 }
 
 /** A verified host's two-session class at `price`, both sessions ahead, that admits a late joiner until session 2. */

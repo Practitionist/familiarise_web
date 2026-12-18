@@ -26,6 +26,7 @@ import {
   publicReviewSelect,
   sanitisePublicReview,
 } from "@/lib/data/review-public";
+import { engagementPayment } from "../fixtures/review-engagement";
 
 /**
  * Columns that must never reach a public surface, and why.
@@ -60,7 +61,7 @@ describe("the public review projection", () => {
     expect(Object.keys(publicReviewSelect)).not.toContain(column);
   });
 
-  it("does not select the reviewer's profile row, only their name and avatar", () => {
+  it("does not select the reviewer's profile row, only their name, avatar and the payments the engagement tag reads", () => {
     // The leak was here: `learnerProfile: { include: { user: ... } }` returns
     // every LearnerProfile scalar, which is where the reviewer's career goals
     // live. A review card needs a name and a picture.
@@ -69,6 +70,7 @@ describe("the public review projection", () => {
     expect(Object.keys(consultee.user.select).sort()).toEqual([
       "image",
       "name",
+      "payments",
     ]);
   });
 
@@ -82,14 +84,44 @@ describe("sanitisePublicReview", () => {
     isAnonymous: false,
     rating: 5,
     learnerProfileId: "cp-1",
+    expertProfileId: "ep-1",
     appointmentId: "appt-1",
     ratingUnitId: "class:c-1",
     excludedFromAggregateAt: null as Date | null,
     replyBody: "Thanks — glad it helped.",
     repliedAt: new Date("2026-09-01T00:00:00Z"),
     replyDeletedAt: null as Date | null,
-    learnerProfile: { user: { name: "Priya S.", image: null } },
+    track: "ONE_TO_ONE" as const,
+    appointment: {
+      payments: [engagementPayment("appt-1", 100_000)],
+    },
+    learnerProfile: { user: { name: "Priya S.", image: null, payments: [] } },
   };
+
+  it("replaces the engagement's payments with its tag and never ships payment data", () => {
+    const paid = sanitisePublicReview(base);
+    expect(paid.engagement).toBeNull();
+    expect(paid.learnerProfile).toEqual({
+      user: { name: "Priya S.", image: null },
+    });
+    expect("appointment" in paid).toBe(false);
+
+    const free = sanitisePublicReview({
+      ...base,
+      appointment: { payments: [] },
+    });
+    expect(free.engagement).toBe("FREE");
+    const anonymous = sanitisePublicReview({
+      ...base,
+      isAnonymous: true,
+      appointment: { payments: [] },
+    });
+    // The expert knows which of their bookings were free or refunded, so a tag would name the author.
+    expect(anonymous.engagement).toBeNull();
+    expect(JSON.stringify([paid, free, anonymous])).not.toMatch(
+      /amountPaise|payments/,
+    );
+  });
 
   it("keeps a live reply and strips excludedFromAggregateAt while projecting notCounted", () => {
     const out = sanitisePublicReview(base);

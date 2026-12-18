@@ -1640,18 +1640,21 @@ export async function POST(
           );
           return [];
         }),
+        // Email is required only for buyers and attendees (`attendeeUserIds`);
+        // unlike the bell, the host side's copies follow their switches.
         ...attendeeGroups.map((group) =>
           stageAppointmentCancelledEmail(prisma, {
             ...emailArgs,
             userIds: group.userIds,
+            attendeeUserIds: group.userIds,
             refundText: group.refundText,
             refundUserIds: group.refundText ? group.userIds : [],
-            requiredFor: bookedUserIds,
           }).catch(() => []),
         ),
         stageAppointmentCancelledEmail(prisma, {
           appointmentId,
           userIds: userIds.filter((id) => !attendeeUserIds.includes(id)),
+          attendeeUserIds: [consulteeUserId],
           startsAt: appointment.occurrences?.[0]?.startsAt ?? null,
           cancelledBy:
             notificationMeta.cancelledBy === notificationMeta.consultantUserId
@@ -1664,7 +1667,6 @@ export async function POST(
           refundUserIds: refund
             ? [consulteeUserId].filter((id): id is string => !!id)
             : [],
-          requiredFor: bookedUserIds,
           dashboardUrl: notificationHref(
             appointment.organizationId,
             "appointments",

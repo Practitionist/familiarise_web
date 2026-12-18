@@ -465,6 +465,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         const notice: TrialCancelNotice = {
           trialId,
           userIds,
+          learnerUserId: existingTrial.learnerProfile.user.id,
           required: trialCancelOverride(
             isTrialConsultee,
             isTrialConsultant,
@@ -882,6 +883,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
     const notice: TrialCancelNotice = {
       trialId,
       userIds: noticeUserIds,
+      learnerUserId: existingTrial.learnerProfile.user.id,
       required: trialCancelOverride(
         isLearner,
         isTrialExpert,

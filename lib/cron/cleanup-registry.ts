@@ -512,6 +512,42 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       }),
   },
 
+  // @cleanup-twin catch-up-review-scores
+  "catch-up-review-scores": {
+    meta: {
+      title: "Catch up review scores",
+      description:
+        "Recompute the score of each expert whose reviewed booking had a refund settle, a chargeback lost or its credits given back since the score was last computed, or whose score predates the current scoring rules",
+      operatorDescription:
+        "Updates expert review scores after refunds, lost chargebacks and returned credits, so a refunded booking stops counting",
+      category: "Refunds",
+      manualRun: "inline",
+    },
+    idle: {
+      alwaysRun: "Due once a day; a probe would save at most 30 calls a month.",
+    },
+    build: () =>
+      cleanupRoute({
+        job: "catch-up-review-scores",
+        run: async (req) => {
+          const { catchUpReviewScores } =
+            await import("@/lib/reviews-score-catch-up");
+          return catchUpReviewScores({
+            limit: parseLimitParamOrDefault(req, 50),
+          });
+        },
+        summarize: (r) => ({
+          found: r.found,
+          recomputed: r.recomputed,
+          failed: r.failed,
+          hasMore: r.hasMore,
+          checkpoint: r.checkpoint,
+        }),
+        items: (r) => ({ processed: r.recomputed, errors: r.failed }),
+        failureMessage: "Failed to catch up review scores",
+      }),
+  },
+
   // @cleanup-twin auto-renew-contracts
   "auto-renew-contracts": {
     meta: {

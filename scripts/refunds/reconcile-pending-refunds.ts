@@ -5,10 +5,7 @@
  * Registered as `reconcile-refunds` in lib/cron/cleanup-registry.ts.
  */
 
-import {
-  refundNoticeKind,
-  refundNoticeOverride,
-} from "@/lib/payments/operations/refund-cause";
+import { refundNoticeOverride } from "@/lib/payments/operations/refund-cause";
 import { startDeadline, untilAborted } from "@/lib/cron/run-deadline";
 import { refundMetadataObject } from "@/schemas/refund-metadata";
 import {
@@ -519,7 +516,6 @@ async function reconcilePendingRefundsUnlocked(
           paymentId: refund.payment.id,
           amountPaise: refund.amountPaise,
           currency: SETTLEMENT_CURRENCY,
-          required: refundNoticeKind(refund.reason) !== null,
         };
         const receipt = await prepareRefundProcessedEmail(receiptArgs).catch(
           () => null,
@@ -784,7 +780,6 @@ async function bindGatewayRefundToPlaceholder(
     paymentId: cascade.paymentId,
     amountPaise: cascade.amountPaise,
     currency: cascade.currency,
-    required: refundNoticeKind(cascade.reason) !== null,
   };
   const receipt =
     nextStatus === RefundStatus.SUCCEEDED

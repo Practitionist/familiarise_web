@@ -21,6 +21,13 @@ import {
   stripAnonymousReviewer,
   type SanitisedReview,
 } from "@/lib/data/review-privacy";
+import {
+  bookingPaymentsArgs,
+  reviewEngagementTag,
+  seatPaymentsArgs,
+  type ReviewEngagementFacts,
+  type ReviewEngagementTag,
+} from "@/lib/reviews-engagement";
 
 /**
  * Everything a public review surface is allowed to see.
@@ -63,39 +70,83 @@ export const publicReviewSelect = {
   },
   learnerProfile: {
     // Only what a review card renders. NOT the profile row: that is where the
-    // reviewer's career goals live.
-    select: { user: { select: { name: true, image: true } } },
+    // reviewer's career goals live. `payments` feeds the engagement tag and is
+    // dropped by the sanitiser.
+    select: {
+      user: {
+        select: { name: true, image: true, payments: seatPaymentsArgs },
+      },
+    },
   },
+  /** Feeds the engagement tag with `learnerProfile.user.payments`; dropped by the sanitiser. */
+  appointment: { select: { payments: bookingPaymentsArgs } },
 } as const;
+
+/** The reviewer as a public surface receives them: a name and an avatar. */
+export type PublicReviewer = { user: { name: string; image: string | null } };
 
 /** A review as a public surface receives it. */
 export type PublicReview<T extends PublicReviewShape> = Omit<
   SanitisedReview<T>,
-  "replyDeletedAt" | "excludedFromAggregateAt"
+  | "replyDeletedAt"
+  | "excludedFromAggregateAt"
+  | "appointment"
+  | "learnerProfile"
 > & {
+  learnerProfile: PublicReviewer | null;
   notCounted?: boolean;
+  /** "FREE" or "REFUNDED" when the engagement does not count toward the score; null on an anonymous row; never payment data. */
+  engagement: ReviewEngagementTag | null;
 };
 
-interface PublicReviewShape {
+type EngagementPayments = NonNullable<
+  ReviewEngagementFacts["learnerProfile"]
+>["user"]["payments"];
+
+interface PublicReviewShape extends Omit<
+  ReviewEngagementFacts,
+  "learnerProfile"
+> {
   isAnonymous: boolean;
   excludedFromAggregateAt?: Date | null;
   replyBody?: string | null;
   repliedAt?: Date | null;
   replyDeletedAt?: Date | null;
+  learnerProfile: {
+    user: { name: string; image: string | null; payments: EngagementPayments };
+  } | null;
 }
 
 /**
- * Strip the reviewer where they asked to be anonymous, drop a reply staff
- * have removed, and replace `excludedFromAggregateAt` with boolean `notCounted`.
+ * Strip the reviewer where they asked to be anonymous, drop a reply staff have
+ * removed, replace `excludedFromAggregateAt` with boolean `notCounted`, and
+ * replace the engagement's payments with its tag.
  */
 export function sanitisePublicReview<T extends PublicReviewShape>(
   review: T,
 ): PublicReview<T> {
+  // The expert knows which of their bookings were free or refunded, so an anonymous row carries no tag.
+  const engagement = review.isAnonymous ? null : reviewEngagementTag(review);
   const stripped = stripAnonymousReviewer(review);
-  const { replyDeletedAt, excludedFromAggregateAt, ...rest } = stripped;
+  const {
+    replyDeletedAt,
+    excludedFromAggregateAt,
+    appointment: _appointment,
+    learnerProfile,
+    ...rest
+  } = stripped;
+  const reviewer: PublicReviewer | null = learnerProfile
+    ? {
+        user: {
+          name: learnerProfile.user.name,
+          image: learnerProfile.user.image,
+        },
+      }
+    : null;
   const notCounted = Boolean(excludedFromAggregateAt);
-  if (!replyDeletedAt) return { ...rest, notCounted };
-  return { ...rest, replyBody: null, repliedAt: null, notCounted };
+  const out = { ...rest, learnerProfile: reviewer, notCounted, engagement };
+  if (!replyDeletedAt) return out;
+  return { ...out, replyBody: null, repliedAt: null };
 }
 
 export function sanitisePublicReviews<T extends PublicReviewShape>(
