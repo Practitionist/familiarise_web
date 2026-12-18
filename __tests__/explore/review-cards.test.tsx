@@ -14,6 +14,7 @@ import type { TPublicConsultantReview } from "@/types/review";
 import { publicReviewsQuerySchema } from "@/schemas/public-reviews";
 import { CreateReportSchema } from "@/schemas/moderation";
 import { reviewReportBody } from "@/components/reviews/ReportReviewDialog";
+import { publicScoreCaption } from "@/lib/reviews-display";
 
 jest.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: jest.fn() }),
@@ -188,4 +189,17 @@ it("takes the avatar initial by code point, so a letter outside the BMP stays wh
     <Review {...review({ learnerProfile: { user: { name: "𠮷野 S." } } })} />,
   );
   expect(screen.getByText("𠮷")).toBeInTheDocument();
+});
+
+describe("the score caption on the expert card and the details sheet", () => {
+  it.each([
+    ["no counted reviewer", 0],
+    ["1 to 4 counted reviewers", 3],
+  ])("says there are not enough ratings yet with %s", (_case, reviewers) => {
+    expect(publicScoreCaption(null, reviewers)).toBe("Not enough ratings yet");
+  });
+
+  it("names the reviewers a published score rests on", () => {
+    expect(publicScoreCaption(4.6, 6)).toBe("6 reviewers");
+  });
 });

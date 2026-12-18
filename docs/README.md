@@ -294,7 +294,7 @@ The public reputation rail (`ConsultantReview`, `ConsultantReviewRevision`, the 
 - [04-rating-cause-and-aggregate-exclusion.md](./reviews/04-rating-cause-and-aggregate-exclusion.md) - Ratings protection: the shared cause taxonomy, claim versus adjudication, excluded versus deleted
 - [05-moderation-and-reports.md](./reviews/05-moderation-and-reports.md) - Reporting a review, soft-delete on `CONTENT_REMOVED`, the staff queue
 - [06-schema-reference.md](./reviews/06-schema-reference.md) - Every column and index of the four models, with the index rationale
-- [07-deployment-and-deferred-work.md](./reviews/07-deployment-and-deferred-work.md) - Why the schema is additive-only, `db:preflight`, the push-then-recompute order, and the deferred issues
+- [07-deployment-and-deferred-work.md](./reviews/07-deployment-and-deferred-work.md) - How a review schema change reaches each database through `db-migrate.yml`, how the scores fill, and the deferred issues
 
 ---
 

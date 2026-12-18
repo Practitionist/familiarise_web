@@ -201,32 +201,52 @@ describe("catch-up-review-scores", () => {
     ]);
   });
 
-  it("recomputes once an expert scored before the single-score rules, with no refund to prompt it", async () => {
+  it.each([
+    ["before", new Date("2026-12-27T00:00:00Z")],
+    ["after", new Date("2027-01-15T00:00:00Z")],
+  ])(
+    "recomputes once an expert the earlier rules scored on a date %s the old cutoff, with no refund to prompt it",
+    async (_when, stampedAt) => {
+      const out = await inRoutedTransaction(async (tx) => {
+        const expertId = await expert(tx);
+        for (let i = 0; i < 5; i++) await oneToOne(tx, expertId, 5, null);
+        await tx.expertProfile.update({
+          where: { id: expertId },
+          data: {
+            publishedRating: 5,
+            ratedReviewerCount: 5,
+            ratingAggregatedAt: stampedAt,
+          },
+        });
+        const first = await catchUpReviewScores({ now: RUN_AT });
+        const scored = await scoreOf(tx, expertId);
+        const second = await catchUpReviewScores({ now: RUN_AT });
+        return { first: first.found, scored, second: second.found };
+      });
+      expect(out).toEqual({
+        first: 1,
+        scored: {
+          publishedRating: null,
+          ratedReviewerCount: 0,
+          ratingAggregatedAt: RUN_AT,
+        },
+        second: 0,
+      });
+    },
+  );
+
+  it("never recomputes again an expert the current rules scored, whatever the date", async () => {
     const out = await inRoutedTransaction(async (tx) => {
       const expertId = await expert(tx);
-      for (let i = 0; i < 5; i++) await oneToOne(tx, expertId, 5, null);
-      await tx.expertProfile.update({
-        where: { id: expertId },
-        data: {
-          publishedRating: 5,
-          ratedReviewerCount: 5,
-          ratingAggregatedAt: new Date("2026-12-27T00:00:00Z"),
-        },
-      });
-      const first = await catchUpReviewScores({ now: RUN_AT });
-      const scored = await scoreOf(tx, expertId);
-      const second = await catchUpReviewScores({ now: RUN_AT });
-      return { first: first.found, scored, second: second.found };
+      for (let i = 0; i < 5; i++) await oneToOne(tx, expertId, 5, paid);
+      await recomputeConsultantRating(
+        tx,
+        expertId,
+        new Date("2026-12-20T00:00:00Z"),
+      );
+      return (await catchUpReviewScores({ now: RUN_AT })).found;
     });
-    expect(out).toEqual({
-      first: 1,
-      scored: {
-        publishedRating: null,
-        ratedReviewerCount: 0,
-        ratingAggregatedAt: RUN_AT,
-      },
-      second: 0,
-    });
+    expect(out).toBe(0);
   });
 
   it("an expert whose recompute keeps failing does not stop the experts after it, and is tried again next pass", async () => {

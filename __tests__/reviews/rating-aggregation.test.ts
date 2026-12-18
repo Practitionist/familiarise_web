@@ -26,7 +26,9 @@ import {
   reviewPlan,
   reviewerVotes,
   scoreVotes,
+  SCORING_RULES_VERSION,
   type ScorableReview,
+  type ScoringTx,
 } from "@/lib/reviews";
 import { MIN_DISTINCT_REVIEWERS } from "@/lib/reviews-display";
 import { reviewers, scorable } from "../fixtures/scorable-review";
@@ -39,13 +41,22 @@ type PlanWrite = [
   score: { publishedRating: number | null; ratedReviewerCount: number },
 ];
 
+/** Narrows one bound array of the raw plan write, so a change to its bindings fails here. */
+function boundArray<T>(value: unknown, is: (item: unknown) => item is T): T[] {
+  if (!Array.isArray(value) || !value.every(is)) {
+    throw new Error(`unexpected plan write binding: ${String(value)}`);
+  }
+  return value;
+}
+const isString = (v: unknown): v is string => typeof v === "string";
+const isNumber = (v: unknown): v is number => typeof v === "number";
+const isRating = (v: unknown): v is number | null => v === null || isNumber(v);
+
 /** The plan scores one raw `UPDATE … FROM unnest(ids, ratings, counts)` statement writes. */
 function rawPlanWrites(sql: { sql: string; values: unknown[] }) {
-  const [ids, ratings, counts] = sql.values as [
-    string[],
-    (number | null)[],
-    number[],
-  ];
+  const ids = boundArray(sql.values[0], isString);
+  const ratings = boundArray(sql.values[1], isRating);
+  const counts = boundArray(sql.values[2], isNumber);
   const rows: PlanWrite[] = ids.map((id, i) => [
     id,
     { publishedRating: ratings[i], ratedReviewerCount: counts[i] },
@@ -55,40 +66,30 @@ function rawPlanWrites(sql: { sql: string; values: unknown[] }) {
 
 /** Runs the recompute over one expert's rows on a transaction that counts every statement; read B answers the live rows of the touched plans. */
 async function recompute(rows: ScorableReview[]) {
-  const findMany = jest.fn(async (args: { where: object }) =>
-    "expertProfileId" in args.where
-      ? rows
-      : rows.filter((r) => r.deletedAt === null && reviewPlan(r) !== null),
-  );
+  const findMany = jest
+    .fn()
+    .mockImplementation(async (args: { where: object }) =>
+      "expertProfileId" in args.where
+        ? rows
+        : rows.filter((r) => r.deletedAt === null && reviewPlan(r) !== null),
+    );
   const profile = jest.fn().mockResolvedValue({});
-  const webinarPlan = jest.fn().mockResolvedValue({});
-  const classPlan = jest.fn().mockResolvedValue({});
   const executeRaw = jest.fn().mockResolvedValue(0);
-  await recomputeConsultantRating(
-    {
-      expertReview: { findMany },
-      expertProfile: { update: profile },
-      webinarPlan: { update: webinarPlan },
-      classPlan: { update: classPlan },
-      $executeRaw: executeRaw,
-    } as never,
-    "expert-1",
-    NOW,
-  );
+  const tx: ScoringTx = {
+    expertReview: { findMany },
+    expertProfile: { update: profile },
+    $executeRaw: executeRaw,
+  };
+  await recomputeConsultantRating(tx, "expert-1", NOW);
   const raw = executeRaw.mock.calls.map((c) => rawPlanWrites(c[0]));
-  const planWrites = (kind: "webinar" | "class", updates: jest.Mock) => [
-    ...updates.mock.calls.map((c): PlanWrite => [c[0].where.id, c[0].data]),
-    ...raw.filter((w) => w.kind === kind).flatMap((w) => w.rows),
-  ];
+  const planWrites = (kind: "webinar" | "class") =>
+    raw.filter((w) => w.kind === kind).flatMap((w) => w.rows);
   return {
     reads: findMany.mock.calls.length,
-    planStatements:
-      webinarPlan.mock.calls.length +
-      classPlan.mock.calls.length +
-      executeRaw.mock.calls.length,
+    planStatements: executeRaw.mock.calls.length,
     person: profile.mock.calls[0][0].data,
-    webinar: planWrites("webinar", webinarPlan),
-    class: planWrites("class", classPlan),
+    webinar: planWrites("webinar"),
+    class: planWrites("class"),
   };
 }
 
@@ -124,6 +125,7 @@ describe("one vote per distinct reviewer", () => {
       publishedRating: 4.8,
       ratedReviewerCount: 5,
       ratingAggregatedAt: NOW,
+      scoringRulesVersion: SCORING_RULES_VERSION,
     });
   });
 });

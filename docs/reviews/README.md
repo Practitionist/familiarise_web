@@ -12,7 +12,7 @@ This folder is the reference: how the subsystem works, what every column means, 
 4. [04-rating-cause-and-aggregate-exclusion.md](04-rating-cause-and-aggregate-exclusion.md) — ratings protection: how the cause round-trips, the "Not counted in rating" label, and who is told.
 5. [05-moderation-and-reports.md](05-moderation-and-reports.md) — reporting a review by any signed-in non-author, the `RPT-` reference, the admin-only and resolved-report gates, soft-delete, the author's takedown notice, and the staff surfaces.
 6. [06-schema-reference.md](06-schema-reference.md) — every column and index of the four models.
-7. [07-deployment-and-deferred-work.md](07-deployment-and-deferred-work.md) — why the schema is additive-only, the push order, and what is deliberately deferred.
+7. [07-deployment-and-deferred-work.md](07-deployment-and-deferred-work.md) — how a review schema change reaches each database, how the scores fill, and what is deliberately deferred.
 
 ## Source code map
 
@@ -40,7 +40,6 @@ The table below lists the files the reviews subsystem is built from.
 | `lib/reviews-recompute.ts`                                 | `recomputeAllConsultantRatings`, the full recompute; shared by the script and the seed                             |
 | `scripts/db/recompute-consultant-ratings.ts`               | `npm run db:recompute-ratings`, the command over it                                                                |
 | `prisma/seedFiles/7b-create-consultant-reviews.ts`         | Seeds reviews per track and per-call feedback, then runs the recompute                                             |
-| `scripts/db/preflight-push.ts`                             | `npm run db:preflight`, the destructive-push guard                                                                 |
 | `components/reviews/ProfileReviewComposer.tsx`             | The composer, a client island on the expert's profile                                                              |
 | `components/reviews/ReviewComposer.tsx`                    | The form the island wraps; always `POST`s, edit or not                                                             |
 | `components/reviews/SessionReviewCard.tsx`                 | The same form on a booking's detail page, the target of Home's "Rate" prompt                                       |
@@ -52,7 +51,6 @@ The table below lists the files the reviews subsystem is built from.
 | `__tests__/reviews/public-review-allowlist.test.ts`        | Pins the public projection against leakage                                                                         |
 | `__tests__/reviews/review-privacy.test.ts`                 | Pins the anonymity strip and the public name form                                                                  |
 | `__tests__/db/reviews/review-public-surfaces.db.test.ts`   | Paging, the breakdown, "My reviews", the takedown notice and the reporter's relation, on real rows                 |
-| `__tests__/db/preflight-push.test.ts`                      | Feeds the guard the real reverting plan                                                                            |
 
 ## Related decisions
 

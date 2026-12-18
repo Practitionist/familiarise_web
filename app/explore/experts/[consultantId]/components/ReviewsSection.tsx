@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { CalendarCheck, Star, MessageSquare } from "lucide-react";
 import type { ExpertReviewSummary } from "@/lib/data/expert-reviews";
-import { scoreCountsLabel } from "@/lib/reviews-display";
+import { NOT_ENOUGH_RATINGS, scoreCountsLabel } from "@/lib/reviews-display";
 import type { PublicReviewCard } from "@/schemas/public-reviews";
 import Review from "./Review";
 import { MoreReviews } from "./MoreReviews";
@@ -74,7 +74,7 @@ export function ReviewsSection({
               ) : (
                 reviewCount > 0 && (
                   <span className="text-sm text-muted-foreground">
-                    Not enough ratings yet
+                    {NOT_ENOUGH_RATINGS}
                   </span>
                 )
               )}

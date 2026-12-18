@@ -335,6 +335,9 @@ export function exclusionUnpublishesScore(
 /** The exact delegate methods scoring touches. Narrow on purpose: the dry run
  *  in lib/reviews-recompute.ts stubs the writes against this type, so a new
  *  dependency here fails the build there. */
+/** The scoring rules a recompute applies; raise it when they change and the nightly catch-up recomputes every expert stored under a lower one, once. */
+export const SCORING_RULES_VERSION = 1;
+
 export type ScoringTx = {
   expertReview: Pick<Tx["expertReview"], "findMany">;
   expertProfile: Pick<Tx["expertProfile"], "update">;
@@ -384,6 +387,7 @@ export async function recomputeConsultantRating(
       publishedRating: person.published,
       ratedReviewerCount: person.count,
       ratingAggregatedAt: now,
+      scoringRulesVersion: SCORING_RULES_VERSION,
     },
   });
   await writePlanScores(tx, "webinar", scored);

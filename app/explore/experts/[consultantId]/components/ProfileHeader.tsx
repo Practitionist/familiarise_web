@@ -16,7 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { User } from "@prisma/client";
 import type { ConsultantDetailData } from "../types";
-import { scoreCountsLabel } from "@/lib/reviews-display";
+import { NOT_ENOUGH_RATINGS, scoreCountsLabel } from "@/lib/reviews-display";
 
 interface ProfileHeaderProps {
   userDetails: Pick<
@@ -129,7 +129,7 @@ export function ProfileHeader({
                     consultantDetails.ratedReviewerCount,
                     reviewCount,
                   )
-                : "Not enough ratings yet"}
+                : NOT_ENOUGH_RATINGS}
             </span>
           </div>
 

@@ -147,6 +147,27 @@ describe("Data Cache keys after the single review score", () => {
   });
 
   it.each([
+    [
+      "curated experts",
+      "curated-experts",
+      "v3",
+      ["rating", 8, null],
+      () => getCuratedExperts("rating", 8, null),
+    ],
+    [
+      "top experts in a domain",
+      "top-experts-in-domain",
+      "v3",
+      ["d1", 12],
+      () => getTopExpertsInDomain("d1", 12),
+    ],
+    [
+      "default consultants page",
+      "default-consultants-page",
+      "v3",
+      ["rating", 12, null],
+      () => getDefaultConsultantsPage("rating", 12, null),
+    ],
     ["home experts", "home-experts", "v3", [], () => getHomeExperts()],
     [
       "newest programs",

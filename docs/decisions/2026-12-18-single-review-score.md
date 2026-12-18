@@ -29,7 +29,7 @@ An expert carried two published scores: a 1:1 score from distinct clients and a 
 
 ## Consequences
 
-- `ExpertProfile`, `WebinarPlan` and `ClassPlan` gain `publishedRating` and `ratedReviewerCount`, with range CHECKs. The four two-track columns are `@ignore` and a later `_contract` migration drops them and their indexes, after this change is on production.
+- `ExpertProfile`, `WebinarPlan` and `ClassPlan` gain `publishedRating` and `ratedReviewerCount`, with range CHECKs, and `ExpertProfile` gains `scoringRulesVersion`. The four two-track columns are `@ignore` and a later `_contract` migration drops them and their indexes, after this change is on production.
 - The recompute keeps its single entry point and callers; it writes the expert and every plan their reviews touch in one Serializable transaction.
-- Every stored score is recomputed once under the new rule by the nightly catch-up job (`SCORING_RULES_CHANGED_AT`) or at once by `npm run db:recompute-ratings`.
+- Every stored score is recomputed once under the new rule by the nightly catch-up job, whenever production deploys: the job selects experts whose `scoringRulesVersion` is below `SCORING_RULES_VERSION`, a column only this code writes, so no date has to be guessed and no manual step is needed.
 - The organisation quality number is unchanged: it reads private session feedback.

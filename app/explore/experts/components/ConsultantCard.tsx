@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import Image from "next/image";
 import Link from "next/link";
 import type { IConsultantCardData } from "@/types/consultant";
-import { reviewerCountLabel } from "@/lib/reviews-display";
+import { publicScoreCaption } from "@/lib/reviews-display";
 import { CompanyLogo } from "@/components/ui/company-logo";
 import {
   Star,
@@ -302,9 +302,10 @@ export const ConsultantCard = memo(function ConsultantCard({
                   </>
                 ) : null}
                 <span className="text-sm text-muted-foreground">
-                  {consultant.rating !== null
-                    ? reviewerCountLabel(consultant.reviewCount ?? 0)
-                    : "Not enough ratings yet"}
+                  {publicScoreCaption(
+                    consultant.rating,
+                    consultant.reviewCount ?? 0,
+                  )}
                 </span>
               </div>
             </div>

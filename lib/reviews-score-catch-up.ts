@@ -9,10 +9,11 @@ import {
   type RunFailureReporter,
 } from "@/lib/observability/run-failures";
 import { RETURNED_DISPUTE_STATUSES } from "@/lib/payments/refundable-balance";
-import { recomputeConsultantRating } from "@/lib/reviews";
+import {
+  recomputeConsultantRating,
+  SCORING_RULES_VERSION,
+} from "@/lib/reviews";
 
-/** A score stamped before this instant was computed under earlier scoring rules and is recomputed once. */
-const SCORING_RULES_CHANGED_AT = new Date("2026-12-28T00:00:00Z");
 /** A refund's transaction can commit after a recompute that began later than the refund's stamp. */
 const SETTLE_MARGIN = "5 minutes";
 /** Experts examined per statement; a run reads windows until its slice or its time is spent. */
@@ -33,7 +34,7 @@ export interface CatchUpReviewScoresResult {
 
 /**
  * The next window of experts after `after`, by id, each with whether its score
- * is due: never computed, computed before the scoring rules changed, or older
+ * is due: never computed, computed under an earlier SCORING_RULES_VERSION, or older
  * than a refund reaching SUCCEEDED or a dispute reaching a returned ending on a
  * live review's booking. A credit given back always lands with a SUCCEEDED
  * refund row in the same transaction.
@@ -45,7 +46,7 @@ async function nextWindow(
   return prisma.$queryRaw<{ id: string; due: boolean }[]>(Prisma.sql`
     SELECT ep.id, (
       ep."ratingAggregatedAt" IS NULL
-      OR ep."ratingAggregatedAt" < ${SCORING_RULES_CHANGED_AT}
+      OR ep."scoringRulesVersion" < ${SCORING_RULES_VERSION}
       OR EXISTS (
         SELECT 1
         FROM "ExpertReview" r

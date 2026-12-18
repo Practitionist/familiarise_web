@@ -32,6 +32,19 @@ export function reviewerCountLabel(count: number): string {
   return plural(count, "reviewer");
 }
 
+/** What every public surface says in place of a score that has not published, whatever its reviewer count. */
+export const NOT_ENOUGH_RATINGS = "Not enough ratings yet";
+
+/** The line beside a card's star: its reviewers once published, otherwise NOT_ENOUGH_RATINGS. */
+export function publicScoreCaption(
+  published: number | null,
+  reviewers: number,
+): string {
+  return published === null
+    ? NOT_ENOUGH_RATINGS
+    : reviewerCountLabel(reviewers);
+}
+
 /** The expert's own view of their score: "From N reviewers", or "N of 5 reviewers" below the gate. */
 export function scoreProgressLabel(
   published: number | null,

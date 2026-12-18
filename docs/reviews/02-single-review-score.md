@@ -21,7 +21,7 @@ published      = NULL                  otherwise
 
 There is no prior and no recency term. The count printed beside every published score is the disclosure that lets a 5.0 from five people sit above a 4.8 from two hundred in a sort without misleading anyone.
 
-`MIN_DISTINCT_REVIEWERS` lives in `lib/reviews-display.ts`, the client-safe module, so the expert's dashboard, the policy page and the ranking page read the same value as the recompute. It is a code constant, not a column or an environment variable: a per-expert value would invite tuning, and an environment variable lets a preview and production disagree about a number users can see. A change is a code commit plus `npm run db:recompute-ratings`.
+`MIN_DISTINCT_REVIEWERS` lives in `lib/reviews-display.ts`, the client-safe module, so the expert's dashboard, the policy page and the ranking page read the same value as the recompute. It is a code constant, not a column or an environment variable: a per-expert value would invite tuning, and an environment variable lets a preview and production disagree about a number users can see. A change is a code commit that also raises `SCORING_RULES_VERSION`, so the nightly catch-up recomputes every stored score once.
 
 ## What counts
 
@@ -65,28 +65,30 @@ That is 1 or 2 reads and 1 to 3 writes, however many plans the expert's reviews 
 
 ### When a score catches up
 
-A refund, a lost chargeback or a credit return changes no score when it settles. The nightly `catch-up-review-scores` job (`lib/reviews-score-catch-up.ts`, 18:55 UTC, 50 due experts a run, 200 at most) recomputes each expert whose score is due, each in its own Serializable transaction: never scored, scored before `SCORING_RULES_CHANGED_AT`, or older than a refund reaching `SUCCEEDED` or a dispute reaching a returned ending on a live review's booking. A plan is recomputed whenever an expert holding any of its reviews is. It walks experts by id in windows of 500 from the last run's checkpoint. `SCORING_RULES_CHANGED_AT` is the instant after which every stored score was written by the single-score code: an expert stamped earlier is recomputed once, so a full pass after it takes ⌈experts ÷ 50⌉ nights. `npm run db:recompute-ratings` recomputes everyone at once.
+A refund, a lost chargeback or a credit return changes no score when it settles. The nightly `catch-up-review-scores` job (`lib/reviews-score-catch-up.ts`, 18:55 UTC, 50 due experts a run, 200 at most) recomputes each expert whose score is due, each in its own Serializable transaction: never scored, stored under a `scoringRulesVersion` below `SCORING_RULES_VERSION`, or older than a refund reaching `SUCCEEDED` or a dispute reaching a returned ending on a live review's booking. A plan is recomputed whenever an expert holding any of its reviews is. It walks experts by id in windows of 500 from the last run's checkpoint.
+
+Every recompute writes `scoringRulesVersion = SCORING_RULES_VERSION` (1 for the single score). The migration adds the column at 0 and earlier code never writes it, so whenever this code reaches production every expert it has not yet recomputed is due exactly once, however long before or after the migration the deploy lands; a full pass takes ⌈experts ÷ 50⌉ nights and needs no manual step. A later change to the scoring rules raises the constant and gets the same one-time pass. `npm run db:recompute-ratings` recomputes everyone at once but is never required.
 
 ## The columns
 
-| Model           | Columns                                                       | Meaning                                                                                          |
-| --------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `ExpertProfile` | `publishedRating`, `ratedReviewerCount`, `ratingAggregatedAt` | The person score (`NULL` below the gate), its distinct reviewers, and when it was last computed. |
-| `WebinarPlan`   | `publishedRating`, `ratedReviewerCount`                       | The plan's score across all its runs and its distinct reviewers.                                 |
-| `ClassPlan`     | `publishedRating`, `ratedReviewerCount`                       | The same for a class plan.                                                                       |
+| Model           | Columns                                                                              | Meaning                                                                                                                                   |
+| --------------- | ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `ExpertProfile` | `publishedRating`, `ratedReviewerCount`, `ratingAggregatedAt`, `scoringRulesVersion` | The person score (`NULL` below the gate), its distinct reviewers, when it was last computed, and the rules version it was computed under. |
+| `WebinarPlan`   | `publishedRating`, `ratedReviewerCount`                                              | The plan's score across all its runs and its distinct reviewers.                                                                          |
+| `ClassPlan`     | `publishedRating`, `ratedReviewerCount`                                              | The same for a class plan.                                                                                                                |
 
 CHECKs on all three tables hold `publishedRating` to `NULL` or 1 to 5 and `ratedReviewerCount` to zero or more. `ExpertProfile_publishedRating_idx` serves the directory sort and the minimum-rating filter; no list sorts programs by rating, so the plan columns have no index. Consultation, subscription and trial plans have no plan score: a 1:1 review is one per expert and client, and its `appointmentId` moves to the latest booking on each edit, so its plan is not a stable fact.
 
 ## Where the scores are shown
 
-| Surface                                              | Shows                                                                                                              |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Profile header and reviews section                   | The person score with "from N reviewers · M reviews", or "Not enough ratings yet".                                 |
-| Directory card, details sheet, home featured experts | The person score and "N reviewers"; the card says "Not enough ratings yet" below the gate.                         |
-| Directory sorts and filter                           | `PERSON_SCORE_ORDER` (`publishedRating` desc nulls last, then `ratedReviewerCount`) and `personScoreAtLeast`.      |
-| Program card (explore, the expert's profile)         | The plan's own score and reviewers; below the gate the host's person score labelled "Instructor" (`programScore`). |
-| Organisation public page and members list            | Each member expert's person score and reviewers.                                                                   |
-| Expert dashboard (home "This month", reviews inbox)  | The person score with "From N reviewers", or "N of 5 reviewers".                                                   |
+| Surface                                              | Shows                                                                                                                                                               |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Profile header and reviews section                   | The person score with "from N reviewers · M reviews", or "Not enough ratings yet".                                                                                  |
+| Directory card, details sheet, home featured experts | The person score and "N reviewers"; the card and the details sheet say "Not enough ratings yet" below the gate, whatever the reviewer count (`publicScoreCaption`). |
+| Directory sorts and filter                           | `PERSON_SCORE_ORDER` (`publishedRating` desc nulls last, then `ratedReviewerCount`) and `personScoreAtLeast`.                                                       |
+| Program card (explore, the expert's profile)         | The plan's own score and reviewers; below the gate the host's person score labelled "Instructor" (`programScore`).                                                  |
+| Organisation public page and members list            | Each member expert's person score and reviewers.                                                                                                                    |
+| Expert dashboard (home "This month", reviews inbox)  | The person score with "From N reviewers", or "N of 5 reviewers".                                                                                                    |
 
 The organisation quality number is unchanged: it reads private `AppointmentFeedback` with its own cohort floor. No page emits `aggregateRating`.
 
@@ -97,7 +99,7 @@ The review seed writes one review per held (expert, client) pair for 1:1 work an
 ## Related
 
 - [06-schema-reference.md](06-schema-reference.md) — the column list.
-- [07-deployment-and-deferred-work.md](07-deployment-and-deferred-work.md) — the deploy order.
+- [07-deployment-and-deferred-work.md](07-deployment-and-deferred-work.md) — how a review schema change reaches each database.
 - `__tests__/reviews/rating-aggregation.test.ts` pins the rules above through rows in the shape `scorableReviewSelect` reads; `__tests__/db/reviews/review-single-score.db.test.ts` pins them on real rows, with the concurrency and CHECK cases.
 
 ## Deprecated & Superseded Approaches
