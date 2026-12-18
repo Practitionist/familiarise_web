@@ -117,6 +117,21 @@ const sweepAnswers = async (outcome: Promise<unknown>) => {
   await outcome;
 };
 
+/** A booking auto-complete completes from `before`, emailing as `emailType`. */
+const swept = (
+  emailType: string,
+  before: string,
+  readBack: Pick<EmailCommitCase, "status" | "rows" | "expected">,
+): EmailCommitCase => ({
+  ...readBack,
+  emailType,
+  run: sweep,
+  before,
+  after: "COMPLETED",
+  failed: sweepAnswers,
+  again: sweepAnswers,
+});
+
 /** The learner's required copy and the expert's switchable one, on the booking. */
 async function completedOneToOne(
   kind: "consultation" | "subscription",
@@ -168,15 +183,7 @@ const SWEPT: {
         where: { id: done.seeded.booking.appointmentId },
         data: { organizationId: org.id },
       });
-      return {
-        ...done,
-        emailType: "CLASS_SESSION_COMPLETED",
-        run: sweep,
-        before: "APPROVED",
-        after: "COMPLETED",
-        failed: sweepAnswers,
-        again: sweepAnswers,
-      };
+      return swept("CLASS_SESSION_COMPLETED", "APPROVED", done);
     },
   },
   {
@@ -187,28 +194,13 @@ const SWEPT: {
         where: { id: done.seeded.booking.mentorshipId! },
         data: { sessionsTotal: 1, schedulingTimezone: "UTC" },
       });
-      return {
-        ...done,
-        emailType: "CLASS_SESSION_COMPLETED",
-        run: sweep,
-        before: "APPROVED",
-        after: "COMPLETED",
-        failed: sweepAnswers,
-        again: sweepAnswers,
-      };
+      return swept("CLASS_SESSION_COMPLETED", "APPROVED", done);
     },
   },
   {
     name: "a trial",
-    arrange: async () => ({
-      ...(await deliveredTrial()),
-      emailType: "TRIAL_COMPLETED",
-      run: sweep,
-      before: "SCHEDULED",
-      after: "COMPLETED",
-      failed: sweepAnswers,
-      again: sweepAnswers,
-    }),
+    arrange: async () =>
+      swept("TRIAL_COMPLETED", "SCHEDULED", await deliveredTrial()),
   },
 ];
 
