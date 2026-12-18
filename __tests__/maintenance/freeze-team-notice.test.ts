@@ -66,7 +66,11 @@ const END = new Date("2026-12-01T12:00:00Z");
 const group = (event: Record<string, unknown>) => ({
   id: "apt-1",
   organizationId: null,
-  participants: [{ userId: "u-seat" }],
+  // The host's own EXPERT row is a live participant too.
+  participants: [
+    { userId: "u-seat", role: "LEARNER" },
+    { userId: "u-host", role: "EXPERT" },
+  ],
   payments: [],
   consultation: null,
   mentorship: null,
@@ -131,8 +135,11 @@ it.each([
       dedupeKey: "maintenance-cancel:apt-1:team",
     });
     expect(mockEmail).toHaveBeenCalledTimes(1);
+    // The bell above stays required for the host; the email is required only for the seat.
     expect(mockEmail.mock.calls[0][1]).toMatchObject({
       userIds: ["u-seat", "u-host"],
+      attendeeUserIds: ["u-seat"],
+      requiredFor: ["u-seat"],
     });
   },
 );

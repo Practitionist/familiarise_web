@@ -5,6 +5,11 @@
 // Invariant: the booked notice after a top-up names the next live session, never a past or cancelled one.
 
 import "./setup";
+
+const mockStageBooked = jest.fn().mockResolvedValue([{ staged: null }]);
+jest.mock("@/lib/email/senders/booking", () => ({
+  stageAppointmentBookedEmail: (...args: unknown[]) => mockStageBooked(...args),
+}));
 import {
   notifyAppointmentBooked,
   notifyAppointmentPartiallyScheduled,
@@ -34,6 +39,8 @@ type OccurrenceWhere = {
 };
 
 const tx = {
+  // Earlier rows exist: these runs are top-ups, never a first placement.
+  appointmentOccurrence: { count: async () => 1 },
   mentorship: {
     findUnique: async (args: {
       select: {
@@ -171,6 +178,91 @@ describe("a webinar or class allocation tells the team, read from the plan", () 
       expect(
         (notifyAppointmentPartiallyScheduled as jest.Mock).mock.calls[0][0],
       ).toEqual(["learner"]);
+    },
+  );
+});
+
+describe("a booking paid before its time was set gets its confirmation at the first placement", () => {
+  const firstPlacementTx = (opts: {
+    organizationId: string | null;
+    earlierRows: number;
+    confirmedEmails: number;
+  }) =>
+    ({
+      ...tx,
+      mentorship: {
+        findUnique: async (args: never) => ({
+          ...(await (
+            tx as unknown as {
+              mentorship: { findUnique: (a: never) => Promise<object> };
+            }
+          ).mentorship.findUnique(args)),
+          appointment: {
+            id: "appt-1",
+            organizationId: opts.organizationId,
+            occurrences: [OCCURRENCES[3]],
+          },
+        }),
+      },
+      appointmentOccurrence: { count: async () => opts.earlierRows },
+      emailOutbox: { count: async () => opts.confirmedEmails },
+    }) as unknown as Tx;
+
+  beforeEach(() => mockStageBooked.mockClear());
+
+  it.each([
+    ["an individual buyer", null],
+    ["an organisation-funded member", "org-1"],
+  ])(
+    "stages %s's confirmation, to the buyer only",
+    async (_who, organizationId) => {
+      const notices = await stageAllocationNotices(
+        firstPlacementTx({
+          organizationId,
+          earlierRows: 0,
+          confirmedEmails: 0,
+        }),
+        "subscription",
+        "sub-1",
+        undefined,
+        "approved",
+        ["occ-1"],
+      );
+      expect(mockStageBooked).toHaveBeenCalledTimes(1);
+      const [, args] = mockStageBooked.mock.calls[0];
+      expect(args).toMatchObject({
+        appointmentId: "appt-1",
+        consulteeUserId: "consultee-1",
+        consultantUserId: null,
+        startsAt: OCCURRENCES[3].startsAt,
+      });
+      expect(args.dashboardUrl).toContain(organizationId ?? "client");
+      expect(notices.emails).toEqual([
+        { rows: [{ staged: null }], emailType: "APPOINTMENT_BOOKED" },
+      ]);
+    },
+  );
+
+  it.each([
+    ["a top-up after earlier sessions", 3, 0, ["occ-9"]],
+    ["a booking checkout already confirmed", 0, 1, ["occ-1"]],
+    ["an approval that only confirms requested times", 0, 0, []],
+  ])(
+    "stages nothing for %s",
+    async (_case, earlierRows, confirmedEmails, placed) => {
+      await stageAllocationNotices(
+        firstPlacementTx({
+          organizationId: null,
+          earlierRows,
+          confirmedEmails,
+        }),
+        "subscription",
+        "sub-1",
+        undefined,
+        "approved",
+        placed,
+      );
+      expect(mockStageBooked).not.toHaveBeenCalled();
     },
   );
 });
