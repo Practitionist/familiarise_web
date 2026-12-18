@@ -189,18 +189,26 @@ function loadDirectBookings(experts: string[], learners: string[]) {
   ]);
 }
 
+/** A presenter's place: accepted, or ended by that presenter's own erasure, so the pair's DM stays and reads erased. */
+const PRESENTER_PLACE = {
+  tier: "PRESENTER",
+  OR: [
+    { status: "ACCEPTED", expertProfile: { deletedAt: null } },
+    {
+      status: "REMOVED",
+      endedByUserId: null,
+      expertProfile: { user: { erasedAt: { not: null } } },
+    },
+  ],
+} satisfies Prisma.CollaboratorWhereInput;
+
 function eventPresenterPlanWhere(experts: string[]) {
   return {
     OR: [
       { expertProfileId: { in: experts } },
       {
         collaborators: {
-          some: {
-            expertProfileId: { in: experts },
-            status: "ACCEPTED" as const,
-            tier: "PRESENTER" as const,
-            expertProfile: { deletedAt: null },
-          },
+          some: { expertProfileId: { in: experts }, ...PRESENTER_PLACE },
         },
       },
     ],
@@ -223,11 +231,7 @@ function loadEventBookings(experts: string[], people: string[]) {
       expertProfileId: true,
       organizationId: true,
       collaborators: {
-        where: {
-          status: "ACCEPTED" as const,
-          tier: "PRESENTER" as const,
-          expertProfile: { deletedAt: null },
-        },
+        where: PRESENTER_PLACE,
         select: { expertProfileId: true },
       },
     },
@@ -394,18 +398,6 @@ async function withoutDepartedSponsors(
   );
 }
 
-/** Both while a link stands; with an erased side the other one, unless every link was a seat whose sponsor they left. */
-function pairMembers(
-  a: PairPerson,
-  b: PairPerson,
-  links: number,
-  linksBeforeSponsorRule: number,
-): PairPerson[] {
-  if (!a.erased && !b.erased) return links > 0 ? [a, b] : [];
-  if (links === 0 && linksBeforeSponsorRule > 0) return [];
-  return [a, b].filter((p) => !p.erased);
-}
-
 async function draftDirect(
   rows: ChatChannelRecord[],
   drafts: Map<string, Draft>,
@@ -428,17 +420,19 @@ async function draftDirect(
   const learners = [...people.values()].flatMap(
     (p) => p.learnerProfileId ?? [],
   );
-  const booked =
+  const erased = new Set(
+    [...people.values()].filter((p) => p.erased).map((p) => p.id),
+  );
+  const links =
     experts.length === 0
       ? []
       : [
           ...directLinks(await loadDirectBookings(experts, learners)),
-          ...eventLinks(await loadEventBookings(experts, ids)),
+          ...(await withoutDepartedSponsors(
+            eventLinks(await loadEventBookings(experts, ids)),
+            erased,
+          )),
         ];
-  const erased = new Set(
-    [...people.values()].filter((p) => p.erased).map((p) => p.id),
-  );
-  const links = await withoutDepartedSponsors(booked, erased);
   for (const row of rows) {
     const draft = emptyDraft(row);
     drafts.set(row.id, draft);
@@ -455,11 +449,11 @@ async function draftDirect(
     const joined = pairLinks(links, a, b, row.organizationId);
     draft.lastSessionEndsAt = latest(...joined.map((l) => l.lastSessionEndsAt));
     draft.createdById = a.id;
+    // Read from the pair, not its links; the erased person then drops out as out of scope.
     draft.memberErased = a.erased || b.erased;
-    if (draft.orgDeactivated) continue;
-    const bookedLinks = pairLinks(booked, a, b, row.organizationId).length;
-    for (const p of pairMembers(a, b, joined.length, bookedLinks)) {
-      draft.candidates.set(p.id, "member");
+    if (joined.length > 0 && !draft.orgDeactivated) {
+      draft.candidates.set(a.id, "member");
+      draft.candidates.set(b.id, "member");
     }
   }
 }
