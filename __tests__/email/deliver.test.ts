@@ -449,6 +449,30 @@ describe("attempt-time recipient recheck and first-attempt anchor", () => {
     },
   );
 
+  it.each([
+    ["demoted to STAFF", { ...account, role: "STAFF", banned: false }],
+    ["banned", { ...account, role: "ADMIN", banned: true }],
+  ])(
+    "dead-letters an admin digest whose recipient was %s after staging, without sending",
+    async (_label, user) => {
+      const staged = await stage(guarded, "LARGE_ACTION_DIGEST");
+      mockPolicyUser.mockResolvedValue(user);
+
+      await attempt(staged, guarded, "LARGE_ACTION_DIGEST", {
+        budgetMs: 1_000,
+      });
+
+      expect(mockSend).not.toHaveBeenCalled();
+      expect(mockUpdate).toHaveBeenCalledWith({
+        where: { id: "fe-p", status: { in: ["PENDING", "RETRY"] } },
+        data: {
+          status: "DEAD_LETTER",
+          lastError: "policy:recipient_not_admin",
+        },
+      });
+    },
+  );
+
   it("dead-letters a row suppressed after staging, right before the send", async () => {
     const staged = await stage(guarded, "APPOINTMENT_BOOKED");
     mockFindSuppression.mockResolvedValue({
