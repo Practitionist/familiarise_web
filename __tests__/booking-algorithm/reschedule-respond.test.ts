@@ -1110,6 +1110,23 @@ describe("the respond route drives the loop for the counterparty", () => {
     expect(body.code).toBe("OUTSIDE_AVAILABILITY");
   });
 
+  it("tells the counterparty nothing was changed and to try again when the accept ran out of time or met a held lock", async () => {
+    mockAllocate.mockResolvedValue({
+      success: false,
+      errorCode: "LOCK_CONTENTION",
+      httpStatus: 409,
+    });
+
+    const res = await respondHandler(makeRequest(), makeParams());
+
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error:
+        "We couldn't confirm these times just now, so nothing was changed. Please try again in a moment.",
+      code: "LOCK_CONTENTION",
+    });
+  });
+
   it("resolves a subscription proposal against the subscription event", async () => {
     mockRequestFindFirst.mockResolvedValue(
       openRequestRow({
