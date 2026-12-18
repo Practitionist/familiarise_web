@@ -1110,6 +1110,18 @@ describe("the respond route drives the loop for the counterparty", () => {
     expect(body.code).toBe("OUTSIDE_AVAILABILITY");
   });
 
+  it("hands the allocator the request's own deadline, 22 s from when the accept arrived", async () => {
+    const arrivedAt = Date.now();
+
+    await respondHandler(makeRequest(), makeParams());
+
+    const { deadline } = mockAllocate.mock.calls[0][0] as {
+      deadline: { until: number };
+    };
+    expect(deadline.until).toBeGreaterThanOrEqual(arrivedAt + 22_000);
+    expect(deadline.until).toBeLessThanOrEqual(Date.now() + 22_000);
+  });
+
   it("tells the counterparty nothing was changed and to try again when the accept ran out of time or met a held lock", async () => {
     mockAllocate.mockResolvedValue({
       success: false,

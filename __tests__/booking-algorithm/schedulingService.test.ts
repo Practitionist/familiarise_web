@@ -41,6 +41,8 @@ import { lockAutoAllocate as mockLockAutoAllocate } from "../../utils/appointmen
 // Mocked in ./setup; the B-9 pins read whether the booked bell was staged.
 import { notifyAppointmentBooked } from "../../lib/novu";
 import { UNPAID_SUBSCRIPTION } from "@/lib/booking/approve-request";
+import { requestDeadline } from "@/lib/api/request-budget";
+import { ALLOCATION_GRANT_TTL_MS } from "@/lib/booking/allocation/budget";
 
 // ─── Mock Transaction Factory ───────────────────────────────────────────────
 
@@ -3262,6 +3264,98 @@ describe("Edge cases", () => {
       // consultation/subscription, EVENT_ALLOWED_FROM for webinar/class.
       expect(freshTx[model].updateMany).toHaveBeenCalled();
     }
+  });
+});
+
+// ─── Manual and requested modes under the request budget ────────────────────
+
+describe.each([
+  [
+    "manual",
+    () => ({
+      mode: "manual" as const,
+      slots: ["2025-01-06T10:00:00Z", "2025-01-06T10:30:00Z"],
+    }),
+  ],
+  [
+    "requested",
+    () => {
+      mockTx.consultation.findUnique.mockResolvedValue(
+        makeConsultationEvent({
+          appointment: {
+            occurrences: [
+              { startsAt: new Date("2025-01-06T10:00:00Z") },
+              { startsAt: new Date("2025-01-06T10:30:00Z") },
+            ],
+          },
+        }),
+      );
+      mockTx.appointment.findMany.mockResolvedValue([
+        {
+          id: "apt-1",
+          occurrences: [
+            {
+              id: "s1",
+              startsAt: new Date("2025-01-06T10:00:00Z"),
+              endsAt: new Date("2025-01-06T11:00:00Z"),
+              isTentative: true,
+              deletedAt: null,
+              completionStatus: "SCHEDULED",
+            },
+          ],
+        },
+      ]);
+      mockTx.appointmentOccurrence.updateMany.mockResolvedValue({ count: 1 });
+      return { mode: "requested" as const };
+    },
+  ],
+])("%s mode under the request budget", (_mode, arrange) => {
+  /** The mode for a request that started `spentMs` before the suite's fixed clock. */
+  const allocateWithSpent = (spentMs: number) =>
+    allocate({
+      eventType: "consultation",
+      eventId: "consult-1",
+      deadline: requestDeadline(Date.now() - spentMs),
+      ...arrange(),
+    });
+
+  it("takes its grants for the budget plus its margin, ends each lock wait 2 s before the deadline, and sizes the write from what is left", async () => {
+    const { lockAutoAllocate, lockConsulteeBooking } = lockMocks();
+    const waitEndsAt = Date.now() - 5_000 + 20_000;
+
+    const result = await allocateWithSpent(5_000);
+
+    expect(result.success).toBe(true);
+    expect(lockAutoAllocate).toHaveBeenCalledWith(
+      "consultant-profile-1",
+      ALLOCATION_GRANT_TTL_MS,
+      expect.objectContaining({ deadlineAt: waitEndsAt }),
+    );
+    expect(lockConsulteeBooking).toHaveBeenCalledWith(
+      expect.any(String),
+      ALLOCATION_GRANT_TTL_MS,
+      expect.objectContaining({ deadlineAt: waitEndsAt }),
+    );
+    expect((prisma.$transaction as jest.Mock).mock.calls[0][1]).toEqual({
+      maxWait: 2_000,
+      timeout: 15_000,
+    });
+  });
+
+  it("with under 2 s left takes no lock, opens no transaction and answers nothing changed", async () => {
+    const { lockAutoAllocate } = lockMocks();
+
+    const result = await allocateWithSpent(20_001);
+
+    expect(result).toMatchObject({
+      success: false,
+      errorCode: "LOCK_CONTENTION",
+      httpStatus: 409,
+      error:
+        "We ran out of time before saving these times, so nothing was changed. Please try again in a moment.",
+    });
+    expect(lockAutoAllocate).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 });
 
