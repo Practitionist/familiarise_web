@@ -25,10 +25,6 @@ const GATEWAY_PLACEHOLDER = "unique placeholder for a gateway reference";
 
 export const V4_ALLOWED: Readonly<Record<string, Allowed>> = {
   "app/api/admin/maintenance/route.ts": { count: 1, why: "bypass secret" },
-  "app/api/admin/newsletter/broadcast/route.ts": {
-    count: 1,
-    why: "test-send idempotency nonce",
-  },
   "app/api/admin/system-jobs/run/route.ts": { count: 1, why: IDEMPOTENCY_KEY },
   "app/api/checkout/route.ts": { count: 2, why: IDEMPOTENCY_KEY },
   "app/api/organizations/[orgId]/billing-account/wallet/top-ups/route.ts": {
