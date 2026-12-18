@@ -1913,30 +1913,13 @@ export async function executePatchLifecycleTx(
     };
   }
 
-  const resolutionNote = resolutionNoteOf(input, existing);
-  if (noteTrimmed || resolutionNote) {
-    const afterSeq = await tx.supportCase.findUniqueOrThrow({
-      where: { id: input.caseId },
-      select: { messageSeq: true },
-    });
-    // The internal note takes the earlier seq; the customer's resolution note is the last message.
-    const messages = [
-      ...(noteTrimmed ? [{ body: noteTrimmed, isInternal: true }] : []),
-      ...(resolutionNote ? [{ body: resolutionNote, isInternal: false }] : []),
-    ];
-    for (const [index, message] of messages.entries()) {
-      await tx.supportCaseMessage.create({
-        data: {
-          caseId: input.caseId,
-          seq: afterSeq.messageSeq - messages.length + 1 + index,
-          sender: "AGENT",
-          ...message,
-          authorUserId: input.actorId,
-          createdAt: now,
-        },
-      });
-    }
-  }
+  await writePatchMessagesTx(
+    tx,
+    input,
+    noteTrimmed,
+    resolutionNoteOf(input, existing),
+    now,
+  );
 
   await recordLifecycleAuditEvents(tx, input, existing, noteTrimmed, now);
   if (
@@ -1979,6 +1962,37 @@ export async function executePatchLifecycleTx(
     previousStatus: existing.status,
     supportCase: refreshed,
   };
+}
+
+/** The patch's internal note, then the customer's resolution note, on the seqs its write reserved. */
+async function writePatchMessagesTx(
+  tx: Tx,
+  input: PatchSupportCaseInput,
+  noteTrimmed: string | null,
+  resolutionNote: string | null,
+  now: Date,
+): Promise<void> {
+  const messages = [
+    ...(noteTrimmed ? [{ body: noteTrimmed, isInternal: true }] : []),
+    ...(resolutionNote ? [{ body: resolutionNote, isInternal: false }] : []),
+  ];
+  if (messages.length === 0) return;
+  const afterSeq = await tx.supportCase.findUniqueOrThrow({
+    where: { id: input.caseId },
+    select: { messageSeq: true },
+  });
+  for (const [index, message] of messages.entries()) {
+    await tx.supportCaseMessage.create({
+      data: {
+        caseId: input.caseId,
+        seq: afterSeq.messageSeq - messages.length + 1 + index,
+        sender: "AGENT",
+        ...message,
+        authorUserId: input.actorId,
+        createdAt: now,
+      },
+    });
+  }
 }
 
 /** The status a lifecycle write expects: the one it moves from, any but CLOSED for a plain edit, none for a legal-hold toggle. */
