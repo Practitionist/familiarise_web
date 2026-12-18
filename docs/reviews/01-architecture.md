@@ -12,7 +12,7 @@ Eligibility is per session and it is what tells the server who is being reviewed
 
 The composer lives on the expert's profile (`components/reviews/ProfileReviewComposer.tsx`) as a client island, because eligibility is a per-user answer and that page is statically cached: rendering it server-side would either force the page dynamic or land one viewer's eligibility in a shared cache entry. The booking's detail page hosts the same form through `components/reviews/SessionReviewCard.tsx`, which asks the same route about that one appointment and renders nothing unless it is reviewable. The learner's Home "Rate" prompt links there (`<dashboard>/appointments/<id>#review`), not to the profile, because the profile returns 404 until the expert is verified while the review route accepts a review of any held, paid session. The form's heading and its "Public" line set it apart from the private per-call stars on the same page. The reviewable-sessions answer and the write both carry `profileIsPublic`, the profile page's own gate (`isPublicExpertProfile` in `lib/profiles/public-profile.ts`), so the form's line, the saved message and Home's card promise the profile only when it is served. The answer also carries the existing review's `isAnonymous`, which seeds the form's checkbox so an edit keeps an anonymous review anonymous. The owner's decision to host the form here is [the session-review decision record](../decisions/2026-11-20-session-review-on-the-booking-page.md). `components/reviews/ReviewComposer.tsx` always calls `POST /api/user/reviews` with the `appointmentId`, edit or not, so that write path is the only place a review's words are saved.
 
-Who may write and what counts are separate questions. A review of a held session the author is entitled to review is accepted and published whatever the booking was charged; whether it moves the score is decided when the score is computed, and a review of a free or fully refunded engagement carries the tag "Free session" or "Refunded" on every card instead of being hidden ([02-two-track-scoring.md](02-two-track-scoring.md), "What counts").
+Who may write and what counts are separate questions. A review of a held session the author is entitled to review is accepted and published whatever the booking was charged; whether it moves the score is decided when the score is computed, and a review of a free or fully refunded engagement carries the tag "Free session" or "Refunded" on every card instead of being hidden ([02-single-review-score.md](02-single-review-score.md), "What counts").
 
 A group review rates the event and its host. It lands on the profile of the expert whose plan the event belongs to and nowhere else; nothing is copied onto a co-presenter's profile, so a co-presenter's profile shows only reviews of their own plans. An `ACCEPTED` collaborator on the plan cannot review that event as an attendee: the group arms of `loadReviewableAppointments` exclude a plan whose collaborators include the caller.
 
@@ -30,7 +30,7 @@ A named reviewer reaches every public payload as their first name and the first 
 
 The profile reads its first page with `getConsultantReviews`, which is `readPublicReviewsPage` in `lib/data/expert-reviews.ts`: live reviews, newest first with the id as the tie-break, 20 to a page. "Show more" reads the next page from `GET /api/user/reviews?consultantId=&cursor=`, a keyset on `(createdAt, id)` with the `<epoch ms>~<id>` cursor of `lib/data/review-cursor.ts`. The timestamps are `timestamptz(3)`, so the cursor is exact and two reviews in one millisecond are split by id, never skipped or repeated. The route is public, CDN-cached for two minutes with every query key it reads in `Netlify-Vary`, and rate limited per client address like the other public reads. Nothing on the list orders by rating.
 
-The header's star breakdown and the track presence come from one grouped read over every live review (`readExpertReviewSummary`, `groupBy` on track and rating), made beside the page read. It counts what is listed, free, refunded and staff-excluded reviews included; the published scores beside it keep their own rule, and a line under the bars says so.
+The header's star breakdown comes from one grouped read over every live review (`readExpertReviewSummary`, `groupBy` on rating), made beside the page read. It counts what is listed, free, refunded and staff-excluded reviews included; the published score beside it counts distinct reviewers by its own rule, so the header labels both numbers ("from 6 reviewers · 9 reviews") and a line under the bars says so.
 
 ## My reviews
 
@@ -46,7 +46,7 @@ The projection also reads what the engagement tag needs: the settled payments of
 
 `sanitisePublicReview` also drops a reply staff have removed. `replyDeletedAt` exists precisely so an abusive reply can be taken down without erasing the consumer review underneath it, and every public read returned `replyBody` regardless; the leak was unreachable only because nothing wrote a reply.
 
-`lib/reviews-display.ts` exists because `lib/reviews.ts` imports the Prisma client, and a client component that reaches for a helper there pulls `@prisma/adapter-pg`, then `pg`, then `fs` into the browser bundle, and the Next build fails with "Module not found: Can't resolve 'fs'". `tsc` cannot see that, because it is a bundling boundary rather than a type error, so the only thing that catches it is a full build. `displayedScore` and `displayedScoreCount` therefore live in their own module that imports nothing but a type.
+`lib/reviews-display.ts` exists because `lib/reviews.ts` imports the Prisma client, and a client component that reaches for a helper there pulls `@prisma/adapter-pg`, then `pg`, then `fs` into the browser bundle, and the Next build fails with "Module not found: Can't resolve 'fs'". `tsc` cannot see that, because it is a bundling boundary rather than a type error, so the only thing that catches it is a full build. `MIN_DISTINCT_REVIEWERS`, the person sort and filter and the count labels therefore live in their own module that imports nothing but a type.
 
 ## The right of reply
 
@@ -66,7 +66,7 @@ Every removal recomputes the consultant's scores inside the same Serializable tr
 
 ## Related
 
-- [02-two-track-scoring.md](02-two-track-scoring.md) — what happens to the rating once it is stored.
+- [02-single-review-score.md](02-single-review-score.md) — what happens to the rating once it is stored.
 - [05-moderation-and-reports.md](05-moderation-and-reports.md) — the staff side of removal.
 - [The grid](../support/09-org-scopes-and-visibility.md) — the actor-by-operation table this page implements.
 

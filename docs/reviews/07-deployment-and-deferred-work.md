@@ -40,7 +40,7 @@ npm run db:recompute-ratings -- --dry-run
 npm run db:recompute-ratings            # without it the new score columns stay NULL = suppressed
 ```
 
-The recompute is the step that fills the new columns, and it is deliberately a script rather than a migration; [02-two-track-scoring.md](02-two-track-scoring.md) describes what it does. The legacy `rating`, `publishedRating`, `ratingUnitCount` and `reviewCount` columns are still written from the same rows, so every existing reader keeps working while the surfaces move over.
+The recompute is the step that fills the new columns, and it is deliberately a script rather than a migration; [02-single-review-score.md](02-single-review-score.md) describes what it does. The legacy `rating`, `publishedRating`, `ratingUnitCount` and `reviewCount` columns are still written from the same rows, so every existing reader keeps working while the surfaces move over.
 
 One sidecar lesson belongs here because it is about the review unique. #1268 removed the `consultant_review_legacy_pair_key` partial index rather than adding it, because Prisma matches an index to the schema by its columns only and ignores its `WHERE` clause; left in place, `prisma db push` would have proposed renaming that partial index onto the real `(consultantProfileId, consulteeProfileId)` key, quietly narrowing the constraint to cover only the legacy rows it was written to protect. A sidecar index's column tuple must never appear in the schema.
 
@@ -87,4 +87,4 @@ If any step after the push fails — the stamp, a sidecar, the assertion, a depl
 ## Related
 
 - [`docs/prisma/README.md`](../prisma/README.md) — the repository's schema posture and the cutover to versioned migrations.
-- [02-two-track-scoring.md](02-two-track-scoring.md) — the recompute the runbook ends with.
+- [02-single-review-score.md](02-single-review-score.md) — the recompute the runbook ends with.
