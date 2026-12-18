@@ -18,6 +18,7 @@
 import "dotenv/config";
 
 import type { Prisma } from "@prisma/client";
+import type { Channel, ChannelFilters } from "stream-chat";
 import prisma from "../../lib/prisma";
 import {
   markChatDirty,
@@ -153,8 +154,11 @@ export async function listUnmanagedChannels(): Promise<string[]> {
     const seen = new Set<string>();
     let from: string | null = null;
     for (;;) {
-      const filter = { type, ...(from ? { created_at: { $gte: from } } : {}) };
-      const page = await withStreamCircuitBreaker(() =>
+      const filter: ChannelFilters = {
+        type,
+        ...(from ? { created_at: { $gte: from } } : {}),
+      };
+      const page: Channel[] = await withStreamCircuitBreaker(() =>
         getStreamChatClient().queryChannels(filter, [{ created_at: 1 }], {
           limit: STREAM_QUERY_CHANNELS_LIMIT,
           state: false,
