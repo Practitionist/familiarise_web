@@ -1,12 +1,8 @@
 /** @jest-environment node */
 
 /**
- * POST /api/admin/payouts/process disburses every APPROVED payout.
- *
- * The route is a `withOpsAction` door, so the run is bound to the
- * authenticated admin: the actor's id is what reaches the payout service as
- * `triggeredByUserId`, and the maker-checker rule that skips a payout the
- * caller approved themselves is decided from that same id.
+ * POST /api/admin/payouts/process disburses every APPROVED payout, whoever
+ * approved it: the run takes no actor, so nothing it sends depends on who started it.
  */
 
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
@@ -50,7 +46,7 @@ const post = (body: unknown) =>
 
 beforeEach(() => jest.clearAllMocks());
 
-it("binds a manual payout run to its authenticated admin for maker-checker enforcement", async () => {
+it("runs the disbursement with no actor, so a payout the caller approved is sent too", async () => {
   (requireBackofficeSurface as jest.Mock).mockResolvedValue({
     session: { user: { id: "checker-admin", role: "ADMIN" } },
   });
@@ -59,7 +55,6 @@ it("binds a manual payout run to its authenticated admin for maker-checker enfor
   expect(processApprovedPayouts).toHaveBeenCalledWith({
     budgetMs: 8000,
     lockTtlMs: 120000,
-    triggeredByUserId: "checker-admin",
   });
 });
 

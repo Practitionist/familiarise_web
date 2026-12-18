@@ -25,6 +25,7 @@ import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { withEventSeatLock } from "@/lib/booking/event-seat-lock";
 import { CSV_EXPORT_ROW_CAP } from "./csv-export";
 import { refusalCode, refusalResponse } from "./ops-refusal";
+import { OpsRefusal } from "./ops-refusal-error";
 import { opsReasonSchema } from "./ops-reason";
 import { newId } from "@/lib/ids/new-id";
 
@@ -388,7 +389,11 @@ async function runGatewayDoor<B>(
     await settle(
       row(
         { target, response: {} },
-        { status: "FAILED", code: refusalCode(err) },
+        {
+          status: "FAILED",
+          code: refusalCode(err),
+          ...(err instanceof OpsRefusal ? err.auditAfter : undefined),
+        },
       ),
     ).catch((logErr: unknown) =>
       reportSentryError(logErr, { subsystem: "admin", op: "ops-log" }),
