@@ -112,8 +112,8 @@ const scoreOf = (tx: Tx, id: string) =>
   tx.expertProfile.findUniqueOrThrow({
     where: { id },
     select: {
-      publishedRatingOneToOne: true,
-      ratedClientsOneToOne: true,
+      publishedRating: true,
+      ratedReviewerCount: true,
       ratingAggregatedAt: true,
     },
   });
@@ -134,7 +134,7 @@ describe("catch-up-review-scores", () => {
       });
       return { before, first, after, second };
     });
-    expect(out.before.publishedRatingOneToOne).toBeCloseTo(4.33, 2);
+    expect(out.before.publishedRating).toBeCloseTo(4.33, 2);
     expect(out.first).toEqual({
       found: 1,
       recomputed: 1,
@@ -143,8 +143,8 @@ describe("catch-up-review-scores", () => {
       checkpoint: null,
     });
     expect(out.after).toEqual({
-      publishedRatingOneToOne: 5,
-      ratedClientsOneToOne: 5,
+      publishedRating: 5,
+      ratedReviewerCount: 5,
       ratingAggregatedAt: RUN_AT,
     });
     expect(out.second.found).toBe(0);
@@ -201,16 +201,16 @@ describe("catch-up-review-scores", () => {
     ]);
   });
 
-  it("recomputes once an expert scored before the scoring rules changed, with no refund to prompt it", async () => {
+  it("recomputes once an expert scored before the single-score rules, with no refund to prompt it", async () => {
     const out = await inRoutedTransaction(async (tx) => {
       const expertId = await expert(tx);
       for (let i = 0; i < 5; i++) await oneToOne(tx, expertId, 5, null);
       await tx.expertProfile.update({
         where: { id: expertId },
         data: {
-          publishedRatingOneToOne: 5,
-          ratedClientsOneToOne: 5,
-          ratingAggregatedAt: new Date("2026-12-01T00:00:00Z"),
+          publishedRating: 5,
+          ratedReviewerCount: 5,
+          ratingAggregatedAt: new Date("2026-12-27T00:00:00Z"),
         },
       });
       const first = await catchUpReviewScores({ now: RUN_AT });
@@ -221,8 +221,8 @@ describe("catch-up-review-scores", () => {
     expect(out).toEqual({
       first: 1,
       scored: {
-        publishedRatingOneToOne: null,
-        ratedClientsOneToOne: 0,
+        publishedRating: null,
+        ratedReviewerCount: 0,
         ratingAggregatedAt: RUN_AT,
       },
       second: 0,
@@ -279,9 +279,9 @@ describe("catch-up-review-scores", () => {
         tag: sanitisePublicReviews(card)[0].engagement,
       };
     });
-    expect(out.before.publishedRatingOneToOne).toBe(3.5);
+    expect(out.before.publishedRating).toBe(3.5);
     expect(out.run.recomputed).toBe(1);
-    expect(out.after.publishedRatingOneToOne).toBe(4);
+    expect(out.after.publishedRating).toBe(4);
     expect(out.tag).toBe("REFUNDED");
   });
 

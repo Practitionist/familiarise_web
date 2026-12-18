@@ -141,7 +141,7 @@ export async function webinarWithCoHost(
     revenueShareBps: 0,
   });
   await relaxedInsert(tx, "Appointment", { id: appointmentId, webinarId });
-  return { appointmentId, unit: `webinar:${webinarId}` };
+  return { planId, appointmentId, unit: `webinar:${webinarId}` };
 }
 
 export async function groupReview(
