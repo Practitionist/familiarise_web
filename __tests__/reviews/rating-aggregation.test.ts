@@ -14,6 +14,8 @@
  *   4. Every paying person counts the same, 1:1 client or webinar attendee.
  *   5. A plan's score spans all its runs; an attendee of two runs votes once.
  *   6. The score is the plain mean of the votes, stored to 2 decimals.
+ *   7. The expert's review activity is the creation date of their newest live
+ *      counted review, NULL when none counts.
  */
 
 jest.mock("../../lib/prisma", () => ({
@@ -124,6 +126,7 @@ describe("one vote per distinct reviewer", () => {
     expect(out.person).toEqual({
       publishedRating: 4.8,
       ratedReviewerCount: 5,
+      lastCountedReviewAt: new Date("2026-12-01T00:00:00Z"),
       ratingAggregatedAt: NOW,
       scoringRulesVersion: SCORING_RULES_VERSION,
     });
@@ -229,5 +232,38 @@ describe("the statement count", () => {
         { publishedRating: 4, ratedReviewerCount: 5 },
       ]),
     );
+  });
+});
+
+describe("the expert's review activity", () => {
+  const day = (d: number) => new Date(Date.UTC(2026, 11, d));
+
+  it("is the creation date of the newest counted review; a removed, excluded, refunded or free review is not counted", async () => {
+    const out = await recompute([
+      scorable("a", 5, { createdAt: day(2) }),
+      scorable("b", 4, { createdAt: day(5), plan: WEBINAR }),
+      scorable("c", 5, { createdAt: day(9), removed: true }),
+      scorable("d", 1, { createdAt: day(10), excluded: true }),
+      scorable("e", 1, { createdAt: day(11), refunded: true }),
+      scorable("f", 1, { createdAt: day(12), paidPaise: 0 }),
+    ]);
+    expect(out.person.lastCountedReviewAt).toEqual(day(5));
+  });
+
+  it("is NULL when no review counts", async () => {
+    const out = await recompute([
+      scorable("a", 5, { createdAt: day(3), refunded: true }),
+    ]);
+    expect(out.person.lastCountedReviewAt).toBeNull();
+  });
+
+  it("does not move when the newest review is edited", async () => {
+    const written = scorable("a", 5, { createdAt: day(4) });
+    const before = await recompute([written]);
+    const after = await recompute([{ ...written, rating: 2 }]);
+    expect(after.person.lastCountedReviewAt).toEqual(
+      before.person.lastCountedReviewAt,
+    );
+    expect(after.person.lastCountedReviewAt).toEqual(day(4));
   });
 });

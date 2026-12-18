@@ -34,10 +34,10 @@ it("Most Reviews orders on distinct reviewers, the count the card prints", () =>
   ]);
 });
 
-it("trending is recent review activity, not the same order as Most Reviews", () => {
+it("Recently reviewed orders on the newest counted review, not on when the score was last computed", () => {
   const trending = orderByForSort("trending");
   expect(trending).toEqual([
-    { ratingAggregatedAt: { sort: "desc", nulls: "last" } },
+    { lastCountedReviewAt: { sort: "desc", nulls: "last" } },
     { ratedReviewerCount: "desc" },
   ]);
   expect(trending).not.toEqual(orderByForSort("reviewCount"));

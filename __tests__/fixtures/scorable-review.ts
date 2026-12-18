@@ -10,6 +10,8 @@ export interface ScorableOptions {
   refunded?: boolean;
   excluded?: boolean;
   removed?: boolean;
+  /** When the review was written; defaults to 1 December 2026. */
+  createdAt?: Date;
 }
 
 const AT = new Date("2026-12-01T00:00:00Z");
@@ -37,6 +39,7 @@ export function scorable(
     learnerProfileId,
     excludedFromAggregateAt: opts.excluded ? AT : null,
     deletedAt: opts.removed ? AT : null,
+    createdAt: opts.createdAt ?? AT,
     appointmentId,
     track: plan ? "GROUP" : "ONE_TO_ONE",
     appointment: {

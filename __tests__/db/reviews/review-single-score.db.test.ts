@@ -4,7 +4,8 @@
  * attendee once across its runs, a withdrawn last review resets its plan, two
  * concurrent reviews both land, a plan below the floor is written back to NULL,
  * an erased reviewer still votes, a co-presenter
- * is not scored, and the range CHECKs refuse 0 and 6.
+ * is not scored, the range CHECKs refuse 0 and 6, and "Recently reviewed"
+ * follows the newest counted review, not the last recompute.
  */
 import { Prisma } from "@prisma/client";
 
@@ -12,6 +13,7 @@ import prisma, { type Tx } from "../../../lib/prisma";
 import { isCheckViolation } from "../../../lib/db/pg-errors";
 import { withSerializableRetry } from "../../../lib/db/serializable-retry";
 import { recomputeConsultantRating } from "../../../lib/reviews";
+import { orderByForSort } from "../../../lib/data/explore-experts";
 import { anonymiseOwnReviewsTx } from "../../../lib/compliance/erasure/kept-records";
 import { inRolledBackTransaction } from "../rollback-harness";
 import { relaxedInsert } from "../relaxed-insert-harness";
@@ -183,6 +185,50 @@ describe("one recompute writes the expert and the plans their reviews touch", ()
       ratedReviewerCount: 4,
     });
     expect(out.kept).toEqual({ publishedRating: 5, ratedReviewerCount: 5 });
+  });
+});
+
+describe("Recently reviewed", () => {
+  it("a recompute with no new review, after an edit, leaves the order unchanged while ratingAggregatedAt moves", async () => {
+    const out = await inRolledBackTransaction(async (tx) => {
+      const older = await expert(tx);
+      const newer = await expert(tx);
+      const written = async (id: string, at: string) => {
+        const { reviewId } = await oneToOne(tx, id, 4, paid);
+        await tx.expertReview.update({
+          where: { id: reviewId },
+          data: { createdAt: new Date(at) },
+        });
+        return reviewId;
+      };
+      const olderReview = await written(older, "2026-12-10T00:00:00Z");
+      await written(newer, "2026-12-20T00:00:00Z");
+      await recomputeConsultantRating(tx, older, NOW);
+      await recomputeConsultantRating(tx, newer, NOW);
+      const order = async () =>
+        (
+          await tx.expertProfile.findMany({
+            where: { id: { in: [older, newer] } },
+            orderBy: orderByForSort("trending"),
+            select: { id: true },
+          })
+        ).map((p) => p.id);
+      const before = await order();
+      await tx.expertReview.update({
+        where: { id: olderReview },
+        data: { rating: 2 },
+      });
+      const later = new Date(NOW.getTime() + 24 * HOUR_MS);
+      await recomputeConsultantRating(tx, older, later);
+      const stamped = await tx.expertProfile.findUniqueOrThrow({
+        where: { id: older },
+        select: { ratingAggregatedAt: true },
+      });
+      return { before, after: await order(), stamped, older, newer, later };
+    });
+    expect(out.before).toEqual([out.newer, out.older]);
+    expect(out.after).toEqual([out.newer, out.older]);
+    expect(out.stamped.ratingAggregatedAt).toEqual(out.later);
   });
 });
 
