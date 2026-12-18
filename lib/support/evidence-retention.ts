@@ -192,11 +192,6 @@ async function removeCaseObjects(paths: string[]): Promise<boolean> {
 
 type PurgeCandidate = { id: string };
 
-/** Every stage's superset for the idle probe. */
-export function anyPurgeEligibleWhere(now: Date): Prisma.SupportCaseWhereInput {
-  return { OR: PURGE_STAGES.map((stage) => purgeEligibleWhere(stage, now)) };
-}
-
 /** The live-dispute links once per run, or null (reported) when the run must not purge. */
 async function runDisputeLinks(errors: string[]): Promise<DisputeLinks | null> {
   try {

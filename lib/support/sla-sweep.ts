@@ -25,7 +25,7 @@ import {
 } from "./problem-cascade";
 import {
   LIVE_DISPUTE_WHERE,
-  anyPurgeEligibleWhere,
+  purgeEligibleWhere,
   purgeExpiredSupportEvidence,
 } from "./evidence-retention";
 import { hasChatAccessWork, sweepSupportChatAccess } from "./chat-sweep";
@@ -988,7 +988,8 @@ export async function hasSupportSlaSweepWork(
         slaNoticeCaseWhere(now),
         autoCloseCandidateWhere(now),
         CASCADE_INCIDENT_WHERE,
-        anyPurgeEligibleWhere(now),
+        purgeEligibleWhere("TEXT", now),
+        purgeEligibleWhere("FILES", now),
       ],
     },
     select: { id: true },
