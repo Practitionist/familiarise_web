@@ -697,11 +697,33 @@ export function WeekGrid({
     return map;
   }, [navRows]);
 
+  // A row that is not drawn stands in as the drawn row nearest it on the clock.
+  const drawnRowKey = useCallback(
+    (rowKey: string): string => {
+      if (navIndexOf.has(rowKey)) return rowKey;
+      const wanted = axis.findIndex((axisRow) => rowKeyOf(axisRow) === rowKey);
+      let nearest = navRows[0];
+      for (const row of navRows) {
+        if (
+          wanted >= 0 &&
+          Math.abs(row.axisIndex - wanted) <
+            Math.abs(nearest.axisIndex - wanted)
+        ) {
+          nearest = row;
+        }
+      }
+      return nearest?.key ?? "";
+    },
+    [axis, navIndexOf, navRows],
+  );
+
   // The roving stop must always land on a row that is drawn.
   const activeFocus = useMemo<GridFocus>(() => {
     if (navIndexOf.has(focus.rowKey)) return focus;
-    return { rowKey: navRows[0]?.key ?? "", dayIndex: focus.dayIndex };
-  }, [focus, navIndexOf, navRows]);
+    return { rowKey: drawnRowKey(focus.rowKey), dayIndex: focus.dayIndex };
+  }, [focus, navIndexOf, drawnRowKey]);
+  // True from the moment a cell takes focus until focus leaves the grid.
+  const holdsFocusRef = useRef(false);
 
   const focusElement = useCallback((target: GridFocus) => {
     const container = containerRef.current;
@@ -714,11 +736,22 @@ export function WeekGrid({
     return true;
   }, []);
 
-  // After a week or view change the target renders later; finish the move then.
+  // After a week or view change the target renders later; finish the move
+  // then, on the nearest drawn row when the new week hides the one asked for.
   useEffect(() => {
     const pending = pendingFocusRef.current;
-    if (pending && focusElement(pending)) pendingFocusRef.current = null;
-  }, [navRows, matrix, focusElement]);
+    if (!pending) return;
+    const target = { ...pending, rowKey: drawnRowKey(pending.rowKey) };
+    if (focusElement(target)) pendingFocusRef.current = null;
+  }, [navRows, matrix, focusElement, drawnRowKey]);
+
+  // A new week or hidden stretch can take away the row that held focus: focus
+  // then goes to the roving stop, the nearest drawn row in the same day.
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!holdsFocusRef.current || pendingFocusRef.current || !container) return;
+    if (!container.contains(document.activeElement)) focusElement(activeFocus);
+  }, [navRows, activeFocus, focusElement]);
 
   // Handlers read the latest props through a ref so the memoised cells keep
   // stable callbacks across renders.
@@ -876,11 +909,15 @@ export function WeekGrid({
         className="relative min-h-0 flex-1 overflow-y-auto scrollbar-thin"
         style={frameStyle}
         onMouseLeave={() => onPreview(null)}
+        onFocus={() => {
+          holdsFocusRef.current = true;
+        }}
         onBlur={(event) => {
           if (
             !(event.relatedTarget instanceof Node) ||
             !event.currentTarget.contains(event.relatedTarget)
           ) {
+            holdsFocusRef.current = false;
             onPreview(null);
           }
         }}

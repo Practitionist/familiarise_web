@@ -140,7 +140,7 @@ describe("WeekGrid hidden rows", () => {
     }
   });
 
-  it("reports which run to reveal, on a click and from the keyboard", () => {
+  it("reports which run to reveal when its control is clicked", () => {
     const onReveal = jest.fn();
     render(<Harness tracks={TRACKS} onReveal={onReveal} />);
     const grid = screen.getByRole("grid");
@@ -168,6 +168,48 @@ describe("WeekGrid hidden rows", () => {
     expect(document.activeElement?.getAttribute("aria-label")).toMatch(
       /3:00 pm$/,
     );
+  });
+
+  describe("when the row that held focus stops being drawn", () => {
+    // Rows 18 to 21 (9:00 to 10:30), then a week whose break takes 10:00 on.
+    const BEFORE = rowTracks(18, 22);
+    const AFTER: GridTrack[] = [
+      ...rowTracks(18, 20),
+      { kind: "hidden", stretch: { from: 20, to: 30, position: "middle" } },
+      ...rowTracks(30, 32),
+    ];
+    const focused = () => ({
+      time: document.activeElement?.getAttribute("aria-label") ?? "",
+      day: document.activeElement?.getAttribute("data-day-index"),
+    });
+
+    it("moves focus to the nearest drawn row in the same day", () => {
+      const view = render(<Harness tracks={BEFORE} />);
+      const cell = cellAt(screen.getByRole("grid"), 3, 2);
+      act(() => cell.focus());
+
+      view.rerender(<Harness tracks={AFTER} />);
+      // 10:30 is gone; 9:30 is the drawn row nearest it.
+      expect(focused().time).toMatch(/9:30 am$/);
+      expect(focused().day).toBe("2");
+    });
+
+    it("does the same when Page Down changes the week under a pending move", () => {
+      const view = render(<Harness tracks={BEFORE} />);
+      const cell = cellAt(screen.getByRole("grid"), 3, 2);
+      act(() => cell.focus());
+      fireEvent.keyDown(cell, { key: "PageDown" });
+
+      view.rerender(<Harness tracks={AFTER} matrix={cellsWith().matrix} />);
+      expect(focused().time).toMatch(/9:30 am$/);
+      expect(focused().day).toBe("2");
+    });
+
+    it("leaves focus alone when the grid did not hold it", () => {
+      const view = render(<Harness tracks={BEFORE} />);
+      view.rerender(<Harness tracks={AFTER} />);
+      expect(document.activeElement).toBe(document.body);
+    });
   });
 
   it("never joins a run across a hidden stretch", () => {
