@@ -9,22 +9,31 @@
  */
 
 const mockDeliver = jest.fn();
+const mockAttempt = jest.fn();
+const mockCaptureMessage = jest.fn();
 
 jest.mock("../../lib/email/deliver", () => ({
-  deliver: (...args: unknown[]) => mockDeliver(...args),
+  deliverUnreported: (...args: unknown[]) => mockDeliver(...args),
   stage: jest.fn(),
-  attempt: jest.fn(),
+  attempt: (...args: unknown[]) => mockAttempt(...args),
 }));
 
 jest.mock("../../lib/email/render", () => ({
   renderEmail: jest.fn().mockResolvedValue({ html: "<p>hi</p>", text: "hi" }),
 }));
 
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+jest.mock("@sentry/nextjs", () => ({
+  captureException: jest.fn(),
+  captureMessage: (...args: unknown[]) => mockCaptureMessage(...args),
+}));
 
 import * as React from "react";
 import type { EmailRecipient } from "@/lib/email/preferences";
-import { sendToRecipients } from "@/lib/email/send-to-recipients";
+import {
+  attemptStaged,
+  sendToRecipients,
+  type StagedRecipientEmail,
+} from "@/lib/email/send-to-recipients";
 
 const allowed: EmailRecipient = {
   userId: "user_1",
@@ -41,6 +50,8 @@ const blocked: EmailRecipient = {
   email: "two@example.com",
   allowed: false,
 };
+
+afterEach(() => jest.clearAllMocks());
 
 it("delivers to allowed recipients with one-click headers and skips the rest", async () => {
   mockDeliver.mockResolvedValue({ success: true, data: {} });
@@ -72,4 +83,75 @@ it("delivers to allowed recipients with one-click headers and skips the rest", a
     "TEST_EMAIL",
     { entityRef: "test:1", budgetMs: 1000 },
   );
+});
+
+const failed = (kind: string) => ({
+  success: false,
+  error: new Error(kind),
+  staged: true,
+  failure: { kind, message: `${kind}: refused` },
+});
+const stagedRows = (n: number): StagedRecipientEmail[] =>
+  Array.from({ length: n }, (_, i) => ({
+    staged: { id: `fe-${i}`, idempotencyKey: `k-${i}` },
+    message: {
+      from: "a@mail.test",
+      to: `r${i}@example.com`,
+      subject: "s",
+      html: "<p/>",
+    },
+  }));
+
+describe("attemptStaged", () => {
+  it("stops at a quota refusal and leaves the remaining rows for the relay", async () => {
+    mockAttempt.mockResolvedValue(failed("quota_daily"));
+
+    await attemptStaged(stagedRows(10), "APPOINTMENT_BOOKED", 1000);
+
+    expect(mockAttempt).toHaveBeenCalledTimes(1);
+    expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
+    expect(mockCaptureMessage.mock.calls[0][1]).toMatchObject({
+      fingerprint: ["email-quota", "daily"],
+      extra: { counts: { quota_daily: 1 }, notAttempted: 9 },
+    });
+  });
+
+  it.each([
+    ["terminal:invalid_api_key", 1],
+    ["transient", 0],
+  ])(
+    "reports 50 %s failures in one fan-out %i time(s)",
+    async (kind, captures) => {
+      mockAttempt.mockResolvedValue(failed(kind));
+
+      await attemptStaged(stagedRows(50), "PAYMENT_SUCCESS", 1000);
+
+      expect(mockAttempt).toHaveBeenCalledTimes(50);
+      expect(mockCaptureMessage).toHaveBeenCalledTimes(captures);
+    },
+  );
+
+  it("reports a fan-out through sendToRecipients once, with counts by kind", async () => {
+    mockDeliver
+      .mockResolvedValueOnce(failed("terminal:invalid_api_key"))
+      .mockResolvedValueOnce(failed("transient"))
+      .mockResolvedValueOnce(failed("terminal:invalid_api_key"));
+
+    const result = await sendToRecipients({
+      recipients: [allowed, allowed, allowed],
+      emailType: "TEST_EMAIL",
+      from: "Familiarise <notifications@mail.test>",
+      subject: () => "Hello",
+      render: () => React.createElement("p", null, "hi"),
+      entityRef: "test:1",
+      budgetMs: 1000,
+    });
+
+    expect(result.failed).toBe(0);
+    expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
+    expect(mockCaptureMessage.mock.calls[0][1]).toMatchObject({
+      fingerprint: ["email-send-terminal", "invalid_api_key"],
+      extra: { counts: { "terminal:invalid_api_key": 2, transient: 1 } },
+    });
+  });
 });

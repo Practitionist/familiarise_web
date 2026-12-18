@@ -99,6 +99,7 @@ function makePrismaStub(
   extra: {
     suppressions?: Pick<EmailSuppression, "email" | "reason">[];
     batches?: EmailBatchOutbox[];
+    rows?: EmailOutbox[];
   } = {},
 ) {
   // A write filtered on status is a settle; an unfiltered one is an anchor stamp.
@@ -110,7 +111,7 @@ function makePrismaStub(
   const prisma: FailedEmailStore = {
     user: { findUnique: jest.fn().mockResolvedValue(null) },
     emailOutbox: {
-      findMany: jest.fn().mockResolvedValue([initialRow]),
+      findMany: jest.fn().mockResolvedValue(extra.rows ?? [initialRow]),
       updateMany: jest
         .fn()
         .mockImplementation((args: Prisma.EmailOutboxUpdateManyArgs) => {
@@ -323,9 +324,9 @@ describe("runEmailRetryTick — success path", () => {
     const resend = mockResend(async () => ({
       data: null,
       error: {
-        message: "rate_limited",
-        name: "rate_limit_exceeded",
-        statusCode: 429,
+        message: "try again",
+        name: "application_error",
+        statusCode: 500,
       },
       headers: null,
     }));
@@ -340,7 +341,7 @@ describe("runEmailRetryTick — success path", () => {
     expect(result.retried).toBe(1);
     expect(stub.updates[0].data).toMatchObject({
       status: "RETRY",
-      lastError: "rate_limit_exceeded: rate_limited",
+      lastError: "application_error: try again",
     });
   });
 });
@@ -1052,5 +1053,125 @@ describe("runEmailRetryTick — conditional settles", () => {
     expect(stub.batchUpdates[0].where).toMatchObject({
       status: { in: ["PENDING", "RETRY"] },
     });
+  });
+});
+
+describe("runEmailRetryTick — quota and rate-limit refusals", () => {
+  const refusal = (name: string) => async () => ({
+    data: null,
+    error: { name, statusCode: 429, message: `${name} reached` },
+    headers: null,
+  });
+  // Twenty due rows: an organisation-funded booking's confirmation first, a
+  // co-presenter notice and a credential row among the rest.
+  const dueRows = () => [
+    makeRow({ id: "fe-org", emailType: "APPOINTMENT_BOOKED", attempts: 2 }),
+    makeRow({ id: "fe-co", emailType: "collaborator_accepted" }),
+    makeRow({ id: "fe-cred", emailType: "PASSWORD_RESET" }),
+    ...Array.from({ length: 17 }, (_, i) => makeRow({ id: `fe-${i}` })),
+  ];
+  const tick = (stub: ReturnType<typeof makePrismaStub>, resend: RelaySender) =>
+    runEmailRetryTick({
+      prisma: stub.prisma,
+      resend,
+      now: () => FROZEN_NOW_MS,
+    });
+
+  beforeEach(() => {
+    mockCaptureMessage.mockClear();
+    mockPostOpsChat.mockClear();
+  });
+
+  it.each([
+    ["daily_quota_exceeded", "daily", "2026-06-17T00:00:00.000Z"],
+    ["monthly_quota_exceeded", "monthly", "2026-06-16T13:00:00.000Z"],
+  ])(
+    "%s holds the row without an attempt, defers every due non-credential row, and stops the run",
+    async (name, period, until) => {
+      const stub = makePrismaStub(makeRow(), {
+        rows: dueRows(),
+        batches: [makeBatchRow()],
+      });
+      const batchSend = jest.fn();
+      const resend = mockResend(refusal(name), batchSend);
+
+      const result = await tick(stub, resend);
+
+      expect(resend.send).toHaveBeenCalledTimes(1);
+      expect(batchSend).not.toHaveBeenCalled();
+      const [held, deferral] = stub.updates;
+      expect(held).toEqual({
+        where: { id: "fe-org", status: { in: ["PENDING", "RETRY"] } },
+        data: {
+          status: "RETRY",
+          nextRetryAt: new Date(until),
+          lastError: `quota:${name}: ${name} reached`,
+          firstAttemptAt: null,
+        },
+      });
+      expect(held.data).not.toHaveProperty("attempts");
+      expect(deferral.where).toEqual({
+        status: { in: ["PENDING", "RETRY"] },
+        emailType: {
+          notIn: ["EMAIL_VERIFICATION", "PASSWORD_RESET", "STAFF_INVITE"],
+        },
+        AND: [expect.objectContaining({ OR: expect.any(Array) })],
+      });
+      expect(deferral.data).toEqual({
+        nextRetryAt: new Date(until),
+        lastError: `quota:${name}: held until the sending quota resets`,
+      });
+      expect(stub.updates).toHaveLength(2);
+      expect(result).toMatchObject({ held: 2, retried: 0, deadLettered: 0 });
+      expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
+      expect(mockCaptureMessage.mock.calls[0][1]).toMatchObject({
+        fingerprint: ["email-quota", period],
+      });
+      expect(mockPostOpsChat).toHaveBeenCalledTimes(1);
+      expect(mockPostOpsChat.mock.calls[0][0]).toContain(until);
+    },
+  );
+
+  it("spends no attempt on a rate limit, leaves the row due and stops the run", async () => {
+    const stub = makePrismaStub(makeRow(), { rows: dueRows() });
+    const resend = mockResend(refusal("rate_limit_exceeded"));
+
+    const result = await tick(stub, resend);
+
+    expect(resend.send).toHaveBeenCalledTimes(1);
+    expect(stub.updates).toEqual([
+      {
+        where: { id: "fe-org", status: { in: ["PENDING", "RETRY"] } },
+        data: {
+          lastError: "rate_limit_exceeded: rate_limit_exceeded reached",
+          firstAttemptAt: null,
+        },
+      },
+    ]);
+    expect(result).toMatchObject({ retried: 0, deadLettered: 0, held: 0 });
+    expect(mockCaptureMessage).not.toHaveBeenCalled();
+  });
+
+  it("keeps an anchor this call did not set, and one an ambiguous answer set", async () => {
+    const earlier = new Date(FROZEN_NOW_MS - 3_600_000);
+    const anchored = makePrismaStub(makeRow({ firstAttemptAt: earlier }));
+    anchored.prisma.emailOutbox.updateMany = jest.fn(
+      async (args: Prisma.EmailOutboxUpdateManyArgs) => {
+        if (args.where?.status) anchored.updates.push(args);
+        return { count: args.where?.status ? 1 : 0 };
+      },
+    );
+    await tick(anchored, mockResend(refusal("daily_quota_exceeded")));
+    expect(anchored.updates[0].data).not.toHaveProperty("firstAttemptAt");
+
+    const timedOut = makePrismaStub(makeRow());
+    await tick(
+      timedOut,
+      mockResend(async () => {
+        throw new DOMException("aborted", "TimeoutError");
+      }),
+    );
+    expect(timedOut.updates[0].data).toMatchObject({ attempts: 1 });
+    expect(timedOut.updates[0].data).not.toHaveProperty("firstAttemptAt");
   });
 });

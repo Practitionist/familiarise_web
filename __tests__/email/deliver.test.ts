@@ -16,6 +16,7 @@ const mockUpdateMany = jest.fn();
 const mockFindSuppression = jest.fn();
 const mockPolicyUser = jest.fn();
 const mockCaptureException = jest.fn();
+const mockCaptureMessage = jest.fn();
 
 jest.mock("resend", () => ({
   Resend: jest.fn().mockImplementation(() => ({
@@ -45,6 +46,7 @@ jest.mock("../../lib/email/render", () => ({
 jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
 jest.mock("@sentry/nextjs", () => ({
   captureException: (...args: unknown[]) => mockCaptureException(...args),
+  captureMessage: (...args: unknown[]) => mockCaptureMessage(...args),
 }));
 
 import { SUPPORT_EMAIL } from "@/lib/company";
@@ -55,7 +57,6 @@ import {
   type RenderedEmail,
 } from "@/lib/email/deliver";
 import { idempotencyKeyFor } from "@/lib/email/idempotency";
-import { isTerminalSendError } from "@/lib/email/classify";
 
 const message: RenderedEmail = {
   from: "Familiarise <onboarding@mail.familiarisenow.com>",
@@ -105,6 +106,10 @@ describe("deliver — missing key (#1298 Fix 3)", () => {
     expect(mockUpdate.mock.calls[0][0].data.status).toBeUndefined();
     // Resend never saw the key, so the replay window is not started.
     expect(mockUpdateMany).not.toHaveBeenCalled();
+    expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
+    expect(mockCaptureMessage.mock.calls[0][1]).toMatchObject({
+      fingerprint: ["email-send-terminal", "not_configured"],
+    });
   });
 });
 
@@ -179,7 +184,7 @@ describe("stage + attempt (#1654)", () => {
     expect(mockCaptureException).not.toHaveBeenCalled();
   });
 
-  it("dead-letters the row on a terminal error and pages once per reason", async () => {
+  it("dead-letters the row on a terminal error and returns its kind without paging", async () => {
     mockSend.mockResolvedValue({
       data: null,
       error: { message: "API key is invalid", name: "validation_error" },
@@ -193,7 +198,10 @@ describe("stage + attempt (#1654)", () => {
       { budgetMs: 3_000 },
     );
 
-    expect(result.success).toBe(false);
+    expect(result).toMatchObject({
+      success: false,
+      failure: { kind: "terminal:invalid_api_key" },
+    });
     expect(mockUpdate).toHaveBeenCalledWith({
       where: { id: "fe-3", status: { in: ["PENDING", "RETRY"] } },
       data: {
@@ -201,11 +209,39 @@ describe("stage + attempt (#1654)", () => {
         lastError: "validation_error: API key is invalid",
       },
     });
-    expect(mockCaptureException.mock.calls[0][1]).toMatchObject({
-      level: "error",
-      fingerprint: ["email-send-terminal", "invalid_api_key"],
-    });
+    expect(mockCaptureException).not.toHaveBeenCalled();
+    expect(mockCaptureMessage).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["daily_quota_exceeded", "quota_daily", "daily"],
+    ["monthly_quota_exceeded", "quota_monthly", "monthly"],
+  ])(
+    "holds a row refused for %s, clears the anchor it set, and deliver() reports once",
+    async (name, kind, period) => {
+      mockCreate.mockResolvedValue({ id: "fe-q" });
+      mockSend.mockResolvedValue({
+        data: null,
+        error: { name, statusCode: 429, message: "quota reached" },
+        headers: null,
+      });
+
+      const result = await deliver(message, "APPOINTMENT_BOOKED");
+
+      expect(result).toMatchObject({ success: false, failure: { kind } });
+      expect(mockUpdate).toHaveBeenCalledWith({
+        where: { id: "fe-q", status: { in: ["PENDING", "RETRY"] } },
+        data: {
+          lastError: `quota:${name}: quota reached`,
+          firstAttemptAt: null,
+        },
+      });
+      expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
+      expect(mockCaptureMessage.mock.calls[0][1]).toMatchObject({
+        fingerprint: ["email-quota", period],
+      });
+    },
+  );
 });
 
 describe("suppressed recipient (#1647)", () => {
@@ -264,22 +300,9 @@ describe("idempotencyKeyFor", () => {
       "fe-1",
     );
     expect(workerKey).toBe(senderKey);
-    // A transient error stays a warning; only terminal causes page.
-    expect(mockCaptureException.mock.calls[0][1]).toMatchObject({
-      level: "warning",
-    });
-  });
-});
-
-describe("isTerminalSendError", () => {
-  it("recognises a dead key and an unverified domain, not a transient failure", () => {
-    expect(isTerminalSendError("API key is invalid")).toBe(true);
-    expect(
-      isTerminalSendError("The mail.familiarisenow.com domain is not verified"),
-    ).toBe(true);
-    expect(isTerminalSendError("Resend 503")).toBe(false);
-    expect(isTerminalSendError("fetch failed: ETIMEDOUT")).toBe(false);
-    expect(isTerminalSendError(undefined)).toBe(false);
+    // A rate limit is no failure to page: the row is durable and the relay sends it.
+    expect(mockCaptureException).not.toHaveBeenCalled();
+    expect(mockCaptureMessage).not.toHaveBeenCalled();
   });
 });
 
@@ -568,7 +591,7 @@ describe("credential send retry", () => {
     },
   );
 
-  it("records a send that failed twice on the row once and reports it once", async () => {
+  it("records a send that failed twice on the row once and leaves the report to its caller", async () => {
     mockSend.mockResolvedValue(resendError("internal_server_error", 503));
     const staged = await stage(message, "STAFF_INVITE");
 
@@ -582,7 +605,8 @@ describe("credential send retry", () => {
     expect(mockUpdate.mock.calls[0][0].data).toEqual({
       lastError: "internal_server_error: internal_server_error",
     });
-    expect(mockCaptureException).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ failure: { kind: "transient" } });
+    expect(mockCaptureException).not.toHaveBeenCalled();
     // The row stays redacted: the retry stores nothing new.
     expect(mockCreate.mock.calls[0][0].data.htmlBody).toBe(
       "[redacted: this email carried a single-use credential]",
@@ -634,7 +658,7 @@ describe("credential send retry", () => {
     );
 
     expect(mockSend).toHaveBeenCalledTimes(1);
-    expect(mockCaptureException).toHaveBeenCalledTimes(1);
+    expect(mockCaptureException).not.toHaveBeenCalled();
   });
 
   const timeout = () => new DOMException("aborted", "AbortError");
