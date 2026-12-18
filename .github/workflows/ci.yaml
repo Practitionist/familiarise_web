@@ -65,7 +65,8 @@ jobs:
       (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == false)) &&
       ((github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'db-reset')
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # A pull request that changes prisma/ runs the whole database tier and the whole jest suite here: about 40 minutes.
+    timeout-minutes: 60
     env:
       RELEASE: ${{ github.event_name == 'workflow_dispatch' || github.base_ref == 'prod' || github.ref == 'refs/heads/prod' || github.ref == 'refs/heads/staging' }}
 
