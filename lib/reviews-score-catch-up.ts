@@ -12,7 +12,7 @@ import { RETURNED_DISPUTE_STATUSES } from "@/lib/payments/refundable-balance";
 import { recomputeConsultantRating } from "@/lib/reviews";
 
 /** A score stamped before this instant was computed under earlier scoring rules and is recomputed once. */
-const SCORING_RULES_CHANGED_AT = new Date("2026-12-20T00:00:00Z");
+const SCORING_RULES_CHANGED_AT = new Date("2026-12-28T00:00:00Z");
 /** A refund's transaction can commit after a recompute that began later than the refund's stamp. */
 const SETTLE_MARGIN = "5 minutes";
 /** Experts examined per statement; a run reads windows until its slice or its time is spent. */

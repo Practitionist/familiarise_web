@@ -36,48 +36,14 @@ export function resolveRatingCausePatch(
 }
 
 /**
- * #705 / #1300 — the publication gates are code constants, not columns and not
- * env vars: one platform-wide trust policy that has to be byte-identical in the
- * explore sort, the profile page and any structured-data `aggregateRating`. A
- * per-consultant column would invite tuning, which is exactly the gaming vector
- * the threshold exists to close, and an env var makes preview and production
- * disagree about a number users can see. Same call as MIN_COHORT in the org
- * feedback summary.
- *
- * Five rather than Practo's ten: at launch a threshold of ten would leave
- * almost every consultant with no visible score at all, and an honest "not
- * enough yet" only helps if some consultants clear it.
+ * A score publishes once this many distinct reviewers count toward it: one
+ * platform-wide code constant, so every surface and the policy page agree.
  */
+export const MIN_DISTINCT_REVIEWERS = 5;
 
 /**
- * The 1:1 gate. 1:1 counts distinct CLIENTS: a 1:1 review row is one per (consultant, client)
- * pair, so "five" means five different people — under a per-purchase model it
- * could have meant five bookings from two people.
- */
-export const MIN_RATED_CLIENTS_ONE_TO_ONE = 5;
-
-/**
- * Group counts distinct EVENTS, not attendees. Two hundred people at one webinar
- * are one data point about the consultant, and five webinars is the same
- * evidentiary bar as five clients.
- */
-export const MIN_RATED_EVENTS_GROUP = 5;
-
-/**
- * ...and an event only becomes a data point once enough of its attendees
- * answered. Without this a 200-seat webinar with two replies buys a published
- * score off two opinions. Peloton deleted its class rating outright because the
- * distribution had no variance; a response floor is the cheaper version of
- * caring about that.
- */
-export const MIN_GROUP_RESPONSES_PER_EVENT = 5;
-
-/**
- * Which reputation a booking's review belongs to.
- *
- * Keyed on the booking SHAPE, not on a stored flag: a webinar or a class is a
- * group product however few people turned up, and a consultation, subscription
- * or trial is 1:1 however long it ran.
+ * A booking's review track, keyed on the booking shape: a webinar or class is
+ * GROUP, anything else ONE_TO_ONE. It decides which payments speak for the review.
  */
 export function trackForAppointment(row: {
   webinarId: string | null;
@@ -196,21 +162,27 @@ export async function settleRecentAttendance(
   }
 }
 
-/** A review row, reduced to what the score needs. */
-interface ScorableReview {
-  rating: number;
-  track: ReviewTrack | null;
-  ratingUnitId: string | null;
-}
-
-/** What a score read selects: the rating, its track and event, the staff exclusion, and the engagement facts. */
+/** What a score read selects: the reviewer, the rating, the plan of a group booking, removal, staff exclusion and the engagement facts. */
 export const scorableReviewSelect = {
   ...reviewEngagementSelect,
   id: true,
   rating: true,
-  ratingUnitId: true,
+  learnerProfileId: true,
   excludedFromAggregateAt: true,
+  deletedAt: true,
+  appointment: {
+    select: {
+      ...reviewEngagementSelect.appointment.select,
+      webinar: { select: { webinarPlanId: true } },
+      class: { select: { classPlanId: true } },
+    },
+  },
 } satisfies Prisma.ExpertReviewSelect;
+
+/** A review row as {@link scorableReviewSelect} reads it. */
+export type ScorableReview = Prisma.ExpertReviewGetPayload<{
+  select: typeof scorableReviewSelect;
+}>;
 
 /**
  * A review counts toward a score when it names a booking, staff have not
@@ -226,105 +198,127 @@ export function countsTowardScore(
   );
 }
 
-/** One track's answer. */
-interface TrackScore {
-  /** The plain arithmetic mean of the data points; NULL below the publication gate. */
+/** A live review that counts toward a score. */
+export const countedLive = (r: ScorableReview) =>
+  r.deletedAt === null && countsTowardScore(r);
+
+/** A published score and the distinct reviewers it rests on. */
+export interface PublishedScore {
+  /** Mean of the votes rounded to 2 decimals; NULL below MIN_DISTINCT_REVIEWERS. */
   published: number | null;
-  /** Data points: distinct clients for 1:1, qualifying events for group. Always shown beside the score. */
   count: number;
 }
 
-/** Round to two decimals, the precision every surface renders. */
+/** Round to two decimals, the precision a score is stored at. */
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-/**
- * #1566 — a published score is the plain mean of its track's data points once the
- * gate clears, and nothing before. No prior, no decay: at this scale a Bayesian
- * average manufactures "why is my 5.0 shown as 4.65" tickets, and the count printed
- * beside every score is the disclosure that lets thin samples sort honestly.
- * ADR 29 names the trigger for a disclosed prior; see docs/reviews/02-two-track-scoring.md.
- */
-function scoreTrack(points: number[], minCount: number): TrackScore {
-  if (points.length < minCount)
-    return { published: null, count: points.length };
-  const mean = points.reduce((sum, r) => sum + r, 0) / points.length;
-  return { published: round2(mean), count: points.length };
-}
-
-/**
- * The 1:1 track: one review IS one data point, because a 1:1 row is one per
- * client. No bucket key needed — that is the simplification the split buys.
- */
-function oneToOnePoints(rows: ScorableReview[]): number[] {
-  return rows.filter((r) => r.track === "ONE_TO_ONE").map((r) => r.rating);
-}
-
-/**
- * The group track: one EVENT is one data point, and only once enough of its
- * attendees answered.
- *
- * Weighting per attendee systematically punishes whoever fills the room;
- * weighting per event lets a three-person class outvote a two-hundred-person
- * one. Within the group track, one-event-one-vote plus a response floor is the
- * honest compromise: the floor is what stops a 200-seat webinar with two replies
- * counting at all.
- */
-function groupPoints(rows: ScorableReview[]): number[] {
-  const byEvent = new Map<string, number[]>();
-  for (const r of rows) {
-    // A GROUP review with no event key cannot be attributed to an event, so it
-    // cannot be one data point about one. Legacy rows land here and are skipped
-    // rather than guessed at.
-    if (r.track !== "GROUP" || !r.ratingUnitId) continue;
-    const acc = byEvent.get(r.ratingUnitId);
-    if (acc) acc.push(r.rating);
-    else byEvent.set(r.ratingUnitId, [r.rating]);
+/** One vote per distinct reviewer: the unrounded mean of that reviewer's ratings in `rows`. */
+export function reviewerVotes(
+  rows: { learnerProfileId: string; rating: number }[],
+): number[] {
+  const byReviewer = new Map<string, { sum: number; n: number }>();
+  for (const { learnerProfileId, rating } of rows) {
+    const acc = byReviewer.get(learnerProfileId);
+    if (acc) {
+      acc.sum += rating;
+      acc.n += 1;
+    } else byReviewer.set(learnerProfileId, { sum: rating, n: 1 });
   }
-  return [...byEvent.values()]
-    .filter((ratings) => ratings.length >= MIN_GROUP_RESPONSES_PER_EVENT)
-    .map((ratings) => ratings.reduce((a, b) => a + b, 0) / ratings.length);
+  return [...byReviewer.values()].map(({ sum, n }) => sum / n);
 }
 
-/** Does any track publish a score now and lose it once this review leaves the arithmetic? */
+/** The plain mean of the votes once MIN_DISTINCT_REVIEWERS have voted, and nothing before. */
+export function scoreVotes(votes: number[]): PublishedScore {
+  if (votes.length < MIN_DISTINCT_REVIEWERS)
+    return { published: null, count: votes.length };
+  const mean = votes.reduce((sum, v) => sum + v, 0) / votes.length;
+  return { published: round2(mean), count: votes.length };
+}
+
+/** The webinar or class plan a review's booking belongs to, or null for a 1:1 booking. */
+export type ReviewPlan = { kind: "webinar" | "class"; id: string };
+
+export function reviewPlan(review: ScorableReview): ReviewPlan | null {
+  const webinarPlanId = review.appointment?.webinar?.webinarPlanId;
+  if (webinarPlanId) return { kind: "webinar", id: webinarPlanId };
+  const classPlanId = review.appointment?.class?.classPlanId;
+  return classPlanId ? { kind: "class", id: classPlanId } : null;
+}
+
+const planKey = (plan: ReviewPlan) => `${plan.kind}:${plan.id}`;
+
+/** The reviews of these plans, across every run of each. */
+export function planReviewsWhere(
+  plans: ReviewPlan[],
+): Prisma.ExpertReviewWhereInput {
+  const ids = (kind: ReviewPlan["kind"]) =>
+    plans.filter((p) => p.kind === kind).map((p) => p.id);
+  const webinarPlanIds = ids("webinar");
+  const classPlanIds = ids("class");
+  return {
+    appointment: {
+      OR: [
+        ...(webinarPlanIds.length
+          ? [{ webinar: { webinarPlanId: { in: webinarPlanIds } } }]
+          : []),
+        ...(classPlanIds.length
+          ? [{ class: { classPlanId: { in: classPlanIds } } }]
+          : []),
+      ],
+    },
+  };
+}
+
+/** The score of each plan, from its live counted reviews among `rows`. */
+function planScores(
+  plans: ReviewPlan[],
+  rows: ScorableReview[],
+): Map<string, PublishedScore> {
+  const counted = new Map<string, ScorableReview[]>(
+    plans.map((p) => [planKey(p), []]),
+  );
+  for (const row of rows) {
+    const plan = reviewPlan(row);
+    if (plan && countedLive(row)) counted.get(planKey(plan))?.push(row);
+  }
+  return new Map(
+    [...counted].map(([key, reviews]) => [
+      key,
+      scoreVotes(reviewerVotes(reviews)),
+    ]),
+  );
+}
+
+/** Is a score published now, and lost once this review leaves `counted`? */
 export function exclusionUnpublishesScore(
-  counted: (ScorableReview & { id: string })[],
+  counted: { id: string; learnerProfileId: string; rating: number }[],
   reviewId: string,
 ): boolean {
   if (!counted.some((r) => r.id === reviewId)) return false;
   const without = counted.filter((r) => r.id !== reviewId);
-  const loses = (points: (rows: ScorableReview[]) => number[], min: number) =>
-    scoreTrack(points(counted), min).published !== null &&
-    scoreTrack(points(without), min).published === null;
   return (
-    loses(oneToOnePoints, MIN_RATED_CLIENTS_ONE_TO_ONE) ||
-    loses(groupPoints, MIN_RATED_EVENTS_GROUP)
+    scoreVotes(reviewerVotes(counted)).published !== null &&
+    scoreVotes(reviewerVotes(without)).published === null
   );
 }
 
 /** The exact delegate methods scoring touches. Narrow on purpose: the dry run
- *  in lib/reviews-recompute.ts stubs `consultantProfile.update` against this
- *  type, so a new dependency here fails the build there, not an operator's
- *  pre-flight against production data. */
+ *  in lib/reviews-recompute.ts stubs the writes against this type, so a new
+ *  dependency here fails the build there. */
 export type ScoringTx = {
   expertReview: Pick<Tx["expertReview"], "findMany">;
   expertProfile: Pick<Tx["expertProfile"], "update">;
+  webinarPlan: Pick<Tx["webinarPlan"], "update">;
+  classPlan: Pick<Tx["classPlan"], "update">;
 };
 
 /**
- * Recompute the denormalized rating columns on ConsultantProfile.
+ * Recompute the expert's score and the score of every webinar or class plan
+ * any of their reviews (removed ones included) belongs to: 1 or 2 joined
+ * reads, 1 profile write and 1 write per such plan.
  *
- * TWO published scores, because a twelve-session 1:1 engagement and a 200-seat
- * webinar are different products bought by different people and averaging them
- * tells a buyer of either one nothing. Airbnb shows a listing rating beside a
- * host rating for the same reason.
- *
- * Only reviews that `countsTowardScore` enter either track, so the distinct-client
- * and response gates count the same set as the averages.
- *
- * Every create/update/delete must call this inside a Serializable transaction
- * with retry — it is a read-then-write over rows two concurrent reviewers both
- * touch, so at READ COMMITTED the second write overwrites an average computed
- * without the first review and the published score stays wrong.
+ * Call it inside a Serializable transaction with retry: it reads rows a
+ * concurrent review also changes, and a weaker level loses one of the two.
  */
 export async function recomputeConsultantRating(
   tx: ScoringTx,
@@ -333,24 +327,46 @@ export async function recomputeConsultantRating(
 ): Promise<void> {
   const rows = await tx.expertReview.findMany({
     relationLoadStrategy: "join",
-    where: { expertProfileId: consultantProfileId, deletedAt: null },
+    where: { expertProfileId: consultantProfileId },
     select: scorableReviewSelect,
   });
-  const counted: ScorableReview[] = rows.filter(countsTowardScore);
+  const person = scoreVotes(reviewerVotes(rows.filter(countedLive)));
 
-  const one = scoreTrack(oneToOnePoints(counted), MIN_RATED_CLIENTS_ONE_TO_ONE);
-  const group = scoreTrack(groupPoints(counted), MIN_RATED_EVENTS_GROUP);
+  const plans = [
+    ...new Map(
+      rows.flatMap((r) => {
+        const plan = reviewPlan(r);
+        return plan ? [[planKey(plan), plan] as const] : [];
+      }),
+    ).values(),
+  ];
+  const planRows = plans.length
+    ? await tx.expertReview.findMany({
+        relationLoadStrategy: "join",
+        where: { deletedAt: null, ...planReviewsWhere(plans) },
+        select: scorableReviewSelect,
+      })
+    : [];
+  const scores = planScores(plans, planRows);
 
   await tx.expertProfile.update({
     where: { id: consultantProfileId },
     data: {
-      publishedRatingOneToOne: one.published,
-      publishedRatingGroup: group.published,
-      ratedClientsOneToOne: one.count,
-      ratedEventsGroup: group.count,
+      publishedRating: person.published,
+      ratedReviewerCount: person.count,
       ratingAggregatedAt: now,
     },
   });
+  for (const plan of plans) {
+    const score = scores.get(planKey(plan))!;
+    const data = {
+      publishedRating: score.published,
+      ratedReviewerCount: score.count,
+    };
+    if (plan.kind === "webinar")
+      await tx.webinarPlan.update({ where: { id: plan.id }, data });
+    else await tx.classPlan.update({ where: { id: plan.id }, data });
+  }
 }
 
 /** One session a consultee is entitled to review. */
@@ -360,10 +376,9 @@ export interface ReviewableSession {
   /** Whose profile this review lands on — the card says the name, because that
    *  is who the user thinks they are reviewing. */
   consultantName: string | null;
-  /** Which reputation a review of this session lands in. */
+  /** GROUP for a webinar or class session, otherwise ONE_TO_ONE. */
   track: ReviewTrack;
-  /** The group EVENT this rating folds into. NULL on a 1:1 session, where a
-   *  review is already one data point and there is nothing to collapse. */
+  /** The group run this review is about, one review per attendee per run; NULL on a 1:1 session. */
   ratingUnitId: string | null;
   appointmentType: AppointmentsType;
   title: string;

@@ -5,35 +5,33 @@ import { recomputeConsultantRating, type ScoringTx } from "@/lib/reviews";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 
 /**
- * Recompute every consultant's rating aggregates. Shared by
+ * Recompute every expert's score and their plans' scores. Shared by
  * `npm run db:recompute-ratings` and the seed; see
- * docs/reviews/02-two-track-scoring.md for what a run does and why it is a
- * script rather than a migration. With no prior and no decay a score moves on
- * a review mutation and in the nightly `catch-up-review-scores` job after a
- * refund, so this is a bootstrap and a drift check, not a scheduled job.
+ * docs/reviews/02-single-review-score.md. A score moves on a review mutation and
+ * in the nightly `catch-up-review-scores` job, so this is a bootstrap and a
+ * drift check, not a scheduled job.
  */
 
 // The columns a run writes that are FUNCTIONS OF THE DATA, so a dry run can diff
 // them against what is stored. `ratingAggregatedAt` is omitted on purpose: it
 // changes on every run, so it would report every profile as changed.
 const SCORE_COLUMNS = {
-  publishedRatingOneToOne: true,
-  publishedRatingGroup: true,
-  ratedClientsOneToOne: true,
-  ratedEventsGroup: true,
+  publishedRating: true,
+  ratedReviewerCount: true,
 } as const;
 
 type StoredScore = Record<keyof typeof SCORE_COLUMNS, number | null>;
 
 // Runs the REAL scoring function against a capturing transaction and returns
-// what it would have written — never a second copy of the arithmetic.
+// the profile write it would make; plan writes are swallowed, not compared.
 async function previewConsultantRating(
   consultantProfileId: string,
   now: Date,
 ): Promise<StoredScore> {
   let captured: StoredScore | null = null;
   // Typed as ScoringTx so a delegate the scorer starts using is a compile error
-  // here; only the one swallowed write is cast.
+  // here; only the swallowed writes are cast.
+  const swallow = (async () => ({})) as unknown;
   const capturingTx: ScoringTx = {
     expertReview: prisma.expertReview,
     expertProfile: {
@@ -42,6 +40,8 @@ async function previewConsultantRating(
         return {};
       }) as unknown as ScoringTx["expertProfile"]["update"],
     },
+    webinarPlan: { update: swallow as ScoringTx["webinarPlan"]["update"] },
+    classPlan: { update: swallow as ScoringTx["classPlan"]["update"] },
   };
   await recomputeConsultantRating(capturingTx, consultantProfileId, now);
   if (!captured) throw new Error("preview captured no write");
