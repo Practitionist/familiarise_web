@@ -236,7 +236,9 @@ cuts never runs its `finally` and its grants stay until their TTL.
   with the original error and one fingerprint per door: `asOutOfTime` reports
   `[door, "OUT_OF_TIME"]` where it mints the refusal (`"cancel"`,
   `"reschedule"`), and the allocator's catch reports
-  `["allocator", "OUT_OF_TIME"]`. A new lifecycle door adds its name to
+  `["allocator", "OUT_OF_TIME"]`. A pool-exhaustion cause is regrouped by
+  `sentry.shared.config.ts` into the shared `prisma-pool-exhaustion` issue,
+  with the door in its `op` tag. A new lifecycle door adds its name to
   `LifecycleDoor`; it never reports at its own call site.
 - **After the commit.** Nothing is rolled back or failed for time. Bound every
   post-commit loop by the request deadline (`deadline()` or `deadline.until`)
