@@ -99,8 +99,9 @@ export async function polledDeletionOutcome(
 }
 
 /**
- * One attempt at the STREAM step, the only issuer of Stream's delete for the person: polls the
- * task the step waits on, else marks the step and issues the delete. Throws what `erase` throws.
+ * One attempt at the STREAM step, the only issuer of Stream's delete for the person: nothing once
+ * the step is SENT, else polls the task it waits on, else marks the step and issues the delete.
+ * Throws what `erase` throws.
  */
 export async function runStreamDeletionStep(
   db: Pick<Db, "vendorErasureOutbox">,
@@ -115,8 +116,9 @@ export async function runStreamDeletionStep(
   };
   const stored = await db.vendorErasureOutbox.findUnique({
     where: { erasureRequestId_vendor_vendorRef: key },
-    select: { payload: true },
+    select: { payload: true, status: true },
   });
+  if (stored?.status === "SENT") return { kind: "sent" };
   const prior = streamTaskOf(stored?.payload);
   if (prior.waiting) return polledDeletionOutcome(prior.waiting, now);
   // Written before the call: a task whose id is then lost is never taken for "no such user".

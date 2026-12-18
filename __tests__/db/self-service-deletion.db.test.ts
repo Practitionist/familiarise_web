@@ -325,6 +325,8 @@ it("keeps the account row while a file is still owed, and removes it once that i
 
 it("a second click repeats nothing: one request, the same answer", async () => {
   const { userId } = await seedUser();
+  // Stream is still deleting between the clicks.
+  mockVendors.task = "running";
 
   const [first, second] = [
     await deleteOwnAccount(userId),
