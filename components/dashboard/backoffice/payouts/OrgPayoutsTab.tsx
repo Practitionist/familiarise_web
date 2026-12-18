@@ -29,6 +29,7 @@ import {
   type OrgPayoutListItem,
 } from "@/lib/backoffice/money-list-schemas";
 import { payoutStatusBadge } from "@/lib/labels/session-labels";
+import { ORG_PAYOUT_PLATFORM_APPROVAL_RULE } from "@/lib/payments/payouts/payout-requirements";
 import { OperatorTime } from "@/lib/time/operator-time";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
@@ -79,7 +80,7 @@ const COPY: Record<
     label: "Approve",
     title: "Co-approve this payout",
     description:
-      "The organisation has approved it; your approval lets the next payout run send it. You cannot co-approve a payout you created or approved for the organisation.",
+      "The organisation has approved it, and your approval lets the next payout run send it. You cannot approve it here if you approved it for the organisation, or created it as one of its members. A payout you started from the back office is yours to approve.",
     done: "Payout approved",
   },
   hold: {
@@ -247,9 +248,8 @@ export function OrgPayoutsTab() {
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
-        An organisation payout above ₹50,000, or created within 7 days of a
-        change to its payout account, needs your approval after the organisation
-        approves it.
+        An organisation payout {ORG_PAYOUT_PLATFORM_APPROVAL_RULE}, needs your
+        approval after the organisation approves it.
       </p>
       <ResponsiveTable<OrgPayoutRow>
         toolbar={
