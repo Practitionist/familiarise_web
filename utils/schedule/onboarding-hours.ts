@@ -1,5 +1,8 @@
 import { ScheduleType } from "@prisma/client";
-import { weeklyLocalColumnsForSave } from "@/lib/scheduling/weeklyUtcOffset";
+import {
+  resolveWeeklyTimezone,
+  weeklyLocalColumnsForSave,
+} from "@/lib/scheduling/weeklyUtcOffset";
 import {
   customWindowsToSlots,
   weeklyRowsToSlots,
@@ -22,6 +25,21 @@ export interface OnboardingHours {
   weeklySlots?: readonly WeeklySlot[];
   /** Instants. */
   customSlots?: readonly CustomSlot[];
+}
+
+/**
+ * The zones the wizard's availability step edits in. Weekly hours use the zone
+ * the onboarding sync keeps them in: the account's when it has one, else the
+ * device's. Custom dates are instants typed in the device's zone.
+ */
+export function onboardingHoursZones(
+  accountZone: string | null | undefined,
+  deviceZone: string,
+): AvailabilityEditorZones {
+  return {
+    weeklyTimezone: resolveWeeklyTimezone(accountZone || deviceZone),
+    customTimezone: deviceZone,
+  };
 }
 
 /** The wizard's stored hours as the editor's rows, each arm read in its own zone. */

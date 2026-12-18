@@ -7,6 +7,7 @@
 import {
   onboardingHoursFromEditor,
   onboardingHoursToEditor,
+  onboardingHoursZones,
 } from "@/utils/schedule/onboarding-hours";
 import type { SlotsType } from "@/utils/schedule/types";
 
@@ -221,6 +222,28 @@ describe("a round trip through the wizard's stored hours", () => {
       scheduleType: "CUSTOM",
       weeklySlots: { monday: [valid("09:00", "10:00")] },
       customSlots: { "2026-01-06": [valid("10:00", "12:00")] },
+    });
+  });
+});
+
+describe("the zones the wizard's step edits in", () => {
+  it("is the device's zone for both arms when the account has no zone yet", () => {
+    expect(onboardingHoursZones(undefined, LA)).toEqual(both(LA));
+    expect(onboardingHoursZones(null, LA)).toEqual(both(LA));
+    expect(onboardingHoursZones("", LA)).toEqual(both(LA));
+  });
+
+  it("is the account's zone for weekly hours and the device's for custom dates", () => {
+    expect(onboardingHoursZones("Asia/Kolkata", LA)).toEqual({
+      weeklyTimezone: "Asia/Kolkata",
+      customTimezone: LA,
+    });
+  });
+
+  it("names the weekly zone as the sync stores it", () => {
+    expect(onboardingHoursZones(undefined, "Asia/Calcutta")).toEqual({
+      weeklyTimezone: "Asia/Kolkata",
+      customTimezone: "Asia/Calcutta",
     });
   });
 });

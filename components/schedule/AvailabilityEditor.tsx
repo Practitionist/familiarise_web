@@ -66,11 +66,18 @@ function WeeklyZoneNotice({
   profileTimezone: string | null;
   browserTimezone: string | null;
 }>) {
+  // Worth saying only when this device would suggest another zone.
+  const isAccountZoneElsewhere =
+    profileTimezone !== null &&
+    browserTimezone !== null &&
+    sameTimeZone(profileTimezone, weeklyTimezone) &&
+    !sameTimeZone(browserTimezone, weeklyTimezone);
   return (
     <div className="space-y-2">
       <p className="flex items-center text-sm text-zinc-600">
         <Globe className="w-4 h-4 mr-1 shrink-0" aria-hidden="true" />
         Times are in {weeklyTimezone} and follow daylight saving automatically.
+        {isAccountZoneElsewhere && " This is your account's time zone."}
       </p>
       {profileTimezone && !sameTimeZone(profileTimezone, weeklyTimezone) && (
         <Alert>

@@ -83,7 +83,7 @@ describe("the custom arm's zone line", () => {
 });
 
 describe("the weekly arm's zone line", () => {
-  it("names the zone the weekly hours are kept in, and not the custom line", () => {
+  it("names the zone the weekly hours are kept in, and says it is the account's when the device is elsewhere", () => {
     render(
       <AvailabilityEditor
         {...editorProps({
@@ -94,11 +94,46 @@ describe("the weekly arm's zone line", () => {
       />,
     );
     expect(screen.getByText(WEEKLY_LINE).textContent).toBe(
-      "Times are in Asia/Kolkata and follow daylight saving automatically.",
+      "Times are in Asia/Kolkata and follow daylight saving automatically. This is your account's time zone.",
     );
     expect(screen.getByRole("alert").textContent).toBe(
       "You're viewing in America/Los_Angeles; your schedule is in Asia/Kolkata.",
     );
     expect(screen.queryByText(CUSTOM_LINE)).toBeNull();
+  });
+
+  it("does not call the zone the account's when the device is in it too, or the account has none", () => {
+    const { rerender } = render(<AvailabilityEditor {...editorProps()} />);
+    const plain =
+      "Times are in Asia/Kolkata and follow daylight saving automatically.";
+    expect(screen.getByText(WEEKLY_LINE).textContent).toBe(plain);
+
+    rerender(
+      <AvailabilityEditor
+        {...editorProps({
+          profileTimezone: null,
+          browserTimezone: "America/Los_Angeles",
+        })}
+      />,
+    );
+    expect(screen.getByText(WEEKLY_LINE).textContent).toBe(plain);
+  });
+
+  it("does not call hours kept in an older zone the account's", () => {
+    render(
+      <AvailabilityEditor
+        {...editorProps({
+          weeklyTimezone: "America/New_York",
+          profileTimezone: "Asia/Kolkata",
+          browserTimezone: "Asia/Kolkata",
+        })}
+      />,
+    );
+    expect(screen.getByText(WEEKLY_LINE).textContent).toBe(
+      "Times are in America/New_York and follow daylight saving automatically.",
+    );
+    expect(
+      screen.getByText("Weekly hours kept in America/New_York"),
+    ).toBeTruthy();
   });
 });

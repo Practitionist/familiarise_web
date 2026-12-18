@@ -16,6 +16,11 @@ jest.mock("../../hooks/useTimezone", () => ({
 import ConsultantAvailabilityStep from "@/app/form/onboarding/components/ConsultantAvailabilityStep";
 import type { OnboardingFormData } from "@/utils/onboarding";
 import {
+  resolveWeeklyTimezone,
+  weeklyLocalColumnsForSave,
+} from "@/lib/scheduling/weeklyUtcOffset";
+import { weeklyRowIntervalsInRange } from "@/utils/schedule/weekly-projection";
+import {
   encodeDraftForSaveDetailed,
   readStoredDraftPayload,
 } from "@/utils/onboarding-draft";
@@ -324,6 +329,110 @@ describe("the custom-dates arm in the wizard", () => {
 
     renderStep(stored);
     expect(shownTimes("Tuesday, January 6")).toEqual(["20:00-23:30"]);
+  });
+});
+
+describe("an account that already has a time zone, on a device in another", () => {
+  // Adding an expert profile: the account is Asia/Kolkata, the laptop Los Angeles.
+  const ACCOUNT: Stored = { timezone: "Asia/Kolkata" };
+
+  it("types weekly hours in the account's zone: Monday 20:00 is kept as Monday 20:00 there", () => {
+    const { onNext } = renderStep(ACCOUNT);
+    addSlot("Monday");
+    typeSlot("Monday", 1, "20:00", "21:00");
+    const [row] = continued(onNext).weeklySlots ?? [];
+
+    // What the onboarding sync stores: the account's zone, its offset added back.
+    const kept = weeklyLocalColumnsForSave(
+      row,
+      resolveWeeklyTimezone(ACCOUNT.timezone),
+    );
+    expect(kept).toEqual({
+      timezone: "Asia/Kolkata",
+      localStartDay: "MONDAY",
+      localEndDay: "MONDAY",
+      localStartMinutes: 20 * 60,
+      localEndMinutes: 21 * 60,
+    });
+    // The time learners are offered is Monday 20:00 in Kolkata, not a day early.
+    expect(
+      weeklyRowIntervalsInRange(
+        kept,
+        new Date("2026-01-05T00:00:00+05:30"),
+        new Date("2026-01-12T00:00:00+05:30"),
+      ),
+    ).toEqual([
+      {
+        start: new Date("2026-01-05T14:30:00.000Z"),
+        end: new Date("2026-01-05T15:30:00.000Z"),
+      },
+    ]);
+  });
+
+  it("says the weekly times are in the account's zone, and that this device is in another", () => {
+    renderStep(ACCOUNT);
+    expect(screen.getByText(/^Times are in /).textContent).toBe(
+      "Times are in Asia/Kolkata and follow daylight saving automatically. This is your account's time zone.",
+    );
+    expect(screen.getByRole("alert").textContent).toBe(
+      "You're viewing in America/Los_Angeles; your schedule is in Asia/Kolkata.",
+    );
+  });
+
+  it("shows stored weekly hours in the account's zone again", () => {
+    const first = renderStep(ACCOUNT);
+    addSlot("Monday");
+    typeSlot("Monday", 1, "20:00", "21:00");
+    const stored = continued(first.onNext);
+    first.unmount();
+
+    renderStep({ ...ACCOUNT, ...stored });
+    expect(shownTimes("Monday")).toEqual(["20:00-21:00"]);
+  });
+
+  it("keeps custom dates in the device's zone, and says the account's zone is another", () => {
+    freezeNow("2026-01-02T20:00:00.000Z");
+    try {
+      const { onNext } = renderStep(ACCOUNT);
+      chooseScheduleType("Custom Schedule");
+      expect(screen.getByText(/^Dates and times are in /).textContent).toBe(
+        "Dates and times are in America/Los_Angeles, this device's time zone.",
+      );
+      expect(screen.getByRole("alert").textContent).toBe(
+        "Your account's time zone is Asia/Kolkata. Custom dates are shown and typed in America/Los_Angeles, so a date here can fall on a different day in Asia/Kolkata.",
+      );
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Tuesday, January 6, 2026" }),
+      );
+      typeSlot("Tuesday, January 6", 1, "10:00", "12:00");
+      expect(continued(onNext).customSlots).toEqual([
+        {
+          startsAt: "2026-01-06T18:00:00.000Z",
+          endsAt: "2026-01-06T20:00:00.000Z",
+        },
+      ]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("an account zone that is the device's own changes nothing", () => {
+    const { onNext } = renderStep({ timezone: "America/Los_Angeles" });
+    expect(screen.getByText(/^Times are in /).textContent).toBe(
+      "Times are in America/Los_Angeles and follow daylight saving automatically.",
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    addSlot("Monday");
+    typeSlot("Monday", 1, "09:00", "10:00");
+    expect(continued(onNext).weeklySlots).toEqual([
+      {
+        startDay: "MONDAY",
+        endDay: "MONDAY",
+        startTimeUtc: 1020,
+        endTimeUtc: 1080,
+      },
+    ]);
   });
 });
 

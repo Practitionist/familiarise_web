@@ -13,6 +13,7 @@ import {
 import {
   onboardingHoursFromEditor,
   onboardingHoursToEditor,
+  onboardingHoursZones,
 } from "@/utils/schedule/onboarding-hours";
 import { availabilitySaveBlocker } from "@/utils/scheduling-engine/interval-validation";
 
@@ -35,10 +36,11 @@ const ConsultantAvailabilityStep: React.FC<Props> = ({
   initialData,
 }) => {
   const { timezone: deviceZone, isLoading: timezoneLoading } = useTimezone();
-  const zones = useMemo(() => {
-    const zone = deviceZone ?? "UTC";
-    return { weeklyTimezone: zone, customTimezone: zone };
-  }, [deviceZone]);
+  const accountZone = initialData.timezone || null;
+  const zones = useMemo(
+    () => onboardingHoursZones(accountZone, deviceZone ?? "UTC"),
+    [accountZone, deviceZone],
+  );
   const editor = useAvailabilityEditor(
     initialData.scheduleType ?? ScheduleType.WEEKLY,
     zones,
@@ -109,7 +111,7 @@ const ConsultantAvailabilityStep: React.FC<Props> = ({
         onCopyDay={editor.handleCopyDay}
         weeklyTimezone={zones.weeklyTimezone}
         customTimezone={zones.customTimezone}
-        profileTimezone={null}
+        profileTimezone={accountZone}
         browserTimezone={deviceZone}
       />
 
