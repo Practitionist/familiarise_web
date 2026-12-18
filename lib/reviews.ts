@@ -174,10 +174,23 @@ export const scorableReviewSelect = {
   },
 } satisfies Prisma.ExpertReviewSelect;
 
-/** A review row as {@link scorableReviewSelect} reads it. */
-export type ScorableReview = Prisma.ExpertReviewGetPayload<{
-  select: typeof scorableReviewSelect;
-}>;
+/** A review row as {@link scorableReviewSelect} reads it, money as number or bigint. */
+export interface ScorableReview extends Omit<
+  ReviewEngagementFacts,
+  "appointment"
+> {
+  id: string;
+  rating: number;
+  learnerProfileId: string;
+  excludedFromAggregateAt: Date | null;
+  deletedAt: Date | null;
+  appointment:
+    | (NonNullable<ReviewEngagementFacts["appointment"]> & {
+        webinar: { webinarPlanId: string } | null;
+        class: { classPlanId: string } | null;
+      })
+    | null;
+}
 
 /**
  * A review counts toward a score when it names a booking, staff have not

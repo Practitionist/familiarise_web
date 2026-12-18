@@ -19,11 +19,14 @@ import { ClassesAndWebinars } from "@/app/explore/experts/[consultantId]/compone
 const plan = (id: string, title: string) =>
   ({ id, title, description: "", imageUrl: null, pricePaise: 1000 }) as never;
 
+const HOST = { publishedRating: null, ratedReviewerCount: 0 };
+
 const renderBoth = () =>
   render(
     <ClassesAndWebinars
       classPlans={[plan("c1", "A class")]}
       webinarPlans={[plan("w1", "A webinar")]}
+      host={HOST}
     />,
   );
 
@@ -86,6 +89,7 @@ describe("ClassesAndWebinars tabs", () => {
       <ClassesAndWebinars
         classPlans={[plan("c1", "A class"), plan("c2", "Another class")]}
         webinarPlans={[]}
+        host={HOST}
       />,
     );
     expect(screen.queryByRole("tablist")).toBeNull();
@@ -95,8 +99,30 @@ describe("ClassesAndWebinars tabs", () => {
 
   it("singularises the subtitle for one webinar", () => {
     render(
-      <ClassesAndWebinars classPlans={[]} webinarPlans={[plan("w1", "W")]} />,
+      <ClassesAndWebinars
+        classPlans={[]}
+        webinarPlans={[plan("w1", "W")]}
+        host={HOST}
+      />,
     );
     expect(screen.getByText("1 webinar")).toBeInTheDocument();
+  });
+
+  it("a plan below the gate shows this profile's score labelled Instructor", () => {
+    render(
+      <ClassesAndWebinars
+        classPlans={[]}
+        webinarPlans={[
+          {
+            ...(plan("w1", "W") as object),
+            publishedRating: null,
+            ratedReviewerCount: 2,
+          } as never,
+        ]}
+        host={{ publishedRating: 4.5, ratedReviewerCount: 12 }}
+      />,
+    );
+    expect(screen.getByText("Instructor")).toBeInTheDocument();
+    expect(screen.getByText("4.5 (12 reviewers)")).toBeInTheDocument();
   });
 });
