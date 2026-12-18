@@ -7,6 +7,10 @@ import {
   caseThreadPartyIds,
   visibleCaseAccess,
 } from "../../../lib/support/case-access";
+import {
+  deliveryPolicyOf,
+  emailPolicyRefusal,
+} from "../../../lib/email/delivery-policy";
 import { readInboxPage } from "../../../lib/support/case-read";
 import { supportMonthlyComplianceReport } from "../../../lib/support/case-service";
 import { CASE_TOPIC_LABEL } from "../../../lib/support/case-topic";
@@ -142,6 +146,41 @@ it("files one privacy case with a reference, the grievance clocks and its receip
   const { year, month } = operatorYearMonth(filed.createdAt);
   const report = await supportMonthlyComplianceReport(year, month);
   expect(report.cases.find((c) => c.id === filed.id)?.grievance).toBe(true);
+});
+
+it("binds the receipt to the filer's account and leaves the complaint text out of it", async () => {
+  const filer = await seedUser();
+  const { body } = await fileAs(filer.userId);
+  const filed = await caseOf(body.referenceNumber);
+  const receipt = await prisma.emailOutbox.findFirstOrThrow({
+    where: {
+      entityRef: `case-created:${filed.id}`,
+      emailType: "SUPPORT_TICKET_RECEIVED",
+    },
+  });
+
+  expect(receipt).toMatchObject({
+    deliveryUserId: filer.userId,
+    deliveryCategory: null,
+  });
+  expect(`${receipt.htmlBody} ${receipt.textBody}`).toContain(
+    filed.referenceNumber,
+  );
+  expect(`${receipt.htmlBody} ${receipt.textBody}`).not.toContain(
+    COMPLAINT.description,
+  );
+  // The relay rereads the account before it sends: a changed address is refused.
+  await prisma.user.update({
+    where: { id: filer.userId },
+    data: { email: `moved-${filer.userId}@db-tier.example.invalid` },
+  });
+  expect(
+    await emailPolicyRefusal(
+      deliveryPolicyOf(receipt),
+      receipt.recipient,
+      prisma,
+    ),
+  ).toBe("recipient_changed");
 });
 
 it("takes a second identical filing as a case of its own, as each filing was its own record", async () => {
