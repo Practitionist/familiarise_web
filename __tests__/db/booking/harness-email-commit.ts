@@ -19,6 +19,8 @@ export interface EmailCommitCase {
   /** The `emailType` rows for this change, from {@link emailRows}. */
   rows: () => Promise<unknown[][]>;
   expected: unknown[][];
+  /** This change's bell rows, for a change that stages its bells in the same transaction. */
+  bells?: () => Promise<number>;
   /** How a run answers when the write failed; by default it rejects with the fault. */
   failed?: (outcome: Promise<unknown>) => Promise<void>;
   /** What the retry answers, when the case pins it. */
@@ -41,11 +43,13 @@ export async function expectEmailCommitsWithChange(
   }
   expect(await c.status()).toBe(c.before);
   expect(await c.rows()).toEqual([]);
+  if (c.bells) expect(await c.bells()).toBe(0);
 
   const retried = await c.run();
   c.retried?.(retried);
   expect(await c.status()).toBe(c.after);
   expect(await c.rows()).toEqual(c.expected);
+  if (c.bells) expect(await c.bells()).toBeGreaterThan(0);
 
   await c.again(c.run());
   expect(await c.rows()).toEqual(c.expected);
@@ -70,6 +74,13 @@ export async function emailRows(
 
 /** The expected rows: each user with their category, in {@link emailRows}' order. */
 export const expectedRows = (rows: unknown[][]) => byRecipient(rows);
+
+/** Bell rows of `workflowId` reaching any of `userIds`. */
+export const bellRows =
+  (workflowId: string, userIds: readonly string[]) => () =>
+    prisma.notificationOutbox.count({
+      where: { workflowId, recipients: { hasSome: [...userIds] } },
+    });
 
 /** The same users, each emailed as required mail. */
 export const requiredFor = (userIds: readonly string[]) =>

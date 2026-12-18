@@ -31,6 +31,7 @@ import {
   seedClassUnderWay,
 } from "./harness-class-series";
 import {
+  bellRows,
   emailRows,
   expectEmailCommitsWithChange,
   requiredFor,
@@ -164,6 +165,10 @@ const CASES: {
         before: "SCHEDULED",
         after: "CANCELLED",
         rows: seatRows("APPOINTMENT_CANCELLED", team),
+        bells: bellRows("class-session-cancelled", [
+          ...team.seats,
+          team.cohost.userId,
+        ]),
         expected: requiredFor(team.seats),
         again: (outcome) =>
           expect(outcome).rejects.toThrow("can no longer be cancelled"),
@@ -187,6 +192,10 @@ const CASES: {
         before: "SCHEDULED",
         after: "VOIDED",
         rows: seatRows("APPOINTMENT_CANCELLED", team),
+        bells: bellRows("class-session-cancelled", [
+          ...team.seats,
+          team.cohost.userId,
+        ]),
         expected: requiredFor(team.seats),
         retried: movedOnce,
         again: movesNothing,
@@ -206,6 +215,7 @@ const CASES: {
         before: "SCHEDULED",
         after: "COMPLETED",
         rows: seatRows("CLASS_SESSION_MISSED_RECORDING", team),
+        bells: bellRows("session-missed-recording", team.seats),
         // The seat that attended is not told of a recording of what it saw.
         expected: requiredFor(team.seats),
         retried: movedOnce,

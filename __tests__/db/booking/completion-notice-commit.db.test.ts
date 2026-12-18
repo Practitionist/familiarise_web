@@ -11,6 +11,7 @@ import prisma from "../../../lib/prisma";
 import { HOUR_MS, seedConsultee, seedHost, seedOneToOne } from "./harness";
 import { sessionUser } from "./harness-edges";
 import {
+  bellRows,
   emailRows,
   expectEmailCommitsWithChange,
   expectedRows,
@@ -106,6 +107,7 @@ async function deliveredTrial() {
     trialId: trial.id,
     status,
     rows: () => emailRows("TRIAL_COMPLETED", `trial:${trial.id}`),
+    bells: bellRows("trial-session-completed", [learner.userId, host.userId]),
     // The learner is emailed; the expert hears by bell only.
     expected: requiredFor([learner.userId]),
   };
@@ -121,7 +123,7 @@ const sweepAnswers = async (outcome: Promise<unknown>) => {
 const swept = (
   emailType: string,
   before: string,
-  readBack: Pick<EmailCommitCase, "status" | "rows" | "expected">,
+  readBack: Pick<EmailCommitCase, "status" | "rows" | "expected" | "bells">,
 ): EmailCommitCase => ({
   ...readBack,
   emailType,
