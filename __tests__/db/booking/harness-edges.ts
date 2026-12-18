@@ -143,6 +143,22 @@ export function renderedEmailMock(): object {
   };
 }
 
+/** While set, the outbox write of this email type throws, as a dropped connection would. */
+export const stageFault = { emailType: null as string | null };
+
+/** `lib/email/deliver` whose `stage` throws for `stageFault.emailType`. */
+export function stageFaultMock(): object {
+  const actual: typeof import("../../../lib/email/deliver") =
+    jest.requireActual("../../../lib/email/deliver");
+  return {
+    ...actual,
+    stage: (...args: Parameters<typeof actual.stage>) =>
+      args[1] === stageFault.emailType
+        ? Promise.reject(new Error(`outbox write failed: ${args[1]}`))
+        : actual.stage(...args),
+  };
+}
+
 /** Holds the checkout at its last read before the seat write until `release` resolves; pricing's earlier reads are `skip`ped. */
 export const priorSeatRead = {
   skip: 0,

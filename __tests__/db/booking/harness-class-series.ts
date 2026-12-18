@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { POST as cancel } from "../../../app/api/appointments/[appointmentId]/cancel/route";
-import { HOUR_MS, type SeededHost } from "./harness";
+import { HOUR_MS, seedHost, type SeededHost } from "./harness";
 import { seedSeatBuyer } from "./harness-seats";
 import { sessionUser } from "./harness-session";
 import { grantPlatformCancel } from "../../../lib/booking/platform-cancel";
@@ -68,6 +68,30 @@ export async function seedClassUnderWay(host: SeededHost, shape: ClassShape) {
     },
   });
   return { classId: cls.id, appointmentId: appointment.id, occurrenceIds };
+}
+
+/** An expert who accepted a co-instructor place on the class's plan. */
+export async function acceptedCoInstructor(classId: string) {
+  const cohost = await seedHost();
+  const { classPlanId } = await prisma.class.findUniqueOrThrow({
+    where: { id: classId },
+    select: { classPlanId: true },
+  });
+  const invitation = await prisma.collaborator.create({
+    data: {
+      expertProfileId: cohost.expertProfileId,
+      collaboratorType: "CLASS",
+      classPlanId,
+      role: "CO_INSTRUCTOR",
+      tier: "PRESENTER",
+      revenueShareBps: 1000,
+    },
+  });
+  await prisma.collaborator.update({
+    where: { id: invitation.id },
+    data: { status: "ACCEPTED" },
+  });
+  return cohost;
 }
 
 /** A buyer who paid for the whole class by card twenty days ago and holds a confirmed seat. */
