@@ -365,8 +365,9 @@ staff), which skips that check for new times too. The same flag skips the
 accepted co-hosts' published hours on a webinar or class
 (`validateCollaboratorSchedulesAndConflicts`), though never their busy time, so
 the only screen that sets it is the allocate page's "Place outside my hours",
-which places a 1:1 or a mentorship (`TimePickerPolicy.placesOutsideHours`);
-Manage timings never offers or sends it. `useRequestedSlots` passes its requested times as `heldSlotStarts`
+which places a 1:1 or a mentorship (`TimePickerPolicy.placesOutsideHours`) and
+sends it only while a pick sits on closed time; Manage timings never offers or
+sends it. `useRequestedSlots` passes its requested times as `heldSlotStarts`
 and takes no `override` argument. Do not add a re-check of held times against
 published hours at approval, and do not read an unchecked request door as
 acceptable. A consultation validator has no same-day rule: one consecutive
