@@ -219,6 +219,7 @@ async function expireOneTrial(trial: LapsedTrial, now: Date): Promise<boolean> {
       stageTrialLifecycleEmail(prisma, {
         trialId: trial.id,
         userIds: [trial.learnerProfile.user.id],
+        attendeeUserIds: [trial.learnerProfile.user.id],
         kind: "TRIAL_CANCELLED",
         planTitle: trial.mentorshipPlan.title,
         consultantName,

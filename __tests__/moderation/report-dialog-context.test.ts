@@ -7,11 +7,24 @@
  * excluding the reported review would unpublish the expert's score.
  */
 
+const mockFindMany = jest.fn();
+jest.mock("@/lib/prisma", () => ({
+  __esModule: true,
+  default: {
+    expertReview: {
+      findUnique: async () => ({ expertProfileId: "e1" }),
+      findMany: (...a: unknown[]) => mockFindMany(...a),
+    },
+  },
+}));
+
 import { reportReasonLabel } from "@/lib/labels/report-reasons";
+import { readExclusionDropsBelowGate } from "@/lib/moderation/review-context";
 import {
   MIN_RATED_CLIENTS_ONE_TO_ONE,
   exclusionUnpublishesScore,
 } from "@/lib/reviews";
+import { engagementPayment } from "../fixtures/review-engagement";
 
 const oneToOne = (n: number) =>
   Array.from({ length: n }, (_, i) => ({
@@ -48,5 +61,37 @@ describe("exclusionUnpublishesScore", () => {
         "not-counted",
       ),
     ).toBe(false);
+  });
+});
+
+describe("readExclusionDropsBelowGate", () => {
+  const review = (id: string, amountPaise: number) => ({
+    id,
+    rating: 4,
+    track: "ONE_TO_ONE" as const,
+    ratingUnitId: null,
+    excludedFromAggregateAt: null,
+    appointmentId: `appt-${id}` as string | null,
+    appointment: {
+      payments: [engagementPayment(`appt-${id}`, amountPaise)],
+    } as { payments: ReturnType<typeof engagementPayment>[] } | null,
+    learnerProfile: { user: { payments: [] } },
+  });
+  const paidQuorum = () =>
+    Array.from({ length: MIN_RATED_CLIENTS_ONE_TO_ONE }, (_, i) =>
+      review(`r${i}`, 100_000),
+    );
+
+  it("counts the same reviews as the score: a free review does not hold the track above the gate", async () => {
+    mockFindMany.mockResolvedValue([...paidQuorum(), review("free", 0)]);
+    await expect(readExclusionDropsBelowGate("r0")).resolves.toBe(true);
+  });
+
+  it("a review with no booking on record does not hold the track above the gate", async () => {
+    mockFindMany.mockResolvedValue([
+      ...paidQuorum(),
+      { ...review("legacy", 100_000), appointmentId: null, appointment: null },
+    ]);
+    await expect(readExclusionDropsBelowGate("r0")).resolves.toBe(true);
   });
 });

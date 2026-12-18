@@ -324,6 +324,7 @@ export async function freezePlanForDispute(
       ? await stageAppointmentCancelledEmail(tx, {
           appointmentId: wrapper.id,
           userIds,
+          attendeeUserIds: [learner?.id],
           startsAt: released[0].startsAt,
           cancelledBy: "Familiarise",
           reason: FREEZE_EMAIL_REASON,

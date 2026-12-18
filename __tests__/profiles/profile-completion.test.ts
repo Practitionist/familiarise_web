@@ -5,6 +5,7 @@
 import {
   calculateProfileCompletion,
   PROFILE_COMPLETION_WEIGHTS,
+  recomputeProfileCompletion,
   type ProfileCompletionInput,
 } from "../../lib/profiles/profile-completion";
 
@@ -62,5 +63,71 @@ describe("calculateProfileCompletion", () => {
     expect(
       calculateProfileCompletion({ ...empty, hasAvailability: true }),
     ).toBe(PROFILE_COMPLETION_WEIGHTS.availability);
+  });
+});
+
+describe("recomputeProfileCompletion", () => {
+  const now = new Date("2026-09-25T12:00:00.000Z");
+  const ended = new Date("2026-09-20T11:00:00.000Z");
+  const upcoming = new Date("2026-09-30T11:00:00.000Z");
+
+  type CustomCount = true | { where: { endsAt: { gt: Date } } };
+  interface ProfileRead {
+    select: {
+      _count: { select: { availabilityWindowsCustom: CustomCount } };
+    };
+  }
+
+  /** A profile with nothing but custom dates, counted the way the read asks. */
+  function dbWithCustomDates(customEnds: Date[]) {
+    const update = jest.fn().mockResolvedValue({});
+    const findUnique = jest.fn(async ({ select }: ProfileRead) => {
+      const counted = select._count.select.availabilityWindowsCustom;
+      return {
+        description: null,
+        headline: null,
+        experience: null,
+        verificationStatus: "PENDING_VERIFICATION",
+        user: {
+          image: null,
+          profileDisplayImage: null,
+          _count: { workExperiences: 0 },
+        },
+        _count: {
+          subDomains: 0,
+          tags: 0,
+          availabilityWindowsWeekly: 0,
+          availabilityWindowsCustom:
+            counted === true
+              ? customEnds.length
+              : customEnds.filter((endsAt) => endsAt > counted.where.endsAt.gt)
+                  .length,
+          consultationPlans: 0,
+          mentorshipPlans: 0,
+          webinarPlans: 0,
+          classPlans: 0,
+        },
+      };
+    });
+    const db = {
+      expertProfile: { findUnique, update },
+    } as unknown as Parameters<typeof recomputeProfileCompletion>[0];
+    return { db, update };
+  }
+
+  it("scores no availability when every custom date has ended", async () => {
+    const { db, update } = dbWithCustomDates([ended, new Date(now.getTime())]);
+    await expect(recomputeProfileCompletion(db, "cp-1", now)).resolves.toBe(0);
+    expect(update).toHaveBeenCalledWith({
+      where: { id: "cp-1" },
+      data: { profileCompletionPercentage: 0 },
+    });
+  });
+
+  it("scores availability while one custom date has not ended", async () => {
+    const { db } = dbWithCustomDates([ended, upcoming]);
+    await expect(recomputeProfileCompletion(db, "cp-1", now)).resolves.toBe(
+      PROFILE_COMPLETION_WEIGHTS.availability,
+    );
   });
 });
