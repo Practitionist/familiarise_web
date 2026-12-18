@@ -727,6 +727,7 @@ describe("UnifiedCalendar ways forward", () => {
 
   beforeEach(() => {
     calendarData.cellsWindow = { startMs: at(10, 0), endMs: at(17, 0) };
+    calendarData.eventSlotsLoaded = true;
     allocation.requiredSlots = 6;
   });
 
@@ -745,6 +746,12 @@ describe("UnifiedCalendar ways forward", () => {
       expect(screen.getByTestId("tray-shortage").textContent).toBe(
         "2 of 3 fit in your open hours",
       );
+    });
+
+    it("waits for this booking's own sessions, which the count reads", () => {
+      calendarData.eventSlotsLoaded = false;
+      renderGrid(PLAN_WEEK);
+      expect(screen.queryByTestId("tray-shortage")).toBeNull();
     });
 
     it("says nothing when the open hours hold what is needed", () => {
@@ -1053,6 +1060,47 @@ describe("UnifiedCalendar needs attention", () => {
     expect(items().map((item) => item.textContent)).toEqual([
       expect.stringMatching(/^Wed,? 12 Jun · 6:00 am–7:00 am$/),
     ]);
+  });
+
+  it("lists only the uncovered one of two back-to-back sessions, and jumps to it", () => {
+    // 6:00 to 7:00 is covered by a published window; 7:00 to 8:00 is not.
+    const first = [at(12, 6), at(12, 6, 30)];
+    const second = [at(12, 7), at(12, 7, 30)];
+    const cells = openDays();
+    for (const start of first) {
+      cells.set(start, serverCell(start, { bookingStatus: "fully-booked" }));
+    }
+    for (const start of second) {
+      cells.set(
+        start,
+        serverCell(start, {
+          bookingStatus: "fully-booked",
+          outsidePublishedHours: true,
+        }),
+      );
+    }
+    calendarData.serverCells = cells;
+    calendarData.eventSlots = [...first, ...second].map((start) => ({
+      startTime: new Date(start),
+      endTime: new Date(start + ATOM),
+      isAvailable: false,
+      isBooked: true,
+    }));
+    calendarData.eventOccurrences = [first, second].map(([start], index) => ({
+      id: `occurrence-${index}`,
+      startsAt: new Date(start).toISOString(),
+      endsAt: new Date(start + 2 * ATOM).toISOString(),
+      completionStatus: "SCHEDULED",
+      isTentative: false,
+      deletedAt: null,
+    }));
+    renderGrid();
+
+    expect(items().map((item) => item.textContent)).toEqual([
+      expect.stringMatching(/^Wed,? 12 Jun · 7:00 am–8:00 am$/),
+    ]);
+    fireEvent.click(items()[0]);
+    expect(document.activeElement).toBe(cellButton(second[0]));
   });
 
   it("keeps the session's rows drawn while the rest of the night stays hidden", () => {

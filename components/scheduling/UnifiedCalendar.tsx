@@ -1230,10 +1230,22 @@ export function UnifiedCalendar({
     [weekCells.matrix, slotLimits.slotsPerSession],
   );
   // This booking's sessions in the shown week that the published hours do not cover.
-  const attention = useMemo(
-    () => ownSessionsNeedingAttention(weekCells.byStart.values()),
-    [weekCells.byStart],
-  );
+  const attention = useMemo(() => {
+    // Where each live session of this booking begins, so two back to back stay two.
+    const sessionStarts = new Set<number>();
+    for (const session of eventOccurrences) {
+      if (session.deletedAt || session.completionStatus === "CANCELLED") {
+        continue;
+      }
+      sessionStarts.add(
+        Math.floor(new Date(session.startsAt).getTime() / ATOM_MS) * ATOM_MS,
+      );
+    }
+    return ownSessionsNeedingAttention(
+      weekCells.byStart.values(),
+      sessionStarts,
+    );
+  }, [weekCells.byStart, eventOccurrences]);
 
   // The one stretch closed all week is hidden until the viewer reveals it;
   // a week with nothing open shows the whole day.
@@ -1704,9 +1716,11 @@ export function UnifiedCalendar({
   const capZone =
     quota?.schedulingTimezone ?? effectiveSchedulingTz ?? gridZone;
   const openHoursFit = useMemo(() => {
+    // This booking's own sessions are part of the count, so it waits for them.
     if (
       mode !== "allocate" ||
       eventSlotsFailed ||
+      !eventSlotsLoaded ||
       cellsWindow === null ||
       allowedStartMs === undefined ||
       allowedEndMs === undefined ||
@@ -1739,6 +1753,7 @@ export function UnifiedCalendar({
   }, [
     mode,
     eventSlotsFailed,
+    eventSlotsLoaded,
     cellsWindow,
     allowedStartMs,
     allowedEndMs,
