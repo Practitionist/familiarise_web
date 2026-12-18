@@ -4,7 +4,8 @@ import { minutesToTimeString } from "@/utils/scheduling-engine/slotTimeUtils";
 import { hasWeeklyRowLocalColumns } from "@/utils/schedule/weekly-projection";
 import { isValidTimeRange } from "@/utils/scheduling-engine/interval-validation";
 import type { SlotsType } from "@/utils/schedule/types";
-import { requireJsonResponse } from "@/lib/fetch-helpers";
+import { z } from "zod";
+import { ApiResponseError, requireJsonResponse } from "@/lib/fetch-helpers";
 import type { ConsultantSettingsSave } from "@/schemas/consultant-settings";
 import type { formatSlotsForApi } from "@/utils/schedule/formatting";
 import {
@@ -181,6 +182,47 @@ export const getInitialWeeklySlots = (
   return formattedWeeklySlots;
 };
 
+/** The calendar day `instant` falls on in `zone`: the YYYY-MM-DD key custom dates are grouped under. */
+export const customDateKey = (instant: Date, zone: string): string =>
+  instant.toLocaleDateString("en-CA", { timeZone: zone });
+
+/** A save refusal that names one submitted window by its place in the list. */
+const refusedWindowSchema = z.object({
+  code: z.string(),
+  index: z.number().int().min(0),
+});
+
+/**
+ * The sentence for a save the server refused over one custom window, naming
+ * the window by its date and time in `zone` instead of its place in the
+ * submitted list. Null when the refusal names no submitted window.
+ */
+export function customWindowRefusalMessage(
+  error: unknown,
+  submitted: readonly { startsAt: string; endsAt: string }[] | undefined,
+  zone: string,
+): string | null {
+  if (!(error instanceof ApiResponseError)) return null;
+  const refusal = refusedWindowSchema.safeParse(error.body);
+  if (!refusal.success) return null;
+  const refused = submitted?.[refusal.data.index];
+  if (!refused) return null;
+  const day = new Date(refused.startsAt).toLocaleDateString("en-US", {
+    timeZone: zone,
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+  });
+  const named = `${day}, ${convertUtcToTimezone(refused.startsAt, zone)} to ${convertUtcToTimezone(refused.endsAt, zone)}`;
+  if (refusal.data.code === "PAST") {
+    return `${named} has already ended. Remove it or pick a later time.`;
+  }
+  if (refusal.data.code === "OVERLAP") {
+    return `${named} overlaps another time on your list.`;
+  }
+  return `${named}: ${error.message.replace(/^Window \d+:\s*/, "")}`;
+}
+
 /**
  * Converts a consultant's persisted custom availability (UTC) into local-time
  * SlotType entries grouped by YYYY-MM-DD date key.
@@ -212,11 +254,7 @@ export const getInitialCustomSlots = (
           return;
         }
 
-        // For custom slots, use timezone-aware conversion
-        // Get the date in the specified timezone
-        const dateString = startDate.toLocaleDateString("en-CA", {
-          timeZone: timezone,
-        }); // en-CA gives YYYY-MM-DD format
+        const dateString = customDateKey(startDate, timezone);
 
         const startTime = convertUtcToTimezone(
           slot.startsAt.toString(),

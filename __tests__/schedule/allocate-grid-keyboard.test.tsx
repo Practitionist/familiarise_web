@@ -93,13 +93,7 @@ describe("SlotStatusLegend ARIA", () => {
   it("labels each key in plain words and hides the swatch", () => {
     render(
       <SlotStatusLegend
-        keys={[
-          "available",
-          "selected",
-          "rescheduling",
-          "fullyBooked",
-          "limitReached",
-        ]}
+        keys={["available", "selected", "rescheduling", "fullyBooked"]}
       />,
     );
     // Each key stays a list item; its words ride a screen-reader-only span.
@@ -108,11 +102,10 @@ describe("SlotStatusLegend ARIA", () => {
     expect(
       items.map((item) => item.querySelector(".sr-only")?.textContent),
     ).toEqual([
-      "Free: Free to book.",
-      "Selected: You have chosen this time.",
+      "Open: Open to book.",
+      "Picked: You have picked this time.",
       "Being moved: Released by a reschedule and waiting for a new time.",
       "Booked: Already taken.",
-      "Limit reached: This plan's sessions for that week or day are already used.",
     ]);
     for (const item of items) {
       expect(item.querySelector("[data-legend-swatch]")).toHaveAttribute(
@@ -120,6 +113,41 @@ describe("SlotStatusLegend ARIA", () => {
         "true",
       );
     }
+    expect(screen.queryByText("Not available")).toBeNull();
+  });
+
+  it("puts the not-available reasons together under one heading, after the other states", () => {
+    render(
+      <SlotStatusLegend
+        keys={["available", "tooSoon", "limitReached", "past"]}
+        counts={new Map([["tooSoon", 3]])}
+      />,
+    );
+    const legend = screen.getByRole("list", {
+      name: "What the colours and patterns mean",
+    });
+    const group = within(legend).getByRole("list", { name: "Not available" });
+    expect(
+      within(group)
+        .getAllByRole("listitem")
+        .map((item) => item.querySelector(".sr-only")?.textContent),
+    ).toEqual([
+      "Too soon: Too close to its start for this booking — pick a later time., 3 half-hours this week",
+      "Limit reached: This plan's sessions for that week or day are already used.",
+    ]);
+    const swatches = Array.from(
+      legend.querySelectorAll("[data-legend-swatch]"),
+    ).map((swatch) => swatch.getAttribute("data-legend-swatch"));
+    expect(swatches).toEqual(["available", "past", "tooSoon", "limitReached"]);
+    // The reasons share one look; the glyph tells them apart.
+    expect(
+      group.querySelector("[data-legend-swatch='tooSoon'] [data-slot-icon]"),
+    ).toHaveAttribute("data-slot-icon", "clock");
+    expect(
+      group.querySelector(
+        "[data-legend-swatch='limitReached'] [data-slot-icon]",
+      ),
+    ).toHaveAttribute("data-slot-icon", "ban");
   });
 });
 
