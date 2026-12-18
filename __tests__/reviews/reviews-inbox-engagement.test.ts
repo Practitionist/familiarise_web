@@ -5,9 +5,6 @@
 /** The expert's inbox row carries the same engagement tag the public card shows, read from the inbox's own select. */
 jest.mock("server-only", () => ({}));
 jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("@/lib/data/consultant-detail", () => ({
-  getConsultantReviewTracks: jest.fn(),
-}));
 
 import { toOwnReviewRow } from "@/lib/reviews-inbox";
 import { engagementPayment } from "../fixtures/review-engagement";
