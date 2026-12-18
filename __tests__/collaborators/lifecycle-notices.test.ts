@@ -218,18 +218,19 @@ const bells = (): Created[] =>
     ([q]) => (q as { create: Created }).create,
   );
 const bellsTo = () => bells().map((b) => b.recipients);
-const emailsTo = () =>
-  tx.emailOutbox.create.mock.calls.map(
-    ([q]) => (q as { data: { recipient: string } }).data.recipient,
-  );
+type EmailRow = { recipient: string; emailType: string };
+/** Recipients of the staged rows whose email type starts with `prefix`, in insert order. */
+const stagedTo = (prefix: string) =>
+  tx.emailOutbox.createManyAndReturn.mock.calls
+    .flatMap(([q]) => (q as { data: EmailRow[] }).data)
+    .filter((d) => d.emailType.startsWith(prefix))
+    .map((d) => d.recipient);
+const emailsTo = () => stagedTo("collaborator_");
 const learnerBells = (): Created[] =>
   tx.notificationOutbox.createManyAndReturn.mock.calls.flatMap(
     ([q]) => (q as { data: Created[] }).data,
   );
-const learnerEmailsTo = () =>
-  tx.emailOutbox.createManyAndReturn.mock.calls.flatMap(([q]) =>
-    (q as { data: { recipient: string }[] }).data.map((d) => d.recipient),
-  );
+const learnerEmailsTo = () => stagedTo("plan_");
 const stage = (
   event: Parameters<typeof stageCollaboratorNotifications>[1],
   over: Partial<typeof row> = {},
