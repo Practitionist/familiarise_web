@@ -217,35 +217,6 @@ export const convertTimezoneToUtcWithOvernight = (
   }
 };
 
-export const extractTimeFromUtcSlot = (
-  utcTimeString: string,
-  timezone: string = "UTC",
-): string => {
-  try {
-    if (!utcTimeString) return "";
-
-    const date = new Date(utcTimeString);
-    if (isNaN(date.getTime())) return "";
-
-    // For weekly slots, we want to extract the time pattern regardless of date
-    // but respect the timezone for display
-    if (timezone === "UTC") {
-      // Extract UTC time directly
-      return (
-        date.getUTCHours().toString().padStart(2, "0") +
-        ":" +
-        date.getUTCMinutes().toString().padStart(2, "0")
-      );
-    } else {
-      // Convert to target timezone
-      return convertUtcToTimezone(utcTimeString, timezone);
-    }
-  } catch (error) {
-    console.error("Error extracting time from UTC slot:", error);
-    return "";
-  }
-};
-
 // Utility function to convert time string to minutes for sorting
 export const timeToMinutes = (timeString: string): number => {
   try {

@@ -232,6 +232,7 @@ export function AvailabilityEditor({
   return (
     <>
       <RadioGroup
+        aria-label="Schedule type"
         value={scheduleType}
         onValueChange={onScheduleTypeChange}
         className="flex flex-col md:flex-row md:space-x-8 space-y-4 md:space-y-0"

@@ -54,6 +54,7 @@ export function AvailabilityGrid({
           onClick={() => onAddSlot(dayKey)}
         >
           Add Slot
+          <span className="sr-only"> for {label}</span>
         </Button>
       </div>
       {slots?.map((slot, slotIndex) => {

@@ -70,8 +70,8 @@ function StepLoading() {
   );
 }
 
-const ConsultantPreferredScheduleForm = dynamic(
-  () => import("./components/ConsultantPreferredScheduleForm"),
+const ConsultantAvailabilityStep = dynamic(
+  () => import("./components/ConsultantAvailabilityStep"),
   { ssr: false, loading: () => <StepLoading /> },
 );
 const ConsultantProfessionalStep = dynamic(
@@ -210,7 +210,7 @@ const ONBOARDING_STEPS: Record<OnboardingPathKey, OnboardingStep[]> = {
       // The weekly slot grid does not fit the default card width.
       wide: true,
       render: (ctx) => (
-        <ConsultantPreferredScheduleForm
+        <ConsultantAvailabilityStep
           onNext={ctx.onNext}
           onBack={ctx.onBack}
           initialData={ctx.formData}

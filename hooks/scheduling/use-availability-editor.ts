@@ -8,20 +8,11 @@ import {
   normaliseSlotToSchedulingGrid,
 } from "@/utils/schedule/formatting";
 import { copyDayWindows, customDateKey } from "@/utils/schedule/editor-slots";
-import type { SlotsType } from "@/utils/schedule/types";
-
-/** One whole schedule as the editor holds it. */
-export interface AvailabilityEditorHours {
-  scheduleType: ScheduleType;
-  weeklySlots: SlotsType;
-  customSlots: SlotsType;
-}
-
-/** The zone each arm's clock times are typed and snapped in. */
-export interface AvailabilityEditorZones {
-  weeklyTimezone: string;
-  customTimezone: string;
-}
+import type {
+  AvailabilityEditorHours,
+  AvailabilityEditorZones,
+  SlotsType,
+} from "@/utils/schedule/types";
 
 const EMPTY_SLOT = { startTime: "", endTime: "", isValid: false };
 
