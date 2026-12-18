@@ -70,7 +70,7 @@ Each of the following is designed or diagnosed and tracked as an issue; none is 
 - #1547 — no UI reaches the reply or report endpoints for a review, and a consultant cannot see their own reviews.
 - #1548 — nothing asks for a rating, which is why the corpus is empty; placement is settled on the dashboard, never the meeting room.
 - #1550 — denormalise `expertProfileId` onto `AppointmentFeedback` so the organisation's quality breakdown becomes a `groupBy`.
-- #1551 — the `review_revision_immutable` trigger, which rides the pre-MVP reset. It must refuse every `UPDATE` and refuse a `DELETE` only while the parent review still exists, or it re-breaks the erasure cascade below. The scheduled recompute is moot since #1566 (no decay, so no drift), and the explore sort moved onto `displayedScore` in #1542.
+- #1551 — the `review_revision_immutable` trigger, which rides the pre-MVP reset. It must refuse every `UPDATE` except erasure's clearing of the text, and refuse a `DELETE` only while the parent review still exists, or it re-breaks the erasure cascade below. The scheduled recompute is moot since #1566 (no decay, so no drift), and the explore sort moved onto `displayedScore` in #1542.
 
 ## The `ConsultantReviewRevision` FK cascade (#1542)
 
