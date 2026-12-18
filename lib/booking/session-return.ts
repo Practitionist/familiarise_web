@@ -357,6 +357,7 @@ export async function returnSessionToPlan(args: {
             emails = await stageAppointmentCancelledEmail(tx, {
               appointmentId: args.appointmentId,
               userIds: [expert.id],
+              attendeeUserIds: [],
               startsAt: occ.startsAt,
               cancelledBy: consulteeName,
               reason,
