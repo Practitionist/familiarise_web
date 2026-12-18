@@ -249,6 +249,23 @@ it.each([
   },
 );
 
+it("saves the report without an organisation the channel names but the database no longer has", async () => {
+  mockQueryChannels.mockResolvedValue([{ data: { organization_id: ORG_ID } }]);
+  mockCreate.mockRejectedValueOnce(
+    Object.assign(new Error("Foreign key constraint violated"), {
+      code: "P2003",
+    }),
+  );
+  expect((await post({ organizationId: ORG_ID })).status).toBe(201);
+  expect(mockCreate).toHaveBeenCalledTimes(2);
+  expect(rows).toEqual([
+    expect.objectContaining({
+      organizationId: null,
+      streamMessageId: "message",
+    }),
+  ]);
+});
+
 it("rejects caller-only organization attribution on profile reports", async () => {
   expect(
     (await post({ type: "PROFILE", organizationId: "forged-org" })).status,

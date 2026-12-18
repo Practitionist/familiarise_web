@@ -1,20 +1,9 @@
-import { z } from "zod";
 import {
   getStreamChatClient,
   withStreamCircuitBreaker,
 } from "@/lib/stream-client";
 import { isSupportStreamUser } from "@/lib/stream/support-user";
 import { LEGACY_BOOKING_CONTEXT_USER_ID } from "@/lib/stream/system-users";
-
-const organizationIdSchema = z.string().uuid();
-
-/** The organisation a Stream channel belongs to: the top-level `organization_id` on its data, or null. */
-export function organizationIdOfChannelData(
-  data: { organization_id?: unknown } | undefined,
-): string | null {
-  const parsed = organizationIdSchema.safeParse(data?.organization_id);
-  return parsed.success ? parsed.data : null;
-}
 
 export interface DmChannelSnapshot {
   /** Members other than Familiarise Support and the retired booking-card user. */
@@ -46,6 +35,6 @@ export async function readDmChannel(
     humans: Object.keys(channel.state.members).filter(
       (id) => !isSupportStreamUser(id) && id !== LEGACY_BOOKING_CONTEXT_USER_ID,
     ),
-    organizationId: organizationIdOfChannelData(channel.data),
+    organizationId: channel.data?.organization_id ?? null,
   };
 }

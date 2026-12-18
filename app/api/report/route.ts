@@ -18,9 +18,9 @@ import {
   withStreamCircuitBreaker,
 } from "@/lib/stream-client";
 import { streamLogger } from "@/lib/stream-logger";
-import { isUniqueViolation } from "@/lib/db/pg-errors";
+import { isForeignKeyViolation, isUniqueViolation } from "@/lib/db/pg-errors";
 import { formatReportReference } from "@/lib/moderation/report-reference";
-import { organizationIdOfChannelData } from "@/lib/stream/dm-channel-read";
+import { organizationIdOfChannelData } from "@/lib/stream-utils";
 import { readJsonBody } from "@/lib/api/parse";
 
 // Normalize content identity before deduplication and storage.
@@ -302,23 +302,31 @@ export async function POST(req: NextRequest) {
       effectiveContentText = verifiedMessage.messageText ?? undefined;
     }
 
-    // Create new report
-    const report = await prisma.moderationReport.create({
-      data: {
-        type,
-        reason,
-        description,
-        ...moderationDeadline(reason, new Date()),
-        reportedById: session.user.id,
-        targetUserId: target,
-        contentText: effectiveContentText,
-        contentUrl,
-        reviewId: reportedReviewId,
-        organizationId: resolvedOrganizationId,
-        streamMessageId: verifiedMessage.streamMessageId,
-        streamChannelCid: verifiedMessage.streamChannelCid,
-      },
-    });
+    const reportData = {
+      type,
+      reason,
+      description,
+      ...moderationDeadline(reason, new Date()),
+      reportedById: session.user.id,
+      targetUserId: target,
+      contentText: effectiveContentText,
+      contentUrl,
+      reviewId: reportedReviewId,
+      organizationId: resolvedOrganizationId,
+      streamMessageId: verifiedMessage.streamMessageId,
+      streamChannelCid: verifiedMessage.streamChannelCid,
+    };
+    // A Stream channel can outlive its organisation's row: the foreign key decides, and the report is kept without it.
+    const report = await prisma.moderationReport
+      .create({ data: reportData })
+      .catch((error: unknown) => {
+        if (!reportData.organizationId || !isForeignKeyViolation(error)) {
+          throw error;
+        }
+        return prisma.moderationReport.create({
+          data: { ...reportData, organizationId: null },
+        });
+      });
 
     return NextResponse.json(
       {

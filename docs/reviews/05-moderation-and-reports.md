@@ -30,7 +30,7 @@ A report is resolved exactly once. The action route moves the report out of `PEN
 
 ## Where a chat report's organisation comes from
 
-A `MESSAGE` report takes `ModerationReport.organizationId` from the verified Stream channel, never from the request: `resolveReportedMessage()` in `app/api/report/route.ts` reads the channel's top-level `organization_id` with `organizationIdOfChannelData()` (`lib/stream/dm-channel-read.ts`), the field the channel writers set. A value that is not a UUID, or a personal channel, stores `null`. The staff queue's organisation filter and column read this value, and a request that names a different organisation is refused with 403.
+A `MESSAGE` report takes `ModerationReport.organizationId` from the verified Stream channel, never from the request: `resolveReportedMessage()` in `app/api/report/route.ts` reads the channel's top-level `organization_id` with `organizationIdOfChannelData()` (`lib/stream-utils.ts`), the field the channel writers set. A value that is not a UUID, or a personal channel, stores `null`. A channel can outlive a hard-deleted organisation, so when the organisation foreign key refuses the insert the route inserts once more with `null`: the report is saved, never refused for the missing organisation. The staff queue's organisation filter and column read this value, and a request that names a different organisation is refused with 403.
 
 ## What the moderator sees
 
