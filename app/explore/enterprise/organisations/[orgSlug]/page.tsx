@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { displayedScore } from "@/lib/reviews-display";
+import { reviewerCountLabel } from "@/lib/reviews-display";
 import {
   ORG_DIRECTORY_TYPE_LABEL,
   ORG_SIZE_BUCKET_LABEL,
@@ -93,8 +93,6 @@ function ExpertMiniCard({
 }: {
   expert: NonNullable<OrgData["orgMemberships"][number]["expertProfile"]>;
 }) {
-  // A person card: the 1:1 score or nothing (#1566).
-  const expertScore = displayedScore(expert);
   return (
     <Link
       href={`/explore/experts/${expert.id}`}
@@ -129,11 +127,12 @@ function ExpertMiniCard({
         <div className="flex items-center gap-2 mt-0.5">
           {/* Suppressed below the publication threshold — say nothing rather than
               print a number one review could define. */}
-          {expertScore.score !== null && (
+          {expert.publishedRating !== null && (
             <div className="flex items-center gap-0.5">
               <Star className="w-3 h-3 text-amber-400 fill-amber-400" />
               <span className="text-xs font-medium text-muted-foreground">
-                {expertScore.score.toFixed(1)}
+                {expert.publishedRating.toFixed(1)} (
+                {reviewerCountLabel(expert.ratedReviewerCount)})
               </span>
             </div>
           )}
