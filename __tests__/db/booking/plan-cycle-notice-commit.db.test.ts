@@ -31,10 +31,8 @@ jest.mock("../../../lib/booking/session-outcome-sweep", () => ({
   })),
   alertStaleNeedsHuman: jest.fn(async () => undefined),
 }));
-import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { autoCompleteAppointments } from "../../../scripts/appointments/auto-complete-appointments";
-import { POST as cancel } from "../../../app/api/appointments/[appointmentId]/cancel/route";
 import {
   gate,
   HOUR_MS,
@@ -53,7 +51,7 @@ import {
   requiredFor,
   seedFundingOrg,
 } from "./harness-email-commit";
-import { sessionUser } from "./harness-session";
+import { learnerCancels } from "./harness-class-series";
 import { largestTransactionOf } from "./harness-statements";
 import { settledRoomWithStay } from "./harness-verdicts";
 
@@ -335,27 +333,6 @@ async function noRefundPolicy(appointmentId: string) {
   });
 }
 
-const learnerCancel = (plan: ClosingPlan) => {
-  sessionUser.current = {
-    id: plan.buyer.userId,
-    role: "LEARNER",
-    learnerProfileId: plan.buyer.learnerProfileId,
-    expertProfileId: null,
-    name: "Buyer",
-  };
-  return cancel(
-    new NextRequest(
-      `http://localhost/api/appointments/${plan.appointmentId}/cancel`,
-      {
-        method: "POST",
-        body: JSON.stringify({ reason: "SCHEDULE_CONFLICT" }),
-        headers: { "Content-Type": "application/json" },
-      },
-    ),
-    { params: Promise.resolve({ appointmentId: plan.appointmentId }) },
-  );
-};
-
 it.each([1, 2, 3])(
   "round %i: a learner's cancel started while the closing verdict is mid-write takes its turn after it, with no deadlock",
   async () => {
@@ -367,7 +344,7 @@ it.each([1, 2, 3])(
 
     const verdict = sweep(plan.occurrenceId)();
     await parked.arrived;
-    const cancelled = learnerCancel(plan);
+    const cancelled = learnerCancels(plan.buyer, plan.appointmentId);
     // The cancel queues behind the verdict's session row, or waits for the appointment lock the verdict holds.
     await untilLockWaiter(1_500).catch(() => undefined);
     parked.open();
@@ -379,13 +356,13 @@ it.each([1, 2, 3])(
     });
     expect({
       decision,
-      cancel: response.status,
+      cancel: response,
       mentorship,
       after: await verdictAndWeek(plan)(),
       emails: await renewedRows(plan)(),
     }).toMatchObject({
       decision: { kind: "written", moved: true },
-      cancel: 200,
+      cancel: { status: 200 },
       mentorship: "CANCELLED",
       after: "COMPLETED dated",
       emails: requiredFor([plan.buyer.userId]),
