@@ -6,9 +6,22 @@ const mockAppointments = jest.fn();
 const mockWebinarPlans = jest.fn();
 const mockClassPlans = jest.fn();
 
+const mockLedger = jest.fn();
+const mockQueryChannels = jest.fn();
+const mockDeleteChannels = jest.fn();
+
+jest.mock("../../lib/stream-client", () => ({
+  getStreamChatClient: () => ({
+    queryChannels: (...a: unknown[]) => mockQueryChannels(...a),
+    deleteChannels: (...a: unknown[]) => mockDeleteChannels(...a),
+  }),
+  withStreamCircuitBreaker: <T>(fn: () => Promise<T>) => fn(),
+}));
+
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
+    chatChannel: { findMany: (...a: unknown[]) => mockLedger(...a) },
     appointment: { findMany: (...a: unknown[]) => mockAppointments(...a) },
     webinarPlan: { findMany: (...a: unknown[]) => mockWebinarPlans(...a) },
     classPlan: { findMany: (...a: unknown[]) => mockClassPlans(...a) },
@@ -20,6 +33,7 @@ jest.mock("../../lib/prisma", () => ({
 import {
   BACKFILL_BATCH,
   backfillChatChannelMarks,
+  listUnmanagedChannels,
 } from "../../scripts/stream/backfill-chat-channel-marks";
 
 const ids = (prefix: string, n: number) =>
@@ -69,4 +83,43 @@ it("writes one mark per appointment and plan, a batch at a time by id", async ()
   expect(new Set(written.map((m) => m.scope))).toEqual(
     new Set(["APPOINTMENT", "CLASS_PLAN"]),
   );
+});
+
+it("lists managed Stream channels with no ledger row, paging by creation time, and writes nothing", async () => {
+  const at = (n: number) => new Date(Date.UTC(2026, 0, 1, 0, n)).toISOString();
+  const channel = (cid: string, n: number) => ({
+    cid,
+    id: cid.split(":")[1],
+    data: { created_at: at(n) },
+  });
+  const firstPage = [
+    channel("messaging:dm-a-b", 1),
+    channel("messaging:custom-room", 2),
+    ...Array.from({ length: 28 }, (_, i) =>
+      channel(`messaging:dm-x-${i}`, 3 + i),
+    ),
+  ];
+  mockQueryChannels.mockImplementation(
+    async (filter: { type: string; created_at?: { $gte: string } }) => {
+      if (filter.type === "team") return [channel("team:webinar-w1", 1)];
+      return filter.created_at ? [firstPage[29]] : firstPage;
+    },
+  );
+  mockLedger.mockImplementation(
+    async (q: { where: { streamChannelId: { in: string[] } } }) =>
+      q.where.streamChannelId.in
+        .filter((id) => id.startsWith("dm-x-"))
+        .map((streamChannelId) => ({ streamChannelId })),
+  );
+
+  const unmanaged = await listUnmanagedChannels();
+
+  expect(unmanaged).toEqual(["messaging:dm-a-b", "team:webinar-w1"]);
+  expect(mockQueryChannels).toHaveBeenCalledWith(
+    { type: "messaging", created_at: { $gte: at(30) } },
+    [{ created_at: 1 }],
+    expect.objectContaining({ limit: 30, state: false }),
+  );
+  expect(mockDeleteChannels).not.toHaveBeenCalled();
+  expect(mockCreateMany).not.toHaveBeenCalled();
 });

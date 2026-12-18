@@ -8,8 +8,12 @@
  * webinar or class that is scheduled or completed; one plan mark per plan with an
  * accepted collaborator. Re-running it only folds to the same rows again.
  *
- *   npx tsx scripts/stream/backfill-chat-channel-marks.ts           # dry run, counts only
- *   npx tsx scripts/stream/backfill-chat-channel-marks.ts --apply   # writes the marks
+ * `--list-unmanaged` reads Stream only and prints the managed channels that have
+ * no `ChatChannel` row; it writes and deletes nothing.
+ *
+ *   npx tsx scripts/stream/backfill-chat-channel-marks.ts                    # dry run, counts only
+ *   npx tsx scripts/stream/backfill-chat-channel-marks.ts --apply            # writes the marks
+ *   npx tsx scripts/stream/backfill-chat-channel-marks.ts --list-unmanaged   # read-only listing
  */
 import "dotenv/config";
 
@@ -24,6 +28,12 @@ import {
   excludeNonDmDirectBooking,
   OPENABLE_EVENT_STATUSES,
 } from "../../lib/stream/dm-eligibility-statuses";
+import {
+  getStreamChatClient,
+  withStreamCircuitBreaker,
+} from "../../lib/stream-client";
+import { STREAM_QUERY_CHANNELS_LIMIT } from "../../lib/stream/batch";
+import { isManagedChannel } from "../../lib/stream-channel-ids";
 
 export const BACKFILL_BATCH = 500;
 
@@ -133,10 +143,60 @@ export async function backfillChatChannelMarks(opts: {
   return { apply, appointmentMarks, planMarks: webinarPlans + classPlans };
 }
 
+/**
+ * Managed channels Stream holds with no `ChatChannel` row, as `type:id`. Pages
+ * by `created_at` (Stream's offset stops at 1,000); a page that adds nothing new ends a type.
+ */
+export async function listUnmanagedChannels(): Promise<string[]> {
+  const unmanaged: string[] = [];
+  for (const type of ["messaging", "team"] as const) {
+    const seen = new Set<string>();
+    let from: string | null = null;
+    for (;;) {
+      const filter = { type, ...(from ? { created_at: { $gte: from } } : {}) };
+      const page = await withStreamCircuitBreaker(() =>
+        getStreamChatClient().queryChannels(filter, [{ created_at: 1 }], {
+          limit: STREAM_QUERY_CHANNELS_LIMIT,
+          state: false,
+          watch: false,
+          presence: false,
+        }),
+      );
+      const fresh = page.filter((c) => !seen.has(c.cid));
+      if (fresh.length === 0) break;
+      for (const c of fresh) seen.add(c.cid);
+      const managed = fresh.flatMap((c) =>
+        c.id && isManagedChannel(c.id) ? [{ cid: c.cid, id: c.id }] : [],
+      );
+      const rows = await prisma.chatChannel.findMany({
+        where: { streamChannelId: { in: managed.map((c) => c.id) } },
+        select: { streamChannelId: true },
+      });
+      const known = new Set(rows.map((r) => r.streamChannelId));
+      for (const c of managed) {
+        if (!known.has(c.id)) unmanaged.push(c.cid);
+      }
+      from = String(page[page.length - 1].data?.created_at ?? "");
+      if (page.length < STREAM_QUERY_CHANNELS_LIMIT || !from) break;
+    }
+  }
+  return unmanaged;
+}
+
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
+  if (args.length === 1 && args[0] === "--list-unmanaged") {
+    const unmanaged = await listUnmanagedChannels();
+    for (const cid of unmanaged) console.log(cid);
+    console.log(
+      `${unmanaged.length} managed channel(s) with no ChatChannel row`,
+    );
+    return;
+  }
   if (args.some((arg) => arg !== "--apply")) {
-    throw new Error("Usage: backfill-chat-channel-marks.ts [--apply]");
+    throw new Error(
+      "Usage: backfill-chat-channel-marks.ts [--apply | --list-unmanaged]",
+    );
   }
   const result = await backfillChatChannelMarks({
     apply: args.includes("--apply"),
