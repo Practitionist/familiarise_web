@@ -25,19 +25,14 @@ interface AvailabilityGridProps {
 }
 
 /**
- * One day/date's worth of availability slot rows — the hand-built
- * time-grid extracted from the settings monolith. Purely presentational:
- * validation and state transitions stay with the caller (useConsultantSettingsForm),
- * which passes validated slots back down. Used identically by the weekly
- * and custom schedule columns.
+ * One day's or one date's slot rows, used by the weekly and the custom arm
+ * alike. Presentational: the caller (`useAvailabilityEditor`) validates and
+ * passes the rows back down.
  *
- * The native time inputs step by PICKER_STEP_SECONDS (15 minutes) because that
- * is the granularity the consultant may TYPE. It is deliberately not the 30
- * minutes they are published at — the caller's update handler snaps the picked
- * pair onto the booking grid before it is stored, so what the input shows is
- * what will be published. A fixed 30-minute step could not be honest here: in a
- * :45-offset zone the publishable local values are :15 and :45, which a
- * :00-phased step cannot offer at all.
+ * The time inputs step by 15 minutes, the granularity an expert may type; the
+ * caller snaps the pair onto the half-hour booking grid before storing it, so
+ * the input shows what will be published. A fixed 30-minute step could not: in
+ * a :45-offset zone the publishable local values are :15 and :45.
  */
 export function AvailabilityGrid({
   dayKey,

@@ -5,12 +5,7 @@ import { z } from "zod";
 import { ApiResponseError, requireJsonResponse } from "@/lib/fetch-helpers";
 import type { ConsultantSettingsSave } from "@/schemas/consultant-settings";
 import type { formatSlotsForApi } from "@/utils/schedule/formatting";
-import {
-  BookingMode,
-  DayOfWeek,
-  ScheduleType,
-  OfferingFormat,
-} from "@prisma/client";
+import { BookingMode, ScheduleType, OfferingFormat } from "@prisma/client";
 
 export interface FormData {
   description: string;
@@ -48,16 +43,6 @@ export interface Tag {
   name: string;
   domainId: string;
 }
-
-export const DAYS_OF_WEEK: DayOfWeek[] = [
-  DayOfWeek.MONDAY,
-  DayOfWeek.TUESDAY,
-  DayOfWeek.WEDNESDAY,
-  DayOfWeek.THURSDAY,
-  DayOfWeek.FRIDAY,
-  DayOfWeek.SATURDAY,
-  DayOfWeek.SUNDAY,
-];
 
 /** Extracts editable form fields from a consultant profile into initial form state. */
 export const getInitialFormData = (
@@ -168,14 +153,6 @@ export function customWindowRefusalMessage(
   }
   return `${named}: ${error.message.replace(/^Window \d+:\s*/, "")}`;
 }
-
-/** Returns a human-readable "Month Year" string (e.g., "January 2025") for the calendar header. */
-export const getMonthYearString = (date: Date) => {
-  return date.toLocaleString("default", {
-    month: "long",
-    year: "numeric",
-  });
-};
 
 /** The query every settings section and the Requests page's paused banner share. */
 export const consultantSettingsQueryKey = (consultantId: string) =>
