@@ -336,17 +336,17 @@ async function readCuratedPrograms(
 }
 
 // Newest order and card content change only on a plan write, and every plan write purges the tag.
-// The "v2" key part must change whenever the cached program shape changes: the Data Cache outlives deploys.
+// The "v3" key part must change whenever the cached program shape changes: the Data Cache outlives deploys.
 const getNewestPrograms = unstable_cache(
   readCuratedPrograms,
-  ["curated-programs-newest", "v2"],
+  ["curated-programs-newest", "v3"],
   { revalidate: 3600, tags: ["programs"] },
 );
 
 // Trending order moves with bookings in the last 30 days, which no plan write signals, so it stays short.
 const getTrendingPrograms = unstable_cache(
   readCuratedPrograms,
-  ["curated-programs", "v2"],
+  ["curated-programs", "v3"],
   { revalidate: 120, tags: ["programs"] },
 );
 
