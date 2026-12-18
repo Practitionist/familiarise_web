@@ -33,6 +33,8 @@ const mockVendors = {
   userGone: false,
   /** Stream loses the user as soon as it accepts a delete. */
   goneAfterDelete: false,
+  /** Runs once, inside the next revocation of a Stream user's tokens. */
+  onRevoke: null as null | (() => Promise<void>),
 };
 /** Stream's answer for a user it no longer has. */
 const mockNotFound = () =>
@@ -58,7 +60,12 @@ jest.mock("../../lib/stream-client", () => ({
   isExpectedStreamError: (error: unknown) =>
     error instanceof Error && "code" in error && error.code === 16,
   getStreamChatClient: () => ({
-    revokeUserToken: async () => ({}),
+    revokeUserToken: async () => {
+      const run = mockVendors.onRevoke;
+      mockVendors.onRevoke = null;
+      await run?.();
+      return {};
+    },
     deleteUsers: async ([id]: string[]) => {
       if (mockVendors.userGone) throw mockNotFound();
       mockAsk(`stream:${id}`);
@@ -142,6 +149,7 @@ beforeEach(() => {
   mockVendors.task = "completed";
   mockVendors.userGone = false;
   mockVendors.goneAfterDelete = false;
+  mockVendors.onRevoke = null;
 });
 
 function deleteOwnAccount(userId: string) {
@@ -468,6 +476,41 @@ it("does not settle Stream's step on a not found after a delete whose task never
 
   expect((await streamStepOf(userId)).status).not.toBe("SENT");
   expect(await requestOf(userId)).toMatchObject({ status: "IN_PROGRESS" });
+});
+
+it("issues one delete when the sweep reaches Stream's step while the erasure's own attempt is under way", async () => {
+  const { userId } = await seedUser();
+  mockVendors.task = "running";
+  mockVendors.goneAfterDelete = true;
+  // The sweep runs after the erasure commits, inside its own attempt at Stream.
+  mockVendors.onRevoke = async () => {
+    await fourHoursLater(userId);
+    await retryModerationEnforcement();
+  };
+
+  await deleteOwnAccount(userId);
+
+  expect(
+    mockVendors.erased.filter((what) => what === `stream:${userId}`),
+  ).toHaveLength(1);
+  expect(await streamStepOf(userId)).toMatchObject({
+    status: "PENDING",
+    payload: { streamTaskId: `task-${userId}` },
+  });
+});
+
+it("settles Stream's step on a not found when the earlier attempt stopped before it asked Stream to delete", async () => {
+  const { userId } = await seedUser();
+  mockVendors.onRevoke = async () => {
+    throw new Error("Stream 503");
+  };
+  await deleteOwnAccount(userId);
+  mockVendors.userGone = true;
+
+  await fourHoursLater(userId);
+  await retryModerationEnforcement();
+
+  expect((await streamStepOf(userId)).status).toBe("SENT");
 });
 
 it("takes the address off a completion notice that failed for good before the provider gave it an id", async () => {
