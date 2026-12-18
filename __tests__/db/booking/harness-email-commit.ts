@@ -42,7 +42,8 @@ export async function expectEmailCommitsWithChange(
   expect(await c.status()).toBe(c.before);
   expect(await c.rows()).toEqual([]);
 
-  c.retried?.(await c.run());
+  const retried = await c.run();
+  c.retried?.(retried);
   expect(await c.status()).toBe(c.after);
   expect(await c.rows()).toEqual(c.expected);
 
