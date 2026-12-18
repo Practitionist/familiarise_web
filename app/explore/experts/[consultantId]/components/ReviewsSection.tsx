@@ -2,18 +2,23 @@
 
 import Link from "next/link";
 import { CalendarCheck, Star, MessageSquare } from "lucide-react";
-import type {
-  TPublicConsultantReview,
-  TReviewTrackPresence,
-} from "@/types/review";
+import type { ExpertReviewSummary } from "@/lib/data/expert-reviews";
+import type { PublicReviewCard } from "@/schemas/public-reviews";
 import Review from "./Review";
+import { MoreReviews } from "./MoreReviews";
+import { ReviewReportMenu } from "./ReviewReportMenu";
+import { StarBreakdownBars } from "./StarBreakdownBars";
 import { PROFILE_SECTION_SCROLL_MARGIN } from "./ProfileAnchorTabs";
 
 interface ReviewsSectionProps {
-  reviews: TPublicConsultantReview[];
-  /** Which tracks hold any live review — from its own query, because
-   *  `reviews` is a 20-row page and a track can exist entirely outside it. */
-  reviewTracks: TReviewTrackPresence;
+  consultantId: string;
+  /** The first page, newest first; "Show more" reads the pages after it. */
+  firstPage: { reviews: PublicReviewCard[]; nextCursor: string | null };
+  /** Read over every live review, never derived from the page: which tracks
+   *  hold one, and how many hold each star rating. */
+  summary: ExpertReviewSummary;
+  /** Signed-in viewers may report a review; others are asked to sign in. */
+  viewerSignedIn: boolean;
   /**
    * #705 — the published score, or null when too few sessions have been rated
    * to publish one. Passed in rather than derived here: this list is a `take`
@@ -38,8 +43,10 @@ interface ReviewsSectionProps {
 }
 
 export function ReviewsSection({
-  reviews,
-  reviewTracks,
+  consultantId,
+  firstPage,
+  summary,
+  viewerSignedIn,
   reviewCount,
   publishedRatingOneToOne,
   publishedRatingGroup,
@@ -47,6 +54,11 @@ export function ReviewsSection({
   ratedEventsGroup,
   composer,
 }: ReviewsSectionProps) {
+  const reviews = firstPage.reviews;
+  const reviewTracks = summary.tracks;
+  const actionsFor = (reviewId: string) => (
+    <ReviewReportMenu reviewId={reviewId} signedIn={viewerSignedIn} />
+  );
   // A track appears when this consultant demonstrably does that kind of work.
   //
   // The counts alone are not that test: they count QUALIFYING data points, so a
@@ -134,14 +146,32 @@ export function ReviewsSection({
         )}
       </div>
 
+      {reviewCount > 0 && <StarBreakdownBars breakdown={summary.breakdown} />}
+
       {/* Header, the viewer's own form, the list: three flat siblings sharing
           one left edge. The island draws its own heading and the rule below it,
           because only it knows whether it rendered anything at all. */}
       {composer}
 
       <div className="space-y-3">
-        {reviews && reviews.length > 0 ? (
-          reviews.map((review) => <Review key={review.id} {...review} />)
+        {reviews.length > 0 ? (
+          <>
+            {reviews.map((review) => (
+              <Review
+                key={review.id}
+                {...review}
+                actions={actionsFor(review.id)}
+              />
+            ))}
+            {firstPage.nextCursor && (
+              <MoreReviews
+                consultantId={consultantId}
+                firstIds={reviews.map((r) => r.id)}
+                firstCursor={firstPage.nextCursor}
+                actionsFor={actionsFor}
+              />
+            )}
+          </>
         ) : (
           <div className="text-center py-10">
             <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-muted flex items-center justify-center">
