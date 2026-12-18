@@ -18,8 +18,9 @@ import {
   withStreamCircuitBreaker,
 } from "@/lib/stream-client";
 import { streamLogger } from "@/lib/stream-logger";
-import { isUniqueViolation } from "@/lib/db/pg-errors";
+import { isForeignKeyViolation, isUniqueViolation } from "@/lib/db/pg-errors";
 import { formatReportReference } from "@/lib/moderation/report-reference";
+import { organizationIdOfChannelData } from "@/lib/stream-utils";
 import { readJsonBody } from "@/lib/api/parse";
 
 // Normalize content identity before deduplication and storage.
@@ -67,18 +68,12 @@ async function resolveReportedMessage(
         status: 403,
       };
     }
-    // The organisation is a custom channel field the enterprise wiring writes at
-    // creation time; the SDK's channel type does not declare it.
-    const channelData = channel.data as Record<string, unknown> | undefined;
-    const channelCustom = channelData?.custom as
-      Record<string, unknown> | undefined;
-    const organization = channelCustom?.organization_id;
     return {
       data: {
         streamMessageId: message.id,
         streamChannelCid: message.cid,
         messageText: message.text || null,
-        organizationId: typeof organization === "string" ? organization : null,
+        organizationId: organizationIdOfChannelData(channel.data),
       },
     };
   } catch (error) {
@@ -284,23 +279,31 @@ export async function POST(req: NextRequest) {
       effectiveContentText = verifiedMessage.messageText ?? undefined;
     }
 
-    // Create new report
-    const report = await prisma.moderationReport.create({
-      data: {
-        type,
-        reason,
-        description,
-        ...moderationDeadline(reason, new Date()),
-        reportedById: session.user.id,
-        targetUserId: target,
-        contentText: effectiveContentText,
-        contentUrl,
-        reviewId: reportedReviewId,
-        organizationId: resolvedOrganizationId,
-        streamMessageId: verifiedMessage.streamMessageId,
-        streamChannelCid: verifiedMessage.streamChannelCid,
-      },
-    });
+    const reportData = {
+      type,
+      reason,
+      description,
+      ...moderationDeadline(reason, new Date()),
+      reportedById: session.user.id,
+      targetUserId: target,
+      contentText: effectiveContentText,
+      contentUrl,
+      reviewId: reportedReviewId,
+      organizationId: resolvedOrganizationId,
+      streamMessageId: verifiedMessage.streamMessageId,
+      streamChannelCid: verifiedMessage.streamChannelCid,
+    };
+    // A Stream channel can outlive its organisation's row: the foreign key decides, and the report is kept without it.
+    const report = await prisma.moderationReport
+      .create({ data: reportData })
+      .catch((error: unknown) => {
+        if (!reportData.organizationId || !isForeignKeyViolation(error)) {
+          throw error;
+        }
+        return prisma.moderationReport.create({
+          data: { ...reportData, organizationId: null },
+        });
+      });
 
     return NextResponse.json(
       {
