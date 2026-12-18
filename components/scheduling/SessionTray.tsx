@@ -1,7 +1,7 @@
 "use client";
 
 import { X } from "lucide-react";
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 
 import { cn } from "@/utils/tailwind";
 
@@ -12,6 +12,15 @@ export interface TrayPick {
   label: string;
   /** Absent when the pick cannot be removed from here. */
   onRemove?: () => void;
+}
+
+/** A session of this booking outside the published hours, already labelled in the grid's zone. */
+export interface TrayAttention {
+  key: string;
+  /** "Thu 13 Nov · 6:30 am–7:30 am". */
+  label: string;
+  /** Moves the grid, and focus, to the session's cell. */
+  onJump: () => void;
 }
 
 /** A labelled meter row: "This week · 2 of 3 booked". */
@@ -31,6 +40,8 @@ export interface SessionTrayProps {
   meters?: readonly TrayMeter[];
   /** Said before any pick when the open time holds fewer sessions than the booking needs. */
   shortage?: string | null;
+  /** This booking's sessions in the shown week that sit outside the published hours. */
+  attention?: readonly TrayAttention[];
   /** Plan-level warnings (feasibility), shown under the picks. */
   warnings?: string[];
   /** What to do when open time runs out: place outside the hours, or edit them. */
@@ -59,7 +70,8 @@ function Meter({ fraction }: Readonly<{ fraction: number }>) {
 
 /**
  * The scheduling grid's side panel: the shortage (if any), numbered picks with
- * remove buttons, the plan meters, warnings, the ways forward and the actions.
+ * remove buttons, the plan meters, this week's sessions that need attention,
+ * warnings, the ways forward and the actions.
  * Docked right of the grid
  * from 1280px, under it below that, so the grid keeps the height.
  */
@@ -70,6 +82,7 @@ export function SessionTray({
   picks,
   meters = [],
   shortage,
+  attention = [],
   warnings = [],
   waysForward,
   actionsNote,
@@ -78,6 +91,7 @@ export function SessionTray({
   actions,
   className,
 }: Readonly<SessionTrayProps>) {
+  const attentionId = useId();
   return (
     <aside
       aria-label="Your picks"
@@ -146,6 +160,32 @@ export function SessionTray({
           </li>
         )}
       </ol>
+
+      {attention.length > 0 && (
+        <div
+          role="group"
+          aria-labelledby={attentionId}
+          className="space-y-1.5 rounded-md border border-slot-alert-border bg-slot-alert-fill px-2.5 py-2 text-xs text-slot-alert-text"
+        >
+          <p id={attentionId} className="font-semibold">
+            Needs attention this week
+          </p>
+          <p>Outside your published hours. Choose one to see it on the grid.</p>
+          <ul className="space-y-1">
+            {attention.map((item) => (
+              <li key={item.key}>
+                <button
+                  type="button"
+                  onClick={item.onJump}
+                  className="rounded-sm text-left font-medium underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {item.label}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {warnings.length > 0 && (
         <ul className="space-y-1 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">

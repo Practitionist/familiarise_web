@@ -125,6 +125,7 @@ import {
   buildWeekCells,
   describeAtom,
   expandToSession,
+  ownSessionsNeedingAttention,
   fitLabel,
   sessionsThatFit,
   sessionsThatFitByDay,
@@ -169,6 +170,7 @@ import {
 } from "@/components/scheduling/SchedulingContextBar";
 import {
   SessionTray,
+  type TrayAttention,
   type TrayMeter,
   type TrayPick,
 } from "@/components/scheduling/SessionTray";
@@ -1191,6 +1193,11 @@ export function UnifiedCalendar({
     () => weekDayFits(weekCells.matrix, slotLimits.slotsPerSession),
     [weekCells.matrix, slotLimits.slotsPerSession],
   );
+  // This booking's sessions in the shown week that the published hours do not cover.
+  const attention = useMemo(
+    () => ownSessionsNeedingAttention(weekCells.byStart.values()),
+    [weekCells.byStart],
+  );
 
   // The one stretch closed all week is hidden until the viewer reveals it;
   // a week with nothing open shows the whole day.
@@ -1281,6 +1288,29 @@ export function UnifiedCalendar({
       weekGridEl.getBoundingClientRect().top -
       row.getBoundingClientRect().height * FOCUS_LEAD_ROWS;
   }, [weekGridEl, weekDates, tracks, selectedSlots]);
+
+  // A jump from the tray: the session's row goes under the header and its cell
+  // takes focus, once the week grid is drawn.
+  const [jumpTo, setJumpTo] = useState<string | null>(null);
+  useEffect(() => {
+    if (jumpTo === null || view !== "week" || !weekGridEl) return;
+    setJumpTo(null);
+    const cell = weekGridEl.querySelector<HTMLElement>(
+      `[data-slot-start="${jumpTo}"]`,
+    );
+    const row = cell?.closest("[data-row]");
+    if (!cell || !(row instanceof HTMLElement)) return;
+    const header = weekGridEl.querySelector("[role='row']");
+    const headerPx =
+      header instanceof HTMLElement ? header.getBoundingClientRect().height : 0;
+    const rowBox = row.getBoundingClientRect();
+    weekGridEl.scrollTop +=
+      rowBox.top -
+      weekGridEl.getBoundingClientRect().top -
+      headerPx -
+      rowBox.height;
+    cell.focus({ preventScroll: true });
+  }, [jumpTo, view, weekGridEl]);
 
   // Where to look on open, once; a user who already scrolled keeps their place.
   useEffect(() => {
@@ -1947,11 +1977,22 @@ export function UnifiedCalendar({
         ]
       : []),
   ];
+  /** "Thu 13 Nov · 6:30 pm–7:30 pm" in the grid's zone. */
+  const sessionLabel = (start: Date, end: Date) =>
+    `${formatDayLabel(start, { zone: gridZone })} · ${formatClockTime(start, { zone: gridZone })}–${formatClockTime(end, { zone: gridZone })}`;
+  const trayAttention: TrayAttention[] = attention.map((session) => ({
+    key: String(session.startMs),
+    label: sessionLabel(new Date(session.startMs), new Date(session.endMs)),
+    onJump: () => {
+      setView("week");
+      setJumpTo(new Date(session.startMs).toISOString());
+    },
+  }));
   const trayPicks: TrayPick[] = splitIntoSessions(
     selectedSlots,
     slotsPerSession,
   ).map((session) => {
-    const label = `${formatDayLabel(session.start, { zone: gridZone })} · ${formatClockTime(session.start, { zone: gridZone })}–${formatClockTime(session.end, { zone: gridZone })}`;
+    const label = sessionLabel(session.start, session.end);
     return {
       key: `${session.start.toISOString()}/${session.end.toISOString()}`,
       label,
@@ -2311,6 +2352,7 @@ export function UnifiedCalendar({
             picks={trayPicks}
             meters={trayMeters}
             warnings={warnings}
+            attention={trayAttention}
             shortage={shortage}
             waysForward={
               mode === "allocate" ? (

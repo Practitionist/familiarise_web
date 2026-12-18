@@ -967,6 +967,93 @@ describe("UnifiedCalendar ways forward", () => {
   });
 });
 
+describe("UnifiedCalendar needs attention", () => {
+  // Wed 12 Jun, 6:00 to 7:00 am: before the 9:00 to 17:00 published hours.
+  const SESSION = [at(12, 6), at(12, 6, 30)];
+  const uncovered = () => {
+    const cells = openDays();
+    for (const start of SESSION) {
+      cells.set(
+        start,
+        serverCell(start, {
+          bookingStatus: "fully-booked",
+          outsidePublishedHours: true,
+        }),
+      );
+    }
+    return cells;
+  };
+  /** The uncovered hour is a session of the booking being placed. */
+  function ownSessionOutsideHours(): void {
+    calendarData.serverCells = uncovered();
+    calendarData.eventSlots = SESSION.map((start) => ({
+      startTime: new Date(start),
+      endTime: new Date(start + ATOM),
+      isAvailable: false,
+      isBooked: true,
+    }));
+  }
+  const section = () =>
+    within(screen.getByTestId("session-tray")).queryByRole("group", {
+      name: "Needs attention this week",
+    });
+  const items = () => within(section() as HTMLElement).getAllByRole("button");
+
+  it("lists this booking's session outside the published hours, as this week's", () => {
+    ownSessionOutsideHours();
+    renderGrid();
+    expect(section()?.textContent).toContain("Outside your published hours");
+    expect(items().map((item) => item.textContent)).toEqual([
+      expect.stringMatching(/^Wed,? 12 Jun · 6:00 am–7:00 am$/),
+    ]);
+  });
+
+  it("keeps the session's rows drawn while the rest of the night stays hidden", () => {
+    ownSessionOutsideHours();
+    renderGrid();
+    // Earlier now stops an hour before the session; the session itself is drawn.
+    expect(hiddenControl("top")).toHaveAccessibleName(
+      "Earlier, 12:00 am to 5:00 am. Nothing open this week. Show these hours.",
+    );
+    expect(cellButton(SESSION[0])).toHaveAttribute(
+      "data-slot-state",
+      "thisEvent",
+    );
+  });
+
+  it("moves focus to the session's cell", () => {
+    ownSessionOutsideHours();
+    renderGrid();
+    fireEvent.click(items()[0]);
+    expect(document.activeElement).toBe(cellButton(SESSION[0]));
+  });
+
+  it("jumps from the month view by going back to the week", () => {
+    ownSessionOutsideHours();
+    renderGrid();
+    fireEvent.click(screen.getByRole("button", { name: "Month" }));
+    expect(screen.queryByRole("grid")).toBeNull();
+
+    fireEvent.click(items()[0]);
+    expect(document.activeElement).toBe(cellButton(SESSION[0]));
+  });
+
+  it("renders nothing when no session of this booking needs attention", () => {
+    renderGrid();
+    expect(section()).toBeNull();
+  });
+
+  it("leaves another booking's uncovered session to the grid", () => {
+    calendarData.serverCells = uncovered();
+    renderGrid();
+    expect(section()).toBeNull();
+    expect(cellButton(SESSION[0])).toHaveAttribute(
+      "data-slot-state",
+      "needsAttention",
+    );
+  });
+});
+
 describe("UnifiedCalendar saved picks", () => {
   const KEY = "scheduling-picks:consultation:consultation-1";
   const atoms = (...starts: number[]) =>

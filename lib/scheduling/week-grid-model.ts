@@ -100,6 +100,8 @@ export interface AtomState {
   isRequested: boolean;
   /** Closed time the expert may place a session on, for this booking alone. */
   isClosedPickable: boolean;
+  /** Booked time the published hours do not cover, that has not ended; the server says so only to the host. */
+  isOutsidePublishedHours: boolean;
   overlapping: OverlapDetail[];
   /** First names of the co-hosts who have not published this atom, when known. */
   outsideCoHostHoursOf: readonly string[];
@@ -142,14 +144,16 @@ export function describeAtom(
   const isLimitReached = server?.limitReached === true;
   const isBeyondHorizon = server?.beyondHorizon === true;
   const isOutsideCoHostHours = server?.outsideCoHostHours === true;
+  // Time that has ended leaves nothing to act on or wait for, so it stays booked.
+  const isOutsidePublishedHours =
+    server?.outsidePublishedHours === true && !isInPast;
   const statusKey = resolveSlotStatusKey({
     isSelected: ctx.selectedStarts.has(startMs),
     isJustTaken: ctx.justTakenStarts.has(startMs),
     isThisEventSlot: isThisEvent,
     isRescheduling: isTentative,
     isBookedForDisplay: isFullyBooked,
-    // Time that has ended leaves nothing to act on or wait for, so it stays booked.
-    isNeedsAttention: server?.outsidePublishedHours === true && !isInPast,
+    isNeedsAttention: isOutsidePublishedHours,
     isOnHold: server?.onHold === true && !isInPast,
     isPartiallyBooked,
     isAvailable,
@@ -185,9 +189,45 @@ export function describeAtom(
       !isOutsidePeriod &&
       !isTooSoon &&
       ctx.closedPickable?.(startMs, endMs) === true,
+    isOutsidePublishedHours,
     overlapping: server?.overlappingAppointments ?? NONE,
     outsideCoHostHoursOf: server?.outsideCoHostHoursOf ?? NO_NAMES,
   };
+}
+
+/**
+ * This booking's sessions that sit outside the published hours, in time order:
+ * each unbroken run of its atoms with at least one uncovered atom, whole. The
+ * grid paints them "This booking", so the tray is where they are named.
+ */
+export function ownSessionsNeedingAttention(
+  cells: Iterable<
+    Pick<
+      AtomState,
+      "startMs" | "endMs" | "isThisEvent" | "isOutsidePublishedHours"
+    >
+  >,
+): { startMs: number; endMs: number }[] {
+  const own = [...cells]
+    .filter((cell) => cell.isThisEvent)
+    .sort((a, b) => a.startMs - b.startMs);
+  const runs: { startMs: number; endMs: number; uncovered: boolean }[] = [];
+  for (const cell of own) {
+    const last = runs[runs.length - 1];
+    if (last && last.endMs === cell.startMs) {
+      last.endMs = cell.endMs;
+      last.uncovered ||= cell.isOutsidePublishedHours;
+    } else {
+      runs.push({
+        startMs: cell.startMs,
+        endMs: cell.endMs,
+        uncovered: cell.isOutsidePublishedHours,
+      });
+    }
+  }
+  return runs
+    .filter((run) => run.uncovered)
+    .map(({ startMs, endMs }) => ({ startMs, endMs }));
 }
 
 /** A free atom a new session may take. */
