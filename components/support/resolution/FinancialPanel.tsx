@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
 import { throwSupportError } from "@/lib/support/error-copy";
+import { STAFF_REFUND_ROLLING_PAISE } from "@/lib/support/staff-refund-limits";
 import { OperatorTime } from "@/lib/time/operator-time";
 import { humanizeEnum } from "@/lib/ui/tone";
 import { formatCurrencyAmount } from "@/utils/formatting";
@@ -219,6 +220,12 @@ function ReviewDialog({
     preview !== null &&
     limitPaise !== null &&
     preview.committedPaise + preview.amountPaise > limitPaise;
+  // The cash amount against the staff rolling room; the approval refuses above it.
+  const roomLeftPaise = preview?.roomLeftPaise ?? null;
+  const overRoom =
+    preview !== null &&
+    roomLeftPaise !== null &&
+    preview.amountPaise > roomLeftPaise;
   return (
     <AlertDialog
       open={preview !== null}
@@ -263,6 +270,13 @@ function ReviewDialog({
             admin to send it.
           </p>
         )}
+        {overRoom && roomLeftPaise !== null && (
+          <p role="alert" className="text-sm text-destructive">
+            This refund is more than the {inr(roomLeftPaise)} left of your{" "}
+            {inr(STAFF_REFUND_ROLLING_PAISE)} limit for the last 24 hours. Ask
+            an admin to send it.
+          </p>
+        )}
         <label htmlFor={reasonId} className="text-sm font-medium">
           Refund review reason
         </label>
@@ -278,6 +292,7 @@ function ReviewDialog({
             disabled={
               busy ||
               overLimit ||
+              overRoom ||
               Boolean(preview?.blockedReason) ||
               reason.trim().length < 5
             }
