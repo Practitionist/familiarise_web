@@ -4,6 +4,12 @@
  */
 import type { Prisma } from "@prisma/client";
 
+/**
+ * A score publishes once this many distinct reviewers count toward it: one
+ * platform-wide code constant, so every surface and the policy page agree.
+ */
+export const MIN_DISTINCT_REVIEWERS = 5;
+
 /** The Prisma `orderBy` for "best rated" on a person-level list: the published score, nulls last, then its reviewer count. */
 export const PERSON_SCORE_ORDER: Prisma.ExpertProfileOrderByWithRelationInput[] =
   [
@@ -24,6 +30,16 @@ const plural = (count: number, noun: string) =>
 /** "1 reviewer" or "N reviewers": the distinct people a score rests on. */
 export function reviewerCountLabel(count: number): string {
   return plural(count, "reviewer");
+}
+
+/** The expert's own view of their score: "From N reviewers", or "N of 5 reviewers" below the gate. */
+export function scoreProgressLabel(
+  published: number | null,
+  reviewers: number,
+): string {
+  return published === null
+    ? `${reviewers} of ${plural(MIN_DISTINCT_REVIEWERS, "reviewer")}`
+    : `From ${reviewerCountLabel(reviewers)}`;
 }
 
 /** Beside a review list both numbers are labelled: "from 6 reviewers · 9 reviews". */

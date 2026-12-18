@@ -16,6 +16,7 @@ import {
   reviewEngagementTag,
   type ReviewEngagementFacts,
 } from "@/lib/reviews-engagement";
+import { MIN_DISTINCT_REVIEWERS } from "@/lib/reviews-display";
 import type {
   AppointmentsType,
   Prisma,
@@ -34,12 +35,6 @@ export function resolveRatingCausePatch(
   if (ratingCause !== undefined) return { ratingCause };
   return {};
 }
-
-/**
- * A score publishes once this many distinct reviewers count toward it: one
- * platform-wide code constant, so every surface and the policy page agree.
- */
-export const MIN_DISTINCT_REVIEWERS = 5;
 
 /**
  * A booking's review track, keyed on the booking shape: a webinar or class is
