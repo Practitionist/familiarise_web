@@ -27,6 +27,7 @@ export const fakes = {
     updateMany: jest.fn(),
   },
   staff: jest.fn(async () => [] as { id: string }[]),
+  upsert: jest.fn(async (..._a: unknown[]) => ({ droppedIds: [] as string[] })),
   channels: new Map<string, FakeChannel>(),
   /** The row the lock reads: `SELECT revision, purgedAt … FOR UPDATE`. */
   lock: jest.fn(async (..._a: unknown[]) => [
@@ -145,6 +146,7 @@ export function resetFakes() {
   fakes.queryChannels.mockReset();
   fakes.events.clear();
   fakes.lock.mockImplementation(async () => [{ revision: 3, purgedAt: null }]);
+  fakes.upsert.mockImplementation(async () => ({ droppedIds: [] }));
   fakes.configured.mockReturnValue(true);
   fakes.fold.mockResolvedValue({ marksFolded: 0, rowsCreated: 0, dirtied: [] });
   fakes.rows.updateMany.mockResolvedValue({ count: 1 });
@@ -221,7 +223,9 @@ export const marksModule = () => ({
 });
 
 export const sideModules = {
-  userAction: { upsertUsersToStream: async () => ({ droppedIds: [] }) },
+  userAction: {
+    upsertUsersToStream: (...a: unknown[]) => fakes.upsert(...a),
+  },
   systemMessage: {
     sendSystemMessage: (...a: unknown[]) => fakes.systemMessage(...a),
   },

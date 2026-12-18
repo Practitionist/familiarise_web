@@ -203,19 +203,22 @@ Set `R2_S3_ENDPOINT`, `R2_BUCKET`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`
 
 Stream enforces strict per-minute rate limits per endpoint at the application level:
 
-| Stream API Endpoint  | Live App Ceiling | Primary Call Sites                                                            |
-| -------------------- | ---------------- | ----------------------------------------------------------------------------- |
-| `DeleteUser`         | **60 / min**     | `scripts/stream/stream-sync.ts` (`hardDeleteEligibleUsers`), `scrubUser`      |
-| `DeleteChannels`     | **60 / min**     | `jobs/stream/expire-event-channels.ts` (retention purge)                      |
-| `ExportUsers`        | **60 / min**     | Compliance / DSAR export workflows                                            |
-| `UpdateUsers`        | **300 / min**    | `actions/stream/chat/user.action.ts` (`upsertUsersToStream`, 100-user chunks) |
-| `UpdateUsersPartial` | **300 / min**    | User profile and role synchronization                                         |
-| `SendMessage`        | **1,000 / min**  | `lib/stream/support-intervention.ts`, `lib/stream/system-message.ts`          |
-| `QueryChannels`      | **10,000 / min** | `lib/stream/batch.ts` (`queryChannelsPaged`, 30-channel page ceiling)         |
+| Stream API Endpoint    | Live App Ceiling | Primary Call Sites                                                            |
+| ---------------------- | ---------------- | ----------------------------------------------------------------------------- |
+| `DeleteUser`           | **60 / min**     | `scripts/stream/stream-sync.ts` (`hardDeleteEligibleUsers`), `scrubUser`      |
+| `DeleteChannels`       | **60 / min**     | `lib/stream/chat-channel/reconcile.ts` (180-day purge, one channel per call)  |
+| `UpdateChannel`        | **300 / min**    | the chat reconciler's `addMembers`, `removeMembers`, `assignRoles`            |
+| `UpdateChannelPartial` | **300 / min**    | the chat reconciler's freeze and unfreeze (at most 100 a run)                 |
+| `QueryMembers`         | **300 / min**    | the chat reconciler, for a channel with more members than the query returned  |
+| `ExportUsers`          | **60 / min**     | Compliance / DSAR export workflows                                            |
+| `UpdateUsers`          | **300 / min**    | `actions/stream/chat/user.action.ts` (`upsertUsersToStream`, 100-user chunks) |
+| `UpdateUsersPartial`   | **300 / min**    | User profile and role synchronization                                         |
+| `SendMessage`          | **1,000 / min**  | `lib/stream/support-intervention.ts`, `lib/stream/system-message.ts`          |
+| `QueryChannels`        | **10,000 / min** | `lib/stream/batch.ts` (`queryChannelsPaged`, 30-channel page ceiling)         |
 
 > [!IMPORTANT]
 > **Why Batch Jobs Enforce `10_000ms` Pacing Between 100-Item Chunks:**
-> Stream's batch deletion endpoints (`deleteUsers` and `deleteChannels`) accept up to 100 IDs per request, but their rate limit is **60 requests per minute** (1 request/second sustained, with tight burst buckets on shared cluster placements). Both `jobs/stream/expire-event-channels.ts` and `scripts/stream/stream-sync.ts` enforce a **`10_000ms` (10-second) delay between 100-item chunks** (`RATE_LIMIT_DELAY_MS = 10_000`, capped at 6 chunks/minute = 600 items/minute) so background cleanup jobs never trip `429 Too Many Requests` or starve interactive user traffic.
+> Stream's batch deletion endpoints (`deleteUsers` and `deleteChannels`) accept up to 100 IDs per request, but their rate limit is **60 requests per minute** (1 request/second sustained, with tight burst buckets on shared cluster placements). `scripts/stream/stream-sync.ts` enforces a **`10_000ms` (10-second) delay between 100-item chunks** (`RATE_LIMIT_DELAY_MS = 10_000`, capped at 6 chunks/minute = 600 items/minute) so background cleanup jobs never trip `429 Too Many Requests` or starve interactive user traffic. The chat reconciler deletes at most one channel per row and 30 rows a run, every 90 minutes, and a `429` from any Stream call, the user sync included, ends its run with nothing settled: the rows not yet tried keep their due time and attempts, and the next run or after-commit pass resumes them.
 
 ---
 

@@ -65,7 +65,7 @@ All bookings between a `(consultant, consultee, orgScope)` pair share one DM, an
 
 ## The ChatChannel table
 
-Postgres records every managed channel that should exist in one table, `ChatChannel` (`prisma/schema.prisma`, migration `20261216120000_chat_channel`). Members are never stored: they are derived from bookings, collaborators and memberships each time the row is reconciled. A row holds:
+Postgres records every managed channel that should exist in one table, `ChatChannel` (`prisma/schema.prisma`, migration `20261218230000_chat_channel`). Members are never stored: they are derived from bookings, collaborators and memberships each time the row is reconciled. A row holds:
 
 | Column                                                                         | Meaning                                                                                                                                                                                                              |
 | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -196,6 +196,11 @@ The ticker queues `wind-down-deactivated-orgs` (`jobs/stream/wind-down-deactivat
 4. **Batch deletion rate limits (`DeleteChannels: 60/min`, `DeleteUser: 60/min`).**
    The reconciler deletes one channel per row, at most 30 a run; `scripts/stream/stream-sync.ts`
    pauses `10_000ms` between 100-user chunks.
+5. **`UpdateChannel` (member adds, removals, role changes), `QueryMembers` and `UpdateUsers` share 300 a minute each.**
+   A DM row costs one or two of each; a full 200-seat event row at most three of
+   each, and a moved row is run once more in the same run. A `429` from any of
+   them, the user sync included, ends the run with nothing settled, and the next
+   run or after-commit pass resumes the rows still due.
 
 ## Security surface rules
 

@@ -162,12 +162,13 @@ Rollback of application code cannot erase business effects already committed. Pr
 
 The ticker now dispatches the Stream recording and lifecycle jobs. Their moved Actions steps are removed. Automatic workers currently depend on Netlify as the active cron host: the catalog points to Netlify function URLs. A host migration needs a compatible long-worker destination before switching the active scheduler; preserving Netlify as standby alone does not make these targets portable.
 
-| Capability                                                                                                                 | Current configured cadence / destination                 |
-| -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| `transfer-recordings`                                                                                                      | Every 15 minutes; `recording-transfer-background`        |
-| `reconcile-sessions` HTTP slug / `reconcile-orphaned-sessions` execution                                                   | Every 30 minutes; bounded registered core                |
-| `expire-recordings`, `reconcile-orphaned-recordings`, `wind-down-deactivated-orgs`, `stream-sync`, `expire-event-channels` | Staggered daily windows; `stream-maintenance-background` |
-| `stream-control-plane-drift`, `reconcile-stream-memberships`                                                               | Hourly slices in their configured daily windows          |
+| Capability                                                                                        | Current configured cadence / destination                 |
+| ------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `transfer-recordings`                                                                             | Every 15 minutes; `recording-transfer-background`        |
+| `reconcile-sessions` HTTP slug / `reconcile-orphaned-sessions` execution                          | Every 30 minutes; bounded registered core                |
+| `expire-recordings`, `reconcile-orphaned-recordings`, `wind-down-deactivated-orgs`, `stream-sync` | Staggered daily windows; `stream-maintenance-background` |
+| `stream-control-plane-drift`                                                                      | Hourly slices in their configured daily windows          |
+| `reconcile-chat-channels`                                                                         | Every 90 minutes, inline on the ticker                   |
 
 The [catalog](../../lib/cron/schedule.ts) owns exact offsets, windows, limits and destinations. The schedule has a tested ceiling of twelve targets per tick (`MAX_TARGETS_PER_TICK=12`; the cadence test pins the busiest tick at 11, one free slot). Capacity is 288 × 12 = 3,456 target starts a day against about 2,897 used. When a wave would exceed it, `dueTargets` yields the checkpointed `reconcile-ledgers` target; it does not generally truncate arbitrary jobs. Cadence tests examine every tick of a week, and calendar-boundary scenarios remain relevant when changing windows. A wave is not a worker concurrency queue or proof of capacity.
 

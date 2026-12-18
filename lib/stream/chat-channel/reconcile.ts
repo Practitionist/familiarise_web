@@ -180,6 +180,15 @@ function newContext(pastDeadline: () => boolean): RunContext {
   };
 }
 
+/** A 429 or an open breaker ends the run; anything else fails only its row. */
+function stopOrRethrow(error: unknown): never {
+  if (isRateLimitError(error)) throw new StopRun("rate_limited");
+  if (error instanceof StreamUnavailableError) {
+    throw new StopRun("stream_unavailable");
+  }
+  throw error;
+}
+
 /** One Stream call under the breaker; a failure is reported once, through the run's reporter. */
 async function stream<T>(
   ctx: Pick<RunContext, "failures">,
@@ -188,11 +197,7 @@ async function stream<T>(
   try {
     return await withStreamCircuitBreaker(op, undefined, ctx.failures);
   } catch (error) {
-    if (isRateLimitError(error)) throw new StopRun("rate_limited");
-    if (error instanceof StreamUnavailableError) {
-      throw new StopRun("stream_unavailable");
-    }
-    throw error;
+    return stopOrRethrow(error);
   }
 }
 
@@ -285,11 +290,15 @@ async function supportHeldChannels(
   return new Set(grants.map((g) => g.channelId));
 }
 
-async function syncableMembers(ids: string[]): Promise<Set<string>> {
+async function syncableMembers(
+  ids: string[],
+  ctx: Pick<RunContext, "failures">,
+): Promise<Set<string>> {
   if (ids.length === 0) return new Set();
   const upserted = await upsertUsersToStream(ids, {
     serverTrusted: STREAM_SERVER_TRUSTED,
-  });
+    failures: ctx.failures,
+  }).catch(stopOrRethrow);
   const dropped = new Set(upserted?.droppedIds ?? []);
   return new Set(ids.filter((id) => !dropped.has(id)));
 }
@@ -319,7 +328,7 @@ async function createStreamChannel(
 ): Promise<Channel | null> {
   const wanted = [...state.required.keys()];
   if (opener && !state.required.has(opener)) wanted.push(opener);
-  const synced = await syncableMembers(wanted);
+  const synced = await syncableMembers(wanted, ctx);
   if (synced.size < minimumMembers(row.kind)) return null;
   const creator =
     state.createdById && synced.has(state.createdById)
@@ -393,7 +402,7 @@ async function applyMembers(
   state: DesiredChatChannelState,
   ctx: RunContext,
 ): Promise<void> {
-  const synced = await syncableMembers(plan.add);
+  const synced = await syncableMembers(plan.add, ctx);
   const add = plan.add.filter((id) => synced.has(id));
   await forEachChunk(add, async (batch) => {
     await stream(ctx, () => channel.addMembers(batch));

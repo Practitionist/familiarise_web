@@ -204,6 +204,27 @@ describe("reconcileChatChannels", () => {
     expect(mockUpdateMany).not.toHaveBeenCalled();
   });
 
+  it("ends the run when the user sync is refused with a 429, reporting through the run", async () => {
+    world([record("dm1"), record("dm2")], { dm1: desired(), dm2: desired() }, [
+      fakeChannel("messaging:dm1", {}, {}),
+      fakeChannel("messaging:dm2", {}, {}),
+    ]);
+    fakes.upsert.mockRejectedValue(
+      Object.assign(new Error("slow down"), { status: 429 }),
+    );
+
+    const result = await reconcileChatChannels();
+
+    expect(result.stopped).toBe("rate_limited");
+    expect(fakes.upsert).toHaveBeenCalledTimes(1);
+    expect(fakes.upsert).toHaveBeenCalledWith(
+      [A, B],
+      expect.objectContaining({ failures: fakes.breakerReporters[0] }),
+    );
+    expect(result.rowsFailed).toBe(0);
+    expect(mockUpdateMany).not.toHaveBeenCalled();
+  });
+
   it("attempts nothing at Stream when Stream is not configured", async () => {
     mockConfigured.mockReturnValue(false);
     world([record("dm1")], { dm1: desired() }, []);
@@ -335,6 +356,20 @@ describe("deletion past 180 days", () => {
     mockQueryChannels
       .mockResolvedValueOnce([batch])
       .mockResolvedValueOnce([fresh]);
+
+    await reconcileChatChannels();
+
+    expect(mockDeleteChannels).not.toHaveBeenCalled();
+  });
+
+  it("deletes nothing when a booking made after the batch read makes the pair eligible again", async () => {
+    const old = fakeChannel("messaging:dm1", {
+      last_message_at: new Date(NOW - 200 * DAY).toISOString(),
+    });
+    world([record("dm1")], { dm1: desired() }, [old]);
+    mockDesired.mockImplementationOnce(
+      async () => new Map([["dm1", pastPurge()]]),
+    );
 
     await reconcileChatChannels();
 
