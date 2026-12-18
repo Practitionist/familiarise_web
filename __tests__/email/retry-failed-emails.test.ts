@@ -683,6 +683,8 @@ describe("runEmailRetryTick — attempt-time recipient recheck", () => {
   const account = (overrides: Record<string, unknown> = {}) => ({
     email: "user@example.com",
     erasedAt: null,
+    role: "ADMIN" as const,
+    banned: false,
     notificationPreferences: null,
     ...overrides,
   });

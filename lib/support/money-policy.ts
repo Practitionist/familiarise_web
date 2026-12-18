@@ -3,12 +3,12 @@
  *
  * STAFF execute bounded refunds: at most ₹5,000 refunded per payment, counted
  * across every live refund and approved support remedy on it, and at most ₹30,000 per staff
- * member over a rolling 24 hours, summed from their own ops-log rows. ADMIN
+ * member over a rolling 24 hours, summed from their own ops-log rows, each counting
+ * what it moved or the reservation it wrote before money could move. ADMIN
  * executes above those limits, including a remedy they recommended themselves.
  */
 
 import type { Prisma, PlatformRole } from "@prisma/client";
-import { z } from "zod";
 
 import type { Tx } from "@/lib/prisma";
 import { acquireLock, releaseLock } from "@/lib/redis";
@@ -27,12 +27,24 @@ const STAFF_REFUND_LOCK_TTL_MS = 120_000;
 /** An approval this recent may still be sending its refund outside any transaction. */
 export const SUPPORT_REFUND_SEND_GRACE_MS = 15 * 60 * 1000;
 
-const MovedPaise = z.object({ movedPaise: z.number().int().nonnegative() });
+/** A whole, positive paise field of an audit row's `after`, else 0. */
+function paiseField(after: Prisma.JsonValue | null, key: string): number {
+  if (!after || typeof after !== "object" || Array.isArray(after)) return 0;
+  const value = after[key];
+  return typeof value === "number" && Number.isInteger(value) && value > 0
+    ? value
+    : 0;
+}
 
-/** What a bounded refund's audit row says it moved (`after.movedPaise`). */
-function movedPaiseOf(after: Prisma.JsonValue | null): number {
-  const parsed = MovedPaise.safeParse(after);
-  return parsed.success ? parsed.data.movedPaise : 0;
+/**
+ * What a bounded refund's audit row holds against the limit: what it moved, or
+ * the reservation written before money could move, until a known outcome clears it.
+ */
+function countedPaiseOf(after: Prisma.JsonValue | null): number {
+  return Math.max(
+    paiseField(after, "movedPaise"),
+    paiseField(after, "reservedPaise"),
+  );
 }
 
 /** Paise this actor moved through bounded refund doors in the trailing 24 hours. */
@@ -51,7 +63,7 @@ export async function rollingRefundPaise(
     },
     select: { after: true },
   });
-  return rows.reduce((sum, row) => sum + movedPaiseOf(row.after), 0);
+  return rows.reduce((sum, row) => sum + countedPaiseOf(row.after), 0);
 }
 
 /**
