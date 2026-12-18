@@ -1,0 +1,27 @@
+import { z } from "zod";
+
+import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
+import type { TypedConfirmWord } from "@/lib/ui/typed-confirm";
+
+/** The body field that carries the word a dialog asked the operator to type. */
+export const typedConfirmShape = { confirm: z.string().max(40).optional() };
+
+/** A door whose word is always asked: the body must carry exactly that word (400 `INVALID_BODY` otherwise). */
+export const requiredConfirmShape = (word: TypedConfirmWord) => ({
+  confirm: z.literal(word, { error: `Type ${word} to confirm.` }),
+});
+
+/** Refuses with 400 `CONFIRM_WORD_REQUIRED` when the word is required and the body does not carry it. */
+export function assertTypedConfirm(
+  confirm: string | undefined,
+  word: TypedConfirmWord,
+  required: boolean,
+): void {
+  if (required && confirm !== word) {
+    throw new OpsRefusal(
+      "CONFIRM_WORD_REQUIRED",
+      `Type ${word} to confirm.`,
+      400,
+    );
+  }
+}

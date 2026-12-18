@@ -6,10 +6,12 @@
  * #1771 K-6 — the class-series doors, one pin per group: a staff door writes
  * its audit row, staff are refused the money doors (series cancel, skip a
  * make-up) before anything runs, and a
- * make-up past day 14 cannot be granted without a reason.
+ * make-up past day 14 cannot be granted without a reason. An admin's series
+ * cancel needs the typed CANCEL.
  */
 
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
+let mockRole: "STAFF" | "ADMIN" = "STAFF";
 jest.mock("../../lib/auth-helpers", () => {
   const { NextResponse } = jest.requireActual("next/server");
   const { hasBackofficePermission } = jest.requireActual(
@@ -17,8 +19,8 @@ jest.mock("../../lib/auth-helpers", () => {
   );
   return {
     requireBackofficeSurface: async (surface: string) =>
-      hasBackofficePermission("STAFF", surface)
-        ? { session: { user: { id: "staff_1", role: "STAFF" } } }
+      hasBackofficePermission(mockRole, surface)
+        ? { session: { user: { id: "op_1", role: mockRole } } }
         : { error: NextResponse.json({}, { status: 403 }) },
   };
 });
@@ -61,7 +63,10 @@ const call = (door: typeof note, body: unknown): ReturnType<typeof note> =>
     { params: Promise.resolve({ classId: "cls_1" } as never) },
   );
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockRole = "STAFF";
+});
 
 it("a staff door writes one audit row", async () => {
   const res = await call(note, { reason: "host asked for a call back" });
@@ -81,6 +86,14 @@ it("refuses staff on the admin money doors before anything runs", async () => {
     reason: "learner cannot make it",
   });
   expect(skip.status).toBe(403);
+  expect(cancelAppointment).not.toHaveBeenCalled();
+  expect(create).not.toHaveBeenCalled();
+});
+
+it("refuses an admin's series cancel without the typed CANCEL before anything runs", async () => {
+  mockRole = "ADMIN";
+  const res = await call(cancelSeries, { reason: "host left the platform" });
+  expect(res.status).toBe(400);
   expect(cancelAppointment).not.toHaveBeenCalled();
   expect(create).not.toHaveBeenCalled();
 });
