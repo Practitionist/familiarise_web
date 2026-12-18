@@ -149,11 +149,12 @@ export async function groupReview(
   expertId: string,
   event: { appointmentId: string; unit: string },
   learnerProfileId: string,
+  rating = 5,
 ): Promise<string> {
   const id = randomUUID();
   await relaxedInsert(tx, "ExpertReview", {
     id,
-    rating: 5,
+    rating,
     expertProfileId: expertId,
     learnerProfileId,
     appointmentId: event.appointmentId,
@@ -161,4 +162,46 @@ export async function groupReview(
     ratingUnitId: event.unit,
   });
   return id;
+}
+
+/** A webinar or class plan hosted by `hostId` with `runs` runs, each with its booking. */
+export async function planRuns(
+  tx: Tx,
+  hostId: string,
+  kind: "webinar" | "class",
+  runs: number,
+) {
+  const planId = randomUUID();
+  const planTable = kind === "webinar" ? "WebinarPlan" : "ClassPlan";
+  await relaxedInsert(tx, planTable, { id: planId, expertProfileId: hostId });
+  const events: { planId: string; appointmentId: string; unit: string }[] = [];
+  for (let i = 0; i < runs; i++) {
+    const runId = randomUUID();
+    const appointmentId = randomUUID();
+    await relaxedInsert(
+      tx,
+      kind === "webinar" ? "Webinar" : "Class",
+      kind === "webinar"
+        ? { id: runId, webinarPlanId: planId }
+        : { id: runId, classPlanId: planId },
+    );
+    await relaxedInsert(tx, "Appointment", {
+      id: appointmentId,
+      [kind === "webinar" ? "webinarId" : "classId"]: runId,
+    });
+    events.push({ planId, appointmentId, unit: `${kind}:${runId}` });
+  }
+  return events;
+}
+
+/** A learner's paid seat on `event` and their review of `expertId` at `rating`. */
+export async function paidGroupReview(
+  tx: Tx,
+  expertId: string,
+  event: { appointmentId: string; unit: string },
+  who: { userId: string; id: string },
+  rating: number,
+): Promise<string> {
+  await pay(tx, who.userId, event.appointmentId, { amountPaise: 100_000 });
+  return groupReview(tx, expertId, event, who.id, rating);
 }
