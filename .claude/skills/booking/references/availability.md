@@ -12,11 +12,13 @@ disagreement between two of those four stages.
 
 ## 1. Weekly xor custom — the `scheduleType` discriminator
 
-`ConsultantProfile.scheduleType` is a non-nullable `enum ScheduleType { WEEKLY,
-CUSTOM }` with no default, so a consultant publishes in exactly one mode. Both
-relations exist side by side, so rows from the dormant mode can persist from a
-previous schedule — which is why every reader must gate on the discriminator
-rather than unioning both tables.
+`ExpertProfile.scheduleType` is a non-nullable `enum ScheduleType { WEEKLY,
+CUSTOM }` with no default, so an expert publishes in exactly one mode. Both
+relations exist side by side. The Availability save
+(`PUT /api/user/consultants/[id]`) and the onboarding sync replace both tables,
+so rows of the dormant mode do not persist through either. Every reader still
+gates on the discriminator rather than unioning both tables, so a stray row of
+the dormant mode is never offered.
 
 `AvailabilityWindowWeekly` rows mean "this local wall-clock window, every week,
 in this IANA zone", and every reader projects them from their five local columns
@@ -40,6 +42,43 @@ row is a hard delete (the Availability page's save and the onboarding sync
 replace both tables, and deleting the profile empties them), so a reader never
 has to filter a tombstone and history lives in `Appointment` and
 `AppointmentOccurrence`, not in availability rows.
+
+**When a custom row ends.** A weekly row never expires; a custom row ends at its
+`endsAt`. "Ended" is the instant comparison `endsAt <= now`, so it needs no time
+zone, and it has one definition in `lib/scheduling/past-windows.ts`:
+`hasCustomWindowEnded` for a row in hand and `liveCustomWindowWhere` as the
+Prisma filter. Nothing deletes an ended row. It stays stored until the expert's
+next Availability save, which rewrites the table from the submitted set and
+drops it (`dropUnchangedPastWindows`). Until then no reader offers or counts it:
+
+- the grid, the allocator and checkout bound their reads by time;
+- the profile reads (`GET /api/user/consultants/[id]` and `getConsultantDetail`)
+  leave it out of what they return, so the Availability editor never shows it;
+- the completion score (`lib/profiles/profile-completion.ts`) and the Home
+  checklist (`firstRunProfileSelect` in `lib/data/consultant-first-run.ts`)
+  count only custom rows that have not ended, so a CUSTOM expert whose every
+  date has ended reads as having no availability. The two differ on the mode:
+  the checklist counts the rows of the active mode only, while the completion
+  score adds weekly rows and live custom rows without reading `scheduleType`,
+  so a dormant weekly row still earns the score's availability credit.
+
+The availability digest is the exception, on purpose: it hashes every stored
+row, ended ones included, so the owner read and the save compare the same rows
+and a row that ends in between cannot make the save look stale. The owner GET
+therefore reads every row, computes the digest, and only then drops the ended
+rows from its body. Do not filter that read or the digest by the clock.
+
+**Row ids.** No booking references an availability row. A learner's pick carries
+the id of the row it was cut from as a request parameter
+(`availabilityWindowWeeklyId` or `availabilityWindowCustomId`) to checkout and
+to the request door, and the Availability save gives every row a new id. The
+request door also writes the submitted id into the request's `requestNotes`
+text; that text is not a foreign key, is never looked up, and can name a row a
+later save replaced. Both
+doors therefore judge the picked time against the union of published rows
+(section 3) and treat an id that no longer exists as normal: checkout reads a
+named row only to check whose it is and carries on without it, and the request
+door does not look it up.
 
 ## 2. Rows coalesce on save
 
@@ -73,7 +112,9 @@ exact adjacency, only within one zone and one local day, and never when either
 row crosses local midnight; a row without local columns is left alone.
 
 Custom rows merge on adjacency **or overlap** (`mergeAdjacentCustomRows`),
-keeping the later `endsAt`.
+keeping the later `endsAt`. Every save recreates the rows, so every id changes on
+each save; no booking references a row (section 1), so nothing may require a
+named id to still exist.
 
 Both folds stop at `MAX_DURATION_MINUTES` (`utils/scheduling-engine/interval-validation.ts`, twelve
 hours). A merge that would cross that bound starts a new row instead, because

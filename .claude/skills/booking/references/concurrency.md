@@ -318,6 +318,13 @@ routes (`lib/scheduling/allocate-route.ts`) resolves the caller with
 ADMIN or STAFF (`staff`), the plan's own consultant (`consultant`) or an operator of
 the plan's host organisation (`host-org`) pass; the consultee, who is a
 participant, gets 403 `ALLOCATE_FORBIDDEN` and answers a time through reschedule.
+On an organisation's webinar or class plan the named expert is `consultant`
+only while an ACTIVE member with the EXPERT persona (`orgPlanEditRefusal`, the
+test `authorizeEventAccess` applies); otherwise they resolve as `host-org` if
+they are an operator of that organisation, and `null` if not. The webinar
+re-time, the class series move and the per-session class cancel and make-up
+read the same answer. A 1:1 or mentorship plan's expert is judged by the plan
+alone.
 The check lives in the route, never in `allocate`, because reschedule
 accept and auto-confirm call the service legitimately. A `host-org` operator
 allocates only inside the expert's published availability: the route ANDs

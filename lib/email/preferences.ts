@@ -151,7 +151,7 @@ export async function loadEmailRecipients(
         allowed: isEmailAllowedForUser(user, effective),
         unsubscribeUrl:
           effective !== null && signing
-            ? buildEmailUnsubscribeUrl(user.id)
+            ? buildEmailUnsubscribeUrl(user.id, effective)
             : null,
       },
     ];

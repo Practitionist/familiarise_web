@@ -5,9 +5,7 @@ import prisma, { type Tx } from "@/lib/prisma";
 import { liveOccurrenceWhere } from "@/lib/appointments/occurrences";
 import { notifyAppointmentCancelled } from "@/lib/novu/service";
 import { notificationScope } from "@/lib/novu/workflows";
-import { notificationHref } from "@/lib/novu/resolve-href";
-import { goHref } from "@/lib/dashboard/go";
-import { getAppUrl } from "@/lib/url";
+import { buyerBookingsHref } from "@/lib/novu/resolve-href";
 import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
 import type { StagedNotificationBundle } from "@/lib/novu/stage-then-attempt";
 import {
@@ -143,13 +141,6 @@ export interface PreparedDeclineNotice {
   emails: PreparedSpecEmails | null;
 }
 
-/** The buyer's own bookings: `auto` would open a buyer who is also an expert on their hosted side. */
-function buyerBookingsHref(organizationId: string | null): string {
-  return organizationId
-    ? notificationHref(organizationId, "appointments")
-    : `${getAppUrl()}${goHref("client", "appointments")}`;
-}
-
 function emailArgs(
   request: DeclinedRequest,
   actor: Decliner,
@@ -159,6 +150,7 @@ function emailArgs(
   return {
     declinedRequestId: request.requestId,
     userIds: buyer,
+    attendeeUserIds: buyer,
     startsAt: request.startsAt,
     cancelledBy: actor === "EXPERT" ? request.consultantName : "Familiarise",
     ...(moneyText ? { refundText: moneyText, refundUserIds: buyer } : {}),

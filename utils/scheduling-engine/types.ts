@@ -8,7 +8,7 @@
 import type { AppointmentStatus } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
 import type { ApprovalLock } from "@/utils/appointmentlock";
-import type { StagedTrigger } from "@/lib/novu/outbox";
+import type { StagedNotificationBundle } from "@/lib/novu/stage-then-attempt";
 import type { PendingOverageNotification } from "@/lib/payments/billing/overage-settlement";
 import type { AppointmentWithSlots } from "@/lib/booking/allocation/types";
 import type { NullableWeeklyRowLocalColumns } from "@/utils/schedule/weekly-projection";
@@ -262,11 +262,11 @@ export interface AllocationResult {
    */
   outcome?: "approved" | "awaiting_payment";
   /**
-   * #1697 item 5 — outbox rows staged inside the write transaction.
+   * Bell and email outbox rows staged inside the write transaction.
    * `allocate` (lib/booking/allocation) strips this and attempts them post-commit;
    * it never reaches a route response.
    */
-  stagedNotices?: StagedTrigger[];
+  stagedNotices?: StagedNotificationBundle;
   /** A subscription allocation's member-due overage notice; `allocate` sends it after commit. */
   overageNotice?: PendingOverageNotification | null;
   appointments?: AppointmentWithSlots[]; // Appointment records created

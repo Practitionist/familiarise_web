@@ -82,6 +82,7 @@ export async function stageTrialCompletedNotices(
       ? stageTrialLifecycleEmail(prisma, {
           trialId: args.trialId,
           userIds: [learner],
+          attendeeUserIds: [learner],
           kind: "TRIAL_COMPLETED",
           planTitle: args.planTitle,
           consultantName: args.consultantName,

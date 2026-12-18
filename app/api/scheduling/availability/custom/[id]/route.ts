@@ -13,11 +13,11 @@ export async function GET(
     if (malformed) return malformed;
     const customSlot = await prisma.availabilityWindowCustom.findUnique({
       where: { id: id },
+      // A public read: the owner's user id stays out of it.
       include: {
         expertProfile: {
           select: {
             id: true,
-            userId: true,
             scheduleType: true,
           },
         },

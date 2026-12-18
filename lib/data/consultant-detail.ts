@@ -13,6 +13,7 @@ import {
 } from "@/lib/data/review-public";
 import { publicCertificationSelect } from "@/lib/data/consultant-public";
 import { isId } from "@/schemas/common/id";
+import { liveCustomWindowWhere } from "@/lib/scheduling/past-windows";
 
 /**
  * Server-side data access for the expert detail page.
@@ -21,6 +22,7 @@ import { isId } from "@/schemas/common/id";
 
 export const getConsultantDetail = cache(async (consultantId: string) => {
   if (!isId(consultantId)) return null;
+  const now = new Date();
   // Public expert detail page — explicit allowlist `select` instead of bare
   // `include` so we never leak India statutory PII (udyamNumber, MSME status,
   // etc.) onto a public route. Add new fields here only if the public profile
@@ -104,7 +106,7 @@ export const getConsultantDetail = cache(async (consultantId: string) => {
       subDomains: true,
       tags: true,
       availabilityWindowsWeekly: true,
-      availabilityWindowsCustom: true,
+      availabilityWindowsCustom: { where: liveCustomWindowWhere(now) },
       // #1527 Q4 — this feeds ExpertPricing, the main buy surface: only plans
       // a buyer can purchase (not DRAFT, archived or ORG_ONLY). The page has
       // no owner preview; authors see drafts in their planner.
@@ -132,7 +134,7 @@ export const getConsultantDetail = cache(async (consultantId: string) => {
             where: {
               status: "SCHEDULED",
               deletedAt: null,
-              schedulingPeriodStartsAt: { gt: new Date() },
+              schedulingPeriodStartsAt: { gt: now },
             },
             orderBy: { schedulingPeriodStartsAt: "asc" },
             take: 1,
