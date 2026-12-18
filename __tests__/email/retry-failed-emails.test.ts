@@ -1057,11 +1057,13 @@ describe("runEmailRetryTick — conditional settles", () => {
 });
 
 describe("runEmailRetryTick — quota and rate-limit refusals", () => {
-  const refusal = (name: string) => async () => ({
-    data: null,
-    error: { name, statusCode: 429, message: `${name} reached` },
-    headers: null,
-  });
+  type ErrorName = NonNullable<CreateEmailResponse["error"]>["name"];
+  const refusal =
+    (name: ErrorName) => async (): Promise<CreateEmailResponse> => ({
+      data: null,
+      error: { name, statusCode: 429, message: `${name} reached` },
+      headers: null,
+    });
   // Twenty due rows: an organisation-funded booking's confirmation first, a
   // co-presenter notice and a credential row among the rest.
   const dueRows = () => [
@@ -1082,7 +1084,7 @@ describe("runEmailRetryTick — quota and rate-limit refusals", () => {
     mockPostOpsChat.mockClear();
   });
 
-  it.each([
+  it.each<[ErrorName, string, string]>([
     ["daily_quota_exceeded", "daily", "2026-06-17T00:00:00.000Z"],
     ["monthly_quota_exceeded", "monthly", "2026-06-16T13:00:00.000Z"],
   ])(
@@ -1122,7 +1124,13 @@ describe("runEmailRetryTick — quota and rate-limit refusals", () => {
         lastError: `quota:${name}: held until the sending quota resets`,
       });
       expect(stub.updates).toHaveLength(2);
-      expect(result).toMatchObject({ held: 2, retried: 0, deadLettered: 0 });
+      expect(result).toMatchObject({
+        held: 2,
+        retried: 0,
+        deadLettered: 0,
+        stoppedBy:
+          name === "daily_quota_exceeded" ? "quota_daily" : "quota_monthly",
+      });
       expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
       expect(mockCaptureMessage.mock.calls[0][1]).toMatchObject({
         fingerprint: ["email-quota", period],
@@ -1148,7 +1156,12 @@ describe("runEmailRetryTick — quota and rate-limit refusals", () => {
         },
       },
     ]);
-    expect(result).toMatchObject({ retried: 0, deadLettered: 0, held: 0 });
+    expect(result).toMatchObject({
+      retried: 0,
+      deadLettered: 0,
+      held: 0,
+      stoppedBy: "rate_limited",
+    });
     expect(mockCaptureMessage).not.toHaveBeenCalled();
   });
 

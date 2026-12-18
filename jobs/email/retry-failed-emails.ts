@@ -160,6 +160,8 @@ export interface EmailRetryRunResult {
   refused: number;
   /** Rows a quota refusal deferred to the reset, the refused row included; no attempt spent. */
   held: number;
+  /** Set when a quota or rate refusal ended the run's sending; a later step sends nothing either. */
+  stoppedBy: QuotaClass | "rate_limited" | null;
   batchesScanned: number;
   batchesSent: number;
   batchesRetried: number;
@@ -461,6 +463,7 @@ export async function runEmailRetryTick(params: {
       deadLettered: 0,
       refused: 0,
       held: 0,
+      stoppedBy: null,
       batchesScanned: 0,
       batchesSent: 0,
       batchesRetried: 0,
@@ -594,7 +597,10 @@ export async function runEmailRetryTick(params: {
         continue;
       }
       stop = await settleFailedRow(ctx, row, sent, anchorSet);
-      if (stop) break;
+      if (stop) {
+        result.stoppedBy = stop.kind;
+        break;
+      }
     }
 
     // A quota or rate refusal answers every later call the same way, batches included.
@@ -881,7 +887,10 @@ async function drainBatches(ctx: {
       result.batchesRetried += 1;
     }
     // A quota or rate refusal answers the next batch the same way.
-    if (isQuotaClass(kind) || kind === "rate_limited") break;
+    if (isQuotaClass(kind) || kind === "rate_limited") {
+      result.stoppedBy = kind;
+      break;
+    }
   }
 }
 
