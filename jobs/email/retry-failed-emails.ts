@@ -69,7 +69,6 @@ import { batchMessagesSchema } from "@/lib/email/batch-payload";
 import {
   carriesCredential,
   classifyResendError,
-  CREDENTIAL_EMAIL_TYPES,
   isDefiniteRefusal,
   isQuotaClass,
   QUOTA_HOLD_PREFIX,
@@ -85,6 +84,11 @@ import {
   type EmailPolicyReader,
 } from "@/lib/email/delivery-policy";
 import { idempotencyKeyFor } from "@/lib/email/idempotency";
+import {
+  deferDueMail,
+  quotaHoldNotice,
+  retryDueWhere,
+} from "@/lib/email/quota-hold";
 import {
   findSuppressed,
   normaliseEmail,
@@ -125,21 +129,6 @@ const sleep = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export { BACKOFF_MS } from "@/lib/retry/backoff";
-
-/** Rows and batches due a send at `now`; shared by the relay and the ticker's idle probe. */
-function retryDueWhere(
-  now: Date,
-): Prisma.EmailOutboxWhereInput & Prisma.EmailBatchOutboxWhereInput {
-  return {
-    OR: [
-      {
-        status: "PENDING",
-        OR: [{ nextRetryAt: null }, { nextRetryAt: { lte: now } }],
-      },
-      { status: "RETRY", nextRetryAt: { lte: now } },
-    ],
-  };
-}
 
 /** The reads the idle probe makes; the Prisma client satisfies it. */
 export interface RetryWorkReader extends CampaignWorkReader {
@@ -374,19 +363,7 @@ async function holdForQuota(
   ) {
     held += 1;
   }
-  // Credential rows stay due: the relay dead-letters them without a send.
-  const deferred = await ctx.prisma.emailOutbox.updateMany({
-    where: {
-      status: UNSETTLED,
-      emailType: { notIn: [...CREDENTIAL_EMAIL_TYPES] },
-      AND: [retryDueWhere(refusedAt)],
-    },
-    data: {
-      nextRetryAt: until,
-      lastError: `${QUOTA_HOLD_PREFIX}${failure.name}: held until the sending quota resets`,
-    },
-  });
-  held += deferred.count;
+  held += await deferDueMail(ctx.prisma, failure.kind, refusedAt);
   ctx.result.held += held;
   ctx.alerts.set(`quota:${period}`, {
     message: `Resend ${period} sending quota reached; email held until ${until.toISOString()}: ${failure.text}`,
@@ -691,9 +668,7 @@ export async function runEmailRetryTick(params: {
       );
     }
     if (stop?.until) {
-      await postOpsChat(
-        `:hourglass: [email-outbox] Resend sending quota reached; ${stop.held} email(s) held until ${stop.until.toISOString()}`,
-      );
+      await postOpsChat(quotaHoldNotice(stop.held, stop.until));
     }
 
     if (typeof prisma.emailOutbox.count === "function") {
