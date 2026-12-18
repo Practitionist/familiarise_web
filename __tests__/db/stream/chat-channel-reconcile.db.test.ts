@@ -12,7 +12,11 @@ import {
   desiredChatChannelStates,
   type ChatChannelRecord,
 } from "../../../lib/stream/chat-channel/desired-state";
-import { foldChatDirtyMarks } from "../../../lib/stream/chat-channel/marks";
+import {
+  directSeed,
+  eventSeed,
+  foldChatDirtyMarks,
+} from "../../../lib/stream/chat-channel/marks";
 import { markChatDirty } from "../../../lib/stream/chat-channel/dirty-mark";
 import { openChatChannel } from "../../../lib/stream/chat-channel/reconcile";
 import { getDmChannelId } from "../../../lib/stream-utils";
@@ -122,6 +126,7 @@ async function seat(
   webinar: Awaited<ReturnType<typeof seedWebinar>>,
   status: ParticipantStatus,
   payment?: { status: PaymentStatus; refundOwed?: boolean },
+  sponsorOrganizationId: string | null = null,
 ) {
   const buyer = await seedSeatBuyer();
   const paid = payment
@@ -148,6 +153,7 @@ async function seat(
       role: "LEARNER",
       status,
       paymentId: paid?.id ?? null,
+      organizationId: sponsorOrganizationId,
     },
   });
   return buyer.userId;
@@ -332,6 +338,95 @@ describe("organisation and collaborator rules", () => {
     );
     expect(state.required.has(coHost.userId)).toBe(false);
     expect(state.permitted.has(coHost.userId)).toBe(true);
+  });
+});
+
+describe("a seat an organisation paid for", () => {
+  async function sponsoredSeat(hostOrganizationId: string | null) {
+    const webinar = await seedWebinar({ capacity: 20 });
+    const sponsor = await seedOrg();
+    if (hostOrganizationId) {
+      await prisma.webinarPlan.update({
+        where: { id: webinar.planId },
+        data: { organizationId: hostOrganizationId },
+      });
+    }
+    const buyer = await seat(
+      webinar,
+      "CONFIRMED",
+      { status: "SUCCEEDED" },
+      sponsor.id,
+    );
+    const learner = await prisma.learnerProfile.findUniqueOrThrow({
+      where: { userId: buyer },
+      select: { id: true },
+    });
+    const membership = await prisma.orgMembership.create({
+      data: {
+        organizationId: sponsor.id,
+        userId: buyer,
+        role: "MEMBER",
+        persona: "LEARNER",
+        learnerProfileId: learner.id,
+        status: "ACTIVE",
+      },
+      select: { id: true },
+    });
+    const leave = () =>
+      prisma.orgMembership.update({
+        where: { id: membership.id },
+        data: { status: "REMOVED" },
+      });
+    return { webinar, sponsor, buyer, leave };
+  }
+
+  it("on another organisation's webinar, counts in its chat and host DM only while the buyer stays in the sponsor", async () => {
+    const hostOrg = await seedOrg();
+    const { webinar, sponsor, buyer, leave } = await sponsoredSeat(hostOrg.id);
+    const event = eventSeed("webinar", webinar.webinarId, hostOrg.id);
+    const dm = directSeed(webinar.host.userId, buyer, hostOrg.id);
+    await prisma.chatChannel.createMany({
+      data: [event, dm].map((seed) => ({ ...seed, id: newId() })),
+    });
+    const rows = await prisma.chatChannel.findMany({
+      where: {
+        streamChannelId: { in: [event.streamChannelId, dm.streamChannelId] },
+      },
+    });
+    const eventRow = rows.find((r) => r.kind === "EVENT")!;
+    const dmRow = rows.find((r) => r.kind === "DIRECT")!;
+
+    expect((await stateOf(eventRow)).required.has(buyer)).toBe(true);
+    expect((await stateOf(dmRow)).required.has(buyer)).toBe(true);
+
+    await leave();
+    expect((await stateOf(eventRow)).required.has(buyer)).toBe(false);
+    expect((await stateOf(dmRow)).required.has(buyer)).toBe(false);
+
+    // The departure's mark reaches both chats, whose scope is the host's organisation.
+    await prisma.$transaction((tx) =>
+      markChatDirty(tx, [
+        { scope: "ORGANIZATION", scopeId: sponsor.id, userId: buyer },
+      ]),
+    );
+    const fold = await foldChatDirtyMarks({
+      only: { scope: "ORGANIZATION", scopeId: sponsor.id },
+    });
+    expect(fold.dirtied).toEqual(
+      expect.arrayContaining([event.streamChannelId, dm.streamChannelId]),
+    );
+  });
+
+  it("on a personal webinar, gives the host DM the sponsor's scope, not the personal one", async () => {
+    const { webinar, sponsor, buyer, leave } = await sponsoredSeat(null);
+    const scoped = pairRow(webinar.host.userId, buyer, sponsor.id);
+    const personal = pairRow(webinar.host.userId, buyer);
+
+    expect((await stateOf(scoped)).required.has(buyer)).toBe(true);
+    expect((await stateOf(personal)).required.has(buyer)).toBe(false);
+
+    await leave();
+    expect((await stateOf(scoped)).required.has(buyer)).toBe(false);
   });
 });
 

@@ -28,6 +28,13 @@ export const fakes = {
   },
   staff: jest.fn(async () => [] as { id: string }[]),
   channels: new Map<string, FakeChannel>(),
+  /** The row the lock reads: `SELECT revision, purgedAt … FOR UPDATE`. */
+  lock: jest.fn(async (..._a: unknown[]) => [
+    { revision: 3, purgedAt: null as Date | null },
+  ]),
+  breakerReporters: [] as unknown[],
+  /** Events the open route looks up, by id; an id not here is a live, scheduled event. */
+  events: new Map<string, { status: string; deletedAt: Date | null }>(),
 };
 
 export type FakeChannel = ReturnType<typeof fakeChannel>;
@@ -38,10 +45,14 @@ export function fakeChannel(
   members: Record<string, string> = {},
 ) {
   const [, id] = cid.split(":");
+  const channelData: Record<string, unknown> = {
+    member_count: Object.keys(members).length,
+    ...data,
+  };
   return {
     cid,
     id,
-    data: { member_count: Object.keys(members).length, ...data },
+    data: channelData,
     state: {
       members: Object.fromEntries(
         Object.entries(members).map(([u, role]) => [u, { channel_role: role }]),
@@ -51,7 +62,14 @@ export function fakeChannel(
     addMembers: jest.fn(async () => ({})),
     removeMembers: jest.fn(async () => ({})),
     assignRoles: jest.fn(async () => ({})),
-    updatePartial: jest.fn(async () => ({})),
+    // Applies the write, so a later read sees it as Stream would.
+    updatePartial: jest.fn(
+      async (update: { set?: Record<string, unknown>; unset?: string[] }) => {
+        Object.assign(channelData, update.set ?? {});
+        for (const key of update.unset ?? []) delete channelData[key];
+        return {};
+      },
+    ),
     queryMembers: jest.fn(async () => ({ members: [] })),
     show: jest.fn(async () => ({})),
   };
@@ -123,27 +141,49 @@ export function world(
 
 export function resetFakes() {
   jest.clearAllMocks();
+  fakes.breakerReporters.length = 0;
+  fakes.queryChannels.mockReset();
+  fakes.events.clear();
+  fakes.lock.mockImplementation(async () => [{ revision: 3, purgedAt: null }]);
   fakes.configured.mockReturnValue(true);
   fakes.fold.mockResolvedValue({ marksFolded: 0, rowsCreated: 0, dirtied: [] });
   fakes.rows.updateMany.mockResolvedValue({ count: 1 });
 }
 
+interface EventQuery {
+  where: {
+    id: string;
+    status?: { in?: string[]; not?: string };
+    deletedAt?: null;
+  };
+}
+
+/** Applies the open route's status and soft-delete filters to the fake events. */
+async function findEvent({ where }: EventQuery) {
+  const event = fakes.events.get(where.id) ?? {
+    status: "SCHEDULED",
+    deletedAt: null,
+  };
+  if (where.status?.in && !where.status.in.includes(event.status)) return null;
+  if (where.status?.not && where.status.not === event.status) return null;
+  if (where.deletedAt === null && event.deletedAt !== null) return null;
+  return { id: where.id };
+}
+
+const tx = {
+  chatChannel: fakes.rows,
+  $queryRaw: (...a: unknown[]) => fakes.lock(...a),
+};
+
 export const prismaModule = {
   __esModule: true,
   default: {
+    $transaction: async (fn: (t: typeof tx) => unknown) => fn(tx),
     chatChannel: fakes.rows,
     user: { findMany: () => fakes.staff() },
     supportCaseChatAccess: { findMany: async () => [] },
-    webinar: {
-      findFirst: async ({ where }: { where: { id: string } }) => ({
-        id: where.id,
-      }),
-    },
-    class: {
-      findFirst: async ({ where }: { where: { id: string } }) => ({
-        id: where.id,
-      }),
-    },
+    webinar: { findFirst: (q: EventQuery) => findEvent(q) },
+    class: { findFirst: (q: EventQuery) => findEvent(q) },
     webinarPlan: { findUnique: async () => ({ organizationId: null }) },
     classPlan: { findUnique: async () => ({ organizationId: null }) },
   },
@@ -156,7 +196,14 @@ export const streamClientModule = {
     channel: (type: string, id: string) =>
       fakes.channels.get(`${type}:${id}`) ?? fakeChannel(`${type}:${id}`, {}),
   }),
-  withStreamCircuitBreaker: <T>(fn: () => Promise<T>) => fn(),
+  withStreamCircuitBreaker: <T>(
+    fn: () => Promise<T>,
+    _fallback?: unknown,
+    failures?: unknown,
+  ) => {
+    fakes.breakerReporters.push(failures);
+    return fn();
+  },
   isStreamConfigured: () => fakes.configured(),
   isRateLimitError: (e: { status?: number }) => e?.status === 429,
   isExpectedStreamError: (e: { code?: number }) => e?.code === 16,

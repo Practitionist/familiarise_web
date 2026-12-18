@@ -14,6 +14,9 @@ jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     chatChannel: { findUnique: (...a: unknown[]) => findUnique(...a) },
+    appointmentParticipant: {
+      findFirst: async () => ({ userId: "learner-1" }),
+    },
   },
 }));
 jest.mock("../../lib/stream-client", () => ({
@@ -22,6 +25,7 @@ jest.mock("../../lib/stream-client", () => ({
 }));
 
 import { mirrorChatMessageToStreamChannel } from "@/lib/meetings/mirror-room-chat";
+import { getDmChannelId } from "@/lib/stream-utils";
 
 const mirror = () =>
   mirrorChatMessageToStreamChannel({
@@ -54,5 +58,35 @@ it("posts into an open chat and returns Stream's message id", async () => {
   await expect(mirror()).resolves.toBe("stream-msg-1");
   expect(findUnique).toHaveBeenCalledWith(
     expect.objectContaining({ where: { streamChannelId: "webinar-web-1" } }),
+  );
+});
+
+it("posts an organisation-funded booking on a personal plan into the organisation's thread", async () => {
+  findUnique.mockResolvedValue({ frozenAt: null, purgedAt: null });
+
+  await mirrorChatMessageToStreamChannel({
+    appointment: {
+      id: "appt-2",
+      appointmentType: "CONSULTATION",
+      organizationId: "org-a",
+      consultation: {
+        consultationPlan: {
+          organizationId: null,
+          expertProfile: { userId: "expert-1" },
+        },
+      },
+    },
+    senderUserId: "learner-1",
+    text: "hello",
+    callId: "call-2",
+    roomMessageId: "room-msg-2",
+  });
+
+  expect(findUnique).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: {
+        streamChannelId: getDmChannelId("expert-1", "learner-1", "org-a"),
+      },
+    }),
   );
 });

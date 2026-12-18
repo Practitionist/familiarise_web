@@ -268,7 +268,11 @@ describe("reconcileChatChannels", () => {
     const old = fakeChannel("messaging:dm-old", {
       last_message_at: new Date(NOW - 200 * DAY).toISOString(),
     });
-    const due = desired({ purgeAt: new Date(NOW - 1), exists: false });
+    const due = desired({
+      purgeAt: new Date(NOW - 1),
+      exists: false,
+      frozen: "DORMANT",
+    });
     world(
       [record("dm-young"), record("dm-old")],
       { "dm-young": due, "dm-old": due },
@@ -287,6 +291,117 @@ describe("reconcileChatChannels", () => {
     )![0];
     expect(youngSettle.data.purgedAt).toBeNull();
     expect(youngSettle.data.dueAt.getTime()).toBeGreaterThan(NOW + 178 * DAY);
+  });
+});
+
+describe("deletion past 180 days", () => {
+  const pastPurge = (extra = {}) =>
+    desired({
+      purgeAt: new Date(NOW - 1),
+      exists: false,
+      frozen: "DORMANT",
+      ...extra,
+    });
+
+  it("applies the roster and the freeze at once when a recent message postpones the delete", async () => {
+    const ch = fakeChannel(
+      "messaging:dm1",
+      { last_message_at: new Date(NOW - DAY).toISOString() },
+      { [A]: "channel_member", [B]: "channel_member" },
+    );
+    // Every booking of the pair ended: nobody is required any more.
+    world([record("dm1")], { dm1: pastPurge({ required: new Map() }) }, [ch]);
+
+    await reconcileChatChannels();
+
+    expect(ch.removeMembers).toHaveBeenCalledWith([A, B]);
+    expect(ch.data.frozen).toBe(true);
+    expect(mockDeleteChannels).not.toHaveBeenCalled();
+    const settled = mockUpdateMany.mock.calls.find(
+      ([a]) => a.where.id === "dm1",
+    )![0];
+    expect(settled.data.dueAt.getTime()).toBeGreaterThan(NOW + 178 * DAY);
+  });
+
+  it("deletes nothing when a fresh read finds a newer message than the batch read", async () => {
+    const batch = fakeChannel("messaging:dm1", {
+      last_message_at: new Date(NOW - 200 * DAY).toISOString(),
+    });
+    const fresh = fakeChannel("messaging:dm1", {
+      frozen: true,
+      last_message_at: new Date(NOW - 60_000).toISOString(),
+    });
+    world([record("dm1")], { dm1: pastPurge() }, [batch]);
+    mockQueryChannels
+      .mockResolvedValueOnce([batch])
+      .mockResolvedValueOnce([fresh]);
+
+    await reconcileChatChannels();
+
+    expect(mockDeleteChannels).not.toHaveBeenCalled();
+  });
+
+  it("deletes nothing when the row moved before its lock was taken", async () => {
+    const old = fakeChannel("messaging:dm1", {
+      last_message_at: new Date(NOW - 200 * DAY).toISOString(),
+    });
+    world([record("dm1")], { dm1: pastPurge() }, [old]);
+    fakes.lock.mockResolvedValue([{ revision: 4, purgedAt: null }]);
+
+    await reconcileChatChannels();
+
+    expect(mockDeleteChannels).not.toHaveBeenCalled();
+  });
+
+  it("deletes a frozen channel whose newest message is old, under the row lock", async () => {
+    const old = fakeChannel("messaging:dm1", {
+      frozen: true,
+      frozen_reason: "DORMANT",
+      last_message_at: new Date(NOW - 200 * DAY).toISOString(),
+    });
+    world([record("dm1")], { dm1: pastPurge() }, [old]);
+
+    const result = await reconcileChatChannels();
+
+    expect(fakes.lock).toHaveBeenCalled();
+    expect(mockDeleteChannels).toHaveBeenCalledWith(["messaging:dm1"], {
+      hard_delete: true,
+    });
+    expect(result.channelsPurged).toBe(1);
+  });
+});
+
+describe("reopening", () => {
+  it("does not unfreeze a channel whose row moved under its lock", async () => {
+    const ch = fakeChannel(
+      "messaging:dm1",
+      { frozen: true, frozen_reason: "DORMANT" },
+      { [A]: "channel_member", [B]: "channel_member" },
+    );
+    world(
+      [record("dm1", { frozenReason: "DORMANT", frozenAt: new Date(NOW) })],
+      { dm1: desired() },
+      [ch],
+    );
+    fakes.lock.mockResolvedValue([{ revision: 4, purgedAt: null }]);
+
+    await reconcileChatChannels();
+
+    expect(ch.data.frozen).toBe(true);
+  });
+});
+
+describe("failure reporting", () => {
+  it("hands every Stream call the run's one reporter", async () => {
+    const empty = fakeChannel("messaging:dm1", {}, {});
+    world([record("dm1")], { dm1: desired() }, [empty]);
+
+    await reconcileChatChannels();
+
+    expect(fakes.breakerReporters.length).toBeGreaterThan(0);
+    expect(
+      fakes.breakerReporters.every((r) => r && r === fakes.breakerReporters[0]),
+    ).toBe(true);
   });
 });
 
