@@ -408,11 +408,13 @@ export async function runCampaignTick(
       take: MAX_CAMPAIGNS,
       select: { id: true, subject: true, htmlBody: true, textBody: true },
     });
-    const stop = due.length > 0 ? await readSendingStop(prisma) : null;
+    // The relay's mail goes first; otherwise one read of the stop decides.
+    const mayClaim = due.length > 0 && opts.heldMailLeft !== true;
+    const stop = mayClaim ? await readSendingStop(prisma) : null;
     if (stop && stopActive(stop, new Date())) {
       run.result.stoppedBy = stoppedByOf(stop.reason);
     }
-    const claim = run.result.stoppedBy === null && opts.heldMailLeft !== true;
+    const claim = mayClaim && run.result.stoppedBy === null;
     for (const campaign of due) {
       if (opts.signal?.aborted) break;
       run.result.campaigns += 1;
