@@ -4,7 +4,6 @@
  * read from the gateway's dashboard. It runs the same fill and settlement as
  * a replayed webhook, through the same compare-and-set.
  */
-import prisma from "@/lib/prisma";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { recordDeductionShape } from "@/lib/backoffice/dispute-deduction";
@@ -60,17 +59,5 @@ export const POST = withOpsAction(
   {
     stepUp: true,
     serializable: true,
-    secondApprover: {
-      route: "/api/admin/disputes/[disputeId]/deduction",
-      target: ({ params }) => ({ kind: "Dispute", id: params.disputeId }),
-      // A figure decides how much of the disputed amount is refunded or booked as lost.
-      amountPaise: async (_body, { params }) => {
-        const dispute = await prisma.dispute.findUnique({
-          where: { id: params.disputeId },
-          select: { amountPaise: true },
-        });
-        return dispute ? Number(dispute.amountPaise) : Infinity;
-      },
-    },
   },
 );

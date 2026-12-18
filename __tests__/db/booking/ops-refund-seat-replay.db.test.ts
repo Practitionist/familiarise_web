@@ -60,7 +60,6 @@ jest.mock("../../../lib/stream/revocation-intents", () => {
 });
 
 import { POST as issueRefund } from "../../../app/api/admin/refunds/issue/route";
-import { POST as approveProposal } from "../../../app/api/admin/ops-proposals/[id]/approve/route";
 
 beforeAll(async () => {
   opsAdmin.id = (await seedUser("ADMIN")).userId;
@@ -472,113 +471,18 @@ it("a full refund of a ₹30,000 seat priced at ₹20,000 while ₹10,000 is pen
   expect(await refundablePaymentPaise(payment.id)).toBe(1_000_000);
 });
 
-describe("a full refund held for a second admin runs only at the amount approved", () => {
-  let proposer = "";
-  let approver = "";
-  beforeAll(async () => {
-    proposer = opsAdmin.id;
-    approver = (await seedUser("ADMIN")).userId;
-  });
-  afterEach(() => {
-    opsAdmin.id = proposer;
+it("with two ADMIN rows, the full ₹30,000 left on a ₹40,000 seat with ₹10,000 pending is sent at once", async () => {
+  await seedUser("ADMIN");
+  const seat = await seatWithPendingRefund(4_000_000);
+
+  const res = await issue({
+    paymentId: seat.payment.id,
+    idempotencyKey: randomUUID(),
   });
 
-  /** A ₹40,000 seat with ₹10,000 pending: its full refund of ₹30,000 is held. */
-  async function proposed() {
-    const seat = await seatWithPendingRefund(4_000_000);
-    const res = await issue({
-      paymentId: seat.payment.id,
-      idempotencyKey: randomUUID(),
-    });
-    expect(res.status).toBe(202);
-    const { proposalId } = (await res.json()) as { proposalId: string };
-    expect(await proposalOf(proposalId)).toMatchObject({
-      status: "PROPOSED",
-      amountPaise: 3_000_000,
-    });
-    return { ...seat, proposalId };
-  }
-  const proposalOf = (id: string) =>
-    prisma.opsActionProposal.findUniqueOrThrow({
-      where: { id },
-      select: { status: true, amountPaise: true, decisionReason: true },
-    });
-  const approve = (proposalId: string) => {
-    opsAdmin.id = approver;
-    return approveProposal(
-      new NextRequest(
-        `https://x.test/api/admin/ops-proposals/${proposalId}/approve`,
-        {
-          method: "POST",
-          body: JSON.stringify({ reason: "checked the refund" }),
-        },
-      ),
-      { params: Promise.resolve({ id: proposalId }) },
-    );
-  };
-
-  it.each([
-    [
-      "grew, as the pending ₹10,000 failed",
-      (seat: Awaited<ReturnType<typeof seatWithPendingRefund>>) =>
-        failRefund(seat.pending.id),
-      1,
-    ],
-    [
-      "shrank, as ₹15,000 more was refunded",
-      (seat: Awaited<ReturnType<typeof seatWithPendingRefund>>) =>
-        prisma.refund.create({
-          data: {
-            paymentId: seat.payment.id,
-            amountPaise: BigInt(1_500_000),
-            status: "SUCCEEDED",
-            refundId: `rfnd_dbtier_${randomUUID()}`,
-            paymentGateway: "RAZORPAY",
-          },
-        }),
-      2,
-    ],
-  ])(
-    "is refused when the balance %s since approval, moving nothing",
-    async (_moved, move, refundRows) => {
-      const seat = await proposed();
-      await move(seat);
-
-      const res = await approve(seat.proposalId);
-
-      expect(res.status).toBe(409);
-      expect(await res.json()).toMatchObject({
-        code: "REFUND_QUOTE_CHANGED",
-        clearedPaise: 3_000_000,
-      });
-      expect(mockCreateRefund).not.toHaveBeenCalled();
-      expect(
-        await prisma.refund.count({ where: { paymentId: seat.payment.id } }),
-      ).toBe(refundRows);
-      expect(
-        await seatOf(seat.webinar.appointmentId, seat.buyer.userId),
-      ).toEqual({ status: "CONFIRMED" });
-      expect(await proposalOf(seat.proposalId)).toMatchObject({
-        status: "APPROVED",
-        decisionReason: expect.stringContaining(
-          "execution failed: REFUND_QUOTE_CHANGED",
-        ),
-      });
-    },
+  expect(res.status).toBe(200);
+  expect(mockCreateRefund).toHaveBeenCalledTimes(1);
+  expect(mockCreateRefund).toHaveBeenCalledWith(
+    expect.objectContaining({ amount: 3_000_000 }),
   );
-
-  it("sends the approved ₹30,000 when the balance is unchanged", async () => {
-    const seat = await proposed();
-
-    const res = await approve(seat.proposalId);
-
-    expect(res.status).toBe(200);
-    expect(mockCreateRefund).toHaveBeenCalledTimes(1);
-    expect(mockCreateRefund).toHaveBeenCalledWith(
-      expect.objectContaining({ amount: 3_000_000 }),
-    );
-    expect(await proposalOf(seat.proposalId)).toMatchObject({
-      status: "EXECUTED",
-    });
-  });
 });

@@ -113,7 +113,6 @@ async function stageKind(
       paymentId,
       amountPaise: 50_000,
       currency: "INR",
-      required,
     });
     return {
       bells: bell.staged ? [bell.staged] : [],
@@ -135,6 +134,7 @@ async function stageKind(
     await stageAppointmentCancelledEmail(prisma, {
       appointmentId,
       userIds: [userId],
+      attendeeUserIds: [],
       cancelledBy: "Familiarise",
       dashboardUrl: "/dashboard",
       ...(required ? { requiredFor: [userId] } : {}),
@@ -154,6 +154,7 @@ async function stageKind(
     await stageAppointmentCancelledEmail(prisma, {
       appointmentId,
       userIds: [userId],
+      attendeeUserIds: [],
       cancelledBy: "Expert",
       dashboardUrl: "/dashboard",
       ...(required ? { requiredFor: [userId] } : {}),
@@ -254,11 +255,15 @@ describe("each required kind reaches a recipient with every switch off", () => {
       const muted = await seedUser({ muted: true });
       const { bells, entityRef } = await stageKind(kind, muted, false);
       expect(bells).toHaveLength(0);
+      // The refund receipt is service mail for its payer, override or not.
+      const service =
+        kind === "REFUND_FROM_HOST_CANCEL" ||
+        kind === "REFUND_FROM_STAFF_CANCEL";
       expect(
         await prisma.emailOutbox.count({
           where: { entityRef, deliveryUserId: muted },
         }),
-      ).toBe(0);
+      ).toBe(service ? 1 : 0);
     },
   );
 

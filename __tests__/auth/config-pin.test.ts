@@ -7,9 +7,23 @@
  * refactor or an upstream default cannot loosen them unnoticed.
  */
 
-jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-jest.mock("../../lib/email", () => ({}));
+const mockFindUser = jest.fn();
+const mockSendReset = jest.fn();
+const mockSendCode = jest.fn();
+const mockSendExisting = jest.fn();
+jest.mock("../../lib/prisma", () => ({
+  __esModule: true,
+  default: { user: { findUnique: (...a: unknown[]) => mockFindUser(...a) } },
+}));
+jest.mock("../../lib/email", () => ({
+  sendPasswordResetEmail: (...a: unknown[]) => mockSendReset(...a),
+  sendVerificationEmail: (...a: unknown[]) => mockSendCode(...a),
+  sendExistingAccountEmail: (...a: unknown[]) => mockSendExisting(...a),
+}));
 jest.mock("../../lib/novu/subscriber", () => ({ deleteSubscriber: jest.fn() }));
+jest.mock("../../lib/api/after-safe", () => ({
+  scheduleAfter: jest.fn(() => Promise.resolve()),
+}));
 jest.mock("@sentry/nextjs", () => {
   const actual = jest.requireActual("@sentry/nextjs");
   return {
@@ -23,6 +37,7 @@ jest.mock("@sentry/nextjs", () => {
 import * as Sentry from "@sentry/nextjs";
 import type { BetterAuthOptions } from "better-auth";
 import { auth } from "../../lib/auth";
+import { scheduleAfter } from "../../lib/api/after-safe";
 import {
   CAPTCHA_PROTECTED_PATHS,
   turnstileCaptcha,
@@ -84,6 +99,57 @@ describe("lib/auth.ts config pin", () => {
     expect(options.verification?.storeIdentifier).toBe("hashed");
     expect(options.advanced?.backgroundTasks?.handler).toBeInstanceOf(Function);
     expect(options.advanced?.useSecureCookies).toBe(true);
+  });
+
+  it("hands auth mail to scheduleAfter, so the response never waits for it", async () => {
+    const neverSettles = new Promise<void>(() => {});
+    const ctx = await auth.$context;
+
+    await ctx.runInBackgroundOrAwait(neverSettles);
+
+    expect(scheduleAfter).toHaveBeenCalledWith(
+      expect.any(Function),
+      "auth:background",
+    );
+  });
+
+  it("starts no reset, code or existing-account work until the response is sent", async () => {
+    const after = jest.mocked(scheduleAfter);
+    after.mockClear();
+    mockFindUser.mockResolvedValue({ emailVerified: false });
+    const otp = plugin("email-otp") as unknown as {
+      options: { sendVerificationOTP: (data: object) => Promise<void> };
+    };
+
+    await options.emailAndPassword?.sendResetPassword?.({
+      user: { id: "u-1", email: "a@example.com", name: "A" } as never,
+      url: "",
+      token: "reset-token",
+    });
+    await options.emailAndPassword?.onExistingUserSignUp?.({
+      user: { id: "u-2", email: "c@example.com" } as never,
+    });
+    await otp.options.sendVerificationOTP({
+      email: "b@example.com",
+      otp: "123456",
+      type: "email-verification",
+    });
+
+    expect(mockSendReset).not.toHaveBeenCalled();
+    expect(mockFindUser).not.toHaveBeenCalled();
+    expect(mockSendCode).not.toHaveBeenCalled();
+    expect(mockSendExisting).not.toHaveBeenCalled();
+    for (const [task] of after.mock.calls) await task();
+    expect(mockSendReset).toHaveBeenCalledWith(
+      expect.objectContaining({ token: "reset-token", userId: "u-1" }),
+    );
+    expect(mockSendCode).toHaveBeenCalledWith(
+      expect.objectContaining({ email: "b@example.com", otp: "123456" }),
+    );
+    expect(mockSendExisting).toHaveBeenCalledWith({
+      email: "c@example.com",
+      userId: "u-2",
+    });
   });
 
   it.each([

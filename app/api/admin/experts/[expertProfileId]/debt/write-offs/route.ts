@@ -3,14 +3,13 @@
  *
  * An administrator cancels part or all of an expert's debt: `Dr EXPERT_DEBT_WRITE_OFF / Cr EXPERT_RECEIVABLE`,
  * never more than is owed, under a key the dialog mints so a double-click replays. ADMIN, step-up, a reason,
- * one ops log row; above ₹25,000 a second administrator approves while two are active.
+ * one ops log row.
  */
 import { z } from "zod";
 
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { assertMoneyOpsBudget } from "@/lib/backoffice/money-limit";
 import {
-  opsExpertDebtTarget,
   runExpertDebtDoor,
   writeOffExpertDebtTx,
 } from "@/lib/payments/payouts/expert-debt";
@@ -48,10 +47,5 @@ export const POST = withOpsAction(
     stepUp: true,
     serializable: true,
     strictBody: true,
-    secondApprover: {
-      route: "/api/admin/experts/[expertProfileId]/debt/write-offs",
-      target: ({ params }) => opsExpertDebtTarget(params),
-      amountPaise: (body) => body.amountPaise,
-    },
   },
 );

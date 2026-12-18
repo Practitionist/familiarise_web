@@ -716,6 +716,7 @@ async function notifyExclusiveCancellation(
     userIds,
     {
       ...notificationScope(engagementOrgId),
+      appointmentId: engagement.appointments[0]?.id,
       appointmentType,
       consultantName: engagement.consultantUser?.name || "Consultant",
       consulteeName: engagement.consulteeUser?.name || "Consultee",
@@ -734,7 +735,8 @@ async function notifyExclusiveCancellation(
       {
         appointmentId: engagementAppointmentId,
         userIds,
-        requiredFor: userIds,
+        // Required only for the learner; the expert's copy follows their switch, unlike the bell.
+        attendeeUserIds: [engagement.consulteeUser?.id],
         cancelledBy: "Familiarise",
         reason: "Account moderation",
         dashboardUrl: notificationHref(engagementOrgId, "appointments"),
@@ -1022,6 +1024,7 @@ async function cancelGroupEvent(
       attendeeIds,
       {
         ...notificationScope(eventOrgId),
+        appointmentId: eventAppointment?.id,
         appointmentType: isWebinar ? "WEBINAR" : "CLASS",
         consultantName: "Consultant",
         consulteeName: "Attendee",
@@ -1044,7 +1047,8 @@ async function cancelGroupEvent(
         {
           appointmentId: eventAppointment.id,
           userIds: attendeeIds,
-          requiredFor: attendeeIds,
+          // Required only for seat holders; collaborators' copies follow their switch, unlike the bell.
+          attendeeUserIds: attendees.map((p) => p.userId),
           cancelledBy: "Familiarise",
           reason: "Account moderation",
           dashboardUrl: notificationHref(eventOrgId, "appointments"),

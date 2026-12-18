@@ -3203,6 +3203,7 @@ async function stageTrialPaidAfterStartNotice(
     const emails = await stageTrialLifecycleEmail(tx, {
       trialId,
       userIds,
+      attendeeUserIds: [consultee.id],
       kind: "TRIAL_CANCELLED",
       planTitle: trial.mentorshipPlan.title,
       consultantUserId: consultant.id,

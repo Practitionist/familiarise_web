@@ -177,6 +177,7 @@ export function notificationScope(
 // ============================================================================
 
 export type AppointmentPayload = NotificationScope & {
+  /** The booking the bell opens (`itemHref`, lib/novu/templates/index.ts); without it the bell opens its list. */
   appointmentId?: string;
   appointmentType: string;
   appointmentTypeCode?: string;
@@ -214,10 +215,13 @@ export type EventSeatOpenedPayload = NotificationScope & {
 
 /** Rung once per session to its paid seats when the host first joins through the app. */
 export type SessionHostLivePayload = NotificationScope & {
+  appointmentId?: string;
   appointmentType: string;
   planTitle: string;
   consultantName: string;
   dashboardUrl: string;
+  /** The session's end; the relay discards the bell from then on. */
+  endsAtIso?: string;
 };
 
 /** One side of a session-outcome notice; `subject` and `message` are rendered in the recipient's zone. */
@@ -258,6 +262,10 @@ export type AppointmentCancelledPayload = AppointmentPayload & {
   seatRemoved?: boolean;
   /** A conduct removal's reason and support case, shown after the removal line. */
   removalNote?: string;
+  /** The request was declined before it was ever confirmed. */
+  declined?: boolean;
+  /** A decline's money line, from `lib/notifications/refund-wording.ts`. */
+  moneyText?: string;
 };
 
 export type AppointmentCancelledInput = AppointmentPayloadInput & {
@@ -265,6 +273,8 @@ export type AppointmentCancelledInput = AppointmentPayloadInput & {
   cancelledBy: "consultant" | "consultee" | "system";
   seatRemoved?: boolean;
   removalNote?: string;
+  declined?: boolean;
+  moneyText?: string;
 };
 
 export type RescheduleOutcomeFields =
@@ -505,6 +515,8 @@ export type SubscriptionPayload = {
 };
 
 export type BookingRequestPayload = NotificationScope & {
+  /** The consultation or subscription a personal request bell opens in the expert's inbox. */
+  requestId?: string;
   consulteeName: string;
   planTitle: string;
   appointmentType: string;
@@ -632,6 +644,7 @@ export type DisputeInput = Omit<DisputePayload, "amount" | "amountPaise"> & {
 };
 
 export type RecordingPayload = NotificationScope & {
+  appointmentId?: string;
   appointmentType: string;
   appointmentTypeCode?: string;
   consultantName: string;

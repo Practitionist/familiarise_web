@@ -1,6 +1,7 @@
 /**
- * The Novu plan caps an environment at 20 workflows and the app has 109 events,
- * so each Novu workflow is a FAMILY — one per audience-and-opt-out — and the
+ * The Novu plan caps the workflows per environment (billing-guardrails novu
+ * reference) far below the app's 109 events, so each Novu workflow is a
+ * FAMILY — one per audience-and-opt-out — and the
  * event travels as `payload.event`. The app still triggers by event id; the
  * wire layer (`toWire`) maps it to the family.
  *

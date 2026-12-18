@@ -4,8 +4,8 @@
 
 const mockEnsureAppSettings = jest.fn();
 const mockEnsureCallTypeGrants = jest.fn();
-const mockHardenUnusedCallTypes = jest.fn();
-const mockEnsureMessagingGrants = jest.fn();
+const mockHardenUnusedTypes = jest.fn();
+const mockEnsureChatTypeGrants = jest.fn();
 const mockGetCallType = jest.fn();
 const mockUpdateCallType = jest.fn();
 const mockGetAppSettings = jest.fn();
@@ -20,12 +20,12 @@ jest.mock("../../scripts/stream/ensure-call-type-grants", () => ({
   ensureCallTypeGrants: (...a: unknown[]) => mockEnsureCallTypeGrants(...a),
 }));
 
-jest.mock("../../scripts/stream/ensure-messaging-grants", () => ({
-  ensureMessagingGrants: (...a: unknown[]) => mockEnsureMessagingGrants(...a),
+jest.mock("../../scripts/stream/ensure-chat-type-grants", () => ({
+  ensureChatTypeGrants: (...a: unknown[]) => mockEnsureChatTypeGrants(...a),
 }));
 
-jest.mock("../../scripts/stream/harden-unused-call-types", () => ({
-  hardenUnusedCallTypes: (...a: unknown[]) => mockHardenUnusedCallTypes(...a),
+jest.mock("../../scripts/stream/harden-unused-types", () => ({
+  hardenUnusedTypes: (...a: unknown[]) => mockHardenUnusedTypes(...a),
 }));
 
 jest.mock("../../lib/stream-client", () => ({
@@ -57,8 +57,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockEnsureAppSettings.mockResolvedValue(0);
   mockEnsureCallTypeGrants.mockResolvedValue(0);
-  mockHardenUnusedCallTypes.mockResolvedValue(0);
-  mockEnsureMessagingGrants.mockResolvedValue(0);
+  mockHardenUnusedTypes.mockResolvedValue(0);
+  mockEnsureChatTypeGrants.mockResolvedValue(0);
   mockGetCallType
     .mockResolvedValue({
       name: "default",
@@ -102,8 +102,8 @@ describe("scripts/stream/ensure", () => {
       restore: false,
       deployConfirmed: true,
     });
-    expect(mockHardenUnusedCallTypes).toHaveBeenCalledWith({ apply: true });
-    expect(mockEnsureMessagingGrants).toHaveBeenCalledWith({ apply: true });
+    expect(mockHardenUnusedTypes).toHaveBeenCalledWith({ apply: true });
+    expect(mockEnsureChatTypeGrants).toHaveBeenCalledWith({ apply: true });
     expect(mockUpdateCallType).toHaveBeenCalledWith(
       expect.objectContaining({
         name: "default",
@@ -144,6 +144,6 @@ describe("scripts/stream/ensure", () => {
     });
 
     expect(code).toBe(1);
-    expect(mockHardenUnusedCallTypes).not.toHaveBeenCalled();
+    expect(mockHardenUnusedTypes).not.toHaveBeenCalled();
   });
 });

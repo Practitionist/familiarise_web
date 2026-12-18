@@ -37,11 +37,7 @@
  * the paise.
  */
 
-import {
-  noticeReason,
-  refundNoticeKind,
-  refundNoticeOverride,
-} from "./refund-cause";
+import { noticeReason, refundNoticeOverride } from "./refund-cause";
 import { casMiss } from "@/lib/cron/run-counters";
 import {
   reportSentryError,
@@ -338,11 +334,11 @@ export class RefundKeyReusedError extends RefundValidationError {
   }
 }
 
-/** A request priced as a replay whose stored refund is gone: refunding now would skip its second approval. */
+/** A request priced as a replay whose stored refund is gone: refunding now would send money it never priced. */
 export class RefundReplayExpiredError extends RefundValidationError {
   constructor() {
     super(
-      "The earlier refund under this key failed. Open the refund again to send a new one, which may need a second approval.",
+      "The earlier refund under this key failed. Open the refund again to send a new one.",
       "REFUND_REPLAY_EXPIRED",
     );
     this.name = "RefundReplayExpiredError";
@@ -1048,7 +1044,6 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
         paymentId: payment.id,
         amountPaise: requested,
         currency: SETTLEMENT_CURRENCY,
-        required: refundNoticeKind(cause) !== null,
       }
     : null;
   // Rendered before the settling transaction; a failed pre-read renders inside it instead.

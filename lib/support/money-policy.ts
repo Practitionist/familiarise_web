@@ -4,7 +4,7 @@
  * STAFF execute bounded refunds: at most ₹5,000 refunded per payment, counted
  * across every live refund and approved support remedy on it, and at most ₹50,000 per staff
  * member over a rolling 24 hours, summed from their own ops-log rows. ADMIN
- * executes above those limits; the door's second-admin rule still applies.
+ * executes above those limits, including a remedy they recommended themselves.
  */
 
 import type { Prisma, PlatformRole } from "@prisma/client";
@@ -12,7 +12,6 @@ import { z } from "zod";
 
 import type { Tx } from "@/lib/prisma";
 import { acquireLock, releaseLock } from "@/lib/redis";
-import { countActiveAdmins } from "@/lib/backoffice/ops-proposals";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import {
   BOUNDED_REFUND_ACTIONS,
@@ -190,20 +189,4 @@ export async function lockStaffRefunds(
       "Another refund of yours is still being sent. Try again in a moment.",
     );
   return () => releaseLock(key, token);
-}
-
-/** With two or more active admins, the author of a remedy cannot approve it. */
-export async function assertNotOwnRemedy(
-  db: Pick<Tx, "user">,
-  authorId: string,
-  approverId: string,
-): Promise<void> {
-  if (authorId !== approverId) return;
-  if ((await countActiveAdmins(db)) >= 2) {
-    throw new OpsRefusal(
-      "SAME_AUTHOR",
-      "A different operator must approve a refund you recommended.",
-      403,
-    );
-  }
 }
