@@ -78,8 +78,10 @@ const MODERATOR_COLLABORATOR_ROLES = new Set<CollaboratorRole>([
 const LEFT_ORG_STATUSES = ["SUSPENDED", "REMOVED", "ERASED"] as const;
 
 interface Draft {
+  kind: ChatChannelKind;
   candidates: Map<string, ChatMemberRole>;
   permitted: Set<string>;
+  /** A `DIRECT` side is erased or deleted; other kinds only drop the erased person. */
   memberErased: boolean;
   orgDeactivated: boolean;
   maintenance: boolean;
@@ -96,6 +98,7 @@ interface Draft {
 
 function emptyDraft(row: ChatChannelRecord): Draft {
   return {
+    kind: row.kind,
     candidates: new Map(),
     permitted: new Set(),
     memberErased: false,
@@ -761,7 +764,9 @@ async function applyPeopleAndOrgs(drafts: Draft[]): Promise<void> {
       left.has(`${draft.organizationId}:${id}`) ||
       left.has(`${draft.seatSponsors.get(id)}:${id}`);
     for (const id of [...draft.candidates.keys()]) {
-      if (erasedIds.has(id)) draft.memberErased = true;
+      if (erasedIds.has(id) && draft.kind === "DIRECT") {
+        draft.memberErased = true;
+      }
       if (outOfScope(id)) draft.candidates.delete(id);
     }
     for (const id of [...draft.permitted]) {

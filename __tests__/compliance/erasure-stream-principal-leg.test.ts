@@ -161,6 +161,23 @@ describe("DPDP erasure Stream principal leg", () => {
     );
   });
 
+  it("marks the person's chats on the scrub's transaction, before the STREAM step freezes them", async () => {
+    await scrubUser(db as never, "u-erased-1");
+
+    expect(tx.chatChannelDirtyMark.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          scope: "USER",
+          scopeId: "u-erased-1",
+          userId: null,
+        }),
+      ],
+    });
+    expect(
+      tx.chatChannelDirtyMark.createMany.mock.invocationCallOrder[0],
+    ).toBeLessThan(mockRevokeUserToken.mock.invocationCallOrder[0]);
+  });
+
   it("schedules a retry backoff slot on the STREAM step when Stream's delete fails during scrubUser", async () => {
     mockDeleteUsers.mockRejectedValueOnce(new Error("Stream 429 rate limit"));
 

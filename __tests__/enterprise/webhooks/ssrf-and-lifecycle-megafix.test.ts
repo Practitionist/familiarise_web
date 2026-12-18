@@ -405,6 +405,9 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
         deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
       consentArtifact: zeroCount(),
+      chatChannelDirtyMark: {
+        createMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
       orgAuditLog: { create: jest.fn().mockResolvedValue({}) },
       webhookEndpoint: {
         findMany: jest.fn().mockResolvedValue([{ id: "ep-1" }]),

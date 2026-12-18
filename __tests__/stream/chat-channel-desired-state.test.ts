@@ -324,6 +324,15 @@ describe("an event chat", () => {
     expect((await stateOf(eventRow())).frozen).toBe("DORMANT");
   });
 
+  it("drops an erased paid seat and stays open for everyone else", async () => {
+    db.events = [webinarEvent()];
+    db.erased = [LEARNER];
+    const state = await stateOf(eventRow());
+    expect(state.required.has(LEARNER)).toBe(false);
+    expect(state.permitted.has(LEARNER)).toBe(false);
+    expect(state.frozen).toBeNull();
+  });
+
   it("a cancelled event stays read-only, and maintenance outranks it", async () => {
     db.events = [webinarEvent({ status: "CANCELLED" })];
     expect((await stateOf(eventRow())).frozen).toBe("EVENT_CANCELLED");
@@ -360,6 +369,24 @@ describe("a plan's team chat", () => {
       is_collaborator_channel: true,
       webinar_plan_id: "p1",
     });
+  });
+
+  it("drops an erased collaborator and stays open for everyone else", async () => {
+    db.plans = [
+      {
+        id: "p1",
+        title: "Plan",
+        organizationId: null,
+        expertProfile: { userId: EXPERT, deletedAt: null },
+        collaborators: [{ expertProfile: { userId: LEARNER } }],
+        webinars: [{ appointment: { occurrences: [{ endsAt: daysAgo(1) }] } }],
+      },
+    ];
+    db.erased = [LEARNER];
+    const state = await stateOf(teamRow());
+    expect(state.required.has(LEARNER)).toBe(false);
+    expect(state.required.get(EXPERT)).toBe("moderator");
+    expect(state.frozen).toBeNull();
   });
 
   it("reopens when the plan schedules a new session", async () => {

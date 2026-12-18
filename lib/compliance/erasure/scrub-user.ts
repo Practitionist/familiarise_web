@@ -124,6 +124,7 @@ import {
   productsShowingTheirWords,
   scrubPresenceTx,
 } from "./kept-records";
+import { markChatDirty } from "@/lib/stream/chat-channel/dirty-mark";
 import { scrubMailFootprintTx } from "./mail-footprint";
 import { noteNoticeAddressTx } from "./notices";
 import {
@@ -1307,8 +1308,11 @@ export async function scrubUser(
     if (selfService) {
       await stageAccountRemoval(prisma, userId, existing.pseudonymousId);
     }
-    // Idempotent: an erasure that ran before these rules left review text, replies and reasons.
-    await prisma.$transaction((tx) => anonymiseOwnReviewsTx(tx, userId));
+    // Idempotent: an erasure that ran before these rules left review text, replies and reasons, and no chat mark.
+    await prisma.$transaction(async (tx) => {
+      await anonymiseOwnReviewsTx(tx, userId);
+      await markChatDirty(tx, [{ scope: "USER", scopeId: userId }]);
+    });
     const vendorFailures = await retryErasedUserVendorCleanup(prisma, userId, {
       image: existing.image,
       profileDisplayImage: existing.profileDisplayImage,
@@ -1389,6 +1393,8 @@ export async function scrubUser(
         pseudonymousId,
       },
     });
+    // With `erasedAt`, so a chat reconcile that read the person before this commit runs their chats again.
+    await markChatDirty(tx, [{ scope: "USER", scopeId: userId }]);
 
     // The expert profile leaves sale before the booking gate: a sale holding the
     // profile's share lock commits first and is counted; a later one reads `deletedAt`.
