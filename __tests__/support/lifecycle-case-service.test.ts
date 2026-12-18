@@ -62,10 +62,12 @@ import prisma from "../../lib/prisma";
 import {
   appendSupportCaseTurn,
   createOrReuseSupportCase,
+  PatchSupportCaseBodySchema,
   patchSupportCaseLifecycle,
   readSupportCaseForViewer,
   REPEATED_INTAKE_NOTE,
 } from "../../lib/support/case-service";
+import { resolveCaseBody } from "../../lib/support/resolve-body";
 
 const db = jest.mocked(prisma, { shallow: false });
 const now = new Date("2026-10-20T00:00:00Z");
@@ -578,6 +580,18 @@ describe("staff lifecycle patch", () => {
     });
     expect(db.supportCase.updateMany).not.toHaveBeenCalled();
     expect(db.supportCaseMessage.create).not.toHaveBeenCalled();
+  });
+
+  it("parses the resolve dialog's body with the route's schema", () => {
+    expect(
+      PatchSupportCaseBodySchema.parse(
+        resolveCaseBody(" Refunded in full. ", now.toISOString()),
+      ),
+    ).toEqual({
+      status: "RESOLVED",
+      closingMessage: "Refunded in full.",
+      expectedUpdatedAt: now.toISOString(),
+    });
   });
 
   it("posts the resolution note to the customer in the resolve's own write", async () => {

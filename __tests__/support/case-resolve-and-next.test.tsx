@@ -1,7 +1,8 @@
 /**
- * "Resolve and next" resolves the open case and opens the next row of the list
- * the operator came from; "Skip" opens it without a change. With no next row
- * both return to the inbox, keeping the tab and filters.
+ * "Resolve and next" asks for the note the customer reads, resolves the case
+ * with it and opens the next row of the list the operator came from; "Skip"
+ * opens it without a change. With no next row both return to the inbox,
+ * keeping the tab and filters.
  */
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -149,6 +150,17 @@ function renderCase(caseId: string, listIds: string[]) {
   );
 }
 
+/** "Resolve and next", then the note, then send. */
+async function resolveWithNote(note = "We refunded the duplicate charge.") {
+  fireEvent.click(screen.getByRole("button", { name: "Resolve and next" }));
+  const send = await screen.findByRole("button", { name: "Send and resolve" });
+  expect(send).toBeDisabled();
+  fireEvent.change(screen.getByLabelText(/Resolution note/), {
+    target: { value: note },
+  });
+  fireEvent.click(send);
+}
+
 beforeEach(() => jest.clearAllMocks());
 afterEach(() => {
   global.fetch = originalFetch;
@@ -171,11 +183,12 @@ it("resolves the case and opens the next one in the list it came from", async ()
     ),
   ).toBe(true);
 
-  fireEvent.click(screen.getByRole("button", { name: "Resolve and next" }));
+  await resolveWithNote();
   await waitFor(() => expect(patches()).toHaveLength(1));
   expect(patches()[0][0]).toBe("/api/support/cases/case-a");
   expect(JSON.parse(String(patches()[0][1].body))).toEqual({
     status: "RESOLVED",
+    closingMessage: "We refunded the duplicate charge.",
     expectedUpdatedAt: UPDATED,
   });
   await waitFor(() =>
@@ -194,7 +207,7 @@ it("returns to the inbox, on the same tab and filters, from the last case", asyn
       "/dashboard/staff/support?view=mine&priority=HIGH",
     ),
   );
-  fireEvent.click(screen.getByRole("button", { name: "Resolve and next" }));
+  await resolveWithNote();
   await waitFor(() =>
     expect(mockPush).toHaveBeenCalledWith(
       "/dashboard/staff/support?view=mine&priority=HIGH",
@@ -214,7 +227,7 @@ it("does not move on when the case could not be resolved", async () => {
         }
       : { ok: true, json: async () => ({ data: workspace("case-a") }) },
   );
-  fireEvent.click(screen.getByRole("button", { name: "Resolve and next" }));
+  await resolveWithNote();
   await waitFor(() => expect(patches()).toHaveLength(1));
   expect(mockPush).not.toHaveBeenCalled();
 });

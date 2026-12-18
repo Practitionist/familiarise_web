@@ -273,6 +273,12 @@ export const PatchSupportCaseSchema = z.object({
 
 export type PatchSupportCaseInput = z.infer<typeof PatchSupportCaseSchema>;
 
+/** The PATCH body staff send; the route adds the case and the actor. */
+export const PatchSupportCaseBodySchema = PatchSupportCaseSchema.omit({
+  caseId: true,
+  actorId: true,
+});
+
 export const SubmitSupportCaseCsatSchema = z.object({
   caseId: z.string().min(1).max(64),
   userId: z.string().min(1).max(64),
@@ -1613,12 +1619,38 @@ export async function stageCaseResolutionCsatPromptTx(
   await stageBell(tx, bellArgs);
 }
 
+/** The note a staff move into RESOLVED posts to the customer, or null for any other write. */
+function resolutionNoteOf(
+  input: PatchSupportCaseInput,
+  existing: { status: SupportCaseStatus },
+): string | null {
+  if (input.status !== "RESOLVED" || existing.status === "RESOLVED")
+    return null;
+  return input.closingMessage?.trim() || null;
+}
+
+/** A public resolution note is a staff reply: it stamps the first reply and the acknowledgement if still empty. */
+function resolutionNotePatch(
+  existing: { acknowledgedAt: Date | null; firstAgentReplyAt: Date | null },
+  resolutionNote: string | null,
+  now: Date,
+): Prisma.SupportCaseUpdateManyMutationInput {
+  if (!resolutionNote) return {};
+  return {
+    lastMessageAt: now,
+    acknowledgedAt: existing.acknowledgedAt ?? now,
+    firstAgentReplyAt: existing.firstAgentReplyAt ?? now,
+  };
+}
+
 function buildLifecycleUpdateData(
   existing: NonNullable<Awaited<ReturnType<Tx["supportCase"]["findUnique"]>>>,
   input: PatchSupportCaseInput,
   noteTrimmed: string | null,
   now: Date,
 ): Prisma.SupportCaseUpdateManyMutationInput {
+  const resolutionNote = resolutionNoteOf(input, existing);
+  const newMessages = (noteTrimmed ? 1 : 0) + (resolutionNote ? 1 : 0);
   const tightened =
     input.priority && input.priority !== existing.priority
       ? tightenDeadlinesForPriorityRaise(existing, input.priority, now)
@@ -1637,7 +1669,8 @@ function buildLifecycleUpdateData(
     ...(legalHoldChanges(input, existing)
       ? { legalHoldAt: input.legalHold ? now : null }
       : {}),
-    ...(noteTrimmed ? { messageSeq: { increment: 1 } } : {}),
+    ...(newMessages ? { messageSeq: { increment: newMessages } } : {}),
+    ...resolutionNotePatch(existing, resolutionNote, now),
     ...(input.status && input.status !== "RESOLVED" && input.status !== "CLOSED"
       ? reopenedClockPatch(existing, input.priority ?? existing.priority, now)
       : {}),
@@ -1847,6 +1880,8 @@ export async function executePatchLifecycleTx(
   if (transitionFailure) return transitionFailure;
   const appealFailure = await undecidedAppealRefusalTx(tx, input, existing);
   if (appealFailure) return appealFailure;
+  const noteFailure = await resolutionNoteRefusalTx(tx, input, existing);
+  if (noteFailure) return noteFailure;
   const holdFailure = await holdReleaseRefusalTx(tx, input, existing, grant);
   if (holdFailure) return holdFailure;
 
@@ -1870,22 +1905,29 @@ export async function executePatchLifecycleTx(
     };
   }
 
-  if (noteTrimmed) {
+  const resolutionNote = resolutionNoteOf(input, existing);
+  if (noteTrimmed || resolutionNote) {
     const afterSeq = await tx.supportCase.findUniqueOrThrow({
       where: { id: input.caseId },
       select: { messageSeq: true },
     });
-    await tx.supportCaseMessage.create({
-      data: {
-        caseId: input.caseId,
-        seq: afterSeq.messageSeq,
-        sender: "AGENT",
-        body: noteTrimmed,
-        isInternal: true,
-        authorUserId: input.actorId,
-        createdAt: now,
-      },
-    });
+    // The internal note takes the earlier seq; the customer's resolution note is the last message.
+    const messages = [
+      ...(noteTrimmed ? [{ body: noteTrimmed, isInternal: true }] : []),
+      ...(resolutionNote ? [{ body: resolutionNote, isInternal: false }] : []),
+    ];
+    for (const [index, message] of messages.entries()) {
+      await tx.supportCaseMessage.create({
+        data: {
+          caseId: input.caseId,
+          seq: afterSeq.messageSeq - messages.length + 1 + index,
+          sender: "AGENT",
+          ...message,
+          authorUserId: input.actorId,
+          createdAt: now,
+        },
+      });
+    }
   }
 
   await recordLifecycleAuditEvents(tx, input, existing, noteTrimmed, now);
@@ -1974,6 +2016,28 @@ async function undecidedAppealRefusalTx(
     code: "APPEAL_DECISION_REQUIRED" as const,
     error:
       "An appeal ends with its decision. Record the decision, which resolves the appeal.",
+  };
+}
+
+/** A staff resolve needs a note the customer reads: its closing message, or the decision in force. */
+async function resolutionNoteRefusalTx(
+  tx: Tx,
+  input: PatchSupportCaseInput,
+  existing: Pick<SupportCase, "id" | "status">,
+) {
+  if (
+    input.status !== "RESOLVED" ||
+    existing.status === "RESOLVED" ||
+    resolutionNoteOf(input, existing) ||
+    (await latestCaseDecisionTx(tx, existing.id))
+  )
+    return null;
+  return {
+    ok: false as const,
+    status: 400 as const,
+    code: "RESOLUTION_NOTE_REQUIRED" as const,
+    error:
+      "Write the resolution note the customer will read, then resolve the case.",
   };
 }
 
