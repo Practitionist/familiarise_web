@@ -1098,6 +1098,7 @@ async function releaseStaleRescheduledSlots(
           const emails = await stageAppointmentCancelledEmail(tx, {
             appointmentId,
             userIds: [expert.id, consultee.id],
+            attendeeUserIds: [consultee.id],
             startsAt: firstStart,
             cancelledBy: "Familiarise",
             reason,
@@ -1400,6 +1401,7 @@ async function stageUnallocatedRefundBell(
     emailArgs: {
       appointmentId: row.id,
       userIds: [consulteeId, row.mentorshipPlan.expertProfile.user.id],
+      attendeeUserIds: [consulteeId],
       cancelledBy: "Familiarise",
       reason:
         "Subscription was not scheduled within 48 hours of payment and is being refunded in full.",

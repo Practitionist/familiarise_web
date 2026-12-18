@@ -132,6 +132,7 @@ export async function GET(req: NextRequest) {
     // #693 — moderation-removed reviews stay hidden
     whereClause.deletedAt = null;
     const reviews = await prisma.expertReview.findMany({
+      relationLoadStrategy: "join",
       where: whereClause,
       take: 50,
       // The allowlist. This route is PUBLIC (middleware.ts marks it so) and its
@@ -267,9 +268,6 @@ export async function POST(req: NextRequest) {
                 ...publicProfileFacts,
                 user: { select: { name: true } },
               },
-            },
-            learnerProfile: {
-              select: { user: { select: { name: true, image: true } } },
             },
           } as const;
 

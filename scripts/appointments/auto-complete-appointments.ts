@@ -753,6 +753,7 @@ async function completeConsultations(
           stageAppointmentCompletedEmails(prisma, {
             appointmentId: consultation.appointment?.id ?? consultation.id,
             userIds,
+            attendeeUserIds: [consulteeUserId],
             planTitle: consultation.consultationPlan.title,
             appointmentType: "Consultation",
             dashboardUrl,
@@ -940,6 +941,7 @@ async function completeSubscriptions(
           stageAppointmentCompletedEmails(prisma, {
             appointmentId: subscription.appointment?.id ?? subscription.id,
             userIds,
+            attendeeUserIds: [consulteeUserId],
             planTitle: subscription.mentorshipPlan.title,
             appointmentType: "Subscription",
             dashboardUrl,
