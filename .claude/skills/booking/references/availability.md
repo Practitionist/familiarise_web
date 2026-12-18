@@ -638,17 +638,26 @@ its persistence: the page's digest, preview and save in
 `utils/schedule/onboarding-hours.ts`. Change editing behaviour in the shared
 pieces, never in one mount.
 
-The arms are typed in different zones because they are stored differently.
-Weekly hours are wall-clock times in the zone their rows carry (for a schedule
-with no rows, the account's zone, else the device's; onboarding uses the zone
-the sync will stamp). Custom dates are instants typed in the device's zone on
-both screens. Each arm prints its own zone line, and a test that touches zones
-must pass the weekly and the custom zone separately. The editor's snap uses the
-1970 save probe date, where Asia/Kathmandu is still +05:30, so use
-Australia/Eucla to exercise a :45 lattice (`availability-grid-snap.test.ts`).
+Both arms are shown and typed in one zone, the schedule's: the zone the stored
+weekly rows carry; with none, the account's zone, else the device's (onboarding
+uses the zone the sync will stamp). Custom rows stay instants; the zone only
+decides the day and clock time they are shown and typed at, and the custom
+calendar, its "today" and the Review step follow it. Never read the device's
+local date in the editor: calendar cells are plain dates computed in UTC
+(`plainDate`). The server gives a custom row no home zone. The editor's snap
+uses the 1970 save probe date, where Asia/Kathmandu is still +05:30, so use
+Australia/Eucla to exercise a :45 lattice (`availability-grid-snap.test.ts`);
+on the custom arm the save snaps on the real date, so the two still disagree
+for a Kathmandu schedule.
+
+A schedule-type switch keeps both types' typed rows in both mounts; a save
+stores the selected type only, and the unselected type's note says so.
 
 ## Deprecated & Superseded Approaches
 
+- **Custom dates typed in the device's zone, and a type switch that emptied
+  the other type.** The custom arm used the browser's zone and local date, and
+  the Availability page cleared the type being left on toggle. See §10.
 - **The onboarding-only schedule form** (`ConsultantPreferredScheduleForm`). A
   second editor with unlabelled inputs that re-sorted rows on every keystroke
   and typed weekly hours in the device's zone whatever zone the rows were

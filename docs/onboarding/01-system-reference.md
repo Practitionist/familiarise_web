@@ -327,20 +327,20 @@ Two-tab layout:
 
 ### 3.4 Step 2 Consultant: `ConsultantAvailabilityStep`
 
-The step mounts the hours editor the Availability page uses (`AvailabilityEditor` with `useAvailabilityEditor`), around the wizard's own persistence; see [the availability contract](03-availability-contract.md#the-hours-editor) for the editor, the zone each arm is typed in and what the wizard keeps. The Weekly / Custom radios at the top are the only place the schedule type is chosen, and only the active type's editor renders; the other shows a one-line note.
+The step mounts the hours editor the Availability page uses (`AvailabilityEditor` with `useAvailabilityEditor`), around the wizard's own persistence; see [the availability contract](03-availability-contract.md#the-hours-editor) for the editor, the schedule's zone and what the wizard keeps. The Weekly / Custom radios at the top are the only place the schedule type is chosen, and only the selected type's editor renders; the other keeps what was typed under it and shows a note that only the selected type is saved.
 
 **WEEKLY mode:**
 
 - Seven days, each with named start and end inputs (15-minute steps), a named delete button per row and "Add Slot"
 - "Copy these hours to other days" on a day whose hours are valid
-- A zone line: the account's zone when it has one, else the device's
+- A zone line naming the schedule's zone: the account's when it has one, else the device's
 - Overlap validation between windows, and the half-hour snap notice
 
 **CUSTOM mode:**
 
 - Calendar month view (click to select dates; a day that is over cannot be added)
 - Time inputs per selected date
-- A zone line: the device's zone
+- A zone line naming the same zone; dates, times, "today" and the calendar month are all in it
 
 Continue is disabled until the active type has at least one window and none is marked wrong. Hours reach the wizard, and so its draft, on Continue.
 
