@@ -235,6 +235,24 @@ const linkShapes: Record<
   },
 };
 
+/** The erasure's own freeze of the pair's DM, then the scrub, then the reconcile its mark starts. */
+async function eraseThenReconcile(
+  dm: { streamChannelId: string },
+  erased: string,
+  other: string,
+) {
+  const channel = streamChannel(`messaging:${dm.streamChannelId}`, null, {
+    [erased]: "channel_member",
+    [other]: "channel_member",
+  });
+  fakes.queryChannels.mockImplementation(async () => [channel]);
+  fakes.configured.mockReturnValue(false);
+  await scrubUser(prisma, erased);
+  fakes.configured.mockReturnValue(true);
+  await reconcileChatScopeNow("USER", erased);
+  return channel;
+}
+
 describe("a DM whose only booking link the erasure ends", () => {
   it.each(Object.keys(linkShapes))(
     "stays read-only with the other person in it: %s",
@@ -243,16 +261,8 @@ describe("a DM whose only booking link the erasure ends", () => {
       const dm = await chatRow(directSeed(erased, stays, scope), null);
       const before = await desiredChatChannelStates([dm], new Date());
       expect(before.get(dm.id)?.required.size).toBe(2);
-      const channel = streamChannel(`messaging:${dm.streamChannelId}`, null, {
-        [erased]: "channel_member",
-        [stays]: "channel_member",
-      });
-      fakes.queryChannels.mockImplementation(async () => [channel]);
-      fakes.configured.mockReturnValue(false);
-      await scrubUser(prisma, erased);
-      fakes.configured.mockReturnValue(true);
 
-      await reconcileChatScopeNow("USER", erased);
+      const channel = await eraseThenReconcile(dm, erased, stays);
 
       expect(reopened(channel)).toBe(false);
       expect(channel.data).toMatchObject({
@@ -268,6 +278,28 @@ describe("a DM whose only booking link the erasure ends", () => {
       ).resolves.toEqual({ frozenReason: "MEMBER_ERASED", dirtyAt: null });
     },
   );
+
+  it("takes both people out when every booking of the pair was cancelled before the erasure", async () => {
+    const { host, learner } = await recentPair();
+    await prisma.consultation.updateMany({
+      where: { requestedById: learner.learnerProfileId },
+      data: { status: "CANCELLED" },
+    });
+    const dm = await chatRow(
+      directSeed(host.userId, learner.userId, null),
+      null,
+    );
+
+    const channel = await eraseThenReconcile(dm, learner.userId, host.userId);
+
+    expect(channel.data).toMatchObject({
+      frozen: true,
+      frozen_reason: "MEMBER_ERASED",
+    });
+    expect(channel.removeMembers.mock.calls.flat(2).sort()).toEqual(
+      [host.userId, learner.userId].sort(),
+    );
+  });
 });
 
 /** True once a session waits for a lock while reading `User` rows to share. */
