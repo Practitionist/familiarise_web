@@ -215,9 +215,12 @@ export default function ReviewsPolicyPage() {
 
               <Section title="9. If you delete your account">
                 <p>
-                  Your reviews stay on the experts&apos; profiles with their
-                  stars and words, and your name on them is replaced by
-                  &ldquo;Deleted user&rdquo;.
+                  Your reviews keep their stars, so no rating changes, but their
+                  words and earlier versions are deleted and your name comes off
+                  them: a review of an expert shows as anonymous, and a review
+                  of a product as from &ldquo;Deleted user&rdquo;. Replies you
+                  wrote to reviews of your own profile or your own products are
+                  deleted too.
                 </p>
               </Section>
             </CardContent>
