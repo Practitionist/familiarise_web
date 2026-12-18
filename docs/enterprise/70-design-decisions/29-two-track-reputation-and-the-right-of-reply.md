@@ -8,6 +8,8 @@ last-reviewed: 2026-09-11
 
 # ADR 29 — Two-track reputation, shrunk scores, and the right of reply
 
+Its scoring (two published tracks, the event floor and the cross-track rules) is superseded by [the single review score](../../decisions/2026-12-18-single-review-score.md): one score per expert and per webinar or class plan, one vote per distinct paying reviewer. The review key, the right of reply and the edit trail below still stand.
+
 Supersedes [ADR 25](25-per-session-reviews-and-published-score.md), which argued that a review belongs to a session. It does not. ADR 25 is kept for its reasoning on the CSAT/review separation and the publication threshold, both of which survive unchanged.
 
 ## Context
