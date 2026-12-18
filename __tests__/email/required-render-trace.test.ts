@@ -52,6 +52,7 @@ it.each([
       stageAppointmentCancelledEmail({
         appointmentId: "a-1",
         userIds: ["u-1"],
+        attendeeUserIds: [],
         requiredFor: ["u-1"],
         cancelledBy: "Asha",
         dashboardUrl: "/d",
@@ -75,6 +76,7 @@ it.each([
       stageTrialLifecycleEmail({
         trialId: "t-1",
         userIds: ["u-1"],
+        attendeeUserIds: [],
         requiredFor: ["u-1"],
         kind: "TRIAL_CANCELLED",
         planTitle: "Plan",
