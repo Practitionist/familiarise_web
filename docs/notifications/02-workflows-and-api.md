@@ -193,7 +193,7 @@ A series move (`retimeClassSeries`, `lib/booking/class-retime.ts`) sends one not
 
 **TrialPayload**: `consultantName`, `consulteeName`, `planTitle`, `dateTime?` (recipient-zone), `dateTimeIso?`, `status` (label), `statusCode?`, `dashboardUrl`, `continueWith?`. Callers pass `TrialInput`.
 
-A completed trial is announced by `stageTrialCompletedNotices` (`lib/booking/trial-completed-notice.ts`), which both completion paths call inside their completing transaction (the trial route and the auto-complete sweep), so a failed write rolls the completion back for a retry. The learner's bell carries `continueWith` (the expert's name), reads "Continue with {expert}", and opens the plan's checkout page; the learner also gets the `TRIAL_COMPLETED` email with the same heading and button. The expert gets a bell only, which names the learner, and no email.
+A completed trial is announced by `stageTrialCompletedNotices` (`lib/booking/trial-completed-notice.ts`), which both completion paths call inside their completing transaction (the trial route and the auto-complete sweep), so a failed write, or a learner email that cannot be rendered, rolls the completion back for a retry. The learner's bell carries `continueWith` (the expert's name), reads "Continue with {expert}", and opens the plan's checkout page; the learner also gets the `TRIAL_COMPLETED` email with the same heading and button. The expert gets a bell only, which names the learner, and no email.
 
 ---
 

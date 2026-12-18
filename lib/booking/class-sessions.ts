@@ -48,7 +48,7 @@ import type { NovuWorkflowId } from "@/lib/novu/templates/types";
 import {
   prepareAppointmentCancelledEmail,
   prepareClassSessionEmails,
-  stageAppointmentCancelledEmail,
+  stageAppointmentCancelledEmailOrAbort,
   stageClassSessionEmails,
   stageAppointmentRescheduledEmail,
   stageClassExitAvailableEmails,
@@ -420,9 +420,9 @@ export async function cancelClassSession(
             `occ-cancel:${occurrenceId}`,
           )),
         );
-        // Commits with the cancel: a failed write rolls it back for the host to retry.
+        // Commits with the cancel: a failed write or render rolls it back for the host to retry.
         emails.push({
-          rows: await stageAppointmentCancelledEmail(
+          rows: await stageAppointmentCancelledEmailOrAbort(
             tx,
             seatCancelEmailArgs({
               appointmentId,

@@ -631,7 +631,7 @@ async function completionEmail(args: AppointmentCompletedEmailArgs | null) {
   }
   const staged = { rows: [] as StagedRecipientEmail[] };
   const stage = async (tx: Tx) => {
-    // Commits with the completion: a failed write leaves the booking for the next run.
+    // Commits with the completion: a failed write or render leaves the booking for the next run.
     if (args)
       staged.rows = await stageAppointmentCompletedEmails(tx, args, pre);
   };
@@ -1096,7 +1096,7 @@ async function completeTrials(
           });
           // #1775 C-9 — delivery starts the paid trial's earnings hold.
           await stampTrialEarningsHold(tx, trial.paymentId, completedAt);
-          // Commits with the completion: a failed write leaves the trial for the next run.
+          // Commits with the completion: a failed write or render leaves the trial for the next run.
           if (parties) {
             staged.current = await stageTrialCompletedNotices(tx, parties, pre);
           }

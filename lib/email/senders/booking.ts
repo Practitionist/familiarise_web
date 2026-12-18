@@ -66,6 +66,7 @@ import {
   defineBudgetedEmailSender,
   defineLifecyclePreparer,
   defineLifecycleStager,
+  defineRequiredLifecycleStager,
   greet,
   money,
   prepareBuiltSpec,
@@ -277,6 +278,12 @@ export const sendAppointmentCancelledEmail =
 
 export const stageAppointmentCancelledEmail =
   defineLifecycleStager<AppointmentCancelledEmailArgs>(buildCancelledEmail);
+
+/** {@link stageAppointmentCancelledEmail} for a cancel that must not commit without its seats' required email. */
+export const stageAppointmentCancelledEmailOrAbort =
+  defineRequiredLifecycleStager<AppointmentCancelledEmailArgs>(
+    buildCancelledEmail,
+  );
 
 export const prepareAppointmentCancelledEmail =
   defineLifecyclePreparer<AppointmentCancelledEmailArgs>(buildCancelledEmail);
@@ -944,8 +951,11 @@ function buildClassSessionEmail(args: ClassSessionLifecycleEmailArgs): {
   };
 }
 
+/** Staged with the class session change it reports; a required seat's render failure rolls that change back. */
 export const stageClassSessionEmails =
-  defineLifecycleStager<ClassSessionLifecycleEmailArgs>(buildClassSessionEmail);
+  defineRequiredLifecycleStager<ClassSessionLifecycleEmailArgs>(
+    buildClassSessionEmail,
+  );
 
 /** Renders a class session email before the transaction that stages it. */
 export const prepareClassSessionEmails =
@@ -970,8 +980,9 @@ function buildClassExitAvailableEmail(args: ClassExitAvailableEmailArgs) {
   });
 }
 
+/** Staged with the miss that trips the exit right; a seat's render failure rolls that miss back. */
 export const stageClassExitAvailableEmails =
-  defineLifecycleStager<ClassExitAvailableEmailArgs>(
+  defineRequiredLifecycleStager<ClassExitAvailableEmailArgs>(
     buildClassExitAvailableEmail,
   );
 
@@ -1003,8 +1014,11 @@ function buildSessionOutcomeEmail(args: SessionOutcomeEmailArgs) {
 export const prepareSessionOutcomeEmail =
   defineLifecyclePreparer<SessionOutcomeEmailArgs>(buildSessionOutcomeEmail);
 
+/** Staged with the verdict; a seat's render failure rolls the verdict back. */
 export const stageSessionOutcomeEmails =
-  defineLifecycleStager<SessionOutcomeEmailArgs>(buildSessionOutcomeEmail);
+  defineRequiredLifecycleStager<SessionOutcomeEmailArgs>(
+    buildSessionOutcomeEmail,
+  );
 
 export interface SessionOutcomeNoticeEmailArgs {
   emailType: "SESSION_OUTCOME_PROPOSED" | "SESSION_OUTCOME_REVIEWED";
@@ -1134,8 +1148,9 @@ function buildAppointmentCompletedEmail(args: AppointmentCompletedEmailArgs) {
   });
 }
 
+/** Staged with the completion; the learner's render failure rolls the completion back. */
 export const stageAppointmentCompletedEmails =
-  defineLifecycleStager<AppointmentCompletedEmailArgs>(
+  defineRequiredLifecycleStager<AppointmentCompletedEmailArgs>(
     buildAppointmentCompletedEmail,
   );
 
@@ -1212,6 +1227,12 @@ function buildTrialLifecycleEmail(args: TrialLifecycleEmailArgs): {
 
 export const stageTrialLifecycleEmail =
   defineLifecycleStager<TrialLifecycleEmailArgs>(buildTrialLifecycleEmail);
+
+/** {@link stageTrialLifecycleEmail} for a trial change that must not commit without the learner's required email. */
+export const stageTrialLifecycleEmailOrAbort =
+  defineRequiredLifecycleStager<TrialLifecycleEmailArgs>(
+    buildTrialLifecycleEmail,
+  );
 
 /** Renders a trial lifecycle email before the transaction that stages it. */
 export const prepareTrialLifecycleEmail =

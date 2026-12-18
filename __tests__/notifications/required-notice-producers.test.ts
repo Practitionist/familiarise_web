@@ -47,7 +47,7 @@ const mockCancelledEmail = jest.fn(async (..._a: unknown[]) => []);
 const mockTrialEmail = jest.fn(async (..._a: unknown[]) => [{ id: "email" }]);
 jest.mock("../../lib/email/senders/booking", () => ({
   stageAppointmentCancelledEmail: (...a: unknown[]) => mockCancelledEmail(...a),
-  stageTrialLifecycleEmail: (...a: unknown[]) => mockTrialEmail(...a),
+  stageTrialLifecycleEmailOrAbort: (...a: unknown[]) => mockTrialEmail(...a),
 }));
 const mockRescheduledEmail = jest.fn(async (..._a: unknown[]) => ({
   sent: 1,

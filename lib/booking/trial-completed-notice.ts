@@ -3,7 +3,7 @@ import { notifyTrialCompleted } from "@/lib/novu/service";
 import type { StagedTrigger } from "@/lib/novu/outbox";
 import {
   prepareTrialLifecycleEmail,
-  stageTrialLifecycleEmail,
+  stageTrialLifecycleEmailOrAbort,
   type TrialLifecycleEmailArgs,
 } from "@/lib/email/senders/booking";
 import type { PreparedSpecEmails } from "@/lib/email/senders/shared";
@@ -66,7 +66,7 @@ export async function prepareTrialCompletedNotice(
 
 /**
  * The learner gets "Continue with {expert}" by bell and email, the expert a bell,
- * staged in the completing transaction so a failed write rolls the completion back.
+ * staged in the completing transaction so a failed write or render rolls the completion back.
  */
 export async function stageTrialCompletedNotices(
   tx: Tx,
@@ -113,6 +113,6 @@ export async function stageTrialCompletedNotices(
   const email = learnerEmailArgs(args);
   return {
     bells: [...learnerBells, ...expertBells].map((r) => r.staged),
-    emails: email ? await stageTrialLifecycleEmail(tx, email, pre) : [],
+    emails: email ? await stageTrialLifecycleEmailOrAbort(tx, email, pre) : [],
   };
 }

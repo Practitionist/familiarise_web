@@ -26,7 +26,7 @@ jest.mock("../../lib/novu/stage-bell", () => ({ stageBell: jest.fn() }));
 // The seats' emails are staged in the change's own transaction; each records what it was asked.
 jest.mock("../../lib/email/senders/booking", () => ({
   ...jest.requireActual("../../lib/email/senders/booking"),
-  stageAppointmentCancelledEmail: jest.fn(async () => []),
+  stageAppointmentCancelledEmailOrAbort: jest.fn(async () => []),
   stageClassExitAvailableEmails: jest.fn(async () => []),
   stageClassSessionEmails: jest.fn(async () => []),
 }));
@@ -241,7 +241,7 @@ const exitBells = () =>
   );
 
 const senders = jest.requireMock("../../lib/email/senders/booking") as {
-  stageAppointmentCancelledEmail: jest.Mock;
+  stageAppointmentCancelledEmailOrAbort: jest.Mock;
   stageClassExitAvailableEmails: jest.Mock;
   stageClassSessionEmails: jest.Mock;
 };
