@@ -1,8 +1,9 @@
 /**
  * Erasure's mailing footprint against real Postgres: the user's newsletter
- * rows are gone, queued email is dead-lettered and redacted, queued batches
- * lose the address, and the suppression entry stays so the address is never
- * mailed again. Rows owned by anyone else are untouched.
+ * rows are gone, queued email is dead-lettered and redacted, sent email loses
+ * its subject and bodies, queued batches lose the address, and the suppression
+ * entry stays so the address is never mailed again. Rows owned by anyone else
+ * are untouched.
  */
 import { randomUUID } from "node:crypto";
 
@@ -124,6 +125,7 @@ describe("erasure mailing footprint", () => {
       recipientsReplaced: 4,
       entityRefsReplaced: 2,
       replyTosCleared: 1,
+      deliveryEventsScrubbed: 0,
       batchesNarrowed: 1,
       batchesDeadLettered: 2,
       settledBatchesScrubbed: 2,
@@ -173,13 +175,16 @@ describe("erasure mailing footprint", () => {
         textBody: null,
       });
     }
-    expect(row(sent.id)).toMatchObject({
-      recipient: marker,
-      entityRef: marker,
-      status: "SENT",
-    });
+    for (const id of [sent.id, dead.id]) {
+      expect(row(id)).toMatchObject({
+        recipient: marker,
+        subject: REDACTED_ERASED_BODY,
+        htmlBody: REDACTED_ERASED_BODY,
+        textBody: null,
+      });
+    }
+    expect(row(sent.id)).toMatchObject({ entityRef: marker, status: "SENT" });
     expect(row(dead.id)).toMatchObject({
-      recipient: marker,
       status: "DEAD_LETTER",
       lastError: "review:provider_acceptance_unknown",
     });
