@@ -226,11 +226,17 @@ cuts never runs its `finally` and its grants stay until their TTL.
 - **The answer.** `ranOutOfTime(error)` is true for `RequestBudgetSpentError`
   and for Prisma's P2028 when the transaction never started or was rolled back
   at its timeout: nothing committed. Cancel and reschedule convert it with
-  `asOutOfTime` (`lib/booking/out-of-time.ts`) into the appointment lock's own
-  423 `APPOINTMENT_BUSY`, saying nothing was changed; the allocator's
-  `classifyError` answers 409 `LOCK_CONTENTION`. Convert only around the
-  pre-commit phase, never in a route's outer catch, so a failure after the
-  commit is never told "nothing was changed".
+  `asOutOfTime(error, door)` (`lib/booking/out-of-time.ts`) into the
+  appointment lock's own 423 `APPOINTMENT_BUSY`, saying nothing was changed;
+  the allocator's `classifyError` answers 409 `LOCK_CONTENTION`. Convert only
+  around the pre-commit phase, never in a route's outer catch, so a failure
+  after the commit is never told "nothing was changed".
+- **The report.** Each out-of-time refusal reaches Sentry once, as a warning
+  with the original error and one fingerprint per door: `asOutOfTime` reports
+  `[door, "OUT_OF_TIME"]` where it mints the refusal (`"cancel"`,
+  `"reschedule"`), and the allocator's catch reports
+  `["allocator", "OUT_OF_TIME"]`. A new lifecycle door adds its name to
+  `LifecycleDoor`; it never reports at its own call site.
 - **After the commit.** Nothing is rolled back or failed for time. Bound every
   post-commit loop by the request deadline (`deadline()` or `deadline.until`)
   and skip a durable step once it has passed: the cancel's gateway cancels,

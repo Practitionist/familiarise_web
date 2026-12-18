@@ -360,7 +360,7 @@ async function requestReschedule(
     // The door's whole lock wait, slow Redis calls included, ends at one
     // deadline, in time for the release to start before `releaseBy`.
     const { withAppointmentLock } = requestLockTiers(
-      lockWaitUntilOrRefuse(releaseBy, RELEASE_WRITE),
+      lockWaitUntilOrRefuse(releaseBy, RELEASE_WRITE, "reschedule"),
     );
     const result = await withAppointmentLock(appointmentId, (lock) =>
       bookingTransaction(
@@ -1059,7 +1059,7 @@ async function requestReschedule(
       ),
     ).catch((err: unknown) => {
       // Out of time before the commit: the door's busy answer, nothing changed.
-      throw asOutOfTime(err);
+      throw asOutOfTime(err, "reschedule");
     });
 
     // A consultee's proposal that lands in published availability and finds both

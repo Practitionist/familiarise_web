@@ -133,6 +133,11 @@ import { cancelRescheduleTx } from "../fixtures/cancel-reschedule-tx";
 jest.mock("../../lib/novu", () => ({
   notifyAppointmentCancelled: jest.fn().mockResolvedValue(undefined),
 }));
+const mockReportSentryError = jest.fn();
+jest.mock("../../lib/observability/report", () => ({
+  ...jest.requireActual("../../lib/observability/report"),
+  reportSentryError: (...args: unknown[]) => mockReportSentryError(...args),
+}));
 import type { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
@@ -148,6 +153,8 @@ import {
   AppointmentNotFoundError,
 } from "@/utils/errors/RescheduleErrors";
 import { CancelAppointmentSchema } from "@/schemas/appointments";
+import { Refusal } from "@/lib/errors/refusal";
+import { RequestBudgetSpentError } from "@/lib/api/request-budget";
 import { cleanupTentativeOccurrences } from "../../scripts/appointments/cleanup-tentative-occurrences";
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
@@ -1972,7 +1979,7 @@ describe.each([
         makeParams("apt-1"),
       ),
   ],
-])("the %s door's request budget", (_door, call) => {
+])("the %s door's request budget", (door, call) => {
   let mockTx: ReturnType<typeof makeMockTx>;
   let clock: ReturnType<typeof requestClock>;
   const OUT_OF_TIME = {
@@ -2055,6 +2062,58 @@ describe.each([
       expect(await res.json()).toMatchObject(OUT_OF_TIME);
     },
   );
+
+  it("reports a transaction cut for time once, as a warning under the door's own fingerprint, with Prisma's error", async () => {
+    const cause = Object.assign(
+      new Error("Transaction API error: expired transaction"),
+      { code: "P2028" },
+    );
+    (prisma.$transaction as jest.Mock).mockRejectedValue(cause);
+
+    const res = await call();
+
+    expect(res.status).toBe(423);
+    expect(mockReportSentryError).toHaveBeenCalledTimes(1);
+    expect(mockReportSentryError).toHaveBeenCalledWith(
+      cause,
+      expect.objectContaining({
+        level: "warning",
+        fingerprint: [door, "OUT_OF_TIME"],
+      }),
+    );
+  });
+
+  it("reports a write refused for want of time once, the same way", async () => {
+    sessionReadTakes(clock, 14_001);
+
+    const res = await call();
+
+    expect(res.status).toBe(423);
+    expect(mockReportSentryError).toHaveBeenCalledTimes(1);
+    expect(mockReportSentryError).toHaveBeenCalledWith(
+      expect.any(RequestBudgetSpentError),
+      expect.objectContaining({
+        level: "warning",
+        fingerprint: [door, "OUT_OF_TIME"],
+      }),
+    );
+  });
+
+  it("reports nothing for a refusal that is not about time", async () => {
+    (prisma.$transaction as jest.Mock).mockRejectedValue(
+      new Refusal({
+        code: "NOT_NOW",
+        httpStatus: 409,
+        userMessage: "This booking can't be changed right now.",
+      }),
+    );
+
+    const res = await call();
+
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("NOT_NOW");
+    expect(mockReportSentryError).not.toHaveBeenCalled();
+  });
 });
 
 // ═══════════════════════════════════════════════════════════════════════════════

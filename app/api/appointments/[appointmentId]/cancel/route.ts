@@ -1395,7 +1395,7 @@ export async function POST(
       })
       // Out of time before the commit: the door's busy answer, nothing changed.
       .catch((err: unknown) => {
-        throw asOutOfTime(err);
+        throw asOutOfTime(err, "cancel");
       });
     // A replayed 1:1 click runs no transaction, so its consultee's row is persisted here.
     if ("replay" in committed) {
