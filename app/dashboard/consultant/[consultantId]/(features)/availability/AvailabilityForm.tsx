@@ -43,6 +43,7 @@ export function AvailabilityForm({
               onAddSlot={form.handleAddSlot}
               onUpdateSlot={form.handleUpdateSlot}
               onDeleteSlot={form.handleDeleteSlot}
+              onCopyDay={form.handleCopyDay}
               weeklyTimezone={form.weeklyTimezone}
               customTimezone={form.customTimezone}
               profileTimezone={form.profileTimezone}

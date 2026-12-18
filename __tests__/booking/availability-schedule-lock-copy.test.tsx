@@ -24,6 +24,7 @@ const section = (reason: string | null) => (
     onAddSlot={noop}
     onUpdateSlot={noop}
     onDeleteSlot={noop}
+    onCopyDay={noop}
     weeklyTimezone="Asia/Kolkata"
     customTimezone="Asia/Kolkata"
     profileTimezone="Asia/Kolkata"

@@ -168,6 +168,31 @@ describe("useAvailabilityEditor", () => {
     expect(editor.result.current.weeklySlots).toEqual({});
   });
 
+  it("copies a day's hours onto chosen days, replacing theirs, and counts as an edit", () => {
+    const editor = renderEditor();
+    act(() =>
+      editor.result.current.install({
+        scheduleType: "WEEKLY",
+        weeklySlots: {
+          monday: [row("09:00", "12:00"), row("22:00", "02:00")],
+          tuesday: [row("06:00", "07:00")],
+        },
+        customSlots: {},
+      }),
+    );
+    act(() =>
+      editor.result.current.handleCopyDay("monday", ["tuesday", "sunday"]),
+    );
+
+    const { weeklySlots } = editor.result.current;
+    expect(weeklySlots.tuesday).toEqual(weeklySlots.sunday);
+    expect(weeklySlots.tuesday).toEqual([
+      row("09:00", "12:00"),
+      row("22:00", "02:00"),
+    ]);
+    expect(editor.result.current.hasEdits()).toBe(true);
+  });
+
   it("adds a custom date with one empty row and removes it again", () => {
     const editor = renderEditor();
     act(() => editor.result.current.changeScheduleType("CUSTOM"));

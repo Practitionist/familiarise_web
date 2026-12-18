@@ -15,6 +15,7 @@ import {
   getLocalDateString,
 } from "@/utils/dateTimeUtils";
 import { AvailabilityGrid } from "./AvailabilityGrid";
+import { CopyDayHours } from "./CopyDayHours";
 import { sameTimeZone } from "@/utils/schedule/weekly-projection";
 
 export interface AvailabilityEditorProps {
@@ -36,6 +37,8 @@ export interface AvailabilityEditorProps {
     value: string,
   ) => void;
   onDeleteSlot: (dayKey: string, index: number) => void;
+  /** Replaces each of `toDays`' weekly hours with a copy of `fromDay`'s. */
+  onCopyDay: (fromDay: string, toDays: string[]) => void;
   /** The zone the weekly hours are kept in. */
   weeklyTimezone: string;
   /** The zone custom dates are shown and typed in. */
@@ -171,6 +174,7 @@ export function AvailabilityEditor({
   onAddSlot,
   onUpdateSlot,
   onDeleteSlot,
+  onCopyDay,
   weeklyTimezone,
   customTimezone,
   profileTimezone,
@@ -255,17 +259,28 @@ export function AvailabilityEditor({
                 profileTimezone={profileTimezone}
                 browserTimezone={browserTimezone}
               />
-              {DAYS_OF_WEEK.map((day) => (
-                <AvailabilityGrid
-                  key={day}
-                  dayKey={day.toLowerCase()}
-                  label={formatDayDisplay(day)}
-                  slots={weeklySlots[day.toLowerCase()]}
-                  onAddSlot={onAddSlot}
-                  onUpdateSlot={onUpdateSlot}
-                  onDeleteSlot={onDeleteSlot}
-                />
-              ))}
+              {DAYS_OF_WEEK.map((day) => {
+                const dayKey = day.toLowerCase();
+                const label = formatDayDisplay(day);
+                return (
+                  <div key={day} className="space-y-2">
+                    <AvailabilityGrid
+                      dayKey={dayKey}
+                      label={label}
+                      slots={weeklySlots[dayKey]}
+                      onAddSlot={onAddSlot}
+                      onUpdateSlot={onUpdateSlot}
+                      onDeleteSlot={onDeleteSlot}
+                    />
+                    <CopyDayHours
+                      dayKey={dayKey}
+                      label={label}
+                      weeklySlots={weeklySlots}
+                      onCopyDay={onCopyDay}
+                    />
+                  </div>
+                );
+              })}
             </div>
           ) : (
             <InactiveScheduleNote

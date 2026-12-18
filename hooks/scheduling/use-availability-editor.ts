@@ -7,7 +7,7 @@ import {
   gridSnapNotice,
   normaliseSlotToSchedulingGrid,
 } from "@/utils/schedule/formatting";
-import { customDateKey } from "@/utils/schedule/editor-slots";
+import { copyDayWindows, customDateKey } from "@/utils/schedule/editor-slots";
 import type { SlotsType } from "@/utils/schedule/types";
 
 /** One whole schedule as the editor holds it. */
@@ -157,6 +157,14 @@ export function useAvailabilityEditor(
     [scheduleType],
   );
 
+  /** Replaces each of `toDays`' weekly hours with a copy of `fromDay`'s. */
+  const handleCopyDay = useCallback((fromDay: string, toDays: string[]) => {
+    edited.current = true;
+    startTransition(() => {
+      setWeeklySlots((prev) => copyDayWindows(prev, fromDay, toDays));
+    });
+  }, []);
+
   const handlePrevMonth = useCallback(() => {
     setCurrentDate(
       (prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1),
@@ -204,6 +212,7 @@ export function useAvailabilityEditor(
     handleAddSlot,
     handleUpdateSlot,
     handleDeleteSlot,
+    handleCopyDay,
     handlePrevMonth,
     handleNextMonth,
     handleToggleCustomDate,

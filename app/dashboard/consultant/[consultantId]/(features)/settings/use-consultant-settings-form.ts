@@ -622,6 +622,7 @@ export function useConsultantSettingsForm(
     handleAddSlot: editor.handleAddSlot,
     handleUpdateSlot: editor.handleUpdateSlot,
     handleDeleteSlot: editor.handleDeleteSlot,
+    handleCopyDay: editor.handleCopyDay,
     handlePrevMonth: editor.handlePrevMonth,
     handleNextMonth: editor.handleNextMonth,
     handleToggleCustomDate: editor.handleToggleCustomDate,

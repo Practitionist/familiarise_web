@@ -12,6 +12,7 @@ export const editorHandlers = () => ({
   onAddSlot: jest.fn(),
   onUpdateSlot: jest.fn(),
   onDeleteSlot: jest.fn(),
+  onCopyDay: jest.fn(),
 });
 
 export function editorProps(
