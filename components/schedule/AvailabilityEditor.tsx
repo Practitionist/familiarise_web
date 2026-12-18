@@ -136,12 +136,7 @@ function CustomZoneNotice({
   );
 }
 
-/**
- * Compact stand-in for the schedule type that is NOT selected. Editing is
- * per-type; rendering the inactive editor in full (even faded) doubled the
- * page height — with 40+ custom dates it produced screens of washed-out
- * rows that read as endless empty space.
- */
+/** One-line stand-in for the schedule type that is not selected; only the selected type's editor renders. */
 function InactiveScheduleNote({
   label,
   summary,
@@ -244,7 +239,6 @@ export function AvailabilityEditor({
         onValueChange={onScheduleTypeChange}
         className="flex flex-col md:flex-row md:space-x-8 space-y-4 md:space-y-0"
       >
-        {/* Weekly Schedule */}
         <div className="flex-1">
           <div className="flex items-center justify-between mb-4">
             <Label htmlFor="WEEKLY" className="font-medium flex items-center">
@@ -256,10 +250,6 @@ export function AvailabilityEditor({
             </Label>
             <RadioGroupItem id="WEEKLY" value={ScheduleType.WEEKLY} />
           </div>
-          {/* Only the ACTIVE schedule type renders its full editor. The old
-              opacity-40 treatment still rendered the inactive editor at full
-              height — with a season of custom dates that meant screens of
-              washed-out rows that read as endless empty space. */}
           {scheduleType === ScheduleType.WEEKLY ? (
             <div className="space-y-4">
               <WeeklyZoneNotice
@@ -301,7 +291,6 @@ export function AvailabilityEditor({
           )}
         </div>
 
-        {/* Custom Schedule */}
         <div className="flex-1">
           <div className="flex items-center justify-between mb-4">
             <Label htmlFor="CUSTOM" className="font-medium flex items-center">
@@ -364,8 +353,7 @@ export function AvailabilityEditor({
                 </p>
               )}
 
-              {/* A season of custom dates can run 40+ entries — contain them in
-                their own scroll region instead of stretching the page. */}
+              {/* A season of custom dates can run past 40 entries; they scroll in their own region. */}
               {Object.keys(customSlots).length > 0 && (
                 <p className="text-xs text-zinc-500">
                   {Object.keys(customSlots).length} date(s) configured
@@ -404,7 +392,6 @@ export function AvailabilityEditor({
         </div>
       </RadioGroup>
 
-      {/* Slot Validation Feedback - shared component */}
       <SlotValidationFeedback
         slots={scheduleType === ScheduleType.WEEKLY ? weeklySlots : customSlots}
         className="mt-4"

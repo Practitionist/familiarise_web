@@ -7,6 +7,7 @@ import * as React from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 
 import { AvailabilityEditor } from "@/components/schedule/AvailabilityEditor";
+import type { SlotsType } from "@/utils/schedule/types";
 import { editorProps, validRow } from "../fixtures/availability-editor";
 
 const WEEK = {
@@ -20,7 +21,7 @@ const copyButton = (day: string) =>
     name: `Copy these hours to other days (${day})`,
   });
 
-function renderWeek(weeklySlots = WEEK) {
+function renderWeek(weeklySlots: SlotsType = WEEK) {
   const onCopyDay = jest.fn();
   render(<AvailabilityEditor {...editorProps({ weeklySlots, onCopyDay })} />);
   return onCopyDay;

@@ -14,7 +14,10 @@ jest.mock("../../hooks/useTimezone", () => ({
 }));
 
 import ConsultantAvailabilityStep from "@/app/form/onboarding/components/ConsultantAvailabilityStep";
-import type { OnboardingFormData } from "@/utils/onboarding";
+import {
+  PreferredScheduleFormSchema,
+  type OnboardingFormData,
+} from "@/utils/onboarding";
 import {
   resolveWeeklyTimezone,
   weeklyLocalColumnsForSave,
@@ -228,7 +231,7 @@ describe("the wizard's stored hours and the step", () => {
     );
     expect(reason).toBeNull();
 
-    renderStep(payload);
+    renderStep(PreferredScheduleFormSchema.parse(payload));
     expect(shownTimes("Monday")).toEqual(["09:00-12:00", "14:00-17:30"]);
     expect(continueButton()).toBeEnabled();
   });
