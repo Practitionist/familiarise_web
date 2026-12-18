@@ -3,7 +3,10 @@
  * conditional writes the stop module makes, with the same match rules.
  */
 import type { EmailSendingStopReason } from "@prisma/client";
-import type { FailedEmailStore } from "@/jobs/email/retry-failed-emails";
+import type {
+  FailedEmailStore,
+  RelayStopTx,
+} from "@/jobs/email/retry-failed-emails";
 
 export interface FakeStop {
   reason: EmailSendingStopReason;
@@ -70,6 +73,6 @@ export const dailyStop = (until = STOP_UNTIL): FakeStop => ({
 export function noSendingStop(self: () => FailedEmailStore) {
   return {
     emailSendingStop: fakeStopStore().emailSendingStop,
-    $transaction: <T>(fn: (tx: FailedEmailStore) => Promise<T>) => fn(self()),
+    $transaction: <T>(fn: (tx: RelayStopTx) => Promise<T>) => fn(self()),
   };
 }

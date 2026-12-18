@@ -252,8 +252,14 @@ export interface RelayStopTx extends SendingStopTx {
   };
 }
 
+/**
+ * The relay's reads and writes; the Prisma client satisfies it. Its stop table
+ * has the transaction's writes too, so a store can serve as its own transaction.
+ */
 export interface FailedEmailStore
-  extends EmailPolicyReader, SendingStopStore, SendingStopWriter<RelayStopTx> {
+  extends EmailPolicyReader, SendingStopWriter<RelayStopTx> {
+  emailSendingStop: SendingStopStore["emailSendingStop"] &
+    SendingStopTx["emailSendingStop"];
   emailOutbox: {
     findMany(args: Prisma.EmailOutboxFindManyArgs): Promise<EmailOutbox[]>;
     updateMany(

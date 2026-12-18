@@ -269,6 +269,8 @@ describe("email relay settles", () => {
     const store: FailedEmailStore = {
       user: prisma.user,
       emailSuppression: prisma.emailSuppression,
+      emailSendingStop: prisma.emailSendingStop,
+      $transaction: (fn) => prisma.$transaction(fn),
       emailOutbox: {
         findMany: (args) =>
           prisma.emailOutbox.findMany({

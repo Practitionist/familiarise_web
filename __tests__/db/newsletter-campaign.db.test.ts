@@ -185,9 +185,11 @@ const recipients = (campaignId: string) =>
 beforeAll(() => {
   process.env.RESEND_API_KEY = "re_db_tier_fake";
 });
-afterAll(() => {
+afterAll(async () => {
   if (OLD_KEY === undefined) delete process.env.RESEND_API_KEY;
   else process.env.RESEND_API_KEY = OLD_KEY;
+  // One provider account: no stop is left for a later suite.
+  await prisma.emailSendingStop.deleteMany();
 });
 beforeEach(async () => {
   // One provider account: a stop another case left would stop these campaigns too.
