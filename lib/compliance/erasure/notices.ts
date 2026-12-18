@@ -10,6 +10,7 @@ import {
 } from "@/lib/email/deliver";
 import { REDACTED_ERASED_BODY } from "@/lib/email/classify";
 import { EMAIL_BUDGET_MS, SENDERS, supportEmail } from "@/lib/email/config";
+import type { RunReport } from "@/lib/email/send-report";
 import { attemptStaged } from "@/lib/email/send-to-recipients";
 import {
   ERASED_RECIPIENT_PREFIX,
@@ -111,10 +112,18 @@ function redactedNotice(recipient: string) {
   };
 }
 
-/** After commit: one inline send, reported once; the relay finishes what this leaves. */
-export async function sendNotice(notice: StagedNotice | null): Promise<void> {
+/** After commit: one inline send, reported once, or into a sweep's one report; the relay finishes what this leaves. */
+export async function sendNotice(
+  notice: StagedNotice | null,
+  report?: RunReport,
+): Promise<void> {
   if (!notice) return;
-  await attemptStaged([notice], notice.emailType, EMAIL_BUDGET_MS.LIFECYCLE);
+  await attemptStaged(
+    [notice],
+    notice.emailType,
+    EMAIL_BUDGET_MS.LIFECYCLE,
+    report,
+  );
 }
 
 /**

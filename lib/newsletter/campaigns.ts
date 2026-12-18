@@ -225,6 +225,8 @@ export interface CampaignSummary {
   queued: number;
   sent: number;
   failed: number;
+  /** Sent, perhaps, too long ago to resend safely: staff check delivery. */
+  unconfirmed: number;
   skipped: { reason: string; count: number }[];
 }
 
@@ -260,6 +262,7 @@ export async function listRecentCampaigns(): Promise<CampaignSummary[]> {
       queued: total("QUEUED", "STAGED"),
       sent: total("SENT"),
       failed: total("FAILED"),
+      unconfirmed: total("UNCONFIRMED"),
       skipped: own
         .filter((g) => g.status === "SKIPPED")
         .map((g) => ({ reason: g.skipReason ?? "", count: g._count._all })),

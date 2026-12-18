@@ -47,6 +47,7 @@ import type { CreateEmailResponse } from "resend";
 import {
   dailyStop,
   fakeStopStore,
+  noSendingStop,
   type FakeStop,
 } from "../fixtures/sending-stop-store";
 
@@ -363,6 +364,7 @@ describe("runEmailRetryTick — pacing (#1654)", () => {
     jest.useFakeTimers();
     const rows = [makeRow({ id: "fe-a" }), makeRow({ id: "fe-b" })];
     const prisma: FailedEmailStore = {
+      ...noSendingStop(() => prisma),
       user: { findUnique: jest.fn().mockResolvedValue(null) },
       emailOutbox: {
         findMany: jest.fn().mockResolvedValue(rows),
@@ -619,6 +621,7 @@ describe("runEmailRetryTick — provider window anchored on the first attempt", 
   it("keeps the first stamp across retries and replays under the same key inside the window", async () => {
     const row = makeRow();
     const prisma: FailedEmailStore = {
+      ...noSendingStop(() => prisma),
       user: { findUnique: jest.fn().mockResolvedValue(null) },
       emailOutbox: {
         findMany: jest.fn(async () => [{ ...row }]),
@@ -1152,8 +1155,18 @@ describe("runEmailRetryTick — the account-wide sending stop", () => {
   });
 
   it.each<[ErrorName, string, string, string]>([
-    ["daily_quota_exceeded", "DAILY_QUOTA", "daily", "2026-06-17T00:00:00.000Z"],
-    ["monthly_quota_exceeded", "MONTHLY_QUOTA", "monthly", "2026-06-16T13:00:00.000Z"],
+    [
+      "daily_quota_exceeded",
+      "DAILY_QUOTA",
+      "daily",
+      "2026-06-17T00:00:00.000Z",
+    ],
+    [
+      "monthly_quota_exceeded",
+      "MONTHLY_QUOTA",
+      "monthly",
+      "2026-06-16T13:00:00.000Z",
+    ],
   ])(
     "%s writes the stop, holds the row without an attempt and the queue behind it, and stops the run",
     async (name, reason, period, until) => {
@@ -1269,7 +1282,10 @@ describe("runEmailRetryTick — the account-wide sending stop", () => {
       status: "DEAD_LETTER",
       attempts: 5,
     });
-    expect(result).toMatchObject({ deadLettered: 1, stoppedBy: "rate_limited" });
+    expect(result).toMatchObject({
+      deadLettered: 1,
+      stoppedBy: "rate_limited",
+    });
   });
 
   it("dead-letters an unknown 409 at once as a refusal for staff", async () => {
@@ -1327,7 +1343,11 @@ describe("runEmailRetryTick — the account-wide sending stop", () => {
       .fn()
       .mockResolvedValueOnce({
         data: null,
-        error: { name: "invalid_from_address", statusCode: 422, message: "bad" },
+        error: {
+          name: "invalid_from_address",
+          statusCode: 422,
+          message: "bad",
+        },
         headers: null,
       })
       .mockImplementationOnce(refusal("daily_quota_exceeded"));

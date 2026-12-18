@@ -58,7 +58,10 @@ import {
 import { HELD_PRE_LAUNCH } from "../../lib/email/held";
 import { readSendingStop } from "../../lib/email/sending-stop";
 import { runCampaignTick } from "../../lib/newsletter/campaign-send";
-import { recordCampaign } from "../../lib/newsletter/campaigns";
+import {
+  listRecentCampaigns,
+  recordCampaign,
+} from "../../lib/newsletter/campaigns";
 import { recordNewsletterConsent } from "../../lib/newsletter/consent-link";
 import { subscribe, unsubscribe } from "../../lib/newsletter/service";
 import { generateUnsubscribeToken } from "../../lib/newsletter/tokens";
@@ -715,6 +718,10 @@ describe("the sending quota", () => {
       expect.objectContaining({ status: "UNCONFIRMED", skipReason: null }),
     ]);
     expect(await campaignStatus(campaignId)).toBe("FINISHED");
+    const [summary] = (await listRecentCampaigns()).filter(
+      (campaign) => campaign.id === campaignId,
+    );
+    expect(summary).toMatchObject({ unconfirmed: 1, failed: 0 });
   });
 
   it("reports a run's terminal refusals once", async () => {

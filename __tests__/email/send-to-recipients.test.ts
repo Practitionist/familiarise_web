@@ -162,6 +162,34 @@ describe("attemptStaged", () => {
     expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
   });
 
+  it("reports a fan-out's render failures once, not once per recipient", async () => {
+    const { renderEmail } = jest.requireMock<{ renderEmail: jest.Mock }>(
+      "../../lib/email/render",
+    );
+    const sentry = jest.requireMock<{ captureException: jest.Mock }>(
+      "@sentry/nextjs",
+    );
+    renderEmail.mockRejectedValueOnce(new Error("template threw"));
+    renderEmail.mockRejectedValueOnce(new Error("template threw"));
+    jest.spyOn(console, "error").mockImplementation(() => {});
+
+    const result = await sendToRecipients({
+      recipients: [allowed, allowed],
+      emailType: "TEST_EMAIL",
+      from: "Familiarise <notifications@mail.test>",
+      subject: () => "Hello",
+      render: () => React.createElement("p", null, "hi"),
+      entityRef: "test:1",
+      budgetMs: 1000,
+    });
+
+    expect(result.failed).toBe(2);
+    expect(sentry.captureException).toHaveBeenCalledTimes(1);
+    expect(sentry.captureException.mock.calls[0][1]).toMatchObject({
+      extra: { failed: 2 },
+    });
+  });
+
   it("reports a fan-out through sendToRecipients once, with counts by kind", async () => {
     mockDeliver
       .mockResolvedValueOnce(failed("terminal:invalid_api_key"))

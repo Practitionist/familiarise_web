@@ -3,6 +3,7 @@
  * conditional writes the stop module makes, with the same match rules.
  */
 import type { EmailSendingStopReason } from "@prisma/client";
+import type { FailedEmailStore } from "@/jobs/email/retry-failed-emails";
 
 export interface FakeStop {
   reason: EmailSendingStopReason;
@@ -37,7 +38,10 @@ export function fakeStopStore(initial: FakeStop | null = null) {
       return { count: 1 };
     }),
     updateMany: jest.fn(
-      async (args: { where: { until?: UntilFilter }; data: Partial<FakeStop> }) => {
+      async (args: {
+        where: { until?: UntilFilter };
+        data: Partial<FakeStop>;
+      }) => {
         if (!row || !hits(args.where)) return { count: 0 };
         row = { ...row, ...args.data };
         return { count: 1 };
@@ -56,7 +60,16 @@ export const STOP_UNTIL = new Date("2026-06-17T00:00:00Z");
 
 export const dailyStop = (until = STOP_UNTIL): FakeStop => ({
   reason: "DAILY_QUOTA",
-  refusal: "daily_quota_exceeded: You have exceeded your daily email sending quota.",
+  refusal:
+    "daily_quota_exceeded: You have exceeded your daily email sending quota.",
   refusedAt: new Date(until.getTime() - 3_600_000),
   until,
 });
+
+/** No sending stop, and transactions on the store itself, for a relay store a test builds by hand. */
+export function noSendingStop(self: () => FailedEmailStore) {
+  return {
+    emailSendingStop: fakeStopStore().emailSendingStop,
+    $transaction: <T>(fn: (tx: FailedEmailStore) => Promise<T>) => fn(self()),
+  };
+}

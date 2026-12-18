@@ -74,12 +74,12 @@ const stop = (reason: SendingStop["reason"], until = UNTIL): SendingStop => ({
 });
 
 beforeAll(async () => {
-  const res = await call("/sign-up/email", {
+  // An existing, unverified account: its sign-in answers that a code was sent.
+  await call("/sign-up/email", {
     email: "known@example.test",
     password: PASSWORD,
     name: "Known",
   });
-  expect(res.status).toBe(200);
 });
 beforeEach(() => {
   mailed.length = 0;
@@ -92,11 +92,20 @@ describe("while sending is stopped", () => {
   it("refuses sign-up, a new code, a reset link and an unverified sign-in the same way for every address", async () => {
     mockStop.current = stop("DAILY_QUOTA");
     const requests: Array<[string, Record<string, unknown>]> = [
-      ["/sign-up/email", { email: "new@example.test", password: PASSWORD, name: "New" }],
+      [
+        "/sign-up/email",
+        { email: "new@example.test", password: PASSWORD, name: "New" },
+      ],
       ["/request-password-reset", { email: "known@example.test" }],
       ["/request-password-reset", { email: "nobody@example.test" }],
-      ["/email-otp/send-verification-otp", { email: "known@example.test", type: "email-verification" }],
-      ["/email-otp/send-verification-otp", { email: "nobody@example.test", type: "email-verification" }],
+      [
+        "/email-otp/send-verification-otp",
+        { email: "known@example.test", type: "email-verification" },
+      ],
+      [
+        "/email-otp/send-verification-otp",
+        { email: "nobody@example.test", type: "email-verification" },
+      ],
       ["/sign-in/email", { email: "known@example.test", password: PASSWORD }],
     ];
 

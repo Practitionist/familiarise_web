@@ -26,11 +26,13 @@ jest.mock("../../lib/prisma", () => ({
     emailSuppression: {
       findUnique: (...args: unknown[]) => mockFindSuppression(...args),
     },
+    emailSendingStop: { findUnique: async () => null },
   },
 }));
 
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 
+import { noSendingStop } from "../fixtures/sending-stop-store";
 import type { EmailOutbox, Prisma } from "@prisma/client";
 import { deliver } from "@/lib/email/deliver";
 import {
@@ -133,6 +135,7 @@ describe("pre-launch delivery guard", () => {
       status: "PENDING",
     } as EmailOutbox;
     const store: FailedEmailStore = {
+      ...noSendingStop(() => store),
       user: { findUnique: jest.fn().mockResolvedValue(null) },
       emailOutbox: {
         findMany: jest.fn().mockResolvedValue([row]),

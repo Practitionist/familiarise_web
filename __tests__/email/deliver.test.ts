@@ -74,10 +74,7 @@ import {
   type RenderedEmail,
 } from "@/lib/email/deliver";
 import { idempotencyKeyFor } from "@/lib/email/idempotency";
-import {
-  dailyStop,
-  fakeStopStore,
-} from "../fixtures/sending-stop-store";
+import { dailyStop, fakeStopStore } from "../fixtures/sending-stop-store";
 
 /** An inline settle: only while unsettled and before the relay spent an attempt on the row. */
 const inline = (id: string) => ({
@@ -313,7 +310,10 @@ describe("while sending is stopped", () => {
     expect(code).not.toHaveProperty("failure");
     const stopped = expect.stringMatching(/^stopped:daily_quota: /);
     expect(mockUpdate.mock.calls.map(([args]) => args)).toEqual([
-      { where: inline("fe-h"), data: { nextRetryAt: until, lastError: stopped } },
+      {
+        where: inline("fe-h"),
+        data: { nextRetryAt: until, lastError: stopped },
+      },
       {
         where: inline("fe-c"),
         data: { status: "DEAD_LETTER", lastError: stopped },

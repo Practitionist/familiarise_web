@@ -5,22 +5,17 @@
  * an `EmailOutbox` row keyed by its own id in the same transaction as its
  * QUEUED -> STAGED compare-and-set; the inline attempt or the relay sends that
  * row under one idempotency key. A crash after the commit leaves the row to
- * the relay, and a re-run never stages it again. While mail is held for the
- * sending quota no recipient is claimed, and a quota refusal holds the rest.
+ * the relay, and a re-run never stages it again. While the account's sending
+ * is stopped, or due mail is still ahead of it, no recipient is claimed.
  */
 
-import * as Sentry from "@sentry/nextjs";
 import type {
   EmailSuppressionReason,
   NewsletterMailingListMemberStatus,
   Prisma,
 } from "@prisma/client";
 import { EMAIL_BUDGET_MS, SEND_GAP_MS } from "@/lib/email/config";
-import {
-  isQuotaClass,
-  quotaRetryAt,
-  type QuotaClass,
-} from "@/lib/email/classify";
+import { isStopClass } from "@/lib/email/classify";
 import { attempt, getResendClient, stage } from "@/lib/email/deliver";
 import {
   HELD_PRE_LAUNCH,
@@ -28,16 +23,23 @@ import {
   logHeld,
 } from "@/lib/email/delivery-guard";
 import {
-  deferDueMail,
-  mailHeldForQuota,
-  quotaHoldNotice,
-  type HeldMailReader,
-} from "@/lib/email/quota-hold";
-import { reportSendFailures, type SendFailure } from "@/lib/email/send-report";
+  createRunReport,
+  type RunReport,
+  type SendFailure,
+} from "@/lib/email/send-report";
+import {
+  EmailSendingStoppedError,
+  readSendingStop,
+  stopActive,
+  stoppedByOf,
+  type StoppedBy,
+} from "@/lib/email/sending-stop";
 import { findSuppressed, normaliseEmail } from "@/lib/email/suppression";
-import { postOpsChat } from "@/lib/observability/ops-chat";
 import prisma from "@/lib/prisma";
-import { UNSETTLED } from "@/lib/retry/provider-window";
+import {
+  PROVIDER_WINDOW_EXPIRED,
+  UNSETTLED,
+} from "@/lib/retry/provider-window";
 import { campaignMessage, type CampaignContent } from "./campaign-message";
 import {
   CAMPAIGN_EMAIL_TYPE,
@@ -127,6 +129,7 @@ export async function campaignSendRefusal(
 ): Promise<string | null> {
   if (!row.entityRef?.startsWith(CAMPAIGN_REF_PREFIX)) return null;
   const recipient = await prisma.campaignRecipient.findUnique({
+    relationLoadStrategy: "join",
     where: { id: row.id },
     select: { member: { select: MEMBER_SELECT } },
   });
@@ -135,8 +138,8 @@ export async function campaignSendRefusal(
   return live.length > 0 ? null : CONSENT_WITHDRAWN;
 }
 
-/** The reads the campaign's idle probe makes; the Prisma client satisfies it. */
-export interface CampaignWorkReader extends HeldMailReader {
+/** The read the campaign's idle probe makes; the Prisma client satisfies it. */
+export interface CampaignWorkReader {
   campaign: {
     findFirst(args: {
       where: Prisma.CampaignWhereInput;
@@ -145,7 +148,7 @@ export interface CampaignWorkReader extends HeldMailReader {
   };
 }
 
-/** Ticker idle probe: a campaign is due, and no mail is held for the sending quota. */
+/** Ticker idle probe: a campaign is due; the job's probe reads the sending stop first. */
 export async function hasCampaignWork(
   db: CampaignWorkReader,
   now: Date,
@@ -154,7 +157,7 @@ export async function hasCampaignWork(
     where: { status: "SENDING", scheduledAt: { lte: now } },
     select: { id: true },
   });
-  return due !== null && !(await mailHeldForQuota(db));
+  return due !== null;
 }
 
 export interface CampaignTickResult {
@@ -163,15 +166,15 @@ export interface CampaignTickResult {
   sent: number;
   skipped: number;
   finished: number;
-  /** Outbox rows a quota refusal held until the reset, the refused one included. */
-  held: number;
-  /** Set when a quota or rate refusal ended the run's sending. */
-  stoppedBy: QuotaClass | "rate_limited" | null;
+  /** Set when the account's sending is stopped; the run claims nobody more. */
+  stoppedBy: StoppedBy | null;
   errors: string[];
 }
 
 interface Run {
   outOfTime: () => boolean;
+  /** The run's lease: once it aborts no provider call starts. */
+  signal?: AbortSignal;
   result: CampaignTickResult;
   failures: SendFailure[];
 }
@@ -242,33 +245,26 @@ async function sendOne(
     run.result.skipped += 1;
     return;
   }
+  // The rechecks above await the database; a lease lost there starts no send, and the relay sends the row.
+  if (run.signal?.aborted) return;
   const sent = await attempt(staged, message, CAMPAIGN_EMAIL_TYPE, {
     budgetMs: EMAIL_BUDGET_MS.CONTACT_AND_NEWSLETTER,
   });
-  if (sent.success) run.result.sent += 1;
-  else if (sent.failure) await noteFailure(staged.id, sent.failure, run);
-}
-
-/** A quota or rate refusal answers every later send the same way, so it ends the run's sending. */
-async function noteFailure(
-  id: string,
-  failure: SendFailure,
-  run: Run,
-): Promise<void> {
-  run.failures.push(failure);
-  const { kind } = failure;
-  if (kind === "rate_limited" || isQuotaClass(kind))
-    run.result.stoppedBy = kind;
-  if (!isQuotaClass(kind)) return;
-  // The relay's hold: this row waits for the reset with no attempt spent, and so does all due mail.
-  const refusedAt = new Date();
-  const until = quotaRetryAt(kind, refusedAt);
-  const own = await prisma.emailOutbox.updateMany({
-    where: { id, status: UNSETTLED },
-    data: { status: "RETRY", nextRetryAt: until },
-  });
-  run.result.held += own.count + (await deferDueMail(prisma, kind, refusedAt));
-  await postOpsChat(quotaHoldNotice(run.result.held, until));
+  if (sent.success) {
+    run.result.sent += 1;
+    return;
+  }
+  // `attempt()` wrote the stop with this row's outcome; the run's sending ends here.
+  if (sent.error instanceof EmailSendingStoppedError) {
+    run.result.stoppedBy = stoppedByOf(sent.error.stop.reason);
+  }
+  if (!sent.failure) return;
+  run.failures.push(sent.failure);
+  const { kind } = sent.failure;
+  if (isStopClass(kind)) {
+    run.result.stoppedBy =
+      kind === "unknown_rate_limit" ? "rate_limited" : kind;
+  }
 }
 
 /** Sends or skips one claimed batch, paced; false when the run's time ran out part-way. */
@@ -310,7 +306,11 @@ async function sendQueued(
   }
 }
 
-/** Copies each settled outbox row's outcome onto its recipient: sent, an expected refusal, or failed. */
+/**
+ * Copies each settled outbox row's outcome onto its recipient: sent, an
+ * expected refusal, unconfirmed (it may have been accepted too long ago to
+ * resend; staff review it), or failed.
+ */
 async function settleStaged(campaignId: string): Promise<void> {
   await prisma.$executeRaw`
     UPDATE "CampaignRecipient" AS r
@@ -318,6 +318,8 @@ async function settleStaged(campaignId: string): Promise<void> {
           WHEN o."status" = 'SENT' THEN 'SENT'::"CampaignRecipientStatus"
           WHEN o."lastError" LIKE 'policy:%' OR o."lastError" LIKE 'suppressed:%' OR o."lastError" = ${HELD_PRE_LAUNCH}
             THEN 'SKIPPED'::"CampaignRecipientStatus"
+          WHEN o."lastError" = ${PROVIDER_WINDOW_EXPIRED}
+            THEN 'UNCONFIRMED'::"CampaignRecipientStatus"
           ELSE 'FAILED'::"CampaignRecipientStatus"
         END,
         "skipReason" = CASE
@@ -360,9 +362,19 @@ async function finishIfDone(campaignId: string): Promise<boolean> {
   });
 }
 
-/** One run of the campaign step; failures are counted and reported to Sentry once. */
+/**
+ * One run of the campaign step. It claims nobody while the account's sending
+ * is stopped or `heldMailLeft` (due mail the relay has not reached yet goes
+ * first), but still copies outcomes and finishes campaigns. Step errors and
+ * send failures reach Sentry once per run, through the job's `report` when given.
+ */
 export async function runCampaignTick(
-  opts: { signal?: AbortSignal; startedAt?: number } = {},
+  opts: {
+    signal?: AbortSignal;
+    startedAt?: number;
+    report?: RunReport;
+    heldMailLeft?: boolean;
+  } = {},
 ): Promise<CampaignTickResult> {
   const startedAt = opts.startedAt ?? Date.now();
   const run: Run = {
@@ -370,13 +382,13 @@ export async function runCampaignTick(
       run.result.stoppedBy !== null ||
       opts.signal?.aborted === true ||
       Date.now() - startedAt > SEND_START_BUDGET_MS,
+    signal: opts.signal,
     result: {
       campaigns: 0,
       staged: 0,
       sent: 0,
       skipped: 0,
       finished: 0,
-      held: 0,
       stoppedBy: null,
       errors: [],
     },
@@ -387,36 +399,46 @@ export async function runCampaignTick(
     run.result.errors.push("RESEND_API_KEY not configured; no campaign sent");
     return run.result;
   }
-  const due = await prisma.campaign.findMany({
-    where: { status: "SENDING", scheduledAt: { lte: new Date() } },
-    orderBy: [{ scheduledAt: "asc" }, { id: "asc" }],
-    take: MAX_CAMPAIGNS,
-    select: { id: true, subject: true, htmlBody: true, textBody: true },
-  });
-  // Held mail goes first after the reset; until then this run only copies outcomes.
-  const held = due.length > 0 && (await mailHeldForQuota(prisma));
+  const report = opts.report ?? createRunReport();
   const failures: string[] = [];
-  for (const campaign of due) {
-    if (run.outOfTime()) break;
-    run.result.campaigns += 1;
-    try {
-      if (!held) await sendQueued(campaign, run);
-      await settleStaged(campaign.id);
-      if (await finishIfDone(campaign.id)) run.result.finished += 1;
-    } catch (error) {
-      failures.push(error instanceof Error ? error.message : String(error));
-    }
-  }
-  if (failures.length > 0) {
-    run.result.errors.push(
-      `${failures.length} campaign(s) stopped this run: ${failures.at(-1)}`,
-    );
-    Sentry.captureMessage("newsletter campaign step failed", {
-      level: "error",
-      tags: { subsystem: "newsletter" },
-      extra: { campaigns: failures.length, lastError: failures.at(-1) },
+  try {
+    const due = await prisma.campaign.findMany({
+      where: { status: "SENDING", scheduledAt: { lte: new Date() } },
+      orderBy: [{ scheduledAt: "asc" }, { id: "asc" }],
+      take: MAX_CAMPAIGNS,
+      select: { id: true, subject: true, htmlBody: true, textBody: true },
     });
+    const stop = due.length > 0 ? await readSendingStop(prisma) : null;
+    if (stop && stopActive(stop, new Date())) {
+      run.result.stoppedBy = stoppedByOf(stop.reason);
+    }
+    const claim = run.result.stoppedBy === null && opts.heldMailLeft !== true;
+    for (const campaign of due) {
+      if (opts.signal?.aborted) break;
+      run.result.campaigns += 1;
+      try {
+        if (claim && !run.outOfTime()) await sendQueued(campaign, run);
+        await settleStaged(campaign.id);
+        if (await finishIfDone(campaign.id)) run.result.finished += 1;
+      } catch (error) {
+        failures.push(error instanceof Error ? error.message : String(error));
+      }
+    }
+  } finally {
+    if (failures.length > 0) {
+      run.result.errors.push(
+        `${failures.length} campaign(s) stopped this run: ${failures.at(-1)}`,
+      );
+      report.add({
+        message: `newsletter campaign step failed: ${failures.at(-1)}`,
+        fingerprint: ["newsletter-campaign-step", "failed"],
+        emailType: CAMPAIGN_EMAIL_TYPE,
+        rank: 5,
+        extra: { campaigns: failures.length, lastError: failures.at(-1) },
+      });
+    }
+    report.addFailures(CAMPAIGN_EMAIL_TYPE, run.failures);
+    if (!opts.report) report.flush();
   }
-  reportSendFailures(CAMPAIGN_EMAIL_TYPE, run.failures);
   return run.result;
 }

@@ -64,6 +64,7 @@ import {
   startDeadlineShare,
   SWEEP_START_DEADLINE_MS,
 } from "@/lib/cron/run-deadline";
+import { createRunReport } from "@/lib/email/send-report";
 import { reportSentryError } from "@/lib/observability/report";
 import { reportStandingFinding } from "@/lib/observability/standing-finding";
 import {
@@ -902,12 +903,24 @@ async function finalizeCompletedErasureRequests(
     orderBy: { requestedAt: "asc" },
     take: limit,
   });
-  for (const erasureRequestId of new Set([
-    ...settledRequestIds,
-    ...left.map(({ id }) => id),
-  ])) {
-    // A dead-lettered leg is still owed: the vendor never confirmed the erasure.
-    await completeErasureRequestIfSettled(prisma, erasureRequestId, now);
+  // The completion notices' send failures reach Sentry once for the sweep, also when it stops early.
+  const report = createRunReport();
+  try {
+    for (const erasureRequestId of new Set([
+      ...settledRequestIds,
+      ...left.map(({ id }) => id),
+    ])) {
+      // A dead-lettered leg is still owed: the vendor never confirmed the erasure.
+      await completeErasureRequestIfSettled(
+        prisma,
+        erasureRequestId,
+        now,
+        undefined,
+        report,
+      );
+    }
+  } finally {
+    report.flush();
   }
 }
 

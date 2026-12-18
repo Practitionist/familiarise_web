@@ -7,12 +7,15 @@ export type ResendErrorClass =
   | "quota_daily"
   | "quota_monthly"
   | "rate_limited"
+  | "unknown_rate_limit"
   | "in_flight"
   | "idempotency_mismatch"
   | `terminal:${string}`
   | "transient";
 
-export type QuotaClass = "quota_daily" | "quota_monthly";
+/** A refusal that answers every later call the same way, so it stops all sending for a while. */
+export type StopClass =
+  "quota_daily" | "quota_monthly" | "rate_limited" | "unknown_rate_limit";
 
 /** A Resend error body as the SDK resolves it; a thrown error never reaches here. */
 export interface ResendErrorBody {
@@ -68,7 +71,10 @@ function terminalSlug(name: string, message: string): string {
   return hit ? hit[0] : name;
 }
 
-/** The one classification every send path uses; an unlisted name falls back on its status code. */
+/**
+ * The one classification every send path uses. An unlisted name falls back on
+ * its status code: a 429 pauses sending, any other 4xx is final for staff.
+ */
 export function classifyResendError(error: ResendErrorBody): ResendErrorClass {
   const name = error.name ?? "";
   const named = NAMED_CLASSES.get(name);
@@ -77,8 +83,8 @@ export function classifyResendError(error: ResendErrorBody): ResendErrorClass {
     return `terminal:${terminalSlug(name, error.message ?? "")}`;
   }
   const status = error.statusCode ?? null;
-  if (status === 429) return "rate_limited";
-  if (isDefiniteRefusal(error)) {
+  if (status === 429) return "unknown_rate_limit";
+  if (status !== null && status >= 400 && status < 500) {
     const slug = name || `http_${status}`;
     return `terminal:${slug}`;
   }
@@ -94,34 +100,19 @@ export function isDefiniteRefusal(error: ResendErrorBody): boolean {
   return status !== null && status >= 400 && status < 500 && status !== 409;
 }
 
-export function isQuotaClass(kind: string): kind is QuotaClass {
-  return kind === "quota_daily" || kind === "quota_monthly";
+export function isStopClass(kind: string): kind is StopClass {
+  return (
+    kind === "quota_daily" ||
+    kind === "quota_monthly" ||
+    kind === "rate_limited" ||
+    kind === "unknown_rate_limit"
+  );
 }
 
 /** The fingerprint slug of a failure no retry fixes; an idempotency mismatch is still handled as one. */
 export function terminalReason(kind: string): string | null {
   if (kind.startsWith("terminal:")) return kind.slice("terminal:".length);
   return kind === "idempotency_mismatch" ? "invalid_idempotent_request" : null;
-}
-
-/** `lastError` prefix of a row waiting for the sending quota to reset. */
-export const QUOTA_HOLD_PREFIX = "quota:";
-
-/** A monthly refusal does not say when the cycle resets, so the relay asks again after this. */
-export const MONTHLY_QUOTA_RETRY_MS = 60 * 60 * 1000;
-
-/** When a quota-refused message may go out: the daily quota resets at 00:00 UTC. */
-export function quotaRetryAt(kind: QuotaClass, now: Date): Date {
-  if (kind === "quota_monthly") {
-    return new Date(now.getTime() + MONTHLY_QUOTA_RETRY_MS);
-  }
-  return new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1),
-  );
-}
-
-export function isQuotaHold(lastError: string | null): boolean {
-  return lastError?.startsWith(QUOTA_HOLD_PREFIX) ?? false;
 }
 
 /** `name: message` for a Resend error body, so the name survives into lastError. */

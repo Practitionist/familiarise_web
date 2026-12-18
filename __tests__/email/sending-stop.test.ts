@@ -10,7 +10,11 @@ import {
   TRIAL_LEASE_MS,
 } from "@/lib/email/sending-stop";
 import { sendingStoppedMessage } from "@/lib/email/sending-stop-copy";
-import { dailyStop, fakeStopStore, STOP_UNTIL } from "../fixtures/sending-stop-store";
+import {
+  dailyStop,
+  fakeStopStore,
+  STOP_UNTIL,
+} from "../fixtures/sending-stop-store";
 
 const at = (iso: string) => new Date(iso);
 
@@ -42,7 +46,10 @@ describe("passSendingGate", () => {
     });
 
     const store = fakeStopStore(dailyStop());
-    const before = await passSendingGate(store, new Date(STOP_UNTIL.getTime() - 1));
+    const before = await passSendingGate(
+      store,
+      new Date(STOP_UNTIL.getTime() - 1),
+    );
     expect(before).toMatchObject({ open: false, stop: { until: STOP_UNTIL } });
 
     const after = new Date(STOP_UNTIL.getTime() + 1_000);

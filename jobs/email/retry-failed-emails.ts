@@ -20,10 +20,10 @@
  *        - failure → status=RETRY with the next backoff slot, OR
  *          status=DEAD_LETTER if we just used the last attempt (5) or the
  *          error is terminal (#1298: dead key, unverified domain).
- *        - quota refusal → RETRY at the reset (00:00 UTC daily, one hour on
- *          for monthly) with no attempt spent; one write defers every other
- *          due non-credential row to the same instant and the run stops.
- *        - rate limit → no attempt spent, the row stays due, the run stops.
+ *        - quota or rate refusal → the account-wide sending stop
+ *          (lib/email/sending-stop.ts), written with the row's outcome in one
+ *          transaction; the row waits for the deadline, an attempt spent only
+ *          for an unknown 429, and the run stops. No send while it holds.
  *
  * Backoff schedule (mirrors the outbound-webhook worker)
  * ------------------------------------------------------
@@ -50,6 +50,7 @@
 
 import prisma from "@/lib/prisma";
 import type {
+  EmailSendingStopReason,
   EmailSuppression,
   EmailOutbox,
   EmailBatchOutbox,
@@ -70,13 +71,11 @@ import {
   carriesCredential,
   classifyResendError,
   isDefiniteRefusal,
-  isQuotaClass,
-  QUOTA_HOLD_PREFIX,
-  quotaRetryAt,
+  isStopClass,
   resendErrorText,
   terminalReason,
-  type QuotaClass,
   type ResendErrorClass,
+  type StopClass,
 } from "@/lib/email/classify";
 import {
   deliveryPolicyOf,
@@ -85,10 +84,28 @@ import {
 } from "@/lib/email/delivery-policy";
 import { idempotencyKeyFor } from "@/lib/email/idempotency";
 import {
-  deferDueMail,
-  quotaHoldNotice,
-  retryDueWhere,
-} from "@/lib/email/quota-hold";
+  endSendingStop,
+  passSendingGate,
+  readSendingStop,
+  retryAfterMs,
+  stopActive,
+  stopDeadline,
+  stoppedError,
+  stopSending,
+  stoppedByOf,
+  type SendingStopReader,
+  type StoppedBy,
+  type SendingStopStore,
+  type SendingStopTx,
+  type SendingStopWriter,
+  type StopOutcome,
+} from "@/lib/email/sending-stop";
+import { stopReasonWords } from "@/lib/email/sending-stop-copy";
+import {
+  createRunReport,
+  type RunAlert,
+  type RunReport,
+} from "@/lib/email/send-report";
 import {
   findSuppressed,
   normaliseEmail,
@@ -130,8 +147,29 @@ const sleep = (ms: number) =>
 
 export { BACKOFF_MS } from "@/lib/retry/backoff";
 
+/** Rows and batches due a send at `now`; shared by the relay and its idle probe. */
+function retryDueWhere(
+  now: Date,
+): Prisma.EmailOutboxWhereInput & Prisma.EmailBatchOutboxWhereInput {
+  return {
+    OR: [
+      {
+        status: "PENDING",
+        OR: [{ nextRetryAt: null }, { nextRetryAt: { lte: now } }],
+      },
+      { status: "RETRY", nextRetryAt: { lte: now } },
+    ],
+  };
+}
+
 /** The reads the idle probe makes; the Prisma client satisfies it. */
-export interface RetryWorkReader extends CampaignWorkReader {
+export interface RetryWorkReader extends CampaignWorkReader, SendingStopReader {
+  emailOutbox: {
+    findFirst(args: {
+      where: Prisma.EmailOutboxWhereInput;
+      select: { id: true };
+    }): Promise<{ id: string } | null>;
+  };
   emailBatchOutbox: {
     findFirst(args: {
       where: Prisma.EmailBatchOutboxWhereInput;
@@ -140,12 +178,18 @@ export interface RetryWorkReader extends CampaignWorkReader {
   };
 }
 
-/** Ticker idle probe: a due email row, a due batch or a due campaign. */
+/**
+ * Ticker idle probe: a due email row, a due batch or a due campaign. While
+ * sending is stopped its one read is the stop: nothing can be sent before the
+ * deadline, and the first run after it makes the trial send.
+ */
 export async function hasEmailRetryWork(
   db: RetryWorkReader,
   now: Date,
   outOfTime: () => boolean,
 ): Promise<boolean> {
+  if (outOfTime()) return true;
+  if (stopActive(await readSendingStop(db), now)) return false;
   if (outOfTime()) return true;
   const row = await db.emailOutbox.findFirst({
     where: retryDueWhere(now),
@@ -162,6 +206,23 @@ export async function hasEmailRetryWork(
   return hasCampaignWork(db, now);
 }
 
+const STOPPED_BY_CLASS: Record<StopClass, StoppedBy> = {
+  quota_daily: "quota_daily",
+  quota_monthly: "quota_monthly",
+  rate_limited: "rate_limited",
+  unknown_rate_limit: "rate_limited",
+};
+
+/** A stop's alert: its Sentry fingerprint and its rank in the run's one event. */
+const STOP_ALERT: Record<
+  EmailSendingStopReason,
+  { fingerprint: [string, string]; rank: number }
+> = {
+  MONTHLY_QUOTA: { fingerprint: ["email-quota", "monthly"], rank: 2 },
+  DAILY_QUOTA: { fingerprint: ["email-quota", "daily"], rank: 3 },
+  RATE_LIMIT: { fingerprint: ["email-sending-stop", "rate_limit"], rank: 6 },
+};
+
 export interface EmailRetryRunResult {
   scanned: number;
   sent: number;
@@ -169,10 +230,12 @@ export interface EmailRetryRunResult {
   deadLettered: number;
   /** Expected refusals (policy, suppression, pre-launch hold): settled, never paged. */
   refused: number;
-  /** Rows a quota refusal deferred to the reset, the refused row included; no attempt spent. */
+  /** Rows a stop this run started moved to its deadline, the refused row included. */
   held: number;
-  /** Set when a quota or rate refusal ended the run's sending; a later step sends nothing either. */
-  stoppedBy: QuotaClass | "rate_limited" | null;
+  /** Set when the account's sending is stopped; no later step of the run sends. */
+  stoppedBy: StoppedBy | null;
+  /** Every due row was looked at: none is left ahead of a newsletter campaign. */
+  drained: boolean;
   batchesScanned: number;
   batchesSent: number;
   batchesRetried: number;
@@ -180,7 +243,17 @@ export interface EmailRetryRunResult {
   errors: string[];
 }
 
-export interface FailedEmailStore extends EmailPolicyReader {
+/** The writes the relay makes inside a stop's transaction. */
+export interface RelayStopTx extends SendingStopTx {
+  emailBatchOutbox: {
+    updateMany(
+      args: Prisma.EmailBatchOutboxUpdateManyArgs,
+    ): Promise<Prisma.BatchPayload>;
+  };
+}
+
+export interface FailedEmailStore
+  extends EmailPolicyReader, SendingStopStore, SendingStopWriter<RelayStopTx> {
   emailOutbox: {
     findMany(args: Prisma.EmailOutboxFindManyArgs): Promise<EmailOutbox[]>;
     updateMany(
@@ -209,14 +282,21 @@ export interface RelaySender {
   batch: Pick<Resend["batch"], "send">;
 }
 
-/** Settles a row only while it is unsettled; false when another attempt got there first. */
+/** A row is settled only as this run read it: unsettled, with no newer attempt counted. */
+const asRead = (row: { id: string; attempts: number }) => ({
+  id: row.id,
+  status: UNSETTLED,
+  attempts: row.attempts,
+});
+
+/** Settles a row only as this run read it; false when another attempt got there first. */
 async function settleEmail(
   db: FailedEmailStore,
-  id: string,
+  row: EmailOutbox,
   data: Prisma.EmailOutboxUpdateManyMutationInput,
 ): Promise<boolean> {
   const { count } = await db.emailOutbox.updateMany({
-    where: { id, status: UNSETTLED },
+    where: asRead(row),
     data,
   });
   return count > 0;
@@ -224,11 +304,11 @@ async function settleEmail(
 
 async function settleBatch(
   db: FailedEmailStore,
-  id: string,
+  row: EmailBatchOutbox,
   data: Prisma.EmailBatchOutboxUpdateManyMutationInput,
 ): Promise<boolean> {
   const { count } = await db.emailBatchOutbox.updateMany({
-    where: { id, status: UNSETTLED },
+    where: asRead(row),
     data,
   });
   return count > 0;
@@ -264,36 +344,22 @@ function noteRecheckFailure(failures: RecheckFailures, error: unknown): void {
   failures.last = error instanceof Error ? error.message : String(error);
 }
 
-interface DeadLetterAlert {
-  message: string;
-  fingerprint: [string, string];
-  emailType: string;
-  extra?: Record<string, unknown>;
-  /** A quota hold pages like a dead letter but is not one. */
-  quota?: true;
-}
-
-/** Why a run stopped sending: Resend refused for quota or rate, so no later call would land. */
-interface RelayStop {
-  kind: QuotaClass | "rate_limited";
-  until?: Date;
-  held: number;
-}
-
 /** A send Resend did not accept, classified once. */
 interface RelayFailure {
   text: string;
   name: string;
   kind: ResendErrorClass;
   definite: boolean;
+  /** The refusal's Retry-After, which a rate-limit stop lasts. */
+  pauseMs: number | null;
 }
 
-interface RowContext {
+interface RunContext {
   prisma: FailedEmailStore;
   now: () => number;
-  nowDate: Date;
   result: EmailRetryRunResult;
-  alerts: Map<string, DeadLetterAlert>;
+  /** One alert per key, added to the run's one report at its end. */
+  alerts: Map<string, RunAlert>;
 }
 
 /** Sends the stored message verbatim under its row key; never throws. */
@@ -328,6 +394,7 @@ async function sendStoredRow(
       name: response.error.name,
       kind: classifyResendError(response.error),
       definite: isDefiniteRefusal(response.error),
+      pauseMs: retryAfterMs(response.headers),
     };
   } catch (err) {
     return {
@@ -335,68 +402,108 @@ async function sendStoredRow(
       name: "",
       kind: "transient",
       definite: false,
+      pauseMs: null,
     };
   }
 }
 
-/**
- * Holds a quota-refused row until the reset without spending an attempt, and
- * defers every other due non-credential row to the same instant in one write.
- */
-async function holdForQuota(
-  ctx: RowContext,
-  row: EmailOutbox,
-  failure: RelayFailure & { kind: QuotaClass },
-  clearAnchor: { firstAttemptAt?: null },
-): Promise<RelayStop> {
-  // The refusal's own time, not the tick's start: a tick can cross midnight.
-  const refusedAt = new Date(ctx.now());
-  const until = quotaRetryAt(failure.kind, refusedAt);
-  const period = failure.kind === "quota_daily" ? "daily" : "monthly";
-  let held = 0;
-  if (
-    await settleEmail(ctx.prisma, row.id, {
-      status: "RETRY",
-      nextRetryAt: until,
-      lastError: `${QUOTA_HOLD_PREFIX}${failure.text}`,
-      ...clearAnchor,
-    })
-  ) {
-    held += 1;
-  }
-  held += await deferDueMail(ctx.prisma, failure.kind, refusedAt);
-  ctx.result.held += held;
-  ctx.alerts.set(`quota:${period}`, {
-    message: `Resend ${period} sending quota reached; email held until ${until.toISOString()}: ${failure.text}`,
-    fingerprint: ["email-quota", period],
-    emailType: row.emailType,
-    extra: { held, until: until.toISOString() },
-    quota: true,
+/** The run's one alert for a stop it started, when staff must hear of it. */
+function noteStop(ctx: RunContext, outcome: StopOutcome, emailType: string) {
+  if (!outcome.alert) return;
+  const { stop } = outcome;
+  ctx.alerts.set(`stop:${stop.reason}`, {
+    ...STOP_ALERT[stop.reason],
+    message: `Resend ${stopReasonWords(stop.reason)}; email stopped until ${stop.until.toISOString()}: ${stop.refusal}`,
+    emailType,
+    extra: { held: outcome.held, until: stop.until.toISOString() },
   });
-  return { kind: failure.kind, until, held };
 }
 
-/** Settles a refused or failed send; a quota or rate refusal spends no attempt and stops the run. */
+/**
+ * The stop for a quota or rate refusal, written with the refused row's outcome
+ * in one transaction. Only an unknown 429 spends an attempt, so it still ends
+ * after the usual attempts; every other stop leaves the attempts as they were.
+ */
+async function stopForRow(
+  ctx: RunContext,
+  row: { id: string; attempts: number; emailType: string },
+  failure: RelayFailure & { kind: StopClass },
+  writeRow: (
+    tx: RelayStopTx,
+    data: Prisma.EmailOutboxUpdateManyMutationInput &
+      Prisma.EmailBatchOutboxUpdateManyMutationInput,
+  ) => Promise<Prisma.BatchPayload>,
+  extra: { firstAttemptAt?: null } = {},
+): Promise<{ deadLettered: boolean; outcome: StopOutcome | null }> {
+  // The refusal's own time, not the tick's start: a tick can cross midnight.
+  const refusedAt = new Date(ctx.now());
+  const counts = failure.kind === "unknown_rate_limit";
+  const attemptNumber = row.attempts + 1;
+  const exhausted = counts && attemptNumber >= MAX_ATTEMPTS;
+  let deadLettered = false;
+  const outcome = await stopSending(
+    ctx.prisma,
+    failure.kind,
+    {
+      ...stopDeadline(failure.kind, refusedAt, failure.pauseMs),
+      refusal: failure.text,
+      refusedAt,
+    },
+    async (tx, stop) => {
+      if (exhausted) {
+        const { count } = await writeRow(tx, {
+          status: "DEAD_LETTER",
+          attempts: attemptNumber,
+          lastError: failure.text,
+          ...extra,
+        });
+        deadLettered = count > 0;
+        return 0;
+      }
+      const { count } = await writeRow(tx, {
+        status: "RETRY",
+        ...(counts ? { attempts: attemptNumber } : {}),
+        nextRetryAt: stop.until,
+        lastError: stoppedError(stop.reason, failure.text),
+        ...extra,
+      });
+      return count;
+    },
+  );
+  if (outcome) {
+    ctx.result.held += outcome.held;
+    noteStop(ctx, outcome, row.emailType);
+  } else {
+    ctx.result.errors.push(
+      `sending stop could not be recorded: ${failure.text}`,
+    );
+  }
+  ctx.result.stoppedBy = STOPPED_BY_CLASS[failure.kind];
+  return { deadLettered, outcome };
+}
+
+/** Settles a refused or failed send; a quota or rate refusal stops all sending. True when the run must stop. */
 async function settleFailedRow(
-  ctx: RowContext,
+  ctx: RunContext,
   row: EmailOutbox,
   failure: RelayFailure,
   anchorSet: boolean,
-): Promise<RelayStop | null> {
+): Promise<boolean> {
   const { prisma, result, alerts } = ctx;
   // A definite refusal means Resend never accepted the message, so the anchor this call set goes.
   const clearAnchor: { firstAttemptAt?: null } =
     anchorSet && failure.definite ? { firstAttemptAt: null } : {};
   const { kind } = failure;
-  if (isQuotaClass(kind)) {
-    return holdForQuota(ctx, row, { ...failure, kind }, clearAnchor);
-  }
-  if (kind === "rate_limited") {
-    await settleEmail(prisma, row.id, {
-      lastError: failure.text,
-      ...clearAnchor,
-    });
-    return { kind, held: 0 };
+  if (isStopClass(kind)) {
+    const { deadLettered } = await stopForRow(
+      ctx,
+      row,
+      { ...failure, kind },
+      (tx, data) => tx.emailOutbox.updateMany({ where: asRead(row), data }),
+      clearAnchor,
+    );
+    if (deadLettered) result.deadLettered += 1;
+    return true;
   }
 
   const attemptNumber = row.attempts + 1;
@@ -406,12 +513,16 @@ async function settleFailedRow(
       message: `email retry hit a terminal error: ${failure.text}`,
       fingerprint: ["email-retry-terminal", terminal],
       emailType: row.emailType,
+      rank: 1,
+      deadLetter: true,
     });
   } else if (attemptNumber >= MAX_ATTEMPTS) {
     alerts.set(`exhausted:${row.emailType}`, {
       message: `email retry exhausted ${MAX_ATTEMPTS} attempts (${row.emailType}): ${failure.text}`,
       fingerprint: ["email-retry-exhausted", row.emailType],
       emailType: row.emailType,
+      rank: 4,
+      deadLetter: true,
       extra: {
         failedEmailId: row.id,
         attempts: attemptNumber,
@@ -422,7 +533,7 @@ async function settleFailedRow(
 
   if (terminal || attemptNumber >= MAX_ATTEMPTS) {
     if (
-      await settleEmail(prisma, row.id, {
+      await settleEmail(prisma, row, {
         status: "DEAD_LETTER",
         attempts: attemptNumber,
         lastError: failure.text,
@@ -432,7 +543,7 @@ async function settleFailedRow(
       result.deadLettered += 1;
     }
   } else if (
-    await settleEmail(prisma, row.id, {
+    await settleEmail(prisma, row, {
       status: "RETRY",
       attempts: attemptNumber,
       nextRetryAt: nextRetryAt(attemptNumber + 1, new Date(ctx.now())),
@@ -442,7 +553,202 @@ async function settleFailedRow(
   ) {
     result.retried += 1;
   }
-  return null;
+  return false;
+}
+
+/** A row settled without a send: an earlier receipt, a hold, a credential, an expired window or a refusal. */
+async function settleWithoutSend(
+  ctx: RunContext,
+  row: EmailOutbox,
+  nowDate: Date,
+): Promise<boolean> {
+  const { prisma, result } = ctx;
+  // A recorded receipt means Resend accepted it; settle instead of sending again.
+  if (row.resendId || row.sentAt) {
+    if (
+      await settleEmail(prisma, row, {
+        status: "SENT",
+        sentAt: row.sentAt ?? nowDate,
+        lastError: null,
+      })
+    ) {
+      result.sent += 1;
+    }
+    return true;
+  }
+  const heldDomain = heldRecipientDomain(row.recipient);
+  if (heldDomain) {
+    logHeld(row.emailType, heldDomain);
+    if (
+      await settleEmail(prisma, row, {
+        status: "DEAD_LETTER",
+        lastError: HELD_PRE_LAUNCH,
+      })
+    ) {
+      result.refused += 1;
+    }
+    return true;
+  }
+  if (carriesCredential(row.emailType)) {
+    if (
+      await settleEmail(prisma, row, {
+        status: "DEAD_LETTER",
+        lastError: `not replayed: ${row.emailType} carried a single-use credential`,
+      })
+    ) {
+      result.deadLettered += 1;
+    }
+    return true;
+  }
+  // Resend may have accepted a send this old, and its key no longer dedupes a replay.
+  const windowRefusal = providerWindowRefusal(row.firstAttemptAt, nowDate);
+  if (windowRefusal) {
+    if (
+      await settleEmail(prisma, row, {
+        status: "DEAD_LETTER",
+        lastError: windowRefusal,
+      })
+    ) {
+      result.deadLettered += 1;
+    }
+    return true;
+  }
+  return false;
+}
+
+async function relayRows(
+  ctx: RunContext,
+  emails: RelaySender["emails"],
+  batchLimit: number,
+  recheckFailures: RecheckFailures,
+  signal: AbortSignal | undefined,
+): Promise<boolean> {
+  const { prisma, now, result } = ctx;
+  const nowDate = new Date(now());
+  const dueRows = await prisma.emailOutbox.findMany({
+    where: retryDueWhere(nowDate),
+    // Oldest first: held mail goes before anything queued after it.
+    orderBy: [{ nextRetryAt: { sort: "asc", nulls: "first" } }, { id: "asc" }],
+    take: batchLimit,
+  });
+
+  for (const [index, row] of dueRows.entries()) {
+    if (signal?.aborted) return false;
+    result.scanned += 1;
+    if (await settleWithoutSend(ctx, row, nowDate)) continue;
+
+    if (index > 0) await sleep(SEND_GAP_MS);
+    if (signal?.aborted) return false;
+
+    let refusal: string | null;
+    try {
+      refusal = (await reminderSuperseded(row.entityRef))
+        ? REMINDER_SUPERSEDED
+        : ((await recipientRefusal(prisma, row)) ??
+          (await campaignSendRefusal(row, nowDate)));
+    } catch (error) {
+      noteRecheckFailure(recheckFailures, error);
+      continue;
+    }
+    if (refusal) {
+      if (
+        await settleEmail(prisma, row, {
+          status: "DEAD_LETTER",
+          lastError: refusal,
+        })
+      ) {
+        result.refused += 1;
+      }
+      continue;
+    }
+
+    // The rechecks above await the database; a takeover found there starts no send.
+    if (signal?.aborted) return false;
+    let trialUntil: Date | null;
+    let anchorSet: boolean;
+    try {
+      const gate = await passSendingGate(prisma, new Date(now()));
+      if (!gate.open) {
+        result.stoppedBy = stoppedByOf(gate.stop.reason);
+        return false;
+      }
+      trialUntil = gate.trialUntil;
+      anchorSet = await stampFirstAttempt(
+        prisma.emailOutbox,
+        row.id,
+        new Date(now()),
+      );
+    } catch (error) {
+      noteRecheckFailure(recheckFailures, error);
+      continue;
+    }
+    const sent = await sendStoredRow(emails, row);
+    if (!("resendId" in sent)) {
+      if (await settleFailedRow(ctx, row, sent, anchorSet)) return false;
+      continue;
+    }
+    if (trialUntil) await endSendingStop(prisma, trialUntil);
+    if (
+      await settleEmail(prisma, row, {
+        status: "SENT",
+        attempts: row.attempts + 1,
+        sentAt: nowDate,
+        lastError: null,
+        resendId: sent.resendId,
+      })
+    ) {
+      result.sent += 1;
+    }
+  }
+  return dueRows.length < batchLimit;
+}
+
+function emptyResult(): EmailRetryRunResult {
+  return {
+    scanned: 0,
+    sent: 0,
+    retried: 0,
+    deadLettered: 0,
+    refused: 0,
+    held: 0,
+    stoppedBy: null,
+    drained: false,
+    batchesScanned: 0,
+    batchesSent: 0,
+    batchesRetried: 0,
+    batchesDeadLettered: 0,
+    errors: [],
+  };
+}
+
+function recordMetrics(
+  result: EmailRetryRunResult,
+  span: Sentry.Span | undefined,
+): number {
+  const deadLetterCount = result.deadLettered + result.batchesDeadLettered;
+  span?.setAttributes?.({
+    "outbox.scanned": result.scanned,
+    "outbox.sent": result.sent,
+    "outbox.retried": result.retried,
+    "outbox.dead_lettered": result.deadLettered,
+    "outbox.refused": result.refused,
+    "outbox.held": result.held,
+    "outbox.batches_scanned": result.batchesScanned,
+    "outbox.batches_sent": result.batchesSent,
+    "outbox.batches_retried": result.batchesRetried,
+    "outbox.batches_dead_lettered": result.batchesDeadLettered,
+  });
+  Sentry.metrics?.count?.(
+    "email.outbox.sent",
+    result.sent + result.batchesSent,
+  );
+  Sentry.metrics?.count?.(
+    "email.outbox.retried",
+    result.retried + result.batchesRetried,
+  );
+  Sentry.metrics?.count?.("email.outbox.dead_lettered", deadLetterCount);
+  Sentry.metrics?.gauge?.("email.outbox.dead_letter", deadLetterCount);
+  return deadLetterCount;
 }
 
 export async function runEmailRetryTick(params: {
@@ -452,224 +758,62 @@ export async function runEmailRetryTick(params: {
   maxBatch?: number;
   /** The run's lease; once it aborts no further send starts. */
   signal?: AbortSignal;
+  /** The job run's one report; without it this tick reports once itself. */
+  report?: RunReport;
 }): Promise<EmailRetryRunResult> {
   const runBody = async (span?: Sentry.Span): Promise<EmailRetryRunResult> => {
     const { prisma } = params;
     const now = params.now ?? (() => Date.now());
-    const batchLimit = params.maxBatch ?? MAX_BATCH;
-
-    const result: EmailRetryRunResult = {
-      scanned: 0,
-      sent: 0,
-      retried: 0,
-      deadLettered: 0,
-      refused: 0,
-      held: 0,
-      stoppedBy: null,
-      batchesScanned: 0,
-      batchesSent: 0,
-      batchesRetried: 0,
-      batchesDeadLettered: 0,
-      errors: [],
-    };
+    const result = emptyResult();
 
     const sender = params.resend ?? buildResendSender();
     if (!sender) {
       result.errors.push("RESEND_API_KEY not configured; skipping email retry");
       return result;
     }
-    const { emails } = sender;
 
-    const nowDate = new Date(now());
-    const dueRows = await prisma.emailOutbox.findMany({
-      where: retryDueWhere(nowDate),
-      orderBy: [{ nextRetryAt: { sort: "asc", nulls: "first" } }],
-      take: batchLimit,
-    });
+    // One read while sending is stopped: no send can start before the deadline.
+    const stop = await readSendingStop(prisma);
+    if (stop && stopActive(stop, new Date(now()))) {
+      result.stoppedBy = stoppedByOf(stop.reason);
+      return result;
+    }
 
-    const alerts = new Map<string, DeadLetterAlert>();
+    const ctx: RunContext = {
+      prisma,
+      now,
+      result,
+      alerts: new Map(),
+    };
     const recheckFailures: RecheckFailures = { count: 0 };
-    const ctx: RowContext = { prisma, now, nowDate, result, alerts };
-    let stop: RelayStop | null = null;
-
-    for (const [index, row] of dueRows.entries()) {
-      if (params.signal?.aborted) break;
-      result.scanned += 1;
-
-      // A recorded receipt means Resend accepted it; settle instead of sending again.
-      if (row.resendId || row.sentAt) {
-        if (
-          await settleEmail(prisma, row.id, {
-            status: "SENT",
-            sentAt: row.sentAt ?? nowDate,
-            lastError: null,
-          })
-        ) {
-          result.sent += 1;
-        }
-        continue;
-      }
-
-      const heldDomain = heldRecipientDomain(row.recipient);
-      if (heldDomain) {
-        logHeld(row.emailType, heldDomain);
-        if (
-          await settleEmail(prisma, row.id, {
-            status: "DEAD_LETTER",
-            lastError: HELD_PRE_LAUNCH,
-          })
-        ) {
-          result.refused += 1;
-        }
-        continue;
-      }
-
-      if (carriesCredential(row.emailType)) {
-        if (
-          await settleEmail(prisma, row.id, {
-            status: "DEAD_LETTER",
-            lastError: `not replayed: ${row.emailType} carried a single-use credential`,
-          })
-        ) {
-          result.deadLettered += 1;
-        }
-        continue;
-      }
-
-      const windowRefusal = providerWindowRefusal(row.firstAttemptAt, nowDate);
-      if (windowRefusal) {
-        if (
-          await settleEmail(prisma, row.id, {
-            status: "DEAD_LETTER",
-            lastError: windowRefusal,
-          })
-        ) {
-          result.deadLettered += 1;
-        }
-        continue;
-      }
-
-      if (index > 0) await sleep(SEND_GAP_MS);
-      if (params.signal?.aborted) break;
-
-      let refusal: string | null;
-      let anchorSet = false;
-      try {
-        refusal = (await reminderSuperseded(row.entityRef))
-          ? REMINDER_SUPERSEDED
-          : ((await recipientRefusal(prisma, row)) ??
-            (await campaignSendRefusal(row, nowDate)));
-        if (!refusal) {
-          anchorSet = await stampFirstAttempt(
-            prisma.emailOutbox,
-            row.id,
-            new Date(now()),
-          );
-        }
-      } catch (error) {
-        noteRecheckFailure(recheckFailures, error);
-        continue;
-      }
-      if (refusal) {
-        if (
-          await settleEmail(prisma, row.id, {
-            status: "DEAD_LETTER",
-            lastError: refusal,
-          })
-        ) {
-          result.refused += 1;
-        }
-        continue;
-      }
-
-      // The rechecks above await the database; a takeover found there starts no send.
-      if (params.signal?.aborted) break;
-      const sent = await sendStoredRow(emails, row);
-      if ("resendId" in sent) {
-        if (
-          await settleEmail(prisma, row.id, {
-            status: "SENT",
-            attempts: row.attempts + 1,
-            sentAt: nowDate,
-            lastError: null,
-            resendId: sent.resendId,
-          })
-        ) {
-          result.sent += 1;
-        }
-        continue;
-      }
-      stop = await settleFailedRow(ctx, row, sent, anchorSet);
-      if (stop) {
-        result.stoppedBy = stop.kind;
-        break;
-      }
-    }
-
-    // A quota or rate refusal answers every later call the same way, batches included.
-    if (!stop) {
-      await drainBatches({
-        prisma,
-        sender,
-        now,
-        result,
-        alerts,
+    const report = params.report ?? createRunReport();
+    try {
+      result.drained = await relayRows(
+        ctx,
+        sender.emails,
+        params.maxBatch ?? MAX_BATCH,
         recheckFailures,
-        signal: params.signal,
-      });
-    }
-    if (recheckFailures.count > 0) {
-      result.errors.push(
-        `${recheckFailures.count} email(s) left pending: recipient recheck failed (${recheckFailures.last})`,
+        params.signal,
       );
+      // A stop answers every later call the same way, batches included.
+      if (!result.stoppedBy) {
+        await drainBatches(ctx, sender, recheckFailures, params.signal);
+      }
+    } finally {
+      if (recheckFailures.count > 0) {
+        result.errors.push(
+          `${recheckFailures.count} email(s) left pending: recipient recheck failed (${recheckFailures.last})`,
+        );
+      }
+      for (const alert of ctx.alerts.values()) report.add(alert);
+      if (!params.report) report.flush();
     }
 
-    for (const alert of alerts.values()) {
-      Sentry.captureMessage(alert.message, {
-        level: "error",
-        fingerprint: alert.fingerprint,
-        tags: {
-          subsystem: "email",
-          emailType: alert.emailType,
-          ...(alert.quota ? {} : { outbox_dead_letter: "true" }),
-        },
-        ...(alert.extra && { extra: alert.extra }),
-      });
-    }
-
-    const deadLetterCount = result.deadLettered + result.batchesDeadLettered;
-
-    span?.setAttributes?.({
-      "outbox.scanned": result.scanned,
-      "outbox.sent": result.sent,
-      "outbox.retried": result.retried,
-      "outbox.dead_lettered": result.deadLettered,
-      "outbox.refused": result.refused,
-      "outbox.held": result.held,
-      "outbox.batches_scanned": result.batchesScanned,
-      "outbox.batches_sent": result.batchesSent,
-      "outbox.batches_retried": result.batchesRetried,
-      "outbox.batches_dead_lettered": result.batchesDeadLettered,
-    });
-
-    Sentry.metrics?.count?.(
-      "email.outbox.sent",
-      result.sent + result.batchesSent,
-    );
-    Sentry.metrics?.count?.(
-      "email.outbox.retried",
-      result.retried + result.batchesRetried,
-    );
-    Sentry.metrics?.count?.("email.outbox.dead_lettered", deadLetterCount);
-    Sentry.metrics?.gauge?.("email.outbox.dead_letter", deadLetterCount);
-
+    const deadLetterCount = recordMetrics(result, span);
     if (deadLetterCount > 0) {
       await postOpsChat(
         `:warning: [email-outbox] ${deadLetterCount} email(s)/batch(es) dead-lettered (rows=${result.deadLettered}, batches=${result.batchesDeadLettered})`,
       );
-    }
-    if (stop?.until) {
-      await postOpsChat(quotaHoldNotice(stop.held, stop.until));
     }
 
     if (typeof prisma.emailOutbox.count === "function") {
@@ -695,16 +839,189 @@ export async function runEmailRetryTick(params: {
   return runBody(undefined);
 }
 
-async function drainBatches(ctx: {
-  prisma: FailedEmailStore;
-  sender: RelaySender;
-  now: () => number;
-  result: EmailRetryRunResult;
-  alerts: Map<string, DeadLetterAlert>;
-  recheckFailures: RecheckFailures;
-  signal?: AbortSignal;
-}): Promise<void> {
-  const { prisma, sender, now, result, alerts, recheckFailures } = ctx;
+/** A batch's own suppression recheck; a refusal, or null to send `messages` (narrowed when it was never sent). */
+async function batchRecipientRefusal(
+  ctx: RunContext,
+  row: EmailBatchOutbox,
+  messages: BatchMessages,
+): Promise<{ refusal: string } | { messages: BatchMessages } | null> {
+  const { prisma, now } = ctx;
+  const suppressed = await findSuppressed(
+    messages.map((m) => m.to),
+    prisma,
+  );
+  const kept = messages.filter((m) => !suppressed.has(normaliseEmail(m.to)));
+  if (kept.length === messages.length) return { messages };
+  // The key may already name the full payload, so a narrowed one cannot reuse it.
+  if (row.firstAttemptAt)
+    return { refusal: "review:batch_recipient_suppressed" };
+  if (kept.length === 0) return { refusal: "suppressed:all_recipients" };
+  // Resend has never seen this key, so the narrowed payload becomes the row's own.
+  const claimed = await prisma.emailBatchOutbox.updateMany({
+    where: { id: row.id, firstAttemptAt: null },
+    data: { firstAttemptAt: new Date(now()), payload: kept },
+  });
+  return claimed.count === 0 ? null : { messages: kept };
+}
+
+type BatchMessages = ReturnType<typeof batchMessagesSchema.parse>;
+
+/** A batch row settled without a send: an earlier receipt, a bad payload, a hold or an expired window. */
+async function settleBatchWithoutSend(
+  ctx: RunContext,
+  row: EmailBatchOutbox,
+  nowDate: Date,
+): Promise<BatchMessages | null> {
+  const { prisma, result } = ctx;
+  if (row.sentAt) {
+    if (await settleBatch(prisma, row, { status: "SENT", lastError: null })) {
+      result.batchesSent += 1;
+    }
+    return null;
+  }
+  const parsed = batchMessagesSchema.safeParse(row.payload);
+  if (!parsed.success) {
+    if (
+      await settleBatch(prisma, row, {
+        status: "DEAD_LETTER",
+        lastError: "invalid batch payload",
+      })
+    ) {
+      result.batchesDeadLettered += 1;
+    }
+    return null;
+  }
+  const heldDomain = heldRecipientDomain(parsed.data.flatMap(recipientsOf));
+  if (heldDomain) {
+    logHeld(row.emailType, heldDomain);
+    if (
+      await settleBatch(prisma, row, {
+        status: "DEAD_LETTER",
+        lastError: HELD_PRE_LAUNCH,
+      })
+    ) {
+      result.refused += 1;
+    }
+    return null;
+  }
+  const windowRefusal = providerWindowRefusal(row.firstAttemptAt, nowDate);
+  if (windowRefusal) {
+    if (
+      await settleBatch(prisma, row, {
+        status: "DEAD_LETTER",
+        lastError: windowRefusal,
+      })
+    ) {
+      result.batchesDeadLettered += 1;
+    }
+    return null;
+  }
+  return parsed.data;
+}
+
+/** Settles a batch Resend did not accept; a quota or rate refusal stops all sending. True when the run must stop. */
+async function settleFailedBatch(
+  ctx: RunContext,
+  row: EmailBatchOutbox,
+  failure: RelayFailure,
+): Promise<boolean> {
+  const { prisma, result, alerts } = ctx;
+  const { kind } = failure;
+  // Before any attempt is counted: a batch at its last attempt is held, not dead-lettered.
+  if (isStopClass(kind)) {
+    const { deadLettered } = await stopForRow(
+      ctx,
+      row,
+      { ...failure, kind },
+      (tx, data) =>
+        tx.emailBatchOutbox.updateMany({ where: asRead(row), data }),
+    );
+    if (deadLettered) result.batchesDeadLettered += 1;
+    return true;
+  }
+  const attemptNumber = row.attempts + 1;
+  const terminal = terminalReason(kind);
+  if (terminal) {
+    alerts.set(`terminal:${terminal}`, {
+      message: `email retry hit a terminal error: ${failure.text}`,
+      fingerprint: ["email-retry-terminal", terminal],
+      emailType: row.emailType,
+      rank: 1,
+      deadLetter: true,
+    });
+  } else if (attemptNumber >= MAX_ATTEMPTS) {
+    alerts.set(`batch-exhausted:${row.emailType}`, {
+      message: `email batch retry exhausted ${MAX_ATTEMPTS} attempts (${row.emailType}): ${failure.text}`,
+      fingerprint: ["email-batch-retry-exhausted", row.emailType],
+      emailType: row.emailType,
+      rank: 4,
+      deadLetter: true,
+      extra: {
+        failedEmailBatchId: row.id,
+        attempts: attemptNumber,
+        lastError: failure.text,
+      },
+    });
+  }
+  if (terminal || attemptNumber >= MAX_ATTEMPTS) {
+    if (
+      await settleBatch(prisma, row, {
+        status: "DEAD_LETTER",
+        attempts: attemptNumber,
+        lastError: failure.text,
+      })
+    ) {
+      result.batchesDeadLettered += 1;
+    }
+  } else if (
+    await settleBatch(prisma, row, {
+      status: "RETRY",
+      attempts: attemptNumber,
+      nextRetryAt: nextRetryAt(attemptNumber + 1, new Date(ctx.now())),
+      lastError: failure.text,
+    })
+  ) {
+    result.batchesRetried += 1;
+  }
+  return false;
+}
+
+async function sendBatchRow(
+  sender: RelaySender,
+  row: EmailBatchOutbox,
+  messages: BatchMessages,
+): Promise<RelayFailure | null> {
+  try {
+    const response = await sender.batch.send(messages, {
+      idempotencyKey: row.idempotencyKey || `failed-email-batch:${row.id}`,
+      signal: AbortSignal.timeout(EMAIL_BUDGET_MS.JOB),
+    } as CreateBatchRequestOptions);
+    if (!response.error) return null;
+    return {
+      text: resendErrorText(response.error),
+      name: response.error.name,
+      kind: classifyResendError(response.error),
+      definite: isDefiniteRefusal(response.error),
+      pauseMs: retryAfterMs(response.headers),
+    };
+  } catch (err) {
+    return {
+      text: err instanceof Error ? err.message : String(err),
+      name: "",
+      kind: "transient",
+      definite: false,
+      pauseMs: null,
+    };
+  }
+}
+
+async function drainBatches(
+  ctx: RunContext,
+  sender: RelaySender,
+  recheckFailures: RecheckFailures,
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  const { prisma, now, result } = ctx;
   const nowDate = new Date(now());
   const dueBatches = await prisma.emailBatchOutbox.findMany({
     where: retryDueWhere(nowDate),
@@ -713,128 +1030,57 @@ async function drainBatches(ctx: {
   });
 
   for (const [index, row] of dueBatches.entries()) {
-    if (ctx.signal?.aborted) break;
+    if (signal?.aborted) break;
     result.batchesScanned += 1;
-
-    if (row.sentAt) {
-      if (
-        await settleBatch(prisma, row.id, { status: "SENT", lastError: null })
-      ) {
-        result.batchesSent += 1;
-      }
-      continue;
-    }
-
-    const parsed = batchMessagesSchema.safeParse(row.payload);
-    if (!parsed.success) {
-      if (
-        await settleBatch(prisma, row.id, {
-          status: "DEAD_LETTER",
-          lastError: "invalid batch payload",
-        })
-      ) {
-        result.batchesDeadLettered += 1;
-      }
-      continue;
-    }
-    let messages = parsed.data;
-
-    const heldDomain = heldRecipientDomain(messages.flatMap(recipientsOf));
-    if (heldDomain) {
-      logHeld(row.emailType, heldDomain);
-      if (
-        await settleBatch(prisma, row.id, {
-          status: "DEAD_LETTER",
-          lastError: HELD_PRE_LAUNCH,
-        })
-      ) {
-        result.refused += 1;
-      }
-      continue;
-    }
-
-    const windowRefusal = providerWindowRefusal(row.firstAttemptAt, nowDate);
-    if (windowRefusal) {
-      if (
-        await settleBatch(prisma, row.id, {
-          status: "DEAD_LETTER",
-          lastError: windowRefusal,
-        })
-      ) {
-        result.batchesDeadLettered += 1;
-      }
-      continue;
-    }
+    const parsed = await settleBatchWithoutSend(ctx, row, nowDate);
+    if (!parsed) continue;
 
     if (index > 0) await sleep(SEND_GAP_MS);
-    if (ctx.signal?.aborted) break;
+    if (signal?.aborted) break;
 
-    let refusal: string | null = null;
+    let checked: Awaited<ReturnType<typeof batchRecipientRefusal>>;
+    let trialUntil: Date | null;
     try {
-      const suppressed = await findSuppressed(
-        messages.map((m) => m.to),
-        prisma,
-      );
-      const kept = messages.filter(
-        (m) => !suppressed.has(normaliseEmail(m.to)),
-      );
-      if (kept.length === messages.length) {
+      // The gate before any anchor: a batch the stop holds was never seen by Resend.
+      const gate = await passSendingGate(prisma, new Date(now()));
+      if (!gate.open) {
+        result.stoppedBy = stoppedByOf(gate.stop.reason);
+        break;
+      }
+      trialUntil = gate.trialUntil;
+      checked = await batchRecipientRefusal(ctx, row, parsed);
+      if (checked && "messages" in checked && checked.messages === parsed) {
         await stampFirstAttempt(
           prisma.emailBatchOutbox,
           row.id,
           new Date(now()),
         );
-      } else if (row.firstAttemptAt) {
-        // The key may already name the full payload, so a narrowed one cannot reuse it.
-        refusal = "review:batch_recipient_suppressed";
-      } else if (kept.length === 0) {
-        refusal = "suppressed:all_recipients";
-      } else {
-        // Resend has never seen this key, so the narrowed payload becomes the row's own.
-        const claimed = await prisma.emailBatchOutbox.updateMany({
-          where: { id: row.id, firstAttemptAt: null },
-          data: { firstAttemptAt: new Date(now()), payload: kept },
-        });
-        if (claimed.count === 0) continue;
-        messages = kept;
       }
     } catch (error) {
       noteRecheckFailure(recheckFailures, error);
       continue;
     }
-    if (refusal) {
+    if (!checked) continue;
+    if ("refusal" in checked) {
       if (
-        await settleBatch(prisma, row.id, {
+        await settleBatch(prisma, row, {
           status: "DEAD_LETTER",
-          lastError: refusal,
+          lastError: checked.refusal,
         })
       ) {
-        if (refusal.startsWith("suppressed:")) result.refused += 1;
+        if (checked.refusal.startsWith("suppressed:")) result.refused += 1;
         else result.batchesDeadLettered += 1;
       }
       continue;
     }
 
     // The rechecks above await the database; a takeover found there starts no send.
-    if (ctx.signal?.aborted) break;
-    let sendError: string | undefined;
-    let kind: ResendErrorClass = "transient";
-    try {
-      const response = await sender.batch.send(messages, {
-        idempotencyKey: row.idempotencyKey || `failed-email-batch:${row.id}`,
-        signal: AbortSignal.timeout(EMAIL_BUDGET_MS.JOB),
-      } as CreateBatchRequestOptions);
-      if (response.error) {
-        sendError = resendErrorText(response.error);
-        kind = classifyResendError(response.error);
-      }
-    } catch (err) {
-      sendError = err instanceof Error ? err.message : String(err);
-    }
-
-    if (!sendError) {
+    if (signal?.aborted) break;
+    const failure = await sendBatchRow(sender, row, checked.messages);
+    if (!failure) {
+      if (trialUntil) await endSendingStop(prisma, trialUntil);
       if (
-        await settleBatch(prisma, row.id, {
+        await settleBatch(prisma, row, {
           status: "SENT",
           attempts: row.attempts + 1,
           sentAt: nowDate,
@@ -845,53 +1091,7 @@ async function drainBatches(ctx: {
       }
       continue;
     }
-
-    const attemptNumber = row.attempts + 1;
-    const terminal = terminalReason(kind);
-    if (terminal) {
-      alerts.set(`terminal:${terminal}`, {
-        message: `email retry hit a terminal error: ${sendError}`,
-        fingerprint: ["email-retry-terminal", terminal],
-        emailType: row.emailType,
-      });
-    } else if (attemptNumber >= MAX_ATTEMPTS) {
-      alerts.set(`batch-exhausted:${row.emailType}`, {
-        message: `email batch retry exhausted ${MAX_ATTEMPTS} attempts (${row.emailType}): ${sendError}`,
-        fingerprint: ["email-batch-retry-exhausted", row.emailType],
-        emailType: row.emailType,
-        extra: {
-          failedEmailBatchId: row.id,
-          attempts: attemptNumber,
-          lastError: sendError,
-        },
-      });
-    }
-
-    if (terminal || attemptNumber >= MAX_ATTEMPTS) {
-      if (
-        await settleBatch(prisma, row.id, {
-          status: "DEAD_LETTER",
-          attempts: attemptNumber,
-          lastError: sendError,
-        })
-      ) {
-        result.batchesDeadLettered += 1;
-      }
-    } else if (
-      await settleBatch(prisma, row.id, {
-        status: "RETRY",
-        attempts: attemptNumber,
-        nextRetryAt: nextRetryAt(attemptNumber + 1, nowDate),
-        lastError: sendError,
-      })
-    ) {
-      result.batchesRetried += 1;
-    }
-    // A quota or rate refusal answers the next batch the same way.
-    if (isQuotaClass(kind) || kind === "rate_limited") {
-      result.stoppedBy = kind;
-      break;
-    }
+    if (await settleFailedBatch(ctx, row, failure)) break;
   }
 }
 
@@ -907,7 +1107,8 @@ function buildResendSender(): RelaySender | null {
 // EmailOutbox has no IN_FLIGHT soft lock, so the cron lock is the only thing
 // keeping two overlapping ticks from double-sending a row. It fails closed: an
 // unavailable lock fails the tick loudly, and deferred rows resume next tick.
-// The newsletter campaign step runs after the relay, on the same lock and clock.
+// The newsletter campaign step runs after the relay, on the same lock, clock
+// and report; it claims nobody while sending is stopped or due mail is left.
 export async function retryFailedEmails(opts?: {
   /** The ticker's bite; omitted, the run drains MAX_BATCH. */
   limit?: number;
@@ -917,17 +1118,28 @@ export async function retryFailedEmails(opts?: {
     { failMode: "closed" },
     async ({ signal }) => {
       const startedAt = Date.now();
-      const relay = await runEmailRetryTick({
-        prisma,
-        maxBatch: opts?.limit,
-        signal,
-      });
-      const campaigns = await runCampaignTick({ signal, startedAt });
-      return {
-        ...relay,
-        errors: [...relay.errors, ...campaigns.errors],
-        campaigns,
-      };
+      const report = createRunReport();
+      try {
+        const relay = await runEmailRetryTick({
+          prisma,
+          maxBatch: opts?.limit,
+          signal,
+          report,
+        });
+        const campaigns = await runCampaignTick({
+          signal,
+          startedAt,
+          report,
+          heldMailLeft: relay.stoppedBy !== null || !relay.drained,
+        });
+        return {
+          ...relay,
+          errors: [...relay.errors, ...campaigns.errors],
+          campaigns,
+        };
+      } finally {
+        report.flush();
+      }
     },
   );
 }
