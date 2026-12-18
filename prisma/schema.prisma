@@ -6045,7 +6045,7 @@ model Payment {
   // Hard delete remains possible only while no money row references this.
   deletedAt            DateTime?      @db.Timestamptz(3)
   expiresAt            DateTime?      @db.Timestamptz(3) // For tracking payment intent expiration
-  capturedAt           DateTime?      @db.Timestamptz(3) // capture time; the 48 h allocate-or-refund clock (null → createdAt)
+  capturedAt           DateTime?      @db.Timestamptz(3) // the capture handler's clock, stamped up to the tx timeout before commit, so never a watermark; the 48 h allocate-or-refund clock (null → createdAt)
   isMockPayment        Boolean        @default(false) // For development: mock payments skip gateway calls
 
   // The country the sale was taxed in (ISO 3166-1 alpha-2); every consumer sale written now is IN, older rows may differ.

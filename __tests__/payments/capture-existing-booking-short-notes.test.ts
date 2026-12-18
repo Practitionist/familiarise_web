@@ -35,7 +35,10 @@ const tx = {
     findFirst: jest.fn(async () => null),
     updateMany: jest.fn(async () => ({ count: 1 })),
   },
-  appointmentParticipant: { findMany: jest.fn(async () => []) },
+  appointmentParticipant: {
+    findMany: jest.fn(async () => []),
+    updateMany: jest.fn(async () => ({ count: 2 })),
+  },
   expertProfile: { findUnique: jest.fn(async () => null) },
   consultation: { findUnique: jest.fn() },
   mentorship: { findUnique: jest.fn() },
@@ -510,6 +513,27 @@ describe("a capture on a booking that already exists", () => {
         tx,
       );
       expect(transitionTrial).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each<BookedType>(["TRIAL", "CONSULTATION", "MENTORSHIP"])(
+    "links the %s booking's seats to the captured payment, by the booked type",
+    async (kind) => {
+      primeBooking(kind);
+
+      // The notes name another kind; the booked row decides.
+      expectConfirmed(
+        await handlePaymentSuccess(
+          "order_1",
+          { appointmentType: "WEBINAR" },
+          599400,
+          "pay_1",
+        ),
+      );
+      expect(tx.appointmentParticipant.updateMany).toHaveBeenCalledWith({
+        where: { appointmentId: "appt-1", paymentId: null },
+        data: { paymentId: "pay1" },
+      });
     },
   );
 
