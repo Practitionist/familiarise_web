@@ -13,6 +13,7 @@ import {
 } from "../../../lib/email/delivery-policy";
 import { readInboxPage } from "../../../lib/support/case-read";
 import { supportMonthlyComplianceReport } from "../../../lib/support/case-service";
+import { createSupportTicket } from "../../../lib/support/create-ticket";
 import { CASE_TOPIC_LABEL } from "../../../lib/support/case-topic";
 import { parseInboxFilters } from "../../../lib/support/inbox-query";
 import { operatorYearMonth } from "../../../lib/time/operator-zone";
@@ -148,39 +149,70 @@ it("files one privacy case with a reference, the grievance clocks and its receip
   expect(report.cases.find((c) => c.id === filed.id)?.grievance).toBe(true);
 });
 
-it("binds the receipt to the filer's account and leaves the complaint text out of it", async () => {
-  const filer = await seedUser();
-  const { body } = await fileAs(filer.userId);
-  const filed = await caseOf(body.referenceNumber);
+/** What the case receipt holds, and what the send-time check answers once the account's address changes. */
+async function receiptTerms(
+  supportCase: { id: string; referenceNumber: string | null },
+  filerId: string,
+  caseText: string,
+) {
   const receipt = await prisma.emailOutbox.findFirstOrThrow({
     where: {
-      entityRef: `case-created:${filed.id}`,
+      entityRef: `case-created:${supportCase.id}`,
       emailType: "SUPPORT_TICKET_RECEIVED",
     },
   });
-
-  expect(receipt).toMatchObject({
-    deliveryUserId: filer.userId,
-    deliveryCategory: null,
-  });
-  expect(`${receipt.htmlBody} ${receipt.textBody}`).toContain(
-    filed.referenceNumber,
-  );
-  expect(`${receipt.htmlBody} ${receipt.textBody}`).not.toContain(
-    COMPLAINT.description,
-  );
-  // The relay rereads the account before it sends: a changed address is refused.
+  const body = `${receipt.htmlBody} ${receipt.textBody}`;
   await prisma.user.update({
-    where: { id: filer.userId },
-    data: { email: `moved-${filer.userId}@db-tier.example.invalid` },
+    where: { id: filerId },
+    data: { email: `moved-${filerId}@db-tier.example.invalid` },
   });
-  expect(
-    await emailPolicyRefusal(
+  return {
+    deliveryUserId: receipt.deliveryUserId,
+    deliveryCategory: receipt.deliveryCategory,
+    namesReference: body.includes(String(supportCase.referenceNumber)),
+    holdsCaseText: body.includes(caseText),
+    afterAddressChange: await emailPolicyRefusal(
       deliveryPolicyOf(receipt),
       receipt.recipient,
       prisma,
     ),
-  ).toBe("recipient_changed");
+  };
+}
+
+const boundReceiptOf = (filerId: string) => ({
+  deliveryUserId: filerId,
+  deliveryCategory: null,
+  namesReference: true,
+  holdsCaseText: false,
+  afterAddressChange: "recipient_changed",
+});
+
+it("binds the receipt to the filer's account and leaves the complaint text out of it", async () => {
+  const filer = await seedUser();
+  const { body } = await fileAs(filer.userId);
+
+  expect(
+    await receiptTerms(
+      await caseOf(body.referenceNumber),
+      filer.userId,
+      COMPLAINT.description,
+    ),
+  ).toEqual(boundReceiptOf(filer.userId));
+});
+
+it("sends a general ticket's receipt on the same terms", async () => {
+  const filer = await seedUser();
+  const description = "My invoice shows the wrong billing address.";
+  const ticket = await createSupportTicket({
+    userId: filer.userId,
+    title: "Invoice address",
+    description,
+    filedBy: "requester",
+  });
+
+  expect(await receiptTerms(ticket, filer.userId, description)).toEqual(
+    boundReceiptOf(filer.userId),
+  );
 });
 
 it("takes a second identical filing as a case of its own, as each filing was its own record", async () => {
