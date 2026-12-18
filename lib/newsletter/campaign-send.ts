@@ -104,8 +104,8 @@ async function skipReasons(
 }
 
 /**
- * The relay's recheck before it retries a campaign message: the member must
- * still be subscribed with a live consent. Null for any other message.
+ * The recheck before every send of a campaign message, inline or by the relay:
+ * the member must still be subscribed with a live consent. Null for any other message.
  */
 export async function campaignSendRefusal(
   row: { id: string; entityRef: string | null },
