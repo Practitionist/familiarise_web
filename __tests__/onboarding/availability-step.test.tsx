@@ -469,6 +469,34 @@ describe("an account that already has a time zone, on a device in another", () =
     });
   });
 
+  it("a Kathmandu account's custom time moves to the time the wizard is handed, with the notice", () => {
+    freezeNow("2026-01-02T20:00:00.000Z");
+    try {
+      const { onNext } = renderStep({ timezone: "Asia/Kathmandu" });
+      chooseScheduleType("Custom Schedule");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Tuesday, January 6, 2026" }),
+      );
+      typeSlot("Tuesday, January 6", 1, "10:00", "12:00");
+
+      expect(shownTimes("Tuesday, January 6")).toEqual(["10:15-12:15"]);
+      expect(
+        screen.getByLabelText("Tuesday, January 6 start, slot 1"),
+      ).toHaveAccessibleDescription(
+        "Moved to 10:15–12:15 so it starts on the half-hour booking grid.",
+      );
+      // 10:15 on 6 January in Kathmandu.
+      expect(continued(onNext).customSlots).toEqual([
+        {
+          startsAt: "2026-01-06T04:30:00.000Z",
+          endsAt: "2026-01-06T06:30:00.000Z",
+        },
+      ]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("types a date either side of a clock change in the account zone's time, from a device with no clock change", () => {
     mockDeviceZone = "Asia/Kolkata";
     // Monday 2 March 2026; Los Angeles springs forward on Sunday 8 March.

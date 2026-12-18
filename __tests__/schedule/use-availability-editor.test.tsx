@@ -136,6 +136,76 @@ describe("useAvailabilityEditor", () => {
     });
   });
 
+  describe("a schedule in Asia/Kathmandu, where the offset has changed since the probe date", () => {
+    const openCustomDate = (editor: Editor, date: string) => {
+      act(() => editor.result.current.changeScheduleType("CUSTOM"));
+      act(() => editor.result.current.handleToggleCustomDate(date, false));
+    };
+
+    it("moves a custom date's off-grid time to the time that is saved, and says so", () => {
+      const editor = renderEditor("Asia/Kathmandu");
+      openCustomDate(editor, "2026-03-10");
+      type(editor, "2026-03-10", 0, "10:00", "12:00");
+
+      expect(editor.result.current.customSlots["2026-03-10"][0]).toMatchObject({
+        startTime: "10:15",
+        endTime: "12:15",
+        isValid: true,
+        snapNotice:
+          "Moved to 10:15–12:15 so it starts on the half-hour booking grid.",
+      });
+    });
+
+    it("leaves a custom date's on-grid time as typed, with no notice", () => {
+      const editor = renderEditor("Asia/Kathmandu");
+      openCustomDate(editor, "2026-03-10");
+      type(editor, "2026-03-10", 0, "10:15", "12:15");
+
+      const typed = editor.result.current.customSlots["2026-03-10"][0];
+      expect(typed).toMatchObject({
+        startTime: "10:15",
+        endTime: "12:15",
+        isValid: true,
+      });
+      expect(typed.snapNotice).toBeUndefined();
+    });
+
+    it("still snaps weekly hours on the probe date", () => {
+      const editor = renderEditor("Asia/Kathmandu");
+      act(() => editor.result.current.handleAddSlot("monday"));
+      type(editor, "monday", 0, "10:00", "12:00");
+
+      const typed = editor.result.current.weeklySlots.monday[0];
+      expect(typed).toMatchObject({ startTime: "10:00", endTime: "12:00" });
+      expect(typed.snapNotice).toBeUndefined();
+    });
+  });
+
+  it("a custom date in a half-hour zone snaps as it always did", () => {
+    const editor = renderEditor("Asia/Kolkata");
+    act(() => editor.result.current.changeScheduleType("CUSTOM"));
+    act(() =>
+      editor.result.current.handleToggleCustomDate("2026-03-10", false),
+    );
+    type(editor, "2026-03-10", 0, "10:00", "12:00");
+    expect(editor.result.current.customSlots["2026-03-10"][0]).toMatchObject({
+      startTime: "10:00",
+      endTime: "12:00",
+      snapNotice: undefined,
+    });
+
+    act(() =>
+      editor.result.current.handleToggleCustomDate("2026-03-11", false),
+    );
+    type(editor, "2026-03-11", 0, "15:15", "16:15");
+    expect(editor.result.current.customSlots["2026-03-11"][0]).toMatchObject({
+      startTime: "15:30",
+      endTime: "16:30",
+      snapNotice:
+        "Moved to 15:30–16:30 so it starts on the half-hour booking grid.",
+    });
+  });
+
   it("deletes a row, and drops the day when its last row goes", () => {
     const editor = renderEditor();
     act(() =>

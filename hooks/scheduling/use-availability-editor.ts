@@ -96,7 +96,12 @@ export function useAvailabilityEditor(
           [field]: value,
           isOvernightUTC: undefined,
         };
-        const snappedSlot = normaliseSlotToSchedulingGrid(typedSlot, timezone);
+        // A custom date snaps with its own date's offset, the one the save uses.
+        const snappedSlot = normaliseSlotToSchedulingGrid(
+          typedSlot,
+          timezone,
+          scheduleType === ScheduleType.CUSTOM ? day : undefined,
+        );
         const editedSlot = {
           ...snappedSlot,
           snapNotice: gridSnapNotice(typedSlot, snappedSlot),

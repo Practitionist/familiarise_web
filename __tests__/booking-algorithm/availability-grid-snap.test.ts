@@ -399,3 +399,81 @@ describe("the snapped value is visible in the input itself", () => {
     expect(picked).toMatchObject({ startTime: "22:30", endTime: "00:30" });
   });
 });
+
+describe("a custom date's time snaps on its own date", () => {
+  const DATE = "2026-03-10";
+  /** What the save stores for one row typed under `DATE`. */
+  const saved = (slot: SlotType, zone: string) =>
+    buildCustomSlotsForSave({ [DATE]: [slot] }, zone)[0];
+
+  it("moves a Kathmandu time to the time the save stores, which the 1970 probe cannot see", () => {
+    const typed = row("10:00", "12:00");
+    // Without a date the probe reads Kathmandu as +05:30 and leaves 10:00 alone.
+    expect(normaliseSlotToSchedulingGrid(typed, NPT)).toEqual(typed);
+
+    const shown = normaliseSlotToSchedulingGrid(typed, NPT, DATE);
+    expect(shown).toEqual(row("10:15", "12:15"));
+    // 10:15 in Kathmandu on that date is 04:30 UTC, and saving what is shown moves nothing.
+    expect(saved(shown, NPT)).toEqual({
+      startsAt: "2026-03-10T04:30:00.000Z",
+      endsAt: "2026-03-10T06:30:00.000Z",
+    });
+    expect(saved(shown, NPT)).toEqual(saved(typed, NPT));
+  });
+
+  it("leaves a Kathmandu time that is on the grid that day as typed", () => {
+    const typed = row("10:15", "12:15");
+    expect(normaliseSlotToSchedulingGrid(typed, NPT, DATE)).toEqual(typed);
+    expect(saved(typed, NPT).startsAt).toBe("2026-03-10T04:30:00.000Z");
+  });
+
+  it("does the same as before in a half-hour zone", () => {
+    const onTheGrid = row("10:00", "12:00");
+    expect(normaliseSlotToSchedulingGrid(onTheGrid, IST, DATE)).toEqual(
+      onTheGrid,
+    );
+    const quarterPast = row("15:15", "16:15");
+    expect(normaliseSlotToSchedulingGrid(quarterPast, IST, DATE)).toEqual(
+      normaliseSlotToSchedulingGrid(quarterPast, IST),
+    );
+  });
+
+  it("keeps an overnight window overnight, and agrees with the save", () => {
+    const shown = normaliseSlotToSchedulingGrid(
+      row("22:00", "01:00"),
+      NPT,
+      DATE,
+    );
+    expect(shown).toEqual(row("22:15", "01:15"));
+    expect(saved(shown, NPT)).toEqual({
+      startsAt: "2026-03-10T16:30:00.000Z",
+      endsAt: "2026-03-10T19:30:00.000Z",
+    });
+  });
+
+  it("agrees with the save on dates either side of a clock change", () => {
+    // Los Angeles springs forward on 8 March 2026.
+    const LA = "America/Los_Angeles";
+    const typed = row("09:15", "10:15");
+    const starts = ["2026-03-07", "2026-03-08"].map((date) => {
+      const shown = normaliseSlotToSchedulingGrid(typed, LA, date);
+      expect(shown).toEqual(row("09:30", "10:30"));
+      const [stored] = buildCustomSlotsForSave({ [date]: [shown] }, LA);
+      expect(buildCustomSlotsForSave({ [date]: [typed] }, LA)).toEqual([
+        stored,
+      ]);
+      return stored.startsAt;
+    });
+    expect(starts).toEqual([
+      "2026-03-07T17:30:00.000Z",
+      "2026-03-08T16:30:00.000Z",
+    ]);
+  });
+
+  it("does not touch a row that is still being filled in, or a key that is not a date", () => {
+    const half = { startTime: "10:00", endTime: "", isValid: false };
+    expect(normaliseSlotToSchedulingGrid(half, NPT, DATE)).toBe(half);
+    const typed = row("10:00", "12:00");
+    expect(normaliseSlotToSchedulingGrid(typed, NPT, "monday")).toBe(typed);
+  });
+});

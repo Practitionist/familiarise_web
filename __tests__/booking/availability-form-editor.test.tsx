@@ -264,16 +264,49 @@ describe("custom dates on the Availability page, on a device outside the account
     expect(hours?.availabilityWindowsCustom).toEqual([CUSTOM_WINDOW]);
   });
 
-  it("a Kathmandu time off the half-hour grid stays as typed in the editor and is moved by the save, with no notice", async () => {
-    await renderPage(
-      ownerReadCustom(DIGEST, [CUSTOM_WINDOW], "Asia/Kathmandu"),
-    );
-    typeSlot("Tuesday, January 6", 1, "10:00", "12:00");
-    expect(shownTimes("Tuesday, January 6")).toEqual(["10:00-12:00"]);
-    expect(screen.queryByText(/^Moved to /)).toBeNull();
-    // 10:00 in Kathmandu is 04:15 UTC; the save stores 04:30.
-    const hours = await savedHours();
-    expect(hours?.availabilityWindowsCustom).toEqual([CUSTOM_WINDOW]);
+  describe("a new row in a Kathmandu schedule", () => {
+    /** 14:15 to 16:15 on 6 January 2099 in Kathmandu. */
+    const AFTERNOON = {
+      startsAt: "2099-01-06T08:30:00.000Z",
+      endsAt: "2099-01-06T10:30:00.000Z",
+    };
+    const DAY = "Tuesday, January 6";
+
+    const openWithNewRow = async () => {
+      await renderPage(
+        ownerReadCustom(DIGEST, [CUSTOM_WINDOW], "Asia/Kathmandu"),
+      );
+      addSlot(DAY);
+    };
+
+    it("moves a time off the half-hour grid to the time that is saved, with the notice", async () => {
+      await openWithNewRow();
+      typeSlot(DAY, 2, "14:00", "16:00");
+      expect(shownTimes(DAY)).toEqual(["10:15-12:15", "14:15-16:15"]);
+      expect(
+        screen.getByLabelText(`${DAY} start, slot 2`),
+      ).toHaveAccessibleDescription(
+        "Moved to 14:15–16:15 so it starts on the half-hour booking grid.",
+      );
+      // The save stores what the inputs show.
+      const hours = await savedHours();
+      expect(hours?.availabilityWindowsCustom).toEqual([
+        CUSTOM_WINDOW,
+        AFTERNOON,
+      ]);
+    });
+
+    it("leaves a time on the half-hour grid as typed, with no notice, and saves it as typed", async () => {
+      await openWithNewRow();
+      typeSlot(DAY, 2, "14:15", "16:15");
+      expect(shownTimes(DAY)).toEqual(["10:15-12:15", "14:15-16:15"]);
+      expect(screen.queryByText(/^Moved to /)).toBeNull();
+      const hours = await savedHours();
+      expect(hours?.availabilityWindowsCustom).toEqual([
+        CUSTOM_WINDOW,
+        AFTERNOON,
+      ]);
+    });
   });
 });
 
