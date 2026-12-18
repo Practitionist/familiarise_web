@@ -1,10 +1,9 @@
 import { ScheduleType } from "@prisma/client";
-import React, { useEffect, useId, useMemo } from "react";
+import React, { useEffect, useId } from "react";
 import { z } from "zod";
 import { AvailabilityEditor } from "@/components/schedule/AvailabilityEditor";
 import { Button } from "@/components/ui/button";
 import { useAvailabilityEditor } from "@/hooks/scheduling/use-availability-editor";
-import { useTimezone } from "@/hooks/useTimezone";
 import { scrollToFirstErrorSoon } from "@/lib/forms/scroll-to-first-error";
 import {
   OnboardingFormData,
@@ -13,9 +12,9 @@ import {
 import {
   onboardingHoursFromEditor,
   onboardingHoursToEditor,
-  onboardingHoursZones,
 } from "@/utils/schedule/onboarding-hours";
 import { availabilitySaveBlocker } from "@/utils/scheduling-engine/interval-validation";
+import { useOnboardingHoursZones } from "../use-onboarding-hours-zones";
 
 interface Props {
   onNext: (data: Partial<OnboardingFormData>) => void;
@@ -35,12 +34,12 @@ const ConsultantAvailabilityStep: React.FC<Props> = ({
   onBack,
   initialData,
 }) => {
-  const { timezone: deviceZone, isLoading: timezoneLoading } = useTimezone();
   const accountZone = initialData.timezone || null;
-  const zones = useMemo(
-    () => onboardingHoursZones(accountZone, deviceZone ?? "UTC"),
-    [accountZone, deviceZone],
-  );
+  const {
+    zones,
+    deviceZone,
+    isLoading: timezoneLoading,
+  } = useOnboardingHoursZones(accountZone);
   const editor = useAvailabilityEditor(
     initialData.scheduleType ?? ScheduleType.WEEKLY,
     zones,

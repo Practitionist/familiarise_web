@@ -6,6 +6,7 @@ import {
   weeklySaveProbeOffsetMinutes,
 } from "@/utils/schedule/weekly-projection";
 import { OnboardingFormData } from "@/utils/onboarding";
+import { useOnboardingHoursZones } from "../use-onboarding-hours-zones";
 import { calendarYear, formatCalendarMonthYear } from "@/utils/calendar-day";
 import React, { useState } from "react";
 import {
@@ -33,6 +34,10 @@ const ConsultantReviewForm: React.FC<Props> = ({
   onGoToStep,
 }) => {
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // The zones the availability step typed these hours in.
+  const { zones, isLoading: zonesLoading } = useOnboardingHoursZones(
+    formData.timezone,
+  );
 
   const handleSubmit = async () => {
     if (isSubmitting) return;
@@ -62,7 +67,7 @@ const ConsultantReviewForm: React.FC<Props> = ({
   };
 
   const renderSchedule = () => {
-    if (!formData.scheduleType) return null;
+    if (!formData.scheduleType || zonesLoading) return null;
 
     return (
       <div className="space-y-3">
@@ -91,11 +96,14 @@ const ConsultantReviewForm: React.FC<Props> = ({
           {formData.scheduleType === "WEEKLY" && formData.weeklySlots && (
             <div className="space-y-2">
               <p className="text-sm font-medium">Weekly Slots</p>
+              <p className="text-xs text-muted-foreground">
+                Times are in {zones.weeklyTimezone}.
+              </p>
               <div className="space-y-1">
                 {formData.weeklySlots
                   .filter(isValidWeeklySlot)
                   .map((slot, index) => {
-                    const tz = formData.timezone || "UTC";
+                    const tz = zones.weeklyTimezone;
                     const localCols = weeklyRowLocalColumns(
                       slot,
                       tz,
@@ -138,6 +146,9 @@ const ConsultantReviewForm: React.FC<Props> = ({
           {formData.scheduleType === "CUSTOM" && formData.customSlots && (
             <div className="space-y-2">
               <p className="text-sm font-medium">Custom Slots</p>
+              <p className="text-xs text-muted-foreground">
+                Dates and times are in {zones.customTimezone}.
+              </p>
               <div className="space-y-1">
                 {formData.customSlots
                   .filter(isValidCustomSlot)
