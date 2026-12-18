@@ -19,6 +19,23 @@ jest.mock("resend", () => ({
     emails: { send: (...args: unknown[]) => mockSend(...args) },
   })),
 }));
+/** Runs right after a campaign message is staged, before its transaction commits. */
+const mockAfterStage: { hook: ((to: string) => Promise<void>) | null } = {
+  hook: null,
+};
+jest.mock("../../lib/email/deliver", () => {
+  const actual = jest.requireActual<typeof import("../../lib/email/deliver")>(
+    "../../lib/email/deliver",
+  );
+  return {
+    ...actual,
+    stage: async (...args: Parameters<typeof actual.stage>) => {
+      const staged = await actual.stage(...args);
+      await mockAfterStage.hook?.(args[0].to);
+      return staged;
+    },
+  };
+});
 jest.mock("../../lib/email", () => ({
   ...jest.requireActual<typeof import("../../lib/email")>("../../lib/email"),
   sendNewsletterConfirmEmail: (...args: unknown[]) => mockConfirmSend(...args),
@@ -55,7 +72,7 @@ async function subscribed(tag: string, domain = "db-tier.example.invalid") {
       consentSubjectId: subjectId,
       tags: [tag],
     },
-    select: { id: true, email: true },
+    select: { id: true, email: true, consentSubjectId: true },
   });
   await prisma.$transaction((tx) =>
     recordNewsletterConsent(tx, { email, userId: null, subjectId, now }),
@@ -144,6 +161,7 @@ afterAll(() => {
   else process.env.RESEND_API_KEY = OLD_KEY;
 });
 beforeEach(() => {
+  mockAfterStage.hook = null;
   mockSend.mockReset();
   mockSend.mockImplementation(async () => ({
     data: { id: `re_${randomUUID()}` },
@@ -318,6 +336,37 @@ describe("consent at send time", () => {
     );
   });
 
+  it("does not send inline once a consent withdrawal commits after staging", async () => {
+    const tag = randomUUID();
+    const [leaving, staying] = await Promise.all([
+      subscribed(tag),
+      subscribed(tag),
+    ]);
+    const campaignId = await queued(tag, { mode: "all" });
+    // Committed on its own connection while the staging transaction is still open.
+    mockAfterStage.hook = async (to) => {
+      if (to !== leaving.email) return;
+      await prisma.consentArtifact.updateMany({
+        where: { subjectPseudonymousId: leaving.consentSubjectId },
+        data: { withdrawnAt: new Date() },
+      });
+    };
+
+    await runCampaignTick();
+
+    expect(sendsTo(leaving.email)).toHaveLength(0);
+    expect(sendsTo(staying.email)).toHaveLength(1);
+    expect(await recipients(campaignId)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          email: leaving.email,
+          status: "SKIPPED",
+          skipReason: "policy:newsletter_consent_withdrawn",
+        }),
+      ]),
+    );
+  });
+
   it("refuses the relay's retry once the member has withdrawn", async () => {
     const tag = randomUUID();
     const member = await subscribed(tag);
@@ -370,6 +419,29 @@ describe("consent at send time", () => {
 });
 
 describe("the signup cooldown", () => {
+  it("keeps the claim while a confirmation waits in the outbox for the relay", async () => {
+    const email = `${randomUUID()}@db-tier.example.invalid`;
+    // The inline attempt timed out: the row is staged and the relay will send it.
+    mockConfirmSend.mockImplementationOnce(async () => {
+      await prisma.emailOutbox.create({
+        data: {
+          recipient: email,
+          subject: "Confirm your subscription",
+          htmlBody: "<p>Confirm</p>",
+          emailType: "NEWSLETTER_CONFIRM",
+          entityRef: `newsletter:${email}`,
+          nextRetryAt: new Date(Date.now() + 60_000),
+        },
+      });
+      return { success: false, staged: true, error: new Error("timed out") };
+    });
+
+    await subscribe({ email });
+    await subscribe({ email });
+
+    expect(mockConfirmSend).toHaveBeenCalledTimes(1);
+  });
+
   it("sends one confirmation when the first signups for an address arrive together", async () => {
     const email = `${randomUUID()}@db-tier.example.invalid`;
 

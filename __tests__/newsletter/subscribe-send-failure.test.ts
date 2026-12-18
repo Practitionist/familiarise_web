@@ -15,6 +15,7 @@
 const mockUpsert = jest.fn();
 const mockFindUnique = jest.fn();
 const mockClaim = jest.fn().mockResolvedValue({ count: 1 });
+const mockQueuedConfirmations = jest.fn().mockResolvedValue(0);
 const mockSendConfirm = jest.fn();
 
 jest.mock("../../lib/prisma", () => ({
@@ -24,6 +25,9 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: (...args: unknown[]) => mockFindUnique(...args),
       upsert: (...args: unknown[]) => mockUpsert(...args),
       updateMany: (...args: unknown[]) => mockClaim(...args),
+    },
+    emailOutbox: {
+      count: (...args: unknown[]) => mockQueuedConfirmations(...args),
     },
   },
 }));
@@ -200,6 +204,26 @@ describe("subscribe — the signup cooldown", () => {
     expect(claim.data.confirmationSentAt.getTime() - cutoff).toBe(
       SIGNUP_COOLDOWN_MS,
     );
+  });
+
+  it("keeps the claim and reports a send when the confirmation waits for the relay", async () => {
+    mockSendConfirm.mockResolvedValue({
+      success: false,
+      staged: true,
+      error: new Error("timed out"),
+    });
+    mockQueuedConfirmations.mockResolvedValueOnce(1);
+
+    await expect(subscribe(input)).resolves.toEqual({
+      outcome: "CONFIRMATION_SENT",
+    });
+
+    expect(mockClaim).toHaveBeenCalledTimes(1);
+    expect(mockQueuedConfirmations.mock.calls[0][0].where).toMatchObject({
+      entityRef: "newsletter:reader@example.com",
+      emailType: "NEWSLETTER_CONFIRM",
+      status: { in: ["PENDING", "RETRY"] },
+    });
   });
 
   it("frees the claim when the send fails, so the next signup sends", async () => {
