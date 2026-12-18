@@ -33,6 +33,7 @@ jest.mock("../../../lib/booking/session-outcome-sweep", () => ({
 }));
 import prisma from "../../../lib/prisma";
 import { deriveTransactionId } from "../../../lib/novu/outbox";
+import { getMockRedis } from "../../../lib/redis-mock";
 import { autoCompleteAppointments } from "../../../scripts/appointments/auto-complete-appointments";
 import {
   gate,
@@ -41,7 +42,6 @@ import {
   seedConsultee,
   seedHost,
   seedOneToOne,
-  untilLockWaiter,
 } from "./harness";
 import { occurrenceWritePauses } from "./harness-edges";
 import {
@@ -343,9 +343,35 @@ async function noRefundPolicy(appointmentId: string) {
   });
 }
 
-const pastLockWaitMs = 1_500;
-const waited = () =>
-  new Promise((resolve) => setTimeout(resolve, pastLockWaitMs));
+/**
+ * Records every refused attempt at `appointment-lock:<appointmentId>` on the
+ * test tier's in-memory Redis; `until` resolves at the first, or fails after `timeoutMs`.
+ */
+function watchLockRefusals(appointmentId: string) {
+  const key = `appointment-lock:${appointmentId}`;
+  const redis = getMockRedis();
+  const set = redis.set.bind(redis);
+  let refused = 0;
+  const spy = jest
+    .spyOn(redis, "set")
+    .mockImplementation(async (...args: Parameters<typeof redis.set>) => {
+      const answer = await set(...args);
+      if (args[0] === key && args[2]?.nx && answer === null) refused += 1;
+      return answer;
+    });
+  return {
+    restore: () => spy.mockRestore(),
+    until: async (timeoutMs: number) => {
+      const deadline = Date.now() + timeoutMs;
+      while (refused === 0) {
+        if (Date.now() > deadline) {
+          throw new Error(`no attempt at ${key} was refused`);
+        }
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    },
+  };
+}
 
 it.each([1, 2, 3])(
   "round %i: a learner's cancel racing the closing verdict waits for it on the appointment lock: no deadlock, the verdict lands first and the cancel after it",
@@ -362,18 +388,26 @@ it.each([1, 2, 3])(
       to: "CANCELLED",
       pause: cancelParked.park,
     };
+    let cancelWroteSessions = false;
+    void cancelParked.arrived.then(() => {
+      cancelWroteSessions = true;
+    });
+    const refusals = watchLockRefusals(plan.appointmentId);
 
-    // The verdict holds its session row; the cancel then stamps the plan's weeks and parks before
-    // its session write, unless it is waiting for the appointment lock the verdict holds.
+    // The verdict holds its session row mid-write; the cancel must be refused the appointment lock
+    // and so never reach its session write while the verdict is open.
     const verdict = sweep(plan.occurrenceId)();
-    await verdictParked.arrived;
-    const cancelled = learnerCancels(plan.buyer, plan.appointmentId);
-    await Promise.race([cancelParked.arrived, waited()]);
-    // Without the lock the verdict would now wait on the weeks the cancel stamped, and the cancel on
-    // the verdict's session row: a cycle in which the verdict, waiting first, is the victim.
-    verdictParked.open();
-    await untilLockWaiter(pastLockWaitMs).catch(() => undefined);
-    cancelParked.open();
+    let cancelled: ReturnType<typeof learnerCancels> | undefined;
+    try {
+      await verdictParked.arrived;
+      cancelled = learnerCancels(plan.buyer, plan.appointmentId);
+      await refusals.until(5_000);
+      expect(cancelWroteSessions).toBe(false);
+    } finally {
+      verdictParked.open();
+      cancelParked.open();
+      refusals.restore();
+    }
     const [decision, response] = await Promise.all([verdict, cancelled]);
     const { status: mentorship } = await prisma.mentorship.findUniqueOrThrow({
       where: { id: plan.mentorshipId },
