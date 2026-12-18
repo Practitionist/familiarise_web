@@ -1,5 +1,5 @@
-// The allocator's one entry point: routes by mode, turns a failure of the
-// write into a classified AllocationResult, and attempts the staged notices after commit.
+// The allocator's one entry point: routes by mode, turns a failure of the write into a
+// classified AllocationResult, and after commit attempts the staged notices, which never fail it.
 
 import { scheduleReason } from "@/lib/booking/allocation/schedule-choice";
 import { reportSentryError } from "@/lib/observability/report";
@@ -115,8 +115,8 @@ export async function allocate(
         : {}),
     };
   }
-  // The mode committed or returned its own refusal: nothing below is classified
-  // as a failure, so a notice step is never answered "nothing was changed".
+  // The mode committed or returned its own refusal: every step below isolates
+  // its own failure, so the result is returned whatever a notice step does.
   const { stagedNotices, overageNotice, ...result } = placed;
   // The bells and any first-placement confirmation were staged in the write
   // transaction; only the attempt runs after commit, and the relay delivers a miss.
@@ -129,13 +129,22 @@ export async function allocate(
     }, "scheduling.allocate.post-commit");
   }
   if (stagedNotices?.emails?.length) {
-    // Loaded on demand: only a first placement stages an email.
-    const { flushNotificationsAfter } =
-      await import("@/lib/novu/stage-then-attempt");
-    await flushNotificationsAfter(
-      { emails: stagedNotices.emails },
-      "scheduling.allocate.post-commit",
-    );
+    try {
+      // Loaded on demand: only a first placement stages an email.
+      const { flushNotificationsAfter } =
+        await import("@/lib/novu/stage-then-attempt");
+      await flushNotificationsAfter(
+        { emails: stagedNotices.emails },
+        "scheduling.allocate.post-commit",
+      );
+    } catch (noticeErr) {
+      // The rows were staged in the write transaction, so the relay delivers what this attempt missed.
+      reportSentryError(noticeErr, {
+        subsystem: "scheduling",
+        op: "allocate.notices",
+        level: "warning",
+      });
+    }
   }
   // The allocation transaction has committed, so the overage it settled is real.
   if (overageNotice) {

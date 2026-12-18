@@ -231,7 +231,9 @@ cuts never runs its `finally` and its grants stay until their TTL.
   the allocator's `classifyError` answers 409 `LOCK_CONTENTION`. Convert only
   around the pre-commit phase, never in a route's outer catch, so a failure
   after the commit is never told "nothing was changed": `allocate()` catches
-  around the mode's run alone, and its notice steps run after that catch.
+  around the mode's run alone, and its notice steps run after that catch,
+  each reporting its own failure as a warning and returning the committed
+  result.
 - **The report.** Each out-of-time refusal reaches Sentry once, as a warning
   with the original error and one fingerprint per door: `asOutOfTime` reports
   `[door, "OUT_OF_TIME"]` where it mints the refusal (`"cancel"`,

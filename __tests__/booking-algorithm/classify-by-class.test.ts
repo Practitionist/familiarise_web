@@ -195,15 +195,19 @@ describe("allocate() — a step that fails after the commit", () => {
     mockNotifyOverageDue.mockReset();
   });
 
-  it("is never answered as out of time with nothing changed: the email flush's error leaves as it was thrown", async () => {
+  it("keeps the committed result when the email flush throws, reported as a warning and never as nothing changed", async () => {
     mockAutoAllocate.mockResolvedValue({
       ...committed,
       stagedNotices: { emails: [{ rows: [], emailType: "BOOKED" }] },
     });
     mockFlushNotificationsAfter.mockRejectedValue(cutForTime);
 
-    await expect(allocateCommitted()).rejects.toBe(cutForTime);
-    expect(mockReportSentryError).not.toHaveBeenCalled();
+    await expect(allocateCommitted()).resolves.toEqual(committed);
+    expect(mockReportSentryError).toHaveBeenCalledTimes(1);
+    expect(mockReportSentryError).toHaveBeenCalledWith(
+      cutForTime,
+      expect.objectContaining({ op: "allocate.notices", level: "warning" }),
+    );
   });
 
   it("keeps the committed result when the overage notice throws, reported as a warning", async () => {
