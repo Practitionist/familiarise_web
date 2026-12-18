@@ -990,16 +990,9 @@ function buildSessionOutcomeEmail(args: SessionOutcomeEmailArgs) {
   });
 }
 
-export function prepareSessionOutcomeEmails(
-  args: SessionOutcomeEmailArgs,
-): Promise<PreparedRecipientEmails> {
-  const { userIds, spec } = buildSessionOutcomeEmail({
-    ...args,
-    recordingUrl: args.recordingUrl ? absolute(args.recordingUrl) : undefined,
-    dashboardUrl: absolute(args.dashboardUrl),
-  });
-  return prepareSpecEmails(spec, userIds);
-}
+/** Renders a session outcome email before the transaction that stages it. */
+export const prepareSessionOutcomeEmail =
+  defineLifecyclePreparer<SessionOutcomeEmailArgs>(buildSessionOutcomeEmail);
 
 export const stageSessionOutcomeEmails =
   defineLifecycleStager<SessionOutcomeEmailArgs>(buildSessionOutcomeEmail);

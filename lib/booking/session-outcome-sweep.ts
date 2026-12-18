@@ -17,9 +17,11 @@ import { readJobCheckpoint } from "@/lib/cron/with-cron-lock";
 
 import prisma, { type Tx } from "@/lib/prisma";
 import {
+  prepareSessionOutcomeEmail,
   stageSessionOutcomeEmails,
   type SessionOutcomeEmailArgs,
 } from "@/lib/email/senders/booking";
+import type { StagedRecipientEmail } from "@/lib/email/send-to-recipients";
 import type { PreparedSpecEmails } from "@/lib/email/senders/shared";
 import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
 import {
@@ -345,8 +347,11 @@ async function writeSlotOutcomeTransaction(
   fence: { room: RoomFence | null; requireUnsettled: boolean },
   /** A negative verdict's notices, rendered before the transaction and staged only if this write moves the row. */
   proposal: PreparedOutcomeNotices | null,
-  /** A class void's seat email, rendered before the transaction and staged only if this write moves the row. */
-  seatEmail: PreparedSpecEmails | null,
+  /** Seat emails rendered before the transaction (a class void's, a held group session's missed recording), staged only if this write moves the row. */
+  emails: {
+    seat: PreparedSpecEmails | null;
+    missedRecording: PreparedSpecEmails | null;
+  },
 ): Promise<boolean> {
   const { requireUnsettled } = fence;
   const txResult = await prisma.$transaction(
@@ -412,7 +417,11 @@ async function writeSlotOutcomeTransaction(
       );
       const missedRecording =
         count > 0 && verdict.outcome === "HELD" && isGroup
-          ? await stageMissedRecordingBells(tx, { ...slot, presences })
+          ? await stageMissedRecordingNotices(
+              tx,
+              { ...slot, presences },
+              emails.missedRecording,
+            )
           : null;
       // A void is a class miss: bells, and the exit right re-checked in this tx.
       const voided =
@@ -423,25 +432,13 @@ async function writeSlotOutcomeTransaction(
               startsAt: slot.startsAt,
               voidedAt: now,
               hostAttributed: verdict.hostAttributed,
-              seatEmail,
+              seatEmail: emails.seat,
             })
           : null;
       return { applied: count > 0, proposed, missedRecording, voided };
     },
     { timeout: 15_000 },
   );
-  const missedRecordingEmails = txResult.missedRecording?.emailArgs
-    ? await stageSessionOutcomeEmails(
-        prisma,
-        txResult.missedRecording.emailArgs,
-      ).catch((err) => {
-        console.error(
-          "[session-outcome-sweep] Failed to stage MISSED_RECORDING emails:",
-          err,
-        );
-        return [];
-      })
-    : [];
   await flushNotificationsAfter(
     {
       bells: [
@@ -455,7 +452,7 @@ async function writeSlotOutcomeTransaction(
           emailType: "SESSION_OUTCOME_PROPOSED",
         },
         {
-          rows: missedRecordingEmails,
+          rows: txResult.missedRecording?.emails ?? [],
           emailType: "CLASS_SESSION_MISSED_RECORDING",
         },
         ...(txResult.voided?.emails ?? []),
@@ -554,12 +551,17 @@ export async function decideSlotOutcome(
       return { kind: "deferred", reason: "notices-unprepared" };
     }
   }
-  // A void the seats hear of now is rendered before its lock and transaction.
+  // The seats' emails are rendered before the lock and the transaction that stage them.
   const seatEmail =
     to === OccurrenceCompletionStatus.VOIDED &&
     slot.appointment.classId &&
     !isNegativeMoneyOutcome(verdict.outcome)
       ? await prepareClassVoidEmail(slot.appointmentId, slot.id)
+      : null;
+  const missedRecording =
+    verdict.outcome === "HELD" &&
+    (slot.appointment.classId ?? slot.appointment.webinarId)
+      ? await prepareMissedRecordingEmail({ ...slot, presences })
       : null;
   const write = () =>
     writeSlotOutcomeTransaction(
@@ -576,7 +578,7 @@ export async function decideSlotOutcome(
         requireUnsettled: evidence.kind === "unreadable",
       },
       proposal,
-      seatEmail,
+      { seat: seatEmail, missedRecording },
     );
   // A void is a miss the booking's doors price or wait on, so it takes turns with them.
   const written =
@@ -662,19 +664,14 @@ async function buildSeatMissedRecordingBell(
   });
 }
 
-/**
- * A class or webinar seat with no presence in a held, recorded session gets one
- * bell and one email naming the recording, and nothing otherwise. No money moves.
- */
-async function stageMissedRecordingBells(
-  tx: Tx,
+/** The live seats of a held group session that has a recording to watch, and who of them was absent, read on `db`. */
+async function missedRecordingAudience(
+  db: Pick<Tx, "appointment" | "recording">,
   slot: BellSlot,
-): Promise<{
-  bells: StagedTrigger[];
-  emailArgs: SessionOutcomeEmailArgs | null;
-}> {
-  const row = await tx.appointment.findUnique({
+) {
+  const row = await db.appointment.findUnique({
     where: { id: slot.appointmentId },
+    relationLoadStrategy: "join",
     select: {
       webinar: { select: { webinarPlan: PLAN_BELL } },
       class: { select: { classPlan: PLAN_BELL } },
@@ -688,17 +685,69 @@ async function stageMissedRecordingBells(
     },
   });
   const plan = row?.class?.classPlan ?? row?.webinar?.webinarPlan ?? null;
-  if (!row || !plan?.recordingEnabled) return { bells: [], emailArgs: null };
-  const recording = await tx.recording.findFirst({
+  if (!row || !plan?.recordingEnabled) return null;
+  const recording = await db.recording.findFirst({
     where: {
       meeting: { appointmentOccurrenceId: slot.id },
       status: { in: ["READY", "AVAILABLE"] },
     },
     select: { id: true },
   });
-  if (!recording) return { bells: [], emailArgs: null };
+  if (!recording) return null;
   const present = new Set(slot.presences.map((p) => p.userId));
-  const absent = row.participants.filter((seat) => !present.has(seat.userId));
+  return {
+    planTitle: plan.title,
+    absent: row.participants.filter((seat) => !present.has(seat.userId)),
+  };
+}
+
+/** The absent seats' missed-recording email; the same inputs give the same args before and inside the transaction. */
+function missedRecordingEmailArgs(
+  slot: BellSlot,
+  planTitle: string,
+  absentUserIds: readonly string[],
+): SessionOutcomeEmailArgs {
+  return {
+    appointmentId: slot.appointmentId,
+    userIds: [...absentUserIds].sort((a, b) => a.localeCompare(b)),
+    outcome: "MISSED_RECORDING",
+    planTitle,
+    startsAt: slot.startsAt,
+    dashboardUrl: `${getAppUrl()}/dashboard`,
+  };
+}
+
+/** Renders the missed-recording email before the held session's write; null when none is owed or it failed, and the write renders it itself. */
+async function prepareMissedRecordingEmail(
+  slot: BellSlot,
+): Promise<PreparedSpecEmails | null> {
+  try {
+    const audience = await missedRecordingAudience(prisma, slot);
+    if (!audience || audience.absent.length === 0) return null;
+    return await prepareSessionOutcomeEmail(
+      missedRecordingEmailArgs(
+        slot,
+        audience.planTitle,
+        audience.absent.map((seat) => seat.userId),
+      ),
+    );
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A class or webinar seat with no presence in a held, recorded session gets one
+ * bell and one email naming the recording, staged in the held session's write. No money moves.
+ */
+async function stageMissedRecordingNotices(
+  tx: Tx,
+  slot: BellSlot,
+  pre: PreparedSpecEmails | null,
+): Promise<{ bells: StagedTrigger[]; emails: StagedRecipientEmail[] }> {
+  const audience = await missedRecordingAudience(tx, slot);
+  if (!audience) return { bells: [], emails: [] };
+  const { absent, planTitle } = audience;
   const zones = await resolveRecipientTimezones(
     absent.map((seat) => seat.userId),
     tx,
@@ -708,24 +757,24 @@ async function stageMissedRecordingBells(
     const bell = await buildSeatMissedRecordingBell(tx, {
       slot,
       seat,
-      planTitle: plan.title,
+      planTitle,
       zone: zones.get(seat.userId),
     });
     if (bell) bells.push(bell);
   }
-  const absentUserIds = absent.map((seat) => seat.userId);
-  const emailArgs =
-    absentUserIds.length > 0
-      ? {
-          appointmentId: slot.appointmentId,
-          userIds: absentUserIds,
-          outcome: "MISSED_RECORDING" as const,
-          planTitle: plan.title,
-          startsAt: slot.startsAt,
-          dashboardUrl: `${getAppUrl()}/dashboard`,
-        }
-      : null;
-  return { bells, emailArgs };
+  const emails =
+    absent.length > 0
+      ? await stageSessionOutcomeEmails(
+          tx,
+          missedRecordingEmailArgs(
+            slot,
+            planTitle,
+            absent.map((seat) => seat.userId),
+          ),
+          pre,
+        )
+      : [];
+  return { bells, emails };
 }
 
 /** A negative verdict deferred this long for its notices raises a standing finding; it is still never written without them. */

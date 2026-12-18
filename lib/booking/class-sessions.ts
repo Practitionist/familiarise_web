@@ -483,12 +483,15 @@ function seatCancelEmailArgs(args: {
   /** The seats a host's cancel makes it a required notice for; a void names none. */
   requiredFor?: readonly string[];
 }): AppointmentCancelledEmailArgs {
-  const seats = [...args.seatUserIds].sort();
+  const byId = (a: string, b: string) => a.localeCompare(b);
+  const seats = [...args.seatUserIds].sort(byId);
   return {
     appointmentId: args.appointmentId,
     userIds: seats,
     attendeeUserIds: seats,
-    ...(args.requiredFor ? { requiredFor: [...args.requiredFor].sort() } : {}),
+    ...(args.requiredFor
+      ? { requiredFor: [...args.requiredFor].sort(byId) }
+      : {}),
     startsAt: args.startsAt,
     cancelledBy: args.hostName,
     dashboardUrl: goHref("client", "appointments"),
