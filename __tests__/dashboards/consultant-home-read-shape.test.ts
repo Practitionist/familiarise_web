@@ -42,10 +42,8 @@ describe("consultant Home read shape", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     m.expertProfile.findUnique.mockResolvedValue({
-      publishedRatingOneToOne: 4.8,
-      publishedRatingGroup: null,
-      ratedClientsOneToOne: 12,
-      ratedEventsGroup: 0,
+      publishedRating: 4.8,
+      ratedReviewerCount: 12,
       description: null,
       headline: null,
       experience: null,
@@ -209,10 +207,8 @@ describe("consultant Home read shape", () => {
       }),
     );
     expect(performanceSnapshot).toEqual({
-      publishedRatingOneToOne: 4.8,
-      publishedRatingGroup: null,
-      ratedClientsOneToOne: 12,
-      ratedEventsGroup: 0,
+      publishedRating: 4.8,
+      ratedReviewerCount: 12,
     });
   });
 
