@@ -175,12 +175,13 @@ export function followUpPendingWhere(
   };
 }
 
-/** The complement for a resolved case: nothing written since, or staff answered last. */
+/** The complement for a resolved case: not handled by a person, nothing written since, or staff answered last. */
 export function noFollowUpPendingWhere(
   resolvedAt: ResolvedAtColumn,
 ): Prisma.SupportCaseWhereInput {
   return {
     OR: [
+      { activeChannel: { not: "HUMAN" } },
       { awaitingUserSinceAt: { not: null } },
       { lastMessageAt: null },
       { lastMessageAt: { lte: resolvedAt } },
