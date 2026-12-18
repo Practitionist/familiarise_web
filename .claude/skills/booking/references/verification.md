@@ -310,12 +310,14 @@ The script never runs `prisma db push` or an `npm run db:*` script, and its `mig
 
 CI runs this tier inside its lint job only when its changed-paths step sets `db` in `.github/workflows/ci.yaml`: a change under the database paths it lists, or a full run. A PR that changes booking, payment or Stream state without either has not had the tier run until someone runs it this way.
 
-The whole tier passes without extra Node flags, here and in CI (63 suites, 267
-tests on 2026-11-14), including `seat-races`, `notice-floor-real-path` and
-`seat-hold-grace`, which once failed with "A dynamic import callback was invoked
-without --experimental-vm-modules" while rendering emails. If that error comes
-back, a suite is loading the email stack through a real `import()`; CI does not
-set the flag, so fix the suite, not the command.
+The whole tier passes without extra Node flags, here and in CI (295 suites,
+2,334 tests on 2026-12-18). React Email's renderer loads through a dynamic
+`import()` that fails here with "A dynamic import callback was invoked without
+--experimental-vm-modules", so `__tests__/db/setup.ts` renders every email to a
+fixed body; a required booking email that cannot render rolls its change back.
+A suite that reads an email's copy mocks `lib/email/render` itself
+(`markupEmailMock` in `__tests__/db/booking/harness-edges.ts`). CI does not set
+the flag, so fix the suite, not the command.
 
 Most booking suites in `__tests__/db/booking/` make two writers meet at a real
 conflict and assert exactly one commit, one typed refusal, and a raw-SQL
