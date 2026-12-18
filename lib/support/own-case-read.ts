@@ -74,7 +74,8 @@ export async function readOwnSupportCase(
     status: c.status,
     ackDueAt: c.ackDueAt?.toISOString() ?? null,
     firstReplyAt: c.firstAgentReplyAt?.toISOString() ?? null,
-    followUpPending: followUpPending(c),
+    // Only the person who can reply is told their follow-up is pending.
+    followUpPending: !redact && canReply && followUpPending(c),
     resolvedAt: c.resolvedAt?.toISOString() ?? null,
     csatRating: redact || !canReply ? null : c.csatRating,
     filedByOrganizationNotice: redact,

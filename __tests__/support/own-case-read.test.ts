@@ -228,6 +228,13 @@ it("shows a resolved case's unanswered follow-up as pending, and not once staff 
   expect(await readOwnSupportCase("case-1", "user-1")).toMatchObject({
     followUpPending: true,
   });
+  // A presenter reading the thread is not the one waiting.
+  access.mockResolvedValueOnce(false);
+  presenter.mockResolvedValueOnce(true);
+  expect(await readOwnSupportCase("case-1", "presenter-1")).toMatchObject({
+    viewerIsPresenter: true,
+    followUpPending: false,
+  });
   cases.mockResolvedValue({
     ...fixture,
     lastMessageAt: later,
