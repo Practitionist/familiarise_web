@@ -1,18 +1,13 @@
 /**
- * #1766 — what the completion path settles for a subscription.
- *
- * Two things, in the transaction that moved the occurrence (Stream webhook
- * or the auto-complete sweep). First the money: every earnings tranche whose
- * cycle is now delivered in full gets its hold stamped, so the escrow the
- * accrual opened (`holdUntilAt` NULL) starts running only once the sessions it
- * pays for have happened. Then the consultee's "your cycle is done" bell,
- * staged when the last live occurrence completes with entitlement left; the
- * caller attempts the staged row after commit (ADR 27).
+ * A plan's tranche dates and cycle notice, written in the transaction of the door that changed its sessions: the
+ * outcome sweep's verdict and the plan completion settle the cycle; a ruling, a void and a cancel date or re-date the tranches.
  */
 import { notifySubscriptionRenewed } from "@/lib/novu/service";
 import type { StagedTrigger, TriggerOptions } from "@/lib/novu";
 import { notificationHref } from "@/lib/novu/resolve-href";
-import type { SubscriptionLifecycleEmailArgs } from "@/lib/email/senders/booking";
+import { stageSubscriptionLifecycleEmailOrAbort } from "@/lib/email/senders/booking";
+import type { StagingTx } from "@/lib/email/senders/shared";
+import type { StagedRecipientEmail } from "@/lib/email/send-to-recipients";
 import {
   computeHoldUntil,
   holdHoursFor,
@@ -34,7 +29,8 @@ import {
 } from "./entitlement";
 
 type SettleTx = Pick<Tx, "$executeRaw" | "appointment" | "expertEarnings"> &
-  NonNullable<TriggerOptions["tx"]>;
+  NonNullable<TriggerOptions["tx"]> &
+  StagingTx;
 
 /**
  * One transaction-scoped advisory lock per plan, taken before the sessions are
@@ -42,7 +38,7 @@ type SettleTx = Pick<Tx, "$executeRaw" | "appointment" | "expertEarnings"> &
  * reads what the previous one committed. `$executeRaw` because the lock
  * function returns void, which the driver adapter cannot deserialise as a row.
  */
-async function lockPlanTranches(
+export async function lockPlanTranches(
   tx: Pick<Tx, "$executeRaw">,
   appointmentId: string,
 ): Promise<void> {
@@ -355,20 +351,21 @@ export async function stampTranchesOnCancel(
   return stamped;
 }
 
-export async function settleSubscriptionCycleWithNotice(
+/**
+ * Dates the tranches the plan's verified sessions have matured and, when nothing is left scheduled with sessions
+ * still owed, stages the subscriber's bell and required email, all on `tx`; a failed render throws and rolls `tx` back.
+ */
+export async function settleSubscriptionCycle(
   tx: SettleTx & {
     organizationEarnings?: Pick<Tx["organizationEarnings"], "updateMany">;
   },
   args: { appointmentId: string; now: Date },
-): Promise<{
-  bells: StagedTrigger[];
-  emailArgs: SubscriptionLifecycleEmailArgs | null;
-}> {
+): Promise<{ bells: StagedTrigger[]; emails: StagedRecipientEmail[] }> {
+  const none = { bells: [], emails: [] };
   await lockPlanTranches(tx, args.appointmentId);
-  // One read, sequential by construction (PG_POOL_MAX=1): the wrapper, its
-  // subscription with plan and both parties, and every occurrence row.
   const wrapper = await tx.appointment.findUnique({
     where: { id: args.appointmentId },
+    relationLoadStrategy: "join",
     select: {
       organizationId: true,
       payments: {
@@ -410,9 +407,7 @@ export async function settleSubscriptionCycleWithNotice(
       },
     },
   });
-  if (wrapper?.mentorship?.status !== "APPROVED") {
-    return { bells: [], emailArgs: null };
-  }
+  if (wrapper?.mentorship?.status !== "APPROVED") return none;
   const sub = wrapper.mentorship;
 
   // The money half; tranches follow the sessions sold, as they were minted at capture.
@@ -432,12 +427,10 @@ export async function settleSubscriptionCycleWithNotice(
   );
 
   // Nothing live and something owed: the cycle just closed.
-  if (entitlement.scheduled !== 0 || entitlement.remaining === 0) {
-    return { bells: [], emailArgs: null };
-  }
+  if (entitlement.scheduled !== 0 || entitlement.remaining === 0) return none;
 
   const consulteeUserId = sub.requestedBy?.userId;
-  if (!consulteeUserId) return { bells: [], emailArgs: null };
+  if (!consulteeUserId) return none;
   // The 1-based plan week the last delivered session sits in: the same key
   // across a second pass over the same state dedupes.
   const lastDelivered = wrapper.occurrences
@@ -473,27 +466,15 @@ export async function settleSubscriptionCycleWithNotice(
     `sub:${sub.id}:cycle:${cycleOrdinal}`,
     { tx },
   );
-  return {
-    bells: result.staged ? [result.staged] : [],
-    emailArgs: {
-      subscriptionId: sub.id,
-      userIds: [consulteeUserId],
-      kind: "SUBSCRIPTION_RENEWED",
-      planTitle: sub.mentorshipPlan.title,
-      consultantName,
-      nextBatch: entitlement.cycle.nextBatch,
-      remainingSessions: entitlement.remaining,
-      dashboardUrl,
-    },
-  };
-}
-
-export async function settleSubscriptionCycle(
-  tx: SettleTx & {
-    organizationEarnings?: Pick<Tx["organizationEarnings"], "updateMany">;
-  },
-  args: { appointmentId: string; now: Date },
-): Promise<StagedTrigger[]> {
-  const { bells } = await settleSubscriptionCycleWithNotice(tx, args);
-  return bells;
+  const emails = await stageSubscriptionLifecycleEmailOrAbort(tx, {
+    subscriptionId: sub.id,
+    userIds: [consulteeUserId],
+    kind: "SUBSCRIPTION_RENEWED",
+    planTitle: sub.mentorshipPlan.title,
+    consultantName,
+    nextBatch: entitlement.cycle.nextBatch,
+    remainingSessions: entitlement.remaining,
+    dashboardUrl,
+  });
+  return { bells: result.staged ? [result.staged] : [], emails };
 }

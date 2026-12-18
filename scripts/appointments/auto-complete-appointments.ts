@@ -31,7 +31,6 @@ import {
 import {
   prepareAppointmentCompletedEmails,
   stageAppointmentCompletedEmails,
-  stageSubscriptionLifecycleEmail,
   type AppointmentCompletedEmailArgs,
 } from "@/lib/email/senders/booking";
 import type { PreparedSpecEmails } from "@/lib/email/senders/shared";
@@ -62,10 +61,7 @@ import {
   transitionTrial,
   transitionWebinarEvent,
 } from "@/lib/booking/transitions";
-import {
-  settleSubscriptionCycle,
-  settleSubscriptionCycleWithNotice,
-} from "@/lib/booking/subscription-cycle";
+import { settleSubscriptionCycle } from "@/lib/booking/subscription-cycle";
 import {
   soldTermsOf,
   subscriptionEntitlement,
@@ -926,10 +922,15 @@ async function completeSubscriptions(
             }
           : null,
       );
+      // Whatever the settle stages goes out with the completion's own notices.
+      let cycle: Awaited<ReturnType<typeof settleSubscriptionCycle>> = {
+        bells: [],
+        emails: [],
+      };
       const moved = await completeThroughHelper(appointmentId, () =>
         prisma.$transaction(async (tx) => {
           if (appointmentId)
-            await settleSubscriptionCycle(tx, {
+            cycle = await settleSubscriptionCycle(tx, {
               appointmentId,
               now: new Date(),
             });
@@ -973,9 +974,13 @@ async function completeSubscriptions(
         });
         await flushNotificationsAfter(
           {
-            bells: (bellResults ?? []).map((r) => r?.staged),
+            bells: [
+              ...(bellResults ?? []).map((r) => r?.staged),
+              ...cycle.bells,
+            ],
             emails: [
               { rows: email.staged.rows, emailType: "CLASS_SESSION_COMPLETED" },
+              { rows: cycle.emails, emailType: "SUBSCRIPTION_RENEWED" },
             ],
           },
           "auto-complete.subscription",
@@ -1138,17 +1143,16 @@ type SlotTally = {
   deferred: number;
 };
 
-/** Counts one decision; true when it moved the row. */
-function tallyDecision(tally: SlotTally, decision: SlotDecision): boolean {
+/** Counts one decision. */
+function tallyDecision(tally: SlotTally, decision: SlotDecision): void {
   if (decision.kind === "deferred") {
     tally.deferred++;
-    return false;
+    return;
   }
-  if (!decision.moved) return false;
+  if (!decision.moved) return;
   if (decision.to === OccurrenceCompletionStatus.COMPLETED) tally.completed++;
   else if (decision.to === OccurrenceCompletionStatus.VOIDED) tally.voided++;
   else tally.unverified++;
-  return true;
 }
 
 /**
@@ -1201,38 +1205,6 @@ async function settleMenteesHelped(
   }
 }
 
-/**
- * #1766 — per distinct subscription wrapper, in a fresh transaction: the
- * consultee's cycle bell, deduped on the cycle so a re-run is quiet.
- */
-async function settleCycleBells(wrappers: Set<string>): Promise<void> {
-  for (const appointmentId of wrappers) {
-    const settled = await prisma.$transaction((tx) =>
-      settleSubscriptionCycleWithNotice(tx, { appointmentId, now: new Date() }),
-    );
-    const emailRows = settled?.emailArgs
-      ? await stageSubscriptionLifecycleEmail(prisma, settled.emailArgs).catch(
-          (err) => {
-            console.error(
-              "[auto-complete-appointments] subscription cycle email stage failed:",
-              err,
-            );
-            return [];
-          },
-        )
-      : [];
-    await flushNotificationsAfter(
-      {
-        bells: settled?.bells ?? [],
-        emails: emailRows.length
-          ? [{ rows: emailRows, emailType: "SUBSCRIPTION_RENEWED" }]
-          : [],
-      },
-      "subscription-cycle.renewed",
-    );
-  }
-}
-
 /** Decides one session and records what the bite's tail must settle. */
 async function decideOneSlot(
   slot: OutcomeSlot,
@@ -1245,7 +1217,7 @@ async function decideOneSlot(
     | "stream"
   >,
   run: SlotRun,
-  settle: { wrappers: Set<string>; decidedHosts: Set<string> },
+  settle: { decidedHosts: Set<string> },
 ): Promise<void> {
   const decision = await decideSlotOutcome(slot, {
     ...ctx,
@@ -1255,9 +1227,7 @@ async function decideOneSlot(
     settleDeadlineAt: run.settleDeadlineAt,
     stream: run.stream,
   });
-  if (tallyDecision(run.tally, decision) && slot.appointment.mentorshipId) {
-    settle.wrappers.add(slot.appointmentId);
-  }
+  tallyDecision(run.tally, decision);
   if (decision.kind === "written" && decision.moved) {
     for (const id of sessionHostUserIds(slot.appointment, slot)) {
       settle.decidedHosts.add(id);
@@ -1323,22 +1293,17 @@ async function completeIndividualSlots(
       ),
     );
     const outages = await readOutageWindows(prisma, earliestStart);
-    const wrappers = new Set<string>();
     const decidedHosts = new Set<string>();
     for (const slot of cohort) {
       if (pastDeadline()) break;
       try {
-        await decideOneSlot(slot, { now, outages }, run, {
-          wrappers,
-          decidedHosts,
-        });
+        await decideOneSlot(slot, { now, outages }, run, { decidedHosts });
       } catch (error) {
         errors.push(
           `Failed to decide session ${slot.id}: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
     }
-    await settleCycleBells(wrappers);
     await settleMenteesHelped(decidedHosts, run.menteeFailures);
     return { errors, read };
   } catch (error) {

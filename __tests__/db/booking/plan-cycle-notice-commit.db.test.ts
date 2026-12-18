@@ -151,6 +151,11 @@ const movedOnce = (outcome: unknown) =>
   expect(outcome).toMatchObject({ kind: "written", moved: true });
 const movesNothing = (outcome: Promise<unknown>) =>
   expect(outcome).resolves.toMatchObject({ kind: "written", moved: false });
+const deferredUnrendered = (outcome: Promise<unknown>) =>
+  expect(outcome).resolves.toEqual({
+    kind: "deferred",
+    reason: "notices-unprepared",
+  });
 
 it("a verdict that closes the cycle commits the week's date, the learner's bell and required email with it, so a crash after the commit loses none", async () => {
   const plan = await seedClosingPlan();
@@ -206,18 +211,13 @@ it.each(EMAIL_FAULTS)(
         expected: requiredFor([plan.buyer.userId]),
         bells: renewedBells(plan),
         // A template that throws defers the session, reported once per run and escalated past the bound.
-        ...(fault === "render" && {
-          failed: (outcome: Promise<unknown>) =>
-            expect(outcome).resolves.toEqual({
-              kind: "deferred",
-              reason: "notices-unprepared",
-            }),
-        }),
+        failed: fault === "render" ? deferredUnrendered : undefined,
         retried: movedOnce,
         again: movesNothing,
       },
       fault,
     );
+    expect(await renewedBells(plan)()).toBe(1);
   },
 );
 

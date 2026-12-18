@@ -229,6 +229,8 @@ describe("a void, and any verdict on a plan, take turns with the booking's doors
     ]);
 
     lockAsks.length = 0;
+    lockPlan.mockClear();
+    settleCycle.mockClear();
     await decideSlotOutcome(consultation(60), { now: at(120), outages: [] });
     expect(lockAsks).toEqual([]);
     expect(lockPlan).not.toHaveBeenCalled();
@@ -259,10 +261,9 @@ describe("a void, and any verdict on a plan, take turns with the booking's doors
   });
 
   it("a plan verdict whose required cycle email does not render is deferred, reported to the run once per pass, and escalated past the bound", async () => {
-    const failed = () => new RequiredEmailRenderError("SUBSCRIPTION_RENEWED", 1);
-    settleCycle
-      .mockRejectedValueOnce(failed())
-      .mockRejectedValueOnce(failed());
+    const failed = () =>
+      new RequiredEmailRenderError("SUBSCRIPTION_RENEWED", 1);
+    settleCycle.mockRejectedValueOnce(failed()).mockRejectedValueOnce(failed());
     const failures = { add: jest.fn(), flush: jest.fn() };
     const stuck: string[] = [];
     const pass = (hours: number) =>
