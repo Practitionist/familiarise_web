@@ -5,10 +5,7 @@ import {
   type StagedFreezeNotices,
 } from "@/lib/booking/dispute-freeze";
 import type { Tx } from "@/lib/prisma";
-import {
-  refundNoticeKind,
-  refundNoticeOverride,
-} from "@/lib/payments/operations/refund-cause";
+import { refundNoticeOverride } from "@/lib/payments/operations/refund-cause";
 import prisma from "../../../lib/prisma";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
 import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
@@ -1188,7 +1185,6 @@ export async function handleRefundCreated(
                 paymentId: payment.id,
                 amountPaise: amount,
                 currency: SETTLEMENT_CURRENCY,
-                required: refundNoticeKind(existingRefund.reason) !== null,
               });
             }
           }
@@ -1276,7 +1272,6 @@ export async function handleRefundCreated(
                   paymentId: payment.id,
                   amountPaise: amount,
                   currency: SETTLEMENT_CURRENCY,
-                  required: refundNoticeKind(reservation.reason) !== null,
                 });
               }
               return;
