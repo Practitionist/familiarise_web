@@ -12,6 +12,7 @@ jest.mock("../../lib/email/deliver", () => ({
 jest.mock("../../lib/prisma", () => {
   const db = {
     supportCase: {
+      fields: { resolvedAt: "resolvedAt" },
       findUnique: jest.fn(),
       findUniqueOrThrow: jest.fn(),
       findFirst: jest.fn(),

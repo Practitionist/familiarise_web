@@ -21,6 +21,7 @@ import { caseKeyOf } from "@/lib/support/case-key";
 import {
   averageFirstResponseMs,
   compareCasesBySla,
+  followUpPendingWhere,
   inboxCaseWhere,
   parseInboxFilters,
 } from "@/lib/support/inbox-query";
@@ -61,12 +62,12 @@ describe("inbox views", () => {
 });
 
 describe("follow-ups stay in the queue", () => {
-  const followUp = { lastMessageAt: { gt: "resolvedAt" } };
+  const followUp = followUpPendingWhere("resolvedAt" as never);
   it.each(["needs-reply", "mine", "unassigned"])(
     "keeps a resolved case's unanswered follow-up in %s",
     (view) => {
       const json = JSON.stringify(
-        inboxCaseWhere(filters({ view }), new Date(), { followUp } as never),
+        inboxCaseWhere(filters({ view }), new Date(), { followUp }),
       );
       expect(json).toContain('"status":"RESOLVED"');
       expect(json).toContain('"lastMessageAt":{"gt":"resolvedAt"}');

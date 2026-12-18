@@ -35,7 +35,7 @@ export const INBOX_VIEW_LABEL: Record<InboxView, string> = {
   "needs-reply": "Needs reply",
   "sla-at-risk": "Deadline near or past",
   "evidence-overdue": "Evidence overdue",
-  "financial-pending": "Refund recommendation waiting",
+  "financial-pending": "Refund waiting or in flight",
   appeals: "Appeals",
   mine: "Mine",
   unassigned: "Unassigned",
@@ -160,6 +160,59 @@ export const CASE_OPEN_WHERE: Prisma.SupportCaseWhereInput = {
   status: { notIn: SETTLED },
 };
 
+type ResolvedAtColumn = Prisma.DateTimeFieldRefInput<"SupportCase">;
+
+/** A resolved human case written to since it was resolved, with no staff answer since. */
+export function followUpPendingWhere(
+  resolvedAt: ResolvedAtColumn,
+): Prisma.SupportCaseWhereInput {
+  return {
+    deletedAt: null,
+    status: "RESOLVED",
+    activeChannel: "HUMAN",
+    awaitingUserSinceAt: null,
+    lastMessageAt: { gt: resolvedAt },
+  };
+}
+
+/** The complement for a resolved case: nothing written since, or staff answered last. */
+export function noFollowUpPendingWhere(
+  resolvedAt: ResolvedAtColumn,
+): Prisma.SupportCaseWhereInput {
+  return {
+    OR: [
+      { awaitingUserSinceAt: { not: null } },
+      { lastMessageAt: null },
+      { lastMessageAt: { lte: resolvedAt } },
+    ],
+  };
+}
+
+/** An approved refund that has not settled: not yet sent, pending, or failed and not voided. */
+const REFUND_IN_FLIGHT: Prisma.SupportFinancialRecommendationWhereInput = {
+  isApproved: true,
+  voidedAt: null,
+  OR: [
+    { refundId: null },
+    { refund: { is: { status: { in: ["PENDING", "FAILED"] } } } },
+  ],
+};
+
+/** The server's column comparisons; a reader without the Prisma client passes none. */
+export interface InboxBinds {
+  /** Narrows the statutory arm to cases the date still binds. */
+  statutory?: Prisma.SupportCaseWhereInput;
+  /** A resolved case's pending follow-up (`followUpPendingWhere`), kept in the working views. */
+  followUp?: Prisma.SupportCaseWhereInput;
+}
+
+/** Open cases, plus a resolved case's pending follow-up when the reader binds it. */
+function openOrFollowUp(
+  followUp: Prisma.SupportCaseWhereInput | undefined,
+): Prisma.SupportCaseWhereInput {
+  return followUp ? { OR: [CASE_OPEN_WHERE, followUp] } : CASE_OPEN_WHERE;
+}
+
 function range(f: InboxFilters) {
   if (!f.from && !f.to) return null;
   return {
@@ -176,14 +229,28 @@ export const SLA_RESOLUTION_AT_RISK_MS = 12 * 3_600_000;
 function inboxViewWhere(
   f: InboxFilters,
   now: Date,
-  statutoryBinds: Prisma.SupportCaseWhereInput,
+  binds: InboxBinds,
 ): Prisma.SupportCaseWhereInput[] {
   switch (f.view) {
     case "needs-reply":
-      return [
-        CASE_OPEN_WHERE,
-        { activeChannel: "HUMAN", awaitingUserSinceAt: null },
-      ];
+      return binds.followUp
+        ? [
+            {
+              OR: [
+                {
+                  AND: [
+                    CASE_OPEN_WHERE,
+                    { activeChannel: "HUMAN", awaitingUserSinceAt: null },
+                  ],
+                },
+                binds.followUp,
+              ],
+            },
+          ]
+        : [
+            CASE_OPEN_WHERE,
+            { activeChannel: "HUMAN", awaitingUserSinceAt: null },
+          ];
     case "evidence-overdue":
       return [
         CASE_OPEN_WHERE,
@@ -194,7 +261,13 @@ function inboxViewWhere(
         },
       ];
     case "financial-pending":
-      return [{ recommendations: { some: { decidedAt: null } } }];
+      return [
+        {
+          recommendations: {
+            some: { OR: [{ decidedAt: null }, REFUND_IN_FLIGHT] },
+          },
+        },
+      ];
     case "appeals":
       return [
         {
@@ -213,7 +286,7 @@ function inboxViewWhere(
               statutoryDueAt: {
                 lte: new Date(now.getTime() + SLA_RESOLUTION_AT_RISK_MS),
               },
-              ...statutoryBinds,
+              ...binds.statutory,
             },
             {
               acknowledgedAt: null,
@@ -251,22 +324,22 @@ export function inboxPaymentKey(q: string | null): InboxPaymentKey | null {
 }
 
 /**
- * `statutoryBinds` narrows the statutory arm to cases the date still binds; the
- * server reader passes the column comparison, which needs the Prisma client.
+ * `binds` carries the column comparisons only the server reader can build.
  * `searchPaymentId` is the payment the search term names, resolved by the reader.
  */
 export function inboxCaseWhere(
   f: InboxFilters,
   now: Date = new Date(),
-  statutoryBinds: Prisma.SupportCaseWhereInput = {},
+  binds: InboxBinds = {},
   searchPaymentId: string | null = null,
 ): Prisma.SupportCaseWhereInput {
   const and: Prisma.SupportCaseWhereInput[] = [
     { deletedAt: null },
-    ...inboxViewWhere(f, now, statutoryBinds),
+    ...inboxViewWhere(f, now, binds),
   ];
-  if (["mine", "unassigned", "self-serve"].includes(f.view) && !f.status)
-    and.push(CASE_OPEN_WHERE);
+  if (["mine", "unassigned"].includes(f.view) && !f.status)
+    and.push(openOrFollowUp(binds.followUp));
+  if (f.view === "self-serve" && !f.status) and.push(CASE_OPEN_WHERE);
   if (f.status) and.push({ status: f.status });
   if (f.priority) and.push({ priority: f.priority });
   if (f.topic) and.push(supportCaseTopicWhere(f.topic));

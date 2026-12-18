@@ -38,6 +38,7 @@ import {
   systemCloseHoldRefusalTx,
 } from "./system-case-close";
 import { moneyDoorsRefusal, NOT_UNDECIDED_APPEAL } from "./case-service";
+import { noFollowUpPendingWhere } from "./inbox-query";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const HOUR_MS = 3_600_000;
@@ -576,6 +577,8 @@ async function attemptAutoCloseCase(
           resolvedAt: { lte: autoCloseCutoff },
           deletedAt: null,
           ...NOT_UNDECIDED_APPEAL,
+          // A follow-up written since the scan keeps the case open.
+          AND: [noFollowUpPendingWhere(prisma.supportCase.fields.resolvedAt)],
         },
         data: { status: "CLOSED", closedAt: now },
       });
@@ -617,12 +620,20 @@ function recordAutoCloseRefusal(
 }
 
 /** RESOLVED cases past the auto-close window, except an appeal with no decision, which stays RESOLVED for staff to reopen and decide. */
-function autoCloseWhere(now: Date): Prisma.SupportCaseWhereInput {
+function autoCloseCandidateWhere(now: Date): Prisma.SupportCaseWhereInput {
   return {
     status: "RESOLVED",
     resolvedAt: { lte: new Date(now.getTime() - AUTO_CLOSE_DAYS_MS) },
     deletedAt: null,
     ...NOT_UNDECIDED_APPEAL,
+  };
+}
+
+/** The candidates without a follow-up staff have not answered; the idle probe reads the superset. */
+export function autoCloseWhere(now: Date): Prisma.SupportCaseWhereInput {
+  return {
+    ...autoCloseCandidateWhere(now),
+    AND: [noFollowUpPendingWhere(prisma.supportCase.fields.resolvedAt)],
   };
 }
 
@@ -975,7 +986,7 @@ export async function hasSupportSlaSweepWork(
     where: {
       OR: [
         slaNoticeCaseWhere(now),
-        autoCloseWhere(now),
+        autoCloseCandidateWhere(now),
         CASCADE_INCIDENT_WHERE,
         purgeEligibleWhere(now),
       ],
