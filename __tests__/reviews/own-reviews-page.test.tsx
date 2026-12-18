@@ -12,7 +12,13 @@ jest.mock("@/lib/own-reviews", () => ({
   readOwnReviews: (...args: unknown[]) => mockReadOwnReviews(...args),
 }));
 jest.mock("@/lib/prisma", () => ({ __esModule: true, default: {} }));
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: jest.fn() }),
+}));
 
+import { render, screen } from "@testing-library/react";
+import { OwnReviewsList } from "@/app/dashboard/consultee/[consulteeId]/(features)/reviews/OwnReviewsList";
+import { SESSION_REVIEW_ANCHOR } from "@/lib/dashboard/action-items";
 import ConsulteeReviewsPage from "@/app/dashboard/consultee/[consulteeId]/(features)/reviews/page";
 
 const MINE = "0190a000-0000-7000-8000-0000000000a1";
@@ -35,4 +41,44 @@ it("reads the viewer's own profile and lets them change their reviews", async ()
   const page = await open(MINE);
   expect(mockReadOwnReviews).toHaveBeenCalledWith({}, MINE);
   expect(JSON.stringify(page.props)).toContain('"canChange":true');
+});
+
+it("opens Edit on the session's page at the review form that page renders", () => {
+  const appointmentId = "0190a000-0000-7000-8000-0000000000c3";
+  // The delete confirmation is a responsive modal; jsdom has no media queries.
+  window.matchMedia = jest.fn().mockImplementation((query: string) => ({
+    matches: true,
+    media: query,
+    addEventListener: jest.fn(),
+    removeEventListener: jest.fn(),
+  }));
+  render(
+    <OwnReviewsList
+      appointmentsHref={`/dashboard/consultee/${MINE}/appointments`}
+      canChange
+      reviews={[
+        {
+          id: "r1",
+          expert: { id: "e1", name: "Asha Rao" },
+          rating: 4,
+          reviewDescription: "Clear",
+          createdAt: new Date("2026-12-01T00:00:00Z"),
+          editedAt: null,
+          isAnonymous: false,
+          appointmentId,
+          engagement: null,
+          notCounted: false,
+          status: "PUBLISHED",
+          removalReason: null,
+          reply: null,
+        },
+      ]}
+    />,
+  );
+  // The appointment page renders SessionReviewCard under this anchor (Home's "Rate" prompt uses it too).
+  expect(SESSION_REVIEW_ANCHOR).toBe("review");
+  expect(screen.getByRole("link", { name: "Edit" })).toHaveAttribute(
+    "href",
+    `/dashboard/consultee/${MINE}/appointments/${appointmentId}#${SESSION_REVIEW_ANCHOR}`,
+  );
 });

@@ -17,9 +17,12 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import {
+  FIT_COUNT_TEXT_CLASS,
+  paintKeyFor,
   REQUESTED_OUTLINE,
   SLOT_STATUS_TOKENS,
   slotCellClassName,
+  type SlotAudience,
   type SlotStatusKey,
 } from "@/lib/scheduling/interval-status-tokens";
 import type { GridBlock } from "@/lib/scheduling/grid-blocks";
@@ -56,20 +59,23 @@ const HEADER_OFFSET = "top-16";
 /** A cell fills its slot on the ruled canvas: no radius, no gap, 11px text. */
 const CELL_GEOMETRY = "h-6 rounded-none text-[11px]";
 
-/** The rule under a row: solid where the next hour starts, dashed at the half-hour. */
+/**
+ * The rule under a row: solid and stronger where the next hour starts, dashed
+ * at the half-hour. Semantic colours, so the canvas follows the theme.
+ */
 const HOUR_RULE =
-  "after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:border-b after:border-slate-300";
+  "after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:border-b after:border-foreground/20";
 const HALF_HOUR_RULE =
-  "after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:border-b after:border-dashed after:border-slate-200";
+  "after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:border-b after:border-dashed after:border-border";
 
-/** Closed time (nothing published) is a light hatch on the canvas, unlike past's fade or outside-period's stripe. */
+/** Closed time (nothing published) is a faint 135° hatch on the canvas, the opposite lean to the partly-taken hatch. */
 const CLOSED_CANVAS =
-  "bg-[repeating-linear-gradient(135deg,theme(colors.slate.100)_0_6px,theme(colors.slate.50)_6px_12px)]";
+  "bg-[repeating-linear-gradient(135deg,rgb(var(--slot-closed-hatch))_0_1.5px,transparent_1.5px_6px)]";
 
 /** The canvas classes of one gridcell: the day-column line, the row rule and, when closed, the hatch. */
 function canvasCellClass(endsHour: boolean, closed: boolean): string {
   return cn(
-    "relative h-6 min-w-0 border-l border-slate-200",
+    "relative h-6 min-w-0 border-l border-border",
     endsHour ? HOUR_RULE : HALF_HOUR_RULE,
     closed && CLOSED_CANVAS,
   );
@@ -105,12 +111,14 @@ export interface CellTooltip {
 
 interface SlotCellProps {
   cell: CellView;
+  /** The state the cell paints as; the cell's own state still names it and decides a click. */
+  paintKey: SlotStatusKey;
   dayIndex: number;
   rowKey: string;
   zone: string;
   /** The row ends on the hour, so its rule is solid. */
   endsHour: boolean;
-  /** The cell above / below paints the same state: drop the shared border so the run reads as one. */
+  /** The cell above / below paints the same look: drop the shared border, and the repeated glyph, so the run reads as one. */
   joinTop: boolean;
   joinBottom: boolean;
   isFocusTarget: boolean;
@@ -156,6 +164,7 @@ function sameCellProps(
   return (
     a.cell.startMs === b.cell.startMs &&
     a.cell.statusKey === b.cell.statusKey &&
+    a.paintKey === b.paintKey &&
     a.cell.stateLabel === b.cell.stateLabel &&
     a.cell.isStaying === b.cell.isStaying &&
     a.cell.isRequested === b.cell.isRequested &&
@@ -178,6 +187,7 @@ function sameCellProps(
 
 const SlotCell = memo(function SlotCell({
   cell,
+  paintKey,
   dayIndex,
   rowKey,
   zone,
@@ -194,6 +204,7 @@ const SlotCell = memo(function SlotCell({
   onPreview,
 }: Readonly<SlotCellProps>) {
   const token = SLOT_STATUS_TOKENS[cell.statusKey];
+  const paint = SLOT_STATUS_TOKENS[paintKey];
   const interactive = !readOnly && token.interactive && !cell.isStaying;
   const label = [
     cell.stateLabel,
@@ -213,7 +224,8 @@ const SlotCell = memo(function SlotCell({
       data-row-key={rowKey}
       data-slot-start={new Date(cell.startMs).toISOString()}
       data-slot-state={cell.statusKey}
-      className={slotCellClassName(cell.statusKey, {
+      data-slot-paint={paintKey}
+      className={slotCellClassName(paintKey, {
         className: cn(
           "flex items-center gap-0.5 overflow-hidden",
           CELL_GEOMETRY,
@@ -232,7 +244,8 @@ const SlotCell = memo(function SlotCell({
       }}
       onMouseEnter={() => onPreview(cell.startMs)}
     >
-      <SlotStatusIcon name={token.icon} />
+      {/* One glyph per run: a cell joined to the one above repeats nothing. */}
+      <SlotStatusIcon name={joinTop ? undefined : paint.icon} />
     </button>
   );
   return (
@@ -378,8 +391,8 @@ function BlockLayer({
             className={cn(
               "m-px overflow-hidden rounded-md border-2 border-dashed px-1.5 py-0.5 text-xs font-medium leading-tight",
               piece.fits
-                ? "border-emerald-700 bg-emerald-50/80 text-emerald-900"
-                : "border-rose-600 bg-rose-50/80 text-rose-900",
+                ? "border-slot-open-border bg-slot-open-fill/80 text-slot-open-text"
+                : "border-slot-alert-border bg-slot-alert-fill/80 text-slot-alert-text",
             )}
           >
             {piece.label}
@@ -413,6 +426,8 @@ export interface WeekGridProps {
   focus: GridFocus;
   zone: string;
   readOnly: boolean;
+  /** Who the grid is drawn for; a learner's grid paints every not-pickable reason as one look. Defaults to a host's. */
+  audience?: SlotAudience;
   refreshing: boolean;
   tooltipOf: (cell: CellView) => CellTooltip | null;
   onActivate: (startMs: number) => void;
@@ -423,9 +438,7 @@ export interface WeekGridProps {
 }
 
 /** Overlap detail as tooltip lines, without party identity beyond what the route allowed. */
-export function overlapTooltip(
-  overlapping: OverlapDetail[],
-): CellTooltip | null {
+function overlapTooltip(overlapping: OverlapDetail[]): CellTooltip | null {
   if (overlapping.length === 0) return null;
   return {
     title: overlapping[0].title,
@@ -436,6 +449,28 @@ export function overlapTooltip(
         appointment.with ? `with ${appointment.with}` : null,
       ].filter((line): line is string => Boolean(line)),
     ),
+  };
+}
+
+/** What a host-only state adds ahead of the booking's detail. */
+const BUSY_NOTES: Partial<Record<SlotStatusKey, string>> = {
+  needsAttention: "This session is outside the published hours.",
+  onHold: "On hold: this booking is not confirmed yet.",
+};
+
+/**
+ * A busy cell's tooltip: the booking's detail, led by the state's own note
+ * when the session is outside the published hours or not confirmed yet.
+ */
+export function busyTooltip(
+  cell: Pick<CellView, "statusKey" | "overlapping">,
+): CellTooltip | null {
+  const detail = overlapTooltip(cell.overlapping);
+  const note = BUSY_NOTES[cell.statusKey];
+  if (!note) return detail;
+  return {
+    title: detail?.title ?? SLOT_STATUS_TOKENS[cell.statusKey].label,
+    lines: [note, ...(detail?.lines ?? [])],
   };
 }
 
@@ -455,6 +490,7 @@ export function WeekGrid({
   focus,
   zone,
   readOnly,
+  audience = "host",
   refreshing,
   tooltipOf,
   onActivate,
@@ -658,7 +694,7 @@ export function WeekGrid({
             role="row"
             className={cn(
               GRID_COLS,
-              "sticky top-0 z-30 border-b-2 border-slate-300 bg-background",
+              "sticky top-0 z-30 border-b-2 border-foreground/20 bg-background",
             )}
           >
             <div role="columnheader" className="min-w-0">
@@ -670,9 +706,9 @@ export function WeekGrid({
                 role="columnheader"
                 aria-current={index === todayIndex ? "date" : undefined}
                 className={cn(
-                  "flex min-w-0 flex-col items-center justify-center border-l border-slate-200 px-1 text-center",
+                  "flex min-w-0 flex-col items-center justify-center border-l border-border px-1 text-center",
                   HEADER_HEIGHT,
-                  inPeriodDays[index] && "bg-blue-50",
+                  inPeriodDays[index] && "bg-muted",
                   index === todayIndex && "bg-primary/10",
                 )}
               >
@@ -699,7 +735,7 @@ export function WeekGrid({
                     className={cn(
                       "text-[11px] leading-4",
                       dayFits[index] > 0
-                        ? "font-medium text-emerald-800"
+                        ? cn("font-medium", FIT_COUNT_TEXT_CLASS)
                         : "text-muted-foreground",
                     )}
                   >
@@ -768,18 +804,22 @@ export function WeekGrid({
                       />
                     );
                   }
+                  const paintKey = paintKeyFor(cell.statusKey, audience);
+                  const paintOf = (neighbour: CellView | null | undefined) =>
+                    neighbour
+                      ? paintKeyFor(neighbour.statusKey, audience)
+                      : null;
                   return (
                     <SlotCell
                       key={date.toISOString()}
                       cell={cell}
+                      paintKey={paintKey}
                       dayIndex={dayIndex}
                       rowKey={navRow.key}
                       zone={zone}
                       endsHour={endsHour}
-                      joinTop={above?.[dayIndex]?.statusKey === cell.statusKey}
-                      joinBottom={
-                        below?.[dayIndex]?.statusKey === cell.statusKey
-                      }
+                      joinTop={paintOf(above?.[dayIndex]) === paintKey}
+                      joinBottom={paintOf(below?.[dayIndex]) === paintKey}
                       isFocusTarget={isFocusTarget}
                       nowFraction={
                         dayIndex === todayIndex &&

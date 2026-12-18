@@ -1,10 +1,11 @@
 /** The public review list's query, the page it answers, and the card fields a client reads from it. */
 import { z } from "zod";
 import { reviewCursorSchema } from "@/lib/data/review-cursor";
+import { idSchema } from "@/schemas/common/id";
 
 /** `GET /api/user/reviews` query keys besides `rating`; bounded so junk values cannot mint CDN entries. */
 export const publicReviewsQuerySchema = z.object({
-  consultantId: z.string().max(64).nullable(),
+  consultantId: idSchema.nullable(),
   search: z.string().max(120).nullable(),
   cursor: z
     .string()

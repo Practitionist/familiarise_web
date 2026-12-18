@@ -180,7 +180,9 @@ describe("a picked time that a poll shows taken", () => {
     const last = painted.at(-1) ?? [];
     expect(last).not.toContain("justTaken");
     expect(last).not.toContain("selected");
-    expect(last).toContain("fullyBooked");
+    // A learner's surface: the booked time is painted, and reported, as "Not available".
+    expect(last).toContain("notAvailable");
+    expect(last).not.toContain("fullyBooked");
   });
 
   it("leaves a selection outside the fetched window alone", () => {

@@ -152,7 +152,10 @@ describe("the reviews section", () => {
       search: url.searchParams.get("search"),
       cursor: url.searchParams.get("cursor"),
     });
-    expect(parsed.success && parsed.data.cursor).toBe(cursor);
+    expect(parsed.success && parsed.data).toMatchObject({
+      consultantId: "0190a000-0000-7000-8000-000000000001",
+      cursor,
+    });
     expect(
       screen.queryByRole("button", { name: "Show more reviews" }),
     ).toBeNull();
@@ -178,4 +181,11 @@ it("sends a review report the report route's schema accepts", () => {
     reviewId: "0190a000-0000-7000-8000-0000000000aa",
     reason: "OFF_TOPIC",
   });
+});
+
+it("takes the avatar initial by code point, so a letter outside the BMP stays whole", () => {
+  render(
+    <Review {...review({ learnerProfile: { user: { name: "𠮷野 S." } } })} />,
+  );
+  expect(screen.getByText("𠮷")).toBeInTheDocument();
 });

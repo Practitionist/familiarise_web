@@ -118,6 +118,8 @@ export async function takeReviewDown(
     data: {
       actionType: "REVIEW_REMOVED",
       reviewId: args.reviewId,
+      // The checked report, so the author's "My reviews" and appeals find its ground.
+      reportId: args.reportId ?? null,
       takenById: args.actorUserId,
       notes: args.reason,
     },
@@ -132,7 +134,7 @@ export async function takeReviewDown(
         ? directRemovalStatement(action.id)
         : moderationStatementOfReasons({
             actionType: "REVIEW_REMOVED",
-            reportId: action.id,
+            reportId: args.reportId ?? action.id,
             reportReason: ground,
           }),
     dedupeKey: `content-removed:${action.id}`,

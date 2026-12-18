@@ -8,6 +8,7 @@ import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import { EmptyState } from "@/components/dashboard/EmptyState";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
+import { SESSION_REVIEW_ANCHOR } from "@/lib/dashboard/action-items";
 import { requireJsonResponse } from "@/lib/fetch-helpers";
 import type { OwnReview, OwnReviewStatus } from "@/lib/own-reviews";
 import { REVIEW_ENGAGEMENT_LABEL } from "@/lib/reviews-engagement";
@@ -98,7 +99,9 @@ function OwnReviewCard({
         <div className="flex gap-2">
           {review.appointmentId && (
             <Button asChild size="sm" variant="outline">
-              <Link href={`${appointmentsHref}/${review.appointmentId}#review`}>
+              <Link
+                href={`${appointmentsHref}/${review.appointmentId}#${SESSION_REVIEW_ANCHOR}`}
+              >
                 Edit
               </Link>
             </Button>

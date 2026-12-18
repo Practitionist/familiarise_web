@@ -76,7 +76,11 @@ import {
 } from "@/lib/scheduling/allocationMessages";
 import { useToast } from "@/hooks/use-toast";
 import {
+  FIT_COUNT_TEXT_CLASS,
   isFreeStatusKey,
+  isOccupiedStatusKey,
+  paintKeyFor,
+  slotAudienceFor,
   SLOT_STATUS_TOKENS,
   type SlotStatusKey,
 } from "@/lib/scheduling/interval-status-tokens";
@@ -143,7 +147,7 @@ import {
 } from "@/components/scheduling/SessionTray";
 import { maxSessionsPerDayFor } from "@/utils/scheduling-engine/sessionCaps";
 import {
-  overlapTooltip,
+  busyTooltip,
   WeekGrid,
   type CellTooltip,
   type GhostPiece,
@@ -466,7 +470,7 @@ export interface UnifiedCalendarProps {
   /** The client's requested times, outlined on the allocate grid. */
   requestedSlots?: { startsAt: Date | string; endsAt?: Date | string | null }[];
   className?: string;
-  /** Selectable window; cells outside paint "Outside period". */
+  /** Selectable window; cells outside paint "Outside this booking's dates". */
   allowedStart?: Date;
   allowedEnd?: Date;
   /** Authoritative session count from the plan. */
@@ -475,7 +479,7 @@ export interface UnifiedCalendarProps {
   schedulingTimezone?: string;
   /** Where to be looking on open; applied once. */
   focus?: TimePickerFocus;
-  /** Legend choice for SafeUnifiedCalendar. */
+  /** A host's surface: the full legend, and every state painted apart. Defaults to the allocate mode. */
   showConsultantLegend?: boolean;
   /** The viewer's profile zone; the grid is drawn in it unless they switch. */
   viewerZone?: string | null;
@@ -583,11 +587,13 @@ export function UnifiedCalendar({
   totalSessions,
   schedulingTimezone,
   focus,
+  showConsultantLegend,
   viewerZone,
   showZoneSwitch = true,
   onPaintedKeysChange,
   onBlockingIssueChange,
 }: UnifiedCalendarProps) {
+  const audience = slotAudienceFor(showConsultantLegend, mode);
   const { toast } = useToast();
   // Client-only (SafeUnifiedCalendar loads it with ssr false), so the device
   // zone can be read once on mount.
@@ -1003,8 +1009,11 @@ export function UnifiedCalendar({
     [rowModel, atomContext],
   );
   const blocks = useMemo(
-    () => buildGridBlocks(weekCells.matrix, gridZone),
-    [weekCells.matrix, gridZone],
+    () =>
+      buildGridBlocks(weekCells.matrix, gridZone, (key) =>
+        paintKeyFor(key, audience),
+      ),
+    [weekCells.matrix, gridZone, audience],
   );
   const dayFits = useMemo(
     () => weekDayFits(weekCells.matrix, slotLimits.slotsPerSession),
@@ -1036,13 +1045,22 @@ export function UnifiedCalendar({
     [hourRange, openFrom, openTo, axisLength],
   );
 
+  // The legend explains what is painted, so it is told looks, not states.
+  const paintedCounts = useMemo(() => {
+    const counts = new Map<SlotStatusKey, number>();
+    weekCells.paintedCounts.forEach((count, key) => {
+      const paintKey = paintKeyFor(key, audience);
+      counts.set(paintKey, (counts.get(paintKey) ?? 0) + count);
+    });
+    return counts;
+  }, [weekCells.paintedCounts, audience]);
   const onPaintedKeysChangeRef = useLatest(onPaintedKeysChange);
   useEffect(() => {
     onPaintedKeysChangeRef.current?.(
-      weekCells.paintedKeys,
-      weekCells.paintedCounts,
+      new Set(paintedCounts.keys()),
+      paintedCounts,
     );
-  }, [weekCells, onPaintedKeysChangeRef]);
+  }, [paintedCounts, onPaintedKeysChangeRef]);
 
   const todayIndex = weekDates.findIndex((date) =>
     isOnCalendarDay(date, now, gridZone),
@@ -1343,13 +1361,13 @@ export function UnifiedCalendar({
       }
       if (cell.statusKey === "partiallyBooked") {
         toast({
-          title: "Partly booked",
-          description: "Part of this half-hour is taken — choose another time.",
+          title: SLOT_STATUS_TOKENS.partiallyBooked.label,
+          description: SLOT_STATUS_TOKENS.partiallyBooked.hint,
         });
         return;
       }
       if (!cell.isThisEvent && (!cell.isAvailable || cell.isBooked)) {
-        toast(slotUnavailable(cell.statusKey === "fullyBooked"));
+        toast(slotUnavailable(isOccupiedStatusKey(cell.statusKey)));
         return;
       }
 
@@ -1391,7 +1409,7 @@ export function UnifiedCalendar({
           ? "Not being moved"
           : "Click to change this time";
         return {
-          title: "This booking",
+          title: SLOT_STATUS_TOKENS.thisEvent.label,
           lines: [
             eventTypeLabel(eventType),
             cell.isInPast ? "Past session" : action,
@@ -1399,10 +1417,10 @@ export function UnifiedCalendar({
         };
       }
       if (
-        cell.statusKey === "fullyBooked" ||
+        isOccupiedStatusKey(cell.statusKey) ||
         cell.statusKey === "partiallyBooked"
       ) {
-        return overlapTooltip(cell.overlapping);
+        return busyTooltip(cell);
       }
       return null;
     },
@@ -1497,7 +1515,7 @@ export function UnifiedCalendar({
                     className={cn(
                       "text-xs",
                       fits > 0
-                        ? "font-medium text-emerald-800"
+                        ? cn("font-medium", FIT_COUNT_TEXT_CLASS)
                         : "text-muted-foreground",
                     )}
                   >
@@ -1971,6 +1989,7 @@ export function UnifiedCalendar({
                 focus={gridFocus}
                 zone={gridZone}
                 readOnly={mode === "view"}
+                audience={audience}
                 refreshing={refreshing}
                 tooltipOf={tooltipOf}
                 onActivate={handleCellActivate}

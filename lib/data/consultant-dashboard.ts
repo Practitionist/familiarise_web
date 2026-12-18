@@ -37,7 +37,7 @@ import {
   readSessionsDelivered,
 } from "@/lib/data/consultant-needs-you";
 import {
-  FIRST_RUN_PROFILE_SELECT,
+  firstRunProfileSelect,
   FIRST_RUN_USER_SELECT,
   readFirstRunSteps,
 } from "@/lib/data/consultant-first-run";
@@ -418,7 +418,7 @@ export async function getConsultantDashboard(
       publishedRating: true,
       ratedReviewerCount: true,
       userId: true,
-      ...FIRST_RUN_PROFILE_SELECT,
+      ...firstRunProfileSelect(now),
       user: {
         select: {
           timezone: true,

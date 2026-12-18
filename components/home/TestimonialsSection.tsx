@@ -8,6 +8,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import type { TPublicConsultantReview } from "@/types/review";
+import { avatarInitial } from "@/lib/data/review-privacy";
 
 function TestimonialCard({ review }: { review: TPublicConsultantReview }) {
   return (
@@ -30,7 +31,7 @@ function TestimonialCard({ review }: { review: TPublicConsultantReview }) {
         <div className="flex items-center gap-3">
           <Avatar className="w-10 h-10 border border-zinc-700">
             <AvatarFallback className="bg-zinc-800 text-zinc-300 text-sm">
-              {review.learnerProfile?.user?.name?.charAt(0) ?? "U"}
+              {avatarInitial(review.learnerProfile?.user?.name ?? "") || "U"}
             </AvatarFallback>
           </Avatar>
           <div>
