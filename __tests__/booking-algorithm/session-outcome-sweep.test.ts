@@ -75,6 +75,16 @@ jest.mock("../../utils/appointmentlock", () => {
     },
   };
 });
+// A plan's verdict settles its cycle in its own transaction, behind the plan's advisory lock.
+const lockPlan = jest.fn(async (..._a: unknown[]) => undefined);
+const settleCycle = jest.fn(async (..._a: unknown[]) => ({
+  bells: [],
+  emails: [],
+}));
+jest.mock("../../lib/booking/subscription-cycle", () => ({
+  lockPlanTranches: (...a: unknown[]) => lockPlan(...a),
+  settleSubscriptionCycle: (...a: unknown[]) => settleCycle(...a),
+}));
 const recording = { current: null as { id: string } | null };
 const seatUpdate = jest.fn().mockResolvedValue({ count: 1 });
 jest.mock("../../lib/prisma", () => {
@@ -130,6 +140,7 @@ import {
   reportNoticesUnprepared,
   type OutcomeSlot,
 } from "../../lib/booking/session-outcome-sweep";
+import { RequiredEmailRenderError } from "../../lib/email/senders/shared";
 
 const at = (m: number) => new Date(Date.UTC(2026, 8, 25, 10, 0) + m * 60_000);
 const stays = (hostLeaves: number) => [
@@ -174,6 +185,19 @@ const slot = (hostLeaves: number): OutcomeSlot => {
   } as unknown as OutcomeSlot;
 };
 
+/** The same session on a consultation, which has no plan to settle. */
+const consultation = (hostLeaves: number): OutcomeSlot => {
+  const target = slot(hostLeaves);
+  return {
+    ...target,
+    appointment: {
+      ...target.appointment,
+      mentorshipId: null,
+      consultationId: "con-1",
+    },
+  } as OutcomeSlot;
+};
+
 beforeEach(() => {
   jest.clearAllMocks();
   lockAsks.length = 0;
@@ -181,8 +205,8 @@ beforeEach(() => {
   mockLock.events = [];
 });
 
-describe("a void and the booking's doors take turns", () => {
-  it("writes a void under the booking's appointment lock, each lock call bounded by the run's time left; a held session takes no lock", async () => {
+describe("a void, and any verdict on a plan, take turns with the booking's doors", () => {
+  it("writes a void under the booking's appointment lock, each lock call bounded by the run's time left; a consultation's held session takes no lock", async () => {
     transition.mockImplementationOnce(async () => {
       mockLock.events.push("write");
       return 1;
@@ -205,8 +229,57 @@ describe("a void and the booking's doors take turns", () => {
     ]);
 
     lockAsks.length = 0;
-    await decideSlotOutcome(slot(60), { now: at(120), outages: [] });
+    await decideSlotOutcome(consultation(60), { now: at(120), outages: [] });
     expect(lockAsks).toEqual([]);
+    expect(lockPlan).not.toHaveBeenCalled();
+    expect(settleCycle).not.toHaveBeenCalled();
+  });
+
+  it("writes a plan's held verdict under the lock, the plan's advisory lock before any row lock, and settles the cycle only when the write moved the row", async () => {
+    const db = jest.requireMock("../../lib/prisma").default as {
+      $executeRaw: jest.Mock;
+    };
+    const d = await decideSlotOutcome(slot(60), { now: at(120), outages: [] });
+
+    expect(d).toMatchObject({ kind: "written", to: "COMPLETED", moved: true });
+    expect(lockAsks.map((ask) => ask.appointmentId)).toEqual(["apt-1"]);
+    expect(lockPlan).toHaveBeenCalledWith(db, "apt-1");
+    expect(lockPlan.mock.invocationCallOrder[0]).toBeLessThan(
+      db.$executeRaw.mock.invocationCallOrder[0],
+    );
+    expect(settleCycle).toHaveBeenCalledWith(db, {
+      appointmentId: "apt-1",
+      now: at(120),
+    });
+
+    settleCycle.mockClear();
+    transition.mockResolvedValueOnce(0);
+    await decideSlotOutcome(slot(60), { now: at(120), outages: [] });
+    expect(settleCycle).not.toHaveBeenCalled();
+  });
+
+  it("a plan verdict whose required cycle email does not render is deferred, reported to the run once per pass, and escalated past the bound", async () => {
+    const failed = () => new RequiredEmailRenderError("SUBSCRIPTION_RENEWED", 1);
+    settleCycle
+      .mockRejectedValueOnce(failed())
+      .mockRejectedValueOnce(failed());
+    const failures = { add: jest.fn(), flush: jest.fn() };
+    const stuck: string[] = [];
+    const pass = (hours: number) =>
+      decideSlotOutcome(slot(60), {
+        now: new Date(at(60).getTime() + hours * 3_600_000),
+        outages: [],
+        failures,
+        onNoticesStuck: (id) => stuck.push(id),
+      });
+
+    expect(await pass(1)).toEqual({
+      kind: "deferred",
+      reason: "notices-unprepared",
+    });
+    await pass(NOTICES_UNPREPARED_ESCALATE_HOURS);
+    expect(stuck).toEqual(["occ-1"]);
+    expect(failures.add).toHaveBeenCalledTimes(2);
   });
 
   it.each([
@@ -225,16 +298,18 @@ describe("a void and the booking's doors take turns", () => {
         ).BookingLockUnavailableError)("appointment"),
     ],
   ])(
-    "while %s the void is not written: the session stays SCHEDULED for the next run",
+    "while %s neither a plan's void nor its held verdict is written: the session stays SCHEDULED for the next run",
     async (_label, refusal) => {
       mockLock.refuse = refusal();
 
-      const d = await decideSlotOutcome(slot(30), {
-        now: at(120),
-        outages: [],
-      });
-
-      expect(d).toEqual({ kind: "deferred", reason: "appointment-busy" });
+      for (const hostLeaves of [30, 60]) {
+        expect(
+          await decideSlotOutcome(slot(hostLeaves), {
+            now: at(120),
+            outages: [],
+          }),
+        ).toEqual({ kind: "deferred", reason: "appointment-busy" });
+      }
       expect(transition).not.toHaveBeenCalled();
     },
   );

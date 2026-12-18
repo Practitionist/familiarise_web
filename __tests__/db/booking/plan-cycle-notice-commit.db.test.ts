@@ -1,0 +1,394 @@
+/**
+ * The outcome sweep's verdict that closes a plan's cycle commits the cycle
+ * settle with it, on real Postgres: the tranche hold dates, the learner's bell
+ * and the learner's required SUBSCRIPTION_RENEWED email are written in the
+ * verdict's transaction. A crash after the commit loses none of them, a failed
+ * email write or template rolls the verdict back for the next run, a re-run
+ * settles nothing twice, and a learner's cancel racing the verdict takes turns
+ * with it on the appointment lock.
+ * Collaborators are not on this path: a plan with tranches has one owner payee, and the email's only recipient is the subscriber.
+ */
+import "./harness-cancel-route";
+jest.mock("../../../lib/email/render", () =>
+  jest.requireActual("./harness-edges").markupEmailMock(),
+);
+jest.mock("../../../lib/email/deliver", () =>
+  jest.requireActual("./harness-edges").stageFaultMock(),
+);
+// Nothing is attempted after a commit, as if the worker stopped there.
+jest.mock("../../../lib/novu/stage-then-attempt", () =>
+  jest.requireActual("./harness-edges").noFlushMock(),
+);
+jest.mock("../../../lib/booking/transitions", () =>
+  jest.requireActual("./harness-edges").pausingTransitionsMock(),
+);
+// The sweep's own run leaves another suite's past session undecided rather than asking Stream.
+jest.mock("../../../lib/booking/session-outcome-sweep", () => ({
+  ...jest.requireActual("../../../lib/booking/session-outcome-sweep"),
+  decideSlotOutcome: jest.fn(async () => ({
+    kind: "deferred",
+    reason: "attendance-unsettled",
+  })),
+  alertStaleNeedsHuman: jest.fn(async () => undefined),
+}));
+import { NextRequest } from "next/server";
+import prisma from "../../../lib/prisma";
+import { autoCompleteAppointments } from "../../../scripts/appointments/auto-complete-appointments";
+import { POST as cancel } from "../../../app/api/appointments/[appointmentId]/cancel/route";
+import {
+  gate,
+  HOUR_MS,
+  seedApprovedPlan,
+  seedConsultee,
+  seedHost,
+  seedOneToOne,
+  untilLockWaiter,
+} from "./harness";
+import { occurrenceWritePause } from "./harness-edges";
+import {
+  bellRows,
+  EMAIL_FAULTS,
+  emailRows,
+  expectEmailCommitsWithChange,
+  requiredFor,
+  seedFundingOrg,
+} from "./harness-email-commit";
+import { sessionUser } from "./harness-session";
+import { largestTransactionOf } from "./harness-statements";
+import { settledRoomWithStay } from "./harness-verdicts";
+
+const sweepModule = jest.requireActual<
+  typeof import("../../../lib/booking/session-outcome-sweep")
+>("../../../lib/booking/session-outcome-sweep");
+
+const DAY_MS = 24 * HOUR_MS;
+
+afterEach(() => {
+  occurrenceWritePause.to = null;
+  occurrenceWritePause.pause = null;
+});
+
+/**
+ * A weekly plan whose first session ended three hours ago in a room both sides
+ * held, with nothing else placed: its verdict closes the cycle while
+ * `totalSessions` leaves more owed. An `organizationId` funds the booking and
+ * holds an undated organisation earnings row on its payment.
+ */
+async function seedClosingPlan(
+  shape: { totalSessions?: number; organizationId?: string } = {},
+) {
+  const plan = await seedApprovedPlan(new Date(Date.now() - 10 * DAY_MS), {
+    totalSessions: shape.totalSessions ?? 2,
+  });
+  const past = await plan.session(1, new Date(Date.now() - 4 * HOUR_MS));
+  // Both sides held it, and the room's record is stored, so no Stream read is made.
+  await settledRoomWithStay(
+    past.id,
+    [plan.host.userId, plan.buyer.userId],
+    past.endsAt,
+  );
+  let orgRowId: string | null = null;
+  if (shape.organizationId) {
+    await prisma.appointment.update({
+      where: { id: plan.appointmentId },
+      data: { organizationId: shape.organizationId },
+    });
+    ({ id: orgRowId } = await prisma.organizationEarnings.create({
+      data: {
+        organizationId: shape.organizationId,
+        paymentId: plan.paymentId,
+        grossAmountPaise: BigInt(400_000),
+        platformFeePaise: BigInt(80_000),
+        orgSharePaise: BigInt(40_000),
+        expertSharePaise: BigInt(280_000),
+        status: "PENDING",
+        holdUntilAt: null,
+      },
+      select: { id: true },
+    }));
+  }
+  return { ...plan, occurrenceId: past.id, orgRowId };
+}
+type ClosingPlan = Awaited<ReturnType<typeof seedClosingPlan>>;
+
+const readSlot = (occurrenceId: string) =>
+  prisma.appointmentOccurrence.findUniqueOrThrow({
+    where: { id: occurrenceId },
+    select: sweepModule.OUTCOME_SLOT_SELECT,
+  });
+
+/** The outcome sweep deciding the session, from a fresh read of its row each run. */
+const sweep = (occurrenceId: string) => async () =>
+  sweepModule.decideSlotOutcome(await readSlot(occurrenceId), {
+    now: new Date(),
+    outages: [],
+  });
+
+const firstWeek = (plan: ClosingPlan) =>
+  prisma.expertEarnings.findFirstOrThrow({
+    where: { paymentId: plan.paymentId, cycleOrdinal: 0 },
+    select: { holdUntilAt: true },
+  });
+
+/** The session's status and whether the week it matures is dated, read together. */
+const verdictAndWeek = (plan: ClosingPlan) => async () => {
+  const [session, week] = await Promise.all([
+    prisma.appointmentOccurrence.findUniqueOrThrow({
+      where: { id: plan.occurrenceId },
+      select: { completionStatus: true },
+    }),
+    firstWeek(plan),
+  ]);
+  return `${session.completionStatus} ${week.holdUntilAt ? "dated" : "undated"}`;
+};
+
+const renewedRows = (plan: ClosingPlan) => () =>
+  emailRows("SUBSCRIPTION_RENEWED", `subscription:${plan.mentorshipId}`);
+const renewedBells = (plan: ClosingPlan) =>
+  bellRows("subscription-renewed", [plan.buyer.userId]);
+
+const movedOnce = (outcome: unknown) =>
+  expect(outcome).toMatchObject({ kind: "written", moved: true });
+const movesNothing = (outcome: Promise<unknown>) =>
+  expect(outcome).resolves.toMatchObject({ kind: "written", moved: false });
+
+it("a verdict that closes the cycle commits the week's date, the learner's bell and required email with it, so a crash after the commit loses none", async () => {
+  const plan = await seedClosingPlan();
+
+  expect(await sweep(plan.occurrenceId)()).toMatchObject({
+    kind: "written",
+    to: "COMPLETED",
+    moved: true,
+  });
+
+  const email = await prisma.emailOutbox.findFirstOrThrow({
+    where: {
+      emailType: "SUBSCRIPTION_RENEWED",
+      entityRef: `subscription:${plan.mentorshipId}`,
+    },
+    select: {
+      status: true,
+      deliveryUserId: true,
+      deliveryCategory: true,
+      htmlBody: true,
+    },
+  });
+  expect(email).toMatchObject({
+    status: "PENDING",
+    deliveryUserId: plan.buyer.userId,
+    deliveryCategory: null,
+  });
+  expect(email.htmlBody).not.toMatch(/unsubscribe/i);
+  expect(
+    await prisma.notificationOutbox.findMany({
+      where: {
+        workflowId: "subscription-renewed",
+        recipients: { has: plan.buyer.userId },
+      },
+      select: { transactionId: true },
+    }),
+  ).toEqual([{ transactionId: `sub:${plan.mentorshipId}:cycle:2` }]);
+  expect(await verdictAndWeek(plan)()).toBe("COMPLETED dated");
+});
+
+it.each(EMAIL_FAULTS)(
+  "a failed email %s rolls back the verdict, the week's date and the bell; the retry writes each once",
+  async (fault) => {
+    const plan = await seedClosingPlan();
+    await expectEmailCommitsWithChange(
+      {
+        emailType: "SUBSCRIPTION_RENEWED",
+        run: sweep(plan.occurrenceId),
+        status: verdictAndWeek(plan),
+        before: "SCHEDULED undated",
+        after: "COMPLETED dated",
+        rows: renewedRows(plan),
+        expected: requiredFor([plan.buyer.userId]),
+        bells: renewedBells(plan),
+        // A template that throws defers the session, reported once per run and escalated past the bound.
+        ...(fault === "render" && {
+          failed: (outcome: Promise<unknown>) =>
+            expect(outcome).resolves.toEqual({
+              kind: "deferred",
+              reason: "notices-unprepared",
+            }),
+        }),
+        retried: movedOnce,
+        again: movesNothing,
+      },
+      fault,
+    );
+  },
+);
+
+it("a re-run of the verdict and the sweep's next run settle no second cycle and stage no second email", async () => {
+  const plan = await seedClosingPlan();
+  const stale = await readSlot(plan.occurrenceId);
+  const ctx = () => ({ now: new Date(), outages: [] });
+  await sweepModule.decideSlotOutcome(stale, ctx());
+  const dated = (await firstWeek(plan)).holdUntilAt;
+
+  expect(await sweepModule.decideSlotOutcome(stale, ctx())).toMatchObject({
+    moved: false,
+  });
+  await autoCompleteAppointments({ startedAt: Date.now() });
+
+  expect(await renewedRows(plan)()).toEqual(requiredFor([plan.buyer.userId]));
+  expect(await renewedBells(plan)()).toBe(1);
+  expect(dated).not.toBeNull();
+  expect((await firstWeek(plan)).holdUntilAt).toEqual(dated);
+});
+
+it("an organisation-funded plan emails its learner alone, as required mail; the organisation's row is dated by the verdict that matures the last week", async () => {
+  const org = await seedFundingOrg();
+  const owner = await seedConsultee();
+  await prisma.orgMembership.create({
+    data: { userId: owner.userId, organizationId: org.id, role: "OWNER" },
+  });
+  const orgRowDated = async (plan: ClosingPlan) =>
+    (
+      await prisma.organizationEarnings.findUniqueOrThrow({
+        where: { id: plan.orgRowId! },
+        select: { holdUntilAt: true },
+      })
+    ).holdUntilAt !== null;
+
+  const twoWeeks = await seedClosingPlan({ organizationId: org.id });
+  await sweep(twoWeeks.occurrenceId)();
+  expect(await renewedRows(twoWeeks)()).toEqual(
+    requiredFor([twoWeeks.buyer.userId]),
+  );
+  expect(await orgRowDated(twoWeeks)).toBe(false);
+
+  // Its only session delivered, nothing is owed after it: the last week matures and no cycle opens.
+  const oneWeek = await seedClosingPlan({
+    organizationId: org.id,
+    totalSessions: 1,
+  });
+  await sweep(oneWeek.occurrenceId)();
+  expect(await orgRowDated(oneWeek)).toBe(true);
+  expect(await verdictAndWeek(oneWeek)()).toBe("COMPLETED dated");
+  expect(await renewedRows(oneWeek)()).toEqual([]);
+});
+
+it("a verdict that leaves a session scheduled dates the week it matured and stages no bell and no email", async () => {
+  const plan = await seedClosingPlan();
+  await plan.session(2, new Date(Date.now() + 3 * DAY_MS));
+
+  await sweep(plan.occurrenceId)();
+
+  expect(await verdictAndWeek(plan)()).toBe("COMPLETED dated");
+  expect(await renewedRows(plan)()).toEqual([]);
+  expect(await renewedBells(plan)()).toBe(0);
+});
+
+/** A consultation whose one session ended three hours ago in a room both sides held. */
+async function seedHeldConsultation() {
+  const host = await seedHost();
+  const learner = await seedConsultee();
+  const startsAt = new Date(Date.now() - 4 * HOUR_MS);
+  const endsAt = new Date(startsAt.getTime() + HOUR_MS);
+  const booking = await seedOneToOne(
+    "consultation",
+    host,
+    learner,
+    { startsAt, endsAt },
+    { status: "APPROVED", isTentative: false },
+  );
+  await settledRoomWithStay(
+    booking.occurrenceId,
+    [host.userId, learner.userId],
+    endsAt,
+  );
+  return booking.occurrenceId;
+}
+
+it("the verdict's transaction sends a pinned number of statements: closing a cycle, leaving one open, and a consultation's", async () => {
+  const closing = await seedClosingPlan();
+  const open = await seedClosingPlan();
+  await open.session(2, new Date(Date.now() + 3 * DAY_MS));
+  const consultation = await seedHeldConsultation();
+
+  const counts = {
+    closing: await largestTransactionOf(sweep(closing.occurrenceId)),
+    open: await largestTransactionOf(sweep(open.occurrenceId)),
+    consultation: await largestTransactionOf(sweep(consultation)),
+  };
+  process.stderr.write(`verdict statements: ${JSON.stringify(counts)}\n`);
+  expect(counts).toEqual({ closing: 0, open: 0, consultation: 0 });
+});
+
+/** A ladder that returns nothing at any notice, so the plan's cancel owes no refund and stamps its weeks itself. */
+async function noRefundPolicy(appointmentId: string) {
+  const policy = await prisma.cancellationPolicy.create({
+    data: {
+      organizationId: null,
+      version: 900 + Math.floor(Math.random() * 1_000_000),
+      status: "ARCHIVED",
+      expertInitiatedBps: 10_000,
+      tiers: { create: [{ hoursBefore: 0, refundBps: 0 }] },
+    },
+  });
+  await prisma.appointment.update({
+    where: { id: appointmentId },
+    data: { cancellationPolicyId: policy.id },
+  });
+}
+
+const learnerCancel = (plan: ClosingPlan) => {
+  sessionUser.current = {
+    id: plan.buyer.userId,
+    role: "LEARNER",
+    learnerProfileId: plan.buyer.learnerProfileId,
+    expertProfileId: null,
+    name: "Buyer",
+  };
+  return cancel(
+    new NextRequest(
+      `http://localhost/api/appointments/${plan.appointmentId}/cancel`,
+      {
+        method: "POST",
+        body: JSON.stringify({ reason: "SCHEDULE_CONFLICT" }),
+        headers: { "Content-Type": "application/json" },
+      },
+    ),
+    { params: Promise.resolve({ appointmentId: plan.appointmentId }) },
+  );
+};
+
+it.each([1, 2, 3])(
+  "round %i: a learner's cancel started while the closing verdict is mid-write takes its turn after it, with no deadlock",
+  async () => {
+    const plan = await seedClosingPlan();
+    await noRefundPolicy(plan.appointmentId);
+    const parked = gate();
+    occurrenceWritePause.to = "COMPLETED";
+    occurrenceWritePause.pause = parked.park;
+
+    const verdict = sweep(plan.occurrenceId)();
+    await parked.arrived;
+    const cancelled = learnerCancel(plan);
+    // The cancel queues behind the verdict's session row, or waits for the appointment lock the verdict holds.
+    await untilLockWaiter(1_500).catch(() => undefined);
+    parked.open();
+    const [decision, response] = await Promise.all([verdict, cancelled]);
+
+    const { status: mentorship } = await prisma.mentorship.findUniqueOrThrow({
+      where: { id: plan.mentorshipId },
+      select: { status: true },
+    });
+    expect({
+      decision,
+      cancel: response.status,
+      mentorship,
+      after: await verdictAndWeek(plan)(),
+      emails: await renewedRows(plan)(),
+    }).toMatchObject({
+      decision: { kind: "written", moved: true },
+      cancel: 200,
+      mentorship: "CANCELLED",
+      after: "COMPLETED dated",
+      emails: requiredFor([plan.buyer.userId]),
+    });
+  },
+);

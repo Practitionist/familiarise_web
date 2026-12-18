@@ -296,6 +296,32 @@ export function cronLockPassThroughMock(): object {
   };
 }
 
+/** While set, the next occurrence write to `to` runs `pause` once it lands, inside its transaction. */
+export const occurrenceWritePause = {
+  to: null as string | null,
+  pause: null as null | (() => Promise<void>),
+};
+
+/** `lib/booking/transitions` whose occurrence writes honour {@link occurrenceWritePause}. */
+export function pausingTransitionsMock(): object {
+  const actual: typeof import("../../../lib/booking/transitions") =
+    jest.requireActual("../../../lib/booking/transitions");
+  return {
+    ...actual,
+    transitionOccurrenceCompletion: async (
+      ...args: Parameters<typeof actual.transitionOccurrenceCompletion>
+    ) => {
+      const moved = await actual.transitionOccurrenceCompletion(...args);
+      const { to, pause } = occurrenceWritePause;
+      if (pause && args[1].to === to) {
+        occurrenceWritePause.pause = null;
+        await pause();
+      }
+      return moved;
+    },
+  };
+}
+
 /** Chat channels, made after the response, report ensured without calling Stream. */
 export function channelsEnsuredMock(): object {
   return {

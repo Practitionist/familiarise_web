@@ -23,6 +23,10 @@ jest.mock("@sentry/nextjs", () => ({
   captureMessage: jest.fn(),
 }));
 jest.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+// A closed cycle's email is pinned in subscription-cycle-bell; here it stages nothing.
+jest.mock("../../lib/email/senders/booking", () => ({
+  stageSubscriptionLifecycleEmailOrAbort: async () => [],
+}));
 
 import {
   settleSubscriptionCycle,
@@ -237,7 +241,7 @@ it("the final completion stamps the last tranche even though no bell is due", as
     now: NOW,
   });
   expect(stampCall(updateMany).where.cycleOrdinal).toEqual({ lte: 2 });
-  expect(staged).toEqual([]);
+  expect(staged).toEqual({ bells: [], emails: [] });
 });
 
 describe("a void on a plan", () => {
