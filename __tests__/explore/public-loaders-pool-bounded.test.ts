@@ -93,7 +93,7 @@ beforeEach(() => {
     slow(({ select }: Args) =>
       select && "languages" in select
         ? [{ languages: ["Hindi", "English"] }, { languages: ["English"] }]
-        : [{ publishedRatingOneToOne: 4.5, ratedClientsOneToOne: 2 }],
+        : [{ publishedRating: 4.5, ratedReviewerCount: 2 }],
     ),
   );
   db.appointmentOccurrence.count.mockImplementation(slow(() => 7));

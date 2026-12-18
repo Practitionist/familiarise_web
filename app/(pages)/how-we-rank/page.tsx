@@ -4,7 +4,7 @@ import { ListOrdered } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import { COMPANY_INFO } from "@/lib/company";
-import { MIN_RATED_CLIENTS_ONE_TO_ONE } from "@/lib/reviews";
+import { MIN_DISTINCT_REVIEWERS } from "@/lib/reviews-display";
 import { POLICY_DATES } from "../constants";
 
 export const metadata: Metadata = {
@@ -83,30 +83,34 @@ export default function HowWeRankPage() {
               <ul>
                 <li>
                   <strong>Recommended:</strong> (1) the expert&apos;s published
-                  one-to-one rating, highest first, as in Highest Rating. (2)
-                  The number of one-to-one clients who have rated them. (3) The
-                  date the profile was created, newest first. This is the order
-                  you see when you have not chosen a sort.
+                  rating, highest first, as in Highest Rating. (2) The number of
+                  distinct reviewers it rests on. (3) The date the profile was
+                  created, newest first. This is the order you see when you have
+                  not chosen a sort.
                 </li>
                 <li>
                   <strong>Highest Rating:</strong> (1) the expert&apos;s
-                  published one-to-one rating, highest first, which is the same
-                  score shown on their card. That score is the plain average of
-                  their clients&apos; ratings, and it is published only once at
-                  least {MIN_RATED_CLIENTS_ONE_TO_ONE} one-to-one clients have
-                  rated them. Experts without a published rating yet come last.
+                  published rating, highest first, which is the same score shown
+                  on their card. That score gives each paying reviewer one vote
+                  across all the expert&apos;s sessions, classes and webinars,
+                  and it is published only once at least{" "}
+                  {MIN_DISTINCT_REVIEWERS} different people count toward it.
+                  Experts without a published rating yet come last. (2) The
+                  number of distinct reviewers.
                 </li>
                 <li>
-                  <strong>Recently reviewed:</strong> (1) the time of the
-                  expert&apos;s most recent review activity, newest first;
-                  experts who have never been reviewed come last. (2) The number
-                  of one-to-one clients who have rated them.
+                  <strong>Recently reviewed:</strong> (1) the date of the
+                  expert&apos;s newest review that counts toward their rating,
+                  newest first. The date is when the review was first written,
+                  so editing a review does not move the expert. Experts with no
+                  review that counts come last. (2) The number of distinct
+                  reviewers.
                 </li>
                 <li>
-                  <strong>Most Reviews:</strong> (1) the number of one-to-one
-                  clients who have rated the expert, which is the count shown on
-                  their card. (2) The number of group events they have been
-                  rated for.
+                  <strong>Most Reviews:</strong> (1) the number of distinct
+                  reviewers counted toward the expert&apos;s rating, which is
+                  the count shown on their card. (2) The date the profile was
+                  created, newest first.
                 </li>
                 <li>
                   <strong>Newest:</strong> (1) the date the expert&apos;s

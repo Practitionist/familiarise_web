@@ -74,7 +74,7 @@ Only rows with a `NULL` `excludedFromAggregateAt` enter either published score o
 ## Related
 
 - [05-moderation-and-reports.md](05-moderation-and-reports.md) — the report pipe, the gates and the references reporters receive.
-- [02-two-track-scoring.md](02-two-track-scoring.md) — the arithmetic the exclusion removes a row from.
+- [02-single-review-score.md](02-single-review-score.md) — the arithmetic the exclusion removes a row from.
 - [The org quality signal](../feedback/02-org-quality-signal.md) — the aggregate that honours the same predicate on the private rail.
 - [ADR 29](../enterprise/70-design-decisions/29-two-track-reputation-and-the-right-of-reply.md), "A low rating we caused does not count against the consultant".
 
