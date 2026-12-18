@@ -54,7 +54,7 @@ it("refund processed to an organisation's balance: says so, and promises nothing
       recipientName="Asha"
       amountText="₹1,200.00"
       planTitle="Weekly Class"
-      toOrganisationBalance
+      returnedTo="ORGANISATION"
       refundPolicyUrl="https://app.test/refund"
       dashboardUrl="https://app.test/dashboard"
     />,
@@ -64,6 +64,22 @@ it("refund processed to an organisation's balance: says so, and promises nothing
   );
   expect(text).not.toContain("on its way");
   expect(text).not.toContain("5–7 working days");
+});
+
+it("credits restored: says the credits are back on the account, and names no bank", async () => {
+  const { text } = await renderEmail(
+    <RefundProcessedEmail
+      recipientName="Asha"
+      amountText="₹1,200.00"
+      planTitle="Weekly Class"
+      returnedTo="CREDITS"
+      refundPolicyUrl="https://app.test/refund"
+      dashboardUrl="https://app.test/dashboard"
+    />,
+  );
+  expect(text).toContain("Your credits have been restored");
+  expect(text).toContain("have been returned to your account");
+  expect(text).not.toMatch(/bank|on its way|working days/i);
 });
 
 it("refund failed: amount and a mailto CTA to the support inbox", async () => {

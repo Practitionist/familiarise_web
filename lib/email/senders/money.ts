@@ -43,7 +43,11 @@ import ReferralBonusEmail, {
   type ReferralBonusEmailKind,
 } from "@/emails/payments/ReferralBonusEmail";
 import { RefundFailedEmail } from "@/emails/payments/RefundFailedEmail";
-import { RefundProcessedEmail } from "@/emails/payments/RefundProcessedEmail";
+import {
+  REFUND_TITLE,
+  RefundProcessedEmail,
+  type RefundReturnedTo,
+} from "@/emails/payments/RefundProcessedEmail";
 import type { Tx } from "@/lib/prisma";
 import { getAppUrl } from "@/lib/url";
 import { goHref } from "@/lib/dashboard/go";
@@ -107,16 +111,23 @@ export interface RefundProcessedEmailArgs {
   currency: string;
   planTitle?: string;
   creditNoteNumber?: string;
-  /** The rail that returned the money; `INTERNAL` went back to the organisation's balance. */
+  /** The rail that returned the money: it decides the receipt's wording. */
   rail?: FundingRail;
 }
+
+/** Where each funding rail's refund goes, for the receipt's wording. */
+const RETURNED_TO: Record<FundingRail, RefundReturnedTo> = {
+  GATEWAY: "BANK",
+  INTERNAL: "ORGANISATION",
+  CREDITS: "CREDITS",
+};
 
 function refundProcessedSpec(
   args: RefundProcessedEmailArgs,
 ): RecipientEmailSpec {
   const amountText = money(args.amountPaise, args.currency);
   const appUrl = getAppUrl();
-  const toOrganisationBalance = args.rail === "INTERNAL";
+  const returnedTo = RETURNED_TO[args.rail ?? "GATEWAY"];
   return {
     emailType: MONEY_EMAIL_TYPES.REFUND_PROCESSED,
     category: "PAYMENTS",
@@ -124,15 +135,12 @@ function refundProcessedSpec(
     from: SENDERS.payments,
     entityRef: `payment:${args.paymentId}`,
     traceRenderFailure: true,
-    subject: () =>
-      toOrganisationBalance
-        ? `${amountText} went back to your organisation's balance`
-        : `Your refund of ${amountText} is on its way`,
+    subject: () => REFUND_TITLE[returnedTo](amountText),
     render: (r: EmailRecipient): ReactElement =>
       RefundProcessedEmail({
         recipientName: greet(r),
         amountText,
-        toOrganisationBalance,
+        returnedTo,
         planTitle: args.planTitle,
         creditNoteNumber: args.creditNoteNumber,
         refundPolicyUrl: absolute(`${appUrl}/refund`),
