@@ -49,7 +49,11 @@ import { LIVE_SLOT_WHERE } from "@/lib/booking/cancellation-scope";
 import { recordExpertStrike } from "@/lib/booking/expert-reliability";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import { isRefusal } from "@/lib/errors/refusal";
-import { stageTrialCompletedNotices } from "@/lib/booking/trial-completed-notice";
+import {
+  prepareTrialCompletedNotice,
+  stageTrialCompletedNotices,
+  type TrialCompletedParties,
+} from "@/lib/booking/trial-completed-notice";
 import type { RequiredOverride } from "@/lib/notifications/required-notices";
 import type { PreparedSpecEmails } from "@/lib/email/senders/shared";
 import {
@@ -281,13 +285,6 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 
     const updateData: Prisma.TrialUpdateInput = {};
 
-    // #1319 — status-dependent activity logs and notifications run only after
-
-    // the CAS commits; a raced cancel or webhook must not leave a record of a
-
-    // transition that never happened.
-
-    const afterCommit: Array<() => unknown> = [];
     let cancelNotice: {
       notice: TrialCancelNotice;
       pre: PreparedSpecEmails | null;
@@ -295,6 +292,13 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     // A holder, not a `let`: the transaction callback assigns it.
     const cancelStaged: {
       current: Awaited<ReturnType<typeof stageTrialCancelNotice>> | null;
+    } = { current: null };
+    let completedNotice: {
+      parties: TrialCompletedParties;
+      pre: PreparedSpecEmails | null;
+    } | null = null;
+    const completedStaged: {
+      current: Awaited<ReturnType<typeof stageTrialCompletedNotices>> | null;
     } = { current: null };
 
     // Set when this PATCH cancels an unpaid trial; the appointment retirement
@@ -434,26 +438,20 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         updateData.completedAt = new Date();
 
         // The learner hears "Continue with {expert}"; the expert gets a bell only.
-        afterCommit.push(async () => {
-          const staged = await stageTrialCompletedNotices({
-            trialId,
-            consultantUserId: existingTrial.expertProfile.user.id,
-            consulteeUserId: existingTrial.learnerProfile.user.id,
-            consultantName:
-              existingTrial.expertProfile.user.name || "Consultant",
-            consulteeName: existingTrial.learnerProfile.user.name || "User",
-            planTitle: existingTrial.mentorshipPlan.title,
-            mentorshipPlanId: existingTrial.mentorshipPlan.id,
-            dashboardUrl: goHref("auto", "appointments"),
-          });
-          await flushNotificationsAfter(
-            {
-              bells: staged.bells,
-              emails: [{ list: staged.emails, emailType: "TRIAL_COMPLETED" }],
-            },
-            "trial.completed",
-          );
-        });
+        const parties: TrialCompletedParties = {
+          trialId,
+          consultantUserId: existingTrial.expertProfile.user.id,
+          consulteeUserId: existingTrial.learnerProfile.user.id,
+          consultantName: existingTrial.expertProfile.user.name || "Consultant",
+          consulteeName: existingTrial.learnerProfile.user.name || "User",
+          planTitle: existingTrial.mentorshipPlan.title,
+          mentorshipPlanId: existingTrial.mentorshipPlan.id,
+          dashboardUrl: goHref("auto", "appointments"),
+        };
+        completedNotice = {
+          parties,
+          pre: await prepareTrialCompletedNotice(parties),
+        };
       }
 
       // Handle cancellation
@@ -638,6 +636,14 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
           updateData.completedAt as Date,
         );
       }
+      // The completion notices commit with the completion; a staging failure rolls it back.
+      if (nextStatus === TrialStatus.COMPLETED && completedNotice) {
+        completedStaged.current = await stageTrialCompletedNotices(
+          tx,
+          completedNotice.parties,
+          completedNotice.pre,
+        );
+      }
       return tx.trial.update({
         where: { id: trialId },
         data: restUpdate,
@@ -691,14 +697,19 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         { status: 400 },
       );
     }
-    // #1654 — awaited: an un-awaited trigger is dropped when the instance
-    // freezes after the response; each effect still fails on its own.
-    for (const effect of afterCommit) {
-      try {
-        await effect();
-      } catch (err) {
-        console.error("[trial] post-commit effect failed", trialId, err);
-      }
+    if (completedStaged.current) {
+      await flushNotificationsAfter(
+        {
+          bells: completedStaged.current.bells,
+          emails: [
+            {
+              list: completedStaged.current.emails,
+              emailType: "TRIAL_COMPLETED",
+            },
+          ],
+        },
+        "trial.completed",
+      );
     }
     if (cancelStaged.current) {
       await flushNotificationsAfter(

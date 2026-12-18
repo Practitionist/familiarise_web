@@ -33,7 +33,10 @@ import {
 } from "@/lib/payments/operations/refund";
 import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
 import { stageBell } from "@/lib/novu/stage-bell";
-import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
+import {
+  flushNotificationsAfter,
+  type StagedEmailBundleEntry,
+} from "@/lib/novu/stage-then-attempt";
 import {
   DEFAULT_NOTIFICATION_TIMEZONE,
   formatNotificationDateTime,
@@ -43,13 +46,17 @@ import {
 import type { NovuPayload, StagedTrigger } from "@/lib/novu/outbox";
 import type { NovuWorkflowId } from "@/lib/novu/templates/types";
 import {
-  stageAppointmentCancelledEmail,
+  prepareAppointmentCancelledEmail,
+  prepareClassSessionEmails,
+  stageAppointmentCancelledEmailOrAbort,
+  stageClassSessionEmails,
   stageAppointmentRescheduledEmail,
   stageClassExitAvailableEmails,
   type AppointmentCancelledEmailArgs,
   type AppointmentRescheduledEmailArgs,
-  type ClassExitAvailableEmailArgs,
+  type ClassSessionLifecycleEmailArgs,
 } from "@/lib/email/senders/booking";
+import type { PreparedSpecEmails } from "@/lib/email/senders/shared";
 import { goHref } from "@/lib/dashboard/go";
 import {
   withAppointmentLock,
@@ -179,6 +186,14 @@ export interface ClassActor {
   expertProfileId: string | null;
 }
 
+/** A class session change's bells and emails, staged in its transaction and attempted after its commit. */
+export interface ClassSessionNotices {
+  bells: StagedTrigger[];
+  emails: StagedEmailBundleEntry[];
+}
+
+const noNotices = (): ClassSessionNotices => ({ bells: [], emails: [] });
+
 const HOSTED_CLASS_SELECT = {
   id: true,
   organizationId: true,
@@ -239,10 +254,7 @@ async function onExitRightTripped(
   ledger: SeriesLedger,
   seatUserIds: string[],
   opts: { missedAt: Date; hostAttributed: boolean; firstTrip: boolean },
-): Promise<{
-  bells: StagedTrigger[];
-  exitEmailArgs: ClassExitAvailableEmailArgs | null;
-}> {
+): Promise<ClassSessionNotices> {
   const correlationId = `class-reliability:${hosted.cls.id}`;
   if (opts.hostAttributed && reliabilityThresholdMet(ledger)) {
     const latest = await tx.systemEvent.findFirst({
@@ -266,7 +278,7 @@ async function onExitRightTripped(
       });
     }
   }
-  if (!opts.firstTrip) return { bells: [], exitEmailArgs: null };
+  if (!opts.firstTrip) return noNotices();
   const misses = ledger.misses;
   const dashboardUrl = goHref("client", "appointments");
   const bells: StagedTrigger[] = [];
@@ -284,17 +296,21 @@ async function onExitRightTripped(
     });
     if (bell) bells.push(bell);
   }
-  const exitEmailArgs: ClassExitAvailableEmailArgs | null =
+  // Owed only once this miss has landed, so it renders here, on the first trip alone.
+  const rows =
     seatUserIds.length > 0
-      ? {
+      ? await stageClassExitAvailableEmails(tx, {
           appointmentId: hosted.appointment.id,
           userIds: seatUserIds,
           planTitle: hosted.cls.classPlan.title,
           missedCount: misses,
           dashboardUrl,
-        }
-      : null;
-  return { bells, exitEmailArgs };
+        })
+      : [];
+  return {
+    bells,
+    emails: [{ rows, emailType: "CLASS_SESSION_EXIT_AVAILABLE" }],
+  };
 }
 
 /** E-2 — cancel one future session; no deletedAt, so it stays a miss. */
@@ -307,6 +323,13 @@ export async function cancelClassSession(
   actorUserId: string | null,
 ) {
   const appointmentId = hosted.appointment.id;
+  const hostName = hostNameOf(hosted.cls);
+  const seatEmail = await prepareSeatCancelEmail({
+    appointmentId,
+    occurrenceId,
+    hostName,
+    actorUserId,
+  });
   const result = await withAppointmentLock(appointmentId, () =>
     prisma.$transaction(async (tx) => {
       const now = new Date();
@@ -341,12 +364,8 @@ export async function cancelClassSession(
         select: { userId: true },
       });
       const seatUserIds = seats.map((s) => s.userId);
-      const hostName =
-        hosted.cls.classPlan.expertProfile?.user.name ?? "Your host";
       const dashboardUrl = goHref("client", "appointments");
-      const bells: StagedTrigger[] = [];
-      let cancelEmailArgs: AppointmentCancelledEmailArgs | null = null;
-      let exitEmailArgs: ClassExitAvailableEmailArgs | null = null;
+      const { bells, emails } = noNotices();
       const cancelBell = (url: string) => (zone: string) => ({
         planTitle: hosted.cls.classPlan.title,
         consultantName: hostName,
@@ -401,15 +420,21 @@ export async function cancelClassSession(
             `occ-cancel:${occurrenceId}`,
           )),
         );
-        cancelEmailArgs = {
-          appointmentId,
-          userIds: seatUserIds,
-          attendeeUserIds: seatUserIds,
-          requiredFor: others,
-          startsAt: session.startsAt,
-          cancelledBy: hostName,
-          dashboardUrl,
-        };
+        // Commits with the cancel: a failed write or render rolls it back for the host to retry.
+        emails.push({
+          rows: await stageAppointmentCancelledEmailOrAbort(
+            tx,
+            seatCancelEmailArgs({
+              appointmentId,
+              seatUserIds,
+              startsAt: session.startsAt,
+              hostName,
+              requiredFor: others,
+            }),
+            seatEmail,
+          ),
+          emailType: "APPOINTMENT_CANCELLED",
+        });
       }
       const { ledger, heldBefore } = await seriesLedgerAfterMiss(
         tx,
@@ -426,7 +451,7 @@ export async function cancelClassSession(
           firstTrip: !heldBefore,
         });
         bells.push(...exit.bells);
-        exitEmailArgs = exit.exitEmailArgs;
+        emails.push(...exit.emails);
       }
       return {
         occurrenceId,
@@ -434,49 +459,11 @@ export async function cancelClassSession(
         makeUpBy,
         misses: ledger.misses,
         exitRight: ledger.exitRight,
-        bells,
-        cancelEmailArgs,
-        exitEmailArgs,
+        notices: { bells, emails },
       };
     }),
   );
-  const [emails, exitEmails] = await Promise.all([
-    result.cancelEmailArgs
-      ? stageAppointmentCancelledEmail(prisma, result.cancelEmailArgs).catch(
-          (err) => {
-            console.error(
-              "[class-sessions.cancel] Failed to stage cancel emails:",
-              err,
-            );
-            return [];
-          },
-        )
-      : Promise.resolve([]),
-    result.exitEmailArgs
-      ? stageClassExitAvailableEmails(prisma, result.exitEmailArgs).catch(
-          (err) => {
-            console.error(
-              "[class-sessions.cancel] Failed to stage exit emails:",
-              err,
-            );
-            return [];
-          },
-        )
-      : Promise.resolve([]),
-  ]);
-  await flushNotificationsAfter(
-    {
-      bells: result.bells,
-      emails: [
-        { rows: emails, emailType: "APPOINTMENT_CANCELLED" },
-        {
-          rows: exitEmails,
-          emailType: "CLASS_SESSION_EXIT_AVAILABLE",
-        },
-      ],
-    },
-    "class-sessions.cancel",
-  );
+  await flushNotificationsAfter(result.notices, "class-sessions.cancel");
   return {
     occurrenceId: result.occurrenceId,
     hostCancelledAt: result.hostCancelledAt,
@@ -486,9 +473,134 @@ export async function cancelClassSession(
   };
 }
 
+function hostNameOf(cls: HostedClass["cls"]): string {
+  return cls.classPlan.expertProfile?.user.name ?? "Your host";
+}
+
+const byId = (a: string, b: string) => a.localeCompare(b);
+
+/** The make-up deadline a void's notices name: 14 days from its window's start. */
+const makeUpDeadline = (windowStart: Date) =>
+  new Date(windowStart.getTime() + MAKEUP_WINDOW_DAYS * DAY_MS);
+
+/** The seats' cancellation email for one session; the same inputs give the same args before and inside the transaction. */
+function seatCancelEmailArgs(args: {
+  appointmentId: string;
+  seatUserIds: readonly string[];
+  startsAt: Date;
+  hostName: string;
+  /** The seats the host's cancel makes it a required notice for. */
+  requiredFor: readonly string[];
+}): AppointmentCancelledEmailArgs {
+  const seats = [...args.seatUserIds].sort(byId);
+  return {
+    appointmentId: args.appointmentId,
+    userIds: seats,
+    attendeeUserIds: seats,
+    requiredFor: [...args.requiredFor].sort(byId),
+    startsAt: args.startsAt,
+    cancelledBy: args.hostName,
+    dashboardUrl: goHref("client", "appointments"),
+  };
+}
+
+/** The seats' void email, saying what the bell says: the session did not count, and the make-up deadline. */
+function seatVoidEmailArgs(args: {
+  appointmentId: string;
+  seatUserIds: readonly string[];
+  startsAt: Date;
+  windowStart: Date;
+  planTitle: string;
+  hostName: string;
+}): ClassSessionLifecycleEmailArgs {
+  const seats = [...args.seatUserIds].sort(byId);
+  return {
+    appointmentId: args.appointmentId,
+    userIds: seats,
+    attendeeUserIds: seats,
+    kind: "CANCELLED",
+    voided: true,
+    planTitle: args.planTitle,
+    consultantName: args.hostName,
+    startsAt: args.startsAt,
+    makeUpBy: makeUpDeadline(args.windowStart),
+    dashboardUrl: goHref("client", "appointments"),
+  };
+}
+
+/** The seats and the session's start, read before the transaction that stages their email; null when there is none to send. */
+async function readSeatsBefore(appointmentId: string, occurrenceId: string) {
+  const seats = await prisma.appointmentParticipant.findMany({
+    where: { appointmentId, ...SEATED },
+    select: { userId: true },
+  });
+  const session = await prisma.appointmentOccurrence.findUnique({
+    where: { id: occurrenceId },
+    select: { startsAt: true },
+  });
+  const seatUserIds = seats.map((seat) => seat.userId);
+  return session && seatUserIds.length > 0
+    ? { seatUserIds, startsAt: session.startsAt }
+    : null;
+}
+
+/**
+ * Renders the seats' cancellation email before the cancel's transaction, from a read of
+ * the same rows; null when that failed, and the transaction renders it itself.
+ */
+async function prepareSeatCancelEmail(args: {
+  appointmentId: string;
+  occurrenceId: string;
+  hostName: string;
+  actorUserId: string | null;
+}): Promise<PreparedSpecEmails | null> {
+  try {
+    const before = await readSeatsBefore(args.appointmentId, args.occurrenceId);
+    if (!before) return null;
+    return await prepareAppointmentCancelledEmail(
+      seatCancelEmailArgs({
+        appointmentId: args.appointmentId,
+        ...before,
+        hostName: args.hostName,
+        requiredFor: before.seatUserIds.filter((id) => id !== args.actorUserId),
+      }),
+    );
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The seats' email for a void of one class session whose make-up window starts at
+ * `windowStart`, rendered before the voiding or confirming transaction; null when that
+ * failed, and the transaction renders it itself.
+ */
+export async function prepareClassVoidEmail(
+  appointmentId: string,
+  occurrenceId: string,
+  windowStart: Date,
+): Promise<PreparedSpecEmails | null> {
+  try {
+    const hosted = await readHostedClass(appointmentId);
+    const before = await readSeatsBefore(appointmentId, occurrenceId);
+    if (!hosted.found || !before) return null;
+    return await prepareClassSessionEmails(
+      seatVoidEmailArgs({
+        appointmentId,
+        ...before,
+        windowStart,
+        planTitle: hosted.cls.classPlan.title,
+        hostName: hostNameOf(hosted.cls),
+      }),
+    );
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The seat holders' notice of a void's make-up window (the cancel bell's voided
- * variant and its email), naming 14 days from `windowStart`.
+ * variant and the class session email), naming 14 days from `windowStart`, staged in `tx`.
  */
 async function stageVoidMakeUpNotice(
   tx: Tx,
@@ -500,13 +612,10 @@ async function stageVoidMakeUpNotice(
     seatUserIds: string[];
     planTitle: string;
     hostName: string;
+    seatEmail?: PreparedSpecEmails | null;
   },
-): Promise<{
-  bells: StagedTrigger[];
-  cancelEmailArgs: AppointmentCancelledEmailArgs | null;
-}> {
-  if (args.seatUserIds.length === 0)
-    return { bells: [], cancelEmailArgs: null };
+): Promise<ClassSessionNotices> {
+  if (args.seatUserIds.length === 0) return noNotices();
   const dashboardUrl = goHref("client", "appointments");
   const bells = await stageBellsByZone(
     tx,
@@ -518,26 +627,18 @@ async function stageVoidMakeUpNotice(
       planTitle: args.planTitle,
       consultantName: args.hostName,
       dateTime: zoned(args.startsAt, zone),
-      makeUpBy: zoned(
-        new Date(args.windowStart.getTime() + MAKEUP_WINDOW_DAYS * DAY_MS),
-        zone,
-      ),
+      makeUpBy: zoned(makeUpDeadline(args.windowStart), zone),
       // Every seat holder here is a consultee.
       dashboardUrl,
     }),
     `occ-void:${args.occurrenceId}`,
   );
-  return {
-    bells,
-    cancelEmailArgs: {
-      appointmentId: args.appointmentId,
-      userIds: args.seatUserIds,
-      attendeeUserIds: args.seatUserIds,
-      startsAt: args.startsAt,
-      cancelledBy: args.hostName,
-      dashboardUrl,
-    },
-  };
+  const rows = await stageClassSessionEmails(
+    tx,
+    seatVoidEmailArgs(args),
+    args.seatEmail,
+  );
+  return { bells, emails: [{ rows, emailType: "CLASS_SESSION_CANCELLED" }] };
 }
 
 /**
@@ -557,20 +658,16 @@ export async function onClassSessionVoided(
     hostAttributed: boolean;
     /** An existing void newly blamed on the host: the miss itself is not new. */
     relabelled?: boolean;
+    /** The seats' email rendered before the transaction ({@link prepareClassVoidEmail}). */
+    seatEmail?: PreparedSpecEmails | null;
   },
-): Promise<{
-  bells: StagedTrigger[];
-  cancelEmailArgs: AppointmentCancelledEmailArgs | null;
-  exitEmailArgs: ClassExitAvailableEmailArgs | null;
-}> {
+): Promise<ClassSessionNotices> {
   const appointment = await tx.appointment.findUnique({
     where: { id: args.appointmentId },
     select: HOSTED_CLASS_SELECT,
   });
   const cls = appointment?.class;
-  if (!appointment || !cls) {
-    return { bells: [], cancelEmailArgs: null, exitEmailArgs: null };
-  }
+  if (!appointment || !cls) return noNotices();
   const hosted: HostedClass = {
     found: true,
     appointment,
@@ -588,9 +685,7 @@ export async function onClassSessionVoided(
   const awaitsConfirmation =
     isNegativeMoneyOutcome(voided?.outcome ?? null) &&
     !voided?.outcomeConfirmedAt;
-  const bells: StagedTrigger[] = [];
-  let cancelEmailArgs: AppointmentCancelledEmailArgs | null = null;
-  let exitEmailArgs: ClassExitAvailableEmailArgs | null = null;
+  const { bells, emails } = noNotices();
   if (!awaitsConfirmation) {
     const notice = await stageVoidMakeUpNotice(tx, {
       appointmentId: args.appointmentId,
@@ -600,10 +695,11 @@ export async function onClassSessionVoided(
       windowStart: (voided && makeUpWindowStart(voided)) ?? args.voidedAt,
       seatUserIds,
       planTitle: cls.classPlan.title,
-      hostName: cls.classPlan.expertProfile?.user.name ?? "Your host",
+      hostName: hostNameOf(cls),
+      seatEmail: args.seatEmail,
     });
     bells.push(...notice.bells);
-    cancelEmailArgs = notice.cancelEmailArgs;
+    emails.push(...notice.emails);
   }
   // The plan's team hears that the session did not count; their switches apply.
   // A team member who also holds a seat hears the team's sentence while the seats' notice waits.
@@ -639,9 +735,9 @@ export async function onClassSessionVoided(
       hostAttributed: args.hostAttributed,
     });
     bells.push(...exit.bells);
-    exitEmailArgs = exit.exitEmailArgs;
+    emails.push(...exit.emails);
   }
-  return { bells, cancelEmailArgs, exitEmailArgs };
+  return { bells, emails };
 }
 
 /** The series ledger after a miss lands, and the flag and first-trip exit bells it calls for. */
@@ -654,17 +750,14 @@ async function exitRightAfterMiss(
     missedAt: Date;
     hostAttributed: boolean;
   },
-): Promise<{
-  bells: StagedTrigger[];
-  exitEmailArgs: ClassExitAvailableEmailArgs | null;
-}> {
+): Promise<ClassSessionNotices> {
   const { ledger, heldBefore } = await seriesLedgerAfterMiss(
     tx,
     hosted.appointment.id,
     args.landed,
     args.missedAt,
   );
-  if (!ledger.exitRight) return { bells: [], exitEmailArgs: null };
+  if (!ledger.exitRight) return noNotices();
   return onExitRightTripped(tx, hosted, ledger, seatUserIds, {
     missedAt: args.missedAt,
     hostAttributed: args.hostAttributed,
@@ -680,20 +773,20 @@ async function exitRightAfterMiss(
  */
 export async function onClassVoidConfirmed(
   tx: Tx,
-  args: { appointmentId: string; occurrenceId: string; confirmedAt: Date },
-): Promise<{
-  bells: StagedTrigger[];
-  cancelEmailArgs: AppointmentCancelledEmailArgs | null;
-  exitEmailArgs: ClassExitAvailableEmailArgs | null;
-}> {
+  args: {
+    appointmentId: string;
+    occurrenceId: string;
+    confirmedAt: Date;
+    /** The seats' email rendered before the transaction ({@link prepareClassVoidEmail}). */
+    seatEmail?: PreparedSpecEmails | null;
+  },
+): Promise<ClassSessionNotices> {
   const appointment = await tx.appointment.findUnique({
     where: { id: args.appointmentId },
     select: HOSTED_CLASS_SELECT,
   });
   const cls = appointment?.class;
-  if (!appointment || !cls) {
-    return { bells: [], cancelEmailArgs: null, exitEmailArgs: null };
-  }
+  if (!appointment || !cls) return noNotices();
   const seats = await tx.appointmentParticipant.findMany({
     where: { appointmentId: args.appointmentId, ...SEATED },
     select: { userId: true },
@@ -711,9 +804,10 @@ export async function onClassVoidConfirmed(
         windowStart: args.confirmedAt,
         seatUserIds,
         planTitle: cls.classPlan.title,
-        hostName: cls.classPlan.expertProfile?.user.name ?? "Your host",
+        hostName: hostNameOf(cls),
+        seatEmail: args.seatEmail,
       })
-    : { bells: [], cancelEmailArgs: null };
+    : noNotices();
   const exit = await exitRightAfterMiss(
     tx,
     { found: true, appointment, cls },
@@ -727,8 +821,7 @@ export async function onClassVoidConfirmed(
   );
   return {
     bells: [...notice.bells, ...exit.bells],
-    cancelEmailArgs: notice.cancelEmailArgs,
-    exitEmailArgs: exit.exitEmailArgs,
+    emails: [...notice.emails, ...exit.emails],
   };
 }
 

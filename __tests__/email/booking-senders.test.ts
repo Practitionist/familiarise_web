@@ -17,6 +17,9 @@ const mockLoadEmailRecipients = jest.fn();
 jest.mock("../../lib/email/deliver", () => ({
   deliver: (...args: unknown[]) => mockDeliver(...args),
   stage: (...args: unknown[]) => mockStage(...args),
+  ...jest
+    .requireActual("../fixtures/bulk-staging")
+    .bulkStagingVia((...args: unknown[]) => mockStage(...args)),
   attempt: (...args: unknown[]) => mockAttempt(...args),
 }));
 jest.mock("../../lib/email/preferences", () => ({
