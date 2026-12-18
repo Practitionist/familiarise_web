@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import type { ParkedCaptureRefundAction } from "@/lib/backoffice/needs-attention";
 import { capturedAmountText } from "@/lib/payments/captured-amount";
+import type { TypedConfirmWord } from "@/lib/ui/typed-confirm";
 import { ReasonDialog } from "./money/ReasonDialog";
 import { callOpsDoor, OpsDoorError } from "./money/ops-door";
 
@@ -51,11 +52,12 @@ function refundRefusedToast(err: unknown) {
   };
 }
 
-/** The body the dialog posts: the gateway payment and the operator's reason. */
+/** The body the dialog posts: the gateway payment, the operator's reason and the word they typed. */
 export const parkedCaptureRefundRequest = (
   gatewayPaymentId: string,
   reason: string,
-) => ({ gatewayPaymentId, reason });
+  confirm?: TypedConfirmWord,
+) => ({ gatewayPaymentId, reason, ...(confirm ? { confirm } : {}) });
 
 /** What the button and its dialog say for each step the row offers. */
 function buttonCopy(action: ParkedCaptureRefundAction) {
@@ -92,7 +94,11 @@ export function ParkedCaptureRefundButton({
     try {
       const data = await callOpsDoor(
         PARKED_CAPTURE_REFUND_URL,
-        parkedCaptureRefundRequest(action.gatewayPaymentId, reason),
+        parkedCaptureRefundRequest(
+          action.gatewayPaymentId,
+          reason,
+          action.confirmWord,
+        ),
       );
       toast({ title: refundSentToast(data) });
       setOpen(false);
@@ -120,6 +126,8 @@ export function ParkedCaptureRefundButton({
         description={copy.description}
         confirmLabel={copy.confirm}
         pending={pending}
+        requireTyped={action.confirmWord}
+        warning={`This returns ${action.heldText} to the card or UPI it came from. A refund cannot be undone.`}
         onConfirm={(reason) => void confirm(reason)}
       />
     </>

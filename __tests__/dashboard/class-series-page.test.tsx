@@ -182,6 +182,37 @@ it("refunding a missed session says what it does, posts the session, and words t
   });
 });
 
+it("cancelling the whole series says it cannot be undone and holds until CANCEL is typed, which it sends", async () => {
+  renderPage();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel whole series" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByRole("note")).toHaveTextContent(
+    "A cancel cannot be undone.",
+  );
+  fireEvent.change(screen.getByLabelText("Reason (kept in the audit log)"), {
+    target: { value: "The host left the platform" },
+  });
+  const confirm = within(dialog).getByRole("button", { name: "Cancel series" });
+  expect(confirm).toBeDisabled();
+  fireEvent.change(within(dialog).getByLabelText(/to confirm/), {
+    target: { value: "CANCEL" },
+  });
+  expect(confirm).toBeEnabled();
+  fireEvent.click(confirm);
+  await waitFor(() =>
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method)).toBe(true),
+  );
+  const [url, init] = fetchMock.mock.calls.find(([, i]) => i?.method) as [
+    string,
+    RequestInit,
+  ];
+  expect(url).toBe("/api/admin/class-series/class-9/cancel-series");
+  expect(JSON.parse(String(init.body))).toEqual({
+    confirm: "CANCEL",
+    reason: "The host left the platform",
+  });
+});
+
 it("keeps the money actions from a viewer without them", () => {
   mockSurfaces.delete("classSeries.money");
   renderPage();

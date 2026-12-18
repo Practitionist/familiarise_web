@@ -104,7 +104,7 @@ function renderPanel() {
   );
 }
 
-async function openCancel() {
+async function openCancel(typeWord = true) {
   fireEvent.click(
     await screen.findByRole("button", { name: "Cancel booking" }),
   );
@@ -112,6 +112,10 @@ async function openCancel() {
     await screen.findByLabelText("Reason (kept in the audit log)"),
     { target: { value: "Expert left the platform" } },
   );
+  if (typeWord)
+    fireEvent.change(screen.getByLabelText(/to confirm/), {
+      target: { value: "CANCEL" },
+    });
 }
 
 function confirmButton() {
@@ -134,10 +138,10 @@ afterEach(() => {
 });
 
 describe("BookingOpsPanel platform cancel", () => {
-  it("shows the refund preview and cancels the whole booking through the staff door", async () => {
+  it("shows the refund preview and cancels the whole booking through the staff door, once CANCEL is typed", async () => {
     serve(view());
     renderPanel();
-    await openCancel();
+    await openCancel(false);
     const line = `Refunds ${formatCurrencyAmount(250_000, "INR")} (100%).`;
     expect(
       await screen.findByText(
@@ -147,6 +151,13 @@ describe("BookingOpsPanel platform cancel", () => {
     expect(
       screen.getByText(/whole booking for everyone on it, not one session/),
     ).toBeInTheDocument();
+    expect(screen.getByRole("note").textContent).toMatch(
+      /cannot be undone/,
+    );
+    expect(confirmButton()).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/to confirm/), {
+      target: { value: "CANCEL" },
+    });
     await waitFor(() => expect(confirmButton()).toBeEnabled());
     fireEvent.click(confirmButton());
     await waitFor(() => expect(mockFetchWithReauth).toHaveBeenCalled());
@@ -159,6 +170,7 @@ describe("BookingOpsPanel platform cancel", () => {
       cancellationReason: "OTHER",
       expectedRefundPaise: 250_000,
       expectedCreditRestoresInFull: false,
+      confirm: "CANCEL",
       reason: "Expert left the platform",
     });
   });
