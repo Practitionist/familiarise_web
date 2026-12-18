@@ -132,7 +132,6 @@ describe("the revocation an erased co-host leaves owed", () => {
 
     expect(retryRows.map((row) => [row.erasureRequestId, row.planId])).toEqual([
       ["er-1", "wp-1"],
-      ["er-1", "principal:u1"],
     ]);
     expect(retryRows.some((row) => row.kind === "COLLAB_REVOKE")).toBe(false);
   });

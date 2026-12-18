@@ -12,14 +12,14 @@ The repo assumes the Free plan until launch (`docs/notifications/05-pre-producti
 
 ## 3. Exposure in this repo
 
-- Every send goes through `deliver()` (`lib/email/deliver.ts`), or for the newsletter broadcast through `heldRecipientDomain()` (`lib/email/delivery-guard.ts`), so QA and seed data cannot spend quota until `EMAIL_DELIVERY_MODE` is `live`. `deliver()` dead-letters a non-allowlisted recipient with `held:pre-launch`; the broadcast drops it before sending, logs `email.held_pre_launch` and reports it as `skippedHeld`, with no `EmailOutbox` row.
+- Every send goes through `deliver()` (`lib/email/deliver.ts`), or for a newsletter campaign through `heldRecipientDomain()` (`lib/email/delivery-guard.ts`) and then `deliver()`'s two phases, so QA and seed data cannot spend quota until `EMAIL_DELIVERY_MODE` is `live`. `deliver()` dead-letters a non-allowlisted recipient with `held:pre-launch`; the campaign step skips it with that reason before staging, with no `EmailOutbox` row.
 - Failed sends are retried by the `drain-email-outbox` ticker target every 15 minutes with 20 rows per run, paced for the provider; `EmailOutbox`, `EmailBatchOutbox` and `EmailSuppression` carry idempotency and suppression.
 - The ingest-canary and Sentry-quota alerts also send through Resend, so a capped Resend silences the alarm that reports a Sentry outage. The alert fails open.
 - The `large-action-digest` job sends at most one email per active ADMIN a day, and none on a day with no large money action; its `EmailOutbox` row per admin and day keeps a re-run from sending again.
 
 ## 4. Guardrails to set
 
-Resend dashboard, Settings, Usage: note the 100 per day cap before any broadcast. Move to Pro when the trigger on the vendor page fires, not by the calendar; the trigger is kept in Notion (Familiarise / Finance and Pricing / Vendors & Spend). Use Batch Email API for broadcasts (up to 100 per request).
+Resend dashboard, Settings, Usage: note the 100 per day cap before any broadcast. Move to Pro when the trigger on the vendor page fires, not by the calendar; the trigger is kept in Notion (Familiarise / Finance and Pricing / Vendors & Spend). A campaign sends one message per recipient, paced by the email job over its runs, so a large list spreads over hours rather than one burst.
 
 ## 5. When to move to Pro
 

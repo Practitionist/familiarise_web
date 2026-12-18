@@ -56,7 +56,11 @@ import {
   type CreateBatchRequestOptions,
   type CreateEmailRequestOptions,
 } from "resend";
-import { DEFAULT_FROM_ADDRESS, EMAIL_BUDGET_MS } from "@/lib/email/config";
+import {
+  DEFAULT_FROM_ADDRESS,
+  EMAIL_BUDGET_MS,
+  SEND_GAP_MS,
+} from "@/lib/email/config";
 import { batchMessagesSchema } from "@/lib/email/batch-payload";
 import {
   carriesCredential,
@@ -82,6 +86,12 @@ import {
   recipientsOf,
 } from "@/lib/email/delivery-guard";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
+import {
+  campaignSendRefusal,
+  hasCampaignWork,
+  runCampaignTick,
+  type CampaignTickResult,
+} from "@/lib/newsletter/campaign-send";
 import * as Sentry from "@sentry/nextjs";
 import { postOpsChat } from "@/lib/observability/ops-chat";
 import {
@@ -98,7 +108,6 @@ import {
 const MAX_BATCH = 50;
 const MAX_ATTEMPTS = 5;
 const MAX_BATCH_ROWS = 5;
-export const SEND_GAP_MS = 125;
 const sleep = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -119,7 +128,7 @@ function retryDueWhere(
   };
 }
 
-/** Ticker idle probe: a due email row or a due batch. */
+/** Ticker idle probe: a due email row, a due batch or a due campaign. */
 export async function hasEmailRetryWork(
   db: PrismaLike,
   now: Date,
@@ -136,7 +145,9 @@ export async function hasEmailRetryWork(
     where: retryDueWhere(now),
     select: { id: true },
   });
-  return batch !== null;
+  if (batch) return true;
+  if (outOfTime()) return true;
+  return hasCampaignWork(db, now);
 }
 
 export interface EmailRetryRunResult {
@@ -351,7 +362,8 @@ export async function runEmailRetryTick(params: {
       try {
         refusal = (await reminderSuperseded(row.entityRef))
           ? REMINDER_SUPERSEDED
-          : await recipientRefusal(prisma, row);
+          : ((await recipientRefusal(prisma, row)) ??
+            (await campaignSendRefusal(row, nowDate)));
         if (!refusal) {
           await stampFirstAttempt(prisma.emailOutbox, row.id, new Date(now()));
         }
@@ -750,14 +762,27 @@ function buildResendSender(): RelaySender | null {
 // EmailOutbox has no IN_FLIGHT soft lock, so the cron lock is the only thing
 // keeping two overlapping ticks from double-sending a row. It fails closed: an
 // unavailable lock fails the tick loudly, and deferred rows resume next tick.
+// The newsletter campaign step runs after the relay, on the same lock and clock.
 export async function retryFailedEmails(opts?: {
   /** The ticker's bite; omitted, the run drains MAX_BATCH. */
   limit?: number;
-}): Promise<EmailRetryRunResult> {
+}): Promise<EmailRetryRunResult & { campaigns: CampaignTickResult }> {
   return withCronLock(
     "drain-email-outbox",
     { failMode: "closed" },
-    ({ signal }) =>
-      runEmailRetryTick({ prisma, maxBatch: opts?.limit, signal }),
+    async ({ signal }) => {
+      const startedAt = Date.now();
+      const relay = await runEmailRetryTick({
+        prisma,
+        maxBatch: opts?.limit,
+        signal,
+      });
+      const campaigns = await runCampaignTick({ signal, startedAt });
+      return {
+        ...relay,
+        errors: [...relay.errors, ...campaigns.errors],
+        campaigns,
+      };
+    },
   );
 }

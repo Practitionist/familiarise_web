@@ -2506,8 +2506,10 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
   "drain-email-outbox": {
     meta: {
       title: "Retry failed emails",
-      description: "Resend emails whose delivery failed",
-      operatorDescription: "Retries emails that failed to send",
+      description:
+        "Resend emails whose delivery failed and send queued newsletter campaigns",
+      operatorDescription:
+        "Retries emails that failed to send and sends newsletter campaigns",
       category: "Messaging",
       manualRun: "inline",
     },
@@ -2535,6 +2537,9 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           batchesSent: r.batchesSent,
           batchesRetried: r.batchesRetried,
           batchesDeadLettered: r.batchesDeadLettered,
+          campaignsSent: r.campaigns.sent,
+          campaignsSkipped: r.campaigns.skipped,
+          campaignsFinished: r.campaigns.finished,
           errors: r.errors.length,
         }),
         status: (r) => (r.errors.length > 0 ? 500 : 200),
