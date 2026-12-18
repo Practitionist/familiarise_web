@@ -7,8 +7,11 @@ import { randomUUID } from "node:crypto";
 
 import type { Tx } from "../../../lib/prisma";
 
-/** While a test runs, the job's global client is the test's rolled-back transaction. */
-const mockRouting: { tx: Tx | null } = { tx: null };
+/** While a test runs, the job's global client is the test's rolled-back transaction; `beforeTransaction` runs as a transaction opens. */
+const mockRouting: {
+  tx: Tx | null;
+  beforeTransaction: ((tx: Tx) => Promise<void>) | null;
+} = { tx: null, beforeTransaction: null };
 jest.mock("../../../lib/prisma", () => {
   const actual = jest.requireActual("../../../lib/prisma");
   const client = actual.default;
@@ -17,7 +20,10 @@ jest.mock("../../../lib/prisma", () => {
       const tx = mockRouting.tx as unknown as Record<PropertyKey, unknown>;
       if (tx) {
         if (prop === "$transaction")
-          return (fn: (t: unknown) => unknown) => fn(tx);
+          return async (fn: (t: unknown) => unknown) => {
+            await mockRouting.beforeTransaction?.(mockRouting.tx as Tx);
+            return fn(tx);
+          };
         return tx[prop];
       }
       const value = Reflect.get(target, prop);
@@ -90,6 +96,7 @@ async function inRoutedTransaction<T>(fn: (tx: Tx) => Promise<T>) {
       return await fn(tx);
     } finally {
       mockRouting.tx = null;
+      mockRouting.beforeTransaction = null;
       mockFailing.clear();
     }
   });
@@ -247,6 +254,22 @@ describe("catch-up-review-scores", () => {
       return (await catchUpReviewScores({ now: RUN_AT })).found;
     });
     expect(out).toBe(0);
+  });
+
+  it("skips an expert a review write scored under the current rules after the window read it as due", async () => {
+    const reviewedAt = new Date(RUN_AT.getTime() - 10 * 60_000);
+    const out = await inRoutedTransaction(async (tx) => {
+      const expertId = await expert(tx);
+      await oneToOne(tx, expertId, 5, paid);
+      mockRouting.beforeTransaction = async (t) => {
+        mockRouting.beforeTransaction = null;
+        await recomputeConsultantRating(t, expertId, reviewedAt);
+      };
+      const run = await catchUpReviewScores({ now: RUN_AT });
+      return { run, scored: await scoreOf(tx, expertId) };
+    });
+    expect(out.run.recomputed).toBe(0);
+    expect(out.scored.ratingAggregatedAt).toEqual(reviewedAt);
   });
 
   it("an expert whose recompute keeps failing does not stop the experts after it, and is tried again next pass", async () => {

@@ -230,6 +230,28 @@ describe("Recently reviewed", () => {
     expect(out.after).toEqual([out.newer, out.older]);
     expect(out.stamped.ratingAggregatedAt).toEqual(out.later);
   });
+
+  it("an expert with no counted review stays last after a later recompute moves their ratingAggregatedAt", async () => {
+    const out = await inRolledBackTransaction(async (tx) => {
+      const reviewed = await expert(tx);
+      const unreviewed = await expert(tx);
+      await oneToOne(tx, unreviewed, 5, { amountPaise: 0 });
+      await oneToOne(tx, reviewed, 4, paid);
+      await recomputeConsultantRating(tx, reviewed, NOW);
+      await recomputeConsultantRating(
+        tx,
+        unreviewed,
+        new Date(NOW.getTime() + 24 * HOUR_MS),
+      );
+      const order = await tx.expertProfile.findMany({
+        where: { id: { in: [reviewed, unreviewed] } },
+        orderBy: orderByForSort("trending"),
+        select: { id: true },
+      });
+      return { order: order.map((p) => p.id), reviewed, unreviewed };
+    });
+    expect(out.order).toEqual([out.reviewed, out.unreviewed]);
+  });
 });
 
 describe("collaborators", () => {
