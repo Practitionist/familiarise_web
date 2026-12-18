@@ -1,9 +1,24 @@
+import type { Prisma } from "@prisma/client";
+
+/** A custom window has ended once its end is not after `now`; an instant comparison, so no time zone. */
+export function hasCustomWindowEnded(
+  window: { endsAt: Date },
+  now: Date,
+): boolean {
+  return window.endsAt.getTime() <= now.getTime();
+}
+
+/** The Prisma filter for custom windows that have not ended. */
+export function liveCustomWindowWhere(now: Date) {
+  return {
+    endsAt: { gt: now },
+  } satisfies Prisma.AvailabilityWindowCustomWhereInput;
+}
+
 /**
- * #1780 R-2 — the availability editor sends back every custom window it read,
- * including ones that have since ended. An unchanged window that is already
- * past is history, not a new offer, so it is dropped from validation and the
- * write instead of failing the whole save with 400 PAST. A NEW window in the
- * past still reaches the validator and is still refused.
+ * A stored custom window stays until the next save, so a save can carry one
+ * that has ended since the page loaded. An unchanged ended window is history
+ * and is dropped; a new one reaches the validator, which refuses it as PAST.
  */
 export function dropUnchangedPastWindows<
   T extends { startsAt: Date; endsAt: Date },
@@ -17,7 +32,7 @@ export function dropUnchangedPastWindows<
   );
   return incoming.filter(
     (w) =>
-      w.endsAt.getTime() > now.getTime() ||
+      !hasCustomWindowEnded(w, now) ||
       !known.has(`${w.startsAt.getTime()}|${w.endsAt.getTime()}`),
   );
 }
