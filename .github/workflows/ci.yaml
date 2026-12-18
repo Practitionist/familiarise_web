@@ -65,7 +65,9 @@ jobs:
       (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == false)) &&
       ((github.event.action != 'labeled' && github.event.action != 'unlabeled') || github.event.label.name == 'db-reset')
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # A pull request into dev that changes prisma/ runs the whole database tier and the whole jest suite here: about 40 minutes.
+    # A release run leaves jest to the sharded job below.
+    timeout-minutes: 60
     env:
       RELEASE: ${{ github.event_name == 'workflow_dispatch' || github.base_ref == 'prod' || github.ref == 'refs/heads/prod' || github.ref == 'refs/heads/staging' }}
 
@@ -289,11 +291,11 @@ jobs:
             tsc-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
 
       - name: TypeScript Check
-        # A cold tsc (lockfile change, cache miss) exceeds 4 GB and exits 134; 6 GB
-        # matches release-checks and leaves the OS headroom on a ~7 GB VM.
+        # The type check peaks near 6 GB and exits 134 at its heap limit. The hosted Linux runner
+        # has 16 GB while this repository is public; a private one gets 7 to 8 GB and needs 6144 again.
         run: npx tsc --noEmit
         env:
-          NODE_OPTIONS: --max-old-space-size=6144
+          NODE_OPTIONS: --max-old-space-size=8192
 
       - name: Money-column guard
         # No money column may be declared Int (int4 overflows at ₹2.14cr).
