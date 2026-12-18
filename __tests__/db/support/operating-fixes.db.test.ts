@@ -15,7 +15,6 @@ import {
 import { readInboxPage } from "../../../lib/support/case-read";
 import { parseInboxFilters } from "../../../lib/support/inbox-query";
 import { purgeExpiredSupportEvidence } from "../../../lib/support/evidence-retention";
-import { autoCloseWhere } from "../../../lib/support/sla-sweep";
 import { seedHost } from "../booking/harness";
 import { seedWebinar } from "../booking/harness-seats";
 import { caseVersion, intakeFor, seedCase, seedUser } from "../seed";
@@ -31,8 +30,6 @@ jest.mock("../../../lib/auth-helpers", () => ({
     session: { user: { id: operator.id, name: "Database tier staff" } },
   }),
 }));
-
-import { POST as recordComplaint } from "../../../app/api/support/complaints/route";
 
 const DAY_MS = 24 * 3_600_000;
 
@@ -176,6 +173,7 @@ describe("follow-ups stay visible", () => {
       where: { id: filed.id },
       data: { resolvedAt: longAgo },
     });
+    const { autoCloseWhere } = await import("../../../lib/support/sla-sweep");
     const autoClosable = () =>
       prisma.supportCase.count({
         where: { AND: [{ id: filed.id }, autoCloseWhere(new Date())] },
@@ -320,6 +318,9 @@ describe("staff record a complaint on someone's behalf", () => {
     clientIntakeId,
   });
   const post = async (payload: Record<string, unknown>) => {
+    // Loaded here so the rest of the file runs without the door.
+    const { POST: recordComplaint } =
+      await import("../../../app/api/support/complaints/route");
     const res = await recordComplaint(
       new NextRequest("http://localhost/api/support/complaints", {
         method: "POST",
