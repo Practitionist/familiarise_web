@@ -9,7 +9,7 @@ Rules for this file:
 - **Restore after every case.** H3 ends each case with exactly F-AV3 (Mon–Fri 09:00–17:00 New York); H4 with its S-05 custom rows; H1 with F-AV1. Run R-02 at the end of each case and paste it.
 - Hours have three writers: the availability page, which saves the whole form with `PUT /api/user/consultants/[cid]`; onboarding; and the profile-zone conversion, `POST /api/scheduling/availability/weekly/zone` (HM-09). The other routes under that prefix (`GET /api/scheduling/availability/weekly`, `…/weekly/[id]`, `…/custom/[id]`) only read; HM-07 checks that they refuse a write.
 - The editor on the availability page is the same component the onboarding wizard's availability step mounts, so every editing behaviour here (named inputs, snap, validation, row order, copy) holds there too; only loading and saving differ. Both schedule types are shown and typed in one zone, the schedule's (the zone the weekly rows carry; with none, the account's zone), whatever zone the browser is in, and each prints a zone line naming it ("Times are in … and follow daylight saving automatically." under Weekly Recurring, "Dates and times are in …." under Custom Schedule). Switching schedule type keeps what was typed under the other type until the save; the unselected type shows "Only the selected schedule type is saved." and, if anything is typed there, how many slots or dates will be discarded.
-- The editor validates on every keystroke and marks a bad row red with an inline message. Rows stay in the order typed until the save. It also **snaps** a typed time forward onto the UTC half-hour (both ends by the same amount) before validating. In IST and New York every :00/:30 is already on the grid; :15/:45 typed values move.
+- The editor validates on every keystroke and marks a bad row red with an inline message. Rows stay in the order typed until the save. It also **snaps** a typed time forward onto the UTC half-hour (both ends by the same amount) before validating. In IST and New York every :00/:30 is already on the grid; :15/:45 typed values move. A custom date is snapped with its zone's offset on that date (in Kathmandu :15/:45 are on the grid and :00/:30 move); weekly hours are snapped with the zone's offset on 1 January 1970.
 - Check the buyer side after each saved change: as B1 open `/explore/experts/[cid]` → Book Now on the affected day.
 
 ## HM-01 — An overnight weekly window (Fri 22:00 → Sat 02:00)
@@ -120,8 +120,8 @@ Rules for this file:
 
 1. As H4, in "Custom Schedule", click D+1 in the month calendar to deselect it. Save.
 2. As B1 open H4's expert page → Book Now: D+1.
-3. Re-add D+1 by typing 10:00–12:00. H4's dates are typed in Asia/Kathmandu whatever the browser's zone, and the save moves a typed 10:00 to 10:15 (HM-10), so this is stored as 04:30Z–06:30Z, H4's 10:15–12:15 NPT. Add yesterday's date in Kathmandu (go back a month if needed), also typed 10:00–12:00. Save.
-4. Add D+6 with two rows typed 10:00–12:00 and 12:00–14:00 (adjacent; stored as 04:30Z–06:30Z and 06:30Z–08:30Z). Save. R-02 on `AvailabilityWindowCustom`.
+3. Re-add D+1 10:15–12:15 (H4's dates are typed in Asia/Kathmandu whatever the browser's zone; 10:15 there is 04:30Z, on the grid, so the inputs stay as typed). Add yesterday's date in Kathmandu (go back a month if needed) with 10:15–12:15. Save.
+4. Add D+6 with 10:15–12:15 and 12:15–14:15 (adjacent). Save. R-02 on `AvailabilityWindowCustom`.
 
 **Expect:**
 
@@ -217,7 +217,7 @@ Rules for this file:
 **Expect:**
 
 - In IST, 15:15 = 09:45Z, which is off the UTC half-hour grid. Once both times are typed the inputs move forward to 15:30–16:30 and a line under the row reads "Moved to 15:30–16:30 so it starts on the half-hour booking grid." The row saves as 15:30–16:30 (local 930–990). B1 sees a 15:30 start.
-- Then the same on custom dates in Kathmandu, from any browser zone: H4's schedule is in Asia/Kathmandu, so the dates are typed in it. As H4, add a row on a future date and type 15:00–16:00. The inputs stay 15:00–16:00 and no "Moved to …" line appears, yet the save stores 09:30Z–10:30Z, and after a reload the row reads 15:15–16:15. Now type 15:15–16:15 on another date: the inputs move to 15:30–16:30 with the "Moved to …" line, and the save stores 10:00Z–11:00Z, which reloads as 15:45–16:45. The editor snaps on its 1970 probe date, when Nepal was UTC+05:30; the save snaps on the date itself, at UTC+05:45. So for a custom date in a Kathmandu schedule the editor never shows the time that is saved, and 15:15, which is on the grid, cannot be kept as typed. Record what you see as FALSE-INFO; it is a known gap, not a new finding. Remove both rows and restore S-05.
+- Then the same on custom dates in Kathmandu, from any browser zone: H4's schedule is in Asia/Kathmandu, so the dates are typed in it. As H4, add a row on a future date and type 15:00–16:00. Once both times are typed the inputs move to 15:15–16:15 and the line reads "Moved to 15:15–16:15 so it starts on the half-hour booking grid." (15:00 in Kathmandu is 09:15Z). The save stores 09:30Z–10:30Z, and after a reload the row still reads 15:15–16:15. Now type 15:15–16:15 on another date: the inputs stay as typed, no "Moved to …" line, and the save stores 09:30Z–10:30Z again. If the row after a reload ever differs from what the inputs showed before the save, FAIL (P2) and quote both. Remove both rows and restore S-05.
 
 **Probe further:** an IST expert cannot publish a :15 or :45 start: the editor moves it to the next :00 or :30 and says so in one line. Is that line enough, and does it stay visible until the save? Note only.
 

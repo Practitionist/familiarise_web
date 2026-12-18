@@ -644,11 +644,13 @@ uses the zone the sync will stamp). Custom rows stay instants; the zone only
 decides the day and clock time they are shown and typed at, and the custom
 calendar, its "today" and the Review step follow it. Never read the device's
 local date in the editor: calendar cells are plain dates computed in UTC
-(`plainDate`). The server gives a custom row no home zone. The editor's snap
-uses the 1970 save probe date, where Asia/Kathmandu is still +05:30, so use
-Australia/Eucla to exercise a :45 lattice (`availability-grid-snap.test.ts`);
-on the custom arm the save snaps on the real date, so the two still disagree
-for a Kathmandu schedule.
+(`plainDate`). The server gives a custom row no home zone. A custom row snaps
+on its own date, in the editor and the save alike, through one conversion
+(`customSlotInstants`), so pass the row's date key to
+`normaliseSlotToSchedulingGrid` whenever the row is a custom one. Weekly hours
+snap on the 1970 save probe date in both places, where Asia/Kathmandu is still
++05:30, so use Australia/Eucla to exercise a :45 lattice on the weekly arm
+(`availability-grid-snap.test.ts`).
 
 A schedule-type switch keeps both types' typed rows in both mounts; a save
 stores the selected type only, and the unselected type's note says so.
