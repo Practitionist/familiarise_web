@@ -61,14 +61,12 @@ describe("the public review projection", () => {
     expect(Object.keys(publicReviewSelect)).not.toContain(column);
   });
 
-  it("does not select the reviewer's profile row, only their name, avatar and the payments the engagement tag reads", () => {
-    // The leak was here: `learnerProfile: { include: { user: ... } }` returns
-    // every LearnerProfile scalar, which is where the reviewer's career goals
-    // live. A review card needs a name and a picture.
+  it("does not select the reviewer's profile row or photo, only their name, erasure mark and the payments the engagement tag reads", () => {
+    // The reviewer's career goals live on the LearnerProfile row; a public card shows no reviewer photo.
     const consultee = publicReviewSelect.learnerProfile.select;
     expect(Object.keys(consultee)).toEqual(["user"]);
     expect(Object.keys(consultee.user.select).sort()).toEqual([
-      "image",
+      "erasedAt",
       "name",
       "payments",
     ]);
@@ -95,15 +93,15 @@ describe("sanitisePublicReview", () => {
     appointment: {
       payments: [engagementPayment("appt-1", 100_000)],
     },
-    learnerProfile: { user: { name: "Priya S.", image: null, payments: [] } },
+    learnerProfile: {
+      user: { name: "Priya Sharma", erasedAt: null, payments: [] },
+    },
   };
 
   it("replaces the engagement's payments with its tag and never ships payment data", () => {
     const paid = sanitisePublicReview(base);
     expect(paid.engagement).toBeNull();
-    expect(paid.learnerProfile).toEqual({
-      user: { name: "Priya S.", image: null },
-    });
+    expect(paid.learnerProfile).toEqual({ user: { name: "Priya S." } });
     expect("appointment" in paid).toBe(false);
 
     const free = sanitisePublicReview({
@@ -146,6 +144,46 @@ describe("sanitisePublicReview", () => {
     expect(out.replyBody).toBeNull();
     expect(out.repliedAt).toBeNull();
     expect("replyDeletedAt" in out).toBe(false);
+  });
+
+  it("ships a named reviewer as first name and last initial, with no photo, anywhere in the payload", () => {
+    const payload = JSON.stringify(
+      sanitisePublicReview({
+        ...base,
+        learnerProfile: {
+          user: {
+            name: "Priya Sharma",
+            image: "https://cdn.example/priya.png",
+            erasedAt: null,
+            payments: [],
+          },
+        },
+      }),
+    );
+    expect(payload).toContain('"name":"Priya S."');
+    expect(payload).not.toContain("Sharma");
+    expect(payload).not.toMatch(/image|priya\.png/);
+  });
+
+  it("shows an erased reviewer as Deleted user", () => {
+    const erased = {
+      learnerProfile: {
+        user: {
+          name: "Erased User 1a2b3c",
+          erasedAt: new Date(),
+          payments: [],
+        },
+      },
+    };
+    const out = sanitisePublicReview({ ...base, ...erased });
+    expect(out.learnerProfile).toEqual({ user: { name: "Deleted user" } });
+    // An erased author's review marked anonymous is simply anonymous.
+    const anonymous = sanitisePublicReview({
+      ...base,
+      ...erased,
+      isAnonymous: true,
+    });
+    expect(anonymous.learnerProfile).toBeNull();
   });
 
   it("still strips the anonymous reviewer, reply or no reply", () => {
