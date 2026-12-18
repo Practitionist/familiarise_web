@@ -16,6 +16,7 @@ const articles = {
   scheduling: [],
   session: [],
   removal: [],
+  privacy: [],
   technical: [],
   recordings: [],
   documents: [],
