@@ -23,6 +23,7 @@ import {
 } from "@/lib/email/delivery-guard";
 import { findSuppressed, normaliseEmail } from "@/lib/email/suppression";
 import prisma, { type PrismaLike } from "@/lib/prisma";
+import { UNSETTLED } from "@/lib/retry/provider-window";
 import { campaignMessage, type CampaignContent } from "./campaign-message";
 import {
   CAMPAIGN_EMAIL_TYPE,
@@ -199,6 +200,19 @@ async function sendOne(
   if (!outcome || outcome === "skipped") return;
   const staged = outcome;
   run.result.staged += 1;
+  // The relay's own check: a withdrawal that committed after staging stops this send too.
+  const refusal = await campaignSendRefusal(
+    { id: staged.id, entityRef: campaignRef(campaignId) },
+    new Date(),
+  );
+  if (refusal) {
+    await prisma.emailOutbox.updateMany({
+      where: { id: staged.id, status: UNSETTLED },
+      data: { status: "DEAD_LETTER", lastError: refusal },
+    });
+    run.result.skipped += 1;
+    return;
+  }
   const sent = await attempt(staged, message, CAMPAIGN_EMAIL_TYPE, {
     budgetMs: EMAIL_BUDGET_MS.CONTACT_AND_NEWSLETTER,
   });

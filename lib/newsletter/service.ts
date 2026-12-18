@@ -14,6 +14,7 @@ import {
   NewsletterMailingListMemberStatus,
 } from "@prisma/client";
 import prisma, { type PrismaLike } from "@/lib/prisma";
+import { UNSETTLED } from "@/lib/retry/provider-window";
 import { canSignLinks } from "@/lib/auth/link-signing";
 import {
   sendNewsletterConfirmEmail,
@@ -152,7 +153,16 @@ export async function subscribe(
   });
 
   if (!sent.success) {
-    // Nothing went out, so the next signup may send.
+    // A confirmation still waiting in the outbox goes out through the relay, so it keeps the claim.
+    const queued = await prisma.emailOutbox.count({
+      where: {
+        entityRef: `newsletter:${email}`,
+        emailType: "NEWSLETTER_CONFIRM",
+        status: UNSETTLED,
+      },
+    });
+    if (queued > 0) return { outcome: "CONFIRMATION_SENT" };
+    // No deliverable confirmation exists, so the next signup may send.
     await prisma.newsletterMailingListMember.updateMany({
       where: { email, confirmationSentAt: now },
       data: { confirmationSentAt: null },
