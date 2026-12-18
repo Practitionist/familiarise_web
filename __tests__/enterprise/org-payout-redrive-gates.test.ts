@@ -211,8 +211,8 @@ const mockDb = strict("prisma", {
   orgMembership: strict("prisma.orgMembership", {
     findMany: jest.fn(async () => []),
   }),
-  // Two administrators, so maker-checker applies.
-  user: strict("prisma.user", { count: jest.fn(async () => 2) }),
+  // Nothing on this rail counts the ADMIN rows.
+  user: strict("prisma.user", {}),
   emailOutbox: strict("prisma.emailOutbox", {}),
   orgAuditLog: strict("prisma.orgAuditLog", {
     create: (a: { data: Row }) => mockAuditCreate(a),
@@ -291,10 +291,7 @@ import {
   resolveParkedOrgPayout,
   retryStagedOrgPayout,
 } from "../../lib/payments/payouts/org-payout-service";
-import {
-  PayoutMakerCheckerError,
-  PayoutNotParkedError,
-} from "../../lib/payments/payouts/shared-lifecycle";
+import { PayoutNotParkedError } from "../../lib/payments/payouts/shared-lifecycle";
 import {
   debitAccountFingerprint,
   RazorpayXHttpError,
@@ -700,7 +697,7 @@ describe("an operator resolves a parked organisation payout", () => {
   it("not paid: the payout fails and its earnings return", async () => {
     const payout = await parked();
 
-    const out = await resolveParkedOrgPayout("op_1", "admin_2", {
+    const out = await resolveParkedOrgPayout("op_1", {
       outcome: "NOT_PAID",
       reason: "no debit under this reference",
     });
@@ -728,7 +725,7 @@ describe("an operator resolves a parked organisation payout", () => {
       fund_account_id: "fa_org",
     });
 
-    await resolveParkedOrgPayout("op_1", "admin_2", {
+    await resolveParkedOrgPayout("op_1", {
       outcome: "PAID",
       gatewayPayoutId: "pout_real",
       reason: "statement shows the transfer",
@@ -744,7 +741,7 @@ describe("an operator resolves a parked organisation payout", () => {
       ["BATCHED", "op_1"],
     ]);
     await expect(
-      resolveParkedOrgPayout("op_1", "admin_2", {
+      resolveParkedOrgPayout("op_1", {
         outcome: "NOT_PAID",
         reason: "second thoughts",
       }),
@@ -786,7 +783,7 @@ describe("an operator resolves a parked organisation payout", () => {
       });
 
       await expect(
-        resolveParkedOrgPayout("op_1", "admin_2", {
+        resolveParkedOrgPayout("op_1", {
           outcome: "PAID",
           gatewayPayoutId: "pout_real",
           reason: "statement shows the transfer",
@@ -842,7 +839,7 @@ describe("an operator resolves a parked organisation payout", () => {
       });
 
       await expect(
-        resolveParkedOrgPayout("op_1", "admin_2", {
+        resolveParkedOrgPayout("op_1", {
           outcome: "PAID",
           gatewayPayoutId: "pout_real",
           reason: "statement shows the transfer",
@@ -870,7 +867,7 @@ describe("an operator resolves a parked organisation payout", () => {
     mockConsultantPayoutFindFirst.mockResolvedValueOnce({ id: "po_9" });
 
     await expect(
-      resolveParkedOrgPayout("op_1", "admin_2", {
+      resolveParkedOrgPayout("op_1", {
         outcome: "PAID",
         gatewayPayoutId: "pout_real",
         reason: "statement shows the transfer",
@@ -883,10 +880,10 @@ describe("an operator resolves a parked organisation payout", () => {
     );
   });
 
-  it("refuses a payout that is not parked, and the admin who created it", async () => {
+  it("refuses a payout that is not parked; its own creator resolves it, and no ADMIN row is read", async () => {
     addPayout("op_2", { status: "PROCESSING" });
     await expect(
-      resolveParkedOrgPayout("op_2", "admin_2", {
+      resolveParkedOrgPayout("op_2", {
         outcome: "NOT_PAID",
         reason: "not parked",
       }),
@@ -894,13 +891,11 @@ describe("an operator resolves a parked organisation payout", () => {
 
     const payout = await parked();
     payout.createdBy = "admin_2";
-    await expect(
-      resolveParkedOrgPayout("op_1", "admin_2", {
-        outcome: "NOT_PAID",
-        reason: "my own payout",
-      }),
-    ).rejects.toBeInstanceOf(PayoutMakerCheckerError);
-    expect(payout.status).toBe("PROCESSING");
+    const out = await resolveParkedOrgPayout("op_1", {
+      outcome: "NOT_PAID",
+      reason: "my own payout",
+    });
+    expect(out.status).toBe("FAILED");
   });
 });
 
@@ -948,7 +943,7 @@ describe("an organisation payout held on a gateway id the gateway does not know"
   it("not paid: an operator fails it and its earnings return", async () => {
     const payout = await held();
 
-    await resolveParkedOrgPayout("op_1", "admin_2", {
+    await resolveParkedOrgPayout("op_1", {
       outcome: "NOT_PAID",
       reason: "no such payout on the statement",
     });
@@ -976,7 +971,7 @@ describe("an organisation payout held on a gateway id the gateway does not know"
       throw notFound();
     });
 
-    await resolveParkedOrgPayout("op_1", "admin_2", {
+    await resolveParkedOrgPayout("op_1", {
       outcome: "PAID",
       gatewayPayoutId: "pout_real",
       reason: "the statement shows it under this id",
@@ -1012,7 +1007,6 @@ describe("an organisation payout held on a gateway id the gateway does not know"
       await expect(
         resolveParkedOrgPayout(
           "op_1",
-          "admin_2",
           outcome === "PAID"
             ? { outcome, gatewayPayoutId: "pout_typo", reason: "typed it" }
             : { outcome, reason: "looked" },
@@ -1577,7 +1571,6 @@ describe("a gateway read runs only under the debit account the payout's first se
       await expect(
         resolveParkedOrgPayout(
           "op_1",
-          "admin_2",
           outcome === "PAID"
             ? { outcome, gatewayPayoutId: "pout_org_G2", reason: "statement" }
             : { outcome, reason: "the gateway does not know it" },
@@ -1606,7 +1599,7 @@ describe("a gateway read runs only under the debit account the payout's first se
       },
     ]) {
       await expect(
-        resolveParkedOrgPayout("op_1", "admin_2", resolution),
+        resolveParkedOrgPayout("op_1", resolution),
       ).rejects.toMatchObject({ code: "PAYOUT_PREDATES_SEND_EVIDENCE" });
     }
     expect(fetchPayout).not.toHaveBeenCalled();
@@ -1626,7 +1619,7 @@ describe("a gateway read runs only under the debit account the payout's first se
     });
 
     await expect(
-      resolveParkedOrgPayout("op_1", "admin_2", {
+      resolveParkedOrgPayout("op_1", {
         outcome: "NOT_PAID",
         reason: "no debit on the statement",
       }),

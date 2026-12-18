@@ -137,7 +137,6 @@ export interface ProcessPayoutsRun {
  */
 export async function runProcessPayouts(opts: {
   limit: number;
-  triggeredByUserId?: string;
 }): Promise<ProcessPayoutsRun> {
   return withCronLock(
     "process-payouts",
@@ -151,7 +150,6 @@ export async function runProcessPayouts(opts: {
       const results = await processApprovedPayouts({
         ...REQUEST_PAYOUT_RUN_BOUNDS,
         limit: opts.limit,
-        triggeredByUserId: opts.triggeredByUserId,
         signal,
       });
       // A row claimed by a concurrent run belongs to that run.
@@ -163,7 +161,6 @@ export async function runProcessPayouts(opts: {
 
       const org = await processPendingOrgPayouts({
         limit: opts.limit,
-        triggeredByUserId: opts.triggeredByUserId,
         signal,
       });
       errors.push(...org.errors);

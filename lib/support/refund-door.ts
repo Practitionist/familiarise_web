@@ -32,6 +32,23 @@ function refusedBeforeMoney(error: unknown): boolean {
   return error instanceof OpsRefusal && error.httpStatus < 500;
 }
 
+/** A refusal decided before money moved; its FAILED audit row releases the reservation. */
+function rethrowReleasingReservation(error: unknown): never {
+  if (error instanceof CaseActionError)
+    throw new OpsRefusal(error.code, error.message, error.status, undefined, {
+      reservedPaise: 0,
+    });
+  if (error instanceof OpsRefusal)
+    throw new OpsRefusal(
+      error.code,
+      error.message,
+      error.httpStatus,
+      error.detail,
+      { reservedPaise: 0 },
+    );
+  throw error;
+}
+
 const ReviewOutcome = z.object({
   paymentId: z.string(),
   amountPaise: z.coerce.number(),
@@ -59,7 +76,7 @@ export const reviewSupportRefundDoor = withOpsAction(
       kind: "SupportFinancialRecommendation",
       id: body.recommendationId,
     }),
-    run: async ({ body, actor, params }) => {
+    run: async ({ body, actor, params, opsActionId }, recordIntent) => {
       if (!hasRefundablePreview(body))
         throw new OpsRefusal("INVALID_BODY", REFUNDABLE_PREVIEW_REQUIRED, 400);
       await assertMoneyOpsBudget(actor.userId);
@@ -72,12 +89,35 @@ export const reviewSupportRefundDoor = withOpsAction(
       const release = body.approve
         ? await lockStaffRefunds(reviewer)
         : () => Promise.resolve();
-      const data = await performCaseAction(caseId, reviewer, body).catch(
+      // Under the lock and before money can move, a STAFF approval reserves its priced
+      // value on its own audit row, so the rolling limit counts it whatever happens next.
+      const reserves = body.approve && reviewer.role === "STAFF";
+      let reservedPaise = 0;
+      if (reserves) {
+        reservedPaise = await prisma
+          .$transaction((tx) =>
+            assertCaseRefundReviewable(tx, caseId, reviewer, body),
+          )
+          .then(async (paise) => {
+            await recordIntent({ reservedPaise: paise });
+            return paise;
+          })
+          .catch(async (error: unknown) => {
+            await release();
+            return rethrowCaseRefusal(error);
+          });
+      }
+      // The run's own limit check counts this row once, as the reservation.
+      const runner = reserves
+        ? { ...reviewer, reservingOpsActionId: opsActionId }
+        : reviewer;
+      const data = await performCaseAction(caseId, runner, body).catch(
         async (error: unknown) => {
-          // A typed 4xx refusal is decided before money moves; anything else
-          // keeps the lock to its TTL so an uncounted refund cannot be followed by another.
-          if (refusedBeforeMoney(error)) await release();
-          return rethrowCaseRefusal(error);
+          // A typed 4xx refusal is decided before money moves and releases the lock and
+          // the reservation; anything else keeps both, so an unknown refund stays counted.
+          if (!refusedBeforeMoney(error)) return rethrowCaseRefusal(error);
+          await release();
+          return rethrowReleasingReservation(error);
         },
       );
       // The money already moved; an unexpected shape thins the audit row, never fails it.
@@ -94,6 +134,8 @@ export const reviewSupportRefundDoor = withOpsAction(
           paymentId: outcome?.paymentId ?? null,
           amountPaise: outcome?.amountPaise ?? null,
           movedPaise: outcome?.movedPaise ?? 0,
+          // A success whose moved paise cannot be read keeps its reservation counted.
+          reservedPaise: outcome?.movedPaise === undefined ? reservedPaise : 0,
           refundId: outcome?.refund?.refundId ?? null,
           rail: outcome?.refund?.rail ?? null,
           refundStatus: outcome?.refund?.status ?? null,
