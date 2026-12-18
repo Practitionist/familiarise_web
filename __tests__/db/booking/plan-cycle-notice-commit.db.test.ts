@@ -397,31 +397,41 @@ it.each([1, 2, 3])(
     // The verdict holds its session row mid-write; the cancel must be refused the appointment lock
     // and so never reach its session write while the verdict is open.
     const verdict = sweep(plan.occurrenceId)();
-    let cancelled: ReturnType<typeof learnerCancels> | undefined;
+    let cancelled: ReturnType<typeof learnerCancels> | null = null;
+    let refusedWhileOpen = false;
+    let wroteSessionsWhileOpen = true;
     try {
       await verdictParked.arrived;
       cancelled = learnerCancels(plan.buyer, plan.appointmentId);
-      await refusals.until(5_000);
-      expect(cancelWroteSessions).toBe(false);
+      refusedWhileOpen = await refusals.until(5_000).then(
+        () => true,
+        () => false,
+      );
+      wroteSessionsWhileOpen = cancelWroteSessions;
     } finally {
       verdictParked.open();
       cancelParked.open();
       refusals.restore();
     }
-    const [decision, response] = await Promise.all([verdict, cancelled]);
+    // Both sides finish before anything is judged, so a failing round leaves no transaction behind.
+    const [decision, response] = await Promise.allSettled([verdict, cancelled]);
     const { status: mentorship } = await prisma.mentorship.findUniqueOrThrow({
       where: { id: plan.mentorshipId },
       select: { status: true },
     });
     expect({
+      refusedWhileOpen,
+      wroteSessionsWhileOpen,
       decision,
       cancel: response,
       mentorship,
       after: await verdictAndWeek(plan)(),
       emails: await renewedRows(plan)(),
     }).toMatchObject({
-      decision: { kind: "written", moved: true },
-      cancel: { status: 200 },
+      refusedWhileOpen: true,
+      wroteSessionsWhileOpen: false,
+      decision: { value: { kind: "written", moved: true } },
+      cancel: { value: { status: 200 } },
       mentorship: "CANCELLED",
       after: "COMPLETED dated",
       emails: requiredFor([plan.buyer.userId]),
