@@ -120,8 +120,9 @@ beforeEach(() => {
   };
 });
 
-function renderGrid(overrides: Partial<UnifiedCalendarProps> = {}) {
-  return render(
+/** The allocate grid for a 1:1, with any props a case changes. */
+function gridElement(overrides: Partial<UnifiedCalendarProps> = {}) {
+  return (
     <UnifiedCalendar
       consultantId="consultant-1"
       eventType="consultation"
@@ -131,8 +132,12 @@ function renderGrid(overrides: Partial<UnifiedCalendarProps> = {}) {
       viewerZone={ZONE}
       focus={{ at: FOCUS_AT, precision: "session" }}
       {...overrides}
-    />,
+    />
   );
+}
+
+function renderGrid(overrides: Partial<UnifiedCalendarProps> = {}) {
+  return render(gridElement(overrides));
 }
 
 function rowHeaders(): string[] {
@@ -837,12 +842,11 @@ describe("UnifiedCalendar ways forward", () => {
       );
     });
 
-    it("lets closed time be picked, and sends the override, once switched on", () => {
+    it("lets closed time be picked once switched on", () => {
       renderGrid({ ...PLAN_WEEK, outsideHoursAllowed: true });
       fireEvent.click(outside() as HTMLElement);
 
       expect(outside()).toBeChecked();
-      expect(allocationOptions.allowOverride).toBe(true);
       const lunch = cellButton(LUNCH);
       expect(lunch).not.toHaveAttribute("aria-disabled");
       expect(lunch).toHaveAttribute("data-slot-state", "unavailable");
@@ -859,6 +863,64 @@ describe("UnifiedCalendar ways forward", () => {
         LUNCH,
         LUNCH + ATOM,
       ]);
+    });
+
+    describe("the override", () => {
+      const subject = { ...PLAN_WEEK, outsideHoursAllowed: true };
+      const lunchPick = () =>
+        [LUNCH, LUNCH + ATOM].map((start) => ({
+          startTime: new Date(start),
+          endTime: new Date(start + ATOM),
+          isAvailable: false,
+          isBooked: false,
+        }));
+
+      it("is not sent while every pick is inside the published hours, even switched on", () => {
+        const view = renderGrid(subject);
+        fireEvent.click(outside() as HTMLElement);
+        expect(allocationOptions.allowOverride).toBeUndefined();
+
+        pick(2);
+        view.rerender(gridElement(subject));
+        expect(outside()).toBeChecked();
+        expect(allocationOptions.allowOverride).toBeUndefined();
+      });
+
+      it("is sent once a pick sits on closed time, and no longer once that pick is removed", () => {
+        const view = renderGrid(subject);
+        fireEvent.click(outside() as HTMLElement);
+        pick(1);
+        view.rerender(gridElement(subject));
+
+        // The click picks the closed lunch hour; the hook then holds it.
+        fireEvent.click(cellButton(LUNCH));
+        const inHours = allocation.selectedSlots as unknown[];
+        allocation.selectedSlots = [...inHours, ...lunchPick()];
+        view.rerender(gridElement(subject));
+        expect(allocationOptions.allowOverride).toBe(true);
+
+        allocation.selectedSlots = inHours;
+        view.rerender(gridElement(subject));
+        expect(allocationOptions.allowOverride).toBeUndefined();
+      });
+
+      it("goes with the switch: switching off removes the closed pick and sends nothing", () => {
+        const view = renderGrid(subject);
+        fireEvent.click(outside() as HTMLElement);
+        fireEvent.click(cellButton(LUNCH));
+        allocation.selectedSlots = lunchPick();
+        view.rerender(gridElement(subject));
+        expect(allocationOptions.allowOverride).toBe(true);
+
+        fireEvent.click(outside() as HTMLElement);
+        expect(allocationOptions.allowOverride).toBeUndefined();
+        const removed = (
+          (allocation.removeSlots as jest.Mock).mock.calls[0][0] as {
+            startTime: Date;
+          }[]
+        ).map((slot) => slot.startTime.getTime());
+        expect(removed).toEqual([LUNCH, LUNCH + ATOM]);
+      });
     });
 
     it("never offers time outside the booking's dates, even switched on", () => {
@@ -956,17 +1018,7 @@ describe("UnifiedCalendar saved picks", () => {
     expect(stored()).not.toBeNull();
 
     allocation = { ...allocation, selectedSlots: [] };
-    view.rerender(
-      <UnifiedCalendar
-        consultantId="consultant-1"
-        eventType="consultation"
-        eventId="consultation-1"
-        mode="allocate"
-        durationInHours={1}
-        viewerZone={ZONE}
-        focus={{ at: FOCUS_AT, precision: "session" }}
-      />,
-    );
+    view.rerender(gridElement());
     expect(stored()).toBeNull();
   });
 
@@ -1009,19 +1061,7 @@ describe("UnifiedCalendar saved picks", () => {
     });
     calendarData.serverCells = cells;
     store([at(12, 10), at(12, 10, 30), at(12, 13), at(12, 13, 30)]);
-    render(
-      <React.StrictMode>
-        <UnifiedCalendar
-          consultantId="consultant-1"
-          eventType="consultation"
-          eventId="consultation-1"
-          mode="allocate"
-          durationInHours={1}
-          viewerZone={ZONE}
-          focus={{ at: FOCUS_AT, precision: "session" }}
-        />
-      </React.StrictMode>,
-    );
+    render(<React.StrictMode>{gridElement()}</React.StrictMode>);
     expect(allocation.setSelectedSlots).toHaveBeenCalledTimes(1);
     expect(toastMock).toHaveBeenCalledTimes(1);
   });
@@ -1070,8 +1110,17 @@ describe("UnifiedCalendar saved picks", () => {
     storeOutside();
     const view = renderGrid({ ...plan, outsideHoursAllowed: true });
     expect(restored()).toEqual([at(12, 12), at(12, 12, 30)]);
+    // Once the hook holds the restored picks, they are known to sit on closed time.
+    allocation.selectedSlots = [at(12, 12), at(12, 12, 30)].map((start) => ({
+      startTime: new Date(start),
+      endTime: new Date(start + ATOM),
+      isAvailable: true,
+      isBooked: false,
+    }));
+    view.rerender(gridElement({ ...plan, outsideHoursAllowed: true }));
     expect(allocationOptions.allowOverride).toBe(true);
     view.unmount();
+    allocation.selectedSlots = [];
 
     (allocation.setSelectedSlots as jest.Mock).mockClear();
     storeOutside();

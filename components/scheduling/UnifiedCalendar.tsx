@@ -636,6 +636,11 @@ export function UnifiedCalendar({
   const [outsideHoursOn, setOutsideHoursOn] = useState(false);
   const placingOutside =
     outsideHoursAllowed && mode === "allocate" && outsideHoursOn;
+  // Picks made on closed time, remembered for the weeks that are not loaded.
+  const [closedPicks, setClosedPicks] =
+    useState<ReadonlySet<number>>(EMPTY_STARTS);
+  // The override goes out only while a pick sits on closed time.
+  const [overrideNeeded, setOverrideNeeded] = useState(false);
   // Client-only (SafeUnifiedCalendar loads it with ssr false), so the device
   // zone can be read once on mount.
   const [deviceZone] = useState(() => gridTimeZone());
@@ -845,7 +850,7 @@ export function UnifiedCalendar({
       maxTotalCalls,
       pastConfirmedSlotCount,
       topUp,
-      allowOverride: placingOutside || undefined,
+      allowOverride: (placingOutside && overrideNeeded) || undefined,
       initialAllocation,
       expectedTentativeSlotCount,
       schedulingTimezone: effectiveSchedulingTz ?? undefined,
@@ -869,6 +874,7 @@ export function UnifiedCalendar({
       pastConfirmedSlotCount,
       topUp,
       placingOutside,
+      overrideNeeded,
       initialAllocation,
       expectedTentativeSlotCount,
       effectiveSchedulingTz,
@@ -1035,6 +1041,26 @@ export function UnifiedCalendar({
     toast,
   ]);
 
+  // A pick in the loaded weeks sits on closed time when nothing is published
+  // or booked under it now; elsewhere, when it was placed on closed time.
+  const sitsOnClosedTime = useCallback(
+    (startMs: number) =>
+      cellsWindow !== null &&
+      startMs >= cellsWindow.startMs &&
+      startMs < cellsWindow.endMs
+        ? !serverCells.has(startMs) && !eventStarts.has(startMs)
+        : closedPicks.has(startMs),
+    [cellsWindow, serverCells, eventStarts, closedPicks],
+  );
+  useEffect(() => {
+    setOverrideNeeded(
+      placingOutside &&
+        selectedSlots.some((slot) =>
+          sitsOnClosedTime(slot.startTime.getTime()),
+        ),
+    );
+  }, [placingOutside, selectedSlots, sitsOnClosedTime]);
+
   // The saved picks come back once, when the grid has this booking's own
   // sessions and a loaded week to check them against. A pick in a week not
   // loaded yet is checked when that week is shown.
@@ -1065,6 +1091,8 @@ export function UnifiedCalendar({
         atomIsPlaceable(describeAtom(startMs, startMs + ATOM_MS, context)),
     );
     setOutsideHoursOn(outside);
+    // A restored pick in a week not loaded yet may sit on closed time.
+    if (outside) setClosedPicks(new Set(kept));
     setSelectedSlots(
       kept.map((startMs) => ({
         startTime: new Date(startMs),
@@ -1549,6 +1577,16 @@ export function UnifiedCalendar({
         toast(notEnoughConsecutive(needed, group.length));
         return;
       }
+      const onClosedTime = group
+        .map((atom) => atom.startTime.getTime())
+        .filter(
+          (atomStart) =>
+            describeAtom(atomStart, atomStart + ATOM_MS, atomContext)
+              .isClosedPickable,
+        );
+      if (onClosedTime.length > 0) {
+        setClosedPicks((known) => new Set([...known, ...onClosedTime]));
+      }
       toggleSlot(slot, group);
     },
     [
@@ -1569,17 +1607,18 @@ export function UnifiedCalendar({
       holdStarts,
       outsideHoursAllowed,
       placingOutside,
+      atomContext,
     ],
   );
 
   // Turning the switch off takes the picks on closed time with it: without it
-  // they cannot be saved. Only the loaded weeks can be judged here.
+  // they cannot be saved.
   const setPlacingOutside = (on: boolean) => {
     if (!on) {
-      const stranded = selectionConflicts(
-        selectedStarts,
-        { ...baseContext, closedPickable: undefined },
-        cellsWindow,
+      const stranded = new Set(
+        selectedSlots
+          .map((slot) => slot.startTime.getTime())
+          .filter(sitsOnClosedTime),
       );
       if (stranded.size > 0) {
         removeSlots(
@@ -1590,6 +1629,7 @@ export function UnifiedCalendar({
           ),
         );
       }
+      setClosedPicks(EMPTY_STARTS);
     }
     setOutsideHoursOn(on);
   };
