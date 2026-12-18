@@ -475,18 +475,6 @@ export const AdminProfileSchema = z.object({
 
 // #endregion
 
-// #region Schedule Schemas
-
-export const PreferredScheduleSchema = z.object({
-  scheduleType: ScheduleTypeEnum,
-  weeklySlots: z.array(WeeklySlotSchema).optional(),
-  customSlots: z.array(CustomSlotSchema).optional(),
-});
-
-export type PreferredSchedule = z.infer<typeof PreferredScheduleSchema>;
-
-// #endregion
-
 // #region Preferences Schemas
 
 export const NotificationPreferenceSchema = z.object({

@@ -624,8 +624,46 @@ hours" under the notice (`components/scheduling/MobileAutoSchedule.tsx`): one
 auto-mode allocation of a consultation or subscription, with `topUp` (and
 `allowPartial`) for a plan that already holds confirmed sessions.
 
+## 10. The hours editor
+
+The Availability page and the onboarding wizard mount one editor; the rule set
+and the per-arm zone table are in `docs/onboarding/03-availability-contract.md`
+("The hours editor"). `useAvailabilityEditor`
+(`hooks/scheduling/use-availability-editor.ts`) holds the rows of both arms and
+every edit; `AvailabilityEditor`, `AvailabilityGrid` and `CopyDayHours`
+(`components/schedule/`) draw them; `utils/schedule/editor-slots.ts` turns
+stored rows into editor rows and holds `copyDayWindows`. Each mount keeps only
+its persistence: the page's digest, preview and save in
+`useConsultantSettingsForm`, the wizard's own shape in
+`utils/schedule/onboarding-hours.ts`. Change editing behaviour in the shared
+pieces, never in one mount.
+
+Both arms are shown and typed in one zone, the schedule's: the zone the stored
+weekly rows carry; with none, the account's zone, else the device's (onboarding
+uses the zone the sync will stamp). Custom rows stay instants; the zone only
+decides the day and clock time they are shown and typed at, and the custom
+calendar, its "today" and the Review step follow it. Never read the device's
+local date in the editor: calendar cells are plain dates computed in UTC
+(`plainDate`). The server gives a custom row no home zone. A custom row snaps
+on its own date, in the editor and the save alike, through one conversion
+(`customSlotInstants`), so pass the row's date key to
+`normaliseSlotToSchedulingGrid` whenever the row is a custom one. Weekly hours
+snap on the 1970 save probe date in both places, where Asia/Kathmandu is still
++05:30, so use Australia/Eucla to exercise a :45 lattice on the weekly arm
+(`availability-grid-snap.test.ts`).
+
+A schedule-type switch keeps both types' typed rows in both mounts; a save
+stores the selected type only, and the unselected type's note says so.
+
 ## Deprecated & Superseded Approaches
 
+- **Custom dates typed in the device's zone, and a type switch that emptied
+  the other type.** The custom arm used the browser's zone and local date, and
+  the Availability page cleared the type being left on toggle. See §10.
+- **The onboarding-only schedule form** (`ConsultantPreferredScheduleForm`). A
+  second editor with unlabelled inputs that re-sorted rows on every keystroke
+  and typed weekly hours in the device's zone whatever zone the rows were
+  stamped with. Replaced by the shared editor in §10.
 - **The locked palette with stripe angles.** An earlier grid told "outside
   period" and "past" apart only by a 45° versus 135° stripe and gave
   "rescheduling" the "partly booked" amber with a dashed border. The token table
