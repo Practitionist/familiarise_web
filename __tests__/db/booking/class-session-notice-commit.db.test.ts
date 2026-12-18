@@ -40,7 +40,7 @@ import {
   seedFundingOrg,
   type EmailCommitCase,
 } from "./harness-email-commit";
-import { statementsOf } from "./harness-statements";
+import { largestTransactionOf } from "./harness-statements";
 import { stageAndSendRecordingReadyNotifications } from "../../../lib/stream/recording-handlers";
 
 /** A class under way with a paying seat, an organisation-funded seat and an accepted co-presenter. */
@@ -345,7 +345,7 @@ async function classWithSeats(seats: number) {
 }
 type SeatedClass = Awaited<ReturnType<typeof classWithSeats>>;
 
-/** The fewest statements either door sends for one seat, so a counter that sees nothing fails. */
+/** The fewest statements either door's transaction sends for one seat, so a counter that sees nothing fails. */
 const ONE_SEAT_FLOOR = 10;
 
 const DOORS: [string, (c: SeatedClass) => Promise<() => Promise<unknown>>][] = [
@@ -383,10 +383,12 @@ const DOORS: [string, (c: SeatedClass) => Promise<() => Promise<unknown>>][] = [
 ];
 
 it.each(DOORS)(
-  "%s: the seats' email is screened and written in a fixed number of statements, for 1 seat or 200",
+  "%s: its transaction screens and writes the seats' email in a fixed number of statements, for 1 seat or 200",
   async (name, door) => {
-    const one = await statementsOf(await door(await classWithSeats(1)));
-    const many = await statementsOf(await door(await classWithSeats(200)));
+    const one = await largestTransactionOf(await door(await classWithSeats(1)));
+    const many = await largestTransactionOf(
+      await door(await classWithSeats(200)),
+    );
     process.stderr.write(
       `${name} statements: 1 seat ${one}, 200 seats ${many}\n`,
     );
