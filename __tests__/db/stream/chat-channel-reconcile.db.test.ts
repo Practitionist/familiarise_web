@@ -5,7 +5,6 @@
  * backfill that seeds the marks. Stream is never called here.
  */
 import { randomUUID } from "node:crypto";
-import type { ParticipantStatus, PaymentStatus } from "@prisma/client";
 import prisma from "../../../lib/prisma";
 import { newId } from "../../../lib/ids/new-id";
 import {
@@ -30,7 +29,13 @@ import {
   type SeededConsultee,
   type SeededHost,
 } from "../booking/harness";
-import { seedSeatBuyer, seedWebinar } from "../booking/harness-seats";
+import { seedWebinar } from "../booking/harness-seats";
+import {
+  acceptedPresenter,
+  seat,
+  seedOrg,
+  sponsoredSeat,
+} from "./harness-chat";
 
 jest.mock("../../../actions/stream/chat/user.action", () => ({
   upsertUsersToStream: jest.fn(async () => ({ droppedIds: [] })),
@@ -88,17 +93,6 @@ const pairRow = (
   });
 };
 
-async function seedOrg(status: "ACTIVE" | "DEACTIVATED" = "ACTIVE") {
-  return prisma.organization.create({
-    data: {
-      name: "Database tier org",
-      slug: `db-tier-${randomUUID()}`,
-      status,
-    },
-    select: { id: true },
-  });
-}
-
 /** A past consultation whose one session ended `endedDaysAgo` ago, optionally in an organisation. */
 async function pastConsultation(
   host: SeededHost,
@@ -121,43 +115,6 @@ async function pastConsultation(
     });
   }
   return seeded;
-}
-
-async function seat(
-  webinar: Awaited<ReturnType<typeof seedWebinar>>,
-  status: ParticipantStatus,
-  payment?: { status: PaymentStatus; refundOwed?: boolean },
-  sponsorOrganizationId: string | null = null,
-) {
-  const buyer = await seedSeatBuyer();
-  const paid = payment
-    ? await prisma.payment.create({
-        data: {
-          amountPaise: 50_000,
-          originalAmountPaise: 50_000,
-          paymentMethod: "CARD",
-          paymentIntent: `order_dbtier_${randomUUID()}`,
-          paymentGateway: "RAZORPAY",
-          paymentStatus: payment.status,
-          userId: buyer.userId,
-          appointmentId: webinar.appointmentId,
-          isMockPayment: true,
-          refundOwedKey: payment.refundOwed ? `owed-${randomUUID()}` : null,
-          legs: { create: [{ source: "CARD", amountPaise: 50_000 }] },
-        },
-      })
-    : null;
-  await prisma.appointmentParticipant.create({
-    data: {
-      appointmentId: webinar.appointmentId,
-      userId: buyer.userId,
-      role: "LEARNER",
-      status,
-      paymentId: paid?.id ?? null,
-      organizationId: sponsorOrganizationId,
-    },
-  });
-  return buyer.userId;
 }
 
 describe("an event chat requires paid seats only", () => {
@@ -343,47 +300,14 @@ describe("organisation and collaborator rules", () => {
 });
 
 describe("a seat an organisation paid for", () => {
-  async function sponsoredSeat(hostOrganizationId: string | null) {
+  async function sponsored(hostOrganizationId: string | null) {
     const webinar = await seedWebinar({ capacity: 20 });
-    const sponsor = await seedOrg();
-    if (hostOrganizationId) {
-      await prisma.webinarPlan.update({
-        where: { id: webinar.planId },
-        data: { organizationId: hostOrganizationId },
-      });
-    }
-    const buyer = await seat(
-      webinar,
-      "CONFIRMED",
-      { status: "SUCCEEDED" },
-      sponsor.id,
-    );
-    const learner = await prisma.learnerProfile.findUniqueOrThrow({
-      where: { userId: buyer },
-      select: { id: true },
-    });
-    const membership = await prisma.orgMembership.create({
-      data: {
-        organizationId: sponsor.id,
-        userId: buyer,
-        role: "MEMBER",
-        persona: "LEARNER",
-        learnerProfileId: learner.id,
-        status: "ACTIVE",
-      },
-      select: { id: true },
-    });
-    const leave = () =>
-      prisma.orgMembership.update({
-        where: { id: membership.id },
-        data: { status: "REMOVED" },
-      });
-    return { webinar, sponsor, buyer, leave };
+    return { webinar, ...(await sponsoredSeat(webinar, hostOrganizationId)) };
   }
 
   it("on another organisation's webinar, counts in its chat and host DM only while the buyer stays in the sponsor", async () => {
     const hostOrg = await seedOrg();
-    const { webinar, sponsor, buyer, leave } = await sponsoredSeat(hostOrg.id);
+    const { webinar, sponsor, buyer, leave } = await sponsored(hostOrg.id);
     const event = eventSeed("webinar", webinar.webinarId, hostOrg.id);
     const dm = directSeed(webinar.host.userId, buyer, hostOrg.id);
     await prisma.chatChannel.createMany({
@@ -419,7 +343,7 @@ describe("a seat an organisation paid for", () => {
   });
 
   it("on a personal webinar, gives the host DM the sponsor's scope, not the personal one", async () => {
-    const { webinar, sponsor, buyer, leave } = await sponsoredSeat(null);
+    const { webinar, sponsor, buyer, leave } = await sponsored(null);
     const scoped = pairRow(webinar.host.userId, buyer, sponsor.id);
     const personal = pairRow(webinar.host.userId, buyer);
 
@@ -440,20 +364,7 @@ describe("a host or co-presenter leaving the organisation", () => {
       where: { id: webinar.planId },
       data: { organizationId: org.id },
     });
-    const collaborator = await prisma.collaborator.create({
-      data: {
-        expertProfileId: coHost.expertProfileId,
-        collaboratorType: "WEBINAR",
-        webinarPlanId: webinar.planId,
-        role: "CO_HOST",
-        tier: "PRESENTER",
-        revenueShareBps: 1000,
-      },
-    });
-    await prisma.collaborator.update({
-      where: { id: collaborator.id },
-      data: { status: "ACCEPTED" },
-    });
+    await acceptedPresenter(webinar.planId, coHost.expertProfileId);
     const event = eventSeed("webinar", webinar.webinarId, org.id);
     const team = planTeamSeed("webinar", webinar.planId, org.id);
     await prisma.chatChannel.createMany({

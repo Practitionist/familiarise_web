@@ -1,8 +1,8 @@
 /**
  * Erasure and the chat reconciler on real rows, with Stream faked: a DM with an
- * erased side stays read-only, a group chat drops the erased person and stays
- * open, and the scrub's chat mark stops an in-flight reconcile from leaving the
- * erasure's freeze undone.
+ * erased side stays read-only with the other person in it, even when the erasure
+ * ended the pair's only booking link; a group chat drops the erased person and
+ * stays open; and a reconcile racing the erasure never reopens the DM.
  */
 import prisma from "../../../lib/prisma";
 import { newId } from "../../../lib/ids/new-id";
@@ -13,6 +13,7 @@ import {
 } from "../../../lib/stream/chat-channel/marks";
 import { markChatDirty } from "../../../lib/stream/chat-channel/dirty-mark";
 import { reconcileChatScopeNow } from "../../../lib/stream/chat-channel/reconcile";
+import { desiredChatChannelStates } from "../../../lib/stream/chat-channel/desired-state";
 import { scrubUser } from "../../../lib/compliance/erasure/scrub-user";
 import {
   fakeChannel,
@@ -27,6 +28,12 @@ import {
   seedOneToOne,
 } from "../booking/harness";
 import { seedSeatBuyer, seedWebinar } from "../booking/harness-seats";
+import {
+  acceptedPresenter,
+  seat,
+  seedOrg,
+  sponsoredSeat,
+} from "./harness-chat";
 
 jest.mock(
   "../../../lib/stream-client",
@@ -59,15 +66,15 @@ const DAY_MS = 24 * HOUR_MS;
 
 beforeEach(resetFakes);
 
-/** Stream's copy of a channel: read-only for `reason`, holding these members. */
+/** Stream's copy of a channel: read-only for `reason` (none: the erasure's own freeze), holding these members. */
 function streamChannel(
   cid: string,
-  reason: string,
+  reason: string | null,
   members: Record<string, string>,
 ): FakeChannel {
   const channel = fakeChannel(
     cid,
-    { frozen: true, frozen_reason: reason },
+    { frozen: true, ...(reason ? { frozen_reason: reason } : {}) },
     members,
   );
   fakes.channels.set(cid, channel);
@@ -90,14 +97,14 @@ async function recentPair() {
 
 async function chatRow(
   seed: ReturnType<typeof directSeed>,
-  frozenReason: "DORMANT" | "MEMBER_ERASED",
+  frozenReason: "DORMANT" | "MEMBER_ERASED" | null,
 ) {
   return prisma.chatChannel.create({
     data: {
       ...seed,
       id: newId(),
       frozenReason,
-      frozenAt: new Date(Date.now() - DAY_MS),
+      frozenAt: frozenReason ? new Date(Date.now() - DAY_MS) : null,
       streamCreatedAt: new Date(Date.now() - 30 * DAY_MS),
     },
   });
@@ -191,6 +198,111 @@ describe("a read-only reason an erasure leaves", () => {
   });
 });
 
+/** A webinar whose one session ended a day ago: nothing blocks the erasure, and the pair's DM is live. */
+async function endedWebinar() {
+  const webinar = await seedWebinar({
+    capacity: 20,
+    startsAt: new Date(Date.now() - DAY_MS - HOUR_MS),
+  });
+  await prisma.appointmentOccurrence.updateMany({
+    where: { appointmentId: webinar.appointmentId },
+    data: { completionStatus: "COMPLETED" },
+  });
+  return webinar;
+}
+
+/** Who is erased, who stays, and the DM's scope, for each way an erasure can end the pair's only link. */
+const linkShapes: Record<
+  string,
+  () => Promise<{ erased: string; stays: string; scope: string | null }>
+> = {
+  "a seat an organisation paid for, on another organisation's webinar":
+    async () => {
+      const [webinar, hostOrg] = await Promise.all([endedWebinar(), seedOrg()]);
+      const { buyer } = await sponsoredSeat(webinar, hostOrg.id);
+      return { erased: buyer, stays: webinar.host.userId, scope: hostOrg.id };
+    },
+  "a seat an organisation paid for, on a personal webinar": async () => {
+    const webinar = await endedWebinar();
+    const { buyer, sponsor } = await sponsoredSeat(webinar, null);
+    return { erased: buyer, stays: webinar.host.userId, scope: sponsor.id };
+  },
+  "a co-presenter and a personal seat": async () => {
+    const [webinar, coHost] = await Promise.all([endedWebinar(), seedHost()]);
+    await acceptedPresenter(webinar.planId, coHost.expertProfileId);
+    const learner = await seat(webinar, "CONFIRMED", { status: "SUCCEEDED" });
+    return { erased: coHost.userId, stays: learner, scope: null };
+  },
+};
+
+describe("a DM whose only booking link the erasure ends", () => {
+  it.each(Object.keys(linkShapes))(
+    "stays read-only with the other person in it: %s",
+    async (shape) => {
+      const { erased, stays, scope } = await linkShapes[shape]();
+      const dm = await chatRow(directSeed(erased, stays, scope), null);
+      const before = await desiredChatChannelStates([dm], new Date());
+      expect(before.get(dm.id)?.required.size).toBe(2);
+      const channel = streamChannel(`messaging:${dm.streamChannelId}`, null, {
+        [erased]: "channel_member",
+        [stays]: "channel_member",
+      });
+      fakes.queryChannels.mockImplementation(async () => [channel]);
+      fakes.configured.mockReturnValue(false);
+      await scrubUser(prisma, erased);
+      fakes.configured.mockReturnValue(true);
+
+      await reconcileChatScopeNow("USER", erased);
+
+      expect(reopened(channel)).toBe(false);
+      expect(channel.data).toMatchObject({
+        frozen: true,
+        frozen_reason: "MEMBER_ERASED",
+      });
+      expect(channel.removeMembers.mock.calls).toEqual([[[erased]]]);
+      await expect(
+        prisma.chatChannel.findUniqueOrThrow({
+          where: { id: dm.id },
+          select: { frozenReason: true, dirtyAt: true },
+        }),
+      ).resolves.toEqual({ frozenReason: "MEMBER_ERASED", dirtyAt: null });
+    },
+  );
+});
+
+/** True once a session waits for a lock while reading `User` rows to share. */
+async function someoneWaitsOnUserRows(): Promise<boolean> {
+  for (let poll = 0; poll < 50; poll++) {
+    const [{ waiting }] = await prisma.$queryRaw<{ waiting: number }[]>`
+      SELECT count(*)::int AS "waiting" FROM pg_stat_activity
+      WHERE "wait_event_type" = 'Lock' AND "query" LIKE '%"User"%FOR SHARE%'`;
+    if (waiting > 0) return true;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return false;
+}
+
+/**
+ * Writes `erasedAt` as the scrub's transaction does and holds that row until a
+ * reconcile waits on it (or five seconds pass), then commits; resolves whether one waited.
+ */
+function holdErasure(userId: string) {
+  let markWritten!: () => void;
+  const written = new Promise<void>((resolve) => (markWritten = resolve));
+  const committed = prisma.$transaction(
+    async (tx) => {
+      await tx.user.update({
+        where: { id: userId },
+        data: { erasedAt: new Date() },
+      });
+      markWritten();
+      return someoneWaitsOnUserRows();
+    },
+    { timeout: 20_000 },
+  );
+  return { written, committed };
+}
+
 describe("an erasure during a reconcile that reopens the pair's DM", () => {
   /**
    * The pair booked again, so the reconcile reopens their dormant DM. Between its
@@ -251,13 +363,10 @@ describe("an erasure during a reconcile that reopens the pair's DM", () => {
     ).resolves.toEqual({ frozenReason: "MEMBER_ERASED" });
   });
 
-  it("leaves the erasure's mark for the next pass, which makes the DM read-only again", async () => {
+  it("does not reopen once the erasure has committed, with its mark not yet folded", async () => {
     const { dm, channel, learner } = await raceErasure(async () => undefined);
-    // The reconcile read the pair before the erasure, so it reopened the DM.
-    expect(reopened(channel)).toBe(true);
 
-    await reconcileChatScopeNow("USER", learner.userId);
-
+    expect(reopened(channel)).toBe(false);
     expect(channel.data).toMatchObject({
       frozen: true,
       frozen_reason: "MEMBER_ERASED",
@@ -269,6 +378,42 @@ describe("an erasure during a reconcile that reopens the pair's DM", () => {
         select: { frozenReason: true, dirtyAt: true },
       }),
     ).resolves.toEqual({ frozenReason: "MEMBER_ERASED", dirtyAt: null });
+  });
+
+  it("waits for an erasure still writing the user row, then leaves the DM read-only", async () => {
+    const { host, learner, appointmentId } = await recentPair();
+    const dm = await chatRow(
+      directSeed(host.userId, learner.userId, null),
+      "DORMANT",
+    );
+    const channel = streamChannel(
+      `messaging:${dm.streamChannelId}`,
+      "DORMANT",
+      {
+        [host.userId]: "channel_member",
+        [learner.userId]: "channel_member",
+      },
+    );
+    let erasure: ReturnType<typeof holdErasure> | undefined;
+    fakes.queryChannels.mockImplementation(async () => {
+      if (!erasure) {
+        erasure = holdErasure(learner.userId);
+        await Promise.race([erasure.written, erasure.committed]);
+      }
+      return [channel];
+    });
+    await prisma.$transaction((tx) =>
+      markChatDirty(tx, [{ scope: "APPOINTMENT", scopeId: appointmentId }]),
+    );
+
+    await reconcileChatScopeNow("APPOINTMENT", appointmentId);
+
+    expect(reopened(channel)).toBe(false);
+    expect(channel.data).toMatchObject({
+      frozen: true,
+      frozen_reason: "MEMBER_ERASED",
+    });
+    await expect(erasure?.committed).resolves.toBe(true);
   });
 
   it("marks the person's chats again when an already-erased person is scrubbed", async () => {
