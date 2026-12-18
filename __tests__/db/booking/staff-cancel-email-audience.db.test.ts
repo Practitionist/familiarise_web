@@ -19,6 +19,7 @@ import {
 import { banLearner } from "./harness-ban";
 import { cancelFutureEngagementsForUser } from "../../../lib/moderation/cancel-user-engagements";
 import {
+  acceptedCoInstructor,
   CLASS_UNDER_WAY,
   seatClassBuyer,
   seedClassUnderWay,
@@ -42,25 +43,7 @@ async function cancellationCategories(appointmentId: string) {
 
 /** An accepted co-instructor on the class's plan who switched booking email off. */
 async function mutedCoInstructor(classId: string) {
-  const cohost = await seedHost();
-  const { classPlanId } = await prisma.class.findUniqueOrThrow({
-    where: { id: classId },
-    select: { classPlanId: true },
-  });
-  const invitation = await prisma.collaborator.create({
-    data: {
-      expertProfileId: cohost.expertProfileId,
-      collaboratorType: "CLASS",
-      classPlanId,
-      role: "CO_INSTRUCTOR",
-      tier: "PRESENTER",
-      revenueShareBps: 1000,
-    },
-  });
-  await prisma.collaborator.update({
-    where: { id: invitation.id },
-    data: { status: "ACCEPTED" },
-  });
+  const cohost = await acceptedCoInstructor(classId);
   await prisma.notificationPreference.create({
     data: { userId: cohost.userId, appointmentReminders: false },
   });

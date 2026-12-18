@@ -77,8 +77,20 @@ function makeTx() {
         emails.push(q.data);
         return { id: `fe_${emails.length}` };
       }),
+      createManyAndReturn: jest.fn(
+        async (q: {
+          data: (Record<string, unknown> & { recipient: string })[];
+        }) =>
+          q.data.map((row) => {
+            emails.push(row);
+            return { id: `fe_${emails.length}`, recipient: row.recipient };
+          }),
+      ),
     },
-    emailSuppression: { findUnique: jest.fn(async () => null) },
+    emailSuppression: {
+      findUnique: jest.fn(async () => null),
+      findMany: jest.fn(async () => []),
+    },
   };
   return { tx, bells, emails };
 }

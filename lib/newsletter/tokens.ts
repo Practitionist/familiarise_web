@@ -11,6 +11,7 @@
  * work, and RFC 8058 one-click depends on it.
  */
 
+import { z } from "zod";
 import { safeEquals, signToken } from "@/lib/auth/link-signing";
 import { getAppUrl } from "@/lib/url";
 
@@ -49,6 +50,15 @@ export function verifyConfirmToken(
   if (now - issuedAt > CONFIRM_TOKEN_TTL_MS) return false;
   return safeEquals(token, () => generateConfirmToken(email, issuedAt));
 }
+
+/** The confirm link's query, as `buildConfirmUrl` writes it; the signature is checked by the service. */
+export const confirmLinkSchema = z
+  .object({
+    email: z.string().trim().min(1).max(320),
+    token: z.string().min(1).max(256),
+    issued: z.coerce.number().int().positive(),
+  })
+  .transform(({ issued, ...link }) => ({ ...link, issuedAt: issued }));
 
 export function buildConfirmUrl(email: string, issuedAt: number): string {
   const token = generateConfirmToken(email, issuedAt);
