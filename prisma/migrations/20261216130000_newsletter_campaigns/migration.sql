@@ -59,4 +59,7 @@ CREATE INDEX "CampaignRecipient_campaignId_status_idx" ON "CampaignRecipient"("c
 
 CREATE INDEX "CampaignRecipient_memberId_idx" ON "CampaignRecipient"("memberId");
 
+-- Retention looks up the few STAGED rows across campaigns.
+CREATE INDEX "CampaignRecipient_status_idx" ON "CampaignRecipient"("status");
+
 COMMIT;

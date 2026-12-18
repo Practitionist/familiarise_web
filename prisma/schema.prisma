@@ -4666,6 +4666,8 @@ model CampaignRecipient {
   @@unique([campaignId, memberId])
   @@index([campaignId, status])
   @@index([memberId])
+  // Retention looks up the few STAGED rows across campaigns.
+  @@index([status])
 }
 
 enum CampaignRecipientStatus {
