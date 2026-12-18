@@ -5,13 +5,18 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 jest.mock("@/app/explore/programs/components/ProgramRow", () => ({
   __esModule: true,
-  default: ({ programs }: { programs: { title: string }[] }) => (
-    <ul>
-      {programs.map((p) => (
-        <li key={p.title}>{p.title}</li>
-      ))}
-    </ul>
-  ),
+  default: ({ programs }: { programs: { title: string }[] }) => {
+    const { programScore } = jest.requireActual("@/lib/explore/programs");
+    return (
+      <ul>
+        {programs.map((p) => {
+          const star = programScore(p);
+          const label = star?.instructor ? ` · Instructor ${star.score}` : "";
+          return <li key={p.title}>{`${p.title}${label}`}</li>;
+        })}
+      </ul>
+    );
+  },
 }));
 
 import { ClassesAndWebinars } from "@/app/explore/experts/[consultantId]/components/ClassesAndWebinars";
@@ -108,7 +113,7 @@ describe("ClassesAndWebinars tabs", () => {
     expect(screen.getByText("1 webinar")).toBeInTheDocument();
   });
 
-  it("a plan below the gate shows this profile's score labelled Instructor", () => {
+  it("a plan below the gate is given this profile's score as the instructor's", () => {
     render(
       <ClassesAndWebinars
         classPlans={[]}
@@ -122,7 +127,6 @@ describe("ClassesAndWebinars tabs", () => {
         host={{ publishedRating: 4.5, ratedReviewerCount: 12 }}
       />,
     );
-    expect(screen.getByText("Instructor")).toBeInTheDocument();
-    expect(screen.getByText("4.5 (12 reviewers)")).toBeInTheDocument();
+    expect(screen.getByText("W · Instructor 4.5")).toBeInTheDocument();
   });
 });
