@@ -50,7 +50,7 @@ Each report opens at its own URL, `/dashboard/<tree>/moderation/reports/<reportI
 
 The decision is one choice and one reason. `CONTENT_REMOVED` on an open review report takes the review down and resolves the report; once a report is resolved, an admin can still take its review down from the same page through `DELETE /api/staff/moderation/reviews/[reviewId]`.
 
-Staff may read, moderate and remove a reply. Staff may not hard-delete, may not author a reply, and — as of #1542 — may not edit a review at all: `PUT` and `DELETE /api/user/reviews/[id]` are OWNER-ONLY, so a staff redaction is no longer a code path the revision trail needs to attribute, only a historical one it can. The actor-by-operation table in [the grid](../support/09-org-scopes-and-visibility.md) states the full matrix.
+Staff may read, moderate and remove a reply. Staff may not hard-delete, may not author a reply, and — as of #1542 — may not edit a review at all: the author's `POST /api/user/reviews` and `DELETE /api/user/reviews/[id]` are OWNER-ONLY, so a staff redaction is no longer a code path the revision trail needs to attribute, only a historical one it can. The actor-by-operation table in [the grid](../support/09-org-scopes-and-visibility.md) states the full matrix.
 
 ## Related
 

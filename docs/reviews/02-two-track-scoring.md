@@ -10,6 +10,35 @@ A twelve-session one-to-one engagement and a two-hundred-seat webinar are differ
 
 A review with a `NULL` track is legacy and unclassifiable, and it is **not** presumed one-to-one. The 59 rows that predate #705 carry a `NULL` `appointmentId` too, so nothing on them says which product the session was, and both track aggregates filter on an explicit track. Unknown provenance fails closed, the same call as `AppointmentFeedback.raterRole`. That has zero user-visible cost today, because no profile had a published score before the split (0 of 83, with a maximum of four rating units against a threshold of five), and the legacy blended columns are dropped from the schema, so there is nothing left to show a consultant with only legacy reviews except the two published tracks, which stay suppressed until they clear their own gates.
 
+## What counts
+
+A review counts toward a score when it names a booking, value above zero was charged for the reviewer's engagement and not all of it came back, and staff have not excluded it. `reviewEngagementTag` in `lib/reviews-engagement.ts` states the rule once, and `countsTowardScore` in `lib/reviews.ts` joins it to the staff exclusion; the recompute, the moderation dialog's "would this unpublish the score" check (`readExclusionDropsBelowGate`), the public cards and the expert's inbox all read it. Value charged means money paid by the learner or their organisation, credits the learner held, or a licensed organisation seat at its list price. "Fully refunded" means everything charged came back: the money, the payment's `SUCCEEDED` refunds plus each dispute's `settledLossPaise` from `lib/payments/refundable-balance.ts` (a decided dispute counts by its recorded deduction, so a lost chargeback is money returned, a dispute decided with no figure recorded yet returns nothing until the figure arrives, and an open or won one returns nothing; payment operations keep the conservative refundable balance), and the credits, read from the payment's `ReferralCreditUsage` rows, whose `amountPaise` a credit return decrements to zero or deletes. A payment of money and credits is refunded only when both came back.
+
+Which payments speak for an engagement depends on the track. A 1:1 booking is the reviewer's whole engagement, so every settled payment on it counts, whoever paid. A group event is shared by every seat, so only the reviewer's own settled seat payment counts, and a seat refunded while the other seats are not tags only that reviewer's review.
+
+| Funding shape                                                                  | Counts | Tag            |
+| ------------------------------------------------------------------------------ | ------ | -------------- |
+| Gateway payment above zero, unrefunded or partly refunded                      | yes    | none           |
+| Organisation-funded booking (wallet or invoice)                                | yes    | none           |
+| Booking covered by the learner's credits                                       | yes    | none           |
+| Licensed organisation seat (zero-value `LICENSE` leg, list price above zero)   | yes    | none           |
+| 100 percent promo, zero-priced plan, free trial, or no settled payment         | no     | "Free session" |
+| Payment whose `SUCCEEDED` refunds cover its whole amount                       | no     | "Refunded"     |
+| Payment lost to a chargeback, alone or with refunds covering the rest          | no     | "Refunded"     |
+| Payment with an open or won dispute                                            | yes    | none           |
+| Credit-funded booking whose credits were all given back                        | no     | "Refunded"     |
+| Credit-funded booking whose credits were partly given back                     | yes    | none           |
+| Money and credits, refunded only when the money and the credits both came back | no     | "Refunded"     |
+| A review with no booking on record (`appointmentId` is `NULL`)                 | no     | none           |
+
+A review that does not count stays published and keeps its place in every list; the card says why it is not in the number. The tag is derived on every read and never stored: the public projection and the inbox select the payments in the same joined statement as the review, and the sanitiser replaces them with the tag. The staff exclusion (`excludedFromAggregateAt`, [04](04-rating-cause-and-aggregate-exclusion.md)) is a separate axis with its own notices, and both remove a review from the arithmetic.
+
+An anonymous review never carries a tag, because the expert knows which of their bookings were free or refunded; it still does not count when its engagement does not.
+
+### When a score catches up
+
+A refund, a lost chargeback or a credit return changes no score when it settles; no refund writer calls the recompute. The nightly `catch-up-review-scores` job (`lib/reviews-score-catch-up.ts`, 18:55 UTC) recomputes each expert whose score is due, each in its own Serializable transaction: never scored, scored before `SCORING_RULES_CHANGED_AT` (so every score is recomputed once under the current rules without an owner step), or older than a refund reaching `SUCCEEDED` or a dispute reaching a returned ending on a live review's booking. It walks experts by id in windows of 500 from the last run's checkpoint, so each statement is bounded and an expert whose recompute fails is passed over and tried again on the next pass. There is no time window: every recompute stamps `ratingAggregatedAt`, so an expert stays due until recomputed, and a missed run or a backlog larger than one run's slice only delays the score. `npm run db:recompute-ratings` remains the manual way to recompute everyone at once. A missed run pages through `/api/health/jobs`, because a stale score is user-facing. A credit return always writes or settles a `SUCCEEDED` refund row in the same transaction, so the refund arm finds it. Only the expert a review names is recomputed. A review mutation recomputes at once as before.
+
 ## The data points, per track
 
 The two tracks count different things, and the table below states what one data point is on each.
@@ -39,7 +68,7 @@ In plain terms: add up the stars a track has earned, divide by the number of dat
 
 With no observations the column stays `NULL`, which is why a consultant with nothing is never `0.0`: a zero is a claim, and an absent score is the truth.
 
-The recompute is not a Prisma `groupBy`, because the group track averages event means rather than rows. `recomputeConsultantRating` reads the consultant's live, non-excluded rows and computes both tracks in application code; the `(expertProfileId, deletedAt, ratingUnitId)` index's leading two columns serve that seek.
+The recompute is not a Prisma `groupBy`, because the group track averages event means rather than rows. `recomputeConsultantRating` reads the consultant's live rows with their engagement facts in one joined statement (`scorableReviewSelect`), keeps those `countsTowardScore` accepts, and computes both tracks in application code, so the distinct-client gate and the per-event response floor count the same set as the averages; the `(expertProfileId, deletedAt, ratingUnitId)` index's leading two columns serve that seek.
 
 ## The constants
 
@@ -85,7 +114,7 @@ With no recency term, recompute-on-mutation is sufficient: a consultant who rece
 
 ## What the seed produces
 
-The review seed writes one review per held (consultant, consultee) pair on the track the session was, with `ratedOccurrenceAt`, `ratingUnitId` for group events, a spread of anonymous reviews, replies, low-score causes and a few revisions, plus one private `AppointmentFeedback` row for about half the held calls. In `small` mode the appointment seed holds at most five past one-to-one clients and two past group events per consultant, so three consultants publish a one-to-one score and none publishes a group score; the group threshold of five events with five responses each needs the appointment volumes raised, not the constants lowered.
+The review seed writes one review per held (consultant, consultee) pair on the track the session was, with `ratedOccurrenceAt`, `ratingUnitId` for group events, a spread of anonymous reviews, replies, low-score causes and a few revisions, plus one private `AppointmentFeedback` row for about half the held calls. In `small` mode the appointment seed holds at most five past one-to-one clients and two past group events per consultant, so three consultants publish a one-to-one score and none publishes a group score; the group threshold of five events with five responses each needs the appointment volumes raised, not the constants lowered. A seeded review whose booking has no settled payment of its own counts for neither score and shows "Free session"; the seed's group reviews have no seat payment, so they all do.
 
 ## Displaying one number
 
@@ -98,3 +127,8 @@ The profile page shows both scores, each with its own count ("clients" for 1:1, 
 - [06-schema-reference.md](06-schema-reference.md) — the column list.
 - [07-deployment-and-deferred-work.md](07-deployment-and-deferred-work.md) — the push-then-recompute order.
 - `__tests__/reviews/rating-aggregation.test.ts` pins that a 200-seat webinar cannot touch the 1:1 score at all, that each class run counts separately, that a thinly-answered event counts for nothing, per-track suppression, that the published number is the plain mean (one vote per event on the group track), and that legacy rows contribute to neither published score, now that the legacy blended columns they used to feed are dropped.
+
+## Deprecated & Superseded Approaches
+
+- Every live, non-excluded review counted, whatever the booking was charged, so five reviews of free sessions published a score. The engagement rule above replaced it.
+- The recompute copied each `GROUP` review on a host's profile onto every `ACCEPTED` presenter collaborator's profile and recomputed their score from the copies. A group review now rates the event and its host only.

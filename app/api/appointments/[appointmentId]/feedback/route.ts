@@ -255,28 +255,6 @@ export async function POST(
     // meeting: one row per held call; NULL is the whole-booking level.
     const ratedOccurrenceId = body.data.occurrenceId ? slot.id : null;
 
-    // #1580 — the one live PRESENTER on the rated call's plan, if the booking
-    // is a group event: one read through the wrapper's event.
-    const presenter = await prisma.collaborator.findFirst({
-      where: {
-        tier: "PRESENTER",
-        status: "ACCEPTED",
-        OR: [
-          {
-            webinarPlan: {
-              webinars: { some: { appointment: { id: appointmentId } } },
-            },
-          },
-          {
-            classPlan: {
-              classes: { some: { appointment: { id: appointmentId } } },
-            },
-          },
-        ],
-      },
-      select: { expertProfileId: true },
-    });
-
     // `updatedAt` is stamped HERE, not by `@updatedAt`. Prisma populates that
     // attribute on create as well as on update, so the column could never be NULL
     // — and NULL is the meaning the schema documents: never edited since it was
@@ -336,7 +314,6 @@ export async function POST(
               userId: auth.userId,
               organizationId: auth.organizationId,
               expertProfileId: slot.expertProfileId,
-              coPresenterProfileId: presenter?.expertProfileId ?? null,
               rating: body.data.rating,
               comment: body.data.comment,
               ...resolveRatingCausePatch(

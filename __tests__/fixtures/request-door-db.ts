@@ -1,5 +1,3 @@
-import { namedWeeklyWindow } from "./request-door-hours";
-
 /** The expert as the request route reads them; read through a getter, so a case's edit is seen. */
 export interface RequestDoorProfile {
   id: string;
@@ -52,7 +50,6 @@ export function requestDoorDb(
         bookingMode: profileOf().bookingMode,
       })),
     },
-    availabilityWindowWeekly: namedWeeklyWindow,
     consultationPlan: {
       findFirst: jest.fn(async () => ({
         id: "plan_1",

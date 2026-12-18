@@ -1,5 +1,9 @@
 import prisma from "@/lib/prisma";
-import { exclusionUnpublishesScore } from "@/lib/reviews";
+import {
+  countsTowardScore,
+  exclusionUnpublishesScore,
+  scorableReviewSelect,
+} from "@/lib/reviews";
 
 export interface ReviewReportSignal {
   hasRefund: boolean;
@@ -166,13 +170,10 @@ export async function readExclusionDropsBelowGate(
     select: { expertProfileId: true },
   });
   if (!review) return false;
-  const counted = await prisma.expertReview.findMany({
-    where: {
-      expertProfileId: review.expertProfileId,
-      deletedAt: null,
-      excludedFromAggregateAt: null,
-    },
-    select: { id: true, rating: true, track: true, ratingUnitId: true },
+  const live = await prisma.expertReview.findMany({
+    relationLoadStrategy: "join",
+    where: { expertProfileId: review.expertProfileId, deletedAt: null },
+    select: scorableReviewSelect,
   });
-  return exclusionUnpublishesScore(counted, reviewId);
+  return exclusionUnpublishesScore(live.filter(countsTowardScore), reviewId);
 }

@@ -160,6 +160,7 @@ async function expireOneTrial(trial: LapsedTrial, now: Date): Promise<boolean> {
   const emailArgs: TrialLifecycleEmailArgs = {
     trialId: trial.id,
     userIds: [learnerUserId],
+    attendeeUserIds: [learnerUserId],
     kind: "TRIAL_CANCELLED",
     planTitle: trial.mentorshipPlan.title,
     consultantName,
