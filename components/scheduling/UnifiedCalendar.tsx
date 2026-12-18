@@ -1039,10 +1039,13 @@ export function UnifiedCalendar({
   // sessions and a loaded week to check them against. A pick in a week not
   // loaded yet is checked when that week is shown.
   const [draftRestored, setDraftRestored] = useState(false);
+  // The read happens once per mount, even when React runs the effect twice.
+  const draftReadRef = useRef(false);
   useEffect(() => {
-    if (draftRestored || draftKey === null) return;
+    if (draftReadRef.current || draftKey === null) return;
     if (loading || cellsWindow === null) return;
     if (!eventSlotsLoaded || eventSlotsFailed) return;
+    draftReadRef.current = true;
     setDraftRestored(true);
     const draft = readPickDraft(draftKey);
     // Picks made before the draft could be read are the newer ones.
@@ -1079,7 +1082,6 @@ export function UnifiedCalendar({
       );
     }
   }, [
-    draftRestored,
     draftKey,
     loading,
     cellsWindow,

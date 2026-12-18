@@ -1001,6 +1001,31 @@ describe("UnifiedCalendar saved picks", () => {
     );
   });
 
+  it("restores once, and says so once, when React runs its effects twice", () => {
+    const cells = openDays();
+    cells.set(at(12, 13), {
+      ...(cells.get(at(12, 13)) as ServerCell),
+      bookingStatus: "fully-booked",
+    });
+    calendarData.serverCells = cells;
+    store([at(12, 10), at(12, 10, 30), at(12, 13), at(12, 13, 30)]);
+    render(
+      <React.StrictMode>
+        <UnifiedCalendar
+          consultantId="consultant-1"
+          eventType="consultation"
+          eventId="consultation-1"
+          mode="allocate"
+          durationInHours={1}
+          viewerZone={ZONE}
+          focus={{ at: FOCUS_AT, precision: "session" }}
+        />
+      </React.StrictMode>,
+    );
+    expect(allocation.setSelectedSlots).toHaveBeenCalledTimes(1);
+    expect(toastMock).toHaveBeenCalledTimes(1);
+  });
+
   it("restores quietly when every pick is still free", () => {
     store([at(12, 10), at(12, 10, 30)]);
     renderGrid();
