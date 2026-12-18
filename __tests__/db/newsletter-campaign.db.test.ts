@@ -226,7 +226,10 @@ describe("the recipient key and the claim", () => {
     const member = await subscribed(tag);
     const campaignId = await queued(tag, { mode: "all" });
     const lease = new AbortController();
-    mockAfterStage.hook = async () => lease.abort();
+    // Another case's campaign may be due first: the lease is lost at this member's staging.
+    mockAfterStage.hook = async (to) => {
+      if (to === member.email) lease.abort();
+    };
 
     await runCampaignTick({ signal: lease.signal });
 
