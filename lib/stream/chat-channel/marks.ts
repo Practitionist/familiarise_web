@@ -328,9 +328,6 @@ async function resolveOrganization(
   if (!narrowTo) {
     return { creates: [], dirty: await streamIdsWhere({ organizationId }) };
   }
-  const seatOf = {
-    appointment: { participants: { some: { userId: narrowTo } } },
-  };
   // A seat this organisation paid for sits in another scope's event chat and DM.
   const sponsoredSeatOf = {
     appointment: {
@@ -343,10 +340,8 @@ async function resolveOrganization(
       OR: [
         {
           organizationId,
-          OR: [
-            { kind: "EVENT", OR: [{ webinar: seatOf }, { class: seatOf }] },
-            { kind: "PLAN_TEAM" },
-          ],
+          // Hosts and presenters are in their event chats without a seat.
+          OR: [eventRowsOfUser(narrowTo), { kind: "PLAN_TEAM" }],
         },
         { kind: "DIRECT", ...ofUser(narrowTo) },
         {

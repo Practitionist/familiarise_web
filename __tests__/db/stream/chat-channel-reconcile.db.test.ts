@@ -430,6 +430,44 @@ describe("a seat an organisation paid for", () => {
   });
 });
 
+describe("a host or co-presenter leaving the organisation", () => {
+  it("dirties the organisation's event chats they host or present, with no seat of their own", async () => {
+    const webinar = await seedWebinar({ capacity: 20 });
+    const coHost = await seedHost();
+    const org = await seedOrg();
+    await prisma.webinarPlan.update({
+      where: { id: webinar.planId },
+      data: { organizationId: org.id },
+    });
+    const collaborator = await prisma.collaborator.create({
+      data: {
+        expertProfileId: coHost.expertProfileId,
+        collaboratorType: "WEBINAR",
+        webinarPlanId: webinar.planId,
+        role: "CO_HOST",
+        tier: "PRESENTER",
+        revenueShareBps: 1000,
+      },
+    });
+    await prisma.collaborator.update({
+      where: { id: collaborator.id },
+      data: { status: "ACCEPTED" },
+    });
+    const event = eventSeed("webinar", webinar.webinarId, org.id);
+    await prisma.chatChannel.create({ data: { ...event, id: newId() } });
+
+    for (const userId of [webinar.host.userId, coHost.userId]) {
+      await prisma.$transaction((tx) =>
+        markChatDirty(tx, [{ scope: "ORGANIZATION", scopeId: org.id, userId }]),
+      );
+      const fold = await foldChatDirtyMarks({
+        only: { scope: "ORGANIZATION", scopeId: org.id },
+      });
+      expect(fold.dirtied).toContain(event.streamChannelId);
+    }
+  });
+});
+
 describe("folding marks into rows", () => {
   it("creates the pair's row, bumps its revision, and deletes exactly the marks it read", async () => {
     const [host, learner] = await Promise.all([seedHost(), seedConsultee()]);
