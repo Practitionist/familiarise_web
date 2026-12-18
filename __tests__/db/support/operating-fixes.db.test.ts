@@ -166,6 +166,7 @@ describe("follow-ups stay visible", () => {
       authorUserId: filer.userId,
       sender: "USER",
       body: "The invoice has the wrong address.",
+      isInternal: false,
     });
     // Resolved long enough ago that auto-close would take it.
     const longAgo = new Date(Date.now() - 30 * DAY_MS);
@@ -187,6 +188,7 @@ describe("follow-ups stay visible", () => {
       authorUserId: staff.userId,
       sender: "AGENT",
       body: "Corrected and resent.",
+      isInternal: false,
     });
     expect(await inboxHas("needs-reply", staff.userId, reference)).toBe(false);
     expect(await autoClosable()).toBe(1);

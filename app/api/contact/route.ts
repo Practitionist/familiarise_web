@@ -186,7 +186,9 @@ async function recordPublicGrievanceTicket(
           ? { origin: "public-grievance" }
           : { origin: "public-grievance", email, name },
       },
-      ...(sessionUser ? {} : { external: { email, name } }),
+      ...(sessionUser
+        ? {}
+        : { external: { email, name, receipt: sendReceipt } }),
     });
     if (sendReceipt)
       await stageExternalIntakeReceiptTx(tx, {

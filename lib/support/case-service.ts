@@ -59,6 +59,7 @@ import { isUniqueViolation } from "@/lib/db/pg-errors";
 import { learnerCaseEventValues } from "./case-event-copy";
 import {
   openWaitSeconds,
+  receiptAcknowledgement,
   reopenedClockPatch,
   slaDeadlinesFor,
   tightenDeadlinesForPriorityRaise,
@@ -467,6 +468,9 @@ async function appendOpenScopeTurn(
         receivedAt: now,
         ...slaDeadlinesFor(priority, now),
         ...supportDeadline(input.category, now),
+        ...(refreshed.acknowledgedAt
+          ? {}
+          : receiptAcknowledgement(input.initialSender, now)),
       },
     });
     if (!moved.count)
@@ -620,7 +624,11 @@ async function executeCreateOrReuseCaseTx(
       ownershipScope: input.ownershipScope ?? "PERSONAL",
       scopeKey: caseScopeKey(input),
       ...(input.activeChannel === "HUMAN"
-        ? { ...supportDeadline(input.category, now), receivedAt: now }
+        ? {
+            ...supportDeadline(input.category, now),
+            receivedAt: now,
+            ...receiptAcknowledgement(input.initialSender, now),
+          }
         : {}),
       title: input.title,
       description: input.description,

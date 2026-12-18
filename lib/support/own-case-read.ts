@@ -12,6 +12,22 @@ import { isPresenterAuthoredMessage } from "./case-message-actor";
 import { ticketTopic } from "./case-topic";
 import { TIMELINE_LIMIT, readPayment } from "./case-workspace";
 
+/** Resolved, written to since, and no staff answer yet: the follow-up the queue keeps. */
+function followUpPending(c: {
+  status: string;
+  resolvedAt: Date | null;
+  lastMessageAt: Date | null;
+  awaitingUserSinceAt: Date | null;
+}): boolean {
+  return (
+    c.status === "RESOLVED" &&
+    c.awaitingUserSinceAt === null &&
+    !!c.resolvedAt &&
+    !!c.lastMessageAt &&
+    c.lastMessageAt > c.resolvedAt
+  );
+}
+
 export async function readOwnSupportCase(
   caseId: string,
   userId: string,
@@ -57,7 +73,8 @@ export async function readOwnSupportCase(
     topic: ticketTopic(c),
     status: c.status,
     ackDueAt: c.ackDueAt?.toISOString() ?? null,
-    acknowledgedAt: c.acknowledgedAt?.toISOString() ?? null,
+    firstReplyAt: c.firstAgentReplyAt?.toISOString() ?? null,
+    followUpPending: followUpPending(c),
     resolvedAt: c.resolvedAt?.toISOString() ?? null,
     csatRating: redact || !canReply ? null : c.csatRating,
     filedByOrganizationNotice: redact,
