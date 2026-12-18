@@ -904,6 +904,53 @@ describe("UnifiedCalendar ways forward", () => {
         expect(allocationOptions.allowOverride).toBeUndefined();
       });
 
+      it("stays needed for a closed pick after the grid pages to another week", () => {
+        const view = renderGrid(subject);
+        fireEvent.click(outside() as HTMLElement);
+        fireEvent.click(cellButton(LUNCH));
+        allocation.selectedSlots = lunchPick();
+        view.rerender(gridElement(subject));
+
+        // Another week is loaded: the pick's own cells are no longer in hand.
+        calendarData = {
+          ...calendarData,
+          serverCells: new Map(),
+          cellsWindow: { startMs: at(17, 0), endMs: at(24, 0) },
+        };
+        view.rerender(gridElement(subject));
+        expect(allocationOptions.allowOverride).toBe(true);
+      });
+
+      it("is dropped once the pick's hour is published, and stays dropped after paging away", () => {
+        const view = renderGrid(subject);
+        fireEvent.click(outside() as HTMLElement);
+        fireEvent.click(cellButton(LUNCH));
+        allocation.selectedSlots = lunchPick();
+        view.rerender(gridElement(subject));
+        expect(allocationOptions.allowOverride).toBe(true);
+
+        // The expert publishes the lunch hour and the grid refreshes.
+        const published = openDays();
+        for (const start of [LUNCH, LUNCH + ATOM]) {
+          published.set(start, serverCell(start));
+        }
+        calendarData = { ...calendarData, serverCells: published };
+        view.rerender(gridElement(subject));
+        expect(allocationOptions.allowOverride).toBeUndefined();
+
+        calendarData = {
+          ...calendarData,
+          serverCells: new Map(),
+          cellsWindow: { startMs: at(17, 0), endMs: at(24, 0) },
+        };
+        view.rerender(gridElement(subject));
+        expect(allocationOptions.allowOverride).toBeUndefined();
+
+        // The pick is in published hours now, so the switch does not take it.
+        fireEvent.click(outside() as HTMLElement);
+        expect(allocation.removeSlots).not.toHaveBeenCalled();
+      });
+
       it("goes with the switch: switching off removes the closed pick and sends nothing", () => {
         const view = renderGrid(subject);
         fireEvent.click(outside() as HTMLElement);
@@ -1217,6 +1264,34 @@ describe("UnifiedCalendar saved picks", () => {
     expect(toastMock).toHaveBeenCalledWith(
       expect.objectContaining({ title: "1 saved pick was dropped" }),
     );
+  });
+
+  it("treats a restored pick in a week not loaded as unverified: the override goes with it, the switch does not remove it", () => {
+    const plan: Partial<UnifiedCalendarProps> = {
+      eventType: "subscription",
+      eventId: "subscription-1",
+      sessionDurationInHours: 1,
+      outsideHoursAllowed: true,
+    };
+    // Thu 20 Jun, a week the grid has not loaded; the switch was on.
+    const later = [at(20, 12), at(20, 12, 30)];
+    window.sessionStorage.setItem(
+      "scheduling-picks:subscription:subscription-1",
+      JSON.stringify({
+        starts: later.map((start) => new Date(start).toISOString()),
+        outsideHours: true,
+      }),
+    );
+    const view = renderGrid(plan);
+    expect(restored()).toEqual(later);
+    allocation.selectedSlots = atoms(...later);
+    view.rerender(gridElement(plan));
+    expect(allocationOptions.allowOverride).toBe(true);
+
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Place outside my hours" }),
+    );
+    expect(allocation.removeSlots).not.toHaveBeenCalled();
   });
 
   it("keeps no draft where the grid does not own the save", () => {

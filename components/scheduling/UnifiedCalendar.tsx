@@ -580,6 +580,10 @@ function resolvePastConfirmedSlotCount(
 
 const EMPTY_STARTS: ReadonlySet<number> = new Set();
 
+/** What is known of a pick that is not inside the published hours. */
+type OffHoursPick = "closed" | "unverified";
+const NO_OFF_HOURS_PICKS: ReadonlyMap<number, OffHoursPick> = new Map();
+
 function startsOf(slots: readonly { startTime: Date }[]): Set<number> {
   return new Set(slots.map((slot) => slot.startTime.getTime()));
 }
@@ -638,11 +642,14 @@ export function UnifiedCalendar({
   const [outsideHoursOn, setOutsideHoursOn] = useState(false);
   const placingOutside =
     outsideHoursAllowed && mode === "allocate" && outsideHoursOn;
-  // Picks made on closed time, remembered for the weeks that are not loaded.
-  const [closedPicks, setClosedPicks] =
-    useState<ReadonlySet<number>>(EMPTY_STARTS);
-  // The override goes out only while a pick sits on closed time.
-  const [overrideNeeded, setOverrideNeeded] = useState(false);
+  // The picked half-hours not known to be inside the published hours, as the
+  // loaded cells last showed them; a pick in a week not loaded keeps its entry.
+  const [offHoursPicks, setOffHoursPicks] =
+    useState<ReadonlyMap<number, OffHoursPick>>(NO_OFF_HOURS_PICKS);
+  // Restored picks whose week has not been loaded since, so nothing is known yet.
+  const unverifiedPicksRef = useRef<Set<number>>(new Set());
+  // The override goes out only while such a pick is selected.
+  const overrideNeeded = placingOutside && offHoursPicks.size > 0;
   // Client-only (SafeUnifiedCalendar loads it with ssr false), so the device
   // zone can be read once on mount.
   const [deviceZone] = useState(() => gridTimeZone());
@@ -852,7 +859,7 @@ export function UnifiedCalendar({
       maxTotalCalls,
       pastConfirmedSlotCount,
       topUp,
-      allowOverride: (placingOutside && overrideNeeded) || undefined,
+      allowOverride: overrideNeeded || undefined,
       initialAllocation,
       expectedTentativeSlotCount,
       schedulingTimezone: effectiveSchedulingTz ?? undefined,
@@ -875,7 +882,6 @@ export function UnifiedCalendar({
       maxTotalCalls,
       pastConfirmedSlotCount,
       topUp,
-      placingOutside,
       overrideNeeded,
       initialAllocation,
       expectedTentativeSlotCount,
@@ -1043,25 +1049,43 @@ export function UnifiedCalendar({
     toast,
   ]);
 
-  // A pick in the loaded weeks sits on closed time when nothing is published
-  // or booked under it now; elsewhere, when it was placed on closed time.
-  const sitsOnClosedTime = useCallback(
-    (startMs: number) =>
-      cellsWindow !== null &&
-      startMs >= cellsWindow.startMs &&
-      startMs < cellsWindow.endMs
-        ? !serverCells.has(startMs) && !eventStarts.has(startMs)
-        : closedPicks.has(startMs),
-    [cellsWindow, serverCells, eventStarts, closedPicks],
-  );
+  // A pick inside the loaded weeks is judged by what is there now: closed when
+  // nothing is published or booked under it. Outside them it keeps what was
+  // last seen, or stays unverified if it was restored and never seen.
   useEffect(() => {
-    setOverrideNeeded(
-      placingOutside &&
-        selectedSlots.some((slot) =>
-          sitsOnClosedTime(slot.startTime.getTime()),
-        ),
-    );
-  }, [placingOutside, selectedSlots, sitsOnClosedTime]);
+    const seen = new Map<number, boolean>();
+    const starts = selectedSlots.map((slot) => slot.startTime.getTime());
+    for (const startMs of starts) {
+      if (
+        cellsWindow === null ||
+        startMs < cellsWindow.startMs ||
+        startMs >= cellsWindow.endMs
+      ) {
+        continue;
+      }
+      seen.set(startMs, !serverCells.has(startMs) && !eventStarts.has(startMs));
+      unverifiedPicksRef.current.delete(startMs);
+    }
+    const unverified = new Set(unverifiedPicksRef.current);
+    setOffHoursPicks((known) => {
+      const next = new Map<number, OffHoursPick>();
+      for (const startMs of starts) {
+        const closedNow = seen.get(startMs);
+        const state =
+          closedNow === undefined
+            ? (known.get(startMs) ??
+              (unverified.has(startMs) ? "unverified" : undefined))
+            : closedNow
+              ? "closed"
+              : undefined;
+        if (state) next.set(startMs, state);
+      }
+      const unchanged =
+        next.size === known.size &&
+        [...next].every(([startMs, state]) => known.get(startMs) === state);
+      return unchanged ? known : next;
+    });
+  }, [selectedSlots, cellsWindow, serverCells, eventStarts]);
 
   // The saved picks come back once, when the grid has this booking's own
   // sessions and a loaded week to check them against. A pick in a week not
@@ -1093,8 +1117,8 @@ export function UnifiedCalendar({
         atomIsPlaceable(describeAtom(startMs, startMs + ATOM_MS, context)),
     );
     setOutsideHoursOn(outside);
-    // A restored pick in a week not loaded yet may sit on closed time.
-    if (outside) setClosedPicks(new Set(kept));
+    // A pick restored with the switch on may sit on closed time until its week is seen.
+    if (outside) unverifiedPicksRef.current = new Set(kept);
     setSelectedSlots(
       kept.map((startMs) => ({
         startTime: new Date(startMs),
@@ -1607,16 +1631,6 @@ export function UnifiedCalendar({
         toast(notEnoughConsecutive(needed, group.length));
         return;
       }
-      const onClosedTime = group
-        .map((atom) => atom.startTime.getTime())
-        .filter(
-          (atomStart) =>
-            describeAtom(atomStart, atomStart + ATOM_MS, atomContext)
-              .isClosedPickable,
-        );
-      if (onClosedTime.length > 0) {
-        setClosedPicks((known) => new Set([...known, ...onClosedTime]));
-      }
       toggleSlot(slot, group);
     },
     [
@@ -1637,18 +1651,17 @@ export function UnifiedCalendar({
       holdStarts,
       outsideHoursAllowed,
       placingOutside,
-      atomContext,
     ],
   );
 
-  // Turning the switch off takes the picks on closed time with it: without it
-  // they cannot be saved.
+  // Turning the switch off takes the picks known to sit on closed time with
+  // it: without it they cannot be saved. An unverified pick waits for its week.
   const setPlacingOutside = (on: boolean) => {
     if (!on) {
       const stranded = new Set(
-        selectedSlots
-          .map((slot) => slot.startTime.getTime())
-          .filter(sitsOnClosedTime),
+        [...offHoursPicks]
+          .filter(([, state]) => state === "closed")
+          .map(([startMs]) => startMs),
       );
       if (stranded.size > 0) {
         removeSlots(
@@ -1659,7 +1672,6 @@ export function UnifiedCalendar({
           ),
         );
       }
-      setClosedPicks(EMPTY_STARTS);
     }
     setOutsideHoursOn(on);
   };
