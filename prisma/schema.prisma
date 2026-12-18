@@ -4675,6 +4675,8 @@ enum CampaignRecipientStatus {
   SENT
   SKIPPED
   FAILED
+  /// The provider may have accepted it, but too long ago to resend safely; staff review it.
+  UNCONFIRMED
 }
 
 // #1778 — "Notify me if this time opens": a learner's interest in a 1:1 window
@@ -8530,6 +8532,24 @@ enum EmailSuppressionReason {
   HARD_BOUNCE
   COMPLAINT
   MANUAL
+}
+
+/// The provider account's refusal that stops every send until `until`; one row per account.
+/// Past `until`, one sender moves `until` forward to claim the trial send; its success deletes the row.
+model EmailSendingStop {
+  provider  String                 @id
+  reason    EmailSendingStopReason
+  refusal   String                 @db.Text
+  refusedAt DateTime               @db.Timestamptz(3)
+  until     DateTime               @db.Timestamptz(3)
+  createdAt DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime               @updatedAt @db.Timestamptz(3)
+}
+
+enum EmailSendingStopReason {
+  DAILY_QUOTA
+  MONTHLY_QUOTA
+  RATE_LIMIT
 }
 
 /// WebAuthn credentials (@better-auth/passkey). Operators only for now: a

@@ -24,6 +24,12 @@ jest.mock("resend", () => ({
   })),
 }));
 
+const mockTxUpdate = jest.fn();
+const mockStop: { store: ReturnType<typeof fakeStopStore> | null } = {
+  store: null,
+};
+const mockStopTable = () => mockStop.store?.emailSendingStop;
+
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -37,6 +43,17 @@ jest.mock("../../lib/prisma", () => ({
     emailSuppression: {
       findUnique: (...args: unknown[]) => mockFindSuppression(...args),
     },
+    // Reads, the trial claim and its end; a stop is only ever started inside a transaction.
+    emailSendingStop: {
+      findUnique: async () => (await mockStopTable()?.findUnique()) ?? null,
+      updateMany: (args: never) => mockStopTable()?.updateMany(args),
+      deleteMany: (args: never) => mockStopTable()?.deleteMany(args),
+    },
+    $transaction: (fn: (tx: unknown) => Promise<unknown>) =>
+      fn({
+        emailOutbox: { updateMany: (args: unknown) => mockTxUpdate(args) },
+        emailSendingStop: mockStopTable(),
+      }),
   },
 }));
 
@@ -57,6 +74,17 @@ import {
   type RenderedEmail,
 } from "@/lib/email/deliver";
 import { idempotencyKeyFor } from "@/lib/email/idempotency";
+import {
+  dailyStop,
+  fakeStopStore,
+} from "../fixtures/sending-stop-store";
+
+/** An inline settle: only while unsettled and before the relay spent an attempt on the row. */
+const inline = (id: string) => ({
+  id,
+  status: { in: ["PENDING", "RETRY"] },
+  attempts: 0,
+});
 
 const message: RenderedEmail = {
   from: "Familiarise <onboarding@mail.familiarisenow.com>",
@@ -70,6 +98,8 @@ const OLD_KEY = process.env.RESEND_API_KEY;
 beforeEach(() => {
   mockFindSuppression.mockResolvedValue(null);
   mockUpdateMany.mockResolvedValue({ count: 1 });
+  mockTxUpdate.mockResolvedValue({ count: 1 });
+  mockStop.store = fakeStopStore();
 });
 afterEach(() => {
   if (OLD_KEY === undefined) delete process.env.RESEND_API_KEY;
@@ -157,7 +187,7 @@ describe("stage + attempt (#1654)", () => {
     expect(options.idempotencyKey).toBe(staged?.idempotencyKey);
     expect(options.signal).toBeInstanceOf(AbortSignal);
     expect(mockUpdate).toHaveBeenCalledWith({
-      where: { id: "fe-tx", status: { in: ["PENDING", "RETRY"] } },
+      where: inline("fe-tx"),
       data: expect.objectContaining({
         status: "SENT",
         resendId: "re-123",
@@ -203,7 +233,7 @@ describe("stage + attempt (#1654)", () => {
       failure: { kind: "terminal:invalid_api_key" },
     });
     expect(mockUpdate).toHaveBeenCalledWith({
-      where: { id: "fe-3", status: { in: ["PENDING", "RETRY"] } },
+      where: inline("fe-3"),
       data: {
         status: "DEAD_LETTER",
         lastError: "validation_error: API key is invalid",
@@ -214,11 +244,11 @@ describe("stage + attempt (#1654)", () => {
   });
 
   it.each([
-    ["daily_quota_exceeded", "quota_daily", "daily"],
-    ["monthly_quota_exceeded", "quota_monthly", "monthly"],
+    ["daily_quota_exceeded", "quota_daily", "DAILY_QUOTA", "daily"],
+    ["monthly_quota_exceeded", "quota_monthly", "MONTHLY_QUOTA", "monthly"],
   ])(
-    "holds a row refused for %s, clears the anchor it set, and deliver() reports once",
-    async (name, kind, period) => {
+    "writes the stop for %s with the refused row's outcome in one transaction, and deliver() reports once",
+    async (name, kind, reason, period) => {
       mockCreate.mockResolvedValue({ id: "fe-q" });
       mockSend.mockResolvedValue({
         data: null,
@@ -228,20 +258,90 @@ describe("stage + attempt (#1654)", () => {
 
       const result = await deliver(message, "APPOINTMENT_BOOKED");
 
+      const stop = mockStop.store?.current();
+      expect(stop).toMatchObject({ reason, refusal: `${name}: quota reached` });
       expect(result).toMatchObject({ success: false, failure: { kind } });
-      expect(mockUpdate).toHaveBeenCalledWith({
-        where: { id: "fe-q", status: { in: ["PENDING", "RETRY"] } },
+      const [row, queued] = mockTxUpdate.mock.calls.map(([args]) => args);
+      expect(row).toEqual({
+        where: inline("fe-q"),
         data: {
-          lastError: `quota:${name}: quota reached`,
+          status: "RETRY",
+          nextRetryAt: stop?.until,
+          lastError: `stopped:${reason.toLowerCase()}: ${name}: quota reached`,
           firstAttemptAt: null,
         },
       });
+      // Mail queued behind it waits for the same deadline, so none of it reads as overdue.
+      expect(queued.data).toEqual({ nextRetryAt: stop?.until });
+      expect(mockUpdate).not.toHaveBeenCalled();
       expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
       expect(mockCaptureMessage.mock.calls[0][1]).toMatchObject({
         fingerprint: ["email-quota", period],
       });
     },
   );
+});
+
+describe("while sending is stopped", () => {
+  const ahead = () => new Date(Date.now() + 3_600_000);
+  beforeEach(() => {
+    process.env.RESEND_API_KEY = "re_test";
+    mockUpdate.mockResolvedValue({ count: 1 });
+  });
+
+  it("makes no Resend call: other mail waits for the deadline, and a code or link is recorded as not sent", async () => {
+    const until = ahead();
+    mockStop.store = fakeStopStore(dailyStop(until));
+
+    const held = await attempt(
+      { id: "fe-h", idempotencyKey: "k1" },
+      message,
+      "APPOINTMENT_BOOKED",
+      { budgetMs: 3_000 },
+    );
+    const code = await attempt(
+      { id: "fe-c", idempotencyKey: "k2" },
+      message,
+      "EMAIL_VERIFICATION",
+      { budgetMs: 3_000 },
+    );
+
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(mockUpdateMany).not.toHaveBeenCalled();
+    expect(held).toMatchObject({ success: false, staged: true });
+    expect(held).not.toHaveProperty("failure");
+    expect(code).not.toHaveProperty("failure");
+    const stopped = expect.stringMatching(/^stopped:daily_quota: /);
+    expect(mockUpdate.mock.calls.map(([args]) => args)).toEqual([
+      { where: inline("fe-h"), data: { nextRetryAt: until, lastError: stopped } },
+      {
+        where: inline("fe-c"),
+        data: { status: "DEAD_LETTER", lastError: stopped },
+      },
+    ]);
+    expect(mockCaptureMessage).not.toHaveBeenCalled();
+  });
+
+  it("claims the one trial send once the deadline has passed, and its success ends the stop", async () => {
+    mockStop.store = fakeStopStore(dailyStop(new Date(Date.now() - 1_000)));
+    mockSend.mockResolvedValue({
+      data: { id: "re-trial" },
+      error: null,
+      headers: null,
+    });
+
+    const result = await attempt(
+      { id: "fe-t", idempotencyKey: "k" },
+      message,
+      "APPOINTMENT_BOOKED",
+      { budgetMs: 3_000 },
+    );
+
+    expect(result.success).toBe(true);
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(mockStop.store.emailSendingStop.updateMany).toHaveBeenCalledTimes(1);
+    expect(mockStop.store.current()).toBeNull();
+  });
 });
 
 describe("suppressed recipient (#1647)", () => {
@@ -442,7 +542,7 @@ describe("attempt-time recipient recheck and first-attempt anchor", () => {
       expect(mockSend).not.toHaveBeenCalled();
       expect(mockUpdateMany).not.toHaveBeenCalled();
       expect(mockUpdate).toHaveBeenCalledWith({
-        where: { id: "fe-p", status: { in: ["PENDING", "RETRY"] } },
+        where: inline("fe-p"),
         data: { status: "DEAD_LETTER", lastError },
       });
       expect(mockCaptureException).not.toHaveBeenCalled();
@@ -464,7 +564,7 @@ describe("attempt-time recipient recheck and first-attempt anchor", () => {
 
       expect(mockSend).not.toHaveBeenCalled();
       expect(mockUpdate).toHaveBeenCalledWith({
-        where: { id: "fe-p", status: { in: ["PENDING", "RETRY"] } },
+        where: inline("fe-p"),
         data: {
           status: "DEAD_LETTER",
           lastError: "policy:recipient_not_admin",
@@ -484,7 +584,7 @@ describe("attempt-time recipient recheck and first-attempt anchor", () => {
 
     expect(mockSend).not.toHaveBeenCalled();
     expect(mockUpdate).toHaveBeenCalledWith({
-      where: { id: "fe-p", status: { in: ["PENDING", "RETRY"] } },
+      where: inline("fe-p"),
       data: { status: "DEAD_LETTER", lastError: "suppressed:COMPLAINT" },
     });
   });

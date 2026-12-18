@@ -32,7 +32,7 @@ const key = (f: Field) => `${f.model}.${f.name}`;
 const isString = (f: Field) => /^String(\?|\[\])?$/.test(f.type);
 const isUuid = (f: Field) => f.attrs.includes("@db.Uuid");
 
-/** Primary keys that are not row ids: a deterministic ledger key, the singleton rows, an address. */
+/** Primary keys that are not row ids: a deterministic ledger key, the singleton rows, an address, a provider account. */
 const TEXT_KEYS = new Set([
   "LedgerAccount.id",
   "ReferralProgramConfig.id",
@@ -40,6 +40,7 @@ const TEXT_KEYS = new Set([
   "PlatformVideoConfig.id",
   "PlatformPayoutConfig.id",
   "EmailSuppression.email",
+  "EmailSendingStop.provider",
 ]);
 
 const VENDOR = "an id another system mints";

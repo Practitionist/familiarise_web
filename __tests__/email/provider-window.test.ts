@@ -4,10 +4,7 @@ import {
   stampFirstAttempt,
   PROVIDER_WINDOW_EXPIRED,
 } from "@/lib/retry/provider-window";
-import {
-  emailBacklogNote,
-  emailReplayRefusal,
-} from "@/lib/email/replay-policy";
+import { emailReplayRefusal } from "@/lib/email/replay-policy";
 
 const HOUR = 3_600_000;
 const now = new Date("2026-11-06T00:00:00Z");
@@ -87,39 +84,9 @@ describe("emailReplayRefusal", () => {
     ["not_dead_letter", { status: "PENDING" }],
     [
       "not_dead_letter",
-      { status: "RETRY", lastError: "quota:daily_quota_exceeded: reached" },
+      { status: "RETRY", lastError: "stopped:daily_quota: reached" },
     ],
   ])("keeps %s messages outside generic replay", (reason, changes) => {
     expect(emailReplayRefusal({ ...row, ...changes }, now)).toBe(reason);
-  });
-});
-
-describe("emailBacklogNote", () => {
-  const held = {
-    ...row,
-    status: "RETRY",
-    lastError: "quota:daily_quota_exceeded: reached",
-    nextRetryAt: new Date(now.getTime() + HOUR),
-  };
-
-  it("names a quota hold in plain words while its retry time is ahead, and offers no failure to act on", () => {
-    expect(emailBacklogNote(held, now)).toBe(
-      "Waiting for the sending quota to reset; it sends then.",
-    );
-    expect(emailReplayRefusal(held, now)).toBe("not_dead_letter");
-  });
-
-  it("drops the quota note once the retry time has passed", () => {
-    expect(emailBacklogNote({ ...held, nextRetryAt: hoursAgo(1) }, now)).toBe(
-      null,
-    );
-  });
-
-  it("explains a refused dead letter and says nothing for a replayable one", () => {
-    const dead = { ...row, nextRetryAt: null };
-    expect(
-      emailBacklogNote({ ...dead, emailType: "PASSWORD_RESET" }, now),
-    ).toMatch(/fresh verification/);
-    expect(emailBacklogNote(dead, now)).toBeNull();
   });
 });

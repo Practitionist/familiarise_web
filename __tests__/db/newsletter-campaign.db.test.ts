@@ -6,7 +6,8 @@
  *  - a lost send outcome and a re-run never stage or key a second message;
  *  - consent is read at send time, in the job and in the relay's retry;
  *  - the pre-launch hold and the signup cooldown hold on real rows;
- *  - a quota refusal holds the campaign until the reset and is reported once.
+ *  - a quota refusal stops the campaign until the deadline and is reported once;
+ *  - a send held past the provider's replay window is recorded as unconfirmed.
  */
 import { randomUUID } from "node:crypto";
 
@@ -54,12 +55,9 @@ import {
   runEmailRetryTick,
   type FailedEmailStore,
 } from "../../jobs/email/retry-failed-emails";
-import { QUOTA_HOLD_PREFIX } from "../../lib/email/classify";
 import { HELD_PRE_LAUNCH } from "../../lib/email/held";
-import {
-  hasCampaignWork,
-  runCampaignTick,
-} from "../../lib/newsletter/campaign-send";
+import { readSendingStop } from "../../lib/email/sending-stop";
+import { runCampaignTick } from "../../lib/newsletter/campaign-send";
 import { recordCampaign } from "../../lib/newsletter/campaigns";
 import { recordNewsletterConsent } from "../../lib/newsletter/consent-link";
 import { subscribe, unsubscribe } from "../../lib/newsletter/service";
@@ -131,6 +129,21 @@ function relayFor(campaignId: string, minutesAhead: number) {
   const store: FailedEmailStore = {
     user: prisma.user,
     emailSuppression: prisma.emailSuppression,
+    emailSendingStop: prisma.emailSendingStop,
+    $transaction: (fn) =>
+      prisma.$transaction((tx) =>
+        fn({
+          emailSendingStop: tx.emailSendingStop,
+          emailOutbox: {
+            updateMany: (args) =>
+              tx.emailOutbox.updateMany({
+                ...args,
+                where: { AND: [args.where ?? {}, { entityRef }] },
+              }),
+          },
+          emailBatchOutbox: tx.emailBatchOutbox,
+        }),
+      ),
     emailOutbox: {
       findMany: (args) =>
         prisma.emailOutbox.findMany({
@@ -173,19 +186,9 @@ afterAll(() => {
   if (OLD_KEY === undefined) delete process.env.RESEND_API_KEY;
   else process.env.RESEND_API_KEY = OLD_KEY;
 });
-/** One Resend account: a hold another case left would hold these campaigns too. */
-const releaseQuotaHolds = (keep?: string) =>
-  prisma.emailOutbox.updateMany({
-    where: {
-      status: { in: ["PENDING", "RETRY"] },
-      lastError: { startsWith: QUOTA_HOLD_PREFIX },
-      ...(keep ? { NOT: { entityRef: `campaign:${keep}` } } : {}),
-    },
-    data: { lastError: null },
-  });
-
 beforeEach(async () => {
-  await releaseQuotaHolds();
+  // One provider account: a stop another case left would stop these campaigns too.
+  await prisma.emailSendingStop.deleteMany();
   mockCaptureMessage.mockReset();
   mockAfterStage.hook = null;
   mockSend.mockReset();
@@ -211,6 +214,26 @@ describe("the recipient key and the claim", () => {
         data: { campaignId, memberId: member.id, email: member.email },
       }),
     ).rejects.toMatchObject({ code: "P2002" });
+  });
+
+  it("makes no provider call once the run's lease is lost after staging, and leaves the row to the relay", async () => {
+    const tag = randomUUID();
+    const member = await subscribed(tag);
+    const campaignId = await queued(tag, { mode: "all" });
+    const lease = new AbortController();
+    mockAfterStage.hook = async () => lease.abort();
+
+    await runCampaignTick({ signal: lease.signal });
+
+    expect(sendsTo(member.email)).toHaveLength(0);
+    expect(await recipients(campaignId)).toEqual([
+      expect.objectContaining({ status: "STAGED" }),
+    ]);
+    // Closed so a later case's run does not send it.
+    await prisma.campaign.update({
+      where: { id: campaignId },
+      data: { status: "FINISHED", finishedAt: new Date() },
+    });
   });
 
   it("lets two overlapping runs stage and send each recipient once", async () => {
@@ -566,7 +589,7 @@ describe("the sending quota", () => {
   const statuses = async (campaignId: string) =>
     (await recipients(campaignId)).map((row) => row.status).sort();
 
-  it("holds the campaign at an inline refusal, sends nothing until the reset, then mails each member once", async () => {
+  it("stops the campaign at an inline refusal, sends nothing before the deadline, then mails each member once", async () => {
     const tag = randomUUID();
     const members = await Promise.all([1, 2, 3].map(() => subscribed(tag)));
     const campaignId = await queued(tag, { mode: "all" });
@@ -583,11 +606,11 @@ describe("the sending quota", () => {
         status: "RETRY",
         attempts: 0,
         nextRetryAt: reset,
-        lastError: expect.stringMatching(/^quota:/),
+        lastError: expect.stringMatching(/^stopped:daily_quota: /),
       }),
     ]);
+    expect(await readSendingStop(prisma)).toMatchObject({ until: reset });
     expect(await campaignStatus(campaignId)).toBe("SENDING");
-    expect(await hasCampaignWork(prisma, new Date())).toBe(false);
     expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
     expect(mockCaptureMessage.mock.calls[0][1]).toMatchObject({
       fingerprint: ["email-quota", "daily"],
@@ -597,10 +620,12 @@ describe("the sending quota", () => {
       data: { id: `re_${randomUUID()}` },
       error: null,
     });
+    // The relay's trial past the deadline ends the stop and sends the held row first.
     await relayFor(campaignId, (reset.getTime() - Date.now()) / 60_000 + 1);
-    // The relay sends the rest of the held backlog before the campaign resumes.
-    await releaseQuotaHolds(campaignId);
-    expect(await hasCampaignWork(prisma, new Date())).toBe(true);
+    expect(await readSendingStop(prisma)).toBeNull();
+    // Mail the relay could not reach yet still goes before the campaign resumes.
+    await runCampaignTick({ heldMailLeft: true });
+    expect(mockSend).toHaveBeenCalledTimes(2);
     await runCampaignTick();
 
     for (const member of members) {
@@ -650,11 +675,46 @@ describe("the sending quota", () => {
     ]);
     expect(await campaignStatus(campaignId)).toBe("SENDING");
 
-    // Closed so a later case's run, with this hold released, does not send it.
+    // Closed so a later case's run, with this stop lifted, does not send it.
     await prisma.campaign.update({
       where: { id: campaignId },
       data: { status: "FINISHED", finishedAt: new Date() },
     });
+  });
+
+  it("records a campaign send that timed out and was held past the replay window as unconfirmed, and never resends it", async () => {
+    const tag = randomUUID();
+    const member = await subscribed(tag);
+    const campaignId = await queued(tag, { mode: "all" });
+    const [recipient] = await recipients(campaignId);
+    const dayAgo = new Date(Date.now() - 24 * 3_600_000);
+    await prisma.campaignRecipient.update({
+      where: { id: recipient.id },
+      data: { status: "STAGED" },
+    });
+    await prisma.emailOutbox.create({
+      data: {
+        id: recipient.id,
+        recipient: member.email,
+        subject: "News",
+        htmlBody: "<p>News</p>",
+        emailType: "NEWSLETTER_BROADCAST",
+        entityRef: `campaign:${campaignId}`,
+        status: "RETRY",
+        attempts: 1,
+        firstAttemptAt: dayAgo,
+        nextRetryAt: new Date(Date.now() - 60_000),
+      },
+    });
+
+    await relayFor(campaignId, 0);
+    await runCampaignTick();
+
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(await recipients(campaignId)).toEqual([
+      expect.objectContaining({ status: "UNCONFIRMED", skipReason: null }),
+    ]);
+    expect(await campaignStatus(campaignId)).toBe("FINISHED");
   });
 
   it("reports a run's terminal refusals once", async () => {

@@ -1,11 +1,20 @@
 /**
- * The relay's quota hold against real Postgres: the held row keeps its
- * attempts, one statement defers every other due non-credential row to the
- * reset, the idle probe sleeps until then even with a campaign due, and held
- * mail goes out after it.
+ * The account-wide sending stop against real Postgres: a quota refusal writes
+ * the stop with the refused row and holds the queue behind it in one
+ * transaction; nothing calls the provider before the deadline, not the relay
+ * and not an inline send; the idle probe reads only the stop; past the
+ * deadline one trial send ends it; and a send that timed out is never resent
+ * once the stop has carried it past the provider's replay window.
  */
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
+
+const mockInlineSend = jest.fn();
+jest.mock("resend", () => ({
+  Resend: jest.fn().mockImplementation(() => ({
+    emails: { send: (...args: unknown[]) => mockInlineSend(...args) },
+  })),
+}));
 
 import prisma from "../../lib/prisma";
 import {
@@ -15,13 +24,29 @@ import {
   type RelaySender,
   type RetryWorkReader,
 } from "../../jobs/email/retry-failed-emails";
+import { attempt, stage } from "../../lib/email/deliver";
 import { emailReplayRefusal } from "../../lib/email/replay-policy";
+import { passSendingGate, readSendingStop } from "../../lib/email/sending-stop";
 
-const NOW = new Date("2026-12-18T10:00:00Z");
-const RESET = new Date("2026-12-19T00:00:00Z");
 const MINUTE = 60_000;
+// Real time: the inline send reads the clock itself.
+const NOW = new Date(Math.floor(Date.now() / MINUTE) * MINUTE);
+const RESET = new Date(
+  Date.UTC(NOW.getUTCFullYear(), NOW.getUTCMonth(), NOW.getUTCDate() + 1),
+);
+const OLD_KEY = process.env.RESEND_API_KEY;
 
-/** The relay's reads and writes, limited to one test's recipients. */
+beforeAll(() => {
+  process.env.RESEND_API_KEY = "re_db_tier_fake";
+});
+afterAll(() => {
+  if (OLD_KEY === undefined) delete process.env.RESEND_API_KEY;
+  else process.env.RESEND_API_KEY = OLD_KEY;
+});
+// One provider account, one row: no case may leave a stop for the next.
+afterEach(() => prisma.emailSendingStop.deleteMany());
+
+/** The relay's reads and writes, limited to one test's recipients, with the probe's reads counted. */
 function scoped(domain: string) {
   const scope = (where: Prisma.EmailOutboxWhereInput | undefined) => ({
     AND: [where ?? {}, { recipient: { endsWith: domain } }],
@@ -29,6 +54,18 @@ function scoped(domain: string) {
   const store: FailedEmailStore = {
     user: prisma.user,
     emailSuppression: prisma.emailSuppression,
+    emailSendingStop: prisma.emailSendingStop,
+    $transaction: (fn) =>
+      prisma.$transaction((tx) =>
+        fn({
+          emailSendingStop: tx.emailSendingStop,
+          emailOutbox: {
+            updateMany: (args) =>
+              tx.emailOutbox.updateMany({ ...args, where: scope(args.where) }),
+          },
+          emailBatchOutbox: tx.emailBatchOutbox,
+        }),
+      ),
     emailOutbox: {
       findMany: (args) =>
         prisma.emailOutbox.findMany({ ...args, where: scope(args.where) }),
@@ -40,16 +77,31 @@ function scoped(domain: string) {
       updateMany: (args) => prisma.emailBatchOutbox.updateMany(args),
     },
   };
+  const reads = { count: 0 };
+  const counted =
+    <A, R>(read: (args: A) => Promise<R>) =>
+    (args: A) => {
+      reads.count += 1;
+      return read(args);
+    };
   const probeDb: RetryWorkReader = {
-    emailOutbox: {
-      findFirst: (args) =>
-        prisma.emailOutbox.findFirst({ ...args, where: scope(args.where) }),
+    emailSendingStop: {
+      findUnique: counted((args) => prisma.emailSendingStop.findUnique(args)),
     },
-    emailBatchOutbox: { findFirst: async () => null },
-    // A newsletter campaign is due throughout: held mail must still put the probe to sleep.
-    campaign: { findFirst: async () => ({ id: "due-campaign" }) },
+    emailOutbox: {
+      findFirst: counted((args) =>
+        prisma.emailOutbox.findFirst({ ...args, where: scope(args.where) }),
+      ),
+    },
+    emailBatchOutbox: { findFirst: counted(async () => null) },
+    // A newsletter campaign is due throughout: the stop must still put the probe to sleep.
+    campaign: { findFirst: counted(async () => ({ id: "due-campaign" })) },
   };
-  const probe = (at: Date) => hasEmailRetryWork(probeDb, at, () => false);
+  const probe = async (at: Date) => {
+    reads.count = 0;
+    const work = await hasEmailRetryWork(probeDb, at, () => false);
+    return { work, reads: reads.count };
+  };
   return { store, probe };
 }
 
@@ -89,11 +141,11 @@ const refused = (name: string, statusCode = 429) => ({
   error: { name, statusCode, message: `${name} refused` },
   headers: null,
 });
-const accepted = {
+const accepted = () => ({
   data: { id: `re-${randomUUID()}` },
   error: null,
   headers: null,
-};
+});
 
 function sender(send: RelaySender["emails"]["send"]): RelaySender {
   return { emails: { send }, batch: { send: jest.fn() } };
@@ -115,24 +167,25 @@ const read = (id: string) =>
     },
   });
 
-describe("relay quota hold", () => {
-  it("holds the refused row without an attempt and defers only due non-credential rows", async () => {
-    const domain = `quota-${randomUUID()}.test`;
+const orgBooking = () => ({
+  name: "orgbooking",
+  emailType: "APPOINTMENT_BOOKED",
+  entityRef: `appointment:${randomUUID()}`,
+  dueMinutesAgo: 30,
+});
+const coPresenter = () => ({
+  name: "copresenter",
+  emailType: "collaborator_accepted",
+  entityRef: `collaborator:${randomUUID()}:accepted`,
+  dueMinutesAgo: 20,
+});
+
+describe("the sending stop", () => {
+  it("writes the stop with the refused row and holds the queue behind it, then nothing reaches the provider before the deadline", async () => {
+    const domain = `stop-${randomUUID()}.test`;
     const ids = await seed(domain, [
-      {
-        name: "orgbooking",
-        emailType: "APPOINTMENT_BOOKED",
-        entityRef: `appointment:${randomUUID()}`,
-        dueMinutesAgo: 30,
-        status: "RETRY",
-        attempts: 2,
-      },
-      {
-        name: "copresenter",
-        emailType: "collaborator_accepted",
-        entityRef: `collaborator:${randomUUID()}:accepted`,
-        dueMinutesAgo: 20,
-      },
+      { ...orgBooking(), status: "RETRY", attempts: 2 },
+      coPresenter(),
       {
         name: "credential",
         emailType: "PASSWORD_RESET",
@@ -143,11 +196,11 @@ describe("relay quota hold", () => {
         name: "later",
         emailType: "PAYMENT_SUCCESS",
         entityRef: `payment:${randomUUID()}`,
-        dueMinutesAgo: -120,
+        dueMinutesAgo: -1,
         status: "RETRY",
       },
     ]);
-    const { store } = scoped(domain);
+    const { store, probe } = scoped(domain);
     const send = jest.fn().mockResolvedValue(refused("daily_quota_exceeded"));
 
     const result = await runEmailRetryTick({
@@ -157,90 +210,102 @@ describe("relay quota hold", () => {
     });
 
     expect(send).toHaveBeenCalledTimes(1);
-    expect(result.held).toBe(2);
+    expect(result).toMatchObject({ held: 3, stoppedBy: "quota_daily" });
+    expect(await readSendingStop(prisma)).toMatchObject({
+      reason: "DAILY_QUOTA",
+      until: RESET,
+      refusal: "daily_quota_exceeded: daily_quota_exceeded refused",
+    });
     expect(await read(ids.orgbooking)).toMatchObject({
       status: "RETRY",
       attempts: 2,
       nextRetryAt: RESET,
       firstAttemptAt: null,
-      lastError: "quota:daily_quota_exceeded: daily_quota_exceeded refused",
-    });
-    expect(await read(ids.copresenter)).toMatchObject({
-      status: "PENDING",
-      attempts: 0,
-      nextRetryAt: RESET,
       lastError:
-        "quota:daily_quota_exceeded: held until the sending quota resets",
+        "stopped:daily_quota: daily_quota_exceeded: daily_quota_exceeded refused",
     });
+    for (const name of ["copresenter", "later"]) {
+      expect(await read(ids[name])).toMatchObject({
+        attempts: 0,
+        nextRetryAt: RESET,
+      });
+    }
     expect(await read(ids.credential)).toMatchObject({
       status: "PENDING",
       nextRetryAt: new Date(NOW.getTime() - 10 * MINUTE),
-      lastError: null,
     });
-    expect((await read(ids.later)).nextRetryAt).toEqual(
-      new Date(NOW.getTime() + 120 * MINUTE),
-    );
-  });
 
-  it("sleeps the idle probe until the reset, then sends the organisation-funded booking and the co-presenter notice", async () => {
-    const domain = `quota-${randomUUID()}.test`;
-    const ids = await seed(domain, [
-      {
-        name: "orgbooking",
-        emailType: "APPOINTMENT_BOOKED",
-        entityRef: `appointment:${randomUUID()}`,
-        dueMinutesAgo: 30,
-      },
-      {
-        name: "copresenter",
-        emailType: "collaborator_accepted",
-        entityRef: `collaborator:${randomUUID()}:accepted`,
-        dueMinutesAgo: 20,
-      },
-    ]);
-    const { store, probe } = scoped(domain);
-    const send = jest
-      .fn()
-      .mockResolvedValueOnce(refused("daily_quota_exceeded"))
-      .mockResolvedValue(accepted);
-
+    // A second relay run, an inline send and the idle probe during the stop.
     await runEmailRetryTick({
       prisma: store,
       resend: sender(send),
+      now: () => NOW.getTime() + MINUTE,
+    });
+    const message = {
+      from: "Familiarise <bookings@mail.test>",
+      to: `inline@${domain}`,
+      subject: "Booked",
+      html: "<p>booked</p>",
+    };
+    const staged = await stage(message, "APPOINTMENT_BOOKED");
+    await attempt(staged, message, "APPOINTMENT_BOOKED", { budgetMs: 1_000 });
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(mockInlineSend).not.toHaveBeenCalled();
+    expect((await read(staged?.id ?? "")).nextRetryAt).toEqual(RESET);
+    expect(await probe(new Date(RESET.getTime() - 1))).toEqual({
+      work: false,
+      reads: 1,
+    });
+  });
+
+  it("lets exactly one sender make the trial send past the deadline; its success ends the stop and the held mail goes", async () => {
+    const domain = `stop-${randomUUID()}.test`;
+    const ids = await seed(domain, [orgBooking(), coPresenter()]);
+    const { store, probe } = scoped(domain);
+    await runEmailRetryTick({
+      prisma: store,
+      resend: sender(
+        jest.fn().mockResolvedValue(refused("daily_quota_exceeded")),
+      ),
       now: () => NOW.getTime(),
     });
-    expect(await probe(new Date(NOW.getTime() + MINUTE))).toBe(false);
-    expect(await probe(new Date(RESET.getTime() - 1))).toBe(false);
-    expect(await probe(RESET)).toBe(true);
+    expect((await probe(RESET)).work).toBe(true);
 
+    const gates = await Promise.all(
+      [1, 2, 3].map(() => passSendingGate(prisma, RESET)),
+    );
+    expect(gates.filter((gate) => gate.open)).toHaveLength(1);
+    // That claim lapses unused, as if its worker died; the relay claims again.
+    const later = new Date(RESET.getTime() + 5 * MINUTE);
+    const send = jest.fn().mockImplementation(async () => accepted());
     const after = await runEmailRetryTick({
       prisma: store,
       resend: sender(send),
-      now: () => RESET.getTime(),
+      now: () => later.getTime(),
     });
 
-    expect(send).toHaveBeenCalledTimes(3);
     expect(after.sent).toBe(2);
+    expect(await readSendingStop(prisma)).toBeNull();
     for (const id of [ids.orgbooking, ids.copresenter]) {
       expect(await read(id)).toMatchObject({ status: "SENT", lastError: null });
     }
-    expect(await probe(RESET)).toBe(true);
   });
 
-  it("keeps a quota-only row replayable past 23 hours, and not one that once timed out", async () => {
-    const domain = `quota-${randomUUID()}.test`;
+  it("closes a send that timed out as unconfirmed once the stop carries it past 23 hours, without resending it", async () => {
+    const domain = `stop-${randomUUID()}.test`;
     const ids = await seed(domain, [
+      {
+        name: "timedout",
+        emailType: "REFUND_PROCESSED",
+        entityRef: `refund:${randomUUID()}`,
+        dueMinutesAgo: 40,
+      },
       {
         name: "quotaonly",
         emailType: "APPOINTMENT_CANCELLED",
         entityRef: `appointment:${randomUUID()}`,
         dueMinutesAgo: 30,
-      },
-      {
-        name: "timedout",
-        emailType: "REFUND_PROCESSED",
-        entityRef: `refund:${randomUUID()}`,
-        dueMinutesAgo: 20,
       },
     ]);
     const { store } = scoped(domain);
@@ -251,31 +316,38 @@ describe("relay quota hold", () => {
         now: () => at.getTime(),
       });
 
+    // The first send times out; the second meets the monthly quota.
+    const timeout = new DOMException("aborted", "TimeoutError");
     await run(
-      jest.fn().mockResolvedValue(refused("daily_quota_exceeded")),
+      jest
+        .fn()
+        .mockRejectedValueOnce(timeout)
+        .mockResolvedValueOnce(refused("monthly_quota_exceeded")),
       NOW,
     );
-    await prisma.emailOutbox.update({
-      where: { id: ids.timedout },
-      data: { nextRetryAt: NOW },
+    expect((await read(ids.timedout)).firstAttemptAt).toEqual(NOW);
+    // Refused hourly trials keep the monthly stop until a day has gone by.
+    const dayLater = new Date(NOW.getTime() + 24 * 60 * MINUTE);
+    await prisma.emailSendingStop.update({
+      where: { provider: "resend" },
+      data: { until: new Date(dayLater.getTime() - MINUTE) },
     });
-    const timeout = new DOMException("aborted", "TimeoutError");
-    await run(jest.fn().mockRejectedValue(timeout), NOW);
-    await run(
-      jest.fn().mockResolvedValue(refused("validation_error", 422)),
-      RESET,
-    );
+    const send = jest.fn().mockImplementation(async () => accepted());
+    await run(send, dayLater);
 
-    const later = new Date(RESET.getTime() + 30 * 60 * MINUTE);
-    const quotaOnly = await read(ids.quotaonly);
     const timedOut = await read(ids.timedout);
-    expect(quotaOnly).toMatchObject({
+    expect(timedOut).toMatchObject({
       status: "DEAD_LETTER",
-      firstAttemptAt: null,
+      lastError: "review:provider_acceptance_unknown",
+      firstAttemptAt: NOW,
     });
-    expect(timedOut.status).toBe("DEAD_LETTER");
-    expect(timedOut.firstAttemptAt).toEqual(NOW);
-    expect(emailReplayRefusal(quotaOnly, later)).toBeNull();
-    expect(emailReplayRefusal(timedOut, later)).toBe("provider_review");
+    expect(emailReplayRefusal(timedOut, dayLater)).toBe("provider_review");
+    expect(send.mock.calls.map(([payload]) => payload.to)).toEqual([
+      `quotaonly@${domain}`,
+    ]);
+    expect(await read(ids.quotaonly)).toMatchObject({
+      status: "SENT",
+      firstAttemptAt: dayLater,
+    });
   });
 });

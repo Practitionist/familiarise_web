@@ -35,6 +35,7 @@ import {
   type StagedRecipientEmail,
 } from "@/lib/email/send-to-recipients";
 import { sendNotice } from "@/lib/compliance/erasure/notices";
+import { createRunReport } from "@/lib/email/send-report";
 
 const allowed: EmailRecipient = {
   userId: "user_1",
@@ -104,8 +105,11 @@ const stagedRows = (n: number): StagedRecipientEmail[] =>
   }));
 
 describe("attemptStaged", () => {
-  it("stops at a quota refusal and leaves the remaining rows for the relay", async () => {
-    mockAttempt.mockResolvedValue(failed("quota_daily"));
+  it("stops at a quota refusal and leaves the remaining rows, already held, for the relay", async () => {
+    mockAttempt.mockResolvedValue({
+      ...failed("quota_daily"),
+      failure: { ...failed("quota_daily").failure, stopAlert: true },
+    });
 
     await attemptStaged(stagedRows(10), "APPOINTMENT_BOOKED", 1000);
 
@@ -143,6 +147,19 @@ describe("attemptStaged", () => {
       fingerprint: ["email-send-terminal", "invalid_from_address"],
       tags: { emailType: "ERASURE_COMPLETED" },
     });
+  });
+
+  it("adds the erasure sweep's notices to the sweep's one report", async () => {
+    mockAttempt.mockResolvedValue(failed("terminal:invalid_from_address"));
+    const report = createRunReport();
+
+    for (const row of stagedRows(2)) {
+      await sendNotice({ ...row, emailType: "ERASURE_COMPLETED" }, report);
+    }
+    expect(mockCaptureMessage).not.toHaveBeenCalled();
+    report.flush();
+
+    expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
   });
 
   it("reports a fan-out through sendToRecipients once, with counts by kind", async () => {

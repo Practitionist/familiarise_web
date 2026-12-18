@@ -723,6 +723,23 @@ describe("banners", () => {
     ).toBeTruthy();
   });
 
+  it("says once that email sending is stopped, until when and why, with the mail waiting behind it", () => {
+    wrap(
+      <SystemHealthBanners
+        fleet={RUNNING_SCHEDULE}
+        emailStop={{
+          reason: "DAILY_QUOTA",
+          until: "2026-10-24T00:00:00.000Z",
+          waiting: 12,
+        }}
+      />,
+    );
+    const banner = screen.getByText(/^Email sending stopped until/);
+    expect(banner.textContent).toMatch(
+      /^Email sending stopped until .+ \(daily sending quota reached\), 12 emails waiting\.$/,
+    );
+  });
+
   it("claims nothing when the switch could not be read", async () => {
     const { container } = wrap(<SystemHealthBanners fleet={null} />);
     await waitFor(() => expect(calls("/api/admin/reconcile")).toHaveLength(1));

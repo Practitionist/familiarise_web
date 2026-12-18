@@ -1,8 +1,4 @@
-import {
-  classifyResendError,
-  isDefiniteRefusal,
-  quotaRetryAt,
-} from "@/lib/email/classify";
+import { classifyResendError, isDefiniteRefusal } from "@/lib/email/classify";
 
 // Every name in Resend's error reference (api-reference/errors), with the
 // status it documents; names only the installed SDK's type lists carry null.
@@ -21,9 +17,10 @@ const DOCUMENTED: Array<[name: string, status: number | null, kind: string]> = [
   ["method_not_allowed", 405, "terminal:method_not_allowed"],
   ["concurrent_idempotent_requests", 409, "in_flight"],
   ["invalid_idempotent_request", 409, "idempotency_mismatch"],
-  ["forge_not_enabled", 409, "transient"],
-  ["resource_in_use", 409, "transient"],
-  ["resource_locked", 409, "transient"],
+  // An unnamed 409 is final and goes to staff; only the two idempotency 409s are named.
+  ["forge_not_enabled", 409, "terminal:forge_not_enabled"],
+  ["resource_in_use", 409, "terminal:resource_in_use"],
+  ["resource_locked", 409, "terminal:resource_locked"],
   ["forge_unavailable", 422, "terminal:forge_unavailable"],
   ["invalid_attachment", 422, "terminal:invalid_attachment"],
   ["invalid_parameter", 422, "terminal:invalid_parameter"],
@@ -35,8 +32,9 @@ const DOCUMENTED: Array<[name: string, status: number | null, kind: string]> = [
   ["daily_quota_exceeded", 429, "quota_daily"],
   ["monthly_quota_exceeded", 429, "quota_monthly"],
   ["rate_limit_exceeded", 429, "rate_limited"],
-  ["daily_search_quota_exceeded", 429, "rate_limited"],
-  ["run_quota_exceeded", 429, "rate_limited"],
+  // Not send errors; an unnamed 429 pauses sending and still counts an attempt.
+  ["daily_search_quota_exceeded", 429, "unknown_rate_limit"],
+  ["run_quota_exceeded", 429, "unknown_rate_limit"],
   ["application_error", 500, "transient"],
   ["internal_server_error", null, "transient"],
   ["dns_lookup_failed", 503, "transient"],
@@ -83,14 +81,15 @@ describe("classifyResendError", () => {
   });
 });
 
-describe("quotaRetryAt", () => {
-  it("holds a daily refusal until the next 00:00 UTC and a monthly one for an hour", () => {
-    const now = new Date("2026-12-31T18:45:00Z");
-    expect(quotaRetryAt("quota_daily", now).toISOString()).toBe(
-      "2027-01-01T00:00:00.000Z",
-    );
-    expect(quotaRetryAt("quota_monthly", now).toISOString()).toBe(
-      "2026-12-31T19:45:00.000Z",
-    );
+describe("an unknown 4xx", () => {
+  it("is a pause for a 429 and final for a 409 or any other 4xx", () => {
+    const of = (statusCode: number) =>
+      classifyResendError({ name: "", statusCode, message: "" });
+    expect([429, 409, 403, 451].map(of)).toEqual([
+      "unknown_rate_limit",
+      "terminal:http_409",
+      "terminal:http_403",
+      "terminal:http_451",
+    ]);
   });
 });

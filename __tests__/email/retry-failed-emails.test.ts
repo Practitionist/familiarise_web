@@ -44,6 +44,11 @@ import type {
   Prisma,
 } from "@prisma/client";
 import type { CreateEmailResponse } from "resend";
+import {
+  dailyStop,
+  fakeStopStore,
+  type FakeStop,
+} from "../fixtures/sending-stop-store";
 
 function makeRow(overrides: Partial<EmailOutbox> = {}): EmailOutbox {
   return {
@@ -100,6 +105,7 @@ function makePrismaStub(
     suppressions?: Pick<EmailSuppression, "email" | "reason">[];
     batches?: EmailBatchOutbox[];
     rows?: EmailOutbox[];
+    stop?: FakeStop;
   } = {},
 ) {
   // A write filtered on status is a settle; an unfiltered one is an anchor stamp.
@@ -108,7 +114,11 @@ function makePrismaStub(
   const stamps: Prisma.EmailOutboxUpdateManyArgs[] = [];
   const batchStamps: Prisma.EmailBatchOutboxUpdateManyArgs[] = [];
   const suppressions = extra.suppressions ?? [];
+  const stop = fakeStopStore(extra.stop ?? null);
   const prisma: FailedEmailStore = {
+    emailSendingStop: stop.emailSendingStop,
+    // One connection: a transaction's writes land in the same lists.
+    $transaction: (fn) => fn(prisma),
     user: { findUnique: jest.fn().mockResolvedValue(null) },
     emailOutbox: {
       findMany: jest.fn().mockResolvedValue(extra.rows ?? [initialRow]),
@@ -136,7 +146,7 @@ function makePrismaStub(
         }),
     },
   };
-  return { prisma, updates, batchUpdates, stamps, batchStamps };
+  return { prisma, updates, batchUpdates, stamps, batchStamps, stop };
 }
 
 function mockResend(
@@ -1056,9 +1066,11 @@ describe("runEmailRetryTick — conditional settles", () => {
       now: () => FROZEN_NOW_MS,
     });
 
+    // The attempts it read: a newer attempt's outcome is never overwritten either.
     expect(stub.updates[0].where).toEqual({
       id: "fe-1",
       status: { in: ["PENDING", "RETRY"] },
+      attempts: 0,
     });
     expect(result).toMatchObject({ sent: 0, retried: 0, deadLettered: 0 });
   });
@@ -1085,13 +1097,18 @@ describe("runEmailRetryTick — conditional settles", () => {
   });
 });
 
-describe("runEmailRetryTick — quota and rate-limit refusals", () => {
+describe("runEmailRetryTick — the account-wide sending stop", () => {
   type ErrorName = NonNullable<CreateEmailResponse["error"]>["name"];
   const refusal =
-    (name: ErrorName) => async (): Promise<CreateEmailResponse> => ({
+    (name: ErrorName | string, headers: Record<string, string> | null = null) =>
+    async (): Promise<CreateEmailResponse> => ({
       data: null,
-      error: { name, statusCode: 429, message: `${name} reached` },
-      headers: null,
+      error: {
+        name: name as ErrorName,
+        statusCode: 429,
+        message: `${name} reached`,
+      },
+      headers,
     });
   // Twenty due rows: an organisation-funded booking's confirmation first, a
   // co-presenter notice and a credential row among the rest.
@@ -1107,18 +1124,39 @@ describe("runEmailRetryTick — quota and rate-limit refusals", () => {
       resend,
       now: () => FROZEN_NOW_MS,
     });
+  const unsettled = { in: ["PENDING", "RETRY"] };
 
   beforeEach(() => {
     mockCaptureMessage.mockClear();
     mockPostOpsChat.mockClear();
   });
 
-  it.each<[ErrorName, string, string]>([
-    ["daily_quota_exceeded", "daily", "2026-06-17T00:00:00.000Z"],
-    ["monthly_quota_exceeded", "monthly", "2026-06-16T13:00:00.000Z"],
+  it("reads the stop once and makes no other read and no call while it holds", async () => {
+    const stub = makePrismaStub(makeRow(), {
+      rows: dueRows(),
+      batches: [makeBatchRow()],
+      stop: dailyStop(),
+    });
+    const batchSend = jest.fn();
+    const resend = mockResend(refusal("daily_quota_exceeded"), batchSend);
+
+    const result = await tick(stub, resend);
+
+    expect(stub.stop.emailSendingStop.findUnique).toHaveBeenCalledTimes(1);
+    expect(stub.prisma.emailOutbox.findMany).not.toHaveBeenCalled();
+    expect(stub.prisma.emailBatchOutbox.findMany).not.toHaveBeenCalled();
+    expect(resend.send).not.toHaveBeenCalled();
+    expect(batchSend).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ scanned: 0, stoppedBy: "quota_daily" });
+    expect(mockCaptureMessage).not.toHaveBeenCalled();
+  });
+
+  it.each<[ErrorName, string, string, string]>([
+    ["daily_quota_exceeded", "DAILY_QUOTA", "daily", "2026-06-17T00:00:00.000Z"],
+    ["monthly_quota_exceeded", "MONTHLY_QUOTA", "monthly", "2026-06-16T13:00:00.000Z"],
   ])(
-    "%s holds the row without an attempt, defers every due non-credential row, and stops the run",
-    async (name, period, until) => {
+    "%s writes the stop, holds the row without an attempt and the queue behind it, and stops the run",
+    async (name, reason, period, until) => {
       const stub = makePrismaStub(makeRow(), {
         rows: dueRows(),
         batches: [makeBatchRow()],
@@ -1130,27 +1168,30 @@ describe("runEmailRetryTick — quota and rate-limit refusals", () => {
 
       expect(resend.send).toHaveBeenCalledTimes(1);
       expect(batchSend).not.toHaveBeenCalled();
-      const [held, deferral] = stub.updates;
+      expect(stub.stop.current()).toMatchObject({
+        reason,
+        until: new Date(until),
+        refusal: `${name}: ${name} reached`,
+      });
+      const [held, queued] = stub.updates;
       expect(held).toEqual({
-        where: { id: "fe-org", status: { in: ["PENDING", "RETRY"] } },
+        where: { id: "fe-org", status: unsettled, attempts: 2 },
         data: {
           status: "RETRY",
           nextRetryAt: new Date(until),
-          lastError: `quota:${name}: ${name} reached`,
+          lastError: `stopped:${reason.toLowerCase()}: ${name}: ${name} reached`,
           firstAttemptAt: null,
         },
       });
-      expect(held.data).not.toHaveProperty("attempts");
-      expect(deferral.where).toEqual({
-        status: { in: ["PENDING", "RETRY"] },
-        emailType: {
-          notIn: ["EMAIL_VERIFICATION", "PASSWORD_RESET", "STAFF_INVITE"],
+      expect(queued).toEqual({
+        where: {
+          status: unsettled,
+          emailType: {
+            notIn: ["EMAIL_VERIFICATION", "PASSWORD_RESET", "STAFF_INVITE"],
+          },
+          OR: [{ nextRetryAt: null }, { nextRetryAt: { lt: new Date(until) } }],
         },
-        AND: [expect.objectContaining({ OR: expect.any(Array) })],
-      });
-      expect(deferral.data).toEqual({
-        nextRetryAt: new Date(until),
-        lastError: `quota:${name}: held until the sending quota resets`,
+        data: { nextRetryAt: new Date(until) },
       });
       expect(stub.updates).toHaveLength(2);
       expect(result).toMatchObject({
@@ -1169,13 +1210,12 @@ describe("runEmailRetryTick — quota and rate-limit refusals", () => {
     },
   );
 
-  it("holds to the midnight after the refusal, and defers rows due by then, when the tick began before midnight", async () => {
-    const refusedAt = new Date("2026-06-17T00:00:02Z");
+  it("holds to the midnight after the refusal when the tick began before midnight", async () => {
     const stub = makePrismaStub(makeRow(), { rows: dueRows() });
     const now = jest
       .fn()
       .mockReturnValueOnce(Date.parse("2026-06-16T23:59:59Z"))
-      .mockReturnValue(refusedAt.getTime());
+      .mockReturnValue(Date.parse("2026-06-17T00:00:02Z"));
 
     await runEmailRetryTick({
       prisma: stub.prisma,
@@ -1183,46 +1223,145 @@ describe("runEmailRetryTick — quota and rate-limit refusals", () => {
       now,
     });
 
-    const [held, deferral] = stub.updates;
     const nextReset = new Date("2026-06-18T00:00:00Z");
-    expect(held.data).toMatchObject({ nextRetryAt: nextReset });
-    expect(deferral.data).toMatchObject({ nextRetryAt: nextReset });
-    expect(deferral.where?.AND).toEqual([
-      {
-        OR: [
-          {
-            status: "PENDING",
-            OR: [{ nextRetryAt: null }, { nextRetryAt: { lte: refusedAt } }],
-          },
-          { status: "RETRY", nextRetryAt: { lte: refusedAt } },
-        ],
-      },
-    ]);
+    expect(stub.stop.current()?.until).toEqual(nextReset);
+    expect(stub.updates[0].data).toMatchObject({ nextRetryAt: nextReset });
   });
 
-  it("spends no attempt on a rate limit, leaves the row due and stops the run", async () => {
+  it("pauses for a named rate limit's Retry-After without spending an attempt, and pages no one", async () => {
     const stub = makePrismaStub(makeRow(), { rows: dueRows() });
-    const resend = mockResend(refusal("rate_limit_exceeded"));
+    const resend = mockResend(
+      refusal("rate_limit_exceeded", { "retry-after": "2" }),
+    );
 
     const result = await tick(stub, resend);
 
+    const until = new Date(FROZEN_NOW_MS + 2_000);
     expect(resend.send).toHaveBeenCalledTimes(1);
-    expect(stub.updates).toEqual([
-      {
-        where: { id: "fe-org", status: { in: ["PENDING", "RETRY"] } },
-        data: {
-          lastError: "rate_limit_exceeded: rate_limit_exceeded reached",
-          firstAttemptAt: null,
-        },
+    expect(stub.stop.current()).toMatchObject({ reason: "RATE_LIMIT", until });
+    expect(stub.updates[0]).toEqual({
+      where: { id: "fe-org", status: unsettled, attempts: 2 },
+      data: {
+        status: "RETRY",
+        nextRetryAt: until,
+        lastError:
+          "stopped:rate_limit: rate_limit_exceeded: rate_limit_exceeded reached",
+        firstAttemptAt: null,
       },
-    ]);
-    expect(result).toMatchObject({
-      retried: 0,
-      deadLettered: 0,
-      held: 0,
-      stoppedBy: "rate_limited",
     });
+    expect(result).toMatchObject({ retried: 0, stoppedBy: "rate_limited" });
     expect(mockCaptureMessage).not.toHaveBeenCalled();
+    expect(mockPostOpsChat).not.toHaveBeenCalled();
+  });
+
+  it("pauses five minutes for an unknown 429 and counts the attempt, so it still ends after the usual attempts", async () => {
+    const stub = makePrismaStub(makeRow(), {
+      rows: [makeRow({ attempts: 4 })],
+    });
+
+    const result = await tick(stub, mockResend(refusal("some_new_limit")));
+
+    expect(stub.stop.current()).toMatchObject({
+      reason: "RATE_LIMIT",
+      until: new Date(FROZEN_NOW_MS + 5 * 60_000),
+    });
+    expect(stub.updates[0].data).toMatchObject({
+      status: "DEAD_LETTER",
+      attempts: 5,
+    });
+    expect(result).toMatchObject({ deadLettered: 1, stoppedBy: "rate_limited" });
+  });
+
+  it("dead-letters an unknown 409 at once as a refusal for staff", async () => {
+    const stub = makePrismaStub(makeRow());
+    const resend = mockResend(async () => ({
+      data: null,
+      error: {
+        name: "resource_locked" as ErrorName,
+        statusCode: 409,
+        message: "locked",
+      },
+      headers: null,
+    }));
+
+    const result = await tick(stub, resend);
+
+    expect(stub.updates[0].data).toMatchObject({
+      status: "DEAD_LETTER",
+      attempts: 1,
+    });
+    expect(result.deadLettered).toBe(1);
+    expect(stub.stop.current()).toBeNull();
+  });
+
+  it("holds a legacy batch at four attempts on a quota refusal instead of dead-lettering it", async () => {
+    const stub = makePrismaStub(makeRow(), {
+      batches: [makeBatchRow({ attempts: 4 })],
+    });
+    stub.prisma.emailOutbox.findMany = jest.fn().mockResolvedValue([]);
+    const batchSend = jest.fn(refusal("daily_quota_exceeded"));
+
+    const result = await tick(stub, mockResend(jest.fn(), batchSend));
+
+    expect(batchSend).toHaveBeenCalledTimes(1);
+    expect(stub.batchUpdates[0]).toEqual({
+      where: { id: "feb-1", status: unsettled, attempts: 4 },
+      data: {
+        status: "RETRY",
+        nextRetryAt: new Date("2026-06-17T00:00:00.000Z"),
+        lastError:
+          "stopped:daily_quota: daily_quota_exceeded: daily_quota_exceeded reached",
+      },
+    });
+    expect(result).toMatchObject({
+      batchesDeadLettered: 0,
+      stoppedBy: "quota_daily",
+    });
+  });
+
+  it("reports a run's terminal refusal and its quota stop in one event", async () => {
+    const stub = makePrismaStub(makeRow(), {
+      rows: [makeRow({ id: "fe-bad" }), makeRow({ id: "fe-next" })],
+    });
+    const send = jest
+      .fn()
+      .mockResolvedValueOnce({
+        data: null,
+        error: { name: "invalid_from_address", statusCode: 422, message: "bad" },
+        headers: null,
+      })
+      .mockImplementationOnce(refusal("daily_quota_exceeded"));
+
+    await runEmailRetryTick({
+      prisma: stub.prisma,
+      resend: { emails: { send }, batch: { send: jest.fn() } },
+      now: () => FROZEN_NOW_MS,
+    });
+
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
+    expect(mockCaptureMessage.mock.calls[0][1]).toMatchObject({
+      fingerprint: ["email-retry-terminal", "invalid_from_address"],
+      extra: { alsoReported: [expect.stringContaining("daily sending quota")] },
+    });
+  });
+
+  it("makes the first send past the deadline the one trial, and its success ends the stop", async () => {
+    const stub = makePrismaStub(makeRow(), {
+      rows: [makeRow({ id: "fe-a" }), makeRow({ id: "fe-b" })],
+      stop: dailyStop(new Date(FROZEN_NOW_MS - 1_000)),
+    });
+    const resend = mockResend(async () => ({
+      data: { id: "re-ok" },
+      error: null,
+      headers: null,
+    }));
+
+    const result = await tick(stub, resend);
+
+    expect(result.sent).toBe(2);
+    expect(stub.stop.emailSendingStop.updateMany).toHaveBeenCalledTimes(1);
+    expect(stub.stop.current()).toBeNull();
   });
 
   it("keeps an anchor this call did not set, and one an ambiguous answer set", async () => {

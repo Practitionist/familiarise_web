@@ -1,0 +1,154 @@
+/**
+ * @jest-environment node
+ */
+
+/**
+ * Credential mail while sending is stopped, on a real BetterAuth instance
+ * (memory adapter): sign-up, a new code, a reset link and an unverified
+ * sign-in answer with one honest refusal, the same for every address, and
+ * the auth screens turn it into the person's own words and local time.
+ */
+
+import { betterAuth } from "better-auth";
+import { memoryAdapter } from "better-auth/adapters/memory";
+import { emailOTP } from "better-auth/plugins";
+import { sendingStopPolicy } from "../../lib/auth/sending-stop-policy";
+import { humanizeAuthError } from "../../lib/labels/auth-errors";
+import type { SendingStop } from "../../lib/email/sending-stop";
+
+const mockStop: { current: SendingStop | null } = { current: null };
+jest.mock("../../lib/email/sending-stop", () => ({
+  ...jest.requireActual("../../lib/email/sending-stop"),
+  readSendingStop: async () => mockStop.current,
+}));
+
+const APP = "http://localhost:3000";
+const PASSWORD = "correct-horse-battery-1";
+const db = {
+  user: [] as Record<string, unknown>[],
+  session: [] as Record<string, unknown>[],
+  account: [] as Record<string, unknown>[],
+  verification: [] as Record<string, unknown>[],
+};
+const mailed: string[] = [];
+
+const auth = betterAuth({
+  secret: "test-secret-that-is-at-least-32-characters",
+  baseURL: APP,
+  database: memoryAdapter(db),
+  emailAndPassword: {
+    enabled: true,
+    requireEmailVerification: true,
+    sendResetPassword: async ({ user }) => {
+      mailed.push(`reset:${user.email}`);
+    },
+  },
+  emailVerification: { sendOnSignUp: true, sendOnSignIn: true },
+  plugins: [
+    sendingStopPolicy,
+    emailOTP({
+      overrideDefaultEmailVerification: true,
+      sendVerificationOnSignUp: true,
+      sendVerificationOTP: async ({ email }) => {
+        mailed.push(`code:${email}`);
+      },
+    }),
+  ],
+});
+
+const call = (path: string, body: unknown) =>
+  auth.handler(
+    new Request(`${APP}/api/auth${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: APP },
+      body: JSON.stringify(body),
+    }),
+  );
+
+const UNTIL = new Date(Date.now() + 6 * 3_600_000);
+const stop = (reason: SendingStop["reason"], until = UNTIL): SendingStop => ({
+  reason,
+  until,
+  refusal: "daily_quota_exceeded: reached",
+  refusedAt: new Date(until.getTime() - 3_600_000),
+});
+
+beforeAll(async () => {
+  const res = await call("/sign-up/email", {
+    email: "known@example.test",
+    password: PASSWORD,
+    name: "Known",
+  });
+  expect(res.status).toBe(200);
+});
+beforeEach(() => {
+  mailed.length = 0;
+});
+afterEach(() => {
+  mockStop.current = null;
+});
+
+describe("while sending is stopped", () => {
+  it("refuses sign-up, a new code, a reset link and an unverified sign-in the same way for every address", async () => {
+    mockStop.current = stop("DAILY_QUOTA");
+    const requests: Array<[string, Record<string, unknown>]> = [
+      ["/sign-up/email", { email: "new@example.test", password: PASSWORD, name: "New" }],
+      ["/request-password-reset", { email: "known@example.test" }],
+      ["/request-password-reset", { email: "nobody@example.test" }],
+      ["/email-otp/send-verification-otp", { email: "known@example.test", type: "email-verification" }],
+      ["/email-otp/send-verification-otp", { email: "nobody@example.test", type: "email-verification" }],
+      ["/sign-in/email", { email: "known@example.test", password: PASSWORD }],
+    ];
+
+    const answers = [];
+    for (const [path, body] of requests) {
+      const res = await call(path, body);
+      answers.push({ status: res.status, body: await res.json() });
+    }
+
+    const refusal = {
+      status: 503,
+      body: expect.objectContaining({
+        code: "EMAIL_SENDING_STOPPED",
+        sendingStop: { reason: "DAILY_QUOTA", until: UNTIL.toISOString() },
+      }),
+    };
+    expect(answers).toEqual(requests.map(() => refusal));
+    expect(new Set(answers.map((a) => JSON.stringify(a))).size).toBe(1);
+    expect(db.user.map((u) => u.email)).not.toContain("new@example.test");
+    expect(mailed.filter((m) => !m.startsWith("code:known"))).toEqual([]);
+  });
+
+  it("shows the person the daily stop's time in their own locale, and 'later' for a monthly stop", async () => {
+    mockStop.current = stop("DAILY_QUOTA");
+    const res = await call("/request-password-reset", {
+      email: "nobody@example.test",
+    });
+    const error = { ...(await res.json()), status: res.status };
+
+    const local = new Intl.DateTimeFormat(undefined, {
+      dateStyle: "medium",
+      timeStyle: "short",
+    }).format(UNTIL);
+    expect(humanizeAuthError("forgot", error).description).toBe(
+      `We can't send email right now. Please try again after ${local}.`,
+    );
+    expect(
+      humanizeAuthError("verify", {
+        ...error,
+        sendingStop: { reason: "MONTHLY_QUOTA", until: UNTIL.toISOString() },
+      }).description,
+    ).toBe("We can't send email right now. Please try again later.");
+  });
+
+  it("lets the request through for a rate-limit pause of a minute or less", async () => {
+    mockStop.current = stop("RATE_LIMIT", new Date(Date.now() + 30_000));
+
+    const res = await call("/request-password-reset", {
+      email: "known@example.test",
+    });
+
+    expect(res.status).toBe(200);
+    expect(mailed).toEqual(["reset:known@example.test"]);
+  });
+});
