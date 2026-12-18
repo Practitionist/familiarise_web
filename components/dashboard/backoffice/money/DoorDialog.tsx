@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ReasonDialog } from "./ReasonDialog";
 import { useOpsDoor } from "./ops-door";
+import type { TypedConfirmWord } from "@/lib/ui/typed-confirm";
 
 /** One console door: where it posts, its copy, and any fields it asks for. */
 export type Door = {
@@ -19,9 +20,13 @@ export type Door = {
   extra?: "make-up";
   /** The toast after it goes through, from what the route answered; "Done" otherwise. */
   success?: (data: Record<string, unknown>) => string;
+  /** The word the operator types; sent as `confirm`, which the route requires. */
+  typed?: TypedConfirmWord;
+  /** What the door does and whether it can be undone. */
+  warning?: string;
 };
 
-/** #1771 K-6 — the reason-gated dialog behind every class and sweep door. */
+/** The reason-gated dialog behind every class and sweep door, with its typed word where it has one. */
 export function DoorDialog({
   door,
   invalidate,
@@ -64,10 +69,17 @@ export function DoorDialog({
       confirmLabel={door.confirm}
       pending={mutation.isPending}
       canConfirm={canConfirm && (!isMakeUp || startsAt !== "")}
+      requireTyped={door.typed}
+      warning={door.warning}
       onConfirm={(reason) =>
         mutation.mutate({
           url: door.url,
-          body: { ...door.body, ...extraBody(), reason },
+          body: {
+            ...door.body,
+            ...extraBody(),
+            ...(door.typed ? { confirm: door.typed } : {}),
+            reason,
+          },
         })
       }
     >

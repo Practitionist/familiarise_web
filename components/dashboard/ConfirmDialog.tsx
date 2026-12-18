@@ -3,7 +3,6 @@
 import { Loader2 } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   ResponsiveModal,
@@ -15,6 +14,7 @@ import {
   ResponsiveModalTrigger,
 } from "@/components/ui/responsive-modal";
 import { Textarea } from "@/components/ui/textarea";
+import { DestructiveNotice, TypedConfirmField } from "./TypedConfirm";
 
 export interface ConfirmDialogProps {
   /** Controlled mode; omit both and pass `trigger` for uncontrolled. */
@@ -32,6 +32,8 @@ export interface ConfirmDialogProps {
   requireReason?: { label?: string; minLength?: number; placeholder?: string };
   /** Confirm stays disabled until the user types exactly this. */
   requireTyped?: string;
+  /** What the action does and whether it can be undone, shown as a destructive banner. */
+  warning?: ReactNode;
   /**
    * Throw to keep the dialog open with the error shown inline. The message of
    * a thrown `Error` is shown as-is, so write it for the user.
@@ -60,6 +62,7 @@ export function ConfirmDialog({
   tone = "default",
   requireReason,
   requireTyped,
+  warning,
   onConfirm,
 }: Readonly<ConfirmDialogProps>) {
   const [openState, setOpenState] = useState(false);
@@ -68,7 +71,6 @@ export function ConfirmDialog({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const reasonId = useId();
-  const typedId = useId();
   const errorId = useId();
 
   const open = openProp ?? openState;
@@ -130,6 +132,8 @@ export function ConfirmDialog({
             )}
           </ResponsiveModalHeader>
 
+          {warning && <DestructiveNotice>{warning}</DestructiveNotice>}
+
           {children}
 
           {requireReason && (
@@ -156,21 +160,12 @@ export function ConfirmDialog({
           )}
 
           {requireTyped && (
-            <div className="space-y-1.5">
-              <Label htmlFor={typedId}>
-                Type{" "}
-                <span className="font-mono font-semibold">{requireTyped}</span>{" "}
-                to confirm
-              </Label>
-              <Input
-                id={typedId}
-                value={typed}
-                onChange={(e) => setTyped(e.target.value)}
-                autoComplete="off"
-                spellCheck={false}
-                disabled={pending}
-              />
-            </div>
+            <TypedConfirmField
+              word={requireTyped}
+              value={typed}
+              onChange={setTyped}
+              disabled={pending}
+            />
           )}
 
           {error && (

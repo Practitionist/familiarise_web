@@ -399,6 +399,35 @@ describe("Payouts tab", () => {
     });
   });
 
+  it("asks for APPROVE on a payout of ₹10,000 or more, says it cannot be taken back, and sends the word", async () => {
+    serve({ payouts: [payout()] });
+    renderPage();
+    const table = within(await screen.findByRole("table"));
+    fireEvent.click(table.getByRole("button", { name: /Approve/ }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByRole("note").textContent).toMatch(
+      /cannot be taken back/,
+    );
+    fireEvent.change(dialog.getByLabelText(/Reason for approving/), {
+      target: { value: "Bank details verified" },
+    });
+    const confirm = dialog.getByRole("button", { name: "Approve" });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(dialog.getByLabelText(/to confirm/), {
+      target: { value: "APPROVE" },
+    });
+    expect(confirm).toBeEnabled();
+    await act(async () => {
+      fireEvent.click(confirm);
+    });
+    const [decision] = requestsTo("/api/admin/payouts/");
+    expect(JSON.parse(String(decision.init?.body))).toEqual({
+      action: "approve",
+      reason: "Bank details verified",
+      confirm: "APPROVE",
+    });
+  });
+
   it("exports the filters the list sends, without its paging", async () => {
     serve({ payouts: [payout()] });
     renderPage("?status=failed&q=asha&from=2026-12-01");
@@ -565,6 +594,30 @@ describe("Organisations tab", () => {
       /A payout you started from the back office is yours to approve/,
     );
     expect(dialog.textContent).not.toMatch(/you created or approved/);
+    const scoped = within(dialog);
+    expect(scoped.getByRole("note").textContent).toMatch(
+      /cannot be taken back/,
+    );
+    fireEvent.change(scoped.getByLabelText(/Reason/), {
+      target: { value: "Checked the bank proof" },
+    });
+    const confirm = scoped.getByRole("button", { name: "Approve" });
+    expect(confirm).toBeDisabled();
+    fireEvent.change(scoped.getByLabelText(/to confirm/), {
+      target: { value: "APPROVE" },
+    });
+    expect(confirm).toBeEnabled();
+    await act(async () => {
+      fireEvent.click(confirm);
+    });
+    const [approval] = requestsTo("/api/admin/org-payouts/");
+    expect(approval.url).toBe(
+      "/api/admin/org-payouts/cm9orgpayout0000000000aa/approve",
+    );
+    expect(JSON.parse(String(approval.init?.body))).toEqual({
+      reason: "Checked the bank proof",
+      confirm: "APPROVE",
+    });
   });
 
   it("offers the search box when no organisation is picked", async () => {

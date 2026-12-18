@@ -59,3 +59,36 @@ it("disables the refund button while the request is pending, so a second click s
   expect(mockFetchWithReauth).toHaveBeenCalledTimes(1);
   expect(mockFetchWithReauth.mock.calls[0][0]).toBe("/api/admin/refunds/issue");
 });
+
+it("asks for REFUND on ₹10,000 or more, says a refund cannot be undone, and sends the word", async () => {
+  mockFetchWithReauth.mockReset().mockReturnValue(new Promise(() => undefined));
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RefundDoorDialog
+        door="issue"
+        presetPaymentId="pay_1"
+        presetAmountRupees="15000"
+        onClose={jest.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  expect(screen.getByRole("note").textContent).toMatch(
+    /A refund cannot be undone/,
+  );
+  fireEvent.change(screen.getByLabelText("Reason"), {
+    target: { value: "learner asked for a refund" },
+  });
+  const confirm = screen.getByRole("button", { name: "Refund" });
+  expect(confirm).toBeDisabled();
+  fireEvent.change(screen.getByLabelText(/to confirm/), {
+    target: { value: "REFUND" },
+  });
+  fireEvent.click(confirm);
+  await waitFor(() => expect(mockFetchWithReauth).toHaveBeenCalledTimes(1));
+  const init = mockFetchWithReauth.mock.calls[0][1] as { body: string };
+  expect(JSON.parse(init.body)).toMatchObject({
+    paymentId: "pay_1",
+    amountPaise: 1_500_000,
+    confirm: "REFUND",
+  });
+});
