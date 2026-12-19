@@ -73,6 +73,7 @@ const section = (
     publishedRating?: number | null;
     ratedReviewerCount?: number;
     source?: PublicReviewsSource;
+    withheld?: number;
   } = {},
 ) =>
   render(
@@ -83,6 +84,7 @@ const section = (
         summary={{ breakdown }}
         viewerSignedIn={over.viewerSignedIn ?? false}
         reviewCount={reviews.length}
+        withheld={over.withheld}
         publishedRating={over.publishedRating ?? null}
         ratedReviewerCount={over.ratedReviewerCount ?? reviews.length}
       />
@@ -202,6 +204,20 @@ describe("the reviews section", () => {
     expect(
       await screen.findByRole("menuitem", { name: "Report" }),
     ).toBeInTheDocument();
+  });
+
+  it("on a plan page counts only the listed reviews and says how many anonymous ones are withheld", () => {
+    section([review(), review({ id: "r2" })], {
+      withheld: 1,
+      source: { classPlanId: "0190a000-0000-7000-8000-0000000000c1" },
+    });
+    expect(screen.getByText("Reviews (2)")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "1 anonymous review is counted in the rating and listed once 5 reviewers have rated this.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("No reviews yet")).toBeNull();
   });
 
   it("on a plan page with no review yet says how attendees review it", () => {

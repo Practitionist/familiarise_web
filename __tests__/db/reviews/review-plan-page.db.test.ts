@@ -1,7 +1,8 @@
 /**
  * A class or webinar page lists its plan's reviews on real rows, through the
  * profile's own reader filtered by plan: every run, newest first, no removed
- * review, the free or refunded tag, no name for an erased reviewer, nothing
+ * review, the free or refunded tag, an anonymous review withheld from the list
+ * until the plan has 5 counted reviewers and listed with no name after, nothing
  * attributed to a co-presenter. The expert's dashboard lists each own live
  * plan with its score; a co-presenter gets no line.
  */
@@ -13,6 +14,7 @@ import type { Tx } from "../../../lib/prisma";
 import { recomputeConsultantRating } from "../../../lib/reviews";
 import { readPublicReviewsPage } from "../../../lib/data/expert-reviews";
 import { readPlanReviews } from "../../../lib/data/plan-reviews";
+import { planListWhere } from "../../../lib/reviews-plan";
 import { readOwnScores } from "../../../lib/reviews-inbox";
 import { anonymiseOwnReviewsTx } from "../../../lib/compliance/erasure/kept-records";
 import { inRolledBackTransaction } from "../rollback-harness";
@@ -94,31 +96,60 @@ describe("a webinar page's reviews", () => {
       const { reviewId: oneToOneId } = await oneToOne(tx, hostId, 5, {
         amountPaise: PRICE,
       });
-      await recomputeConsultantRating(tx, hostId, NOW);
-
-      const page = await readPlanReviews(tx, {
-        kind: "webinar",
-        id: first.planId,
+      const plan = { kind: "webinar" as const, id: first.planId };
+      const planScore = async () => {
+        await recomputeConsultantRating(tx, hostId, NOW);
+        return tx.webinarPlan.findUniqueOrThrow({
+          where: { id: first.planId },
+          select: { publishedRating: true, ratedReviewerCount: true },
+        });
+      };
+      const atThree = await planScore();
+      const fourth = await paidGroupReview(
+        tx,
+        hostId,
+        first,
+        await learner(tx),
+        5,
+      );
+      const atFour = await planScore();
+      const page = await readPlanReviews(tx, plan, atFour.ratedReviewerCount);
+      const profile = await readPublicReviewsPage(tx, {
+        expertProfileId: hostId,
       });
+      await paidGroupReview(tx, hostId, second, await learner(tx), 5);
+      const atFive = await planScore();
+      const pageAtFive = await readPlanReviews(
+        tx,
+        plan,
+        atFive.ratedReviewerCount,
+      );
       return {
-        ids: { a, b, removed, elsewhere, oneToOneId },
+        ids: { a, b, removed, elsewhere, oneToOneId, fourth },
         refunded: refunded.reviewId,
         orgFunded: orgFunded.reviewId,
         erased: erased.reviewId,
         page,
-        plan: await tx.webinarPlan.findUniqueOrThrow({
-          where: { id: first.planId },
-          select: { publishedRating: true, ratedReviewerCount: true },
-        }),
+        pageAtFive,
+        profile,
+        scores: { atThree, atFour, atFive },
         presenterList: await readPublicReviewsPage(tx, {
           expertProfileId: presenterId,
         }),
       };
     });
     const byId = new Map(out.page.firstPage.reviews.map((r) => [r.id, r]));
+    // At 4 counted reviewers the erased (anonymous) review is withheld from the list; its star still counts.
     expect(new Set(byId.keys())).toEqual(
-      new Set([out.ids.a, out.ids.b, out.refunded, out.orgFunded, out.erased]),
+      new Set([
+        out.ids.a,
+        out.ids.b,
+        out.refunded,
+        out.orgFunded,
+        out.ids.fourth,
+      ]),
     );
+    expect(out.page.withheld).toBe(1);
     expect(out.page.firstPage.nextCursor).toBeNull();
     const times = out.page.firstPage.reviews.map((r) =>
       new Date(r.createdAt).getTime(),
@@ -130,22 +161,91 @@ describe("a webinar page's reviews", () => {
     expect(byId.get(out.ids.a)?.learnerProfile).toEqual({
       user: { name: "Reviewer" },
     });
-    expect(byId.get(out.erased)).toMatchObject({
-      learnerProfile: null,
-      reviewDescription: null,
-      rating: 4,
-    });
+    // The expert's profile lists every review, the anonymous one included, whatever the plan's count.
+    expect(out.profile.reviews.map((r) => r.id)).toContain(out.erased);
 
     // Voters: the two-run attendee (mean 4), the organisation-funded seat, the erased reviewer; not the refunded one.
-    expect(out.plan).toEqual({ publishedRating: null, ratedReviewerCount: 3 });
+    expect(out.scores.atThree).toEqual({
+      publishedRating: null,
+      ratedReviewerCount: 3,
+    });
+    expect(out.scores.atFour.ratedReviewerCount).toBe(4);
     expect(out.page.summary.breakdown).toEqual({
-      5: 1,
+      5: 2,
       4: 2,
       3: 1,
       2: 0,
       1: 1,
     });
+
+    // From 5 counted reviewers the anonymous review is listed, with no name and no words.
+    expect(out.scores.atFive.ratedReviewerCount).toBe(5);
+    expect(out.pageAtFive.withheld).toBe(0);
+    expect(
+      out.pageAtFive.firstPage.reviews.find((r) => r.id === out.erased),
+    ).toMatchObject({
+      learnerProfile: null,
+      reviewDescription: null,
+      rating: 4,
+    });
     expect(out.presenterList.reviews).toEqual([]);
+  });
+});
+
+describe("a plan page's paging while anonymous reviews are withheld", () => {
+  it("pages 20 then 1 with no gap, never returns the anonymous review, and counts it only as withheld", async () => {
+    const out = await inRolledBackTransaction(async (tx) => {
+      const hostId = await expert(tx);
+      const [run] = await planRuns(tx, hostId, "class", 1);
+      const named: string[] = [];
+      // Free seats: listed and tagged, never counted, so the plan stays below 5.
+      for (let i = 0; i < 21; i++)
+        named.push(
+          await groupReview(tx, hostId, run, (await learner(tx)).id, 4),
+        );
+      const anonymous = await groupReview(
+        tx,
+        hostId,
+        run,
+        (await learner(tx)).id,
+        1,
+      );
+      await tx.expertReview.update({
+        where: { id: anonymous },
+        data: { isAnonymous: true },
+      });
+      await recomputeConsultantRating(tx, hostId, NOW);
+      const plan = { kind: "class" as const, id: run.planId };
+      const { ratedReviewerCount } = await tx.classPlan.findUniqueOrThrow({
+        where: { id: run.planId },
+        select: { ratedReviewerCount: true },
+      });
+      const first = await readPlanReviews(tx, plan, ratedReviewerCount);
+      const second = await readPublicReviewsPage(
+        tx,
+        planListWhere(plan, ratedReviewerCount),
+        first.firstPage.nextCursor,
+      );
+      return { named, anonymous, ratedReviewerCount, first, second };
+    });
+    expect(out.ratedReviewerCount).toBe(0);
+    const ids = [
+      ...out.first.firstPage.reviews.map((r) => r.id),
+      ...out.second.reviews.map((r) => r.id),
+    ];
+    expect(out.first.firstPage.reviews).toHaveLength(20);
+    expect(out.second.reviews).toHaveLength(1);
+    expect(out.second.nextCursor).toBeNull();
+    expect(new Set(ids)).toEqual(new Set(out.named));
+    expect(ids).not.toContain(out.anonymous);
+    expect(out.first.withheld).toBe(1);
+    expect(out.first.summary.breakdown).toEqual({
+      5: 0,
+      4: 21,
+      3: 0,
+      2: 0,
+      1: 1,
+    });
   });
 });
 

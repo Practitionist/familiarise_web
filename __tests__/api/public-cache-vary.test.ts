@@ -11,9 +11,11 @@ jest.mock("@sentry/nextjs", () => ({
   __esModule: true,
   captureException: jest.fn(),
 }));
+const mockSession = jest.fn(async (): Promise<unknown> => null);
 jest.mock("../../lib/auth-server", () => ({
   __esModule: true,
-  getSession: jest.fn(),
+  getSession: () => mockSession(),
+  getOptionalSession: () => mockSession(),
 }));
 jest.mock("../../lib/novu", () => ({
   __esModule: true,
@@ -30,10 +32,17 @@ jest.mock("../../lib/data/public-cache", () => ({
   purgeReviewSurfaces: jest.fn(),
 }));
 const mockFindMany = jest.fn(async (_args: unknown) => []);
+const mockPlan = jest.fn(async (_args: unknown): Promise<unknown> => null);
+const mockMembership = jest.fn(
+  async (_args: unknown): Promise<unknown> => null,
+);
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     expertReview: { findMany: (args: unknown) => mockFindMany(args) },
+    webinarPlan: { findFirst: (args: unknown) => mockPlan(args) },
+    classPlan: { findFirst: (args: unknown) => mockPlan(args) },
+    orgMembership: { findFirst: (args: unknown) => mockMembership(args) },
   },
 }));
 
@@ -96,31 +105,115 @@ describe("GET /api/user/reviews with a malformed expert id", () => {
 
 describe("GET /api/user/reviews for a class or webinar page", () => {
   const PLAN = "0190a000-0000-7000-8000-0000000000b1";
+  const ORG = "0190a000-0000-7000-8000-0000000000e1";
+  const MEMBER = { user: { id: "0190a000-0000-7000-8000-0000000000f1" } };
+  /** The gate row the route reads, in the shape of the plan page's own gate input. */
+  const planRow = (over: Record<string, unknown> = {}) => ({
+    visibility: "PUBLIC",
+    organizationId: null,
+    archivedAt: null,
+    expertProfileId: "0190a000-0000-7000-8000-0000000000a1",
+    expertProfile: { verificationStatus: "VERIFIED", deletedAt: null },
+    ratedReviewerCount: 5,
+    ...over,
+  });
+  const orgOnly = () =>
+    planRow({ visibility: "ORG_ONLY", organizationId: ORG });
+  const get = (query: string) =>
+    GET(new NextRequest(`http://localhost/api/user/reviews?${query}`));
+
+  beforeEach(() => {
+    mockFindMany.mockClear();
+    mockPlan.mockReset();
+    mockMembership.mockReset();
+    mockSession.mockReset();
+    mockPlan.mockResolvedValue(null);
+    mockMembership.mockResolvedValue(null);
+    mockSession.mockResolvedValue(null);
+  });
 
   it.each([
     ["webinarPlanId", { webinar: { webinarPlanId: { in: [PLAN] } } }],
     ["classPlanId", { class: { classPlanId: { in: [PLAN] } } }],
-  ])("filters by %s across the plan's runs", async (key, run) => {
-    mockFindMany.mockClear();
-    const res = await GET(
-      new NextRequest(`http://localhost/api/user/reviews?${key}=${PLAN}`),
-    );
-    expect(res.status).toBe(200);
-    expect(mockFindMany).toHaveBeenCalledWith(
+  ])(
+    "a public plan by %s: every run's reviews, CDN-cached for everyone",
+    async (key, run) => {
+      mockPlan.mockResolvedValue(planRow());
+      const res = await get(`${key}=${PLAN}`);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("cache-control")).toBe(
+        "public, s-maxage=120, stale-while-revalidate=300",
+      );
+      expect(mockSession).not.toHaveBeenCalled();
+      expect(mockFindMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            AND: expect.arrayContaining([{ appointment: { OR: [run] } }]),
+          },
+        }),
+      );
+    },
+  );
+
+  it("below 5 counted reviewers leaves anonymous reviews out of the list; from 5 on lists them", async () => {
+    mockPlan.mockResolvedValue(planRow({ ratedReviewerCount: 4 }));
+    await get(`webinarPlanId=${PLAN}`);
+    expect(mockFindMany).toHaveBeenLastCalledWith(
       expect.objectContaining({
         where: {
-          AND: expect.arrayContaining([{ appointment: { OR: [run] } }]),
+          AND: expect.arrayContaining([
+            expect.objectContaining({ isAnonymous: false }),
+          ]),
         },
       }),
     );
+    mockPlan.mockResolvedValue(planRow({ ratedReviewerCount: 5 }));
+    await get(`webinarPlanId=${PLAN}`);
+    expect(JSON.stringify(mockFindMany.mock.calls.at(-1))).not.toContain(
+      "isAnonymous",
+    );
   });
 
-  it("answers 400 to a malformed plan id without reading", async () => {
-    mockFindMany.mockClear();
-    const res = await GET(
-      new NextRequest("http://localhost/api/user/reviews?classPlanId=abc"),
-    );
-    expect(res.status).toBe(400);
+  it("an organisation-only plan's member reads its reviews, never from a shared cache", async () => {
+    mockPlan.mockResolvedValue(orgOnly());
+    mockSession.mockResolvedValue(MEMBER);
+    mockMembership.mockResolvedValue({ id: "m1" });
+    const res = await get(`classPlanId=${PLAN}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect(res.headers.get("netlify-vary")).toBeNull();
+    expect(mockFindMany).toHaveBeenCalled();
+  });
+
+  it.each([
+    ["signed out", null, null],
+    ["signed in, not a member", MEMBER, null],
+  ])(
+    "an organisation-only plan answers a viewer %s exactly as an unknown plan id does",
+    async (_who, session, membership) => {
+      mockPlan.mockResolvedValue(orgOnly());
+      mockSession.mockResolvedValue(session);
+      mockMembership.mockResolvedValue(membership);
+      const hidden = await get(`classPlanId=${PLAN}`);
+      mockPlan.mockResolvedValue(null);
+      const unknown = await get(`classPlanId=${PLAN}`);
+      for (const res of [hidden, unknown]) {
+        expect(res.status).toBe(200);
+        expect(res.headers.get("cache-control")).toBe("private, no-store");
+      }
+      expect(await hidden.json()).toEqual(await unknown.json());
+      expect(mockFindMany).not.toHaveBeenCalled();
+    },
+  );
+
+  it("answers 400 to a malformed plan id, or to two plan ids, without reading", async () => {
+    for (const query of [
+      "classPlanId=abc",
+      `classPlanId=${PLAN}&webinarPlanId=${PLAN}`,
+    ]) {
+      expect((await get(query)).status).toBe(400);
+    }
+    expect(mockPlan).not.toHaveBeenCalled();
     expect(mockFindMany).not.toHaveBeenCalled();
   });
 });
