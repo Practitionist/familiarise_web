@@ -29,9 +29,10 @@ jest.mock("../../lib/data/public-cache", () => ({
   __esModule: true,
   purgeReviewSurfaces: jest.fn(),
 }));
+const mockFindMany = jest.fn(async (_args: unknown) => []);
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { expertReview: { findMany: jest.fn(async () => []) } },
+  default: { expertReview: { findMany: (args: unknown) => mockFindMany(args) } },
 }));
 
 import { NextRequest } from "next/server";
@@ -68,7 +69,7 @@ describe("GET /api/user/reviews", () => {
       "public, s-maxage=120, stale-while-revalidate=300",
     );
     expect(res.headers.get("netlify-vary")).toBe(
-      "query=rating|consultantId|search|cursor",
+      "query=rating|consultantId|webinarPlanId|classPlanId|search|cursor",
     );
   });
 
@@ -88,5 +89,36 @@ describe("GET /api/user/reviews with a malformed expert id", () => {
       new NextRequest("http://localhost/api/user/reviews?consultantId=abc"),
     );
     expect(res.status).toBe(400);
+  });
+});
+
+describe("GET /api/user/reviews for a class or webinar page", () => {
+  const PLAN = "0190a000-0000-7000-8000-0000000000b1";
+
+  it.each([
+    ["webinarPlanId", { webinar: { webinarPlanId: { in: [PLAN] } } }],
+    ["classPlanId", { class: { classPlanId: { in: [PLAN] } } }],
+  ])("filters by %s across the plan's runs", async (key, run) => {
+    mockFindMany.mockClear();
+    const res = await GET(
+      new NextRequest(`http://localhost/api/user/reviews?${key}=${PLAN}`),
+    );
+    expect(res.status).toBe(200);
+    expect(mockFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          AND: expect.arrayContaining([{ appointment: { OR: [run] } }]),
+        },
+      }),
+    );
+  });
+
+  it("answers 400 to a malformed plan id without reading", async () => {
+    mockFindMany.mockClear();
+    const res = await GET(
+      new NextRequest("http://localhost/api/user/reviews?classPlanId=abc"),
+    );
+    expect(res.status).toBe(400);
+    expect(mockFindMany).not.toHaveBeenCalled();
   });
 });

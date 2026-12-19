@@ -11,7 +11,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import Review from "@/app/explore/experts/[consultantId]/components/Review";
 import { ReviewsSection } from "@/app/explore/experts/[consultantId]/components/ReviewsSection";
 import type { TPublicConsultantReview } from "@/types/review";
-import { publicReviewsQuerySchema } from "@/schemas/public-reviews";
+import {
+  publicReviewsQuerySchema,
+  type PublicReviewsSource,
+} from "@/schemas/public-reviews";
 import { CreateReportSchema } from "@/schemas/moderation";
 import { reviewReportBody } from "@/components/reviews/ReportReviewDialog";
 import { publicScoreCaption } from "@/lib/reviews-display";
@@ -61,6 +64,7 @@ it("shows the expert's reply as a callout under the review", () => {
 });
 
 const breakdown = { 5: 2, 4: 0, 3: 0, 2: 0, 1: 0 };
+const EXPERT_ID = "0190a000-0000-7000-8000-000000000001";
 const section = (
   reviews: TPublicConsultantReview[],
   over: {
@@ -68,12 +72,13 @@ const section = (
     viewerSignedIn?: boolean;
     publishedRating?: number | null;
     ratedReviewerCount?: number;
+    source?: PublicReviewsSource;
   } = {},
 ) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
       <ReviewsSection
-        consultantId="0190a000-0000-7000-8000-000000000001"
+        source={over.source ?? { consultantId: EXPERT_ID }}
         firstPage={{ reviews, nextCursor: over.nextCursor ?? null }}
         summary={{ breakdown }}
         viewerSignedIn={over.viewerSignedIn ?? false}
@@ -130,7 +135,11 @@ describe("the reviews section", () => {
     ).toBeInTheDocument();
   });
 
-  it("asks for the page after the cursor with a query the route accepts, and appends it", async () => {
+  it.each<[string, PublicReviewsSource]>([
+    ["an expert's profile", { consultantId: EXPERT_ID }],
+    ["a webinar page", { webinarPlanId: "0190a000-0000-7000-8000-0000000000b1" }],
+    ["a class page", { classPlanId: "0190a000-0000-7000-8000-0000000000c1" }],
+  ])("on %s asks for the page after the cursor with a query the route accepts, and appends it", async (_where, source) => {
     const cursor = "1765357200000~0190a000-0000-7000-8000-0000000000aa";
     const fetchMock = jest.fn(async (_url: string) => ({
       ok: true,
@@ -140,7 +149,7 @@ describe("the reviews section", () => {
       }),
     }));
     global.fetch = fetchMock as unknown as typeof fetch;
-    section([review()], { nextCursor: cursor });
+    section([review()], { nextCursor: cursor, source });
     fireEvent.click(screen.getByRole("button", { name: "Show more reviews" }));
     await waitFor(() => expect(screen.getByText("Page two.")).toBeVisible());
     const url = new URL(
@@ -150,11 +159,13 @@ describe("the reviews section", () => {
     expect(url.pathname).toBe("/api/user/reviews");
     const parsed = publicReviewsQuerySchema.safeParse({
       consultantId: url.searchParams.get("consultantId"),
+      webinarPlanId: url.searchParams.get("webinarPlanId"),
+      classPlanId: url.searchParams.get("classPlanId"),
       search: url.searchParams.get("search"),
       cursor: url.searchParams.get("cursor"),
     });
     expect(parsed.success && parsed.data).toMatchObject({
-      consultantId: "0190a000-0000-7000-8000-000000000001",
+      ...source,
       cursor,
     });
     expect(
@@ -170,6 +181,29 @@ describe("the reviews section", () => {
     expect(
       await screen.findByRole("menuitem", { name: "Sign in to report" }),
     ).toHaveAttribute("href", expect.stringContaining("/auth/signin"));
+  });
+
+  it("offers a signed-in viewer Report on a plan page's card", async () => {
+    section([review()], {
+      viewerSignedIn: true,
+      source: { webinarPlanId: "0190a000-0000-7000-8000-0000000000b1" },
+    });
+    const trigger = screen.getByRole("button", { name: "Review options" });
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    expect(
+      await screen.findByRole("menuitem", { name: "Report" }),
+    ).toBeInTheDocument();
+  });
+
+  it("on a plan page with no review yet says how attendees review it", () => {
+    section([], {
+      source: { classPlanId: "0190a000-0000-7000-8000-0000000000c1" },
+    });
+    expect(screen.getByText("No reviews yet")).toBeInTheDocument();
+    expect(
+      screen.getByText("Attendees can review it from their booking."),
+    ).toBeInTheDocument();
   });
 });
 
