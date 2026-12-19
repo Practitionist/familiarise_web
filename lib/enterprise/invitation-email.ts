@@ -1,0 +1,93 @@
+import type { OutboxStatus } from "@prisma/client";
+import type { Tx } from "@/lib/prisma";
+import type { InvitationEmailDelivery } from "@/schemas/organizations";
+
+/** Invitation emails one organisation may send in any rolling 24 hours, so one import cannot spend the account's daily quota. */
+export const ORG_INVITATION_DAILY_EMAILS = 30;
+
+const WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/** `lastError` of an invitation email not sent because its organisation reached the daily limit. */
+export const ORG_DAILY_LIMIT_REFUSAL =
+  "capped:org_daily_invitations: not sent, the organisation's daily invitation email limit is reached";
+
+export const invitationEntityRef = (invitationId: string) =>
+  `orgInvite:${invitationId}`;
+
+/** The newest outbox row of an invitation, as a manager may see it: never its error text. */
+export function emailDeliveryOf(
+  row: { status: OutboxStatus; lastError: string | null } | undefined,
+): InvitationEmailDelivery {
+  if (!row) return "not_sent";
+  if (row.status === "SENT") return "sent";
+  if (row.lastError?.startsWith("capped:")) return "daily_limit";
+  const unsettled = row.status === "PENDING" || row.status === "RETRY";
+  return unsettled && row.lastError === null ? "sending" : "not_sent";
+}
+
+/** Each invitation's delivery from its newest email row, in one read. */
+export async function readInvitationEmailDelivery(
+  db: Pick<Tx, "emailOutbox">,
+  invitationIds: readonly string[],
+): Promise<Map<string, InvitationEmailDelivery>> {
+  const delivery = new Map<string, InvitationEmailDelivery>();
+  if (invitationIds.length === 0) return delivery;
+  const rows = await db.emailOutbox.findMany({
+    where: {
+      entityRef: { in: invitationIds.map(invitationEntityRef) },
+      emailType: "ORG_INVITATION",
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { entityRef: true, status: true, lastError: true },
+  });
+  const newest = new Map<string, (typeof rows)[number]>();
+  for (const row of rows) {
+    if (row.entityRef && !newest.has(row.entityRef)) {
+      newest.set(row.entityRef, row);
+    }
+  }
+  for (const id of invitationIds) {
+    delivery.set(id, emailDeliveryOf(newest.get(invitationEntityRef(id))));
+  }
+  return delivery;
+}
+
+export interface InvitationEmailUse {
+  used: number;
+  /** When the oldest counted email leaves the window; null when none counts. */
+  freesAt: Date | null;
+}
+
+/**
+ * The organisation's invitation emails in the rolling day that were sent, may
+ * have been sent, or are on their way. One read; inside a Serializable
+ * transaction a concurrent issue that would pass the limit too is aborted.
+ */
+export async function orgInvitationEmailUse(
+  db: Pick<Tx, "$queryRaw">,
+  orgId: string,
+  now: Date,
+): Promise<InvitationEmailUse> {
+  const since = new Date(now.getTime() - WINDOW_MS);
+  // An invitation emailed in the window expires after the window began, which bounds the join.
+  const [row] = await db.$queryRaw<
+    { used: number; oldest: Date | null }[]
+  >`SELECT count(*)::int AS used, min(e."createdAt") AS oldest
+    FROM "Invitation" i
+    JOIN "EmailOutbox" e ON e."entityRef" = 'orgInvite:' || i.id::text
+    WHERE i."organizationId" = ${orgId}::uuid
+      AND i."expiresAt" >= ${since}
+      AND e."emailType" = 'ORG_INVITATION'
+      AND e."createdAt" >= ${since}
+      AND (
+        e.status = 'SENT'
+        OR (e.status IN ('PENDING', 'RETRY') AND e."lastError" IS NULL)
+        OR e."lastError" LIKE 'review:delivery_unconfirmed%'
+      )`;
+  const used = row?.used ?? 0;
+  const oldest = row?.oldest ?? null;
+  return {
+    used,
+    freesAt: oldest ? new Date(new Date(oldest).getTime() + WINDOW_MS) : null,
+  };
+}

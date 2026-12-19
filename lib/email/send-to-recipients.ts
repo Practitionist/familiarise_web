@@ -316,6 +316,25 @@ export interface StagedAttempt extends StagedRecipientEmail {
   emailType: string;
 }
 
+/** One staged message's attempt; its failure goes into `failures` for the caller's one report. */
+export async function attemptOne(
+  { staged, message, emailType }: StagedAttempt,
+  budgetMs: number,
+  failures: SendFailure[],
+): Promise<{ sent: boolean; stoppedBy: string | null }> {
+  const result = await attempt(staged, message, emailType, { budgetMs });
+  if (result.success) return { sent: true, stoppedBy: null };
+  let stoppedBy =
+    result.error instanceof EmailSendingStoppedError
+      ? result.error.message
+      : null;
+  if (result.failure) {
+    failures.push(result.failure);
+    if (isStopClass(result.failure.kind)) stoppedBy = result.failure.message;
+  }
+  return { sent: false, stoppedBy };
+}
+
 /**
  * Attempts each staged message in order and reports once for the call, or
  * into `report` when the caller reports once per run. Once sending is stopped
@@ -331,20 +350,15 @@ export async function attemptEach(
   const failures: SendFailure[] = [];
   let stoppedBy: string | null = null;
   let notAttempted = 0;
-  for (const { staged, message, emailType } of list) {
+  for (const entry of list) {
     if (stoppedBy) {
       notAttempted += 1;
-      if (!staged) await recordFailedEmail(message, emailType, stoppedBy);
+      if (!entry.staged) {
+        await recordFailedEmail(entry.message, entry.emailType, stoppedBy);
+      }
       continue;
     }
-    const result = await attempt(staged, message, emailType, { budgetMs });
-    if (result.success) continue;
-    if (result.error instanceof EmailSendingStoppedError) {
-      stoppedBy = result.error.message;
-    }
-    if (!result.failure) continue;
-    failures.push(result.failure);
-    if (isStopClass(result.failure.kind)) stoppedBy = result.failure.message;
+    ({ stoppedBy } = await attemptOne(entry, budgetMs, failures));
   }
   const own = report ?? createRunReport();
   own.addFailures(reportAs, failures, notAttempted);
