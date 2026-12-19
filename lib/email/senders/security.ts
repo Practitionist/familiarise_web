@@ -1,6 +1,6 @@
 /**
  * Account security notices: second-factor and passkey changes, backup-code
- * use and two-factor lockouts. Required notices, sent from security@.
+ * use, two-factor lockouts and recovery. Required notices, sent from security@.
  */
 
 import * as React from "react";
@@ -24,36 +24,62 @@ export interface SecurityEventEmailArgs {
   occurredAt: Date;
 }
 
-function buildSecurityEventSpec({
-  userId,
-  event,
-  occurredAt,
-}: SecurityEventEmailArgs): { userIds: string[]; spec: RecipientEmailSpec } {
+/** One notice about `subjectUserId`'s account, rendered for each recipient. */
+function securityEventSpec(
+  subjectUserId: string,
+  event: SecurityEvent,
+  occurredAt: Date,
+): RecipientEmailSpec {
   return {
-    userIds: [userId],
-    spec: {
-      emailType: "SECURITY_EVENT",
-      category: null,
-      from: SENDERS.security,
-      entityRef: `user:${userId}`,
-      subject: () => securityEventSubject(event),
-      render: (r) =>
-        React.createElement(SecurityEventEmail, {
-          recipientName: greet(r),
-          event,
-          occurredAtText: whenText(occurredAt, r.zone),
-          lockedUntilText:
-            event.kind === "two-factor-locked"
-              ? whenText(event.lockedUntil, r.zone)
-              : undefined,
-          supportEmail: supportEmail(),
-        }),
-    },
+    emailType: "SECURITY_EVENT",
+    category: null,
+    from: SENDERS.security,
+    entityRef: `user:${subjectUserId}`,
+    subject: () => securityEventSubject(event),
+    render: (r) =>
+      React.createElement(SecurityEventEmail, {
+        recipientName: greet(r),
+        event,
+        occurredAtText: whenText(occurredAt, r.zone),
+        untilText: untilText(event, r.zone),
+        supportEmail: supportEmail(),
+      }),
   };
+}
+
+function untilText(event: SecurityEvent, zone: string): string | undefined {
+  if (event.kind === "two-factor-locked") {
+    return whenText(event.lockedUntil, zone);
+  }
+  if (event.kind === "two-factor-recovery-unavailable") {
+    return whenText(event.availableAt, zone);
+  }
+  return undefined;
 }
 
 export const sendSecurityNoticeEmail =
   defineFixedBudgetEmailSender<SecurityEventEmailArgs>(
     EMAIL_BUDGET_MS.AUTH,
-    buildSecurityEventSpec,
+    ({ userId, event, occurredAt }) => ({
+      userIds: [userId],
+      spec: securityEventSpec(userId, event, occurredAt),
+    }),
+  );
+
+export interface AdminsSecurityNoticeArgs {
+  /** The account the notice is about. */
+  subjectUserId: string;
+  adminIds: string[];
+  event: SecurityEvent;
+  occurredAt: Date;
+}
+
+/** One notice to several administrators about another account, reported once. */
+export const sendAdminsSecurityNoticeEmail =
+  defineFixedBudgetEmailSender<AdminsSecurityNoticeArgs>(
+    EMAIL_BUDGET_MS.AUTH,
+    ({ subjectUserId, adminIds, event, occurredAt }) => ({
+      userIds: adminIds,
+      spec: securityEventSpec(subjectUserId, event, occurredAt),
+    }),
   );

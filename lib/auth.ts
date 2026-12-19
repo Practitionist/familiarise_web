@@ -36,6 +36,7 @@ import {
 import { reportAuthLogToSentry } from "@/lib/auth/auth-logger";
 import { corePolicy } from "@/lib/auth/core-policy";
 import { sendingStopPolicy } from "@/lib/auth/sending-stop-policy";
+import { twoFactorRecovery } from "@/lib/auth/two-factor-recovery";
 import {
   SESSION_PROFILES_AND_MEMBERSHIPS_SELECT,
   sessionProfilesAndMemberships,
@@ -663,6 +664,10 @@ export const auth = betterAuth({
         customBackupCodesGenerate: generateBackupCodes,
       },
     }),
+
+    // An ADMIN at a live challenge with no authenticator or backup code left
+    // asks for a one-time emailed link that removes the second factor.
+    twoFactorRecovery,
 
     // After twoFactor(), which clears `newSession` while a challenge is pending.
     supersededSessionRevocation,

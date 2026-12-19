@@ -227,8 +227,9 @@ describe("asking for a recovery link at the sign-in prompt", () => {
       expect(mockAccountNotice).not.toHaveBeenCalled();
       expect(mockOpsChat).not.toHaveBeenCalled();
       expect(await opsRows(other.id)).toEqual([]);
+      // Only the sign-in's own challenge row.
       expect(await prisma.verification.count({ where: { value: other.id } })).toBe(
-        rowsBefore + 2,
+        rowsBefore + 1,
       );
     },
   );
@@ -311,7 +312,7 @@ describe("using the link", () => {
     const admin = await account("reset", "ADMIN");
     const peer = await account("reset-peer", "ADMIN");
     const banned = await account("reset-banned", "ADMIN");
-    await account("reset-staff", "STAFF");
+    const staff = await account("reset-staff", "STAFF");
     await prisma.user.update({ where: { id: banned.id }, data: { banned: true } });
     await prisma.passkey.create({
       data: {
@@ -364,12 +365,17 @@ describe("using the link", () => {
       { kind: "two-factor-reset-by-email-link", ip: IP },
     );
     expect(mockOpsChat).toHaveBeenCalledWith(expect.stringContaining(admin.email));
-    expect(mockAdminsNotice).toHaveBeenCalledWith(
-      expect.objectContaining({
-        adminIds: [peer.id],
-        event: { kind: "admin-two-factor-reset-by-email-link", adminEmail: admin.email, ip: IP },
-      }),
-    );
+    expect(mockAdminsNotice).toHaveBeenCalledTimes(1);
+    const [{ adminIds, event }] = mockAdminsNotice.mock.calls[0];
+    expect(event).toEqual({
+      kind: "admin-two-factor-reset-by-email-link",
+      adminEmail: admin.email,
+      ip: IP,
+    });
+    expect(adminIds).toContain(peer.id);
+    for (const id of [admin.id, banned.id, staff.id]) {
+      expect(adminIds).not.toContain(id);
+    }
 
     // The next password sign-in is an unenrolled session, which the operator gates fence to setup.
     const signIn = await send("POST", "/sign-in/email", {
