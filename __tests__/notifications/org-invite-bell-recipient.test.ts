@@ -16,8 +16,8 @@ jest.mock("@/lib/novu/service", () => ({
 }));
 
 import { notifyOrgInviteSent } from "@/lib/novu/org-workflows";
+import type { TriggerOptions } from "@/lib/novu";
 
-const tx = {};
 const invite = {
   inviterName: "Priya",
   orgName: "Acme",
@@ -25,7 +25,8 @@ const invite = {
   inviteUrl: "https://app.test/organizations/invite/tok",
   expiresAt: "2027-01-05T00:00:00.000Z",
 };
-const opts = { tx } as unknown as Parameters<typeof notifyOrgInviteSent>[2];
+// A real option the notifier must pass through to the trigger unchanged.
+const opts: TriggerOptions = { deferAttempt: true };
 
 beforeEach(() => {
   mockTrigger.mockReset();
