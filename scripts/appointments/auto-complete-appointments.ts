@@ -61,7 +61,10 @@ import {
   transitionTrial,
   transitionWebinarEvent,
 } from "@/lib/booking/transitions";
-import { settleSubscriptionCycle } from "@/lib/booking/subscription-cycle";
+import {
+  lockPlanTranches,
+  settleSubscriptionCycle,
+} from "@/lib/booking/subscription-cycle";
 import {
   soldTermsOf,
   subscriptionEntitlement,
@@ -929,11 +932,13 @@ async function completeSubscriptions(
       };
       const moved = await completeThroughHelper(appointmentId, () =>
         prisma.$transaction(async (tx) => {
-          if (appointmentId)
+          if (appointmentId) {
+            await lockPlanTranches(tx, appointmentId);
             cycle = await settleSubscriptionCycle(tx, {
               appointmentId,
               now: new Date(),
             });
+          }
           await transitionSubscriptionRequest(tx, {
             where: { id: subscription.id, ...NO_PARKED_SESSION },
             to: AppointmentStatus.COMPLETED,

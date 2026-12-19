@@ -156,16 +156,13 @@ design. Order inside a
 transaction: host-time try-locks, then waiting advisory locks (the per-event
 allocation lock, the per-plan tranche lock, the request and trial doors'
 per-expert `lockRequestCapInTx`), then row locks, then
-compare-and-set writes. A plan session's verdict takes the per-plan tranche
-lock (`lockPlanTranches`) as its first statement, before the session and room
-rows, and settles the cycle after its compare-and-set in the same transaction.
-Two writers take that lock after their session compare-and-set instead: the
-ops outcome door and the incident void. Neither forms a cycle with the
-verdict. The ops door holds the appointment lock the verdict also needs, so
-the two never overlap on one plan. An incident on the session being decided
-takes no tranche lock (that session was not delivered), so the verdict only
-waits for the row and then matches nothing. An incident on another delivered
-session holds a row the verdict never asks for. Writer table, atom rules and
+compare-and-set writes. Every transaction that dates a plan's tranches takes
+the per-plan tranche lock (`lockPlanTranches`) once, before any row lock or
+write: the outcome sweep's verdict on a plan session, the ops outcome door on a
+plan session, the incident void of a plan session and auto-complete's plan
+completion. The tranche writers (`settleSubscriptionCycle`,
+`stampRuledTranches`, `redateTranchesAfterVoid`) take none themselves; their
+caller holds it. Writer table, atom rules and
 limits: `docs/booking/12-concurrency-and-locking.md`, "Postgres arbitrates host
 time".
 

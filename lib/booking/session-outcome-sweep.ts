@@ -91,6 +91,7 @@ import {
 import { reportStandingFinding } from "@/lib/observability/standing-finding";
 import { reportSentryMessage } from "@/lib/observability/report";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
+import { isNovuConfigured } from "@/lib/novu/client";
 import {
   onClassSessionVoided,
   onClassVoidConfirmed,
@@ -361,6 +362,7 @@ async function writeSlotOutcomeTransaction(
     seat: PreparedSpecEmails | null;
     missedRecording: PreparedSpecEmails | null;
   },
+  failures?: RunFailureReporter,
 ): Promise<boolean> {
   const { requireUnsettled } = fence;
   const plan = slot.appointment.mentorshipId !== null;
@@ -486,7 +488,22 @@ async function writeSlotOutcomeTransaction(
     },
     "class-sessions.voided",
   );
+  if (txResult.cycle?.bells.length) reportUnsentCycleBell(slot.id, failures);
   return txResult.applied;
+}
+
+/** A cycle bell waits in the outbox while Novu is unconfigured; production reports that to the run once. */
+function reportUnsentCycleBell(
+  occurrenceId: string,
+  failures: RunFailureReporter | undefined,
+): void {
+  if (process.env.NODE_ENV !== "production" || isNovuConfigured()) return;
+  failures?.add(
+    "session-outcome-sweep.novu-unconfigured",
+    new Error("Novu is not configured; the plan's cycle bell stays staged"),
+    { occurrenceId },
+    { level: "warning" },
+  );
 }
 
 /** The bells and emails a class void staged in its transaction, sent once it committed. */
@@ -594,6 +611,7 @@ export async function decideSlotOutcome(
       },
       proposal,
       { seat: seatEmail, missedRecording },
+      ctx.failures,
     );
   // A void is a miss the booking's doors price or wait on, and a plan's verdict settles the tranches its
   // doors stamp, so either takes turns with them.

@@ -2,8 +2,9 @@
  * A plan's tranche dates and cycle notice, written in the transaction of the door that changed its sessions: the
  * outcome sweep's verdict and the plan completion settle the cycle; a ruling, a void and a cancel date or re-date the tranches.
  */
-import { notifySubscriptionRenewed } from "@/lib/novu/service";
-import type { StagedTrigger, TriggerOptions } from "@/lib/novu";
+import type { StagedTrigger } from "@/lib/novu";
+import { stageBell, type StageBellTx } from "@/lib/novu/stage-bell";
+import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
 import { notificationHref } from "@/lib/novu/resolve-href";
 import { stageSubscriptionLifecycleEmailOrAbort } from "@/lib/email/senders/booking";
 import type { StagingTx } from "@/lib/email/senders/shared";
@@ -28,15 +29,14 @@ import {
   type SoldTermsShape,
 } from "./entitlement";
 
-type SettleTx = Pick<Tx, "$executeRaw" | "appointment" | "expertEarnings"> &
-  NonNullable<TriggerOptions["tx"]> &
+type SettleTx = Pick<Tx, "appointment" | "expertEarnings"> &
+  StageBellTx &
   StagingTx;
 
 /**
- * One transaction-scoped advisory lock per plan, taken before the sessions are
- * read: the writers of a plan's tranche dates run one at a time, and each
- * reads what the previous one committed. `$executeRaw` because the lock
- * function returns void, which the driver adapter cannot deserialise as a row.
+ * One transaction-scoped advisory lock per plan: every transaction that dates a plan's tranches takes it
+ * once, before any row lock or write, so those writers run one at a time and each reads what the previous
+ * one committed. `$executeRaw` because the lock function returns void, which the driver adapter cannot read.
  */
 export async function lockPlanTranches(
   tx: Pick<Tx, "$executeRaw">,
@@ -182,16 +182,12 @@ async function stampMaturedTranches(
 
 /**
  * A plan session a person just ruled delivered dates the tranches it matures
- * in the ruling's transaction, as a verified completion would have.
+ * in the ruling's transaction, as a verified completion would have. The caller holds {@link lockPlanTranches}.
  */
 export async function stampRuledTranches(
-  tx: Pick<
-    Tx,
-    "$executeRaw" | "appointment" | "expertEarnings" | "organizationEarnings"
-  >,
+  tx: Pick<Tx, "appointment" | "expertEarnings" | "organizationEarnings">,
   args: { appointmentId: string; now: Date },
 ): Promise<void> {
-  await lockPlanTranches(tx, args.appointmentId);
   const wrapper = await tx.appointment.findUnique({
     where: { id: args.appointmentId },
     select: PLAN_DELIVERY_SELECT,
@@ -249,16 +245,12 @@ function standingTrancheDates(
  * to unstamped for the next completion to stamp, and every unreleased one at
  * or below it is dated again from the verified session that matures it. The
  * organisation rows follow the last tranche. A READY, BATCHED or PAID row is
- * left alone.
+ * left alone. The caller holds {@link lockPlanTranches}.
  */
 export async function redateTranchesAfterVoid(
-  tx: Pick<
-    Tx,
-    "$executeRaw" | "appointment" | "expertEarnings" | "organizationEarnings"
-  >,
+  tx: Pick<Tx, "appointment" | "expertEarnings" | "organizationEarnings">,
   args: { appointmentId: string; now: Date },
 ): Promise<void> {
-  await lockPlanTranches(tx, args.appointmentId);
   const wrapper = await tx.appointment.findUnique({
     where: { id: args.appointmentId },
     select: PLAN_DELIVERY_SELECT,
@@ -352,8 +344,9 @@ export async function stampTranchesOnCancel(
 }
 
 /**
- * Dates the tranches the plan's verified sessions have matured and, when nothing is left scheduled with sessions
- * still owed, stages the subscriber's bell and required email, all on `tx`; a failed render throws and rolls `tx` back.
+ * Dates the tranches the plan's verified sessions have matured and, when nothing is left scheduled while a next
+ * batch can still be booked, stages the subscriber's bell and required email, all on `tx`; a failed render throws
+ * and rolls `tx` back. The caller holds {@link lockPlanTranches}.
  */
 export async function settleSubscriptionCycle(
   tx: SettleTx & {
@@ -362,7 +355,6 @@ export async function settleSubscriptionCycle(
   args: { appointmentId: string; now: Date },
 ): Promise<{ bells: StagedTrigger[]; emails: StagedRecipientEmail[] }> {
   const none = { bells: [], emails: [] };
-  await lockPlanTranches(tx, args.appointmentId);
   const wrapper = await tx.appointment.findUnique({
     where: { id: args.appointmentId },
     relationLoadStrategy: "join",
@@ -426,8 +418,10 @@ export async function settleSubscriptionCycle(
     args.now,
   );
 
-  // Nothing live and something owed: the cycle just closed.
-  if (entitlement.scheduled !== 0 || entitlement.remaining === 0) return none;
+  // Nothing live and a next batch the consultant can still place: the cycle just closed.
+  if (entitlement.scheduled !== 0 || entitlement.cycle.nextBatch === 0) {
+    return none;
+  }
 
   const consulteeUserId = sub.requestedBy?.userId;
   if (!consulteeUserId) return none;
@@ -453,9 +447,11 @@ export async function settleSubscriptionCycle(
   const dashboardUrl = notificationHref(wrapper.organizationId, "appointments");
   const consultantName =
     sub.mentorshipPlan.expertProfile?.user?.name ?? "Your consultant";
-  const result = await notifySubscriptionRenewed(
-    consulteeUserId,
-    {
+  // Staged on `tx` only, so an unconfigured Novu raises nothing here; the caller attempts it after commit.
+  const bell = await stageBell(tx, {
+    workflowId: NOVU_WORKFLOWS.SUBSCRIPTION_RENEWED,
+    recipients: [consulteeUserId],
+    payload: {
       subscriptionId: sub.id,
       planTitle: sub.mentorshipPlan.title,
       consultantName,
@@ -463,9 +459,8 @@ export async function settleSubscriptionCycle(
       nextBatch: entitlement.cycle.nextBatch,
       dashboardUrl,
     },
-    `sub:${sub.id}:cycle:${cycleOrdinal}`,
-    { tx },
-  );
+    dedupeKey: `sub:${sub.id}:cycle:${cycleOrdinal}`,
+  });
   const emails = await stageSubscriptionLifecycleEmailOrAbort(tx, {
     subscriptionId: sub.id,
     userIds: [consulteeUserId],
@@ -476,5 +471,5 @@ export async function settleSubscriptionCycle(
     remainingSessions: entitlement.remaining,
     dashboardUrl,
   });
-  return { bells: result.staged ? [result.staged] : [], emails };
+  return { bells: bell ? [bell] : [], emails };
 }

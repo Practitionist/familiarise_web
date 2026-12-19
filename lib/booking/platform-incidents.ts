@@ -46,7 +46,10 @@ import { seatReleasedAt } from "./seat-history";
 import { onClassSessionVoided, prepareClassVoidEmail } from "./class-sessions";
 import { LIVE_PARTICIPANT_STATUSES } from "./participants";
 import { flushClassVoidNotices } from "./session-outcome-sweep";
-import { redateTranchesAfterVoid } from "./subscription-cycle";
+import {
+  lockPlanTranches,
+  redateTranchesAfterVoid,
+} from "./subscription-cycle";
 import { transitionOccurrenceCompletion, transitionTrial } from "./transitions";
 
 const HOUR_MS = 3_600_000;
@@ -510,6 +513,10 @@ async function commitIncidentVoid(
       : null;
   const committed = await prisma.$transaction(
     async (tx) => {
+      // A plan's tranche lock comes before any row lock or write in this transaction.
+      if (occ.appointment.mentorshipId) {
+        await lockPlanTranches(tx, occ.appointmentId);
+      }
       let outcome: RetroOutcome = "kept";
       let classVoid: ClassVoid = null;
       const rows = settled
