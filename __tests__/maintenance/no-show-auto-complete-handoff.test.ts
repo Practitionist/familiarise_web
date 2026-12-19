@@ -114,6 +114,8 @@ jest.mock("../../lib/prisma", () => {
     expertEarnings: { findMany: async () => [] },
     organizationEarnings: { findMany: async () => [] },
     refund: { findUnique: async () => null },
+    // The completion stages its email in its transaction; no recipient reads back here.
+    user: { findMany: jest.fn(async () => []) },
     $disconnect: jest.fn(),
   };
   client.$transaction = jest.fn((fn: (tx: unknown) => unknown) => fn(client));

@@ -40,17 +40,11 @@ jest.mock("../../lib/payments/payouts", () => {
       super("GATEWAY_PAYOUT_ALREADY_BOUND");
     }
   }
-  class PayoutMakerCheckerError extends Coded {
-    constructor() {
-      super("PAYOUT_MAKER_CHECKER_VIOLATION");
-    }
-  }
   class ParkedPayoutGatewayCheckError extends Coded {}
   return {
     resolveParkedOrgPayout: (...a: unknown[]) => resolveParked(...a),
     PayoutNotParkedError,
     GatewayPayoutAlreadyBoundError,
-    PayoutMakerCheckerError,
     ParkedPayoutGatewayCheckError,
   };
 });
@@ -65,7 +59,6 @@ import { POST } from "../../app/api/admin/org-payouts/[id]/resolve/route";
 import {
   GatewayPayoutAlreadyBoundError,
   ParkedPayoutGatewayCheckError,
-  PayoutMakerCheckerError,
   PayoutNotParkedError,
 } from "../../lib/payments/payouts";
 
@@ -88,7 +81,7 @@ it("paid: binds the gateway payout id the operator gives and logs orgPayout.reso
   });
 
   expect(res.status).toBe(200);
-  expect(resolveParked).toHaveBeenCalledWith("op_1", "admin_1", {
+  expect(resolveParked).toHaveBeenCalledWith("op_1", {
     outcome: "PAID",
     gatewayPayoutId: "pout_Nabc123XYZ",
     reason: "RazorpayX statement shows this transfer",
@@ -115,7 +108,7 @@ it("not paid: fails and releases through the service and logs orgPayout.resolve-
   });
 
   expect(res.status).toBe(200);
-  expect(resolveParked).toHaveBeenCalledWith("op_1", "admin_1", {
+  expect(resolveParked).toHaveBeenCalledWith("op_1", {
     outcome: "NOT_PAID",
     reason: "no debit under this reference",
   });
@@ -161,12 +154,6 @@ it.each<[string, () => Error, number, string]>([
       ),
     409,
     "GATEWAY_PAYOUT_UNKNOWN",
-  ],
-  [
-    "the admin who created the payout",
-    () => new PayoutMakerCheckerError(),
-    403,
-    "PAYOUT_MAKER_CHECKER_VIOLATION",
   ],
 ])(
   "answers %s as a refusal, and logs it",

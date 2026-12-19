@@ -21,7 +21,7 @@
 
 **Expect:**
 
-- Step 1: heading "Week 2 of 4 · pick 3 for <week 2 range> · 3 of 12 booked". Week 2 cells are pickable; week 3 cells paint "Outside period" or "Limit reached".
+- Step 1: heading "Week 2 of 4 · pick 3 for <week 2 range> · 3 of 12 booked". Week 2 cells are pickable; week 3 cells paint "Outside this booking's dates" or "Limit reached".
 - Step 2: 200; R-06 shows week 1 = 3, week 2 = 3.
 - Step 3: heading "Week 2 of 4 is set · next opens <first day of week 3> · 6 of 12 booked". Week 3 click → toast refusing it.
 - Step 4: 400 `VALIDATION_ERROR`, "A subscription is scheduled one plan week at a time. Pick times inside the open week shown on the calendar."

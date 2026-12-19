@@ -4,9 +4,14 @@
  * consent is withdrawn (kept as audit evidence like account consent), queued email
  * is dead-lettered and redacted, and every stored copy of the address is replaced
  * or removed. `EmailSuppression` is kept so the address stays unmailable.
+ *
+ * Their sent mail keeps its type, status, times and provider id, and their delivery events keep
+ * the event type, the provider's ids and times and a bounce's class: enough for deliverability
+ * counts and for support to trace a message, with no address or content.
  */
 
 import { createHash } from "node:crypto";
+import { Prisma } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
 import { batchMessagesSchema } from "@/lib/email/batch-payload";
 import { REDACTED_ERASED_BODY } from "@/lib/email/classify";
@@ -28,6 +33,7 @@ type MailTx = Pick<
   | "emailOutbox"
   | "emailBatchOutbox"
   | "consentArtifact"
+  | "$executeRaw"
 >;
 
 export interface MailFootprintScrub {
@@ -37,6 +43,7 @@ export interface MailFootprintScrub {
   recipientsReplaced: number;
   entityRefsReplaced: number;
   replyTosCleared: number;
+  deliveryEventsScrubbed: number;
   batchesNarrowed: number;
   batchesDeadLettered: number;
   settledBatchesScrubbed: number;
@@ -73,6 +80,11 @@ export async function scrubMailFootprintTx(
     subjectIds: subjects.map((row) => row.consentSubjectId),
     now,
   });
+  // Read before the recipients below are replaced: the provider ids lead to their delivery events.
+  const sent = await tx.emailOutbox.findMany({
+    where: { ...theirs, resendId: { not: null } },
+    select: { resendId: true },
+  });
   const emails = await tx.emailOutbox.updateMany({
     where: { status: UNSETTLED, ...theirs },
     data: {
@@ -87,7 +99,12 @@ export async function scrubMailFootprintTx(
   const marker = erasedRecipientMarker(email);
   const recipients = await tx.emailOutbox.updateMany({
     where: theirs,
-    data: { recipient: marker },
+    data: {
+      recipient: marker,
+      subject: REDACTED_ERASED_BODY,
+      htmlBody: REDACTED_ERASED_BODY,
+      textBody: null,
+    },
   });
   // Newsletter and contact-form mail is anchored on the address itself, and its
   // body is about the person, so it is redacted too.
@@ -109,6 +126,11 @@ export async function scrubMailFootprintTx(
     where: { replyTo: { equals: email, mode: "insensitive" } },
     data: { replyTo: null },
   });
+  const deliveryEvents = await scrubDeliveryEventsTx(tx, {
+    email,
+    resendIds: sent.flatMap(({ resendId }) => (resendId ? [resendId] : [])),
+    marker,
+  });
   const batches = await scrubBatches(tx, email);
   return {
     newsletterDeleted: newsletter.count,
@@ -117,8 +139,37 @@ export async function scrubMailFootprintTx(
     recipientsReplaced: recipients.count,
     entityRefsReplaced: entityRefs.count,
     replyTosCleared: replyTos.count,
+    deliveryEventsScrubbed: deliveryEvents,
     ...batches,
   };
+}
+
+/**
+ * Rewrites the delivery events sent to `email` or about the given messages: the recipient becomes
+ * the marker and the provider's payload keeps only its event type, ids, times and bounce class.
+ */
+export function scrubDeliveryEventsTx(
+  tx: Pick<Tx, "$executeRaw">,
+  target: { email: string | null; resendIds: string[]; marker: string },
+): Promise<number> {
+  const byAddress = target.email
+    ? Prisma.sql`"recipient" = ${target.email} OR`
+    : Prisma.empty;
+  return tx.$executeRaw`
+    UPDATE "EmailEvent" SET
+      "recipient" = ${target.marker},
+      "payload" = jsonb_strip_nulls(jsonb_build_object(
+        'type', "payload"->'type',
+        'created_at', "payload"->'created_at',
+        'data', jsonb_strip_nulls(jsonb_build_object(
+          'email_id', "payload"->'data'->'email_id',
+          'created_at', "payload"->'data'->'created_at',
+          'bounce', CASE WHEN "payload"->'data'->'bounce' IS NOT NULL THEN
+            jsonb_strip_nulls(jsonb_build_object(
+              'type', "payload"->'data'->'bounce'->'type',
+              'subType', "payload"->'data'->'bounce'->'subType'))
+          END))))
+    WHERE ${byAddress} "resendId" = ANY(${target.resendIds}::text[])`;
 }
 
 /**

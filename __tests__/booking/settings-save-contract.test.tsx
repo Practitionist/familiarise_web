@@ -150,12 +150,15 @@ beforeEach(() => {
   }) as typeof fetch;
 });
 
-function renderForm(options: Parameters<typeof useConsultantSettingsForm>[1]) {
+function renderForm(
+  options: Parameters<typeof useConsultantSettingsForm>[1],
+  profile: TConsultantProfile = loaded,
+) {
   const client = new QueryClient();
   const wrapper = ({ children }: { children: React.ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
-  return renderHook(() => useConsultantSettingsForm(loaded, options), {
+  return renderHook(() => useConsultantSettingsForm(profile, options), {
     wrapper,
   });
 }
@@ -621,4 +624,47 @@ it("a save whose follow-up read fails keeps saving blocked until the saved hours
   await waitFor(() => expect(form.result.current.saveBlockedReason).toBeNull());
   const availability = await nextSaveSends(form);
   expect(availability?.digest).toBe(LATEST);
+});
+
+it("a save refused over one custom date names its date and time, not its place in the list", async () => {
+  const customLoaded: TConsultantProfile = {
+    ...loaded,
+    scheduleType: "CUSTOM",
+    availabilityWindowsWeekly: [],
+    availabilityWindowsCustom: JSON.parse(
+      JSON.stringify([
+        {
+          id: "c-1",
+          expertProfileId: "cp-1",
+          startsAt: "2099-01-06T10:00:00.000Z",
+          endsAt: "2099-01-06T12:00:00.000Z",
+        },
+      ]),
+    ),
+  };
+  saveAnswer = {
+    status: 400,
+    body: { error: "Window 1 has already ended", code: "PAST", index: 0 },
+  };
+  const form = renderForm({ scheduleSwitch: true, hours: true }, customLoaded);
+  await waitFor(() =>
+    expect(Object.keys(form.result.current.customSlots)).toHaveLength(1),
+  );
+
+  await submit(form);
+
+  const sent = consultantSettingsSaveSchema.parse(puts().at(-1)?.body)
+    .availability?.availabilityWindowsCustom;
+  expect(sent).toHaveLength(1);
+  const day = new Date(sent![0].startsAt).toLocaleDateString("en-US", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+  });
+  const said = toastsSaid().at(-1);
+  expect(said).toMatch(
+    / has already ended\. Remove it or pick a later time\.$/,
+  );
+  expect(said).toContain(`${day}, `);
+  expect(said).not.toMatch(/Window \d/);
 });

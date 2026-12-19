@@ -366,7 +366,11 @@ it("takes a reported review down from a resolved report through the review remov
   expect(writes()[0]).toEqual({
     method: "DELETE",
     url: "/api/staff/moderation/reviews/rev-1",
-    body: { reason: "Review is of another expert" },
+    // The report's id, so the author's notice names this report's ground.
+    body: {
+      reason: "Review is of another expert",
+      reportId: "0193a1b2-0000-7000-8000-000000000001",
+    },
   });
 });
 

@@ -10,6 +10,7 @@
 
 const mockBatchUpsert = jest.fn();
 const mockBatchSend = jest.fn();
+const mockDeliver = jest.fn();
 const mockMembers = jest.fn();
 const mockOpsLog = jest.fn(
   async (_args: { data: Record<string, unknown> }) => ({ id: "ops_1" }),
@@ -67,6 +68,9 @@ jest.mock("@/lib/email", () => ({
     },
   }),
 }));
+jest.mock("@/lib/email/deliver", () => ({
+  deliver: (...args: unknown[]) => mockDeliver(...args),
+}));
 jest.mock("@/lib/email/suppression", () => ({
   ...jest.requireActual("@/lib/email/suppression"),
   findSuppressed: async () => new Set(),
@@ -96,9 +100,7 @@ function post(body: unknown) {
 }
 
 const sentTo = () =>
-  mockBatchSend.mock.calls.flatMap(([emails]: [Array<{ to: string }>]) =>
-    emails.map((e) => e.to),
-  );
+  mockDeliver.mock.calls.map(([email]: [{ to: string }]) => email.to);
 
 const message = { subject: "Launch", htmlBody: "<p>Hello</p>" };
 
@@ -109,6 +111,7 @@ beforeEach(() => {
   mockBatchUpsert.mockResolvedValue({ id: "batch_1" });
   mockUserFind.mockResolvedValue({ email: "Admin@Familiarise.test" });
   mockMembers.mockResolvedValue([]);
+  mockDeliver.mockResolvedValue({ success: true, staged: true });
 });
 
 describe("mode: render", () => {
@@ -136,6 +139,7 @@ describe("mode: render", () => {
     await post({ mode: "render", htmlBody: "<p>Hello</p>" });
 
     expect(mockBatchSend).not.toHaveBeenCalled();
+    expect(mockDeliver).not.toHaveBeenCalled();
     expect(mockBatchUpsert).not.toHaveBeenCalled();
     expect(mockMembers).not.toHaveBeenCalled();
     expect(mockUserFind).not.toHaveBeenCalled();
@@ -169,6 +173,9 @@ describe("mode: test", () => {
       select: { email: true },
     });
     expect(sentTo()).toEqual(["admin@familiarise.test"]);
+    // One message through the delivery guard: the outbox row and its key are its own.
+    expect(mockDeliver.mock.calls[0][1]).toBe("NEWSLETTER_BROADCAST");
+    expect(mockBatchSend).not.toHaveBeenCalled();
     expect(mockOpsLog).toHaveBeenCalledTimes(1);
     expect(mockOpsLog.mock.calls[0]?.[0].data).toMatchObject({
       actorUserId: "admin_1",
@@ -219,7 +226,7 @@ describe("mode: test", () => {
     mockRole.current = "STAFF";
 
     expect((await post({ mode: "test", ...message })).status).toBe(403);
-    expect(mockBatchSend).not.toHaveBeenCalled();
+    expect(mockDeliver).not.toHaveBeenCalled();
   });
 });
 

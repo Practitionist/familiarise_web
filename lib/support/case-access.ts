@@ -12,6 +12,7 @@ import {
   deliveringPartiesByAppointment,
   presenterAppointmentWhere,
 } from "./evidence-parties";
+import { PRIVACY_COMPLAINT_CATEGORY } from "./case-topic";
 
 /**
  * Personal-case categories that complain about an organization or its people,
@@ -23,6 +24,7 @@ export const ORG_SENSITIVE_PERSONAL_CATEGORIES = [
   "SAFETY_CONCERN",
   "CONDUCT_REMOVAL",
   "GRIEVANCE",
+  PRIVACY_COMPLAINT_CATEGORY,
   "EXPERT_NO_SHOW",
   "EXPERT_LATE",
   "SESSION_ENDED_EARLY",

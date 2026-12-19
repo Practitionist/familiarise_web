@@ -7,8 +7,11 @@ import { randomUUID } from "node:crypto";
 
 import type { Tx } from "../../../lib/prisma";
 
-/** While a test runs, the job's global client is the test's rolled-back transaction. */
-const mockRouting: { tx: Tx | null } = { tx: null };
+/** While a test runs, the job's global client is the test's rolled-back transaction; `beforeTransaction` runs as a transaction opens. */
+const mockRouting: {
+  tx: Tx | null;
+  beforeTransaction: ((tx: Tx) => Promise<void>) | null;
+} = { tx: null, beforeTransaction: null };
 jest.mock("../../../lib/prisma", () => {
   const actual = jest.requireActual("../../../lib/prisma");
   const client = actual.default;
@@ -17,7 +20,10 @@ jest.mock("../../../lib/prisma", () => {
       const tx = mockRouting.tx as unknown as Record<PropertyKey, unknown>;
       if (tx) {
         if (prop === "$transaction")
-          return (fn: (t: unknown) => unknown) => fn(tx);
+          return async (fn: (t: unknown) => unknown) => {
+            await mockRouting.beforeTransaction?.(mockRouting.tx as Tx);
+            return fn(tx);
+          };
         return tx[prop];
       }
       const value = Reflect.get(target, prop);
@@ -90,6 +96,7 @@ async function inRoutedTransaction<T>(fn: (tx: Tx) => Promise<T>) {
       return await fn(tx);
     } finally {
       mockRouting.tx = null;
+      mockRouting.beforeTransaction = null;
       mockFailing.clear();
     }
   });
@@ -112,8 +119,8 @@ const scoreOf = (tx: Tx, id: string) =>
   tx.expertProfile.findUniqueOrThrow({
     where: { id },
     select: {
-      publishedRatingOneToOne: true,
-      ratedClientsOneToOne: true,
+      publishedRating: true,
+      ratedReviewerCount: true,
       ratingAggregatedAt: true,
     },
   });
@@ -134,7 +141,7 @@ describe("catch-up-review-scores", () => {
       });
       return { before, first, after, second };
     });
-    expect(out.before.publishedRatingOneToOne).toBeCloseTo(4.33, 2);
+    expect(out.before.publishedRating).toBeCloseTo(4.33, 2);
     expect(out.first).toEqual({
       found: 1,
       recomputed: 1,
@@ -143,8 +150,8 @@ describe("catch-up-review-scores", () => {
       checkpoint: null,
     });
     expect(out.after).toEqual({
-      publishedRatingOneToOne: 5,
-      ratedClientsOneToOne: 5,
+      publishedRating: 5,
+      ratedReviewerCount: 5,
       ratingAggregatedAt: RUN_AT,
     });
     expect(out.second.found).toBe(0);
@@ -201,32 +208,68 @@ describe("catch-up-review-scores", () => {
     ]);
   });
 
-  it("recomputes once an expert scored before the scoring rules changed, with no refund to prompt it", async () => {
+  it.each([
+    ["before", new Date("2026-12-27T00:00:00Z")],
+    ["after", new Date("2027-01-15T00:00:00Z")],
+  ])(
+    "recomputes once an expert the earlier rules scored on a date %s the old cutoff, with no refund to prompt it",
+    async (_when, stampedAt) => {
+      const out = await inRoutedTransaction(async (tx) => {
+        const expertId = await expert(tx);
+        for (let i = 0; i < 5; i++) await oneToOne(tx, expertId, 5, null);
+        await tx.expertProfile.update({
+          where: { id: expertId },
+          data: {
+            publishedRating: 5,
+            ratedReviewerCount: 5,
+            ratingAggregatedAt: stampedAt,
+          },
+        });
+        const first = await catchUpReviewScores({ now: RUN_AT });
+        const scored = await scoreOf(tx, expertId);
+        const second = await catchUpReviewScores({ now: RUN_AT });
+        return { first: first.found, scored, second: second.found };
+      });
+      expect(out).toEqual({
+        first: 1,
+        scored: {
+          publishedRating: null,
+          ratedReviewerCount: 0,
+          ratingAggregatedAt: RUN_AT,
+        },
+        second: 0,
+      });
+    },
+  );
+
+  it("never recomputes again an expert the current rules scored, whatever the date", async () => {
     const out = await inRoutedTransaction(async (tx) => {
       const expertId = await expert(tx);
-      for (let i = 0; i < 5; i++) await oneToOne(tx, expertId, 5, null);
-      await tx.expertProfile.update({
-        where: { id: expertId },
-        data: {
-          publishedRatingOneToOne: 5,
-          ratedClientsOneToOne: 5,
-          ratingAggregatedAt: new Date("2026-12-01T00:00:00Z"),
-        },
-      });
-      const first = await catchUpReviewScores({ now: RUN_AT });
-      const scored = await scoreOf(tx, expertId);
-      const second = await catchUpReviewScores({ now: RUN_AT });
-      return { first: first.found, scored, second: second.found };
+      for (let i = 0; i < 5; i++) await oneToOne(tx, expertId, 5, paid);
+      await recomputeConsultantRating(
+        tx,
+        expertId,
+        new Date("2026-12-20T00:00:00Z"),
+      );
+      return (await catchUpReviewScores({ now: RUN_AT })).found;
     });
-    expect(out).toEqual({
-      first: 1,
-      scored: {
-        publishedRatingOneToOne: null,
-        ratedClientsOneToOne: 0,
-        ratingAggregatedAt: RUN_AT,
-      },
-      second: 0,
+    expect(out).toBe(0);
+  });
+
+  it("skips an expert a review write scored under the current rules after the window read it as due", async () => {
+    const reviewedAt = new Date(RUN_AT.getTime() - 10 * 60_000);
+    const out = await inRoutedTransaction(async (tx) => {
+      const expertId = await expert(tx);
+      await oneToOne(tx, expertId, 5, paid);
+      mockRouting.beforeTransaction = async (t) => {
+        mockRouting.beforeTransaction = null;
+        await recomputeConsultantRating(t, expertId, reviewedAt);
+      };
+      const run = await catchUpReviewScores({ now: RUN_AT });
+      return { run, scored: await scoreOf(tx, expertId) };
     });
+    expect(out.run.recomputed).toBe(0);
+    expect(out.scored.ratingAggregatedAt).toEqual(reviewedAt);
   });
 
   it("an expert whose recompute keeps failing does not stop the experts after it, and is tried again next pass", async () => {
@@ -279,9 +322,9 @@ describe("catch-up-review-scores", () => {
         tag: sanitisePublicReviews(card)[0].engagement,
       };
     });
-    expect(out.before.publishedRatingOneToOne).toBe(3.5);
+    expect(out.before.publishedRating).toBe(3.5);
     expect(out.run.recomputed).toBe(1);
-    expect(out.after.publishedRatingOneToOne).toBe(4);
+    expect(out.after.publishedRating).toBe(4);
     expect(out.tag).toBe("REFUNDED");
   });
 
