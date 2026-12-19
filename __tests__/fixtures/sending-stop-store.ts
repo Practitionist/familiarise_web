@@ -158,6 +158,8 @@ export function fakeStopStore(
             trialUntil: row.trialUntil,
             leaseLive: row.trialUntil ? row.trialUntil.getTime() > at : null,
             elapsed: row.until ? row.until.getTime() <= at : null,
+            fromLimit: false,
+            slotLive: null,
           },
         ];
       }

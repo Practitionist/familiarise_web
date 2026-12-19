@@ -12,19 +12,37 @@
 import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { emailOTP } from "better-auth/plugins";
-import { sendingStopPolicy } from "../../lib/auth/sending-stop-policy";
+import {
+  claimSignInSlot,
+  sendingStopPolicy,
+} from "../../lib/auth/sending-stop-policy";
 import { humanizeAuthError } from "../../lib/labels/auth-errors";
 import type { SendingStop } from "../../lib/email/sending-stop";
 
 const mockStop: { current: SendingStop | null } = { current: null };
+/** The admission statement: each call is the one database round trip a request awaits. */
 const mockStopReads = jest.fn();
-jest.mock("../../lib/email/sending-stop", () => ({
-  ...jest.requireActual("../../lib/email/sending-stop"),
-  readSendingStop: async () => {
-    mockStopReads();
-    return mockStop.current;
-  },
-}));
+const mockReleased = jest.fn();
+jest.mock("../../lib/email/sign-in-slot", () => {
+  const { credentialMailBlocked } = jest.requireActual(
+    "../../lib/email/sending-stop",
+  );
+  return {
+    admitSignInMail: async (_db: unknown, token: string | null) => {
+      mockStopReads(token);
+      const stop = mockStop.current;
+      if (stop && credentialMailBlocked(stop, new Date())) {
+        return {
+          admitted: false,
+          notice: { reason: stop.reason, until: stop.until.toISOString() },
+        };
+      }
+      return { admitted: true, slot: token ? { token } : null };
+    },
+    releaseSignInSlot: async (_db: unknown, slot: unknown) =>
+      mockReleased(slot),
+  };
+});
 
 const APP = "http://localhost:3000";
 const PASSWORD = "correct-horse-battery-1";
@@ -43,7 +61,9 @@ const auth = betterAuth({
   emailAndPassword: {
     enabled: true,
     requireEmailVerification: true,
-    sendResetPassword: async ({ user }) => {
+    // As lib/auth.ts does: the callback takes the request's slot for its send.
+    sendResetPassword: async ({ user }, request) => {
+      claimSignInSlot(request);
       mailed.push(`reset:${user.email}`);
     },
   },
@@ -108,6 +128,20 @@ describe("with sending open", () => {
     }
     expect(answers[0]).toEqual(answers[1]);
     expect(answers[0]).toMatchObject({ status: 200, reads: 1 });
+  });
+
+  it("takes a slot for every request, and gives back after the answer the one no send took", async () => {
+    for (const email of ["known@example.test", "nobody@example.test"]) {
+      mockStopReads.mockClear();
+      mockReleased.mockClear();
+      await call("/request-password-reset", { email });
+      const [token] = mockStopReads.mock.calls[0] as [string];
+      expect(token).toEqual(expect.any(String));
+      // The known address's send keeps its slot; the unknown one's is returned.
+      expect(mockReleased.mock.calls).toEqual(
+        email.startsWith("known") ? [] : [[{ token }]],
+      );
+    }
   });
 });
 
