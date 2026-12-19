@@ -12,7 +12,10 @@ import {
   foldChatDirtyMarks,
 } from "../../../lib/stream/chat-channel/marks";
 import { markChatDirty } from "../../../lib/stream/chat-channel/dirty-mark";
-import { reconcileChatScopeNow } from "../../../lib/stream/chat-channel/reconcile";
+import {
+  erasedChatsAwaitingFreeze,
+  reconcileChatScopeNow,
+} from "../../../lib/stream/chat-channel/reconcile";
 import { desiredChatChannelStates } from "../../../lib/stream/chat-channel/desired-state";
 import { scrubUser } from "../../../lib/compliance/erasure/scrub-user";
 import {
@@ -30,6 +33,7 @@ import {
 import { seedSeatBuyer, seedWebinar } from "../booking/harness-seats";
 import {
   acceptedPresenter,
+  invitePresenter,
   seat,
   seedOrg,
   sponsoredSeat,
@@ -235,11 +239,54 @@ const linkShapes: Record<
   },
 };
 
+/** Pairs whose every link ended before the erasure, or never counted: the erasure must not revive one. */
+const noLinkShapes: Record<
+  string,
+  () => Promise<{ erased: string; other: string; scope: string | null }>
+> = {
+  "every booking cancelled before the erasure": async () => {
+    const { host, learner } = await recentPair();
+    await prisma.consultation.updateMany({
+      where: { requestedById: learner.learnerProfileId },
+      data: { status: "CANCELLED" },
+    });
+    return { erased: learner.userId, other: host.userId, scope: null };
+  },
+  "a sponsored seat whose learner left the sponsor before the erasure":
+    async () => {
+      const [webinar, hostOrg] = await Promise.all([endedWebinar(), seedOrg()]);
+      const { buyer, leave } = await sponsoredSeat(webinar, hostOrg.id);
+      await leave();
+      return { erased: buyer, other: webinar.host.userId, scope: hostOrg.id };
+    },
+  "a co-presenter invitation never accepted": async () => {
+    const [webinar, coHost] = await Promise.all([endedWebinar(), seedHost()]);
+    await invitePresenter(webinar.planId, coHost.expertProfileId);
+    const learner = await seat(webinar, "CONFIRMED", { status: "SUCCEEDED" });
+    return { erased: coHost.userId, other: learner, scope: null };
+  },
+  "a co-presenter a moderator removed before the erasure": async () => {
+    const [webinar, coHost, staff] = await Promise.all([
+      endedWebinar(),
+      seedHost(),
+      seedHost(),
+    ]);
+    await acceptedPresenter(webinar.planId, coHost.expertProfileId);
+    await prisma.collaborator.updateMany({
+      where: { webinarPlanId: webinar.planId },
+      data: { status: "REMOVED", endedByUserId: staff.userId },
+    });
+    const learner = await seat(webinar, "CONFIRMED", { status: "SUCCEEDED" });
+    return { erased: coHost.userId, other: learner, scope: null };
+  },
+};
+
 /** The erasure's own freeze of the pair's DM, then the scrub, then the reconcile its mark starts. */
 async function eraseThenReconcile(
   dm: { streamChannelId: string },
   erased: string,
   other: string,
+  beforeReconcile: () => Promise<void> = async () => undefined,
 ) {
   const channel = streamChannel(`messaging:${dm.streamChannelId}`, null, {
     [erased]: "channel_member",
@@ -249,6 +296,7 @@ async function eraseThenReconcile(
   fakes.configured.mockReturnValue(false);
   await scrubUser(prisma, erased);
   fakes.configured.mockReturnValue(true);
+  await beforeReconcile();
   await reconcileChatScopeNow("USER", erased);
   return channel;
 }
@@ -279,26 +327,41 @@ describe("a DM whose only booking link the erasure ends", () => {
     },
   );
 
-  it("takes both people out when every booking of the pair was cancelled before the erasure", async () => {
+  it.each(Object.keys(noLinkShapes))(
+    "takes both people out when the pair had no link of its own: %s",
+    async (shape) => {
+      const { erased, other, scope } = await noLinkShapes[shape]();
+      const dm = await chatRow(directSeed(erased, other, scope), null);
+
+      const channel = await eraseThenReconcile(dm, erased, other);
+
+      expect(channel.data).toMatchObject({
+        frozen: true,
+        frozen_reason: "MEMBER_ERASED",
+      });
+      expect(channel.removeMembers.mock.calls.flat(2).sort()).toEqual(
+        [erased, other].sort(),
+      );
+    },
+  );
+});
+
+describe("an erased person's chats the ledger does not yet hold read-only", () => {
+  it("are counted from the erasure's commit until the reconcile makes them read-only", async () => {
     const { host, learner } = await recentPair();
-    await prisma.consultation.updateMany({
-      where: { requestedById: learner.learnerProfileId },
-      data: { status: "CANCELLED" },
-    });
     const dm = await chatRow(
       directSeed(host.userId, learner.userId, null),
       null,
     );
+    const before = await erasedChatsAwaitingFreeze();
+    let afterScrub = before;
 
-    const channel = await eraseThenReconcile(dm, learner.userId, host.userId);
-
-    expect(channel.data).toMatchObject({
-      frozen: true,
-      frozen_reason: "MEMBER_ERASED",
+    await eraseThenReconcile(dm, learner.userId, host.userId, async () => {
+      afterScrub = await erasedChatsAwaitingFreeze();
     });
-    expect(channel.removeMembers.mock.calls.flat(2).sort()).toEqual(
-      [host.userId, learner.userId].sort(),
-    );
+
+    expect(afterScrub).toBe(before + 1);
+    await expect(erasedChatsAwaitingFreeze()).resolves.toBe(before);
   });
 });
 

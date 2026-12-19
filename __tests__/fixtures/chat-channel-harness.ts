@@ -25,6 +25,8 @@ export const fakes = {
     findUnique: jest.fn(),
     createMany: jest.fn(async () => ({ count: 1 })),
     updateMany: jest.fn(),
+    /** Chats of erased people the ledger does not yet hold read-only. */
+    count: jest.fn(async (..._a: unknown[]) => 0),
   },
   staff: jest.fn(async () => [] as { id: string }[]),
   upsert: jest.fn(async (..._a: unknown[]) => ({ droppedIds: [] as string[] })),

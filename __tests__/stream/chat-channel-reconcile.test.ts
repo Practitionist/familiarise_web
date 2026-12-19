@@ -168,6 +168,18 @@ describe("reconcileChatChannels", () => {
     );
   });
 
+  it("reports, once a run, the chats of erased people not yet read-only", async () => {
+    world([], {}, []);
+    fakes.rows.count.mockResolvedValueOnce(2);
+
+    const result = await reconcileChatChannels();
+
+    expect(result.erasedAwaitingFreeze).toBe(2);
+    expect(mockStanding).toHaveBeenCalledWith(
+      expect.objectContaining({ key: "chat-channel-erased-unfrozen" }),
+    );
+  });
+
   it("runs a row again when a mark moved its revision during the run", async () => {
     world([record("dm1")], { dm1: desired() }, [
       fakeChannel(

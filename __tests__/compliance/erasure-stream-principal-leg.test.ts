@@ -4,8 +4,16 @@
 
 // The scrub's recording-upload abort has its own tests (erasure-recording-uploads).
 // Profile files have their own suite (erasure-profile-files.test.ts); stubbed so no storage call is made.
+const mockDrive = jest.fn(async (..._a: unknown[]) => null);
 jest.mock("../../lib/stream/collaborator-access", () => ({
-  driveCollaboratorRevocation: jest.fn(async () => null),
+  driveCollaboratorRevocation: (...a: unknown[]) => mockDrive(...a),
+}));
+const mockEndCollaborations = jest.fn(
+  async (..._a: unknown[]) => [] as unknown[],
+);
+jest.mock("../../lib/collaborators/ending", () => ({
+  ...jest.requireActual("../../lib/collaborators/ending"),
+  endCollaborationsForUser: (...a: unknown[]) => mockEndCollaborations(...a),
 }));
 jest.mock("../../lib/novu/client", () => ({
   isNovuConfigured: () => true,
@@ -212,6 +220,28 @@ describe("DPDP erasure Stream principal leg", () => {
     const chat = (id: string) => ({
       id,
       updatePartial: jest.fn(async (_update: unknown) => ({})),
+    });
+
+    it("freezes them first after the commit, before the team revocations", async () => {
+      mockEndCollaborations.mockResolvedValueOnce([
+        {
+          ref: { planType: "webinar", planId: "plan-1" },
+          notices: {},
+          wasOnTeam: true,
+        },
+      ]);
+      const direct = chat("dm-a-b");
+      mockQueryChannels.mockResolvedValueOnce([direct]);
+
+      await scrubUser(db as never, "u-erased-1");
+
+      expect(direct.updatePartial).toHaveBeenCalledWith({
+        set: { frozen: true },
+      });
+      expect(mockDrive).toHaveBeenCalled();
+      expect(direct.updatePartial.mock.invocationCallOrder[0]).toBeLessThan(
+        mockDrive.mock.invocationCallOrder[0],
+      );
     });
 
     it("freezes them before the Stream user goes, and leaves group chats open", async () => {

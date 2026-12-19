@@ -94,8 +94,8 @@ export async function sponsoredSeat(
   return { sponsor, buyer, leave };
 }
 
-/** An accepted co-host who presents on the webinar plan. */
-export async function acceptedPresenter(
+/** A co-host invited to present on the webinar plan, not yet answered. */
+export async function invitePresenter(
   webinarPlanId: string,
   expertProfileId: string,
 ) {
@@ -109,8 +109,16 @@ export async function acceptedPresenter(
       revenueShareBps: 1000,
     },
   });
+  return collaborator.id;
+}
+
+/** An accepted co-host who presents on the webinar plan. */
+export async function acceptedPresenter(
+  webinarPlanId: string,
+  expertProfileId: string,
+) {
   await prisma.collaborator.update({
-    where: { id: collaborator.id },
+    where: { id: await invitePresenter(webinarPlanId, expertProfileId) },
     data: { status: "ACCEPTED" },
   });
 }
