@@ -47,7 +47,7 @@ interface ExpertProfileClientProps {
   consultantDetails: ConsultantDetailData;
   userDetails: ConsultantDetailData["user"];
   reviews: PublicReviewsPage;
-  reviewSummary: PublicReviewSummary;
+  reviewSummary: Pick<PublicReviewSummary, "breakdown">;
   digitalProducts: PublicProductCard[];
 }
 
