@@ -6,12 +6,10 @@ import {
   appendSupportCaseTurn,
   createOrReuseSupportCase,
   patchSupportCaseLifecycle,
+  readSupportCaseForViewer,
 } from "../../../lib/support/case-service";
 import { createSupportTicket } from "../../../lib/support/create-ticket";
-import {
-  isPresenterOnCase,
-  visibleCaseAccess,
-} from "../../../lib/support/case-access";
+import { visibleCaseAccess } from "../../../lib/support/case-access";
 import { readInboxPage } from "../../../lib/support/case-read";
 import { patchCaseAndNotify } from "../../../lib/support/case-patch";
 import { readOwnSupportCase } from "../../../lib/support/own-case-read";
@@ -287,7 +285,7 @@ async function seedPresenterCase() {
     activeChannel: "HUMAN",
     appointmentId: webinar.appointmentId,
   });
-  return { presenter, seat, filed, learner };
+  return { presenter, filed, learner, webinar };
 }
 
 const autoClosable = async (caseId: string) => {
@@ -374,42 +372,6 @@ describe("follow-ups stay visible", () => {
     expect(await autoClosable(filed.id)).toBe(0);
   });
 
-  it("keeps a presenter's follow-up after a staff answer in view, and refuses one whose seat has ended", async () => {
-    const staff = await seedUser("STAFF");
-    const { presenter, seat, filed } = await seedPresenterCase();
-    await resolveWithNote(filed.id, staff.userId, "The recording is attached.");
-    await appendSupportCaseTurn({
-      caseId: filed.id,
-      authorUserId: staff.userId,
-      sender: "AGENT",
-      body: "Anything else we can help with?",
-      isInternal: false,
-    });
-    const presenterSays = (body: string) =>
-      appendSupportCaseTurn({
-        caseId: filed.id,
-        authorUserId: presenter.userId,
-        sender: "AGENT",
-        actorKind: "PRESENTER",
-        body,
-        isInternal: false,
-      });
-    await presenterSays("The recording skips the last ten minutes.");
-    await resolvedLongAgo(filed.id);
-    const reference = String(filed.referenceNumber);
-    expect(await inboxHas("needs-reply", staff.userId, reference)).toBe(true);
-    expect(await autoClosable(filed.id)).toBe(0);
-
-    await prisma.collaborator.update({
-      where: { id: seat.id },
-      data: { status: "REMOVED" },
-    });
-    expect(await presenterSays("One more thing.")).toMatchObject({
-      ok: false,
-      status: 403,
-    });
-  });
-
   it("hands a resolved guided case to a person when the customer follows up, so the customer and the queue agree", async () => {
     const staff = await seedUser("STAFF");
     const filer = await seedUser();
@@ -449,28 +411,75 @@ describe("follow-ups stay visible", () => {
   });
 });
 
-describe("a co-presenter's access ends with their seat on the team", () => {
-  it("lists and opens a learner's case for a presenter, and stops at read time once the seat is removed", async () => {
-    const { presenter, seat, filed } = await seedPresenterCase();
-    const reach = async () => {
-      const access = await visibleCaseAccess({
-        userId: presenter.userId,
-        role: null,
-      });
-      return {
-        listed: await prisma.supportCase.count({
-          where: { AND: [access.where, { id: filed.id }] },
-        }),
-        opens: await isPresenterOnCase(filed, presenter.userId),
-      };
+describe("a co-presenter has no access to a case another person opened about the plan", () => {
+  /** Every door a viewer could reach a case through: the lists, the customer page, the case page and its messages. */
+  async function reachOf(userId: string, caseId: string) {
+    const access = await visibleCaseAccess({ userId, role: null });
+    const viewer = {
+      userId,
+      isStaff: false,
+      role: null,
+      canReadPayments: false,
+      canReadContact: false,
     };
-    expect(await reach()).toEqual({ listed: 1, opens: true });
+    return {
+      listed: await prisma.supportCase.count({
+        where: { AND: [access.where, { id: caseId }] },
+      }),
+      customerPage: (await readOwnSupportCase(caseId, userId)) !== null,
+      casePage: (await readSupportCaseForViewer(caseId, viewer)) !== null,
+    };
+  }
+  const NO_REACH = { listed: 0, customerPage: false, casePage: false };
 
-    await prisma.collaborator.update({
-      where: { id: seat.id },
-      data: { status: "REMOVED" },
+  it("keeps a seated co-presenter out of every door and every notice, as the plan's host already is", async () => {
+    const staff = await seedUser("STAFF");
+    const { presenter, filed, learner, webinar } = await seedPresenterCase();
+    expect(await reachOf(presenter.userId, filed.id)).toEqual(NO_REACH);
+    expect(await reachOf(webinar.host.userId, filed.id)).toEqual(NO_REACH);
+
+    // The learner writes, staff answer and resolve: none of it reaches the co-presenter.
+    await appendSupportCaseTurn({
+      caseId: filed.id,
+      authorUserId: learner.userId,
+      sender: "USER",
+      body: "The co-host talked over the whole session.",
+      isInternal: false,
     });
-    expect(await reach()).toEqual({ listed: 0, opens: false });
+    await appendSupportCaseTurn({
+      caseId: filed.id,
+      authorUserId: staff.userId,
+      sender: "AGENT",
+      body: "We are looking into it.",
+      isInternal: false,
+    });
+    await resolveWithNote(filed.id, staff.userId, "We spoke to the host.");
+    const bells = await prisma.notificationOutbox.findMany({
+      where: { entityRef: { contains: filed.id } },
+      select: { recipients: true },
+    });
+    expect(bells.length).toBeGreaterThan(0);
+    expect(bells.flatMap((bell) => bell.recipients)).not.toContain(
+      presenter.userId,
+    );
+    expect(
+      await prisma.emailOutbox.count({
+        where: { recipient: `${presenter.userId}@db-tier.example.invalid` },
+      }),
+    ).toBe(0);
+  });
+
+  it("keeps a co-presenter's own case about the plan fully theirs", async () => {
+    const { presenter, webinar } = await seedPresenterCase();
+    const own = await seedCase(presenter.userId, {
+      activeChannel: "HUMAN",
+      appointmentId: webinar.appointmentId,
+    });
+    expect(await reachOf(presenter.userId, own.id)).toEqual({
+      listed: 1,
+      customerPage: true,
+      casePage: true,
+    });
   });
 });
 
