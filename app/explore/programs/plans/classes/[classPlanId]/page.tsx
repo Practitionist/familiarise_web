@@ -16,6 +16,7 @@ import {
 } from "@/lib/seo/event-plan-share";
 import { ClassDetails } from "./components/ClassDetails";
 import { generateProgramImageUrl } from "@/lib/explore/programs";
+import { describeViewerZone } from "@/lib/time/viewer-zone";
 
 // Stream behind the static layout's instant skeleton; don't prerender at build (#932).
 export const dynamic = "force-dynamic";
@@ -66,6 +67,10 @@ export default async function ClassDetailsPage({
   }
 
   const viewerUserId = session?.user?.id ?? null;
+  // A saved profile zone is known here, so the first render already prints in it.
+  const viewerZone = describeViewerZone({
+    userTimezone: session?.user?.timezone ?? null,
+  });
   const batchAppointmentIds = classPlan.classes.flatMap((c) =>
     c.appointment ? [c.appointment.id] : [],
   );
@@ -95,6 +100,7 @@ export default async function ClassDetailsPage({
         enrolledAppointmentIds={enrolledAppointmentIds}
         waitingAppointmentIds={waitingAppointmentIds}
         viewerUserId={viewerUserId}
+        profileZone={viewerZone.own ? viewerZone.zone : null}
       />
     </>
   );

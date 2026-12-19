@@ -215,6 +215,19 @@ describe("a renewal's start", () => {
     expect(body.renewalStartsAt).toBe(owned.planEndsAt.toISOString());
   });
 
+  it("judges the renewal's own weeks, with the plan it renews left out of the demand, as checkout does", async () => {
+    const owned = prior();
+    db.mentorship.findUnique.mockResolvedValue(owned);
+    await read(`?renewsSubscriptionId=${PRIOR_ID}`);
+    expect(assessExpertFeasibility).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        notBeforeMs: owned.planEndsAt.getTime(),
+        planDemand: { excludeSubscriptionIds: [PRIOR_ID] },
+      }),
+    );
+  });
+
   it("rejects a renewal id that is not a uuid", async () => {
     expect((await read("?renewsSubscriptionId=abc")).status).toBe(400);
   });

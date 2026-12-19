@@ -1,9 +1,13 @@
 import prisma from "@/lib/prisma";
 import { toPlain } from "@/lib/data/serialize";
-import { readAppointmentDetail } from "@/lib/data/appointment-detail";
+import {
+  readAppointmentDetail,
+  type TAppointmentDetail,
+} from "@/lib/data/appointment-detail";
 import { resolvePrimaryPlanOwnerIds } from "@/lib/booking/plan-owners";
 import { toOccurrenceLike } from "@/lib/appointments/view-model";
-import { sessionsTotalOf } from "@/lib/booking/entitlement";
+import { normalizeStatus } from "@/lib/appointments/status";
+import { planProgressOf } from "@/lib/appointments/subscription-progress";
 import {
   isOccurrenceOver,
   liveOccurrences,
@@ -40,24 +44,30 @@ export interface ManageTimingsTarget {
   groupTotalSessions?: number;
 }
 
-/** A plan's schedulable sessions: sold less refunded for a 1:1 plan, the class plan's count. */
-function groupTotalSessionsOf(appointment: {
-  appointmentType: string;
-  mentorship: {
-    sessionsTotal: number | null;
-    sessionsRefunded: number;
-    mentorshipPlan: { totalSessions: number };
-  } | null;
-  class: { classPlan: { totalSessions: number } | null } | null;
-}): number | undefined {
-  if (appointment.appointmentType === "MENTORSHIP" && appointment.mentorship)
-    return (
-      sessionsTotalOf(appointment.mentorship) -
-      appointment.mentorship.sessionsRefunded
-    );
-  if (appointment.appointmentType === "CLASS")
-    return appointment.class?.classPlan?.totalSessions ?? undefined;
-  return undefined;
+/**
+ * "N of M sessions": a subscription by its list rows' held-sessions rule; a
+ * class counts its elapsed sessions against the class plan's total.
+ */
+function programProgressOf(
+  appointment: TAppointmentDetail["appointment"],
+  now: Date,
+): { completed?: number; total?: number } {
+  const live = liveOccurrences(occurrencesOfAppointment(appointment));
+  if (appointment.appointmentType === "MENTORSHIP") {
+    return planProgressOf({
+      subscription: appointment.mentorship,
+      status: normalizeStatus(appointment.mentorship?.status),
+      appointments: [appointment],
+      live,
+    });
+  }
+  if (appointment.appointmentType === "CLASS") {
+    return {
+      completed: live.filter((row) => isOccurrenceOver(row, now)).length,
+      total: appointment.class?.classPlan?.totalSessions ?? undefined,
+    };
+  }
+  return {};
 }
 
 function ownerIds(...ids: (string | null | undefined)[]): string[] {
@@ -126,20 +136,7 @@ export async function readManageTimingsTarget(
 
   const planOwnerIds = resolvePrimaryPlanOwnerIds(appointment);
 
-  // #1554 — a subscription/class is one Appointment whose occurrence rows are
-  // its sessions; progress is counted over those rows, same as the consultant
-  // appointments list's group card (map-consultant.ts's mapGroup).
-  const program =
-    appointment.appointmentType === "MENTORSHIP" ||
-    appointment.appointmentType === "CLASS"
-      ? liveOccurrences(occurrencesOfAppointment(appointment))
-      : null;
-
-  // The PLAN's count, not the number of occurrence rows: an unscheduled
-  // session is simply absent, and counting rows made the total shrink to
-  // whatever was already scheduled, so "remaining" then folded completed
-  // sessions in with future ones.
-  const groupTotalSessions = groupTotalSessionsOf(appointment);
+  const progress = programProgressOf(appointment, now);
 
   return {
     // Narrowed shape only: the guard above already ruled out TRIAL, but Prisma's
@@ -163,9 +160,7 @@ export async function readManageTimingsTarget(
       class: appointment.class,
     },
     planOwnerIds,
-    completedSessions: program
-      ? program.filter((row) => isOccurrenceOver(row, now)).length
-      : undefined,
-    groupTotalSessions,
+    completedSessions: progress.completed,
+    groupTotalSessions: progress.total,
   };
 }
