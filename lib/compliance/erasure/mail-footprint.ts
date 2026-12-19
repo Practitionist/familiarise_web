@@ -3,7 +3,8 @@
  * transaction: newsletter rows are deleted, the address's pseudonymous newsletter
  * consent is withdrawn (kept as audit evidence like account consent), queued email
  * is dead-lettered and redacted, and every stored copy of the address is replaced
- * or removed, the stored headers included. `EmailSuppression` is kept so the address stays unmailable.
+ * or removed, the stored headers included. `EmailSuppression` is kept so the
+ * address stays unmailable.
  *
  * Their sent mail keeps its type, status, times and provider id, and their delivery events keep
  * the event type, the provider's ids and times and a bounce's class: enough for deliverability
