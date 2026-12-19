@@ -12,9 +12,16 @@ import { randomUUID } from "node:crypto";
 
 import type { Tx } from "../../../lib/prisma";
 import { recomputeConsultantRating } from "../../../lib/reviews";
-import { readPublicReviewsPage } from "../../../lib/data/expert-reviews";
+import {
+  readPublicReviewSummary,
+  readPublicReviewsPage,
+} from "../../../lib/data/expert-reviews";
 import { readPlanReviews } from "../../../lib/data/plan-reviews";
-import { planListWhere } from "../../../lib/reviews-plan";
+import {
+  planListWhere,
+  publicExpertReviewsWhere,
+} from "../../../lib/reviews-plan";
+import { relaxedInsert } from "../relaxed-insert-harness";
 import { readOwnScores } from "../../../lib/reviews-inbox";
 import { anonymiseOwnReviewsTx } from "../../../lib/compliance/erasure/kept-records";
 import { inRolledBackTransaction } from "../rollback-harness";
@@ -254,6 +261,87 @@ describe("a plan page's paging while anonymous reviews are withheld", () => {
       2: 0,
       1: 0,
     });
+  });
+});
+
+describe("an organisation-only plan's reviews on the expert's public readers", () => {
+  it("leave the expert's list, breakdown and count but keep counting in the score; an archived plan's review stays listed; 1:1 and plan-less reviews are untouched", async () => {
+    const out = await inRolledBackTransaction(async (tx) => {
+      const hostId = await expert(tx);
+      const [orgOnly] = await planRuns(tx, hostId, "webinar", 1);
+      const [archived] = await planRuns(tx, hostId, "class", 1);
+      const [open] = await planRuns(tx, hostId, "webinar", 1);
+      await tx.webinarPlan.update({
+        where: { id: orgOnly.planId },
+        data: { visibility: "ORG_ONLY" },
+      });
+      await tx.classPlan.update({
+        where: { id: archived.planId },
+        data: { archivedAt: NOW },
+      });
+      const ids = {
+        orgOnly: await paidGroupReview(
+          tx,
+          hostId,
+          orgOnly,
+          await learner(tx),
+          1,
+        ),
+        archived: await paidGroupReview(
+          tx,
+          hostId,
+          archived,
+          await learner(tx),
+          2,
+        ),
+        open: await paidGroupReview(tx, hostId, open, await learner(tx), 3),
+        oneToOne: (await oneToOne(tx, hostId, 4, { amountPaise: PRICE }))
+          .reviewId,
+        planless: randomUUID(),
+      };
+      await relaxedInsert(tx, "ExpertReview", {
+        id: ids.planless,
+        rating: 5,
+        expertProfileId: hostId,
+        learnerProfileId: (await learner(tx)).id,
+        track: "ONE_TO_ONE",
+      });
+      await recomputeConsultantRating(tx, hostId, NOW);
+      const where = publicExpertReviewsWhere({ expertProfileId: hostId });
+      return {
+        ids,
+        list: await readPublicReviewsPage(tx, where),
+        summary: await readPublicReviewSummary(tx, where),
+        count: await tx.expertReview.count({
+          where: { AND: [where, { deletedAt: null }] },
+        }),
+        person: await tx.expertProfile.findUniqueOrThrow({
+          where: { id: hostId },
+          select: { ratedReviewerCount: true },
+        }),
+        memberPage: await readPlanReviews(
+          tx,
+          { kind: "webinar", id: orgOnly.planId },
+          1,
+        ),
+      };
+    });
+    expect(new Set(out.list.reviews.map((r) => r.id))).toEqual(
+      new Set([
+        out.ids.archived,
+        out.ids.open,
+        out.ids.oneToOne,
+        out.ids.planless,
+      ]),
+    );
+    expect(out.summary.breakdown).toEqual({ 5: 1, 4: 1, 3: 1, 2: 1, 1: 0 });
+    expect(out.count).toBe(4);
+    // The four paid reviewers, the organisation-only one included; the plan-less review has no booking.
+    expect(out.person.ratedReviewerCount).toBe(4);
+    // Past the plan page's own gate a member still reads it.
+    expect(out.memberPage.firstPage.reviews.map((r) => r.id)).toEqual([
+      out.ids.orgOnly,
+    ]);
   });
 });
 

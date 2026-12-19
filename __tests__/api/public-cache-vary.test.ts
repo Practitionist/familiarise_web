@@ -32,6 +32,9 @@ jest.mock("../../lib/data/public-cache", () => ({
   purgeReviewSurfaces: jest.fn(),
 }));
 const mockFindMany = jest.fn(async (_args: { where?: unknown }) => []);
+const mockFindFirst = jest.fn(
+  async (_args: { where?: unknown }): Promise<unknown> => null,
+);
 const mockPlan = jest.fn(async (_args: unknown): Promise<unknown> => null);
 const mockMembership = jest.fn(
   async (_args: unknown): Promise<unknown> => null,
@@ -41,6 +44,7 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     expertReview: {
       findMany: (args: { where?: unknown }) => mockFindMany(args),
+      findFirst: (args: { where?: unknown }) => mockFindFirst(args),
     },
     webinarPlan: { findFirst: (args: unknown) => mockPlan(args) },
     classPlan: { findFirst: (args: unknown) => mockPlan(args) },
@@ -51,6 +55,8 @@ jest.mock("../../lib/prisma", () => ({
 import { NextRequest } from "next/server";
 import { publicCacheHeaders } from "../../lib/api/cdn-cache";
 import { GET } from "../../app/api/user/reviews/route";
+import { GET as getOneReview } from "../../app/api/user/reviews/[id]/route";
+import { PUBLIC_REVIEW_WHERE } from "../../lib/reviews-plan";
 
 describe("publicCacheHeaders", () => {
   it("names every query key and omits the vary header when none are read", () => {
@@ -215,6 +221,84 @@ describe("GET /api/user/reviews for a class or webinar page", () => {
       expect((await get(query)).status).toBe(400);
     }
     expect(mockPlan).not.toHaveBeenCalled();
+    expect(mockFindMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("the expert-level review reads leave out organisation-only plans", () => {
+  const predicate = JSON.stringify(PUBLIC_REVIEW_WHERE);
+
+  it.each([
+    ["by expert", "consultantId=0190a000-0000-7000-8000-000000000001"],
+    ["unfiltered", ""],
+    ["by rating", "rating=4"],
+  ])("the list %s", async (_case, query) => {
+    mockFindMany.mockClear();
+    await GET(new NextRequest(`http://localhost/api/user/reviews?${query}`));
+    const last = mockFindMany.mock.lastCall;
+    if (!last) throw new Error("the list was never read");
+    expect(JSON.stringify(last[0].where)).toContain(predicate);
+  });
+
+  it("one review by id answers 404 for an organisation-only plan's review", async () => {
+    mockFindFirst.mockClear();
+    const id = "0190a000-0000-7000-8000-0000000000aa";
+    const res = await getOneReview(
+      new NextRequest(`http://localhost/api/user/reviews/${id}`),
+      { params: Promise.resolve({ id }) },
+    );
+    expect(res.status).toBe(404);
+    const last = mockFindFirst.mock.lastCall;
+    if (!last) throw new Error("the review was never read");
+    expect(JSON.stringify(last[0].where)).toContain(predicate);
+  });
+});
+
+describe("an archived or another organisation's plan by plan id", () => {
+  const PLAN = "0190a000-0000-7000-8000-0000000000b2";
+  const base = {
+    visibility: "PUBLIC",
+    organizationId: null,
+    archivedAt: null,
+    expertProfileId: "0190a000-0000-7000-8000-0000000000a1",
+    expertProfile: { verificationStatus: "VERIFIED", deletedAt: null },
+    ratedReviewerCount: 5,
+  };
+
+  beforeEach(() => {
+    mockFindMany.mockClear();
+    mockSession.mockReset();
+    mockMembership.mockReset();
+  });
+
+  it("an archived plan's list is empty, as for an unknown id (its reviews stay on the expert's list)", async () => {
+    mockPlan.mockResolvedValue({ ...base, archivedAt: new Date() });
+    mockSession.mockResolvedValue(null);
+    const res = await GET(
+      new NextRequest(`http://localhost/api/user/reviews?classPlanId=${PLAN}`),
+    );
+    expect(await res.json()).toEqual({ data: [], nextCursor: null });
+    expect(mockFindMany).not.toHaveBeenCalled();
+  });
+
+  it("a member of organisation A reads nothing of organisation B's organisation-only plan", async () => {
+    const orgA = "0190a000-0000-7000-8000-0000000000e1";
+    const orgB = "0190a000-0000-7000-8000-0000000000e2";
+    mockPlan.mockResolvedValue({
+      ...base,
+      visibility: "ORG_ONLY",
+      organizationId: orgB,
+    });
+    mockSession.mockResolvedValue({
+      user: { id: "0190a000-0000-7000-8000-0000000000f1" },
+    });
+    mockMembership.mockImplementation(async (args: unknown) =>
+      JSON.stringify(args).includes(orgA) ? { id: "m1" } : null,
+    );
+    const res = await GET(
+      new NextRequest(`http://localhost/api/user/reviews?classPlanId=${PLAN}`),
+    );
+    expect(await res.json()).toEqual({ data: [], nextCursor: null });
     expect(mockFindMany).not.toHaveBeenCalled();
   });
 });

@@ -49,8 +49,11 @@ import { GET as consultationDetail } from "@/app/api/plans/consultations/[consul
 import { GET as subscriptionDetail } from "@/app/api/plans/subscriptions/[subscriptionPlanId]/route";
 import {
   getConsultantDetail,
+  getConsultantReviewSummary,
   getConsultantReviews,
 } from "@/lib/data/consultant-detail";
+import { getRecentReviews } from "@/lib/data/explore-experts";
+import { PUBLIC_REVIEW_WHERE } from "@/lib/reviews-plan";
 import {
   getFeaturedReviews,
   getHomeExperts,
@@ -283,4 +286,33 @@ it("orders each list a consumer reads first or truncates", async () => {
   ]) {
     expect(org.select[list].orderBy).toEqual([{ createdAt: "asc" }, tieBreak]);
   }
+});
+
+it("every expert-level public review reader, and the profile's review count, leaves out organisation-only plans", async () => {
+  const expertId = "0190a000-0000-7000-8000-000000000001";
+  resetRecording();
+  await getConsultantDetail(expertId);
+  await getConsultantReviews(expertId);
+  await getConsultantReviewSummary(expertId);
+  await getHomeReviews();
+  await getFeaturedReviews();
+  await getRecentReviews();
+  const predicate = JSON.stringify(PUBLIC_REVIEW_WHERE);
+  const reviewReads = calls.filter((c) => c.model === "expertReview");
+  expect(reviewReads.map((c) => c.method)).toEqual([
+    "findMany",
+    "groupBy",
+    "findMany",
+    "findMany",
+    "findMany",
+  ]);
+  for (const call of reviewReads) {
+    expect(JSON.stringify(call.args.where)).toContain(predicate);
+  }
+  const detail = calls.find((c) => c.model === "expertProfile")!.args as {
+    select: { _count: { select: { reviews: { where: unknown } } } };
+  };
+  expect(JSON.stringify(detail.select._count.select.reviews.where)).toContain(
+    predicate,
+  );
 });
