@@ -200,3 +200,31 @@ it("shows the staff tree the remedy counts and not which remedy gave up, whateve
   expect(table.queryByRole("link")).toBeNull();
   expect(table.queryByRole("button", { name: "Settle now" })).toBeNull();
 });
+
+it("settles only after REFUND is typed, says what cannot be undone, and sends the word", async () => {
+  serve([INCIDENT]);
+  renderTab();
+  const table = within(await screen.findByRole("table"));
+  fireEvent.click(table.getByRole("button", { name: "Settle now" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  expect(dialog.getByRole("note").textContent).toMatch(/cannot be undone/);
+  fireEvent.change(dialog.getByLabelText("Reason (kept in the audit log)"), {
+    target: { value: "The outage window is confirmed" },
+  });
+  const settle = dialog.getByRole("button", { name: "Settle" });
+  expect(settle).toBeDisabled();
+  fireEvent.change(dialog.getByLabelText(/to confirm/), {
+    target: { value: "REFUND" },
+  });
+  fireEvent.click(settle);
+  await waitFor(() =>
+    expect(requested()).toContain(`/api/admin/incidents/${INCIDENT.id}/settle`),
+  );
+  const [, init] = (global.fetch as jest.Mock).mock.calls.find(([url]) =>
+    String(url).endsWith("/settle"),
+  ) as [string, RequestInit];
+  expect(JSON.parse(String(init.body))).toEqual({
+    reason: "The outage window is confirmed",
+    confirm: "REFUND",
+  });
+});

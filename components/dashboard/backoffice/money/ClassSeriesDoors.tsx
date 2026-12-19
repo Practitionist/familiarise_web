@@ -166,6 +166,9 @@ export function ClassSeriesDoors({
                       confirm: "Cancel session",
                       body: { occurrenceId: o.id },
                       success: () => "Session cancelled for the host",
+                      typed: TYPED_CONFIRM_WORDS.cancel,
+                      warning:
+                        "The session is cancelled for every attendee and they are told. A cancel cannot be undone.",
                     })
                   }
                 >

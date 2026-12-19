@@ -6,7 +6,10 @@ import type { TypedConfirmWord } from "@/lib/ui/typed-confirm";
 /** The body field that carries the word a dialog asked the operator to type. */
 export const typedConfirmShape = { confirm: z.string().max(40).optional() };
 
-/** A door whose word is always asked: the body must carry exactly that word (400 `INVALID_BODY` otherwise). */
+/**
+ * A door that refunds or cancels for more than one person always asks for a word (REFUND or CANCEL);
+ * a single-target door asks only at the typed-confirm amount. Always-asked: exactly that word, else 400 `INVALID_BODY`.
+ */
 export const requiredConfirmShape = (word: TypedConfirmWord) => ({
   confirm: z.literal(word, { error: `Type ${word} to confirm.` }),
 });
