@@ -1740,9 +1740,12 @@ function buildLifecycleUpdateData(
     input.priority && input.priority !== existing.priority
       ? tightenDeadlinesForPriorityRaise(existing, input.priority, now)
       : {};
+  // Lifecycle stamps move only on a real transition; repeating the current status keeps them.
+  const moved =
+    input.status && input.status !== existing.status ? input.status : undefined;
   return {
     ...(input.status ? { status: input.status } : {}),
-    ...buildStatusDatesPatch(input.status, existing, now),
+    ...buildStatusDatesPatch(moved, existing, now),
     ...(input.priority ? { priority: input.priority } : {}),
     ...tightened,
     ...(input.assignedToId !== undefined
@@ -1756,7 +1759,7 @@ function buildLifecycleUpdateData(
       : {}),
     ...(newMessages ? { messageSeq: { increment: newMessages } } : {}),
     ...resolutionNotePatch(existing, resolutionNote, now),
-    ...(input.status && input.status !== "RESOLVED" && input.status !== "CLOSED"
+    ...(moved && moved !== "RESOLVED" && moved !== "CLOSED"
       ? reopenedClockPatch(existing, input.priority ?? existing.priority, now)
       : {}),
   };

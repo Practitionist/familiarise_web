@@ -27,11 +27,12 @@ function complaintTitle(complaint: StaffComplaint): string {
 
 /** Whether the case an intake key already made records this same complaint, by this recorder. */
 async function sameComplaint(
+  db: Pick<Tx, "supportCase">,
   caseId: string,
   complaint: StaffComplaint,
   recordedById: string,
 ): Promise<boolean> {
-  const earlier = await prisma.supportCase.findUniqueOrThrow({
+  const earlier = await db.supportCase.findUniqueOrThrow({
     where: { id: caseId },
     select: {
       category: true,
@@ -68,6 +69,40 @@ async function sameComplaint(
 }
 
 /**
+ * Throws when the intake key already made a case: the case itself for a retry of
+ * the same complaint (no second row), 409 for the key reused for another one.
+ */
+async function refuseRecordedIntake(
+  db: Pick<Tx, "supportCase">,
+  ownerId: string,
+  complaint: StaffComplaint,
+  recordedById: string,
+): Promise<void> {
+  const earlier = await db.supportCase.findUnique({
+    where: {
+      submitterUserId_clientIntakeId: {
+        submitterUserId: ownerId,
+        clientIntakeId: complaint.clientIntakeId,
+      },
+    },
+    select: { id: true, referenceNumber: true },
+  });
+  if (!earlier) return;
+  if (!(await sameComplaint(db, earlier.id, complaint, recordedById)))
+    throw new OpsRefusal(
+      "INTAKE_KEY_REUSED",
+      "This request key was already used for a different complaint. Reload the dialog and record it again.",
+      409,
+    );
+  throw new OpsRefusal(
+    "ALREADY_RECORDED",
+    `This complaint is already recorded as ${earlier.referenceNumber}.`,
+    200,
+    { id: earlier.id, referenceNumber: earlier.referenceNumber },
+  );
+}
+
+/**
  * Before any audit row: refuses what the door cannot record, answers a retry of
  * an intake key with the case it made (no second row), refuses the key reused for
  * another complaint, and checks a new outside complainant's receipt allowance.
@@ -95,30 +130,7 @@ export async function prepareStaffComplaint(ctx: {
   } else {
     ownerId = await resolvePublicIntakeUserId();
   }
-  const earlier = await prisma.supportCase.findUnique({
-    where: {
-      submitterUserId_clientIntakeId: {
-        submitterUserId: ownerId,
-        clientIntakeId: complaint.clientIntakeId,
-      },
-    },
-    select: { id: true, referenceNumber: true },
-  });
-  if (earlier) {
-    if (!(await sameComplaint(earlier.id, complaint, ctx.actor.userId)))
-      throw new OpsRefusal(
-        "INTAKE_KEY_REUSED",
-        "This request key was already used for a different complaint. Reload the dialog and record it again.",
-        409,
-      );
-    // A retry of the same complaint: the case it made, and no second audit row.
-    throw new OpsRefusal(
-      "ALREADY_RECORDED",
-      `This complaint is already recorded as ${earlier.referenceNumber}.`,
-      200,
-      { id: earlier.id, referenceNumber: earlier.referenceNumber },
-    );
-  }
+  await refuseRecordedIntake(prisma, ownerId, complaint, ctx.actor.userId);
   if ("userId" in complaint.complainant) {
     prepared.set(complaint, { ownerId });
     return;
@@ -142,6 +154,9 @@ export async function recordStaffComplaintTx(
   if (!owner)
     throw new Error("recordStaffComplaintTx ran without its precheck");
   const { external } = owner;
+  // Submits of one intake key queue here; the later one answers from the committed case, and its throw rolls back the audit row.
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`staff-complaint:${owner.ownerId}:${complaint.clientIntakeId}`}, 42))`;
+  await refuseRecordedIntake(tx, owner.ownerId, complaint, recordedById);
   const supportCase = await createGrievanceCaseTx(tx, {
     category: complaint.category,
     ownerId: owner.ownerId,
