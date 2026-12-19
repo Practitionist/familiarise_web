@@ -1,0 +1,72 @@
+import type { BetterAuthPlugin } from "better-auth";
+import { APIError, createAuthMiddleware, isAPIError } from "better-auth/api";
+import prisma from "@/lib/prisma";
+import {
+  credentialMailBlocked,
+  readSendingStop,
+} from "@/lib/email/sending-stop";
+import {
+  EMAIL_SENDING_STOPPED,
+  sendingStoppedMessage,
+} from "@/lib/email/sending-stop-copy";
+
+/** Requests whose answer promises a sign-up code or a reset link. */
+const CREDENTIAL_MAIL_PATHS = new Set([
+  "/sign-up/email",
+  "/request-password-reset",
+  "/email-otp/send-verification-otp",
+]);
+
+/**
+ * The refusal while the account's sending is stopped, the same for every
+ * address so it reveals no account; null when the mail can go.
+ */
+async function sendingStoppedError(): Promise<APIError | null> {
+  const stop = await readSendingStop(prisma);
+  const now = new Date();
+  if (!stop || !credentialMailBlocked(stop, now)) return null;
+  const notice = { reason: stop.reason, until: stop.until.toISOString() };
+  return new APIError("SERVICE_UNAVAILABLE", {
+    code: EMAIL_SENDING_STOPPED,
+    message: sendingStoppedMessage(notice, (at) => `${at.toISOString()} UTC`),
+    sendingStop: notice,
+  });
+}
+
+/**
+ * Sign-up, a new verification code and a reset link are refused honestly
+ * while sending is stopped, before anything is created or sent. An unverified
+ * sign-in, whose answer says a code was sent, is turned into the same refusal.
+ */
+export const sendingStopPolicy = {
+  id: "sending-stop-policy",
+  hooks: {
+    before: [
+      {
+        matcher: (ctx) => CREDENTIAL_MAIL_PATHS.has(ctx.path ?? ""),
+        handler: createAuthMiddleware(async () => {
+          const error = await sendingStoppedError();
+          if (error) throw error;
+        }),
+      },
+    ],
+    after: [
+      {
+        matcher: (ctx) => ctx.path === "/sign-in/email",
+        handler: createAuthMiddleware(async (ctx) => {
+          const returned = ctx.context.returned;
+          if (
+            !isAPIError(returned) ||
+            returned.body?.code !== "EMAIL_NOT_VERIFIED"
+          ) {
+            return;
+          }
+          const error = await sendingStoppedError();
+          // A Response, because a thrown error here keeps the endpoint's 403 status.
+          if (error)
+            return Response.json(error.body, { status: error.statusCode });
+        }),
+      },
+    ],
+  },
+} satisfies BetterAuthPlugin;

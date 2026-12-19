@@ -35,6 +35,7 @@ import {
 } from "@/lib/auth/account-lifecycle";
 import { reportAuthLogToSentry } from "@/lib/auth/auth-logger";
 import { corePolicy } from "@/lib/auth/core-policy";
+import { sendingStopPolicy } from "@/lib/auth/sending-stop-policy";
 import {
   SESSION_PROFILES_AND_MEMBERSHIPS_SELECT,
   sessionProfilesAndMemberships,
@@ -609,6 +610,9 @@ export const auth = betterAuth({
 
     // Display-name rules, OTP type restriction, sign-up race answer.
     corePolicy,
+
+    // While email sending is stopped, a code or reset link is refused honestly.
+    sendingStopPolicy,
 
     // Password-changed notice and token cleanup after /change-password.
     accountLifecycle,

@@ -1,0 +1,615 @@
+/**
+ * The provider account's one row (`EmailSendingStop`): the sending stop and
+ * the quota numbers. Every path that calls Resend passes {@link passSendingGate}
+ * first and makes no call while the deadline is ahead or the message's tier is
+ * past its reserve line. A quota or rate refusal is recorded by one atomic
+ * upsert, in the transaction that settles the refused row ({@link stopSending}).
+ * Past the deadline one sender claims the trial send (`trialUntil`); its
+ * success ends the stop, and a refusal sets the next deadline. Credential mail
+ * follows {@link credentialMailBlocked} instead, the same rule its request
+ * endpoint answers by.
+ */
+import { Prisma, type EmailSendingStopReason } from "@prisma/client";
+import { z } from "zod";
+import { postOpsChat } from "@/lib/observability/ops-chat";
+import { UNSETTLED } from "@/lib/retry/provider-window";
+import type { StopClass } from "./classify";
+import {
+  heldTiers,
+  HELD_TIER_WHERE,
+  tierHold,
+  tierReleaseAt,
+  type MailTier,
+  type QuotaUsage,
+  type TierHold,
+} from "./mail-tier";
+import { stopReasonWords, type SendingStopView } from "./sending-stop-copy";
+
+/** The one Resend account every sender shares. */
+export const RESEND_ACCOUNT = "resend";
+
+/** A claimed trial send owns the stop this long; a worker that dies mid-trial frees it then. */
+export const TRIAL_LEASE_MS = 2 * 60_000;
+
+/** Resend documents no monthly reset instant, so the account tries once an hour. */
+export const MONTHLY_TRIAL_INTERVAL_MS = 60 * 60_000;
+
+/** A 429 without a usable Retry-After pauses sending this long. */
+export const RATE_LIMIT_PAUSE_MS = 5 * 60_000;
+
+/**
+ * A stop is actionable, and staff hear of it once, when its reason is a quota
+ * or it has more than this long left to run. The recording upsert decides it.
+ */
+export const ACTIONABLE_STOP_MS = 15 * 60_000;
+
+/**
+ * A sign-up code or reset link waits out a stop with at most this long left,
+ * well inside the auth send budget; a longer stop refuses the request instead.
+ */
+export const CREDENTIAL_WAIT_MS = 3_000;
+
+/** `lastError` prefix of a row the stop held or, for credential mail, did not send. */
+export const STOPPED_PREFIX = "stopped:";
+
+export interface SendingStop {
+  reason: EmailSendingStopReason;
+  refusal: string;
+  refusedAt: Date;
+  until: Date;
+}
+
+/** The stop as stored: `trialUntil` is set while a claimed trial send owns it. */
+export interface StoredStop extends SendingStop {
+  trialUntil: Date | null;
+}
+
+const STATE_SELECT = {
+  reason: true,
+  refusal: true,
+  refusedAt: true,
+  until: true,
+  trialUntil: true,
+  dailyUsed: true,
+  dailyLimit: true,
+  dailyResetsAt: true,
+  monthlyUsed: true,
+  monthlyLimit: true,
+  monthlyResetsAt: true,
+} as const;
+
+/** The account's row as read: a stop while `until` is set, and the quota numbers. */
+export interface SendingState {
+  reason: EmailSendingStopReason | null;
+  refusal: string | null;
+  refusedAt: Date | null;
+  until: Date | null;
+  trialUntil: Date | null;
+  dailyUsed: number | null;
+  dailyLimit: number | null;
+  dailyResetsAt: Date | null;
+  monthlyUsed: number | null;
+  monthlyLimit: number | null;
+  monthlyResetsAt: Date | null;
+}
+
+/** The reads and conditional writes outside a transaction; the Prisma client satisfies it. */
+export interface SendingStopStore {
+  emailSendingStop: {
+    findUnique(args: {
+      where: { provider: string };
+      select: typeof STATE_SELECT;
+    }): Promise<SendingState | null>;
+    updateMany(args: {
+      where: Prisma.EmailSendingStopWhereInput;
+      data: Prisma.EmailSendingStopUpdateManyMutationInput;
+    }): Promise<{ count: number }>;
+  };
+}
+
+/** What {@link stopSending} writes in its transaction. */
+export interface SendingStopTx {
+  $queryRaw(
+    query: TemplateStringsArray,
+    ...values: unknown[]
+  ): PromiseLike<unknown>;
+  emailOutbox: {
+    updateMany(
+      args: Prisma.EmailOutboxUpdateManyArgs,
+    ): Promise<Prisma.BatchPayload>;
+  };
+}
+
+/** Runs a transaction; the Prisma client satisfies it, and a relay store with its own tx shape. */
+export interface SendingStopWriter<Tx extends SendingStopTx = SendingStopTx> {
+  $transaction<T>(fn: (tx: Tx) => Promise<T>): Promise<T>;
+}
+
+/** The one read of the stop; the Prisma client satisfies it. */
+export interface SendingStopReader {
+  emailSendingStop: Pick<SendingStopStore["emailSendingStop"], "findUnique">;
+}
+
+const where = { provider: RESEND_ACCOUNT };
+
+export function readSendingState(
+  db: SendingStopReader,
+): Promise<SendingState | null> {
+  return db.emailSendingStop.findUnique({ where, select: STATE_SELECT });
+}
+
+/** The stop in a state row; null while sending runs. */
+export function stopOf(state: SendingState | null): StoredStop | null {
+  if (!state?.until || !state.reason) return null;
+  return {
+    reason: state.reason,
+    refusal: state.refusal ?? "",
+    refusedAt: state.refusedAt ?? state.until,
+    until: state.until,
+    trialUntil: state.trialUntil,
+  };
+}
+
+/** The quota numbers in a state row; no row means no reading and so no reserve. */
+export function usageOf(state: SendingState | null): QuotaUsage {
+  return {
+    daily: {
+      used: state?.dailyUsed ?? null,
+      limit: state?.dailyLimit ?? null,
+      resetsAt: state?.dailyResetsAt ?? null,
+    },
+    monthly: {
+      used: state?.monthlyUsed ?? null,
+      limit: state?.monthlyLimit ?? null,
+      resetsAt: state?.monthlyResetsAt ?? null,
+    },
+  };
+}
+
+export async function readSendingStop(
+  db: SendingStopReader,
+): Promise<StoredStop | null> {
+  return stopOf(await readSendingState(db));
+}
+
+/** Why a run stopped sending, in the classifier's words. */
+export type StoppedBy = "quota_daily" | "quota_monthly" | "rate_limited";
+
+const STOPPED_BY: Record<EmailSendingStopReason, StoppedBy> = {
+  DAILY_QUOTA: "quota_daily",
+  MONTHLY_QUOTA: "quota_monthly",
+  RATE_LIMIT: "rate_limited",
+};
+
+export function stoppedByOf(reason: EmailSendingStopReason): StoppedBy {
+  return STOPPED_BY[reason];
+}
+
+export function stopActive(stop: SendingStop | null, now: Date): boolean {
+  return stop !== null && stop.until > now;
+}
+
+/** When a refusal of `kind` at `refusedAt` lets sending resume. */
+export function stopDeadline(
+  kind: StopClass,
+  refusedAt: Date,
+  retryAfterMs: number | null,
+): { reason: EmailSendingStopReason; until: Date } {
+  const at = refusedAt.getTime();
+  if (kind === "quota_daily") {
+    // Resend resets the daily quota at 00:00 UTC.
+    return {
+      reason: "DAILY_QUOTA",
+      until: new Date(
+        Date.UTC(
+          refusedAt.getUTCFullYear(),
+          refusedAt.getUTCMonth(),
+          refusedAt.getUTCDate() + 1,
+        ),
+      ),
+    };
+  }
+  if (kind === "quota_monthly") {
+    return {
+      reason: "MONTHLY_QUOTA",
+      until: new Date(at + MONTHLY_TRIAL_INTERVAL_MS),
+    };
+  }
+  return {
+    reason: "RATE_LIMIT",
+    until: new Date(at + (retryAfterMs ?? RATE_LIMIT_PAUSE_MS)),
+  };
+}
+
+/** Milliseconds from a `retry-after` header in seconds; null when absent or unreadable. */
+export function retryAfterMs(
+  headers: Record<string, string> | null | undefined,
+): number | null {
+  const raw = headers?.["retry-after"];
+  if (raw === undefined || raw.trim() === "") return null;
+  const seconds = Number(raw);
+  return Number.isFinite(seconds) && seconds >= 0 ? seconds * 1_000 : null;
+}
+
+export type SendingGate =
+  | { open: true; trialUntil: Date | null }
+  | { open: false; stop: SendingStop }
+  | { open: false; reserve: TierHold };
+
+/** The one conditional write that makes this sender the trial: the deadline has passed and no live claim exists. */
+async function claimTrial(
+  db: SendingStopStore,
+  now: Date,
+): Promise<Date | null> {
+  const trialUntil = new Date(now.getTime() + TRIAL_LEASE_MS);
+  const { count } = await db.emailSendingStop.updateMany({
+    where: {
+      ...where,
+      until: { lte: now },
+      OR: [{ trialUntil: null }, { trialUntil: { lte: now } }],
+    },
+    data: { trialUntil },
+  });
+  return count === 1 ? trialUntil : null;
+}
+
+/**
+ * Read right before every provider call. Closed while the deadline is ahead,
+ * or while `tier` is past its reserve line; past the deadline, the one sender
+ * whose conditional write claims the trial makes the trial send, and every
+ * other sender stays closed until it ends or lapses.
+ */
+export async function passSendingGate(
+  db: SendingStopStore,
+  now: Date,
+  tier: MailTier,
+): Promise<SendingGate> {
+  const state = await readSendingState(db);
+  const stop = stopOf(state);
+  if (stop && stopActive(stop, now)) return { open: false, stop };
+  // A tier past its reserve line waits for its window and claims no trial.
+  const reserve = tierHold(tier, usageOf(state), now);
+  if (reserve) return { open: false, reserve };
+  if (!stop) return { open: true, trialUntil: null };
+  const trialUntil = await claimTrial(db, now);
+  return trialUntil ? { open: true, trialUntil } : { open: false, stop };
+}
+
+/**
+ * A sign-up code or reset link is refused exactly while the stop has more than
+ * {@link CREDENTIAL_WAIT_MS} left to run, or has run out while another sender
+ * holds its one trial; its request endpoint and its send both use this.
+ */
+export function credentialMailBlocked(
+  stop: (SendingStop & { trialUntil?: Date | null }) | null,
+  now: Date,
+): boolean {
+  if (stop === null) return false;
+  if (stop.until.getTime() > now.getTime() + CREDENTIAL_WAIT_MS) return true;
+  return (
+    stop.trialUntil !== undefined &&
+    stop.trialUntil !== null &&
+    stop.trialUntil > now
+  );
+}
+
+/**
+ * The gate for credential mail, by the same rule as its request: it waits out
+ * a stop ending within {@link CREDENTIAL_WAIT_MS}, then decides on the row it
+ * reads after the wait. A deadline moved on meanwhile keeps it closed, and
+ * past the deadline it sends only as the one trial, like every other sender.
+ */
+export async function passCredentialGate(
+  db: SendingStopStore,
+  wait: (ms: number) => Promise<void>,
+): Promise<SendingGate> {
+  let stop = await readSendingStop(db);
+  if (!stop) return { open: true, trialUntil: null };
+  if (credentialMailBlocked(stop, new Date())) return { open: false, stop };
+  const left = stop.until.getTime() - Date.now();
+  if (left > 0) {
+    await wait(left);
+    stop = await readSendingStop(db);
+    if (!stop) return { open: true, trialUntil: null };
+  }
+  const now = new Date();
+  if (stopActive(stop, now)) return { open: false, stop };
+  const trialUntil = await claimTrial(db, now);
+  return trialUntil ? { open: true, trialUntil } : { open: false, stop };
+}
+
+/**
+ * A trial Resend accepted ends the stop, keeping the quota numbers; a refusal
+ * written meanwhile has cleared the claim and keeps it. Best-effort.
+ */
+export async function endSendingStop(
+  db: SendingStopStore,
+  trialUntil: Date,
+): Promise<void> {
+  try {
+    await db.emailSendingStop.updateMany({
+      where: { ...where, trialUntil },
+      data: {
+        reason: null,
+        refusal: null,
+        refusedAt: null,
+        until: null,
+        trialUntil: null,
+        alertedAt: null,
+      },
+    });
+  } catch (error) {
+    console.error("[email] sending stop could not be ended:", error);
+  }
+}
+
+/**
+ * Read right before a call made under a trial claimed earlier: the claim must
+ * still be this sender's, and no newer deadline ahead. A refusal recorded
+ * meanwhile clears the claim, so the trial no longer authorises a call.
+ */
+export async function holdsTrial(
+  db: SendingStopReader,
+  trialUntil: Date,
+  now: Date,
+): Promise<boolean> {
+  const state = await readSendingState(db);
+  if (state?.trialUntil?.getTime() !== trialUntil.getTime()) return false;
+  return !(state.until && state.until > now);
+}
+
+/** A claimed trial that made no call frees the claim for the next sender, on every such exit. Best-effort. */
+export async function releaseTrial(
+  db: SendingStopStore,
+  trialUntil: Date,
+): Promise<void> {
+  try {
+    await db.emailSendingStop.updateMany({
+      where: { ...where, trialUntil },
+      data: { trialUntil: null },
+    });
+  } catch (error) {
+    console.error("[email] sending stop trial could not be released:", error);
+  }
+}
+
+/** The row the recording upsert returns, parsed: raw SQL answers are not typed. */
+const recordedRowsSchema = z.array(
+  z.object({
+    reason: z.enum(["DAILY_QUOTA", "MONTHLY_QUOTA", "RATE_LIMIT"]),
+    refusal: z.string(),
+    refusedAt: z.date(),
+    until: z.date(),
+    trialUntil: z.date().nullable(),
+    alert: z.boolean(),
+  }),
+);
+
+/**
+ * One atomic upsert: starts the stop, or keeps the later of the two deadlines
+ * with its reason, and always ends a trial in flight (a refusal answered after
+ * it was claimed). `alert` is true for the one write that first makes the stop
+ * actionable ({@link ACTIONABLE_STOP_MS}), decided on the row as this write
+ * leaves it. Returns the row as written, never a substitute for it.
+ */
+export async function recordSendingStop(
+  tx: Pick<SendingStopTx, "$queryRaw">,
+  stop: SendingStop,
+): Promise<{ alert: boolean; stop: StoredStop }> {
+  const now = new Date();
+  const actionableAfter = new Date(now.getTime() + ACTIONABLE_STOP_MS);
+  const later = Prisma.sql`EXCLUDED."until" > COALESCE("EmailSendingStop"."until", '-infinity'::timestamptz)`;
+  const keptReason = Prisma.sql`CASE WHEN ${later} THEN EXCLUDED."reason" ELSE "EmailSendingStop"."reason" END`;
+  const keptUntil = Prisma.sql`GREATEST("EmailSendingStop"."until", EXCLUDED."until")`;
+  const rows = await tx.$queryRaw`
+    INSERT INTO "EmailSendingStop"
+      ("provider", "reason", "refusal", "refusedAt", "until", "createdAt", "updatedAt", "alertedAt")
+    VALUES (${RESEND_ACCOUNT}, ${stop.reason}::"EmailSendingStopReason", ${stop.refusal},
+            ${stop.refusedAt}, ${stop.until}, ${now}, ${now},
+            CASE WHEN ${stop.reason}::"EmailSendingStopReason" <> 'RATE_LIMIT'
+                   OR ${stop.until}::timestamptz > ${actionableAfter}::timestamptz
+                 THEN ${now}::timestamptz END)
+    ON CONFLICT ("provider") DO UPDATE SET
+      "reason" = ${keptReason},
+      "refusal" = CASE WHEN ${later} THEN EXCLUDED."refusal" ELSE "EmailSendingStop"."refusal" END,
+      "refusedAt" = CASE WHEN ${later} THEN EXCLUDED."refusedAt" ELSE "EmailSendingStop"."refusedAt" END,
+      "until" = ${keptUntil},
+      "trialUntil" = NULL,
+      "stopFromLimit" = false,
+      "alertedAt" = COALESCE("EmailSendingStop"."alertedAt",
+        CASE WHEN ${keptReason} <> 'RATE_LIMIT' OR ${keptUntil} > ${actionableAfter}::timestamptz
+             THEN ${now}::timestamptz END),
+      "updatedAt" = EXCLUDED."updatedAt"
+    RETURNING "reason", "refusal", "refusedAt", "until", "trialUntil",
+      COALESCE("alertedAt" = ${now}::timestamptz, false) AS "alert"`;
+  const [row] = recordedRowsSchema.parse(rows);
+  if (!row) throw new Error("the sending stop upsert returned no row");
+  const { alert, ...stored } = row;
+  return { alert, stop: stored };
+}
+
+/**
+ * Moves every queued non-credential message due before the deadline to it, so
+ * System health does not list mail that only waits, each lower tier a moment
+ * later so the higher one goes first. Credential mail is never replayed.
+ */
+export async function holdQueuedMail(
+  tx: Pick<SendingStopTx, "emailOutbox">,
+  until: Date,
+): Promise<number> {
+  let held = 0;
+  for (const tier of ["REQUIRED", "OPTIONAL", "CAMPAIGN"] as const) {
+    const releaseAt = tierReleaseAt(tier, until);
+    const { count } = await tx.emailOutbox.updateMany({
+      where: {
+        status: UNSETTLED,
+        OR: [{ nextRetryAt: null }, { nextRetryAt: { lt: releaseAt } }],
+        AND: [HELD_TIER_WHERE[tier]],
+      },
+      data: { nextRetryAt: releaseAt },
+    });
+    held += count;
+  }
+  return held;
+}
+
+/** The `lastError` of a row the stop held or did not send. */
+export function stoppedError(
+  reason: EmailSendingStopReason,
+  text: string,
+): string {
+  return `${STOPPED_PREFIX}${reason.toLowerCase()}: ${text}`;
+}
+
+/** Returned by `attempt()` in place of a send while the provider account's sending is stopped. */
+export class EmailSendingStoppedError extends Error {
+  constructor(readonly stop: SendingStop) {
+    super(`sending is stopped until ${stop.until.toISOString()}`);
+    this.name = "EmailSendingStoppedError";
+  }
+}
+
+export interface StopOutcome {
+  stop: SendingStop;
+  /** This refusal first made the stop actionable: staff hear of it once, here. */
+  alert: boolean;
+  held: number;
+}
+
+/**
+ * One transaction: the stop (started, or moved later), the refused row's own
+ * outcome (`settle`) and the hold on the queue behind it, so a refusal is never
+ * recorded without its stop. Posts the one ops-chat line when the stop starts and pages staff.
+ * Null when the transaction failed: nothing was written and the row is as it was.
+ */
+export async function stopSending<Tx extends SendingStopTx>(
+  db: SendingStopWriter<Tx>,
+  refused: SendingStop,
+  settle: (tx: Tx, stop: SendingStop) => Promise<number>,
+): Promise<StopOutcome | null> {
+  let outcome: StopOutcome;
+  try {
+    outcome = await db.$transaction(async (tx) => {
+      const { alert, stop } = await recordSendingStop(tx, refused);
+      const own = await settle(tx, stop);
+      const held = own + (await holdQueuedMail(tx, stop.until));
+      return { stop, alert, held };
+    });
+  } catch (error) {
+    console.error("[email] sending stop could not be recorded:", error);
+    return null;
+  }
+  console.warn(
+    `[email] sending stopped until ${outcome.stop.until.toISOString()} (${stopReasonWords(outcome.stop.reason)})`,
+  );
+  if (outcome.alert) {
+    await postOpsChat(
+      `:hourglass: [email] Sending stopped until ${outcome.stop.until.toISOString()} (${stopReasonWords(outcome.stop.reason)}); ${outcome.held} email(s) waiting. ${outcome.stop.refusal}`,
+    );
+  }
+  return outcome;
+}
+
+const VIEW_SELECT = {
+  ...STATE_SELECT,
+  dailyReadLimit: true,
+  monthlyReadLimit: true,
+  dailyPlanLimit: true,
+  monthlyPlanLimit: true,
+  limitsFromRead: true,
+  usageReadAt: true,
+  planLimitSetAt: true,
+  planLimitOpsActionId: true,
+  stopFromLimit: true,
+} as const;
+
+type ViewState = SendingState & {
+  dailyReadLimit: number | null;
+  monthlyReadLimit: number | null;
+  dailyPlanLimit: number | null;
+  monthlyPlanLimit: number | null;
+  limitsFromRead: boolean;
+  usageReadAt: Date | null;
+  planLimitSetAt: Date | null;
+  planLimitOpsActionId: string | null;
+  stopFromLimit: boolean;
+};
+
+/** The reads System health makes for sending; the Prisma client satisfies it. */
+export interface SendingStopViewReader {
+  emailSendingStop: {
+    findUnique(args: {
+      where: { provider: string };
+      select: typeof VIEW_SELECT;
+    }): Promise<ViewState | null>;
+  };
+  emailOutbox: { count(args: Prisma.EmailOutboxCountArgs): Promise<number> };
+  opsActionLog: {
+    findUnique(args: {
+      where: { id: string };
+      select: { actor: { select: { name: true } } };
+    }): Promise<{ actor: { name: string | null } | null } | null>;
+  };
+}
+
+/**
+ * System health's view of sending: the stop, the quota with the tiers it
+ * holds, both limit sources with the one in force, and whether the reserve is
+ * off because no monthly limit is known while a real sender is configured.
+ */
+export async function readSendingStopView(
+  db: SendingStopViewReader,
+  now: Date,
+  senderConfigured = Boolean(process.env.RESEND_API_KEY),
+): Promise<SendingStopView> {
+  const state = await db.emailSendingStop.findUnique({
+    where,
+    select: VIEW_SELECT,
+  });
+  const stop = stopOf(state);
+  const active = stop && stopActive(stop, now) ? stop : null;
+  const usage = usageOf(state);
+  const waiting = await db.emailOutbox.count({ where: { status: UNSETTLED } });
+  const setBy = state?.planLimitOpsActionId
+    ? await db.opsActionLog.findUnique({
+        where: { id: state.planLimitOpsActionId },
+        select: { actor: { select: { name: true } } },
+      })
+    : null;
+  return {
+    stop: active
+      ? {
+          reason: active.reason,
+          until: active.until.toISOString(),
+          fromLimit: state?.stopFromLimit === true,
+        }
+      : null,
+    usage: (["daily", "monthly"] as const).flatMap((window) => {
+      const { used, limit } = usage[window];
+      return used !== null && limit !== null ? [{ window, used, limit }] : [];
+    }),
+    heldTiers: heldTiers(usage, now),
+    waiting,
+    limits: (["daily", "monthly"] as const).map((window) => ({
+      window,
+      inForce: usage[window].limit,
+      read:
+        (window === "daily"
+          ? state?.dailyReadLimit
+          : state?.monthlyReadLimit) ?? null,
+      plan:
+        (window === "daily"
+          ? state?.dailyPlanLimit
+          : state?.monthlyPlanLimit) ?? null,
+    })),
+    limitsFrom: state?.limitsFromRead ? "resend" : "admin",
+    usageReadAt: state?.usageReadAt?.toISOString() ?? null,
+    planSetBy: state?.planLimitSetAt
+      ? {
+          name: setBy?.actor?.name ?? null,
+          at: state.planLimitSetAt.toISOString(),
+        }
+      : null,
+    reserveOff: senderConfigured && usage.monthly.limit === null,
+  };
+}

@@ -14,6 +14,7 @@ const mockFindMany = jest.fn();
 
 jest.mock("../../lib/email/deliver", () => ({
   deliver: (...args: unknown[]) => mockDeliver(...args),
+  deliverUnreported: (...args: unknown[]) => mockDeliver(...args),
 }));
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,

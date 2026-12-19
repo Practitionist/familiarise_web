@@ -16,12 +16,20 @@ const mockUpdateMany = jest.fn();
 const mockFindSuppression = jest.fn();
 const mockPolicyUser = jest.fn();
 const mockCaptureException = jest.fn();
+const mockCaptureMessage = jest.fn();
+const mockQueryRaw = jest.fn();
 
 jest.mock("resend", () => ({
   Resend: jest.fn().mockImplementation(() => ({
     emails: { send: (...args: unknown[]) => mockSend(...args) },
   })),
 }));
+
+const mockTxUpdate = jest.fn();
+const mockStop: { store: ReturnType<typeof fakeStopStore> | null } = {
+  store: null,
+};
+const mockStopTable = () => mockStop.store?.emailSendingStop;
 
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -36,6 +44,19 @@ jest.mock("../../lib/prisma", () => ({
     emailSuppression: {
       findUnique: (...args: unknown[]) => mockFindSuppression(...args),
     },
+    // A send's quota headers are recorded outside any transaction.
+    $queryRaw: (...args: unknown[]) => mockQueryRaw(...args),
+    // Reads, the trial's claim, release and end; a stop is only ever recorded inside a transaction.
+    emailSendingStop: {
+      findUnique: async () => (await mockStopTable()?.findUnique()) ?? null,
+      updateMany: (args: never) => mockStopTable()?.updateMany(args),
+    },
+    $transaction: (fn: (tx: unknown) => Promise<unknown>) =>
+      fn({
+        emailOutbox: { updateMany: (args: unknown) => mockTxUpdate(args) },
+        $queryRaw: (sql: TemplateStringsArray, ...values: unknown[]) =>
+          mockStop.store?.$queryRaw(sql, ...values),
+      }),
   },
 }));
 
@@ -45,6 +66,7 @@ jest.mock("../../lib/email/render", () => ({
 jest.mock("@sentry/core", () => jest.requireMock("@sentry/nextjs"));
 jest.mock("@sentry/nextjs", () => ({
   captureException: (...args: unknown[]) => mockCaptureException(...args),
+  captureMessage: (...args: unknown[]) => mockCaptureMessage(...args),
 }));
 
 import { SUPPORT_EMAIL } from "@/lib/company";
@@ -55,7 +77,24 @@ import {
   type RenderedEmail,
 } from "@/lib/email/deliver";
 import { idempotencyKeyFor } from "@/lib/email/idempotency";
-import { isTerminalSendError } from "@/lib/email/classify";
+import {
+  credentialMailBlocked,
+  readSendingStop,
+  recordSendingStop,
+} from "@/lib/email/sending-stop";
+import prisma from "@/lib/prisma";
+import {
+  dailyStop,
+  fakeStopStore,
+  type FakeStop,
+} from "../fixtures/sending-stop-store";
+
+/** An inline settle: only while unsettled and before the relay spent an attempt on the row. */
+const inline = (id: string) => ({
+  id,
+  status: { in: ["PENDING", "RETRY"] },
+  attempts: 0,
+});
 
 const message: RenderedEmail = {
   from: "Familiarise <onboarding@mail.familiarisenow.com>",
@@ -69,6 +108,8 @@ const OLD_KEY = process.env.RESEND_API_KEY;
 beforeEach(() => {
   mockFindSuppression.mockResolvedValue(null);
   mockUpdateMany.mockResolvedValue({ count: 1 });
+  mockTxUpdate.mockResolvedValue({ count: 1 });
+  mockStop.store = fakeStopStore();
 });
 afterEach(() => {
   if (OLD_KEY === undefined) delete process.env.RESEND_API_KEY;
@@ -105,6 +146,10 @@ describe("deliver — missing key (#1298 Fix 3)", () => {
     expect(mockUpdate.mock.calls[0][0].data.status).toBeUndefined();
     // Resend never saw the key, so the replay window is not started.
     expect(mockUpdateMany).not.toHaveBeenCalled();
+    expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
+    expect(mockCaptureMessage.mock.calls[0][1]).toMatchObject({
+      fingerprint: ["email-send-terminal", "not_configured"],
+    });
   });
 });
 
@@ -152,7 +197,7 @@ describe("stage + attempt (#1654)", () => {
     expect(options.idempotencyKey).toBe(staged?.idempotencyKey);
     expect(options.signal).toBeInstanceOf(AbortSignal);
     expect(mockUpdate).toHaveBeenCalledWith({
-      where: { id: "fe-tx", status: { in: ["PENDING", "RETRY"] } },
+      where: inline("fe-tx"),
       data: expect.objectContaining({
         status: "SENT",
         resendId: "re-123",
@@ -179,7 +224,7 @@ describe("stage + attempt (#1654)", () => {
     expect(mockCaptureException).not.toHaveBeenCalled();
   });
 
-  it("dead-letters the row on a terminal error and pages once per reason", async () => {
+  it("dead-letters the row on a terminal error and returns its kind without paging", async () => {
     mockSend.mockResolvedValue({
       data: null,
       error: { message: "API key is invalid", name: "validation_error" },
@@ -193,18 +238,250 @@ describe("stage + attempt (#1654)", () => {
       { budgetMs: 3_000 },
     );
 
-    expect(result.success).toBe(false);
+    expect(result).toMatchObject({
+      success: false,
+      failure: { kind: "terminal:invalid_api_key" },
+    });
     expect(mockUpdate).toHaveBeenCalledWith({
-      where: { id: "fe-3", status: { in: ["PENDING", "RETRY"] } },
+      where: inline("fe-3"),
       data: {
         status: "DEAD_LETTER",
         lastError: "validation_error: API key is invalid",
       },
     });
-    expect(mockCaptureException.mock.calls[0][1]).toMatchObject({
-      level: "error",
-      fingerprint: ["email-send-terminal", "invalid_api_key"],
+    expect(mockCaptureException).not.toHaveBeenCalled();
+    expect(mockCaptureMessage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["daily_quota_exceeded", "quota_daily", "DAILY_QUOTA", "daily"],
+    ["monthly_quota_exceeded", "quota_monthly", "MONTHLY_QUOTA", "monthly"],
+  ])(
+    "writes the stop for %s with the refused row's outcome in one transaction, and deliver() reports once",
+    async (name, kind, reason, period) => {
+      mockCreate.mockResolvedValue({ id: "fe-q" });
+      mockSend.mockResolvedValue({
+        data: null,
+        error: { name, statusCode: 429, message: "quota reached" },
+        headers: null,
+      });
+
+      const result = await deliver(message, "APPOINTMENT_BOOKED");
+
+      const stop = mockStop.store?.current();
+      expect(stop).toMatchObject({ reason, refusal: `${name}: quota reached` });
+      expect(result).toMatchObject({ success: false, failure: { kind } });
+      const [row, queued] = mockTxUpdate.mock.calls.map(([args]) => args);
+      expect(row).toEqual({
+        where: inline("fe-q"),
+        data: {
+          status: "RETRY",
+          nextRetryAt: stop?.until,
+          lastError: `stopped:${reason.toLowerCase()}: ${name}: quota reached`,
+          firstAttemptAt: null,
+        },
+      });
+      // Mail queued behind it waits for the same deadline, so none of it reads as overdue.
+      expect(queued.data).toEqual({ nextRetryAt: stop?.until });
+      expect(mockUpdate).not.toHaveBeenCalled();
+      expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
+      expect(mockCaptureMessage.mock.calls[0][1]).toMatchObject({
+        fingerprint: ["email-quota", period],
+      });
+    },
+  );
+});
+
+describe("quota reserves", () => {
+  const midnight = () => {
+    const now = new Date();
+    return new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1),
+    );
+  };
+  beforeEach(() => {
+    process.env.RESEND_API_KEY = "re_test";
+    mockUpdate.mockResolvedValue({ count: 1 });
+    mockQueryRaw.mockResolvedValue([]);
+    mockPolicyUser.mockResolvedValue({
+      email: "user@example.com",
+      erasedAt: null,
+      notificationPreferences: null,
     });
+  });
+
+  it("holds mail a person can switch off at 80% of the day, without a call, until the reset; required mail still goes", async () => {
+    const reset = midnight();
+    mockStop.store = fakeStopStore(null, {
+      dailyUsed: 80,
+      dailyLimit: 100,
+      dailyResetsAt: reset,
+    });
+    mockSend.mockResolvedValue({
+      data: { id: "re-1" },
+      error: null,
+      headers: null,
+    });
+
+    const optional = await attempt(
+      { id: "fe-o", idempotencyKey: "k1" },
+      {
+        ...message,
+        deliveryPolicy: { userId: "user-1", category: "APPOINTMENTS" },
+      },
+      "APPOINTMENT_BOOKED",
+      { budgetMs: 3_000 },
+    );
+    const required = await attempt(
+      { id: "fe-r", idempotencyKey: "k2" },
+      message,
+      "PAYMENT_SUCCESS",
+      { budgetMs: 3_000 },
+    );
+
+    expect(optional).toMatchObject({ success: false, staged: true });
+    expect(optional).not.toHaveProperty("failure");
+    expect(required.success).toBe(true);
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(mockUpdate.mock.calls[0][0]).toEqual({
+      where: inline("fe-o"),
+      data: {
+        nextRetryAt: new Date(reset.getTime() + 1_000),
+        lastError: "reserved:optional: daily quota 80 of 100 used",
+      },
+    });
+  });
+
+  it("records the quota counts a send response carries", async () => {
+    mockSend.mockResolvedValue({
+      data: { id: "re-2" },
+      error: null,
+      headers: {
+        "x-resend-daily-quota": "42",
+        "x-resend-monthly-quota": "900",
+      },
+    });
+
+    await attempt(
+      { id: "fe-q", idempotencyKey: "k3" },
+      message,
+      "PAYMENT_SUCCESS",
+      { budgetMs: 3_000 },
+    );
+
+    // The statement's parameters, nested fragments included.
+    const flat = (value: unknown): unknown[] =>
+      typeof value === "object" &&
+      value !== null &&
+      "values" in value &&
+      Array.isArray(value.values)
+        ? value.values.flatMap(flat)
+        : [value];
+    const values = mockQueryRaw.mock.calls.flatMap(([, ...rest]) =>
+      rest.flatMap(flat),
+    );
+    expect(values).toEqual(expect.arrayContaining([42, 900]));
+  });
+});
+
+describe("while sending is stopped", () => {
+  const ahead = () => new Date(Date.now() + 3_600_000);
+  beforeEach(() => {
+    process.env.RESEND_API_KEY = "re_test";
+    mockUpdate.mockResolvedValue({ count: 1 });
+  });
+
+  it("makes no Resend call: other mail waits for the deadline, and a code or link is recorded as not sent", async () => {
+    const until = ahead();
+    mockStop.store = fakeStopStore(dailyStop(until));
+
+    const held = await attempt(
+      { id: "fe-h", idempotencyKey: "k1" },
+      message,
+      "APPOINTMENT_BOOKED",
+      { budgetMs: 3_000 },
+    );
+    const code = await attempt(
+      { id: "fe-c", idempotencyKey: "k2" },
+      message,
+      "EMAIL_VERIFICATION",
+      { budgetMs: 3_000 },
+    );
+
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(mockUpdateMany).not.toHaveBeenCalled();
+    expect(held).toMatchObject({ success: false, staged: true });
+    expect(held).not.toHaveProperty("failure");
+    expect(code).not.toHaveProperty("failure");
+    const stopped = expect.stringMatching(/^stopped:daily_quota: /);
+    expect(mockUpdate.mock.calls.map(([args]) => args)).toEqual([
+      {
+        where: inline("fe-h"),
+        data: { nextRetryAt: until, lastError: stopped },
+      },
+      {
+        where: inline("fe-c"),
+        data: { status: "DEAD_LETTER", lastError: stopped },
+      },
+    ]);
+    expect(mockCaptureMessage).not.toHaveBeenCalled();
+  });
+
+  it("claims the one trial send once the deadline has passed, and its success ends the stop", async () => {
+    mockStop.store = fakeStopStore(dailyStop(new Date(Date.now() - 1_000)));
+    mockSend.mockResolvedValue({
+      data: { id: "re-trial" },
+      error: null,
+      headers: null,
+    });
+
+    const result = await attempt(
+      { id: "fe-t", idempotencyKey: "k" },
+      message,
+      "APPOINTMENT_BOOKED",
+      { budgetMs: 3_000 },
+    );
+
+    expect(result.success).toBe(true);
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    // The claim, then the end of the stop on the trial's success.
+    expect(mockStop.store.emailSendingStop.updateMany).toHaveBeenCalledTimes(2);
+    expect(mockStop.store.current()).toBeNull();
+  });
+});
+
+describe("a trial claimed for a send that is never made", () => {
+  it("is released when the anchor cannot be written, so the next sender can make the trial", async () => {
+    process.env.RESEND_API_KEY = "re_test";
+    mockUpdate.mockResolvedValue({ count: 1 });
+    mockStop.store = fakeStopStore(dailyStop(new Date(Date.now() - 1_000)));
+    mockUpdateMany.mockRejectedValueOnce(new Error("connection lost"));
+
+    await attempt(
+      { id: "fe-a", idempotencyKey: "k" },
+      message,
+      "APPOINTMENT_BOOKED",
+      { budgetMs: 3_000 },
+    );
+
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(mockStop.store.current()).toMatchObject({ trialUntil: null });
+  });
+});
+
+describe("a failed staging write", () => {
+  it("is reported once by deliver(), and never by stage() for a caller that reports once per run", async () => {
+    delete process.env.RESEND_API_KEY;
+    mockCreate.mockRejectedValue(new Error("connection lost"));
+
+    expect(await stage(message, "WELCOME", { quiet: true })).toBeNull();
+    expect(mockCaptureException).not.toHaveBeenCalled();
+    await deliver(message, "WELCOME");
+
+    expect(
+      mockCaptureException.mock.calls.length +
+        mockCaptureMessage.mock.calls.length,
+    ).toBe(1);
   });
 });
 
@@ -264,22 +541,9 @@ describe("idempotencyKeyFor", () => {
       "fe-1",
     );
     expect(workerKey).toBe(senderKey);
-    // A transient error stays a warning; only terminal causes page.
-    expect(mockCaptureException.mock.calls[0][1]).toMatchObject({
-      level: "warning",
-    });
-  });
-});
-
-describe("isTerminalSendError", () => {
-  it("recognises a dead key and an unverified domain, not a transient failure", () => {
-    expect(isTerminalSendError("API key is invalid")).toBe(true);
-    expect(
-      isTerminalSendError("The mail.familiarisenow.com domain is not verified"),
-    ).toBe(true);
-    expect(isTerminalSendError("Resend 503")).toBe(false);
-    expect(isTerminalSendError("fetch failed: ETIMEDOUT")).toBe(false);
-    expect(isTerminalSendError(undefined)).toBe(false);
+    // A rate limit is no failure to page: the row is durable and the relay sends it.
+    expect(mockCaptureException).not.toHaveBeenCalled();
+    expect(mockCaptureMessage).not.toHaveBeenCalled();
   });
 });
 
@@ -419,7 +683,7 @@ describe("attempt-time recipient recheck and first-attempt anchor", () => {
       expect(mockSend).not.toHaveBeenCalled();
       expect(mockUpdateMany).not.toHaveBeenCalled();
       expect(mockUpdate).toHaveBeenCalledWith({
-        where: { id: "fe-p", status: { in: ["PENDING", "RETRY"] } },
+        where: inline("fe-p"),
         data: { status: "DEAD_LETTER", lastError },
       });
       expect(mockCaptureException).not.toHaveBeenCalled();
@@ -441,7 +705,7 @@ describe("attempt-time recipient recheck and first-attempt anchor", () => {
 
       expect(mockSend).not.toHaveBeenCalled();
       expect(mockUpdate).toHaveBeenCalledWith({
-        where: { id: "fe-p", status: { in: ["PENDING", "RETRY"] } },
+        where: inline("fe-p"),
         data: {
           status: "DEAD_LETTER",
           lastError: "policy:recipient_not_admin",
@@ -461,7 +725,7 @@ describe("attempt-time recipient recheck and first-attempt anchor", () => {
 
     expect(mockSend).not.toHaveBeenCalled();
     expect(mockUpdate).toHaveBeenCalledWith({
-      where: { id: "fe-p", status: { in: ["PENDING", "RETRY"] } },
+      where: inline("fe-p"),
       data: { status: "DEAD_LETTER", lastError: "suppressed:COMPLAINT" },
     });
   });
@@ -518,6 +782,47 @@ describe("credential send retry", () => {
     return pending;
   }
 
+  // Another sender's refusal ends the trial: the store's upsert clears the claim and moves the deadline on.
+  const refusedElsewhere = () =>
+    recordSendingStop(
+      mockStop.store ?? fakeStopStore(),
+      dailyStop(new Date(Date.now() + 3_600_000)),
+    );
+
+  it("makes no retry once another sender's refusal ended the trial it held", async () => {
+    mockStop.store = fakeStopStore(dailyStop(new Date(Date.now() - 1_000)));
+    mockSend.mockImplementationOnce(async () => {
+      await refusedElsewhere();
+      return resendError("internal_server_error", 500);
+    });
+    const staged = await stage(message, "PASSWORD_RESET");
+
+    const result = await settle(
+      attempt(staged, message, "PASSWORD_RESET", { budgetMs: 8_000 }),
+    );
+
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(result.success).toBe(false);
+  });
+
+  it("makes no first call when a refusal ended its trial while the anchor was written, and clears that anchor", async () => {
+    mockStop.store = fakeStopStore(dailyStop(new Date(Date.now() - 1_000)));
+    mockUpdateMany.mockImplementationOnce(async () => {
+      await refusedElsewhere();
+      return { count: 1 };
+    });
+    const staged = await stage(message, "APPOINTMENT_BOOKED");
+
+    const result = await settle(
+      attempt(staged, message, "APPOINTMENT_BOOKED", { budgetMs: 8_000 }),
+    );
+
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(result.success).toBe(false);
+    const [stamp, clear] = mockUpdateMany.mock.calls.map(([args]) => args);
+    expect(clear.where.firstAttemptAt).toEqual(stamp.data.firstAttemptAt);
+  });
+
   it("waits out a rate-limit 429's retry-after, resends under the same row key, and marks the row SENT", async () => {
     mockSend
       .mockResolvedValueOnce(
@@ -547,6 +852,111 @@ describe("credential send retry", () => {
     });
     expect(mockCaptureException).not.toHaveBeenCalled();
   });
+
+  it("records a reset link's rate limit before anything else, and does not retry a pause longer than its wait", async () => {
+    mockSend.mockResolvedValue(
+      resendError("rate_limit_exceeded", 429, { "retry-after": "30" }),
+    );
+    const staged = await stage(message, "PASSWORD_RESET");
+
+    const result = await settle(
+      attempt(staged, message, "PASSWORD_RESET", { budgetMs: 8_000 }),
+    );
+
+    expect(result.success).toBe(false);
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(mockStop.store?.current()).toMatchObject({ reason: "RATE_LIMIT" });
+    expect(mockTxUpdate.mock.calls[0][0].data).toMatchObject({
+      status: "DEAD_LETTER",
+      lastError: expect.stringMatching(/^stopped:rate_limit: /),
+    });
+  });
+
+  it("keeps the account stop when a reset link's timeout is followed by a quota refusal, and records the link unconfirmed", async () => {
+    mockSend
+      .mockRejectedValueOnce(new DOMException("aborted", "AbortError"))
+      .mockResolvedValueOnce(resendError("daily_quota_exceeded", 429));
+    const staged = await stage(message, "PASSWORD_RESET");
+
+    await settle(
+      attempt(staged, message, "PASSWORD_RESET", { budgetMs: 8_000 }),
+    );
+
+    expect(mockSend).toHaveBeenCalledTimes(2);
+    expect(mockStop.store?.current()).toMatchObject({ reason: "DAILY_QUOTA" });
+    expect(mockTxUpdate.mock.calls[0][0].data).toMatchObject({
+      status: "DEAD_LETTER",
+      lastError: expect.stringMatching(/^review:delivery_unconfirmed: /),
+    });
+  });
+
+  // The request answers by `credentialMailBlocked`; the send after it by the gate in `attempt()`.
+  const SECOND = 1_000;
+  const states: Array<[string, (now: number) => FakeStop | null, boolean]> = [
+    ["no stop", () => null, true],
+    ["a rate-limit pause with 1 s left", (now) => pause(now, SECOND), true],
+    ["3 s left", (now) => pause(now, 3 * SECOND), true],
+    ["4 s left", (now) => pause(now, 4 * SECOND), false],
+    ["60 s left", (now) => pause(now, 60 * SECOND), false],
+    [
+      "a daily quota stop",
+      (now) => dailyStop(new Date(now + 3_600_000)),
+      false,
+    ],
+    [
+      "a monthly quota stop",
+      (now) => ({
+        ...dailyStop(new Date(now + 3_600_000)),
+        reason: "MONTHLY_QUOTA",
+      }),
+      false,
+    ],
+    [
+      "an elapsed stop, trial free",
+      (now) => dailyStop(new Date(now - 1)),
+      true,
+    ],
+    [
+      "an elapsed stop, trial held by another sender",
+      (now) => ({
+        ...dailyStop(new Date(now - 1)),
+        trialUntil: new Date(now + 60 * SECOND),
+      }),
+      false,
+    ],
+  ];
+  function pause(now: number, ms: number): FakeStop {
+    return {
+      reason: "RATE_LIMIT",
+      refusal: "rate_limit_exceeded: slow down",
+      refusedAt: new Date(now - SECOND),
+      until: new Date(now + ms),
+    };
+  }
+
+  it.each(states)(
+    "with %s, refuses the request exactly when the code would not be sent",
+    async (_, stateAt, sent) => {
+      mockSend.mockResolvedValue(ok);
+      mockStop.store = fakeStopStore(stateAt(Date.now()));
+
+      const refused = credentialMailBlocked(
+        await readSendingStop(prisma),
+        new Date(),
+      );
+      await settle(
+        attempt(
+          { id: "fe-c", idempotencyKey: "k" },
+          message,
+          "EMAIL_VERIFICATION",
+          { budgetMs: 8_000 },
+        ),
+      );
+
+      expect(refused).toBe(!sent);
+      expect(mockSend.mock.calls.length > 0).toBe(sent);
+    },
+  );
 
   it.each([
     [
@@ -592,7 +1002,7 @@ describe("credential send retry", () => {
     },
   );
 
-  it("records a send that failed twice on the row once and reports it once", async () => {
+  it("records a send that failed twice on the row once and leaves the report to its caller", async () => {
     mockSend.mockResolvedValue(resendError("internal_server_error", 503));
     const staged = await stage(message, "STAFF_INVITE");
 
@@ -606,7 +1016,8 @@ describe("credential send retry", () => {
     expect(mockUpdate.mock.calls[0][0].data).toEqual({
       lastError: "internal_server_error: internal_server_error",
     });
-    expect(mockCaptureException).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ failure: { kind: "transient" } });
+    expect(mockCaptureException).not.toHaveBeenCalled();
     // The row stays redacted: the retry stores nothing new.
     expect(mockCreate.mock.calls[0][0].data.htmlBody).toBe(
       "[redacted: this email carried a single-use credential]",
@@ -658,7 +1069,7 @@ describe("credential send retry", () => {
     );
 
     expect(mockSend).toHaveBeenCalledTimes(1);
-    expect(mockCaptureException).toHaveBeenCalledTimes(1);
+    expect(mockCaptureException).not.toHaveBeenCalled();
   });
 
   const timeout = () => new DOMException("aborted", "AbortError");
