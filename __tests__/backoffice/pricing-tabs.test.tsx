@@ -210,7 +210,7 @@ describe("Fee schedule", () => {
     fireEvent.click(screen.getAllByRole("button", { name: /Approve/ })[0]);
     const dialog = within(await screen.findByRole("dialog"));
     expect(dialog.getByRole("note")).toHaveTextContent(
-      /Payments captured from .* are charged these fees/,
+      /Orders placed from .* or from your approval if that time has passed, are charged these fees\. Earlier orders keep the fees they were quoted\./,
     );
     const confirm = dialog.getByRole("button", { name: "Approve schedule" });
     fireEvent.change(dialog.getByLabelText("Why you are approving"), {

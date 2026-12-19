@@ -376,7 +376,8 @@ export function FeeScheduleTab() {
           confirmLabel="Approve schedule"
           requireReason={{ label: "Why you are approving" }}
           requireTyped={FEE_SCHEDULE_APPROVE_WORD}
-          warning={`Payments captured from ${formatOperatorInstant(approveTarget.effectiveFrom)} are charged these fees. Only another approved schedule changes them.`}
+          // Checkout stamps the rate in force on each order; a schedule counts only once approved.
+          warning={`Orders placed from ${formatOperatorInstant(approveTarget.effectiveFrom)}, or from your approval if that time has passed, are charged these fees. Earlier orders keep the fees they were quoted. Only another approved schedule changes them.`}
           onConfirm={async ({ reason }) => {
             await callOpsDoor(
               `/api/admin/fee-schedules/${approveTarget.id}/approve`,

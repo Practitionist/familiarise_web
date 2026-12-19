@@ -305,6 +305,41 @@ describe("the reason before a change", () => {
     );
   });
 
+  it("retries offline setup only through the typed OFFLINE dialog; the hook adds no word itself", async () => {
+    renderPage(offline());
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Retry offline setup" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(sent()).toEqual([]);
+    const go = within(dialog).getByRole("button", { name: "Go offline" });
+    expect(go).toBeDisabled();
+    fireEvent.change(within(dialog).getByLabelText(/to confirm/), {
+      target: { value: "OFFLINE" },
+    });
+    fireEvent.click(go);
+    await waitFor(() =>
+      expect(sent()).toEqual([
+        expect.objectContaining({
+          method: "PATCH",
+          body: expect.objectContaining({
+            phase: "OFFLINE",
+            confirm: "OFFLINE",
+          }),
+        }),
+      ]),
+    );
+  });
+
+  it("downgrades to degraded without any typed word", async () => {
+    renderPage(offline());
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Downgrade to degraded" }),
+    );
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0].body).not.toHaveProperty("confirm");
+  });
+
   it("keeps End off until the reason is there, then sends it", async () => {
     const status = offline();
     status.state.reason = "";

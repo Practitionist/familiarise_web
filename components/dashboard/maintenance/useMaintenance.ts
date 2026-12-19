@@ -1,6 +1,5 @@
 "use client";
 
-import { TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
 import { useCallback, useEffect, useState } from "react";
 
 import { useToast } from "@/hooks/use-toast";
@@ -34,9 +33,9 @@ interface ChangeRequest {
   warned?: string;
 }
 
-/** Going offline carries the word the dialog asked for; the route requires it from another phase. */
-const offlineConfirm = (phase: ActivePhase) =>
-  phase === "OFFLINE" ? { confirm: TYPED_CONFIRM_WORDS.offline } : {};
+/** The word the operator typed in a dialog, forwarded as given; the hook never adds one. */
+const typedConfirm = (confirm: string | undefined) =>
+  confirm ? { confirm } : {};
 
 /**
  * The maintenance page's state and its three changes (start, update, end).
@@ -159,7 +158,7 @@ export function useMaintenance() {
     return iso;
   };
 
-  const start = async (phase: ActivePhase) => {
+  const start = async (phase: ActivePhase, confirm?: string) => {
     const estimatedEndIso = readEstimatedEnd();
     if (estimatedEndIso === false) return;
     const data = await change({
@@ -168,7 +167,7 @@ export function useMaintenance() {
         phase,
         reason,
         estimatedEnd: estimatedEndIso,
-        ...offlineConfirm(phase),
+        ...typedConfirm(confirm),
       },
       refused: "Failed to start maintenance",
       warned: "Maintenance started with warnings",
@@ -179,7 +178,7 @@ export function useMaintenance() {
     setHasEdits(false);
   };
 
-  const update = async (phase?: ActivePhase) => {
+  const update = async (phase?: ActivePhase, confirm?: string) => {
     const estimatedEndIso = readEstimatedEnd();
     if (estimatedEndIso === false) return;
     const data = await change({
@@ -187,7 +186,8 @@ export function useMaintenance() {
       body: {
         reason,
         estimatedEnd: estimatedEndIso,
-        ...(phase ? { phase, ...offlineConfirm(phase) } : {}),
+        ...(phase ? { phase } : {}),
+        ...typedConfirm(confirm),
       },
       refused: "Failed to update maintenance",
       warned: "Maintenance updated with warnings",

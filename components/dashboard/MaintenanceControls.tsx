@@ -138,18 +138,30 @@ export default function MaintenanceControls() {
                   tone="destructive"
                   requireTyped={TYPED_CONFIRM_WORDS.offline}
                   warning={OFFLINE_EFFECT}
-                  onConfirm={() => maintenance.update("OFFLINE")}
+                  onConfirm={() =>
+                    maintenance.update("OFFLINE", TYPED_CONFIRM_WORDS.offline)
+                  }
                 />
               )}
               {state.phase === "OFFLINE" && (
                 <>
-                  <Button
-                    variant="outline"
-                    onClick={() => void maintenance.update("OFFLINE")}
-                    disabled={blocked}
-                  >
-                    Retry offline setup
-                  </Button>
+                  {/* A retry can land after the site moved to DEGRADED, so it is typed like any step into OFFLINE. */}
+                  <ConfirmDialog
+                    trigger={
+                      <Button variant="outline" disabled={blocked}>
+                        Retry offline setup
+                      </Button>
+                    }
+                    title="Retry taking the site offline?"
+                    description={OFFLINE_EFFECT}
+                    confirmLabel="Go offline"
+                    tone="destructive"
+                    requireTyped={TYPED_CONFIRM_WORDS.offline}
+                    warning={OFFLINE_EFFECT}
+                    onConfirm={() =>
+                      maintenance.update("OFFLINE", TYPED_CONFIRM_WORDS.offline)
+                    }
+                  />
                   <Button
                     variant="secondary"
                     onClick={() => void maintenance.update("DEGRADED")}
@@ -200,7 +212,9 @@ export default function MaintenanceControls() {
                 tone="destructive"
                 requireTyped={TYPED_CONFIRM_WORDS.offline}
                 warning={OFFLINE_EFFECT}
-                onConfirm={() => maintenance.start("OFFLINE")}
+                onConfirm={() =>
+                  maintenance.start("OFFLINE", TYPED_CONFIRM_WORDS.offline)
+                }
               />
             </div>
           )}

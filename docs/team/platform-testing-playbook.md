@@ -1319,7 +1319,7 @@ Use these checklists to systematically test every feature. Check off each item a
 - [ ] Open a booking's drawer and check that "Scheduled At" and every session print the same IST time, with UTC on hover
 - [ ] Filter Appointments by Trial, and find a cancelled trial under Issues and a scheduled one under Scheduled
 - [ ] Check that a booking's timeline lists an answered reschedule once as "Proposed" and once as its answer, with no "approved → approved" row
-- [ ] On Money, check that Payments, Refunds, Disputes and the Earnings tab of Payouts name the buyer and the booking on every row, and that the names match the payment in the database
+- [ ] On Money, check that Payments, Refunds and Disputes name the buyer and the booking on every row, and that the names match the payment in the database
 - [ ] Page each money list to its last page and check that the "1–20 of N" total matches a count in the database
 - [ ] As STAFF, open the payments and refunds API responses in the network panel and check that no `payerVpaHash`, `payerPhoneHash`, `metadata` or `failureReason` appears, and that the disputes list carries no buyer email
 - [ ] Check that the Audit log names the person and the booking a row points at, and falls back to the kind and id for anything else
@@ -1349,6 +1349,7 @@ Use these checklists to systematically test every feature. Check off each item a
 - [ ] On the TDS tab of Invoices & tax, check that the financial year selected on load is the one open in India, record a filing dated today and check that it is stored as that calendar day at 00:00 UTC
 - [ ] Check that a refund above ₹25,000 runs at once for an admin, with the typed confirm, and that Payouts has no Approvals tab
 - [ ] Submit dispute evidence
+- [ ] On the Earnings tab of Payouts, check that every row names the buyer and the booking, and that the names match the payment in the database
 - [ ] Approve a consultant payout you created yourself; at ₹10,000 or more the dialog shows a red banner and keeps Approve off until you type APPROVE, and nothing on the page mentions a second admin
 - [ ] Check each typed word holds its confirm off until typed: REFUND on a refund or support refund approval of ₹10,000 or more and on a large parked capture's "Refund to source", CANCEL on Cancel booking and Cancel whole series, OFFLINE on Start offline mode, APPROVE on a fee schedule; each dialog's banner says what happens and whether it can be undone
 - [ ] On the Organisations tab of Payouts, check the line on which payouts need your approval names the amount and the days, and that the Approve dialog says only who approved it for the organisation, or created it as a member, cannot approve it; co-approve a payout you started from the back office after typing APPROVE
