@@ -23,6 +23,9 @@ jest.mock("../../lib/novu", () => ({
   // iterable so the stage helper can collect `.staged` rows.
   notifyAppointmentBooked: jest.fn().mockResolvedValue([]),
   notifyAppointmentPartiallyScheduled: jest.fn().mockResolvedValue([]),
+  notifySubscriptionStarted: jest
+    .fn()
+    .mockResolvedValue({ staged: "started-bell" }),
   attemptTrigger: jest.fn(),
   notifyAppointmentCancelled: jest.fn(),
   notifyAppointmentRescheduled: jest.fn(),
