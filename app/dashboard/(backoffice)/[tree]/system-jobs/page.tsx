@@ -35,10 +35,8 @@ import {
 } from "@/lib/cron/fleet-switch-read";
 import type { SystemJobRow } from "@/lib/cron/job-categories";
 import { systemJobRows } from "@/lib/cron/job-catalog";
-import {
-  readSendingStopView,
-  type SendingStopView,
-} from "@/lib/email/sending-stop";
+import { readSendingStopView } from "@/lib/email/sending-stop";
+import type { SendingStopView } from "@/lib/email/sending-stop-copy";
 import prisma from "@/lib/prisma";
 
 export const metadata: Metadata = { title: "System health — Familiarise" };

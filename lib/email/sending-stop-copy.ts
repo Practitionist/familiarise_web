@@ -1,6 +1,7 @@
 /**
- * The words people read about the sending stop: the auth screens' refusal and
- * System health's banner. No server import, so client components can use it.
+ * The words people read about the sending stop and the quota reserves: the
+ * auth screens' refusal and System health's banners. No server import, so
+ * client components can use it.
  */
 import type { EmailSendingStopReason } from "@prisma/client";
 
@@ -37,4 +38,34 @@ export function sendingStoppedMessage(
 
 export function waitingEmails(count: number): string {
   return count === 1 ? "1 email waiting" : `${count} emails waiting`;
+}
+
+/** System health's view of sending: the stop, the quota per window, and the tiers held. */
+export interface SendingStopView {
+  stop: SendingStopNotice | null;
+  usage: { window: "daily" | "monthly"; used: number; limit: number }[];
+  /** Held tiers, most important first, by their names in `lib/email/mail-tier.ts`. */
+  heldTiers: string[];
+  waiting: number;
+}
+
+const TIER_WORDS: Record<string, string> = {
+  SIGN_IN: "sign-in",
+  REQUIRED: "required",
+  OPTIONAL: "optional",
+  CAMPAIGN: "campaign",
+};
+
+/** "Email quota: daily 80 of 100 used; optional and campaign mail held until the quota resets." */
+export function quotaReserveSentence(view: SendingStopView): string | null {
+  if (view.heldTiers.length === 0) return null;
+  const used = view.usage
+    .map((u) => `${u.window} ${u.used} of ${u.limit} used`)
+    .join(", ");
+  const tiers = view.heldTiers.map((tier) => TIER_WORDS[tier] ?? tier);
+  const list =
+    tiers.length === 1
+      ? tiers[0]
+      : `${tiers.slice(0, -1).join(", ")} and ${tiers.at(-1)}`;
+  return `Email quota: ${used}; ${list} mail held until the quota resets or allows more`;
 }

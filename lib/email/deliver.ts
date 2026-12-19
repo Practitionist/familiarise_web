@@ -44,6 +44,13 @@ import {
   type SendingGate,
   type SendingStop,
 } from "./sending-stop";
+import { mailTier, type MailTier, type TierHold } from "./mail-tier";
+import {
+  EmailReservedError,
+  noteSendQuota,
+  reservedError,
+  reserveReleaseAt,
+} from "./sending-quota";
 import { stampFirstAttempt, UNSETTLED } from "@/lib/retry/provider-window";
 import { EmailRecipientCappedError, overRecipientCap } from "./recipient-cap";
 import {
@@ -500,10 +507,16 @@ const DELIVERY_UNCONFIRMED = "review:delivery_unconfirmed";
 // `mayHaveSent`: the call timed out, or Resend was still processing the same key.
 // `definite`: Resend answered with a refusal, so it did not accept the message.
 // `pauseMs`: the refusal's Retry-After, which a rate-limit stop lasts.
+// `headers`: the response's, whose quota counts are recorded after the send.
 type SendOutcome =
-  | { ok: true; data: CreateEmailResponse }
+  | {
+      ok: true;
+      data: CreateEmailResponse;
+      headers: Record<string, string> | null;
+    }
   | {
       ok: false;
+      headers: Record<string, string> | null;
       error: unknown;
       kind: ResendErrorClass;
       retryWaitMs: number | null;
@@ -545,7 +558,7 @@ async function sendOnce(
     } as CreateEmailRequestOptions);
     // Resend resolves (does not throw) on API-level errors; its name stays in
     // the text so lastError says which refusal it was.
-    if (!data.error) return { ok: true, data };
+    if (!data.error) return { ok: true, data, headers: data.headers };
     if (signal.aborted) {
       throw new DOMException(
         `send exceeded its ${budgetMs} ms budget`,
@@ -557,6 +570,7 @@ async function sendOnce(
       ok: false,
       error: new Error(resendErrorText(data.error)),
       kind,
+      headers: data.headers,
       retryWaitMs: retryWaitMs(kind, data.headers),
       mayHaveSent: kind === "in_flight",
       definite: isDefiniteRefusal(data.error),
@@ -568,6 +582,7 @@ async function sendOnce(
       ok: false,
       error,
       kind: "transient",
+      headers: null,
       retryWaitMs: aborted ? CREDENTIAL_RETRY_WAIT_MS : null,
       mayHaveSent: aborted,
       definite: false,
@@ -626,7 +641,7 @@ async function sendWithRetry(
     // A send that still holds the trial keeps it for its retry; any other passes the gate again.
     gate = target.trial.until
       ? { open: true, trialUntil: target.trial.until }
-      : await gateFor(emailType);
+      : await gateFor(emailType, tierOf(payload, emailType));
   } catch {
     return { outcome: first, refused: null };
   }
@@ -635,7 +650,7 @@ async function sendWithRetry(
     if (first.mayHaveSent) return { outcome: first, refused: null };
     return {
       outcome: first,
-      refused: await holdForStop(staged, payload, emailType, gate.stop),
+      refused: await holdFor(staged, payload, emailType, gate),
     };
   }
   target.trial.until ??= gate.trialUntil;
@@ -828,11 +843,51 @@ async function settleFailedSend(
 const sleep = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-/** The gate for this message: credential mail by its request's rule, everything else by the trial rule. */
-function gateFor(emailType: string): Promise<SendingGate> {
+/** The gate for this message: credential mail by its request's rule, everything else by the trial rule and its tier's reserve line. */
+function gateFor(emailType: string, tier: MailTier): Promise<SendingGate> {
   return carriesCredential(emailType)
     ? passCredentialGate(prisma, sleep)
-    : passSendingGate(prisma, new Date());
+    : passSendingGate(prisma, new Date(), tier);
+}
+
+function tierOf(payload: RenderedEmail, emailType: string): MailTier {
+  return mailTier({
+    emailType,
+    deliveryCategory: payload.deliveryPolicy?.category ?? null,
+  });
+}
+
+/** No call while the message's tier is past its share of the quota: it waits, queued, for the window or for room. */
+async function holdForReserve(
+  staged: StagedEmail | null,
+  payload: RenderedEmail,
+  emailType: string,
+  hold: TierHold,
+): Promise<DeliverResult> {
+  const error = new EmailReservedError(hold);
+  const releaseAt = reserveReleaseAt(hold, new Date());
+  console.warn(`[email] ${emailType} not sent: ${error.message}`);
+  if (staged) {
+    await settleRow(staged, emailType, {
+      nextRetryAt: releaseAt,
+      lastError: reservedError(hold),
+    });
+  } else {
+    await recordFailedEmail(payload, emailType, error, releaseAt);
+  }
+  return { success: false, error, staged: staged !== null };
+}
+
+/** A closed gate's outcome: the stop's, or the reserve's. */
+function holdFor(
+  staged: StagedEmail | null,
+  payload: RenderedEmail,
+  emailType: string,
+  gate: Extract<SendingGate, { open: false }>,
+): Promise<DeliverResult> {
+  return "stop" in gate
+    ? holdForStop(staged, payload, emailType, gate.stop)
+    : holdForReserve(staged, payload, emailType, gate.reserve);
 }
 
 /** No call while sending is stopped: a credential row is recorded as not sent (it is never replayed), other mail waits for the deadline. */
@@ -866,7 +921,7 @@ async function openGate(
 ): Promise<{ trialUntil: Date | null } | { result: DeliverResult }> {
   let gate: SendingGate;
   try {
-    gate = await gateFor(emailType);
+    gate = await gateFor(emailType, tierOf(payload, emailType));
   } catch (error) {
     return {
       result: await failBeforeSend(
@@ -879,20 +934,23 @@ async function openGate(
     };
   }
   if (gate.open) return { trialUntil: gate.trialUntil };
-  return { result: await holdForStop(staged, payload, emailType, gate.stop) };
+  return { result: await holdFor(staged, payload, emailType, gate) };
 }
 
 /**
  * Phase two: one inline send under a time budget, plus one retry for a
  * credential email after a 429, 5xx, timeout or connection error. No send
- * while the account's sending is stopped. Success marks the row SENT with the
- * Resend id; a terminal error dead-letters it; a quota or rate refusal stops
- * all sending and the row waits for the deadline; a transient error leaves it
- * PENDING with `lastError`; a timeout leaves it PENDING and untouched (the
- * relay finishes the job and the idempotency key makes a late duplicate
- * harmless), except a credential row, which the relay cannot resend and is
- * dead-lettered as unconfirmed. Never throws and never reports: a failed send
- * returns its `failure` and the caller reports once.
+ * while the account's sending is stopped or the message's tier is past its
+ * reserve line (the row then waits for the window). Success marks the row
+ * SENT with the Resend id; a terminal error dead-letters it; a quota or rate
+ * refusal stops all sending and the row waits for the deadline; a transient
+ * error leaves it PENDING with `lastError`; a timeout leaves it PENDING and
+ * untouched (the relay finishes the job and the idempotency key makes a late
+ * duplicate harmless), except a credential row, which the relay cannot resend
+ * and is dead-lettered as unconfirmed. Never throws, and never reports a
+ * failed send: it returns its `failure` and the caller reports once. The quota
+ * counts each answer carries are recorded; the one write that first crosses a
+ * reserve line reports that, once for the whole account.
  */
 export async function attempt(
   staged: StagedEmail | null,
@@ -967,6 +1025,8 @@ export async function attempt(
     stopAlert: false,
   };
   const { outcome, refused: refusedRetry } = await sendWithRetry(target);
+  // Every answer may carry the quota counts; a missing header changes nothing.
+  await noteSendQuota(prisma, outcome.headers);
   if (refusedRetry) return refusedRetry;
   if (!outcome.ok) {
     const stopAlert =

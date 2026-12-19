@@ -6,7 +6,8 @@
  * QUEUED -> STAGED compare-and-set; the inline attempt or the relay sends that
  * row under one idempotency key. A crash after the commit leaves the row to
  * the relay, and a re-run never stages it again. While the account's sending
- * is stopped, or due mail is still ahead of it, no recipient is claimed.
+ * is stopped, campaign mail is past its reserve line, or due mail is still
+ * ahead of it, no recipient is claimed.
  */
 
 import type {
@@ -29,11 +30,15 @@ import {
 } from "@/lib/email/send-report";
 import {
   EmailSendingStoppedError,
-  readSendingStop,
+  readSendingState,
   stopActive,
+  stopOf,
   stoppedByOf,
+  usageOf,
   type StoppedBy,
 } from "@/lib/email/sending-stop";
+import { tierHold } from "@/lib/email/mail-tier";
+import { EmailReservedError } from "@/lib/email/sending-quota";
 import { findSuppressed, normaliseEmail } from "@/lib/email/suppression";
 import prisma from "@/lib/prisma";
 import {
@@ -45,7 +50,7 @@ import {
   CAMPAIGN_EMAIL_TYPE,
   CAMPAIGN_REF_PREFIX,
   campaignRef,
-} from "./campaigns";
+} from "./campaign-ref";
 import { withLiveMarketingConsent } from "./service";
 
 /** No send starts this long after the run began, so the last one ends inside the ticker's 20 s timeout. */
@@ -168,6 +173,8 @@ export interface CampaignTickResult {
   finished: number;
   /** Set when the account's sending is stopped; the run claims nobody more. */
   stoppedBy: StoppedBy | null;
+  /** Set when campaign mail is past its reserve line; the run claims nobody more. */
+  reserved: boolean;
   errors: string[];
 }
 
@@ -258,6 +265,7 @@ async function sendOne(
   if (sent.error instanceof EmailSendingStoppedError) {
     run.result.stoppedBy = stoppedByOf(sent.error.stop.reason);
   }
+  if (sent.error instanceof EmailReservedError) run.result.reserved = true;
   if (!sent.failure) return;
   run.failures.push(sent.failure);
   const { kind } = sent.failure;
@@ -380,6 +388,7 @@ export async function runCampaignTick(
   const run: Run = {
     outOfTime: () =>
       run.result.stoppedBy !== null ||
+      run.result.reserved ||
       opts.signal?.aborted === true ||
       Date.now() - startedAt > SEND_START_BUDGET_MS,
     signal: opts.signal,
@@ -390,6 +399,7 @@ export async function runCampaignTick(
       skipped: 0,
       finished: 0,
       stoppedBy: null,
+      reserved: false,
       errors: [],
     },
     failures: [],
@@ -408,13 +418,18 @@ export async function runCampaignTick(
       take: MAX_CAMPAIGNS,
       select: { id: true, subject: true, htmlBody: true, textBody: true },
     });
-    // The relay's mail goes first; otherwise one read of the stop decides.
+    // The relay's mail goes first; otherwise one read of the stop and the quota decides.
     const mayClaim = due.length > 0 && opts.heldMailLeft !== true;
-    const stop = mayClaim ? await readSendingStop(prisma) : null;
-    if (stop && stopActive(stop, new Date())) {
+    const state = mayClaim ? await readSendingState(prisma) : null;
+    const stop = stopOf(state);
+    const now = new Date();
+    if (stop && stopActive(stop, now)) {
       run.result.stoppedBy = stoppedByOf(stop.reason);
+    } else if (state && tierHold("CAMPAIGN", usageOf(state), now)) {
+      run.result.reserved = true;
     }
-    const claim = mayClaim && run.result.stoppedBy === null;
+    const claim =
+      mayClaim && run.result.stoppedBy === null && !run.result.reserved;
     for (const campaign of due) {
       if (opts.signal?.aborted) break;
       run.result.campaigns += 1;

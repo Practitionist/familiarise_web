@@ -370,8 +370,11 @@ describe("quota reserves", () => {
 
     // The statement's parameters, nested fragments included.
     const flat = (value: unknown): unknown[] =>
-      typeof value === "object" && value !== null && "strings" in value
-        ? (value as { values: unknown[] }).values.flatMap(flat)
+      typeof value === "object" &&
+      value !== null &&
+      "values" in value &&
+      Array.isArray(value.values)
+        ? value.values.flatMap(flat)
         : [value];
     const values = mockQueryRaw.mock.calls.flatMap(([, ...rest]) =>
       rest.flatMap(flat),

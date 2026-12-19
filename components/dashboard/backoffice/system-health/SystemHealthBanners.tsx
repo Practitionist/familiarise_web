@@ -7,9 +7,10 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { ledgerCheck } from "@/lib/backoffice/ledger-check";
 import type { FleetSwitchView } from "@/lib/cron/fleet-switch-read";
 import {
+  quotaReserveSentence,
   stopReasonWords,
   waitingEmails,
-  type SendingStopNotice,
+  type SendingStopView,
 } from "@/lib/email/sending-stop-copy";
 import { OperatorTime } from "@/lib/time/operator-time";
 import { useReconcileOverview } from "./system-health-queries";
@@ -24,8 +25,9 @@ function pausedSentence(fleet: FleetSwitchView | null): string | null {
 
 /**
  * The facts that change how the rest of the page reads, each shown only while
- * it is true: scheduled jobs are not running, email sending is stopped, and
- * the last full ledger check was not clean. A fact that cannot be read shows nothing.
+ * it is true: scheduled jobs are not running, email sending is stopped or a
+ * mail tier is held for the quota, and the last full ledger check was not
+ * clean. A fact that cannot be read shows nothing.
  */
 export function SystemHealthBanners({
   fleet,
@@ -33,16 +35,18 @@ export function SystemHealthBanners({
 }: Readonly<{
   /** The schedule switch as the server read it for this page; null when unreadable. */
   fleet: FleetSwitchView | null;
-  /** The account's sending stop and the mail waiting behind it; null while sending runs. */
-  emailStop?: (SendingStopNotice & { waiting: number }) | null;
+  /** The account's sending stop, the quota and the tiers it holds, and the mail waiting; null while none applies. */
+  emailStop?: SendingStopView | null;
 }>) {
   const { basePath } = useBackofficeCapability();
   const paused = pausedSentence(fleet);
   const report = useReconcileOverview().data?.ledgerReport ?? null;
   const ledger = ledgerCheck(report);
   const ledgerNotClean = report !== null && ledger?.notClean === true;
+  const stop = emailStop?.stop ?? null;
+  const reserve = emailStop ? quotaReserveSentence(emailStop) : null;
 
-  if (!paused && !emailStop && !ledgerNotClean) return null;
+  if (!paused && !stop && !reserve && !ledgerNotClean) return null;
   return (
     <div className="space-y-2">
       {paused && (
@@ -50,12 +54,18 @@ export function SystemHealthBanners({
           <AlertDescription>{paused}</AlertDescription>
         </Alert>
       )}
-      {emailStop && (
+      {emailStop && stop && (
         <Alert>
           <AlertDescription>
-            Email sending stopped until <OperatorTime value={emailStop.until} />{" "}
-            ({stopReasonWords(emailStop.reason)}),{" "}
-            {waitingEmails(emailStop.waiting)}.
+            Email sending stopped until <OperatorTime value={stop.until} /> (
+            {stopReasonWords(stop.reason)}), {waitingEmails(emailStop.waiting)}.
+          </AlertDescription>
+        </Alert>
+      )}
+      {emailStop && reserve && (
+        <Alert>
+          <AlertDescription>
+            {reserve}, {waitingEmails(emailStop.waiting)}.
           </AlertDescription>
         </Alert>
       )}

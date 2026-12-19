@@ -101,8 +101,20 @@ import {
   type SendingStopTx,
   type SendingStopWriter,
   type StopOutcome,
+  type StoredStop,
 } from "@/lib/email/sending-stop";
 import { stopReasonWords } from "@/lib/email/sending-stop-copy";
+import { mailTier, type TierHold } from "@/lib/email/mail-tier";
+import {
+  announceQuota,
+  noteSendQuota,
+  quotaFromUsage,
+  recordQuotaUsage,
+  releaseReservedMail,
+  reservedError,
+  reserveReleaseAt,
+  usageResponseSchema,
+} from "@/lib/email/sending-quota";
 import {
   createRunReport,
   type RunAlert,
@@ -128,7 +140,7 @@ import {
   type CampaignTickResult,
   type CampaignWorkReader,
 } from "@/lib/newsletter/campaign-send";
-import { CAMPAIGN_REF_PREFIX } from "@/lib/newsletter/campaigns";
+import { CAMPAIGN_REF_PREFIX } from "@/lib/newsletter/campaign-ref";
 import * as Sentry from "@sentry/nextjs";
 import { postOpsChat } from "@/lib/observability/ops-chat";
 import {
@@ -351,6 +363,13 @@ export interface EmailRetryRunResult {
   refused: number;
   /** Rows a stop this run started moved to its deadline, the refused row included. */
   held: number;
+  /** Rows and batches whose tier is past its reserve line, moved to when the window resets. */
+  reserved: number;
+  /**
+   * Why this run's usage read failed; the stored numbers stay. Not an error of
+   * the run: a sending-only key cannot read usage, and sending goes on.
+   */
+  usageUnread: string | null;
   /** Set when the account's sending is stopped; no later step of the run sends. */
   stoppedBy: StoppedBy | null;
   batchesScanned: number;
@@ -402,6 +421,8 @@ export interface FailedEmailStore
 export interface RelaySender {
   emails: Pick<Resend["emails"], "send">;
   batch: Pick<Resend["batch"], "send">;
+  /** The account's quota, read once per run; a sender without it leaves the stored numbers as they are. */
+  usage?: Pick<Resend["usage"], "get">;
 }
 
 /** A row is settled only as this run read it: unsettled, with no newer attempt counted. */
@@ -484,11 +505,20 @@ interface RunContext {
   alerts: Map<string, RunAlert>;
 }
 
+/** The run's alerts as a report: a quota crossing joins them under one key. */
+function quotaSink(ctx: RunContext): { add(alert: RunAlert): void } {
+  return { add: (alert) => ctx.alerts.set("quota", alert) };
+}
+
+type ResponseHeaders = Record<string, string> | null;
+
 /** Sends the stored message verbatim under its row key; never throws. */
 async function sendStoredRow(
   emails: RelaySender["emails"],
   row: EmailOutbox,
-): Promise<{ resendId: string | null } | RelayFailure> {
+): Promise<
+  ({ resendId: string | null } | RelayFailure) & { headers: ResponseHeaders }
+> {
   try {
     const response = await emails.send(
       {
@@ -510,8 +540,11 @@ async function sendStoredRow(
         signal: AbortSignal.timeout(EMAIL_BUDGET_MS.JOB),
       } as CreateEmailRequestOptions,
     );
-    if (!response.error) return { resendId: response.data?.id ?? null };
+    if (!response.error) {
+      return { resendId: response.data?.id ?? null, headers: response.headers };
+    }
     return {
+      headers: response.headers,
       text: resendErrorText(response.error),
       name: response.error.name,
       kind: classifyResendError(response.error),
@@ -520,6 +553,7 @@ async function sendStoredRow(
     };
   } catch (err) {
     return {
+      headers: null,
       text: err instanceof Error ? err.message : String(err),
       name: "",
       kind: "transient",
@@ -810,21 +844,42 @@ async function relayRows(
     if (signal?.aborted) return;
     let trialUntil: Date | null = null;
     let anchoredAt: Date | null = null;
+    let reserve: TierHold | null = null;
     try {
-      const gate = await passSendingGate(prisma, new Date(now()));
-      if (!gate.open) {
+      const gate = await passSendingGate(
+        prisma,
+        new Date(now()),
+        mailTier(row),
+      );
+      if (!gate.open && "stop" in gate) {
         result.stoppedBy = stoppedByOf(gate.stop.reason);
         return;
       }
-      trialUntil = gate.trialUntil;
-      const at = new Date(now());
-      if (await stampFirstAttempt(prisma.emailOutbox, row.id, at)) {
-        anchoredAt = at;
+      if (!gate.open) {
+        reserve = gate.reserve;
+      } else {
+        trialUntil = gate.trialUntil;
+        const at = new Date(now());
+        if (await stampFirstAttempt(prisma.emailOutbox, row.id, at)) {
+          anchoredAt = at;
+        }
       }
     } catch (error) {
       // No call is made: the trial claimed for it is freed for the next sender.
       if (trialUntil) await releaseTrial(prisma, trialUntil);
       noteRecheckFailure(recheckFailures, error);
+      continue;
+    }
+    // A tier past its reserve line waits for its window; higher tiers behind it are still sent.
+    if (reserve) {
+      if (
+        await settleEmail(prisma, row, {
+          nextRetryAt: reserveReleaseAt(reserve, nowDate),
+          lastError: reservedError(reserve),
+        })
+      ) {
+        result.reserved += 1;
+      }
       continue;
     }
     // The gate and the anchor await the database too: the lease is checked once more right before the call.
@@ -837,6 +892,7 @@ async function relayRows(
     }
     const anchorSet = anchoredAt !== null;
     const sent = await sendStoredRow(emails, row);
+    await noteSendQuota(prisma, sent.headers, quotaSink(ctx));
     if (!("resendId" in sent)) {
       if (await settleFailedRow(ctx, row, sent, anchorSet)) return;
       continue;
@@ -856,6 +912,38 @@ async function relayRows(
   }
 }
 
+/**
+ * The run's one usage read: records used and limit per window, announces a
+ * crossing, and makes due again the held mail of every tier that has room.
+ * Returns the stop as the read left it; null when the read failed, which keeps
+ * the stored numbers and is noted once in the run's result, never failing it.
+ */
+async function readQuota(
+  ctx: RunContext,
+  sender: RelaySender,
+): Promise<{ stop: StoredStop | null } | null> {
+  if (!sender.usage) return null;
+  const nowDate = new Date(ctx.now());
+  try {
+    const response = await sender.usage.get();
+    if (response.error) throw new Error(resendErrorText(response.error));
+    const usage = usageResponseSchema.parse(response.data);
+    const record = await recordQuotaUsage(
+      ctx.prisma,
+      quotaFromUsage(usage),
+      nowDate,
+    );
+    await announceQuota(record, nowDate, quotaSink(ctx));
+    await releaseReservedMail(ctx.prisma, record.usage, nowDate);
+    return { stop: record.stop };
+  } catch (error) {
+    const text = error instanceof Error ? error.message : String(error);
+    console.warn("[email-outbox] quota usage not read:", text);
+    ctx.result.usageUnread = text;
+    return null;
+  }
+}
+
 function emptyResult(): EmailRetryRunResult {
   return {
     scanned: 0,
@@ -864,6 +952,8 @@ function emptyResult(): EmailRetryRunResult {
     deadLettered: 0,
     refused: 0,
     held: 0,
+    reserved: 0,
+    usageUnread: null,
     stoppedBy: null,
     batchesScanned: 0,
     batchesSent: 0,
@@ -885,6 +975,7 @@ function recordMetrics(
     "outbox.dead_lettered": result.deadLettered,
     "outbox.refused": result.refused,
     "outbox.held": result.held,
+    "outbox.reserved": result.reserved,
     "outbox.batches_scanned": result.batchesScanned,
     "outbox.batches_sent": result.batchesSent,
     "outbox.batches_retried": result.batchesRetried,
@@ -924,7 +1015,6 @@ export async function runEmailRetryTick(params: {
       return result;
     }
 
-    const stop = await readSendingStop(prisma);
     const ctx: RunContext = {
       prisma,
       now,
@@ -940,6 +1030,8 @@ export async function runEmailRetryTick(params: {
         params.maxBatch ?? MAX_BATCH,
         params.signal,
       );
+      const read = await readQuota(ctx, sender);
+      const stop = read ? read.stop : await readSendingStop(prisma);
       if (stop && stopActive(stop, new Date(now()))) {
         result.stoppedBy = stoppedByOf(stop.reason);
       } else {
@@ -1175,27 +1267,33 @@ async function sendBatchRow(
   sender: RelaySender,
   row: EmailBatchOutbox,
   messages: BatchMessages,
-): Promise<RelayFailure | null> {
+): Promise<{ failure: RelayFailure | null; headers: ResponseHeaders }> {
   try {
     const response = await sender.batch.send(messages, {
       idempotencyKey: row.idempotencyKey || `failed-email-batch:${row.id}`,
       signal: AbortSignal.timeout(EMAIL_BUDGET_MS.JOB),
     } as CreateBatchRequestOptions);
-    if (!response.error) return null;
+    if (!response.error) return { failure: null, headers: response.headers };
     return {
-      text: resendErrorText(response.error),
-      name: response.error.name,
-      kind: classifyResendError(response.error),
-      definite: isDefiniteRefusal(response.error),
-      pauseMs: retryAfterMs(response.headers),
+      headers: response.headers,
+      failure: {
+        text: resendErrorText(response.error),
+        name: response.error.name,
+        kind: classifyResendError(response.error),
+        definite: isDefiniteRefusal(response.error),
+        pauseMs: retryAfterMs(response.headers),
+      },
     };
   } catch (err) {
     return {
-      text: err instanceof Error ? err.message : String(err),
-      name: "",
-      kind: "transient",
-      definite: false,
-      pauseMs: null,
+      headers: null,
+      failure: {
+        text: err instanceof Error ? err.message : String(err),
+        name: "",
+        kind: "transient",
+        definite: false,
+        pauseMs: null,
+      },
     };
   }
 }
@@ -1247,10 +1345,25 @@ async function drainBatches(
     let trialUntil: Date | null = null;
     let anchored: { anchoredAt: Date | null } | null;
     try {
-      const gate = await passSendingGate(prisma, new Date(now()));
-      if (!gate.open) {
+      const gate = await passSendingGate(
+        prisma,
+        new Date(now()),
+        mailTier({ emailType: row.emailType }),
+      );
+      if (!gate.open && "stop" in gate) {
         result.stoppedBy = stoppedByOf(gate.stop.reason);
         break;
+      }
+      if (!gate.open) {
+        if (
+          await settleBatch(prisma, row, {
+            nextRetryAt: reserveReleaseAt(gate.reserve, nowDate),
+            lastError: reservedError(gate.reserve),
+          })
+        ) {
+          result.reserved += 1;
+        }
+        continue;
       }
       trialUntil = gate.trialUntil;
       anchored = await anchorBatch(
@@ -1277,7 +1390,12 @@ async function drainBatches(
       });
       break;
     }
-    const failure = await sendBatchRow(sender, row, checked.messages);
+    const { failure, headers } = await sendBatchRow(
+      sender,
+      row,
+      checked.messages,
+    );
+    await noteSendQuota(prisma, headers, quotaSink(ctx));
     if (!failure) {
       if (trialUntil) await endSendingStop(prisma, trialUntil);
       if (
@@ -1340,7 +1458,7 @@ function buildResendSender(): RelaySender | null {
   const key = process.env.RESEND_API_KEY;
   if (!key) return null;
   const client = new Resend(key);
-  return { emails: client.emails, batch: client.batch };
+  return { emails: client.emails, batch: client.batch, usage: client.usage };
 }
 
 // EmailOutbox has no IN_FLIGHT soft lock, so the cron lock is the only thing

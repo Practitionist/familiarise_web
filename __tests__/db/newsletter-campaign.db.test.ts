@@ -57,6 +57,8 @@ import {
 } from "../../jobs/email/retry-failed-emails";
 import { HELD_PRE_LAUNCH } from "../../lib/email/held";
 import { readSendingStop } from "../../lib/email/sending-stop";
+import { recordQuotaUsage } from "../../lib/email/sending-quota";
+import { tierReleaseAt } from "../../lib/email/mail-tier";
 import { runCampaignTick } from "../../lib/newsletter/campaign-send";
 import {
   listRecentCampaigns,
@@ -614,7 +616,8 @@ describe("the sending quota", () => {
       expect.objectContaining({
         status: "RETRY",
         attempts: 0,
-        nextRetryAt: reset,
+        // Campaign mail is the last tier to go again once the window reopens.
+        nextRetryAt: tierReleaseAt("CAMPAIGN", reset),
         lastError: expect.stringMatching(/^stopped:daily_quota: /),
       }),
     ]);
@@ -643,6 +646,42 @@ describe("the sending quota", () => {
     expect(mockSend).toHaveBeenCalledTimes(4);
     expect(await statuses(campaignId)).toEqual(["SENT", "SENT", "SENT"]);
     expect(await campaignStatus(campaignId)).toBe("FINISHED");
+  });
+
+  it("claims nobody while campaigns are past their half of the day's quota, and sends once a read shows room", async () => {
+    const tag = randomUUID();
+    const members = await Promise.all([1, 2, 3].map(() => subscribed(tag)));
+    const campaignId = await queued(tag, { mode: "all" });
+    const quota = (dailyLimit: number) =>
+      recordQuotaUsage(
+        prisma,
+        {
+          read: true,
+          daily: {
+            used: 50,
+            limit: dailyLimit,
+            resetsAt: nextMidnight(new Date()),
+          },
+          monthly: { used: 50, limit: 3_000, resetsAt: null },
+        },
+        new Date(),
+      );
+    await quota(100);
+
+    const held = await runCampaignTick();
+
+    expect(held.reserved).toBe(true);
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(await statuses(campaignId)).toEqual(["QUEUED", "QUEUED", "QUEUED"]);
+
+    await quota(1_000);
+    const sent = await runCampaignTick();
+
+    expect(sent.reserved).toBe(false);
+    for (const member of members) {
+      expect(sendsTo(member.email)).toHaveLength(1);
+    }
+    expect(await statuses(campaignId)).toEqual(["SENT", "SENT", "SENT"]);
   });
 
   it("sends nothing from the campaign step once the relay holds a campaign row", async () => {

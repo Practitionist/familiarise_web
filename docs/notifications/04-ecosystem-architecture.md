@@ -284,10 +284,11 @@ Send:
       a reason), then per recipient one transaction: QUEUED → STAGED and an
       EmailOutbox row whose id is the recipient's; attempt() sends it with
       Reply-To support, the footer and the RFC 8058 headers
-    → EmailSendingStop deadline ahead, or the relay left due mail → claim
-      nobody; a quota refusal writes the stop with that row and holds all
-      queued mail to its deadline, and ends the run's sending (recipients
-      stay STAGED / QUEUED)
+    → EmailSendingStop deadline ahead, campaigns past their reserve line
+      (half of a quota window), or the relay left due mail → claim nobody;
+      a quota refusal writes the stop with that row and holds all queued
+      mail to its deadline, and ends the run's sending (recipients stay
+      STAGED / QUEUED)
     → settled outbox rows are copied back (SENT / SKIPPED / UNCONFIRMED /
       FAILED); no QUEUED or STAGED left → Campaign FINISHED
 
