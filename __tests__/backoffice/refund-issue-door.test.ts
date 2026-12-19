@@ -187,11 +187,46 @@ const fullRefundDoors = {
         body: JSON.stringify({
           paymentId: "pay_1",
           reason: "learner asked for a refund",
+          confirm: "REFUND",
         }),
       }),
       { params: Promise.resolve({}) },
     ),
 };
+
+describe("the legacy refund door asks for the typed REFUND", () => {
+  const legacyPost = (body: Record<string, unknown>) =>
+    legacy(
+      new NextRequest("https://x.test/api/admin/refunds", {
+        method: "POST",
+        headers: { "idempotency-key": "admin-refund-key-0009" },
+        body: JSON.stringify({ reason: "learner asked for a refund", ...body }),
+      }),
+      { params: Promise.resolve({}) },
+    );
+
+  it("refuses a single-payment refund of ₹10,000 or more without it, before any money moves", async () => {
+    refundBookingPayment.mockReset();
+    const res = await legacyPost({
+      paymentId: "pay_1",
+      amountPaise: 1_000_000,
+    });
+    expect(res.status).toBe(400);
+    expect((await res.json()).code).toBe("CONFIRM_WORD_REQUIRED");
+    expect(refundBookingPayment).not.toHaveBeenCalled();
+  });
+
+  it.each([["classId"], ["webinarId"]])(
+    "refuses a whole-event refund (%s) without it, whatever the amount",
+    async (target) => {
+      create.mockClear();
+      const res = await legacyPost({ [target]: "event_1" });
+      expect(res.status).toBe(400);
+      expect((await res.json()).code).toBe("CONFIRM_WORD_REQUIRED");
+      expect(create).not.toHaveBeenCalled();
+    },
+  );
+});
 
 describe("a refund sends the figure its pricing cleared", () => {
   const KEY = "31111111-2222-4333-8444-555555555555";
@@ -328,6 +363,7 @@ describe("a refund sends the figure its pricing cleared", () => {
         body: JSON.stringify({
           paymentId: "pay_1",
           reason: "learner asked for a refund",
+          confirm: "REFUND",
         }),
       }),
       { params: Promise.resolve({}) },
