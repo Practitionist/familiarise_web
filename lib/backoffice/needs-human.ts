@@ -25,7 +25,6 @@ import {
 } from "@/lib/payments/refundable-balance";
 import { LAUNCH_TIMEZONE } from "@/lib/scheduling/weeklyUtcOffset";
 import { formatDateLabel } from "@/lib/time/display";
-import { occurrenceRefundKey } from "@/lib/booking/class-sessions";
 import { SUPPORT_REFUND_SEND_GRACE_MS } from "@/lib/support/money-policy";
 import { LIVE_SUBSCRIPTION_STATUSES } from "@/lib/booking/transitions";
 import { subscriptionIsOver } from "@/lib/booking/entitlement";
@@ -146,38 +145,11 @@ export async function dropSettled<
 }
 
 /**
- * #1834 — a held paid seat leaves the queue only when a refund keyed to its
- * own occurrence and payment (`occ:<occurrence>:pay:<payment>`) is pending or done.
+ * A held paid seat or a failed session refund leaves the queue once its session has a live refund, the part of a
+ * hand refund recorded for it, or an owed marker on its payment, under any occurrence that carried its number: the
+ * rule the session refund door refuses by. Three reads, whatever the number of items.
  */
-export async function dropAnsweredHeldSeats<
-  T extends { paymentId: string | null; occurrenceId: string | null },
->(items: T[]): Promise<T[]> {
-  const keyOf = (i: T) =>
-    i.paymentId && i.occurrenceId
-      ? occurrenceRefundKey(i.occurrenceId, i.paymentId)
-      : null;
-  const keys = items.flatMap((i) => keyOf(i) ?? []);
-  if (keys.length === 0) return items;
-  const answered = await prisma.refund.findMany({
-    where: {
-      dedupeKey: { in: keys },
-      status: { in: ["PENDING", "SUCCEEDED"] },
-    },
-    select: { dedupeKey: true },
-  });
-  const done = new Set(answered.map((r) => r.dedupeKey));
-  return items.filter((i) => {
-    const key = keyOf(i);
-    return !key || !done.has(key);
-  });
-}
-
-/**
- * A failed session refund leaves the queue once its session has a live refund or
- * owed marker again on its payment, under any occurrence that carried its number,
- * a retry of the same key included. Three reads, whatever the number of items.
- */
-async function dropRefundedSessions<
+export async function dropRefundedSessions<
   T extends { paymentId: string | null; occurrenceId: string | null },
 >(items: T[]): Promise<T[]> {
   const occurrenceIds = [
@@ -1023,7 +995,7 @@ export async function readRefundNeedsHuman() {
   const credit = await dropSettled(
     creditEvents.map((e) => toItem(e, "credit")),
   );
-  const held = await dropAnsweredHeldSeats(
+  const held = await dropRefundedSessions(
     heldEvents.map((e) => toItem(e, "held-paid-seat")),
   );
   // A failed session refund is listed under the held-seat kind, whose door refunds one session: the screen's kinds are a closed list.
