@@ -6,6 +6,7 @@ import {
   sanitisePublicReviews,
 } from "@/lib/data/review-public";
 import { PERSON_SCORE_ORDER } from "@/lib/reviews-display";
+import { PUBLIC_REVIEW_WHERE } from "@/lib/reviews-plan";
 import { toPlain } from "@/lib/data/serialize";
 import { oneOnOnePlanDiscoverableWhere } from "@/lib/api/plans/visibility";
 import { consultantPublicScalars } from "@/lib/data/consultant-public";
@@ -107,6 +108,7 @@ export const getHomeReviews = unstable_cache(
         rating: { gte: 4 },
         deletedAt: null,
         expertProfile: { deletedAt: null },
+        AND: [PUBLIC_REVIEW_WHERE],
       },
       take: 20,
       // #1300 — the allowlist, not a bare `include`: these rows are cached for an
@@ -117,7 +119,7 @@ export const getHomeReviews = unstable_cache(
     });
     return toPlain(sanitisePublicReviews(reviews));
   },
-  ["home-reviews", "v3"],
+  ["home-reviews", "v4"],
   { revalidate: 3600, tags: ["reviews", "home"] },
 );
 
@@ -133,6 +135,7 @@ export const getFeaturedReviews = unstable_cache(
         AND: [
           { reviewDescription: { not: null } },
           { reviewDescription: { not: "" } },
+          PUBLIC_REVIEW_WHERE,
         ],
       },
       take: 5,
@@ -141,7 +144,7 @@ export const getFeaturedReviews = unstable_cache(
     });
     return toPlain(sanitisePublicReviews(reviews));
   },
-  ["featured-reviews", "v3"],
+  ["featured-reviews", "v4"],
   { revalidate: 3600, tags: ["reviews"] },
 );
 

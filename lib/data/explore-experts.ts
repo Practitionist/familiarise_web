@@ -10,6 +10,7 @@ import {
 import { deriveDirectoryRating } from "@/lib/data/public-stats";
 import { oneOnOnePlanDiscoverableWhere } from "@/lib/api/plans/visibility";
 import { PERSON_SCORE_ORDER } from "@/lib/reviews-display";
+import { PUBLIC_REVIEW_WHERE } from "@/lib/reviews-plan";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /**
@@ -427,6 +428,7 @@ const getCachedRecentReviews = unstable_cache(
         rating: { gte: 4 },
         deletedAt: null,
         expertProfile: { deletedAt: null },
+        AND: [PUBLIC_REVIEW_WHERE],
       },
       orderBy: { createdAt: "desc" },
       take: limit,
@@ -438,7 +440,7 @@ const getCachedRecentReviews = unstable_cache(
     });
     return sanitisePublicReviews(rows);
   },
-  ["recent-reviews", "v3"],
+  ["recent-reviews", "v4"],
   { revalidate: 120, tags: ["reviews"] },
 );
 

@@ -55,6 +55,8 @@ export async function purgePlanSurfaces(
   plans: PlanSurfaceRef | readonly PlanSurfaceRef[],
 ): Promise<void> {
   purgeProgramSurfaces();
+  // The public review strips leave out organisation-only plans, so a visibility change refreshes them.
+  revalidateTag("reviews");
   const list: readonly PlanSurfaceRef[] = Array.isArray(plans)
     ? plans
     : [plans as PlanSurfaceRef];

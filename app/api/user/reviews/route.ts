@@ -28,7 +28,11 @@ import {
   resolveRatingCausePatch,
   resolveReviewableSession,
 } from "@/lib/reviews";
-import { planListWhere, type ReviewPlan } from "@/lib/reviews-plan";
+import {
+  planListWhere,
+  publicExpertReviewsWhere,
+  type ReviewPlan,
+} from "@/lib/reviews-plan";
 import { readPlanGate } from "@/lib/data/plan-reviews";
 import { canViewPlanById } from "@/lib/data/plan-viewable";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
@@ -186,7 +190,12 @@ export async function GET(req: NextRequest) {
     }
 
     // Newest first in keyset pages; the read keeps a removed review out and uses the public allowlist.
-    const page = await readPublicReviewsPage(prisma, whereClause, cursor);
+    // A plan's list is already gated by the plan's page; any other list leaves organisation-only plans out.
+    const page = await readPublicReviewsPage(
+      prisma,
+      plan ? whereClause : publicExpertReviewsWhere(whereClause),
+      cursor,
+    );
     return NextResponse.json(
       { data: page.reviews, nextCursor: page.nextCursor },
       { status: 200, headers },

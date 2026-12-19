@@ -46,3 +46,33 @@ export function planListWhere(
     ? where
     : { ...where, isAnonymous: false };
 }
+
+/**
+ * What an expert-level public reader may show: never a review of an
+ * organisation-only plan, which only its members see on the plan's page; the
+ * expert's score still counts it. An archived plan's reviews stay: they are the
+ * expert's reputation, and archiving must not bury a bad review.
+ */
+export const PUBLIC_REVIEW_WHERE: Prisma.ExpertReviewWhereInput = {
+  OR: [
+    { appointmentId: null },
+    { appointment: { webinarId: null, classId: null } },
+    {
+      appointment: {
+        webinar: { webinarPlan: { visibility: { not: "ORG_ONLY" } } },
+      },
+    },
+    {
+      appointment: {
+        class: { classPlan: { visibility: { not: "ORG_ONLY" } } },
+      },
+    },
+  ],
+};
+
+/** `where` narrowed to what an expert-level public reader may show. */
+export function publicExpertReviewsWhere(
+  where: Prisma.ExpertReviewWhereInput,
+): Prisma.ExpertReviewWhereInput {
+  return { AND: [where, PUBLIC_REVIEW_WHERE] };
+}
