@@ -10,7 +10,8 @@ const DAY = 86_400_000;
 const rows: string[] = [];
 // A stored header can hold the address, so it goes with the bodies; a tag holds none.
 const LIST_UNSUBSCRIBE = {
-  "List-Unsubscribe": "<https://familiarise.test/api/newsletter/unsubscribe?email=retention%40example.invalid&token=t>",
+  "List-Unsubscribe":
+    "<https://familiarise.test/api/newsletter/unsubscribe?email=retention%40example.invalid&token=t>",
 };
 const ENV_TAG = [{ name: "env", value: "production" }];
 

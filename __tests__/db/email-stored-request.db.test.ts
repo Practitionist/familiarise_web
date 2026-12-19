@@ -18,11 +18,7 @@ import {
   runEmailRetryTick,
   type RelaySender,
 } from "../../jobs/email/retry-failed-emails";
-import {
-  attempt,
-  stage,
-  type RenderedEmail,
-} from "../../lib/email/deliver";
+import { attempt, stage, type RenderedEmail } from "../../lib/email/deliver";
 import {
   buildEmailUnsubscribeUrl,
   listUnsubscribeHeaders,

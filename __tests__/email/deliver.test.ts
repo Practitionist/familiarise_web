@@ -70,7 +70,10 @@ jest.mock("@sentry/nextjs", () => ({
 import { createElement } from "react";
 import { SUPPORT_EMAIL } from "@/lib/company";
 import { runEmailRetryTick } from "@/jobs/email/retry-failed-emails";
-import { sendContactInquiryEmail, sendNewsletterWelcomeEmail } from "@/lib/email";
+import {
+  sendContactInquiryEmail,
+  sendNewsletterWelcomeEmail,
+} from "@/lib/email";
 import {
   attempt,
   deliver,
@@ -1058,8 +1061,7 @@ describe("the relay sends the request the inline attempt sent", () => {
     return sender.send.mock.calls[0];
   }
 
-  const lifecycleUrl = () =>
-    buildEmailUnsubscribeUrl("user-1", "APPOINTMENTS");
+  const lifecycleUrl = () => buildEmailUnsubscribeUrl("user-1", "APPOINTMENTS");
   const cases: Array<[string, () => Promise<unknown>]> = [
     [
       "a required notice, no headers",
