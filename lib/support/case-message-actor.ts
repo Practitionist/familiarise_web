@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-/** Messages a presenter wrote while presenters could reply on a case keep this marker; they still show as the presenter's. */
+/** A stored message carrying this marker shows as the presenter's; nothing writes it now. */
 const PresenterMessageMetadataSchema = z.object({
   actorKind: z.literal("PRESENTER"),
 });
