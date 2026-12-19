@@ -71,13 +71,13 @@ export function DoorDialog({
       canConfirm={canConfirm && (!isMakeUp || startsAt !== "")}
       requireTyped={door.typed}
       warning={door.warning}
-      onConfirm={(reason) =>
+      onConfirm={(reason, typed) =>
         mutation.mutate({
           url: door.url,
           body: {
             ...door.body,
             ...extraBody(),
-            ...(door.typed ? { confirm: door.typed } : {}),
+            ...(typed ? { confirm: typed } : {}),
             reason,
           },
         })

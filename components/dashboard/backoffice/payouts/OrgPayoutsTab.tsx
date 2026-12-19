@@ -327,11 +327,11 @@ export function OrgPayoutsTab() {
         pending={run.isPending}
         requireTyped={typed}
         warning={acting ? approvalWarning(acting) : undefined}
-        onConfirm={(reason) =>
+        onConfirm={(reason, confirm) =>
           acting &&
           run.mutate({
             url: `/api/admin/org-payouts/${acting.row.id}/${acting.action}`,
-            body: { reason, ...(typed ? { confirm: typed } : {}) },
+            body: { reason, ...(confirm ? { confirm } : {}) },
           })
         }
       />

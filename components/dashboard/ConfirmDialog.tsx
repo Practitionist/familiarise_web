@@ -32,13 +32,19 @@ export interface ConfirmDialogProps {
   requireReason?: { label?: string; minLength?: number; placeholder?: string };
   /** Confirm stays disabled until the user types exactly this. */
   requireTyped?: string;
+  /** What the typed word confirms (a target and amount); when it changes, the typed word is cleared. */
+  confirmFor?: string;
   /** What the action does and whether it can be undone, shown as a destructive banner. */
   warning?: ReactNode;
   /**
    * Throw to keep the dialog open with the error shown inline. The message of
    * a thrown `Error` is shown as-is, so write it for the user.
    */
-  onConfirm: (ctx: { reason?: string }) => Promise<void> | void;
+  onConfirm: (ctx: {
+    reason?: string;
+    /** The word as typed and matched; send this, never a constant. */
+    typed?: string;
+  }) => Promise<void> | void;
 }
 
 const GENERIC_FAILURE = "That didn't go through. Please try again.";
@@ -62,18 +68,35 @@ export function ConfirmDialog({
   tone = "default",
   requireReason,
   requireTyped,
+  confirmFor,
   warning,
   onConfirm,
 }: Readonly<ConfirmDialogProps>) {
   const [openState, setOpenState] = useState(false);
   const [reason, setReason] = useState("");
   const [typed, setTyped] = useState("");
+  // A word typed for one target never carries over to another.
+  const [typedFor, setTypedFor] = useState(confirmFor);
+  if (typedFor !== confirmFor) {
+    setTypedFor(confirmFor);
+    setTyped("");
+  }
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const reasonId = useId();
   const errorId = useId();
 
   const open = openProp ?? openState;
+  // However the dialog closes, it opens again with no reason, word or error left over.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (wasOpen !== open) {
+    setWasOpen(open);
+    if (!open) {
+      setReason("");
+      setTyped("");
+      setError(null);
+    }
+  }
   const setOpen = (next: boolean) => {
     // A request in flight cannot be abandoned by closing the dialog.
     if (pending) return;
@@ -94,7 +117,10 @@ export function ConfirmDialog({
     setPending(true);
     setError(null);
     try {
-      await onConfirm({ reason: requireReason ? reason.trim() : undefined });
+      await onConfirm({
+        reason: requireReason ? reason.trim() : undefined,
+        typed: requireTyped ? typed : undefined,
+      });
       setPending(false);
       setReason("");
       setTyped("");
