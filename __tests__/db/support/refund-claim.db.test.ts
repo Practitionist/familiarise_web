@@ -1,6 +1,7 @@
 /**
- * REVIEW_REFUND on real Postgres: concurrent claims through performCaseAction, and a STAFF
- * approval through the refund door, whose reservation the rolling limit counts once.
+ * REVIEW_REFUND on real Postgres: concurrent claims through performCaseAction, a STAFF
+ * approval through the refund door, whose reservation the rolling limit counts once, and a
+ * retry whose refund failed after the precheck still needs the typed REFUND.
  */
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
@@ -22,6 +23,7 @@ import {
 } from "../seed";
 import { failOnQueuedPgQueries } from "../pg-queue-guard";
 import { opsAdmin } from "../booking/harness-edges";
+import { assertMoneyOpsBudget } from "../../../lib/backoffice/money-limit";
 
 jest.mock("../../../lib/auth-helpers", () =>
   jest.requireActual("../booking/harness-edges").opsAdminAuthMock(),
@@ -47,13 +49,16 @@ failOnQueuedPgQueries();
 const PAYMENT_PAISE = 100_000;
 
 /** A captured payment, a case on it, and a staff recommendation awaiting review. */
-async function pendingRecommendation() {
+async function pendingRecommendation(
+  paymentPaise = PAYMENT_PAISE,
+  remedyPaise = 40_000,
+) {
   const customer = await seedUser();
   const proposer = await seedUser("STAFF");
   const payment = await prisma.payment.create({
     data: {
-      amountPaise: BigInt(PAYMENT_PAISE),
-      originalAmountPaise: BigInt(PAYMENT_PAISE),
+      amountPaise: BigInt(paymentPaise),
+      originalAmountPaise: BigInt(paymentPaise),
       paymentMethod: "CARD",
       paymentIntent: `order_db_${randomUUID()}`,
       clientIdempotencyKey: randomUUID(),
@@ -61,7 +66,7 @@ async function pendingRecommendation() {
       paymentStatus: "SUCCEEDED",
       userId: customer.userId,
       // The payment-legs trigger needs the funding legs to sum to the amount.
-      legs: { create: { source: "CARD", amountPaise: BigInt(PAYMENT_PAISE) } },
+      legs: { create: { source: "CARD", amountPaise: BigInt(paymentPaise) } },
     },
   });
   const supportCase = await seedCase(customer.userId, {
@@ -75,11 +80,15 @@ async function pendingRecommendation() {
     clientActionId: randomUUID(),
     expectedUpdatedAt: await caseVersion(supportCase.id),
     paymentId: payment.id,
-    amountPaise: 40_000,
+    amountPaise: remedyPaise,
     reason: "The session dropped halfway",
     releasesSeat: false,
   });
-  return { caseId: supportCase.id, recommendationId: rowId(recommendation) };
+  return {
+    caseId: supportCase.id,
+    recommendationId: rowId(recommendation),
+    paymentId: payment.id,
+  };
 }
 
 function review(
@@ -223,5 +232,66 @@ describe("a STAFF approval through the refund door", () => {
     expect(await rollingRefundPaise(prisma, reviewer.userId, new Date())).toBe(
       2_990_000,
     );
+  });
+});
+
+describe("a retry whose refund failed after the precheck priced it", () => {
+  it("still needs the typed REFUND where the execution claims the retry, and sends nothing without it", async () => {
+    const { caseId, recommendationId, paymentId } = await pendingRecommendation(
+      2_000_000,
+      1_500_000,
+    );
+    const admin = await seedUser("ADMIN");
+    Object.assign(opsAdmin, { id: admin.userId, role: "ADMIN" });
+    // An earlier approval whose ₹15,000 refund is still PENDING: the precheck prices a no-op.
+    const refund = await prisma.refund.create({
+      data: {
+        paymentId,
+        amountPaise: BigInt(1_500_000),
+        status: "PENDING",
+        refundId: `rfnd_dbtier_${randomUUID()}`,
+        paymentGateway: "RAZORPAY",
+      },
+    });
+    await prisma.supportFinancialRecommendation.update({
+      where: { id: recommendationId },
+      data: {
+        decidedAt: new Date(),
+        decidedById: admin.userId,
+        isApproved: true,
+        decisionReason: "Checked the session log",
+        refundId: refund.id,
+      },
+    });
+    // Between the precheck and the run's claim, the gateway answers FAILED.
+    jest.mocked(assertMoneyOpsBudget).mockImplementationOnce(async () => {
+      await prisma.refund.update({
+        where: { id: refund.id },
+        data: { status: "FAILED" },
+      });
+    });
+    jest.mocked(refundBookingPayment).mockClear();
+
+    const response = await reviewSupportRefundDoor(
+      new NextRequest("https://db-tier.invalid/api", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "REVIEW_REFUND",
+          clientActionId: randomUUID(),
+          expectedUpdatedAt: await caseVersion(caseId),
+          recommendationId,
+          approve: true,
+          reason: "Retry the refund",
+          expectedRefundablePaise: 2_000_000,
+        }),
+      }),
+      { params: Promise.resolve({ caseId }) },
+    );
+
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as { code: string }).code).toBe(
+      "CONFIRM_WORD_REQUIRED",
+    );
+    expect(refundBookingPayment).not.toHaveBeenCalled();
   });
 });

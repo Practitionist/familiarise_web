@@ -1,4 +1,5 @@
 import { moneyEffectRefusal } from "@/lib/maintenance-money-gate";
+import { TYPED_CONFIRM_WORDS, needsTypedConfirm } from "@/lib/ui/typed-confirm";
 import { CONDUCT_REMOVAL_CATEGORY } from "./case-topic";
 import {
   Prisma,
@@ -675,7 +676,10 @@ async function remedyValuePaise(
     : Number(recommendation.amountPaise);
 }
 
-/** The checks an approval or a retry must pass before any money moves. */
+/**
+ * The checks an approval or a retry must pass before any money moves, in the transaction that
+ * claims the send: a cash amount at or above the typed-confirm line needs REFUND here, whatever the precheck saw.
+ */
 async function assertRefundExecutable(
   tx: Tx,
   caseId: string,
@@ -686,8 +690,9 @@ async function assertRefundExecutable(
     amountPaise: number | bigint;
     proposedById: string;
   },
-  expectedRefundablePaise: number | undefined,
+  input: { expectedRefundablePaise?: number; confirm?: string },
 ) {
+  const { expectedRefundablePaise } = input;
   const quote = await quoteCaseRefund(tx, caseId, recommendation);
   if (quote.blocked)
     throw new CaseActionError(quote.blocked.code, `${quote.blocked.reason}.`);
@@ -701,6 +706,15 @@ async function assertRefundExecutable(
     throw new CaseActionError(
       "AMOUNT_EXCEEDS_REFUNDABLE",
       "The recommendation exceeds the refundable balance.",
+    );
+  if (
+    needsTypedConfirm(amountPaise) &&
+    input.confirm !== TYPED_CONFIRM_WORDS.refund
+  )
+    throw new CaseActionError(
+      "CONFIRM_WORD_REQUIRED",
+      `Type ${TYPED_CONFIRM_WORDS.refund} to confirm.`,
+      400,
     );
   await assertBoundedRefund(tx, actor, [
     {
@@ -1605,13 +1619,7 @@ async function reviewRefundTx(
   }
   if (input.approve) {
     await assertUndecidedForApproval(tx, caseId, false);
-    await assertRefundExecutable(
-      tx,
-      caseId,
-      actor,
-      recommendation,
-      input.expectedRefundablePaise,
-    );
+    await assertRefundExecutable(tx, caseId, actor, recommendation, input);
   }
   const decidedAt = new Date();
   const claimed = await tx.supportFinancialRecommendation.updateMany({
@@ -1663,13 +1671,7 @@ async function claimRefundRetry(
   },
   input: ActionInput<"REVIEW_REFUND">,
 ) {
-  await assertRefundExecutable(
-    tx,
-    caseId,
-    actor,
-    recommendation,
-    input.expectedRefundablePaise,
-  );
+  await assertRefundExecutable(tx, caseId, actor, recommendation, input);
   const claimed = await tx.supportFinancialRecommendation.updateMany({
     where: { id: recommendation.id, isApproved: true, voidedAt: null },
     data: { decisionReason: input.reason },
