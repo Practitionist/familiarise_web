@@ -30,7 +30,11 @@ import {
   PRESENTER_MESSAGE_METADATA,
   isPresenterAuthoredMessage,
 } from "./case-message-actor";
-import { REOPEN_WINDOW_MS, supportDeadline } from "./deadline-policy";
+import {
+  REOPEN_WINDOW_MS,
+  isGrievanceCategory,
+  supportDeadline,
+} from "./deadline-policy";
 import { stageExternalRequesterEmail } from "./external-requester";
 import { allocateTicketReference } from "./reference";
 import {
@@ -168,6 +172,15 @@ export function refineCreateSupportCaseInput<
       code: z.ZodIssueCode.custom,
       path: ["category"],
       message: "Either category or flowKey must be provided.",
+    });
+  }
+  // A statutory complaint is its own case on its deadline, so only createGrievanceCaseTx files one.
+  if (isGrievanceCategory(data.category ?? null)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["category"],
+      message:
+        "A grievance or privacy complaint is filed through its own form.",
     });
   }
   if (
@@ -738,24 +751,29 @@ export async function stageSupportCaseIntakeTx(
       });
       const recipients = await tx.user.findMany({
         where: { id: { in: threadPartyIds } },
-        select: { email: true },
+        select: { id: true, email: true },
       });
+      // The receipt names the case and links to it; what was written stays behind sign-in.
+      const summary =
+        created.ownershipScope === "PERSONAL"
+          ? "Your support case is open. Sign in to read it and our replies."
+          : "An organization support case was received.";
+      const text = `Reference: ${created.referenceNumber}\n\n${summary}\n\n${href}`;
+      const html = text
+        .replace(
+          /[&<>"']/g,
+          (character) =>
+            ({
+              "&": "&amp;",
+              "<": "&lt;",
+              ">": "&gt;",
+              '"': "&quot;",
+              "'": "&#39;",
+            })[character] ?? character,
+        )
+        .replace(/\n/g, "<br>");
       // Keep outbox writes sequential on the transaction’s single connection.
       for (const recipient of recipients) {
-        const text = `Reference: ${created.referenceNumber}\n\n${created.ownershipScope === "PERSONAL" ? created.description : "An organization support case was received."}\n\n${href}`;
-        const html = text
-          .replace(
-            /[&<>"']/g,
-            (character) =>
-              ({
-                "&": "&amp;",
-                "<": "&lt;",
-                ">": "&gt;",
-                '"': "&quot;",
-                "'": "&#39;",
-              })[character] ?? character,
-          )
-          .replace(/\n/g, "<br>");
         await stageEmail(
           {
             from: DEFAULT_FROM_ADDRESS,
@@ -763,6 +781,8 @@ export async function stageSupportCaseIntakeTx(
             subject: `Support case — ${created.referenceNumber}`,
             html,
             text,
+            // Bound to the account, so a send after an address change is refused.
+            deliveryPolicy: { userId: recipient.id, category: null },
           },
           "SUPPORT_TICKET_RECEIVED",
           { tx, entityRef: `case-created:${created.id}` },
@@ -2307,7 +2327,7 @@ export async function supportMonthlyComplianceReport(
           TWENTY_FOUR_HOURS_MS,
       ),
       resolvedWithinDeadline: Boolean(row.resolvedAt && row.resolvedAt <= due),
-      grievance: row.category === "GRIEVANCE",
+      grievance: isGrievanceCategory(row.category),
       appealed: Boolean(
         row.appealOfDecisionId || row.appealOfModerationActionId,
       ),

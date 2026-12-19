@@ -134,7 +134,7 @@ Use G-SUB's allocate page (60-min sessions, 3 a week, 1 a day) and G-REQ's (90-m
 - Week header and month view agree for every day.
 - B3: days are bucketed by Los Angeles calendar day. IST 09:00–13:00 Monday is Sunday 19:30–23:30 PST, so part of Monday's IST hours count on **Sunday** in B3's month view. Weeks start on Sunday (or the subscription's cycle weekday for G-SUB); leading blanks match the real first weekday of the month.
 
-**Probe further:** for B3's grid only reschedule-window days should count (others are Outside period/Too soon). Do Outside period days say "None fit" or nothing? Month view in Kathmandu (H4) if HM-29 exists.
+**Probe further:** for B3's grid only reschedule-window days should count (others are Outside this booking's dates/Too soon). Do days outside the booking's dates say "None fit" or nothing? Month view in Kathmandu (H4) if HM-29 exists.
 
 ## HM-38 — Week navigation and the booking's window
 
@@ -148,9 +148,9 @@ Use G-SUB's allocate page (60-min sessions, 3 a week, 1 a day) and G-REQ's (90-m
 
 **Expect:**
 
-- Arrows never disable (record if they do); weeks before D paint Outside period, weeks after the plan end paint Limit reached or Outside period with the empty-week note from HM-17.
+- Arrows never disable (record if they do); weeks before D paint "Outside this booking's dates", weeks after the plan end paint Limit reached or "Outside this booking's dates" with the empty-week note from HM-17.
 - "Today" (title "Jump to today") returns to the current week and is disabled while on it.
-- F-BUSY reschedule: cells beyond the reschedule window paint Outside period; record the last bookable day and compare with the consultation horizon (the auto search walks 8 weeks for a consultation).
+- F-BUSY reschedule: cells beyond the reschedule window paint "Outside this booking's dates" (to B3, a learner, simply "Not available"); record the last bookable day and compare with the consultation horizon (the auto search walks 8 weeks for a consultation).
 
 **Probe further:** MISSED-OPPORTUNITY if the host can page 20 weeks into nothing with no hint where the plan ends; the "Plan ends" chip may be enough. Judge it.
 

@@ -340,6 +340,28 @@ describe("the cancel notices commit with the cancel", () => {
       required: { kind: "CANCELLED_BY_HOST", recipients: ["u-learner"] },
     });
   });
+
+  it("the learner's own cancel emails the learner; the bell still skips them", async () => {
+    const { notifyTrialCancelled } = jest.requireMock("../../lib/novu") as {
+      notifyTrialCancelled: jest.Mock;
+    };
+    const { stageTrialLifecycleEmail } = jest.requireMock(
+      "../../lib/email/senders/booking",
+    ) as { stageTrialLifecycleEmail: jest.Mock };
+    state.session = {
+      id: "u-learner",
+      role: "LEARNER",
+      expertProfileId: null,
+      learnerProfileId: "cee-1",
+    };
+    state.hoursAhead = 48;
+    await del({ confirmedRefundPaise: 50_000 });
+
+    expect(notifyTrialCancelled.mock.calls[0][0]).toEqual(["u-expert"]);
+    const [, emailArgs] = stageTrialLifecycleEmail.mock.calls[0];
+    expect([...emailArgs.userIds].sort()).toEqual(["u-expert", "u-learner"]);
+    expect(emailArgs.attendeeUserIds).toEqual(["u-learner"]);
+  });
 });
 
 describe("cancelling a held trial", () => {

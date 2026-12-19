@@ -52,7 +52,6 @@ export type { OrgProcessingResult, OrgBatchResult } from "./org-payout-service";
 export {
   GatewayPayoutAlreadyBoundError,
   ParkedPayoutGatewayCheckError,
-  PayoutMakerCheckerError,
   PayoutNotParkedError,
 } from "./shared-lifecycle";
 

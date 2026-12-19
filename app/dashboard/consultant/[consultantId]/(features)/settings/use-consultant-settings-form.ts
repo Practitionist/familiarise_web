@@ -33,6 +33,8 @@ import { ApiResponseError, requireJsonResponse } from "@/lib/fetch-helpers";
 import type { SlotsType } from "@/utils/schedule/types";
 import {
   consultantSettingsQueryKey,
+  customDateKey,
+  customWindowRefusalMessage,
   getInitialCustomSlots,
   getInitialFormData,
   getInitialWeeklySlots,
@@ -110,9 +112,10 @@ export function useConsultantSettingsForm(
 ) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  // Custom rows are instants shown in the browser zone; weekly rows are
-  // wall-clock hours edited in the zone they are kept in.
+  // Custom rows are instants shown and edited in the browser zone (UTC until it
+  // is known); weekly rows are wall-clock hours edited in the zone they are kept in.
   const { timezone, isLoading: timezoneLoading } = useTimezone();
+  const customTimezone = timezone || "UTC";
   const profileTimezone = consultant.user?.timezone || null;
   const weeklyTimezone = weeklyScheduleZone(
     consultant,
@@ -384,7 +387,7 @@ export function useConsultantSettingsForm(
           typedSlot,
           scheduleType === ScheduleType.WEEKLY
             ? weeklyTimezone
-            : timezone || "UTC",
+            : customTimezone,
         );
         const editedSlot = {
           ...snappedSlot,
@@ -404,7 +407,7 @@ export function useConsultantSettingsForm(
         }));
       });
     },
-    [scheduleType, weeklySlots, customSlots, timezone, weeklyTimezone],
+    [scheduleType, weeklySlots, customSlots, customTimezone, weeklyTimezone],
   );
 
   const handleDeleteSlot = useCallback(
@@ -462,9 +465,9 @@ export function useConsultantSettingsForm(
   const reset = useCallback(() => {
     React.startTransition(() => {
       setFormData(getInitialFormData(consultant));
-      installHours(consultant, timezone || "UTC");
+      installHours(consultant, customTimezone);
     });
-  }, [consultant, timezone, installHours]);
+  }, [consultant, customTimezone, installHours]);
 
   /** Why the form cannot be sent as it stands, or null. */
   const submitRefusal = (): string | null => {
@@ -495,7 +498,7 @@ export function useConsultantSettingsForm(
           availabilityWindowsCustom: formatSlotsForApi(
             customSlots,
             false,
-            timezone || "UTC",
+            customTimezone,
           ),
         }),
   });
@@ -540,15 +543,17 @@ export function useConsultantSettingsForm(
     }
 
     setIsSaving(true);
+    let sent: SettingsSaveBody | undefined;
     try {
       if (hours) {
-        await previewThenSave(settingsSavePayload(formData, hoursOnTheWire()));
+        sent = settingsSavePayload(formData, hoursOnTheWire());
+        await previewThenSave(sent);
       } else {
         await save(settingsSavePayload(formData));
       }
     } catch (error) {
       if (isHoursChanged(error)) await reloadLatestHours();
-      else reportSaveFailure(error);
+      else reportSaveFailure(error, sent);
     } finally {
       setIsSaving(false);
     }
@@ -572,7 +577,7 @@ export function useConsultantSettingsForm(
       );
     } catch (error) {
       if (isHoursChanged(error)) return await retryLatestHours();
-      throw new Error(reportSaveFailure(error));
+      throw new Error(reportSaveFailure(error, payload));
     } finally {
       setIsSaving(false);
     }
@@ -590,7 +595,7 @@ export function useConsultantSettingsForm(
     } catch {
       return false;
     }
-    installHours(updatedConsultant, timezone || "UTC");
+    installHours(updatedConsultant, customTimezone);
     setFormData(getInitialFormData(updatedConsultant));
     queryClient.setQueryData(
       consultantSettingsQueryKey(consultant.id),
@@ -684,7 +689,8 @@ export function useConsultantSettingsForm(
     });
   };
 
-  const reportSaveFailure = (error: unknown) => {
+  /** `sent` is the body the refused save carried, so a refused window can be named. */
+  const reportSaveFailure = (error: unknown, sent?: SettingsSaveBody) => {
     // formatSlotsForApi throws rather than degrading, so a slot-formatting
     // regression lands here instead of shipping a short payload.
     if (!isExpectedRefusal(error)) {
@@ -696,7 +702,11 @@ export function useConsultantSettingsForm(
     }
     console.error("Error updating settings:", error);
     const description = isExpectedRefusal(error)
-      ? userMessageFrom(error)
+      ? (customWindowRefusalMessage(
+          error,
+          sent?.availability?.availabilityWindowsCustom,
+          customTimezone,
+        ) ?? userMessageFrom(error))
       : "Failed to update settings. Please try again.";
     toast({
       title: "Couldn't save your settings",
@@ -736,6 +746,8 @@ export function useConsultantSettingsForm(
     scheduleSwitchBlockedReason,
     weeklySlots,
     customSlots,
+    // Today in the zone custom dates are edited in; an earlier day is wholly over.
+    customTodayKey: customDateKey(new Date(), customTimezone),
     currentDate,
     handleInputChange,
     handleDomainChange,

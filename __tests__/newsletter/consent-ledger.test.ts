@@ -125,6 +125,8 @@ describe("the newsletter writes and withdraws one consent ledger", () => {
         data: expect.objectContaining({
           status: "SUBSCRIBED",
           userId: "user_1",
+          // Leaving PENDING ends the signup cooldown, so a later re-signup is mailed.
+          confirmationSentAt: null,
         }),
       }),
     );

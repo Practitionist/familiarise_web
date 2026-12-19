@@ -43,7 +43,7 @@ import { isDelivered, storedSessionsSold } from "./class-series";
 import { reportSeatSessionsUnknownFrom } from "./seat-sessions-unknown";
 import { sessionNumberRefunded } from "./session-number-refunds";
 import { seatReleasedAt } from "./seat-history";
-import { onClassSessionVoided } from "./class-sessions";
+import { onClassSessionVoided, prepareClassVoidEmail } from "./class-sessions";
 import { LIVE_PARTICIPANT_STATUSES } from "./participants";
 import { flushClassVoidNotices } from "./session-outcome-sweep";
 import { redateTranchesAfterVoid } from "./subscription-cycle";
@@ -501,6 +501,13 @@ async function commitIncidentVoid(
   now: Date,
   settled: boolean,
 ): Promise<{ outcome: RetroOutcome; created: number }> {
+  // The seats' email of a class void is rendered before the transaction that stages it.
+  const seatEmail =
+    occ.appointment.classId &&
+    !settled &&
+    VOIDABLE_FROM.has(occ.completionStatus)
+      ? await prepareClassVoidEmail(occ.appointmentId, occ.id, now)
+      : null;
   const committed = await prisma.$transaction(
     async (tx) => {
       let outcome: RetroOutcome = "kept";
@@ -553,6 +560,7 @@ async function commitIncidentVoid(
             startsAt: occ.startsAt,
             voidedAt: now,
             hostAttributed: false,
+            seatEmail,
           });
         }
         // A plan's delivered session just left its cycle undelivered.

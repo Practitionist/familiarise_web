@@ -76,7 +76,8 @@ jest.mock("../../lib/support/case-actions", () => {
   };
   return {
     CaseActionError,
-    assertCaseRefundReviewable: async () => undefined,
+    // The approval's priced value: what a STAFF reviewer reserves before money can move.
+    assertCaseRefundReviewable: async () => 100_000,
     performCaseAction: (...args: unknown[]) => mockPerformCaseAction(...args),
     performCaseActionTx: (...args: unknown[]) =>
       mockPerformCaseActionTx(...args),
@@ -100,6 +101,8 @@ jest.mock("../../lib/support/case-actions", () => {
 
 const mockAuditRows: Record<string, unknown>[] = [];
 const mockOpsRows: { after: unknown }[] = [];
+/** Every audit write after the money moved fails: the final row, or its settle in place. */
+let mockFinalAuditFails = false;
 jest.mock("../../lib/prisma", () => {
   const db = {
     user: { count: async () => 2 },
@@ -133,10 +136,31 @@ jest.mock("../../lib/prisma", () => {
       findMany: async () => [{ orgSharePaise: 30_000, refundedAmountPaise: 0 }],
     },
     opsActionLog: {
-      findMany: async () => mockOpsRows,
+      // The rolling count reads the earlier rows and the rows these doors wrote.
+      findMany: async () => [...mockOpsRows, ...mockAuditRows],
       create: async ({ data }: { data: Record<string, unknown> }) => {
+        const after = data.after as { status?: string } | undefined;
+        if (mockFinalAuditFails && after?.status !== "REQUESTED")
+          throw new Error("audit write lost");
         mockAuditRows.push(data);
         return { id: "log" };
+      },
+      updateMany: async ({
+        where,
+        data,
+      }: {
+        where: { id: string };
+        data: { after: unknown };
+      }) => {
+        if (mockFinalAuditFails) throw new Error("audit write lost");
+        const row = mockAuditRows.find(
+          (r) =>
+            r.id === where.id &&
+            (r.after as { status?: string }).status === "REQUESTED",
+        );
+        if (!row) return { count: 0 };
+        row.after = data.after;
+        return { count: 1 };
       },
     },
     $transaction: async (fn: (tx: unknown) => unknown) => fn(db),
@@ -190,6 +214,7 @@ beforeEach(() => {
   mockMaintenance.unreadable = false;
   mockAuditRows.length = 0;
   mockOpsRows.length = 0;
+  mockFinalAuditFails = false;
   mockLocks.clear();
   mockPerformCaseAction.mockResolvedValue({
     paymentId: "pay-1",
@@ -433,6 +458,12 @@ describe("platform cancel door", () => {
     expect(response.status).toBe(409);
     expect((await response.json()).code).toBe("REFUND_QUOTE_CHANGED");
     expect(mockLocks.size).toBe(0);
+    // A refusal decided before money moved releases the reservation.
+    expect(mockAuditRows).toContainEqual(
+      expect.objectContaining({
+        after: expect.objectContaining({ status: "FAILED", reservedPaise: 0 }),
+      }),
+    );
   });
 
   it("keeps the staff lock to its TTL when the cancel outcome is unknown", async () => {
@@ -464,4 +495,147 @@ describe("platform cancel door", () => {
     expect((await cancel(100_000)).status).toBe(503);
     expect(mockCancel).not.toHaveBeenCalled();
   });
+});
+
+const reviewRefund = () =>
+  post(
+    reviewSupportRefundDoor,
+    {
+      action: "REVIEW_REFUND",
+      clientActionId: "r-1",
+      expectedUpdatedAt: "2026-10-20T10:00:00.000Z",
+      recommendationId: "rec-1",
+      approve: true,
+      expectedRefundablePaise: 1_000_000,
+    },
+    { caseId: "case-1" },
+  );
+const cancelFor = (expectedRefundPaise: number) =>
+  post(
+    platformCancel,
+    { cancellationReason: "OTHER", expectedRefundPaise },
+    { appointmentId: APPT },
+  );
+/** The one audit row a door wrote; a reservation is settled in place, never duplicated. */
+const auditAfter = () => {
+  expect(mockAuditRows).toHaveLength(1);
+  return mockAuditRows[0].after as Record<string, unknown>;
+};
+
+describe("a staff refund's reservation on each exit of its door", () => {
+  it("passes the reserving row to the case action, so the run's own limit check counts it once", async () => {
+    expect((await reviewRefund()).status).toBe(200);
+    const [, actor] = mockPerformCaseAction.mock.calls[0] as [
+      string,
+      { reservingOpsActionId?: string },
+    ];
+    expect(actor.reservingOpsActionId).toBe(mockAuditRows[0].id);
+  });
+
+  it.each([
+    ["support refund", reviewRefund],
+    ["platform cancel", () => cancelFor(100_000)],
+  ])(
+    "a %s that succeeds counts what moved and releases its reservation",
+    async (_label, run) => {
+      expect((await run()).status).toBe(200);
+      expect(auditAfter()).toMatchObject({
+        status: "SUCCEEDED",
+        movedPaise: 100_000,
+        reservedPaise: 0,
+      });
+      expect(mockLocks.size).toBe(0);
+    },
+  );
+
+  it("a support refund whose moved paise cannot be read keeps its reservation", async () => {
+    mockPerformCaseAction.mockResolvedValueOnce({ unexpected: true });
+    expect((await reviewRefund()).status).toBe(200);
+    expect(auditAfter()).toMatchObject({
+      status: "SUCCEEDED",
+      movedPaise: 0,
+      reservedPaise: 100_000,
+    });
+  });
+
+  it("a support refund refused before money moved releases its reservation and lock", async () => {
+    const { CaseActionError } = jest.requireMock<{
+      CaseActionError: new (code: string, message: string) => Error;
+    }>("../../lib/support/case-actions");
+    mockPerformCaseAction.mockRejectedValueOnce(
+      new CaseActionError("PREVIEW_CHANGED", "Refresh the refund preview."),
+    );
+    expect((await reviewRefund()).status).toBe(409);
+    expect(auditAfter()).toMatchObject({
+      status: "FAILED",
+      code: "PREVIEW_CHANGED",
+      reservedPaise: 0,
+    });
+    expect(mockLocks.size).toBe(0);
+  });
+
+  it.each([
+    [
+      "support refund",
+      () => {
+        mockPerformCaseAction.mockRejectedValueOnce(
+          new Error("socket hang up"),
+        );
+        return reviewRefund();
+      },
+    ],
+    [
+      "platform cancel",
+      () => {
+        mockCancel.mockResolvedValueOnce(
+          NextResponse.json({ error: "boom" }, { status: 500 }),
+        );
+        return cancelFor(100_000);
+      },
+    ],
+  ])(
+    "a %s with an unknown outcome keeps its reservation counted",
+    async (_label, run) => {
+      expect((await run()).status).toBe(500);
+      expect(auditAfter()).toMatchObject({
+        status: "FAILED",
+        reservedPaise: 100_000,
+      });
+      expect(mockLocks.has("staff-refund:staff-1")).toBe(true);
+    },
+  );
+
+  it("a reservation a stopped door left REQUESTED counts against the next refund", async () => {
+    mockOpsRows.push({
+      after: { status: "REQUESTED", reservedPaise: 2_600_000 },
+    });
+    const refused = await cancelFor(490_000);
+    expect(refused.status).toBe(403);
+    expect((await refused.json()).code).toBe("STAFF_DAILY_LIMIT");
+    expect(mockCancel).not.toHaveBeenCalled();
+  });
+});
+
+describe("a staff refund whose final audit write is lost still counts", () => {
+  const cancel = cancelFor;
+
+  it.each([
+    ["a platform cancel of ₹4,000", () => cancel(400_000), 1],
+    ["a support refund of ₹1,000", reviewRefund, 0],
+  ])(
+    "%s reserves its money before it moves, so the next refund past ₹30,000 is refused",
+    async (_label, first, cancelsBefore) => {
+      // ₹25,000 already today, then a refund whose final audit write fails.
+      mockOpsRows.push({ after: { movedPaise: 2_500_000 } });
+      mockFinalAuditFails = true;
+      expect((await first()).status).toBe(200);
+      mockFinalAuditFails = false;
+
+      // ₹25,000 + the reserved refund + ₹4,900 passes ₹30,000.
+      const refused = await cancel(490_000);
+      expect(refused.status).toBe(403);
+      expect((await refused.json()).code).toBe("STAFF_DAILY_LIMIT");
+      expect(mockCancel).toHaveBeenCalledTimes(cancelsBefore);
+    },
+  );
 });

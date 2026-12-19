@@ -72,7 +72,10 @@ function occurrence(
 beforeEach(() => {
   fetchAvailabilitySlots.mockResolvedValue({ weekly: [], custom: [] });
   fetchConsultantData.mockResolvedValue({ id: "consultant-1", name: "Ada" });
-  fetchEventSlots.mockResolvedValue({ data: [], weeklyConfirmedCallCounts: {} });
+  fetchEventSlots.mockResolvedValue({
+    data: [],
+    weeklyConfirmedCallCounts: {},
+  });
   jest.useFakeTimers({
     doNotFake: ["queueMicrotask", "setImmediate", "nextTick"],
   });
@@ -191,5 +194,54 @@ describe("event slot buckets distinguish fresh holds from releases", () => {
 
     expect(latest?.eventSlots).toHaveLength(1);
     expect(latest?.eventTentativeSlots).toHaveLength(0);
+  });
+});
+
+describe("host-only cell flags", () => {
+  const T = Date.UTC(2026, 2, 17, 10, 0);
+  const ATOM = 30 * 60 * 1000;
+  const slot = (startMs: number, extra: Record<string, unknown> = {}) => ({
+    slotId: `slot-${startMs}`,
+    startsAt: new Date(startMs).toISOString(),
+    endsAt: new Date(startMs + ATOM).toISOString(),
+    bookingStatus: "fully-booked",
+    type: "CUSTOM",
+    ...extra,
+  });
+
+  it("carries outsidePublishedHours and onHold onto the cell, and only where the route set them", async () => {
+    fetchAvailabilitySlots.mockResolvedValue({
+      weekly: [],
+      custom: [
+        slot(T, { outsidePublishedHours: true }),
+        slot(T + ATOM),
+        slot(T + 2 * ATOM, { onHold: true }),
+      ],
+    });
+    await act(async () => {
+      root.render(
+        <Probe
+          options={{
+            ...OPTIONS,
+            mode: "allocate",
+            includeAppointmentDetails: true,
+          }}
+        />,
+      );
+    });
+
+    const cells = latest?.serverCells;
+    expect(cells?.get(T)).toMatchObject({
+      outsidePublishedHours: true,
+      onHold: false,
+    });
+    expect(cells?.get(T + ATOM)).toMatchObject({
+      outsidePublishedHours: false,
+      onHold: false,
+    });
+    expect(cells?.get(T + 2 * ATOM)).toMatchObject({
+      outsidePublishedHours: false,
+      onHold: true,
+    });
   });
 });

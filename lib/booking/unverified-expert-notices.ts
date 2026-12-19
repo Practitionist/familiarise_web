@@ -179,6 +179,7 @@ async function stageLearnerNotice(
     const rows = await stageTrialLifecycleEmail(tx, {
       trialId: sale.id,
       userIds: [sale.learnerUserId],
+      attendeeUserIds: [sale.learnerUserId],
       kind: "TRIAL_CANCELLED",
       planTitle: sale.planTitle,
       consultantName: sale.expertName,
@@ -201,7 +202,10 @@ async function stageLearnerNotice(
       startsAt: sale.startsAt,
       reason: closedRequestNotice(sale.expertName, sale.orderExisted),
     },
-    { recipients: [sale.learnerUserId] },
+    {
+      recipients: [sale.learnerUserId],
+      attendeeUserIds: [sale.learnerUserId],
+    },
   );
   bells.push(...staged.bells);
   emails.push({ rows: staged.emails, emailType: "APPOINTMENT_CANCELLED" });

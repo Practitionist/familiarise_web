@@ -1,5 +1,6 @@
 import prisma from "@/lib/prisma";
 import { projectCaseForViewer, visibleCaseAccess } from "./case-access";
+import { isGrievanceCategory } from "./deadline-policy";
 
 const EXPORT_BATCH = 500;
 /** A safety bound per collection; reaching it is reported, never silent. */
@@ -197,7 +198,9 @@ export async function readSupportExport(userId: string) {
 
   return {
     supportTickets: caseRows,
-    supportGrievances: caseRows.filter((row) => row.category === "GRIEVANCE"),
+    supportGrievances: caseRows.filter((row) =>
+      isGrievanceCategory(row.category),
+    ),
     supportMessages: messages.rows,
     supportEvidenceRequests: evidence.rows,
     supportAttachments: attachments.rows,

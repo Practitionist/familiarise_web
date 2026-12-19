@@ -25,6 +25,8 @@ interface AvailabilitySectionProps {
   onScheduleTypeChange: (value: string) => void;
   weeklySlots: SlotsType;
   customSlots: SlotsType;
+  /** Today's YYYY-MM-DD in the zone custom dates are edited in. */
+  customTodayKey: string;
   currentDate: Date;
   onPrevMonth: () => void;
   onNextMonth: () => void;
@@ -125,6 +127,7 @@ export function AvailabilitySection({
   onScheduleTypeChange,
   weeklySlots,
   customSlots,
+  customTodayKey,
   currentDate,
   onPrevMonth,
   onNextMonth,
@@ -153,14 +156,29 @@ export function AvailabilitySection({
       );
       const dateString = getLocalDateString(date);
       const isSelected = customSlots[dateString] !== undefined;
+      // A day that is wholly over cannot be added; one already chosen can still be removed.
+      const isOver = dateString < customTodayKey && !isSelected;
+      const fullDate = date.toLocaleDateString("en-US", {
+        weekday: "long",
+        month: "long",
+        day: "numeric",
+        year: "numeric",
+      });
+      let dayClass = "hover:bg-zinc-200";
+      if (isSelected) dayClass = "hover:bg-zinc-200 bg-zinc-900 text-white";
+      if (isOver) dayClass = "text-zinc-400 cursor-not-allowed";
 
       days.push(
         <button
           key={`day-${i}`}
           type="button"
-          className={`p-2 rounded-full hover:bg-zinc-200
-        ${isSelected ? "bg-zinc-900 text-white" : ""}`}
-          onClick={() => onToggleCustomDate(dateString, isSelected)}
+          className={`p-2 rounded-full ${dayClass}`}
+          aria-label={isOver ? `${fullDate}, in the past` : fullDate}
+          aria-pressed={isSelected}
+          aria-disabled={isOver || undefined}
+          onClick={() => {
+            if (!isOver) onToggleCustomDate(dateString, isSelected);
+          }}
         >
           {i}
         </button>,
@@ -300,6 +318,15 @@ export function AvailabilitySection({
                   {renderCalendarDays()}
                 </div>
               </div>
+
+              {!Object.keys(customSlots).some(
+                (dateString) => dateString >= customTodayKey,
+              ) && (
+                <p className="text-sm text-zinc-600">
+                  You have no upcoming dates. Add dates so learners can book
+                  you.
+                </p>
+              )}
 
               {/* A season of custom dates can run 40+ entries — contain them in
                 their own scroll region instead of stretching the page. */}

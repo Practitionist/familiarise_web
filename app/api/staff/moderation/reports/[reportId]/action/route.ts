@@ -233,6 +233,7 @@ export const POST = withOpsAction(
       }
 
       const report = await prisma.moderationReport.findUnique({
+        relationLoadStrategy: "join",
         where: { id: reportId },
         select: {
           id: true,
@@ -243,7 +244,12 @@ export const POST = withOpsAction(
           targetUserId: true,
           reviewId: true,
           streamMessageId: true,
-          review: { select: { appointmentId: true } },
+          review: {
+            select: {
+              appointmentId: true,
+              expertProfile: { select: { user: { select: { name: true } } } },
+            },
+          },
         },
       });
       if (!report) throw new OpsRefusal("NOT_FOUND", "Report not found", 404);
@@ -275,6 +281,7 @@ export const POST = withOpsAction(
           reportedById: report.reportedById,
           targetUserId: report.targetUserId,
           reviewId: report.reviewId,
+          reviewOf: report.review?.expertProfile.user.name ?? null,
           feedbackId,
           streamMessageId: report.streamMessageId,
         },
