@@ -635,6 +635,27 @@ describe("staff lifecycle patch", () => {
     expect(result).toMatchObject({ resolutionNoticed: true });
   });
 
+  it.each([
+    ["RESOLVED", resolved()],
+    ["CLOSED", resolved({ status: "CLOSED", closedAt: now })],
+  ] as const)(
+    "leaves the lifecycle stamps alone when a patch repeats status %s",
+    async (status, current) => {
+      db.supportCase.findUnique.mockResolvedValueOnce(current as never);
+      db.supportCase.findUniqueOrThrow.mockResolvedValueOnce(current as never);
+      expect(
+        await patchSupportCaseLifecycle(
+          patch({ status, priority: "HIGH" }),
+          now,
+        ),
+      ).toMatchObject({ ok: true });
+      const { data } = db.supportCase.updateMany.mock.calls[0][0];
+      expect(data).not.toHaveProperty("resolvedAt");
+      expect(data).not.toHaveProperty("closedAt");
+      expect(data).not.toHaveProperty("reopenedAt");
+    },
+  );
+
   it("refuses to link an incident to a resolved problem", async () => {
     db.supportCase.findUnique
       .mockResolvedValueOnce(record() as never)
