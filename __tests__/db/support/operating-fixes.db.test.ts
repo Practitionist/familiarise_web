@@ -13,14 +13,28 @@ import { visibleCaseAccess } from "../../../lib/support/case-access";
 import { readInboxPage } from "../../../lib/support/case-read";
 import { patchCaseAndNotify } from "../../../lib/support/case-patch";
 import { readOwnSupportCase } from "../../../lib/support/own-case-read";
-import { EXTERNAL_EMAIL_VERIFIED } from "../../../lib/support/external-requester";
+import {
+  EXTERNAL_EMAIL_VERIFIED,
+  confirmExternalRequesterEmail,
+  externalEmailToken,
+} from "../../../lib/support/external-requester";
+import { reportSentryError } from "../../../lib/observability/report";
 import { overRecipientCap } from "../../../lib/email/recipient-cap";
 import { flushNotificationsAfter } from "../../../lib/novu/stage-then-attempt";
 import { parseInboxFilters } from "../../../lib/support/inbox-query";
 import { purgeExpiredSupportEvidence } from "../../../lib/support/evidence-retention";
 import { seedHost } from "../booking/harness";
 import { seedWebinar } from "../booking/harness-seats";
-import { caseVersion, intakeFor, seedCase, seedUser } from "../seed";
+import {
+  caseVersion,
+  intakeFor,
+  lockReferenceCounter,
+  raceBehindLock,
+  seedCase,
+  seedUser,
+  settledValues,
+  waitForLockWaiters,
+} from "../seed";
 
 jest.mock("../../../lib/supabase-storage-core", () => ({
   ...jest.requireActual("../../../lib/supabase-storage-core"),
@@ -33,6 +47,37 @@ jest.mock("../../../lib/novu/stage-then-attempt", () => ({
 jest.mock("../../../lib/email/recipient-cap", () => ({
   overRecipientCap: jest.fn(async () => false),
 }));
+jest.mock("../../../lib/observability/report", () => ({
+  ...jest.requireActual("../../../lib/observability/report"),
+  reportSentryError: jest.fn(),
+}));
+/** The next email staged to `to` waits here until released, holding its transaction open. */
+const held = { to: "", reached: () => {}, release: Promise.resolve() };
+jest.mock("../../../lib/email/deliver", () => {
+  const actual = jest.requireActual("../../../lib/email/deliver");
+  return {
+    ...actual,
+    stage: async (message: { to: string }, ...rest: unknown[]) => {
+      if (held.to && message.to === held.to) {
+        held.to = "";
+        held.reached();
+        await held.release;
+      }
+      return actual.stage(message, ...rest);
+    },
+  };
+});
+function holdNextEmailTo(to: string) {
+  let release = () => {};
+  const reached = new Promise<void>((resolve) => {
+    held.reached = resolve;
+  });
+  held.release = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  held.to = to;
+  return { reached, release };
+}
 const operator = { id: "" };
 jest.mock("../../../lib/auth-helpers", () => ({
   ...jest.requireActual("../../../lib/auth-helpers"),
@@ -291,6 +336,40 @@ describe("follow-ups stay visible", () => {
     });
     expect(await inboxHas("needs-reply", staff.userId, reference)).toBe(false);
     expect(await autoClosable(filed.id)).toBe(1);
+  });
+
+  it("keeps a follow-up pending when staff repeat the resolved status, so the resolution time stands", async () => {
+    const staff = await seedUser("STAFF");
+    const filer = await seedUser();
+    const filed = await seedCase(filer.userId, { activeChannel: "HUMAN" });
+    await resolveWithNote(filed.id, staff.userId, "Your invoice is attached.");
+    await appendSupportCaseTurn({
+      caseId: filed.id,
+      authorUserId: filer.userId,
+      sender: "USER",
+      body: "The invoice has the wrong address.",
+      isInternal: false,
+    });
+    await resolvedLongAgo(filed.id);
+    const resolvedAt = async () =>
+      (
+        await prisma.supportCase.findUniqueOrThrow({ where: { id: filed.id } })
+      ).resolvedAt?.toISOString();
+    const before = await resolvedAt();
+
+    expect(
+      await patchSupportCaseLifecycle({
+        caseId: filed.id,
+        actorId: staff.userId,
+        expectedUpdatedAt: await caseVersion(filed.id),
+        status: "RESOLVED",
+        priority: "HIGH",
+      }),
+    ).toMatchObject({ ok: true });
+    expect(await resolvedAt()).toBe(before);
+    const reference = String(filed.referenceNumber);
+    expect(await inboxHas("needs-reply", staff.userId, reference)).toBe(true);
+    expect(await autoClosable(filed.id)).toBe(0);
   });
 
   it("hands a resolved guided case to a person when the customer follows up, so the customer and the queue agree", async () => {
@@ -627,10 +706,10 @@ describe("staff record a complaint on someone's behalf", () => {
     ).toBe(1);
   });
 
-  it("checks an outside complainant's receipt allowance once, not on a retry, and sends a confirmed outside complainant the resolution note", async () => {
+  /** Staff record an outside complainant's grievance; the second post is a retry of the first. */
+  async function recordOutsideComplaint() {
     const staff = await seedUser("STAFF");
     operator.id = staff.userId;
-    jest.mocked(overRecipientCap).mockClear();
     const outside = {
       name: "Database tier outsider",
       email: `outside-${staff.userId}@db-tier.example.invalid`,
@@ -642,11 +721,75 @@ describe("staff record a complaint on someone's behalf", () => {
     const first = await post(payload);
     expect(first.status).toBe(201);
     expect((await post(payload)).status).toBe(200);
-    expect(overRecipientCap).toHaveBeenCalledTimes(1);
-
     const filed = await prisma.supportCase.findUniqueOrThrow({
       where: { referenceNumber: first.body.referenceNumber },
     });
+    return { staff, email: outside.email, filed };
+  }
+  const resolveAsStaff = async (
+    caseId: string,
+    staffId: string,
+    note: string,
+  ) =>
+    patchCaseAndNotify(
+      {
+        caseId,
+        actorId: staffId,
+        expectedUpdatedAt: await caseVersion(caseId),
+        status: "RESOLVED",
+        closingMessage: note,
+      },
+      { actorRole: "STAFF", freshSession: true },
+    );
+  /** Every email staged to the outside address that carries `text`. */
+  const emailsCarrying = async (email: string, text: string) =>
+    (await prisma.emailOutbox.findMany({ where: { recipient: email } })).filter(
+      (row) => row.textBody?.includes(text),
+    ).length;
+
+  it.each([
+    ["the same complaint", "", 200],
+    ["another complaint", " It happened twice.", 409],
+  ] as const)(
+    "answers two submits of one intake key racing each other with one case, when the second is %s",
+    async (_, extra, loserStatus) => {
+      const staff = await seedUser("STAFF");
+      operator.id = staff.userId;
+      jest.mocked(reportSentryError).mockClear();
+      const complainant = await seedUser();
+      const payload = body(
+        { userId: complainant.userId },
+        `race-${complainant.userId}`,
+      );
+      const second = { ...payload, description: payload.description + extra };
+      const { fulfilled, rejected } = settledValues(
+        await raceBehindLock(await lockReferenceCounter(), [
+          () => post(payload),
+          () => post(second),
+        ]),
+      );
+      expect(rejected).toEqual([]);
+      expect(fulfilled.map((r) => r.status).sort()).toEqual(
+        [201, loserStatus].sort(),
+      );
+      expect(
+        await prisma.supportCase.count({
+          where: { requesterUserId: complainant.userId },
+        }),
+      ).toBe(1);
+      expect(
+        await prisma.opsActionLog.count({
+          where: { actorUserId: staff.userId },
+        }),
+      ).toBe(1);
+      expect(reportSentryError).not.toHaveBeenCalled();
+    },
+  );
+
+  it("checks an outside complainant's receipt allowance once, not on a retry, and sends a confirmed outside complainant the resolution note", async () => {
+    jest.mocked(overRecipientCap).mockClear();
+    const { staff, email, filed } = await recordOutsideComplaint();
+    expect(overRecipientCap).toHaveBeenCalledTimes(1);
     await prisma.supportCaseEvent.create({
       data: {
         caseId: filed.id,
@@ -655,25 +798,45 @@ describe("staff record a complaint on someone's behalf", () => {
       },
     });
     const note = "We have refunded the charge you described.";
-    expect(
-      await patchCaseAndNotify(
-        {
-          caseId: filed.id,
-          actorId: staff.userId,
-          expectedUpdatedAt: await caseVersion(filed.id),
-          status: "RESOLVED",
-          closingMessage: note,
-        },
-        { actorRole: "STAFF", freshSession: true },
-      ),
-    ).toMatchObject({ ok: true });
+    expect(await resolveAsStaff(filed.id, staff.userId, note)).toMatchObject({
+      ok: true,
+    });
     const updates = await prisma.emailOutbox.findMany({
       where: {
-        recipient: outside.email,
+        recipient: email,
         emailType: { in: ["SUPPORT_TICKET_UPDATE", "SUPPORT_TICKET_RESPONSE"] },
       },
     });
     expect(updates).toHaveLength(1);
     expect(updates[0].textBody).toContain(note);
   });
+
+  it.each(["the resolve", "the confirmation"] as const)(
+    "sends the resolution note once when an outside complainant confirms their address while staff resolve, %s first",
+    async (first) => {
+      const { staff, email, filed } = await recordOutsideComplaint();
+      const note = `Refunded in full (${first}).`;
+      const issuedAt = Date.now();
+      const confirm = () =>
+        confirmExternalRequesterEmail({
+          caseId: filed.id,
+          token: externalEmailToken(filed.id, email, issuedAt),
+          issuedAt,
+        });
+      const resolve = () => resolveAsStaff(filed.id, staff.userId, note);
+      // The first writer stops at its email to the complainant, its transaction open.
+      const hold = holdNextEmailTo(email);
+      const [leader, follower] =
+        first === "the resolve" ? [resolve, confirm] : [confirm, resolve];
+      const led = leader();
+      await hold.reached;
+      const followed = follower();
+      // The follower queues on the case row; without that lock it runs straight through.
+      await Promise.race([followed, waitForLockWaiters(1)]);
+      hold.release();
+      await Promise.all([led, followed]);
+
+      expect(await emailsCarrying(email, note)).toBe(1);
+    },
+  );
 });

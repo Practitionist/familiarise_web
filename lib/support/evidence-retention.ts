@@ -4,7 +4,7 @@ import { removeObjects } from "@/lib/supabase-storage-core";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import { SUPPORT_EVIDENCE_BUCKET } from "./attachment-policy";
 
-/** Files go 1 year after the last close and case text 3 years after; each stage runs once per case. */
+/** Files go 1 year after the last close and case text 3 years after; a stage is due while its content remains. */
 const RETENTION_YEARS = { FILES: 1, TEXT: 3 } as const;
 export type PurgeStage = keyof typeof RETENTION_YEARS;
 // The text stage runs first: a case past both deadlines is scrubbed whole in one transaction.

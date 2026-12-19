@@ -51,7 +51,7 @@ Bells link to the case with `supportRequestHref()` (`lib/novu/resolve-href.ts`),
 
 ## Anonymous grievances
 
-A public grievance filed without an account has no in-app recipient. `stageExternalRequesterEmail()` (`lib/support/external-requester.ts`) emails the stored address, and only after the requester confirms it: before confirmation the email carries the reference and a confirmation link, never staff text. Every staff reply, decision and cascade notice for such a case goes through it.
+A public grievance filed without an account has no in-app recipient. `stageExternalRequesterEmail()` (`lib/support/external-requester.ts`) emails the stored address, and only after the requester confirms it: before confirmation the email carries the reference and a confirmation link, never staff text. Every staff reply, decision and cascade notice for such a case goes through it. Confirming the address (`confirmExternalRequesterEmail()`) locks the case row `FOR UPDATE` before it records the confirmation and reads the withheld replies, and a staff resolve holds that row (its compare-and-set) before it reads whether the address is confirmed: whichever commits second sees the other, so the resolution note reaches the complainant once, in the resolve's email or in the confirmation's digest.
 
 The intake receipt is staged separately, as `GRIEVANCE_RECEIPT` (`stageExternalIntakeReceiptTx()`), so the per-address daily cap of 5 applies to it alone and not to the `SUPPORT_TICKET_RECEIVED` receipts account holders get. Past the cap the case is filed and staff are told as usual; only the receipt is skipped.
 
@@ -76,6 +76,7 @@ Staff-status notices are the one exception to "staged in the transaction": the P
 
 ## Deprecated & Superseded Approaches
 
+- **Confirmation without the case lock.** Confirming an outside address took no case-row lock, so a resolve running at the same moment could send the unconfirmed notice while the confirmation's digest missed the uncommitted note, and the complainant never got it.
 - **Notices staged after commit and lost.** The old in-transaction problem cascade staged its notices after commit, so a crash between the two lost them. Cascade notices are now staged inside each incident's transaction.
 - **Copy that promised reopen on reply.** The RESOLVED status email (`supportNextStepText()` in `lib/email/senders/people.ts`) and the resolve saved replies used to tell customers that replying reopens the request. They now say a reply won't reopen it and point to "This didn't fix it" within 14 days, or an appeal ([case lifecycle](02-case-lifecycle.md#resolve-reopen-and-close)).
 - Workflow and email-type names keep the old word "ticket" (`support-ticket-update`, `SUPPORT_TICKET_RESPONSE`); they all describe `SupportCase` events.
