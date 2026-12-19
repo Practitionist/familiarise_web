@@ -38,7 +38,9 @@ export function RecoveryPanel({
         setAnswer(SENT);
         return;
       }
-      if (normalizeAuthErrorCode(error.code) === "INVALID_TWO_FACTOR_COOKIE") {
+      const code =
+        "code" in error && typeof error.code === "string" ? error.code : null;
+      if (normalizeAuthErrorCode(code) === "INVALID_TWO_FACTOR_COOKIE") {
         onChallengeEnded();
       }
       const copy = humanizeAuthError("signin", error);
