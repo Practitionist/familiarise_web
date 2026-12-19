@@ -4,6 +4,7 @@
  * The refund never touches the invoice, and a redelivery, a failed refund or an over-refund books nothing more.
  */
 import { randomUUID } from "node:crypto";
+import { toPlain } from "../../../lib/data/serialize";
 import prisma from "../../../lib/prisma";
 import { gatewayId } from "../booking/harness-webhook";
 import {
@@ -134,19 +135,22 @@ const refundEvent = (
     true,
   );
 
-const parkedRowOf = (gatewayPaymentId: string) =>
-  prisma.parkedCapture.findUnique({
-    where: { gatewayPaymentId },
-    select: {
-      reason: true,
-      currency: true,
-      amountMinor: true,
-      refundedMinor: true,
-      status: true,
-      paymentId: true,
-      gatewayOrderId: true,
-    },
-  });
+/** A money row is a result-extension proxy carrying an inspect symbol, so the readers below return its plain fields. */
+const parkedRowOf = async (gatewayPaymentId: string) =>
+  toPlain(
+    await prisma.parkedCapture.findUnique({
+      where: { gatewayPaymentId },
+      select: {
+        reason: true,
+        currency: true,
+        amountMinor: true,
+        refundedMinor: true,
+        status: true,
+        paymentId: true,
+        gatewayOrderId: true,
+      },
+    }),
+  );
 
 const journalKeyed = (idempotencyKey: string) =>
   prisma.ledgerTransaction.findUnique({
@@ -198,7 +202,7 @@ async function invoiceBooks(invoiceId: string) {
     }),
     prisma.creditNote.count({ where: { invoiceId } }),
   ]);
-  return { invoice, receipts, paidEntries, creditNotes };
+  return toPlain({ invoice, receipts, paidEntries, creditNotes });
 }
 
 it("a ₹1,000 capture of a ₹1,180 invoice is parked with its row, its journal and one finding, and listed on the Backlog; a redelivery adds nothing", async () => {
@@ -210,18 +214,20 @@ it("a ₹1,000 capture of a ₹1,180 invoice is parked with its row, its journal
   });
 
   expect(
-    await prisma.parkedCapture.findMany({
-      where: { gatewayPaymentId: c.gatewayPaymentId },
-      select: {
-        reason: true,
-        currency: true,
-        amountMinor: true,
-        refundedMinor: true,
-        status: true,
-        paymentId: true,
-        gatewayOrderId: true,
-      },
-    }),
+    toPlain(
+      await prisma.parkedCapture.findMany({
+        where: { gatewayPaymentId: c.gatewayPaymentId },
+        select: {
+          reason: true,
+          currency: true,
+          amountMinor: true,
+          refundedMinor: true,
+          status: true,
+          paymentId: true,
+          gatewayOrderId: true,
+        },
+      }),
+    ),
   ).toEqual([
     {
       reason: "INVOICE_UNSETTLED",
