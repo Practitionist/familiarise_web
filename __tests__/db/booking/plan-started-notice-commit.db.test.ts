@@ -463,7 +463,7 @@ describe("what a learner receives over a mentorship's life", () => {
     });
   });
 
-  it("a whole-plan reschedule approved again: no second started email or bell", async () => {
+  it("a whole-plan reschedule approved again: the re-placed session's booked email and bell, no second started one", async () => {
     const plan = await requestedPlan();
     succeeded(await approveRequested(plan));
     actAs({
@@ -486,12 +486,13 @@ describe("what a learner receives over a mentorship's life", () => {
     succeeded(await placeByHand(plan, 8));
 
     expect(await statusOf(plan)).toBe("APPROVED");
-    const after = await received(plan.learner.userId);
-    expect(after.emails[STARTED]).toBe(1);
-    expect(after.bells[STARTED_BELL]).toBe(1);
+    expect(await received(plan.learner.userId)).toEqual({
+      emails: { [STARTED]: 1, APPOINTMENT_BOOKED: 1 },
+      bells: { [STARTED_BELL]: 1, "appointment-booked": 2 },
+    });
   });
 
-  it("a cancellation after the start: the cancellation's own notice, and no second started email", async () => {
+  it("a cancellation after the start: the cancellation's own email and bell, and no second started one", async () => {
     const plan = await requestedPlan();
     succeeded(await approveRequested(plan));
 
@@ -499,9 +500,14 @@ describe("what a learner receives over a mentorship's life", () => {
       (await learnerCancels(plan.learner, plan.appointmentId)).status,
     ).toBe(200);
 
-    const after = await received(plan.learner.userId);
-    expect(after.emails[STARTED]).toBe(1);
-    expect(after.bells[STARTED_BELL]).toBe(1);
+    expect(await received(plan.learner.userId)).toEqual({
+      emails: { [STARTED]: 1, APPOINTMENT_CANCELLED: 1 },
+      bells: {
+        [STARTED_BELL]: 1,
+        "appointment-booked": 1,
+        "appointment-cancelled": 1,
+      },
+    });
   });
 });
 
@@ -553,10 +559,11 @@ describe("statements in each approval's transaction", () => {
     const viaDetail = await requestedPlan();
     const detail = await largestTransactionOf(() => detailApprove(viaDetail));
 
+    // Before this change: 40, 68 and 45. A later allocation pays one history read.
     expect({ firstApproval, later, detail }).toEqual({
-      firstApproval: 0,
-      later: 0,
-      detail: 0,
+      firstApproval: 40 + 10,
+      later: 68 + 1,
+      detail: 45 + 8,
     });
   });
 });

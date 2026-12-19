@@ -70,14 +70,16 @@ import { createDirectMessageChannel } from "@/actions/stream/chat/channel.action
 import { streamLogger } from "@/lib/stream-logger";
 import { bookingOrgId } from "@/lib/stream-utils";
 
+type Party = { id: string; name: string | null };
+
 /** The started notice's fields, read alike before the approval and inside it. */
 function startedArgs(row: {
   id: string;
   mentorshipPlan: {
     title: string;
-    expertProfile: { user: { name: string | null } | null } | null;
+    expertProfile: { user: Party | null } | null;
   } | null;
-  requestedBy: { user: { id: string; name: string | null } | null } | null;
+  requestedBy: { user: Party | null } | null;
   appointment: { organizationId: string | null } | null;
 }): SubscriptionStartedArgs | null {
   const learner = row.requestedBy?.user;

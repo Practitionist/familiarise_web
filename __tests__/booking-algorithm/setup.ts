@@ -6,10 +6,10 @@
 import { TextEncoder, TextDecoder } from "util";
 
 if (typeof global.TextEncoder === "undefined") {
-  (global as any).TextEncoder = TextEncoder;
+  Object.assign(global, { TextEncoder });
 }
 if (typeof global.TextDecoder === "undefined") {
-  (global as any).TextDecoder = TextDecoder;
+  Object.assign(global, { TextDecoder });
 }
 
 // PR 2c — the allocator imports lib/novu (allocation-time
