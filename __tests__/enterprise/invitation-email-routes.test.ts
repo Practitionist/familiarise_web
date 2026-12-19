@@ -47,7 +47,21 @@ const mockTx = {
   orgMembership: { findFirst: jest.fn(async () => null) },
   invitation: {
     findFirst: jest.fn(async ({ where }: { where: Partial<Inv> }) => byWhere(where)),
-    findMany: jest.fn(async () => [...store.invitations]),
+    findMany: jest.fn(
+      async ({
+        where,
+        select,
+      }: {
+        where: { status?: string };
+        select: Record<string, true>;
+      }) =>
+        store.invitations
+          .filter((i) => !where.status || i.status === where.status)
+          .sort((a, b) => +a.createdAt - +b.createdAt)
+          .map((i) =>
+            Object.fromEntries(Object.keys(select).map((k) => [k, i[k as keyof Inv]])),
+          ),
+    ),
     update: jest.fn(
       async ({ where, data }: { where: { id: string }; data: Partial<Inv> }) => {
         const inv = byWhere({ id: where.id }) as Inv;
@@ -68,11 +82,14 @@ const mockTx = {
   $queryRaw: () => mockUse(),
 };
 
+// Read when a handler runs: imports are hoisted above `mockTx`.
 jest.mock("@/lib/prisma", () => ({
   __esModule: true,
-  default: {
-    ...mockTx,
-    $transaction: (fn: (tx: typeof mockTx) => unknown) => fn(mockTx),
+  get default() {
+    return {
+      ...mockTx,
+      $transaction: (fn: (tx: typeof mockTx) => unknown) => fn(mockTx),
+    };
   },
 }));
 jest.mock("@/lib/auth-helpers", () => ({
@@ -167,7 +184,7 @@ beforeEach(() => {
     staged: { id: `row-${args.email}`, idempotencyKey: "k" },
     message: { from: "f", to: args.email, subject: "s", html: "h" },
   }));
-  mockAttemptOne.mockResolvedValue({ sent: true, stopped: false });
+  mockAttemptOne.mockResolvedValue({ sent: true, stoppedBy: null });
 });
 afterEach(() => jest.useRealTimers());
 
@@ -305,7 +322,7 @@ describe("POST send-unsent: Send all unsent", () => {
       inv("owner", { role: "OWNER", persona: null }),
       inv("delivered"),
       inv("accepted", { status: "ACCEPTED" }),
-      inv("capped"),
+      inv("capped", { createdAt: new Date(+NOW - DAY / 2) }),
     ];
     store.outbox = [
       row("delivered", "SENT", null),
@@ -332,7 +349,7 @@ describe("POST send-unsent: Send all unsent", () => {
     );
     mockAttemptOne.mockImplementation(async () => {
       jest.setSystemTime(Date.now() + 2_000);
-      return { sent: true, stopped: false };
+      return { sent: true, stoppedBy: null };
     });
 
     const body = SendUnsentInvitationsResponseSchema.parse(

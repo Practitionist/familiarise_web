@@ -314,6 +314,39 @@ const InvitationStatusSchema = z.enum([
   "EXPIRED",
 ]);
 
+/**
+ * Whether an invitation's newest email went out. `not_sent` covers every
+ * other outcome on purpose: a bounce or complaint is about someone who is not
+ * a member yet. `daily_limit` is the organisation's own limit.
+ */
+export const InvitationEmailDeliverySchema = z.enum([
+  "sent",
+  "sending",
+  "not_sent",
+  "daily_limit",
+]);
+export type InvitationEmailDelivery = z.infer<
+  typeof InvitationEmailDeliverySchema
+>;
+
+/** One send's outcome as the request that made it knows it. */
+export const InvitationEmailOutcomeSchema = z.enum([
+  "sent",
+  "not_sent",
+  "daily_limit",
+]);
+
+/** The account's sending stop, when invitation email is paused until `until`. */
+export const SendingStopNoticeSchema = z.object({
+  reason: z.enum(["DAILY_QUOTA", "MONTHLY_QUOTA", "RATE_LIMIT"]),
+  until: z.string(),
+});
+
+/** Set when a send met the organisation's daily limit; null `freesAt` when the time is not known. */
+export const InvitationDailyLimitSchema = z.object({
+  freesAt: z.string().nullable(),
+});
+
 export const InvitationRowSchema = z.object({
   id: z.string(),
   /** The accept link's secret; the copy-link action builds the URL from it. */
@@ -326,12 +359,80 @@ export const InvitationRowSchema = z.object({
   expiresAt: z.string(),
   createdAt: z.string(),
   inviterId: z.string().nullable(),
+  emailDelivery: InvitationEmailDeliverySchema,
 });
 export type InvitationRow = z.infer<typeof InvitationRowSchema>;
 
 export const InvitationsListResponseSchema = z.object({
   data: z.array(InvitationRowSchema).default([]),
+  /** The organisation's invitation emails in the rolling day; `freesAt` once the limit is reached. */
+  emailAllowance: z.object({
+    limit: z.number().int(),
+    used: z.number().int(),
+    freesAt: z.string().nullable(),
+  }),
+  sendingStop: SendingStopNoticeSchema.nullable(),
 });
+
+/** POST /invitations/[invitationId]/resend. `sending` when the answer went before the send finished. */
+export const ResendInvitationResponseSchema = z.object({
+  invitation: z.object({
+    id: z.string(),
+    status: InvitationStatusSchema,
+    expiresAt: z.string(),
+  }),
+  delivery: InvitationEmailDeliverySchema,
+  sendingStop: SendingStopNoticeSchema.nullable(),
+});
+
+/** POST /invitations/send-unsent. `remaining` > 0: unsent invitations this request did not reach. */
+export const SendUnsentInvitationsResponseSchema = z.object({
+  reissued: z.number().int(),
+  sent: z.number().int(),
+  notSent: z.number().int(),
+  ownerOnly: z.number().int(),
+  remaining: z.number().int(),
+  sendingStop: SendingStopNoticeSchema.nullable(),
+  dailyLimit: InvitationDailyLimitSchema.nullable(),
+});
+export type SendUnsentInvitationsResponse = z.infer<
+  typeof SendUnsentInvitationsResponseSchema
+>;
+
+// POST /api/organizations/[orgId]/members/bulk-import — up to 200 entries a request.
+export const BulkImportEntrySchema = z.object({
+  email: z.string().trim().toLowerCase().email().max(320),
+  // Kept for the CSV shape; the invitee chooses their own name at signup.
+  name: z.string().trim().min(1).max(200),
+});
+export const BULK_IMPORT_MAX_ENTRIES = 200;
+export const BulkImportRequestSchema = z.object({
+  entries: z.array(BulkImportEntrySchema).min(1).max(BULK_IMPORT_MAX_ENTRIES),
+});
+
+/**
+ * The import's answer: what this request did and the entries it did not
+ * reach (`notReached`, post them again) or answered before finishing
+ * (`inFlight`, already under way; never post them again).
+ */
+export const BulkImportResponseSchema = z.object({
+  invited: z.number().int(),
+  failed: z.number().int(),
+  results: z.array(
+    z.object({
+      email: z.string(),
+      ok: z.boolean(),
+      invitationId: z.string().optional(),
+      delivery: InvitationEmailOutcomeSchema.optional(),
+      error: z.string().optional(),
+    }),
+  ),
+  notReached: z.array(z.string()),
+  inFlight: z.array(z.string()),
+  sendingStop: SendingStopNoticeSchema.nullable(),
+  dailyLimit: InvitationDailyLimitSchema.nullable(),
+});
+export type BulkImportResponse = z.infer<typeof BulkImportResponseSchema>;
 
 // POST /api/organizations/[orgId]/invitations — the body both the dialogs and
 // the route parse. Persona EXPERT needs canHost and LEARNER canSponsor; the
@@ -346,8 +447,10 @@ export const CreateInvitationPayloadSchema = z
   })
   .refine(memberHoldsPersona, MEMBER_PERSONA_REQUIRED);
 
+/** POST /invitations: the invitation, and whether its email is on its way or over the daily limit. */
 export const CreateInvitationResponseSchema = z.object({
-  invitation: InvitationRowSchema,
+  invitation: InvitationRowSchema.omit({ emailDelivery: true }),
+  emailDelivery: z.enum(["sending", "daily_limit"]),
 });
 
 // ───────────────────────────── SSO ─────────────────────────────

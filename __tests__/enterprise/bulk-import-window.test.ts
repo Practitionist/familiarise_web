@@ -76,7 +76,7 @@ beforeEach(() => {
       emailLimit: null,
     };
   });
-  mockAttemptOne.mockResolvedValue({ sent: true, stopped: false });
+  mockAttemptOne.mockResolvedValue({ sent: true, stoppedBy: null });
 });
 afterEach(() => jest.useRealTimers());
 
@@ -128,9 +128,9 @@ describe("bulk import within the edge limit", () => {
   it("ends the import at a quota stop: the entry is issued, its email not sent, the rest not reached", async () => {
     const until = new Date("2026-12-22T00:00:00Z");
     mockAttemptOne
-      .mockResolvedValueOnce({ sent: true, stopped: false })
-      .mockResolvedValueOnce({ sent: true, stopped: false })
-      .mockResolvedValueOnce({ sent: false, stopped: true });
+      .mockResolvedValueOnce({ sent: true, stoppedBy: null })
+      .mockResolvedValueOnce({ sent: true, stoppedBy: null })
+      .mockResolvedValueOnce({ sent: false, stoppedBy: "sending is stopped" });
     mockReadStop.mockResolvedValue({ reason: "DAILY_QUOTA", until });
 
     const { body } = await post({ entries });

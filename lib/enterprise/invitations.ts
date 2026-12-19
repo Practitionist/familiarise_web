@@ -12,7 +12,16 @@ import {
   MembershipGuardError,
 } from "@/lib/enterprise/membership-guards";
 import { notifyOrgInviteSent } from "@/lib/novu/org-workflows";
-import { stageOrgInvitationEmail } from "@/lib/email";
+import {
+  stageOrgInvitationEmail,
+  stageOrgInvitationNotSent,
+} from "@/lib/email";
+import {
+  ORG_DAILY_LIMIT_REFUSAL,
+  ORG_INVITATION_DAILY_EMAILS,
+  invitationEntityRef,
+  orgInvitationEmailUse,
+} from "@/lib/enterprise/invitation-email";
 
 /**
  * #1846 bucket C rule 3 — joining is invite + accept only. "Add people" and
@@ -43,7 +52,15 @@ export interface IssueInvitationInput {
   };
   /** Absolute origin for the accept link, e.g. https://familiarisenow.com. */
   origin: string;
+  /**
+   * Over the organisation's daily email limit: `record` issues the invitation
+   * and records its email as not sent; `refuse` (a re-send) writes nothing.
+   */
+  emailLimit: "record" | "refuse";
 }
+
+/** Invitations issued or sent again expire like a single invite does by default. */
+export const INVITE_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 
 const GOVERNANCE_INVITE_ROLES: ReadonlySet<OrgRole> = new Set([
   "OWNER",
@@ -57,6 +74,17 @@ export class InvitationRoleEscalationError extends MembershipGuardError {
   ) {
     super("ROLE_REQUIRES_OWNER", message, 403);
     this.name = "InvitationRoleEscalationError";
+  }
+}
+
+/** A re-send refused by the organisation's daily invitation email limit; nothing was written. */
+export class InvitationEmailLimitError extends Error {
+  readonly code = "INVITE_EMAIL_DAILY_LIMIT";
+  constructor(readonly freesAt: Date | null) {
+    super(
+      "This organization has sent its invitation emails for today. Copy the invite link, or send again later.",
+    );
+    this.name = "InvitationEmailLimitError";
   }
 }
 
@@ -136,6 +164,12 @@ export async function issueInvitation(tx: Tx, input: IssueInvitationInput) {
     }
   }
 
+  const use = await orgInvitationEmailUse(tx, orgId, new Date());
+  const overLimit = use.used >= ORG_INVITATION_DAILY_EMAILS;
+  if (overLimit && input.emailLimit === "refuse") {
+    throw new InvitationEmailLimitError(use.freesAt);
+  }
+
   const record = existing
     ? await tx.invitation.update({
         where: { id: existing.id },
@@ -177,15 +211,22 @@ export async function issueInvitation(tx: Tx, input: IssueInvitationInput) {
     expiresAt: expiresAt.toISOString(),
   };
   const stagedBells = await notifyOrgInviteSent(email, invite, { tx });
-  const stagedEmail = await stageOrgInvitationEmail(
-    { email, ...invite },
-    { tx, entityRef: `orgInvite:${record.id}` },
-  );
+  const entityRef = invitationEntityRef(record.id);
+  if (overLimit) {
+    await stageOrgInvitationNotSent(
+      { email, orgName: input.orgName },
+      { tx, entityRef, lastError: ORG_DAILY_LIMIT_REFUSAL },
+    );
+  }
+  const stagedEmail = overLimit
+    ? null
+    : await stageOrgInvitationEmail({ email, ...invite }, { tx, entityRef });
 
   return {
     invitation: record,
     wasExisting: existing !== null,
     stagedBells,
     stagedEmail,
+    emailLimit: overLimit ? { freesAt: use.freesAt } : null,
   };
 }

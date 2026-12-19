@@ -62,7 +62,7 @@ function timedIssue(outcome: (key: string) => IssueOutcome = issued) {
 beforeEach(() => {
   jest.useFakeTimers({ now: new Date("2026-12-21T08:30:00Z") });
   jest.clearAllMocks();
-  mockAttemptOne.mockResolvedValue({ sent: true, stopped: false });
+  mockAttemptOne.mockResolvedValue({ sent: true, stoppedBy: null });
 });
 afterEach(() => jest.useRealTimers());
 
@@ -134,8 +134,8 @@ describe("issueAndSendWithinWindow", () => {
   it("stops at a sending stop: that entry's email is not sent and the rest are not reached", async () => {
     const until = new Date("2026-12-22T00:00:00Z");
     mockAttemptOne
-      .mockResolvedValueOnce({ sent: true, stopped: false })
-      .mockResolvedValueOnce({ sent: false, stopped: true });
+      .mockResolvedValueOnce({ sent: true, stoppedBy: null })
+      .mockResolvedValueOnce({ sent: false, stoppedBy: "sending is stopped" });
     mockReadStop.mockResolvedValue({ reason: "DAILY_QUOTA", until });
 
     const answer = await issueAndSendWithinWindow({
@@ -203,7 +203,7 @@ describe("issueAndSendWithinWindow", () => {
     mockAttemptOne.mockImplementation(
       async (_entry: unknown, _budget: number, failures: unknown[]) => {
         failures.push({ kind: "transient", message: "503" });
-        return { sent: false, stopped: false };
+        return { sent: false, stoppedBy: null };
       },
     );
     const bell = { transactionId: "t1" };

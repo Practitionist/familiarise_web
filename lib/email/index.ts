@@ -26,6 +26,7 @@ import {
   type StagedEmail,
   type StageOptions,
 } from "./deliver";
+import { REDACTED_CREDENTIAL_BODY } from "./classify";
 import { renderEmail } from "./render";
 import { attemptEach } from "./send-to-recipients";
 import { absolute } from "./senders/shared";
@@ -446,10 +447,38 @@ export async function stageOrgInvitationEmail(
     {
       from: SENDERS.notifications,
       to: email,
-      subject: `You're invited to join ${orgName} on Familiarise`,
+      subject: orgInvitationSubject(orgName),
     },
     opts,
   );
+}
+
+const orgInvitationSubject = (orgName: string) =>
+  `You're invited to join ${orgName} on Familiarise`;
+
+/** Records, inside `tx`, an invitation email that is not sent: a body-less row born dead, never attempted. */
+export async function stageOrgInvitationNotSent(
+  { email, orgName }: { email: string; orgName: string },
+  opts: {
+    tx: NonNullable<StageOptions["tx"]>;
+    entityRef: string;
+    lastError: string;
+  },
+): Promise<void> {
+  await opts.tx.emailOutbox.create({
+    data: {
+      recipient: email,
+      fromAddress: SENDERS.notifications,
+      subject: orgInvitationSubject(orgName),
+      htmlBody: REDACTED_CREDENTIAL_BODY,
+      textBody: null,
+      emailType: "ORG_INVITATION",
+      status: "DEAD_LETTER",
+      lastError: opts.lastError,
+      entityRef: opts.entityRef,
+    },
+    select: { id: true },
+  });
 }
 
 // ── Newsletter & Contact Senders ────────────────────────────────────────────
