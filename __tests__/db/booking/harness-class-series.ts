@@ -3,7 +3,12 @@ import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { POST as cancel } from "../../../app/api/appointments/[appointmentId]/cancel/route";
-import { HOUR_MS, seedHost, type SeededHost } from "./harness";
+import {
+  HOUR_MS,
+  seedHost,
+  type SeededConsultee,
+  type SeededHost,
+} from "./harness";
 import { seedSeatBuyer } from "./harness-seats";
 import { sessionUser } from "./harness-session";
 import { grantPlatformCancel } from "../../../lib/booking/platform-cancel";
@@ -166,6 +171,23 @@ export function hostCancels(host: SeededHost, appointmentId: string) {
       expertProfileId: host.expertProfileId,
       learnerProfileId: null,
       name: "Host",
+    },
+    appointmentId,
+  );
+}
+
+/** The learner cancels their booking through the real cancel route. */
+export function learnerCancels(
+  learner: SeededConsultee,
+  appointmentId: string,
+) {
+  return cancelAs(
+    {
+      id: learner.userId,
+      role: "LEARNER",
+      learnerProfileId: learner.learnerProfileId,
+      expertProfileId: null,
+      name: "Learner",
     },
     appointmentId,
   );

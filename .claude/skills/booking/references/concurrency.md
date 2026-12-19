@@ -51,8 +51,10 @@ retries, so a path that breaks the order times out; it never hangs.
 1. The cron lease (sweeps only).
 2. `event-checkout:` — seat checkout's commit, offering delete, whole-event
    cancel, webinar re-time and class make-up.
-3. `appointment-lock:` — every lifecycle door, seat leave, and the allocator on
-   an appointment that already exists.
+3. `appointment-lock:` — every lifecycle door, seat leave, the allocator on
+   an appointment that already exists, and the outcome sweep's write of a void
+   or of any verdict on a plan session (`decideSlotOutcome`), which settles the
+   plan's tranches the cancel, ban and ops doors also stamp.
 4. `consultation-approval:` / `subscription-approval:`, then
    `approval-payment-mint:` as a leaf under the approval key.
 5. One consultant tier, never two at once: `auto-allocate:` (allocation) or
@@ -154,8 +156,15 @@ design. Order inside a
 transaction: host-time try-locks, then waiting advisory locks (the per-event
 allocation lock, the per-plan tranche lock, the request and trial doors'
 per-expert `lockRequestCapInTx`), then row locks, then
-compare-and-set writes. Writer table, atom rules and limits:
-`docs/booking/12-concurrency-and-locking.md`, "Postgres arbitrates host time".
+compare-and-set writes. Every transaction that dates a plan's tranches takes
+the per-plan tranche lock (`lockPlanTranches`) once, before any row lock or
+write: the outcome sweep's verdict on a plan session, the ops outcome door on a
+plan session, the incident void of a plan session and auto-complete's plan
+completion. The tranche writers (`settleSubscriptionCycle`,
+`stampRuledTranches`, `redateTranchesAfterVoid`) take none themselves; their
+caller holds it. Writer table, atom rules and
+limits: `docs/booking/12-concurrency-and-locking.md`, "Postgres arbitrates host
+time".
 
 ## 3. Acquisition fails closed
 

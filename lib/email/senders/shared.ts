@@ -156,7 +156,7 @@ export async function stageBuiltSpec<TArgs>(
 }
 
 /** A required recipient's email could not be rendered, so the change it reports must not commit. */
-class RequiredEmailRenderError extends Error {
+export class RequiredEmailRenderError extends Error {
   constructor(emailType: string, count: number) {
     super(`${emailType}: ${count} required email(s) could not be rendered`);
     this.name = "RequiredEmailRenderError";

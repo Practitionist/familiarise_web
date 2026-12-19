@@ -61,6 +61,7 @@ import {
   reportWindowClosesAt,
 } from "@/lib/booking/misses";
 import {
+  lockPlanTranches,
   stampRuledTranches,
   redateTranchesAfterVoid,
 } from "@/lib/booking/subscription-cycle";
@@ -698,6 +699,10 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
   });
   assertDecided(occ, now);
   assertUnmoved(occ, args.review);
+  // A plan's tranche lock comes before any row lock or write in this transaction.
+  if (occ.appointment.mentorship) {
+    await lockPlanTranches(tx, occ.appointmentId);
+  }
   let strike: SessionStrike | null = null;
   let refund: SessionNoShowRefund | null = null;
   if (args.outcome === "HOST_ABSENT" && occ.appointment.consultation) {
