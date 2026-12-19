@@ -18,6 +18,7 @@ import {
   remainingOrgInvoiceCreditPaise,
 } from "../../../lib/payments/operations/refund";
 import { handleOverageMemberSuccess } from "../../../lib/payments/webhooks/overage-handlers";
+import { toPlain } from "../../../lib/data/serialize";
 import prisma from "../../../lib/prisma";
 import { runAsRegisteredPlatform } from "../../fixtures/gst-registered";
 import { seedConsultee } from "../booking/harness";
@@ -675,11 +676,14 @@ describe("a licence renewal whose terms change after the job reads them", () => 
         data: { flatFeePaise: 250_000 },
       }),
     );
-    const billed = () =>
-      prisma.organizationInvoice.findMany({
-        where: { organizationId: orgId },
-        select: { subtotalPaise: true },
-      });
+    // A money row is a result-extension proxy carrying an inspect symbol; compare its plain fields.
+    const billed = async () =>
+      toPlain(
+        await prisma.organizationInvoice.findMany({
+          where: { organizationId: orgId },
+          select: { subtotalPaise: true },
+        }),
+      );
 
     await runGenerateSubscriptionInvoices({});
     expect(await billed()).toEqual([]);
