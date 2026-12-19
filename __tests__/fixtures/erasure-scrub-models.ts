@@ -53,3 +53,10 @@ export function erasureClient<Outbox>(
     ),
   };
 }
+
+/** A transaction's raw reads: the scrub's membership lock finds none, any other lock read finds its row. */
+export function lockReads() {
+  return jest.fn(async (sql: TemplateStringsArray, ..._values: unknown[]) =>
+    sql.join("").includes('"OrgMembership"') ? [] : [{ ready: true }],
+  );
+}

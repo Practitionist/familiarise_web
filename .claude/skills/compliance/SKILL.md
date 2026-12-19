@@ -160,11 +160,14 @@ obvious from the compliance side alone. `/finance` and `/enterprise` own it.
   with an erased side stays read-only, a group chat drops them and stays open.
   The scrub's write of the `User` row orders it with any DM reopen, which shares
   both people's rows first. The first call after the commit revokes their Stream
-  tokens and freezes their one-to-one chats, ahead of every other vendor call;
-  the `STREAM` step repeats it and owns the retry. Each organisation's
+  tokens and freezes their one-to-one chats, ahead of every other vendor call,
+  freezing even when the revoke fails; the `STREAM` step repeats both and owns
+  the retry. Each organisation's
   `USER_ERASURE_PROCESSED` audit row names the membership
   (`targetOrgMembershipId`) and the status the erasure replaced
-  (`details.previousStatus`); the chat reconciler reads it, and a row pruned
+  (`details.previousStatus`), read from the memberships the scrub locks right
+  after the `User` row (lock order: user row, membership rows, expert profile);
+  the chat reconciler reads it, and a row pruned
   after its two-year `SYSTEM` retention reads as a departure. An
   async vendor delete follows the same shape: a durable intent before the call,
   the accepted task id saved before anything settles. Every external side effect has a step row: Novu,
