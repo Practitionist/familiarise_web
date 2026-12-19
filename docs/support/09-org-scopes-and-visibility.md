@@ -115,7 +115,12 @@ Three sibling rails hang off a booking, and each answers a different question. A
 
 A moderation action on a review or a rating can be appealed through a support case (`MODERATION_APPEAL`), reviewed by a different operator; see [decisions and appeals](03-decisions-appeals-and-supersede.md#appeals).
 
-Presenter read grants are rechecked after case selection. A revoked presenter
+Presenter read grants are rechecked after case selection, on every read, from
+the live `Collaborator` row (`presenterCollaboratorWhere()` in
+`lib/support/evidence-parties.ts`): a presenter whose seat on the plan is
+removed, withdrawn or expired, or whose account is erased (erasure ends the
+collaboration), loses the case from the next list, read, reply or notice, with
+no job in between (`__tests__/db/support/operating-fixes.db.test.ts`). A revoked presenter
 receives no case detail; a requester who loses organization correspondence keeps
 only the summary. Payment and CSAT fields require a current correspondent grant.
 

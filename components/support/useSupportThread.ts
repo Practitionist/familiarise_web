@@ -65,7 +65,7 @@ export interface SupportThread {
   supportTicket?: {
     referenceNumber: string | null;
     ackDueAt: string | null;
-    acknowledgedAt?: string | null;
+    firstAgentReplyAt?: string | null;
   } | null;
 }
 
@@ -719,7 +719,7 @@ export function useSupportThread(
       isHuman &&
       !isResolved &&
       !isClosed &&
-      !thread?.supportTicket?.acknowledgedAt
+      !thread?.supportTicket?.firstAgentReplyAt
         ? describeWait(
             thread?.supportTicket?.ackDueAt ?? lastReplyByAt,
             clock.zone,
