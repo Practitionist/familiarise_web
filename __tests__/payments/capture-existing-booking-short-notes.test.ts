@@ -537,6 +537,23 @@ describe("a capture on a booking that already exists", () => {
     },
   );
 
+  it("links no seat when the capture lands after the session started", async () => {
+    primeBooking("CONSULTATION");
+    tx.appointmentOccurrence.findMany.mockResolvedValueOnce([
+      {
+        id: "occ-1",
+        startsAt: new Date(Date.now() - 60 * 60 * 1000),
+        endsAt: new Date(Date.now() - 30 * 60 * 1000),
+      },
+    ]);
+
+    await handlePaymentSuccess("order_1", {}, 599400, "pay_1");
+
+    expect(tx.appointmentParticipant.updateMany).not.toHaveBeenCalledWith(
+      expect.objectContaining({ data: { paymentId: "pay1" } }),
+    );
+  });
+
   it("confirms a trial capture whose notes are empty and moves the booked trial", async () => {
     primeBooking("TRIAL");
 
@@ -635,6 +652,9 @@ describe("a capture on a booking that already exists", () => {
     ]);
     expect(postUnappliedReceipt).toHaveBeenCalledTimes(1);
     expect(transitionTrial).not.toHaveBeenCalled();
+    expect(tx.appointmentParticipant.updateMany).not.toHaveBeenCalledWith(
+      expect.objectContaining({ data: { paymentId: "pay1" } }),
+    );
     expect(createEarningsFromPayment).not.toHaveBeenCalled();
     expectNoGatewayRead();
     expectOneParkedEvent(/^Trial booking appt-1 has no trial$/);
