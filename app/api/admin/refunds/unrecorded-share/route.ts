@@ -17,6 +17,7 @@ import {
 } from "@/lib/backoffice/unrecorded-share";
 import prisma from "@/lib/prisma";
 import { refundBookingPayment } from "@/lib/payments/operations/booking-refund";
+import { RefundReplayExpiredError } from "@/lib/payments/operations/refund";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
 /** A replay of this row's refund, or the amount a new one may send once it fits the row's share and the balance. */
@@ -46,10 +47,7 @@ async function sizeShareRefund(
   return { replay: false };
 }
 
-/**
- * "Refund the share" on a row left to a person: one refund under a key that names
- * the row, so a second click replays it and every later release door counts it once.
- */
+/** "Refund the share" on a row left to a person: one refund under the row's own key, which a second click replays and every later door counts once. */
 export const POST = withOpsAction(
   "refunds.manage",
   "refund.unrecorded-share",
@@ -65,6 +63,7 @@ export const POST = withOpsAction(
       const row = await readUnrecordedShareRow(prisma, body);
       await assertMoneyOpsBudget(actor.userId);
       const { replay } = await sizeShareRefund(row, body.amountPaise);
+      if (priced?.replay && !replay) throw new RefundReplayExpiredError();
       const result = await refundBookingPayment({
         paymentId: row.paymentId,
         amountPaise: body.amountPaise,

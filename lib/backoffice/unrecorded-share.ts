@@ -1,11 +1,10 @@
-/**
- * The operator's answer to a row that leaves a released seat's or a class end's
- * refund to a person: a refund under a key that names the row's obligation, or
- * "nothing owed" with a reason. Either closes the row; it is kept, never deleted.
- */
+/** A person's answer to a refund left to them: a refund under the row's own key, or "nothing owed"; either closes the row, which is kept. */
 import { z } from "zod";
 
-import { SEAT_SHARE_REFUND_KEY_PREFIX } from "@/lib/booking/class-series";
+import {
+  CLASS_END_REFUND_KEY_PREFIX,
+  SEAT_SHARE_REFUND_KEY_PREFIX,
+} from "@/lib/booking/class-series";
 import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import {
@@ -66,17 +65,13 @@ export function unrecordedShareRowOf(e: {
       paymentId: row.data.paymentId,
       sharePaise: row.data.unplacedPaise,
       // A class-end key the class's own door and every later reader count; never the automatic marker's `class-end:<class>:pay:<payment>`.
-      refundKey: `class-end:${row.data.classId}:hand:pay:${row.data.paymentId}`,
+      refundKey: `${CLASS_END_REFUND_KEY_PREFIX}${row.data.classId}:hand:pay:${row.data.paymentId}`,
     };
   }
   return null;
 }
 
-/**
- * The ids of rows already answered: a live refund under the row's key, or a
- * "nothing owed" close. A refund that fails gives its key up, so its row reopens.
- * Two reads, whatever the number of rows.
- */
+/** The ids of rows answered by a live refund under their key or a "nothing owed" close, in two reads; a failed refund gives its key up and reopens its row. */
 export async function answeredUnrecordedShares(
   db: PrismaLike,
   rows: readonly UnrecordedShareRow[],
@@ -170,11 +165,7 @@ export function shareRefundCapPaise(
   return Math.max(0, Math.min(row.sharePaise, refundablePaise));
 }
 
-/**
- * "Nothing owed": records the operator's decision and closes the row, sending no
- * money. Under the payment's row lock, so a refund reserved under the row's key
- * either committed before (and the row is refused as refunded) or waits for this.
- */
+/** "Nothing owed": closes the row with the operator's reason and sends nothing; refused once a refund under the row's key is reserved. */
 export async function closeUnrecordedShareNothingOwed(
   tx: Tx,
   input: {
@@ -185,6 +176,7 @@ export async function closeUnrecordedShareNothingOwed(
   },
 ): Promise<{ paymentId: string; alreadyClosed: boolean }> {
   const row = await readUnrecordedShareRow(tx, input);
+  // A refund reservation under way on the payment commits first, and is then seen below.
   await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ${row.paymentId}::uuid FOR UPDATE`;
   const answered = await answeredUnrecordedShares(tx, [row]);
   if (answered.has(row.id)) {

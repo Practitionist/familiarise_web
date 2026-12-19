@@ -148,11 +148,7 @@ export async function dropSettled<
   });
 }
 
-/**
- * A held paid seat or a failed session refund leaves the queue once its session has a live refund, the part of a
- * hand refund recorded for it, or an owed marker on its payment, under any occurrence that carried its number: the
- * rule the session refund door refuses by. Three reads, whatever the number of items.
- */
+/** A held paid seat or a failed session refund leaves the queue once its session is returned or owed under any key, by any occurrence that carried its number; three reads. */
 export async function dropRefundedSessions<
   T extends { paymentId: string | null; occurrenceId: string | null },
 >(items: T[]): Promise<T[]> {
@@ -804,14 +800,25 @@ function topUpRowCopy(s: TopUpStatus, now: Date): string {
 /** The copy of a held row whose session is inside a parked seat's refund, which a person sizes on the seat's row. */
 const INSIDE_PARKED_SEAT_COPY =
   "This session is inside the seat's refund left to a person; size it there.";
+const INSIDE_ANSWERED_SEAT_COPY =
+  "This session was inside the seat's refund left to a person, which an operator has answered from the seat's row; refund nothing more for it here.";
 
-function topUpItem(s: TopUpStatus, now: Date, insideParkedSeat: boolean) {
+/** A held row's session inside a parked seat's refund: still open on the seat's row, or answered there. */
+type ParkedSeat = "open" | "answered";
+
+function topUpItem(
+  s: TopUpStatus,
+  now: Date,
+  insideParkedSeat: ParkedSeat | null,
+) {
+  const parkedCopy =
+    insideParkedSeat === "answered"
+      ? INSIDE_ANSWERED_SEAT_COPY
+      : INSIDE_PARKED_SEAT_COPY;
   return {
     id: `owed-held:${s.ref}`,
     message: `Payment ${s.paymentId} (${s.heldKey}): ${
-      insideParkedSeat && s.owed > 0
-        ? INSIDE_PARKED_SEAT_COPY
-        : topUpRowCopy(s, now)
+      insideParkedSeat && s.owed > 0 ? parkedCopy : topUpRowCopy(s, now)
     }`,
     createdAt: s.createdAt,
     paymentId: s.paymentId,
@@ -834,21 +841,29 @@ function topUpItem(s: TopUpStatus, now: Date, insideParkedSeat: boolean) {
   };
 }
 
-/** Of these payments, those whose released seat's refund is or was left to a person, in one read: a share a person refunded or answered "nothing owed" already holds the seat's undelivered sessions. */
+/** Of these payments, those whose released seat's refund is or was left to a person: an answered share already holds the seat's undelivered sessions. */
 async function parkedSeatPayments(
   paymentIds: readonly string[],
-): Promise<Set<string>> {
-  if (paymentIds.length === 0) return new Set();
-  const rows = await prisma.systemEvent.findMany({
+): Promise<Map<string, ParkedSeat>> {
+  if (paymentIds.length === 0) return new Map();
+  const events = await prisma.systemEvent.findMany({
     where: {
       correlationId: { in: [...new Set(paymentIds)].map(seatShareRowKey) },
     },
-    select: { correlationId: true },
+    select: { id: true, correlationId: true, context: true },
   });
-  return new Set(
-    rows.flatMap((r) =>
-      r.correlationId
-        ? [r.correlationId.slice(SEAT_SHARE_UNRECORDED_PREFIX.length)]
+  const open = new Set(
+    (await openUnrecordedShareEvents(events)).map((e) => e.id),
+  );
+  return new Map(
+    events.flatMap((e): [string, ParkedSeat][] =>
+      e.correlationId
+        ? [
+            [
+              e.correlationId.slice(SEAT_SHARE_UNRECORDED_PREFIX.length),
+              open.has(e.id) ? "open" : "answered",
+            ],
+          ]
         : [],
     ),
   );
@@ -890,9 +905,10 @@ export async function readOwedAlreadyHeld(
       seen.add(status.ref);
       const doorKey = topUpDoorKey(status.ref, status.paymentId);
       const insideParkedSeat =
-        parked.has(status.paymentId) &&
         doorKey !== null &&
-        returnsUndeliveredSessionsOf(doorKey, status.paymentId);
+        returnsUndeliveredSessionsOf(doorKey, status.paymentId)
+          ? (parked.get(status.paymentId) ?? null)
+          : null;
       if (status.owed > 0 || status.holding)
         rows.push(topUpItem(status, now, insideParkedSeat));
     }
@@ -989,8 +1005,7 @@ export async function readRefundNeedsHuman() {
     orderBy: { createdAt: "asc" },
     select: EVENT_SELECT,
   });
-  // #1834 — a held paid seat is a rare anomaly that stays listed until its own
-  // refund lands, so this read has no age window and no shared cap.
+  // A held paid seat is a rare anomaly listed until its session is returned, so this read has no age window and no shared cap.
   const heldEvents = await prisma.systemEvent.findMany({
     where: { correlationId: { startsWith: HELD_PAID_SEAT_PREFIX } },
     orderBy: { createdAt: "desc" },

@@ -156,4 +156,10 @@ describe("the Refunds list's actions on the row", () => {
     expect(answersUnrecordedShare(item)).toBe(true);
     expect(refundActionLabel(item)).toBeNull();
   });
+
+  it("falls back to the plain refund only for a row whose facts did not parse", () => {
+    const unread = { ...item, sharePaise: null };
+    expect(answersUnrecordedShare(unread)).toBe(false);
+    expect(refundActionLabel(unread)).toBe("Issue refund");
+  });
 });

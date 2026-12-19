@@ -73,8 +73,10 @@ const rupees = (paise: number | null | undefined) =>
 export function refundDialogFor(item: RefundNeed): RefundDialogRequest {
   const paymentId = item.paymentId ?? undefined;
   switch (item.kind) {
-    // A hand refund settles a stuck owed marker and unblocks the cancel.
+    // A hand refund settles a stuck owed marker and unblocks the cancel; a
+    // released seat's row whose facts do not parse falls back to the plain door.
     case "stuck-owed-refund":
+    case "seat-share-unrecorded":
       return { door: "issue", paymentId };
     // Another refund held this one: refund its amount by hand, then release the hold.
     case "owed-already-held":
@@ -109,11 +111,14 @@ const CASH_REFUND_KINDS = new Set<RefundNeed["kind"]>([
   "held-paid-seat",
   "stuck-owed-refund",
   "owed-already-held",
+  "seat-share-unrecorded",
 ]);
 
-/** A row left to a person is answered from its own two actions, never the plain refund door, whose refund records no purpose. */
+/** A row left to a person is answered from its own actions, not the plain refund door, whose refund records no purpose. */
 export const answersUnrecordedShare = (item: RefundNeed): boolean =>
-  item.kind === "seat-share-unrecorded" && !!item.paymentId;
+  item.kind === "seat-share-unrecorded" &&
+  !!item.paymentId &&
+  typeof item.sharePaise === "number";
 
 /** The refund button an item shows, or null when a refund is not what it needs. */
 export function refundActionLabel(item: RefundNeed): string | null {

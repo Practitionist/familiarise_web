@@ -34,11 +34,15 @@ const call = async (
   const res = await door(
     new NextRequest(`https://x.test${url}`, {
       method: "POST",
-      body: JSON.stringify({ reason: "sized from the payment's refunds", ...body }),
+      body: JSON.stringify({
+        reason: "sized from the payment's refunds",
+        ...body,
+      }),
     }),
     { params: Promise.resolve({}) },
   );
-  return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+  const answer = (await res.json()) as Record<string, unknown>;
+  return { status: res.status, body: answer };
 };
 
 const shareRefund = (body: Record<string, unknown>) =>
@@ -128,7 +132,10 @@ describe("a released seat's refund left to a person", () => {
 
     expect({
       first: first.status,
-      second: [second.status, (second.body.result as { alreadyClosed: boolean }).alreadyClosed],
+      second: [
+        second.status,
+        (second.body.result as { alreadyClosed: boolean }).alreadyClosed,
+      ],
       refund: [refund.status, refund.body.code],
       closes: closes.map((c) => (c.context as { outcome: string }).outcome),
       logged,

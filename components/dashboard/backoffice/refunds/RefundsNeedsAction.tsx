@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/responsive-table";
 import { useToast } from "@/hooks/use-toast";
 import { recordDeductionBody } from "@/lib/backoffice/dispute-deduction";
-import { paiseToRupees, rupeesToPaise } from "@/lib/backoffice/rupees";
+import { rupeesToPaise } from "@/lib/backoffice/rupees";
 import { OperatorTime } from "@/lib/time/operator-time";
 import { needsTypedConfirm } from "@/lib/ui/typed-confirm";
 import { formatCurrencyAmount } from "@/utils/formatting";
@@ -141,13 +141,15 @@ function NeedRowActions({
       )}
       {answersUnrecordedShare(item) && (
         <>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => actions.onRefundShare(item)}
-          >
-            Refund the share
-          </Button>
+          {(item.sharePaise ?? 0) > 0 && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => actions.onRefundShare(item)}
+            >
+              Refund the share
+            </Button>
+          )}
           <Button
             size="sm"
             variant="outline"
@@ -175,6 +177,12 @@ function NeedRowActions({
       )}
     </div>
   );
+}
+
+/** What the share refund dialog tells the operator before they size it. */
+function shareRefundCopy(sharePaise: number): string {
+  const figure = formatCurrencyAmount(sharePaise, "INR");
+  return `Enter what is still owed: the row's figure of ${figure} less what the refunds it lists already paid for. One refund goes to the payer under this row's own key, so a second click sends nothing more. The door refuses more than the row's figure or what is left on the payment.`;
 }
 
 /** The table's renderer for an item's actions. */
@@ -220,12 +228,9 @@ export function RefundsNeedsAction({
     },
     onReleaseHold: setReleasing,
     onNoCreditOwed: setClosing,
+    // Nothing is preset: the row's figure does not net the refunds it lists, which a person sizes.
     onRefundShare: (item) => {
-      setShareRupees(
-        typeof item.sharePaise === "number" && item.sharePaise > 0
-          ? paiseToRupees(item.sharePaise)
-          : "",
-      );
+      setShareRupees("");
       setSharing(item);
     },
     onNothingOwed: setNothingOwed,
@@ -314,11 +319,7 @@ export function RefundsNeedsAction({
           open
           onOpenChange={(o) => !o && setSharing(null)}
           title="Refund the share left to you"
-          description={`Sends one refund to the payer under this row's own key, so a second click sends nothing more and later refunds count it once. The row's share is ${
-            typeof sharing.sharePaise === "number"
-              ? formatCurrencyAmount(sharing.sharePaise, "INR")
-              : "not recorded"
-          }; the door refuses more than that or more than is left on the payment.`}
+          description={shareRefundCopy(sharing.sharePaise ?? 0)}
           confirmLabel="Refund"
           requireReason={{}}
           requireTyped={
@@ -328,7 +329,9 @@ export function RefundsNeedsAction({
           }
           onConfirm={async ({ reason }) => {
             if (sharePaise === null || sharePaise <= 0) {
-              throw new Error("Enter the amount in rupees, like 3000 or 3000.50.");
+              throw new Error(
+                "Enter the amount in rupees, like 3000 or 3000.50.",
+              );
             }
             await callOpsDoor("/api/admin/refunds/unrecorded-share", {
               rowId: sharing.id,

@@ -4,7 +4,10 @@ import prisma from "@/lib/prisma";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { startDeadline } from "@/lib/cron/run-deadline";
 import { PENDING_ROW_FAILURE_CATEGORY } from "@/lib/observability/standing-finding";
-import { SEAT_SHARE_REFUND_KEY_PREFIX } from "@/lib/booking/class-series";
+import {
+  CLASS_END_REFUND_KEY_PREFIX,
+  SEAT_SHARE_REFUND_KEY_PREFIX,
+} from "@/lib/booking/class-series";
 import {
   CLASS_END_UNRECORDED_PREFIX,
   SEAT_SHARE_UNRECORDED_PREFIX,
@@ -43,12 +46,7 @@ function likePattern(prefix: string): string {
   return `${prefix.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 }
 
-/**
- * A refund left to a person that nobody has answered: no "nothing owed" close and
- * no live refund under the row's own key (`unrecordedShareRowOf` in
- * lib/backoffice/unrecorded-share.ts builds the same keys). It is the only record
- * that money may be owed, so it is never pruned; an answered one is.
- */
+/** A refund left to a person with no close and no live refund under its key (the keys of `unrecordedShareRowOf`): never pruned, being the only record of money owed. */
 function openUnrecordedShare(): Prisma.Sql {
   const seatShare = SEAT_SHARE_UNRECORDED_PREFIX.length + 1;
   const classEnd = CLASS_END_UNRECORDED_PREFIX.length + 1;
@@ -65,7 +63,7 @@ function openUnrecordedShare(): Prisma.Sql {
           WHEN e."correlationId" LIKE ${likePattern(SEAT_SHARE_UNRECORDED_PREFIX)}
             THEN ${SEAT_SHARE_REFUND_KEY_PREFIX} || e."id"::text || ':pay:'
               || substr(e."correlationId", ${seatShare}::int)
-          ELSE 'class-end:'
+          ELSE ${CLASS_END_REFUND_KEY_PREFIX}
             || replace(substr(e."correlationId", ${classEnd}::int), ':pay:', ':hand:pay:')
         END))`;
 }
