@@ -75,7 +75,11 @@ const legacyIssue = (paymentId: string) =>
     new NextRequest("https://x.test/api/admin/refunds", {
       method: "POST",
       headers: { "Idempotency-Key": `legacy-${randomUUID()}` },
-      body: JSON.stringify({ paymentId, reason: "learner asked for a refund" }),
+      body: JSON.stringify({
+        paymentId,
+        reason: "learner asked for a refund",
+        confirm: "REFUND",
+      }),
     }),
     { params: Promise.resolve({}) },
   );

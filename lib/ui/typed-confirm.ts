@@ -8,6 +8,7 @@ export const TYPED_CONFIRM_THRESHOLD_PAISE = 1_000_000;
 export const TYPED_CONFIRM_WORDS = {
   approve: "APPROVE",
   refund: "REFUND",
+  pay: "PAY",
   cancel: "CANCEL",
   offline: "OFFLINE",
 } as const;

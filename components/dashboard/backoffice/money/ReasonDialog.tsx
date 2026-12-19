@@ -47,7 +47,8 @@ export function ReasonDialog({
   reasonLabel?: string;
   pending: boolean;
   canConfirm?: boolean;
-  onConfirm: (reason: string) => void;
+  /** The reason, and the word as typed and matched when one is asked; send that word, never a constant. */
+  onConfirm: (reason: string, typed?: string) => void;
   /** Confirm stays off until the operator types exactly this. */
   requireTyped?: string;
   /** What the action does and whether it can be undone, shown as a destructive banner. */
@@ -105,7 +106,9 @@ export function ReasonDialog({
             Cancel
           </Button>
           <Button
-            onClick={() => onConfirm(reason.trim())}
+            onClick={() =>
+              onConfirm(reason.trim(), requireTyped ? typed : undefined)
+            }
             disabled={!ready || pending}
           >
             {pending ? "Working…" : confirmLabel}

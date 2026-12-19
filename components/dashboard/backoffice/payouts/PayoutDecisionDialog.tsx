@@ -79,8 +79,8 @@ export function PayoutDecisionDialog({
       ? typedWordFor(TYPED_CONFIRM_WORDS.approve, payout.amountPaise)
       : undefined;
   const decide = useMutation({
-    mutationFn: (reason: string) =>
-      decidePayout(payout.id, decision, reason, typed),
+    mutationFn: ({ reason, confirm }: { reason: string; confirm?: string }) =>
+      decidePayout(payout.id, decision, reason, confirm),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: [...invalidate] });
       void queryClient.invalidateQueries({
@@ -107,8 +107,8 @@ export function PayoutDecisionDialog({
           ? `The next payout run sends ${amount} to ${payout.consultantName}'s bank account. Once sent, it cannot be taken back from here.`
           : undefined
       }
-      onConfirm={async ({ reason }) => {
-        await decide.mutateAsync(reason ?? "");
+      onConfirm={async ({ reason, typed: confirm }) => {
+        await decide.mutateAsync({ reason: reason ?? "", confirm });
       }}
     />
   );

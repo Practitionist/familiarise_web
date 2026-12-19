@@ -138,8 +138,8 @@ export default function MaintenanceControls() {
                   tone="destructive"
                   requireTyped={TYPED_CONFIRM_WORDS.offline}
                   warning={OFFLINE_EFFECT}
-                  onConfirm={() =>
-                    maintenance.update("OFFLINE", TYPED_CONFIRM_WORDS.offline)
+                  onConfirm={({ typed }) =>
+                    maintenance.update("OFFLINE", typed)
                   }
                 />
               )}
@@ -158,8 +158,8 @@ export default function MaintenanceControls() {
                     tone="destructive"
                     requireTyped={TYPED_CONFIRM_WORDS.offline}
                     warning={OFFLINE_EFFECT}
-                    onConfirm={() =>
-                      maintenance.update("OFFLINE", TYPED_CONFIRM_WORDS.offline)
+                    onConfirm={({ typed }) =>
+                      maintenance.update("OFFLINE", typed)
                     }
                   />
                   <Button
@@ -212,9 +212,7 @@ export default function MaintenanceControls() {
                 tone="destructive"
                 requireTyped={TYPED_CONFIRM_WORDS.offline}
                 warning={OFFLINE_EFFECT}
-                onConfirm={() =>
-                  maintenance.start("OFFLINE", TYPED_CONFIRM_WORDS.offline)
-                }
+                onConfirm={({ typed }) => maintenance.start("OFFLINE", typed)}
               />
             </div>
           )}

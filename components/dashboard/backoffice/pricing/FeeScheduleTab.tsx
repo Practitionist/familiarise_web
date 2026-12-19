@@ -378,10 +378,10 @@ export function FeeScheduleTab() {
           requireTyped={FEE_SCHEDULE_APPROVE_WORD}
           // Checkout stamps the rate in force on each order; a schedule counts only once approved.
           warning={`Orders placed from ${formatOperatorInstant(approveTarget.effectiveFrom)}, or from your approval if that time has passed, are charged these fees. Earlier orders keep the fees they were quoted. Only another approved schedule changes them.`}
-          onConfirm={async ({ reason }) => {
+          onConfirm={async ({ reason, typed }) => {
             await callOpsDoor(
               `/api/admin/fee-schedules/${approveTarget.id}/approve`,
-              { reason, confirm: FEE_SCHEDULE_APPROVE_WORD },
+              { reason, confirm: typed },
             );
             await queryClient.invalidateQueries({ queryKey: [QUERY_KEY] });
             setApproveTarget(null);

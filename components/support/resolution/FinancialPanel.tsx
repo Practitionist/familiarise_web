@@ -328,7 +328,7 @@ function ReviewDialog({
                     approve: true,
                     reason: reason.trim(),
                     expectedRefundablePaise: preview.refundablePaise,
-                    ...(word ? { confirm: word } : {}),
+                    ...(word ? { confirm: typed } : {}),
                   },
                   () => {
                     setReason("");

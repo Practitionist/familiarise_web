@@ -202,8 +202,9 @@ export function RefundDoorDialog({
       tone="destructive"
       requireReason={{}}
       requireTyped={typed}
+      confirmFor={`${door}|${id}|${atStakePaise}`}
       warning={copy.warning}
-      onConfirm={async ({ reason }) => {
+      onConfirm={async ({ reason, typed: confirm }) => {
         const problem = validationError();
         if (problem) throw new Error(problem);
         const result = await callOpsDoor(
@@ -214,7 +215,7 @@ export function RefundDoorDialog({
             ...body(),
             idempotencyKey,
             reason,
-            ...(typed ? { confirm: typed } : {}),
+            ...(confirm ? { confirm } : {}),
           },
         );
         const settled = settledOwedAnswer.safeParse(result);
