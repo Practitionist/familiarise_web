@@ -30,6 +30,7 @@ import { seedWebinar } from "../booking/harness-seats";
 import {
   caseVersion,
   intakeFor,
+  lockCaseRow,
   lockReferenceCounter,
   raceBehindLock,
   seedCase,
@@ -408,6 +409,41 @@ describe("follow-ups stay visible", () => {
       ok: false,
       status: 403,
     });
+  });
+
+  it("refuses a presenter's reply when staff close the case between its read and its write", async () => {
+    const { presenter, filed } = await seedPresenterCase();
+    let reply: ReturnType<typeof appendSupportCaseTurn> | undefined;
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw(lockCaseRow(filed.id));
+        // The reply reads the case as OPEN, then queues on the row.
+        reply = appendSupportCaseTurn({
+          caseId: filed.id,
+          authorUserId: presenter.userId,
+          sender: "AGENT",
+          actorKind: "PRESENTER",
+          body: "Written while the case was open.",
+          isInternal: false,
+        });
+        await waitForLockWaiters(1);
+        await tx.supportCase.update({
+          where: { id: filed.id },
+          data: { status: "CLOSED", closedAt: new Date() },
+        });
+      },
+      { timeout: 20_000 },
+    );
+    expect(await reply).toMatchObject({
+      ok: false,
+      status: 409,
+      code: "CONFLICT",
+    });
+    expect(
+      await prisma.supportCaseMessage.count({
+        where: { caseId: filed.id, authorUserId: presenter.userId },
+      }),
+    ).toBe(0);
   });
 
   it("hands a resolved guided case to a person when the customer follows up, so the customer and the queue agree", async () => {
