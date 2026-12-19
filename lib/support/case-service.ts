@@ -915,6 +915,19 @@ async function replayClientTurnIfExists(
   };
 }
 
+/** A customer writing on a resolved guided case hands it to a person, so staff see what the customer is told is pending. */
+function followUpHandoff(
+  existingCase: Pick<SupportCase, "status" | "activeChannel">,
+  input: Pick<AppendSupportCaseTurnInput, "sender" | "actorKind">,
+): boolean {
+  return (
+    input.sender === "USER" &&
+    input.actorKind !== "PRESENTER" &&
+    existingCase.status === "RESOLVED" &&
+    existingCase.activeChannel !== "HUMAN"
+  );
+}
+
 async function advanceUserTurnState(
   tx: Tx,
   existingCase: NonNullable<
@@ -922,6 +935,7 @@ async function advanceUserTurnState(
   >,
   input: AppendSupportCaseTurnInput,
   reopening: boolean,
+  handoff: boolean,
   now: Date,
 ): Promise<boolean> {
   // A reply is a follow-up; only an explicit reopen moves a resolved case.
@@ -930,6 +944,7 @@ async function advanceUserTurnState(
     where: {
       id: input.caseId,
       status: existingCase.status,
+      activeChannel: existingCase.activeChannel,
       awaitingUserSinceAt: existingCase.awaitingUserSinceAt,
       pausedSeconds: existingCase.pausedSeconds,
       // A reopen dates its new deadline from the priority it read.
@@ -947,6 +962,17 @@ async function advanceUserTurnState(
       ...userRepliedPatch(existingCase, now),
       ...(reopening
         ? reopenedClockPatch(existingCase, existingCase.priority, now)
+        : {}),
+      ...(handoff
+        ? {
+            activeChannel: "HUMAN",
+            receivedAt: now,
+            ...slaDeadlinesFor(existingCase.priority, now),
+            ...supportDeadline(existingCase.category, now),
+            ...(existingCase.acknowledgedAt
+              ? {}
+              : receiptAcknowledgement("USER", now)),
+          }
         : {}),
     },
   });
@@ -1022,17 +1048,39 @@ async function applyTurnStateUpdate(
   >,
   input: AppendSupportCaseTurnInput,
   reopening: boolean,
+  handoff: boolean,
   now: Date,
 ): Promise<boolean> {
   if (input.actorKind === "PRESENTER") {
-    await tx.supportCase.updateMany({
-      where: { id: input.caseId },
-      data: { messageSeq: { increment: 1 }, lastMessageAt: now },
+    // On a resolved case the presenter's message is a follow-up staff owe an answer to.
+    const followUp = existingCase.status === "RESOLVED";
+    const moved = await tx.supportCase.updateMany({
+      where: {
+        id: input.caseId,
+        ...(followUp
+          ? {
+              status: "RESOLVED",
+              awaitingUserSinceAt: existingCase.awaitingUserSinceAt,
+            }
+          : {}),
+      },
+      data: {
+        messageSeq: { increment: 1 },
+        lastMessageAt: now,
+        ...(followUp ? userRepliedPatch(existingCase, now) : {}),
+      },
     });
-    return true;
+    return moved.count > 0;
   }
   if (input.sender === "USER") {
-    return advanceUserTurnState(tx, existingCase, input, reopening, now);
+    return advanceUserTurnState(
+      tx,
+      existingCase,
+      input,
+      reopening,
+      handoff,
+      now,
+    );
   }
   if (input.sender === "AGENT" && !input.isInternal) {
     return advanceAgentPublicTurnState(tx, existingCase, input, now);
@@ -1301,10 +1349,12 @@ async function presenterTurnRefusalTx(
   return null;
 }
 
+/** `handsOff`: the customer's own message, which hands a resolved guided case to a person; intake reuse decides its own hand-off. */
 async function executeAppendTurnTx(
   tx: Tx,
   input: AppendSupportCaseTurnInput,
   now: Date,
+  handsOff = false,
 ) {
   const replayed = await replayClientTurnIfExists(tx, input);
   if (replayed) return replayed;
@@ -1346,11 +1396,13 @@ async function executeAppendTurnTx(
     if (refused) return refused;
   }
 
+  const handoff = handsOff && followUpHandoff(existingCase, input);
   const applied = await applyTurnStateUpdate(
     tx,
     existingCase,
     input,
     reopening,
+    handoff,
     now,
   );
   if (!applied) return appendTurnConflictTx(tx, existingCase, input);
@@ -1378,11 +1430,35 @@ async function executeAppendTurnTx(
   });
 
   await stageCaseTurnNotificationsTx(tx, existingCase, input, created.id);
+  if (handoff) await recordFollowUpHandoffTx(tx, existingCase, input, now);
   return {
     ok: true as const,
     replayed: false,
     messages: [created],
   };
+}
+
+/** The hand-off's audit row and its intake notices: the staff bell and the customer's receipt. */
+async function recordFollowUpHandoffTx(
+  tx: Tx,
+  existingCase: SupportCase,
+  input: AppendSupportCaseTurnInput,
+  now: Date,
+): Promise<void> {
+  await tx.supportCaseEvent.create({
+    data: {
+      caseId: existingCase.id,
+      actorId: input.authorUserId ?? null,
+      kind: "CHANNEL_CHANGED",
+      fromValue: existingCase.activeChannel,
+      toValue: "HUMAN",
+      createdAt: now,
+    },
+  });
+  const handed = await tx.supportCase.findUniqueOrThrow({
+    where: { id: existingCase.id },
+  });
+  await stageSupportCaseIntakeTx(tx, handed, "USER");
 }
 
 /** Append a message turn idempotently via clientTurnId and advance SLA/status via CAS. */
@@ -1394,7 +1470,7 @@ export async function appendSupportCaseTurn(
 
   try {
     return await prisma.$transaction(
-      (tx) => executeAppendTurnTx(tx, input, now),
+      (tx) => executeAppendTurnTx(tx, input, now, true),
       {
         maxWait: ALLOCATION_TX_MAX_WAIT_MS,
         timeout: ALLOCATION_TX_TIMEOUT_MS,

@@ -222,6 +222,7 @@ it("shows a resolved case's unanswered follow-up as pending, and not once staff 
   const later = new Date(now.getTime() + 60_000);
   cases.mockResolvedValue({
     ...fixture,
+    activeChannel: "HUMAN",
     lastMessageAt: later,
     awaitingUserSinceAt: null,
   });
@@ -237,6 +238,7 @@ it("shows a resolved case's unanswered follow-up as pending, and not once staff 
   });
   cases.mockResolvedValue({
     ...fixture,
+    activeChannel: "HUMAN",
     lastMessageAt: later,
     awaitingUserSinceAt: later,
   });

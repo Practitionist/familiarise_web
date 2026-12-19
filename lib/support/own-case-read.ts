@@ -12,15 +12,17 @@ import { isPresenterAuthoredMessage } from "./case-message-actor";
 import { ticketTopic } from "./case-topic";
 import { TIMELINE_LIMIT, readPayment } from "./case-workspace";
 
-/** Resolved, written to since, and no staff answer yet: the follow-up the queue keeps. */
+/** The customer's half of `followUpPendingWhere()`: resolved, handled by a person, written to since, no staff answer yet. */
 function followUpPending(c: {
   status: string;
+  activeChannel: string;
   resolvedAt: Date | null;
   lastMessageAt: Date | null;
   awaitingUserSinceAt: Date | null;
 }): boolean {
   return (
     c.status === "RESOLVED" &&
+    c.activeChannel === "HUMAN" &&
     c.awaitingUserSinceAt === null &&
     !!c.resolvedAt &&
     !!c.lastMessageAt &&

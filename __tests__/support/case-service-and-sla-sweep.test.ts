@@ -261,8 +261,9 @@ it("stores a presenter reply as a provider message without reopening or claiming
     now,
   );
   expect(result).toMatchObject({ ok: true });
+  // A follow-up on a resolved case: compare-and-set on the wait it would end.
   expect(cases.updateMany).toHaveBeenCalledWith({
-    where: { id: "case" },
+    where: { id: "case", status: "RESOLVED", awaitingUserSinceAt: null },
     data: { messageSeq: { increment: 1 }, lastMessageAt: now },
   });
   const update = (cases.updateMany as jest.Mock).mock.calls[0][0];

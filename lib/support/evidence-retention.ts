@@ -49,16 +49,46 @@ function stageCutoff(stage: PurgeStage, now: Date): Date {
   return cutoff;
 }
 
-/** The stage's own marker; a marker with no stage is the old single purge, which did both. */
-function stagePurgedWhere(
-  stage: PurgeStage,
-): Prisma.SupportCaseEventWhereInput {
-  return stage === "FILES"
-    ? { kind: "EVIDENCE_PURGED" }
-    : {
-        kind: "EVIDENCE_PURGED",
-        OR: [{ fromValue: null }, { fromValue: "TEXT" }],
-      };
+const LIVE_FILE: Prisma.SupportCaseWhereInput = {
+  attachments: { some: { deletedAt: null } },
+};
+
+/**
+ * What a stage still has to remove: a live file, or text the scrub has not
+ * replaced. Due again whenever a reopen adds content, never for content already removed.
+ */
+function stageDueWhere(stage: PurgeStage): Prisma.SupportCaseWhereInput {
+  if (stage === "FILES") return LIVE_FILE;
+  return {
+    OR: [
+      { title: { not: PURGED_SUPPORT_TITLE } },
+      { description: { not: PURGED_SUPPORT_TEXT } },
+      { callbackPhone: { not: null } },
+      { externalRequesterEmail: { not: null } },
+      LIVE_FILE,
+      { messages: { some: { body: { not: PURGED_SUPPORT_TEXT } } } },
+      {
+        evidenceRequests: {
+          some: {
+            OR: [
+              { prompt: { not: PURGED_SUPPORT_TEXT } },
+              {
+                AND: [
+                  { responseBody: { not: null } },
+                  { responseBody: { not: PURGED_SUPPORT_TEXT } },
+                ],
+              },
+            ],
+          },
+        },
+      },
+      {
+        events: {
+          some: { note: { not: null }, kind: { notIn: RECORD_EVENT_KINDS } },
+        },
+      },
+    ],
+  };
 }
 
 interface EvidencePurgeResult {
@@ -137,8 +167,6 @@ export function purgeEligibleWhere(
   return {
     closedAt: { lte: cutoff },
     legalHoldAt: null,
-    // Once per stage: content added after a staff reopen is not purged again by that stage.
-    events: { none: stagePurgedWhere(stage) },
     decisions: {
       none: {
         appeals: {
@@ -147,6 +175,7 @@ export function purgeEligibleWhere(
       },
     },
     AND: [
+      stageDueWhere(stage),
       {
         OR: [
           { appealOfDecisionId: null },
@@ -305,8 +334,9 @@ async function purgeLockedCaseTx(
     where: { id: caseId, ...eligible },
   });
   if (stillEligible === 0) return { kind: "ineligible" };
+  // Files a stage already removed are tombstoned; only live ones are deleted and counted.
   const attachments = await tx.supportCaseAttachment.findMany({
-    where: { caseId },
+    where: { caseId, deletedAt: null },
     select: { storagePath: true },
   });
   const paths = attachments.map((a) => a.storagePath);
