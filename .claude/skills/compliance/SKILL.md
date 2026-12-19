@@ -161,7 +161,10 @@ obvious from the compliance side alone. `/finance` and `/enterprise` own it.
   The scrub's write of the `User` row orders it with any DM reopen, which shares
   both people's rows first. The first call after the commit revokes their Stream
   tokens and freezes their one-to-one chats, ahead of every other vendor call;
-  the `STREAM` step repeats it and owns the retry. An
+  the `STREAM` step repeats it and owns the retry. Each organisation's
+  `USER_ERASURE_PROCESSED` audit row names the membership
+  (`targetOrgMembershipId`) and the status the erasure replaced
+  (`details.previousStatus`); the chat reconciler reads it. An
   async vendor delete follows the same shape: a durable intent before the call,
   the accepted task id saved before anything settles. Every external side effect has a step row: Novu,
   Stream, Razorpay, and `STORAGE` for the user's stored files (Supabase Storage,

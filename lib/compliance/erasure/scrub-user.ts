@@ -1641,20 +1641,26 @@ export async function scrubUser(
     // is the user). One row per affected org so per-org audit pulls
     // see the event.
     for (const orgId of affectedOrganizationIds) {
+      const orgMembership = memberships.find((m) => m.organizationId === orgId);
+      // The status this erasure replaced with ERASED: a reader tells a departure before it from the erasure itself.
       await tx.orgAuditLog.create({
         data: {
           organizationId: orgId,
+          targetOrgMembershipId: orgMembership?.id ?? null,
           category: "SYSTEM",
           action: AUDIT_ACTIONS.SYSTEM.USER_ERASURE_PROCESSED,
           description: `Erased user ${pseudonymousId.slice(0, 12)} per DPDP §12`,
-          details: { pseudonymousId, erasedAt: now.toISOString() },
+          details: {
+            pseudonymousId,
+            erasedAt: now.toISOString(),
+            previousStatus: orgMembership?.status ?? null,
+          },
         },
       });
 
       // Fan webhook events so integrators see the deprovisioning.
       // The data payload uses pseudonymousId — never the raw userId or
       // email — to keep with the erasure semantics.
-      const orgMembership = memberships.find((m) => m.organizationId === orgId);
       await dispatchWebhookEvent({
         prisma: tx,
         organizationId: orgId,

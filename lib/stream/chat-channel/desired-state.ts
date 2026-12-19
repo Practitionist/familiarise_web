@@ -5,7 +5,9 @@ import type {
   MemberStatus,
   Prisma,
 } from "@prisma/client";
+import { z } from "zod";
 import prisma from "@/lib/prisma";
+import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { paidParticipant } from "@/lib/booking/participants";
 import { subscriptionPlanEnd } from "@/lib/booking/entitlement";
 import { rolesWithOrgPermission } from "@/lib/auth/org-permissions";
@@ -367,11 +369,11 @@ function pairLinks(
   );
 }
 
-/** Who has left which organisation, and how, among these people and organisations. */
+/** Who has left which organisation, with that membership and its status, among these people and organisations. */
 async function departures(
   orgIds: string[],
   userIds: string[],
-): Promise<Map<string, MemberStatus>> {
+): Promise<Map<string, { id: string; status: MemberStatus }>> {
   if (orgIds.length === 0 || userIds.length === 0) return new Map();
   const left = await prisma.orgMembership.findMany({
     where: {
@@ -379,30 +381,55 @@ async function departures(
       userId: { in: userIds },
       status: { in: [...LEFT_ORG_STATUSES] },
     },
-    select: { organizationId: true, userId: true, status: true },
+    select: { id: true, organizationId: true, userId: true, status: true },
   });
-  return new Map(
-    left.map((m) => [`${m.organizationId}:${m.userId}`, m.status]),
+  return new Map(left.map((m) => [`${m.organizationId}:${m.userId}`, m]));
+}
+
+const erasureAuditDetails = z.object({
+  previousStatus: z.string().nullish(),
+});
+
+/** The `ERASED` memberships the erasure took from `ACTIVE`, as its audit row records; any other was a departure before it. */
+async function erasedWhileActive(
+  membershipIds: string[],
+): Promise<Set<string>> {
+  if (membershipIds.length === 0) return new Set();
+  const rows = await prisma.orgAuditLog.findMany({
+    where: {
+      targetOrgMembershipId: { in: membershipIds },
+      action: AUDIT_ACTIONS.SYSTEM.USER_ERASURE_PROCESSED,
+    },
+    select: { targetOrgMembershipId: true, details: true },
+  });
+  return new Set(
+    rows.flatMap((r) =>
+      erasureAuditDetails.safeParse(r.details).data?.previousStatus ===
+        "ACTIVE" && r.targetOrgMembershipId
+        ? [r.targetOrgMembershipId]
+        : [],
+    ),
   );
 }
 
 /**
- * Drops the links whose seat an organisation paid for once the learner has left it. The
- * erasure's own `ERASED` keeps an erased learner's seat, so their pair reads erased; a departure before it does not.
+ * Drops the links whose seat an organisation paid for once the learner has left it. A seat
+ * still counts when the erasure itself ended an active membership, so the pair reads erased.
  */
-async function withoutDepartedSponsors(
-  links: PairLink[],
-  erased: Set<string>,
-): Promise<PairLink[]> {
+async function withoutDepartedSponsors(links: PairLink[]): Promise<PairLink[]> {
   const sponsored = links.filter((l) => l.sponsorOrganizationId);
   const left = await departures(
     [...new Set(sponsored.flatMap((l) => l.sponsorOrganizationId ?? []))],
     [...new Set(sponsored.flatMap((l) => l.learnerUserId ?? []))],
   );
+  const erasedHere = await erasedWhileActive(
+    [...left.values()].filter((m) => m.status === "ERASED").map((m) => m.id),
+  );
   return links.filter((l) => {
-    const key = `${l.sponsorOrganizationId}:${l.learnerUserId}`;
-    if (!left.has(key)) return true;
-    return left.get(key) === "ERASED" && erased.has(l.learnerUserId ?? "");
+    const membership = left.get(
+      `${l.sponsorOrganizationId}:${l.learnerUserId}`,
+    );
+    return !membership || erasedHere.has(membership.id);
   });
 }
 
@@ -428,9 +455,6 @@ async function draftDirect(
   const learners = [...people.values()].flatMap(
     (p) => p.learnerProfileId ?? [],
   );
-  const erased = new Set(
-    [...people.values()].filter((p) => p.erased).map((p) => p.id),
-  );
   const links =
     experts.length === 0
       ? []
@@ -438,7 +462,6 @@ async function draftDirect(
           ...directLinks(await loadDirectBookings(experts, learners)),
           ...(await withoutDepartedSponsors(
             eventLinks(await loadEventBookings(experts, ids)),
-            erased,
           )),
         ];
   for (const row of rows) {

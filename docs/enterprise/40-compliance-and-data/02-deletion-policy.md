@@ -284,7 +284,10 @@ The process route refuses to scrub a user while their money cannot yet be settle
   deprovisioning even when the user was IdP-managed.
 - **Audit log**: every processed erasure writes a
   `USER_ERASURE_PROCESSED` row to each affected org under the SYSTEM
-  category. The audit row stays past the user's own erasure as the
+  category, with the membership as `targetOrgMembershipId` and the status
+  the erasure replaced with `ERASED` as `details.previousStatus` (the chat
+  reconciler reads it: a seat the organisation sponsored counts for the erased
+  person's DM only when that status was `ACTIVE`). The audit row stays past the user's own erasure as the
   regulatory evidence-of-erasure record.
 
 #### Recovery path
