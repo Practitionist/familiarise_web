@@ -20,7 +20,7 @@ import {
  * moderation actor. Anonymity is enforced in `toOwnReviewRow` below.
  *
  * The consultant's own Reviews inbox: every live review of them, newest
- * first, with their published score. An
+ * first, with their published score and each hosted plan's. An
  * anonymous reviewer stays anonymous here too: no name and no offering, which
  * would name them to the one person who knows who booked what.
  */

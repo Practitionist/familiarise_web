@@ -54,8 +54,7 @@ export function ReviewsSection({
   const actionsFor = (reviewId: string) => (
     <ReviewReportMenu reviewId={reviewId} signedIn={viewerSignedIn} />
   );
-  // `id="reviews"` so the appointment page can deep-link here: the review
-  // composer used to live there, and now only a link does.
+  // `id="reviews"` so a booking page, a plan page's score line and the expert's dashboard can deep-link here.
   return (
     <div
       id="reviews"
