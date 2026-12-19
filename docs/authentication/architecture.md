@@ -228,7 +228,7 @@ outlives the `Session`), `userId`, the raw `ipAddress` and `userAgent`,
   delete with the caller's predicate, returning them as `ended`. The caller
   stamps them `REVOKED` with `stampSessionEnds` once its write is durable:
   straight away outside a transaction, after commit inside one (erasure,
-  account deletion, ban, staff 2FA reset, SSO sweeps, org member suspension
+  account deletion, ban, staff 2FA reset, email-link 2FA recovery, SSO sweeps, org member suspension
   and removal), so a log failure can never roll back the revoke. The operator
   lifetime policy passes `EXPIRED` when it ends a session on refresh.
 - `auth-tokens` deletes expired rows and stamps the ones it removed `EXPIRED`
@@ -408,6 +408,10 @@ sequenceDiagram
       BA-->>B: TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE, sign in again
     else 10 straight failures
       BA-->>B: ACCOUNT_TEMPORARILY_LOCKED (15 min), lockout email
+    else no authenticator or backup code (ADMIN)
+      B->>BA: POST /two-factor-recovery/request
+      BA-->>B: one answer for every account; an ADMIN gets a 15 min emailed link
+      Note right of BA: staff-onboarding.md §6
     else ok
       BA->>DB: session.create.before: path allowed, expiresAt = createdAt + 12 h
       BA-->>B: Set-Cookie

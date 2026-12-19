@@ -1,6 +1,7 @@
 import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthMiddleware, isAPIError } from "better-auth/api";
 import prisma from "@/lib/prisma";
+import { TWO_FACTOR_RECOVERY_REQUEST_PATH } from "@/lib/auth/two-factor-recovery-contract";
 import {
   credentialMailBlocked,
   readSendingStop,
@@ -10,11 +11,12 @@ import {
   sendingStoppedMessage,
 } from "@/lib/email/sending-stop-copy";
 
-/** Requests whose answer promises a sign-up code or a reset link. */
+/** Requests whose answer promises a sign-up code, a reset link or a second-factor recovery link. */
 const CREDENTIAL_MAIL_PATHS = new Set([
   "/sign-up/email",
   "/request-password-reset",
   "/email-otp/send-verification-otp",
+  TWO_FACTOR_RECOVERY_REQUEST_PATH,
 ]);
 
 /**
@@ -34,9 +36,10 @@ async function sendingStoppedError(): Promise<APIError | null> {
 }
 
 /**
- * Sign-up, a new verification code and a reset link are refused honestly
- * while sending is stopped, before anything is created or sent. An unverified
- * sign-in, whose answer says a code was sent, is turned into the same refusal.
+ * Sign-up, a new verification code, a reset link and a second-factor recovery
+ * link are refused honestly while sending is stopped, before anything is
+ * created or sent. An unverified sign-in, whose answer says a code was sent,
+ * is turned into the same refusal.
  */
 export const sendingStopPolicy = {
   id: "sending-stop-policy",

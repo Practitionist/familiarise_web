@@ -177,6 +177,8 @@ describe("lib/auth.ts config pin", () => {
       "core-auth-policy",
       "account-lifecycle",
       "account-sign-in-throttle",
+      "sending-stop-policy",
+      "two-factor-recovery",
     ]) {
       expect(plugin(id)).toBeDefined();
     }

@@ -32,7 +32,7 @@ export const DELETE = withOpsAction(
       if (userId === actor.userId) {
         throw new OpsRefusal(
           "SELF_RESET_FORBIDDEN",
-          "Ask another administrator to reset your two-factor authentication.",
+          "You cannot reset your own two-factor here. Sign out, sign in again and choose 'Can't use your authenticator or backup codes?'.",
           403,
         );
       }
