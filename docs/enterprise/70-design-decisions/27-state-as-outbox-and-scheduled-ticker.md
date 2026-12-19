@@ -37,7 +37,7 @@ Serverless functions on Netlify have no built-in durable queue worker and freeze
    - Staged rows receive `status = "PENDING"` and `nextRetryAt = NOW() + 60s` (`INLINE_ATTEMPT_LEASE_MS = 60_000`) so background cron sweeps skip rows whose inline post-commit delivery is still in flight.
    - Post-commit, `flushNotificationsAfter({ bells, emails }, op)` (`lib/novu/stage-then-attempt.ts`) dispatches all staged triggers and emails concurrently via `scheduleAfter` (`lib/api/after-safe.ts`, backed by Next.js `after()` inside a request scope and awaited inline outside request scopes).
    - Both `stage()` and `runEmailRetryTick` scope Resend idempotency keys to the outbox row ID (`<EMAIL_TYPE>/failed-email/<row.id>` via `idempotencyKeyFor`), preventing Resend's 24-hour payload hash cache from dropping repeat transactional emails.
-   - On relay retries, `reconstructUnsubscribeHeaders(row)` (`lib/email/unsubscribe.ts`) statelessly rebuilds RFC 8058 `List-Unsubscribe` + `List-Unsubscribe-Post: List-Unsubscribe=One-Click` headers from persisted body URLs without persisting redundant JSON columns.
+   - Each `EmailOutbox` row stores the request's RFC 8058 `List-Unsubscribe` + `List-Unsubscribe-Post: List-Unsubscribe=One-Click` headers and its tags (`headers`, `tags`, JSONB), and a relay retry sends the stored request unchanged (`storedRequestOf`, `lib/email/wire-request.ts`), so Resend's idempotency check sees the same request under the same key.
 3. **Phase-Staggered Netlify Scheduled Ticker (`netlify/functions/cron-tick.mts`).**
    - `cron-tick.mts` runs every 5 minutes (`*/5 * * * *`) and distributes 10-minute, 15-minute, and 30-minute targets across deterministic phase offsets (`TARGET_OFFSET_MINUTES`) so no 5-minute tick fires more than **8 targets** concurrently:
      - `drain-email-outbox`: **every 15 minutes at offset `:05`** (`:05, :20, :35, :50`), `limit=20`, `20_000 ms` timeout, sequential `SEND_GAP_MS = 125 ms` pacing.
@@ -77,7 +77,7 @@ Serverless functions on Netlify have no built-in durable queue worker and freeze
 |  1. `EmailOutbox` & `EmailBatchOutbox` (`FailedEmail_active_outbox_idx`, `FailedEmailBatch_*`)    |
 |  2. `NotificationOutbox` (`NotificationOutbox_active_outbox_idx`)                                 |
 |  3. `WebhookOutbox` (Enterprise Customer Webhooks)                                      |
-|  * Stateless RFC 8058 `reconstructUnsubscribeHeaders(row)` rebuilds one-click headers on retry    |
+|  * Relay retries send the stored request, RFC 8058 one-click headers and tags included            |
 |  * 7d `SENT` body scrub (`FailedEmail_sent_unscrubbed_updatedAt_idx`) + 30d/90d row pruning       |
 +---------------------------------------------------------------------------------------------------+
    |
@@ -208,4 +208,4 @@ flowchart LR
 ```
 
 - **Unstaggered Ticker Thundering Herd (`minute % every < 5` without offsets)**: Previously fired 18+ targets simultaneously at `:00`/`:30` while leaving `:05, :25, :35, :55` idle, exhausting `PG_POOL_MAX=1` connections; superseded by deterministic `TARGET_OFFSET_MINUTES` capping concurrent targets at `<= 8` per 5-minute tick.
-- **Removed Reliability Asymmetries vs. Retained Provider Split**: Eliminated mixed outbox atomicity, immediate `nextRetryAt: NOW()` inline/cron races, 24h payload-hash Resend collisions (`<EMAIL_TYPE>/failed-email/<row.id>`), and stripped retry headers (`reconstructUnsubscribeHeaders`), while deliberately keeping Novu (WebSocket `<Inbox />`) and Resend (direct React Email + `EmailEvent` Svix telemetry) as independent delivery planes underneath one unified Postgres outbox contract.
+- **Removed Reliability Asymmetries vs. Retained Provider Split**: Eliminated mixed outbox atomicity, immediate `nextRetryAt: NOW()` inline/cron races, 24h payload-hash Resend collisions (`<EMAIL_TYPE>/failed-email/<row.id>`), and stripped retry headers (first rebuilt from the body by `reconstructUnsubscribeHeaders`, since 2026-12-19 stored with the row), while deliberately keeping Novu (WebSocket `<Inbox />`) and Resend (direct React Email + `EmailEvent` Svix telemetry) as independent delivery planes underneath one unified Postgres outbox contract.
