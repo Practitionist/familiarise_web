@@ -15,6 +15,7 @@ jest.mock("../../lib/prisma", () => ({
   },
 }));
 
+import type { Prisma } from "@prisma/client";
 import prisma from "../../lib/prisma";
 import { readInboxPage } from "@/lib/support/case-read";
 import { caseKeyOf } from "@/lib/support/case-key";
@@ -62,7 +63,14 @@ describe("inbox views", () => {
 });
 
 describe("follow-ups stay in the queue", () => {
-  const followUp = followUpPendingWhere("resolvedAt" as never);
+  // The column reference the server reader passes, as Prisma's client builds it.
+  const resolvedAt: Prisma.DateTimeFieldRefInput<"SupportCase"> = {
+    modelName: "SupportCase",
+    name: "resolvedAt",
+    typeName: "DateTime",
+    isList: false,
+  };
+  const followUp = followUpPendingWhere(resolvedAt);
   it.each(["needs-reply", "mine", "unassigned"])(
     "keeps a resolved case's unanswered follow-up in %s",
     (view) => {
@@ -70,7 +78,7 @@ describe("follow-ups stay in the queue", () => {
         inboxCaseWhere(filters({ view }), new Date(), { followUp }),
       );
       expect(json).toContain('"status":"RESOLVED"');
-      expect(json).toContain('"lastMessageAt":{"gt":"resolvedAt"}');
+      expect(json).toContain('"name":"resolvedAt"');
     },
   );
   it("keeps an approved refund that has not settled under the refund chip", () => {

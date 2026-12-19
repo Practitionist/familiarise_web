@@ -262,9 +262,10 @@ describe("Turnstile on POST /api/contact", () => {
     expect(verify).not.toHaveBeenCalled();
   });
 
-  it("refuses in production when either key is unset", async () => {
+  it("refuses on a deployed build when either key is unset, whatever its environment label", async () => {
     delete process.env.TURNSTILE_SECRET_KEY;
-    process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT = "production";
+    delete process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT;
+    const nodeEnv = jest.replaceProperty(process.env, "NODE_ENV", "production");
     try {
       const res = await post(grievance);
       expect(res.status).toBe(503);
@@ -273,7 +274,7 @@ describe("Turnstile on POST /api/contact", () => {
       });
       expectNothingWritten();
     } finally {
-      delete process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT;
+      nodeEnv.restore();
     }
   });
 

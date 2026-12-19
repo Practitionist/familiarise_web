@@ -13,6 +13,11 @@ import {
   visibleCaseAccess,
 } from "../../../lib/support/case-access";
 import { readInboxPage } from "../../../lib/support/case-read";
+import { patchCaseAndNotify } from "../../../lib/support/case-patch";
+import { readOwnSupportCase } from "../../../lib/support/own-case-read";
+import { EXTERNAL_EMAIL_VERIFIED } from "../../../lib/support/external-requester";
+import { overRecipientCap } from "../../../lib/email/recipient-cap";
+import { flushNotificationsAfter } from "../../../lib/novu/stage-then-attempt";
 import { parseInboxFilters } from "../../../lib/support/inbox-query";
 import { purgeExpiredSupportEvidence } from "../../../lib/support/evidence-retention";
 import { seedHost } from "../booking/harness";
@@ -23,11 +28,20 @@ jest.mock("../../../lib/supabase-storage-core", () => ({
   ...jest.requireActual("../../../lib/supabase-storage-core"),
   removeObjects: jest.fn(async () => true),
 }));
+// Nothing here sends: an after-commit attempt would reach the bell and mail vendors.
+jest.mock("../../../lib/novu/stage-then-attempt", () => ({
+  flushNotificationsAfter: jest.fn(async () => undefined),
+}));
+jest.mock("../../../lib/email/recipient-cap", () => ({
+  overRecipientCap: jest.fn(async () => false),
+}));
 const operator = { id: "" };
 jest.mock("../../../lib/auth-helpers", () => ({
   ...jest.requireActual("../../../lib/auth-helpers"),
   requireBackofficeSurface: async () => ({
-    session: { user: { id: operator.id, name: "Database tier staff" } },
+    session: {
+      user: { id: operator.id, name: "Database tier staff", role: "STAFF" },
+    },
   }),
 }));
 
@@ -172,7 +186,78 @@ describe("a staff resolve tells the customer why", () => {
       await writerOf("SupportCase", filed.id),
     );
   });
+
+  it("tells an account requester once, in the resolve's transaction, without the note's text", async () => {
+    const staff = await seedUser("STAFF");
+    const filer = await seedUser();
+    const filed = await seedCase(filer.userId, { activeChannel: "HUMAN" });
+    const note = "Refund 4471 went back to your card today.";
+    const result = await patchCaseAndNotify(
+      {
+        caseId: filed.id,
+        actorId: staff.userId,
+        expectedUpdatedAt: await caseVersion(filed.id),
+        status: "RESOLVED",
+        closingMessage: note,
+      },
+      { actorRole: "STAFF", freshSession: true },
+    );
+    expect(result.ok).toBe(true);
+    const emails = await prisma.emailOutbox.findMany({
+      where: {
+        recipient: `${filer.userId}@db-tier.example.invalid`,
+        emailType: { in: ["SUPPORT_TICKET_UPDATE", "SUPPORT_TICKET_RESPONSE"] },
+      },
+    });
+    expect(emails).toHaveLength(1);
+    expect(`${emails[0].textBody} ${emails[0].htmlBody}`).not.toContain(note);
+    const [row] = await prisma.$queryRaw<{ xid: string }[]>(
+      Prisma.sql`SELECT xmin::text AS xid FROM "EmailOutbox" WHERE id = ${emails[0].id}::uuid`,
+    );
+    expect(row.xid).toBe(await writerOf("SupportCase", filed.id));
+    expect(flushNotificationsAfter).not.toHaveBeenCalled();
+  });
 });
+
+/** A learner's case on a webinar whose accepted co-host is a presenter on it. */
+async function seedPresenterCase() {
+  const webinar = await seedWebinar();
+  const presenter = await seedHost();
+  const seat = await prisma.collaborator.create({
+    data: {
+      webinarPlanId: webinar.planId,
+      expertProfileId: presenter.expertProfileId,
+      collaboratorType: "WEBINAR",
+      role: "CO_HOST",
+      tier: "PRESENTER",
+      revenueShareBps: 1000,
+    },
+  });
+  await prisma.collaborator.update({
+    where: { id: seat.id },
+    data: { status: "ACCEPTED" },
+  });
+  const learner = await seedUser();
+  const filed = await seedCase(learner.userId, {
+    activeChannel: "HUMAN",
+    appointmentId: webinar.appointmentId,
+  });
+  return { presenter, seat, filed, learner };
+}
+
+const autoClosable = async (caseId: string) => {
+  const { autoCloseWhere } = await import("../../../lib/support/sla-sweep");
+  return prisma.supportCase.count({
+    where: { AND: [{ id: caseId }, autoCloseWhere(new Date())] },
+  });
+};
+
+/** Moves the resolution far enough back that auto-close would take the case. */
+const resolvedLongAgo = (caseId: string) =>
+  prisma.supportCase.update({
+    where: { id: caseId },
+    data: { resolvedAt: new Date(Date.now() - 30 * DAY_MS) },
+  });
 
 describe("follow-ups stay visible", () => {
   it("keeps a customer's follow-up on a resolved case in the queue and out of auto-close until staff answer", async () => {
@@ -194,20 +279,10 @@ describe("follow-ups stay visible", () => {
       body: "The invoice has the wrong address.",
       isInternal: false,
     });
-    // Resolved long enough ago that auto-close would take it.
-    const longAgo = new Date(Date.now() - 30 * DAY_MS);
-    await prisma.supportCase.update({
-      where: { id: filed.id },
-      data: { resolvedAt: longAgo },
-    });
-    const { autoCloseWhere } = await import("../../../lib/support/sla-sweep");
-    const autoClosable = () =>
-      prisma.supportCase.count({
-        where: { AND: [{ id: filed.id }, autoCloseWhere(new Date())] },
-      });
+    await resolvedLongAgo(filed.id);
     for (const view of ["needs-reply", "mine"])
       expect(await inboxHas(view, staff.userId, reference)).toBe(true);
-    expect(await autoClosable()).toBe(0);
+    expect(await autoClosable(filed.id)).toBe(0);
 
     await appendSupportCaseTurn({
       caseId: filed.id,
@@ -217,32 +292,87 @@ describe("follow-ups stay visible", () => {
       isInternal: false,
     });
     expect(await inboxHas("needs-reply", staff.userId, reference)).toBe(false);
-    expect(await autoClosable()).toBe(1);
+    expect(await autoClosable(filed.id)).toBe(1);
+  });
+
+  it("keeps a presenter's follow-up after a staff answer in view, and refuses one whose seat has ended", async () => {
+    const staff = await seedUser("STAFF");
+    const { presenter, seat, filed } = await seedPresenterCase();
+    await resolveWithNote(filed.id, staff.userId, "The recording is attached.");
+    await appendSupportCaseTurn({
+      caseId: filed.id,
+      authorUserId: staff.userId,
+      sender: "AGENT",
+      body: "Anything else we can help with?",
+      isInternal: false,
+    });
+    const presenterSays = (body: string) =>
+      appendSupportCaseTurn({
+        caseId: filed.id,
+        authorUserId: presenter.userId,
+        sender: "AGENT",
+        actorKind: "PRESENTER",
+        body,
+        isInternal: false,
+      });
+    await presenterSays("The recording skips the last ten minutes.");
+    await resolvedLongAgo(filed.id);
+    const reference = String(filed.referenceNumber);
+    expect(await inboxHas("needs-reply", staff.userId, reference)).toBe(true);
+    expect(await autoClosable(filed.id)).toBe(0);
+
+    await prisma.collaborator.update({
+      where: { id: seat.id },
+      data: { status: "REMOVED" },
+    });
+    expect(await presenterSays("One more thing.")).toMatchObject({
+      ok: false,
+      status: 403,
+    });
+  });
+
+  it("hands a resolved guided case to a person when the customer follows up, so the customer and the queue agree", async () => {
+    const staff = await seedUser("STAFF");
+    const filer = await seedUser();
+    const guided = await seedCase(filer.userId, {
+      activeChannel: "SELF_SERVE",
+    });
+    await prisma.supportCase.update({
+      where: { id: guided.id },
+      data: { status: "RESOLVED", resolvedAt: new Date(Date.now() - 60_000) },
+    });
+    await appendSupportCaseTurn({
+      caseId: guided.id,
+      authorUserId: filer.userId,
+      sender: "USER",
+      body: "The answer did not cover my refund.",
+      isInternal: false,
+    });
+    const row = await prisma.supportCase.findUniqueOrThrow({
+      where: { id: guided.id },
+    });
+    expect(row).toMatchObject({ activeChannel: "HUMAN", status: "RESOLVED" });
+    expect(row.receivedAt).not.toBeNull();
+    expect(row.acknowledgedAt?.toISOString()).toBe(
+      row.receivedAt?.toISOString(),
+    );
+    expect(await receiptOf(guided.id)).toBe(1);
+    expect(
+      await inboxHas(
+        "needs-reply",
+        staff.userId,
+        String(guided.referenceNumber),
+      ),
+    ).toBe(true);
+    expect(await readOwnSupportCase(guided.id, filer.userId)).toMatchObject({
+      followUpPending: true,
+    });
   });
 });
 
 describe("a co-presenter's access ends with their seat on the team", () => {
   it("lists and opens a learner's case for a presenter, and stops at read time once the seat is removed", async () => {
-    const webinar = await seedWebinar();
-    const presenter = await seedHost();
-    const seat = await prisma.collaborator.create({
-      data: {
-        webinarPlanId: webinar.planId,
-        expertProfileId: presenter.expertProfileId,
-        collaboratorType: "WEBINAR",
-        role: "CO_HOST",
-        tier: "PRESENTER",
-        revenueShareBps: 1000,
-      },
-    });
-    await prisma.collaborator.update({
-      where: { id: seat.id },
-      data: { status: "ACCEPTED" },
-    });
-    const filed = await seedCase((await seedUser()).userId, {
-      activeChannel: "HUMAN",
-      appointmentId: webinar.appointmentId,
-    });
+    const { presenter, seat, filed } = await seedPresenterCase();
     const reach = async () => {
       const access = await visibleCaseAccess({
         userId: presenter.userId,
@@ -330,6 +460,59 @@ describe("retention: files 1 year, text 3 years after the last close", () => {
       fileGone: true,
       stages: ["FILES", "TEXT"],
     });
+
+    // Staff reopen it, a file and a message arrive, and it closes again.
+    await prisma.supportCase.update({
+      where: { id: filed.id },
+      data: { status: "OPEN", closedAt: null },
+    });
+    await prisma.supportCaseAttachment.create({
+      data: {
+        caseId: filed.id,
+        uploadedById: filed.requesterUserId,
+        storagePath: `retention/${filed.id}/b.pdf`,
+        originalName: "second-receipt.pdf",
+        mimeType: "application/pdf",
+        fileSize: 10,
+        completedAt: new Date(),
+      },
+    });
+    await prisma.supportCaseMessage.create({
+      data: {
+        caseId: filed.id,
+        seq: 99,
+        sender: "USER",
+        body: "A new message after the reopen",
+        isInternal: false,
+        authorUserId: filed.requesterUserId,
+      },
+    });
+    const purged = async () => {
+      const errors: string[] = [];
+      const result = await purgeExpiredSupportEvidence({
+        limit: 50,
+        now,
+        errors,
+      });
+      expect(errors).toEqual([]);
+      return result;
+    };
+    const bodies = async () =>
+      (
+        await prisma.supportCaseMessage.findMany({
+          where: { caseId: filed.id },
+        })
+      ).map((m) => m.body);
+
+    await closeAt(400);
+    // Only the new file goes; the one purged earlier is not counted again.
+    expect(await purged()).toMatchObject({ filesDeleted: 1 });
+    expect((await state()).fileGone).toBe(true);
+    expect(await bodies()).toContain("A new message after the reopen");
+
+    await closeAt(3 * 366);
+    expect(await purged()).toMatchObject({ filesDeleted: 0 });
+    expect(await bodies()).not.toContain("A new message after the reopen");
   });
 });
 
@@ -343,6 +526,7 @@ describe("staff record a complaint on someone's behalf", () => {
     complainant,
     subject: "Caller says their phone number was shown",
     description: "The caller heard their number read out in a class.",
+    reason: "Complaint taken by phone",
     clientIntakeId,
   });
   const post = async (payload: Record<string, unknown>) => {
@@ -407,11 +591,79 @@ describe("staff record a complaint on someone's behalf", () => {
     expect(receipt.deliveryUserId).toBe(complainant.userId);
 
     const retry = await post(body({ userId: complainant.userId }, intake));
-    expect(retry).toEqual({ status: 200, body: first.body });
+    expect(retry.status).toBe(200);
+    expect(retry.body).toMatchObject({
+      id: first.body.id,
+      referenceNumber: first.body.referenceNumber,
+    });
+    const reused = await post({
+      ...body({ userId: complainant.userId }, intake),
+      description: "A different complaint under the same key.",
+    });
+    expect(reused).toMatchObject({
+      status: 409,
+      body: { code: "INTAKE_KEY_REUSED" },
+    });
     expect(
       await prisma.supportCase.count({
         where: { requesterUserId: complainant.userId },
       }),
     ).toBe(1);
+    // One audit row for the one case the door made.
+    expect(
+      await prisma.opsActionLog.count({
+        where: { targetId: filed.id, actorUserId: staff.userId },
+      }),
+    ).toBe(1);
+  });
+
+  it("checks an outside complainant's receipt allowance once, not on a retry, and sends a confirmed outside complainant the resolution note", async () => {
+    const staff = await seedUser("STAFF");
+    operator.id = staff.userId;
+    jest.mocked(overRecipientCap).mockClear();
+    const outside = {
+      name: "Database tier outsider",
+      email: `outside-${staff.userId}@db-tier.example.invalid`,
+    };
+    const payload = {
+      ...body(outside, `outside-${staff.userId}`),
+      category: "GRIEVANCE",
+    };
+    const first = await post(payload);
+    expect(first.status).toBe(201);
+    expect((await post(payload)).status).toBe(200);
+    expect(overRecipientCap).toHaveBeenCalledTimes(1);
+
+    const filed = await prisma.supportCase.findUniqueOrThrow({
+      where: { referenceNumber: first.body.referenceNumber },
+    });
+    await prisma.supportCaseEvent.create({
+      data: {
+        caseId: filed.id,
+        kind: "VISIBILITY_CHANGED",
+        toValue: EXTERNAL_EMAIL_VERIFIED,
+      },
+    });
+    const note = "We have refunded the charge you described.";
+    expect(
+      await patchCaseAndNotify(
+        {
+          caseId: filed.id,
+          actorId: staff.userId,
+          expectedUpdatedAt: await caseVersion(filed.id),
+          status: "RESOLVED",
+          closingMessage: note,
+        },
+        { actorRole: "STAFF", freshSession: true },
+      ),
+    ).toMatchObject({ ok: true });
+    const updates = await prisma.emailOutbox.findMany({
+      where: {
+        recipient: outside.email,
+        emailType: { in: ["SUPPORT_TICKET_UPDATE", "SUPPORT_TICKET_RESPONSE"] },
+      },
+    });
+    expect(updates).toHaveLength(1);
+    expect(updates[0].textBody).toContain(note);
   });
 });

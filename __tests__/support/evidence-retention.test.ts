@@ -76,13 +76,46 @@ function lockedCaseIds(): string[] {
   return db.tx.$executeRaw.mock.calls.map((call) => call[1]);
 }
 
-const stageWhere = (
-  cutoff: Date,
-  purged: Prisma.SupportCaseEventWhereInput,
-) => ({
+const LIVE_FILE = { attachments: { some: { deletedAt: null } } };
+const PURGED_TEXT = "[deleted after the retention period]";
+// A stage is due while content it removes is still there, so content added after a reopen is due again.
+const UNSCRUBBED_TEXT = {
+  OR: [
+    { title: { not: "Support case" } },
+    { description: { not: PURGED_TEXT } },
+    { callbackPhone: { not: null } },
+    { externalRequesterEmail: { not: null } },
+    LIVE_FILE,
+    { messages: { some: { body: { not: PURGED_TEXT } } } },
+    {
+      evidenceRequests: {
+        some: {
+          OR: [
+            { prompt: { not: PURGED_TEXT } },
+            {
+              AND: [
+                { responseBody: { not: null } },
+                { responseBody: { not: PURGED_TEXT } },
+              ],
+            },
+          ],
+        },
+      },
+    },
+    {
+      events: {
+        some: {
+          note: { not: null },
+          kind: { notIn: expect.arrayContaining(["DECISION_RECORDED"]) },
+        },
+      },
+    },
+  ],
+};
+
+const stageWhere = (cutoff: Date, due: Prisma.SupportCaseWhereInput) => ({
   closedAt: { lte: cutoff },
   legalHoldAt: null,
-  events: { none: { kind: "EVIDENCE_PURGED", ...purged } },
   decisions: {
     none: {
       appeals: {
@@ -91,6 +124,7 @@ const stageWhere = (
     },
   },
   AND: [
+    due,
     {
       OR: [
         { appealOfDecisionId: null },
@@ -100,7 +134,7 @@ const stageWhere = (
   ],
 });
 
-it("scans text 3 years and files 1 year after the last close, each purged once, overscanned and oldest first", async () => {
+it("scans text 3 years and files 1 year after the last close, while that stage's content remains, oldest first", async () => {
   await purgeExpiredSupportEvidence({ limit: 4, now, errors: [] });
   const [text, filesScan] = db.supportCase.findMany.mock.calls.map(
     ([args]) => args,
@@ -109,13 +143,10 @@ it("scans text 3 years and files 1 year after the last close, each purged once, 
     expect(args.take).toBe(16);
     expect(args.orderBy).toEqual([{ closedAt: "asc" }, { id: "asc" }]);
     expect(args.where).not.toHaveProperty("subjects");
+    expect(args.where).not.toHaveProperty("events");
   }
-  expect(text.where).toEqual(
-    stageWhere(textCutoff, {
-      OR: [{ fromValue: null }, { fromValue: "TEXT" }],
-    }),
-  );
-  expect(filesScan.where).toEqual(stageWhere(fileCutoff, {}));
+  expect(text.where).toEqual(stageWhere(textCutoff, UNSCRUBBED_TEXT));
+  expect(filesScan.where).toEqual(stageWhere(fileCutoff, LIVE_FILE));
 });
 
 it("deletes a case's files a year after it closes and keeps its text", async () => {
@@ -130,6 +161,11 @@ it("deletes a case's files a year after it closes and keeps its text", async () 
   });
 
   expect(result).toEqual({ casesPurged: 1, filesDeleted: 1 });
+  // Only files still live are deleted and counted; earlier tombstones stay out of the tally.
+  expect(db.tx.supportCaseAttachment.findMany).toHaveBeenCalledWith({
+    where: { caseId: "case-1", deletedAt: null },
+    select: { storagePath: true },
+  });
   expect(mockRemoveObjects).toHaveBeenCalledWith("support-attachments", [
     "c1/a.png",
   ]);
