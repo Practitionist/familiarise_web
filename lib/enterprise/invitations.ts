@@ -101,7 +101,8 @@ export function canCallerAssignRole(
  * and stages its bell and email in the same transaction. Refuses a person who
  * is already a member. A REMOVED member (or a legacy PENDING import row) may
  * be invited back, and accepting reactivates their row. An ERASED member
- * cannot be invited again.
+ * cannot be invited again. Over the organisation's daily invitation email
+ * limit the email is recorded not sent, or the call refused (`emailLimit`).
  */
 export async function issueInvitation(tx: Tx, input: IssueInvitationInput) {
   const { orgId, email, role, persona, expiresAt, inviter } = input;
