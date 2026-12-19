@@ -8,6 +8,8 @@ import {
   type BulkImportResponse,
 } from "@/schemas/organizations";
 
+// Desktop layout: the modal and the table render as dialog and table.
+jest.mock("@/hooks/use-media-query", () => ({ useMediaQuery: () => true }));
 const fetchMock = jest.fn();
 
 function answer(body: Partial<BulkImportResponse>) {

@@ -2,6 +2,8 @@ import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
+// Desktop layout: the modal and the table render as dialog and table.
+jest.mock("@/hooks/use-media-query", () => ({ useMediaQuery: () => true }));
 jest.mock("@/app/dashboard/organization/[orgId]/useOrgRole", () => ({
   useOrgRole: () => ({ role: "OWNER", canSponsor: false, canHost: true }),
   useRequireOrgAccess: () => ({ allowed: true, isLoading: false }),
@@ -80,17 +82,20 @@ describe("MemberInvitationsPanel shows each invitation's email", () => {
   it("labels the delivery state and says when the daily limit frees up", async () => {
     renderPanel();
 
-    expect(await screen.findByText("Email sent")).toBeInTheDocument();
-    expect(screen.getByText("Not sent")).toBeInTheDocument();
-    expect(screen.getByText("Not sent: daily limit reached")).toBeInTheDocument();
+    // The table renders each row twice (table and card layouts).
+    expect((await screen.findAllByText("Email sent")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Not sent").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Not sent: daily limit reached").length).toBeGreaterThan(0);
     expect(screen.getByText(/30 of 30 invitation emails/)).toBeInTheDocument();
   });
 
   it("Send again posts to the invitation's resend route", async () => {
     renderPanel();
-    await screen.findByText("Not sent");
+    await screen.findAllByText("Not sent");
 
-    fireEvent.click(screen.getByRole("button", { name: "Send again to lost@learner.test" }));
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Send again to lost@learner.test" })[0],
+    );
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
