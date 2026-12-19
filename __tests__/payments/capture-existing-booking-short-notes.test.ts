@@ -31,7 +31,7 @@ const tx = {
   },
   appointment: { findUnique: jest.fn() },
   appointmentOccurrence: {
-    findMany: jest.fn(async () => []),
+    findMany: jest.fn(async (): Promise<unknown[]> => []),
     findFirst: jest.fn(async () => null),
     updateMany: jest.fn(async () => ({ count: 1 })),
   },
