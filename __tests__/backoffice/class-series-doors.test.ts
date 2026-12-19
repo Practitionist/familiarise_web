@@ -6,8 +6,8 @@
  * #1771 K-6 — the class-series doors, one pin per group: a staff door writes
  * its audit row, staff are refused the money doors (series cancel, skip a
  * make-up) before anything runs, and a
- * make-up past day 14 cannot be granted without a reason. An admin's series
- * cancel needs the typed CANCEL.
+ * make-up past day 14 cannot be granted without a reason. Doors that act for
+ * every seat ask for a typed word: CANCEL to cancel, REFUND to refund.
  */
 
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
@@ -47,11 +47,38 @@ jest.mock("../../lib/payments/operations/booking-refund", () => ({
 jest.mock("../../lib/payments/payouts/earnings-hold", () => ({
   recomputeEarningsHold: jest.fn(),
 }));
+jest.mock("../../lib/backoffice/money-limit", () =>
+  jest.requireActual("../fixtures/ops-door-mocks").moneyBudgetModule(),
+);
+jest.mock("../../lib/backoffice/class-doors", () => ({
+  ...jest.requireActual("../../lib/backoffice/class-doors"),
+  hostedForClass: jest.fn(async () => ({ appointment: { id: "appt_1" } })),
+}));
+const mockCancelSession = jest.fn(async (..._a: unknown[]) => ({
+  misses: 1,
+  exitRight: false,
+  makeUpBy: new Date("2026-12-31T00:00:00.000Z"),
+}));
+jest.mock("../../lib/booking/class-sessions", () => ({
+  ...jest.requireActual("../../lib/booking/class-sessions"),
+  cancelClassSession: (...a: unknown[]) => mockCancelSession(...a),
+}));
+const mockSettleSession = jest.fn(async (..._a: unknown[]) => ({
+  scanned: 1,
+  stamped: 1,
+  refunded: 3,
+  errors: 0,
+}));
+jest.mock("../../scripts/appointments/settle-cancelled-sessions", () => ({
+  settleCancelledSessionForOne: (...a: unknown[]) => mockSettleSession(...a),
+}));
 
 import { NextRequest } from "next/server";
 import { POST as note } from "../../app/api/admin/class-series/[classId]/note/route";
 import { POST as cancelSeries } from "../../app/api/admin/class-series/[classId]/cancel-series/route";
 import { POST as skipMakeUp } from "../../app/api/admin/class-series/[classId]/skip-make-up/route";
+import { POST as cancelSession } from "../../app/api/admin/class-series/[classId]/cancel-session/route";
+import { POST as settleSession } from "../../app/api/admin/class-series/sweeps/settle-session/route";
 import { scheduleClassMakeUp } from "../../lib/booking/class-sessions";
 
 const call = (door: typeof note, body: unknown): ReturnType<typeof note> =>
@@ -97,6 +124,34 @@ it("refuses an admin's series cancel without the typed CANCEL before anything ru
   expect(cancelAppointment).not.toHaveBeenCalled();
   expect(create).not.toHaveBeenCalled();
 });
+
+it.each([
+  [
+    "cancelling one session for every attendee",
+    "STAFF",
+    () => cancelSession,
+    "CANCEL",
+    mockCancelSession,
+  ],
+  [
+    "refunding a missed session to every seat",
+    "ADMIN",
+    () => settleSession,
+    "REFUND",
+    mockSettleSession,
+  ],
+] as const)(
+  "%s asks for the typed word before anything runs, and runs with it",
+  async (_label, role, door, word, action) => {
+    mockRole = role;
+    const body = { occurrenceId: "occ_1", reason: "the host is unwell" };
+    expect((await call(door(), body)).status).toBe(400);
+    expect(action).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+    expect((await call(door(), { ...body, confirm: word })).status).toBe(200);
+    expect(action).toHaveBeenCalledTimes(1);
+  },
+);
 
 it("refuses a 14-day bypass without a reason", async () => {
   await expect(

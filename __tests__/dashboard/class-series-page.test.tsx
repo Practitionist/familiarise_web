@@ -159,10 +159,20 @@ it("refunding a missed session says what it does, posts the session, and words t
     "Every seat that held this session gets one session's price back, once 14 days have passed with no make-up. If the 14 days are not over yet, nothing changes.",
   );
   expect(dialog.textContent).not.toMatch(/sweep/i);
+  expect(within(dialog).getByRole("note")).toHaveTextContent(
+    "A refund cannot be undone.",
+  );
   fireEvent.change(screen.getByLabelText("Reason (kept in the audit log)"), {
     target: { value: "No make-up was ever offered" },
   });
-  fireEvent.click(within(dialog).getByRole("button", { name: "Refund seats" }));
+  const refundSeats = within(dialog).getByRole("button", {
+    name: "Refund seats",
+  });
+  expect(refundSeats).toBeDisabled();
+  fireEvent.change(within(dialog).getByLabelText(/to confirm/), {
+    target: { value: "REFUND" },
+  });
+  fireEvent.click(refundSeats);
 
   await waitFor(() =>
     expect(fetchMock.mock.calls.some(([, init]) => init?.method)).toBe(true),
@@ -174,6 +184,7 @@ it("refunding a missed session says what it does, posts the session, and words t
   expect(url).toBe("/api/admin/class-series/sweeps/settle-session");
   expect(JSON.parse(String(init.body))).toEqual({
     occurrenceId: "o3",
+    confirm: "REFUND",
     reason: "No make-up was ever offered",
   });
   await waitFor(() => expect(mockToast).toHaveBeenCalledTimes(1));
@@ -210,6 +221,39 @@ it("cancelling the whole series says it cannot be undone and holds until CANCEL 
   expect(JSON.parse(String(init.body))).toEqual({
     confirm: "CANCEL",
     reason: "The host left the platform",
+  });
+});
+
+it("cancelling one session for the host asks for CANCEL, says it cannot be undone, and sends the word", async () => {
+  renderPage();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel for host" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByRole("note")).toHaveTextContent(
+    "A cancel cannot be undone.",
+  );
+  fireEvent.change(screen.getByLabelText("Reason (kept in the audit log)"), {
+    target: { value: "The host is unwell" },
+  });
+  const confirm = within(dialog).getByRole("button", {
+    name: "Cancel session",
+  });
+  expect(confirm).toBeDisabled();
+  fireEvent.change(within(dialog).getByLabelText(/to confirm/), {
+    target: { value: "CANCEL" },
+  });
+  fireEvent.click(confirm);
+  await waitFor(() =>
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method)).toBe(true),
+  );
+  const [url, init] = fetchMock.mock.calls.find(([, i]) => i?.method) as [
+    string,
+    RequestInit,
+  ];
+  expect(url).toBe("/api/admin/class-series/class-9/cancel-session");
+  expect(JSON.parse(String(init.body))).toEqual({
+    occurrenceId: "o4",
+    confirm: "CANCEL",
+    reason: "The host is unwell",
   });
 });
 
