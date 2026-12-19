@@ -336,6 +336,34 @@ describe("a DM whose only booking link the erasure ends", () => {
     },
   );
 
+  it("takes both people out of a sponsored seat's DM once the erasure's audit row is pruned", async () => {
+    const { erased, stays, scope } =
+      await linkShapes[
+        "a seat an organisation paid for, on another organisation's webinar"
+      ]();
+    const dm = await chatRow(directSeed(erased, stays, scope), null);
+
+    const channel = await eraseThenReconcile(dm, erased, stays, async () => {
+      const memberships = await prisma.orgMembership.findMany({
+        where: { userId: erased },
+        select: { id: true },
+      });
+      // The append-only guard lets a purge through; retention would after two years.
+      await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT set_config('familiarise.org_audit_purge', 'on', true)`;
+        await tx.orgAuditLog.deleteMany({
+          where: {
+            targetOrgMembershipId: { in: memberships.map((m) => m.id) },
+          },
+        });
+      });
+    });
+
+    expect(channel.removeMembers.mock.calls.flat(2).sort()).toEqual(
+      [erased, stays].sort(),
+    );
+  });
+
   it.each(Object.keys(noLinkShapes))(
     "takes both people out when the pair had no link of its own: %s",
     async (shape) => {

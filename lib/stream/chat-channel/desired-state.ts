@@ -390,7 +390,7 @@ const erasureAuditDetails = z.object({
   previousStatus: z.string().nullish(),
 });
 
-/** The `ERASED` memberships the erasure took from `ACTIVE`, as its audit row records; any other was a departure before it. */
+/** The `ERASED` memberships the erasure took from `ACTIVE`, as its audit row records; any other, or one whose row was pruned, does not count. */
 async function erasedWhileActive(
   membershipIds: string[],
 ): Promise<Set<string>> {
