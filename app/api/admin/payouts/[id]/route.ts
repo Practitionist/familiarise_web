@@ -18,7 +18,6 @@ import {
   resolveParkedConsultantPayout,
   GatewayPayoutAlreadyBoundError,
   ParkedPayoutGatewayCheckError,
-  PayoutMakerCheckerError,
   PayoutNotParkedError,
 } from "@/lib/payments/payouts";
 import { gatewayPayoutIdSchema } from "@/schemas/payouts";
@@ -77,7 +76,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
  * know: the first fails it and returns its earnings, the second binds a
  * gateway payout the gateway knows (`gatewayPayoutId`) that is this payout by
  * amount, currency, reference and fund account and is bound to no other payout,
- * so the status jobs settle it. Same permission, step-up, reason and audit row; maker-checker as approval.
+ * so the status jobs settle it. Same permission, step-up, reason and audit row.
  */
 export const POST = withOpsAction(
   "payouts.manage",
@@ -102,11 +101,7 @@ export const POST = withOpsAction(
         body.action === "resolve-paid"
       ) {
         const resolved = await resolveParked(() =>
-          resolveParkedConsultantPayout(
-            params.id,
-            actor.userId,
-            parkedResolution(body),
-          ),
+          resolveParkedConsultantPayout(params.id, parkedResolution(body)),
         );
         return {
           target: { kind: "ConsultantPayout", id: params.id },
@@ -134,18 +129,6 @@ export const POST = withOpsAction(
           await rejectPayout(params.id, body.reason);
         }
       } catch (err) {
-        if (
-          err instanceof PayoutMakerCheckerError ||
-          (err instanceof Error &&
-            (err as { code?: string }).code ===
-              "PAYOUT_MAKER_CHECKER_VIOLATION")
-        ) {
-          throw new OpsRefusal(
-            "PAYOUT_MAKER_CHECKER_VIOLATION",
-            err.message,
-            403,
-          );
-        }
         // The service CAS lost to a concurrent decision: a state, not a fault.
         const msg = err instanceof Error ? err.message : "";
         if (/cannot be (approved|rejected)/.test(msg)) throw notPending(null);
@@ -201,9 +184,6 @@ async function resolveParked<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (err) {
-    if (err instanceof PayoutMakerCheckerError) {
-      throw new OpsRefusal("PAYOUT_MAKER_CHECKER_VIOLATION", err.message, 403);
-    }
     if (
       err instanceof PayoutNotParkedError ||
       err instanceof GatewayPayoutAlreadyBoundError ||

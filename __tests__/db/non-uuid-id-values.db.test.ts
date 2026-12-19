@@ -14,10 +14,6 @@ jest.mock("../../lib/stream-client", () => ({
 
 import prisma from "../../lib/prisma";
 import { resolveTargets, targetKey } from "../../lib/backoffice/target-refs";
-import {
-  principalStreamPlanId,
-  scrubUser,
-} from "../../lib/compliance/erasure/scrub-user";
 import { resolveMeetingAccess } from "../../lib/meetings/access";
 import { handlePayoutWebhook } from "../../lib/payments/payouts/payout-service";
 import { readAvailabilityGridMarker } from "../../lib/scheduling/availabilityGridMarker";
@@ -90,18 +86,4 @@ it("a payout webhook whose reference another system chose is recorded as unmatch
       where: { category: "PAYOUT", message: { contains: providerPayoutId } },
     }),
   ).toBe(1);
-});
-
-it("an erasure queues the user's own Stream removal, whose target is a label", async () => {
-  const { userId } = await seedUser();
-  const request = await prisma.erasureRequest.create({
-    data: { userId, status: "IN_PROGRESS" },
-  });
-  await scrubUser(prisma, userId);
-  expect(
-    await prisma.streamRevocationOutbox.findMany({
-      where: { erasureRequestId: request.id },
-      select: { planId: true },
-    }),
-  ).toEqual([{ planId: principalStreamPlanId(userId) }]);
 });

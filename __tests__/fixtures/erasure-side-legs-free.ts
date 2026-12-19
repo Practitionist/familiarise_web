@@ -1,7 +1,7 @@
 /**
  * Imported for its effect, ahead of the module under test: the erasure legs
  * for profile files, uploads, the mail footprint, the person's own words, tax
- * identity and the referral code do nothing.
+ * identity, the referral code, kept records and the notice address do nothing.
  */
 jest.mock("../../lib/compliance/erasure/profile-files", () =>
   jest.requireActual("../fixtures/profile-files-erasure-stub"),
@@ -22,4 +22,11 @@ jest.mock("../../lib/compliance/erasure/own-words", () => ({
 jest.mock("../../lib/compliance/erasure/tax-and-referral", () => ({
   scrubTaxIdentityTx: jest.fn(),
   retireReferralCodeTx: jest.fn(),
+}));
+jest.mock("../../lib/compliance/erasure/kept-records", () =>
+  jest.requireActual("../fixtures/kept-records-stub"),
+);
+jest.mock("../../lib/compliance/erasure/notices", () => ({
+  ...jest.requireActual("../../lib/compliance/erasure/notices"),
+  noteNoticeAddressTx: jest.fn(),
 }));

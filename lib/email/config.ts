@@ -85,3 +85,6 @@ export const EMAIL_BUDGET_MS = {
   REQUEST: 5_000,
   LIFECYCLE: 5_000,
 } as const;
+
+/** The pause between two provider calls in one job run, which keeps a run under Resend's rate limit. */
+export const SEND_GAP_MS = 125;

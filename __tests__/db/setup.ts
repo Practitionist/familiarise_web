@@ -23,6 +23,12 @@ jest.mock("../../lib/supabase-storage-core", () => ({
   removeObjects: jest.fn(async () => true),
 }));
 
+// React Email's renderer needs an ESM dynamic import this jest cannot run; a suite that reads the copy mocks it itself.
+jest.mock("../../lib/email/render", () => ({
+  __esModule: true,
+  renderEmail: async () => ({ html: "<p>rendered</p>", text: "rendered" }),
+}));
+
 // A cache purge needs Next's request store, which no jest run has; readers of the cache stay real.
 jest.mock("next/cache", () => ({
   ...jest.requireActual<typeof import("next/cache")>("next/cache"),

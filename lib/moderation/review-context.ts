@@ -1,8 +1,12 @@
-import prisma from "@/lib/prisma";
+import prisma, { type PrismaLike } from "@/lib/prisma";
+import type { ReporterRelation } from "@/lib/moderation/review-relation-label";
 import {
-  countsTowardScore,
+  countedLive,
   exclusionUnpublishesScore,
+  planReviewsWhere,
+  reviewPlan,
   scorableReviewSelect,
+  type ScorableReview,
 } from "@/lib/reviews";
 
 export interface ReviewReportSignal {
@@ -161,19 +165,77 @@ export async function readReviewReportContext(
   };
 }
 
-/** Whether excluding this review from the rating would take the expert's published score below the publication gate. */
+/** Whether excluding this review would take the expert's score, or its webinar or class plan's score, below the publication gate. */
 export async function readExclusionDropsBelowGate(
   reviewId: string,
 ): Promise<boolean> {
   const review = await prisma.expertReview.findUnique({
+    relationLoadStrategy: "join",
     where: { id: reviewId },
-    select: { expertProfileId: true },
+    select: { ...scorableReviewSelect, expertProfileId: true },
   });
   if (!review) return false;
+  const plan = reviewPlan(review);
   const live = await prisma.expertReview.findMany({
     relationLoadStrategy: "join",
-    where: { expertProfileId: review.expertProfileId, deletedAt: null },
-    select: scorableReviewSelect,
+    where: {
+      deletedAt: null,
+      OR: [
+        { expertProfileId: review.expertProfileId },
+        ...(plan ? [planReviewsWhere([plan])] : []),
+      ],
+    },
+    select: { ...scorableReviewSelect, expertProfileId: true },
   });
-  return exclusionUnpublishesScore(live.filter(countsTowardScore), reviewId);
+  const counted = live.filter(countedLive);
+  const samePlan = (r: ScorableReview) => {
+    const other = reviewPlan(r);
+    return other?.kind === plan?.kind && other?.id === plan?.id;
+  };
+  return (
+    exclusionUnpublishesScore(
+      counted.filter((r) => r.expertProfileId === review.expertProfileId),
+      reviewId,
+    ) ||
+    (plan !== null &&
+      exclusionUnpublishesScore(counted.filter(samePlan), reviewId))
+  );
+}
+
+/** The reporter's relation to the expert a reported review is about: an accepted collaborator on their plans, or an active member of an organisation the expert is active in. */
+export async function readReporterRelation(
+  db: PrismaLike,
+  reporterId: string,
+  expertProfileId: string,
+): Promise<ReporterRelation> {
+  const expert = await db.expertProfile.findUnique({
+    where: { id: expertProfileId },
+    select: { userId: true },
+  });
+  if (expert?.userId === reporterId) return "REVIEWED_EXPERT";
+  const [coPresenter, member] = await Promise.all([
+    db.collaborator.findFirst({
+      where: {
+        status: "ACCEPTED",
+        expertProfile: { userId: reporterId },
+        OR: [
+          { webinarPlan: { expertProfileId } },
+          { classPlan: { expertProfileId } },
+        ],
+      },
+      select: { id: true },
+    }),
+    db.orgMembership.findFirst({
+      where: {
+        userId: reporterId,
+        status: "ACTIVE",
+        organization: {
+          orgMemberships: { some: { expertProfileId, status: "ACTIVE" } },
+        },
+      },
+      select: { id: true },
+    }),
+  ]);
+  if (coPresenter) return "CO_PRESENTER";
+  return member ? "ORG_MEMBER" : "OTHER";
 }

@@ -18,8 +18,9 @@ import {
   withStreamCircuitBreaker,
 } from "@/lib/stream-client";
 import { streamLogger } from "@/lib/stream-logger";
-import { isUniqueViolation } from "@/lib/db/pg-errors";
+import { isForeignKeyViolation, isUniqueViolation } from "@/lib/db/pg-errors";
 import { formatReportReference } from "@/lib/moderation/report-reference";
+import { organizationIdOfChannelData } from "@/lib/stream-utils";
 import { readJsonBody } from "@/lib/api/parse";
 
 // Normalize content identity before deduplication and storage.
@@ -67,18 +68,12 @@ async function resolveReportedMessage(
         status: 403,
       };
     }
-    // The organisation is a custom channel field the enterprise wiring writes at
-    // creation time; the SDK's channel type does not declare it.
-    const channelData = channel.data as Record<string, unknown> | undefined;
-    const channelCustom = channelData?.custom as
-      Record<string, unknown> | undefined;
-    const organization = channelCustom?.organization_id;
     return {
       data: {
         streamMessageId: message.id,
         streamChannelCid: message.cid,
         messageText: message.text || null,
-        organizationId: typeof organization === "string" ? organization : null,
+        organizationId: organizationIdOfChannelData(channel.data),
       },
     };
   } catch (error) {
@@ -172,7 +167,6 @@ export async function POST(req: NextRequest) {
         where: { id: reviewId, deletedAt: null },
         select: {
           reviewDescription: true,
-          expertProfile: { select: { userId: true } },
           learnerProfile: { select: { userId: true } },
           appointment: { select: { organizationId: true } },
         },
@@ -183,32 +177,8 @@ export async function POST(req: NextRequest) {
           { status: 404 },
         );
       }
-      const consultantUserId = reported.expertProfile?.userId;
+      // Any signed-in person may report a review; its author is refused below as a self-report.
       const hostOrgId = reported.appointment?.organizationId ?? null;
-      if (consultantUserId !== session.user.id) {
-        const isHostOrgAdmin = hostOrgId
-          ? Boolean(
-              await prisma.orgMembership.findFirst({
-                where: {
-                  organizationId: hostOrgId,
-                  userId: session.user.id,
-                  status: "ACTIVE",
-                  role: { in: ["OWNER", "MAINTAINER"] },
-                },
-                select: { id: true },
-              }),
-            )
-          : false;
-        if (!isHostOrgAdmin) {
-          return NextResponse.json(
-            {
-              error:
-                "Only the reviewed consultant or an active host organization admin can report this review",
-            },
-            { status: 403 },
-          );
-        }
-      }
       target = reported.learnerProfile.userId;
       reportedReviewId = reviewId;
       resolvedOrganizationId = hostOrgId;
@@ -241,8 +211,10 @@ export async function POST(req: NextRequest) {
       Object.assign(verifiedMessage, resolved.data);
       resolvedOrganizationId = resolved.data.organizationId;
     }
-    // Organization attribution comes only from the reported review or canonical channel.
+    // Attribution comes only from the reported review or canonical channel. A review report
+    // ignores the caller's organisation, so the answer never reveals the booking's.
     if (
+      type !== "REVIEW" &&
       callerOrganizationId &&
       callerOrganizationId !== resolvedOrganizationId
     ) {
@@ -307,23 +279,31 @@ export async function POST(req: NextRequest) {
       effectiveContentText = verifiedMessage.messageText ?? undefined;
     }
 
-    // Create new report
-    const report = await prisma.moderationReport.create({
-      data: {
-        type,
-        reason,
-        description,
-        ...moderationDeadline(reason, new Date()),
-        reportedById: session.user.id,
-        targetUserId: target,
-        contentText: effectiveContentText,
-        contentUrl,
-        reviewId: reportedReviewId,
-        organizationId: resolvedOrganizationId,
-        streamMessageId: verifiedMessage.streamMessageId,
-        streamChannelCid: verifiedMessage.streamChannelCid,
-      },
-    });
+    const reportData = {
+      type,
+      reason,
+      description,
+      ...moderationDeadline(reason, new Date()),
+      reportedById: session.user.id,
+      targetUserId: target,
+      contentText: effectiveContentText,
+      contentUrl,
+      reviewId: reportedReviewId,
+      organizationId: resolvedOrganizationId,
+      streamMessageId: verifiedMessage.streamMessageId,
+      streamChannelCid: verifiedMessage.streamChannelCid,
+    };
+    // A Stream channel can outlive its organisation's row: the foreign key decides, and the report is kept without it.
+    const report = await prisma.moderationReport
+      .create({ data: reportData })
+      .catch((error: unknown) => {
+        if (!reportData.organizationId || !isForeignKeyViolation(error)) {
+          throw error;
+        }
+        return prisma.moderationReport.create({
+          data: { ...reportData, organizationId: null },
+        });
+      });
 
     return NextResponse.json(
       {

@@ -350,6 +350,8 @@ export const prepareModerationReportOutcomeEmail =
 export interface AccountModerationEmailArgs {
   userId: string;
   kind: AccountRestrictedEmailKind;
+  /** What was removed, e.g. "Your review of Asha Rao"; CONTENT_REMOVED only. */
+  contentLabel?: string;
   reason?: string | null;
   suspendedUntil?: Date | string | null;
   appointmentsCancelled?: number | null;
@@ -383,6 +385,7 @@ function buildAccountModerationEmail(args: AccountModerationEmailArgs): {
         React.createElement(AccountRestrictedEmail, {
           kind: args.kind,
           recipientName: greet(r),
+          contentLabel: args.contentLabel,
           reason: args.reason ?? undefined,
           suspendedUntilText: until ? whenText(until, r.zone) : undefined,
           appointmentsCancelled: args.appointmentsCancelled ?? 0,

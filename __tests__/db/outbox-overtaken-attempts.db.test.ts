@@ -6,10 +6,7 @@
  */
 import { randomUUID } from "node:crypto";
 import prisma from "../../lib/prisma";
-import {
-  principalStreamPlanId,
-  scrubUser,
-} from "../../lib/compliance/erasure/scrub-user";
+import { scrubUser } from "../../lib/compliance/erasure/scrub-user";
 import { retryModerationEnforcement } from "../../scripts/cleanup/retry-moderation-enforcement";
 import { seedUser } from "./seed";
 
@@ -111,14 +108,14 @@ it("leaves an access revocation SENT when the sweep's own attempt fails after th
   expect(await statusOf(row.id)).toBe("SENT");
 });
 
-it("leaves the scrub's principal revocation SENT when its own Stream call fails after the sweep settled it", async () => {
+it("leaves the STREAM step SENT when the scrub's own Stream call fails after the sweep settled it", async () => {
   const { userId } = await seedUser();
   const request = await prisma.erasureRequest.create({
     data: { userId, status: "IN_PROGRESS" },
   });
   mockOvertake.deleteUsers = async () => {
-    await prisma.streamRevocationOutbox.updateMany({
-      where: { erasureRequestId: request.id },
+    await prisma.vendorErasureOutbox.updateMany({
+      where: { erasureRequestId: request.id, vendor: "STREAM" },
       data: { status: "SENT", attempts: 1, completedAt: new Date() },
     });
     throw new Error("stream 503");
@@ -126,17 +123,12 @@ it("leaves the scrub's principal revocation SENT when its own Stream call fails 
 
   await scrubUser(prisma, userId);
 
-  const principal = await prisma.streamRevocationOutbox.findUniqueOrThrow({
-    where: {
-      erasureRequestId_planType_planId: {
-        erasureRequestId: request.id,
-        planType: "WEBINAR",
-        planId: principalStreamPlanId(userId),
-      },
-    },
-    select: { status: true },
-  });
-  expect(principal).toEqual({ status: "SENT" });
+  expect(
+    await prisma.vendorErasureOutbox.findFirstOrThrow({
+      where: { erasureRequestId: request.id, vendor: "STREAM" },
+      select: { status: true },
+    }),
+  ).toEqual({ status: "SENT" });
 });
 
 it("keeps a vendor step another scrub settled SENT when a second scrub stages the request again", async () => {

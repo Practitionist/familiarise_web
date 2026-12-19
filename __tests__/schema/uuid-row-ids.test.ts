@@ -126,6 +126,7 @@ const TEXT_ID_COLUMNS: Record<string, string> = {
   "EmailEvent.svixId": VENDOR,
   "StreamRevocationOutbox.planId": LABEL,
   "EmailEvent.resendId": VENDOR,
+  "CampaignRecipient.providerMessageId": VENDOR,
   "Passkey.credentialID": VENDOR,
   "LedgerEntry.accountId": "the deterministic LedgerAccount key",
 };

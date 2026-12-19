@@ -26,6 +26,8 @@ jest.mock("resend", () => ({
 jest.mock("../../lib/prisma", () => {
   const tx = {
     emailEvent: { create: (...args: unknown[]) => mockEventCreate(...args) },
+    // No event here is about an erasure's completion notice.
+    emailOutbox: { findFirst: async () => null },
     emailSuppression: {
       upsert: (...args: unknown[]) => mockSuppressionUpsert(...args),
     },

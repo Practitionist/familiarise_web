@@ -305,9 +305,9 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
     expect(res.status).toBe(400);
   });
 
-  test("POST /api/report enforces consultant or host OWNER/MAINTAINER gate on reviews and gives each reporter their own receipt", async () => {
+  test("POST /api/report refuses a review's own author and gives each reporter their own receipt", async () => {
     mockGetSession.mockResolvedValue({
-      user: { id: "outsider-user", role: "LEARNER" },
+      user: { id: "reviewer-user", role: "LEARNER" },
     });
     mockConsultantReview.findFirst.mockResolvedValue({
       id: "rev-1",
@@ -328,11 +328,11 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
         targetUserId: "reviewer-user",
         reviewId: "rev-1",
         reason: "SPAM_OR_FAKE",
-        description: "Outsider attempt",
+        description: "Author attempt",
       }),
     });
     const forbiddenRes = await createReportRoute(forbiddenReq);
-    expect(forbiddenRes.status).toBe(403);
+    expect(forbiddenRes.status).toBe(400);
 
     mockGetSession.mockResolvedValue({
       user: { id: "org-admin-user", role: "CONSULTANT" },

@@ -42,7 +42,7 @@ import {
   readSessionsDelivered,
 } from "@/lib/data/consultant-needs-you";
 import {
-  FIRST_RUN_PROFILE_SELECT,
+  firstRunProfileSelect,
   FIRST_RUN_USER_SELECT,
   readFirstRunSteps,
 } from "@/lib/data/consultant-first-run";
@@ -422,12 +422,10 @@ export async function getConsultantDashboard(
     relationLoadStrategy: "join",
     where: { id: consultantProfileId },
     select: {
-      publishedRatingOneToOne: true,
-      publishedRatingGroup: true,
-      ratedClientsOneToOne: true,
-      ratedEventsGroup: true,
+      publishedRating: true,
+      ratedReviewerCount: true,
       userId: true,
-      ...FIRST_RUN_PROFILE_SELECT,
+      ...firstRunProfileSelect(now),
       user: {
         select: {
           timezone: true,
@@ -745,10 +743,8 @@ export async function getConsultantDashboard(
     sessionsDelivered,
     ...(firstRunSteps ? { firstRun: { steps: firstRunSteps } } : {}),
     performanceSnapshot: {
-      publishedRatingOneToOne: profile?.publishedRatingOneToOne ?? null,
-      publishedRatingGroup: profile?.publishedRatingGroup ?? null,
-      ratedClientsOneToOne: profile?.ratedClientsOneToOne ?? 0,
-      ratedEventsGroup: profile?.ratedEventsGroup ?? 0,
+      publishedRating: profile?.publishedRating ?? null,
+      ratedReviewerCount: profile?.ratedReviewerCount ?? 0,
     },
     financialSummary: { availableEarnings },
   }) as unknown as TConsultantDashboardResponse;

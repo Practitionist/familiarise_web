@@ -193,4 +193,4 @@ Fixtures: **T-1** = B4's free trial (TR-01, Tue D+8 09:00 IST). **T-2** = a free
 1. As H1 try to create "qa-TR-41" with a 45-minute trial (via `evaluate_script`, since the editor offers only 30 and 60), then try to change an existing plan's trial to 45.
 2. Find a legacy plan stored at 45 minutes (`SELECT id, "trialDurationMinutes" FROM "MentorshipPlan" WHERE "trialDurationMinutes" NOT IN (30, 60);`). As B2 book its trial, look at H1's grid (HM-26) and try a learner move.
 
-**Expect:** step 1 is refused with "A trial is 30 or 60 minutes." both times; nothing is saved. Step 2 books a 45-minute session (its second half hour paints "Partly booked") and the move offers 45-minute windows. Archive any plan you created.
+**Expect:** step 1 is refused with "A trial is 30 or 60 minutes." both times; nothing is saved. Step 2 books a 45-minute session (its second half hour paints "Partly taken") and the move offers 45-minute windows. Archive any plan you created.

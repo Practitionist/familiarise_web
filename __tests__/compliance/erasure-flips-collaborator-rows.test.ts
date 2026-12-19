@@ -203,14 +203,7 @@ describe("DPDP erasure flips collaborator rows", () => {
     await scrubUser(db as never, "u1");
 
     expect(tx.streamRevocationOutbox.createMany).toHaveBeenCalledWith({
-      data: [
-        { erasureRequestId: "er-1", planType: "WEBINAR", planId: "wp-1" },
-        {
-          erasureRequestId: "er-1",
-          planType: "WEBINAR",
-          planId: "principal:u1",
-        },
-      ],
+      data: [{ erasureRequestId: "er-1", planType: "WEBINAR", planId: "wp-1" }],
       skipDuplicates: true,
     });
     expect(db.streamRevocationOutbox.updateMany).toHaveBeenCalledWith(

@@ -10,8 +10,6 @@
 
 import { NextRequest } from "next/server";
 
-import { STAFF_REFUND_ROLLING_PAISE } from "../../lib/support/staff-refund-limits";
-
 const mockOpsRows = jest.fn();
 let mockRole: "STAFF" | "ADMIN" = "STAFF";
 
@@ -75,7 +73,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockRole = "STAFF";
   mockOpsRows.mockResolvedValue([
-    { after: { movedPaise: 4_000_000 } },
+    { after: { movedPaise: 2_000_000 } },
     { after: { movedPaise: 680_000 } },
     { after: { status: "FAILED" } },
   ]);
@@ -83,7 +81,6 @@ beforeEach(() => {
 
 it("gives a staff reviewer the limit less what their own rows moved in the last 24 hours", async () => {
   const data = await preview();
-  expect(data.roomLeftPaise).toBe(STAFF_REFUND_ROLLING_PAISE - 4_680_000);
   expect(data.roomLeftPaise).toBe(320_000);
   const read = mockOpsRows.mock.calls[0][0];
   expect(read.where.actorUserId).toBe("op-1");

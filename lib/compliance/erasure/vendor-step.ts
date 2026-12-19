@@ -1,16 +1,19 @@
-import type { ErasureVendor } from "@prisma/client";
+import type { ErasureVendor, Prisma } from "@prisma/client";
 
 import type { Db } from "@/lib/prisma";
 import { OUTBOX_DRAINABLE } from "@/lib/outbox/status";
 import { nextRetryAt } from "@/lib/retry/backoff";
 import { REVOCATION_ATTEMPT_CAP } from "@/lib/stream/revocation-retry-policy";
 
+/** What the step keeps for its next attempt; `Prisma.DbNull` clears it. */
+type StepPayload = Prisma.InputJsonValue | typeof Prisma.DbNull;
+
 /** How one attempt at a vendor erasure step ended. */
 export type VendorStepOutcome =
   | { kind: "sent" }
-  | { kind: "failed"; error: string }
+  | { kind: "failed"; error: string; payload?: StepPayload }
   /** Nothing failed, but the proof can only be taken later; costs no attempt. */
-  | { kind: "held"; until: Date; reason: string };
+  | { kind: "held"; until: Date; reason: string; payload?: StepPayload };
 
 export interface VendorStepKey {
   erasureRequestId: string;
@@ -27,12 +30,17 @@ export interface RecordedVendorStep {
 const MAX_PASSES = 5;
 
 function stepWrite(outcome: VendorStepOutcome, attempts: number, now: Date) {
+  const kept =
+    outcome.kind !== "sent" && outcome.payload !== undefined
+      ? { payload: outcome.payload }
+      : {};
   if (outcome.kind === "held") {
     return {
       status: "PENDING" as const,
       attempts,
       nextRetryAt: outcome.until,
       lastError: outcome.reason,
+      ...kept,
     };
   }
   const tried = attempts + 1;
@@ -52,6 +60,7 @@ function stepWrite(outcome: VendorStepOutcome, attempts: number, now: Date) {
     attempts: tried,
     nextRetryAt: gaveUp ? null : nextRetryAt(tried, now),
     lastError: outcome.error,
+    ...kept,
   };
 }
 

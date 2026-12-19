@@ -48,7 +48,7 @@ Admin routes run through `withOpsAction`, which requires a written reason and st
 | `POST /api/admin/referrals/held/[referralId]`          | ADMIN        | Body `{ decision, reason }`, where `decision` is `RELEASE` or `VOID`. Release moves the referral back to `QUALIFYING` for the next vest run; void sets `REVIEW_REJECTED` and voids the `PENDING` credit. A referral that is no longer held answers 409 `REFERRAL_NOT_HELD`.                                                                 |
 | `GET /api/admin/fee-schedules`                         | STAFF, ADMIN | One page of schedules, newest first (`page`, `limit`, at most 100), each naming who proposed it and who approved it, the total, the rates in force now and one ₹1,000 session priced at them (`example`: the GST, and per rate the platform fee and what the expert receives). The Fee schedule tab reads it.                               |
 | `POST /api/admin/fee-schedules`                        | ADMIN        | Proposes a schedule with `marketplaceBps`, `ownLinkBps`, `effectiveFrom` and a reason. The own-link rate may not exceed the marketplace rate, and `effectiveFrom` may not be in the past. The row stays unapproved and has no effect.                                                                                                       |
-| `POST /api/admin/fee-schedules/[scheduleId]/approve`   | ADMIN        | The checker step of maker-checker. See the rules below.                                                                                                                                                                                                                                                                                     |
+| `POST /api/admin/fee-schedules/[scheduleId]/approve`   | ADMIN        | Approves a proposed schedule at once. See the rules below.                                                                                                                                                                                                                                                                                  |
 
 The back office shows these routes on one page, **Pricing & referrals** (`/dashboard/<tree>/referral-credits`), as tabs in the URL: Programme economics (`?tab=config`), Fee waivers (`?tab=waivers`) and Credits (`?tab=credits`) on `referrals.read`, and, for ADMIN only, Held referrals (`?tab=held`; `GET /api/admin/referrals/held` asks `referrals.manage`, so STAFF get 403 and see no tab). The fee schedules are that page's Fee schedule tab (`payments.read`), where an admin types the effective-from time in IST. The page opens for a viewer who is shown at least one tab (`lib/backoffice/pricing-referral-tabs.ts`). Each list says when a load failed rather than showing an empty list, and the credit and waiver lists break ties by id. The decision is D14 in the [back-office record](../decisions/2026-11-16-train-6-back-office.md).
 
@@ -80,7 +80,7 @@ A database check, `referral_program_config_ranges`, repeats these bounds. The ho
 
 ### Fee schedule approval
 
-A different ADMIN may always approve a schedule. The proposer may approve their own schedule only when exactly one active ADMIN exists, at least 24 hours after proposing it, and with a reason. A refusal is a 409 with `SAME_PERSON` or `SELF_APPROVAL_TOO_SOON`. The database check `platform_fee_schedule_valid` enforces the 24-hour bound on `approvedAt` and also enforces that a schedule with a checker has an approval time, so the rule holds even if application code is bypassed.
+Any ADMIN, the proposer included, approves a schedule at once. The body carries a reason and `confirm: "APPROVE"`, the word typed in the dialog; without it the door answers 400 `INVALID_BODY`. Approval is a compare-and-set on `approvedAt`, so an already approved schedule answers 409 `ALREADY_APPROVED`. The database check `platform_fee_schedule_valid` keeps the rates in range and requires that a schedule has a checker exactly when it has an approval time.
 
 ## 5. Where the programme hooks into payments
 
@@ -94,6 +94,8 @@ The payment code calls into the referral code at four points.
 ## Deprecated & Superseded Approaches
 
 The first version exposed one apply route that granted a referee credit immediately and a payment webhook step that called `processQualifyingAction(userId, "first_paid_booking")` to pay the referrer at once. It also had a server-rendered `/r/[code]` page, and its code endpoints returned the reward amounts stored on the code row.
+
+The fee-schedule approve route once refused its proposer while another ADMIN existed (`SAME_PERSON`) or within 24 hours (`SELF_APPROVAL_TOO_SOON`); both refusals are gone.
 
 Residual artifacts to delete when found:
 
