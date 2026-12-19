@@ -29,7 +29,14 @@ import {
   type SoldTermsShape,
 } from "./entitlement";
 
-type SettleTx = Pick<Tx, "appointment" | "expertEarnings"> &
+/** The claim that makes a plan week's renewal notice once-only, kept until no verdict of the plan can repeat it. */
+const CYCLE_NOTICE_SCOPE = "subscription-cycle-notice";
+const CYCLE_NOTICE_KEPT_AFTER_PLAN_END_MS = 14 * 24 * 3_600_000;
+
+type SettleTx = Pick<
+  Tx,
+  "appointment" | "expertEarnings" | "idempotencyRecord"
+> &
   StageBellTx &
   StagingTx;
 
@@ -425,8 +432,7 @@ export async function settleSubscriptionCycle(
 
   const consulteeUserId = sub.requestedBy?.userId;
   if (!consulteeUserId) return none;
-  // The 1-based plan week the last delivered session sits in: the same key
-  // across a second pass over the same state dedupes.
+  // The 1-based plan week the last delivered session sits in: one cycle, and one renewal notice, per plan week.
   const lastDelivered = wrapper.occurrences
     .filter((o) => !o.deletedAt && isCompletedOccurrence(o))
     .reduce<Date | null>((latest, o) => {
@@ -444,6 +450,23 @@ export async function settleSubscriptionCycle(
         lastDelivered,
       )
     : 1;
+  const cycleKey = `sub:${sub.id}:cycle:${cycleOrdinal}`;
+  // The week's bell and email are claimed together; a lost claim means that week's notice already went.
+  const claim = await tx.idempotencyRecord.createMany({
+    data: {
+      scope: CYCLE_NOTICE_SCOPE,
+      key: cycleKey,
+      userId: consulteeUserId,
+      requestHash: cycleKey,
+      completedAt: args.now,
+      expiresAt: new Date(
+        Math.max(entitlement.planEndsAt.getTime(), args.now.getTime()) +
+          CYCLE_NOTICE_KEPT_AFTER_PLAN_END_MS,
+      ),
+    },
+    skipDuplicates: true,
+  });
+  if (claim.count === 0) return none;
   const dashboardUrl = notificationHref(wrapper.organizationId, "appointments");
   const consultantName =
     sub.mentorshipPlan.expertProfile?.user?.name ?? "Your consultant";
@@ -459,7 +482,7 @@ export async function settleSubscriptionCycle(
       nextBatch: entitlement.cycle.nextBatch,
       dashboardUrl,
     },
-    dedupeKey: `sub:${sub.id}:cycle:${cycleOrdinal}`,
+    dedupeKey: cycleKey,
   });
   const emails = await stageSubscriptionLifecycleEmailOrAbort(tx, {
     subscriptionId: sub.id,
