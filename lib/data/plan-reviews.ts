@@ -1,6 +1,6 @@
 /** A class or webinar page's reviews: the profile's list and breakdown, filtered to the plan's runs. */
-import { cache } from "react";
 import prisma, { type PrismaLike } from "@/lib/prisma";
+import { renderMemo } from "@/lib/render-memo";
 import {
   readPublicReviewSummary,
   readPublicReviewsPage,
@@ -26,7 +26,7 @@ export async function readPlanReviews(
 }
 
 /** Per request, like the profile's reviews; later pages come from `GET /api/user/reviews`. */
-export const getPlanReviews = cache(
+export const getPlanReviews = renderMemo(
   (kind: ReviewPlan["kind"], id: string): Promise<PlanReviews> =>
     readPlanReviews(prisma, { kind, id }),
 );
