@@ -9,6 +9,7 @@
  * rule its request endpoint answers by.
  */
 import { Prisma, type EmailSendingStopReason } from "@prisma/client";
+import { z } from "zod";
 import { postOpsChat } from "@/lib/observability/ops-chat";
 import { UNSETTLED } from "@/lib/retry/provider-window";
 import { CREDENTIAL_EMAIL_TYPES, type StopClass } from "./classify";
@@ -77,10 +78,10 @@ export interface SendingStopStore {
 
 /** What {@link stopSending} writes in its transaction. */
 export interface SendingStopTx {
-  $queryRaw<T = unknown>(
+  $queryRaw(
     query: TemplateStringsArray,
     ...values: unknown[]
-  ): PromiseLike<T>;
+  ): PromiseLike<unknown>;
   emailOutbox: {
     updateMany(
       args: Prisma.EmailOutboxUpdateManyArgs,
@@ -265,6 +266,18 @@ export async function releaseTrial(
   }
 }
 
+/** The row the recording upsert returns, parsed: raw SQL answers are not typed. */
+const recordedRowsSchema = z.array(
+  z.object({
+    reason: z.enum(["DAILY_QUOTA", "MONTHLY_QUOTA", "RATE_LIMIT"]),
+    refusal: z.string(),
+    refusedAt: z.date(),
+    until: z.date(),
+    trialUntil: z.date().nullable(),
+    started: z.boolean(),
+  }),
+);
+
 /**
  * One atomic upsert: starts the stop, or keeps the later of the two deadlines
  * with its reason, and always ends a trial in flight (a refusal answered after
@@ -276,7 +289,7 @@ export async function recordSendingStop(
 ): Promise<{ started: boolean; stop: StoredStop }> {
   const now = new Date();
   const later = Prisma.sql`EXCLUDED."until" > "EmailSendingStop"."until"`;
-  const rows = await tx.$queryRaw<(StoredStop & { started: boolean })[]>`
+  const rows = await tx.$queryRaw`
     INSERT INTO "EmailSendingStop"
       ("provider", "reason", "refusal", "refusedAt", "until", "createdAt", "updatedAt")
     VALUES (${RESEND_ACCOUNT}, ${stop.reason}::"EmailSendingStopReason", ${stop.refusal},
@@ -289,7 +302,7 @@ export async function recordSendingStop(
       "trialUntil" = NULL,
       "updatedAt" = EXCLUDED."updatedAt"
     RETURNING "reason", "refusal", "refusedAt", "until", "trialUntil", (xmax = 0) AS "started"`;
-  const [row] = rows;
+  const [row] = recordedRowsSchema.parse(rows);
   if (!row) throw new Error("the sending stop upsert returned no row");
   const { started, ...stored } = row;
   return { started, stop: stored };
