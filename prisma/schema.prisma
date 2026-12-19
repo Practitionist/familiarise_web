@@ -8555,6 +8555,8 @@ model EmailSendingStop {
   until      DateTime               @db.Timestamptz(3)
   /// The claimed trial's lease; a refusal recorded while it runs clears it, so the trial cannot end the stop.
   trialUntil DateTime?              @db.Timestamptz(3)
+  /// Set by the write that first made this stop actionable (a quota, or more than 15 minutes left); staff hear of it once.
+  alertedAt  DateTime?              @db.Timestamptz(3)
   createdAt  DateTime               @default(now()) @db.Timestamptz(3)
   updatedAt  DateTime               @updatedAt @db.Timestamptz(3)
 }

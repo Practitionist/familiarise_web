@@ -15,6 +15,7 @@ CREATE TABLE "EmailSendingStop" (
     "refusedAt" TIMESTAMPTZ(3) NOT NULL,
     "until" TIMESTAMPTZ(3) NOT NULL,
     "trialUntil" TIMESTAMPTZ(3),
+    "alertedAt" TIMESTAMPTZ(3),
     "createdAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMPTZ(3) NOT NULL,
 

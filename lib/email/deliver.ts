@@ -36,6 +36,7 @@ import {
   endSendingStop,
   passCredentialGate,
   passSendingGate,
+  releaseTrial,
   retryAfterMs,
   stopDeadline,
   stoppedError,
@@ -609,9 +610,10 @@ async function sendWithRetry(
   if (first.ok || !retriesCredential(emailType, first)) {
     return { outcome: first, refused: null };
   }
-  // The account hears of a refusal before this send waits to retry it.
+  // The account hears of a refusal before this send waits to retry it; the refusal ends any trial this send held.
   if (isStopClass(first.kind)) {
     target.stopAlert ||= await recordRefusal({ ...first, kind: first.kind });
+    target.trial.until = null;
   }
   const waitMs = first.retryWaitMs ?? CREDENTIAL_RETRY_WAIT_MS;
   console.warn(`[email] ${emailType} send failed; retrying in ${waitMs} ms`);
@@ -621,7 +623,10 @@ async function sendWithRetry(
   if (refused) return { outcome: first, refused };
   let gate: SendingGate;
   try {
-    gate = await gateFor(emailType);
+    // A send that still holds the trial keeps it for its retry; any other passes the gate again.
+    gate = target.trial.until
+      ? { open: true, trialUntil: target.trial.until }
+      : await gateFor(emailType);
   } catch {
     return { outcome: first, refused: null };
   }
@@ -690,7 +695,6 @@ async function recordRefusal(
   const refusedAt = new Date();
   const recorded = await stopSending(
     prisma,
-    outcome.kind,
     {
       ...stopDeadline(outcome.kind, refusedAt, outcome.pauseMs),
       refusal: errorText(outcome.error),
@@ -742,7 +746,6 @@ async function settleStop(
   const message = errorText(outcome.error);
   const stopped = await stopSending(
     prisma,
-    outcome.kind,
     {
       ...stopDeadline(outcome.kind, refusedAt, outcome.pauseMs),
       refusal: message,
@@ -948,6 +951,8 @@ export async function attempt(
       );
     }
   } catch (error) {
+    // No call is made: a trial claimed for this send is freed for the next sender.
+    if (trial.until) await releaseTrial(prisma, trial.until);
     return failBeforeSend(staged, payload, emailType, error, "transient");
   }
 

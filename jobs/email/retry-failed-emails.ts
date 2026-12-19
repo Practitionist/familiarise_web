@@ -138,6 +138,7 @@ import {
 import { nextRetryAt } from "@/lib/retry/backoff";
 import {
   clearFirstAttempt,
+  PROVIDER_REPLAY_WINDOW_MS,
   providerWindowRefusal,
   stampFirstAttempt,
   UNSETTLED,
@@ -194,7 +195,9 @@ export async function hasEmailRetryWork(
   outOfTime: () => boolean,
 ): Promise<boolean> {
   if (outOfTime()) return true;
-  if (stopActive(await readSendingStop(db), now)) return false;
+  const stopped = stopActive(await readSendingStop(db), now);
+  // Receipts and expired sends settle without a call, so they wake the job even while sending is stopped.
+  if (stopped) return hasReconcileWork(db, now);
   if (outOfTime()) return true;
   const row = await db.emailOutbox.findFirst({
     where: retryDueWhere(now),
@@ -208,7 +211,118 @@ export async function hasEmailRetryWork(
   });
   if (batch) return true;
   if (outOfTime()) return true;
-  return hasCampaignWork(db, now);
+  if (await hasCampaignWork(db, now)) return true;
+  if (outOfTime()) return true;
+  return hasReconcileWork(db, now);
+}
+
+/** Unsettled rows Resend already accepted, or first attempted too long ago to replay: settled without a send. */
+function reconcileWhere(now: Date) {
+  const expired = new Date(now.getTime() - PROVIDER_REPLAY_WINDOW_MS);
+  return {
+    outbox: {
+      status: UNSETTLED,
+      OR: [
+        { resendId: { not: null } },
+        { sentAt: { not: null } },
+        { firstAttemptAt: { lte: expired } },
+      ],
+    } satisfies Prisma.EmailOutboxWhereInput,
+    batch: {
+      status: UNSETTLED,
+      OR: [{ sentAt: { not: null } }, { firstAttemptAt: { lte: expired } }],
+    } satisfies Prisma.EmailBatchOutboxWhereInput,
+  };
+}
+
+async function hasReconcileWork(
+  db: RetryWorkReader,
+  now: Date,
+): Promise<boolean> {
+  const where = reconcileWhere(now);
+  const row = await db.emailOutbox.findFirst({
+    where: where.outbox,
+    select: { id: true },
+  });
+  if (row) return true;
+  const batch = await db.emailBatchOutbox.findFirst({
+    where: where.batch,
+    select: { id: true },
+  });
+  return batch !== null;
+}
+
+/**
+ * Settles, with no send and within the run's bounds, the rows whose fate
+ * needs no provider call: a recorded receipt, and a send first attempted 23 h
+ * or more ago, which closes as unconfirmed. Runs whether or not sending is
+ * stopped, so a long stop cannot carry such a row past the window unexamined.
+ */
+async function reconcileWithoutSend(
+  ctx: RunContext,
+  limit: number,
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  const { prisma, now, result } = ctx;
+  const nowDate = new Date(now());
+  const where = reconcileWhere(nowDate);
+  const rows = await prisma.emailOutbox.findMany({
+    where: where.outbox,
+    orderBy: [
+      { firstAttemptAt: { sort: "asc", nulls: "last" } },
+      { id: "asc" },
+    ],
+    take: limit,
+  });
+  for (const row of rows) {
+    if (signal?.aborted) return;
+    if (row.resendId || row.sentAt) {
+      if (
+        await settleEmail(prisma, row, {
+          status: "SENT",
+          sentAt: row.sentAt ?? nowDate,
+          lastError: null,
+        })
+      ) {
+        result.sent += 1;
+      }
+      continue;
+    }
+    const expired = providerWindowRefusal(row.firstAttemptAt, nowDate);
+    if (
+      expired &&
+      (await settleEmail(prisma, row, {
+        status: "DEAD_LETTER",
+        lastError: expired,
+      }))
+    ) {
+      result.deadLettered += 1;
+    }
+  }
+  const batches = await prisma.emailBatchOutbox.findMany({
+    where: where.batch,
+    orderBy: { createdAt: "asc" },
+    take: MAX_BATCH_ROWS,
+  });
+  for (const row of batches) {
+    if (signal?.aborted) return;
+    if (row.sentAt) {
+      if (await settleBatch(prisma, row, { status: "SENT", lastError: null })) {
+        result.batchesSent += 1;
+      }
+      continue;
+    }
+    const expired = providerWindowRefusal(row.firstAttemptAt, nowDate);
+    if (
+      expired &&
+      (await settleBatch(prisma, row, {
+        status: "DEAD_LETTER",
+        lastError: expired,
+      }))
+    ) {
+      result.batchesDeadLettered += 1;
+    }
+  }
 }
 
 const STOPPED_BY_CLASS: Record<StopClass, StoppedBy> = {
@@ -451,7 +565,6 @@ async function stopForRow(
   let deadLettered = false;
   const outcome = await stopSending(
     ctx.prisma,
-    failure.kind,
     {
       ...stopDeadline(failure.kind, refusedAt, failure.pauseMs),
       refusal: failure.text,
@@ -695,7 +808,7 @@ async function relayRows(
 
     // The rechecks above await the database; a takeover found there starts no send.
     if (signal?.aborted) return;
-    let trialUntil: Date | null;
+    let trialUntil: Date | null = null;
     let anchoredAt: Date | null = null;
     try {
       const gate = await passSendingGate(prisma, new Date(now()));
@@ -709,6 +822,8 @@ async function relayRows(
         anchoredAt = at;
       }
     } catch (error) {
+      // No call is made: the trial claimed for it is freed for the next sender.
+      if (trialUntil) await releaseTrial(prisma, trialUntil);
       noteRecheckFailure(recheckFailures, error);
       continue;
     }
@@ -809,13 +924,7 @@ export async function runEmailRetryTick(params: {
       return result;
     }
 
-    // One read while sending is stopped: no send can start before the deadline.
     const stop = await readSendingStop(prisma);
-    if (stop && stopActive(stop, new Date(now()))) {
-      result.stoppedBy = stoppedByOf(stop.reason);
-      return result;
-    }
-
     const ctx: RunContext = {
       prisma,
       now,
@@ -825,16 +934,26 @@ export async function runEmailRetryTick(params: {
     const recheckFailures: RecheckFailures = { count: 0 };
     const report = params.report ?? createRunReport();
     try {
-      await relayRows(
+      // Receipts and sends past the replay window need no call, so they settle whether or not sending is stopped.
+      await reconcileWithoutSend(
         ctx,
-        sender.emails,
         params.maxBatch ?? MAX_BATCH,
-        recheckFailures,
         params.signal,
       );
-      // A stop answers every later call the same way, batches included.
-      if (!result.stoppedBy) {
-        await drainBatches(ctx, sender, recheckFailures, params.signal);
+      if (stop && stopActive(stop, new Date(now()))) {
+        result.stoppedBy = stoppedByOf(stop.reason);
+      } else {
+        await relayRows(
+          ctx,
+          sender.emails,
+          params.maxBatch ?? MAX_BATCH,
+          recheckFailures,
+          params.signal,
+        );
+        // A stop answers every later call the same way, batches included.
+        if (!result.stoppedBy) {
+          await drainBatches(ctx, sender, recheckFailures, params.signal);
+        }
       }
     } finally {
       if (recheckFailures.count > 0) {
@@ -876,46 +995,51 @@ export async function runEmailRetryTick(params: {
   return runBody(undefined);
 }
 
-/**
- * A batch's own suppression recheck and its anchor: a refusal, or the
- * `messages` to send (narrowed when it was never sent) with the anchor this
- * call wrote, if any; null when another attempt claimed it first.
- */
+/** A batch's own suppression recheck, a read only: a refusal, or the messages to send (narrowed when some are suppressed). */
 async function batchRecipientRefusal(
   ctx: RunContext,
   row: EmailBatchOutbox,
   messages: BatchMessages,
-): Promise<
-  | { refusal: string }
-  | { messages: BatchMessages; anchoredAt: Date | null }
-  | null
-> {
-  const { prisma, now } = ctx;
+): Promise<{ refusal: string } | { messages: BatchMessages }> {
   const suppressed = await findSuppressed(
     messages.map((m) => m.to),
-    prisma,
+    ctx.prisma,
   );
   const kept = messages.filter((m) => !suppressed.has(normaliseEmail(m.to)));
-  if (kept.length === messages.length) {
-    const at = new Date(now());
+  if (kept.length === messages.length) return { messages };
+  // The key may already name the full payload, so a narrowed one cannot reuse it.
+  if (row.firstAttemptAt)
+    return { refusal: "review:batch_recipient_suppressed" };
+  if (kept.length === 0) return { refusal: "suppressed:all_recipients" };
+  return { messages: kept };
+}
+
+/**
+ * The batch's anchor, written after the gate: the stamp, or for a narrowed
+ * payload the claim that makes it the row's own (Resend has never seen this
+ * key). The anchor this call wrote, or null when another attempt got there first.
+ */
+async function anchorBatch(
+  ctx: RunContext,
+  row: EmailBatchOutbox,
+  messages: BatchMessages,
+  narrowed: boolean,
+): Promise<{ anchoredAt: Date | null } | null> {
+  const { prisma, now } = ctx;
+  const at = new Date(now());
+  if (!narrowed) {
     const stamped = await stampFirstAttempt(
       prisma.emailBatchOutbox,
       row.id,
       at,
     );
-    return { messages, anchoredAt: stamped ? at : null };
+    return { anchoredAt: stamped ? at : null };
   }
-  // The key may already name the full payload, so a narrowed one cannot reuse it.
-  if (row.firstAttemptAt)
-    return { refusal: "review:batch_recipient_suppressed" };
-  if (kept.length === 0) return { refusal: "suppressed:all_recipients" };
-  // Resend has never seen this key, so the narrowed payload becomes the row's own.
-  const at = new Date(now());
   const claimed = await prisma.emailBatchOutbox.updateMany({
     where: { id: row.id, firstAttemptAt: null },
-    data: { firstAttemptAt: at, payload: kept },
+    data: { firstAttemptAt: at, payload: messages },
   });
-  return claimed.count === 0 ? null : { messages: kept, anchoredAt: at };
+  return claimed.count === 0 ? null : { anchoredAt: at };
 }
 
 type BatchMessages = ReturnType<typeof batchMessagesSchema.parse>;
@@ -1100,21 +1224,12 @@ async function drainBatches(
     if (signal?.aborted) break;
 
     let checked: Awaited<ReturnType<typeof batchRecipientRefusal>>;
-    let trialUntil: Date | null;
     try {
-      // The gate before any anchor: a batch the stop holds was never seen by Resend.
-      const gate = await passSendingGate(prisma, new Date(now()));
-      if (!gate.open) {
-        result.stoppedBy = stoppedByOf(gate.stop.reason);
-        break;
-      }
-      trialUntil = gate.trialUntil;
       checked = await batchRecipientRefusal(ctx, row, parsed);
     } catch (error) {
       noteRecheckFailure(recheckFailures, error);
       continue;
     }
-    if (!checked) continue;
     if ("refusal" in checked) {
       if (
         await settleBatch(prisma, row, {
@@ -1128,10 +1243,36 @@ async function drainBatches(
       continue;
     }
 
+    // The gate after the rechecks and before any anchor: a batch the stop holds was never seen by Resend.
+    let trialUntil: Date | null = null;
+    let anchored: { anchoredAt: Date | null } | null;
+    try {
+      const gate = await passSendingGate(prisma, new Date(now()));
+      if (!gate.open) {
+        result.stoppedBy = stoppedByOf(gate.stop.reason);
+        break;
+      }
+      trialUntil = gate.trialUntil;
+      anchored = await anchorBatch(
+        ctx,
+        row,
+        checked.messages,
+        checked.messages !== parsed,
+      );
+    } catch (error) {
+      if (trialUntil) await releaseTrial(prisma, trialUntil);
+      noteRecheckFailure(recheckFailures, error);
+      continue;
+    }
+    if (!anchored) {
+      if (trialUntil) await releaseTrial(prisma, trialUntil);
+      continue;
+    }
+
     // The rechecks and the anchor await the database: the lease is checked right before the call.
     if (signal?.aborted) {
       await undoUnsentAttempt(prisma, prisma.emailBatchOutbox, row.id, {
-        anchoredAt: checked.anchoredAt,
+        anchoredAt: anchored.anchoredAt,
         trialUntil,
       });
       break;
@@ -1151,7 +1292,9 @@ async function drainBatches(
       }
       continue;
     }
-    if (await settleFailedBatch(ctx, row, failure, checked.anchoredAt !== null))
+    if (
+      await settleFailedBatch(ctx, row, failure, anchored.anchoredAt !== null)
+    )
       break;
   }
 }

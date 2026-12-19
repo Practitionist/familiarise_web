@@ -116,6 +116,18 @@ function makePrismaStub(
   const batchStamps: Prisma.EmailBatchOutboxUpdateManyArgs[] = [];
   const suppressions = extra.suppressions ?? [];
   const stop = fakeStopStore(extra.stop ?? null);
+  // A row settled once stays settled: a second conditional settle matches nothing.
+  const settled = new Set<unknown>();
+  const settleOnce = (args: {
+    where?: { id?: unknown };
+    data: { status?: unknown };
+  }) => {
+    if (settled.has(args.where?.id)) return { count: 0 };
+    if (args.data.status === "SENT" || args.data.status === "DEAD_LETTER") {
+      settled.add(args.where?.id);
+    }
+    return { count: 1 };
+  };
   const prisma: FailedEmailStore = {
     emailSendingStop: stop.emailSendingStop,
     $queryRaw: stop.$queryRaw,
@@ -127,8 +139,13 @@ function makePrismaStub(
       updateMany: jest
         .fn()
         .mockImplementation((args: Prisma.EmailOutboxUpdateManyArgs) => {
-          (args.where?.status ? updates : stamps).push(args);
-          return Promise.resolve({ count: 1 });
+          if (!args.where?.status) {
+            stamps.push(args);
+            return Promise.resolve({ count: 1 });
+          }
+          const outcome = settleOnce(args);
+          if (outcome.count > 0) updates.push(args);
+          return Promise.resolve(outcome);
         }),
     },
     emailSuppression: {
@@ -143,8 +160,13 @@ function makePrismaStub(
       updateMany: jest
         .fn()
         .mockImplementation((args: Prisma.EmailBatchOutboxUpdateManyArgs) => {
-          (args.where?.status ? batchUpdates : batchStamps).push(args);
-          return Promise.resolve({ count: 1 });
+          if (!args.where?.status) {
+            batchStamps.push(args);
+            return Promise.resolve({ count: 1 });
+          }
+          const outcome = settleOnce(args);
+          if (outcome.count > 0) batchUpdates.push(args);
+          return Promise.resolve(outcome);
         }),
     },
   };

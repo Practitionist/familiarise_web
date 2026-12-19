@@ -109,7 +109,8 @@ describe("recordSendingStop", () => {
 
   it("alerts once, on the write that first makes the stop actionable, also when it extends a quiet rate-limit pause", async () => {
     const store = fakeStopStore();
-    const from = at("2026-06-16T18:00:00Z");
+    // Remaining time is measured from the write itself.
+    const from = new Date();
     const pause = (minutes: number) => ({
       ...rate(from),
       until: new Date(from.getTime() + minutes * 60_000),
@@ -117,7 +118,10 @@ describe("recordSendingStop", () => {
 
     const quiet = await recordSendingStop(store, pause(1));
     const longer = await recordSendingStop(store, pause(20));
-    const daily = await recordSendingStop(store, dailyStop());
+    const daily = await recordSendingStop(
+      store,
+      dailyStop(new Date(from.getTime() + 3_600_000)),
+    );
 
     expect([quiet.alert, longer.alert, daily.alert]).toEqual([
       false,
@@ -126,7 +130,8 @@ describe("recordSendingStop", () => {
     ]);
     const fresh = fakeStopStore();
     await recordSendingStop(fresh, pause(1));
-    expect((await recordSendingStop(fresh, dailyStop())).alert).toBe(true);
+    const quota = dailyStop(new Date(from.getTime() + 3_600_000));
+    expect((await recordSendingStop(fresh, quota)).alert).toBe(true);
   });
 });
 
