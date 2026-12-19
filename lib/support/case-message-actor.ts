@@ -1,8 +1,6 @@
 import { z } from "zod";
 
-/** Persisted in `SupportCaseMessage.metadata`; no schema change needed. */
-export const PRESENTER_MESSAGE_METADATA = { actorKind: "PRESENTER" };
-
+/** Messages a presenter wrote while presenters could reply on a case keep this marker; they still show as the presenter's. */
 const PresenterMessageMetadataSchema = z.object({
   actorKind: z.literal("PRESENTER"),
 });

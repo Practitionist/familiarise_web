@@ -9,8 +9,6 @@ jest.mock("../../lib/prisma", () => ({
 }));
 import {
   ORG_FILED_CASE_TITLE,
-  ORG_SENSITIVE_PERSONAL_CATEGORIES,
-  ORG_SENSITIVE_PERSONAL_ISSUE_TYPES,
   canCorrespondOnCase,
   projectCaseForViewer,
   caseCorrespondentIds,

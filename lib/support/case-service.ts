@@ -21,15 +21,9 @@ import { DEFAULT_FROM_ADDRESS } from "@/lib/email/config";
 import {
   canCorrespondOnCase,
   caseCorrespondentIds,
-  casePresenterIds,
-  caseThreadPartyIds,
-  isPresenterOnCase,
   projectCaseForViewer,
 } from "./case-access";
-import {
-  PRESENTER_MESSAGE_METADATA,
-  isPresenterAuthoredMessage,
-} from "./case-message-actor";
+import { isPresenterAuthoredMessage } from "./case-message-actor";
 import {
   REOPEN_WINDOW_MS,
   isGrievanceCategory,
@@ -116,7 +110,6 @@ function projectStaffCase(
         !["PAYMENT", "REFUND", "INVOICE"].includes(subject.subjectType),
     ),
     filedByOrganizationNotice: false as const,
-    viewerIsPresenter: false as const,
   };
 }
 
@@ -245,8 +238,6 @@ export const AppendSupportCaseTurnSchema = z.object({
   caseId: z.string().min(1).max(64),
   authorUserId: z.string().min(1).max(64).nullable().optional(),
   sender: SupportMessageSenderSchema,
-  /** A presenter replies as a provider without staff powers or state changes. */
-  actorKind: z.enum(["PRESENTER"]).optional(),
   body: z.string().trim().min(1).max(10_000),
   isInternal: z.boolean().default(false),
   clientTurnId: z.string().trim().min(1).max(128).nullable().optional(),
@@ -746,7 +737,7 @@ export async function stageSupportCaseIntakeTx(
       },
     });
     if (initialSender !== "SYSTEM") {
-      const threadPartyIds = await caseThreadPartyIds(created, tx);
+      const threadPartyIds = await caseCorrespondentIds(created, tx);
       await stageBell(tx, {
         workflowId: NOVU_WORKFLOWS.SUPPORT_TICKET_UPDATE,
         recipients: threadPartyIds,
@@ -902,9 +893,7 @@ async function replayClientTurnIfExists(
     where: {
       caseId: input.caseId,
       seq: { gte: existingTurn.seq },
-      ...(input.sender !== "AGENT" || input.actorKind === "PRESENTER"
-        ? { isInternal: false }
-        : {}),
+      ...(input.sender !== "AGENT" ? { isInternal: false } : {}),
     },
     orderBy: { seq: "asc" },
     take: 200,
@@ -919,11 +908,10 @@ async function replayClientTurnIfExists(
 /** A customer writing on a resolved guided case hands it to a person, so staff see what the customer is told is pending. */
 function followUpHandoff(
   existingCase: Pick<SupportCase, "status" | "activeChannel">,
-  input: Pick<AppendSupportCaseTurnInput, "sender" | "actorKind">,
+  input: Pick<AppendSupportCaseTurnInput, "sender">,
 ): boolean {
   return (
     input.sender === "USER" &&
-    input.actorKind !== "PRESENTER" &&
     existingCase.status === "RESOLVED" &&
     existingCase.activeChannel !== "HUMAN"
   );
@@ -1052,27 +1040,6 @@ async function applyTurnStateUpdate(
   handoff: boolean,
   now: Date,
 ): Promise<boolean> {
-  if (input.actorKind === "PRESENTER") {
-    // On a resolved case the presenter's message is a follow-up staff owe an answer to.
-    const followUp = existingCase.status === "RESOLVED";
-    const moved = await tx.supportCase.updateMany({
-      where: {
-        id: input.caseId,
-        ...(followUp
-          ? {
-              status: "RESOLVED",
-              awaitingUserSinceAt: existingCase.awaitingUserSinceAt,
-            }
-          : {}),
-      },
-      data: {
-        messageSeq: { increment: 1 },
-        lastMessageAt: now,
-        ...(followUp ? userRepliedPatch(existingCase, now) : {}),
-      },
-    });
-    return moved.count > 0;
-  }
   if (input.sender === "USER") {
     return advanceUserTurnState(
       tx,
@@ -1107,22 +1074,12 @@ async function caseTurnFanoutTx(
   existingCase: SupportCase,
   input: AppendSupportCaseTurnInput,
 ): Promise<CaseTurnFanout> {
-  const presenters = await casePresenterIds(existingCase, tx);
   const assignee = existingCase.assignedToId ? [existingCase.assignedToId] : [];
-  if (input.actorKind === "PRESENTER") {
-    const correspondents = await caseCorrespondentIds(existingCase, tx);
-    return {
-      bell: [...new Set([...correspondents, ...presenters, ...assignee])],
-      // The assignee watches the queue but is not a customer correspondent.
-      email: correspondents,
-      emailSubject: `New presenter reply — ${existingCase.referenceNumber}`,
-    };
-  }
   if (input.sender === "AGENT") {
     const correspondents = await caseCorrespondentIds(existingCase, tx);
     return {
-      bell: [...new Set([...correspondents, ...presenters, ...assignee])],
-      email: [...new Set([...correspondents, ...presenters])],
+      bell: [...new Set([...correspondents, ...assignee])],
+      email: correspondents,
       emailSubject: `Support response — ${existingCase.referenceNumber}`,
     };
   }
@@ -1135,8 +1092,8 @@ async function caseTurnFanoutTx(
         })
       ).map((operator) => operator.id);
   return {
-    bell: [...new Set([...staffIds, ...presenters])],
-    email: presenters,
+    bell: staffIds,
+    email: [],
     emailSubject: `Support response — ${existingCase.referenceNumber}`,
   };
 }
@@ -1194,11 +1151,7 @@ async function stageCaseTurnNotificationsTx(
 ): Promise<void> {
   if (input.isInternal || (input.sender !== "USER" && input.sender !== "AGENT"))
     return;
-  if (
-    input.sender === "AGENT" &&
-    input.actorKind !== "PRESENTER" &&
-    existingCase.externalRequesterEmail
-  ) {
+  if (input.sender === "AGENT" && existingCase.externalRequesterEmail) {
     await stageExternalRequesterEmail(
       {
         caseId: existingCase.id,
@@ -1329,27 +1282,6 @@ async function reopenRefusalTx(
   return null;
 }
 
-async function presenterTurnRefusalTx(
-  tx: Tx,
-  existingCase: SupportCase,
-  input: AppendSupportCaseTurnInput,
-) {
-  if (input.actorKind !== "PRESENTER") return null;
-  if (
-    input.sender !== "AGENT" ||
-    input.isInternal ||
-    !input.authorUserId ||
-    !(await isPresenterOnCase(existingCase, input.authorUserId, tx))
-  )
-    return {
-      ok: false as const,
-      status: 403 as const,
-      code: "FORBIDDEN" as const,
-      error: "Only an accepted presenter on this booking may reply.",
-    };
-  return null;
-}
-
 /** `handsOff`: the customer's own message, which hands a resolved guided case to a person; intake reuse decides its own hand-off. */
 async function executeAppendTurnTx(
   tx: Tx,
@@ -1380,13 +1312,6 @@ async function executeAppendTurnTx(
       error: "Cannot send a public message on a closed case.",
     };
   }
-
-  const presenterRefused = await presenterTurnRefusalTx(
-    tx,
-    existingCase,
-    input,
-  );
-  if (presenterRefused) return presenterRefused;
 
   const reopening =
     input.sender === "USER" &&
@@ -1422,10 +1347,6 @@ async function executeAppendTurnTx(
       isInternal: input.isInternal,
       clientTurnId: input.clientTurnId ?? null,
       authorUserId: input.authorUserId ?? null,
-      metadata:
-        input.actorKind === "PRESENTER"
-          ? PRESENTER_MESSAGE_METADATA
-          : undefined,
       createdAt: now,
     },
   });
@@ -2069,7 +1990,7 @@ async function stageResolutionNoticesTx(
     );
     return;
   }
-  const recipients = await caseThreadPartyIds(existing, tx);
+  const recipients = await caseCorrespondentIds(existing, tx);
   const dashboardUrl = supportRequestHref(
     caseKeyOf({ kind: "case", id: existing.id }),
     existing.organizationId,
@@ -2282,14 +2203,11 @@ export async function readSupportCaseForViewer(
       userId: viewer.userId,
       role: viewer.role ?? "USER",
     }));
-  const isPresenter =
-    !canCorrespond && (await isPresenterOnCase(supportCase, viewer.userId));
-  const canRead = canCorrespond || isPresenter;
-  if (!canRead && !isRequester) return null;
+  if (!canCorrespond && !isRequester) return null;
 
   // The member a case was filed about gets the summary whatever its scope;
   // only then does an org-owned case refuse everyone without read rights.
-  const view = projectCaseForViewer(supportCase, viewer.userId, canRead);
+  const view = projectCaseForViewer(supportCase, viewer.userId, canCorrespond);
   if (view.summaryOnly)
     return {
       ...view.summary,
@@ -2297,9 +2215,8 @@ export async function readSupportCaseForViewer(
       messages: [],
       events: [],
       subjects: [],
-      viewerIsPresenter: false as const,
     };
-  if (supportCase.ownershipScope !== "PERSONAL" && !canRead) return null;
+  if (supportCase.ownershipScope !== "PERSONAL" && !canCorrespond) return null;
 
   if (viewer.isStaff) {
     return projectStaffCase(supportCase, viewer);
@@ -2343,7 +2260,7 @@ export async function readSupportCaseForViewer(
       viewer.userId === supportCase.submitterUserId
         ? supportCase.callbackPhone
         : null,
-    callbackWindow: isPresenter ? null : supportCase.callbackWindow,
+    callbackWindow: supportCase.callbackWindow,
     ackDueAt: supportCase.ackDueAt,
     acknowledgedAt: supportCase.acknowledgedAt,
     resolutionDueAt: supportCase.resolutionDueAt,
@@ -2351,23 +2268,17 @@ export async function readSupportCaseForViewer(
     closedAt: supportCase.closedAt,
     firstAgentReplyAt: supportCase.firstAgentReplyAt,
     lastMessageAt: supportCase.lastMessageAt,
-    csatRating: isPresenter ? null : supportCase.csatRating,
-    csatAt: isPresenter ? null : supportCase.csatAt,
+    csatRating: supportCase.csatRating,
+    csatAt: supportCase.csatAt,
     receivedAt: supportCase.receivedAt,
     createdAt: supportCase.createdAt,
     updatedAt: supportCase.updatedAt,
-    subjects: supportCase.subjects
-      .filter(
-        (subject) =>
-          !isPresenter ||
-          !["PAYMENT", "REFUND", "INVOICE"].includes(subject.subjectType),
-      )
-      .map((subject) => ({
-        id: subject.id,
-        subjectType: subject.subjectType,
-        subjectId: subject.subjectId,
-        isPrimary: subject.isPrimary,
-      })),
+    subjects: supportCase.subjects.map((subject) => ({
+      id: subject.id,
+      subjectType: subject.subjectType,
+      subjectId: subject.subjectId,
+      isPrimary: subject.isPrimary,
+    })),
     messages: publicMessages,
     events: supportCase.events
       .filter((e) =>
@@ -2384,7 +2295,6 @@ export async function readSupportCaseForViewer(
         note: null,
       })),
     filedByOrganizationNotice: false as const,
-    viewerIsPresenter: isPresenter,
   };
 }
 
