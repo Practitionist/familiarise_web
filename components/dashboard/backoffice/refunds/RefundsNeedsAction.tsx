@@ -19,9 +19,13 @@ import {
 } from "@/components/ui/responsive-table";
 import { useToast } from "@/hooks/use-toast";
 import { recordDeductionBody } from "@/lib/backoffice/dispute-deduction";
+import { paiseToRupees, rupeesToPaise } from "@/lib/backoffice/rupees";
 import { OperatorTime } from "@/lib/time/operator-time";
+import { needsTypedConfirm } from "@/lib/ui/typed-confirm";
+import { formatCurrencyAmount } from "@/utils/formatting";
 
 import {
+  answersUnrecordedShare,
   fetchRefundNeeds,
   REFUND_NEEDS_QUERY_KEY,
   refundActionLabel,
@@ -88,6 +92,8 @@ interface NeedActions {
   onRecordDeduction: (disputeRowId: string) => void;
   onReleaseHold: (holdRef: string) => void;
   onNoCreditOwed: (paymentId: string) => void;
+  onRefundShare: (item: RefundNeed) => void;
+  onNothingOwed: (item: RefundNeed) => void;
 }
 
 /** Every action an item takes, as outline buttons: its case, a refund, a figure, a hold, or its payment. */
@@ -133,6 +139,24 @@ function NeedRowActions({
           Release hold
         </Button>
       )}
+      {answersUnrecordedShare(item) && (
+        <>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => actions.onRefundShare(item)}
+          >
+            Refund the share
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => actions.onNothingOwed(item)}
+          >
+            Nothing owed
+          </Button>
+        </>
+      )}
       {item.creditPlan && paymentId && (
         <Button
           size="sm"
@@ -171,6 +195,11 @@ export function RefundsNeedsAction({
   const [recording, setRecording] = useState<string | null>(null);
   const [takenRupees, setTakenRupees] = useState("");
   const [takenEvidence, setTakenEvidence] = useState("");
+  // The row left to a person an operator is refunding, and the rupees typed.
+  const [sharing, setSharing] = useState<RefundNeed | null>(null);
+  const [shareRupees, setShareRupees] = useState("");
+  // The row left to a person an operator is answering "nothing owed".
+  const [nothingOwed, setNothingOwed] = useState<RefundNeed | null>(null);
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const needs = useQuery({
@@ -191,7 +220,17 @@ export function RefundsNeedsAction({
     },
     onReleaseHold: setReleasing,
     onNoCreditOwed: setClosing,
+    onRefundShare: (item) => {
+      setShareRupees(
+        typeof item.sharePaise === "number" && item.sharePaise > 0
+          ? paiseToRupees(item.sharePaise)
+          : "",
+      );
+      setSharing(item);
+    },
+    onNothingOwed: setNothingOwed,
   };
+  const sharePaise = rupeesToPaise(shareRupees);
 
   return (
     <>
@@ -269,6 +308,69 @@ export function RefundsNeedsAction({
             </div>
           </div>
         </ConfirmDialog>
+      )}
+      {sharing !== null && (
+        <ConfirmDialog
+          open
+          onOpenChange={(o) => !o && setSharing(null)}
+          title="Refund the share left to you"
+          description={`Sends one refund to the payer under this row's own key, so a second click sends nothing more and later refunds count it once. The row's share is ${
+            typeof sharing.sharePaise === "number"
+              ? formatCurrencyAmount(sharing.sharePaise, "INR")
+              : "not recorded"
+          }; the door refuses more than that or more than is left on the payment.`}
+          confirmLabel="Refund"
+          requireReason={{}}
+          requireTyped={
+            sharePaise !== null && needsTypedConfirm(sharePaise)
+              ? "REFUND"
+              : undefined
+          }
+          onConfirm={async ({ reason }) => {
+            if (sharePaise === null || sharePaise <= 0) {
+              throw new Error("Enter the amount in rupees, like 3000 or 3000.50.");
+            }
+            await callOpsDoor("/api/admin/refunds/unrecorded-share", {
+              rowId: sharing.id,
+              paymentId: sharing.paymentId,
+              amountPaise: sharePaise,
+              reason,
+            });
+            toast({ title: "Refund sent" });
+            refresh();
+            setSharing(null);
+          }}
+        >
+          <div className="space-y-1">
+            <Label htmlFor="share-rupees">Amount still owed (₹)</Label>
+            <Input
+              id="share-rupees"
+              inputMode="decimal"
+              value={shareRupees}
+              onChange={(e) => setShareRupees(e.target.value)}
+            />
+          </div>
+        </ConfirmDialog>
+      )}
+      {nothingOwed !== null && (
+        <ConfirmDialog
+          open
+          onOpenChange={(o) => !o && setNothingOwed(null)}
+          title="Nothing more is owed"
+          description="No money moves. The row closes with your reason, which stays on the payment's trace. Use this only when the refunds already on the payment cover what this row asks."
+          confirmLabel="Close, nothing owed"
+          requireReason={{}}
+          onConfirm={async ({ reason }) => {
+            await callOpsDoor("/api/admin/refunds/unrecorded-share/close", {
+              rowId: nothingOwed.id,
+              paymentId: nothingOwed.paymentId,
+              reason,
+            });
+            toast({ title: "Closed, nothing owed" });
+            refresh();
+            setNothingOwed(null);
+          }}
+        />
       )}
       {closing !== null && (
         <ConfirmDialog

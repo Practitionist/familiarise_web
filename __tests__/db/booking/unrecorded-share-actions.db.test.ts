@@ -1,0 +1,154 @@
+/**
+ * The two answers to a released seat's refund left to a person. An ₹8,000 class
+ * seat of eight ₹1,000 sessions, two delivered: ₹2,000 goes by hand with no
+ * record, then a ban parks the seat with ₹6,000 undelivered. "Refund the share"
+ * sends the ₹4,000 still owed under the row's own key, once however often it is
+ * clicked; "Nothing owed" sends nothing. Either closes the row.
+ */
+import "./harness-guard-mocks";
+import { NextRequest } from "next/server";
+import prisma from "../../../lib/prisma";
+import { namesKnownObligation } from "../../../lib/payments/operations/refund-purpose";
+import { POST as refundShare } from "../../../app/api/admin/refunds/unrecorded-share/route";
+import { POST as closeShare } from "../../../app/api/admin/refunds/unrecorded-share/close/route";
+import { banLearner } from "./harness-ban";
+import {
+  classSeat,
+  issue,
+  queueRows,
+  realWriterEachTest,
+  refundedPaise,
+  refundsOf,
+  sweepNow,
+  UNDELIVERED,
+  UNIT,
+} from "./harness-guard-races";
+
+realWriterEachTest();
+
+const call = async (
+  door: typeof refundShare,
+  url: string,
+  body: Record<string, unknown>,
+) => {
+  const res = await door(
+    new NextRequest(`https://x.test${url}`, {
+      method: "POST",
+      body: JSON.stringify({ reason: "sized from the payment's refunds", ...body }),
+    }),
+    { params: Promise.resolve({}) },
+  );
+  return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+};
+
+const shareRefund = (body: Record<string, unknown>) =>
+  call(refundShare, "/api/admin/refunds/unrecorded-share", body);
+const nothingOwed = (body: Record<string, unknown>) =>
+  call(closeShare, "/api/admin/refunds/unrecorded-share/close", body);
+
+/** The seat with ₹2,000 refunded by hand and no record, then parked by a ban; answers its row. */
+async function parkedSeat() {
+  const seat = await classSeat();
+  expect(
+    (await issue({ paymentId: seat.paymentId, amountPaise: 2 * UNIT })).status,
+  ).toBe(200);
+  expect((await banLearner(seat.userId)).failures).toEqual([]);
+  await sweepNow(seat.paymentId);
+  const row = (await queueRows(seat.paymentId)).find(
+    (r) => r.kind === "seat-share-unrecorded",
+  );
+  if (!row) throw new Error("the ban did not park the seat");
+  return { ...seat, row };
+}
+
+describe("a released seat's refund left to a person", () => {
+  it("refunds the share under the row's key once, however often it is clicked, and the row closes", async () => {
+    const { paymentId, row } = await parkedSeat();
+    expect(row.sharePaise).toBe(UNDELIVERED);
+
+    const over = await shareRefund({
+      rowId: row.id,
+      paymentId,
+      amountPaise: UNDELIVERED + UNIT,
+    });
+    const first = await shareRefund({
+      rowId: row.id,
+      paymentId,
+      amountPaise: UNDELIVERED - 2 * UNIT,
+    });
+    const second = await shareRefund({
+      rowId: row.id,
+      paymentId,
+      amountPaise: UNDELIVERED - 2 * UNIT,
+    });
+    const key = `seat-share:${row.id}:pay:${paymentId}`;
+    const underKey = (await refundsOf(paymentId)).filter(
+      (r) => r.dedupeKey === key,
+    );
+
+    expect({
+      over: [over.status, over.body.code],
+      first: first.status,
+      second: second.status,
+      underKey: underKey.map((r) => r.amountPaise),
+      purposeRecorded: namesKnownObligation(key),
+      refundedInAllPaise: await refundedPaise(paymentId),
+      listed: (await queueRows(paymentId)).some(
+        (r) => r.kind === "seat-share-unrecorded",
+      ),
+    }).toEqual({
+      over: [422, "AMOUNT_OVER_SHARE"],
+      first: 200,
+      second: 200,
+      underKey: [UNDELIVERED - 2 * UNIT],
+      purposeRecorded: true,
+      refundedInAllPaise: UNDELIVERED,
+      listed: false,
+    });
+  });
+
+  it("answers nothing owed with no money, keeps the decision, and then refuses a refund from the row", async () => {
+    const { paymentId, row } = await parkedSeat();
+
+    const first = await nothingOwed({ rowId: row.id, paymentId });
+    const second = await nothingOwed({ rowId: row.id, paymentId });
+    const refund = await shareRefund({
+      rowId: row.id,
+      paymentId,
+      amountPaise: UNIT,
+    });
+    const closes = await prisma.systemEvent.findMany({
+      where: { correlationId: `unrecorded-share-closed:${row.id}` },
+      select: { context: true },
+    });
+    const logged = await prisma.opsActionLog.findMany({
+      where: { action: "refund.unrecorded-share.close", targetId: paymentId },
+      select: { targetKind: true, reason: true },
+    });
+
+    expect({
+      first: first.status,
+      second: [second.status, (second.body.result as { alreadyClosed: boolean }).alreadyClosed],
+      refund: [refund.status, refund.body.code],
+      closes: closes.map((c) => (c.context as { outcome: string }).outcome),
+      logged,
+      refundedInAllPaise: await refundedPaise(paymentId),
+      rowKept: await prisma.systemEvent.count({ where: { id: row.id } }),
+      listed: (await queueRows(paymentId)).some(
+        (r) => r.kind === "seat-share-unrecorded",
+      ),
+    }).toEqual({
+      first: 200,
+      second: [200, true],
+      refund: [409, "ROW_CLOSED"],
+      closes: ["NOTHING_OWED"],
+      logged: [
+        { targetKind: "Payment", reason: "sized from the payment's refunds" },
+        { targetKind: "Payment", reason: "sized from the payment's refunds" },
+      ],
+      refundedInAllPaise: 2 * UNIT,
+      rowKept: 1,
+      listed: false,
+    });
+  });
+});

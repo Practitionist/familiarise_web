@@ -42,6 +42,10 @@ import {
   DISPUTE_INACTIVE_FOR_GATING,
 } from "@/lib/payments/dispute-status";
 import { PLAN_TITLE_SELECT, planTitle } from "@/lib/support/case-read";
+import {
+  openUnrecordedShareEvents,
+  unrecordedShareRowOf,
+} from "./unrecorded-share";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { PARTIAL_CREDIT_CLOSED_PREFIX } from "@/lib/payments/operations/credit-plan-return";
 import { isPartialCreditReturn } from "@/lib/payments/utils/refund-balance";
@@ -830,7 +834,7 @@ function topUpItem(s: TopUpStatus, now: Date, insideParkedSeat: boolean) {
   };
 }
 
-/** Of these payments, those whose released seat's refund is left to a person, in one read. */
+/** Of these payments, those whose released seat's refund is or was left to a person, in one read: a share a person refunded or answered "nothing owed" already holds the seat's undelivered sessions. */
 async function parkedSeatPayments(
   paymentIds: readonly string[],
 ): Promise<Set<string>> {
@@ -1034,13 +1038,13 @@ export async function readRefundNeedsHuman() {
     orderBy: { createdAt: "desc" },
     select: EVENT_SELECT,
   });
-  // A released seat's or a class end's refund left to a person, because a refund on its payment records no purpose; listed at any age, since nothing else records that money.
-  const unrecordedShares: EventRow[] = [];
+  // A released seat's or a class end's refund left to a person, because a refund on its payment records no purpose; listed at any age until a person answers it, since nothing else records that money.
+  const unrecordedEvents: EventRow[] = [];
   for (const prefix of [
     SEAT_SHARE_UNRECORDED_PREFIX,
     CLASS_END_UNRECORDED_PREFIX,
   ]) {
-    unrecordedShares.push(
+    unrecordedEvents.push(
       ...(await prisma.systemEvent.findMany({
         where: { correlationId: { startsWith: prefix } },
         orderBy: { createdAt: "desc" },
@@ -1048,6 +1052,7 @@ export async function readRefundNeedsHuman() {
       })),
     );
   }
+  const unrecordedShares = await openUnrecordedShareEvents(unrecordedEvents);
   // A parked seat's refunds and balance as they stand now, not as the door saw them.
   const live = await liveSeatShareMessages(prisma, unrecordedShares);
   const stuck = await readStuckOwedRefunds();
@@ -1063,6 +1068,7 @@ export async function readRefundNeedsHuman() {
     ...unrecordedShares.map((e) => ({
       ...toItem(e, "seat-share-unrecorded"),
       message: (e.correlationId && live.get(e.correlationId)) ?? e.message,
+      sharePaise: unrecordedShareRowOf(e)?.sharePaise ?? null,
     })),
     ...figureMismatches.map((e) => ({
       ...toItem(e, "dispute-figure-mismatch"),
