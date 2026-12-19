@@ -36,6 +36,7 @@ import {
   supportDeadline,
 } from "./deadline-policy";
 import { stageExternalRequesterEmail } from "./external-requester";
+import { stageSupportTicketUpdateEmail } from "@/lib/email/senders/people";
 import { allocateTicketReference } from "./reference";
 import {
   activeHolds,
@@ -1989,13 +1990,10 @@ export async function executePatchLifecycleTx(
     };
   }
 
-  await writePatchMessagesTx(
-    tx,
-    input,
-    noteTrimmed,
-    resolutionNoteOf(input, existing),
-    now,
-  );
+  const resolutionNote = resolutionNoteOf(input, existing);
+  await writePatchMessagesTx(tx, input, noteTrimmed, resolutionNote, now);
+  if (resolutionNote)
+    await stageResolutionNoticesTx(tx, existing, resolutionNote, now);
 
   await recordLifecycleAuditEvents(tx, input, existing, noteTrimmed, now);
   if (
@@ -2037,7 +2035,74 @@ export async function executePatchLifecycleTx(
     ok: true as const,
     previousStatus: existing.status,
     supportCase: refreshed,
+    // The resolve's own notices are staged; the after-commit status notice is not sent too.
+    resolutionNoticed: resolutionNote !== null,
   };
+}
+
+const RESOLVED_WITH_REPLY = "Resolved, with a reply from our team";
+
+/**
+ * One notice per complainant for a resolve that carries a note, staged on `tx`:
+ * an outside complainant's email carries the note (once their address is
+ * confirmed); an account gets a bell and the short status email, never the note.
+ */
+async function stageResolutionNoticesTx(
+  tx: Tx,
+  existing: SupportCase,
+  note: string,
+  now: Date,
+): Promise<void> {
+  const entityRef = `case-status:${existing.id}:RESOLVED:${now.getTime()}`;
+  if (existing.externalRequesterEmail) {
+    await stageExternalRequesterEmail(
+      {
+        caseId: existing.id,
+        reference: existing.referenceNumber,
+        to: existing.externalRequesterEmail,
+        subject: `Support update — ${existing.referenceNumber}`,
+        text: `${note}\n\nReference: ${existing.referenceNumber}. Status: resolved.`,
+        emailType: "SUPPORT_TICKET_UPDATE",
+        entityRef,
+      },
+      tx,
+    );
+    return;
+  }
+  const recipients = await caseThreadPartyIds(existing, tx);
+  const dashboardUrl = supportRequestHref(
+    caseKeyOf({ kind: "case", id: existing.id }),
+    existing.organizationId,
+  );
+  await stageBell(tx, {
+    workflowId: NOVU_WORKFLOWS.SUPPORT_TICKET_UPDATE,
+    recipients,
+    dedupeKey: entityRef,
+    entityRef,
+    payload: {
+      ticketId: existing.id,
+      reference: existing.referenceNumber,
+      ticketTitle: existing.title,
+      status: RESOLVED_WITH_REPLY,
+      statusCode: "RESOLVED",
+      dashboardUrl,
+      ...notificationScope(existing.organizationId),
+    },
+  });
+  // Keep outbox writes sequential on the transaction's single connection.
+  for (const recipientId of recipients)
+    await stageSupportTicketUpdateEmail(tx, {
+      ticketId: existing.id,
+      ownerUserId: recipientId,
+      reference: existing.referenceNumber,
+      title:
+        existing.ownershipScope === "PERSONAL"
+          ? existing.title
+          : "Organization support case",
+      statusCode: "RESOLVED",
+      statusLabel: RESOLVED_WITH_REPLY,
+      ticketUrl: dashboardUrl,
+    });
 }
 
 /** The patch's internal note, then the customer's resolution note, on the seqs its write reserved. */

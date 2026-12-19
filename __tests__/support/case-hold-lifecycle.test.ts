@@ -34,6 +34,7 @@ jest.mock("../../lib/stream/support-boundary", () => ({
 jest.mock("../../lib/support/case-access", () => ({
   canCorrespondOnCase: jest.fn(async () => true),
   caseCorrespondentIds: jest.fn(async () => []),
+  caseThreadPartyIds: jest.fn(async () => []),
 }));
 
 import type { Tx } from "../../lib/prisma";

@@ -9,6 +9,9 @@ jest.mock("../../lib/novu/stage-bell", () => ({
 jest.mock("../../lib/email/deliver", () => ({
   stage: jest.fn(async () => null),
 }));
+jest.mock("../../lib/email/senders/people", () => ({
+  stageSupportTicketUpdateEmail: jest.fn(async () => []),
+}));
 jest.mock("../../lib/novu/resolve-href", () => ({
   supportRequestHref: (key: string) => `/dashboard/support/${key}`,
 }));
@@ -68,6 +71,7 @@ import {
   REPEATED_INTAKE_NOTE,
 } from "../../lib/support/case-service";
 import { resolveCaseBody } from "../../lib/support/resolve-body";
+import { stageSupportTicketUpdateEmail } from "../../lib/email/senders/people";
 
 const db = jest.mocked(prisma, { shallow: false });
 const now = new Date("2026-10-20T00:00:00Z");
@@ -617,6 +621,18 @@ describe("staff lifecycle patch", () => {
         authorUserId: "staff",
       }),
     });
+    // The customer is told on the same transaction, without the note's text.
+    expect(stageSupportTicketUpdateEmail).toHaveBeenCalledWith(
+      db,
+      expect.objectContaining({
+        ownerUserId: "customer",
+        statusCode: "RESOLVED",
+      }),
+    );
+    expect(
+      JSON.stringify(jest.mocked(stageSupportTicketUpdateEmail).mock.calls),
+    ).not.toContain("Refunded in full.");
+    expect(result).toMatchObject({ resolutionNoticed: true });
   });
 
   it("refuses to link an incident to a resolved problem", async () => {
