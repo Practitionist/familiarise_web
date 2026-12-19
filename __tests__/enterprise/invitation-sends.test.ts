@@ -29,6 +29,7 @@ jest.mock("@/lib/novu", () => ({
   attemptTrigger: (...a: unknown[]) => mockAttemptTrigger(...a),
 }));
 
+import type { StagedTrigger } from "@/lib/novu";
 import {
   ANSWER_BY_MS,
   SEND_WINDOW_MS,
@@ -206,7 +207,17 @@ describe("issueAndSendWithinWindow", () => {
         return { sent: false, stoppedBy: null };
       },
     );
-    const bell = { transactionId: "t1" };
+    const bell: StagedTrigger = {
+      id: "b1",
+      workflowId: "org-invite-sent",
+      kind: "SINGLE",
+      recipients: ["u1"],
+      payload: {},
+      transactionId: "t1",
+      attempts: 0,
+      status: "PENDING",
+      notBeforeAt: null,
+    };
     const issue = timedIssue((key) => ({ ...issued(key), bells: [bell] }));
 
     await issueAndSendWithinWindow({
