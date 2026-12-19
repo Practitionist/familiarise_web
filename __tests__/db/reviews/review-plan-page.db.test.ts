@@ -158,6 +158,14 @@ describe("the expert's per-plan score line", () => {
       const [below] = await planRuns(tx, hostId, "webinar", 1);
       const [archived] = await planRuns(tx, hostId, "webinar", 1);
       await acceptedCoHost(tx, presenterId, below.planId);
+      await tx.classPlan.update({
+        where: { id: published.planId },
+        data: { title: "Data storytelling" },
+      });
+      await tx.webinarPlan.update({
+        where: { id: below.planId },
+        data: { title: "Negotiation basics" },
+      });
       await tx.webinarPlan.update({
         where: { id: archived.planId },
         data: { archivedAt: NOW },
@@ -183,14 +191,14 @@ describe("the expert's per-plan score line", () => {
         {
           kind: "class",
           id: out.ids.published,
-          title: expect.any(String),
+          title: "Data storytelling",
           publishedRating: 4,
           ratedReviewerCount: 5,
         },
         {
           kind: "webinar",
           id: out.ids.below,
-          title: expect.any(String),
+          title: "Negotiation basics",
           publishedRating: null,
           ratedReviewerCount: 4,
         },
