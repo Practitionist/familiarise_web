@@ -80,7 +80,7 @@ One caller passes SYSTEM: a second conduct removal that finds its learner's deci
 1. replays first: if a message with the same `(caseId, clientTurnId)` exists, it returns that message and the ones after it (up to 200) with `replayed: true`;
 2. refuses a public message on a CLOSED case (400 `CASE_CLOSED`); internal notes are still allowed;
 3. runs the reopen checks if the customer asked to reopen;
-4. updates the case with a compare-and-set that increments `messageSeq`, sets `lastMessageAt`, and banks customer-wait time;
+4. updates the case with a compare-and-set that increments `messageSeq`, sets `lastMessageAt`, and banks customer-wait time. Every public turn through it (customer, staff, presenter, a system or bot line) matches the status it read and `deletedAt: null` (`observedCaseWhere()`); an internal note matches `deletedAt: null` only. A turn that loses, such as a reply read while OPEN when a close commits first, answers 409 `CONFLICT` and writes no message. A deleted case answers 404;
 5. reads the new `messageSeq` and inserts the message at that sequence number;
 6. stages a bell (`case-message:<messageId>`) and, for a staff or presenter reply, response emails, in the same transaction; a presenter's emails go to the case correspondents only, never the staff assignee.
 
@@ -178,6 +178,7 @@ Case actions, appeals, external-requester intake and attachments run Serializabl
 
 - **Resolving with nothing said.** A staff move to RESOLVED needed no message, so a customer could be told only "resolved". It now needs a closing message, posted to the customer in the same write, or a decision in force.
 - **Follow-ups that dropped out of the queue.** A reply on a resolved case left every working view, which listed open cases only, and the auto-close closed it 28 days after the resolution; an approved refund still in flight left the refund chip once approved. Both now stay in view until staff answer or the refund settles.
+- **A presenter's reply on a case closed under it.** The presenter's update on an unresolved case matched only the case id, so a reply read while OPEN still committed after a concurrent close. It now matches the status it read, as every public turn does.
 - **Restamping on a repeated status.** A PATCH that repeated RESOLVED set `resolvedAt` to now, which hid a pending follow-up and restarted the auto-close and retention clocks. Stamps now move only on a transition.
 
 - **Separate tickets and appointment threads.** `SupportTicket`, `SupportResponse`, `AppointmentSupportThread` and `SupportMessage` were replaced by one `SupportCase` with its messages. Names survive in identifiers only: `createSupportTicket()`, the `support-ticket-update` Novu workflow, `SupportThreadCategory`, `supportKeys.threads`. They all act on `SupportCase`. `app/api/support/tickets/route.ts` remains as a staff-only outbound intake that creates a case; nothing in the UI calls it.
