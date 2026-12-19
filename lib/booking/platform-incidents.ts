@@ -135,7 +135,7 @@ const overlapsIncident = (incident: IncidentRow) =>
     deletedAt: null,
   }) satisfies Prisma.AppointmentOccurrenceWhereInput;
 
-const RETRO_SELECT = {
+export const RETRO_SELECT = {
   id: true,
   appointmentId: true,
   ordinal: true,

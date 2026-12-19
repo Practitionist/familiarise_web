@@ -246,16 +246,16 @@ it("stays silent while a session is still live or the plan is spent", async () =
   expect(stageRenewedEmail).not.toHaveBeenCalled();
 });
 
-// The notice can fire mid-week (a session of that week not yet placed), so
-// neither the bell nor the email claims a week is done.
-it("words the cycle-done notice without a week claim", () => {
+// A parking verdict closes the cycle while its session is still unverified, and a notice can fire
+// mid-week, so neither the bell nor the email claims the sessions are done or a week is over.
+it("words the cycle notice as the next batch being ready to book, with no completion or week claim", () => {
   const bell = B2C_TEMPLATES.find(
     (t) => t.workflowId === NOVU_WORKFLOWS.SUBSCRIPTION_RENEWED,
   );
   expect(bell?.inApp.body).toContain(
-    "Your latest {{payload.planTitle}} sessions are done",
+    "{{payload.consultantName}} can now schedule your next",
   );
-  expect(bell?.inApp.body).not.toMatch(/Week/);
+  expect(bell?.inApp.body).not.toMatch(/done|complete|Week/i);
 
   const html = renderToStaticMarkup(
     React.createElement(TrialAndSubscriptionEmail, {
@@ -268,7 +268,7 @@ it("words the cycle-done notice without a week claim", () => {
     }),
   );
   expect(html).toContain(
-    "Your latest sessions of <strong>Intensive</strong> are complete",
+    "<strong>Intensive</strong> is ready for its next sessions: Asha can now schedule your next 2 sessions (6 remaining)",
   );
-  expect(html).not.toMatch(/Week \d/);
+  expect(html).not.toMatch(/done|complete|Week \d/i);
 });

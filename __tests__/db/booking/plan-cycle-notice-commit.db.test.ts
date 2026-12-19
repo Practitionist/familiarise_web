@@ -56,7 +56,12 @@ import {
 import { learnerCancels } from "./harness-class-series";
 import { largestTransactionOf, transactionsOf } from "./harness-statements";
 import { settledRoomWithStay } from "./harness-verdicts";
-import { declareOver } from "./harness-incident";
+import { declareOver, trackIncident } from "./harness-incident";
+import {
+  RETRO_SELECT,
+  voidForIncident,
+} from "../../../lib/booking/platform-incidents";
+import { settlePlatformIncidentForOne } from "../../../scripts/appointments/settle-platform-incidents";
 import { setSessionOutcome } from "../../../lib/backoffice/session-outcomes";
 
 const sweepModule = jest.requireActual<
@@ -361,6 +366,26 @@ it("a parked verdict on the plan's last scheduled session sends the cycle notice
   expect(await renewedBells(plan)()).toBe(1);
 });
 
+it("a session parked before the week's claim existed, ruled delivered, sends exactly one bell and one email", async () => {
+  const plan = await seedClosingPlan({ room: false });
+  const operator = await seedConsultee();
+  // Parked by an earlier sweep that claimed nothing and staged no notice.
+  await prisma.appointmentOccurrence.update({
+    where: { id: plan.occurrenceId },
+    data: {
+      completionStatus: "UNVERIFIED",
+      outcome: "OFFLINE",
+      outcomeAt: new Date(),
+    },
+  });
+
+  await ruledHeld(plan, operator.userId)();
+
+  expect(await verdictAndWeek(plan)()).toBe("COMPLETED dated");
+  expect(await renewedRows(plan)()).toEqual(requiredFor([plan.buyer.userId]));
+  expect(await renewedBells(plan)()).toBe(1);
+});
+
 it("a verdict after the plan's scheduling window ended dates the week and promises no next batch", async () => {
   const plan = await seedClosingPlan();
   await prisma.mentorship.update({
@@ -440,6 +465,99 @@ it.each<[string, { room: boolean }, DoorRun]>([
     expect(order.filter((t) => t.taken !== 1 || !t.beforeRows)).toEqual([]);
   },
 );
+
+/** A plan whose first session the sweep held, a learner's cancel that owes no refund, and an incident over that session. */
+async function heldPlanUnderIncident() {
+  const plan = await seedClosingPlan();
+  await sweep(plan.occurrenceId)();
+  await noRefundPolicy(plan.appointmentId);
+  const operator = await seedConsultee();
+  const { startsAt } = await prisma.appointmentOccurrence.findUniqueOrThrow({
+    where: { id: plan.occurrenceId },
+    select: { startsAt: true },
+  });
+  const incident = await prisma.platformIncident.create({
+    data: {
+      startsAt: new Date(startsAt.getTime() + 60_000),
+      endsAt: new Date(startsAt.getTime() + 2 * 60_000),
+      reason: `db tier ${plan.appointmentId}`,
+      declaredByUserId: operator.userId,
+    },
+  });
+  trackIncident(incident.id);
+  return { plan, incidentId: incident.id };
+}
+
+const remediesOf = async (incidentId: string) =>
+  (
+    await prisma.incidentRemedy.findMany({
+      where: { incidentId },
+      select: { kind: true, doneAt: true, attempts: true },
+    })
+  ).map((r) => ({
+    kind: r.kind,
+    done: r.doneAt !== null,
+    attempts: r.attempts,
+  }));
+
+it("an incident voiding a plan session the learner cancelled after the scan read it owes the session in cash, never a plan extension", async () => {
+  const { plan, incidentId } = await heldPlanUnderIncident();
+  // The scan's read, taken while the plan was live.
+  const scanned = await prisma.appointmentOccurrence.findUniqueOrThrow({
+    where: { id: plan.occurrenceId },
+    select: RETRO_SELECT,
+  });
+  expect((await learnerCancels(plan.buyer, plan.appointmentId)).status).toBe(
+    200,
+  );
+
+  await voidForIncident(scanned, incidentId, new Date());
+
+  expect(await remediesOf(incidentId)).toEqual([
+    { kind: "REFUND_NOW", done: false, attempts: 0 },
+  ]);
+  const { refundOwedKey } = await prisma.payment.findUniqueOrThrow({
+    where: { id: plan.paymentId },
+    select: { refundOwedKey: true },
+  });
+  expect(refundOwedKey).not.toBeNull();
+});
+
+it("the incident worker never marks a plan extension done on a plan that can no longer be extended", async () => {
+  const { plan, incidentId } = await heldPlanUnderIncident();
+  expect((await learnerCancels(plan.buyer, plan.appointmentId)).status).toBe(
+    200,
+  );
+  // An extension left from a read taken while the plan was live.
+  await prisma.appointmentOccurrence.update({
+    where: { id: plan.occurrenceId },
+    data: {
+      completionStatus: "VOIDED",
+      voidedAt: new Date(),
+      outcome: "PLATFORM_OUTAGE",
+    },
+  });
+  await prisma.incidentRemedy.create({
+    data: {
+      incidentId,
+      occurrenceId: plan.occurrenceId,
+      userId: plan.buyer.userId,
+      paymentId: plan.paymentId,
+      kind: "MENTORSHIP_EXTEND",
+      dueAt: new Date(),
+    },
+  });
+  await prisma.platformIncident.update({
+    where: { id: incidentId },
+    data: { enumeratedAt: new Date() },
+  });
+
+  await settlePlatformIncidentForOne(incidentId);
+
+  expect(await remediesOf(incidentId)).toEqual([
+    { kind: "MENTORSHIP_EXTEND", done: false, attempts: 1 },
+  ]);
+});
 
 /** A consultation whose one session ended three hours ago in a room both sides held. */
 async function seedHeldConsultation() {
