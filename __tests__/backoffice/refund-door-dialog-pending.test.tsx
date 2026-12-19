@@ -59,3 +59,80 @@ it("disables the refund button while the request is pending, so a second click s
   expect(mockFetchWithReauth).toHaveBeenCalledTimes(1);
   expect(mockFetchWithReauth.mock.calls[0][0]).toBe("/api/admin/refunds/issue");
 });
+
+it("asks for REFUND on ₹10,000 or more, says a refund cannot be undone, and sends the word", async () => {
+  mockFetchWithReauth.mockReset().mockReturnValue(new Promise(() => undefined));
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RefundDoorDialog
+        door="issue"
+        presetPaymentId="pay_1"
+        presetAmountRupees="15000"
+        onClose={jest.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  expect(screen.getByRole("note").textContent).toMatch(
+    /A refund cannot be undone/,
+  );
+  fireEvent.change(screen.getByLabelText("Reason"), {
+    target: { value: "learner asked for a refund" },
+  });
+  const confirm = screen.getByRole("button", { name: "Refund" });
+  expect(confirm).toBeDisabled();
+  fireEvent.change(screen.getByLabelText(/to confirm/), {
+    target: { value: "REFUND" },
+  });
+  fireEvent.click(confirm);
+  await waitFor(() => expect(mockFetchWithReauth).toHaveBeenCalledTimes(1));
+  const init = mockFetchWithReauth.mock.calls[0][1] as { body: string };
+  expect(JSON.parse(init.body)).toMatchObject({
+    paymentId: "pay_1",
+    amountPaise: 1_500_000,
+    confirm: "REFUND",
+  });
+});
+
+it("forgets the typed REFUND when the payment or amount changes, and sends only a word typed for what is sent", async () => {
+  mockFetchWithReauth.mockReset().mockReturnValue(new Promise(() => undefined));
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RefundDoorDialog door="issue" onClose={jest.fn()} />
+    </QueryClientProvider>,
+  );
+  fireEvent.change(screen.getByLabelText("Payment id"), {
+    target: { value: "pay_A" },
+  });
+  fireEvent.change(screen.getByLabelText("Amount in rupees"), {
+    target: { value: "15000" },
+  });
+  fireEvent.change(screen.getByLabelText("Reason"), {
+    target: { value: "learner asked for a refund" },
+  });
+  fireEvent.change(screen.getByLabelText(/to confirm/), {
+    target: { value: "REFUND" },
+  });
+  const confirm = screen.getByRole("button", { name: "Refund" });
+  expect(confirm).toBeEnabled();
+
+  fireEvent.change(screen.getByLabelText("Payment id"), {
+    target: { value: "pay_B" },
+  });
+  fireEvent.change(screen.getByLabelText("Amount in rupees"), {
+    target: { value: "20000" },
+  });
+  expect(screen.getByLabelText(/to confirm/)).toHaveValue("");
+  expect(confirm).toBeDisabled();
+
+  fireEvent.change(screen.getByLabelText(/to confirm/), {
+    target: { value: "REFUND" },
+  });
+  fireEvent.click(confirm);
+  await waitFor(() => expect(mockFetchWithReauth).toHaveBeenCalledTimes(1));
+  const init = mockFetchWithReauth.mock.calls[0][1] as { body: string };
+  expect(JSON.parse(init.body)).toMatchObject({
+    paymentId: "pay_B",
+    amountPaise: 2_000_000,
+    confirm: "REFUND",
+  });
+});

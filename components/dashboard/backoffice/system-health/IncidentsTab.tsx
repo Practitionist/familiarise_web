@@ -8,6 +8,7 @@ import { z } from "zod";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
 import { ReasonDialog } from "@/components/dashboard/backoffice/money/ReasonDialog";
+import { TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
 import { useOpsDoor } from "@/components/dashboard/backoffice/money/ops-door";
 import { EmptyState, NoResults } from "@/components/dashboard/EmptyState";
 import { ErrorState } from "@/components/dashboard/ErrorState";
@@ -395,11 +396,13 @@ export function IncidentsTab({
         description="If it is already being settled, nothing starts twice."
         confirmLabel="Settle"
         pending={settle.isPending}
-        onConfirm={(reason) =>
+        requireTyped={TYPED_CONFIRM_WORDS.refund}
+        warning="Every session that overlaps the window is voided and each affected booking's remedy is sent, refunds included. This cannot be undone."
+        onConfirm={(reason, typed) =>
           settling &&
           settle.mutate({
             url: `/api/admin/incidents/${settling.id}/settle`,
-            body: { reason },
+            body: { reason, confirm: typed },
           })
         }
       />

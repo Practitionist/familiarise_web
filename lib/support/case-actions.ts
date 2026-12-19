@@ -1595,7 +1595,7 @@ async function reviewRefundTx(
     if (recommendation.decidedById !== actor.userId)
       throw new CaseActionError(
         "CONFLICT",
-        "Another administrator reviewed this recommendation.",
+        "Someone else reviewed this recommendation first. Reload the case to see their decision.",
       );
     if (input.approve && !isLiveRefund(recommendation.refund)) {
       await assertUndecidedForApproval(tx, caseId, true);
@@ -1626,7 +1626,7 @@ async function reviewRefundTx(
   if (!claimed.count)
     throw new CaseActionError(
       "CONFLICT",
-      "Another administrator reviewed this recommendation.",
+      "Someone else reviewed this recommendation first. Reload the case to see their decision.",
     );
   if (input.approve) await removeApprovedSessions(tx, recommendation);
   await caseEvent(

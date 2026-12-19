@@ -172,9 +172,12 @@ it.each([
       amountPaise: 6_000_000,
       platformApprovalRequiredAt: new Date(),
     };
-    await expect(
-      approveOrgPayout("op-1", platformUserId),
-    ).rejects.toBeInstanceOf(PayoutMakerCheckerError);
+    const refusal = approveOrgPayout("op-1", platformUserId);
+    await expect(refusal).rejects.toBeInstanceOf(PayoutMakerCheckerError);
+    // The back office shows this message as it stands.
+    await expect(refusal).rejects.toThrow(
+      "You approved this payout for the organisation, or created it as one of its members, so you cannot also approve it for Familiarise.",
+    );
     expect(payouts.updateMany).not.toHaveBeenCalled();
   },
 );

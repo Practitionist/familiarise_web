@@ -1,6 +1,7 @@
 /**
  * The create-batch confirmation says the batch is held, not sent, while live
- * payouts are off; the typed slug confirmation stays in both modes.
+ * payouts are off; the typed slug confirmation stays in both modes. The approve
+ * confirmation states the organisation's own rule and Familiarise's co-approval.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
@@ -28,14 +29,30 @@ jest.mock("@/components/dashboard/ConfirmDialog", () => ({
 }));
 
 import { PayoutRunsPanel } from "@/app/dashboard/organization/[orgId]/payouts/PayoutRunsPanel";
+import { ORG_PAYOUT_PLATFORM_APPROVAL_RULE } from "@/lib/payments/payouts/payout-requirements";
 
+let served: unknown[] = [];
 beforeEach(() => {
+  served = [];
   global.fetch = jest.fn(async () => ({
     ok: true,
     status: 200,
     json: async () => ({
-      data: [],
-      pagination: { total: 0, limit: 20, offset: 0, hasMore: false },
+      data: served,
+      pagination: {
+        total: served.length,
+        limit: 20,
+        offset: 0,
+        hasMore: false,
+      },
+      stats: served.length
+        ? {
+            totalPaidPaise: 0,
+            totalTdsPaise: 0,
+            pendingPaise: 0,
+            counts: { total: served.length, PENDING: served.length },
+          }
+        : undefined,
     }),
   })) as unknown as typeof fetch;
 });
@@ -79,4 +96,46 @@ it("live mode keeps the next-payout-run copy", async () => {
   expect(dialog).toHaveTextContent("Create batch");
   expect(dialog).not.toHaveTextContent("held");
   expect(dialog).toHaveTextContent("typed:acme");
+});
+
+it("approve says who approves, the one-person path, and when Familiarise approves too", async () => {
+  served = [
+    {
+      id: "op_1",
+      amountPaise: 6_000_000,
+      netPayoutPaise: 6_000_000,
+      grossRevenuePaise: 6_000_000,
+      platformFeePaise: 0,
+      refundsPaise: 0,
+      tdsAmountPaise: null,
+      clawbackRecoveredPaise: 0,
+      currency: "INR",
+      status: "PENDING",
+      periodStart: "2026-11-01T00:00:00.000Z",
+      periodEnd: "2026-11-30T00:00:00.000Z",
+      processedAt: null,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      platformApprovalRequiredAt: null,
+      platformHeldAt: null,
+    },
+  ];
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <PayoutRunsPanel
+        orgId="org_1"
+        orgSlug="acme"
+        canManage={false}
+        canApprove
+        livePayoutsEnabled
+      />
+    </QueryClientProvider>,
+  );
+  const dialog = await screen.findByTestId("create-batch-dialog");
+  expect(dialog).toHaveTextContent("Approve this payout batch?");
+  expect(dialog).toHaveTextContent(
+    `A batch ${ORG_PAYOUT_PLATFORM_APPROVAL_RULE}, also waits for Familiarise to approve it.`,
+  );
+  expect(dialog).toHaveTextContent(
+    "If you are the only one here who can approve payouts, you approve your own batch by typing the organization's slug.",
+  );
 });
