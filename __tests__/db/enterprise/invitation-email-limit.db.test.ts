@@ -208,6 +208,26 @@ describe("organisation invitation emails", () => {
   });
 });
 
+describe("the invitation's bell", () => {
+  it("rings the invitee's own account when one exists, and nobody otherwise", async () => {
+    await inRolledBackTransaction(async (tx) => {
+      const w = await world(tx);
+      const invitee = await tx.user.create({
+        data: { name: "Invitee", email: address() },
+        select: { id: true, email: true },
+      });
+
+      const known = await issueInvitation(tx, w.base(invitee.email));
+      const unknown = await issueInvitation(tx, w.base(address()));
+
+      expect(known.stagedBells.map((b) => b.recipients)).toEqual([
+        [invitee.id],
+      ]);
+      expect(unknown.stagedBells).toEqual([]);
+    });
+  });
+});
+
 describe("the limit under concurrency", () => {
   // Committed rows on the disposable database; its queued emails go, so no relay test meets them.
   const made: { orgId?: string } = {};

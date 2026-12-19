@@ -48,6 +48,7 @@ const byWhere = (where: Partial<Inv>) =>
 
 const mockTx = {
   orgMembership: { findFirst: jest.fn(async () => null) },
+  user: { findUnique: jest.fn(async () => null) },
   invitation: {
     findFirst: jest.fn(async ({ where }: { where: Partial<Inv> }) =>
       byWhere(where),

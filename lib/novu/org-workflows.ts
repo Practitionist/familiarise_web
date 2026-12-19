@@ -259,8 +259,9 @@ function defineOrgMemberNotifier<
 // Per-event helpers
 // ============================================================================
 
+/** Rings the invitee's own account; `inviteeUserId` is the account id, never the email. */
 export async function notifyOrgInviteSent(
-  inviteeEmail: string,
+  inviteeUserId: string,
   payload: OrgInviteSentInput,
   opts?: TriggerOptions,
 ): Promise<StagedTrigger[]> {
@@ -271,7 +272,7 @@ export async function notifyOrgInviteSent(
     expiresAt: zonedDate(payload.expiresAt, DEFAULT_NOTIFICATION_TIMEZONE),
     expiresAtIso: payload.expiresAt,
   };
-  return triggerOne(W.ORG_INVITE_SENT, inviteeEmail, wire, opts);
+  return triggerOne(W.ORG_INVITE_SENT, inviteeUserId, wire, opts);
 }
 
 export const notifyOrgInviteAccepted =

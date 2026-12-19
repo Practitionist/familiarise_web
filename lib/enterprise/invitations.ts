@@ -211,7 +211,14 @@ export async function issueInvitation(tx: Tx, input: IssueInvitationInput) {
     inviteUrl: `${input.origin}/organizations/invite/${record.token}`,
     expiresAt: expiresAt.toISOString(),
   };
-  const stagedBells = await notifyOrgInviteSent(email, invite, { tx });
+  // Bells are addressed to an account id; an invitee without an account gets the email only.
+  const account = await tx.user.findUnique({
+    where: { email },
+    select: { id: true },
+  });
+  const stagedBells = account
+    ? await notifyOrgInviteSent(account.id, invite, { tx })
+    : [];
   const entityRef = invitationEntityRef(record.id);
   if (overLimit) {
     await stageOrgInvitationNotSent(
