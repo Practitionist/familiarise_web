@@ -49,12 +49,12 @@
  */
 
 import prisma from "@/lib/prisma";
-import type {
-  EmailSendingStopReason,
-  EmailSuppression,
-  EmailOutbox,
-  EmailBatchOutbox,
+import {
   Prisma,
+  type EmailSendingStopReason,
+  type EmailSuppression,
+  type EmailOutbox,
+  type EmailBatchOutbox,
 } from "@prisma/client";
 import {
   Resend,
@@ -86,6 +86,7 @@ import {
 import { idempotencyKeyFor } from "@/lib/email/idempotency";
 import {
   endSendingStop,
+  holdsTrial,
   passSendingGate,
   readSendingStop,
   releaseTrial,
@@ -152,7 +153,6 @@ import {
   clearFirstAttempt,
   PROVIDER_REPLAY_WINDOW_MS,
   providerWindowRefusal,
-  stampFirstAttempt,
   UNSETTLED,
   type AnchorTable,
 } from "@/lib/retry/provider-window";
@@ -771,6 +771,19 @@ async function settleWithoutSend(
   return false;
 }
 
+/** Whether the trial claimed at the gate is no longer this run's; a failed read counts as lost, so no call is made. */
+async function trialLost(
+  ctx: RunContext,
+  trialUntil: Date | null,
+): Promise<boolean> {
+  if (!trialUntil) return false;
+  try {
+    return !(await holdsTrial(ctx.prisma, trialUntil, new Date(ctx.now())));
+  } catch {
+    return true;
+  }
+}
+
 /**
  * An attempt whose lease was lost after its gate and anchor made no call: its
  * own anchor is cleared (an earlier one is kept) and its trial claim is freed.
@@ -845,6 +858,7 @@ async function relayRows(
     let trialUntil: Date | null = null;
     let anchoredAt: Date | null = null;
     let reserve: TierHold | null = null;
+    let changed = false;
     try {
       const gate = await passSendingGate(
         prisma,
@@ -859,15 +873,19 @@ async function relayRows(
         reserve = gate.reserve;
       } else {
         trialUntil = gate.trialUntil;
-        const at = new Date(now());
-        if (await stampFirstAttempt(prisma.emailOutbox, row.id, at)) {
-          anchoredAt = at;
-        }
+        const anchor = await anchorRow(prisma, row, new Date(now()));
+        if (anchor) anchoredAt = anchor.anchoredAt;
+        else changed = true;
       }
     } catch (error) {
       // No call is made: the trial claimed for it is freed for the next sender.
       if (trialUntil) await releaseTrial(prisma, trialUntil);
       noteRecheckFailure(recheckFailures, error);
+      continue;
+    }
+    // The row changed since it was read (an erasure, another attempt): no call from the old copy.
+    if (changed) {
+      if (trialUntil) await releaseTrial(prisma, trialUntil);
       continue;
     }
     // A tier past its reserve line waits for its window; higher tiers behind it are still sent.
@@ -889,6 +907,14 @@ async function relayRows(
         trialUntil,
       });
       return;
+    }
+    // A refusal recorded meanwhile ended the trial claimed at the gate: no call, and the next gate reads the new stop.
+    if (await trialLost(ctx, trialUntil)) {
+      await undoUnsentAttempt(prisma, prisma.emailOutbox, row.id, {
+        anchoredAt,
+        trialUntil: null,
+      });
+      continue;
     }
     const anchorSet = anchoredAt !== null;
     const sent = await sendStoredRow(emails, row);
@@ -912,6 +938,33 @@ async function relayRows(
   }
 }
 
+/** The usage read's deadline: well inside the job's 20 s, so a stalled read delays the run's sends by at most this. */
+export const USAGE_READ_MS = 3_000;
+
+/** One usage read that gives up at `ms`, aborting the request and answering the run either way. */
+async function readUsageWithin(
+  usage: NonNullable<RelaySender["usage"]>,
+  ms: number,
+): Promise<Awaited<ReturnType<NonNullable<RelaySender["usage"]>["get"]>>> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      const error = new Error(`usage read gave no answer within ${ms} ms`);
+      controller.abort(error);
+      reject(error);
+    }, ms);
+  });
+  try {
+    return await Promise.race([
+      usage.get({ signal: controller.signal }),
+      deadline,
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * The run's one usage read: records used and limit per window, announces a
  * crossing, and makes due again the held mail of every tier that has room.
@@ -925,7 +978,7 @@ async function readQuota(
   if (!sender.usage) return null;
   const nowDate = new Date(ctx.now());
   try {
-    const response = await sender.usage.get();
+    const response = await readUsageWithin(sender.usage, USAGE_READ_MS);
     if (response.error) throw new Error(resendErrorText(response.error));
     const usage = usageResponseSchema.parse(response.data);
     const record = await recordQuotaUsage(
@@ -934,7 +987,7 @@ async function readQuota(
       nowDate,
     );
     await announceQuota(record, nowDate, quotaSink(ctx));
-    await releaseReservedMail(ctx.prisma, record.usage, nowDate);
+    await releaseReservedMail(ctx.prisma, record, nowDate);
     return { stop: record.stop };
   } catch (error) {
     const text = error instanceof Error ? error.message : String(error);
@@ -1119,19 +1172,57 @@ async function anchorBatch(
 ): Promise<{ anchoredAt: Date | null } | null> {
   const { prisma, now } = ctx;
   const at = new Date(now());
+  // Only the copy this run read: an erasure that narrowed the payload since, or another attempt, matches nothing.
+  const asReadNow = {
+    ...unchangedSince(row),
+    payload: { equals: row.payload === null ? Prisma.JsonNull : row.payload },
+  };
   if (!narrowed) {
-    const stamped = await stampFirstAttempt(
-      prisma.emailBatchOutbox,
-      row.id,
-      at,
-    );
-    return { anchoredAt: stamped ? at : null };
+    const confirmed = await prisma.emailBatchOutbox.updateMany({
+      where: asReadNow,
+      data: { firstAttemptAt: row.firstAttemptAt ?? at },
+    });
+    if (confirmed.count === 0) return null;
+    return { anchoredAt: row.firstAttemptAt ? null : at };
   }
   const claimed = await prisma.emailBatchOutbox.updateMany({
-    where: { id: row.id, firstAttemptAt: null },
+    where: { ...asReadNow, firstAttemptAt: null },
     data: { firstAttemptAt: at, payload: messages },
   });
   return claimed.count === 0 ? null : { anchoredAt: at };
+}
+
+/** The row as this run read it, without naming its status, so the write reads as an anchor and not a settle. */
+function unchangedSince(row: {
+  id: string;
+  attempts: number;
+  firstAttemptAt: Date | null;
+}) {
+  return {
+    id: row.id,
+    attempts: row.attempts,
+    firstAttemptAt: row.firstAttemptAt,
+    NOT: { status: { in: ["SENT" as const, "DEAD_LETTER" as const] } },
+  };
+}
+
+/**
+ * The single row's anchor, written right before its call and only on the copy
+ * this run read (same recipient, attempts and anchor, still unsettled): an
+ * erasure or another attempt since leaves it unwritten and the row unsent.
+ * The anchor this call set, or null for one an earlier attempt set.
+ */
+async function anchorRow(
+  prisma: FailedEmailStore,
+  row: EmailOutbox,
+  at: Date,
+): Promise<{ anchoredAt: Date | null } | null> {
+  const { count } = await prisma.emailOutbox.updateMany({
+    where: { ...unchangedSince(row), recipient: row.recipient },
+    data: { firstAttemptAt: row.firstAttemptAt ?? at },
+  });
+  if (count === 0) return null;
+  return { anchoredAt: row.firstAttemptAt ? null : at };
 }
 
 type BatchMessages = ReturnType<typeof batchMessagesSchema.parse>;
@@ -1389,6 +1480,13 @@ async function drainBatches(
         trialUntil,
       });
       break;
+    }
+    if (await trialLost(ctx, trialUntil)) {
+      await undoUnsentAttempt(prisma, prisma.emailBatchOutbox, row.id, {
+        anchoredAt: anchored.anchoredAt,
+        trialUntil: null,
+      });
+      continue;
     }
     const { failure, headers } = await sendBatchRow(
       sender,

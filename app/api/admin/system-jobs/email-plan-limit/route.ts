@@ -33,14 +33,14 @@ export const POST = withOpsAction(
         {
           read: false,
           plan: {
-            daily: ctx.body.dailyLimit,
-            monthly: ctx.body.monthlyLimit,
+            daily: ctx.body.dailyLimit ?? null,
+            monthly: ctx.body.monthlyLimit ?? null,
             opsActionId: ctx.opsActionId,
           },
         },
         now,
       );
-      const released = await releaseReservedMail(tx, record.usage, now);
+      const released = await releaseReservedMail(tx, record, now);
       const inForce = {
         daily: record.usage.daily.limit,
         monthly: record.usage.monthly.limit,
@@ -52,8 +52,8 @@ export const POST = withOpsAction(
           monthlyPlanLimit: before?.monthlyPlanLimit ?? null,
         },
         after: {
-          dailyPlanLimit: ctx.body.dailyLimit,
-          monthlyPlanLimit: ctx.body.monthlyLimit,
+          dailyPlanLimit: ctx.body.dailyLimit ?? null,
+          monthlyPlanLimit: ctx.body.monthlyLimit ?? null,
           inForce,
         },
         response: {

@@ -16,9 +16,12 @@ const limit = (bounds: { min: number; max: number }) =>
     .int()
     .min(bounds.min, `At least ${bounds.min}`)
     .max(bounds.max, `At most ${bounds.max}`)
-    .nullable();
+    .optional();
 
-/** Null clears that window's limit; a daily limit only applies on a plan that has one. */
+/**
+ * A window left out has no limit set here; a field sent is a whole number, so
+ * text that JSON turned into null is refused, never read as a clear.
+ */
 export const planLimitShape = {
   monthlyLimit: limit(PLAN_LIMIT_BOUNDS.monthly),
   dailyLimit: limit(PLAN_LIMIT_BOUNDS.daily),

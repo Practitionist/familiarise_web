@@ -16,6 +16,7 @@ import {
 import { LARGE_ACTION_DIGEST_EMAIL_TYPE } from "@/lib/email/delivery-policy";
 import { loadEmailRecipients } from "@/lib/email/preferences";
 import { prepareRecipientEmails } from "@/lib/email/send-to-recipients";
+import { reportSendFailures, type SendFailure } from "@/lib/email/send-report";
 import { reportSentryError } from "@/lib/observability/report";
 import { formatOperatorInstant } from "@/lib/time/operator-zone";
 import prisma from "@/lib/prisma";
@@ -388,6 +389,8 @@ async function sendLargeActionDigest(
       firstError ??= new Error("Large-action digest could not be staged");
     }
   }
+  // `attempt()` reports nothing: the run reports its failed sends once, a stop's first refusal included.
+  const sendFailures: SendFailure[] = [];
   for (const { row, message } of owedRows) {
     const outcome = await attempt(
       row,
@@ -398,7 +401,9 @@ async function sendLargeActionDigest(
       },
     );
     if (outcome.success) result.sent += 1;
+    else if (outcome.failure) sendFailures.push(outcome.failure);
   }
+  reportSendFailures(LARGE_ACTION_DIGEST_EMAIL_TYPE, sendFailures);
   if (result.failed > 0) {
     reportSentryError(
       firstError ?? new Error("Large-action digest could not be rendered"),

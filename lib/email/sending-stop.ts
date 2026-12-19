@@ -343,6 +343,21 @@ export async function endSendingStop(
   }
 }
 
+/**
+ * Read right before a call made under a trial claimed earlier: the claim must
+ * still be this sender's, and no newer deadline ahead. A refusal recorded
+ * meanwhile clears the claim, so the trial no longer authorises a call.
+ */
+export async function holdsTrial(
+  db: SendingStopReader,
+  trialUntil: Date,
+  now: Date,
+): Promise<boolean> {
+  const state = await readSendingState(db);
+  if (state?.trialUntil?.getTime() !== trialUntil.getTime()) return false;
+  return !(state.until && state.until > now);
+}
+
 /** A claimed trial that made no call frees the claim for the next sender, on every such exit. Best-effort. */
 export async function releaseTrial(
   db: SendingStopStore,
@@ -400,6 +415,7 @@ export async function recordSendingStop(
       "refusedAt" = CASE WHEN ${later} THEN EXCLUDED."refusedAt" ELSE "EmailSendingStop"."refusedAt" END,
       "until" = ${keptUntil},
       "trialUntil" = NULL,
+      "stopFromLimit" = false,
       "alertedAt" = COALESCE("EmailSendingStop"."alertedAt",
         CASE WHEN ${keptReason} <> 'RATE_LIMIT' OR ${keptUntil} > ${actionableAfter}::timestamptz
              THEN ${now}::timestamptz END),
@@ -504,6 +520,7 @@ const VIEW_SELECT = {
   usageReadAt: true,
   planLimitSetAt: true,
   planLimitOpsActionId: true,
+  stopFromLimit: true,
 } as const;
 
 type ViewState = SendingState & {
@@ -515,6 +532,7 @@ type ViewState = SendingState & {
   usageReadAt: Date | null;
   planLimitSetAt: Date | null;
   planLimitOpsActionId: string | null;
+  stopFromLimit: boolean;
 };
 
 /** The reads System health makes for sending; the Prisma client satisfies it. */
@@ -560,7 +578,11 @@ export async function readSendingStopView(
     : null;
   return {
     stop: active
-      ? { reason: active.reason, until: active.until.toISOString() }
+      ? {
+          reason: active.reason,
+          until: active.until.toISOString(),
+          fromLimit: state?.stopFromLimit === true,
+        }
       : null,
     usage: (["daily", "monthly"] as const).flatMap((window) => {
       const { used, limit } = usage[window];

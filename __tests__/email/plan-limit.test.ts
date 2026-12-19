@@ -65,7 +65,11 @@ describe("the plan-limit door", () => {
   it("refuses at the route what JSON makes of text, so nothing is cleared by a slip", () => {
     // `Number("lots")` is NaN, and JSON sends NaN as null.
     const body = JSON.parse(
-      JSON.stringify({ monthlyLimit: Number("lots"), reason: "typing slip" }),
+      JSON.stringify({
+        monthlyLimit: Number("lots"),
+        dailyLimit: 100,
+        reason: "typing slip",
+      }),
     );
     expect(body.monthlyLimit).toBeNull();
     expect(routeBody.safeParse(body).success).toBe(false);

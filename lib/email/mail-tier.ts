@@ -114,8 +114,10 @@ export interface TierHold {
 
 /**
  * Whether `tier` is held now: by the window, among those with a limit and
- * still current, whose usage is at or past the tier's line and resets last.
- * A window with no limit holds nothing.
+ * still current, whose usage is at or past the tier's line and resets last; a
+ * window whose reset is unknown counts as resetting last. `until` is never
+ * before a known reset of any window that holds it. A window with no limit
+ * holds nothing.
  */
 export function tierHold(
   tier: MailTier,
@@ -123,18 +125,22 @@ export function tierHold(
   now: Date,
 ): TierHold | null {
   let hold: TierHold | null = null;
+  let latestKnown: Date | null = null;
   for (const window of ["daily", "monthly"] as const) {
     const { used, limit, resetsAt } = usage[window];
     if (used === null || limit === null) continue;
     if (resetsAt !== null && resetsAt <= now) continue;
     if (used * 100 < TIER_LINE_PERCENT[tier] * limit) continue;
+    if (resetsAt !== null && (latestKnown === null || resetsAt > latestKnown)) {
+      latestKnown = resetsAt;
+    }
     const later =
       hold === null ||
       resetsAt === null ||
       (hold.until !== null && resetsAt > hold.until);
     if (later) hold = { tier, window, used, limit, until: resetsAt };
   }
-  return hold;
+  return hold && { ...hold, until: hold.until ?? latestKnown };
 }
 
 /** The tiers held now, most important first. */

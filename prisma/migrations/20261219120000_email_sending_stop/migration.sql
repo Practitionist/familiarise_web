@@ -17,6 +17,7 @@ CREATE TABLE "EmailSendingStop" (
     "refusedAt" TIMESTAMPTZ(3),
     "until" TIMESTAMPTZ(3),
     "trialUntil" TIMESTAMPTZ(3),
+    "stopFromLimit" BOOLEAN NOT NULL DEFAULT false,
     "alertedAt" TIMESTAMPTZ(3),
     "dailyUsed" INTEGER,
     "dailyLimit" INTEGER,

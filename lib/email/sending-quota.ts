@@ -24,6 +24,7 @@ import { createRunReport, type RunReport } from "./send-report";
 import {
   MONTHLY_TRIAL_INTERVAL_MS,
   RESEND_ACCOUNT,
+  STOPPED_PREFIX,
   type SendingStopTx,
   type StoredStop,
 } from "./sending-stop";
@@ -262,6 +263,9 @@ export async function recordQuotaUsage(
     ), nxt AS (
       SELECT quota.*,
         COALESCE(q_until > COALESCE(cur."until", '-infinity'::timestamptz), false) AS extended,
+        -- A stop this statement wrote at 100% lifts once no window is at its limit in force; a refusal's never does.
+        (cur."stopFromLimit" AND cur."until" > ${now}::timestamptz AND q_until IS NULL) AS lifted,
+        (cur."until" IS NULL OR cur."until" <= ${now}::timestamptz OR cur."stopFromLimit") AS limit_owns_stop,
         d_line AND cur."dailyLineAlertedFor" IS DISTINCT FROM COALESCE(d_reset, 'infinity'::timestamptz) AS d_cross,
         m_line AND cur."monthlyLineAlertedFor" IS DISTINCT FROM COALESCE(m_reset, 'infinity'::timestamptz) AS m_cross
       FROM quota JOIN cur USING ("provider")
@@ -278,12 +282,13 @@ export async function recordQuotaUsage(
       "dailyLineAlertedFor" = CASE WHEN nxt.d_cross THEN COALESCE(nxt.d_reset, 'infinity'::timestamptz) ELSE s."dailyLineAlertedFor" END,
       "monthlyLineAlertedFor" = CASE WHEN nxt.m_cross THEN COALESCE(nxt.m_reset, 'infinity'::timestamptz) ELSE s."monthlyLineAlertedFor" END,
       "reserveAlertedAt" = CASE WHEN nxt.d_cross OR nxt.m_cross THEN ${now}::timestamptz ELSE s."reserveAlertedAt" END,
-      "reason" = CASE WHEN nxt.extended THEN nxt.q_reason::"EmailSendingStopReason" ELSE s."reason" END,
-      "refusal" = CASE WHEN nxt.extended THEN nxt.q_refusal ELSE s."refusal" END,
-      "refusedAt" = CASE WHEN nxt.extended THEN ${now}::timestamptz ELSE s."refusedAt" END,
-      "until" = CASE WHEN nxt.extended THEN nxt.q_until ELSE s."until" END,
-      "trialUntil" = CASE WHEN nxt.extended THEN NULL ELSE s."trialUntil" END,
-      "alertedAt" = CASE WHEN nxt.extended THEN COALESCE(s."alertedAt", ${now}::timestamptz) ELSE s."alertedAt" END,
+      "reason" = CASE WHEN nxt.extended THEN nxt.q_reason::"EmailSendingStopReason" WHEN nxt.lifted THEN NULL ELSE s."reason" END,
+      "refusal" = CASE WHEN nxt.extended THEN nxt.q_refusal WHEN nxt.lifted THEN NULL ELSE s."refusal" END,
+      "refusedAt" = CASE WHEN nxt.extended THEN ${now}::timestamptz WHEN nxt.lifted THEN NULL ELSE s."refusedAt" END,
+      "until" = CASE WHEN nxt.extended THEN nxt.q_until WHEN nxt.lifted THEN NULL ELSE s."until" END,
+      "trialUntil" = CASE WHEN nxt.extended OR nxt.lifted THEN NULL ELSE s."trialUntil" END,
+      "alertedAt" = CASE WHEN nxt.extended THEN COALESCE(s."alertedAt", ${now}::timestamptz) WHEN nxt.lifted THEN NULL ELSE s."alertedAt" END,
+      "stopFromLimit" = CASE WHEN nxt.extended THEN nxt.limit_owns_stop WHEN nxt.lifted THEN false ELSE s."stopFromLimit" END,
       "updatedAt" = ${now}::timestamptz
     FROM nxt
     WHERE s."provider" = nxt."provider"
@@ -336,8 +341,9 @@ export async function recordQuotaUsage(
 
 /**
  * Makes mail of every tier that has room again due now, in tier order: after
- * a usage read shows a raised limit, or a window that reset early. Mail held
- * to a reset that has come is already due.
+ * a usage read shows a raised limit, or a window that reset early. With no
+ * stop left (`record.stop`), mail a stop held is released the same way. Mail
+ * held to a reset that has come is already due.
  */
 export async function releaseReservedMail(
   db: {
@@ -347,9 +353,14 @@ export async function releaseReservedMail(
       ): Promise<Prisma.BatchPayload>;
     };
   },
-  usage: QuotaUsage,
+  record: Pick<QuotaRecord, "usage" | "stop">,
   now: Date,
 ): Promise<number> {
+  const { usage } = record;
+  const stopped = record.stop !== null && record.stop.until > now;
+  const prefixes = stopped
+    ? [RESERVED_PREFIX]
+    : [RESERVED_PREFIX, STOPPED_PREFIX];
   let released = 0;
   for (const tier of ["REQUIRED", "OPTIONAL", "CAMPAIGN"] as const) {
     if (tierHold(tier, usage, now)) continue;
@@ -357,9 +368,15 @@ export async function releaseReservedMail(
     const { count } = await db.emailOutbox.updateMany({
       where: {
         status: UNSETTLED,
-        lastError: { startsWith: RESERVED_PREFIX },
         nextRetryAt: { gt: releaseAt },
-        AND: [HELD_TIER_WHERE[tier]],
+        AND: [
+          HELD_TIER_WHERE[tier],
+          {
+            OR: prefixes.map((prefix) => ({
+              lastError: { startsWith: prefix },
+            })),
+          },
+        ],
       },
       data: { nextRetryAt: releaseAt },
     });

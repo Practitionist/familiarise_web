@@ -34,6 +34,7 @@ import {
 import {
   EmailSendingStoppedError,
   endSendingStop,
+  holdsTrial,
   passCredentialGate,
   passSendingGate,
   releaseTrial,
@@ -51,7 +52,11 @@ import {
   reservedError,
   reserveReleaseAt,
 } from "./sending-quota";
-import { stampFirstAttempt, UNSETTLED } from "@/lib/retry/provider-window";
+import {
+  clearFirstAttempt,
+  stampFirstAttempt,
+  UNSETTLED,
+} from "@/lib/retry/provider-window";
 import { EmailRecipientCappedError, overRecipientCap } from "./recipient-cap";
 import {
   EmailSuppressedError,
@@ -614,6 +619,16 @@ function retriesCredential(
   return !(emailType === "EMAIL_VERIFICATION" && first.mayHaveSent);
 }
 
+/** The trial this send still holds, read on the row; otherwise the gate, which claims no second lease while the first is held. */
+async function keptTrialOrGate(target: SendTarget): Promise<SendingGate> {
+  const held = target.trial.until;
+  if (held && (await holdsTrial(prisma, held, new Date()))) {
+    return { open: true, trialUntil: held };
+  }
+  target.trial.until = null;
+  return gateFor(target.emailType, tierOf(target.payload, target.emailType));
+}
+
 /** One send, then one retry for a credential email; `refused` when the recheck before it stopped it. */
 async function sendWithRetry(
   target: SendTarget,
@@ -638,10 +653,8 @@ async function sendWithRetry(
   if (refused) return { outcome: first, refused };
   let gate: SendingGate;
   try {
-    // A send that still holds the trial keeps it for its retry; any other passes the gate again.
-    gate = target.trial.until
-      ? { open: true, trialUntil: target.trial.until }
-      : await gateFor(emailType, tierOf(payload, emailType));
+    // A send that still holds the trial keeps it for its retry; one whose trial a refusal ended, or any other, passes the gate again.
+    gate = await keptTrialOrGate(target);
   } catch {
     return { outcome: first, refused: null };
   }
@@ -913,6 +926,50 @@ async function holdForStop(
   return { success: false, error, staged: staged !== null };
 }
 
+/**
+ * A trial claimed at the gate is checked again after the anchor write, right
+ * before the first call: a refusal that ended it meanwhile closes this send,
+ * whose own anchor is cleared. Null when the send may go.
+ */
+async function trialLostBeforeCall(
+  target: Pick<SendTarget, "staged" | "payload" | "emailType" | "trial">,
+  anchoredAt: Date | null,
+): Promise<DeliverResult | null> {
+  const held = target.trial.until;
+  if (!held) return null;
+  let gate: SendingGate;
+  try {
+    if (await holdsTrial(prisma, held, new Date())) return null;
+    target.trial.until = null;
+    gate = await gateFor(
+      target.emailType,
+      tierOf(target.payload, target.emailType),
+    );
+  } catch (error) {
+    return failBeforeSend(
+      target.staged,
+      target.payload,
+      target.emailType,
+      error,
+      "transient",
+    );
+  }
+  if (gate.open) {
+    target.trial.until = gate.trialUntil;
+    return null;
+  }
+  if (target.staged && anchoredAt) {
+    await clearFirstAttempt(
+      prisma.emailOutbox,
+      target.staged.id,
+      anchoredAt,
+    ).catch((error: unknown) =>
+      console.error("[email] anchor of an unsent attempt not cleared:", error),
+    );
+  }
+  return holdFor(target.staged, target.payload, target.emailType, gate);
+}
+
 /** Passes the sending stop's gate before the first provider call. */
 async function openGate(
   staged: StagedEmail | null,
@@ -999,13 +1056,14 @@ export async function attempt(
   if ("result" in gate) return gate.result;
   const trial = { until: gate.trialUntil };
   let anchorSet = false;
+  const anchoredAt = new Date();
   try {
     // Inline attempts follow staging in the same request, so no window check here.
     if (staged) {
       anchorSet = await stampFirstAttempt(
         prisma.emailOutbox,
         staged.id,
-        new Date(),
+        anchoredAt,
       );
     }
   } catch (error) {
@@ -1013,6 +1071,11 @@ export async function attempt(
     if (trial.until) await releaseTrial(prisma, trial.until);
     return failBeforeSend(staged, payload, emailType, error, "transient");
   }
+  const lost = await trialLostBeforeCall(
+    { staged, payload, emailType, trial },
+    anchorSet ? anchoredAt : null,
+  );
+  if (lost) return lost;
 
   const target: SendTarget = {
     client,

@@ -50,7 +50,8 @@ export interface QuotaLimitView {
 
 /** System health's view of sending: the stop, the quota per window, the tiers held, and the limits. */
 export interface SendingStopView {
-  stop: SendingStopNotice | null;
+  /** `fromLimit`: written because usage reached the limit in force, so a higher limit lifts it; otherwise Resend refused. */
+  stop: (SendingStopNotice & { fromLimit: boolean }) | null;
   usage: { window: "daily" | "monthly"; used: number; limit: number }[];
   /** Held tiers, most important first, by their names in `lib/email/mail-tier.ts`. */
   heldTiers: string[];

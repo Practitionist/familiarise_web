@@ -9,7 +9,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { fetchWithReauth } from "@/lib/auth/reauth-client";
-import { PLAN_LIMIT_BOUNDS } from "@/lib/email/plan-limit-shape";
+import {
+  PLAN_LIMIT_BOUNDS,
+  planLimitShape,
+} from "@/lib/email/plan-limit-shape";
 import {
   limitSourceWords,
   type SendingStopView,
@@ -20,18 +23,30 @@ export const PLAN_LIMIT_API = "/api/admin/system-jobs/email-plan-limit";
 
 const refusalSchema = z.object({ error: z.string() });
 
-/** What the form sends: an empty field clears that window's limit. */
-export function planLimitBody(draft: {
+const limitsSchema = z.object(planLimitShape);
+
+/**
+ * What the form sends, checked with the route's own shape before it is
+ * serialised: only an empty field clears a window, and text is refused here.
+ */
+export function planLimitRequest(draft: {
   monthly: string;
   daily: string;
   reason: string;
-}): { monthlyLimit: number | null; dailyLimit: number | null; reason: string } {
-  const toLimit = (raw: string) =>
-    raw.trim() === "" ? null : Number(raw.replaceAll(",", "").trim());
+}): { body: string } | { error: string } {
+  const limits: { monthlyLimit?: number; dailyLimit?: number } = {};
+  const monthly = draft.monthly.replaceAll(",", "").trim();
+  const daily = draft.daily.replaceAll(",", "").trim();
+  if (monthly !== "") limits.monthlyLimit = Number(monthly);
+  if (daily !== "") limits.dailyLimit = Number(daily);
+  const parsed = limitsSchema.safeParse(limits);
+  if (!parsed.success) {
+    return {
+      error: `Enter a whole number: ${parsed.error.issues[0]?.message ?? "invalid"}`,
+    };
+  }
   return {
-    monthlyLimit: toLimit(draft.monthly),
-    dailyLimit: toLimit(draft.daily),
-    reason: draft.reason.trim(),
+    body: JSON.stringify({ ...parsed.data, reason: draft.reason.trim() }),
   };
 }
 
@@ -60,13 +75,18 @@ export function EmailPlanLimitForm({
   );
 
   const save = async () => {
+    const request = planLimitRequest(draft);
+    if ("error" in request) {
+      setError(request.error);
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
       const res = await fetchWithReauth(PLAN_LIMIT_API, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(planLimitBody(draft)),
+        body: request.body,
       });
       if (!res.ok) {
         const refusal = refusalSchema.safeParse(

@@ -16,6 +16,10 @@ import {
 import { OperatorTime } from "@/lib/time/operator-time";
 import { useReconcileOverview } from "./system-health-queries";
 
+const STOP_FROM_LIMIT =
+  "; the plan limit in force was reached, and a higher limit lifts it";
+const STOP_FROM_REFUSAL = "; Resend refused a send";
+
 /** What the page says when the scheduler is standing down; null while it runs or cannot be read. */
 function pausedSentence(fleet: FleetSwitchView | null): string | null {
   if (!fleet || fleet.netlifyTickerRuns) return null;
@@ -62,7 +66,9 @@ export function SystemHealthBanners({
         <Alert>
           <AlertDescription>
             Email sending stopped until <OperatorTime value={stop.until} /> (
-            {stopReasonWords(stop.reason)}), {waitingEmails(emailStop.waiting)}.
+            {stopReasonWords(stop.reason)}
+            {stop.fromLimit ? STOP_FROM_LIMIT : STOP_FROM_REFUSAL}),{" "}
+            {waitingEmails(emailStop.waiting)}.
           </AlertDescription>
         </Alert>
       )}

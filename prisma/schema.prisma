@@ -8556,6 +8556,8 @@ model EmailSendingStop {
   until                 DateTime?               @db.Timestamptz(3)
   /// The claimed trial's lease; a refusal recorded while it runs clears it, so the trial cannot end the stop.
   trialUntil            DateTime?               @db.Timestamptz(3)
+  /// The stop was written because usage reached the limit in force, not by a refusal: a later reading below the limit lifts it.
+  stopFromLimit         Boolean                 @default(false)
   /// Set by the write that first made this stop actionable (a quota, or more than 15 minutes left); staff hear of it once.
   alertedAt             DateTime?               @db.Timestamptz(3)
   /// The Resend quota per window: used never decreases within a window; the limit is the one in force, and a null limit holds nothing.
