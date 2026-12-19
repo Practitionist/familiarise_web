@@ -62,8 +62,8 @@ import {
 } from "./delivery-guard";
 import { wireRequestOf, type WireRequest } from "./wire-request";
 
-// #474 — the already-RENDERED message a sender handed to Resend. We persist
-// THIS verbatim (not the sender args) so retry is a re-send, not a re-render.
+// The rendered message a sender hands over; its row keeps it, so a retry
+// re-sends rather than re-renders.
 export interface RenderedEmail {
   from: string;
   to: string;

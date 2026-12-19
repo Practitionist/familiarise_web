@@ -11,8 +11,8 @@
  *   - re-send failure → status=RETRY with the NEXT backoff slot.
  *   - the full 1m/5m/30m/2h backoff walk (BACKOFF_MS), then DEAD_LETTER once
  *     attempt 5 is exhausted (operator-replayable; verbatim message preserved).
- *   - the stored fields are replayed verbatim (no re-render, no dispatcher),
- *     falling back to the app default `from` only when fromAddress is null.
+ *   - the stored request is replayed verbatim (no re-render, no dispatcher,
+ *     no derived header or sender); one that does not parse is never sent.
  *   - #1298: the replay carries the content-derived idempotency key, a
  *     terminal error dead-letters on attempt 1, and an expired verification
  *     row is dead-lettered without a send.
