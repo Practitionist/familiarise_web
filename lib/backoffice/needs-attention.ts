@@ -507,7 +507,7 @@ const SOURCES: readonly AttentionSource[] = [
   },
   {
     key: "unappliedCaptures",
-    label: "Captures no booking can take",
+    label: "Captures no booking or invoice can take",
     todo: "Refund each one to the card or UPI it came from.",
     ...tableQueue({
       where: (): Prisma.ParkedCaptureWhereInput => ({
