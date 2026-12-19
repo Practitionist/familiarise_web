@@ -92,6 +92,9 @@ jest.mock("../../lib/prisma", () => ({
     webinar: {
       findUnique: jest.fn(async () => webinarRow()),
     },
+    // A plan checkout's pre-mint reads: the plan and the buyer's live plans.
+    mentorshipPlan: { findUnique: jest.fn(async () => null) },
+    mentorship: { findMany: jest.fn(async () => []) },
   },
 }));
 
@@ -135,6 +138,10 @@ jest.mock("../../utils/appointmentlock", () => ({
   extendLock: jest.fn(async () => true),
   extendSlotInterval: jest.fn(async () => true),
   slotGrantEntries: jest.fn(() => []),
+  // A plan checkout's per-expert sales key.
+  RequestCapBusyError: class extends Error {},
+  lockRequestCap: jest.fn(async () => ({ key: "request-cap:cp-1" })),
+  unlockRequestCap: jest.fn(async () => undefined),
 }));
 
 jest.mock("../../lib/payments/index", () => ({
@@ -950,3 +957,88 @@ describe("synchronous rails settle earnings in Phase 1", () => {
     });
   });
 });
+
+describe("a plan buyer resuming their own open order", () => {
+  it("resumes it although their own PENDING plan reads as held with sessions left", async () => {
+    const createdAt = new Date(Date.now() - 60_000);
+    reuseState.rows.push(
+      openSibling({
+        appointmentId: "appt-sub",
+        amountPaise: 300_000,
+        appointment: {
+          mentorship: {
+            mentorshipPlanId: "plan-1",
+            schedulingPeriodStartsAt: createdAt,
+            schedulingPeriodEndsAt: new Date(Date.now() + 30 * 24 * 3600_000),
+            createdAt,
+            renewedFromMentorshipId: null,
+          },
+          occurrences: [],
+          participants: [],
+        },
+      }),
+    );
+    txClient.mentorshipPlan = {
+      findUnique: jest.fn(async () => mentorshipPlanRow()),
+    };
+    (prisma.mentorshipPlan.findUnique as jest.Mock).mockResolvedValue(
+      mentorshipPlanRow(),
+    );
+    // The double-buy read sees the open order's own PENDING plan, none of it scheduled.
+    (prisma.mentorship.findMany as jest.Mock).mockResolvedValue([
+      {
+        sessionsTotal: 12,
+        sessionsPerWeek: 3,
+        sessionsRefunded: 0,
+        schedulingPeriodStartsAt: createdAt,
+        schedulingTimezone: "Asia/Kolkata",
+        planEndsAt: null,
+        mentorshipPlan: {
+          totalSessions: 12,
+          sessionsPerWeek: 3,
+          durationInMonths: 1,
+        },
+        appointment: { occurrences: [] },
+      },
+    ]);
+
+    const res = await handleCheckout(
+      checkoutInput({
+        appointmentType: "MENTORSHIP",
+        planId: "plan-1",
+        eventId: undefined,
+      }),
+      "user-1",
+    );
+
+    expect(res).toMatchObject({ reused: true, orderId: "order_OPEN" });
+    expect(createPaymentIntent).not.toHaveBeenCalled();
+  });
+});
+
+/** A published, buyer-paid monthly plan of 12 sessions owned by `cp-1`. */
+function mentorshipPlanRow() {
+  return {
+    id: "plan-1",
+    pricePaise: 300_000,
+    priceCurrency: "INR",
+    sessionsPerWeek: 3,
+    sessionDurationInHours: 1,
+    totalSessions: 12,
+    durationInMonths: 1,
+    durationInWeeks: null,
+    archivedAt: null,
+    visibility: "PUBLIC",
+    status: "PUBLISHED",
+    organizationId: null,
+    expertProfileId: "cp-1",
+    expertProfile: {
+      id: "cp-1",
+      userId: "consultant-u1",
+      deletedAt: null,
+      verificationStatus: "VERIFIED",
+      isAcceptingRequests: true,
+      user: { id: "consultant-u1", timezone: "Asia/Kolkata" },
+    },
+  };
+}
