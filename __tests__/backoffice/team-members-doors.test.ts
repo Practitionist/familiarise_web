@@ -251,6 +251,12 @@ describe("DELETE /api/admin/team/members/[userId]/two-factor", () => {
       { params: Promise.resolve({ userId: "admin1" }) },
     );
     expect(res.status).toBe(403);
+    await expect(res.json()).resolves.toMatchObject({
+      code: "SELF_RESET_FORBIDDEN",
+      error: expect.stringContaining(
+        "Can't use your authenticator or backup codes?",
+      ),
+    });
     expect(mockDb.twoFactor.deleteMany).not.toHaveBeenCalled();
     expect(mockDb.account.updateMany).not.toHaveBeenCalled();
   });

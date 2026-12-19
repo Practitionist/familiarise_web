@@ -1260,7 +1260,12 @@ describe("runEmailRetryTick — the account-wide sending stop", () => {
         where: {
           status: unsettled,
           emailType: {
-            notIn: ["EMAIL_VERIFICATION", "PASSWORD_RESET", "STAFF_INVITE"],
+            notIn: [
+              "EMAIL_VERIFICATION",
+              "PASSWORD_RESET",
+              "STAFF_INVITE",
+              "TWO_FACTOR_RECOVERY",
+            ],
           },
           OR: [{ nextRetryAt: null }, { nextRetryAt: { lt: new Date(until) } }],
         },

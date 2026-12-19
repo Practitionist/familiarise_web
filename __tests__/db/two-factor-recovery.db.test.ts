@@ -1,0 +1,466 @@
+/**
+ * Second-factor recovery by email link, on a real Better Auth instance and
+ * real Postgres: who gets a link at the sign-in prompt, what using it clears
+ * and keeps, and when it is refused. Mail, ops chat and the Upstash limiter
+ * are the only stubs.
+ */
+const mockSendLink = jest.fn();
+const mockAccountNotice = jest.fn();
+const mockAdminsNotice = jest.fn();
+const mockOpsChat = jest.fn();
+const mockLimited = jest.fn();
+const scheduled: Array<() => unknown> = [];
+
+jest.mock("../../lib/email", () => ({
+  sendTwoFactorRecoveryEmail: (...a: unknown[]) => mockSendLink(...a),
+  sendAdminsSecurityNoticeEmail: (...a: unknown[]) => mockAdminsNotice(...a),
+}));
+jest.mock("../../lib/auth/security-email", () => ({
+  sendSecurityEventEmail: (...a: unknown[]) => mockAccountNotice(...a),
+}));
+jest.mock("../../lib/observability/ops-chat", () => ({
+  postOpsChat: (...a: unknown[]) => mockOpsChat(...a),
+}));
+jest.mock("../../lib/rate-limit", () => ({
+  twoFactorRecoveryLimiter: "two-factor-recovery-limiter",
+  applyRateLimit: (...a: unknown[]) => mockLimited(...a),
+}));
+jest.mock("../../lib/api/after-safe", () => ({
+  scheduleAfter: (task: () => unknown) => {
+    scheduled.push(task);
+    return Promise.resolve();
+  },
+}));
+
+import { betterAuth } from "better-auth";
+import { prismaAdapter } from "better-auth/adapters/prisma";
+import { twoFactor } from "better-auth/plugins";
+import type { PlatformRole } from "@prisma/client";
+import prisma from "../../lib/prisma";
+import { onPasswordChanged } from "../../lib/auth/account-lifecycle";
+import { sendingStopPolicy } from "../../lib/auth/sending-stop-policy";
+import { twoFactorRecovery } from "../../lib/auth/two-factor-recovery";
+import { CLIENT_IP_HEADER } from "../../lib/request-ip";
+import { assertDisposableDatabase } from "./guard";
+
+const APP = "http://localhost:3000";
+const PASSWORD = "correct-horse-battery-1";
+const IP = "203.0.113.7";
+const HOUR = 3_600_000;
+const RUN = Date.now();
+
+const auth = betterAuth({
+  secret: "db-tier-secret-that-is-at-least-32-characters",
+  baseURL: APP,
+  database: prismaAdapter(prisma, { provider: "postgresql" }),
+  emailAndPassword: { enabled: true },
+  verification: { storeIdentifier: "hashed" },
+  rateLimit: { enabled: false },
+  advanced: {
+    database: { generateId: "uuid" },
+    ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] },
+  },
+  user: {
+    additionalFields: {
+      role: { type: "string", required: false, input: false },
+    },
+  },
+  plugins: [sendingStopPolicy, twoFactor({ issuer: "Familiarise" }), twoFactorRecovery],
+});
+
+const emails: string[] = [];
+
+const send = (method: string, path: string, body?: unknown, cookie = "") =>
+  auth.handler(
+    new Request(`${APP}/api/auth${path}`, {
+      method,
+      headers: {
+        "content-type": "application/json",
+        origin: APP,
+        [CLIENT_IP_HEADER]: IP,
+        ...(cookie ? { cookie } : {}),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    }),
+  );
+const request = (cookie = "") =>
+  send("POST", "/two-factor-recovery/request", {}, cookie);
+const confirm = (token: string) =>
+  send("POST", "/two-factor-recovery/confirm", { token });
+
+async function runScheduled() {
+  while (scheduled.length > 0) await scheduled.shift()?.();
+}
+
+async function account(
+  tag: string,
+  role: PlatformRole,
+  passwordChangedAgoMs = 3 * 24 * HOUR,
+): Promise<{ id: string; email: string }> {
+  const email = `2fa-recovery-${tag}-${RUN}@example.test`;
+  emails.push(email);
+  await auth.api.signUpEmail({ body: { email, password: PASSWORD, name: tag } });
+  const { id } = await prisma.user.update({
+    where: { email },
+    data: { role, twoFactorEnabled: true },
+    select: { id: true },
+  });
+  await prisma.twoFactor.create({
+    data: { userId: id, secret: "sealed-secret", backupCodes: "sealed-codes" },
+  });
+  await prisma.$executeRaw`UPDATE "Account" SET "updatedAt" = ${new Date(Date.now() - passwordChangedAgoMs)} WHERE "userId" = ${id}::uuid`;
+  return { id, email };
+}
+
+/** The password step: answers `twoFactorRedirect` and sets the signed challenge cookie. */
+async function challenge(email: string): Promise<string> {
+  const res = await send("POST", "/sign-in/email", { email, password: PASSWORD });
+  await expect(res.json()).resolves.toMatchObject({ twoFactorRedirect: true });
+  return res.headers
+    .getSetCookie()
+    .map((c) => c.split(";")[0])
+    .filter((c) => !c.endsWith("="))
+    .join("; ");
+}
+
+async function linkFor(email: string): Promise<string> {
+  const res = await request(await challenge(email));
+  expect(res.status).toBe(200);
+  await runScheduled();
+  const [args] = mockSendLink.mock.calls.at(-1) as [{ token: string }];
+  return args.token;
+}
+
+const opsRows = (targetId: string) =>
+  prisma.opsActionLog.findMany({
+    where: { targetId },
+    select: { action: true, actorUserId: true, before: true, after: true },
+    orderBy: { createdAt: "asc" },
+  });
+
+beforeAll(assertDisposableDatabase);
+beforeEach(() => {
+  jest.clearAllMocks();
+  scheduled.length = 0;
+  mockLimited.mockResolvedValue(null);
+  mockSendLink.mockResolvedValue({ success: true });
+});
+afterEach(() => prisma.emailSendingStop.deleteMany());
+afterAll(async () => {
+  const users = await prisma.user.findMany({
+    where: { email: { in: emails } },
+    select: { id: true },
+  });
+  await prisma.verification.deleteMany({
+    where: { value: { in: users.map((u) => u.id) } },
+  });
+  await prisma.user.deleteMany({ where: { email: { in: emails } } });
+});
+
+describe("asking for a recovery link at the sign-in prompt", () => {
+  it("answers 401 INVALID_TWO_FACTOR_COOKIE without a live challenge", async () => {
+    const admin = await account("no-challenge", "ADMIN");
+    const cookie = await challenge(admin.email);
+    await prisma.verification.updateMany({
+      where: { value: admin.id },
+      data: { expiresAt: new Date(Date.now() - 1_000) },
+    });
+
+    for (const res of [await request(), await request(cookie)]) {
+      expect(res.status).toBe(401);
+      await expect(res.json()).resolves.toMatchObject({
+        code: "INVALID_TWO_FACTOR_COOKIE",
+      });
+    }
+    expect(scheduled).toEqual([]);
+  });
+
+  it("sends an ADMIN one hashed, 15-minute link after the answer, audited and posted to ops chat", async () => {
+    const admin = await account("admin-link", "ADMIN");
+    const before = await prisma.verification.count({ where: { value: admin.id } });
+    const res = await request(await challenge(admin.email));
+
+    expect(res.status).toBe(200);
+    expect(mockSendLink).not.toHaveBeenCalled();
+    await runScheduled();
+
+    expect(mockLimited).toHaveBeenCalledWith("two-factor-recovery-limiter", admin.id);
+    expect(mockSendLink).toHaveBeenCalledTimes(1);
+    const [{ token, email, userId }] = mockSendLink.mock.calls[0];
+    expect({ email, userId }).toEqual({ email: admin.email, userId: admin.id });
+    const rows = await prisma.verification.findMany({
+      where: { value: admin.id },
+      select: { identifier: true, expiresAt: true },
+    });
+    expect(rows).toHaveLength(before + 2);
+    expect(rows.some((r) => r.identifier.includes(token))).toBe(false);
+    const latest = Math.max(...rows.map((r) => r.expiresAt.getTime()));
+    expect(latest - Date.now()).toBeGreaterThan(14 * 60_000);
+    expect(latest - Date.now()).toBeLessThanOrEqual(15 * 60_000);
+    expect(await opsRows(admin.id)).toEqual([
+      expect.objectContaining({
+        action: "team.member.recover-2fa.requested",
+        actorUserId: admin.id,
+        after: expect.objectContaining({ ip: IP }),
+      }),
+    ]);
+    expect(mockOpsChat).toHaveBeenCalledWith(expect.stringContaining(admin.email));
+    expect(mockOpsChat).toHaveBeenCalledWith(expect.stringContaining(IP));
+  });
+
+  it.each<PlatformRole>(["STAFF", "ORG_OPERATOR"])(
+    "answers a %s challenge exactly like an ADMIN's and sends nothing",
+    async (role) => {
+      const admin = await account(`uniform-admin-${role}`, "ADMIN");
+      const other = await account(`uniform-${role}`, role);
+      const adminRes = await request(await challenge(admin.email));
+      const adminAnswer = [adminRes.status, await adminRes.json()];
+      scheduled.length = 0;
+      jest.clearAllMocks();
+      const rowsBefore = await prisma.verification.count({ where: { value: other.id } });
+
+      const res = await request(await challenge(other.email));
+      await runScheduled();
+
+      expect([res.status, await res.json()]).toEqual(adminAnswer);
+      expect(mockSendLink).not.toHaveBeenCalled();
+      expect(mockAccountNotice).not.toHaveBeenCalled();
+      expect(mockOpsChat).not.toHaveBeenCalled();
+      expect(await opsRows(other.id)).toEqual([]);
+      expect(await prisma.verification.count({ where: { value: other.id } })).toBe(
+        rowsBefore + 2,
+      );
+    },
+  );
+
+  it("refuses for 48 hours after a password change: no link, the not-yet notice, an ops alert and an audit row", async () => {
+    const admin = await account("recent-password", "ADMIN", 47 * HOUR);
+    const { updatedAt } = await prisma.account.findFirstOrThrow({
+      where: { userId: admin.id, providerId: "credential" },
+      select: { updatedAt: true },
+    });
+    const res = await request(await challenge(admin.email));
+    await runScheduled();
+
+    expect(res.status).toBe(200);
+    expect(mockSendLink).not.toHaveBeenCalled();
+    expect(mockAccountNotice).toHaveBeenCalledWith(
+      expect.objectContaining({ id: admin.id }),
+      {
+        kind: "two-factor-recovery-unavailable",
+        availableAt: new Date(updatedAt.getTime() + 48 * HOUR),
+      },
+    );
+    expect(mockOpsChat).toHaveBeenCalledWith(expect.stringContaining(admin.email));
+    expect(await opsRows(admin.id)).toEqual([
+      expect.objectContaining({ action: "team.member.recover-2fa.refused" }),
+    ]);
+  });
+
+  it("a password sign-in does not move the credential Account.updatedAt the 48-hour rule reads", async () => {
+    const admin = await account("updated-at", "ADMIN");
+    const read = () =>
+      prisma.account.findFirstOrThrow({
+        where: { userId: admin.id, providerId: "credential" },
+        select: { updatedAt: true },
+      });
+    const before = await read();
+    await challenge(admin.email);
+    expect(await read()).toEqual(before);
+  });
+
+  it("a spent per-account budget answers the same and sends nothing", async () => {
+    const admin = await account("limited", "ADMIN");
+    mockLimited.mockResolvedValue(new Response(null, { status: 429 }));
+    const res = await request(await challenge(admin.email));
+    await runScheduled();
+
+    expect(res.status).toBe(200);
+    expect(mockSendLink).not.toHaveBeenCalled();
+    expect(await opsRows(admin.id)).toEqual([]);
+  });
+
+  it("says email is stopped, before anything else, while sending is stopped", async () => {
+    const admin = await account("stopped", "ADMIN");
+    const cookie = await challenge(admin.email);
+    const until = new Date(Date.now() + HOUR);
+    await prisma.emailSendingStop.create({
+      data: {
+        provider: "resend",
+        reason: "DAILY_QUOTA",
+        refusal: "daily_quota_exceeded: reached",
+        refusedAt: new Date(),
+        until,
+      },
+    });
+
+    const res = await request(cookie);
+
+    expect(res.status).toBe(503);
+    await expect(res.json()).resolves.toMatchObject({
+      code: "EMAIL_SENDING_STOPPED",
+      sendingStop: { reason: "DAILY_QUOTA", until: until.toISOString() },
+    });
+    expect(mockLimited).not.toHaveBeenCalled();
+    expect(scheduled).toEqual([]);
+  });
+});
+
+describe("using the link", () => {
+  it("clears the second factor, passkeys, pending tokens and every session, keeps the password, and tells the account, ops chat and every other active ADMIN", async () => {
+    const admin = await account("reset", "ADMIN");
+    const peer = await account("reset-peer", "ADMIN");
+    const banned = await account("reset-banned", "ADMIN");
+    await account("reset-staff", "STAFF");
+    await prisma.user.update({ where: { id: banned.id }, data: { banned: true } });
+    await prisma.passkey.create({
+      data: {
+        userId: admin.id,
+        publicKey: "pk",
+        credentialID: `cred-${RUN}`,
+        counter: 0,
+        deviceType: "singleDevice",
+        backedUp: false,
+      },
+    });
+    const { password } = await prisma.account.findFirstOrThrow({
+      where: { userId: admin.id, providerId: "credential" },
+      select: { password: true },
+    });
+    const token = await linkFor(admin.email);
+    jest.clearAllMocks();
+
+    const res = await confirm(token);
+
+    expect(res.status).toBe(200);
+    const after = await prisma.user.findUniqueOrThrow({
+      where: { id: admin.id },
+      select: {
+        twoFactorEnabled: true,
+        _count: { select: { sessions: true, passkeys: true } },
+        accounts: { select: { password: true } },
+      },
+    });
+    expect(after).toEqual({
+      twoFactorEnabled: false,
+      _count: { sessions: 0, passkeys: 0 },
+      accounts: [{ password }],
+    });
+    expect(await prisma.twoFactor.count({ where: { userId: admin.id } })).toBe(0);
+    expect(await prisma.verification.count({ where: { value: admin.id } })).toBe(0);
+    expect((await opsRows(admin.id)).map((r) => r.action)).toEqual([
+      "team.member.recover-2fa.requested",
+      "team.member.recover-2fa.completed",
+    ]);
+    expect((await opsRows(admin.id))[1]).toMatchObject({
+      actorUserId: admin.id,
+      before: { twoFactorEnabled: true },
+      after: { twoFactorEnabled: false, passkeysRemoved: 1, ip: IP },
+    });
+
+    await runScheduled();
+    expect(mockAccountNotice).toHaveBeenCalledWith(
+      expect.objectContaining({ id: admin.id }),
+      { kind: "two-factor-reset-by-email-link", ip: IP },
+    );
+    expect(mockOpsChat).toHaveBeenCalledWith(expect.stringContaining(admin.email));
+    expect(mockAdminsNotice).toHaveBeenCalledWith(
+      expect.objectContaining({
+        adminIds: [peer.id],
+        event: { kind: "admin-two-factor-reset-by-email-link", adminEmail: admin.email, ip: IP },
+      }),
+    );
+
+    // The next password sign-in is an unenrolled session, which the operator gates fence to setup.
+    const signIn = await send("POST", "/sign-in/email", {
+      email: admin.email,
+      password: PASSWORD,
+    });
+    const body = await signIn.json();
+    expect(body).not.toHaveProperty("twoFactorRedirect");
+    expect(body.user).toMatchObject({ id: admin.id, twoFactorEnabled: false });
+  });
+
+  it("works once: of two concurrent uses one resets and the other answers RECOVERY_LINK_INVALID", async () => {
+    const admin = await account("once", "ADMIN");
+    const token = await linkFor(admin.email);
+
+    const answers = await Promise.all([confirm(token), confirm(token)]);
+    await runScheduled();
+
+    expect(answers.map((r) => r.status).sort()).toEqual([200, 400]);
+    const refused = answers.find((r) => r.status === 400);
+    await expect(refused?.json()).resolves.toMatchObject({
+      code: "RECOVERY_LINK_INVALID",
+    });
+    const completed = (await opsRows(admin.id)).filter(
+      (r) => r.action === "team.member.recover-2fa.completed",
+    );
+    expect(completed).toHaveLength(1);
+    expect(
+      mockAccountNotice.mock.calls.filter(
+        ([, event]) => event.kind === "two-factor-reset-by-email-link",
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("opening the link changes nothing: a GET is no endpoint, and the link still works after it", async () => {
+    const admin = await account("get", "ADMIN");
+    const token = await linkFor(admin.email);
+
+    const opened = await send(
+      "GET",
+      `/two-factor-recovery/confirm?token=${encodeURIComponent(token)}`,
+    );
+
+    expect(opened.status).not.toBe(200);
+    const user = { where: { id: admin.id }, select: { twoFactorEnabled: true } };
+    expect(await prisma.user.findUniqueOrThrow(user)).toEqual({ twoFactorEnabled: true });
+    expect((await confirm(token)).status).toBe(200);
+  });
+
+  it.each([
+    [
+      "an expired link",
+      (id: string) =>
+        prisma.verification.updateMany({
+          where: { value: id },
+          data: { expiresAt: new Date(Date.now() - 1_000) },
+        }),
+    ],
+    [
+      "a link outlived by a password change",
+      async (id: string) => {
+        const user = await prisma.user.findUniqueOrThrow({
+          where: { id },
+          select: { id: true, email: true, name: true },
+        });
+        await onPasswordChanged(user, {
+          viaReset: false,
+          notify: false,
+          welcomeIfVerified: false,
+        });
+      },
+    ],
+    [
+      "a link for an account that is no longer an ADMIN",
+      (id: string) =>
+        prisma.user.update({ where: { id }, data: { role: "STAFF" } }),
+    ],
+  ])("%s changes nothing", async (_case, spoil) => {
+    const admin = await account(`spoilt-${emails.length}`, "ADMIN");
+    const token = await linkFor(admin.email);
+    await spoil(admin.id);
+
+    const res = await confirm(token);
+
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toMatchObject({
+      code: "RECOVERY_LINK_INVALID",
+    });
+    expect(await prisma.twoFactor.count({ where: { userId: admin.id } })).toBe(1);
+    expect(
+      (await prisma.user.findUniqueOrThrow({ where: { id: admin.id } })).twoFactorEnabled,
+    ).toBe(true);
+  });
+});
