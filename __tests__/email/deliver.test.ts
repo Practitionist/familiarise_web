@@ -43,7 +43,7 @@ jest.mock("../../lib/prisma", () => ({
     emailSuppression: {
       findUnique: (...args: unknown[]) => mockFindSuppression(...args),
     },
-    // Reads, the trial claim and its end; a stop is only ever started inside a transaction.
+    // Reads, the trial's claim, release and end; a stop is only ever recorded inside a transaction.
     emailSendingStop: {
       findUnique: async () => (await mockStopTable()?.findUnique()) ?? null,
       updateMany: (args: never) => mockStopTable()?.updateMany(args),
@@ -52,7 +52,8 @@ jest.mock("../../lib/prisma", () => ({
     $transaction: (fn: (tx: unknown) => Promise<unknown>) =>
       fn({
         emailOutbox: { updateMany: (args: unknown) => mockTxUpdate(args) },
-        emailSendingStop: mockStopTable(),
+        $queryRaw: (sql: TemplateStringsArray, ...values: unknown[]) =>
+          mockStop.store?.$queryRaw(sql, ...values),
       }),
   },
 }));
@@ -74,7 +75,16 @@ import {
   type RenderedEmail,
 } from "@/lib/email/deliver";
 import { idempotencyKeyFor } from "@/lib/email/idempotency";
-import { dailyStop, fakeStopStore } from "../fixtures/sending-stop-store";
+import {
+  credentialMailBlocked,
+  readSendingStop,
+} from "@/lib/email/sending-stop";
+import prisma from "@/lib/prisma";
+import {
+  dailyStop,
+  fakeStopStore,
+  type FakeStop,
+} from "../fixtures/sending-stop-store";
 
 /** An inline settle: only while unsettled and before the relay spent an attempt on the row. */
 const inline = (id: string) => ({
@@ -341,6 +351,22 @@ describe("while sending is stopped", () => {
     expect(mockSend).toHaveBeenCalledTimes(1);
     expect(mockStop.store.emailSendingStop.updateMany).toHaveBeenCalledTimes(1);
     expect(mockStop.store.current()).toBeNull();
+  });
+});
+
+describe("a failed staging write", () => {
+  it("is reported once by deliver(), and never by stage() for a caller that reports once per run", async () => {
+    delete process.env.RESEND_API_KEY;
+    mockCreate.mockRejectedValue(new Error("connection lost"));
+
+    expect(await stage(message, "WELCOME", { quiet: true })).toBeNull();
+    expect(mockCaptureException).not.toHaveBeenCalled();
+    await deliver(message, "WELCOME");
+
+    expect(
+      mockCaptureException.mock.calls.length +
+        mockCaptureMessage.mock.calls.length,
+    ).toBe(1);
   });
 });
 
@@ -670,6 +696,111 @@ describe("credential send retry", () => {
     });
     expect(mockCaptureException).not.toHaveBeenCalled();
   });
+
+  it("records a reset link's rate limit before anything else, and does not retry a pause longer than its wait", async () => {
+    mockSend.mockResolvedValue(
+      resendError("rate_limit_exceeded", 429, { "retry-after": "30" }),
+    );
+    const staged = await stage(message, "PASSWORD_RESET");
+
+    const result = await settle(
+      attempt(staged, message, "PASSWORD_RESET", { budgetMs: 8_000 }),
+    );
+
+    expect(result.success).toBe(false);
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(mockStop.store?.current()).toMatchObject({ reason: "RATE_LIMIT" });
+    expect(mockTxUpdate.mock.calls[0][0].data).toMatchObject({
+      status: "DEAD_LETTER",
+      lastError: expect.stringMatching(/^stopped:rate_limit: /),
+    });
+  });
+
+  it("keeps the account stop when a reset link's timeout is followed by a quota refusal, and records the link unconfirmed", async () => {
+    mockSend
+      .mockRejectedValueOnce(new DOMException("aborted", "AbortError"))
+      .mockResolvedValueOnce(resendError("daily_quota_exceeded", 429));
+    const staged = await stage(message, "PASSWORD_RESET");
+
+    await settle(
+      attempt(staged, message, "PASSWORD_RESET", { budgetMs: 8_000 }),
+    );
+
+    expect(mockSend).toHaveBeenCalledTimes(2);
+    expect(mockStop.store?.current()).toMatchObject({ reason: "DAILY_QUOTA" });
+    expect(mockTxUpdate.mock.calls[0][0].data).toMatchObject({
+      status: "DEAD_LETTER",
+      lastError: expect.stringMatching(/^review:delivery_unconfirmed: /),
+    });
+  });
+
+  // The request answers by `credentialMailBlocked`; the send after it by the gate in `attempt()`.
+  const SECOND = 1_000;
+  const states: Array<[string, (now: number) => FakeStop | null, boolean]> = [
+    ["no stop", () => null, true],
+    ["a rate-limit pause with 1 s left", (now) => pause(now, SECOND), true],
+    ["3 s left", (now) => pause(now, 3 * SECOND), true],
+    ["4 s left", (now) => pause(now, 4 * SECOND), false],
+    ["60 s left", (now) => pause(now, 60 * SECOND), false],
+    [
+      "a daily quota stop",
+      (now) => dailyStop(new Date(now + 3_600_000)),
+      false,
+    ],
+    [
+      "a monthly quota stop",
+      (now) => ({
+        ...dailyStop(new Date(now + 3_600_000)),
+        reason: "MONTHLY_QUOTA",
+      }),
+      false,
+    ],
+    [
+      "an elapsed stop, trial free",
+      (now) => dailyStop(new Date(now - 1)),
+      true,
+    ],
+    [
+      "an elapsed stop, trial held by another sender",
+      (now) => ({
+        ...dailyStop(new Date(now - 1)),
+        trialUntil: new Date(now + 60 * SECOND),
+      }),
+      true,
+    ],
+  ];
+  function pause(now: number, ms: number): FakeStop {
+    return {
+      reason: "RATE_LIMIT",
+      refusal: "rate_limit_exceeded: slow down",
+      refusedAt: new Date(now - SECOND),
+      until: new Date(now + ms),
+    };
+  }
+
+  it.each(states)(
+    "with %s, refuses the request exactly when the code would not be sent",
+    async (_, stateAt, sent) => {
+      mockSend.mockResolvedValue(ok);
+      mockStop.store = fakeStopStore(stateAt(Date.now()));
+
+      const refused = credentialMailBlocked(
+        await readSendingStop(prisma),
+        new Date(),
+      );
+      await settle(
+        attempt(
+          { id: "fe-c", idempotencyKey: "k" },
+          message,
+          "EMAIL_VERIFICATION",
+          { budgetMs: 8_000 },
+        ),
+      );
+
+      expect(refused).toBe(!sent);
+      expect(mockSend.mock.calls.length > 0).toBe(sent);
+    },
+  );
 
   it.each([
     [

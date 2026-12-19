@@ -133,10 +133,11 @@ function relayFor(campaignId: string, minutesAhead: number) {
     user: prisma.user,
     emailSuppression: prisma.emailSuppression,
     emailSendingStop: prisma.emailSendingStop,
+    $queryRaw: (sql, ...values) => prisma.$queryRaw(sql, ...values),
     $transaction: (fn) =>
       prisma.$transaction((tx) =>
         fn({
-          emailSendingStop: tx.emailSendingStop,
+          $queryRaw: (sql, ...values) => tx.$queryRaw(sql, ...values),
           emailOutbox: {
             updateMany: (args) =>
               tx.emailOutbox.updateMany({

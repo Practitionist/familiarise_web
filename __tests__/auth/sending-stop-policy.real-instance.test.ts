@@ -150,14 +150,15 @@ describe("while sending is stopped", () => {
     ).toBe("We can't send email right now. Please try again later.");
   });
 
-  it("lets the request through for a rate-limit pause of a minute or less", async () => {
+  it("refuses a rate-limit pause the code could not wait out, and lets a 2 s one through", async () => {
+    const reset = () =>
+      call("/request-password-reset", { email: "known@example.test" });
     mockStop.current = stop("RATE_LIMIT", new Date(Date.now() + 30_000));
+    const refused = await reset();
+    mockStop.current = stop("RATE_LIMIT", new Date(Date.now() + 2_000));
+    const admitted = await reset();
 
-    const res = await call("/request-password-reset", {
-      email: "known@example.test",
-    });
-
-    expect(res.status).toBe(200);
+    expect([refused.status, admitted.status]).toEqual([503, 200]);
     expect(mailed).toEqual(["reset:known@example.test"]);
   });
 });

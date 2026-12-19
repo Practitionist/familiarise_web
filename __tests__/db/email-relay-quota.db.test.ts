@@ -19,6 +19,7 @@ jest.mock("resend", () => ({
 import prisma from "../../lib/prisma";
 import {
   hasEmailRetryWork,
+  relayLeftDueMail,
   runEmailRetryTick,
   type FailedEmailStore,
   type RelaySender,
@@ -26,7 +27,12 @@ import {
 } from "../../jobs/email/retry-failed-emails";
 import { attempt, stage } from "../../lib/email/deliver";
 import { emailReplayRefusal } from "../../lib/email/replay-policy";
-import { passSendingGate, readSendingStop } from "../../lib/email/sending-stop";
+import {
+  endSendingStop,
+  passSendingGate,
+  readSendingStop,
+  recordSendingStop,
+} from "../../lib/email/sending-stop";
 
 const MINUTE = 60_000;
 // Real time: the inline send reads the clock itself.
@@ -55,10 +61,11 @@ function scoped(domain: string) {
     user: prisma.user,
     emailSuppression: prisma.emailSuppression,
     emailSendingStop: prisma.emailSendingStop,
+    $queryRaw: (sql, ...values) => prisma.$queryRaw(sql, ...values),
     $transaction: (fn) =>
       prisma.$transaction((tx) =>
         fn({
-          emailSendingStop: tx.emailSendingStop,
+          $queryRaw: (sql, ...values) => tx.$queryRaw(sql, ...values),
           emailOutbox: {
             updateMany: (args) =>
               tx.emailOutbox.updateMany({ ...args, where: scope(args.where) }),
@@ -102,7 +109,17 @@ function scoped(domain: string) {
     const work = await hasEmailRetryWork(probeDb, at, () => false);
     return { work, reads: reads.count };
   };
-  return { store, probe };
+  const dueAtHandoff = (at: Date) =>
+    relayLeftDueMail(
+      {
+        emailOutbox: {
+          findFirst: (args) =>
+            prisma.emailOutbox.findFirst({ ...args, where: scope(args.where) }),
+        },
+      },
+      at,
+    );
+  return { store, probe, dueAtHandoff };
 }
 
 async function seed(
@@ -349,5 +366,68 @@ describe("the sending stop", () => {
       status: "SENT",
       firstAttemptAt: dayLater,
     });
+  });
+
+  it("keeps the stop when a refusal lands while a trial is in flight, so the trial's success cannot end it", async () => {
+    const past = new Date(NOW.getTime() - MINUTE);
+    await prisma.$transaction((tx) =>
+      recordSendingStop(tx, {
+        reason: "DAILY_QUOTA",
+        refusal: "daily_quota_exceeded: reached",
+        refusedAt: new Date(past.getTime() - MINUTE),
+        until: past,
+      }),
+    );
+    const gate = await passSendingGate(prisma, NOW);
+    if (!gate.open || !gate.trialUntil) throw new Error("no trial claimed");
+
+    // A send admitted before the trial comes back rate limited for 30 seconds.
+    const pausedUntil = new Date(NOW.getTime() + 30_000);
+    const recorded = await prisma.$transaction((tx) =>
+      recordSendingStop(tx, {
+        reason: "RATE_LIMIT",
+        refusal: "rate_limit_exceeded: slow down",
+        refusedAt: NOW,
+        until: pausedUntil,
+      }),
+    );
+    await endSendingStop(prisma, gate.trialUntil);
+
+    expect(recorded).toMatchObject({ started: false });
+    expect(await readSendingStop(prisma)).toMatchObject({
+      reason: "RATE_LIMIT",
+      until: pausedUntil,
+    });
+  });
+
+  it("holds campaigns back only while transactional mail is due at the handoff", async () => {
+    const domain = `stop-${randomUUID()}.test`;
+    const { dueAtHandoff } = scoped(domain);
+    await seed(domain, [
+      {
+        name: "later",
+        emailType: "PAYMENT_SUCCESS",
+        entityRef: `payment:${randomUUID()}`,
+        dueMinutesAgo: -30,
+        status: "RETRY",
+      },
+      {
+        name: "campaign",
+        emailType: "NEWSLETTER_BROADCAST",
+        entityRef: `campaign:${randomUUID()}`,
+        dueMinutesAgo: 5,
+      },
+      {
+        name: "code",
+        emailType: "EMAIL_VERIFICATION",
+        entityRef: `user:${randomUUID()}`,
+        dueMinutesAgo: 5,
+      },
+    ]);
+    expect(await dueAtHandoff(NOW)).toBe(false);
+
+    // A row whose recipient recheck threw stays due; so does one that fell due mid-run.
+    await seed(domain, [orgBooking()]);
+    expect(await dueAtHandoff(NOW)).toBe(true);
   });
 });

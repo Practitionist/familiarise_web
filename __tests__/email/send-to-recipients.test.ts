@@ -190,6 +190,30 @@ describe("attemptStaged", () => {
     });
   });
 
+  it("reports a fan-out's failed staging writes once, not once per recipient", async () => {
+    // The row could not be written, so the message went out send-first.
+    mockDeliver.mockResolvedValue({
+      success: true,
+      staged: false,
+      stageFailed: "connection lost",
+    });
+
+    await sendToRecipients({
+      recipients: [allowed, allowed],
+      emailType: "TEST_EMAIL",
+      from: "Familiarise <notifications@mail.test>",
+      subject: () => "Hello",
+      render: () => React.createElement("p", null, "hi"),
+      entityRef: "test:1",
+      budgetMs: 1000,
+    });
+
+    expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
+    expect(mockCaptureMessage.mock.calls[0][1]).toMatchObject({
+      extra: { counts: { stage_failed: 2 } },
+    });
+  });
+
   it("reports a fan-out through sendToRecipients once, with counts by kind", async () => {
     mockDeliver
       .mockResolvedValueOnce(failed("terminal:invalid_api_key"))

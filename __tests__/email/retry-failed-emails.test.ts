@@ -895,6 +895,65 @@ describe("runEmailRetryTick — a lease lost during the pre-send rechecks", () =
 
     expect(batchSend).not.toHaveBeenCalled();
   });
+
+  // The anchor stamp is the one write filtered on an unset anchor; the lease is lost there.
+  const losesLeaseAtStamp = <
+    A extends { where?: { firstAttemptAt?: unknown } },
+  >(
+    write: (args: A) => Promise<Prisma.BatchPayload>,
+    lease: AbortController,
+  ) =>
+    jest.fn(async (args: A) => {
+      if (args.where?.firstAttemptAt === null) lease.abort();
+      return write(args);
+    });
+  const anchorWrites = (at: Date, id: string) => [
+    { where: { id, firstAttemptAt: null }, data: { firstAttemptAt: at } },
+    { where: { id, firstAttemptAt: at }, data: { firstAttemptAt: null } },
+  ];
+
+  it("starts no single send once the lease is lost at the anchor stamp, and clears only that anchor", async () => {
+    const stub = makePrismaStub(makeRow());
+    const lease = new AbortController();
+    stub.prisma.emailOutbox.updateMany = losesLeaseAtStamp(
+      stub.prisma.emailOutbox.updateMany,
+      lease,
+    );
+    const resend = mockResend(accepted);
+
+    await runEmailRetryTick({
+      prisma: stub.prisma,
+      resend,
+      now: () => FROZEN_NOW_MS,
+      signal: lease.signal,
+    });
+
+    expect(resend.send).not.toHaveBeenCalled();
+    expect(stub.stamps).toEqual(anchorWrites(new Date(FROZEN_NOW_MS), "fe-1"));
+  });
+
+  it("starts no batch send once the lease is lost at the anchor stamp, and clears only that anchor", async () => {
+    const stub = makePrismaStub(makeRow(), { batches: [makeBatchRow()] });
+    stub.prisma.emailOutbox.findMany = jest.fn().mockResolvedValue([]);
+    const lease = new AbortController();
+    stub.prisma.emailBatchOutbox.updateMany = losesLeaseAtStamp(
+      stub.prisma.emailBatchOutbox.updateMany,
+      lease,
+    );
+    const batchSend = jest.fn();
+
+    await runEmailRetryTick({
+      prisma: stub.prisma,
+      resend: mockResend(accepted, batchSend),
+      now: () => FROZEN_NOW_MS,
+      signal: lease.signal,
+    });
+
+    expect(batchSend).not.toHaveBeenCalled();
+    expect(stub.batchStamps).toEqual(
+      anchorWrites(new Date(FROZEN_NOW_MS), "feb-1"),
+    );
+  });
 });
 
 describe("runEmailRetryTick — batch replay safety", () => {
@@ -1327,6 +1386,8 @@ describe("runEmailRetryTick — the account-wide sending stop", () => {
         nextRetryAt: new Date("2026-06-17T00:00:00.000Z"),
         lastError:
           "stopped:daily_quota: daily_quota_exceeded: daily_quota_exceeded reached",
+        // Resend refused it outright, so the anchor this call wrote goes too.
+        firstAttemptAt: null,
       },
     });
     expect(result).toMatchObject({

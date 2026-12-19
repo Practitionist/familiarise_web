@@ -270,6 +270,7 @@ describe("email relay settles", () => {
       user: prisma.user,
       emailSuppression: prisma.emailSuppression,
       emailSendingStop: prisma.emailSendingStop,
+      $queryRaw: (sql, ...values) => prisma.$queryRaw(sql, ...values),
       $transaction: (fn) => prisma.$transaction(fn),
       emailOutbox: {
         findMany: (args) =>

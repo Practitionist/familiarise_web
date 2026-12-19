@@ -1,6 +1,7 @@
 /**
- * An in-memory `EmailSendingStop` table for unit tests: the reads and the
- * conditional writes the stop module makes, with the same match rules.
+ * An in-memory `EmailSendingStop` table for unit tests: the reads, the
+ * conditional claim, release and end of a trial, and the atomic upsert that
+ * records a refusal, with the same match rules as the SQL.
  */
 import type { EmailSendingStopReason } from "@prisma/client";
 import type {
@@ -13,50 +14,79 @@ export interface FakeStop {
   refusal: string;
   refusedAt: Date;
   until: Date;
+  trialUntil?: Date | null;
 }
 
-type UntilFilter = Date | { lt: Date } | undefined;
+type Row = FakeStop & { trialUntil: Date | null };
+type Instant = Date | null | { lte?: Date; lt?: Date };
+interface StopWhere {
+  until?: Instant;
+  trialUntil?: Instant;
+  OR?: StopWhere[];
+}
 
-function untilMatches(until: Date, filter: UntilFilter): boolean {
+function instantMatches(value: Date | null, filter: Instant | undefined) {
   if (filter === undefined) return true;
-  if (filter instanceof Date) return until.getTime() === filter.getTime();
-  return until.getTime() < filter.lt.getTime();
+  if (filter === null || filter instanceof Date) {
+    return value?.getTime() === filter?.getTime();
+  }
+  if (value === null) return false;
+  if (filter.lte && value.getTime() > filter.lte.getTime()) return false;
+  if (filter.lt && value.getTime() >= filter.lt.getTime()) return false;
+  return true;
+}
+
+function matches(row: Row, where: StopWhere): boolean {
+  return (
+    instantMatches(row.until, where.until) &&
+    instantMatches(row.trialUntil, where.trialUntil) &&
+    (where.OR === undefined || where.OR.some((or) => matches(row, or)))
+  );
 }
 
 export function fakeStopStore(initial: FakeStop | null = null) {
-  let row: FakeStop | null = initial ? { ...initial } : null;
-  const hits = (where: { until?: UntilFilter }) =>
-    row !== null && untilMatches(row.until, where.until);
+  let row: Row | null = initial
+    ? { ...initial, trialUntil: initial.trialUntil ?? null }
+    : null;
   const emailSendingStop = {
     findUnique: jest.fn(async () => (row ? { ...row } : null)),
-    createMany: jest.fn(async (args: { data: FakeStop | FakeStop[] }) => {
-      if (row) return { count: 0 };
-      const [data] = [args.data].flat();
-      row = {
-        reason: data.reason,
-        refusal: data.refusal,
-        refusedAt: data.refusedAt,
-        until: data.until,
-      };
-      return { count: 1 };
-    }),
     updateMany: jest.fn(
-      async (args: {
-        where: { until?: UntilFilter };
-        data: Partial<FakeStop>;
-      }) => {
-        if (!row || !hits(args.where)) return { count: 0 };
+      async (args: { where: StopWhere; data: Partial<Row> }) => {
+        if (!row || !matches(row, args.where)) return { count: 0 };
         row = { ...row, ...args.data };
         return { count: 1 };
       },
     ),
-    deleteMany: jest.fn(async (args: { where: { until?: UntilFilter } }) => {
-      if (!row || !hits(args.where)) return { count: 0 };
+    deleteMany: jest.fn(async (args: { where: StopWhere }) => {
+      if (!row || !matches(row, args.where)) return { count: 0 };
       row = null;
       return { count: 1 };
     }),
   };
-  return { emailSendingStop, current: () => row };
+  /**
+   * The recording upsert: its parameters are the provider, reason, refusal,
+   * refusedAt and until, in that order. A later deadline wins; a refusal
+   * always ends a trial in flight.
+   */
+  const $queryRaw = jest.fn(
+    async (_sql: TemplateStringsArray, ...values: unknown[]) => {
+      const [, reason, refusal, refusedAt, until] = values as [
+        string,
+        EmailSendingStopReason,
+        string,
+        Date,
+        Date,
+      ];
+      const started = row === null;
+      if (!row || until > row.until) {
+        row = { reason, refusal, refusedAt, until, trialUntil: null };
+      } else {
+        row = { ...row, trialUntil: null };
+      }
+      return [{ ...row, started }];
+    },
+  );
+  return { emailSendingStop, $queryRaw, current: () => row };
 }
 
 export const STOP_UNTIL = new Date("2026-06-17T00:00:00Z");
@@ -71,8 +101,10 @@ export const dailyStop = (until = STOP_UNTIL): FakeStop => ({
 
 /** No sending stop, and transactions on the store itself, for a relay store a test builds by hand. */
 export function noSendingStop(self: () => FailedEmailStore) {
+  const stop = fakeStopStore();
   return {
-    emailSendingStop: fakeStopStore().emailSendingStop,
+    emailSendingStop: stop.emailSendingStop,
+    $queryRaw: stop.$queryRaw,
     $transaction: <T>(fn: (tx: RelayStopTx) => Promise<T>) => fn(self()),
   };
 }

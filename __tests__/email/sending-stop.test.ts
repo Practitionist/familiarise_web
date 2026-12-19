@@ -62,6 +62,8 @@ describe("passSendingGate", () => {
       { open: true, trialUntil },
       expect.objectContaining({ open: false }),
     ]);
+    // The claim is its own column: the deadline still reads as passed.
+    expect(store.current()).toMatchObject({ until: STOP_UNTIL, trialUntil });
 
     await endSendingStop(store, new Date(trialUntil.getTime() + 1));
     expect(store.current()).not.toBeNull();
@@ -71,23 +73,37 @@ describe("passSendingGate", () => {
 });
 
 describe("recordSendingStop", () => {
-  it("starts a stop once and never shortens a later deadline", async () => {
+  const rate = (from: Date) => ({
+    reason: "RATE_LIMIT" as const,
+    refusal: "rate_limit_exceeded: slow down",
+    refusedAt: from,
+    until: new Date(from.getTime() + 300_000),
+  });
+
+  it("starts a stop once, never shortens a later deadline, and returns the row it wrote", async () => {
     const store = fakeStopStore();
     const daily = dailyStop();
     expect(await recordSendingStop(store, daily)).toEqual({
       started: true,
-      stop: daily,
+      stop: expect.objectContaining(daily),
     });
-    const rate = {
-      reason: "RATE_LIMIT" as const,
-      refusal: "rate_limit_exceeded: slow down",
-      refusedAt: daily.refusedAt,
-      until: new Date(daily.refusedAt.getTime() + 300_000),
-    };
-    expect(await recordSendingStop(store, rate)).toEqual({
+    expect(await recordSendingStop(store, rate(daily.refusedAt))).toEqual({
       started: false,
-      stop: daily,
+      stop: expect.objectContaining({ until: daily.until }),
     });
+    expect(store.$queryRaw).toHaveBeenCalledTimes(2);
+  });
+
+  it("ends a trial in flight, so the trial's success cannot delete the stop a later refusal kept", async () => {
+    const store = fakeStopStore(dailyStop());
+    const after = new Date(STOP_UNTIL.getTime() + 1_000);
+    const gate = await passSendingGate(store, after);
+    if (!gate.open || !gate.trialUntil) throw new Error("no trial");
+
+    await recordSendingStop(store, rate(after));
+    await endSendingStop(store, gate.trialUntil);
+
+    expect(store.current()).toMatchObject({ until: rate(after).until });
   });
 });
 
@@ -98,10 +114,10 @@ describe("credential mail while sending is stopped", () => {
     reason: "RATE_LIMIT" as const,
   });
 
-  it("refuses for a quota or a long rate-limit pause, and not for a short pause or an ended stop", () => {
+  it("refuses exactly while the stop has more than the credential wait (3 s) left to run", () => {
     expect(credentialMailBlocked(dailyStop(), now)).toBe(true);
-    expect(credentialMailBlocked(rateFor(5 * 60_000), now)).toBe(true);
-    expect(credentialMailBlocked(rateFor(30_000), now)).toBe(false);
+    expect(credentialMailBlocked(rateFor(4_000), now)).toBe(true);
+    expect(credentialMailBlocked(rateFor(3_000), now)).toBe(false);
     expect(credentialMailBlocked(dailyStop(now), now)).toBe(false);
     expect(credentialMailBlocked(null, now)).toBe(false);
   });
