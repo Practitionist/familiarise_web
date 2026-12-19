@@ -65,7 +65,11 @@ const auth = betterAuth({
       role: { type: "string", required: false, input: false },
     },
   },
-  plugins: [sendingStopPolicy, twoFactor({ issuer: "Familiarise" }), twoFactorRecovery],
+  plugins: [
+    sendingStopPolicy,
+    twoFactor({ issuer: "Familiarise" }),
+    twoFactorRecovery,
+  ],
 });
 
 const emails: string[] = [];
@@ -97,9 +101,11 @@ async function account(
   role: PlatformRole,
   passwordChangedAgoMs = 3 * 24 * HOUR,
 ): Promise<{ id: string; email: string }> {
-  const email = `2fa-recovery-${tag}-${RUN}@example.test`;
+  const email = `2fa-recovery-${tag}-${RUN}@example.test`.toLowerCase();
   emails.push(email);
-  await auth.api.signUpEmail({ body: { email, password: PASSWORD, name: tag } });
+  await auth.api.signUpEmail({
+    body: { email, password: PASSWORD, name: tag },
+  });
   const { id } = await prisma.user.update({
     where: { email },
     data: { role, twoFactorEnabled: true },
@@ -114,7 +120,10 @@ async function account(
 
 /** The password step: answers `twoFactorRedirect` and sets the signed challenge cookie. */
 async function challenge(email: string): Promise<string> {
-  const res = await send("POST", "/sign-in/email", { email, password: PASSWORD });
+  const res = await send("POST", "/sign-in/email", {
+    email,
+    password: PASSWORD,
+  });
   await expect(res.json()).resolves.toMatchObject({ twoFactorRedirect: true });
   return res.headers
     .getSetCookie()
@@ -177,14 +186,19 @@ describe("asking for a recovery link at the sign-in prompt", () => {
 
   it("sends an ADMIN one hashed, 15-minute link after the answer, audited and posted to ops chat", async () => {
     const admin = await account("admin-link", "ADMIN");
-    const before = await prisma.verification.count({ where: { value: admin.id } });
+    const before = await prisma.verification.count({
+      where: { value: admin.id },
+    });
     const res = await request(await challenge(admin.email));
 
     expect(res.status).toBe(200);
     expect(mockSendLink).not.toHaveBeenCalled();
     await runScheduled();
 
-    expect(mockLimited).toHaveBeenCalledWith("two-factor-recovery-limiter", admin.id);
+    expect(mockLimited).toHaveBeenCalledWith(
+      "two-factor-recovery-limiter",
+      admin.id,
+    );
     expect(mockSendLink).toHaveBeenCalledTimes(1);
     const [{ token, email, userId }] = mockSendLink.mock.calls[0];
     expect({ email, userId }).toEqual({ email: admin.email, userId: admin.id });
@@ -204,7 +218,9 @@ describe("asking for a recovery link at the sign-in prompt", () => {
         after: expect.objectContaining({ ip: IP }),
       }),
     ]);
-    expect(mockOpsChat).toHaveBeenCalledWith(expect.stringContaining(admin.email));
+    expect(mockOpsChat).toHaveBeenCalledWith(
+      expect.stringContaining(admin.email),
+    );
     expect(mockOpsChat).toHaveBeenCalledWith(expect.stringContaining(IP));
   });
 
@@ -217,7 +233,9 @@ describe("asking for a recovery link at the sign-in prompt", () => {
       const adminAnswer = [adminRes.status, await adminRes.json()];
       scheduled.length = 0;
       jest.clearAllMocks();
-      const rowsBefore = await prisma.verification.count({ where: { value: other.id } });
+      const rowsBefore = await prisma.verification.count({
+        where: { value: other.id },
+      });
 
       const res = await request(await challenge(other.email));
       await runScheduled();
@@ -228,9 +246,9 @@ describe("asking for a recovery link at the sign-in prompt", () => {
       expect(mockOpsChat).not.toHaveBeenCalled();
       expect(await opsRows(other.id)).toEqual([]);
       // Only the sign-in's own challenge row.
-      expect(await prisma.verification.count({ where: { value: other.id } })).toBe(
-        rowsBefore + 1,
-      );
+      expect(
+        await prisma.verification.count({ where: { value: other.id } }),
+      ).toBe(rowsBefore + 1);
     },
   );
 
@@ -252,7 +270,9 @@ describe("asking for a recovery link at the sign-in prompt", () => {
         availableAt: new Date(updatedAt.getTime() + 48 * HOUR),
       },
     );
-    expect(mockOpsChat).toHaveBeenCalledWith(expect.stringContaining(admin.email));
+    expect(mockOpsChat).toHaveBeenCalledWith(
+      expect.stringContaining(admin.email),
+    );
     expect(await opsRows(admin.id)).toEqual([
       expect.objectContaining({ action: "team.member.recover-2fa.refused" }),
     ]);
@@ -313,7 +333,10 @@ describe("using the link", () => {
     const peer = await account("reset-peer", "ADMIN");
     const banned = await account("reset-banned", "ADMIN");
     const staff = await account("reset-staff", "STAFF");
-    await prisma.user.update({ where: { id: banned.id }, data: { banned: true } });
+    await prisma.user.update({
+      where: { id: banned.id },
+      data: { banned: true },
+    });
     await prisma.passkey.create({
       data: {
         userId: admin.id,
@@ -347,8 +370,12 @@ describe("using the link", () => {
       _count: { sessions: 0, passkeys: 0 },
       accounts: [{ password }],
     });
-    expect(await prisma.twoFactor.count({ where: { userId: admin.id } })).toBe(0);
-    expect(await prisma.verification.count({ where: { value: admin.id } })).toBe(0);
+    expect(await prisma.twoFactor.count({ where: { userId: admin.id } })).toBe(
+      0,
+    );
+    expect(
+      await prisma.verification.count({ where: { value: admin.id } }),
+    ).toBe(0);
     expect((await opsRows(admin.id)).map((r) => r.action)).toEqual([
       "team.member.recover-2fa.requested",
       "team.member.recover-2fa.completed",
@@ -364,7 +391,9 @@ describe("using the link", () => {
       expect.objectContaining({ id: admin.id }),
       { kind: "two-factor-reset-by-email-link", ip: IP },
     );
-    expect(mockOpsChat).toHaveBeenCalledWith(expect.stringContaining(admin.email));
+    expect(mockOpsChat).toHaveBeenCalledWith(
+      expect.stringContaining(admin.email),
+    );
     expect(mockAdminsNotice).toHaveBeenCalledTimes(1);
     const [{ adminIds, event }] = mockAdminsNotice.mock.calls[0];
     expect(event).toEqual({
@@ -420,8 +449,13 @@ describe("using the link", () => {
     );
 
     expect(opened.status).not.toBe(200);
-    const user = { where: { id: admin.id }, select: { twoFactorEnabled: true } };
-    expect(await prisma.user.findUniqueOrThrow(user)).toEqual({ twoFactorEnabled: true });
+    const user = {
+      where: { id: admin.id },
+      select: { twoFactorEnabled: true },
+    };
+    expect(await prisma.user.findUniqueOrThrow(user)).toEqual({
+      twoFactorEnabled: true,
+    });
     expect((await confirm(token)).status).toBe(200);
   });
 
@@ -464,9 +498,12 @@ describe("using the link", () => {
     await expect(res.json()).resolves.toMatchObject({
       code: "RECOVERY_LINK_INVALID",
     });
-    expect(await prisma.twoFactor.count({ where: { userId: admin.id } })).toBe(1);
+    expect(await prisma.twoFactor.count({ where: { userId: admin.id } })).toBe(
+      1,
+    );
     expect(
-      (await prisma.user.findUniqueOrThrow({ where: { id: admin.id } })).twoFactorEnabled,
+      (await prisma.user.findUniqueOrThrow({ where: { id: admin.id } }))
+        .twoFactorEnabled,
     ).toBe(true);
   });
 });

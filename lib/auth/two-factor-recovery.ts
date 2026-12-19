@@ -81,7 +81,8 @@ function clientIp(headers: Headers | undefined): string | null {
   return ip === "unknown_ip" ? null : ip;
 }
 
-const where = (ip: string | null) => (ip ? `from ${ip}` : "from an unknown address");
+const where = (ip: string | null) =>
+  ip ? `from ${ip}` : "from an unknown address";
 
 const invalidLink = () =>
   new APIError("BAD_REQUEST", {
@@ -208,7 +209,10 @@ async function announceReset(
   });
   const { sendAdminsSecurityNoticeEmail } = await import("@/lib/email");
   await Promise.all([
-    sendSecurityEventEmail(user, { kind: "two-factor-reset-by-email-link", ip }),
+    sendSecurityEventEmail(user, {
+      kind: "two-factor-reset-by-email-link",
+      ip,
+    }),
     postOpsChat(
       `:rotating_light: 2FA for ${user.email} was reset by email link ${where(ip)}. They must enrol again at their next sign-in.`,
     ),
@@ -242,16 +246,18 @@ export const twoFactorRecovery = {
         const challenge = identifier
           ? await ctx.context.internalAdapter.findVerificationValue(identifier)
           : null;
-        if (!challenge || new Date(challenge.expiresAt).getTime() <= Date.now()) {
+        if (
+          !challenge ||
+          new Date(challenge.expiresAt).getTime() <= Date.now()
+        ) {
           throw new APIError("UNAUTHORIZED", {
             code: "INVALID_TWO_FACTOR_COOKIE",
             message: "Sign in again to start a new verification.",
           });
         }
         const userId = challenge.value;
-        const { applyRateLimit, twoFactorRecoveryLimiter } = await import(
-          "@/lib/rate-limit"
-        );
+        const { applyRateLimit, twoFactorRecoveryLimiter } =
+          await import("@/lib/rate-limit");
         if (!(await applyRateLimit(twoFactorRecoveryLimiter, userId))) {
           const ip = clientIp(ctx.headers);
           const adapter = ctx.context.internalAdapter;

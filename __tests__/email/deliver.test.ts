@@ -436,21 +436,21 @@ describe("credential emails", () => {
   it.each(["EMAIL_VERIFICATION", "TWO_FACTOR_RECOVERY"])(
     "%s stages a redacted body so the outbox never holds a live code or link",
     async (emailType) => {
-    process.env.RESEND_API_KEY = "re_test";
-    mockCreate.mockResolvedValue({ id: "fe-cred" });
-    mockSend.mockResolvedValue({ data: { id: "re-cred" }, error: null });
-    mockUpdate.mockResolvedValue({});
+      process.env.RESEND_API_KEY = "re_test";
+      mockCreate.mockResolvedValue({ id: "fe-cred" });
+      mockSend.mockResolvedValue({ data: { id: "re-cred" }, error: null });
+      mockUpdate.mockResolvedValue({});
 
-    await deliver(
-      { ...message, html: "<p>123456</p>", text: "123456" },
-      emailType,
-    );
+      await deliver(
+        { ...message, html: "<p>123456</p>", text: "123456" },
+        emailType,
+      );
 
-    const data = mockCreate.mock.calls[0][0].data;
-    expect(data.htmlBody).not.toContain("123456");
-    expect(data.textBody).toBeNull();
-    // The inline send still carries the real message.
-    expect(mockSend.mock.calls[0][0].html).toContain("123456");
+      const data = mockCreate.mock.calls[0][0].data;
+      expect(data.htmlBody).not.toContain("123456");
+      expect(data.textBody).toBeNull();
+      // The inline send still carries the real message.
+      expect(mockSend.mock.calls[0][0].html).toContain("123456");
     },
   );
 });
@@ -459,25 +459,25 @@ describe("per-recipient daily cap", () => {
   it.each(["PASSWORD_RESET", "TWO_FACTOR_RECOVERY"])(
     "drops the sixth %s mail to one address before staging, and leaves other types alone",
     async (emailType) => {
-    process.env.RESEND_API_KEY = "re_test";
-    mockCreate.mockResolvedValue({ id: "fe-cap" });
-    mockUpdate.mockResolvedValue({});
-    mockSend.mockResolvedValue({ data: { id: "rs-cap" }, error: null });
-    const reset = { ...message, to: "Capped@Example.com " };
+      process.env.RESEND_API_KEY = "re_test";
+      mockCreate.mockResolvedValue({ id: "fe-cap" });
+      mockUpdate.mockResolvedValue({});
+      mockSend.mockResolvedValue({ data: { id: "rs-cap" }, error: null });
+      const reset = { ...message, to: "Capped@Example.com " };
 
-    for (let i = 0; i < 5; i++) {
-      expect((await deliver(reset, emailType)).success).toBe(true);
-    }
-    const capped = await deliver(
-      { ...reset, to: "capped@example.com" },
-      emailType,
-    );
+      for (let i = 0; i < 5; i++) {
+        expect((await deliver(reset, emailType)).success).toBe(true);
+      }
+      const capped = await deliver(
+        { ...reset, to: "capped@example.com" },
+        emailType,
+      );
 
-    expect(capped.success).toBe(false);
-    expect(mockCreate).toHaveBeenCalledTimes(5);
-    expect(mockSend).toHaveBeenCalledTimes(5);
-    expect((await deliver(reset, "WELCOME")).success).toBe(true);
-    expect((await deliver(reset, "STAFF_INVITE")).success).toBe(true);
+      expect(capped.success).toBe(false);
+      expect(mockCreate).toHaveBeenCalledTimes(5);
+      expect(mockSend).toHaveBeenCalledTimes(5);
+      expect((await deliver(reset, "WELCOME")).success).toBe(true);
+      expect((await deliver(reset, "STAFF_INVITE")).success).toBe(true);
     },
   );
 });

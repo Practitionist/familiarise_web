@@ -176,19 +176,148 @@ operator off:
 
 ## Lost authenticator (admin 2FA reset)
 
-1. The operator can still sign in with a **backup code** (each works once)
-   and generate fresh codes in their 2FA settings. Operators cannot turn 2FA
-   off, so moving to a new authenticator needs the reset below.
-2. If no backup code is left, confirm their identity **out of band** (video
-   call, manager confirmation). Whoever holds the password when 2FA is reset
-   enrols the new authenticator.
-3. An ADMIN opens **Team** and chooses **Reset 2FA** with a reason. This deletes
-   the stored TOTP secret and backup codes, clears `twoFactorEnabled` and ends
-   every session for that operator. It is audited as `team.member.reset-2fa`.
-4. The operator signs in with their password and is sent straight to
-   `/auth/two-factor/setup`; nothing else is reachable until they enrol.
+Pick the first path that fits.
 
-If the **only** ADMIN loses their authenticator, nobody can open Team. Recovery
-needs direct database access (delete their `TwoFactor` row and set
-`twoFactorEnabled = false`, then delete their sessions). `scripts/bootstrap-admin.ts`
-cannot help: it refuses once any ADMIN exists. Keep at least two ADMINs.
+| Who                              | Situation                                                          | Path                                                                                                                             |
+| -------------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| Any operator                     | Has a backup code                                                  | "Use a backup code" at the sign-in prompt, then generate fresh codes in Settings                                                 |
+| STAFF                            | No backup code left                                                | An ADMIN's **Reset 2FA** on the Team page (below)                                                                                |
+| ADMIN                            | No backup code left                                                | "Can't use your authenticator or backup codes?" at the sign-in prompt: an emailed one-time link                                  |
+| ADMIN, the email link won't work | Password changed in the last 48 hours, email stopped, mailbox lost | Another ADMIN's **Reset 2FA**; with no other ADMIN, the [break-glass SQL](#break-glass-the-owner-clears-their-own-second-factor) |
+
+### Reset 2FA for another operator
+
+1. Confirm the operator's identity **out of band** (video call, manager
+   confirmation). Whoever holds the mailbox when 2FA is reset sets the next
+   password and enrols the new authenticator.
+2. An ADMIN opens **Team** and chooses **Reset 2FA** with a reason. In one
+   transaction this deletes the TOTP secret, backup codes and passkeys, clears
+   `twoFactorEnabled`, replaces the password with random bytes and ends every
+   session. It is audited as `team.member.reset-2fa`.
+3. The operator gets a set-password link and a reset notice by email, sets a
+   new password, signs in and is sent straight to `/auth/two-factor/setup`;
+   nothing else is reachable until they enrol.
+
+An ADMIN cannot reset their own account here (`SELF_RESET_FORBIDDEN`).
+
+### Email-link recovery for an ADMIN
+
+At the sign-in prompt (the password is already proven), **Can't use your
+authenticator or backup codes?** then **Email me a recovery link**. Every
+account gets the same answer; only an enrolled ADMIN whose password has not
+changed in the last 48 hours gets a link. The link works once, for 15 minutes,
+and its page changes nothing until the button is pressed. Using it removes the
+authenticator, backup codes and passkeys, ends every session and keeps the
+password; the next sign-in goes to `/auth/two-factor/setup`.
+
+Every request posts to ops chat and writes `team.member.recover-2fa.requested`
+(or `.refused`); every use posts to ops chat, writes
+`team.member.recover-2fa.completed`, mails the account a "two-factor was reset"
+notice and mails every other active ADMIN. An alert nobody on the team expects
+means someone holds the password: change it and check the mailbox.
+
+### Break-glass: the owner clears their own second factor
+
+Use this only when all three hold: the ADMIN cannot use the authenticator or
+any backup code; the email link is not possible (the password changed within
+48 hours, email is stopped, the mailbox is lost or the link failed); and no
+other ADMIN can use **Reset 2FA**.
+
+The owner runs it in person in the Supabase dashboard of **familiarise-prod**,
+which has its own sign-in and second factor. **Do not run it through the
+Supabase MCP or any agent**, and never hand it to one.
+
+Paste the ADMIN's id in place of `00000000-0000-0000-0000-000000000000`
+everywhere; the SQL editor has no variables.
+
+**Step 1. Read only: the right person, and what will change.**
+
+```sql
+SELECT u.id, u.email, u.role, u."twoFactorEnabled",
+       (SELECT count(*) FROM "TwoFactor"    t WHERE t."userId" = u.id) AS two_factor_rows,
+       (SELECT count(*) FROM "Passkey"      p WHERE p."userId" = u.id) AS passkeys,
+       (SELECT count(*) FROM "Session"      s WHERE s."userId" = u.id) AS sessions,
+       (SELECT count(*) FROM "Verification" v WHERE v.value    = u.id::text) AS pending_tokens
+FROM "User" u
+WHERE u.email = lower('owner@example.com');
+```
+
+**Step 2. The reset, in one transaction.**
+
+```sql
+BEGIN;
+
+-- Stop unless the id is an ADMIN.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM "User"
+                 WHERE id = '00000000-0000-0000-0000-000000000000'::uuid
+                   AND role = 'ADMIN') THEN
+    RAISE EXCEPTION 'not an ADMIN: nothing changed';
+  END IF;
+END $$;
+
+-- End every session and close its access-log row.
+WITH ended AS (
+  DELETE FROM "Session"
+  WHERE "userId" = '00000000-0000-0000-0000-000000000000'::uuid
+  RETURNING id
+)
+UPDATE "SessionAccessLog"
+SET "endedAt" = now(), "endReason" = 'REVOKED'
+WHERE "sessionId" IN (SELECT id FROM ended) AND "endedAt" IS NULL;
+
+DELETE FROM "TwoFactor"    WHERE "userId" = '00000000-0000-0000-0000-000000000000'::uuid;
+DELETE FROM "Passkey"      WHERE "userId" = '00000000-0000-0000-0000-000000000000'::uuid;
+DELETE FROM "Verification" WHERE value    = '00000000-0000-0000-0000-000000000000';
+
+UPDATE "User"
+SET "twoFactorEnabled" = false, "updatedAt" = now()
+WHERE id = '00000000-0000-0000-0000-000000000000'::uuid;
+
+-- The audit row. OpsActionLog is append-only, so it cannot be edited later.
+INSERT INTO "OpsActionLog"
+  (id, "actorUserId", "actorRole", surface, action, "targetKind", "targetId",
+   reason, "before", "after", "correlationId", "createdAt")
+VALUES
+  (uuidv7(),
+   '00000000-0000-0000-0000-000000000000'::uuid, 'ADMIN', 'users.moderate',
+   'team.member.reset-2fa.break-glass', 'User',
+   '00000000-0000-0000-0000-000000000000',
+   'Break-glass: lost authenticator and backup codes; cleared by the owner in the Supabase dashboard. <one line: why the email link was not used>',
+   '{"twoFactorEnabled": true}'::jsonb,
+   '{"twoFactorEnabled": false, "via": "supabase-sql"}'::jsonb,
+   'user:00000000-0000-0000-0000-000000000000',
+   now());
+
+COMMIT;
+```
+
+It deletes the user's sessions (stamping their access-log rows `REVOKED`),
+their `TwoFactor` row, passkeys and pending tokens (sign-in challenges, reset
+and recovery links); updates one `User` row; and inserts one `OpsActionLog`
+row. The password is **not** changed: if it may be known to someone else,
+finish these steps and then use **Forgot password** before enrolling.
+
+**Step 3. Verify.** Run Step 1 again: expect `twoFactorEnabled = false` and
+zero `two_factor_rows`, `passkeys`, `sessions` and `pending_tokens`. Then:
+
+```sql
+SELECT action, "createdAt" FROM "OpsActionLog"
+WHERE "targetId" = '00000000-0000-0000-0000-000000000000'
+ORDER BY "createdAt" DESC LIMIT 3;
+```
+
+**Step 4. Enrol again and tell the team.** Sign in with the password; you land
+on `/auth/two-factor/setup`. Enrol, save the new backup codes and expect the
+"authenticator added" email. SQL sends no notices, so post one line in ops chat
+by hand: "Break-glass 2FA reset done for <email>; enrolled again at <time>."
+
+`scripts/bootstrap-admin.ts` cannot help here: it refuses once any ADMIN exists.
+
+## Deprecated & Superseded Approaches
+
+- **"Keep at least two ADMINs" and "only direct database access helps"**: the
+  only-ADMIN lockout had no in-app path. It is replaced by email-link recovery
+  and the audited break-glass SQL above; no rule depends on how many ADMINs
+  exist.

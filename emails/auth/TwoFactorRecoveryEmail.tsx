@@ -27,8 +27,8 @@ export const TwoFactorRecoveryEmail = ({
     <Text style={paragraph}>Hi {name},</Text>
     <Text style={paragraph}>
       Someone signed in to your account with the right password and asked to
-      reset two-factor sign-in. If it was you, open this link within 15
-      minutes. It works once.
+      reset two-factor sign-in. If it was you, open this link within 15 minutes.
+      It works once.
     </Text>
     <Section style={buttonContainer}>
       <Button style={button} href={recoveryLink}>
