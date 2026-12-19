@@ -42,6 +42,14 @@ async function world(db: Tx | typeof prisma) {
     data: { name: "Database tier org", slug: `db-tier-${randomUUID()}` },
     select: { id: true, name: true },
   });
+  // A verified domain lifts the unverified organisation's five-seat cap.
+  await db.orgDomainClaim.create({
+    data: {
+      organizationId: org.id,
+      domain: `${randomUUID()}.example.invalid`,
+      verifiedAt: new Date(),
+    },
+  });
   const member = await db.orgMembership.create({
     data: { userId: user.id, organizationId: org.id, role: "OWNER" },
     select: { id: true },
@@ -201,7 +209,8 @@ describe("organisation invitation emails", () => {
 });
 
 describe("the limit under concurrency", () => {
-  const made: { orgId?: string; userId?: string } = {};
+  // Committed rows on the disposable database; its queued emails go, so no relay test meets them.
+  const made: { orgId?: string } = {};
   afterAll(async () => {
     if (!made.orgId) return;
     const ids = await prisma.invitation.findMany({
@@ -211,14 +220,11 @@ describe("the limit under concurrency", () => {
     await prisma.emailOutbox.deleteMany({
       where: { entityRef: { in: ids.map((i) => `orgInvite:${i.id}`) } },
     });
-    await prisma.organization.delete({ where: { id: made.orgId } });
-    await prisma.user.delete({ where: { id: made.userId } });
   });
 
   it("two invitations racing for the last email of the day: one is sent, the other recorded not sent", async () => {
     const w = await world(prisma);
     made.orgId = w.orgId;
-    made.userId = w.userId;
     for (let i = 1; i < ORG_INVITATION_DAILY_EMAILS; i++) {
       await prisma.$transaction((tx) => issueInvitation(tx, w.base(address())));
     }
