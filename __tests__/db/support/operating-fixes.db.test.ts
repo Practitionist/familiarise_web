@@ -909,9 +909,9 @@ describe("the customer's case page shows the case's refund", () => {
       learner,
       { startsAt: futureAt(3, 9), endsAt: futureAt(3, 10) },
       {
-        status: "CONFIRMED",
+        status: "APPROVED",
         isTentative: false,
-        payment: { status: "SUCCEEDED" },
+        payment: { status: "SUCCEEDED", expiresAt: null },
       },
     );
     const filed = await seedCase(learner.userId, {
