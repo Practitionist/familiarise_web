@@ -80,6 +80,7 @@ import { idempotencyKeyFor } from "@/lib/email/idempotency";
 import {
   credentialMailBlocked,
   readSendingStop,
+  recordSendingStop,
 } from "@/lib/email/sending-stop";
 import prisma from "@/lib/prisma";
 import {
@@ -780,6 +781,47 @@ describe("credential send retry", () => {
     await jest.advanceTimersByTimeAsync(10_000);
     return pending;
   }
+
+  // Another sender's refusal ends the trial: the store's upsert clears the claim and moves the deadline on.
+  const refusedElsewhere = () =>
+    recordSendingStop(
+      mockStop.store ?? fakeStopStore(),
+      dailyStop(new Date(Date.now() + 3_600_000)),
+    );
+
+  it("makes no retry once another sender's refusal ended the trial it held", async () => {
+    mockStop.store = fakeStopStore(dailyStop(new Date(Date.now() - 1_000)));
+    mockSend.mockImplementationOnce(async () => {
+      await refusedElsewhere();
+      return resendError("internal_server_error", 500);
+    });
+    const staged = await stage(message, "PASSWORD_RESET");
+
+    const result = await settle(
+      attempt(staged, message, "PASSWORD_RESET", { budgetMs: 8_000 }),
+    );
+
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(result.success).toBe(false);
+  });
+
+  it("makes no first call when a refusal ended its trial while the anchor was written, and clears that anchor", async () => {
+    mockStop.store = fakeStopStore(dailyStop(new Date(Date.now() - 1_000)));
+    mockUpdateMany.mockImplementationOnce(async () => {
+      await refusedElsewhere();
+      return { count: 1 };
+    });
+    const staged = await stage(message, "APPOINTMENT_BOOKED");
+
+    const result = await settle(
+      attempt(staged, message, "APPOINTMENT_BOOKED", { budgetMs: 8_000 }),
+    );
+
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(result.success).toBe(false);
+    const [stamp, clear] = mockUpdateMany.mock.calls.map(([args]) => args);
+    expect(clear.where.firstAttemptAt).toEqual(stamp.data.firstAttemptAt);
+  });
 
   it("waits out a rate-limit 429's retry-after, resends under the same row key, and marks the row SENT", async () => {
     mockSend

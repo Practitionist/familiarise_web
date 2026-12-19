@@ -80,25 +80,60 @@ describe("releaseReservedMail", () => {
     // 60 of 100: campaigns are still held; the rest has room.
     const released = await releaseReservedMail(
       { emailOutbox: { updateMany } },
-      usage(60),
+      { usage: usage(60), stop: null },
       now,
     );
     expect(released).toBe(4);
     expect(updateMany.mock.calls.map(([args]) => args)).toEqual([
       {
+        // With no stop left, mail a stop held goes too.
         where: {
           status: { in: ["PENDING", "RETRY"] },
-          lastError: { startsWith: "reserved:" },
           nextRetryAt: { gt: now },
-          AND: [HELD_TIER_WHERE.REQUIRED],
+          AND: [
+            HELD_TIER_WHERE.REQUIRED,
+            {
+              OR: [
+                { lastError: { startsWith: "reserved:" } },
+                { lastError: { startsWith: "stopped:" } },
+              ],
+            },
+          ],
         },
         data: { nextRetryAt: now },
       },
       {
-        where: expect.objectContaining({ AND: [HELD_TIER_WHERE.OPTIONAL] }),
+        where: expect.objectContaining({
+          AND: [HELD_TIER_WHERE.OPTIONAL, expect.anything()],
+        }),
         data: { nextRetryAt: new Date(now.getTime() + 1_000) },
       },
     ]);
+  });
+});
+
+describe("releaseReservedMail while a stop holds", () => {
+  it("leaves mail the stop held where it is", async () => {
+    const updateMany = jest.fn(
+      async (_args: Prisma.EmailOutboxUpdateManyArgs) => ({ count: 0 }),
+    );
+    await releaseReservedMail(
+      { emailOutbox: { updateMany } },
+      {
+        usage: usage(10),
+        stop: {
+          reason: "DAILY_QUOTA",
+          refusal: "daily_quota_exceeded",
+          refusedAt: now,
+          until: midnight,
+          trialUntil: null,
+        },
+      },
+      now,
+    );
+    for (const [args] of updateMany.mock.calls) {
+      expect(JSON.stringify(args.where)).not.toContain("stopped:");
+    }
   });
 });
 

@@ -728,7 +728,11 @@ describe("banners", () => {
       <SystemHealthBanners
         fleet={RUNNING_SCHEDULE}
         emailStop={{
-          stop: { reason: "DAILY_QUOTA", until: "2026-10-24T00:00:00.000Z" },
+          stop: {
+            reason: "DAILY_QUOTA",
+            until: "2026-10-24T00:00:00.000Z",
+            fromLimit: false,
+          },
           usage: [],
           heldTiers: [],
           waiting: 12,
@@ -742,7 +746,7 @@ describe("banners", () => {
     );
     const banner = screen.getByText(/^Email sending stopped until/);
     expect(banner.textContent).toMatch(
-      /^Email sending stopped until .+ \(daily sending quota reached\), 12 emails waiting\.$/,
+      /^Email sending stopped until .+ \(daily sending quota reached; Resend refused a send\), 12 emails waiting\.$/,
     );
   });
 
@@ -770,6 +774,34 @@ describe("banners", () => {
       "Email quota: daily 80 of 100 used, monthly 1200 of 3000 used; optional and campaign mail held until the quota resets or allows more, 3 emails waiting.",
     );
     expect(screen.queryByText(/^Email sending stopped/)).toBeNull();
+  });
+
+  it("says a stop the plan limit wrote is lifted by a higher limit", () => {
+    wrap(
+      <SystemHealthBanners
+        fleet={RUNNING_SCHEDULE}
+        emailStop={{
+          stop: {
+            reason: "DAILY_QUOTA",
+            until: "2026-10-24T00:00:00.000Z",
+            fromLimit: true,
+          },
+          usage: [],
+          heldTiers: [],
+          waiting: 2,
+          limits: [],
+          limitsFrom: "admin",
+          usageReadAt: null,
+          planSetBy: null,
+          reserveOff: false,
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(/^Email sending stopped until/).textContent,
+    ).toContain(
+      "daily sending quota reached; the plan limit in force was reached, and a higher limit lifts it",
+    );
   });
 
   it("warns that the email reserve is off while no monthly limit is known", () => {

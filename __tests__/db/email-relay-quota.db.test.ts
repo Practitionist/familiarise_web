@@ -23,6 +23,7 @@ import { memoryAdapter } from "better-auth/adapters/memory";
 import { emailOTP } from "better-auth/plugins";
 import prisma from "../../lib/prisma";
 import { sendingStopPolicy } from "../../lib/auth/sending-stop-policy";
+import { scrubMailFootprintTx } from "../../lib/compliance/erasure/mail-footprint";
 import {
   quotaFromHeaders,
   recordQuotaUsage,
@@ -44,6 +45,7 @@ import {
   passSendingGate,
   readSendingStop,
   recordSendingStop,
+  stopSending,
 } from "../../lib/email/sending-stop";
 
 const MINUTE = 60_000;
@@ -825,5 +827,158 @@ describe("quota reserves", () => {
     for (const id of [ids.required, ids.optional, ids.campaign]) {
       expect((await read(id)).status).toBe("SENT");
     }
+  });
+});
+
+describe("the queue a stop holds", () => {
+  it("holds required and optional mail with no entity reference, each tier a second apart", async () => {
+    const domain = `hold-${randomUUID()}.test`;
+    const due = new Date(NOW.getTime() - MINUTE);
+    const row = (name: string, deliveryCategory: "APPOINTMENTS" | null) =>
+      prisma.emailOutbox.create({
+        data: {
+          recipient: `${name}@${domain}`,
+          subject: name,
+          htmlBody: "<p>hi</p>",
+          emailType: "PAYMENT_SUCCESS",
+          deliveryCategory,
+          status: "PENDING",
+          nextRetryAt: due,
+        },
+        select: { id: true },
+      });
+    const required = await row("required", null);
+    const optional = await row("optional", "APPOINTMENTS");
+
+    const outcome = await stopSending(
+      scoped(domain).store,
+      {
+        reason: "DAILY_QUOTA",
+        refusal: "daily_quota_exceeded: reached",
+        refusedAt: NOW,
+        until: RESET,
+      },
+      async () => 0,
+    );
+
+    expect(outcome?.held).toBe(2);
+    expect((await read(required.id)).nextRetryAt).toEqual(RESET);
+    expect((await read(optional.id)).nextRetryAt).toEqual(
+      new Date(RESET.getTime() + 1_000),
+    );
+  });
+});
+
+describe("an erasure that commits while a send waits at the gate", () => {
+  /** The relay's store, limited to one row and one batch, erasing `email` on the gate's read. */
+  function erasingAtGate(
+    scope: { rowId?: string; batchId?: string },
+    email: string,
+  ): FailedEmailStore {
+    let reads = 0;
+    const base = scoped("@none.invalid").store;
+    return {
+      ...base,
+      emailSendingStop: {
+        ...prisma.emailSendingStop,
+        findUnique: async (args) => {
+          reads += 1;
+          // The run reads the stop first; the second read is this send's gate.
+          if (reads === 2) {
+            await prisma.$transaction((tx) =>
+              scrubMailFootprintTx(tx, { userId: randomUUID(), email }),
+            );
+          }
+          return prisma.emailSendingStop.findUnique(args);
+        },
+      },
+      emailOutbox: {
+        findMany: async (args) =>
+          scope.rowId
+            ? prisma.emailOutbox.findMany({
+                ...args,
+                where: { AND: [args.where ?? {}, { id: scope.rowId }] },
+              })
+            : [],
+        updateMany: (args) => prisma.emailOutbox.updateMany(args),
+      },
+      emailBatchOutbox: {
+        findMany: async (args) =>
+          scope.batchId
+            ? prisma.emailBatchOutbox.findMany({
+                ...args,
+                where: { AND: [args.where ?? {}, { id: scope.batchId }] },
+              })
+            : [],
+        updateMany: (args) => prisma.emailBatchOutbox.updateMany(args),
+      },
+    };
+  }
+
+  it("sends a batch nothing from the copy it read once the erasure narrowed it, and the rest on the next run", async () => {
+    const domain = `erase-${randomUUID()}.test`;
+    const keep = {
+      from: "news@mail.test",
+      to: `keep@${domain}`,
+      subject: "s",
+      html: "<p/>",
+    };
+    const gone = { ...keep, to: `gone@${domain}` };
+    const batch = await prisma.emailBatchOutbox.create({
+      data: {
+        idempotencyKey: `NEWSLETTER_BROADCAST/${randomUUID()}`,
+        emailType: "NEWSLETTER_BROADCAST",
+        payload: [keep, gone],
+        nextRetryAt: new Date(NOW.getTime() - MINUTE),
+      },
+      select: { id: true },
+    });
+    const batchSend = jest
+      .fn()
+      .mockResolvedValue({ data: {}, error: null, headers: null });
+    const relaySender: RelaySender = {
+      emails: { send: jest.fn() },
+      batch: { send: batchSend },
+    };
+
+    await runEmailRetryTick({
+      prisma: erasingAtGate({ batchId: batch.id }, gone.to),
+      resend: relaySender,
+      now: () => NOW.getTime(),
+    });
+
+    expect(batchSend).not.toHaveBeenCalled();
+    expect(
+      await prisma.emailBatchOutbox.findUniqueOrThrow({
+        where: { id: batch.id },
+        select: { payload: true, firstAttemptAt: true },
+      }),
+    ).toEqual({ payload: [keep], firstAttemptAt: null });
+
+    await runEmailRetryTick({
+      prisma: erasingAtGate({ batchId: batch.id }, `nobody@${domain}`),
+      resend: relaySender,
+      now: () => NOW.getTime() + MINUTE,
+    });
+    expect(batchSend).toHaveBeenCalledTimes(1);
+    expect(batchSend.mock.calls[0][0]).toEqual([keep]);
+  });
+
+  it("sends a single row nothing once the erasure dead-lettered it", async () => {
+    const domain = `erase-${randomUUID()}.test`;
+    const ids = await seed(domain, [orgBooking()]);
+    const send = jest.fn().mockImplementation(async () => accepted());
+
+    await runEmailRetryTick({
+      prisma: erasingAtGate({ rowId: ids.orgbooking }, `orgbooking@${domain}`),
+      resend: sender(send),
+      now: () => NOW.getTime(),
+    });
+
+    expect(send).not.toHaveBeenCalled();
+    expect(await read(ids.orgbooking)).toMatchObject({
+      status: "DEAD_LETTER",
+      firstAttemptAt: null,
+    });
   });
 });

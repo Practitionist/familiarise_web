@@ -32,11 +32,13 @@ jest.mock("@sentry/nextjs", () => ({
 import {
   runEmailRetryTick,
   BACKOFF_MS,
+  USAGE_READ_MS,
   type FailedEmailStore,
   type RelaySender,
 } from "@/jobs/email/retry-failed-emails";
 import { SEND_GAP_MS } from "@/lib/email/config";
 import { HELD_TIER_WHERE } from "@/lib/email/mail-tier";
+import { recordSendingStop } from "@/lib/email/sending-stop";
 import { idempotencyKeyFor } from "@/lib/email/idempotency";
 import type {
   EmailSuppression,
@@ -617,7 +619,13 @@ describe("runEmailRetryTick — provider window anchored on the first attempt", 
     expect(resend.send).toHaveBeenCalledTimes(1);
     expect(stub.stamps).toEqual([
       {
-        where: { id: "fe-1", firstAttemptAt: null },
+        // Only on the copy the run read: same recipient, attempts and unset anchor.
+        where: expect.objectContaining({
+          id: "fe-1",
+          firstAttemptAt: null,
+          attempts: 0,
+          recipient: "user@example.com",
+        }),
         data: { firstAttemptAt: new Date(FROZEN_NOW_MS) },
       },
     ]);
@@ -660,7 +668,14 @@ describe("runEmailRetryTick — provider window anchored on the first attempt", 
             Object.assign(row, args.data);
             return { count: 1 };
           }
-          if (row.firstAttemptAt !== null) return { count: 0 };
+          // The anchor matches only the copy the run read: the same anchor, set or not.
+          const read = args.where?.firstAttemptAt;
+          const same =
+            read === null
+              ? row.firstAttemptAt === null
+              : read instanceof Date &&
+                row.firstAttemptAt?.getTime() === read.getTime();
+          if (!same) return { count: 0 };
           row.firstAttemptAt = args.data.firstAttemptAt as Date;
           return { count: 1 };
         }),
@@ -934,7 +949,10 @@ describe("runEmailRetryTick — a lease lost during the pre-send rechecks", () =
       return write(args);
     });
   const anchorWrites = (at: Date, id: string) => [
-    { where: { id, firstAttemptAt: null }, data: { firstAttemptAt: at } },
+    {
+      where: expect.objectContaining({ id, firstAttemptAt: null }),
+      data: { firstAttemptAt: at },
+    },
     { where: { id, firstAttemptAt: at }, data: { firstAttemptAt: null } },
   ];
 
@@ -1039,7 +1057,12 @@ describe("runEmailRetryTick — batch replay safety", () => {
     expect(result.batchesSent).toBe(1);
     expect(t.batchStamps).toEqual([
       {
-        where: { id: "feb-1", firstAttemptAt: null },
+        // Only on the payload the run read: an erasure that narrowed it since matches nothing.
+        where: expect.objectContaining({
+          id: "feb-1",
+          firstAttemptAt: null,
+          payload: { equals: makeBatchRow().payload },
+        }),
         data: { firstAttemptAt: new Date(FROZEN_NOW_MS) },
       },
     ]);
@@ -1080,7 +1103,11 @@ describe("runEmailRetryTick — batch replay safety", () => {
     expect(result.batchesSent).toBe(1);
     expect(t.batchStamps).toEqual([
       {
-        where: { id: "feb-1", firstAttemptAt: null },
+        where: expect.objectContaining({
+          id: "feb-1",
+          firstAttemptAt: null,
+          payload: { equals: twoRecipients },
+        }),
         data: {
           firstAttemptAt: new Date(FROZEN_NOW_MS),
           payload: [twoRecipients[0]],
@@ -1532,13 +1559,43 @@ describe("runEmailRetryTick — the account-wide sending stop", () => {
     expect(stub.stop.current()).toBeNull();
   });
 
+  it("makes no call under a trial that a refusal ended while the anchor was written", async () => {
+    const stub = makePrismaStub(makeRow(), {
+      stop: dailyStop(new Date(FROZEN_NOW_MS - 1_000)),
+    });
+    const settle = stub.prisma.emailOutbox.updateMany;
+    stub.prisma.emailOutbox.updateMany = jest.fn(async (args) => {
+      // The anchor stamp: another sender's refusal lands while it is written.
+      if (!args.where?.status && args.data.firstAttemptAt instanceof Date) {
+        await recordSendingStop(
+          stub.stop,
+          dailyStop(new Date(FROZEN_NOW_MS + 3_600_000)),
+        );
+      }
+      return settle(args);
+    });
+    const resend = mockResend(async () => ({
+      data: { id: "re-ok" },
+      error: null,
+      headers: null,
+    }));
+
+    await tick(stub, resend);
+
+    expect(resend.send).not.toHaveBeenCalled();
+    expect(stub.stop.current()).toMatchObject({
+      until: new Date(FROZEN_NOW_MS + 3_600_000),
+    });
+  });
+
   it("keeps an anchor this call did not set, and one an ambiguous answer set", async () => {
     const earlier = new Date(FROZEN_NOW_MS - 3_600_000);
     const anchored = makePrismaStub(makeRow({ firstAttemptAt: earlier }));
     anchored.prisma.emailOutbox.updateMany = jest.fn(
       async (args: Prisma.EmailOutboxUpdateManyArgs) => {
         if (args.where?.status) anchored.updates.push(args);
-        return { count: args.where?.status ? 1 : 0 };
+        // The anchor write confirms the copy read; it re-sets the earlier anchor, never a new one.
+        return { count: 1 };
       },
     );
     await tick(anchored, mockResend(refusal("daily_quota_exceeded")));
@@ -1604,8 +1661,52 @@ describe("runEmailRetryTick — quota reserves", () => {
     expect(stub.stop.emailSendingStop.updateMany).not.toHaveBeenCalled();
   });
 
-  it("keeps the stored numbers when the run's usage read fails, notes it once without failing the run, and sends on", async () => {
-    const stub = makePrismaStub(makeRow());
+  it("gives up a usage read that stalls after 3 s, aborting it, and sends on", async () => {
+    jest.useFakeTimers();
+    try {
+      const stub = makePrismaStub(makeRow());
+      const get = jest.fn(
+        (options?: { signal?: AbortSignal }) =>
+          new Promise<never>((_, reject) =>
+            options?.signal?.addEventListener("abort", () =>
+              reject(options.signal?.reason),
+            ),
+          ),
+      );
+      const resend = { ...mockResend(ok), usage: { get } };
+
+      const run = runEmailRetryTick({
+        prisma: stub.prisma,
+        resend,
+        now: () => FROZEN_NOW_MS,
+      });
+      await jest.advanceTimersByTimeAsync(USAGE_READ_MS - 1);
+      expect(resend.send).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(1);
+      const result = await run;
+
+      expect(get.mock.calls[0][0]?.signal?.aborted).toBe(true);
+      expect(result.usageUnread).toBe(
+        "usage read gave no answer within 3000 ms",
+      );
+      expect(result.sent).toBe(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("keeps the stored numbers and the reserve when the run's usage read fails, notes it once without failing the run, and sends on", async () => {
+    const stub = makePrismaStub(makeRow(), {
+      rows: [
+        makeRow({
+          id: "fe-optional",
+          emailType: "APPOINTMENT_BOOKED",
+          deliveryCategory: "APPOINTMENTS",
+        }),
+        makeRow({ id: "fe-required" }),
+      ],
+      usage: { dailyUsed: 80, dailyLimit: 100, dailyResetsAt: reset },
+    });
     const resend = {
       ...mockResend(ok),
       usage: { get: jest.fn().mockRejectedValue(new Error("network down")) },
@@ -1618,9 +1719,21 @@ describe("runEmailRetryTick — quota reserves", () => {
     });
 
     expect(resend.usage.get).toHaveBeenCalledTimes(1);
+    // Nothing was written to the quota row: the stored 80 of 100 still holds optional mail.
     expect(stub.stop.$queryRaw).not.toHaveBeenCalled();
-    expect(result.usageUnread).toBe("network down");
-    expect(result.errors).toEqual([]);
-    expect(result.sent).toBe(1);
+    expect(await stub.stop.emailSendingStop.findUnique()).toMatchObject({
+      dailyUsed: 80,
+      dailyLimit: 100,
+    });
+    expect(result).toMatchObject({
+      usageUnread: "network down",
+      errors: [],
+      reserved: 1,
+      sent: 1,
+    });
+    expect(stub.updates[0]).toMatchObject({
+      where: { id: "fe-optional" },
+      data: { lastError: "reserved:optional: daily quota 80 of 100 used" },
+    });
   });
 });

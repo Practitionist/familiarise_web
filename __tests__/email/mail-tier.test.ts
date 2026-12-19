@@ -10,6 +10,7 @@ import {
   type MailTier,
   type QuotaUsage,
 } from "@/lib/email/mail-tier";
+import { reserveReleaseAt } from "@/lib/email/sending-quota";
 
 describe("mailTier", () => {
   // Tier comes from properties every message already has, never from a per-template label.
@@ -115,6 +116,36 @@ describe("tierHold", () => {
         limit: 3_000,
         until: monthEnd,
       },
+    );
+  });
+
+  // Production's month under a sending-only key: used from headers, its reset unknown.
+  it("holds by a month whose reset is unknown, never releasing before a known daily reset", () => {
+    const both = usage([60, 100], [1_600, 3_000]);
+    const unknownMonth: QuotaUsage = {
+      ...both,
+      monthly: { ...both.monthly, resetsAt: null },
+    };
+    expect(tierHold("CAMPAIGN", unknownMonth, now)).toEqual({
+      tier: "CAMPAIGN",
+      window: "monthly",
+      used: 1_600,
+      limit: 3_000,
+      until: midnight,
+    });
+    expect(
+      reserveReleaseAt(tierHold("CAMPAIGN", unknownMonth, now)!, now),
+    ).toEqual(new Date(midnight.getTime() + 2_000));
+
+    const monthOnly: QuotaUsage = {
+      daily: { used: 10, limit: 100, resetsAt: midnight },
+      monthly: { used: 1_600, limit: 3_000, resetsAt: null },
+    };
+    const hold = tierHold("CAMPAIGN", monthOnly, now);
+    expect(hold).toMatchObject({ window: "monthly", until: null });
+    // An unknown reset is tried again after an hour.
+    expect(reserveReleaseAt(hold!, now)).toEqual(
+      new Date(now.getTime() + 3_600_000 + 2_000),
     );
   });
 

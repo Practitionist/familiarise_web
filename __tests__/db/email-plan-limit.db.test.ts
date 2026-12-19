@@ -25,6 +25,7 @@ import {
 import {
   passSendingGate,
   readSendingStop,
+  recordSendingStop,
   RESEND_ACCOUNT,
   usageOf,
 } from "../../lib/email/sending-stop";
@@ -197,15 +198,13 @@ describe("the plan-limit door", () => {
     mockAuth.mockResolvedValueOnce({ session: session(20) });
     const stale = await post({
       monthlyLimit: 3_000,
-      dailyLimit: null,
       reason: "Free plan",
     });
     const tooLow = await post({
       monthlyLimit: 99,
-      dailyLimit: null,
       reason: "Free plan",
     });
-    const noReason = await post({ monthlyLimit: 3_000, dailyLimit: null });
+    const noReason = await post({ monthlyLimit: 3_000 });
 
     expect(stale.status).toBe(403);
     expect(await stale.json()).toMatchObject({ code: "REAUTH_REQUIRED" });
@@ -248,6 +247,60 @@ describe("the plan-limit door", () => {
       reason: "DAILY_QUOTA",
       until: RESET,
       refusal: "daily quota used: 96 of 96",
+    });
+  });
+
+  it("lifts a stop the plan limit wrote once a higher limit is set, and releases the mail it held before the old reset", async () => {
+    await recordQuotaUsage(prisma, adminSets(1_000, 30_000), NOW);
+    await recordQuotaUsage(prisma, headers(96), NOW);
+    await post({ monthlyLimit: 30_000, dailyLimit: 96, reason: "Exact plan" });
+    expect(await readSendingStop(prisma)).toMatchObject({ until: RESET });
+    const held = await prisma.emailOutbox.create({
+      data: {
+        recipient: `held@plan-${randomUUID()}.test`,
+        subject: "held",
+        htmlBody: "<p>hi</p>",
+        emailType: "PAYMENT_SUCCESS",
+        status: "PENDING",
+        nextRetryAt: RESET,
+        lastError: "stopped:daily_quota: not sent while sending is stopped",
+      },
+      select: { id: true },
+    });
+
+    await post({ monthlyLimit: 30_000, dailyLimit: 1_000, reason: "Upgraded" });
+
+    expect(await readSendingStop(prisma)).toBeNull();
+    expect(await passSendingGate(prisma, NOW, "SIGN_IN")).toMatchObject({
+      open: true,
+    });
+    expect(await passSendingGate(prisma, NOW, "REQUIRED")).toMatchObject({
+      open: true,
+    });
+    const after = await prisma.emailOutbox.findUniqueOrThrow({
+      where: { id: held.id },
+      select: { nextRetryAt: true },
+    });
+    expect(after.nextRetryAt?.getTime()).toBeLessThan(RESET.getTime());
+  });
+
+  it("never lifts a stop Resend's refusal wrote, whatever limit is set", async () => {
+    await recordQuotaUsage(prisma, adminSets(100, 3_000), NOW);
+    await prisma.$transaction((tx) =>
+      recordSendingStop(tx, {
+        reason: "DAILY_QUOTA",
+        refusal: "daily_quota_exceeded: reached",
+        refusedAt: NOW,
+        until: RESET,
+      }),
+    );
+
+    await post({ monthlyLimit: 30_000, dailyLimit: 1_000, reason: "Upgraded" });
+
+    expect(await readSendingStop(prisma)).toMatchObject({
+      reason: "DAILY_QUOTA",
+      until: RESET,
+      refusal: "daily_quota_exceeded: reached",
     });
   });
 
