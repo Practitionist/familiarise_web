@@ -2,7 +2,7 @@ import "server-only";
 
 import type { Prisma, ReviewTrack } from "@prisma/client";
 
-import prisma from "@/lib/prisma";
+import prisma, { type PrismaLike } from "@/lib/prisma";
 import {
   NEEDS_REPLY_WHERE,
   countReviewsNeedingReply,
@@ -20,7 +20,7 @@ import {
  * moderation actor. Anonymity is enforced in `toOwnReviewRow` below.
  *
  * The consultant's own Reviews inbox: every live review of them, newest
- * first, with their published score. An
+ * first, with their published score and each hosted plan's. An
  * anonymous reviewer stays anonymous here too: no name and no offering, which
  * would name them to the one person who knows who booked what.
  */
@@ -45,14 +45,66 @@ export interface OwnReviewRow {
   replyRemovedByModeration: boolean;
 }
 
+/** One of the expert's own live class or webinar plans with its score. */
+export interface OwnPlanScore {
+  kind: "webinar" | "class";
+  id: string;
+  title: string;
+  /** NULL below the reviewer gate, never zero. */
+  publishedRating: number | null;
+  ratedReviewerCount: number;
+}
+
+/** The expert's person score and the score of each plan they host. */
+export interface OwnScores {
+  publishedRating: number | null;
+  ratedReviewerCount: number;
+  plans: OwnPlanScore[];
+}
+
 export interface OwnReviewsPage {
   rows: OwnReviewRow[];
   nextCursor: string | null;
-  /** First page only: the published score and the reviews awaiting a reply. */
-  summary?: {
-    publishedRating: number | null;
-    ratedReviewerCount: number;
-    needsReply: number;
+  /** First page only: the published scores and the reviews awaiting a reply. */
+  summary?: OwnScores & { needsReply: number };
+}
+
+const PLAN_SCORE_ARGS = {
+  // An archived plan's page is gone, so its line would link nowhere.
+  where: { archivedAt: null },
+  orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }],
+  select: {
+    id: true,
+    title: true,
+    publishedRating: true,
+    ratedReviewerCount: true,
+  } as const,
+};
+
+/** The plans this expert hosts, not the ones they co-present, in one joined read with their own score. */
+export async function readOwnScores(
+  db: PrismaLike,
+  expertProfileId: string,
+): Promise<OwnScores> {
+  const profile = await db.expertProfile.findUnique({
+    relationLoadStrategy: "join",
+    where: { id: expertProfileId },
+    select: {
+      publishedRating: true,
+      ratedReviewerCount: true,
+      webinarPlans: PLAN_SCORE_ARGS,
+      classPlans: PLAN_SCORE_ARGS,
+    },
+  });
+  if (!profile)
+    return { publishedRating: null, ratedReviewerCount: 0, plans: [] };
+  return {
+    publishedRating: profile.publishedRating,
+    ratedReviewerCount: profile.ratedReviewerCount,
+    plans: [
+      ...profile.webinarPlans.map((p) => ({ kind: "webinar" as const, ...p })),
+      ...profile.classPlans.map((p) => ({ kind: "class" as const, ...p })),
+    ],
   };
 }
 
@@ -178,15 +230,8 @@ export async function readOwnReviews(args: {
   };
   if (args.cursor) return result;
 
-  const profile = await prisma.expertProfile.findUnique({
-    where: { id: args.expertProfileId },
-    select: { publishedRating: true, ratedReviewerCount: true },
-  });
+  const scores = await readOwnScores(prisma, args.expertProfileId);
   const needsReply = await countReviewsNeedingReply(args.expertProfileId);
-  result.summary = {
-    publishedRating: profile?.publishedRating ?? null,
-    ratedReviewerCount: profile?.ratedReviewerCount ?? 0,
-    needsReply,
-  };
+  result.summary = { ...scores, needsReply };
   return result;
 }

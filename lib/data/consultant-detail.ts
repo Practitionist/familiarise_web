@@ -7,9 +7,9 @@ import {
 } from "@/lib/api/plans/visibility";
 import { planClientsFull } from "@/lib/booking/plan-demand";
 import {
-  readExpertReviewSummary,
+  readPublicReviewSummary,
   readPublicReviewsPage,
-  type ExpertReviewSummary,
+  type PublicReviewSummary,
 } from "@/lib/data/expert-reviews";
 import { publicCertificationSelect } from "@/lib/data/consultant-public";
 import { isId } from "@/schemas/common/id";
@@ -188,6 +188,6 @@ export const getConsultantReviews = cache((consultantProfileId: string) =>
 
 /** The star breakdown, from one grouped read over every live review. */
 export const getConsultantReviewSummary = cache(
-  (consultantProfileId: string): Promise<ExpertReviewSummary> =>
-    readExpertReviewSummary(prisma, consultantProfileId),
+  (consultantProfileId: string): Promise<PublicReviewSummary> =>
+    readPublicReviewSummary(prisma, { expertProfileId: consultantProfileId }),
 );

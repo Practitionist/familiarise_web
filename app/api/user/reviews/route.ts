@@ -28,6 +28,9 @@ import {
   resolveRatingCausePatch,
   resolveReviewableSession,
 } from "@/lib/reviews";
+import { planListWhere, type ReviewPlan } from "@/lib/reviews-plan";
+import { readPlanGate } from "@/lib/data/plan-reviews";
+import { canViewPlanById, canViewPlanDetail } from "@/lib/data/plan-viewable";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { publicCacheHeaders } from "@/lib/api/cdn-cache";
 import { z } from "zod";
@@ -41,8 +44,28 @@ import {
 const LIST_CACHE_HEADERS = publicCacheHeaders({
   sMaxAge: 120,
   staleWhileRevalidate: 300,
-  varyQuery: ["rating", "consultantId", "search", "cursor"],
+  varyQuery: [
+    "rating",
+    "consultantId",
+    "webinarPlanId",
+    "classPlanId",
+    "search",
+    "cursor",
+  ],
 });
+
+/** A gated plan's list is the viewer's own answer: never stored by a shared cache. */
+const NO_STORE = { "Cache-Control": "private, no-store" };
+
+/** The class or webinar plan a list asks for; the query schema allows at most one. */
+function planOf(
+  webinarPlanId: string | null,
+  classPlanId: string | null,
+): ReviewPlan | null {
+  if (webinarPlanId) return { kind: "webinar", id: webinarPlanId };
+  if (classPlanId) return { kind: "class", id: classPlanId };
+  return null;
+}
 
 async function recordReviewRevisionIfChanged(
   tx: Tx,
@@ -88,16 +111,24 @@ export async function GET(req: NextRequest) {
     const rating = searchParams.get("rating");
     const bounded = publicReviewsQuerySchema.safeParse({
       consultantId: searchParams.get("consultantId"),
+      webinarPlanId: searchParams.get("webinarPlanId"),
+      classPlanId: searchParams.get("classPlanId"),
       search: searchParams.get("search"),
       cursor: searchParams.get("cursor"),
     });
     if (!bounded.success) {
       return NextResponse.json(
-        { error: "consultantId, search or cursor is invalid" },
+        { error: "consultantId, a plan id, search or cursor is invalid" },
         { status: 400 },
       );
     }
-    const { consultantId, search: searchTerm, cursor } = bounded.data;
+    const {
+      consultantId,
+      webinarPlanId,
+      classPlanId,
+      search: searchTerm,
+      cursor,
+    } = bounded.data;
 
     const whereClause: Prisma.ExpertReviewWhereInput = {};
 
@@ -116,6 +147,26 @@ export async function GET(req: NextRequest) {
 
     if (consultantId) {
       whereClause.expertProfileId = consultantId;
+    }
+
+    let headers: Record<string, string> = LIST_CACHE_HEADERS;
+    const plan = planOf(webinarPlanId, classPlanId);
+    if (plan) {
+      // The plan page's own gate. Only an anonymously viewable plan is shared through the CDN.
+      const gate = await readPlanGate(prisma, plan);
+      const publicView = await canViewPlanDetail(gate, null);
+      if (!publicView && !(await canViewPlanById(gate))) {
+        // Hidden answers exactly as an unknown id does, so no response says the plan exists.
+        return NextResponse.json(
+          { data: [], nextCursor: null },
+          { status: 200, headers: NO_STORE },
+        );
+      }
+      if (!publicView) headers = NO_STORE;
+      Object.assign(
+        whereClause,
+        planListWhere(plan, gate?.ratedReviewerCount ?? 0),
+      );
     }
 
     // NO learnerProfileId filter. This route is PUBLIC (middleware.ts) and
@@ -138,7 +189,7 @@ export async function GET(req: NextRequest) {
     const page = await readPublicReviewsPage(prisma, whereClause, cursor);
     return NextResponse.json(
       { data: page.reviews, nextCursor: page.nextCursor },
-      { status: 200, headers: LIST_CACHE_HEADERS },
+      { status: 200, headers },
     );
   } catch (error) {
     return apiError({ tag: "[Reviews.GET]", error, subsystem: "auth" });
