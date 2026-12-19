@@ -55,6 +55,14 @@ const campaign: Prisma.EmailOutboxWhereInput = {
     { entityRef: { startsWith: CAMPAIGN_REF_PREFIX } },
   ],
 };
+// Spelled out, not NOT(campaign): SQL's NOT drops a row whose entityRef is null.
+const notCampaign: Prisma.EmailOutboxWhereInput = {
+  emailType: { not: CAMPAIGN_EMAIL_TYPE },
+  OR: [
+    { entityRef: null },
+    { NOT: { entityRef: { startsWith: CAMPAIGN_REF_PREFIX } } },
+  ],
+};
 
 /** The outbox rows of a held tier, by the same rule as {@link mailTier}; credential mail is never held. */
 export const HELD_TIER_WHERE: Readonly<
@@ -62,14 +70,10 @@ export const HELD_TIER_WHERE: Readonly<
 > = {
   CAMPAIGN: { AND: [notCredential, campaign] },
   OPTIONAL: {
-    AND: [
-      notCredential,
-      { NOT: campaign },
-      { deliveryCategory: { not: null } },
-    ],
+    AND: [notCredential, notCampaign, { deliveryCategory: { not: null } }],
   },
   REQUIRED: {
-    AND: [notCredential, { NOT: campaign }, { deliveryCategory: null }],
+    AND: [notCredential, notCampaign, { deliveryCategory: null }],
   },
 };
 
