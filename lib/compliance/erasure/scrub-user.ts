@@ -124,6 +124,7 @@ import {
   productsShowingTheirWords,
   scrubPresenceTx,
 } from "./kept-records";
+import { markChatDirty } from "@/lib/stream/chat-channel/dirty-mark";
 import { scrubMailFootprintTx } from "./mail-footprint";
 import { noteNoticeAddressTx } from "./notices";
 import {
@@ -1307,8 +1308,11 @@ export async function scrubUser(
     if (selfService) {
       await stageAccountRemoval(prisma, userId, existing.pseudonymousId);
     }
-    // Idempotent: an erasure that ran before these rules left review text, replies and reasons.
-    await prisma.$transaction((tx) => anonymiseOwnReviewsTx(tx, userId));
+    // Idempotent: an erasure that ran before these rules left review text, replies and reasons, and no chat mark.
+    await prisma.$transaction(async (tx) => {
+      await anonymiseOwnReviewsTx(tx, userId);
+      await markChatDirty(tx, [{ scope: "USER", scopeId: userId }]);
+    });
     const vendorFailures = await retryErasedUserVendorCleanup(prisma, userId, {
       image: existing.image,
       profileDisplayImage: existing.profileDisplayImage,
@@ -1389,6 +1393,8 @@ export async function scrubUser(
         pseudonymousId,
       },
     });
+    // With `erasedAt`, so a chat reconcile that read the person before this commit runs their chats again.
+    await markChatDirty(tx, [{ scope: "USER", scopeId: userId }]);
 
     // The expert profile leaves sale before the booking gate: a sale holding the
     // profile's share lock commits first and is counted; a later one reads `deletedAt`.
@@ -1635,20 +1641,26 @@ export async function scrubUser(
     // is the user). One row per affected org so per-org audit pulls
     // see the event.
     for (const orgId of affectedOrganizationIds) {
+      const orgMembership = memberships.find((m) => m.organizationId === orgId);
+      // The status this erasure replaced with ERASED: a reader tells a departure before it from the erasure itself.
       await tx.orgAuditLog.create({
         data: {
           organizationId: orgId,
+          targetOrgMembershipId: orgMembership?.id ?? null,
           category: "SYSTEM",
           action: AUDIT_ACTIONS.SYSTEM.USER_ERASURE_PROCESSED,
           description: `Erased user ${pseudonymousId.slice(0, 12)} per DPDP §12`,
-          details: { pseudonymousId, erasedAt: now.toISOString() },
+          details: {
+            pseudonymousId,
+            erasedAt: now.toISOString(),
+            previousStatus: orgMembership?.status ?? null,
+          },
         },
       });
 
       // Fan webhook events so integrators see the deprovisioning.
       // The data payload uses pseudonymousId — never the raw userId or
       // email — to keep with the erasure semantics.
-      const orgMembership = memberships.find((m) => m.organizationId === orgId);
       await dispatchWebhookEvent({
         prisma: tx,
         organizationId: orgId,
@@ -1664,6 +1676,12 @@ export async function scrubUser(
       });
     }
   }, SCRUB_TRANSACTION);
+
+  // First after the commit, since the other person can write to a one-to-one chat until it is frozen;
+  // the STREAM step below repeats this, and owns its retry and its failure report.
+  if (erasureRequestId) {
+    await prepareStreamPrincipalDeletion(userId).catch(() => undefined);
+  }
 
   // After commit, so a failed access-log write never fails the erasure.
   await stampSessionEnds(endedSessions, { forgetUser: true });

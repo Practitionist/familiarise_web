@@ -181,6 +181,8 @@ describe("ticker execution outcomes", () => {
       webhookEvents: 0,
       emailRetries: 0,
       notificationRetries: 0,
+      chatMarks: 0,
+      chatDirty: 0,
       parkedCaptures: 0,
     };
     const reports: unknown[] = [];

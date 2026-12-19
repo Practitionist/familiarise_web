@@ -282,6 +282,8 @@ describe("operational absence checks", () => {
       webhookEvents: 0,
       emailRetries: 0,
       notificationRetries: 0,
+      chatMarks: 0,
+      chatDirty: 0,
     };
     mockTransaction.mockImplementationOnce(async (...args: unknown[]) => {
       const fn = args[0] as (tx: unknown) => Promise<unknown>;

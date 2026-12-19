@@ -35,6 +35,8 @@ export const pendingAgesSchema = z
     emailRetries: count,
     notificationRetries: count,
     parkedCaptures: count,
+    chatMarks: count,
+    chatDirty: count,
   })
   .strict();
 export type PendingAges = z.infer<typeof pendingAgesSchema>;

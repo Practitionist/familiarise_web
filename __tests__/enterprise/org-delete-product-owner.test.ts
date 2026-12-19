@@ -164,6 +164,7 @@ const mockDb = {
     create: jest.fn(async () => ({})),
     deleteMany: jest.fn(async () => ({ count: 0 })),
   },
+  chatChannelDirtyMark: { createMany: jest.fn() },
   organizationPayoutAccount: { deleteMany: async () => ({ count: 0 }) },
   rateCard: { deleteMany: async () => ({ count: 0 }) },
 };
