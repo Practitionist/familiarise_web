@@ -80,7 +80,7 @@ One caller passes SYSTEM: a second conduct removal that finds its learner's deci
 1. replays first: if a message with the same `(caseId, clientTurnId)` exists, it returns that message and the ones after it (up to 200) with `replayed: true`;
 2. refuses a public message on a CLOSED case (400 `CASE_CLOSED`); internal notes are still allowed;
 3. runs the reopen checks if the customer asked to reopen;
-4. updates the case with a compare-and-set that increments `messageSeq`, sets `lastMessageAt`, and banks customer-wait time;
+4. updates the case with a compare-and-set that increments `messageSeq`, sets `lastMessageAt`, and banks customer-wait time. Every public turn through it (customer, staff, a system or bot line) matches the status it read and `deletedAt: null` (`observedCaseWhere()`); an internal note matches `deletedAt: null` only. A turn that loses, such as a reply read while OPEN when a close commits first, answers 409 `CONFLICT` and writes no message. A deleted case answers 404;
 5. reads the new `messageSeq` and inserts the message at that sequence number;
 6. stages a bell (`case-message:<messageId>`) and, for a staff reply, response emails to the case correspondents, in the same transaction.
 
