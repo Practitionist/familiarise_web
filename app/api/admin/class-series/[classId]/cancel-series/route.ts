@@ -9,7 +9,7 @@ import { hostedForClass } from "@/lib/backoffice/class-doors";
 import { POST as cancelAppointment } from "@/app/api/appointments/[appointmentId]/cancel/route";
 
 /**
- * Cancel the whole series with refunds, behind the typed CANCEL. The console runs the one
+ * Cancel the whole series with refunds, behind the typed CANCEL and a fresh sign-in. The console runs the one
  * existing path in-process (same session, same CAS, same per-seat series
  * ledgers into refundWholeEventPayments) rather than a second copy of it.
  */
@@ -57,6 +57,7 @@ export const POST = withOpsAction(
       };
     },
   },
+  { stepUp: true },
 );
 
 function summarize(v: unknown): Record<string, number> | null {
