@@ -45,11 +45,11 @@ jobs:
         run: node_modules/.bin/prisma generate
 
       - name: TypeScript Check
-        # A cold tsc of this project passes 4 GB of heap. 6 GB fits the ~7 GB
-        # runner because tsc is the only process running.
+        # Same heap as the type check in ci.yaml: it peaks near 6 GB, and the hosted Linux
+        # runner has 16 GB while this repository is public.
         run: node_modules/.bin/tsc --noEmit
         env:
-          NODE_OPTIONS: --max-old-space-size=6144
+          NODE_OPTIONS: --max-old-space-size=8192
 
       - name: ESLint
         run: npm run lint

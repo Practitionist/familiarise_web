@@ -15,6 +15,7 @@ export const CASE_TOPICS = [
   "scheduling",
   "session",
   "removal",
+  "privacy",
   "technical",
   "recordings",
   "documents",
@@ -31,6 +32,7 @@ export const CASE_TOPIC_LABEL: Record<CaseTopic, string> = {
   scheduling: "Scheduling",
   session: "Session",
   removal: "Conduct removal",
+  privacy: "Privacy complaint",
   technical: "Technical",
   recordings: "Recordings",
   documents: "Documents",
@@ -42,6 +44,18 @@ export const CASE_TOPIC_LABEL: Record<CaseTopic, string> = {
 
 /** The case category a host's conduct removal opens for the removed attendee. */
 export const CONDUCT_REMOVAL_CATEGORY = "CONDUCT_REMOVAL";
+
+/** The case category a signed-in person's privacy complaint (Settings › Account) files under. */
+export const PRIVACY_COMPLAINT_CATEGORY = "PRIVACY_COMPLAINT";
+
+/** Categories that own a topic whatever their issue type. */
+const CATEGORY_TOPIC = new Map<string, CaseTopic>([
+  [CONDUCT_REMOVAL_CATEGORY, "removal"],
+  [PRIVACY_COMPLAINT_CATEGORY, "privacy"],
+]);
+const OWNED_CATEGORIES = [...CATEGORY_TOPIC.keys()];
+const ownedCategoryOf = (topic: CaseTopic) =>
+  OWNED_CATEGORIES.find((category) => CATEGORY_TOPIC.get(category) === topic);
 
 export function isCaseTopic(value: unknown): value is CaseTopic {
   return (CASE_TOPICS as readonly unknown[]).includes(value);
@@ -140,7 +154,8 @@ export function ticketTopic(ticket: {
   category: string | null;
   issueType: string | null;
 }): CaseTopic {
-  if (ticket.category === CONDUCT_REMOVAL_CATEGORY) return "removal";
+  const owned = ticket.category && CATEGORY_TOPIC.get(ticket.category);
+  if (owned) return owned;
   if (ticket.category && isThreadCategory(ticket.category)) {
     return THREAD_TOPIC[ticket.category];
   }
@@ -162,7 +177,8 @@ const issueTypesOf = (topic: CaseTopic) =>
 export function supportCaseTopicWhere(
   topic: CaseTopic,
 ): Prisma.SupportCaseWhereInput {
-  if (topic === "removal") return { category: CONDUCT_REMOVAL_CATEGORY };
+  const owned = ownedCategoryOf(topic);
+  if (owned) return { category: owned };
   const byIssue: Prisma.SupportCaseWhereInput[] = [
     { issueType: { in: issueTypesOf(topic) } },
   ];
@@ -177,7 +193,7 @@ export function supportCaseTopicWhere(
               { category: null },
               {
                 category: {
-                  notIn: [...THREAD_CATEGORIES, CONDUCT_REMOVAL_CATEGORY],
+                  notIn: [...THREAD_CATEGORIES, ...OWNED_CATEGORIES],
                 },
               },
             ],

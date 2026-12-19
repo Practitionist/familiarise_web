@@ -12,6 +12,7 @@
  */
 
 import {
+  publicReviewerName,
   stripAnonymousReviewer,
   stripAnonymousReviewers,
 } from "@/lib/data/review-privacy";
@@ -122,5 +123,19 @@ describe("anonymous reviewers", () => {
     const out = stripAnonymousReviewers([named, anon]);
     expect(JSON.stringify(out[0])).toContain("Priya S.");
     expect(out[1].learnerProfile).toBeNull();
+  });
+});
+
+describe("publicReviewerName", () => {
+  it.each([
+    ["Priya Sharma", "Priya S."],
+    ["  priya   rani  sharma ", "priya S."],
+    ["Priya", "Priya"],
+    ["", ""],
+    ["प्रिया शर्मा", "प्रिया श."],
+    ["王", "王"],
+    ["Ana 𝒵eta", "Ana 𝒵."],
+  ])("shows %p as %p", (stored, shown) => {
+    expect(publicReviewerName(stored)).toBe(shown);
   });
 });

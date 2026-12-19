@@ -767,12 +767,8 @@ export function HomeTab({
                 sessionsThisMonth={sessionsDelivered?.thisMonth ?? null}
                 sessionsDelivered={sessionsDelivered?.lifetime ?? null}
                 availablePaise={financialSummary?.availableEarnings ?? 0}
-                publishedRatingOneToOne={
-                  performanceSnapshot?.publishedRatingOneToOne
-                }
-                publishedRatingGroup={performanceSnapshot?.publishedRatingGroup}
-                ratedClientsOneToOne={performanceSnapshot?.ratedClientsOneToOne}
-                ratedEventsGroup={performanceSnapshot?.ratedEventsGroup}
+                publishedRating={performanceSnapshot?.publishedRating}
+                ratedReviewerCount={performanceSnapshot?.ratedReviewerCount}
               />
               <ShareProfilePrompt consultantId={consultantId} />
             </motion.div>

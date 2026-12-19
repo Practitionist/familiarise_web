@@ -1,27 +1,15 @@
 /**
- * POST /api/admin/fee-schedules/[scheduleId]/approve — the checker half of maker-checker
- * (CAS on approvedAt). Another ADMIN approves; while exactly one active ADMIN exists, the
- * proposer may approve their own schedule 24 hours after proposing it, with a reason.
+ * POST /api/admin/fee-schedules/[scheduleId]/approve — an ADMIN approves a proposed schedule at
+ * once, its author included, after the typed confirm; compare-and-set on `approvedAt`.
  */
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
+import { FEE_SCHEDULE_APPROVE_SHAPE } from "@/lib/backoffice/fee-schedule-approval";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal";
-import { countActiveAdmins } from "@/lib/backoffice/active-admins";
-import {
-  feeScheduleApprovalRefusal,
-  SELF_APPROVAL_WAIT_MS,
-} from "@/lib/payments/pricing/platform-fee";
-
-const REFUSAL_COPY = {
-  SAME_PERSON:
-    "With more than one admin, a fee schedule must be approved by an admin other than the one who proposed it.",
-  SELF_APPROVAL_TOO_SOON:
-    "As the only admin you can approve your own fee schedule, but only 24 hours after proposing it.",
-} as const;
 
 export const POST = withOpsAction(
   "payments.manage",
   "feeSchedule.approve",
-  {},
+  FEE_SCHEDULE_APPROVE_SHAPE,
   {
     mode: "tx",
     run: async (tx, ctx) => {
@@ -33,29 +21,8 @@ export const POST = withOpsAction(
         throw new OpsRefusal("NOT_FOUND", "Fee schedule not found.", 404);
       }
       const now = new Date();
-      const selfApproval = row.makerUserId === ctx.actor.userId;
-      const refusal = feeScheduleApprovalRefusal({
-        makerUserId: row.makerUserId,
-        checkerUserId: ctx.actor.userId,
-        createdAt: row.createdAt,
-        activeAdmins: selfApproval ? await countActiveAdmins(tx) : 0,
-        now,
-      });
-      if (refusal) {
-        throw new OpsRefusal(refusal, REFUSAL_COPY[refusal], 409);
-      }
       const approved = await tx.platformFeeSchedule.updateMany({
-        where: {
-          id: row.id,
-          approvedAt: null,
-          ...(selfApproval
-            ? {
-                createdAt: {
-                  lte: new Date(now.getTime() - SELF_APPROVAL_WAIT_MS),
-                },
-              }
-            : { makerUserId: { not: ctx.actor.userId } }),
-        },
+        where: { id: row.id, approvedAt: null },
         data: { approvedAt: now, checkerUserId: ctx.actor.userId },
       });
       if (approved.count !== 1) {
@@ -78,7 +45,7 @@ export const POST = withOpsAction(
         after: {
           approvedAt: now.toISOString(),
           checkerUserId: ctx.actor.userId,
-          selfApproval,
+          selfApproval: row.makerUserId === ctx.actor.userId,
           marketplaceBps: row.marketplaceBps,
           ownLinkBps: row.ownLinkBps,
           effectiveFrom: row.effectiveFrom.toISOString(),

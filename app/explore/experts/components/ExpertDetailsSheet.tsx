@@ -31,6 +31,7 @@ import {
   useBuyerPrice,
 } from "@/components/pricing/BuyerPriceProvider";
 import type { IConsultantCardData } from "@/types/consultant";
+import { publicScoreCaption } from "@/lib/reviews-display";
 
 interface ExpertDetailsSheetProps {
   consultant: IConsultantCardData | null;
@@ -140,19 +141,17 @@ export default function ExpertDetailsSheet({
                     {consultant.headline || consultant.description || "Expert"}
                   </SheetDescription>
                   <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-                    {consultant.rating !== null ? (
+                    {consultant.rating !== null && (
                       <span className="inline-flex items-center gap-1 font-semibold text-foreground">
                         <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
                         {consultant.rating.toFixed(1)}
                       </span>
-                    ) : (
-                      <span className="text-muted-foreground">New expert</span>
                     )}
                     <span className="text-muted-foreground">
-                      {consultant.reviewCount ??
-                        consultant.reviews?.length ??
-                        0}{" "}
-                      reviews
+                      {publicScoreCaption(
+                        consultant.rating,
+                        consultant.reviewCount ?? 0,
+                      )}
                     </span>
                     {consultant.organizationBadge && (
                       <Link

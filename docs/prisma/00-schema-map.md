@@ -1925,6 +1925,8 @@ Every enum value is stored under its own name, with no `@map`, except the lowerc
 | `TrialStatus`                       | AWAITING_PAYMENT, SCHEDULED, COMPLETED, CONVERTED, CANCELLED                                                                                                       |
 | `NewsletterMailingListMemberStatus` | PENDING, SUBSCRIBED, UNSUBSCRIBED, BOUNCED (the `NewsletterMailingListMember` list)                                                                                |
 | `NewsletterMailingListMemberSource` | FOOTER, USE_CASE_PAGE                                                                                                                                              |
+| `CampaignStatus`                    | SENDING, FINISHED (a newsletter `Campaign`; the email job finishes it once no recipient is queued or staged)                                                       |
+| `CampaignRecipientStatus`           | QUEUED, STAGED (its `EmailOutbox` row, same id, exists), SENT, SKIPPED (with `skipReason`), FAILED                                                                 |
 | `ScheduledEventStatus`              | DRAFT, SCHEDULED, COMPLETED, CANCELLED                                                                                                                             |
 | `DayOfWeek`                         | MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY                                                                                                     |
 | `ScheduleType`                      | WEEKLY, CUSTOM                                                                                                                                                     |

@@ -57,17 +57,12 @@ export function buildOrgMembersQuery(orgId: string, query: MembersListQuery) {
   };
 }
 
-/**
- * #1527 — what an EXPERT row shows under the name (headline, 1:1 score and its
- * count, verified). Selected on the page's findMany, so one batched read.
- */
+/** What an EXPERT row shows under the name (headline, published score and its reviewers, verified), in the page's one read. */
 export const MEMBER_EXPERT_SELECT = {
   id: true,
   headline: true,
-  // The published two-track scores, never the raw mean (#1300).
-  publishedRatingOneToOne: true,
-  publishedRatingGroup: true,
-  ratedClientsOneToOne: true,
+  publishedRating: true,
+  ratedReviewerCount: true,
   ...publicProfileFacts,
 } satisfies Prisma.ExpertProfileSelect;
 

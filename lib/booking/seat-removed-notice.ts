@@ -71,6 +71,7 @@ export async function notifySeatRemoved(args: {
     stageAppointmentCancelledEmail(prisma, {
       appointmentId: args.appointmentId,
       userIds: [args.attendeeUserId],
+      attendeeUserIds: [args.attendeeUserId],
       requiredFor: [args.attendeeUserId],
       ...(args.removal ? { reason: args.removal.note } : {}),
       ...(args.refundText

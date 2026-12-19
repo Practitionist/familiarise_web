@@ -476,6 +476,7 @@ const refundDoor = withOpsAction(
         target: refundTarget(body),
         after: {
           refundsIssued: summary.refundsIssued,
+          refundedPaise: summary.refundedPaise,
           alreadyRefunded,
           nothingToRefund,
         },

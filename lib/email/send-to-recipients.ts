@@ -12,7 +12,6 @@ import {
   attempt,
   deliver,
   screenForStaging,
-  stage,
   stageRenderFailure,
   stageScreened,
   type RenderedEmail,
@@ -165,28 +164,26 @@ export async function prepareRecipientEmails(
   };
 }
 
-/** Persists pre-rendered messages, and a trace row per traced render failure, to `EmailOutbox` inside `tx`. */
+/**
+ * Persists pre-rendered messages, and a trace row per traced render failure, to `EmailOutbox`
+ * inside `tx`: one suppression read and one insert, however many recipients.
+ */
 export async function stagePreparedEmails(
   tx: Pick<Tx, "emailOutbox" | "emailSuppression">,
   prepared: PreparedRecipientEmails,
 ): Promise<StagedRecipientEmail[]> {
-  const list: StagedRecipientEmail[] = [];
-  for (const message of prepared.messages) {
-    const staged = await stage(message, prepared.emailType, {
-      tx,
-      entityRef: prepared.entityRef,
-    });
-    list.push({ staged, message });
-  }
-  for (const unrendered of prepared.unrendered ?? []) {
-    await stageRenderFailure(
-      tx,
-      unrendered,
-      prepared.emailType,
-      prepared.entityRef,
-    );
-  }
-  return list;
+  return stageScreenedEmails(
+    tx,
+    {
+      prepared,
+      screened: await screenForStaging(
+        prepared.messages,
+        prepared.emailType,
+        tx,
+      ),
+    },
+    prepared.entityRef,
+  );
 }
 
 /** Prepared messages with their hold and suppression verdicts, read before a transaction. */

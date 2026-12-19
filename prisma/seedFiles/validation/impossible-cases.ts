@@ -236,7 +236,7 @@ export const impossibleCases: ValidationTestCase[] = [
     name: "invalid_rating_value",
     description: "Creating a consultant profile with rating > 5.0",
     category: "business_logic",
-    expectedError: "Rating must be between 0 and 5",
+    expectedError: "Rating must be between 1 and 5",
     execute: async () => {
       const domain = await prisma.expertiseDomain.findFirst();
       if (!domain) throw new Error("No domain found for test");
@@ -249,13 +249,12 @@ export const impossibleCases: ValidationTestCase[] = [
         },
       });
 
-      // #1554 — the profile's blended `rating` column is gone; the invalid
-      // value now targets the published 1:1 score the recompute writes.
+      // The published score's CHECK allows NULL or 1 to 5.
       await prisma.expertProfile.create({
         data: {
           userId: user.id,
           domainId: domain.id,
-          publishedRatingOneToOne: 10.0, // Invalid rating > 5
+          publishedRating: 10.0,
           experience: 5,
           scheduleType: "WEEKLY",
         },

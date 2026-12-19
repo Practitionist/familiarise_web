@@ -38,7 +38,7 @@ The exclusion is disclosed, not concealed. `sanitisePublicReview` replaces the t
 The cause is a claim the rater makes about a low score, and it round-trips through both rails.
 
 - **Private rating.** `POST /api/appointments/[appointmentId]/feedback` accepts `ratingCause` (nullable, validated against the enum) beside the star value. `resolveRatingCausePatch` in `lib/reviews.ts` is the one rule for what is stored: a rating above three clears the cause to `NULL`, a rating of three or below stores the supplied cause, and an update that omits the cause leaves the stored one alone. The feedback `GET` returns the caller's own cause per occurrence (`ratingCauses`) so `SessionRatingRow` can pre-select it after a reload; the provider's view of the same rows carries neither the cause nor the comment. If saving a new cause fails, the row restores the previous selection, exactly as a failed star save does.
-- **Public review.** `existingReview` in `lib/reviews.ts` selects `ratingCause`, so the composer pre-selects it, and `PUT /api/user/reviews/[id]` writes it through the same `resolveRatingCausePatch`, using the new rating when the edit changes it and the stored rating otherwise. A text-only edit of a three-star review therefore keeps its cause, and raising the rating above three clears it.
+- **Public review.** `existingReview` in `lib/reviews.ts` selects `ratingCause`, so the composer pre-selects it, and `POST /api/user/reviews` writes it through `resolveRatingCausePatch` with the submitted rating. `rating` is required on every `POST` (`CreateReviewSchema`), so a text-only edit resends the unchanged rating; the composer does. An edit that omits `ratingCause` keeps the stored cause while the rating stays at three or below, and raising the rating above three clears it.
 
 `ratingCause` never reaches an anonymous reader: it is deliberately absent from `publicReviewSelect`.
 
@@ -74,7 +74,7 @@ Only rows with a `NULL` `excludedFromAggregateAt` enter either published score o
 ## Related
 
 - [05-moderation-and-reports.md](05-moderation-and-reports.md) — the report pipe, the gates and the references reporters receive.
-- [02-two-track-scoring.md](02-two-track-scoring.md) — the arithmetic the exclusion removes a row from.
+- [02-single-review-score.md](02-single-review-score.md) — the arithmetic the exclusion removes a row from.
 - [The org quality signal](../feedback/02-org-quality-signal.md) — the aggregate that honours the same predicate on the private rail.
 - [ADR 29](../enterprise/70-design-decisions/29-two-track-reputation-and-the-right-of-reply.md), "A low rating we caused does not count against the consultant".
 

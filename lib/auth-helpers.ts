@@ -257,6 +257,21 @@ async function authorizeOneToOneEvent(
   );
 }
 
+/**
+ * Whether the caller is the expert named on a webinar or class plan; on an
+ * organisation's plan, only while its active expert.
+ */
+async function isNamedExpertOfGroupPlan(
+  plan: { expertProfileId: string | null; organizationId: string | null },
+  consultantProfileId: string | undefined,
+): Promise<boolean> {
+  return (
+    !!consultantProfileId &&
+    consultantProfileId === plan.expertProfileId &&
+    !(await orgPlanEditRefusal(prisma, plan, consultantProfileId))
+  );
+}
+
 async function authorizeGroupEvent(
   userId: string,
   consultantProfileId: string | undefined,
@@ -293,13 +308,8 @@ async function authorizeGroupEvent(
   if (!row) return false;
 
   const plan = "webinarPlan" in row ? row.webinarPlan : row.classPlan;
-  // The plan's own expert, on an organisation's plan only while its active expert.
-  const managesAsNamedExpert =
-    !!consultantProfileId &&
-    consultantProfileId === plan.expertProfileId &&
-    !(await orgPlanEditRefusal(prisma, plan, consultantProfileId));
   if (
-    managesAsNamedExpert ||
+    (await isNamedExpertOfGroupPlan(plan, consultantProfileId)) ||
     (await hasOrgEventAccess(userId, plan.organizationId))
   ) {
     return true;
@@ -628,7 +638,8 @@ async function findEventPlanOwner(
 }
 
 /**
- * Host-side actor for an event: ADMIN/STAFF, the plan's own consultant, or an
+ * Host-side actor for an event: ADMIN/STAFF, the plan's own consultant (on an
+ * organisation's webinar or class plan, only while its active expert), or an
  * operator of the plan's host org; `null` for anyone else, the consultee included.
  * `asParty` judges only the party identity, so a privileged non-party is `null`.
  */
@@ -646,9 +657,11 @@ export async function resolveEventHostActor(
   if (!plan) return null;
 
   const consultantProfileId = session.user.expertProfileId;
-  if (consultantProfileId && consultantProfileId === plan.expertProfileId) {
-    return "consultant";
-  }
+  const isPlanConsultant =
+    eventType === "webinar" || eventType === "class"
+      ? await isNamedExpertOfGroupPlan(plan, consultantProfileId)
+      : !!consultantProfileId && consultantProfileId === plan.expertProfileId;
+  if (isPlanConsultant) return "consultant";
   return (await hasOrgEventAccess(session.user.id, plan.organizationId))
     ? "host-org"
     : null;
