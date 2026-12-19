@@ -354,6 +354,25 @@ describe("while sending is stopped", () => {
   });
 });
 
+describe("a trial claimed for a send that is never made", () => {
+  it("is released when the anchor cannot be written, so the next sender can make the trial", async () => {
+    process.env.RESEND_API_KEY = "re_test";
+    mockUpdate.mockResolvedValue({ count: 1 });
+    mockStop.store = fakeStopStore(dailyStop(new Date(Date.now() - 1_000)));
+    mockUpdateMany.mockRejectedValueOnce(new Error("connection lost"));
+
+    await attempt(
+      { id: "fe-a", idempotencyKey: "k" },
+      message,
+      "APPOINTMENT_BOOKED",
+      { budgetMs: 3_000 },
+    );
+
+    expect(mockSend).not.toHaveBeenCalled();
+    expect(mockStop.store.current()).toMatchObject({ trialUntil: null });
+  });
+});
+
 describe("a failed staging write", () => {
   it("is reported once by deliver(), and never by stage() for a caller that reports once per run", async () => {
     delete process.env.RESEND_API_KEY;
@@ -766,7 +785,7 @@ describe("credential send retry", () => {
         ...dailyStop(new Date(now - 1)),
         trialUntil: new Date(now + 60 * SECOND),
       }),
-      true,
+      false,
     ],
   ];
   function pause(now: number, ms: number): FakeStop {

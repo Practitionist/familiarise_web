@@ -29,6 +29,7 @@ import { attempt, stage } from "../../lib/email/deliver";
 import { emailReplayRefusal } from "../../lib/email/replay-policy";
 import {
   endSendingStop,
+  passCredentialGate,
   passSendingGate,
   readSendingStop,
   recordSendingStop,
@@ -272,7 +273,8 @@ describe("the sending stop", () => {
     expect((await read(staged?.id ?? "")).nextRetryAt).toEqual(RESET);
     expect(await probe(new Date(RESET.getTime() - 1))).toEqual({
       work: false,
-      reads: 1,
+      // The stop, then the two bounded reads for receipts and expired anchors.
+      reads: 3,
     });
   });
 
@@ -393,7 +395,7 @@ describe("the sending stop", () => {
     );
     await endSendingStop(prisma, gate.trialUntil);
 
-    expect(recorded).toMatchObject({ started: false });
+    expect(recorded).toMatchObject({ alert: false });
     expect(await readSendingStop(prisma)).toMatchObject({
       reason: "RATE_LIMIT",
       until: pausedUntil,
@@ -429,5 +431,101 @@ describe("the sending stop", () => {
     // A row whose recipient recheck threw stays due; so does one that fell due mid-run.
     await seed(domain, [orgBooking()]);
     expect(await dueAtHandoff(NOW)).toBe(true);
+  });
+
+  it("keeps a credential send closed when the stop it waited out was extended during the wait", async () => {
+    const pause = (ms: number) => ({
+      reason: "RATE_LIMIT" as const,
+      refusal: "rate_limit_exceeded: slow down",
+      refusedAt: new Date(),
+      until: new Date(Date.now() + ms),
+    });
+    await prisma.$transaction((tx) => recordSendingStop(tx, pause(200)));
+
+    const gate = await passCredentialGate(prisma, async (ms) => {
+      await new Promise((resolve) => setTimeout(resolve, ms));
+      // Another send is refused again while this one waits.
+      await prisma.$transaction((tx) => recordSendingStop(tx, pause(2_000)));
+    });
+
+    expect(gate.open).toBe(false);
+    expect(await readSendingStop(prisma)).toMatchObject({
+      trialUntil: null,
+    });
+  });
+
+  it("alerts on the write that first makes a stop actionable, also when a quota extends a quiet rate-limit pause", async () => {
+    const pause = {
+      reason: "RATE_LIMIT" as const,
+      refusal: "rate_limit_exceeded: slow down",
+      refusedAt: NOW,
+      until: new Date(NOW.getTime() + MINUTE),
+    };
+    const daily = {
+      reason: "DAILY_QUOTA" as const,
+      refusal: "daily_quota_exceeded: reached",
+      refusedAt: NOW,
+      until: RESET,
+    };
+    const record = (stop: typeof pause | typeof daily) =>
+      prisma.$transaction((tx) => recordSendingStop(tx, stop));
+
+    const alerts = [
+      (await record(pause)).alert,
+      (await record(daily)).alert,
+      (await record(daily)).alert,
+    ];
+
+    expect(alerts).toEqual([false, true, false]);
+  });
+
+  it("expires a send past 23 hours and settles a receipt while the stop holds, without a call", async () => {
+    const domain = `stop-${randomUUID()}.test`;
+    const ids = await seed(domain, [
+      {
+        name: "timedout",
+        emailType: "REFUND_PROCESSED",
+        entityRef: `refund:${randomUUID()}`,
+        // Held to the deadline, so never due while the stop lasts.
+        dueMinutesAgo: -60,
+        status: "RETRY",
+        attempts: 1,
+      },
+      { ...coPresenter(), dueMinutesAgo: -60, status: "RETRY" },
+    ]);
+    const dayAgo = new Date(NOW.getTime() - 24 * 60 * MINUTE);
+    await prisma.emailOutbox.update({
+      where: { id: ids.timedout },
+      data: { firstAttemptAt: dayAgo },
+    });
+    await prisma.emailOutbox.update({
+      where: { id: ids.copresenter },
+      data: { resendId: `re-${randomUUID()}` },
+    });
+    await prisma.$transaction((tx) =>
+      recordSendingStop(tx, {
+        reason: "DAILY_QUOTA",
+        refusal: "daily_quota_exceeded: reached",
+        refusedAt: NOW,
+        until: RESET,
+      }),
+    );
+    const { store, probe } = scoped(domain);
+    const send = jest.fn();
+
+    expect((await probe(NOW)).work).toBe(true);
+    await runEmailRetryTick({
+      prisma: store,
+      resend: sender(send),
+      now: () => NOW.getTime(),
+    });
+
+    expect(send).not.toHaveBeenCalled();
+    expect(await read(ids.timedout)).toMatchObject({
+      status: "DEAD_LETTER",
+      lastError: "review:provider_acceptance_unknown",
+    });
+    expect((await read(ids.copresenter)).status).toBe("SENT");
+    expect((await probe(NOW)).work).toBe(false);
   });
 });

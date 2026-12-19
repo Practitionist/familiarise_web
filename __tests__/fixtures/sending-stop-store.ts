@@ -8,6 +8,7 @@ import type {
   FailedEmailStore,
   RelayStopTx,
 } from "@/jobs/email/retry-failed-emails";
+import { ACTIONABLE_STOP_MS } from "@/lib/email/sending-stop";
 
 export interface FakeStop {
   reason: EmailSendingStopReason;
@@ -15,9 +16,10 @@ export interface FakeStop {
   refusedAt: Date;
   until: Date;
   trialUntil?: Date | null;
+  alertedAt?: Date | null;
 }
 
-type Row = FakeStop & { trialUntil: Date | null };
+type Row = FakeStop & { trialUntil: Date | null; alertedAt: Date | null };
 type Where = Prisma.EmailSendingStopWhereInput;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -47,7 +49,11 @@ function matches(row: Row, where: Where): boolean {
 
 export function fakeStopStore(initial: FakeStop | null = null) {
   let row: Row | null = initial
-    ? { ...initial, trialUntil: initial.trialUntil ?? null }
+    ? {
+        ...initial,
+        trialUntil: initial.trialUntil ?? null,
+        alertedAt: initial.alertedAt ?? null,
+      }
     : null;
   const emailSendingStop = {
     findUnique: jest.fn(async () => (row ? { ...row } : null)),
@@ -65,26 +71,39 @@ export function fakeStopStore(initial: FakeStop | null = null) {
     }),
   };
   /**
-   * The recording upsert: its parameters are the provider, reason, refusal,
-   * refusedAt and until, in that order. A later deadline wins; a refusal
-   * always ends a trial in flight.
+   * The recording upsert: its parameters start with the provider, reason,
+   * refusal, refusedAt, until and the write's own instant, in that order. A
+   * later deadline wins, a refusal always ends a trial in flight, and the
+   * write that first makes the stop actionable (a quota, or more than
+   * `ACTIONABLE_STOP_MS` left) stamps `alertedAt` and reports `alert`.
    */
   const $queryRaw = jest.fn(
     async (_sql: TemplateStringsArray, ...values: unknown[]) => {
-      const [, reason, refusal, refusedAt, until] = values as [
+      const [, reason, refusal, refusedAt, until, now] = values as [
         string,
         EmailSendingStopReason,
         string,
         Date,
         Date,
+        Date,
       ];
-      const started = row === null;
-      if (!row || until > row.until) {
-        row = { reason, refusal, refusedAt, until, trialUntil: null };
-      } else {
-        row = { ...row, trialUntil: null };
-      }
-      return [{ ...row, started }];
+      const kept: Row =
+        !row || until > row.until
+          ? {
+              reason,
+              refusal,
+              refusedAt,
+              until,
+              trialUntil: null,
+              alertedAt: row?.alertedAt ?? null,
+            }
+          : { ...row, trialUntil: null };
+      const actionable =
+        kept.reason !== "RATE_LIMIT" ||
+        kept.until.getTime() - now.getTime() > ACTIONABLE_STOP_MS;
+      const alert = kept.alertedAt === null && actionable;
+      row = { ...kept, alertedAt: alert ? now : kept.alertedAt };
+      return [{ ...row, alert }];
     },
   );
   return { emailSendingStop, $queryRaw, current: () => row };

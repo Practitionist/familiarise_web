@@ -4,6 +4,7 @@
 import {
   credentialMailBlocked,
   endSendingStop,
+  passCredentialGate,
   passSendingGate,
   recordSendingStop,
   stopDeadline,
@@ -84,11 +85,11 @@ describe("recordSendingStop", () => {
     const store = fakeStopStore();
     const daily = dailyStop();
     expect(await recordSendingStop(store, daily)).toEqual({
-      started: true,
+      alert: true,
       stop: expect.objectContaining(daily),
     });
     expect(await recordSendingStop(store, rate(daily.refusedAt))).toEqual({
-      started: false,
+      alert: false,
       stop: expect.objectContaining({ until: daily.until }),
     });
     expect(store.$queryRaw).toHaveBeenCalledTimes(2);
@@ -105,6 +106,28 @@ describe("recordSendingStop", () => {
 
     expect(store.current()).toMatchObject({ until: rate(after).until });
   });
+
+  it("alerts once, on the write that first makes the stop actionable, also when it extends a quiet rate-limit pause", async () => {
+    const store = fakeStopStore();
+    const from = at("2026-06-16T18:00:00Z");
+    const pause = (minutes: number) => ({
+      ...rate(from),
+      until: new Date(from.getTime() + minutes * 60_000),
+    });
+
+    const quiet = await recordSendingStop(store, pause(1));
+    const longer = await recordSendingStop(store, pause(20));
+    const daily = await recordSendingStop(store, dailyStop());
+
+    expect([quiet.alert, longer.alert, daily.alert]).toEqual([
+      false,
+      true,
+      false,
+    ]);
+    const fresh = fakeStopStore();
+    await recordSendingStop(fresh, pause(1));
+    expect((await recordSendingStop(fresh, dailyStop())).alert).toBe(true);
+  });
 });
 
 describe("credential mail while sending is stopped", () => {
@@ -120,6 +143,33 @@ describe("credential mail while sending is stopped", () => {
     expect(credentialMailBlocked(rateFor(3_000), now)).toBe(false);
     expect(credentialMailBlocked(dailyStop(now), now)).toBe(false);
     expect(credentialMailBlocked(null, now)).toBe(false);
+    // Past the deadline the send needs the one trial: held by another sender, the request is refused.
+    const held = {
+      ...dailyStop(now),
+      trialUntil: new Date(now.getTime() + 60_000),
+    };
+    expect(credentialMailBlocked(held, now)).toBe(true);
+  });
+
+  it("decides on the row it reads after the wait: a deadline extended meanwhile, or a trial taken meanwhile, keeps it closed", async () => {
+    const pause = (ms: number) => ({
+      reason: "RATE_LIMIT" as const,
+      refusal: "rate_limit_exceeded: slow down",
+      refusedAt: new Date(),
+      until: new Date(Date.now() + ms),
+    });
+    const extended = fakeStopStore(pause(50));
+    const extendedGate = await passCredentialGate(extended, async () => {
+      await recordSendingStop(extended, pause(2_000));
+    });
+    const taken = fakeStopStore(pause(50));
+    const takenGate = await passCredentialGate(taken, async (ms) => {
+      await new Promise((resolve) => setTimeout(resolve, ms));
+      await passSendingGate(taken, new Date());
+    });
+
+    expect(extendedGate.open).toBe(false);
+    expect(takenGate.open).toBe(false);
   });
 
   it("names the time for a daily stop and says later otherwise", () => {

@@ -1194,10 +1194,15 @@ describe("runEmailRetryTick — the account-wide sending stop", () => {
     mockPostOpsChat.mockClear();
   });
 
-  it("reads the stop once and makes no other read and no call while it holds", async () => {
+  it("while it holds, makes no call, settles receipts and expires sends past 23 hours, and touches nothing else", async () => {
+    const dayAgo = new Date(FROZEN_NOW_MS - 24 * 3_600_000);
     const stub = makePrismaStub(makeRow(), {
-      rows: dueRows(),
-      batches: [makeBatchRow()],
+      rows: [
+        makeRow({ id: "fe-receipt", resendId: "re-1" }),
+        makeRow({ id: "fe-expired", firstAttemptAt: dayAgo }),
+        makeRow({ id: "fe-waiting" }),
+      ],
+      batches: [makeBatchRow({ firstAttemptAt: dayAgo })],
       stop: dailyStop(),
     });
     const batchSend = jest.fn();
@@ -1205,13 +1210,63 @@ describe("runEmailRetryTick — the account-wide sending stop", () => {
 
     const result = await tick(stub, resend);
 
-    expect(stub.stop.emailSendingStop.findUnique).toHaveBeenCalledTimes(1);
-    expect(stub.prisma.emailOutbox.findMany).not.toHaveBeenCalled();
-    expect(stub.prisma.emailBatchOutbox.findMany).not.toHaveBeenCalled();
     expect(resend.send).not.toHaveBeenCalled();
     expect(batchSend).not.toHaveBeenCalled();
-    expect(result).toMatchObject({ scanned: 0, stoppedBy: "quota_daily" });
+    expect(stub.stop.emailSendingStop.findUnique).toHaveBeenCalledTimes(1);
+    expect(stub.updates.map((u) => [u.where?.id, u.data])).toEqual([
+      ["fe-receipt", expect.objectContaining({ status: "SENT" })],
+      [
+        "fe-expired",
+        {
+          status: "DEAD_LETTER",
+          lastError: "review:provider_acceptance_unknown",
+        },
+      ],
+    ]);
+    expect(stub.batchUpdates[0].data).toEqual({
+      status: "DEAD_LETTER",
+      lastError: "review:provider_acceptance_unknown",
+    });
+    expect(result).toMatchObject({ stoppedBy: "quota_daily", sent: 1 });
     expect(mockCaptureMessage).not.toHaveBeenCalled();
+  });
+
+  it("makes no trial claim for a batch whose every recipient is suppressed", async () => {
+    const stub = makePrismaStub(makeRow(), {
+      batches: [makeBatchRow()],
+      suppressions: [{ email: "b@y", reason: "HARD_BOUNCE" }],
+      stop: dailyStop(new Date(FROZEN_NOW_MS - 1_000)),
+    });
+    stub.prisma.emailOutbox.findMany = jest.fn().mockResolvedValue([]);
+    const batchSend = jest.fn();
+
+    await tick(stub, mockResend(jest.fn(), batchSend));
+
+    expect(batchSend).not.toHaveBeenCalled();
+    expect(stub.stop.current()).toMatchObject({ trialUntil: null });
+  });
+
+  it("releases its trial claim when the anchor cannot be written and no call is made", async () => {
+    const stub = makePrismaStub(makeRow(), {
+      stop: dailyStop(new Date(FROZEN_NOW_MS - 1_000)),
+    });
+    const write = stub.prisma.emailOutbox.updateMany;
+    stub.prisma.emailOutbox.updateMany = jest.fn(
+      async (args: Prisma.EmailOutboxUpdateManyArgs) => {
+        if (args.where?.firstAttemptAt === null) throw new Error("lost");
+        return write(args);
+      },
+    );
+    const resend = mockResend(async () => ({
+      data: { id: "re-1" },
+      error: null,
+      headers: null,
+    }));
+
+    await tick(stub, resend);
+
+    expect(resend.send).not.toHaveBeenCalled();
+    expect(stub.stop.current()).toMatchObject({ trialUntil: null });
   });
 
   it.each<[ErrorName, string, string, string]>([
