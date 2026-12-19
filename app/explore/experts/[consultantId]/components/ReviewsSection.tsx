@@ -23,13 +23,13 @@ interface ReviewsSectionProps {
   source: PublicReviewsSource;
   /** The first page, newest first; "Show more" reads the pages after it. */
   firstPage: { reviews: PublicReviewCard[]; nextCursor: string | null };
-  /** Read over every live review, never derived from the page: how many hold each star rating. */
+  /** Read over every listed review, never derived from the page: how many hold each star rating. */
   summary: Pick<PublicReviewSummary, "breakdown">;
   /** Signed-in viewers may report a review; others are asked to sign in. */
   viewerSignedIn: boolean;
   /** Live reviews, the number the list holds; the score counts reviewers, not reviews. */
   reviewCount: number;
-  /** A plan's anonymous reviews below the gate: in the breakdown, not in the list or its count. */
+  /** A plan's anonymous reviews below the gate: not in the list, its count or the breakdown. */
   withheld?: number;
   /** The published score, NULL below the reviewer gate, never zero. */
   publishedRating: number | null;
@@ -112,7 +112,7 @@ export function ReviewsSection({
         )}
       </div>
 
-      {rated > 0 && <StarBreakdownBars breakdown={summary.breakdown} />}
+      {reviewCount > 0 && <StarBreakdownBars breakdown={summary.breakdown} />}
 
       {/* Header, the viewer's own form, the list: three flat siblings sharing
           one left edge. The island draws its own heading and the rule below it,

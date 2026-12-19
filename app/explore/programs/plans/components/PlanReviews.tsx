@@ -43,14 +43,14 @@ async function PlanReviewsList({
     );
   }
   const { breakdown } = reviews.summary;
-  const rated = Object.values(breakdown).reduce((sum, n) => sum + n, 0);
+  const listed = Object.values(breakdown).reduce((sum, n) => sum + n, 0);
   return (
     <ReviewsSection
       source={sourceOf(plan)}
       firstPage={reviews.firstPage}
       summary={reviews.summary}
       viewerSignedIn={viewerSignedIn}
-      reviewCount={rated - reviews.withheld}
+      reviewCount={listed}
       withheld={reviews.withheld}
       publishedRating={publishedRating}
       ratedReviewerCount={ratedReviewerCount}

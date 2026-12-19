@@ -16,9 +16,9 @@ import {
 
 export interface PlanReviews {
   firstPage: PublicReviewsPage;
-  /** Every live review of the plan by stars, withheld ones included. */
+  /** The plan's live listed reviews by stars: below the gate, without the withheld anonymous ones. */
   summary: PublicReviewSummary;
-  /** Live anonymous reviews the list leaves out below the gate; the breakdown shows them, the score counts only the scored ones. */
+  /** Live anonymous reviews left out of the list and the stars below the gate; the score counts only the scored ones. */
   withheld: number;
 }
 
@@ -35,10 +35,14 @@ export async function readPlanReviews(
     db,
     planListWhere(plan, ratedReviewerCount),
   );
-  const summary = await readPublicReviewSummary(db, planReviewsWhere([plan]));
-  const withheld = planListsAnonymous(ratedReviewerCount)
-    ? 0
-    : summary.anonymous;
+  const withhold = !planListsAnonymous(ratedReviewerCount);
+  // A histogram with a withheld review in it would give away its rating by subtraction.
+  const summary = await readPublicReviewSummary(
+    db,
+    planReviewsWhere([plan]),
+    withhold,
+  );
+  const withheld = withhold ? summary.anonymous : 0;
   return { firstPage, summary, withheld };
 }
 

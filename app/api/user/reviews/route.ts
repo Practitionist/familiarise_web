@@ -30,7 +30,7 @@ import {
 } from "@/lib/reviews";
 import { planListWhere, type ReviewPlan } from "@/lib/reviews-plan";
 import { readPlanGate } from "@/lib/data/plan-reviews";
-import { canViewPlanById, canViewPlanDetail } from "@/lib/data/plan-viewable";
+import { canViewPlanById } from "@/lib/data/plan-viewable";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { publicCacheHeaders } from "@/lib/api/cdn-cache";
 import { z } from "zod";
@@ -54,7 +54,7 @@ const LIST_CACHE_HEADERS = publicCacheHeaders({
   ],
 });
 
-/** A gated plan's list is the viewer's own answer: never stored by a shared cache. */
+/** A plan's list is never stored by a shared cache. */
 const NO_STORE = { "Cache-Control": "private, no-store" };
 
 /** The class or webinar plan a list asks for; the query schema allows at most one. */
@@ -152,17 +152,17 @@ export async function GET(req: NextRequest) {
     let headers: Record<string, string> = LIST_CACHE_HEADERS;
     const plan = planOf(webinarPlanId, classPlanId);
     if (plan) {
-      // The plan page's own gate. Only an anonymously viewable plan is shared through the CDN.
+      // The plan page's own gate. A plan's list is never shared-cached: visibility and the
+      // anonymous rule can change at any time, and a cached copy would outlive either.
+      headers = NO_STORE;
       const gate = await readPlanGate(prisma, plan);
-      const publicView = await canViewPlanDetail(gate, null);
-      if (!publicView && !(await canViewPlanById(gate))) {
+      if (!(await canViewPlanById(gate))) {
         // Hidden answers exactly as an unknown id does, so no response says the plan exists.
         return NextResponse.json(
           { data: [], nextCursor: null },
           { status: 200, headers: NO_STORE },
         );
       }
-      if (!publicView) headers = NO_STORE;
       Object.assign(
         whereClause,
         planListWhere(plan, gate?.ratedReviewerCount ?? 0),

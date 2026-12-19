@@ -60,7 +60,7 @@ export function scoreCountsLabel(reviewers: number, reviews: number): string {
   return `from ${reviewerCountLabel(reviewers)} · ${plural(reviews, "review")}`;
 }
 
-/** Under a plan's list: the anonymous reviews it leaves out until the gate; the breakdown still shows them. */
+/** Under a plan's list: the anonymous reviews it and its breakdown leave out until the gate. */
 export function withheldAnonymousLabel(count: number): string {
   const verb = count === 1 ? "is" : "are";
   return `${plural(count, "anonymous review")} ${verb} not listed until ${MIN_DISTINCT_REVIEWERS} reviewers have rated this.`;
