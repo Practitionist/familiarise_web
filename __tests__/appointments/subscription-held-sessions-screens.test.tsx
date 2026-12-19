@@ -15,7 +15,9 @@ const parkedFindMany = jest.fn(async () => [{ id: "D" }]);
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    appointment: { findUnique: (...a: unknown[]) => appointmentFindUnique(...a) },
+    appointment: {
+      findUnique: (...a: unknown[]) => appointmentFindUnique(...a),
+    },
     appointmentOccurrence: { findMany: () => parkedFindMany() },
     learnerProfile: { findUnique: async () => ({ userId: "u_l" }) },
     consultation: { findMany: async () => [] },
@@ -155,7 +157,9 @@ it("learner Home offers no low-session renewal with 2 of 4 held", async () => {
       />
     </QueryClientProvider>,
   );
-  expect(screen.queryByText(/sessions completed in|session left in/)).toBeNull();
+  expect(
+    screen.queryByText(/sessions completed in|session left in/),
+  ).toBeNull();
 });
 
 it("the learner's booking page keeps the plain Renew button with 2 of 4 held", async () => {
