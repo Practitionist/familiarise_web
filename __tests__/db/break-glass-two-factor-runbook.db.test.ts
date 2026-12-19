@@ -28,7 +28,10 @@ function runbookSql(name: string): string {
 }
 
 const forUser = (sql: string, user: { id: string; email: string }) => {
-  expect(sql).toContain(PLACEHOLDER_ID);
+  // A block that names neither placeholder would act on someone else's rows.
+  expect(sql.includes(PLACEHOLDER_ID) || sql.includes(PLACEHOLDER_EMAIL)).toBe(
+    true,
+  );
   return sql
     .replaceAll(PLACEHOLDER_ID, user.id)
     .replaceAll(PLACEHOLDER_EMAIL, user.email);
