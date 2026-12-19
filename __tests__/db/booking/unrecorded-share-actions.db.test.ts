@@ -68,7 +68,7 @@ async function parkedSeat() {
 describe("a released seat's refund left to a person", () => {
   it("refunds the share under the row's key once, however often it is clicked, and the row closes", async () => {
     const { paymentId, row } = await parkedSeat();
-    expect(row.sharePaise).toBe(UNDELIVERED);
+    expect("sharePaise" in row && row.sharePaise).toBe(UNDELIVERED);
 
     const over = await shareRefund({
       rowId: row.id,
