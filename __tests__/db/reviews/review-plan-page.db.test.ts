@@ -170,9 +170,10 @@ describe("a webinar page's reviews", () => {
       ratedReviewerCount: 3,
     });
     expect(out.scores.atFour.ratedReviewerCount).toBe(4);
+    // Below the gate the histogram counts only the listed reviews, so no subtraction gives the withheld rating.
     expect(out.page.summary.breakdown).toEqual({
       5: 2,
-      4: 2,
+      4: 1,
       3: 1,
       2: 0,
       1: 1,
@@ -181,6 +182,13 @@ describe("a webinar page's reviews", () => {
     // From 5 counted reviewers the anonymous review is listed, with no name and no words.
     expect(out.scores.atFive.ratedReviewerCount).toBe(5);
     expect(out.pageAtFive.withheld).toBe(0);
+    expect(out.pageAtFive.summary.breakdown).toEqual({
+      5: 3,
+      4: 2,
+      3: 1,
+      2: 0,
+      1: 1,
+    });
     expect(
       out.pageAtFive.firstPage.reviews.find((r) => r.id === out.erased),
     ).toMatchObject({
@@ -244,7 +252,7 @@ describe("a plan page's paging while anonymous reviews are withheld", () => {
       4: 21,
       3: 0,
       2: 0,
-      1: 1,
+      1: 0,
     });
   });
 });

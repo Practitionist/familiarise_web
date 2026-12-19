@@ -138,14 +138,13 @@ describe("GET /api/user/reviews for a class or webinar page", () => {
     ["webinarPlanId", { webinar: { webinarPlanId: { in: [PLAN] } } }],
     ["classPlanId", { class: { classPlanId: { in: [PLAN] } } }],
   ])(
-    "a public plan by %s: every run's reviews, CDN-cached for everyone",
+    "a public plan by %s: every run's reviews, never stored by a shared cache",
     async (key, run) => {
       mockPlan.mockResolvedValue(planRow());
       const res = await get(`${key}=${PLAN}`);
       expect(res.status).toBe(200);
-      expect(res.headers.get("cache-control")).toBe(
-        "public, s-maxage=120, stale-while-revalidate=300",
-      );
+      expect(res.headers.get("cache-control")).toBe("private, no-store");
+      expect(res.headers.get("netlify-vary")).toBeNull();
       expect(mockSession).not.toHaveBeenCalled();
       expect(mockFindMany).toHaveBeenCalledWith(
         expect.objectContaining({
