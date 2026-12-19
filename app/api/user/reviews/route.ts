@@ -28,6 +28,7 @@ import {
   resolveRatingCausePatch,
   resolveReviewableSession,
 } from "@/lib/reviews";
+import { planReviewsWhere, type ReviewPlan } from "@/lib/reviews-plan";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { publicCacheHeaders } from "@/lib/api/cdn-cache";
 import { z } from "zod";
@@ -41,7 +42,14 @@ import {
 const LIST_CACHE_HEADERS = publicCacheHeaders({
   sMaxAge: 120,
   staleWhileRevalidate: 300,
-  varyQuery: ["rating", "consultantId", "search", "cursor"],
+  varyQuery: [
+    "rating",
+    "consultantId",
+    "webinarPlanId",
+    "classPlanId",
+    "search",
+    "cursor",
+  ],
 });
 
 async function recordReviewRevisionIfChanged(
@@ -88,16 +96,24 @@ export async function GET(req: NextRequest) {
     const rating = searchParams.get("rating");
     const bounded = publicReviewsQuerySchema.safeParse({
       consultantId: searchParams.get("consultantId"),
+      webinarPlanId: searchParams.get("webinarPlanId"),
+      classPlanId: searchParams.get("classPlanId"),
       search: searchParams.get("search"),
       cursor: searchParams.get("cursor"),
     });
     if (!bounded.success) {
       return NextResponse.json(
-        { error: "consultantId, search or cursor is invalid" },
+        { error: "consultantId, a plan id, search or cursor is invalid" },
         { status: 400 },
       );
     }
-    const { consultantId, search: searchTerm, cursor } = bounded.data;
+    const {
+      consultantId,
+      webinarPlanId,
+      classPlanId,
+      search: searchTerm,
+      cursor,
+    } = bounded.data;
 
     const whereClause: Prisma.ExpertReviewWhereInput = {};
 
@@ -117,6 +133,13 @@ export async function GET(req: NextRequest) {
     if (consultantId) {
       whereClause.expertProfileId = consultantId;
     }
+
+    // A class or webinar page lists its plan's reviews across every run, wherever filed.
+    const plans: ReviewPlan[] = [
+      ...(webinarPlanId ? [{ kind: "webinar" as const, id: webinarPlanId }] : []),
+      ...(classPlanId ? [{ kind: "class" as const, id: classPlanId }] : []),
+    ];
+    if (plans.length) Object.assign(whereClause, planReviewsWhere(plans));
 
     // NO learnerProfileId filter. This route is PUBLIC (middleware.ts) and
     // CDN-cached, so an unauthenticated caller could pass any profile id and

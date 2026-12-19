@@ -1,4 +1,5 @@
 import { PlanBreadcrumb } from "@/components/explore/PublicBreadcrumb";
+import { PlanReviews } from "@/app/explore/programs/plans/components/PlanReviews";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { canViewPlanDetail } from "@/lib/data/plan-viewable";
@@ -96,6 +97,14 @@ export default async function WebinarDetailsPage({
         isRegistered={seated.length > 0}
         isWaiting={waiting.length > 0}
         viewerUserId={viewerUserId}
+        reviews={
+          <PlanReviews
+            plan={{ kind: "webinar", id: webinarData.id }}
+            publishedRating={webinarData.publishedRating}
+            ratedReviewerCount={webinarData.ratedReviewerCount}
+            viewerSignedIn={viewerUserId !== null}
+          />
+        }
       />
     </>
   );

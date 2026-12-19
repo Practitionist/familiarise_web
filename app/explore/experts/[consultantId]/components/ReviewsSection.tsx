@@ -2,9 +2,12 @@
 
 import Link from "next/link";
 import { CalendarCheck, Star, MessageSquare } from "lucide-react";
-import type { ExpertReviewSummary } from "@/lib/data/expert-reviews";
+import type { PublicReviewSummary } from "@/lib/data/expert-reviews";
 import { NOT_ENOUGH_RATINGS, scoreCountsLabel } from "@/lib/reviews-display";
-import type { PublicReviewCard } from "@/schemas/public-reviews";
+import type {
+  PublicReviewCard,
+  PublicReviewsSource,
+} from "@/schemas/public-reviews";
 import Review from "./Review";
 import { MoreReviews } from "./MoreReviews";
 import { ReviewReportMenu } from "./ReviewReportMenu";
@@ -12,11 +15,12 @@ import { StarBreakdownBars } from "./StarBreakdownBars";
 import { PROFILE_SECTION_SCROLL_MARGIN } from "./ProfileAnchorTabs";
 
 interface ReviewsSectionProps {
-  consultantId: string;
+  /** An expert's reviews on their profile, or a class or webinar plan's on its page. */
+  source: PublicReviewsSource;
   /** The first page, newest first; "Show more" reads the pages after it. */
   firstPage: { reviews: PublicReviewCard[]; nextCursor: string | null };
   /** Read over every live review, never derived from the page: how many hold each star rating. */
-  summary: ExpertReviewSummary;
+  summary: PublicReviewSummary;
   /** Signed-in viewers may report a review; others are asked to sign in. */
   viewerSignedIn: boolean;
   /** Live reviews, the number the list holds; the score counts reviewers, not reviews. */
@@ -29,8 +33,15 @@ interface ReviewsSectionProps {
   composer?: React.ReactNode;
 }
 
+/** Where a list with no review yet says a review comes from. */
+function emptyHint(source: PublicReviewsSource): string {
+  return "consultantId" in source
+    ? "After a session with this expert, you can review them here."
+    : "Attendees can review it from their booking.";
+}
+
 export function ReviewsSection({
-  consultantId,
+  source,
   firstPage,
   summary,
   viewerSignedIn,
@@ -113,7 +124,7 @@ export function ReviewsSection({
             ))}
             {firstPage.nextCursor && (
               <MoreReviews
-                consultantId={consultantId}
+                source={source}
                 firstIds={reviews.map((r) => r.id)}
                 firstCursor={firstPage.nextCursor}
                 actionsFor={actionsFor}
@@ -127,7 +138,7 @@ export function ReviewsSection({
             </div>
             <p className="text-muted-foreground">No reviews yet</p>
             <p className="text-sm text-muted-foreground/70 mt-1">
-              After a session with this expert, you can review them here.
+              {emptyHint(source)}
             </p>
           </div>
         )}

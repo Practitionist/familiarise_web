@@ -22,7 +22,7 @@ jest.mock("../../../lib/email/render", () =>
 import type { Tx } from "../../../lib/prisma";
 import { NOVU_WORKFLOWS } from "../../../lib/novu/workflows";
 import {
-  readExpertReviewSummary,
+  readPublicReviewSummary,
   readPublicReviewsPage,
 } from "../../../lib/data/expert-reviews";
 import { readOwnReviews } from "../../../lib/own-reviews";
@@ -113,7 +113,7 @@ describe("the star breakdown", () => {
       await oneToOne(tx, expertId, 1, paid);
       const { reviewId: removed } = await oneToOne(tx, expertId, 4, paid);
       await removeByModeration(tx, removed);
-      const summary = await readExpertReviewSummary(tx, expertId);
+      const summary = await readPublicReviewSummary(tx, { expertProfileId: expertId });
       const listed = await tx.expertReview.count({
         where: { expertProfileId: expertId, deletedAt: null },
       });

@@ -6,6 +6,8 @@ import { idSchema } from "@/schemas/common/id";
 /** `GET /api/user/reviews` query keys besides `rating`; bounded so junk values cannot mint CDN entries. */
 export const publicReviewsQuerySchema = z.object({
   consultantId: idSchema.nullable(),
+  webinarPlanId: idSchema.nullable(),
+  classPlanId: idSchema.nullable(),
   search: z.string().max(120).nullable(),
   cursor: z
     .string()
@@ -37,7 +39,16 @@ export const publicReviewsPageResponseSchema = z.object({
   nextCursor: z.string().nullable(),
 });
 
-/** The profile's next page of reviews after `cursor`. */
-export function publicReviewsPageUrl(consultantId: string, cursor: string) {
-  return `/api/user/reviews?${new URLSearchParams({ consultantId, cursor })}`;
+/** Whose reviews a list shows: an expert's, or one class or webinar plan's across its runs. */
+export type PublicReviewsSource =
+  | { consultantId: string }
+  | { webinarPlanId: string }
+  | { classPlanId: string };
+
+/** The list's next page of reviews after `cursor`. */
+export function publicReviewsPageUrl(
+  source: PublicReviewsSource,
+  cursor: string,
+) {
+  return `/api/user/reviews?${new URLSearchParams({ ...source, cursor })}`;
 }
