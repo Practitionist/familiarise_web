@@ -22,7 +22,7 @@ Each grid page sets a policy: submit label, hint line, lead time and mode. Read 
 
 **Expect:**
 
-- Hint verbatim as in the table. The word "Green" must match a visible green (Free is emerald-100: judge whether "green" is fair).
+- Hint verbatim as in the table. The word "Green" must match a visible green (Open is the palette's green fill with a darker green border: judge whether "green" is fair, in the dark theme too if it can be switched on).
 - G-REQ shows the "Requested" outline over Thu D+3 10:00–11:30 and the requested window chip; G-SUB shows quota meters. Both show Cancel / Auto-schedule(-this-week) / Save picked times.
 - No console errors; one availability GET per poll, not per hover.
 
@@ -40,7 +40,7 @@ Each grid page sets a policy: submit label, hint line, lead time and mode. Read 
 
 **Expect:**
 
-- Desktop: grid in select mode; legend explains four states (Free, Booked, Too soon, Unavailable or similar: list them).
+- Desktop: grid in select mode; a near-binary grid whose legend explains four looks: Open, Picked, Just taken and Not available (list what is shown). Booked, being moved, partly taken, too soon, too far ahead, limit reached and outside-the-dates times all paint the one neutral "Not available" look with a minus glyph, drawn as cells, not labelled blocks; the specific reason is in each cell's tooltip and accessible name only ("Booked · …", "Too soon · …").
 - Phone: `MobileDayListPicker`: 14 day chips over the reschedule window ("<first> – <last>" header); first bookable day at least 24 h ahead; "Times on <day>"; empty day "No free times on this day. Pick another day."; empty fortnight "No free times in these two weeks. Try the next two weeks."
 - A second pick on the same day is refused ("You already picked a time on this day" / "Overlaps a time you picked").
 - Times in Los Angeles time on both.
@@ -124,7 +124,7 @@ Each grid page sets a policy: submit label, hint line, lead time and mode. Read 
 - PageDown/PageUp change week and keep focus at the same row/day.
 - The focus ghost appears on a free cell (same as hover).
 - Enter picks the session; Space on a picked cell removes the whole session. The live region announces "1 of 3 times picked" and back.
-- Each focused cell's accessible name includes the state and the date/time ("Free, Monday 9 November, 9:00 am" or similar; quote it).
+- Each focused cell's accessible name includes the state and the date/time ("Open · Mon, 9 Nov, 9:00 am" or similar; quote it).
 
 **Probe further:** keyboard trap: can you leave the grid with Tab and Shift+Tab? Focus after a toast: does it stay on the grid? Arrow into a hidden (Open hours-cropped) row: clamped or skipped? A11Y findings go to the report; the full sweep is 13.
 
@@ -141,7 +141,7 @@ Each grid page sets a policy: submit label, hint line, lead time and mode. Read 
 - 390: allocate shows the desktop notice and **Auto-schedule this week** with "We pick free times in your published hours and tell your client." (the doc calls this "Auto-schedule in my open hours": DOC-DRIFT); consultee reschedule shows the day list.
 - Text never below 11 px; dashed half-hour rules visible at every width; block labels not clipped mid-word in 60-min blocks.
 
-**Probe further:** zoom to 200 % at 1280: does the grid stay usable or overflow? Dark mode, if the app has one: hatch contrast.
+**Probe further:** zoom to 200 % at 1280: does the grid stay usable or overflow? Dark theme, if it can be switched on: every state's fill, border and glyph, the canvas lines, the sticky header and the closed hatch must read; FAIL if any light-only grey or hue remains.
 
 ## HM-50 — Buyer legend and the consultee's own busy times
 
@@ -149,7 +149,7 @@ Each grid page sets a policy: submit label, hint line, lead time and mode. Read 
 
 **Steps:** as B3 on F-BUSY's reschedule grid, read the legend. Then, if B3 holds another booking with any host in the window, find its time on this grid.
 
-**Expect:** a buyer legend of four states (`BUYER_LEGEND_KEYS`), no "Being moved"/"Limit reached" jargon unless painted. B3's other booking's time: painted busy or not offered (record which). Offering B3 a time when B3 is already booked elsewhere is a MISSED-OPPORTUNITY at least.
+**Expect:** a buyer legend of four looks (`BUYER_LEGEND_KEYS`: Open, Picked, Just taken, Not available), and no "Being moved", "Limit reached", "On hold" or "Needs attention" row or paint on a learner's grid at all; the reason shows only in a cell's tooltip and accessible name, and a click on such a cell still answers with that cell's own reason (the "Too soon" or "Limit reached" toast). B3's other booking's time: painted busy or not offered (record which). Offering B3 a time when B3 is already booked elsewhere is a MISSED-OPPORTUNITY at least.
 
 ## HM-51 — Console and network hygiene on every grid page
 

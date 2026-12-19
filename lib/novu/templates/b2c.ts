@@ -736,7 +736,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     required: true,
     inApp: {
       subject: "Your content was removed",
-      body: "Your content was removed because it did not align with our community guidelines{% if payload.reason %}: {{payload.reason}}{% endif %}.",
+      body: "{{payload.what | default: 'Your content'}} was removed because it did not align with our community guidelines{% if payload.reason %}: {{payload.reason}}{% endif %}.",
       redirect: "supportUrl",
     },
   },

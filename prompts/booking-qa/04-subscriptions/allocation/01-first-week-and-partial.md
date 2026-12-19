@@ -133,7 +133,7 @@ To force a server refusal the UI prevents, copy the last allocate `PATCH` body f
 
 **Expect:**
 
-- UI: week 2 cells paint "Outside period" or "Limit reached"; clicking one shows a toast that names the open week.
+- UI: week 2 cells paint "Outside this booking's dates" or "Limit reached"; clicking one shows a toast that names the open week.
 - API: 400 `VALIDATION_ERROR`, "A subscription is scheduled one plan week at a time. Pick times inside the open week shown on the calendar."
 
 **Probe further:** does the context row say which week is open, with dates? If the toast says only "Limit reached", is that the right word for "not yet open"? **COPY**.

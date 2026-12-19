@@ -1,7 +1,7 @@
 /** Explicitly confirmed whole-booking cancellation with durable refund and notice obligations. */
 
 import { STAFF_CANCEL_REFUND_REASON } from "@/lib/payments/operations/refund-cause";
-import { Prisma } from "@prisma/client";
+import { ParticipantRole, Prisma } from "@prisma/client";
 
 import { collaboratorUserIds } from "@/lib/collaborators/recipients";
 import { notifyAppointmentCancelled } from "@/lib/novu/service";
@@ -41,6 +41,8 @@ import {
 
 type NotificationPayload = {
   userIds: string[];
+  /** The booking's own participants, for whom the cancellation is service mail. */
+  attendeeIds: string[];
   /** The plan's team: told by a bell their switches govern, with no email. */
   teamIds?: string[];
   data: Parameters<typeof notifyAppointmentCancelled>[1];
@@ -53,6 +55,8 @@ function buildCancellationNotification(params: {
   organizationId: string | null;
   consultantUser: { id: string; name: string | null } | null | undefined;
   participantIds: string[];
+  /** The learners among them: the cancellation email is required only for these. */
+  learnerIds: string[];
   planTitle: string;
   dateTime: string;
   consulteeName?: string;
@@ -67,6 +71,7 @@ function buildCancellationNotification(params: {
   if (userIds.length === 0) return null;
   return {
     userIds,
+    attendeeIds: params.learnerIds,
     data: {
       appointmentId: params.appointmentId,
       appointmentType: params.appointmentType,
@@ -100,7 +105,7 @@ function findAffectedSlots(tx: Tx, appointmentId: string) {
           participants: {
             where: { ...liveParticipant(), ...NOT_COLLABORATOR_ROW },
             take: MAINTENANCE_REMEDIATION_CAPACITY.participants + 1,
-            select: { userId: true },
+            select: { userId: true, role: true },
           },
           consultation: {
             include: {
@@ -290,6 +295,9 @@ async function freezeConsultation(
       participantIds: consultation.requestedBy?.user?.id
         ? [consultation.requestedBy.user.id]
         : [],
+      learnerIds: consultation.requestedBy?.user?.id
+        ? [consultation.requestedBy.user.id]
+        : [],
       planTitle: consultation.consultationPlan?.title || "Consultation",
       dateTime: ctx.earliestSlot.startsAt.toISOString(),
       consulteeName: consultation.requestedBy?.user?.name || "User",
@@ -328,6 +336,9 @@ async function freezeSubscription(
       participantIds: subscription.requestedBy?.user?.id
         ? [subscription.requestedBy.user.id]
         : [],
+      learnerIds: subscription.requestedBy?.user?.id
+        ? [subscription.requestedBy.user.id]
+        : [],
       planTitle: subscription.mentorshipPlan?.title || "Subscription",
       dateTime: ctx.earliestSlot.startsAt.toISOString(),
       consulteeName: subscription.requestedBy?.user?.name || "User",
@@ -337,10 +348,14 @@ async function freezeSubscription(
 }
 
 /** Every seat holder on the frozen bookings — group events notify all attendees. */
-function attendeeIds(slots: AffectedSlot[]): string[] {
+function attendeeIds(slots: AffectedSlot[], role?: ParticipantRole): string[] {
   return Array.from(
     new Set(
-      slots.flatMap((s) => s.appointment.participants.map((p) => p.userId)),
+      slots.flatMap((s) =>
+        s.appointment.participants
+          .filter((p) => role === undefined || p.role === role)
+          .map((p) => p.userId),
+      ),
     ),
   );
 }
@@ -369,6 +384,7 @@ async function freezeWebinar(
       appointmentType: "WEBINAR",
       consultantUser: webinar.webinarPlan?.expertProfile?.user,
       participantIds: attendeeIds(ctx.slots),
+      learnerIds: attendeeIds(ctx.slots, ParticipantRole.LEARNER),
       planTitle: webinar.webinarPlan?.title || "Webinar",
       dateTime: ctx.earliestSlot.startsAt.toISOString(),
     }),
@@ -400,6 +416,7 @@ async function freezeClass(
       appointmentType: "CLASS",
       consultantUser: classEvent.classPlan?.expertProfile?.user,
       participantIds: attendeeIds(ctx.slots),
+      learnerIds: attendeeIds(ctx.slots, ParticipantRole.LEARNER),
       planTitle: classEvent.classPlan?.title || "Class",
       dateTime: ctx.earliestSlot.startsAt.toISOString(),
     }),
@@ -435,6 +452,9 @@ async function freezeTrial(
       appointmentType: "TRIAL",
       consultantUser: trial.expertProfile?.user,
       participantIds: trial.learnerProfile?.user?.id
+        ? [trial.learnerProfile.user.id]
+        : [],
+      learnerIds: trial.learnerProfile?.user?.id
         ? [trial.learnerProfile.user.id]
         : [],
       planTitle: trial.mentorshipPlan?.title || "Trial Session",
@@ -551,7 +571,12 @@ async function freezeOneAppointment(tx: Tx, ctx: FreezeContext) {
   await closeFrozenSlots(tx, ctx);
   for (const trialId of effects.trialsToTombstone)
     await softCancelTrialAppointmentInTx(tx, trialId);
-  for (const { userIds, teamIds = [], data } of effects.notifications) {
+  for (const {
+    userIds,
+    attendeeIds,
+    teamIds = [],
+    data,
+  } of effects.notifications) {
     // A maintenance freeze is staff ending the booking: every party is told whatever their switches say.
     await notifyAppointmentCancelled(userIds, data, {
       tx,
@@ -569,7 +594,9 @@ async function freezeOneAppointment(tx: Tx, ctx: FreezeContext) {
     await stageAppointmentCancelledEmail(tx, {
       appointmentId: ctx.appointment.id,
       userIds,
-      requiredFor: userIds,
+      attendeeUserIds: attendeeIds,
+      // The bell above is required for every party; the email only for the participants.
+      requiredFor: attendeeIds,
       startsAt: data.dateTime ? new Date(data.dateTime) : undefined,
       cancelledBy: "Familiarise",
       reason: data.reason,

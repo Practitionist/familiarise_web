@@ -14,6 +14,10 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { soleOwnedOrganizations } from "@/lib/compliance/erasure/scrub-user";
+import {
+  sendNotice,
+  stageReceivedNoticeTx,
+} from "@/lib/compliance/erasure/notices";
 
 const CreateBodySchema = z.object({
   reason: z.string().trim().min(1).max(1000).optional(),
@@ -66,15 +70,29 @@ export async function POST(req: Request) {
     );
   }
 
-  const created = await prisma.$transaction((tx) =>
-    tx.erasureRequest.create({
+  // The receipt is staged with the request, so a request that rolls back sends none.
+  const { created, notice } = await prisma.$transaction(async (tx) => {
+    const request = await tx.erasureRequest.create({
       data: {
         userId,
         status: "PENDING",
         reason: parsed.data.reason ?? null,
       },
-    }),
-  );
+    });
+    const { email } = await tx.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { email: true },
+    });
+    return {
+      created: request,
+      notice: await stageReceivedNoticeTx(tx, {
+        id: request.id,
+        userId,
+        email,
+      }),
+    };
+  });
+  await sendNotice(notice);
 
   return NextResponse.json(
     {

@@ -266,6 +266,7 @@ export async function settleAvailabilityWrite(
   const profileCompletion = await recomputeProfileCompletion(
     db,
     consultantProfileId,
+    now,
   );
   return { uncoveredUpcoming, profileCompletion };
 }

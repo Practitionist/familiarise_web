@@ -735,7 +735,8 @@ async function notifyExclusiveCancellation(
       {
         appointmentId: engagementAppointmentId,
         userIds,
-        requiredFor: userIds,
+        // Required only for the learner; the expert's copy follows their switch, unlike the bell.
+        attendeeUserIds: [engagement.consulteeUser?.id],
         cancelledBy: "Familiarise",
         reason: "Account moderation",
         dashboardUrl: appointmentItemHref(engagementAppointmentId),
@@ -1046,7 +1047,8 @@ async function cancelGroupEvent(
         {
           appointmentId: eventAppointment.id,
           userIds: attendeeIds,
-          requiredFor: attendeeIds,
+          // Required only for seat holders; collaborators' copies follow their switch, unlike the bell.
+          attendeeUserIds: attendees.map((p) => p.userId),
           cancelledBy: "Familiarise",
           reason: "Account moderation",
           dashboardUrl: notificationHref(eventOrgId, "appointments"),

@@ -1,16 +1,25 @@
 import { faker } from "@faker-js/faker";
-import type { RatingCause, ReviewTrack } from "@prisma/client";
+import {
+  PaymentMethod,
+  PaymentStatus,
+  type RatingCause,
+  type ReviewTrack,
+} from "@prisma/client";
 import prisma from "../../lib/prisma";
 import { trackForAppointment } from "../../lib/reviews";
 import { recomputeAllConsultantRatings } from "../../lib/reviews-recompute";
 import { UserWithProfiles } from "./1a-create-users";
+import { buildSeedPaymentLegs } from "./8b-create-payments";
 
 /**
- * #1300 — one public review per (consultant, consultee) pair, on the track the
- * session was, plus one private CSAT row per held call. Ends by running the same
- * recompute production runs, so the seed leaves published scores rather than
- * NULL = suppressed. Owns its tables: re-running replaces them.
+ * One public review per (consultant, consultee) pair for 1:1 work and per
+ * attendee per run for group work, plus one private CSAT row per held call.
+ * Most group reviewers get their own paid seat, so some plan scores publish.
+ * Ends by running the production recompute. Owns its tables: re-running replaces them.
  */
+
+/** Share of group reviewers given a paid seat, so their review counts toward a score. */
+const PAID_SEAT_SHARE = 0.7;
 
 // Skewed toward 4–5 the way a real marketplace corpus is; a flat 1–5 makes every
 // published score shrink to the midpoint and hides the design.
@@ -45,6 +54,8 @@ type HeldSlot = {
   expertProfileId: string;
   userId: string;
   learnerProfileId: string | null;
+  /** The webinar or class plan's price; null on a 1:1 booking. */
+  seatPricePaise: number | null;
 };
 
 // Every past, uncancelled slot with the consultee who held it — the same shape
@@ -90,6 +101,7 @@ async function loadHeldSlots(now: Date): Promise<HeldSlot[]> {
           webinarPlan: {
             select: {
               expertProfileId: true,
+              pricePaise: true,
               expertProfile: { select: { userId: true } },
             },
           },
@@ -100,6 +112,7 @@ async function loadHeldSlots(now: Date): Promise<HeldSlot[]> {
           classPlan: {
             select: {
               expertProfileId: true,
+              pricePaise: true,
               expertProfile: { select: { userId: true } },
             },
           },
@@ -145,6 +158,8 @@ async function loadHeldSlots(now: Date): Promise<HeldSlot[]> {
       a.class?.classPlan?.expertProfile?.userId ??
       null;
     const track = trackForAppointment(a);
+    const seatPrice =
+      a.webinar?.webinarPlan?.pricePaise ?? a.class?.classPlan?.pricePaise;
     const ratingUnitId = a.webinarId
       ? `webinar:${a.webinarId}`
       : a.classId
@@ -164,11 +179,52 @@ async function loadHeldSlots(now: Date): Promise<HeldSlot[]> {
           expertProfileId: consultantProfileId,
           userId: seat.userId,
           learnerProfileId: seat.user.learnerProfile?.id ?? null,
+          seatPricePaise: seatPrice === undefined ? null : Number(seatPrice),
         });
       }
     }
   }
   return held;
+}
+
+/** The reviewer's own settled seat payment, as checkout leaves it, unless they already hold one. */
+async function payForSeat(h: HeldSlot): Promise<void> {
+  if (!h.seatPricePaise || h.seatPricePaise <= 0) return;
+  const paid = await prisma.payment.findFirst({
+    where: {
+      appointmentId: h.appointmentId,
+      userId: h.userId,
+      paymentStatus: PaymentStatus.SUCCEEDED,
+      deletedAt: null,
+    },
+    select: { id: true },
+  });
+  if (paid) return;
+  const paymentIntent = faker.string.uuid();
+  const legs = buildSeedPaymentLegs(h.seatPricePaise, paymentIntent);
+  const payment = await prisma.payment.create({
+    data: {
+      user: { connect: { id: h.userId } },
+      appointment: { connect: { id: h.appointmentId } },
+      amountPaise: h.seatPricePaise,
+      originalAmountPaise: h.seatPricePaise,
+      description: "Seat payment",
+      paymentMethod: PaymentMethod.CARD,
+      paymentIntent,
+      paymentGateway: "RAZORPAY",
+      paymentStatus: PaymentStatus.SUCCEEDED,
+      legs: { create: legs },
+    },
+    select: { id: true },
+  });
+  await prisma.appointmentParticipant.updateMany({
+    where: {
+      appointmentId: h.appointmentId,
+      userId: h.userId,
+      paymentId: null,
+    },
+    data: { paymentId: payment.id },
+  });
 }
 
 async function createReviews(held: HeldSlot[]): Promise<number> {
@@ -184,6 +240,11 @@ async function createReviews(held: HeldSlot[]): Promise<number> {
 
   let created = 0;
   for (const h of latestByPair.values()) {
+    if (
+      h.track === "GROUP" &&
+      faker.datatype.boolean({ probability: PAID_SEAT_SHARE })
+    )
+      await payForSeat(h);
     const rating = pickRating();
     const createdAt = faker.date.between({ from: h.endsAt, to: new Date() });
     const edited = faker.datatype.boolean({ probability: 0.1 });
@@ -297,16 +358,13 @@ export async function createConsultantReviews(consultants: UserWithProfiles[]) {
   );
 
   const result = await recomputeAllConsultantRatings({ now });
-  const published = await prisma.expertProfile.count({
-    where: {
-      OR: [
-        { publishedRatingOneToOne: { not: null } },
-        { publishedRatingGroup: { not: null } },
-      ],
-    },
-  });
+  const [published, webinarPlans, classPlans] = await Promise.all([
+    prisma.expertProfile.count({ where: { publishedRating: { not: null } } }),
+    prisma.webinarPlan.count({ where: { publishedRating: { not: null } } }),
+    prisma.classPlan.count({ where: { publishedRating: { not: null } } }),
+  ]);
   console.log(
-    `Recomputed ${result.recomputed}/${result.profiles} profiles; ${published} now publish a score` +
+    `Recomputed ${result.recomputed}/${result.profiles} profiles; ${published} experts, ${webinarPlans} webinars and ${classPlans} classes now publish a score` +
       (result.failed.length ? `; ${result.failed.length} FAILED` : ""),
   );
   if (result.failed.length) console.error(result.failed);

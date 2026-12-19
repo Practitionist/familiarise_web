@@ -50,7 +50,12 @@ export async function notifyConsulteeRequestExpired(
       bellPayload(notice, dashboardUrl),
     );
     await sendAppointmentCancelledEmail(
-      emailArgs(notice, dashboardUrl, [notice.consulteeUserId]),
+      emailArgs(
+        notice,
+        dashboardUrl,
+        [notice.consulteeUserId],
+        [notice.consulteeUserId],
+      ),
       EMAIL_BUDGET_MS.JOB,
     );
   } catch (error) {
@@ -77,6 +82,7 @@ export async function stageConsulteeRequestExpired(
 ): Promise<StagedRequestExpiredNotice> {
   return stageRequestEndedNotice(tx, notice, {
     recipients: [notice.consulteeUserId],
+    attendeeUserIds: [notice.consulteeUserId],
   });
 }
 
@@ -87,7 +93,13 @@ export async function stageConsulteeRequestExpired(
 export async function stageRequestEndedNotice(
   tx: Tx,
   notice: Omit<RequestExpiredNotice, "consulteeUserId">,
-  opts: { recipients: string[]; refundText?: string; refundUserIds?: string[] },
+  opts: {
+    recipients: string[];
+    /** Whose booking it is; the email is service mail for them. */
+    attendeeUserIds: string[];
+    refundText?: string;
+    refundUserIds?: string[];
+  },
 ): Promise<StagedRequestExpiredNotice> {
   if (opts.recipients.length === 0) return { bells: [], emails: [] };
   const dashboardUrl = appointmentItemHref(notice.appointmentId);
@@ -97,7 +109,7 @@ export async function stageRequestEndedNotice(
     { tx },
   );
   const emails = await stageAppointmentCancelledEmail(tx, {
-    ...emailArgs(notice, dashboardUrl, opts.recipients),
+    ...emailArgs(notice, dashboardUrl, opts.recipients, opts.attendeeUserIds),
     ...(opts.refundText
       ? { refundText: opts.refundText, refundUserIds: opts.refundUserIds }
       : {}),
@@ -141,10 +153,12 @@ function emailArgs(
   notice: Omit<RequestExpiredNotice, "consulteeUserId">,
   dashboardUrl: string,
   userIds: string[],
+  attendeeUserIds: string[],
 ) {
   return {
     appointmentId: notice.appointmentId,
     userIds,
+    attendeeUserIds,
     startsAt: notice.startsAt,
     cancelledBy: "Familiarise",
     reason: notice.reason,

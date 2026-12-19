@@ -93,6 +93,7 @@ const tx = {
   erasureRequest: {
     updateManyAndReturn: jest.fn(async () => [{ id: "er_1" }]),
     updateMany: jest.fn(async () => ({ count: 1 })),
+    findUnique: jest.fn(async () => ({ noticeEmail: null })),
   },
   $queryRaw: jest.fn(async () => []),
 };

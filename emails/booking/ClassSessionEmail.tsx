@@ -50,7 +50,7 @@ export function classSessionSubject(
     case "EXIT_AVAILABLE":
       return `Full exit refund option available: ${args.planTitle}`;
     case "MISSED_RECORDING":
-      return `Recording ready from your session: ${args.planTitle}`;
+      return `You missed your session: ${args.planTitle}`;
     case "COMPLETED":
       return `Session completed: ${args.planTitle}`;
   }
@@ -61,7 +61,7 @@ const ACTION_LABEL_BY_KIND: Record<ClassSessionEmailKind, string> = {
   MAKEUP_SCHEDULED: "Open dashboard",
   SESSION_REFUNDED: "Open dashboard",
   EXIT_AVAILABLE: "Open dashboard",
-  MISSED_RECORDING: "Watch recording",
+  MISSED_RECORDING: "Open your booking",
   COMPLETED: "Rate session",
 };
 
@@ -155,9 +155,9 @@ function renderClassSessionBody(args: {
     case "MISSED_RECORDING":
       return (
         <Text style={paragraph}>
-          Sorry we missed you in the {sessionPrefix}session of{" "}
-          <strong>{planTitle}</strong>. The session recording is ready for you
-          to watch.
+          The {sessionPrefix}session of <strong>{planTitle}</strong> was held
+          and you were marked absent. Its recording, when there is one, appears
+          on your booking.
         </Text>
       );
     case "COMPLETED":

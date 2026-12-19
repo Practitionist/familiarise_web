@@ -1,33 +1,45 @@
 /**
- * The heat map is a valid ARIA grid with one roving tab stop, and the
- * keyboard moves between cells, rows, days and weeks.
+ * The heat map is a valid ARIA grid with one roving tab stop the keyboard
+ * moves, drawn on a canvas that follows the theme, one glyph per run.
  */
 import React, { useState } from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 
-import { WeekGrid, type GridFocus } from "@/components/scheduling/WeekGrid";
-import { buildWeekCells } from "@/lib/scheduling/week-grid-model";
+import {
+  WeekGrid,
+  type GhostPiece,
+  type GridFocus,
+  type WeekGridProps,
+} from "@/components/scheduling/WeekGrid";
+import { FIT_COUNT_TEXT_CLASS } from "@/lib/scheduling/interval-status-tokens";
+import {
+  buildWeekCells,
+  type ServerCell,
+} from "@/lib/scheduling/week-grid-model";
 import { weekRowModel } from "@/lib/time/grid-zone";
 
 const ZONE = "Asia/Kolkata";
 const days = Array.from({ length: 7 }, (_, i) => new Date(2026, 2, 8 + i, 12));
 const rows = weekRowModel(days, ZONE);
 const empty = new Set<number>();
-const cells = buildWeekCells(rows, {
-  serverCells: new Map(),
-  eventStarts: empty,
-  tentativeStarts: empty,
-  selectedStarts: empty,
-  justTakenStarts: empty,
-  requestedStarts: empty,
-  nowMs: 0,
-});
+const cellsWith = (serverCells: Map<number, ServerCell> = new Map()) =>
+  buildWeekCells(rows, {
+    serverCells,
+    eventStarts: empty,
+    tentativeStarts: empty,
+    selectedStarts: empty,
+    justTakenStarts: empty,
+    requestedStarts: empty,
+    nowMs: 0,
+  });
+const cells = cellsWith();
 // Three visible rows (9:00, 9:30, 10:00) to keep the test readable.
 const VISIBLE_ROWS = { from: 18, to: 21 };
 
 function Harness({
-  onPageWeek,
-}: Readonly<{ onPageWeek: (d: -1 | 1) => void }>) {
+  onPageWeek = () => {},
+  ...overrides
+}: Readonly<Partial<WeekGridProps>>) {
   const [focus, setFocus] = useState<GridFocus>({ rowKey: "", dayIndex: 0 });
   return (
     <WeekGrid
@@ -52,6 +64,7 @@ function Harness({
       onPageWeek={onPageWeek}
       gridRef={() => {}}
       label="Available half-hour times"
+      {...overrides}
     />
   );
 }
@@ -140,7 +153,7 @@ describe("WeekGrid keyboard", () => {
     render(<Harness onPageWeek={() => {}} />);
     const grid = screen.getByRole("grid");
     const label = cellAt(grid, 0, 0).getAttribute("aria-label") ?? "";
-    expect(label).toMatch(/^Unavailable · Sun,? 8 Mar, 9:00/);
+    expect(label).toMatch(/^Closed · Sun,? 8 Mar, 9:00/);
     expect(label).not.toMatch(/slot/i);
     expect(cellAt(grid, 0, 0)).toHaveAttribute("aria-disabled", "true");
   });
@@ -153,10 +166,177 @@ describe("WeekGrid canvas", () => {
     const cell = cellAt(grid, 0, 0);
     expect(cell.className).toContain("h-6");
     expect(cell.className).not.toMatch(/\brounded-sm\b|\bh-7\b/);
-    // Closed time paints on the gridcell, so the unavailable token stays paint-free.
+    // Closed time paints on the gridcell, so its token stays paint-free.
     expect(cell.closest("[role='gridcell']")?.className).toContain(
       "repeating-linear-gradient(135deg",
     );
     expect(within(grid).getAllByRole("row")[1].className).not.toMatch(/gap-/);
+  });
+});
+
+describe("WeekGrid canvas colours", () => {
+  const ghostPiece = (key: string, fits: boolean): GhostPiece => ({
+    key,
+    dayIndex: fits ? 1 : 2,
+    fromRow: 18,
+    toRow: 20,
+    fits,
+    startMs: 0,
+    endMs: 1,
+    label: key,
+  });
+  const classesOf = (element: Element | null | undefined) =>
+    (element?.getAttribute("class") ?? "").split(/\s+/).filter(Boolean);
+
+  // 9:00 and 9:30: one half-hour rule and one hour rule.
+  function renderCanvas() {
+    render(
+      <Harness
+        rows={{ from: 18, to: 20 }}
+        dayFits={[2, 0, 0, 0, 0, 0, 0]}
+        ghost={[ghostPiece("fits", true), ghostPiece("blocked", false)]}
+        todayIndex={5}
+        inPeriodDays={days.map((_, index) => index === 3)}
+      />,
+    );
+    return screen.getByRole("grid");
+  }
+
+  it("rules the canvas with the app's border, and a stronger line on the hour", () => {
+    const grid = renderCanvas();
+    const [halfHourRow, hourRow] = within(grid).getAllByRole("row").slice(1);
+    const halfHourCell = within(halfHourRow).getAllByRole("gridcell")[0];
+    const hourCell = within(hourRow).getAllByRole("gridcell")[0];
+
+    expect(classesOf(halfHourCell)).toEqual(
+      expect.arrayContaining([
+        "border-l",
+        "border-border",
+        "after:border-dashed",
+        "after:border-border",
+      ]),
+    );
+    expect(classesOf(hourCell)).toEqual(
+      expect.arrayContaining(["border-border", "after:border-foreground/20"]),
+    );
+    expect(classesOf(hourCell)).not.toContain("after:border-dashed");
+  });
+
+  it("hatches closed time with the palette's hatch line", () => {
+    const closed = within(renderCanvas()).getAllByRole("gridcell")[0];
+    expect(closed.className).toContain(
+      "repeating-linear-gradient(135deg,rgb(var(--slot-closed-hatch))",
+    );
+  });
+
+  it("keeps the sticky header on the page's own surface, under a stronger line", () => {
+    const header = within(renderCanvas()).getAllByRole("row")[0];
+    expect(classesOf(header)).toEqual(
+      expect.arrayContaining([
+        "sticky",
+        "bg-background",
+        "border-b-2",
+        "border-foreground/20",
+      ]),
+    );
+    const columns = within(header).getAllByRole("columnheader").slice(1);
+    expect(classesOf(columns[0])).toContain("border-border");
+    // A day inside the booking's dates is tinted with the neutral surface, today with 10% primary.
+    expect(classesOf(columns[3])).toContain("bg-muted");
+    expect(classesOf(columns[0])).not.toContain("bg-muted");
+    expect(classesOf(columns[5])).toContain("bg-primary/10");
+  });
+
+  it("prints a day's fit count in the one colour measured against every header tint", () => {
+    const [fits, none] = Array.from(
+      renderCanvas().querySelectorAll("[data-day-fit]"),
+    );
+    expect(classesOf(fits)).toContain(FIT_COUNT_TEXT_CLASS);
+    expect(classesOf(none)).toContain("text-muted-foreground");
+  });
+
+  it("draws the hover ghost in the open family when it fits and the alert family when it does not", () => {
+    renderCanvas();
+    const layer = screen.getByTestId("grid-blocks");
+    expect(classesOf(layer.querySelector("[data-ghost='fits']"))).toEqual(
+      expect.arrayContaining([
+        "border-slot-open-border",
+        "bg-slot-open-fill/80",
+        "text-slot-open-text",
+      ]),
+    );
+    expect(classesOf(layer.querySelector("[data-ghost='blocked']"))).toEqual(
+      expect.arrayContaining([
+        "border-slot-alert-border",
+        "bg-slot-alert-fill/80",
+        "text-slot-alert-text",
+      ]),
+    );
+  });
+});
+
+describe("WeekGrid run glyphs", () => {
+  const ATOM = 30 * 60 * 1000;
+
+  function startOf(rowIndex: number, dayIndex: number): number {
+    const row = rows.cells[dayIndex].get(rows.axis[rowIndex].key);
+    if (!row) throw new Error("No such cell");
+    return row.start.getTime();
+  }
+
+  /** Too-soon cells at `starts`, `drawn` of them inside rows 18 to 23 (9:00 to 11:30). */
+  function clockStarts(starts: number[], drawn = starts.length): string[] {
+    const serverCells = new Map(
+      starts.map((startMs): [number, ServerCell] => [
+        startMs,
+        {
+          startMs,
+          endMs: startMs + ATOM,
+          bookingStatus: "available",
+          tooSoon: true,
+          limitReached: false,
+          overlappingAppointments: [],
+        },
+      ]),
+    );
+    render(
+      <Harness
+        matrix={cellsWith(serverCells).matrix}
+        rows={{ from: 18, to: 24 }}
+      />,
+    );
+    const grid = screen.getByRole("grid");
+    expect(grid.querySelectorAll("[data-slot-state='tooSoon']")).toHaveLength(
+      drawn,
+    );
+    return Array.from(grid.querySelectorAll("[data-slot-icon='clock']")).map(
+      (icon) => icon.closest("button")?.getAttribute("data-slot-start") ?? "",
+    );
+  }
+
+  const iso = (starts: number[]) =>
+    starts.map((at) => new Date(at).toISOString()).sort();
+
+  it("draws one glyph for a three-cell run, on its first cell", () => {
+    const run = [18, 19, 20].map((row) => startOf(row, 1));
+    expect(clockStarts(run)).toEqual(iso([run[0]]));
+  });
+
+  it("starts a new glyph after a gap and in each column", () => {
+    const starts = [
+      startOf(18, 1),
+      startOf(19, 1),
+      // A closed half-hour splits the column's run.
+      startOf(21, 1),
+      startOf(18, 2),
+    ];
+    expect(clockStarts(starts).sort()).toEqual(
+      iso([starts[0], starts[2], starts[3]]),
+    );
+  });
+
+  it("draws the glyph on the first drawn row when the run starts above the window", () => {
+    const run = [17, 18, 19].map((row) => startOf(row, 1));
+    expect(clockStarts(run, 2)).toEqual(iso([run[1]]));
   });
 });

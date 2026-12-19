@@ -1,6 +1,10 @@
 /** Product review wording and shapes shared by the server readers and the client controls. */
 
 import { z } from "zod";
+import {
+  ERASED_REVIEWER_NAME,
+  publicReviewerName,
+} from "@/lib/data/review-privacy";
 import type {
   ProductReviewsView,
   ReviewForViewer,
@@ -40,11 +44,8 @@ export function reviewerDisplayName(author: {
   name: string;
   erasedAt: Date | null;
 }): string {
-  if (author.erasedAt) return "Deleted user";
-  const words = author.name.trim().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return "Buyer";
-  if (words.length === 1) return words[0];
-  return `${words[0]} ${words[words.length - 1].charAt(0).toUpperCase()}.`;
+  if (author.erasedAt) return ERASED_REVIEWER_NAME;
+  return publicReviewerName(author.name) || "Buyer";
 }
 
 /** A product's star average (to one decimal) and review count; null before the first review. */

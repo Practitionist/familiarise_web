@@ -668,6 +668,7 @@ async function notifyNoShowParties(
     {
       appointmentId: claim.appointmentId,
       userIds: recipients,
+      attendeeUserIds: [claim.consulteeUserId],
       startsAt: claim.startsAt,
       cancelledBy: "Familiarise",
       reason: "Consultant did not attend the scheduled session.",

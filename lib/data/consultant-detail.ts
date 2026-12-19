@@ -6,13 +6,14 @@ import {
   oneOnOnePlanDiscoverableWhere,
 } from "@/lib/api/plans/visibility";
 import { planClientsFull } from "@/lib/booking/plan-demand";
-import type { TReviewTrackPresence } from "@/types/review";
 import {
-  publicReviewSelect,
-  sanitisePublicReviews,
-} from "@/lib/data/review-public";
+  readExpertReviewSummary,
+  readPublicReviewsPage,
+  type ExpertReviewSummary,
+} from "@/lib/data/expert-reviews";
 import { publicCertificationSelect } from "@/lib/data/consultant-public";
 import { isId } from "@/schemas/common/id";
+import { liveCustomWindowWhere } from "@/lib/scheduling/past-windows";
 
 /**
  * Server-side data access for the expert detail page.
@@ -21,6 +22,7 @@ import { isId } from "@/schemas/common/id";
 
 export const getConsultantDetail = cache(async (consultantId: string) => {
   if (!isId(consultantId)) return null;
+  const now = new Date();
   // Public expert detail page — explicit allowlist `select` instead of bare
   // `include` so we never leak India statutory PII (udyamNumber, MSME status,
   // etc.) onto a public route. Add new fields here only if the public profile
@@ -40,14 +42,9 @@ export const getConsultantDetail = cache(async (consultantId: string) => {
       // #1554 — the visible review count, live rows only; the blended
       // `reviewCount` column is gone with the reset.
       _count: { select: { reviews: { where: { deletedAt: null } } } },
-      // #1300 (ADR 29) — the two tracks the profile shows side by side. A
-      // twelve-session 1:1 engagement and a 200-seat webinar are different
-      // products, and one blended number tells a buyer of either one nothing.
-      // NULL on either means SUPPRESSED, never zero.
-      publishedRatingOneToOne: true,
-      publishedRatingGroup: true,
-      ratedClientsOneToOne: true,
-      ratedEventsGroup: true,
+      // The published score (NULL below the reviewer gate) and its distinct reviewers.
+      publishedRating: true,
+      ratedReviewerCount: true,
       headline: true,
       websiteUrl: true,
       twitterUrl: true,
@@ -104,7 +101,7 @@ export const getConsultantDetail = cache(async (consultantId: string) => {
       subDomains: true,
       tags: true,
       availabilityWindowsWeekly: true,
-      availabilityWindowsCustom: true,
+      availabilityWindowsCustom: { where: liveCustomWindowWhere(now) },
       // #1527 Q4 — this feeds ExpertPricing, the main buy surface: only plans
       // a buyer can purchase (not DRAFT, archived or ORG_ONLY). The page has
       // no owner preview; authors see drafts in their planner.
@@ -132,7 +129,7 @@ export const getConsultantDetail = cache(async (consultantId: string) => {
             where: {
               status: "SCHEDULED",
               deletedAt: null,
-              schedulingPeriodStartsAt: { gt: new Date() },
+              schedulingPeriodStartsAt: { gt: now },
             },
             orderBy: { schedulingPeriodStartsAt: "asc" },
             take: 1,
@@ -184,47 +181,13 @@ export const getConsultantDetail = cache(async (consultantId: string) => {
   }
 });
 
-export const getConsultantReviews = cache(
-  async (consultantProfileId: string) => {
-    const reviews = await prisma.expertReview.findMany({
-      relationLoadStrategy: "join",
-      // #693 — moderation-removed reviews stay hidden from the public page
-      where: { expertProfileId: consultantProfileId, deletedAt: null },
-      take: 20,
-      // #1300 — the ALLOWLIST, not a bare `include`. `sanitisePublicReviews` only
-      // strips the anonymous reviewer and a removed reply; swapping the sanitiser
-      // while leaving the projection wide still shipped `removedBy`,
-      // `revisionNo`, `ratedOccurrenceAt` and the reviewer's whole LearnerProfile
-      // row into this page's client props.
-      select: publicReviewSelect,
-      // Ties on rating fall back to newest first, so the 20 shown do not depend on the plan.
-      orderBy: [{ rating: "desc" }, { createdAt: "desc" }],
-    });
-    // The reviewer chose to be unnamed; that has to hold in the payload.
-    return sanitisePublicReviews(reviews);
-  },
+/** The profile's first page of reviews, newest first; later pages come from `GET /api/user/reviews`. */
+export const getConsultantReviews = cache((consultantProfileId: string) =>
+  readPublicReviewsPage(prisma, { expertProfileId: consultantProfileId }),
 );
 
-/**
- * Which tracks this consultant has any live review in. Its own query rather
- * than a scan of `getConsultantReviews`, which is a 20-row page ordered by
- * rating: a GROUP review past that page, on an event still below
- * MIN_GROUP_RESPONSES_PER_EVENT, would otherwise hide the group track entirely
- * instead of rendering it as "not enough rated group sessions yet".
- */
-export const getConsultantReviewTracks = cache(
-  async (consultantProfileId: string): Promise<TReviewTrackPresence> => {
-    const rows = await prisma.expertReview.groupBy({
-      by: ["track"],
-      where: {
-        expertProfileId: consultantProfileId,
-        deletedAt: null,
-      },
-    });
-    const present = new Set(rows.map((r) => r.track));
-    return {
-      ONE_TO_ONE: present.has("ONE_TO_ONE"),
-      GROUP: present.has("GROUP"),
-    };
-  },
+/** The star breakdown, from one grouped read over every live review. */
+export const getConsultantReviewSummary = cache(
+  (consultantProfileId: string): Promise<ExpertReviewSummary> =>
+    readExpertReviewSummary(prisma, consultantProfileId),
 );

@@ -44,8 +44,6 @@ jest.mock("../../lib/prisma", () => ({
     appointmentOccurrence: { findFirst: jest.fn(), findMany: jest.fn() },
     // No ended room is waiting for Stream's record.
     meeting: { findMany: jest.fn(async () => []) },
-    // #1580 — the co-presenter lookup; no collaborator on these fixtures.
-    collaborator: { findFirst: jest.fn(async () => null) },
     supportCase: { findFirst: jest.fn(async () => null) },
     appointmentFeedback: {
       create: jest.fn(async () => ({ id: "fb1" })),

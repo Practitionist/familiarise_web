@@ -1,7 +1,6 @@
 /**
  * POST /api/admin/payouts/process — disburse every APPROVED payout within a
- * request-bound run. ADMIN, step-up, a reason and an ops log row; the caller is
- * the disburser, so a payout they approved themselves is skipped (maker-checker).
+ * request-bound run, whoever approved it. ADMIN, step-up, a reason and an ops log row.
  * A retry is safe: each payout leaves APPROVED through its own CAS claim.
  */
 
@@ -23,10 +22,7 @@ export const POST = withOpsAction(
       await assertMoneyOpsBudget(actor.userId);
       // A short lock and run budget keep the payout lock from
       // outliving a Lambda killed at its limit; unstarted payouts stay APPROVED.
-      const results = await processApprovedPayouts({
-        ...REQUEST_PAYOUT_RUN_BOUNDS,
-        triggeredByUserId: actor.userId,
-      });
+      const results = await processApprovedPayouts(REQUEST_PAYOUT_RUN_BOUNDS);
       const successful = results.filter((r) => r.success).length;
       const failed = results.filter((r) => !r.success).length;
       return {
