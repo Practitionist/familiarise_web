@@ -299,6 +299,40 @@ it("a verdict that leaves a session scheduled dates the week it matured and stag
   expect(await renewedBells(plan)()).toBe(0);
 });
 
+it("two closures in one plan week send one renewal notice; a closure in a later week sends the next", async () => {
+  const plan = await seedApprovedPlan(new Date(Date.now() - 10 * DAY_MS), {
+    sessionsPerWeek: 2,
+    totalSessions: 6,
+  });
+  const heldAndDecided = async (ordinal: number, startsAt: Date) => {
+    const session = await plan.session(ordinal, startsAt);
+    await settledRoomWithStay(
+      session.id,
+      [plan.host.userId, plan.buyer.userId],
+      session.endsAt,
+    );
+    return sweep(session.id)();
+  };
+  const notices = async () => ({
+    emails: (
+      await emailRows(
+        "SUBSCRIPTION_RENEWED",
+        `subscription:${plan.mentorshipId}`,
+      )
+    ).length,
+    bells: await bellRows("subscription-renewed", [plan.buyer.userId])(),
+  });
+  const firstWeek = new Date(Date.now() - 9 * DAY_MS);
+
+  await heldAndDecided(1, firstWeek);
+  // Placed and held after the first closed the week: the same plan week, so no second notice.
+  await heldAndDecided(2, new Date(firstWeek.getTime() + 2 * HOUR_MS));
+  expect(await notices()).toEqual({ emails: 1, bells: 1 });
+
+  await heldAndDecided(3, new Date(Date.now() - 4 * HOUR_MS));
+  expect(await notices()).toEqual({ emails: 2, bells: 2 });
+});
+
 /** The ops outcome door ruling the plan's first session held, as `operatorUserId`. */
 const ruledHeld = (plan: ClosingPlan, operatorUserId: string) => () =>
   prisma.$transaction((tx) =>
@@ -440,7 +474,7 @@ it("the verdict's transaction sends a pinned number of statements: closing a cyc
     consultation: await largestTransactionOf(sweep(consultation)),
   };
   process.stderr.write(`verdict statements: ${JSON.stringify(counts)}\n`);
-  expect(counts).toEqual({ closing: 22, open: 13, consultation: 8 });
+  expect(counts).toEqual({ closing: 23, open: 13, consultation: 8 });
 });
 
 /** A ladder that returns nothing at any notice, so the plan's cancel owes no refund and stamps its weeks itself. */

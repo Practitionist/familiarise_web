@@ -121,6 +121,10 @@ function makeTx(statuses: string[]) {
       },
       notificationOutbox: { upsert },
       orgMembership: { findMany: jest.fn().mockResolvedValue([]) },
+      // The plan week's notice claim: won unless a test says otherwise.
+      idempotencyRecord: {
+        createMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
       user: { findUnique: jest.fn().mockResolvedValue(null) },
     },
     rows,
@@ -195,6 +199,30 @@ it("stages the bell in the settling transaction alone, with no Sentry message, w
     novu.configured = true;
     Object.assign(process.env, { NODE_ENV: env });
   }
+});
+
+it("a closing verdict whose plan week's notice another verdict already claimed stages no bell and no email, and still settles the tranches", async () => {
+  const { tx, upsert } = makeTx([
+    "COMPLETED",
+    "COMPLETED",
+    "COMPLETED",
+    "COMPLETED",
+  ]);
+  tx.idempotencyRecord.createMany.mockResolvedValueOnce({ count: 0 });
+
+  expect(await settle(tx)).toEqual({ bells: [], emails: [] });
+  expect(tx.idempotencyRecord.createMany).toHaveBeenCalledWith({
+    data: expect.objectContaining({
+      scope: "subscription-cycle-notice",
+      key: "sub:sub-1:cycle:1",
+      userId: "consultee-user",
+    }),
+    skipDuplicates: true,
+  });
+  expect(upsert).not.toHaveBeenCalled();
+  expect(stageRenewedEmail).not.toHaveBeenCalled();
+  // The money half still ran before the claim.
+  expect(tx.expertEarnings.findMany).toHaveBeenCalled();
 });
 
 it("a second pass (UNVERIFIED) over the same state reuses the dedupe key — no second row", async () => {

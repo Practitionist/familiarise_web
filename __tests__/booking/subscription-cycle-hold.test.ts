@@ -111,6 +111,10 @@ function makeTx(
       }),
     },
     orgMembership: { findMany: jest.fn().mockResolvedValue([]) },
+    // The plan week's notice claim: won unless a test says otherwise.
+    idempotencyRecord: {
+      createMany: jest.fn().mockResolvedValue({ count: 1 }),
+    },
     user: { findUnique: jest.fn().mockResolvedValue(null) },
   };
   return { tx, updateMany };
