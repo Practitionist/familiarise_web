@@ -72,6 +72,8 @@ function makeRow(overrides: Partial<EmailOutbox> = {}): EmailOutbox {
     deliveryUserId: null,
     deliveryCategory: null,
     firstAttemptAt: null,
+    headers: null,
+    tags: null,
     createdAt: new Date("2026-06-16T11:58:00Z"),
     updatedAt: new Date("2026-06-16T11:58:00Z"),
     ...overrides,
@@ -305,8 +307,13 @@ describe("runEmailRetryTick — success path", () => {
     ).toBe(new Date(FROZEN_NOW_MS).toISOString());
   });
 
-  it("falls back to the app default `from` when fromAddress is null", async () => {
-    const stub = makePrismaStub(makeRow({ fromAddress: null }));
+  it("sends the stored headers and tags as they are", async () => {
+    const headers = {
+      "List-Unsubscribe": "<https://familiarisenow.com/u>",
+      "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+    };
+    const tags = [{ name: "env", value: "production" }];
+    const stub = makePrismaStub(makeRow({ headers, tags }));
     const resend = mockResend(async () => ({
       data: { id: "re-2" },
       error: null,
@@ -319,14 +326,52 @@ describe("runEmailRetryTick — success path", () => {
       now: () => FROZEN_NOW_MS,
     });
 
-    expect(resend.send).toHaveBeenCalledWith(
-      expect.objectContaining({
-        from: "Familiarise <onboarding@mail.familiarisenow.com>",
-        text: undefined,
-        replyTo: undefined,
-      }),
-      expect.objectContaining({ idempotencyKey: expect.any(String) }),
+    expect(resend.send.mock.calls[0][0]).toEqual({
+      from: "Familiarise Payments <payments@mail.familiarisenow.com>",
+      to: "user@example.com",
+      subject: "Payment Confirmed",
+      html: "<p>Thanks</p>",
+      headers,
+      tags,
+    });
+  });
+
+  it("dead-letters a row whose stored request does not parse or names no sender, without a send, in one report", async () => {
+    const rows = [
+      makeRow({ id: "fe-nofrom", fromAddress: null }),
+      makeRow({ id: "fe-headers", headers: { "List-Unsubscribe": 7 } }),
+      makeRow({ id: "fe-tags", tags: [{ name: "env tag", value: "x" }] }),
+    ];
+    const stub = makePrismaStub(rows[0], { rows });
+    const resend = mockResend(async () => ({
+      data: { id: "re-never" },
+      error: null,
+      headers: null,
+    }));
+    mockCaptureMessage.mockClear();
+
+    const result = await runEmailRetryTick({
+      prisma: stub.prisma,
+      resend,
+      now: () => FROZEN_NOW_MS,
+    });
+
+    expect(resend.send).not.toHaveBeenCalled();
+    expect(stub.stamps).toEqual([]);
+    expect(stub.updates.map((u) => [u.where?.id, u.data])).toEqual(
+      rows.map((row) => [
+        row.id,
+        {
+          status: "DEAD_LETTER",
+          lastError: expect.stringMatching(/^review:stored_request_invalid/),
+        },
+      ]),
     );
+    expect(result.deadLettered).toBe(3);
+    expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
+    expect(mockCaptureMessage.mock.calls[0][1]).toMatchObject({
+      fingerprint: ["email-stored-request-invalid", "PAYMENT_SUCCESS"],
+    });
   });
 
   it("treats a Resend error returned without throwing as a failure", async () => {
@@ -1368,6 +1413,43 @@ describe("runEmailRetryTick — the account-wide sending stop", () => {
     });
     expect(result.deadLettered).toBe(1);
     expect(stub.stop.current()).toBeNull();
+  });
+
+  it("dead-letters an idempotency mismatch for review, once per run under its own fingerprint", async () => {
+    const rows = [makeRow({ id: "fe-m1" }), makeRow({ id: "fe-m2" })];
+    const stub = makePrismaStub(rows[0], { rows, batches: [makeBatchRow()] });
+    const mismatch = async () => ({
+      data: null,
+      error: {
+        name: "invalid_idempotent_request" as ErrorName,
+        statusCode: 409,
+        message: "Same idempotency key used with a different request payload",
+      },
+      headers: null,
+    });
+    const resend = mockResend(mismatch, jest.fn(mismatch));
+
+    const result = await tick(stub, resend);
+
+    expect(stub.updates.map((u) => u.data)).toEqual([
+      {
+        status: "DEAD_LETTER",
+        attempts: 1,
+        lastError: expect.stringMatching(
+          /^review:idempotency_mismatch: invalid_idempotent_request: /,
+        ),
+      },
+      expect.objectContaining({ status: "DEAD_LETTER" }),
+    ]);
+    expect(stub.batchUpdates[0].data).toMatchObject({
+      status: "DEAD_LETTER",
+      lastError: expect.stringMatching(/^review:idempotency_mismatch: /),
+    });
+    expect(result).toMatchObject({ deadLettered: 2, batchesDeadLettered: 1 });
+    expect(mockCaptureMessage).toHaveBeenCalledTimes(1);
+    expect(mockCaptureMessage.mock.calls[0][1]).toMatchObject({
+      fingerprint: ["email-idempotency-mismatch", "invalid_idempotent_request"],
+    });
   });
 
   it("holds a legacy batch at four attempts on a quota refusal instead of dead-lettering it", async () => {
