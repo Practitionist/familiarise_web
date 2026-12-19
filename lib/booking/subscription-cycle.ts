@@ -1,6 +1,6 @@
 /**
- * A plan's tranche dates and cycle notice, written in the transaction of the door that changed its sessions: the
- * outcome sweep's verdict and the plan completion settle the cycle; a ruling, a void and a cancel date or re-date the tranches.
+ * A plan's tranche dates and cycle notice, written in the transaction of the door that changed its sessions: the outcome
+ * sweep's verdict, an ops ruling of delivery and the plan completion settle the cycle; a void and a cancel re-date or stamp the tranches.
  */
 import type { StagedTrigger } from "@/lib/novu";
 import { stageBell, type StageBellTx } from "@/lib/novu/stage-bell";
@@ -185,30 +185,6 @@ async function stampMaturedTranches(
       data: { holdUntilAt },
     });
   }
-}
-
-/**
- * A plan session a person just ruled delivered dates the tranches it matures
- * in the ruling's transaction, as a verified completion would have. The caller holds {@link lockPlanTranches}.
- */
-export async function stampRuledTranches(
-  tx: Pick<Tx, "appointment" | "expertEarnings" | "organizationEarnings">,
-  args: { appointmentId: string; now: Date },
-): Promise<void> {
-  const wrapper = await tx.appointment.findUnique({
-    where: { id: args.appointmentId },
-    select: PLAN_DELIVERY_SELECT,
-  });
-  if (wrapper?.mentorship?.status !== "APPROVED") return;
-  await stampMaturedTranches(
-    tx,
-    {
-      sub: wrapper.mentorship,
-      occurrences: wrapper.occurrences,
-      paymentIds: wrapper.payments.map((p) => p.id),
-    },
-    args.now,
-  );
 }
 
 /**

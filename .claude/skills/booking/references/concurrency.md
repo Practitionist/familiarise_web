@@ -161,8 +161,9 @@ the per-plan tranche lock (`lockPlanTranches`) once, before any row lock or
 write: the outcome sweep's verdict on a plan session, the ops outcome door on a
 plan session, the incident void of a plan session and auto-complete's plan
 completion. The tranche writers (`settleSubscriptionCycle`,
-`stampRuledTranches`, `redateTranchesAfterVoid`) take none themselves; their
-caller holds it. Writer table, atom rules and
+`redateTranchesAfterVoid`) take none themselves; their caller holds it. The incident void takes the booking's appointment lock
+first, like every other door, and reads the session and its plan again under
+both locks before it chooses a remedy. Writer table, atom rules and
 limits: `docs/booking/12-concurrency-and-locking.md`, "Postgres arbitrates host
 time".
 

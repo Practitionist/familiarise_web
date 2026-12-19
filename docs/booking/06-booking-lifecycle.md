@@ -1210,7 +1210,7 @@ Notifications are sent via Novu workflows. All workflow IDs are defined in `lib/
 | Subscription cancelled  | `subscription-cancelled` | Consultee + Consultant | Cancellation API                                                               | Cancellation routes                                                                      |
 | Subscription cycle done | `subscription-renewed`   | Consultee              | The outcome sweep's verdict leaves nothing scheduled and a next batch bookable | `lib/booking/subscription-cycle.ts` from the outcome sweep's verdict, in its transaction |
 
-The cycle notice (bell and `SUBSCRIPTION_RENEWED` email) goes once per plan week, claimed in the verdict's transaction under `sub:<subscriptionId>:cycle:<week>`. No cycle notice is sent when the next batch is zero; the plan-end settlement's refund notice follows.
+The cycle notice (bell and `SUBSCRIPTION_RENEWED` email) goes once per plan week, claimed in the verdict's transaction under `sub:<subscriptionId>:cycle:<week>`. No cycle notice is sent when the next batch is zero; the plan-end settlement's refund notice follows. The ops outcome door's ruling that a session was delivered runs the same settle in its transaction: a week whose parking verdict already claimed the notice sends nothing more, and a session parked before the claim existed gets its week's notice.
 
 ### Financial Notifications
 

@@ -15,6 +15,7 @@ jest.mock("../../lib/prisma", () => ({
     $executeRaw: jest.fn(),
     appointment: { findUnique: jest.fn() },
     appointmentOccurrence: {
+      findFirst: jest.fn(),
       findMany: jest.fn(),
       updateMany: jest.fn(),
       updateManyAndReturn: jest.fn(),
@@ -126,7 +127,7 @@ const db = prisma as unknown as {
   $transaction: Fn;
   appointment: Record<"findUnique", Fn>;
   appointmentOccurrence: Record<
-    "findMany" | "updateMany" | "updateManyAndReturn",
+    "findFirst" | "findMany" | "updateMany" | "updateManyAndReturn",
     Fn
   >;
   expertEarnings: Record<"updateMany", Fn>;
@@ -366,6 +367,16 @@ describe("remedy rows", () => {
   });
 });
 
+/** The void as the walk runs it: under the booking lock it reads the scanned row again, unchanged here. */
+const voidScanned = (
+  row: Parameters<typeof voidForIncident>[0],
+  incidentId: string,
+  now: Date,
+) => {
+  db.appointmentOccurrence.findFirst.mockResolvedValueOnce(row);
+  return voidForIncident(row, incidentId, now);
+};
+
 describe("the retroactive void", () => {
   it("moves a held session to VOIDED by CAS and writes its remedy in the same commit", async () => {
     db.refund.findFirst.mockResolvedValue(null);
@@ -377,7 +388,7 @@ describe("the retroactive void", () => {
     ]);
     db.incidentRemedy.createMany.mockResolvedValue({ count: 1 });
 
-    const out = await voidForIncident(occ({ webinarId: "w" }), "inc-1", NOW);
+    const out = await voidScanned(occ({ webinarId: "w" }), "inc-1", NOW);
 
     expect(out).toEqual({ outcome: "voided", created: 1 });
     expect(db.appointmentOccurrence.updateManyAndReturn).toHaveBeenCalledWith(
@@ -443,7 +454,7 @@ describe("the retroactive void", () => {
       },
     });
 
-    const out = await voidForIncident(livePlan, "inc-1", NOW);
+    const out = await voidScanned(livePlan, "inc-1", NOW);
 
     expect(out.outcome).toBe("voided");
     const unreleased = {
@@ -477,7 +488,7 @@ describe("the retroactive void", () => {
       { completionStatus: "VOIDED", outcome: "HOST_ABSENT" },
     );
 
-    const out = await voidForIncident(voided, "inc-1", NOW);
+    const out = await voidScanned(voided, "inc-1", NOW);
 
     expect(out.outcome).toBe("relabelled");
     expect(db.appointmentOccurrence.updateMany).toHaveBeenCalledWith(
@@ -496,7 +507,7 @@ describe("the retroactive void", () => {
     db.appointmentOccurrence.findMany.mockResolvedValue([]);
     db.appointmentOccurrence.updateManyAndReturn.mockResolvedValue([]);
 
-    const out = await voidForIncident(occ({ webinarId: "w" }), "inc-1", NOW);
+    const out = await voidScanned(occ({ webinarId: "w" }), "inc-1", NOW);
 
     expect(out.outcome).toBe("lost");
     expect(db.incidentRemedy.createMany).not.toHaveBeenCalled();
@@ -544,7 +555,7 @@ describe("the retroactive void", () => {
   it("stamps no cash refund when a credit-funded seat keeps the session for a human", async () => {
     stampRefundOwed.mockResolvedValue(true);
 
-    const out = await voidForIncident(
+    const out = await voidScanned(
       settledPlan({ creditSeat: true }),
       "inc-1",
       NOW,
@@ -570,7 +581,7 @@ describe("the retroactive void", () => {
     db.appointmentOccurrence.findMany.mockResolvedValue([]);
     db.appointmentOccurrence.updateManyAndReturn.mockResolvedValue([]);
 
-    const out = await voidForIncident(settled, "inc-1", NOW);
+    const out = await voidScanned(settled, "inc-1", NOW);
 
     expect(stampRefundOwed).toHaveBeenCalledTimes(1);
     expect(out).toEqual({ outcome: "lost", created: 0 });
@@ -583,11 +594,13 @@ describe("the retroactive void", () => {
       { consultationId: "c" },
       { completionStatus: "VOIDED", outcome: "CUT_SHORT" },
     );
-    await expect(voidForIncident(voided, "inc-1", NOW)).resolves.toEqual({
+    await expect(voidScanned(voided, "inc-1", NOW)).resolves.toEqual({
       outcome: "skipped",
       created: 0,
     });
-    expect(db.$transaction).not.toHaveBeenCalled();
+    // Decided from the row read under the booking lock, with nothing written.
+    expect(db.appointmentOccurrence.updateManyAndReturn).not.toHaveBeenCalled();
+    expect(db.incidentRemedy.createMany).not.toHaveBeenCalled();
   });
 });
 

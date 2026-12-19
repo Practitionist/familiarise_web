@@ -21,6 +21,12 @@ import prisma, { type Tx } from "@/lib/prisma";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import { voidRefundExists } from "@/lib/backoffice/session-outcomes";
+import {
+  AppointmentBusyError,
+  BookingLockUnavailableError,
+  SWEEP_LOCK_RETRY_CONFIG,
+  withAppointmentLock,
+} from "@/utils/appointmentlock";
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
 import {
   REFUNDABLE_BALANCE_SELECT,
@@ -474,23 +480,26 @@ async function stampSettledParentRefunds(
 /**
  * Voids one overlapping session as PLATFORM_OUTAGE (CAS on the status read)
  * and writes its remedy rows in the same commit, so a kill leaves either both or neither.
+ * The scan's row only finds the session: under the booking's lock the session and its parent
+ * are read again, and the remedy follows that read. A busy lock leaves it for the next run.
  */
 export async function voidForIncident(
-  occ: RetroOccurrence,
+  scanned: RetroOccurrence,
   incidentId: string,
   now: Date,
 ): Promise<{ outcome: RetroOutcome; created: number }> {
-  if (
-    occ.completionStatus === "VOIDED" &&
-    (occ.seatsSettledAt || (await voidRefundExists(prisma, occ.id)))
-  ) {
-    return { outcome: "skipped", created: 0 };
-  }
-  const settled = settledParent(occ) && VOIDABLE_FROM.has(occ.completionStatus);
   try {
-    return await commitIncidentVoid(occ, incidentId, now, settled);
+    return await withAppointmentLock(
+      scanned.appointmentId,
+      () => commitIncidentVoid(scanned, incidentId, now),
+      SWEEP_LOCK_RETRY_CONFIG,
+    );
   } catch (error) {
-    if (error instanceof IncidentVoidLost) {
+    if (
+      error instanceof IncidentVoidLost ||
+      error instanceof AppointmentBusyError ||
+      error instanceof BookingLockUnavailableError
+    ) {
       return { outcome: "lost", created: 0 };
     }
     throw error;
@@ -499,24 +508,36 @@ export async function voidForIncident(
 
 /** The void, its refund markers and its remedy rows in one transaction; a lost compare-and-set throws {@link IncidentVoidLost}. */
 async function commitIncidentVoid(
-  occ: RetroOccurrence,
+  scanned: RetroOccurrence,
   incidentId: string,
   now: Date,
-  settled: boolean,
 ): Promise<{ outcome: RetroOutcome; created: number }> {
-  // The seats' email of a class void is rendered before the transaction that stages it.
+  // The seats' email of a class void is rendered before the transaction; a void the scan did not foresee renders inside it.
   const seatEmail =
-    occ.appointment.classId &&
-    !settled &&
-    VOIDABLE_FROM.has(occ.completionStatus)
-      ? await prepareClassVoidEmail(occ.appointmentId, occ.id, now)
+    scanned.appointment.classId &&
+    !settledParent(scanned) &&
+    VOIDABLE_FROM.has(scanned.completionStatus)
+      ? await prepareClassVoidEmail(scanned.appointmentId, scanned.id, now)
       : null;
   const committed = await prisma.$transaction(
     async (tx) => {
-      // A plan's tranche lock comes before any row lock or write in this transaction.
-      if (occ.appointment.mentorshipId) {
-        await lockPlanTranches(tx, occ.appointmentId);
+      // Booking lock (held by the caller), then the plan's tranche lock, then rows.
+      if (scanned.appointment.mentorshipId) {
+        await lockPlanTranches(tx, scanned.appointmentId);
       }
+      const occ = await tx.appointmentOccurrence.findFirst({
+        where: { id: scanned.id, isTentative: false, deletedAt: null },
+        select: RETRO_SELECT,
+      });
+      if (
+        !occ ||
+        (occ.completionStatus === "VOIDED" &&
+          (occ.seatsSettledAt || (await voidRefundExists(tx, occ.id))))
+      ) {
+        return { outcome: "skipped" as const, classVoid: null, created: 0 };
+      }
+      const settled =
+        settledParent(occ) && VOIDABLE_FROM.has(occ.completionStatus);
       let outcome: RetroOutcome = "kept";
       let classVoid: ClassVoid = null;
       const rows = settled

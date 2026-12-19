@@ -62,8 +62,8 @@ import {
 } from "@/lib/booking/misses";
 import {
   lockPlanTranches,
-  stampRuledTranches,
   redateTranchesAfterVoid,
+  settleSubscriptionCycle,
 } from "@/lib/booking/subscription-cycle";
 import {
   claimNoShowTx,
@@ -117,6 +117,7 @@ import {
   type NeedsHumanSort,
 } from "./needs-human-queue";
 import { OpsRefusal } from "./ops-refusal-error";
+import { RequiredEmailRenderError } from "@/lib/email/senders/shared";
 
 const DECIDED = new Set<OccurrenceCompletionStatus>([
   "COMPLETED",
@@ -315,6 +316,20 @@ async function relabel(
   return null;
 }
 
+/** The ruling's cycle settle; a required email that does not render refuses the ruling with nothing written. */
+async function settleRuledCycle(tx: Tx, appointmentId: string, now: Date) {
+  try {
+    return await settleSubscriptionCycle(tx, { appointmentId, now });
+  } catch (error) {
+    if (!(error instanceof RequiredEmailRenderError)) throw error;
+    throw new OpsRefusal(
+      "NOTICE_UNPREPARED",
+      "We couldn't prepare the learner's required email, so the outcome was not changed. Try again.",
+      503,
+    );
+  }
+}
+
 /** A status move through the CAS helper, plus the class void side effects; `settled` writes the void already settled. */
 async function moveStatus(
   tx: Tx,
@@ -354,10 +369,6 @@ async function moveStatus(
       appointmentId: occ.appointmentId,
       now,
     });
-  }
-  // A plan session ruled delivered dates the weeks it matures, from the session's end.
-  if (to === "COMPLETED" && occ.appointment.mentorship) {
-    await stampRuledTranches(tx, { appointmentId: occ.appointmentId, now });
   }
   if (to === "VOIDED" && occ.appointment.classId) {
     return onClassSessionVoided(tx, {
@@ -765,6 +776,11 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
     to === occ.completionStatus
       ? await relabel(tx, occ, args, now)
       : await moveStatus(tx, occ, args, to, now, closedPlanVoid);
+  // A plan session ruled delivered settles its cycle: the weeks it matures, and the week's notice unless already claimed.
+  const cycle =
+    to === "COMPLETED" && to !== occ.completionStatus && plan
+      ? await settleRuledCycle(tx, occ.appointmentId, now)
+      : null;
   // Once per session: the write above is a compare-and-set on the status, outcome and stamp read,
   // and a session read as already confirmed expert absent carries no strike to write.
   if (strike) await recordExpertStrike(tx, strike);
@@ -782,9 +798,25 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
     after: { completionStatus: to, outcome: args.outcome },
     // The class void's, the cancelled make-up's and the review's notices and the owed refund's drive, once the caller's transaction commits.
     afterCommit:
-      voided || makeUp?.bells.length || driveRefund || reviewed || planNoShow
+      voided ||
+      makeUp?.bells.length ||
+      driveRefund ||
+      reviewed ||
+      planNoShow ||
+      cycle
         ? async () => {
             if (voided) await flushClassVoidNotices(voided);
+            if (cycle) {
+              await flushNotificationsAfter(
+                {
+                  bells: cycle.bells,
+                  emails: [
+                    { rows: cycle.emails, emailType: "SUBSCRIPTION_RENEWED" },
+                  ],
+                },
+                "session.set-outcome.cycle",
+              );
+            }
             await finishPlanNoShow(planNoShow, "plan-no-show");
             if (makeUp?.bells.length) {
               await flushNotificationsAfter(

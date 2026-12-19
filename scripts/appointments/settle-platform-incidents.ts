@@ -362,14 +362,29 @@ async function stepFor(remedy: DueRemedy): Promise<Step> {
       return { kind: "done" };
     case "TRIAL_REOFFER":
     case "MENTORSHIP_EXTEND":
-      return { kind: "applied", count: await applyInTx(remedy) };
+      try {
+        return { kind: "applied", count: await applyInTx(remedy) };
+      } catch (error) {
+        if (!(error instanceof PlanNotExtendableError)) throw error;
+        return { kind: "retry", error: error.message, countAttempt: true };
+      }
     case "REFUND_AT_DUE":
     case "REFUND_NOW":
       return withAppointmentLock(occ.appointmentId, () => refundStep(remedy));
   }
 }
 
-/** The trial re-offer or plan extension and its done stamp, in one commit. */
+/** A plan the incident would extend has ended or been cancelled: the session is owed in another way, never stamped done. */
+class PlanNotExtendableError extends Error {
+  constructor(subscriptionId: string) {
+    super(
+      `Subscription ${subscriptionId} can no longer be extended; the voided session is owed by an operator`,
+    );
+    this.name = "PlanNotExtendableError";
+  }
+}
+
+/** The trial re-offer or plan extension and its done stamp, in one commit; a plan that cannot be extended rolls the stamp back. */
 function applyInTx(remedy: DueRemedy): Promise<number> {
   const now = new Date();
   return prisma.$transaction(async (tx) => {
@@ -382,8 +397,12 @@ function applyInTx(remedy: DueRemedy): Promise<number> {
     if (remedy.kind === "TRIAL_REOFFER" && appt.trial) {
       await freeTrialPair(tx, appt.trial.id, remedy.incidentId);
     }
-    if (remedy.kind === "MENTORSHIP_EXTEND" && appt.mentorshipId) {
-      await extendPlanForIncident(tx, appt.mentorshipId, now);
+    if (
+      remedy.kind === "MENTORSHIP_EXTEND" &&
+      appt.mentorshipId &&
+      !(await extendPlanForIncident(tx, appt.mentorshipId, now))
+    ) {
+      throw new PlanNotExtendableError(appt.mentorshipId);
     }
     return count;
   });
