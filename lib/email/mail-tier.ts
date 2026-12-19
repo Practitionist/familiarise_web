@@ -94,6 +94,9 @@ export function tierReleaseAt(tier: MailTier, at: Date): Date {
 
 export type QuotaWindowName = "daily" | "monthly";
 
+/** A usage read's limits are in force this long after it; then the limits an admin set are. */
+export const READ_LIMIT_CURRENT_MS = 24 * 60 * 60_000;
+
 export interface QuotaWindow {
   used: number | null;
   limit: number | null;

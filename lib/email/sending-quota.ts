@@ -11,6 +11,7 @@ import { postOpsChat } from "@/lib/observability/ops-chat";
 import { UNSETTLED } from "@/lib/retry/provider-window";
 import {
   FIRST_LINE_PERCENT,
+  READ_LIMIT_CURRENT_MS,
   heldTiers,
   HELD_TIER_WHERE,
   tierHold,
@@ -70,9 +71,6 @@ export interface QuotaReading {
   /** The plan limits an admin set on System health, with the audit row that names who; null clears a window's. */
   plan?: { daily: number | null; monthly: number | null; opsActionId: string };
 }
-
-/** A usage read's limits are in force this long after it; then the limits an admin set are. */
-export const READ_LIMIT_CURRENT_MS = 24 * 60 * 60_000;
 
 /** The next 00:00 UTC, when Resend resets the daily quota. */
 function nextUtcMidnight(now: Date): Date {

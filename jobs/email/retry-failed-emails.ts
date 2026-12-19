@@ -85,8 +85,8 @@ import {
 } from "@/lib/email/delivery-policy";
 import { idempotencyKeyFor } from "@/lib/email/idempotency";
 import {
+  confirmDispatch,
   endSendingStop,
-  holdsTrial,
   passSendingGate,
   readSendingStop,
   releaseTrial,
@@ -103,6 +103,7 @@ import {
   type SendingStopWriter,
   type StopOutcome,
   type StoredStop,
+  type Dispatch,
 } from "@/lib/email/sending-stop";
 import { stopReasonWords } from "@/lib/email/sending-stop-copy";
 import { mailTier, type TierHold } from "@/lib/email/mail-tier";
@@ -207,9 +208,12 @@ export async function hasEmailRetryWork(
   outOfTime: () => boolean,
 ): Promise<boolean> {
   if (outOfTime()) return true;
-  const stopped = stopActive(await readSendingStop(db), now);
-  // Receipts and expired sends settle without a call, so they wake the job even while sending is stopped.
-  if (stopped) return hasReconcileWork(db, now);
+  const stop = await readSendingStop(db);
+  // Receipts and expired sends settle without a call, so they wake the job even while sending is stopped;
+  // a stop the quota limit wrote also wakes it, so the run's usage read can find room and lift it.
+  if (stopActive(stop, now)) {
+    return stop?.fromLimit === true || hasReconcileWork(db, now);
+  }
   if (outOfTime()) return true;
   const row = await db.emailOutbox.findFirst({
     where: retryDueWhere(now),
@@ -771,19 +775,6 @@ async function settleWithoutSend(
   return false;
 }
 
-/** Whether the trial claimed at the gate is no longer this run's; a failed read counts as lost, so no call is made. */
-async function trialLost(
-  ctx: RunContext,
-  trialUntil: Date | null,
-): Promise<boolean> {
-  if (!trialUntil) return false;
-  try {
-    return !(await holdsTrial(ctx.prisma, trialUntil, new Date(ctx.now())));
-  } catch {
-    return true;
-  }
-}
-
 /**
  * An attempt whose lease was lost after its gate and anchor made no call: its
  * own anchor is cleared (an earlier one is kept) and its trial claim is freed.
@@ -856,9 +847,7 @@ async function relayRows(
     // The rechecks above await the database; a takeover found there starts no send.
     if (signal?.aborted) return;
     let trialUntil: Date | null = null;
-    let anchoredAt: Date | null = null;
     let reserve: TierHold | null = null;
-    let changed = false;
     try {
       const gate = await passSendingGate(
         prisma,
@@ -869,23 +858,10 @@ async function relayRows(
         result.stoppedBy = stoppedByOf(gate.stop.reason);
         return;
       }
-      if (!gate.open) {
-        reserve = gate.reserve;
-      } else {
-        trialUntil = gate.trialUntil;
-        const anchor = await anchorRow(prisma, row, new Date(now()));
-        if (anchor) anchoredAt = anchor.anchoredAt;
-        else changed = true;
-      }
+      if (gate.open) trialUntil = gate.trialUntil;
+      else reserve = gate.reserve;
     } catch (error) {
-      // No call is made: the trial claimed for it is freed for the next sender.
-      if (trialUntil) await releaseTrial(prisma, trialUntil);
       noteRecheckFailure(recheckFailures, error);
-      continue;
-    }
-    // The row changed since it was read (an erasure, another attempt): no call from the old copy.
-    if (changed) {
-      if (trialUntil) await releaseTrial(prisma, trialUntil);
       continue;
     }
     // A tier past its reserve line waits for its window; higher tiers behind it are still sent.
@@ -900,21 +876,34 @@ async function relayRows(
       }
       continue;
     }
-    // The gate and the anchor await the database too: the lease is checked once more right before the call.
+    // The last step before the call: the admission still stands and the row is still the copy read.
+    const claimed: { at: Date | null } = { at: null };
+    let verdict: Dispatch;
+    try {
+      verdict = await confirmDispatch(prisma, trialUntil, async (tx) => {
+        const anchor = await anchorRow(tx, row, new Date(now()));
+        claimed.at = anchor?.anchoredAt ?? null;
+        return anchor !== null;
+      });
+    } catch (error) {
+      // No call is made: the trial claimed for it is freed for the next sender.
+      if (trialUntil) await releaseTrial(prisma, trialUntil);
+      noteRecheckFailure(recheckFailures, error);
+      continue;
+    }
+    // A stop or a new claim since the gate, or a changed row (an erasure, another attempt): no call; the next gate decides.
+    if (verdict !== "go") {
+      if (trialUntil) await releaseTrial(prisma, trialUntil);
+      continue;
+    }
+    const anchoredAt = claimed.at;
+    // The lease is checked once more right before the call.
     if (signal?.aborted) {
       await undoUnsentAttempt(prisma, prisma.emailOutbox, row.id, {
         anchoredAt,
         trialUntil,
       });
       return;
-    }
-    // A refusal recorded meanwhile ended the trial claimed at the gate: no call, and the next gate reads the new stop.
-    if (await trialLost(ctx, trialUntil)) {
-      await undoUnsentAttempt(prisma, prisma.emailOutbox, row.id, {
-        anchoredAt,
-        trialUntil: null,
-      });
-      continue;
     }
     const anchorSet = anchoredAt !== null;
     const sent = await sendStoredRow(emails, row);
@@ -1165,27 +1154,26 @@ async function batchRecipientRefusal(
  * key). The anchor this call wrote, or null when another attempt got there first.
  */
 async function anchorBatch(
-  ctx: RunContext,
+  db: Pick<RelayStopTx, "emailBatchOutbox">,
   row: EmailBatchOutbox,
   messages: BatchMessages,
   narrowed: boolean,
+  at: Date,
 ): Promise<{ anchoredAt: Date | null } | null> {
-  const { prisma, now } = ctx;
-  const at = new Date(now());
   // Only the copy this run read: an erasure that narrowed the payload since, or another attempt, matches nothing.
   const asReadNow = {
     ...unchangedSince(row),
     payload: { equals: row.payload === null ? Prisma.JsonNull : row.payload },
   };
   if (!narrowed) {
-    const confirmed = await prisma.emailBatchOutbox.updateMany({
+    const confirmed = await db.emailBatchOutbox.updateMany({
       where: asReadNow,
       data: { firstAttemptAt: row.firstAttemptAt ?? at },
     });
     if (confirmed.count === 0) return null;
     return { anchoredAt: row.firstAttemptAt ? null : at };
   }
-  const claimed = await prisma.emailBatchOutbox.updateMany({
+  const claimed = await db.emailBatchOutbox.updateMany({
     where: { ...asReadNow, firstAttemptAt: null },
     data: { firstAttemptAt: at, payload: messages },
   });
@@ -1213,11 +1201,11 @@ function unchangedSince(row: {
  * The anchor this call set, or null for one an earlier attempt set.
  */
 async function anchorRow(
-  prisma: FailedEmailStore,
+  db: Pick<SendingStopTx, "emailOutbox">,
   row: EmailOutbox,
   at: Date,
 ): Promise<{ anchoredAt: Date | null } | null> {
-  const { count } = await prisma.emailOutbox.updateMany({
+  const { count } = await db.emailOutbox.updateMany({
     where: { ...unchangedSince(row), recipient: row.recipient },
     data: { firstAttemptAt: row.firstAttemptAt ?? at },
   });
@@ -1457,17 +1445,25 @@ async function drainBatches(
         continue;
       }
       trialUntil = gate.trialUntil;
-      anchored = await anchorBatch(
-        ctx,
-        row,
-        checked.messages,
-        checked.messages !== parsed,
-      );
+      const claimed: { anchoredAt: Date | null } = { anchoredAt: null };
+      const verdict = await confirmDispatch(prisma, trialUntil, async (tx) => {
+        const anchor = await anchorBatch(
+          tx,
+          row,
+          checked.messages,
+          checked.messages !== parsed,
+          new Date(now()),
+        );
+        claimed.anchoredAt = anchor?.anchoredAt ?? null;
+        return anchor !== null;
+      });
+      anchored = verdict === "go" ? claimed : null;
     } catch (error) {
       if (trialUntil) await releaseTrial(prisma, trialUntil);
       noteRecheckFailure(recheckFailures, error);
       continue;
     }
+    // A stop or a new claim since the gate, or a payload an erasure narrowed: no call from the copy read.
     if (!anchored) {
       if (trialUntil) await releaseTrial(prisma, trialUntil);
       continue;
@@ -1480,13 +1476,6 @@ async function drainBatches(
         trialUntil,
       });
       break;
-    }
-    if (await trialLost(ctx, trialUntil)) {
-      await undoUnsentAttempt(prisma, prisma.emailBatchOutbox, row.id, {
-        anchoredAt: anchored.anchoredAt,
-        trialUntil: null,
-      });
-      continue;
     }
     const { failure, headers } = await sendBatchRow(
       sender,

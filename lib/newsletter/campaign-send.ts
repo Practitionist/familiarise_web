@@ -425,7 +425,7 @@ export async function runCampaignTick(
     const now = new Date();
     if (stop && stopActive(stop, now)) {
       run.result.stoppedBy = stoppedByOf(stop.reason);
-    } else if (state && tierHold("CAMPAIGN", usageOf(state), now)) {
+    } else if (state && tierHold("CAMPAIGN", usageOf(state, now), now)) {
       run.result.reserved = true;
     }
     const claim =

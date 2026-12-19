@@ -15,6 +15,7 @@ import { postOpsChat } from "@/lib/observability/ops-chat";
 import { UNSETTLED } from "@/lib/retry/provider-window";
 import type { StopClass } from "./classify";
 import {
+  READ_LIMIT_CURRENT_MS,
   heldTiers,
   HELD_TIER_WHERE,
   tierHold,
@@ -62,6 +63,8 @@ export interface SendingStop {
 /** The stop as stored: `trialUntil` is set while a claimed trial send owns it. */
 export interface StoredStop extends SendingStop {
   trialUntil: Date | null;
+  /** Written because usage reached the limit in force, so a reading with room lifts it. */
+  fromLimit?: boolean;
 }
 
 const STATE_SELECT = {
@@ -76,6 +79,12 @@ const STATE_SELECT = {
   monthlyUsed: true,
   monthlyLimit: true,
   monthlyResetsAt: true,
+  dailyReadLimit: true,
+  monthlyReadLimit: true,
+  dailyPlanLimit: true,
+  monthlyPlanLimit: true,
+  usageReadAt: true,
+  stopFromLimit: true,
 } as const;
 
 /** The account's row as read: a stop while `until` is set, and the quota numbers. */
@@ -91,6 +100,12 @@ export interface SendingState {
   monthlyUsed: number | null;
   monthlyLimit: number | null;
   monthlyResetsAt: Date | null;
+  dailyReadLimit: number | null;
+  monthlyReadLimit: number | null;
+  dailyPlanLimit: number | null;
+  monthlyPlanLimit: number | null;
+  usageReadAt: Date | null;
+  stopFromLimit: boolean;
 }
 
 /** The reads and conditional writes outside a transaction; the Prisma client satisfies it. */
@@ -147,23 +162,48 @@ export function stopOf(state: SendingState | null): StoredStop | null {
     refusedAt: state.refusedAt ?? state.until,
     until: state.until,
     trialUntil: state.trialUntil,
+    fromLimit: state.stopFromLimit,
   };
 }
 
-/** The quota numbers in a state row; no row means no reading and so no reserve. */
-export function usageOf(state: SendingState | null): QuotaUsage {
-  return {
-    daily: {
-      used: state?.dailyUsed ?? null,
-      limit: state?.dailyLimit ?? null,
-      resetsAt: state?.dailyResetsAt ?? null,
-    },
-    monthly: {
-      used: state?.monthlyUsed ?? null,
-      limit: state?.monthlyLimit ?? null,
-      resetsAt: state?.monthlyResetsAt ?? null,
-    },
-  };
+/**
+ * The limit in force for one window, decided when the row is read: Resend's
+ * read limit while the last successful read is under READ_LIMIT_CURRENT_MS
+ * old, else the plan limit an admin set, else none. The recording statement
+ * applies the same rule to the stop it writes at 100%.
+ */
+export function limitInForce(
+  state: Pick<
+    SendingState,
+    | "usageReadAt"
+    | "dailyReadLimit"
+    | "monthlyReadLimit"
+    | "dailyPlanLimit"
+    | "monthlyPlanLimit"
+  >,
+  window: "daily" | "monthly",
+  now: Date,
+): { limit: number | null; fromRead: boolean } {
+  const fromRead =
+    state.usageReadAt !== null &&
+    state.usageReadAt.getTime() > now.getTime() - READ_LIMIT_CURRENT_MS;
+  const read =
+    window === "daily" ? state.dailyReadLimit : state.monthlyReadLimit;
+  const plan =
+    window === "daily" ? state.dailyPlanLimit : state.monthlyPlanLimit;
+  return { limit: fromRead ? read : plan, fromRead };
+}
+
+/** The quota numbers in a state row, with the limits in force at `now`; no row means no reading and so no reserve. */
+export function usageOf(state: SendingState | null, now: Date): QuotaUsage {
+  const window = (name: "daily" | "monthly") => ({
+    used: (name === "daily" ? state?.dailyUsed : state?.monthlyUsed) ?? null,
+    limit: state ? limitInForce(state, name, now).limit : null,
+    resetsAt:
+      (name === "daily" ? state?.dailyResetsAt : state?.monthlyResetsAt) ??
+      null,
+  });
+  return { daily: window("daily"), monthly: window("monthly") };
 }
 
 export async function readSendingStop(
@@ -268,7 +308,7 @@ export async function passSendingGate(
   const stop = stopOf(state);
   if (stop && stopActive(stop, now)) return { open: false, stop };
   // A tier past its reserve line waits for its window and claims no trial.
-  const reserve = tierHold(tier, usageOf(state), now);
+  const reserve = tierHold(tier, usageOf(state, now), now);
   if (reserve) return { open: false, reserve };
   if (!stop) return { open: true, trialUntil: null };
   const trialUntil = await claimTrial(db, now);
@@ -343,19 +383,59 @@ export async function endSendingStop(
   }
 }
 
+const admissionRowsSchema = z.array(
+  z.object({
+    until: z.date().nullable(),
+    trialUntil: z.date().nullable(),
+    leaseLive: z.boolean().nullable(),
+    elapsed: z.boolean().nullable(),
+  }),
+);
+
 /**
- * Read right before a call made under a trial claimed earlier: the claim must
- * still be this sender's, and no newer deadline ahead. A refusal recorded
- * meanwhile clears the claim, so the trial no longer authorises a call.
+ * Whether the admission a send holds still stands, on the database clock: an
+ * ordinary send still meets no stop at all; a trial send still owns a live
+ * lease past an elapsed deadline. Read under a share lock, so a refusal, a
+ * quota stop or a new trial claim waits until the caller's transaction ends.
  */
-export async function holdsTrial(
-  db: SendingStopReader,
-  trialUntil: Date,
-  now: Date,
+export async function admissionHolds(
+  tx: Pick<SendingStopTx, "$queryRaw">,
+  trialUntil: Date | null,
 ): Promise<boolean> {
-  const state = await readSendingState(db);
-  if (state?.trialUntil?.getTime() !== trialUntil.getTime()) return false;
-  return !(state.until && state.until > now);
+  const rows = admissionRowsSchema.parse(
+    await tx.$queryRaw`SELECT "until", "trialUntil", ("trialUntil" > now()) AS "leaseLive", ("until" <= now()) AS "elapsed" FROM "EmailSendingStop" WHERE "provider" = ${RESEND_ACCOUNT} FOR SHARE`,
+  );
+  const row = rows[0];
+  if (trialUntil === null) return !row || row.until === null;
+  return (
+    row !== undefined &&
+    row.trialUntil?.getTime() === trialUntil.getTime() &&
+    row.leaseLive === true &&
+    row.elapsed === true
+  );
+}
+
+/** What the last step before a provider call found. */
+export type Dispatch = "go" | "closed" | "changed";
+
+/**
+ * The last step before every provider call, one transaction: the admission
+ * this send holds ({@link admissionHolds}), then `claim`, the conditional
+ * write on the copy of the row this send holds. `closed` (the admission is
+ * gone) and `changed` (the row is not the copy) make no call. A change that
+ * commits after it, once the call has started, cannot recall the email.
+ * Lock order: the account row (share), then the outbox or batch row; the stop
+ * writers lock only the account row and erasure only outbox rows, so no cycle.
+ */
+export function confirmDispatch<Tx extends SendingStopTx>(
+  db: SendingStopWriter<Tx>,
+  trialUntil: Date | null,
+  claim: (tx: Tx) => Promise<boolean>,
+): Promise<Dispatch> {
+  return db.$transaction(async (tx) => {
+    if (!(await admissionHolds(tx, trialUntil))) return "closed";
+    return (await claim(tx)) ? "go" : "changed";
+  });
 }
 
 /** A claimed trial that made no call frees the claim for the next sender, on every such exit. Best-effort. */
@@ -568,7 +648,7 @@ export async function readSendingStopView(
   });
   const stop = stopOf(state);
   const active = stop && stopActive(stop, now) ? stop : null;
-  const usage = usageOf(state);
+  const usage = usageOf(state, now);
   const waiting = await db.emailOutbox.count({ where: { status: UNSETTLED } });
   const setBy = state?.planLimitOpsActionId
     ? await db.opsActionLog.findUnique({
@@ -602,7 +682,10 @@ export async function readSendingStopView(
           ? state?.dailyPlanLimit
           : state?.monthlyPlanLimit) ?? null,
     })),
-    limitsFrom: state?.limitsFromRead ? "resend" : "admin",
+    limitsFrom:
+      state && limitInForce(state, "monthly", now).fromRead
+        ? "resend"
+        : "admin",
     usageReadAt: state?.usageReadAt?.toISOString() ?? null,
     planSetBy: state?.planLimitSetAt
       ? {
