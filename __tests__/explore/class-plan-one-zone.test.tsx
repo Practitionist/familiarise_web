@@ -117,10 +117,11 @@ const text = (html: string) =>
     .replace(/\s+/g, " ");
 
 beforeEach(() => {
-  jest.useFakeTimers({ now: new Date("2026-12-01T00:00:00Z") });
+  // The browser zone is pinned before the fake clock, which also replaces Intl.
   jest.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({
     timeZone: "Asia/Kolkata",
   } as Intl.ResolvedDateTimeFormatOptions);
+  jest.useFakeTimers({ now: new Date("2026-12-01T00:00:00Z") });
 });
 
 afterEach(() => {
