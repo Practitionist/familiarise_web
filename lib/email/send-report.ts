@@ -1,7 +1,11 @@
 import * as Sentry from "@sentry/nextjs";
 import { terminalReason, type ResendErrorClass } from "./classify";
 
-export type SendFailureKind = ResendErrorClass | "not_configured";
+export type SendFailureKind =
+  | ResendErrorClass
+  | "not_configured"
+  /** The outbox row could not be written; the message went send-first. */
+  | "stage_failed";
 
 /** Why one inline send failed; the caller reports, `attempt()` never does. */
 export interface SendFailure {
@@ -27,6 +31,7 @@ function rank(failure: SendFailure): number | null {
   const { kind } = failure;
   if (kind === "not_configured") return 0;
   if (terminalReason(kind)) return 1;
+  if (kind === "stage_failed") return 5;
   if (!failure.stopAlert) return null;
   if (kind === "quota_monthly") return 2;
   if (kind === "quota_daily") return 3;
@@ -38,6 +43,7 @@ function fingerprintOf(kind: SendFailureKind): [string, string] {
   if (reason) return ["email-send-terminal", reason];
   if (kind === "quota_daily") return ["email-quota", "daily"];
   if (kind === "quota_monthly") return ["email-quota", "monthly"];
+  if (kind === "stage_failed") return ["email-stage-failed", "outbox"];
   if (kind === "rate_limited" || kind === "unknown_rate_limit") {
     return ["email-sending-stop", "rate_limit"];
   }
@@ -109,7 +115,8 @@ export function createRunReport(): RunReport {
 
 /**
  * One Sentry event for one message or one fan-out: only a missing key, a
- * terminal refusal or a stop's first refusal, never a failure the relay retries.
+ * terminal refusal, a stop's first refusal or a failed outbox write, never a
+ * failure the relay retries.
  */
 export function reportSendFailures(
   emailType: string,

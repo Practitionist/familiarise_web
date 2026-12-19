@@ -3,7 +3,7 @@
  * conditional claim, release and end of a trial, and the atomic upsert that
  * records a refusal, with the same match rules as the SQL.
  */
-import type { EmailSendingStopReason } from "@prisma/client";
+import type { EmailSendingStopReason, Prisma } from "@prisma/client";
 import type {
   FailedEmailStore,
   RelayStopTx,
@@ -18,29 +18,30 @@ export interface FakeStop {
 }
 
 type Row = FakeStop & { trialUntil: Date | null };
-type Instant = Date | null | { lte?: Date; lt?: Date };
-interface StopWhere {
-  until?: Instant;
-  trialUntil?: Instant;
-  OR?: StopWhere[];
-}
+type Where = Prisma.EmailSendingStopWhereInput;
 
-function instantMatches(value: Date | null, filter: Instant | undefined) {
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !(value instanceof Date);
+
+/** The instant filters the stop module writes: equality (a Date or null), `lte` and `lt`. */
+function instantMatches(value: Date | null, filter: unknown): boolean {
   if (filter === undefined) return true;
   if (filter === null || filter instanceof Date) {
     return value?.getTime() === filter?.getTime();
   }
-  if (value === null) return false;
-  if (filter.lte && value.getTime() > filter.lte.getTime()) return false;
-  if (filter.lt && value.getTime() >= filter.lt.getTime()) return false;
+  if (!isRecord(filter) || value === null) return false;
+  const { lte, lt } = filter;
+  if (lte instanceof Date && value.getTime() > lte.getTime()) return false;
+  if (lt instanceof Date && value.getTime() >= lt.getTime()) return false;
   return true;
 }
 
-function matches(row: Row, where: StopWhere): boolean {
+function matches(row: Row, where: Where): boolean {
+  const or = Array.isArray(where.OR) ? where.OR : undefined;
   return (
     instantMatches(row.until, where.until) &&
     instantMatches(row.trialUntil, where.trialUntil) &&
-    (where.OR === undefined || where.OR.some((or) => matches(row, or)))
+    (or === undefined || or.some((clause) => matches(row, clause)))
   );
 }
 
@@ -51,13 +52,13 @@ export function fakeStopStore(initial: FakeStop | null = null) {
   const emailSendingStop = {
     findUnique: jest.fn(async () => (row ? { ...row } : null)),
     updateMany: jest.fn(
-      async (args: { where: StopWhere; data: Partial<Row> }) => {
+      async (args: { where: Where; data: { trialUntil: Date | null } }) => {
         if (!row || !matches(row, args.where)) return { count: 0 };
         row = { ...row, ...args.data };
         return { count: 1 };
       },
     ),
-    deleteMany: jest.fn(async (args: { where: StopWhere }) => {
+    deleteMany: jest.fn(async (args: { where: Where }) => {
       if (!row || !matches(row, args.where)) return { count: 0 };
       row = null;
       return { count: 1 };

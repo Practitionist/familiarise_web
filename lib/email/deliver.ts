@@ -34,12 +34,14 @@ import {
 import {
   EmailSendingStoppedError,
   endSendingStop,
+  passCredentialGate,
   passSendingGate,
   retryAfterMs,
   stopDeadline,
   stoppedError,
   stopSending,
   type SendingGate,
+  type SendingStop,
 } from "./sending-stop";
 import { stampFirstAttempt, UNSETTLED } from "@/lib/retry/provider-window";
 import { EmailRecipientCappedError, overRecipientCap } from "./recipient-cap";
@@ -81,6 +83,8 @@ export type DeliverResult =
       staged: boolean;
       stagedRow?: StagedEmail;
       stagedEmail?: StagedEmail;
+      /** The row could not be written (the message went send-first); the caller reports it once. */
+      stageFailed?: string;
     }
   | {
       success: false;
@@ -90,6 +94,7 @@ export type DeliverResult =
       stagedEmail?: StagedEmail;
       /** Set when a send was tried and failed; a refusal before the send has none. */
       failure?: SendFailure;
+      stageFailed?: string;
     };
 
 export interface StagedEmail {
@@ -106,6 +111,8 @@ export interface StageOptions {
   entityRef?: string;
   /** The row id, when one row per source row is the dedupe (a campaign recipient's id). */
   id?: string;
+  /** The caller reports a failed write once for its call or run, so this one does not. */
+  quiet?: true;
 }
 
 export interface DeliverOptions {
@@ -235,6 +242,7 @@ export async function stage(
     return await write();
   } catch (persistError) {
     console.error(`[email] ${emailType} stage failed:`, persistError);
+    if (opts.quiet) return null;
     Sentry.captureException(
       persistError instanceof Error
         ? persistError
@@ -509,10 +517,11 @@ function retryWaitMs(
   headers: Record<string, string> | null,
 ): number | null {
   if (kind === "rate_limited") {
-    const seconds = Number(headers?.["retry-after"]);
-    return Number.isFinite(seconds) && seconds >= 0
-      ? Math.min(seconds * 1_000, CREDENTIAL_RETRY_MAX_WAIT_MS)
-      : CREDENTIAL_RETRY_WAIT_MS;
+    // Retrying before Retry-After is refused again: only a pause the wait covers is retried.
+    const pause = retryAfterMs(headers);
+    return pause !== null && pause <= CREDENTIAL_RETRY_MAX_WAIT_MS
+      ? pause
+      : null;
   }
   return kind === "transient" ? CREDENTIAL_RETRY_WAIT_MS : null;
 }
@@ -575,6 +584,8 @@ interface SendTarget {
   budgetMs: number;
   /** Set when this attempt holds the trial send; its success ends the stop. */
   trial: { until: Date | null };
+  /** A refusal recorded before the retry started a stop staff must hear of. */
+  stopAlert: boolean;
 }
 
 // A sign-up code whose first send timed out is not resent: a newer request may
@@ -598,14 +609,30 @@ async function sendWithRetry(
   if (first.ok || !retriesCredential(emailType, first)) {
     return { outcome: first, refused: null };
   }
+  // The account hears of a refusal before this send waits to retry it.
+  if (isStopClass(first.kind)) {
+    target.stopAlert ||= await recordRefusal({ ...first, kind: first.kind });
+  }
   const waitMs = first.retryWaitMs ?? CREDENTIAL_RETRY_WAIT_MS;
   console.warn(`[email] ${emailType} send failed; retrying in ${waitMs} ms`);
-  await new Promise((resolve) => setTimeout(resolve, waitMs));
+  await sleep(waitMs);
   // A complaint or bounce can land during the wait, and so can a stop.
   const refused = await recheckRecipient(staged, payload, emailType);
   if (refused) return { outcome: first, refused };
-  const gate = await openGate(staged, payload, emailType);
-  if ("result" in gate) return { outcome: first, refused: gate.result };
+  let gate: SendingGate;
+  try {
+    gate = await gateFor(emailType);
+  } catch {
+    return { outcome: first, refused: null };
+  }
+  if (!gate.open) {
+    // A first attempt Resend may have accepted stays unconfirmed, never "not sent".
+    if (first.mayHaveSent) return { outcome: first, refused: null };
+    return {
+      outcome: first,
+      refused: await holdForStop(staged, payload, emailType, gate.stop),
+    };
+  }
   target.trial.until ??= gate.trialUntil;
   // The same key: a first attempt Resend did accept is not a second email.
   const second = await sendOnce(client, wirePayload, idempotencyKey, budgetMs);
@@ -656,12 +683,54 @@ async function failBeforeSend(
   };
 }
 
+/** The stop for a refusal that a retry follows, recorded as it arrives; true when staff must hear of it. */
+async function recordRefusal(
+  outcome: FailedSend & { kind: StopClass },
+): Promise<boolean> {
+  const refusedAt = new Date();
+  const recorded = await stopSending(
+    prisma,
+    outcome.kind,
+    {
+      ...stopDeadline(outcome.kind, refusedAt, outcome.pauseMs),
+      refusal: errorText(outcome.error),
+      refusedAt,
+    },
+    async () => 0,
+  );
+  return recorded?.alert === true;
+}
+
 /**
  * A quota or rate refusal: the stop and the row's outcome in one transaction.
  * The row waits for the deadline with its attempts as they were; a credential
  * row, which is never replayed, is recorded as not sent. True when staff must
  * hear of the stop this refusal started.
  */
+/** A refused row's outcome: credential mail is never replayed, and one Resend may have accepted stays unconfirmed. */
+function stopRowOutcome(
+  emailType: string,
+  outcome: FailedSend,
+  stop: SendingStop,
+  clearAnchor: { firstAttemptAt?: null },
+): Prisma.EmailOutboxUpdateManyMutationInput {
+  const message = errorText(outcome.error);
+  if (!carriesCredential(emailType)) {
+    return {
+      status: "RETRY",
+      nextRetryAt: stop.until,
+      lastError: stoppedError(stop.reason, message),
+      ...clearAnchor,
+    };
+  }
+  return {
+    status: "DEAD_LETTER",
+    lastError: outcome.mayHaveSent
+      ? `${DELIVERY_UNCONFIRMED}: ${message}`
+      : stoppedError(stop.reason, message),
+  };
+}
+
 async function settleStop(
   staged: StagedEmail | null,
   payload: RenderedEmail,
@@ -681,17 +750,9 @@ async function settleStop(
     },
     async (tx, stop) => {
       if (!staged) return 0;
-      const lastError = stoppedError(stop.reason, message);
       const { count } = await tx.emailOutbox.updateMany({
         where: inlineRow(staged.id),
-        data: carriesCredential(emailType)
-          ? { status: "DEAD_LETTER", lastError }
-          : {
-              status: "RETRY",
-              nextRetryAt: stop.until,
-              lastError,
-              ...clearAnchor,
-            },
+        data: stopRowOutcome(emailType, outcome, stop, clearAnchor),
       });
       return count;
     },
@@ -721,6 +782,19 @@ async function settleFailedSend(
   anchorSet: boolean,
   budgetMs: number,
 ): Promise<boolean> {
+  // A refusal keeps its account stop, whatever an earlier attempt of this message did.
+  if (isStopClass(outcome.kind)) {
+    console.error(`[email] ${emailType} failed:`, outcome.error);
+    const clearAnchor: { firstAttemptAt?: null } =
+      anchorSet && outcome.definite ? { firstAttemptAt: null } : {};
+    return settleStop(
+      staged,
+      payload,
+      emailType,
+      { ...outcome, kind: outcome.kind },
+      clearAnchor,
+    );
+  }
   if (staged && outcome.mayHaveSent && carriesCredential(emailType)) {
     await settleUnconfirmed(staged, emailType, outcome.error);
     return false;
@@ -736,15 +810,6 @@ async function settleFailedSend(
   const clearAnchor: { firstAttemptAt?: null } =
     anchorSet && outcome.definite ? { firstAttemptAt: null } : {};
   const { kind } = outcome;
-  if (isStopClass(kind)) {
-    return settleStop(
-      staged,
-      payload,
-      emailType,
-      { ...outcome, kind },
-      clearAnchor,
-    );
-  }
   if (!staged) {
     await recordFailedEmail(payload, emailType, outcome.error);
     return false;
@@ -757,11 +822,40 @@ async function settleFailedSend(
   return false;
 }
 
-/**
- * Passes the sending stop's gate before a provider call. Closed: a credential
- * row is recorded as not sent (it is never replayed), other mail waits for
- * the deadline. A short rate-limit pause is waited out for a credential.
- */
+const sleep = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** The gate for this message: credential mail by its request's rule, everything else by the trial rule. */
+function gateFor(emailType: string): Promise<SendingGate> {
+  return carriesCredential(emailType)
+    ? passCredentialGate(prisma, sleep)
+    : passSendingGate(prisma, new Date());
+}
+
+/** No call while sending is stopped: a credential row is recorded as not sent (it is never replayed), other mail waits for the deadline. */
+async function holdForStop(
+  staged: StagedEmail | null,
+  payload: RenderedEmail,
+  emailType: string,
+  stop: SendingStop,
+): Promise<DeliverResult> {
+  const error = new EmailSendingStoppedError(stop);
+  const lastError = stoppedError(
+    stop.reason,
+    `not sent while sending is stopped until ${stop.until.toISOString()}`,
+  );
+  console.warn(`[email] ${emailType} not sent: ${error.message}`);
+  if (staged && carriesCredential(emailType)) {
+    await settleRow(staged, emailType, { status: "DEAD_LETTER", lastError });
+  } else if (staged) {
+    await settleRow(staged, emailType, { nextRetryAt: stop.until, lastError });
+  } else if (!carriesCredential(emailType)) {
+    await recordFailedEmail(payload, emailType, error, stop.until);
+  }
+  return { success: false, error, staged: staged !== null };
+}
+
+/** Passes the sending stop's gate before the first provider call. */
 async function openGate(
   staged: StagedEmail | null,
   payload: RenderedEmail,
@@ -769,17 +863,7 @@ async function openGate(
 ): Promise<{ trialUntil: Date | null } | { result: DeliverResult }> {
   let gate: SendingGate;
   try {
-    gate = await passSendingGate(prisma, new Date());
-    const waitMs = gate.open ? 0 : gate.stop.until.getTime() - Date.now();
-    if (
-      !gate.open &&
-      gate.stop.reason === "RATE_LIMIT" &&
-      carriesCredential(emailType) &&
-      waitMs <= CREDENTIAL_RETRY_MAX_WAIT_MS
-    ) {
-      await new Promise((resolve) => setTimeout(resolve, waitMs));
-      gate = await passSendingGate(prisma, new Date());
-    }
+    gate = await gateFor(emailType);
   } catch (error) {
     return {
       result: await failBeforeSend(
@@ -792,22 +876,7 @@ async function openGate(
     };
   }
   if (gate.open) return { trialUntil: gate.trialUntil };
-  const { stop } = gate;
-  const error = new EmailSendingStoppedError(stop);
-  const lastError = stoppedError(
-    stop.reason,
-    `not sent while sending is stopped until ${stop.until.toISOString()}`,
-  );
-  console.warn(`[email] ${emailType} not sent: ${error.message}`);
-  if (staged && carriesCredential(emailType)) {
-    // A code or link is never queued: the person asks for a fresh one.
-    await settleRow(staged, emailType, { status: "DEAD_LETTER", lastError });
-  } else if (staged) {
-    await settleRow(staged, emailType, { nextRetryAt: stop.until, lastError });
-  } else if (!carriesCredential(emailType)) {
-    await recordFailedEmail(payload, emailType, error, stop.until);
-  }
-  return { result: { success: false, error, staged: staged !== null } };
+  return { result: await holdForStop(staged, payload, emailType, gate.stop) };
 }
 
 /**
@@ -882,7 +951,7 @@ export async function attempt(
     return failBeforeSend(staged, payload, emailType, error, "transient");
   }
 
-  const { outcome, refused: refusedRetry } = await sendWithRetry({
+  const target: SendTarget = {
     client,
     staged,
     payload,
@@ -890,17 +959,20 @@ export async function attempt(
     idempotencyKey,
     budgetMs: opts.budgetMs,
     trial,
-  });
+    stopAlert: false,
+  };
+  const { outcome, refused: refusedRetry } = await sendWithRetry(target);
   if (refusedRetry) return refusedRetry;
   if (!outcome.ok) {
-    const stopAlert = await settleFailedSend(
-      staged,
-      payload,
-      emailType,
-      outcome,
-      anchorSet,
-      opts.budgetMs,
-    );
+    const stopAlert =
+      (await settleFailedSend(
+        staged,
+        payload,
+        emailType,
+        outcome,
+        anchorSet,
+        opts.budgetMs,
+      )) || target.stopAlert;
     return {
       success: false,
       error: outcome.error,
@@ -938,7 +1010,18 @@ export async function deliverUnreported(
   }
   const staged = await stage(message, emailType, {
     entityRef: opts.entityRef,
+    quiet: true,
   });
+  const result = await deliverStaged(staged, message, emailType, opts);
+  return staged ? result : { ...result, stageFailed: "outbox row not written" };
+}
+
+async function deliverStaged(
+  staged: StagedEmail | null,
+  message: RenderedEmail,
+  emailType: string,
+  opts: DeliverOptions,
+): Promise<DeliverResult> {
   if (opts.deferAttempt && staged) {
     if (staged.suppressed) {
       return {
@@ -977,8 +1060,11 @@ export async function deliver(
   opts: DeliverOptions = {},
 ): Promise<DeliverResult> {
   const result = await deliverUnreported(message, emailType, opts);
-  if (!result.success && result.failure) {
-    reportSendFailures(emailType, [result.failure]);
+  const failures: SendFailure[] = [];
+  if (!result.success && result.failure) failures.push(result.failure);
+  if (result.stageFailed) {
+    failures.push({ kind: "stage_failed", message: result.stageFailed });
   }
+  reportSendFailures(emailType, failures);
   return result;
 }

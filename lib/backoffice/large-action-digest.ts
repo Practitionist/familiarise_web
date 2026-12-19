@@ -377,8 +377,10 @@ async function sendLargeActionDigest(
   let firstError: unknown = null;
   const owedRows: { row: StagedEmail; message: RenderedEmail }[] = [];
   for (const message of prepared.messages) {
+    // Counted here and reported once for the run.
     const row = await stage(message, LARGE_ACTION_DIGEST_EMAIL_TYPE, {
       entityRef,
+      quiet: true,
     });
     if (row) owedRows.push({ row, message });
     else {

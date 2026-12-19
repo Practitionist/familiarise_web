@@ -45,3 +45,23 @@ export async function stampFirstAttempt(
   });
   return count > 0;
 }
+
+/** The write that clears an anchor; `emailOutbox` and `emailBatchOutbox` both satisfy it. */
+export interface AnchorTable extends FirstAttemptTable {
+  updateMany(args: {
+    where: { id: string; firstAttemptAt: Date | null };
+    data: { firstAttemptAt: Date | null };
+  }): Promise<{ count: number }>;
+}
+
+/** Clears only the anchor written at `at`: an attempt that made no call undoes its own stamp. */
+export async function clearFirstAttempt(
+  table: AnchorTable,
+  id: string,
+  at: Date,
+): Promise<void> {
+  await table.updateMany({
+    where: { id, firstAttemptAt: at },
+    data: { firstAttemptAt: null },
+  });
+}

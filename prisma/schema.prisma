@@ -8546,15 +8546,17 @@ enum EmailSuppressionReason {
 }
 
 /// The provider account's refusal that stops every send until `until`; one row per account.
-/// Past `until`, one sender moves `until` forward to claim the trial send; its success deletes the row.
+/// Past `until`, one sender sets `trialUntil` to claim the trial send; its success deletes the row.
 model EmailSendingStop {
-  provider  String                 @id
-  reason    EmailSendingStopReason
-  refusal   String                 @db.Text
-  refusedAt DateTime               @db.Timestamptz(3)
-  until     DateTime               @db.Timestamptz(3)
-  createdAt DateTime               @default(now()) @db.Timestamptz(3)
-  updatedAt DateTime               @updatedAt @db.Timestamptz(3)
+  provider   String                 @id
+  reason     EmailSendingStopReason
+  refusal    String                 @db.Text
+  refusedAt  DateTime               @db.Timestamptz(3)
+  until      DateTime               @db.Timestamptz(3)
+  /// The claimed trial's lease; a refusal recorded while it runs clears it, so the trial cannot end the stop.
+  trialUntil DateTime?              @db.Timestamptz(3)
+  createdAt  DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime               @updatedAt @db.Timestamptz(3)
 }
 
 enum EmailSendingStopReason {

@@ -286,6 +286,9 @@ export async function sendToRecipients(
     if (!delivered.success && delivered.failure) {
       failures.push(delivered.failure);
     }
+    if (delivered.stageFailed) {
+      failures.push({ kind: "stage_failed", message: delivered.stageFailed });
+    }
     if (args.deferAttempt && (delivered.stagedRow ?? delivered.stagedEmail)) {
       stagedEmails.push({
         staged: delivered.stagedRow ?? delivered.stagedEmail ?? null,

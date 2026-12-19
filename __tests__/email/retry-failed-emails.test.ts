@@ -118,6 +118,7 @@ function makePrismaStub(
   const stop = fakeStopStore(extra.stop ?? null);
   const prisma: FailedEmailStore = {
     emailSendingStop: stop.emailSendingStop,
+    $queryRaw: stop.$queryRaw,
     // One connection: a transaction's writes land in the same lists.
     $transaction: (fn) => fn(prisma),
     user: { findUnique: jest.fn().mockResolvedValue(null) },
