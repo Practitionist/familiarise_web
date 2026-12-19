@@ -3,7 +3,11 @@
 import Link from "next/link";
 import { CalendarCheck, Star, MessageSquare } from "lucide-react";
 import type { PublicReviewSummary } from "@/lib/data/expert-reviews";
-import { NOT_ENOUGH_RATINGS, scoreCountsLabel } from "@/lib/reviews-display";
+import {
+  NOT_ENOUGH_RATINGS,
+  scoreCountsLabel,
+  withheldAnonymousLabel,
+} from "@/lib/reviews-display";
 import type {
   PublicReviewCard,
   PublicReviewsSource,
@@ -20,11 +24,13 @@ interface ReviewsSectionProps {
   /** The first page, newest first; "Show more" reads the pages after it. */
   firstPage: { reviews: PublicReviewCard[]; nextCursor: string | null };
   /** Read over every live review, never derived from the page: how many hold each star rating. */
-  summary: PublicReviewSummary;
+  summary: Pick<PublicReviewSummary, "breakdown">;
   /** Signed-in viewers may report a review; others are asked to sign in. */
   viewerSignedIn: boolean;
   /** Live reviews, the number the list holds; the score counts reviewers, not reviews. */
   reviewCount: number;
+  /** A plan's anonymous reviews below the gate: in the breakdown, not in the list or its count. */
+  withheld?: number;
   /** The published score, NULL below the reviewer gate, never zero. */
   publishedRating: number | null;
   ratedReviewerCount: number;
@@ -46,11 +52,13 @@ export function ReviewsSection({
   summary,
   viewerSignedIn,
   reviewCount,
+  withheld = 0,
   publishedRating,
   ratedReviewerCount,
   composer,
 }: ReviewsSectionProps) {
   const reviews = firstPage.reviews;
+  const rated = reviewCount + withheld;
   const actionsFor = (reviewId: string) => (
     <ReviewReportMenu reviewId={reviewId} signedIn={viewerSignedIn} />
   );
@@ -82,7 +90,7 @@ export function ReviewsSection({
                   </span>
                 </>
               ) : (
-                reviewCount > 0 && (
+                rated > 0 && (
                   <span className="text-sm text-muted-foreground">
                     {NOT_ENOUGH_RATINGS}
                   </span>
@@ -104,7 +112,7 @@ export function ReviewsSection({
         )}
       </div>
 
-      {reviewCount > 0 && <StarBreakdownBars breakdown={summary.breakdown} />}
+      {rated > 0 && <StarBreakdownBars breakdown={summary.breakdown} />}
 
       {/* Header, the viewer's own form, the list: three flat siblings sharing
           one left edge. The island draws its own heading and the rule below it,
@@ -131,15 +139,22 @@ export function ReviewsSection({
             )}
           </>
         ) : (
-          <div className="text-center py-10">
-            <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-muted flex items-center justify-center">
-              <MessageSquare className="w-8 h-8 text-muted-foreground/70" />
+          withheld === 0 && (
+            <div className="text-center py-10">
+              <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-muted flex items-center justify-center">
+                <MessageSquare className="w-8 h-8 text-muted-foreground/70" />
+              </div>
+              <p className="text-muted-foreground">No reviews yet</p>
+              <p className="text-sm text-muted-foreground/70 mt-1">
+                {emptyHint(source)}
+              </p>
             </div>
-            <p className="text-muted-foreground">No reviews yet</p>
-            <p className="text-sm text-muted-foreground/70 mt-1">
-              {emptyHint(source)}
-            </p>
-          </div>
+          )
+        )}
+        {withheld > 0 && (
+          <p className="text-sm text-muted-foreground">
+            {withheldAnonymousLabel(withheld)}
+          </p>
         )}
       </div>
     </div>

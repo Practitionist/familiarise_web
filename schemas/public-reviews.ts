@@ -4,16 +4,19 @@ import { reviewCursorSchema } from "@/lib/data/review-cursor";
 import { idSchema } from "@/schemas/common/id";
 
 /** `GET /api/user/reviews` query keys besides `rating`; bounded so junk values cannot mint CDN entries. */
-export const publicReviewsQuerySchema = z.object({
-  consultantId: idSchema.nullable(),
-  webinarPlanId: idSchema.nullable(),
-  classPlanId: idSchema.nullable(),
-  search: z.string().max(120).nullable(),
-  cursor: z
-    .string()
-    .nullable()
-    .refine((c) => c === null || reviewCursorSchema.safeParse(c).success),
-});
+export const publicReviewsQuerySchema = z
+  .object({
+    consultantId: idSchema.nullable(),
+    webinarPlanId: idSchema.nullable(),
+    classPlanId: idSchema.nullable(),
+    search: z.string().max(120).nullable(),
+    cursor: z
+      .string()
+      .nullable()
+      .refine((c) => c === null || reviewCursorSchema.safeParse(c).success),
+  })
+  // One plan per list: each plan is gated on its own.
+  .refine((q) => !(q.webinarPlanId && q.classPlanId));
 
 /** What a public review card renders; the server sends more, never less. */
 export const publicReviewCardSchema = z.object({

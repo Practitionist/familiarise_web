@@ -60,6 +60,12 @@ export function scoreCountsLabel(reviewers: number, reviews: number): string {
   return `from ${reviewerCountLabel(reviewers)} · ${plural(reviews, "review")}`;
 }
 
+/** Under a plan's list: the anonymous reviews its rating counts but its list withholds until the gate. */
+export function withheldAnonymousLabel(count: number): string {
+  const verb = count === 1 ? "is" : "are";
+  return `${plural(count, "anonymous review")} ${verb} counted in the rating and listed once ${MIN_DISTINCT_REVIEWERS} reviewers have rated this.`;
+}
+
 /** Star ratings, highest first: the order the profile's breakdown lists them in. */
 export const STAR_VALUES = [5, 4, 3, 2, 1] as const;
 export type StarValue = (typeof STAR_VALUES)[number];

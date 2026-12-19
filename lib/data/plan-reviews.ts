@@ -7,26 +7,69 @@ import {
   type PublicReviewSummary,
   type PublicReviewsPage,
 } from "@/lib/data/expert-reviews";
-import { planReviewsWhere, type ReviewPlan } from "@/lib/reviews-plan";
+import {
+  planListWhere,
+  planListsAnonymous,
+  planReviewsWhere,
+  type ReviewPlan,
+} from "@/lib/reviews-plan";
 
 export interface PlanReviews {
   firstPage: PublicReviewsPage;
+  /** Every live review of the plan by stars, withheld ones included. */
   summary: PublicReviewSummary;
+  /** Anonymous reviews the score and breakdown count but the list leaves out below the gate. */
+  withheld: number;
 }
 
-/** The plan's first page, newest first, and its star breakdown: one joined read and one grouped read. */
+/**
+ * The plan's first listed page, newest first, and its star breakdown: one
+ * joined read and one grouped read. `ratedReviewerCount` is the plan's stored count.
+ */
 export async function readPlanReviews(
   db: PrismaLike,
   plan: ReviewPlan,
+  ratedReviewerCount: number,
 ): Promise<PlanReviews> {
-  const where = planReviewsWhere([plan]);
-  const firstPage = await readPublicReviewsPage(db, where);
-  const summary = await readPublicReviewSummary(db, where);
-  return { firstPage, summary };
+  const firstPage = await readPublicReviewsPage(
+    db,
+    planListWhere(plan, ratedReviewerCount),
+  );
+  const summary = await readPublicReviewSummary(db, planReviewsWhere([plan]));
+  const withheld = planListsAnonymous(ratedReviewerCount)
+    ? 0
+    : summary.anonymous;
+  return { firstPage, summary, withheld };
 }
 
 /** Per request, like the profile's reviews; later pages come from `GET /api/user/reviews`. */
 export const getPlanReviews = renderMemo(
-  (kind: ReviewPlan["kind"], id: string): Promise<PlanReviews> =>
-    readPlanReviews(prisma, { kind, id }),
+  (
+    kind: ReviewPlan["kind"],
+    id: string,
+    ratedReviewerCount: number,
+  ): Promise<PlanReviews> =>
+    readPlanReviews(prisma, { kind, id }, ratedReviewerCount),
 );
+
+/** What the list route needs to gate a plan the way its page does, and to apply the anonymous rule. */
+const planGateSelect = {
+  visibility: true,
+  organizationId: true,
+  archivedAt: true,
+  expertProfileId: true,
+  expertProfile: { select: { verificationStatus: true, deletedAt: true } },
+  ratedReviewerCount: true,
+} as const;
+
+/** The plan page's gate input for one plan, from one statement; null for an unknown id. */
+export function readPlanGate(db: PrismaLike, plan: ReviewPlan) {
+  // The detail readers' own owner filter: a soft-deleted owner's plan is not found.
+  const where = {
+    id: plan.id,
+    OR: [{ expertProfile: null }, { expertProfile: { deletedAt: null } }],
+  };
+  return plan.kind === "webinar"
+    ? db.webinarPlan.findFirst({ where, select: planGateSelect })
+    : db.classPlan.findFirst({ where, select: planGateSelect });
+}

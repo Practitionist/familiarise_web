@@ -27,7 +27,11 @@ async function PlanReviewsList({
   ratedReviewerCount,
   viewerSignedIn,
 }: Readonly<PlanReviewsProps>) {
-  const reviews = await getPlanReviews(plan.kind, plan.id).catch((error) => {
+  const reviews = await getPlanReviews(
+    plan.kind,
+    plan.id,
+    ratedReviewerCount,
+  ).catch((error) => {
     reportSentryError(error, { subsystem: "reviews" });
     return null;
   });
@@ -39,13 +43,15 @@ async function PlanReviewsList({
     );
   }
   const { breakdown } = reviews.summary;
+  const rated = Object.values(breakdown).reduce((sum, n) => sum + n, 0);
   return (
     <ReviewsSection
       source={sourceOf(plan)}
       firstPage={reviews.firstPage}
       summary={reviews.summary}
       viewerSignedIn={viewerSignedIn}
-      reviewCount={Object.values(breakdown).reduce((sum, n) => sum + n, 0)}
+      reviewCount={rated - reviews.withheld}
+      withheld={reviews.withheld}
       publishedRating={publishedRating}
       ratedReviewerCount={ratedReviewerCount}
     />

@@ -30,6 +30,8 @@ const isStar = (rating: number): rating is StarValue => STARS.has(rating);
 
 export interface PublicReviewSummary {
   breakdown: StarBreakdown;
+  /** How many of those reviews are anonymous. */
+  anonymous: number;
 }
 
 function afterCursor(cursor: ReviewCursor): Prisma.ExpertReviewWhereInput {
@@ -66,19 +68,21 @@ export async function readPublicReviewsPage(
   };
 }
 
-/** The live reviews matching `where` by stars, from one grouped read. */
+/** The live reviews matching `where` by stars, and how many are anonymous, from one grouped read. */
 export async function readPublicReviewSummary(
   db: PrismaLike,
   where: Prisma.ExpertReviewWhereInput,
 ): Promise<PublicReviewSummary> {
   const groups = await db.expertReview.groupBy({
-    by: ["rating"],
+    by: ["rating", "isAnonymous"],
     where: { AND: [where, { deletedAt: null }] },
     _count: { _all: true },
   });
   const breakdown: StarBreakdown = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+  let anonymous = 0;
   for (const group of groups) {
     if (isStar(group.rating)) breakdown[group.rating] += group._count._all;
+    if (group.isAnonymous) anonymous += group._count._all;
   }
-  return { breakdown };
+  return { breakdown, anonymous };
 }

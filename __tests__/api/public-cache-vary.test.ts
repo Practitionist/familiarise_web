@@ -169,9 +169,8 @@ describe("GET /api/user/reviews for a class or webinar page", () => {
     );
     mockPlan.mockResolvedValue(planRow({ ratedReviewerCount: 5 }));
     await get(`webinarPlanId=${PLAN}`);
-    expect(JSON.stringify(mockFindMany.mock.calls.at(-1))).not.toContain(
-      "isAnonymous",
-    );
+    const [last] = mockFindMany.mock.calls.at(-1) as [{ where: unknown }];
+    expect(JSON.stringify(last.where)).not.toContain("isAnonymous");
   });
 
   it("an organisation-only plan's member reads its reviews, never from a shared cache", async () => {
