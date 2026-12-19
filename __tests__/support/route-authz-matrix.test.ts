@@ -1566,8 +1566,10 @@ const HANDLERS: HandlerCase[] = [
           complainant: { userId: "u-owner" },
           subject: "Called about a late refund",
           description: "The caller says the refund has not arrived.",
+          reason: "Complaint taken by phone",
           clientIntakeId: "matrix-complaint-1",
         }),
+        { params: Promise.resolve({}) },
       ),
     matrix: {
       ...AUTHED,
@@ -1583,6 +1585,7 @@ const HANDLERS: HandlerCase[] = [
     call: () =>
       complaints.POST(
         request("POST", "/api/support/complaints", { category: "GENERAL" }),
+        { params: Promise.resolve({}) },
       ),
     // Authorization runs before the body is read.
     matrix: { ...AUTHED, owner: 403, staff: 400, admin: 400 },

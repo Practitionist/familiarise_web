@@ -1,7 +1,10 @@
-import prisma from "@/lib/prisma";
-import { isUniqueViolation } from "@/lib/db/pg-errors";
+import prisma, { type Tx } from "@/lib/prisma";
 import { overRecipientCap } from "@/lib/email/recipient-cap";
-import type { StaffComplaint } from "@/schemas/staff-complaint";
+import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
+import {
+  staffComplaintRefusal,
+  type StaffComplaint,
+} from "@/schemas/staff-complaint";
 import { createGrievanceCaseTx } from "./create-ticket";
 import {
   INTAKE_RECEIPT_EMAIL_TYPE,
@@ -9,95 +12,164 @@ import {
   stageExternalIntakeReceiptTx,
 } from "./external-requester";
 
-export type RecordedComplaint = {
-  id: string;
-  referenceNumber: string;
-  replayed: boolean;
-};
+type External = { email: string; name: string; receipt: boolean };
+type Prepared = { ownerId: string; external?: External };
 
-/** The holder of the case: the complainant's account, or the public-intake account for a person without one. */
-async function complaintOwner(complaint: StaffComplaint) {
+/** What the precheck found for a body, read by the run of the same request. */
+const prepared = new WeakMap<object, Prepared>();
+
+/** The case title a complaint is filed under. */
+function complaintTitle(complaint: StaffComplaint): string {
+  return complaint.category === "GRIEVANCE"
+    ? `[Grievance] ${complaint.subject}`
+    : complaint.subject;
+}
+
+/** Whether the case an intake key already made records this same complaint, by this recorder. */
+async function sameComplaint(
+  caseId: string,
+  complaint: StaffComplaint,
+  recordedById: string,
+): Promise<boolean> {
+  const earlier = await prisma.supportCase.findUniqueOrThrow({
+    where: { id: caseId },
+    select: {
+      category: true,
+      title: true,
+      requesterUserId: true,
+      externalRequesterEmail: true,
+      externalRequesterName: true,
+      messages: {
+        where: { seq: 1 },
+        select: { body: true, metadata: true },
+      },
+    },
+  });
+  const first = earlier.messages[0];
+  const metadata = first?.metadata;
+  const recorded =
+    metadata && typeof metadata === "object" && !Array.isArray(metadata)
+      ? metadata
+      : {};
+  const complainant =
+    "userId" in complaint.complainant
+      ? earlier.requesterUserId === complaint.complainant.userId &&
+        earlier.externalRequesterEmail === null
+      : earlier.externalRequesterEmail === complaint.complainant.email &&
+        earlier.externalRequesterName === complaint.complainant.name;
+  return (
+    complainant &&
+    earlier.category === complaint.category &&
+    earlier.title === complaintTitle(complaint) &&
+    first?.body === complaint.description &&
+    recorded.channel === complaint.channel &&
+    recorded.recordedById === recordedById
+  );
+}
+
+/**
+ * Before any audit row: refuses what the door cannot record, answers a retry of
+ * an intake key with the case it made (no second row), refuses the key reused for
+ * another complaint, and checks a new outside complainant's receipt allowance.
+ */
+export async function prepareStaffComplaint(ctx: {
+  body: StaffComplaint;
+  actor: { userId: string };
+}): Promise<void> {
+  const { body: complaint } = ctx;
+  const refusal = staffComplaintRefusal(complaint);
+  if (refusal) throw new OpsRefusal("VALIDATION_FAILED", refusal, 400);
+  let ownerId: string;
   if ("userId" in complaint.complainant) {
     const user = await prisma.user.findUnique({
       where: { id: complaint.complainant.userId },
       select: { id: true },
     });
-    return user && { ownerId: user.id, external: undefined };
+    if (!user)
+      throw new OpsRefusal(
+        "NOT_FOUND",
+        "We couldn't find that account. Choose the complainant again.",
+        404,
+      );
+    ownerId = user.id;
+  } else {
+    ownerId = await resolvePublicIntakeUserId();
+  }
+  const earlier = await prisma.supportCase.findUnique({
+    where: {
+      submitterUserId_clientIntakeId: {
+        submitterUserId: ownerId,
+        clientIntakeId: complaint.clientIntakeId,
+      },
+    },
+    select: { id: true, referenceNumber: true },
+  });
+  if (earlier) {
+    if (!(await sameComplaint(earlier.id, complaint, ctx.actor.userId)))
+      throw new OpsRefusal(
+        "INTAKE_KEY_REUSED",
+        "This request key was already used for a different complaint. Reload the dialog and record it again.",
+        409,
+      );
+    // A retry of the same complaint: the case it made, and no second audit row.
+    throw new OpsRefusal(
+      "ALREADY_RECORDED",
+      `This complaint is already recorded as ${earlier.referenceNumber}.`,
+      200,
+      { id: earlier.id, referenceNumber: earlier.referenceNumber },
+    );
+  }
+  if ("userId" in complaint.complainant) {
+    prepared.set(complaint, { ownerId });
+    return;
   }
   const { email, name } = complaint.complainant;
   // The cap reads Redis, so it is checked before the transaction opens.
   const receipt = !(await overRecipientCap(email, INTAKE_RECEIPT_EMAIL_TYPE));
-  return {
-    ownerId: await resolvePublicIntakeUserId(),
-    external: { email, name, receipt },
-  };
+  prepared.set(complaint, { ownerId, external: { email, name, receipt } });
 }
 
 /**
- * A complaint staff took by phone or email, filed as the case the complainant
- * would have filed: same reference, receipt, clocks and scope. A retry with the
- * same intake key answers with the case it made.
+ * Files a complaint staff took by phone or email on `tx`, as the case the
+ * complainant would have filed: same reference, receipt, clocks and scope.
  */
-export async function recordStaffComplaint(
+export async function recordStaffComplaintTx(
+  tx: Tx,
   complaint: StaffComplaint,
-  staffUserId: string,
-): Promise<RecordedComplaint | null> {
-  const owner = await complaintOwner(complaint);
-  if (!owner) return null;
+  recordedById: string,
+): Promise<{ id: string; referenceNumber: string }> {
+  const owner = prepared.get(complaint);
+  if (!owner)
+    throw new Error("recordStaffComplaintTx ran without its precheck");
   const { external } = owner;
-  const recordedBy = {
-    userId: staffUserId,
-    clientIntakeId: complaint.clientIntakeId,
-  };
-  try {
-    return await prisma.$transaction(async (tx) => {
-      const supportCase = await createGrievanceCaseTx(tx, {
-        category: complaint.category,
-        ownerId: owner.ownerId,
-        title:
-          complaint.category === "GRIEVANCE"
-            ? `[Grievance] ${complaint.subject}`
-            : complaint.subject,
-        description: external
-          ? `Taken by ${complaint.channel.toLowerCase()} from ${external.name} <${external.email}>\n\n${complaint.description}`
-          : complaint.description,
-        message: {
-          authorUserId: null,
-          body: complaint.description,
-          metadata: {
-            origin: "staff-recorded",
-            channel: complaint.channel,
-            recordedById: staffUserId,
-            ...(external ? { email: external.email, name: external.name } : {}),
-          },
-        },
-        external,
-        recordedBy,
-      });
-      if (external?.receipt)
-        await stageExternalIntakeReceiptTx(tx, {
-          caseId: supportCase.id,
-          reference: supportCase.referenceNumber,
-          to: external.email,
-        });
-      return {
-        id: supportCase.id,
-        referenceNumber: supportCase.referenceNumber,
-        replayed: false,
-      };
-    });
-  } catch (error) {
-    if (!isUniqueViolation(error)) throw error;
-    const earlier = await prisma.supportCase.findUnique({
-      where: {
-        submitterUserId_clientIntakeId: {
-          submitterUserId: owner.ownerId,
-          clientIntakeId: complaint.clientIntakeId,
-        },
+  const supportCase = await createGrievanceCaseTx(tx, {
+    category: complaint.category,
+    ownerId: owner.ownerId,
+    title: complaintTitle(complaint),
+    description: external
+      ? `Taken by ${complaint.channel.toLowerCase()} from ${external.name} <${external.email}>\n\n${complaint.description}`
+      : complaint.description,
+    message: {
+      authorUserId: null,
+      body: complaint.description,
+      metadata: {
+        origin: "staff-recorded",
+        channel: complaint.channel,
+        recordedById,
+        ...(external ? { email: external.email, name: external.name } : {}),
       },
-      select: { id: true, referenceNumber: true },
+    },
+    external,
+    recordedBy: {
+      userId: recordedById,
+      clientIntakeId: complaint.clientIntakeId,
+    },
+  });
+  if (external?.receipt)
+    await stageExternalIntakeReceiptTx(tx, {
+      caseId: supportCase.id,
+      reference: supportCase.referenceNumber,
+      to: external.email,
     });
-    if (!earlier) throw error;
-    return { ...earlier, replayed: true };
-  }
+  return { id: supportCase.id, referenceNumber: supportCase.referenceNumber };
 }

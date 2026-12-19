@@ -57,6 +57,7 @@ export function RecordComplaintDialog({
   const [email, setEmail] = useState("");
   const [subject, setSubject] = useState("");
   const [description, setDescription] = useState("");
+  const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   // A retry reuses the intake key only while the complaint is unchanged.
   const edit =
@@ -75,6 +76,7 @@ export function RecordComplaintDialog({
     setEmail("");
     setSubject("");
     setDescription("");
+    setReason("");
     setError(null);
   };
 
@@ -94,6 +96,7 @@ export function RecordComplaintDialog({
             email,
             subject,
             description,
+            reason,
             clientIntakeId: intakeId.current,
           }),
         ),
@@ -121,6 +124,8 @@ export function RecordComplaintDialog({
   });
 
   const needsAccount = category === "PRIVACY_COMPLAINT";
+  // While a request is in flight nothing changes or closes: it may still commit under its key.
+  const locked = record.isPending;
   const submit = () => {
     setError(null);
     if (!account && (needsAccount || !name.trim() || !email.trim())) {
@@ -138,6 +143,7 @@ export function RecordComplaintDialog({
     <ResponsiveModal
       open={open}
       onOpenChange={(next) => {
+        if (locked) return;
         if (!next) reset();
         onOpenChange(next);
       }}
@@ -152,6 +158,7 @@ export function RecordComplaintDialog({
               <Label htmlFor="complaint-category">Complaint *</Label>
               <Select
                 value={category}
+                disabled={locked}
                 onValueChange={(v) => edit(setCategory)(CATEGORIES.parse(v))}
               >
                 <SelectTrigger id="complaint-category">
@@ -169,6 +176,7 @@ export function RecordComplaintDialog({
               <Label htmlFor="complaint-channel">Received by *</Label>
               <Select
                 value={channel}
+                disabled={locked}
                 onValueChange={(v) => edit(setChannel)(CHANNEL.parse(v))}
               >
                 <SelectTrigger id="complaint-channel">
@@ -188,7 +196,9 @@ export function RecordComplaintDialog({
             <UserSearchCombobox
               id="complaint-account"
               value={account}
-              onChange={edit(setAccount)}
+              onChange={(user) => {
+                if (!locked) edit(setAccount)(user);
+              }}
             />
           </div>
           {!account && !needsAccount && (
@@ -197,6 +207,7 @@ export function RecordComplaintDialog({
                 <Label htmlFor="complaint-name">Name, if no account</Label>
                 <Input
                   id="complaint-name"
+                  disabled={locked}
                   value={name}
                   onChange={(e) => edit(setName)(e.target.value)}
                 />
@@ -206,6 +217,7 @@ export function RecordComplaintDialog({
                 <Input
                   id="complaint-email"
                   type="email"
+                  disabled={locked}
                   value={email}
                   onChange={(e) => edit(setEmail)(e.target.value)}
                 />
@@ -216,6 +228,7 @@ export function RecordComplaintDialog({
             <Label htmlFor="complaint-subject">Subject *</Label>
             <Input
               id="complaint-subject"
+              disabled={locked}
               value={subject}
               onChange={(e) => edit(setSubject)(e.target.value)}
             />
@@ -227,6 +240,7 @@ export function RecordComplaintDialog({
             <Textarea
               id="complaint-description"
               rows={5}
+              disabled={locked}
               value={description}
               onChange={(e) => edit(setDescription)(e.target.value)}
               aria-describedby="complaint-description-hint"
@@ -239,13 +253,27 @@ export function RecordComplaintDialog({
               complaint they filed themselves.
             </p>
           </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="complaint-reason">Why you are recording it *</Label>
+            <Input
+              id="complaint-reason"
+              disabled={locked}
+              value={reason}
+              onChange={(e) => edit(setReason)(e.target.value)}
+              placeholder="For example: complaint phoned in to the grievance line"
+            />
+          </div>
           {error && <p className="text-sm text-red-600">{error}</p>}
         </div>
         <ResponsiveModalFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+          <Button
+            variant="outline"
+            disabled={locked}
+            onClick={() => onOpenChange(false)}
+          >
             Cancel
           </Button>
-          <Button onClick={submit} disabled={record.isPending}>
+          <Button onClick={submit} disabled={locked}>
             {record.isPending && (
               <Loader2 className="mr-1 h-4 w-4 animate-spin" aria-hidden />
             )}

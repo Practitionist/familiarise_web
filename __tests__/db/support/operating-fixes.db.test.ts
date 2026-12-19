@@ -538,6 +538,7 @@ describe("staff record a complaint on someone's behalf", () => {
         method: "POST",
         body: JSON.stringify(payload),
       }),
+      { params: Promise.resolve({}) },
     );
     return { status: res.status, body: await res.json() };
   };
