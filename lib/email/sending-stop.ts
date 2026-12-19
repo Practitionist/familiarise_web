@@ -494,20 +494,70 @@ export async function stopSending<Tx extends SendingStopTx>(
   return outcome;
 }
 
-/** System health's lines about sending: the stop, and the quota with the tiers it holds; null while neither applies. */
+const VIEW_SELECT = {
+  ...STATE_SELECT,
+  dailyReadLimit: true,
+  monthlyReadLimit: true,
+  dailyPlanLimit: true,
+  monthlyPlanLimit: true,
+  limitsFromRead: true,
+  usageReadAt: true,
+  planLimitSetAt: true,
+  planLimitOpsActionId: true,
+} as const;
+
+type ViewState = SendingState & {
+  dailyReadLimit: number | null;
+  monthlyReadLimit: number | null;
+  dailyPlanLimit: number | null;
+  monthlyPlanLimit: number | null;
+  limitsFromRead: boolean;
+  usageReadAt: Date | null;
+  planLimitSetAt: Date | null;
+  planLimitOpsActionId: string | null;
+};
+
+/** The reads System health makes for sending; the Prisma client satisfies it. */
+export interface SendingStopViewReader {
+  emailSendingStop: {
+    findUnique(args: {
+      where: { provider: string };
+      select: typeof VIEW_SELECT;
+    }): Promise<ViewState | null>;
+  };
+  emailOutbox: { count(args: Prisma.EmailOutboxCountArgs): Promise<number> };
+  opsActionLog: {
+    findUnique(args: {
+      where: { id: string };
+      select: { actor: { select: { name: true } } };
+    }): Promise<{ actor: { name: string | null } | null } | null>;
+  };
+}
+
+/**
+ * System health's view of sending: the stop, the quota with the tiers it
+ * holds, both limit sources with the one in force, and whether the reserve is
+ * off because no monthly limit is known while a real sender is configured.
+ */
 export async function readSendingStopView(
-  db: SendingStopReader & {
-    emailOutbox: { count(args: Prisma.EmailOutboxCountArgs): Promise<number> };
-  },
+  db: SendingStopViewReader,
   now: Date,
-): Promise<SendingStopView | null> {
-  const state = await readSendingState(db);
+  senderConfigured = Boolean(process.env.RESEND_API_KEY),
+): Promise<SendingStopView> {
+  const state = await db.emailSendingStop.findUnique({
+    where,
+    select: VIEW_SELECT,
+  });
   const stop = stopOf(state);
   const active = stop && stopActive(stop, now) ? stop : null;
   const usage = usageOf(state);
-  const held = heldTiers(usage, now);
-  if (!active && held.length === 0) return null;
   const waiting = await db.emailOutbox.count({ where: { status: UNSETTLED } });
+  const setBy = state?.planLimitOpsActionId
+    ? await db.opsActionLog.findUnique({
+        where: { id: state.planLimitOpsActionId },
+        select: { actor: { select: { name: true } } },
+      })
+    : null;
   return {
     stop: active
       ? { reason: active.reason, until: active.until.toISOString() }
@@ -516,7 +566,28 @@ export async function readSendingStopView(
       const { used, limit } = usage[window];
       return used !== null && limit !== null ? [{ window, used, limit }] : [];
     }),
-    heldTiers: held,
+    heldTiers: heldTiers(usage, now),
     waiting,
+    limits: (["daily", "monthly"] as const).map((window) => ({
+      window,
+      inForce: usage[window].limit,
+      read:
+        (window === "daily"
+          ? state?.dailyReadLimit
+          : state?.monthlyReadLimit) ?? null,
+      plan:
+        (window === "daily"
+          ? state?.dailyPlanLimit
+          : state?.monthlyPlanLimit) ?? null,
+    })),
+    limitsFrom: state?.limitsFromRead ? "resend" : "admin",
+    usageReadAt: state?.usageReadAt?.toISOString() ?? null,
+    planSetBy: state?.planLimitSetAt
+      ? {
+          name: setBy?.actor?.name ?? null,
+          at: state.planLimitSetAt.toISOString(),
+        }
+      : null,
+    reserveOff: senderConfigured && usage.monthly.limit === null,
   };
 }

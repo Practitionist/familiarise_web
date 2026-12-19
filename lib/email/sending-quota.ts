@@ -64,9 +64,14 @@ export interface WindowReading {
 export interface QuotaReading {
   daily?: WindowReading;
   monthly?: WindowReading;
-  /** The usage endpoint's answer: it replaces the limits and is the only source of them. */
+  /** The usage endpoint's answer: the only source of the read limits. */
   read: boolean;
+  /** The plan limits an admin set on System health, with the audit row that names who; null clears a window's. */
+  plan?: { daily: number | null; monthly: number | null; opsActionId: string };
 }
+
+/** A usage read's limits are in force this long after it; then the limits an admin set are. */
+export const READ_LIMIT_CURRENT_MS = 24 * 60 * 60_000;
 
 /** The next 00:00 UTC, when Resend resets the daily quota. */
 function nextUtcMidnight(now: Date): Date {
@@ -151,16 +156,45 @@ export interface QuotaRecord {
   stopAlert: boolean;
 }
 
-/** One window's columns as this reading leaves them; `d` or `m` names the window in the statement. */
+/**
+ * One window's columns as this reading leaves them. The limit in force is the
+ * read limit while a usage read is under READ_LIMIT_CURRENT_MS old, else the
+ * plan limit an admin set; the gate, the 100% stop and System health all read it.
+ */
 function windowSql(
   prefix: "daily" | "monthly",
-  reading: WindowReading | undefined,
-  read: boolean,
+  reading: QuotaReading,
   now: Date,
 ) {
+  const read = reading.read;
+  const win = reading[prefix];
   const used = Prisma.raw(`cur."${prefix}Used"`);
-  const limit = Prisma.raw(`cur."${prefix}Limit"`);
   const resets = Prisma.raw(`cur."${prefix}ResetsAt"`);
+  const readLimit =
+    read && win && win.limit !== undefined
+      ? Prisma.sql`${win.limit}::int`
+      : Prisma.raw(`cur."${prefix}ReadLimit"`);
+  const planLimit = reading.plan
+    ? Prisma.sql`${reading.plan[prefix]}::int`
+    : Prisma.raw(`cur."${prefix}PlanLimit"`);
+  return { ...usedSql(used, resets, win, now), readLimit, planLimit };
+}
+
+/** Whether the read limits are in force after this reading. */
+function readCurrentSql(reading: QuotaReading, now: Date) {
+  const readAt = reading.read
+    ? Prisma.sql`${now}::timestamptz`
+    : Prisma.sql`cur."usageReadAt"`;
+  const since = new Date(now.getTime() - READ_LIMIT_CURRENT_MS);
+  return Prisma.sql`COALESCE(${readAt} > ${since}::timestamptz, false)`;
+}
+
+function usedSql(
+  used: Prisma.Sql,
+  resets: Prisma.Sql,
+  reading: WindowReading | undefined,
+  now: Date,
+) {
   const newUsed = reading ? reading.used : null;
   // The reading's window: its own reset instant, else the stored one while it is still current.
   const window = Prisma.sql`COALESCE(${reading?.resetsAt ?? null}::timestamptz,
@@ -171,16 +205,13 @@ function windowSql(
       WHEN ${sameWindow} THEN GREATEST(${used}, ${newUsed}::int)
       ELSE ${newUsed}::int END`,
     resetsAt: Prisma.sql`CASE WHEN ${newUsed}::int IS NULL THEN ${resets} ELSE ${window} END`,
-    limit:
-      read && reading && reading.limit !== undefined
-        ? Prisma.sql`${reading.limit}::int`
-        : limit,
   };
 }
 
 /**
  * Records a reading in one statement on the locked row: "used" never falls
- * within a window, a limit changes only on a usage read, a window's first line
+ * within a window, a read limit changes only on a usage read and a plan limit
+ * only when an admin sets it, the limit in force follows, a window's first line
  * is announced by the one write that first sees it crossed, and a window used
  * up writes the stop until its reset (keeping a later deadline already set).
  */
@@ -189,17 +220,25 @@ export async function recordQuotaUsage(
   reading: QuotaReading,
   now: Date,
 ): Promise<QuotaRecord> {
-  const d = windowSql("daily", reading.daily, reading.read, now);
-  const m = windowSql("monthly", reading.monthly, reading.read, now);
+  const d = windowSql("daily", reading, now);
+  const m = windowSql("monthly", reading, now);
+  const readCurrent = readCurrentSql(reading, now);
   const fallback = new Date(now.getTime() + MONTHLY_TRIAL_INTERVAL_MS);
   const record = () => db.$queryRaw`
     WITH cur AS (
       SELECT * FROM "EmailSendingStop" WHERE "provider" = ${RESEND_ACCOUNT} FOR UPDATE
-    ), nums AS (
-      SELECT cur."provider",
-        ${d.used} AS d_used, ${d.limit} AS d_limit, ${d.resetsAt} AS d_reset,
-        ${m.used} AS m_used, ${m.limit} AS m_limit, ${m.resetsAt} AS m_reset
+    ), lims AS (
+      SELECT cur."provider", ${readCurrent} AS from_read,
+        ${d.used} AS d_used, ${d.resetsAt} AS d_reset,
+        ${d.readLimit} AS d_read_limit, ${d.planLimit} AS d_plan_limit,
+        ${m.used} AS m_used, ${m.resetsAt} AS m_reset,
+        ${m.readLimit} AS m_read_limit, ${m.planLimit} AS m_plan_limit
       FROM cur
+    ), nums AS (
+      SELECT lims.*,
+        CASE WHEN from_read THEN d_read_limit ELSE d_plan_limit END AS d_limit,
+        CASE WHEN from_read THEN m_read_limit ELSE m_plan_limit END AS m_limit
+      FROM lims
     ), flags AS (
       SELECT nums.*,
         COALESCE(d_used::bigint * 100 >= ${FIRST_LINE_PERCENT}::int * d_limit::bigint
@@ -230,6 +269,11 @@ export async function recordQuotaUsage(
     UPDATE "EmailSendingStop" AS s SET
       "dailyUsed" = nxt.d_used, "dailyLimit" = nxt.d_limit, "dailyResetsAt" = nxt.d_reset,
       "monthlyUsed" = nxt.m_used, "monthlyLimit" = nxt.m_limit, "monthlyResetsAt" = nxt.m_reset,
+      "dailyReadLimit" = nxt.d_read_limit, "monthlyReadLimit" = nxt.m_read_limit,
+      "dailyPlanLimit" = nxt.d_plan_limit, "monthlyPlanLimit" = nxt.m_plan_limit,
+      "limitsFromRead" = nxt.from_read,
+      "planLimitSetAt" = CASE WHEN ${reading.plan !== undefined}::boolean THEN ${now}::timestamptz ELSE s."planLimitSetAt" END,
+      "planLimitOpsActionId" = CASE WHEN ${reading.plan !== undefined}::boolean THEN ${reading.plan?.opsActionId ?? null}::uuid ELSE s."planLimitOpsActionId" END,
       "usageReadAt" = CASE WHEN ${reading.read}::boolean THEN ${now}::timestamptz ELSE s."usageReadAt" END,
       "dailyLineAlertedFor" = CASE WHEN nxt.d_cross THEN COALESCE(nxt.d_reset, 'infinity'::timestamptz) ELSE s."dailyLineAlertedFor" END,
       "monthlyLineAlertedFor" = CASE WHEN nxt.m_cross THEN COALESCE(nxt.m_reset, 'infinity'::timestamptz) ELSE s."monthlyLineAlertedFor" END,

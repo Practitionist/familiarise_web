@@ -1,5 +1,6 @@
 -- One row per provider account holds the refusal that stops every send until its deadline,
 -- and the account's quota used and limit per window, from which lower mail tiers are held early.
+-- The limit in force is Resend's usage read while it is current, else the one an admin set.
 -- A campaign recipient whose send may have been accepted too long ago to resend is UNCONFIRMED. Additive.
 
 BEGIN;
@@ -23,6 +24,13 @@ CREATE TABLE "EmailSendingStop" (
     "monthlyUsed" INTEGER,
     "monthlyLimit" INTEGER,
     "monthlyResetsAt" TIMESTAMPTZ(3),
+    "dailyReadLimit" INTEGER,
+    "monthlyReadLimit" INTEGER,
+    "dailyPlanLimit" INTEGER,
+    "monthlyPlanLimit" INTEGER,
+    "limitsFromRead" BOOLEAN NOT NULL DEFAULT false,
+    "planLimitSetAt" TIMESTAMPTZ(3),
+    "planLimitOpsActionId" UUID,
     "usageReadAt" TIMESTAMPTZ(3),
     "dailyLineAlertedFor" TIMESTAMPTZ(3),
     "monthlyLineAlertedFor" TIMESTAMPTZ(3),

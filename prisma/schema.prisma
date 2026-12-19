@@ -8558,13 +8558,24 @@ model EmailSendingStop {
   trialUntil            DateTime?               @db.Timestamptz(3)
   /// Set by the write that first made this stop actionable (a quota, or more than 15 minutes left); staff hear of it once.
   alertedAt             DateTime?               @db.Timestamptz(3)
-  /// The Resend quota per window: used never decreases within a window; a null limit holds nothing.
+  /// The Resend quota per window: used never decreases within a window; the limit is the one in force, and a null limit holds nothing.
   dailyUsed             Int?
   dailyLimit            Int?
   dailyResetsAt         DateTime?               @db.Timestamptz(3)
   monthlyUsed           Int?
   monthlyLimit          Int?
   monthlyResetsAt       DateTime?               @db.Timestamptz(3)
+  /// The limits Resend's usage read gave; in force while that read is under 24 hours old.
+  dailyReadLimit        Int?
+  monthlyReadLimit      Int?
+  /// The limits an admin set on System health; in force when no current read gives them.
+  dailyPlanLimit        Int?
+  monthlyPlanLimit      Int?
+  /// Whether the limits in force are the read's (else the admin's).
+  limitsFromRead        Boolean                 @default(false)
+  /// When an admin last set the plan limits, and the audit row that names who.
+  planLimitSetAt        DateTime?               @db.Timestamptz(3)
+  planLimitOpsActionId  String?                 @db.Uuid
   /// The last successful usage read.
   usageReadAt           DateTime?               @db.Timestamptz(3)
   /// The window (its reset instant) whose first reserve line was already announced.

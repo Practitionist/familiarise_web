@@ -8,6 +8,7 @@ import { ledgerCheck } from "@/lib/backoffice/ledger-check";
 import type { FleetSwitchView } from "@/lib/cron/fleet-switch-read";
 import {
   quotaReserveSentence,
+  RESERVE_OFF_WARNING,
   stopReasonWords,
   waitingEmails,
   type SendingStopView,
@@ -45,8 +46,11 @@ export function SystemHealthBanners({
   const ledgerNotClean = report !== null && ledger?.notClean === true;
   const stop = emailStop?.stop ?? null;
   const reserve = emailStop ? quotaReserveSentence(emailStop) : null;
+  const reserveOff = emailStop?.reserveOff === true;
 
-  if (!paused && !stop && !reserve && !ledgerNotClean) return null;
+  if (!paused && !stop && !reserve && !reserveOff && !ledgerNotClean) {
+    return null;
+  }
   return (
     <div className="space-y-2">
       {paused && (
@@ -66,6 +70,13 @@ export function SystemHealthBanners({
         <Alert>
           <AlertDescription>
             {reserve}, {waitingEmails(emailStop.waiting)}.
+          </AlertDescription>
+        </Alert>
+      )}
+      {reserveOff && (
+        <Alert>
+          <AlertDescription>
+            {RESERVE_OFF_WARNING}. Set the plan&apos;s monthly limit below.
           </AlertDescription>
         </Alert>
       )}

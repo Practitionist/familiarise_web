@@ -40,13 +40,43 @@ export function waitingEmails(count: number): string {
   return count === 1 ? "1 email waiting" : `${count} emails waiting`;
 }
 
-/** System health's view of sending: the stop, the quota per window, and the tiers held. */
+/** One window's limit from each source, and the one in force. */
+export interface QuotaLimitView {
+  window: "daily" | "monthly";
+  inForce: number | null;
+  read: number | null;
+  plan: number | null;
+}
+
+/** System health's view of sending: the stop, the quota per window, the tiers held, and the limits. */
 export interface SendingStopView {
   stop: SendingStopNotice | null;
   usage: { window: "daily" | "monthly"; used: number; limit: number }[];
   /** Held tiers, most important first, by their names in `lib/email/mail-tier.ts`. */
   heldTiers: string[];
   waiting: number;
+  limits: QuotaLimitView[];
+  /** Where the limits in force come from: Resend's current usage read, or else the admin's. */
+  limitsFrom: "resend" | "admin";
+  usageReadAt: string | null;
+  planSetBy: { name: string | null; at: string } | null;
+  /** No monthly limit is known from either source while a real sender is configured. */
+  reserveOff: boolean;
+}
+
+export const RESERVE_OFF_WARNING =
+  "Email reserve is off: no plan limit is known for the month";
+
+/** Which source the limits in force come from, in words; null when neither gives one. */
+export function limitSourceWords(
+  view: Pick<SendingStopView, "limits" | "limitsFrom" | "planSetBy">,
+  formatTime: (iso: string) => string,
+): string | null {
+  if (view.limits.every((l) => l.inForce === null)) return null;
+  if (view.limitsFrom === "resend") return "Resend";
+  const by = view.planSetBy;
+  if (!by) return "set by an admin";
+  return `set by ${by.name ?? "an admin"} on ${formatTime(by.at)}`;
 }
 
 const TIER_WORDS: Record<string, string> = {

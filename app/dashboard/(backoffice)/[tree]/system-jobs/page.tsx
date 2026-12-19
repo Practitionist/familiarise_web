@@ -35,6 +35,7 @@ import {
 } from "@/lib/cron/fleet-switch-read";
 import type { SystemJobRow } from "@/lib/cron/job-categories";
 import { systemJobRows } from "@/lib/cron/job-catalog";
+import { EmailPlanLimitForm } from "@/components/dashboard/backoffice/system-health/EmailPlanLimitForm";
 import { readSendingStopView } from "@/lib/email/sending-stop";
 import type { SendingStopView } from "@/lib/email/sending-stop-copy";
 import prisma from "@/lib/prisma";
@@ -81,7 +82,7 @@ async function fleetSwitchOrNull(): Promise<FleetSwitchView | null> {
   }
 }
 
-/** The email sending stop, or null when sending runs or the read failed: the page then claims nothing. */
+/** Sending as System health shows it, or null when the read failed: the page then claims nothing. */
 async function emailStopOrNull(): Promise<SendingStopView | null> {
   try {
     return await readSendingStopView(prisma, new Date());
@@ -205,6 +206,7 @@ export default async function BackofficeSystemHealthPage({
             emailStop={health.emailStop}
           />
         )}
+        {health?.emailStop && <EmailPlanLimitForm view={health.emailStop} />}
         <UrlTabs
           tabs={tabs.map((tab) => ({
             value: tab,
