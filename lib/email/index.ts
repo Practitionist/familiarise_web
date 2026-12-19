@@ -28,6 +28,7 @@ import {
 } from "./deliver";
 import { renderEmail } from "./render";
 import { attemptEach } from "./send-to-recipients";
+import { listUnsubscribeHeaders } from "./unsubscribe";
 import { absolute } from "./senders/shared";
 
 export { DEFAULT_FROM_ADDRESS, EMAIL_BUDGET_MS, SENDERS } from "./config";
@@ -510,6 +511,7 @@ export async function sendNewsletterWelcomeEmail(
       from: SENDERS.newsletter,
       to: email,
       subject: "Welcome to the Familiarise newsletter",
+      headers: listUnsubscribeHeaders(unsubscribeLink),
     },
     {
       entityRef: `newsletter:${email}`,

@@ -257,6 +257,7 @@ describe("email relay settles", () => {
     const { id } = await prisma.emailOutbox.create({
       data: {
         recipient: `${randomUUID()}@example.test`,
+        fromAddress: "Familiarise <notifications@mail.familiarise.test>",
         subject: "Race",
         htmlBody: "<p>hi</p>",
         emailType: "DB_TIER_TEST",

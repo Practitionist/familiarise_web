@@ -8,6 +8,12 @@ import { pruneMessagingRetentionTables } from "../../scripts/cleanup/prune-syste
 const NOW = new Date("2026-10-23T03:26:00.000Z");
 const DAY = 86_400_000;
 const rows: string[] = [];
+// A stored header can hold the address, so it goes with the bodies; a tag holds none.
+const LIST_UNSUBSCRIBE = {
+  "List-Unsubscribe":
+    "<https://familiarise.test/api/newsletter/unsubscribe?email=retention%40example.invalid&token=t>",
+};
+const ENV_TAG = [{ name: "env", value: "production" }];
 
 beforeAll(() => assertDisposableDatabase());
 afterEach(async () => {
@@ -27,6 +33,8 @@ async function email(days: number, status: "SENT" | "DEAD_LETTER" = "SENT") {
       subject: "Disposable database fixture",
       htmlBody: "<p>Fixture</p>",
       textBody: "Fixture",
+      headers: LIST_UNSUBSCRIBE,
+      tags: ENV_TAG,
       emailType: "TEST",
       status,
       createdAt: age,
@@ -104,6 +112,8 @@ it("scrubs legacy payloads without changing the timestamp used by 30-day retenti
   ).toMatchObject({
     htmlBody: "",
     textBody: null,
+    headers: null,
+    tags: ENV_TAG,
     sentAt: null,
     updatedAt: mail.updatedAt,
   });

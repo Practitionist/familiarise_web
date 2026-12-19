@@ -662,6 +662,7 @@ describe("the sending quota", () => {
       data: {
         id: staged.id,
         recipient: member.email,
+        fromAddress: "Familiarise <newsletter@news.familiarise.test>",
         subject: "News",
         htmlBody: "<p>News</p>",
         emailType: "NEWSLETTER_BROADCAST",
