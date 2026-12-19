@@ -469,6 +469,16 @@ it.each<[string, { room: boolean }, DoorRun]>([
 /** A plan whose first session the sweep held, a learner's cancel that owes no refund, and an incident over that session. */
 async function heldPlanUnderIncident() {
   const plan = await seedClosingPlan();
+  // Booked with the plan, before the session started, so the seat held it.
+  const bookedAt = new Date(Date.now() - 10 * DAY_MS);
+  await prisma.appointmentParticipant.updateMany({
+    where: { appointmentId: plan.appointmentId },
+    data: { createdAt: bookedAt },
+  });
+  await prisma.payment.updateMany({
+    where: { appointmentId: plan.appointmentId },
+    data: { createdAt: bookedAt },
+  });
   await sweep(plan.occurrenceId)();
   await noRefundPolicy(plan.appointmentId);
   const operator = await seedConsultee();
