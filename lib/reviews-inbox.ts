@@ -72,14 +72,14 @@ export interface OwnReviewsPage {
 const PLAN_SCORE_ARGS = {
   // An archived plan's page is gone, so its line would link nowhere.
   where: { archivedAt: null },
-  orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+  orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }],
   select: {
     id: true,
     title: true,
     publishedRating: true,
     ratedReviewerCount: true,
-  },
-} as const;
+  } as const,
+};
 
 /** The plans this expert hosts, not the ones they co-present, in one joined read with their own score. */
 export async function readOwnScores(
