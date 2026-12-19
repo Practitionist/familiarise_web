@@ -42,6 +42,14 @@ async function world(tx: Tx) {
     });
 }
 
+async function bellRecipients(tx: Tx, ids: string[]) {
+  const rows = await tx.notificationOutbox.findMany({
+    where: { workflowId: "org-invite-sent", recipients: { hasSome: ids } },
+    select: { recipients: true },
+  });
+  return rows.map((r) => r.recipients);
+}
+
 describe("an organisation invitation's bell", () => {
   it("rings the invitee's account when one exists", async () => {
     await inRolledBackTransaction(async (tx) => {
@@ -53,9 +61,8 @@ describe("an organisation invitation's bell", () => {
 
       const result = await issue(invitee.email);
 
-      expect(result.stagedBells.map((b) => b.recipients)).toEqual([
-        [invitee.id],
-      ]);
+      // The row is the bell; without a Novu key here the inline result is not returned as staged.
+      expect(await bellRecipients(tx, [invitee.id])).toEqual([[invitee.id]]);
       expect(result.stagedEmail?.staged).toBeTruthy();
     });
   });
@@ -65,9 +72,16 @@ describe("an organisation invitation's bell", () => {
       const issue = await world(tx);
       const email = address();
 
+      const before = await tx.notificationOutbox.count({
+        where: { workflowId: "org-invite-sent" },
+      });
       const result = await issue(email);
 
-      expect(result.stagedBells).toEqual([]);
+      expect(
+        await tx.notificationOutbox.count({
+          where: { workflowId: "org-invite-sent" },
+        }),
+      ).toBe(before);
       expect(result.invitation.status).toBe("PENDING");
       expect(
         await tx.emailOutbox.count({
