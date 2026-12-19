@@ -78,6 +78,8 @@ export interface ChatReconcileResult {
   channelsFrozen: number;
   channelsUnfrozen: number;
   channelsPurged: number;
+  /** Direct chats with an erased side that the ledger does not yet hold read-only, after the run. */
+  erasedAwaitingFreeze: number;
   /** Why the run stopped before its limit, when it did. */
   stopped?: "rate_limited" | "stream_unavailable" | "stream_unconfigured";
   errors: string[];
@@ -97,6 +99,7 @@ function emptyResult(): ChatReconcileResult {
     channelsFrozen: 0,
     channelsUnfrozen: 0,
     channelsPurged: 0,
+    erasedAwaitingFreeze: 0,
     errors: [],
   };
 }
@@ -792,6 +795,30 @@ async function runReconcile(
   }
 }
 
+/**
+ * Direct chats with an erased side whose row is not yet settled `MEMBER_ERASED`:
+ * the erasure's own freeze may have landed, but no reconcile has confirmed it.
+ */
+export function erasedChatsAwaitingFreeze(): Promise<number> {
+  const erased = { erasedAt: { not: null } };
+  return prisma.chatChannel.count({
+    where: {
+      kind: "DIRECT",
+      purgedAt: null,
+      streamCreatedAt: { not: null },
+      AND: [
+        { OR: [{ userLow: erased }, { userHigh: erased }] },
+        {
+          OR: [
+            { frozenReason: null },
+            { frozenReason: { not: "MEMBER_ERASED" } },
+          ],
+        },
+      ],
+    },
+  });
+}
+
 async function reportRun(ctx: RunContext): Promise<void> {
   ctx.failures.flush();
   if (ctx.braked.length > 0) {
@@ -799,6 +826,14 @@ async function reportRun(ctx: RunContext): Promise<void> {
       key: "chat-channel-braked",
       ids: ctx.braked,
       message: `Chat reconcile left ${ctx.braked.length} channel(s) alone: the audit would have removed more than half their people`,
+    });
+  }
+  ctx.result.erasedAwaitingFreeze = await erasedChatsAwaitingFreeze();
+  if (ctx.result.erasedAwaitingFreeze > 0) {
+    await reportStandingFinding({
+      key: "chat-channel-erased-unfrozen",
+      ids: [RECONCILE_CHAT_CHANNELS_JOB],
+      message: `${ctx.result.erasedAwaitingFreeze} direct chat(s) with an erased side are not yet confirmed read-only after this run`,
     });
   }
 }

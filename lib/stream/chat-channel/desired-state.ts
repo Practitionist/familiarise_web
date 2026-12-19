@@ -2,6 +2,7 @@ import type {
   ChatChannelKind,
   ChatFrozenReason,
   CollaboratorRole,
+  MemberStatus,
   Prisma,
 } from "@prisma/client";
 import prisma from "@/lib/prisma";
@@ -189,13 +190,17 @@ function loadDirectBookings(experts: string[], learners: string[]) {
   ]);
 }
 
-/** A presenter's place: accepted, or ended by that presenter's own erasure, so the pair's DM stays and reads erased. */
+/**
+ * A presenter's place: accepted, or an accepted place the platform removed (no
+ * actor, as only the erasure does) from a now-erased presenter, so the pair's DM stays and reads erased.
+ */
 const PRESENTER_PLACE = {
   tier: "PRESENTER",
   OR: [
     { status: "ACCEPTED", expertProfile: { deletedAt: null } },
     {
       status: "REMOVED",
+      acceptedAt: { not: null },
       endedByUserId: null,
       expertProfile: { user: { erasedAt: { not: null } } },
     },
@@ -362,40 +367,43 @@ function pairLinks(
   );
 }
 
-/** Who has left which organisation, among these people and organisations. */
+/** Who has left which organisation, and how, among these people and organisations. */
 async function departures(
   orgIds: string[],
   userIds: string[],
-): Promise<Set<string>> {
-  if (orgIds.length === 0 || userIds.length === 0) return new Set();
+): Promise<Map<string, MemberStatus>> {
+  if (orgIds.length === 0 || userIds.length === 0) return new Map();
   const left = await prisma.orgMembership.findMany({
     where: {
       organizationId: { in: orgIds },
       userId: { in: userIds },
       status: { in: [...LEFT_ORG_STATUSES] },
     },
-    select: { organizationId: true, userId: true },
+    select: { organizationId: true, userId: true, status: true },
   });
-  return new Set(left.map((m) => `${m.organizationId}:${m.userId}`));
+  return new Map(
+    left.map((m) => [`${m.organizationId}:${m.userId}`, m.status]),
+  );
 }
 
-/** Drops the links whose seat an organisation paid for once the learner has left it; an erased learner's pair is read-only instead. */
+/**
+ * Drops the links whose seat an organisation paid for once the learner has left it. The
+ * erasure's own `ERASED` keeps an erased learner's seat, so their pair reads erased; a departure before it does not.
+ */
 async function withoutDepartedSponsors(
   links: PairLink[],
   erased: Set<string>,
 ): Promise<PairLink[]> {
-  const sponsored = links.filter(
-    (l) => l.sponsorOrganizationId && !erased.has(l.learnerUserId ?? ""),
-  );
+  const sponsored = links.filter((l) => l.sponsorOrganizationId);
   const left = await departures(
     [...new Set(sponsored.flatMap((l) => l.sponsorOrganizationId ?? []))],
     [...new Set(sponsored.flatMap((l) => l.learnerUserId ?? []))],
   );
-  return links.filter(
-    (l) =>
-      !l.sponsorOrganizationId ||
-      !left.has(`${l.sponsorOrganizationId}:${l.learnerUserId}`),
-  );
+  return links.filter((l) => {
+    const key = `${l.sponsorOrganizationId}:${l.learnerUserId}`;
+    if (!left.has(key)) return true;
+    return left.get(key) === "ERASED" && erased.has(l.learnerUserId ?? "");
+  });
 }
 
 async function draftDirect(

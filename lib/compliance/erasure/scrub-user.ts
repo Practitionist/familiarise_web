@@ -1671,6 +1671,12 @@ export async function scrubUser(
     }
   }, SCRUB_TRANSACTION);
 
+  // First after the commit, since the other person can write to a one-to-one chat until it is frozen;
+  // the STREAM step below repeats this, and owns its retry and its failure report.
+  if (erasureRequestId) {
+    await prepareStreamPrincipalDeletion(userId).catch(() => undefined);
+  }
+
   // After commit, so a failed access-log write never fails the erasure.
   await stampSessionEnds(endedSessions, { forgetUser: true });
 
