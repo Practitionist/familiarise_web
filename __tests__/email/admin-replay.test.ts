@@ -111,10 +111,13 @@ it("rechecks the recipient in the transaction, requeues by CAS and audits once w
   });
 });
 
-it("replays a never-attempted dead letter regardless of age", async () => {
+it.each(["PAYMENT_SUCCESS", "collaborator_invited"])(
+  "replays a never-attempted %s dead letter regardless of age",
+  async (emailType) => {
   mockFind.mockResolvedValue([
     {
       ...row,
+      emailType,
       firstAttemptAt: null,
       updatedAt: new Date(Date.now() - 72 * HOUR),
     },
@@ -123,10 +126,13 @@ it("replays a never-attempted dead letter regardless of age", async () => {
     200,
   );
   expect(mockMove).toHaveBeenCalledTimes(1);
-});
+  },
+);
 
 it.each([
   { emailType: "PASSWORD_RESET" },
+  { emailType: "ORG_INVITATION" },
+  { lastError: "capped:org_daily_invitations" },
   { lastError: "held:pre-launch" },
   { lastError: "policy:recipient_erased" },
   { lastError: "suppressed:COMPLAINT" },

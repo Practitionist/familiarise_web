@@ -151,6 +151,13 @@ const CASES: Array<
       ).DELETE,
   ],
   [
+    "invitations/[invitationId]/resend POST",
+    async () =>
+      (
+        await import("@/app/api/organizations/[orgId]/invitations/[invitationId]/resend/route")
+      ).POST,
+  ],
+  [
     "billing-account/invoices/[invoiceId] PATCH",
     async () =>
       (

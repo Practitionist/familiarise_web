@@ -458,8 +458,10 @@ describe("runEmailRetryTick — terminal and expired rows (#1298)", () => {
     );
   });
 
-  it("dead-letters a credential row without sending: its body is redacted", async () => {
-    const stub = makePrismaStub(makeRow({ emailType: "PASSWORD_RESET" }));
+  it.each(["PASSWORD_RESET", "ORG_INVITATION"])(
+    "dead-letters a %s row without sending: its body is redacted",
+    async (emailType) => {
+    const stub = makePrismaStub(makeRow({ emailType }));
     const resend = mockResend(async () => ({
       data: { id: "re-never" },
       error: null,
@@ -478,6 +480,25 @@ describe("runEmailRetryTick — terminal and expired rows (#1298)", () => {
     expect((stub.updates[0].data as { lastError: string }).lastError).toContain(
       "single-use credential",
     );
+    },
+  );
+
+  it("still relays a collaborator invitation, which links only to the dashboard", async () => {
+    const stub = makePrismaStub(makeRow({ emailType: "collaborator_invited" }));
+    const resend = mockResend(async () => ({
+      data: { id: "re-collab" },
+      error: null,
+      headers: null,
+    }));
+
+    await runEmailRetryTick({
+      prisma: stub.prisma,
+      resend,
+      now: () => FROZEN_NOW_MS,
+    });
+
+    expect(resend.send).toHaveBeenCalledTimes(1);
+    expect(stub.updates[0].data).toMatchObject({ status: "SENT" });
   });
 });
 
@@ -1260,7 +1281,12 @@ describe("runEmailRetryTick — the account-wide sending stop", () => {
         where: {
           status: unsettled,
           emailType: {
-            notIn: ["EMAIL_VERIFICATION", "PASSWORD_RESET", "STAFF_INVITE"],
+            notIn: [
+              "EMAIL_VERIFICATION",
+              "PASSWORD_RESET",
+              "STAFF_INVITE",
+              "ORG_INVITATION",
+            ],
           },
           OR: [{ nextRetryAt: null }, { nextRetryAt: { lt: new Date(until) } }],
         },

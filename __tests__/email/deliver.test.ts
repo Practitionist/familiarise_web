@@ -433,7 +433,9 @@ describe("idempotencyKeyFor", () => {
 });
 
 describe("credential emails", () => {
-  it("stage a redacted body so the outbox never holds a live code or link", async () => {
+  it.each(["EMAIL_VERIFICATION", "ORG_INVITATION"])(
+    "%s stages a redacted body so the outbox never holds a live code or link",
+    async (emailType) => {
     process.env.RESEND_API_KEY = "re_test";
     mockCreate.mockResolvedValue({ id: "fe-cred" });
     mockSend.mockResolvedValue({ data: { id: "re-cred" }, error: null });
@@ -441,7 +443,7 @@ describe("credential emails", () => {
 
     await deliver(
       { ...message, html: "<p>123456</p>", text: "123456" },
-      "EMAIL_VERIFICATION",
+      emailType,
     );
 
     const data = mockCreate.mock.calls[0][0].data;
@@ -449,7 +451,8 @@ describe("credential emails", () => {
     expect(data.textBody).toBeNull();
     // The inline send still carries the real message.
     expect(mockSend.mock.calls[0][0].html).toContain("123456");
-  });
+    },
+  );
 });
 
 describe("per-recipient daily cap", () => {
@@ -896,6 +899,34 @@ describe("credential send retry", () => {
     expect(mockSend.mock.calls[1][0].subject).toBe(
       "Set your Familiarise staff password",
     );
+  });
+
+  it("retries an organisation invitation once after a 503 under its row key, and not after a quota refusal", async () => {
+    mockSend
+      .mockResolvedValueOnce(resendError("service_unavailable", 503))
+      .mockResolvedValueOnce(ok);
+    const staged = await stage(message, "ORG_INVITATION");
+
+    const sent = await settle(
+      attempt(staged, message, "ORG_INVITATION", { budgetMs: 5_000 }),
+    );
+
+    expect(sent.success).toBe(true);
+    expect(mockSend.mock.calls.map(([, opts]) => opts.idempotencyKey)).toEqual([
+      "ORG_INVITATION/failed-email/fe-c",
+      "ORG_INVITATION/failed-email/fe-c",
+    ]);
+    mockSend.mockReset();
+    mockSend.mockResolvedValue(resendError("daily_quota_exceeded", 429));
+    await settle(
+      attempt(
+        await stage(message, "ORG_INVITATION"),
+        message,
+        "ORG_INVITATION",
+        { budgetMs: 5_000 },
+      ),
+    );
+    expect(mockSend).toHaveBeenCalledTimes(1);
   });
 
   it.each([
