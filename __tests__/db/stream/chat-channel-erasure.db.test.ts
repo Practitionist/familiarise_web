@@ -4,8 +4,7 @@
  * ended the pair's only booking link; a group chat drops the erased person and
  * stays open; and a reconcile racing the erasure never reopens the DM.
  */
-import type { Prisma } from "@prisma/client";
-import prisma from "../../../lib/prisma";
+import prisma, { type Tx } from "../../../lib/prisma";
 import { newId } from "../../../lib/ids/new-id";
 import {
   directSeed,
@@ -420,10 +419,7 @@ async function someoneWaitsOn(pattern: string): Promise<boolean> {
  * waits on a statement matching `pattern` (or five seconds pass), then commits;
  * resolves whether one waited.
  */
-function holdWrite(
-  write: (tx: Prisma.TransactionClient) => Promise<unknown>,
-  pattern: string,
-) {
+function holdWrite(write: (tx: Tx) => Promise<unknown>, pattern: string) {
   let markWritten!: () => void;
   const written = new Promise<void>((resolve) => (markWritten = resolve));
   const committed = prisma.$transaction(
