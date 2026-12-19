@@ -36,6 +36,7 @@ import {
   type RelaySender,
 } from "@/jobs/email/retry-failed-emails";
 import { SEND_GAP_MS } from "@/lib/email/config";
+import { HELD_TIER_WHERE } from "@/lib/email/mail-tier";
 import { idempotencyKeyFor } from "@/lib/email/idempotency";
 import type {
   EmailSuppression,
@@ -49,6 +50,7 @@ import {
   fakeStopStore,
   noSendingStop,
   type FakeStop,
+  type FakeUsage,
 } from "../fixtures/sending-stop-store";
 
 function makeRow(overrides: Partial<EmailOutbox> = {}): EmailOutbox {
@@ -107,6 +109,7 @@ function makePrismaStub(
     batches?: EmailBatchOutbox[];
     rows?: EmailOutbox[];
     stop?: FakeStop;
+    usage?: FakeUsage;
   } = {},
 ) {
   // A write filtered on status is a settle; an unfiltered one is an anchor stamp.
@@ -115,7 +118,7 @@ function makePrismaStub(
   const stamps: Prisma.EmailOutboxUpdateManyArgs[] = [];
   const batchStamps: Prisma.EmailBatchOutboxUpdateManyArgs[] = [];
   const suppressions = extra.suppressions ?? [];
-  const stop = fakeStopStore(extra.stop ?? null);
+  const stop = fakeStopStore(extra.stop ?? null, extra.usage);
   // A row settled once stays settled: a second conditional settle matches nothing.
   const settled = new Set<unknown>();
   const settleOnce = (args: {
@@ -1323,7 +1326,7 @@ describe("runEmailRetryTick — the account-wide sending stop", () => {
         until: new Date(until),
         refusal: `${name}: ${name} reached`,
       });
-      const [held, queued] = stub.updates;
+      const [held, ...queued] = stub.updates;
       expect(held).toEqual({
         where: { id: "fe-org", status: unsettled, attempts: 2 },
         data: {
@@ -1333,19 +1336,24 @@ describe("runEmailRetryTick — the account-wide sending stop", () => {
           firstAttemptAt: null,
         },
       });
-      expect(queued).toEqual({
-        where: {
-          status: unsettled,
-          emailType: {
-            notIn: ["EMAIL_VERIFICATION", "PASSWORD_RESET", "STAFF_INVITE"],
-          },
-          OR: [{ nextRetryAt: null }, { nextRetryAt: { lt: new Date(until) } }],
-        },
-        data: { nextRetryAt: new Date(until) },
+      // The queue behind it, one write per tier, each lower tier a second later.
+      expect(queued.map((write) => write.data)).toEqual(
+        [0, 1_000, 2_000].map((ms) => ({
+          nextRetryAt: new Date(new Date(until).getTime() + ms),
+        })),
+      );
+      expect(queued.map((write) => write.where?.AND)).toEqual([
+        [HELD_TIER_WHERE.REQUIRED],
+        [HELD_TIER_WHERE.OPTIONAL],
+        [HELD_TIER_WHERE.CAMPAIGN],
+      ]);
+      expect(queued[0].where).toMatchObject({
+        status: unsettled,
+        OR: [{ nextRetryAt: null }, { nextRetryAt: { lt: new Date(until) } }],
       });
-      expect(stub.updates).toHaveLength(2);
+      expect(stub.updates).toHaveLength(4);
       expect(result).toMatchObject({
-        held: 2,
+        held: 4,
         retried: 0,
         deadLettered: 0,
         stoppedBy:
@@ -1519,7 +1527,8 @@ describe("runEmailRetryTick — the account-wide sending stop", () => {
     const result = await tick(stub, resend);
 
     expect(result.sent).toBe(2);
-    expect(stub.stop.emailSendingStop.updateMany).toHaveBeenCalledTimes(1);
+    // The claim, then the end of the stop on the trial's success.
+    expect(stub.stop.emailSendingStop.updateMany).toHaveBeenCalledTimes(2);
     expect(stub.stop.current()).toBeNull();
   });
 
@@ -1544,5 +1553,74 @@ describe("runEmailRetryTick — the account-wide sending stop", () => {
     );
     expect(timedOut.updates[0].data).toMatchObject({ attempts: 1 });
     expect(timedOut.updates[0].data).not.toHaveProperty("firstAttemptAt");
+  });
+});
+
+describe("runEmailRetryTick — quota reserves", () => {
+  const reset = new Date("2026-06-17T00:00:00Z");
+  const ok = async (): Promise<CreateEmailResponse> => ({
+    data: { id: "re-ok" },
+    error: null,
+    headers: null,
+  });
+
+  it("holds a row whose tier is past its line until the reset, without a call, and still sends the higher tier behind it", async () => {
+    const stub = makePrismaStub(makeRow(), {
+      rows: [
+        makeRow({
+          id: "fe-optional",
+          emailType: "APPOINTMENT_BOOKED",
+          deliveryCategory: "APPOINTMENTS",
+        }),
+        makeRow({ id: "fe-required" }),
+      ],
+      usage: { dailyUsed: 80, dailyLimit: 100, dailyResetsAt: reset },
+    });
+    const resend = mockResend(ok);
+
+    const result = await runEmailRetryTick({
+      prisma: stub.prisma,
+      resend,
+      now: () => FROZEN_NOW_MS,
+    });
+
+    expect(resend.send).toHaveBeenCalledTimes(1);
+    expect(resend.send.mock.calls[0][1].idempotencyKey).toContain(
+      "fe-required",
+    );
+    expect(stub.updates[0]).toEqual({
+      where: {
+        id: "fe-optional",
+        status: { in: ["PENDING", "RETRY"] },
+        attempts: 0,
+      },
+      data: {
+        nextRetryAt: new Date(reset.getTime() + 1_000),
+        lastError: "reserved:optional: daily quota 80 of 100 used",
+      },
+    });
+    expect(stub.stamps.map((s) => s.where?.id)).toEqual(["fe-required"]);
+    expect(result).toMatchObject({ reserved: 1, sent: 1, stoppedBy: null });
+    expect(stub.stop.emailSendingStop.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("keeps the stored numbers when the run's usage read fails, notes it once without failing the run, and sends on", async () => {
+    const stub = makePrismaStub(makeRow());
+    const resend = {
+      ...mockResend(ok),
+      usage: { get: jest.fn().mockRejectedValue(new Error("network down")) },
+    };
+
+    const result = await runEmailRetryTick({
+      prisma: stub.prisma,
+      resend,
+      now: () => FROZEN_NOW_MS,
+    });
+
+    expect(resend.usage.get).toHaveBeenCalledTimes(1);
+    expect(stub.stop.$queryRaw).not.toHaveBeenCalled();
+    expect(result.usageUnread).toBe("network down");
+    expect(result.errors).toEqual([]);
+    expect(result.sent).toBe(1);
   });
 });

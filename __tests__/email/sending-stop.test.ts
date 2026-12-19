@@ -6,6 +6,7 @@ import {
   endSendingStop,
   passCredentialGate,
   passSendingGate,
+  readSendingStopView,
   recordSendingStop,
   stopDeadline,
   TRIAL_LEASE_MS,
@@ -41,7 +42,9 @@ describe("stopDeadline", () => {
 
 describe("passSendingGate", () => {
   it("lets every send through with no stop, none before the deadline, and exactly one trial after it", async () => {
-    expect(await passSendingGate(fakeStopStore(), STOP_UNTIL)).toEqual({
+    expect(
+      await passSendingGate(fakeStopStore(), STOP_UNTIL, "REQUIRED"),
+    ).toEqual({
       open: true,
       trialUntil: null,
     });
@@ -50,13 +53,14 @@ describe("passSendingGate", () => {
     const before = await passSendingGate(
       store,
       new Date(STOP_UNTIL.getTime() - 1),
+      "REQUIRED",
     );
     expect(before).toMatchObject({ open: false, stop: { until: STOP_UNTIL } });
 
     const after = new Date(STOP_UNTIL.getTime() + 1_000);
     const [first, second] = await Promise.all([
-      passSendingGate(store, after),
-      passSendingGate(store, after),
+      passSendingGate(store, after, "REQUIRED"),
+      passSendingGate(store, after, "REQUIRED"),
     ]);
     const trialUntil = new Date(after.getTime() + TRIAL_LEASE_MS);
     expect([first, second]).toEqual([
@@ -70,6 +74,68 @@ describe("passSendingGate", () => {
     expect(store.current()).not.toBeNull();
     await endSendingStop(store, trialUntil);
     expect(store.current()).toBeNull();
+  });
+});
+
+describe("passSendingGate with quota reserves", () => {
+  const now = at("2026-12-19T12:00:00Z");
+  const midnight = at("2026-12-20T00:00:00Z");
+
+  it("holds a tier past its line without claiming anything, lets the tiers above it through, and the stop decides first", async () => {
+    const store = fakeStopStore(null, {
+      dailyUsed: 95,
+      dailyLimit: 100,
+      dailyResetsAt: midnight,
+    });
+    expect(await passSendingGate(store, now, "REQUIRED")).toEqual({
+      open: false,
+      reserve: {
+        tier: "REQUIRED",
+        window: "daily",
+        used: 95,
+        limit: 100,
+        until: midnight,
+      },
+    });
+    expect(await passSendingGate(store, now, "SIGN_IN")).toEqual({
+      open: true,
+      trialUntil: null,
+    });
+    expect(store.emailSendingStop.updateMany).not.toHaveBeenCalled();
+
+    const stopped = fakeStopStore(dailyStop(midnight), {
+      dailyUsed: 100,
+      dailyLimit: 100,
+      dailyResetsAt: midnight,
+    });
+    expect(await passSendingGate(stopped, now, "SIGN_IN")).toMatchObject({
+      open: false,
+      stop: { reason: "DAILY_QUOTA" },
+    });
+  });
+
+  it("shows System health the quota and the held tiers with no stop, and nothing below the first line", async () => {
+    const reader = (used: number) => ({
+      ...fakeStopStore(null, {
+        dailyUsed: used,
+        dailyLimit: 100,
+        dailyResetsAt: midnight,
+        monthlyUsed: 1_200,
+        monthlyLimit: 3_000,
+        monthlyResetsAt: at("2027-01-01T00:00:00Z"),
+      }),
+      emailOutbox: { count: jest.fn().mockResolvedValue(7) },
+    });
+    expect(await readSendingStopView(reader(49), now)).toBeNull();
+    expect(await readSendingStopView(reader(80), now)).toEqual({
+      stop: null,
+      usage: [
+        { window: "daily", used: 80, limit: 100 },
+        { window: "monthly", used: 1_200, limit: 3_000 },
+      ],
+      heldTiers: ["OPTIONAL", "CAMPAIGN"],
+      waiting: 7,
+    });
   });
 });
 
@@ -98,7 +164,7 @@ describe("recordSendingStop", () => {
   it("ends a trial in flight, so the trial's success cannot delete the stop a later refusal kept", async () => {
     const store = fakeStopStore(dailyStop());
     const after = new Date(STOP_UNTIL.getTime() + 1_000);
-    const gate = await passSendingGate(store, after);
+    const gate = await passSendingGate(store, after, "REQUIRED");
     if (!gate.open || !gate.trialUntil) throw new Error("no trial");
 
     await recordSendingStop(store, rate(after));
@@ -170,7 +236,7 @@ describe("credential mail while sending is stopped", () => {
     const taken = fakeStopStore(pause(50));
     const takenGate = await passCredentialGate(taken, async (ms) => {
       await new Promise((resolve) => setTimeout(resolve, ms));
-      await passSendingGate(taken, new Date());
+      await passSendingGate(taken, new Date(), "REQUIRED");
     });
 
     expect(extendedGate.open).toBe(false);

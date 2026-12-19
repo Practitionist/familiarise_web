@@ -17,6 +17,7 @@ const mockFindSuppression = jest.fn();
 const mockPolicyUser = jest.fn();
 const mockCaptureException = jest.fn();
 const mockCaptureMessage = jest.fn();
+const mockQueryRaw = jest.fn();
 
 jest.mock("resend", () => ({
   Resend: jest.fn().mockImplementation(() => ({
@@ -43,11 +44,12 @@ jest.mock("../../lib/prisma", () => ({
     emailSuppression: {
       findUnique: (...args: unknown[]) => mockFindSuppression(...args),
     },
+    // A send's quota headers are recorded outside any transaction.
+    $queryRaw: (...args: unknown[]) => mockQueryRaw(...args),
     // Reads, the trial's claim, release and end; a stop is only ever recorded inside a transaction.
     emailSendingStop: {
       findUnique: async () => (await mockStopTable()?.findUnique()) ?? null,
       updateMany: (args: never) => mockStopTable()?.updateMany(args),
-      deleteMany: (args: never) => mockStopTable()?.deleteMany(args),
     },
     $transaction: (fn: (tx: unknown) => Promise<unknown>) =>
       fn({
@@ -289,6 +291,95 @@ describe("stage + attempt (#1654)", () => {
   );
 });
 
+describe("quota reserves", () => {
+  const midnight = () => {
+    const now = new Date();
+    return new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1),
+    );
+  };
+  beforeEach(() => {
+    process.env.RESEND_API_KEY = "re_test";
+    mockUpdate.mockResolvedValue({ count: 1 });
+    mockQueryRaw.mockResolvedValue([]);
+    mockPolicyUser.mockResolvedValue({
+      email: "user@example.com",
+      erasedAt: null,
+      notificationPreferences: null,
+    });
+  });
+
+  it("holds mail a person can switch off at 80% of the day, without a call, until the reset; required mail still goes", async () => {
+    const reset = midnight();
+    mockStop.store = fakeStopStore(null, {
+      dailyUsed: 80,
+      dailyLimit: 100,
+      dailyResetsAt: reset,
+    });
+    mockSend.mockResolvedValue({
+      data: { id: "re-1" },
+      error: null,
+      headers: null,
+    });
+
+    const optional = await attempt(
+      { id: "fe-o", idempotencyKey: "k1" },
+      {
+        ...message,
+        deliveryPolicy: { userId: "user-1", category: "APPOINTMENTS" },
+      },
+      "APPOINTMENT_BOOKED",
+      { budgetMs: 3_000 },
+    );
+    const required = await attempt(
+      { id: "fe-r", idempotencyKey: "k2" },
+      message,
+      "PAYMENT_SUCCESS",
+      { budgetMs: 3_000 },
+    );
+
+    expect(optional).toMatchObject({ success: false, staged: true });
+    expect(optional).not.toHaveProperty("failure");
+    expect(required.success).toBe(true);
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    expect(mockUpdate.mock.calls[0][0]).toEqual({
+      where: inline("fe-o"),
+      data: {
+        nextRetryAt: new Date(reset.getTime() + 1_000),
+        lastError: "reserved:optional: daily quota 80 of 100 used",
+      },
+    });
+  });
+
+  it("records the quota counts a send response carries", async () => {
+    mockSend.mockResolvedValue({
+      data: { id: "re-2" },
+      error: null,
+      headers: {
+        "x-resend-daily-quota": "42",
+        "x-resend-monthly-quota": "900",
+      },
+    });
+
+    await attempt(
+      { id: "fe-q", idempotencyKey: "k3" },
+      message,
+      "PAYMENT_SUCCESS",
+      { budgetMs: 3_000 },
+    );
+
+    // The statement's parameters, nested fragments included.
+    const flat = (value: unknown): unknown[] =>
+      typeof value === "object" && value !== null && "strings" in value
+        ? (value as { values: unknown[] }).values.flatMap(flat)
+        : [value];
+    const values = mockQueryRaw.mock.calls.flatMap(([, ...rest]) =>
+      rest.flatMap(flat),
+    );
+    expect(values).toEqual(expect.arrayContaining([42, 900]));
+  });
+});
+
 describe("while sending is stopped", () => {
   const ahead = () => new Date(Date.now() + 3_600_000);
   beforeEach(() => {
@@ -349,7 +440,8 @@ describe("while sending is stopped", () => {
 
     expect(result.success).toBe(true);
     expect(mockSend).toHaveBeenCalledTimes(1);
-    expect(mockStop.store.emailSendingStop.updateMany).toHaveBeenCalledTimes(1);
+    // The claim, then the end of the stop on the trial's success.
+    expect(mockStop.store.emailSendingStop.updateMany).toHaveBeenCalledTimes(2);
     expect(mockStop.store.current()).toBeNull();
   });
 });

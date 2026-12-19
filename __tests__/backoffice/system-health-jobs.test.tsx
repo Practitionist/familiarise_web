@@ -728,8 +728,9 @@ describe("banners", () => {
       <SystemHealthBanners
         fleet={RUNNING_SCHEDULE}
         emailStop={{
-          reason: "DAILY_QUOTA",
-          until: "2026-10-24T00:00:00.000Z",
+          stop: { reason: "DAILY_QUOTA", until: "2026-10-24T00:00:00.000Z" },
+          usage: [],
+          heldTiers: [],
           waiting: 12,
         }}
       />,
@@ -738,6 +739,27 @@ describe("banners", () => {
     expect(banner.textContent).toMatch(
       /^Email sending stopped until .+ \(daily sending quota reached\), 12 emails waiting\.$/,
     );
+  });
+
+  it("says which mail the quota reserve holds, with the quota used, while sending runs", () => {
+    wrap(
+      <SystemHealthBanners
+        fleet={RUNNING_SCHEDULE}
+        emailStop={{
+          stop: null,
+          usage: [
+            { window: "daily", used: 80, limit: 100 },
+            { window: "monthly", used: 1_200, limit: 3_000 },
+          ],
+          heldTiers: ["OPTIONAL", "CAMPAIGN"],
+          waiting: 3,
+        }}
+      />,
+    );
+    expect(screen.getByText(/^Email quota:/).textContent).toBe(
+      "Email quota: daily 80 of 100 used, monthly 1200 of 3000 used; optional and campaign mail held until the quota resets or allows more, 3 emails waiting.",
+    );
+    expect(screen.queryByText(/^Email sending stopped/)).toBeNull();
   });
 
   it("claims nothing when the switch could not be read", async () => {

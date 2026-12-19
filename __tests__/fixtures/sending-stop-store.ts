@@ -1,7 +1,8 @@
 /**
  * An in-memory `EmailSendingStop` table for unit tests: the reads, the
  * conditional claim, release and end of a trial, and the atomic upsert that
- * records a refusal, with the same match rules as the SQL.
+ * records a refusal, with the same match rules as the SQL. The quota numbers
+ * are set by the test; the statement that records them runs on the database tier.
  */
 import type { EmailSendingStopReason, Prisma } from "@prisma/client";
 import type {
@@ -19,7 +20,24 @@ export interface FakeStop {
   alertedAt?: Date | null;
 }
 
+/** The quota columns a test sets; any left out are null. */
+export interface FakeUsage {
+  dailyUsed?: number | null;
+  dailyLimit?: number | null;
+  dailyResetsAt?: Date | null;
+  monthlyUsed?: number | null;
+  monthlyLimit?: number | null;
+  monthlyResetsAt?: Date | null;
+}
+
 type Row = FakeStop & { trialUntil: Date | null; alertedAt: Date | null };
+/** A row whose stop was ended keeps the row with its stop columns null. */
+type StoredRow = Omit<Row, "reason" | "refusal" | "refusedAt" | "until"> & {
+  reason: EmailSendingStopReason | null;
+  refusal: string | null;
+  refusedAt: Date | null;
+  until: Date | null;
+};
 type Where = Prisma.EmailSendingStopWhereInput;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -38,7 +56,7 @@ function instantMatches(value: Date | null, filter: unknown): boolean {
   return true;
 }
 
-function matches(row: Row, where: Where): boolean {
+function matches(row: StoredRow, where: Where): boolean {
   const or = Array.isArray(where.OR) ? where.OR : undefined;
   return (
     instantMatches(row.until, where.until) &&
@@ -47,28 +65,53 @@ function matches(row: Row, where: Where): boolean {
   );
 }
 
-export function fakeStopStore(initial: FakeStop | null = null) {
-  let row: Row | null = initial
+const NO_USAGE: Required<FakeUsage> = {
+  dailyUsed: null,
+  dailyLimit: null,
+  dailyResetsAt: null,
+  monthlyUsed: null,
+  monthlyLimit: null,
+  monthlyResetsAt: null,
+};
+
+export function fakeStopStore(
+  initial: FakeStop | null = null,
+  usage: FakeUsage = {},
+) {
+  let row: StoredRow | null = initial
     ? {
         ...initial,
         trialUntil: initial.trialUntil ?? null,
         alertedAt: initial.alertedAt ?? null,
       }
     : null;
+  const quota = { ...NO_USAGE, ...usage };
+  const hasUsage = Object.keys(usage).length > 0;
   const emailSendingStop = {
-    findUnique: jest.fn(async () => (row ? { ...row } : null)),
+    findUnique: jest.fn(async () =>
+      row
+        ? { ...row, ...quota }
+        : hasUsage
+          ? {
+              reason: null,
+              refusal: null,
+              refusedAt: null,
+              until: null,
+              trialUntil: null,
+              ...quota,
+            }
+          : null,
+    ),
     updateMany: jest.fn(
-      async (args: { where: Where; data: { trialUntil: Date | null } }) => {
+      async (args: {
+        where: Where;
+        data: Partial<Record<keyof StoredRow, unknown>>;
+      }) => {
         if (!row || !matches(row, args.where)) return { count: 0 };
-        row = { ...row, ...args.data };
+        row = { ...row, ...(args.data as Partial<StoredRow>) };
         return { count: 1 };
       },
     ),
-    deleteMany: jest.fn(async (args: { where: Where }) => {
-      if (!row || !matches(row, args.where)) return { count: 0 };
-      row = null;
-      return { count: 1 };
-    }),
   };
   /**
    * The recording upsert: its parameters start with the provider, reason,
@@ -88,7 +131,7 @@ export function fakeStopStore(initial: FakeStop | null = null) {
         Date,
       ];
       const kept: Row =
-        !row || until > row.until
+        !row?.until || !row.reason || until > row.until
           ? {
               reason,
               refusal,
@@ -97,7 +140,14 @@ export function fakeStopStore(initial: FakeStop | null = null) {
               trialUntil: null,
               alertedAt: row?.alertedAt ?? null,
             }
-          : { ...row, trialUntil: null };
+          : {
+              ...row,
+              reason: row.reason,
+              refusal: row.refusal ?? "",
+              refusedAt: row.refusedAt ?? row.until,
+              until: row.until,
+              trialUntil: null,
+            };
       const actionable =
         kept.reason !== "RATE_LIMIT" ||
         kept.until.getTime() - now.getTime() > ACTIONABLE_STOP_MS;
@@ -106,7 +156,9 @@ export function fakeStopStore(initial: FakeStop | null = null) {
       return [{ ...row, alert }];
     },
   );
-  return { emailSendingStop, $queryRaw, current: () => row };
+  /** The stop as stored; null once it has ended. */
+  const current = (): StoredRow | null => (row?.until ? row : null);
+  return { emailSendingStop, $queryRaw, current };
 }
 
 export const STOP_UNTIL = new Date("2026-06-17T00:00:00Z");

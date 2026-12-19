@@ -4,7 +4,9 @@
  * transaction; nothing calls the provider before the deadline, not the relay
  * and not an inline send; the idle probe reads only the stop; past the
  * deadline one trial send ends it; and a send that timed out is never resent
- * once the stop has carried it past the provider's replay window.
+ * once the stop has carried it past the provider's replay window. The quota
+ * reserves: one statement records used and limit, announces a window's first
+ * line once and writes the stop at 100%; held tiers go again in tier order.
  */
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
@@ -16,7 +18,15 @@ jest.mock("resend", () => ({
   })),
 }));
 
+import { betterAuth } from "better-auth";
+import { memoryAdapter } from "better-auth/adapters/memory";
+import { emailOTP } from "better-auth/plugins";
 import prisma from "../../lib/prisma";
+import { sendingStopPolicy } from "../../lib/auth/sending-stop-policy";
+import {
+  quotaFromHeaders,
+  recordQuotaUsage,
+} from "../../lib/email/sending-quota";
 import {
   hasEmailRetryWork,
   relayLeftDueMail,
@@ -28,6 +38,7 @@ import {
 import { attempt, stage } from "../../lib/email/deliver";
 import { emailReplayRefusal } from "../../lib/email/replay-policy";
 import {
+  credentialMailBlocked,
   endSendingStop,
   passCredentialGate,
   passSendingGate,
@@ -132,6 +143,7 @@ async function seed(
     dueMinutesAgo: number;
     status?: "PENDING" | "RETRY";
     attempts?: number;
+    deliveryCategory?: "APPOINTMENTS";
   }>,
 ): Promise<Record<string, string>> {
   const ids: Record<string, string> = {};
@@ -145,6 +157,7 @@ async function seed(
         entityRef: row.entityRef,
         status: row.status ?? "PENDING",
         attempts: row.attempts ?? 0,
+        deliveryCategory: row.deliveryCategory ?? null,
         nextRetryAt: new Date(NOW.getTime() - row.dueMinutesAgo * MINUTE),
       },
       select: { id: true },
@@ -292,7 +305,7 @@ describe("the sending stop", () => {
     expect((await probe(RESET)).work).toBe(true);
 
     const gates = await Promise.all(
-      [1, 2, 3].map(() => passSendingGate(prisma, RESET)),
+      [1, 2, 3].map(() => passSendingGate(prisma, RESET, "REQUIRED")),
     );
     expect(gates.filter((gate) => gate.open)).toHaveLength(1);
     // That claim lapses unused, as if its worker died; the relay claims again.
@@ -380,7 +393,7 @@ describe("the sending stop", () => {
         until: past,
       }),
     );
-    const gate = await passSendingGate(prisma, NOW);
+    const gate = await passSendingGate(prisma, NOW, "REQUIRED");
     if (!gate.open || !gate.trialUntil) throw new Error("no trial claimed");
 
     // A send admitted before the trial comes back rate limited for 30 seconds.
@@ -527,5 +540,290 @@ describe("the sending stop", () => {
     });
     expect((await read(ids.copresenter)).status).toBe("SENT");
     expect((await probe(NOW)).work).toBe(false);
+  });
+});
+
+const MONTH_END = new Date(
+  Date.UTC(NOW.getUTCFullYear(), NOW.getUTCMonth() + 1, 1),
+);
+const freeRead = (dailyUsed: number, dailyLimit = 100) => ({
+  read: true,
+  daily: { used: dailyUsed, limit: dailyLimit, resetsAt: RESET },
+  monthly: { used: 500, limit: 3_000, resetsAt: MONTH_END },
+});
+
+/** Three queued messages, one per tier that a reserve can hold. */
+const tierRows = () => [
+  {
+    name: "required",
+    emailType: "PAYMENT_SUCCESS",
+    entityRef: `payment:${randomUUID()}`,
+    dueMinutesAgo: 30,
+  },
+  {
+    name: "optional",
+    emailType: "APPOINTMENT_BOOKED",
+    entityRef: `appointment:${randomUUID()}`,
+    dueMinutesAgo: 20,
+    deliveryCategory: "APPOINTMENTS" as const,
+  },
+  {
+    name: "campaign",
+    emailType: "NEWSLETTER_BROADCAST",
+    entityRef: `newsletter:${randomUUID()}`,
+    dueMinutesAgo: 10,
+  },
+];
+
+describe("quota reserves", () => {
+  it("records quota counts atomically: used never falls within a window, a limit comes only from a read, and one write announces the first line", async () => {
+    const first = await recordQuotaUsage(prisma, freeRead(40), NOW);
+    expect(first).toMatchObject({ crossed: [], stopAlert: false, stop: null });
+
+    const headers = (used: number) =>
+      quotaFromHeaders({ "x-resend-daily-quota": String(used) }, NOW);
+    const racing = await Promise.all(
+      [55, 51, 60, 52].map((used) =>
+        recordQuotaUsage(prisma, headers(used) ?? { read: false }, NOW),
+      ),
+    );
+    expect(racing.filter((r) => r.crossed.length > 0)).toHaveLength(1);
+    expect(racing.flatMap((r) => r.crossed)).toEqual(["daily"]);
+    await recordQuotaUsage(prisma, headers(45) ?? { read: false }, NOW);
+
+    expect(
+      await prisma.emailSendingStop.findUniqueOrThrow({
+        where: { provider: "resend" },
+        select: {
+          dailyUsed: true,
+          dailyLimit: true,
+          dailyResetsAt: true,
+          monthlyUsed: true,
+          monthlyLimit: true,
+          until: true,
+        },
+      }),
+    ).toEqual({
+      dailyUsed: 60,
+      dailyLimit: 100,
+      dailyResetsAt: RESET,
+      monthlyUsed: 500,
+      monthlyLimit: 3_000,
+      until: null,
+    });
+    // A new window starts from its own count.
+    const nextDay = new Date(RESET.getTime() + 24 * 60 * MINUTE);
+    const fresh = await recordQuotaUsage(
+      prisma,
+      { read: false, daily: { used: 3, resetsAt: nextDay } },
+      NOW,
+    );
+    expect(fresh.usage.daily).toEqual({
+      used: 3,
+      limit: 100,
+      resetsAt: nextDay,
+    });
+  });
+
+  it("writes the stop at 100% until the reset, once, and sign-up, a code and a reset link are then refused alike for a known and an unknown address", async () => {
+    const mailed: string[] = [];
+    const memory = {
+      user: [] as Record<string, unknown>[],
+      session: [] as Record<string, unknown>[],
+      account: [] as Record<string, unknown>[],
+      verification: [] as Record<string, unknown>[],
+    };
+    const APP = "http://localhost:3000";
+    const auth = betterAuth({
+      secret: "test-secret-that-is-at-least-32-characters",
+      baseURL: APP,
+      database: memoryAdapter(memory),
+      emailAndPassword: {
+        enabled: true,
+        requireEmailVerification: true,
+        sendResetPassword: async ({ user }) => {
+          mailed.push(`reset:${user.email}`);
+        },
+      },
+      plugins: [
+        sendingStopPolicy,
+        emailOTP({
+          overrideDefaultEmailVerification: true,
+          sendVerificationOTP: async ({ email }) => {
+            mailed.push(`code:${email}`);
+          },
+        }),
+      ],
+    });
+    const call = (path: string, body: unknown) =>
+      auth.handler(
+        new Request(`${APP}/api/auth${path}`, {
+          method: "POST",
+          headers: { "content-type": "application/json", origin: APP },
+          body: JSON.stringify(body),
+        }),
+      );
+    await call("/sign-up/email", {
+      email: "known@quota.test",
+      password: "correct-horse-battery-1",
+      name: "Known",
+    });
+
+    const full = await recordQuotaUsage(prisma, freeRead(100), NOW);
+    const again = await recordQuotaUsage(prisma, freeRead(100), NOW);
+    expect(full).toMatchObject({
+      stopAlert: true,
+      stop: {
+        reason: "DAILY_QUOTA",
+        until: RESET,
+        refusal: "daily quota used: 100 of 100",
+      },
+    });
+    expect(again.stopAlert).toBe(false);
+    const stop = await readSendingStop(prisma);
+    expect(credentialMailBlocked(stop, new Date())).toBe(true);
+
+    mailed.length = 0;
+    const requests: Array<[string, Record<string, unknown>]> = [
+      [
+        "/sign-up/email",
+        {
+          email: "new@quota.test",
+          password: "correct-horse-battery-1",
+          name: "New",
+        },
+      ],
+      ["/request-password-reset", { email: "known@quota.test" }],
+      ["/request-password-reset", { email: "nobody@quota.test" }],
+      [
+        "/email-otp/send-verification-otp",
+        { email: "known@quota.test", type: "email-verification" },
+      ],
+      [
+        "/email-otp/send-verification-otp",
+        { email: "nobody@quota.test", type: "email-verification" },
+      ],
+    ];
+    const answers = [];
+    for (const [path, body] of requests) {
+      const res = await call(path, body);
+      answers.push(
+        JSON.stringify({ status: res.status, body: await res.json() }),
+      );
+    }
+    expect(new Set(answers).size).toBe(1);
+    expect(JSON.parse(answers[0])).toMatchObject({
+      status: 503,
+      body: {
+        code: "EMAIL_SENDING_STOPPED",
+        sendingStop: { reason: "DAILY_QUOTA", until: RESET.toISOString() },
+      },
+    });
+    expect(mailed).toEqual([]);
+  });
+
+  it("holds the tiers past their lines and, when the window resets, sends them highest tier first", async () => {
+    const domain = `reserve-${randomUUID()}.test`;
+    const ids = await seed(domain, tierRows());
+    const { store } = scoped(domain);
+    await recordQuotaUsage(prisma, freeRead(95), NOW);
+    const send = jest.fn().mockImplementation(async () => accepted());
+
+    const held = await runEmailRetryTick({
+      prisma: store,
+      resend: sender(send),
+      now: () => NOW.getTime(),
+    });
+
+    expect(send).not.toHaveBeenCalled();
+    expect(held).toMatchObject({ reserved: 3, stoppedBy: null });
+    const due = await Promise.all(
+      [ids.required, ids.optional, ids.campaign].map(async (id) =>
+        (await read(id)).nextRetryAt?.getTime(),
+      ),
+    );
+    expect(due).toEqual([0, 1_000, 2_000].map((ms) => RESET.getTime() + ms));
+    expect((await read(ids.optional)).lastError).toBe(
+      "reserved:optional: daily quota 95 of 100 used",
+    );
+
+    const after = await runEmailRetryTick({
+      prisma: store,
+      resend: sender(send),
+      now: () => RESET.getTime() + MINUTE,
+    });
+
+    expect(after.sent).toBe(3);
+    expect(send.mock.calls.map(([message]) => message.subject)).toEqual([
+      "required",
+      "optional",
+      "campaign",
+    ]);
+  });
+
+  it("releases held mail as soon as a later read shows room, such as a raised limit, highest tier first", async () => {
+    const domain = `reserve-${randomUUID()}.test`;
+    const ids = await seed(domain, tierRows());
+    const { store } = scoped(domain);
+    const send = jest.fn().mockImplementation(async () => accepted());
+    const reading = { current: freeRead(95) };
+    const usageSender = (): RelaySender => ({
+      ...sender(send),
+      usage: {
+        get: async () => {
+          const { daily, monthly } = reading.current;
+          const window = (w: typeof daily) => ({
+            used: w.used,
+            limit: w.limit,
+            sent: w.used,
+            received: 0,
+            resets_at: w.resetsAt.toISOString(),
+          });
+          return {
+            data: {
+              object: "usage" as const,
+              emails: { daily: window(daily), monthly: window(monthly) },
+            },
+            error: null,
+            headers: null,
+          } as unknown as Awaited<
+            ReturnType<NonNullable<RelaySender["usage"]>["get"]>
+          >;
+        },
+      },
+    });
+
+    await runEmailRetryTick({
+      prisma: store,
+      resend: usageSender(),
+      now: () => NOW.getTime(),
+    });
+    expect(send).not.toHaveBeenCalled();
+    expect((await read(ids.campaign)).nextRetryAt).toEqual(
+      new Date(RESET.getTime() + 2_000),
+    );
+
+    // The plan's day now allows 1,000: nothing is past a line.
+    reading.current = freeRead(95, 1_000);
+    const later = NOW.getTime() + MINUTE;
+    await runEmailRetryTick({
+      prisma: store,
+      resend: usageSender(),
+      now: () => later,
+    });
+    await runEmailRetryTick({
+      prisma: store,
+      resend: usageSender(),
+      now: () => later + MINUTE,
+    });
+
+    expect(send.mock.calls.map(([message]) => message.subject)).toEqual([
+      "required",
+      "optional",
+      "campaign",
+    ]);
+    for (const id of [ids.required, ids.optional, ids.campaign]) {
+      expect((await read(id)).status).toBe("SENT");
+    }
   });
 });
