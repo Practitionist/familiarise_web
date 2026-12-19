@@ -14,6 +14,7 @@ import {
 } from "@/utils/scheduling-engine/errors";
 import { ProgramAssignmentLimitError } from "@/lib/api/organizations/program-helpers";
 import { CollaboratorUnavailableError } from "@/lib/collaborators/availability";
+import { ranOutOfTime } from "@/lib/api/request-budget";
 
 /**
  * Whether `error` is one of the modelled business outcomes this engine
@@ -105,6 +106,11 @@ export function classifyError(error: unknown): {
     return { errorCode: "BOOKING_LOCK_UNAVAILABLE", httpStatus: 503 };
   }
   if (isLockBusy(error)) {
+    return { errorCode: "LOCK_CONTENTION", httpStatus: 409 };
+  }
+  // Out of the request budget before the write committed: nothing was placed
+  // and a retry is safe, the same answer as a held lock.
+  if (ranOutOfTime(error)) {
     return { errorCode: "LOCK_CONTENTION", httpStatus: 409 };
   }
   if (error instanceof SearchTimeoutError) {
