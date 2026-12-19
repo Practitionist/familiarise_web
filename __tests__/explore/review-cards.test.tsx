@@ -148,14 +148,15 @@ describe("the reviews section", () => {
     "on %s asks for the page after the cursor with a query the route accepts, and appends it",
     async (_where, source) => {
       const cursor = "1765357200000~0190a000-0000-7000-8000-0000000000aa";
-      const fetchMock = jest.fn(async (_url: string) => ({
+      // jsdom has no Response; an untyped jest.Mock stands in for fetch, as in the other UI suites.
+      const fetchMock: jest.Mock = jest.fn(async (_url: string) => ({
         ok: true,
         json: async () => ({
           data: [{ ...review({ id: "r3" }), reviewDescription: "Page two." }],
           nextCursor: null,
         }),
       }));
-      global.fetch = fetchMock as unknown as typeof fetch;
+      global.fetch = fetchMock;
       section([review()], { nextCursor: cursor, source });
       fireEvent.click(
         screen.getByRole("button", { name: "Show more reviews" }),
@@ -214,7 +215,7 @@ describe("the reviews section", () => {
     expect(screen.getByText("Reviews (2)")).toBeInTheDocument();
     expect(
       screen.getByText(
-        "1 anonymous review is counted in the rating and listed once 5 reviewers have rated this.",
+        "1 anonymous review is not listed until 5 reviewers have rated this.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText("No reviews yet")).toBeNull();

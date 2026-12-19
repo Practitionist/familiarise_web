@@ -18,7 +18,7 @@ export interface PlanReviews {
   firstPage: PublicReviewsPage;
   /** Every live review of the plan by stars, withheld ones included. */
   summary: PublicReviewSummary;
-  /** Anonymous reviews the score and breakdown count but the list leaves out below the gate. */
+  /** Live anonymous reviews the list leaves out below the gate; the breakdown shows them, the score counts only the scored ones. */
   withheld: number;
 }
 

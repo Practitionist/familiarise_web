@@ -31,7 +31,7 @@ jest.mock("../../lib/data/public-cache", () => ({
   __esModule: true,
   purgeReviewSurfaces: jest.fn(),
 }));
-const mockFindMany = jest.fn(async (_args: unknown) => []);
+const mockFindMany = jest.fn(async (_args: { where?: unknown }) => []);
 const mockPlan = jest.fn(async (_args: unknown): Promise<unknown> => null);
 const mockMembership = jest.fn(
   async (_args: unknown): Promise<unknown> => null,
@@ -39,7 +39,9 @@ const mockMembership = jest.fn(
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    expertReview: { findMany: (args: unknown) => mockFindMany(args) },
+    expertReview: {
+      findMany: (args: { where?: unknown }) => mockFindMany(args),
+    },
     webinarPlan: { findFirst: (args: unknown) => mockPlan(args) },
     classPlan: { findFirst: (args: unknown) => mockPlan(args) },
     orgMembership: { findFirst: (args: unknown) => mockMembership(args) },
@@ -169,8 +171,9 @@ describe("GET /api/user/reviews for a class or webinar page", () => {
     );
     mockPlan.mockResolvedValue(planRow({ ratedReviewerCount: 5 }));
     await get(`webinarPlanId=${PLAN}`);
-    const [last] = mockFindMany.mock.calls.at(-1) as [{ where: unknown }];
-    expect(JSON.stringify(last.where)).not.toContain("isAnonymous");
+    const last = mockFindMany.mock.lastCall;
+    if (!last) throw new Error("the list was never read");
+    expect(JSON.stringify(last[0].where)).not.toContain("isAnonymous");
   });
 
   it("an organisation-only plan's member reads its reviews, never from a shared cache", async () => {
