@@ -4,6 +4,7 @@
  * ended the pair's only booking link; a group chat drops the erased person and
  * stays open; and a reconcile racing the erasure never reopens the DM.
  */
+import type { Prisma } from "@prisma/client";
 import prisma from "../../../lib/prisma";
 import { newId } from "../../../lib/ids/new-id";
 import {
@@ -402,12 +403,12 @@ describe("an erased person's chats the ledger does not yet hold read-only", () =
   });
 });
 
-/** True once a session waits for a lock while reading `User` rows to share. */
-async function someoneWaitsOnUserRows(): Promise<boolean> {
+/** True once a session waits for a lock in a statement whose text matches `pattern`. */
+async function someoneWaitsOn(pattern: string): Promise<boolean> {
   for (let poll = 0; poll < 50; poll++) {
     const [{ waiting }] = await prisma.$queryRaw<{ waiting: number }[]>`
       SELECT count(*)::int AS "waiting" FROM pg_stat_activity
-      WHERE "wait_event_type" = 'Lock' AND "query" LIKE '%"User"%FOR SHARE%'`;
+      WHERE "wait_event_type" = 'Lock' AND "query" LIKE ${pattern}`;
     if (waiting > 0) return true;
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
@@ -415,25 +416,68 @@ async function someoneWaitsOnUserRows(): Promise<boolean> {
 }
 
 /**
- * Writes `erasedAt` as the scrub's transaction does and holds that row until a
- * reconcile waits on it (or five seconds pass), then commits; resolves whether one waited.
+ * Runs `write` in a transaction and holds its row locks until another session
+ * waits on a statement matching `pattern` (or five seconds pass), then commits;
+ * resolves whether one waited.
  */
-function holdErasure(userId: string) {
+function holdWrite(
+  write: (tx: Prisma.TransactionClient) => Promise<unknown>,
+  pattern: string,
+) {
   let markWritten!: () => void;
   const written = new Promise<void>((resolve) => (markWritten = resolve));
   const committed = prisma.$transaction(
     async (tx) => {
-      await tx.user.update({
-        where: { id: userId },
-        data: { erasedAt: new Date() },
-      });
+      await write(tx);
       markWritten();
-      return someoneWaitsOnUserRows();
+      return someoneWaitsOn(pattern);
     },
     { timeout: 20_000 },
   );
   return { written, committed };
 }
+
+/** Writes `erasedAt` as the scrub's transaction does, held until a reconcile waits to share the user rows. */
+const holdErasure = (userId: string) =>
+  holdWrite(
+    (tx) =>
+      tx.user.update({ where: { id: userId }, data: { erasedAt: new Date() } }),
+    '%"User"%FOR SHARE%',
+  );
+
+describe("an organisation suspending the learner while the erasure runs", () => {
+  it("records the suspension as the status the erasure replaced, so the sponsored seat does not count", async () => {
+    const [webinar, hostOrg] = await Promise.all([endedWebinar(), seedOrg()]);
+    const { buyer, sponsor } = await sponsoredSeat(webinar, hostOrg.id);
+    const host = webinar.host.userId;
+    const dm = await chatRow(directSeed(buyer, host, hostOrg.id), null);
+    // Committed after the scrub's first read of the memberships, before its membership write.
+    const suspension = holdWrite(
+      (tx) =>
+        tx.orgMembership.updateMany({
+          where: { userId: buyer, organizationId: sponsor.id },
+          data: { status: "SUSPENDED" },
+        }),
+      '%"OrgMembership"%',
+    );
+    await suspension.written;
+
+    const channel = await eraseThenReconcile(dm, buyer, host);
+
+    await expect(suspension.committed).resolves.toBe(true);
+    const audit = await prisma.orgAuditLog.findFirstOrThrow({
+      where: {
+        organizationId: sponsor.id,
+        action: "USER_ERASURE_PROCESSED",
+      },
+      select: { details: true },
+    });
+    expect(audit.details).toMatchObject({ previousStatus: "SUSPENDED" });
+    expect(channel.removeMembers.mock.calls.flat(2).sort()).toEqual(
+      [buyer, host].sort(),
+    );
+  });
+});
 
 describe("an erasure during a reconcile that reopens the pair's DM", () => {
   /**

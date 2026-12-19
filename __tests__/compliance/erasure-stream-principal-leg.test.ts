@@ -222,6 +222,37 @@ describe("DPDP erasure Stream principal leg", () => {
       updatePartial: jest.fn(async (_update: unknown) => ({})),
     });
 
+    it("freezes them even when the token revoke fails, records the step for retry, and a retry revokes without freezing again", async () => {
+      mockRevokeUserToken.mockRejectedValue(new Error("Stream 503 on revoke"));
+      const direct = chat("dm-a-b");
+      mockQueryChannels.mockResolvedValueOnce([direct]);
+
+      await scrubUser(db as never, "u-erased-1");
+
+      expect(direct.updatePartial).toHaveBeenCalledWith({
+        set: { frozen: true },
+      });
+      expect(mockDeleteUsers).not.toHaveBeenCalled();
+      expect(db.vendorErasureOutbox.createMany).toHaveBeenCalledWith(
+        streamStep({
+          status: "RETRY",
+          attempts: 1,
+          lastError: "Stream 503 on revoke",
+          nextRetryAt: expect.any(Date),
+        }),
+      );
+
+      mockRevokeUserToken.mockResolvedValue({});
+      await streamStepAttempt();
+
+      expect(mockRevokeUserToken).toHaveBeenLastCalledWith(
+        "u-erased-1",
+        expect.any(Date),
+      );
+      expect(direct.updatePartial).toHaveBeenCalledTimes(1);
+      expect(mockDeleteUsers).toHaveBeenCalled();
+    });
+
     it("freezes them first after the commit, before the team revocations", async () => {
       mockEndCollaborations.mockResolvedValueOnce([
         {
