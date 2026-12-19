@@ -136,7 +136,9 @@ export async function GET(req: NextRequest) {
 
     // A class or webinar page lists its plan's reviews across every run, wherever filed.
     const plans: ReviewPlan[] = [
-      ...(webinarPlanId ? [{ kind: "webinar" as const, id: webinarPlanId }] : []),
+      ...(webinarPlanId
+        ? [{ kind: "webinar" as const, id: webinarPlanId }]
+        : []),
       ...(classPlanId ? [{ kind: "class" as const, id: classPlanId }] : []),
     ];
     if (plans.length) Object.assign(whereClause, planReviewsWhere(plans));

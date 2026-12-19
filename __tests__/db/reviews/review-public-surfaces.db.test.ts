@@ -113,7 +113,9 @@ describe("the star breakdown", () => {
       await oneToOne(tx, expertId, 1, paid);
       const { reviewId: removed } = await oneToOne(tx, expertId, 4, paid);
       await removeByModeration(tx, removed);
-      const summary = await readPublicReviewSummary(tx, { expertProfileId: expertId });
+      const summary = await readPublicReviewSummary(tx, {
+        expertProfileId: expertId,
+      });
       const listed = await tx.expertReview.count({
         where: { expertProfileId: expertId, deletedAt: null },
       });

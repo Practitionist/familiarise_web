@@ -138,7 +138,13 @@ describe("a webinar page's reviews", () => {
 
     // Voters: the two-run attendee (mean 4), the organisation-funded seat, the erased reviewer; not the refunded one.
     expect(out.plan).toEqual({ publishedRating: null, ratedReviewerCount: 3 });
-    expect(out.page.summary.breakdown).toEqual({ 5: 1, 4: 2, 3: 1, 2: 0, 1: 1 });
+    expect(out.page.summary.breakdown).toEqual({
+      5: 1,
+      4: 2,
+      3: 1,
+      2: 0,
+      1: 1,
+    });
     expect(out.presenterList.reviews).toEqual([]);
   });
 });

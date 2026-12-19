@@ -32,7 +32,9 @@ jest.mock("../../lib/data/public-cache", () => ({
 const mockFindMany = jest.fn(async (_args: unknown) => []);
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
-  default: { expertReview: { findMany: (args: unknown) => mockFindMany(args) } },
+  default: {
+    expertReview: { findMany: (args: unknown) => mockFindMany(args) },
+  },
 }));
 
 import { NextRequest } from "next/server";

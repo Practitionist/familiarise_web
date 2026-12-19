@@ -137,41 +137,49 @@ describe("the reviews section", () => {
 
   it.each<[string, PublicReviewsSource]>([
     ["an expert's profile", { consultantId: EXPERT_ID }],
-    ["a webinar page", { webinarPlanId: "0190a000-0000-7000-8000-0000000000b1" }],
+    [
+      "a webinar page",
+      { webinarPlanId: "0190a000-0000-7000-8000-0000000000b1" },
+    ],
     ["a class page", { classPlanId: "0190a000-0000-7000-8000-0000000000c1" }],
-  ])("on %s asks for the page after the cursor with a query the route accepts, and appends it", async (_where, source) => {
-    const cursor = "1765357200000~0190a000-0000-7000-8000-0000000000aa";
-    const fetchMock = jest.fn(async (_url: string) => ({
-      ok: true,
-      json: async () => ({
-        data: [{ ...review({ id: "r3" }), reviewDescription: "Page two." }],
-        nextCursor: null,
-      }),
-    }));
-    global.fetch = fetchMock as unknown as typeof fetch;
-    section([review()], { nextCursor: cursor, source });
-    fireEvent.click(screen.getByRole("button", { name: "Show more reviews" }));
-    await waitFor(() => expect(screen.getByText("Page two.")).toBeVisible());
-    const url = new URL(
-      String(fetchMock.mock.calls[0][0]),
-      "https://familiarise.test",
-    );
-    expect(url.pathname).toBe("/api/user/reviews");
-    const parsed = publicReviewsQuerySchema.safeParse({
-      consultantId: url.searchParams.get("consultantId"),
-      webinarPlanId: url.searchParams.get("webinarPlanId"),
-      classPlanId: url.searchParams.get("classPlanId"),
-      search: url.searchParams.get("search"),
-      cursor: url.searchParams.get("cursor"),
-    });
-    expect(parsed.success && parsed.data).toMatchObject({
-      ...source,
-      cursor,
-    });
-    expect(
-      screen.queryByRole("button", { name: "Show more reviews" }),
-    ).toBeNull();
-  });
+  ])(
+    "on %s asks for the page after the cursor with a query the route accepts, and appends it",
+    async (_where, source) => {
+      const cursor = "1765357200000~0190a000-0000-7000-8000-0000000000aa";
+      const fetchMock = jest.fn(async (_url: string) => ({
+        ok: true,
+        json: async () => ({
+          data: [{ ...review({ id: "r3" }), reviewDescription: "Page two." }],
+          nextCursor: null,
+        }),
+      }));
+      global.fetch = fetchMock as unknown as typeof fetch;
+      section([review()], { nextCursor: cursor, source });
+      fireEvent.click(
+        screen.getByRole("button", { name: "Show more reviews" }),
+      );
+      await waitFor(() => expect(screen.getByText("Page two.")).toBeVisible());
+      const url = new URL(
+        String(fetchMock.mock.calls[0][0]),
+        "https://familiarise.test",
+      );
+      expect(url.pathname).toBe("/api/user/reviews");
+      const parsed = publicReviewsQuerySchema.safeParse({
+        consultantId: url.searchParams.get("consultantId"),
+        webinarPlanId: url.searchParams.get("webinarPlanId"),
+        classPlanId: url.searchParams.get("classPlanId"),
+        search: url.searchParams.get("search"),
+        cursor: url.searchParams.get("cursor"),
+      });
+      expect(parsed.success && parsed.data).toMatchObject({
+        ...source,
+        cursor,
+      });
+      expect(
+        screen.queryByRole("button", { name: "Show more reviews" }),
+      ).toBeNull();
+    },
+  );
 
   it("offers a signed-out viewer only the sign-in link from a card's menu", async () => {
     section([review()]);

@@ -96,7 +96,8 @@ export async function readOwnScores(
       classPlans: PLAN_SCORE_ARGS,
     },
   });
-  if (!profile) return { publishedRating: null, ratedReviewerCount: 0, plans: [] };
+  if (!profile)
+    return { publishedRating: null, ratedReviewerCount: 0, plans: [] };
   return {
     publishedRating: profile.publishedRating,
     ratedReviewerCount: profile.ratedReviewerCount,

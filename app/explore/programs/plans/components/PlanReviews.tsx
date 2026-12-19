@@ -55,9 +55,7 @@ async function PlanReviewsList({
 /** The plan's reviews, streamed after the rest of the page so they never hold its first paint. */
 export function PlanReviews(props: Readonly<PlanReviewsProps>) {
   return (
-    <Suspense
-      fallback={<Skeleton className="h-48 w-full rounded-2xl" />}
-    >
+    <Suspense fallback={<Skeleton className="h-48 w-full rounded-2xl" />}>
       <PlanReviewsList {...props} />
     </Suspense>
   );
