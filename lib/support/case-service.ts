@@ -931,8 +931,7 @@ async function advanceUserTurnState(
   const nextStatus = existingCase.assignedToId ? "IN_PROGRESS" : "OPEN";
   const moved = await tx.supportCase.updateMany({
     where: {
-      id: input.caseId,
-      status: existingCase.status,
+      ...observedCaseWhere(existingCase),
       activeChannel: existingCase.activeChannel,
       awaitingUserSinceAt: existingCase.awaitingUserSinceAt,
       pausedSeconds: existingCase.pausedSeconds,
@@ -1004,8 +1003,7 @@ async function advanceAgentPublicTurnState(
 
   const moved = await tx.supportCase.updateMany({
     where: {
-      id: input.caseId,
-      status: existingCase.status,
+      ...observedCaseWhere(existingCase),
       updatedAt: existingCase.updatedAt,
       awaitingUserSinceAt: existingCase.awaitingUserSinceAt,
       ...(expectedDate
@@ -1053,14 +1051,25 @@ async function applyTurnStateUpdate(
   if (input.sender === "AGENT" && !input.isInternal) {
     return advanceAgentPublicTurnState(tx, existingCase, input, now);
   }
-  await tx.supportCase.updateMany({
-    where: { id: input.caseId },
+  // An internal note may land on any live case; a public line needs the status it read.
+  const moved = await tx.supportCase.updateMany({
+    where: input.isInternal
+      ? { id: input.caseId, deletedAt: null }
+      : observedCaseWhere(existingCase),
     data: {
       messageSeq: { increment: 1 },
       ...(input.isInternal ? {} : { lastMessageAt: now }),
     },
   });
-  return true;
+  return moved.count > 0;
+}
+
+/** A turn's write holds only while the case is live and still in the status the turn read. */
+function observedCaseWhere(existingCase: {
+  id: string;
+  status: SupportCaseStatus;
+}): Prisma.SupportCaseWhereInput {
+  return { id: existingCase.id, status: existingCase.status, deletedAt: null };
 }
 
 interface CaseTurnFanout {
@@ -1295,7 +1304,7 @@ async function executeAppendTurnTx(
   const existingCase = await tx.supportCase.findUnique({
     where: { id: input.caseId },
   });
-  if (!existingCase) {
+  if (!existingCase || existingCase.deletedAt) {
     return {
       ok: false as const,
       status: 404 as const,
