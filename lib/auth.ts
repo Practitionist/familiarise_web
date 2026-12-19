@@ -35,7 +35,11 @@ import {
 } from "@/lib/auth/account-lifecycle";
 import { reportAuthLogToSentry } from "@/lib/auth/auth-logger";
 import { corePolicy } from "@/lib/auth/core-policy";
-import { sendingStopPolicy } from "@/lib/auth/sending-stop-policy";
+import {
+  claimSignInSlot,
+  sendingStopPolicy,
+} from "@/lib/auth/sending-stop-policy";
+import { releaseSignInSlot } from "@/lib/email/sign-in-slot";
 import {
   SESSION_PROFILES_AND_MEMBERSHIPS_SELECT,
   sessionProfilesAndMemberships,
@@ -249,7 +253,7 @@ export const auth = betterAuth({
         return bcrypt.compare(password, hash);
       },
     },
-    sendResetPassword: async ({ user, token }) => {
+    sendResetPassword: async ({ user, token }, request) => {
       // A new operator's first "reset" is their invitation: the account was
       // created with a random password (lib/auth/operators.ts), so the email
       // says "set your password" until they have enrolled 2FA.
@@ -258,17 +262,27 @@ export const auth = betterAuth({
         twoFactorEnabled?: boolean | null;
       };
       // Better Auth starts this callback before the response; the send itself
-      // begins only after it, so timing cannot reveal the account.
+      // begins only after it, so timing cannot reveal the account. It uses the
+      // sign-in slot the request was admitted with, and gives it back.
+      const slotOf = claimSignInSlot(request);
       void scheduleAfter(async () => {
-        // Loaded on send so the email stack stays out of every route's auth graph.
-        const { sendPasswordResetEmail } = await import("@/lib/email");
-        await sendPasswordResetEmail({
-          email: user.email,
-          name: user.name || "User",
-          token,
-          userId: user.id,
-          invite: isBackofficeRole(role) && twoFactorEnabled !== true,
-        });
+        const slot = slotOf();
+        try {
+          // Loaded on send so the email stack stays out of every route's auth graph.
+          const { sendPasswordResetEmail } = await import("@/lib/email");
+          await sendPasswordResetEmail(
+            {
+              email: user.email,
+              name: user.name || "User",
+              token,
+              userId: user.id,
+              invite: isBackofficeRole(role) && twoFactorEnabled !== true,
+            },
+            slot ? { signInSlot: slot } : {},
+          );
+        } finally {
+          if (slot) await releaseSignInSlot(prisma, slot);
+        }
       }, "auth:reset-password");
     },
     resetPasswordTokenExpiresIn: 1800, // 30 minutes
@@ -627,13 +641,18 @@ export const auth = betterAuth({
       allowedAttempts: 5,
       storeOTP: "hashed",
       disableSignUp: true,
-      sendVerificationOTP: async ({ email, otp, type }) => {
-        // Begins after the response, like the reset link above.
+      sendVerificationOTP: async ({ email, otp, type }, ctx) => {
+        // Begins after the response, like the reset link above, with the request's sign-in slot.
         if (type === "email-verification") {
-          void scheduleAfter(
-            () => sendVerificationCode(email, otp),
-            "auth:verification-code",
-          );
+          const slotOf = claimSignInSlot(ctx?.request);
+          void scheduleAfter(async () => {
+            const slot = slotOf();
+            try {
+              await sendVerificationCode(email, otp, slot);
+            } finally {
+              if (slot) await releaseSignInSlot(prisma, slot);
+            }
+          }, "auth:verification-code");
         }
       },
     }),

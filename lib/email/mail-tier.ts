@@ -99,6 +99,8 @@ export const READ_LIMIT_CURRENT_MS = 24 * 60 * 60_000;
 
 export interface QuotaWindow {
   used: number | null;
+  /** Sign-in slots admitted requests hold; lower tiers count them as used, so none eats a held slot. */
+  reserved?: number;
   limit: number | null;
   /** When the window resets; past it, its numbers hold nothing until they are read again. */
   resetsAt: Date | null;
@@ -133,7 +135,9 @@ export function tierHold(
     const { used, limit, resetsAt } = usage[window];
     if (used === null || limit === null) continue;
     if (resetsAt !== null && resetsAt <= now) continue;
-    if (used * 100 < TIER_LINE_PERCENT[tier] * limit) continue;
+    const counted =
+      tier === "SIGN_IN" ? used : used + (usage[window].reserved ?? 0);
+    if (counted * 100 < TIER_LINE_PERCENT[tier] * limit) continue;
     if (resetsAt !== null && (latestKnown === null || resetsAt > latestKnown)) {
       latestKnown = resetsAt;
     }

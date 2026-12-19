@@ -3,6 +3,7 @@ import type { BetterAuthPlugin } from "better-auth";
 import { createAuthMiddleware } from "better-auth/api";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
+import type { SignInSlot } from "@/lib/email/sign-in-slot";
 import { scheduleAfter } from "@/lib/api/after-safe";
 import { AUTH_PROVIDERS } from "@/lib/auth-providers";
 import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
@@ -140,6 +141,7 @@ export async function provisionNewUser(
 export async function sendVerificationCode(
   email: string,
   otp: string,
+  signInSlot: SignInSlot | null = null,
 ): Promise<void> {
   const user = await prisma.user.findUnique({
     where: { email },
@@ -148,11 +150,14 @@ export async function sendVerificationCode(
   if (!user || user.emailVerified) return;
   await emailSenders()
     .then(({ sendVerificationEmail }) =>
-      sendVerificationEmail({
-        email,
-        otp,
-        expiresInMinutes: VERIFICATION_CODE_TTL_SECONDS / 60,
-      }),
+      sendVerificationEmail(
+        {
+          email,
+          otp,
+          expiresInMinutes: VERIFICATION_CODE_TTL_SECONDS / 60,
+        },
+        signInSlot ? { signInSlot } : {},
+      ),
     )
     .catch((error) => {
       reportAuthFailure(error, "verification-email");
