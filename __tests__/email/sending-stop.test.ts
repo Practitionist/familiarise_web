@@ -114,8 +114,9 @@ describe("passSendingGate with quota reserves", () => {
     });
   });
 
-  it("shows System health the quota and the held tiers with no stop, and nothing below the first line", async () => {
-    const reader = (used: number) => ({
+  it("shows System health the quota, the held tiers, both limit sources and who set the plan's", async () => {
+    const setAt = at("2026-12-18T09:00:00Z");
+    const reader = (used: number, extra = {}) => ({
       ...fakeStopStore(null, {
         dailyUsed: used,
         dailyLimit: 100,
@@ -123,11 +124,22 @@ describe("passSendingGate with quota reserves", () => {
         monthlyUsed: 1_200,
         monthlyLimit: 3_000,
         monthlyResetsAt: at("2027-01-01T00:00:00Z"),
+        dailyPlanLimit: 100,
+        monthlyPlanLimit: 3_000,
+        planLimitSetAt: setAt,
+        planLimitOpsActionId: "ops-1",
+        ...extra,
       }),
       emailOutbox: { count: jest.fn().mockResolvedValue(7) },
+      opsActionLog: {
+        findUnique: jest.fn().mockResolvedValue({ actor: { name: "Asha" } }),
+      },
     });
-    expect(await readSendingStopView(reader(49), now)).toBeNull();
-    expect(await readSendingStopView(reader(80), now)).toEqual({
+    expect(await readSendingStopView(reader(49), now, true)).toMatchObject({
+      heldTiers: [],
+      reserveOff: false,
+    });
+    expect(await readSendingStopView(reader(80), now, true)).toEqual({
       stop: null,
       usage: [
         { window: "daily", used: 80, limit: 100 },
@@ -135,7 +147,31 @@ describe("passSendingGate with quota reserves", () => {
       ],
       heldTiers: ["OPTIONAL", "CAMPAIGN"],
       waiting: 7,
+      limits: [
+        { window: "daily", inForce: 100, read: null, plan: 100 },
+        { window: "monthly", inForce: 3_000, read: null, plan: 3_000 },
+      ],
+      limitsFrom: "admin",
+      usageReadAt: null,
+      planSetBy: { name: "Asha", at: setAt.toISOString() },
+      reserveOff: false,
     });
+  });
+
+  // The warning: a real sender, and no monthly limit from either source.
+  it.each<[string, Record<string, unknown>, boolean, boolean]>([
+    ["no monthly limit, a key", { monthlyLimit: null }, true, true],
+    ["no monthly limit, no key", { monthlyLimit: null }, false, false],
+    ["a monthly limit, a key", {}, true, false],
+  ])("warns that the reserve is off: %s", async (_, extra, key, warned) => {
+    const reader = {
+      ...fakeStopStore(null, { monthlyLimit: 3_000, ...extra }),
+      emailOutbox: { count: jest.fn().mockResolvedValue(0) },
+      opsActionLog: { findUnique: jest.fn() },
+    };
+    expect((await readSendingStopView(reader, now, key)).reserveOff).toBe(
+      warned,
+    );
   });
 });
 

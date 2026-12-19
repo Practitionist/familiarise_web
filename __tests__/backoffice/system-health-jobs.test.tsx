@@ -732,6 +732,11 @@ describe("banners", () => {
           usage: [],
           heldTiers: [],
           waiting: 12,
+          limits: [],
+          limitsFrom: "admin",
+          usageReadAt: null,
+          planSetBy: null,
+          reserveOff: false,
         }}
       />,
     );
@@ -753,6 +758,11 @@ describe("banners", () => {
           ],
           heldTiers: ["OPTIONAL", "CAMPAIGN"],
           waiting: 3,
+          limits: [],
+          limitsFrom: "admin",
+          usageReadAt: null,
+          planSetBy: null,
+          reserveOff: false,
         }}
       />,
     );
@@ -760,6 +770,30 @@ describe("banners", () => {
       "Email quota: daily 80 of 100 used, monthly 1200 of 3000 used; optional and campaign mail held until the quota resets or allows more, 3 emails waiting.",
     );
     expect(screen.queryByText(/^Email sending stopped/)).toBeNull();
+  });
+
+  it("warns that the email reserve is off while no monthly limit is known", () => {
+    wrap(
+      <SystemHealthBanners
+        fleet={RUNNING_SCHEDULE}
+        emailStop={{
+          stop: null,
+          usage: [],
+          heldTiers: [],
+          waiting: 0,
+          limits: [],
+          limitsFrom: "admin",
+          usageReadAt: null,
+          planSetBy: null,
+          reserveOff: true,
+        }}
+      />,
+    );
+    expect(
+      screen.getByText(
+        /^Email reserve is off: no plan limit is known for the month/,
+      ),
+    ).toBeTruthy();
   });
 
   it("claims nothing when the switch could not be read", async () => {

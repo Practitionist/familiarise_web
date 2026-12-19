@@ -28,6 +28,14 @@ export interface FakeUsage {
   monthlyUsed?: number | null;
   monthlyLimit?: number | null;
   monthlyResetsAt?: Date | null;
+  dailyReadLimit?: number | null;
+  monthlyReadLimit?: number | null;
+  dailyPlanLimit?: number | null;
+  monthlyPlanLimit?: number | null;
+  limitsFromRead?: boolean;
+  usageReadAt?: Date | null;
+  planLimitSetAt?: Date | null;
+  planLimitOpsActionId?: string | null;
 }
 
 type Row = FakeStop & { trialUntil: Date | null; alertedAt: Date | null };
@@ -72,6 +80,14 @@ const NO_USAGE: Required<FakeUsage> = {
   monthlyUsed: null,
   monthlyLimit: null,
   monthlyResetsAt: null,
+  dailyReadLimit: null,
+  monthlyReadLimit: null,
+  dailyPlanLimit: null,
+  monthlyPlanLimit: null,
+  limitsFromRead: false,
+  usageReadAt: null,
+  planLimitSetAt: null,
+  planLimitOpsActionId: null,
 };
 
 export function fakeStopStore(
