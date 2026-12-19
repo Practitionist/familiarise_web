@@ -190,7 +190,7 @@ Four rails confirm in the checkout transaction itself, because there is nothing 
 
 - **Wallet, invoice accrual and licence** (`isOrgSponsoredPayment`): the order id is synthetic (`org_wallet_…`, `org_invoice_…`, `org_license_…`), the payment is born `SUCCEEDED`, and the funding leg is `WALLET`, `INVOICE_ACCRUAL` or a zero-value `LICENSE`. A wallet debit is refused if it has no `Dr WALLET` line in the booking journal (`assertWalletDebitJournaled`).
 - **Free** (`amount === 0` with credits applied): the order id is `free_…` and no funding leg is written because there is no funding amount; the only leg is the `REFERRAL_CREDIT` leg for the credit.
-- **Mock** (`isMockPayment`, honoured only when `NODE_ENV === "development"`): an `order_mock_…` id and a `SUCCEEDED` row for local work.
+- **Mock** (`isMockPayment`, honoured only when `NODE_ENV === "development"`): an `order_mock_…` id and a `SUCCEEDED` `CARD` row for local work. Only this rail stores `Payment.isMockPayment`; the wallet, invoice, licence and free rails store `paymentMethod` `NONE` with the flag false, even under Mock Pay (read it through `isDevelopmentMockPayment`).
 
 These payments never see a capture webhook, so checkout also mints the consumer tax invoice, stages the booked notice in its commit (no receipt; a subscription's waits until its sessions are placed) and ensures the chat channels itself. Their refunds do not go to a gateway; see [refunds](../30-refunds-disputes/01-refunds.md).
 
