@@ -168,8 +168,8 @@ function EmailNotices({
   return (
     <div className="mb-3 space-y-1 text-sm">
       <p className="text-muted-foreground">
-        {allowance.used} of {allowance.limit} invitation emails sent in the
-        last 24 hours
+        {allowance.used} of {allowance.limit} invitation emails sent in the last
+        24 hours
         {allowance.freesAt
           ? `; the next can go after ${when(allowance.freesAt)}.`
           : "."}

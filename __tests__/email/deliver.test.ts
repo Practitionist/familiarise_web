@@ -436,21 +436,21 @@ describe("credential emails", () => {
   it.each(["EMAIL_VERIFICATION", "ORG_INVITATION"])(
     "%s stages a redacted body so the outbox never holds a live code or link",
     async (emailType) => {
-    process.env.RESEND_API_KEY = "re_test";
-    mockCreate.mockResolvedValue({ id: "fe-cred" });
-    mockSend.mockResolvedValue({ data: { id: "re-cred" }, error: null });
-    mockUpdate.mockResolvedValue({});
+      process.env.RESEND_API_KEY = "re_test";
+      mockCreate.mockResolvedValue({ id: "fe-cred" });
+      mockSend.mockResolvedValue({ data: { id: "re-cred" }, error: null });
+      mockUpdate.mockResolvedValue({});
 
-    await deliver(
-      { ...message, html: "<p>123456</p>", text: "123456" },
-      emailType,
-    );
+      await deliver(
+        { ...message, html: "<p>123456</p>", text: "123456" },
+        emailType,
+      );
 
-    const data = mockCreate.mock.calls[0][0].data;
-    expect(data.htmlBody).not.toContain("123456");
-    expect(data.textBody).toBeNull();
-    // The inline send still carries the real message.
-    expect(mockSend.mock.calls[0][0].html).toContain("123456");
+      const data = mockCreate.mock.calls[0][0].data;
+      expect(data.htmlBody).not.toContain("123456");
+      expect(data.textBody).toBeNull();
+      // The inline send still carries the real message.
+      expect(mockSend.mock.calls[0][0].html).toContain("123456");
     },
   );
 });

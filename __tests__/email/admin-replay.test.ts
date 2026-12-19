@@ -114,18 +114,18 @@ it("rechecks the recipient in the transaction, requeues by CAS and audits once w
 it.each(["PAYMENT_SUCCESS", "collaborator_invited"])(
   "replays a never-attempted %s dead letter regardless of age",
   async (emailType) => {
-  mockFind.mockResolvedValue([
-    {
-      ...row,
-      emailType,
-      firstAttemptAt: null,
-      updatedAt: new Date(Date.now() - 72 * HOUR),
-    },
-  ]);
-  expect((await post({ ids: ["fe1"], reason: "Key restored" })).status).toBe(
-    200,
-  );
-  expect(mockMove).toHaveBeenCalledTimes(1);
+    mockFind.mockResolvedValue([
+      {
+        ...row,
+        emailType,
+        firstAttemptAt: null,
+        updatedAt: new Date(Date.now() - 72 * HOUR),
+      },
+    ]);
+    expect((await post({ ids: ["fe1"], reason: "Key restored" })).status).toBe(
+      200,
+    );
+    expect(mockMove).toHaveBeenCalledTimes(1);
   },
 );
 

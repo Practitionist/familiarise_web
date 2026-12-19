@@ -111,14 +111,14 @@ function ImportSummary({ progress }: Readonly<{ progress: Progress }>) {
       {dailyLimited > 0 && (
         <p>
           {dailyLimited} invitation emails were not sent: this organization
-          reached its daily limit. They show as Not sent under Invitations;
-          use Send all unsent after {when(progress.dailyLimitFreesAt)}.
+          reached its daily limit. They show as Not sent under Invitations; use
+          Send all unsent after {when(progress.dailyLimitFreesAt)}.
         </p>
       )}
       {notSent > 0 && (
         <p>
-          {notSent} invitation emails were not sent. They show as Not sent
-          under Invitations, where you can send them again.
+          {notSent} invitation emails were not sent. They show as Not sent under
+          Invitations, where you can send them again.
         </p>
       )}
       {progress.pausedUntil && (

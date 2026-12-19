@@ -48,7 +48,10 @@ export async function POST(
     select: { id: true, email: true, role: true, persona: true, status: true },
   });
   if (!invitation) {
-    return NextResponse.json({ error: "Invitation not found" }, { status: 404 });
+    return NextResponse.json(
+      { error: "Invitation not found" },
+      { status: 404 },
+    );
   }
   if (invitation.status !== "PENDING") {
     return NextResponse.json(

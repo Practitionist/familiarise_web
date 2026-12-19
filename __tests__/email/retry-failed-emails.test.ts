@@ -461,25 +461,25 @@ describe("runEmailRetryTick — terminal and expired rows (#1298)", () => {
   it.each(["PASSWORD_RESET", "ORG_INVITATION"])(
     "dead-letters a %s row without sending: its body is redacted",
     async (emailType) => {
-    const stub = makePrismaStub(makeRow({ emailType }));
-    const resend = mockResend(async () => ({
-      data: { id: "re-never" },
-      error: null,
-      headers: null,
-    }));
+      const stub = makePrismaStub(makeRow({ emailType }));
+      const resend = mockResend(async () => ({
+        data: { id: "re-never" },
+        error: null,
+        headers: null,
+      }));
 
-    const result = await runEmailRetryTick({
-      prisma: stub.prisma,
-      resend,
-      now: () => FROZEN_NOW_MS,
-    });
+      const result = await runEmailRetryTick({
+        prisma: stub.prisma,
+        resend,
+        now: () => FROZEN_NOW_MS,
+      });
 
-    expect(resend.send).not.toHaveBeenCalled();
-    expect(result.deadLettered).toBe(1);
-    expect(stub.updates[0].data).toMatchObject({ status: "DEAD_LETTER" });
-    expect((stub.updates[0].data as { lastError: string }).lastError).toContain(
-      "single-use credential",
-    );
+      expect(resend.send).not.toHaveBeenCalled();
+      expect(result.deadLettered).toBe(1);
+      expect(stub.updates[0].data).toMatchObject({ status: "DEAD_LETTER" });
+      expect(
+        (stub.updates[0].data as { lastError: string }).lastError,
+      ).toContain("single-use credential");
     },
   );
 

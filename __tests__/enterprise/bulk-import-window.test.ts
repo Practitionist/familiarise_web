@@ -56,40 +56,48 @@ beforeEach(() => {
     member: { id: "m-owner", role: "OWNER" },
     org: { id: "org-1", name: "Acme", status: "ACTIVE", canSponsor: true },
   });
-  mockIssue.mockImplementation(async (_tx: unknown, input: { email: string }) => {
-    jest.setSystemTime(Date.now() + ENTRY_MS);
-    const existing = pending.get(input.email);
-    const invitation = existing ?? {
-      id: `inv-${pending.size}`,
-      token: `tok-${pending.size}`,
-    };
-    pending.set(input.email, invitation);
-    return {
-      invitation,
-      wasExisting: existing !== undefined,
-      stagedBells: [],
-      stagedEmail: {
-        emailType: "ORG_INVITATION",
-        staged: { id: `row-${invitation.id}`, idempotencyKey: "k" },
-        message: { from: "f", to: input.email, subject: "s", html: "h" },
-      },
-      emailLimit: null,
-    };
-  });
+  mockIssue.mockImplementation(
+    async (_tx: unknown, input: { email: string }) => {
+      jest.setSystemTime(Date.now() + ENTRY_MS);
+      const existing = pending.get(input.email);
+      const invitation = existing ?? {
+        id: `inv-${pending.size}`,
+        token: `tok-${pending.size}`,
+      };
+      pending.set(input.email, invitation);
+      return {
+        invitation,
+        wasExisting: existing !== undefined,
+        stagedBells: [],
+        stagedEmail: {
+          emailType: "ORG_INVITATION",
+          staged: { id: `row-${invitation.id}`, idempotencyKey: "k" },
+          message: { from: "f", to: input.email, subject: "s", html: "h" },
+        },
+        emailLimit: null,
+      };
+    },
+  );
   mockAttemptOne.mockResolvedValue({ sent: true, stoppedBy: null });
 });
 afterEach(() => jest.useRealTimers());
 
 async function post(body: unknown) {
   const res = await POST(
-    new NextRequest("https://app.test/api/organizations/org-1/members/bulk-import", {
-      method: "POST",
-      body: JSON.stringify(body),
-      headers: { "Content-Type": "application/json" },
-    }),
+    new NextRequest(
+      "https://app.test/api/organizations/org-1/members/bulk-import",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+        headers: { "Content-Type": "application/json" },
+      },
+    ),
     { params: Promise.resolve({ orgId: "org-1" }) },
   );
-  return { status: res.status, body: BulkImportResponseSchema.parse(await res.json()) };
+  return {
+    status: res.status,
+    body: BulkImportResponseSchema.parse(await res.json()),
+  };
 }
 
 describe("bulk import within the edge limit", () => {

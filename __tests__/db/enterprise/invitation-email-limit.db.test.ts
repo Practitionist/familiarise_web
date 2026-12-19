@@ -21,7 +21,6 @@ import {
 } from "../../../lib/enterprise/invitation-email";
 import { inRolledBackTransaction } from "../rollback-harness";
 
-const DAY = 86_400_000;
 const OLD_MODE = process.env.EMAIL_DELIVERY_MODE;
 beforeAll(() => {
   process.env.EMAIL_DELIVERY_MODE = "live";
@@ -234,8 +233,8 @@ describe("the limit under concurrency", () => {
 
     expect(results.filter((r) => r.emailLimit === null)).toHaveLength(1);
     expect(results.filter((r) => r.emailLimit !== null)).toHaveLength(1);
-    expect((await orgInvitationEmailUse(prisma, w.orgId, new Date())).used).toBe(
-      ORG_INVITATION_DAILY_EMAILS,
-    );
+    expect(
+      (await orgInvitationEmailUse(prisma, w.orgId, new Date())).used,
+    ).toBe(ORG_INVITATION_DAILY_EMAILS);
   });
 });

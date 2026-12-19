@@ -30,7 +30,10 @@ type Row = {
   createdAt: Date;
 };
 
-const store: { invitations: Inv[]; outbox: Row[] } = { invitations: [], outbox: [] };
+const store: { invitations: Inv[]; outbox: Row[] } = {
+  invitations: [],
+  outbox: [],
+};
 const mockRequireOrgAccess = jest.fn();
 const mockAttemptOne = jest.fn();
 const mockStageEmail = jest.fn();
@@ -46,7 +49,9 @@ const byWhere = (where: Partial<Inv>) =>
 const mockTx = {
   orgMembership: { findFirst: jest.fn(async () => null) },
   invitation: {
-    findFirst: jest.fn(async ({ where }: { where: Partial<Inv> }) => byWhere(where)),
+    findFirst: jest.fn(async ({ where }: { where: Partial<Inv> }) =>
+      byWhere(where),
+    ),
     findMany: jest.fn(
       async ({
         where,
@@ -59,11 +64,19 @@ const mockTx = {
           .filter((i) => !where.status || i.status === where.status)
           .sort((a, b) => +a.createdAt - +b.createdAt)
           .map((i) =>
-            Object.fromEntries(Object.keys(select).map((k) => [k, i[k as keyof Inv]])),
+            Object.fromEntries(
+              Object.keys(select).map((k) => [k, i[k as keyof Inv]]),
+            ),
           ),
     ),
     update: jest.fn(
-      async ({ where, data }: { where: { id: string }; data: Partial<Inv> }) => {
+      async ({
+        where,
+        data,
+      }: {
+        where: { id: string };
+        data: Partial<Inv>;
+      }) => {
         const inv = byWhere({ id: where.id }) as Inv;
         Object.assign(inv, data);
         return { ...inv };
@@ -155,7 +168,12 @@ function inv(id: string, overrides: Partial<Inv> = {}): Inv {
     ...overrides,
   };
 }
-const row = (invitationId: string, status: string, lastError: string | null, ageMs = 0): Row => ({
+const row = (
+  invitationId: string,
+  status: string,
+  lastError: string | null,
+  ageMs = 0,
+): Row => ({
   entityRef: `orgInvite:${invitationId}`,
   status,
   lastError,
@@ -167,7 +185,9 @@ const req = (method: string, body?: unknown) =>
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
 const callResend = (invitationId: string) =>
-  resend(req("POST"), { params: Promise.resolve({ orgId: "org-1", invitationId }) });
+  resend(req("POST"), {
+    params: Promise.resolve({ orgId: "org-1", invitationId }),
+  });
 const callSendUnsent = () =>
   sendUnsent(req("POST"), { params: Promise.resolve({ orgId: "org-1" }) });
 
@@ -190,9 +210,14 @@ afterEach(() => jest.useRealTimers());
 
 describe("GET: each invitation's email delivery", () => {
   it("maps the newest outbox row to a state and returns nothing else about the email", async () => {
-    store.invitations = ["sent", "sending", "unconfirmed", "capped", "none", "newest"].map(
-      (id) => inv(id),
-    );
+    store.invitations = [
+      "sent",
+      "sending",
+      "unconfirmed",
+      "capped",
+      "none",
+      "newest",
+    ].map((id) => inv(id));
     store.outbox = [
       row("sent", "SENT", null),
       row("sending", "PENDING", null),
@@ -201,13 +226,19 @@ describe("GET: each invitation's email delivery", () => {
       row("newest", "SENT", null, 60_000),
       row("newest", "DEAD_LETTER", "stopped:daily_quota: not sent"),
     ];
-    mockUse.mockResolvedValue([{ used: 12, oldest: new Date(+NOW - 3_600_000) }]);
+    mockUse.mockResolvedValue([
+      { used: 12, oldest: new Date(+NOW - 3_600_000) },
+    ]);
 
-    const res = await list(req("GET"), { params: Promise.resolve({ orgId: "org-1" }) });
+    const res = await list(req("GET"), {
+      params: Promise.resolve({ orgId: "org-1" }),
+    });
     const json = await res.json();
     const body = InvitationsListResponseSchema.parse(json);
 
-    expect(Object.fromEntries(body.data.map((i) => [i.id, i.emailDelivery]))).toEqual({
+    expect(
+      Object.fromEntries(body.data.map((i) => [i.id, i.emailDelivery])),
+    ).toEqual({
       sent: "sent",
       sending: "sending",
       unconfirmed: "not_sent",
@@ -227,7 +258,9 @@ describe("GET: each invitation's email delivery", () => {
       "status",
       "token",
     ]);
-    expect(JSON.stringify(json)).not.toMatch(/lastError|resendId|htmlBody|review:|capped:/);
+    expect(JSON.stringify(json)).not.toMatch(
+      /lastError|resendId|htmlBody|review:|capped:/,
+    );
     expect(body.emailAllowance).toEqual({ limit: 30, used: 12, freesAt: null });
     expect(body.sendingStop).toBeNull();
   });
@@ -271,14 +304,22 @@ describe("POST resend: Send again", () => {
     ["an accepted invitation", inv("a", { status: "ACCEPTED" }), "ACTIVE", 409],
     ["a canceled invitation", inv("a", { status: "CANCELED" }), "ACTIVE", 409],
     ["a suspended organisation", inv("a"), "SUSPENDED", 409],
-    ["another organisation's invitation", inv("a", { organizationId: "org-2" }), "ACTIVE", 404],
-  ])("answers %s with %s and writes nothing", async (_, invitation, orgStatus, code) => {
-    mockRequireOrgAccess.mockResolvedValue(access("OWNER", orgStatus));
-    store.invitations = [invitation];
+    [
+      "another organisation's invitation",
+      inv("a", { organizationId: "org-2" }),
+      "ACTIVE",
+      404,
+    ],
+  ])(
+    "answers %s with %s and writes nothing",
+    async (_, invitation, orgStatus, code) => {
+      mockRequireOrgAccess.mockResolvedValue(access("OWNER", orgStatus));
+      store.invitations = [invitation];
 
-    expect((await callResend("a")).status).toBe(code);
-    expect(mockTx.invitation.update).not.toHaveBeenCalled();
-  });
+      expect((await callResend("a")).status).toBe(code);
+      expect(mockTx.invitation.update).not.toHaveBeenCalled();
+    },
+  );
 
   it("is refused while sending is stopped, naming the time, and refreshes nothing", async () => {
     store.invitations = [inv("a")];
@@ -340,7 +381,12 @@ describe("POST send-unsent: Send all unsent", () => {
       "newer@learner.test",
       "capped@learner.test",
     ]);
-    expect(body).toMatchObject({ reissued: 3, sent: 3, ownerOnly: 1, remaining: 0 });
+    expect(body).toMatchObject({
+      reissued: 3,
+      sent: 3,
+      ownerOnly: 1,
+      remaining: 0,
+    });
   });
 
   it("stops at 20 s and answers with the unsent invitations it did not reach", async () => {
@@ -363,14 +409,22 @@ describe("POST send-unsent: Send all unsent", () => {
 
 describe("the daily invitation email limit", () => {
   it("records the 31st invitation's email as not sent, and the invitation is still issued", async () => {
-    mockUse.mockResolvedValue([{ used: 30, oldest: new Date(+NOW - 3_600_000) }]);
-    mockTx.invitation.create.mockImplementation(async ({ data }: { data: Partial<Inv> }) => ({
-      ...inv("new"),
-      ...data,
-    }));
+    mockUse.mockResolvedValue([
+      { used: 30, oldest: new Date(+NOW - 3_600_000) },
+    ]);
+    mockTx.invitation.create.mockImplementation(
+      async ({ data }: { data: Partial<Inv> }) => ({
+        ...inv("new"),
+        ...data,
+      }),
+    );
 
     const res = await invite(
-      req("POST", { email: "new@learner.test", role: "MEMBER", persona: "LEARNER" }),
+      req("POST", {
+        email: "new@learner.test",
+        role: "MEMBER",
+        persona: "LEARNER",
+      }),
       { params: Promise.resolve({ orgId: "org-1" }) },
     );
     const body = CreateInvitationResponseSchema.parse(await res.json());

@@ -28,7 +28,11 @@ jest.mock("@/lib/auth-session-lookup", () => ({
   lookupSession: async () => ({
     kind: "found",
     session: {
-      user: { ...mockSessionUser, email: "x@acme.test", twoFactorEnabled: true },
+      user: {
+        ...mockSessionUser,
+        email: "x@acme.test",
+        twoFactorEnabled: true,
+      },
       session: { createdAt: new Date(), reauthenticatedAt: null },
     },
   }),
@@ -89,7 +93,9 @@ const req = (method: string) =>
 
 const call = {
   list: () =>
-    listInvitations(req("GET"), { params: Promise.resolve({ orgId: "org-1" }) }),
+    listInvitations(req("GET"), {
+      params: Promise.resolve({ orgId: "org-1" }),
+    }),
   resend: () =>
     resend(req("POST"), {
       params: Promise.resolve({ orgId: "org-1", invitationId: INVITATION }),

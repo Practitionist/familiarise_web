@@ -8,9 +8,12 @@ jest.mock("@/app/dashboard/organization/[orgId]/useOrgRole", () => ({
   useOrgRole: () => ({ role: "OWNER", canSponsor: false, canHost: true }),
   useRequireOrgAccess: () => ({ allowed: true, isLoading: false }),
 }));
-jest.mock("@/app/dashboard/organization/[orgId]/members/AddPeopleDialog", () => ({
-  AddPeopleDialog: () => null,
-}));
+jest.mock(
+  "@/app/dashboard/organization/[orgId]/members/AddPeopleDialog",
+  () => ({
+    AddPeopleDialog: () => null,
+  }),
+);
 
 import { MemberInvitationsPanel } from "@/app/dashboard/organization/[orgId]/members/MemberInvitationsPanel";
 import type { InvitationRow } from "@/schemas/organizations";
@@ -22,7 +25,10 @@ const json = (body: unknown) => ({
   headers: new Headers({ "content-type": "application/json" }),
   json: async () => body,
 });
-const invitation = (id: string, emailDelivery: InvitationRow["emailDelivery"]) => ({
+const invitation = (
+  id: string,
+  emailDelivery: InvitationRow["emailDelivery"],
+) => ({
   id,
   token: `tok-${id}`,
   email: `${id}@learner.test`,
@@ -45,13 +51,21 @@ beforeEach(() => {
           invitation("lost", "not_sent"),
           invitation("capped", "daily_limit"),
         ],
-        emailAllowance: { limit: 30, used: 30, freesAt: "2026-12-22T09:00:00.000Z" },
+        emailAllowance: {
+          limit: 30,
+          used: 30,
+          freesAt: "2026-12-22T09:00:00.000Z",
+        },
         sendingStop: null,
       });
     }
     if (url.endsWith("/resend")) {
       return json({
-        invitation: { id: "lost", status: "PENDING", expiresAt: "2027-01-05T00:00:00.000Z" },
+        invitation: {
+          id: "lost",
+          status: "PENDING",
+          expiresAt: "2027-01-05T00:00:00.000Z",
+        },
         delivery: "sent",
         sendingStop: null,
       });
@@ -70,7 +84,9 @@ beforeEach(() => {
 });
 
 function renderPanel() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   render(
     <QueryClientProvider client={client}>
       <MemberInvitationsPanel orgId="org-1" />
@@ -83,9 +99,13 @@ describe("MemberInvitationsPanel shows each invitation's email", () => {
     renderPanel();
 
     // The table renders each row twice (table and card layouts).
-    expect((await screen.findAllByText("Email sent")).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("Email sent")).length).toBeGreaterThan(
+      0,
+    );
     expect(screen.getAllByText("Not sent").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Not sent: daily limit reached").length).toBeGreaterThan(0);
+    expect(
+      screen.getAllByText("Not sent: daily limit reached").length,
+    ).toBeGreaterThan(0);
     expect(screen.getByText(/30 of 30 invitation emails/)).toBeInTheDocument();
   });
 
@@ -94,7 +114,9 @@ describe("MemberInvitationsPanel shows each invitation's email", () => {
     await screen.findAllByText("Not sent");
 
     fireEvent.click(
-      screen.getAllByRole("button", { name: "Send again to lost@learner.test" })[0],
+      screen.getAllByRole("button", {
+        name: "Send again to lost@learner.test",
+      })[0],
     );
 
     await waitFor(() =>
@@ -108,7 +130,9 @@ describe("MemberInvitationsPanel shows each invitation's email", () => {
   it("Send all unsent names the count and posts to send-unsent", async () => {
     renderPanel();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Send all unsent (2)" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Send all unsent (2)" }),
+    );
 
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(

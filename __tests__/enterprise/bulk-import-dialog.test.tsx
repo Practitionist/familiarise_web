@@ -28,11 +28,16 @@ function answer(body: Partial<BulkImportResponse>) {
     }),
   };
 }
-const sent = (email: string) => ({ email, ok: true, delivery: "sent" as const });
+const sent = (email: string) => ({
+  email,
+  ok: true,
+  delivery: "sent" as const,
+});
 /** What the dialog posted, read with the route's own schema. */
 const posted = (call: number) =>
-  BulkImportRequestSchema.parse(JSON.parse(fetchMock.mock.calls[call][1].body))
-    .entries.map((e) => e.email);
+  BulkImportRequestSchema.parse(
+    JSON.parse(fetchMock.mock.calls[call][1].body),
+  ).entries.map((e) => e.email);
 
 beforeEach(() => {
   fetchMock.mockReset();
@@ -40,7 +45,9 @@ beforeEach(() => {
 });
 
 function open() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   render(
     <QueryClientProvider client={client}>
       <BulkImportDialog orgId="org-1" />
@@ -57,7 +64,10 @@ describe("BulkImportDialog continues a large import", () => {
   it("posts exactly the entries the last request did not reach, until none are left", async () => {
     fetchMock
       .mockResolvedValueOnce(
-        answer({ results: [sent("a@acme.test")], notReached: ["b@acme.test", "c@acme.test"] }),
+        answer({
+          results: [sent("a@acme.test")],
+          notReached: ["b@acme.test", "c@acme.test"],
+        }),
       )
       .mockResolvedValueOnce(
         answer({ results: [sent("b@acme.test"), sent("c@acme.test")] }),
@@ -76,7 +86,10 @@ describe("BulkImportDialog continues a large import", () => {
       answer({
         results: [{ email: "a@acme.test", ok: true, delivery: "not_sent" }],
         notReached: ["b@acme.test", "c@acme.test"],
-        sendingStop: { reason: "DAILY_QUOTA", until: "2026-12-22T00:00:00.000Z" },
+        sendingStop: {
+          reason: "DAILY_QUOTA",
+          until: "2026-12-22T00:00:00.000Z",
+        },
       }),
     );
 
@@ -98,12 +111,17 @@ describe("BulkImportDialog continues a large import", () => {
     open();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     release(
-      answer({ results: [sent("a@acme.test")], notReached: ["b@acme.test", "c@acme.test"] }),
+      answer({
+        results: [sent("a@acme.test")],
+        notReached: ["b@acme.test", "c@acme.test"],
+      }),
     );
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole("button", { name: /bulk import/i }));
 
-    expect(await screen.findByText(/2 people not reached yet/i)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/2 people not reached yet/i),
+    ).toBeInTheDocument();
     expect((screen.getByLabelText("People") as HTMLTextAreaElement).value).toBe(
       "b@acme.test, B\nc@acme.test, C",
     );

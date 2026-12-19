@@ -194,10 +194,7 @@ async function runEntries<T>(
 }
 
 /** Resolves with the work's failure, or "late" once the answer-by time passes. */
-async function answerBy(
-  work: Promise<void>,
-  startedAt: number,
-): Promise<void> {
+async function answerBy(work: Promise<void>, startedAt: number): Promise<void> {
   const settled = work.then(
     () => null,
     (error: unknown) => ({ error }),
