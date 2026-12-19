@@ -118,7 +118,5 @@ Auto-close polling uses Prisma `updateMany` on `autoCloseLastAttemptAt`, committ
 
 ## Deprecated & Superseded Approaches
 
-- Acknowledgement by the first staff reply, resolving without a customer note, a public form that let submissions through when Turnstile could not answer, and one 180-day purge of files and text: replaced by the rules above.
-
 - The class-wide cancel listed as planned: it exists (`classSeries.money`) and now refuses while a seat's payment owes another refund.
 - A losing refund door's `owed-already-held:` event read by nobody: it now holds the earnings and shows on the Refunds tab.

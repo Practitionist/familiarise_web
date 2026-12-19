@@ -210,7 +210,7 @@ const unverifiedRefusal = () =>
     { status: 503 },
   );
 
-/** Null when the token passes, or when keys are unset outside production; never accepts unverified otherwise. */
+/** Null when the token passes, or when keys are unset off a deployed build (`next dev`, tests); never accepts unverified otherwise. */
 async function turnstileRefusal(
   req: NextRequest,
   ip: string,
@@ -221,8 +221,9 @@ async function turnstileRefusal(
     siteKey: process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY,
     sentryEnvironment,
   });
+  // Every deployed context carries the keys (production, previews, branch deploys); a build without them refuses.
   if (!secretKey)
-    return sentryEnvironment === "production" ? unverifiedRefusal() : null;
+    return process.env.NODE_ENV === "production" ? unverifiedRefusal() : null;
   const verdict = await verifyTurnstileToken(
     req.headers.get("x-captcha-response"),
     {

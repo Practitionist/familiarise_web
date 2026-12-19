@@ -276,9 +276,11 @@ export function CaseWorkspace({
       insert(macro.body);
       return;
     }
-    // The reply is the resolution note: one write sends it and resolves.
+    // On an open case the reply is the resolution note, one write; on a resolved one it answers as a reply.
     try {
-      await resolve.mutateAsync(macro.body);
+      if (data.status === "RESOLVED")
+        await reply.mutateAsync({ message: macro.body, note: false });
+      else await resolve.mutateAsync(macro.body);
     } catch {
       insert(macro.body);
     }
@@ -652,19 +654,18 @@ export function CaseWorkspace({
         </AlertDialogContent>
       </AlertDialog>
       <ResolveCaseDialog
+        // A note typed for one case never carries into another.
+        key={data.caseId}
         open={resolving !== null}
         onOpenChange={(open) => {
           if (!open) setResolving(null);
         }}
         busy={busy}
-        onResolve={(note) => {
+        onResolve={async (note) => {
           const then = resolving;
+          await resolve.mutateAsync(note);
           setResolving(null);
-          resolve.mutate(note, {
-            onSuccess: () => {
-              if (then === "next") router.push(nextHref);
-            },
-          });
+          if (then === "next") router.push(nextHref);
         }}
       />
       <DuplicateDialog

@@ -17,7 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 
 const NOTE_MAX = 10_000;
 
-/** Resolving posts a note the customer reads; the case is not resolved without one. */
+/** Resolving posts a note the customer reads; the note stays until the resolve succeeds. */
 export function ResolveCaseDialog({
   open,
   onOpenChange,
@@ -27,14 +27,29 @@ export function ResolveCaseDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   busy: boolean;
-  onResolve: (note: string) => void;
+  /** Resolves with the note; a rejection keeps the dialog open with the note. */
+  onResolve: (note: string) => Promise<void>;
 }>) {
   const [note, setNote] = useState("");
-  const ready = note.trim().length > 0 && !busy;
+  const [sending, setSending] = useState(false);
+  const ready = note.trim().length > 0 && !busy && !sending;
+  const send = async () => {
+    setSending(true);
+    try {
+      await onResolve(note.trim());
+      setNote("");
+      onOpenChange(false);
+    } catch {
+      // The mutation has already toasted why; the note waits for a retry.
+    } finally {
+      setSending(false);
+    }
+  };
   return (
     <AlertDialog
       open={open}
       onOpenChange={(next) => {
+        if (sending) return;
         if (!next) setNote("");
         onOpenChange(next);
       }}
@@ -59,14 +74,8 @@ export function ResolveCaseDialog({
           />
         </div>
         <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <Button
-            disabled={!ready}
-            onClick={() => {
-              onResolve(note.trim());
-              setNote("");
-            }}
-          >
+          <AlertDialogCancel disabled={sending}>Cancel</AlertDialogCancel>
+          <Button disabled={!ready} onClick={() => void send()}>
             Send and resolve
           </Button>
         </AlertDialogFooter>
