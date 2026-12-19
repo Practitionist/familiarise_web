@@ -1287,14 +1287,15 @@ function buildSubscriptionLifecycleEmail(
   };
 }
 
-export const stageSubscriptionLifecycleEmail =
-  defineLifecycleStager<SubscriptionLifecycleEmailArgs>(
+/** Stages a plan's start or cycle email in a change that must not commit without the subscriber's required copy. */
+export const stageSubscriptionLifecycleEmailOrAbort =
+  defineRequiredLifecycleStager<SubscriptionLifecycleEmailArgs>(
     buildSubscriptionLifecycleEmail,
   );
 
-/** {@link stageSubscriptionLifecycleEmail} for a cycle settle that must not commit without the subscriber's required email. */
-export const stageSubscriptionLifecycleEmailOrAbort =
-  defineRequiredLifecycleStager<SubscriptionLifecycleEmailArgs>(
+/** Renders a plan's start email before the transaction that stages it. */
+export const prepareSubscriptionLifecycleEmail =
+  defineLifecyclePreparer<SubscriptionLifecycleEmailArgs>(
     buildSubscriptionLifecycleEmail,
   );
 

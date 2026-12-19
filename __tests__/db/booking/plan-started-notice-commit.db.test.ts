@@ -57,6 +57,14 @@ jest.mock("../../../lib/email/deliver", () =>
 jest.mock("../../../lib/stream/access-revocation", () =>
   jest.requireActual("./harness-edges").chatRevocationMock(),
 );
+/** While on, the detail door's first step after its commit throws, as a stopped worker would. */
+const mockAfterCommit = { fail: false };
+jest.mock("../../../lib/booking/backup-interest", () => ({
+  ...jest.requireActual("../../../lib/booking/backup-interest"),
+  flushBackupInterestNotices: async () => {
+    if (mockAfterCommit.fail) throw new Error("stopped after the commit");
+  },
+}));
 jest.mock("../../../actions/stream/chat/channel.action", () => ({
   __esModule: true,
   createDirectMessageChannel: jest.fn(async () => undefined),
@@ -276,13 +284,16 @@ describe("the allocator's first approval of a plan", () => {
 });
 
 describe("the detail door's approval of a plan", () => {
-  it("commits the started bell and email with the approval; a second PATCH says so and stages nothing", async () => {
+  it("commits the started bell and email with the approval, which a stop after the commit keeps; a second PATCH stages nothing", async () => {
     const plan = await requestedPlan();
 
-    const first = await detailApprove(plan);
+    mockAfterCommit.fail = true;
+    const first = await detailApprove(plan).finally(() => {
+      mockAfterCommit.fail = false;
+    });
     const again = await detailApprove(plan);
 
-    expect(first.status).toBe(200);
+    expect(first.status).toBe(500);
     expect(again).toMatchObject({
       status: 200,
       body: { message: "Already approved" },
@@ -518,7 +529,9 @@ describe("an organisation-funded plan", () => {
       where: { emailType: STARTED, deliveryUserId: plan.learner.userId },
       select: { htmlBody: true },
     });
-    expect(htmlBody).toContain(`/dashboard/organization/${org.id}/appointments`);
+    expect(htmlBody).toContain(
+      `/dashboard/organization/${org.id}/appointments`,
+    );
     for (const member of [owner, maintainer]) {
       expect(await received(member.userId)).toEqual({ emails: {}, bells: {} });
     }
@@ -536,9 +549,7 @@ describe("statements in each approval's transaction", () => {
     const firstApproval = await largestTransactionOf(() =>
       approveRequested(plan),
     );
-    const later = await largestTransactionOf(() =>
-      placeByHand(plan, 12, true),
-    );
+    const later = await largestTransactionOf(() => placeByHand(plan, 12, true));
     const viaDetail = await requestedPlan();
     const detail = await largestTransactionOf(() => detailApprove(viaDetail));
 

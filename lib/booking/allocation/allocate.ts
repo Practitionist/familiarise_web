@@ -50,8 +50,8 @@ export async function allocate(
   try {
     const { stagedNotices, overageNotice, ...result } =
       await underAppointmentLock(request, () => dispatch(request));
-    // The bells and any first-placement confirmation were staged in the write
-    // transaction; only the attempt runs after commit, and the relay delivers a miss.
+    // The bells, any first-placement confirmation and a plan's started email were staged in
+    // the write transaction; only the attempt runs after commit, and the relay delivers a miss.
     const bells = (stagedNotices?.bells ?? []).filter(
       (row): row is StagedTrigger => Boolean(row),
     );
@@ -61,7 +61,7 @@ export async function allocate(
       }, "scheduling.allocate.post-commit");
     }
     if (stagedNotices?.emails?.length) {
-      // Loaded on demand: only a first placement stages an email.
+      // Loaded on demand: only a first placement or a plan's first approval stages an email.
       const { flushNotificationsAfter } =
         await import("@/lib/novu/stage-then-attempt");
       await flushNotificationsAfter(
