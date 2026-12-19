@@ -7,7 +7,7 @@ import { collaboratorUserIds } from "@/lib/collaborators/recipients";
 import { notifyAppointmentCancelled } from "@/lib/novu/service";
 import { stageAppointmentCancelledEmail } from "@/lib/email/senders/booking";
 import { notificationScope } from "@/lib/novu/workflows";
-import { notificationHref } from "@/lib/novu/resolve-href";
+import { appointmentItemHref } from "@/lib/novu/resolve-href";
 import {
   heldInsteadOf,
   stampRefundsOwed,
@@ -80,7 +80,7 @@ function buildCancellationNotification(params: {
       planTitle: params.planTitle,
       dateTime: params.dateTime,
       ...notificationScope(params.organizationId),
-      dashboardUrl: notificationHref(params.organizationId, "appointments"),
+      dashboardUrl: appointmentItemHref(params.appointmentId),
       reason: "Scheduled platform maintenance",
       cancelledBy: "system",
     },
@@ -600,7 +600,7 @@ async function freezeOneAppointment(tx: Tx, ctx: FreezeContext) {
       startsAt: data.dateTime ? new Date(data.dateTime) : undefined,
       cancelledBy: "Familiarise",
       reason: data.reason,
-      dashboardUrl: data.dashboardUrl ?? notificationHref(null, "appointments"),
+      dashboardUrl: appointmentItemHref(ctx.appointment.id),
     });
   }
   // Leaving a proposal open reserves openForAppointmentId forever and lets

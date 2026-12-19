@@ -3,8 +3,8 @@
  */
 
 // A booking that checkout confirms without a gateway never sees a capture, so its commit stages
-// the booked notice: a consultation on its payment, an event seat on its join. A card
-// booking waits for its capture, and a subscription is announced when its sessions are placed.
+// the booked notice: a consultation or subscription on its payment, an event seat on its join,
+// naming the paying organisation on its rails. A card booking waits for its capture.
 
 const $transaction = jest.fn();
 jest.mock("../../lib/prisma", () => ({
@@ -79,15 +79,14 @@ jest.mock("../../lib/payments/checkout/commit/payment-row", () => ({
 jest.mock("../../lib/referrals/referral-notify", () => ({
   stageCreditsApplied: jest.fn(async () => ({})),
 }));
-const stageConsultationNoticeTx = jest.fn();
+const stageOneToOneNoticeTx = jest.fn();
 const stageSeatNoticeTx = jest.fn();
 jest.mock("../../lib/payments/checkout/booked-notice", () => ({
   readSeatJoin: jest.fn(async () => ({
     participantId: "part-1",
     joinId: "hist-1",
   })),
-  stageConsultationNoticeTx: (...a: unknown[]) =>
-    stageConsultationNoticeTx(...a),
+  stageOneToOneNoticeTx: (...a: unknown[]) => stageOneToOneNoticeTx(...a),
   stageSeatNoticeTx: (...a: unknown[]) => stageSeatNoticeTx(...a),
 }));
 
@@ -116,15 +115,19 @@ const RAILS: [string, Rail][] = [
   ["dev mock", { isMockPayment: true }],
 ];
 
+/** The organisation named as payer: only its own wallet, invoice or licence pays. */
+const payerName = (rail: Rail) =>
+  rail.isOrgWalletPayment ||
+  rail.isOrgInvoicedPayment ||
+  rail.isOrgLicensedPayment
+    ? "Acme Corp"
+    : null;
+
 function commit(
   appointmentType: "CONSULTATION" | "MENTORSHIP" | "WEBINAR",
   rail: Rail,
 ) {
-  const isOrgSponsoredPayment = Boolean(
-    rail.isOrgWalletPayment ||
-    rail.isOrgInvoicedPayment ||
-    rail.isOrgLicensedPayment,
-  );
+  const isOrgSponsoredPayment = payerName(rail) !== null;
   const input: Partial<CheckoutCommitInput> = {
     validatedData: {
       appointmentType,
@@ -152,6 +155,7 @@ function commit(
       buyerName: "Riya",
     } as CheckoutCommitInput["priced"],
     preparedSeatNotice: null,
+    paidBy: payerName(rail),
   };
   return commitCheckout(input as CheckoutCommitInput);
 }
@@ -161,7 +165,7 @@ beforeEach(() => {
   $transaction.mockImplementation(
     async (fn: (tx: object) => Promise<unknown>) => fn({}),
   );
-  stageConsultationNoticeTx.mockResolvedValue(CONSULTATION_BUNDLE);
+  stageOneToOneNoticeTx.mockResolvedValue(CONSULTATION_BUNDLE);
   stageSeatNoticeTx.mockResolvedValue(SEAT_BUNDLE);
 });
 
@@ -170,12 +174,14 @@ it.each(RAILS)(
   async (_rail, rail) => {
     const result = await commit("CONSULTATION", rail);
 
-    expect(stageConsultationNoticeTx).toHaveBeenCalledTimes(1);
-    expect(stageConsultationNoticeTx).toHaveBeenCalledWith(expect.anything(), {
+    expect(stageOneToOneNoticeTx).toHaveBeenCalledTimes(1);
+    expect(stageOneToOneNoticeTx).toHaveBeenCalledWith(expect.anything(), {
       appointmentId: "appt-1",
+      appointmentType: "CONSULTATION",
       userId: "u-1",
       buyerName: "Riya",
       paymentId: "pay-1",
+      paidBy: payerName(rail),
     });
     expect(stageSeatNoticeTx).not.toHaveBeenCalled();
     expect(result.bookedNotice).toBe(CONSULTATION_BUNDLE);
@@ -185,7 +191,7 @@ it.each(RAILS)(
 it("a card consultation waits for its capture", async () => {
   const result = await commit("CONSULTATION", CARD);
 
-  expect(stageConsultationNoticeTx).not.toHaveBeenCalled();
+  expect(stageOneToOneNoticeTx).not.toHaveBeenCalled();
   expect(result.bookedNotice).toBeNull();
 });
 
@@ -201,18 +207,36 @@ it.each(RAILS)(
         appointmentId: "appt-1",
         appointmentType: "WEBINAR",
         join: { participantId: "part-1", joinId: "hist-1" },
+        paidBy: payerName(rail),
       }),
     );
-    expect(stageConsultationNoticeTx).not.toHaveBeenCalled();
+    expect(stageOneToOneNoticeTx).not.toHaveBeenCalled();
     expect(result.bookedNotice).toBe(SEAT_BUNDLE);
   },
 );
 
-it("a WALLET subscription stages no booked notice until its sessions are placed", async () => {
-  const result = await commit("MENTORSHIP", { isOrgWalletPayment: true });
+it.each(RAILS)(
+  "a %s subscription tells its expert at checkout, on its payment",
+  async (_rail, rail) => {
+    const result = await commit("MENTORSHIP", rail);
 
-  expect(stageConsultationNoticeTx).not.toHaveBeenCalled();
-  expect(stageSeatNoticeTx).not.toHaveBeenCalled();
+    expect(stageOneToOneNoticeTx).toHaveBeenCalledTimes(1);
+    expect(stageOneToOneNoticeTx).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        appointmentId: "appt-1",
+        appointmentType: "MENTORSHIP",
+        paymentId: "pay-1",
+      }),
+    );
+    expect(result.bookedNotice).toBe(CONSULTATION_BUNDLE);
+  },
+);
+
+it("a card subscription waits for its capture", async () => {
+  const result = await commit("MENTORSHIP", CARD);
+
+  expect(stageOneToOneNoticeTx).not.toHaveBeenCalled();
   expect(result.bookedNotice).toBeNull();
 });
 
@@ -230,7 +254,7 @@ it("a WALLET webinar seat the programme refuses after its seat write stages no b
 
 it("a write conflict's rolled-back notice is replaced by the retry's", async () => {
   const RETRY_BUNDLE = { bells: [{ id: "bell-retry" }] };
-  stageConsultationNoticeTx
+  stageOneToOneNoticeTx
     .mockResolvedValueOnce(CONSULTATION_BUNDLE)
     .mockResolvedValueOnce(RETRY_BUNDLE);
   $transaction.mockImplementationOnce(
@@ -246,6 +270,6 @@ it("a write conflict's rolled-back notice is replaced by the retry's", async () 
   const result = await commit("CONSULTATION", { isOrgWalletPayment: true });
 
   expect($transaction).toHaveBeenCalledTimes(2);
-  expect(stageConsultationNoticeTx).toHaveBeenCalledTimes(2);
+  expect(stageOneToOneNoticeTx).toHaveBeenCalledTimes(2);
   expect(result.bookedNotice).toBe(RETRY_BUNDLE);
 });

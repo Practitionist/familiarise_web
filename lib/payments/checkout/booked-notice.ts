@@ -9,6 +9,7 @@ import {
   prepareBookedEmails,
   stageBookedBells,
   stageBookedEmails,
+  subscriptionBoughtKey,
   type AppointmentForEmails,
   type Booker,
 } from "@/lib/payments/webhooks/staged-emails";
@@ -77,6 +78,7 @@ export async function prepareSeatNotice(args: {
   appointmentType: "WEBINAR" | "CLASS";
   eventId: string;
   userId: string;
+  paidBy: string | null;
 }): Promise<PreparedSeatNotice | null> {
   try {
     const event =
@@ -98,7 +100,11 @@ export async function prepareSeatNotice(args: {
       ? await readAppointmentForNotice(prisma, appointmentId)
       : null;
     if (!learner || !appointment) return null;
-    const booker = { userId: args.userId, user: { name: learner.name } };
+    const booker = {
+      userId: args.userId,
+      user: { name: learner.name },
+      paidBy: args.paidBy,
+    };
     return {
       booker,
       appointment,
@@ -141,6 +147,7 @@ export async function stageSeatNoticeTx(
     appointmentType: "WEBINAR" | "CLASS";
     join: SeatJoin;
     prepared: PreparedSeatNotice | null;
+    paidBy: string | null;
   },
 ): Promise<StagedNotificationBundle> {
   const key = seatRegisteredKey(args.join.participantId, args.join.joinId);
@@ -156,6 +163,7 @@ export async function stageSeatNoticeTx(
       ? await readBookedNoticeTx(tx, args.appointmentId, {
           userId: args.userId,
           user: { name: learner.name },
+          paidBy: args.paidBy,
         })
       : null;
   }
@@ -182,35 +190,41 @@ export async function stageSeatNoticeTx(
 }
 
 /**
- * Stages a consultation's booked bell and emails on the commit's tx; rendered here because
- * its appointment exists only after this commit's write. The buyer's name was read before it.
+ * Stages a consultation's booked notice, or a subscription's notice to its expert, on the
+ * commit's tx; rendered here because its appointment exists only after this commit's write.
+ * The buyer's name was read before it.
  */
-export async function stageConsultationNoticeTx(
+export async function stageOneToOneNoticeTx(
   tx: Tx,
   args: {
     appointmentId: string;
+    appointmentType: "CONSULTATION" | "MENTORSHIP";
     userId: string;
     buyerName: string;
     paymentId: string;
+    paidBy: string | null;
   },
 ): Promise<StagedNotificationBundle> {
   const ready = await readBookedNoticeTx(tx, args.appointmentId, {
     userId: args.userId,
     user: { name: args.buyerName },
+    paidBy: args.paidBy,
   });
   if (!ready) return {};
   const emails = await stageBookedEmails(
     tx,
     ready.booker,
     ready.appointment,
-    "CONSULTATION",
+    args.appointmentType,
   );
   const bells = await stageBookedBells(
     tx,
     ready.booker,
     ready.appointment,
-    "CONSULTATION",
-    checkoutBookedKey(args.paymentId),
+    args.appointmentType,
+    args.appointmentType === "MENTORSHIP"
+      ? subscriptionBoughtKey(args.paymentId)
+      : checkoutBookedKey(args.paymentId),
   );
   return {
     bells,

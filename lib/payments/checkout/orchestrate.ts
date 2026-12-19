@@ -201,6 +201,7 @@ export async function handleCheckout(
   validatedData = orgFunding.validatedData;
   const {
     organizationId,
+    organizationName,
     programAssignmentId,
     fundingProgramId,
     callerMembershipId,
@@ -427,6 +428,8 @@ export async function handleCheckout(
     );
     const confirmsAtCheckout =
       isMockPayment || isZeroAmountPayment || isOrgSponsoredPayment;
+    // The learner's booked notice names the organisation that paid on its rails.
+    const paidBy = isOrgSponsoredPayment ? organizationName : null;
 
     // STEP 4: Create payment intent (INSIDE LOCK)
 
@@ -718,6 +721,7 @@ export async function handleCheckout(
               appointmentType: seatType,
               eventId: validatedData.eventId,
               userId,
+              paidBy,
             })
           : null;
 
@@ -760,6 +764,7 @@ export async function handleCheckout(
         exhaustedBell,
         priced,
         preparedSeatNotice,
+        paidBy,
       }).catch(async (err) => {
         // #1435 — post-rollback delivery for the one bell whose news IS the
         // refusal. Nothing else below is reached when the transaction fails.

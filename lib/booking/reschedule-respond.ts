@@ -50,7 +50,7 @@ import {
 import { notifyAppointmentRescheduled } from "@/lib/novu";
 import { EMAIL_BUDGET_MS, sendAppointmentRescheduledEmail } from "@/lib/email";
 import { notificationScope } from "@/lib/novu/workflows";
-import { notificationHref } from "@/lib/novu/resolve-href";
+import { appointmentItemHref, notificationHref } from "@/lib/novu/resolve-href";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import {
   RESCHEDULE_PARTIES_SELECT,
@@ -243,7 +243,7 @@ export async function acceptProposal(args: {
           appointmentType: appt.appointmentType,
           oldStartsAt: released.startsAt,
           newStartsAt: detail.proposedTimes[0].startsAt,
-          dashboardUrl: notificationHref(appt.organizationId, "appointments"),
+          dashboardUrl: appointmentItemHref(appt.id),
         },
         EMAIL_BUDGET_MS.REQUEST,
       );
@@ -555,7 +555,7 @@ export async function declineProposal(args: {
           outcome,
           appointmentType: appt.appointmentType,
           oldStartsAt: earliest?.startsAt ?? null,
-          dashboardUrl: notificationHref(appt.organizationId, "appointments"),
+          dashboardUrl: appointmentItemHref(appt.id),
         },
         EMAIL_BUDGET_MS.REQUEST,
       );
