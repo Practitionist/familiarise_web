@@ -309,8 +309,9 @@ it("shows a refund on its way with the usual wait, and a settled one with its da
     organization: null,
     timeline: [],
     refunds: [
-      { amountPaise: 40_000, state: "ON_ITS_WAY", settledAt: null },
+      { id: "r1", amountPaise: 40_000, state: "ON_ITS_WAY", settledAt: null },
       {
+        id: "r2",
         amountPaise: 15_000,
         state: "REFUNDED",
         settledAt: "2026-10-22T06:00:00.000Z",

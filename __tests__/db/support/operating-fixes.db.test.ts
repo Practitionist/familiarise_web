@@ -949,7 +949,12 @@ describe("the customer's case page shows the case's refund", () => {
       (await readOwnSupportCase(filed.id, learner.userId))?.refunds;
 
     expect(await refunds()).toEqual([
-      { amountPaise: 40_000, state: "ON_ITS_WAY", settledAt: null },
+      {
+        id: refund.id,
+        amountPaise: 40_000,
+        state: "ON_ITS_WAY",
+        settledAt: null,
+      },
     ]);
 
     const settledAt = new Date(Date.now() - 3_600_000);
@@ -959,6 +964,7 @@ describe("the customer's case page shows the case's refund", () => {
     });
     expect(await refunds()).toEqual([
       {
+        id: refund.id,
         amountPaise: 40_000,
         state: "REFUNDED",
         settledAt: settledAt.toISOString(),

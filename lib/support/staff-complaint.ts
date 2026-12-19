@@ -40,6 +40,7 @@ async function sameComplaint(
       requesterUserId: true,
       externalRequesterEmail: true,
       externalRequesterName: true,
+      receivedAt: true,
       messages: {
         where: { seq: 1 },
         select: { body: true, metadata: true },
@@ -64,7 +65,10 @@ async function sameComplaint(
     earlier.title === complaintTitle(complaint) &&
     first?.body === complaint.description &&
     recorded.channel === complaint.channel &&
-    recorded.recordedById === recordedById
+    recorded.recordedById === recordedById &&
+    (!complaint.receivedAt ||
+      earlier.receivedAt?.getTime() ===
+        new Date(complaint.receivedAt).getTime())
   );
 }
 
@@ -178,6 +182,9 @@ export async function recordStaffComplaintTx(
     recordedBy: {
       userId: recordedById,
       clientIntakeId: complaint.clientIntakeId,
+      ...(complaint.receivedAt
+        ? { receivedAt: new Date(complaint.receivedAt) }
+        : {}),
     },
   });
   if (external?.receipt)
