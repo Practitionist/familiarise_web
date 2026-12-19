@@ -67,3 +67,24 @@ export async function largestTransactionOf(
   });
   return largest;
 }
+
+/** The SQL of every transaction `run` ended, each in the order it was sent. */
+export async function transactionsOf(
+  run: () => Promise<unknown>,
+): Promise<string[][]> {
+  const open = new Map<object, string[]>();
+  const ended: string[][] = [];
+  await observing(run, (client, sql) => {
+    const verb = sql.trim().toUpperCase();
+    const sent = open.get(client);
+    if (verb === "BEGIN") {
+      open.set(client, []);
+    } else if (verb === "COMMIT" || verb === "ROLLBACK") {
+      if (sent !== undefined) ended.push(sent);
+      open.delete(client);
+    } else {
+      sent?.push(sql);
+    }
+  });
+  return ended;
+}

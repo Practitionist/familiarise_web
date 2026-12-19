@@ -9,6 +9,7 @@
  * Collaborators are not on this path: a plan with tranches has one owner payee, and the email's only recipient is the subscriber.
  */
 import "./harness-cancel-route";
+import "./harness-incident-walk";
 jest.mock("../../../lib/email/render", () =>
   jest.requireActual("./harness-edges").markupEmailMock(),
 );
@@ -53,8 +54,10 @@ import {
   seedFundingOrg,
 } from "./harness-email-commit";
 import { learnerCancels } from "./harness-class-series";
-import { largestTransactionOf } from "./harness-statements";
+import { largestTransactionOf, transactionsOf } from "./harness-statements";
 import { settledRoomWithStay } from "./harness-verdicts";
+import { declareOver } from "./harness-incident";
+import { setSessionOutcome } from "../../../lib/backoffice/session-outcomes";
 
 const sweepModule = jest.requireActual<
   typeof import("../../../lib/booking/session-outcome-sweep")
@@ -74,18 +77,24 @@ afterEach(() => {
  * holds an undated organisation earnings row on its payment.
  */
 async function seedClosingPlan(
-  shape: { totalSessions?: number; organizationId?: string } = {},
+  shape: {
+    totalSessions?: number;
+    organizationId?: string;
+    room?: boolean;
+  } = {},
 ) {
   const plan = await seedApprovedPlan(new Date(Date.now() - 10 * DAY_MS), {
     totalSessions: shape.totalSessions ?? 2,
   });
   const past = await plan.session(1, new Date(Date.now() - 4 * HOUR_MS));
-  // Both sides held it, and the room's record is stored, so no Stream read is made.
-  await settledRoomWithStay(
-    past.id,
-    [plan.host.userId, plan.buyer.userId],
-    past.endsAt,
-  );
+  // Both sides held it, and the room's record is stored, so no Stream read is made; with no room it is parked.
+  if (shape.room !== false) {
+    await settledRoomWithStay(
+      past.id,
+      [plan.host.userId, plan.buyer.userId],
+      past.endsAt,
+    );
+  }
   let orgRowId: string | null = null;
   if (shape.organizationId) {
     await prisma.appointment.update({
@@ -289,6 +298,114 @@ it("a verdict that leaves a session scheduled dates the week it matured and stag
   expect(await renewedRows(plan)()).toEqual([]);
   expect(await renewedBells(plan)()).toBe(0);
 });
+
+/** The ops outcome door ruling the plan's first session held, as `operatorUserId`. */
+const ruledHeld = (plan: ClosingPlan, operatorUserId: string) => () =>
+  prisma.$transaction((tx) =>
+    setSessionOutcome(tx, {
+      occurrenceId: plan.occurrenceId,
+      outcome: "HELD",
+      actorUserId: operatorUserId,
+    }),
+  );
+
+it("a parked verdict on the plan's last scheduled session sends the cycle notice; ruling it held later dates the week and sends nothing more", async () => {
+  const plan = await seedClosingPlan({ room: false });
+  const operator = await seedConsultee();
+
+  expect(await sweep(plan.occurrenceId)()).toMatchObject({
+    to: "UNVERIFIED",
+    moved: true,
+  });
+  expect(await verdictAndWeek(plan)()).toBe("UNVERIFIED undated");
+  expect(await renewedRows(plan)()).toEqual(requiredFor([plan.buyer.userId]));
+
+  await ruledHeld(plan, operator.userId)();
+
+  expect(await verdictAndWeek(plan)()).toBe("COMPLETED dated");
+  expect(await renewedRows(plan)()).toEqual(requiredFor([plan.buyer.userId]));
+  expect(await renewedBells(plan)()).toBe(1);
+});
+
+it("a verdict after the plan's scheduling window ended dates the week and promises no next batch", async () => {
+  const plan = await seedClosingPlan();
+  await prisma.mentorship.update({
+    where: { id: plan.mentorshipId },
+    data: { planEndsAt: new Date(Date.now() - HOUR_MS) },
+  });
+
+  await sweep(plan.occurrenceId)();
+
+  expect(await verdictAndWeek(plan)()).toBe("COMPLETED dated");
+  expect(await renewedRows(plan)()).toEqual([]);
+  expect(await renewedBells(plan)()).toBe(0);
+});
+
+const PLAN_ADVISORY = /pg_advisory_xact_lock\(hashtextextended\(\$\d+, 42\)\)/;
+const ROW_LOCK_OR_WRITE =
+  /^\s*(UPDATE|INSERT|DELETE)\b|\bFOR (NO KEY )?UPDATE\b|\bFOR (KEY )?SHARE\b/i;
+
+/** Each transaction that takes a plan's tranche lock: how often, and whether before its first row lock or write. */
+async function trancheLockOrder(run: () => Promise<unknown>) {
+  const transactions = await transactionsOf(run);
+  return transactions
+    .filter((sql) => sql.some((s) => PLAN_ADVISORY.test(s)))
+    .map((sql) => {
+      const lock = sql.findIndex((s) => PLAN_ADVISORY.test(s));
+      const row = sql.findIndex((s) => ROW_LOCK_OR_WRITE.test(s));
+      return {
+        taken: sql.filter((s) => PLAN_ADVISORY.test(s)).length,
+        beforeRows: row === -1 || lock < row,
+      };
+    });
+}
+
+type DoorRun = (
+  plan: ClosingPlan,
+  operatorUserId: string,
+) => Promise<() => Promise<unknown>>;
+
+it.each<[string, { room: boolean }, DoorRun]>([
+  [
+    "the outcome sweep's verdict",
+    { room: true },
+    async (plan) => sweep(plan.occurrenceId),
+  ],
+  [
+    "the ops door's ruling of a parked session",
+    { room: false },
+    async (plan, operatorUserId) => {
+      await sweep(plan.occurrenceId)();
+      return ruledHeld(plan, operatorUserId);
+    },
+  ],
+  [
+    "a declared incident's void of a delivered session",
+    { room: true },
+    async (plan, operatorUserId) => {
+      await sweep(plan.occurrenceId)();
+      const { startsAt } = await prisma.appointmentOccurrence.findUniqueOrThrow(
+        {
+          where: { id: plan.occurrenceId },
+          select: { startsAt: true },
+        },
+      );
+      return () => declareOver(startsAt, operatorUserId);
+    },
+  ],
+])(
+  "%s takes the plan's tranche lock once, before any row lock or write",
+  async (_door, { room }, arrange) => {
+    const plan = await seedClosingPlan({ room });
+    const operator = await seedConsultee();
+    const run = await arrange(plan, operator.userId);
+
+    // An incident voids every session in its window, so other plans' transactions may show too; each must hold the order.
+    const order = await trancheLockOrder(run);
+    expect(order.length).toBeGreaterThan(0);
+    expect(order.filter((t) => t.taken !== 1 || !t.beforeRows)).toEqual([]);
+  },
+);
 
 /** A consultation whose one session ended three hours ago in a room both sides held. */
 async function seedHeldConsultation() {

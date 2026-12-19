@@ -9,9 +9,10 @@
  * same state reuses its outbox row.
  */
 
+const novu = { configured: true };
 jest.mock("../../lib/novu/client", () => ({
   __esModule: true,
-  isNovuConfigured: () => true,
+  isNovuConfigured: () => novu.configured,
   getNovuClient: () => {
     throw new Error("never sent in-tx");
   },
@@ -170,6 +171,30 @@ it("stages the subscriber's required email on the settling transaction, and no o
     remainingSessions: 8,
     dashboardUrl: expect.any(String),
   });
+});
+
+it("stages the bell in the settling transaction alone, with no Sentry message, while Novu is not configured", async () => {
+  const sentry = jest.requireMock("@sentry/nextjs") as {
+    captureMessage: jest.Mock;
+  };
+  const env = process.env.NODE_ENV;
+  novu.configured = false;
+  Object.assign(process.env, { NODE_ENV: "production" });
+  try {
+    const { tx, upsert } = makeTx([
+      "COMPLETED",
+      "COMPLETED",
+      "COMPLETED",
+      "COMPLETED",
+    ]);
+    const { bells } = await settle(tx);
+    expect(upsert).toHaveBeenCalledTimes(1);
+    expect(bells).toHaveLength(1);
+    expect(sentry.captureMessage).not.toHaveBeenCalled();
+  } finally {
+    novu.configured = true;
+    Object.assign(process.env, { NODE_ENV: env });
+  }
 });
 
 it("a second pass (UNVERIFIED) over the same state reuses the dedupe key — no second row", async () => {
