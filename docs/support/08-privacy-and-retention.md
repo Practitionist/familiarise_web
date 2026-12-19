@@ -52,18 +52,18 @@ The confirmed files themselves stay until the evidence purge below takes them wi
 
 `purgeExpiredSupportEvidence()` in `lib/support/evidence-retention.ts` runs as an arm of the [SLA sweep](07-sla-sweep.md), at most 5 cases per run across its two stages (`RETENTION_YEARS`):
 
-| Stage   | When                           | What goes                                                                             | Marker                                   |
-| ------- | ------------------------------ | ------------------------------------------------------------------------------------- | ---------------------------------------- |
-| `TEXT`  | 3 years after the latest close | Every remaining file, and the free text listed under **Scrubbed** below               | `EVIDENCE_PURGED` with `fromValue` TEXT  |
-| `FILES` | 1 year after the latest close  | The case's files: objects deleted, attachment rows tombstoned and renamed; text stays | `EVIDENCE_PURGED` with `fromValue` FILES |
+| Stage   | When                           | Due while the case still has                                                                                                                                            | What goes                                                                | Audit row                                |
+| ------- | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------- |
+| `TEXT`  | 3 years after the latest close | a live file, or any text the scrub has not replaced (title, description, callback, outside requester, a message, an evidence prompt or answer, a non-record event note) | Every live file, and the free text listed under **Scrubbed** below       | `EVIDENCE_PURGED` with `fromValue` TEXT  |
+| `FILES` | 1 year after the latest close  | a live file (`deletedAt` null)                                                                                                                                          | The live files: objects deleted, rows tombstoned and renamed; text stays | `EVIDENCE_PURGED` with `fromValue` FILES |
 
-The text stage runs first in a run, so a case past both dates is purged whole in one transaction. The years are calendar years in UTC. An `EVIDENCE_PURGED` row with no `fromValue` counts as both stages.
+Eligibility reads what is still on the case, not the audit row (`stageDueWhere()`), so content added after a staff reopen is due again one or three years after the next close, and content a stage removed is never removed or counted twice: each stage deletes and counts only live files. The text stage runs first in a run, so a case past both dates is purged whole in one transaction. The years are calendar years in UTC.
 
 **Eligible** for a stage when all of these hold (`purgeEligibleWhere(stage, …)`):
 
 - the case closed at least that stage's period ago;
 - `legalHoldAt` is null;
-- it has not been through that stage (no matching `EVIDENCE_PURGED` event);
+- it still has that stage's content (above);
 - no appeal of its decisions is open or closed within that period, and, for an appeal case, its original case also closed at least that long ago. In effect the clock is the latest `closedAt` across the case and its appeals;
 - no live gateway chargeback (a dispute outside `DISPUTE_INACTIVE_FOR_GATING`) is linked through the case's appointment, a PAYMENT, APPOINTMENT or REFUND subject, or a recommendation on the payment.
 
@@ -93,7 +93,7 @@ sequenceDiagram
 
 **Kept:** the case skeleton (reference, status, dates, category, ids), decisions, recommendations, holds, subjects and payment links, attachment rows with their storage path, and the CSAT score.
 
-Each stage runs once per case. If staff reopen a case after a stage, what is added later is not purged again by that stage; the text stage still deletes files added after the file stage.
+A reopened case's new files and text follow the same periods from its next close.
 
 If 2,000 or more disputes are live (`LIVE_DISPUTE_CAP`), the arm purges nothing that run and records an error, rather than build a huge exclusion list.
 
@@ -138,7 +138,8 @@ See the runbooks for [a failed purge](12-runbooks.md#failed-evidence-purge) and 
 
 ## Deprecated & Superseded Approaches
 
-- **One 180-day purge.** Files and text were purged together 180 days after the last close. Files now go after 1 year and text after 3 years, in two stages; a purge written by the old arm has no `fromValue` and counts as both.
+- **One 180-day purge.** Files and text were purged together 180 days after the last close. Files now go after 1 year and text after 3 years, in two stages; a purge written by the old arm has no `fromValue`.
+- **A once-per-case purge marker.** A case with an `EVIDENCE_PURGED` row was skipped for good, so files and text added after a staff reopen outlived the stated periods. Eligibility now reads the content still on the case; the row is the audit record only.
 
 - **Export and metrics on dropped tables.** The export and staff metrics read the old ticket tables, so they failed once those tables were dropped. Both now read `SupportCase` and related rows.
 - **A promised purge with no job.** The privacy copy promised deletion before any job existed, so promotion of that copy to production waited on the purge. The purge arm now enforces it, with legal and derived holds.
