@@ -4,6 +4,7 @@ jest.mock("../../lib/prisma", () => ({
   default: {
     supportCase: { findFirst: jest.fn() },
     supportCaseMessage: { findMany: jest.fn() },
+    supportFinancialRecommendation: { findMany: jest.fn(async () => []) },
   },
 }));
 jest.mock("../../lib/support/case-access", () => ({
@@ -23,6 +24,7 @@ const db = jest.requireMock<{
   default: {
     supportCase: { findFirst: jest.Mock };
     supportCaseMessage: { findMany: jest.Mock };
+    supportFinancialRecommendation: { findMany: jest.Mock };
   };
 }>("../../lib/prisma").default;
 const cases = db.supportCase.findFirst;
@@ -106,6 +108,8 @@ it("returns a summary without fetching transcript for the subject of a personal 
     canReply: false,
   });
   expect(messages).not.toHaveBeenCalled();
+  expect(view?.refunds).toEqual([]);
+  expect(db.supportFinancialRecommendation.findMany).not.toHaveBeenCalled();
 });
 
 it("retains the transcript for an authorized organization successor", async () => {

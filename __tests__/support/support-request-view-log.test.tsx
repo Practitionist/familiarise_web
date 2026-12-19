@@ -290,3 +290,50 @@ it("names the reported session on a session's page, not the booking's next sessi
   expect(screen.queryByText(/26 Nov 2026/)).not.toBeInTheDocument();
   qc.clear();
 });
+
+it("shows a refund on its way with the usual wait, and a settled one with its day", () => {
+  const qc = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  qc.setQueryData(supportKeys.ownCase("case-1"), {
+    key: "c_case-1",
+    caseId: "case-1",
+    appointmentId: null,
+    canReply: false,
+    subject: "Session problem",
+    reference: "SR-1",
+    topic: "session",
+    status: "RESOLVED",
+    createdAt: "2026-10-20T12:00:00.000Z",
+    payment: null,
+    organization: null,
+    timeline: [],
+    refunds: [
+      { id: "r1", amountPaise: 40_000, state: "ON_ITS_WAY", settledAt: null },
+      {
+        id: "r2",
+        amountPaise: 15_000,
+        state: "REFUNDED",
+        settledAt: "2026-10-22T06:00:00.000Z",
+      },
+    ],
+  });
+  render(
+    <DisplayZoneProvider zone="Asia/Kolkata">
+      <QueryClientProvider client={qc}>
+        <SupportRequestView
+          caseKey="c_case-1"
+          requestsHref="/dashboard/consultee/p1/support"
+          articles={articles}
+        />
+      </QueryClientProvider>
+    </DisplayZoneProvider>,
+  );
+  const refunds = screen.getByRole("region", { name: "Refunds" });
+  expect(refunds).toHaveTextContent("Refund on its way");
+  expect(refunds).toHaveTextContent("₹400.00");
+  expect(refunds).toHaveTextContent("usually 5 to 7 working days");
+  expect(refunds).toHaveTextContent("Refunded on 22 Oct 2026");
+  expect(refunds).toHaveTextContent("₹150.00");
+  qc.clear();
+});

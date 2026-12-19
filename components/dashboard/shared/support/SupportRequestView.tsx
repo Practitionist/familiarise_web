@@ -45,7 +45,7 @@ import {
 import { invalidateSupportCase, supportKeys } from "@/lib/support/support-keys";
 import { useZoneClock } from "@/lib/time/use-zone-clock";
 import { humanizeEnum } from "@/lib/ui/tone";
-import type { ArticleLink } from "@/types/support-case";
+import type { ArticleLink, OwnCaseRefund } from "@/types/support-case";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { cn } from "@/utils/tailwind";
 
@@ -255,6 +255,38 @@ function SessionRequest({
         </aside>
       </div>
     </>
+  );
+}
+
+/** The case's sent refunds: on its way with the usual bank wait, or the day it settled. */
+function CaseRefunds({ refunds }: Readonly<{ refunds: OwnCaseRefund[] }>) {
+  const clock = useZoneClock();
+  if (refunds.length === 0) return null;
+  return (
+    <section
+      aria-label="Refunds"
+      className="space-y-2 rounded-lg border border-border bg-card p-3 text-sm"
+    >
+      {refunds.map((refund) => {
+        const amount = formatCurrencyAmount(refund.amountPaise, "INR");
+        return refund.state === "REFUNDED" && refund.settledAt ? (
+          <p key={refund.id}>
+            <span className="font-medium">
+              Refunded on {clock.date(refund.settledAt)}
+            </span>
+            <span className="text-muted-foreground"> · {amount}</span>
+          </p>
+        ) : (
+          <p key={refund.id}>
+            <span className="font-medium">Refund on its way</span>
+            <span className="text-muted-foreground">
+              {" "}
+              · {amount} · usually 5 to 7 working days to reach your account
+            </span>
+          </p>
+        );
+      })}
+    </section>
   );
 }
 
@@ -499,6 +531,7 @@ function TicketRequest({
               <CustomerCaseResolution caseId={data.caseId} />
             </div>
           )}
+          <CaseRefunds refunds={data.refunds ?? []} />
           <div className="flex flex-col rounded-lg border border-border bg-card">
             <div
               ref={scroll.container}

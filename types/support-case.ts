@@ -176,6 +176,14 @@ export interface CaseWorkspace {
   attachments: { id: string; name: string; url: string; size: number }[];
 }
 
+/** A refund on the customer's own case: sent and on its way, or settled on `settledAt`. */
+export interface OwnCaseRefund {
+  id: string;
+  amountPaise: number;
+  state: "ON_ITS_WAY" | "REFUNDED";
+  settledAt: string | null;
+}
+
 /** Customer case view: private notes are excluded before serialization. */
 export interface OwnTicketCase {
   key: string;
@@ -198,6 +206,8 @@ export interface OwnTicketCase {
   createdAt: string;
   payment: CasePayment | null;
   organization: { id: string; name: string } | null;
+  /** Empty for a summary-only viewer. */
+  refunds?: OwnCaseRefund[];
   timeline: TimelineItem[];
   hasMore?: boolean;
   nextBeforeSeq?: number | null;

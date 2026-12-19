@@ -23,7 +23,14 @@ import { overRecipientCap } from "../../../lib/email/recipient-cap";
 import { flushNotificationsAfter } from "../../../lib/novu/stage-then-attempt";
 import { parseInboxFilters } from "../../../lib/support/inbox-query";
 import { purgeExpiredSupportEvidence } from "../../../lib/support/evidence-retention";
-import { seedHost } from "../booking/harness";
+import {
+  futureAt,
+  seedConsultee,
+  seedHost,
+  seedOneToOne,
+} from "../booking/harness";
+import { slaStateOf } from "../../../lib/support/sla";
+import { formatOperatorInstant } from "../../../lib/time/operator-zone";
 import { seedWebinar } from "../booking/harness-seats";
 import {
   caseVersion,
@@ -706,6 +713,57 @@ describe("staff record a complaint on someone's behalf", () => {
     ).toBe(1);
   });
 
+  it("counts every clock from the time staff say a complaint arrived, and records who entered it", async () => {
+    const staff = await seedUser("STAFF");
+    operator.id = staff.userId;
+    const complainant = await seedUser();
+    const DAY = 86_400_000;
+    const receivedAt = new Date(Date.now() - 4 * DAY);
+    receivedAt.setUTCSeconds(0, 0);
+    const early = await post({
+      ...body({ userId: complainant.userId }, `early-${complainant.userId}`),
+      receivedAt: new Date(Date.now() - 31 * DAY).toISOString(),
+    });
+    expect(early).toMatchObject({
+      status: 400,
+      body: { code: "VALIDATION_FAILED" },
+    });
+
+    const recorded = await post({
+      ...body({ userId: complainant.userId }, `late-${complainant.userId}`),
+      receivedAt: receivedAt.toISOString(),
+    });
+    expect(recorded.status).toBe(201);
+    const filed = await prisma.supportCase.findUniqueOrThrow({
+      where: { referenceNumber: recorded.body.referenceNumber },
+      include: { events: true },
+    });
+    const at = (ms: number) => new Date(receivedAt.getTime() + ms);
+    expect(filed).toMatchObject({
+      receivedAt,
+      ackDueAt: at(8 * 3_600_000),
+      resolutionDueAt: at(3 * DAY),
+      statutoryDueAt: at(7 * DAY),
+    });
+    // The receipt acknowledges it now, after its target: late, with no special case.
+    expect(filed.acknowledgedAt!.getTime()).toBeGreaterThan(
+      filed.ackDueAt!.getTime(),
+    );
+    expect(slaStateOf({ ...filed, reopenedAt: null })).toMatchObject({
+      ackBreached: false,
+      resolutionBreached: true,
+    });
+    expect(filed.events).toEqual([
+      expect.objectContaining({
+        kind: "CREATED",
+        actorId: staff.userId,
+        note: expect.stringContaining(
+          formatOperatorInstant(receivedAt, "dateTime"),
+        ),
+      }),
+    ]);
+  });
+
   /** Staff record an outside complainant's grievance; the second post is a retry of the first. */
   async function recordOutsideComplaint() {
     const staff = await seedUser("STAFF");
@@ -839,4 +897,88 @@ describe("staff record a complaint on someone's behalf", () => {
       expect(await emailsCarrying(email, note)).toBe(1);
     },
   );
+});
+
+describe("the customer's case page shows the case's refund", () => {
+  it("says a sent refund is on its way, then the day it settled, and nothing for a failed one", async () => {
+    const staff = await seedUser("STAFF");
+    const learner = await seedConsultee();
+    const { appointmentId, payment } = await seedOneToOne(
+      "consultation",
+      await seedHost(),
+      learner,
+      { startsAt: futureAt(3, 9), endsAt: futureAt(3, 10) },
+      {
+        status: "APPROVED",
+        isTentative: false,
+        payment: { status: "SUCCEEDED", expiresAt: null },
+      },
+    );
+    const filed = await seedCase(learner.userId, {
+      activeChannel: "HUMAN",
+      appointmentId,
+    });
+    const refund = await prisma.refund.create({
+      data: {
+        paymentId: payment!.id,
+        amountPaise: BigInt(40_000),
+        status: "PENDING",
+        refundId: `case_refund_${filed.id}`,
+        paymentGateway: "RAZORPAY",
+      },
+    });
+    const recommend = (refundId: string | null, clientActionId: string) =>
+      prisma.supportFinancialRecommendation.create({
+        data: {
+          caseId: filed.id,
+          paymentId: payment!.id,
+          proposedById: staff.userId,
+          clientActionId,
+          amountPaise: BigInt(40_000),
+          reason: "The session did not happen",
+          decidedAt: new Date(),
+          decidedById: staff.userId,
+          isApproved: true,
+          refundId,
+        },
+      });
+    await recommend(refund.id, "approved-sent");
+    // Approved but not sent yet: not on its way.
+    await recommend(null, "approved-unsent");
+    const refunds = async () =>
+      (await readOwnSupportCase(filed.id, learner.userId))?.refunds;
+
+    expect(await refunds()).toEqual([
+      {
+        id: refund.id,
+        amountPaise: 40_000,
+        state: "ON_ITS_WAY",
+        settledAt: null,
+      },
+    ]);
+
+    const settledAt = new Date(Date.now() - 3_600_000);
+    await prisma.refund.update({
+      where: { id: refund.id },
+      data: { status: "SUCCEEDED", cascadedAt: settledAt },
+    });
+    expect(await refunds()).toEqual([
+      {
+        id: refund.id,
+        amountPaise: 40_000,
+        state: "REFUNDED",
+        settledAt: settledAt.toISOString(),
+      },
+    ]);
+
+    await prisma.refund.update({
+      where: { id: refund.id },
+      data: { status: "FAILED", failedAt: new Date() },
+    });
+    expect(await refunds()).toEqual([]);
+    // Another account never reads it.
+    expect(
+      await readOwnSupportCase(filed.id, (await seedUser()).userId),
+    ).toBeNull();
+  });
 });
