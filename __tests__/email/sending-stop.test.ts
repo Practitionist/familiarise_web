@@ -2,6 +2,7 @@
  * @jest-environment node
  */
 import {
+  admissionHolds,
   credentialMailBlocked,
   endSendingStop,
   passCredentialGate,
@@ -74,6 +75,23 @@ describe("passSendingGate", () => {
     expect(store.current()).not.toBeNull();
     await endSendingStop(store, trialUntil);
     expect(store.current()).toBeNull();
+  });
+});
+
+describe("admissionHolds", () => {
+  it("admits an ordinary send only with no stop, and a trial only while its lease is live on the database clock", async () => {
+    const after = STOP_UNTIL.getTime() + 1_000;
+    const clock = { now: after };
+    const store = fakeStopStore(dailyStop(), {}, () => clock.now);
+    const gate = await passSendingGate(store, new Date(after), "REQUIRED");
+    const trialUntil = gate.open ? gate.trialUntil : null;
+
+    expect(trialUntil).not.toBeNull();
+    expect(await admissionHolds(store, trialUntil)).toBe(true);
+    expect(await admissionHolds(store, null)).toBe(false);
+    clock.now = after + TRIAL_LEASE_MS;
+    expect(await admissionHolds(store, trialUntil)).toBe(false);
+    expect(await admissionHolds(fakeStopStore(), null)).toBe(true);
   });
 });
 

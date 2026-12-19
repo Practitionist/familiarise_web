@@ -27,6 +27,12 @@ jest.mock("../../lib/prisma", () => ({
       findUnique: (...args: unknown[]) => mockFindSuppression(...args),
     },
     emailSendingStop: { findUnique: async () => null },
+    // The last check before a call: no stop row, and the anchor written.
+    $transaction: (fn: (tx: unknown) => Promise<unknown>) =>
+      fn({
+        $queryRaw: async () => [],
+        emailOutbox: { updateMany: async () => ({ count: 1 }) },
+      }),
   },
 }));
 

@@ -16,10 +16,9 @@ jest.mock("../../lib/api/after-safe", () => ({ scheduleAfter: jest.fn() }));
 import { NextRequest } from "next/server";
 import prisma from "../../lib/prisma";
 import { POST } from "../../app/api/admin/system-jobs/email-plan-limit/route";
-import { heldTiers } from "../../lib/email/mail-tier";
+import { heldTiers, READ_LIMIT_CURRENT_MS } from "../../lib/email/mail-tier";
 import {
   recordQuotaUsage,
-  READ_LIMIT_CURRENT_MS,
   type QuotaReading,
 } from "../../lib/email/sending-quota";
 import {
@@ -75,6 +74,9 @@ const row = () =>
       dailyLimit: true,
       monthlyLimit: true,
       dailyReadLimit: true,
+      monthlyReadLimit: true,
+      usageReadAt: true,
+      stopFromLimit: true,
       dailyPlanLimit: true,
       monthlyPlanLimit: true,
       limitsFromRead: true,
@@ -146,7 +148,27 @@ describe("the limit in force", () => {
     expect([stored.dailyLimit, stored.monthlyLimit]).toEqual([daily, monthly]);
     expect(stored.limitsFromRead).toBe(fromRead);
     // Ten used, or no limit at all: nothing is held in any case.
-    expect(heldTiers(usageOf(asState(stored)), NOW)).toEqual([]);
+    expect(heldTiers(usageOf(asState(stored), NOW), NOW)).toEqual([]);
+  });
+});
+
+describe("the limit in force at the gate", () => {
+  it("stops applying Resend's limit a day after the last successful read, though nothing was recorded since", async () => {
+    const old = new Date(NOW.getTime() - READ_LIMIT_CURRENT_MS - MINUTE);
+    await recordQuotaUsage(
+      prisma,
+      {
+        read: true,
+        daily: { used: 99, limit: 100, resetsAt: RESET },
+        monthly: { used: 99, limit: 3_000, resetsAt: MONTH_END },
+      },
+      old,
+    );
+
+    // No admin limit and no current read: no reserve holds required mail.
+    expect(await passSendingGate(prisma, NOW, "REQUIRED")).toMatchObject({
+      open: true,
+    });
   });
 });
 
@@ -219,7 +241,7 @@ describe("the plan-limit door", () => {
   it("holds the tiers past their lines at once when lowered below usage, and writes the stop at 100%", async () => {
     await recordQuotaUsage(prisma, adminSets(1_000, 30_000), NOW);
     await recordQuotaUsage(prisma, headers(96), NOW);
-    expect(heldTiers(usageOf(await row().then(asState)), NOW)).toEqual([]);
+    expect(heldTiers(usageOf(await row().then(asState), NOW), NOW)).toEqual([]);
 
     await post({
       monthlyLimit: 30_000,
@@ -227,7 +249,7 @@ describe("the plan-limit door", () => {
       reason: "Back on Free",
     });
 
-    expect(heldTiers(usageOf(await row().then(asState)), NOW)).toEqual([
+    expect(heldTiers(usageOf(await row().then(asState), NOW), NOW)).toEqual([
       "REQUIRED",
       "OPTIONAL",
       "CAMPAIGN",

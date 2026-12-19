@@ -53,7 +53,11 @@ jest.mock("../../lib/prisma", () => ({
     },
     $transaction: (fn: (tx: unknown) => Promise<unknown>) =>
       fn({
-        emailOutbox: { updateMany: (args: unknown) => mockTxUpdate(args) },
+        // The anchor before a call (filtered on not settled) is a stamp; the stop's writes are the transaction's own.
+        emailOutbox: {
+          updateMany: (args: { where?: { NOT?: unknown } }) =>
+            args.where?.NOT ? mockUpdateMany(args) : mockTxUpdate(args),
+        },
         $queryRaw: (sql: TemplateStringsArray, ...values: unknown[]) =>
           mockStop.store?.$queryRaw(sql, ...values),
       }),
@@ -650,8 +654,14 @@ describe("attempt-time recipient recheck and first-attempt anchor", () => {
 
     expect(order).toEqual(["stamp", "send"]);
     expect(mockUpdateMany).toHaveBeenCalledTimes(1);
+    // Only on the copy this send holds: unsettled, unattempted by the relay, its anchor unset.
     expect(mockUpdateMany).toHaveBeenCalledWith({
-      where: { id: "fe-p", firstAttemptAt: null },
+      where: {
+        id: "fe-p",
+        attempts: 0,
+        firstAttemptAt: null,
+        NOT: { status: { in: ["SENT", "DEAD_LETTER"] } },
+      },
       data: { firstAttemptAt: expect.any(Date) },
     });
   });
@@ -805,23 +815,35 @@ describe("credential send retry", () => {
     expect(result.success).toBe(false);
   });
 
-  it("makes no first call when a refusal ended its trial while the anchor was written, and clears that anchor", async () => {
-    mockStop.store = fakeStopStore(dailyStop(new Date(Date.now() - 1_000)));
-    mockUpdateMany.mockImplementationOnce(async () => {
+  // A refusal that commits just before the last check: the store records it on the admission read.
+  const refusedBeforeCheck = () => {
+    const store = mockStop.store ?? fakeStopStore();
+    const read = store.$queryRaw.getMockImplementation();
+    store.$queryRaw.mockImplementationOnce(async (sql, ...values) => {
       await refusedElsewhere();
-      return { count: 1 };
+      return read ? read(sql, ...values) : [];
     });
-    const staged = await stage(message, "APPOINTMENT_BOOKED");
+  };
 
-    const result = await settle(
-      attempt(staged, message, "APPOINTMENT_BOOKED", { budgetMs: 8_000 }),
-    );
+  it.each([
+    ["a trial", () => dailyStop(new Date(Date.now() - 1_000))],
+    ["an ordinary send, with no stop at its gate", () => null],
+  ])(
+    "makes no call when a refusal commits before %s's last check, and writes no anchor",
+    async (_, initial) => {
+      mockStop.store = fakeStopStore(initial());
+      refusedBeforeCheck();
+      const staged = await stage(message, "APPOINTMENT_BOOKED");
 
-    expect(mockSend).not.toHaveBeenCalled();
-    expect(result.success).toBe(false);
-    const [stamp, clear] = mockUpdateMany.mock.calls.map(([args]) => args);
-    expect(clear.where.firstAttemptAt).toEqual(stamp.data.firstAttemptAt);
-  });
+      const result = await settle(
+        attempt(staged, message, "APPOINTMENT_BOOKED", { budgetMs: 8_000 }),
+      );
+
+      expect(mockSend).not.toHaveBeenCalled();
+      expect(result.success).toBe(false);
+      expect(mockUpdateMany).not.toHaveBeenCalled();
+    },
+  );
 
   it("waits out a rate-limit 429's retry-after, resends under the same row key, and marks the row SENT", async () => {
     mockSend

@@ -17,9 +17,13 @@ import { humanizeAuthError } from "../../lib/labels/auth-errors";
 import type { SendingStop } from "../../lib/email/sending-stop";
 
 const mockStop: { current: SendingStop | null } = { current: null };
+const mockStopReads = jest.fn();
 jest.mock("../../lib/email/sending-stop", () => ({
   ...jest.requireActual("../../lib/email/sending-stop"),
-  readSendingStop: async () => mockStop.current,
+  readSendingStop: async () => {
+    mockStopReads();
+    return mockStop.current;
+  },
 }));
 
 const APP = "http://localhost:3000";
@@ -86,6 +90,25 @@ beforeEach(() => {
 });
 afterEach(() => {
   mockStop.current = null;
+});
+
+describe("with sending open", () => {
+  // Timing parity by work, not wall time: the answer waits on the same one stop read whatever the address;
+  // the send itself starts after the response (`config-pin.test`: auth mail goes to scheduleAfter).
+  it("answers a reset request for a known and an unknown address alike, after the same one stop read", async () => {
+    const answers = [];
+    for (const email of ["known@example.test", "nobody@example.test"]) {
+      mockStopReads.mockClear();
+      const res = await call("/request-password-reset", { email });
+      answers.push({
+        status: res.status,
+        body: await res.json(),
+        reads: mockStopReads.mock.calls.length,
+      });
+    }
+    expect(answers[0]).toEqual(answers[1]);
+    expect(answers[0]).toMatchObject({ status: 200, reads: 1 });
+  });
 });
 
 describe("while sending is stopped", () => {

@@ -98,10 +98,16 @@ jest.mock("../../lib/email/deliver", () => ({
   deliver: async (...a: Parameters<typeof mockStage>) =>
     mockAttempt(await mockStage(...a), a[0], a[1]),
 }));
-const mockReportSends = jest.fn();
+/** The run's one report: what it collected, and how often it was sent. */
+const mockRunReport = {
+  add: jest.fn(),
+  addFailures: jest.fn(),
+  flush: jest.fn(),
+};
+const mockCreateRunReport = jest.fn(() => mockRunReport);
 jest.mock("../../lib/email/send-report", () => ({
   ...jest.requireActual("../../lib/email/send-report"),
-  reportSendFailures: (...a: unknown[]) => mockReportSends(...a),
+  createRunReport: () => mockCreateRunReport(),
 }));
 const mockReport = jest.fn();
 jest.mock("../../lib/observability/report", () => ({
@@ -246,9 +252,11 @@ it("sends nothing on a day with no qualifying action", async () => {
   expect(mockOutbox).toEqual([]);
 });
 
-it("reports the run's failed sends once, the stop's first refusal and a terminal failure included", async () => {
-  mockAdmins = ["admin-1", "admin-2"];
+it("reports a run's stage failure and failed sends in one report, flushed once", async () => {
+  mockAdmins = ["admin-1", "admin-2", "admin-3"];
   mockOps.push(refund(1_500_000));
+  // One admin's row cannot be staged; the other two sends fail, the stop's first refusal and a terminal one.
+  mockStage.mockResolvedValueOnce(null as never);
   const stop = { kind: "quota_daily", message: "quota", stopAlert: true };
   const dead = { kind: "terminal:invalid_api_key", message: "bad key" };
   mockAttempt
@@ -263,15 +271,21 @@ it("reports the run's failed sends once, the stop's first refusal and a terminal
       failure: dead,
     } as never);
 
-  const run = await runLargeActionDigest(NOW);
+  try {
+    const run = await runLargeActionDigest(NOW);
 
-  expect(run).toMatchObject({ sent: 0 });
-  expect(mockReportSends).toHaveBeenCalledTimes(1);
-  expect(mockReportSends).toHaveBeenCalledWith("LARGE_ACTION_DIGEST", [
-    stop,
-    dead,
-  ]);
-  mockAdmins = ["admin-1"];
+    expect(run).toMatchObject({ sent: 0, failed: 1 });
+    expect(mockCreateRunReport).toHaveBeenCalledTimes(1);
+    expect(mockRunReport.add).toHaveBeenCalledTimes(1);
+    expect(mockRunReport.addFailures).toHaveBeenCalledWith(
+      "LARGE_ACTION_DIGEST",
+      [stop, dead],
+    );
+    expect(mockRunReport.flush).toHaveBeenCalledTimes(1);
+    expect(mockReport).not.toHaveBeenCalled();
+  } finally {
+    mockAdmins = ["admin-1"];
+  }
 });
 
 it("does not send twice for one day", async () => {

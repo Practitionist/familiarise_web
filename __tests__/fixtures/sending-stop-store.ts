@@ -95,6 +95,8 @@ const NO_USAGE: Required<FakeUsage> = {
 export function fakeStopStore(
   initial: FakeStop | null = null,
   usage: FakeUsage = {},
+  /** The database clock the admission read compares against. */
+  dbNow: () => number = () => Date.now(),
 ) {
   let row: StoredRow | null = initial
     ? {
@@ -103,7 +105,13 @@ export function fakeStopStore(
         alertedAt: initial.alertedAt ?? null,
       }
     : null;
-  const quota = { ...NO_USAGE, ...usage };
+  // A limit given as `dailyLimit` / `monthlyLimit` stands for the one in force: stored as the plan limit.
+  const quota = {
+    ...NO_USAGE,
+    ...usage,
+    dailyPlanLimit: usage.dailyPlanLimit ?? usage.dailyLimit ?? null,
+    monthlyPlanLimit: usage.monthlyPlanLimit ?? usage.monthlyLimit ?? null,
+  };
   const hasUsage = Object.keys(usage).length > 0;
   const emailSendingStop = {
     findUnique: jest.fn(async () =>
@@ -139,7 +147,20 @@ export function fakeStopStore(
    * `ACTIONABLE_STOP_MS` left) stamps `alertedAt` and reports `alert`.
    */
   const $queryRaw = jest.fn(
-    async (_sql: TemplateStringsArray, ...values: unknown[]) => {
+    async (sql: TemplateStringsArray, ...values: unknown[]) => {
+      // The admission read before a call: the row with its lease and deadline on the database clock.
+      if (sql.join("?").includes("FOR SHARE")) {
+        if (!row) return [];
+        const at = dbNow();
+        return [
+          {
+            until: row.until,
+            trialUntil: row.trialUntil,
+            leaseLive: row.trialUntil ? row.trialUntil.getTime() > at : null,
+            elapsed: row.until ? row.until.getTime() <= at : null,
+          },
+        ];
+      }
       const [, reason, refusal, refusedAt, until, now] = values as [
         string,
         EmailSendingStopReason,

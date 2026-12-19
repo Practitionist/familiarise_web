@@ -830,6 +830,47 @@ describe("quota reserves", () => {
   });
 });
 
+describe("the admission checked right before a call", () => {
+  it("makes no call under a trial whose lease lapsed on the database clock while the sender was paused", async () => {
+    const domain = `lease-${randomUUID()}.test`;
+    await seed(domain, [orgBooking()]);
+    // The sender's clock is three minutes behind the database: its two-minute lease has lapsed.
+    const paused = Date.now() - 3 * MINUTE;
+    await prisma.$transaction((tx) =>
+      recordSendingStop(tx, {
+        reason: "RATE_LIMIT",
+        refusal: "rate_limit_exceeded: slow down",
+        refusedAt: new Date(paused - 10 * MINUTE),
+        until: new Date(paused - 5 * MINUTE),
+      }),
+    );
+    const send = jest.fn().mockImplementation(async () => accepted());
+
+    await runEmailRetryTick({
+      prisma: scoped(domain).store,
+      resend: sender(send),
+      now: () => paused,
+    });
+
+    expect(send).not.toHaveBeenCalled();
+    // The lapsed claim is free for the next sender.
+    expect((await passSendingGate(prisma, new Date(), "REQUIRED")).open).toBe(
+      true,
+    );
+  });
+});
+
+describe("the idle probe during a stop the quota limit wrote", () => {
+  it("wakes the job for its usage read, though no receipt or expired send is waiting", async () => {
+    const domain = `limitstop-${randomUUID()}.test`;
+    await seed(domain, [{ ...orgBooking(), dueMinutesAgo: -60 }]);
+    await recordQuotaUsage(prisma, freeRead(100), NOW);
+    expect(await readSendingStop(prisma)).toMatchObject({ until: RESET });
+
+    expect((await scoped(domain).probe(NOW)).work).toBe(true);
+  });
+});
+
 describe("the queue a stop holds", () => {
   it("holds required and optional mail with no entity reference, each tier a second apart", async () => {
     const domain = `hold-${randomUUID()}.test`;
@@ -980,5 +1021,119 @@ describe("an erasure that commits while a send waits at the gate", () => {
       status: "DEAD_LETTER",
       firstAttemptAt: null,
     });
+  });
+});
+
+describe("an erasure that commits after the gate, before the last check", () => {
+  it("sends nothing from a batch whose trial was claimed when the erasure narrowed it", async () => {
+    const domain = `erase-late-${randomUUID()}.test`;
+    const keep = {
+      from: "news@mail.test",
+      to: `keep@${domain}`,
+      subject: "s",
+      html: "<p/>",
+    };
+    const gone = { ...keep, to: `gone@${domain}` };
+    const batch = await prisma.emailBatchOutbox.create({
+      data: {
+        idempotencyKey: `NEWSLETTER_BROADCAST/${randomUUID()}`,
+        emailType: "NEWSLETTER_BROADCAST",
+        payload: [keep, gone],
+        nextRetryAt: new Date(NOW.getTime() - MINUTE),
+      },
+      select: { id: true },
+    });
+    // An elapsed stop, so the gate claims the trial; the erasure commits on the first stop read after that claim.
+    await prisma.$transaction((tx) =>
+      recordSendingStop(tx, {
+        reason: "RATE_LIMIT",
+        refusal: "rate_limit_exceeded: slow down",
+        refusedAt: new Date(Date.now() - 10 * MINUTE),
+        until: new Date(Date.now() - 5 * MINUTE),
+      }),
+    );
+    const state = { claimed: false, erased: false };
+    const eraseOnce = async () => {
+      if (!state.claimed || state.erased) return;
+      state.erased = true;
+      await prisma.$transaction((tx) =>
+        scrubMailFootprintTx(tx, { userId: randomUUID(), email: gone.to }),
+      );
+    };
+    const base = scoped("@none.invalid").store;
+    const store: FailedEmailStore = {
+      ...base,
+      emailSendingStop: {
+        findUnique: async (args) => {
+          await eraseOnce();
+          return prisma.emailSendingStop.findUnique(args);
+        },
+        updateMany: async (args) => {
+          if (args.data.trialUntil instanceof Date) state.claimed = true;
+          return prisma.emailSendingStop.updateMany(args);
+        },
+      },
+      $transaction: (fn) =>
+        prisma.$transaction((tx) =>
+          fn({
+            $queryRaw: async (
+              sql: TemplateStringsArray,
+              ...values: unknown[]
+            ) => {
+              await eraseOnce();
+              return tx.$queryRaw(sql, ...values);
+            },
+            emailOutbox: tx.emailOutbox,
+            emailBatchOutbox: tx.emailBatchOutbox,
+          }),
+        ),
+      emailOutbox: {
+        findMany: async () => [],
+        updateMany: (args) => prisma.emailOutbox.updateMany(args),
+      },
+      emailBatchOutbox: {
+        findMany: (args) =>
+          prisma.emailBatchOutbox.findMany({
+            ...args,
+            where: { AND: [args.where ?? {}, { id: batch.id }] },
+          }),
+        updateMany: (args) => prisma.emailBatchOutbox.updateMany(args),
+      },
+    };
+    const batchSend = jest
+      .fn()
+      .mockResolvedValue({ data: {}, error: null, headers: null });
+
+    await runEmailRetryTick({
+      prisma: store,
+      resend: { emails: { send: jest.fn() }, batch: { send: batchSend } },
+      now: () => Date.now(),
+    });
+
+    expect(state.erased).toBe(true);
+    expect(batchSend).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing inline once the erasure settled the staged row", async () => {
+    const domain = `erase-inline-${randomUUID()}.test`;
+    const message = {
+      from: "Familiarise <bookings@mail.test>",
+      to: `inline@${domain}`,
+      subject: "Booked",
+      html: "<p>booked</p>",
+    };
+    const staged = await stage(message, "APPOINTMENT_BOOKED");
+    await prisma.$transaction((tx) =>
+      scrubMailFootprintTx(tx, { userId: randomUUID(), email: message.to }),
+    );
+    const callsBefore = mockInlineSend.mock.calls.length;
+
+    const result = await attempt(staged, message, "APPOINTMENT_BOOKED", {
+      budgetMs: 1_000,
+    });
+
+    expect(mockInlineSend.mock.calls.length).toBe(callsBefore);
+    expect(result.success).toBe(false);
+    expect((await read(staged?.id ?? "")).status).toBe("DEAD_LETTER");
   });
 });

@@ -120,7 +120,11 @@ function makePrismaStub(
   const stamps: Prisma.EmailOutboxUpdateManyArgs[] = [];
   const batchStamps: Prisma.EmailBatchOutboxUpdateManyArgs[] = [];
   const suppressions = extra.suppressions ?? [];
-  const stop = fakeStopStore(extra.stop ?? null, extra.usage);
+  const stop = fakeStopStore(
+    extra.stop ?? null,
+    extra.usage,
+    () => FROZEN_NOW_MS,
+  );
   // A row settled once stays settled: a second conditional settle matches nothing.
   const settled = new Set<unknown>();
   const settleOnce = (args: {
@@ -1559,34 +1563,34 @@ describe("runEmailRetryTick — the account-wide sending stop", () => {
     expect(stub.stop.current()).toBeNull();
   });
 
-  it("makes no call under a trial that a refusal ended while the anchor was written", async () => {
-    const stub = makePrismaStub(makeRow(), {
-      stop: dailyStop(new Date(FROZEN_NOW_MS - 1_000)),
-    });
-    const settle = stub.prisma.emailOutbox.updateMany;
-    stub.prisma.emailOutbox.updateMany = jest.fn(async (args) => {
-      // The anchor stamp: another sender's refusal lands while it is written.
-      if (!args.where?.status && args.data.firstAttemptAt instanceof Date) {
+  it.each([
+    ["a trial", () => dailyStop(new Date(FROZEN_NOW_MS - 1_000))],
+    ["an ordinary send, with no stop at its gate", () => undefined],
+  ])(
+    "makes no call when a refusal commits before %s's last check",
+    async (_, initial) => {
+      const stub = makePrismaStub(makeRow(), { stop: initial() });
+      const read = stub.stop.$queryRaw.getMockImplementation();
+      // Another sender's refusal commits just before the admission read.
+      stub.stop.$queryRaw.mockImplementationOnce(async (sql, ...values) => {
         await recordSendingStop(
           stub.stop,
           dailyStop(new Date(FROZEN_NOW_MS + 3_600_000)),
         );
-      }
-      return settle(args);
-    });
-    const resend = mockResend(async () => ({
-      data: { id: "re-ok" },
-      error: null,
-      headers: null,
-    }));
+        return read ? read(sql, ...values) : [];
+      });
+      const resend = mockResend(async () => ({
+        data: { id: "re-ok" },
+        error: null,
+        headers: null,
+      }));
 
-    await tick(stub, resend);
+      await tick(stub, resend);
 
-    expect(resend.send).not.toHaveBeenCalled();
-    expect(stub.stop.current()).toMatchObject({
-      until: new Date(FROZEN_NOW_MS + 3_600_000),
-    });
-  });
+      expect(resend.send).not.toHaveBeenCalled();
+      expect(stub.stamps).toEqual([]);
+    },
+  );
 
   it("keeps an anchor this call did not set, and one an ambiguous answer set", async () => {
     const earlier = new Date(FROZEN_NOW_MS - 3_600_000);
@@ -1719,8 +1723,10 @@ describe("runEmailRetryTick — quota reserves", () => {
     });
 
     expect(resend.usage.get).toHaveBeenCalledTimes(1);
-    // Nothing was written to the quota row: the stored 80 of 100 still holds optional mail.
-    expect(stub.stop.$queryRaw).not.toHaveBeenCalled();
+    // Nothing was written to the quota row (the only statements are the admission reads before each call).
+    for (const [sql] of stub.stop.$queryRaw.mock.calls) {
+      expect(sql.join("?")).toContain("FOR SHARE");
+    }
     expect(await stub.stop.emailSendingStop.findUnique()).toMatchObject({
       dailyUsed: 80,
       dailyLimit: 100,
