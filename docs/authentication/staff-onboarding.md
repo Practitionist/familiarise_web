@@ -202,14 +202,14 @@ and [lost authenticator](../enterprise/50-operations/02-runbooks.md#lost-authent
 
 ## 6. Recovery
 
-| Situation                                  | What happens                                                                                                                                                                       |
-| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Forgot password                            | **Forgot password** on the sign-in page. The reset deletes every session; the authenticator and passkeys are unchanged                                                             |
-| Lost authenticator, has a passkey          | Sign in with the passkey, then use a backup code or ask an ADMIN to reset; the TOTP secret cannot be re-shown                                                                      |
-| Lost authenticator, has a backup code      | "Use a backup code" on `/auth/two-factor`. Each code works once; back-office **Settings** generates a fresh set                                                                    |
-| STAFF, lost authenticator and backup codes | Another ADMIN confirms identity out of band, then **Reset 2FA**. The operator sets a new password from the emailed link and enrols again                                           |
-| ADMIN, lost authenticator and backup codes | "Can't use your authenticator or backup codes?" at the sign-in prompt: a one-time emailed link (below)                                                                             |
-| ADMIN, the email link is not possible      | Another ADMIN's **Reset 2FA**; with no other ADMIN, the owner's [break-glass SQL](../enterprise/50-operations/02-runbooks.md#break-glass-the-owner-clears-their-own-second-factor) |
+| Situation                                  | What happens                                                                                                                                                                                                                                                         |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Forgot password                            | **Forgot password** on the sign-in page. The reset deletes every session; the authenticator and passkeys are unchanged                                                                                                                                               |
+| Lost authenticator, has a passkey          | Sign in with the passkey, then use a backup code or ask an ADMIN to reset; the TOTP secret cannot be re-shown                                                                                                                                                        |
+| Lost authenticator, has a backup code      | "Use a backup code" on `/auth/two-factor`. Each code works once; back-office **Settings** generates a fresh set                                                                                                                                                      |
+| STAFF, lost authenticator and backup codes | Another ADMIN confirms identity out of band, then **Reset 2FA**. The operator sets a new password from the emailed link and enrols again                                                                                                                             |
+| ADMIN, lost authenticator and backup codes | "Can't use your authenticator or backup codes?" at the sign-in prompt: a one-time emailed link (below)                                                                                                                                                               |
+| ADMIN, the email link is not possible      | Another ADMIN's **Reset 2FA**; with no other ADMIN, the owner's [break-glass SQL](../enterprise/50-operations/02-runbooks.md#break-glass-the-owner-clears-their-own-second-factor), rehearsed as written by `__tests__/db/break-glass-two-factor-runbook.db.test.ts` |
 
 Because a reset rotates the password and sends the setup link to the
 operator's mailbox, re-enrolment needs the mailbox, not the old password, which

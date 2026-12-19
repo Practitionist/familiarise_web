@@ -230,7 +230,14 @@ Supabase MCP or any agent**, and never hand it to one.
 Paste the ADMIN's id in place of `00000000-0000-0000-0000-000000000000`
 everywhere; the SQL editor has no variables.
 
+The three blocks below are rehearsed, exactly as written, by
+`__tests__/db/break-glass-two-factor-runbook.db.test.ts` on the disposable
+database tier, which reads them from this page by their
+`break-glass-sql:` markers: edit them here only, and keep the markers.
+
 **Step 1. Read only: the right person, and what will change.**
+
+<!-- break-glass-sql:check -->
 
 ```sql
 SELECT u.id, u.email, u.role, u."twoFactorEnabled",
@@ -243,6 +250,8 @@ WHERE u.email = lower('owner@example.com');
 ```
 
 **Step 2. The reset, in one transaction.**
+
+<!-- break-glass-sql:reset -->
 
 ```sql
 BEGIN;
@@ -301,6 +310,8 @@ finish these steps and then use **Forgot password** before enrolling.
 
 **Step 3. Verify.** Run Step 1 again: expect `twoFactorEnabled = false` and
 zero `two_factor_rows`, `passkeys`, `sessions` and `pending_tokens`. Then:
+
+<!-- break-glass-sql:audit -->
 
 ```sql
 SELECT action, "createdAt" FROM "OpsActionLog"
