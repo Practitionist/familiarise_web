@@ -86,10 +86,10 @@ export async function sponsoredSeat(
     },
     select: { id: true },
   });
-  const leave = () =>
+  const leave = (status: "REMOVED" | "SUSPENDED" | "PENDING" = "REMOVED") =>
     prisma.orgMembership.update({
       where: { id: membership.id },
-      data: { status: "REMOVED" },
+      data: { status },
     });
   return { sponsor, buyer, leave };
 }

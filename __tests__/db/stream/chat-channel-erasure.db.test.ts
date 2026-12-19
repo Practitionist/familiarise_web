@@ -239,6 +239,16 @@ const linkShapes: Record<
   },
 };
 
+/** A seat organisation A paid for on B's webinar, its learner's membership in A then moved to `status`. */
+function sponsoredThen(status: "REMOVED" | "SUSPENDED" | "PENDING") {
+  return async () => {
+    const [webinar, hostOrg] = await Promise.all([endedWebinar(), seedOrg()]);
+    const { buyer, leave } = await sponsoredSeat(webinar, hostOrg.id);
+    await leave(status);
+    return { erased: buyer, other: webinar.host.userId, scope: hostOrg.id };
+  };
+}
+
 /** Pairs whose every link ended before the erasure, or never counted: the erasure must not revive one. */
 const noLinkShapes: Record<
   string,
@@ -252,13 +262,12 @@ const noLinkShapes: Record<
     });
     return { erased: learner.userId, other: host.userId, scope: null };
   },
-  "a sponsored seat whose learner left the sponsor before the erasure":
-    async () => {
-      const [webinar, hostOrg] = await Promise.all([endedWebinar(), seedOrg()]);
-      const { buyer, leave } = await sponsoredSeat(webinar, hostOrg.id);
-      await leave();
-      return { erased: buyer, other: webinar.host.userId, scope: hostOrg.id };
-    },
+  "a sponsored seat whose learner the sponsor removed before the erasure":
+    sponsoredThen("REMOVED"),
+  "a sponsored seat whose learner the sponsor suspended before the erasure":
+    sponsoredThen("SUSPENDED"),
+  "a sponsored seat whose learner's membership was still pending":
+    sponsoredThen("PENDING"),
   "a co-presenter invitation never accepted": async () => {
     const [webinar, coHost] = await Promise.all([endedWebinar(), seedHost()]);
     await invitePresenter(webinar.planId, coHost.expertProfileId);
