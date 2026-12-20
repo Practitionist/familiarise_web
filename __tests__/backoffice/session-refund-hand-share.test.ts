@@ -25,7 +25,11 @@ import { dropRefundedSessions } from "../../lib/backoffice/needs-human";
 const PAY = "pay-1";
 const occKey = (occurrenceId: string) => `occ:${occurrenceId}:pay:${PAY}`;
 
-const handSettling = (key: string, settledPaise: number, amountPaise = 100_000) => ({
+const handSettling = (
+  key: string,
+  settledPaise: number,
+  amountPaise = 100_000,
+) => ({
   dedupeKey: `admin-refund:ops:${PAY}:k-1`,
   amountPaise,
   metadata: {

@@ -144,11 +144,7 @@ export async function dropSettled<
   });
 }
 
-/**
- * A held paid seat or a failed session refund leaves the queue once its session has a live refund, the part of a
- * hand refund recorded for it, or an owed marker on its payment, under any occurrence that carried its number: the
- * rule the session refund door refuses by. Three reads, whatever the number of items.
- */
+/** A held paid seat or a failed session refund leaves the queue once its session is returned or owed under any key, by any occurrence that carried its number; three reads. */
 export async function dropRefundedSessions<
   T extends { paymentId: string | null; occurrenceId: string | null },
 >(items: T[]): Promise<T[]> {
@@ -985,8 +981,7 @@ export async function readRefundNeedsHuman() {
     orderBy: { createdAt: "asc" },
     select: EVENT_SELECT,
   });
-  // #1834 — a held paid seat is a rare anomaly that stays listed until its own
-  // refund lands, so this read has no age window and no shared cap.
+  // A held paid seat is a rare anomaly listed until its session is returned, so this read has no age window and no shared cap.
   const heldEvents = await prisma.systemEvent.findMany({
     where: { correlationId: { startsWith: HELD_PAID_SEAT_PREFIX } },
     orderBy: { createdAt: "desc" },
