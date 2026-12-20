@@ -125,7 +125,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
           };
         }
         if (pending?.gatewayOrderId) {
-          // The price moved since this order was minted: retire it, then mint at today's price.
+          // The price moved since this order was minted: retire it; a later capture on it is refunded, never granted.
           const superseded = await prisma.digitalProductPurchase.updateMany({
             where: { id: pending.id, status: "PENDING" },
             data: { status: "FAILED" },
