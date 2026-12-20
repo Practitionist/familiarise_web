@@ -88,7 +88,7 @@ What each reason does to a verdict is in `REPORT_EFFECT` (`lib/booking/outcome-r
 
 - the flow reaches an escalating terminal;
 - the person types a human keyword (`human`, `agent`, `representative`, `complaint`, `legal`, `chargeback`, `fraud`, or "speak to someone") or picks "Talk to a person";
-- the refund at stake (payment × the cancellation refund percentage) is at least ₹500 (50,000 paise), reason `high_value_refund`;
+- the refund at stake (payment × the cancellation refund percentage, sized from the caller's own payment on the booking) is at least ₹500 (50,000 paise), reason `high_value_refund`;
 - the category has no flow (`no_flow`);
 - a recording request for a session that ended more than 48 hours ago (`recording_missing`);
 - two unrecognized replies in a row (`repeated_unrecognized`).
