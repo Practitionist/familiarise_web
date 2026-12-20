@@ -25,6 +25,7 @@ import {
 } from "@/lib/payments/refundable-balance";
 import { LAUNCH_TIMEZONE } from "@/lib/scheduling/weeklyUtcOffset";
 import { formatDateLabel } from "@/lib/time/display";
+import { occurrenceRefundKey } from "@/lib/booking/class-sessions";
 import { SUPPORT_REFUND_SEND_GRACE_MS } from "@/lib/support/money-policy";
 import { LIVE_SUBSCRIPTION_STATUSES } from "@/lib/booking/transitions";
 import { subscriptionIsOver } from "@/lib/booking/entitlement";
@@ -148,8 +149,39 @@ export async function dropSettled<
   });
 }
 
-/** A held paid seat or a failed session refund leaves the queue once its session is returned or owed under any key, by any occurrence that carried its number; three reads. */
-export async function dropRefundedSessions<
+/**
+ * #1834 — a held paid seat leaves the queue only when a refund keyed to its
+ * own occurrence and payment (`occ:<occurrence>:pay:<payment>`) is pending or done.
+ */
+export async function dropAnsweredHeldSeats<
+  T extends { paymentId: string | null; occurrenceId: string | null },
+>(items: T[]): Promise<T[]> {
+  const keyOf = (i: T) =>
+    i.paymentId && i.occurrenceId
+      ? occurrenceRefundKey(i.occurrenceId, i.paymentId)
+      : null;
+  const keys = items.flatMap((i) => keyOf(i) ?? []);
+  if (keys.length === 0) return items;
+  const answered = await prisma.refund.findMany({
+    where: {
+      dedupeKey: { in: keys },
+      status: { in: ["PENDING", "SUCCEEDED"] },
+    },
+    select: { dedupeKey: true },
+  });
+  const done = new Set(answered.map((r) => r.dedupeKey));
+  return items.filter((i) => {
+    const key = keyOf(i);
+    return !key || !done.has(key);
+  });
+}
+
+/**
+ * A failed session refund leaves the queue once its session has a live refund or
+ * owed marker again on its payment, under any occurrence that carried its number,
+ * a retry of the same key included. Three reads, whatever the number of items.
+ */
+async function dropRefundedSessions<
   T extends { paymentId: string | null; occurrenceId: string | null },
 >(items: T[]): Promise<T[]> {
   const occurrenceIds = [
@@ -1005,7 +1037,8 @@ export async function readRefundNeedsHuman() {
     orderBy: { createdAt: "asc" },
     select: EVENT_SELECT,
   });
-  // A held paid seat is a rare anomaly listed until its session is returned, so this read has no age window and no shared cap.
+  // #1834 — a held paid seat is a rare anomaly that stays listed until its own
+  // refund lands, so this read has no age window and no shared cap.
   const heldEvents = await prisma.systemEvent.findMany({
     where: { correlationId: { startsWith: HELD_PAID_SEAT_PREFIX } },
     orderBy: { createdAt: "desc" },
@@ -1014,7 +1047,7 @@ export async function readRefundNeedsHuman() {
   const credit = await dropSettled(
     creditEvents.map((e) => toItem(e, "credit")),
   );
-  const held = await dropRefundedSessions(
+  const held = await dropAnsweredHeldSeats(
     heldEvents.map((e) => toItem(e, "held-paid-seat")),
   );
   // A failed session refund is listed under the held-seat kind, whose door refunds one session: the screen's kinds are a closed list.
