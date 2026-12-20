@@ -337,7 +337,7 @@ it.each([
 it("a CHECKOUT_HOLD_EXPIRED refusal ends the attempt, so the next press sends a new key", async () => {
   const holdExpired = answer(409, {
     error:
-      "Your reserved time ran out before this payment finished. Press Pay to start a new checkout.",
+      "Your reserved time ran out before this payment finished. Wait a few minutes, then press Pay to start a new checkout.",
     errorType: "CHECKOUT_HOLD_EXPIRED",
   });
   const keys = await twoPresses(

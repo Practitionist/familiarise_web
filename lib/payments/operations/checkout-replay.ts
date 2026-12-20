@@ -199,7 +199,7 @@ export async function replayByIdempotencyKey(
       return NextResponse.json(
         {
           error:
-            "Your reserved time ran out before this payment finished. Press Pay to start a new checkout.",
+            "Your reserved time ran out before this payment finished. Wait a few minutes, then press Pay to start a new checkout.",
           errorType: ErrorTypes.CHECKOUT_HOLD_EXPIRED,
           timestamp: new Date().toISOString(),
         },
