@@ -425,6 +425,10 @@ own hold has lapsed, never a sibling buyer's live checkout on the same group
 event. Credits and seats are gated on the per-row PENDING to EXPIRED win, the
 seat release moves HELD to CANCELLED only, on that payment's own appointment, and
 a skipped or failed unit rotates behind fresh ones by touching `updatedAt`.
+Each of its three passes (holds, lapsed pay-links, pay-link reminders) loops its
+bite until a bite is short or its share of the start budget is spent
+(`HOLDS_BUDGET_SHARE`, `LAPSED_LINK_BUDGET_SHARE`, then the whole
+`startDeadline`), and excludes by id every unit an earlier bite of the run read.
 
 `auto-complete-appointments` and `detect-consultant-no-shows` keep their
 30-minute cadence and bite size but loop bites inside one cron lock until a bite
