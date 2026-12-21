@@ -80,6 +80,23 @@ describe("classSaveAdds", () => {
     );
   });
 
+  it("says so when every session is delivered or imminent and none can be planned again", () => {
+    expect(refusal({ saved: 4, plan: 4, kept: 4, picked: 2 })).toBe(
+      "All 4 sessions of this class are scheduled. The sessions delivered or starting within a day fill the plan, so none can be planned again.",
+    );
+  });
+
+  it("says so when the plan was cut below the sessions the class holds", () => {
+    // Six scheduled, the plan now takes four: a re-plan names the four.
+    expect(refusal({ saved: 6, plan: 4, picked: 2 })).toBe(
+      "This class has 6 sessions scheduled, more than the 4 its plan takes. To change them, pick all 4 to plan the class again.",
+    );
+    // Five of the six already delivered: nothing is left to plan.
+    expect(refusal({ saved: 6, plan: 4, kept: 5, picked: 2 })).toBe(
+      "This class has 6 sessions scheduled, more than the 4 its plan takes. The sessions delivered or starting within a day fill the plan, so none can be planned again.",
+    );
+  });
+
   it("when nothing saved can be replaced, the two shapes meet and the save adds", () => {
     expect(shape({ saved: 2, plan: 4, kept: 2, picked: 2 })).toBe(true);
   });

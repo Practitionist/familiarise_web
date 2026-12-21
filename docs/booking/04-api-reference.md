@@ -173,17 +173,19 @@ Slot count must be an exact multiple of `slotsPerSession`. Duplicates are reject
 
 The body does not say whether a save adds or re-plans; the server decides from stored state (`resolveAllocationModeAndPastSlots` in `lib/booking/allocation/counts.ts`).
 
-| Event                                            | The save                                                            | Result                                                                               |
-| ------------------------------------------------ | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| Any, with a released session awaiting a new time | Exactly the released sessions                                       | The release is replaced; every other session stays.                                  |
-| Mentorship holding a confirmed session           | The open plan week's batch                                          | Adds.                                                                                |
-| Class holding K of its T sessions, no live seat  | `isAuto: true`                                                      | Adds the missing T − K; 200 with `noChange: true` when none is missing or none fits. |
-|                                                  | `slots` for at most T − K sessions                                  | Adds; fewer than T − K needs `allowPartial: true` (400 `SLOT_SHORTAGE` otherwise).   |
-|                                                  | `slots` for the whole plan (T, less delivered or imminent sessions) | Re-plans on the same booking row.                                                    |
-|                                                  | `slots` for any other count                                         | 400 `VALIDATION_ERROR`, naming both counts.                                          |
-| Class or webinar with a live seat                | Anything but `topUp: true`                                          | 409 `USE_RETIME`.                                                                    |
+| Event                                            | The save                                                            | Result                                                                                                                                         |
+| ------------------------------------------------ | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Any, with a released session awaiting a new time | Exactly the released sessions                                       | The release is replaced; every other session stays.                                                                                            |
+| Mentorship holding a confirmed session           | The open plan week's batch                                          | Adds.                                                                                                                                          |
+| Class holding K of its T sessions, no live seat  | `isAuto: true`                                                      | Adds the missing T − K; 200 with `noChange: true` when none is missing or none fits.                                                           |
+|                                                  | `slots` for at most T − K sessions                                  | Adds; fewer than T − K needs `allowPartial: true` (400 `SLOT_SHORTAGE` otherwise).                                                             |
+|                                                  | `slots` for the whole plan (T, less delivered or imminent sessions) | Re-plans on the same booking row.                                                                                                              |
+|                                                  | `slots` for any other count                                         | 400 `VALIDATION_ERROR`, naming both counts.                                                                                                    |
+| Class or webinar with a live seat                | Anything but `topUp: true`                                          | 409 `USE_RETIME`. One exception: `isAuto: true` on a class whose sessions are all placed answers 200 with `noChange: true` and writes nothing. |
 
 `topUp: true` forces the add. It is needed only to append sessions to a class that has sold a seat, or beyond the plan's total; it is honoured for the expert and staff, as `allowPartial` and `override` are.
+
+A repeated `Idempotency-Key` replays the batch whose key the booking row carries: the first plan, or the latest whole re-plan. An add is not replayed, because the key is stamped only on a row that has none: repeated by hand it answers 400 (the times are now the event's own, or the count no longer fits), and repeated with `isAuto` it places what is still missing or answers `noChange`.
 
 A re-plan never changes the booking's id: the `Appointment` row is kept and only its replaceable sessions are replaced.
 

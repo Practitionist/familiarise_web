@@ -115,9 +115,8 @@ export interface AllocationRequest {
    */
   allowPartial?: boolean;
   /**
-   * Add to the confirmed sessions instead of re-planning. The server derives
-   * this for a mentorship and for an unsold class, so only an append to a sold
-   * class, or beyond the plan's total, needs the flag.
+   * Add to the confirmed sessions instead of re-planning. The server derives it for a mentorship and
+   * an unsold class; only an append to a sold class, or beyond the plan's total, needs the flag.
    */
   topUp?: boolean;
   /**

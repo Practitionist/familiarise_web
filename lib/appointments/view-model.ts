@@ -156,8 +156,8 @@ export interface AppointmentVM {
   /** Full timeline (every occurrence, past + future), chronological. */
   occurrences: OccurrenceVM[];
   /**
-   * Multi-call (subscription/class) progress; null for one-off events. A
-   * host's class also carries `scheduled`, and its total is the plan's.
+   * Multi-call (subscription/class) progress; null for one-off events. A host's class that can
+   * still take sessions also carries `scheduled`, and its total is then the plan's.
    */
   group: { total: number; completed: number; scheduled?: number } | null;
   /** Secondary descriptor line (plan cadence, duration, …). */

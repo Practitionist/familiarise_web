@@ -1,6 +1,5 @@
-// Frees the rows a re-plan replaces. A re-plan never deletes the appointment,
-// so its id outlives every plan; a reschedule's delete of an emptied one
-// carries the payment guard in its own WHERE.
+// Frees the rows a re-plan replaces and keeps the appointment, so its id outlives every plan.
+// Only a reschedule deletes one it emptied, with the payment guard in the delete's WHERE.
 
 import { liveLearnerSeat } from "@/lib/booking/participants";
 import type { Tx } from "@/lib/prisma";
@@ -145,7 +144,8 @@ export async function deleteExistingAppointments(
       reusableAppointmentId,
     };
   } else if (preservePastSlots) {
-    // In-progress reallocation: only delete future slots, preserve past ones
+    // In-progress re-plan: only future sessions are freed. The appointment stays:
+    // this arm runs only for one that holds a delivered session.
     const now = new Date();
     const appointments = await tx.appointment.findMany({
       where: whereClause,
@@ -160,8 +160,6 @@ export async function deleteExistingAppointments(
             _count: { select: { incidentRemedies: true } },
           },
         },
-        // The payment guard on the empty-appointment delete below rides in
-        // that delete's WHERE clause (B-P1-05), not in a pre-read count.
       },
     });
 
@@ -194,7 +192,7 @@ export async function deleteExistingAppointments(
 
       preservedSlotCount += pastSlots.length + protectedFutureSlots.length;
 
-      // Capture the learners before the appointment may be deleted
+      // The learners seated on the sessions being freed.
       if (deletableFutureSlots.length > 0) {
         for (const seat of appointment.participants) {
           enrolledUserIdSet.add(seat.userId);
@@ -208,14 +206,6 @@ export async function deleteExistingAppointments(
             appointmentId: appointment.id,
             id: { in: deletableFutureSlots.map((s) => s.id) },
           },
-        });
-      }
-
-      // Delete only a slot-less appointment no Payment points at; the guard
-      // rides in the WHERE, backed by the Restrict FK on Payment.appointment.
-      if (pastSlots.length === 0 && protectedFutureSlots.length === 0) {
-        await tx.appointment.deleteMany({
-          where: { id: appointment.id, payments: { none: {} } },
         });
       }
     }
@@ -327,9 +317,8 @@ export async function deleteExistingAppointments(
         if (eventType === "consultation" || eventType === "webinar") {
           reusableAppointmentId = appointment.id;
         }
-        // An appointment that keeps nothing of the replaced plan (no payment,
-        // held session or history row) drops that plan's batch key, so the new
-        // batch stamps its own and a double submit of it replays.
+        // Keeping nothing of the replaced plan, the appointment drops that plan's
+        // batch key: the new batch stamps its own, and its double submit replays.
         if (
           (appointment._count?.payments ?? 0) === 0 &&
           !hasHeldSession &&

@@ -83,10 +83,8 @@ export interface ClassSave {
 }
 
 /**
- * Whether a save adds to a class that already holds confirmed sessions.
- * The server's own picks always add. A hand pick of at most the sessions
- * still to place adds; a pick of the whole re-plan size (the plan's total,
- * less delivered or imminent sessions) re-plans; any other count is refused.
+ * Whether a save adds to a class holding confirmed sessions: the server's picks and a hand pick of at
+ * most what is missing add, a pick of the whole re-plan size re-plans, any other count is refused.
  */
 export function classSaveAdds(args: {
   savedSessions: number;
@@ -100,15 +98,8 @@ export function classSaveAdds(args: {
   if (args.pickedAtoms === null) return true;
   if (args.pickedAtoms <= toPlace * args.slotsPerCall) return true;
   if (args.pickedAtoms === args.replanAtoms) return false;
-  const replanSessions = Math.ceil(args.replanAtoms / args.slotsPerCall);
-  const replan =
-    args.replanAtoms < args.planAtoms
-      ? `pick the ${replanSessions} still to come to plan them again`
-      : `pick all ${replanSessions} to plan the class again`;
   throw new AllocationValidationError(
-    toPlace === 0
-      ? `All ${sessionsLabel(planSessions)} of this class are scheduled. To change them, ${replan}.`
-      : `This class has ${args.savedSessions} of its ${sessionsLabel(planSessions)} scheduled. Pick up to ${toPlace} more to add to them, or ${replan}.`,
+    classSaveRefusal({ ...args, planSessions, toPlace }),
     "VALIDATION_ERROR",
     {
       atoms: args.pickedAtoms,
@@ -116,6 +107,32 @@ export function classSaveAdds(args: {
       replanAtoms: args.replanAtoms,
     },
   );
+}
+
+/** What a refused class save is told: what the class holds, and the count that would re-plan it, if any. */
+function classSaveRefusal(args: {
+  savedSessions: number;
+  planSessions: number;
+  toPlace: number;
+  planAtoms: number;
+  replanAtoms: number;
+  slotsPerCall: number;
+}): string {
+  const replanSessions = Math.ceil(args.replanAtoms / args.slotsPerCall);
+  const replan =
+    args.replanAtoms < args.planAtoms
+      ? `pick the ${replanSessions} still to come to plan them again`
+      : `pick all ${replanSessions} to plan the class again`;
+  if (args.toPlace > 0) {
+    return `This class has ${args.savedSessions} of its ${sessionsLabel(args.planSessions)} scheduled. Pick up to ${args.toPlace} more to add to them, or ${replan}.`;
+  }
+  const held =
+    args.savedSessions > args.planSessions
+      ? `This class has ${sessionsLabel(args.savedSessions)} scheduled, more than the ${args.planSessions} its plan takes.`
+      : `All ${sessionsLabel(args.planSessions)} of this class are scheduled.`;
+  return replanSessions > 0
+    ? `${held} To change them, ${replan}.`
+    : `${held} The sessions delivered or starting within a day fill the plan, so none can be planned again.`;
 }
 
 /**
@@ -226,7 +243,7 @@ export function resolveAllocationModeAndPastSlots(
   isReschedule: boolean,
   topUp: boolean,
   /** Lets a save on a class add to the sessions it already holds. */
-  classSave?: ClassSave,
+  classSave: ClassSave,
 ): {
   existingConfirmedSessionCount: number;
   isTopUp: boolean;
@@ -277,7 +294,6 @@ export function resolveAllocationModeAndPastSlots(
   // A class sized by its plan total or its period, holding confirmed sessions.
   const classPlanAtoms =
     eventType === "class" &&
-    classSave !== undefined &&
     !isReschedule &&
     !topUp &&
     existingConfirmedSessionCount > 0 &&
@@ -290,7 +306,6 @@ export function resolveAllocationModeAndPastSlots(
         )
       : null;
   const classAdds =
-    classSave !== undefined &&
     classPlanAtoms !== null &&
     classSaveAdds({
       savedSessions: existingConfirmedSessionCount,
