@@ -1,10 +1,7 @@
 // MANUAL mode: the consultant's chosen times, under the same lock envelope as
 // AUTO (one consultant-wide key, then the consultee, then the slot batch).
 
-import prisma, {
-  ALLOCATION_TX_MAX_WAIT_MS,
-  ALLOCATION_TX_TIMEOUT_MS,
-} from "@/lib/prisma";
+import prisma from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import {
   AllocationResult,
@@ -18,7 +15,6 @@ import { ScheduleValidationService } from "@/utils/scheduling-engine/ScheduleVal
 import {
   lockAutoAllocate,
   unlockAutoAllocate,
-  ALLOCATOR_LOCK_RETRY_CONFIG,
   lockConsulteeBooking,
   renewConsulteeBooking,
   unlockConsulteeBooking,
@@ -92,6 +88,12 @@ import {
   collectEventParticipantIds,
 } from "@/lib/booking/allocation/commit/reconnect-enrolled";
 import { bookingTransaction } from "@/lib/db/booking-transaction";
+import {
+  ALLOCATION_GRANT_TTL_MS,
+  ALLOCATION_WRITE,
+  allocationDeadline,
+  allocatorLockWait,
+} from "@/lib/booking/allocation/budget";
 
 /**
  * MANUAL ALLOCATION: Validate and allocate user-selected slots
@@ -183,7 +185,13 @@ export async function manualAllocate(
     slotStrings,
   );
 
-  const lock = await lockAutoAllocate(consultantProfileId);
+  // One deadline for this run: every lock wait, the search and the write end by it.
+  const deadline = allocationDeadline(txOptions.deadline);
+  const lock = await lockAutoAllocate(
+    consultantProfileId,
+    ALLOCATION_GRANT_TTL_MS,
+    allocatorLockWait(deadline),
+  );
   // Lock order: consultant → consultee → slot batch. The consultee key (one
   // person is never booked with two experts at once) is held only from the
   // batch to the write, so the buyer's own checkout is not refused while the
@@ -490,8 +498,8 @@ export async function manualAllocate(
     if (consulteeLockUserId) {
       consulteeLock = await lockConsulteeBooking(
         consulteeLockUserId,
-        undefined,
-        ALLOCATOR_LOCK_RETRY_CONFIG,
+        ALLOCATION_GRANT_TTL_MS,
+        allocatorLockWait(deadline),
       );
     }
     // Lock order: consultant → consultee → slot batch over every busy profile.
@@ -681,11 +689,10 @@ export async function manualAllocate(
         };
       },
       {
-        maxWait: ALLOCATION_TX_MAX_WAIT_MS,
-        timeout: ALLOCATION_TX_TIMEOUT_MS,
+        budget: { deadline, stage: ALLOCATION_WRITE },
         // Outside the transaction, ahead of every attempt: a lost grant writes nothing.
         beforeAttempt: async () => {
-          await renewConsulteeBooking(consulteeLock);
+          await renewConsulteeBooking(consulteeLock, ALLOCATION_GRANT_TTL_MS);
           await renewAllocationBatch(slotGrant);
         },
       },

@@ -257,7 +257,10 @@ revalidated into place. A free cell outside an accepted co-host's published hour
 `outsideCoHostHours` (with `outsideCoHostHoursOf`, first names, for a viewer who
 may see names): it is labelled and not selectable, because the allocator
 refuses a webinar or class time a co-host has not published
-(`[COLLABORATOR_SCHEDULE]`). A cell that
+(`[COLLABORATOR_SCHEDULE]`). The host's `override` does not lift that refusal:
+it waives the host's own published hours and no one else's
+(`validateCollaboratorSchedulesAndConflicts` in
+`utils/scheduling-engine/ScheduleValidationService.ts`). A cell that
 starts later than `MAX_BOOKING_HORIZON_DAYS` (90, `lib/booking/lead-time.ts`)
 is flagged `beyondHorizon` ("Too far ahead", not selectable) for a 1:1 session,
 request or trial, placed or moved; a subscription's plan weeks, a webinar and a
@@ -366,7 +369,9 @@ request keeps its time for every approver. `manualAllocate` computes
 `heldIntervalStartsOf(existingAppointments)`, passes it as `heldSlotStarts` to
 `ScheduleValidationService`, and runs `assertSlotsStillPublished` on only the
 new times, unless the caller may and does set `override` (the expert or
-staff), which skips that check for new times too. `useRequestedSlots` passes its requested times as `heldSlotStarts`
+staff), which skips that check for new times too. The override covers the
+host's own hours only: an accepted co-host's published hours and busy time are
+checked whether or not it is set. `useRequestedSlots` passes its requested times as `heldSlotStarts`
 and takes no `override` argument. Do not add a re-check of held times against
 published hours at approval, and do not read an unchecked request door as
 acceptable. A consultation validator has no same-day rule: one consecutive
@@ -626,6 +631,11 @@ auto-mode allocation of a consultation or subscription, with `topUp` (and
 
 ## Deprecated & Superseded Approaches
 
+- **An override that also waived co-hosts' published hours.** `override` used
+  to skip the co-hosts' published-hours check along with the host's, so a host
+  could place a webinar or class session at a time a co-host had not published.
+  It now skips only the host's own check; staff get no way round a co-host's
+  hours either.
 - **The locked palette with stripe angles.** An earlier grid told "outside
   period" and "past" apart only by a 45° versus 135° stripe and gave
   "rescheduling" the "partly booked" amber with a dashed border. The token table

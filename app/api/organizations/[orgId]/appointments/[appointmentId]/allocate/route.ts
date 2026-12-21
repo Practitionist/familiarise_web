@@ -33,6 +33,7 @@ import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
 import { applyRateLimit, eventMutationLimiter } from "@/lib/rate-limit";
 import { allocate } from "@/lib/booking/allocation";
+import { requestDeadline } from "@/lib/api/request-budget";
 import { slotStartsSchema } from "@/schemas/slotAllocation/validationSchemas";
 
 const OVERRIDE_REASON_MESSAGE =
@@ -69,6 +70,8 @@ export async function POST(
     params: Promise<{ orgId: string; appointmentId: string }>;
   },
 ) {
+  // The allocation runs on a budget from the instant the request started.
+  const deadline = requestDeadline();
   const { orgId, appointmentId } = await params;
 
   const access = await requireOrgAccess(orgId, {
@@ -175,6 +178,7 @@ export async function POST(
           topUp: false,
           approvableFrom: [AppointmentStatus.APPROVED],
           actorUserId: access.session.user.id,
+          deadline,
         }),
     );
 
