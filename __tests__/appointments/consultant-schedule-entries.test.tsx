@@ -51,6 +51,8 @@ import type {
   OccurrenceLike,
 } from "../../lib/appointments/view-model";
 import type { TAppointment } from "../../types/appointment";
+import type { TAppointmentDetail } from "../../lib/data/appointment-detail";
+import { mapAppointmentDetail } from "../../lib/appointments/map-detail";
 import { useConsultantAppointmentsAdapter } from "../../app/dashboard/consultant/[consultantId]/(features)/appointments/ConsultantAppointmentsAdapter";
 
 const APPT = "8b2f6c1e-1d2a-4f3b-9c4d-5e6f7a8b9c0d";
@@ -138,5 +140,68 @@ describe("Timings on a trial", () => {
       }),
     );
     expect(keys(items)).not.toContain("timings");
+  });
+});
+
+/** A published class as the booking page's read returns it to its host. */
+function classDetail(seats: Array<{ role: string }>): TAppointmentDetail {
+  return {
+    rosterVisible: true,
+    appointment: {
+      id: APPT,
+      appointmentType: "CLASS",
+      classId: "class-1",
+      payments: [],
+      participants: seats.map((seat, i) => ({
+        userId: `u-${i}`,
+        role: seat.role,
+        status: "CONFIRMED",
+        user: { id: `u-${i}`, name: `Person ${i}`, image: null },
+      })),
+      occurrences: [row(72, "SCHEDULED"), row(240, "SCHEDULED")],
+      class: {
+        id: "class-1",
+        status: "SCHEDULED",
+        classPlan: {
+          id: "plan-1",
+          title: "System design cohort",
+          expertProfileId: "ca-expert",
+          expertProfile: {
+            id: "ca-expert",
+            user: { name: "Aarav", image: null },
+          },
+        },
+      },
+    },
+  } as unknown as TAppointmentDetail;
+}
+
+describe("Timings on a class, from the booking page's own row", () => {
+  const detailRow = (seats: Array<{ role: string }>) =>
+    mapAppointmentDetail(
+      classDetail(seats),
+      "consultant",
+      new Date(),
+      "ca-expert",
+    ).vm;
+
+  it("carries the live buyer seats, never the host's own row", () => {
+    expect(
+      detailRow([{ role: "EXPERT" }, { role: "LEARNER" }, { role: "LEARNER" }])
+        .raw.liveSeats,
+    ).toBe(2);
+    expect(detailRow([{ role: "EXPERT" }]).raw.liveSeats).toBe(0);
+  });
+
+  it("is not offered once a seat is sold", () => {
+    expect(
+      keys(overflow(detailRow([{ role: "EXPERT" }, { role: "LEARNER" }]))),
+    ).not.toContain("timings");
+  });
+
+  it("is offered while nobody has bought", () => {
+    expect(keys(overflow(detailRow([{ role: "EXPERT" }])))).toContain(
+      "timings",
+    );
   });
 });

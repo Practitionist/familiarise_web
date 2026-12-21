@@ -282,6 +282,10 @@ export function mapAppointmentDetail(
       rawOccurrences,
       groupAppointments: all as unknown as TAppointment[],
       source: detail,
+      // The read sends live seats only; the host's and co-hosts' rows are not buyers.
+      liveSeats: group
+        ? appointment.participants.filter((p) => p.role === "LEARNER").length
+        : undefined,
     },
   };
 
