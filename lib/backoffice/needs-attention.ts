@@ -11,7 +11,10 @@ import {
   PENDING_AGE_LIMITS_MS,
 } from "@/lib/cron/pending-ages";
 import { BOOKING_TITLE_SELECT, bookingTitleOf } from "@/lib/data/booking-title";
-import type { PendingAges } from "@/lib/observability/betterstack-telemetry";
+import type {
+  PendingAges,
+  SchedulingAges,
+} from "@/lib/observability/betterstack-telemetry";
 import {
   EMAIL_REPLAY_EXPLANATIONS,
   emailReplayRefusal,
@@ -53,8 +56,10 @@ const UNGAUGED_LIMITS_MS = {
   uncreditedTopUps: 0,
 } as const;
 
+/** A scheduling gauge has no queue here: its sweep clears it, and no row waits on an operator. */
 export type AttentionQueueKey =
-  keyof PendingAges | keyof typeof UNGAUGED_LIMITS_MS;
+  | Exclude<keyof PendingAges, keyof SchedulingAges>
+  | keyof typeof UNGAUGED_LIMITS_MS;
 
 const LIMITS_MS: Readonly<Record<AttentionQueueKey, number>> = {
   ...PENDING_AGE_LIMITS_MS,
@@ -387,7 +392,7 @@ const retryDue = (cutoff: Date) => [
   },
 ];
 
-/** Each queue the gauges watch, in the order the page lists them; reads are bounded and read-only. */
+/** Each money and delivery queue the gauges watch, in the order the page lists them; reads are bounded and read-only. */
 const SOURCES: readonly AttentionSource[] = [
   {
     key: "refundsOwed",

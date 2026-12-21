@@ -222,7 +222,7 @@ accepted co-hosts'), so a host may land a session on the time it already holds,
 and it paints the event's ACCEPTED co-hosts' busy time as busy. A free cell
 outside a co-host's published hours is flagged `outsideCoHostHours` and labelled
 (with the co-host's first name when exactly one is known). It cannot be picked,
-because the allocator refuses a webinar or class time a co-host has not published. Anyone else sending the same parameters still sees the event's
+because the allocator refuses a webinar or class time a co-host has not published, whether or not the host sets `override`: the override waives the host's own published hours only. Anyone else sending the same parameters still sees the event's
 sessions as busy. The excluded appointment id is appended to the ETag input
 (`excludedAppointmentId` in `lib/scheduling/availabilityGridMarker.ts`) only
 when it is set, so every other request keeps its tag. The single-session picker

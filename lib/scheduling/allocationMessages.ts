@@ -353,6 +353,65 @@ export const partiallyScheduled = (
   };
 };
 
+/**
+ * An auto-schedule that placed nothing: every session it could place already
+ * has a time, or no free time fits the ones still missing.
+ */
+export const nothingScheduled = (
+  eventType: "consultation" | "subscription" | "webinar" | "class",
+  counts: { requiredSessions?: number; unplacedSessions?: number },
+): AllocationToast => {
+  const required = counts.requiredSessions ?? 0;
+  const unplaced = counts.unplacedSessions ?? 0;
+  if (unplaced > 0) {
+    const sofar =
+      eventType === "class" && required > 0
+        ? `${required - unplaced} of ${required} session${plural(required)} have times. `
+        : "";
+    return {
+      variant: "default",
+      title: "No more times fit",
+      description: `${sofar}No free time in your published hours fits the remaining ${unplaced} session${plural(unplaced)}. Open more availability or pick the times yourself.`,
+    };
+  }
+  return {
+    variant: "default",
+    title: "Already scheduled",
+    description:
+      eventType === "class" && required > 0
+        ? `All ${required} session${plural(required)} of this class already have times.`
+        : "Every session that can be scheduled now already has a time.",
+  };
+};
+
+/** The toast for an auto-schedule the server accepted. */
+export const autoScheduleOutcome = (
+  eventType: "consultation" | "subscription" | "webinar" | "class",
+  response: {
+    noChange?: boolean;
+    partial?: boolean;
+    placedSessions?: number;
+    requiredSessions?: number;
+    unplacedSessions?: number;
+  },
+): AllocationToast => {
+  if (response.noChange) return nothingScheduled(eventType, response);
+  return response.partial
+    ? partiallyScheduled(
+        response.placedSessions ?? 0,
+        response.requiredSessions ?? 0,
+      )
+    : autoScheduled();
+};
+
+/** A class's saved session is not a pick while the grid adds the missing ones. */
+export const savedClassSession = (): AllocationToast => ({
+  variant: "default",
+  title: "Already scheduled",
+  description:
+    "That time is one of this class's scheduled sessions. Pick free times for the sessions still missing; to change the scheduled ones, plan the class again from the weekly pattern.",
+});
+
 /** `title` names the action that failed; the Timings page's is the default. */
 export const allocationFailed = (
   reason: string,

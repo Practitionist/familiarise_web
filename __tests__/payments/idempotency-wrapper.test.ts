@@ -93,8 +93,15 @@ jest.mock("../../lib/prisma", () => ({
 }));
 
 import { createHash } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { NextRequest, NextResponse } from "next/server";
-import { withIdempotency } from "../../lib/api/idempotency";
+import {
+  IN_FLIGHT_LEASE_MS,
+  withIdempotency,
+  type IdempotencyOptions,
+} from "../../lib/api/idempotency";
+import { REQUEST_DEADLINE_MS } from "../../lib/api/request-budget";
 
 function req(body: unknown, key?: string): NextRequest {
   return new NextRequest("https://x.test/api/admin/refunds", {
@@ -328,5 +335,212 @@ describe("withIdempotency", () => {
 
     expect(res.status).toBe(400);
     expect(handler).not.toHaveBeenCalled();
+  });
+});
+
+describe("an unsettled claim is in flight only for its lease", () => {
+  const T0 = Date.UTC(2026, 11, 17, 9);
+  const STORE_KEY = `${OPTS.scope}|${KEY}|${OPTS.userId}`;
+  const records = (
+    jest.requireMock("../../lib/prisma") as {
+      default: { idempotencyRecord: { findUnique: jest.Mock } };
+    }
+  ).default.idempotencyRecord;
+  /** A door whose handler refuses or replays when it runs again after its own commit. */
+  const RERUN_SAFE = { ...OPTS, rerunSafe: true };
+  const send = (
+    handler: () => Promise<NextResponse>,
+    body: unknown = { a: 1 },
+    opts: IdempotencyOptions = RERUN_SAFE,
+  ) => withIdempotency(req(body, KEY), opts, handler);
+  const answers = (from: string) => async () => NextResponse.json({ from });
+  /** A handler whose process died: it never returns, so its claim is never settled. */
+  const crashed = () => new Promise<NextResponse>(() => {});
+  /** Lets a claim whose handler is still running get as far as its handler. */
+  const claimed = async (pending: Promise<unknown>) => {
+    void pending.catch(() => null);
+    for (let i = 0; i < 10; i += 1) await Promise.resolve();
+  };
+
+  beforeEach(() => jest.useFakeTimers({ now: T0 }));
+  afterEach(() => jest.useRealTimers());
+
+  it("the lease is twice the request budget, so longer than any budgeted handler runs", () => {
+    expect(IN_FLIGHT_LEASE_MS).toBe(2 * REQUEST_DEADLINE_MS);
+  });
+
+  it("a claim carries its lease, and keeps the 24-hour retention", async () => {
+    await claimed(send(crashed));
+
+    expect(store.get(STORE_KEY)).toMatchObject({
+      completedAt: null,
+      lockedUntilAt: new Date(T0 + IN_FLIGHT_LEASE_MS),
+      expiresAt: new Date(T0 + 24 * 60 * 60 * 1000),
+    });
+  });
+
+  it("a crashed claim is taken over once its lease has passed, and not a millisecond before", async () => {
+    await claimed(send(crashed));
+    const retry = jest.fn(answers("retry"));
+
+    jest.setSystemTime(T0 + IN_FLIGHT_LEASE_MS - 1);
+    const early = await send(retry);
+    expect(early.status).toBe(409);
+    expect((await early.json()).code).toBe("IDEMPOTENCY_IN_FLIGHT");
+    expect(retry).not.toHaveBeenCalled();
+
+    jest.setSystemTime(T0 + IN_FLIGHT_LEASE_MS);
+    const late = await send(retry);
+    expect(late.status).toBe(200);
+    expect(await late.json()).toEqual({ from: "retry" });
+    expect(retry).toHaveBeenCalledTimes(1);
+    // The takeover is a claim of its own: a fresh lease, and a receipt once settled.
+    const replay = await send(retry);
+    expect(replay.headers.get("Idempotent-Replay")).toBe("true");
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it("two retries that read one lapsed claim: exactly one takes it over and runs", async () => {
+    await claimed(send(crashed));
+    jest.setSystemTime(T0 + IN_FLIGHT_LEASE_MS + 1_000);
+    const lapsed = { ...store.get(STORE_KEY) };
+    // Both retries read the lapsed claim before either writes.
+    records.findUnique
+      .mockResolvedValueOnce({ ...lapsed })
+      .mockResolvedValueOnce({ ...lapsed });
+    const retry = jest.fn(answers("retry"));
+
+    const statuses = (await Promise.all([send(retry), send(retry)]))
+      .map((r) => r.status)
+      .sort();
+
+    expect(retry).toHaveBeenCalledTimes(1);
+    expect(statuses).toEqual([200, 409]);
+  });
+
+  it("a door that is not rerun-safe keeps a crashed claim in flight until the key expires", async () => {
+    await claimed(send(crashed, { a: 1 }, OPTS));
+    expect(store.get(STORE_KEY)).toMatchObject({
+      lockedUntilAt: new Date(T0 + 24 * 60 * 60 * 1000),
+    });
+    const retry = jest.fn(answers("retry"));
+
+    jest.setSystemTime(T0 + 60 * IN_FLIGHT_LEASE_MS);
+    const blocked = await send(retry, { a: 1 }, OPTS);
+    expect(blocked.status).toBe(409);
+    expect((await blocked.json()).code).toBe("IDEMPOTENCY_IN_FLIGHT");
+    expect(retry).not.toHaveBeenCalled();
+
+    jest.setSystemTime(T0 + 24 * 60 * 60 * 1000);
+    expect((await send(retry, { a: 1 }, OPTS)).status).toBe(200);
+  });
+
+  it("a claim written with no lease is in flight until the key expires", async () => {
+    await claimed(send(crashed));
+    store.set(STORE_KEY, { ...store.get(STORE_KEY), lockedUntilAt: null });
+    const retry = jest.fn(answers("retry"));
+
+    jest.setSystemTime(T0 + 60 * IN_FLIGHT_LEASE_MS);
+    expect((await send(retry)).status).toBe(409);
+    expect(retry).not.toHaveBeenCalled();
+  });
+
+  it("a settled claim still replays its receipt long after the lease", async () => {
+    const handler = jest.fn(answers("first"));
+    await send(handler);
+
+    jest.setSystemTime(T0 + 60 * IN_FLIGHT_LEASE_MS);
+    const replay = await send(handler);
+
+    expect(replay.headers.get("Idempotent-Replay")).toBe("true");
+    expect(await replay.json()).toEqual({ from: "first" });
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it("a lapsed claim retried with a different body is still refused, never taken over", async () => {
+    await claimed(send(crashed));
+    jest.setSystemTime(T0 + IN_FLIGHT_LEASE_MS);
+    const retry = jest.fn(answers("retry"));
+
+    const clash = await send(retry, { a: 2 });
+
+    expect(clash.status).toBe(422);
+    expect(retry).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["success", async () => NextResponse.json({ from: "superseded" })],
+    [
+      "refusal",
+      async () => NextResponse.json({ error: "late" }, { status: 409 }),
+    ],
+    [
+      "throw",
+      async (): Promise<NextResponse> => {
+        throw new Error("late failure");
+      },
+    ],
+  ])(
+    "a superseded attempt's late %s neither overwrites nor frees the winner's receipt",
+    async (_how, lateAnswer) => {
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      const superseded = send(async () => {
+        await gate;
+        return lateAnswer();
+      }).catch(() => null);
+      await claimed(superseded);
+
+      jest.setSystemTime(T0 + IN_FLIGHT_LEASE_MS);
+      await send(answers("winner"));
+      const receipt = { ...store.get(STORE_KEY) };
+      release();
+      await superseded;
+
+      expect(store.get(STORE_KEY)).toEqual(receipt);
+      const replay = await send(answers("never runs"));
+      expect(await replay.json()).toEqual({ from: "winner" });
+    },
+  );
+});
+
+describe("each door behind the wrapper declares whether a second run is safe", () => {
+  const ROOT = join(__dirname, "..", "..");
+  /** The door's file, and whether a crashed claim on it is taken over after the lease. */
+  const DOORS: ReadonlyArray<[file: string, rerunSafe: boolean]> = [
+    // A second run finds the session no longer scheduled and refuses.
+    ["lib/booking/plan-session-door.ts", true],
+    // A second run finds the remedy already claimed and refuses.
+    ["app/api/incidents/remedies/[remedyId]/rebook/route.ts", true],
+    // Once the first release's request is closed, a second run releases the booking again.
+    ["app/api/appointments/[appointmentId]/reschedule/route.ts", false],
+    // A second run moves the sessions onto the times they hold and renews the free-leave window.
+    ["app/api/appointments/[appointmentId]/retime-series/route.ts", false],
+  ];
+
+  function sourceFiles(dir: string): string[] {
+    return readdirSync(join(ROOT, dir), { withFileTypes: true }).flatMap(
+      (entry) => {
+        const path = `${dir}/${entry.name}`;
+        if (entry.isDirectory()) return sourceFiles(path);
+        return /\.tsx?$/.test(entry.name) ? [path] : [];
+      },
+    );
+  }
+
+  it.each(DOORS)("%s: rerunSafe %s", (file, rerunSafe) => {
+    const source = readFileSync(join(ROOT, file), "utf8");
+    expect(/rerunSafe: true/.test(source)).toBe(rerunSafe);
+  });
+
+  it("no door uses the wrapper without being listed here", () => {
+    const callers = ["app", "lib"]
+      .flatMap(sourceFiles)
+      .filter(
+        (file) =>
+          file !== "lib/api/idempotency.ts" &&
+          /\bwithIdempotency\(/.test(readFileSync(join(ROOT, file), "utf8")),
+      );
+    expect(callers.sort()).toEqual(DOORS.map(([file]) => file).sort());
   });
 });
