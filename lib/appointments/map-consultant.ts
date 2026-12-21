@@ -9,6 +9,7 @@
 import { withLapsedMoveRestored } from "@/lib/appointments/lapsed-move";
 import type { TAppointment, TAppointmentWithSeats } from "@/types/appointment";
 import { deriveBucket } from "./bucket";
+import { classProgress } from "./class-progress";
 import {
   bucketFactsOf,
   listStatusFacts,
@@ -352,6 +353,15 @@ function mapGroup(
   const completed = live.filter(
     (s) => isOccurrenceOver(s, now) && !s.parked,
   ).length;
+  // A class counts against its plan, so a partly scheduled one shows what is missing.
+  const classPlanSessions =
+    first.appointmentType === "CLASS"
+      ? first.class?.classPlan?.totalSessions
+      : undefined;
+  const classPlan =
+    classPlanSessions === undefined
+      ? null
+      : classProgress(occurrences, classPlanSessions);
   const target = nextActionableChild(children, now);
   const source = first.mentorship?.bookingSource ?? null;
   const facts = listStatusFacts(first, occurrences, {
@@ -385,7 +395,9 @@ function mapGroup(
     parkedSessions: children.reduce((n, c) => n + (c.parkedSessions ?? 0), 0),
     nextAt: getAnchorTime(occurrences, now),
     occurrences,
-    group: { total: live.length, completed },
+    group: classPlan
+      ? { total: classPlan.total, completed, scheduled: classPlan.scheduled }
+      : { total: live.length, completed },
     meta: null,
     organizationId: first.organizationId ?? null,
     pendingPaymentUrl: null,
@@ -483,7 +495,7 @@ function mapUnscheduledClass(
     ),
     nextAt: null,
     occurrences: [],
-    group: { total: plan.totalSessions, completed: 0 },
+    group: { total: plan.totalSessions, completed: 0, scheduled: 0 },
     meta: `${plan.sessionsPerWeek} meeting${plan.sessionsPerWeek !== 1 ? "s" : ""}/week · ${plan.totalSessions} sessions · ${plan.sessionDurationInHours}h each`,
     organizationId: null,
     pendingPaymentUrl: null,

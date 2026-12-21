@@ -13,6 +13,7 @@ import type {
 import type { TAppointment } from "@/types/appointment";
 import { detailEntitlement } from "./presentation-input";
 import { deriveBucket } from "./bucket";
+import { classProgress } from "./class-progress";
 import { normalizeOccurrences } from "./normalize";
 import {
   REJOIN_GRACE_MS,
@@ -155,6 +156,16 @@ export function mapAppointmentDetail(
     ? { total: entitlement.total, completed: entitlement.completed }
     : null;
 
+  // A host's class counts against its plan; a learner's count stays their own sessions.
+  const classPlanSessions =
+    role === "consultant"
+      ? appointment.class?.classPlan?.totalSessions
+      : undefined;
+  const classPlan =
+    classPlanSessions === undefined
+      ? null
+      : classProgress(occurrences, classPlanSessions);
+
   const isCollaboratorViewer =
     role === "consultant" &&
     Boolean(
@@ -248,7 +259,14 @@ export function mapAppointmentDetail(
     nextAt: getAnchorTime(occurrences, now),
     occurrences,
     group: isGroup
-      ? (subscriptionGroup ?? { total: live.length, completed })
+      ? (subscriptionGroup ??
+        (classPlan
+          ? {
+              total: classPlan.total,
+              completed,
+              scheduled: classPlan.scheduled,
+            }
+          : { total: live.length, completed }))
       : null,
     meta: appointment.trial
       ? trialMeta(
