@@ -100,6 +100,7 @@ import {
   isDeliberateEnd,
   isOccurrenceOver,
 } from "@/lib/appointments/occurrences";
+import { rescheduleReleasable } from "@/lib/booking/reschedule-proposals";
 import { NeedsYouCallout } from "./NeedsYouCallout";
 import { TimelineStrip } from "./TimelineStrip";
 import { CountdownBadge } from "../CountdownBadge";
@@ -141,7 +142,13 @@ import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 const PARTICIPANTS_PREVIEW = 5;
 
 /** Overflow actions that change when sessions happen; they sit with the sessions. */
-const SCHEDULE_KEYS = new Set(["reschedule", "new-time", "retime", "timings"]);
+const SCHEDULE_KEYS = new Set([
+  "reschedule",
+  "new-time",
+  "place-remaining",
+  "retime",
+  "timings",
+]);
 
 // #1675 — booking states from which the booking is a sold, scheduled thing:
 // the progress bar and "Cancel booking" appear from here on; a request has
@@ -735,6 +742,8 @@ export function AppointmentDetailClient({
   const coveredKeys = new Set<string>(["documents"]);
   if (manageHref || !rosterVisible) coveredKeys.add("participants");
   if (action.kind === "schedule") coveredKeys.add("timings");
+  // The banner's "Schedule the next N" already leads to the allocate page.
+  if (nextAction.kind === "ALLOCATE") coveredKeys.add("place-remaining");
   const placed = overflow.filter((item) => !coveredKeys.has(item.key));
   const chatItems = placed.filter((item) => item.chat && !item.destructive);
   const scheduleItems = placed.filter(
@@ -743,21 +752,39 @@ export function AppointmentDetailClient({
   const manageItems = placed.filter(
     (item) => !chatItems.includes(item) && !scheduleItems.includes(item),
   );
-  const renderActionButton = (item: OverflowItem) => (
-    <Button
-      key={item.key}
-      variant="outline"
-      size="sm"
-      disabled={item.disabled}
-      onClick={clickOf(item)}
-      className={cn(
-        item.destructive &&
-          "border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700 dark:border-red-900/40 dark:text-red-400 dark:hover:bg-red-900/20",
-      )}
-    >
-      {item.label}
-    </Button>
-  );
+  // An action that leads to another page is a real link, as in the list's row
+  // menu and sheet; one that opens a dialog or the chat sheet stays a button.
+  const renderActionButton = (item: OverflowItem) => {
+    const className = cn(
+      item.destructive &&
+        "border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700 dark:border-red-900/40 dark:text-red-400 dark:hover:bg-red-900/20",
+    );
+    if (item.href && !item.chat && !item.disabled) {
+      return (
+        <Button
+          key={item.key}
+          variant="outline"
+          size="sm"
+          asChild
+          className={className}
+        >
+          <Link href={item.href}>{item.label}</Link>
+        </Button>
+      );
+    }
+    return (
+      <Button
+        key={item.key}
+        variant="outline"
+        size="sm"
+        disabled={item.disabled}
+        onClick={clickOf(item)}
+        className={className}
+      >
+        {item.label}
+      </Button>
+    );
+  };
   const scheduleActions =
     scheduleItems.length > 0 ? (
       <div className="flex flex-wrap items-center gap-2">
@@ -865,13 +892,15 @@ export function AppointmentDetailClient({
     detail.appointment.mentorship?.mentorshipPlan?.sessionsPerWeek ??
     detail.appointment.class?.classPlan?.sessionsPerWeek ??
     null;
-  // Move every session 24 h or more away to a new weekly pattern; a class
-  // with no session ahead has nothing to move.
+  // Move every session 24 h or more away to a new weekly pattern: a sold class
+  // with one to move. An unsold class is re-planned with Timings.
   const seriesMove =
     role === "consultant" &&
     classControls &&
     vm.bucket !== "past" &&
     vm.kind === "CLASS" &&
+    (vm.raw.liveSeats ?? 0) > 0 &&
+    rescheduleReleasable(detail.appointment.occurrences, now) &&
     detail.appointment.class &&
     vm.expertProfileId ? (
       <ClassSeriesRetimeButton

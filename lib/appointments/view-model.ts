@@ -192,6 +192,11 @@ export interface AppointmentVM {
   parkedSessions?: number;
   /** A subscription's plan end has passed; until then it never reads finished. */
   planEnded?: boolean;
+  /**
+   * A mentorship's sessions the allocate page would place now (`placeableNow`):
+   * the open plan week's batch, 0 when no week has room. Absent on other kinds.
+   */
+  sessionsToPlace?: number;
   /** Consultant view: the viewer's own role on a collaborative event. */
   collaboratorRole: string | null;
   raw: AppointmentVMRaw;

@@ -270,7 +270,7 @@ Three weeks in, with 8 seats sold, she needs evenings back. "Move upcoming sessi
 
 **For a subscription** the allocator places one cycle at a time (#1766). With `sessionsPerWeek=2`, `sessionDurationInHours=1` and a frozen `sessionsTotal=8`:
 
-1. `nextBatch` comes from `subscriptionEntitlement` -- 2 sessions for a fresh plan, 0 once those two are placed, 2 again once they are delivered.
+1. `nextBatch` comes from `subscriptionEntitlement` -- 2 sessions for a fresh plan week, the next week's 2 once those two are placed, and 0 once this plan week and the next are both full. Delivery never gates it; the expert reaches the allocate page from "Schedule remaining sessions" on the booking page or the appointments list whenever it is above 0 (`sessionsToPlace`).
 2. `slotsPerSession = ceil(sessionDurationInHours / 0.5) = ceil(1 / 0.5) = 2` slots
 3. `requiredSlots = nextBatch x slotsPerSession = 2 x 2 = 4` thirty-minute slots for this run
 

@@ -11,7 +11,8 @@ import type {
   TDetailAppointment,
 } from "@/lib/data/appointment-detail";
 import type { TAppointment } from "@/types/appointment";
-import { detailEntitlement } from "./presentation-input";
+import { bookingEntitlement } from "./presentation-input";
+import { placeableNow } from "@/lib/booking/entitlement";
 import { deriveBucket } from "./bucket";
 import { classProgress, classTakesSessions } from "./class-progress";
 import { normalizeOccurrences } from "./normalize";
@@ -151,7 +152,7 @@ export function mapAppointmentDetail(
   ).length;
   // #1766 — a subscription's programme is its frozen entitlement, so the
   // count reads "0 of T" before allocation instead of vanishing at 0 rows.
-  const entitlement = detailEntitlement(appointment, now);
+  const entitlement = bookingEntitlement(appointment, now);
   const subscriptionGroup = entitlement
     ? { total: entitlement.total, completed: entitlement.completed }
     : null;
@@ -290,6 +291,7 @@ export function mapAppointmentDetail(
     payLapsed: paymentsLapsed(appointment.payments),
     parkedSessions: holdFacts.parkedSessions,
     planEnded: planEndedOf(appointment.mentorship, now),
+    sessionsToPlace: entitlement ? placeableNow(entitlement) : undefined,
     bookingSource:
       appointment.consultation?.bookingSource ??
       appointment.mentorship?.bookingSource ??
@@ -306,6 +308,10 @@ export function mapAppointmentDetail(
       rawOccurrences,
       groupAppointments: all as unknown as TAppointment[],
       source: detail,
+      // The read sends live seats only; the host's and co-hosts' rows are not buyers.
+      liveSeats: group
+        ? appointment.participants.filter((p) => p.role === "LEARNER").length
+        : undefined,
     },
   };
 
