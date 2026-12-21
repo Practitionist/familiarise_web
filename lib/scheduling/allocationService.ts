@@ -139,6 +139,8 @@ export interface AllocationResponse {
   requiredSessions?: number;
   unplacedSessions?: number;
   placeableSessions?: number;
+  /** An auto-schedule that placed nothing: the plan is whole, or nothing more fits. */
+  noChange?: boolean;
   /** The approval is waiting on a pay order. */
   awaitingPayment?: boolean;
   /** When the pay-link minted by this call stops being payable. */
@@ -286,6 +288,7 @@ export class AllocationService {
         requiredSessions?: number;
         unplacedSessions?: number;
         placeableSessions?: number;
+        noChange?: boolean;
         awaitingPayment?: boolean;
         payExpiresAt?: string | null;
       } = {};
@@ -332,6 +335,7 @@ export class AllocationService {
         placedSessions: data.placedSessions,
         requiredSessions: data.requiredSessions,
         unplacedSessions: data.unplacedSessions,
+        noChange: data.noChange === true,
         awaitingPayment: data.awaitingPayment === true,
         payExpiresAt: payExpiresAtOf(data.payExpiresAt),
       };

@@ -25,7 +25,7 @@
 
 Rescheduling allows a consultee to request new time slots for an existing appointment without creating a new booking and without triggering any payment operation. The original payment is fully reused -- there is no charge, no refund, and no new invoice.
 
-**Who can trigger a reschedule:** For consultations and subscriptions, the consultee who booked (or the consultant on Manage Timings / allocate). Webinars and classes are **not** consultee-reschedulable; group events are organiser-managed. A trial is moved once by each side, always to one named window, by `confirmTrialProposal` (see [09-trials.md](./09-trials.md) "Rescheduling a trial").
+**Who can trigger a reschedule:** For consultations and subscriptions, the consultee who booked, or the consultant from the booking's Reschedule page. Neither the allocate page nor the timings URL moves a session that has a confirmed time: both answer "This booking already has a time. Use Reschedule to move it." with a link to that page (`AlreadyScheduledNotice` in `components/scheduling/`). The timings URL answers it for a consultation or a mentorship while a confirmed session has not ended, and otherwise redirects to the allocate page; the allocate page answers it for a consultation with any live confirmed session, ended or not. Webinars and classes are **not** consultee-reschedulable; group events are organiser-managed. A trial is moved once by each side, always to one named window, by `confirmTrialProposal` (see [09-trials.md](./09-trials.md) "Rescheduling a trial").
 
 **Notice, and who must agree.** The threshold is 24 hours (`RESCHEDULE_MIN_LEAD_HOURS` in `lib/booking/lead-time.ts`, tested through `isShortNotice`). With 24 hours or more before the session and a new time 24 hours or more away, a learner's proposal inside the expert's published hours with both calendars free confirms itself, and an expert's proposal waits for the learner. A move from a session less than 24 hours away, or to a time less than 24 hours away, is an agreed move: either party may propose times (a release with no times is refused with 409 `RESCHEDULE_WINDOW`), it never confirms itself, and the other side must accept before the session's join window opens, 15 minutes before the start. A proposal still open then expires and the session stands as it was: the join gate and the detail read end it and restore the booking at that instant (`settleLapsedProposal`), the lists render it restored from then (`withLapsedMoveRestored`), and the expiry job writes the same on its next run. A proposed time must also clear the lead its acceptance needs: 15 minutes, or 2 hours while the booking is unpaid. A session that has started, a trial and a platform operator's release keep the plain 24-hour refusal. See the [decision record](../decisions/2026-11-14-allocation-reschedule-and-short-notice-moves.md), decision 3, for the full table and worked examples.
 
@@ -377,7 +377,7 @@ sequenceDiagram
 
     Frontend->>RescheduleAPI: POST /appointments/id/reschedule?type=MENTORSHIP with slotIds
 
-    RescheduleAPI->>DB: BEGIN TRANSACTION (60s timeout)
+    RescheduleAPI->>DB: BEGIN TRANSACTION (ends by 16 s into the request)
     RescheduleAPI->>DB: Fetch appointment with includes
     DB-->>RescheduleAPI: Appointment + slots + subscription data
 
@@ -706,11 +706,15 @@ flowchart LR
     style F2 fill:#c8e6c9
 ```
 
-### Preserving Paid Appointments During Re-Allocation
+### The Booking Row Outlives Every Re-Plan
 
-When the allocator clears an event's old slots before writing the new ones, it must not destroy any appointment that carries a `Payment`. Deleting such an appointment is refused by Postgres, because `Payment.appointment` is `onDelete: Restrict`, so the delete would abort the whole transaction. The allocator therefore preserves any payment-bearing appointment and strips only its slots.
+A re-plan frees an event's replaceable sessions and writes the new ones on the same `Appointment` row. The row is never deleted, so the booking keeps one id for its whole life: a detail link, an inbox row or a bookmark opened before the re-plan still resolves after it. This holds whether or not anything protects the row. An unpaid request the expert answers with different times, a draft class re-planned from Manage timings and an unsold webinar given a new time all keep their row, their seat rows and their status history, exactly as a booking with a `Payment` does (`Payment.appointment` is `onDelete: Restrict`, so that one could never be deleted anyway).
 
-For subscriptions and classes this is sufficient, because their relation to `Appointment` is one-to-many: the allocator writes the new slots onto fresh appointment rows alongside the preserved one. Consultations and webinars are one-to-one (`consultationId` and `webinarId` are unique), so creating a second appointment for the same event would violate that unique constraint. For those two types the allocator instead reuses the preserved appointment, attaching the new slots to the existing row rather than creating a replacement (#898). The original payment, earnings, and cancellation-policy snapshot all stay attached, and a rescheduled webinar's enrolled attendees are re-linked to the new slots.
+`deleteExistingAppointments` (`lib/booking/allocation/commit/release-tentative.ts`) strips only the replaceable sessions in its full re-plan branch: a session with a `Meeting`, a completed or past confirmed session and a cancelled or tombstoned row all stay, and the replacements inherit the freed ordinals. `createAppointments` then attaches the new sessions to the kept row; a consultation or webinar is handed the row's id explicitly, because `consultationId` and `webinarId` are unique. The request's own seat rows stay on the row. When the approval lands with nothing left to pay (a free plan, or a payment that already succeeded), `updateEventStatus` (`lib/booking/allocation/event-data.ts`) confirms the `HELD` seats in the same transaction, whichever mode approved it; a priced request awaiting payment keeps them `HELD` until its capture confirms them.
+
+A row that keeps nothing of the replaced plan (no payment, no held session, no history row) drops that plan's `allocationIdempotencyKey`, so the re-plan's batch stamps its own key and a double submit of it replays instead of running twice.
+
+The reschedule branch is narrower: it deletes a row only when the release emptied it and no `Payment` points at it, with the payment guard in the delete's own WHERE.
 
 ### Per-Day Session Cap
 
@@ -755,7 +759,7 @@ If the body is empty or carries no slot fields, the system treats it as "resched
 
 ### Idempotency-Key
 
-The route runs inside `withIdempotency` (`lib/api/idempotency.ts`), scoped to `booking.reschedule:<appointmentId>` and the caller. A request that repeats an `Idempotency-Key` with the same body gets the committed 2xx answer replayed (header `Idempotent-Replay: true`) and releases nothing again; one that arrives while the first is still running answers 409 `IDEMPOTENCY_IN_FLIGHT`; the same key with a different body answers 422 `IDEMPOTENCY_KEY_REUSED`. A refusal (any non-2xx) frees the key, so the user can retry after fixing the cause. A claim is completed or freed only by the request that holds it (the write repeats the claim's creation instant), and an expired claim is taken over by one conditional write that repeats the expiry it read, so of two retries only one runs. Every reschedule submit sends one: the time picker (`TimePicker`, through `createSubmissionKeys` in `lib/api/submission-key.ts`) reuses the key while the submission is unchanged and mints a new one when the picks change, ignores a submit while one is in flight, and passes it through `handleReschedule` in `useEventActions` and `useConsultantEventActions`; the org detail page's reason-only reschedule does the same. A request without the header behaves as before.
+The route runs inside `withIdempotency` (`lib/api/idempotency.ts`), scoped to `booking.reschedule:<appointmentId>` and the caller. A request that repeats an `Idempotency-Key` with the same body gets the committed 2xx answer replayed (header `Idempotent-Replay: true`) and releases nothing again; one that arrives while the first is still running answers 409 `IDEMPOTENCY_IN_FLIGHT`; the same key with a different body answers 422 `IDEMPOTENCY_KEY_REUSED`. A refusal (any non-2xx) frees the key, so the user can retry after fixing the cause. A claim is completed or freed only by the request that holds it (the write repeats the claim's creation instant), and an expired claim is taken over by one conditional write that repeats the expiry it read, so of two retries only one runs. A claim whose handler died before settling stays in flight until the key expires at 24 hours: this door does not declare `rerunSafe`, because once the first release's request has been closed (auto-confirmed or answered) the same body would release the booking a second time, so it gets no 44 s lease ([Lock order and failure posture](./12-concurrency-and-locking.md#lock-order-and-failure-posture-adr-b13)). Every reschedule submit sends one: the time picker (`TimePicker`, through `createSubmissionKeys` in `lib/api/submission-key.ts`) reuses the key while the submission is unchanged and mints a new one when the picks change, ignores a submit while one is in flight, and passes it through `handleReschedule` in `useEventActions` and `useConsultantEventActions`; the org detail page's reason-only reschedule does the same. A request without the header behaves as before.
 
 ### Response (200)
 
@@ -777,25 +781,26 @@ The route runs inside `withIdempotency` (`lib/api/idempotency.ts`), scoped to `b
 
 ### Error Responses
 
-| Status | Condition                                                                 | Error Class                | Example Message                                                                              |
-| ------ | ------------------------------------------------------------------------- | -------------------------- | -------------------------------------------------------------------------------------------- |
-| 401    | Not authenticated                                                         | --                         | `Unauthorized`                                                                               |
-| 403    | STAFF/ADMIN non-party without the door                                    | --                         | `PLATFORM_RESCHEDULE_DOOR_REQUIRED`                                                          |
-| 400    | Invalid request body or missing `type`                                    | --                         | Varies                                                                                       |
-| 409    | Session inside 24 hours, no times named                                   | --                         | `RESCHEDULE_WINDOW`: "This session starts within 24 hours. To move it, propose new times; …" |
-| 409    | Trial, operator or started session inside 24 hours                        | `ReschedulePolicyError`    | `RESCHEDULE_WINDOW`                                                                          |
-| 400    | A proposed time sooner than 15 minutes (24 hours for a trial or operator) | --                         | `PROPOSAL_TOO_SOON`                                                                          |
-| 404    | Appointment not found                                                     | `AppointmentNotFoundError` | `appointment not found: apt_123`                                                             |
-| 404    | Slot ID not found in subscription                                         | `AppointmentNotFoundError` | `slot not found: slot_xyz, slot_abc`                                                         |
-| 500    | Transaction failure or unexpected error                                   | --                         | `Failed to request reschedule`                                                               |
+| Status | Condition                                                                  | Error Class                | Example Message                                                                              |
+| ------ | -------------------------------------------------------------------------- | -------------------------- | -------------------------------------------------------------------------------------------- |
+| 401    | Not authenticated                                                          | --                         | `Unauthorized`                                                                               |
+| 403    | STAFF/ADMIN non-party without the door                                     | --                         | `PLATFORM_RESCHEDULE_DOOR_REQUIRED`                                                          |
+| 400    | Invalid request body or missing `type`                                     | --                         | Varies                                                                                       |
+| 409    | Session inside 24 hours, no times named                                    | --                         | `RESCHEDULE_WINDOW`: "This session starts within 24 hours. To move it, propose new times; …" |
+| 409    | Trial, operator or started session inside 24 hours                         | `ReschedulePolicyError`    | `RESCHEDULE_WINDOW`                                                                          |
+| 400    | A proposed time sooner than 15 minutes (24 hours for a trial or operator)  | --                         | `PROPOSAL_TOO_SOON`                                                                          |
+| 404    | Appointment not found                                                      | `AppointmentNotFoundError` | `appointment not found: apt_123`                                                             |
+| 404    | Slot ID not found in subscription                                          | `AppointmentNotFoundError` | `slot not found: slot_xyz, slot_abc`                                                         |
+| 423    | The appointment lock is held, or the release ran out of its request budget | --                         | `APPOINTMENT_BUSY`: nothing was changed                                                      |
+| 500    | Transaction failure or unexpected error                                    | --                         | `Failed to request reschedule`                                                               |
 
 ### Transaction Details
 
-The entire operation runs inside a Prisma `$transaction` with a 60-second timeout. This means:
+The release runs inside one transaction (`bookingTransaction`) whose limits are cut from the request budget: 22 s from the instant the request started, of which the release must commit by 16 s ([Request budgets](./12-concurrency-and-locking.md#request-budgets)). This means:
 
 - All database writes are atomic -- either everything succeeds or nothing changes.
-- If the transaction times out (large subscriptions with hundreds of slots), the entire operation rolls back.
-- The 60-second limit was chosen to accommodate subscriptions with up to ~200 slots while preventing runaway queries.
+- A release that cannot start or finish in time rolls back and answers 423 `APPOINTMENT_BUSY`, "We couldn't finish this in time, so nothing was changed. Please try again in a moment."; a refusal frees the `Idempotency-Key`, so the same submission can be sent again.
+- Once the release has committed, nothing fails for time: past 22 s no auto-confirm is started, the proposal stays open for the other side, and the route answers 200 with `autoConfirmReason: "APPOINTMENT_BUSY"`.
 
 ---
 
@@ -1021,7 +1026,7 @@ if (slotsToReschedule.length !== slotIds.length) {
 
 **What happens:** Two tabs or two users (if somehow both have access) try to reschedule the same appointment simultaneously.
 
-**System behavior:** The 60-second transaction provides some protection. Prisma transactions use database-level isolation, so:
+**System behavior:** The appointment lock serialises the two requests, and the transaction provides further protection. Prisma transactions use database-level isolation, so:
 
 - The first transaction to commit wins.
 - The second transaction may see stale data (slots already marked tentative) and could:
@@ -1049,11 +1054,11 @@ if (!appointment) {
 
 ### Scenario 6: Transaction Timeout
 
-**What happens:** The database transaction exceeds 60 seconds.
+**What happens:** The release cannot commit by 16 s into the request: the lock wait or the reads ran long, the pool gave no connection, or the transaction passed its limit.
 
-**System behavior:** Prisma aborts the transaction and rolls back all changes. The API catches this as a generic error.
+**System behavior:** The write is not started, or Prisma rolls it back at its timeout. Nothing changes.
 
-**Result:** `500 Internal Server Error` with message: "Failed to request reschedule".
+**Result:** `423 APPOINTMENT_BUSY` with message: "We couldn't finish this in time, so nothing was changed. Please try again in a moment."
 
 **When this happens:** Very large subscriptions (hundreds of appointments), database performance issues, or lock contention from concurrent operations.
 
@@ -1172,7 +1177,7 @@ The allocator's final act inside that transaction is `resolveConsumedPreferenceR
 
 Both callers therefore pass `excludeRescheduleRequestId` on the allocation request, and the sweep adds `id: { not: … }` to its supersede query. The exclusion is opt-in and deliberately narrow: an allocation that is not confirming a specific proposal — a consultant placing different times by hand, or any ordinary re-plan — still supersedes every open proposal on those slots exactly as before.
 
-Accept now also runs inside `withAppointmentLock`, the same per-appointment atom the cancel and reschedule routes take. Accept is a lifecycle mutation that moves this appointment's slots, and the allocator's own locks are keyed by consultant and by consultee rather than by appointment, so an accept and a concurrent cancellation of the same booking never contended for anything. The lock order is unchanged, because the appointment atom is the coarsest key and is taken before the allocator acquires its own. A caller that arrives while another mutation holds the appointment receives `423 APPOINTMENT_BUSY`, and a caller that arrives while the locking service is unreachable receives `503 BOOKING_LOCK_UNAVAILABLE`, both matching the reschedule route's answers.
+Accept now also runs inside `withAppointmentLock`, the same per-appointment atom the cancel and reschedule routes take. Accept is a lifecycle mutation that moves this appointment's slots, and the allocator's own locks are keyed by consultant and by consultee rather than by appointment, so an accept and a concurrent cancellation of the same booking never contended for anything. The lock order is unchanged, because the appointment atom is the coarsest key and is taken before the allocator acquires its own. A caller that arrives while another mutation holds the appointment receives `423 APPOINTMENT_BUSY`, and a caller that arrives while the locking service is unreachable receives `503 BOOKING_LOCK_UNAVAILABLE`, both matching the reschedule route's answers. An accept whose allocation met a held allocator lock, or ran out of the request budget before its write committed, answers 409 `LOCK_CONTENTION` with "We couldn't confirm these times just now, so nothing was changed. Please try again in a moment."; the proposal stays open.
 
 ## Expiry restores the booking, and withdraw can meet a taken time (2026-09-28, #1846)
 
@@ -1209,3 +1214,6 @@ Example: on a 24-session plan an expert who moved sessions 3 and 7 can still mov
 9. **A webinar re-time and a class series move that wrote no session history.** Each moved session now gets one row with the actor.
 10. **An expert cap of two reschedules per booking in total.** A long plan let its expert move two sessions in its whole life, then left only cancelling the plan or not showing up. The expert's cap now counts per session, the learner's rule.
 11. **A webinar or class host judged by the plan alone.** The re-time and the series move admitted the expert named on the plan without reading their membership, so an expert removed from or suspended in the organisation that owns the plan could still move its sessions. The host check now applies the active-expert rule.
+12. **A timings URL that answered Not found for a consultation or mentorship with a confirmed session.** An old link or bookmark gave the expert no way on. It now shows the allocate page's own pointer to Reschedule.
+13. **Deleting the booking row on a re-plan when nothing protected it.** An unpaid request answered with different times, a draft class and an unsold webinar came back under a new id, and every link to the old one answered "not found". The row is now kept and only its replaceable sessions are freed.
+14. **A free request approved from the learner's own times kept its seats `HELD`.** No capture ever confirmed them, so the learner got no "host is live" bell and the seat never became `ATTENDED`. Every approval with nothing left to pay now confirms the held seats.

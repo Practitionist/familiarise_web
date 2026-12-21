@@ -36,6 +36,9 @@ jest.mock("../../lib/cron/cleanup-registry", () => ({
     "reconcile-ledgers": { idle: { alwaysRun: "aggregates" } },
   },
 }));
+jest.mock("@/lib/cron/scheduling-ages", () =>
+  jest.requireActual("../fixtures/scheduling-ages-idle"),
+);
 
 import { PATCH, POST } from "../../app/api/health/jobs/tick/route";
 import { probeTick } from "../../lib/cron/idle-probe";
