@@ -3957,6 +3957,34 @@ describe("a class with saved sessions is scheduled in parts", () => {
     expect(mockTx.appointment.update).not.toHaveBeenCalled();
   });
 
+  it("an add refused because a pick is already booked names the pick and writes nothing", async () => {
+    mockValidateFn.mockResolvedValue({
+      isValid: false,
+      errors: ["[CONFLICT] Slot already booked: 2025-01-20T10:00:00.000Z"],
+      warnings: [],
+      conflicts: [
+        {
+          slot: "2025-01-20T10:00:00",
+          appointmentId: "apt-other",
+          type: "Consultation" as const,
+          onConsultantCalendar: false,
+        },
+      ],
+    });
+
+    const result = await save(["20", "27"]);
+
+    expect(result).toMatchObject({
+      success: false,
+      httpStatus: 400,
+      errorCode: "VALIDATION_ERROR",
+      takenSlotStarts: ["2025-01-20T10:00:00.000Z"],
+    });
+    // The saved sessions keep their times against the picks: nothing is left out of the check.
+    expect(mockValidateFn.mock.calls[0][5]).toEqual([]);
+    expect(mockTx.appointment.update).not.toHaveBeenCalled();
+  });
+
   it("refuses to shrink a whole class, and still re-plans it from all its sessions", async () => {
     mockTx.appointment.findMany.mockResolvedValue([
       wrapper(["06", "13", "20", "27"]),
