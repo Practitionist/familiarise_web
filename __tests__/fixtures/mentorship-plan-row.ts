@@ -38,6 +38,7 @@ export function mentorshipRow(
     payments: [],
     participants: [],
     rescheduleRequests: over.rescheduleRequests ?? [],
+    statusHistory: [],
     occurrences: sessions.map((s, i) => ({
       id: `occ-${i}`,
       appointmentId: "appt-1",
