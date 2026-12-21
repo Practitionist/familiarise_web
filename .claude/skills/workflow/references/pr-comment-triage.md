@@ -1,6 +1,6 @@
 ---
 name: pr-comment-triage
-description: Run the CodeRabbit CLI locally before pushing, then triage every review finding and PR comment into legit / BS / already-fixed / partly-fixed / incorrectly-fixed by checking each claim against the CURRENT code, plan and apply fixes for the legit-pending ones, validate them against a running dev server with MOCK data (never the shared/real DB), pause for the user to review, and on approval commit, push, and resolve the bot review threads (without replying) in a background agent. Use when the user says "triage the PR comments", "are these review comments legit", "go through the PR feedback", "address the Gemini/CodeRabbit comments", or "fix the actionable review comments on PR #N".
+description: Triage every review finding and PR comment into legit / BS / already-fixed / partly-fixed / incorrectly-fixed by checking each claim against the CURRENT code, plan and apply fixes for the legit-pending ones, validate them against a running dev server with MOCK data (never the shared/real DB), pause for the user to review, and on approval commit, push, and resolve the bot review threads (without replying) in a background agent. A local CodeRabbit CLI round comes first only when the CLI is already installed; otherwise the review CodeRabbit posts on the pull request is the source. Use when the user says "triage the PR comments", "are these review comments legit", "go through the PR feedback", "address the Gemini/CodeRabbit comments", or "fix the actionable review comments on PR #N".
 argument-hint: "[PR number — defaults to the PR for the current branch]"
 ---
 
@@ -21,9 +21,22 @@ Resolve the target PR number from `$ARGUMENTS`; if empty, use the PR for the cur
 
 ---
 
-## Step 0 — Review locally before you push (CodeRabbit CLI)
+## Step 0 — Review locally before you push (only when the CodeRabbit CLI is installed)
 
-Run the CLI from the branch's worktree before pushing. Local CLI/IDE reviews
+This step is optional. Check for the CLI first:
+
+```bash
+command -v coderabbit || echo "CodeRabbit CLI not installed: skip Step 0"
+```
+
+When it is not on `PATH`, skip this whole step. Do not install it, do not call
+it through `npx` or an MCP server, and do not treat its absence as a failed
+review. The review CodeRabbit posts on the pull request (Step 1) is then the
+only CodeRabbit source: open the pull request ready (not draft) so the one
+automatic review runs, and ask for a later round with `@coderabbitai review`
+in a pull request comment. Say in the report that no local CLI round ran.
+
+When it is installed, run it from the branch's worktree before pushing. Local CLI/IDE reviews
 have separate allowances from Git-platform PR reviews; they are not unlimited.
 Check the installed command's help rather than assuming a version-specific
 binary path or `--plain` flag: plain text is the current default.
@@ -200,6 +213,13 @@ Stop. Present: the triage table, what was fixed, the before/after evidence, anyt
 ## Step 7 — Commit & push (after approval)
 
 Commit with a clear message linking the PR/issue (`Part of #N`, not `Closes` unless it truly closes it), then push to the PR's branch. Keep this skill's own files out of an unrelated fix commit.
+
+Closing keywords, in a pull request description or a commit message that lands on `dev` (the default branch):
+
+- `Closes #N`, `Fixes #N` and `Resolves #N` all do the same thing: GitHub closes issue N when the pull request merges. Use one when the pull request fixes everything the issue reports. Prefer it: an issue left open after its fix shipped is backlog nobody will find again.
+- `Part of #N` (or `Refs #N`) only links. Use it when something the issue reports is still open after the merge, and say in the description what is left.
+- Never put a qualifier in front of a closing keyword. GitHub reads "partly fixes #N" as "fixes #N" and closes the issue (this happened to #3571). Write "Part of #N".
+- When a pull request fixes the reported defect and leaves a smaller, different gap, close the issue and file the gap as its own issue with its own priority, so a P1 does not stay open for a P3 remainder.
 
 ## Step 8 — Resolve the bot threads (background agent, no replies)
 
