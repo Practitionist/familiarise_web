@@ -102,11 +102,11 @@ function makeMockTx() {
         occurrences: [],
       }),
       delete: jest.fn(),
-      // B-P1-05 — the payment guard rides in the delete's WHERE clause, so
-      // deleteExistingAppointments deletes appointments via deleteMany.
-      // count: 1 = "deleted" (no payment appeared); tests override to 0 for
-      // the payment-appeared race.
+      // A reschedule deletes an emptied appointment with the payment guard in
+      // the delete's WHERE; count: 1 = "deleted" (no payment appeared).
       deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+      // A full re-plan clears the replaced plan's batch key on the kept row.
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     appointmentParticipant: {
       // Live seats on the event; a sold webinar/class refuses a re-plan.
@@ -625,11 +625,9 @@ describe("Manual allocation", () => {
     );
   });
 
-  it("should delete existing appointments before creating new ones", async () => {
+  it("keeps the existing appointment and writes the new times on it", async () => {
     mockTx.consultation.findUnique.mockResolvedValue(makeConsultationEvent());
-    // Simulate existing appointments to delete
-    // First findMany: reschedule detection (needs occurrences)
-    // Second findMany: deleteExistingAppointments full-delete path
+    // The same rows answer the reschedule detection and the re-plan's read.
     mockTx.appointment.findMany.mockResolvedValue([
       { id: "old-apt-1", occurrences: [], participants: [] },
     ]);
@@ -641,10 +639,11 @@ describe("Manual allocation", () => {
       slots: ["2025-01-06T10:00:00Z", "2025-01-06T10:30:00Z"],
     });
 
-    // B-P1-05 — the delete carries its own payment guard in the WHERE clause.
-    expect(mockTx.appointment.deleteMany).toHaveBeenCalledWith({
-      where: { id: "old-apt-1", payments: { none: {} } },
-    });
+    expect(mockTx.appointment.deleteMany).not.toHaveBeenCalled();
+    expect(mockTx.appointment.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "old-apt-1" } }),
+    );
+    expect(mockTx.appointment.create).not.toHaveBeenCalled();
   });
 
   it("should return validation warnings on success", async () => {
@@ -2421,39 +2420,8 @@ describe("createAppointments - grouping and validation", () => {
 // ─── deleteExistingAppointments (tested indirectly) ─────────────────────────
 
 describe("deleteExistingAppointments", () => {
-  it("should delete all existing appointments for manual allocation", async () => {
+  it("a full re-plan keeps the appointment, reuses it and strips only its sessions", async () => {
     mockTx.consultation.findUnique.mockResolvedValue(makeConsultationEvent());
-    // findMany for reschedule detection and delete returns existing appointments
-    // Must include occurrences for reschedule detection in manualAllocate
-    mockTx.appointment.findMany.mockResolvedValue([
-      { id: "old-1", occurrences: [], participants: [] },
-      { id: "old-2", occurrences: [], participants: [] },
-    ]);
-
-    await allocate({
-      eventType: "consultation",
-      eventId: "consult-1",
-      mode: "manual",
-      slots: ["2025-01-06T10:00:00Z", "2025-01-06T10:30:00Z"],
-    });
-
-    // B-P1-05 — the delete carries its own payment guard: a Payment that
-    // commits between the earlier read and this write must not be
-    // cascade-destroyed (Payment.appointment is onDelete: Cascade).
-    expect(mockTx.appointment.deleteMany).toHaveBeenCalledWith({
-      where: { id: "old-1", payments: { none: {} } },
-    });
-    expect(mockTx.appointment.deleteMany).toHaveBeenCalledWith({
-      where: { id: "old-2", payments: { none: {} } },
-    });
-  });
-
-  // ── B-P1-05: the delete refuses when a payment appeared mid-transaction ────
-  it("B-P1-05: full-delete keeps the appointment and strips only its slots when a payment appeared", async () => {
-    mockTx.consultation.findUnique.mockResolvedValue(makeConsultationEvent());
-    // Both appointments read as payment-less. The guarded delete of "old-2"
-    // then matches ZERO rows — a checkout's Payment committed between the
-    // read and the delete (the race). "old-1" deletes normally.
     mockTx.appointment.findMany.mockResolvedValue([
       {
         id: "old-1",
@@ -2469,17 +2437,7 @@ describe("deleteExistingAppointments", () => {
         participants: [{ userId: "consultant-1" }],
         _count: { payments: 0 },
       },
-      {
-        id: "old-2",
-        occurrences: [],
-        participants: [],
-        _count: { payments: 0 },
-      },
     ]);
-    mockTx.appointment.deleteMany.mockImplementation(
-      async ({ where }: { where: { id: string } }) =>
-        where.id === "old-2" ? { count: 0 } : { count: 1 },
-    );
 
     const result = await allocate({
       eventType: "consultation",
@@ -2489,21 +2447,26 @@ describe("deleteExistingAppointments", () => {
     });
 
     expect(result.success).toBe(true);
-    // The raced appointment was KEPT (no unconditional delete) and, being a
-    // consultation's 1:1 appointment holding the @unique event FK, the new
-    // slots were attached to it via update (REUSE) instead of create.
+    // No payment protects the row, and it is still never deleted: the new
+    // times are attached to it, so its id outlives the re-plan.
+    expect(mockTx.appointment.deleteMany).not.toHaveBeenCalled();
     expect(mockTx.appointment.update).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: "old-2" } }),
+      expect.objectContaining({ where: { id: "old-1" } }),
     );
     expect(mockTx.appointment.create).not.toHaveBeenCalled();
     // Its sessionless slots were stripped so they no longer block availability.
     expect(mockTx.appointmentOccurrence.deleteMany).toHaveBeenCalledWith({
       where: {
-        appointmentId: "old-2",
+        appointmentId: "old-1",
         meeting: { is: null },
         deletedAt: null,
         completionStatus: { not: "CANCELLED" },
       },
+    });
+    // The replaced plan's batch key goes, unless a payment points at the row.
+    expect(mockTx.appointment.updateMany).toHaveBeenCalledWith({
+      where: { id: "old-1", payments: { none: {} } },
+      data: { allocationIdempotencyKey: null },
     });
   });
 
@@ -2801,7 +2764,7 @@ describe("deleteExistingAppointments", () => {
     expect(mockTx.appointment.update).not.toHaveBeenCalled();
   });
 
-  it("B8: still hard-deletes a non-payment appointment on full-delete", async () => {
+  it("keeps a non-payment appointment on a full re-plan and strips only its sessions", async () => {
     mockTx.mentorship.findUnique.mockResolvedValue(makeSubscriptionEvent());
 
     mockTx.appointment.findMany.mockResolvedValue([
@@ -2821,11 +2784,14 @@ describe("deleteExistingAppointments", () => {
     });
 
     expect(result.success).toBe(true);
-    // B-P1-05 — hard delete survives, but as a payment-guarded deleteMany:
-    // the WHERE re-checks at write time so a Payment committing mid-txn can
-    // never be cascade-destroyed.
-    expect(mockTx.appointment.deleteMany).toHaveBeenCalledWith({
-      where: { id: "no-pay-1", payments: { none: {} } },
+    expect(mockTx.appointment.deleteMany).not.toHaveBeenCalled();
+    expect(mockTx.appointmentOccurrence.deleteMany).toHaveBeenCalledWith({
+      where: {
+        appointmentId: "no-pay-1",
+        meeting: { is: null },
+        deletedAt: null,
+        completionStatus: { not: "CANCELLED" },
+      },
     });
   });
 
@@ -3860,6 +3826,313 @@ describe("class session count, picked by hand", () => {
   });
 });
 
+// ─── A class scheduled in parts ─────────────────────────────────────────────
+
+describe("a class with saved sessions is scheduled in parts", () => {
+  // Four one-hour sessions, one a week; the host publishes Monday 09:00-11:00.
+  const classOfFour = () =>
+    makeClassEvent({
+      classPlan: {
+        expertProfileId: "consultant-profile-1",
+        durationInMonths: 1,
+        sessionsPerWeek: 1,
+        sessionDurationInHours: 1,
+        totalSessions: 4,
+        expertProfile: makeConsultantProfile(),
+        classContents: [],
+      },
+      schedulingPeriodStartsAt: new Date("2025-01-06T00:00:00Z"),
+      schedulingPeriodEndsAt: new Date("2025-02-10T00:00:00Z"),
+    });
+  const saved = (ordinal: number, day: string) => ({
+    id: `occ-${ordinal}`,
+    ordinal,
+    startsAt: new Date(`2025-01-${day}T09:00:00Z`),
+    endsAt: new Date(`2025-01-${day}T10:00:00Z`),
+    isTentative: false,
+    completionStatus: "SCHEDULED",
+    deletedAt: null,
+    meeting: null,
+    _count: { incidentRemedies: 0 },
+  });
+  const wrapper = (days: string[]) => ({
+    id: "apt-class",
+    participants: [],
+    occurrences: days.map((day, i) => saved(i + 1, day)),
+    _count: { payments: 0 },
+  });
+  const session = (day: string) => [
+    `2025-01-${day}T10:00:00Z`,
+    `2025-01-${day}T10:30:00Z`,
+  ];
+  const save = (
+    days: string[],
+    flags: { allowPartial?: boolean; topUp?: boolean } = {},
+  ) =>
+    allocate({
+      eventType: "class",
+      eventId: "class-1",
+      mode: "manual",
+      slots: days.flatMap(session),
+      ...flags,
+    });
+  const writtenOrdinals = () =>
+    mockTx.appointment.update.mock.calls[0][0].data.occurrences.create.map(
+      (row: { ordinal: number }) => row.ordinal,
+    );
+  const writtenStarts = () =>
+    mockTx.appointment.update.mock.calls[0][0].data.occurrences.create.map(
+      (row: { startsAt: Date }) => row.startsAt.toISOString(),
+    );
+
+  beforeEach(() => {
+    mockTx.class.findUnique.mockResolvedValue(classOfFour());
+    // Two of the four sessions are saved, on the class's one booking row.
+    mockTx.appointment.findMany.mockResolvedValue([wrapper(["06", "13"])]);
+    mockTx.appointment.findFirst.mockResolvedValue({ id: "apt-class" });
+    mockTx.appointmentOccurrence.count.mockResolvedValue(2);
+    mockTx.appointmentOccurrence.aggregate.mockResolvedValue({
+      _max: { ordinal: 2 },
+    });
+  });
+
+  it("a pick of the sessions still to place adds to the saved ones and frees nothing", async () => {
+    const result = await save(["20", "27"]);
+
+    expect(result.success).toBe(true);
+    expect(result.partial).toBeUndefined();
+    expect(mockTx.appointmentOccurrence.deleteMany).not.toHaveBeenCalled();
+    expect(mockTx.appointment.deleteMany).not.toHaveBeenCalled();
+    expect(mockTx.appointment.create).not.toHaveBeenCalled();
+    expect(mockTx.appointment.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "apt-class" } }),
+    );
+    expect(writtenOrdinals()).toEqual([3, 4]);
+  });
+
+  it("a shorter add asks first, then reports against the plan's total", async () => {
+    const refused = await save(["20"]);
+    expect(refused.errorCode).toBe("SLOT_SHORTAGE");
+    expect(refused.error).toBe(
+      "The rest of this class takes 2 sessions; you picked 1 session.",
+    );
+    expect(refused.placeableSessions).toBe(1);
+    expect(refused.requiredSessions).toBe(2);
+
+    const result = await save(["20"], { allowPartial: true });
+    expect(result.success).toBe(true);
+    expect(mockTx.appointmentOccurrence.deleteMany).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      partial: true,
+      placedSessions: 3,
+      requiredSessions: 4,
+      unplacedSessions: 1,
+    });
+  });
+
+  it("a pick of the whole plan re-plans the class on the same booking row", async () => {
+    const result = await save(["06", "13", "20", "27"]);
+
+    expect(result.success).toBe(true);
+    expect(mockTx.appointment.deleteMany).not.toHaveBeenCalled();
+    expect(mockTx.appointmentOccurrence.deleteMany).toHaveBeenCalledWith({
+      where: {
+        appointmentId: "apt-class",
+        meeting: { is: null },
+        deletedAt: null,
+        completionStatus: { not: "CANCELLED" },
+      },
+    });
+    expect(writtenOrdinals()).toEqual([1, 2, 3, 4]);
+  });
+
+  it("refuses a pick that is neither what is missing nor the whole plan", async () => {
+    const result = await save(["06", "20", "27"]);
+
+    expect(result.success).toBe(false);
+    expect(result.errorCode).toBe("VALIDATION_ERROR");
+    expect(result.error).toBe(
+      "This class has 2 of its 4 sessions scheduled. Pick up to 2 more to add to them, or pick all 4 to plan the class again.",
+    );
+    expect(mockTx.appointment.update).not.toHaveBeenCalled();
+  });
+
+  it("an add refused because a pick is already booked names the pick and writes nothing", async () => {
+    mockValidateFn.mockResolvedValue({
+      isValid: false,
+      errors: ["[CONFLICT] Slot already booked: 2025-01-20T10:00:00.000Z"],
+      warnings: [],
+      conflicts: [
+        {
+          slot: "2025-01-20T10:00:00",
+          appointmentId: "apt-other",
+          type: "Consultation" as const,
+          onConsultantCalendar: false,
+        },
+      ],
+    });
+
+    const result = await save(["20", "27"]);
+
+    expect(result).toMatchObject({
+      success: false,
+      httpStatus: 400,
+      errorCode: "VALIDATION_ERROR",
+      takenSlotStarts: ["2025-01-20T10:00:00.000Z"],
+    });
+    // The saved sessions keep their times against the picks: nothing is left out of the check.
+    expect(mockValidateFn.mock.calls[0][5]).toEqual([]);
+    expect(mockTx.appointment.update).not.toHaveBeenCalled();
+  });
+
+  it("refuses to shrink a whole class, and still re-plans it from all its sessions", async () => {
+    mockTx.appointment.findMany.mockResolvedValue([
+      wrapper(["06", "13", "20", "27"]),
+    ]);
+
+    const refused = await save(["06", "13"], { allowPartial: true });
+    expect(refused.errorCode).toBe("VALIDATION_ERROR");
+    expect(refused.error).toBe(
+      "All 4 sessions of this class are scheduled. To change them, pick all 4 to plan the class again.",
+    );
+
+    expect((await save(["06", "13", "20", "27"])).success).toBe(true);
+  });
+
+  it("numbers the class in date order when the added sessions fall between saved ones", async () => {
+    // Saved the 6th and the 27th; the add places the 13th and the 20th.
+    mockTx.appointment.findMany.mockResolvedValue([wrapper(["06", "27"])]);
+    const added = (id: string, ordinal: number, day: string) => ({
+      ...saved(ordinal, day),
+      id,
+      startsAt: new Date(`2025-01-${day}T10:00:00Z`),
+      endsAt: new Date(`2025-01-${day}T11:00:00Z`),
+    });
+    mockTx.appointment.update.mockResolvedValue({
+      id: "apt-class",
+      occurrences: [
+        saved(1, "06"),
+        saved(2, "27"),
+        added("new-13", 3, "13"),
+        added("new-20", 4, "20"),
+      ],
+    });
+
+    const result = await save(["13", "20"]);
+
+    expect(result.success).toBe(true);
+    const moved = ["new-13", "new-20", "occ-2"];
+    expect(mockTx.appointmentOccurrence.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: moved } },
+      data: { ordinal: { multiply: -1 } },
+    });
+    const numbering = mockTx.$executeRaw.mock.calls
+      .map(([statement]) => statement as { values?: unknown[] })
+      .find((statement) => Array.isArray(statement.values?.[0]));
+    expect(numbering?.values).toEqual([moved, [2, 3, 4]]);
+    expect(
+      result.appointments?.[0].occurrences.map((row) => row.ordinal),
+    ).toEqual([1, 4, 2, 3]);
+  });
+
+  describe("a request that itself asks for a top-up", () => {
+    beforeEach(() => {
+      mockTx.appointment.findMany.mockResolvedValue([wrapper(["06", "27"])]);
+      mockTx.appointment.update.mockResolvedValue({
+        id: "apt-class",
+        occurrences: [
+          saved(1, "06"),
+          saved(2, "27"),
+          { ...saved(3, "13"), id: "new-13" },
+        ],
+      });
+    });
+
+    it("numbers a class that never had a learner seat in date order", async () => {
+      const result = await save(["13"], { topUp: true, allowPartial: true });
+
+      expect(result.success).toBe(true);
+      expect(mockTx.appointmentOccurrence.updateMany).toHaveBeenCalledWith({
+        where: { id: { in: ["new-13", "occ-2"] } },
+        data: { ordinal: { multiply: -1 } },
+      });
+    });
+
+    it("leaves the numbers alone once a learner has held a seat", async () => {
+      mockTx.appointmentParticipant.count.mockResolvedValue(1);
+
+      const result = await save(["13"], { topUp: true, allowPartial: true });
+
+      expect(result.success).toBe(true);
+      expect(mockTx.appointmentOccurrence.updateMany).not.toHaveBeenCalledWith(
+        expect.objectContaining({ data: { ordinal: { multiply: -1 } } }),
+      );
+    });
+  });
+
+  it("refuses the add when another tab added sessions first", async () => {
+    // The transaction's own count no longer matches the two read before it.
+    mockTx.appointmentOccurrence.count.mockResolvedValue(3);
+
+    const result = await save(["20", "27"]);
+
+    expect(result.success).toBe(false);
+    expect(result.errorCode).toBe("RESCHEDULE_STATE_CHANGED");
+    expect(mockTx.appointment.update).not.toHaveBeenCalled();
+  });
+
+  it("once a seat is sold, only a request that asks for a top-up appends", async () => {
+    mockTx.appointmentParticipant.count.mockResolvedValue(1);
+
+    const derived = await save(["20", "27"]);
+    expect(derived.success).toBe(false);
+    expect(derived.errorCode).toBe("USE_RETIME");
+    expect(mockTx.appointment.update).not.toHaveBeenCalled();
+
+    const asked = await save(["20", "27"], { topUp: true });
+    expect(asked.success).toBe(true);
+    expect(mockTx.appointmentOccurrence.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it("auto-schedule places what is missing around the saved sessions", async () => {
+    const result = await allocate({
+      eventType: "class",
+      eventId: "class-1",
+      mode: "auto",
+    });
+
+    expect(result.success).toBe(true);
+    expect(mockTx.appointmentOccurrence.deleteMany).not.toHaveBeenCalled();
+    expect(mockTx.appointment.deleteMany).not.toHaveBeenCalled();
+    expect(writtenOrdinals()).toEqual([3, 4]);
+    expect(writtenStarts()).toEqual([
+      "2025-01-20T09:00:00.000Z",
+      "2025-01-27T09:00:00.000Z",
+    ]);
+  });
+
+  it("auto-schedule on a whole class answers that nothing changed", async () => {
+    mockTx.appointment.findMany.mockResolvedValue([
+      wrapper(["06", "13", "20", "27"]),
+    ]);
+
+    const result = await allocate({
+      eventType: "class",
+      eventId: "class-1",
+      mode: "auto",
+    });
+
+    expect(result).toMatchObject({
+      success: true,
+      noChange: true,
+      partial: false,
+      requiredSessions: 4,
+      unplacedSessions: 0,
+    });
+    expect(mockTx.appointment.update).not.toHaveBeenCalled();
+  });
+});
+
 // ─── Manual idempotent replay vs key reuse (B2) ─────────────────────────────
 
 describe("manual idempotent replay", () => {
@@ -3981,6 +4254,102 @@ describe("#1775 B-9 — allocation lands by money", () => {
         where: expect.objectContaining({ completionStatus: "SCHEDULED" }),
         data: { isTentative: true },
       }),
+    );
+  });
+
+  // The seats a request held are confirmed where the booking is, never before.
+  const heldSeatsConfirmed = (relation: Record<string, string>) => ({
+    where: {
+      AND: [
+        { appointment: relation, status: "HELD" },
+        { status: { in: ["HELD"] } },
+      ],
+    },
+    data: { status: "CONFIRMED" },
+  });
+  const confirmsOfHeldSeats = () =>
+    mockTx.appointmentParticipant.updateMany.mock.calls.filter(
+      ([args]) => args.where?.AND?.[0]?.status === "HELD",
+    );
+
+  it("a request answered with nothing left to pay confirms the seats it held", async () => {
+    // The settled CAS wins: a free plan, or a payment that already succeeded.
+    const result = await allocate({
+      eventType: "consultation",
+      eventId: "consult-1",
+      mode: "manual",
+      slots: TWO_SLOTS,
+    });
+
+    expect(result.outcome).toBe("approved");
+    expect(mockTx.appointmentParticipant.updateMany).toHaveBeenCalledWith(
+      heldSeatsConfirmed({ consultationId: "consult-1" }),
+    );
+  });
+
+  it("a request still awaiting payment keeps its seats held for the capture", async () => {
+    mockTx.consultation.updateMany
+      .mockResolvedValueOnce({ count: 0 })
+      .mockResolvedValueOnce({ count: 1 });
+
+    const result = await allocate({
+      eventType: "consultation",
+      eventId: "consult-1",
+      mode: "manual",
+      slots: TWO_SLOTS,
+    });
+
+    expect(result.outcome).toBe("awaiting_payment");
+    expect(confirmsOfHeldSeats()).toEqual([]);
+  });
+
+  it("approving the learner's own times with nothing left to pay confirms the held seats too", async () => {
+    mockTx.consultation.findUnique.mockResolvedValue(
+      makeConsultationEvent({
+        appointment: {
+          occurrences: [
+            { startsAt: new Date("2025-01-06T10:00:00Z") },
+            { startsAt: new Date("2025-01-06T10:30:00Z") },
+          ],
+        },
+      }),
+    );
+    mockTx.appointment.findMany.mockResolvedValue([
+      {
+        id: "apt-1",
+        occurrences: ["s1", "s2"].map((id) => ({
+          id,
+          isTentative: true,
+          deletedAt: null,
+          completionStatus: "SCHEDULED",
+        })),
+      },
+    ]);
+    mockTx.appointmentOccurrence.updateMany.mockResolvedValue({ count: 2 });
+
+    const result = await allocate({
+      eventType: "consultation",
+      eventId: "consult-1",
+      mode: "requested",
+    });
+
+    expect(result.outcome).toBe("approved");
+    expect(mockTx.appointmentParticipant.updateMany).toHaveBeenCalledWith(
+      heldSeatsConfirmed({ consultationId: "consult-1" }),
+    );
+  });
+
+  it("a mentorship placed by the allocator confirms the seats its request held", async () => {
+    const result = await allocate({
+      eventType: "subscription",
+      eventId: "sub-1",
+      mode: "manual",
+      slots: TWO_SLOTS,
+    });
+
+    expect(result.outcome).toBe("approved");
+    expect(mockTx.appointmentParticipant.updateMany).toHaveBeenCalledWith(
+      heldSeatsConfirmed({ mentorshipId: "sub-1" }),
     );
   });
 

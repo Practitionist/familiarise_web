@@ -706,11 +706,15 @@ flowchart LR
     style F2 fill:#c8e6c9
 ```
 
-### Preserving Paid Appointments During Re-Allocation
+### The Booking Row Outlives Every Re-Plan
 
-When the allocator clears an event's old slots before writing the new ones, it must not destroy any appointment that carries a `Payment`. Deleting such an appointment is refused by Postgres, because `Payment.appointment` is `onDelete: Restrict`, so the delete would abort the whole transaction. The allocator therefore preserves any payment-bearing appointment and strips only its slots.
+A re-plan frees an event's replaceable sessions and writes the new ones on the same `Appointment` row. The row is never deleted, so the booking keeps one id for its whole life: a detail link, an inbox row or a bookmark opened before the re-plan still resolves after it. This holds whether or not anything protects the row. An unpaid request the expert answers with different times, a draft class re-planned from Manage timings and an unsold webinar given a new time all keep their row, their seat rows and their status history, exactly as a booking with a `Payment` does (`Payment.appointment` is `onDelete: Restrict`, so that one could never be deleted anyway).
 
-For subscriptions and classes this is sufficient, because their relation to `Appointment` is one-to-many: the allocator writes the new slots onto fresh appointment rows alongside the preserved one. Consultations and webinars are one-to-one (`consultationId` and `webinarId` are unique), so creating a second appointment for the same event would violate that unique constraint. For those two types the allocator instead reuses the preserved appointment, attaching the new slots to the existing row rather than creating a replacement (#898). The original payment, earnings, and cancellation-policy snapshot all stay attached, and a rescheduled webinar's enrolled attendees are re-linked to the new slots.
+`deleteExistingAppointments` (`lib/booking/allocation/commit/release-tentative.ts`) strips only the replaceable sessions in its full re-plan branch: a session with a `Meeting`, a completed or past confirmed session and a cancelled or tombstoned row all stay, and the replacements inherit the freed ordinals. `createAppointments` then attaches the new sessions to the kept row; a consultation or webinar is handed the row's id explicitly, because `consultationId` and `webinarId` are unique. The request's own seat rows stay on the row. When the approval lands with nothing left to pay (a free plan, or a payment that already succeeded), `updateEventStatus` (`lib/booking/allocation/event-data.ts`) confirms the `HELD` seats in the same transaction, whichever mode approved it; a priced request awaiting payment keeps them `HELD` until its capture confirms them.
+
+A row that keeps nothing of the replaced plan (no payment, no held session, no history row) drops that plan's `allocationIdempotencyKey`, so the re-plan's batch stamps its own key and a double submit of it replays instead of running twice.
+
+The reschedule branch is narrower: it deletes a row only when the release emptied it and no `Payment` points at it, with the payment guard in the delete's own WHERE.
 
 ### Per-Day Session Cap
 
@@ -1211,3 +1215,5 @@ Example: on a 24-session plan an expert who moved sessions 3 and 7 can still mov
 10. **An expert cap of two reschedules per booking in total.** A long plan let its expert move two sessions in its whole life, then left only cancelling the plan or not showing up. The expert's cap now counts per session, the learner's rule.
 11. **A webinar or class host judged by the plan alone.** The re-time and the series move admitted the expert named on the plan without reading their membership, so an expert removed from or suspended in the organisation that owns the plan could still move its sessions. The host check now applies the active-expert rule.
 12. **A timings URL that answered Not found for a consultation or mentorship with a confirmed session.** An old link or bookmark gave the expert no way on. It now shows the allocate page's own pointer to Reschedule.
+13. **Deleting the booking row on a re-plan when nothing protected it.** An unpaid request answered with different times, a draft class and an unsold webinar came back under a new id, and every link to the old one answered "not found". The row is now kept and only its replaceable sessions are freed.
+14. **A free request approved from the learner's own times kept its seats `HELD`.** No capture ever confirmed them, so the learner got no "host is live" bell and the seat never became `ATTENDED`. Every approval with nothing left to pay now confirms the held seats.

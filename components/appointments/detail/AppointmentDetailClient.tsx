@@ -48,6 +48,7 @@ import type {
   AppointmentChatTarget,
   OverflowItem,
 } from "@/lib/appointments/adapter";
+import { hostClassCountLine } from "@/lib/appointments/class-progress";
 import { mapAppointmentDetail } from "@/lib/appointments/map-detail";
 import {
   presentationNames,
@@ -580,9 +581,15 @@ export function AppointmentDetailClient({
   const usesSessionProgress =
     (vm.kind === "MENTORSHIP" || vm.kind === "CLASS") &&
     !!presentation.sessionProgress;
-  const groupCountLine = usesSessionProgress
-    ? presentation.sessionProgress
-    : `${vm.group?.total ?? 0} session${vm.group?.total === 1 ? "" : "s"}`;
+  const hostClassGroup =
+    vm.kind === "CLASS" && vm.group?.scheduled !== undefined
+      ? { ...vm.group, scheduled: vm.group.scheduled }
+      : null;
+  const groupCountLine = hostClassGroup
+    ? hostClassCountLine(hostClassGroup)
+    : usesSessionProgress
+      ? presentation.sessionProgress
+      : `${vm.group?.total ?? 0} session${vm.group?.total === 1 ? "" : "s"}`;
   const headerFacts = [
     vm.meta,
     vm.group && vm.group.total > 0 ? groupCountLine : null,

@@ -20,6 +20,7 @@ import {
 } from "@/lib/appointments/occurrences";
 import { isVoidRequestRow } from "@/lib/booking/allocation/counts";
 import { isLiveCheckoutHold } from "@/lib/booking/request-cohort";
+import { transitionParticipant } from "@/lib/booking/participants";
 import { assertUnpaidApprovalFits } from "@/lib/booking/lead-time";
 import { WEEKLY_COVERAGE_SELECT } from "@/utils/scheduling-engine/availabilityCoverage";
 import {
@@ -141,6 +142,25 @@ export async function approveByMoney<
 }
 
 /**
+ * A 1:1 approved with nothing left to pay confirms the seats its request held;
+ * one awaiting payment keeps them held until its capture confirms them.
+ */
+async function confirmHeldSeats(
+  tx: Tx,
+  appointment: { consultationId: string } | { mentorshipId: string },
+  outcome: ApprovalOutcome,
+): Promise<ApprovalOutcome> {
+  if (outcome === "approved") {
+    await transitionParticipant(
+      tx,
+      { appointment, status: "HELD" },
+      "CONFIRMED",
+    );
+  }
+  return outcome;
+}
+
+/**
  * A class's stored scheduling period starts at its first live session and
  * reaches at least its last, so every reader of the period agrees with the sessions.
  */
@@ -207,42 +227,50 @@ export async function updateEventStatus(
     // its live link (self-edge), it is never re-stamped APPROVED.
     case "consultation":
       await assertUnpaidApprovalVerified(tx, "consultation", eventId);
-      return approveByMoney(
-        eventId,
-        (args) => transitionConsultationRequest(tx, args),
-        SETTLED_CONSULTATION,
-        UNPAID_CONSULTATION,
-        undefined,
-        approvableFrom,
-        // The client pays before the session: refuse a too-close first one.
-        () => assertUnpaidApprovalFits(firstSlot),
-        { reason, actorUserId },
+      return confirmHeldSeats(
+        tx,
+        { consultationId: eventId },
+        await approveByMoney(
+          eventId,
+          (args) => transitionConsultationRequest(tx, args),
+          SETTLED_CONSULTATION,
+          UNPAID_CONSULTATION,
+          undefined,
+          approvableFrom,
+          // The client pays before the session: refuse a too-close first one.
+          () => assertUnpaidApprovalFits(firstSlot),
+          { reason, actorUserId },
+        ),
       );
 
     // #1775 C-1 — a plan is paid at purchase: an unpaid one is refused,
     // never parked in APPROVED_PENDING_PAYMENT.
     case "subscription":
       await assertUnpaidApprovalVerified(tx, "subscription", eventId);
-      return approveByMoney(
-        eventId,
-        (args) => transitionSubscriptionRequest(tx, args),
-        SETTLED_SUBSCRIPTION,
-        async () => {
-          const unpaid = await tx.mentorship.count({
-            where: {
-              id: eventId,
-              status: { in: approvableFrom ?? ALLOCATION_APPROVABLE_FROM },
-              ...UNPAID_SUBSCRIPTION,
-            },
-          });
-          if (unpaid > 0) {
-            throw subscriptionUnpaidError();
-          }
-        },
-        undefined,
-        approvableFrom,
-        undefined,
-        { reason, actorUserId },
+      return confirmHeldSeats(
+        tx,
+        { mentorshipId: eventId },
+        await approveByMoney(
+          eventId,
+          (args) => transitionSubscriptionRequest(tx, args),
+          SETTLED_SUBSCRIPTION,
+          async () => {
+            const unpaid = await tx.mentorship.count({
+              where: {
+                id: eventId,
+                status: { in: approvableFrom ?? ALLOCATION_APPROVABLE_FROM },
+                ...UNPAID_SUBSCRIPTION,
+              },
+            });
+            if (unpaid > 0) {
+              throw subscriptionUnpaidError();
+            }
+          },
+          undefined,
+          approvableFrom,
+          undefined,
+          { reason, actorUserId },
+        ),
       );
 
     case "webinar": {
