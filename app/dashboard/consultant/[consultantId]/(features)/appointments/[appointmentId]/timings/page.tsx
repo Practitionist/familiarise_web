@@ -67,8 +67,7 @@ export async function generateMetadata({
   // same ownership check and gate run here: a tab is titled with the offering
   // only where the body draws the grid.
   if (
-    !target ||
-    target.door !== "timings" ||
+    target?.door !== "timings" ||
     !target.planOwnerIds.includes(consultantId) ||
     isSold(target)
   ) {

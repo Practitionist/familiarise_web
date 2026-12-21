@@ -554,6 +554,36 @@ function mapUnscheduledWebinar(
   };
 }
 
+/** The list row a stored appointment is drawn in: one per mentorship or class, else its own. */
+function listRowKeyOf(appointment: TAppointment): string {
+  if (appointment.appointmentType === "MENTORSHIP" && appointment.mentorshipId)
+    return `subscription-${appointment.mentorshipId}`;
+  if (appointment.appointmentType === "CLASS" && appointment.classId)
+    return `class-${appointment.classId}`;
+  return `single-${appointment.id}`;
+}
+
+/**
+ * The stored rows under their list rows, each read as of `now` (a lapsed move
+ * as restored); `lapsedMoves` names the list rows that held one.
+ */
+function groupListRows(
+  rows: TAppointmentWithSeats[],
+  now: Date,
+): { groups: Map<string, TAppointmentWithSeats[]>; lapsedMoves: Set<string> } {
+  const groups = new Map<string, TAppointmentWithSeats[]>();
+  const lapsedMoves = new Set<string>();
+  for (const row of rows) {
+    const appointment = withLapsedMoveRestored(row, now);
+    const key = listRowKeyOf(appointment);
+    if (appointment !== row) lapsedMoves.add(key);
+    const group = groups.get(key);
+    if (group) group.push(appointment);
+    else groups.set(key, [appointment]);
+  }
+  return { groups, lapsedMoves };
+}
+
 export function mapConsultantAppointments(
   input: ConsultantAppointmentsInput,
   now: Date = new Date(),
@@ -567,23 +597,7 @@ export function mapConsultantAppointments(
     viewerUserId,
   } = input;
 
-  // Group subscription/class children under their parent (one row per
-  // program); everything else is a row per appointment.
-  const groups = new Map<string, TAppointmentWithSeats[]>();
-  const lapsedMoves = new Set<string>();
-  for (const row of appointments ?? []) {
-    const appointment = withLapsedMoveRestored(row, now);
-    const key =
-      appointment.appointmentType === "MENTORSHIP" && appointment.mentorshipId
-        ? `subscription-${appointment.mentorshipId}`
-        : appointment.appointmentType === "CLASS" && appointment.classId
-          ? `class-${appointment.classId}`
-          : `single-${appointment.id}`;
-    if (appointment !== row) lapsedMoves.add(key);
-    const bucket = groups.get(key);
-    if (bucket) bucket.push(appointment);
-    else groups.set(key, [appointment]);
-  }
+  const { groups, lapsedMoves } = groupListRows(appointments ?? [], now);
 
   const vms: AppointmentVM[] = [];
   for (const [key, children] of Array.from(groups.entries())) {
