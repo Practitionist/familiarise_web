@@ -132,6 +132,9 @@ export function useClassCheckout(
     queryKey: ["checkout-plan", planId, searchParamsString],
     staleTime: 60_000,
     retry: false,
+    // Every read is a new object, so the sessions on offer below are derived
+    // again at that read's time even when the plan itself did not change.
+    structuralSharing: false,
     queryFn: () =>
       fetchCheckoutPlan<PlanResponse>(`/api/plans/classes/${planId}`),
   });
@@ -143,21 +146,19 @@ export function useClassCheckout(
   useReportPlanLoadError(checkoutPlanQuery.error);
 
   // The batch named by ?eventId= (never silently another one), else the first
-  // joinable batch; its card carries the late-join price. Derived as of each
-  // read of the plan, so a re-read moves the sessions on offer with the clock.
+  // joinable batch; its card carries the late-join price.
   const eventId = validatedSearchParams?.eventId;
-  const offerReadAt = checkoutPlanQuery.dataUpdatedAt;
   const batch = useMemo(() => {
     const plan = planData?.data;
     if (!plan) return null;
-    const cards = deriveBatchCards(plan, plan.classes, new Date(offerReadAt), {
+    const cards = deriveBatchCards(plan, plan.classes, new Date(), {
       timeZone: viewer.zone,
     });
     const pick = eventId
       ? cards.find((c) => c.classId === eventId)
       : cards.find((c) => c.canEnrol);
     return pick?.canEnrol ? pick : null;
-  }, [planData, eventId, viewer.zone, offerReadAt]);
+  }, [planData, eventId, viewer.zone]);
   const availableClassId = batch?.classId ?? null;
   const batchPricePaise =
     batch?.enrolment.state === "open"
