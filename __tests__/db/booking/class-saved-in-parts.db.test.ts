@@ -1,7 +1,8 @@
 /**
  * A class saved in parts keeps what it saved, and a booking keeps its row:
  *  - a second save of the sessions still to place adds to the first save's
- *    sessions, whose ids, ordinals and times do not change;
+ *    sessions, whose ids and times do not change, and the class is numbered
+ *    in date order;
  *  - auto-schedule after a partial save adds around the saved sessions;
  *  - a save of the whole plan re-plans on the same booking row, and a double
  *    submit of it replays;
@@ -150,6 +151,36 @@ describe("a class saved in parts", () => {
       ),
     ).toBe(true);
     expect(await overlappingOccupyingPairs(host.expertProfileId)).toBe(0);
+  });
+
+  it("sessions added between saved ones are numbered in date order, and every session keeps its id", async () => {
+    const host = await seedHost();
+    const classId = await seedDraftClass(host);
+    // The first save holds days 3 and 24 as sessions 1 and 2.
+    await save(classId, sessionsOn([3, 24]), { allowPartial: true });
+    const saved = await sessionsOf(classId);
+    expect(saved.map((row) => row.ordinal)).toEqual([1, 2]);
+
+    const added = await save(classId, sessionsOn([10, 17]), {
+      allowPartial: true,
+    });
+
+    expect(added).toMatchObject({ success: true, placedSessions: 4 });
+    const after = await sessionsOf(classId);
+    expect(after.map((row) => [row.ordinal, row.startsAt])).toEqual([
+      [1, futureAt(3, 10).toISOString()],
+      [2, futureAt(10, 10).toISOString()],
+      [3, futureAt(17, 10).toISOString()],
+      [4, futureAt(24, 10).toISOString()],
+    ]);
+    expect(after[0].id).toBe(saved[0].id);
+    expect(after[3].id).toBe(saved[1].id);
+    // What the allocator answered carries the numbers it wrote.
+    expect(
+      [...(added.appointments?.[0].occurrences ?? [])]
+        .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime())
+        .map((row) => row.ordinal),
+    ).toEqual([1, 2, 3, 4]);
   });
 
   it("a shorter second save asks first and, allowed, still adds", async () => {

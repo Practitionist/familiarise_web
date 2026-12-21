@@ -3909,6 +3909,61 @@ describe("a class with saved sessions is scheduled in parts", () => {
     expect((await save(["06", "13", "20", "27"])).success).toBe(true);
   });
 
+  it("numbers the class in date order when the added sessions fall between saved ones", async () => {
+    // Saved the 6th and the 27th; the add places the 13th and the 20th.
+    mockTx.appointment.findMany.mockResolvedValue([wrapper(["06", "27"])]);
+    const added = (id: string, ordinal: number, day: string) => ({
+      ...saved(ordinal, day),
+      id,
+      startsAt: new Date(`2025-01-${day}T10:00:00Z`),
+      endsAt: new Date(`2025-01-${day}T11:00:00Z`),
+    });
+    mockTx.appointment.update.mockResolvedValue({
+      id: "apt-class",
+      occurrences: [
+        saved(1, "06"),
+        saved(2, "27"),
+        added("new-13", 3, "13"),
+        added("new-20", 4, "20"),
+      ],
+    });
+
+    const result = await save(["13", "20"]);
+
+    expect(result.success).toBe(true);
+    const moved = ["new-13", "new-20", "occ-2"];
+    expect(mockTx.appointmentOccurrence.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: moved } },
+      data: { ordinal: { multiply: -1 } },
+    });
+    const numbering = mockTx.$executeRaw.mock.calls
+      .map(([statement]) => statement as { values?: unknown[] })
+      .find((statement) => Array.isArray(statement.values?.[0]));
+    expect(numbering?.values).toEqual([moved, [2, 3, 4]]);
+    expect(
+      result.appointments?.[0].occurrences.map((row) => row.ordinal),
+    ).toEqual([1, 4, 2, 3]);
+  });
+
+  it("leaves the numbers alone when the request itself asks for a top-up", async () => {
+    mockTx.appointment.findMany.mockResolvedValue([wrapper(["06", "27"])]);
+    mockTx.appointment.update.mockResolvedValue({
+      id: "apt-class",
+      occurrences: [
+        saved(1, "06"),
+        saved(2, "27"),
+        { ...saved(3, "13"), id: "new-13" },
+      ],
+    });
+
+    const result = await save(["13"], { topUp: true, allowPartial: true });
+
+    expect(result.success).toBe(true);
+    expect(mockTx.appointmentOccurrence.updateMany).not.toHaveBeenCalledWith(
+      expect.objectContaining({ data: { ordinal: { multiply: -1 } } }),
+    );
+  });
+
   it("refuses the add when another tab added sessions first", async () => {
     // The transaction's own count no longer matches the two read before it.
     mockTx.appointmentOccurrence.count.mockResolvedValue(3);

@@ -87,6 +87,7 @@ import { assertSlotsStillPublished } from "@/lib/booking/allocation/coverage";
 import { createSearchBudget } from "@/utils/scheduling-engine/availability-search";
 import { createAppointments } from "@/lib/booking/allocation/commit/create-appointments";
 import { deleteExistingAppointments } from "@/lib/booking/allocation/commit/release-tentative";
+import { numberClassSessionsInTx } from "@/lib/booking/allocation/commit/number-class-sessions";
 import {
   reconnectEnrolledUsers,
   collectEventParticipantIds,
@@ -664,6 +665,12 @@ export async function autoAllocate(
           freedOrdinals, // #1554 — replacements keep their position
           { isReschedule, freedWindows }, // #1780 decision 9 — moves
         );
+
+        // A class that takes no explicit top-up is unsold here: its sessions
+        // are numbered in date order after every save.
+        if (eventType === "class" && !topUp) {
+          await numberClassSessionsInTx(tx, appointments[0]);
+        }
 
         // Reconnect enrolled users to new slots (for group events like classes)
         if (enrolledUserIds.length > 0) {
