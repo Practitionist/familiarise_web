@@ -8,7 +8,8 @@
  *    submit of it replays;
  *  - a count that is neither is refused, and a class with a live seat refuses
  *    the add, with nothing written;
- *  - an unpaid request answered by hand with a different time keeps its row.
+ *  - an unpaid request answered by hand with a different time keeps its row
+ *    and its held seats; a free one is confirmed, seats included.
  */
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
@@ -297,6 +298,68 @@ describe("a re-plan keeps the booking row", () => {
     const replayed = await save(classId, wholePlan, { idempotencyKey: key });
     expect(replayed).toMatchObject({ success: true });
     expect(await sessionsOf(classId)).toEqual(after);
+  });
+
+  it("a free request answered by hand is confirmed on its own booking row, and the seats it held are confirmed with it", async () => {
+    const host = await seedHost();
+    const consultee = await seedConsultee();
+    const requested = futureAt(5, 9);
+    const request = await seedOneToOne(
+      "consultation",
+      host,
+      consultee,
+      { startsAt: requested, endsAt: new Date(requested.getTime() + HOUR_MS) },
+      {
+        status: "PENDING",
+        bookingSource: "REQUEST_SUBMITTED",
+        isTentative: true,
+      },
+    );
+    const consultationId = request.consultationId;
+    if (!consultationId) throw new Error("seed made no consultation");
+    // Nothing to pay: the approval confirms the booking outright.
+    await prisma.consultationPlan.update({
+      where: { id: request.planId },
+      data: { pricePaise: BigInt(0) },
+    });
+    const seatsBefore = await prisma.appointmentParticipant.findMany({
+      where: { appointmentId: request.appointmentId },
+      orderBy: { role: "asc" },
+      select: { id: true, status: true },
+    });
+    expect(seatsBefore.map((seat) => seat.status)).toEqual(["HELD", "HELD"]);
+    const answered = futureAt(6, 15);
+
+    const result = await allocate({
+      eventType: "consultation",
+      eventId: consultationId,
+      mode: "manual",
+      slots: halfHourStarts(answered),
+      override: true,
+    });
+
+    expect(result).toMatchObject({ success: true, outcome: "approved" });
+    expect(
+      await prisma.appointment.findMany({
+        where: { consultationId },
+        select: { id: true },
+      }),
+    ).toEqual([{ id: request.appointmentId }]);
+    expect(
+      await prisma.appointmentParticipant.findMany({
+        where: { appointmentId: request.appointmentId },
+        orderBy: { role: "asc" },
+        select: { id: true, status: true },
+      }),
+    ).toEqual(
+      seatsBefore.map((seat) => ({ id: seat.id, status: "CONFIRMED" })),
+    );
+    expect(
+      await prisma.appointmentOccurrence.findMany({
+        where: { appointmentId: request.appointmentId },
+        select: { startsAt: true, isTentative: true },
+      }),
+    ).toEqual([{ startsAt: answered, isTentative: false }]);
   });
 
   it("an unpaid request answered by hand with a different time keeps its booking row and its seats", async () => {

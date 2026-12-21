@@ -4151,6 +4151,102 @@ describe("#1775 B-9 — allocation lands by money", () => {
     );
   });
 
+  // The seats a request held are confirmed where the booking is, never before.
+  const heldSeatsConfirmed = (relation: Record<string, string>) => ({
+    where: {
+      AND: [
+        { appointment: relation, status: "HELD" },
+        { status: { in: ["HELD"] } },
+      ],
+    },
+    data: { status: "CONFIRMED" },
+  });
+  const confirmsOfHeldSeats = () =>
+    mockTx.appointmentParticipant.updateMany.mock.calls.filter(
+      ([args]) => args.where?.AND?.[0]?.status === "HELD",
+    );
+
+  it("a request answered with nothing left to pay confirms the seats it held", async () => {
+    // The settled CAS wins: a free plan, or a payment that already succeeded.
+    const result = await allocate({
+      eventType: "consultation",
+      eventId: "consult-1",
+      mode: "manual",
+      slots: TWO_SLOTS,
+    });
+
+    expect(result.outcome).toBe("approved");
+    expect(mockTx.appointmentParticipant.updateMany).toHaveBeenCalledWith(
+      heldSeatsConfirmed({ consultationId: "consult-1" }),
+    );
+  });
+
+  it("a request still awaiting payment keeps its seats held for the capture", async () => {
+    mockTx.consultation.updateMany
+      .mockResolvedValueOnce({ count: 0 })
+      .mockResolvedValueOnce({ count: 1 });
+
+    const result = await allocate({
+      eventType: "consultation",
+      eventId: "consult-1",
+      mode: "manual",
+      slots: TWO_SLOTS,
+    });
+
+    expect(result.outcome).toBe("awaiting_payment");
+    expect(confirmsOfHeldSeats()).toEqual([]);
+  });
+
+  it("approving the learner's own times with nothing left to pay confirms the held seats too", async () => {
+    mockTx.consultation.findUnique.mockResolvedValue(
+      makeConsultationEvent({
+        appointment: {
+          occurrences: [
+            { startsAt: new Date("2025-01-06T10:00:00Z") },
+            { startsAt: new Date("2025-01-06T10:30:00Z") },
+          ],
+        },
+      }),
+    );
+    mockTx.appointment.findMany.mockResolvedValue([
+      {
+        id: "apt-1",
+        occurrences: ["s1", "s2"].map((id) => ({
+          id,
+          isTentative: true,
+          deletedAt: null,
+          completionStatus: "SCHEDULED",
+        })),
+      },
+    ]);
+    mockTx.appointmentOccurrence.updateMany.mockResolvedValue({ count: 2 });
+
+    const result = await allocate({
+      eventType: "consultation",
+      eventId: "consult-1",
+      mode: "requested",
+    });
+
+    expect(result.outcome).toBe("approved");
+    expect(mockTx.appointmentParticipant.updateMany).toHaveBeenCalledWith(
+      heldSeatsConfirmed({ consultationId: "consult-1" }),
+    );
+  });
+
+  it("a mentorship placed by the allocator confirms the seats its request held", async () => {
+    const result = await allocate({
+      eventType: "subscription",
+      eventId: "sub-1",
+      mode: "manual",
+      slots: TWO_SLOTS,
+    });
+
+    expect(result.outcome).toBe("approved");
+    expect(mockTx.appointmentParticipant.updateMany).toHaveBeenCalledWith(
+      heldSeatsConfirmed({ mentorshipId: "sub-1" }),
+    );
+  });
+
   it("paid PENDING consultation → APPROVED on the first CAS, no second attempt", async () => {
     // The config read first; every later read (the CAS pre-read, the bell's
     // notice read) sees the wrapper the booked bell needs.
