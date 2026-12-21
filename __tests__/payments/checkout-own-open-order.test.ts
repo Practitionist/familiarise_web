@@ -14,7 +14,11 @@ const tx = {
     })),
   },
   mentorshipPlan: { findUnique: jest.fn() },
-  learnerProfile: { findUnique: jest.fn(async () => ({ id: "ce-1" })) },
+  learnerProfile: {
+    findUnique: jest.fn(async (): Promise<{ id: string } | null> => ({
+      id: "ce-1",
+    })),
+  },
   discountCode: { findUnique: jest.fn() },
   payment: { findMany: jest.fn() },
   referralCredit: { findMany: jest.fn() },
@@ -252,7 +256,7 @@ describe("the mentorships the buyer's own open orders hold", () => {
   });
 
   it("names nothing for a viewer with no learner profile", async () => {
-    tx.learnerProfile.findUnique.mockResolvedValueOnce(null as never);
+    tx.learnerProfile.findUnique.mockResolvedValueOnce(null);
     await expect(
       ownOpenSubscriptionIdsForCheckout("buyer", checkout),
     ).resolves.toEqual([]);

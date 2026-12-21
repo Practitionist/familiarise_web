@@ -159,11 +159,13 @@ To force a server refusal the UI prevents, copy the last allocate `PATCH` body f
 1. As H1, on P-B1, in the week holding F-BUSY, click Tuesday 18:00 IST (if F-BUSY falls outside P-B1's week 1, use any confirmed H1 booking inside it).
 2. Click a weekday 14:00 IST (inside the 13:00–17:00 gap).
 3. Replay a body that includes Tuesday 18:00, then one that includes 14:00.
+4. A pick that is booked before the save: on the grid, pick two free sessions in the same week and do not save. In a second browser, book the first of those times on H1's calendar (as H1, allocate another pending booking there and save). Back in the first tab, without reloading, click **Save picked times**.
 
 **Expect:**
 
 - UI: 18:00 shows the busy block and a "slot unavailable" toast; 14:00 is closed (hatched) and refuses.
-- API: busy → 400 `VALIDATION_ERROR` "One of these times is already booked. Pick another time." (or 409 `SLOT_TAKEN` if it slipped past the check). The 400 names the booked picks in `takenSlotStarts`: the grid drops exactly those from the selection, keeps the other picks, names the times in the toast ("This time was just taken") and refetches. A refused pick that still reads **Picked** with **Save picked times** enabled is a **BUG** (P2). Closed → 400 "One of these times is outside the expert's available hours or this plan's scheduling period. Pick another time."
+- API: busy → 400 `VALIDATION_ERROR` "One of these times is already booked. Pick another time." (or 409 `SLOT_TAKEN` if it slipped past the check), and the 400 names the booked picks in `takenSlotStarts`. Closed → 400 "One of these times is outside the expert's available hours or this plan's scheduling period. Pick another time."
+- Step 4, through the grid: the save answers 400 `VALIDATION_ERROR` with the booked session's half-hours in `takenSlotStarts`. The grid drops exactly that session from the selection, keeps the other pick, names the time in the toast ("This time was just taken") and refetches, so the cell now reads Booked. A refused pick that still reads **Picked** with **Save picked times** enabled is a **BUG** (P2).
 - R-05 zero rows.
 
 **Probe further:** the expert can't place their own client outside published hours here, but can run a webinar outside them (05). Is the difference explained anywhere?

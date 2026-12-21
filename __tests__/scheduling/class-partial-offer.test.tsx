@@ -24,6 +24,10 @@ import {
   UnifiedCalendar,
   type UnifiedCalendarProps,
 } from "@/components/scheduling/UnifiedCalendar";
+import {
+  allocationAtRest,
+  calendarAtRest,
+} from "../fixtures/unified-calendar-world";
 
 const ZONE = "America/New_York";
 const FOCUS_AT = new Date(Date.UTC(2030, 5, 12, 14, 0));
@@ -36,41 +40,13 @@ const autoAllocate = jest.fn();
 beforeEach(() => {
   manualAllocate.mockClear();
   autoAllocate.mockClear();
-  calendarData = {
-    consultantDetails: { id: "consultant-1", name: "Ada" },
-    serverCells: new Map(),
-    cellsWindow: null,
-    availableSlots: [],
-    eventSlots: [],
-    eventTentativeSlots: [],
-    eventOccurrences: [],
-    subscriptionMeta: null,
-    quota: null,
-    loading: false,
-    refreshing: false,
-    error: null,
-    eventSlotsFailed: false,
-    availabilityFreshness: { freshness: "unknown", label: null, failed: false },
-    refetch: jest.fn(),
-    refetchEventSlots: jest.fn(),
-    refetchAvailability: jest.fn(),
-  };
-  allocation = {
-    selectedSlots: [],
-    isAllocating: false,
-    isValid: true,
-    validationErrors: [],
+  calendarData = calendarAtRest();
+  allocation = allocationAtRest({
     requiredSlots: 72,
-    toggleSlot: jest.fn(),
-    clearSlots: jest.fn(),
-    removeSlots: jest.fn(),
     manualAllocate,
     autoAllocate,
-    partialOffer: null,
-    dismissPartialOffer: jest.fn(),
     slotLimits: { slotsPerSession: 2, maxSlots: 72, totalSessions: 36 },
-    canAddSlot: () => true,
-  };
+  });
 });
 
 function renderGrid(

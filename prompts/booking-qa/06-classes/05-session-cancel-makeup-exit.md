@@ -62,7 +62,7 @@ Doors: `POST /api/appointments/[aid]/occurrences/[occ]/cancel`, `…/make-up` `{
 **Probe further:**
 
 - Does the make-up keep the class's weekly look (the batch card) or show as an odd one-off? Is it marked "make-up" on both sides?
-- No session ahead: on a class with one session already run, cancel every session still ahead (Appointments then files it under Past) and expand the past sessions on its detail page. Each row reading "Cancelled by the host · make-up owed" must still carry **Schedule make-up**, and the make-up saves; **Move upcoming sessions** is not offered there. A missing make-up action is a **BUG** (P1): after 14 days every seat is refunded for that session.
+- No session ahead: on a class of its own, `qa-CL-53` (sold like `qa-CL-51`, one session already run by an owner-approved clock shift; never `qa-CL-51`, whose sessions CL-54 to CL-58 still need), cancel every session still ahead (Appointments then files it under Past) and expand the past sessions on its detail page. Each row reading "Cancelled by the host · make-up owed" must still carry **Schedule make-up**, and the make-up saves; **Move upcoming sessions** is not offered there. A missing make-up action is a **BUG** (P1): after 14 days every seat is refunded for that session.
 
 ## CL-54 — Make-up refusals
 

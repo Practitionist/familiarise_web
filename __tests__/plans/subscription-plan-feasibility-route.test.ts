@@ -25,10 +25,12 @@ jest.mock("../../lib/booking/plan-demand", () => ({
   ...jest.requireActual("../../lib/booking/plan-demand"),
   planBuyBlockedFor: (...a: unknown[]) => mockPlanBuyBlockedFor(...(a as [])),
 }));
-const mockOwnOpenSubscriptionIds = jest.fn(async () => [] as string[]);
+const mockOwnOpenSubscriptionIds = jest.fn(
+  async (..._checkout: unknown[]): Promise<string[]> => [],
+);
 jest.mock("../../lib/payments/checkout/own-open-order", () => ({
   ownOpenSubscriptionIdsForCheckout: (...a: unknown[]) =>
-    mockOwnOpenSubscriptionIds(...(a as [])),
+    mockOwnOpenSubscriptionIds(...a),
 }));
 jest.mock("../../lib/booking/feasibility", () => {
   const actual = jest.requireActual("../../lib/booking/feasibility");

@@ -9,7 +9,7 @@
  * sessions are ahead, and a cancelled class offers neither.
  */
 
-import { projectRow } from "../fixtures/prisma-projection";
+import { detailWorld } from "../fixtures/detail-page-modules";
 import {
   expert,
   later,
@@ -20,45 +20,23 @@ import {
 } from "../fixtures/stored-bookings";
 
 type Row = Record<string, unknown>;
-let mockStored: Row;
-jest.mock("@/lib/prisma", () => ({
-  __esModule: true,
-  default: {
-    appointment: {
-      findUnique: (args: Row) => Promise.resolve(projectRow(mockStored, args)),
-    },
-  },
-}));
+jest.mock("@/lib/prisma", () =>
+  jest.requireActual("../fixtures/detail-page-modules").detailPrismaModule(),
+);
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn() }),
 }));
-let mockDetail: unknown;
-jest.mock("@tanstack/react-query", () => ({
-  useQuery: () => ({
-    data: mockDetail,
-    isLoading: false,
-    error: null,
-    refetch: jest.fn(),
-  }),
-  useQueryClient: () => ({ invalidateQueries: jest.fn() }),
-  useMutation: () => ({ mutate: jest.fn(), isPending: false }),
-}));
-let mockViewerId = "u-e";
-jest.mock("../../lib/auth-client", () => ({
-  useSession: () => ({
-    data: {
-      user: { id: mockViewerId, name: "Viewer", organizationMemberships: [] },
-    },
-  }),
-}));
-jest.mock("../../hooks/useSessionFeedback", () => ({
-  useSessionFeedback: () => ({
-    ratings: {},
-    rateable: new Set<string>(),
-    isError: false,
-    retry: jest.fn(),
-  }),
-}));
+jest.mock("@tanstack/react-query", () =>
+  jest.requireActual("../fixtures/detail-page-modules").detailQueryModule(),
+);
+jest.mock("../../lib/auth-client", () =>
+  jest.requireActual("../fixtures/detail-page-modules").detailSessionModule(),
+);
+jest.mock("../../hooks/useSessionFeedback", () =>
+  jest
+    .requireActual("../fixtures/detail-page-modules")
+    .noSessionFeedbackModule(),
+);
 jest.mock("../../components/dashboard/breadcrumb-override", () => ({
   useSetBreadcrumbLabel: () => undefined,
 }));
@@ -183,9 +161,9 @@ async function page(
   role: "consultant" | "consultee",
   consultantId = expert.id,
 ) {
-  mockStored = row;
-  mockDetail = await readAppointmentDetail("appt-1");
-  mockViewerId = role === "consultant" ? expert.userId : learner.userId;
+  detailWorld.stored = row;
+  detailWorld.detail = await readAppointmentDetail("appt-1");
+  detailWorld.viewerId = role === "consultant" ? expert.userId : learner.userId;
   return renderToStaticMarkup(
     <DisplayZoneProvider zone="Asia/Kolkata">
       <AppointmentDetailClient
