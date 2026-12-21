@@ -64,7 +64,8 @@
 4. **Contiguous Numbering Discipline**:
    - Whenever a numbered file, folder, subfolder, seed phase, or index table entry (`x, x+1, x+2`) is deleted or inserted, immediately renumber all subsequent items (`x+2` -> `x+1`, etc.) and update all imports and cross-references in the same commit so numbering remains strictly contiguous with zero gaps or duplicates.
 5. **CodeRabbit CLI & PR Comment Triage**:
-   - Use the `coderabbit` CLI (`coderabbit review`; plain text is the default) for local review checks and follow `.claude/skills/workflow/references/pr-comment-triage.md` to classify and resolve every PR review comment before merging.
+   - Follow `.claude/skills/workflow/references/pr-comment-triage.md` to classify and resolve every PR review comment before merging. The `coderabbit` CLI (`coderabbit review`) is an optional local check, run only when it is already installed (`command -v coderabbit`); otherwise rely on the review CodeRabbit posts on the pull request, and never install the CLI to satisfy a checklist.
+   - Close issues from the pull request: `Closes #N` when it fixes all the issue reports, `Part of #N` when something is left. Never write "partly fixes #N": GitHub closes on it.
 6. **Email Delivery Guard**:
    - Every send goes through `deliver()` (or its `stage()` and `attempt()` halves), and a newsletter campaign also screens each recipient with `heldRecipientDomain()` when it is queued and again when it is sent, so the pre-launch guard (`EMAIL_DELIVERY_MODE`) sees every recipient; see `docs/email/README.md`.
 7. **Saved UI Designs**:
