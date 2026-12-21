@@ -8,14 +8,18 @@ import React from "react";
 import { fireEvent, render } from "@testing-library/react";
 
 import type { CalendarInterval } from "@/lib/scheduling/calendarUtils";
-import type { ServerCell } from "@/lib/scheduling/week-grid-model";
 import { classSaveAdds } from "@/lib/booking/allocation/counts";
+import { freezeDateAt } from "../fixtures/frozen-date";
+import { ATOM, cellMap, serverCell } from "../fixtures/grid-cells";
+import {
+  allocationAtRest,
+  calendarAtRest,
+} from "../fixtures/unified-calendar-world";
 
-const ATOM = 30 * 60 * 1000;
 const HOUR = 2 * ATOM;
 const DAY = 24 * HOUR;
 // Wed 18 Nov 2026, 10:00 in Asia/Kolkata.
-const NOW = Date.UTC(2026, 10, 18, 4, 30);
+const NOW = "2026-11-18T04:30:00.000Z";
 // Tue 24 Nov and Thu 26 Nov, 10:00–11:00 in Asia/Kolkata.
 const FIRST = Date.UTC(2026, 10, 24, 4, 30);
 const SECOND = Date.UTC(2026, 10, 26, 4, 30);
@@ -41,97 +45,54 @@ jest.mock("@/hooks/scheduling/useScheduling", () => ({
   }) => {
     mockAllocationOptions(options);
     const sessions = options.maxTotalCalls ?? 0;
-    return {
-      selectedSlots: [],
-      isAllocating: false,
-      allocationError: null,
-      isValid: true,
-      validationErrors: [],
+    return allocationAtRest({
       requiredSlots: sessions * 2 - (options.pastConfirmedSlotCount ?? 0),
       toggleSlot: mockToggleSlot,
-      clearSlots: jest.fn(),
-      removeSlots: jest.fn(),
-      manualAllocate: jest.fn(),
-      autoAllocate: jest.fn(),
-      partialOffer: null,
-      dismissPartialOffer: jest.fn(),
-      canAddSlot: () => true,
       slotLimits: {
         slotsPerSession: 2,
         maxSlots: sessions * 2,
         totalSessions: sessions,
       },
-    };
+    });
   },
 }));
 
 import { UnifiedCalendar } from "@/components/scheduling/UnifiedCalendar";
 
-function cell(
-  startMs: number,
-  bookingStatus: ServerCell["bookingStatus"],
-): ServerCell {
-  return {
-    startMs,
-    endMs: startMs + ATOM,
-    bookingStatus,
-    tooSoon: false,
-    limitReached: false,
-    overlappingAppointments: [],
-  };
-}
-
-const atom = (startMs: number): CalendarInterval => ({
-  startTime: new Date(startMs),
-  endTime: new Date(startMs + ATOM),
-  isAvailable: true,
-  isBooked: true,
-});
-
-function session(id: string, startMs: number) {
-  return {
-    id,
-    startsAt: new Date(startMs).toISOString(),
-    endsAt: new Date(startMs + HOUR).toISOString(),
-    completionStatus: "SCHEDULED",
-    isTentative: false,
-    deletedAt: null,
-  };
-}
-
 /** The grid's data for a class holding `starts` as scheduled sessions. */
 function calendarData(starts: number[]) {
-  const cells = [
-    cell(FIRST, "fully-booked"),
-    cell(FIRST + ATOM, "fully-booked"),
-    cell(FIRST + HOUR, "available"),
-    cell(FIRST + HOUR + ATOM, "available"),
-    cell(SECOND, "fully-booked"),
-    cell(SECOND + ATOM, "fully-booked"),
-  ];
-  return {
+  const booked = { bookingStatus: "fully-booked" } as const;
+  return calendarAtRest({
     consultantDetails: { id: "c1", name: "Hannah", timezone: "Asia/Kolkata" },
-    serverCells: new Map(cells.map((c) => [c.startMs, c])),
+    serverCells: cellMap([
+      serverCell(FIRST, booked),
+      serverCell(FIRST + ATOM, booked),
+      serverCell(FIRST + HOUR),
+      serverCell(FIRST + HOUR + ATOM),
+      serverCell(SECOND, booked),
+      serverCell(SECOND + ATOM, booked),
+    ]),
     cellsWindow: {
       startMs: Date.UTC(2026, 10, 21, 18, 30),
       endMs: Date.UTC(2026, 10, 28, 18, 30),
     },
-    availableSlots: [],
-    eventSlots: starts.flatMap((start) => [atom(start), atom(start + ATOM)]),
-    eventTentativeSlots: [],
-    eventOccurrences: starts.map((start, i) => session(`occ-${i}`, start)),
-    subscriptionMeta: null,
-    quota: null,
-    leadMs: null,
-    loading: false,
-    refreshing: false,
-    error: null,
-    eventSlotsFailed: false,
-    availabilityFreshness: { freshness: "fresh", label: null, failed: false },
-    refetch: jest.fn(),
-    refetchAvailability: jest.fn(() => Promise.resolve()),
-    refetchEventSlots: jest.fn(() => Promise.resolve()),
-  };
+    eventSlots: starts.flatMap((start) =>
+      [start, start + ATOM].map((startMs) => ({
+        startTime: new Date(startMs),
+        endTime: new Date(startMs + ATOM),
+        isAvailable: true,
+        isBooked: true,
+      })),
+    ),
+    eventOccurrences: starts.map((start, i) => ({
+      id: `occ-${i}`,
+      startsAt: new Date(start).toISOString(),
+      endsAt: new Date(start + HOUR).toISOString(),
+      completionStatus: "SCHEDULED",
+      isTentative: false,
+      deletedAt: null,
+    })),
+  });
 }
 
 function renderClassGrid() {
@@ -172,31 +133,15 @@ function lastOptions() {
   };
 }
 
-beforeAll(() => {
-  jest.useFakeTimers({
-    now: NOW,
-    doNotFake: [
-      "queueMicrotask",
-      "setImmediate",
-      "nextTick",
-      "setTimeout",
-      "clearTimeout",
-      "setInterval",
-      "clearInterval",
-      "requestAnimationFrame",
-      "cancelAnimationFrame",
-    ],
-  });
-});
-
-afterAll(() => {
-  jest.useRealTimers();
-});
-
 beforeEach(() => {
+  freezeDateAt(NOW);
   mockToast.mockReset();
   mockToggleSlot.mockReset();
   mockAllocationOptions.mockReset();
+});
+
+afterEach(() => {
+  jest.useRealTimers();
 });
 
 describe("a class with two of its four sessions scheduled", () => {
