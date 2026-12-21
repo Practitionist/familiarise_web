@@ -36,7 +36,8 @@ Facts that matter for budgeting:
   - **Enterprise plans.** The default Opus is Opus 5.5 until the organisation allows Opus 5.6 under Organization settings > Models; an organisation restriction that disables a model has the same effect on its alias.
   - **Fast mode.** A saved `opus` alias with fast mode on starts on Opus 5.5 (see the fast-mode bullet above).
   - **A subagent of the same family.** A subagent whose `model` is a family alias such as `opus` runs on its parent conversation's model when the parent is the same family, so a fleet launched from a session pinned to `claude-opus-5-5` stays on Opus 5.5. Start the orchestrator on the `opus` alias, or set a full ID in the definition.
-  - **Other providers.** On Amazon Bedrock (Mantle, or a region that keeps an older version), in Claude apps gateway sessions until the gateway offers the 5.6 models, and on older Claude Code versions, the aliases can resolve to older models. In a Claude apps gateway session `fable` still resolves to Fable 5 unless `ANTHROPIC_DEFAULT_FABLE_MODEL` overrides it. Pin a full ID such as `claude-opus-5-6` when the exact model matters, and check the resolved model in `/model`.
+  - **Other providers.** On Amazon Bedrock (Mantle, or a region that keeps an older version), in Claude apps gateway sessions until the gateway offers the 5.6 models, and on older Claude Code versions, the aliases can resolve to older models. In a Claude apps gateway session `fable` still resolves to Fable 5 unless `ANTHROPIC_DEFAULT_FABLE_MODEL` overrides it. Pin a full ID such as `claude-opus-5-6` when the exact model matters, and check the resolved model in `/model`. For an agent that has already run, the `"model"` field in its transcript (`~/.claude/projects/<project>/<session>/subagents/agent-<id>.jsonl`) shows the model it was really sent to.
+  - **A session started before the release.** Observed on 2026-12-21 with Claude Code 2.1.354: in a cloud session started on 2026-12-19 under a Fable 5.2 orchestrator, a newly launched agent with `model: sonnet` was sent as `claude-sonnet-5-5` and resumed `model: opus` agents as `claude-opus-5-5`. Agent definitions are read once at session start (a definition file added mid-session was not found), and the likely, unconfirmed cause is that the session resolved its aliases at start. Neither an alias move nor a new pin reaches a running session, so start a new session to put workers on a new model.
 
 ## 2. Effort levels
 
@@ -203,7 +204,7 @@ Fetched 2026-12-21 unless a line says 2026-11-11.
 - [Claude Code fast mode](https://code.claude.com/docs/en/fast-mode): Opus 5.6 and fast mode.
 - [Claude Code subagents](https://code.claude.com/docs/en/sub-agents): `model` and `effort` frontmatter, resolution order, same-family alias rule, forks, plan-mode inheritance, Explore under Fable.
 
-Not verified: a hard per-model rate-limit or usage-pool weighting for Claude Code subscriptions, including whether the weekly Opus limit counts Opus 5.6 differently from Opus 5.5. No official figure was found, so the "about sevenfold" burn rate in section 5 is an observed estimate, not a published number.
+Not verified: why a session started before the 5.6 release kept resolving `opus` and `sonnet` to the 5.5 models after Claude Code 2.1.354 (observed 2026-12-21; the official pages do not explain it). A hard per-model rate-limit or usage-pool weighting for Claude Code subscriptions, including whether the weekly Opus limit counts Opus 5.6 differently from Opus 5.5. No official figure was found, so the "about sevenfold" burn rate in section 5 is an observed estimate, not a published number.
 
 ## Deprecated & Superseded Approaches
 
