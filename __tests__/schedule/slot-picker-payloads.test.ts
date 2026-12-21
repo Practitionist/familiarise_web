@@ -109,21 +109,33 @@ describe("readManageTimingsTarget slot payload", () => {
     } as unknown as Awaited<ReturnType<typeof readAppointmentDetail>>);
   });
 
-  it("carries the whole program's sessions through to the picker", async () => {
+  /** The class's target: the timings page plans it. */
+  async function classTarget() {
     const target = await readManageTimingsTarget("appt-1");
+    if (target?.door !== "timings") throw new Error("not a timings target");
+    return target;
+  }
 
-    expect(target?.appointment.slots?.map((slot) => slot.id)).toEqual([
+  it("carries the whole program's sessions through to the picker", async () => {
+    const target = await classTarget();
+
+    expect(target.appointment.slots?.map((slot) => slot.id)).toEqual([
       "s1",
       "s2",
     ]);
   });
 
   it("ships the five scheduling fields and nothing else", async () => {
-    const target = await readManageTimingsTarget("appt-1");
+    const target = await classTarget();
 
-    for (const slot of target?.appointment.slots ?? []) {
+    expect(target.appointment.slots).toHaveLength(2);
+    for (const slot of target.appointment.slots ?? []) {
       expect(Object.keys(slot).sort()).toEqual(ALLOWED_SLOT_KEYS);
     }
+  });
+
+  it("counts the buyers' seats, which gate the page", async () => {
+    expect((await classTarget()).liveSeats).toBe(1);
   });
 
   it("leaks neither attendee PII nor recording URLs into the payload", async () => {

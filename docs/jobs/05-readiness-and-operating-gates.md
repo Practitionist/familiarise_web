@@ -80,10 +80,18 @@ publishes its kinds apart: `lastActivityAt` (the verdict's input: a completed ru
 a partial run or an idle skip), `lastCompletedAt` (completed runs only),
 `lastPartialAt`, `lastIdleAt` and `lastConfigSkipAt`. Repeated partial runs keep a
 job active, so backlog age is what escalates: the same response carries `backlog`,
-the eight queue gauges sampled uncached with their `sampledAt` and the gauges past
-their limit, or `status: "unknown"` when the sample fails. Backlog does not change
-the probe's status; it pages through the Better Stack gauge alerts on the tick
-summary, which now marks a missing sample `pendingAgesUnknown`. Every budget is derived from the job's schedule
+the fourteen queue gauges sampled uncached with their `sampledAt` and the gauges past
+their limit, or `status: "unknown"` when the sample fails. Six of them are the
+scheduling gauges: the oldest unpaid trial hold, unanswered reschedule proposal,
+lapsed checkout hold, unanswered request, Stream access revocation and ended
+session without an outcome that a sweep still owes, so a sweep that has fallen
+behind or is not running shows here and on the daily digest. They are best
+effort: one the sample did not read is named in `backlog.notRead` and is
+unknown, neither healthy nor over its limit. Backlog does not change
+the probe's status. The eight money and delivery gauges page through the Better
+Stack gauge alerts on the tick summary, which now marks a missing sample
+`pendingAgesUnknown`. The scheduling gauges have no alert and page nobody: they
+are read on the daily digest and in the probe's `backlog`. Every budget is derived from the job's schedule
 (`lib/cron/operational-health.ts`): export processing has 50 minutes for its
 10-minute cadence, stale-request processing 60 minutes for its 15-minute
 cadence, and retained-order invoice recovery 8.5 hours for its four-hour

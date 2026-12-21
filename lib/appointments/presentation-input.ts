@@ -10,10 +10,11 @@ import {
   sessionsTotalOf,
   soldTermsOf,
   subscriptionEntitlement,
+  type SoldTermsShape,
   type SubscriptionEntitlement,
 } from "@/lib/booking/entitlement";
 import { isSponsoredPayment } from "./payment-display";
-import { normalizeOccurrences } from "./normalize";
+import { normalizeOccurrences, type TimedRow } from "./normalize";
 import { seriesLedgerFrom } from "@/lib/booking/class-series";
 import { isReleasedForReschedule } from "@/utils/scheduling-engine/types";
 import {
@@ -49,13 +50,33 @@ function toPaymentInput(
   };
 }
 
+/** What the entitlement reads off a booking: the detail payload and a list row both carry it. */
+export type EntitledBooking = {
+  appointmentType: string;
+  mentorship?:
+    | (Omit<SoldTermsShape, "mentorshipPlan"> & {
+        schedulingPeriodStartsAt?: Date | string | null;
+        schedulingTimezone?: string | null;
+        planEndsAt?: Date | string | null;
+        mentorshipPlan?: SoldTermsShape["mentorshipPlan"] | null;
+      })
+    | null;
+  occurrences: ReadonlyArray<
+    TimedRow & {
+      completionStatus: string | null;
+      isTentative?: boolean | null;
+      deletedAt?: Date | string | null;
+    }
+  >;
+};
+
 /**
- * #1766 / #1775 C-5 — a subscription's frozen entitlement, or null when the
- * detail read lacks the plan shape. The header count and the next-cycle
- * ALLOCATE arm both read it.
+ * A mentorship's frozen entitlement, or null when the read lacks the plan
+ * shape. The header count, the next-cycle ALLOCATE arm and a row's
+ * `sessionsToPlace` all read it.
  */
-export function detailEntitlement(
-  a: Detail,
+export function bookingEntitlement(
+  a: EntitledBooking,
   now = new Date(),
 ): SubscriptionEntitlement | null {
   const sub = a.mentorship;
@@ -253,7 +274,7 @@ export function toPresentationInput(
         : null,
     plan: planOf(a),
     names: args.names,
-    entitlement: entitlementSummary(detailEntitlement(a)),
+    entitlement: entitlementSummary(bookingEntitlement(a)),
     series: classSeriesSummary(a),
   };
 }

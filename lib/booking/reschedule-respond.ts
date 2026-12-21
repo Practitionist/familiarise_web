@@ -31,6 +31,7 @@ import { reportSentryError } from "@/lib/observability/report";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
 import type { EventType } from "@/utils/scheduling-engine/types";
 import { allocate } from "@/lib/booking/allocation";
+import type { RequestDeadline } from "@/lib/api/request-budget";
 import {
   AppointmentBusyError,
   BookingLockUnavailableError,
@@ -97,6 +98,8 @@ export async function acceptProposal(args: {
   resolvedById: string;
   /** The booking's appointment lock the caller holds; the allocator renews it. */
   heldAppointmentLock: ApprovalLock;
+  /** The caller's request deadline, which the allocation's waits and write end by. */
+  deadline?: RequestDeadline;
 }): Promise<RespondOutcome> {
   const request = await prisma.rescheduleRequest.findUnique({
     where: { id: args.rescheduleRequestId },
@@ -138,6 +141,7 @@ export async function acceptProposal(args: {
     eventType: args.eventType,
     eventId: args.eventId,
     heldAppointmentLock: args.heldAppointmentLock,
+    deadline: args.deadline,
     mode: "manual",
     slots: request.proposedTimes.map((p) => p.startsAt.toISOString()),
     // #1340 — same exclusion as auto-confirm: the allocator declines every open
