@@ -633,6 +633,11 @@ describe("the sending quota", () => {
       error: null,
     });
     // The relay's trial past the deadline ends the stop and sends the held row first.
+    // The call's last check reads the database clock, so the deadline is moved into its past.
+    await prisma.emailSendingStop.update({
+      where: { provider: "resend" },
+      data: { until: new Date(Date.now() - 60_000) },
+    });
     await relayFor(campaignId, (reset.getTime() - Date.now()) / 60_000 + 1);
     expect(await readSendingStop(prisma)).toBeNull();
     // Mail the relay could not reach yet still goes before the campaign resumes.

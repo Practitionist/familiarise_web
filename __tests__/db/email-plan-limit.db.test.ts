@@ -77,6 +77,7 @@ const row = () =>
       monthlyReadLimit: true,
       usageReadAt: true,
       stopFromLimit: true,
+      signInSlots: true,
       dailyPlanLimit: true,
       monthlyPlanLimit: true,
       limitsFromRead: true,

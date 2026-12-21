@@ -59,8 +59,8 @@ export async function admitSignInMail(
       ), calc AS (
         SELECT cur."provider", live.slots,
           (SELECT count(*) FROM jsonb_object_keys(live.slots)) AS held,
-          (cur."until" > now() + ${`${CREDENTIAL_WAIT_MS} milliseconds`}::interval
-            OR cur."trialUntil" > now()) AS blocked,
+          (COALESCE(cur."until" > now() + ${`${CREDENTIAL_WAIT_MS} milliseconds`}::interval, false)
+            OR COALESCE(cur."trialUntil" > now(), false)) AS blocked,
           cur."reason", cur."until",
           CASE WHEN cur."usageReadAt" > now() - ${`${READ_LIMIT_CURRENT_MS} milliseconds`}::interval
                THEN cur."dailyReadLimit" ELSE cur."dailyPlanLimit" END AS d_limit,

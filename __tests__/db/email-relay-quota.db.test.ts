@@ -309,6 +309,11 @@ describe("the sending stop", () => {
       now: () => NOW.getTime(),
     });
     expect((await probe(RESET)).work).toBe(true);
+    // The call's last check reads the database clock: the deadline is moved into its past too.
+    await prisma.emailSendingStop.update({
+      where: { provider: "resend" },
+      data: { until: new Date(Date.now() - MINUTE) },
+    });
 
     const gates = await Promise.all(
       [1, 2, 3].map(() => passSendingGate(prisma, RESET, "REQUIRED")),
@@ -366,9 +371,10 @@ describe("the sending stop", () => {
     expect((await read(ids.timedout)).firstAttemptAt).toEqual(NOW);
     // Refused hourly trials keep the monthly stop until a day has gone by.
     const dayLater = new Date(NOW.getTime() + 24 * 60 * MINUTE);
+    // The call's last check reads the database clock, so the deadline is in its past as well.
     await prisma.emailSendingStop.update({
       where: { provider: "resend" },
-      data: { until: new Date(dayLater.getTime() - MINUTE) },
+      data: { until: new Date(Date.now() - MINUTE) },
     });
     const send = jest.fn().mockImplementation(async () => accepted());
     await run(send, dayLater);
