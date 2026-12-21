@@ -5,7 +5,7 @@ description: Trigger, batch, split, and post full CodeRabbit CLI and SonarQube C
 
 # Large-PR CLI Review: Batching, Synthetic Base-Tree Splitting, and Full Export
 
-> This whole reference needs the CodeRabbit CLI installed (`command -v coderabbit`). When it is not, do not install it: keep pull requests at or under 150 files so the CodeRabbit GitHub app reviews them, or ask the owner how a larger one should be reviewed.
+> Sections 1, 2 and the CodeRabbit part of section 4 need the CodeRabbit CLI installed (`command -v coderabbit`). When it is not, do not install it: keep pull requests at or under 150 files so the CodeRabbit GitHub app reviews them, or ask the owner how a larger one should be reviewed. Section 3 (the SonarQube export and secrets scan) does not need it and applies either way.
 
 When a pull request touches more than 150 files (for example #2449 at 490 files or #1842 at 626 files), the cloud review integrations hit hard ceilings. This reference covers **how to run and publish complete CodeRabbit CLI and SonarQube CLI reviews across the entire PR diff**. Once the findings are posted, hand off to [pr-comment-triage.md](pr-comment-triage.md) to classify, fix, validate, and resolve them.
 

@@ -33,8 +33,14 @@ When it is not on `PATH`, skip this whole step. Do not install it, do not call
 it through `npx` or an MCP server, and do not treat its absence as a failed
 review. The review CodeRabbit posts on the pull request (Step 1) is then the
 only CodeRabbit source: open the pull request ready (not draft) so the one
-automatic review runs, and ask for a later round with `@coderabbitai review`
-in a pull request comment. Say in the report that no local CLI round ran.
+automatic review runs when it targets `dev`. For a stacked pull request, or one
+to `staging`, `prod` or `release`, post `@coderabbitai review` in a pull request
+comment to start the first review. Ask for later rounds the same way. Say in
+the report that no local CLI round ran.
+
+Check the changed-file count before relying on that review: above 150 files the
+CodeRabbit GitHub app skips the pull request. Split it, or ask the owner how it
+should be reviewed (see [large-pr-cli-review.md](large-pr-cli-review.md)).
 
 When it is installed, run it from the branch's worktree before pushing. Local CLI/IDE reviews
 have separate allowances from Git-platform PR reviews; they are not unlimited.
@@ -218,7 +224,7 @@ Closing keywords, in a pull request description or a commit message that lands o
 
 - `Closes #N`, `Fixes #N` and `Resolves #N` all do the same thing: GitHub closes issue N when the pull request merges. Use one when the pull request fixes everything the issue reports. Prefer it: an issue left open after its fix shipped is backlog nobody will find again.
 - `Part of #N` (or `Refs #N`) only links. Use it when something the issue reports is still open after the merge, and say in the description what is left.
-- Never put a qualifier in front of a closing keyword. GitHub reads "partly fixes #N" as "fixes #N" and closes the issue (this happened to #3571). Write "Part of #N".
+- Never put a qualifier in front of a closing keyword. GitHub reads "partly fixes #N" as "fixes #N" and closes the issue. Write "Part of #N".
 - When a pull request fixes the reported defect and leaves a smaller, different gap, close the issue and file the gap as its own issue with its own priority, so a P1 does not stay open for a P3 remainder.
 
 ## Step 8 — Resolve the bot threads (background agent, no replies)
