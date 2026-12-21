@@ -348,19 +348,20 @@ of ISO datetimes. `AllocationMode` is the union `"auto" | "manual" |
 As of wave 5 (#1329), `allowPartial` lets the consultant say "place what fits
 now, the rest later". It defaults to false, is honoured only for the event's
 consultant or a privileged caller (`body.allowPartial === true && canOverride`),
-reaches only the `auto` path, and applies only to recurring event types — a
+applies on the `auto` path and to a hand-picked batch of a class or a
+mentorship, and only to recurring event types — a
 consultation or webinar is one session, so it either fits or it does not. A
 partial success returns `partial`, `placedSessions`, `requiredSessions` and
 `unplacedSessions`; a refusal returns `SLOT_SHORTAGE` with `placeableSessions`
 so the client can offer the partial option instead of a dead end. The consultee
 learns of it through the Novu workflow `appointment-partially-scheduled`.
-The grid offers the partial save for a mentorship only. A class saved in part
-is replaced, not added to, by its next save, because the allocator appends only
-when the request carries `topUp` and the grid sends that only for a booking with
-an entitlement; so the class dialog states how many sessions fit, links to
-Availability and places nothing (`classOffer` in `UnifiedCalendar.tsx`). The
-phone button (`MobileAutoSchedule`) exists for a consultation and a mentorship
-only.
+The grid offers the partial save for a mentorship and for a class. A class
+saved in part is added to by its next save while it is unsold (the allocator
+derives the add from the sessions it holds; see the booking skill's class
+rows), so the class dialog offers "Schedule N now" and says the rest can be
+added later from Timings and that the class cannot be sold until every session
+is scheduled (`CLASS_NOT_SCHEDULED` at checkout). The phone button
+(`MobileAutoSchedule`) exists for a consultation and a mentorship only.
 
 The allocator lives in `lib/booking/allocation/`. `allocate` (`allocate.ts`) routes to
 one file per mode: `modes/auto.ts` (`autoAllocate`), `modes/manual.ts`
@@ -650,6 +651,10 @@ auto-mode allocation of a consultation or subscription, with `topUp` (and
 
 ## Deprecated & Superseded Approaches
 
+- **No partial save for a class.** While a class's next save re-planned it, the
+  grid's "Only N of M sessions fit" dialog placed nothing for a class and
+  pointed to Availability. An unsold class is now added to, so it gets the
+  mentorship's offer.
 - **An override that also waived co-hosts' published hours.** `override` used
   to skip the co-hosts' published-hours check along with the host's, so a host
   could place a webinar or class session at a time a co-host had not published.
