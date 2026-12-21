@@ -8,46 +8,8 @@
  * session can still move.
  */
 
-jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn() }),
-}));
-jest.mock("@tanstack/react-query", () => ({
-  useQuery: ({ queryKey }: { queryKey: readonly unknown[] }) => ({
-    data: queryKey[0] === "appointment-detail" ? currentDetail : undefined,
-    isLoading: false,
-    isError: false,
-    error: null,
-    refetch: jest.fn(),
-  }),
-  useQueryClient: () => ({ invalidateQueries: jest.fn() }),
-  useMutation: () => ({ mutate: jest.fn(), isPending: false }),
-}));
-jest.mock("../../lib/auth-client", () => ({
-  useSession: () => ({
-    data: {
-      user: { id: "u-ethan", name: "Ethan", organizationMemberships: [] },
-    },
-  }),
-}));
-jest.mock("../../hooks/useSessionFeedback", () => ({
-  useSessionFeedback: () => ({
-    ratings: {},
-    rateable: new Set<string>(),
-    isError: false,
-    retry: jest.fn(),
-  }),
-}));
-jest.mock("../../components/dashboard/breadcrumb-override", () => ({
-  useSetBreadcrumbLabel: () => undefined,
-}));
-jest.mock("../../components/support/AppointmentSupportStatusCard", () => ({
-  AppointmentSupportStatusCard: () => null,
-}));
-jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
-jest.mock("../../components/appointments/detail/ResourceSnapshot", () => ({
-  ResourceSnapshot: () => null,
-  SessionFiles: () => null,
-}));
+import "../fixtures/detail-page-mocks";
+import { detailWorld } from "../fixtures/detail-page-modules";
 
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -60,7 +22,6 @@ import type { TAppointmentDetail } from "@/lib/data/appointment-detail";
 
 const NOW = Date.now();
 const HOUR = 3_600_000;
-let currentDetail: TAppointmentDetail;
 let overflowItems: OverflowItem[] = [];
 
 const user = (id: string, name: string) => ({ id, name, image: null });
@@ -144,7 +105,10 @@ const adapter: AppointmentActionAdapter = {
   renderDialogs: () => null,
 };
 
-function render() {
+/** The page as Ethan, the plan's own expert, reads `detail`. */
+function page(detail: TAppointmentDetail) {
+  detailWorld.detail = detail;
+  detailWorld.viewerId = "u-ethan";
   return renderToStaticMarkup(
     <AppointmentDetailClient
       appointmentId="appt-1"
@@ -162,27 +126,29 @@ function render() {
   );
 }
 
-/** Whether the page draws `label`; a boolean keeps a failure from printing the page. */
-const shows = (label: string) => render().includes(label);
-
 beforeEach(() => {
   overflowItems = [];
 });
 
 describe("a class's Move upcoming sessions", () => {
+  const SERIES_MOVE = "Move upcoming sessions";
+
   it("shows on a sold class with a session at least 24 hours away", () => {
-    currentDetail = classDetail({ hoursOut: [5, 72], buyers: 2 });
-    expect(shows("Move upcoming sessions")).toBe(true);
+    expect(page(classDetail({ hoursOut: [5, 72], buyers: 2 }))).toContain(
+      SERIES_MOVE,
+    );
   });
 
   it("is absent while nobody has bought: the host re-plans with Timings", () => {
-    currentDetail = classDetail({ hoursOut: [72, 240], buyers: 0 });
-    expect(shows("Move upcoming sessions")).toBe(false);
+    expect(page(classDetail({ hoursOut: [72, 240], buyers: 0 }))).not.toContain(
+      SERIES_MOVE,
+    );
   });
 
   it("is absent once every remaining session is inside 24 hours", () => {
-    currentDetail = classDetail({ hoursOut: [5, 20], buyers: 2 });
-    expect(shows("Move upcoming sessions")).toBe(false);
+    expect(page(classDetail({ hoursOut: [5, 20], buyers: 2 }))).not.toContain(
+      SERIES_MOVE,
+    );
   });
 });
 
@@ -277,32 +243,32 @@ function mentorshipDetail(
 }
 
 describe("a mentorship's Schedule remaining sessions", () => {
+  const PLACE_REST = "Schedule remaining sessions";
   const item: OverflowItem = {
     key: "place-remaining",
-    label: "Schedule remaining sessions",
+    label: PLACE_REST,
     href: "/allocate",
     onClick: () => undefined,
   };
 
   it("sits with the sessions while one is upcoming, and the booking still reads Confirmed", () => {
     overflowItems = [item];
-    currentDetail = mentorshipDetail([{ hoursOut: 20, status: "SCHEDULED" }]);
-    const html = render();
-    expect(html.includes("Confirmed")).toBe(true);
-    expect(html.includes("Awaiting scheduling")).toBe(false);
-    // Beside the sessions, never in the Manage booking row at the foot of the page.
-    const at = html.indexOf("Schedule remaining sessions");
-    expect(at).toBeGreaterThan(-1);
-    const manageRow = html.indexOf('aria-label="Manage booking"');
-    expect(manageRow === -1 || at < manageRow).toBe(true);
-    expect(html.split("Schedule remaining sessions")).toHaveLength(2);
+    const html = page(
+      mentorshipDetail([{ hoursOut: 20, status: "SCHEDULED" }]),
+    );
+    expect(html).toContain("Confirmed");
+    expect(html).not.toContain("Awaiting scheduling");
+    // Once, beside the sessions: never in the Manage booking row at the foot of the page.
+    expect(html.split(PLACE_REST)).toHaveLength(2);
+    expect(html.split('aria-label="Manage booking"')[0]).toContain(PLACE_REST);
   });
 
   it("gives way to the banner's own Schedule the next N once nothing is upcoming", () => {
     overflowItems = [item];
-    currentDetail = mentorshipDetail([{ hoursOut: -20, status: "COMPLETED" }]);
-    const html = render();
-    expect(html.includes("Schedule the next 1")).toBe(true);
-    expect(html.includes("Schedule remaining sessions")).toBe(false);
+    const html = page(
+      mentorshipDetail([{ hoursOut: -20, status: "COMPLETED" }]),
+    );
+    expect(html).toContain("Schedule the next 1");
+    expect(html).not.toContain(PLACE_REST);
   });
 });
