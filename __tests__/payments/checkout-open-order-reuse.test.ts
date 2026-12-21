@@ -779,6 +779,65 @@ describe("#1220-triage — reuse gates", () => {
     expect(supersede).toEqual([{ id: "pay-open", reason: "amount-mismatch" }]);
   });
 
+  describe("CLASS: an open order is resumed only for the sessions its seat was sold", () => {
+    const classOrder = () =>
+      openSibling({
+        appointment: {
+          classId: "cls-1",
+          participants: [{ status: "HELD", sessionsSold: [2, 4] }],
+        },
+      });
+    // Only the payment is read: what the class has on sale now plays no part.
+    const reuse = (
+      row: ReuseRow,
+      appointmentType: "CLASS" | "WEBINAR",
+      expectedClassSessions?: number[],
+    ) =>
+      findReusablePendingOrderPayment(gateDb([row]) as never, {
+        userId: "user-1",
+        appointmentType,
+        planId: "plan-1",
+        eventId: appointmentType === "CLASS" ? "cls-1" : "evt-1",
+        organizationId: null,
+        paymentGateway: "RAZORPAY" as never,
+        expectedAmountPaise: 100_000,
+        expectedDiscountCodeId: null,
+        expectedClassSessions,
+      });
+
+    test("a request showing the same sessions resumes it, in any order", async () => {
+      const { reusable, supersede } = await reuse(
+        classOrder(),
+        "CLASS",
+        [4, 2],
+      );
+      expect(reusable?.id).toBe("pay-open");
+      expect(supersede).toEqual([]);
+    });
+
+    test.each([
+      ["other sessions at the same amount", [3, 4]],
+      ["fewer sessions", [4]],
+      ["no sessions", undefined],
+    ])("a request showing %s supersedes it", async (_what, shown) => {
+      const { reusable, supersede } = await reuse(classOrder(), "CLASS", shown);
+      expect(reusable).toBeNull();
+      expect(supersede).toEqual([
+        { id: "pay-open", reason: "sessions-mismatch" },
+      ]);
+    });
+
+    test("a webinar order is never compared by sessions", async () => {
+      const { reusable, supersede } = await reuse(
+        openSibling(),
+        "WEBINAR",
+        [9],
+      );
+      expect(reusable?.id).toBe("pay-open");
+      expect(supersede).toEqual([]);
+    });
+  });
+
   test("MENTORSHIP: a live order for another period is left alone; both-null matches both-null only", async () => {
     const withPeriod = openSibling({
       id: "pay-period",

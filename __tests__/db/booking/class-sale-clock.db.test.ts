@@ -136,6 +136,50 @@ it("refuses a page that showed both sessions once session 1 has started, sells n
   expect(await ordersOf(cls.appointmentId, buyer.userId)).toBe(1);
 });
 
+it("resumes its open order under a new key that shows the same sessions, and retires it for a request that shows others", async () => {
+  const cls = await seedLateJoinClass(await seedHost(), PRICE);
+  const buyer = await seedBuyer();
+  const first = await classCheckoutInput(cls, `first-${randomUUID()}`);
+  await handleCheckout(first, buyer.userId);
+
+  const again = await handleCheckout(
+    { ...first, clientIdempotencyKey: `again-${randomUUID()}` },
+    buyer.userId,
+  );
+
+  expect(again).toMatchObject({ reused: true });
+  expect(await ordersOf(cls.appointmentId, buyer.userId)).toBe(1);
+  expect(await seatOf(cls.appointmentId, buyer.userId)).toMatchObject({
+    sessionsSold: [1, 2],
+  });
+
+  // Session 2 alone is neither the open order's list nor what is on sale.
+  const refusal = await handleCheckout(
+    {
+      ...first,
+      classSessionsShown: [2],
+      clientIdempotencyKey: `other-${randomUUID()}`,
+    },
+    buyer.userId,
+  ).catch((error: unknown) => error);
+
+  expect(refusal).toMatchObject({ code: "CLASS_PRICE_CHANGED" });
+  const order = await prisma.payment.findFirstOrThrow({
+    where: { appointmentId: cls.appointmentId, userId: buyer.userId },
+    select: { paymentStatus: true },
+  });
+  expect(order.paymentStatus).toBe("EXPIRED");
+  const seat = await prisma.appointmentParticipant.findFirstOrThrow({
+    where: {
+      appointmentId: cls.appointmentId,
+      userId: buyer.userId,
+      role: "LEARNER",
+    },
+    select: { status: true },
+  });
+  expect(seat.status).toBe("CANCELLED");
+});
+
 it("holds both sessions from the instant it decided on when the read returns before the start", async () => {
   const { cls, startsAt, buyer } = await aboutToStart();
 

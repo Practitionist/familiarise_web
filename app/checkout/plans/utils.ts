@@ -17,6 +17,7 @@ import { CheckoutInput, checkoutResponseSchema } from "@/schemas/checkout";
 import { PaymentGateway } from "@prisma/client";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
 import { checkoutSuccessPath } from "@/lib/payments/pay-link-href";
+import { sessionNumberSet } from "@/lib/booking/class-enrolment";
 
 // #1396 — every checkout page and both gateway components caught an
 // unexpected error the same way; centralising it removed the repeated
@@ -165,8 +166,8 @@ export type CheckoutAttemptKey = ((input: CheckoutInput) => string) & {
 
 /**
  * The key for this attempt: double-clicks and retries reuse it, and a changed
- * priced input (window, coupon, credits, org) mints a fresh one, so the server
- * never replays an order minted at another price.
+ * priced input (window, coupon, credits, org, a class's shown sessions) mints
+ * a fresh one, so the server never replays an order minted for anything else.
  */
 export function useCheckoutAttemptKey(): CheckoutAttemptKey {
   const last = useRef<{ priced: string; key: string } | null>(null);
@@ -183,6 +184,10 @@ export function useCheckoutAttemptKey(): CheckoutAttemptKey {
         input.useReferralCredits === true,
         input.organizationId ?? null,
         input.renewsSubscriptionId ?? null,
+        // A class page that shows other sessions is another attempt.
+        input.classSessionsShown
+          ? sessionNumberSet(input.classSessionsShown)
+          : null,
       ]);
       if (last.current?.priced !== priced) {
         last.current = { priced, key: mintClientIdempotencyKey() };

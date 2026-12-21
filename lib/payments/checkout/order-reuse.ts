@@ -9,6 +9,7 @@ import {
 } from "@/lib/booking/backup-interest";
 import { reportSentryError } from "@/lib/observability/report";
 import { releaseParticipant } from "@/lib/booking/participants";
+import { sameSessionNumbers } from "@/lib/booking/class-enrolment";
 import {
   transitionConsultationRequest,
   transitionOccurrenceCompletion,
@@ -126,6 +127,8 @@ type OpenOrderVerdict =
   | {
       order: ReusableOrder & { discountCodeId: string | null };
       verdict: "same-item";
+      /** The session numbers a class order's held seat was sold; null for any other type. */
+      classSessions: number[] | null;
     }
   | { order: { id: string }; verdict: "superseded"; reason: string };
 
@@ -136,6 +139,8 @@ export async function findReusablePendingOrderPayment(
     expectedAmountPaise: number;
     /** This request's priced code; a candidate that spent another code's use is superseded. */
     expectedDiscountCodeId: string | null;
+    /** The session numbers this request's class page showed; a class order sold any other set is superseded. */
+    expectedClassSessions?: readonly number[];
   },
 ): Promise<{
   reusable: ReusableOrder | null;
@@ -161,6 +166,14 @@ export async function findReusablePendingOrderPayment(
       (entry.order.discountCodeId ?? null) !== params.expectedDiscountCodeId
     ) {
       supersede.push({ id: entry.order.id, reason: "discount-mismatch" });
+      continue;
+    }
+    // A class seat sold other sessions than this page shows is not this attempt: release it and sell fresh.
+    if (
+      entry.classSessions &&
+      !sameSessionNumbers(params.expectedClassSessions, entry.classSessions)
+    ) {
+      supersede.push({ id: entry.order.id, reason: "sessions-mismatch" });
       continue;
     }
     return { reusable: entry.order, supersede }; // newest match wins
@@ -318,7 +331,7 @@ async function classifyOpenOrders(
           },
           participants: {
             where: { userId: params.userId, role: "LEARNER" },
-            select: { status: true },
+            select: { status: true, sessionsSold: true },
           },
         },
       },
@@ -408,7 +421,15 @@ async function classifyOpenOrders(
       }
     }
 
-    entries.push({ order: candidate, verdict: "same-item" });
+    entries.push({
+      order: candidate,
+      verdict: "same-item",
+      classSessions:
+        params.appointmentType === "CLASS"
+          ? (appt?.participants.find((seat) => seat.status === "HELD")
+              ?.sessionsSold ?? [])
+          : null,
+    });
   }
 
   return entries;
