@@ -151,14 +151,18 @@ Saving sends `PATCH /api/bookings/classes/[classId]/allocate` with `{ isAuto: fa
 
 **Steps:**
 
-1. Calendar view → **Auto-schedule**. Read the dialog.
-2. Click **Schedule <k> now**.
+1. Calendar view → **Auto-schedule**. Read the dialog and its buttons.
+2. Click **Schedule <k> now**. Note the booking's URL and the saved session dates.
 3. As B2, open the public page and try to enrol.
+4. As H2, publish more evening hours, reopen the calendar view and click **Auto-schedule** again.
 
 **Expect:**
 
-- Dialog "Only <k> of 12 sessions fit" (k = Mon/Wed/Fri evenings left in the period; free H2 evenings only) with "Your published availability in this period can hold <k> sessions…".
-- After: k sessions; the class can't sell: checkout refuses "This class is not fully scheduled yet (<k> of 12 sessions). Enrollment opens once all sessions are scheduled." Record the HTTP status (a 500 here is **ERROR-HANDLING**).
+- Dialog "Only <k> of 12 sessions fit" (k = Mon/Wed/Fri evenings left in the period; free H2 evenings only) with "Your published availability in this period can hold <k> of the 12 sessions still to schedule. Schedule <k> now and add the other <12 − k> later from Timings. The class cannot be sold until every session is scheduled."
+- Buttons: **Not now** and **Schedule <k> now**. A class dialog with no partial-save button, or one that says nothing was saved, is a **BUG** (P1).
+- After step 2: one PATCH with `allowPartial: true` → 200 with `partial: true`, `placedSessions: k`; the class has k session rows; the tray reads "<k> of 12 scheduled · pick <12 − k> more" and the appointment row "<k> of 12 scheduled".
+- Step 3: the class can't sell. Checkout answers 409 `CLASS_NOT_SCHEDULED`, "This class has not been fully scheduled yet. Enrolment opens once every session is scheduled. You have not been charged." (a 500 here is **ERROR-HANDLING**).
+- Step 4: the second save adds. The booking URL is the same, every session saved in step 2 keeps its date and time, the new sessions fill the rest, and the sessions are numbered 1–12 in date order. A new booking id, a moved or dropped saved session, or a count that restarts at 12 to go is a **BUG** (P1). Nothing can be placed before the first saved session; the tray says so.
 
 **Probe further:** the pattern scheduler for the same class can place all 12 by allowing outside hours. Does the partial dialog mention that option? **MISSED-OPPORTUNITY** if not.
 

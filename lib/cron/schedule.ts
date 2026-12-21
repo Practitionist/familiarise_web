@@ -630,14 +630,16 @@ const PER_TARGET_TIMEOUT_MS = 15_000;
 
 /** 20 s still sits under the 30 s scheduled cap for gateway/outbox round-trip sweeps. */
 const TARGET_TIMEOUTS_MS: Partial<Record<Target, number>> = {
-  "abandoned-payments": 20_000,
+  // A unit started by the 16 s start deadline, its gateway cancel capped at 4 s, ends inside this.
+  "abandoned-payments": 24_000,
   "drain-email-outbox": 20_000,
   // The relay starts no wave after 12 s and an attempt makes one bulk call, so its last wave ends inside this.
   "drain-notification-outbox": 24_000,
   // No Novu page starts after 10 s and each request times out at 5 s.
   "novu-step-failure-probe": 20_000,
   "reconcile-orphaned-confirmations": 20_000,
-  "appointment-reminders": 20_000,
+  // A session started by the 16 s start deadline stages its bell and email inside this.
+  "appointment-reminders": 24_000,
   "expire-stale-requests": 20_000,
   "reschedule-proposals": 20_000,
   "settle-cancelled-sessions": 20_000,

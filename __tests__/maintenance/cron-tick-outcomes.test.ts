@@ -4,6 +4,7 @@ import path from "node:path";
 import vm from "node:vm";
 import ts from "typescript";
 import { dueTargets, isFirstDueTickOfHour } from "../../lib/cron/schedule";
+import { NO_SCHEDULING_AGES } from "../fixtures/scheduling-ages-idle";
 
 type Ticker = typeof import("../../netlify/functions/cron-tick.mjs");
 
@@ -184,6 +185,8 @@ describe("ticker execution outcomes", () => {
       chatMarks: 0,
       chatDirty: 0,
       parkedCaptures: 0,
+      ...NO_SCHEDULING_AGES,
+      unpaidTrialHolds: 5_400,
     };
     const reports: unknown[] = [];
     const ticker = (finish: () => Response) =>
@@ -237,6 +240,27 @@ describe("ticker execution outcomes", () => {
       ).default(new Request("https://tick.test"))
     ).json();
     expect(unknown.oldestPendingAgeS).toBeUndefined();
+
+    // A sample whose scheduling reads did not run still carries its money gauges.
+    const {
+      unpaidTrialHolds: _read,
+      rescheduleProposals: _unread,
+      ...withoutTwo
+    } = ages;
+    const partial = await (
+      await ticker(
+        () =>
+          new Response(
+            JSON.stringify({
+              recorded: true,
+              pendingAges: withoutTwo,
+              sampledAt: "2026-10-22T06:00:03.000Z",
+            }),
+          ),
+      ).default(new Request("https://tick.test"))
+    ).json();
+    expect(partial.oldestPendingAgeS).toStrictEqual(withoutTwo);
+    expect(partial.pendingAgesSampledAt).toBe("2026-10-22T06:00:03.000Z");
   });
 
   it("sends its finish report before waiting on the background history, so a slow history read cannot lose the idle evidence", async () => {

@@ -180,7 +180,7 @@ Prisma Studio lets you browse all tables, filter by fields like `isTentative`, `
 | Reschedule detection | Checks for existing tentative slots                      | Replaces all existing appointments     |
 | Validation           | Runs `ScheduleValidationService.validate` on found slots | Runs validation on provided slots      |
 
-Both paths run inside a 60-second Prisma transaction and call `ScheduleValidationService.validate` before creating appointments.
+Both paths call `ScheduleValidationService.validate` before creating appointments and write in one Prisma transaction whose connection wait and run are cut from what is left of the 22 s request budget ([Request budgets](./12-concurrency-and-locking.md#request-budgets)).
 
 ---
 

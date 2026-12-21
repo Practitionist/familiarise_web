@@ -849,23 +849,27 @@ function seatTargets(
  * event channel, the host and presenter DMs, and every room the appointment
  * provisioned. Without the `generation` the ending transaction wrote, the
  * obligation is persisted before any lookup or vendor call; it is driven inside
- * the request's budget and `drain-vendor-revocations` owns the rest. Never throws.
+ * the request's budget and `drain-vendor-revocations` owns the rest. A caller
+ * with its own request deadline passes `until` (ms epoch): the drive ends by
+ * it, and is not started past it. Never throws.
  */
 export async function revokeEndedSeatAccess(
   appointmentId: string,
   userIds: string[],
   generation?: Date | null,
+  until?: number,
 ): Promise<void> {
   const ids = Array.from(new Set(userIds.filter(Boolean)));
   if (ids.length === 0) return;
   const owned = generation ?? (await persistSeatRevocation(appointmentId, ids));
+  const syncUntil = Date.now() + SYNC_SEAT_REVOCATION_BUDGET_MS;
+  const driveUntil =
+    until === undefined ? syncUntil : Math.min(syncUntil, until);
+  // Out of time: the persisted intents stay owed for the sweep.
+  if (Date.now() >= driveUntil) return;
   let pending: Map<string, string>;
   try {
-    pending = await driveSeatRevocation(
-      appointmentId,
-      ids,
-      Date.now() + SYNC_SEAT_REVOCATION_BUDGET_MS,
-    );
+    pending = await driveSeatRevocation(appointmentId, ids, driveUntil);
   } catch (error) {
     // The intents stay owed; the sweep re-drives them.
     streamLogger.warn("Seat revocation interrupted", {

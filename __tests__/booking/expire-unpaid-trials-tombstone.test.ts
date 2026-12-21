@@ -3,10 +3,14 @@
  */
 
 /**
- * #1591 J4-P0-03 / #1583 A-P1-05 — an unpaid trial the sweep cancels also
- * tombstones its held appointment and cancels its seats, riding the same
- * CAS win; a lost CAS (paid or scheduled in between) touches nothing.
+ * An unpaid trial the sweep cancels also tombstones its held appointment and
+ * cancels its seats, riding the same CAS win; a lost CAS (paid or scheduled in
+ * between) touches nothing. The learner's notice is staged inside the cancel's
+ * transaction, so a cancelled trial always has its notice rows.
  */
+
+/** What ran, in order: the cancel's CAS, each staging call, the commit and the steps after it. */
+const order: string[] = [];
 
 const softCancelTrialAppointment = jest.fn();
 jest.mock("../../lib/trials/cancellation", () => ({
@@ -16,6 +20,17 @@ jest.mock("../../lib/trials/cancellation", () => ({
 const notifyTrialCancelled = jest.fn();
 jest.mock("../../lib/novu/service", () => ({
   notifyTrialCancelled: (...a: unknown[]) => notifyTrialCancelled(...a),
+}));
+const stageTrialLifecycleEmail = jest.fn();
+const prepareTrialLifecycleEmail = jest.fn();
+jest.mock("../../lib/email/senders/booking", () => ({
+  stageTrialLifecycleEmail: (...a: unknown[]) => stageTrialLifecycleEmail(...a),
+  prepareTrialLifecycleEmail: (...a: unknown[]) =>
+    prepareTrialLifecycleEmail(...a),
+}));
+const flushNotificationsAfter = jest.fn();
+jest.mock("../../lib/novu/stage-then-attempt", () => ({
+  flushNotificationsAfter: (...a: unknown[]) => flushNotificationsAfter(...a),
 }));
 const reportSentryError = jest.fn();
 jest.mock("../../lib/observability/report", () => ({
@@ -37,7 +52,12 @@ jest.mock("../../lib/prisma", () => {
       // #1775 C-12 — the retry cohort for a refund that failed after the CAS.
       bookingStatusHistory: { findMany: jest.fn(async () => []) },
       refund: { findMany: jest.fn(async () => []) },
-      $transaction: jest.fn((fn: (t: unknown) => unknown) => fn(tx)),
+      $transaction: jest.fn(async (fn: (t: unknown) => unknown) => {
+        const result = await fn(tx);
+        jest.requireMock("../../lib/prisma").default.__committed();
+        return result;
+      }),
+      __committed: jest.fn(),
       __tx: tx,
     },
   };
@@ -48,6 +68,7 @@ import { expireUnpaidTrials } from "../../scripts/trials/expire-unpaid-trials";
 
 const db = prisma as unknown as {
   trial: { findMany: jest.Mock; updateMany: jest.Mock };
+  __committed: jest.Mock;
   __tx: {
     trial: { findUnique: jest.Mock; updateMany: jest.Mock };
     bookingStatusHistory: { create: jest.Mock };
@@ -65,16 +86,40 @@ const lapsed = {
   appointment: { occurrences: [{ startsAt: new Date("2030-01-01T10:00Z") }] },
 };
 
+const stagedBell = { id: "bell-1" };
+const stagedEmail = { id: "email-1" };
+
 beforeEach(() => {
   jest.clearAllMocks();
+  order.length = 0;
   jest.spyOn(console, "log").mockImplementation(() => {});
+  jest.spyOn(console, "error").mockImplementation(() => {});
   db.trial.findMany.mockResolvedValueOnce([lapsed]).mockResolvedValue([]);
   db.__tx.trial.findUnique.mockResolvedValue({
     status: "AWAITING_PAYMENT",
     appointment: { id: "appt-1" },
   });
   db.__tx.bookingStatusHistory.create.mockResolvedValue({});
-  notifyTrialCancelled.mockResolvedValue({ success: true });
+  db.__tx.trial.updateMany.mockImplementation(async () => {
+    order.push("cas");
+    return { count: 1 };
+  });
+  db.__committed.mockImplementation(() => order.push("commit"));
+  notifyTrialCancelled.mockImplementation(async () => {
+    order.push("bell");
+    return [{ success: true, staged: stagedBell }];
+  });
+  prepareTrialLifecycleEmail.mockResolvedValue({ key: "k", prepared: {} });
+  stageTrialLifecycleEmail.mockImplementation(async () => {
+    order.push("email");
+    return [stagedEmail];
+  });
+  softCancelTrialAppointment.mockImplementation(async () => {
+    order.push("tombstone");
+  });
+  flushNotificationsAfter.mockImplementation(async () => {
+    order.push("flush");
+  });
 });
 afterEach(() => jest.restoreAllMocks());
 
@@ -94,7 +139,65 @@ describe("expire-unpaid-trials tombstones the held call", () => {
       ["u1"],
       expect.objectContaining({ status: "CANCELLED", planTitle: "Plan" }),
       "trial-cancelled:trial-1",
+      { tx: db.__tx },
     );
+  });
+
+  it("stages the learner's bell and email on the cancel's transaction, before it commits", async () => {
+    await expireUnpaidTrials();
+
+    expect(order).toEqual([
+      "cas",
+      "bell",
+      "email",
+      "commit",
+      "tombstone",
+      "flush",
+    ]);
+    // Both rows are written through the transaction client, never the global one.
+    expect(notifyTrialCancelled.mock.calls[0][3]).toEqual({ tx: db.__tx });
+    expect(stageTrialLifecycleEmail.mock.calls[0][0]).toBe(db.__tx);
+    expect(stageTrialLifecycleEmail.mock.calls[0][1]).toMatchObject({
+      trialId: "trial-1",
+      userIds: ["u1"],
+      kind: "TRIAL_CANCELLED",
+    });
+    // Delivery is attempted only after the commit, with the rows it staged.
+    expect(flushNotificationsAfter).toHaveBeenCalledWith(
+      {
+        bells: [stagedBell],
+        emails: [{ rows: [stagedEmail], emailType: "TRIAL_CANCELLED" }],
+      },
+      "expire-unpaid-trials.lapsed",
+    );
+  });
+
+  it("keeps the staged notice when a step after the commit fails", async () => {
+    softCancelTrialAppointment.mockRejectedValueOnce(new Error("pool busy"));
+
+    const result = await expireUnpaidTrials();
+
+    expect(result.trialsExpired).toBe(1);
+    // Staged before the commit, so nothing after it can leave the trial unannounced.
+    expect(order.slice(0, 4)).toEqual(["cas", "bell", "email", "commit"]);
+    expect(flushNotificationsAfter).toHaveBeenCalledTimes(1);
+  });
+
+  it("rolls the cancel back when the notice cannot be staged, and retries the trial next run", async () => {
+    stageTrialLifecycleEmail.mockRejectedValueOnce(new Error("outbox down"));
+
+    const result = await expireUnpaidTrials();
+
+    // The transaction callback threw, so the cancel it carried never commits.
+    expect(order).toEqual(["cas", "bell"]);
+    expect(result.trialsExpired).toBe(0);
+    expect(result.success).toBe(false);
+    expect(softCancelTrialAppointment).not.toHaveBeenCalled();
+    expect(flushNotificationsAfter).not.toHaveBeenCalled();
+    expect(db.trial.updateMany).toHaveBeenCalledWith({
+      where: { id: "trial-1" },
+      data: { updatedAt: expect.any(Date) },
+    });
   });
 
   it("isolates a failed tombstone and re-tombstones it from the repair cohort next run", async () => {
