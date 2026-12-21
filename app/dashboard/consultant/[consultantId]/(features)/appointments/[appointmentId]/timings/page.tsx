@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { DashboardViewportFill } from "@/components/dashboard/DashboardViewportFill";
+import { AlreadyScheduledNotice } from "@/components/scheduling/AlreadyScheduledNotice";
 import { PanelHeader } from "@/components/dashboard/PageScaffold";
 import Link from "next/link";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -45,17 +46,18 @@ type PageProps = {
 const loadTarget = cache(readManageTimingsTarget);
 const loadDetail = cache(readAppointmentDetail);
 
-type TimingsGate = "allowed" | "sold" | "refused";
+type TimingsGate = "allowed" | "sold" | "scheduled" | "refused";
 
 /**
  * The counterparty gate, server side. This surface writes new times with no
  * notice and no acceptance, which is honest only while nobody has committed to
  * one; the URL is linkable, so the menu is not the control.
  *
- * A 1:1 is refused once its consultee holds a confirmed slot (Reschedule owns
- * that move). A webinar or class is "sold" once a seat is live: the page then
- * points at Re-time instead of 404ing, and the allocator refuses the write with
- * 409 `USE_RETIME` regardless. A never-scheduled offering has no seats.
+ * A 1:1 is "scheduled" once its learner holds a confirmed session: the page
+ * points at Reschedule, which owns that move. A webinar or class is "sold" once
+ * a seat is live: the page points at its move control, and the allocator
+ * refuses the write with 409 `USE_RETIME` regardless. A never-scheduled
+ * offering has no seats.
  */
 async function manageTimingsGate(
   target: ManageTimingsTarget,
@@ -78,7 +80,7 @@ async function manageTimingsGate(
     detail.appointment.participants.filter((p) => p.role === "LEARNER").length,
   );
   if (allowed) return "allowed";
-  return kind === "WEBINAR" || kind === "CLASS" ? "sold" : "refused";
+  return kind === "WEBINAR" || kind === "CLASS" ? "sold" : "scheduled";
 }
 
 /**
@@ -117,15 +119,23 @@ export default async function ManageTimingsPage({
   const target = await loadTarget(appointmentId);
   if (!target) notFound();
 
-  // The route's consultant must own the plan or be an ACCEPTED collaborator.
+  // The route's consultant must be the plan's own expert; a co-host is not.
   // Binds the offering to the URL's consultant; the guard above binds that
   // consultant to the session.
   if (!target.planOwnerIds.includes(consultantId)) notFound();
 
   // Ownership is not the question a booked consultee cares about — see
-  // manageTimingsGate. Reschedule (1:1) or Re-time (sold event) owns that move.
+  // manageTimingsGate. Reschedule (1:1) or the move control (sold event) owns that move.
   const gate = await manageTimingsGate(target, appointmentId);
   if (gate === "refused") notFound();
+  if (gate === "scheduled") {
+    return (
+      <AlreadyScheduledNotice
+        consultantId={consultantId}
+        appointmentId={appointmentId}
+      />
+    );
+  }
   if (gate === "sold") {
     const detailHref = `/dashboard/consultant/${consultantId}/appointments/${appointmentId}`;
     return (
