@@ -86,9 +86,8 @@ it("raises neither the flag nor the exit bells on an unconfirmed host void, and 
   const { cls, third } = await seedThreeVoids("HOST_ABSENT");
 
   const swept = await sweepVoids(cls, third);
-  expect(swept.exitEmailArgs).toBeNull();
-  // No make-up window has started, so the seats are promised no date yet.
-  expect(swept.cancelEmailArgs).toBeNull();
+  // No make-up window has started, so the seats are promised no date yet, and no exit right stands.
+  expect(swept.emails).toEqual([]);
   expect(await flags(cls.classId)).toBe(0);
   expect(await seriesLedger(prisma, cls.appointmentId)).toMatchObject({
     misses: 2,
@@ -156,7 +155,9 @@ it("counts an outage void toward the exit right at once, and never toward the fl
     }),
   );
 
-  expect(swept.exitEmailArgs).not.toBeNull();
+  expect(swept.emails.map((e) => e.emailType)).toContain(
+    "CLASS_SESSION_EXIT_AVAILABLE",
+  );
   expect(await flags(cls.classId)).toBe(0);
   expect(await seriesLedger(prisma, cls.appointmentId)).toMatchObject({
     misses: 3,
@@ -201,7 +202,9 @@ it("ops relabelling an unconfirmed host void to an outage counts the miss and se
   });
   expect(mockFlush).toHaveBeenCalledTimes(1);
   expect(mockFlush.mock.calls[0][0]).toMatchObject({
-    exitEmailArgs: { appointmentId: cls.appointmentId },
+    emails: expect.arrayContaining([
+      expect.objectContaining({ emailType: "CLASS_SESSION_EXIT_AVAILABLE" }),
+    ]),
   });
   expect(await flags(cls.classId)).toBe(0);
 });

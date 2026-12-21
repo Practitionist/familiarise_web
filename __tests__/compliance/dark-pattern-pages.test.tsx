@@ -19,7 +19,6 @@ jest.mock("@/lib/company", () => ({
     return mockAudit;
   },
 }));
-jest.mock("@/lib/reviews", () => ({ MIN_RATED_CLIENTS_ONE_TO_ONE: 5 }));
 jest.mock("next/navigation", () => ({
   notFound: () => {
     throw new Error("NEXT_NOT_FOUND");

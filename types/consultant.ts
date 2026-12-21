@@ -45,14 +45,9 @@ export type TConsultantProfile = Prisma.ExpertProfileGetPayload<{
  */
 export interface IConsultantCardData {
   id: string;
-  /**
-   * #705 — the PUBLISHED score. Null until the consultant has
-   * MIN_RATED_UNITS_FOR_PUBLIC_SCORE distinct rated sessions, so one review
-   * cannot define a new consultant.
-   */
+  /** The published score; null until MIN_DISTINCT_REVIEWERS distinct reviewers count toward it. */
   rating: number | null;
-  /** How many reviews the score is based on. Always shown, even when the score
-   *  is suppressed — "3 reviews" is honest, an average of three is not. */
+  /** The distinct reviewers the score rests on (`ratedReviewerCount`). */
   reviewCount?: number;
   headline: string | null;
   experience: number | null;

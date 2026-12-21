@@ -46,6 +46,8 @@ export async function GET(req: NextRequest) {
       orderBy: [{ status: "asc" }, { requestedAt: "asc" }, { id: "asc" }],
       skip,
       take: limit,
+      // The pre-scrub address waits for the completion notice; nobody reads it.
+      omit: { noticeEmail: true },
       include: {
         user: { select: { id: true, name: true, email: true, erasedAt: true } },
         _count: {

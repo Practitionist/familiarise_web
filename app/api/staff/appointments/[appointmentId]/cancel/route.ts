@@ -55,7 +55,7 @@ export const POST = withOpsAction(
   {
     mode: "gateway",
     target: ({ params }) => ({ kind: "Appointment", id: params.appointmentId }),
-    run: async ({ body, actor, params, opsActionId }) => {
+    run: async ({ body, actor, params, opsActionId }, recordIntent) => {
       const { appointmentId } = Params.parse(params);
       await assertMoneyOpsBudget(actor.userId);
       await assertMoneyDoorsOpen();
@@ -76,6 +76,16 @@ export const POST = withOpsAction(
           await release();
           throw error;
         });
+      // Under the lock and before money can move, a STAFF cancel reserves the refunds it
+      // priced on its own audit row, so the rolling limit counts them whatever happens next.
+      if (operator.role === "STAFF") {
+        await recordIntent({
+          reservedPaise: charges.reduce((sum, c) => sum + c.newPaise, 0),
+        }).catch(async (error: unknown) => {
+          await release();
+          throw error;
+        });
+      }
       // Once the cancel route ran, money may have moved: an unknown outcome
       // keeps the lock to its TTL rather than let another refund pass uncounted.
       return cancelUnderGrant(
@@ -125,6 +135,9 @@ async function cancelUnderGrant(
       (refusal.success && refusal.data.error) ||
         "The booking could not be cancelled.",
       response.status,
+      undefined,
+      // A 4xx releases the reservation; an unknown outcome keeps it counted.
+      response.status < 500 ? { reservedPaise: 0 } : undefined,
     );
   }
   return {
@@ -132,6 +145,7 @@ async function cancelUnderGrant(
     after: {
       paymentIds: charges.map((charge) => charge.paymentId),
       movedPaise: charges.reduce((sum, charge) => sum + charge.newPaise, 0),
+      reservedPaise: 0,
       charges: charges.map(({ paymentId, newPaise }) => ({
         paymentId,
         newPaise,

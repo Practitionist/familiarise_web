@@ -19,6 +19,10 @@ const r2 = {
   }),
 };
 // Every other R2 call rejects: nothing here may reach R2.
+// The kept-records legs have their own database suite.
+jest.mock("../../lib/compliance/erasure/kept-records", () =>
+  jest.requireActual("../fixtures/kept-records-stub"),
+);
 jest.mock("../../lib/storage/r2-client", () => {
   const actual = jest.requireActual("../../lib/storage/r2-client");
   return {

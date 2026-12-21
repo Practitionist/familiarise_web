@@ -39,14 +39,14 @@ async function scoreOf(tx: Tx, expertId: string) {
   await recomputeConsultantRating(tx, expertId, NOW);
   return tx.expertProfile.findUniqueOrThrow({
     where: { id: expertId },
-    select: { publishedRatingOneToOne: true, ratedClientsOneToOne: true },
+    select: { publishedRating: true, ratedReviewerCount: true },
   });
 }
 
 const paid = { amountPaise: 100_000 };
 
 describe("only a paid, not fully refunded engagement counts toward the score", () => {
-  it("a free 1:1 review is visible and tagged, and absent from the average and the distinct-client gate", async () => {
+  it("a free 1:1 review is visible and tagged, and absent from the average and the distinct-reviewer gate", async () => {
     const out = await inRolledBackTransaction(async (tx) => {
       const expertId = await expert(tx);
       for (let i = 0; i < 5; i++) await oneToOne(tx, expertId, 5, paid);
@@ -64,8 +64,8 @@ describe("only a paid, not fully refunded engagement counts toward the score", (
       return { score, freeId, reviews: sanitisePublicReviews(rows) };
     });
     expect(out.score).toEqual({
-      publishedRatingOneToOne: 5,
-      ratedClientsOneToOne: 5,
+      publishedRating: 5,
+      ratedReviewerCount: 5,
     });
     const free = out.reviews.find((r) => r.id === out.freeId);
     expect(free?.engagement).toBe("FREE");
@@ -79,8 +79,8 @@ describe("only a paid, not fully refunded engagement counts toward the score", (
       return scoreOf(tx, expertId);
     });
     expect(score).toEqual({
-      publishedRatingOneToOne: null,
-      ratedClientsOneToOne: 0,
+      publishedRating: null,
+      ratedReviewerCount: 0,
     });
   });
 
@@ -119,8 +119,8 @@ describe("only a paid, not fully refunded engagement counts toward the score", (
       return { score, refunded: sanitisePublicReviews(refunded)[0] };
     });
     expect(out.score).toEqual({
-      publishedRatingOneToOne: 4,
-      ratedClientsOneToOne: 5,
+      publishedRating: 4,
+      ratedReviewerCount: 5,
     });
     expect(out.refunded.engagement).toBe("REFUNDED");
   });
@@ -164,8 +164,8 @@ describe("a chargeback lost or credits given back read as refunded", () => {
       };
     });
     expect(out.score).toEqual({
-      publishedRatingOneToOne: 4,
-      ratedClientsOneToOne: 6,
+      publishedRating: 4,
+      ratedReviewerCount: 6,
     });
     expect(out.tags).toEqual(["REFUNDED", "REFUNDED", null]);
   });
@@ -184,7 +184,7 @@ async function applyCopyCleanup(tx: Tx) {
 }
 
 describe("a group review rates the event and its host only", () => {
-  it("a former host's reviews of an event whose plan moved still count and are listed", async () => {
+  it("a former host's reviews of an event whose plan moved still count for them and for the plan, and are listed", async () => {
     const out = await inRolledBackTransaction(async (tx) => {
       const formerHostId = await expert(tx);
       const hostId = await expert(tx);
@@ -198,7 +198,11 @@ describe("a group review rates the event and its host only", () => {
       await recomputeConsultantRating(tx, formerHostId, NOW);
       const scored = await tx.expertProfile.findUniqueOrThrow({
         where: { id: formerHostId },
-        select: { ratedEventsGroup: true },
+        select: { ratedReviewerCount: true },
+      });
+      const plan = await tx.webinarPlan.findUniqueOrThrow({
+        where: { id: event.planId },
+        select: { publishedRating: true, ratedReviewerCount: true },
       });
       const rows = await tx.expertReview.findMany({
         relationLoadStrategy: "join",
@@ -206,11 +210,16 @@ describe("a group review rates the event and its host only", () => {
         select: publicReviewSelect,
       });
       return {
-        events: scored.ratedEventsGroup,
+        reviewers: scored.ratedReviewerCount,
+        plan,
         listed: sanitisePublicReviews(rows).length,
       };
     });
-    expect(out).toEqual({ events: 1, listed: 5 });
+    expect(out).toEqual({
+      reviewers: 5,
+      plan: { publishedRating: 5, ratedReviewerCount: 5 },
+      listed: 5,
+    });
   });
 
   it("a host's group review creates nothing on a co-presenter's profile", async () => {

@@ -162,14 +162,11 @@ describe("resolveWeeklyUtcOffsetMinutes (#1326)", () => {
 
   it.each([
     "utils/onboarding-server.ts",
-    "app/api/scheduling/availability/weekly/route.ts",
-    "app/api/scheduling/availability/weekly/[id]/route.ts",
     "app/api/user/consultants/[id]/route.ts",
   ])("%s resolves the offset through the shared resolver", (file) => {
     const source = fs.readFileSync(path.join(process.cwd(), file), "utf8");
     expect(source).toContain("resolveWeeklyUtcOffsetMinutes(");
-    // Each of these once derived the offset itself, and two of them defaulted
-    // a missing profile timezone to UTC 0.
+    // A writer that derives the offset itself skips the resolver's launch-zone fallback.
     expect(source).not.toContain("getTimezoneOffsetMinutes(");
   });
 });

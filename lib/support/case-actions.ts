@@ -147,6 +147,8 @@ export type CaseActor = {
   role: PlatformRole | null;
   /** Re-authenticated within the step-up window; a decision that releases payout holds needs it. */
   freshSession?: boolean;
+  /** The refund door's audit row that already reserves this approval against the STAFF rolling limit. */
+  reservingOpsActionId?: string;
 };
 
 export class CaseActionError extends Error {
@@ -710,15 +712,15 @@ async function assertRefundExecutable(
 }
 
 /**
- * The refund door's precheck: an unknown or already decided recommendation, a
- * blocked payment or a staff limit refuses here, before any audit row or lock.
+ * The refund door's precheck and reservation: an unknown or already decided recommendation,
+ * a blocked payment or a staff limit refuses here; otherwise the paise an approval would move (0 for none).
  */
 export async function assertCaseRefundReviewable(
   tx: Tx,
   caseId: string,
   actor: CaseActor,
   input: { recommendationId: string; approve: boolean },
-): Promise<void> {
+): Promise<number> {
   const recommendation = await tx.supportFinancialRecommendation.findFirst({
     where: { id: input.recommendationId, caseId },
     include: { refund: { select: { status: true } } },
@@ -733,17 +735,19 @@ export async function assertCaseRefundReviewable(
       "ALREADY_DECIDED",
       "This recommendation already has a decision.",
     );
-  if (!input.approve || isLiveRefund(recommendation.refund)) return;
+  if (!input.approve || isLiveRefund(recommendation.refund)) return 0;
   const quote = await quoteCaseRefund(tx, caseId, recommendation);
   if (quote.blocked)
     throw new CaseActionError(quote.blocked.code, `${quote.blocked.reason}.`);
+  const newPaise = await remedyValuePaise(tx, quote.rail, recommendation);
   await assertBoundedRefund(tx, actor, [
     {
       paymentId: recommendation.paymentId,
-      newPaise: await remedyValuePaise(tx, quote.rail, recommendation),
+      newPaise,
       priorPaise: quote.committedPaise,
     },
   ]);
+  return newPaise;
 }
 
 type ActionInput<Action extends CaseAction["action"]> = Extract<
