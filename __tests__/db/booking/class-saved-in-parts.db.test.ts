@@ -34,6 +34,7 @@ jest.mock("../../../lib/novu", () => {
 });
 
 import { allocate } from "../../../lib/booking/allocation";
+import { byCodeUnit } from "../../../lib/scheduling/code-unit-order";
 
 const PLAN_SESSIONS = 6;
 
@@ -136,8 +137,15 @@ describe("a class saved in parts", () => {
     expect(await bookingIdsOf(classId)).toEqual([bookingId]);
     const after = await sessionsOf(classId);
     expect(after).toHaveLength(PLAN_SESSIONS);
-    expect(after.slice(0, 4)).toEqual(saved);
+    // The search may place the rest before the saved ones, which then take later numbers.
+    const timeOf = new Map(after.map((row) => [row.id, row.startsAt]));
+    expect(saved.map((row) => timeOf.get(row.id))).toEqual(
+      saved.map((row) => row.startsAt),
+    );
     expect(after.map((row) => row.ordinal)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(after.map((row) => row.startsAt)).toEqual(
+      after.map((row) => row.startsAt).sort(byCodeUnit),
+    );
     expect(after.slice(4).map((row) => row.startsAt)).toEqual([
       futureAt(7, 10).toISOString(),
       futureAt(8, 10).toISOString(),
@@ -224,8 +232,15 @@ describe("a class saved in parts", () => {
     expect(await bookingIdsOf(classId)).toEqual([bookingId]);
     const after = await sessionsOf(classId);
     expect(after).toHaveLength(PLAN_SESSIONS);
-    expect(after.slice(0, 4)).toEqual(saved);
+    // The search may place the rest before the saved ones, which then take later numbers.
+    const timeOf = new Map(after.map((row) => [row.id, row.startsAt]));
+    expect(saved.map((row) => timeOf.get(row.id))).toEqual(
+      saved.map((row) => row.startsAt),
+    );
     expect(after.map((row) => row.ordinal)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(after.map((row) => row.startsAt)).toEqual(
+      after.map((row) => row.startsAt).sort(byCodeUnit),
+    );
     expect(await overlappingOccupyingPairs(host.expertProfileId)).toBe(0);
 
     const again = await allocate({

@@ -4035,23 +4035,39 @@ describe("a class with saved sessions is scheduled in parts", () => {
     ).toEqual([1, 4, 2, 3]);
   });
 
-  it("leaves the numbers alone when the request itself asks for a top-up", async () => {
-    mockTx.appointment.findMany.mockResolvedValue([wrapper(["06", "27"])]);
-    mockTx.appointment.update.mockResolvedValue({
-      id: "apt-class",
-      occurrences: [
-        saved(1, "06"),
-        saved(2, "27"),
-        { ...saved(3, "13"), id: "new-13" },
-      ],
+  describe("a request that itself asks for a top-up", () => {
+    beforeEach(() => {
+      mockTx.appointment.findMany.mockResolvedValue([wrapper(["06", "27"])]);
+      mockTx.appointment.update.mockResolvedValue({
+        id: "apt-class",
+        occurrences: [
+          saved(1, "06"),
+          saved(2, "27"),
+          { ...saved(3, "13"), id: "new-13" },
+        ],
+      });
     });
 
-    const result = await save(["13"], { topUp: true, allowPartial: true });
+    it("numbers a class that never had a learner seat in date order", async () => {
+      const result = await save(["13"], { topUp: true, allowPartial: true });
 
-    expect(result.success).toBe(true);
-    expect(mockTx.appointmentOccurrence.updateMany).not.toHaveBeenCalledWith(
-      expect.objectContaining({ data: { ordinal: { multiply: -1 } } }),
-    );
+      expect(result.success).toBe(true);
+      expect(mockTx.appointmentOccurrence.updateMany).toHaveBeenCalledWith({
+        where: { id: { in: ["new-13", "occ-2"] } },
+        data: { ordinal: { multiply: -1 } },
+      });
+    });
+
+    it("leaves the numbers alone once a learner has held a seat", async () => {
+      mockTx.appointmentParticipant.count.mockResolvedValue(1);
+
+      const result = await save(["13"], { topUp: true, allowPartial: true });
+
+      expect(result.success).toBe(true);
+      expect(mockTx.appointmentOccurrence.updateMany).not.toHaveBeenCalledWith(
+        expect.objectContaining({ data: { ordinal: { multiply: -1 } } }),
+      );
+    });
   });
 
   it("refuses the add when another tab added sessions first", async () => {

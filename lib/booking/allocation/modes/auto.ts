@@ -666,9 +666,9 @@ export async function autoAllocate(
           { isReschedule, freedWindows }, // #1780 decision 9 — moves
         );
 
-        // A class that takes no explicit top-up is unsold here: its sessions
-        // are numbered in date order after every save.
-        if (eventType === "class" && !topUp) {
+        // A class is numbered in date order after every save; the numbering
+        // step itself leaves a class that ever had a learner seat alone.
+        if (eventType === "class") {
           await numberClassSessionsInTx(tx, appointments[0]);
         }
 
