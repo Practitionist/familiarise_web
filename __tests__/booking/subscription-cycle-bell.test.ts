@@ -225,6 +225,17 @@ it("a closing verdict whose plan week's notice another verdict already claimed s
   expect(tx.expertEarnings.findMany).toHaveBeenCalled();
 });
 
+it("stages no cycle notice while a released session waits for its new time, which the allocate page places first", async () => {
+  const { tx, upsert } = makeTx(["COMPLETED", "COMPLETED", "COMPLETED"]);
+  const wrapper = wrapperWith(["COMPLETED", "COMPLETED", "COMPLETED"]);
+  wrapper.occurrences.push({ ...row(3, "RESCHEDULED"), isTentative: true });
+  tx.appointment.findUnique.mockResolvedValue(wrapper);
+
+  expect(await settle(tx)).toEqual({ bells: [], emails: [] });
+  expect(upsert).not.toHaveBeenCalled();
+  expect(stageRenewedEmail).not.toHaveBeenCalled();
+});
+
 it("a second pass (UNVERIFIED) over the same state reuses the dedupe key — no second row", async () => {
   const first = makeTx(["COMPLETED", "COMPLETED", "COMPLETED", "COMPLETED"]);
   await settle(first.tx);

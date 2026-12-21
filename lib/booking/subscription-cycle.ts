@@ -20,6 +20,7 @@ import type { Tx } from "@/lib/prisma";
 import {
   isCompletedOccurrence,
   isVerifiedDelivery,
+  placeableNow,
   planWeekNumber,
   maturedTrancheOrdinal,
   soldTermsOf,
@@ -401,8 +402,8 @@ export async function settleSubscriptionCycle(
     args.now,
   );
 
-  // Nothing live and a next batch the consultant can still place: the cycle just closed.
-  if (entitlement.scheduled !== 0 || entitlement.cycle.nextBatch === 0) {
+  // Nothing live and a batch the allocate page would place now (none while a released session awaits its time): the cycle closed.
+  if (entitlement.scheduled !== 0 || placeableNow(entitlement) === 0) {
     return none;
   }
 
