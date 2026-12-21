@@ -7,6 +7,7 @@
 
 import type { AppointmentStatus } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
+import type { RequestDeadline } from "@/lib/api/request-budget";
 import type { ApprovalLock } from "@/utils/appointmentlock";
 import type { StagedNotificationBundle } from "@/lib/novu/stage-then-attempt";
 import type { PendingOverageNotification } from "@/lib/payments/billing/overage-settlement";
@@ -150,12 +151,17 @@ export interface AllocationRequest {
   actorUserId?: string | null;
   /** Manual mode: run every check before the locks' write and stop; nothing is written. */
   checkOnly?: boolean;
+  /**
+   * The caller's request deadline: every lock wait, the search and the write
+   * end by it. Absent, the budget runs from the allocator's own entry.
+   */
+  deadline?: RequestDeadline;
 }
 
 /** The per-call extras every allocation mode threads into its transaction. */
 export type AllocationTxOptions = Pick<
   AllocationRequest,
-  "approvableFrom" | "inTx" | "actorUserId" | "checkOnly"
+  "approvableFrom" | "inTx" | "actorUserId" | "checkOnly" | "deadline"
 > & {
   /** The `reason` the approval's history row records (`scheduleReason`). */
   historyReason?: string;

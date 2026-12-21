@@ -142,7 +142,7 @@ describe("host-time writers take the database's locks first", () => {
         lockCall,
       );
       expect(hook.slice(0, hook.indexOf("},"))).toMatch(
-        /renewConsulteeBooking\(consulteeLock\);\s+await renewAllocationBatch\(slotGrant\);/,
+        /renewConsulteeBooking\(consulteeLock, ALLOCATION_GRANT_TTL_MS\);\s+await renewAllocationBatch\(slotGrant\);/,
       );
       expect(source.match(/renewAllocationBatch\(/g)).toHaveLength(1);
     },

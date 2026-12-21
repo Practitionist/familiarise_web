@@ -225,6 +225,29 @@ describe("a lifecycle door's tiers share the request deadline", () => {
     expect(Date.now() - startedAt).toBeLessThanOrEqual(REQUEST_LOCK_BUDGET_MS);
   });
 
+  it("a budgeted door's tiers stop at the door's own deadline when it is sooner than the 8 s", async () => {
+    await client.set("appointment-lock:appt-1", "a-cancel", { px: 600_000 });
+    const startedAt = Date.now();
+    const tiers = requestLockTiers(startedAt + 2_000);
+    const door = tiers.withEventCheckoutLock(null, () =>
+      tiers.withAppointmentLock("appt-1", async () => "ran"),
+    );
+    expect(await after(door, 2_000)).toEqual({
+      error: "AppointmentBusyError",
+    });
+    expect(Date.now() - startedAt).toBeLessThanOrEqual(2_000);
+  });
+
+  it("a deadline later than the 8 s never lengthens the lock wait", () => {
+    const startedAt = Date.now();
+    expect(requestLockBudget(startedAt + 60_000).deadlineAt).toBe(
+      startedAt + REQUEST_LOCK_BUDGET_MS,
+    );
+    expect(requestLockBudget(startedAt + 3_000).deadlineAt).toBe(
+      startedAt + 3_000,
+    );
+  });
+
   it.each([
     "app/api/appointments/[appointmentId]/cancel/route.ts",
     "app/api/appointments/[appointmentId]/reschedule/route.ts",
@@ -232,7 +255,7 @@ describe("a lifecycle door's tiers share the request deadline", () => {
     "lib/booking/class-retime.ts",
   ])("%s takes its lock tiers from one shared deadline", (file) => {
     const source = readFileSync(join(__dirname, "..", "..", file), "utf8");
-    expect(source).toMatch(/= requestLockTiers\(\);/);
+    expect(source).toMatch(/= requestLockTiers\(/);
     expect(source).not.toMatch(
       /import \{[^}]*\bwith(?:Appointment|EventCheckout)Lock\b[^}]*\} from "@\/utils\/appointmentlock"/,
     );

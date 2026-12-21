@@ -328,7 +328,7 @@ Prisma enforces:
 - Foreign key relationships (appointment -> event, slot -> appointment)
 - NOT NULL constraints on required fields
 - Enum constraints (`AppointmentsType`, `AppointmentStatus`, `DayOfWeek`)
-- All appointment creation runs inside a Prisma transaction with 60-second timeout
+- All appointment creation runs inside one Prisma transaction. On a request path its connection wait and run are cut from what is left of the 22 s request budget ([Request budgets](./12-concurrency-and-locking.md#request-budgets)), never a fixed timeout
 
 ---
 

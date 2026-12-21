@@ -42,7 +42,7 @@ Auto allocation searched 8 weeks of weekly occurrences (or all custom slots) and
 - Scheduling period is too restrictive
 
 **Transaction timeouts**
-All allocations run in 60-second Prisma transactions. Large allocations (200+ slots for long subscriptions) may approach this limit. The timeout is generous but not infinite.
+An allocation's lock waits, its search and its write all end by 22 s from the start of the request ([Request budgets](./12-concurrency-and-locking.md#request-budgets)). One that cannot finish in time writes nothing and answers 409 `LOCK_CONTENTION`, "We ran out of time before saving these times, so nothing was changed. Please try again in a moment."; a retry is safe.
 
 ### Data Issues
 

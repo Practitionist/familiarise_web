@@ -81,6 +81,8 @@ export async function POST(
   const { appointmentId } = await params;
   const gate = await hostedOrRefusal(appointmentId);
   if ("refusal" in gate) return gate.refusal;
+  // Not rerun-safe: a second run would move the sessions onto the times they
+  // already hold, renewing the free-leave window and the moved notices.
   return await withIdempotency(
     request,
     {
