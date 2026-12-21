@@ -178,9 +178,15 @@ function canOfferDocuments(vm: AppointmentVM): boolean {
   );
 }
 
+/** The expert's adapter, with the clock tick its time-gated actions read. */
+export type ConsultantAppointmentsAdapter = AppointmentActionAdapter & {
+  /** The list maps its rows at this instant, so rows and actions agree on the time. */
+  now: Date;
+};
+
 export function useConsultantAppointmentsAdapter(
   consultantId: string,
-): AppointmentActionAdapter {
+): ConsultantAppointmentsAdapter {
   const router = useRouter();
   const joinMeeting = useLazyJoinMeeting();
   const now = useNowTick();
@@ -617,6 +623,7 @@ export function useConsultantAppointmentsAdapter(
 
   return {
     role: "consultant",
+    now,
     detailHref: (vm) =>
       vm.appointmentId
         ? `/dashboard/consultant/${consultantId}/appointments/${vm.appointmentId}`
