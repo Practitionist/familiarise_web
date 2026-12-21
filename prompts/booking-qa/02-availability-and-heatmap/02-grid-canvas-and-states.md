@@ -173,7 +173,7 @@ Reading the grid with the DevTools MCP:
 
 ## HM-24 — This booking (consultant reschedule)
 
-**Why it matters:** on the grid that moves a booking, its own session must be visibly "this one". A confirmed consultation or mentorship has no Manage timings grid (its `…/timings` URL shows the Reschedule pointer, HM-45), so the expert's reschedule page is where this is read.
+**Why it matters:** on the grid that moves a booking, its own session must be visibly "this one". A confirmed consultation or mentorship has no Manage timings grid: while a confirmed session has not ended its `…/timings` URL shows the Reschedule pointer, and once the only confirmed session has ended the URL redirects to the allocate page, which shows the same pointer for a consultation (HM-45). So the expert's reschedule page is where this is read.
 
 **Steps:**
 

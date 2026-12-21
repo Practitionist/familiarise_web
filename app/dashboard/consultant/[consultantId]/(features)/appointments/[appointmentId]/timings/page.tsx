@@ -26,7 +26,7 @@ import { ManageTimingsClient } from "./ManageTimingsClient";
 /**
  * The host setting the times of their own webinar or class. A consultation or
  * mentorship has no grid here: its link leads on to the allocate page, or to
- * Reschedule once the learner holds a confirmed session.
+ * Reschedule while the learner holds a confirmed session that has not ended.
  *
  * `[appointmentId]` carries two different id shapes here, same as the list
  * that links here: a real `Appointment` row's id once one exists, or the
