@@ -19,7 +19,10 @@ import {
   allowsAgreedShortNotice,
   rescheduleReleasable,
 } from "@/lib/booking/reschedule-proposals";
-import { newTimeDoor } from "@/lib/appointments/new-time-door";
+import {
+  allocatePageHref,
+  newTimeDoor,
+} from "@/lib/appointments/new-time-door";
 import { isConfirmedStatus, isInactiveStatus } from "@/lib/appointments/status";
 import type { AppointmentVM } from "@/lib/appointments/view-model";
 import { rescheduleStatusOk } from "@/lib/appointments/consultee-affordances";
@@ -314,7 +317,18 @@ export function useConsultantAppointmentsAdapter(
     if (!navigating) setJoiningId(null);
   };
 
+  /**
+   * Where Timings leads: the timings page plans a webinar or class; a
+   * consultation or mentorship gets its times on the allocate page.
+   */
   const timingsHref = (vm: AppointmentVM): string | null => {
+    if (vm.kind === "CONSULTATION" || vm.kind === "MENTORSHIP") {
+      return allocatePageHref({
+        consultantId,
+        consultationId: vm.raw.appointment?.consultationId,
+        mentorshipId: vm.raw.appointment?.mentorshipId,
+      });
+    }
     const targetId =
       vm.id.startsWith("unscheduled-class-") ||
       vm.id.startsWith("unscheduled-webinar-")
@@ -322,12 +336,6 @@ export function useConsultantAppointmentsAdapter(
         : vm.appointmentId;
     if (!targetId) return null;
     return `/dashboard/consultant/${consultantId}/appointments/${targetId}/timings`;
-  };
-
-  const openTimings = (vm: AppointmentVM) => {
-    const href = timingsHref(vm);
-    if (!href) return;
-    router.push(href);
   };
 
   const trialJoinable = (vm: AppointmentVM) => {
@@ -392,11 +400,14 @@ export function useConsultantAppointmentsAdapter(
       vm.raw.liveSeats ?? 0,
     );
 
-    if (lifecycleOk && canOfferTimings(vm, timingsOk)) {
+    const timingsTarget =
+      lifecycleOk && canOfferTimings(vm, timingsOk) ? timingsHref(vm) : null;
+    if (timingsTarget) {
       items.push({
         key: "timings",
         label: "Timings",
-        onClick: () => openTimings(vm),
+        href: timingsTarget,
+        onClick: () => router.push(timingsTarget),
       });
     }
     const participantsUrl =

@@ -32,7 +32,6 @@ jest.mock(
   () => ({ ManageTimingsClient: () => <p>timings grid</p> }),
 );
 
-import * as React from "react";
 import { render, screen } from "@testing-library/react";
 import ManageTimingsPage from "../../app/dashboard/consultant/[consultantId]/(features)/appointments/[appointmentId]/timings/page";
 import { ALREADY_SCHEDULED_COPY } from "../../lib/scheduling/allocationMessages";
@@ -123,5 +122,45 @@ describe.each(["CONSULTATION", "MENTORSHIP"] as const)(
       mockReadDetail.mockResolvedValue(detail(kind, [session(72, false)]));
       await expect(open("ca-other")).rejects.toThrow("NOT_FOUND");
     });
+
+    const allocatePage = `/dashboard/consultant/ca-expert/requests/${REQUEST}/allocate?type=${
+      kind === "CONSULTATION" ? "consultation" : "subscription"
+    }`;
+
+    it.each([
+      ["nothing placed", []],
+      ["only held times", [session(72, true)]],
+      ["only sessions that are over", [session(-48, false)]],
+    ])("sends a booking with %s to the allocate page", async (_, rows) => {
+      mockReadDetail.mockResolvedValue(detail(kind, rows));
+      await expect(open()).rejects.toThrow(`REDIRECT ${allocatePage}`);
+    });
   },
 );
+
+describe("the timings URL of a class", () => {
+  it("still opens the timings page while no seat is sold", async () => {
+    mockReadDetail.mockResolvedValue({
+      appointment: {
+        id: APPT,
+        appointmentType: "CLASS",
+        occurrences: [session(72, false)],
+        participants: [],
+        consultation: null,
+        mentorship: null,
+        webinar: null,
+        trial: null,
+        class: {
+          id: REQUEST,
+          classPlan: {
+            title: "System design cohort",
+            totalSessions: 8,
+            expertProfile: expert,
+          },
+        },
+      },
+    });
+    render(await open());
+    expect(screen.getByText("timings grid")).toBeInTheDocument();
+  });
+});

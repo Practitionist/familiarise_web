@@ -205,3 +205,60 @@ describe("Timings on a class, from the booking page's own row", () => {
     );
   });
 });
+
+describe("where Timings leads", () => {
+  const REQUEST = "3c9d1f2a-5b6c-4d7e-8f90-a1b2c3d4e5f6";
+  const timings = (target: AppointmentVM) => {
+    const item = overflow(target).find((i) => i.key === "timings");
+    item?.onClick();
+    return { href: item?.href, pushed: mockPush.mock.calls[0]?.[0] };
+  };
+
+  it("a requested consultation goes to the allocate page", () => {
+    const href = `/dashboard/consultant/ca-expert/requests/${REQUEST}/allocate?type=consultation`;
+    expect(
+      timings(
+        vm(
+          "CONSULTATION",
+          [row(72, "SCHEDULED", true)],
+          { status: "PENDING", bucket: "inRequests" },
+          { consultationId: REQUEST },
+        ),
+      ),
+    ).toEqual({ href, pushed: href });
+  });
+
+  it("a paid mentorship with nothing placed goes to the allocate page", () => {
+    const href = `/dashboard/consultant/ca-expert/requests/${REQUEST}/allocate?type=subscription`;
+    expect(
+      timings(
+        vm(
+          "MENTORSHIP",
+          [],
+          { bucket: "needsAction", needsActionReason: "AWAITING_SCHEDULING" },
+          { mentorshipId: REQUEST },
+        ),
+      ),
+    ).toEqual({ href, pushed: href });
+  });
+
+  it("an unsold class keeps the timings page", () => {
+    const href = `/dashboard/consultant/ca-expert/appointments/${APPT}/timings`;
+    expect(
+      timings(vm("CLASS", [row(72, "SCHEDULED")], { status: "SCHEDULED" })),
+    ).toEqual({ href, pushed: href });
+  });
+
+  it("is not offered on a consultation whose request id the row does not carry", () => {
+    expect(
+      keys(
+        overflow(
+          vm("CONSULTATION", [row(72, "SCHEDULED", true)], {
+            status: "PENDING",
+            bucket: "inRequests",
+          }),
+        ),
+      ),
+    ).not.toContain("timings");
+  });
+});

@@ -171,22 +171,22 @@ Reading the grid with the DevTools MCP:
 
 **Probe further:** the toast says "Slots" and "scheduling period"; the chip says "Scheduling period" or "This cycle". Is the vocabulary consistent? COPY note.
 
-## HM-24 — This booking (Manage timings)
+## HM-24 — This booking (consultant reschedule)
 
-**Why it matters:** on Manage timings the booking's own session must be visibly "this one" and movable only outside 24 h.
+**Why it matters:** on the grid that moves a booking, its own session must be visibly "this one". A confirmed consultation or mentorship has no Manage timings grid (its `…/timings` URL shows the Reschedule pointer, HM-45), so the expert's reschedule page is where this is read.
 
 **Steps:**
 
-1. As H1 open `/dashboard/consultant/[H1 cid]/appointments/[F-BUSY aid]/timings`. Find Tue D+1 18:00.
+1. As H1 open `/dashboard/consultant/[H1 cid]/appointments/[F-BUSY aid]/reschedule`. Find Tue D+1 18:00.
 2. Hover it; click it.
-3. Leave with Cancel. Don't save.
+3. Leave with Cancel. Don't submit.
 
 **Expect:**
 
-- An ink-outlined "This booking" block (2 px border, no hue) with a person icon; tooltip "This booking" / "Consultation" / "Click to change this time" (or "Past session").
-- If D+1 18:00 is more than 24 h away, clicking deselects the session (so a new time can be picked); within 24 h the click toasts "Session too soon" / "This session starts within 24 hours and cannot be rescheduled."
+- An ink-outlined "This booking" block (2 px border, no hue) with a person icon; tooltip "This booking" / "Consultation" / "Click to change this time" (or "Past session", or "Not being moved" for a session the move leaves in place).
+- Record what the click does (deselects the session so a new time can be picked, or a toast), and whether it differs inside 24 h.
 
-**Probe further:** what does the page say about what happens to B3 if H1 saves a new time here (proposal? instant move?). That decides 03's consultant-reschedule cases; quote it.
+**Probe further:** what does the page say about what happens to B3 if H1 proposes a new time here (it waits for B3's acceptance)? That decides 03's consultant-reschedule cases; quote it.
 
 ## HM-25 — Being moved
 
@@ -194,7 +194,7 @@ Reading the grid with the DevTools MCP:
 
 **Setup:** a booking from 03 with an open consultee reschedule (session `isTentative = true`, `completionStatus = 'RESCHEDULED'`). If none exists, BLOCKED (run after 03).
 
-**Steps:** as the host, open that booking's reschedule or manage timings grid and any other H1 grid covering the same time. Click the cell.
+**Steps:** as the host, open that booking's reschedule grid and any other H1 grid covering the same time. Click the cell.
 
 **Expect:** amber dashed "Being moved" block with a move icon; tooltip hint "Released by a reschedule and waiting for a new time."; click toast "Session being rescheduled". On other bookings' grids the time still occupies H1 (RESCHEDULED rows still occupy) and paints Booked or Being moved (record which).
 
@@ -252,7 +252,7 @@ Reading the grid with the DevTools MCP:
 
 **Setup:** as H4 create a free 60-min consultation "qa-HM-29" and publish it. As B1 book it on Wed D+2 at the first time offered (10:00 IST = 04:30Z = 10:15 NPT). Free, so no gateway is needed.
 
-**Steps:** as H4 open `/dashboard/consultant/[H4 cid]/appointments/[aid]/timings`. Read the row labels and the custom window. As B1 open the same booking's reschedule page.
+**Steps:** as H4 open `/dashboard/consultant/[H4 cid]/appointments/[aid]/reschedule`. Read the row labels and the custom window. As B1 open the same booking's reschedule page.
 
 **Expect:** H4 sees row labels at :15/:45 (e.g. "10:15"), cells 30 min tall, the booking block at 10:15–11:15, the rest of the 10:15–12:15 window as free cells, no half-cell offset. B1 sees the same instants at 10:00–11:00 IST.
 
