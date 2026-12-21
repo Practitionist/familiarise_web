@@ -354,6 +354,13 @@ partial success returns `partial`, `placedSessions`, `requiredSessions` and
 `unplacedSessions`; a refusal returns `SLOT_SHORTAGE` with `placeableSessions`
 so the client can offer the partial option instead of a dead end. The consultee
 learns of it through the Novu workflow `appointment-partially-scheduled`.
+The grid offers the partial save for a mentorship only. A class saved in part
+is replaced, not added to, by its next save, because the allocator appends only
+when the request carries `topUp` and the grid sends that only for a booking with
+an entitlement; so the class dialog states how many sessions fit, links to
+Availability and places nothing (`classOffer` in `UnifiedCalendar.tsx`). The
+phone button (`MobileAutoSchedule`) exists for a consultation and a mentorship
+only.
 
 The allocator lives in `lib/booking/allocation/`. `allocate` (`allocate.ts`) routes to
 one file per mode: `modes/auto.ts` (`autoAllocate`), `modes/manual.ts`
