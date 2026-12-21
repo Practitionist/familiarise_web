@@ -149,11 +149,14 @@ read, so a lost race becomes a clean zero-row answer. A payment that commits
 after the statement's snapshot can still hit the `Restrict` foreign key; treat
 that error as the same lost race, never as a reason to cascade.
 
-The allocator's form is `tx.appointment.deleteMany({ where: { id, payment:
-{ none: {} } } })`. A count of zero means a Payment committed between the read
-and the write, so the caller keeps the appointment and strips only its
-sessionless slots (`deleteExistingAppointments` in
-`lib/booking/allocation/commit/release-tentative.ts`). Requests are retired by status: `DELETE
+A re-plan never deletes the appointment at all: it strips only the replaceable
+sessions and writes the new ones on the same row, so a booking keeps one id
+whether or not a Payment points at it (`deleteExistingAppointments` in
+`lib/booking/allocation/commit/release-tentative.ts`). Its reschedule branch
+still deletes an appointment the release emptied, as
+`tx.appointment.deleteMany({ where: { id, payments: { none: {} } } })`; a count
+of zero means a Payment committed between the read and the write, so the
+appointment stays. Requests are retired by status: `DELETE
 /api/bookings/consultations/{id}` and its subscription twin answer **405** with
 `code: "DELETE_NOT_SUPPORTED"`, and
 `__tests__/payments/appointment-delete-forbidden.test.ts` keeps the six sweep
@@ -519,6 +522,7 @@ Recognise these leftovers and delete them; never reintroduce them.
 - `EVENT_WAITLIST_RENOTIFY_COOLDOWN_MS` and `EVENT_WAITLIST_RETENTION_MS`: replaced by `INTEREST_RENOTIFY_COOLDOWN_MS` and `INTEREST_RETENTION_MS` in `lib/booking/interest/lifecycle.ts`, which slot backup interest now shares (it used to notify a row once ever and never purge).
 - A capacity PATCH that wrote the submitted value as the instance override on every save, so an untouched field pinned an override: an override equal to the plan's default is stored as null (`capacityOverrideFor`).
 - Re-planning a live webinar or class through Manage timings: refused with 409 `USE_RETIME`; a webinar is re-timed and a class moves as a series (`retimeClassSeries`).
+- A re-plan that deleted the appointment when no payment, held session or history row protected it, so the booking came back under a new id: the row is kept and only its replaceable sessions are freed.
 - `datetime-local` event times in the webinar editor and the class make-up, and the re-time dialog's blind date + time select (`retimeStartsOn`): replaced by the single-time picker and `event-time-rules.ts`.
 - `SingleSessionPicker`, `TrialSlotPicker`, `TrialScheduleCalendar`, `TrialBookingModal`, the expert page's `SlotList`/`slot-list-policy`/`day-state`, and the class editor's and organisation allocate dialog's `datetime-local` boxes: replaced by `SingleTimePicker`.
 - The INSTANT "contended → request" arm of `consultationCtaFor`: a held time is taken; the request door refuses instant-booking experts.

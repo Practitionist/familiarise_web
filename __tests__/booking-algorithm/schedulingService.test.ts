@@ -102,11 +102,11 @@ function makeMockTx() {
         occurrences: [],
       }),
       delete: jest.fn(),
-      // B-P1-05 — the payment guard rides in the delete's WHERE clause, so
-      // deleteExistingAppointments deletes appointments via deleteMany.
-      // count: 1 = "deleted" (no payment appeared); tests override to 0 for
-      // the payment-appeared race.
+      // A reschedule deletes an emptied appointment with the payment guard in
+      // the delete's WHERE; count: 1 = "deleted" (no payment appeared).
       deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+      // A full re-plan clears the replaced plan's batch key on the kept row.
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     appointmentParticipant: {
       // Live seats on the event; a sold webinar/class refuses a re-plan.
@@ -563,11 +563,9 @@ describe("Manual allocation", () => {
     );
   });
 
-  it("should delete existing appointments before creating new ones", async () => {
+  it("keeps the existing appointment and writes the new times on it", async () => {
     mockTx.consultation.findUnique.mockResolvedValue(makeConsultationEvent());
-    // Simulate existing appointments to delete
-    // First findMany: reschedule detection (needs occurrences)
-    // Second findMany: deleteExistingAppointments full-delete path
+    // The same rows answer the reschedule detection and the re-plan's read.
     mockTx.appointment.findMany.mockResolvedValue([
       { id: "old-apt-1", occurrences: [], participants: [] },
     ]);
@@ -579,10 +577,11 @@ describe("Manual allocation", () => {
       slots: ["2025-01-06T10:00:00Z", "2025-01-06T10:30:00Z"],
     });
 
-    // B-P1-05 — the delete carries its own payment guard in the WHERE clause.
-    expect(mockTx.appointment.deleteMany).toHaveBeenCalledWith({
-      where: { id: "old-apt-1", payments: { none: {} } },
-    });
+    expect(mockTx.appointment.deleteMany).not.toHaveBeenCalled();
+    expect(mockTx.appointment.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "old-apt-1" } }),
+    );
+    expect(mockTx.appointment.create).not.toHaveBeenCalled();
   });
 
   it("should return validation warnings on success", async () => {
@@ -2359,39 +2358,8 @@ describe("createAppointments - grouping and validation", () => {
 // ─── deleteExistingAppointments (tested indirectly) ─────────────────────────
 
 describe("deleteExistingAppointments", () => {
-  it("should delete all existing appointments for manual allocation", async () => {
+  it("a full re-plan keeps the appointment, reuses it and strips only its sessions", async () => {
     mockTx.consultation.findUnique.mockResolvedValue(makeConsultationEvent());
-    // findMany for reschedule detection and delete returns existing appointments
-    // Must include occurrences for reschedule detection in manualAllocate
-    mockTx.appointment.findMany.mockResolvedValue([
-      { id: "old-1", occurrences: [], participants: [] },
-      { id: "old-2", occurrences: [], participants: [] },
-    ]);
-
-    await allocate({
-      eventType: "consultation",
-      eventId: "consult-1",
-      mode: "manual",
-      slots: ["2025-01-06T10:00:00Z", "2025-01-06T10:30:00Z"],
-    });
-
-    // B-P1-05 — the delete carries its own payment guard: a Payment that
-    // commits between the earlier read and this write must not be
-    // cascade-destroyed (Payment.appointment is onDelete: Cascade).
-    expect(mockTx.appointment.deleteMany).toHaveBeenCalledWith({
-      where: { id: "old-1", payments: { none: {} } },
-    });
-    expect(mockTx.appointment.deleteMany).toHaveBeenCalledWith({
-      where: { id: "old-2", payments: { none: {} } },
-    });
-  });
-
-  // ── B-P1-05: the delete refuses when a payment appeared mid-transaction ────
-  it("B-P1-05: full-delete keeps the appointment and strips only its slots when a payment appeared", async () => {
-    mockTx.consultation.findUnique.mockResolvedValue(makeConsultationEvent());
-    // Both appointments read as payment-less. The guarded delete of "old-2"
-    // then matches ZERO rows — a checkout's Payment committed between the
-    // read and the delete (the race). "old-1" deletes normally.
     mockTx.appointment.findMany.mockResolvedValue([
       {
         id: "old-1",
@@ -2407,17 +2375,7 @@ describe("deleteExistingAppointments", () => {
         participants: [{ userId: "consultant-1" }],
         _count: { payments: 0 },
       },
-      {
-        id: "old-2",
-        occurrences: [],
-        participants: [],
-        _count: { payments: 0 },
-      },
     ]);
-    mockTx.appointment.deleteMany.mockImplementation(
-      async ({ where }: { where: { id: string } }) =>
-        where.id === "old-2" ? { count: 0 } : { count: 1 },
-    );
 
     const result = await allocate({
       eventType: "consultation",
@@ -2427,21 +2385,26 @@ describe("deleteExistingAppointments", () => {
     });
 
     expect(result.success).toBe(true);
-    // The raced appointment was KEPT (no unconditional delete) and, being a
-    // consultation's 1:1 appointment holding the @unique event FK, the new
-    // slots were attached to it via update (REUSE) instead of create.
+    // No payment protects the row, and it is still never deleted: the new
+    // times are attached to it, so its id outlives the re-plan.
+    expect(mockTx.appointment.deleteMany).not.toHaveBeenCalled();
     expect(mockTx.appointment.update).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: "old-2" } }),
+      expect.objectContaining({ where: { id: "old-1" } }),
     );
     expect(mockTx.appointment.create).not.toHaveBeenCalled();
     // Its sessionless slots were stripped so they no longer block availability.
     expect(mockTx.appointmentOccurrence.deleteMany).toHaveBeenCalledWith({
       where: {
-        appointmentId: "old-2",
+        appointmentId: "old-1",
         meeting: { is: null },
         deletedAt: null,
         completionStatus: { not: "CANCELLED" },
       },
+    });
+    // The replaced plan's batch key goes, unless a payment points at the row.
+    expect(mockTx.appointment.updateMany).toHaveBeenCalledWith({
+      where: { id: "old-1", payments: { none: {} } },
+      data: { allocationIdempotencyKey: null },
     });
   });
 
@@ -2739,7 +2702,7 @@ describe("deleteExistingAppointments", () => {
     expect(mockTx.appointment.update).not.toHaveBeenCalled();
   });
 
-  it("B8: still hard-deletes a non-payment appointment on full-delete", async () => {
+  it("keeps a non-payment appointment on a full re-plan and strips only its sessions", async () => {
     mockTx.mentorship.findUnique.mockResolvedValue(makeSubscriptionEvent());
 
     mockTx.appointment.findMany.mockResolvedValue([
@@ -2759,11 +2722,14 @@ describe("deleteExistingAppointments", () => {
     });
 
     expect(result.success).toBe(true);
-    // B-P1-05 — hard delete survives, but as a payment-guarded deleteMany:
-    // the WHERE re-checks at write time so a Payment committing mid-txn can
-    // never be cascade-destroyed.
-    expect(mockTx.appointment.deleteMany).toHaveBeenCalledWith({
-      where: { id: "no-pay-1", payments: { none: {} } },
+    expect(mockTx.appointment.deleteMany).not.toHaveBeenCalled();
+    expect(mockTx.appointmentOccurrence.deleteMany).toHaveBeenCalledWith({
+      where: {
+        appointmentId: "no-pay-1",
+        meeting: { is: null },
+        deletedAt: null,
+        completionStatus: { not: "CANCELLED" },
+      },
     });
   });
 
