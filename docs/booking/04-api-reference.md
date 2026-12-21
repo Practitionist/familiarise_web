@@ -121,7 +121,7 @@ Subscription and class validate endpoints return additional fields:
 
 **Method**: `PATCH /api/bookings/{type}/{id}/allocate`
 
-Creates or replaces appointments for an event. Three allocation modes:
+Places or replaces an event's sessions on its one booking row. Three allocation modes:
 
 ```mermaid
 sequenceDiagram
@@ -168,6 +168,24 @@ System finds the first available slots automatically. For consultations/webinars
 ```
 
 Slot count must be an exact multiple of `slotsPerSession`. Duplicates are rejected.
+
+### A save on an event that already has sessions
+
+The body does not say whether a save adds or re-plans; the server decides from stored state (`resolveAllocationModeAndPastSlots` in `lib/booking/allocation/counts.ts`).
+
+| Event                                            | The save                                                            | Result                                                                               |
+| ------------------------------------------------ | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Any, with a released session awaiting a new time | Exactly the released sessions                                       | The release is replaced; every other session stays.                                  |
+| Mentorship holding a confirmed session           | The open plan week's batch                                          | Adds.                                                                                |
+| Class holding K of its T sessions, no live seat  | `isAuto: true`                                                      | Adds the missing T − K; 200 with `noChange: true` when none is missing or none fits. |
+|                                                  | `slots` for at most T − K sessions                                  | Adds; fewer than T − K needs `allowPartial: true` (400 `SLOT_SHORTAGE` otherwise).   |
+|                                                  | `slots` for the whole plan (T, less delivered or imminent sessions) | Re-plans on the same booking row.                                                    |
+|                                                  | `slots` for any other count                                         | 400 `VALIDATION_ERROR`, naming both counts.                                          |
+| Class or webinar with a live seat                | Anything but `topUp: true`                                          | 409 `USE_RETIME`.                                                                    |
+
+`topUp: true` forces the add. It is needed only to append sessions to a class that has sold a seat, or beyond the plan's total; it is honoured for the expert and staff, as `allowPartial` and `override` are.
+
+A re-plan never changes the booking's id: the `Appointment` row is kept and only its replaceable sessions are replaced.
 
 ### Requested Mode Request
 
@@ -429,4 +447,5 @@ Validates URL path parameter `{id}`. Accepts UUID (`xxxxxxxx-xxxx-xxxx-xxxx-xxxx
 
 ## Deprecated & Superseded Approaches
 
+- **A class save that added only when the body carried `topUp`.** Without the flag a second save re-planned the class; the add is now derived, and the flag is needed only for a sold class or sessions beyond the plan's total.
 - **Per-row availability writes.** `POST /api/scheduling/availability/{weekly,custom}`, `PUT`/`PATCH`/`DELETE` on `{weekly,custom}/[id]` and the custom list `GET` had no caller and none of the whole-schedule save's protections. Deleted; write hours through `PUT /api/user/consultants/[id]`.

@@ -44,9 +44,9 @@ Clicking any atom of a picked session removes that whole session and nothing els
 `components/scheduling/SessionTray.tsx` holds everything about the picks, in a panel right of the grid from 1280 px and docked under it below that, so the grid keeps the height. From top to bottom it shows:
 
 - the progress sentence, which doubles as the "Go to selection" scroll control once something is picked, over a meter of picked against needed sessions;
-- the plan meters: "This week" from the subscription quota (`quotaFooterText` in `lib/scheduling/grid-quota.ts`), "Plan total" from the entitlement, and "Per day" from the quota's `perDayCap` or, for a class, `maxSessionsPerDayFor` (`utils/scheduling-engine/sessionCaps.ts`);
+- the plan meters: "This week" from the subscription quota (`quotaFooterText` in `lib/scheduling/grid-quota.ts`), "Plan total" from the entitlement or, for a class the grid is adding to, from `classProgress` (`lib/appointments/class-progress.ts`), and "Per day" from the quota's `perDayCap` or, for a class, `maxSessionsPerDayFor` (`utils/scheduling-engine/sessionCaps.ts`);
 - the numbered picks ("Session 2 · Thu 13 Nov · 6:30 pm–7:30 pm"), each with a remove button, then a dashed placeholder for the next one while more are needed;
-- the plan warnings passed in through `UnifiedCalendar`'s `warnings` prop;
+- the plan warnings passed in through `UnifiedCalendar`'s `warnings` prop, and, while a class takes only its missing sessions, the note that its dates start at its first scheduled session;
 - the legend (`SlotStatusLegend`, handed in by `SafeUnifiedCalendar`), trimmed to the painted looks with live counts (`legendKeysFor`), with the not-available reasons together under a "Not available" heading;
 - the freshness label and the "limits counted in" zone note;
 - the screen-reader progress line ("1 of 3 times picked", announced politely);
