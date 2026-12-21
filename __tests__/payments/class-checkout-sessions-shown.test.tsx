@@ -1,8 +1,11 @@
-/** The class checkout page sends the session numbers it shows. */
+/**
+ * The class checkout page sends the session numbers it shows, and reads the
+ * offer again when checkout answers that they changed.
+ */
 jest.mock("@/lib/auth-client", () => ({ useSession: () => ({ data: null }) }));
 
 import * as React from "react";
-import { render, renderHook, waitFor } from "@testing-library/react";
+import { act, render, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import { useClassCheckout } from "@/app/checkout/plans/adapters/use-class-checkout";
@@ -91,7 +94,12 @@ async function openCheckout() {
 
 /** The text of the details the page shows the buyer. */
 const shownDetails = (adapter: ReturnType<typeof useClassCheckout>) =>
-  render(<>{adapter.detailRows}</>).container.textContent;
+  render(
+    <>
+      {adapter.detailsBanner}
+      {adapter.detailRows}
+    </>,
+  ).container.textContent;
 
 beforeEach(() => {
   // Only the clock is faked: the query and the hook keep their real timers.
@@ -132,4 +140,50 @@ it("sends the session numbers its 'You are buying' row shows", async () => {
     eventId: "class-1",
     classSessionsShown: [2, 4],
   });
+});
+
+it("reads the offer again on CLASS_PRICE_CHANGED, shows the new sessions and price, and says they changed", async () => {
+  const page = await openCheckout();
+  expect(fetchPlan).toHaveBeenCalledTimes(1);
+  // Session 2 starts while the page is open; the plan itself is unchanged.
+  jest.setSystemTime(OPENED_AT + 2 * HOUR);
+
+  let toldBuyer: boolean | undefined;
+  act(() => {
+    toldBuyer = page.current.onCheckoutRefusal?.({
+      error: "The sessions on offer for this batch changed.",
+      errorType: "BOOKING_RULE_ERROR",
+      code: "CLASS_PRICE_CHANGED",
+    });
+  });
+
+  await waitFor(() =>
+    expect(page.current.checkoutPlanFields?.classSessionsShown).toEqual([4]),
+  );
+  expect(fetchPlan).toHaveBeenCalledTimes(2);
+  // The shell still shows the refusal's own sentence as a toast.
+  expect(toldBuyer).toBe(false);
+  expect(page.current.basePricePaise).toBe(25_000);
+  const details = shownDetails(page.current);
+  expect(details).toContain("Session 4 of 4");
+  expect(details).toContain(
+    "The sessions on offer changed. Check the sessions and the price, then confirm again. You have not been charged.",
+  );
+});
+
+it("leaves every other refusal to the shell and keeps what it shows", async () => {
+  const page = await openCheckout();
+
+  let toldBuyer: boolean | undefined;
+  act(() => {
+    toldBuyer = page.current.onCheckoutRefusal?.({
+      error: "Class is full",
+      errorType: "EVENT_FULL",
+    });
+  });
+
+  expect(toldBuyer).toBe(false);
+  expect(fetchPlan).toHaveBeenCalledTimes(1);
+  expect(page.current.detailsBanner).toBeUndefined();
+  expect(page.current.checkoutPlanFields?.classSessionsShown).toEqual([2, 4]);
 });

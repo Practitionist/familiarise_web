@@ -31,6 +31,7 @@ import {
   type CheckoutSearchParams,
 } from "../components/PlanCheckoutShell";
 import { CheckoutTotalNotes } from "../components/CheckoutTotals";
+import type { CheckoutApiError } from "../utils";
 import {
   eventMockErrorCopy,
   loadErrorMessage,
@@ -112,6 +113,8 @@ export function useClassCheckout(
   searchParams: CheckoutSearchParams,
 ): CheckoutPlanAdapter {
   const [staleError, setStaleError] = useState<string | null>(null);
+  // Set once checkout refused because the sessions on sale are not the ones shown.
+  const [sessionsChanged, setSessionsChanged] = useState(false);
   // One zone for the whole page: the batch derivation, the late-join price and
   // the session times must all resolve in the viewer's own saved zone.
   const viewer = useViewerZone();
@@ -140,19 +143,21 @@ export function useClassCheckout(
   useReportPlanLoadError(checkoutPlanQuery.error);
 
   // The batch named by ?eventId= (never silently another one), else the first
-  // joinable batch; its card carries the late-join price.
+  // joinable batch; its card carries the late-join price. Derived as of each
+  // read of the plan, so a re-read moves the sessions on offer with the clock.
   const eventId = validatedSearchParams?.eventId;
+  const offerReadAt = checkoutPlanQuery.dataUpdatedAt;
   const batch = useMemo(() => {
     const plan = planData?.data;
     if (!plan) return null;
-    const cards = deriveBatchCards(plan, plan.classes, new Date(), {
+    const cards = deriveBatchCards(plan, plan.classes, new Date(offerReadAt), {
       timeZone: viewer.zone,
     });
     const pick = eventId
       ? cards.find((c) => c.classId === eventId)
       : cards.find((c) => c.canEnrol);
     return pick?.canEnrol ? pick : null;
-  }, [planData, eventId, viewer.zone]);
+  }, [planData, eventId, viewer.zone, offerReadAt]);
   const availableClassId = batch?.classId ?? null;
   const batchPricePaise =
     batch?.enrolment.state === "open"
@@ -219,6 +224,20 @@ export function useClassCheckout(
     [batch, planDetails],
   );
 
+  // Checkout sold nothing because the sessions on sale moved: read the offer
+  // again now. The shell still shows the refusal's own sentence.
+  const { refetch: readOfferAgain } = checkoutPlanQuery;
+  const onCheckoutRefusal = useCallback(
+    (errorData: CheckoutApiError) => {
+      if (errorData.code === "CLASS_PRICE_CHANGED") {
+        setSessionsChanged(true);
+        void readOfferAgain();
+      }
+      return false;
+    },
+    [readOfferAgain],
+  );
+
   const complete = planData && planDetails && consultantDetails && userDetails;
   const totalSessions = planDetails?.totalSessions;
   const sessionsPerWeek = planDetails?.sessionsPerWeek || 2;
@@ -243,6 +262,15 @@ export function useClassCheckout(
       title: planDetails?.title || "Online Class",
     },
     detailsTitle: "Class Details",
+    detailsBanner: sessionsChanged ? (
+      <div
+        role="alert"
+        className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+      >
+        The sessions on offer changed. Check the sessions and the price, then
+        confirm again. You have not been charged.
+      </div>
+    ) : undefined,
     detailRows: (
       <>
         {batch && (
@@ -327,6 +355,7 @@ export function useClassCheckout(
     ),
     checkoutPlanFields,
     soldOut: false,
+    onCheckoutRefusal,
     mockFlow: { kind: "unified", type: "CLASS" },
     preflight,
     describeMockError: mockErrorCopy,
