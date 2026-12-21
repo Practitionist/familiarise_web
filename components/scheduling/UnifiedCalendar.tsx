@@ -2132,8 +2132,8 @@ export function UnifiedCalendar({
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  Open Availability
-                  <span className="sr-only"> (opens in a new tab)</span>
+                  Open Availability{" "}
+                  <span className="sr-only">(opens in a new tab)</span>
                 </a>
               </Button>
             </AlertDialogFooter>

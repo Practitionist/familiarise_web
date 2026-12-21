@@ -89,6 +89,39 @@ const refusals = [
   },
 ];
 
+describe("a refusal naming only the second half-hour of a picked session", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockManualAllocate.mockResolvedValue({
+      success: false,
+      selectedSlots: [],
+      httpStatus: 400,
+      errorCode: "VALIDATION_ERROR",
+      takenSlotStarts: [new Date(FIRST + ATOM).toISOString()],
+    });
+  });
+
+  it("drops that whole session, never half of it", async () => {
+    jest.useFakeTimers();
+    const view = render(<Probe />);
+    act(() => api?.setSelectedSlots([...atoms(FIRST), ...atoms(SECOND)]));
+
+    await act(async () => {
+      await api?.manualAllocate();
+    });
+    await act(async () => {
+      jest.runOnlyPendingTimers();
+    });
+
+    expect(mockManualAllocate).toHaveBeenCalledTimes(1);
+    expect(view.container.querySelector("span")).toHaveAttribute(
+      "data-starts",
+      `${SECOND},${SECOND + ATOM}`,
+    );
+    jest.useRealTimers();
+  });
+});
+
 describe.each(refusals)("$name", ({ answer, title }) => {
   beforeEach(() => {
     jest.clearAllMocks();
