@@ -272,3 +272,55 @@ describe("a mentorship's Schedule remaining sessions", () => {
     expect(html).not.toContain(PLACE_REST);
   });
 });
+
+describe("an action that leads to another page", () => {
+  const upcoming = () =>
+    page(mentorshipDetail([{ hoursOut: 20, status: "SCHEDULED" }]));
+  const link = (href: string, label: string) =>
+    new RegExp(`<a [^>]*href="${href}"[^>]*>${label}</a>`);
+
+  it("is a link beside the sessions, so it opens in a new tab and its address can be copied", () => {
+    overflowItems = [
+      {
+        key: "place-remaining",
+        label: "Schedule remaining sessions",
+        href: "/allocate",
+        onClick: () => undefined,
+      },
+    ];
+    const html = upcoming();
+    expect(html).toMatch(link("/allocate", "Schedule remaining sessions"));
+    expect(html).not.toMatch(/<button[^>]*>Schedule remaining sessions/);
+  });
+
+  it("is a link in the Manage booking row too", () => {
+    overflowItems = [
+      {
+        key: "ops-hint",
+        label: "Ops panel",
+        href: "/dashboard/staff/appointments/appt-1",
+        onClick: () => undefined,
+      },
+    ];
+    expect(upcoming()).toMatch(
+      link("/dashboard/staff/appointments/appt-1", "Ops panel"),
+    );
+  });
+
+  it("stays a button when it opens a dialog, or is disabled", () => {
+    overflowItems = [
+      { key: "retime", label: "Move to a new date", onClick: () => undefined },
+      {
+        key: "new-time",
+        label: "Place a new time",
+        href: "/allocate",
+        disabled: true,
+        onClick: () => undefined,
+      },
+    ];
+    const html = upcoming();
+    expect(html).toMatch(/<button[^>]*>Move to a new date<\/button>/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Place a new time/);
+    expect(html).not.toMatch(/<a [^>]*>Place a new time/);
+  });
+});

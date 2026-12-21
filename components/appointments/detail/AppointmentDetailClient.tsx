@@ -745,21 +745,39 @@ export function AppointmentDetailClient({
   const manageItems = placed.filter(
     (item) => !chatItems.includes(item) && !scheduleItems.includes(item),
   );
-  const renderActionButton = (item: OverflowItem) => (
-    <Button
-      key={item.key}
-      variant="outline"
-      size="sm"
-      disabled={item.disabled}
-      onClick={clickOf(item)}
-      className={cn(
-        item.destructive &&
-          "border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700 dark:border-red-900/40 dark:text-red-400 dark:hover:bg-red-900/20",
-      )}
-    >
-      {item.label}
-    </Button>
-  );
+  // An action that leads to another page is a real link, as in the list's row
+  // menu and sheet; one that opens a dialog or the chat sheet stays a button.
+  const renderActionButton = (item: OverflowItem) => {
+    const className = cn(
+      item.destructive &&
+        "border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700 dark:border-red-900/40 dark:text-red-400 dark:hover:bg-red-900/20",
+    );
+    if (item.href && !item.chat && !item.disabled) {
+      return (
+        <Button
+          key={item.key}
+          variant="outline"
+          size="sm"
+          asChild
+          className={className}
+        >
+          <Link href={item.href}>{item.label}</Link>
+        </Button>
+      );
+    }
+    return (
+      <Button
+        key={item.key}
+        variant="outline"
+        size="sm"
+        disabled={item.disabled}
+        onClick={clickOf(item)}
+        className={className}
+      >
+        {item.label}
+      </Button>
+    );
+  };
   const scheduleActions =
     scheduleItems.length > 0 ? (
       <div className="flex flex-wrap items-center gap-2">
