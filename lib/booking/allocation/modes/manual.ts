@@ -494,7 +494,7 @@ export async function manualAllocate(
     );
 
     if (!validation.isValid) {
-      throw validationRefusal(validation.errors);
+      throw validationRefusal(validation.errors, validation.conflicts);
     }
     if (txOptions.checkOnly) return { success: true, appointments: [] };
 

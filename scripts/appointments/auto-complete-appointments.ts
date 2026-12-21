@@ -115,7 +115,7 @@ import { reportNoticesUnprepared } from "@/lib/booking/session-outcome-sweep";
 
 // Only complete appointments that ended at least 1 hour ago
 // This gives buffer time for any post-session activities
-const COMPLETION_BUFFER_HOURS = 1;
+export const COMPLETION_BUFFER_HOURS = 1;
 // Sessions judged per bite when the caller passes no bite; each may ask Stream
 // for its call report.
 const MAX_SLOT_OUTCOMES_PER_BITE = 500;
@@ -245,7 +245,8 @@ function completableTrialWhere(bufferTime: Date) {
   } satisfies Prisma.TrialWhereInput;
 }
 
-function undecidedSlotWhere(bufferTime: Date) {
+/** A confirmed session past its buffer with no outcome: the slot pass's cohort and the scheduling gauge's. */
+export function undecidedSlotWhere(bufferTime: Date) {
   return {
     endsAt: { lt: bufferTime },
     isTentative: false,

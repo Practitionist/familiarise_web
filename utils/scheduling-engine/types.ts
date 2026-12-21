@@ -299,7 +299,10 @@ export interface AllocationResult {
    * COULD have placed. Zero means offering a partial allocation is pointless.
    */
   placeableSessions?: number;
-  /** On TIMES_TAKEN: the 30-minute interval starts (ISO) another writer holds. */
+  /**
+   * The picked 30-minute interval starts (ISO) that are not free: held by
+   * another writer on TIMES_TAKEN, already booked on a pre-save refusal.
+   */
   takenSlotStarts?: string[];
   /** On ALLOCATION_RACE: when a retry may succeed. */
   retryAfterSeconds?: number;

@@ -354,6 +354,13 @@ partial success returns `partial`, `placedSessions`, `requiredSessions` and
 `unplacedSessions`; a refusal returns `SLOT_SHORTAGE` with `placeableSessions`
 so the client can offer the partial option instead of a dead end. The consultee
 learns of it through the Novu workflow `appointment-partially-scheduled`.
+The grid offers the partial save for a mentorship only. A class saved in part
+is replaced, not added to, by its next save, because the allocator appends only
+when the request carries `topUp` and the grid sends that only for a booking with
+an entitlement; so the class dialog states how many sessions fit, links to
+Availability and places nothing (`classOffer` in `UnifiedCalendar.tsx`). The
+phone button (`MobileAutoSchedule`) exists for a consultation and a mentorship
+only.
 
 The allocator lives in `lib/booking/allocation/`. `allocate` (`allocate.ts`) routes to
 one file per mode: `modes/auto.ts` (`autoAllocate`), `modes/manual.ts`
@@ -402,6 +409,18 @@ party. A client must branch on `errorCode`, never on the message wording: only
 `ALREADY_ALLOCATED` closes the dialog and drops the row; every other code keeps
 the dialog open and refetches the grid, because the underlying request is still
 live and retriable.
+
+The check before the write is not part of that family: a picked time it finds
+outside the rules is a 400 `VALIDATION_ERROR` with one plain sentence
+(`validationRefusal` in `lib/booking/allocation/refusal-copy.ts`). When a
+by-hand save is refused there as a booked time (`[CONFLICT]`, the host's
+calendar or the learner's), the 400 also names the booked picks in
+`takenSlotStarts`, from the validator's structured `conflicts`. The grid treats
+named times alike at either status (`classifyAllocationFailure` in
+`hooks/scheduling/useScheduling.ts`): those picks leave the selection, the other
+picks stay, the toast names the times and the grid refetches. The status stays
+400 because every mode's pre-save refusal is one, and clients read a 409 as "the
+calendar moved under a valid request".
 
 Every session start obeys one lead-time contract, `leadMsFor(purpose, { settled })`
 in `lib/booking/lead-time.ts`: `book` (an instant checkout) is 15 minutes;

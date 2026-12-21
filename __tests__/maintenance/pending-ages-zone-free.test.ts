@@ -8,6 +8,10 @@
  */
 import { Prisma } from "@prisma/client";
 
+jest.mock("@/lib/cron/scheduling-ages", () =>
+  jest.requireActual("../fixtures/scheduling-ages-idle"),
+);
+
 import { readPendingAges } from "@/lib/cron/pending-ages";
 
 const GAUGES = {

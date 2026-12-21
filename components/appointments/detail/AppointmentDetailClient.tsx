@@ -488,11 +488,10 @@ export function AppointmentDetailClient({
 
   const { vm } = mapped;
   // Class host controls are for the plan's host and whoever acts on that
-  // host's dashboard; the routes refuse co-hosts and co-instructors. A
-  // cancelled or finished class has nothing left to move or make up.
+  // host's dashboard; the routes refuse co-hosts and co-instructors. A class
+  // with no session ahead still owes the make-up of a session its host cancelled.
   const classControls =
     vm.bucket !== "cancelled" &&
-    vm.bucket !== "past" &&
     (role === "consultee" ||
       !consultantId ||
       vm.expertProfileId === consultantId);
@@ -866,10 +865,12 @@ export function AppointmentDetailClient({
     detail.appointment.mentorship?.mentorshipPlan?.sessionsPerWeek ??
     detail.appointment.class?.classPlan?.sessionsPerWeek ??
     null;
-  // Move every session 24 h or more away to a new weekly pattern.
+  // Move every session 24 h or more away to a new weekly pattern; a class
+  // with no session ahead has nothing to move.
   const seriesMove =
     role === "consultant" &&
     classControls &&
+    vm.bucket !== "past" &&
     vm.kind === "CLASS" &&
     detail.appointment.class &&
     vm.expertProfileId ? (
