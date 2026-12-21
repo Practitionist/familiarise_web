@@ -163,7 +163,7 @@ To force a server refusal the UI prevents, copy the last allocate `PATCH` body f
 **Expect:**
 
 - UI: 18:00 shows the busy block and a "slot unavailable" toast; 14:00 is closed (hatched) and refuses.
-- API: busy → 400 `VALIDATION_ERROR` "One of these times is already booked. Pick another time." (or 409 `SLOT_TAKEN` if it slipped past the check). Closed → 400 "One of these times is outside the expert's available hours or this plan's scheduling period. Pick another time."
+- API: busy → 400 `VALIDATION_ERROR` "One of these times is already booked. Pick another time." (or 409 `SLOT_TAKEN` if it slipped past the check). The 400 names the booked picks in `takenSlotStarts`: the grid drops exactly those from the selection, keeps the other picks, names the times in the toast ("This time was just taken") and refetches. A refused pick that still reads **Picked** with **Save picked times** enabled is a **BUG** (P2). Closed → 400 "One of these times is outside the expert's available hours or this plan's scheduling period. Pick another time."
 - R-05 zero rows.
 
 **Probe further:** the expert can't place their own client outside published hours here, but can run a webinar outside them (05). Is the difference explained anywhere?

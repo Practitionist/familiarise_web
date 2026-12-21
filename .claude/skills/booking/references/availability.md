@@ -403,6 +403,18 @@ party. A client must branch on `errorCode`, never on the message wording: only
 the dialog open and refetches the grid, because the underlying request is still
 live and retriable.
 
+The check before the write is not part of that family: a picked time it finds
+outside the rules is a 400 `VALIDATION_ERROR` with one plain sentence
+(`validationRefusal` in `lib/booking/allocation/refusal-copy.ts`). When a
+by-hand save is refused there as a booked time (`[CONFLICT]`, the host's
+calendar or the learner's), the 400 also names the booked picks in
+`takenSlotStarts`, from the validator's structured `conflicts`. The grid treats
+named times alike at either status (`classifyAllocationFailure` in
+`hooks/scheduling/useScheduling.ts`): those picks leave the selection, the other
+picks stay, the toast names the times and the grid refetches. The status stays
+400 because every mode's pre-save refusal is one, and clients read a 409 as "the
+calendar moved under a valid request".
+
 Every session start obeys one lead-time contract, `leadMsFor(purpose, { settled })`
 in `lib/booking/lead-time.ts`: `book` (an instant checkout) is 15 minutes;
 `request` and `allocate` are 15 minutes once the booking is settled (paid or

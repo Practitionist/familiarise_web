@@ -99,8 +99,10 @@ function classifyAllocationFailure(
   ) {
     return "key-reset";
   }
-  if (result.httpStatus !== 409) return "generic";
+  // Named times leave the selection whatever the status: a lost lock answers
+  // 409, the pre-save check that finds a pick already booked answers 400.
   if (result.takenSlotStarts?.length) return "times-taken";
+  if (result.httpStatus !== 409) return "generic";
   // 409s branch on the server's code, never on its wording. Only a
   // genuine ALREADY_ALLOCATED removes the row; any code this switch does
   // not know keeps the dialog open with a refetch, because closing and
