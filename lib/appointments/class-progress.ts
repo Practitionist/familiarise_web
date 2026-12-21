@@ -28,6 +28,29 @@ export function classProgress(
   return { total, scheduled, toPlace: total - scheduled };
 }
 
+/**
+ * Whether a class can still take sessions: live, unsold and inside its dates.
+ * Only then is it counted against its plan; otherwise by the sessions it has.
+ */
+export function classTakesSessions(
+  cls:
+    | {
+        status?: string | null;
+        schedulingPeriodEndsAt?: Date | string | null;
+      }
+    | null
+    | undefined,
+  liveSeats: number,
+  now: Date,
+): boolean {
+  if (!cls || liveSeats > 0) return false;
+  if (cls.status !== "DRAFT" && cls.status !== "SCHEDULED") return false;
+  return (
+    !cls.schedulingPeriodEndsAt ||
+    new Date(cls.schedulingPeriodEndsAt).getTime() > now.getTime()
+  );
+}
+
 interface GroupCount {
   total: number;
   completed: number;

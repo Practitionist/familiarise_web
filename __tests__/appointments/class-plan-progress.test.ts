@@ -40,8 +40,18 @@ function session(index: number, over: Record<string, unknown> = {}) {
   };
 }
 
-function classBooking(occurrences: ReturnType<typeof session>[]) {
+function classBooking(
+  occurrences: ReturnType<typeof session>[],
+  over: {
+    status?: string;
+    schedulingPeriodEndsAt?: Date | null;
+    /** Live buyer seats: the list's count and the detail's roster. */
+    liveSeats?: number;
+  } = {},
+) {
+  const liveSeats = over.liveSeats ?? 0;
   return {
+    _count: { participants: liveSeats },
     id: "appt-class",
     appointmentType: "CLASS",
     organizationId: null,
@@ -51,11 +61,16 @@ function classBooking(occurrences: ReturnType<typeof session>[]) {
     webinar: null,
     trial: null,
     payments: [],
-    participants: [],
+    participants: Array.from({ length: liveSeats }, (_, i) => ({
+      userId: `learner-${i}`,
+      role: "LEARNER",
+      status: "CONFIRMED",
+    })),
     occurrences,
     class: {
       id: "class-1",
-      status: "DRAFT",
+      status: over.status ?? "DRAFT",
+      schedulingPeriodEndsAt: over.schedulingPeriodEndsAt ?? null,
       classPlan: {
         id: "plan-1",
         title: "Thirty-six sessions",
@@ -149,5 +164,66 @@ describe("a host's partly scheduled class", () => {
       total: 25,
       completed: 0,
     });
+  });
+});
+
+describe("a class that can take no more sessions counts the sessions it has", () => {
+  // Four planned, one cancelled by the host: three live sessions.
+  const threeLive = [
+    ...saved(3),
+    session(3, { completionStatus: "CANCELLED" }),
+  ];
+  const groupsOf = (over: Parameters<typeof classBooking>[1]) => {
+    const booking = classBooking(threeLive, over);
+    booking.class.classPlan.totalSessions = 4;
+    const [row] = mapConsultantAppointments(
+      {
+        appointments: [booking as unknown as TAppointmentWithSeats],
+        consultantId: "cp-host",
+      },
+      NOW,
+    );
+    const detail = { appointment: booking } as unknown as TAppointmentDetail;
+    return {
+      row: row.group,
+      detail: mapAppointmentDetail(detail, "consultant", NOW, "cp-host").vm
+        .group,
+    };
+  };
+  const LIVE_COUNT = { total: 3, completed: 0 };
+
+  it.each([
+    ["sold", { status: "SCHEDULED", liveSeats: 1 }],
+    ["completed", { status: "COMPLETED" }],
+    ["cancelled", { status: "CANCELLED" }],
+    [
+      "past its dates",
+      {
+        status: "SCHEDULED",
+        schedulingPeriodEndsAt: new Date(NOW.getTime() - DAY),
+      },
+    ],
+  ])("%s: the row and the details read 3, not 3 of the plan's 4", (_, over) => {
+    expect(groupsOf(over)).toEqual({ row: LIVE_COUNT, detail: LIVE_COUNT });
+  });
+
+  it("unsold, live and inside its dates: both still count against the plan", () => {
+    const AGAINST_PLAN = { total: 4, completed: 0, scheduled: 3 };
+    expect(
+      groupsOf({
+        status: "SCHEDULED",
+        schedulingPeriodEndsAt: new Date(NOW.getTime() + 60 * DAY),
+      }),
+    ).toEqual({ row: AGAINST_PLAN, detail: AGAINST_PLAN });
+  });
+
+  it("a viewer who is not shown the whole roster gets the live count", () => {
+    const detail = {
+      rosterVisible: false,
+      appointment: classBooking(threeLive, { status: "SCHEDULED" }),
+    } as unknown as TAppointmentDetail;
+    expect(
+      mapAppointmentDetail(detail, "consultant", NOW, "cp-host").vm.group,
+    ).toEqual(LIVE_COUNT);
   });
 });

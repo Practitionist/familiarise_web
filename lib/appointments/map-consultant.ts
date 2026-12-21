@@ -9,7 +9,7 @@
 import { withLapsedMoveRestored } from "@/lib/appointments/lapsed-move";
 import type { TAppointment, TAppointmentWithSeats } from "@/types/appointment";
 import { deriveBucket } from "./bucket";
-import { classProgress } from "./class-progress";
+import { classProgress, classTakesSessions } from "./class-progress";
 import {
   bucketFactsOf,
   listStatusFacts,
@@ -353,9 +353,11 @@ function mapGroup(
   const completed = live.filter(
     (s) => isOccurrenceOver(s, now) && !s.parked,
   ).length;
-  // A class counts against its plan, so a partly scheduled one shows what is missing.
+  // A class that can still take sessions counts against its plan, so a partly
+  // scheduled one shows what is missing.
   const classPlanSessions =
-    first.appointmentType === "CLASS"
+    first.appointmentType === "CLASS" &&
+    classTakesSessions(first.class, liveSeatsOf(children), now)
       ? first.class?.classPlan?.totalSessions
       : undefined;
   const classPlan =

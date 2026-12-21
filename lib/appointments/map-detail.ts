@@ -13,7 +13,7 @@ import type {
 import type { TAppointment } from "@/types/appointment";
 import { detailEntitlement } from "./presentation-input";
 import { deriveBucket } from "./bucket";
-import { classProgress } from "./class-progress";
+import { classProgress, classTakesSessions } from "./class-progress";
 import { normalizeOccurrences } from "./normalize";
 import {
   REJOIN_GRACE_MS,
@@ -156,9 +156,15 @@ export function mapAppointmentDetail(
     ? { total: entitlement.total, completed: entitlement.completed }
     : null;
 
-  // A host's class counts against its plan; a learner's count stays their own sessions.
+  // A host's class that can still take sessions counts against its plan; a
+  // learner's count, and a scoped roster's, stays the sessions that exist.
+  const liveSeats = appointment.participants.filter(
+    (p) => p.role === "LEARNER",
+  ).length;
   const classPlanSessions =
-    role === "consultant"
+    role === "consultant" &&
+    detail.rosterVisible !== false &&
+    classTakesSessions(appointment.class, liveSeats, now)
       ? appointment.class?.classPlan?.totalSessions
       : undefined;
   const classPlan =
