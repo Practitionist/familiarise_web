@@ -13,6 +13,7 @@ import {
   AllocationConflictError,
   AllocationError,
   AllocationIdempotencyMismatchError,
+  PickedTimesBookedError,
   SlotShortageError,
 } from "@/utils/scheduling-engine/errors";
 import {
@@ -107,7 +108,8 @@ export async function allocate(
             requiredSessions: error.requiredSessions,
           }
         : {}),
-      ...(error instanceof SlotsTakenError
+      ...(error instanceof SlotsTakenError ||
+      error instanceof PickedTimesBookedError
         ? { takenSlotStarts: error.takenSlotStarts }
         : {}),
       ...(error instanceof AllocationRaceError

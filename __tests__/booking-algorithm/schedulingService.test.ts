@@ -459,6 +459,68 @@ describe("Manual allocation", () => {
     expect(result.error).not.toContain("Slots conflict");
   });
 
+  const bookedPick = (iso: string) => ({
+    slot: iso.slice(0, 19),
+    appointmentId: "apt-other",
+    type: "Consultation" as const,
+    onConsultantCalendar: false,
+  });
+
+  it("names the picked times the pre-save check found booked, still as a 400", async () => {
+    mockTx.consultation.findUnique.mockResolvedValue(makeConsultationEvent());
+    mockValidateFn.mockResolvedValue({
+      isValid: false,
+      errors: [
+        "[CONFLICT] Slot already booked: 2025-01-06T10:30:00.000Z",
+        "[CONFLICT] Slot already booked: 2025-01-06T10:00:00.000Z",
+      ],
+      warnings: [],
+      conflicts: [
+        bookedPick("2025-01-06T10:30:00.000Z"),
+        bookedPick("2025-01-06T10:00:00.000Z"),
+      ],
+    });
+
+    const result = await allocate({
+      eventType: "consultation",
+      eventId: "consult-1",
+      mode: "manual",
+      slots: ["2025-01-06T10:00:00Z", "2025-01-06T10:30:00Z"],
+    });
+
+    expect(result).toMatchObject({
+      success: false,
+      httpStatus: 400,
+      errorCode: "VALIDATION_ERROR",
+      error: "One of these times is already booked. Pick another time.",
+      takenSlotStarts: ["2025-01-06T10:00:00.000Z", "2025-01-06T10:30:00.000Z"],
+    });
+  });
+
+  it("names no times when the refusal reports another finding", async () => {
+    mockTx.consultation.findUnique.mockResolvedValue(makeConsultationEvent());
+    mockValidateFn.mockResolvedValue({
+      isValid: false,
+      errors: [
+        "[TOO_SOON] 1 time(s) start within 120 min: 2025-01-06T10:00:00.000Z",
+        "[CONFLICT] Slot already booked: 2025-01-06T10:00:00.000Z",
+      ],
+      warnings: [],
+      conflicts: [bookedPick("2025-01-06T10:00:00.000Z")],
+    });
+
+    const result = await allocate({
+      eventType: "consultation",
+      eventId: "consult-1",
+      mode: "manual",
+      slots: ["2025-01-06T10:00:00Z", "2025-01-06T10:30:00Z"],
+    });
+
+    expect(result.errorCode).toBe("VALIDATION_ERROR");
+    expect(result.error).toContain("starts too soon");
+    expect(result.takenSlotStarts).toBeUndefined();
+  });
+
   it("should create appointment on successful validation", async () => {
     mockTx.consultation.findUnique.mockResolvedValue(makeConsultationEvent());
 
