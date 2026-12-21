@@ -7,6 +7,7 @@
  */
 
 import { withLapsedMoveRestored } from "@/lib/appointments/lapsed-move";
+import { placeableNow } from "@/lib/booking/entitlement";
 import type { TAppointment, TAppointmentWithSeats } from "@/types/appointment";
 import { deriveBucket } from "./bucket";
 import {
@@ -21,6 +22,7 @@ import {
   isOccurrenceOver,
   liveOccurrences,
 } from "./occurrences";
+import { bookingEntitlement } from "./presentation-input";
 import { normalizeStatus } from "./status";
 import { trialMeta } from "./trial-labels";
 import { bookingStatus, type BookingStatus } from "./booking-status";
@@ -335,11 +337,34 @@ function mapSingle(
   };
 }
 
+/**
+ * What the allocate page would place on a mentorship now. A lapsed move reads
+ * as restored in this list but stays open for that page until its sweep.
+ */
+function sessionsToPlaceOf(
+  children: TAppointmentWithSeats[],
+  moveLapsed: boolean,
+  now: Date,
+): number | undefined {
+  const first = children[0];
+  const entitlement = bookingEntitlement(
+    {
+      appointmentType: first.appointmentType,
+      mentorship: first.mentorship,
+      occurrences: children.flatMap((c) => c.occurrences ?? []),
+    },
+    now,
+  );
+  if (!entitlement) return undefined;
+  return moveLapsed ? 0 : placeableNow(entitlement);
+}
+
 function mapGroup(
   children: TAppointmentWithSeats[],
   consultantId: string,
   now: Date,
-  viewerUserId?: string | null,
+  viewerUserId: string | null | undefined,
+  moveLapsed: boolean,
 ): AppointmentVM {
   const first = children[0];
   const occurrences = sortOccurrences(
@@ -382,6 +407,7 @@ function mapGroup(
     bookingSource: source,
     ...facts,
     planEnded: planEndedOf(first.mentorship, now),
+    sessionsToPlace: sessionsToPlaceOf(children, moveLapsed, now),
     parkedSessions: children.reduce((n, c) => n + (c.parkedSessions ?? 0), 0),
     nextAt: getAnchorTime(occurrences, now),
     occurrences,
@@ -544,6 +570,7 @@ export function mapConsultantAppointments(
   // Group subscription/class children under their parent (one row per
   // program); everything else is a row per appointment.
   const groups = new Map<string, TAppointmentWithSeats[]>();
+  const lapsedMoves = new Set<string>();
   for (const row of appointments ?? []) {
     const appointment = withLapsedMoveRestored(row, now);
     const key =
@@ -552,6 +579,7 @@ export function mapConsultantAppointments(
         : appointment.appointmentType === "CLASS" && appointment.classId
           ? `class-${appointment.classId}`
           : `single-${appointment.id}`;
+    if (appointment !== row) lapsedMoves.add(key);
     const bucket = groups.get(key);
     if (bucket) bucket.push(appointment);
     else groups.set(key, [appointment]);
@@ -563,7 +591,15 @@ export function mapConsultantAppointments(
       vms.push(mapSingle(children[0], consultantId, now, viewerUserId));
     } else {
       children.sort((a, b) => firstSlotTime(a) - firstSlotTime(b));
-      vms.push(mapGroup(children, consultantId, now, viewerUserId));
+      vms.push(
+        mapGroup(
+          children,
+          consultantId,
+          now,
+          viewerUserId,
+          lapsedMoves.has(key),
+        ),
+      );
     }
   }
 

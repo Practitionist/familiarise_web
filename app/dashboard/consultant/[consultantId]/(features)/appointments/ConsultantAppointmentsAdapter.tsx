@@ -23,7 +23,11 @@ import {
   allocatePageHref,
   newTimeDoor,
 } from "@/lib/appointments/new-time-door";
-import { isConfirmedStatus, isInactiveStatus } from "@/lib/appointments/status";
+import {
+  isApprovedStatus,
+  isConfirmedStatus,
+  isInactiveStatus,
+} from "@/lib/appointments/status";
 import type { AppointmentVM } from "@/lib/appointments/view-model";
 import { rescheduleStatusOk } from "@/lib/appointments/consultee-affordances";
 import type { ConsultantTrialLike } from "@/lib/appointments/map-consultant";
@@ -109,6 +113,21 @@ function canOfferTimings(vm: AppointmentVM, timingsOk: boolean): boolean {
     vm.bucket !== "cancelled" &&
     vm.bucket !== "past" &&
     timingsOk,
+  );
+}
+
+/**
+ * "Schedule remaining sessions": an approved mentorship whose open plan week
+ * has room, for the plan's own expert, as the allocate page admits it.
+ */
+function canPlaceRemaining(vm: AppointmentVM, consultantId: string): boolean {
+  return (
+    vm.kind === "MENTORSHIP" &&
+    isApprovedStatus(vm.status) &&
+    vm.bucket !== "cancelled" &&
+    vm.needsActionReason !== "NEEDS_RESCHEDULING" &&
+    vm.expertProfileId === consultantId &&
+    (vm.sessionsToPlace ?? 0) > 0
   );
 }
 
@@ -478,6 +497,22 @@ export function useConsultantAppointmentsAdapter(
         label: next.label,
         href: next.href,
         onClick: () => router.push(next.href),
+      });
+    }
+    // Never beside Timings, which leads a mentorship to the same page.
+    const placeHref =
+      !timingsTarget && !opsHref && canPlaceRemaining(vm, consultantId)
+        ? allocatePageHref({
+            consultantId,
+            mentorshipId: vm.raw.appointment?.mentorshipId,
+          })
+        : null;
+    if (placeHref) {
+      items.push({
+        key: "place-remaining",
+        label: "Schedule remaining sessions",
+        href: placeHref,
+        onClick: () => router.push(placeHref),
       });
     }
     if (canOfferRetime(vm, lifecycleOk, inactive, rawOccurrences)) {

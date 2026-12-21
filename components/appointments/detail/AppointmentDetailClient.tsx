@@ -141,7 +141,13 @@ import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 const PARTICIPANTS_PREVIEW = 5;
 
 /** Overflow actions that change when sessions happen; they sit with the sessions. */
-const SCHEDULE_KEYS = new Set(["reschedule", "new-time", "retime", "timings"]);
+const SCHEDULE_KEYS = new Set([
+  "reschedule",
+  "new-time",
+  "place-remaining",
+  "retime",
+  "timings",
+]);
 
 // #1675 — booking states from which the booking is a sold, scheduled thing:
 // the progress bar and "Cancel booking" appear from here on; a request has
@@ -730,6 +736,8 @@ export function AppointmentDetailClient({
   const coveredKeys = new Set<string>(["documents"]);
   if (manageHref || !rosterVisible) coveredKeys.add("participants");
   if (action.kind === "schedule") coveredKeys.add("timings");
+  // The banner's "Schedule the next N" already leads to the allocate page.
+  if (nextAction.kind === "ALLOCATE") coveredKeys.add("place-remaining");
   const placed = overflow.filter((item) => !coveredKeys.has(item.key));
   const chatItems = placed.filter((item) => item.chat && !item.destructive);
   const scheduleItems = placed.filter(

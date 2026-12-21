@@ -12,12 +12,10 @@ jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush, refresh: jest.fn() }),
   useParams: () => ({}),
 }));
+const EXPERT = { id: "u-expert", role: "USER", expertProfileId: "ca-expert" };
+let mockSession: Record<string, unknown> = EXPERT;
 jest.mock("../../lib/auth-client", () => ({
-  useSession: () => ({
-    data: {
-      user: { id: "u-expert", role: "USER", expertProfileId: "ca-expert" },
-    },
-  }),
+  useSession: () => ({ data: { user: mockSession } }),
 }));
 jest.mock("../../hooks/scheduling/useLazyJoinMeeting", () => ({
   useLazyJoinMeeting: () => jest.fn(),
@@ -127,6 +125,7 @@ const keys = (items: { key: string }[]) => items.map((item) => item.key);
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockSession = EXPERT;
 });
 
 describe("Timings on a trial", () => {
@@ -260,5 +259,96 @@ describe("where Timings leads", () => {
         ),
       ),
     ).not.toContain("timings");
+  });
+});
+
+describe("Schedule remaining sessions on a mentorship", () => {
+  const PLAN = "3c9d1f2a-5b6c-4d7e-8f90-a1b2c3d4e5f6";
+  const allocatePage = `/dashboard/consultant/ca-expert/requests/${PLAN}/allocate?type=subscription`;
+  /** An approved plan with one confirmed session ahead and room in its open plan week. */
+  const plan = (
+    overrides: Partial<AppointmentVM> = {},
+    rows: OccurrenceLike[] = [row(72, "SCHEDULED")],
+  ) =>
+    vm(
+      "MENTORSHIP",
+      rows,
+      { sessionsToPlace: 2, ...overrides },
+      {
+        mentorshipId: PLAN,
+      },
+    );
+  const entry = (target: AppointmentVM) =>
+    overflow(target).find((i) => i.key === "place-remaining");
+
+  it("leads to the plan's allocate page while a session is still upcoming", () => {
+    const item = entry(plan());
+    expect(item).toMatchObject({
+      label: "Schedule remaining sessions",
+      href: allocatePage,
+    });
+    item?.onClick();
+    expect(mockPush).toHaveBeenCalledWith(allocatePage);
+  });
+
+  it("sits beside Reschedule, which still moves the session that has a time", () => {
+    expect(keys(overflow(plan()))).toEqual(
+      expect.arrayContaining(["reschedule", "place-remaining"]),
+    );
+    expect(keys(overflow(plan()))).not.toContain("timings");
+  });
+
+  it("is offered on a row filed under Past", () => {
+    expect(entry(plan({ bucket: "past" }, []))).toBeDefined();
+  });
+
+  it.each([
+    ["the open plan week has no room", { sessionsToPlace: 0 }],
+    ["the row carries no count", { sessionsToPlace: undefined }],
+    ["the request is not approved yet", { status: "PENDING" }],
+    ["the plan has ended", { status: "COMPLETED", bucket: "past" as const }],
+    ["the row is filed under Cancelled", { bucket: "cancelled" as const }],
+    ["another expert owns the plan", { expertProfileId: "ca-other" }],
+  ])("is not offered when %s", (_, overrides) => {
+    expect(entry(plan(overrides))).toBeUndefined();
+  });
+
+  it("is not offered beside Timings, which already leads to the allocate page", () => {
+    const items = overflow(
+      plan({ bucket: "needsAction", needsActionReason: "TENTATIVE" }, [
+        row(72, "SCHEDULED", true),
+      ]),
+    );
+    expect(keys(items)).toContain("timings");
+    expect(keys(items)).not.toContain("place-remaining");
+  });
+
+  it("is not offered beside Place a new time", () => {
+    const items = overflow(
+      plan(
+        { bucket: "needsAction", needsActionReason: "NEEDS_RESCHEDULING" },
+        [],
+      ),
+    );
+    expect(keys(items)).toContain("new-time");
+    expect(keys(items)).not.toContain("place-remaining");
+  });
+
+  it("is not offered to staff looking at the expert's dashboard", () => {
+    mockSession = { id: "u-staff", role: "STAFF" };
+    expect(entry(plan())).toBeUndefined();
+  });
+
+  it("is not offered on a consultation", () => {
+    expect(
+      overflow(
+        vm(
+          "CONSULTATION",
+          [row(72, "SCHEDULED")],
+          { sessionsToPlace: 2 },
+          { consultationId: PLAN },
+        ),
+      ).find((i) => i.key === "place-remaining"),
+    ).toBeUndefined();
   });
 });

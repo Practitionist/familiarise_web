@@ -11,7 +11,8 @@ import type {
   TDetailAppointment,
 } from "@/lib/data/appointment-detail";
 import type { TAppointment } from "@/types/appointment";
-import { detailEntitlement } from "./presentation-input";
+import { bookingEntitlement } from "./presentation-input";
+import { placeableNow } from "@/lib/booking/entitlement";
 import { deriveBucket } from "./bucket";
 import { normalizeOccurrences } from "./normalize";
 import {
@@ -150,7 +151,7 @@ export function mapAppointmentDetail(
   ).length;
   // #1766 — a subscription's programme is its frozen entitlement, so the
   // count reads "0 of T" before allocation instead of vanishing at 0 rows.
-  const entitlement = detailEntitlement(appointment, now);
+  const entitlement = bookingEntitlement(appointment, now);
   const subscriptionGroup = entitlement
     ? { total: entitlement.total, completed: entitlement.completed }
     : null;
@@ -266,6 +267,7 @@ export function mapAppointmentDetail(
     payLapsed: paymentsLapsed(appointment.payments),
     parkedSessions: holdFacts.parkedSessions,
     planEnded: planEndedOf(appointment.mentorship, now),
+    sessionsToPlace: entitlement ? placeableNow(entitlement) : undefined,
     bookingSource:
       appointment.consultation?.bookingSource ??
       appointment.mentorship?.bookingSource ??

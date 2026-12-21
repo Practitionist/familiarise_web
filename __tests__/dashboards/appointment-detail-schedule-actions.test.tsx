@@ -185,3 +185,124 @@ describe("a class's Move upcoming sessions", () => {
     expect(shows("Move upcoming sessions")).toBe(false);
   });
 });
+
+/** Rachel's paid plan with Ethan: two sessions a week, eight sold, `hoursOut` placed. */
+function mentorshipDetail(
+  sessions: Array<{ hoursOut: number; status: string }>,
+): TAppointmentDetail {
+  return {
+    rosterVisible: true,
+    paymentsVisible: true,
+    appointment: {
+      id: "appt-1",
+      appointmentType: "MENTORSHIP",
+      organizationId: null,
+      organization: null,
+      deletedAt: null,
+      consultation: null,
+      webinar: null,
+      class: null,
+      trial: null,
+      mentorshipId: "sub-1",
+      mentorship: {
+        id: "sub-1",
+        status: "APPROVED",
+        requestedAt: new Date(NOW - 30 * HOUR),
+        bookingSource: "DIRECT_CHECKOUT",
+        pendingPaymentUrl: null,
+        schedulingPeriodStartsAt: new Date(NOW - 26 * HOUR),
+        schedulingTimezone: "Asia/Kolkata",
+        planEndsAt: new Date(NOW + 27 * 24 * HOUR),
+        sessionsTotal: 8,
+        sessionsPerWeek: 2,
+        sessionsRefunded: 0,
+        mentorshipPlan: {
+          id: "plan-1",
+          title: "Mentorship",
+          pricePaise: 800_000,
+          priceCurrency: "INR",
+          totalSessions: 8,
+          sessionsPerWeek: 2,
+          durationInMonths: 1,
+          expertProfile: {
+            id: "cp-1",
+            userId: "u-ethan",
+            user: user("u-ethan", "Ethan"),
+          },
+        },
+        requestedBy: {
+          id: "ce-1",
+          userId: "u-rachel",
+          user: user("u-rachel", "Rachel Anderson"),
+        },
+      },
+      payments: [
+        {
+          id: "pay-1",
+          userId: "u-rachel",
+          amountPaise: 800_000,
+          taxAmountPaise: 0,
+          currency: "INR",
+          paymentStatus: "SUCCEEDED",
+          paymentMethod: "CARD",
+          paymentGateway: "RAZORPAY",
+          receiptUrl: null,
+          createdAt: new Date(NOW - 28 * HOUR),
+          capturedAt: new Date(NOW - 28 * HOUR),
+          expiresAt: null,
+          organizationId: null,
+          consumerInvoice: null,
+          legs: [],
+          refunds: [],
+          disputes: [],
+          childPayments: [],
+        },
+      ],
+      rescheduleRequests: [],
+      occurrences: sessions.map((s, i) => ({
+        id: `occ-${i}`,
+        appointmentId: "appt-1",
+        ordinal: i + 1,
+        startsAt: new Date(NOW + s.hoursOut * HOUR),
+        endsAt: new Date(NOW + (s.hoursOut + 1) * HOUR),
+        isTentative: false,
+        completionStatus: s.status,
+        deletedAt: null,
+        meeting: null,
+      })),
+      participants: [],
+      statusHistory: [],
+    },
+  } as unknown as TAppointmentDetail;
+}
+
+describe("a mentorship's Schedule remaining sessions", () => {
+  const item: OverflowItem = {
+    key: "place-remaining",
+    label: "Schedule remaining sessions",
+    href: "/allocate",
+    onClick: () => undefined,
+  };
+
+  it("sits with the sessions while one is upcoming, and the booking still reads Confirmed", () => {
+    overflowItems = [item];
+    currentDetail = mentorshipDetail([{ hoursOut: 20, status: "SCHEDULED" }]);
+    const html = render();
+    expect(html.includes("Confirmed")).toBe(true);
+    expect(html.includes("Awaiting scheduling")).toBe(false);
+    // Beside the sessions, never in the Manage booking row at the foot of the page.
+    const at = html.indexOf("Schedule remaining sessions");
+    expect(at).toBeGreaterThan(-1);
+    const manageRow = html.indexOf('aria-label="Manage booking"');
+    expect(manageRow === -1 || at < manageRow).toBe(true);
+    expect(html.split("Schedule remaining sessions")).toHaveLength(2);
+  });
+
+  it("gives way to the banner's own Schedule the next N once nothing is upcoming", () => {
+    overflowItems = [item];
+    currentDetail = mentorshipDetail([{ hoursOut: -20, status: "COMPLETED" }]);
+    const html = render();
+    expect(html.includes("Schedule the next 1")).toBe(true);
+    expect(html.includes("Schedule remaining sessions")).toBe(false);
+  });
+});
