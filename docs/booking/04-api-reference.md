@@ -121,7 +121,7 @@ Subscription and class validate endpoints return additional fields:
 
 **Method**: `PATCH /api/bookings/{type}/{id}/allocate`
 
-Creates or replaces appointments for an event. Three allocation modes:
+Places or replaces an event's sessions on its one booking row. Three allocation modes:
 
 ```mermaid
 sequenceDiagram
@@ -168,6 +168,26 @@ System finds the first available slots automatically. For consultations/webinars
 ```
 
 Slot count must be an exact multiple of `slotsPerSession`. Duplicates are rejected.
+
+### A save on an event that already has sessions
+
+The body does not say whether a save adds or re-plans; the server decides from stored state (`resolveAllocationModeAndPastSlots` in `lib/booking/allocation/counts.ts`).
+
+| Event                                            | The save                                                            | Result                                                                                                                                         |
+| ------------------------------------------------ | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Any, with a released session awaiting a new time | Exactly the released sessions                                       | The release is replaced; every other session stays.                                                                                            |
+| Mentorship holding a confirmed session           | The open plan week's batch                                          | Adds.                                                                                                                                          |
+| Class holding K of its T sessions, no live seat  | `isAuto: true`                                                      | Adds the missing T − K; 200 with `noChange: true` when none is missing or none fits.                                                           |
+|                                                  | `slots` for at most T − K sessions                                  | Adds; fewer than T − K needs `allowPartial: true` (400 `SLOT_SHORTAGE` otherwise).                                                             |
+|                                                  | `slots` for the whole plan (T, less delivered or imminent sessions) | Re-plans on the same booking row.                                                                                                              |
+|                                                  | `slots` for any other count                                         | 400 `VALIDATION_ERROR`, naming both counts.                                                                                                    |
+| Class or webinar with a live seat                | Anything but `topUp: true`                                          | 409 `USE_RETIME`. One exception: `isAuto: true` on a class whose sessions are all placed answers 200 with `noChange: true` and writes nothing. |
+
+`topUp: true` forces the add. It is needed only to append sessions to a class that has sold a seat, or beyond the plan's total; it is honoured for the expert and staff, as `allowPartial` and `override` are.
+
+A repeated `Idempotency-Key` replays the batch whose key the booking row carries: the first plan, or the latest whole re-plan. An add is not replayed, because the key is stamped only on a row that has none: repeated by hand it answers 400 (the times are now the event's own, or the count no longer fits), and repeated with `isAuto` it places what is still missing or answers `noChange`.
+
+A re-plan never changes the booking's id: the `Appointment` row is kept and only its replaceable sessions are replaced.
 
 ### Requested Mode Request
 
@@ -354,7 +374,10 @@ These routes carry the refusals of the scheduling surfaces: the plan publish gat
 | `POST /api/checkout` (a 1:1), `POST /api/scheduling/request-for-approval`, `POST /api/trials` | 400 `SLOT_TOO_FAR`                                                      | The start is more than 90 days ahead (`MAX_BOOKING_HORIZON_DAYS` in `lib/booking/lead-time.ts`, refused by `slotStartRefusal` in `lib/payments/utils/slot-validation.ts`): "Bookings open up to 90 days ahead. Pick an earlier time." A subscription's plan weeks, a webinar and a class are not bound by it.                                                                                                                                        |
 | `POST /api/appointments/[appointmentId]/reschedule`                                           | 400 `SLOT_TOO_FAR`                                                      | A proposed time for a 1:1 or a trial is more than 90 days ahead. A plan session is bound by its plan week instead.                                                                                                                                                                                                                                                                                                                                   |
 | `PATCH /api/bookings/consultations/{id}/allocate` and the organisation allocate door          | a `[TOO_FAR]` validation refusal                                        | A picked time for a consultation is more than 90 days ahead (`ScheduleValidationService`), with the same sentence.                                                                                                                                                                                                                                                                                                                                   |
-| The allocate routes                                                                           | the refusal's own status, with `takenSlotStarts` or `retryAfterSeconds` | A `TIMES_TAKEN` refusal names the picked starts another booking took in `takenSlotStarts`, so the grid drops only those. An `ALLOCATION_RACE` refusal carries `retryAfterSeconds` in the body and a `Retry-After` header.                                                                                                                                                                                                                            |
+| The allocate routes                                                                           | the refusal's own status, with `takenSlotStarts` or `retryAfterSeconds` | A `TIMES_TAKEN` refusal names the picked starts another booking took in `takenSlotStarts`, so the grid drops only those. A by-hand save the pre-save check refuses as a booked time stays a 400 `VALIDATION_ERROR` and names the booked picks in the same field. An `ALLOCATION_RACE` refusal carries `retryAfterSeconds` in the body and a `Retry-After` header.                                                                                    |
+| `POST /api/appointments/[appointmentId]/cancel` and `…/reschedule`                            | 423 `APPOINTMENT_BUSY`                                                  | The lock is held, or the request ran out of its 22 s budget before the write committed (`lib/api/request-budget.ts`): "We couldn't finish this in time, so nothing was changed. Please try again in a moment." Nothing was written either way. Once a cancel has committed, a spent budget fails nothing: the refund may answer `status: "PENDING"` and `eventRefund.deferred` may count seats left to the refund sweep.                             |
+| The allocate routes                                                                           | 409 `LOCK_CONTENTION`                                                   | A lock is held, or the allocation ran out of the request's 22 s before its write committed: "We ran out of time before saving these times, so nothing was changed. Please try again in a moment." Nothing was placed.                                                                                                                                                                                                                                |
+| The doors behind `Idempotency-Key` (`withIdempotency`)                                        | 409 `IDEMPOTENCY_IN_FLIGHT`                                             | The first request with this key has not settled. A session return or drop and an incident rebook free a crashed claim after 44 s (`IN_FLIGHT_LEASE_MS`) and then run the retry; a reschedule and a class series move keep it in flight until the key expires at 24 hours.                                                                                                                                                                            |
 | `POST /api/admin/subscriptions` (`action: CANCEL`)                                            | 409 `USE_CANCEL_DOOR`                                                   | The subscription has a booking. This door only marks a row cancelled; a booking's sessions, seats, payments and refund end through the booking's own cancel. The body carries the `appointmentId`.                                                                                                                                                                                                                                                   |
 
 The series move is idempotent: it runs inside `withIdempotency` (`lib/api/idempotency.ts`), so a repeated `Idempotency-Key` replays the first answer instead of moving the sessions twice. The `retimeDeadlineAt` it returns is the leave-by date stored on the event, for classes and webinars alike (`extendRetimeLeave` in `lib/booking/retime-leave.ts`).
@@ -426,4 +449,6 @@ Validates URL path parameter `{id}`. Accepts UUID (`xxxxxxxx-xxxx-xxxx-xxxx-xxxx
 
 ## Deprecated & Superseded Approaches
 
+- **A booked pick refused with a sentence only.** The pre-save check's 400 named no time, so the grid showed a toast and left the refused picks selected and saveable until the next poll. The refusal now carries `takenSlotStarts`, and the grid drops those picks and refetches.
+- **A class save that added only when the body carried `topUp`.** Without the flag a second save re-planned the class; the add is now derived, and the flag is needed only for a sold class or sessions beyond the plan's total.
 - **Per-row availability writes.** `POST /api/scheduling/availability/{weekly,custom}`, `PUT`/`PATCH`/`DELETE` on `{weekly,custom}/[id]` and the custom list `GET` had no caller and none of the whole-schedule save's protections. Deleted; write hours through `PUT /api/user/consultants/[id]`.

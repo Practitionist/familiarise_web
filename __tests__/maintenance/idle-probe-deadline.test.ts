@@ -48,6 +48,7 @@ import {
   probeTick,
 } from "../../lib/cron/idle-probe";
 import { samplePendingAges } from "../../lib/cron/pending-ages";
+import { NO_SCHEDULING_AGES } from "../fixtures/scheduling-ages-idle";
 
 const TICK_CLAIM_TIMEOUT_MS = 5_000;
 const due = [
@@ -190,11 +191,93 @@ describe("pending-age gauges", () => {
       new Date(),
     );
 
-    // No parked capture: the fake finds no payment.
-    expect(pendingAges).toEqual({ ...ages, parkedCaptures: 0 });
+    // No parked capture and no scheduling cohort: the fake finds no row.
+    expect(pendingAges).toEqual({
+      ...ages,
+      parkedCaptures: 0,
+      ...NO_SCHEDULING_AGES,
+    });
     expect(gaugeReads).toBe(1);
     expect(settings).toEqual([String(IDLE_PROBE_STATEMENT_TIMEOUT_MS)]);
-    expect(starts.filter((s) => s.model === "payment")).toHaveLength(1);
+    // The parked-capture read, then one read per scheduling cohort.
+    expect(starts.map((s) => s.model)).toEqual([
+      "payment",
+      "trial",
+      "rescheduleRequest",
+      "payment",
+      "consultation",
+      "mentorship",
+      "streamRevocationOutbox",
+      "appointmentOccurrence",
+    ]);
+  });
+
+  const MONEY = { ...ages, parkedCaptures: 0 };
+
+  it("returns the money gauges when the budget is spent before the scheduling reads start", async () => {
+    gaugeRows = () => [ages];
+    // The parked-capture read ends with less than one statement timeout of budget left.
+    const pendingAges = await samplePendingAges(
+      fakeDb((model) =>
+        model === "payment"
+          ? IDLE_PROBE_BUDGET_MS - IDLE_PROBE_STATEMENT_TIMEOUT_MS
+          : 10,
+      ) as never,
+      new Date(),
+    );
+
+    expect(pendingAges).toStrictEqual(MONEY);
+    expect(starts.map((s) => s.model)).toEqual(["payment"]);
+  });
+
+  it("returns the money gauges and the scheduling gauges already read when the budget is spent part-way", async () => {
+    gaugeRows = () => [ages];
+    const pendingAges = await samplePendingAges(
+      fakeDb((model) =>
+        model === "rescheduleRequest" ? IDLE_PROBE_BUDGET_MS : 10,
+      ) as never,
+      new Date(),
+    );
+
+    expect(pendingAges).toStrictEqual({
+      ...MONEY,
+      unpaidTrialHolds: 0,
+      rescheduleProposals: 0,
+    });
+    expect(starts.map((s) => s.model)).toEqual([
+      "payment",
+      "trial",
+      "rescheduleRequest",
+    ]);
+  });
+
+  it("returns the money gauges when a scheduling read throws, and when the transaction then fails to commit", async () => {
+    gaugeRows = () => [ages];
+    const failing = () =>
+      fakeDb((model) =>
+        model === "rescheduleRequest" ? new Error("statement timeout") : 10,
+      );
+    const read = { ...MONEY, unpaidTrialHolds: 0 };
+
+    expect(
+      await samplePendingAges(failing() as never, new Date()),
+    ).toStrictEqual(read);
+    expect(starts.map((s) => s.model)).toEqual([
+      "payment",
+      "trial",
+      "rescheduleRequest",
+    ]);
+
+    const { $transaction } = failing();
+    const uncommitted = {
+      $transaction: async (...args: Parameters<typeof $transaction>) => {
+        await $transaction(...args);
+        throw new Error("current transaction is aborted");
+      },
+    };
+    expect(
+      await samplePendingAges(uncommitted as never, new Date()),
+    ).toStrictEqual(read);
   });
 
   it("starts no parked-capture read once the gauge statement spends the budget", async () => {

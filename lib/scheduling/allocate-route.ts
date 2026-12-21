@@ -14,6 +14,7 @@ import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import { ZodError } from "zod";
 import { allocate } from "@/lib/booking/allocation";
+import { requestDeadline } from "@/lib/api/request-budget";
 import type {
   AllocationMode,
   EventType,
@@ -208,6 +209,8 @@ export async function handleAllocate(
             allowPartial: body.allowPartial === true && canOverride,
             topUp: body.topUp === true && canOverride,
             actorUserId: authResult.session.user.id,
+            // The budget runs from the instant the request started.
+            deadline: requestDeadline(startTime),
             inTx: async (tx, moved) => {
               await auditInTx?.(tx);
               freedNotices = await stageNoticesForFreedWindows(

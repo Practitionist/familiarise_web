@@ -3,25 +3,25 @@ import { toPlain } from "@/lib/data/serialize";
 import { readAppointmentDetail } from "@/lib/data/appointment-detail";
 import { resolvePrimaryPlanOwnerIds } from "@/lib/booking/plan-owners";
 import { toOccurrenceLike } from "@/lib/appointments/view-model";
-import { sessionsTotalOf } from "@/lib/booking/entitlement";
 import {
+  allowsManageTimings,
   isOccurrenceOver,
   liveOccurrences,
   occurrencesOfAppointment,
+  upcomingOccurrences,
 } from "@/lib/appointments/occurrences";
 import type { ManageTimingsAppointmentLike } from "@/lib/scheduling/manage-timings-subject";
 
 /**
- * Resolves the id in `/appointments/[appointmentId]/timings` to the data the
- * page needs, for both of that segment's meanings.
+ * Resolves the id in `/appointments/[appointmentId]/timings` to where that URL
+ * leads, for both of the segment's meanings.
  *
- * A scheduled instance (consultation/subscription/webinar/class that already
- * has an `Appointment` row) is looked up by that row's id, same as the
- * sibling reschedule route. An UNSCHEDULED webinar/class has no `Appointment`
- * row at all — that is what "unscheduled" means — so it travels as a
- * synthetic id (`unscheduled-class-<id>` / `unscheduled-webinar-<id>`), the
- * same prefix the consultant appointments list already used client-side
- * before this route existed.
+ * A booking that has an `Appointment` row is looked up by that row's id, same
+ * as the sibling reschedule route: a webinar or class is planned on the timings
+ * page, and a consultation or mentorship is placed on the allocate page. An
+ * UNSCHEDULED webinar/class has no `Appointment` row at all, so it travels as
+ * a synthetic id (`unscheduled-class-<id>` / `unscheduled-webinar-<id>`), the
+ * prefix the consultant appointments list gives such a row.
  */
 
 const UNSCHEDULED_CLASS_PREFIX = "unscheduled-class-";
@@ -32,33 +32,27 @@ const collaboratorsInclude = {
   select: { expertProfileId: true },
 } as const;
 
-export interface ManageTimingsTarget {
-  appointment: ManageTimingsAppointmentLike;
-  /** Primary plan owner profile IDs permitted to manage slot timings. */
-  planOwnerIds: string[];
-  completedSessions?: number;
-  groupTotalSessions?: number;
-}
-
-/** A plan's schedulable sessions: sold less refunded for a 1:1 plan, the class plan's count. */
-function groupTotalSessionsOf(appointment: {
-  appointmentType: string;
-  mentorship: {
-    sessionsTotal: number | null;
-    sessionsRefunded: number;
-    mentorshipPlan: { totalSessions: number };
-  } | null;
-  class: { classPlan: { totalSessions: number } | null } | null;
-}): number | undefined {
-  if (appointment.appointmentType === "MENTORSHIP" && appointment.mentorship)
-    return (
-      sessionsTotalOf(appointment.mentorship) -
-      appointment.mentorship.sessionsRefunded
-    );
-  if (appointment.appointmentType === "CLASS")
-    return appointment.class?.classPlan?.totalSessions ?? undefined;
-  return undefined;
-}
+export type ManageTimingsTarget =
+  | {
+      /** A webinar or class: the timings page plans it. */
+      door: "timings";
+      appointment: ManageTimingsAppointmentLike;
+      /** Primary plan owner profile IDs permitted to manage slot timings. */
+      planOwnerIds: string[];
+      /** Live buyer seats; a never-scheduled offering has none. */
+      liveSeats: number;
+      completedSessions?: number;
+      groupTotalSessions?: number;
+    }
+  | {
+      /** A consultation or mentorship: its times are placed on the allocate page. */
+      door: "allocate";
+      consultationId: string | null;
+      mentorshipId: string | null;
+      /** The learner holds a confirmed session that has not ended; Reschedule moves it. */
+      scheduled: boolean;
+      planOwnerIds: string[];
+    };
 
 function ownerIds(...ids: (string | null | undefined)[]): string[] {
   return ids.filter((id): id is string => Boolean(id));
@@ -78,6 +72,7 @@ export async function readManageTimingsTarget(
     if (!classRow?.classPlan) return null;
 
     return toPlain<ManageTimingsTarget>({
+      door: "timings",
       appointment: {
         appointmentType: "CLASS",
         class: {
@@ -88,6 +83,7 @@ export async function readManageTimingsTarget(
         },
       },
       planOwnerIds: ownerIds(classRow.classPlan.expertProfileId),
+      liveSeats: 0,
     });
   }
 
@@ -102,11 +98,13 @@ export async function readManageTimingsTarget(
     if (!webinarRow?.webinarPlan) return null;
 
     return toPlain<ManageTimingsTarget>({
+      door: "timings",
       appointment: {
         appointmentType: "WEBINAR",
         webinar: { id: webinarRow.id, webinarPlan: webinarRow.webinarPlan },
       },
       planOwnerIds: ownerIds(webinarRow.webinarPlan.expertProfileId),
+      liveSeats: 0,
     });
   }
 
@@ -114,58 +112,65 @@ export async function readManageTimingsTarget(
   if (!detail) return null;
   const { appointment } = detail;
   const now = new Date();
+  const planOwnerIds = resolvePrimaryPlanOwnerIds(appointment);
 
   if (
-    appointment.appointmentType !== "CONSULTATION" &&
-    appointment.appointmentType !== "MENTORSHIP" &&
+    appointment.appointmentType === "CONSULTATION" ||
+    appointment.appointmentType === "MENTORSHIP"
+  ) {
+    return {
+      door: "allocate",
+      consultationId: appointment.consultation?.id ?? null,
+      mentorshipId: appointment.mentorship?.id ?? null,
+      scheduled: !allowsManageTimings(
+        appointment.appointmentType,
+        upcomingOccurrences(appointment.occurrences, now),
+        0,
+      ),
+      planOwnerIds,
+    };
+  }
+  // A trial has no times to plan here.
+  if (
     appointment.appointmentType !== "WEBINAR" &&
     appointment.appointmentType !== "CLASS"
   ) {
     return null;
   }
 
-  const planOwnerIds = resolvePrimaryPlanOwnerIds(appointment);
-
-  // #1554 — a subscription/class is one Appointment whose occurrence rows are
-  // its sessions; progress is counted over those rows, same as the consultant
-  // appointments list's group card (map-consultant.ts's mapGroup).
+  // A class is one Appointment whose occurrence rows are its sessions; progress
+  // is counted over those rows, as the appointments list's group row counts it.
   const program =
-    appointment.appointmentType === "MENTORSHIP" ||
     appointment.appointmentType === "CLASS"
       ? liveOccurrences(occurrencesOfAppointment(appointment))
       : null;
 
-  // The PLAN's count, not the number of occurrence rows: an unscheduled
-  // session is simply absent, and counting rows made the total shrink to
-  // whatever was already scheduled, so "remaining" then folded completed
-  // sessions in with future ones.
-  const groupTotalSessions = groupTotalSessionsOf(appointment);
-
   return {
-    // Narrowed shape only: the guard above already ruled out TRIAL, but Prisma's
-    // enum comparison doesn't narrow `appointment.appointmentType` for TS, and
-    // this also keeps payment/organization/trial off a type this route
-    // never reads.
+    door: "timings",
     appointment: {
-      appointmentType: appointment.appointmentType as
-        "CONSULTATION" | "MENTORSHIP" | "WEBINAR" | "CLASS",
+      appointmentType: appointment.appointmentType,
       // Program-wide, past sessions included: the picker opens on the earliest
-      // session still awaiting a time, and falls back to the last one that
-      // ran when everything is over (#1073).
+      // session still awaiting a time, and falls back to the last one that ran.
       //
       // Through `toOccurrenceLike`, never spread: these rows arrive from an
-      // `include` and carry the attendee list and recording URLs with them,
-      // which this route has no business shipping to the client.
+      // `include` and carry the recording URLs with them, which this route has
+      // no business shipping to the client.
       slots: appointment.occurrences.map(toOccurrenceLike),
-      consultation: appointment.consultation,
-      mentorship: appointment.mentorship,
       webinar: appointment.webinar,
       class: appointment.class,
     },
     planOwnerIds,
+    // Buyers only: the host and co-hosts hold participant rows too.
+    liveSeats: appointment.participants.filter((p) => p.role === "LEARNER")
+      .length,
     completedSessions: program
       ? program.filter((row) => isOccurrenceOver(row, now)).length
       : undefined,
-    groupTotalSessions,
+    // The plan's count, not the number of occurrence rows: an unscheduled
+    // session is simply absent from them.
+    groupTotalSessions:
+      appointment.appointmentType === "CLASS"
+        ? (appointment.class?.classPlan?.totalSessions ?? undefined)
+        : undefined,
   };
 }

@@ -246,18 +246,20 @@ export function useSubscriptionCheckout(
     }
   }, [effectiveSearchParams, planData, cycleEnd]);
 
+  // No item until the plan has loaded: the shell's reads about it need its id.
+  const loadedPlanId = plan?.id;
   const checkoutPlanFields = useMemo(
     () =>
-      effectiveSearchParams?.schedulingPeriodStartsAt
+      effectiveSearchParams?.schedulingPeriodStartsAt && loadedPlanId
         ? {
             appointmentType: "MENTORSHIP" as const,
-            planId: plan?.id || "",
+            planId: loadedPlanId,
             schedulingPeriodStartsAt:
               effectiveSearchParams.schedulingPeriodStartsAt,
             renewsSubscriptionId: effectiveSearchParams.renewsSubscriptionId,
           }
         : null,
-    [effectiveSearchParams, plan?.id],
+    [effectiveSearchParams, loadedPlanId],
   );
 
   const sessionsPerWeek = plan?.sessionsPerWeek || 1;
