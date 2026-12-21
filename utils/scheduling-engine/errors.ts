@@ -57,6 +57,17 @@ export class SlotShortageError extends AllocationValidationError {
   }
 }
 
+/** 400 — the pre-save check found picked times already booked, and names them (never who holds them). */
+export class PickedTimesBookedError extends AllocationValidationError {
+  constructor(
+    message: string,
+    readonly takenSlotStarts: string[],
+    details?: Record<string, unknown>,
+  ) {
+    super(message, "VALIDATION_ERROR", details);
+  }
+}
+
 /** 400 — event or consultant not found */
 export class AllocationNotFoundError extends AllocationError {
   readonly httpStatus = 400 as const;

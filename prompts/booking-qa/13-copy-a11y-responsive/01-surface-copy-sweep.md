@@ -41,7 +41,7 @@ Quote every finding verbatim with its route and the element.
 
 **Expect:** the dialog names the plan, length, price, zone (zone line), what happens after the click (instant confirm vs request), and the cancellation policy or a link to it.
 
-**Probe further:** "Request" vs "Book" wording when the expert is in request mode; does the dialog say the expert must approve and how long that may take (48 h)? Does the trial picker say whether the trial is free or ₹100 before the click?
+**Probe further:** "Request" vs "Book" wording when the expert is in request mode; does the dialog say the expert must approve and how long that may take (48 h)? Does the trial picker say whether the trial is free or ₹100 before the click? On the consultation card, the ticked list is the plan's own "What's included" and nothing else: a plan that lists none shows no list. Any item the expert did not enter ("Document verification", "Priority support") is **FALSE-INFO** (P1).
 
 ## UX-03 — Checkout pages
 

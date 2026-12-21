@@ -359,6 +359,11 @@ const REFUSED: Row[] = [
     checkout({ eventId: undefined }),
   ],
   [
+    "a checkout with an empty plan id",
+    checkoutSchema,
+    checkout({ planId: "" }),
+  ],
+  [
     "a seat checkout with its own time",
     checkoutSchema,
     checkout({ startsAt: "2030-01-01T10:00:00Z" }),
