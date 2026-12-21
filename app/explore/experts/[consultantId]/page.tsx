@@ -3,8 +3,8 @@ import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import {
   getConsultantDetail,
+  getConsultantReviewSummary,
   getConsultantReviews,
-  getConsultantReviewTracks,
 } from "@/lib/data/consultant-detail";
 import { getConsultantDigitalProducts } from "@/lib/data/digital-products-public";
 import { runBounded } from "@/lib/db/bounded";
@@ -71,14 +71,13 @@ export default async function ExpertProfile({
   // [], so a parameter being rendered for the first time has NO cached copy to
   // fall back on and its visitor gets the error boundary. Only a *revalidation*
   // of an already-cached profile keeps serving the last good copy.
-  const [consultant, reviews, reviewTracks, digitalProducts] = await runBounded(
-    [
+  const [consultant, reviews, reviewSummary, digitalProducts] =
+    await runBounded([
       () => getConsultantDetail(consultantId),
       () => getConsultantReviews(consultantId),
-      () => getConsultantReviewTracks(consultantId),
+      () => getConsultantReviewSummary(consultantId),
       () => getConsultantDigitalProducts(consultantId),
-    ] as const,
-  );
+    ] as const);
 
   if (!consultant || !consultant.user) {
     notFound();
@@ -91,7 +90,7 @@ export default async function ExpertProfile({
         consultantDetails={consultant}
         userDetails={consultant.user}
         reviews={reviews}
-        reviewTracks={reviewTracks}
+        reviewSummary={reviewSummary}
         digitalProducts={digitalProducts}
       />
     </Suspense>

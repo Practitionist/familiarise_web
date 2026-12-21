@@ -87,6 +87,7 @@ export const TARGETS = [
   "expire-onboarding-drafts",
   "catch-up-review-scores",
   "drain-admin-run-requests",
+  "large-action-digest",
   "ops-digest",
   ...STREAM_LIFECYCLE_JOBS,
 ] as const;
@@ -214,6 +215,7 @@ const TARGET_LIMITS: Partial<Record<Target, number | null>> = {
   "expire-onboarding-drafts": null,
   // One open request per after-mode job.
   "drain-admin-run-requests": 2,
+  "large-action-digest": null,
   "ops-digest": null,
   "expire-recordings": null,
   "reconcile-orphaned-recordings": null,
@@ -311,6 +313,8 @@ export const TARGET_EVERY_MINUTES: Partial<Record<Target, number>> = {
   "catch-up-review-scores": 1440,
   // Backstop only: the admin route dispatches at once; every shorter cadence breaks the tick cap.
   "drain-admin-run-requests": 60,
+  // Daily at 02:35 UTC (08:05 IST), after the IST day it reports on has ended.
+  "large-action-digest": 1440,
   // Daily at 03:50 UTC (09:20 IST): the 03:30 tick has no free slot on a month start.
   "ops-digest": 1440,
   "expire-recordings": 60,
@@ -404,6 +408,7 @@ export const TARGET_OFFSET_MINUTES: Partial<Record<Target, number>> = {
   "expire-onboarding-drafts": 35,
   "catch-up-review-scores": 1135,
   "drain-admin-run-requests": 40,
+  "large-action-digest": 155,
   "ops-digest": 230,
   "expire-recordings": 5,
   "reconcile-orphaned-recordings": 25,
@@ -631,14 +636,16 @@ const PER_TARGET_TIMEOUT_MS = 15_000;
 
 /** 20 s still sits under the 30 s scheduled cap for gateway/outbox round-trip sweeps. */
 const TARGET_TIMEOUTS_MS: Partial<Record<Target, number>> = {
-  "abandoned-payments": 20_000,
+  // A unit started by the 16 s start deadline, its gateway cancel capped at 4 s, ends inside this.
+  "abandoned-payments": 24_000,
   "drain-email-outbox": 20_000,
   // The relay starts no wave after 12 s and an attempt makes one bulk call, so its last wave ends inside this.
   "drain-notification-outbox": 24_000,
   // No Novu page starts after 10 s and each request times out at 5 s.
   "novu-step-failure-probe": 20_000,
   "reconcile-orphaned-confirmations": 20_000,
-  "appointment-reminders": 20_000,
+  // A session started by the 16 s start deadline stages its bell and email inside this.
+  "appointment-reminders": 24_000,
   "expire-stale-requests": 20_000,
   "reschedule-proposals": 20_000,
   "settle-cancelled-sessions": 20_000,
@@ -697,6 +704,7 @@ const TARGET_TIMEOUTS_MS: Partial<Record<Target, number>> = {
   "expire-onboarding-drafts": 20_000,
   "catch-up-review-scores": 20_000,
   "drain-admin-run-requests": 24_000,
+  "large-action-digest": 20_000,
   "ops-digest": 24_000,
 };
 

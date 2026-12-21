@@ -234,10 +234,8 @@ const consultant = () =>
     classPlans: [],
     webinarPlans: [],
     _count: { reviews: 0 },
-    publishedRatingOneToOne: null,
-    publishedRatingGroup: null,
-    ratedClientsOneToOne: 0,
-    ratedEventsGroup: 0,
+    publishedRating: null,
+    ratedReviewerCount: 0,
     user: {
       name: "Asha Rao",
       image: null,
@@ -253,8 +251,10 @@ function renderProfile() {
     <ExpertProfileClient
       consultantDetails={details}
       userDetails={details.user}
-      reviews={[]}
-      reviewTracks={{ ONE_TO_ONE: false, GROUP: false }}
+      reviews={{ reviews: [], nextCursor: null }}
+      reviewSummary={{
+        breakdown: { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 },
+      }}
       digitalProducts={[]}
     />,
   );

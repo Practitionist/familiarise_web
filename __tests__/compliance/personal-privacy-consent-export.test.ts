@@ -462,6 +462,12 @@ describe("Personal DPDP Consent & §11 Data Export Routes", () => {
       expect(
         payload.statutoryRetentionAndRightsInfo.grievanceAndBoardAppeal,
       ).toContain("90 days");
+      // The route the text names is the form's own section, which files a support case.
+      expect(
+        payload.statutoryRetentionAndRightsInfo.grievanceAndBoardAppeal,
+      ).toContain(
+        "then Account, then Privacy complaint. It becomes a support case",
+      );
       expect(payload.personalDataSummary.activitySummary).toMatchObject({
         supportTickets: [],
         supportGrievances: [],

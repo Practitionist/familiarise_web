@@ -55,8 +55,8 @@ export interface CleanupJobEntry {
 
 // Per-run defaults for the per-row booking sweeps the ticker drives. `?limit=`
 // overrides them (clamped to LIMIT_CAP); no caller gets an unbounded cohort.
-/** Sessions per reminder window; each costs a bell and an email. */
-const MAX_REMINDER_SESSIONS_PER_WINDOW = 25;
+/** Sessions per page of a reminder window; each costs a bell and an email, and a window pages until the drain deadline. */
+const REMINDER_SESSIONS_PER_PAGE = 25;
 /** Parents and slot outcomes per bite; one Stream report each, bites until the drain deadline. */
 const MAX_AUTO_COMPLETE_PER_PASS = 25;
 /** Candidates per bite; each is checked against a Stream call report. */
@@ -267,12 +267,13 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     build: () =>
       cleanupRoute({
         job: "cleanup-abandoned-payments",
-        run: async (req) => {
+        run: async (req, { startedAt }) => {
           const {
             cleanupAbandonedPayments,
             cleanupExpiredApprovalPendingPayments,
             remindApprovalPaymentsDue,
           } = await import("@/scripts/payments/cleanup-abandoned-payments");
+          // The limit is one round's bite, split across the three passes; each pass loops its bite until its share of the start budget.
           const limit = parseLimitParam(req);
           const perPass: Array<number | undefined> =
             limit === undefined
@@ -284,11 +285,16 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
                 })();
           const paymentResult = await cleanupAbandonedPayments({
             limit: perPass[0],
+            startedAt,
           });
           const consultationResult =
-            await cleanupExpiredApprovalPendingPayments({ limit: perPass[1] });
+            await cleanupExpiredApprovalPendingPayments({
+              limit: perPass[1],
+              startedAt,
+            });
           const reminderResult = await remindApprovalPaymentsDue({
             limit: perPass[2],
+            startedAt,
           });
           const overallSuccess =
             paymentResult.success &&
@@ -422,14 +428,12 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     build: () =>
       cleanupRoute({
         job: "appointment-reminders",
-        run: async (req) => {
+        run: async (req, { startedAt }) => {
           const { sendAppointmentReminders } =
             await import("@/scripts/appointments/send-appointment-reminders");
           return sendAppointmentReminders({
-            maxPerWindow: parseLimitParamOrDefault(
-              req,
-              MAX_REMINDER_SESSIONS_PER_WINDOW,
-            ),
+            pageSize: parseLimitParamOrDefault(req, REMINDER_SESSIONS_PER_PAGE),
+            startedAt,
           });
         },
         summarize: (r) => ({
@@ -1374,6 +1378,34 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       }),
   },
 
+  // @cleanup-twin large-action-digest
+  "large-action-digest": {
+    meta: {
+      title: "Large-action digest",
+      description:
+        "Email the admins the previous IST day's large money actions from the ops log, once per admin and day",
+      operatorDescription:
+        "Emails the admins yesterday's large money actions; rerun a failed run the same day, as the next run covers only the next day",
+      category: "Alerts",
+      manualRun: "inline",
+    },
+    idle: {
+      alwaysRun: "Due once a day; it reads one day of the ops log.",
+    },
+    build: () =>
+      cleanupRoute({
+        job: "large-action-digest",
+        run: async () => {
+          const { runLargeActionDigest } =
+            await import("@/lib/backoffice/large-action-digest");
+          return runLargeActionDigest();
+        },
+        status: (r) => statusFor({}, r.failed > 0),
+        items: (r) => ({ processed: r.sent }),
+        failureMessage: "Failed to send the large-action digest",
+      }),
+  },
+
   // @cleanup-twin ops-digest
   "ops-digest": {
     meta: {
@@ -1460,10 +1492,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         run: async (req) => {
           const { runProcessPayouts } =
             await import("@/lib/payments/payouts/scheduled-runs");
-          // An admin-started run skips payouts that same admin approved.
           return runProcessPayouts({
             limit: parseLimitParamOrDefault(req, MAX_PAYOUT_DISBURSEMENTS),
-            triggeredByUserId: adminActorId(),
           });
         },
         summarize: (r) => ({
@@ -2480,8 +2510,10 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
   "drain-email-outbox": {
     meta: {
       title: "Retry failed emails",
-      description: "Resend emails whose delivery failed",
-      operatorDescription: "Retries emails that failed to send",
+      description:
+        "Resend emails whose delivery failed and send queued newsletter campaigns",
+      operatorDescription:
+        "Retries emails that failed to send and sends newsletter campaigns",
       category: "Messaging",
       manualRun: "inline",
     },
@@ -2509,6 +2541,9 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           batchesSent: r.batchesSent,
           batchesRetried: r.batchesRetried,
           batchesDeadLettered: r.batchesDeadLettered,
+          campaignsSent: r.campaigns.sent,
+          campaignsSkipped: r.campaigns.skipped,
+          campaignsFinished: r.campaigns.finished,
           errors: r.errors.length,
         }),
         status: (r) => (r.errors.length > 0 ? 500 : 200),

@@ -258,7 +258,7 @@ it("at the ceiling a confirmed none parks the payout for a person: nothing fails
   });
 
   // An operator who confirms nothing was paid fails it and returns the earnings.
-  await resolveParkedConsultantPayout(payout.id, "admin_dbtier", {
+  await resolveParkedConsultantPayout(payout.id, {
     outcome: "NOT_PAID",
     reason: "RazorpayX statement shows no debit for this reference",
   });
@@ -309,7 +309,7 @@ it("a gateway id the gateway does not know holds the payout and marks it for an 
   });
 
   // The gateway still does not know the id, so the operator's "not paid" is applied.
-  await resolveParkedConsultantPayout(payout.id, "admin_dbtier", {
+  await resolveParkedConsultantPayout(payout.id, {
     outcome: "NOT_PAID",
     reason: "RazorpayX statement shows no debit for this reference",
   });
@@ -545,7 +545,7 @@ describe("the organisation rail", () => {
         fund_account_id: account.razorpayFundAccountId,
       };
     });
-    await resolveParkedOrgPayout(payout.id, "admin_dbtier", {
+    await resolveParkedOrgPayout(payout.id, {
       outcome: "PAID",
       gatewayPayoutId,
       reason: "RazorpayX statement shows the transfer under this id",
@@ -684,7 +684,7 @@ describe("the first send's destination is recorded on the payout", () => {
         s.account.razorpayFundAccId,
       );
 
-      await resolveParkedConsultantPayout(s.payoutId, "admin_dbtier", {
+      await resolveParkedConsultantPayout(s.payoutId, {
         outcome: "PAID",
         gatewayPayoutId,
         reason: "RazorpayX shows the transfer under this reference",
@@ -712,7 +712,7 @@ describe("the first send's destination is recorded on the payout", () => {
       const s = await sentAndParked();
       const elsewhere = transfer(s.payoutId, s.net, `fa_other_${randomUUID()}`);
       await expect(
-        resolveParkedConsultantPayout(s.payoutId, "admin_dbtier", {
+        resolveParkedConsultantPayout(s.payoutId, {
           outcome: "PAID",
           gatewayPayoutId: elsewhere,
           reason: "statement",
@@ -726,7 +726,7 @@ describe("the first send's destination is recorded on the payout", () => {
       });
       const original = transfer(s.payoutId, s.net, s.account.razorpayFundAccId);
       await expect(
-        resolveParkedConsultantPayout(s.payoutId, "admin_dbtier", {
+        resolveParkedConsultantPayout(s.payoutId, {
           outcome: "PAID",
           gatewayPayoutId: original,
           reason: "statement",
@@ -839,7 +839,7 @@ describe("the first send's destination is recorded on the payout", () => {
         s.account.razorpayFundAccountId,
       );
 
-      await resolveParkedOrgPayout(s.payoutId, "admin_dbtier", {
+      await resolveParkedOrgPayout(s.payoutId, {
         outcome: "PAID",
         gatewayPayoutId,
         reason: "RazorpayX shows the transfer under this reference",
@@ -871,7 +871,7 @@ describe("the first send's destination is recorded on the payout", () => {
         `fa_other_${randomUUID()}`,
       );
       await expect(
-        resolveParkedOrgPayout(s.payoutId, "admin_dbtier", {
+        resolveParkedOrgPayout(s.payoutId, {
           outcome: "PAID",
           gatewayPayoutId: elsewhere,
           reason: "statement",
@@ -889,7 +889,7 @@ describe("the first send's destination is recorded on the payout", () => {
         s.account.razorpayFundAccountId,
       );
       await expect(
-        resolveParkedOrgPayout(s.payoutId, "admin_dbtier", {
+        resolveParkedOrgPayout(s.payoutId, {
           outcome: "PAID",
           gatewayPayoutId: original,
           reason: "statement",

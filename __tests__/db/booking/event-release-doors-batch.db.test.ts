@@ -7,7 +7,6 @@
  */
 import "./harness-cancel-route";
 import { randomUUID } from "node:crypto";
-import { Client } from "pg";
 import prisma from "../../../lib/prisma";
 import { HOUR_MS, seedHost, type SeededHost } from "./harness";
 import {
@@ -16,6 +15,7 @@ import {
   seedClassUnderWay,
 } from "./harness-class-series";
 import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
+import { statementsOf } from "./harness-statements";
 import { seedHeldSeat, seedWebinar } from "./harness-seats";
 import {
   classSeriesLedgers,
@@ -127,30 +127,6 @@ const activeTopUpHolds = (paymentId: string) =>
       releasedAt: null,
     },
   });
-
-/** Statements sent to Postgres while `run` runs. */
-async function statementsOf(run: () => Promise<unknown>): Promise<number> {
-  const query = Client.prototype.query;
-  let count = 0;
-  Object.defineProperty(Client.prototype, "query", {
-    configurable: true,
-    writable: true,
-    value: function counted(this: unknown, ...args: unknown[]) {
-      count += 1;
-      return Reflect.apply(query, this, args);
-    },
-  });
-  try {
-    await run();
-  } finally {
-    Object.defineProperty(Client.prototype, "query", {
-      configurable: true,
-      writable: true,
-      value: query,
-    });
-  }
-  return count;
-}
 
 const plainRefund = (paymentId: string, amountPaise: number) =>
   prisma.refund.create({

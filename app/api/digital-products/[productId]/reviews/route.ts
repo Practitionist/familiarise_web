@@ -10,10 +10,8 @@ import {
 } from "@/lib/digital-products/seller";
 import { jsonError } from "@/lib/digital-products/creator";
 import { malformedIdResponse } from "@/lib/api/parse";
-import {
-  readProductReviewsAfter,
-  reviewCursorSchema,
-} from "@/lib/data/digital-product-reviews";
+import { readProductReviewsAfter } from "@/lib/data/digital-product-reviews";
+import { reviewCursorSchema } from "@/lib/data/review-cursor";
 
 type RouteParams = { params: Promise<{ productId: string }> };
 

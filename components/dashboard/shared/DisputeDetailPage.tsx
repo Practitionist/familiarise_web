@@ -195,15 +195,12 @@ export interface DisputeDetailPageProps {
   apiEndpoint?: string;
   /** React Query key prefix */
   queryKeyPrefix?: string;
-  /** Whether the owner shows: only once a second admin exists to share disputes with. */
-  showOwner?: boolean;
 }
 
 export function DisputeDetailPage({
   disputeId,
   apiEndpoint = "/api/admin/disputes",
   queryKeyPrefix = "dispute",
-  showOwner = false,
 }: Readonly<DisputeDetailPageProps>) {
   // Links stay in the viewer's tree; evidence is `disputes.manage`.
   const { basePath, can, viewerId } = useBackofficeCapability();
@@ -293,15 +290,13 @@ export function DisputeDetailPage({
               href={razorpayUrl ?? undefined}
               hrefLabel="Open in Razorpay"
             />
-            {showOwner && (
-              <DisputeOwner
-                ownerName={dispute.assignedTo?.name ?? null}
-                hasOwner={dispute.assignedToUserId !== null}
-                ownedByViewer={dispute.assignedToUserId === viewerId}
-                canChange={canManage}
-                onAssign={assign}
-              />
-            )}
+            <DisputeOwner
+              ownerName={dispute.assignedTo?.name ?? null}
+              hasOwner={dispute.assignedToUserId !== null}
+              ownedByViewer={dispute.assignedToUserId === viewerId}
+              canChange={canManage}
+              onAssign={assign}
+            />
           </>
         }
         actions={

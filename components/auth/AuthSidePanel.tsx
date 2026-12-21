@@ -44,7 +44,7 @@ type PanelReview = {
   edited: boolean;
 };
 
-/** The top-rated public review with text, or null; never blocks the auth form. */
+/** The newest selected review (4 stars and up) with text, or null; never blocks the auth form. */
 async function pickReview(): Promise<PanelReview | null> {
   let reviews: Awaited<ReturnType<typeof getFeaturedReviews>>;
   try {
@@ -105,7 +105,13 @@ export async function AuthSidePanel({
 
       <div className="border-t border-black/10 pt-6">
         {review ? (
-          <figure>
+          <figure aria-labelledby="auth-selected-review">
+            <p
+              id="auth-selected-review"
+              className="mb-2 text-xs font-medium uppercase tracking-wide text-neutral-600"
+            >
+              Selected reviews
+            </p>
             <div
               className="flex gap-0.5"
               role="img"

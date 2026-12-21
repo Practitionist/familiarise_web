@@ -76,8 +76,10 @@ re-demand from every open calendar for that consultant, all serialised on a
 pool of one. `MARKER_VERSION` (`lib/scheduling/availabilityGridMarker.ts`)
 is folded into the ETag alongside the tuple, so a client holding a tag from an
 older shape can never collide with the new shape's tag. The version moves
-whenever the tuple's shape changes: window scoping was `av3`, and it is `av5`
-today, the version that added the seat arm described under "The change marker".
+whenever the tuple's or the body's shape changes: window scoping was `av3`, the
+seat arm described under "The change marker" was `av5`, and it is `av6` today,
+the version that added the two host-only cell flags (`outsidePublishedHours`,
+`onHold`) to a detail viewer's body.
 
 ## A conditional GET that computes the right tag and still never 304s (#1723)
 
@@ -220,7 +222,7 @@ accepted co-hosts'), so a host may land a session on the time it already holds,
 and it paints the event's ACCEPTED co-hosts' busy time as busy. A free cell
 outside a co-host's published hours is flagged `outsideCoHostHours` and labelled
 (with the co-host's first name when exactly one is known). It cannot be picked,
-because the allocator refuses a webinar or class time a co-host has not published. Anyone else sending the same parameters still sees the event's
+because the allocator refuses a webinar or class time a co-host has not published, whether or not the host sets `override`: the override waives the host's own published hours only. Anyone else sending the same parameters still sees the event's
 sessions as busy. The excluded appointment id is appended to the ETag input
 (`excludedAppointmentId` in `lib/scheduling/availabilityGridMarker.ts`) only
 when it is set, so every other request keeps its tag. The single-session picker

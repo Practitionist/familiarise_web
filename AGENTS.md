@@ -66,6 +66,6 @@
 5. **CodeRabbit CLI & PR Comment Triage**:
    - Use the `coderabbit` CLI (`coderabbit review`; plain text is the default) for local review checks and follow `.claude/skills/workflow/references/pr-comment-triage.md` to classify and resolve every PR review comment before merging.
 6. **Email Delivery Guard**:
-   - Every send goes through `deliver()`, or for the newsletter broadcast batch through `heldRecipientDomain()`, so the pre-launch guard (`EMAIL_DELIVERY_MODE`) sees every recipient; see `docs/email/README.md`.
+   - Every send goes through `deliver()` (or its `stage()` and `attempt()` halves), and a newsletter campaign also screens each recipient with `heldRecipientDomain()` when it is queued and again when it is sent, so the pre-launch guard (`EMAIL_DELIVERY_MODE`) sees every recipient; see `docs/email/README.md`.
 7. **Saved UI Designs**:
    - Keep alternative or retired UI in `design/screens/<page>/<variant>/` (a README, source under `src/` ending in `.txt`, optional `mockup.html` and `.webp` screenshots), never as live code; archive a parked UI pull request there before closing it. Index: `design/screens/README.md`.

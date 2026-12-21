@@ -165,17 +165,11 @@ export function computeResidentPayoutTds(
   });
 }
 
-/**
- * #1902 — Raised when the admin attempting to approve a payout is the same
- * admin who created it (`createdBy === adminUserId`) and dual-control
- * maker-checker enforcement is active.
- */
+/** An organisation payout's platform co-approval by its creator or by the organisation's own approver. */
 export class PayoutMakerCheckerError extends Error {
   readonly httpStatus = 403;
   readonly code = "PAYOUT_MAKER_CHECKER_VIOLATION";
-  constructor(
-    message = "Maker-checker violation: a payout cannot be approved by the same admin who created it.",
-  ) {
+  constructor(message: string) {
     super(message);
     this.name = "PayoutMakerCheckerError";
   }
@@ -669,20 +663,6 @@ export function gatewayKnowsPayout(
   if (read.kind !== "HOLD") return "KNOWN";
   if (read.why === "UNKNOWN_STATUS" || read.why === "NOT_INR") return "KNOWN";
   return read.why === "UNKNOWN_ID" ? "UNKNOWN" : "UNREADABLE";
-}
-
-/** Maker-checker for resolving a parked payout, as for approving one: not by the admin who created it, while another admin exists. */
-export async function assertParkedPayoutResolver(input: {
-  createdBy: string | null;
-  actorUserId: string;
-  countAdmins: () => Promise<number>;
-}): Promise<void> {
-  if (!input.createdBy || input.createdBy !== input.actorUserId) return;
-  if ((await input.countAdmins()) > 1) {
-    throw new PayoutMakerCheckerError(
-      "Maker-checker violation: a parked payout cannot be resolved by the same admin who created it.",
-    );
-  }
 }
 
 /**

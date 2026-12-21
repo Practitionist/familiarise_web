@@ -93,10 +93,8 @@ beforeEach(() => {
   const values: Record<string, Record<string, unknown>> = {
     expertProfile: {
       findUnique: {
-        publishedRatingOneToOne: null,
-        publishedRatingGroup: null,
-        ratedClientsOneToOne: 0,
-        ratedEventsGroup: 0,
+        publishedRating: null,
+        ratedReviewerCount: 0,
         ...SET_UP_PROFILE,
         user: { timezone: "Asia/Kolkata", ...SET_UP_USER },
       },

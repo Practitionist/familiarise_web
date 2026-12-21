@@ -328,7 +328,7 @@ Prisma enforces:
 - Foreign key relationships (appointment -> event, slot -> appointment)
 - NOT NULL constraints on required fields
 - Enum constraints (`AppointmentsType`, `AppointmentStatus`, `DayOfWeek`)
-- All appointment creation runs inside a Prisma transaction with 60-second timeout
+- All appointment creation runs inside one Prisma transaction. On a request path its connection wait and run are cut from what is left of the 22 s request budget ([Request budgets](./12-concurrency-and-locking.md#request-budgets)), never a fixed timeout
 
 ---
 
@@ -356,4 +356,4 @@ Specific date/time ranges stored in `AvailabilityWindowCustom`:
 
 The `scheduleType` field on `ConsultantProfile` determines which availability set is used.
 
-Every write to either table — the onboarding wizard, the settings page, and the per-row `/api/scheduling/availability/*` routes — validates through the one contract in `lib/scheduling/availability-contract.ts` (window length, order, overlap, no already-ended custom window, at least one window for the chosen type). The WEEKLY↔CUSTOM switch is blocked while anything is booked; shrinking hours within a type is allowed and reported. The rules and the switch guard are documented in [docs/onboarding/03-availability-contract.md](../onboarding/03-availability-contract.md).
+Every write of a schedule to either table — the onboarding wizard and the settings page's whole-schedule save — validates through the one contract in `lib/scheduling/availability-contract.ts` (window length, order, overlap, no already-ended custom window, at least one window for the chosen type). The WEEKLY↔CUSTOM switch is blocked while anything is booked; shrinking hours within a type is allowed and reported. The rules and the switch guard are documented in [docs/onboarding/03-availability-contract.md](../onboarding/03-availability-contract.md).

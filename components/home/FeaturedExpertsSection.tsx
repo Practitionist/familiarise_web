@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import type { IConsultantCardData } from "@/types/consultant";
+import { reviewerCountLabel } from "@/lib/reviews-display";
 
 function ExpertCard({ expert }: { expert: IConsultantCardData }) {
   return (
@@ -47,7 +48,7 @@ function ExpertCard({ expert }: { expert: IConsultantCardData }) {
                     {expert.rating.toFixed(1)}
                   </span>
                   <span className="text-xs text-muted-foreground">
-                    ({expert.reviewCount ?? expert.reviews?.length ?? 0})
+                    ({reviewerCountLabel(expert.reviewCount ?? 0)})
                   </span>
                 </div>
                 <span className="text-muted-foreground/70">•</span>
