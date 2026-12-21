@@ -20,7 +20,7 @@ Delivery:
 
 - Work only in the worktree and branch you are given (symlink the main checkout's `node_modules` if needed).
 - Commit with the trailers you are given, push, and open a READY PR against `dev`. The body describes what changed per file, ends with the 🤖 attribution line, and contains no local paths or session links.
-- Run the skill's pre-PR checklist, including one CodeRabbit CLI round and the Sonar gate check.
+- Run the skill's pre-PR checklist, including the Sonar gate check, and one CodeRabbit CLI round only when the CLI is already installed.
 
 Report: the PR URL, the files changed, the drift-check and Mermaid results, anything you could not verify in code, and the review outcome.
 

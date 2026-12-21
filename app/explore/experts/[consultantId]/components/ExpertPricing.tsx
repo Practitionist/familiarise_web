@@ -118,36 +118,6 @@ export function ExpertPricing({
           plan.durationInHours,
         );
 
-        // The consultant's own inclusions win. The duration switch below is a
-        // placeholder from before `whatsIncluded` existed: it asserted
-        // "Document verification" and "Priority support" for every plan of a
-        // given length, whether or not that consultant offered either.
-        let features: string[] = plan.whatsIncluded ?? [];
-        if (features.length === 0) {
-          switch (plan.durationInHours) {
-            case 1:
-              features = ["Document verification", "1 on 1 call"];
-              break;
-            case 2:
-              features = [
-                "Document verification",
-                "1 on 1 call",
-                "Extended chat facility",
-              ];
-              break;
-            case 4:
-              features = [
-                "Document verification",
-                "1 on 1 call",
-                "Extended chat facility",
-                "Priority support",
-              ];
-              break;
-            default:
-              features = [`${plan.durationInHours} hour consultation`];
-          }
-        }
-
         return {
           id: plan.id,
           title: durationLabel,
@@ -161,7 +131,8 @@ export function ExpertPricing({
           pricePaise: plan.pricePaise,
           duration: `${plan.durationInHours} hour${plan.durationInHours > 1 ? "s" : ""}`,
           durationInHours: plan.durationInHours,
-          features: features,
+          // Only what the expert listed; a plan that lists nothing shows no list.
+          features: plan.whatsIncluded ?? [],
         };
       } else if (type === "subscription" && "durationInMonths" in plan) {
         const durationLabel = disambiguate(

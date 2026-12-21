@@ -130,21 +130,21 @@ The windows, the `where` builders and the null payloads live in `lib/compliance/
 
 Section 4.2 of the privacy policy and the self-serve export (`sharedWithDataProcessors`) list the processors below. Each is integrated in code or `package.json`; this is a published list, not a contractual sub-processor register (Gap #11). Vendors that were once named but are not integrated (Stripe and Neon, plus the analytics tools Google Analytics 4 and Hotjar, which no page ever named) must not be added back.
 
-| Processor            | What it does here                                      | Evidence                                                           |
-| -------------------- | ------------------------------------------------------ | ------------------------------------------------------------------ |
-| Razorpay, RazorpayX  | Checkout, refunds, payouts                             | `razorpay` in `package.json`; `lib/payments/core/razorpay.ts`      |
-| GetStream.io         | Video and chat                                         | `@stream-io/node-sdk`, `@stream-io/video-react-sdk`; `lib/stream/` |
-| Supabase             | Postgres (Mumbai, `ap-south-1`) and storage            | `@supabase/supabase-js`; `lib/supabase-storage-core.ts`            |
-| Cloudflare R2        | Recordings and digital-product files                   | `lib/storage/r2-client.ts`                                         |
-| Cloudflare Turnstile | Bot check on sign-up, password reset and code resend   | `lib/auth/captcha.ts`                                              |
-| Netlify              | Hosting; functions run in Singapore (`sin`)            | `netlify.toml`; [Netlify](../deployment/netlify.md)                |
-| Upstash              | Rate limits and short-lived locks                      | `@upstash/ratelimit`, `@upstash/redis`; `lib/rate-limit.ts`        |
-| Resend, Novu         | Email and the in-app inbox                             | `resend`, `@novu/api`; `lib/novu/`                                 |
-| Sentry               | Error monitoring, US (`us.sentry.io`)                  | `@sentry/nextjs`; the Data inventory entry below                   |
-| Better Stack         | Uptime checks and job logs (identifiers only)          | `lib/betterstack.ts`, `lib/observability/betterstack-telemetry.ts` |
-| logo.dev             | Company logos by domain                                | `components/ui/logo-base.tsx`, `next.config.mjs`                   |
-| Have I Been Pwned    | Breached-password check, 5-character SHA-1 prefix only | `lib/auth/password-policy.ts`                                      |
-| Google, GitHub       | Optional sign-in, when their credentials are set       | `lib/auth-providers.ts`                                            |
+| Processor            | What it does here                                                                             | Evidence                                                           |
+| -------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Razorpay, RazorpayX  | Checkout, refunds, payouts                                                                    | `razorpay` in `package.json`; `lib/payments/core/razorpay.ts`      |
+| GetStream.io         | Video and chat                                                                                | `@stream-io/node-sdk`, `@stream-io/video-react-sdk`; `lib/stream/` |
+| Supabase             | Postgres (Mumbai, `ap-south-1`) and storage                                                   | `@supabase/supabase-js`; `lib/supabase-storage-core.ts`            |
+| Cloudflare R2        | Recordings and digital-product files                                                          | `lib/storage/r2-client.ts`                                         |
+| Cloudflare Turnstile | Bot check on sign-up, password reset, code resend, Contact Us and the enterprise demo request | `lib/auth/captcha.ts`; `app/api/contact/route.ts` for both forms   |
+| Netlify              | Hosting; functions run in Singapore (`sin`)                                                   | `netlify.toml`; [Netlify](../deployment/netlify.md)                |
+| Upstash              | Rate limits and short-lived locks                                                             | `@upstash/ratelimit`, `@upstash/redis`; `lib/rate-limit.ts`        |
+| Resend, Novu         | Email and the in-app inbox                                                                    | `resend`, `@novu/api`; `lib/novu/`                                 |
+| Sentry               | Error monitoring, US (`us.sentry.io`)                                                         | `@sentry/nextjs`; the Data inventory entry below                   |
+| Better Stack         | Uptime checks and job logs (identifiers only)                                                 | `lib/betterstack.ts`, `lib/observability/betterstack-telemetry.ts` |
+| logo.dev             | Company logos by domain                                                                       | `components/ui/logo-base.tsx`, `next.config.mjs`                   |
+| Have I Been Pwned    | Breached-password check, 5-character SHA-1 prefix only                                        | `lib/auth/password-policy.ts`                                      |
+| Google, GitHub       | Optional sign-in, when their credentials are set                                              | `lib/auth-providers.ts`                                            |
 
 ClearTax is not named. Its e-invoicing client (`lib/compliance/irp.ts`, driven by the `irp-uploader` job) is wired behind `CLEARTAX_API_KEY` and `CLEARTAX_GSP_TOKEN`, which stay unset until e-invoicing is required, so nothing is sent today. Name it in the policy before setting those keys.
 

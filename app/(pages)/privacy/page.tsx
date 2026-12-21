@@ -534,8 +534,9 @@ export default function PrivacyPolicyPage() {
                 </li>
                 <li>
                   <strong>Cloudflare Turnstile:</strong> A bot check on sign-up,
-                  password-reset and code-resend forms. It sends Cloudflare
-                  information about your browser and connection.
+                  password-reset, code-resend, Contact Us and enterprise demo
+                  request forms. It sends Cloudflare information about your
+                  browser and connection.
                 </li>
                 <li>
                   <strong>Netlify:</strong> Hosting and content delivery. Our
@@ -685,7 +686,8 @@ export default function PrivacyPolicyPage() {
                 </li>
                 <li>
                   <strong>Cloudflare Turnstile:</strong> the bot check on
-                  sign-up, password-reset and code-resend forms
+                  sign-up, password-reset, code-resend, Contact Us and
+                  enterprise demo request forms
                 </li>
                 <li>
                   <strong>Sentry:</strong> error monitoring, with its automatic
