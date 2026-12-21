@@ -3,11 +3,13 @@
  */
 
 // Invariant: allocation is host-side (plan consultant, host-org operator, staff);
+// on an organisation's plan the named expert hosts only while its active expert;
 // only the expert or staff may waive the rules; a sponsor org allocates only
 // a booking the expert already APPROVED.
 
 const consultationFindUnique = jest.fn();
 const membershipFindUnique = jest.fn();
+const activeExpertCount = jest.fn();
 const appointmentFindFirst = jest.fn();
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -17,6 +19,7 @@ jest.mock("../../lib/prisma", () => ({
     },
     orgMembership: {
       findUnique: (...a: unknown[]) => membershipFindUnique(...a),
+      count: (...a: unknown[]) => activeExpertCount(...a),
     },
     appointment: { findFirst: (...a: unknown[]) => appointmentFindFirst(...a) },
     orgAuditLog: { create: jest.fn().mockResolvedValue({}) },
@@ -85,6 +88,8 @@ beforeEach(() => {
     },
   });
   membershipFindUnique.mockResolvedValue(null);
+  // The named expert is an active expert of `org-host` unless a case says otherwise.
+  activeExpertCount.mockResolvedValue(1);
   allocate.mockResolvedValue({ success: true, appointments: [] });
 });
 
@@ -103,10 +108,32 @@ describe("resolveEventHostActor", () => {
     expect(await actor({})).toBeNull();
   });
 
-  it("admits the plan's own consultant", async () => {
-    expect(
-      await actor({ role: "CONSULTANT", expertProfileId: "cp-host" }),
-    ).toBe("consultant");
+  const NAMED_EXPERT = { role: "CONSULTANT", expertProfileId: "cp-host" };
+
+  it("admits the plan's own consultant while an active expert of the organisation that owns the plan", async () => {
+    expect(await actor(NAMED_EXPERT)).toBe("consultant");
+    expect(activeExpertCount).toHaveBeenCalledWith({
+      where: {
+        organizationId: "org-host",
+        expertProfileId: "cp-host",
+        status: "ACTIVE",
+        persona: "EXPERT",
+      },
+    });
+  });
+
+  it("refuses the plan's own consultant once no longer an active expert of that organisation", async () => {
+    activeExpertCount.mockResolvedValue(0);
+    expect(await actor(NAMED_EXPERT)).toBeNull();
+  });
+
+  it("admits an independent expert on their own plan with no membership read", async () => {
+    consultationFindUnique.mockResolvedValue({
+      consultationPlan: { expertProfileId: "cp-host", organizationId: null },
+    });
+    expect(await actor(NAMED_EXPERT)).toBe("consultant");
+    expect(activeExpertCount).not.toHaveBeenCalled();
+    expect(membershipFindUnique).not.toHaveBeenCalled();
   });
 
   it("refuses a consultant who is this booking's consultee", async () => {
@@ -118,6 +145,44 @@ describe("resolveEventHostActor", () => {
   it("admits an operator of the plan's host org", async () => {
     hostOrgOperator();
     expect(await actor({})).toBe("host-org");
+  });
+});
+
+describe("a former expert of the organisation that owns the plan", () => {
+  const allocateWith = (body: Record<string, unknown>) => {
+    apiUser = { id: "u-cp", role: "CONSULTANT", expertProfileId: "cp-host" };
+    activeExpertCount.mockResolvedValue(0);
+    return handleAllocate(
+      new NextRequest("http://localhost/x", {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      }),
+      "consultation",
+      "0193b2c4-fe9e-747c-8bf2-c90a177ef274",
+    );
+  };
+
+  it.each([
+    ["picked times", { isAuto: false, slots: ["2026-12-01T10:00:00.000Z"] }],
+    ["automatic times", { isAuto: true }],
+    ["approving the requested times", { useRequestedSlots: true }],
+    ["scheduling the remaining sessions", { isAuto: true, topUp: true }],
+  ])("is refused %s, as on a webinar or class", async (_mode, body) => {
+    const res = await allocateWith(body);
+
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({
+      error: "You are not authorized to access this event",
+    });
+    expect(allocate).not.toHaveBeenCalled();
+  });
+
+  it("still allocates as a host-organisation operator, inside the rules", async () => {
+    hostOrgOperator();
+    const res = await allocateWith({ isAuto: true, override: true });
+
+    expect(res.status).toBe(200);
+    expect(allocate.mock.calls[0][0].override).toBe(false);
   });
 });
 

@@ -40,6 +40,7 @@ import {
   assertNotBeingMoved,
   releaseDeclinedRequestHold,
   validateDetailRequestStatusPatch,
+  answersAsPlanExpert,
 } from "@/lib/booking/request-route-guards";
 import {
   HOST_PROFILE_SELECT,
@@ -274,10 +275,11 @@ export async function PATCH(
     }
 
     // Check authorization: must be a participant or privileged
-    const isConsultant =
-      !!existingConsultation.consultationPlan?.expertProfile?.id &&
-      existingConsultation.consultationPlan.expertProfile.id ===
-        session.user.expertProfileId;
+    const isConsultant = await answersAsPlanExpert(
+      prisma,
+      existingConsultation.consultationPlan,
+      session.user.expertProfileId,
+    );
     const isConsultee =
       !!existingConsultation.requestedById &&
       existingConsultation.requestedById === session.user.learnerProfileId;
