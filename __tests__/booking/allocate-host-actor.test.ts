@@ -5,12 +5,15 @@
 // Invariant: allocation is host-side (plan consultant, host-org operator, staff);
 // on an organisation's plan the named expert hosts only while its active expert;
 // only the expert or staff may waive the rules; a sponsor org allocates only
-// a booking the expert already APPROVED.
+// a booking the expert already APPROVED, and its audit row is written on the
+// allocation's transaction.
 
 const consultationFindUnique = jest.fn();
 const membershipFindUnique = jest.fn();
 const activeExpertCount = jest.fn();
 const appointmentFindFirst = jest.fn();
+// An audit write outside the allocation's transaction.
+const auditOutsideTx = jest.fn();
 jest.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -22,7 +25,7 @@ jest.mock("../../lib/prisma", () => ({
       count: (...a: unknown[]) => activeExpertCount(...a),
     },
     appointment: { findFirst: (...a: unknown[]) => appointmentFindFirst(...a) },
-    orgAuditLog: { create: jest.fn().mockResolvedValue({}) },
+    orgAuditLog: { create: (...a: unknown[]) => auditOutsideTx(...a) },
   },
 }));
 jest.mock("../../lib/auth-server", () => ({ getSession: jest.fn() }));
@@ -262,27 +265,32 @@ describe("allocate rule-waiving flags", () => {
   });
 });
 
+const APPROVED_BOOKING = {
+  id: "appt-1",
+  organizationId: "org-payer",
+  consultationId: "c1",
+  mentorshipId: null,
+  consultation: { status: "APPROVED" },
+  mentorship: null,
+};
+const SPONSOR_PARAMS = {
+  params: Promise.resolve({ orgId: "org-payer", appointmentId: "appt-1" }),
+};
+const sponsorRequest = (body: Record<string, unknown>) =>
+  new NextRequest("http://localhost/x", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+
 describe("sponsor-org allocate", () => {
   const post = (status: string) => {
     appointmentFindFirst.mockResolvedValue({
-      id: "appt-1",
-      organizationId: "org-payer",
-      consultationId: "c1",
-      mentorshipId: null,
+      ...APPROVED_BOOKING,
       consultation: { status },
-      mentorship: null,
     });
     return orgAllocate(
-      new NextRequest("http://localhost/x", {
-        method: "POST",
-        body: JSON.stringify({ isAuto: true, overrideReason: "ops request" }),
-      }),
-      {
-        params: Promise.resolve({
-          orgId: "org-payer",
-          appointmentId: "appt-1",
-        }),
-      },
+      sponsorRequest({ isAuto: true, overrideReason: "ops request" }),
+      SPONSOR_PARAMS,
     );
   };
 
@@ -297,20 +305,12 @@ describe("sponsor-org allocate", () => {
 
   it("refuses a picked time off the half-hour grid, as every other allocate door does", async () => {
     const res = await orgAllocate(
-      new NextRequest("http://localhost/x", {
-        method: "POST",
-        body: JSON.stringify({
-          isAuto: false,
-          slots: ["2026-12-01T10:15:00.000Z"],
-          overrideReason: "ops request",
-        }),
+      sponsorRequest({
+        isAuto: false,
+        slots: ["2026-12-01T10:15:00.000Z"],
+        overrideReason: "ops request",
       }),
-      {
-        params: Promise.resolve({
-          orgId: "org-payer",
-          appointmentId: "appt-1",
-        }),
-      },
+      SPONSOR_PARAMS,
     );
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({
@@ -329,6 +329,98 @@ describe("sponsor-org allocate", () => {
         actorUserId: "u-payer-owner",
       }),
     );
+  });
+
+  describe("the organisation's audit row", () => {
+    type InTx = (tx: unknown, moved: unknown) => Promise<void>;
+    const MOVED = { expertProfileId: "cp-host", freedWindows: [], placed: [] };
+    const txAudit = jest.fn();
+    const tx = { orgAuditLog: { create: (...a: unknown[]) => txAudit(...a) } };
+    beforeEach(() => txAudit.mockResolvedValue({}));
+    /** The allocator as it commits: the hook runs on its transaction, and a throw fails the allocation. */
+    const committing = async (req: { inTx?: InTx }) => {
+      try {
+        await req.inTx?.(tx, MOVED);
+      } catch {
+        return { success: false, errorCode: "UNKNOWN_ERROR", httpStatus: 500 };
+      }
+      return { success: true, appointments: [] };
+    };
+
+    it.each([
+      ["automatic times", { isAuto: true }, "auto", null],
+      [
+        "picked times",
+        { isAuto: false, slots: ["2026-12-01T10:00:00.000Z"] },
+        "manual",
+        ["2026-12-01T10:00:00.000Z"],
+      ],
+    ])(
+      "is written on the allocation's transaction for %s",
+      async (_label, picks, mode, slots) => {
+        allocate.mockImplementation(committing);
+        appointmentFindFirst.mockResolvedValue(APPROVED_BOOKING);
+
+        const res = await orgAllocate(
+          sponsorRequest({ ...picks, overrideReason: "ops request" }),
+          SPONSOR_PARAMS,
+        );
+
+        expect(res.status).toBe(200);
+        expect(txAudit).toHaveBeenCalledTimes(1);
+        expect(txAudit).toHaveBeenCalledWith({
+          data: {
+            organizationId: "org-payer",
+            actorOrgMembershipId: "mem-1",
+            category: "MEMBER",
+            action: "APPOINTMENT_ALLOCATED_FOR_ORG",
+            description:
+              "Allocated calendar slots for a booking on behalf of the organization",
+            details: {
+              appointmentId: "appt-1",
+              eventType: "consultation",
+              eventId: "c1",
+              mode,
+              slots,
+              overrideReason: "ops request",
+            },
+          },
+        });
+        expect(auditOutsideTx).not.toHaveBeenCalled();
+      },
+    );
+
+    it("fails the allocation when it cannot be written, instead of answering 200 without it", async () => {
+      allocate.mockImplementation(committing);
+      txAudit.mockRejectedValue(new Error("audit insert failed"));
+
+      const res = await post("APPROVED");
+
+      expect(res.status).toBe(500);
+      expect(auditOutsideTx).not.toHaveBeenCalled();
+    });
+
+    it("is not written again when the allocator replays an idempotent request without opening a transaction", async () => {
+      allocate.mockResolvedValue({ success: true, appointments: [] });
+
+      const res = await post("APPROVED");
+
+      expect(res.status).toBe(200);
+      expect(txAudit).not.toHaveBeenCalled();
+      expect(auditOutsideTx).not.toHaveBeenCalled();
+    });
+
+    it("is not written when the allocation is refused", async () => {
+      allocate.mockResolvedValue({
+        success: false,
+        errorCode: "ALREADY_ALLOCATED",
+        httpStatus: 409,
+      });
+
+      expect((await post("APPROVED")).status).toBe(409);
+      expect(txAudit).not.toHaveBeenCalled();
+      expect(auditOutsideTx).not.toHaveBeenCalled();
+    });
   });
 });
 
@@ -398,25 +490,10 @@ describe("an allocation refusal carries what the client acts on", () => {
     );
   };
   const viaSponsorOrg = () => {
-    appointmentFindFirst.mockResolvedValue({
-      id: "appt-1",
-      organizationId: "org-payer",
-      consultationId: "c1",
-      mentorshipId: null,
-      consultation: { status: "APPROVED" },
-      mentorship: null,
-    });
+    appointmentFindFirst.mockResolvedValue(APPROVED_BOOKING);
     return orgAllocate(
-      new NextRequest("http://localhost/x", {
-        method: "POST",
-        body: JSON.stringify({ isAuto: true, overrideReason: "ops request" }),
-      }),
-      {
-        params: Promise.resolve({
-          orgId: "org-payer",
-          appointmentId: "appt-1",
-        }),
-      },
+      sponsorRequest({ isAuto: true, overrideReason: "ops request" }),
+      SPONSOR_PARAMS,
     );
   };
 

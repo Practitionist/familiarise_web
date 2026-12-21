@@ -393,7 +393,10 @@ A sponsor organisation reaches the same service through `POST
 rail (`isOrgFundedByOrg`, else 403 `NOT_ORG_FUNDED`), and the request must already
 be APPROVED (else 409 `EXPERT_APPROVAL_REQUIRED`). The service call passes
 `approvableFrom: [APPROVED]`, so even a stale read cannot approve a PENDING request
-on the expert's behalf.
+on the expert's behalf. Its `APPOINTMENT_ALLOCATED_FOR_ORG` audit row is written by
+the `inTx` hook on the allocation's transaction, as the host-org operator's is in
+`allocate-route.ts`, so no allocation commits without it and a replayed
+idempotent request writes none.
 
 A webinar or class `PUT` never changes `status`. The Zod body probes the field
 and the routes answer 409 `USE_CANCEL_ROUTE` when it is present; the editor's
