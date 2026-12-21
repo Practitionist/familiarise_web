@@ -850,6 +850,8 @@ export function UnifiedCalendar({
     if (partialOffer) setShownOffer(partialOffer);
   }, [partialOffer]);
   const offer = partialOffer ?? shownOffer;
+  // A class saved in part is replaced, not added to, by its next save: no partial save is offered.
+  const classOffer = eventType === "class";
 
   const eventStarts = useMemo(() => startsOf(eventSlots), [eventSlots]);
   const holdStarts = useMemo(
@@ -2093,36 +2095,69 @@ export function UnifiedCalendar({
               sessions fit
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {offer?.mode === "manual"
-                ? "You picked times for "
-                : "Your published availability in this period can hold "}
-              {offer?.placeableSessions} session
-              {offer?.placeableSessions === 1 ? "" : "s"}. Schedule those now
-              and leave the remaining{" "}
-              {(offer?.requiredSessions ?? 0) - (offer?.placeableSessions ?? 0)}{" "}
-              pending? The client is told how many are booked, and you can
-              schedule the rest later.
+              {classOffer ? (
+                <>
+                  {offer?.mode === "manual"
+                    ? "You picked times for "
+                    : "Your open hours in this period can hold "}
+                  {offer?.placeableSessions} of this class&apos;s{" "}
+                  {offer?.requiredSessions} sessions. A class is scheduled with
+                  every session at once, so nothing was saved.{" "}
+                  {offer?.mode === "manual"
+                    ? "Pick the remaining sessions, or open more hours if there is no room for them."
+                    : "Open more hours, then schedule the class again."}
+                </>
+              ) : (
+                <>
+                  {offer?.mode === "manual"
+                    ? "You picked times for "
+                    : "Your published availability in this period can hold "}
+                  {offer?.placeableSessions} session
+                  {offer?.placeableSessions === 1 ? "" : "s"}. Schedule those
+                  now and leave the remaining{" "}
+                  {(offer?.requiredSessions ?? 0) -
+                    (offer?.placeableSessions ?? 0)}{" "}
+                  pending? The client is told how many are booked, and you can
+                  schedule the rest later.
+                </>
+              )}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={isAllocating}>
-              Not now
-            </AlertDialogCancel>
-            <AlertDialogAction
-              disabled={isAllocating}
-              onClick={(event) => {
-                // Stays under the hook's control so the retry reports into it.
-                event.preventDefault();
-                if (offer?.mode === "manual") {
-                  void manualAllocate({ allowPartial: true });
-                } else {
-                  void autoAllocate(availableSlots, { allowPartial: true });
-                }
-              }}
-            >
-              Schedule {offer?.placeableSessions} now
-            </AlertDialogAction>
-          </AlertDialogFooter>
+          {classOffer ? (
+            <AlertDialogFooter>
+              <AlertDialogCancel>Close</AlertDialogCancel>
+              <Button asChild>
+                <a
+                  href={`/dashboard/consultant/${encodeURIComponent(consultantId)}/availability`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Open Availability{" "}
+                  <span className="sr-only">(opens in a new tab)</span>
+                </a>
+              </Button>
+            </AlertDialogFooter>
+          ) : (
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={isAllocating}>
+                Not now
+              </AlertDialogCancel>
+              <AlertDialogAction
+                disabled={isAllocating}
+                onClick={(event) => {
+                  // Stays under the hook's control so the retry reports into it.
+                  event.preventDefault();
+                  if (offer?.mode === "manual") {
+                    void manualAllocate({ allowPartial: true });
+                  } else {
+                    void autoAllocate(availableSlots, { allowPartial: true });
+                  }
+                }}
+              >
+                Schedule {offer?.placeableSessions} now
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          )}
         </AlertDialogContent>
       </AlertDialog>
     </div>

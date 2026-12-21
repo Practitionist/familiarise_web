@@ -52,7 +52,7 @@ Clicking any atom of a picked session removes that whole session and nothing els
 - the screen-reader progress line ("1 of 3 times picked", announced politely);
 - on the allocate surfaces, the sticky actions: Cancel, Auto-schedule and Save picked times.
 
-The partial-offer dialog ("Only 2 of 3 sessions fit") stays a modal outside the tray. On the reschedule surfaces the tray shows the picks and the legend while `TimePicker` keeps its own footer with Cancel, "Any time works" and the submit button. A read-only grid has no tray; its legend sits above the grid.
+The partial-offer dialog ("Only 2 of 3 sessions fit") stays a modal outside the tray. For a mentorship it offers "Schedule 2 now". For a class it offers no partial save: it says how many of the class's sessions fit and that nothing was saved, and links to Availability in a new tab ("Open Availability"), because the server adds to a partly saved booking only when the request carries `topUp`, which the grid sends only for a mentorship; a class saved in part would be replaced by its next save. On the reschedule surfaces the tray shows the picks and the legend while `TimePicker` keeps its own footer with Cancel, "Any time works" and the submit button. A read-only grid has no tray; its legend sits above the grid.
 
 ## 6. The context row
 
@@ -80,6 +80,7 @@ The single-time picker lays itself out by the width its container gives it, not 
 
 ## Deprecated & Superseded Approaches
 
+- **"Schedule N now" for a class.** The partial-offer dialog offered the partial save to every booking type. A class saved in part was then re-planned, not added to, by its next save (new session rows, a saved date possibly dropped), so the class dialog now places nothing.
 - **Fixed light greys and per-state hues on the canvas.** The lines and rules were slate steps, the in-period header tint blue, the ghost emerald and rose, and closed time a two-tone slate band, none with a dark pair. The canvas now uses semantic colours and the slot palette.
 - **Dead-hour folding.** Rows with nothing live, including mid-day gaps, folded into 24 px "Unavailable · HH:MM–HH:MM" strips that expanded on click, with a separate "Outside this booking's dates" strip. It hid the shape of the day and squeezed the text to 10 px. `lib/scheduling/dead-hour-bands.ts` is deleted; the open-hours window replaces it.
 - **Sparse run labels.** Only the first cell of a same-state run carried its state's word, so a 90-minute booking read as three lock pills with one word. Session blocks replace it, and `CellView` no longer has a `text` field.

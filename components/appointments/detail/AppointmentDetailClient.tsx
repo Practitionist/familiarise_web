@@ -494,11 +494,10 @@ export function AppointmentDetailClient({
 
   const { vm } = mapped;
   // Class host controls are for the plan's host and whoever acts on that
-  // host's dashboard; the routes refuse co-hosts and co-instructors. A
-  // cancelled or finished class has nothing left to move or make up.
+  // host's dashboard; the routes refuse co-hosts and co-instructors. A class
+  // with no session ahead still owes the make-up of a session its host cancelled.
   const classControls =
     vm.bucket !== "cancelled" &&
-    vm.bucket !== "past" &&
     (role === "consultee" ||
       !consultantId ||
       vm.expertProfileId === consultantId);
@@ -873,6 +872,7 @@ export function AppointmentDetailClient({
   const seriesMove =
     role === "consultant" &&
     classControls &&
+    vm.bucket !== "past" &&
     vm.kind === "CLASS" &&
     (vm.raw.liveSeats ?? 0) > 0 &&
     rescheduleReleasable(detail.appointment.occurrences, now) &&
