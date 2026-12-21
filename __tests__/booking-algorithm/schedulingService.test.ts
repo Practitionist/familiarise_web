@@ -3764,6 +3764,214 @@ describe("class session count, picked by hand", () => {
   });
 });
 
+// ─── A class scheduled in parts ─────────────────────────────────────────────
+
+describe("a class with saved sessions is scheduled in parts", () => {
+  // Four one-hour sessions, one a week; the host publishes Monday 09:00-11:00.
+  const classOfFour = () =>
+    makeClassEvent({
+      classPlan: {
+        expertProfileId: "consultant-profile-1",
+        durationInMonths: 1,
+        sessionsPerWeek: 1,
+        sessionDurationInHours: 1,
+        totalSessions: 4,
+        expertProfile: makeConsultantProfile(),
+        classContents: [],
+      },
+      schedulingPeriodStartsAt: new Date("2025-01-06T00:00:00Z"),
+      schedulingPeriodEndsAt: new Date("2025-02-10T00:00:00Z"),
+    });
+  const saved = (ordinal: number, day: string) => ({
+    id: `occ-${ordinal}`,
+    ordinal,
+    startsAt: new Date(`2025-01-${day}T09:00:00Z`),
+    endsAt: new Date(`2025-01-${day}T10:00:00Z`),
+    isTentative: false,
+    completionStatus: "SCHEDULED",
+    deletedAt: null,
+    meeting: null,
+    _count: { incidentRemedies: 0 },
+  });
+  const wrapper = (days: string[]) => ({
+    id: "apt-class",
+    participants: [],
+    occurrences: days.map((day, i) => saved(i + 1, day)),
+    _count: { payments: 0 },
+  });
+  const session = (day: string) => [
+    `2025-01-${day}T10:00:00Z`,
+    `2025-01-${day}T10:30:00Z`,
+  ];
+  const save = (
+    days: string[],
+    flags: { allowPartial?: boolean; topUp?: boolean } = {},
+  ) =>
+    allocate({
+      eventType: "class",
+      eventId: "class-1",
+      mode: "manual",
+      slots: days.flatMap(session),
+      ...flags,
+    });
+  const writtenOrdinals = () =>
+    mockTx.appointment.update.mock.calls[0][0].data.occurrences.create.map(
+      (row: { ordinal: number }) => row.ordinal,
+    );
+  const writtenStarts = () =>
+    mockTx.appointment.update.mock.calls[0][0].data.occurrences.create.map(
+      (row: { startsAt: Date }) => row.startsAt.toISOString(),
+    );
+
+  beforeEach(() => {
+    mockTx.class.findUnique.mockResolvedValue(classOfFour());
+    // Two of the four sessions are saved, on the class's one booking row.
+    mockTx.appointment.findMany.mockResolvedValue([wrapper(["06", "13"])]);
+    mockTx.appointment.findFirst.mockResolvedValue({ id: "apt-class" });
+    mockTx.appointmentOccurrence.count.mockResolvedValue(2);
+    mockTx.appointmentOccurrence.aggregate.mockResolvedValue({
+      _max: { ordinal: 2 },
+    });
+  });
+
+  it("a pick of the sessions still to place adds to the saved ones and frees nothing", async () => {
+    const result = await save(["20", "27"]);
+
+    expect(result.success).toBe(true);
+    expect(result.partial).toBeUndefined();
+    expect(mockTx.appointmentOccurrence.deleteMany).not.toHaveBeenCalled();
+    expect(mockTx.appointment.deleteMany).not.toHaveBeenCalled();
+    expect(mockTx.appointment.create).not.toHaveBeenCalled();
+    expect(mockTx.appointment.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "apt-class" } }),
+    );
+    expect(writtenOrdinals()).toEqual([3, 4]);
+  });
+
+  it("a shorter add asks first, then reports against the plan's total", async () => {
+    const refused = await save(["20"]);
+    expect(refused.errorCode).toBe("SLOT_SHORTAGE");
+    expect(refused.error).toBe(
+      "The rest of this class takes 2 sessions; you picked 1 session.",
+    );
+    expect(refused.placeableSessions).toBe(1);
+    expect(refused.requiredSessions).toBe(2);
+
+    const result = await save(["20"], { allowPartial: true });
+    expect(result.success).toBe(true);
+    expect(mockTx.appointmentOccurrence.deleteMany).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      partial: true,
+      placedSessions: 3,
+      requiredSessions: 4,
+      unplacedSessions: 1,
+    });
+  });
+
+  it("a pick of the whole plan re-plans the class on the same booking row", async () => {
+    const result = await save(["06", "13", "20", "27"]);
+
+    expect(result.success).toBe(true);
+    expect(mockTx.appointment.deleteMany).not.toHaveBeenCalled();
+    expect(mockTx.appointmentOccurrence.deleteMany).toHaveBeenCalledWith({
+      where: {
+        appointmentId: "apt-class",
+        meeting: { is: null },
+        deletedAt: null,
+        completionStatus: { not: "CANCELLED" },
+      },
+    });
+    expect(writtenOrdinals()).toEqual([1, 2, 3, 4]);
+  });
+
+  it("refuses a pick that is neither what is missing nor the whole plan", async () => {
+    const result = await save(["06", "20", "27"]);
+
+    expect(result.success).toBe(false);
+    expect(result.errorCode).toBe("VALIDATION_ERROR");
+    expect(result.error).toBe(
+      "This class has 2 of its 4 sessions scheduled. Pick up to 2 more to add to them, or pick all 4 to plan the class again.",
+    );
+    expect(mockTx.appointment.update).not.toHaveBeenCalled();
+  });
+
+  it("refuses to shrink a whole class, and still re-plans it from all its sessions", async () => {
+    mockTx.appointment.findMany.mockResolvedValue([
+      wrapper(["06", "13", "20", "27"]),
+    ]);
+
+    const refused = await save(["06", "13"], { allowPartial: true });
+    expect(refused.errorCode).toBe("VALIDATION_ERROR");
+    expect(refused.error).toBe(
+      "All 4 sessions of this class are scheduled. To change them, pick all 4 to plan the class again.",
+    );
+
+    expect((await save(["06", "13", "20", "27"])).success).toBe(true);
+  });
+
+  it("refuses the add when another tab added sessions first", async () => {
+    // The transaction's own count no longer matches the two read before it.
+    mockTx.appointmentOccurrence.count.mockResolvedValue(3);
+
+    const result = await save(["20", "27"]);
+
+    expect(result.success).toBe(false);
+    expect(result.errorCode).toBe("RESCHEDULE_STATE_CHANGED");
+    expect(mockTx.appointment.update).not.toHaveBeenCalled();
+  });
+
+  it("once a seat is sold, only a request that asks for a top-up appends", async () => {
+    mockTx.appointmentParticipant.count.mockResolvedValue(1);
+
+    const derived = await save(["20", "27"]);
+    expect(derived.success).toBe(false);
+    expect(derived.errorCode).toBe("USE_RETIME");
+    expect(mockTx.appointment.update).not.toHaveBeenCalled();
+
+    const asked = await save(["20", "27"], { topUp: true });
+    expect(asked.success).toBe(true);
+    expect(mockTx.appointmentOccurrence.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it("auto-schedule places what is missing around the saved sessions", async () => {
+    const result = await allocate({
+      eventType: "class",
+      eventId: "class-1",
+      mode: "auto",
+    });
+
+    expect(result.success).toBe(true);
+    expect(mockTx.appointmentOccurrence.deleteMany).not.toHaveBeenCalled();
+    expect(mockTx.appointment.deleteMany).not.toHaveBeenCalled();
+    expect(writtenOrdinals()).toEqual([3, 4]);
+    expect(writtenStarts()).toEqual([
+      "2025-01-20T09:00:00.000Z",
+      "2025-01-27T09:00:00.000Z",
+    ]);
+  });
+
+  it("auto-schedule on a whole class answers that nothing changed", async () => {
+    mockTx.appointment.findMany.mockResolvedValue([
+      wrapper(["06", "13", "20", "27"]),
+    ]);
+
+    const result = await allocate({
+      eventType: "class",
+      eventId: "class-1",
+      mode: "auto",
+    });
+
+    expect(result).toMatchObject({
+      success: true,
+      noChange: true,
+      partial: false,
+      requiredSessions: 4,
+      unplacedSessions: 0,
+    });
+    expect(mockTx.appointment.update).not.toHaveBeenCalled();
+  });
+});
+
 // ─── Manual idempotent replay vs key reuse (B2) ─────────────────────────────
 
 describe("manual idempotent replay", () => {

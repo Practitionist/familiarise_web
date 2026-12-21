@@ -118,8 +118,9 @@ export function mustBeUnscheduled(
 /**
  * A webinar or class with a live seat is never re-planned: replacing its
  * sessions would move paid attendees with no notice and no free leave. Re-time
- * owns that move. Appending sessions (a top-up) is not a re-plan, so callers
- * skip this for top-ups. Runs after the event's advisory lock.
+ * owns that move. Callers skip this only for a request that itself asks for a
+ * top-up; the add a class save derives is refused like a re-plan. Runs after
+ * the event's advisory lock.
  */
 export async function assertGroupEventUnsoldInTx(
   tx: Tx,

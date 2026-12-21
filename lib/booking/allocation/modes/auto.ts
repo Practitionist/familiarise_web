@@ -263,6 +263,7 @@ export async function autoAllocate(
       existingNonTentativeSlotCount,
       isReschedule,
       topUp,
+      { config, slotsPerCall, pickedAtoms: null },
     );
 
     const topUpPlanSessions = isTopUp
@@ -554,8 +555,8 @@ export async function autoAllocate(
         // and before any read of the team, so a co-host accept and this write
         // queue on one plan.
         await lockPlanForAllocation(tx, eventType, planId, batchProfiles);
-        // A sold webinar or class is re-timed, never re-planned.
-        if (!isTopUp) await assertGroupEventUnsoldInTx(tx, eventType, eventId);
+        // A sold webinar or class takes only a top-up the request asks for.
+        if (!topUp) await assertGroupEventUnsoldInTx(tx, eventType, eventId);
         // #1766 — a stale tab must not append a second cycle: re-count the
         // held sessions under the advisory lock before writing.
         if (isTopUp) {
