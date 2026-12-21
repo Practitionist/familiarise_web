@@ -86,7 +86,7 @@ Paging runs on the free tiers (email and Slack). Phone/SMS paging is available o
 
 ### 5.2 Gauge alerts key "unknown" on `pendingAgesUnknown`
 
-The eight oldest-pending-age gauges (`oldestPendingAgeS`) are the backlog signal. The ticker samples them when it sends its finish report, in a bounded transaction of its own (`samplePendingAges` in `lib/cron/pending-ages.ts`). From #3273 the tick summary carries `pendingAgesSampledAt` when the sample worked, and `pendingAgesUnknown: true` with no gauge values when it failed or ran out of time. Before it, a failed sample simply left the gauges out, which a threshold alert could read as zero.
+The fourteen oldest-pending-age gauges (`oldestPendingAgeS`) are the backlog signal: eight money and delivery queues, which the Better Stack `Backlog:` alerts are for, and six scheduling gauges, which have no alert yet and show on the daily digest under **Scheduling ages** and in the probe's `backlog.overLimit`. The scheduling gauges are best effort: a sample can carry the money gauges without some of them, which is not an incident and does not set `pendingAgesUnknown`. The ticker samples them when it sends its finish report, in a bounded transaction of its own (`samplePendingAges` in `lib/cron/pending-ages.ts`). From #3273 the tick summary carries `pendingAgesSampledAt` when the sample worked, and `pendingAgesUnknown: true` with no gauge values when it failed or ran out of time. Before it, a failed sample simply left the gauges out, which a threshold alert could read as zero.
 
 The rule for the alerts: **unknown is its own state, keyed on the field, never read as zero.**
 

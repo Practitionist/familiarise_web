@@ -598,6 +598,14 @@ export function subscriptionEntitlement(
 }
 
 /**
+ * Sessions the allocate page places now: the open plan week's batch, and none
+ * while a released session waits for its new time (that page then re-places it).
+ */
+export function placeableNow(entitlement: SubscriptionEntitlement): number {
+  return entitlement.rescheduling > 0 ? 0 : entitlement.cycle.nextBatch;
+}
+
+/**
  * The window a subscription reschedule may target: the allocator's own window
  * (the auto-confirm runs it), computed with the sessions being moved released.
  * The picker clamps to it, so a pick the server would drop is never offered.

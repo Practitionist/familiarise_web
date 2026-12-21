@@ -10,6 +10,7 @@ import {
 import {
   pendingAgesSchema,
   type PendingAges,
+  type SchedulingAges,
 } from "@/lib/observability/betterstack-telemetry";
 import {
   DUNNABLE_ORG_STATUSES,
@@ -32,6 +33,13 @@ export const PENDING_AGE_LIMITS_MS: Readonly<
   notificationRetries: HOUR_MS,
   // No sweep clears a parked capture, so every one is past due.
   parkedCaptures: 0,
+  // Four runs of the sweep that clears each: 15-minute sweeps, then the two half-hourly ones.
+  unpaidTrialHolds: HOUR_MS,
+  rescheduleProposals: HOUR_MS,
+  checkoutHolds: HOUR_MS,
+  staleRequests: HOUR_MS,
+  accessRevocations: 2 * HOUR_MS,
+  sessionOutcomes: 2 * HOUR_MS,
 };
 
 /** A dispute is due for attention this long before its evidence deadline. */
@@ -44,25 +52,68 @@ export const WEBHOOK_GIVE_UP_MS = 168 * HOUR_MS;
 const ageOf = (oldestDueEpoch: Prisma.Sql, now: Date) =>
   Prisma.sql`GREATEST(0, COALESCE(${epochParam(now)} - (${oldestDueEpoch}), 0))::int`;
 
-const sqlGaugesSchema = pendingAgesSchema.omit({ parkedCaptures: true });
+/** The gauges the one raw statement reads. */
+const sqlGaugesSchema = pendingAgesSchema.pick({
+  refundsOwed: true,
+  payoutsStuck: true,
+  dunningNotices: true,
+  disputesDue: true,
+  webhookEvents: true,
+  emailRetries: true,
+  notificationRetries: true,
+});
+
+/** The scheduling reads import their sweeps, so they load on first use, not with this module. */
+const loadSchedulingAges = () => import("@/lib/cron/scheduling-ages");
+
+/** When a sample's statements may still start. */
+interface SampleBudget {
+  /** True once no further money or delivery statement may start. */
+  outOfTime: () => boolean;
+  /** True once no further scheduling read may start. */
+  schedulingOutOfTime: () => boolean;
+}
+
+const UNBOUNDED: SampleBudget = {
+  outOfTime: () => false,
+  schedulingOutOfTime: () => false,
+};
+
+/** The scheduling gauges that could be read; a fault here never costs the sample its other gauges. */
+async function readSchedulingAgesSafely(
+  tx: Tx,
+  now: Date,
+  outOfTime: () => boolean,
+): Promise<Partial<SchedulingAges>> {
+  try {
+    const { readSchedulingAges } = await loadSchedulingAges();
+    return await readSchedulingAges(tx, now, outOfTime);
+  } catch {
+    console.warn(JSON.stringify({ event: "scheduling-ages-failed" }));
+    return {};
+  }
+}
 
 /**
  * Every watched queue's oldest-pending age, 0 when nothing is past its due point:
  * one statement, then the parked-capture queue's first row through the page's own
- * `where`. The statement compares epoch seconds, so it is right for a plain or a
- * timestamptz column on any session zone. With `outOfTime`, the second statement
- * starts only while it is false, and the result is null otherwise.
+ * `where`, then one read per scheduling cohort through its sweep's `where`. The
+ * raw statement compares epoch seconds, so it is right for a plain or a
+ * timestamptz column on any session zone; the scheduling reads bind `now` as
+ * their sweeps do. With a budget, the parked-capture read starts only while
+ * `outOfTime` is false and the result is null otherwise; the scheduling gauges
+ * are best effort after it, and one that was not read is absent from the result.
  */
 export async function readPendingAges(tx: Tx, now: Date): Promise<PendingAges>;
 export async function readPendingAges(
   tx: Tx,
   now: Date,
-  outOfTime: () => boolean,
+  budget: SampleBudget,
 ): Promise<PendingAges | null>;
 export async function readPendingAges(
   tx: Tx,
   now: Date,
-  outOfTime: () => boolean = () => false,
+  budget: SampleBudget = UNBOUNDED,
 ): Promise<PendingAges | null> {
   const dunnable = Prisma.join([...DUNNABLE_ORG_STATUSES]);
   const reminderSecs = REMINDER_INTERVAL_MS / 1000;
@@ -140,13 +191,13 @@ export async function readPendingAges(
       )} AS "notificationRetries"
   `);
   const [ages] = z.tuple([sqlGaugesSchema]).parse(rows);
-  if (outOfTime()) return null;
+  if (budget.outOfTime()) return null;
   const parked = await tx.payment.findFirst({
     where: PARKED_CAPTURE_WHERE,
     orderBy: parkedCaptureOrder("asc"),
     select: { capturedAt: true, createdAt: true },
   });
-  return {
+  const queues = {
     ...ages,
     parkedCaptures: parked
       ? Math.max(
@@ -157,6 +208,12 @@ export async function readPendingAges(
         )
       : 0,
   };
+  const scheduling = await readSchedulingAgesSafely(
+    tx,
+    now,
+    budget.schedulingOutOfTime,
+  );
+  return { ...queues, ...scheduling };
 }
 
 /** The gauge sample's start budget and per-statement ceiling. */
@@ -187,30 +244,52 @@ export async function withStatementBudget<T>(
 
 /**
  * The queue gauges, read in their own bounded transaction outside slot
- * admission; null when the budget ran out or a statement failed.
+ * admission; null when the budget ran out or a statement failed before the
+ * money and delivery gauges were read. A scheduling read starts only while a
+ * full statement timeout of the budget is left, so those reads end inside it.
  */
 export async function samplePendingAges(
   db: Db,
   now = new Date(),
-  deadline = Date.now() + GAUGE_BUDGET_MS,
+  deadline?: number,
 ): Promise<PendingAges | null> {
-  const outOfTime = () => Date.now() >= deadline;
+  const read: { sample: PendingAges | null } = { sample: null };
   try {
-    return await withStatementBudget(
+    // Loaded before the budget starts, so a cold load neither spends it nor holds the connection.
+    await loadSchedulingAges().catch(() => undefined);
+    const until = deadline ?? Date.now() + GAUGE_BUDGET_MS;
+    await withStatementBudget(
       db,
-      deadline,
+      until,
       GAUGE_STATEMENT_TIMEOUT_MS,
-      (tx) => readPendingAges(tx, now, outOfTime),
+      async (tx) => {
+        read.sample = await readPendingAges(tx, now, {
+          outOfTime: () => Date.now() >= until,
+          schedulingOutOfTime: () =>
+            Date.now() >= until - GAUGE_STATEMENT_TIMEOUT_MS,
+        });
+      },
     );
   } catch {
-    console.warn(JSON.stringify({ event: "pending-ages-failed" }));
-    return null;
+    // A sample already read stands: a failed scheduling read may have aborted the transaction's close.
+    if (!read.sample) {
+      console.warn(JSON.stringify({ event: "pending-ages-failed" }));
+    }
   }
+  return read.sample;
 }
 
-/** The gauges past their alert limit, by name. */
+/** The gauges past their alert limit, by name; one the sample did not read is not among them. */
 export function gaugesOverLimit(ages: PendingAges): (keyof PendingAges)[] {
+  return pendingAgesSchema.keyof().options.filter((key) => {
+    const age = ages[key];
+    return age !== undefined && age * 1000 > PENDING_AGE_LIMITS_MS[key];
+  });
+}
+
+/** The gauges the sample did not read: unknown, so neither within their limit nor past it. */
+export function gaugesNotRead(ages: PendingAges): (keyof PendingAges)[] {
   return pendingAgesSchema
     .keyof()
-    .options.filter((key) => ages[key] * 1000 > PENDING_AGE_LIMITS_MS[key]);
+    .options.filter((key) => ages[key] === undefined);
 }

@@ -103,7 +103,7 @@ export const classSearchParamsSchema = searchParamsSchema.extend({
 export const checkoutSchema = z
   .object({
     appointmentType: appointmentTypeSchema,
-    planId: z.string(),
+    planId: z.string().min(1),
     eventId: z.string().optional(),
     startsAt: z.string().datetime().optional(),
     endsAt: z.string().datetime().optional(),

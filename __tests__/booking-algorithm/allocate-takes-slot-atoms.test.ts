@@ -108,11 +108,20 @@ jest.mock("../../utils/scheduling-engine/ScheduleValidationService", () => ({
 
 import { autoAllocate } from "@/lib/booking/allocation/modes/auto";
 import {
+  lockAutoAllocate,
   lockConsulteeBooking,
   tryLockSlotBatch,
+  unlockAutoAllocate,
   unlockConsulteeBooking,
   unlockSlotInterval,
 } from "@/utils/appointmentlock";
+import prisma from "@/lib/prisma";
+import {
+  REQUEST_DEADLINE_MS,
+  RequestBudgetSpentError,
+  requestDeadline,
+} from "@/lib/api/request-budget";
+import { ALLOCATION_GRANT_TTL_MS } from "@/lib/booking/allocation/budget";
 import { findAvailableSlots } from "@/lib/booking/allocation/search/find-available-slots";
 
 const tryLock = tryLockSlotBatch as jest.Mock;
@@ -229,4 +238,114 @@ it("answers ALLOCATION_RACE without re-searching once the shared budget is spent
   } finally {
     now.mockRestore();
   }
+});
+
+describe("under the request budget", () => {
+  const T0 = 1_000_000;
+  const clock = { now: T0 };
+  let now: jest.SpyInstance;
+  const transaction = prisma.$transaction as jest.Mock;
+  /** Auto mode for a request that started at T0, with the clock wherever the case put it. */
+  const allocateUnderBudget = () =>
+    autoAllocate(
+      "consultation",
+      "cons-1",
+      undefined,
+      undefined,
+      undefined,
+      false,
+      false,
+      undefined,
+      { deadline: requestDeadline(T0) },
+    );
+  /** The search takes `ms` of the request and finds T1. */
+  const searchTakes = (ms: number) =>
+    search.mockReset().mockImplementation(async () => {
+      clock.now += ms;
+      return [T1, halfHour(T1)];
+    });
+
+  beforeEach(() => {
+    clock.now = T0;
+    now = jest.spyOn(Date, "now").mockImplementation(() => clock.now);
+    tryLock.mockResolvedValue({ ok: true, grant: [{ key: "k" }] });
+  });
+  afterEach(() => now.mockRestore());
+
+  it("holds every grant for the request budget plus its margin, not 150 s and 53 s", async () => {
+    await allocateUnderBudget();
+
+    expect(ALLOCATION_GRANT_TTL_MS).toBeGreaterThan(REQUEST_DEADLINE_MS);
+    expect(ALLOCATION_GRANT_TTL_MS).toBeLessThanOrEqual(30_000);
+    expect(lockAutoAllocate).toHaveBeenCalledWith(
+      "cp-host",
+      ALLOCATION_GRANT_TTL_MS,
+      expect.objectContaining({ deadlineAt: T0 + 20_000 }),
+    );
+    expect(lockConsulteeBooking).toHaveBeenCalledWith(
+      "u-buyer",
+      ALLOCATION_GRANT_TTL_MS,
+      expect.objectContaining({ deadlineAt: T0 + 20_000 }),
+    );
+    expect(tryLock.mock.calls[0][1]).toBe(ALLOCATION_GRANT_TTL_MS);
+  });
+
+  it("sizes the write from what is left after the search, not a fixed 8 s wait and 30 s run", async () => {
+    searchTakes(9_000);
+
+    await allocateUnderBudget();
+
+    expect(transaction.mock.calls[0][1]).toEqual({
+      maxWait: 2_000,
+      timeout: 11_000,
+    });
+  });
+
+  it("gives the search what the request has left less the write's 6 s, never its full 10 s late in the request", async () => {
+    clock.now = T0 + 10_000;
+
+    await allocateUnderBudget();
+
+    const budget = search.mock.calls[0][search.mock.calls[0].length - 2];
+    expect(budget.limitMs).toBe(6_000);
+  });
+
+  it("takes no further lock once the write could not start after it", async () => {
+    searchTakes(20_001);
+
+    await expect(allocateUnderBudget()).rejects.toBeInstanceOf(
+      RequestBudgetSpentError,
+    );
+    expect(lockConsulteeBooking).not.toHaveBeenCalled();
+    expect(tryLock).not.toHaveBeenCalled();
+    expect(unlockAutoAllocate).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts no search the write could not follow, and releases the expert's lock", async () => {
+    clock.now = T0 + 16_001;
+
+    await expect(allocateUnderBudget()).rejects.toBeInstanceOf(
+      RequestBudgetSpentError,
+    );
+    expect(search).not.toHaveBeenCalled();
+    expect(transaction).not.toHaveBeenCalled();
+    expect(unlockAutoAllocate).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts no write with under 2 s left: nothing is written and every grant is released", async () => {
+    searchTakes(5_000);
+    // The slot batch answers late, leaving the write under its floor.
+    tryLock.mockReset().mockImplementation(async () => {
+      clock.now += 15_001;
+      return { ok: true, grant: [{ key: "k" }] };
+    });
+
+    await expect(allocateUnderBudget()).rejects.toBeInstanceOf(
+      RequestBudgetSpentError,
+    );
+    expect(transaction).not.toHaveBeenCalled();
+    expect(unlockSlotInterval).toHaveBeenCalledWith([{ key: "k" }]);
+    expect(unlockConsulteeBooking).toHaveBeenCalledTimes(1);
+    expect(unlockAutoAllocate).toHaveBeenCalledTimes(1);
+  });
 });

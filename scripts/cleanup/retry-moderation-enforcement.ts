@@ -164,8 +164,8 @@ const failedEnforcementWhere = (
   ],
 });
 
-/** Owed revocations due now; a capped kind past the attempt budget already wrote its give-up. */
-function streamRevocationDueWhere(
+/** Owed revocations due now; a capped kind past the attempt budget already wrote its give-up. The scheduling gauge reads it too. */
+export function streamRevocationDueWhere(
   now: Date,
 ): Prisma.StreamRevocationOutboxWhereInput {
   return {
