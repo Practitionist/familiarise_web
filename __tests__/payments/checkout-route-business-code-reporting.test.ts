@@ -378,6 +378,32 @@ describe("a same-key P2002 out of handleCheckout replays the winner", () => {
   });
 });
 
+it("a same-key retry of a class checkout is answered with its own order, and checkout is not run again", async () => {
+  const firstAttempt = {
+    success: true,
+    reused: true,
+    orderId: "order_class",
+    message: "Resuming your in-progress checkout.",
+  };
+  (replayByIdempotencyKey as jest.Mock).mockResolvedValueOnce(
+    NextResponse.json(firstAttempt),
+  );
+
+  // The page still shows sessions 2 and 4; what is on sale now is never read.
+  const res = await POST(
+    checkoutRequest({
+      appointmentType: "CLASS",
+      eventId: "class-1",
+      classSessionsShown: [2, 4],
+      clientIdempotencyKey: "class-retry-key",
+    }),
+  );
+
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual(firstAttempt);
+  expect(handleCheckout).not.toHaveBeenCalled();
+});
+
 it("a schema refusal out of handleCheckout answers 400 naming the field", async () => {
   handleCheckout.mockRejectedValue(
     new ZodError([

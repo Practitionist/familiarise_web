@@ -59,8 +59,11 @@ const seedTwoSessionClass = async () =>
 
 type Cls = Awaited<ReturnType<typeof seedTwoSessionClass>>;
 
-const checkout = (cls: Cls, userId: string) =>
-  handleCheckout(classCheckoutInput(cls, `rebought-${randomUUID()}`), userId);
+const checkout = async (cls: Cls, userId: string) =>
+  handleCheckout(
+    await classCheckoutInput(cls, `rebought-${randomUUID()}`),
+    userId,
+  );
 
 const orderOf = (cls: Cls, userId: string) =>
   prisma.payment.findFirstOrThrow({

@@ -205,16 +205,18 @@ export function useClassCheckout(
     }
   }, [validatedSearchParams, planData, availableClassId]);
 
+  // The seat is sold exactly the session numbers the details and the price show.
   const checkoutPlanFields = useMemo(
     () =>
-      availableClassId && planDetails
+      batch?.enrolment.state === "open" && planDetails
         ? {
             appointmentType: "CLASS" as const,
             planId: planDetails.id,
-            eventId: availableClassId,
+            eventId: batch.classId,
+            classSessionsShown: batch.enrolment.soldOrdinals,
           }
         : null,
-    [availableClassId, planDetails],
+    [batch, planDetails],
   );
 
   const complete = planData && planDetails && consultantDetails && userDetails;

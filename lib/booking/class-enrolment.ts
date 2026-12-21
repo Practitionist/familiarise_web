@@ -195,6 +195,20 @@ export const CLASS_SESSION_STARTED_MESSAGE =
 export const CLASS_QUOTE_SESSIONS_CHANGED_MESSAGE =
   "The sessions in your quote changed while you were checking out, so its price has changed. Please review the new price and try again. You have not been charged.";
 
+/** Checkout's refusal when the sessions on sale are not the ones the buyer's page showed. */
+export const CLASS_SESSIONS_SHOWN_CHANGED_MESSAGE =
+  "The sessions on offer for this batch changed while you were checking out. Please check the sessions and the price, then confirm again. You have not been charged.";
+
+/** Whether two lists name the same session numbers. */
+export function sameSessionNumbers(
+  a: readonly number[] | undefined,
+  b: readonly number[],
+): boolean {
+  if (!a || a.length !== b.length) return false;
+  const numbers = new Set(a);
+  return numbers.size === b.length && b.every((n) => numbers.has(n));
+}
+
 /** Why the sessions sold moved since the quote, by the latest change: a session starting, or a miss settling. */
 export function classPriceChangedMessage(
   sessions: readonly { startsAt: Date; seatsSettledAt: Date | null }[],

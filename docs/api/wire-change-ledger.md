@@ -883,6 +883,16 @@ Nothing is renamed. The verbs that wrote one availability row at a time are remo
 
 The `?expertProfileId=` row of section 5.4 part 3 still holds for `GET /api/scheduling/availability/weekly`; its `availability/custom` entry and the `PATCH /api/scheduling/availability/{weekly,custom}/[id]` entry of the request-body row name routes this section removes.
 
+### 6.28 A class checkout names the sessions its page showed (`fix/class-checkout-bound-to-sessions-shown`)
+
+Nothing is renamed. A class checkout body gains one required key, and the class seat is sold exactly the session numbers it lists. A client that sells class seats reads the batch's sessions on sale (the `soldOrdinals` of `classEnrolmentFrom` in `lib/booking/class-enrolment.ts`), shows them, and sends the numbers it showed. On 409 `CLASS_PRICE_CHANGED` nothing was written: the client reads the plan again, shows the new sessions and price, and lets the buyer confirm. The rule is in `docs/finance/10-money-in/01-checkout-and-pricing.md`, section 6.
+
+| Route or reader                                                                                    | Dir | Old                                                               | New                                                                                                                                                                         |
+| -------------------------------------------------------------------------------------------------- | --- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/checkout` with `appointmentType: "CLASS"`                                               | req | (absent)                                                          | `classSessionsShown`: the class session numbers the page showed, integers from 1, ascending, each once, at most 1,000. Required for a class; 400 without it                 |
+| `POST /api/checkout/own-open-order`, `POST /api/payments/discounts/validate` (`checkout`), a class | req | (absent)                                                          | the same key, because both parse the checkout body                                                                                                                          |
+| `POST /api/checkout` on a class, 409 `CLASS_PRICE_CHANGED`                                         | res | only when the count priced in the request moved before its commit | also when the sessions on sale at commit are not the set in `classSessionsShown`, at any count; that `error` text says the sessions on offer changed. The code is unchanged |
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.
