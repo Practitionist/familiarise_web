@@ -99,6 +99,7 @@ import {
   isDeliberateEnd,
   isOccurrenceOver,
 } from "@/lib/appointments/occurrences";
+import { rescheduleReleasable } from "@/lib/booking/reschedule-proposals";
 import { NeedsYouCallout } from "./NeedsYouCallout";
 import { TimelineStrip } from "./TimelineStrip";
 import { CountdownBadge } from "../CountdownBadge";
@@ -859,11 +860,14 @@ export function AppointmentDetailClient({
     detail.appointment.mentorship?.mentorshipPlan?.sessionsPerWeek ??
     detail.appointment.class?.classPlan?.sessionsPerWeek ??
     null;
-  // Move every session 24 h or more away to a new weekly pattern.
+  // Move every session 24 h or more away to a new weekly pattern: a sold class
+  // with one to move. An unsold class is re-planned with Timings.
   const seriesMove =
     role === "consultant" &&
     classControls &&
     vm.kind === "CLASS" &&
+    (vm.raw.liveSeats ?? 0) > 0 &&
+    rescheduleReleasable(detail.appointment.occurrences, now) &&
     detail.appointment.class &&
     vm.expertProfileId ? (
       <ClassSeriesRetimeButton
