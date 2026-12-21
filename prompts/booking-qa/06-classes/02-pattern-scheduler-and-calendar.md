@@ -151,14 +151,15 @@ Saving sends `PATCH /api/bookings/classes/[classId]/allocate` with `{ isAuto: fa
 
 **Steps:**
 
-1. Calendar view → **Auto-schedule**. Read the dialog.
-2. Click **Schedule <k> now**.
+1. Calendar view → **Auto-schedule**. Read the dialog and its buttons.
+2. Click **Open Availability**, then return and click **Close**.
 3. As B2, open the public page and try to enrol.
 
 **Expect:**
 
-- Dialog "Only <k> of 12 sessions fit" (k = Mon/Wed/Fri evenings left in the period; free H2 evenings only) with "Your published availability in this period can hold <k> sessions…".
-- After: k sessions; the class can't sell: checkout refuses "This class is not fully scheduled yet (<k> of 12 sessions). Enrollment opens once all sessions are scheduled." Record the HTTP status (a 500 here is **ERROR-HANDLING**).
+- Dialog "Only <k> of 12 sessions fit" (k = Mon/Wed/Fri evenings left in the period; free H2 evenings only) with "Your open hours in this period can hold <k> of this class's 12 sessions. A class is scheduled with every session at once, so nothing was saved. Open more hours, then schedule the class again."
+- Buttons: **Close** and **Open Availability** (H2's Availability page in a new tab). There is no **Schedule <k> now**: a class saved in part would be replaced by its next save. A partial-save button on a class is a **BUG** (P1).
+- After: no PATCH with `allowPartial`; the class has no session rows and can't sell. Record the checkout refusal's copy and HTTP status (a 500 here is **ERROR-HANDLING**).
 
 **Probe further:** the pattern scheduler for the same class can place all 12 by allowing outside hours. Does the partial dialog mention that option? **MISSED-OPPORTUNITY** if not.
 

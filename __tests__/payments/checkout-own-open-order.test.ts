@@ -14,6 +14,11 @@ const tx = {
     })),
   },
   mentorshipPlan: { findUnique: jest.fn() },
+  learnerProfile: {
+    findUnique: jest.fn(async (): Promise<{ id: string } | null> => ({
+      id: "ce-1",
+    })),
+  },
   discountCode: { findUnique: jest.fn() },
   payment: { findMany: jest.fn() },
   referralCredit: { findMany: jest.fn() },
@@ -36,6 +41,7 @@ import {
   findReusablePendingOrderPayment,
   openOrderTargetOf,
 } from "@/lib/payments/checkout/order-reuse";
+import { ownOpenSubscriptionIdsForCheckout } from "@/lib/payments/checkout/own-open-order";
 import type { CheckoutInput } from "@/schemas/checkout";
 
 // The page sends its load time as the start, which the server clamps to "now".
@@ -60,6 +66,7 @@ const openOrder = (amount: number, discountCodeId: string | null = null) => ({
     occurrences: [],
     // A "start now" order: its start is the instant it was created.
     mentorship: {
+      id: "sub-open",
       schedulingPeriodStartsAt: openedAt,
       schedulingPeriodEndsAt: new Date(openedAt.getTime() + 7 * 86_400_000),
       createdAt: openedAt,
@@ -79,13 +86,15 @@ beforeEach(() => {
     visibility: "PUBLIC",
     organizationId: null,
     status: "PUBLISHED",
+    sessionsPerWeek: 1,
+    durationInMonths: 1,
     expertProfile: {
       id: "cp-1",
       userId: "u-host",
       deletedAt: null,
       verificationStatus: "VERIFIED",
       isAcceptingRequests: true,
-      user: { id: "u-host" },
+      user: { id: "u-host", timezone: "Asia/Kolkata" },
     },
   });
   tx.payment.findMany.mockResolvedValue([]);
@@ -199,4 +208,58 @@ it("does not let the buyer's own open order exhaust a one-use code; another buye
       where: expect.objectContaining({ userId: "second-buyer" }),
     }),
   );
+});
+
+describe("the mentorships the buyer's own open orders hold", () => {
+  const checkout = {
+    planId: "plan-1",
+    schedulingPeriodStartsAt: input.schedulingPeriodStartsAt,
+  };
+
+  it("names the plan behind a start-now order for a start-now reload", async () => {
+    tx.payment.findMany.mockResolvedValue([openOrder(299_047)]);
+    await expect(
+      ownOpenSubscriptionIdsForCheckout("buyer", checkout),
+    ).resolves.toEqual(["sub-open"]);
+    // The buyer's own unpaid orders for this plan, in the scope the page loads in.
+    expect(tx.payment.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          userId: "buyer",
+          paymentStatus: "PENDING",
+          organizationId: null,
+          appointment: { mentorship: { mentorshipPlanId: "plan-1" } },
+        }),
+      }),
+    );
+  });
+
+  it("names a lapsed order too: checkout releases it before it counts demand", async () => {
+    tx.payment.findMany.mockResolvedValue([
+      { ...openOrder(299_047), expiresAt: new Date(Date.now() - 60_000) },
+    ]);
+    await expect(
+      ownOpenSubscriptionIdsForCheckout("buyer", checkout),
+    ).resolves.toEqual(["sub-open"]);
+  });
+
+  it("names nothing for a chosen later start: that order is another booking, which checkout counts", async () => {
+    tx.payment.findMany.mockResolvedValue([openOrder(299_047)]);
+    await expect(
+      ownOpenSubscriptionIdsForCheckout("buyer", {
+        planId: "plan-1",
+        schedulingPeriodStartsAt: new Date(
+          Date.now() + 3 * 86_400_000,
+        ).toISOString(),
+      }),
+    ).resolves.toEqual([]);
+  });
+
+  it("names nothing for a viewer with no learner profile", async () => {
+    tx.learnerProfile.findUnique.mockResolvedValueOnce(null);
+    await expect(
+      ownOpenSubscriptionIdsForCheckout("buyer", checkout),
+    ).resolves.toEqual([]);
+    expect(tx.payment.findMany).not.toHaveBeenCalled();
+  });
 });
