@@ -7,11 +7,14 @@
  * its audit row, staff are refused the money doors (series cancel, skip a
  * make-up) before anything runs, and a
  * make-up past day 14 cannot be granted without a reason. Doors that act for
- * every seat ask for a typed word: CANCEL to cancel, REFUND to refund.
+ * every seat ask for a typed word: CANCEL to cancel, REFUND to refund; the
+ * series cancel also needs a fresh sign-in.
  */
 
 jest.mock("@sentry/nextjs", () => ({ captureException: jest.fn() }));
 let mockRole: "STAFF" | "ADMIN" = "STAFF";
+/** When the operator last signed in; the step-up window is 15 minutes. */
+let mockSignedInAt = new Date();
 jest.mock("../../lib/auth-helpers", () => {
   const { NextResponse } = jest.requireActual("next/server");
   const { hasBackofficePermission } = jest.requireActual(
@@ -20,7 +23,12 @@ jest.mock("../../lib/auth-helpers", () => {
   return {
     requireBackofficeSurface: async (surface: string) =>
       hasBackofficePermission(mockRole, surface)
-        ? { session: { user: { id: "op_1", role: mockRole } } }
+        ? {
+            session: {
+              user: { id: "op_1", role: mockRole },
+              session: { createdAt: mockSignedInAt },
+            },
+          }
         : { error: NextResponse.json({}, { status: 403 }) },
   };
 });
@@ -73,7 +81,7 @@ jest.mock("../../scripts/appointments/settle-cancelled-sessions", () => ({
   settleCancelledSessionForOne: (...a: unknown[]) => mockSettleSession(...a),
 }));
 
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { POST as note } from "../../app/api/admin/class-series/[classId]/note/route";
 import { POST as cancelSeries } from "../../app/api/admin/class-series/[classId]/cancel-series/route";
 import { POST as skipMakeUp } from "../../app/api/admin/class-series/[classId]/skip-make-up/route";
@@ -93,6 +101,7 @@ const call = (door: typeof note, body: unknown): ReturnType<typeof note> =>
 beforeEach(() => {
   jest.clearAllMocks();
   mockRole = "STAFF";
+  mockSignedInAt = new Date();
 });
 
 it("a staff door writes one audit row", async () => {
@@ -123,6 +132,30 @@ it("refuses an admin's series cancel without the typed CANCEL before anything ru
   expect(res.status).toBe(400);
   expect(cancelAppointment).not.toHaveBeenCalled();
   expect(create).not.toHaveBeenCalled();
+});
+
+describe("an admin's series cancel needs a fresh sign-in", () => {
+  const typed = { reason: "host left the platform", confirm: "CANCEL" };
+
+  it("refuses a session signed in over 15 minutes ago with 403 REAUTH_REQUIRED before anything runs", async () => {
+    mockRole = "ADMIN";
+    mockSignedInAt = new Date(Date.now() - 20 * 60 * 1000);
+    const res = await call(cancelSeries, typed);
+    expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe("REAUTH_REQUIRED");
+    expect(cancelAppointment).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("runs the cancel for a fresh session", async () => {
+    mockRole = "ADMIN";
+    cancelAppointment.mockResolvedValueOnce(
+      NextResponse.json({ eventRefund: { refundsIssued: 2 } }),
+    );
+    const res = await call(cancelSeries, typed);
+    expect(res.status).toBe(200);
+    expect(cancelAppointment).toHaveBeenCalledTimes(1);
+  });
 });
 
 it.each([
