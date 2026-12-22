@@ -17,7 +17,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import prisma from "@/lib/prisma";
+import prisma, { type Tx } from "@/lib/prisma";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
@@ -39,7 +39,71 @@ import {
 } from "@/schemas/plans";
 import { purgePlanSurfaces } from "@/lib/data/public-cache";
 
-const PlanKindSchema = z.enum(["WEBINAR", "CLASS"]);
+const PlanKindSchema = z.enum([
+  "CONSULTATION",
+  "MENTORSHIP",
+  "WEBINAR",
+  "CLASS",
+]);
+type PlanKind = z.infer<typeof PlanKindSchema>;
+
+const PLAN_NOUN: Record<PlanKind, string> = {
+  CONSULTATION: "consultation",
+  MENTORSHIP: "mentorship",
+  WEBINAR: "webinar",
+  CLASS: "class",
+};
+
+type PlanScope = { id: { in: string[] }; organizationId: string };
+
+function readPlanOwners(tx: Tx, kind: PlanKind, where: PlanScope) {
+  const args = {
+    where,
+    select: { expertProfileId: true, organizationId: true },
+  } as const;
+  switch (kind) {
+    case "CONSULTATION":
+      return tx.consultationPlan.findMany(args);
+    case "MENTORSHIP":
+      return tx.mentorshipPlan.findMany(args);
+    case "WEBINAR":
+      return tx.webinarPlan.findMany(args);
+    case "CLASS":
+      return tx.classPlan.findMany(args);
+  }
+}
+
+function setPlansArchivedAt(
+  tx: Tx,
+  kind: PlanKind,
+  where: PlanScope,
+  archivedAt: Date | null,
+) {
+  const args = { where, data: { archivedAt } };
+  switch (kind) {
+    case "CONSULTATION":
+      return tx.consultationPlan.updateMany(args);
+    case "MENTORSHIP":
+      return tx.mentorshipPlan.updateMany(args);
+    case "WEBINAR":
+      return tx.webinarPlan.updateMany(args);
+    case "CLASS":
+      return tx.classPlan.updateMany(args);
+  }
+}
+
+/** What the catalog lists of a 1:1 or mentorship plan. */
+const ONE_TO_ONE_ROW = {
+  id: true,
+  title: true,
+  pricePaise: true,
+  visibility: true,
+  status: true,
+  archivedAt: true,
+  expertProfileId: true,
+  expertProfile: { select: { id: true, userId: true } },
+  _count: { select: { topics: true } },
+} as const;
 
 const VisibilitySchema = z.enum(["PUBLIC", "ORG_ONLY", "ORG_AND_PUBLIC"]);
 
@@ -100,7 +164,15 @@ export async function GET(
   const includeArchived = url.searchParams.get("includeArchived") === "true";
   const archiveFilter = includeArchived ? {} : { archivedAt: null };
 
-  const [webinars, classes] = await Promise.all([
+  const oneToOne = {
+    relationLoadStrategy: "join",
+    where: { organizationId: orgId, ...archiveFilter },
+    orderBy: { createdAt: "desc" },
+    select: ONE_TO_ONE_ROW,
+  } as const;
+  const [consultations, mentorships, webinars, classes] = await Promise.all([
+    prisma.consultationPlan.findMany(oneToOne),
+    prisma.mentorshipPlan.findMany(oneToOne),
     prisma.webinarPlan.findMany({
       where: { organizationId: orgId, ...archiveFilter },
       orderBy: { createdAt: "desc" },
@@ -118,6 +190,14 @@ export async function GET(
   // BigInt is not JSON-serializable — paise cross the wire as strings, matching
   // the money convention the rest of the org surfaces use.
   return NextResponse.json({
+    consultations: consultations.map((c) => ({
+      ...withSettlementCurrency(c),
+      pricePaise: c.pricePaise.toString(),
+    })),
+    mentorships: mentorships.map((m) => ({
+      ...withSettlementCurrency(m),
+      pricePaise: m.pricePaise.toString(),
+    })),
     webinars: webinars.map((w) => ({
       ...withSettlementCurrency(w),
       pricePaise: w.pricePaise.toString(),
@@ -324,11 +404,7 @@ export async function DELETE(
       // tenant matches nothing rather than touching their row.
       const scope = { id: { in: planIds }, organizationId: orgId };
 
-      const selectOwner = { expertProfileId: true, organizationId: true };
-      const touched =
-        kind === "WEBINAR"
-          ? await tx.webinarPlan.findMany({ where: scope, select: selectOwner })
-          : await tx.classPlan.findMany({ where: scope, select: selectOwner });
+      const touched = await readPlanOwners(tx, kind, scope);
       for (const { expertProfileId } of restore ? touched : []) {
         if (
           expertProfileId &&
@@ -338,16 +414,12 @@ export async function DELETE(
         }
       }
 
-      const { count: affected } =
-        kind === "WEBINAR"
-          ? await tx.webinarPlan.updateMany({
-              where: scope,
-              data: { archivedAt },
-            })
-          : await tx.classPlan.updateMany({
-              where: scope,
-              data: { archivedAt },
-            });
+      const { count: affected } = await setPlansArchivedAt(
+        tx,
+        kind,
+        scope,
+        archivedAt,
+      );
 
       if (affected > 0) {
         await tx.orgAuditLog.create({
@@ -358,7 +430,7 @@ export async function DELETE(
             action: restore
               ? AUDIT_ACTIONS.CATALOG.CATALOG_PLAN_RESTORED
               : AUDIT_ACTIONS.CATALOG.CATALOG_PLAN_DEACTIVATED,
-            description: `${affected} ${kind === "WEBINAR" ? "webinar" : "class"} plan(s) ${restore ? "restored to" : "withdrawn from"} the catalog`,
+            description: `${affected} ${PLAN_NOUN[kind]} plan(s) ${restore ? "restored to" : "withdrawn from"} the catalog`,
             details: { kind, planIds },
           },
         });

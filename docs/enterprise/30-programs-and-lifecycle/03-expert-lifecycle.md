@@ -181,8 +181,8 @@ platform staff, not by the org.
 **Then the plans leave sale.** The same transaction archives the
 expert's plans at that org (`lib/enterprise/expert-plans.ts`). Making a
 suspended expert active again puts those plans back; after a removal the
-org restores them from Catalog, which refuses while the expert is not
-active (`PLAN_EXPERT_NOT_ACTIVE`).
+org restores them from Catalog, 1:1 and mentorship plans included,
+which refuses while the expert is not active (`PLAN_EXPERT_NOT_ACTIVE`).
 
 **From then on they act for nobody there.** The plans and past bookings
 stay named on them, but they no longer act as the expert of any

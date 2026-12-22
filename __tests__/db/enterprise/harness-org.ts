@@ -132,5 +132,49 @@ export async function seedBookedTrial(
   };
 }
 
+const DAY_MS = 24 * HOUR_MS;
+
+/** A published class of four sessions on the organisation's plan, the first `held` over, its period ending in `periodDays`. */
+export async function seedClassOfFour(
+  org: SeededOrg,
+  { held, periodDays }: { held: number; periodDays: number },
+) {
+  const plan = await prisma.classPlan.create({
+    data: {
+      title: "Organisation class",
+      pricePaise: BigInt(40_000),
+      totalSessions: 4,
+      expertProfileId: org.host.expertProfileId,
+      organizationId: org.orgId,
+    },
+  });
+  return prisma.appointment.create({
+    data: {
+      appointmentType: "CLASS",
+      class: {
+        create: {
+          status: "SCHEDULED",
+          classPlanId: plan.id,
+          schedulingPeriodStartsAt: new Date(Date.now() - 40 * DAY_MS),
+          schedulingPeriodEndsAt: new Date(Date.now() + periodDays * DAY_MS),
+        },
+      },
+      occurrences: {
+        create: Array.from({ length: held }, (_, i) => {
+          const startsAt = new Date(Date.now() - (30 - i) * DAY_MS);
+          return {
+            ordinal: i + 1,
+            startsAt,
+            endsAt: new Date(startsAt.getTime() + HOUR_MS),
+            completionStatus: "COMPLETED" as const,
+            expertProfileId: org.host.expertProfileId,
+          };
+        }),
+      },
+    },
+    select: { id: true },
+  });
+}
+
 export const membershipOf = (memberId: string) =>
   prisma.orgMembership.findUniqueOrThrow({ where: { id: memberId } });

@@ -4,12 +4,13 @@ import { notFound } from "next/navigation";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
-import { canActForOrg, isOrgFundedByOrg } from "@/lib/booking/org-actor";
-import { onOrgPlanWhere } from "@/lib/enterprise/hosted-sessions";
 import {
-  CANCELLABLE_FROM,
-  RESCHEDULABLE_FROM,
-} from "@/lib/booking/transitions";
+  canActForOrg,
+  isOrgFundedByOrg,
+  mayCancelForOrg,
+} from "@/lib/booking/org-actor";
+import { onOrgPlanWhere } from "@/lib/enterprise/hosted-sessions";
+import { RESCHEDULABLE_FROM } from "@/lib/booking/transitions";
 import {
   appointmentViewerSides,
   readAppointmentDetail,
@@ -212,16 +213,10 @@ export default async function OrgAppointmentDetailPage({
 
   const booking = appointment.consultation ?? appointment.mentorship;
   const status = booking?.status ?? null;
-  // The plan's own organisation cancels as its host, whoever paid (`resolveCancelActor`).
-  const mayCancelAsHost =
-    hasOrgPermission(access.member, "catalog.manage") &&
+  const onOrgPlan =
     (await prisma.appointment.count({
       where: { id: appointmentId, ...onOrgPlanWhere(orgId) },
     })) > 0;
-  const openEvent =
-    (appointment.webinar ?? appointment.class)?.status === "SCHEDULED";
-  const cancellable =
-    openEvent || (status !== null && CANCELLABLE_FROM.includes(status));
   const fundedByOrg =
     booking !== null
       ? await isOrgFundedByOrg(
@@ -245,7 +240,12 @@ export default async function OrgAppointmentDetailPage({
       orgName={access.org.name}
       appointmentId={appointmentId}
       meta={toMetadata(appointment)}
-      canCancel={cancellable && (mayCancelAsHost || (mayCancel && fundedByOrg))}
+      canCancel={mayCancelForOrg(access.member, {
+        status,
+        eventStatus: (appointment.webinar ?? appointment.class)?.status ?? null,
+        fundedByOrg,
+        onOrgPlan,
+      })}
       canReschedule={
         mayReschedule &&
         status !== null &&

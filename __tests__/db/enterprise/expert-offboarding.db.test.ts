@@ -29,6 +29,7 @@ import {
   membershipOf,
   seedBookedOneToOne,
   seedBookedTrial,
+  seedClassOfFour,
   seedOrgWithExpert,
   type SeededOrg,
 } from "./harness-org";
@@ -104,7 +105,10 @@ import {
 } from "../../../lib/meetings/call-provisioning";
 import { POST as requestForApproval } from "../../../app/api/scheduling/request-for-approval/route";
 import { PATCH as patchMember } from "../../../app/api/organizations/[orgId]/members/[memberId]/route";
-import { DELETE as catalogArchive } from "../../../app/api/organizations/[orgId]/catalog/route";
+import {
+  DELETE as catalogArchive,
+  GET as listCatalog,
+} from "../../../app/api/organizations/[orgId]/catalog/route";
 import { handleCheckout } from "../../../lib/payments/checkout";
 import { removeMember } from "../../../lib/enterprise/member-removal";
 import { resolveMeetingAccess } from "../../../lib/meetings/access";
@@ -233,6 +237,65 @@ describe("an expert who still hosts a session of the organisation", () => {
     });
     await expect(remove(withPlan)).rejects.toMatchObject(
       hostedBy(plan.appointmentId),
+    );
+  });
+
+  it("is held by a class between batches until its sessions are placed or its period is over", async () => {
+    const between = await seedOrgWithExpert();
+    const { id } = await seedClassOfFour(between, { held: 2, periodDays: 20 });
+    await expect(remove(between)).rejects.toMatchObject(hostedBy(id));
+
+    const complete = await seedOrgWithExpert();
+    await seedClassOfFour(complete, { held: 4, periodDays: 20 });
+    expect(await remove(complete)).toEqual({ removed: true });
+
+    const over = await seedOrgWithExpert();
+    await seedClassOfFour(over, { held: 2, periodDays: -1 });
+    expect(await remove(over)).toEqual({ removed: true });
+  });
+
+  it("is held until the room ends, the host's extension included", async () => {
+    /** An hour-long session booked to end `minutes` ago, in a room extended by a quarter of an hour. */
+    const extendedRoom = async (minutes: number) => {
+      const org = await seedOrgWithExpert();
+      const { appointmentId, occurrenceId } = await seedBookedOneToOne(
+        org.host,
+        org.orgId,
+        { startsAt: new Date(Date.now() - (60 + minutes) * 60_000) },
+      );
+      await prisma.meeting.create({
+        data: {
+          streamCallId: `occurrence-${occurrenceId}`,
+          appointmentOccurrenceId: occurrenceId,
+          extendedSeconds: 900,
+          extensionsUsed: 1,
+        },
+      });
+      return { org, appointmentId };
+    };
+
+    const running = await extendedRoom(5);
+    await expect(remove(running.org)).rejects.toMatchObject(
+      hostedBy(running.appointmentId),
+    );
+    const over = await extendedRoom(20);
+    expect(await remove(over.org)).toEqual({ removed: true });
+  });
+
+  it("is held by a trial whose move is still open after the time it moved from", async () => {
+    const org = await seedOrgWithExpert();
+    const trial = await seedBookedTrial(
+      org.host,
+      org.orgId,
+      new Date(Date.now() - 3 * HOUR_MS),
+    );
+    await prisma.appointmentOccurrence.update({
+      where: { id: trial.occurrenceId },
+      data: { isTentative: true, completionStatus: "RESCHEDULED" },
+    });
+
+    await expect(remove(org)).rejects.toMatchObject(
+      hostedBy(trial.appointmentId),
     );
   });
 
@@ -407,6 +470,59 @@ describe("the organisation's plan once its expert is out", () => {
     expect((await patch(org, { status: "ACTIVE" })).status).toBe(200);
     expect((await planOf(org.planId)).archivedAt).toBeNull();
     expect((await planOf(heldBack.id)).archivedAt).toEqual(earlier);
+  });
+
+  it("a rejoined expert's 1:1 and mentorship plans go back on sale from the catalog, by an operator's hand", async () => {
+    const org = await sellableOrg("INSTANT");
+    const mentorship = await prisma.mentorshipPlan.create({
+      data: {
+        title: "Organisation mentorship",
+        pricePaise: BigInt(400_000),
+        expertProfileId: org.host.expertProfileId,
+        organizationId: org.orgId,
+      },
+    });
+    const restore = async (kind: string, planId: string) => {
+      actAsOwner(org);
+      const res = await catalogArchive(
+        new NextRequest("https://app.test/api/catalog?restore=true", {
+          method: "DELETE",
+          body: JSON.stringify({ kind, planIds: [planId] }),
+        }),
+        { params: Promise.resolve({ orgId: org.orgId }) },
+      );
+      return res.status;
+    };
+    const mentorshipArchived = async () =>
+      (
+        await prisma.mentorshipPlan.findUniqueOrThrow({
+          where: { id: mentorship.id },
+          select: { archivedAt: true },
+        })
+      ).archivedAt !== null;
+
+    await remove(org);
+    expect(await restore("CONSULTATION", org.planId)).toBe(409);
+
+    await prisma.orgMembership.update({
+      where: { id: org.memberId },
+      data: { status: "ACTIVE" },
+    });
+    expect((await planOf(org.planId)).archivedAt).not.toBeNull();
+    expect(await mentorshipArchived()).toBe(true);
+    const listed = await listCatalog(
+      new NextRequest("https://app.test/api/catalog?includeArchived=true"),
+      { params: Promise.resolve({ orgId: org.orgId }) },
+    );
+    expect(await listed.json()).toMatchObject({
+      consultations: [{ id: org.planId, pricePaise: "100000" }],
+      mentorships: [{ id: mentorship.id, pricePaise: "400000" }],
+    });
+
+    expect(await restore("CONSULTATION", org.planId)).toBe(200);
+    expect(await restore("MENTORSHIP", mentorship.id)).toBe(200);
+    expect((await planOf(org.planId)).archivedAt).toBeNull();
+    expect(await mentorshipArchived()).toBe(false);
   });
 
   /** The expert is out, but the plan was never taken off sale: only the write can refuse. */
