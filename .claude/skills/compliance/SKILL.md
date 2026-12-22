@@ -169,7 +169,10 @@ obvious from the compliance side alone. `/finance` and `/enterprise` own it.
   after the `User` row (lock order: user row, membership rows, expert profile;
   a door that creates a membership or brings back a `REMOVED` one calls
   `lockUnerasedUserTx(tx, userId, "key")` as its transaction's first statement
-  and refuses on false, or uses `"write"` when it also updates the user row);
+  and refuses on false, or uses `"write"` when it also updates the user row;
+  a new session is checked after its insert by `refuseErasedSession`, and
+  `claimOnboardingCompletion` matches only `erasedAt: null`, so a new writer of
+  a person's details carries one of the two guards);
   the chat reconciler reads it, and a row pruned
   after its two-year `SYSTEM` retention reads as a departure. An
   async vendor delete follows the same shape: a durable intent before the call,

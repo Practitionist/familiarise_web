@@ -107,7 +107,9 @@ behind, and the next login retries.
 An account erased while its own callback runs is refused the same way: the
 transaction's first statement locks the `User` row (`lockUnerasedUserTx`), waits
 for an erasure under way, and throws `USER_NOT_FOUND`, so the callback answers
-404 with no cookie and no membership.
+404 with no cookie and no membership. A returning member's row then reads
+`ERASED`, which throws the same error. Their new session is already gone
+([authentication architecture, section 3.4](../../authentication/architecture.md#34-access-log-cert-in)).
 
 ---
 

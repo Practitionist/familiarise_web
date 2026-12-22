@@ -28,6 +28,7 @@ jest.mock("next/headers", () => ({
 const tx = {
   user: {
     updateMany: jest.fn(),
+    findUnique: jest.fn(async () => ({ erasedAt: null })),
     findUniqueOrThrow: jest.fn(async () => ({ email: "Invitee@Example.com" })),
   },
   newsletterMailingListMember: { upsert: jest.fn() },

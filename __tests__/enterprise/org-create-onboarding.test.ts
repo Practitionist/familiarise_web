@@ -36,6 +36,7 @@ const tx = {
       calls.push("orgWorkspaceProfileId" in args.data ? "link" : "claim");
       return { count: 1 };
     }),
+    findUnique: jest.fn(async () => ({ erasedAt: null })),
     findUniqueOrThrow: jest.fn(async () => ({ email: "owner@example.com" })),
   },
   newsletterMailingListMember: { upsert: jest.fn() },
