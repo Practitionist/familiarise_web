@@ -1,14 +1,15 @@
 # Compares a Jest report with a Vitest report of the same suites: every test name must be in both,
 # with the same result. Vitest reports the converted file, so `.vt.test` is read as `.test`.
-# Usage: python3 scripts/dev/vitest/compare.py <jest.json> <vitest.json>
+# Usage: python3 scripts/dev/vitest/compare.py, in the folder that holds jest-report.json and
+# vitest-report.json (the repository root).
 import collections
 import json
 import os
 import sys
 
 
-def load(report):
-    with open(report) as handle:
+def read(handle):
+    with handle:
         suites = json.load(handle)["testResults"]
     return {
         os.path.relpath(suite["name"]).replace(".vt.test.", ".test."): collections.Counter(
@@ -18,7 +19,8 @@ def load(report):
     }
 
 
-jest, vitest = load(sys.argv[1]), load(sys.argv[2])
+jest = read(open("jest-report.json"))
+vitest = read(open("vitest-report.json"))
 different = sorted(f for f in jest.keys() | vitest.keys() if jest.get(f) != vitest.get(f))
 for file in different:
     print(file)

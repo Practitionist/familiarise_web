@@ -11,7 +11,7 @@ The unit suite is moving from Jest to Vitest in batches. Until the last file has
 | `*.db.test.ts`                 | Jest, against Postgres       | `jest.db.config.ts`                            |
 | a helper `x.vt.ts[x]`          | the Vitest copy of `x.ts[x]` | kept until the last Jest user of `x` has moved |
 
-New tests are Vitest tests. The last step of the migration renames `.vt.test` back to `.test`.
+New tests are Vitest tests. The last step of the migration renames `.vt.test` back to `.test` and, in `.sonarcloud.properties`, removes this exclusion: `__tests__/**/*.vt.ts,__tests__/**/*.vt.tsx`.
 
 ## Commands
 
@@ -85,7 +85,7 @@ If you cannot convert a file safely, leave it on Jest and list it.
    grep -vxFf /tmp/open.txt /tmp/batch.txt > /tmp/batch.free && mv /tmp/batch.free /tmp/batch.txt
    More than 150 files: split the batch and do the first part. In every shell, first: unset DATABASE_URL DIRECT_URL
 2. BEFORE:
-   npx jest --coverage=false --json --outputFile=/tmp/jest.json --runTestsByPath $(cat /tmp/batch.txt)
+   npx jest --coverage=false --json --outputFile=jest-report.json --runTestsByPath $(cat /tmp/batch.txt)
    Every test must pass. If one does not, stop and report it.
 3. node_modules/.bin/tsx scripts/dev/vitest/convert.ts $(cat /tmp/batch.txt)
    It writes each file as `<name>.vt.test.ts[x]`, removes the original, copies the helpers that use jest, and prints what to check by hand.
@@ -102,8 +102,8 @@ If you cannot convert a file safely, leave it on Jest and list it.
    - Types: import `Mock`, `Mocked`, `MockInstance` from "vitest"; type a mocked Prisma method with `vi.mocked(prisma, { deep: true })`.
    If more than one file in five needs a fix by hand, stop after the first group and report.
 5. AFTER, with the new paths:
-   npx vitest run --reporter=json --outputFile.json=/tmp/vitest.json $(sed -E 's/\.test\.(tsx?)$/.vt.test.\1/' /tmp/batch.txt)
-   python3 scripts/dev/vitest/compare.py /tmp/jest.json /tmp/vitest.json
+   npx vitest run --reporter=json --outputFile.json=vitest-report.json $(sed -E 's/\.test\.(tsx?)$/.vt.test.\1/' /tmp/batch.txt)
+   python3 scripts/dev/vitest/compare.py
    It must say 0 files differ. Put its last line in the pull request.
 6. Show that the tests still test something, for one suite in ten and at least five. Break one line of the product code the suite covers. Run the new suite and note the failing tests. Run the old suite against the same broken line:
    git show origin/dev:__tests__/<path>.test.ts > __tests__/<path>.test.ts && npx jest --coverage=false --runTestsByPath __tests__/<path>.test.ts; rm __tests__/<path>.test.ts
