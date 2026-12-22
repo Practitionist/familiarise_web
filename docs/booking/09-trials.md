@@ -136,7 +136,7 @@ The `PATCH /api/trials/[trialId]` route offers a narrower set than the map. It n
 - **The organisation cancels for the host.** A catalog manager of the plan's organisation (`isHostOrgOperatorOf`, the check the appointment cancel uses: an `ACTIVE` membership in an organisation that is not deactivated) opens the trial's page in the organisation's dashboard, usually from the list of sessions an expert still hosts. The learner is refunded in full whatever the notice, by the same marker as the expert's own cancel; the learner and the expert are each told once, whatever their notification switches; nobody gets a strike; and the booking history names the member. Someone who is on the trial acts as that side first, so a manager who booked it cancels as its learner.
 - **The expert's cancel records a strike.** When the trial's own expert cancels a `SCHEDULED` trial, `recordExpertStrike` (`lib/booking/expert-reliability.ts`) writes one `EXPERT_CANCEL` strike in the same transaction, for a free trial too. A staff or organisation cancel records none, and cancelling a trial that was never confirmed records none.
 - **A held trial's payment dies with it.** When the trial still has a `PENDING` payment (a paid trial that is `AWAITING_PAYMENT`), `DELETE`, the `PATCH` cancel, the learner's "Request again" (`closeOrderForRequestAgain`) and the expire-unpaid-trials sweep call `expirePendingPaymentsInTx` (`lib/booking/pending-payment-expiry.ts`) inside the same transaction, before the trial moves: the payment first, then the trial, which is the capture's own lock order (payment, then trial). The gateway order is cancelled after the commit (`cancelGatewayOrders`, best effort); "Request again" instead asks the gateway before the transaction and closes nothing while it holds a live payment. A capture that still lands on the expired payment is parked and refunded. A payment that was already captured is left alone and goes through the quoted refund below. For example, Daniel Brown holds a ₹500 (50,000 paise) paid trial with Hannah Anderson and never pays: when the sweep cancels it, the ₹500 order is `EXPIRED` in the same commit, so a late payment cannot revive a trial that no longer exists.
-- **Notices.** The other party gets `trial-session-cancelled`; the learner gets the `trial-refunded` bell only once money actually moved.
+- **Notices.** The other party gets `trial-session-cancelled`. On an expert's, organisation's or staff cancel of a paid trial the learner also gets one refund bell: `refund-processed` when the refund settled inside the request (the refund door stages it, with its receipt), or `trial-refunded` ("Trial refund started") while it is still pending, followed by `refund-processed` when the gateway settles it.
 
 The `PATCH` route cancels only a trial awaiting payment (409 `USE_CANCEL_ENDPOINT` for `SCHEDULED`), and refuses a paid one with 409 `REFUND_QUOTE_REQUIRED`; its CAS carries `paymentId: null`, so a capture that commits first turns the cancel into a 409. A learner who has not paid can also leave through the abandon door, `POST /api/bookings/[bookingId]/abandon` ([06-booking-lifecycle.md](./06-booking-lifecycle.md)).
 
@@ -302,12 +302,12 @@ The link enables:
 
 Trial events trigger Novu workflows defined in `lib/novu/workflows.ts`. All trial workflows use the `TrialPayload` type.
 
-| Workflow ID               | Trigger                              | Recipients                                                                         |
-| ------------------------- | ------------------------------------ | ---------------------------------------------------------------------------------- |
-| `trial-session-scheduled` | A free trial is booked               | Both parties                                                                       |
-| `trial-session-completed` | Trial session ends                   | Both parties (learner: bell and email "Continue with {expert}"; expert: bell only) |
-| `trial-session-cancelled` | Trial cancelled                      | The other party                                                                    |
-| `trial-refunded`          | A cancelled paid trial's money moved | Learner                                                                            |
+| Workflow ID               | Trigger                                             | Recipients                                                                         |
+| ------------------------- | --------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `trial-session-scheduled` | A free trial is booked                              | Both parties                                                                       |
+| `trial-session-completed` | Trial session ends                                  | Both parties (learner: bell and email "Continue with {expert}"; expert: bell only) |
+| `trial-session-cancelled` | Trial cancelled                                     | The other party                                                                    |
+| `trial-refunded`          | An expert or staff cancel's refund is still pending | Learner                                                                            |
 
 **Payload type** (`TrialPayload`):
 

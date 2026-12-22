@@ -292,22 +292,41 @@ describe("the expert cancels a scheduled trial", () => {
   });
 });
 
-describe("a refund still pending at the gateway", () => {
-  it("tells the learner it has started, never that it is refunded", async () => {
+describe("the learner's refund bell", () => {
+  const refundedBell = () =>
+    (
+      jest.requireMock("../../lib/trials/refund-bell") as {
+        stageTrialRefundedBell: jest.Mock;
+      }
+    ).stageTrialRefundedBell;
+
+  it("is left to the refund itself when it settled inside the request", async () => {
+    refundCancelledTrial.mockResolvedValueOnce({
+      refundPct: 100,
+      amountRefundedPaise: 50_000,
+      rail: "GATEWAY",
+    });
+
+    await del({ confirmedRefundPaise: 50_000 });
+
+    // `refund-processed` is staged by the settle; a second bell would repeat it.
+    expect(refundedBell()).not.toHaveBeenCalled();
+  });
+
+  it("says the refund has started while it is still pending at the gateway", async () => {
     refundCancelledTrial.mockResolvedValueOnce({
       refundPct: 100,
       amountRefundedPaise: 50_000,
       rail: "GATEWAY",
       pending: true,
     });
-    const { stageTrialRefundedBell } = jest.requireMock(
-      "../../lib/trials/refund-bell",
-    ) as { stageTrialRefundedBell: jest.Mock };
 
     await del({ confirmedRefundPaise: 50_000 });
 
-    expect(stageTrialRefundedBell.mock.calls[0][1]).toMatchObject({
-      started: true,
+    expect(refundedBell()).toHaveBeenCalledTimes(1);
+    expect(refundedBell().mock.calls[0][1]).toMatchObject({
+      consulteeUserId: "u-learner",
+      required: "REFUND_FROM_HOST_CANCEL",
       amountPaise: 50_000,
     });
   });
