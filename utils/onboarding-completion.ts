@@ -11,6 +11,7 @@ import {
   type ConsentProvenance,
 } from "@/lib/newsletter/consent-link";
 import type { OnboardingConsent } from "./onboarding";
+import { OnboardingRefusedError } from "./onboarding-shared";
 import { isAdult } from "@/lib/compliance/age";
 
 /**
@@ -18,7 +19,8 @@ import { isAdult } from "@/lib/compliance/age";
  * org creation. CAS on `onboardingCompleted`, so it must be the first write in
  * its transaction: it takes the user-row lock and serialises racing submits
  * (org creation takes that lock just before, to refuse an erased account).
- * Returns false when another request already completed onboarding.
+ * Returns false when another request already completed onboarding; throws
+ * USER_NOT_FOUND for an account erased meanwhile, whose details stay scrubbed.
  * The date of birth is the age declaration: `adultConfirmedAt` is stamped only
  * when it passes the 18+ check.
  */
@@ -30,7 +32,7 @@ export async function claimOnboardingCompletion(
   const now = new Date();
   const { count } = await tx.user.updateMany({
     // The column is nullable, so `false` alone would skip null rows.
-    where: { id: userId, onboardingCompleted: { not: true } },
+    where: { id: userId, onboardingCompleted: { not: true }, erasedAt: null },
     data: {
       ...data,
       onboardingCompleted: true,
@@ -39,7 +41,15 @@ export async function claimOnboardingCompletion(
       adultConfirmedAt: isAdult(data.dateOfBirth, now) ? now : null,
     },
   });
-  return count > 0;
+  if (count > 0) return true;
+  const user = await tx.user.findUnique({
+    where: { id: userId },
+    select: { erasedAt: true },
+  });
+  if (!user || user.erasedAt) {
+    throw new OnboardingRefusedError("USER_NOT_FOUND", "User not found");
+  }
+  return false;
 }
 
 /**

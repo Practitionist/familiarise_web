@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import prisma, { type Db, type Tx } from "../../lib/prisma";
 import { newId } from "../../lib/ids/new-id";
 import type { Subject } from "../fixtures/erasure-inventory";
+import { waitForLockWaiters } from "./seed";
 
 /** A person with both profiles and one of each thing they own that other rows hang off, and nothing that must stay. */
 export async function seedSubject(tx: Tx): Promise<Subject> {
@@ -95,4 +96,30 @@ export async function someoneWaits() {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   throw new Error("Nothing waited for a lock");
+}
+
+/**
+ * Opens a door while the person's real erasure holds their account row, then lets it commit.
+ * They must hold a session: the erasure ends it after writing the account, so it stops there.
+ */
+export async function openDuringErasure<T>(
+  userId: string,
+  open: () => Promise<T>,
+): Promise<T> {
+  const { scrubUser } = await import("../../lib/compliance/erasure/scrub-user");
+  const sessions = await holdOpen(
+    (tx) =>
+      tx.$queryRaw`SELECT 1 FROM "Session" WHERE "userId" = ${userId} FOR UPDATE`,
+  );
+  const erasure = scrubUser(prisma, userId);
+  let answer: Promise<T> | undefined;
+  try {
+    await waitForLockWaiters(1);
+    answer = open();
+    await waitForLockWaiters(2);
+  } finally {
+    await sessions.release();
+  }
+  const [, settled] = await Promise.all([erasure, answer]);
+  return settled;
 }

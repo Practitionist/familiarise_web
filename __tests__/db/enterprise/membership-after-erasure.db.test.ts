@@ -9,7 +9,7 @@ import { randomUUID } from "node:crypto";
 import type { MemberStatus } from "@prisma/client";
 import { NextRequest } from "next/server";
 import { invitationAcceptBody } from "../../../schemas/organizations";
-import { holdOpen } from "../erasure-harness";
+import { holdOpen, openDuringErasure } from "../erasure-harness";
 
 const mockCaller = {
   id: "",
@@ -264,33 +264,13 @@ const DOORS: {
   },
 ];
 
-/** Opens the door while the person's erasure holds their account row, then lets the erasure commit. */
-async function openDuringErasure(person: Person, door: Door): Promise<Answer> {
-  // The erasure ends the sessions after it has written the account and locked the memberships, so it stops there.
-  const sessions = await holdOpen(
-    (tx) =>
-      tx.$queryRaw`SELECT 1 FROM "Session" WHERE "userId" = ${person.userId} FOR UPDATE`,
-  );
-  const erasure = scrubUser(prisma, person.userId);
-  let answer: Promise<Answer> | undefined;
-  try {
-    await waitForLockWaiters(1);
-    answer = door.open();
-    await waitForLockWaiters(2);
-  } finally {
-    await sessions.release();
-  }
-  const [, settled] = await Promise.all([erasure, answer]);
-  return settled;
-}
-
 describe.each(DOORS)("$name", ({ seed, refused, joined }) => {
   it("is refused when it overlaps the erasure, and leaves no live membership", async () => {
     const person = await seedPerson();
     const door = await seed(person);
     const seatsBefore = await activeSeats(door.orgId);
 
-    const answer = await openDuringErasure(person, door);
+    const answer = await openDuringErasure(person.userId, door.open);
 
     expect(answer).toEqual(refused);
     expect(await membershipStatuses(person.userId)).not.toContain("ACTIVE");
@@ -336,20 +316,18 @@ it("an operator reinstating a suspended member during the erasure is refused on 
   });
   const params = Promise.resolve({ orgId, memberId: member.id });
 
-  const answer = await openDuringErasure(person, {
-    orgId,
-    open: () =>
-      answerOf(() =>
-        patchMember(
-          post(
-            `/api/organizations/${orgId}/members/${member.id}`,
-            { status: "ACTIVE" },
-            "PATCH",
-          ),
-          { params },
+  const answer = await openDuringErasure(person.userId, () =>
+    answerOf(() =>
+      patchMember(
+        post(
+          `/api/organizations/${orgId}/members/${member.id}`,
+          { status: "ACTIVE" },
+          "PATCH",
         ),
+        { params },
       ),
-  });
+    ),
+  );
 
   expect(answer).toMatchObject({
     status: 409,

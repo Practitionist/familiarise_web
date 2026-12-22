@@ -140,6 +140,7 @@ describe("completeOnboardingGateAction", () => {
     expect(claim.where).toEqual({
       id: USER.id,
       onboardingCompleted: { not: true },
+      erasedAt: null,
     });
     expect(claim.data.onboardingCompleted).toBe(true);
     expect(claim.data.dateOfBirth).toBeInstanceOf(Date);

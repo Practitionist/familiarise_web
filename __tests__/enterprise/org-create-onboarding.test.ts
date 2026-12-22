@@ -124,6 +124,7 @@ describe("POST /api/organizations onboarding a first-time owner", () => {
     expect(claim.where).toEqual({
       id: "user-1",
       onboardingCompleted: { not: true },
+      erasedAt: null,
     });
     expect(claim.data).toMatchObject({
       role: "ORG_OPERATOR",
