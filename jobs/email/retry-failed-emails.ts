@@ -87,6 +87,7 @@ import { idempotencyKeyFor } from "@/lib/email/idempotency";
 import {
   confirmDispatch,
   endSendingStop,
+  limitOutgrown,
   passSendingGate,
   readSendingState,
   releaseTrial,
@@ -114,7 +115,6 @@ import {
   quotaFromUsage,
   recordQuotaUsage,
   releaseReservedMail,
-  RESERVED_PREFIX,
   reservedError,
   reserveReleaseAt,
   usageResponseSchema,
@@ -217,7 +217,7 @@ export async function hasEmailRetryWork(
   if (outOfTime()) return true;
   const state = await readSendingState(db);
   // A stop the quota limit wrote always wakes the job: its run judges it by the limit in force and lifts it.
-  if (state?.stopFromLimit && state.until && state.until > now) return true;
+  if (state?.limitUntil && state.limitUntil > now) return true;
   // Receipts and expired sends settle without a call, so they wake the job even while sending is stopped.
   if (stopActive(stopOf(state, now), now)) return hasReconcileWork(db, now);
   if (outOfTime()) return true;
@@ -515,8 +515,6 @@ interface RunContext {
   result: EmailRetryRunResult;
   /** One alert per key, added to the run's one report at its end. */
   alerts: Map<string, RunAlert>;
-  /** Set once this run tried a message held by a window whose reset is unknown; at most one a run. */
-  probed: boolean;
   /** True once no further send may start: the lease aborted, or the send window ended, which the result records. */
   noNewSend: () => boolean;
 }
@@ -860,23 +858,21 @@ async function relayRows(
     if (signal?.aborted) return;
     let trialUntil: Date | null = null;
     let reserve: TierHold | null = null;
-    const probe =
-      !ctx.probed && row.lastError?.startsWith(RESERVED_PREFIX) === true;
+    let probe = false;
     try {
       const gate = await passSendingGate(
         prisma,
         new Date(now()),
         mailTier(row),
-        1,
-        probe,
       );
-      if (gate.open && probe) ctx.probed = true;
       if (!gate.open && "stop" in gate) {
         result.stoppedBy = stoppedByOf(gate.stop.reason);
         return;
       }
-      if (gate.open) trialUntil = gate.trialUntil;
-      else reserve = gate.reserve;
+      if (gate.open) {
+        trialUntil = gate.trialUntil;
+        probe = gate.probe === true;
+      } else reserve = gate.reserve;
     } catch (error) {
       noteRecheckFailure(recheckFailures, error);
       continue;
@@ -1025,8 +1021,7 @@ async function readQuota(
 async function stopWithoutRead(ctx: RunContext): Promise<StoredStop | null> {
   const nowDate = new Date(ctx.now());
   const state = await readSendingState(ctx.prisma);
-  const stop = stopOf(state, nowDate);
-  if (stop || !state?.stopFromLimit) return stop;
+  if (!limitOutgrown(state, nowDate)) return stopOf(state, nowDate);
   const record = await recordQuotaUsage(ctx.prisma, { read: false }, nowDate);
   await announceQuota(record, nowDate, quotaSink(ctx));
   await ctx.prisma.$transaction((tx) =>
@@ -1118,7 +1113,6 @@ export async function runEmailRetryTick(params: {
       now,
       result,
       alerts: new Map(),
-      probed: false,
       noNewSend,
     };
     const recheckFailures: RecheckFailures = { count: 0 };
@@ -1527,7 +1521,7 @@ async function drainBatches(
           claimed.anchoredAt = anchor?.anchoredAt ?? null;
           return anchor !== null;
         },
-        { tier, count: messages.length },
+        { tier, count: messages.length, probe: gate.probe },
       );
       anchored = verdict === "go" ? claimed : null;
     } catch (error) {

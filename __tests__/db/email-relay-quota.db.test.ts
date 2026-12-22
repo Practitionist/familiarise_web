@@ -1158,7 +1158,7 @@ describe("an erasure that commits after the gate, before the last check", () => 
     expect(batchSend).not.toHaveBeenCalled();
   });
 
-  it("sends nothing inline from a copy the erasure redacted without settling its row", async () => {
+  it("sends nothing inline from a copy the erasure changed", async () => {
     const visitor = `visitor@erase-${randomUUID()}.test`;
     const message = {
       from: "Familiarise <notifications@mail.test>",
@@ -1181,7 +1181,10 @@ describe("an erasure that commits after the gate, before the last check", () => 
 
       expect(mockInlineSend.mock.calls.length).toBe(callsBefore);
       expect(result.success).toBe(false);
-      expect((await read(staged?.id ?? "")).status).toBe("PENDING");
+      // The one about the person has nothing left to send; the other only lost its reply address.
+      expect((await read(staged?.id ?? "")).status).toBe(
+        entityRef.startsWith("contact:") ? "DEAD_LETTER" : "PENDING",
+      );
     }
   });
 
@@ -1605,24 +1608,31 @@ describe("a month whose reset is unknown", () => {
       calls: 0,
       result: { reserved: 3 },
     });
-    const later = NOW.getTime() + HOUR + MINUTE;
-    // Still past the line: one try, and the others wait another hour.
-    expect(await relay(store, later, 196)).toMatchObject({
+    /** An hour later: the count is old enough to ask again, and the held rows are due. */
+    const anHourPasses = async () => {
+      await prisma.$executeRaw`UPDATE "EmailSendingStop" SET "monthlyCheckedAt" = "monthlyCheckedAt" - interval '61 minutes'`;
+      await rowsDue();
+    };
+    const rowsDue = () =>
+      prisma.emailOutbox.updateMany({
+        where: { recipient: { endsWith: domain }, status: "PENDING" },
+        data: { nextRetryAt: NOW },
+      });
+
+    // Still past the line: one try, and the others wait another hour, however many runs come.
+    await anHourPasses();
+    expect(await relay(store, Date.now(), 196)).toMatchObject({
       calls: 1,
       result: { sent: 1, reserved: 2 },
     });
-    // The try's answer was recorded on the real clock; it counts from this run.
-    await prisma.$executeRaw`UPDATE "EmailSendingStop" SET "monthlyCheckedAt" = ${new Date(later)}`;
-    await prisma.emailOutbox.updateMany({
-      where: { recipient: { endsWith: domain }, status: "PENDING" },
-      data: { nextRetryAt: NOW },
-    });
-    expect(await relay(store, later + 15 * MINUTE, 196)).toMatchObject({
+    await rowsDue();
+    expect(await relay(store, Date.now(), 196)).toMatchObject({
       calls: 0,
       result: { reserved: 2 },
     });
     // The month has turned: the try's answer lets the other message go in the same run.
-    expect(await relay(store, later + HOUR + MINUTE, 3)).toMatchObject({
+    await anHourPasses();
+    expect(await relay(store, Date.now(), 3)).toMatchObject({
       calls: 2,
       result: { sent: 2, reserved: 0 },
     });

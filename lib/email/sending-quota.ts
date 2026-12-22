@@ -28,6 +28,7 @@ import {
   RESEND_ACCOUNT,
   STOPPED_PREFIX,
   ensureAccountRow,
+  stopOf,
   type SendingStopTx,
   type StoredStop,
 } from "./sending-stop";
@@ -143,7 +144,17 @@ const recordedSchema = z.array(
     refusal: z.string().nullable(),
     refusedAt: z.date().nullable(),
     until: z.date().nullable(),
+    limitReason: z
+      .enum(["DAILY_QUOTA", "MONTHLY_QUOTA", "RATE_LIMIT"])
+      .nullable(),
+    limitUntil: z.date().nullable(),
     trialUntil: z.date().nullable(),
+    dailyReadLimit: z.number().nullable(),
+    monthlyReadLimit: z.number().nullable(),
+    dailyPlanLimit: z.number().nullable(),
+    monthlyPlanLimit: z.number().nullable(),
+    usageReadAt: z.date().nullable(),
+    monthlyCheckedAt: z.date().nullable(),
     dailyCrossed: z.boolean(),
     monthlyCrossed: z.boolean(),
     stopAlert: z.boolean(),
@@ -181,7 +192,7 @@ function windowSql(
     ? Prisma.sql`${reading.plan[prefix]}::int`
     : Prisma.raw(`cur."${prefix}PlanLimit"`);
   return {
-    ...usedSql(used, resets, win, reading.accepted ?? 0, now),
+    ...usedSql(used, resets, win, read, reading.accepted ?? 0, now),
     readLimit,
     planLimit,
   };
@@ -200,6 +211,8 @@ function usedSql(
   used: Prisma.Sql,
   resets: Prisma.Sql,
   reading: WindowReading | undefined,
+  /** A usage read is the account's own count, so it also corrects one recorded too high. */
+  authoritative: boolean,
   accepted: number,
   now: Date,
 ) {
@@ -212,6 +225,7 @@ function usedSql(
     used: Prisma.sql`CASE
       WHEN ${newUsed}::int IS NULL AND ${resets} <= ${now}::timestamptz THEN ${used}
       WHEN ${newUsed}::int IS NULL THEN ${used} + ${accepted}::int
+      WHEN ${authoritative}::boolean THEN ${newUsed}::int
       WHEN ${sameWindow} THEN GREATEST(${used}, ${newUsed}::int)
       ELSE ${newUsed}::int END`,
     resetsAt: Prisma.sql`CASE WHEN ${newUsed}::int IS NULL THEN ${resets} ELSE ${window} END`,
@@ -219,12 +233,13 @@ function usedSql(
 }
 
 /**
- * Records a reading in one statement on the locked row: "used" never falls
- * within a window, an accepted send whose answer carried no count adds itself
- * to a known one, a read limit changes only on a usage read and a plan limit
- * only when an admin sets it, the limit in force follows, a window's first line
- * is announced by the one write that first sees it crossed, and a window used
- * up writes the stop until its reset (keeping a later deadline already set).
+ * Records a reading in one statement on the locked row: within a window only a
+ * usage read lowers "used" (answers of concurrent sends arrive out of order), an
+ * accepted send whose answer carried no count adds itself to a known one, a read
+ * limit changes only on a usage read and a plan limit only when an admin sets
+ * it, the limit in force follows, a window's first line is announced by the one
+ * write that first sees it crossed, and a window used up writes the limit's own
+ * stop until its reset. A refusal's stop on the same row is never touched.
  */
 export async function recordQuotaUsage(
   db: Pick<SendingStopTx, "$queryRaw">,
@@ -235,6 +250,7 @@ export async function recordQuotaUsage(
   const m = windowSql("monthly", reading, now);
   const readCurrent = readCurrentSql(reading, now);
   const fallback = new Date(now.getTime() + MONTHLY_TRIAL_INTERVAL_MS);
+  const counted = reading.monthly !== undefined || (reading.accepted ?? 0) > 0;
   const record = () => db.$queryRaw`
     WITH cur AS (
       SELECT * FROM "EmailSendingStop" WHERE "provider" = ${RESEND_ACCOUNT} FOR UPDATE
@@ -265,17 +281,14 @@ export async function recordQuotaUsage(
       SELECT flags.*,
         GREATEST(d_until, m_until) AS q_until,
         CASE WHEN m_until IS NOT NULL AND m_until >= COALESCE(d_until, '-infinity'::timestamptz)
-             THEN 'MONTHLY_QUOTA' WHEN d_until IS NOT NULL THEN 'DAILY_QUOTA' END AS q_reason,
-        CASE WHEN m_until IS NOT NULL AND m_until >= COALESCE(d_until, '-infinity'::timestamptz)
-             THEN 'monthly quota used: ' || m_used || ' of ' || m_limit
-             WHEN d_until IS NOT NULL THEN 'daily quota used: ' || d_used || ' of ' || d_limit END AS q_refusal
+             THEN 'MONTHLY_QUOTA' WHEN d_until IS NOT NULL THEN 'DAILY_QUOTA' END AS q_reason
       FROM flags
     ), nxt AS (
       SELECT quota.*,
-        COALESCE(q_until > COALESCE(cur."until", '-infinity'::timestamptz), false) AS extended,
-        -- A stop this statement wrote at 100% lifts once no window is at its limit in force; a refusal's never does.
-        (cur."stopFromLimit" AND cur."until" > ${now}::timestamptz AND q_until IS NULL) AS lifted,
-        (cur."until" IS NULL OR cur."until" <= ${now}::timestamptz OR cur."stopFromLimit") AS limit_owns_stop,
+        COALESCE(q_until > COALESCE(cur."limitUntil", '-infinity'::timestamptz), false) AS extended,
+        -- The limit's stop lifts once no window is at its limit in force.
+        COALESCE(cur."limitUntil" > ${now}::timestamptz AND q_until IS NULL, false) AS lifted,
+        COALESCE(cur."until" > ${now}::timestamptz, false) AS refused,
         d_line AND cur."dailyLineAlertedFor" IS DISTINCT FROM COALESCE(d_reset, 'infinity'::timestamptz) AS d_cross,
         m_line AND cur."monthlyLineAlertedFor" IS DISTINCT FROM COALESCE(m_reset, 'infinity'::timestamptz) AS m_cross
       FROM quota JOIN cur USING ("provider")
@@ -292,19 +305,18 @@ export async function recordQuotaUsage(
       "dailyLineAlertedFor" = CASE WHEN nxt.d_cross THEN COALESCE(nxt.d_reset, 'infinity'::timestamptz) ELSE s."dailyLineAlertedFor" END,
       "monthlyLineAlertedFor" = CASE WHEN nxt.m_cross THEN COALESCE(nxt.m_reset, 'infinity'::timestamptz) ELSE s."monthlyLineAlertedFor" END,
       "reserveAlertedAt" = CASE WHEN nxt.d_cross OR nxt.m_cross THEN ${now}::timestamptz ELSE s."reserveAlertedAt" END,
-      "reason" = CASE WHEN nxt.extended THEN nxt.q_reason::"EmailSendingStopReason" WHEN nxt.lifted THEN NULL ELSE s."reason" END,
-      "refusal" = CASE WHEN nxt.extended THEN nxt.q_refusal WHEN nxt.lifted THEN NULL ELSE s."refusal" END,
-      "refusedAt" = CASE WHEN nxt.extended THEN ${now}::timestamptz WHEN nxt.lifted THEN NULL ELSE s."refusedAt" END,
-      "until" = CASE WHEN nxt.extended THEN nxt.q_until WHEN nxt.lifted THEN NULL ELSE s."until" END,
+      "limitReason" = CASE WHEN nxt.extended THEN nxt.q_reason::"EmailSendingStopReason" WHEN nxt.lifted THEN NULL ELSE s."limitReason" END,
+      "limitUntil" = CASE WHEN nxt.extended THEN nxt.q_until WHEN nxt.lifted THEN NULL ELSE s."limitUntil" END,
       "trialUntil" = CASE WHEN nxt.extended OR nxt.lifted THEN NULL ELSE s."trialUntil" END,
-      "alertedAt" = CASE WHEN nxt.extended THEN COALESCE(s."alertedAt", ${now}::timestamptz) WHEN nxt.lifted THEN NULL ELSE s."alertedAt" END,
-      "stopFromLimit" = CASE WHEN nxt.extended THEN nxt.limit_owns_stop WHEN nxt.lifted THEN false ELSE s."stopFromLimit" END,
+      "alertedAt" = CASE WHEN nxt.extended THEN COALESCE(s."alertedAt", ${now}::timestamptz) WHEN nxt.lifted AND NOT nxt.refused THEN NULL ELSE s."alertedAt" END,
+      "monthlyCheckedAt" = CASE WHEN ${counted}::boolean THEN ${now}::timestamptz ELSE s."monthlyCheckedAt" END,
       "updatedAt" = ${now}::timestamptz
     FROM nxt
     WHERE s."provider" = nxt."provider"
     RETURNING s."dailyUsed", s."dailyLimit", s."dailyResetsAt",
       s."monthlyUsed", s."monthlyLimit", s."monthlyResetsAt",
-      s."reason", s."refusal", s."refusedAt", s."until", s."trialUntil",
+      s."dailyReadLimit", s."monthlyReadLimit", s."dailyPlanLimit", s."monthlyPlanLimit", s."usageReadAt",
+      s."reason", s."refusal", s."refusedAt", s."until", s."limitReason", s."limitUntil", s."trialUntil", s."monthlyCheckedAt",
       nxt.d_cross AS "dailyCrossed", nxt.m_cross AS "monthlyCrossed",
       (nxt.extended AND s."alertedAt" = ${now}::timestamptz) AS "stopAlert"`;
   let [row] = recordedSchema.parse(await record());
@@ -327,16 +339,7 @@ export async function recordQuotaUsage(
         resetsAt: row.monthlyResetsAt,
       },
     },
-    stop:
-      row.reason && row.until
-        ? {
-            reason: row.reason,
-            refusal: row.refusal ?? "",
-            refusedAt: row.refusedAt ?? row.until,
-            until: row.until,
-            trialUntil: row.trialUntil,
-          }
-        : null,
+    stop: stopOf(row, now),
     crossed: [
       ...(row.dailyCrossed ? (["daily"] as const) : []),
       ...(row.monthlyCrossed ? (["monthly"] as const) : []),

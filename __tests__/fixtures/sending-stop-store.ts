@@ -36,7 +36,9 @@ export interface FakeUsage {
   usageReadAt?: Date | null;
   planLimitSetAt?: Date | null;
   planLimitOpsActionId?: string | null;
-  stopFromLimit?: boolean;
+  limitReason?: EmailSendingStopReason | null;
+  limitUntil?: Date | null;
+  monthlyCheckedAt?: Date | null;
 }
 
 type Row = FakeStop & { trialUntil: Date | null; alertedAt: Date | null };
@@ -65,10 +67,15 @@ function instantMatches(value: Date | null, filter: unknown): boolean {
   return true;
 }
 
-function matches(row: StoredRow, where: Where): boolean {
+function matches(
+  row: StoredRow & Pick<Required<FakeUsage>, "limitUntil" | "monthlyCheckedAt">,
+  where: Where,
+): boolean {
   const or = Array.isArray(where.OR) ? where.OR : undefined;
   return (
     instantMatches(row.until, where.until) &&
+    instantMatches(row.limitUntil, where.limitUntil) &&
+    instantMatches(row.monthlyCheckedAt, where.monthlyCheckedAt) &&
     instantMatches(row.trialUntil, where.trialUntil) &&
     (or === undefined || or.some((clause) => matches(row, clause)))
   );
@@ -89,7 +96,9 @@ const NO_USAGE: Required<FakeUsage> = {
   usageReadAt: null,
   planLimitSetAt: null,
   planLimitOpsActionId: null,
-  stopFromLimit: false,
+  limitReason: null,
+  limitUntil: null,
+  monthlyCheckedAt: null,
 };
 
 /** The stop columns of a row while sending runs. */
@@ -115,7 +124,7 @@ export function fakeStopStore(
       }
     : null;
   // A limit given as `dailyLimit` / `monthlyLimit` stands for the one in force: stored as the plan limit.
-  const quota = {
+  let quota = {
     ...NO_USAGE,
     ...usage,
     dailyPlanLimit: usage.dailyPlanLimit ?? usage.dailyLimit ?? null,
@@ -129,10 +138,21 @@ export function fakeStopStore(
     updateMany: jest.fn(
       async (args: {
         where: Where;
-        data: Partial<Record<keyof StoredRow, unknown>>;
+        data: Partial<Record<keyof StoredRow | keyof FakeUsage, unknown>>;
       }) => {
-        if (!row || !matches(row, args.where)) return { count: 0 };
-        row = { ...row, ...(args.data as Partial<StoredRow>) };
+        const stored = { ...NO_STOP, alertedAt: null, ...row, ...quota };
+        if ((!row && !hasUsage) || !matches(stored, args.where)) {
+          return { count: 0 };
+        }
+        const { monthlyCheckedAt, limitReason, limitUntil, ...stop } =
+          args.data as Partial<StoredRow & FakeUsage>;
+        quota = {
+          ...quota,
+          ...(monthlyCheckedAt === undefined ? {} : { monthlyCheckedAt }),
+          ...(limitReason === undefined ? {} : { limitReason }),
+          ...(limitUntil === undefined ? {} : { limitUntil }),
+        };
+        if (row) row = { ...row, ...stop };
         return { count: 1 };
       },
     ),
@@ -151,7 +171,9 @@ export function fakeStopStore(
       if (text.includes("FOR SHARE")) {
         return [{ ...NO_STOP, ...row, ...quota, now: new Date(dbNow()) }];
       }
-      // Row locks answer nothing, and recorded counts are database arithmetic: only a refusal is played here.
+      // The queue behind a refusal: one row, in one piece.
+      if (text.includes("SKIP LOCKED")) return [{ id: "queued" }];
+      // Other row locks answer nothing, and recorded counts are database arithmetic: only a refusal is played here.
       if (!text.includes('"refusal", "refusedAt", "until", "createdAt"')) {
         return [];
       }
