@@ -258,6 +258,11 @@ function SessionRequest({
   );
 }
 
+/** The line a resolved case shows while the customer's follow-up waits for us. */
+function followUpLine(pending: boolean | undefined): string | null {
+  return pending ? "We have your follow-up and will reply here." : null;
+}
+
 function ticketLiveAnnouncement(sending: boolean, offline: boolean): string {
   if (sending) return "Sending reply…";
   if (offline) return "You are offline. Your draft message is preserved.";
@@ -468,7 +473,11 @@ function TicketRequest({
   const closed = data.status === "CLOSED";
   const resolved = data.status === "RESOLVED";
   // The reply-by line speaks only while the first reply is still owed.
-  const replyOwed = !closed && !resolved && !data.acknowledgedAt;
+  const replyOwed = !closed && !resolved && !data.firstReplyAt;
+  // What the customer is waiting on: a first reply, or an answer to a follow-up on a resolved case.
+  const waitLine = replyOwed
+    ? describeWait(data.ackDueAt, clock.zone)
+    : followUpLine(data.followUpPending);
   const paymentHref =
     data.payment && props.paymentsBase
       ? `${props.paymentsBase}/${data.payment.id}`
@@ -532,9 +541,9 @@ function TicketRequest({
                   />
                 ))}
               </div>
-              {replyOwed && (
+              {waitLine && (
                 <p className="text-center text-[11px] text-muted-foreground">
-                  {describeWait(data.ackDueAt, clock.zone)}
+                  {waitLine}
                 </p>
               )}
               {data.canReply && !data.viewerIsPresenter && (
@@ -601,11 +610,7 @@ function TicketRequest({
               tone="neutral"
               size="sm"
             />
-            {replyOwed && (
-              <p className="text-muted-foreground">
-                {describeWait(data.ackDueAt, clock.zone)}
-              </p>
-            )}
+            {waitLine && <p className="text-muted-foreground">{waitLine}</p>}
             {data.organization && <p>{data.organization.name}</p>}
           </div>
           {appointmentId && (

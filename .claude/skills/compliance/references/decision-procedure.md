@@ -99,7 +99,7 @@ the operator can see what to settle.
   the text of personal plans nobody booked. Never clears the other side's or
   our staff's words, or `RescheduleRequest.resolutionNote`, a marker code reads.
 - Keeps the text of a report the person filed until staff decide it, and leaves
-  support evidence files to the 180-day evidence purge.
+  support evidence files to the evidence purge (1 year after the case closes).
 - Deletes PAN, GSTIN and Udyam only without any tax record, and retires the
   referral code (`tax-and-referral.ts`).
 - Flips memberships, program assignments and collaborators.

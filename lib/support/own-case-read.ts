@@ -12,6 +12,24 @@ import { isPresenterAuthoredMessage } from "./case-message-actor";
 import { ticketTopic } from "./case-topic";
 import { TIMELINE_LIMIT, readPayment } from "./case-workspace";
 
+/** The customer's half of `followUpPendingWhere()`: resolved, handled by a person, written to since, no staff answer yet. */
+function followUpPending(c: {
+  status: string;
+  activeChannel: string;
+  resolvedAt: Date | null;
+  lastMessageAt: Date | null;
+  awaitingUserSinceAt: Date | null;
+}): boolean {
+  return (
+    c.status === "RESOLVED" &&
+    c.activeChannel === "HUMAN" &&
+    c.awaitingUserSinceAt === null &&
+    !!c.resolvedAt &&
+    !!c.lastMessageAt &&
+    c.lastMessageAt > c.resolvedAt
+  );
+}
+
 export async function readOwnSupportCase(
   caseId: string,
   userId: string,
@@ -57,7 +75,9 @@ export async function readOwnSupportCase(
     topic: ticketTopic(c),
     status: c.status,
     ackDueAt: c.ackDueAt?.toISOString() ?? null,
-    acknowledgedAt: c.acknowledgedAt?.toISOString() ?? null,
+    firstReplyAt: c.firstAgentReplyAt?.toISOString() ?? null,
+    // Only the person who can reply is told their follow-up is pending.
+    followUpPending: !redact && canReply && followUpPending(c),
     resolvedAt: c.resolvedAt?.toISOString() ?? null,
     csatRating: redact || !canReply ? null : c.csatRating,
     filedByOrganizationNotice: redact,
