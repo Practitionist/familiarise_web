@@ -6,16 +6,17 @@
  */
 const mockSendLink = jest.fn();
 const mockAccountNotice = jest.fn();
-const mockAdminsNotice = jest.fn();
 const mockOpsChat = jest.fn();
 const mockLimited = jest.fn();
 const scheduled: Array<() => unknown> = [];
 
 jest.mock("../../lib/email", () => ({
   sendTwoFactorRecoveryEmail: (...a: unknown[]) => mockSendLink(...a),
-  sendAdminsSecurityNoticeEmail: (...a: unknown[]) => mockAdminsNotice(...a),
 }));
 jest.mock("../../lib/auth/security-email", () => ({
+  ...jest.requireActual<typeof import("../../lib/auth/security-email")>(
+    "../../lib/auth/security-email",
+  ),
   sendSecurityEventEmail: (...a: unknown[]) => mockAccountNotice(...a),
 }));
 jest.mock("../../lib/observability/ops-chat", () => ({
@@ -37,7 +38,10 @@ import { prismaAdapter } from "better-auth/adapters/prisma";
 import { twoFactor } from "better-auth/plugins";
 import type { PlatformRole } from "@prisma/client";
 import prisma from "../../lib/prisma";
-import { onPasswordChanged } from "../../lib/auth/account-lifecycle";
+import {
+  emailOtpVerificationIdentifiers,
+  onPasswordChanged,
+} from "../../lib/auth/account-lifecycle";
 import { sendingStopPolicy } from "../../lib/auth/sending-stop-policy";
 import { twoFactorRecovery } from "../../lib/auth/two-factor-recovery";
 import { CLIENT_IP_HEADER } from "../../lib/request-ip";
@@ -386,25 +390,25 @@ describe("using the link", () => {
       after: { twoFactorEnabled: false, passkeysRemoved: 1, ip: IP },
     });
 
+    // The notices are saved with the reset itself; ops chat hears of it after the answer.
+    const notices = await prisma.emailOutbox.findMany({
+      where: { emailType: "SECURITY_EVENT", entityRef: `user:${admin.id}` },
+      select: { recipient: true, subject: true, htmlBody: true },
+    });
+    const mailTo = (email: string) =>
+      notices.filter((n) => n.recipient === email).map((n) => n.subject);
+    expect(mailTo(admin.email)).toEqual([
+      "Your Familiarise two-factor authentication was reset",
+    ]);
+    expect(mailTo(peer.email)).toEqual([
+      "An administrator's two-factor sign-in was reset by email link",
+    ]);
+    for (const { email } of [banned, staff]) expect(mailTo(email)).toEqual([]);
+    expect(notices.every((n) => n.htmlBody.includes(IP))).toBe(true);
     await runScheduled();
-    expect(mockAccountNotice).toHaveBeenCalledWith(
-      expect.objectContaining({ id: admin.id }),
-      { kind: "two-factor-reset-by-email-link", ip: IP },
-    );
     expect(mockOpsChat).toHaveBeenCalledWith(
       expect.stringContaining(admin.email),
     );
-    expect(mockAdminsNotice).toHaveBeenCalledTimes(1);
-    const [{ adminIds, event }] = mockAdminsNotice.mock.calls[0];
-    expect(event).toEqual({
-      kind: "admin-two-factor-reset-by-email-link",
-      adminEmail: admin.email,
-      ip: IP,
-    });
-    expect(adminIds).toContain(peer.id);
-    for (const id of [admin.id, banned.id, staff.id]) {
-      expect(adminIds).not.toContain(id);
-    }
 
     // The next password sign-in is an unenrolled session, which the operator gates fence to setup.
     const signIn = await send("POST", "/sign-in/email", {
@@ -433,10 +437,121 @@ describe("using the link", () => {
     );
     expect(completed).toHaveLength(1);
     expect(
-      mockAccountNotice.mock.calls.filter(
-        ([, event]) => event.kind === "two-factor-reset-by-email-link",
+      await prisma.emailOutbox.count({
+        where: { emailType: "SECURITY_EVENT", recipient: admin.email },
+      }),
+    ).toBe(1);
+  });
+
+  /** Holds the account's second factor until released, longer than the reset may wait when asked to. */
+  async function holdingFactor(userId: string) {
+    let locked = () => {};
+    let release = () => {};
+    const isLocked = new Promise<void>((resolve) => (locked = resolve));
+    const released = new Promise<void>((resolve) => (release = resolve));
+    const holder = prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "TwoFactor" WHERE "userId" = ${userId}::uuid FOR UPDATE`;
+        locked();
+        await released;
+      },
+      { timeout: 20_000 },
+    );
+    await isLocked;
+    return async () => {
+      release();
+      await holder;
+    };
+  }
+
+  it("lets one of two links reset the factor and ends the other, though both were opened before either finished", async () => {
+    const admin = await account("siblings", "ADMIN");
+    const first = await linkFor(admin.email);
+    const second = await linkFor(admin.email);
+    const release = await holdingFactor(admin.id);
+
+    const answers = Promise.all([confirm(first), confirm(second)]);
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    await release();
+
+    expect((await answers).map((r) => r.status).sort()).toEqual([200, 400]);
+    expect(
+      (await opsRows(admin.id)).filter(
+        (r) => r.action === "team.member.recover-2fa.completed",
       ),
     ).toHaveLength(1);
+  });
+
+  it("keeps the link when the reset could not finish, so pressing again works", async () => {
+    const admin = await account("transient", "ADMIN");
+    const token = await linkFor(admin.email);
+    const release = await holdingFactor(admin.id);
+
+    const failed = await confirm(token);
+    await release();
+
+    expect(failed.status).toBe(500);
+    expect((await confirm(token)).status).toBe(200);
+  }, 30_000);
+
+  it("waits for a password change in progress and then changes nothing", async () => {
+    const admin = await account("changing", "ADMIN");
+    const token = await linkFor(admin.email);
+    let changed = () => {};
+    let commit = () => {};
+    const isChanged = new Promise<void>((resolve) => (changed = resolve));
+    const mayCommit = new Promise<void>((resolve) => (commit = resolve));
+    const change = prisma.$transaction(
+      async (tx) => {
+        await tx.account.updateMany({
+          where: { userId: admin.id, providerId: "credential" },
+          data: { password: "a-new-hash" },
+        });
+        changed();
+        await mayCommit;
+      },
+      { timeout: 20_000 },
+    );
+    await isChanged;
+
+    const answer = confirm(token);
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    commit();
+    await change;
+
+    expect((await answer).status).toBe(400);
+    expect(await prisma.twoFactor.count({ where: { userId: admin.id } })).toBe(
+      1,
+    );
+  });
+
+  it("ends the emailed codes keyed by the address too, and leaves other people's", async () => {
+    const admin = await account("codes", "ADMIN");
+    const other = await account("codes-other", "ADMIN");
+    const token = await linkFor(admin.email);
+    const codes = [admin, other].flatMap(({ email }) =>
+      emailOtpVerificationIdentifiers(email),
+    );
+    await prisma.verification.createMany({
+      data: codes.map((identifier) => ({
+        identifier,
+        value: "hashed-code:0",
+        expiresAt: new Date(Date.now() + HOUR),
+      })),
+    });
+
+    expect((await confirm(token)).status).toBe(200);
+
+    const left = await prisma.verification.findMany({
+      where: { identifier: { in: codes } },
+      select: { identifier: true },
+    });
+    expect(left.map((r) => r.identifier).sort()).toEqual(
+      emailOtpVerificationIdentifiers(other.email).sort(),
+    );
+    await prisma.verification.deleteMany({
+      where: { identifier: { in: codes } },
+    });
   });
 
   it("opening the link changes nothing: a GET is no endpoint, and the link still works after it", async () => {
