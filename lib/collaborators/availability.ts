@@ -12,6 +12,12 @@ import {
   loadPublishedCoverage,
   windowAtoms,
 } from "@/utils/scheduling-engine/availabilityCoverage";
+import {
+  buildAvailabilityIndex,
+  indexCoversAtom,
+  type SearchBudget,
+} from "@/utils/scheduling-engine/availability-search";
+import { SearchTimeoutError } from "@/utils/scheduling-engine/errors";
 import { createWeeklyCoverage } from "@/utils/schedule/weekly-projection";
 import { intervalStartsOf } from "@/lib/appointments/occurrences";
 import { formatForViewer, type ViewerZone } from "@/lib/time/viewer-zone";
@@ -256,7 +262,7 @@ function cohostCommitmentWhere(
 /**
  * Every half-hour start (ISO) of `span` that some ACCEPTED co-host has not
  * published or is busy at: one read of the team, one of its commitments, and
- * one of each co-host's hours.
+ * one of each co-host's hours. Throws `SearchTimeoutError` once `budget` is spent.
  */
 export async function loadCohostBlockedStarts(
   db: Tx | typeof prisma,
@@ -266,8 +272,10 @@ export async function loadCohostBlockedStarts(
     span: CollaboratorWindow;
     /** The event's own appointments, which never clash with it. */
     excludeAppointmentIds: readonly string[];
+    budget: SearchBudget;
   },
 ): Promise<string[]> {
+  const { budget } = params;
   const { startsAt, endsAt } = params.span;
   const cohosts = await acceptedCohosts(db, params.planType, params.planId);
   if (cohosts.length === 0) return [];
@@ -294,10 +302,19 @@ export async function loadCohostBlockedStarts(
       endsAt,
     );
     const weekly = createWeeklyCoverage(weeklyRows);
-    for (const atom of atoms) {
-      if (findUncoveredAtomIn([atom], weekly, customRows)) {
-        blocked.add(atom.start.toISOString());
+    const custom = buildAvailabilityIndex(customRows);
+    for (const { start, end } of atoms) {
+      if (budget.exhausted()) {
+        throw new SearchTimeoutError({
+          budgetMs: budget.limitMs,
+          spentMs: budget.spentMs(),
+          expertProfileId: cohost.expertProfileId,
+        });
       }
+      const from = start.getTime();
+      const to = end.getTime();
+      if (!weekly.covers(from, to) && !indexCoversAtom(custom, from, to - from))
+        blocked.add(start.toISOString());
     }
   }
   return [...blocked];

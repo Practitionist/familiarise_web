@@ -196,7 +196,7 @@ Saving sends `PATCH /api/bookings/classes/[classId]/allocate` with `{ isAuto: fa
 
 - Step 1: all four sessions land in shared time, at the earliest shared hour of each week. Host-only time is never used, and a 400 about a co-host's hours is a **BUG** (P1).
 - Step 2: "Only 2 of 4 sessions fit" with **Schedule 2 now** (`SLOT_SHORTAGE`, `placeableSessions: 2`, `requiredSessions: 4`). Nothing is written until it is accepted.
-- Step 3: 409 `COHOST_OUTSIDE_HOURS`, toast "Outside a co-host's hours" naming H3 and the time. Only that pick leaves the tray, and nothing is written. A toast saying the time "was just taken" is **FALSE-INFO** (P2).
+- Step 3: 409 `COHOST_OUTSIDE_HOURS`, toast "Outside a co-host's hours" naming H3 and the time. Only that pick leaves the tray, and nothing is written. A toast saying the time "was just taken" is **FALSE-INFO** (P2). The time reads as the grid shows it: with the grid switched to the device's zone, or from the weekly pattern in the class's zone, it carries that zone's label.
 
 ## CL-23b — A draft class's scheduled sessions hold the host's time
 

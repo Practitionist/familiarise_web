@@ -87,10 +87,9 @@ import {
 } from "@/lib/booking/allocation/collaborators";
 import {
   findAvailableSlots,
-  searchEndOf,
+  searchSpanOf,
 } from "@/lib/booking/allocation/search/find-available-slots";
 import { loadCohostBlockedStarts } from "@/lib/collaborators/availability";
-import { SCHEDULING_INTERVAL_MS } from "@/lib/appointments/occurrences";
 import { assertSlotsStillPublished } from "@/lib/booking/allocation/coverage";
 import { createSearchBudget } from "@/utils/scheduling-engine/availability-search";
 import { createAppointments } from "@/lib/booking/allocation/commit/create-appointments";
@@ -422,20 +421,19 @@ export async function autoAllocate(
     const hasCohosts =
       (eventType === "webinar" || eventType === "class") &&
       batchProfiles.some((id) => id !== consultantProfileId);
-    const searchFrom = new Date(
-      Math.floor(Date.now() / SCHEDULING_INTERVAL_MS) * SCHEDULING_INTERVAL_MS,
-    );
+    // One search budget for the co-hosts' time, the first search and every
+    // re-search, cut from what the request has left, so no re-search starts
+    // the write could not follow.
+    const searchBudget = createSearchBudget(searchBudgetMs(deadline));
     // Read once for the first search and every re-search.
     const cohostBlockedStarts =
       hasCohosts && planId
         ? await loadCohostBlockedStarts(prisma, {
             planType: eventType === "webinar" ? "WEBINAR" : "CLASS",
             planId,
-            span: {
-              startsAt: searchFrom,
-              endsAt: searchEndOf(eventType, config, new Date(), leadTimeMs),
-            },
+            span: searchSpanOf(eventType, config, new Date(), leadTimeMs),
             excludeAppointmentIds: ownAppointmentIds,
+            budget: searchBudget,
           })
         : [];
     const cohostHours = {
@@ -446,9 +444,6 @@ export async function autoAllocate(
       schedulingTimezone: config.schedulingTimezone,
     };
     const heldSlotStarts: string[] = [...cohostBlockedStarts];
-    // One search budget for the first search and every re-search, cut from
-    // what the request has left, so no re-search starts the write could not follow.
-    const searchBudget = createSearchBudget(searchBudgetMs(deadline));
     let selectedSlots: Date[];
     let validation: Awaited<ReturnType<ScheduleValidationService["validate"]>>;
     for (let research = 0; ; research++) {

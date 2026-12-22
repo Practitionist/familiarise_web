@@ -56,6 +56,7 @@ function buildWorld(input: {
   cohost?: Hours;
   sessions?: number;
   booked?: Row[];
+  startsOn?: Date;
 }) {
   const profile = (
     who: { profileId: string; userId: string },
@@ -99,7 +100,7 @@ function buildWorld(input: {
     webinarPlanId: "plan-1",
     classPlan: plan,
     webinarPlan: plan,
-    schedulingPeriodStartsAt: at(10, "00:00"),
+    schedulingPeriodStartsAt: input.startsOn ?? at(10, "00:00"),
     schedulingPeriodEndsAt: new Date("2030-07-08T00:00:00.000Z"),
     schedulingTimezone: "UTC",
     appointment: null,
@@ -333,6 +334,49 @@ describe("the automatic search", () => {
       ];
     };
     expect(await readsFor(2)).toEqual(await readsFor(0));
+  });
+
+  it("spends the search budget on the co-host's time, and answers a timeout when that uses it up", async () => {
+    const world = buildWorld({
+      host: { custom: hostCustom },
+      cohost: { weekly: cohostWednesdays },
+    });
+    world.reads.availabilityWindowWeekly.findMany.mockImplementationOnce(
+      async () => {
+        jest.setSystemTime(NOW.getTime() + 11_000);
+        return cohostWednesdays;
+      },
+    );
+    await expect(schedule()).resolves.toMatchObject({
+      success: false,
+      errorCode: "SEARCH_TIMEOUT",
+      httpStatus: 503,
+    });
+    // Stopped inside the co-host scan: the host's calendar was never searched.
+    expect(world.reads.appointment.findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads no co-host hours before the class's first day", async () => {
+    const world = buildWorld({
+      host: { custom: hostCustom },
+      cohost: { custom: hostCustom.slice(1) },
+      startsOn: at(17, "00:00"),
+      sessions: 3,
+    });
+    await expect(schedule()).resolves.toMatchObject({ success: true });
+    expect(placedStarts()).toEqual(
+      atomsOf(
+        at(19, "06:00"),
+        at(26, "06:00"),
+        new Date("2030-07-03T06:00:00.000Z"),
+      ),
+    );
+    const [[{ where }]] = world.reads.availabilityWindowCustom.findMany.mock
+      .calls as unknown as [[{ where: Row }]];
+    expect(where).toMatchObject({
+      expertProfileId: COHOST.profileId,
+      endsAt: { gt: at(17, "00:00") },
+    });
   });
 
   it("runs no extra read for a class without a co-host", async () => {

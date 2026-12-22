@@ -265,6 +265,42 @@ describe("allocate rule-waiving flags", () => {
   });
 });
 
+describe("the zone a refusal names a time in", () => {
+  it.each([
+    ["the page's own, labelled", "Europe/Berlin", "Europe/Berlin", false],
+    [
+      "the saved one when the page shows it",
+      "Asia/Kolkata",
+      "Asia/Kolkata",
+      true,
+    ],
+    ["the saved one when the page names none", undefined, "Asia/Kolkata", true],
+    [
+      "the saved one when the name is unknown",
+      "Mars/Base",
+      "Asia/Kolkata",
+      true,
+    ],
+  ])("is %s", async (_case, displayZone, zone, own) => {
+    apiUser = {
+      id: "u-cp",
+      role: "CONSULTANT",
+      expertProfileId: "cp-host",
+      timezone: "Asia/Kolkata",
+    };
+    const res = await handleAllocate(
+      new NextRequest("http://localhost/x", {
+        method: "PATCH",
+        body: JSON.stringify({ isAuto: true, displayZone }),
+      }),
+      "consultation",
+      "0193b2c4-fe9e-747c-8bf2-c90a177ef274",
+    );
+    expect(res.status).toBe(200);
+    expect(allocate.mock.calls[0][0].viewer).toEqual({ zone, own });
+  });
+});
+
 const APPROVED_BOOKING = {
   id: "appt-1",
   organizationId: "org-payer",

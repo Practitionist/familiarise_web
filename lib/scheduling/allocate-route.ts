@@ -31,7 +31,7 @@ import {
   resolveHostOrgMembership,
 } from "@/lib/auth-helpers";
 import type { Tx } from "@/lib/prisma";
-import { describeViewerZone } from "@/lib/time/viewer-zone";
+import { describeViewerZone, type ViewerZone } from "@/lib/time/viewer-zone";
 import { recordOpsAction } from "@/lib/backoffice/ops-action-log";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { applyRateLimit, eventMutationLimiter } from "@/lib/rate-limit";
@@ -93,6 +93,17 @@ async function operatorAuditFor(
       },
     });
   };
+}
+
+/** The zone the page shows times in, labelled unless it is the caller's saved one; without it, the saved one. */
+function pageZone(
+  displayZone: string | undefined,
+  userTimezone: string | null,
+): ViewerZone {
+  const saved = describeViewerZone({ userTimezone });
+  return displayZone && displayZone !== saved.zone
+    ? { zone: displayZone, own: false }
+    : saved;
 }
 
 function resolveMode(body: {
@@ -210,9 +221,10 @@ export async function handleAllocate(
             allowPartial: body.allowPartial === true && canOverride,
             topUp: body.topUp === true && canOverride,
             actorUserId: authResult.session.user.id,
-            viewer: describeViewerZone({
-              userTimezone: authResult.session.user.timezone ?? null,
-            }),
+            viewer: pageZone(
+              body.displayZone,
+              authResult.session.user.timezone ?? null,
+            ),
             // The budget runs from the instant the request started.
             deadline: requestDeadline(startTime),
             inTx: async (tx, moved) => {

@@ -563,8 +563,10 @@ with 409 `COHOST_OUTSIDE_HOURS`, naming the co-host and the session's time and
 carrying its start in `takenSlotStarts`, so the grid drops that pick alone. The
 pre-write check gives the same answer. The automatic search never picks such a
 time: `loadCohostBlockedStarts` (`lib/collaborators/availability.ts`) hands it
-every half-hour a co-host has not published or is busy at, read once per run
-and only when the plan has a co-host. Too little shared time is a
+every half-hour a co-host has not published or is busy at, read once per run,
+inside the search budget, and only when the plan has a co-host. A page that
+shows times in another zone than the saved one sends it as `displayZone`, and
+the refusal names the time in it, labelled. Too little shared time is a
 `SLOT_SHORTAGE` with the true `placeableSessions`.
 
 ## 7. Grid states, and how they are painted

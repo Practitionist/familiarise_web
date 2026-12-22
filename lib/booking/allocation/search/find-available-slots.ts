@@ -114,19 +114,30 @@ function searchPeriodOf(config: EventConfig): {
   };
 }
 
-/** The instant no session the search places can run past; a webinar's row may outlast its horizon by a day. */
-export function searchEndOf(
+/** The span, from a half-hour on, that every session the search places lies in; a webinar's row may outlast its horizon by a day. */
+export function searchSpanOf(
   eventType: EventType,
   config: EventConfig,
   now: Date,
   leadTimeMs: number,
-): Date {
-  if (isRecurringEventType(eventType)) return searchPeriodOf(config).endDate;
+): { startsAt: Date; endsAt: Date } {
+  const onGrid = (ms: number) =>
+    new Date(Math.floor(ms / SCHEDULING_INTERVAL_MS) * SCHEDULING_INTERVAL_MS);
+  if (isRecurringEventType(eventType)) {
+    const { startDate, endDate } = searchPeriodOf(config);
+    return {
+      startsAt: onGrid(Math.max(now.getTime(), startDate.getTime())),
+      endsAt: endDate,
+    };
+  }
   const horizon = singleSessionHorizon(
     eventType,
     new Date(now.getTime() + leadTimeMs),
   );
-  return new Date(horizon.getTime() + DAY_MS);
+  return {
+    startsAt: onGrid(now.getTime()),
+    endsAt: new Date(horizon.getTime() + DAY_MS),
+  };
 }
 
 export async function findAvailableSlots(

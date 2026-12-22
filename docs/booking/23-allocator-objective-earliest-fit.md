@@ -45,7 +45,9 @@ or is busy at treated as booked (`loadCohostBlockedStarts` in
 09:00 and Wednesday 06:00 to 12:00, with a co-host open Wednesday 10:00 to
 14:00, gets Wednesday 10:00: the earlier host-only time is passed over. The
 co-hosts' time is read once per run, before the first search, and reused by every
-re-search; a plan with no co-host reads nothing more. When too few sessions fit,
+re-search; a plan with no co-host reads nothing more. The read covers today, or
+the class's first day if that is later, to the end of the search, and counts
+against the same 10 s search budget (503 `SEARCH_TIMEOUT` once spent). When too few sessions fit,
 the answer is the ordinary `SLOT_SHORTAGE` with `placeableSessions` and
 `requiredSessions`, and its sentence says shared time was searched.
 
