@@ -27,7 +27,10 @@ import {
   sendRefundProcessedEmail,
 } from "@/lib/email";
 import { refundNoticeText } from "@/lib/notifications/refund-wording";
-import type { FundingRail } from "@/lib/payments/funding-rail";
+import {
+  fundingRailForIntent,
+  type FundingRail,
+} from "@/lib/payments/funding-rail";
 import {
   driveRefundOwed,
   stampOwedOrHeld,
@@ -609,6 +612,14 @@ const NO_REFUND: NoShowRefundNotice = {
   unannouncedPaise: 0,
 };
 
+async function railOfPayment(paymentId: string): Promise<FundingRail> {
+  const payment = await prisma.payment.findUnique({
+    where: { id: paymentId },
+    select: { paymentIntent: true },
+  });
+  return fundingRailForIntent(payment?.paymentIntent);
+}
+
 /**
  * Drives a full refund a no-show stamped, through the booking front door so
  * gateway, org-funded and credit rails each settle correctly. The key makes a
@@ -623,7 +634,9 @@ async function driveNoShowRefund(
   const claim = { consultationId, payment: { id: marker.paymentId } };
   const outcome = await driveRefundOwed(marker);
   if (outcome.kind === "refunded" || outcome.kind === "replayed") {
-    const { amountRefundedPaise, rail, status } = outcome.refund;
+    const { amountRefundedPaise, status } = outcome.refund;
+    // A replayed refund carries no rail; the payment's own intent says where it went.
+    const rail = outcome.refund.rail ?? (await railOfPayment(marker.paymentId));
     // A settled refund was announced by its settle; a PENDING one is announced when it settles.
     const unannounced =
       outcome.kind === "refunded" && rail === "GATEWAY" && !status;

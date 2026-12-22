@@ -20,10 +20,11 @@ jest.mock("../../lib/payments/operations/booking-refund", () => ({
 
 // The raw gateway-only refund must never be reached from this job again.
 const refundPayment = jest.fn();
+const mockFindDeduped = jest.fn(async (): Promise<unknown> => null);
 jest.mock("../../lib/payments/operations/refund", () => ({
   __esModule: true,
   refundPayment: (...a: unknown[]) => refundPayment(...(a as [never])),
-  findDedupedRefund: async () => null,
+  findDedupedRefund: () => mockFindDeduped(),
   RefundGatewayError: class extends Error {},
   RefundValidationError: class extends Error {},
 }));
@@ -87,7 +88,10 @@ jest.mock("../../lib/prisma", () => {
     // The claim writes the expert's reliability strike.
     systemEvent: { create: jest.fn().mockResolvedValue({}) },
     // The claim stamps the owed refund; the drive clears it by CAS.
-    payment: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    payment: {
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUnique: jest.fn(),
+    },
     // The owed-refund stamp cancels the unsent payouts that batched the payment's earnings; none here.
     expertEarnings: { findMany: async () => [] },
     organizationEarnings: { findMany: async () => [] },
@@ -754,6 +758,32 @@ describe("consultant no-show refunds", () => {
           expect.anything(),
         );
       },
+    );
+  });
+
+  it("a replayed organisation-funded refund still names the sponsor, by the payment's own intent", async () => {
+    (prisma.consultation.findFirst as jest.Mock).mockResolvedValue(
+      proposedClaimRow({ id: "pay-1" }),
+    );
+    // An earlier drive made the refund, so the answer carries no rail.
+    mockFindDeduped.mockResolvedValueOnce({
+      refundId: "rf-1",
+      amountRefundedPaise: 150_000,
+      status: "SUCCEEDED",
+    });
+    (prisma.payment.findUnique as jest.Mock).mockResolvedValue({
+      paymentIntent: "org_wallet_1_a",
+    });
+
+    await confirmOcc1();
+
+    expect(refundBookingPayment).not.toHaveBeenCalled();
+    expect(mockSendCancelledEmail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        refundText:
+          "The amount has been returned to the sponsoring organisation's balance.",
+      }),
+      expect.anything(),
     );
   });
 
