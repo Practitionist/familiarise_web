@@ -265,6 +265,10 @@ export async function retimeClassSeries(args: {
     to: w.startsAt,
   }));
   const firstOld = movable[0].startsAt;
+  const movedSessions = {
+    movingIds: windows.map(({ session }) => session.id),
+    starts: windows.map(({ startsAt }) => startsAt),
+  };
   const firstNew = windows[0].startsAt;
 
   // Both lock tiers share one deadline, minted when the door starts acquiring.
@@ -311,10 +315,7 @@ export async function retimeClassSeries(args: {
               await assertClassDailyCap(
                 tx,
                 appointmentId,
-                {
-                  movingIds: windows.map(({ session }) => session.id),
-                  starts: windows.map(({ startsAt }) => startsAt),
-                },
+                movedSessions,
                 schedulingTimezone,
                 "Spread the sessions across more days.",
               );

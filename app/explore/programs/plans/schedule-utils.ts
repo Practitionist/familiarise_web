@@ -13,6 +13,8 @@ export interface SessionInfo {
   status: SessionStatus;
 }
 
+type OptionalInstant = string | Date | null;
+
 /**
  * One session row per occurrence of the class's wrapper (#1554), in start
  * order, each with its stored session number.
@@ -23,9 +25,9 @@ interface AppointmentSlot {
   startsAt: string | Date;
   endsAt: string | Date;
   completionStatus: string | null;
-  hostCancelledAt?: string | Date | null;
-  voidedAt?: string | Date | null;
-  deletedAt?: string | Date | null;
+  hostCancelledAt?: OptionalInstant;
+  voidedAt?: OptionalInstant;
+  deletedAt?: OptionalInstant;
 }
 
 interface AppointmentWithSlots {
