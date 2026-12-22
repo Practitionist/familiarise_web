@@ -62,15 +62,18 @@ beforeEach(() => {
   })) as unknown as typeof window.matchMedia;
 });
 
-it("lists the bookings, links the ones the organisation cancels, and offers no way past them", async () => {
+it("lists the bookings, links each to the page that cancels it, a trial included, and offers no way past them", async () => {
   fetchMock.mockResolvedValue(answer(200, { items: [], sessions: SESSIONS }));
   open();
 
-  const link = await screen.findByRole("link", { name: "Career consultation" });
-  expect(link.getAttribute("href")).toBe(
+  await screen.findByRole("link", { name: "Career consultation" });
+  expect(
+    screen.getAllByRole("link").map((link) => link.getAttribute("href")),
+  ).toEqual([
     "/dashboard/organization/org-1/appointments/appt-1",
-  );
-  expect(screen.queryByRole("link", { name: "Mentorship trial" })).toBeNull();
+    "/dashboard/organization/org-1/appointments/appt-2",
+  ]);
+  expect(screen.queryByText(/support team/)).toBeNull();
   expect(
     screen.getByRole<HTMLButtonElement>("button", { name: "Remove member" })
       .disabled,

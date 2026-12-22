@@ -78,11 +78,12 @@ export async function seedBookedOneToOne(
   return { ...booking, learner };
 }
 
-/** A free trial booked on a mentorship plan of the organisation. */
+/** A trial booked on a mentorship plan of the organisation: free, or paid by its learner's card. */
 export async function seedBookedTrial(
   host: SeededHost,
   orgId: string,
   startsAt = futureAt(6, 9),
+  { paidPaise = 0 }: { paidPaise?: number } = {},
 ) {
   const learner = await seedConsultee();
   const plan = await prisma.mentorshipPlan.create({
@@ -90,6 +91,7 @@ export async function seedBookedTrial(
       title: "Organisation mentorship",
       pricePaise: BigInt(400_000),
       trialEnabled: true,
+      trialPricePaise: BigInt(paidPaise),
       expertProfileId: host.expertProfileId,
       organizationId: orgId,
     },
@@ -114,6 +116,26 @@ export async function seedBookedTrial(
     },
     select: { id: true, occurrences: { select: { id: true } } },
   });
+  const payment =
+    paidPaise > 0
+      ? await prisma.payment.create({
+          data: {
+            amountPaise: BigInt(paidPaise),
+            originalAmountPaise: BigInt(paidPaise),
+            paymentMethod: "CARD",
+            paymentIntent: `order_dbtier_${randomUUID()}`,
+            paymentGateway: "RAZORPAY",
+            paymentStatus: "SUCCEEDED",
+            userId: learner.userId,
+            appointmentId: appointment.id,
+            isMockPayment: true,
+            legs: {
+              create: [{ source: "CARD", amountPaise: BigInt(paidPaise) }],
+            },
+          },
+          select: { id: true },
+        })
+      : null;
   const trial = await prisma.trial.create({
     data: {
       status: "SCHEDULED",
@@ -121,11 +143,13 @@ export async function seedBookedTrial(
       expertProfileId: host.expertProfileId,
       mentorshipPlanId: plan.id,
       appointmentId: appointment.id,
+      paymentId: payment?.id,
     },
     select: { id: true },
   });
   return {
     trialId: trial.id,
+    paymentId: payment?.id ?? null,
     appointmentId: appointment.id,
     occurrenceId: appointment.occurrences[0].id,
     learner,

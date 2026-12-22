@@ -175,8 +175,8 @@ and no role overrides it: `?force=true` passes the other obligations
 only. The members page links each booking to its appointment page, where
 an operator with `catalog.manage` cancels it and the learner is refunded.
 Letting the session finish works too. There is no reassignment to
-another expert. A trial is cancelled by its expert, its learner or
-platform staff, not by the org.
+another expert. A trial on the org's plan is in the same list and is
+cancelled the same way.
 
 **Then the plans leave sale.** The same transaction archives the
 expert's plans at that org (`lib/enterprise/expert-plans.ts`). Making a
