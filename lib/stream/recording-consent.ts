@@ -7,11 +7,16 @@
 
 import { RecordingConsentDecision } from "@prisma/client";
 
-import prisma from "@/lib/prisma";
+import prisma, { type Tx } from "@/lib/prisma";
 import { liveLearnerSeat } from "@/lib/booking/participants";
 import { barredFromHosting } from "@/lib/enterprise/membership-guards";
 import { isPresenterRole, isSpeakingCrew } from "@/lib/collaborators/roles";
-import { connectedAmong } from "@/lib/stream/live-voices";
+import { connectedAmong, membersWithVoice } from "@/lib/stream/live-voices";
+import {
+  orderRecordingInTx,
+  recordingStopOwed,
+  type RecordingOrder,
+} from "@/lib/stream/revocation-intents";
 import type { RoomStanding } from "@/lib/meetings/call-roles";
 import { readStageHolders } from "@/lib/meetings/stage-holders";
 import type {
@@ -196,12 +201,17 @@ export interface RecordingConsentCheck {
   refusal: ConsentRefusal | null;
   /** People without a yes nobody waits for, who must be silenced before a recording starts. */
   toSilence: string[];
+  /** People in the room the start waits for. */
+  waitedFor: string[];
+  /** Hosts and speakers whose own place gives them a voice, so one taken for nothing is given back. */
+  team: ReadonlySet<string>;
 }
 
 /**
  * Whether `startedByUserId` may record this room now. Pressing Record is that person's own yes.
  * A learner of a 1:1 is waited for in or out of the room; everyone else only while Stream says they are in it,
  * and someone the plan's organisation has suspended never: they may not be heard, so they are silenced.
+ * So is anyone else Stream lets be heard whom none of our records expect to be.
  */
 export async function checkRecordingConsent(
   meetingId: string,
@@ -210,20 +220,27 @@ export async function checkRecordingConsent(
   const room = await loadConsentRoom(meetingId);
   const { streamCallId, recordingConsents: answers, occurrence } = room;
   const regime = consentRegimeFor(occurrence.appointment);
-  const audible = await recorderIds(room);
-  const hosts = new Set(audible);
+  const learners = learnersOf(room);
+  const hosts = await recorderIds(room);
+  const team = new Set(hosts);
   if (regime === "GROUP") {
     for (const { role, expertProfile } of collaboratorsOf(room)) {
-      if (isSpeakingCrew(role)) audible.add(expertProfile.userId);
+      if (isSpeakingCrew(role)) team.add(expertProfile.userId);
     }
-    // An unreadable stage list throws, so a recording never starts on a guess.
+  }
+  const audible = new Set(team);
+  // An unreadable stage list throws, so a recording never starts on a guess.
+  if (regime === "GROUP") {
     for (const id of await readStageHolders(streamCallId)) audible.add(id);
   }
-  audible.delete(startedByUserId);
-  for (const answer of answers) {
-    if (isStandingYes(answer)) audible.delete(answer.userId);
-  }
-  const withoutYes = [...audible];
+  const agreed = new Set([
+    startedByUserId,
+    ...answers.filter(isStandingYes).map((a) => a.userId),
+  ]);
+  const unexpected = [...(await membersWithVoice(streamCallId))].filter(
+    (id) => !audible.has(id) && !agreed.has(id) && !learners.includes(id),
+  );
+  const withoutYes = [...audible].filter((id) => !agreed.has(id));
   const barred = await barredFromHosting(prisma, planOf(room), withoutYes);
   const connected = await connectedAmong(
     streamCallId,
@@ -232,15 +249,39 @@ export async function checkRecordingConsent(
   return {
     streamCallId,
     refusal: consentRefusal(regime, answers, {
-      learners:
-        regime === "ONE_TO_ONE"
-          ? occurrence.appointment.participants.map((p) => p.userId)
-          : [],
+      learners,
       speakers: connected,
       hosts,
     }),
-    toSilence: withoutYes.filter((id) => !connected.has(id)),
+    toSilence: [
+      ...withoutYes.filter((id) => !connected.has(id)),
+      ...unexpected,
+    ],
+    waitedFor: [...connected],
+    team: new Set([...team].filter((id) => !barred.has(id))),
   };
+}
+
+/** The learners whose yes a 1:1 needs; a group has none, its learners only watch. */
+const learnersOf = ({ occurrence: { appointment } }: ConsentRoom): string[] =>
+  consentRegimeFor(appointment) === "ONE_TO_ONE"
+    ? appointment.participants.map((p) => p.userId)
+    : [];
+
+/** Why a 1:1's learners no longer allow a recording, or null; a group's people are silenced one by one instead. */
+export async function learnerRefusal(
+  meetingId: string,
+): Promise<ConsentRefusal | null> {
+  const room = await loadConsentRoom(meetingId);
+  return consentRefusal(
+    consentRegimeFor(room.occurrence.appointment),
+    room.recordingConsents,
+    {
+      learners: learnersOf(room),
+      speakers: [],
+      hosts: await sessionHostIds(room),
+    },
+  );
 }
 
 function audienceOf(
@@ -273,6 +314,7 @@ export async function getRecordingNotice(
     required: false,
     decision: null,
     canChange: false,
+    stopPending: false,
   };
   if (!isRecordingEnabledForAppointment(appointment)) return notAsked;
   if (standing.role === "host") {
@@ -281,19 +323,76 @@ export async function getRecordingNotice(
     recorders.delete(userId);
     if (recorders.size === 0) return notAsked;
   }
-  const decision = await currentAnswer(meetingId, userId);
-  const discarded =
+  const { recordingConsents, ...room } = await prisma.meeting.findUniqueOrThrow(
+    {
+      where: { id: meetingId },
+      select: answerRoomSelect(userId),
+    },
+  );
+  const answer = recordingConsents.at(0);
+  if (
     notice.audience === "LEARNER" &&
-    decision === RecordingConsentDecision.DECLINED
-      ? await prisma.meeting.count({
-          where: { id: meetingId, recordingStartedAt: { not: null } },
-        })
-      : 0;
-  return { ...notice, required: true, decision, canChange: discarded === 0 };
+    discardDecidedAt(room, answer) !== null
+  ) {
+    return {
+      ...notice,
+      required: true,
+      decision: RecordingConsentDecision.DECLINED,
+      canChange: false,
+      stopPending: await recordingStopOwed(prisma, meetingId, userId),
+    };
+  }
+  const decision =
+    answer?.noticeVersion === RECORDING_NOTICE_VERSION ? answer.decision : null;
+  return {
+    ...notice,
+    required: true,
+    decision,
+    canChange: true,
+    stopPending:
+      decision === RecordingConsentDecision.DECLINED &&
+      (await recordingStopOwed(prisma, meetingId, userId)),
+  };
 }
 
-/** Saves a person's answer to the current notice; changing it moves the one row and its `decidedAt`. */
-export async function recordRecordingConsent(
+const answerRoomSelect = (userId: string) =>
+  ({
+    isRecording: true,
+    streamCallId: true,
+    recordingStartedAt: true,
+    recordingDiscardDecidedAt: true,
+    recordingConsents: {
+      where: { userId },
+      select: { decision: true, decidedAt: true, noticeVersion: true },
+    },
+  }) as const;
+
+/** When a 1:1 learner decided that the recording is discarded: their first no to it, under any version of the notice. */
+function discardDecidedAt(
+  room: {
+    recordingStartedAt: Date | null;
+    recordingDiscardDecidedAt: Date | null;
+  },
+  answer: { decision: RecordingConsentDecision; decidedAt: Date } | undefined,
+): Date | null {
+  if (room.recordingDiscardDecidedAt) return room.recordingDiscardDecidedAt;
+  return room.recordingStartedAt &&
+    answer?.decision === RecordingConsentDecision.DECLINED
+    ? answer.decidedAt
+    : null;
+}
+
+/** Every writer of an answer or of the recording claim takes this lock first, so each sees the other's commit. */
+export async function lockRecordingRoom(
+  tx: Tx,
+  meetingId: string,
+): Promise<void> {
+  await tx.$queryRaw`SELECT 1 FROM "Meeting" WHERE "id" = ${meetingId}::uuid FOR UPDATE`;
+}
+
+/** Writes a person's answer to the current notice; changing it moves the one row and its `decidedAt`. */
+export async function writeAnswerInTx(
+  tx: Tx,
   meetingId: string,
   userId: string,
   decision: RecordingConsentDecision,
@@ -303,10 +402,61 @@ export async function recordRecordingConsent(
     decidedAt: new Date(),
     noticeVersion: RECORDING_NOTICE_VERSION,
   };
-  await prisma.recordingConsent.upsert({
+  await tx.recordingConsent.upsert({
     where: { meetingId_userId: { meetingId, userId } },
     create: { meetingId, userId, ...answer },
     update: answer,
+  });
+}
+
+export interface SavedAnswer {
+  isRecording: boolean;
+  streamCallId: string;
+  /** The stop a no owes the running recording, until it is stopped or this person is silent. */
+  order: RecordingOrder | null;
+}
+
+/**
+ * Saves an answer with everything it decides, in one transaction: a 1:1 learner's no to a started
+ * recording also discards it for good, and any no to a running one owes it a stop. Returns null when
+ * a learner's yes would bring a discarded recording back.
+ */
+export async function saveRecordingAnswer(input: {
+  meetingId: string;
+  userId: string;
+  decision: RecordingConsentDecision;
+  audience: ConsentAudience;
+}): Promise<SavedAnswer | null> {
+  const { meetingId, userId, decision, audience } = input;
+  const declined = decision === RecordingConsentDecision.DECLINED;
+  return prisma.$transaction(async (tx) => {
+    await lockRecordingRoom(tx, meetingId);
+    const { recordingConsents, ...room } = await tx.meeting.findUniqueOrThrow({
+      where: { id: meetingId },
+      select: answerRoomSelect(userId),
+    });
+    if (audience === "LEARNER") {
+      const decidedAt = discardDecidedAt(room, recordingConsents.at(0));
+      if (decidedAt && !declined) return null;
+      if (
+        declined &&
+        room.recordingStartedAt &&
+        !room.recordingDiscardDecidedAt
+      )
+        await tx.meeting.update({
+          where: { id: meetingId },
+          data: { recordingDiscardDecidedAt: decidedAt ?? new Date() },
+        });
+    }
+    await writeAnswerInTx(tx, meetingId, userId, decision);
+    return {
+      isRecording: room.isRecording,
+      streamCallId: room.streamCallId,
+      order:
+        declined && room.isRecording
+          ? await orderRecordingInTx(tx, "RECORDING_STOP", meetingId, userId)
+          : null,
+    };
   });
 }
 

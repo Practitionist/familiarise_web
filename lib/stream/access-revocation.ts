@@ -33,6 +33,10 @@ import {
 import { isDmContextEligible } from "@/lib/stream/dm-eligibility";
 import { removeUsersFromEventChannel } from "@/lib/stream/event-channel-service";
 import { driveConductCallBlock } from "@/lib/stream/conduct-call-block";
+import {
+  stopRecordingNow,
+  verifyRecordingStart,
+} from "@/lib/stream/recording-stop";
 import { addSeatHoldersToOpenCalls } from "@/lib/meetings/seat-call-members";
 import { markChatDirty } from "@/lib/stream/chat-channel/dirty-mark";
 
@@ -1525,6 +1529,14 @@ export async function redriveAccessRevocation(
       return driveConductCallBlock(row.planId, row.userId, deadlineMs, () =>
         rearmConductBlock(row.planId, row.userId),
       );
+    case "RECORDING_STOP":
+      return (await stopRecordingNow(row.planId, deadlineMs))
+        ? null
+        : "Stream has not confirmed that the recording stopped";
+    case "RECORDING_START_CHECK":
+      // What it cannot confirm it orders to stop, and that order carries on from here.
+      await verifyRecordingStart(row.planId, row.userId);
+      return null;
   }
 }
 

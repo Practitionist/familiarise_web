@@ -13,8 +13,9 @@ import {
   type MeetingRouteGrant,
 } from "@/lib/meetings/route-guard";
 import {
-  markStageHolder,
+  addStageHolder,
   readStageHolders,
+  removeStageHolder,
 } from "@/lib/meetings/stage-holders";
 import {
   STAGE_QA_EVENT_TYPES,
@@ -34,9 +35,8 @@ import {
   assertValidUpdateUserPermissions,
   STREAM_PUBLISH_PERMISSIONS,
 } from "@/lib/stream/video-contracts";
-import { setPublishRights } from "@/lib/stream/live-voices";
+import { silenceOrStop } from "@/lib/stream/recording-stop";
 import { allowsRecording } from "@/lib/stream/recording-consent";
-import { RECORDING_CONSENT_REQUIRED } from "@/lib/stream/recording-consent-contract";
 import { isRecordingEnabledForAppointment } from "@/lib/stream/recording-utils";
 import { reportSentryError } from "@/lib/observability/report";
 import { revokeCollaboratorAccess } from "@/lib/stream/access-revocation";
@@ -240,21 +240,19 @@ export async function POST(
     const needsConsent =
       action === "grant" &&
       isRecordingEnabledForAppointment(access.appointment);
-    const consentRequired = () =>
+    // The host never hears whose answer is missing; the person is asked when they raise their hand.
+    const notReady = () =>
       NextResponse.json(
         {
           error:
-            "They haven't allowed recording yet. They are asked when they raise their hand.",
-          code: RECORDING_CONSENT_REQUIRED,
+            "This person can't come on stage right now. Ask them to raise their hand again.",
+          reason: "target_not_ready",
         },
         { status: 409 },
       );
-    if (
-      needsConsent &&
-      !(await allowsRecording(access.meetingId, targetUserId))
-    ) {
-      return consentRequired();
-    }
+    const mayBeHeard = async () =>
+      !needsConsent || (await allowsRecording(access.meetingId, targetUserId));
+    if (!(await mayBeHeard())) return notReady();
     const permissions =
       parsed.data.permissions ??
       (action === "revoke"
@@ -281,6 +279,14 @@ export async function POST(
         throw error;
       }
     };
+    // A no saved while the grant was out, or an answer that can't be read, takes it back.
+    const recheckConsent = async () => {
+      if (await mayBeHeard().catch(() => false)) return true;
+      await silenceOrStop(access.meetingId, resolvedCallId, targetUserId);
+      return false;
+    };
+    // Listed before the grant, so a recording's start never meets a voice it does not know of.
+    if (action === "grant") await addStageHolder(resolvedCallId, targetUserId);
     try {
       await withStreamCircuitBreaker(async () => {
         const call = getStreamVideoClient().video.call(
@@ -291,19 +297,21 @@ export async function POST(
       });
     } catch (error) {
       await recheckTarget();
+      await recheckConsent();
       throw error;
     }
     const lateRefusal = await recheckTarget();
-    if (lateRefusal) return NextResponse.json(lateRefusal, { status: 403 });
-    await markStageHolder(resolvedCallId, targetUserId, action === "grant");
-    // A no saved while the grant was in flight found nobody on stage to take off.
+    if (lateRefusal) {
+      await removeStageHolder(resolvedCallId, targetUserId);
+      return NextResponse.json(lateRefusal, { status: 403 });
+    }
+    if (!(await recheckConsent())) return notReady();
+    // Whoever keeps one of the rights is still on stage.
     if (
-      needsConsent &&
-      !(await allowsRecording(access.meetingId, targetUserId))
+      action === "revoke" &&
+      STREAM_PUBLISH_PERMISSIONS.every((right) => permissions.includes(right))
     ) {
-      await setPublishRights(resolvedCallId, targetUserId, false);
-      await markStageHolder(resolvedCallId, targetUserId, false);
-      return consentRequired();
+      await removeStageHolder(resolvedCallId, targetUserId);
     }
     await announceStageChange(resolvedCallId, userId);
 

@@ -19,7 +19,10 @@ import {
 import type { AppointmentWithOwnership } from "@/lib/stream/recording-utils";
 import { purgeExpiredRecordingAssets } from "@/lib/stream/recording-retention";
 
-/** True for a 1:1 meeting whose learner declined at or before `endTime`; a host's no only muted that host. */
+/**
+ * True for a 1:1 meeting whose learner declined at or before `endTime`, whatever they answered since;
+ * a host's no only muted that host.
+ */
 async function wasDeclinedDuringRecording(
   meetingId: string,
   appointment: AppointmentWithOwnership | null | undefined,
@@ -27,6 +30,10 @@ async function wasDeclinedDuringRecording(
 ): Promise<boolean> {
   if (consentRegimeFor(appointment) !== "ONE_TO_ONE") return false;
   if (!Number.isFinite(endTime.getTime())) return false;
+  const decided = await prisma.meeting.count({
+    where: { id: meetingId, recordingDiscardDecidedAt: { lte: endTime } },
+  });
+  if (decided > 0) return true;
   const declines = await prisma.recordingConsent.findMany({
     where: {
       meetingId,

@@ -14,10 +14,17 @@ import {
 import { RecordingService } from "@/lib/stream/recording-service";
 import {
   checkRecordingConsent,
-  recordRecordingConsent,
+  learnerRefusal,
   type ConsentRefusal,
+  type RecordingConsentCheck,
 } from "@/lib/stream/recording-consent";
-import { RecordingConsentDecision } from "@prisma/client";
+import {
+  claimRecording,
+  confirmRecordingStart,
+  orderRecordingStop,
+  releaseClaim,
+  settleVoice,
+} from "@/lib/stream/recording-stop";
 import { mayHostSession } from "@/lib/enterprise/membership-guards";
 import { getMeetingOwnershipInfo } from "@/lib/stream/recording-utils";
 import prisma from "@/lib/prisma";
@@ -241,50 +248,42 @@ export async function POST(req: NextRequest) {
     }
 
     if (!isRecordableRoom(meeting)) return fileApiError("APPOINTMENT_TERMINAL");
-    // Pressing Record is the host's own yes, saved before anything is captured.
-    await recordRecordingConsent(
+    // Pressing Record is the host's own yes, saved with the claim before anything is captured.
+    const claim = await claimRecording(
       meetingId,
       userId,
-      RecordingConsentDecision.GRANTED,
+      RECORDABLE_ROOM_WHERE,
     );
-    const startedAt = new Date();
-    const updated = await prisma.meeting.updateMany({
-      where: { id: meetingId, isRecording: false, ...RECORDABLE_ROOM_WHERE },
-      data: {
-        isRecording: true,
-        recordingStartedAt: startedAt,
-        recordingStartedBy: userId,
-      },
-    });
-    if (updated.count === 0) return fileApiError("RECORDING_IN_PROGRESS");
+    if (!claim) return fileApiError("RECORDING_IN_PROGRESS");
 
-    /** Gives back only the claim this request wrote, with the earlier recording's start; a started webhook that advanced it means Stream is recording. */
-    const releaseClaim = () =>
-      prisma.meeting.updateMany({
-        where: {
-          id: meetingId,
-          isRecording: true,
-          recordingStartedAt: startedAt,
-          recordingStartedBy: userId,
-        },
-        data: {
-          isRecording: false,
-          recordingStartedAt: meeting.recordingStartedAt,
-          recordingStartedBy: meeting.recordingStartedBy,
-        },
-      });
+    const taken: string[] = [];
+    /** Gives back only the voices this start took, to those who may still be heard. */
+    const giveVoicesBack = async (team: RecordingConsentCheck["team"]) => {
+      for (const id of taken.filter((taken) => team.has(taken))) {
+        await settleVoice(meetingId, meeting.streamCallId, id).catch(
+          (error: unknown) =>
+            streamLogger.warn("A voice waits for its next join", {
+              meetingId,
+              error: error instanceof Error ? error.message : String(error),
+            }),
+        );
+      }
+    };
 
     // Read the answers and the room again: whoever withdrew or arrived before the claim is seen here, and later ones
     // see the claim. Whoever is not waited for loses their voice before Stream begins, so arriving now captures nobody.
+    let team: RecordingConsentCheck["team"] = new Set();
     try {
       const check = await checkRecordingConsent(meetingId, userId);
       if (check.refusal) {
-        await releaseClaim();
+        await releaseClaim(claim, meeting);
         return refuse(check.refusal);
       }
-      await silenceMembers(check.streamCallId, check.toSilence);
+      team = check.team;
+      await silenceMembers(check.streamCallId, check.toSilence, taken);
     } catch (error) {
-      await releaseClaim();
+      await releaseClaim(claim, meeting);
+      await giveVoicesBack(team);
       return roomUnavailable(error);
     }
 
@@ -293,19 +292,19 @@ export async function POST(req: NextRequest) {
       meeting.streamCallId,
       userId,
     );
-
-    if (!result.success) {
-      await releaseClaim();
-      streamLogger.warn("Stream did not start the recording", {
-        meetingId,
-        error: result.error,
-      });
-      return fileApiError("VENDOR_UNAVAILABLE");
+    if (result.success && (await confirmRecordingStart(claim))) {
+      return NextResponse.json({ success: true, message: "Recording started" });
     }
 
-    return NextResponse.json({
-      success: true,
-      message: "Recording started",
+    // A failed answer may still have started it, and a no may have crossed it: either way it stops.
+    const stopped = await orderRecordingStop(meetingId, userId);
+    await giveVoicesBack(team);
+    streamLogger.warn("A recording start was not confirmed", {
+      meetingId,
+      stopped,
+      error: result.error,
     });
+    const refusal = await learnerRefusal(meetingId);
+    return refusal ? refuse(refusal) : fileApiError("VENDOR_UNAVAILABLE");
   }, "stream");
 }

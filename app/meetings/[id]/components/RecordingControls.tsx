@@ -239,12 +239,13 @@ const RecordingControls = ({
   };
 
   if (!isHost || showOnlyIndicator) {
-    // An unread or missing answer counts as a no on the server, so say the same here.
+    // Said only of an answer that was read: until then the page does not know.
+    const notice = choice?.notice;
+    const stopPending = notice?.stopPending === true;
     const notRecorded =
-      choice !== undefined &&
-      choice.status !== "loading" &&
-      (choice.notice === null ||
-        (choice.notice.required && choice.notice.decision !== "GRANTED"));
+      notice?.required === true &&
+      notice.decision !== "GRANTED" &&
+      !stopPending;
     return (
       <div className="flex items-center gap-2">
         {isRecording && (
@@ -261,6 +262,24 @@ const RecordingControls = ({
         {isRecording && notRecorded && (
           <span role="status" className="text-xs text-zinc-300">
             You are not being recorded
+          </span>
+        )}
+        {stopPending && (
+          <span role="alert" className="max-w-xs text-xs text-amber-300">
+            Your choice is saved, but the recording has not stopped yet. We keep
+            trying. Turn your microphone and camera off, or leave the call.
+          </span>
+        )}
+        {isRecording && choice?.status === "failed" && (
+          <span role="alert" className="text-xs text-amber-300">
+            We could not check whether you are recorded.{" "}
+            <button
+              type="button"
+              className="underline underline-offset-2"
+              onClick={choice.reload}
+            >
+              Check again
+            </button>
           </span>
         )}
         {choice && (

@@ -5561,6 +5561,8 @@ model Meeting {
   isRecording        Boolean   @default(false)
   recordingStartedAt DateTime? @db.Timestamptz(3)
   recordingStartedBy String? // userId who started recording
+  /// When a 1:1 learner first said no to a session whose recording had started: that recording is discarded, and no later answer clears this.
+  recordingDiscardDecidedAt DateTime? @db.Timestamptz(3)
 
   // Session lifecycle
   endedAt     DateTime? @db.Timestamptz(3) // When session actually ended
@@ -8691,6 +8693,10 @@ enum StreamRevocationKind {
   REFUND_ACCESS_REVOKE
   /// The appointment's open rooms block the user while their conduct removal stands and unblock it once overturned; planId is the appointment.
   CONDUCT_CALL_BLOCK
+  /// A recording that must stop; planId is the Meeting, userId whose no, voice or failed start owes it.
+  RECORDING_STOP
+  /// A recording start not confirmed yet, verified by the sweep if its request died; planId is the Meeting, userId who pressed Record.
+  RECORDING_START_CHECK
 }
 
 /// Durable outbox row for external vendor erasure steps (Novu subscriber,

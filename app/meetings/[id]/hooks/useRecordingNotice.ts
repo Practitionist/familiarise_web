@@ -6,12 +6,14 @@ import { z } from "zod";
 import {
   consentAnswerSchema,
   recordingNoticeSchema,
+  staleNoticeSchema,
   type ConsentDecision,
   type RecordingNotice,
 } from "@/lib/stream/recording-consent-contract";
 
 export type ConsentResult =
-  { ok: true; recordingStopped: boolean } | { ok: false; error: string };
+  | { ok: true; recordingStopped: boolean; stopPending: boolean }
+  | { ok: false; error: string };
 
 export interface RecordingChoice {
   status: "loading" | "ready" | "failed";
@@ -24,6 +26,8 @@ export interface RecordingChoice {
 }
 
 const errorSchema = z.object({ error: z.string() });
+/** How often a no asks again while Stream has not confirmed it. */
+export const STOP_RETRY_MS = 10_000;
 const FALLBACK_ERROR = "Could not save your choice. Please try again.";
 
 /** This person's recording notice and answer for a room; nothing is read without a call id. */
@@ -36,6 +40,9 @@ export function useRecordingNotice(
   const [reads, setReads] = useState(0);
   const [saving, setSaving] = useState(false);
   const inFlight = useRef(false);
+  /** Moves when an answer is sent and when it lands, so a read that overlaps one never replaces it. */
+  const answers = useRef(0);
+  const noticeVersion = state.notice?.noticeVersion;
   const url = callId
     ? `/api/meetings/${encodeURIComponent(callId)}/recording-consent`
     : null;
@@ -43,12 +50,14 @@ export function useRecordingNotice(
   useEffect(() => {
     if (!url) return;
     let cancelled = false;
+    const readAt = answers.current;
+    const isOld = () => cancelled || answers.current !== readAt;
     void (async () => {
       try {
         const res = await fetch(url);
         if (!res.ok) throw new Error("The recording notice did not load");
         const notice = recordingNoticeSchema.parse(await res.json());
-        if (!cancelled) setState({ status: "ready", notice });
+        if (!isOld()) setState({ status: "ready", notice });
       } catch {
         // A notice already on screen outlives a failed re-read.
         if (!cancelled) {
@@ -69,15 +78,20 @@ export function useRecordingNotice(
     async (decision: ConsentDecision): Promise<ConsentResult | null> => {
       if (!url || inFlight.current) return null;
       inFlight.current = true;
+      answers.current++;
       setSaving(true);
       try {
         const res = await fetch(url, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ decision }),
+          body: JSON.stringify({ decision, noticeVersion }),
         });
         const body: unknown = await res.json().catch(() => null);
         if (!res.ok) {
+          const stale = staleNoticeSchema.safeParse(body);
+          if (stale.success) {
+            setState({ status: "ready", notice: stale.data.notice });
+          }
           const parsed = errorSchema.safeParse(body);
           return {
             ok: false,
@@ -86,16 +100,25 @@ export function useRecordingNotice(
         }
         const { recordingStopped, ...notice } = consentAnswerSchema.parse(body);
         setState({ status: "ready", notice });
-        return { ok: true, recordingStopped };
+        return { ok: true, recordingStopped, stopPending: notice.stopPending };
       } catch {
         return { ok: false, error: FALLBACK_ERROR };
       } finally {
+        answers.current++;
         inFlight.current = false;
         setSaving(false);
       }
     },
-    [url],
+    [url, noticeVersion],
   );
+
+  // Until Stream confirms a no, the page keeps asking, as long as it is open.
+  const stopPending = state.notice?.stopPending === true;
+  useEffect(() => {
+    if (!stopPending || saving) return;
+    const timer = setTimeout(() => void decide("DECLINED"), STOP_RETRY_MS);
+    return () => clearTimeout(timer);
+  }, [stopPending, saving, decide]);
 
   return { ...state, saving, decide, reload };
 }

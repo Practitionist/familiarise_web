@@ -20,14 +20,13 @@ import {
   VIEWER_CALL_ROLE,
 } from "@/lib/stream/call-cid";
 import { callRoleFor } from "@/lib/meetings/call-roles";
-import { markStageHolder } from "@/lib/meetings/stage-holders";
+import { removeStageHolder } from "@/lib/meetings/stage-holders";
 import {
   STREAM_PUBLISH_PERMISSIONS,
   assertValidUpdateCallMembers,
   assertValidUpdateUserPermissions,
 } from "@/lib/stream/video-contracts";
-import { setPublishRights } from "@/lib/stream/live-voices";
-import { mustStaySilent } from "@/lib/stream/recording-consent";
+import { settleVoice } from "@/lib/stream/recording-stop";
 import { hostProfileIds } from "@/lib/stream/recording-utils";
 import { reportSentryError } from "@/lib/observability/report";
 import {
@@ -70,23 +69,6 @@ async function heldCallRole(
   } catch {
     return undefined;
   }
-}
-
-/**
- * Gives a joining host or speaker their voice, or keeps them silent while a recording they have not
- * allowed runs. The grant clears an older revoke; the second look catches a recording claimed while it was written.
- */
-async function settleVoice(
-  meetingId: string,
-  callId: string,
-  userId: string,
-): Promise<void> {
-  if (!(await mustStaySilent(meetingId, userId))) {
-    await setPublishRights(callId, userId, true);
-    if (!(await mustStaySilent(meetingId, userId))) return;
-  }
-  await setPublishRights(callId, userId, false);
-  await markStageHolder(callId, userId, false);
 }
 
 /**
@@ -161,7 +143,7 @@ export async function POST(
           };
           assertValidUpdateUserPermissions(revokePayload);
           await call.updateUserPermissions(revokePayload);
-          await markStageHolder(resolvedCallId, userId, false);
+          await removeStageHolder(resolvedCallId, userId);
         }
         if (heldRole !== role) {
           await addMember(role).catch(async (error: unknown) => {

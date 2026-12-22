@@ -522,6 +522,8 @@ type RecordedAttempt = {
   attempts: number;
   gaveUp: boolean;
   recovered: "erasureRevocationsRecovered" | "accessRevocationsRecovered";
+  /** The failed attempt that is reported; attempts only grow, so a row is reported once. */
+  reportAt: number;
 };
 
 /** Counts a recorded attempt into the run's result and its give-up reports. */
@@ -548,10 +550,10 @@ function countRecordedAttempt(
     );
   } else {
     result.stillFailing++;
-    if (attempts === MAX_ATTEMPTS) {
+    if (attempts === attempt.reportAt) {
       runFailures.add(
         "revocation-past-cap",
-        new Error(`${errorLabel} retry past its attempt cap; retrying daily`),
+        new Error(`${errorLabel} is still owed after ${attempts} attempts`),
         { rowId, attempts, lastError: error },
         { level: "error" },
       );
@@ -582,6 +584,11 @@ function revocationWrite(
     lastError: error,
     nextRetryAt: gaveUp ? null : retryAt,
   };
+}
+
+function revocationLabel(kind: StreamRevocationKind): string {
+  if (kind === "ERASURE_REVOKE") return "erasure-revoke";
+  return kind === "RECORDING_STOP" ? "recording-stop" : "access-revoke";
 }
 
 async function recordRevocationOutcome(params: {
@@ -627,13 +634,15 @@ async function recordRevocationOutcome(params: {
     {
       rowId: row.id,
       erasureRequestId: row.erasureRequestId,
-      errorLabel: isErasure ? "erasure-revoke" : "access-revoke",
+      errorLabel: revocationLabel(row.kind),
       error,
       attempts: data.attempts,
       gaveUp: data.status === "DEAD_LETTER",
       recovered: isErasure
         ? "erasureRevocationsRecovered"
         : "accessRevocationsRecovered",
+      // Its own request already tried, and someone may be heard in it: staff hear at the first miss.
+      reportAt: row.kind === "RECORDING_STOP" ? 1 : MAX_ATTEMPTS,
     },
     result,
     settledRequestIds,
@@ -650,7 +659,9 @@ function canStartRevocationRow(
     kind === "SEAT_ACCESS_REVOKE" ||
     kind === "REFUND_ACCESS_REVOKE" ||
     kind === "CONDUCT_CALL_BLOCK" ||
-    kind === "COLLAB_REVOKE";
+    kind === "COLLAB_REVOKE" ||
+    kind === "RECORDING_STOP" ||
+    kind === "RECORDING_START_CHECK";
   return !isSeatKind || remainingMs >= MIN_SEAT_REVOCATION_SLICE_MS;
 }
 
@@ -880,6 +891,7 @@ async function drainVendorErasureRetries(
         attempts: recorded.attempts,
         gaveUp: recorded.status === "DEAD_LETTER",
         recovered: "erasureRevocationsRecovered",
+        reportAt: MAX_ATTEMPTS,
       },
       result,
       settledRequestIds,

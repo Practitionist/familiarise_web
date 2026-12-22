@@ -113,6 +113,8 @@ export default function RecordingChoiceButton({
       return;
     }
     setOpen(false);
+    // The page says so beside the recording sign until it is confirmed.
+    if (result.stopPending) return;
     toast({
       title: result.recordingStopped ? "Recording stopped" : copy.done,
       ...(result.recordingStopped

@@ -16,23 +16,25 @@ const warn = (op: string, callId: string, error: unknown) =>
     error: error instanceof Error ? error.message : String(error),
   });
 
-/** Records one person as on or off the stage. Never throws: the grant itself has already changed. */
-export async function markStageHolder(
+/** Lists someone before they are granted the stage, so nobody holds it unlisted; throws when it can't be written. */
+export async function addStageHolder(
   callId: string,
   userId: string,
-  onStage: boolean,
 ): Promise<void> {
-  const key = stageHoldersKey(callId);
+  await redis.eval(
+    ADD_STAGE_HOLDER_SCRIPT,
+    [stageHoldersKey(callId)],
+    [userId, String(STAGE_QUESTION_TTL_MS)],
+  );
+}
+
+/** Takes someone off the list once their stage is gone. Never throws: a name left on it only means one more check. */
+export async function removeStageHolder(
+  callId: string,
+  userId: string,
+): Promise<void> {
   try {
-    if (!onStage) {
-      await redis.srem(key, userId);
-      return;
-    }
-    await redis.eval(
-      ADD_STAGE_HOLDER_SCRIPT,
-      [key],
-      [userId, String(STAGE_QUESTION_TTL_MS)],
-    );
+    await redis.srem(stageHoldersKey(callId), userId);
   } catch (error) {
     warn("update", callId, error);
   }

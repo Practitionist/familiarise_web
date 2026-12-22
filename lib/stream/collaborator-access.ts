@@ -18,6 +18,8 @@ import {
   isExpectedStreamError,
 } from "@/lib/stream-client";
 import { STREAM_CALL_TYPE, VIEWER_CALL_ROLE } from "@/lib/stream/call-cid";
+import { mustStaySilent } from "@/lib/stream/recording-consent";
+import { settleVoice } from "@/lib/stream/recording-stop";
 import { STREAM_PUBLISH_PERMISSIONS } from "@/lib/stream/video-contracts";
 
 const PLAN_HOST = { organizationId: true, expertProfileId: true } as const;
@@ -50,7 +52,7 @@ export async function teamCallRole(
     : null;
 }
 
-type OpenRoom = { streamCallId: string; seated: boolean };
+type OpenRoom = { meetingId: string; streamCallId: string; seated: boolean };
 
 /**
  * The plan's rooms that can still be joined. Room rule: any live row that is
@@ -66,7 +68,7 @@ async function openRooms(ref: PlanRef, userId: string): Promise<OpenRoom[]> {
     },
     select: {
       appointmentId: true,
-      meeting: { select: { streamCallId: true } },
+      meeting: { select: { id: true, streamCallId: true } },
     },
   });
   if (occurrences.length === 0) return [];
@@ -83,6 +85,7 @@ async function openRooms(ref: PlanRef, userId: string): Promise<OpenRoom[]> {
     meeting
       ? [
           {
+            meetingId: meeting.id,
             streamCallId: meeting.streamCallId,
             seated: seated.has(appointmentId),
           },
@@ -92,7 +95,7 @@ async function openRooms(ref: PlanRef, userId: string): Promise<OpenRoom[]> {
 }
 
 /** An open room and the call role the person belongs there under; null when they belong out of it. */
-type RoomPlace = { streamCallId: string; role: string | null };
+type RoomPlace = Omit<OpenRoom, "seated"> & { role: string | null };
 
 /** Where the person belongs in each open room as Postgres stands now: their team role, else their seat's. */
 async function roomPlaces(ref: PlanRef, userId: string): Promise<RoomPlace[]> {
@@ -108,8 +111,8 @@ async function roomPlaces(ref: PlanRef, userId: string): Promise<RoomPlace[]> {
     return [];
   }
   const rooms = await openRooms(ref, userId);
-  return rooms.map(({ streamCallId, seated }) => ({
-    streamCallId,
+  return rooms.map(({ seated, ...room }) => ({
+    ...room,
     role: teamRole ?? (seated ? VIEWER_CALL_ROLE : null),
   }));
 }
@@ -122,14 +125,14 @@ type VideoCall = ReturnType<
 type RoomOutcome = "done" | "failed" | "unfinished";
 
 /**
- * Gives the person `role` in the room: publish is granted after a publishing role and taken back
- * before `viewer`; without a role they are removed, muted and dropped. Starts no write after
+ * Gives the person `role` in the room: publish is granted after a publishing role, unless a recording
+ * they have not allowed runs, and taken back before `viewer`; without a role they are removed, muted and dropped. Starts no write after
  * `deadlineMs`; a write already sent that failed makes the room `failed`.
  */
 async function placeInRoom(
   call: VideoCall,
   userId: string,
-  role: string | null,
+  { meetingId, streamCallId, role }: RoomPlace,
   deadlineMs: number,
 ): Promise<RoomOutcome> {
   const mute = () =>
@@ -152,12 +155,12 @@ async function placeInRoom(
     writes = [mute, setRole(role)];
   } else {
     writes = [
+      // The role alone lets them be heard, so whoever must stay silent is muted before it.
+      async () => {
+        if (await mustStaySilent(meetingId, userId)) await mute();
+      },
       setRole(role),
-      () =>
-        call.updateUserPermissions({
-          user_id: userId,
-          grant_permissions: [...STREAM_PUBLISH_PERMISSIONS],
-        }),
+      () => settleVoice(meetingId, streamCallId, userId),
     ];
   }
   let outcome: RoomOutcome = "done";
@@ -186,9 +189,9 @@ async function placeInRooms(
   const count = { done: 0, failed: 0, unfinished: 0 };
   try {
     const { video } = getStreamVideoClient();
-    for (const { streamCallId, role } of rooms) {
-      const call = video.call(STREAM_CALL_TYPE, streamCallId);
-      count[await placeInRoom(call, userId, role, deadlineMs)]++;
+    for (const room of rooms) {
+      const call = video.call(STREAM_CALL_TYPE, room.streamCallId);
+      count[await placeInRoom(call, userId, room, deadlineMs)]++;
     }
   } catch {
     return ["video client unavailable"];
