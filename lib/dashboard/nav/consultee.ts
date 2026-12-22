@@ -8,6 +8,7 @@ import {
   MessageSquare,
   Search,
   Settings,
+  Star,
 } from "lucide-react";
 
 import { personalSupportLinks, type DashboardNav } from "./types";
@@ -28,6 +29,7 @@ export function buildConsulteeNav(consulteeId: string): DashboardNav {
             badgeKey: "messages",
           },
           { name: "Library", icon: Library, path: "library" },
+          { name: "My reviews", icon: Star, path: "reviews" },
         ],
       },
       {
@@ -70,6 +72,7 @@ export const CONSULTEE_PAGE_LABELS: Record<string, string> = {
   reports: "Reports & appeals",
   settings: "Settings",
   library: "Library",
+  reviews: "My reviews",
   documents: "Session documents",
   recordings: "Session recordings",
   feedback: "Product feedback",

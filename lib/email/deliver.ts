@@ -82,6 +82,8 @@ export interface StageOptions {
   tx?: Pick<Tx, "emailOutbox" | "emailSuppression">;
   /** `payment:<id>`, `user:<id>`, `newsletter:<email>`, `contact:<email>`. */
   entityRef?: string;
+  /** The row id, when one row per source row is the dedupe (a campaign recipient's id). */
+  id?: string;
 }
 
 export interface DeliverOptions {
@@ -217,7 +219,10 @@ export async function stage(
       : (await findSuppression(payload.to, db))?.reason;
     const verdict = stagingVerdict(emailType, heldDomain, suppressed);
     const row = await db.emailOutbox.create({
-      data: stagedRowData(payload, emailType, verdict, opts.entityRef),
+      data: {
+        ...stagedRowData(payload, emailType, verdict, opts.entityRef),
+        ...(opts.id ? { id: opts.id } : {}),
+      },
       select: { id: true },
     });
     return stagedEmailOf(row.id, payload, emailType, verdict);
@@ -438,6 +443,7 @@ async function recheckRecipient(
       payload.deliveryPolicy ?? null,
       payload.to,
       prisma,
+      emailType,
     );
     if (policy) {
       refusal = new EmailPolicyRefusedError(policy);

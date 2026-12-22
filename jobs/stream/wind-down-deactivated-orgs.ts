@@ -7,40 +7,19 @@ import {
   reportSentryError,
   type ReportOpts,
 } from "../../lib/observability/report";
+import { isStreamConfigured } from "../../lib/stream-client";
+import { endActiveStreamVideoCalls } from "../../lib/stream/channel-administration";
 import {
-  getStreamChatClient,
-  isExpectedStreamError,
-  isStreamConfigured,
-  withStreamCircuitBreaker,
-} from "../../lib/stream-client";
-import {
-  CLASS_PREFIX,
-  collabChannelId,
-  WEBINAR_PREFIX,
-} from "../../lib/stream-channel-ids";
-import {
-  chunk,
-  pause,
-  STREAM_BATCH_PAUSE_MS,
-  STREAM_CONCURRENCY_LIMIT,
-} from "../../lib/stream/batch";
-import {
-  DAY_MS,
-  DEFAULT_RETENTION_DAYS,
-} from "../../lib/stream/channel-lifecycle";
-import {
-  endActiveStreamVideoCalls,
-  queryOrgTaggedChannels,
-} from "../../lib/stream/channel-administration";
-import {
-  loadOrgStreamSurfaces,
+  ORG_STREAM_SURFACE_LIMIT,
   revokeMemberStreamAccess,
   STREAM_REVOCATION_RETRY_WINDOW_HOURS,
-  ORG_STREAM_SURFACE_LIMIT,
 } from "../../lib/stream/org-access-revocation";
 import { readJobCheckpoint, withCronLock } from "../../lib/cron/with-cron-lock";
 import { purgeExpiredRecordingAssets } from "../../lib/stream/recording-retention";
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** An organisation's recordings are kept this long when it set no retention of its own. */
+const DEFAULT_RETENTION_DAYS = 90;
 const MAX_ORGS_PER_RUN = 2;
 const MAX_REMOVED_MEMBERS_PER_RUN = 10;
 const MAX_RECORDINGS_PER_ORG = 10;
@@ -55,8 +34,6 @@ const STREAM_ORG_RETENTION_COMPLETE_ACTION = "STREAM_ORG_RETENTION_COMPLETE";
 export interface WindDownDeactivatedOrgsResult {
   orgsScanned: number;
   callsEnded: number;
-  eventChannelsFrozen: number;
-  dmChannelsFrozen: number;
   tokensRevoked: number;
   recordingsPurged: number;
   removedMembersDrained: number;
@@ -243,8 +220,6 @@ async function windDownDeactivatedOrgsUnlocked(
   const result: WindDownDeactivatedOrgsResult = {
     orgsScanned: 0,
     callsEnded: 0,
-    eventChannelsFrozen: 0,
-    dmChannelsFrozen: 0,
     tokensRevoked: 0,
     recordingsPurged: 0,
     removedMembersDrained: 0,
@@ -260,7 +235,6 @@ async function windDownDeactivatedOrgsUnlocked(
   }
 
   const now = new Date();
-  const chat = getStreamChatClient();
   const orgs = await loadCandidateDeactivatedOrgs(now, progress.organization);
 
   for (const org of orgs) {
@@ -271,7 +245,7 @@ async function windDownDeactivatedOrgsUnlocked(
     }
     result.orgsScanned++;
     try {
-      await windDownSingleOrg(chat, org, now, result, failures);
+      await windDownSingleOrg(org, now, result, failures);
     } catch (err) {
       result.errors.push(
         `org ${org.id}: ${err instanceof Error ? err.message : String(err)}`,
@@ -341,210 +315,19 @@ async function endOrgActiveVideoCalls(
   }
 }
 
-type EventFreezeTarget = {
-  kind: "webinar" | "class";
-  id: string;
-  channelId: string;
-};
-
-async function freezeSingleEventTarget(
-  chat: ReturnType<typeof getStreamChatClient>,
-  orgId: string,
-  item: EventFreezeTarget,
-  stampedWebinarIds: string[],
-  stampedClassIds: string[],
-  result: WindDownDeactivatedOrgsResult,
-  failures: WindDownFailureReporter,
-): Promise<void> {
-  try {
-    await withStreamCircuitBreaker(
-      () =>
-        chat
-          .channel("team", item.channelId)
-          .updatePartial({ set: { frozen: true } }),
-      undefined,
-      failures,
-    );
-    result.eventChannelsFrozen++;
-    if (item.kind === "webinar") stampedWebinarIds.push(item.id);
-    else stampedClassIds.push(item.id);
-  } catch (err) {
-    if (isExpectedStreamError(err)) {
-      if (item.kind === "webinar") stampedWebinarIds.push(item.id);
-      else stampedClassIds.push(item.id);
-    } else {
-      result.errors.push(
-        `org ${orgId} freeze ${item.channelId}: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    }
-  }
-}
-
-async function freezeOrgEventChannels(
-  chat: ReturnType<typeof getStreamChatClient>,
-  orgId: string,
-  webinarIds: string[],
-  classIds: string[],
-  now: Date,
-  result: WindDownDeactivatedOrgsResult,
-  failures: WindDownFailureReporter,
-): Promise<void> {
-  const eventTargets: EventFreezeTarget[] = [
-    ...webinarIds.map((id) => ({
-      kind: "webinar" as const,
-      id,
-      channelId: `${WEBINAR_PREFIX}${id}`,
-    })),
-    ...classIds.map((id) => ({
-      kind: "class" as const,
-      id,
-      channelId: `${CLASS_PREFIX}${id}`,
-    })),
-  ];
-
-  for (const [batchIdx, batch] of chunk(
-    eventTargets,
-    STREAM_CONCURRENCY_LIMIT,
-  ).entries()) {
-    if (batchIdx > 0) await pause(STREAM_BATCH_PAUSE_MS);
-    assertRunBudget(failures);
-    const stampedWebinarIds: string[] = [];
-    const stampedClassIds: string[] = [];
-
-    await Promise.all(
-      batch.map((item) =>
-        freezeSingleEventTarget(
-          chat,
-          orgId,
-          item,
-          stampedWebinarIds,
-          stampedClassIds,
-          result,
-          failures,
-        ),
-      ),
-    );
-
-    if (stampedWebinarIds.length > 0 && prisma.webinar?.updateMany) {
-      await prisma.webinar.updateMany({
-        where: { id: { in: stampedWebinarIds } },
-        data: { chatFrozenAt: now },
-      });
-    }
-    if (stampedClassIds.length > 0 && prisma.class?.updateMany) {
-      await prisma.class.updateMany({
-        where: { id: { in: stampedClassIds } },
-        data: { chatFrozenAt: now },
-      });
-    }
-  }
-}
-
-async function collectAllOrgDmChannelIds(
-  chat: ReturnType<typeof getStreamChatClient>,
-  orgId: string,
-  initialDmChannelIds: string[],
-  result: WindDownDeactivatedOrgsResult,
-  failures: WindDownFailureReporter,
-): Promise<string[]> {
-  const dmChannelIds = new Set<string>(initialDmChannelIds);
-
-  const [orgWebinarPlans, orgClassPlans] = await Promise.all([
-    prisma.webinarPlan?.findMany
-      ? prisma.webinarPlan.findMany({
-          where: {
-            organizationId: orgId,
-            collaborators: { some: { status: "ACCEPTED" } },
-          },
-          select: { id: true },
-          take: ORG_STREAM_SURFACE_LIMIT + 1,
-        })
-      : Promise.resolve([]),
-    prisma.classPlan?.findMany
-      ? prisma.classPlan.findMany({
-          where: {
-            organizationId: orgId,
-            collaborators: { some: { status: "ACCEPTED" } },
-          },
-          select: { id: true },
-          take: ORG_STREAM_SURFACE_LIMIT + 1,
-        })
-      : Promise.resolve([]),
-  ]);
-
-  if (
-    orgWebinarPlans.length > ORG_STREAM_SURFACE_LIMIT ||
-    orgClassPlans.length > ORG_STREAM_SURFACE_LIMIT
-  )
-    result.errors.push(`org ${orgId} collaborator-plan scan truncated`);
-  for (const plan of orgWebinarPlans.slice(0, ORG_STREAM_SURFACE_LIMIT)) {
-    dmChannelIds.add(collabChannelId("webinar", plan.id));
-  }
-  for (const plan of orgClassPlans.slice(0, ORG_STREAM_SURFACE_LIMIT)) {
-    dmChannelIds.add(collabChannelId("class", plan.id));
-  }
-
-  try {
-    const { channels: taggedChannels, truncated } =
-      await queryOrgTaggedChannels(
-        chat,
-        orgId,
-        { frozen: false },
-        { deadlineMs: failures.deadlineMs, signal: failures.signal },
-      );
-    if (truncated) {
-      result.errors.push(
-        `org ${orgId} queryChannelsPaged: truncated after ${taggedChannels.length} channels; wind-down remains incomplete`,
-      );
-    }
-    for (const ch of taggedChannels) {
-      if (ch.id && ch.type === "messaging") {
-        dmChannelIds.add(ch.id);
-      }
-    }
-  } catch (err) {
-    result.errors.push(
-      `org ${orgId} queryChannelsPaged: ${err instanceof Error ? err.message : String(err)}`,
-    );
-  }
-  return Array.from(dmChannelIds);
-}
-
-async function freezeOrgDmChannels(
-  chat: ReturnType<typeof getStreamChatClient>,
-  orgId: string,
-  dmChannelIds: string[],
-  result: WindDownDeactivatedOrgsResult,
-  failures: WindDownFailureReporter,
-): Promise<void> {
-  for (const [batchIdx, batch] of chunk(
-    dmChannelIds,
-    STREAM_CONCURRENCY_LIMIT,
-  ).entries()) {
-    if (batchIdx > 0) await pause(STREAM_BATCH_PAUSE_MS);
-    assertRunBudget(failures);
-    await Promise.all(
-      batch.map(async (channelId) => {
-        try {
-          await withStreamCircuitBreaker(
-            () =>
-              chat
-                .channel("messaging", channelId)
-                .updatePartial({ set: { frozen: true } }),
-            undefined,
-            failures,
-          );
-          result.dmChannelsFrozen++;
-        } catch (err) {
-          if (!isExpectedStreamError(err)) {
-            result.errors.push(
-              `org ${orgId} freeze dm ${channelId}: ${err instanceof Error ? err.message : String(err)}`,
-            );
-          }
-        }
-      }),
-    );
-  }
+/**
+ * The organisation's chats are the chat reconciler's: its deactivation marked them,
+ * and the wind-down is complete only once every row it tagged reads read-only or deleted.
+ */
+async function orgChatsSettled(orgId: string): Promise<boolean> {
+  const open = await prisma.chatChannel.count({
+    where: {
+      organizationId: orgId,
+      purgedAt: null,
+      OR: [{ frozenAt: null }, { dirtyAt: { not: null } }],
+    },
+  });
+  return open === 0;
 }
 
 async function purgeSingleOrgRecording(
@@ -679,7 +462,6 @@ async function purgeExpiredOrgRecordings(
 }
 
 async function windDownSingleOrg(
-  chat: ReturnType<typeof getStreamChatClient>,
   org: DeactivatedOrgRow,
   now: Date,
   result: WindDownDeactivatedOrgsResult,
@@ -695,31 +477,11 @@ async function windDownSingleOrg(
     // A lost lease may have left calls open; stop before enumeration so no marker hides them from the next run.
     failures.signal.throwIfAborted();
 
-    const surfaces = await loadOrgStreamSurfaces(org.id, {
-      onlyUnfrozen: true,
-    });
-    if (surfaces.truncated)
+    if (!(await orgChatsSettled(org.id))) {
       result.errors.push(
-        `org ${org.id} database surface scan truncated; completion deferred`,
+        `org ${org.id} chats not yet read-only; completion deferred to the chat reconciler`,
       );
-    await freezeOrgEventChannels(
-      chat,
-      org.id,
-      surfaces.webinarIds,
-      surfaces.classIds,
-      now,
-      result,
-      failures,
-    );
-
-    const dmChannelIds = await collectAllOrgDmChannelIds(
-      chat,
-      org.id,
-      surfaces.dmChannelIds,
-      result,
-      failures,
-    );
-    await freezeOrgDmChannels(chat, org.id, dmChannelIds, result, failures);
+    }
 
     if (result.errors.length === errorsBefore && prisma.orgAuditLog?.create) {
       failures.signal.throwIfAborted();
@@ -729,7 +491,7 @@ async function windDownSingleOrg(
           category: "SYSTEM",
           action: STREAM_ORG_WOUND_DOWN_ACTION,
           description:
-            "Deactivated organization Stream calls ended and channels frozen",
+            "Deactivated organization Stream calls ended and chats read-only",
           details: { woundDownAt: now.toISOString() },
         },
       });

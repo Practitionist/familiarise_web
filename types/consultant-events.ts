@@ -35,12 +35,10 @@ export interface TConsultantOrgSession {
   } | null;
 }
 
-/** The published ratings Home's This month card shows. */
+/** The published score Home's This month card shows; NULL below the reviewer gate. */
 export interface TPerformanceSnapshot {
-  publishedRatingOneToOne: number | null;
-  publishedRatingGroup: number | null;
-  ratedClientsOneToOne: number;
-  ratedEventsGroup: number;
+  publishedRating: number | null;
+  ratedReviewerCount: number;
 }
 
 /** Home shows the Earnings page's "Available" tile: READY + BATCHED, net of refunds, in paise. */

@@ -243,13 +243,34 @@ it("orders each list a consumer reads first or truncates", async () => {
   calls.length = 0;
   await getConsultantReviews("0190a000-0000-7000-8000-000000000001");
   await getHomeReviews();
+  await getFeaturedReviews();
+  expect(calls).toHaveLength(3);
   for (const call of calls) {
     expect(call.args).toEqual(
       expect.objectContaining({
-        orderBy: [{ rating: "desc" }, { createdAt: "desc" }],
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       }),
     );
   }
+  // The landing strip and the sign-in panel quote selected reviews: 4 stars and up, with text.
+  for (const call of calls.slice(1)) {
+    expect(call.args).toEqual(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          rating: { gte: 4 },
+          AND: expect.arrayContaining([
+            { reviewDescription: { not: null } },
+            { reviewDescription: { not: "" } },
+          ]),
+        }),
+      }),
+    );
+  }
+
+  // A review of only spaces reaches neither list, so an empty strip is never shown.
+  rows["expertReview.findMany"] = [{ id: "r1", reviewDescription: "   " }];
+  expect(await getHomeReviews()).toEqual([]);
+  expect(await getFeaturedReviews()).toEqual([]);
 
   calls.length = 0;
   await getHomeExperts();

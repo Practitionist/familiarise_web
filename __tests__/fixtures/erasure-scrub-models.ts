@@ -8,6 +8,8 @@ export function quietBookingModels() {
     consultation: { updateMany: none(), count: jest.fn(async () => 0) },
     mentorship: { count: jest.fn(async () => 0) },
     appointment: { count: jest.fn(async () => 0) },
+    // An ended collaboration marks the plan's chats in the scrub's transaction.
+    chatChannelDirtyMark: { createMany: jest.fn() },
   };
 }
 
@@ -50,4 +52,11 @@ export function erasureClient<Outbox>(
       fn(tx),
     ),
   };
+}
+
+/** A transaction's raw reads: the scrub's membership lock finds none, any other lock read finds its row. */
+export function lockReads() {
+  return jest.fn(async (sql: TemplateStringsArray, ..._values: unknown[]) =>
+    sql.join("").includes('"OrgMembership"') ? [] : [{ ready: true }],
+  );
 }

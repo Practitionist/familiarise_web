@@ -101,11 +101,8 @@ export const CreateChannelDialog = ({
     }
   }, [selectedEvent, events]);
 
-  const createEventLinkedChannel = async (
-    eventSelection: string,
-    currentUserId: string,
-    organizationId: string | null,
-  ) => {
+  // An event's channel is the chat reconciler's; opening it records and reconciles it.
+  const openEventLinkedChannel = async (eventSelection: string) => {
     if (!client) return;
     const separatorIndex = eventSelection.indexOf("-");
     const eventType =
@@ -115,42 +112,20 @@ export const CreateChannelDialog = ({
     const eventId =
       separatorIndex >= 0 ? eventSelection.slice(separatorIndex + 1) : "";
 
-    const response = await fetch("/api/stream/channels/create", {
+    const response = await fetch("/api/stream/channels/open", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        channelType: "team",
-        eventType,
-        eventId,
-        createdById: currentUserId,
-        organizationId,
-      }),
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "event", eventType, eventId }),
     });
-
     const result = await response.json();
-
-    if (!result.success) {
-      throw new Error(result.error || "Failed to create channel");
+    if (!response.ok) {
+      throw new Error(result.error || "Failed to open the channel");
     }
 
-    const channelId = `${eventType}-${eventId}`;
-    const channel = client.channel("team", channelId);
-
-    try {
-      await channel.query();
-      setActiveChannel(channel);
-      openConversation();
-    } catch (queryError) {
-      console.error("Error querying created channel:", queryError);
-    }
-
-    toast({
-      title: "Success",
-      description:
-        result.message || `Channel "${channelName}" created successfully`,
-    });
+    const channel = client.channel(result.channelType, result.channelId);
+    await channel.watch();
+    setActiveChannel(channel);
+    openConversation();
   };
 
   const createCustomTeamChannel = async (
@@ -226,11 +201,7 @@ export const CreateChannelDialog = ({
       }
 
       if (selectedEvent !== "custom") {
-        await createEventLinkedChannel(
-          selectedEvent,
-          currentUserId,
-          organizationId,
-        );
+        await openEventLinkedChannel(selectedEvent);
       } else if (!canCreateCustomChannel) {
         toast({
           title: "Not allowed",

@@ -32,7 +32,7 @@ Rules for this file:
 - Rows don't merge: the overnight row never coalesces with Friday 09:00–17:00 (different span) and the merge rule never merges rows that cross local midnight.
 - Buyer: H3's Friday 22:00 EST = Sat 08:30 IST. B1 sees starts from Sat 08:30 to Sat 11:30 IST (four 60-min starts: 22:00, 22:30 … 01:00 EST). Write the full list B1 sees.
 
-**Cross-check:** open any H3 grid that shows that week (manage timings of an H3 booking if one exists, or skip). The tail after midnight must be bookable on Saturday's column.
+**Cross-check:** open any H3 grid that shows that week (the reschedule page of an H3 booking, or Manage timings of an unsold H3 webinar or class, if one exists; or skip). The tail after midnight must be bookable on Saturday's column.
 
 **Copy:** before restoring, press "Copy these hours to other days" under Friday. Expect a panel "Copy Friday's hours to" listing the six other days as checkboxes; Monday to Thursday each read "Replaces the 1 slot on <day>". Cancel closes the panel with nothing copied. Open it again, tick Thursday and press "Copy hours": Thursday now shows 09:00–17:00 and 22:00–02:00 in place of its own row, and a line reads "Copied Friday's hours to Thursday." The summary still reads "Ready to proceed" (Thursday's tail ends at 02:00 on Friday, before Friday's 09:00 row). Reload without saving, then restore.
 

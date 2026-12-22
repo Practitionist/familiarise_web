@@ -258,6 +258,11 @@ function SessionRequest({
   );
 }
 
+/** The line a resolved case shows while the customer's follow-up waits for us. */
+function followUpLine(pending: boolean | undefined): string | null {
+  return pending ? "We have your follow-up and will reply here." : null;
+}
+
 function ticketLiveAnnouncement(sending: boolean, offline: boolean): string {
   if (sending) return "Sending reply…";
   if (offline) return "You are offline. Your draft message is preserved.";
@@ -269,7 +274,6 @@ function TicketComposer({
   closed,
   resolved,
   resolvedAt,
-  canReopen = true,
   requestsHref,
   draft,
   sending,
@@ -280,7 +284,6 @@ function TicketComposer({
   closed: boolean;
   resolved: boolean;
   resolvedAt: string | null | undefined;
-  canReopen?: boolean;
   requestsHref: string;
   draft: string;
   sending: boolean;
@@ -312,7 +315,7 @@ function TicketComposer({
         field.current?.focus();
       }}
     >
-      {resolved && canReopen && (
+      {resolved && (
         <ResolvedFollowUp
           caseId={caseId}
           resolvedAt={resolvedAt}
@@ -323,9 +326,7 @@ function TicketComposer({
       <Textarea
         ref={field}
         aria-label="Reply"
-        aria-describedby={
-          resolved && canReopen ? "support-reply-follow-up" : undefined
-        }
+        aria-describedby={resolved ? "support-reply-follow-up" : undefined}
         rows={3}
         value={draft}
         onChange={(e) => onDraftChange(e.target.value)}
@@ -443,8 +444,7 @@ function TicketRequest({
     enabled:
       appointmentId !== null &&
       bookingLink?.readsBooking === true &&
-      data?.canReply === true &&
-      data?.viewerIsPresenter !== true,
+      data?.canReply === true,
     select: (thread) => thread.booking,
   });
   useSetBreadcrumbLabel(data?.subject);
@@ -468,7 +468,11 @@ function TicketRequest({
   const closed = data.status === "CLOSED";
   const resolved = data.status === "RESOLVED";
   // The reply-by line speaks only while the first reply is still owed.
-  const replyOwed = !closed && !resolved && !data.acknowledgedAt;
+  const replyOwed = !closed && !resolved && !data.firstReplyAt;
+  // What the customer is waiting on: a first reply, or an answer to a follow-up on a resolved case.
+  const waitLine = replyOwed
+    ? describeWait(data.ackDueAt, clock.zone)
+    : followUpLine(data.followUpPending);
   const paymentHref =
     data.payment && props.paymentsBase
       ? `${props.paymentsBase}/${data.payment.id}`
@@ -490,7 +494,7 @@ function TicketRequest({
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <div className="min-w-0 space-y-4">
           <StatusTimeline stage={requestStage({ status: data.status })} />
-          {data.canReply && !data.viewerIsPresenter && (
+          {data.canReply && (
             <div id={CASE_RESOLUTION_ANCHOR}>
               <CustomerCaseResolution caseId={data.caseId} />
             </div>
@@ -532,12 +536,12 @@ function TicketRequest({
                   />
                 ))}
               </div>
-              {replyOwed && (
+              {waitLine && (
                 <p className="text-center text-[11px] text-muted-foreground">
-                  {describeWait(data.ackDueAt, clock.zone)}
+                  {waitLine}
                 </p>
               )}
-              {data.canReply && !data.viewerIsPresenter && (
+              {data.canReply && (
                 <CaseCsat
                   key={data.caseId}
                   caseId={data.caseId}
@@ -566,7 +570,7 @@ function TicketRequest({
                 </div>
               )}
             </div>
-            {!data.filedByOrganizationNotice && !data.viewerIsPresenter && (
+            {!data.filedByOrganizationNotice && (
               <CaseAttachments
                 caseId={data.caseId}
                 canUpload={data.canReply && !closed}
@@ -579,7 +583,6 @@ function TicketRequest({
                   closed={closed}
                   resolved={resolved}
                   resolvedAt={data.resolvedAt}
-                  canReopen={!data.viewerIsPresenter}
                   requestsHref={props.requestsHref}
                   draft={draft}
                   sending={reply.isPending}
@@ -601,11 +604,7 @@ function TicketRequest({
               tone="neutral"
               size="sm"
             />
-            {replyOwed && (
-              <p className="text-muted-foreground">
-                {describeWait(data.ackDueAt, clock.zone)}
-              </p>
-            )}
+            {waitLine && <p className="text-muted-foreground">{waitLine}</p>}
             {data.organization && <p>{data.organization.name}</p>}
           </div>
           {appointmentId && (

@@ -185,15 +185,15 @@ A series move (`retimeClassSeries`, `lib/booking/class-retime.ts`) sends one not
 
 ### Trial Sessions
 
-| Workflow ID               | Trigger Function                                                                                      | Recipients   | Payload Type   |
-| ------------------------- | ----------------------------------------------------------------------------------------------------- | ------------ | -------------- |
-| `trial-session-scheduled` | `prepareTrialScheduledBells([...])` before the transaction, `stagePreparedBells(tx, bells)` inside it | Both parties | `TrialPayload` |
-| `trial-session-completed` | `stageTrialCompletedNotices(args)`                                                                    | Both parties | `TrialPayload` |
-| `trial-session-cancelled` | `stageTrialCancelNotice(tx, notice, pre)` on the cancel's transaction                                 | Both parties | `TrialPayload` |
+| Workflow ID               | Trigger Function                                                                                                  | Recipients   | Payload Type   |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------ | -------------- |
+| `trial-session-scheduled` | `prepareTrialScheduledBells([...])` before the transaction, `stagePreparedBells(tx, bells)` inside it             | Both parties | `TrialPayload` |
+| `trial-session-completed` | `prepareTrialCompletedNotice(args)` before the transaction, `stageTrialCompletedNotices(tx, args, pre)` inside it | Both parties | `TrialPayload` |
+| `trial-session-cancelled` | `stageTrialCancelNotice(tx, notice, pre)` on the cancel's transaction                                             | Both parties | `TrialPayload` |
 
 **TrialPayload**: `consultantName`, `consulteeName`, `planTitle`, `dateTime?` (recipient-zone), `dateTimeIso?`, `status` (label), `statusCode?`, `dashboardUrl`, `continueWith?`. Callers pass `TrialInput`.
 
-A completed trial is announced by `stageTrialCompletedNotices` (`lib/booking/trial-completed-notice.ts`), which both completion paths call (the trial route and the auto-complete sweep). The learner's bell carries `continueWith` (the expert's name), reads "Continue with {expert}", and opens the plan's checkout page; the learner also gets the `TRIAL_COMPLETED` email with the same heading and button. The expert gets a bell only, which names the learner, and no email.
+A completed trial is announced by `stageTrialCompletedNotices` (`lib/booking/trial-completed-notice.ts`), which both completion paths call inside their completing transaction (the trial route and the auto-complete sweep), so a failed write, or a learner email that cannot be rendered, rolls the completion back for a retry. The learner's bell carries `continueWith` (the expert's name), reads "Continue with {expert}", and opens the plan's checkout page; the learner also gets the `TRIAL_COMPLETED` email with the same heading and button. The expert gets a bell only, which names the learner, and no email.
 
 ---
 
@@ -405,7 +405,7 @@ The evidence for each row:
 
 - **Consultees and consultants share the six personal categories.** Both parties receive the appointment, subscription and trial families ("Both parties" in the template descriptions). Consultees are payers (`payment-success`, `refund-processed`, `payment-link`) and consultants are payees (`payout-processed`, `refund-requested`, `dispute-created`); both can earn referral credit. Both file support cases (`support-ticket-response`) and receive feedback-family bells (`moderation-report-outcome` and `platform-feedback-update` for a reporter or submitter, `new-review-received` and `product-review-received` for an expert, `product-review-replied` and `product-review-reminder` for a product buyer).
 - **Workspace operators book and consult nothing**, so no appointment, payment, subscription or trial producer names them. They do file support cases and product feedback from their workspace (`lib/dashboard/nav/workspace.ts` links both), and an organisation's catalogue managers receive `product-review-received` for its products, so Support and Feedback stay.
-- **Organisation categories** go to members by their membership role: billing admins and owners (`org-invoice-*`, `org-payout-*`), members (`org-seat-assigned`, `org-program-overage-due`) and invitees (`org-invite-sent`). Apart from a first invitation, each goes to someone who already holds a membership, so the three switches show for anyone with one, and always for an operator.
+- **Organisation categories** go to members by their membership role: billing admins and owners (`org-invoice-*`, `org-payout-*`), members (`org-seat-assigned`, `org-program-overage-due`) and invitees (`org-invite-sent`, rung on the invitee's own account when one exists; an invitee without an account gets the email only, and `notifyOrgInviteSent` refuses anything but an account id). Apart from a first invitation, each goes to someone who already holds a membership, so the three switches show for anyone with one, and always for an operator.
 - **Quiet hours** are read only by `lib/booking/week-nudge.ts`, which walks consultant profiles, so the card shows only for a viewer with a consultant profile.
 - **Staff and admins** receive the operations bells in every family (`support-ticket-created`, `feedback-received`, `refund-requested`, `dispute-updated`), so they see everything.
 

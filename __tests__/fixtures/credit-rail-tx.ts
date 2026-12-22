@@ -34,6 +34,7 @@ export function creditRailTxBase() {
       // Usage rows still consumed after a partial return; 0 makes it the completing one.
       count: jest.fn().mockResolvedValue(1),
     },
+    chatChannelDirtyMark: { createMany: jest.fn() },
     streamRevocationOutbox: { updateMany: jest.fn(), createMany: jest.fn() },
     appointment: { findUnique: jest.fn() },
     appointmentOccurrence: { findMany: jest.fn(), count: jest.fn() },

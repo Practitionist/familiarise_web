@@ -220,35 +220,67 @@ export function getSlotLimits(
   }
 }
 
+/** The selection as sessions: contiguous runs cut every `slotsPerSession` slots from the run's first slot. */
+function cutIntoSessions(
+  slots: CalendarInterval[],
+  slotsPerSession: number,
+): CalendarInterval[][] {
+  const sorted = [...slots].sort(
+    (a, b) => a.startTime.getTime() - b.startTime.getTime(),
+  );
+  const perSession = Math.max(1, slotsPerSession);
+  const sessions: CalendarInterval[][] = [];
+  let lastEnd: number | null = null;
+  for (const slot of sorted) {
+    const current = sessions.at(-1);
+    if (
+      current &&
+      slot.startTime.getTime() === lastEnd &&
+      current.length < perSession
+    ) {
+      current.push(slot);
+    } else {
+      sessions.push([slot]);
+    }
+    lastEnd = slot.endTime.getTime();
+  }
+  return sessions;
+}
+
 /**
  * Each slot's scheduling-day key by start time, with a session that runs past
- * midnight kept whole on the day it starts: contiguous runs are cut into
- * sessions of `slotsPerSession` from the run's first slot.
+ * midnight kept whole on the day it starts.
  */
 export function sessionDayKeys(
   slots: CalendarInterval[],
   slotsPerSession: number,
   timeZone?: string,
 ): Map<number, string> {
-  const sorted = [...slots].sort(
-    (a, b) => a.startTime.getTime() - b.startTime.getTime(),
-  );
   const keys = new Map<number, string>();
-  const perSession = Math.max(1, slotsPerSession);
-  let indexInRun = 0;
-  let sessionKey = "";
-  let lastEnd: number | null = null;
-  for (const slot of sorted) {
-    const start = slot.startTime.getTime();
-    if (start !== lastEnd) indexInRun = 0;
-    if (indexInRun % perSession === 0) {
-      sessionKey = dayKey(slot.startTime, timeZone);
-    }
-    keys.set(start, sessionKey);
-    indexInRun += 1;
-    lastEnd = slot.endTime.getTime();
+  for (const session of cutIntoSessions(slots, slotsPerSession)) {
+    const sessionKey = dayKey(session[0].startTime, timeZone);
+    for (const slot of session) keys.set(slot.startTime.getTime(), sessionKey);
   }
   return keys;
+}
+
+/** The selection without each whole session that holds one of `times` (epoch ms). */
+export function withoutSessionsAt(
+  slots: CalendarInterval[],
+  slotsPerSession: number,
+  times: readonly number[],
+): CalendarInterval[] {
+  const dropped = new Set<number>();
+  for (const session of cutIntoSessions(slots, slotsPerSession)) {
+    const named = session.some((slot) =>
+      times.some(
+        (at) => at >= slot.startTime.getTime() && at < slot.endTime.getTime(),
+      ),
+    );
+    if (named)
+      for (const slot of session) dropped.add(slot.startTime.getTime());
+  }
+  return slots.filter((slot) => !dropped.has(slot.startTime.getTime()));
 }
 
 /**

@@ -19,6 +19,7 @@ jest.mock("../../lib/prisma", () => {
     supportCaseEvent: { findFirst: jest.fn(), create: jest.fn() },
     supportCaseMessage: { findMany: jest.fn(async () => []) },
     supportCaseDecision: { findMany: jest.fn(async () => []) },
+    $executeRaw: jest.fn(async () => 1),
   };
   return {
     __esModule: true,

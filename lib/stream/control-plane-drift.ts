@@ -3,12 +3,10 @@
  * app with `control-plane-contract.ts` and never writes to Stream; the
  * `--apply` ensure scripts are the only writers.
  */
-import {
-  CO_PRESENTER_CALL_ROLE,
-  STREAM_CALL_TYPE,
-} from "@/lib/stream/call-cid";
+import { STREAM_CALL_TYPE } from "@/lib/stream/call-cid";
 import {
   CHAT_TYPES_IN_USE,
+  CUSTOM_CALL_ROLES,
   SORTED_DESIRED_EVENT_TYPES,
   TARGET_APP_SETTINGS,
   TARGET_INACTIVITY_TIMEOUT_SECONDS,
@@ -23,8 +21,8 @@ import {
   hookAccepts,
   intendedChatTypeGrants,
   intendedDefaultCallTypeGrants,
-  matchesCoPresenterGrants,
   productFor,
+  splitPlannedGrantRemovals,
   type ChannelConfigLike,
   type HookLike,
 } from "@/lib/stream/control-plane-contract";
@@ -63,6 +61,8 @@ export interface ControlPlaneDriftResult {
   drifted: boolean;
   /** Stable keys only (ids, role and permission names); never URLs or secrets. */
   findings: string[];
+  /** Grants the contract drops that the live app keeps until the removal run; never reported as drift. */
+  plannedRemovals: string[];
   /** Contract items that cannot be read back from Stream or lack an input. */
   unverified: string[];
 }
@@ -109,11 +109,15 @@ function webhookFindings(
 function defaultCallTypeFindings(
   callType: CallTypeSnapshot,
   roleNames: Set<string>,
-): string[] {
-  const findings = grantDifferences(
-    callType.grants,
-    intendedDefaultCallTypeGrants(callType.grants),
-  ).map((d) => `call_type:${STREAM_CALL_TYPE}:grant:${d}`);
+): { findings: string[]; plannedRemovals: string[] } {
+  const { planned, unplanned } = splitPlannedGrantRemovals(
+    grantDifferences(
+      callType.grants,
+      intendedDefaultCallTypeGrants(callType.grants),
+    ),
+  );
+  const key = (d: string) => `call_type:${STREAM_CALL_TYPE}:grant:${d}`;
+  const findings = unplanned.map(key);
 
   if (
     callType.settings?.session?.inactivity_timeout_seconds !==
@@ -121,15 +125,10 @@ function defaultCallTypeFindings(
   ) {
     findings.push(`call_type:${STREAM_CALL_TYPE}:inactivity_timeout`);
   }
-  if (!roleNames.has(CO_PRESENTER_CALL_ROLE)) {
-    findings.push(`role:${CO_PRESENTER_CALL_ROLE}:missing`);
+  for (const role of CUSTOM_CALL_ROLES) {
+    if (!roleNames.has(role)) findings.push(`role:${role}:missing`);
   }
-  if (!matchesCoPresenterGrants(callType.grants[CO_PRESENTER_CALL_ROLE])) {
-    findings.push(
-      `call_type:${STREAM_CALL_TYPE}:grant:${CO_PRESENTER_CALL_ROLE}:differs`,
-    );
-  }
-  return findings;
+  return { findings, plannedRemovals: planned.map(key) };
 }
 
 export async function detectStreamControlPlaneDrift(
@@ -163,6 +162,10 @@ export async function detectStreamControlPlaneDrift(
       ),
     );
 
+  const defaultCallType = defaultCallTypeFindings(
+    defaultType,
+    new Set(roles.map((r) => r.name)),
+  );
   const findings = [
     ...webhookFindings(app, appUrl ? expectedWebhookUrl(appUrl) : undefined),
     ...(app.guest_user_creation_disabled ===
@@ -170,7 +173,7 @@ export async function detectStreamControlPlaneDrift(
       ? []
       : ["app:guest_user_creation_disabled"]),
     ...chatReminderFindings(app),
-    ...defaultCallTypeFindings(defaultType, new Set(roles.map((r) => r.name))),
+    ...defaultCallType.findings,
     ...chatFindings(CHAT_TYPES_IN_USE, chatInUse, intendedChatTypeGrants),
     ...chatFindings(
       UNUSED_CHAT_TYPES,
@@ -185,7 +188,12 @@ export async function detectStreamControlPlaneDrift(
     ),
   ];
 
-  const result = { drifted: findings.length > 0, findings, unverified };
+  const result = {
+    drifted: findings.length > 0,
+    findings,
+    plannedRemovals: defaultCallType.plannedRemovals,
+    unverified,
+  };
   if (result.drifted) {
     reportSentryMessage(
       `Stream control plane drifted from the checked-in contract (${findings.length} finding(s))`,

@@ -14,7 +14,6 @@ import {
   pickSessionAnchor,
 } from "@/lib/stream/booking-tag";
 import { streamLogger } from "@/lib/stream-logger";
-import { readDmChannel } from "@/lib/stream/dm-channel-read";
 
 const collaboratorSelect = {
   where: {
@@ -79,14 +78,19 @@ const tagAppointmentSelect = {
 const notFound = () =>
   NextResponse.json({ error: "Not found" }, { status: 404 });
 
-/** The other human in a DM the caller belongs to; null unless it holds exactly the two of them. */
+/** The other person of a DM pair the caller is one of, from the channel's own record. */
 async function dmCounterparty(
   channelId: string,
   userId: string,
 ): Promise<string | null> {
-  const dm = await readDmChannel(channelId, userId);
-  if (dm?.humans.length !== 2 || !dm.humans.includes(userId)) return null;
-  return dm.humans.find((id) => id !== userId) ?? null;
+  const dm = await prisma.chatChannel.findUnique({
+    where: { streamChannelId: channelId },
+    select: { kind: true, userLowId: true, userHighId: true },
+  });
+  if (dm?.kind !== "DIRECT") return null;
+  if (dm.userLowId === userId) return dm.userHighId;
+  if (dm.userHighId === userId) return dm.userLowId;
+  return null;
 }
 
 /**

@@ -21,6 +21,8 @@ export type AccountRestrictedEmailKind =
 export interface AccountRestrictedEmailProps {
   kind: AccountRestrictedEmailKind;
   recipientName?: string;
+  /** What was removed, e.g. "Your review of Asha Rao"; CONTENT_REMOVED only. */
+  contentLabel?: string;
   reason?: string | null;
   suspendedUntilText?: string | null;
   appointmentsCancelled?: number;
@@ -52,6 +54,7 @@ export function accountRestrictedSubject(
 export function AccountRestrictedEmail({
   kind,
   recipientName = "there",
+  contentLabel = "Your content",
   reason,
   suspendedUntilText,
   appointmentsCancelled = 0,
@@ -113,7 +116,7 @@ export function AccountRestrictedEmail({
 
       {kind === "CONTENT_REMOVED" ? (
         <Text style={paragraph}>
-          Your content was removed because it did not align with our community
+          {contentLabel} was removed because it did not align with our community
           guidelines.
         </Text>
       ) : null}

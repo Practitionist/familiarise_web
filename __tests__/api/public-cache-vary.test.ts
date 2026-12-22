@@ -59,14 +59,16 @@ describe("publicCacheHeaders", () => {
 describe("GET /api/user/reviews", () => {
   it("keys the CDN cache on every query key it reads", async () => {
     const res = await GET(
-      new NextRequest("http://localhost/api/user/reviews?consultantId=c1"),
+      new NextRequest(
+        "http://localhost/api/user/reviews?consultantId=0190a000-0000-7000-8000-000000000001",
+      ),
     );
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe(
       "public, s-maxage=120, stale-while-revalidate=300",
     );
     expect(res.headers.get("netlify-vary")).toBe(
-      "query=rating|consultantId|search",
+      "query=rating|consultantId|search|cursor",
     );
   });
 
@@ -75,6 +77,15 @@ describe("GET /api/user/reviews", () => {
       new NextRequest(
         `http://localhost/api/user/reviews?consultantId=${"x".repeat(65)}`,
       ),
+    );
+    expect(res.status).toBe(400);
+  });
+});
+
+describe("GET /api/user/reviews with a malformed expert id", () => {
+  it("answers 400 without reading", async () => {
+    const res = await GET(
+      new NextRequest("http://localhost/api/user/reviews?consultantId=abc"),
     );
     expect(res.status).toBe(400);
   });

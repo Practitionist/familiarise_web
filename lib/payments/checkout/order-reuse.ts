@@ -122,12 +122,16 @@ function startedNow(sub: {
   );
 }
 
-type OpenOrderVerdict =
+type OpenOrderVerdict = (
   | {
       order: ReusableOrder & { discountCodeId: string | null };
       verdict: "same-item";
     }
-  | { order: { id: string }; verdict: "superseded"; reason: string };
+  | { order: { id: string }; verdict: "superseded"; reason: string }
+) & {
+  /** The mentorship a plan order's hold is on. */
+  subscriptionId: string | null;
+};
 
 export async function findReusablePendingOrderPayment(
   db: Pick<Tx, "payment">,
@@ -247,6 +251,20 @@ export async function ownOpenOrderHolds(
 }
 
 /**
+ * The mentorships the buyer's own open orders for this target hold. Checkout
+ * resumes or releases each of those orders before its demand check, so their
+ * unplaced sessions are never counted against the buyer.
+ */
+export async function ownOpenOrderSubscriptionIds(
+  db: Pick<Tx, "payment">,
+  target: OpenOrderTarget,
+): Promise<string[]> {
+  return (await classifyOpenOrders(db, target)).flatMap((entry) =>
+    entry.subscriptionId ? [entry.subscriptionId] : [],
+  );
+}
+
+/**
  * The buyer's PENDING orders for this target, newest first: lapsed holds and
  * released seats to supersede, and live same-item orders. Other windows are omitted.
  */
@@ -310,6 +328,7 @@ async function classifyOpenOrders(
           },
           mentorship: {
             select: {
+              id: true,
               schedulingPeriodStartsAt: true,
               schedulingPeriodEndsAt: true,
               createdAt: true,
@@ -328,6 +347,7 @@ async function classifyOpenOrders(
   const entries: OpenOrderVerdict[] = [];
 
   for (const candidate of candidates) {
+    const subscriptionId = candidate.appointment?.mentorship?.id ?? null;
     // #1478 — a PENDING row whose hold window has lapsed is never resumed,
     // and must be actively superseded so its tentative slot / participant seat
     // is released before the new booking writes (even if the cleanup cron has
@@ -340,6 +360,7 @@ async function classifyOpenOrders(
         order: candidate,
         verdict: "superseded",
         reason: "hold-expired",
+        subscriptionId,
       });
       continue;
     }
@@ -360,6 +381,7 @@ async function classifyOpenOrders(
         order: candidate,
         verdict: "superseded",
         reason: "seat-released",
+        subscriptionId,
       });
       continue;
     }
@@ -408,7 +430,7 @@ async function classifyOpenOrders(
       }
     }
 
-    entries.push({ order: candidate, verdict: "same-item" });
+    entries.push({ order: candidate, verdict: "same-item", subscriptionId });
   }
 
   return entries;

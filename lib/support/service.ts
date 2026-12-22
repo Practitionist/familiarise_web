@@ -46,7 +46,11 @@ import {
 } from "@/schemas/enums";
 import { z } from "zod";
 import { recordFlowOutcome } from "./deflection";
-import { slaDeadlinesFor, userRepliedPatch } from "./sla";
+import {
+  receiptAcknowledgement,
+  slaDeadlinesFor,
+  userRepliedPatch,
+} from "./sla";
 import type { SupportAction, SupportContext, SupportTurnResult } from "./types";
 
 export interface RunTurnInput {
@@ -1006,6 +1010,9 @@ async function escalate(
                 ...slaDeadlinesFor(priority, now),
                 ...supportDeadline(category, now),
                 receivedAt: now,
+                ...(prior.acknowledgedAt
+                  ? {}
+                  : receiptAcknowledgement("USER", now)),
               }),
           lastMessageAt: now,
           resolvedAt: null,

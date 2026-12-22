@@ -9,7 +9,7 @@ last-reviewed: 2026-11-12
 
 # The SLA sweep and its arms
 
-Support has one background job, `support-sla-sweep`, implemented by `runSupportSlaSweep()` in `lib/support/sla-sweep.ts`. Every 30 minutes it works through a fixed list of **arms**: deadline warnings, the 28-day auto-close, the problem-to-incident cascade, the 180-day evidence purge, the chat-access backstop, chargeback deadline alerts, moderation deadlines, and overdue evidence. Each arm handles a bounded slice per run, and each row commits in its own short transaction, so one bad row never blocks the rest and a crash leaves at most one row half-considered.
+Support has one background job, `support-sla-sweep`, implemented by `runSupportSlaSweep()` in `lib/support/sla-sweep.ts`. Every 30 minutes it works through a fixed list of **arms**: deadline warnings, the 28-day auto-close, the problem-to-incident cascade, the evidence purge (files 1 year, text 3 years), the chat-access backstop, chargeback deadline alerts, moderation deadlines, and overdue evidence. Each arm handles a bounded slice per run, and each row commits in its own short transaction, so one bad row never blocks the rest and a crash leaves at most one row half-considered.
 
 There is no second scheduler, no Redis lock and no `jobs/` wrapper (AGENTS.md §1.1, §1.4).
 
@@ -35,7 +35,7 @@ flowchart TD
     L -- yes --> A1["1. SLA warn and breach notices (cap: limit)"]
     A1 --> A2["2. Auto-close RESOLVED older than 28 days (cap: limit)"]
     A2 --> A3["3. Problem to incident cascade (cap: 10)"]
-    A3 --> A4["4. 180-day evidence purge (cap: 5)"]
+    A3 --> A4["4. Evidence purge: files 1 year, text 3 years (cap: 5)"]
     A4 --> A5["5. Chat-access backstop (cap: 10 per step)"]
     A5 --> A6["6. Chargeback deadline alerts (window up to 500, sends capped by limit)"]
     A6 --> A7["7. Moderation deadlines (cap: limit)"]
@@ -62,7 +62,7 @@ Each notice has its own identity, used as the bell's dedupe key and outbox `enti
 
 ### 2. Auto-close
 
-RESOLVED cases with `resolvedAt` at least 28 days old move to CLOSED with `closedAt = now`, each through its own compare-and-set and AUTO_CLOSED event. In the same transaction, `releaseAutoClosedCaseTx()` releases permitted payout holds and ends live chat-access grants. A case with an open recommendation or closed money doors stays RESOLVED, and so does an appeal with no recorded decision (`NOT_UNDECIDED_APPEAL`, in the scan and in the closing write): staff reopen and decide it. No customer notice is sent. The closed timestamp starts the existing 180-day evidence-purge clock; polling progress does not shorten it.
+RESOLVED cases with `resolvedAt` at least 28 days old move to CLOSED with `closedAt = now`, each through its own compare-and-set and AUTO_CLOSED event. In the same transaction, `releaseAutoClosedCaseTx()` releases permitted payout holds and ends live chat-access grants. A case with an open recommendation or closed money doors stays RESOLVED, and so does an appeal with no recorded decision (`NOT_UNDECIDED_APPEAL`, in the scan and in the closing write): staff reopen and decide it. A case the customer wrote to after it was resolved, with no staff answer since (`lastMessageAt` later than `resolvedAt` and no open customer wait), also stays RESOLVED and sits in Needs reply until staff answer it (`noFollowUpPendingWhere()`, in the scan and in the closing write; the idle probe reads the wider candidate set). No customer notice is sent. The closed timestamp starts the evidence-purge clocks; polling progress does not shorten them.
 
 The auto-close arm examines at most `limit * HELD_OPEN_SCAN_FACTOR` candidates and
 closes at most `limit` cases. It selects never-attempted cases first, then the
@@ -134,7 +134,7 @@ The compare-and-set also requires the problem to still be RESOLVED, so a problem
 
 ### 4. Evidence purge
 
-Closed cases 180 days past `closedAt` have their evidence deleted and their free text scrubbed, unless a legal hold, an open or recent appeal, or a live chargeback holds them (`purgeExpiredSupportEvidence()` in `lib/support/evidence-retention.ts`). At most 5 cases per run. The full rules are in [privacy and retention](08-privacy-and-retention.md#the-180-day-evidence-purge).
+A closed case's files are deleted 1 year after its latest `closedAt` and its free text is scrubbed 3 years after, unless a legal hold, an open or recent appeal, or a live chargeback holds it (`purgeExpiredSupportEvidence()` in `lib/support/evidence-retention.ts`). At most 5 cases per run across both stages. The full rules are in [privacy and retention](08-privacy-and-retention.md#the-evidence-purge).
 
 ### 5. Chat-access backstop
 

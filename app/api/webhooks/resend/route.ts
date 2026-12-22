@@ -11,6 +11,7 @@ import { Resend } from "resend";
 import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import { isUniqueViolation } from "@/lib/db/pg-errors";
 import { suppressRecipient } from "@/lib/email/suppression";
+import { scrubErasedMessageEventsTx } from "@/lib/compliance/erasure/notices";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
 import {
   lockNewsletterRows,
@@ -225,6 +226,7 @@ export async function POST(req: NextRequest) {
         },
         select: { id: true },
       });
+      await scrubErasedMessageEventsTx(tx, resendId);
 
       await applyRecipientEffects(tx, eventRow.id, type, data, recipients);
     });

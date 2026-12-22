@@ -1,7 +1,8 @@
 /**
- * "Resolve and next" resolves the open case and opens the next row of the list
- * the operator came from; "Skip" opens it without a change. With no next row
- * both return to the inbox, keeping the tab and filters.
+ * "Resolve and next" asks for the note the customer reads, resolves the case
+ * with it and opens the next row of the list the operator came from; "Skip"
+ * opens it without a change. With no next row both return to the inbox,
+ * keeping the tab and filters.
  */
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -28,7 +29,22 @@ jest.mock("../../components/dashboard/breadcrumb-override", () => ({
 jest.mock(
   "../../components/dashboard/backoffice/support/CaseConversation",
   () => ({
-    CaseConversation: () => null,
+    // Stands in for the saved-reply menu's "Send + Resolve" item.
+    CaseConversation: (props: {
+      onSelectReply: (macro: { body: string; thenStatus?: "RESOLVED" }) => void;
+    }) => (
+      <button
+        type="button"
+        onClick={() =>
+          props.onSelectReply({
+            body: "Your refund is on its way.",
+            thenStatus: "RESOLVED",
+          })
+        }
+      >
+        Send and resolve saved reply
+      </button>
+    ),
   }),
 );
 jest.mock("../../components/dashboard/backoffice/support/CaseDetails", () => ({
@@ -50,14 +66,14 @@ import { CASE_TOPICS } from "../../lib/support/case-topic";
 const HOUR = 3_600_000;
 const UPDATED = "2026-12-09T09:00:00.000Z";
 
-const workspace = (id: string) => ({
+const workspace = (id: string, status = "OPEN") => ({
   key: `c_${id}`,
   kind: "case",
   caseId: id,
   subject: "Charged twice",
   reference: "FAM-2026-000001",
   topic: "payments",
-  status: "OPEN",
+  status,
   priority: "HIGH",
   channel: "HUMAN",
   assignee: { id: "op-1", name: "Ravi" },
@@ -114,7 +130,7 @@ const mockFetch = jest.fn();
 const patches = () =>
   mockFetch.mock.calls.filter(([, init]) => init?.method === "PATCH");
 
-function renderCase(caseId: string, listIds: string[]) {
+function renderCase(caseId: string, listIds: string[], status = "OPEN") {
   mockFetch.mockImplementation(async (url: string, init?: RequestInit) => {
     const path = String(url);
     if (init?.method === "PATCH") return { ok: true, json: async () => ({}) };
@@ -131,7 +147,11 @@ function renderCase(caseId: string, listIds: string[]) {
           truncated: false,
         }),
       };
-    return { ok: true, json: async () => ({ data: workspace(caseId) }) };
+    if (init?.method === "POST") return { ok: true, json: async () => ({}) };
+    return {
+      ok: true,
+      json: async () => ({ data: workspace(caseId, status) }),
+    };
   });
   global.fetch = mockFetch as unknown as typeof fetch;
   render(
@@ -147,6 +167,17 @@ function renderCase(caseId: string, listIds: string[]) {
       />
     </QueryClientProvider>,
   );
+}
+
+/** "Resolve and next", then the note, then send. */
+async function resolveWithNote(note = "We refunded the duplicate charge.") {
+  fireEvent.click(screen.getByRole("button", { name: "Resolve and next" }));
+  const send = await screen.findByRole("button", { name: "Send and resolve" });
+  expect(send).toBeDisabled();
+  fireEvent.change(screen.getByLabelText(/Resolution note/), {
+    target: { value: note },
+  });
+  fireEvent.click(send);
 }
 
 beforeEach(() => jest.clearAllMocks());
@@ -171,11 +202,12 @@ it("resolves the case and opens the next one in the list it came from", async ()
     ),
   ).toBe(true);
 
-  fireEvent.click(screen.getByRole("button", { name: "Resolve and next" }));
+  await resolveWithNote();
   await waitFor(() => expect(patches()).toHaveLength(1));
   expect(patches()[0][0]).toBe("/api/support/cases/case-a");
   expect(JSON.parse(String(patches()[0][1].body))).toEqual({
     status: "RESOLVED",
+    closingMessage: "We refunded the duplicate charge.",
     expectedUpdatedAt: UPDATED,
   });
   await waitFor(() =>
@@ -194,7 +226,7 @@ it("returns to the inbox, on the same tab and filters, from the last case", asyn
       "/dashboard/staff/support?view=mine&priority=HIGH",
     ),
   );
-  fireEvent.click(screen.getByRole("button", { name: "Resolve and next" }));
+  await resolveWithNote();
   await waitFor(() =>
     expect(mockPush).toHaveBeenCalledWith(
       "/dashboard/staff/support?view=mine&priority=HIGH",
@@ -214,9 +246,34 @@ it("does not move on when the case could not be resolved", async () => {
         }
       : { ok: true, json: async () => ({ data: workspace("case-a") }) },
   );
-  fireEvent.click(screen.getByRole("button", { name: "Resolve and next" }));
+  await resolveWithNote("Refunded the duplicate.");
   await waitFor(() => expect(patches()).toHaveLength(1));
   expect(mockPush).not.toHaveBeenCalled();
+  // The note survives the failure, so a retry needs no retyping.
+  expect(screen.getByLabelText(/Resolution note/)).toHaveValue(
+    "Refunded the duplicate.",
+  );
+});
+
+it("sends a resolving saved reply's text to the customer on a case already resolved", async () => {
+  renderCase("case-a", ["case-a"], "RESOLVED");
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Send and resolve saved reply" }),
+  );
+  await waitFor(() =>
+    expect(
+      mockFetch.mock.calls.filter(([, init]) => init?.method === "POST"),
+    ).toHaveLength(1),
+  );
+  const [url, init] = mockFetch.mock.calls.find(
+    ([, call]) => call?.method === "POST",
+  ) as [string, RequestInit];
+  expect(url).toBe("/api/support/cases/case-a/messages");
+  expect(JSON.parse(String(init.body))).toMatchObject({
+    body: "Your refund is on its way.",
+    isInternal: false,
+  });
+  expect(patches()).toHaveLength(0);
 });
 
 it("shows one deadline chip, a copyable reference and email, and no always-on reassignment note", async () => {

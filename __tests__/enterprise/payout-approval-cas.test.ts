@@ -42,7 +42,6 @@ jest.mock("../../lib/redis", () => ({
 import prisma from "../../lib/prisma";
 import {
   approvePayout,
-  PayoutMakerCheckerError,
   rejectPayout,
 } from "../../lib/payments/payouts/payout-service";
 import { PayoutExpertPausedError } from "../../lib/payments/payouts/payout-controls";
@@ -74,7 +73,6 @@ const lockedExpert = { payoutsPausedAt: null as Date | null };
 
 beforeEach(() => {
   jest.clearAllMocks();
-  delete process.env.PAYOUT_MAKER_CHECKER_REQUIRED;
   cp.systemEvent.create.mockResolvedValue({ id: "se_1" });
   lockedExpert.payoutsPausedAt = null;
   cp.$transaction.mockImplementation((fn: (tx: unknown) => Promise<unknown>) =>
@@ -129,45 +127,27 @@ describe("approvePayout CAS", () => {
   });
 });
 
-describe("approvePayout maker-checker (#1902)", () => {
-  test("rejects self-approval with PayoutMakerCheckerError (403) when two ADMINs are active", async () => {
-    cp.expertPayout.findUnique.mockResolvedValueOnce(payoutRead("admin_1"));
-    cp.user.count.mockResolvedValueOnce(2);
+describe("approvePayout by the payout's own creator", () => {
+  test.each([1, 2])(
+    "the creator approves it with %i ADMIN rows: no admin count, no system event",
+    async (admins) => {
+      cp.expertPayout.findUnique.mockResolvedValueOnce(payoutRead("admin_1"));
+      cp.user.count.mockResolvedValue(admins);
+      cp.expertPayout.updateMany.mockResolvedValueOnce({ count: 1 });
 
-    await expect(approvePayout("payout_1", "admin_1")).rejects.toThrow(
-      PayoutMakerCheckerError,
-    );
-    expect(cp.expertPayout.updateMany).not.toHaveBeenCalled();
-  });
+      await approvePayout("payout_1", "admin_1");
 
-  test("allows solo-admin bootstrap self-approval when one ADMIN is active and emits WARN SystemEvent", async () => {
-    cp.expertPayout.findUnique.mockResolvedValueOnce(payoutRead("admin_solo"));
-    cp.user.count.mockResolvedValueOnce(1);
-    cp.expertPayout.updateMany.mockResolvedValueOnce({ count: 1 });
-
-    await approvePayout("payout_1", "admin_solo");
-
-    // A banned ADMIN is not an active one.
-    expect(cp.user.count).toHaveBeenCalledWith({
-      where: { role: "ADMIN", banned: false },
-    });
-    expect(cp.expertPayout.updateMany).toHaveBeenCalledWith({
-      where: { id: "payout_1", status: "PENDING" },
-      data: expect.objectContaining({
-        status: "APPROVED",
-        approvedBy: "admin_solo",
-      }),
-    });
-    expect(cp.systemEvent.create).toHaveBeenCalledWith(
-      expect.objectContaining({
+      expect(cp.expertPayout.updateMany).toHaveBeenCalledWith({
+        where: { id: "payout_1", status: "PENDING" },
         data: expect.objectContaining({
-          category: "PAYOUT",
-          severity: "WARN",
-          message: expect.stringContaining("PAYOUT_SOLO_ADMIN_SELF_APPROVAL"),
+          status: "APPROVED",
+          approvedBy: "admin_1",
         }),
-      }),
-    );
-  });
+      });
+      expect(cp.user.count).not.toHaveBeenCalled();
+      expect(cp.systemEvent.create).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("rejectPayout CAS", () => {

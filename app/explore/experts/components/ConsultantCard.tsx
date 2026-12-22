@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import Image from "next/image";
 import Link from "next/link";
 import type { IConsultantCardData } from "@/types/consultant";
+import { publicScoreCaption } from "@/lib/reviews-display";
 import { CompanyLogo } from "@/components/ui/company-logo";
 import {
   Star,
@@ -287,8 +288,7 @@ export const ConsultantCard = memo(function ConsultantCard({
                   </Link>
                 )}
               </div>
-              {/* #705 — a null score means too few rated sessions to publish
-                  one. Say that rather than printing 0.0. */}
+              {/* A null score means too few distinct reviewers to publish one; say so rather than printing 0.0. */}
               <div className="flex items-center gap-2 mt-2">
                 {consultant.rating !== null ? (
                   <>
@@ -302,8 +302,10 @@ export const ConsultantCard = memo(function ConsultantCard({
                   </>
                 ) : null}
                 <span className="text-sm text-muted-foreground">
-                  {consultant.reviewCount ?? consultant.reviews?.length ?? 0}{" "}
-                  reviews
+                  {publicScoreCaption(
+                    consultant.rating,
+                    consultant.reviewCount ?? 0,
+                  )}
                 </span>
               </div>
             </div>

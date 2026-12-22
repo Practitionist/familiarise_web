@@ -98,7 +98,7 @@ Auto-allocation itself has no client-side engine: the client submits `isAuto: tr
 | `slot-status-tokens.ts`          | Single colour vocabulary for slot availability states, shared by every calendar/grid surface            |
 | `slot-picker-focus.ts`           | Where the slot picker should be scrolled/focused when it opens, for every surface that places slots     |
 | `time-picker-subject.ts`         | Turns one appointment into what the reschedule page's slot picker needs                                 |
-| `manage-timings-subject.ts`      | Turns a consultation/subscription/webinar/class into what the "manage timings" page needs               |
+| `manage-timings-subject.ts`      | Turns a webinar or class into what the "manage timings" page needs                                      |
 
 ### Frontend Components (`components/scheduling/`)
 

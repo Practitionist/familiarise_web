@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { z } from "zod";
 
 /** Stream caps channel ids at 64 characters; the create action's `channelIdSchema` checks only `min(1)`. */
 export const STREAM_CHANNEL_ID_MAX = 64;
@@ -119,6 +120,8 @@ export function bookingOrgId(booking: {
   // and the reconciler in the first place.
   webinarPlan?: { organizationId: string | null } | null;
   classPlan?: { organizationId: string | null } | null;
+  /** A group seat's own sponsor, set when an organisation paid for that one seat. */
+  seat?: { organizationId: string | null } | null;
   appointment?: { organizationId: string | null } | null;
 }): string | null {
   return (
@@ -126,6 +129,7 @@ export function bookingOrgId(booking: {
     booking.mentorshipPlan?.organizationId ??
     booking.webinarPlan?.organizationId ??
     booking.classPlan?.organizationId ??
+    booking.seat?.organizationId ??
     booking.appointment?.organizationId ??
     null
   );
@@ -147,4 +151,14 @@ export function bookingOrgId(booking: {
 export function isChannelAlreadyExistsError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   return /already exists/i.test(error.message);
+}
+
+const organizationIdSchema = z.string().uuid();
+
+/** The organisation a Stream channel belongs to: the top-level `organization_id` on its data, or null. */
+export function organizationIdOfChannelData(
+  data: { organization_id?: unknown } | undefined,
+): string | null {
+  const parsed = organizationIdSchema.safeParse(data?.organization_id);
+  return parsed.success ? parsed.data : null;
 }

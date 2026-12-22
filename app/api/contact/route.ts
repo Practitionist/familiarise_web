@@ -26,10 +26,7 @@ import {
   turnstileVerifySecret,
   verifyTurnstileToken,
 } from "@/lib/turnstile";
-import { allocateTicketReference } from "@/lib/support/reference";
-import { supportDeadline } from "@/lib/support/deadline-policy";
-import { slaDeadlinesFor } from "@/lib/support/sla";
-import { stageSupportCaseIntakeTx } from "@/lib/support/case-service";
+import { createGrievanceCaseTx } from "@/lib/support/create-ticket";
 import {
   INTAKE_RECEIPT_EMAIL_TYPE,
   resolvePublicIntakeUserId,
@@ -47,7 +44,6 @@ import {
   DEMO_USE_CASES,
   DEMO_USE_CASE_VALUES,
 } from "@/app/enterprise/demo/constants";
-import { newId } from "@/lib/ids/new-id";
 import { optionalE164PhoneSchema } from "@/schemas/phone";
 
 const CATEGORY_SET = new Set<string>(INQUIRY_CATEGORIES.map((c) => c.value));
@@ -176,68 +172,45 @@ async function recordPublicGrievanceTicket(
     !sessionUser && !(await overRecipientCap(email, INTAKE_RECEIPT_EMAIL_TYPE));
 
   return prisma.$transaction(async (tx) => {
-    const now = new Date();
-    const ref = await allocateTicketReference(tx, now);
-    const caseId = newId();
-    const supportCase = await tx.supportCase.create({
-      data: {
-        id: caseId,
-        // Each grievance is its own scope: one holder carries every anonymous
-        // filing, so the open-case dedupe key must never merge them.
-        scopeKey: `GRIEVANCE:${caseId}`,
-        referenceNumber: ref,
-        title: `[Grievance] ${data.subject || "Public Grievance"}`,
-        description: sessionUser
-          ? data.message
-          : `Submitted via public form by ${name} <${email}>\n\n${data.message}`,
-        category: "GRIEVANCE",
-        status: "OPEN",
-        priority: "HIGH",
-        requesterUserId: ownerId,
-        submitterUserId: ownerId,
-        activeChannel: "HUMAN",
-        externalRequesterEmail: sessionUser ? null : email,
-        externalRequesterName: sessionUser ? null : name,
-        messageSeq: 1,
-        messages: {
-          create: {
-            seq: 1,
-            sender: "USER",
-            authorUserId: sessionUser?.id ?? null,
-            body: data.message,
-            metadata: sessionUser
-              ? { origin: "public-grievance" }
-              : { origin: "public-grievance", email, name },
-          },
-        },
-        events: {
-          create: {
-            kind: "CREATED",
-            toValue: "OPEN",
-            actorId: sessionUser?.id ?? null,
-          },
-        },
-        lastMessageAt: now,
-        ...slaDeadlinesFor("HIGH", now),
-        ...supportDeadline("GRIEVANCE", now),
-        receivedAt: now,
+    const supportCase = await createGrievanceCaseTx(tx, {
+      category: "GRIEVANCE",
+      ownerId,
+      title: `[Grievance] ${data.subject || "Public Grievance"}`,
+      description: sessionUser
+        ? data.message
+        : `Submitted via public form by ${name} <${email}>\n\n${data.message}`,
+      message: {
+        authorUserId: sessionUser?.id ?? null,
+        body: data.message,
+        metadata: sessionUser
+          ? { origin: "public-grievance" }
+          : { origin: "public-grievance", email, name },
       },
+      ...(sessionUser
+        ? {}
+        : { external: { email, name, receipt: sendReceipt } }),
     });
-    await stageSupportCaseIntakeTx(tx, supportCase, "USER");
     if (sendReceipt)
       await stageExternalIntakeReceiptTx(tx, {
         caseId: supportCase.id,
-        reference: ref,
+        reference: supportCase.referenceNumber,
         to: email,
       });
-    return ref;
+    return supportCase.referenceNumber;
   });
 }
 
-/**
- * Null when the token passes or Turnstile is off. A siteverify outage lets the
- * form through: a grievance must reach the officer within the statutory window.
- */
+/** A check that could not run refuses with a retry message; the grievance officer's address stays open. */
+const unverifiedRefusal = () =>
+  NextResponse.json(
+    {
+      error: CONTACT_CAPTCHA_COPY.unavailable,
+      code: "VERIFICATION_UNAVAILABLE",
+    },
+    { status: 503 },
+  );
+
+/** Null when the token passes, or when keys are unset off a deployed build (`next dev`, tests); never accepts unverified otherwise. */
 async function turnstileRefusal(
   req: NextRequest,
   ip: string,
@@ -248,7 +221,9 @@ async function turnstileRefusal(
     siteKey: process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY,
     sentryEnvironment,
   });
-  if (!secretKey) return null;
+  // Every deployed context carries the keys (production, previews, branch deploys); a build without them refuses.
+  if (!secretKey)
+    return process.env.NODE_ENV === "production" ? unverifiedRefusal() : null;
   const verdict = await verifyTurnstileToken(
     req.headers.get("x-captcha-response"),
     {
@@ -279,7 +254,7 @@ async function turnstileRefusal(
         op: "turnstile-siteverify",
         level: "warning",
       });
-      return null;
+      return unverifiedRefusal();
   }
 }
 

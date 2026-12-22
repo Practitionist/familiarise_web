@@ -13,6 +13,7 @@
  */
 
 import * as Sentry from "@sentry/nextjs";
+import { markChatDirty } from "@/lib/stream/chat-channel/dirty-mark";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
@@ -225,6 +226,10 @@ async function auditMemberChange(
     },
   };
   if (args.roleChanged) {
+    // A role decides who may read the organisation's team chats.
+    await markChatDirty(tx, [
+      { scope: "ORGANIZATION", scopeId: args.orgId, userId: current.userId },
+    ]);
     await tx.orgAuditLog.create({
       data: {
         ...base,
