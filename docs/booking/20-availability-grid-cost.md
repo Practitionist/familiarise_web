@@ -232,6 +232,20 @@ and the class pattern scheduler send the event through
 `lib/scheduling/use-availability-window.ts`, so their grids carry this
 behaviour.
 
+### A host planning their class again
+
+The weekly pattern form (`ClassPatternScheduler`) in its schedule mode replaces
+every saved session of an unsold or draft class, and the allocator's conflict
+read leaves the class's own appointment out for that save. The form's preview
+asks the grid the same question: it sends `replan=1` with the `classId` when the
+class already has sessions, and for the consultant who owns the class the route
+leaves that appointment out of the busy time exactly as it does for a move. The
+lead time is not touched: `replan=1` is not a purpose, so the cells keep the
+lead of whatever `purpose` the request names (a move's `purpose=reschedule`
+would have painted the 24-hour notice a new plan does not owe). Anyone else
+sending it still sees the sessions busy. The calendar view never sends it: a
+pick there adds to the saved sessions, so they stay busy to it.
+
 ### What the marker does not cover
 
 Two things, both deliberate, and both in the safe direction.

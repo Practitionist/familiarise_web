@@ -251,6 +251,10 @@ export async function GET(
     // A host moving their own webinar or class may land on that event's own time.
     const movingEvent =
       leadQuery.data.purpose === "reschedule" && Boolean(webinarId || classId);
+    // So may a host planning their class again: the save replaces its sessions.
+    // Unlike a move, the lead time stays the one the purpose names.
+    const freesOwnSessions =
+      movingEvent || (searchParams.get("replan") === "1" && Boolean(classId));
     // The booking horizon binds a 1:1 session, request or trial, placed or
     // moved: not a webinar, a class or a subscription's plan weeks.
     const horizonApplies = !webinarId && !classId && !requestedSubscriptionId;
@@ -261,7 +265,7 @@ export async function GET(
       includeAppointmentDetailsRequested ||
       requestedConsulteeUserId ||
       requestedSubscriptionId ||
-      movingEvent
+      freesOwnSessions
         ? await getSession()
         : null;
     // Ownership is a fact about the database, not about the session.
@@ -611,10 +615,10 @@ export async function GET(
     };
     let eventLookup: Promise<EventLookup> | null = null;
     const loadEvent = () => (eventLookup ??= readEvent());
-    // Only the owning host's move frees the event's own sessions; everyone
-    // else still sees them busy.
+    // Only the owning host's move or new plan frees the event's own sessions;
+    // everyone else still sees them busy.
     const excludedAppointmentId =
-      movingEvent && isOwningConsultant
+      freesOwnSessions && isOwningConsultant
         ? ((await loadEvent())?.appointmentId ?? null)
         : null;
 
@@ -792,7 +796,7 @@ export async function GET(
       endsAt: { gt: startDate },
     };
 
-    // The moving event's own appointment, left out of host and co-host occupancy.
+    // The moved or re-planned event's own appointment, left out of host and co-host occupancy.
     const notMovingEvent = excludedAppointmentId
       ? [{ id: { not: excludedAppointmentId } }]
       : [];

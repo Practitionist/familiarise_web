@@ -896,13 +896,14 @@ Nothing is renamed. A class checkout body gains one required key, and the class 
 
 ### 6.29 A draft class or webinar holds its host's time (`fix/draft-class-holds-time`)
 
-Nothing is renamed and nothing is removed. The grid read counts one more kind of busy time, and a detail viewer's booking entry gains one optional key.
+Nothing is renamed and nothing is removed. The grid read counts one more kind of busy time, a detail viewer's booking entry gains one optional key, and the read takes one more optional query parameter.
 
 | Route or reader                                                               | Dir | Old                                                                | New                                                                                                                                                                           |
 | ----------------------------------------------------------------------------- | --- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /api/scheduling/availability-with-allocation/[consultantId]`, every cell | res | a draft webinar's or class's sessions left their cells `available` | the confirmed sessions of a draft make their cells `fully-booked` (`isAllocated: true`) for the host and each accepted co-host, for every viewer; no key says why             |
 | the same route, `overlappingAppointments[]` (owning expert and staff only)    | res | `id`, `type`, `title`, `with`                                      | optional `draft: true` when the booking is the expert's own webinar or class still in `DRAFT`; absent otherwise. A client that ignores it shows the booking's title as before |
 | the same route, `ETag`                                                        | res | marker version `av6`                                               | `av7`: a tag issued before this change misses once                                                                                                                            |
+| the same route, query                                                         | req | `purpose=reschedule` was the only way to free an event's own time  | optional `replan=1` with `classId`: for the class's owning host its own sessions read as free, at the lead time the request's `purpose` names. Ignored for everyone else      |
 
 A client that validates slot picks against this read needs no change: the server already refused these times at save.
 

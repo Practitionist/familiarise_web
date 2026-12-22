@@ -335,7 +335,11 @@ writer produces that mix (the allocator's first save over an editor-saved draft
 is a re-plan that deletes the tentative rows). The draft never blocks itself:
 a re-plan and a publish leave out the event's own appointment
 (`excludeAppointmentIds`), and an add leaves nothing out, so its own saved
-sessions are busy to its next pick, as they must be.
+sessions are busy to its next pick, as they must be. The weekly pattern form's
+preview follows the save it leads to: planning a class that already has
+sessions again, it reads the grid with `replan=1`, which leaves the class's own
+appointment out for its owning host without changing the lead time
+(`__tests__/scheduling/class-pattern-scheduler-replan.test.tsx`).
 `__tests__/booking-algorithm/draft-event-occupancy.test.ts` pins the predicate
 and `draft-event-readers.test.ts` each reader on its own query.
 

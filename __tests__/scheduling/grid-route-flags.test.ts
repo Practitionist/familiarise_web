@@ -436,6 +436,42 @@ describe("an event's own sessions on a move", () => {
     for (const and of busyWheres()) expect(and).not.toContainEqual(notMoving);
     expect(other.headers.get("ETag")).not.toBe(own.headers.get("ETag"));
   });
+
+  it("frees them for a host planning the class again, at the booking lead time", async () => {
+    (prisma.class.findFirst as jest.Mock).mockResolvedValue({
+      appointment: { id: "appt-class" },
+      classPlan: { collaborators: [] },
+    });
+    const query = `${DAY_QUERY}&classId=class-1&replan=1`;
+    const ownSessions = { id: { not: "appt-class" } };
+    const busyWheres = () =>
+      mockedAppointments.mock.calls.map(
+        ([args]: [{ where: { AND: unknown[] } }]) => args.where.AND,
+      );
+
+    mockedSession.mockResolvedValue({
+      user: { id: "user-consultant", expertProfileId: CONSULTANT_ID },
+    });
+    const own = await GET(request(query), { params });
+    expect(own.status).toBe(200);
+    expect(busyWheres().length).toBeGreaterThan(0);
+    for (const and of busyWheres()) expect(and).toContainEqual(ownSessions);
+    // Planning again is not a move: the cells keep the booking lead, not 24 hours.
+    const plain = await GET(request(`${DAY_QUERY}&classId=class-1`), {
+      params,
+    });
+    expect((await own.json()).leadMs).toBe((await plain.json()).leadMs);
+
+    mockedAppointments.mockClear();
+    mockedSession.mockResolvedValue({
+      user: { id: "user-other", expertProfileId: "consultant-2" },
+    });
+    const other = await GET(request(query), { params });
+    expect(other.status).toBe(200);
+    for (const and of busyWheres()) {
+      expect(and).not.toContainEqual(ownSessions);
+    }
+  });
 });
 
 describe("a co-host's published hours", () => {
