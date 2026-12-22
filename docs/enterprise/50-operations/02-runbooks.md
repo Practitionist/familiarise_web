@@ -244,7 +244,11 @@ SELECT u.id, u.email, u.role, u."twoFactorEnabled",
        (SELECT count(*) FROM "TwoFactor"    t WHERE t."userId" = u.id) AS two_factor_rows,
        (SELECT count(*) FROM "Passkey"      p WHERE p."userId" = u.id) AS passkeys,
        (SELECT count(*) FROM "Session"      s WHERE s."userId" = u.id) AS sessions,
-       (SELECT count(*) FROM "Verification" v WHERE v.value    = u.id::text) AS pending_tokens
+       (SELECT count(*) FROM "Verification" v
+        WHERE v.value = u.id::text
+           OR v.identifier IN (
+             SELECT rtrim(translate(encode(sha256(convert_to(kind || '-otp-' || lower(u.email), 'UTF8')), 'base64'), '+/', '-_'), '=')
+             FROM unnest(ARRAY['email-verification', 'forget-password']) AS kind)) AS pending_tokens
 FROM "User" u
 WHERE u.email = lower('owner@example.com');
 ```
@@ -256,14 +260,17 @@ WHERE u.email = lower('owner@example.com');
 ```sql
 BEGIN;
 
--- Stop unless the id is an ADMIN.
+-- Stop unless the id is an active ADMIN; the password row stays locked, so no change of it runs beside this.
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM "User"
                  WHERE id = '00000000-0000-0000-0000-000000000000'::uuid
-                   AND role = 'ADMIN') THEN
-    RAISE EXCEPTION 'not an ADMIN: nothing changed';
+                   AND role = 'ADMIN' AND NOT banned) THEN
+    RAISE EXCEPTION 'not an active ADMIN: nothing changed';
   END IF;
+  PERFORM 1 FROM "Account"
+  WHERE "userId" = '00000000-0000-0000-0000-000000000000'::uuid
+    AND "providerId" = 'credential' FOR UPDATE;
 END $$;
 
 -- End every session and close its access-log row.
@@ -279,6 +286,11 @@ WHERE "sessionId" IN (SELECT id FROM ended) AND "endedAt" IS NULL;
 DELETE FROM "TwoFactor"    WHERE "userId" = '00000000-0000-0000-0000-000000000000'::uuid;
 DELETE FROM "Passkey"      WHERE "userId" = '00000000-0000-0000-0000-000000000000'::uuid;
 DELETE FROM "Verification" WHERE value    = '00000000-0000-0000-0000-000000000000';
+-- Emailed codes are stored under a hash of the address, not under the id.
+DELETE FROM "Verification" v
+USING "User" u, unnest(ARRAY['email-verification', 'forget-password']) AS kind
+WHERE u.id = '00000000-0000-0000-0000-000000000000'::uuid
+  AND v.identifier = rtrim(translate(encode(sha256(convert_to(kind || '-otp-' || lower(u.email), 'UTF8')), 'base64'), '+/', '-_'), '=');
 
 UPDATE "User"
 SET "twoFactorEnabled" = false, "updatedAt" = now()
@@ -304,9 +316,15 @@ COMMIT;
 
 It deletes the user's sessions (stamping their access-log rows `REVOKED`),
 their `TwoFactor` row, passkeys and pending tokens (sign-in challenges, reset
-and recovery links); updates one `User` row; and inserts one `OpsActionLog`
+and recovery links, emailed codes); updates one `User` row; and inserts one `OpsActionLog`
 row. The password is **not** changed: if it may be known to someone else,
 finish these steps and then use **Forgot password** before enrolling.
+
+It changes the same rows as the email link, and differs from it on purpose in
+four ways: it needs no link and no second factor on record, it does not wait 48
+hours after a password change (that is one of the reasons to use it), its audit
+row is `team.member.reset-2fa.break-glass`, and it sends nothing: no notice to
+the account or the other ADMINs and no ops-chat line (Step 4 posts it by hand).
 
 **Step 3. Verify.** Run Step 1 again: expect `twoFactorEnabled = false` and
 zero `two_factor_rows`, `passkeys`, `sessions` and `pending_tokens`. Then:

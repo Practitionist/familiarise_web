@@ -9,6 +9,7 @@ import path from "node:path";
 import { Client } from "pg";
 import type { PlatformRole } from "@prisma/client";
 import prisma from "../../lib/prisma";
+import { emailOtpVerificationIdentifiers } from "../../lib/auth/account-lifecycle";
 import { assertDisposableDatabase } from "./guard";
 
 const RUNBOOK = "docs/enterprise/50-operations/02-runbooks.md";
@@ -90,10 +91,24 @@ async function lockedOutOperator(tag: string, role: PlatformRole) {
       expiresAt: new Date(Date.now() + 600_000),
     },
   });
+  await prisma.verification.createMany({
+    data: emailOtpVerificationIdentifiers(email).map((identifier) => ({
+      identifier,
+      value: "hashed-code:0",
+      expiresAt: new Date(Date.now() + 600_000),
+    })),
+  });
   return user;
 }
 
-const state = async (userId: string) => ({
+const pendingOf = (userId: string, email: string) => ({
+  OR: [
+    { value: userId },
+    { identifier: { in: emailOtpVerificationIdentifiers(email) } },
+  ],
+});
+
+const state = async ({ id: userId, email }: { id: string; email: string }) => ({
   user: await prisma.user.findUniqueOrThrow({
     where: { id: userId },
     select: {
@@ -103,7 +118,7 @@ const state = async (userId: string) => ({
     },
   }),
   twoFactor: await prisma.twoFactor.count({ where: { userId } }),
-  tokens: await prisma.verification.count({ where: { value: userId } }),
+  tokens: await prisma.verification.count({ where: pendingOf(userId, email) }),
   accessLogs: await prisma.sessionAccessLog.findMany({
     where: { userId },
     select: { endedAt: true, endReason: true },
@@ -121,10 +136,10 @@ afterAll(async () => {
   await db.end();
   const users = await prisma.user.findMany({
     where: { email: { contains: `-${RUN}@example.test` } },
-    select: { id: true },
+    select: { id: true, email: true },
   });
   await prisma.verification.deleteMany({
-    where: { value: { in: users.map((u) => u.id) } },
+    where: { OR: users.map((u) => pendingOf(u.id, u.email)) },
   });
   await prisma.user.deleteMany({
     where: { id: { in: users.map((u) => u.id) } },
@@ -135,7 +150,8 @@ describe("the break-glass runbook SQL", () => {
   it("clears the ADMIN's second factor, sessions and pending tokens, keeps the password, audits once, and touches nobody else", async () => {
     const admin = await lockedOutOperator("admin", "ADMIN");
     const bystander = await lockedOutOperator("bystander", "ADMIN");
-    const bystanderBefore = await state(bystander.id);
+    const bystanderBefore = await state(bystander);
+    expect(bystanderBefore.tokens).toBe(3);
 
     const check = await db.query(forUser(runbookSql("check"), admin));
     expect(check.rows).toEqual([
@@ -145,7 +161,7 @@ describe("the break-glass runbook SQL", () => {
         two_factor_rows: "1",
         passkeys: "1",
         sessions: "2",
-        pending_tokens: "1",
+        pending_tokens: "3",
       }),
     ]);
 
@@ -161,7 +177,8 @@ describe("the break-glass runbook SQL", () => {
         pending_tokens: "0",
       }),
     ]);
-    const after = await state(admin.id);
+    const after = await state(admin);
+    expect(after.tokens).toBe(0);
     expect(after.user.accounts).toEqual([{ password: "kept-hash-admin" }]);
     expect(after.accessLogs).toEqual([
       { endedAt: expect.any(Date), endReason: "REVOKED" },
@@ -171,21 +188,33 @@ describe("the break-glass runbook SQL", () => {
     expect(audit.rows.map((r) => r.action)).toEqual([
       "team.member.reset-2fa.break-glass",
     ]);
-    expect(await state(bystander.id)).toEqual(bystanderBefore);
+    expect(await state(bystander)).toEqual(bystanderBefore);
   });
 
-  it("refuses an id that is not an ADMIN and changes nothing", async () => {
-    const staff = await lockedOutOperator("staff", "STAFF");
-    const before = await state(staff.id);
+  it.each(["staff", "banned"])(
+    "refuses a %s account and changes nothing",
+    async (tag) => {
+      const staff = await lockedOutOperator(
+        tag,
+        tag === "staff" ? "STAFF" : "ADMIN",
+      );
+      if (tag === "banned") {
+        await prisma.user.update({
+          where: { id: staff.id },
+          data: { banned: true },
+        });
+      }
+      const before = await state(staff);
 
-    await expect(db.query(forUser(runbookSql("reset"), staff))).rejects.toThrow(
-      "not an ADMIN: nothing changed",
-    );
-    await db.query("ROLLBACK");
+      await expect(
+        db.query(forUser(runbookSql("reset"), staff)),
+      ).rejects.toThrow("not an active ADMIN: nothing changed");
+      await db.query("ROLLBACK");
 
-    expect(await state(staff.id)).toEqual(before);
-    expect(
-      await prisma.opsActionLog.count({ where: { targetId: staff.id } }),
-    ).toBe(0);
-  });
+      expect(await state(staff)).toEqual(before);
+      expect(
+        await prisma.opsActionLog.count({ where: { targetId: staff.id } }),
+      ).toBe(0);
+    },
+  );
 });
