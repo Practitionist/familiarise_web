@@ -6,7 +6,6 @@ export const STREAM_LIFECYCLE_JOBS = [
   "reconcile-orphaned-recordings",
   "wind-down-deactivated-orgs",
   "stream-sync",
-  "expire-event-channels",
 ] as const;
 
 export const TARGETS = [
@@ -44,7 +43,7 @@ export const TARGETS = [
   "reconcile-payout-status",
   "process-data-exports",
   "drain-vendor-revocations",
-  "reconcile-stream-memberships",
+  "reconcile-chat-channels",
   "vest-referral-credits",
   "support-sla-sweep",
   "purge-deleted-documents",
@@ -135,7 +134,6 @@ export const TARGET_BACKGROUND_FUNCTIONS: Partial<Record<Target, string>> = {
   "reconcile-orphaned-recordings": "stream-maintenance-background",
   "wind-down-deactivated-orgs": "stream-maintenance-background",
   "stream-sync": "stream-maintenance-background",
-  "expire-event-channels": "stream-maintenance-background",
 };
 
 /** The batch size a target gets when it is not listed in {@link TARGET_LIMITS}. */
@@ -195,7 +193,7 @@ const TARGET_LIMITS: Partial<Record<Target, number | null>> = {
   "reconcile-disputes": 10,
   "reconcile-ledgers": null,
   "tds-return-draft": null,
-  "reconcile-stream-memberships": 50,
+  "reconcile-chat-channels": 30,
   "stream-control-plane-drift": null,
   "transfer-recordings": null,
   "reconcile-sessions": 5,
@@ -221,7 +219,6 @@ const TARGET_LIMITS: Partial<Record<Target, number | null>> = {
   "reconcile-orphaned-recordings": null,
   "wind-down-deactivated-orgs": null,
   "stream-sync": null,
-  "expire-event-channels": null,
 };
 
 /**
@@ -292,7 +289,6 @@ export const TARGET_EVERY_MINUTES: Partial<Record<Target, number>> = {
   "reconcile-disputes": 60,
   "reconcile-ledgers": 60,
   "tds-return-draft": 60,
-  "reconcile-stream-memberships": 60,
   "stream-control-plane-drift": 60,
   "transfer-recordings": 15,
   "reconcile-sessions": 30,
@@ -321,7 +317,8 @@ export const TARGET_EVERY_MINUTES: Partial<Record<Target, number>> = {
   "reconcile-orphaned-recordings": 60,
   "wind-down-deactivated-orgs": 60,
   "stream-sync": 60,
-  "expire-event-channels": 60,
+  // Every tick at 5 to 60 minutes is full on some day; prompt chat work rides the after-commit pass and the open route.
+  "reconcile-chat-channels": 90,
 };
 
 /**
@@ -389,7 +386,7 @@ export const TARGET_OFFSET_MINUTES: Partial<Record<Target, number>> = {
   "reconcile-gateway-settlements": 55,
   "reconcile-ledgers": 55,
   "tds-return-draft": 55,
-  "reconcile-stream-memberships": 20,
+  "reconcile-chat-channels": 65,
   "stream-control-plane-drift": 15,
   "transfer-recordings": 0,
   "reconcile-sessions": 10,
@@ -414,7 +411,6 @@ export const TARGET_OFFSET_MINUTES: Partial<Record<Target, number>> = {
   "reconcile-orphaned-recordings": 25,
   "wind-down-deactivated-orgs": 55,
   "stream-sync": 50,
-  "expire-event-channels": 55,
 };
 
 /** Regression ceiling for due work, enforced by the calendar test. */
@@ -453,7 +449,6 @@ export const TARGET_WINDOWS: Partial<Record<Target, CalendarWindow>> = {
   "reconcile-orphaned-recordings": { startMinuteUtc: 0, windowMinutes: 180 },
   "wind-down-deactivated-orgs": { startMinuteUtc: 180, windowMinutes: 180 },
   "stream-sync": { startMinuteUtc: 480, windowMinutes: 180 },
-  "expire-event-channels": { startMinuteUtc: 480, windowMinutes: 180 },
   "create-payout-batch": {
     weekdayUtc: 1,
     startMinuteUtc: 1200,
@@ -494,7 +489,6 @@ export const TARGET_WINDOWS: Partial<Record<Target, CalendarWindow>> = {
     startMinuteUtc: 60,
     windowMinutes: 120,
   },
-  "reconcile-stream-memberships": { startMinuteUtc: 0, windowMinutes: 180 },
   // Every hour but 03:50 UTC, the one :50 tick with no free slot (the ops digest's).
   "remind-product-reviews": { startMinuteUtc: 240, windowMinutes: 1380 },
   "stream-control-plane-drift": { startMinuteUtc: 75, windowMinutes: 60 },
@@ -688,7 +682,7 @@ const TARGET_TIMEOUTS_MS: Partial<Record<Target, number>> = {
   "reconcile-disputes": 20_000,
   "reconcile-ledgers": 20_000,
   "tds-return-draft": 20_000,
-  "reconcile-stream-memberships": 24_000,
+  "reconcile-chat-channels": 24_000,
   "reconcile-sessions": 24_000,
   "prune-system-job-executions": 24_000,
   "prune-system-events": 20_000,
