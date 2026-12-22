@@ -14,7 +14,7 @@ import {
   withStreamCircuitBreaker,
 } from "@/lib/stream-client";
 
-/** Stream's one usable queryCalls page; its `next` cursor is refused (see scripts/stream/backfill-call-member-role.ts). */
+/** Stream's one usable queryCalls page; its `next` cursor is refused (see scripts/backfill/backfill-call-member-role.ts). */
 const ONGOING_PAGE_SIZE = 100;
 export const STREAM_LOOKUP_TIMEOUT_MS = 5_000;
 
