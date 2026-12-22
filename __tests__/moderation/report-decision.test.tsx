@@ -219,7 +219,7 @@ it("asks for the suspension length only after Suspend is chosen, and sends it wi
   expect(within(dialog).queryByLabelText("Reason")).toBeNull();
   expect(
     await within(dialog).findByText(
-      /cancels 3 upcoming bookings: 1 they booked and 2 they host/,
+      /cancels 3 upcoming bookings: 1 they booked and 2 they host.* with an open dispute, is left for a person to decide/,
     ),
   ).toBeInTheDocument();
   expect(

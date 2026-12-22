@@ -12,7 +12,7 @@ import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { typedConfirmShape } from "@/lib/backoffice/typed-confirm-door";
 import { overturnSessionOutcome } from "@/lib/backoffice/session-outcomes";
 
-/** How many paid seats a void of this session can refund, for the dialogs that ask REFUND. */
+/** How many paid seats a void of this session refunds or leaves to a person, for the dialogs that ask REFUND. */
 export async function GET(
   _req: Request,
   { params }: { params: Promise<{ occurrenceId: string }> },

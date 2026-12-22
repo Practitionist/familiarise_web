@@ -382,14 +382,16 @@ it.each([
       ok: true,
       json: async (): Promise<never> =>
         (url.endsWith("/occ-1/outcome")
-          ? { paidSeats: 4 }
+          ? { refundedSeats: 3, reviewSeats: 1 }
           : { items: [row], total: 1, page: 1, pageSize: 20 }) as never,
     }));
     renderCard();
     fireEvent.click((await screen.findAllByRole("button", { name: open }))[0]);
     const dialog = within(await screen.findByRole("dialog"));
     expect(
-      await dialog.findByText(/^4 paid seats held this session/),
+      await dialog.findByText(
+        /3 paid seats refunded for it, 1 left for a person to decide/,
+      ),
     ).toBeInTheDocument();
     fireEvent.change(dialog.getByLabelText("Reason (kept in the audit log)"), {
       target: { value: "The host never joined" },

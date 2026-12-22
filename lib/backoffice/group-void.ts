@@ -4,49 +4,46 @@ import prisma from "@/lib/prisma";
 import { assertTypedConfirm } from "@/lib/backoffice/typed-confirm-door";
 import { voidWord } from "@/lib/backoffice/void-word";
 import {
+  missedSessionClaim,
   PAID_SEAT_PAYMENT_WHERE,
-  SEAT_HELD_SESSION_SELECT,
-  seatHeldSession,
+  seatsOfPayments,
 } from "@/lib/booking/seat-session";
 import type { VoidImpact } from "@/schemas/backoffice/door-impact";
 
-const SEAT_STATUSES = ["HELD", "CONFIRMED", "ATTENDED"] as const;
-
-/** The seats a void of this session can refund: paid, by the learner or an organisation, and holding the session. */
+/** What a void of this session leaves the settle job to do, by the job's own seat match and claim. */
 export async function readVoidImpact(
   occurrenceId: string,
 ): Promise<VoidImpact | null> {
   const session = await prisma.appointmentOccurrence.findUnique({
-    relationLoadStrategy: "join",
     where: { id: occurrenceId },
     select: {
+      appointmentId: true,
       startsAt: true,
       ordinal: true,
-      appointment: {
-        select: {
-          classId: true,
-          participants: {
-            where: {
-              role: "LEARNER",
-              status: { in: [...SEAT_STATUSES] },
-              payment: { is: PAID_SEAT_PAYMENT_WHERE },
-            },
-            select: SEAT_HELD_SESSION_SELECT,
-          },
-        },
-      },
+      appointment: { select: { classId: true } },
     },
   });
   if (!session) return null;
-  const { classId, participants } = session.appointment;
-  const paidSeats = participants.filter((seat) =>
-    seatHeldSession(seat, {
-      startsAt: session.startsAt,
-      ordinal: session.ordinal,
-      isClass: !!classId,
-    }),
-  ).length;
-  return { paidSeats };
+  const { appointmentId } = session;
+  const payments = await prisma.payment.findMany({
+    where: { ...PAID_SEAT_PAYMENT_WHERE, appointmentId },
+    select: { id: true, userId: true, createdAt: true, paymentIntent: true },
+  });
+  const seats = await seatsOfPayments(prisma, appointmentId, payments);
+  const impact: VoidImpact = { refundedSeats: 0, reviewSeats: 0 };
+  for (const payment of payments) {
+    const seat = seats.get(payment.id);
+    const claim = seat
+      ? missedSessionClaim(
+          { ...session, isClass: !!session.appointment.classId },
+          seat,
+          payment,
+        )
+      : "none";
+    if (claim === "refund") impact.refundedSeats += 1;
+    else if (claim !== "none") impact.reviewSeats += 1;
+  }
+  return impact;
 }
 
 /**

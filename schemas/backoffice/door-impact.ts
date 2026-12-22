@@ -11,6 +11,11 @@ export const cancelImpactSchema = z.object({
 });
 export type CancelImpact = z.infer<typeof cancelImpactSchema>;
 
-/** `GET /api/admin/sessions/[occurrenceId]/outcome`: the paid seats that held the session. */
-export const voidImpactSchema = z.object({ paidSeats: count });
+/** `GET /api/admin/sessions/[occurrenceId]/outcome`: what voiding the session leaves for its paid seats. */
+export const voidImpactSchema = z.object({
+  /** Seats the settle job refunds if the session is not made up. */
+  refundedSeats: count,
+  /** Seats it hands to a person: still on hold, paid with credit, or with no record of what they bought. */
+  reviewSeats: count,
+});
 export type VoidImpact = z.infer<typeof voidImpactSchema>;

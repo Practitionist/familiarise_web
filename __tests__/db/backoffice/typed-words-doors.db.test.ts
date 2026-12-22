@@ -15,7 +15,9 @@ import {
   seatClassBuyer,
   seedClassUnderWay,
 } from "../booking/harness-class-series";
+import { refundOnRowsEachTest } from "../booking/harness-refunds";
 import { seedHeldSeat, seedWebinar } from "../booking/harness-seats";
+import { settleCancelledSessionForOne } from "../../../scripts/appointments/settle-cancelled-sessions";
 
 jest.mock("../../../lib/auth-helpers", () =>
   jest.requireActual("../booking/harness-edges").opsAdminAuthMock(),
@@ -48,6 +50,8 @@ import { POST as declare } from "../../../app/api/admin/incidents/route";
 import { POST as moderate } from "../../../app/api/staff/moderation/reports/[reportId]/action/route";
 import { GET as cancelImpact } from "../../../app/api/admin/users/[userId]/cancel-impact/route";
 
+refundOnRowsEachTest();
+
 const REASON = "Checked with both sides on the phone";
 const request = (body?: object) =>
   new NextRequest("https://db-tier.invalid/api", {
@@ -73,7 +77,10 @@ beforeAll(async () => {
   Object.assign(opsAdmin, { id: (await seedUser("ADMIN")).userId });
 });
 
-/** A class with one seat on a card, one an organisation's wallet paid for, one nobody paid for and one mid-checkout. */
+/**
+ * A class whose settle refunds three seats: a card's, an organisation's, and an older one with no payment link.
+ * A paid seat still HELD and one paid in credit go to a person; a free seat and one mid-checkout are owed nothing.
+ */
 async function classWithSeats() {
   const cls = await seedClassUnderWay(await seedHost(), SHAPE);
   await seatClassBuyer(cls, SHAPE);
@@ -92,6 +99,24 @@ async function classWithSeats() {
       organizationId: org.id,
     },
   });
+  const unlinked = await seatClassBuyer(cls, SHAPE);
+  await prisma.appointmentParticipant.updateMany({
+    where: { paymentId: unlinked.paymentId },
+    data: { paymentId: null },
+  });
+  const held = await seatClassBuyer(cls, SHAPE);
+  await prisma.appointmentParticipant.updateMany({
+    where: { paymentId: held.paymentId },
+    data: { status: "HELD" },
+  });
+  const credit = await seatClassBuyer(cls, { ...SHAPE, price: 0 });
+  await prisma.payment.update({
+    where: { id: credit.paymentId },
+    data: {
+      paymentIntent: `free_dbtier_${randomUUID()}`,
+      originalAmountPaise: BigInt(SHAPE.price),
+    },
+  });
   await seatClassBuyer(cls, { ...SHAPE, price: 0 });
   await seatClassBuyer(cls, SHAPE, { unpaid: true });
   return cls;
@@ -103,7 +128,8 @@ describe("voiding a group session", () => {
     const held = cls.occurrenceIds[0];
 
     expect(await (await previewOutcome(request(), at(held))).json()).toEqual({
-      paidSeats: 2,
+      refundedSeats: 3,
+      reviewSeats: 2,
     });
     const refused = await setOutcome(
       request({ outcome: "PLATFORM_OUTAGE" }),
@@ -131,6 +157,40 @@ describe("voiding a group session", () => {
     ).toBe(200);
   });
 
+  it("the counts are what the settle job then does: three refunds and two items for a person", async () => {
+    const cls = await classWithSeats();
+    const id = cls.occurrenceIds[0];
+    const windowOver = new Date(Date.now() - 15 * 24 * HOUR_MS);
+    await prisma.appointmentOccurrence.update({
+      where: { id },
+      data: {
+        completionStatus: "VOIDED",
+        voidedAt: windowOver,
+        outcome: "PLATFORM_OUTAGE",
+        outcomeAt: windowOver,
+      },
+    });
+    const impact = await (await previewOutcome(request(), at(id))).json();
+
+    const settled = await settleCancelledSessionForOne(id);
+    const review = await prisma.systemEvent.count({
+      where: {
+        OR: [
+          { correlationId: { startsWith: `held-paid-seat:${id}:` } },
+          {
+            correlationId: { startsWith: "partial-credit:" },
+            context: { path: ["occurrenceId"], equals: id },
+          },
+        ],
+      },
+    });
+    expect(impact).toEqual({
+      refundedSeats: settled.refunded,
+      reviewSeats: review,
+    });
+    expect([settled.refunded, review]).toEqual([3, 2]);
+  });
+
   it("a webinar nobody paid for says no seat can be refunded, and still asks", async () => {
     const webinar = await seedWebinar({
       capacity: 10,
@@ -145,7 +205,8 @@ describe("voiding a group session", () => {
       data: { completionStatus: "COMPLETED" },
     });
     expect(await (await previewOutcome(request(), at(id))).json()).toEqual({
-      paidSeats: 0,
+      refundedSeats: 0,
+      reviewSeats: 0,
     });
     expect(
       (await setOutcome(request({ outcome: "HOST_ABSENT" }), at(id))).status,

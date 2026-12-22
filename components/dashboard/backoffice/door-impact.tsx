@@ -11,26 +11,35 @@ import {
   type VoidImpact,
 } from "@/schemas/backoffice/door-impact";
 
-const upcoming = (count: number) =>
-  `${count} upcoming booking${count === 1 ? "" : "s"}`;
+const counted = (count: number, noun: string) =>
+  `${count} ${noun}${count === 1 ? "" : "s"}`;
+
+/** What the bulk cancel sends back by itself, and what it leaves for a person. */
+const CANCEL_REFUNDS =
+  "Every paid session not yet held is refunded in full; a part-used booking paid with credit, or one with an open dispute, is left for a person to decide. This cannot be undone.";
 
 /** What a ban or suspension cancels, in words; without a count it says what happens to any there are. */
 export function cancelImpactText(impact: CancelImpact | undefined): string {
   if (!impact)
-    return "Any upcoming bookings they made or host are cancelled, and every paid session not yet held is refunded in full. This cannot be undone.";
+    return `Any upcoming bookings they made or host are cancelled. ${CANCEL_REFUNDS}`;
   const total = impact.booked + impact.hosted;
   if (total === 0)
     return "They have no upcoming bookings of their own, so nothing is cancelled or refunded.";
-  return `This cancels ${upcoming(total)}: ${impact.booked} they booked and ${impact.hosted} they host, for everyone in them. Every paid session not yet held is refunded in full. This cannot be undone.`;
+  return `This cancels ${counted(total, "upcoming booking")}: ${impact.booked} they booked and ${impact.hosted} they host, for everyone in them. ${CANCEL_REFUNDS}`;
 }
 
-/** What voiding a class or webinar session refunds, in words. */
+/** What voiding a class or webinar session does for its paid seats, in words. */
 export function voidImpactText(impact: VoidImpact | undefined): string {
   if (!impact)
-    return "Every paid seat that held this session is refunded for it unless it is made up within 14 days. A refund cannot be undone.";
-  if (impact.paidSeats === 0)
+    return "Unless this session is made up within 14 days, the paid seats that held it are refunded for it; one on hold, paid with credit or with no record of what it bought is left for a person to decide. A refund cannot be undone.";
+  const { refundedSeats, reviewSeats } = impact;
+  if (refundedSeats + reviewSeats === 0)
     return "No paid seat held this session, so nobody is refunded.";
-  return `${impact.paidSeats} paid seat${impact.paidSeats === 1 ? "" : "s"} held this session. Unless it is made up within 14 days, each is refunded for it. A refund cannot be undone.`;
+  const review =
+    reviewSeats > 0
+      ? `, ${reviewSeats} left for a person to decide (on hold, paid with credit, or with no record of what they bought)`
+      : "";
+  return `Unless this session is made up within 14 days: ${counted(refundedSeats, "paid seat")} refunded for it${review}. A refund cannot be undone.`;
 }
 
 /** The suspend and ban dialogs' banner, counted when the dialog opens. */
