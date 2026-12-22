@@ -224,7 +224,9 @@ the pending contract folders. It has two jobs:
    the input for the hand start: an automatic run has no input, so the gate
    would refuse it after an approval that achieves nothing. Reading from the
    last migrated commit, not from the previous push, also catches a contract
-   whose own run was cancelled in the queue. Because this job has no
+   whose own run did not apply it. On a push, also end the run when the range
+   holds no migration change, so the workflow needs no path filter. Because
+   this job has no
    environment, a refused or ended run creates and touches nothing.
 2. **Migrate, in the picked environment.** Then, in order:
    1. Check the database URL belongs to this environment: an environment secret

@@ -52,6 +52,7 @@ import {
   type LedgerAccountKind,
   PaymentStatus,
   Prisma,
+  type RefundPurpose,
   RefundStatus,
   PlatformRole,
 } from "@prisma/client";
@@ -253,8 +254,12 @@ const seatFields = (seat: SeatDecision | undefined) =>
       }
     : {};
 
-/** What a keyed refund request asks for: its payment, and the amount when it names one. */
-export type RefundReplayRequest = { paymentId: string; amountPaise?: number };
+/** What a keyed refund request asks for: its payment, and the amount and purpose when it names them. */
+export type RefundReplayRequest = {
+  paymentId: string;
+  amountPaise?: number;
+  purpose?: RefundPurpose;
+};
 
 /**
  * #1780 — the refund already recorded under `dedupeKey`, as a no-op result.
@@ -274,6 +279,7 @@ export async function findDedupedRefund(
       amountPaise: true,
       status: true,
       metadata: true,
+      purpose: true,
       endsSeat: true,
     },
   });
@@ -349,15 +355,20 @@ export class RefundReplayExpiredError extends RefundValidationError {
   }
 }
 
-/** A stored refund replays only for its own payment and, when the request names one, its own amount. */
+/** A stored refund replays only for its own payment and, when the request names them, its own amount and purpose. */
 export function assertRefundReplayMatches(
-  stored: { paymentId: string; amountPaise: number | bigint },
+  stored: {
+    paymentId: string;
+    amountPaise: number | bigint;
+    purpose: RefundPurpose | null;
+  },
   request: RefundReplayRequest,
 ): void {
   if (
     stored.paymentId === request.paymentId &&
     (request.amountPaise === undefined ||
-      Number(stored.amountPaise) === request.amountPaise)
+      Number(stored.amountPaise) === request.amountPaise) &&
+    (request.purpose === undefined || stored.purpose === request.purpose)
   )
     return;
   throw new RefundKeyReusedError(request);
@@ -705,6 +716,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
               // Random v4, not newId(): a unique placeholder for the gateway reference.
               refundId: `pending_${globalThis.crypto.randomUUID()}`,
               dedupeKey: input.dedupeKey ?? null,
+              purpose: input.purpose ?? null,
               ...(input.supportRecommendationId
                 ? {
                     supportRecommendation: {

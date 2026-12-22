@@ -124,3 +124,7 @@ opencode.json
 
 # Agent worktree jest helper (local only)
 jt.sh
+
+# Test reports that scripts/dev/vitest/compare.py reads
+/jest-report.json
+/vitest-report.json

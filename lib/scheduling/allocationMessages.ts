@@ -473,6 +473,10 @@ const ALLOCATION_ERROR_TOASTS: Record<
     title: "Co-host unavailable",
     variant: "destructive",
   },
+  COHOST_OUTSIDE_HOURS: {
+    title: "Outside a co-host's hours",
+    variant: "destructive",
+  },
   USE_RETIME: {
     title: "This event already has booked seats, so move it instead",
     variant: "destructive",

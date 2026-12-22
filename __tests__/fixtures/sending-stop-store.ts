@@ -1,7 +1,7 @@
 /**
  * An in-memory `EmailSendingStop` table for unit tests: the reads, the
- * conditional claim, release and end of a trial, and the atomic upsert that
- * records a refusal, with the same match rules as the SQL. The quota numbers
+ * conditional claim and release of a trial, its end by the recording of an
+ * accepted send, and the atomic upsert that records a refusal, with the same match rules as the SQL. The quota numbers
  * are set by the test; the statement that records them runs on the database tier.
  */
 import type { EmailSendingStopReason, Prisma } from "@prisma/client";
@@ -173,6 +173,18 @@ export function fakeStopStore(
       }
       // The queue behind a refusal: one row, in one piece.
       if (text.includes("SKIP LOCKED")) return [{ id: "queued" }];
+      // An accepted send recorded with the claim it held ends the refusal, as the recording statement does.
+      const trial = sql.findIndex((part) =>
+        part.startsWith('::boolean AND cur."trialUntil" = '),
+      );
+      if (
+        row?.trialUntil &&
+        trial > 0 &&
+        values[trial - 1] === true &&
+        instantMatches(row.trialUntil, values[trial])
+      ) {
+        row = { ...row, ...NO_STOP, alertedAt: null };
+      }
       // Other row locks answer nothing, and recorded counts are database arithmetic: only a refusal is played here.
       if (!text.includes('"refusal", "refusedAt", "until", "createdAt"')) {
         return [];

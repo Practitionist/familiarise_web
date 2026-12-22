@@ -367,9 +367,9 @@ export async function validateSlotAvailability(
  */
 export async function assertConsulteeHasNoOverlappingSession(
   tx: Tx,
-  window: ConsulteeWindow,
+  args: ConsulteeWindows<SessionWindow>,
 ): Promise<void> {
-  if (await consulteeHasOverlappingSession(tx, window)) {
+  if ((await findConsulteeOverlaps(tx, args)).length > 0) {
     throw consulteeOverlapError();
   }
 }
@@ -379,73 +379,96 @@ export function consulteeOverlapError(): Error {
   return new Error("You already have a session booked during this time.");
 }
 
-type ConsulteeWindow = {
+type SessionWindow = { startsAt: string | Date; endsAt: string | Date };
+
+type ConsulteeWindows<W extends SessionWindow> = {
   userId: string;
-  startsAt: string | Date;
-  endsAt: string | Date;
-  /** #1463 — the buyer's own open order for exactly this window. */
+  windows: readonly W[];
+  /** The buyer's own open order for these windows, or the event being bought. */
   selfHoldAppointmentIds: string[];
 };
 
 /** Whether the buyer already holds a live session overlapping the window (the predicate above). */
 export async function consulteeHasOverlappingSession(
   tx: Tx,
-  window: ConsulteeWindow,
+  {
+    startsAt,
+    endsAt,
+    ...buyer
+  }: SessionWindow & Omit<ConsulteeWindows<SessionWindow>, "windows">,
 ): Promise<boolean> {
+  const windows = [{ startsAt, endsAt }];
+  return (await findConsulteeOverlaps(tx, { ...buyer, windows })).length > 0;
+}
+
+/** The windows that overlap a live session the buyer already holds, in two reads however many are asked. */
+export async function findConsulteeOverlaps<W extends SessionWindow>(
+  tx: Tx,
+  { userId, windows, selfHoldAppointmentIds }: ConsulteeWindows<W>,
+): Promise<W[]> {
+  if (windows.length === 0) return [];
   // An expert buying from another expert is busy on their own calendar too:
   // their hosted sessions and ACCEPTED co-host seats, not only their seats.
   const buyerProfile = await tx.expertProfile.findUnique({
-    where: { userId: window.userId },
+    where: { userId },
     select: { id: true },
   });
   const now = new Date();
-  const conflict = await tx.appointment.findFirst({
+  const overlapping = {
+    // The buyer's calendar is arbitrated by the same occurrence rule as the
+    // consultant's (buildConsultantOccupancyWhere).
+    ...OCCUPYING_OCCURRENCE_WHERE,
+    // Each window on its own: a session in the gap between two never matches.
+    OR: windows.map((window) => ({
+      startsAt: { lt: new Date(window.endsAt) },
+      endsAt: { gt: new Date(window.startsAt) },
+    })),
+  } satisfies Prisma.AppointmentOccurrenceWhereInput;
+  const conflicts = await tx.appointment.findMany({
+    relationLoadStrategy: "join",
     where: {
       AND: [
         buyerProfile
-          ? buildConsultantOccupancyWhere(buyerProfile.id, window.userId, now)
+          ? buildConsultantOccupancyWhere(buyerProfile.id, userId, now)
           : { OR: buildOccupiedAppointmentFilter() },
-        // #1319 — parity with step 1 of validateSlotAvailability.
+        // Parity with step 1 of validateSlotAvailability.
         { NOT: buildDeadHoldFilter(now) },
-        // #1463 — the buyer's own open order for this exact window is the thing
-        // they are trying to finish paying for, not a competing session on their
-        // calendar. Without this the availability fix would only move the wall
-        // one query to the right.
-        ...(window.selfHoldAppointmentIds.length > 0
-          ? [{ NOT: { id: { in: window.selfHoldAppointmentIds } } }]
+        // The buyer's own open order is what they are trying to finish paying
+        // for, not a competing session on their calendar.
+        ...(selfHoldAppointmentIds.length > 0
+          ? [{ NOT: { id: { in: selfHoldAppointmentIds } } }]
           : []),
-        // userId (User.id) is the right scope — the roster keys on User, not
-        // LearnerProfile, so this catches conflicts from any org and from
-        // marketplace bookings with no org at all.
+        // The roster keys on User, so this catches conflicts from any org and
+        // from bookings with no org at all.
         ...(buyerProfile
           ? []
           : [
               {
                 participants: {
                   some: {
-                    ...liveParticipant(window.userId),
+                    ...liveParticipant(userId),
                     // A seat whose own payment lapsed no longer holds the buyer's time.
                     NOT: buildDeadSeatFilter(now),
                   },
                 },
               },
             ]),
-        {
-          occurrences: {
-            some: {
-              AND: [
-                { startsAt: { lt: new Date(window.endsAt) } },
-                { endsAt: { gt: new Date(window.startsAt) } },
-                // The buyer's calendar is arbitrated by the same occurrence
-                // rule as the consultant's (buildConsultantOccupancyWhere).
-                OCCUPYING_OCCURRENCE_WHERE,
-              ],
-            },
-          },
-        },
+        { occurrences: { some: overlapping } },
       ],
     },
-    select: { id: true },
+    select: {
+      occurrences: {
+        where: overlapping,
+        select: { startsAt: true, endsAt: true },
+      },
+    },
   });
-  return conflict !== null;
+  const busy = conflicts.flatMap((appointment) => appointment.occurrences);
+  return windows.filter((window) =>
+    busy.some(
+      (session) =>
+        session.startsAt < new Date(window.endsAt) &&
+        session.endsAt > new Date(window.startsAt),
+    ),
+  );
 }

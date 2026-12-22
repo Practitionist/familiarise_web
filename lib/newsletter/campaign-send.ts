@@ -432,9 +432,8 @@ export async function runCampaignTick(
       run.result.stoppedBy = stoppedByOf(stop.reason);
     } else if (state) {
       const hold = tierHold("CAMPAIGN", usageOf(state, now), now);
-      // Past an elapsed stop, or an hour after the month's last count, one message may ask; its own gate claims that.
-      const mayAsk = stop !== null || mayProbeMonth(state, now);
-      run.result.reserved = reserveCloses(hold, mayAsk);
+      // An hour after the month's last count one message may ask; its own gate claims that.
+      run.result.reserved = reserveCloses(hold, mayProbeMonth(state, now));
     }
     const claim =
       mayClaim && run.result.stoppedBy === null && !run.result.reserved;

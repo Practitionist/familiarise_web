@@ -3,14 +3,16 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-export const ciYaml = (): string =>
-  readFileSync(path.join(__dirname, "../../.github/workflows/ci.yaml"), "utf8");
+export const workflowYaml = (file: string): string =>
+  readFileSync(path.join(__dirname, "../../.github/workflows", file), "utf8");
 
-/** The `run: |` script of the ci.yaml step with this id, exactly as written. */
-export function stepScript(id: string): string {
-  const workflow = ciYaml();
+export const ciYaml = (): string => workflowYaml("ci.yaml");
+
+/** The `run: |` script of the workflow step with this id, exactly as written. */
+export function stepScript(id: string, file = "ci.yaml"): string {
+  const workflow = workflowYaml(file);
   const at = workflow.indexOf(`        id: ${id}\n`);
-  if (at === -1) throw new Error(`ci.yaml: no step ${id}`);
+  if (at === -1) throw new Error(`${file}: no step ${id}`);
   const marker = "        run: |\n";
   const lines = workflow
     .slice(workflow.indexOf(marker, at) + marker.length)
@@ -52,10 +54,11 @@ export function runStep(
   id: string,
   cwd: string,
   env: Record<string, string>,
+  file?: string,
 ): string {
   const output = path.join(cwd, ".git", `output-${id}`);
   writeFileSync(output, "");
-  const script = stepScript(id).replaceAll("/tmp/", `${cwd}/.git/`);
+  const script = stepScript(id, file).replaceAll("/tmp/", `${cwd}/.git/`);
   execFileSync("bash", ["-e", "-c", script], {
     cwd,
     env: { ...process.env, ...env, GITHUB_OUTPUT: output },

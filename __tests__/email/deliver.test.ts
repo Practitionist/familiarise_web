@@ -492,7 +492,11 @@ describe("while sending is stopped", () => {
   });
 
   it("claims the one trial send once the deadline has passed, and its success ends the stop", async () => {
-    mockStop.store = fakeStopStore(dailyStop(new Date(Date.now() - 1_000)));
+    const store = fakeStopStore(dailyStop(new Date(Date.now() - 1_000)));
+    mockStop.store = store;
+    mockQueryRaw.mockImplementationOnce((sql, ...values) =>
+      store.$queryRaw(sql, ...values),
+    );
     mockSend.mockResolvedValue({
       data: { id: "re-trial" },
       error: null,
@@ -508,8 +512,8 @@ describe("while sending is stopped", () => {
 
     expect(result.success).toBe(true);
     expect(mockSend).toHaveBeenCalledTimes(1);
-    // The claim, then the end of the stop on the trial's success.
-    expect(mockStop.store.emailSendingStop.updateMany).toHaveBeenCalledTimes(2);
+    // The claim; the recording of the accepted send ends the stop.
+    expect(mockStop.store.emailSendingStop.updateMany).toHaveBeenCalledTimes(1);
     expect(mockStop.store.current()).toBeNull();
   });
 });
