@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { AppointmentStatus, type Prisma } from "@prisma/client";
-import type { Tx } from "@/lib/prisma";
+import type { PrismaLike, Tx } from "@/lib/prisma";
 import { forbiddenResponse } from "@/lib/auth-helpers";
+import { isNamedExpertOfPlan } from "@/lib/enterprise/membership-guards";
 import { BookingRuleError } from "./booking-rule-error";
 import { BEING_MOVED } from "@/lib/data/needs-you";
 import {
@@ -74,6 +75,28 @@ export function refuseMalformedEventId(id: string): NextResponse | null {
   return NextResponse.json(
     { error: EVENT_ID_INVALID_MESSAGE, code: "VALIDATION_ERROR" },
     { status: 400 },
+  );
+}
+
+/**
+ * Whether the caller answers a request as the expert its plan names; on an
+ * organisation's plan, only while its active expert.
+ */
+export function answersAsPlanExpert(
+  db: PrismaLike,
+  plan:
+    | { organizationId: string | null; expertProfile: { id: string } | null }
+    | null
+    | undefined,
+  consultantProfileId: string | null | undefined,
+): Promise<boolean> {
+  return isNamedExpertOfPlan(
+    db,
+    plan && {
+      expertProfileId: plan.expertProfile?.id ?? null,
+      organizationId: plan.organizationId,
+    },
+    consultantProfileId,
   );
 }
 

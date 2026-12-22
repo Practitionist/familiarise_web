@@ -34,6 +34,7 @@ import {
   assertNotBeingMoved,
   releaseDeclinedRequestHold,
   validateListRequestStatusPatch,
+  answersAsPlanExpert,
 } from "@/lib/booking/request-route-guards";
 import {
   NO_DECLINE,
@@ -273,10 +274,11 @@ export async function PATCH(request: NextRequest) {
     }
 
     // Check authorization: must be a participant or privileged
-    const isConsultant =
-      !!existingSubscription.mentorshipPlan?.expertProfile?.id &&
-      existingSubscription.mentorshipPlan.expertProfile.id ===
-        session.user.expertProfileId;
+    const isConsultant = await answersAsPlanExpert(
+      prisma,
+      existingSubscription.mentorshipPlan,
+      session.user.expertProfileId,
+    );
     const isConsultee =
       !!existingSubscription.requestedById &&
       existingSubscription.requestedById === session.user.learnerProfileId;

@@ -45,7 +45,7 @@ import {
 import { invalidateSupportCase, supportKeys } from "@/lib/support/support-keys";
 import { useZoneClock } from "@/lib/time/use-zone-clock";
 import { humanizeEnum } from "@/lib/ui/tone";
-import type { ArticleLink } from "@/types/support-case";
+import type { ArticleLink, OwnCaseRefund } from "@/types/support-case";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { cn } from "@/utils/tailwind";
 
@@ -255,6 +255,65 @@ function SessionRequest({
         </aside>
       </div>
     </>
+  );
+}
+
+/** One refund's words by where the money went; only a bank refund has a wait to quote. */
+function refundLine(
+  refund: OwnCaseRefund,
+  day: string | null,
+): { label: string; detail: string } {
+  const amount = formatCurrencyAmount(refund.amountPaise, "INR");
+  switch (refund.returnedTo) {
+    case "BANK":
+      return day
+        ? { label: `Refunded on ${day}`, detail: amount }
+        : {
+            label: "Refund on its way",
+            detail: `${amount} · usually 5 to 7 working days to reach the account that paid`,
+          };
+    case "ORGANISATION":
+      return {
+        label: day
+          ? `Returned to the paying organisation on ${day}`
+          : "Being returned to the paying organisation",
+        detail: amount,
+      };
+    case "CREDITS":
+      // The refund row holds no money on this rail, so no amount is named.
+      return {
+        label: day ? `Credits returned on ${day}` : "Credits being returned",
+        detail: "",
+      };
+  }
+}
+
+/** The case's refunds: on its way, or the day it settled, and to whom it went. */
+function CaseRefunds({ refunds }: Readonly<{ refunds: OwnCaseRefund[] }>) {
+  const clock = useZoneClock();
+  if (refunds.length === 0) return null;
+  return (
+    <section
+      aria-label="Refunds"
+      className="space-y-2 rounded-lg border border-border bg-card p-3 text-sm"
+    >
+      {refunds.map((refund) => {
+        const { label, detail } = refundLine(
+          refund,
+          refund.state === "REFUNDED" && refund.settledAt
+            ? clock.date(refund.settledAt)
+            : null,
+        );
+        return (
+          <p key={refund.id}>
+            <span className="font-medium">{label}</span>
+            {detail ? (
+              <span className="text-muted-foreground"> · {detail}</span>
+            ) : null}
+          </p>
+        );
+      })}
+    </section>
   );
 }
 
@@ -499,6 +558,7 @@ function TicketRequest({
               <CustomerCaseResolution caseId={data.caseId} />
             </div>
           )}
+          <CaseRefunds refunds={data.refunds ?? []} />
           <div className="flex flex-col rounded-lg border border-border bg-card">
             <div
               ref={scroll.container}

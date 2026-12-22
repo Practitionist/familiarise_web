@@ -9,9 +9,7 @@ import {
   link,
   paragraph,
 } from "@/emails/components/styles";
-
-/** Where a processed refund went: a bank or card, the paying organisation's balance, or the learner's credits. */
-export type RefundReturnedTo = "BANK" | "ORGANISATION" | "CREDITS";
+import type { RefundReturnedTo } from "@/lib/payments/funding-rail";
 
 /** The receipt's subject and preview, by where the money went. */
 export const REFUND_TITLE: Record<

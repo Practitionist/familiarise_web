@@ -61,6 +61,7 @@ flowchart TD
     H1["user.create.after<br/>prefs, Novu; consent + welcome only<br/>if already verified"]
     H1a["user.update.after<br/>TOTP enrolment: revoke all sessions,<br/>authenticator-added mail"]
     H2["session.create.before<br/>operator path allowlist, SSO veto,<br/>lifetime cap"]
+    H2a["session.create.after<br/>access-log row; an account erased<br/>meanwhile is refused"]
     H3["session.update.before<br/>idle and cap check on refresh"]
     H4["account.create.before<br/>no social or SSO for operators,<br/>SSO domain + one identity per provider"]
     H5["account.create.after<br/>account-linked mail (not a first account)"]
@@ -218,7 +219,16 @@ outlives the `Session`), `userId`, the raw `ipAddress` and `userAgent`,
 
 - `session.create.after` inserts the row on every sign-in path, with the full
   client IP from `x-familiarise-client-ip`; `Session.ipAddress` holds only the
-  /64 for IPv6, because Better Auth masks it for rate limiting.
+  /64 for IPv6, because Better Auth masks it for rate limiting. The insert
+  reads the account under a share lock and returns whether it is live. When it
+  has been erased meanwhile, `refuseErasedSession`
+  (`lib/auth/refuse-erased-session.ts`) ends the new session, deletes a provider
+  link the sign-in wrote and answers `404 USER_NOT_FOUND` with no cookie; the row
+  stays, ended and without a user. The hook does not share a transaction with
+  the session's insert, so the check comes after it: the insert waits for an
+  erasure under way, so a session committed first is deleted by the erasure and a
+  later one is seen here. An ordinary sign-in sends no extra statement; only when
+  the log row could not be written does it read the account once more.
 - `session.delete.after` stamps every Better Auth delete from its endpoint
   path: `/sign-out` is `SIGN_OUT`, `/get-session` deleting an expired row a
   browser presented is `EXPIRED_COOKIE`, any other path is `REVOKED`, and a

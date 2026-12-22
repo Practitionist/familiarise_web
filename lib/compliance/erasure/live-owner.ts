@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
 
 const ROW_LOCK = {
+  key: Prisma.sql`FOR KEY SHARE`,
   share: Prisma.sql`FOR SHARE`,
   write: Prisma.sql`FOR NO KEY UPDATE`,
 } as const;
@@ -11,6 +12,8 @@ const ROW_LOCK = {
  * Locks the user's row while the user is not erased; false once erased or gone.
  * The scrub updates that row first, so a commit holding this lock lands before the scrub's reads or is refused.
  * `write` is for a commit that then updates this row: two share holders upgrading to a write would deadlock.
+ * `key` is for a commit that makes or brings back a membership, as its first statement: the lock its foreign key
+ * takes anyway, in the scrub's order (user, then membership), so only a change of the account's identity waits.
  */
 export async function lockUnerasedUserTx(
   tx: Tx,

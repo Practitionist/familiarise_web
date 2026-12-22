@@ -58,7 +58,7 @@ Collaborators and co-hosts see only appointments they are a party to. See [sessi
 
 ## The Availability page
 
-`/dashboard/consultant/[consultantId]/availability` renders `AvailabilitySection` and `AvailabilityGrid` over the same data, and the save contract is the strict whole-profile `PUT /api/user/consultants/[id]`. That logic lives once, in `settings/use-consultant-settings-form.ts`, shared with the Profile and Booking mode settings sections. Its loader error ("Couldn't load your profile") is shared with those sections, so it names the profile rather than "settings".
+`/dashboard/consultant/[consultantId]/availability` renders `AvailabilitySection`, which wraps the hours editor the onboarding wizard also mounts (`components/schedule/AvailabilityEditor.tsx`, state in `hooks/scheduling/use-availability-editor.ts`), and the save contract is the strict whole-profile `PUT /api/user/consultants/[id]`. The loading, digest and save logic lives once, in `settings/use-consultant-settings-form.ts`, shared with the Profile and Booking mode settings sections. The page's subtitle says the hours are in the schedule's time zone; the selected schedule type's zone line names it. Its loader error ("Couldn't load your profile") is shared with those sections, so it names the profile rather than "settings".
 
 ## The Settings hub
 
