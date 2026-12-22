@@ -1,13 +1,4 @@
-/**
- * The outcome sweep's verdict that closes a plan's cycle commits the cycle
- * settle with it, on real Postgres: the tranche hold dates, the learner's bell
- * and the learner's required SUBSCRIPTION_RENEWED email are written in the
- * verdict's transaction. A crash after the commit loses none of them, a failed
- * email write or template rolls the verdict back for the next run, a re-run
- * settles nothing twice, and a learner's cancel racing the verdict takes turns
- * with it on the appointment lock.
- * Collaborators are not on this path: a plan with tranches has one owner payee, and the email's only recipient is the subscriber.
- */
+/** The verdict that closes a plan's cycle commits the hold dates, the learner's bell and the required email with it, on real Postgres. */
 import "./harness-cancel-route";
 import "./harness-incident-walk";
 jest.mock("../../../lib/email/render", () =>
@@ -55,6 +46,7 @@ import {
 import { learnerCancels } from "./harness-class-series";
 import { watchLockRefusals } from "./harness-lock-refusals";
 import { largestTransactionOf, trancheLockOrder } from "./harness-statements";
+import { noRefundPolicy } from "./harness-plans";
 import { settledRoomWithStay } from "./harness-verdicts";
 import { declareOver, incidentOver } from "./harness-incident";
 import {
@@ -540,23 +532,6 @@ it("the verdict's transaction sends a pinned number of statements: closing a cyc
   process.stderr.write(`verdict statements: ${JSON.stringify(counts)}\n`);
   expect(counts).toEqual({ closing: 23, open: 13, consultation: 8 });
 });
-
-/** A ladder that returns nothing at any notice, so the plan's cancel owes no refund and stamps its weeks itself. */
-async function noRefundPolicy(appointmentId: string) {
-  const policy = await prisma.cancellationPolicy.create({
-    data: {
-      organizationId: null,
-      version: 900 + Math.floor(Math.random() * 1_000_000),
-      status: "ARCHIVED",
-      expertInitiatedBps: 10_000,
-      tiers: { create: [{ hoursBefore: 0, refundBps: 0 }] },
-    },
-  });
-  await prisma.appointment.update({
-    where: { id: appointmentId },
-    data: { cancellationPolicyId: policy.id },
-  });
-}
 
 it.each([1, 2, 3])(
   "round %i: a learner's cancel racing the closing verdict waits for it on the appointment lock: no deadlock, the verdict lands first and the cancel after it",

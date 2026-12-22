@@ -482,7 +482,7 @@ the tranche lock. On a plan past its end or closed, the session's one-session
 share is stamped under the same incident key in the transaction that records
 `REFUND_NOW`, and `refundIncidentSeat` drives only that marker (`oneSession`): a
 missing one was settled by hand, never re-stamped as the whole balance. A void
-older than the plan's close is owed nothing (`closePaidForVoid`), and the
+older than the plan's close is owed nothing (`closePricedVoid`), and the
 plan-end settlement nets the incident's refund. A plan session's refund keeps the
 seat while money is left (`keepSeatIfPartial`).
 `occurrenceRefundsPaise` and `voidRefundExists` read the `incident:` prefix, so

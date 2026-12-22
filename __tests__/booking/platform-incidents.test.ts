@@ -234,6 +234,14 @@ describe("the declare door", () => {
   });
 });
 
+/** A plan whose end is three months out from the fixtures' first instant. */
+const openEndedPlan = {
+  deletedAt: null,
+  planEndsAt: null,
+  schedulingPeriodStartsAt: at(0),
+  schedulingTimezone: "UTC",
+};
+
 function occ(
   appointment: Partial<RetroOccurrence["appointment"]>,
   over: Partial<RetroOccurrence> = {},
@@ -246,6 +254,7 @@ function occ(
     endsAt: at(60),
     completionStatus: "COMPLETED",
     outcome: "HELD",
+    voidedAt: null,
     seatsSettledAt: null,
     ...over,
     appointment: {
@@ -448,9 +457,10 @@ describe("the retroactive void", () => {
     const livePlan = occ({
       mentorshipId: "s",
       mentorship: {
+        ...openEndedPlan,
         status: "APPROVED",
         sessionsTotal: 12,
-        mentorshipPlan: { totalSessions: 12 },
+        mentorshipPlan: { totalSessions: 12, durationInMonths: 3 },
       },
     });
 
@@ -545,9 +555,10 @@ describe("the retroactive void", () => {
     return occ({
       mentorshipId: "s",
       mentorship: {
+        ...openEndedPlan,
         status: "COMPLETED",
         sessionsTotal: 4,
-        mentorshipPlan: { totalSessions: 4 },
+        mentorshipPlan: { totalSessions: 4, durationInMonths: 3 },
       },
     });
   }
@@ -620,6 +631,7 @@ describe("the incident refund", () => {
       userId: "u1",
       paymentId: "pay-1",
       trialId: "t1",
+      oneSession: false,
     });
 
     expect(out).toEqual({ kind: "done", refundedPaise: 50_000 });
@@ -660,6 +672,7 @@ describe("the incident refund", () => {
       userId: "u1",
       paymentId: "pay-1",
       trialId: null,
+      oneSession: false,
     });
 
     expect(out).toEqual({

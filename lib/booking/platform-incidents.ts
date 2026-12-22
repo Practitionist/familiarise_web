@@ -297,11 +297,11 @@ function settledParent(occ: RetroOccurrence, now: Date): boolean {
 }
 
 /**
- * Whether the plan's own close already paid for this session: a cancel, a plan
+ * Whether the plan's own close already priced this session: a cancel, a plan
  * end or a completed plan's settle counts a session voided before the close as
- * undelivered, so cash for it here would pay it twice.
+ * undelivered, at the terms the plan was sold on, so cash here would be a second refund.
  */
-async function closePaidForVoid(
+async function closePricedVoid(
   tx: Pick<Tx, "bookingStatusHistory">,
   occ: RetroOccurrence,
 ): Promise<boolean> {
@@ -543,7 +543,7 @@ async function stampSettledParentRefunds(
 /**
  * What a session already voided on a plan that can no longer be extended is
  * still owed, decided and stamped on `tx`: its cash remedy rows, none when the
- * plan's own close paid for it, or `credit` when the plan was bought wholly in
+ * plan's own close priced it, or `credit` when the plan was bought wholly in
  * referral credit, which restores whole or not at all.
  */
 export async function owePlanVoidInCash(
@@ -552,9 +552,9 @@ export async function owePlanVoidInCash(
   incidentId: string,
   now: Date,
 ): Promise<
-  Prisma.IncidentRemedyCreateManyInput[] | "paid-by-close" | "credit"
+  Prisma.IncidentRemedyCreateManyInput[] | "priced-by-close" | "credit"
 > {
-  if (await closePaidForVoid(tx, occ)) return "paid-by-close";
+  if (await closePricedVoid(tx, occ)) return "priced-by-close";
   return (
     (await stampSettledParentRefunds(tx, occ, incidentId, now)) ?? "credit"
   );
@@ -576,7 +576,7 @@ async function rowsForVoid(
   if (!settledParent(occ, now) || (alreadyVoided && !plan)) {
     return remedyRowsFor(occ, incidentId, now);
   }
-  if (alreadyVoided && (await closePaidForVoid(tx, occ))) return [];
+  if (alreadyVoided && (await closePricedVoid(tx, occ))) return [];
   const rows = await stampSettledParentRefunds(tx, occ, incidentId, now);
   if (rows === null && plan?.status === "APPROVED") {
     return remedyRowsFor(occ, incidentId, now);

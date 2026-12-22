@@ -1,14 +1,4 @@
-/**
- * A platform incident over a paid session of a plan that can no longer be
- * extended, on real Postgres. A ₹6,000 plan of 4 with two sessions held: the
- * session an incident takes from it after the plan's end is refunded once, at
- * its ₹1,500 share, and the plan-end settlement then pays only the rest. A plan
- * that expired or closed after its session was voided ends in the same cash,
- * unless its own close already paid for that session. A rerun, a crash between
- * the two commits and another door's refund on the payment never pay it twice
- * or leave it owed, and an operator can replay a remedy that gave up.
- * Collaborators are not on this path: a mentorship plan has one expert payee.
- */
+/** A paid session an incident takes from a plan that can no longer be extended is refunded its share exactly once, on real Postgres. */
 import "./harness-cancel-route";
 import "./harness-incident-walk";
 import { randomUUID } from "node:crypto";
@@ -27,6 +17,7 @@ import {
   seedLivePlan,
   type LivePlan,
 } from "./harness-plan-sessions";
+import { noRefundPolicy } from "./harness-plans";
 import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
 import { trancheLockOrder } from "./harness-statements";
 
@@ -294,7 +285,7 @@ it("a plan that expires after its session was voided is owed the cash instead of
   expect(await planEnd(plan)).toEqual(endedAt);
 });
 
-it("a plan cancelled after its session was voided is not refunded for it again: the cancel already paid for it", async () => {
+it("a plan cancelled after its session was voided is not refunded for it again: the cancel already priced it", async () => {
   const { plan, incidentId } = await voidedLivePlan();
   expect((await learnerCancels(plan.learner, plan.appointmentId)).status).toBe(
     200,
@@ -308,6 +299,21 @@ it("a plan cancelled after its session was voided is not refunded for it again: 
   expect(await refundedPaise(plan.paymentId)).toBe(byCancel);
   expect(await isSettled(incidentId)).toBe(true);
 });
+
+it.each(["before", "after"])(
+  "a learner who cancels a plan sold with no refund gets its terms for the outage's session, the worker running %s the cancel",
+  async (order) => {
+    const { plan, incidentId } = await voidedLivePlan();
+    await noRefundPolicy(plan.appointmentId);
+    const cancel = () => learnerCancels(plan.learner, plan.appointmentId);
+    if (order === "after") expect((await cancel()).status).toBe(200);
+    await settlePlatformIncidentForOne(incidentId);
+    if (order === "before") expect((await cancel()).status).toBe(200);
+
+    expect(await remedyOf(plan)).toMatchObject({ done: true, owed: null });
+    expect(await refundedPaise(plan.paymentId)).toBe(0);
+  },
+);
 
 it("an extension recorded on a plan already cancelled counting the session as held becomes the session's cash", async () => {
   const plan = await seedPlan(AHEAD());

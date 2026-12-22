@@ -465,7 +465,7 @@ async function applyInTx(remedy: DueRemedy): Promise<Step> {
   }
 }
 
-/** An extension the plan can no longer take: the session's cash remedy takes its place, unless the plan's own close pays for the session. */
+/** An extension the plan can no longer take: the session's cash remedy takes its place, unless the plan's own close priced the session. */
 async function settleUnextendable(
   tx: Tx,
   remedy: DueRemedy,
@@ -477,8 +477,8 @@ async function settleUnextendable(
     await claimRemedy(tx, remedy, { doneAt: now, lastError: note });
     return { kind: "applied", count: 1 };
   };
-  if (owed === "paid-by-close") {
-    return close("skipped: the plan's own close paid for this session");
+  if (owed === "priced-by-close") {
+    return close("skipped: the plan's own close priced this session");
   }
   if (owed === "credit") {
     const plan = occ.appointment.mentorship;
