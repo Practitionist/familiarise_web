@@ -317,7 +317,7 @@ interface PageLookups {
   disputes: Map<string, { id: string; amountPaise: number }>;
   /** Parked captures by `pay_` id; the amount is null when the capture is not in INR. */
   parkedCaptures: Map<string, { id: string; amountPaise: number | null }>;
-  /** Refunds of parked captures by `rfnd_` id, in the same terms. */
+  /** Refunds of parked captures by `rfnd_` id; the amount is null until the refund has succeeded and booked its journal. */
   parkedRefunds: Map<string, { id: string; amountPaise: number | null }>;
   bookedFees: Map<string, number>;
 }
@@ -437,6 +437,7 @@ async function loadPageLookups(rows: ReconRow[]): Promise<PageLookups> {
       id: true,
       gatewayRefundId: true,
       amountMinor: true,
+      status: true,
       parkedCapture: { select: { currency: true } },
     },
   });
@@ -523,7 +524,10 @@ async function loadPageLookups(rows: ReconRow[]): Promise<PageLookups> {
         r.gatewayRefundId,
         {
           id: r.id,
-          amountPaise: inrMinor(r.parkedCapture.currency, r.amountMinor),
+          amountPaise:
+            r.status === "SUCCEEDED"
+              ? inrMinor(r.parkedCapture.currency, r.amountMinor)
+              : null,
         },
       ]),
     ),

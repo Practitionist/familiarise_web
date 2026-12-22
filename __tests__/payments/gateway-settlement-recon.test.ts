@@ -143,12 +143,21 @@ const mockParkedRefunds = [
     id: "pcr1",
     gatewayRefundId: "rfnd_park",
     amountMinor: 30_000,
+    status: "SUCCEEDED",
     parkedCapture: { currency: "INR" },
   },
   {
     id: "pcr2",
     gatewayRefundId: "rfnd_parkw",
     amountMinor: 10_000,
+    status: "SUCCEEDED",
+    parkedCapture: { currency: "INR" },
+  },
+  {
+    id: "pcr3",
+    gatewayRefundId: "rfnd_parkp",
+    amountMinor: 5_000,
+    status: "PENDING",
     parkedCapture: { currency: "INR" },
   },
 ];
@@ -825,6 +834,7 @@ it("matches a parked capture's payment line and its refund lines to the parked r
       refund("rfnd_park", 30_000),
       refund("rfnd_parkw", 12_000),
       refund("rfnd_parku", 500),
+      refund("rfnd_parkp", 5_000),
     ],
   ]);
 
@@ -859,12 +869,35 @@ it("matches a parked capture's payment line and its refund lines to the parked r
     "gateway 12000 vs ours 10000",
   ]);
   expect(stored("rfnd_parku")).toEqual(["NONE", null, "UNMATCHED", null]);
+  // A refund still pending has booked no journal, so its line stays unresolved.
+  expect(stored("rfnd_parkp")).toEqual([
+    "PARKED_CAPTURE_REFUND",
+    "pcr3",
+    "AMOUNT_MISMATCH",
+    "gateway 5000 vs ours unbooked",
+  ]);
   expect(result.byStatus).toEqual({
     MATCHED: 2,
-    AMOUNT_MISMATCH: 2,
+    AMOUNT_MISMATCH: 3,
     FEE_MISMATCH: 0,
     UNMATCHED: 1,
   });
+
+  // Once the refund succeeds, the re-match pass matches the same line in place.
+  const pending = mockParkedRefunds[2];
+  pending.status = "SUCCEEDED";
+  try {
+    const rerun = await runReconcileGatewaySettlements(Date.now(), now);
+    expect(rerun.rematched).toBeGreaterThanOrEqual(1);
+    expect(stored("rfnd_parkp")).toEqual([
+      "PARKED_CAPTURE_REFUND",
+      "pcr3",
+      "MATCHED",
+      null,
+    ]);
+  } finally {
+    pending.status = "PENDING";
+  }
 });
 
 it("never matches a zero or negative refund line, even against a booked journal", async () => {

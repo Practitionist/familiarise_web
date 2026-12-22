@@ -100,7 +100,7 @@ A capture can arrive for a payment that can no longer become a booking: the seat
 - A refund of the parked capture posts the reverse (`Dr UNAPPLIED_RECEIPTS`, `Cr GATEWAY_CLEARING`) under `refund:<refundId>` and returns exactly the cash.
 - An operator recovery that turns the parked capture into a real booking first releases the park (`unapplied-released:<paymentId>`), so the booking journal that follows debits clearing exactly once.
 - `hasUnappliedReceipt` answers whether a payment's cash is currently parked. Earnings creation refuses to run for a parked payment, so a parked capture can never mint earnings.
-- In the settlement report, the capture's payment line matches its `ParkedCapture` row by `pay_` id, and each refund line matches its `ParkedCaptureRefund` row by `rfnd_` id, so neither stays `UNMATCHED`. A `Payment` that names the same `pay_` id, as after an operator recovery, is matched first.
+- In the settlement report, the capture's payment line matches its `ParkedCapture` row by `pay_` id, and each refund line matches its `ParkedCaptureRefund` row by `rfnd_` id, so neither stays `UNMATCHED`. A parked refund that has not yet succeeded has booked no journal, so its line reads `AMOUNT_MISMATCH` until the refund succeeds and the re-match pass matches it. A `Payment` that names the same `pay_` id, as after an operator recovery, is matched first.
 
 ## Rules and their enforcers
 
