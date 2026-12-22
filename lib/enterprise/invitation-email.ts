@@ -77,9 +77,17 @@ export interface InvitationEmailUse {
   freesAt: Date | null;
 }
 
+/** Review states of an email Resend may have taken, whatever became of its anchor. */
+const MAYBE_DELIVERED = [
+  "review:delivery_unconfirmed%",
+  "review:provider_acceptance_unknown%",
+  "review:idempotency_mismatch%",
+];
+
 /**
  * The organisation's invitation emails in the rolling day that were sent, may
- * have been sent, or are on their way. One read; inside a Serializable
+ * have been sent, or are on their way. A started send keeps its
+ * `firstAttemptAt` until Resend definitely refuses it. One read; inside a Serializable
  * transaction a concurrent issue that would pass the limit too is aborted.
  */
 export async function orgInvitationEmailUse(
@@ -101,7 +109,8 @@ export async function orgInvitationEmailUse(
       AND (
         e.status = 'SENT'
         OR (e.status IN ('PENDING', 'RETRY') AND e."lastError" IS NULL)
-        OR e."lastError" LIKE 'review:delivery_unconfirmed%'
+        OR e."firstAttemptAt" IS NOT NULL
+        OR e."lastError" LIKE ANY (${MAYBE_DELIVERED})
       )`;
   const used = row?.used ?? 0;
   const oldest = row?.oldest ?? null;

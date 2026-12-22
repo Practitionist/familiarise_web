@@ -25,7 +25,7 @@ import {
   type EmailDeliveryPolicy,
 } from "./delivery-policy";
 import { idempotencyKeyFor } from "./idempotency";
-import { RENDER_FAILED } from "./replay-policy";
+import { DELIVERY_UNCONFIRMED, RENDER_FAILED } from "./replay-policy";
 import {
   createRunReport,
   type RunReport,
@@ -504,9 +504,6 @@ async function recheckRecipient(
 // Two 8 s auth attempts plus this cap stay well inside Netlify's 60 s function limit.
 const CREDENTIAL_RETRY_MAX_WAIT_MS = 3_000;
 const CREDENTIAL_RETRY_WAIT_MS = 1_000;
-
-/** A credential send Resend may have accepted: dead-lettered, never replayed. */
-const DELIVERY_UNCONFIRMED = "review:delivery_unconfirmed";
 
 // `mayHaveSent`: the call timed out, or Resend was still processing the same key.
 // `definite`: Resend answered with a refusal, so it did not accept the message.
