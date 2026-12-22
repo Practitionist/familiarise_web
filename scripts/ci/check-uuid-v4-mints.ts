@@ -60,6 +60,10 @@ export const V4_ALLOWED: Readonly<Record<string, Allowed>> = {
     count: 1,
     why: IDEMPOTENCY_KEY,
   },
+  "components/dashboard/backoffice/support/RecordComplaintDialog.tsx": {
+    count: 1,
+    why: IDEMPOTENCY_KEY,
+  },
   "components/dashboard/backoffice/support/case-chat-data.ts": {
     count: 1,
     why: IDEMPOTENCY_KEY,

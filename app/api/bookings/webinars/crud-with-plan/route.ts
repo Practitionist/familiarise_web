@@ -30,6 +30,8 @@ import {
   type StagedSeatOpened,
 } from "@/lib/booking/event-waitlist";
 import { scheduleAfter } from "@/lib/api/after-safe";
+import { markChatDirty } from "@/lib/stream/chat-channel/dirty-mark";
+import { scheduleChatPass } from "@/lib/stream/chat-channel/after-commit";
 import { seatHoldingParticipant } from "@/utils/scheduling-engine/occupancyPolicy";
 import { refuseForeignProfileReassignment } from "@/lib/api/plans/profile-reassignment";
 import { faqCreateNested, faqReplaceNested } from "@/lib/api/plans/content";
@@ -450,6 +452,10 @@ export async function POST(request: NextRequest) {
                 hasSlots: (webinar.appointment?.occurrences?.length ?? 0) > 0,
               });
 
+              // A session scheduled or moved without a transition: the plan's event and team chats recompute their dates.
+              await markChatDirty(tx, [
+                { scope: "WEBINAR_PLAN", scopeId: webinarPlan.id },
+              ]);
               return { webinarPlan, webinar };
             },
             {
@@ -462,6 +468,7 @@ export async function POST(request: NextRequest) {
     );
 
     console.log("Transaction completed successfully. Returning webinar data.");
+    await scheduleChatPass("WEBINAR_PLAN", result.webinarPlan.id);
     await purgePlanSurfaces(result.webinarPlan);
     // Transform topics to strings in response
     const transformedWebinar = transformNestedPlanTopics(
@@ -1315,7 +1322,10 @@ export async function PATCH(request: NextRequest) {
                     });
                   }
 
-                  // Return the results
+                  // A session scheduled or moved without a transition: the plan's event and team chats recompute their dates.
+                  await markChatDirty(tx, [
+                    { scope: "WEBINAR_PLAN", scopeId: updatedWebinarPlan.id },
+                  ]);
                   return {
                     webinarPlan: updatedWebinarPlan,
                     webinar: updatedWebinar,
@@ -1335,6 +1345,7 @@ export async function PATCH(request: NextRequest) {
     console.log(
       "Update transaction completed successfully. Returning updated webinar data.",
     );
+    await scheduleChatPass("WEBINAR_PLAN", result.webinarPlan.id);
     await scheduleAfter(
       () => finishSeatOpenedNotices(result.seatOpened),
       "webinar-update.seat-opened",

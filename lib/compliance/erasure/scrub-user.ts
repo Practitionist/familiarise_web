@@ -124,6 +124,7 @@ import {
   productsShowingTheirWords,
   scrubPresenceTx,
 } from "./kept-records";
+import { markChatDirty } from "@/lib/stream/chat-channel/dirty-mark";
 import { scrubMailFootprintTx } from "./mail-footprint";
 import { noteNoticeAddressTx } from "./notices";
 import {
@@ -542,7 +543,10 @@ export async function offboardNotificationVendor(
   return ["novu: subscriber deletion not confirmed — re-run required"];
 }
 
-/** Revokes the person's Stream tokens and freezes their one-to-one chats, before Stream deletes them. */
+/**
+ * Revokes the person's Stream tokens and freezes their one-to-one chats, before Stream deletes them.
+ * The freeze is attempted even when the revoke fails; either failure throws, so the step retries both.
+ */
 async function prepareStreamPrincipalDeletion(userId: string): Promise<void> {
   const { getStreamChatClient, isExpectedStreamError, isStreamConfigured } =
     await import("@/lib/stream-client");
@@ -551,14 +555,27 @@ async function prepareStreamPrincipalDeletion(userId: string): Promise<void> {
       "Stream is not configured — cannot confirm principal deletion",
     );
   }
+  const failures: unknown[] = [];
   try {
     await getStreamChatClient().revokeUserToken(userId, new Date());
   } catch (err) {
-    if (!isExpectedStreamError(err)) throw err;
+    if (!isExpectedStreamError(err)) failures.push(err);
   }
-  const { freezeOneToOneChats } =
-    await import("@/lib/stream/erased-user-chats");
-  await freezeOneToOneChats(userId);
+  try {
+    const { freezeOneToOneChats } =
+      await import("@/lib/stream/erased-user-chats");
+    await freezeOneToOneChats(userId);
+  } catch (err) {
+    failures.push(err);
+  }
+  if (failures.length === 1) throw failures[0];
+  if (failures.length > 1) {
+    throw new Error(
+      failures
+        .map((f) => (f instanceof Error ? f.message : String(f)))
+        .join("; "),
+    );
+  }
 }
 
 /** Asks Stream to hard-delete the user and their messages; the task Stream runs, null when it holds no such user. */
@@ -1258,6 +1275,30 @@ async function stageAccountRemoval(
   });
 }
 
+/** A membership the erasure ends, as read under its row lock. */
+type ErasableMembership = {
+  id: string;
+  organizationId: string;
+  role: string;
+  status: string;
+};
+
+/**
+ * The user's live memberships, locked until the scrub commits. Lock order: the user row, then these rows (by id),
+ * then the expert profile; docs/compliance/02-dpdp-and-privacy.md names the doors that take them the other way round.
+ */
+function lockErasableMemberships(
+  tx: Pick<Prisma.TransactionClient, "$queryRaw">,
+  userId: string,
+): Promise<ErasableMembership[]> {
+  return tx.$queryRaw<ErasableMembership[]>`
+    SELECT "id", "organizationId", "role"::text AS "role", "status"::text AS "status"
+    FROM "OrgMembership"
+    WHERE "userId" = ${userId}::uuid AND "status" IN ('PENDING', 'ACTIVE', 'SUSPENDED')
+    ORDER BY "id"
+    FOR UPDATE`;
+}
+
 /** The scrub is dozens of statements, each a round trip to another region, so the 5 s default could cut it off. */
 const SCRUB_TRANSACTION = { timeout: 20_000 };
 
@@ -1307,8 +1348,11 @@ export async function scrubUser(
     if (selfService) {
       await stageAccountRemoval(prisma, userId, existing.pseudonymousId);
     }
-    // Idempotent: an erasure that ran before these rules left review text, replies and reasons.
-    await prisma.$transaction((tx) => anonymiseOwnReviewsTx(tx, userId));
+    // Idempotent: an erasure that ran before these rules left review text, replies and reasons, and no chat mark.
+    await prisma.$transaction(async (tx) => {
+      await anonymiseOwnReviewsTx(tx, userId);
+      await markChatDirty(tx, [{ scope: "USER", scopeId: userId }]);
+    });
     const vendorFailures = await retryErasedUserVendorCleanup(prisma, userId, {
       image: existing.image,
       profileDisplayImage: existing.profileDisplayImage,
@@ -1331,19 +1375,9 @@ export async function scrubUser(
   const scrubbedEmail = `erased-${pseudonymousId.slice(0, 16)}@erased.invalid`;
   const now = new Date();
 
-  // Collect affected memberships BEFORE the transaction so we know
-  // which orgs to fan webhooks out to.
-  const memberships = await prisma.orgMembership.findMany({
-    where: {
-      userId,
-      // Avoid re-suspending memberships that are already terminal.
-      status: { in: ["PENDING", "ACTIVE", "SUSPENDED"] },
-    },
-    select: { id: true, organizationId: true, role: true, status: true },
-  });
-  const affectedOrganizationIds = Array.from(
-    new Set(memberships.map((m) => m.organizationId)),
-  );
+  // Read and locked inside the transaction, so each records the status its write replaces.
+  let memberships: ErasableMembership[] = [];
+  let affectedOrganizationIds: string[] = [];
   // #1771 row 5 — bank data is reference-only: the rzp ids stay for the
   // payout and TDS rows, and the vendor objects are deactivated after commit.
   const payoutAccounts = await prisma.payoutAccount.findMany({
@@ -1389,6 +1423,12 @@ export async function scrubUser(
         pseudonymousId,
       },
     });
+    // With `erasedAt`, so a chat reconcile that read the person before this commit runs their chats again.
+    await markChatDirty(tx, [{ scope: "USER", scopeId: userId }]);
+    memberships = await lockErasableMemberships(tx, userId);
+    affectedOrganizationIds = [
+      ...new Set(memberships.map((m) => m.organizationId)),
+    ];
 
     // The expert profile leaves sale before the booking gate: a sale holding the
     // profile's share lock commits first and is counted; a later one reads `deletedAt`.
@@ -1416,7 +1456,7 @@ export async function scrubUser(
 
     if (memberships.length > 0) {
       await tx.orgMembership.updateMany({
-        where: { userId, status: { in: ["PENDING", "ACTIVE", "SUSPENDED"] } },
+        where: { id: { in: memberships.map((m) => m.id) } },
         data: { status: "ERASED" },
       });
       // ERASED is terminal — without this, an erased member's live
@@ -1635,20 +1675,26 @@ export async function scrubUser(
     // is the user). One row per affected org so per-org audit pulls
     // see the event.
     for (const orgId of affectedOrganizationIds) {
+      const orgMembership = memberships.find((m) => m.organizationId === orgId);
+      // The status this erasure replaced with ERASED: a reader tells a departure before it from the erasure itself.
       await tx.orgAuditLog.create({
         data: {
           organizationId: orgId,
+          targetOrgMembershipId: orgMembership?.id ?? null,
           category: "SYSTEM",
           action: AUDIT_ACTIONS.SYSTEM.USER_ERASURE_PROCESSED,
           description: `Erased user ${pseudonymousId.slice(0, 12)} per DPDP §12`,
-          details: { pseudonymousId, erasedAt: now.toISOString() },
+          details: {
+            pseudonymousId,
+            erasedAt: now.toISOString(),
+            previousStatus: orgMembership?.status ?? null,
+          },
         },
       });
 
       // Fan webhook events so integrators see the deprovisioning.
       // The data payload uses pseudonymousId — never the raw userId or
       // email — to keep with the erasure semantics.
-      const orgMembership = memberships.find((m) => m.organizationId === orgId);
       await dispatchWebhookEvent({
         prisma: tx,
         organizationId: orgId,
@@ -1664,6 +1710,12 @@ export async function scrubUser(
       });
     }
   }, SCRUB_TRANSACTION);
+
+  // First after the commit, since the other person can write to a one-to-one chat until it is frozen;
+  // the STREAM step below repeats this, and owns its retry and its failure report.
+  if (erasureRequestId) {
+    await prepareStreamPrincipalDeletion(userId).catch(() => undefined);
+  }
 
   // After commit, so a failed access-log write never fails the erasure.
   await stampSessionEnds(endedSessions, { forgetUser: true });

@@ -8,7 +8,7 @@ import prisma from "../../../lib/prisma";
 import { provisionAppointmentMeeting } from "../../../actions/stream/meetings/meeting.action";
 import { POST as joinRoute } from "../../../app/api/meetings/[meetingId]/join/route";
 import { POST as stageRoute } from "../../../app/api/meetings/[meetingId]/stage/route";
-import { addSeatHoldersToOpenCalls } from "../../../lib/meetings/seat-call-members";
+import { addPaidSeatsToOpenCalls } from "../../../lib/meetings/seat-call-members";
 import { revokeCollaboratorAccess } from "../../../lib/stream/access-revocation";
 import { SYSTEM_VIDEO_USER_ID } from "../../../lib/stream/system-users";
 import { clearAllStreamCaches } from "../../../lib/stream-cache";
@@ -244,7 +244,7 @@ it("a paid buyer joins an open room as a viewer, and a team member who also hold
   const callId = await openRoom(appointmentId, host.userId);
   const buyer = await seatOn(appointmentId, await learner());
 
-  await addSeatHoldersToOpenCalls(appointmentId, [buyer, speaker.userId]);
+  await addPaidSeatsToOpenCalls(appointmentId);
 
   const room = fakeRooms.call(callId);
   expect(room.roles.get(buyer)).toBe("viewer");

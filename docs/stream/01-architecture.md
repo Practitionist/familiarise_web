@@ -238,7 +238,6 @@ have no independent schedules and currently require Netlify as active cron host.
 | `transfer-recordings`           | :00/:15/:30/:45     | One attempt-fenced copy under a fail-closed lease (90 s, renewed every 30 s) and 12-minute copy deadline.       |
 | `reconcile-orphaned-recordings` | 00:25, 01:25, 02:25 | Up to 25 recent recorded sessions per slice, including partial delivery; persist ID progress.                   |
 | `expire-recordings`             | 00:05, 01:05, 02:05 | Bounded lapsed-source recovery, retention, asset cleanup and transferred-source deletion with separate cursors. |
-| `expire-event-channels`         | 08:55, 09:55, 10:55 | Event/DM freeze and retention deletion requests, with confirmed absence separated from provider failure.        |
 | `stream-sync`                   | 08:50, 09:50, 10:50 | Up to five principal pages; request soft deletion for absent users and hard deletion for erased users.          |
 | `wind-down-deactivated-orgs`    | 03:55, 04:55, 05:55 | End tenant calls, freeze channels and claim recordings before deletion; withhold incomplete markers.            |
 

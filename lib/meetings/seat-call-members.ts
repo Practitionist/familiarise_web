@@ -1,12 +1,13 @@
 import prisma from "@/lib/prisma";
+import { paidParticipant } from "@/lib/booking/participants";
 import {
   getStreamVideoClient,
+  isStreamConfigured,
   streamErrorCode,
   streamHttpStatus,
   withStreamCircuitBreaker,
 } from "@/lib/stream-client";
 import { STREAM_CALL_TYPE, VIEWER_CALL_ROLE } from "@/lib/stream/call-cid";
-import { appointmentStaffUserIds } from "@/lib/stream/access-revocation";
 import { assertValidUpdateCallMembers } from "@/lib/stream/video-contracts";
 import { reportSentryError } from "@/lib/observability/report";
 
@@ -30,6 +31,9 @@ export async function addSeatHoldersToOpenCalls(
   });
   if (meetings.length === 0) return;
 
+  // Lazy: access-revocation reaches this module through the room drive.
+  const { appointmentStaffUserIds } =
+    await import("@/lib/stream/access-revocation");
   const staff = await appointmentStaffUserIds(appointmentId);
   const attendeeIds = userIds.filter((userId) => !staff.has(userId));
   if (attendeeIds.length === 0) return;
@@ -64,5 +68,34 @@ export async function addSeatHoldersToOpenCalls(
       op: "seatCallMembers",
       extra: { appointmentId, failed: failures.length },
     });
+  }
+}
+
+/**
+ * After a capture: pre-adds the appointment's paid webinar or class seats to its
+ * open calls, then fences the grants so a seat that ended meanwhile is taken back.
+ */
+export async function addPaidSeatsToOpenCalls(
+  appointmentId: string,
+): Promise<void> {
+  // Without Stream no room is granted, so there is nothing to add or fence.
+  if (!isStreamConfigured()) return;
+  const seats = await prisma.appointmentParticipant.findMany({
+    where: {
+      appointmentId,
+      role: "LEARNER",
+      ...paidParticipant(),
+      appointment: { appointmentType: { in: ["WEBINAR", "CLASS"] } },
+    },
+    select: { userId: true },
+  });
+  const userIds = seats.map((seat) => seat.userId);
+  if (userIds.length === 0) return;
+  // Lazy: access-revocation reaches this module through the room drive.
+  const { fenceSeatGrants } = await import("@/lib/stream/access-revocation");
+  try {
+    await addSeatHoldersToOpenCalls(appointmentId, userIds);
+  } finally {
+    await fenceSeatGrants(appointmentId, userIds);
   }
 }

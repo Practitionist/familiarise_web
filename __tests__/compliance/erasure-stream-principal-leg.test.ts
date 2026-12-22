@@ -4,8 +4,16 @@
 
 // The scrub's recording-upload abort has its own tests (erasure-recording-uploads).
 // Profile files have their own suite (erasure-profile-files.test.ts); stubbed so no storage call is made.
+const mockDrive = jest.fn(async (..._a: unknown[]) => null);
 jest.mock("../../lib/stream/collaborator-access", () => ({
-  driveCollaboratorRevocation: jest.fn(async () => null),
+  driveCollaboratorRevocation: (...a: unknown[]) => mockDrive(...a),
+}));
+const mockEndCollaborations = jest.fn(
+  async (..._a: unknown[]) => [] as unknown[],
+);
+jest.mock("../../lib/collaborators/ending", () => ({
+  ...jest.requireActual("../../lib/collaborators/ending"),
+  endCollaborationsForUser: (...a: unknown[]) => mockEndCollaborations(...a),
 }));
 jest.mock("../../lib/novu/client", () => ({
   isNovuConfigured: () => true,
@@ -161,6 +169,23 @@ describe("DPDP erasure Stream principal leg", () => {
     );
   });
 
+  it("marks the person's chats on the scrub's transaction, before the STREAM step freezes them", async () => {
+    await scrubUser(db as never, "u-erased-1");
+
+    expect(tx.chatChannelDirtyMark.createMany).toHaveBeenCalledWith({
+      data: [
+        expect.objectContaining({
+          scope: "USER",
+          scopeId: "u-erased-1",
+          userId: null,
+        }),
+      ],
+    });
+    expect(
+      tx.chatChannelDirtyMark.createMany.mock.invocationCallOrder[0],
+    ).toBeLessThan(mockRevokeUserToken.mock.invocationCallOrder[0]);
+  });
+
   it("schedules a retry backoff slot on the STREAM step when Stream's delete fails during scrubUser", async () => {
     mockDeleteUsers.mockRejectedValueOnce(new Error("Stream 429 rate limit"));
 
@@ -195,6 +220,59 @@ describe("DPDP erasure Stream principal leg", () => {
     const chat = (id: string) => ({
       id,
       updatePartial: jest.fn(async (_update: unknown) => ({})),
+    });
+
+    it("freezes them even when the token revoke fails, records the step for retry, and a retry revokes without freezing again", async () => {
+      mockRevokeUserToken.mockRejectedValue(new Error("Stream 503 on revoke"));
+      const direct = chat("dm-a-b");
+      mockQueryChannels.mockResolvedValueOnce([direct]);
+
+      await scrubUser(db as never, "u-erased-1");
+
+      expect(direct.updatePartial).toHaveBeenCalledWith({
+        set: { frozen: true },
+      });
+      expect(mockDeleteUsers).not.toHaveBeenCalled();
+      expect(db.vendorErasureOutbox.createMany).toHaveBeenCalledWith(
+        streamStep({
+          status: "RETRY",
+          attempts: 1,
+          lastError: "Stream 503 on revoke",
+          nextRetryAt: expect.any(Date),
+        }),
+      );
+
+      mockRevokeUserToken.mockResolvedValue({});
+      await streamStepAttempt();
+
+      expect(mockRevokeUserToken).toHaveBeenLastCalledWith(
+        "u-erased-1",
+        expect.any(Date),
+      );
+      expect(direct.updatePartial).toHaveBeenCalledTimes(1);
+      expect(mockDeleteUsers).toHaveBeenCalled();
+    });
+
+    it("freezes them first after the commit, before the team revocations", async () => {
+      mockEndCollaborations.mockResolvedValueOnce([
+        {
+          ref: { planType: "webinar", planId: "plan-1" },
+          notices: {},
+          wasOnTeam: true,
+        },
+      ]);
+      const direct = chat("dm-a-b");
+      mockQueryChannels.mockResolvedValueOnce([direct]);
+
+      await scrubUser(db as never, "u-erased-1");
+
+      expect(direct.updatePartial).toHaveBeenCalledWith({
+        set: { frozen: true },
+      });
+      expect(mockDrive).toHaveBeenCalled();
+      expect(direct.updatePartial.mock.invocationCallOrder[0]).toBeLessThan(
+        mockDrive.mock.invocationCallOrder[0],
+      );
     });
 
     it("freezes them before the Stream user goes, and leaves group chats open", async () => {
