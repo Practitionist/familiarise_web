@@ -3,7 +3,10 @@ import { NextResponse } from "next/server";
 import type { z } from "zod";
 import prisma from "@/lib/prisma";
 import type { checkoutSchema } from "@/schemas/checkout";
-import { isUnimplementedGateway } from "@/lib/payments/constants";
+import {
+  checkoutGatewayDeadline,
+  isUnimplementedGateway,
+} from "@/lib/payments/constants";
 import { isPreMintIntent } from "@/lib/payments/pre-mint-intent";
 import { liveParticipant } from "@/lib/booking/participants";
 import { ErrorTypes } from "@/lib/errors/classification/payment-error-classification";
@@ -124,6 +127,7 @@ export async function replayByIdempotencyKey(
       appointment: {
         select: {
           deletedAt: true,
+          appointmentType: true,
           // The caller's own seat or party row, while it is live.
           participants: {
             where: liveParticipant(userId),
@@ -185,6 +189,24 @@ export async function replayByIdempotencyKey(
     existing.paymentStatus === "PENDING" &&
     !isUnimplementedGateway(existing.paymentGateway)
   ) {
+    const gatewayDeadline = existing.expiresAt
+      ? checkoutGatewayDeadline(
+          existing.expiresAt,
+          existing.appointment?.appointmentType,
+        )
+      : null;
+    // Past its gateway deadline the order cannot be paid; the next attempt's order reuse supersedes the row.
+    if (gatewayDeadline && gatewayDeadline.getTime() <= Date.now()) {
+      return NextResponse.json(
+        {
+          error:
+            "Your reserved time ran out before this payment finished. Wait a few minutes, then press Pay to start a new checkout.",
+          errorType: ErrorTypes.CHECKOUT_HOLD_EXPIRED,
+          timestamp: new Date().toISOString(),
+        },
+        { status: 409 },
+      );
+    }
     return NextResponse.json({
       success: true,
       reused: true,
@@ -195,8 +217,8 @@ export async function replayByIdempotencyKey(
       amount: Number(existing.amountPaise),
       currency: SETTLEMENT_CURRENCY,
       isMockPayment: existing.isMockPayment,
-      // #1861 L1 — Checkout's `timeout` is sized to the hold's end.
-      holdExpiresAt: existing.expiresAt?.toISOString() ?? null,
+      // Checkout's `timeout` is sized to the same gateway deadline a fresh attempt answers.
+      holdExpiresAt: gatewayDeadline?.toISOString() ?? null,
       message: "Resuming your in-progress checkout.",
     });
   }
