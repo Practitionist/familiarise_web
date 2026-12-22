@@ -1,0 +1,65 @@
+=== id=4988545432 lib/email/deliver.ts:1040
+** Major** · **Stability & Availability** · **Quick win**
+**The large-action digest drops sending-stop alerts and terminal send failures.**
+The digest loop reads only `outcome.success`. `attempt` no longer reports send failures itself, so these failures reach no reporter:
+- The first sending-stop refusal sets `failure.stopAlert`. The same write stamps `alertedAt`, so later refusals do not report the stop. No staff alert is sent.
+- Terminal failures, such as an invalid API key, were reported to Sentry before this PR. They are now dropped silently.
+Collect `outcome.failure` for every failed send in the loop. Report the collected failures once per run with `reportSendFailures`, as `deliver` does. Keep `result.failed` for staging and render failures. Import `SendFailure` and `reportSendFailures` from `lib/email/send-report.ts`.
+Step by step
+1. The digest sends its owed row while the account is at its quota limit. (lib/backoffice/large-action-digest.ts:391-401)
+2. `attempt` records the refusal. It sets `failure.stopAlert` and stamps `alertedAt` in the same write. (lib/email/deliver.ts:1032-1049; lib/email/sending-quota.ts:294, 333)
+3. **The loop reads only `outcome.success` and discards `outcome.failure`.** (lib/backoffice/large-action-digest.ts:400)
+4. The job reports only staging and render failures, so no stop alert or terminal-failure report is sent. (lib/backoffice/large-action-digest.ts:402-411)
+**Expected** — The first stop sends one staff alert. Terminal send failures reac
+
+=== id=4988545429 lib/email/deliver.ts:644
+** Major** · **Stability & Availability** · **Heavy lift**
+**Revalidate trial ownership before using it for a provider call.**
+A reset-link retry can send after a later refusal has closed the account. Before using a saved trial, check that the account still holds that trial and that no new stop is active. Apply the same check before the first provider call if the anchor write waited after the claim. A still-valid trial should remain usable without acquiring a second lease.
+Step by step
+1. A reset-link sender acquires a trial for an elapsed stop. Its first provider call returns a retryable 5xx.
+2. During the retry wait, another in-flight sender records a daily quota refusal. The upsert extends the stop and clears `trialUntil`. (lib/email/sending-stop.ts:380-408)
+3. **The retry treats its saved `trialUntil` as current authority.** It skips `gateFor` and calls Resend again. (lib/email/deliver.ts:639-658)
+**Expected:** The new stop blocks the retry.
+**From code:** The sender makes another provider call during the new stop.
+
+=== id=4988545425 jobs/email/retry-failed-emails.ts:1128
+** Major** · **Security & Privacy** · **Heavy lift**
+**Erasure can miss a batch that is still being anchored.**
+The unchanged-payload branch of `anchorBatch` stamps `firstAttemptAt` by row ID only. Erasure can narrow the same batch's payload during the sending-gate wait, and the stamp still succeeds. The batch is then sent from the old snapshot, which still contains the erased address.
+The required behavior is that a batch never sends to a recipient whose erasure committed before dispatch. The anchor write must fail or the send must be refused when the stored payload no longer matches the snapshot. The fix must still anchor and send the batch when no erasure occurred. Do not add an extra suppression check before the gate alone; that check does not close the window after the gate.
+Step by step
+1. The relay reads an unanchored batch with recipients A and B. (jobs/email/retry-failed-emails.ts:1348-1374)
+2. The relay waits in `passSendingGate` with no row lock held. (jobs/email/retry-failed-emails.ts:1348-1352)
+3. Erasure for B commits and **narrows the stored payload to A while `firstAttemptAt` stays null.** (lib/compliance/erasure/mail-footprint.ts:215-219)
+4. The relay stamps by ID. The stamp matches because it has no payload check. (jobs/email/retry-failed-emails.ts:1122-1128; lib/retry/provider-window.ts:42-46)
+5. The relay sends its in-memory [A, B] snapshot. (jobs/email/retry-failed-emails.ts:1393-1397)
+**Expected** — B receives no mail after its erasure commits.
+**From co
+
+=== id=4988545421 jobs/email/retry-failed-emails.ts:928
+** Major** · **Stability & Availability** · **Quick win**
+**The quota read can block every send in the run.**
+`readQuota` awaits `sender.usage.get()` with no deadline. The Resend SDK does not set a default request timeout, so a stalled connection can leave this read pending until the OS closes the socket. Because the run awaits this read before `relayRows` and `drainBatches`, due mail, including sign-in and retry mail, waits for the same stall. The send paths bound their calls with `AbortSignal.timeout(EMAIL_BUDGET_MS.JOB)`, but the usage read does not.
+Pass a `signal` to `usage.get()` that ends before the job budget runs out. The existing `catch` already turns a failed read into a `null` result, so the run then reads the stored stop and continues.
+
+=== id=4988545419 components/dashboard/backoffice/system-health/EmailPlanLimitForm.tsx:30
+** Major** · **Data Integrity & Integration** · **Quick win**
+**Reject invalid limits before JSON serialization.**
+If an admin enters `lots` or `12abc` in either limit field, `toLimit` returns `NaN`. Line 69 serializes that value as `null`. The route then accepts it as an intentional clear and removes the saved limit. Without a current provider limit, this disables that window's reserve.
+Validate the converted body with the shared Zod shape before serialization. Keep blank input as the only way to clear a limit. Add a JSON round-trip assertion; the current text test passes `NaN` directly to Zod and misses this failure.
+As per coding guidelines, “Parse untrusted payloads … through Zod schemas.”
+
+=== id=4988545413 app/api/admin/system-jobs/email-plan-limit/route.ts:43
+** Major** · **Stability & Availability** · **Heavy lift**
+**Raising a plan limit does not release mail held by a stop.**
+Route `email-plan-limit` says a higher limit releases held mail. For a stop that a lowered limit created, that release does not happen. `passSendingGate` returns closed while `until` is in the future, before the reserve check runs. `releaseReservedMail` only makes held rows due. The stop stays until its reset, which is midnight UTC for a daily stop or the next month for a monthly stop. Sign-in mail is blocked for the same period.
+Choose how a raise clears a stop that no provider refusal created. Then add a test that a raised limit lets held and sign-in mail send before the old reset.
+Step by step
+1. An admin lowers the daily limit so that usage reaches it. `recordQuotaUsage` writes a stop until the next UTC reset. (sending-quota.ts:211-216)
+2. The admin raises the limit above current usage. `recordQuotaUsage` keeps the existing `until`. (sending-quota.ts:211-216)
+3. **`releaseReservedMail` makes held rows due, but the stop is not cleared.** (sending-quota.ts:342-354; route.ts:43)
+4. A send runs `passSendingGate`. The stop is still active, so the gate returns closed. (sending-stop.ts:262-276)
+5. A sign-in request is checked by `credentialMailBlocked`. More than three seconds remain, so the request is refused. (sending-stop.ts:283-294)
+**Expected** — Raising the limit lets held mail and sign-in mail send once usage is below it.
+**From code** — Both stay bloc

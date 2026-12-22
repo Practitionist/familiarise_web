@@ -1,0 +1,13 @@
+# Outside review round 5: rules for every fix builder (19 December)
+
+Full review text: /tmp/claude-0/s/560398072242/scratchpad/reviews/gpt-round5.md . Read your PR's section and the "Recommended merge order" section.
+
+1. Triage first, with the PR comment triage skill (.claude/skills/workflow/references/pr-comment-triage.md): for EACH finding, check the claim against the current code of your branch and class it legit / partly / already fixed / not a bug, with file and line. Do not trust the review's wording; reproduce where it says "reproduction" (a failing test on your current head is the reproduction).
+2. Tests first: for each legit finding write the test that fails on the current head, show it failing, then fix. Money, state and access rules: tx-only inside transactions, CAS-in-WHERE, lock order stated in the code comment and in the concurrency reference.
+3. Fix the class, not the instance: after fixing a finding, grep for the same pattern in the rest of your diff and in the callers the review names; say what you found.
+4. Do not widen scope. Anything that is a product or design choice (marked "ASK" in your message, or anything you discover) is NOT built: write it under "Needs decision" in your report with options, your recommendation, size and priority, and carry on with the rest.
+5. Docs, skills, agent files, nested AGENTS.md and code comments: follow /tmp/claude-0/s/560398072242/scratchpad/specs/_docs-reminder.md in the same push.
+6. Before pushing: `git fetch origin dev && git merge --no-edit origin/dev` if dev moved (it is at c2d8ca36f today); regenerate generated docs, never hand-merge them; scripts/dev/pre-push-checks.sh; whole jest + tsc + the database tier for the touched areas via scripts/dev/db-tier-local.sh, all under `flock /tmp/fw-heavy.lock` (about eight builders share the machine: expect to wait; never run two heavy jobs at once; never pkill another builder's process). `npx prisma generate` in your worktree before tsc. If `docker ps` fails, message the orchestrator.
+7. Push to your PR's existing branch (this round MAY move the reviewed head). Update the PR body's "Review rounds" table with a round-5 row: finding, class, fix commit, test. Commit trailer exactly `Co-Authored-By: Claude <noreply@anthropic.com>`. No ticket numbers or history in code comments.
+8. Report to reports/<id>-gpt5.md: per finding = class, evidence, fix commit, test name; checks with numbers on the final head; docs/skills/comments changed; "Needs decision"; "Not verified".
+9. Never touch another person's PR branch, the live Stream app (read-only), either Supabase project, Resend or Novu.

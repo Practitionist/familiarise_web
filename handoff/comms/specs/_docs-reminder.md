@@ -1,0 +1,3 @@
+Owner's reminder (19 Dec), applies to your current PR; do not stop what you are doing:
+Every behaviour you change must be reflected, in the SAME PR, in: docs/** (current architecture first; history only in the closing "Deprecated & Superseded Approaches"), .claude/skills/** (the domain SKILL.md and its references), .claude/agents/*.md where an agent file states the old rule, the nearest nested AGENTS.md, and the code comments beside the changed code (1-2 lines stating the current invariant only; no ticket numbers, no history; delete comments that now describe old behaviour).
+In your report, list each doc, skill, agent file, AGENTS.md and stale comment you changed or deleted, and say "none needed" with the grep you ran if a category has none.
