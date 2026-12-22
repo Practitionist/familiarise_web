@@ -5,8 +5,12 @@ import {
   visibleCaseWhere,
 } from "./case-access";
 import prisma from "@/lib/prisma";
-import type { OwnTicketCase } from "@/types/support-case";
+import type { OwnCaseRefund, OwnTicketCase } from "@/types/support-case";
 import { caseKeyOf } from "./case-key";
+import {
+  REFUND_RETURNED_TO,
+  fundingRailForIntent,
+} from "@/lib/payments/funding-rail";
 import { isPresenterAuthoredMessage } from "./case-message-actor";
 import { ticketTopic } from "./case-topic";
 import { TIMELINE_LIMIT, readPayment } from "./case-workspace";
@@ -29,6 +33,54 @@ function followUpPending(c: {
   );
 }
 
+/**
+ * The case's approved refunds that have a refund row: on its way while PENDING, returned once
+ * SUCCEEDED (dated by the settle cascade's claim, else the row's last write), with where the
+ * money went by funding rail. A failed or voided refund, or one not yet sent, shows nothing.
+ */
+async function readCaseRefunds(caseId: string): Promise<OwnCaseRefund[]> {
+  const rows = await prisma.supportFinancialRecommendation.findMany({
+    relationLoadStrategy: "join",
+    where: {
+      caseId,
+      isApproved: true,
+      voidedAt: null,
+      refund: {
+        is: { status: { in: ["PENDING", "SUCCEEDED"] }, deletedAt: null },
+      },
+    },
+    orderBy: { createdAt: "asc" },
+    select: {
+      payment: { select: { paymentIntent: true } },
+      refund: {
+        select: {
+          id: true,
+          amountPaise: true,
+          status: true,
+          cascadedAt: true,
+          updatedAt: true,
+        },
+      },
+    },
+  });
+  return rows.flatMap(({ refund, payment }) => {
+    if (!refund) return [];
+    const settled = refund.status === "SUCCEEDED";
+    return [
+      {
+        id: refund.id,
+        amountPaise: refund.amountPaise,
+        returnedTo:
+          REFUND_RETURNED_TO[fundingRailForIntent(payment.paymentIntent)],
+        state: settled ? ("REFUNDED" as const) : ("ON_ITS_WAY" as const),
+        settledAt: settled
+          ? (refund.cascadedAt ?? refund.updatedAt).toISOString()
+          : null,
+      },
+    ];
+  });
+}
+
 export async function readOwnSupportCase(
   caseId: string,
   userId: string,
@@ -46,7 +98,7 @@ export async function readOwnSupportCase(
   if (!canReply && c.requesterUserId !== userId) return null;
   const redact =
     !canReply || projectCaseForViewer(c, userId, canReply).summaryOnly;
-  const [payment, rows] = await Promise.all([
+  const [payment, rows, refunds] = await Promise.all([
     redact
       ? null
       : readPayment(
@@ -61,6 +113,7 @@ export async function readOwnSupportCase(
           take: -(TIMELINE_LIMIT + 1),
           include: { authorUser: { select: { name: true } } },
         }),
+    redact ? [] : readCaseRefunds(c.id),
   ]);
   const messages = rows.slice(-TIMELINE_LIMIT);
   return {
@@ -101,6 +154,7 @@ export async function readOwnSupportCase(
         : undefined,
       at: m.createdAt.toISOString(),
     })),
+    refunds,
     hasMore: rows.length > TIMELINE_LIMIT,
     nextBeforeSeq: messages[0]?.seq ?? null,
   };

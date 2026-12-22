@@ -43,6 +43,7 @@ import {
 } from "@/utils/onboarding-completion";
 import { consentProvenance } from "@/lib/newsletter/consent-link";
 import { newId } from "@/lib/ids/new-id";
+import { lockUnerasedUserTx } from "@/lib/compliance/erasure/live-owner";
 import {
   REGISTERED_ADDRESS_INCOMPLETE,
   REGISTERED_ADDRESS_NOT_INDIAN_SHAPE,
@@ -50,6 +51,9 @@ import {
   registeredAddressFitsCountry,
   registeredAddressIsWhole,
 } from "@/schemas/registered-address";
+
+const NOT_AN_ORG_OWNER =
+  "Only organization administrators can create organizations. Sign up with the Organization Owner role to continue.";
 
 // PROJECT is reserved in the Prisma enum for the v2 milestone workflow
 // (scoped project-billing engine), but not accepted at the API boundary
@@ -194,13 +198,7 @@ export async function POST(req: NextRequest) {
     creatorRole !== "ORG_OPERATOR" &&
     creatorRole !== "ADMIN"
   ) {
-    return NextResponse.json(
-      {
-        error:
-          "Only organization administrators can create organizations. Sign up with the Organization Owner role to continue.",
-      },
-      { status: 403 },
-    );
+    return NextResponse.json({ error: NOT_AN_ORG_OWNER }, { status: 403 });
   }
 
   // A sponsoring domestic org is invoiced B2B, so its GST state is mandatory.
@@ -229,7 +227,14 @@ export async function POST(req: NextRequest) {
 
   try {
     const result = await prisma.$transaction(async (tx) => {
-      // CAS first: role, onboarding and consent commit with the org or not at all.
+      // The session was checked before this transaction. The onboarding claim updates the account row, so it needs the write lock.
+      const live = await lockUnerasedUserTx(
+        tx,
+        auth.session.user.id,
+        onboarding ? "write" : "key",
+      );
+      if (!live) throw new HttpError(NOT_AN_ORG_OWNER, 403);
+      // CAS before any other write: role, onboarding and consent commit with the org or not at all.
       if (onboarding) {
         const claimed = await claimOnboardingCompletion(
           tx,

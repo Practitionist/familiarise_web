@@ -46,13 +46,15 @@ import { RefundFailedEmail } from "@/emails/payments/RefundFailedEmail";
 import {
   REFUND_TITLE,
   RefundProcessedEmail,
-  type RefundReturnedTo,
 } from "@/emails/payments/RefundProcessedEmail";
 import type { Tx } from "@/lib/prisma";
 import { getAppUrl } from "@/lib/url";
 import { goHref } from "@/lib/dashboard/go";
 import { serviceMailRequiredFor } from "@/lib/notifications/required-notices";
-import type { FundingRail } from "@/lib/payments/funding-rail";
+import {
+  REFUND_RETURNED_TO,
+  type FundingRail,
+} from "@/lib/payments/funding-rail";
 import { formatInvoiceDateWithZone } from "@/lib/time/invoice-date";
 import { EMAIL_BUDGET_MS, SENDERS, supportEmail } from "../config";
 import type { EmailRecipient } from "../preferences";
@@ -115,19 +117,12 @@ export interface RefundProcessedEmailArgs {
   rail?: FundingRail;
 }
 
-/** Where each funding rail's refund goes, for the receipt's wording. */
-const RETURNED_TO: Record<FundingRail, RefundReturnedTo> = {
-  GATEWAY: "BANK",
-  INTERNAL: "ORGANISATION",
-  CREDITS: "CREDITS",
-};
-
 function refundProcessedSpec(
   args: RefundProcessedEmailArgs,
 ): RecipientEmailSpec {
   const amountText = money(args.amountPaise, args.currency);
   const appUrl = getAppUrl();
-  const returnedTo = RETURNED_TO[args.rail ?? "GATEWAY"];
+  const returnedTo = REFUND_RETURNED_TO[args.rail ?? "GATEWAY"];
   return {
     emailType: MONEY_EMAIL_TYPES.REFUND_PROCESSED,
     category: "PAYMENTS",
