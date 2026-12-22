@@ -930,6 +930,8 @@ describe("an erasure that commits while a send waits at the gate", () => {
     const base = scoped("@none.invalid").store;
     return {
       ...base,
+      // The claim right before the call must reach the row, or no case here could ever send.
+      $transaction: (fn) => prisma.$transaction((tx) => fn(tx)),
       emailSendingStop: {
         ...prisma.emailSendingStop,
         findUnique: async (args) => {
@@ -1013,6 +1015,43 @@ describe("an erasure that commits while a send waits at the gate", () => {
     });
     expect(batchSend).toHaveBeenCalledTimes(1);
     expect(batchSend.mock.calls[0][0]).toEqual([keep]);
+  });
+
+  it("sends support nothing from the copy it read once the erasure redacted a contact form row it does not settle", async () => {
+    const visitor = `visitor@erase-${randomUUID()}.test`;
+    const row = await prisma.emailOutbox.create({
+      data: {
+        recipient: `support-${randomUUID()}@mail.test`,
+        replyTo: visitor,
+        subject: "[Contact] my story",
+        htmlBody: "<p>my story</p>",
+        emailType: "CONTACT_INQUIRY",
+        entityRef: `contact:${visitor}`,
+        nextRetryAt: new Date(NOW.getTime() - MINUTE),
+      },
+      select: { id: true },
+    });
+    const send = jest.fn().mockImplementation(async () => accepted());
+
+    await runEmailRetryTick({
+      prisma: erasingAtGate({ rowId: row.id }, visitor),
+      resend: sender(send),
+      now: () => NOW.getTime(),
+    });
+
+    expect(send).not.toHaveBeenCalled();
+    expect((await read(row.id)).status).toBe("PENDING");
+
+    // The redacted row is a copy of its own: the next run sends that one.
+    await runEmailRetryTick({
+      prisma: erasingAtGate({ rowId: row.id }, "nobody@erase.test"),
+      resend: sender(send),
+      now: () => NOW.getTime(),
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(send.mock.calls[0][0])).not.toMatch(
+      /my story|visitor@/,
+    );
   });
 
   it("sends a single row nothing once the erasure dead-lettered it", async () => {
@@ -1122,6 +1161,33 @@ describe("an erasure that commits after the gate, before the last check", () => 
 
     expect(state.erased).toBe(true);
     expect(batchSend).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing inline from a copy the erasure redacted without settling its row", async () => {
+    const visitor = `visitor@erase-${randomUUID()}.test`;
+    const message = {
+      from: "Familiarise <notifications@mail.test>",
+      to: `support-${randomUUID()}@mail.test`,
+      replyTo: visitor,
+      subject: "[Contact] my story",
+      html: "<p>my story</p>",
+    };
+    // One row anchored on the address, one that only replies to it.
+    for (const entityRef of [`contact:${visitor}`, "grievance:G-1"]) {
+      const staged = await stage(message, "CONTACT_INQUIRY", { entityRef });
+      await prisma.$transaction((tx) =>
+        scrubMailFootprintTx(tx, { userId: randomUUID(), email: visitor }),
+      );
+      const callsBefore = mockInlineSend.mock.calls.length;
+
+      const result = await attempt(staged, message, "CONTACT_INQUIRY", {
+        budgetMs: 1_000,
+      });
+
+      expect(mockInlineSend.mock.calls.length).toBe(callsBefore);
+      expect(result.success).toBe(false);
+      expect((await read(staged?.id ?? "")).status).toBe("PENDING");
+    }
   });
 
   it("sends nothing inline once the erasure settled the staged row", async () => {
@@ -1283,5 +1349,39 @@ describe("sign-in slots", () => {
     );
     expect(refused.success).toBe(false);
     expect(mockInlineSend.mock.calls.length).toBe(before + 1);
+  });
+
+  it("frees a slot only once its send's usage is recorded, so the same room is not given twice", async () => {
+    await freeDay(98);
+    const message = {
+      from: "Familiarise <security@mail.test>",
+      to: `reset@slot-${randomUUID()}.test`,
+      subject: "Reset",
+      html: "<p>reset</p>",
+    };
+    const send = async (headers: Record<string, string> | null) => {
+      const admission = await admitSignInMail(prisma, randomUUID());
+      if (!admission.admitted || !admission.slot) throw new Error("no slot");
+      mockInlineSend.mockResolvedValueOnce({
+        data: { id: `re-${randomUUID()}` },
+        error: null,
+        headers,
+      });
+      const result = await attempt(
+        await stage(message, "PASSWORD_RESET"),
+        message,
+        "PASSWORD_RESET",
+        { budgetMs: 1_000, signInSlot: admission.slot },
+      );
+      expect(result.success).toBe(true);
+      await releaseSignInSlot(prisma, admission.slot);
+    };
+
+    // 99 of 100 recorded from the answer: its slot is free, and the last one can be taken.
+    await send({ "x-resend-daily-quota": "99" });
+    expect(await slots()).toEqual({});
+    // The answer carries no counts: 99 is stale, so the slot keeps standing for the mail that went out.
+    await send(null);
+    expect((await admitSignInMail(prisma, randomUUID())).admitted).toBe(false);
   });
 });
