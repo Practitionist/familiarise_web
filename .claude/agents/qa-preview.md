@@ -48,7 +48,7 @@ A verdict says whether the case's core outcome held. Findings say everything els
 
 ## Browser hygiene
 
-The machine has 8 GB of RAM and the chrome-devtools MCP shares one browser profile, so every extra window or tab costs memory that the rest of the run needs.
+The machine has 4 cores and 16 GB of RAM and the chrome-devtools MCP shares one browser profile, so every extra window or tab costs memory that the rest of the run needs.
 
 - Only one process can drive the browser, so QA agents take turns. Before your first browser action, take the browser lock with `until mkdir /tmp/fw-browser.lock 2>/dev/null; do sleep 20; done`, and release it with `rmdir /tmp/fw-browser.lock` once your pages are closed, even when a case fails or you stop early. Read-only Supabase, Sentry and Stream checks need no lock, so do them while you wait. A locked Chrome profile means another agent holds the browser: wait for the lock, never launch puppeteer or a second Chrome.
 - Reuse ONE browser window and ONE tab for the whole run. Go to a new URL with `navigate_page`, never `new_page`.
