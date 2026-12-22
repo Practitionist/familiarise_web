@@ -88,3 +88,22 @@ export async function transactionsOf(
   });
   return ended;
 }
+
+const PLAN_ADVISORY = /pg_advisory_xact_lock\(hashtextextended\(\$\d+, 42\)\)/;
+const ROW_LOCK_OR_WRITE =
+  /^\s*(UPDATE|INSERT|DELETE)\b|\bFOR (NO KEY )?UPDATE\b|\bFOR (KEY )?SHARE\b/i;
+
+/** Each transaction that takes a plan's tranche lock: how often, and whether before its first row lock or write. */
+export async function trancheLockOrder(run: () => Promise<unknown>) {
+  const transactions = await transactionsOf(run);
+  return transactions
+    .filter((sql) => sql.some((s) => PLAN_ADVISORY.test(s)))
+    .map((sql) => {
+      const lock = sql.findIndex((s) => PLAN_ADVISORY.test(s));
+      const row = sql.findIndex((s) => ROW_LOCK_OR_WRITE.test(s));
+      return {
+        taken: sql.filter((s) => PLAN_ADVISORY.test(s)).length,
+        beforeRows: row === -1 || lock < row,
+      };
+    });
+}

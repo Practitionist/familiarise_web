@@ -54,14 +54,13 @@ import {
 } from "./harness-email-commit";
 import { learnerCancels } from "./harness-class-series";
 import { watchLockRefusals } from "./harness-lock-refusals";
-import { largestTransactionOf, transactionsOf } from "./harness-statements";
+import { largestTransactionOf, trancheLockOrder } from "./harness-statements";
 import { settledRoomWithStay } from "./harness-verdicts";
 import { declareOver, incidentOver } from "./harness-incident";
 import {
   RETRO_SELECT,
   voidForIncident,
 } from "../../../lib/booking/platform-incidents";
-import { settlePlatformIncidentForOne } from "../../../scripts/appointments/settle-platform-incidents";
 import { setSessionOutcome } from "../../../lib/backoffice/session-outcomes";
 
 const sweepModule = jest.requireActual<
@@ -400,25 +399,6 @@ it("a verdict after the plan's scheduling window ended dates the week and promis
   expect(await renewedBells(plan)()).toBe(0);
 });
 
-const PLAN_ADVISORY = /pg_advisory_xact_lock\(hashtextextended\(\$\d+, 42\)\)/;
-const ROW_LOCK_OR_WRITE =
-  /^\s*(UPDATE|INSERT|DELETE)\b|\bFOR (NO KEY )?UPDATE\b|\bFOR (KEY )?SHARE\b/i;
-
-/** Each transaction that takes a plan's tranche lock: how often, and whether before its first row lock or write. */
-async function trancheLockOrder(run: () => Promise<unknown>) {
-  const transactions = await transactionsOf(run);
-  return transactions
-    .filter((sql) => sql.some((s) => PLAN_ADVISORY.test(s)))
-    .map((sql) => {
-      const lock = sql.findIndex((s) => PLAN_ADVISORY.test(s));
-      const row = sql.findIndex((s) => ROW_LOCK_OR_WRITE.test(s));
-      return {
-        taken: sql.filter((s) => PLAN_ADVISORY.test(s)).length,
-        beforeRows: row === -1 || lock < row,
-      };
-    });
-}
-
 type DoorRun = (
   plan: ClosingPlan,
   operatorUserId: string,
@@ -450,20 +430,6 @@ it.each<[string, { room: boolean }, DoorRun]>([
         },
       );
       return () => declareOver(startsAt, operatorUserId);
-    },
-  ],
-  [
-    "the incident worker's plan extension",
-    { room: true },
-    async (plan, operatorUserId) => {
-      const { startsAt } = await prisma.appointmentOccurrence.findUniqueOrThrow(
-        {
-          where: { id: plan.occurrenceId },
-          select: { startsAt: true },
-        },
-      );
-      const incidentId = await declareOver(startsAt, operatorUserId);
-      return () => settlePlatformIncidentForOne(incidentId);
     },
   ],
 ])(

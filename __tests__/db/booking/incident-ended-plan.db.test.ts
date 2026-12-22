@@ -28,6 +28,7 @@ import {
   type LivePlan,
 } from "./harness-plan-sessions";
 import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
+import { trancheLockOrder } from "./harness-statements";
 
 refundOnRowsEachTest();
 
@@ -382,6 +383,18 @@ it("the worker waits for the booking's lock and applies nothing to a session un-
   });
   expect(await planEnd(plan)).toEqual(endsAt);
 });
+
+it.each(["extends", "refunds"])(
+  "the worker that %s a plan takes the plan's tranche lock once, before any row lock or write",
+  async (remedy) => {
+    const { plan, incidentId } = await voidedLivePlan();
+    if (remedy === "refunds") await endPlan(plan);
+
+    expect(
+      await trancheLockOrder(() => settlePlatformIncidentForOne(incidentId)),
+    ).toEqual([{ taken: 1, beforeRows: true }]);
+  },
+);
 
 describe("a remedy that gave up", () => {
   /** The session's refund failed at every attempt and the incident settled without it. */
